@@ -8,24 +8,36 @@ Open-source BIM software
 
 ## Download and run MUTINY locally
 
-**Download** — [clone](https://github.com/permitzip/mutinybim) or get a
-[ZIP / release](https://github.com/permitzip/mutinybim/releases):
+You need [Node.js](https://nodejs.org/) 22.13 or newer.
+
+**Download** — [clone](https://github.com/permitzip/mutinybim), grab a
+[ZIP of `main`](https://github.com/permitzip/mutinybim/archive/refs/heads/main.zip),
+or pick a tagged build from
+[Releases](https://github.com/permitzip/mutinybim/releases):
 
 ```bash
 git clone https://github.com/permitzip/mutinybim.git
 cd mutinybim
 ```
 
-**Run in Docker** (Postgres, model server, local sign-in, editor):
+**Install and run** the in-memory editor demo (no database, Docker, accounts,
+or keys):
+
+```bash
+npm install
+npm run demo
+```
+
+Open <http://127.0.0.1:3095>.
+
+**Or run the full stack in Docker** (Postgres, model server, local sign-in,
+editor):
 
 ```bash
 docker compose up --build
 ```
 
 Open <http://localhost:3095/m/demo?view=plan>.
-
-**Without Docker:** `npm install && npm run demo`, then open
-<http://127.0.0.1:3095>.
 
 **Hosted (no install):** [https://app.mutinybim.com](https://app.mutinybim.com)
 
