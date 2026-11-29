@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { finish, guard, refuse, type ExecuteResult } from "../command-core";
+import { authoredFieldValue, finish, guard, refuse, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { roundVec } from "../geometry";
 import { activeClassRegistry } from "../registry";
 import { builtinRegistry } from "../registry/builtin";
@@ -457,6 +457,50 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
+type FieldSetter = Extract<ElementCommand, { type: "set_element_class" | "set_element_type" | "set_element_values" | "set_element_placement" | "set_element_thickness" }>;
+
+/** The fields a setter chooses on each element it names: one per parameter key, so edits to different keys still merge. */
+function authoredFields(command: FieldSetter): readonly string[] {
+  switch (command.type) {
+    case "set_element_class":
+      return ["classId"];
+    case "set_element_type":
+      return ["typeId"];
+    case "set_element_values":
+      return Object.keys(command.values).map((key) => `values.${key}`);
+    case "set_element_placement":
+      return ["placement"];
+    case "set_element_thickness":
+      return ["thickness"];
+  }
+}
+
+/**
+ * What a setter chose, read off the finished model: a later edit that sets the
+ * same field from an older revision conflicts instead of silently replacing it
+ * (`planCommit`), and the choice is an intent later propagation must keep.
+ */
+function setterWrites(command: FieldSetter, ids: readonly string[]): { authored: (model: ModelState) => AuthoredWrite[]; intents: (model: ModelState) => IntentPredicate[] } {
+  const fields = authoredFields(command);
+  // `finish` asks for both with the same finished model: read it once (up to 500 elements by 80 keys).
+  let read: { readonly model: ModelState; readonly writes: AuthoredWrite[] } | null = null;
+  const authored = (model: ModelState): AuthoredWrite[] => {
+    if (read?.model !== model) {
+      const writes = ids.flatMap((raw) => {
+        const el = model.elements[raw];
+        if (!el) return [];
+        return fields.flatMap((field) => {
+          const value = authoredFieldValue(el, field);
+          return value === undefined ? [] : [{ elementId: el.id, field, value }];
+        });
+      });
+      read = { model, writes };
+    }
+    return read.writes;
+  };
+  return { authored, intents: (model) => authored(model).map((w) => ({ kind: "field_equals", ...w })) };
+}
+
 /** A new shared type for building and structure elements, gated on `elements:types`. */
 function createElementType(reader: TrackedReader, working: Record<string, BimElement>, command: Extract<ElementCommand, { type: "create_element_type" }>): ExecuteResult {
   const id = asElementId(command.typeId);
@@ -661,7 +705,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         return withLockChange(touched, () => finish(reader, working, touched, [], () => [], { summary: [summary] }));
       }
     }
-    return finish(reader, working, touched, [], () => [], { summary: [summary] });
+    const writes = setterWrites(command, ids);
+    return finish(reader, working, touched, writes.authored, writes.intents, { summary: [summary] });
   });
 }
 

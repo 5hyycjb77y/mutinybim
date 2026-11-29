@@ -15,11 +15,13 @@ import { carryRevision } from "./revision-carry";
 import { serviceFingerprint } from "./connections/links";
 import { authoredShapeField, kindFieldValue, storedField } from "./kinds";
 import { connectorEndsTable } from "./kinds/ends";
+import { isClassifiedElement, isCoreElement } from "./elements/feature";
 import type { BimElement, Connection, ElementId, ModelState, Profile, RunSize, Vec2 } from "./types";
 import type { SharedCoordinates, SitePoint } from "./site";
 import type { Command } from "./commands";
 
-export type AuthoredValue = number | string | boolean | Vec2 | Profile | RunSize | SitePoint | SharedCoordinates;
+/** `null` is absence chosen on purpose: a parameter key removed, a type or explicit class cleared. It is never a stored value. */
+export type AuthoredValue = number | string | boolean | Vec2 | Profile | RunSize | SitePoint | SharedCoordinates | null;
 
 /** An explicitly chosen value. Competing authored values conflict. */
 export interface AuthoredWrite {
@@ -83,6 +85,40 @@ function valuesField(record: Readonly<Record<string, number | string | boolean>>
   return field.startsWith(prefix) ? record[field.slice(prefix.length)] : undefined;
 }
 
+/**
+ * One key of an element's parameter values (`values.<key>`; the key itself may hold dots), as `set_parameters` and
+ * `set_element_values` write it: the value, or null when the key is absent. A load point's `values` are quantities,
+ * not parameters, so it has none to read here.
+ */
+function parameterField(el: BimElement, field: string): AuthoredValue | undefined {
+  if (el.kind === "load_point") return undefined;
+  const values = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
+  const key = field.slice("values.".length);
+  if (!values || !Object.prototype.hasOwnProperty.call(values, key)) return null;
+  const v = values[key];
+  return typeof v === "number" || typeof v === "string" || typeof v === "boolean" ? v : undefined;
+}
+
+/** The element-core fields the typed-element setters write (`elements/commands.ts`), or undefined when `el` doesn't keep `field` that way. */
+function elementCoreField(el: BimElement, field: string): AuthoredValue | undefined {
+  if (field === "classId") {
+    if (!isCoreElement(el) && !isClassifiedElement(el)) return undefined;
+    // Only a class someone chose is authored; one the upgrade on edit filled from recognition reads as none.
+    return "classSource" in el && el.classSource === "recognised" ? null : (el.classId ?? null);
+  }
+  if (!isCoreElement(el)) return undefined;
+  switch (field) {
+    case "typeId":
+      return el.typeId ?? null;
+    case "placement":
+      return canonicalJson(el.placement ?? null);
+    case "thickness":
+      return el.kind === "wall" || el.kind === "slab" ? el.thickness : undefined;
+    default:
+      return undefined;
+  }
+}
+
 function isPoint(v: AuthoredValue | undefined): v is Vec2 {
   return typeof v === "object" && v !== null && "x" in v && "y" in v && typeof v.x === "number" && typeof v.y === "number";
 }
@@ -102,7 +138,12 @@ function placedAlong(el: BimElement, field: string): number | undefined {
 }
 
 export function authoredFieldValue(el: BimElement, field: string): AuthoredValue | undefined {
-  if (el.kind === "part" && field.startsWith("values.")) return valuesField(el.values, field, "values.");
+  if (field.startsWith("values.")) {
+    const v = parameterField(el, field);
+    if (v !== undefined) return v;
+  }
+  const core = elementCoreField(el, field);
+  if (core !== undefined) return core;
   if (el.kind === "part_type" && field.startsWith("typeValues.")) return valuesField(el.definition.typeValues, field, "typeValues.");
   switch (field) {
     case "s":
@@ -232,7 +273,8 @@ export function finish(
   reader: TrackedReader,
   working: Record<string, BimElement>,
   touched: Iterable<ElementId>,
-  authored: AuthoredWrite[],
+  /** The writes, or how to read them off the finished model (the values the edit stored, after edit hooks). */
+  authored: AuthoredWrite[] | ((model: ModelState) => AuthoredWrite[]),
   intentsFor: (model: ModelState) => IntentPredicate[],
   changes: StructuralChanges = {},
 ): ExecuteResult {
@@ -267,7 +309,7 @@ export function finish(
     removedConnections: changes.removedConnections ?? [],
     addedConnections: changes.addedConnections ?? [],
     readSet: reader.readSet(),
-    authored,
+    authored: typeof authored === "function" ? authored(derived.model) : authored,
     intents: intentsFor(derived.model),
     ...(changes.summary && changes.summary.length > 0 ? { summary: changes.summary } : {}),
     ...(check.open.length > 0 ? { openIssues: check.open } : {}),
