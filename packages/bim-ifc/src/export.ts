@@ -923,7 +923,11 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       let depth = 400;
       let width = 180;
       const classParts = classSolidsOf(el, { elements: els, floorMm: 0 }, activeClassRegistry());
-      if (classParts && classParts.length > 0 && len > 1e-3) {
+      const tube = classParts?.length === 1 ? classParts[0]?.rectangularTube : undefined;
+      if (tube) {
+        depth = tube.height;
+        width = tube.width;
+      } else if (classParts && classParts.length > 0 && len > 1e-3) {
         const nx = -dy / len;
         const ny = dx / len;
         let minZ = Infinity;
@@ -959,9 +963,11 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
             ? geo.sweep(
                 { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },
                 { x: el.end.x, y: el.end.y, z: endOff + zShift - depth / 2 },
-                { width, height: depth },
+                tube ?? { width, height: depth },
               )
-            : geo.strip(len, width, depth)
+            : tube
+              ? geo.sweep({ x: 0, y: 0, z: depth / 2 }, { x: len, y: 0, z: depth / 2 }, tube)
+              : geo.strip(len, width, depth)
           : null;
       const mark = stringField(el, "mark") ?? (typeof el.values?.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       const name = mark ?? (el.sectionName.trim() || null);

@@ -17,7 +17,7 @@ export interface Vec3 {
 }
 
 /** A swept profile's section: a rectangle (width, height) or a circle (diameter), mm. */
-export type Section = { readonly width: number; readonly height: number } | { readonly diameter: number };
+export type Section = { readonly width: number; readonly height: number; readonly wallThickness?: number } | { readonly diameter: number };
 
 /**
  * One upright block of a body, as the kernel's solids state it: a plan outline from `z0` to `z1`.
@@ -244,7 +244,13 @@ export class GeometryWriter {
       profile = this.g.add("IFCCIRCLEPROFILEDEF", [en("AREA"), $, pos, real(section.diameter / 2)]);
     } else {
       if (!(section.width > EPS && section.height > EPS)) return null;
-      profile = this.rectangle(section.width, section.height);
+      if (section.wallThickness !== undefined) {
+        const wall = section.wallThickness;
+        if (!(wall > 0 && 2 * wall < Math.min(section.width, section.height))) return null;
+        profile = this.g.add("IFCRECTANGLEHOLLOWPROFILEDEF", [en("AREA"), $, $, real(section.width), real(section.height), real(wall), $, $]);
+      } else {
+        profile = this.rectangle(section.width, section.height);
+      }
     }
     return this.extrude(profile, this.axis(start, d, ref), length);
   }

@@ -38,6 +38,18 @@ function sectionOf(elements: Elements, el: BimElement) {
   return null;
 }
 
+// Require an explicit unit: unqualified HSS designations can also be in inches.
+function metricTube(label: unknown) {
+  if (typeof label !== "string") return null;
+  const match = /(?:^|\s)HSS\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*mm$/i.exec(label.trim());
+  if (!match) return null;
+  const height = Number(match[1]);
+  const width = Number(match[2]);
+  const wallThickness = Number(match[3]);
+  if (!Number.isFinite(height + width + wallThickness) || wallThickness <= 0 || 2 * wallThickness >= Math.min(height, width)) return null;
+  return { height, width, wallThickness };
+}
+
 export const STEEL_BEAM_BODY: ClassSolidsRow = {
   classId: "struct.beam_steel",
   label: "Wide-flange steel beam",
@@ -48,8 +60,9 @@ export const STEEL_BEAM_BODY: ClassSolidsRow = {
     const len = Math.hypot(dx, dy);
     if (len < 1e-3) return null;
     const sec = sectionOf(ctx.elements, el);
-    const depth = sec ? to(sec.depth, "mm") : 400;
-    const bf = sec ? to(sec.flangeWidth, "mm") : 150;
+    const tube = metricTube(elementTypeValue(ctx.elements, el, STRUCT_KEYS.section)) ?? metricTube(el.sectionName);
+    const depth = tube?.height ?? (sec ? to(sec.depth, "mm") : 400);
+    const bf = tube?.width ?? (sec ? to(sec.flangeWidth, "mm") : 150);
     const tf = sec ? Math.max(10, to(sec.flangeThickness, "mm")) : 14;
     const tw = sec ? Math.max(8, to(sec.webThickness, "mm")) : 10;
     const p = el.placement?.kind === "line" ? el.placement : null;
@@ -65,15 +78,31 @@ export const STEEL_BEAM_BODY: ClassSolidsRow = {
     const tilt = Math.abs(dz) > 1e-6 ? { at: el.start, rise: { x: (dz / len) * ux, y: (dz / len) * uy } } : undefined;
     const nx = -uy;
     const ny = ux;
-    const strip = (halfW: number): readonly Vec2[] => [
+    const strip = (halfW: number, otherEdge = -halfW): readonly Vec2[] => [
       { x: el.start.x + nx * halfW, y: el.start.y + ny * halfW },
       { x: el.end.x + nx * halfW, y: el.end.y + ny * halfW },
-      { x: el.end.x - nx * halfW, y: el.end.y - ny * halfW },
-      { x: el.start.x - nx * halfW, y: el.start.y - ny * halfW },
+      { x: el.end.x + nx * otherEdge, y: el.end.y + ny * otherEdge },
+      { x: el.start.x + nx * otherEdge, y: el.start.y + ny * otherEdge },
     ];
     const flangeOutline = strip(bf / 2);
     const webOutline = strip(tw / 2);
     const t = tilt ? { tilt0: tilt, tilt1: tilt } : {};
+    if (tube) {
+      const wall = tube.wallThickness;
+      const half = tube.width / 2;
+      return [{
+        rectangularTube: tube,
+        shape: {
+          form: "prisms", category: "structure", role: "architecture",
+          blocks: [
+            { outline: flangeOutline, z0: zTopStart - wall, z1: zTopStart, ...t },
+            { outline: flangeOutline, z0: zBotStart, z1: zBotStart + wall, ...t },
+            { outline: strip(half, half - wall), z0: zBotStart + wall, z1: zTopStart - wall, ...t },
+            { outline: strip(-half + wall, -half), z0: zBotStart + wall, z1: zTopStart - wall, ...t },
+          ],
+        },
+      }];
+    }
     const parts: ClassSolidPart[] = [
       {
         shape: {

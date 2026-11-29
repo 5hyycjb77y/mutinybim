@@ -28,6 +28,8 @@ export type SolidLook = (typeof SOLID_LOOKS)[number];
 export interface ClassSolidPart {
   readonly shape: KindSolidShape;
   readonly look?: SolidLook;
+  /** Exact cross-section of a rectangular tube swept along a beam axis (millimetres). */
+  readonly rectangularTube?: { readonly width: number; readonly height: number; readonly wallThickness: number };
 }
 
 /** A record's body by its class, or null when this one has none (not hosted yet, zero size). */

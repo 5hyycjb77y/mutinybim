@@ -45,6 +45,20 @@ describe("bim-ifc structural elements and offset-wall openings", () => {
       ]),
   );
 
+  it("exports a sized hollow profile for level and sloped metric tube beams", () => {
+    const names = ["G1 HSS 152x152x8.0 mm", "HSS 203 × 102 × 6.4 mm", "HSS 6x4x0.25", "HSS 100x80x41 mm"];
+    const tubes = withUpgradePolicy(() => true, () => run(model, names.map((section, i) => ({
+      type: "create_element", elementId: "tube-" + i, levelId: "L2", kind: "beam", classId: "struct.beam_steel", label: section,
+      placement: { kind: "line", start: { x: 0, y: 5000 * i }, end: { x: 4000, y: 5000 * i }, startOffsetMm: 585, endOffsetMm: i === 1 ? 885 : 585 },
+      values: { "struct.section": section },
+    }))));
+    const { text } = exportIfc({ model: tubes, timeStamp: "2026-11-23T00:00:00", project: { id: "tube-test", name: "Tube test" } });
+    const profiles = text.split("\n").filter(line => line.includes("=IFCRECTANGLEHOLLOWPROFILEDEF("));
+    expect(profiles).toHaveLength(2);
+    expect(profiles.join("\n")).toContain("152.,152.,8.,$,$");
+    expect(profiles.join("\n")).toContain("102.,203.,6.4,$,$");
+  });
+
   it("exports extruded 3D representations for columns, beams, pad footings, and raised-wall windows", () => {
     const res = exportIfc({ model, project: { id: "struct-test", name: "Structural Test" }, timeStamp: "2026-11-23T00:00:00" });
     expect(res.text).toContain("IFCCOLUMN");
