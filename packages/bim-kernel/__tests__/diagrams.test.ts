@@ -10,6 +10,8 @@ import {
   formatFieldTemplate,
   resolveField,
   sceneToSvg,
+  PARTS_UNIT_CODES_FEATURE,
+  withUpgradePolicy,
   type ViewElement,
 } from "../src";
 import { Building, distributionType, referenceBuilding } from "./fixtures/electrical-building";
@@ -188,7 +190,7 @@ function builtinBuilding(): Building {
     const def = lib.get(libId);
     if (!def) throw new Error(`no ${libId}`);
     const typeId = `type-${libId}`;
-    b.ok({ type: "place_part", partId: id, typeId, ...(placed.has(typeId) ? {} : { partType: def }), levelId: "lvl-1", position: { x: placed.size * 3000 + id.length * 100, y: 0 }, mark: id.toUpperCase(), values });
+    withUpgradePolicy((feature) => feature === PARTS_UNIT_CODES_FEATURE, () => b.ok({ type: "place_part", partId: id, typeId, ...(placed.has(typeId) ? {} : { partType: def }), levelId: "lvl-1", position: { x: placed.size * 3000 + id.length * 100, y: 0 }, mark: id.toUpperCase(), values }));
     placed.add(typeId);
   };
   place("mdp", "builtin:switchboard-800-480@1", { panel_name: "MDP" });

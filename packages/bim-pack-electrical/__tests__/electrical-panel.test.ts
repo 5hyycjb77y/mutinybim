@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { builtinPartType, executeCommand, type PartInstance } from "@permitzip/bim-kernel";
+import { builtinPartType, executeCommand, PARTS_UNIT_CODES_FEATURE, withUpgradePolicy, type PartInstance } from "@permitzip/bim-kernel";
 import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionEquipment, distributionOf, defaultCircuitDescription, electricalConnections, panelSchedule, polesForMembers, slotChoiceLabel, slotChoices } from "@permitzip/bim-pack-electrical";
 import { Building, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -96,7 +96,7 @@ describe("electrical starter library", () => {
     const entry = builtinPartType(id);
     if (!entry) throw new Error(`${id} missing`);
     const b = new Building();
-    b.ok({ type: "place_part", partId: "eq", typeId: id, partType: entry.definition, levelId: "lvl-1", position: { x: 0, y: 0 }, values: { panel_name: "EQ" } });
+    withUpgradePolicy((feature) => feature === PARTS_UNIT_CODES_FEATURE, () => b.ok({ type: "place_part", partId: "eq", typeId: id, partType: entry.definition, levelId: "lvl-1", position: { x: 0, y: 0 }, values: { panel_name: "EQ" } }));
     const d = distributionOf(b.head.elements, part(b, "eq"));
     expect(d?.kind).toBe(kind);
     expect(panelSchedule(b.head.elements, "eq")?.system).toBe(system);

@@ -29,7 +29,7 @@ describe("part parameter units: unit codes beside the v1 names", () => {
     expect(capacity && formatParam(capacity, 2.5)).toBe("2.5 cfs");
   });
 
-  it("every built-in part type reads exactly as before: same definition, same unit binding, same display", () => {
+  it("built-in part types round-trip, keeping legacy units and reading canonical apparent-power units", () => {
     const all: PartTypeDefinition[] = [...builtinPartTypes(), ...plumbingStarterTypes("test"), ...electricalStarterTypes("test")].map((e) => e.definition);
     expect(all.length).toBeGreaterThan(100);
     let numbers = 0;
@@ -37,8 +37,12 @@ describe("part parameter units: unit codes beside the v1 names", () => {
       expect(canonicalJson(partTypeDefinitionSchema.parse(def))).toBe(canonicalJson(def));
       for (const p of [...def.typeParams, ...def.instanceParams]) {
         const unit = p.unit ?? "none";
-        expect(isLegacyParamUnit(unit)).toBe(true);
-        if (!isLegacyParamUnit(unit)) continue;
+        if (!isLegacyParamUnit(unit)) {
+          expect(p).toMatchObject({ name: "kva", kind: "number", unit: "kVA" });
+          expect(paramUnitBinding(p.unit)).toEqual({ kind: "power_apparent", unit: "kVA" });
+          expect(formatParam(p, 12.34)).toBe("12.34 kVA");
+          continue;
+        }
         expect(paramUnitBinding(p.unit)).toEqual(PARAM_UNIT_BINDINGS[unit]);
         if (p.kind === "number") {
           numbers += 1;

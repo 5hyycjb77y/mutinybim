@@ -14,6 +14,8 @@ import {
   elementsOfKind,
   executeCommand,
   freezeElements,
+  PARTS_UNIT_CODES_FEATURE,
+  withUpgradePolicy,
   type BimElement,
   type Command,
   type LinkedSurfaceSource,
@@ -34,7 +36,7 @@ export interface Synthetic250k {
 }
 
 function run(m: ModelState, c: Command): ModelState {
-  const r = executeCommand(m, c);
+  const r = withUpgradePolicy((feature) => feature === PARTS_UNIT_CODES_FEATURE, () => executeCommand(m, c));
   if (!r.ok) throw new Error(`[synthetic-250k] ${c.type}: ${r.error.message}`);
   return r.model;
 }

@@ -11,7 +11,7 @@
  * Fails on the old code: both called `elementValues` over the whole model.
  */
 import * as store from "../src/store";
-import { builtinPartType, evaluateSchedule, executeCommand, type BimElement, type Command, type ModelState, type ScheduleCategory } from "../src";
+import { builtinPartType, evaluateSchedule, executeCommand, PARTS_UNIT_CODES_FEATURE, withUpgradePolicy, type BimElement, type Command, type ModelState, type ScheduleCategory } from "../src";
 import { createFullBimModel, FULL_BIM_TIERS } from "@permitzip/bim-first-party/seed";
 import { distributionOf, CONNECTED_LOAD_ONLY, ElectricalLoadEngine } from "@permitzip/bim-pack-electrical";
 
@@ -22,7 +22,7 @@ jest.mock("../src/store", () => {
 const elementValuesSpy = store.elementValues as jest.MockedFunction<typeof store.elementValues>;
 
 function run(m: ModelState, c: Command): ModelState {
-  const r = executeCommand(m, c);
+  const r = withUpgradePolicy((feature) => feature === PARTS_UNIT_CODES_FEATURE, () => executeCommand(m, c));
   if (!r.ok) throw new Error(`${c.type}: ${r.error.message}`);
   return r.model;
 }

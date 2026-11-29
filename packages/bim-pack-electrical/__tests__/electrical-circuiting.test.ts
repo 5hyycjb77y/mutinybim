@@ -7,7 +7,7 @@
  * nameplates, and the Check list. The reference building is the analysis's
  * "small commercial building" (fixtures/electrical-building.ts).
  */
-import { builtinPartType, catalogElementId, connectionTypes, executeCommand, partTypeIssues, resolveField, type Command, type ConnectionTypeEntry, type ModelState, type PartTypeDefinition, type Room } from "@permitzip/bim-kernel";
+import { builtinPartType, catalogElementId, connectionTypes, executeCommand, partTypeIssues, PARTS_UNIT_CODES_FEATURE, resolveField, withUpgradePolicy, type Command, type ConnectionTypeEntry, type ModelState, type PartTypeDefinition, type Room } from "@permitzip/bim-kernel";
 import { feederTypeText, feederTypes, linkConstruction, type CircuitTemplateEntry, type FeederTypeEntry } from "../src/catalog";
 import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, electricalCheck, electricalDiagramGraph, equipmentConnectionOf, feederTypeInfoOf, panelSchedule, phaseState, planCircuitTemplate, planRebalance, suggestUnits, uncircuitedLoads, type ElectricalRules } from "@permitzip/bim-pack-electrical";
 import { Building, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
@@ -432,7 +432,7 @@ describe("built-in electrical parts", () => {
   function placeBuiltin(b: Building, id: string, typeId: string, values: Record<string, string | number> = {}, mark = id) {
     const entry = builtinPartType(typeId);
     if (!entry) throw new Error(`no ${typeId}`);
-    b.ok({ type: "place_part", partId: id, typeId, partType: b.head.elements[typeId] ? undefined : entry.definition, levelId: "lvl-1", position: { x: 1000 * Object.keys(b.head.elements).length, y: 5000 }, mark, values } as Command);
+    withUpgradePolicy((feature) => feature === PARTS_UNIT_CODES_FEATURE, () => b.ok({ type: "place_part", partId: id, typeId, partType: b.head.elements[typeId] ? undefined : entry.definition, levelId: "lvl-1", position: { x: 1000 * Object.keys(b.head.elements).length, y: 5000 }, mark, values } as Command));
     return id;
   }
 

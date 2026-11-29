@@ -7,7 +7,7 @@
  * draws it from the model. Also: what a selected part needs before it can be
  * circuited (circuitReadiness).
  */
-import { canonicalJson, evaluateDiagram, type PartTypeDefinition, type ViewElement } from "@permitzip/bim-kernel";
+import { canonicalJson, evaluateDiagram, PARTS_UNIT_CODES_FEATURE, withUpgradePolicy, type PartTypeDefinition, type ViewElement } from "@permitzip/bim-kernel";
 import { circuitReadiness, distributionOf, isCircuitableLoad, panelSchedule, planServiceLayout, type ServiceLayoutRequest } from "@permitzip/bim-pack-electrical";
 import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -18,7 +18,7 @@ function plan(b: Building, request: Omit<ServiceLayoutRequest, "levelId">) {
 function place(b: Building, request: Omit<ServiceLayoutRequest, "levelId">) {
   const p = plan(b, request);
   if (!p.ok) throw new Error(p.reason);
-  b.ok(p.command);
+  withUpgradePolicy((feature) => feature === PARTS_UNIT_CODES_FEATURE, () => b.ok(p.command));
   return p;
 }
 
