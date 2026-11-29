@@ -172,14 +172,14 @@ export function outfallFixCommand(model: ModelState, fix: NonNullable<OutfallWal
   return { type: "place_part", partId, typeId, ...(entry ? { partType: entry.definition } : {}), levelId: seg.levelId, position: { x: at.x, y: at.y }, offsetMm: at.z };
 }
 
-/** The pipes a gravity network starts from (an end that meets a fixture or nothing), reached from `outfallId`, one per level (the first found). */
+/** Every pipe a gravity network starts from (an end that meets a fixture or nothing), reached from `outfallId`. */
 function upstreamHeads(elements: Elements, outfallId: ElementId): ElementId[] {
   const out = elements[outfallId];
   if (out?.kind !== "part") return [];
   const starts = Object.keys(out.links ?? {}).map((c) => partNode(out.id, c));
   const seen = new Set<string>(starts);
   const queue = [...starts];
-  const byLevel = new Map<string, ElementId>();
+  const heads: ElementId[] = [];
   for (let i = 0; i < queue.length; i += 1) {
     for (const next of runNeighbours(elements, queue[i] as string)) {
       if (seen.has(next)) continue;
@@ -188,19 +188,19 @@ function upstreamHeads(elements: Elements, outfallId: ElementId): ElementId[] {
       const el = elements[next];
       if (el?.kind !== "run_segment" || el.domain !== "pipe") continue;
       const openEnd = [el.links.start, el.links.end].some((l) => l === undefined || (elements[l.elementId]?.kind === "part" && l.elementId !== outfallId));
-      if (openEnd && !byLevel.has(el.levelId)) byLevel.set(el.levelId, el.id);
+      if (openEnd) heads.push(el.id);
     }
   }
-  return [...byLevel.values()];
+  return heads;
 }
 
-/** Every finding on the drawn drains that reach one outfall, walked from each level's upstream pipe; each said once. */
+/** Every finding on the drawn drains that reach one outfall, walked from every upstream pipe; each target's finding said once. */
 export function outfallWalkFindingsAt(model: ModelState, outfallId: ElementId): OutfallWalkFinding[] {
   const out: OutfallWalkFinding[] = [];
   const said = new Set<string>();
   for (const head of upstreamHeads(model.elements, outfallId)) {
     for (const f of outfallWalk(model, head).findings) {
-      const key = `${f.code}\u0000${f.message}`;
+      const key = JSON.stringify([f.code, f.message, f.selectIds]);
       if (said.has(key)) continue;
       said.add(key);
       out.push(f);
