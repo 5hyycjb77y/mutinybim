@@ -1,4 +1,4 @@
-import { builtinPartType, partNode, pipeDims, runNeighbours, walkToOutfall, type BimElement, type Command, type ElementId, type GravityOutfall, type GravityOutfallRow, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { builtinPartType, outfallOf, partNode, pipeDims, runNeighbours, walkToOutfall, type BimElement, type Command, type ElementId, type GravityOutfall, type GravityOutfallRow, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { drainageRoleOf, sewerConnectionOf } from "./read";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -80,24 +80,17 @@ function invertAt(elements: Elements, seg: RunSegment, z: number): number | null
   return floor + z - inside / 2;
 }
 
-/** The walk's pipes in flow order, each oriented by which of its ends meets the next record. */
-function profileOf(elements: Elements, path: readonly ElementId[]): OutfallProfileRow[] {
-  const out: OutfallProfileRow[] = [];
-  path.forEach((id, i) => {
-    const seg = elements[id];
-    if (seg?.kind !== "run_segment" || seg.domain !== "pipe") return;
-    const next = path[i + 1];
-    const endLeads = next !== undefined && seg.links.end?.elementId === next;
-    const startLeads = next !== undefined && seg.links.start?.elementId === next;
-    const down = startLeads && !endLeads ? seg.start : seg.end;
-    const up = down === seg.start ? seg.end : seg.start;
-    const upInvert = invertAt(elements, seg, up.z);
-    const downInvert = invertAt(elements, seg, down.z);
-    if (upInvert === null || downInvert === null) return;
-    const planFt = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y) / MM_PER_FT;
-    out.push({ segmentId: seg.id, upstreamInvertMm: upInvert, downstreamInvertMm: downInvert, slopeInPerFt: planFt > 1e-6 ? (upInvert - downInvert) / MM_PER_IN / planFt : 0 });
-  });
-  return out;
+/** A pipe oriented toward the next record on its path to the outfall. */
+function profileRow(elements: Elements, seg: RunSegment, next: ElementId | undefined): OutfallProfileRow | null {
+  const endLeads = next !== undefined && seg.links.end?.elementId === next;
+  const startLeads = next !== undefined && seg.links.start?.elementId === next;
+  const down = startLeads && !endLeads ? seg.start : seg.end;
+  const up = down === seg.start ? seg.end : seg.start;
+  const upInvert = invertAt(elements, seg, up.z);
+  const downInvert = invertAt(elements, seg, down.z);
+  if (upInvert === null || downInvert === null) return null;
+  const planFt = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y) / MM_PER_FT;
+  return { segmentId: seg.id, upstreamInvertMm: upInvert, downstreamInvertMm: downInvert, slopeInPerFt: planFt > 1e-6 ? (upInvert - downInvert) / MM_PER_IN / planFt : 0 };
 }
 
 function startLevel(elements: Elements, start: BimElement | undefined, profile: readonly OutfallProfileRow[]): ElementId | undefined {
@@ -112,20 +105,38 @@ export function outfallWalk(model: ModelState, fromId: ElementId): OutfallWalkRe
   const walk = walkToOutfall(model, fromId);
   if ("refused" in walk) return { outfall: null, path: [], profile: [], findings: [{ code: "no_outfall", message: walk.refused, selectIds: [fromId] }] };
   const { outfall, path } = walk;
-  const profile = profileOf(elements, path);
+  const profile: OutfallProfileRow[] = [];
+  path.forEach((id, index) => {
+    const seg = elements[id];
+    const row = seg?.kind === "run_segment" && seg.domain === "pipe" ? profileRow(elements, seg, path[index + 1]) : null;
+    if (row) profile.push(row);
+  });
   const findings: OutfallWalkFinding[] = [];
 
   for (const row of profile) {
     if (row.slopeInPerFt < -1e-3) {
-      findings.push({ code: "runs_uphill", message: `${row.segmentId} runs uphill toward ${outfall.label}: slope it down toward ${outfall.label}`, selectIds: [row.segmentId] });
+      findings.push(uphillFinding(row, outfall));
     }
   }
 
   const last = profile[profile.length - 1];
+  const low = last && profile.reduce((a, b) => b.downstreamInvertMm < a.downstreamInvertMm ? b : a, last);
+  const levelId = startLevel(elements, elements[fromId], profile);
+  const protectedByValve = path.some(id => drainageRoleOf(elements, elements[id]) === "backwater_valve");
+  findings.push(...branchFindings(elements, outfall, last, low, levelId, profile[0]?.segmentId ?? fromId, protectedByValve));
+  return { outfall, path, profile, findings };
+}
+
+function uphillFinding(row: OutfallProfileRow, outfall: GravityOutfall): OutfallWalkFinding {
+  return { code: "runs_uphill", message: `${row.segmentId} runs uphill toward ${outfall.label}: slope it down toward ${outfall.label}`, selectIds: [row.segmentId] };
+}
+
+function branchFindings(elements: Elements, outfall: GravityOutfall, last: OutfallProfileRow | undefined,
+  low: OutfallProfileRow | undefined, levelId: ElementId | undefined, branch: ElementId, protectedByValve: boolean): OutfallWalkFinding[] {
+  const findings: OutfallWalkFinding[] = [];
   if (outfall.invertMm === null) {
     findings.push({ code: "invert_missing", message: `Can't check the fall to ${outfall.label} yet: add its invert`, selectIds: [outfall.elementId] });
-  } else if (last && last.downstreamInvertMm < outfall.invertMm - 0.5) {
-    const low = profile.reduce((a, b) => (b.downstreamInvertMm < a.downstreamInvertMm ? b : a), last);
+  } else if (low && last && last.downstreamInvertMm < outfall.invertMm - 0.5) {
     findings.push({
       code: "below_invert",
       message: `Building sewer reaches ${outfall.label} ${ft(outfall.invertMm - last.downstreamInvertMm)} ft below its invert: it can't drain by gravity`,
@@ -135,14 +146,10 @@ export function outfallWalk(model: ModelState, fromId: ElementId): OutfallWalkRe
   }
 
   if (outfall.backwater) {
-    const start = elements[fromId];
-    const levelId = startLevel(elements, start, profile);
     const floor = levelFloorMm(elements, levelId);
-    const protectedByValve = path.some((id) => drainageRoleOf(elements, elements[id]) === "backwater_valve");
     if (outfall.rimMm === null) {
       findings.push({ code: "rim_missing", message: `Can't check for backwater yet: add ${outfall.label}'s rim`, selectIds: [outfall.elementId] });
     } else if (floor !== null && floor < outfall.rimMm - 0.5 && !protectedByValve) {
-      const branch = profile[0]?.segmentId ?? fromId;
       findings.push({
         code: "backwater_required",
         message: `Fixtures on ${levelName(elements, levelId) ?? "this level"} sit below ${outfall.label}'s rim: a backwater valve is required on their branch`,
@@ -151,7 +158,7 @@ export function outfallWalk(model: ModelState, fromId: ElementId): OutfallWalkRe
       });
     }
   }
-  return { outfall, path, profile, findings };
+  return findings;
 }
 
 /**
@@ -172,39 +179,122 @@ export function outfallFixCommand(model: ModelState, fix: NonNullable<OutfallWal
   return { type: "place_part", partId, typeId, ...(entry ? { partType: entry.definition } : {}), levelId: seg.levelId, position: { x: at.x, y: at.y }, offsetMm: at.z };
 }
 
-/** Every pipe a gravity network starts from (an end that meets a fixture or nothing), reached from `outfallId`. */
-function upstreamHeads(elements: Elements, outfallId: ElementId): ElementId[] {
-  const out = elements[outfallId];
-  if (out?.kind !== "part") return [];
-  const starts = Object.keys(out.links ?? {}).map((c) => partNode(out.id, c));
-  const seen = new Set<string>(starts);
-  const queue = [...starts];
-  const heads: ElementId[] = [];
-  for (let i = 0; i < queue.length; i += 1) {
-    for (const next of runNeighbours(elements, queue[i] as string)) {
-      if (seen.has(next)) continue;
-      seen.add(next);
-      queue.push(next);
-      const el = elements[next];
-      if (el?.kind !== "run_segment" || el.domain !== "pipe") continue;
-      const openEnd = [el.links.start, el.links.end].some((l) => l === undefined || (elements[l.elementId]?.kind === "part" && l.elementId !== outfallId));
-      if (openEnd) heads.push(el.id);
-    }
-  }
-  return heads;
+interface DrainNode {
+  readonly element: BimElement;
+  readonly neighbours: string[];
+  readonly upstream: string[];
+  readonly outfall: GravityOutfall | null;
+  distance?: number;
+  downstream?: DrainNode;
+  row?: OutfallProfileRow;
+  first?: OutfallProfileRow;
+  last?: OutfallProfileRow;
+  low?: OutfallProfileRow;
+  protectedByValve?: boolean;
+  destination?: ElementId;
 }
 
-/** Every finding on the drawn drains that reach one outfall, walked from every upstream pipe; each target's finding said once. */
-export function outfallWalkFindingsAt(model: ModelState, outfallId: ElementId): OutfallWalkFinding[] {
-  const out: OutfallWalkFinding[] = [];
-  const said = new Set<string>();
-  for (const head of upstreamHeads(model.elements, outfallId)) {
-    for (const f of outfallWalk(model, head).findings) {
-      const key = JSON.stringify([f.code, f.message, f.selectIds]);
-      if (said.has(key)) continue;
-      said.add(key);
-      out.push(f);
+/** Index just the connected run. A part's connectors remain distinct graph nodes. */
+function connectedDrains(elements: Elements, starts: string[]): Map<string, DrainNode> {
+  const graph = new Map<string, DrainNode>();
+  const queue = new Set(starts);
+  for (const node of queue) {
+    const separator = node.indexOf("#");
+    const element = elements[separator < 0 ? node : node.slice(0, separator)];
+    if (!element) continue;
+    const neighbours = runNeighbours(elements, node);
+    graph.set(node, { element, neighbours, upstream: [], outfall: outfallOf(element, elements) });
+    for (const next of neighbours) queue.add(next);
+  }
+  for (const [node, drain] of graph) {
+    for (const next of drain.neighbours) graph.get(next)?.upstream.push(node);
+  }
+  return graph;
+}
+
+/** Distances to the nearest outfall let each pipe pick the same shortest path as
+ * walkToOutfall, including its neighbour-order tie break in a loop or between outfalls. */
+function routeToOutfalls(elements: Elements, graph: Map<string, DrainNode>): void {
+  const queue: DrainNode[] = [];
+  for (const node of graph.values()) {
+    if (node.outfall) {
+      node.distance = 0;
+      node.destination = node.outfall.elementId;
+      queue.push(node);
     }
   }
-  return out;
+  for (const node of queue) {
+    const distance = node.distance as number;
+    for (const key of node.upstream) {
+      const upstream = graph.get(key);
+      if (upstream && upstream.distance === undefined) {
+        upstream.distance = distance + 1;
+        queue.push(upstream);
+      }
+    }
+    if (distance === 0) continue;
+    for (const key of node.neighbours) {
+      const next = graph.get(key);
+      if (next?.distance === distance - 1) {
+        node.downstream = next;
+        node.destination = next.destination;
+        summariseDrain(elements, node, next);
+        break;
+      }
+    }
+  }
+}
+
+/** Downstream summaries are ready in distance order, including paths shared by many heads. */
+function summariseDrain(elements: Elements, node: DrainNode, next: DrainNode): void {
+  const el = node.element;
+  const row = el.kind === "run_segment" && el.domain === "pipe" ? profileRow(elements, el, next.element.id) : null;
+  if (row) node.row = row;
+  node.first = row ?? next.first;
+  node.last = next.last ?? node.first;
+  node.low = next.low;
+  // The single-head report starts its minimum at the last pipe, then takes
+  // the first strictly lower point in flow order. Preserve that fix target on ties.
+  if (row && (!node.low || row.downstreamInvertMm < node.low.downstreamInvertMm ||
+    (row.downstreamInvertMm === node.low.downstreamInvertMm && node.low !== node.last))) node.low = row;
+  node.protectedByValve = next.protectedByValve || drainageRoleOf(elements, el) === "backwater_valve";
+}
+
+function isBranchHead(graph: Map<string, DrainNode>, seg: RunSegment): boolean {
+  return [seg.links.start, seg.links.end].some(link => {
+    if (!link) return true;
+    const port = graph.get(partNode(link.elementId, link.port));
+    // A terminal fixture ends the path. An inline part's other connector continues it.
+    return port !== undefined && !port.outfall && port.neighbours.length === 1;
+  });
+}
+
+/** Findings for the fixture and open-ended branches that drain to this outfall. */
+export function outfallWalkFindingsAt(model: ModelState, outfallId: ElementId): OutfallWalkFinding[] {
+  const elements = model.elements;
+  const part = elements[outfallId];
+  if (part?.kind !== "part") return [];
+  const outfall = outfallOf(part, elements);
+  if (!outfall) return [];
+  const graph = connectedDrains(elements, Object.keys(part.links ?? {}).map(port => partNode(part.id, port)));
+  routeToOutfalls(elements, graph);
+  const findings: OutfallWalkFinding[] = [];
+  const checked = new Set<DrainNode>();
+  const seen = new Set<string>();
+  for (const head of graph.values()) {
+    const seg = head.element;
+    if (head.destination !== outfallId || seg.kind !== "run_segment" || seg.domain !== "pipe" || !isBranchHead(graph, seg)) continue;
+    // Only check paths actually serving a head. Siblings share the checked suffix.
+    for (let at: DrainNode | undefined = head; at && !checked.has(at); at = at.downstream) {
+      checked.add(at);
+      if (at.row && at.row.slopeInPerFt < -1e-3) findings.push(uphillFinding(at.row, outfall));
+    }
+    for (const finding of branchFindings(elements, outfall, head.last, head.low, seg.levelId,
+      head.first?.segmentId ?? seg.id, head.protectedByValve === true)) {
+      const key = JSON.stringify([finding.code, finding.message, finding.selectIds]);
+      if (!seen.has(key)) findings.push(finding);
+      seen.add(key);
+    }
+  }
+  return findings;
 }

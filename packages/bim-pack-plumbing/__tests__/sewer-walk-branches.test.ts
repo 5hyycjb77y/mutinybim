@@ -2,9 +2,10 @@
 import { asElementId, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { installFirstPartyPacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
-import { PLUMBING_GAS_PACK, outfallWalk, outfallWalkFindingsAt } from "../src";
+import { PLUMBING_GAS_PACK, outfallFixCommand, outfallWalk, outfallWalkFindingsAt } from "../src";
 import { drainageRules } from "../src/lint/drainage";
 import { DrainageBuilding, SEWER_CONNECTION } from "../../bim-kernel/__tests__/drainage-fixtures";
+import { combDrain } from "./sewer-comb-fixture";
 import { FT, SewerSite } from "./p13-fixtures";
 
 // Two independent branches on one floor, each joined to its own
@@ -90,6 +91,67 @@ describe("sewer walk checks every branch", () => {
     const model = branches(ORDER, true, {});
     const findings = outfallWalkFindingsAt(model, OUTFALL);
     expect(findings.map((f) => [f.code, f.selectIds])).toEqual([["invert_missing", [OUTFALL]], ["rim_missing", [OUTFALL]]]);
+  });
+
+  it("offers a valve only on the unprotected head of a shared basement drain", () => {
+    const s = new SewerSite();
+    s.manhole({ invertFt: -15, rimFt: -2 });
+    s.drawDrain();
+    const trunk = s.segments[0]!;
+    s.ok({ type: "route_run", idPrefix: "side", levelId: "lvl-b", domain: "pipe", size: SIZE,
+      system: { id: "san-1", kind: "sanitary", name: "Sanitary" }, elevationMm: 300,
+      points: [{ x: 10 * FT, y: 10 * FT }, { x: 10 * FT, y: 0 }], to: { kind: "run_branch", segmentId: trunk } });
+    s.linkToPart("mh-1");
+    const side = s.head.elements["side-s1"];
+    if (side?.kind !== "run_segment") throw new Error("missing side branch");
+    const command = outfallFixCommand(s.head, { label: "Place a valve", places: "backwater_valve", at: side.id }, "valve");
+    if ("refused" in command) throw new Error(command.refused);
+    s.ok(command);
+    const valve = s.head.elements.valve;
+    if (valve?.kind !== "part") throw new Error("missing valve");
+    const inlet = asElementId("protected-head");
+    const model: ModelState = { ...s.head, elements: { ...s.head.elements,
+      [inlet]: { ...side, id: inlet, links: { end: { elementId: valve.id, port: "in" } } },
+      [valve.id]: { ...valve, links: { in: { elementId: inlet, port: "end" }, out: { elementId: side.id, port: "start" } } },
+      [side.id]: { ...side, links: { ...side.links, start: { elementId: valve.id, port: "out" } } },
+    } };
+    expect(outfallWalk(model, inlet).findings).toEqual([]);
+    const expected = outfallWalk(model, trunk).findings;
+    expect(expected).toEqual([expect.objectContaining({ code: "backwater_required", fix: expect.objectContaining({ at: trunk }) })]);
+    expect(outfallWalkFindingsAt(model, asElementId("mh-1"))).toEqual(expected);
+    expect(lint(model)).toEqual([expect.objectContaining({ elementIds: [trunk, "mh-1"].sort() })]);
+  });
+
+  it("bounds graph reads on a comb with one branch at each trunk segment", () => {
+    const count = 64;
+    const { model, heads } = combDrain(count);
+    let reads = 0;
+    const elements = new Proxy(model.elements, { get(target, key, receiver) {
+      reads++;
+      return Reflect.get(target, key, receiver);
+    } });
+    const findings = outfallWalkFindingsAt({ ...model, elements }, asElementId("mh-1"));
+    expect(findings.map(f => f.fix?.at).sort()).toEqual(heads.sort());
+    expect(reads).toBeLessThan(100 * count);
+  });
+
+  it("assigns a shared network's head to the same nearest outfall as its individual walk", () => {
+    const { model } = combDrain(1);
+    const pipe = model.elements["trunk-0"];
+    const far = model.elements["mh-1"];
+    if (pipe?.kind !== "run_segment" || far?.kind !== "part") throw new Error("missing drain");
+    const near = asElementId("mh-2");
+    const twoOutfalls = { ...model, elements: { ...model.elements,
+      [near]: { ...far, id: near, mark: "MH-2", links: { inlet: { elementId: pipe.id, port: "start" } } },
+      [pipe.id]: { ...pipe, links: { ...pipe.links, start: { elementId: near, port: "inlet" } } },
+    } };
+    const walk = outfallWalk(twoOutfalls, asElementId("side-0"));
+    expect(walk.outfall?.elementId).toBe(near);
+    expect(walk.findings.map(f => [f.code, f.selectIds])).toEqual([
+      ["runs_uphill", [pipe.id]], ["backwater_required", ["side-0"]],
+    ]);
+    expect(outfallWalkFindingsAt(twoOutfalls, near)).toEqual(walk.findings);
+    expect(outfallWalkFindingsAt(twoOutfalls, far.id)).toEqual([]);
   });
 
   it("says a shared downstream uphill pipe once when more than one head reaches it", () => {
