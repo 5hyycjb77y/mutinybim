@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementValues, executeCommand, gatedRecordFeatures, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import {
   CLASH_DETAIL_LEVELS,
@@ -14,11 +14,13 @@ import {
   KIT_EXAMPLES,
   KIT_RECIPES,
   kitExample,
+  analyzeScriptOutputImpacts,
   checkScriptOutput,
   checkScriptSource,
   commandFields,
   connectorEndTypesRecipe,
   evaluateClashReport,
+  evaluateSelfClashes,
   kitUseWarnings,
   lintScript,
   parseScriptOutput,
@@ -33,8 +35,10 @@ import {
   type ModelSlice,
   type OutputCheck,
   type RawClashReportOptions,
+  type ScriptImpactReport,
   type ScriptOutput,
   type ScriptRunResult,
+  type SelfClashReport,
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
@@ -359,6 +363,8 @@ interface Checked {
   readonly change: ScriptChangeReport;
   readonly hash: string;
   readonly clashes?: ClashReport;
+  readonly selfClashes?: SelfClashReport;
+  readonly governance?: ScriptImpactReport;
 }
 
 const DEFAULT_RUN_CLASH_TYPES = ["hard", "self", "clearance", "dedicated_space", "ceiling"] as const;
@@ -426,7 +432,31 @@ async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: 
   if (output.kind === "part_types") return { output, check, change: partTypesChange(output), hash: outputHash(output) };
   const change = editsChange(run.head, output, run.slice);
   if ("refused" in change) return { refused: change.refused };
-  return { output, check, change, hash: outputHash(output), ...(clashes ? { clashes } : {}) };
+  // WS-5 automatic self-clash guard: when the script creates/edits runs or parts, surface any hard self-clashes automatically.
+  let selfClashes: SelfClashReport | undefined;
+  try {
+    const sc = evaluateSelfClashes(run.head, output, { features: run.slice.features });
+    if (sc.evaluated && sc.total > 0) selfClashes = sc;
+  } catch {
+    // Non-fatal preview enrichment; core checkScriptOutput already validated the edits.
+  }
+  // WS-6 low-token governance impacts: surface impacted prior decisions & linked detail views on preview.
+  let governance: ScriptImpactReport | undefined;
+  try {
+    const gov = analyzeScriptOutputImpacts(run.head, output, run.slice.features);
+    if (gov.decisionImpacts.length > 0 || gov.detailImpacts.length > 0) governance = gov;
+  } catch {
+    // Non-fatal preview enrichment.
+  }
+  return {
+    output,
+    check,
+    change,
+    hash: outputHash(output),
+    ...(clashes ? { clashes } : {}),
+    ...(selfClashes ? { selfClashes } : {}),
+    ...(governance ? { governance } : {}),
+  };
 }
 
 /** Loads the part geometry engine for pictures; without it the checks still run and say there is no picture. */
@@ -444,13 +474,53 @@ async function drawingEngine(helpers: ScriptToolHost): Promise<void> {
  * in the script is fixed by a replacement, and a fault of the script machine
  * (not the script's) is run once more by the id, never rewritten.
  */
-function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string) {
+function blockingDecisionsFromRefusal(message: string, head?: ModelState) {
+  if (!head || !/Strict provenance enforcement refused/i.test(message)) return undefined;
+  const ids = [...message.matchAll(/"([a-zA-Z0-9._:-]+)"/g)].map((m) => m[1]).filter((id): id is string => Boolean(id));
+  const seen = new Set<string>();
+  const out: Array<{
+    readonly id: string;
+    readonly subjectId: string;
+    readonly key: string;
+    readonly title: string;
+    readonly decidedBy: string;
+    readonly publicNote?: string;
+  }> = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    const el = head.elements[id];
+    if (!el || !isDeterminationRecord(el)) continue;
+    seen.add(id);
+    const body = el.determination;
+    const note = body.publicNote?.trim();
+    out.push({
+      id: el.id,
+      subjectId: body.subject.kind === "model" || !body.subject.id ? "model" : body.subject.id,
+      key: body.key,
+      title: body.title?.trim() || `${body.key}: ${String(body.value)}`,
+      decidedBy: body.decidedBy,
+      ...(note ? { publicNote: note.length > 220 ? `${note.slice(0, 219)}…` : note } : {}),
+    });
+    if (out.length >= 3) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string, head?: ModelState) {
   const cap = stopped.code.startsWith("cap_");
   const machine = stopped.code === "runner_error";
+  const words = runFailureWords(stopped, RUNNER_CONTRACT);
+  const blocking = blockingDecisionsFromRefusal(words, head);
   return {
     status: "stopped",
     code: stopped.code,
-    message: clip(runFailureWords(stopped, RUNNER_CONTRACT)),
+    message: clip(words),
+    ...(blocking
+      ? {
+          blocking_decisions: blocking,
+          guidance: "Review publicNote and confirm with the engineer before changing a locked design basis, or call ctx.decisions.supersede({ determinationId, value, reasoning, publicNote, decidedBy }) in the script.",
+        }
+      : {}),
     ...(cap ? { retry: "Change the script or its values first; this exact run will stop the same way and is not run again in this thread." } : {}),
     ...(repeated ? { not_run: true } : {}),
     ...(scriptId && machine ? { script_id: scriptId, retry_with: `script: { id: "${scriptId}" }` } : idPart(scriptId, true)),
@@ -646,7 +716,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
     : {}),
   read_more: 'search: a topic (the two best matches whole, the rest by name). topic: one function or recipe by its exact name, whole with its example. command: one ctx.edit command\'s fields. example: one whole script.',
   prefer: "One script for a multi-step layout (connect N parts to a run, place and route equipment, a sheet per level) instead of many single tool calls: one preview, one Approve, one Undo.",
-  module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
+  module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
   kit: kitByNamespace(),
   /** The jobs an engineer names, each with a worked example: read one with topic (topic: "Schedules") for its steps and script. */
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
@@ -912,7 +982,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             stopped.set(stoppedKey(resolved.script.seed, values, run.slice.revision), got.stopped);
             STOPPED.set(conv, stopped);
           }
-          return json(stoppedBody(got.stopped, repeated, sid));
+          return json(stoppedBody(got.stopped, repeated, sid, run.head));
         }
         if ("refused" in got) return json({ status: "has_issues", message: clip(got.refused), ...idPart(sid, true), nothing_changed: true });
         const manifest = run.result.ok ? run.result.manifest : undefined;
@@ -1004,6 +1074,14 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             changes: { creates: got.change.summary.creates, edits: got.change.summary.edits, deletes: got.change.summary.deletes },
             checks: checkLines(got.check),
             ...(got.clashes ? { clashes: got.clashes } : {}),
+            ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
+            ...(got.governance
+              ? {
+                  decision_impacts: got.governance.decisionImpacts,
+                  detail_impacts: got.governance.detailImpacts,
+                  governance_notices: got.governance.notices,
+                }
+              : {}),
             ...report,
             approval,
             ...(tier.tier === "ask_every_time" ? { approval_reasons: tier.reasons } : {}),

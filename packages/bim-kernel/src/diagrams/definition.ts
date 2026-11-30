@@ -85,8 +85,23 @@ export const diagramHintsSchema = z
     notes: z.array(z.string().trim().min(1).max(200)).max(12),
     systemKinds: z.array(z.string().trim().min(1).max(40)).max(12),
     pipeLabels: z.array(z.enum(PIPE_LABELS)).max(PIPE_LABELS.length),
-    /** Text moved by hand, keyed by `diagramTextKey` (drawing mm). The text keeps reading the model; only where it sits changes. leader: draw one back (absent: when moved well away). */
-    textOffsets: z.record(z.string().trim().min(1).max(200), z.object({ dx: z.number().finite().min(-5000).max(5000), dy: z.number().finite().min(-5000).max(5000), leader: z.boolean().optional() }).strict()),
+    /** Print load / capacity annotations on runs where rated capacity is known. Absent: off. */
+    showCapacity: z.boolean(),
+    /** Highlight the governing critical path from source to most remote terminal with pressure drop callout. Absent: off. */
+    highlightCriticalPath: z.boolean(),
+    /** Text moved by hand, keyed by `diagramTextKey` (drawing mm). The text keeps reading the model; only where it sits changes. leader: draw one back (absent: when moved well away). elbow/anchor: optional hand-dragged leader knee & attachment point (drawing mm). */
+    textOffsets: z.record(
+      z.string().trim().min(1).max(200),
+      z
+        .object({
+          dx: z.number().finite().min(-5000).max(5000),
+          dy: z.number().finite().min(-5000).max(5000),
+          leader: z.boolean().optional(),
+          elbow: z.object({ x: z.number().finite().min(-50000).max(50000), y: z.number().finite().min(-50000).max(50000) }).strict().optional(),
+          anchor: z.object({ x: z.number().finite().min(-50000).max(50000), y: z.number().finite().min(-50000).max(50000) }).strict().optional(),
+        })
+        .strict(),
+    ),
     /** Round 12: print the available fault current at each bus. Absent: off. Written only when every peer advertises `DIAGRAM_FAULT_CURRENT_FEATURE`. */
     faultCurrent: z.boolean(),
     /** How run lengths without an explicit `lengthFt` are resolved (`explicit` = 0 ft worst-case, `shortest` = 3D straight-line, `manhattan` = 3D rectilinear). */

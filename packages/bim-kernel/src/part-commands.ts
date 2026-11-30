@@ -204,6 +204,8 @@ export interface CommandContext {
   readonly mergeLanding?: MergeLanding;
   /** `import_elements` only: one chunk of a linked model's converted records, from the model server's own conversion (import/apply.ts). */
   readonly importLanding?: { readonly records: readonly BimElement[] };
+  /** Explicit determination ids acknowledged/overridden for this command when `model.settings.strictProvenance` is enabled. */
+  readonly overrideDeterminationIds?: readonly string[];
 }
 
 /** What one merged part writes on Main (the model server's `MainLander`). */
@@ -1040,11 +1042,15 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     const value = el ? authoredFieldValue(el, w.field) : undefined;
     if (el && value !== undefined) authored.push({ elementId: w.elementId, field: w.field, value });
   }
-  return finish(reader, working, restored, authored, fieldIntents(authored), {
+  const result = finish(reader, working, restored, authored, fieldIntents(authored), {
     removedIds: removed,
     removedConnections: target.addedConnections ?? [],
     addedConnections: target.removedConnections ?? [],
   });
+  if (result.ok && target.beforeSettings) {
+    return { ...result, model: { ...result.model, settings: target.beforeSettings } };
+  }
+  return result;
 }
 
 export function executePartCommand(model: ModelState, command: PartCommand, context: CommandContext): ExecuteResult {

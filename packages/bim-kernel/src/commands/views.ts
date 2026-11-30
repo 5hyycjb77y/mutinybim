@@ -6,6 +6,7 @@ import { canonicalJson } from "../canonical";
 import { sheetFigureSchema } from "../annotation/figures";
 import { sheetMarkupSpecSchema } from "../annotation/markups";
 import { recomputeDerivedAfter } from "../derived";
+import { recordDirectTouched, type ExecuteOk } from "../command-core";
 import { peerReads } from "../elements/feature";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
@@ -307,6 +308,12 @@ const viewPropsPatchObject = z
     /** A v2 schedule: classes, typed columns (fields, formulas, aggregates, expand), groups, list or form. */
     scheduleV2: scheduleV2Schema,
     diagram: diagramDefinitionSchema,
+    /** Model element ids linked to this view for staleness alerts; null or [] clears them. */
+    linkedElementIds: z.array(id).max(500).nullable(),
+    /** System/service ids linked to this view for staleness alerts; null or [] clears them. */
+    linkedSystemIds: z.array(id).max(200).nullable(),
+    /** Model revision when this view's linked details were last reviewed; null clears it. */
+    lastReviewedRevision: z.number().int().min(0).nullable(),
   })
   .partial()
   // An add-on's record under its view graphics row's `hintsKey` passes through to the row's own schema; any other key is refused by name.
@@ -358,7 +365,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     viewType: z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "schedule", "detail"]),
     cropMin: vec2,
     cropMax: vec2,
-    props: viewPropsPatchObject.extend({ discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), viewTemplateId: id.transform(asElementId), cropPolygon: z.array(vec2).min(3).max(200).readonly(), ...view3dPropsShape }).partial().optional(),
+    props: viewPropsPatchObject.extend({ discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), viewTemplateId: id.transform(asElementId), cropPolygon: z.array(vec2).min(3).max(200).readonly(), linkedElementIds: z.array(id.transform(asElementId)).max(500).readonly(), linkedSystemIds: z.array(id.transform(asElementId)).max(200).readonly(), lastReviewedRevision: z.number().int().min(0), ...view3dPropsShape }).partial().optional(),
   }),
   z.object({
     ...base,
@@ -853,12 +860,34 @@ function replacedScheduleKinds(current: ViewProps | undefined, patch: z.infer<ty
 
 /** Patch fields replace; `discipline: null` clears the discipline (everything prints in ink). */
 function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPropsPatch>): ViewProps {
-  const { discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, categoryOverrides, cropPolygon, hiddenElementIds, ...rest } = patch;
+  const { discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, categoryOverrides, cropPolygon, hiddenElementIds, linkedElementIds, linkedSystemIds, lastReviewedRevision, ...rest } = patch;
   let merged: ViewProps = { ...current, ...rest };
+  if (lastReviewedRevision !== undefined) {
+    const { lastReviewedRevision: _oldRev, ...withoutRev } = merged;
+    merged = lastReviewedRevision === null ? withoutRev : { ...withoutRev, lastReviewedRevision };
+  }
   if (hiddenElementIds !== undefined) {
     const { hiddenElementIds: _oldHidden, ...withoutHidden } = merged;
     const deduped = [...new Set(hiddenElementIds)];
     merged = deduped.length === 0 ? withoutHidden : { ...withoutHidden, hiddenElementIds: deduped };
+  }
+  if (linkedElementIds !== undefined) {
+    const { linkedElementIds: _oldLinked, ...withoutLinked } = merged;
+    if (linkedElementIds === null) {
+      merged = withoutLinked;
+    } else {
+      const deduped = [...new Set(linkedElementIds)].map(asElementId);
+      merged = deduped.length === 0 ? withoutLinked : { ...withoutLinked, linkedElementIds: deduped };
+    }
+  }
+  if (linkedSystemIds !== undefined) {
+    const { linkedSystemIds: _oldLinkedSys, ...withoutLinkedSys } = merged;
+    if (linkedSystemIds === null) {
+      merged = withoutLinkedSys;
+    } else {
+      const deduped = [...new Set(linkedSystemIds)].map(asElementId);
+      merged = deduped.length === 0 ? withoutLinkedSys : { ...withoutLinkedSys, linkedSystemIds: deduped };
+    }
   }
   if (cropPolygon !== undefined) {
     const { cropPolygon: _oldPoly, ...withoutPoly } = merged;
@@ -1076,7 +1105,7 @@ export function viewContentItems(model: Pick<ModelState, "elements" | "connectio
  * crop stays where it was on paper. With `keepCenter` it keeps its centre
  * on the sheet instead (the model shifts on paper).
  */
-function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, after: Rect, view: ViewElement, write: (el: BimElement) => void, authored: AuthoredWrite[], keepCenter = false): void {
+function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, after: Rect, view: ViewElement, write: (el: BimElement) => void, authored: AuthoredWrite[], keepCenter = false, nextScale?: number): void {
   const vp = docs.viewportByView.get(view.id);
   if (!vp) return;
   reader.find(vp.id);
@@ -1086,12 +1115,13 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   const deg = viewRotationDeg(siteOf(reader.model), view);
   const r = (deg * Math.PI) / 180;
   const d = { x: (a.x - b.x) * Math.cos(r) - (a.y - b.y) * Math.sin(r), y: (a.x - b.x) * Math.sin(r) + (a.y - b.y) * Math.cos(r) };
-  const size = framePaperSize(reader.model, view, after, vp.scale);
+  const scale = nextScale ?? vp.scale;
+  const size = framePaperSize(reader.model, view, after, scale);
   // A live diagram grows down and right from its top-left corner, as it is drawn (frameForViewport).
   const center = view.props?.diagram
     ? roundVec({ x: vp.center.x - vp.size.x / 2 + size.x / 2, y: vp.center.y - vp.size.y / 2 + size.y / 2 })
-    : keepCenter ? vp.center : roundVec({ x: vp.center.x + d.x / vp.scale, y: vp.center.y - d.y / vp.scale });
-  const next: Viewport = { ...vp, center, size };
+    : keepCenter ? vp.center : roundVec({ x: vp.center.x + d.x / scale, y: vp.center.y - d.y / scale });
+  const next: Viewport = { ...vp, scale, center, size };
   const paper = paperOf(sheet);
   if (!keepCenter && (center.x < 0 || center.y < 0 || center.x > paper.x || center.y > paper.y)) {
     const at = (p: Vec2) => `(${Math.round(p.x)}, ${Math.round(p.y)})`;
@@ -1103,6 +1133,7 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   checkViewport(sheet, next);
   write(next);
   authored.push({ elementId: vp.id, field: F.size, value: size }, { elementId: vp.id, field: F.center, value: center });
+  if (scale !== vp.scale) authored.push({ elementId: vp.id, field: F.scale, value: scale });
 }
 
 function checkViewport(sheet: Sheet, vp: Pick<Viewport, "center" | "size" | "id">): void {
@@ -1253,7 +1284,7 @@ function finishDocs(reader: TrackedReader, working: Record<string, BimElement>, 
   sharePartitionIndex(base.elements, derived.model.elements, changed);
   shareDocumentIndex(base.elements, derived.model, changed);
   carryOrganization(base.elements, derived.model.elements, changed);
-  return {
+  const res: ExecuteOk = {
     ok: true,
     model: derived.model,
     changedIds: changed,
@@ -1265,6 +1296,7 @@ function finishDocs(reader: TrackedReader, working: Record<string, BimElement>, 
     intents: authored.map((a) => ({ kind: "field_equals" as const, elementId: a.elementId, field: a.field, value: a.value })),
     ...(check.open.length > 0 ? { openIssues: check.open } : {}),
   };
+  return recordDirectTouched(res, touched);
 }
 
 function guarded(fn: () => ExecuteResult): ExecuteResult {
@@ -1515,7 +1547,8 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         }
         // The window a live diagram fills is what it draws from the model now, not just its own drafting.
         const items = viewContentItems(model, view);
-        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true);
+        const syncedScale = command.props.scale !== undefined ? props.scale : undefined;
+        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true, syncedScale);
         break;
       }
       case "set_view_crop": {
@@ -1753,11 +1786,16 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const sheet = live(reader, vp.sheetId, "sheet", "The sheet");
         const view = live(reader, vp.viewId, "view", "The view");
         if (view.viewType === "schedule") fail("Schedules print at their own size; they have no drawing scale.", [vp.id]);
-        // Keep the same crop box: the frame grows or shrinks on paper.
+        // Keep the same crop box: the frame grows or shrinks on paper. Also sync the view's own scale so the view and sheet viewport never disagree.
         const size = framePaperSize(model, view, viewWindowIn(model, view), command.scale);
         checkViewport(sheet, { ...vp, size });
         write({ ...vp, scale: command.scale, size });
         authored.push({ elementId: vp.id, field: F.scale, value: command.scale });
+        if (view.props?.scale !== command.scale) {
+          const nextViewProps = { ...(view.props ?? {}), scale: command.scale };
+          write({ ...view, props: nextViewProps });
+          authored.push({ elementId: view.id, field: F.prop("scale"), value: canonicalJson(command.scale) });
+        }
         break;
       }
       case "set_viewport_north_arrow": {

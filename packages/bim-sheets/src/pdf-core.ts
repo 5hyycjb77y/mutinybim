@@ -1,11 +1,49 @@
 import fontkit from "@pdf-lib/fontkit";
-import { LineCapStyle, PDFArray, PDFDocument, PDFName, PDFString, StandardFonts, degrees, rgb, type PDFFont, type RGB } from "pdf-lib";
-import { TONE_GREY, fillGrey, lineWidthMm, organizationOf, smoothStrokeSvgPath, type ModelState, type SheetScene, type Tone } from "@permitzip/bim-kernel";
+import {
+  LineCapStyle,
+  LineJoinStyle,
+  PDFArray,
+  PDFDocument,
+  PDFName,
+  PDFString,
+  StandardFonts,
+  closePath,
+  degrees,
+  lineTo,
+  moveTo,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  setDashPattern,
+  setLineCap,
+  setLineJoin,
+  setLineWidth,
+  setStrokingColor,
+  stroke,
+  type PDFFont,
+  type RGB,
+} from "pdf-lib";
+import {
+  TONE_GREY,
+  collectConnectedSolidLineChain,
+  detectCircularFill,
+  detectSquareJunctionDot,
+  fillGrey,
+  lineWidthMm,
+  organizationOf,
+  resolveScheduleHref,
+  smoothStrokeSvgPath,
+  type DocumentUrlResolver,
+  type ModelState,
+  type SheetScene,
+  type Tone,
+} from "@permitzip/bim-kernel";
 import { drawTextBlocks } from "./text/pdf-text";
 import { WinAnsiWriter } from "./text/win-ansi";
 import type { NoteFontSource } from "./text/fonts";
 
 export { NOTE_FONT_URL_BASE, NoteFontMismatchError, fetchNoteFonts, type NoteFontSource } from "./text/fonts";
+export type { DocumentUrlResolver };
 
 /**
  * The vector PDF writer with no Node dependencies, so the browser can print a
@@ -74,6 +112,14 @@ export interface PdfPrintOptions {
   readonly sceneFonts?: SceneFontSource;
   /** Every colour printed black, as a black-only plotter prints it. */
   readonly monochrome?: boolean;
+  /**
+   * Host-neutral resolver mapping logical document references carried on text
+   * primitives (e.g. `doc:<id>` or relative cut-sheet slugs from schedule
+   * cells) to public `http://` or `https://` download URLs at print time.
+   * Unsafe schemes (`javascript:`, `data:`, `file:`, etc.) are strictly
+   * rejected and never passed to the resolver.
+   */
+  readonly resolveDocumentUrl?: DocumentUrlResolver;
 }
 
 /** Keyword that carries a library title block's Verify-code slot (paper mm) to the issue step's stamp. */
@@ -219,21 +265,66 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     }
   };
   const overlayStrokes: Array<Extract<SheetScene["primitives"][number], { kind: "stroke" }>> = [];
-  for (const p of scene.primitives) {
+  for (let i = 0; i < scene.primitives.length; i++) {
+    const p = scene.primitives[i]!;
     if (p.kind === "line") {
+      const dot = detectSquareJunctionDot(scene.primitives, i);
+      if (dot) {
+        page.drawCircle({
+          x: x(dot.center.x),
+          y: y(dot.center.y),
+          size: dot.radius * MM_TO_PT,
+          color: toneColor(p.tone, p.color),
+          borderWidth: 0,
+        });
+        i += dot.count - 1;
+        continue;
+      }
+      const chain = collectConnectedSolidLineChain(scene.primitives, i);
+      if (chain && chain.count >= 2 && chain.points.length >= 2) {
+        const startPt = chain.points[0]!;
+        page.pushOperators(
+          pushGraphicsState(),
+          setStrokingColor(toneColor(p.tone, p.color)),
+          setLineWidth(lineWidthMm(p) * MM_TO_PT),
+          setLineCap(LineCapStyle.Round),
+          setLineJoin(LineJoinStyle.Miter),
+          setDashPattern([], 0),
+          moveTo(x(startPt.x), y(startPt.y)),
+          ...chain.points.slice(1).map((q) => lineTo(x(q.x), y(q.y))),
+          ...(chain.closed ? [closePath()] : []),
+          stroke(),
+          popGraphicsState(),
+        );
+        i += chain.count - 1;
+        continue;
+      }
       page.drawLine({
         start: { x: x(p.a.x), y: y(p.a.y) },
         end: { x: x(p.b.x), y: y(p.b.y) },
         thickness: lineWidthMm(p) * MM_TO_PT,
         color: toneColor(p.tone, p.color),
+        lineCap: LineCapStyle.Round,
         dashArray: p.dash ? p.dash.map((d) => d * MM_TO_PT) : undefined,
       });
     } else if (p.kind === "fill") {
       if (p.points.length < 3) continue;
       const g = fillGrey(p.grey, p.tone);
-      // SVG path in points, y down from the page's top-left (pdf-lib flips it).
-      const path = p.points.map((q, i) => `${i === 0 ? "M" : "L"}${(q.x * MM_TO_PT).toFixed(3)} ${(q.y * MM_TO_PT).toFixed(3)}`).join(" ") + " Z";
-      page.drawSvgPath(path, { x: 0, y: height, color: p.color && !print.monochrome ? hexColor(p.color) : rgb(g, g, g), borderWidth: 0 });
+      const fillColor = p.color && !print.monochrome ? hexColor(p.color) : rgb(g, g, g);
+      const circ = detectCircularFill(p.points);
+      if (circ) {
+        page.drawCircle({
+          x: x(circ.center.x),
+          y: y(circ.center.y),
+          size: circ.radius * MM_TO_PT,
+          color: fillColor,
+          borderWidth: 0,
+        });
+      } else {
+        // SVG path in points, y down from the page's top-left (pdf-lib flips it).
+        const path = p.points.map((q, idx) => `${idx === 0 ? "M" : "L"}${(q.x * MM_TO_PT).toFixed(3)} ${(q.y * MM_TO_PT).toFixed(3)}`).join(" ") + " Z";
+        page.drawSvgPath(path, { x: 0, y: height, color: fillColor, borderWidth: 0 });
+      }
     } else if (p.kind === "rect") {
       page.drawRectangle({
         x: x(p.at.x),
@@ -242,6 +333,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
         height: p.size.y * MM_TO_PT,
         borderColor: toneColor(undefined, p.color),
         borderWidth: lineWidthMm(p) * MM_TO_PT,
+        borderLineCap: LineCapStyle.Round,
       });
     } else if (p.kind === "circle") {
       page.drawCircle({
@@ -250,6 +342,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
         size: p.r * MM_TO_PT,
         borderColor: toneColor(p.tone, p.color),
         borderWidth: lineWidthMm(p) * MM_TO_PT,
+        borderLineCap: LineCapStyle.Round,
         ...(p.dash ? { borderDashArray: p.dash.map((d) => d * MM_TO_PT) } : {}),
       });
     } else if (p.kind === "stroke") {
@@ -262,7 +355,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
       const text = face ? p.text : winAnsi.text(font, p.text);
       const textWidth = font.widthOfTextAtSize(text, size);
       const dx = p.anchor === "middle" ? -textWidth / 2 : p.anchor === "end" ? -textWidth : 0;
-      const safeHref = p.href && /^https?:\/\//i.test(p.href.trim()) ? p.href.trim() : null;
+      const safeHref = p.href ? resolveScheduleHref(p.href, print.resolveDocumentUrl) : null;
       const capPt = p.size * MM_TO_PT;
       const descPt = capPt * 0.24;
       // Match SVG vAlign="middle": shift baseline down by 0.35 * cap height so centered inline codes align identically in PDF and SVG.
