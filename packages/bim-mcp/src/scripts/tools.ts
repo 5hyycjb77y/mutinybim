@@ -19,16 +19,18 @@ import {
   checkScriptOutput,
   checkScriptSource,
   commandFields,
+  commandNamed,
   connectorEndTypesRecipe,
   evaluateClashReport,
   evaluateSelfClashes,
   kitUseWarnings,
   lintScript,
+  nearCommandNames,
+  nearTopicNames,
   parseScriptOutput,
   partTypeItemsFromRun,
   readsWarnings,
   runFailureWords,
-  searchCommands,
   searchReference,
   sliceAsModel,
   sliceModel,
@@ -89,6 +91,16 @@ export type ScriptToolHelpers = ScriptToolHost;
  */
 
 const json = (value: unknown): ToolResult => ({ content: [{ type: "text", text: stringifyToolJson(value) }] });
+
+/**
+ * A command's fields for bim_script_reference. The one-line fields say everything for most commands;
+ * when a nested shape had to be shortened, the concise TypeScript type comes too, not a raw JSON Schema tree.
+ */
+function commandAnswer(found: NonNullable<ReturnType<typeof commandFields>>): Record<string, unknown> {
+  const cut = found.fields.some((f) => f.includes("{…}") || /: unknown\b/.test(f));
+  return { command: found.type, from: found.from, fields: found.fields, ...(cut ? { type_shape: found.typeShape } : {}) };
+}
+
 const failure = (message: string): ToolResult => ({ content: [{ type: "text", text: message }], isError: true });
 
 const FIRM_SCOPE = "firm";
@@ -739,7 +751,9 @@ function searchHits(query: string) {
   const found = searchReference(query).map((h) => {
     if (h.kind !== "function" && h.kind !== "recipe") return h;
     whole += 1;
-    return whole <= FULL_HITS ? h : { kind: h.kind, name: h.name, summary: h.summary, read: `bim_script_reference({ topic: "${h.name}" })` };
+    if (whole <= FULL_HITS) return h;
+    const options = h.kind === "function" && h.options ? { options: h.options } : {};
+    return { kind: h.kind, name: h.name, summary: h.summary, ...options, read: `bim_script_reference({ topic: "${h.name}" })` };
   });
   const q = query.toLowerCase();
   const sending = SENDING_WORDS.some((w) => q.includes(w)) ? [{ kind: "topic", name: SENDING_SCRIPTS.name, summary: SENDING_SCRIPTS.summary, read: `bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" })` }] : [];
@@ -839,16 +853,16 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           return json({ example: x.name, title: x.title, builds: x.builds, run: "Send source as script.source to bim_run_script with the reads it declares; check, then apply.", source: x.source });
         }
         if (args.command) {
-          const found = commandFields(args.command);
+          const found = commandFields(commandNamed(args.command) ?? args.command);
           if (!found) {
             const query = args.command.replace(/_/g, " ");
-            const nearCommands = searchCommands(query, 6).map((c) => c.type);
+            const nearCommands = [...nearCommandNames(args.command, 6)];
             const nearTopics = searchReference(query, 6)
               .filter((h) => h.kind === "function" || h.kind === "recipe")
               .slice(0, 4)
               .map((h) => h.name);
             const hints = [
-              nearCommands.length ? `Near commands: ${nearCommands.join(", ")}.` : "",
+              nearCommands.length ? `Did you mean ${nearCommands.join(", ")}?` : "",
               nearTopics.length ? `Related kit functions/recipes: ${nearTopics.join(", ")}.` : "",
             ]
               .filter(Boolean)
@@ -857,23 +871,30 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
               found: false,
               command: args.command,
               message: `ctx.edit has no command "${args.command}".${hints ? ` ${hints}` : ""} Search with bim_script_reference({ search }).`,
-              ...(nearCommands.length ? { near_commands: nearCommands } : {}),
+              ...(nearCommands.length ? { did_you_mean: nearCommands, near_commands: nearCommands } : {}),
               ...(nearTopics.length ? { near_topics: nearTopics } : {}),
             });
           }
-          // The one-line fields say everything for most commands; when a nested shape had to be shortened,
-          // attach the concise TypeScript type instead of a raw JSON Schema tree to keep context tight.
-          const cut = found.fields.some((f) => f.includes("{…}") || /: unknown\b/.test(f));
-          return json({ command: found.type, from: found.from, fields: found.fields, ...(cut ? { type_shape: found.typeShape } : {}) });
+          return json(commandAnswer(found));
         }
         if (args.topic) {
           const found = referenceTopic(args.topic);
+          // A command's own name sent as a topic (`lock_elements`) is that command: answer it, not its near spellings.
+          const asCommand = found ? null : commandFields(commandNamed(args.topic) ?? "");
+          if (asCommand) {
+            return json({ topic: args.topic, message: `"${args.topic}" is a ctx.edit command, not a kit function. Its fields follow.`, ...commandAnswer(asCommand) });
+          }
           if (!found) {
             const near = searchReference(args.topic, 5).map((h) => h.name);
+            const meant = nearTopicNames(args.topic, 5);
+            // A snake_case guess (`rotate_part`) is a command name sent as a topic: name the commands it meant first.
+            const commands = args.topic.includes("_") ? nearCommandNames(args.topic, 3) : [];
+            const didYouMean = [...new Set([...commands, ...meant])].slice(0, 6);
             return json({
               found: false,
               topic: args.topic,
-              message: `No function or recipe named "${args.topic}".${near.length ? ` Near: ${near.join(", ")}.` : ""} Search with bim_script_reference({ search }).`,
+              message: `No function or recipe named "${args.topic}".${didYouMean.length ? ` Did you mean ${didYouMean.join(", ")}?` : ""}${near.length ? ` Near: ${near.join(", ")}.` : ""} Search with bim_script_reference({ search }).`,
+              ...(didYouMean.length ? { did_you_mean: didYouMean } : {}),
               ...(near.length ? { near } : {}),
             });
           }
