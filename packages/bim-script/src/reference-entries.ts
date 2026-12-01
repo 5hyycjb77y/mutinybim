@@ -57,6 +57,26 @@ const DUCTS = `    const plan = documents.planView(ctx, { level: "L1", name: "Le
 const ROOF = `    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });`;
 const RUNS = '{ levels: true, kinds: ["run_segment"] }';
 
+/** A script that branches on a refusal's code: an id the model already has gets a new one; any other refusal stops the run as before. */
+const REFUSAL_SCRIPT = `import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    let id = "roof";
+    try {
+      ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
+    } catch (err) {
+      if (scriptRefusalOf(err)?.kernel_code !== "already_exists") throw err;
+      id = ctx.id("level");
+      ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
+    }
+    ctx.report("Roof level id", id);
+  },
+});
+`;
+
 export const KIT_ENTRIES: readonly KitEntry[] = [
   {
     name: "defineScript",
@@ -64,6 +84,14 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "function defineScript<P extends Record<string, ParameterDecl>>(spec: { kind: \"part\" | \"layout\" | \"route\"; reads: ScriptReads; parameters: P; presets?: { id: string; label: string; values: Record<string, string | number | boolean> }[]; run(ctx: ScriptContext, values: ValuesOf<P>): void | Promise<void> }): ScriptDefinition",
     example: layout(`    ctx.label("One new level");\n    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });`),
     topics: ["script", "start", "parameters", "reads", "how to write"],
+  },
+  {
+    name: "scriptRefusalOf",
+    summary:
+      "Returns { kernel_code, element_ids } from an error thrown when the kernel refuses ctx.edit, or undefined for other errors. A script can catch a refused edit and branch on its kernel_code. If the refusal stops the script, bim_run_script returns step_refused with the same fields beside the message.",
+    signature: "function scriptRefusalOf(err: unknown): ScriptRefusal | undefined",
+    example: REFUSAL_SCRIPT,
+    topics: ["refused", "refusal", "error", "catch", "code", "already exists", "element ids", "branch"],
   },
   {
     name: "units.mm",
@@ -1930,6 +1958,21 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     uses: ["building.walls", "building.spaceInWalls", "building.space"],
     topics: ["rooms", "spaces", "rooms from walls", "find rooms", "trace rooms"],
     example: layout(`${WALLS}\n    building.spaceInWalls(ctx, { level: "L1", inside: { x: units.ft(15), y: units.ft(10) }, number: "101", name: "Office" });`),
+  },
+  {
+    name: "A refused step",
+    task: "refusals",
+    summary: "Read a kernel refusal from bim_run_script or catch it inside the script.",
+    steps: [
+      "An uncaught kernel refusal stops the run. bim_run_script returns { status: \"stopped\", code: \"step_refused\", message, kernel_code, element_ids, nothing_changed: true }. Syntax, runtime and kit helper errors use script_error.",
+      "Branch on kernel_code. With already_exists, choose a fresh ID with ctx.id(). With element_not_found, check the ID and the script's reads. For wrong_kind, invalid_value or unsupported_geometry, read the message to see what the request needs.",
+      "element_ids names the elements the kernel reported. Use bim_query_elements({ ids }) to inspect those that exist on the model. A stopped script may name an ID it generated during the run, since the edits have yet to be applied.",
+      "A refusal during full-model preflight appears as has_issues with the same fields. When bim_check_output returns a refused batch, that batch also includes kernel_code and element_ids.",
+      "Inside a script, call scriptRefusalOf(err) in a catch. A refused edit leaves the script's model unchanged, so the script can recover and continue.",
+    ],
+    uses: ["scriptRefusalOf", "ctx.edit", "ctx.id"],
+    topics: ["refused", "refusal", "refusals", "stopped", "step_refused", "kernel_code", "script_error", "error code", "already exists", "element ids", "why did it stop", "branch"],
+    example: REFUSAL_SCRIPT,
   },
   {
     name: "Levels",

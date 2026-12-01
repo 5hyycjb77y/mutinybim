@@ -221,6 +221,15 @@ A run that hits a cap says which one (`cap_memory`, `cap_time`,
 threw; `runner_error` means the runner failed. `runFailureWords` turns any
 failure into plain words.
 
+When the kernel refuses an edit in a running script, `bim_run_script`
+returns `code: "step_refused"`. The result includes `kernel_code` (for example
+`already_exists` or `invalid_value`) and `element_ids` alongside the message.
+Syntax, runtime and kit helper errors use `script_error`. Inside a script,
+`scriptRefusalOf(err)` returns the kernel fields from a caught edit refusal.
+When an edit passes on the script's slice and is refused during full-model
+preflight, the `has_issues` result includes the same fields. The corresponding
+refused batch in a check also carries them.
+
 Two mistakes in a script used to look like a runner failure, and now say
 what they are (`script_error`, with the script's line when there is one):
 

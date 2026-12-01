@@ -55,6 +55,7 @@ import {
   type ScriptReport,
 } from "./output";
 import type { WorkNotes } from "./provenance";
+import { markScriptRefusal } from "./refusal";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceReader, type ModelSlice, type SliceReader } from "./slice";
 import { bindWorking } from "./working";
 
@@ -572,7 +573,9 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       ];
       const execCtx = authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : undefined;
       const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
-      if (!result.ok) throw new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`);
+      if (!result.ok) {
+        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`), result.error);
+      }
       for (const key of calcKeys.values()) key.advance(working, result);
       working = result.model;
       if (step.type === "supersede_determination") {
