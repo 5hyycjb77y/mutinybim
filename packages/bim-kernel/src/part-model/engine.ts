@@ -1,15 +1,12 @@
 import type { ConvexPieces, Mat4Tuple, SolidProgram, TriangleMesh } from "@permitzip/bim-geometry";
 import { canonicalJson } from "../canonical";
-import type { Dim } from "../part-dim";
-import { paramValue, resolveDim, type PartTypeDefinition } from "../parts";
+import { modelShapeParams, paramValue, resolveDim, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
-import { importedBodyGeometryKey } from "./bodies";
-import { formulaNames, parseFormula } from "./formula";
+import { bodiesMeshKey, modelMeshKey, partMeshProvider as provider, registerPartMeshProvider, type PartMeshProvider } from "./mesh-provider";
 import { resolvePartModel, type ResolvedBody } from "./resolve";
-import { apply, modelDims2 } from "./resolve-2";
+import { apply } from "./resolve-2";
 import type { DetailLevel } from "./schema";
-import type { ImportedBodyRef } from "./schema-2";
-import { isPartModel3, isSolidProgramModel, type AnyPartModel, type PartModel3 } from "./schema-3";
+import { isPartModel3, type AnyPartModel, type PartModel3 } from "./schema-3";
 
 /**
  * Meshes for modeled parts. The kernel never loads the geometry engine; the
@@ -27,11 +24,7 @@ import { isPartModel3, isSolidProgramModel, type AnyPartModel, type PartModel3 }
  * a matrix per body, not a new solid.
  */
 
-export interface PartMeshProvider {
-  get(key: string, program: () => SolidProgram): TriangleMesh;
-  /** The same solid as convex pieces (clash); `MeshCache` keeps them under the same key. */
-  pieces(key: string, program: () => SolidProgram): ConvexPieces;
-}
+export type { PartMeshProvider } from "./mesh-provider";
 
 export class PartGeometryUnavailableError extends Error {
   constructor() {
@@ -50,31 +43,14 @@ export class PartModelError extends Error {
   }
 }
 
-let provider: PartMeshProvider | null = null;
-
 export function setPartMeshProvider(next: PartMeshProvider | null): void {
-  provider = next;
+  registerPartMeshProvider(next);
   posedMeshes.clear();
   posedPieces.clear();
 }
 
 export function partGeometryReady(): boolean {
   return provider !== null;
-}
-
-const modelKeys = new WeakMap<AnyPartModel, { readonly shape: string; readonly imports: readonly ImportedBodyRef[] }>();
-
-/** The model's shape, without its types table (sizes don't change the recipe). */
-function modelKey(model: AnyPartModel, detail: DetailLevel): string {
-  let key = modelKeys.get(model);
-  if (!key) {
-    const { types: _sizes, ...shape } = model;
-    const imports = isSolidProgramModel(model) ? model.features.flatMap((f) => f.kind === "imported" ? [f.body] : []) : [];
-    key = { shape: canonicalJson(shape), imports };
-    modelKeys.set(model, key);
-  }
-  if (key.imports.length === 0) return key.shape;
-  return `${key.shape}|imports:${key.imports.map((ref) => importedBodyGeometryKey(ref, detail)).join(",")}`;
 }
 
 /** Everything a modeled part's mesh depends on, as one string. Parts of the same size share it. */
@@ -86,7 +62,7 @@ export function partMeshKey(def: PartTypeDefinition, values: Readonly<Record<str
     if (p.kind === "text" || p.kind === "choice" || p.kind === "material") continue;
     resolved[p.name] = paramValue(def, values, p.name) ?? null;
   }
-  return `${detail}|${modelKey(model, detail)}|${canonicalJson(resolved)}`;
+  return `${detail}|${modelMeshKey(model, detail)}|${canonicalJson(resolved)}`;
 }
 
 /** The modeled part's triangles in its local frame (millimetres). */
@@ -164,6 +140,21 @@ function remember<T>(map: Map<string, T>, key: string, value: T): T {
   return value;
 }
 
+/**
+ * Where each body of a part that moves is at these values: its id, its place
+ * (one rigid move) and the boxes of its solid features as drawn. Resolving
+ * only: no solid is built and the geometry engine isn't needed, so stepping a
+ * part through a thousand positions costs a thousand small matrix products.
+ * The fixed piece (`ground`) comes first. A part with no bodies and joints
+ * has none. Throws `PartModelError` when the model has an issue at these
+ * values (a joint past its limit, a closure that can't close).
+ */
+export function partBodyPoses(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): readonly ResolvedBody[] {
+  const model = def.model;
+  if (!model || !isPartModel3(model)) return [];
+  return posedBodies(def, model, values, detail);
+}
+
 /** The model's bodies where its joints now put them. Throws like `programOf` when the model has an issue (a joint past its limit, an open closure). */
 function posedBodies(def: PartTypeDefinition, model: PartModel3, values: Readonly<Record<string, ParamValue>>, detail: DetailLevel): readonly ResolvedBody[] {
   const resolved = resolvePartModel(model, (d) => resolveDim(def, values, d), { detail });
@@ -172,52 +163,11 @@ function posedBodies(def: PartTypeDefinition, model: PartModel3, values: Readonl
   return resolved.bodies ?? [];
 }
 
-const shapeParamNames = new WeakMap<PartTypeDefinition, ReadonlySet<string>>();
-
-/**
- * The parameters a schema 3 model's drawn shape reads: those its planes,
- * sketches and features name, and those their formulas lead to. A parameter
- * only joints and closures read (the one that drives the motion) isn't one,
- * so every position of the part shares its bodies' solids.
- */
-function shapeParams(def: PartTypeDefinition, model: PartModel3): ReadonlySet<string> {
-  const hit = shapeParamNames.get(def);
-  if (hit) return hit;
-  const out = new Set<string>();
-  const queue: string[] = [];
-  const add = (name: string) => {
-    if (out.has(name)) return;
-    out.add(name);
-    queue.push(name);
-  };
-  const addFormula = (src: string) => {
-    try {
-      for (const name of formulaNames(parseFormula(src))) add(name);
-    } catch {
-      // A formula that doesn't parse is reported when the model resolves.
-    }
-  };
-  const read = (d: Dim) => {
-    if (typeof d === "number") return;
-    if ("param" in d) add(d.param);
-    else addFormula(d.formula);
-  };
-  for (const d of modelDims2(model)) read(d);
-  const formulas = new Map<string, string>();
-  for (const p of [...def.typeParams, ...def.instanceParams]) if (p.formula) formulas.set(p.name, p.formula);
-  for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
-    const formula = formulas.get(name);
-    if (formula !== undefined) addFormula(formula);
-  }
-  shapeParamNames.set(def, out);
-  return out;
-}
-
 /** Everything the bodies' drawn solids depend on, as one string (each body adds its id): never a joint's value. */
 function bodiesKey(def: PartTypeDefinition, model: PartModel3, values: Readonly<Record<string, ParamValue>>, detail: DetailLevel): string {
   const resolved: Record<string, ParamValue | null> = {};
-  for (const name of shapeParams(def, model)) resolved[name] = paramValue(def, values, name) ?? null;
-  return `${detail}|${modelKey(model, detail)}|${canonicalJson(resolved)}`;
+  for (const name of modelShapeParams(def)) resolved[name] = paramValue(def, values, name) ?? null;
+  return bodiesMeshKey(model, detail, resolved);
 }
 
 const IDENTITY_MOVE: Mat4Tuple = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
