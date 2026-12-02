@@ -1,6 +1,6 @@
 import { partLabelOf, routingIssues, runLabel, type ModelState, type RunIssue } from "@permitzip/bim-kernel";
-import { LintDeadline, type LintEngine, type LintRunOptions } from "./engine";
-import type { Finding, LintConfig } from "./types";
+import { LintDeadline, withPlacedParts, type LintEngine, type LintRunOptions } from "./engine";
+import type { Finding, FindingMotion, LintConfig, MotionInterval } from "./types";
 
 /**
  * The `lint` block every saved modeling, drafting, view and sheet edit
@@ -16,12 +16,42 @@ const MAX_NEAR = 6;
 /** Past this the block is skipped, never the save: the next call or bim_lint_check picks it up. */
 export const LINT_BUDGET_MS = 50;
 
+/** Stretches of a travel a block finding lists before it only counts them. */
+export const BLOCK_MOTION_INTERVALS = 3;
+
+/**
+ * A motion finding's numbers as a tool result carries them (`FindingMotion`):
+ * the travel swept, where it clashes, the body, the depth, the gap and the
+ * sampling bound. A travel that clashes over many separate stretches lists
+ * the first few and counts the rest, so one finding can't fill the block.
+ */
+export interface LintBlockMotion extends Omit<FindingMotion, "clashes" | "near"> {
+  readonly clashes: readonly MotionInterval[];
+  readonly near: readonly MotionInterval[];
+  /** Stretches left out of `clashes` and `near`, when there were more than listed. */
+  readonly clashes_more?: number;
+  readonly near_more?: number;
+}
+
 export interface LintBlockFinding {
   readonly rule: string;
   readonly sev: Finding["severity"];
   readonly ids: readonly string[];
   readonly msg: string;
   readonly fix?: string;
+  /** A motion rule's numbers (clash-motion, clash-motion-near, clash-motion-self). */
+  readonly motion?: LintBlockMotion;
+}
+
+function blockMotion(m: FindingMotion): LintBlockMotion {
+  const cut = (list: readonly MotionInterval[]): readonly MotionInterval[] => (list.length > BLOCK_MOTION_INTERVALS ? list.slice(0, BLOCK_MOTION_INTERVALS) : list);
+  return {
+    ...m,
+    clashes: cut(m.clashes),
+    near: cut(m.near),
+    ...(m.clashes.length > BLOCK_MOTION_INTERVALS ? { clashes_more: m.clashes.length - BLOCK_MOTION_INTERVALS } : {}),
+    ...(m.near.length > BLOCK_MOTION_INTERVALS ? { near_more: m.near.length - BLOCK_MOTION_INTERVALS } : {}),
+  };
 }
 
 export interface LintBlock {
@@ -45,6 +75,7 @@ export function blockFinding(f: Finding): LintBlockFinding {
     ids: [...f.elementIds, ...(f.linked ?? []).map((l) => `linked:${l.globalId}`)],
     msg: f.message.length > 160 ? `${f.message.slice(0, 159)}…` : f.message,
     ...(f.fix ? { fix: `${f.fix.tool}: ${f.fix.hint}` } : {}),
+    ...(f.motion ? { motion: blockMotion(f.motion) } : {}),
   };
 }
 
@@ -89,12 +120,14 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   const deadline = t0 + budget;
   const radius = config.scope_radius_ft * MM_PER_FT;
   if (engine.revision !== before.revision) engine.build(before);
-  const beforeBoxes = engine.boxesIn(before, changedIds);
-  const afterBoxes = engine.boxesIn(after, changedIds);
+  // A part type has no body: the parts placed from it are what its edit moves, so they set the scope and the pairs.
+  const moved = withPlacedParts(changedIds, before, after);
+  const beforeBoxes = engine.boxesIn(before, moved);
+  const afterBoxes = engine.boxesIn(after, moved);
   const docKinds = new Set(["view", "sheet", "viewport", "drawing_item"]);
   const base = engine.scopeFor(changedIds, beforeBoxes, afterBoxes, radius);
   const documents = changedIds.filter((id) => docKinds.has(before.elements[id]?.kind ?? "") || docKinds.has(after.elements[id]?.kind ?? ""));
-  const scope = { ...base, documents, pairsFrom: changedIds };
+  const scope = { ...base, documents, pairsFrom: moved };
   const deferred = (reason: string): LintBlock => ({
     status: "deferred",
     ruleset: config.ruleset,

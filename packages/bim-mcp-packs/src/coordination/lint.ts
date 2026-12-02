@@ -46,6 +46,7 @@ export function linkedCoverage(linked: LinkedForLint, included: boolean): { read
 const settingsInput = {
   ruleset: z.enum(RULESETS).optional(),
   tolerance_in: z.number().min(0).max(12).optional(),
+  self_clash_tolerance_in: z.number().min(0).max(12).optional().describe("Overlap allowed between two bodies of one moving part in its travel (default 1/16 in.)."),
   soft_clearance_in: z.number().min(0).max(24).optional(),
   structure_clearance_in: z.number().min(0).max(24).optional(),
   scope_radius_ft: z.number().min(1).max(200).optional(),

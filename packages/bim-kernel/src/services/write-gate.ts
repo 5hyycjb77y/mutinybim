@@ -1,14 +1,17 @@
 import { refuse, registerEditHook } from "../command-core";
 import { stepAllowed, type SchemaStep } from "../schema-version/registry";
 import { legacyLinkShape, type ServiceLink } from "../connections/types";
-import type { PartConnector } from "../parts";
+import { storedFormulas, type PartConnector } from "../parts";
 import type { BimElement, ElementId } from "../types";
+import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "../part-model/formula";
 import { activeServiceRegistry, connectorDomainIds, isKnownLoadService, isKnownSystemKind, loadServiceIds, serviceLabel, serviceWriteFeature, systemKindIds, type ServiceRegistry } from "./registry";
 import { peerReads } from "../elements/feature";
 import { CONNECTOR_END_TYPES_FEATURE, LINKS_DESIGN_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE } from "./types";
 import { BUILTIN_CONNECTOR_IDS } from "./builtin";
 import { BUILTIN_LIBRARY_VERSION } from "../library/builtin";
-import { GEOMETRY_SOLID_PROGRAM_2_FEATURE, isPartModel2 } from "../part-model/schema-2";
+import { GEOMETRY_SOLID_PROGRAM_2_FEATURE } from "../part-model/schema-2";
+import { GEOMETRY_PART_MECHANISM_1_FEATURE, isPartModel3, isSolidProgramModel } from "../part-model/schema-3";
+import { PARTS_POSITION_VALUES_FEATURE } from "../part-model/clearance";
 
 /**
  * Writers validate services at command time (MIGRATION-PLAN §3, §6
@@ -176,11 +179,41 @@ function checkConnectors(working: Record<string, BimElement>, next: Extract<BimE
 /** A part type newly written with a solid program (part model schema 2) or a `script` source needs a peer that reads them; an older one can't store it. */
 function checkSolidProgram(next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
   const def = next.definition;
-  const solid = def.model !== undefined && isPartModel2(def.model);
+  const solid = def.model !== undefined && isSolidProgramModel(def.model);
   if (!solid && def.source.kind !== "script") return;
   if (prior?.kind === "part_type" && sameJson(prior.definition.model, def.model) && sameJson(prior.definition.source, def.source)) return;
   if (peerReadsServiceFeature(GEOMETRY_SOLID_PROGRAM_2_FEATURE)) return;
   refuse("invalid_value", `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that doesn't store parts made with sweeps, lofts and patterns or by scripts. Try again once the server is updated`, [next.id]);
+}
+
+/** A part type newly storing a formula with `asin`, `acos`, `atan` or `atan2` needs a peer that evaluates them; an older one would fail on the formula. */
+function checkFormulaFunctions(next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
+  if (!storedFormulas(next.definition).some(usesInverseTrig)) return;
+  if (prior?.kind === "part_type" && storedFormulas(prior.definition).some(usesInverseTrig)) return;
+  if (peerReadsServiceFeature(PARTS_FORMULA_INVERSE_TRIG_FEATURE)) return;
+  refuse("invalid_value", `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that can't work out formulas with asin, acos, atan or atan2. Try again once the server is updated`, [next.id]);
+}
+
+/** A part type newly written with bodies and joints (part model schema 3) needs a peer that reads them; an older one would refuse the record. */
+function checkPartMechanism(next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
+  const def = next.definition;
+  if (def.model === undefined || !isPartModel3(def.model)) return;
+  if (prior?.kind === "part_type" && sameJson(prior.definition.model, def.model)) return;
+  if (peerReadsServiceFeature(GEOMETRY_PART_MECHANISM_1_FEATURE)) return;
+  refuse("invalid_value", `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that doesn't store parts that move (bodies and joints). Try again once the server is updated`, [next.id]);
+}
+
+/**
+ * A part type newly written with positions that name values or a sweep needs a peer that reads them. An older one
+ * parses positions strictly and would fail on the fields it doesn't know, so the write is refused here, in words,
+ * before it gets there. Positions as stored before (envelopes only) pass.
+ */
+function checkPartPositions(next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
+  const positions = next.definition.positions;
+  if (!positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) return;
+  if (prior?.kind === "part_type" && sameJson(prior.definition.positions, positions)) return;
+  if (peerReadsServiceFeature(PARTS_POSITION_VALUES_FEATURE)) return;
+  refuse("invalid_value", `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that doesn't store positions that set values or sweep a range. Try again once the server is updated`, [next.id]);
 }
 
 /** A link written with `adapter` / `design` to a peer that doesn't read them goes out in the old shape, or is refused when the old shape can't say it. */
@@ -203,6 +236,9 @@ function checkTouched(base: Readonly<Record<string, BimElement>>, working: Recor
     if (next.kind === "part_type") {
       checkConnectors(working, next, base[id]);
       checkSolidProgram(next, base[id]);
+      checkFormulaFunctions(next, base[id]);
+      checkPartMechanism(next, base[id]);
+      checkPartPositions(next, base[id]);
     }
     if (next.kind === "service_link") linkForPeer(working, next, base[id]);
     after.clear();

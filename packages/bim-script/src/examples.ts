@@ -21,6 +21,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
+  { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
+  { name: "folding-door-motion", title: "Folding door travel clash", builds: "Checks the Showcase folding door against a parked cabinet, or builds an equivalent travel clash on an empty model.", topics: ["folding door", "motion clash", "obstacle", "coverage"] },
   {
     name: "small-office",
     title: "Small office",

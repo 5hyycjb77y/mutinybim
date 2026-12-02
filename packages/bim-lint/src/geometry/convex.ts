@@ -185,21 +185,30 @@ export function sharedCentre(a: Aabb, b: Aabb): P3 {
 
 /**
  * Separating-axis test. Positive: the pieces overlap by that much along the
- * shallowest axis (the exact penetration depth). Zero or negative: they
- * don't overlap; the magnitude is a lower bound on the gap.
+ * shallowest axis. Zero or negative: they don't overlap; the magnitude is a
+ * lower bound on the gap.
+ *
+ * On each axis the overlap is the length both projections share, unless
+ * `separating`: then it is how far one piece must move to clear the other
+ * (the shorter way), which is more when one projection lies inside the
+ * other. A small cube in the middle of a big one shares the small cube's
+ * width but must move half of both to clear it. Clash checks that cut a
+ * solid into pieces (a slab's seams) measure shared length, so a piece
+ * reads the same depth as the whole; a moving part measures how far it is
+ * into what it passes, so a part wholly inside something is never a touch.
  */
-export function penetration(a: Convex, b: Convex): number {
+export function penetration(a: Convex, b: Convex, separating = false): number {
   // Same arithmetic as projecting with `dot` and normalising with `unit(cross(…))`, without allocating per axis.
   const ap = a.points;
   const bp = b.points;
   let least = Infinity;
   for (const n of a.normals) {
-    const overlap = axisOverlap(ap, bp, n.x, n.y, n.z);
+    const overlap = axisOverlap(ap, bp, n.x, n.y, n.z, separating);
     if (overlap < least) least = overlap;
     if (!(overlap > 0)) return least;
   }
   for (const n of b.normals) {
-    const overlap = axisOverlap(ap, bp, n.x, n.y, n.z);
+    const overlap = axisOverlap(ap, bp, n.x, n.y, n.z, separating);
     if (overlap < least) least = overlap;
     if (!(overlap > 0)) return least;
   }
@@ -211,7 +220,7 @@ export function penetration(a: Convex, b: Convex): number {
       const l = Math.hypot(cx, cy, cz);
       if (!(l > 1e-9)) continue;
       const k = 1 / l;
-      const overlap = axisOverlap(ap, bp, cx * k, cy * k, cz * k);
+      const overlap = axisOverlap(ap, bp, cx * k, cy * k, cz * k, separating);
       if (overlap < least) least = overlap;
       if (!(overlap > 0)) return least;
     }
@@ -219,8 +228,8 @@ export function penetration(a: Convex, b: Convex): number {
   return least;
 }
 
-/** How far two point sets' projections on an axis overlap (negative: the gap between them). */
-function axisOverlap(ap: readonly P3[], bp: readonly P3[], x: number, y: number, z: number): number {
+/** How far two point sets' projections on an axis overlap, or with `separating` how far one must move to clear the other (negative: the gap between them). */
+function axisOverlap(ap: readonly P3[], bp: readonly P3[], x: number, y: number, z: number, separating: boolean): number {
   let a0 = Infinity;
   let a1 = -Infinity;
   for (const p of ap) {
@@ -235,7 +244,7 @@ function axisOverlap(ap: readonly P3[], bp: readonly P3[], x: number, y: number,
     if (d < b0) b0 = d;
     if (d > b1) b1 = d;
   }
-  return Math.min(a1, b1) - Math.max(a0, b0);
+  return separating ? Math.min(a1 - b0, b1 - a0) : Math.min(a1, b1) - Math.max(a0, b0);
 }
 
 // ---------------------------------------------------------------------------
@@ -333,15 +342,18 @@ function closestOnTetra(a: P3, b: P3, c: P3, d: P3): Closest | null {
 }
 
 /** Exact distance between two convex pieces; 0 when they touch or overlap. */
-export function distance(a: Convex, b: Convex): number {
+export function distance(a: Convex, b: Convex, lowerBound = false): number {
   const minkowski = (d: P3): P3 => sub(support(a, d), support(b, scale(d, -1)));
   let simplex: P3[] = [minkowski(p3(1, 0, 0))];
   let v = simplex[0] as P3;
+  let lower = 0;
   for (let iter = 0; iter < 64; iter++) {
     const vv = dot(v, v);
     if (vv < 1e-12) return 0;
     const w = minkowski(scale(v, -1));
-    if (vv - dot(v, w) <= 1e-9 * vv + 1e-9) return Math.sqrt(vv);
+    // The supporting plane normal to v separates the pieces by at least this distance.
+    if (lowerBound) lower = Math.max(lower, dot(v, w) / Math.sqrt(vv));
+    if (vv - dot(v, w) <= 1e-9 * vv + 1e-9) return lowerBound ? lower : Math.sqrt(vv);
     simplex = [...simplex, w];
     let cl: Closest | null;
     if (simplex.length === 2) cl = closestOnSegment(simplex[0] as P3, simplex[1] as P3);
@@ -349,11 +361,11 @@ export function distance(a: Convex, b: Convex): number {
     else cl = closestOnTetra(simplex[0] as P3, simplex[1] as P3, simplex[2] as P3, simplex[3] as P3);
     if (!cl) return 0;
     const next = cl.point;
-    if (dot(next, next) >= vv - 1e-12) return Math.sqrt(Math.min(vv, dot(next, next)));
+    if (dot(next, next) >= vv - 1e-12) return lowerBound ? lower : Math.sqrt(Math.min(vv, dot(next, next)));
     v = next;
     simplex = [...cl.keep];
   }
-  return Math.sqrt(dot(v, v));
+  return lowerBound ? lower : Math.sqrt(dot(v, v));
 }
 
 export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number } | { readonly kind: "gap"; readonly gapMm: number };
@@ -361,16 +373,23 @@ export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number }
 /**
  * The closest two bodies (each a union of convex pieces) come: the deepest
  * overlap of any two pieces, else the smallest gap. Gaps wider than
- * `farMm` are not measured exactly (only "farther than that").
+ * `farMm` are not measured exactly (only "farther than that"). An overlap
+ * is the length the pieces share, or with `separating` how far one must
+ * move to clear the other (`penetration`); with several pieces, how far one
+ * whole body must move to clear the other, read conservatively (`unionDepth`).
  */
-export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: number): PairMeasure {
+export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: number, separating = false): PairMeasure {
   let deepest = 0;
   let nearest = Infinity;
+  const inA = new Set<Convex>();
+  const inB = new Set<Convex>();
   for (const pa of a) {
     for (const pb of b) {
-      const s = penetration(pa, pb);
+      const s = penetration(pa, pb, separating);
       if (s > 0) {
         if (s > deepest) deepest = s;
+        inA.add(pa);
+        inB.add(pb);
         continue;
       }
       if (deepest > 0 || -s >= farMm || -s >= nearest) continue;
@@ -378,6 +397,43 @@ export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: n
       if (d < nearest) nearest = d;
     }
   }
+  // A body in pieces (a mesh engine's seams, a split profile) is read as the union of its pieces, conservatively: a piece
+  // pair's depth can be less than the material overlaps (a seam through the overlap, both bodies cut), never more.
+  if (separating && deepest > 0 && (a.length > 1 || b.length > 1)) deepest = Math.max(deepest, unionDepth(a, b, inA, inB));
   if (deepest > 0) return { kind: "overlap", depthMm: deepest };
   return { kind: "gap", gapMm: nearest };
+}
+
+/**
+ * How far one body must move to clear another, both unions of pieces, at most: on each axis (every piece's face
+ * normals, and the crossed edges of the pieces that overlap), the shorter move that takes the whole of one body's
+ * projection off the whole of the other's; the least of those. Moved that far along that axis, nothing of one meets
+ * anything of the other, so it is never less than the move that truly clears them. It can be more (round an inside
+ * corner, a whole L must clear, where a small move off the corner would do): a clash read too deep, never too shallow.
+ */
+function unionDepth(a: readonly Convex[], b: readonly Convex[], inA: ReadonlySet<Convex>, inB: ReadonlySet<Convex>): number {
+  const axes: P3[] = [];
+  for (const q of [...a, ...b]) for (const n of q.normals) addDirection(axes, n);
+  for (const pa of inA) for (const pb of inB) for (const ea of pa.edges) for (const eb of pb.edges) addDirection(axes, unit(cross(ea, eb)));
+  const ap = a.flatMap((q) => q.points);
+  const bp = b.flatMap((q) => q.points);
+  let least = Infinity;
+  for (const n of axes) {
+    const [a0, a1] = extent(ap, n);
+    const [b0, b1] = extent(bp, n);
+    least = Math.min(least, Math.max(0, Math.min(a1 - b0, b1 - a0)));
+  }
+  return least === Infinity ? 0 : least;
+}
+
+/** The least and most of a point set's projection on a direction. */
+function extent(points: readonly P3[], n: P3): readonly [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const q of points) {
+    const d = dot(q, n);
+    if (d < lo) lo = d;
+    if (d > hi) hi = d;
+  }
+  return [lo, hi];
 }

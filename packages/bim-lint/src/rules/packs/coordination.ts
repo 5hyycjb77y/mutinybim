@@ -32,7 +32,7 @@ interface PairResult {
 
 const cache = new WeakMap<RuleContext, Map<string, PairResult[]>>();
 
-function boxGap(a: BodyRecord["box"], b: BodyRecord["box"]): number {
+export function boxGap(a: BodyRecord["box"], b: BodyRecord["box"]): number {
   const dx = Math.max(0, a.min.x - b.max.x, b.min.x - a.max.x);
   const dy = Math.max(0, a.min.y - b.max.y, b.min.y - a.max.y);
   const dz = Math.max(0, a.min.z - b.max.z, b.min.z - a.max.z);
@@ -56,6 +56,46 @@ function measureNeighbor(ctx: RuleContext, body: BodyRecord, other: BodyRecord, 
   return element?.kind === "slab" ? measureSlabPair(a, b, element, other.box, far) : measurePair(a, b, far);
 }
 
+/** A body `el` could clash with, and the clearance it is owed. */
+export interface Obstacle {
+  readonly other: BodyRecord;
+  readonly clearanceMm: number;
+}
+
+/** How far out a clash rule looks for obstacles: the wider of the two clearances. */
+export function clashReachMm(ctx: RuleContext): number {
+  return Math.max(ctx.config.soft_clearance_in * MM_PER_IN, ctx.config.structure_clearance_in * MM_PER_IN, 1);
+}
+
+/**
+ * The bodies whose boxes meet `box` that `el` (whose own body is `body`) is
+ * checked against, each with its clearance: the one rule for what counts as
+ * an obstacle, shared by the clash rules and the motion rules. Left out:
+ * itself, a body on another assumed height layer, what it meets by design,
+ * linked bodies when they are off, and floors and roofs under a part.
+ */
+export function obstaclesFor(ctx: RuleContext, el: BimElement, body: BodyRecord, box: BodyRecord["box"]): Obstacle[] {
+  const soft = ctx.config.soft_clearance_in * MM_PER_IN;
+  const structure = ctx.config.structure_clearance_in * MM_PER_IN;
+  const isPart = el.kind === "part";
+  const out: Obstacle[] = [];
+  for (const other of ctx.obstaclesNear(box)) {
+    if (other.key === body.key) continue;
+    // Two elements whose heights are both assumed from different level names can't be compared in height.
+    if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
+    if (other.elementId) {
+      if (!OUR_OBSTACLES.has(other.kind)) continue;
+      if (ctx.joined(el.id, other.elementId)) continue;
+    } else {
+      if (other.kind !== "linked_obstacle" || !ctx.config.include_linked) continue;
+    }
+    if (isSurfaceKind(other, ctx) && (isPart || body.plumb)) continue;
+    const isStructure = other.kind === "architecture" || other.kind === "structure" || (other.kind === "linked_obstacle" && other.linkedKind !== "mep");
+    out.push({ other, clearanceMm: isStructure ? structure : soft });
+  }
+  return out;
+}
+
 /** Every body `el` comes within clearance of, measured once per element per run. */
 export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
   let byEl = cache.get(ctx);
@@ -70,25 +110,11 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
   if (ctx.pairsFrom !== null && !ctx.pairsFrom.has(el.id)) return out;
   const body = ctx.body(el.id);
   if (!body || !INITIATORS.has(body.kind)) return out;
-  const soft = ctx.config.soft_clearance_in * MM_PER_IN;
-  const structure = ctx.config.structure_clearance_in * MM_PER_IN;
-  const far = Math.max(soft, structure, 1);
-  const isPart = el.kind === "part";
-  for (const other of ctx.obstaclesNear(growAabb(body.box, far))) {
-    if (other.key === body.key) continue;
-    // Two elements whose heights are both assumed from different level names can't be compared in height.
-    if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
-    if (other.elementId) {
-      if (!OUR_OBSTACLES.has(other.kind)) continue;
-      if (ctx.joined(el.id, other.elementId)) continue;
-    } else {
-      if (other.kind !== "linked_obstacle" || !ctx.config.include_linked) continue;
-    }
-    if (isSurfaceKind(other, ctx) && (isPart || body.plumb)) continue;
-    const isStructure = other.kind === "architecture" || other.kind === "structure" || (other.kind === "linked_obstacle" && other.linkedKind !== "mep");
-    const clearanceMm = isStructure ? structure : soft;
-    // Boxes farther apart than the clearance can't hold solids closer than it.
-    if (boxGap(body.box, other.box) >= clearanceMm) continue;
+  const far = clashReachMm(ctx);
+  for (const { other, clearanceMm } of obstaclesFor(ctx, el, body, growAabb(body.box, far))) {
+    // Boxes farther apart than the clearance can't hold solids closer than it (overlapping boxes have gap 0 and must still be tested when clearance is 0).
+    const gap = boxGap(body.box, other.box);
+    if (gap > 0 && gap >= clearanceMm) continue;
     const known = ctx.measured(body.key, other.key, far);
     const measure = known ?? measureNeighbor(ctx, body, other, far);
     if (!known) ctx.remember(body.key, other.key, far, measure);
@@ -98,7 +124,7 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
   return out;
 }
 
-function otherName(ctx: RuleContext, b: BodyRecord): string {
+export function otherName(ctx: RuleContext, b: BodyRecord): string {
   if (b.linked) return `${b.linked.name || b.linked.ifcClass} (linked)`;
   return b.elementId ? ctx.name(b.elementId) : b.key;
 }

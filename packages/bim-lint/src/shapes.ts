@@ -4,13 +4,16 @@ import {
   columnVerticalSpan,
   wallBaseAtMm,
   ductOuterSize,
+  mountedGeometry,
   mountedPositions,
+  mountPoint,
   partConvexPieces,
   partGeometryReady,
   partLabelOf,
   partToWorld,
   placedIntakePrimitives,
   resolveGeometry,
+  resolvedImportedBody,
   runLabel,
   sizeHeight,
   sizeWidth,
@@ -52,6 +55,7 @@ const ASSUMED_FLOOR_FALLBACK = 0;
 export type BodyRole = "mep" | "equipment" | "architecture" | "structure";
 
 export interface ElementShape {
+  readonly unavailable?: string;
   readonly role: BodyRole;
   /** Set when the element's height is assumed (a level name with no level element): it is only compared with others on that level name. */
   readonly layer?: string;
@@ -125,9 +129,28 @@ function lineBox(a: RunPoint, b: RunPoint, half: number): Aabb {
   };
 }
 
-function partPieces(el: PartInstance, prims: readonly ResolvedPrimitive[], z: number): Convex[] {
+/** A placed part's primitives as convex pieces. With `mount`, `drawn` is as the type draws it and each is mounted here, so an extrusion stood on its side stays a prism (`mountedGeometry` would make it its box). */
+function partPieces(el: PartInstance, drawn: readonly ResolvedPrimitive[], z: number, mount?: PartInstance["mount"]): Convex[] {
   const world = (x: number, y: number) => partToWorld(el, { x, y });
   const pieces: Convex[] = [];
+  const prims: ResolvedPrimitive[] = [];
+  for (const prim of drawn) {
+    if (prim.kind !== "extrusion" || mount !== "on_side") {
+      prims.push(...mountedGeometry([prim], mount));
+      continue;
+    }
+    if (prim.profile.length < 3 || !(prim.height > 0)) continue;
+    // The profile's hull, its two caps mounted point by point: a rigid turn keeps it the same prism, lying along x. A concave
+    // profile is hulled as it is upright: a notch reads filled, and a seam can never split solid material into thin pieces.
+    const hull = convexHull2(prim.profile);
+    const ring = (h: number): P3[] =>
+      hull.map((q) => {
+        const [x, y, zz] = mountPoint(mount, [q.x, q.y, h]);
+        const w = world(x, y);
+        return p3(w.x, w.y, z + zz);
+      });
+    pieces.push(loftConvex(ring(prim.z), ring(prim.z + prim.height)));
+  }
   for (const prim of prims) {
     if (prim.kind === "box") {
       const [cx, cy, cz] = prim.center;
@@ -172,6 +195,18 @@ function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): 
   }
   out.push(...partPieces(el, placedIntakePrimitives(type, el), z));
   return out;
+}
+
+/** Points in a placed part's own frame (x, y, z triples, millimetres) where the part puts them in the model: its mount, its turn, its place and its height. */
+export function partPointsInModel(elements: Elements, el: PartInstance, positions: ArrayLike<number>): P3[] {
+  const z = levelElevation(elements, el.levelId) + el.offsetMm;
+  const mounted = mountedPositions(positions, el.mount);
+  const pts: P3[] = [];
+  for (let i = 0; i + 2 < mounted.length; i += 3) {
+    const w = partToWorld(el, { x: mounted[i] ?? 0, y: mounted[i + 1] ?? 0 });
+    pts.push(p3(w.x, w.y, z + (mounted[i + 2] ?? 0)));
+  }
+  return pts;
 }
 
 /** Convex hull of plan points (counter-clockwise). */
@@ -279,12 +314,18 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const z = levelElevation(elements, el.levelId) + el.offsetMm;
       const resolved = partPrimitives(type, el);
       if ("error" in resolved) return null;
-      const box = primsBox(el, resolved.prims, z);
-      if (!box) return null;
+      const prims = mountedGeometry(resolved.prims, el.mount);
+      const box = primsBox(el, prims, z);
       const category = type.definition.category;
       const role: BodyRole = category === "mechanical_equipment" || category === "electrical_equipment" || category === "plumbing_fixture" ? "equipment" : "mep";
+      const missing = type.definition.model?.features.find((f) => f.kind === "imported" && !resolvedImportedBody(f.body, "medium"));
+      if (missing?.kind === "imported") {
+        const anchor = p3(el.position.x, el.position.y, z);
+        return { role, box: box ?? { min: anchor, max: anchor }, unavailable: `"${missing.name}": its body file isn't loaded here`, pieces: () => [] };
+      }
+      if (!box) return null;
       if (type.definition.model && partGeometryReady()) return { role, box, pieces: () => modeledPartPieces(type, el, z) };
-      return { role, box, pieces: () => partPieces(el, resolved.prims, z) };
+      return { role, box, pieces: () => partPieces(el, resolved.prims, z, el.mount) };
     }
     case "duct_segment": {
       const named = levelElevationByName(el.partition?.level ?? "");
