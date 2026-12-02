@@ -1,7 +1,7 @@
 import { elementsOfKind, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
-import { aabbOfPoints, distance, growAabb, hullConvex, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
+import { aabbOfPoints, aabbOverlap, distance, growAabb, hullConvex, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
-import { levelElevation } from "../../shapes";
+import { levelElevation, partPointsInModel } from "../../shapes";
 import type { FindingMotion, MotionInterval } from "../../types";
 import { clip, feet, fineInches, inches } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -42,6 +42,12 @@ import { boxGap, clashReachMm, obstaclesFor, otherName } from "./coordination";
  * moving parts are tested as currently posed (static obstacles), not
  * swept-against-swept.
  *
+ * A part's travel reaches further than where it stands, so the two pair
+ * rules say how far (`reach`): a check around something else (ids, or the
+ * elements an edit changed) runs them on a parked part whose travel that
+ * thing stands in. For a part the edit didn't change, only its pairs with
+ * what the edit did change are measured.
+ *
  * Sampling can miss what happens between two tested states. Every finding
  * carries `missedMm`: for part-against-obstacle findings, the largest
  * sampling bound among the part's bodies whose swept box reaches within the
@@ -59,6 +65,8 @@ type RigidMat4 = SweepState["bodies"][number]["transform"];
 
 const IDENTITY_MAT4: RigidMat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const EMPTY_AABB: Aabb = { min: p3(Infinity, Infinity, Infinity), max: p3(-Infinity, -Infinity, -Infinity) };
+/** The reach of a travel that can't be taken through or vouched for: anywhere. */
+const EVERYWHERE: Aabb = { min: p3(-Infinity, -Infinity, -Infinity), max: p3(Infinity, Infinity, Infinity) };
 
 /** One other body (or one self-clash body pair) through one travel sweep. */
 interface Track {
@@ -109,6 +117,8 @@ interface Untested {
   readonly refine?: true;
   readonly why: string;
   readonly other?: BodyRecord;
+  /** The pair is untested because the part's own travel is: fix the part, not the other. */
+  readonly ownFault?: true;
 }
 /** Per check, per part: what couldn't be checked (said by clash-motion-untested). */
 const untested = new WeakMap<RuleContext, Map<string, Untested[]>>();
@@ -196,6 +206,51 @@ function partOf(ctx: RuleContext, el: BimElement): { part: PartInstance; def: Pa
   return { part: el, def: type.definition };
 }
 
+/** A box in a placed part's own frame, as a box in the model. */
+function boxInModel(elements: RuleContext["model"]["elements"], part: PartInstance, min: readonly [number, number, number], max: readonly [number, number, number]): Aabb {
+  return aabbOfPoints(partPointsInModel(elements, part, [min[0], min[1], min[2], max[0], min[1], min[2], min[0], max[1], min[2], max[0], max[1], min[2], min[0], min[1], max[2], max[0], min[1], max[2], min[0], max[1], max[2], max[0], max[1], max[2]]));
+}
+
+const reaches = new WeakMap<RuleContext, Map<string, Aabb | null>>();
+
+/**
+ * Everywhere a part's travel can meet something: the boxes its sweeps pass
+ * through, grown by the widest clearance. Null for a part that doesn't
+ * travel. A travel whose box holds only at its tested states
+ * (`uncertified`) reaches as far as its rigid links can carry its bodies
+ * (`PartSweepResult.reach`), so a check around anything in that reach runs
+ * it and says what it couldn't check (`sweepsOf`), and a check further off
+ * hears nothing of it. A travel that can't be taken through at all, or
+ * whose links can't be bounded (an axis or a stop that moves, a slide with
+ * no stops), could be anywhere: its reach is everywhere. Resolving only
+ * (`partSweep`, kept per type and values): no solid is built to answer it.
+ */
+function travelReach(ctx: RuleContext, el: BimElement): Aabb | null {
+  let byEl = reaches.get(ctx);
+  if (!byEl) {
+    byEl = new Map();
+    reaches.set(ctx, byEl);
+  }
+  const known = byEl.get(el.id);
+  if (known !== undefined) return known;
+  let out: Aabb | null = null;
+  const found = partOf(ctx, el);
+  for (const position of found?.def.positions ?? []) {
+    if (!found || position.role !== "travel" || !position.sweep) continue;
+    const swept = partSweep(found.def, found.part.values, position.sweep, "medium");
+    const held = "refusedAt" in swept ? null : !swept.uncertified ? swept.bounds : swept.reach;
+    if (!held) {
+      out = EVERYWHERE;
+      break;
+    }
+    const box = boxInModel(ctx.model.elements, found.part, held.min, held.max);
+    out = out ? unionAabb(out, box) : box;
+  }
+  if (out) out = growAabb(out, clashReachMm(ctx));
+  byEl.set(el.id, out);
+  return out;
+}
+
 /** Every sweep of the part's type, run once per element per check. */
 function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
   let byEl = cache.get(ctx);
@@ -238,6 +293,16 @@ function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
       for (const t of run.self) {
         if (t.uncertainGap && t.bodies) why.push({ why: `${name} may bring its ${run.bodyNames.get(t.bodies[0])} and ${run.bodyNames.get(t.bodies[1])} through each other between tested states; give the sweep more steps`, refine: true });
       }
+    }
+  }
+  // A check around other elements (ids, or what an edit changed) is never clear of a travel this part couldn't check: each
+  // of them with a body in the travel's reach gets its own untested pair, so a filter by element keeps it.
+  const own = why.find((u) => !u.other && !u.refine);
+  const reach = own ? travelReach(ctx, el) : null;
+  if (own && reach && !ctx.changed.has(el.id)) {
+    for (const id of ctx.changed) {
+      const other = ctx.body(id);
+      if (other && aabbOverlap(other.box, reach) && !why.some((u) => u.other === other)) why.push({ why: `${own.why}, so ${otherName(ctx, other)} isn't shown clear of it`, other, ownFault: true });
     }
   }
   if (why.length > 0) {
@@ -354,7 +419,9 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
   // Use the represented geometry to find obstacles at sampled poses, including when rounding widens it.
   const box = bodySweptBoxes.reduce(unionAabb, EMPTY_AABB);
   const far = clashReachMm(ctx);
-  const obstacles = obstaclesFor(ctx, part, body, growAabb(box, far));
+  // A part the edit didn't change is here for what did (`RuleDef.reach`): only its pairs with those can be new.
+  const pairsFrom = ctx.pairsFrom !== null && !ctx.pairsFrom.has(part.id) ? ctx.pairsFrom : null;
+  const obstacles = obstaclesFor(ctx, part, body, growAabb(box, far)).filter((o) => pairsFrom === null || (o.other.elementId !== null && pairsFrom.has(o.other.elementId)));
 
   // Only keep obstacle tracks and candidate bodies whose swept box can reach within the obstacle's clearance.
   const tracks: Track[] = [];
@@ -685,7 +752,6 @@ function nearScore(m: Measured): number {
 
 /** A part's travel against everything else: across all travel sweeps, the worst sweep for each other body speaks (clash beats near, one finding per pair). */
 function againstOthers(ctx: RuleContext, el: BimElement, wantClash: boolean): void {
-  if (ctx.pairsFrom !== null && !ctx.pairsFrom.has(el.id)) return;
   const found = partOf(ctx, el);
   if (!found) return;
   const tol = ctx.config.tolerance_in * MM_PER_IN;
@@ -785,7 +851,7 @@ function untestedOf(ctx: RuleContext, el: BimElement): void {
   }
   for (const u of all) {
     if (!u.other) continue;
-    ctx.emit({ rule: "clash-motion-untested", severity: "warning", elementIds: u.other.elementId ? [el.id, u.other.elementId] : [el.id], ...(u.other.linked ? { linked: [u.other.linked] } : {}), at, message: clip(`${a}'s ${u.why}`), fix: u.refine ? refineSweep : { tool: "bim_move_elements", hint: clip(`load what ${otherName(ctx, u.other)} is drawn from, then check again`, 120) } });
+    ctx.emit({ rule: "clash-motion-untested", severity: "warning", elementIds: u.other.elementId ? [el.id, u.other.elementId] : [el.id], ...(u.other.linked ? { linked: [u.other.linked] } : {}), at, message: clip(`${a}'s ${u.why}`), fix: u.refine ? refineSweep : u.ownFault ? { tool: "bim_set_parameters", hint: clip(`give ${a} values its travel can be taken through, or load what it is drawn from`, 120) } : { tool: "bim_move_elements", hint: clip(`load what ${otherName(ctx, u.other)} is drawn from, then check again`, 120) } });
   }
 }
 
@@ -808,6 +874,7 @@ export const motionRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["part"],
     available: sweeps,
+    reach: travelReach,
     run: (ctx, el) => againstOthers(ctx, el, true),
   },
   {
@@ -820,6 +887,7 @@ export const motionRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["part"],
     available: sweeps,
+    reach: travelReach,
     run: (ctx, el) => againstOthers(ctx, el, false),
   },
   {
@@ -842,6 +910,7 @@ export const motionRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["part"],
     available: sweeps,
+    reach: travelReach,
     run: (ctx, el) => untestedOf(ctx, el),
   },
 ];

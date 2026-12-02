@@ -93,6 +93,16 @@ export interface RuleDef {
    */
   readonly pairsOnly?: boolean;
   /**
+   * The box the rule reads the element over, when that is more than where
+   * its body stands (a moving part's travel), or null. A scoped run also
+   * calls the rule on an element whose reach meets the scope, wherever its
+   * body is, so a check around a new obstacle finds the parked part whose
+   * travel it stands in. With `pairsFrom` set this holds for an element
+   * outside it too, and the rule then reports only its pairs with an
+   * element in `pairsFrom`. Element-scope rules only.
+   */
+  reach?(ctx: RuleContext, el: BimElement): Aabb | null;
+  /**
    * Where the rule runs among the others, lower first (built-in groups are
    * 100–1200 in steps of 100). A rule without one runs after every ranked
    * rule, in the order it was contributed.

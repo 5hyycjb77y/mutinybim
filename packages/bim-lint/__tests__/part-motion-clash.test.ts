@@ -11,7 +11,7 @@ import { MeshCache } from "@permitzip/bim-geometry";
 import { ImportedBodyStore, setImportedBodySource } from "@permitzip/bim-kernel";
 import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
-import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintEngine, measurePair, type Finding } from "../src";
+import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintDeadline, LintEngine, lintEdit, measurePair, type Finding, type RuleDef } from "../src";
 import { p3 } from "../src/geometry/convex";
 import { config, engineFor, FT, IN, Model, SUPPLY } from "./fixtures";
 
@@ -514,6 +514,110 @@ describe("part-motion-clash", () => {
     expect(many.motion?.clashes_more).toBe(5 - BLOCK_MOTION_INTERVALS);
     expect(many.motion?.near).toHaveLength(2);
     expect(many.motion?.near_more).toBeUndefined();
+  });
+
+  it("a check around a new obstacle finds the parked part whose travel it stands in, though the part itself is out of scope", () => {
+    // Flat, the leaves are 484 mm from the duct: outside a 1 ft scope around it. Their travel is not.
+    const m = withLeaves(0, null);
+    const ductIds = m.duct("sa", SUPPLY, [[20 - 1, 20 + 600 / FT], [20 + 9, 20 + 600 / FT]], 3, small, "lvl-1");
+    const cfg = config({ ruleset: "coordination", scope_radius_ft: 1 });
+    const e = engineFor(m.head);
+    const around = e.check({ config: cfg, ids: ductIds });
+    const [hit, ...rest] = of(around, "clash-motion");
+    expect(rest).toEqual([]);
+    expect(hit?.elementIds).toContain("leaves-1");
+    // The same finding the whole-model check gives.
+    expect(hit).toEqual(of(e.check({ config: cfg }), "clash-motion")[0]);
+    // A part whose travel doesn't reach the scope is left alone: the duct moved well clear.
+    const clear = withLeaves(0, null);
+    const farIds = clear.duct("sa", SUPPLY, [[20 - 1, 85], [20 + 9, 85]], 3, small, "lvl-1");
+    expect(engineFor(clear.head).check({ config: cfg, ids: farIds }).filter((f) => f.rule.startsWith("clash-motion"))).toEqual([]);
+  });
+
+  it("an edit of a part type answers for the parts placed from it: a wider leaf in a duct is new in the edit's own check", () => {
+    // The duct 1350 mm out: clear of 1200 mm leaves, in the way of 1500 mm ones.
+    const m = withLeaves(0, 1350 + 3 * IN + 20);
+    const before = m.head;
+    const cfg = config({ ruleset: "coordination" });
+    const engine = engineFor(before);
+    expect(of(check(before), "clash-motion")).toEqual([]);
+    const changedIds = withUpgradePolicy(reads, () => m.ok({ type: "set_parameters", id: "folding-leaves", scope: "type", values: { leaf_width: 1500 } }));
+    expect(changedIds).toEqual(["folding-leaves"]);
+    const block = lintEdit(engine, { before, after: m.head, changedIds, options: { config: cfg }, budgetMs: 60_000 });
+    expect(block.new.map((f) => f.rule)).toContain("clash-motion");
+    // And a check around the type is a check around its parts.
+    expect(of(engineFor(m.head).check({ config: cfg, ids: ["folding-leaves"] }), "clash-motion")).toHaveLength(1);
+  });
+
+  it("a scoped check holds its time budget inside the scan for parts whose reach meets it, not only after it", () => {
+    let asked = 0;
+    const slow: RuleDef = {
+      id: "test-slow-reach",
+      version: 1,
+      pack: "coordination",
+      severity: "info",
+      title: "Reads every duct over a slow reach",
+      scope: "element",
+      kinds: ["run_segment"],
+      reach: () => {
+        asked += 1;
+        const t = performance.now();
+        while (performance.now() - t < 2) {
+          // Stands for resolving a travel.
+        }
+        return null;
+      },
+      run: () => undefined,
+    };
+    const m = new Model();
+    const ids = Array.from({ length: 40 }, (_, i) => m.duct(`d${i}`, SUPPLY, [[i * 30, 0], [i * 30 + 5, 0]], 3, small, "lvl-1").find((id) => id.startsWith(`d${i}-`)) as string);
+    const engine = new LintEngine([slow]);
+    engine.build(m.head);
+    expect(() => engine.check({ config: config({ ruleset: "coordination" }), ids: [ids[0] as string], deadline: performance.now() + 10 })).toThrow(LintDeadline);
+    expect(asked).toBeLessThan(20);
+  });
+
+  it("the budget holds between the parts whose reach meets the scope, not only while finding them", () => {
+    // Reach is cheap and meets everything; each run stands for stepping a travel.
+    let ran = 0;
+    const slow: RuleDef = {
+      id: "test-slow-run",
+      version: 1,
+      pack: "coordination",
+      severity: "info",
+      title: "Runs slowly on every duct its reach finds",
+      scope: "element",
+      kinds: ["run_segment"],
+      reach: () => ({ min: p3(-1e9, -1e9, -1e9), max: p3(1e9, 1e9, 1e9) }),
+      run: () => {
+        ran += 1;
+        const t = performance.now();
+        while (performance.now() - t < 2) {
+          // Stands for stepping a travel.
+        }
+      },
+    };
+    const m = new Model();
+    const ids = Array.from({ length: 40 }, (_, i) => m.duct(`d${i}`, SUPPLY, [[i * 30, 0], [i * 30 + 5, 0]], 3, small, "lvl-1").find((id) => id.startsWith(`d${i}-`)) as string);
+    const engine = new LintEngine([slow]);
+    engine.build(m.head);
+    expect(() => engine.check({ config: config({ ruleset: "coordination" }), ids: [ids[0] as string], deadline: performance.now() + 10 })).toThrow(LintDeadline);
+    expect(ran).toBeLessThan(20);
+  });
+
+  it("after an edit, an unchanged moving part answers only for what the edit changed", () => {
+    // Two ducts in the way of the fold; the edit added the second. The lint on that edit (pairsFrom: what changed)
+    // says the new duct is in the travel, and leaves the old pair, which is the same as before the edit, unsaid.
+    const m = withLeaves(0, 600);
+    const added = m.duct("sb", SUPPLY, [[20 - 1, 20 + 900 / FT], [20 + 9, 20 + 900 / FT]], 3, small, "lvl-1");
+    const cfg = config({ ruleset: "coordination", scope_radius_ft: 1 });
+    const e = engineFor(m.head);
+    expect(of(e.check({ config: cfg }), "clash-motion")).toHaveLength(2);
+    const hits = e.run({ ...e.scopeFor(added, e.boxesIn(m.head, added), [], cfg.scope_radius_ft * FT), pairsFrom: added }, { config: cfg });
+    const motion = of(hits, "clash-motion");
+    expect(motion).toHaveLength(1);
+    expect(motion[0]?.elementIds).toContain("leaves-1");
+    expect(motion[0]?.elementIds.some((id) => added.includes(id))).toBe(true);
   });
 
   it("clash-motion-self still runs when pairsFrom excludes the part, and multi-sweep doesn't double-count the same body pair", () => {
