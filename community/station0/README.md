@@ -6,7 +6,7 @@
 
 ## Run the notebook
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/5hyycjb77y/mutinybim/blob/427d33d47fcb2fcb3ab9b5f6a528f936e6d1771b/community/station0/station0.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/5hyycjb77y/mutinybim/blob/b76626aa0d132e996739ad93aea0a55efead943d/community/station0/station0.ipynb)
 
 **Design** · Open the notebook, choose **CPU** in **Runtime → Change runtime type**, and select **Runtime → Run all**. It uses a fresh workspace, clones the fork's `dot/station0-colab` branch, checks the pinned study sources, runs `npm ci` and checks the EnergyPlus 26.1 archive's SHA-256 before extracting it. It then runs `npm run maxx:polar-vortex` and displays five headlines, the door opening table and two small charts. The run prints the paths to the result files and logs. [Notebook file](station0.ipynb)
 
