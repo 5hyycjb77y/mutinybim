@@ -755,7 +755,9 @@ export interface LevelSyncPlan { readonly rows: readonly { readonly storeyId: st
 export interface FittingFamily { readonly id: string; readonly name: string; readonly domain: string; readonly fittingTypes: readonly string[]; readonly shapes: readonly string[]; readonly description: string }
 export interface StarterType { readonly id: string; readonly definition: PartTypeDefinition }
 /** A coordination finding: the rule, the elements, where, and what to do. */
-export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
+export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string; readonly motion?: FindingMotion }
+export interface MotionInterval { readonly from: number; readonly to: number; readonly states: number; readonly reportFrom?: number; readonly reportTo?: number }
+export interface FindingMotion { readonly position: string; readonly param: string; readonly from: number; readonly to: number; readonly states: number; readonly reportAs?: string; readonly clashes: readonly MotionInterval[]; readonly near: readonly MotionInterval[]; readonly bodyId: string; readonly otherBodyId?: string; readonly depthMm: number; readonly depthAt: number | null; readonly gapMm: number | null; readonly gapAt: number | null; readonly missedMm: number }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface ScriptReads { levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; calc?: string[] }
 export type ParameterDecl =
@@ -963,7 +965,7 @@ export interface HomeRunSpec {
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
-export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors";
+export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "motion";
 export interface ClashCheckSpec {
   readonly ruleset?: "default" | "coordination" | "documents" | "issue";
   readonly types?: readonly ClashType[];
@@ -985,7 +987,10 @@ export interface ClashReport {
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
   readonly findings?: readonly unknown[];
+  readonly not_checked?: readonly ClashNotChecked[];
 }
+/** Something a clash check couldn't check, and why: a rule that can't run here, or a moving part's travel it couldn't check or vouch for (with the elements it concerns). Said whatever the severity filter. */
+export interface ClashNotChecked { readonly rule: string; readonly reason: string; readonly elements?: readonly string[] }
 export type DetailLineStyleId = "thin" | "medium" | "wide" | "heavy" | "hidden" | "overhead" | "dashed" | "match" | "center" | "phantom" | "dotted";
 export type LineWeight2D = "thin" | "medium" | "wide" | "heavy";
 export type LinePattern2D = "solid" | "dashed" | "hidden" | "center" | "phantom" | "dotted";

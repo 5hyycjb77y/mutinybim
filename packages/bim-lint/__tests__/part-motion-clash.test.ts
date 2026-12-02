@@ -11,7 +11,7 @@ import { MeshCache } from "@permitzip/bim-geometry";
 import { ImportedBodyStore, setImportedBodySource } from "@permitzip/bim-kernel";
 import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
-import { boxConvex, fineInches, LintEngine, measurePair, type Finding } from "../src";
+import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintEngine, measurePair, type Finding } from "../src";
 import { p3 } from "../src/geometry/convex";
 import { config, engineFor, FT, IN, Model, SUPPLY } from "./fixtures";
 
@@ -498,6 +498,22 @@ describe("part-motion-clash", () => {
       mAt.duct("sa", SUPPLY, [[17, 20 + ductOffFt], [23, 20 + ductOffFt]], ductZFt, small, "lvl-1");
       expect(of(check(mAt.head), "clash-hard").some((f) => f.elementIds.includes("leaves-1"))).toBe(true);
     }
+  });
+
+  it("a tool result carries the finding's motion, and a travel with many stretches lists the first few and counts the rest", () => {
+    const [hit] = of(check(withLeaves(0).head), "clash-motion");
+    if (!hit?.motion) throw new Error("no motion finding");
+    const block = blockFinding(hit);
+    expect(block.motion).toEqual(hit.motion);
+    expect(block.motion).toMatchObject({ position: "travel", param: "fold_q", bodyId: hit.motion.bodyId, depthMm: hit.motion.depthMm, missedMm: hit.motion.missedMm });
+    // A finding of another rule has none.
+    expect(blockFinding({ ...hit, motion: undefined }).motion).toBeUndefined();
+    const stretch = (i: number) => ({ from: i / 10, to: i / 10 + 0.05, states: 9 });
+    const many = blockFinding({ ...hit, motion: { ...hit.motion, clashes: [0, 1, 2, 3, 4].map(stretch), near: [5, 6].map(stretch) } });
+    expect(many.motion?.clashes).toHaveLength(BLOCK_MOTION_INTERVALS);
+    expect(many.motion?.clashes_more).toBe(5 - BLOCK_MOTION_INTERVALS);
+    expect(many.motion?.near).toHaveLength(2);
+    expect(many.motion?.near_more).toBeUndefined();
   });
 
   it("clash-motion-self still runs when pairsFrom excludes the part, and multi-sweep doesn't double-count the same body pair", () => {
