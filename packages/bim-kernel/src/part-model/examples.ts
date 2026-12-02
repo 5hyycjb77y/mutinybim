@@ -255,8 +255,9 @@ export function exampleFloorDrain(): PartTypeDefinition {
  * A pair of hinged leaves that folds along a head track: a part that moves
  * (part model schema 3). One parameter, `fold_q` (0 flat, 1 folded), drives
  * it. The first leaf turns about its pivot on the fixed piece; the second
- * rides on the first and turns back twice as far, so its free end stays on
- * the track. The closure says so, and the model checks it.
+ * rides on the first, and its free end stays on the track. The closure says
+ * so and solves the fold hinge's turn from it, so no formula has to know
+ * that the second leaf turns back twice as far.
  *
  * Each leaf is drawn once, flat. Nothing about its shape reads `fold_q`, so
  * every position shares the two leaves' solids.
@@ -336,10 +337,11 @@ export function exampleFoldingLeaves(): PartTypeDefinition {
       ],
       joints: [
         { kind: "revolute", id: "pivot", name: "Pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold_deg" }, limits: { min: 0, max: { param: "fold_limit" } } },
-        { kind: "revolute", id: "fold", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: W, y: 0, z: 0 }, along: "z" }, value: { param: "fold_deg", scale: -2 } },
+        { kind: "revolute", id: "fold", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: W, y: 0, z: 0 }, along: "z" } },
       ],
+      // The free end can meet the track in two places: out along it (branch 1), or back over the pivot.
       closures: [
-        { kind: "on_line", id: "on_track", name: "Second leaf's free end on the track", point: { body: "second", at: { x: twoW, y: 0, z: H } }, line: { body: "ground", at: { x: 0, y: 0, z: H }, along: "x" } },
+        { kind: "on_line", id: "on_track", name: "Second leaf's free end on the track", point: { body: "second", at: { x: twoW, y: 0, z: H } }, line: { body: "ground", at: { x: 0, y: 0, z: H }, along: "x" }, solve: { joints: ["fold"], branch: 1 } },
       ],
     },
   });
