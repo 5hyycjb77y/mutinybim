@@ -1608,7 +1608,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "checks.clashes",
-    summary: "Configurable coordination and clash findings for the current script model. Filter by clash type, severity, level, ids, tolerances and maxFindings. Motion findings carry the tested interval, body, depth, gap and any proven sampling bound. The original list carries `not_checked` regardless of severity and preserves it when serialized directly. Array methods such as `.slice()` and `.map()` drop that property. Use `checks.clashReport` for coverage-safe filtering, transformation or forwarding. Move things with ctx.edit.",
+    summary: "Configurable coordination and clash findings for the current script model. Filter by clash type, severity, level, ids, tolerances and maxFindings. Motion findings carry the tested interval, body, depth, gap and any proven sampling bound. Coverage rides on the array as `not_checked` regardless of severity. Direct serialization, `.slice()`, `.map()` and `.filter()` preserve it. Use `checks.clashReport` when spreading findings into a new array or forwarding coverage and counts. Move things with ctx.edit.",
     signature:
       'clashes(ctx: ScriptContext, spec?: { ruleset?: "default" | "coordination" | "documents" | "issue"; types?: readonly ClashType[]; minSeverity?: "error" | "warning" | "info"; scope?: "touched" | "level" | "all"; level?: string; ids?: readonly string[]; tolerance?: Measure; softClearance?: Measure; structureClearance?: Measure; maxFindings?: number; skipRules?: readonly string[] }): readonly Finding[] & { readonly not_checked?: readonly ClashNotChecked[] }',
     example: route(`${DUCTS}\n    const found = checks.clashes(ctx, { types: ["hard", "clearance", "dedicated_space"], minSeverity: "error" });\n    ctx.label(found.length > 0 ? \`Ducts routed; \${found.length} hard clash to resolve: \${found[0]?.message ?? ""}\` : "Ducts routed, no clashes");`),
@@ -1616,10 +1616,10 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "checks.clashReport",
-    summary: "Structured clash and clearance report with severity and rule totals. Choose summary, compact or full detail. Keep the report's `not_checked` when transforming its `findings` with array methods. For motion checks, skipping `clash-motion-untested` records that coverage reporting was disabled. The same options are available on bim_run_script(..., { clashes: ... }).",
+    summary: "Structured clash and clearance report with severity and rule totals. Choose summary, compact or full detail. Keep the report's `not_checked` when transforming or spreading its `findings`. Motion self-pair coverage lists position and body ids in `untestedSelfPairs`. When `motion.depthIsUpperBound` is true, `depthMm` is an upper bound on separating distance and can overstate how far the bodies must move to meet tolerance. Skipping `clash-motion-untested` records that coverage reporting was disabled. The same options are available on bim_run_script(..., { clashes: ... }).",
     signature:
       'clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { detail?: "summary" | "compact" | "full" }): ClashReport',
-    example: route(`${DUCTS}\n    const report = checks.clashReport(ctx, { types: ["hard", "self", "clearance"], detail: "compact", maxFindings: 15 });\n    ctx.report("clashes", report);`),
+    example: layout(`${FOLDING_POSITIONS}\n    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.folding-door", definition: b.build() }] });\n    const door = equipment.place(ctx, { level: "L1", type: "example.folding-door", at: { x: units.mm(0), y: units.mm(0) } });\n    const report = checks.clashReport(ctx, { types: ["motion"], ids: [door.id], detail: "full" });\n    ctx.report("Door travel", report);`),
     topics: ["clash", "clash report", "coordination", "bim_run_script", "clearance", "summary"],
   },
   {

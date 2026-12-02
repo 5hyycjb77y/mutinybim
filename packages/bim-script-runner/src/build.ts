@@ -8,7 +8,8 @@
  *   node --import tsx packages/bim-script-runner/src/build.ts <out-dir>   (from the checkout root)
  */
 import { build } from "esbuild";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE } from "./protocol";
 
@@ -29,7 +30,17 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   // The checkout's own path map, so the kit, kernel and add-ons bundled are this checkout's (a worktree's node_modules links can lead to another checkout's packages).
   const rootConfig = join(repoRoot, "tsconfig.json");
   const tsconfig = options.tsconfig === undefined ? (existsSync(rootConfig) ? rootConfig : null) : options.tsconfig;
-  await build({ ...common, entryPoints: [join(repoRoot, HERE, "child.ts")], outfile: child, ...(tsconfig ? { tsconfig } : {}) });
+  const requireFromRepo = createRequire(resolve(repoRoot, "package.json"));
+  const wasm = readFileSync(requireFromRepo.resolve("manifold-3d/manifold.wasm"));
+  await build({
+    ...common,
+    entryPoints: [join(repoRoot, HERE, "child.ts")],
+    outfile: child,
+    ...(tsconfig ? { tsconfig } : {}),
+    // The geometry module needs its own URL even when its WASM bytes are supplied.
+    banner: { js: 'const scriptChildUrl = require("node:url").pathToFileURL(__filename).href;' },
+    define: { "import.meta.url": "scriptChildUrl", MUTINY_SCRIPT_MANIFOLD_WASM: JSON.stringify(wasm.toString("base64")) },
+  });
   return { runner, child };
 }
 
