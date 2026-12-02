@@ -11,6 +11,9 @@
  * `{field}` references and has no degree trigonometry, so part formulas
  * (bare millimetre numbers, `sin`/`cos`/`tan` in degrees, `==`) can't move
  * without changing a result. Length literals already read through bim-units.
+ *
+ * `asin`, `acos`, `atan` and `atan2(y, x)` answer in degrees, so a linkage's
+ * closed form (the angle a link takes to reach a point) is a formula too.
  */
 import { convert } from "@permitzip/bim-units";
 
@@ -35,6 +38,10 @@ const FUNCTIONS = {
   sin: 1,
   cos: 1,
   tan: 1,
+  asin: 1,
+  acos: 1,
+  atan: 1,
+  atan2: 2,
 } as const;
 type FormulaFn = keyof typeof FUNCTIONS;
 
@@ -247,6 +254,19 @@ export function formulaNames(node: FormulaNode, out: Set<string> = new Set()): S
 
 const RAD = Math.PI / 180;
 
+/** Rounding can leave a sine or cosine a hair past ±1 (a link at full reach); that much is taken as ±1, more is an error. */
+const UNIT_SLACK = 1e-9;
+
+/** A sine or cosine for `asin` / `acos`, or a plain reason it isn't one. */
+function unitRatio(fn: "asin" | "acos", x: number): number {
+  if (Math.abs(x) > 1 + UNIT_SLACK) {
+    // Rounded, but never so far that the number shown is back inside the range it broke.
+    const rounded = Math.round(x * 1e6) / 1e6;
+    throw new FormulaError(`${fn}() takes a value from -1 to 1, not ${Math.abs(rounded) > 1 ? rounded : x}`);
+  }
+  return Math.max(-1, Math.min(1, x));
+}
+
 /** Evaluate with `lookup` for names. Throws FormulaError for unknown names or non-finite results. */
 export function evaluateFormula(node: FormulaNode, lookup: (name: string) => number): number {
   const ev = (n: FormulaNode): number => {
@@ -315,6 +335,15 @@ export function evaluateFormula(node: FormulaNode, lookup: (name: string) => num
             return Math.cos(x * RAD);
           case "tan":
             return Math.tan(x * RAD);
+          case "asin":
+            return Math.asin(unitRatio("asin", x)) / RAD;
+          case "acos":
+            return Math.acos(unitRatio("acos", x)) / RAD;
+          case "atan":
+            return Math.atan(x) / RAD;
+          case "atan2":
+            // atan2(y, x): the direction of the point (x, y), -180° to 180°. atan2(0, 0) is 0.
+            return Math.atan2(x, xs[1] ?? 0) / RAD;
         }
         return 0;
       }
