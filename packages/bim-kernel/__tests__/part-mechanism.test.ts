@@ -5,7 +5,7 @@
  * is drawn once and moved by its joints, so the same part is right in every
  * position, and every reader (mesh, convex pieces, feature boxes) follows.
  */
-import { MeshCache, type Mat4Tuple, type TriangleMesh } from "@permitzip/bim-geometry";
+import { applyMat4 as moved, MeshCache, type Mat4Tuple, type TriangleMesh } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import {
   GEOMETRY_PART_MECHANISM_1_FEATURE,
@@ -15,7 +15,6 @@ import {
   exampleFloorDrain,
   exampleFoldingLeaves,
   executeCommand,
-  isPartModel3,
   isSolidProgramModel,
   localBounds,
   partConvexPieces,
@@ -33,34 +32,13 @@ import {
   type ParamValue,
   type PartModel3,
   type PartTypeDefinition,
-  type ResolvedPartModel,
-  type Sketch,
 } from "../src";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
+import { messages, model3, placeOf, rect, resolved } from "./part-mechanism-fixtures";
 
 type V3 = readonly [number, number, number];
 
 const RAD = Math.PI / 180;
-
-function moved(m: Mat4Tuple, p: V3): V3 {
-  return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
-}
-
-function resolved(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedPartModel {
-  if (!def.model) throw new Error("model");
-  return resolvePartModel(def.model, (d) => resolveDim(def, values, d));
-}
-
-function placeOf(r: ResolvedPartModel, body: string): Mat4Tuple {
-  const b = r.bodies?.find((x) => x.id === body);
-  if (!b) throw new Error(`no body ${body}`);
-  return b.transform;
-}
-
-function model3(def: PartTypeDefinition): PartModel3 {
-  if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
-  return def.model;
-}
 
 it("refreshes drawn and posed body caches when medium replaces the fine fallback", async () => {
   const mesh = (size: number): TriangleMesh => ({
@@ -105,16 +83,23 @@ it("a distant point along the rotation axis preserves the leaf elevation at 90.2
   }
 });
 
-/** The example with its model changed. */
-function changed(change: (m: PartModel3) => PartModel3): PartTypeDefinition {
+/** The folding leaves with the fold hinge's turn written by hand and the closure only checking it: what a closure does when it solves nothing. */
+function checkedLeaves(): PartTypeDefinition {
   const def = exampleFoldingLeaves();
-  return { ...def, model: change(model3(def)) };
+  const m = model3(def);
+  return {
+    ...def,
+    model: {
+      ...m,
+      joints: m.joints.map((j) => (j.id === "fold" && j.kind === "revolute" ? { ...j, value: { param: "fold_deg", scale: -2 } } : j)),
+      closures: m.closures.map(({ solve: _solve, ...c }) => c),
+    },
+  };
 }
 
-function messages(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): string {
-  return resolved(def, values)
-    .issues.map((i) => i.message)
-    .join("\n");
+function changed(change: (m: PartModel3) => PartModel3): PartTypeDefinition {
+  const def = checkedLeaves();
+  return { ...def, model: change(model3(def)) };
 }
 
 function volumeMm3(mesh: TriangleMesh): number {
@@ -127,26 +112,6 @@ function volumeMm3(mesh: TriangleMesh): number {
     v += (p[a] ?? 0) * ((p[b + 1] ?? 0) * (p[c + 2] ?? 0) - (p[b + 2] ?? 0) * (p[c + 1] ?? 0)) - (p[a + 1] ?? 0) * ((p[b] ?? 0) * (p[c + 2] ?? 0) - (p[b + 2] ?? 0) * (p[c] ?? 0)) + (p[a + 2] ?? 0) * ((p[b] ?? 0) * (p[c + 1] ?? 0) - (p[b + 1] ?? 0) * (p[c] ?? 0));
   }
   return v / 6;
-}
-
-/** A rectangle held by two opposite corners, drawn where it is fixed. */
-function rect(id: string, plane: string, x0: number, y0: number, x1: number, y1: number): Sketch {
-  return {
-    id,
-    name: id,
-    plane,
-    points: [
-      { id: `${id}_a`, u: x0, v: y0 },
-      { id: `${id}_b`, u: x1, v: y0 },
-      { id: `${id}_c`, u: x1, v: y1 },
-      { id: `${id}_d`, u: x0, v: y1 },
-    ],
-    entities: [{ kind: "rectangle", id: `${id}_rect`, corners: [`${id}_a`, `${id}_b`, `${id}_c`, `${id}_d`] }],
-    constraints: [
-      { kind: "fix", point: `${id}_a`, u: x0, v: y0 },
-      { kind: "fix", point: `${id}_c`, u: x1, v: y1 },
-    ],
-  };
 }
 
 /** One block (100 x 20 x 50 at the origin) on a base, moved by the joints given. */
@@ -248,7 +213,7 @@ describe("joints place bodies", () => {
   });
 
   it("a fixed joint, and a body with no joint, stay where they were drawn", () => {
-    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const identity: Mat4Tuple = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     expect(placeOf(resolved(block([{ kind: "fixed", id: "j", name: "J", parent: "ground", child: "block" }])), "block")).toEqual(identity);
     expect(placeOf(resolved(block([])), "block")).toEqual(identity);
   });
@@ -260,7 +225,10 @@ describe("joints place bodies", () => {
     expect(free[0]).toBeCloseTo(2400 * Math.cos(45 * RAD), 9);
     expect(free[1]).toBeCloseTo(0, 9);
     expect(free[2]).toBe(2100);
-    expect(r.joints?.map((j) => j.value)).toEqual([45, -90]);
+    expect(r.joints?.[0]?.value).toBe(45);
+    // The fold hinge's turn is solved from the closure: twice the pivot's, the other way.
+    expect(r.joints?.[1]?.value).toBeCloseTo(-90, 9);
+    expect(resolved(checkedLeaves(), { fold_q: 0.5 }).joints?.map((j) => j.value)).toEqual([45, -90]);
     expect(r.bodies?.map((b) => b.id)).toEqual(["ground", "first", "second"]);
     // The fixed piece is the track alone.
     expect(r.program.steps.map((s) => s.id)).toEqual(["track_rail"]);
@@ -310,7 +278,7 @@ describe("what the model refuses, in plain words", () => {
   it("a closure the joint values leave open", () => {
     const off = changed((m) => ({ ...m, joints: m.joints.map((j) => (j.id === "fold" && j.kind === "revolute" ? { ...j, value: { param: "fold_deg", scale: -1.9 } } : j)) }));
     expect(messages(off, { fold_q: 0 })).toBe("");
-    expect(messages(off, { fold_q: 0.5 })).toMatch(/Closure "Second leaf's free end on the track" is open by [\d.]+": .*Check the formulas of the joints between them/);
+    expect(messages(off, { fold_q: 0.5 })).toMatch(/Closure "Second leaf's free end on the track" is open by 0'-2 3\/4": .*Check the formulas of the joints between them/);
     expect(() => {
       setPartMeshProvider({ get: () => { throw new Error("never built"); }, pieces: () => { throw new Error("never built"); } });
       try {

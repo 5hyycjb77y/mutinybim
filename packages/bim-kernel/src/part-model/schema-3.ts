@@ -3,29 +3,7 @@ import { dimSchema } from "../part-dim";
 import { PLANE_AXES, partModelSchema, type PartModel } from "./schema";
 import { PART_MODEL_SCHEMA_2, partModelSchema2, type PartModel2 } from "./schema-2";
 
-/**
- * Part model schema 3: a part that moves. Everything schema 2 holds (the
- * solid program), plus:
- *
- * - **Bodies** are named groups of the model's features. Each is one rigid
- *   piece, built by its own features in order, so a cut in one body never
- *   reaches another. A feature in no body belongs to the part's fixed piece
- *   (`ground`).
- * - **Joints** tie a body to the body it rides on, or to ground, with one
- *   axis: `revolute` turns about it, `prismatic` slides along it, `fixed`
- *   holds it still. The axis is a point and a direction in the part's frame
- *   as drawn. The joint's `value` is a dimension (a number, a parameter or a
- *   formula): degrees for a turn, millimetres for a slide, 0 where the body
- *   was drawn. A body's value is relative to the body it rides on.
- * - **Closures** say what the joints alone don't hold: two points that stay
- *   together, or a point that stays on a line (a pin in a track). They are
- *   checked, never solved: when the joint values leave one open by more than
- *   its tolerance the model says so and isn't drawn.
- *
- * Schemas 1 and 2 read exactly as before through `anyPartModelSchema`;
- * nothing upgrades a stored part. A schema 3 part is written only to peers
- * that advertise the feature.
- */
+/** Schema 3 adds rigid bodies, parent-relative joints, and closures to the schema 2 solid program. */
 export const GEOMETRY_PART_MECHANISM_1_FEATURE = "geometry:part_mechanism_1";
 
 export const PART_MODEL_SCHEMA_3 = 3;
@@ -62,29 +40,20 @@ const jointBase = {
   child: idSchema,
 };
 
-/** The least and most a joint's value may be. Past either, the model says so and isn't drawn. */
-const jointLimitsSchema = z.object({ min: dimSchema, max: dimSchema });
+const movingJoint = {
+  ...jointBase,
+  axis: jointAxisSchema,
+  /** Degrees for a turn, millimetres for a slide, relative to the drawn pose. */
+  value: dimSchema.optional(),
+  limits: z.object({ min: dimSchema, max: dimSchema }).optional(),
+};
 
 export const JOINT_KINDS = ["revolute", "prismatic", "fixed"] as const;
 export type JointKind = (typeof JOINT_KINDS)[number];
 
 export const partJointSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("revolute"),
-    ...jointBase,
-    axis: jointAxisSchema,
-    /** Degrees about the axis (right-handed), from where the body was drawn. */
-    value: dimSchema,
-    limits: jointLimitsSchema.optional(),
-  }),
-  z.object({
-    kind: z.literal("prismatic"),
-    ...jointBase,
-    axis: jointAxisSchema,
-    /** Millimetres along the axis, from where the body was drawn. */
-    value: dimSchema,
-    limits: jointLimitsSchema.optional(),
-  }),
+  z.object({ kind: z.literal("revolute"), ...movingJoint }),
+  z.object({ kind: z.literal("prismatic"), ...movingJoint }),
   z.object({ kind: z.literal("fixed"), ...jointBase }),
 ]);
 export type PartJoint = z.infer<typeof partJointSchema>;
@@ -93,18 +62,31 @@ export type PartJoint = z.infer<typeof partJointSchema>;
 export const bodyPointSchema = z.object({ body: idSchema, at: point3Schema });
 export type BodyPoint = z.infer<typeof bodyPointSchema>;
 
+/** A line's direction: one of the part's axes, or any direction in the part's frame as drawn (a track set at an angle). Its length doesn't matter. */
+export const lineDirectionSchema = z.union([z.enum(PLANE_AXES), point3Schema]);
+export type LineDirection = z.infer<typeof lineDirectionSchema>;
+
+/** The joint a track solves, or the shoulder and elbow a pin solves, with one branch for the loop. */
+export const closureSolveSchema = z.object({
+  joints: z.array(idSchema).min(1).max(2),
+  branch: z.union([z.literal(1), z.literal(-1)]),
+});
+export type ClosureSolve = z.infer<typeof closureSolveSchema>;
+
 const closureBase = {
   id: idSchema,
   name: nameSchema,
   /** How far open it may be, millimetres; absent: `DEFAULT_CLOSURE_TOLERANCE_MM`. */
   toleranceMm: z.number().positive().max(1000).optional(),
+  /** The joints this closure sets by a closed formula; absent: it only checks. */
+  solve: closureSolveSchema.optional(),
 };
 
 export const partClosureSchema = z.discriminatedUnion("kind", [
   /** The two points stay together (a pin through two links). */
   z.object({ kind: z.literal("coincident"), ...closureBase, a: bodyPointSchema, b: bodyPointSchema }),
   /** The point stays on a line that moves with a body or stays with ground (a roller in a track). */
-  z.object({ kind: z.literal("on_line"), ...closureBase, point: bodyPointSchema, line: z.object({ body: idSchema, at: point3Schema, along: z.enum(PLANE_AXES) }) }),
+  z.object({ kind: z.literal("on_line"), ...closureBase, point: bodyPointSchema, line: z.object({ body: idSchema, at: point3Schema, along: lineDirectionSchema }) }),
 ]);
 export type PartClosure = z.infer<typeof partClosureSchema>;
 
