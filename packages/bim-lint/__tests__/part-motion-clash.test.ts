@@ -373,6 +373,31 @@ describe("part-motion-clash", () => {
     expect(self.motion.depthMm).toBeGreaterThan(20);
   });
 
+  it("two thin bodies can't pass through each other unreported: self-clash has its own, tighter tolerance", () => {
+    // The worked case: a link 8 mm thick. An overlap of two bodies is never deeper than the thinner one, so under the
+    // model's 1/2 in. (12.7 mm) tolerance an 8 mm link goes clean through another and nothing is said. Here the track
+    // is dropped 8 mm into the leaves' height, which is that overlap: 8 mm deep, however far the leaves fold.
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const model = def.model;
+    const dropped = (mm: number): PartTypeDefinition => ({ ...def, model: { ...model, features: model.features.map((f) => (f.id === "track_rail" && f.kind === "extrude" ? { ...f, start: -mm } : f)) } });
+    const selfAt = (mm: number, over: Parameters<typeof config>[0] = {}): Finding[] => of(engineFor(withLeaves(0, null, dropped(mm)).head).check({ config: config({ ruleset: "coordination", ...over }) }), "clash-motion-self");
+    expect(config().self_clash_tolerance_in).toBe(1 / 16);
+    const [thin] = selfAt(8);
+    if (!thin?.motion) throw new Error("no self finding for an 8 mm overlap");
+    expect(thin.motion.depthMm).toBeGreaterThan(7.9);
+    expect(thin.motion.depthMm).toBeLessThan(8.1);
+    // Held to the model's tolerance, as it was, the same part reads clean.
+    expect(selfAt(8, { self_clash_tolerance_in: 0.5 })).toEqual([]);
+    // Just past it, the depth is said to the figure, not rounded to a quarter inch that reads as nothing.
+    expect(selfAt(2)[0]?.message).toMatch(/^FP-1's ground passes 0\.079 in\. into its own (First|Second) leaf/);
+    // Under 1/16 in. (1.6 mm) is what faces drawn touching overlap by, not a clash; it is the person's to tighten.
+    expect(selfAt(1)).toEqual([]);
+    expect(selfAt(1, { self_clash_tolerance_in: 0 })).toHaveLength(1);
+    // The model's tolerance still decides a clash with something else: the self-clash one doesn't leak into it.
+    expect(of(engineFor(withLeaves(0, 1192.7 + 3 * IN).head).check({ config: config({ ruleset: "coordination", self_clash_tolerance_in: 0 }) }), "clash-motion")).toEqual([]);
+  });
+
   it("within-tolerance contact in a near miss reports 'touches' at the contact angle, not 'comes within' at an earlier gap", () => {
     // Leaves reach ~1200.7 mm in +Y; placing the duct's near face at 1192.7 mm gives ~8 mm overlap (<= 12.7 mm tolerance) at 90°,
     // preceded by a small positive gap at 81°. The finding must report touching at 90°, not a separated gap at 81°.

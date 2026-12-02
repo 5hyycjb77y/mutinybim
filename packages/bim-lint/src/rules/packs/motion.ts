@@ -20,7 +20,9 @@ import { boxGap, clashReachMm, obstaclesFor, otherName } from "./coordination";
  * - clash-motion-near: it never clashes with that solid in any sweep, but
  *   comes closer than the clearance (or touches within the tolerance).
  * - clash-motion-self: two of the part's own bodies overlap somewhere in the
- *   travel.
+ *   travel by more than the self-clash tolerance (`self_clash_tolerance_in`,
+ *   1/16 in. unless set: tighter than the model's, which thin links would
+ *   pass through each other under).
  * - clash-motion-untested: what couldn't be checked, and why: a travel that
  *   can't be taken through here, a part with nothing this host can build, an
  *   obstacle whose pieces can't be read (said for that pair only), or a
@@ -500,7 +502,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
     }
   }
 
-  const selfTolerance = ctx.config.tolerance_in * MM_PER_IN;
+  const selfTolerance = ctx.config.self_clash_tolerance_in * MM_PER_IN;
   for (const track of self) {
     if (!track.uncertainGap || !track.bodyIdx) continue;
     const a = restBodies[track.bodyIdx[0]]!;
@@ -586,7 +588,8 @@ interface Measured {
 
 /** What one track amounts to, or null when the part neither clashes with the other nor comes inside its clearance. */
 function measured(ctx: RuleContext, run: SweepRun, def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, track: Track): Measured | null {
-  const tol = ctx.config.tolerance_in * MM_PER_IN;
+  // Two bodies of one part answer to the self-clash tolerance: the model's own would let thin links pass through each other.
+  const tol = (track.bodies ? ctx.config.self_clash_tolerance_in : ctx.config.tolerance_in) * MM_PER_IN;
   const hard = (s: number): boolean => (track.signed[s] ?? -Infinity) > tol;
   const close = (s: number): boolean => track.signed[s] !== null && track.signed[s] !== undefined && !hard(s);
   const clashes = intervals(run, def, values, hard);

@@ -105,6 +105,13 @@ export const lintConfigSchema = z
   .object({
     ruleset: z.enum(RULESETS).default("default"),
     tolerance_in: z.number().min(0).max(12).default(0.5),
+    /**
+     * How far two bodies of one moving part may overlap in its travel before clash-motion-self reports it. Tighter than
+     * `tolerance_in`: an overlap of two bodies is never deeper than the thinner one, so at 0.5 in. two 8 mm links pass
+     * clean through each other unreported. 1/16 in. (1.6 mm) is under any link or plate worth drawing as a body, and
+     * over what faces drawn touching overlap by.
+     */
+    self_clash_tolerance_in: z.number().min(0).max(12).default(0.0625),
     soft_clearance_in: z.number().min(0).max(24).default(1),
     structure_clearance_in: z.number().min(0).max(24).default(2),
     scope_radius_ft: z.number().min(1).max(200).default(10),
