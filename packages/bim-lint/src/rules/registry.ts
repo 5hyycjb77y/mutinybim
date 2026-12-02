@@ -39,6 +39,8 @@ export interface RuleContext {
   bodiesNear(box: Aabb): BodyRecord[];
   /** Like bodiesNear, without linked bodies that are never clash obstacles (spaces, openings, ceilings, furniture). */
   obstaclesNear(box: Aabb): BodyRecord[];
+  /** Placed bodies with unknown extent, which spatial filtering cannot exclude. */
+  unavailableBodies(): BodyRecord[];
   /** Surfaces (slabs, roofs, spaces, rooms) whose plan footprint contains the point. */
   surfacesAt(x: number, y: number): Surface[];
   /** Surfaces whose box meets `box`. */
@@ -104,9 +106,10 @@ export interface RuleDef {
 /** Which packs each ruleset runs. */
 export const RULESET_PACKS: Readonly<Record<Ruleset, readonly RulePack[]>> = {
   default: ["coordination", "placement", "clearance", "systems", "documents", "electrical"],
-  coordination: ["coordination", "placement", "clearance"],
+  // Motion steps moving parts through their travel: part of a coordination check, too slow for the check after every edit (`default`).
+  coordination: ["coordination", "placement", "clearance", "motion"],
   documents: ["documents"],
-  issue: ["coordination", "placement", "clearance", "systems", "documents", "electrical", "process"],
+  issue: ["coordination", "placement", "clearance", "systems", "documents", "electrical", "process", "motion"],
 };
 
 /** Rulesets that also run every add-on pack's rules (a pack's `pack` is its namespace, never a built-in pack). */

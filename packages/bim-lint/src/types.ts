@@ -4,7 +4,7 @@ import type { Aabb, Convex, P3 } from "./geometry/convex";
 export type Severity = "error" | "warning" | "info";
 
 /** The rule packs this release ships. A pack's rules name their own (`zz`, the pack's namespace): an open string. */
-export const KNOWN_RULE_PACKS = ["coordination", "placement", "clearance", "systems", "documents", "electrical", "process"] as const;
+export const KNOWN_RULE_PACKS = ["coordination", "placement", "clearance", "systems", "documents", "electrical", "process", "motion"] as const;
 export type KnownRulePack = (typeof KNOWN_RULE_PACKS)[number];
 /** @deprecated Read `KNOWN_RULE_PACKS`; a rule's `pack` is open. */
 export const RULE_PACKS = KNOWN_RULE_PACKS;
@@ -28,6 +28,58 @@ export interface LinkedRef {
   readonly ifcClass: string;
 }
 
+/** One stretch of a part's travel, in the parameter the sweep steps. */
+export interface MotionInterval {
+  /** The first and last tested values of the stretch (`param`). */
+  readonly from: number;
+  readonly to: number;
+  /** How many tested states it covers. */
+  readonly states: number;
+  /** The same two ends in the parameter the sweep reads as (`reportAs`), when it names one. */
+  readonly reportFrom?: number;
+  readonly reportTo?: number;
+}
+
+/**
+ * What a motion rule measured: a part stepped through one of its type's
+ * sweeps against one other body (or against its own bodies). Millimetres
+ * and parameter values, beside the sentence in `message`.
+ */
+export interface FindingMotion {
+  /** The travel position swept, and the parameter stepped. */
+  readonly position: string;
+  readonly param: string;
+  readonly from: number;
+  readonly to: number;
+  /** How many states were tested. */
+  readonly states: number;
+  /** The parameter the values read as (the sweep's `reportAs`), when it names one. */
+  readonly reportAs?: string;
+  /** The stretches over which the bodies overlap by more than the tolerance; empty for a near miss. */
+  readonly clashes: readonly MotionInterval[];
+  /** The stretches over which they are closer than the clearance (or touch) without clashing. */
+  readonly near: readonly MotionInterval[];
+  /** The body of the part that goes deepest (or, with no clash, comes nearest). */
+  readonly bodyId: string;
+  /** A self-clash: the part's other body. */
+  readonly otherBodyId?: string;
+  /** The deepest overlap at any tested state, and the value of `param` there; 0 when they never overlap. */
+  readonly depthMm: number;
+  /** A union of convex pieces gave an upper bound on the separating distance. A bound above tolerance may overstate the clash. */
+  readonly depthIsUpperBound?: true;
+  readonly depthAt: number | null;
+  /** The smallest gap at any tested state where they don't overlap, and where; null when every near state overlaps. */
+  readonly gapMm: number | null;
+  readonly gapAt: number | null;
+  /**
+   * The bound on what sampling could miss: between two tested states the body is never further than this from where one
+   * of them has it, so nothing untested is deeper or nearer by more. Null when the sweep's bound can't be shown (a joint
+   * that turns back, an axis that moves with the driver): the states were measured, and clash-motion-untested says why
+   * the stretch between them isn't vouched for.
+   */
+  readonly missedMm: number | null;
+}
+
 export interface Finding {
   /** Stable: the rule, the sorted element ids and linked GlobalIds, then the subject when there is one. Acceptances suppress by it. */
   readonly id: string;
@@ -47,6 +99,8 @@ export interface Finding {
   /** Plain words, at most 160 characters. */
   readonly message: string;
   readonly fix?: { readonly tool: string; readonly hint: string };
+  /** A motion rule's numbers: the travel swept, the stretches it clashes over, the body, depth, gap and sampling bound. */
+  readonly motion?: FindingMotion;
   /** The rule's version, so a finding is a ledger `FindingRef` (round 11 F11): a decision against another version re-opens. Absent: "1". */
   readonly ruleVersion?: string;
 }

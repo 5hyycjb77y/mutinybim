@@ -21,6 +21,7 @@ type Elements = ModelState["elements"];
 export type BodyKind = BodyRole | "linked_obstacle" | "linked_other";
 
 export interface BodyRecord {
+  readonly unavailable?: string;
   readonly slot: number;
   readonly key: string;
   /** Our element id, or null for a linked element. */
@@ -89,6 +90,7 @@ class Body implements BodyRecord {
     readonly box: Aabb,
     readonly plumb: boolean,
     readonly layer: string | null,
+    readonly unavailable?: string,
   ) {}
 
   pieces(): readonly Convex[] {
@@ -174,6 +176,7 @@ export class IndexState {
   private readonly kindNames: string[] = [""];
   private readonly kindCodes = new Map<string, number>();
   private readonly slotOf = new Map<string, number>();
+  readonly unavailableBodies = new Map<number, string>();
   private readonly free: number[] = [];
   private linkedModels: readonly LinkedModelIndex[] = [];
   private readonly pieceCache = new Map<number, readonly Convex[]>();
@@ -253,6 +256,7 @@ export class IndexState {
       box,
       this.plumbOf[slot] === 1,
       this.layerNames[this.layerOf[slot] ?? 0] ?? null,
+      this.unavailableBodies.get(slot),
     );
   }
 
@@ -528,6 +532,8 @@ export class IndexState {
     this.linkedModelOf[slot] = -1;
     this.elementKindOf[slot] = this.kindCode(el.kind);
     this.pieceCache.delete(slot);
+    if (shape.unavailable) this.unavailableBodies.set(slot, shape.unavailable);
+    else this.unavailableBodies.delete(slot);
     this.grid.insert(slot, shape.box);
   }
 
@@ -564,6 +570,7 @@ export class IndexState {
   }
 
   private releaseSlot(slot: number): void {
+    this.unavailableBodies.delete(slot);
     this.grid.remove(slot);
     this.keyOf[slot] = null;
     this.layerOf[slot] = 0;

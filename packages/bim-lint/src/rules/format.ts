@@ -8,6 +8,21 @@ export function inches(mm: number): string {
   return `${v} in.`;
 }
 
+/**
+ * A measured depth or gap, where a quarter inch could hide it or contradict
+ * the tolerance it is measured against: two figures under an inch (0.91 in.,
+ * 0.079 in.), quarters from an inch up as `inches` prints them. `up`
+ * rounds up at the figure shown, for room or a move a person is told to
+ * give: following it never leaves part of it outstanding.
+ */
+export function fineInches(mm: number, up = false): string {
+  const v = mm / MM_PER_IN;
+  if (Math.abs(v) >= 1) return up ? `${Math.ceil(v * 4 - 1e-9) / 4} in.` : inches(mm);
+  if (v === 0) return "0 in.";
+  const step = 10 ** (Math.floor(Math.log10(Math.abs(v))) - 1);
+  return `${Number(((up ? Math.ceil(v / step) : Math.round(v / step)) * step).toPrecision(2))} in.`;
+}
+
 export function feetInches(mm: number): string {
   const sign = mm < 0 ? "-" : "";
   const totalIn = Math.round(Math.abs(mm) / MM_PER_IN);

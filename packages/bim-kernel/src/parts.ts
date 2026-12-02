@@ -1215,9 +1215,9 @@ export interface ResolvedConnector {
  * footprints, snapping and picking work without the geometry engine; drawing
  * and rendering use the real mesh (part-model/engine.ts).
  */
-export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedPrimitive[] {
+export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): ResolvedPrimitive[] {
   if (def.model) {
-    return resolvePartModel(def.model, (d) => resolveDim(def, values, d)).featureBounds.map((b) => ({
+    return resolvePartModel(def.model, (d) => resolveDim(def, values, d), { detail }).featureBounds.map((b) => ({
       kind: "box",
       center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
       size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]],

@@ -13,6 +13,7 @@ import {
   partToWorld,
   placedIntakePrimitives,
   resolveGeometry,
+  resolvedImportedBody,
   runLabel,
   sizeHeight,
   sizeWidth,
@@ -54,6 +55,7 @@ const ASSUMED_FLOOR_FALLBACK = 0;
 export type BodyRole = "mep" | "equipment" | "architecture" | "structure";
 
 export interface ElementShape {
+  readonly unavailable?: string;
   readonly role: BodyRole;
   /** Set when the element's height is assumed (a level name with no level element): it is only compared with others on that level name. */
   readonly layer?: string;
@@ -195,6 +197,18 @@ function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): 
   return out;
 }
 
+/** Points in a placed part's own frame (x, y, z triples, millimetres) where the part puts them in the model: its mount, its turn, its place and its height. */
+export function partPointsInModel(elements: Elements, el: PartInstance, positions: ArrayLike<number>): P3[] {
+  const z = levelElevation(elements, el.levelId) + el.offsetMm;
+  const mounted = mountedPositions(positions, el.mount);
+  const pts: P3[] = [];
+  for (let i = 0; i + 2 < mounted.length; i += 3) {
+    const w = partToWorld(el, { x: mounted[i] ?? 0, y: mounted[i + 1] ?? 0 });
+    pts.push(p3(w.x, w.y, z + (mounted[i + 2] ?? 0)));
+  }
+  return pts;
+}
+
 /** Convex hull of plan points (counter-clockwise). */
 export function convexHull2(points: ReadonlyArray<{ readonly x: number; readonly y: number }>): Array<{ x: number; y: number }> {
   const pts = [...points].map((q) => ({ x: q.x, y: q.y })).sort((a, b) => a.x - b.x || a.y - b.y);
@@ -215,9 +229,9 @@ export function convexHull2(points: ReadonlyArray<{ readonly x: number; readonly
 }
 
 /** A part's resolved feature primitives, or the reason they don't resolve. */
-export function partPrimitives(type: PartTypeElement, part: PartInstance): { prims: ResolvedPrimitive[] } | { error: string } {
+export function partPrimitives(type: PartTypeElement, part: PartInstance, detail?: "medium"): { prims: ResolvedPrimitive[] } | { error: string } {
   try {
-    return { prims: resolveGeometry(type.definition, part.values) };
+    return { prims: resolveGeometry(type.definition, part.values, detail) };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
@@ -509,14 +523,20 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const type = elements[el.typeId];
       if (type?.kind !== "part_type") return null;
       const z = levelElevation(elements, el.levelId) + el.offsetMm;
-      const resolved = partPrimitives(type, el);
+      const modeled = type.definition.model && partGeometryReady();
+      const resolved = partPrimitives(type, el, modeled ? "medium" : undefined);
       if ("error" in resolved) return null;
       const prims = mountedGeometry(resolved.prims, el.mount);
       const box = primsBox(el, prims, z);
-      if (!box) return null;
       const category = type.definition.category;
       const role: BodyRole = category === "mechanical_equipment" || category === "electrical_equipment" || category === "plumbing_fixture" ? "equipment" : "mep";
-      if (type.definition.model && partGeometryReady()) return { role, box, pieces: () => modeledPartPieces(type, el, z) };
+      const missing = type.definition.model?.features.find((f) => f.kind === "imported" && !resolvedImportedBody(f.body, "medium"));
+      if (missing?.kind === "imported") {
+        const anchor = p3(el.position.x, el.position.y, z);
+        return { role, box: box ?? { min: anchor, max: anchor }, unavailable: `"${missing.name}": its body file isn't loaded here`, pieces: () => [] };
+      }
+      if (!box) return null;
+      if (modeled) return { role, box, pieces: () => modeledPartPieces(type, el, z) };
       return { role, box, pieces: () => partPieces(el, resolved.prims, z, el.mount) };
     }
     case "duct_segment": {
