@@ -74,7 +74,15 @@ function table(def:PartTypeDefinition, kind:string, duration:number) {
     const width=kind==="bifold"?Math.max(0,Math.min(W,...leaves.filter(b=>b.id.startsWith("right")).flatMap(b=>corners(b).map(c=>c[0])))
       -Math.max(0,...leaves.filter(b=>b.id.startsWith("left")).flatMap(b=>corners(b).map(c=>c[0])))):W;
     const height=kind==="sectional"?Math.min(H,Math.max(0,Math.min(...leaves.flatMap(b=>corners(b).map(c=>c[2]))))):width>1e-6?H:0;
-    return {seconds:state.value*duration, fraction:state.value, areaM2:width*height/1e6, freeHeightM:height/1000};
+    const row = {seconds:state.value*duration, fraction:state.value, areaM2:width*height/1e6, freeHeightM:height/1000};
+    if (kind !== "bifold") return row;
+    const yaw = (id: string) => {
+      const transform = leaves.find(body => body.id === id)!.transform;
+      const origin = apply(transform, [0, 0, 0]);
+      const end = apply(transform, [1000, 0, 0]);
+      return Math.atan2(end[1] - origin[1], end[0] - origin[0]) * 180 / Math.PI;
+    };
+    return {...row, leftJambYawDeg: yaw("left0"), rightJambYawDeg: yaw("right0")};
   });
   if(rows[0].areaM2>0.001 || rows.at(-1)!.areaM2<16 || rows.some((r,i)=>i>0&&r.areaM2+1e-5<rows[i-1].areaM2)) throw Error("Invalid clear-area curve: "+JSON.stringify([rows[0],rows.at(-1)]));
   // Each 1/6 of the sectional stroke contains one moving absolute panel angle. Bound the

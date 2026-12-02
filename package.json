@@ -31,6 +31,7 @@
     "typecheck:authority": "cd services/bim-authority && tsc -p tsconfig.json",
     "lint": "eslint packages services/bim-authority/src apps && node eslint/plugins/mutinybim-oss-boundary-licenses.mjs",
     "example": "node packages/bim-mcp/bin/mutinybim-example.mjs",
+    "maxx:polar-vortex": "bash scripts/maxx/run.sh",
     "mutinybim-script": "node packages/bim-script/bin/mutinybim-script.mjs",
     "mcp": "node packages/bim-mcp/bin/mutinybim-mcp.mjs",
     "mcp:http": "node packages/bim-mcp/bin/mutinybim-mcp.mjs --http --port 3333",

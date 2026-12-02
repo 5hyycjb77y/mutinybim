@@ -1,4 +1,5 @@
 """Render the field report from the study's verified JSON and model outputs."""
+import csv
 import json
 from pathlib import Path
 
@@ -121,6 +122,22 @@ def report():
         "1. **Design · Conserve analytical face patches.** Share one decomposition between adjacent zones. Verify paired areas and reassign openings before export.\n2. **Design · Make the solved opening an analysis input.** Return free area and height with every rigid-body sweep state so operational events can drive a solver directly.\n3. **Design · Compare airflow formulations from one event.** Display the divergence and identify which site measurements would reduce it.\n4. **Design · Trace every thermal face to its assembly.** Expose source element, material layers, boundary condition and any fallback in one audit entry.\n5. **Design · Preserve motion in the #357 export.** One glTF node per rigid body, the pivot at its node origin, with the travel sweep written as a glTF animation. [Evidence and first steps](MUTINY-IDEAS.md)",
         "## Reproduction evidence and limits",
         "**Ran** — All three source histories merged. The full station, both native sweeps and the EnergyPlus binary ran. Station-specific rectangular retiling, a 1 mm thermal sill and an independent bound on parked-apparatus clearance supplied the workarounds. **Design** — The sectional guide is approximate, assumed leakage and curtain effectiveness are uncalibrated, and the pressure network covers the single-call comparison only. The study uses a synthetic building and weather. [Integration and smoke evidence](SETUP.md) · [Workarounds and native findings](MUTINY-LOG.md)",
+    ]
+    with (OUT / "hinge-wind.csv").open() as stream:
+        wind_rows = list(csv.DictReader(stream))
+    def wind_row(travel, side):
+        return next(row for row in wind_rows if float(row["travel"]) == travel and row["jamb"] == side)
+
+    left, right = (wind_row(.5, side) for side in ("left", "right"))
+    parts += [
+        "## Stretch · Wind on the bifold hinges",
+        f"**Ran** — Half-open at 45°, the left jamb leaf saw {float(left['netPressurePa']):.1f} Pa and {float(left['normalForceN']):.0f} N normal force. Its wind moment was {abs(float(left['openingMomentNm'])):.0f} N·m toward closed. The right jamb leaf saw {float(right['netPressurePa']):.1f} Pa, {float(right['normalForceN']):.0f} N and {abs(float(right['openingMomentNm'])):.1f} N·m toward closed. The two orientations present different areas to the same wind.",
+        "**Design** — Uniform 25 km/h reference wind from 315°, 95 kPa and −38 °C, applied directly to each isolated leaf. The simulated front faces 165° true. For each solved yaw, signed normal pressure is ½ρV² × 1.2 × cos(θ)|cos(θ)|, where θ is the angle between air velocity and the outward leaf normal. Force is pressure times the 1.06675 × 4.267 m area. Moment about the vertical jamb is that force times half the leaf width. Positive moment opens the leaf. Holding torque has the opposite sign. The coefficient is assumed. Shelter, gusts, adjacent leaves, linkage load transfer, inertia and individual hardware reactions require separate analysis. [Dynamic-pressure definition](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/dynamic-pressure/) · [All solved-angle loads](maxx-out/hinge-wind.csv)",
+        table(("Travel", "Left · N·m", "Right · N·m"), [
+            (f"{travel:.0%}", *(f(float(wind_row(travel, side)["openingMomentNm"])) for side in ("left","right")))
+            for travel in (0,.25,.5,.75,1)]),
+        "## Rebuild the study",
+        "**Read** — From a Linux checkout with the repository’s Node version, Python 3.10+ and setup internet access, run `npm run maxx:polar-vortex`. It rebuilds the station and regenerates the cases, checks, charts, hinge table and this report. Verified EnergyPlus cases are cached by input digest. Append `-- --fresh` to run the binary again for every case. A Python environment with Matplotlib is used when available. Otherwise the command installs it in a local virtual environment. [Study runner](scripts/maxx/run.sh) · [Pinned downloads](SETUP.md)",
     ]
     Path("REPORT.md").write_text("\n\n".join(parts) + "\n")
 

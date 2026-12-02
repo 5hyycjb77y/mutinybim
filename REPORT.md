@@ -132,3 +132,21 @@
 ## Reproduction evidence and limits
 
 **Ran** — All three source histories merged. The full station, both native sweeps and the EnergyPlus binary ran. Station-specific rectangular retiling, a 1 mm thermal sill and an independent bound on parked-apparatus clearance supplied the workarounds. **Design** — The sectional guide is approximate, assumed leakage and curtain effectiveness are uncalibrated, and the pressure network covers the single-call comparison only. The study uses a synthetic building and weather. [Integration and smoke evidence](SETUP.md) · [Workarounds and native findings](MUTINY-LOG.md)
+
+## Stretch · Wind on the bifold hinges
+
+**Ran** — Half-open at 45°, the left jamb leaf saw 38.0 Pa and 173 N normal force. Its wind moment was 92 N·m toward closed. The right jamb leaf saw 2.7 Pa, 12 N and 6.6 N·m toward closed. The two orientations present different areas to the same wind.
+
+**Design** — Uniform 25 km/h reference wind from 315°, 95 kPa and −38 °C, applied directly to each isolated leaf. The simulated front faces 165° true. For each solved yaw, signed normal pressure is ½ρV² × 1.2 × cos(θ)|cos(θ)|, where θ is the angle between air velocity and the outward leaf normal. Force is pressure times the 1.06675 × 4.267 m area. Moment about the vertical jamb is that force times half the leaf width. Positive moment opens the leaf. Holding torque has the opposite sign. The coefficient is assumed. Shelter, gusts, adjacent leaves, linkage load transfer, inertia and individual hardware reactions require separate analysis. [Dynamic-pressure definition](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/dynamic-pressure/) · [All solved-angle loads](maxx-out/hinge-wind.csv)
+
+| Travel | Left · N·m | Right · N·m |
+| --- | --- | --- |
+| 0% | −74.2 | −74.2 |
+| 25% | −97.2 | −36.6 |
+| 50% | −92.2 | −6.6 |
+| 75% | −62.2 | 1.7 |
+| 100% | −24.7 | 24.7 |
+
+## Rebuild the study
+
+**Read** — From a Linux checkout with the repository’s Node version, Python 3.10+ and setup internet access, run `npm run maxx:polar-vortex`. It rebuilds the station and regenerates the cases, checks, charts, hinge table and this report. Verified EnergyPlus cases are cached by input digest. Append `-- --fresh` to run the binary again for every case. A Python environment with Matplotlib is used when available. Otherwise the command installs it in a local virtual environment. [Study runner](scripts/maxx/run.sh) · [Pinned downloads](SETUP.md)

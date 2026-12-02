@@ -1,9 +1,9 @@
 # Status
 
-**Ran · P6 done.** [Field report](REPORT.md) with the call results, charts and three engine repro requests.
+**Ran · P6 and both stretch goals done.** [Field report](REPORT.md) and [hinge moments](maxx-out/hinge-wind.csv).
 
-- Ran · 29.19 kW closed-door bay load, within 1.6% of the hand balance.
-- Ran · A bifold call used 28.9–62.6 extra kWh across the two airflow models.
-- Ran · All eight export repros failed on the integration base and passed with the changes.
+- Ran · A fresh one-command rebuild reproduced the thermal outputs and charts byte for byte.
+- Ran · Half-open wind moments were 92.2 and 6.6 N·m toward closed on the two jamb leaves.
+- Ran · The 70 focused tests passed. The corrected Office smoke had zero severe errors.
 
-**Next ·** Hinge wind loads, one-command reproduction and final base-suite comparison.
+**Next ·** Finish the integration versus plain-main Jest comparison.

@@ -5,367 +5,489 @@
         "seconds": 0,
         "fraction": 0,
         "areaM2": 0,
-        "freeHeightM": 0
+        "freeHeightM": 0,
+        "leftJambYawDeg": 0,
+        "rightJambYawDeg": 0
       },
       {
         "seconds": 0.16666666666666666,
         "fraction": 0.016666666666666666,
         "areaM2": 0,
-        "freeHeightM": 0
+        "freeHeightM": 0,
+        "leftJambYawDeg": 1.5,
+        "rightJambYawDeg": -1.4999999999999998
       },
       {
         "seconds": 0.3333333333333333,
         "fraction": 0.03333333333333333,
         "areaM2": 0.00708705476484304,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 3,
+        "rightJambYawDeg": -3.0000000000000004
       },
       {
         "seconds": 0.5,
         "fraction": 0.05,
         "areaM2": 0.029344198693835533,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 4.5,
+        "rightJambYawDeg": -4.500000000000001
       },
       {
         "seconds": 0.6666666666666666,
         "fraction": 0.06666666666666667,
         "areaM2": 0.06405959798104005,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 5.999999999999999,
+        "rightJambYawDeg": -5.999999999999997
       },
       {
         "seconds": 0.8333333333333333,
         "fraction": 0.08333333333333333,
         "areaM2": 0.11120946042586148,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 7.499999999999999,
+        "rightJambYawDeg": -7.500000000000001
       },
       {
         "seconds": 1,
         "fraction": 0.1,
         "areaM2": 0.17076147186776316,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 9,
+        "rightJambYawDeg": -9
       },
       {
         "seconds": 1.1666666666666667,
         "fraction": 0.11666666666666667,
         "areaM2": 0.24267481833279309,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 10.5,
+        "rightJambYawDeg": -10.499999999999998
       },
       {
         "seconds": 1.3333333333333333,
         "fraction": 0.13333333333333333,
         "areaM2": 0.3269002140054365,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 11.999999999999998,
+        "rightJambYawDeg": -12
       },
       {
         "seconds": 1.5,
         "fraction": 0.15,
         "areaM2": 0.42337993500665594,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 13.5,
+        "rightJambYawDeg": -13.5
       },
       {
         "seconds": 1.6666666666666665,
         "fraction": 0.16666666666666666,
         "areaM2": 0.5320478589549384,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 14.999999999999998,
+        "rightJambYawDeg": -14.999999999999996
       },
       {
         "seconds": 1.8333333333333333,
         "fraction": 0.18333333333333332,
         "areaM2": 0.652829510283301,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 16.5,
+        "rightJambYawDeg": -16.5
       },
       {
         "seconds": 2,
         "fraction": 0.2,
         "areaM2": 0.7856421112810987,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 18,
+        "rightJambYawDeg": -18.000000000000004
       },
       {
         "seconds": 2.166666666666667,
         "fraction": 0.21666666666666667,
         "areaM2": 0.9303946388257408,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 19.5,
+        "rightJambYawDeg": -19.499999999999996
       },
       {
         "seconds": 2.3333333333333335,
         "fraction": 0.23333333333333334,
         "areaM2": 1.086987886765405,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 21,
+        "rightJambYawDeg": -21
       },
       {
         "seconds": 2.5,
         "fraction": 0.25,
         "areaM2": 1.2553145339099592,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 22.500000000000004,
+        "rightJambYawDeg": -22.500000000000004
       },
       {
         "seconds": 2.6666666666666665,
         "fraction": 0.26666666666666666,
         "areaM2": 1.4352592175835504,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 24,
+        "rightJambYawDeg": -24
       },
       {
         "seconds": 2.833333333333333,
         "fraction": 0.2833333333333333,
         "areaM2": 1.6266986126884315,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 25.499999999999996,
+        "rightJambYawDeg": -25.49999999999999
       },
       {
         "seconds": 3,
         "fraction": 0.3,
         "areaM2": 1.8295015162258033,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 27,
+        "rightJambYawDeg": -27
       },
       {
         "seconds": 3.1666666666666665,
         "fraction": 0.31666666666666665,
         "areaM2": 2.043528937215816,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 28.5,
+        "rightJambYawDeg": -28.500000000000004
       },
       {
         "seconds": 3.333333333333333,
         "fraction": 0.3333333333333333,
         "areaM2": 2.2686341919550315,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 29.999999999999993,
+        "rightJambYawDeg": -29.999999999999993
       },
       {
         "seconds": 3.5,
         "fraction": 0.35,
         "areaM2": 2.5046630045461087,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 31.499999999999993,
+        "rightJambYawDeg": -31.5
       },
       {
         "seconds": 3.6666666666666665,
         "fraction": 0.36666666666666664,
         "areaM2": 2.7514536126307996,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 33,
+        "rightJambYawDeg": -33
       },
       {
         "seconds": 3.8333333333333335,
         "fraction": 0.38333333333333336,
         "areaM2": 3.008836878253787,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 34.50000000000001,
+        "rightJambYawDeg": -34.49999999999999
       },
       {
         "seconds": 4,
         "fraction": 0.4,
         "areaM2": 3.2766364037813966,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 36,
+        "rightJambYawDeg": -36
       },
       {
         "seconds": 4.166666666666667,
         "fraction": 0.4166666666666667,
         "areaM2": 3.55466865279572,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 37.50000000000001,
+        "rightJambYawDeg": -37.50000000000001
       },
       {
         "seconds": 4.333333333333334,
         "fraction": 0.43333333333333335,
         "areaM2": 3.842743075881298,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 39,
+        "rightJambYawDeg": -39
       },
       {
         "seconds": 4.5,
         "fraction": 0.45,
         "areaM2": 4.140662241218185,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 40.5,
+        "rightJambYawDeg": -40.5
       },
       {
         "seconds": 4.666666666666667,
         "fraction": 0.4666666666666667,
         "areaM2": 4.44822196989186,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 42,
+        "rightJambYawDeg": -42
       },
       {
         "seconds": 4.833333333333333,
         "fraction": 0.48333333333333334,
         "areaM2": 4.765211475827234,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 43.499999999999986,
+        "rightJambYawDeg": -43.499999999999986
       },
       {
         "seconds": 5,
         "fraction": 0.5,
         "areaM2": 5.091413510250928,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 45,
+        "rightJambYawDeg": -44.99999999999999
       },
       {
         "seconds": 5.166666666666667,
         "fraction": 0.5166666666666667,
         "areaM2": 5.426604510582693,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 46.50000000000001,
+        "rightJambYawDeg": -46.50000000000001
       },
       {
         "seconds": 5.333333333333333,
         "fraction": 0.5333333333333333,
         "areaM2": 5.770554753654067,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 48,
+        "rightJambYawDeg": -48
       },
       {
         "seconds": 5.5,
         "fraction": 0.55,
         "areaM2": 6.123028513149151,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 49.500000000000014,
+        "rightJambYawDeg": -49.50000000000002
       },
       {
         "seconds": 5.666666666666666,
         "fraction": 0.5666666666666667,
         "areaM2": 6.483784221159643,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 51,
+        "rightJambYawDeg": -50.99999999999998
       },
       {
         "seconds": 5.833333333333334,
         "fraction": 0.5833333333333334,
         "areaM2": 6.852574633743422,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 52.5,
+        "rightJambYawDeg": -52.49999999999999
       },
       {
         "seconds": 6,
         "fraction": 0.6,
         "areaM2": 7.229147000373195,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 54,
+        "rightJambYawDeg": -54
       },
       {
         "seconds": 6.166666666666667,
         "fraction": 0.6166666666666667,
         "areaM2": 7.613243237159083,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 55.5,
+        "rightJambYawDeg": -55.500000000000014
       },
       {
         "seconds": 6.333333333333333,
         "fraction": 0.6333333333333333,
         "areaM2": 8.004600103726428,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 57,
+        "rightJambYawDeg": -56.999999999999986
       },
       {
         "seconds": 6.5,
         "fraction": 0.65,
         "areaM2": 8.402949383627604,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 58.5,
+        "rightJambYawDeg": -58.5
       },
       {
         "seconds": 6.666666666666666,
         "fraction": 0.6666666666666666,
         "areaM2": 8.808018068164142,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 59.99999999999999,
+        "rightJambYawDeg": -59.99999999999999
       },
       {
         "seconds": 6.833333333333334,
         "fraction": 0.6833333333333333,
         "areaM2": 9.219528543493308,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 61.50000000000001,
+        "rightJambYawDeg": -61.500000000000014
       },
       {
         "seconds": 7,
         "fraction": 0.7,
         "areaM2": 9.637198780890705,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 63,
+        "rightJambYawDeg": -62.999999999999986
       },
       {
         "seconds": 7.166666666666667,
         "fraction": 0.7166666666666667,
         "areaM2": 10.06074253003872,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 64.5,
+        "rightJambYawDeg": -64.49999999999999
       },
       {
         "seconds": 7.333333333333333,
         "fraction": 0.7333333333333333,
         "areaM2": 10.489869515208175,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 66,
+        "rightJambYawDeg": -66
       },
       {
         "seconds": 7.5,
         "fraction": 0.75,
         "areaM2": 10.924285634198801,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 67.5,
+        "rightJambYawDeg": -67.50000000000001
       },
       {
         "seconds": 7.666666666666667,
         "fraction": 0.7666666666666667,
         "areaM2": 11.363693159902214,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 68.99999999999999,
+        "rightJambYawDeg": -69.00000000000001
       },
       {
         "seconds": 7.833333333333333,
         "fraction": 0.7833333333333333,
         "areaM2": 11.807790944349184,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 70.5,
+        "rightJambYawDeg": -70.49999999999997
       },
       {
         "seconds": 8,
         "fraction": 0.8,
         "areaM2": 12.256274625101444,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 72,
+        "rightJambYawDeg": -72
       },
       {
         "seconds": 8.166666666666666,
         "fraction": 0.8166666666666667,
         "areaM2": 12.708836833846455,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 73.5,
+        "rightJambYawDeg": -73.5
       },
       {
         "seconds": 8.333333333333334,
         "fraction": 0.8333333333333334,
         "areaM2": 13.165167407052337,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 75.00000000000001,
+        "rightJambYawDeg": -75.00000000000001
       },
       {
         "seconds": 8.5,
         "fraction": 0.85,
         "areaM2": 13.624953598538424,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 76.5,
+        "rightJambYawDeg": -76.50000000000001
       },
       {
         "seconds": 8.666666666666668,
         "fraction": 0.8666666666666667,
         "areaM2": 14.087880293815916,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 78,
+        "rightJambYawDeg": -78
       },
       {
         "seconds": 8.833333333333332,
         "fraction": 0.8833333333333333,
         "areaM2": 14.55363022605157,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 79.5,
+        "rightJambYawDeg": -79.49999999999999
       },
       {
         "seconds": 9,
         "fraction": 0.9,
         "areaM2": 15.021884193506562,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 81,
+        "rightJambYawDeg": -81
       },
       {
         "seconds": 9.166666666666666,
         "fraction": 0.9166666666666666,
         "areaM2": 15.492321278301404,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 82.49999999999999,
+        "rightJambYawDeg": -82.50000000000001
       },
       {
         "seconds": 9.333333333333334,
         "fraction": 0.9333333333333333,
         "areaM2": 15.964619066357036,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 84,
+        "rightJambYawDeg": -84
       },
       {
         "seconds": 9.5,
         "fraction": 0.95,
         "areaM2": 16.438453868361318,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 85.5,
+        "rightJambYawDeg": -85.5
       },
       {
         "seconds": 9.666666666666666,
         "fraction": 0.9666666666666667,
         "areaM2": 16.91350094160954,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 87,
+        "rightJambYawDeg": -87.00000000000001
       },
       {
         "seconds": 9.833333333333332,
         "fraction": 0.9833333333333333,
         "areaM2": 17.38943471256684,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 88.50000000000001,
+        "rightJambYawDeg": -88.49999999999999
       },
       {
         "seconds": 10,
         "fraction": 1,
         "areaM2": 17.865929,
-        "freeHeightM": 4.267
+        "freeHeightM": 4.267,
+        "leftJambYawDeg": 90,
+        "rightJambYawDeg": -90
       }
     ],
     "missedMm": 55.884339172642925,
