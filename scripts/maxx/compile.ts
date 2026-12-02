@@ -1,0 +1,12 @@
+import fs from "node:fs";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { compileModelToEpJson } from "@permitzip/bim-pack-thermal";
+import type { MaterialLayerSet, ModelState } from "@permitzip/bim-kernel";
+installFirstPartyAddOns();
+const model:ModelState=JSON.parse(fs.readFileSync(".maxx/station-0.model.json","utf8"));
+const catalog=JSON.parse(fs.readFileSync("scripts/maxx/assemblies.json","utf8")) as Record<string,[string,number][]>;
+const sets=new Map<string,MaterialLayerSet>(Object.entries(catalog).map(([name,layers])=>["station."+name,{id:"station."+name,name,layers:layers.map(([materialId,thicknessMm])=>({materialId,thicknessMm}))}]));
+const compiled=compileModelToEpJson(model,{materialLayerSets:sets,runWeatherFilePeriod:true,heatingSetpointC:15,coolingSetpointC:35,timestepsPerHour:60});
+fs.writeFileSync(".maxx/station.epJSON",compiled.jsonText);
+fs.writeFileSync(".maxx/zones.json",JSON.stringify(Object.fromEntries(compiled.spaceToZoneName)));
+fs.writeFileSync(".maxx/compiler-warnings.json",JSON.stringify(compiled.warnings,null,2));

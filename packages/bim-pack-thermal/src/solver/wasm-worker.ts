@@ -244,7 +244,8 @@ export function parseEnergyPlusSummaryOutput(
         const heat = (heatingRows[zoneName] ?? heatingRows[keyU]) as Record<string, unknown> | undefined;
         if (!isPlainRecord(cool) && !isPlainRecord(heat)) continue;
         const coolingSensibleW = round2(Math.max(0, num(cool?.user_design_load_w ?? cool?.calculated_design_load_w)));
-        const coolingLatentW = round2(Math.max(0, num(cool?.latent_load_w, coolingSensibleW * 0.2)));
+        const coolingLatentW = round2(Math.max(0, num(cool?.latent_load_w)));
+        if (coolingSensibleW > 0 && cool?.latent_load_w == null) warnings.push(`No latent cooling load was reported for ${zoneName}; total includes sensible load only.`);
         const coolingTotalW = round2(coolingSensibleW + coolingLatentW);
         const heatingTotalW = round2(Math.max(0, num(heat?.user_design_load_w ?? heat?.calculated_design_load_w)));
         const supplyAirflowM3PerS = round6(
@@ -278,7 +279,8 @@ export function parseEnergyPlusSummaryOutput(
       const row = csvMap.get(normalizeZoneKey(zoneName));
       if (!row) continue;
       const coolingSensibleW = round2(Math.max(0, row.coolingSensibleW ?? 0));
-      const coolingLatentW = round2(coolingSensibleW * 0.2);
+      const coolingLatentW = 0;
+      if (coolingSensibleW > 0) warnings.push(`No latent cooling load was reported for ${zoneName}; total includes sensible load only.`);
       const heatingTotalW = round2(Math.max(0, row.heatingTotalW ?? 0));
       resultsBySpace.set(spaceId, {
         spaceId,

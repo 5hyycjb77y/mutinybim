@@ -1,8 +1,8 @@
 # Status
 
-**Ran · P2 done.** Both schema-3 door mechanisms completed 61 sweep states.
-- Ran · Full-open clear area was 17.87 m² bifold and 18.04 m² sectional.
-- Ran · Parked-box clearance lower bounds were 1.03 m and 0.78 m respectively.
-- Read · Native motion finding limits and the independent bound are recorded.
+**Ran · P3 done.** The 72-hour closed bay held 15 °C.
+- Ran · Bay peak 29.19 kW. Hand balance 29.65 kW (+1.6%).
+- Ran · Sizing had 15 warnings and zero severe. Weather had two warnings and zero severe.
+- Ran · Eight focused export assertions passed. Repros and treatments are in MUTINY-LOG.md.
 
-Next · Size the zones and run the three-day vortex in EnergyPlus.
+Next · Compare call patterns, capacities and air-curtain assumptions.

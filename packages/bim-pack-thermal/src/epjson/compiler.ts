@@ -146,19 +146,19 @@ function sanitizeEpName(raw: string): string {
 
 function makeUniqueName(preferred: string, used: Set<string>): string {
   const base = sanitizeEpName(preferred);
-  if (!used.has(base)) {
-    used.add(base);
+  if (!used.has(base.toUpperCase())) {
+    used.add(base.toUpperCase());
     return base;
   }
   for (let i = 2; i < 10_000; i++) {
     const candidate = `${base}_${i}`;
-    if (!used.has(candidate)) {
-      used.add(candidate);
+    if (!used.has(candidate.toUpperCase())) {
+      used.add(candidate.toUpperCase());
       return candidate;
     }
   }
   const fallback = `${base}_${used.size}`;
-  used.add(fallback);
+  used.add(fallback.toUpperCase());
   return fallback;
 }
 
@@ -246,6 +246,16 @@ function compileDesignDay(cond: SiteDesignCondition, barometricPressurePa: numbe
   }
 
   return base;
+}
+
+/** EnergyPlus uses UpperLeftCorner for rectangular vertical faces. Keep the polygon winding. */
+function upperLeftFirst(vertices: readonly Vec3[]): readonly Vec3[] {
+  if (vertices.length !== 4) return vertices;
+  const maxZ = Math.max(...vertices.map(p => p[2]));
+  const minZ = Math.min(...vertices.map(p => p[2]));
+  if (maxZ === minZ || vertices.filter(p => p[2] === maxZ).length !== 2) return vertices;
+  const i = vertices.findIndex((p, j) => p[2] === maxZ && vertices[(j + 1) % 4]![2] === minZ);
+  return i > 0 ? [...vertices.slice(i), ...vertices.slice(0, i)] : vertices;
 }
 
 function verticesToEpJson(verticesMm: readonly Vec3[]): Array<{
@@ -780,7 +790,6 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   const equipObj: Record<string, Record<string, unknown>> = {};
   const dsoaObj: Record<string, Record<string, unknown>> = {};
   const sizingZoneObj: Record<string, Record<string, unknown>> = {};
-  const sizingSystemObj: Record<string, Record<string, unknown>> = {};
   const idealLoadsObj: Record<string, Record<string, unknown>> = {};
   const equipListObj: Record<string, Record<string, unknown>> = {};
   const equipConnObj: Record<string, Record<string, unknown>> = {};
@@ -966,7 +975,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const sameSource = ps.surface.sourceElementId !== undefined && ps.surface.sourceElementId === cand.surface.sourceElementId;
       const opposing = dot3(ps.surface.normal, cand.surface.normal) < -0.85;
       const d = dist3(ps.centroid, cand.centroid);
-      if (sameSource || (opposing && d < 600)) {
+      const areaDelta = Math.abs(ps.surface.grossAreaM2 - cand.surface.grossAreaM2);
+      if (opposing && areaDelta < 0.001 && (sameSource || d < 600)) {
         if (d < bestDist) {
           bestDist = d;
           best = cand;
@@ -1021,7 +1031,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       outside_boundary_condition: outsideBoundaryCondition,
       sun_exposure: sunExposure,
       wind_exposure: windExposure,
-      vertices: verticesToEpJson(surface.verticesMm),
+      vertices: verticesToEpJson(surfaceTypeOf(surface.category) === "Wall" ? upperLeftFirst(surface.verticesMm) : surface.verticesMm),
     };
     if (outsideBoundaryConditionObject !== undefined) {
       surfEntry.outside_boundary_condition_object = outsideBoundaryConditionObject;
@@ -1035,15 +1045,20 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         warnings.push(`Skipped degenerate sub-surface ${sub.id} on surface ${ps.name}.`);
         continue;
       }
+      if (!sub.withinHostBounds) {
+        warnings.push(`Opening ${sub.elementId} extends outside ${ps.name}; skipped for EnergyPlus.`);
+        continue;
+      }
       const fenName = makeUniqueName(`${ps.name}_${sub.elementId}`, usedFenNames);
       const fenEntry: Record<string, unknown> = {
         surface_type: sub.openingType === "door" ? "Door" : "Window",
         construction_name: resolveSubSurfaceConstruction(matReg, sub, model),
         building_surface_name: ps.name,
       };
-      const maxVerts = Math.min(sub.verticesMm.length, 4);
+      const orderedVertices = upperLeftFirst(sub.verticesMm);
+      const maxVerts = Math.min(orderedVertices.length, 4);
       for (let i = 0; i < maxVerts; i++) {
-        const v = sub.verticesMm[i]!;
+        const v = orderedVertices[i]!;
         fenEntry[`vertex_${i + 1}_x_coordinate`] = roundN(v[0] / 1000, 4);
         fenEntry[`vertex_${i + 1}_y_coordinate`] = roundN(v[1] / 1000, 4);
         fenEntry[`vertex_${i + 1}_z_coordinate`] = roundN(v[2] / 1000, 4);
@@ -1062,47 +1077,6 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     };
   }
 
-  // System-level sizing object (one reference system sizing descriptor per thermal zone or building)
-  const thermalZones = elementsOfKind(model.elements, "zone")
-    .filter((z) => z.purpose === "thermal")
-    .sort((a, b) => byLex(a.id, b.id));
-  if (thermalZones.length > 0) {
-    for (const tzEl of thermalZones) {
-      const sysName = sanitizeEpName(`AirLoop_${tzEl.name || tzEl.id}`);
-      sizingSystemObj[`SizingSystem_${sysName}`] = {
-        airloop_name: sysName,
-        type_of_load_to_size_on: "Sensible",
-        design_outdoor_air_flow_rate: "Autosize",
-        central_heating_maximum_system_air_flow_ratio: 0.3,
-        preheat_design_temperature: 7.0,
-        preheat_design_humidity_ratio: 0.008,
-        precool_design_temperature: 12.8,
-        precool_design_humidity_ratio: 0.008,
-        central_cooling_design_supply_air_temperature: 12.8,
-        central_heating_design_supply_air_temperature: 40.0,
-        type_of_zone_sum_to_use: "Coincident",
-        all_outdoor_air_in_cooling: "No",
-        all_outdoor_air_in_heating: "No",
-      };
-    }
-  } else if (sortedSpaces.length > 0) {
-    sizingSystemObj["SizingSystem_Default"] = {
-      airloop_name: "AirLoop_Default",
-      type_of_load_to_size_on: "Sensible",
-      design_outdoor_air_flow_rate: "Autosize",
-      central_heating_maximum_system_air_flow_ratio: 0.3,
-      preheat_design_temperature: 7.0,
-      preheat_design_humidity_ratio: 0.008,
-      precool_design_temperature: 12.8,
-      precool_design_humidity_ratio: 0.008,
-      central_cooling_design_supply_air_temperature: 12.8,
-      central_heating_design_supply_air_temperature: 40.0,
-      type_of_zone_sum_to_use: "Coincident",
-      all_outdoor_air_in_cooling: "No",
-      all_outdoor_air_in_heating: "No",
-    };
-  }
-
   const coolingSetpointC = roundN(opts.coolingSetpointC ?? 23.9, 2);
   const heatingSetpointC = roundN(opts.heatingSetpointC ?? 21.1, 2);
 
@@ -1115,7 +1089,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     SimulationControl: {
       "SimulationControl 1": {
         do_zone_sizing_calculation: "Yes",
-        do_system_sizing_calculation: "Yes",
+        do_system_sizing_calculation: "No",
         do_plant_sizing_calculation: "No",
         run_simulation_for_sizing_periods: "Yes",
         run_simulation_for_weather_file_run_periods: opts.runWeatherFilePeriod ? "Yes" : "No",
@@ -1123,7 +1097,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     },
     Building: {
       [sanitizeEpName(model.modelId || "MutinyBIM_Building")]: {
-        north_axis: roundN(site.trueNorthDeg, 4),
+        north_axis: roundN(-site.trueNorthDeg, 4),
         terrain: opts.terrain ?? "Suburbs",
         loads_convergence_tolerance_value: 0.04,
         temperature_convergence_tolerance_value: 0.4,
@@ -1185,7 +1159,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       },
     },
     ...(Object.keys(sizingZoneObj).length > 0 ? { "Sizing:Zone": sizingZoneObj } : {}),
-    ...(Object.keys(sizingSystemObj).length > 0 ? { "Sizing:System": sizingSystemObj } : {}),
+    ...(opts.runWeatherFilePeriod ? { RunPeriod: { Annual: { begin_month: 1, begin_day_of_month: 1, end_month: 12, end_day_of_month: 31 } } } : {}),
     "ThermostatSetpoint:DualSetpoint": {
       DualSetpoint_Default: {
         heating_setpoint_temperature_schedule_name: "HeatingSetpoint",

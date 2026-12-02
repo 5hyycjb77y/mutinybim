@@ -1,0 +1,60 @@
+{
+  "diagnostic": {
+    "warnings": 15,
+    "severe": 0
+  },
+  "weatherDiagnostic": {
+    "warnings": 2,
+    "severe": 0
+  },
+  "geometry": {
+    "originalFaces": 88,
+    "tiledFaces": 91,
+    "reciprocalPairs": 26,
+    "containedOpenings": 10
+  },
+  "peaksW": {
+    "ZONE_001_BAY": 29189.037907703063,
+    "ZONE_101_SUPPORT-0-0": 838.3032448447983,
+    "ZONE_102_SUPPORT-0-1": 1030.0234703702142,
+    "ZONE_103_SUPPORT-0-2": 661.7239054765625,
+    "ZONE_104_SUPPORT-0-3": 851.0655642582358,
+    "ZONE_105_SUPPORT-0-4": 837.9499985633477,
+    "ZONE_106_SUPPORT-0-5": 1029.6621240191578,
+    "ZONE_201_SUPPORT-1-0": 852.6265358653021,
+    "ZONE_202_SUPPORT-1-1": 1005.2924979936168,
+    "ZONE_203_SUPPORT-1-2": 705.6180932489934,
+    "ZONE_204_SUPPORT-1-3": 856.8059234416306,
+    "ZONE_205_SUPPORT-1-4": 852.2573224661824,
+    "ZONE_206_SUPPORT-1-5": 1004.915917458393
+  },
+  "bayW": 29189.037907703063,
+  "areasM2": {
+    "wall": 331.78661,
+    "roof": 437.6139999999999,
+    "ground": 437.6139999999999,
+    "door": 182.07289000000003,
+    "shared": 138.0995
+  },
+  "handTermsW": {
+    "wall": 2831.13514313,
+    "roof": 2690.450872,
+    "closedDoors": 13509.808438,
+    "slab": 1357.4786279999996,
+    "insulatedEdge": 353.69550000000004,
+    "fromWing": -207.14925,
+    "leakage": 8597.891717941828,
+    "temperedMakeup": 519.945620699026
+  },
+  "handW": 29653.256669770853,
+  "handDifferencePercent": 1.5903873349154996,
+  "bayVolumeM3": 3369.6278,
+  "exposedPerimeterM": 66.735,
+  "closedWeather": {
+    "samples": 4320,
+    "hours": 72.0,
+    "minC": 14.999999999999993,
+    "maxC": 15.000000000000002,
+    "meanLeakageKgS": 0.197622365924436
+  }
+}

@@ -14,3 +14,4 @@ dist/
 mutinybim-examples/
 .mutinybench/
 .maxx/
+/scripts/maxx/__pycache__/
