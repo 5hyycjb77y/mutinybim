@@ -1,0 +1,320 @@
+{
+  "evidence": "ran",
+  "baseSha": "e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891",
+  "cases": {
+    "control": {
+      "example": "ok",
+      "inspect": "ok",
+      "doors": "ok",
+      "northAxis": -15,
+      "compile": "ok",
+      "sizing": {
+        "bayW": 29189.037907703063,
+        "diagnostic": {
+          "warnings": 15,
+          "severe": 0
+        },
+        "weatherDiagnostic": {
+          "warnings": 2,
+          "severe": 0
+        },
+        "geometry": {
+          "originalFaces": 88,
+          "tiledFaces": 91,
+          "reciprocalPairs": 26,
+          "containedOpenings": 10
+        }
+      },
+      "calls": {
+        "simpleMinC": -20.989492566029703,
+        "simpleExtraKWh": 62.61211233484073,
+        "afnMinC": -0.023113411573591033,
+        "afnExtraKWh": 28.879238194801474,
+        "severe": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "335-collinear-joins": {
+      "example": "ok",
+      "stoppedAt": "inspect",
+      "error": "<scratch>/scripts/maxx/inspect.ts:19\n    || !allDoors.every(id => openings.includes(id))) throw Error(\"Station boundary or provenance check failed: \"+JSON.stringify({openings,allDoors,totals:extracted.totals}));\n                                                           ^\n\nError: Station boundary or provenance check failed: {\"openings\":[\"front-1\",\"rear-1\"],\"allDoors\":[\"front-1\",\"rear-1\",\"front-2\",\"rear-2\",\"front-3\",\"rear-3\",\"front-4\",\"rear-4\",\"front-5\",\"rear-5\"],\"totals\":{\"spaceCount\":13,\"floorAreaM2\":760.4439999999996,\"volumeM3\":4612.523300000001,\"exteriorWallGrossAreaM2\":859.6087499999998,\"exteriorWallNetAreaM2\":823.1941719999998,\"windowAreaM2\":0,\"wwr\":0,\"watertightCount\":13,\"nonConvexCount\":0}}\n    at fs (<scratch>/scripts/maxx/inspect.ts:19:60)\n    at Object.<anonymous> (<scratch>/scripts/maxx/inspect.ts:29:74)\n    at Module._compile (node:internal/modules/cjs/loader:1929:14)\n    at Object.transformer (<scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:22:2188)\n    at Module.load (node:internal/modules/cjs/loader:1651:32)\n    at Module._load (node:internal/modules/cjs/loader:1443:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\n    at loadCJSModuleWithModuleLoad (node:internal/modules/esm/translators:372:15)\n    at ModuleWrap.<anonymous> (node:internal/modules/esm/translators:244:9)\n    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)\n\nNode.js v24.22.3"
+    },
+    "roof-layer-lookup": {
+      "example": "ok",
+      "stoppedAt": "inspect",
+      "error": "<scratch>/scripts/maxx/inspect.ts:23\n    if (!face.materialLayerSetId || !sets.has(face.materialLayerSetId)) throw Error(\"Missing station assembly on \" + face.id);\n                                                                              ^\n\nError: Missing station assembly on bay:roof\n    at fs (<scratch>/scripts/maxx/inspect.ts:23:79)\n    at Object.<anonymous> (<scratch>/scripts/maxx/inspect.ts:29:74)\n    at Module._compile (node:internal/modules/cjs/loader:1929:14)\n    at Object.transformer (<scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:22:2188)\n    at Module.load (node:internal/modules/cjs/loader:1651:32)\n    at Module._load (node:internal/modules/cjs/loader:1443:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\n    at loadCJSModuleWithModuleLoad (node:internal/modules/esm/translators:372:15)\n    at ModuleWrap.<anonymous> (node:internal/modules/esm/translators:244:9)\n    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)\n\nNode.js v24.22.3"
+    },
+    "shared-deck-lookup": {
+      "example": "ok",
+      "inspect": "ok",
+      "doors": "ok",
+      "northAxis": -15,
+      "compile": "ok",
+      "stoppedAt": "sizing",
+      "error": "sizing failed. See .maxx/runs/sizing/console.log\n   **   ~~~   ** These values may be inappropriate.  Please consult the Input Output Reference for more details.\n   ** Severe  ** GetSurfaceData: Construction CONST_LAYERSET_STATION.ROOF of interzone surface ZONE_101_SUPPORT-0-0_SUPPORT-0-0:CEILING does not have the same number of layers as the construction CONST_LAYERSET_STATION.DECK of adjacent surface ZONE_201_SUPPORT-1-0_SUPPORT-1-0:FLOOR\n   **   ~~~   ** ...this problem for this pair will not be reported again.\n   **  Fatal  ** GetSurfaceData: Errors discovered, program terminates."
+    },
+    "restored-extractor": {
+      "example": "ok",
+      "inspect": "ok"
+    },
+    "case-folded-and-bounded-names": {
+      "northAxis": -15,
+      "compile": "ok",
+      "sizing": {
+        "bayW": 29189.037907703063,
+        "diagnostic": {
+          "warnings": 15,
+          "severe": 0
+        },
+        "weatherDiagnostic": {
+          "warnings": 2,
+          "severe": 0
+        },
+        "geometry": {
+          "originalFaces": 88,
+          "tiledFaces": 91,
+          "reciprocalPairs": 26,
+          "containedOpenings": 10
+        }
+      },
+      "calls": {
+        "simpleMinC": -20.989492566029703,
+        "simpleExtraKWh": 62.61211233484073,
+        "afnMinC": -0.023113411573591033,
+        "afnExtraKWh": 28.879238194801474,
+        "severe": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "equal-and-opposing-pairs": {
+      "northAxis": -15,
+      "compile": "ok",
+      "sizing": {
+        "bayW": 29189.037907703063,
+        "diagnostic": {
+          "warnings": 15,
+          "severe": 0
+        },
+        "weatherDiagnostic": {
+          "warnings": 2,
+          "severe": 0
+        },
+        "geometry": {
+          "originalFaces": 88,
+          "tiledFaces": 91,
+          "reciprocalPairs": 26,
+          "containedOpenings": 10
+        }
+      },
+      "calls": {
+        "simpleMinC": -20.989492566029703,
+        "simpleExtraKWh": 62.61211233484073,
+        "afnMinC": -0.023113411573591033,
+        "afnExtraKWh": 28.879238194801474,
+        "severe": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "opening-bounds": {
+      "northAxis": -15,
+      "compile": "ok",
+      "sizing": {
+        "bayW": 29189.037907703063,
+        "diagnostic": {
+          "warnings": 15,
+          "severe": 0
+        },
+        "weatherDiagnostic": {
+          "warnings": 2,
+          "severe": 0
+        },
+        "geometry": {
+          "originalFaces": 88,
+          "tiledFaces": 91,
+          "reciprocalPairs": 26,
+          "containedOpenings": 10
+        }
+      },
+      "calls": {
+        "simpleMinC": -20.989492566029703,
+        "simpleExtraKWh": 62.61211233484073,
+        "afnMinC": -0.023113411573591033,
+        "afnExtraKWh": 28.879238194801474,
+        "severe": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "upper-left-order": {
+      "northAxis": -15,
+      "compile": "ok",
+      "sizing": {
+        "bayW": 29189.037907703063,
+        "diagnostic": {
+          "warnings": 15,
+          "severe": 0
+        },
+        "weatherDiagnostic": {
+          "warnings": 2,
+          "severe": 0
+        },
+        "geometry": {
+          "originalFaces": 88,
+          "tiledFaces": 91,
+          "reciprocalPairs": 26,
+          "containedOpenings": 10
+        }
+      },
+      "calls": {
+        "simpleMinC": -20.989492566029703,
+        "simpleExtraKWh": 62.61211233484073,
+        "afnMinC": -0.023113411573591033,
+        "afnExtraKWh": 28.879238194801474,
+        "severe": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "inverse-north": {
+      "northAxis": 15,
+      "compile": "ok",
+      "sizing": {
+        "bayW": 29189.037864871825,
+        "diagnostic": {
+          "warnings": 15,
+          "severe": 0
+        },
+        "weatherDiagnostic": {
+          "warnings": 2,
+          "severe": 0
+        },
+        "geometry": {
+          "originalFaces": 88,
+          "tiledFaces": 91,
+          "reciprocalPairs": 26,
+          "containedOpenings": 10
+        }
+      },
+      "calls": {
+        "simpleMinC": -20.98949256667204,
+        "simpleExtraKWh": 62.612110989846315,
+        "afnMinC": 0.3683518721321134,
+        "afnExtraKWh": 30.55387585373819,
+        "severe": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "annual-run-period": {
+      "northAxis": -15,
+      "compile": "ok",
+      "sizing": {
+        "bayW": 29189.037907703063,
+        "diagnostic": {
+          "warnings": 15,
+          "severe": 0
+        },
+        "weatherDiagnostic": {
+          "warnings": 2,
+          "severe": 0
+        },
+        "geometry": {
+          "originalFaces": 88,
+          "tiledFaces": 91,
+          "reciprocalPairs": 26,
+          "containedOpenings": 10
+        }
+      },
+      "calls": {
+        "simpleMinC": -20.989492566029703,
+        "simpleExtraKWh": 62.61211233484073,
+        "afnMinC": -0.023113411573591033,
+        "afnExtraKWh": 28.879238194801474,
+        "severe": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "real-air-loop-sizing": {
+      "northAxis": -15,
+      "compile": "ok",
+      "stoppedAt": "sizing",
+      "error": "sizing failed. See .maxx/runs/sizing/console.log\n   **   ~~~   ** These values may be inappropriate.  Please consult the Input Output Reference for more details.\n   **   ~~~   ** For explicit details on each unused construction, use Output:Diagnostics,DisplayExtraWarnings;\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   **   ~~~   ** Check Sizing:Zone and ZoneControl:Thermostat inputs.\n   ** Severe  ** Sizing:System: AIRLOOP_DEFAULT references unknown AirLoopHVAC\n   **  Fatal  ** Errors found in Sizing:System input"
+    },
+    "reported-latent-only": {
+      "northAxis": -15,
+      "compile": "ok",
+      "sizing": {
+        "bayW": 29189.037907703063,
+        "diagnostic": {
+          "warnings": 15,
+          "severe": 0
+        },
+        "weatherDiagnostic": {
+          "warnings": 2,
+          "severe": 0
+        },
+        "geometry": {
+          "originalFaces": 88,
+          "tiledFaces": 91,
+          "reciprocalPairs": 26,
+          "containedOpenings": 10
+        }
+      },
+      "calls": {
+        "simpleMinC": -20.989492566029703,
+        "simpleExtraKWh": 62.61211233484073,
+        "afnMinC": -0.023113411573591033,
+        "afnExtraKWh": 28.879238194801474,
+        "severe": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "355-thermal-pack-absent": {
+      "stoppedAt": "compile",
+      "error": "node:internal/modules/cjs/loader:1564\n  const err = new Error(message);\n              ^\n\nError: Cannot find module '@permitzip/bim-pack-thermal'\nRequire stack:\n- <scratch>/scripts/maxx/compile.ts\n    at node:internal/modules/cjs/loader:1564:15\n    at nextResolveSimple (<scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:23:1010)\n    at <scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:22:4512\n    at <scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:22:2830\n    at resolveTsPaths (<scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:23:762)\n    at <scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:23:1203\n    at j._resolveFilename (file://<scratch>/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:18825)\n    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)\n    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)\n    at defaultResolve (node:internal/modules/cjs/loader:1199:20) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [\n    '<scratch>/scripts/maxx/compile.ts'\n  ]\n}\n\nNode.js v24.22.3"
+    },
+    "r4f-motion-module-absent": {
+      "stoppedAt": "doors",
+      "error": "node:internal/modules/cjs/loader:1564\n  const err = new Error(message);\n              ^\n\nError: Cannot find module './part-model/motion'\nRequire stack:\n- <scratch>/packages/bim-kernel/src/parts.ts\n- <scratch>/packages/bim-kernel/src/fields/providers/level-room.ts\n- <scratch>/packages/bim-kernel/src/surfaces/faces.ts\n- <scratch>/packages/bim-kernel/src/placement/surface-bind.ts\n- <scratch>/packages/bim-kernel/src/hosting/voids.ts\n- <scratch>/packages/bim-kernel/src/joins/plan.ts\n- <scratch>/packages/bim-kernel/src/kinds/rows.ts\n- <scratch>/packages/bim-kernel/src/kinds/index.ts\n- <scratch>/packages/bim-kernel/src/network.ts\n- <scratch>/packages/bim-kernel/src/model.ts\n- <scratch>/packages/bim-kernel/src/index.ts\n- <scratch>/packages/bim-library/src/schema.ts\n- <scratch>/packages/bim-library/src/index.ts\n- <scratch>/packages/bim-script/src/define.ts\n- <scratch>/packages/bim-script/src/index.ts\n- <scratch>/scripts/maxx/doors.ts\n    at node:internal/modules/cjs/loader:1564:15\n    at nextResolveSimple (<scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:23:1010)\n    at <scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:22:4512\n    at <scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:22:2830\n    at resolveTsPaths (<scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:23:762)\n    at <scratch>/node_modules/tsx/dist/register-B1c7OH6V.cjs:23:1203\n    at j._resolveFilename (file://<scratch>/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:18825)\n    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)\n    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)\n    at defaultResolve (node:internal/modules/cjs/loader:1199:20) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [\n    '<scratch>/packages/bim-kernel/src/parts.ts',\n    '<scratch>/packages/bim-kernel/src/fields/providers/level-room.ts',\n    '<scratch>/packages/bim-kernel/src/surfaces/faces.ts',\n    '<scratch>/packages/bim-kernel/src/placement/surface-bind.ts',\n    '<scratch>/packages/bim-kernel/src/hosting/voids.ts',\n    '<scratch>/packages/bim-kernel/src/joins/plan.ts',\n    '<scratch>/packages/bim-kernel/src/kinds/rows.ts',\n    '<scratch>/packages/bim-kernel/src/kinds/index.ts',\n    '<scratch>/packages/bim-kernel/src/network.ts',\n    '<scratch>/packages/bim-kernel/src/model.ts',\n    '<scratch>/packages/bim-kernel/src/index.ts',\n    '<scratch>/packages/bim-library/src/schema.ts',\n    '<scratch>/packages/bim-library/src/index.ts',\n    '<scratch>/packages/bim-script/src/define.ts',\n    '<scratch>/packages/bim-script/src/index.ts',\n    '<scratch>/scripts/maxx/doors.ts'\n  ]\n}\n\nNode.js v24.22.3"
+    },
+    "station-entry-absent": {
+      "stoppedAt": "entry",
+      "error": "npm error Missing script: \"maxx:polar-vortex\"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run\nnpm error Log files were not written due to an error writing to the directory: /home/agent/.npm/_logs\nnpm error You can rerun the command with `--loglevel=verbose` to see the logs in your terminal"
+    },
+    "thermal-workspace-lock-entries": {
+      "stoppedAt": "npm ci",
+      "exitCode": 1,
+      "wallSeconds": 1.091,
+      "error": "EUSAGE: Missing @permitzip/bim-pack-thermal@0.2.0 from lock file"
+    }
+  }
+}

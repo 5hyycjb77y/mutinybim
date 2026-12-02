@@ -1,0 +1,395 @@
+evidence	group	before_sha	after_sha	lines_added	lines_deleted	path
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	3	3	docs/reference/README.md
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	8	1	docs/reference/commands.md
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	118	0	docs/reference/script-kit/building.md
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	1134	0	packages/bim-kernel/__tests__/analytical-boundaries.test.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	171	0	packages/bim-kernel/__tests__/site-location.test.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	157	15	packages/bim-kernel/src/commands/site.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	1	1	packages/bim-kernel/src/elements/material-layers.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2	0	packages/bim-kernel/src/quantities/index.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	136	0	packages/bim-kernel/src/quantities/typed-custom.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	98	1	packages/bim-kernel/src/site.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2444	0	packages/bim-kernel/src/spaces/analytical-boundaries.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	1	0	packages/bim-kernel/src/spaces/index.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	22	2	packages/bim-lint/__tests__/c6x-lint-order.test.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	699	0	packages/bim-lint/__tests__/envelope-lint.test.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	9	1	packages/bim-lint/__tests__/rules.test.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	7	2	packages/bim-lint/src/engine.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2	0	packages/bim-lint/src/rules/index.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	925	0	packages/bim-lint/src/rules/packs/envelope.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2	2	packages/bim-pack-architecture/src/parameters.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	1	0	packages/bim-pack-mechanical/src/index.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	16	0	packages/bim-pack-mechanical/src/loads/thermal-channels.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	131	0	packages/bim-script/__tests__/envelope-boundaries.test.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	147	0	packages/bim-script/__tests__/site-location.test.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	326	0	packages/bim-script/src/kit-building.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	28	0	packages/bim-script/src/reference-entries.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	24	0	packages/bim-script/src/reference.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	6	0	packages/bim-script/src/slice.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	5	3	packages/bim-sync/src/protocol-version.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	114	0	packages/bim-units/__tests__/thermal-units.test.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	35	0	packages/bim-units/src/codes.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	7	0	packages/bim-units/src/kinds.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	14	0	packages/bim-units/src/profiles.ts
+read	#335 integration	bd888e90166e85b39e9d499e2690d1be12ba01a8	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	27	0	packages/bim-units/src/units.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	3	3	docs/reference/README.md
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	1	1	docs/reference/add-ons.md
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	6	1	docs/reference/calcs.md
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	1	1	docs/reference/commands.md
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	56	0	docs/reference/script-kit/mechanical.md
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	5	0	packages/bim-calc/__tests__/registry.test.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	104	0	packages/bim-kernel/__tests__/analysis-run.test.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	144	0	packages/bim-kernel/src/analysis/analysis-run.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	3	0	packages/bim-kernel/src/analysis/index.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	11	0	packages/bim-kernel/src/commands/site.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	2	0	packages/bim-kernel/src/index.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	21	3	packages/bim-kernel/src/site.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	477	0	packages/bim-pack-mechanical/__tests__/psychrometrics.test.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	576	0	packages/bim-pack-mechanical/__tests__/ventilation-multi-zone.test.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	836	0	packages/bim-pack-mechanical/src/calc/psychrometrics/engine.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	8	0	packages/bim-pack-mechanical/src/calc/psychrometrics/index.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	550	0	packages/bim-pack-mechanical/src/calc/psychrometrics/plugin.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	2	0	packages/bim-pack-mechanical/src/calc/ventilation/index.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	161	0	packages/bim-pack-mechanical/src/calc/ventilation/multi-zone-plugin.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	1230	0	packages/bim-pack-mechanical/src/calc/ventilation/multi-zone.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	1	0	packages/bim-pack-mechanical/src/index.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	3	1	packages/bim-pack-mechanical/src/pack.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	202	0	packages/bim-pack-thermal/LICENSE
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	172	0	packages/bim-pack-thermal/__tests__/epjson-compiler.test.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	170	0	packages/bim-pack-thermal/__tests__/solver-writeback.test.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	24	0	packages/bim-pack-thermal/package.json
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	1274	0	packages/bim-pack-thermal/src/epjson/compiler.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	458	0	packages/bim-pack-thermal/src/epjson/schema-check.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	10	0	packages/bim-pack-thermal/src/index.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	28	0	packages/bim-pack-thermal/src/pack.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	572	0	packages/bim-pack-thermal/src/solver/analytical-design-day.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	237	0	packages/bim-pack-thermal/src/solver/http-worker.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	199	0	packages/bim-pack-thermal/src/solver/types.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	438	0	packages/bim-pack-thermal/src/solver/wasm-worker.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	182	0	packages/bim-pack-thermal/src/writeback.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	191	0	packages/bim-script/__tests__/psychrometrics-multizone.test.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	22	0	packages/bim-script/src/kit-building.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	331	0	packages/bim-script/src/kit-mechanical.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	14	0	packages/bim-script/src/reference-entries.ts
+read	#355 integration	0bc757f2dbc7d20aa2cbac4bdb187819bf04982e	2e52b3ad2f765d12c778502fc0c31306f264488b	1	0	packages/tsconfig.bim.json
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	5	5	docs/reference/README.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	12	6	docs/reference/commands.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	126	0	docs/reference/examples.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	1	1	docs/reference/mcp-tools.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	26	11	docs/reference/script-kit/checks.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	45	0	docs/reference/script-kit/equipment.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	86	3	docs/reference/script-kit/part-builder.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	3	3	packages/bim-editor/src/editor/part-editor/draft.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	14	0	packages/bim-first-party/src/seed/showcase.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	4	2	packages/bim-geometry/src/manifold-engine.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	52	1	packages/bim-ifc/__tests__/g15-ifc-exports-mesh.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	4	3	packages/bim-ifc/src/export.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	12	0	packages/bim-ifc/src/geometry.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	45	0	packages/bim-kernel/__tests__/part-formula-peers.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	500	0	packages/bim-kernel/__tests__/part-mechanism-solve.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	653	0	packages/bim-kernel/__tests__/part-mechanism.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	25	2	packages/bim-kernel/__tests__/part-model.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	1050	0	packages/bim-kernel/__tests__/part-positions-motion.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	7	5	packages/bim-kernel/src/command-core.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	56	4	packages/bim-kernel/src/commands/spatial.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	2	packages/bim-kernel/src/drawing/part-outline.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	1	packages/bim-kernel/src/drawing/runs.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	1	packages/bim-kernel/src/drawing/views.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	0	packages/bim-kernel/src/index.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	2	packages/bim-kernel/src/library/refresh.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	3	2	packages/bim-kernel/src/part-commands.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	82	0	packages/bim-kernel/src/part-model/affine.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	19	0	packages/bim-kernel/src/part-model/bodies.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	83	7	packages/bim-kernel/src/part-model/clearance.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	194	0	packages/bim-kernel/src/part-model/closure-solve.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	1	packages/bim-kernel/src/part-model/commands.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	249	14	packages/bim-kernel/src/part-model/engine.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	106	0	packages/bim-kernel/src/part-model/examples.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	59	0	packages/bim-kernel/src/part-model/formula.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	9	6	packages/bim-kernel/src/part-model/index.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	279	0	packages/bim-kernel/src/part-model/motion.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	108	32	packages/bim-kernel/src/part-model/resolve-2.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	468	0	packages/bim-kernel/src/part-model/resolve-3.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	48	1	packages/bim-kernel/src/part-model/resolve-common.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	5	2	packages/bim-kernel/src/part-model/resolve.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	4	16	packages/bim-kernel/src/part-model/schema-2.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	176	0	packages/bim-kernel/src/part-model/schema-3.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	3	2	packages/bim-kernel/src/part-model/symbols.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	449	10	packages/bim-kernel/src/parts.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	39	3	packages/bim-kernel/src/services/write-gate.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	57	4	packages/bim-kernel/src/spatial.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	37	4	packages/bim-kernel/src/validate.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	7	2	packages/bim-lint/__tests__/c6x-lint-order.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	86	0	packages/bim-lint/__tests__/mounted-part-clash.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	50	0	packages/bim-lint/__tests__/part-mechanism-clash.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	708	0	packages/bim-lint/__tests__/part-motion-clash.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	14	0	packages/bim-lint/__tests__/rules.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	38	5	packages/bim-lint/src/block.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	50	6	packages/bim-lint/src/engine.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	72	16	packages/bim-lint/src/geometry/convex.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	7	0	packages/bim-lint/src/index-state.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	15	0	packages/bim-lint/src/rules/format.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	0	packages/bim-lint/src/rules/index.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	47	21	packages/bim-lint/src/rules/packs/coordination.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	1026	0	packages/bim-lint/src/rules/packs/motion.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	11	0	packages/bim-lint/src/rules/packs/spatial.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	15	2	packages/bim-lint/src/rules/registry.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	45	4	packages/bim-lint/src/shapes.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	62	1	packages/bim-lint/src/types.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	1	0	packages/bim-mcp-packs/src/coordination/lint.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	1	1	packages/bim-mcp-packs/src/parts/part-editor.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	1	1	packages/bim-mcp/src/scripts/tools.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	1	packages/bim-plugin/skills/mutinybim-parts/SKILL.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	1	1	packages/bim-plugin/skills/mutinybim/SKILL.md
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	2	2	packages/bim-plugin/src/skill-files.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	13	2	packages/bim-script-runner/src/build.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	7	0	packages/bim-script-runner/src/child.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	309	0	packages/bim-script/__tests__/checks-motion.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	28	0	packages/bim-script/examples/folding-door-mechanism.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	39	0	packages/bim-script/examples/folding-door-motion.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	32	0	packages/bim-script/examples/folding-door-positions.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	3	0	packages/bim-script/src/examples.generated.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	3	0	packages/bim-script/src/examples.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	5	0	packages/bim-script/src/kit-building.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	91	31	packages/bim-script/src/kit-checks.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	28	3	packages/bim-script/src/kit-parts.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	44	6	packages/bim-script/src/reference-entries.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	9	2	packages/bim-script/src/reference.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	374	0	packages/bim-sync/__tests__/parts-older-page-protocol.test.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	204	35	packages/bim-sync/src/hub.ts
+read	r4f integration	2e52b3ad2f765d12c778502fc0c31306f264488b	d61f48b4afdefc859f34bf605d79c8912860436b	10	3	packages/bim-sync/src/protocol-version.ts
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	0	.gitignore
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	101	0	BRIEF.md
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	14	0	MUTINY-IDEAS.md
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	28	0	MUTINY-LOG.md
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	152	0	REPORT.md
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	73	0	SETUP.md
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	9	0	STATUS.md
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	44	0	maxx-out/airflow-network.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	450	0	maxx-out/base-tests.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	466	0	maxx-out/building.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1127	0	maxx-out/calls.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	506	0	maxx-out/checks.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4321	0	maxx-out/closed-72h.csv
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	123	0	maxx-out/door-travel.csv
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	903	0	maxx-out/doors.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	-	-	maxx-out/gas-per-call.png
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	123	0	maxx-out/hinge-wind.csv
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	-	-	maxx-out/scenario-traces.csv.gz
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	37	0	maxx-out/scenarios.csv
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	-	-	maxx-out/single-call.png
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	60	0	maxx-out/sizing.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	73	0	maxx-out/validation.json
+read	Carried fixes and regression fixture	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	15	0	package-lock.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	0	package.json
+read	Carried fixes and regression fixture	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	9	3	packages/bim-kernel/src/spaces/analytical-boundaries.ts
+read	Carried fixes and regression fixture	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	78	0	packages/bim-pack-thermal/__tests__/polar-vortex-export.test.ts
+read	Carried fixes and regression fixture	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	29	62	packages/bim-pack-thermal/src/epjson/compiler.ts
+read	Carried fixes and regression fixture	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4	2	packages/bim-pack-thermal/src/solver/wasm-worker.ts
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	90	0	packages/bim-script/examples/station-0.ts
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	0	packages/bim-script/src/examples.generated.ts
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	30	0	scripts/maxx-setup.sh
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	59	0	scripts/maxx/airflow_network.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	7	0	scripts/maxx/assemblies.json
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	43	0	scripts/maxx/charts.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	11	0	scripts/maxx/compile.ts
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	147	0	scripts/maxx/doors.ts
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	62	0	scripts/maxx/engine.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	44	0	scripts/maxx/events.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	29	0	scripts/maxx/inspect.ts
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	146	0	scripts/maxx/report.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	41	0	scripts/maxx/run.sh
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	114	0	scripts/maxx/simulate.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	51	0	scripts/maxx/sizing.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	13	0	scripts/maxx/smoke.mjs
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	10	0	scripts/maxx/station-assemblies.ts
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	174	0	scripts/maxx/thermal.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	76	0	scripts/maxx/validation.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	39	0	scripts/maxx/weather.py
+read	Station 0	d61f48b4afdefc859f34bf605d79c8912860436b	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	50	0	scripts/maxx/wind.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	0	.gitignore
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	101	0	BRIEF.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	14	0	MUTINY-IDEAS.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	28	0	MUTINY-LOG.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	152	0	REPORT.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	73	0	SETUP.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	9	0	STATUS.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	8	8	docs/reference/README.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	1	docs/reference/add-ons.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	6	1	docs/reference/calcs.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	19	6	docs/reference/commands.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	126	0	docs/reference/examples.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	1	docs/reference/mcp-tools.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	118	0	docs/reference/script-kit/building.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	26	11	docs/reference/script-kit/checks.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	45	0	docs/reference/script-kit/equipment.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	56	0	docs/reference/script-kit/mechanical.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	86	3	docs/reference/script-kit/part-builder.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	44	0	maxx-out/airflow-network.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	450	0	maxx-out/base-tests.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	466	0	maxx-out/building.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1127	0	maxx-out/calls.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	506	0	maxx-out/checks.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4321	0	maxx-out/closed-72h.csv
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	123	0	maxx-out/door-travel.csv
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	903	0	maxx-out/doors.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	-	-	maxx-out/gas-per-call.png
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	123	0	maxx-out/hinge-wind.csv
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	-	-	maxx-out/scenario-traces.csv.gz
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	37	0	maxx-out/scenarios.csv
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	-	-	maxx-out/single-call.png
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	60	0	maxx-out/sizing.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	73	0	maxx-out/validation.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	15	0	package-lock.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	0	package.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	5	0	packages/bim-calc/__tests__/registry.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	3	3	packages/bim-editor/src/editor/part-editor/draft.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	14	0	packages/bim-first-party/src/seed/showcase.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4	2	packages/bim-geometry/src/manifold-engine.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	52	1	packages/bim-ifc/__tests__/g15-ifc-exports-mesh.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4	3	packages/bim-ifc/src/export.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	12	0	packages/bim-ifc/src/geometry.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	104	0	packages/bim-kernel/__tests__/analysis-run.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1134	0	packages/bim-kernel/__tests__/analytical-boundaries.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	45	0	packages/bim-kernel/__tests__/part-formula-peers.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	500	0	packages/bim-kernel/__tests__/part-mechanism-solve.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	653	0	packages/bim-kernel/__tests__/part-mechanism.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	25	2	packages/bim-kernel/__tests__/part-model.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1050	0	packages/bim-kernel/__tests__/part-positions-motion.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	171	0	packages/bim-kernel/__tests__/site-location.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	144	0	packages/bim-kernel/src/analysis/analysis-run.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	3	0	packages/bim-kernel/src/analysis/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	7	5	packages/bim-kernel/src/command-core.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	168	15	packages/bim-kernel/src/commands/site.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	56	4	packages/bim-kernel/src/commands/spatial.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	2	packages/bim-kernel/src/drawing/part-outline.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	1	packages/bim-kernel/src/drawing/runs.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	1	packages/bim-kernel/src/drawing/views.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	1	packages/bim-kernel/src/elements/material-layers.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4	0	packages/bim-kernel/src/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	2	packages/bim-kernel/src/library/refresh.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	3	2	packages/bim-kernel/src/part-commands.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	82	0	packages/bim-kernel/src/part-model/affine.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	19	0	packages/bim-kernel/src/part-model/bodies.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	83	7	packages/bim-kernel/src/part-model/clearance.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	194	0	packages/bim-kernel/src/part-model/closure-solve.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	1	packages/bim-kernel/src/part-model/commands.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	249	14	packages/bim-kernel/src/part-model/engine.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	106	0	packages/bim-kernel/src/part-model/examples.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	59	0	packages/bim-kernel/src/part-model/formula.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	9	6	packages/bim-kernel/src/part-model/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	279	0	packages/bim-kernel/src/part-model/motion.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	108	32	packages/bim-kernel/src/part-model/resolve-2.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	468	0	packages/bim-kernel/src/part-model/resolve-3.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	48	1	packages/bim-kernel/src/part-model/resolve-common.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	5	2	packages/bim-kernel/src/part-model/resolve.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4	16	packages/bim-kernel/src/part-model/schema-2.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	176	0	packages/bim-kernel/src/part-model/schema-3.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	3	2	packages/bim-kernel/src/part-model/symbols.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	449	10	packages/bim-kernel/src/parts.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	0	packages/bim-kernel/src/quantities/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	136	0	packages/bim-kernel/src/quantities/typed-custom.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	39	3	packages/bim-kernel/src/services/write-gate.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	116	1	packages/bim-kernel/src/site.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2450	0	packages/bim-kernel/src/spaces/analytical-boundaries.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	0	packages/bim-kernel/src/spaces/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	57	4	packages/bim-kernel/src/spatial.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	37	4	packages/bim-kernel/src/validate.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	27	2	packages/bim-lint/__tests__/c6x-lint-order.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	699	0	packages/bim-lint/__tests__/envelope-lint.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	86	0	packages/bim-lint/__tests__/mounted-part-clash.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	50	0	packages/bim-lint/__tests__/part-mechanism-clash.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	708	0	packages/bim-lint/__tests__/part-motion-clash.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	23	1	packages/bim-lint/__tests__/rules.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	38	5	packages/bim-lint/src/block.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	57	8	packages/bim-lint/src/engine.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	72	16	packages/bim-lint/src/geometry/convex.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	7	0	packages/bim-lint/src/index-state.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	15	0	packages/bim-lint/src/rules/format.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4	0	packages/bim-lint/src/rules/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	47	21	packages/bim-lint/src/rules/packs/coordination.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	925	0	packages/bim-lint/src/rules/packs/envelope.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1026	0	packages/bim-lint/src/rules/packs/motion.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	11	0	packages/bim-lint/src/rules/packs/spatial.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	15	2	packages/bim-lint/src/rules/registry.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	45	4	packages/bim-lint/src/shapes.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	62	1	packages/bim-lint/src/types.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	0	packages/bim-mcp-packs/src/coordination/lint.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	1	packages/bim-mcp-packs/src/parts/part-editor.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	1	packages/bim-mcp/src/scripts/tools.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	2	packages/bim-pack-architecture/src/parameters.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	477	0	packages/bim-pack-mechanical/__tests__/psychrometrics.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	576	0	packages/bim-pack-mechanical/__tests__/ventilation-multi-zone.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	836	0	packages/bim-pack-mechanical/src/calc/psychrometrics/engine.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	8	0	packages/bim-pack-mechanical/src/calc/psychrometrics/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	550	0	packages/bim-pack-mechanical/src/calc/psychrometrics/plugin.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	0	packages/bim-pack-mechanical/src/calc/ventilation/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	161	0	packages/bim-pack-mechanical/src/calc/ventilation/multi-zone-plugin.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1230	0	packages/bim-pack-mechanical/src/calc/ventilation/multi-zone.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	0	packages/bim-pack-mechanical/src/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	16	0	packages/bim-pack-mechanical/src/loads/thermal-channels.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	3	1	packages/bim-pack-mechanical/src/pack.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	202	0	packages/bim-pack-thermal/LICENSE
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	172	0	packages/bim-pack-thermal/__tests__/epjson-compiler.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	78	0	packages/bim-pack-thermal/__tests__/polar-vortex-export.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	170	0	packages/bim-pack-thermal/__tests__/solver-writeback.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	24	0	packages/bim-pack-thermal/package.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1241	0	packages/bim-pack-thermal/src/epjson/compiler.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	458	0	packages/bim-pack-thermal/src/epjson/schema-check.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	10	0	packages/bim-pack-thermal/src/index.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	28	0	packages/bim-pack-thermal/src/pack.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	572	0	packages/bim-pack-thermal/src/solver/analytical-design-day.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	237	0	packages/bim-pack-thermal/src/solver/http-worker.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	199	0	packages/bim-pack-thermal/src/solver/types.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	440	0	packages/bim-pack-thermal/src/solver/wasm-worker.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	182	0	packages/bim-pack-thermal/src/writeback.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	1	packages/bim-plugin/skills/mutinybim-parts/SKILL.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	1	packages/bim-plugin/skills/mutinybim/SKILL.md
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	2	2	packages/bim-plugin/src/skill-files.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	13	2	packages/bim-script-runner/src/build.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	7	0	packages/bim-script-runner/src/child.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	309	0	packages/bim-script/__tests__/checks-motion.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	131	0	packages/bim-script/__tests__/envelope-boundaries.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	191	0	packages/bim-script/__tests__/psychrometrics-multizone.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	147	0	packages/bim-script/__tests__/site-location.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	28	0	packages/bim-script/examples/folding-door-mechanism.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	39	0	packages/bim-script/examples/folding-door-motion.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	32	0	packages/bim-script/examples/folding-door-positions.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	90	0	packages/bim-script/examples/station-0.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	4	0	packages/bim-script/src/examples.generated.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	3	0	packages/bim-script/src/examples.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	353	0	packages/bim-script/src/kit-building.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	91	31	packages/bim-script/src/kit-checks.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	331	0	packages/bim-script/src/kit-mechanical.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	28	3	packages/bim-script/src/kit-parts.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	86	6	packages/bim-script/src/reference-entries.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	33	2	packages/bim-script/src/reference.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	6	0	packages/bim-script/src/slice.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	374	0	packages/bim-sync/__tests__/parts-older-page-protocol.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	204	35	packages/bim-sync/src/hub.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	13	4	packages/bim-sync/src/protocol-version.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	114	0	packages/bim-units/__tests__/thermal-units.test.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	35	0	packages/bim-units/src/codes.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	7	0	packages/bim-units/src/kinds.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	14	0	packages/bim-units/src/profiles.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	27	0	packages/bim-units/src/units.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	1	0	packages/tsconfig.bim.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	30	0	scripts/maxx-setup.sh
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	59	0	scripts/maxx/airflow_network.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	7	0	scripts/maxx/assemblies.json
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	43	0	scripts/maxx/charts.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	11	0	scripts/maxx/compile.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	147	0	scripts/maxx/doors.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	62	0	scripts/maxx/engine.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	44	0	scripts/maxx/events.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	29	0	scripts/maxx/inspect.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	146	0	scripts/maxx/report.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	41	0	scripts/maxx/run.sh
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	114	0	scripts/maxx/simulate.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	51	0	scripts/maxx/sizing.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	13	0	scripts/maxx/smoke.mjs
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	10	0	scripts/maxx/station-assemblies.ts
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	174	0	scripts/maxx/thermal.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	76	0	scripts/maxx/validation.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	39	0	scripts/maxx/weather.py
+read	Net against upstream checkpoint	bd888e90166e85b39e9d499e2690d1be12ba01a8	e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891	50	0	scripts/maxx/wind.py
