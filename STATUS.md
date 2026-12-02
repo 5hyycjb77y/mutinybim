@@ -1,9 +1,9 @@
 # Status
 
-**Ran · P6 and both stretches done.** [Field report](REPORT.md) and [hinge loads](maxx-out/hinge-wind.csv).
+**Ran · Complete.** All six phases and both stretches are pushed. [Field report](REPORT.md)
 
-- Ran · Fresh and cached study runs reproduced the numerical results.
-- Ran · All 70 station-related tests passed on the final study code.
-- Ran · Full Jest found 14 failing suites on the integration and eight on plain main.
+- Ran · Closed-door load was 29.19 kW. One bifold call added 28.9–62.6 kWh across the two airflow models.
+- Ran · The one-command rebuild reproduced the results. All 70 focused tests, typecheck, lint and docs passed.
+- Ran · Four integration-only test failures repeated in isolation. [Full comparison](SETUP.md#full-jest-comparison)
 
-**Next ·** Finish the isolated replay of the 18 files that failed on either checkout. [Base evidence](SETUP.md)
+**Next · Design.** Field timing and airflow measurements would narrow the call predictions.

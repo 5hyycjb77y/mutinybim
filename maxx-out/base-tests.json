@@ -1,0 +1,450 @@
+{
+  "fullCommand": "npm test -- --maxWorkers=2",
+  "isolatedCommand": "node node_modules/jest/bin/jest.js --runInBand --json --outputFile <local-result> --runTestsByPath <union of failing files present on this checkout>",
+  "runs": {
+    "integration": {
+      "commit": "9f92fb6df4050a740d42d51441711d197b88d3d4",
+      "fullSuites": {
+        "failed": 14,
+        "skipped": 21,
+        "passed": 1090,
+        "total": 1125
+      },
+      "fullTests": {
+        "failed": 16,
+        "skipped": 60,
+        "todo": 1,
+        "passed": 7586,
+        "total": 7663
+      }
+    },
+    "main": {
+      "commit": "bd888e90166e85b39e9d499e2690d1be12ba01a8",
+      "fullSuites": {
+        "failed": 8,
+        "skipped": 21,
+        "passed": 1075,
+        "total": 1104
+      },
+      "fullTests": {
+        "failed": 6,
+        "skipped": 60,
+        "todo": 1,
+        "passed": 7278,
+        "total": 7345
+      }
+    }
+  },
+  "suites": [
+    {
+      "suite": "packages/bim-devserver/__tests__/firm-part-restart.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "recovers the original receipt after a lost reply, server restart, and another publish"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "recovers the original receipt after a lost reply, server restart, and another publish"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-kernel/__tests__/c5e-element-upgrade.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "elements.upgrade_on_edit.250k (micro) \u203a upgrading the one edited wall in a 250,000-element record touches only that wall"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-kernel/__tests__/q7-qto-perf.test.ts",
+      "integration": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "Test suite failed to run"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-kernel/__tests__/r257-lengths-in-display-units.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "r257 lengths in display units \u203a no kernel, kit or add-on file prints more raw-mm or private-imperial lengths than the baseline allows"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": [
+            "r257 lengths in display units no kernel, kit or add-on file prints more raw-mm or private-imperial lengths than the baseline allows"
+          ]
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-kernel/__tests__/r7-proposer-point.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "similar rooms \u203a propose.similar_query.250k: indexed, then each ask is a lookup"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-kernel/__tests__/rich-text-notes.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "layout engine \u203a a 500-word note lays out in well under a frame (16 ms)"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-kernel/__tests__/store.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "Test suite failed to run"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-lint/__tests__/advance-property.test.ts",
+      "integration": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "Test suite failed to run"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-mcp/__tests__/private-notes-and-type-provenance.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "#275 private notes and strict provenance through the core tools \u203a saves ctx.note's privateNote on the run's change note, and the agent's answers never show it",
+          "#275 private notes and strict provenance through the core tools \u203a exposes stored privateNote to authorized scripts and core reads when the host opts in via includePrivateNotes: true",
+          "#275 private notes and strict provenance through the core tools \u203a refuses a type edit on a governed part under strict provenance, and lands it with a supersede"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-mcp/__tests__/script-governance-coordination.test.ts",
+      "integration": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "script governance coordination (MCP + bim-script + bim-kernel) \u203a previews and applies atomic supersede + linked detail staleness cleanly without privateNote leakage"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-mcp/__tests__/script-sent-once.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "script-sent-once \u203a the reference index is short and read once; the rest is fetched one piece at a time"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": [
+            "script-sent-once the reference index is short and read once; the rest is fetched one piece at a time"
+          ]
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-pack-civil/__tests__/c5v-landxml-cutfill.test.ts",
+      "integration": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "grading surfaces in the model \u203a uses the 2D spatial grid to evaluate a 2,048 x 2,048 face site TIN accurately and quickly"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-pack-electrical/__tests__/photometrics.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "Performance benchmark: 20-room building on 2 ft grid \u203a evaluates a 20-room office building with walls and 40 luminaires fast in both cavity-bounce and 4-bounce patch radiosity modes"
+        ],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-pack-structural/__tests__/c5x-two-bay-frame.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "c5x struct.footing_unsupported \u203a S-10: deleting a footing re-flags its column on the next run, though the column isn't near the edit"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": [
+            "c5x struct.footing_unsupported S-10: deleting a footing re-flags its column on the next run, though the column isn't near the edit"
+          ]
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-script/__tests__/reference-declarations-complete.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "kitDeclarations() compiles on its own (#289) \u203a declares every type name a kit signature uses",
+          "kitDeclarations() compiles on its own (#289) \u203a has no errors of its own with skipLibCheck off"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": [
+            "kitDeclarations() compiles on its own (#289) declares every type name a kit signature uses",
+            "kitDeclarations() compiles on its own (#289) has no errors of its own with skipLibCheck off"
+          ]
+        }
+      },
+      "main": {
+        "full": "no failure logged",
+        "fullFailedAssertions": [],
+        "isolated": {
+          "status": "passed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "packages/bim-script/__tests__/x11-runner-conformance.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "x11-runner-conformance \u203a a runner that meets the contract passes every check",
+          "x11-runner-conformance \u203a the memory cap holds when the host runs with a raised heap",
+          "x11-runner-conformance \u203a a runner that allows the network fails it"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": [
+            "x11-runner-conformance a runner that meets the contract passes every check",
+            "x11-runner-conformance the memory cap holds when the host runs with a raised heap",
+            "x11-runner-conformance a runner that allows the network fails it"
+          ]
+        }
+      },
+      "main": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "x11-runner-conformance \u203a a runner that meets the contract passes every check",
+          "x11-runner-conformance \u203a the memory cap holds when the host runs with a raised heap",
+          "x11-runner-conformance \u203a a runner that allows the network fails it"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": [
+            "x11-runner-conformance a runner that meets the contract passes every check",
+            "x11-runner-conformance the memory cap holds when the host runs with a raised heap",
+            "x11-runner-conformance a runner that allows the network fails it"
+          ]
+        }
+      }
+    },
+    {
+      "suite": "services/bim-authority/src/__tests__/authority-units.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "Test suite failed to run"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "Test suite failed to run"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": []
+        }
+      }
+    },
+    {
+      "suite": "services/bim-authority/src/__tests__/native-migrations.test.ts",
+      "integration": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "Test suite failed to run"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": []
+        }
+      },
+      "main": {
+        "full": "failed",
+        "fullFailedAssertions": [
+          "Test suite failed to run"
+        ],
+        "isolated": {
+          "status": "failed",
+          "failures": []
+        }
+      }
+    }
+  ]
+}

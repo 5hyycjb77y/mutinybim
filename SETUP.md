@@ -30,7 +30,7 @@
 
 **Ran — study verification.** All six relevant thermal, boundary, and envelope Jest suites passed (70 tests including the eight negative controls). An independent run at each bay-count limit retained 13 watertight spaces. One sectional bay without rear doors produced one boundary door and 59 public determinations for 118 edits. Twenty bifold bays with rear doors produced 40 boundary doors and 136 determinations for 272 edits.
 
-**Ran — full reproduction.** `npm run maxx:polar-vortex -- --fresh` rebuilt the station, forced every native solver execution, and regenerated the report and hinge loads. The pre-stretch sizing, validation, scenario summaries, minute traces, door curve and both PNGs matched their committed bytes. All prior fields of the detailed motion JSON also matched after adding the per-pose jamb angles. A second invocation of the exact command `npm run maxx:polar-vortex` reproduced every published output and the report byte for byte. The 39 traces contain 168,480 unique consecutive minute records.
+**Ran — full reproduction.** `npm run maxx:polar-vortex -- --fresh` rebuilt the station, forced every native solver execution, and regenerated the report and hinge loads. The pre-stretch sizing, validation, scenario summaries, minute traces, door curve and both PNGs matched their committed bytes. All prior fields of the detailed motion JSON also matched after adding the per-pose jamb angles. A second invocation of the exact command `npm run maxx:polar-vortex` reproduced every published simulation output and the report byte for byte. The 39 traces contain 168,480 unique consecutive minute records.
 
 ## Full Jest comparison
 
@@ -42,3 +42,32 @@
 | Plain main `bd888e9` | 1,075 / 8 / 21 | 7,278 / 6 / 60 / 1 |
 
 **Ran — dependency control.** Both root installs left `postgres` unresolved for `authority-units` and `native-migrations`. In a separate checkout of the integration merge, `npm ci --prefix services/bim-authority` installed the service’s own lockfile. The same two suites then passed all 38 tests. The original full-run counts above retain the root-install outcome.
+
+**Ran — isolated replay.** The 18 files that failed on either checkout were then run serially, first on the integration and then on plain main. Both replays kept the original root-only installation. The full-run column names the checkout that logged the failure. Isolated whole-suite verdicts are shown in integration / main order. [Full and isolated assertion results](maxx-out/base-tests.json)
+
+| Suite | Failed in full run | Isolated integration / main | Observed cause |
+| --- | --- | --- | --- |
+| [firm-part-restart](packages/bim-devserver/__tests__/firm-part-restart.test.ts) | Both | passed / passed | The demo process exited during the 30-second startup window in both full runs. |
+| [c5e-element-upgrade](packages/bim-kernel/__tests__/c5e-element-upgrade.test.ts) | Integration | passed / passed | A 250,000-element edit took 35.5 ms against a 25 ms limit in the integration run. |
+| [q7-qto-perf](packages/bim-kernel/__tests__/q7-qto-perf.test.ts) | Main | passed / passed | The OS terminated a plain-main Jest worker during the quantity-takeoff suite. |
+| [r257-lengths-in-display-units](packages/bim-kernel/__tests__/r257-lengths-in-display-units.test.ts) | Integration | failed / passed | The integrated thermal compiler adds one raw-mm string for a material identifier. The existing display-unit check allows zero in that file. |
+| [r7-proposer-point](packages/bim-kernel/__tests__/r7-proposer-point.test.ts) | Integration | passed / passed | The indexed 250,000-element room query took 205.4 ms against a 200 ms limit in the integration run. |
+| [rich-text-notes](packages/bim-kernel/__tests__/rich-text-notes.test.ts) | Integration | passed / passed | The integration layout benchmark took 21.9 ms against its 16 ms limit. |
+| [store](packages/bim-kernel/__tests__/store.test.ts) | Integration | passed / passed | The OS terminated an integration Jest worker while this suite was assigned to it. |
+| [advance-property](packages/bim-lint/__tests__/advance-property.test.ts) | Main | passed / passed | The OS terminated a plain-main Jest worker during the incremental-lint property suite. |
+| [private-notes-and-type-provenance](packages/bim-mcp/__tests__/private-notes-and-type-provenance.test.ts) | Integration | passed / passed | Three core-tool assertions exceeded the 20-second timeout under the integration workload. |
+| [script-governance-coordination](packages/bim-mcp/__tests__/script-governance-coordination.test.ts) | Main | passed / passed | The supersede/detail preview exceeded the 20-second timeout in the plain-main full run. |
+| [script-sent-once](packages/bim-mcp/__tests__/script-sent-once.test.ts) | Integration | failed / passed | The serialized combined script index was 10,132 characters against a budget below 10,000. |
+| [c5v-landxml-cutfill](packages/bim-pack-civil/__tests__/c5v-landxml-cutfill.test.ts) | Main | passed / passed | The large terrain calculation took 619 ms against its 500 ms limit on plain main. |
+| [photometrics](packages/bim-pack-electrical/__tests__/photometrics.test.ts) | Integration | passed / passed | The lighting evaluation took 444 ms against its 300 ms limit in the integration run. |
+| [c5x-two-bay-frame](packages/bim-pack-structural/__tests__/c5x-two-bay-frame.test.ts) | Integration | failed / passed | Deleting F2B yielded no C2B finding. With no previous model, the changed reader logic from cd854fc treats an absent ID as a pending addition. The harness calls the same scoped check after deletion. |
+| [reference-declarations-complete](packages/bim-script/__tests__/reference-declarations-complete.test.ts) | Integration | failed / passed | The joined kit uses seven missing declaration names, three for space boundaries and four for psychrometrics and multizone ventilation. |
+| [x11-runner-conformance](packages/bim-script/__tests__/x11-runner-conformance.test.ts) | Both | failed / failed | The Node 24.22.3 child reported a 256 MB heap limit against the fixture’s requested 64 MB. Its early error also affected the surrounding conformance checks. |
+| [authority-units](services/bim-authority/src/__tests__/authority-units.test.ts) | Both | failed / failed | Root install cannot resolve the service-local postgres dependency. The additional service install passed the control described above. |
+| [native-migrations](services/bim-authority/src/__tests__/native-migrations.test.ts) | Both | failed / failed | The migration module imports the same service-local postgres package. The service-lockfile control passed. |
+
+**Ran — repeatable differences.** Seven of the eighteen files still failed on the isolated integration and three failed on isolated main. Four failed only on the integration. They cover the thermal material identifier, the script index length, scoped footing deletion and missing kit declarations. Eleven files passed in isolation on both checkouts.
+
+**Ran — final study branch.** Typecheck, lint, docs freshness (24 files) and all 70 focused tests passed after the last source change. The eight export repros passed here and failed individually on the pinned integration control.
+
+**Ran — phase checkpoints.** The six primary pushes and both stretch results are preserved in order. [P1 station](https://github.com/5hyycjb77y/mutinybim/commit/f18c2dcd3fa8bed9e0f04aa0583a2fdb3450b4d8) · [P2 motion](https://github.com/5hyycjb77y/mutinybim/commit/dc8dae9090707e5c4f351c9694ee0596270f6f86) · [P3 sizing](https://github.com/5hyycjb77y/mutinybim/commit/ee68d6e987f2c88a859bbd49af0ac0c7c88aae4e) · [P4 calls](https://github.com/5hyycjb77y/mutinybim/commit/e2672d7fc8a2d7c0b533d34b81009909a6ae2df9) · [P5 validation](https://github.com/5hyycjb77y/mutinybim/commit/3a1631fb1ccaed882bf956ce0271e5f613f7f0fa) · [P6 report](https://github.com/5hyycjb77y/mutinybim/commit/d6079b281c18a48d43a0abb9c9e049e28eca0f9c) · [Stretch](https://github.com/5hyycjb77y/mutinybim/commit/3ca752a630c12fca231d9bfa16e70e016e902fb2) · [Native schedule verification](https://github.com/5hyycjb77y/mutinybim/commit/10cd3ee37d8af34982d7287a7bb2f238db9e80d3)
