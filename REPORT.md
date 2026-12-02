@@ -18,7 +18,7 @@
 
 **Ran** — The default script produced 13/13 watertight zones, 10 hosted vehicle doors and 3,369.6 m³ of bay air. The envelope audit returned empty lists for unclosed, nonconvex and ambiguous spaces, legacy thermal values and opening geometry issues. The script records a public determination for each geometry or settings edit. [Station script](packages/bim-script/examples/station-0.ts) · [Boundary audit and layers](maxx-out/building.json)
 
-**Design** — Five drive-through lanes at 4.880 m centres, 17.935 m deep, 7.700 m clear. The square door frame is 4.267 m on each side. The two-storey wing has twelve rooms. Bay count, rear doors and mechanism are parameters.
+**Read** — Station 0 is a synthetic hall sized like Station 9's apparatus bay (a public open-data model of a real fire hall). The default bay has five drive-through lanes at 4.880 m centres, a depth of 17.935 m and a clear height of 7.700 m. The square door frames are 4.267 m on each side. **Design** — The two-storey wing has twelve rooms. Bay count, rear doors and mechanism are parameters.
 
 **Ran** — Assembly U-values in W/(m²·K). The registered wall, roof and ground stacks respectively gave 0.161, 0.116, 0.282. **Design** — Closed door U = 1.4. Slab centre uses 4 °C soil. The 100 mm edge insulation extends 1.2 m and uses residual ψ = 0.10 W/(m·K). The below-grade insulation uses the catalog insulation conductivity. [Layer thicknesses and material IDs](scripts/maxx/assemblies.json)
 
@@ -131,7 +131,7 @@
 
 ## Reproduction evidence and limits
 
-**Ran** — All three source histories merged. The full station, both native sweeps and the EnergyPlus binary ran. Station-specific rectangular retiling, a 1 mm thermal sill and an independent bound on parked-apparatus clearance supplied the workarounds. **Design** — The sectional guide is approximate, assumed leakage and curtain effectiveness are uncalibrated, and the pressure network covers the single-call comparison only. The study uses a synthetic building and weather. [Integration and smoke evidence](SETUP.md) · [Workarounds and native findings](MUTINY-LOG.md)
+**Ran** — All three source histories merged. The full station, both native sweeps and the EnergyPlus binary ran. Station-specific rectangular retiling, a 1 mm thermal sill and an independent bound on parked-apparatus clearance supplied the workarounds. **Design** — The sectional guide is approximate, assumed leakage and curtain effectiveness are uncalibrated, and the pressure network covers the single-call comparison only. The study uses synthetic weather and operating conditions. [Integration and smoke evidence](SETUP.md) · [Workarounds and native findings](MUTINY-LOG.md)
 
 ## Stretch · Wind on the bifold hinges
 

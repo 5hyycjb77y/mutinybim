@@ -17,6 +17,10 @@ export default defineScript({
   },
   notes: { publicNote: "Design: synthetic prairie station for a cold-weather door and heating study." },
   run(ctx, v) {
+    // Read · Station 0 is a synthetic hall sized like Station 9's apparatus bay
+    // (a public open-data model of a real fire hall). The default has five lanes
+    // at 4,880 mm centres, 17,935 mm deep, with 7,700 mm clear height and
+    // square door frames 4,267 mm on each side.
     const depth = 17935, pitch = 4880, width = pitch * v.bays, storey = 3850, wing = 9000;
     let step = 0;
     const note = (id: string, purpose: string) => {
