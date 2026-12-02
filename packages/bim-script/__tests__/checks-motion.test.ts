@@ -8,7 +8,7 @@
  * could not ask for the rules and a compact report dropped the numbers.
  */
 import { MeshCache } from "@permitzip/bim-geometry";
-import { DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, ImportedBodyStore, isPartModel3, planCommit, setImportedBodySource, setPartMeshProvider, withUpgradePolicy, type Command, type ModelState, type PartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, ImportedBodyStore, isPartModel3, partMesh, planCommit, setImportedBodySource, setPartMeshProvider, withUpgradePolicy, type Command, type ModelState, type PartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { CLASH_TYPES, evaluateClashes, evaluateClashReport } from "../src/kit-checks";
 
@@ -140,6 +140,84 @@ describe("checks: motion", () => {
     expect(row && "motion" in row ? row.motion?.depthMm : undefined).toBeGreaterThan(25);
   });
 
+  it.each([{ ruleset: "default" as const }, { skipRules: ["clash-motion"] }])("qualifies a requested hard-motion rule omitted by %p", (options) => {
+    const model = leavesAndDuct();
+    expect(evaluateClashReport(model, { types: ["motion"] }).by_rule["clash-motion"]).toBe(1);
+    const report = evaluateClashReport(model, { types: ["motion"], minSeverity: "error", ...options });
+    expect(report.total).toBe(0);
+    expect(report.not_checked).toContainEqual(expect.objectContaining({ rule: "clash-motion", reason: expect.stringMatching(/ruleset|skipRules/) }));
+  });
+
+  it("reports the fine-only leaf as unchecked at medium detail", () => {
+    const def = exampleFoldingLeaves();
+    const m = def.model;
+    if (!m || !isPartModel3(m)) throw new Error("schema 3");
+    const fineOnly: PartTypeDefinition = { ...def, model: { ...m, closures: [], bodies: [m.bodies[0]!],
+      features: m.features.filter((f) => f.id === "first_leaf").map((f) => ({ ...f, visibility: ["fine"] })),
+      joints: [{ kind: "prismatic", id: "slide", name: "Slide", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "y" }, value: { formula: "600 * fold_q" } }],
+    } };
+    expect(partMesh(fineOnly, { fold_q: 1 }, "fine").bounds.min[1]).toBe(600);
+    expect(partMesh(fineOnly, { fold_q: 1 }, "medium").triangleCount).toBe(0);
+    const report = evaluateClashReport(leavesAndDuct(fineOnly), { types: ["motion"], minSeverity: "error" });
+    expect(report.total).toBe(0);
+    expect(report.not_checked).toContainEqual(expect.objectContaining({ elements: expect.arrayContaining(["leaves-1"]), reason: expect.stringMatching(/medium detail/) }));
+  });
+
+  it("keeps simultaneous coverage at either participant's level in the structured report", () => {
+    const def = exampleFoldingLeaves();
+    const m = def.model;
+    if (!m || !isPartModel3(m)) throw new Error("schema 3");
+    const slide = (along: "x" | "y"): PartTypeDefinition => ({ ...def,
+      typeValues: { ...def.typeValues, leaf_width: 100 },
+      model: { ...m, closures: [], bodies: [m.bodies[0]!], features: m.features.filter((f) => f.id === "first_leaf"),
+        joints: [{ kind: "prismatic", id: "slide", name: "Slide", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along }, value: { formula: "2000 * fold_q" } }],
+      },
+    });
+    const base = leavesAndDuct(slide("x"));
+    const a = base.elements["leaves-1"];
+    const type = base.elements["folding-leaves"];
+    const level = base.elements["lvl-1"];
+    if (a?.kind !== "part" || type?.kind !== "part_type" || level?.kind !== "level") throw new Error("missing fixture records");
+    const roof = asElementId("roof");
+    const roofType = asElementId("roof-slide");
+    const roofPart = asElementId("roof-part");
+    const model: ModelState = { ...base, elements: {
+      [level.id]: level, [roof]: { ...level, id: roof, name: "Roof", elevationMm: 1000 },
+      [type.id]: type, [roofType]: { ...type, id: roofType, definition: slide("y") },
+      [a.id]: { ...a, position: { x: -1000, y: 0 } },
+      [roofPart]: { ...a, id: roofPart, levelId: roof, typeId: roofType, position: { x: 0, y: -1000 }, offsetMm: -1000 },
+    } };
+    for (const ids of [undefined, ["roof-part"]]) {
+      const report = evaluateClashReport(model, { level: "ROOF", ids, types: ["motion"], minSeverity: "error" });
+      expect(report.total).toBe(0);
+      expect(report.not_checked).toContainEqual(expect.objectContaining({ elements: ["leaves-1", "roof-part"], reason: expect.stringContaining("simultaneous travel") }));
+    }
+  });
+
+  it("measures the Float32 overlap on a 0.0002 mm slide at 100 m", () => {
+    const def = exampleFoldingLeaves();
+    const m = def.model;
+    if (!m || !isPartModel3(m)) throw new Error("schema 3");
+    const slide: PartTypeDefinition = { ...def, positions: def.positions?.map((p) => p.sweep ? { ...p, sweep: { ...p.sweep, steps: 1 } } : p),
+      model: { ...m, closures: [], bodies: [m.bodies[0]!], features: m.features.filter((f) => f.id === "first_leaf"),
+        sketches: m.sketches.map((s) => s.id !== "first" ? s : { ...s,
+          points: s.points.map((p) => ({ ...p, u: p.u === 0 ? 99900 : 100000 })),
+          constraints: s.constraints.map((c) => c.kind === "fix" ? { ...c, u: c.u === 0 ? 99900 : 100000 } : c) }),
+        joints: [{ kind: "prismatic", id: "slide", name: "Slide", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "x" }, value: { formula: "0.0041 + 0.0002 * fold_q" } }],
+      },
+    };
+    const base = leavesAndDuct(slide);
+    const ductX = 20 * FT + 100000.006 + 50;
+    const elements = Object.fromEntries(Object.entries(base.elements).map(([id, el]) => [id, el.kind === "run_segment" ? { ...el, size: { shape: "rect" as const, width: 100, height: 100 }, start: { ...el.start, x: ductX, y: 20 * FT - 200 }, end: { ...el.end, x: ductX, y: 20 * FT + 200 } } : el]));
+    const model = { ...base, elements };
+    const zero = { toleranceIn: 0, softClearanceIn: 0, structureClearanceIn: 0 } as const;
+    const parked = elements["leaves-1"];
+    if (parked?.kind !== "part") throw new Error("missing leaf");
+    const midpoint = { ...model, elements: { ...elements, "leaves-1": { ...parked, values: { fold_q: 0.5 } } } };
+    expect(evaluateClashReport(midpoint, { ...zero, types: ["hard"] }).by_rule["clash-hard"]).toBe(1);
+    expect(evaluateClashReport(model, { ...zero, types: ["motion"] }).by_rule["clash-motion"]).toBe(1);
+  });
+
   it("a check around an obstacle never reads clear for a travel that can't be vouched for, whatever the filters (Astra r3 new 9)", () => {
     // 360 q (1 - q) in one step: both tested states are flat, half way the pivot is at 90° and the leaves cross a duct 1000 mm
     // off. The tested box never reaches the duct.
@@ -158,6 +236,8 @@ describe("checks: motion", () => {
     model = { ...model, elements: Object.fromEntries(Object.entries(model.elements).map(([id, el]) => [id, el.kind === "run_segment" ? { ...el, start: { ...el.start, y: 20 * FT + 1000 }, end: { ...el.end, y: 20 * FT + 1000 } } : el])) };
     const touched = evaluateClashReport(model, { types: ["motion"], scope: "touched", detail: "summary" }, duct);
     expect(touched.not_checked?.some((n) => n.rule === "clash-motion-untested" && n.elements?.includes("leaves-1"))).toBe(true);
+    const all = evaluateClashReport(model, { types: ["motion"], minSeverity: "error" });
+    expect(all.not_checked).toContainEqual(expect.objectContaining({ elements: expect.arrayContaining(["leaves-1", duct[0]]) }));
     // An error-only report keeps it too: what wasn't checked isn't a finding a severity filter drops.
     const errors = evaluateClashReport(model, { types: ["motion"], scope: "touched", minSeverity: "error", detail: "summary" }, duct);
     expect(errors.total).toBe(0);
@@ -183,7 +263,8 @@ describe("checks: motion", () => {
     })) } };
     const list = evaluateClashes(leavesAndDuct(slide), { minSeverity: "error", types: ["motion"] });
     expect(list).toHaveLength(0);
-    expect(JSON.parse(JSON.stringify(list))).toMatchObject({ detail: "full", findings: [], not_checked: [expect.objectContaining({ elements: ["leaves-1"] })] });
+    expect(JSON.parse(JSON.stringify(list))).toMatchObject({ detail: "full", findings: [], not_checked: expect.arrayContaining([expect.objectContaining({ elements: ["leaves-1"] })]) });
+    expect(JSON.parse(JSON.stringify(list.slice().map((f) => f.rule)))).toMatchObject({ total: 0, findings: [], not_checked: list.not_checked });
   });
 
   it("reports disabled motion coverage even when transformed findings are empty", () => {

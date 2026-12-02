@@ -59,7 +59,9 @@ export interface FindingMotion {
   readonly clashes: readonly MotionInterval[];
   /** The stretches over which they are closer than the clearance (or touch) without clashing. */
   readonly near: readonly MotionInterval[];
-  /** The body of the part that goes deepest (or, with no clash, comes nearest). */
+  /** The placed part whose travel this is: of two moving parts in each other's way, the one said to move. */
+  readonly moverElementId: string;
+  /** The body of that part that goes deepest (or, with no clash, comes nearest). */
   readonly bodyId: string;
   /** A self-clash: the part's other body. */
   readonly otherBodyId?: string;

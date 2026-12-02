@@ -10,12 +10,16 @@
  * permissions and caps and the sandbox's deny-all network.
  */
 import * as kit from "@permitzip/bim-script";
+import { loadManifoldEngine, MeshCache } from "@permitzip/bim-geometry";
+import { setPartMeshProvider } from "@permitzip/bim-kernel";
 import { stripTypeScriptTypes } from "node:module";
 import { getHeapStatistics } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { NEVER_FINISHED_WORDS, UNAWAITED_WORDS, type ChildLine } from "./protocol";
 
 const KIT_MODULE = "@permitzip/bim-script";
+/** Supplied by the bundle build. No file reads or network access in the worker. */
+declare const MUTINY_SCRIPT_MANIFOLD_WASM: string;
 
 function say(line: ChildLine): void {
   process.stdout.write(`${JSON.stringify(line)}\n`);
@@ -64,6 +68,9 @@ async function runOnce(raw: string): Promise<ChildLine> {
   if (!isDefinition(definition)) throw new Error("The script's default export isn't defineScript(...).");
   // A part script makes no edits, so no add-on decides it; every other kind's edits are decided under the model's add-ons.
   if (!addOns && definition.manifest.kind !== "part") throw new Error("The run request doesn't say which add-ons the model uses, so the script's edits can't be decided as the model server would. The host sending it needs the current MutinyBIM version.");
+  if (definition.manifest.kind !== "part" && typeof MUTINY_SCRIPT_MANIFOLD_WASM !== "undefined") {
+    setPartMeshProvider(new MeshCache(await loadManifoldEngine(Buffer.from(MUTINY_SCRIPT_MANIFOLD_WASM, "base64"))));
+  }
   const given = typeof values === "object" && values !== null ? (values as Record<string, string | number | boolean>) : {};
   const resolved = kit.resolveValues(definition.manifest, given);
   const output = await kit.runScript(definition, { slice: parsedSlice.data as kit.ModelSlice, values: resolved, scriptHash, ...(packs ? { packs } : {}) });

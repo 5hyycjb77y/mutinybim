@@ -1,4 +1,4 @@
-import { LintEngine, readLintConfig, withPlacedParts, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { ALL_RULES, inspectLintRules, LintEngine, readLintConfig, withPlacedParts, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import { elementValues, type ModelState } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
@@ -139,8 +139,17 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
 }
 
 function coveredFindings(all: readonly Finding[], shown: readonly Finding[], notChecked: readonly ClashNotChecked[], options: RawClashReportOptions): ClashFindings {
-  const list = Object.assign([...shown], { not_checked: notChecked });
-  Object.defineProperty(list, "toJSON", { value: () => formatReport(all, notChecked, { ...options, detail: "full" }, list.length) });
+  return withCoverage(shown, notChecked, () => formatReport(all, notChecked, { ...options, detail: "full" }, shown.length));
+}
+
+function withCoverage<T>(items: readonly T[], notChecked: readonly ClashNotChecked[], serialize?: () => unknown) {
+  const list = Object.assign([...items], { not_checked: notChecked });
+  Object.defineProperties(list, {
+    toJSON: { value: serialize ?? (() => ({ total: list.length, findings: [...list], not_checked: notChecked })) },
+    map: { value: <U>(callback: (value: T, index: number, array: T[]) => U, thisArg?: unknown) =>
+      withCoverage(Array.prototype.map.call(list, callback, thisArg) as U[], notChecked) },
+    slice: { value: (start?: number, end?: number) => withCoverage(Array.prototype.slice.call(list, start, end) as T[], notChecked) },
+  });
   return list;
 }
 
@@ -158,12 +167,6 @@ function runClashes(model: ModelState, options: RawClashReportOptions, touchedId
   // A clash type left out isn't run at all, not run and dropped: a part's travel is stepped only when motion is asked for.
   const rules = allowedRules(options.types);
   const notChecked: ClashNotChecked[] = [];
-  const coverageRule = "clash-motion-untested";
-  if ((!rules || rules.has(coverageRule)) && options.skipRules?.includes(coverageRule)) {
-    notChecked.push({ rule: coverageRule, reason: "Motion coverage reporting was disabled by skipRules." });
-  }
-  if (scope === "touched" && (!ids || ids.length === 0)) return { findings: [], notChecked };
-
   const notAsked = rules ? Object.values(RULES_FOR_TYPE).flatMap((list) => list.filter((r) => !rules.has(r))) : [];
   const disabled = [...(options.skipRules ?? []), ...notAsked];
   const config = readLintConfig({
@@ -174,11 +177,23 @@ function runClashes(model: ModelState, options: RawClashReportOptions, touchedId
     ...(options.structureClearanceIn !== undefined ? { structure_clearance_in: options.structureClearanceIn } : {}),
     ...(disabled.length > 0 ? { disabled_rules: disabled } : {}),
   });
+  for (const rule of inspectLintRules(ALL_RULES, config)) {
+    if (rule.pack !== "motion" || rule.enabled || (rules && !rules.has(rule.id))) continue;
+    const reason = options.skipRules?.includes(rule.id) ? "This motion rule was disabled by skipRules." : `The ${config.ruleset} ruleset does not include this motion rule.`;
+    notChecked.push({ rule: rule.id, reason });
+  }
+  if (scope === "touched" && (!ids || ids.length === 0)) return { findings: [], notChecked };
+
+  const levelQuery = options.level?.trim().toLowerCase();
+  const level = levelQuery ? elementValues(model.elements).find(
+    (el) => el.kind === "level" && (el.id.toLowerCase() === levelQuery || el.name.toLowerCase() === levelQuery),
+  ) : undefined;
+  const wantedLevel = level?.kind === "level" ? level.name : levelQuery;
   const engine = new LintEngine();
   engine.build(model);
   const raw = engine.check({
     config,
-    ...(options.level ? { level: options.level } : {}),
+    ...(wantedLevel ? { level: wantedLevel } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
   });
   for (const a of engine.availability(config)) {
@@ -188,17 +203,8 @@ function runClashes(model: ModelState, options: RawClashReportOptions, touchedId
   const minRank = options.minSeverity ? SEVERITY_RANK[options.minSeverity] : 2;
   // A part type has no body of its own: its findings name the parts placed from it, as the engine's scope does.
   const idSet = ids && ids.length > 0 ? new Set(withPlacedParts(ids, model)) : null;
-  let wantedLevel: string | null = null;
-  if (options.level) {
-    const q = options.level.trim().toLowerCase();
-    const matched = elementValues(model.elements).find(
-      (el) => el.kind === "level" && (el.id.toLowerCase() === q || el.name.toLowerCase() === q),
-    );
-    wantedLevel = matched?.kind === "level" ? matched.name.toLowerCase() : q;
-  }
   const inScope = (f: Finding): boolean => {
     if (rules && !rules.has(f.rule)) return false;
-    if (wantedLevel !== null && (f.at.level ?? "").toLowerCase() !== wantedLevel) return false;
     return !(scope === "touched" && idSet && !f.elementIds.some((id) => idSet.has(id)));
   };
   const findings = raw.filter((f) => inScope(f) && SEVERITY_RANK[f.severity] <= minRank);

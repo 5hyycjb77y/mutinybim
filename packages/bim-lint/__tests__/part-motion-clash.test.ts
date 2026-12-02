@@ -13,7 +13,7 @@ import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePol
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintDeadline, LintEngine, lintEdit, measurePair, type Finding, type RuleDef } from "../src";
 import { p3 } from "../src/geometry/convex";
-import { config, engineFor, FT, IN, Model, SUPPLY } from "./fixtures";
+import { config, engineFor, FT, IN, Model, ROOF_ELEVATION, SUPPLY } from "./fixtures";
 
 let provider: MeshCache;
 beforeAll(async () => {
@@ -87,7 +87,7 @@ describe("part-motion-clash", () => {
     expect(of(report, "clash-motion-untested")[0]?.message).toMatch(/first leaf.*second leaf/i);
   });
 
-  it("names every unresolved self-pair when three bodies cross between samples", () => {
+  it.each([false, true, "mixed"] as const)("names every unresolved self-pair when three bodies cross between samples (duplicate names: %s)", (duplicateNames) => {
     const def = exampleFoldingLeaves();
     if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
     const third = def.model.features.find((f) => f.id === "first_leaf")!;
@@ -95,7 +95,8 @@ describe("part-motion-clash", () => {
       positions: def.positions?.map((p) => p.sweep ? { ...p, sweep: { ...p.sweep, steps: 1 } } : p),
       model: { ...def.model, closures: [],
         features: [...def.model.features.filter((f) => f.id !== "track_rail"), { ...third, id: "third_leaf", name: "Third leaf" }],
-        bodies: [...def.model.bodies, { id: "third", name: "Third leaf", features: ["third_leaf"] }],
+        bodies: [...def.model.bodies, { id: "third", name: "Third leaf", features: ["third_leaf"] }].map((b) =>
+          duplicateNames === true || (duplicateNames === "mixed" && b.id !== "third") ? { ...b, name: "Leaf" } : b),
         joints: [["first", "6000 * fold_q"], ["second", "600"], ["third", "6000 - 6000 * fold_q"]].map(([child, formula]) =>
           ({ kind: "prismatic", id: `${child}_slide`, name: child!, parent: "ground", child: child!, axis: { at: { x: 0, y: 0, z: 0 }, along: "x" }, value: { formula: formula! } })),
       },
@@ -103,7 +104,8 @@ describe("part-motion-clash", () => {
     const findings = check(withLeaves(0, null, slides).head);
     expect(of(findings, "clash-motion-self")).toEqual([]);
     const coverage = of(findings, "clash-motion-untested").map((f) => f.message).join(" ");
-    for (const pair of ["First leaf and Second leaf", "First leaf and Third leaf", "Second leaf and Third leaf"]) expect(coverage).toContain(pair);
+    const names = duplicateNames ? ["Leaf (first)", "Leaf (second)", duplicateNames === true ? "Leaf (third)" : "Third leaf"] : ["First leaf", "Second leaf", "Third leaf"];
+    for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) expect(coverage).toContain(`${names[a!]} and ${names[b!]}`);
   });
 
   it("flat, nothing touches the leaves; one check still finds the duct in the way of the fold, and over what stretch", () => {
@@ -189,8 +191,8 @@ describe("part-motion-clash", () => {
     const findings = check(withLeaves(0, 600, handled).head);
     expect(of(findings, "clash-motion")).toEqual([]);
     expect(of(findings, "clash-motion-self")).toEqual([]);
-    const [said, ...rest] = of(findings, "clash-motion-untested");
-    expect(rest).toEqual([]);
+    const [said, pair] = of(findings, "clash-motion-untested");
+    expect(pair?.elementIds).toEqual(["leaves-1", "sa-s1"]);
     expect(said).toMatchObject({ severity: "warning", elementIds: ["leaves-1"] });
     expect(said?.message).toMatch(/^FP-1's folding travel can't be checked for clashes: .*"Handle".*isn't loaded here/);
   });
@@ -618,6 +620,68 @@ describe("part-motion-clash", () => {
     expect(motion).toHaveLength(1);
     expect(motion[0]?.elementIds).toContain("leaves-1");
     expect(motion[0]?.elementIds.some((id) => added.includes(id))).toBe(true);
+  });
+
+  it("two moving parts in each other's way are one finding, the worse of the two readings, whichever is asked first", () => {
+    // A (1200 leaves) folds toward B and goes deep into it where B stands; B (900 leaves, turned to face A) folds
+    // toward A and stops 14 mm short of it. Read from A the pair is a clash, from B a near miss: the clash speaks.
+    const def = exampleFoldingLeaves();
+    const narrow: PartTypeDefinition = { ...def, typeName: "900 x 2100", typeValues: { ...def.typeValues, leaf_width: 900 } };
+    const pair = (idA: string, idB: string): Finding[] => {
+      const m = new Model();
+      withUpgradePolicy(reads, () => {
+        m.ok({ type: "place_part", partId: idA, typeId: "folding-leaves", partType: def, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FP-A", values: { fold_q: 0 } });
+        m.ok({ type: "place_part", partId: idB, typeId: "folding-leaves-900", partType: narrow, levelId: "lvl-1", position: { x: 20 * FT + 2400, y: 20 * FT + 955 }, rotationDeg: 180, mark: "FP-B", values: { fold_q: 0 } });
+      });
+      return check(m.head).filter((f) => f.rule === "clash-motion" || f.rule === "clash-motion-near");
+    };
+    const first = pair("leaves-a", "leaves-b");
+    expect(first.map((f) => f.rule)).toEqual(["clash-motion"]);
+    expect(first[0]?.elementIds).toEqual(["leaves-a", "leaves-b"]);
+    expect(first[0]?.message).toMatch(/^FP-A's (First|Second) leaf passes [\d.]+ in\. into FP-B in its folding travel/);
+    // The ids the other way round, so B is asked first: the same reading, the same words, the same numbers.
+    const second = pair("leaves-z", "leaves-b");
+    expect(second.map((f) => f.rule)).toEqual(["clash-motion"]);
+    expect(second[0]?.message).toBe(first[0]?.message);
+    // The numbers name the part that moved, so a script can put that one at `depthAt`; the rest is the same.
+    expect(first[0]?.motion?.moverElementId).toBe("leaves-a");
+    expect(second[0]?.motion?.moverElementId).toBe("leaves-z");
+    expect(second[0]?.motion).toEqual({ ...first[0]?.motion, moverElementId: "leaves-z" });
+  });
+
+  it("names perpendicular movers that cross only while both are in motion, on either level", () => {
+    const leaves = exampleFoldingLeaves();
+    if (!leaves.model || !isPartModel3(leaves.model)) throw new Error("schema 3");
+    const model = leaves.model;
+    const slide = (along: "x" | "y"): PartTypeDefinition => ({ ...leaves,
+      typeValues: { ...leaves.typeValues, leaf_width: 100 },
+      model: { ...model, closures: [], bodies: [model.bodies[0]!], features: model.features.filter((f) => f.id === "first_leaf"),
+        joints: [{ kind: "prismatic", id: "slide", name: "Slide", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along }, value: { formula: "2000 * fold_q" } }] },
+    });
+    const at = (q: number, bX = 0) => {
+      const m = new Model();
+      withUpgradePolicy(reads, () => {
+        m.ok({ type: "place_part", partId: "slider-a", typeId: "slide-x", partType: slide("x"), levelId: "lvl-1", position: { x: -1000, y: 0 }, mark: "Slide A", values: { fold_q: q } });
+        m.ok({ type: "place_part", partId: "slider-b", typeId: "slide-y", partType: slide("y"), levelId: "lvl-roof", offsetMm: -ROOF_ELEVATION, position: { x: bX, y: -1000 }, mark: "Slide B", values: { fold_q: q } });
+      });
+      return m.head;
+    };
+    const cfg = config({ ruleset: "coordination", scope_radius_ft: 1 });
+    expect(of(check(at(0.5)), "clash-hard")).toHaveLength(1);
+    const engine = engineFor(at(0));
+    for (const ids of [undefined, ["slider-a"], ["slider-b"]]) {
+      const findings = engine.check({ config: cfg, ids });
+      expect(of(findings, "clash-motion")).toHaveLength(0);
+      expect(of(findings, "clash-motion-untested")).toEqual([expect.objectContaining({
+        elementIds: ["slider-a", "slider-b"], message: expect.stringMatching(/Slide A.*Slide B.*simultaneous travel/),
+      })]);
+    }
+    expect(of(check(at(0, 3000)), "clash-motion-untested")).toEqual([]);
+    for (const ids of [undefined, ["slider-b"]]) {
+      expect(of(engine.check({ config: cfg, ids, level: "ROOF" }), "clash-motion-untested")).toEqual([
+        expect.objectContaining({ elementIds: ["slider-a", "slider-b"] }),
+      ]);
+    }
   });
 
   it("clash-motion-self still runs when pairsFrom excludes the part, and multi-sweep doesn't double-count the same body pair", () => {

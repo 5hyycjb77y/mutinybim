@@ -1,7 +1,8 @@
-import { elementsOfKind, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, distance, growAabb, hullConvex, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
+import { elementsOfKind, float32Ulp, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
+import { aabbOfPoints, distance, growAabb, hullConvex, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
 import { levelElevation, partPointsInModel } from "../../shapes";
+import { UniformGrid } from "../../spatial/grid";
 import type { FindingMotion, MotionInterval } from "../../types";
 import { clip, feet, fineInches, inches } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -39,8 +40,10 @@ import { boxGap, clashReachMm, obstaclesFor, otherName } from "./coordination";
  * transformed box is further than the clearance. What an obstacle is, and its
  * clearance, are the clash rules' own (`obstaclesFor`), so a state tested
  * here reads as clash-hard and clash-soft read the part put there. Other
- * moving parts are tested as currently posed (static obstacles), not
- * swept-against-swept.
+ * moving parts are tested as currently posed. A pair of moving parts is
+ * read from both sides and the worse reading is the one measured finding
+ * (`againstOthers`). Overlapping travel reach also gets a coverage finding
+ * for simultaneous travel, since the measurements hold one part still.
  *
  * A part's travel reaches further than where it stands, so the two pair
  * rules say how far (`reach`): a check around something else (ids, or the
@@ -109,6 +112,8 @@ interface RestBody {
   readonly restConvexes: readonly Convex[];
   readonly stationary: boolean;
   readonly firstTransform: RigidMat4;
+  /** Maximum displacement from storing a local posed vertex in Float32. */
+  readonly roundoff: number;
 }
 
 const cache = new WeakMap<RuleContext, Map<string, SweepRun[]>>();
@@ -188,12 +193,20 @@ function boxOfRigid(m: RigidMat4, b: Aabb): Aabb {
 }
 
 /** A rest-frame convex piece moved by a proper rigid transform: points shift and turn, unit normals and crease edges only turn (no hull rebuild). */
-function moveConvex(m: RigidMat4, c: Convex): Convex {
+function moveConvex(m: RigidMat4, c: Convex, local: RigidMat4, world: RigidMat4): Convex {
   const m0 = m[0], m1 = m[1], m2 = m[2];
   const m4 = m[4], m5 = m[5], m6 = m[6];
   const m8 = m[8], m9 = m[9], m10 = m[10];
   const m12 = m[12], m13 = m[13], m14 = m[14];
-  const points = c.points.map((p) => p3(m0 * p.x + m4 * p.y + m8 * p.z + m12, m1 * p.x + m5 * p.y + m9 * p.z + m13, m2 * p.x + m6 * p.y + m10 * p.z + m14));
+  // Match standing geometry: pose into Float32 in part coordinates, then place in model doubles.
+  const points = sameMat4(local, IDENTITY_MAT4)
+    ? c.points.map((p) => p3(m0 * p.x + m4 * p.y + m8 * p.z + m12, m1 * p.x + m5 * p.y + m9 * p.z + m13, m2 * p.x + m6 * p.y + m10 * p.z + m14))
+    : c.points.map((p) => {
+        const x = Math.fround(local[0] * p.x + local[4] * p.y + local[8] * p.z + local[12]);
+        const y = Math.fround(local[1] * p.x + local[5] * p.y + local[9] * p.z + local[13]);
+        const z = Math.fround(local[2] * p.x + local[6] * p.y + local[10] * p.z + local[14]);
+        return p3(world[0] * x + world[4] * y + world[8] * z + world[12], world[1] * x + world[5] * y + world[9] * z + world[13], world[2] * x + world[6] * y + world[10] * z + world[14]);
+      });
   const normals = c.normals.map((v) => p3(m0 * v.x + m4 * v.y + m8 * v.z, m1 * v.x + m5 * v.y + m9 * v.z, m2 * v.x + m6 * v.y + m10 * v.z));
   const edges = c.edges.map((v) => p3(m0 * v.x + m4 * v.y + m8 * v.z, m1 * v.x + m5 * v.y + m9 * v.z, m2 * v.x + m6 * v.y + m10 * v.z));
   return { points, normals, edges };
@@ -251,6 +264,34 @@ function travelReach(ctx: RuleContext, el: BimElement): Aabb | null {
   return out;
 }
 
+const travelIndexes = new WeakMap<RuleContext, { grid: UniformGrid; ids: string[] }>();
+
+function overlappingTravels(ctx: RuleContext, el: BimElement): string[] {
+  const reach = travelReach(ctx, el);
+  if (!reach) return [];
+  let index = travelIndexes.get(ctx);
+  if (!index) {
+    index = { grid: new UniformGrid(), ids: [] };
+    index.grid.beginBulk();
+    for (const part of elementsOfKind(ctx.model.elements, "part")) {
+      const box = travelReach(ctx, part);
+      if (!box) continue;
+      index.grid.insert(index.ids.length, box);
+      index.ids.push(part.id);
+    }
+    index.grid.endBulk();
+    travelIndexes.set(ctx, index);
+  }
+  const { grid, ids } = index;
+  return grid.query(reach).flatMap((slot) => {
+    const other = ids[slot];
+    if (!other || other === el.id) return [];
+    if (ctx.changed.size > 0 && !ctx.changed.has(el.id) && !ctx.changed.has(other)) return [];
+    if (ctx.pairsFrom && !ctx.pairsFrom.has(el.id) && !ctx.pairsFrom.has(other)) return [];
+    return [other];
+  });
+}
+
 /** Every sweep of the part's type, run once per element per check. */
 function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
   let byEl = cache.get(ctx);
@@ -271,6 +312,9 @@ function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
   for (const position of def.positions ?? []) {
     if (position.role !== "travel" || !position.sweep) continue;
     const name = position.name.toLowerCase();
+    const hidden = def.model && isPartModel3(def.model) && def.model.features.some((f) =>
+      "operation" in f && f.operation === "join" && "visibility" in f && f.visibility && !f.visibility.includes("medium"));
+    if (hidden) why.push({ why: `${name} has solid features hidden at medium detail, so their travel wasn't checked` });
     for (const other of ctx.unavailableBodies()) {
       if (!other.elementId || other.elementId === el.id || ctx.joined(el.id, other.elementId)) continue;
       if (ctx.pairsFrom && !ctx.pairsFrom.has(el.id) && !ctx.pairsFrom.has(other.elementId)) continue;
@@ -290,8 +334,19 @@ function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
         const risk = sampled ? "may clash with" : "may cross the clearance to";
         why.push({ why: `${name} ${risk} ${otherName(ctx, t.other)} between tested states; give the sweep more steps`, other: t.other, refine: true });
       }
+      const seenNames = new Set<string>();
+      const repeatedNames = new Set<string>();
+      for (const name of run.bodyNames.values()) {
+        if (seenNames.has(name)) repeatedNames.add(name);
+        seenNames.add(name);
+      }
       for (const t of run.self) {
-        if (t.uncertainGap && t.bodies) why.push({ why: `${name} may bring its ${run.bodyNames.get(t.bodies[0])} and ${run.bodyNames.get(t.bodies[1])} through each other between tested states; give the sweep more steps`, refine: true });
+        if (!t.uncertainGap || !t.bodies) continue;
+        const pair = t.bodies.map((id) => {
+          const bodyName = run.bodyNames.get(id) ?? id;
+          return repeatedNames.has(bodyName) ? `${bodyName} (${id})` : bodyName;
+        }).join(" and ");
+        why.push({ why: `${name} may bring its ${pair} through each other between tested states; give the sweep more steps`, refine: true });
       }
     }
   }
@@ -299,10 +354,11 @@ function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
   // of them with a body in the travel's reach gets its own untested pair, so a filter by element keeps it.
   const own = why.find((u) => !u.other && !u.refine);
   const reach = own ? travelReach(ctx, el) : null;
-  if (own && reach && !ctx.changed.has(el.id)) {
-    for (const id of ctx.changed) {
-      const other = ctx.body(id);
-      if (other && aabbOverlap(other.box, reach) && !why.some((u) => u.other === other)) why.push({ why: `${own.why}, so ${otherName(ctx, other)} isn't shown clear of it`, other, ownFault: true });
+  if (own && reach && body) {
+    const covered = new Set(why.flatMap((u) => u.other ? [u.other.key] : []));
+    for (const { other } of obstaclesFor(ctx, el, body, reach)) {
+      if (ctx.pairsFrom && !ctx.pairsFrom.has(el.id) && (!other.elementId || !ctx.pairsFrom.has(other.elementId))) continue;
+      if (!covered.has(other.key)) why.push({ why: `${own.why}, so ${otherName(ctx, other)} isn't shown clear of it`, other, ownFault: true });
     }
   }
   if (why.length > 0) {
@@ -322,7 +378,7 @@ function unbuilt(def: PartTypeDefinition, part: PartInstance, sweep: Sweep): str
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   }
-  return "it has no solid that can be built here";
+  return "it has no solid that can be built at medium detail";
 }
 
 type LocalBox = { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
@@ -356,8 +412,8 @@ function hingeClear(def: PartTypeDefinition, values: PartInstance["values"], sta
   return true;
 }
 
-/** The sweep's states and what each body passes; why it can't be tested when it can't; null when the part has no solid to test. */
-function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition, body: BodyRecord, positionId: string, positionName: string, sweep: Sweep): SweepRun | string | null {
+/** The sweep's states and what each body passes, or why it can't be tested. */
+function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition, body: BodyRecord, positionId: string, positionName: string, sweep: Sweep): SweepRun | string {
   // Resolve at "medium" detail to match `partBodyPieces(..., "medium")` so feature visibility can't disagree between bounds and solids.
   // A sweep the part can't make gives nothing to test: the commands that write a part's values refuse one, so here it is
   // a part stored before them or a body this host hasn't loaded, and it is said, never read as clear.
@@ -369,7 +425,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   }
-  if (rest.length === 0) return null;
+  if (rest.length === 0) return "it has no solid represented at medium detail";
   const elements = ctx.model.elements;
   const n = swept.states.length;
   const worldOfPart = partWorldMatrix(elements, part);
@@ -389,8 +445,16 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
         break;
       }
     }
-    return { id: b.id, name: b.name, restBox, restConvexes, stationary, firstTransform };
+    const local = swept.bounds.byBody[b.id];
+    const restMagnitude = Math.max(Math.abs(restBox.min.x), Math.abs(restBox.min.y), Math.abs(restBox.min.z), Math.abs(restBox.max.x), Math.abs(restBox.max.y), Math.abs(restBox.max.z));
+    const roundoff = local && Number.isFinite(restMagnitude) && !(stationary && sameMat4(firstTransform, IDENTITY_MAT4))
+      ? Math.hypot(...local.min.map((lo, i) => float32Ulp(Math.max(Math.abs(lo), Math.abs(local.max[i]!))) / 2)) + Math.sqrt(3) * float32Ulp(restMagnitude) / 2 : 0;
+    return { id: b.id, name: b.name, restBox, restConvexes, stationary, firstTransform, roundoff };
   });
+  const missedByBody = Object.fromEntries(restBodies.map((b) => {
+    const travel = swept.bounds.missedByBody[b.id] ?? 0;
+    return [b.id, travel > 0 ? travel + 2 * b.roundoff : 0];
+  }));
 
   // Per-body transform index lookup: map each body id to its slot in `state.bodies` (order is fixed across states).
   const bodySlotInState = restBodies.map((b) => swept.states[0]?.bodies.findIndex((x) => x.id === b.id) ?? -1);
@@ -404,7 +468,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
   // Precompute each body's swept world AABB across all states (grown by its sampling bound) for per-body culling.
   const bodySweptBoxes: Aabb[] = restBodies.map((rb, bi) => {
     if (rb.restBox.min.x > rb.restBox.max.x) return EMPTY_AABB;
-    if (rb.stationary && !swept.bounds.missedByBody[rb.id]) return boxOfRigid(mulRigid(worldOfPart, rb.firstTransform), rb.restBox);
+    if (rb.stationary && !swept.bounds.missedByBody[rb.id]) return growAabb(boxOfRigid(mulRigid(worldOfPart, rb.firstTransform), rb.restBox), rb.roundoff);
     let u = EMPTY_AABB;
     for (let s = 0; s < n; s++) {
       const state = swept.states[s];
@@ -412,8 +476,8 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
       const b = boxOfRigid(mulRigid(worldOfPart, bodyTransformAt(state, bi, rb)), rb.restBox);
       u = u === EMPTY_AABB ? b : unionAabb(u, b);
     }
-    const missed = swept.bounds.missedByBody[rb.id] ?? 0;
-    return missed > 0 ? growAabb(u, missed) : u;
+    const missed = missedByBody[rb.id] ?? 0;
+    return growAabb(u, missed + rb.roundoff);
   });
 
   // Use the represented geometry to find obstacles at sampled poses, including when rounding widens it.
@@ -454,12 +518,13 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
   const fixedPosed = restBodies.map((rb) => {
     if (!rb.stationary) return null;
     const world = mulRigid(worldOfPart, rb.firstTransform);
-    const fixedBox = boxOfRigid(world, rb.restBox);
+    const fixedBox = growAabb(boxOfRigid(world, rb.restBox), rb.roundoff);
     let pieces: Convex[] | null = null;
     return {
       id: rb.id,
       box: fixedBox,
-      pieces: (): Convex[] => (pieces ??= rb.restConvexes.map((c) => moveConvex(world, c))),
+      roundoff: rb.roundoff,
+      pieces: (): Convex[] => (pieces ??= rb.restConvexes.map((c) => moveConvex(world, c, rb.firstTransform, worldOfPart))),
     };
   });
 
@@ -506,12 +571,13 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
         }
         const rb = restBodies[bi];
         if (!rb) continue;
-        const world = mulRigid(worldOfPart, bodyTransformAt(state, bi, rb));
+        const local = bodyTransformAt(state, bi, rb);
+        const world = mulRigid(worldOfPart, local);
         let pieces: Convex[] | null = null;
         posed[bi] = {
           id: rb.id,
-          box: boxOfRigid(world, rb.restBox),
-          pieces: (): Convex[] => (pieces ??= rb.restConvexes.map((c) => moveConvex(world, c))),
+          box: growAabb(boxOfRigid(world, rb.restBox), rb.roundoff),
+          pieces: (): Convex[] => (pieces ??= rb.restConvexes.map((c) => moveConvex(world, c, local, worldOfPart))),
         };
       }
       for (const track of tracks) {
@@ -522,7 +588,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
           if (!b) continue;
           // Boxes farther apart than the clearance can't hold solids closer than it (overlapping boxes have gap 0 and must still be tested when clearance is 0).
           const bg = boxGap(b.box, other.box);
-          const missed = swept.bounds.missedByBody[b.id] ?? 0;
+          const missed = missedByBody[b.id] ?? 0;
           const required = track.clearanceMm + missed;
           if (bg > 0 && bg >= required) continue;
           // An obstacle whose pieces can't be read here (a body file not loaded) costs that pair, not the check.
@@ -558,7 +624,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
         const b = posed[bi];
         if (!a || !b) continue;
         const gap = boxGap(a.box, b.box);
-        const relative = (swept.bounds.missedByBody[a.id] ?? 0) + (swept.bounds.missedByBody[b.id] ?? 0);
+        const relative = (missedByBody[a.id] ?? 0) + (missedByBody[b.id] ?? 0);
         if (relative > 0 && gap <= relative && !swept.uncertified) track.uncertainGap = true;
         if (gap > 0) continue;
         const m = measurePair(a.pieces(), b.pieces(), 0, true);
@@ -578,7 +644,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
     const bb = swept.bounds.byBody[b.id];
     if (track.signed.some((v) => v !== null && v > selfTolerance) ||
         (ab && bb && boxesClearAtTolerance(ab, bb, selfTolerance)) ||
-        hingeClear(def, part.values, swept.states, a, b, selfTolerance)) track.uncertainGap = false;
+        hingeClear(def, part.values, swept.states, a, b, selfTolerance - a.roundoff - b.roundoff)) track.uncertainGap = false;
   }
 
   return {
@@ -586,7 +652,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
     positionName,
     sweep,
     states: swept.states,
-    missedByBody: swept.bounds.missedByBody,
+    missedByBody,
     bodyIds: restBodies.map((b) => b.id),
     bodyNames: new Map(restBodies.map((b) => [b.id, b.name])),
     box,
@@ -646,7 +712,8 @@ function say(run: SweepRun, def: PartTypeDefinition, values: Readonly<Record<str
 }
 
 interface Measured {
-  readonly motion: FindingMotion;
+  /** The numbers, but for the part said to move (`emit` names it). */
+  readonly motion: Omit<FindingMotion, "moverElementId">;
   readonly bodyName: string;
   readonly otherBodyName?: string;
   readonly spans: string;
@@ -740,7 +807,7 @@ function emit(ctx: RuleContext, rule: string, severity: "error" | "warning", el:
     at: { level: ctx.levelNameOf(el), x_ft: feet(c.x), y_ft: feet(c.y), z_ft: feet(c.z) },
     message: clip(message),
     fix: { tool: "bim_move_elements", hint: clip(hint, 120) },
-    motion: m.motion,
+    motion: { ...m.motion, moverElementId: el.id },
   });
 }
 
@@ -750,53 +817,89 @@ function nearScore(m: Measured): number {
   return m.motion.gapMm === null ? 0 : -m.motion.gapMm;
 }
 
-/** A part's travel against everything else: across all travel sweeps, the worst sweep for each other body speaks (clash beats near, one finding per pair). */
-function againstOthers(ctx: RuleContext, el: BimElement, wantClash: boolean): void {
-  const found = partOf(ctx, el);
-  if (!found) return;
-  const tol = ctx.config.tolerance_in * MM_PER_IN;
-  const a = ctx.name(el.id);
+/** What a part's travel does to one other body: the worst of its sweeps against it. */
+interface BestForOther {
+  readonly other: BodyRecord;
+  readonly run: SweepRun;
+  readonly track: Track;
+  readonly m: Measured;
+  readonly clash: boolean;
+}
 
-  interface BestForOther {
-    readonly other: BodyRecord;
-    readonly run: SweepRun;
-    readonly track: Track;
-    readonly m: Measured;
-    readonly clash: boolean;
+/** Whether `a` is the worse of two readings of one pair: a clash beats a near miss, then the deeper clash or the closer approach. Null: level. */
+function worse(a: BestForOther, b: BestForOther): boolean | null {
+  if (a.clash !== b.clash) return a.clash;
+  const sa = a.clash ? a.m.motion.depthMm : nearScore(a.m);
+  const sb = b.clash ? b.m.motion.depthMm : nearScore(b.m);
+  return sa === sb ? null : sa > sb;
+}
+
+const bests = new WeakMap<RuleContext, Map<string, ReadonlyMap<string, BestForOther>>>();
+
+/** A part's travel against everything else, by the other body's key: across all its travel sweeps, the worst for each. */
+function bestOf(ctx: RuleContext, el: BimElement): ReadonlyMap<string, BestForOther> {
+  let byEl = bests.get(ctx);
+  if (!byEl) {
+    byEl = new Map();
+    bests.set(ctx, byEl);
   }
-  const bestByOther = new Map<string, BestForOther>();
+  const known = byEl.get(el.id);
+  if (known) return known;
+  const out = new Map<string, BestForOther>();
+  byEl.set(el.id, out);
+  const found = partOf(ctx, el);
+  if (!found) return out;
   for (const run of sweepsOf(ctx, el)) {
     for (const track of run.tracks) {
       if (!track.other || track.failed) continue;
       const m = measured(ctx, run, found.def, found.part.values, track);
       if (!m) continue;
-      const clash = m.motion.clashes.length > 0;
-      const prev = bestByOther.get(track.other.key);
-      if (!prev) {
-        bestByOther.set(track.other.key, { other: track.other, run, track, m, clash });
-        continue;
-      }
-      if (clash && !prev.clash) {
-        bestByOther.set(track.other.key, { other: track.other, run, track, m, clash });
-      } else if (clash && prev.clash && m.motion.depthMm > prev.m.motion.depthMm) {
-        bestByOther.set(track.other.key, { other: track.other, run, track, m, clash });
-      } else if (!clash && !prev.clash && nearScore(m) > nearScore(prev.m)) {
-        bestByOther.set(track.other.key, { other: track.other, run, track, m, clash });
-      }
+      const next: BestForOther = { other: track.other, run, track, m, clash: m.motion.clashes.length > 0 };
+      const prev = out.get(track.other.key);
+      // Level between two sweeps: the first in the type's order keeps it.
+      if (!prev || worse(next, prev) === true) out.set(track.other.key, next);
     }
   }
+  return out;
+}
 
-  for (const { other, run, track, m, clash } of bestByOther.values()) {
+/**
+ * One finding per pair, whichever part is asked. Each moving part is swept
+ * against the other standing where it is, so a pair of two moving parts has
+ * two readings, one from each side, and a finding names its elements, not
+ * a side. The worse reading speaks for the pair (a clash beats a near miss,
+ * then the deeper clash or the closer approach); level, the part whose id
+ * sorts first is the one said to move. Both parts reach the same answer, so
+ * the pair never reads as a clash from one and a near miss from the other,
+ * and what is emitted doesn't depend on which was asked first.
+ */
+function againstOthers(ctx: RuleContext, el: BimElement, wantClash: boolean): void {
+  const tol = ctx.config.tolerance_in * MM_PER_IN;
+  const own = ctx.body(el.id);
+  for (const mine of bestOf(ctx, el).values()) {
+    let mover = el;
+    let best = mine;
+    const otherEl = mine.other.elementId !== null ? ctx.model.elements[mine.other.elementId] : undefined;
+    const back = otherEl && own ? bestOf(ctx, otherEl).get(own.key) : undefined;
+    if (otherEl && back) {
+      const w = worse(back, mine);
+      if (w === true || (w === null && otherEl.id < el.id)) {
+        mover = otherEl;
+        best = back;
+      }
+    }
+    const { other, run, track, m, clash } = best;
     if (clash !== wantClash) continue;
+    const a = ctx.name(mover.id);
     const b = otherName(ctx, other);
     if (wantClash) {
-      emit(ctx, "clash-motion", "error", el, run, other, m, `${a}'s ${m.bodyName} passes ${fineInches(m.motion.depthMm)} into ${b} in its ${run.positionName.toLowerCase()}, ${m.spans}`, `move ${b} or ${a} clear of the travel by at least ${fineInches(m.motion.depthMm + tol, true)}`);
+      emit(ctx, "clash-motion", "error", mover, run, other, m, `${a}'s ${m.bodyName} passes ${fineInches(m.motion.depthMm)} into ${b} in its ${run.positionName.toLowerCase()}, ${m.spans}`, `move ${b} or ${a} clear of the travel by at least ${fineInches(m.motion.depthMm + tol, true)}`);
     } else {
       const touching = m.motion.depthMm > 0 || m.motion.gapMm === null || m.motion.gapMm === 0;
       const gap = touching ? 0 : (m.motion.gapMm ?? 0);
       const how = touching ? `touches ${b}` : `comes within ${fineInches(gap)} of ${b}`;
       const room = touching ? track.clearanceMm + m.motion.depthMm : track.clearanceMm - gap;
-      emit(ctx, "clash-motion-near", "warning", el, run, other, m, `${a}'s ${m.bodyName} ${how} in its ${run.positionName.toLowerCase()}${m.nearestAt ? `, at ${m.nearestAt}` : ""} (clearance ${inches(track.clearanceMm)})`, `give ${a}'s travel ${fineInches(room, true)} more room`);
+      emit(ctx, "clash-motion-near", "warning", mover, run, other, m, `${a}'s ${m.bodyName} ${how} in its ${run.positionName.toLowerCase()}${m.nearestAt ? `, at ${m.nearestAt}` : ""} (clearance ${inches(track.clearanceMm)})`, `give ${a}'s travel ${fineInches(room, true)} more room`);
     }
   }
 }
@@ -825,6 +928,17 @@ function againstItself(ctx: RuleContext, el: BimElement): void {
 /** What couldn't be checked of a part's travel: its own travels in one finding, each obstacle it couldn't read in one for that pair. */
 function untestedOf(ctx: RuleContext, el: BimElement): void {
   if (!partOf(ctx, el)) return;
+  const a = ctx.name(el.id);
+  const own = ctx.body(el.id);
+  const c = own ? { x: (own.box.min.x + own.box.max.x) / 2, y: (own.box.min.y + own.box.max.y) / 2, z: (own.box.min.z + own.box.max.z) / 2 } : el.kind === "part" ? { ...el.position, z: levelElevation(ctx.model.elements, el.levelId) + el.offsetMm } : { x: 0, y: 0, z: 0 };
+  const at = { level: ctx.levelNameOf(el), x_ft: feet(c.x), y_ft: feet(c.y), z_ft: feet(c.z) };
+  for (const other of overlappingTravels(ctx, el)) {
+    const ids = [el.id, other].sort();
+    const names = ids.map((id) => ctx.name(id)).join(" and ");
+    ctx.emit({ rule: "clash-motion-untested", severity: "warning", elementIds: ids, at,
+      message: `${names} have overlapping swept reach; their simultaneous travel was not checked`,
+      fix: { tool: "bim_move_elements", hint: "Separate the two swept spaces or check their travel together." } });
+  }
   // An edited obstacle of unknown extent can be in any travel, even when the edit's scope is just its anchor.
   const missing = ctx.body(el.id)?.unavailable;
   if (missing && ctx.changed.has(el.id)) {
@@ -839,10 +953,6 @@ function untestedOf(ctx: RuleContext, el: BimElement): void {
   sweepsOf(ctx, el);
   const all = untested.get(ctx)?.get(el.id) ?? [];
   if (all.length === 0) return;
-  const a = ctx.name(el.id);
-  const own = ctx.body(el.id);
-  const c = own ? { x: (own.box.min.x + own.box.max.x) / 2, y: (own.box.min.y + own.box.max.y) / 2, z: (own.box.min.z + own.box.max.z) / 2 } : { x: el.kind === "part" ? el.position.x : 0, y: el.kind === "part" ? el.position.y : 0, z: 0 };
-  const at = { level: ctx.levelNameOf(el), x_ft: feet(c.x), y_ft: feet(c.y), z_ft: feet(c.z) };
   const mine = all.filter((u) => !u.other);
   const refineSweep = { tool: "bim_check_part_definition", hint: clip(`give ${a} more steps in its travel and check again`, 120) };
   if (mine[0]) {

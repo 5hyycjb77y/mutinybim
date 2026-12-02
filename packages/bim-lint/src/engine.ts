@@ -327,15 +327,20 @@ export class LintEngine {
   check(opts: LintRunOptions & { readonly level?: string; readonly ids?: readonly string[] }): Finding[] {
     const model = this.current;
     if (!model) throw new Error("The lint engine has not read a model yet");
+    let findings: Finding[];
     if (opts.ids && opts.ids.length > 0) {
       const ids = withPlacedParts(opts.ids, model);
       const boxes = this.boxesIn(model, ids);
-      return this.run({ ...this.scopeFor(ids, boxes, [], opts.config.scope_radius_ft * MM_PER_FT), changed: ids }, opts);
+      findings = this.run({ ...this.scopeFor(ids, boxes, [], opts.config.scope_radius_ft * MM_PER_FT), changed: ids }, opts);
+    } else {
+      findings = this.run({ box: null, documents: [], changed: [], all: true }, opts);
     }
-    const all = this.run({ box: null, documents: [], changed: [], all: true }, opts);
-    if (!opts.level) return all;
+    if (!opts.level) return findings;
     const want = opts.level.toLowerCase();
-    return all.filter((f) => f.at.level.toLowerCase() === want);
+    return findings.filter((f) => f.at.level.toLowerCase() === want || (f.rule.startsWith("clash-motion") && f.elementIds.some((id) => {
+      const el = model.elements[id];
+      return el && this.levelNameOf(model, el).toLowerCase() === want;
+    })));
   }
 
   /** Which rules this configuration runs, and which can't run on this model yet (and why). */
