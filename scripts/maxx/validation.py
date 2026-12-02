@@ -4,6 +4,7 @@ import math
 import sqlite3
 
 from engine import series, write_json
+from events import AREA
 from thermal import BAY, OUT, RUN
 
 
@@ -55,10 +56,17 @@ def validate():
                                 gasSpanKWh=abs(a["incrementalGasKWhPerCall"] - b["incrementalGasKWhPerCall"]),
                                 recoverySpanMin=abs(a["recoveryMin"] - b["recoveryMin"])))
     metrics = ("tph", "minimumC", "recoveryMin", "incrementalGasKWhPerCall", "peakDoorKgS", "severe")
+    convergence = []
+    for tph in (60, 20, 6):
+        row = case(tph=tph)
+        with sqlite3.connect(RUN / "runs" / row["id"] / "eplusout.sql") as db:
+            fractions = series(db, "Door event", "Schedule Value", 3)
+        area_seconds = sum(value for _, value in fractions) * (3600 / tph) * AREA
+        convergence.append({**{key: row[key] for key in metrics}, "solverAreaSeconds": area_seconds})
     data = {
         "airflow": formula,
         "ranking": sorted(sensitivity, key=lambda row: -row["minTemperatureSpanK"]),
-        "convergence": [{key: row[key] for key in metrics} for row in (case(tph=n) for n in (60, 20, 6))],
+        "convergence": convergence,
     }
     write_json(OUT / "validation.json", data)
     return data

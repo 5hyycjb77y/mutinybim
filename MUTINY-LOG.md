@@ -24,3 +24,5 @@
 **Ran · P4** — The airflow-network actuator reproduced the integrated opening area for each mechanism. EnergyPlus disables simple infiltration throughout the model when the multizone network is active. The network uses its own exterior cracks for the bay. Its paired closed run isolates call energy, while the support wing's background infiltration differs from the simple model. This is a model-comparison limitation.
 
 **Ran · P5** — The solver integrates the scheduled area, yet a 10-minute zone step spreads a short door passage across the reporting interval. The bifold single-call minimum moved from −21.0 °C at one minute to −10.2 °C at ten minutes. Kept area-time constant and published all three time grids. This is a numerical and model-form limitation; the exported geometry did not change.
+
+**Ran · P5 schedule control** — Enabled EnergyPlus's native `Schedule Value` output and checked its integral against the commanded clear area-time in every simple-model scenario and sensitivity run. The uncovered single bifold call delivered 3,471.85 m²·s on all three convergence grids. The temperature spread therefore persisted with equal delivered area-time.

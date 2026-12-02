@@ -146,20 +146,13 @@ function sanitizeEpName(raw: string): string {
 
 function makeUniqueName(preferred: string, used: Set<string>): string {
   const base = sanitizeEpName(preferred);
-  if (!used.has(base.toUpperCase())) {
-    used.add(base.toUpperCase());
-    return base;
+  let candidate = base;
+  for (let suffix = 2; used.has(candidate.toUpperCase()); suffix++) {
+    const ending = `_${suffix}`;
+    candidate = base.slice(0, 100 - ending.length) + ending;
   }
-  for (let i = 2; i < 10_000; i++) {
-    const candidate = `${base}_${i}`;
-    if (!used.has(candidate.toUpperCase())) {
-      used.add(candidate.toUpperCase());
-      return candidate;
-    }
-  }
-  const fallback = `${base}_${used.size}`;
-  used.add(fallback.toUpperCase());
-  return fallback;
+  used.add(candidate.toUpperCase());
+  return candidate;
 }
 
 /**

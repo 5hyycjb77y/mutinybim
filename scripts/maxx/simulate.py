@@ -58,6 +58,11 @@ def simulate(case):
         mau=vals("MAU Coil","Heating Coil NaturalGas Energy")
         flow=vals(BAY,"Zone Ventilation Mass Flow Rate")
         site_wind=vals(BAY,"Zone Outdoor Air Wind Speed")
+        fraction=vals("Door event","Schedule Value")
+        opening_area=d["ZoneVentilation:WindandStackOpenArea"]["Active front door"]["opening_area"]
+        measured_area_seconds=sum(fraction)*opening_area*3600/tph
+        if abs(measured_area_seconds-event["openAreaSeconds"])>0.01:
+            raise ValueError(f"{name} solver door area-time {measured_area_seconds} differs from {event['openAreaSeconds']}")
     total=sum(gas)+sum(mau)
     case_out=RUN/"traces";case_out.mkdir(exist_ok=True)
     with trace_writer(case_out/(name+".csv.gz")) as f:

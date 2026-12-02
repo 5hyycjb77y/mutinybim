@@ -60,7 +60,7 @@
 
 ## P4 · Calls and recovery
 
-**Design** — Each departure and return cycles one front door and holds it fully open for 90 seconds, plus travel in each direction. The return starts 20 min after departure. Repeated departures start 40 min apart. Twelve calls span 7 h 20 min between first and last departures. Each case starts its calls after 30 hours of standby. Only the active front door moves.
+**Design** — Each departure and return cycles one front door and holds it fully open for 90 seconds, plus travel in each direction. The return starts 20 min after departure. Repeated departures start 40 min apart. Twelve calls span 7 h 20 min between first and last departures. Each case starts its calls after 30 hours of standby. Only the active front door moves. The simple model uses a fixed wind-effectiveness coefficient of 0.30. The pressure network calculates exterior pressures from wind direction and building exposure.
 
 **Ran** — For 35.03 kW (1.2×), the table gives minimum bay °C, minutes from final closure to first reaching 14 °C, and incremental gas kWh per call. Each 72-hour result subtracts a capacity-matched closed-door run and divides by the number of calls. Fuel includes the bay heater and make-up coil. Fan electricity is excluded.
 
@@ -93,7 +93,7 @@
 
 ## P5 · What the checks establish
 
-**Ran** — For one uncovered bifold call at 1.2×, the zone step changed both the recorded minimum and the recovery. The opening retained its integrated area at every grid.
+**Ran** — For one uncovered bifold call at 1.2×, the zone step changed both the recorded minimum and the recovery. The solver's own reported schedule integrated to 3,471.85 m²·s at each grid.
 
 | Zone step | Minimum °C | Recovery min | Gas kWh/call |
 | --- | --- | --- | --- |

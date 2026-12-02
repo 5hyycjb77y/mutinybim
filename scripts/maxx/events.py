@@ -32,6 +32,8 @@ def schedule(doc,kind,scenario,curtain,curves,cd):
                 data.extend([{"field":f"Until: {i//60:02d}:{i%60:02d}"},{"field":v}])
     data.extend([{"field":"Through: 12/31"},{"field":"For: AllDays"},{"field":"Until: 24:00"},{"field":0}])
     put(doc,"Schedule:Compact","Door event",schedule_type_limits_name="Fraction",data=data)
+    put(doc,"Output:Variable","Measured door schedule",key_value="Door event",
+        variable_name="Schedule Value",reporting_frequency="Timestep")
     put(doc,"ZoneVentilation:WindandStackOpenArea","Active front door",zone_or_space_name=BAY,
         opening_area=AREA*(0.5 if curtain else 1),opening_area_fraction_schedule_name="Door event",
         opening_effectiveness=0.30,effective_angle=165,height_difference=4.267/2,
