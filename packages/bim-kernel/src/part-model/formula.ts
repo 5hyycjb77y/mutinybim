@@ -13,9 +13,16 @@
  * without changing a result. Length literals already read through bim-units.
  *
  * `asin`, `acos`, `atan` and `atan2(y, x)` answer in degrees, so a linkage's
- * closed form (the angle a link takes to reach a point) is a formula too.
+ * closed form (the angle a link takes to reach a point) is a formula too. A
+ * peer from before them can't evaluate such a formula, so a part type that
+ * stores one is gated (`PARTS_FORMULA_INVERSE_TRIG_FEATURE`).
  */
 import { convert } from "@permitzip/bim-units";
+
+/** Protocol feature: the peer evaluates `asin`, `acos`, `atan` and `atan2` in part formulas. A part type that stores one needs it. */
+export const PARTS_FORMULA_INVERSE_TRIG_FEATURE = "parts:formula_inverse_trig_1";
+
+const INVERSE_TRIG: ReadonlySet<string> = new Set(["asin", "acos", "atan", "atan2"]);
 
 export type FormulaNode =
   | { readonly kind: "num"; readonly value: number }
@@ -228,6 +235,29 @@ export function parseFormula(src: string): FormulaNode {
   if (parsed.size > 5000) parsed.clear();
   parsed.set(src, node);
   return node;
+}
+
+/** Whether a formula calls `asin`, `acos`, `atan` or `atan2`. One that doesn't parse calls nothing (it is refused where it is read). */
+export function usesInverseTrig(src: string): boolean {
+  let node: FormulaNode;
+  try {
+    node = parseFormula(src);
+  } catch {
+    return false;
+  }
+  const calls = (n: FormulaNode): boolean => {
+    switch (n.kind) {
+      case "unary":
+        return calls(n.arg);
+      case "binary":
+        return calls(n.left) || calls(n.right);
+      case "call":
+        return INVERSE_TRIG.has(n.fn) || n.args.some(calls);
+      default:
+        return false;
+    }
+  };
+  return calls(node);
 }
 
 /** The parameter names a formula reads. */
