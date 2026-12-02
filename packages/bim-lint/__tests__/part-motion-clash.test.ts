@@ -1,0 +1,499 @@
+/**
+ * @jest-environment node
+ *
+ * Motion in the coordination check: a part that moves is stepped through its
+ * travel in one check, and each thing in its way is one finding with the
+ * stretch of the travel it clashes over, the body, the depth and a bound on
+ * what the sampling could miss. Fails before the motion pack: a check saw
+ * the part only where it stood.
+ */
+import { MeshCache } from "@permitzip/bim-geometry";
+import { ImportedBodyStore, setImportedBodySource } from "@permitzip/bim-kernel";
+import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
+import { boxConvex, fineInches, LintEngine, measurePair, type Finding } from "../src";
+import { p3 } from "../src/geometry/convex";
+import { config, engineFor, FT, IN, Model, SUPPLY } from "./fixtures";
+
+let provider: MeshCache;
+beforeAll(async () => {
+  provider = new MeshCache(await nodeManifoldEngine());
+  setPartMeshProvider(provider);
+});
+afterAll(() => setPartMeshProvider(null));
+
+const small = { shape: "rect", width: 6 * IN, height: 4 * IN } as const;
+const reads = (): boolean => true;
+
+/** The leaves at (20 ft, 20 ft), folded by `fold_q`, with a duct `ductOffMm` to the side they fold toward, 3 ft up. */
+function withLeaves(foldQ: number, ductOffMm: number | null = 600, def: PartTypeDefinition = exampleFoldingLeaves()): Model {
+  const m = new Model();
+  withUpgradePolicy(reads, () => m.ok({ type: "place_part", partId: "leaves-1", typeId: "folding-leaves", partType: def, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FP-1", values: { fold_q: foldQ } }));
+  if (ductOffMm !== null) m.duct("sa", SUPPLY, [[20 - 1, 20 + ductOffMm / FT], [20 + 9, 20 + ductOffMm / FT]], 3, small, "lvl-1");
+  return m;
+}
+
+function check(model: ModelState, ruleset: "coordination" | "default" | "issue" = "coordination"): Finding[] {
+  return engineFor(model).check({ config: config({ ruleset }) });
+}
+
+const of = (findings: readonly Finding[], rule: string): Finding[] => findings.filter((f) => f.rule === rule);
+
+describe("part-motion-clash", () => {
+  it.each([[2000, 1, 600, 0.3], [2000, 1, 78, 0.03], [36000, undefined, 120, 1 / 360]] as const)(
+    "qualifies a duct crossed between samples of a %i mm slide (%s steps, duct at %i mm)",
+    (length, steps, offset, parked) => {
+      const def = exampleFoldingLeaves();
+      if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+      const slide: PartTypeDefinition = { ...def,
+        positions: def.positions?.map((p) => p.sweep ? { ...p, sweep: { ...p.sweep, steps } } : p),
+        model: { ...def.model, closures: [], bodies: [def.model.bodies[0]!], features: def.model.features.filter((f) => f.id === "first_leaf"),
+          joints: [{ kind: "prismatic", id: "slide", name: "Slide", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "y" }, value: { formula: `${length} * fold_q` } }] },
+      };
+      const at = (q: number) => {
+        const m = withLeaves(q, null, slide);
+        m.duct("sa", SUPPLY, [[19, 20 + offset / FT], [29, 20 + offset / FT]], 3, { shape: "rect", width: 2 * IN, height: 2 * IN }, "lvl-1");
+        return check(m.head);
+      };
+      expect(of(at(parked), "clash-hard")).toHaveLength(1);
+      const findings = at(0);
+      if (offset === 78) expect(of(findings, "clash-motion-near")).toHaveLength(1);
+      expect(of(findings, "clash-motion-untested")).toEqual([expect.objectContaining({ elementIds: expect.arrayContaining(["leaves-1", expect.stringContaining("sa")]) })]);
+    },
+  );
+
+  it.each(["fold_q", "abs(fold_q)"])("a Z pivot at 1e20 leaves the touched high duct clear for %s", (driver) => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const turns: PartTypeDefinition = { ...def, model: { ...def.model, closures: [], joints: def.model.joints.map((j) => j.kind !== "revolute" ? j :
+      { ...j, limits: undefined, value: j.id === "pivot" ? { formula: `90 + 90 * ${driver}` } : 0, axis: { ...j.axis, at: { ...j.axis.at, z: 1e20 } } }) } };
+    const m = withLeaves(1 / 360, null, turns);
+    m.duct("sa", SUPPLY, [[19, 20 + 600 / FT], [21, 20 + 600 / FT]], 17000 / FT, small, "lvl-1");
+    const ids = Object.values(m.head.elements).filter((e) => e.kind === "run_segment").map((e) => e.id);
+    const findings = engineFor(m.head).check({ ids, config: config({ ruleset: "coordination" }) });
+    expect(findings.filter((f) => f.elementIds.includes("leaves-1") && f.elementIds.some((id) => ids.some((duct) => duct === id)))).toEqual([]);
+  });
+
+  it("qualifies two bodies that pass through each other between sampled states", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const slides: PartTypeDefinition = { ...def,
+      positions: def.positions?.map((p) => p.sweep ? { ...p, sweep: { ...p.sweep, steps: 1 } } : p),
+      model: { ...def.model, closures: [], features: def.model.features.filter((f) => f.id !== "track_rail"),
+        joints: ["first", "second"].map((child, i) => ({ kind: "prismatic", id: child + "_slide", name: child, parent: "ground", child, axis: { at: { x: 0, y: 0, z: 0 }, along: "x" }, value: { formula: i ? "1800 - 3000 * fold_q" : "3000 * fold_q" } })) },
+    };
+    const report = check(withLeaves(0, null, slides).head);
+    expect(of(report, "clash-motion-self")).toEqual([]);
+    expect(of(report, "clash-motion-untested")[0]?.message).toMatch(/first leaf.*second leaf/i);
+  });
+
+  it("names every unresolved self-pair when three bodies cross between samples", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const third = def.model.features.find((f) => f.id === "first_leaf")!;
+    const slides: PartTypeDefinition = { ...def,
+      positions: def.positions?.map((p) => p.sweep ? { ...p, sweep: { ...p.sweep, steps: 1 } } : p),
+      model: { ...def.model, closures: [],
+        features: [...def.model.features.filter((f) => f.id !== "track_rail"), { ...third, id: "third_leaf", name: "Third leaf" }],
+        bodies: [...def.model.bodies, { id: "third", name: "Third leaf", features: ["third_leaf"] }],
+        joints: [["first", "6000 * fold_q"], ["second", "600"], ["third", "6000 - 6000 * fold_q"]].map(([child, formula]) =>
+          ({ kind: "prismatic", id: `${child}_slide`, name: child!, parent: "ground", child: child!, axis: { at: { x: 0, y: 0, z: 0 }, along: "x" }, value: { formula: formula! } })),
+      },
+    };
+    const findings = check(withLeaves(0, null, slides).head);
+    expect(of(findings, "clash-motion-self")).toEqual([]);
+    const coverage = of(findings, "clash-motion-untested").map((f) => f.message).join(" ");
+    for (const pair of ["First leaf and Second leaf", "First leaf and Third leaf", "Second leaf and Third leaf"]) expect(coverage).toContain(pair);
+  });
+
+  it("flat, nothing touches the leaves; one check still finds the duct in the way of the fold, and over what stretch", () => {
+    const findings = check(withLeaves(0).head);
+    expect(of(findings, "clash-hard")).toEqual([]);
+    const [hit, ...rest] = of(findings, "clash-motion");
+    expect(rest).toEqual([]);
+    if (!hit?.motion) throw new Error("no motion finding");
+    expect(hit.severity).toBe("error");
+    expect(hit.elementIds).toContain("leaves-1");
+    expect(hit.elementIds).toHaveLength(2);
+    expect(hit.message).toMatch(/^FP-1's (First|Second) leaf passes [\d.]+ in\. into .* in its folding travel, from 2\d(\.\d)?° to 90°$/);
+    const m = hit.motion;
+    expect(m).toMatchObject({ position: "travel", param: "fold_q", from: 0, to: 1, states: 181, reportAs: "fold_deg", near: expect.any(Array) });
+    // One stretch: from where a leaf reaches the duct's near side (600 mm out, less half its width) to fully folded.
+    expect(m.clashes).toHaveLength(1);
+    const reach = (Math.asin((600 - 3 * IN) / 1200) * 180) / Math.PI;
+    expect(m.clashes[0]?.reportFrom).toBeGreaterThan(reach - 1);
+    expect(m.clashes[0]?.reportFrom).toBeLessThan(reach + 1.5);
+    expect(m.clashes[0]?.reportTo).toBe(90);
+    expect(m.clashes[0]?.to).toBe(1);
+    expect(["first", "second"]).toContain(m.bodyId);
+    expect(m.depthMm).toBeGreaterThan(25);
+    expect(m.depthAt).not.toBeNull();
+    expect(m.missedMm).toBeGreaterThan(0);
+  });
+
+  it("the one call finds exactly the states that stepping the part and checking each would", () => {
+    const m = of(check(withLeaves(0).head), "clash-motion")[0]?.motion;
+    if (!m) throw new Error("no motion finding");
+    const stepped: number[] = [];
+    for (let k = 0; k <= 180; k += 4) {
+      const at = withLeaves(k / 180).head;
+      if (of(check(at), "clash-hard").some((f) => f.elementIds.includes("leaves-1"))) stepped.push(k);
+    }
+    const first = Math.round((m.clashes[0]?.from ?? -1) * 180);
+    const last = Math.round((m.clashes[0]?.to ?? -1) * 180);
+    // Every stepped state that clashes is inside the stretch, and every one inside it that was stepped clashes.
+    expect(stepped.every((k) => k >= first && k <= last)).toBe(true);
+    for (let k = 0; k <= 180; k += 4) expect(stepped.includes(k)).toBe(k >= first && k <= last);
+    expect(m.clashes[0]?.states).toBe(last - first + 1);
+  });
+
+  it("a duct the leaves pass close to, never into, is a near miss with the gap and where; one out of reach is nothing", () => {
+    // The leaves reach 1200.7 mm from the track at most; a duct whose near side is 1224 mm out is 23 mm clear, inside the 1 in. between services.
+    const near = check(withLeaves(0, 1224 + 3 * IN).head);
+    expect(of(near, "clash-motion")).toEqual([]);
+    const [warn] = of(near, "clash-motion-near");
+    if (!warn?.motion) throw new Error("no near finding");
+    expect(warn.severity).toBe("warning");
+    expect(warn.message).toMatch(/^FP-1's (First|Second) leaf comes within 0\.\d+ in\. of .* in its folding travel, at 8\d(\.\d)?° \(clearance 1 in\.\)$/);
+    expect(warn.motion.clashes).toEqual([]);
+    expect(warn.motion.gapMm).toBeGreaterThan(22);
+    expect(warn.motion.gapMm).toBeLessThan(25);
+    expect(warn.motion.depthMm).toBe(0);
+    expect(warn.motion.gapMm).toBeGreaterThan(0);
+    expect(warn.motion.missedMm).toBeGreaterThan(0);
+    const far = check(withLeaves(0, 2000).head);
+    expect([...of(far, "clash-motion"), ...of(far, "clash-motion-near")]).toEqual([]);
+  });
+
+  it("with no geometry engine the motion rules say they can't check, never that the travel is clear", () => {
+    const model = withLeaves(0).head;
+    setPartMeshProvider(null);
+    try {
+      const engine = engineFor(model);
+      const said = engine.availability(config({ ruleset: "coordination" })).filter((r) => r.rule.startsWith("clash-motion"));
+      expect(said.map((r) => r.rule).sort()).toEqual(["clash-motion", "clash-motion-near", "clash-motion-self", "clash-motion-untested"]);
+      for (const r of said) expect(r).toMatchObject({ available: false, reason: expect.stringMatching(/geometry engine isn't loaded here/) });
+      expect(engine.check({ config: config({ ruleset: "coordination" }) }).filter((f) => f.rule.startsWith("clash-motion"))).toEqual([]);
+    } finally {
+      setPartMeshProvider(provider);
+    }
+    expect(of(check(model), "clash-motion")).toHaveLength(1);
+  });
+
+  it("a part whose travel can't be taken through here says so, never reads as clear", () => {
+    // A handle on the second leaf from a body file this host hasn't loaded: the duct is in the way, and nothing can say so.
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const body = { fileId: "file-1", format: "gltf" as const, contentHash: "sha256:handle", mmPerUnit: 1 };
+    const handled: PartTypeDefinition = { ...def, model: { ...def.model, features: [...def.model.features, { kind: "imported" as const, id: "handle", name: "Handle", operation: "join" as const, body, at: { x: 1500, y: 0, z: 100 } }], bodies: def.model.bodies.map((b) => (b.id === "second" ? { ...b, features: [...b.features, "handle"] } : b)) } };
+    const findings = check(withLeaves(0, 600, handled).head);
+    expect(of(findings, "clash-motion")).toEqual([]);
+    expect(of(findings, "clash-motion-self")).toEqual([]);
+    const [said, ...rest] = of(findings, "clash-motion-untested");
+    expect(rest).toEqual([]);
+    expect(said).toMatchObject({ severity: "warning", elementIds: ["leaves-1"] });
+    expect(said?.message).toMatch(/^FP-1's folding travel can't be checked for clashes: .*"Handle".*isn't loaded here/);
+  });
+
+  it("a travel that can't be checked has its own finding, and never hides a clash another travel measured", () => {
+    // The track dropped 100 mm into the leaves: the folding travel measures a self-clash. A second travel in one step turns
+    // the fold hinge 180° and can't be taken; stored as it is (before the commands checked it), it is said on its own.
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const low: PartTypeDefinition = { ...def, model: { ...def.model, features: def.model.features.map((f) => (f.id === "track_rail" && f.kind === "extrude" ? { ...f, start: -100 } : f)) } };
+    const m = withLeaves(0, null, low);
+    const type = m.head.elements["folding-leaves"];
+    if (type?.kind !== "part_type") throw new Error("no type");
+    m.put({ ...type, definition: { ...type.definition, positions: [...(type.definition.positions ?? []), { id: "snap", name: "Snap travel", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 1, steps: 1 } }] } });
+    const findings = check(m.head);
+    const [self, ...rest] = of(findings, "clash-motion-self");
+    expect(rest).toEqual([]);
+    expect(self).toMatchObject({ severity: "error" });
+    expect(self?.motion?.depthMm).toBeGreaterThan(20);
+    const [untested, ...more] = of(findings, "clash-motion-untested");
+    expect(more).toEqual([]);
+    expect(untested).toMatchObject({ severity: "warning", elementIds: ["leaves-1"] });
+    expect(untested?.message).toMatch(/snap travel can't be checked for clashes: .*turns 180° in one step/);
+  });
+
+  it("a travel whose bound can't be shown is checked at its states and said, never certified between them", () => {
+    // The pivot turns back (360 q (1 - q)): the states are tested, the stretch between them isn't vouched for.
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const back: PartTypeDefinition = { ...def, positions: def.positions?.map((p) => (p.sweep ? { ...p, sweep: { param: "fold_q", from: 0, to: 1 } } : p)), model: { ...def.model, closures: [], joints: def.model.joints.map((j) => (j.kind !== "revolute" ? j : j.id === "pivot" ? { kind: "revolute" as const, id: j.id, name: j.name, parent: j.parent, child: j.child, axis: j.axis, value: { formula: "360 * fold_q * (1 - fold_q)" } } : { ...j, value: 0 })) } };
+    const findings = check(withLeaves(0, 600, back).head);
+    const [hit] = of(findings, "clash-motion");
+    expect(hit?.motion?.missedMm).toBeNull();
+    expect(of(findings, "clash-motion-untested")[0]?.message).toMatch(/^FP-1's folding travel can't be vouched for between its tested states: "Pivot"'s angle/);
+    // The swept clearance it keeps is the tested box, and the clearance check says that too.
+    expect(of(findings, "clearance-intrusion").find((f) => f.severity === "warning" && f.elementIds.length === 1)?.message).toMatch(/^FP-1's folding travel is checked only where its tested states put it: "Pivot"'s angle/);
+  });
+
+  it("a move or room a person is told to give rounds up at the figure shown", () => {
+    expect(fineInches(1.12 * IN, true)).toBe("1.25 in.");
+    expect(fineInches(1.12 * IN)).toBe("1 in.");
+    expect(fineInches(1.25 * IN, true)).toBe("1.25 in.");
+    expect(fineInches(0.912 * IN, true)).toBe("0.92 in.");
+  });
+
+  it("names an unloaded stationary obstacle before spatial filtering and clashes when its tetrahedron loads", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const body = { fileId: "obstacle", format: "gltf" as const, contentHash: "sha256:stationary", mmPerUnit: 1 };
+    const obstacle: PartTypeDefinition = { ...def, positions: [], model: { ...def.model, bodies: [], joints: [], closures: [],
+      features: [{ id: "tetra", name: "Tetrahedron", kind: "imported", operation: "join", body, at: { x: 0, y: 0, z: 100 } }] } };
+    const m = withLeaves(0, null);
+    withUpgradePolicy(reads, () => m.ok({ type: "place_part", partId: "stationary", typeId: "tetra", partType: obstacle, levelId: "lvl-1", position: { x: 20 * FT + 600, y: 20 * FT + 600 }, mark: "T-1" }));
+    const store = new ImportedBodyStore();
+    setImportedBodySource(store);
+    try {
+      const pair = (f: Finding) => f.elementIds.includes("stationary") && f.elementIds.includes("leaves-1");
+      const engine = new LintEngine();
+      const options = { config: config({ ruleset: "coordination" }) };
+      engine.build(m.head);
+      const missing = of(engine.check(options), "clash-motion-untested").find(pair);
+      // A missing file has no extent. Even a check around its distant anchor must name the pair.
+      const station = m.head.elements["stationary"];
+      if (station?.kind !== "part") throw new Error("no obstacle");
+      engine.build({ ...m.head, elements: { ...m.head.elements, stationary: { ...station, position: { x: 100000, y: 100000 } } } });
+      for (const id of ["stationary", "leaves-1"]) expect(of(engine.check({ ...options, ids: [id] }), "clash-motion-untested").some(pair)).toBe(true);
+      store.put(body.contentHash, { fine: { positions: new Float32Array([0,0,0,200,0,0,0,200,0,0,0,200]), indices: new Uint32Array([0,2,1,0,1,3,0,3,2,1,2,3]), triangleCount: 4, bounds: { min: [0,0,0], max: [200,200,200] } } });
+      engine.build(m.head);
+      expect(of(engine.check(options), "clash-motion").find(pair)?.motion?.depthMm).toBeCloseTo(158.68, 2);
+      expect(missing?.message).toMatch(/isn't loaded/);
+    } finally {
+      setImportedBodySource(null);
+    }
+  });
+
+  it("a placed part with nothing it can build here, and an obstacle whose pieces can't be read, are each said, never skipped", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const body = { fileId: "file-1", format: "gltf" as const, contentHash: "sha256:handle", mmPerUnit: 1 };
+    // Leaves drawn only from a body file this host hasn't loaded, and no track.
+    const ghost: PartTypeDefinition = { ...def, model: { ...def.model, features: def.model.features.filter((f) => f.id !== "track_rail").map((f) => (f.id === "first_leaf" || f.id === "second_leaf" ? { kind: "imported" as const, id: f.id, name: f.name, operation: "join" as const, body, at: { x: f.id === "first_leaf" ? 600 : 1800, y: 0, z: 100 } } : f)) } };
+    const only = check(withLeaves(0, 600, ghost).head);
+    expect(of(only, "clash-motion-untested")[0]?.message).toMatch(/^FP-1's folding travel can't be checked for clashes: .*isn't loaded here/);
+    // A good mover beside a second, still pair carrying a handle from that file: the pair it can't read is said, the run goes on.
+    const handled: PartTypeDefinition = { ...def, model: { ...def.model, features: [...def.model.features, { kind: "imported" as const, id: "handle", name: "Handle", operation: "join" as const, body, at: { x: 1500, y: 0, z: 100 } }], bodies: def.model.bodies.map((b) => (b.id === "second" ? { ...b, features: [...b.features, "handle"] } : b)) } };
+    const m = withLeaves(0, null);
+    withUpgradePolicy(reads, () => m.ok({ type: "place_part", partId: "leaves-2", typeId: "handled-leaves", partType: { ...handled, positions: [] }, levelId: "lvl-1", position: { x: 20 * FT + 600, y: 20 * FT + 600 }, mark: "FP-2", values: { fold_q: 0 } }));
+    const findings = check(m.head);
+    const said = of(findings, "clash-motion-untested").find((f) => f.elementIds.includes("leaves-1") && f.elementIds.includes("leaves-2"));
+    expect(said?.message).toMatch(/^FP-1's folding travel can't be checked against FP-2: .*isn't loaded here/);
+  });
+
+  it("a body wholly inside what it passes is in as deep as it must move to clear it, never a touch", () => {
+    // A 10 mm cube in the middle of a 100 mm one shares 10 mm with it on every axis, but must move 55 mm to clear it.
+    const small = boxConvex({ min: p3(-5, -5, -5), max: p3(5, 5, 5) });
+    const big = boxConvex({ min: p3(-50, -50, -50), max: p3(50, 50, 50) });
+    expect(measurePair([small], [big], 0, true)).toEqual({ kind: "overlap", depthMm: 55 });
+    // Overlapping only in part, the two readings agree.
+    const side = boxConvex({ min: p3(45, -5, -5), max: p3(55, 5, 5) });
+    expect(measurePair([side], [big], 0, true)).toEqual(measurePair([side], [big], 0));
+    // A clash check that cuts a solid into pieces keeps the shared length, so a piece reads as deep as the whole.
+    expect(measurePair([small], [big], 0)).toEqual({ kind: "overlap", depthMm: 10 });
+  });
+
+  it("a solid cut into pieces reads as deep as the whole: a body on the seam must clear all of it", () => {
+    // A 900 x 100 x 100 bar as a mesh engine may give it, two pieces meeting at x = 0, and a 10 mm cube on the seam.
+    const small = boxConvex({ min: p3(-5, -5, -5), max: p3(5, 5, 5) });
+    const whole = boxConvex({ min: p3(-450, -50, -50), max: p3(450, 50, 50) });
+    const halves = [boxConvex({ min: p3(-450, -50, -50), max: p3(0, 50, 50) }), boxConvex({ min: p3(0, -50, -50), max: p3(450, 50, 50) })];
+    expect(measurePair([small], [whole], 0, true)).toEqual({ kind: "overlap", depthMm: 55 });
+    expect(measurePair([small], halves, 0, true)).toEqual({ kind: "overlap", depthMm: 55 });
+    // Either way round: the moving body cut in two, the still one whole.
+    expect(measurePair(halves, [small], 0, true)).toEqual({ kind: "overlap", depthMm: 55 });
+    // Off the seam, in one piece only, as before.
+    const inOne = boxConvex({ min: p3(-205, -5, -5), max: p3(-195, 5, 5) });
+    expect(measurePair([inOne], halves, 0, true)).toEqual(measurePair([inOne], [whole], 0, true));
+    // Shared length is untouched: each half shares 5 mm, as before (the standing clash rules read a cut slab by its seam).
+    expect(measurePair([small], halves, 0)).toEqual({ kind: "overlap", depthMm: 5 });
+  });
+
+  it("a body in pieces never reads shallower than the material really overlaps: both cut, or round a corner (Astra r3 new 5)", () => {
+    // Two coincident 20 mm cubes, each cut in two along x: they overlap by 20 mm, past the 1/2 in. tolerance.
+    const halvesOf = (x0: number) => [boxConvex({ min: p3(x0, 0, 0), max: p3(x0 + 10, 20, 20) }), boxConvex({ min: p3(x0 + 10, 0, 0), max: p3(x0 + 20, 20, 20) })];
+    const both = measurePair(halvesOf(0), halvesOf(0), 0, true);
+    expect(both.kind).toBe("overlap");
+    expect(both.kind === "overlap" ? both.depthMm : 0).toBeGreaterThanOrEqual(20);
+    // An L with 200 mm legs as two boxes, and a 10 mm probe across its inside corner: it is out after 1.43 mm, but the
+    // reading may be larger (a separating move for the whole L, accepted as design), never smaller.
+    const ell = [boxConvex({ min: p3(0, 0, 0), max: p3(1000, 200, 100) }), boxConvex({ min: p3(0, 200, 0), max: p3(200, 1000, 100) })];
+    const probe = boxConvex({ min: p3(199, 199, 40), max: p3(209, 209, 60) });
+    const corner = measurePair([probe], ell, 0, true);
+    expect(corner.kind === "overlap" ? corner.depthMm : 0).toBeGreaterThanOrEqual(Math.hypot(1, 1));
+  });
+
+  it("records the conservative depth at a tall L's inside corner", () => {
+    const box = (x: number, y: number, xx: number, yy: number) => boxConvex({ min: p3(x, y, 0), max: p3(xx, yy, 1000) });
+    const legs = [box(0, 0, 1000, 200), box(0, 200, 200, 1000)];
+    expect(measurePair([box(199, 199, 209, 209)], legs, 0, true)).toEqual({ kind: "overlap", depthMm: 209 });
+    expect(measurePair([box(200.01, 200.01, 210.01, 210.01)], legs, 0, true).kind).toBe("gap");
+  });
+
+  it("where the parameter a travel reads as has no value, the driver is said by its own name, never passed off as it", () => {
+    // An angle that exists only past half way: the duct is in the way from about a quarter of the fold.
+    const def = exampleFoldingLeaves();
+    const odd: PartTypeDefinition = {
+      ...def,
+      instanceParams: [...def.instanceParams, { name: "odd_deg", label: "Odd", kind: "angle", formula: "90 * sqrt(fold_q - 0.5)" }],
+      positions: def.positions?.map((p) => (p.sweep ? { ...p, sweep: { ...p.sweep, reportAs: "odd_deg" } } : p)),
+    };
+    const [hit] = of(check(withLeaves(0, 600, odd).head), "clash-motion");
+    const first = hit?.motion?.clashes[0];
+    if (!first) throw new Error("no motion finding");
+    expect(first.from).toBeLessThan(0.5);
+    expect(first).not.toHaveProperty("reportFrom");
+    expect(first.reportTo).toBeCloseTo(90 * Math.sqrt(0.5), 9);
+    expect(hit?.message).toMatch(new RegExp(`, from fold_q ${Math.round(first.from * 1000) / 1000} to 63\\.6°$`));
+  });
+
+  it("runs in a coordination check and an issue check, not in the check after every edit", () => {
+    const model = withLeaves(0).head;
+    expect(of(check(model, "coordination"), "clash-motion")).toHaveLength(1);
+    expect(of(check(model, "issue"), "clash-motion")).toHaveLength(1);
+    expect(check(model, "default").filter((f) => f.rule.startsWith("clash-motion"))).toEqual([]);
+  });
+
+  it("two bodies of the part itself: touching along a hinge is fine, passing through each other is said with both bodies", () => {
+    expect(of(check(withLeaves(0, null).head), "clash-motion-self")).toEqual([]);
+    // The track dropped 100 mm into the leaves' height: both leaves pass through it wherever they are under it.
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const low: PartTypeDefinition = { ...def, model: { ...def.model, features: def.model.features.map((f) => (f.id === "track_rail" && f.kind === "extrude" ? { ...f, start: -100 } : f)) } };
+    const [self, ...rest] = of(check(withLeaves(0, null, low).head), "clash-motion-self");
+    expect(rest).toEqual([]);
+    if (!self?.motion) throw new Error("no self finding");
+    expect(self.elementIds).toEqual(["leaves-1"]);
+    expect(self.message).toMatch(/^FP-1's ground passes [\d.]+ in\. into its own (First|Second) leaf in its folding travel, from 0° to /);
+    expect(self.message).toMatch(/and 1 more pair of its bodies/);
+    expect(self.motion.bodyId).toBe("ground");
+    expect(["first", "second"]).toContain(self.motion.otherBodyId);
+    expect(self.motion.depthMm).toBeGreaterThan(20);
+  });
+
+  it("within-tolerance contact in a near miss reports 'touches' at the contact angle, not 'comes within' at an earlier gap", () => {
+    // Leaves reach ~1200.7 mm in +Y; placing the duct's near face at 1192.7 mm gives ~8 mm overlap (<= 12.7 mm tolerance) at 90°,
+    // preceded by a small positive gap at 81°. The finding must report touching at 90°, not a separated gap at 81°.
+    const base = exampleFoldingLeaves();
+    const coarse: PartTypeDefinition = { ...base, positions: base.positions?.map((p) => (p.sweep ? { ...p, sweep: { ...p.sweep, steps: 20 } } : p)) };
+    const hits = check(withLeaves(0, 1192.7 + 3 * IN, coarse).head);
+    expect(of(hits, "clash-motion")).toEqual([]);
+    const [warn] = of(hits, "clash-motion-near");
+    if (!warn?.motion) throw new Error("no near finding");
+    expect(warn.motion.depthMm).toBeGreaterThan(5);
+    expect(warn.motion.depthAt).toBe(1);
+    expect(warn.message).toMatch(/touches .* in its folding travel, at 90° \(clearance 1 in\.\)$/);
+    // 25.4 mm of clearance and about 8 mm of contact is 1.31 in.: told to the quarter inch, it rounds up, never leaving part of it to find.
+    expect(warn.fix?.hint).toMatch(/1\.5 in\. more room/);
+  });
+
+  it("multiple travel sweeps pick the worst sweep per obstacle and never emit both clash-motion and clash-motion-near for one pair", () => {
+    const base = exampleFoldingLeaves();
+    const withoutTravel = (base.positions ?? []).filter((p) => p.role !== "travel");
+    // Partial near sweep first, full clash sweep second: only clash-motion may fire.
+    const mixed: PartTypeDefinition = {
+      ...base,
+      positions: [
+        ...withoutTravel,
+        { id: "travel_a", name: "Partial fold", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 0.272, steps: 60, reportAs: "fold_deg" } },
+        { id: "travel_b", name: "Full fold", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 1, steps: 180, reportAs: "fold_deg" } },
+      ],
+    };
+    const mixedHits = check(withLeaves(0, 600, mixed).head);
+    expect(of(mixedHits, "clash-motion")).toHaveLength(1);
+    expect(of(mixedHits, "clash-motion")[0]?.motion?.position).toBe("travel_b");
+    expect(of(mixedHits, "clash-motion-near")).toEqual([]);
+
+    // Shallow clash sweep first, deeper clash sweep second: the deeper sweep wins.
+    const twoClashes: PartTypeDefinition = {
+      ...base,
+      positions: [
+        ...withoutTravel,
+        { id: "travel_shallow", name: "Shallow fold", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 0.28, steps: 60, reportAs: "fold_deg" } },
+        { id: "travel_deep", name: "Full fold", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 1, steps: 180, reportAs: "fold_deg" } },
+      ],
+    };
+    const [deepest] = of(check(withLeaves(0, 600, twoClashes).head), "clash-motion");
+    expect(deepest?.motion?.position).toBe("travel_deep");
+    expect(deepest?.motion?.depthMm).toBeGreaterThan(35);
+  });
+
+  it("zero soft and structure clearances still report hard clashes (both clash-motion and clash-hard)", () => {
+    const zeroCfg = config({ ruleset: "coordination", soft_clearance_in: 0, structure_clearance_in: 0 });
+    const motionHits = engineFor(withLeaves(0, 600).head).check({ config: zeroCfg });
+    expect(of(motionHits, "clash-motion")).toHaveLength(1);
+    expect(of(motionHits, "clash-motion-near")).toEqual([]);
+    const hardHits = engineFor(withLeaves(0.5, 600).head).check({ config: zeroCfg });
+    expect(of(hardHits, "clash-hard")).toHaveLength(1);
+  });
+
+  it("mounted and rotated parts match clash-hard at stepped states", () => {
+    for (const mount of ["turned_over", "on_side"] as const) {
+      const m = new Model();
+      withUpgradePolicy(reads, () =>
+        m.ok({
+          type: "place_part",
+          partId: "leaves-1",
+          typeId: "folding-leaves",
+          partType: exampleFoldingLeaves(),
+          levelId: "lvl-1",
+          position: { x: 20 * FT, y: 20 * FT },
+          rotationDeg: 35,
+          offsetMm: 10 * FT,
+          mount,
+          mark: "FP-M",
+          values: { fold_q: 0 },
+        }),
+      );
+      // Put a duct across the part's swept zone at the mounted elevation.
+      const ductZFt = mount === "turned_over" ? 7 : 12;
+      const ductOffFt = mount === "turned_over" ? -1.5 : 1.5;
+      m.duct("sa", SUPPLY, [[17, 20 + ductOffFt], [23, 20 + ductOffFt]], ductZFt, small, "lvl-1");
+      const motion = of(check(m.head), "clash-motion")[0]?.motion;
+      if (!motion) throw new Error(`expected clash-motion for mount=${mount}`);
+      const midQ = motion.depthAt ?? 0.5;
+      const mAt = new Model();
+      withUpgradePolicy(reads, () =>
+        mAt.ok({
+          type: "place_part",
+          partId: "leaves-1",
+          typeId: "folding-leaves",
+          partType: exampleFoldingLeaves(),
+          levelId: "lvl-1",
+          position: { x: 20 * FT, y: 20 * FT },
+          rotationDeg: 35,
+          offsetMm: 10 * FT,
+          mount,
+          mark: "FP-M",
+          values: { fold_q: midQ },
+        }),
+      );
+      mAt.duct("sa", SUPPLY, [[17, 20 + ductOffFt], [23, 20 + ductOffFt]], ductZFt, small, "lvl-1");
+      expect(of(check(mAt.head), "clash-hard").some((f) => f.elementIds.includes("leaves-1"))).toBe(true);
+    }
+  });
+
+  it("clash-motion-self still runs when pairsFrom excludes the part, and multi-sweep doesn't double-count the same body pair", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const withoutTravel = (def.positions ?? []).filter((p) => p.role !== "travel");
+    const lowTwoSweeps: PartTypeDefinition = {
+      ...def,
+      positions: [
+        ...withoutTravel,
+        { id: "travel_a", name: "First sweep", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 0.5, steps: 30, reportAs: "fold_deg" } },
+        { id: "travel_b", name: "Second sweep", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 1, steps: 60, reportAs: "fold_deg" } },
+      ],
+      model: { ...def.model, features: def.model.features.map((f) => (f.id === "track_rail" && f.kind === "extrude" ? { ...f, start: -100 } : f)) },
+    };
+    const model = withLeaves(0, null, lowTwoSweeps).head;
+    const e = engineFor(model);
+    const hits = e.run({ box: null, documents: [], changed: [], all: true, pairsFrom: ["unrelated-id"] }, { config: config({ ruleset: "coordination" }) });
+    const [self] = of(hits, "clash-motion-self");
+    expect(self).toBeDefined();
+    // Two distinct pairs (ground-first and ground-second) across two sweeps = "and 1 more pair", never "and 3 more pairs".
+    expect(self?.message).toMatch(/and 1 more pair of its bodies/);
+  });
+});
