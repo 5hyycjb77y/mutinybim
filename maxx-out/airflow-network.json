@@ -1,0 +1,44 @@
+[
+  {
+    "door": "bifold",
+    "scenario": "none",
+    "minimumC": 14.999999999999995,
+    "gasKWh": 2820.959937627934,
+    "openingAreaSeconds": 0.0,
+    "peakInflowKgS": 0.0003321435681506091,
+    "warnings": 3,
+    "severe": 0
+  },
+  {
+    "door": "bifold",
+    "scenario": "single",
+    "minimumC": -0.023113411573591033,
+    "gasKWh": 2849.8391758227353,
+    "openingAreaSeconds": 3471.8500877802435,
+    "peakInflowKgS": 11.70220104930867,
+    "warnings": 3,
+    "severe": 0,
+    "incrementalGasKWhPerCall": 28.879238194801474
+  },
+  {
+    "door": "sectional",
+    "scenario": "none",
+    "minimumC": 14.999999999999995,
+    "gasKWh": 2820.959937627934,
+    "openingAreaSeconds": 0.0,
+    "peakInflowKgS": 0.0003321435681506091,
+    "warnings": 3,
+    "severe": 0
+  },
+  {
+    "door": "sectional",
+    "scenario": "single",
+    "minimumC": -2.690365253639242,
+    "gasKWh": 2854.7589118129467,
+    "openingAreaSeconds": 4336.85826497563,
+    "peakInflowKgS": 12.889993550359149,
+    "warnings": 3,
+    "severe": 0,
+    "incrementalGasKWhPerCall": 33.79897418501287
+  }
+]

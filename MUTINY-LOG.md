@@ -20,3 +20,5 @@
 | Ran | A fixture reporting 1000 W sensible cooling yielded 1200 W total without a latent measurement. | Use reported sensible only when latent is absent and record this omission in parser warnings. Heating results in this study use native SQLite. | `preserves a sensible-only cooling report without invented latent energy` |
 
 **Design** — Slab centre uses a fixed 4 °C soil boundary. The 100 mm edge insulation extending 1.2 m is represented by an assumed residual linear transmittance of 0.10 W/(m·K). The negative convective edge load uses the design temperature difference. Its applicability is limited to this constant vortex. The registered insulation's conductivity is a thermal surrogate for rigid below-grade board.
+
+**Ran · P4** — The airflow-network actuator reproduced the integrated opening area for each mechanism. EnergyPlus disables simple infiltration throughout the model when the multizone network is active. The network uses its own exterior cracks for the bay. Its paired closed run isolates call energy, while the support wing's background infiltration differs from the simple model. This is a model-comparison limitation.
