@@ -1,0 +1,33 @@
+diff --git a/package-lock.json b/package-lock.json
+index be7646b..8270883 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -3397,6 +3397,10 @@
+       "resolved": "packages/bim-pack-structural",
+       "link": true
+     },
++    "node_modules/@permitzip/bim-pack-thermal": {
++      "resolved": "packages/bim-pack-thermal",
++      "link": true
++    },
+     "node_modules/@permitzip/bim-pack-tutorial": {
+       "resolved": "packages/bim-pack-tutorial",
+       "link": true
+@@ -15452,6 +15456,17 @@
+         "zod": "^4.0.0"
+       }
+     },
++    "packages/bim-pack-thermal": {
++      "name": "@permitzip/bim-pack-thermal",
++      "version": "0.2.0",
++      "license": "Apache-2.0",
++      "peerDependencies": {
++        "@permitzip/bim-kernel": "*",
++        "@permitzip/bim-pack": "*",
++        "@permitzip/bim-units": "*",
++        "zod": "^4.0.0"
++      }
++    },
+     "packages/bim-pack-tutorial": {
+       "name": "@permitzip/bim-pack-tutorial",
+       "version": "0.1.0",
