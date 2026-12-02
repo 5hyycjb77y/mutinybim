@@ -1,6 +1,6 @@
 import type { Frame, LoftSection, Loop, Mat4Tuple, SolidStep, Vec3Tuple } from "@permitzip/bim-geometry";
 import type { Dim } from "../part-dim";
-import { importedBody } from "./bodies";
+import { effectiveImportedBody } from "./bodies";
 import { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, inFrame, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import type { DetailLevel, PlaneAxis } from "./schema";
 import type { PartFeature2, PartModel2, PartProfile } from "./schema-2";
@@ -22,7 +22,7 @@ const MAX_PATTERN_COUNT = 200;
 export const CHORD_TOLERANCE_MM = 0.5;
 const TOL = 0.5;
 
-type Bounds = { readonly id: string; readonly min: Vec3Tuple; readonly max: Vec3Tuple };
+export type Bounds = { readonly id: string; readonly min: Vec3Tuple; readonly max: Vec3Tuple };
 
 const add = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -42,22 +42,39 @@ function rotate(v: Vec3Tuple, k: Vec3Tuple, rad: number): Vec3Tuple {
   return add(add(scale(v, c), scale(cross(k, v), s)), scale(k, dot(k, v) * (1 - c)));
 }
 
-function mul(a: Mat4Tuple, b: Mat4Tuple): Mat4Tuple {
+export function mul(a: Mat4Tuple, b: Mat4Tuple): Mat4Tuple {
   const out = new Array<number>(16).fill(0);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) out[c * 4 + r] = (out[c * 4 + r] ?? 0) + (a[k * 4 + r] ?? 0) * (b[c * 4 + k] ?? 0);
   return out as unknown as Mat4Tuple;
 }
 
-function apply(m: Mat4Tuple, p: Vec3Tuple): Vec3Tuple {
+export function apply(m: Mat4Tuple, p: Vec3Tuple): Vec3Tuple {
   return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
 }
 
-const translation = (t: Vec3Tuple): Mat4Tuple => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1];
+export const translation = (t: Vec3Tuple): Mat4Tuple => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1];
 
 /** Turn by `deg` about an axis through `center`. */
-function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0, 0]): Mat4Tuple {
+export function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0, 0]): Mat4Tuple {
   const k = unit(axis);
   const rad = (deg * Math.PI) / 180;
+  // Preserve the invariant coordinate exactly. A point anywhere along this axis defines the same turn.
+  for (const i of [0, 1, 2] as const) {
+    const j = (i + 1) % 3;
+    const h = (i + 2) % 3;
+    if (Math.abs(k[i]) !== 1 || k[j] !== 0 || k[h] !== 0) continue;
+    const c = Math.cos(rad);
+    const s = k[i] * Math.sin(rad);
+    const r = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    r[5 * j] = r[5 * h] = c;
+    r[4 * j + h] = s;
+    r[4 * h + j] = -s;
+    const u = center[j]!;
+    const v = center[h]!;
+    r[12 + j] = u - (c * u - s * v);
+    r[12 + h] = v - (s * u + c * v);
+    return r as unknown as Mat4Tuple;
+  }
   const x = rotate([1, 0, 0], k, rad);
   const y = rotate([0, 1, 0], k, rad);
   const z = rotate([0, 0, 1], k, rad);
@@ -65,7 +82,7 @@ function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0, 0]): 
   return mul(translation(center), mul(r, translation(scale(center, -1))));
 }
 
-const AXIS: Readonly<Record<PlaneAxis, Vec3Tuple>> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+export const AXIS: Readonly<Record<PlaneAxis, Vec3Tuple>> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
 function mirrorAcross(axis: PlaneAxis, offset: number): Mat4Tuple {
   const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -75,7 +92,7 @@ function mirrorAcross(axis: PlaneAxis, offset: number): Mat4Tuple {
   return m as unknown as Mat4Tuple;
 }
 
-function boxCorners(b: { min: Vec3Tuple; max: Vec3Tuple }): Vec3Tuple[] {
+export function boxCorners(b: { min: Vec3Tuple; max: Vec3Tuple }): Vec3Tuple[] {
   const out: Vec3Tuple[] = [];
   for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) out.push([x, y, z]);
   return out;
@@ -211,7 +228,26 @@ function moved(f: Frame, by: (v: Vec3Tuple) => Vec3Tuple, origin: Vec3Tuple): Fr
   return { origin, uAxis: by(f.uAxis), vAxis: by(f.vAxis), normal: by(f.normal) };
 }
 
-export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedPartModel {
+/** The parts of a solid-program model its features resolve from (schema 2, and schema 3, which adds bodies and joints over the same features). */
+export type SolidProgramModel = Pick<PartModel2, "referencePlanes" | "sketches" | "profiles" | "features" | "symbols" | "types">;
+
+/** A solid-program model's features, each resolved to its own steps and bounds, in feature order. */
+export interface ResolvedSolidFeatures {
+  readonly sketches: Map<string, ResolvedSketch>;
+  /** Each resolved feature's steps (a repeat feature's are its copies), by feature id. */
+  readonly stepsBy: ReadonlyMap<string, readonly SolidStep[]>;
+  /** Each resolved feature's solid bounds, by feature id. */
+  readonly boundsBy: ReadonlyMap<string, readonly Bounds[]>;
+  /** The resolved features' ids, in the model's order. */
+  readonly order: readonly string[];
+  readonly segments: number;
+  readonly issues: ModelIssue[];
+  readonly notes: string[];
+  readonly unloaded: ModelIssue[];
+}
+
+/** Resolve every feature of a solid-program model to numeric steps, without yet putting them in one program. */
+export function resolveSolidFeatures(model: SolidProgramModel, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedSolidFeatures {
   const detail = options.detail ?? "fine";
   const segments = options.circularSegments ?? DEFAULT_CIRCULAR_SEGMENTS;
   const issues: ModelIssue[] = [];
@@ -402,7 +438,7 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
         const z = safe(f.at.z, `"${f.name}" z`);
         const turn = f.rotationDeg === undefined ? 0 : safe(f.rotationDeg, `"${f.name}" turn`);
         if (x === null || y === null || z === null || turn === null) break;
-        const body = importedBody(f.body, detail) ?? importedBody(f.body, "fine");
+        const body = effectiveImportedBody(f.body, detail);
         if (!body) {
           unloaded.push({ field: f.id, message: `"${f.name}": its body file (${f.body.format}, ${f.body.contentHash.slice(0, 12)}) isn't loaded here, so the part can't be drawn yet` });
           break;
@@ -470,11 +506,11 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
     order.push(f.id);
   }
 
-  // A repeated feature's own steps stay; its copies follow it in the program, in feature order.
-  const steps = order.flatMap((id) => stepsBy.get(id) ?? []);
-  const featureBounds = order.flatMap((id) => boundsBy.get(id) ?? []);
-  const firstShown = steps[0];
-  if (firstShown && firstShown.operation !== "join" && unloaded.length === 0) issues.push({ field: firstShown.id, message: "The first solid feature must add material (join); there is nothing yet to cut or intersect" });
+  return { sketches, stepsBy, boundsBy, order, segments, issues, notes, unloaded };
+}
+
+/** What a solid-program model must have whatever its features made: something solid, symbols on real sketches, sizes named once. */
+export function solidModelIssues(model: SolidProgramModel, sketches: ReadonlyMap<string, ResolvedSketch>, issues: ModelIssue[]): void {
   if (model.features.length > 0 && !model.features.some((f) => f.kind !== "pattern" && f.kind !== "mirror" && f.operation === "join")) issues.push({ field: "features", message: "The model has no solid feature; add one that joins" });
   for (const s of model.symbols) if (s.sketch !== undefined && !sketches.has(s.sketch)) issues.push({ field: s.id, message: `Symbol "${s.name}" draws sketch ${s.sketch}, which doesn't exist or has a problem` });
   const rowNames = new Set<string>();
@@ -482,6 +518,16 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
     if (rowNames.has(row.name)) issues.push({ field: row.name, message: `The types table lists ${row.name} twice` });
     rowNames.add(row.name);
   }
+}
+
+export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedPartModel {
+  const { sketches, stepsBy, boundsBy, order, segments, issues, notes, unloaded } = resolveSolidFeatures(model, num, options);
+  // A repeated feature's own steps stay; its copies follow it in the program, in feature order.
+  const steps = order.flatMap((id) => stepsBy.get(id) ?? []);
+  const featureBounds = order.flatMap((id) => boundsBy.get(id) ?? []);
+  const firstShown = steps[0];
+  if (firstShown && firstShown.operation !== "join" && unloaded.length === 0) issues.push({ field: firstShown.id, message: "The first solid feature must add material (join); there is nothing yet to cut or intersect" });
+  solidModelIssues(model, sketches, issues);
   return { sketches, program: { steps, circularSegments: segments }, featureBounds, issues, notes, unloaded };
 }
 
@@ -490,7 +536,7 @@ function round(v: number): number {
 }
 
 /** Every dimension in a schema 2 model (for finding the parameters it reads). */
-export function modelDims2(model: PartModel2): Dim[] {
+export function modelDims2(model: SolidProgramModel): Dim[] {
   const out: Dim[] = [];
   for (const p of model.referencePlanes) out.push(p.offset);
   for (const s of model.sketches) {

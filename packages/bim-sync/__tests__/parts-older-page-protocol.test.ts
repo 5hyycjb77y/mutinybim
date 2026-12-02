@@ -2,13 +2,14 @@
  * @jest-environment node
  *
  * A page that doesn't read what a stored part type needs
- * (`partTypeProtocolFeatures`: formulas with inverse trigonometry) is told so
+ * (`partTypeProtocolFeatures`: formulas with inverse trigonometry, bodies and
+ * joints) is told so
  * in words, and isn't sent the model as if it could read it: not in the
  * welcome, not in a wider area, not in catch-up. A page that reads it gets
  * the model as stored. Fails before: the hub sent the part type to every
  * page, and an older one took it by type and went live.
  */
-import { DEFAULT_SETTINGS, exampleFloorDrain, planCommit, withUpgradePolicy, type Actor, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, exampleFloorDrain, exampleFoldingLeaves, planCommit, withUpgradePolicy, type Actor, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { BranchService, InMemoryBranchRegistry, storeHistory } from "../src/branches";
 import { DurableLog, GroupCommitMemoryStore, InMemoryCommitStore, Sequencer, SyncClient, SyncHub } from "../src";
 
@@ -112,6 +113,14 @@ describe("a part type an older page can't read", () => {
     expect(old.received.map((m) => m.type)).toEqual(["denied"]);
     expect(old.received[0]?.reason).toMatch(/this version of the app can't read/);
     expect(current.received.find((m) => m.type === "welcome")?.model?.elements["the-type"]).toBeDefined();
+  });
+
+  it("refuses a historical schema 3 record and keeps the readable session", () => historicalRead(exampleFoldingLeaves()));
+  it("a part that moves (bodies and joints) is one too", async () => {
+    const hub = new SyncHub(await Sequencer.start(new InMemoryCommitStore(modelWith(exampleFoldingLeaves(), "older-page-mechanism"))));
+    const old = attach(hub, "old", true);
+    await settle();
+    expect(old.received.map((m) => m.type)).toEqual(["denied"]);
   });
 
   it("catch-up and undo never carry a part type it can't read: a fresh copy when the head is readable, denied when it isn't", async () => {
