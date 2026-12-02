@@ -40,7 +40,7 @@ export type SolveRefusal =
   | { readonly refused: "degenerate"; readonly reason: "point_on_axis" | "line_along_axis" | "line_not_square" | "first_link_no_length" | "second_link_no_length" | "target_on_axis" | "not_finite" };
 
 /** Lengths under this are no length at all (millimetres). */
-const NO_LENGTH_MM = 1e-9;
+export const NO_LENGTH_MM = 1e-9;
 /** A line this far off square to the axis (the sine of the angle: a millimetre in a kilometre) was meant to slant, and a turn can't follow it. Nearer square than this, its part square to the axis is the line. */
 const NOT_SQUARE = 1e-6;
 /** A line this near the axis's own direction has no part square to it. */
@@ -81,6 +81,33 @@ export interface TurnToLineInput {
   /** 1: of the two places the point can meet the line, the one further along the line's direction. -1: the other. */
   readonly branch: SolveBranch;
   readonly toleranceMm: number;
+}
+
+/**
+ * Two in-line links of length L on a fixed track through the first pivot. For
+ * a first-link angle θ in [-90°, 90°], the outward branch puts the trolley at
+ * 2L cos θ. The second link's world angle is -θ, hence its relative turn is
+ * -2θ. Using that turn also avoids the poorly conditioned circle intersection
+ * at 90°. Sign comes from the drawn link and the direction of the track.
+ */
+export function fixedTrackFoldAngle(input: TurnToLineInput, shoulder: Vec3Tuple, angle: number): number | null {
+  if (!(Math.abs(angle) <= 90) || dot(input.axis, input.lineAlong) !== 0) return null;
+  const along = input.lineAlong.findIndex((v) => Math.abs(v) === 1);
+  if (along === -1 || input.lineAlong.some((v, i) => i !== along && v !== 0)) return null;
+  const axial = input.axis.findIndex((v) => v === 1);
+  if (axial === -1) return null;
+  const across = 3 - axial - along;
+  if (shoulder[across] !== input.axisAt[across] || shoulder[across] !== input.point[across] || shoulder[across] !== input.lineAt[across] || input.point[axial] !== input.lineAt[axial]) return null;
+  const first = (input.axisAt[along] ?? 0) - (shoulder[along] ?? 0);
+  const second = (input.point[along] ?? 0) - (input.axisAt[along] ?? 0);
+  if (Math.abs(first) < NO_LENGTH_MM || Math.sign(first) !== input.branch * input.lineAlong[along]! || Math.sign(first) !== Math.sign(second)) return null;
+  const scaleMm = Math.max(1, ...[shoulder, input.axisAt, input.point, input.lineAt].flatMap((p) => p.map(Math.abs)));
+  const unequal = Math.abs(first - second);
+  // Resolve mirrored coordinates such as W-L and W-2L independently. Their
+  // subtraction can differ by rounding even for the same specified length.
+  // With -2θ the residual across the track is (first-second) sin θ.
+  if (unequal > Math.min(4 * Number.EPSILON * scaleMm, 1e-10 * Math.abs(first)) || unequal + 64 * Number.EPSILON * scaleMm >= input.toleranceMm) return null;
+  return -2 * angle;
 }
 
 /**

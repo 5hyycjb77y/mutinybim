@@ -38,6 +38,12 @@ describe("part-mechanism-clash", () => {
     expect(hits.join("\n")).toMatch(/FP-1/);
   });
 
+  it("flat, the duct is still in the way of the fold: the travel's swept space is worked out from the leaves", () => {
+    // No envelope is drawn on the type. Its travel position sweeps fold_q, and the kernel boxes what the leaves pass through.
+    const hits = rulesFired(withLeaves(0).head, []).get("clearance-intrusion") ?? [];
+    expect(hits.join("\n")).toMatch(/into FP-1's folding travel/);
+  });
+
   it("fully folded, the leaves stand at the pivot, across the near end of the duct", () => {
     expect((rulesFired(withLeaves(1).head, []).get("clash-hard") ?? []).length).toBeGreaterThan(0);
   });

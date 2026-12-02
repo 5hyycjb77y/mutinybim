@@ -58,6 +58,10 @@ const FOLDING_DOOR = `    const b = parts.part("Folding door", { type: "900 x 21
       ],
       closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
     });`;
+const FOLDING_POSITIONS = `${FOLDING_DOOR}
+    b.position({ id: "flat", name: "Flat", role: "closed", values: { fold: 0 } });
+    b.position({ id: "folded", name: "Folded", role: "open", values: { fold: 90 } });
+    b.position({ id: "travel", name: "Folding travel", role: "travel", sweep: { param: "fold", from: 0, to: 90 } });`;
 
 
 const EDGE = (x0: number, x1: number) => `[{ x: units.ft(${x0}), y: units.ft(0) }, { x: units.ft(${x1}), y: units.ft(0) }, { x: units.ft(${x1}), y: units.ft(14) }, { x: units.ft(${x0}), y: units.ft(14) }]`;
@@ -336,6 +340,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "mechanism(spec: Mechanism): PartBuilder",
     example: part(`${FOLDING_DOOR}\n    ctx.parts.define("example.folding-door", b.build());`),
     topics: ["folding door", "rigid body", "joint", "closure", "slider", "mechanism"],
+  },
+  {
+    name: "PartBuilder.position",
+    summary: "Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range. Optional envelopes follow the named position. The kernel checks whether the part can reach the named pose and follow the travel.",
+    signature: 'position(spec: Omit<PartPosition, "envelopes"> & { envelopes?: PartPosition["envelopes"] }): PartBuilder',
+    example: part(`${FOLDING_POSITIONS}\n    ctx.parts.define("example.folding-door", b.build());`),
+    topics: ["named position", "folding door", "travel", "sweep", "parked pose"],
   },
   {
     name: "PartBuilder.planSymbol",
@@ -768,6 +779,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "ceilingTileCenter(ctx: ScriptContext, ceilingOrGrid: string | CeilingGridSpec, near: PlanPoint, opts?: { deviceWidth?: Measure; deviceDepth?: Measure }): PlanPoint",
     example: layout(`${WALLS}\n    const grid = { preset: "2x4" as const, origin: { x: units.ft(2), y: units.ft(2) } };\n    const trofferAt = building.ceilingTileCenter(ctx, grid, { x: units.ft(8), y: units.ft(6) });\n    const diffuserAt = building.ceilingTileCenter(ctx, grid, { x: units.ft(14), y: units.ft(6) }, { deviceWidth: units.in(24), deviceDepth: units.in(24) });\n    ctx.report("Tile centers", \`troffer=\${trofferAt.x.value}mm diffuser=\${diffuserAt.x.value}mm\`);`),
     topics: ["ceiling grid", "ceiling tile", "snap to tile", "troffer", "diffuser", "register", "2x4", "2x2", "rcp", "reflected ceiling"],
+  },
+  {
+    name: "equipment.setPosition",
+    summary: "Moves placed parts into the parked position with this id in each part's type. The position's parameter values are applied together. Travel positions describe a range and cannot be parked in.",
+    signature: "setPosition(ctx: ScriptContext, partIds: string | readonly string[], position: string): void",
+    example: layout(`${FOLDING_POSITIONS}\n    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.folding-door", definition: b.build() }] });\n    const door = equipment.place(ctx, { level: "L1", type: "example.folding-door", at: { x: units.mm(0), y: units.mm(0) } });\n    equipment.setPosition(ctx, door.id, "folded");`),
+    topics: ["named position", "parked pose", "folding door", "set_part_position"],
   },
   {
     name: "equipment.place",
