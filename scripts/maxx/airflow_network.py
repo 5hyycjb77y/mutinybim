@@ -3,7 +3,7 @@ import json
 import sqlite3
 from engine import run_case, series, write_json
 from events import schedule
-from thermal import BAY,KEY,OUT,RUN,base,put
+from thermal import BAY,KEY,OUT,RUN,base,box,put
 
 def afn(kind,scenario):
     weather=RUN/"weather";sizing=json.loads((OUT/"sizing.json").read_text())
@@ -24,8 +24,20 @@ def afn(kind,scenario):
         opening_factor_2=1,discharge_coefficient_for_opening_factor_2=.60,width_factor_for_opening_factor_2=1,height_factor_for_opening_factor_2=1,start_height_factor_for_opening_factor_2=0)
     put(d,"AirflowNetwork:MultiZone:Surface","Apron aperture",surface_name=front,leakage_component_name="Moving aperture",ventilation_control_mode="Constant")
     put(d,"AirflowNetwork:MultiZone:Surface:Crack","Background crack",air_mass_flow_coefficient_at_reference_conditions=.04,air_mass_flow_exponent=.65)
-    for idx,opening in enumerate((front,next(k for k in d["FenestrationSurface:Detailed"] if k.endswith("_rear-1")))):
-        surface=d["FenestrationSurface:Detailed"][opening]["building_surface_name"]
+    openings = d["FenestrationSurface:Detailed"]
+    front_wall = openings[front]["building_surface_name"]
+    rear_wall = next((o["building_surface_name"] for name, o in openings.items() if name.endswith("_rear-1")), None)
+    if rear_wall is None:
+        # Station 0's first rear bay wall spans the same x interval as the apron host.
+        front_x, front_y, _ = box(d[KEY][front_wall])
+        exterior_walls = ((name, box(wall)) for name, wall in d[KEY].items()
+                          if wall["zone_name"] == BAY and wall["surface_type"] == "Wall"
+                          and wall["outside_boundary_condition"] == "Outdoors")
+        rear_wall = next((name for name, (x, y, _) in exterior_walls
+                          if x == front_x and y[0] == y[1] and y != front_y), None)
+        if rear_wall is None:
+            raise ValueError("Station 0 has no exterior bay wall opposite the first apron door")
+    for idx,surface in enumerate((front_wall, rear_wall)):
         put(d,"AirflowNetwork:MultiZone:Surface",f"Exterior crack {idx}",surface_name=surface,leakage_component_name="Background crack")
     put(d,"EnergyManagementSystem:Sensor","DoorFraction",output_variable_or_output_meter_index_key_name="Door event",output_variable_or_output_meter_name="Schedule Value")
     put(d,"EnergyManagementSystem:Actuator","Aperture",actuated_component_unique_name=front,
