@@ -8,7 +8,7 @@ import { asElementId, type BimElement, type ElementId, type ModelState } from ".
 import { checkRuleWords } from "./conformance";
 import { requirementById } from "./engine";
 import { nameOf } from "./names";
-import { decisionImpactsFor, STORYBOOK_CHANGE_NOTE_KEY } from "./queries";
+import { decisionImpactsFor, partsOfChangedTypes, STORYBOOK_CHANGE_NOTE_KEY } from "./queries";
 import { determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, rulesWritable } from "./records";
 import { LOCAL_SOURCE_ID, localRuleElementId } from "./sources/local";
 import {
@@ -355,7 +355,8 @@ export interface StrictProvenanceOptions {
 /**
  * Enforces `model.settings.strictProvenance`: refuses edits touching any
  * pre-existing element or system governed by an active un-superseded
- * determination unless the determination was superseded in the same
+ * determination (an edit to a shared part type touches every part of that
+ * type) unless the determination was superseded in the same
  * command/batch or explicitly listed in `overrideDeterminationIds`.
  */
 export function strictProvenanceRefusal(
@@ -364,15 +365,20 @@ export function strictProvenanceRefusal(
   options: StrictProvenanceOptions = {},
 ): ExecuteResult {
   if (!result.ok || beforeModel.settings.strictProvenance !== true) return result;
-  const touched: string[] = [];
+  const touchedSet = new Set<string>();
   const candidateIds = directTouchedIdsOf(result) ?? result.changedIds;
   for (const eid of [...candidateIds, ...result.removedIds]) {
     const prior = beforeModel.elements[eid];
     if (!prior) continue;
     if (prior.kind === "determination" || prior.kind === "rule" || prior.kind === "requirement_state") continue;
-    touched.push(eid);
+    touchedSet.add(eid);
   }
-  if (touched.length === 0) return result;
+  // An edit to a shared part type changes every placed part of that type (#275).
+  for (const partId of partsOfChangedTypes(beforeModel, result.model, [...touchedSet])) {
+    touchedSet.add(partId);
+  }
+  if (touchedSet.size === 0) return result;
+  const touched = [...touchedSet];
 
   const covered = new Set<string>([
     ...(options.overrideDeterminationIds ?? []),
@@ -386,7 +392,9 @@ export function strictProvenanceRefusal(
     }
   }
 
-  const blocking = decisionImpactsFor(beforeModel, touched).filter(
+  // Evaluate all active governing determinations without the default 50-item cap so
+  // advisory change notes cannot crowd out a real lock; the message caps display to 3.
+  const blocking = decisionImpactsFor(beforeModel, touched, { limit: Number.POSITIVE_INFINITY }).filter(
     (impact) => impact.kind === "determination" && impact.key !== STORYBOOK_CHANGE_NOTE_KEY && !covered.has(impact.id),
   );
   if (blocking.length === 0) return result;
