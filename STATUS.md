@@ -1,9 +1,9 @@
 # Status
 
-**Ran · P5 done.** The independent opening airflow calculation matched EnergyPlus within 0.004%.
+**Ran · P6 done.** [Field report](REPORT.md) with the call results, charts and three engine repro requests.
 
-- Ran · A 1-minute step gave −21.0 °C. A 10-minute step gave −10.2 °C for the same call.
-- Ran · Wind, discharge coefficient, then wall U ranked in order of impact on the minimum.
-- Design · Use the call results for comparisons. Field temperature and recovery still need calibration.
+- Ran · 29.19 kW closed-door bay load, within 1.6% of the hand balance.
+- Ran · A bifold call used 28.9–62.6 extra kWh across the two airflow models.
+- Ran · All eight export repros failed on the integration base and passed with the changes.
 
-**Next ·** Write the field report and select the upstream engine requests.
+**Next ·** Hinge wind loads, one-command reproduction and final base-suite comparison.
