@@ -59,7 +59,9 @@ export interface FindingMotion {
   readonly clashes: readonly MotionInterval[];
   /** The stretches over which they are closer than the clearance (or touch) without clashing. */
   readonly near: readonly MotionInterval[];
-  /** The body of the part that goes deepest (or, with no clash, comes nearest). */
+  /** The placed part whose travel this is: of two moving parts in each other's way, the one said to move. */
+  readonly moverElementId: string;
+  /** The body of that part that goes deepest (or, with no clash, comes nearest). */
   readonly bodyId: string;
   /** A self-clash: the part's other body. */
   readonly otherBodyId?: string;
@@ -101,6 +103,8 @@ export interface Finding {
   readonly fix?: { readonly tool: string; readonly hint: string };
   /** A motion rule's numbers: the travel swept, the stretches it clashes over, the body, depth, gap and sampling bound. */
   readonly motion?: FindingMotion;
+  /** Self-pairs whose travel coverage could not be established, by position and stable body ids. */
+  readonly untestedSelfPairs?: readonly { readonly position: string; readonly bodyIds: readonly [string, string] }[];
   /** The rule's version, so a finding is a ledger `FindingRef` (round 11 F11): a decision against another version re-opens. Absent: "1". */
   readonly ruleVersion?: string;
 }

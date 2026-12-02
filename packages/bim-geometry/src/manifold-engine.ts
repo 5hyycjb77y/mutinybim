@@ -510,10 +510,12 @@ let loading: Promise<SolidEngine> | null = null;
  * reads it from disk). One module per realm: every caller shares the first
  * load. A failed load is not kept, so the next call tries again.
  */
-export function loadManifoldEngine(): Promise<SolidEngine> {
+export function loadManifoldEngine(wasmBinary?: Uint8Array): Promise<SolidEngine> {
   loading ??= (async () => {
     const mod = await import("manifold-3d");
-    const wasm = await mod.default();
+    // The sealed script worker has the bytes in its bundle and cannot read a separate file.
+    const bundled = wasmBinary === undefined ? undefined : { locateFile: () => "manifold.wasm", wasmBinary };
+    const wasm = await mod.default(bundled);
     wasm.setup();
     return createManifoldEngine(wasm);
   })().catch((err: unknown) => {
