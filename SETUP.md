@@ -1,5 +1,37 @@
 # Integration and setup
 
+## Airflow lane handoff
+
+**Ran** — Created `dot/maxx-airflow` on `5hyycjb77y/mutinybim` from `dot/maxx-polar-vortex` at `e1e119b7db0fde2ea46c9ec2dae76dde3b4d4891`. The cloud checkout is `/workspace/mutinybim`. `BRIEF.md` contains Part 2 (SHA-256 `ef77d593a67894de574be913c4e4000c89107145cb0105cb5ee6a88431131b51`). `STATUS.md` contains the single heading `# Status`.
+
+**Ran** — On Debian 13 x86-64, `bash scripts/maxx-setup.sh` completed from an empty tool cache in 21.5 seconds. The executable printed `EnergyPlus, Version 26.1.0-6f2e40d102`. The release archive matched SHA-256 `b651f4197bfc147a0f66dc92c58895d1748bdadb7a0288145fa9d50375edfbca`.
+
+**Ran** — Installed the Debian `openfoam` package under `.maxx/`. In a new shell, `source .maxx/activate` exposed the tools. `blockMesh` built a synthetic one-cell cube, `checkMesh` returned `Mesh OK.`, and `buoyantPimpleFoam -help` reported OpenFOAM 1912, patch 200626.
+
+**Ran** — Python 3.12.14 imported NumPy 2.3.5, SciPy 1.17.0 and Matplotlib 3.10.8. A numerical integral and an in-memory PNG render passed. The setup generated 72 synthetic hourly weather records at −38 °C and 25 km/h. The EPW SHA-256 was `c735d4465c6dd897b196842b4bba2c8cc31244f4bac7eed02ad8473b2a095f96`.
+
+**Design** — Start each new shell in the checkout with `source .maxx/activate` to use `energyplus`, `python3` and the OpenFOAM commands by name. Setup uses the existing synthetic weather generator as its sole weather source. It allows 1,190 seconds for OpenFOAM plus five seconds to terminate. If the install fails, setup reports the exit code and leaves the Python method available.
+
+**Read** — This session's Cloud status showed public internet access enabled and enforced. The instance has no saved source configuration, and its settings tool exposes no install-script field.
+
+**Design** — For automatic startup in a future private lane environment, open **Settings → Codex Cloud → Environments → Create environment**. Select `5hyycjb77y/mutinybim` at `dot/maxx-airflow`, mounted at `/workspace/mutinybim`. Set **Scripts → Install script** to `cd /workspace/mutinybim && bash scripts/maxx-setup.sh`. Under **Public internet access**, turn **Enable all public internet access** on for setup. Choose **Only me** under **Who can use**, then **Save draft → Publish**. [Cloud environment settings](https://learn.chatgpt.com/docs/environments/cloud-environments)
+
+**Ran** — The five Debian archive digests matched the signed APT index. The Python entries identify the executable and the installed distributions' file manifests.
+
+| Input | Version | SHA-256 |
+| --- | --- | --- |
+| `openfoam` | 1912.200626-3+b1 | `79959979587cae196dc92024e97501dc244768e1a36d75858776cb1fd49d386c` |
+| `libopenfoam` | 1912.200626-3+b1 | `3ee623d08b2eb38caa06aa1bf608f7df83ef858d79fe010a70be70089a046ce6` |
+| `libboost-system1.83.0` | 1.83.0-4.2 | `a453edc44ae53303495d6e123b3ea659431849dd52b075459518cfffc49ff179` |
+| `libptscotch-7.0` | 7.0.7-1 | `65bde098d6c2a9c5a90063defc30427eec4d39d9ea8fa1059e949b3f83300b90` |
+| `libscotch-7.0` | 7.0.7-1 | `583198da3cf00d222fc033204bfa3927dfe32048e64b178d03e1bb3fc9d622ae` |
+| Python executable | 3.12.14 | `fa67443527ed9647f760d807e2a38f26340757123e643c4639cf273ed15d5ea7` |
+| NumPy `RECORD` | 2.3.5 | `6b617ed2ee8397bdd738aa4e7d9985308d9481f21e372c0cfb657679a3288a9c` |
+| SciPy `RECORD` | 1.17.0 | `94900eedcc86c473afe4836110d54baef222f0c57218d725902c9aa6ab10ff73` |
+| Matplotlib `RECORD` | 3.10.8 | `4db32a5ad840368f9dc0a1ea535c16577264712f904110a78d823d1370bf424f` |
+
+## Polar-vortex setup history
+
 **Ran** — Created `dot/maxx-polar-vortex` on the fork from upstream main `bd888e90166e85b39e9d499e2690d1be12ba01a8`. Three local two-parent commits preserve the specified histories.
 
 | Piece (read) | Source SHA (ran) | Local merge (ran) |

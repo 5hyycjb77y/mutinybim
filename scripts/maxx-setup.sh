@@ -23,8 +23,40 @@ if [[ ! -x .maxx/energyplus/energyplus ]] || [[ "$(cat .maxx/energyplus/.release
   printf '%s\n' "$digest" > .maxx/energyplus/.release-sha256
 fi
 .maxx/energyplus/energyplus --version
-weather=CAN_SK_Saskatoon-Diefenbaker.Intl.AP.718660_TMYx.2009-2023
-fetch "https://climate.onebuilding.org/WMO_Region_4_North_and_Central_America/CAN_Canada/SK_Saskatchewan/$weather.zip" .maxx/cache/prairie.zip 3c9a741d81117ede8639c2d4be86254bdbc37ebf3d7e170b390794911e2c4352
-unzip -p .maxx/cache/prairie.zip "$weather.epw" > .maxx/weather/prairie.epw
-echo 'a038264d7bb9ae4891c790e60f12ddee05cb43a171ad7e993ab26f58fe1431d5  .maxx/weather/prairie.epw' | sha256sum -c -
-python3 scripts/maxx/weather.py
+
+if ! python3 -c 'import venv, ensurepip' 2>/dev/null && (( EUID == 0 )); then
+  apt-get update
+  apt-get install -y --no-install-recommends python3 python3-venv
+fi
+export XDG_CACHE_HOME="$PWD/.maxx/cache" MPLCONFIGDIR="$PWD/.maxx/matplotlib"
+mkdir -p "$MPLCONFIGDIR"
+python=.maxx/python/bin/python
+if [[ ! -x $python ]]; then
+  python3 -m venv --system-site-packages .maxx/python
+fi
+if ! "$python" -c 'import numpy, scipy, matplotlib' >/dev/null 2>&1; then
+  "$python" -m pip --disable-pip-version-check install numpy scipy matplotlib
+fi
+"$python" - <<'PY'
+import platform
+import matplotlib
+import numpy
+import scipy
+
+print(f"[ran] Python {platform.python_version()}, numpy {numpy.__version__}, "
+      f"scipy {scipy.__version__}, matplotlib {matplotlib.__version__}")
+PY
+"$python" scripts/maxx/weather.py
+
+{
+  printf 'export PATH=%q:"$PATH"\n' "$PWD/.maxx/python/bin:$PWD/.maxx/energyplus"
+  printf 'export XDG_CACHE_HOME=%q MPLCONFIGDIR=%q\n' "$XDG_CACHE_HOME" "$MPLCONFIGDIR"
+} > .maxx/activate
+if timeout --kill-after=5s 1190s bash scripts/maxx/setup-openfoam.sh; then
+  printf 'source %q\n' "$PWD/.maxx/openfoam.env" >> .maxx/activate
+  echo '[ran] OpenFOAM meshing tools and buoyantPimpleFoam started.'
+else
+  result=$?
+  echo "[ran] OpenFOAM setup skipped (exit $result). The Python fallback is available." >&2
+fi
+echo '[design] In a new shell, run source .maxx/activate from the checkout.'
