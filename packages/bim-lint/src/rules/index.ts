@@ -1,5 +1,6 @@
 import { connectorRules } from "./connector-integrity";
 import { coordinationRules } from "./packs/coordination";
+import { motionRules } from "./packs/motion";
 import { documentRules } from "./packs/documents";
 import { placementRules } from "./packs/placement";
 import { requirementRules } from "./packs/requirements";
@@ -17,6 +18,7 @@ import type { RuleDef } from "./registry";
  */
 const BUILTIN_GROUPS: readonly (readonly [readonly RuleDef[], number])[] = [
   [coordinationRules, 100],
+  [motionRules, 150],
   [placementRules, 200],
   [clearanceRules, 300],
   [systemRules, 400],
