@@ -12,7 +12,7 @@ import { onWorkingWithTouched } from "./working";
  * so their clashes are not here.
  */
 
-export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions"] as const;
+export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "motion"] as const;
 export type ClashType = (typeof CLASH_TYPES)[number];
 
 export const CLASH_DETAIL_LEVELS = ["summary", "compact", "full"] as const;
@@ -31,6 +31,9 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   placement: ["outside-building", "floating-equipment", "buried-equipment", "no-host"],
   junctions: ["wall-junction-target", "wall-junction-coverage"],
   connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch"],
+  // A part that moves, stepped through its travel: each finding carries `motion` (where in the travel, the body, depth, gap, sampling bound).
+  // clash-motion-untested says what of a travel couldn't be checked.
+  motion: ["clash-motion", "clash-motion-near", "clash-motion-self", "clash-motion-untested"],
 };
 
 const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1, info: 2 };
@@ -38,7 +41,7 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1
 export interface ClashCheckSpec {
   /** "coordination" (default: hard and soft clashes, clearances), "default", "documents" or "issue". */
   readonly ruleset?: Ruleset;
-  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions"). */
+  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "motion"). */
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
   readonly minSeverity?: Severity;
@@ -88,6 +91,8 @@ export interface CompactClashFinding {
   readonly message: string;
   /** What the rule reviewed when that is not a model element (a library code, a saved table, a pricing baseline); part of the finding's id. */
   readonly subject?: string;
+  /** A motion finding's numbers (a moving part through its travel); `detail: "full"` carries them on the finding itself. */
+  readonly motion?: Finding["motion"];
 }
 
 export interface ClashReport {
@@ -98,7 +103,20 @@ export interface ClashReport {
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
   readonly findings?: readonly (CompactClashFinding | Finding)[];
+  /** What couldn't be checked here, and why: clash rules asked for that couldn't run (no geometry engine for a moving part's travel), and a moving part's travel that couldn't be checked or vouched for (with the elements it concerns), whatever the severity filter. A total of 0 doesn't mean clear for them. Absent when everything ran. */
+  readonly not_checked?: readonly ClashNotChecked[];
 }
+
+/** One thing a clash check couldn't check, and why (`ClashReport.not_checked`). */
+export interface ClashNotChecked {
+  readonly rule: string;
+  readonly reason: string;
+  /** The elements it concerns, when it is about some (a moving part, and an obstacle it couldn't be checked against). */
+  readonly elements?: readonly string[];
+}
+
+/** An in-process list. Direct JSON retains incomplete coverage. Use ClashReport to retain coverage when transforming findings. */
+export type ClashFindings = readonly Finding[] & { readonly not_checked?: readonly ClashNotChecked[] };
 
 const IN_PER_MM = 1 / 25.4;
 
@@ -117,8 +135,22 @@ function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<stri
   return out;
 }
 
-/** Runs `@permitzip/bim-lint` on `model` with configurable clash types, severity, scope, tolerances and cap. */
-export function evaluateClashes(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = []): readonly Finding[] {
+/** Runs `@permitzip/bim-lint` on `model` with configurable clash types, severity, scope, tolerances and cap; what couldn't be checked rides on the array as `not_checked`. */
+export function evaluateClashes(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = []): ClashFindings {
+  const { findings, notChecked } = runClashes(model, options, touchedIds);
+  return notChecked.length ? coveredFindings(findings, findings, notChecked, options) : findings;
+}
+
+function coveredFindings(all: readonly Finding[], shown: readonly Finding[], notChecked: readonly ClashNotChecked[], options: RawClashReportOptions): ClashFindings {
+  const list = Object.assign([...shown], { not_checked: notChecked });
+  Object.defineProperty(list, "toJSON", { value: () => formatReport(all, notChecked, { ...options, detail: "full" }, list.length) });
+  return list;
+}
+
+const CLASH_RULES: ReadonlySet<string> = new Set(Object.values(RULES_FOR_TYPE).flat());
+
+/** The findings, and the clash rules asked for that couldn't run here and why. */
+function runClashes(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[]): { readonly findings: readonly Finding[]; readonly notChecked: readonly ClashNotChecked[] } {
   const scope: ClashScope = options.scope ?? "all";
   const ids =
     options.ids && options.ids.length > 0
@@ -126,15 +158,24 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
       : scope === "touched"
         ? touchedIds
         : undefined;
-  if (scope === "touched" && (!ids || ids.length === 0)) return [];
+  // A clash type left out isn't run at all, not run and dropped: a part's travel is stepped only when motion is asked for.
+  const rules = allowedRules(options.types);
+  const notChecked: ClashNotChecked[] = [];
+  const coverageRule = "clash-motion-untested";
+  if ((!rules || rules.has(coverageRule)) && options.skipRules?.includes(coverageRule)) {
+    notChecked.push({ rule: coverageRule, reason: "Motion coverage reporting was disabled by skipRules." });
+  }
+  if (scope === "touched" && (!ids || ids.length === 0)) return { findings: [], notChecked };
 
+  const notAsked = rules ? Object.values(RULES_FOR_TYPE).flatMap((list) => list.filter((r) => !rules.has(r))) : [];
+  const disabled = [...(options.skipRules ?? []), ...notAsked];
   const config = readLintConfig({
     ruleset: options.ruleset ?? "coordination",
     include_linked: false,
     ...(options.toleranceIn !== undefined ? { tolerance_in: options.toleranceIn } : {}),
     ...(options.softClearanceIn !== undefined ? { soft_clearance_in: options.softClearanceIn } : {}),
     ...(options.structureClearanceIn !== undefined ? { structure_clearance_in: options.structureClearanceIn } : {}),
-    ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}),
+    ...(disabled.length > 0 ? { disabled_rules: disabled } : {}),
   });
   const engine = new LintEngine();
   engine.build(model);
@@ -143,8 +184,10 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
     ...(options.level ? { level: options.level } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
   });
+  for (const a of engine.availability(config)) {
+    if (!a.available && CLASH_RULES.has(a.rule) && (!rules || rules.has(a.rule))) notChecked.push({ rule: a.rule, reason: a.reason ?? "" });
+  }
 
-  const rules = allowedRules(options.types);
   const minRank = options.minSeverity ? SEVERITY_RANK[options.minSeverity] : 2;
   const idSet = ids && ids.length > 0 ? new Set(ids) : null;
   let wantedLevel: string | null = null;
@@ -155,26 +198,33 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
     );
     wantedLevel = matched?.kind === "level" ? matched.name.toLowerCase() : q;
   }
-  return raw.filter((f) => {
+  const inScope = (f: Finding): boolean => {
     if (rules && !rules.has(f.rule)) return false;
-    if (SEVERITY_RANK[f.severity] > minRank) return false;
     if (wantedLevel !== null && (f.at.level ?? "").toLowerCase() !== wantedLevel) return false;
-    if (scope === "touched" && idSet && !f.elementIds.some((id) => idSet.has(id))) return false;
-    return true;
-  });
+    return !(scope === "touched" && idSet && !f.elementIds.some((id) => idSet.has(id)));
+  };
+  const findings = raw.filter((f) => inScope(f) && SEVERITY_RANK[f.severity] <= minRank);
+  // What a travel couldn't check is coverage, not a finding to filter by severity: it is said whatever the filter.
+  for (const f of raw) if (f.rule === "clash-motion-untested" && inScope(f)) notChecked.push({ rule: f.rule, reason: f.message, elements: f.elementIds });
+  return { findings, notChecked };
 }
 
 /** A finding as the compact report lists it. */
 export function compactClashFinding(f: Finding): CompactClashFinding {
-  return { rule: f.rule, severity: f.severity, elements: f.elementIds, level: f.at.level, message: f.message, ...(f.subject ? { subject: f.subject } : {}) };
+  return { rule: f.rule, severity: f.severity, elements: f.elementIds, level: f.at.level, message: f.message, ...(f.subject ? { subject: f.subject } : {}), ...(f.motion ? { motion: f.motion } : {}) };
 }
 
 /** Formats clash findings into a summary, compact, or full report for scripts and `bim_run_script`. */
 export function evaluateClashReport(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = []): ClashReport {
+  const { findings, notChecked } = runClashes(model, options, touchedIds);
+  const max = Math.max(1, Math.min(100, Math.round(options.maxFindings ?? 20)));
+  return formatReport(findings, notChecked, options, max);
+}
+
+function formatReport(all: readonly Finding[], notChecked: readonly ClashNotChecked[], options: RawClashReportOptions, maxFindings: number): ClashReport {
   const scope: ClashScope = options.scope ?? "all";
   const detail: ClashDetailLevel = options.detail ?? "compact";
-  const maxFindings = Math.max(1, Math.min(100, Math.round(options.maxFindings ?? 20)));
-  const all = evaluateClashes(model, options, touchedIds);
+  const coverage = notChecked.length > 0 ? { not_checked: notChecked } : {};
   const bySeverity = { error: 0, warning: 0, info: 0 };
   const byRule: Record<string, number> = {};
   for (const f of all) {
@@ -182,11 +232,11 @@ export function evaluateClashReport(model: ModelState, options: RawClashReportOp
     byRule[f.rule] = (byRule[f.rule] ?? 0) + 1;
   }
   if (detail === "summary") {
-    return { scope, detail, total: all.length, shown: 0, by_severity: bySeverity, by_rule: byRule };
+    return { scope, detail, total: all.length, shown: 0, by_severity: bySeverity, by_rule: byRule, ...coverage };
   }
   const sliced = all.slice(0, maxFindings);
   const findings = detail === "full" ? sliced : sliced.map(compactClashFinding);
-  return { scope, detail, total: all.length, shown: findings.length, by_severity: bySeverity, by_rule: byRule, findings };
+  return { scope, detail, total: all.length, shown: findings.length, by_severity: bySeverity, by_rule: byRule, findings, ...coverage };
 }
 
 function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLevel }): RawClashReportOptions {
@@ -208,11 +258,13 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
 
 export const checks = {
   /** Every matching finding (worst first): rule, elements, location and fix hint. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, and `maxFindings`. */
-  clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
+  clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): ClashFindings {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashes", (model, touchedIds) => {
       const all = evaluateClashes(model, raw, touchedIds);
-      return spec.maxFindings !== undefined ? all.slice(0, Math.max(1, Math.min(100, Math.round(spec.maxFindings)))) : all;
+      if (spec.maxFindings === undefined) return all;
+      const shown = all.slice(0, Math.max(1, Math.min(100, Math.round(spec.maxFindings))));
+      return all.not_checked ? coveredFindings(all, shown, all.not_checked, raw) : shown;
     });
   },
   /** Configurable clash & clearance report (`detail: "summary" | "compact" | "full"`) with counts by severity and rule. */
