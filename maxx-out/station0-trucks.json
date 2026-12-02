@@ -1,0 +1,791 @@
+{
+  "cases": [
+    {
+      "id": "trucks-simple-single-60m-1m-absent-base",
+      "airflow": "simple",
+      "scenario": "single",
+      "out": 60,
+      "step": 1,
+      "arm": "absent",
+      "variation": "base",
+      "inputs": {
+        "capacity_mj_k": 6,
+        "area_m2": 100,
+        "inside_w_m2_k": 6,
+        "outside_w_m2_k": 25,
+        "engine_kw": 10,
+        "ice_kg": 50
+      },
+      "label": "ran",
+      "status": "complete",
+      "start_minute": 1800,
+      "horizon_minute": 3300,
+      "heater_capacity_w": {
+        "bay": 35026.84548924367,
+        "mau": 15000
+      },
+      "at_capacity_min": {
+        "bay": 226,
+        "mau": 0
+      },
+      "events": [
+        {
+          "call": 1,
+          "event": "departure",
+          "minute": 1800,
+          "next_event_or_horizon_minute": 1860,
+          "low_c": -19.09396729978237,
+          "low_minute": 1803,
+          "to_14_min": null,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 60,
+            "mau": 0
+          }
+        },
+        {
+          "call": 1,
+          "event": "return",
+          "minute": 1860,
+          "next_event_or_horizon_minute": 3300,
+          "low_c": -19.632952717903034,
+          "low_minute": 1863,
+          "to_14_min": 122,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 166,
+            "mau": 0
+          }
+        }
+      ],
+      "gas_kwh_per_call": {
+        "total": 60.87853005470015,
+        "door": 60.87853005470015,
+        "cold_soak_net": 0.0,
+        "bare_door": 60.87853005470015,
+        "parked_state_door_interaction": 0.0,
+        "storage_only": 0.0,
+        "engine_and_melt_interaction": 0.0
+      },
+      "reference_ids": {
+        "absent_open": "trucks-simple-single-60m-1m-absent-base",
+        "absent_closed": "trucks-simple-none-60m-1m-absent-base",
+        "parked_open": null,
+        "parked_closed": null,
+        "storage_only": null
+      },
+      "trucks": {},
+      "storage_only_trucks": {}
+    },
+    {
+      "id": "trucks-simple-single-60m-1m-parked-base",
+      "airflow": "simple",
+      "scenario": "single",
+      "out": 60,
+      "step": 1,
+      "arm": "parked",
+      "variation": "base",
+      "inputs": {
+        "capacity_mj_k": 6,
+        "area_m2": 100,
+        "inside_w_m2_k": 6,
+        "outside_w_m2_k": 25,
+        "engine_kw": 10,
+        "ice_kg": 50
+      },
+      "label": "ran",
+      "status": "complete",
+      "start_minute": 1800,
+      "horizon_minute": 3300,
+      "heater_capacity_w": {
+        "bay": 35026.84548924367,
+        "mau": 15000
+      },
+      "at_capacity_min": {
+        "bay": 288,
+        "mau": 0
+      },
+      "events": [
+        {
+          "call": 1,
+          "event": "departure",
+          "minute": 1800,
+          "next_event_or_horizon_minute": 1860,
+          "low_c": -18.690205653371475,
+          "low_minute": 1803,
+          "to_14_min": null,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 60,
+            "mau": 0
+          }
+        },
+        {
+          "call": 1,
+          "event": "return",
+          "minute": 1860,
+          "next_event_or_horizon_minute": 3300,
+          "low_c": -19.095820517585032,
+          "low_minute": 1863,
+          "to_14_min": 138,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 228,
+            "mau": 0
+          }
+        }
+      ],
+      "gas_kwh_per_call": {
+        "total": 68.71809071482176,
+        "door": 68.71809071482176,
+        "cold_soak_net": 0.0,
+        "bare_door": 60.87853005470015,
+        "parked_state_door_interaction": 7.839560660121606,
+        "storage_only": 0.0,
+        "engine_and_melt_interaction": 0.0
+      },
+      "reference_ids": {
+        "absent_open": "trucks-simple-single-60m-1m-absent-base",
+        "absent_closed": "trucks-simple-none-60m-1m-absent-base",
+        "parked_open": "trucks-simple-single-60m-1m-parked-base",
+        "parked_closed": "trucks-simple-none-60m-1m-parked-base",
+        "storage_only": null
+      },
+      "trucks": {
+        "Truck1": {
+          "transitions": [],
+          "end_c": 14.99840256025679,
+          "storage_kwh": -0.002662399572015417,
+          "bay_to_truck_kwh": -0.002662399572031142,
+          "outdoor_to_truck_kwh": 0.0,
+          "parked_storage_kwh": -0.002662399572015428,
+          "engine_to_bay_kwh": 0.0,
+          "bay_to_melt_kwh": 0.0,
+          "melted_kg": 0.0,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 5.906387440431121e-10,
+          "full_closure_percent": 5.906387440431121e-10
+        },
+        "Truck2": {
+          "transitions": [],
+          "end_c": 14.99840256025679,
+          "storage_kwh": -0.002662399572015417,
+          "bay_to_truck_kwh": -0.002662399572031142,
+          "outdoor_to_truck_kwh": 0.0,
+          "parked_storage_kwh": -0.002662399572015428,
+          "engine_to_bay_kwh": 0.0,
+          "bay_to_melt_kwh": 0.0,
+          "melted_kg": 0.0,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 5.906387440431121e-10,
+          "full_closure_percent": 5.906387440431121e-10
+        }
+      },
+      "storage_only_trucks": {}
+    },
+    {
+      "id": "trucks-simple-single-60m-1m-deployed-base",
+      "airflow": "simple",
+      "scenario": "single",
+      "out": 60,
+      "step": 1,
+      "arm": "deployed",
+      "variation": "base",
+      "inputs": {
+        "capacity_mj_k": 6,
+        "area_m2": 100,
+        "inside_w_m2_k": 6,
+        "outside_w_m2_k": 25,
+        "engine_kw": 10,
+        "ice_kg": 50
+      },
+      "label": "ran",
+      "status": "complete",
+      "start_minute": 1800,
+      "horizon_minute": 3300,
+      "heater_capacity_w": {
+        "bay": 35026.84548924367,
+        "mau": 15000
+      },
+      "at_capacity_min": {
+        "bay": 879,
+        "mau": 0
+      },
+      "events": [
+        {
+          "call": 1,
+          "event": "departure",
+          "minute": 1800,
+          "next_event_or_horizon_minute": 1860,
+          "low_c": -19.093967300572356,
+          "low_minute": 1803,
+          "to_14_min": null,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 60,
+            "mau": 0
+          }
+        },
+        {
+          "call": 1,
+          "event": "return",
+          "minute": 1860,
+          "next_event_or_horizon_minute": 3300,
+          "low_c": -19.950610525259147,
+          "low_minute": 1863,
+          "to_14_min": 634,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 819,
+            "mau": 0
+          }
+        }
+      ],
+      "gas_kwh_per_call": {
+        "total": 145.69997274060734,
+        "door": 68.71809071482176,
+        "cold_soak_net": 76.98188202578558,
+        "bare_door": 60.87853005470015,
+        "parked_state_door_interaction": 7.839560660121606,
+        "storage_only": 74.06065506629056,
+        "engine_and_melt_interaction": 2.9212269594950158
+      },
+      "reference_ids": {
+        "absent_open": "trucks-simple-single-60m-1m-absent-base",
+        "absent_closed": "trucks-simple-none-60m-1m-absent-base",
+        "parked_open": "trucks-simple-single-60m-1m-parked-base",
+        "parked_closed": "trucks-simple-none-60m-1m-parked-base",
+        "storage_only": "trucks-simple-single-60m-1m-storage-base"
+      },
+      "trucks": {
+        "Truck1": {
+          "transitions": [
+            {
+              "minute": 1800,
+              "event": "departure",
+              "truck_c": 15.0
+            },
+            {
+              "minute": 1860,
+              "event": "return",
+              "truck_c": -26.174101512133195
+            }
+          ],
+          "end_c": 14.964918788083768,
+          "storage_kwh": -0.05846868652705339,
+          "bay_to_truck_kwh": 68.56503383369491,
+          "outdoor_to_truck_kwh": -68.62350252022199,
+          "parked_storage_kwh": 68.56503383369494,
+          "engine_to_bay_kwh": 1.6666666666666,
+          "bay_to_melt_kwh": 5.816901892231257,
+          "melted_kg": 49.99999999999993,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.4676949520095244e-05,
+          "full_closure_percent": 5.967683050741809e-11
+        },
+        "Truck2": {
+          "transitions": [
+            {
+              "minute": 1800,
+              "event": "departure",
+              "truck_c": 15.0
+            },
+            {
+              "minute": 1860,
+              "event": "return",
+              "truck_c": -26.174101512133195
+            }
+          ],
+          "end_c": 14.964918788083768,
+          "storage_kwh": -0.05846868652705339,
+          "bay_to_truck_kwh": 68.56503383369491,
+          "outdoor_to_truck_kwh": -68.62350252022199,
+          "parked_storage_kwh": 68.56503383369494,
+          "engine_to_bay_kwh": 1.6666666666666,
+          "bay_to_melt_kwh": 5.816901892231257,
+          "melted_kg": 49.99999999999993,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.4676949520095244e-05,
+          "full_closure_percent": 5.967683050741809e-11
+        }
+      },
+      "storage_only_trucks": {
+        "Truck1": {
+          "transitions": [
+            {
+              "minute": 1800,
+              "event": "departure",
+              "truck_c": 15.0
+            },
+            {
+              "minute": 1860,
+              "event": "return",
+              "truck_c": -26.174101512133195
+            }
+          ],
+          "end_c": 14.96809589786466,
+          "storage_kwh": -0.053173503558898716,
+          "bay_to_truck_kwh": 68.57032901666307,
+          "outdoor_to_truck_kwh": -68.62350252022199,
+          "parked_storage_kwh": 68.5703290166631,
+          "engine_to_bay_kwh": 0.0,
+          "bay_to_melt_kwh": 0.0,
+          "melted_kg": 0.0,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.4676949520095244e-05,
+          "full_closure_percent": 6.58628959392418e-11
+        },
+        "Truck2": {
+          "transitions": [
+            {
+              "minute": 1800,
+              "event": "departure",
+              "truck_c": 15.0
+            },
+            {
+              "minute": 1860,
+              "event": "return",
+              "truck_c": -26.174101512133195
+            }
+          ],
+          "end_c": 14.96809589786466,
+          "storage_kwh": -0.053173503558898716,
+          "bay_to_truck_kwh": 68.57032901666307,
+          "outdoor_to_truck_kwh": -68.62350252022199,
+          "parked_storage_kwh": 68.5703290166631,
+          "engine_to_bay_kwh": 0.0,
+          "bay_to_melt_kwh": 0.0,
+          "melted_kg": 0.0,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.4676949520095244e-05,
+          "full_closure_percent": 6.58628959392418e-11
+        }
+      }
+    },
+    {
+      "id": "trucks-afn-single-60m-1m-absent-base",
+      "airflow": "afn",
+      "scenario": "single",
+      "out": 60,
+      "step": 1,
+      "arm": "absent",
+      "variation": "base",
+      "inputs": {
+        "capacity_mj_k": 6,
+        "area_m2": 100,
+        "inside_w_m2_k": 6,
+        "outside_w_m2_k": 25,
+        "engine_kw": 10,
+        "ice_kg": 50
+      },
+      "label": "ran",
+      "status": "complete",
+      "start_minute": 1800,
+      "horizon_minute": 3300,
+      "heater_capacity_w": {
+        "bay": 35026.84548924367,
+        "mau": 15000
+      },
+      "at_capacity_min": {
+        "bay": 88,
+        "mau": 0
+      },
+      "events": [
+        {
+          "call": 1,
+          "event": "departure",
+          "minute": 1800,
+          "next_event_or_horizon_minute": 1860,
+          "low_c": 2.3654961103496337,
+          "low_minute": 1804,
+          "to_14_min": 35,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 42,
+            "mau": 0
+          }
+        },
+        {
+          "call": 1,
+          "event": "return",
+          "minute": 1860,
+          "next_event_or_horizon_minute": 3300,
+          "low_c": 2.336337753341172,
+          "low_minute": 1864,
+          "to_14_min": 37,
+          "to_closed_load_h": 7.266666666666667,
+          "at_capacity_min": {
+            "bay": 46,
+            "mau": 0
+          }
+        }
+      ],
+      "gas_kwh_per_call": {
+        "total": 29.415298192223077,
+        "door": 29.415298192223077,
+        "cold_soak_net": 0.0,
+        "bare_door": 29.415298192223077,
+        "parked_state_door_interaction": 0.0,
+        "storage_only": 0.0,
+        "engine_and_melt_interaction": 0.0
+      },
+      "reference_ids": {
+        "absent_open": "trucks-afn-single-60m-1m-absent-base",
+        "absent_closed": "trucks-afn-none-60m-1m-absent-base",
+        "parked_open": null,
+        "parked_closed": null,
+        "storage_only": null
+      },
+      "trucks": {},
+      "storage_only_trucks": {}
+    },
+    {
+      "id": "trucks-afn-single-60m-1m-parked-base",
+      "airflow": "afn",
+      "scenario": "single",
+      "out": 60,
+      "step": 1,
+      "arm": "parked",
+      "variation": "base",
+      "inputs": {
+        "capacity_mj_k": 6,
+        "area_m2": 100,
+        "inside_w_m2_k": 6,
+        "outside_w_m2_k": 25,
+        "engine_kw": 10,
+        "ice_kg": 50
+      },
+      "label": "ran",
+      "status": "complete",
+      "start_minute": 1800,
+      "horizon_minute": 3300,
+      "heater_capacity_w": {
+        "bay": 35026.84548924367,
+        "mau": 15000
+      },
+      "at_capacity_min": {
+        "bay": 76,
+        "mau": 0
+      },
+      "events": [
+        {
+          "call": 1,
+          "event": "departure",
+          "minute": 1800,
+          "next_event_or_horizon_minute": 1860,
+          "low_c": 2.542836170077883,
+          "low_minute": 1803,
+          "to_14_min": 29,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 36,
+            "mau": 0
+          }
+        },
+        {
+          "call": 1,
+          "event": "return",
+          "minute": 1860,
+          "next_event_or_horizon_minute": 3300,
+          "low_c": 2.5145143795924705,
+          "low_minute": 1863,
+          "to_14_min": 31,
+          "to_closed_load_h": 8.966666666666667,
+          "at_capacity_min": {
+            "bay": 40,
+            "mau": 0
+          }
+        }
+      ],
+      "gas_kwh_per_call": {
+        "total": 31.211214276779742,
+        "door": 31.211214276779742,
+        "cold_soak_net": 0.0,
+        "bare_door": 29.415298192223077,
+        "parked_state_door_interaction": 1.7959160845566657,
+        "storage_only": 0.0,
+        "engine_and_melt_interaction": 0.0
+      },
+      "reference_ids": {
+        "absent_open": "trucks-afn-single-60m-1m-absent-base",
+        "absent_closed": "trucks-afn-none-60m-1m-absent-base",
+        "parked_open": "trucks-afn-single-60m-1m-parked-base",
+        "parked_closed": "trucks-afn-none-60m-1m-parked-base",
+        "storage_only": null
+      },
+      "trucks": {
+        "Truck1": {
+          "transitions": [],
+          "end_c": 14.999677980402012,
+          "storage_kwh": -0.000536699329979721,
+          "bay_to_truck_kwh": -0.0005366993300424337,
+          "outdoor_to_truck_kwh": 0.0,
+          "parked_storage_kwh": -0.000536699329979711,
+          "engine_to_bay_kwh": 0.0,
+          "bay_to_melt_kwh": 0.0,
+          "melted_kg": 0.0,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.1684859940589533e-08,
+          "full_closure_percent": 1.1684859940589533e-08
+        },
+        "Truck2": {
+          "transitions": [],
+          "end_c": 14.999677980402012,
+          "storage_kwh": -0.000536699329979721,
+          "bay_to_truck_kwh": -0.0005366993300424337,
+          "outdoor_to_truck_kwh": 0.0,
+          "parked_storage_kwh": -0.000536699329979711,
+          "engine_to_bay_kwh": 0.0,
+          "bay_to_melt_kwh": 0.0,
+          "melted_kg": 0.0,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.1684859940589533e-08,
+          "full_closure_percent": 1.1684859940589533e-08
+        }
+      },
+      "storage_only_trucks": {}
+    },
+    {
+      "id": "trucks-afn-single-60m-1m-deployed-base",
+      "airflow": "afn",
+      "scenario": "single",
+      "out": 60,
+      "step": 1,
+      "arm": "deployed",
+      "variation": "base",
+      "inputs": {
+        "capacity_mj_k": 6,
+        "area_m2": 100,
+        "inside_w_m2_k": 6,
+        "outside_w_m2_k": 25,
+        "engine_kw": 10,
+        "ice_kg": 50
+      },
+      "label": "ran",
+      "status": "complete",
+      "start_minute": 1800,
+      "horizon_minute": 3300,
+      "heater_capacity_w": {
+        "bay": 35026.84548924367,
+        "mau": 15000
+      },
+      "at_capacity_min": {
+        "bay": 502,
+        "mau": 0
+      },
+      "events": [
+        {
+          "call": 1,
+          "event": "departure",
+          "minute": 1800,
+          "next_event_or_horizon_minute": 1860,
+          "low_c": 2.3654961100763976,
+          "low_minute": 1804,
+          "to_14_min": 35,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 42,
+            "mau": 0
+          }
+        },
+        {
+          "call": 1,
+          "event": "return",
+          "minute": 1860,
+          "next_event_or_horizon_minute": 3300,
+          "low_c": 0.8477998483670828,
+          "low_minute": 1864,
+          "to_14_min": 388,
+          "to_closed_load_h": null,
+          "at_capacity_min": {
+            "bay": 460,
+            "mau": 0
+          }
+        }
+      ],
+      "gas_kwh_per_call": {
+        "total": 151.62631194088112,
+        "door": 31.211214276779742,
+        "cold_soak_net": 120.41509766410138,
+        "bare_door": 29.415298192223077,
+        "parked_state_door_interaction": 1.7959160845566657,
+        "storage_only": 115.8273296374042,
+        "engine_and_melt_interaction": 4.5877680266971765
+      },
+      "reference_ids": {
+        "absent_open": "trucks-afn-single-60m-1m-absent-base",
+        "absent_closed": "trucks-afn-none-60m-1m-absent-base",
+        "parked_open": "trucks-afn-single-60m-1m-parked-base",
+        "parked_closed": "trucks-afn-none-60m-1m-parked-base",
+        "storage_only": "trucks-afn-single-60m-1m-storage-base"
+      },
+      "trucks": {
+        "Truck1": {
+          "transitions": [
+            {
+              "minute": 1800,
+              "event": "departure",
+              "truck_c": 15.0
+            },
+            {
+              "minute": 1860,
+              "event": "return",
+              "truck_c": -26.174101512133195
+            }
+          ],
+          "end_c": 14.986162016651088,
+          "storage_kwh": -0.023063305581520293,
+          "bay_to_truck_kwh": 68.60043921464045,
+          "outdoor_to_truck_kwh": -68.62350252022199,
+          "parked_storage_kwh": 68.60043921464047,
+          "engine_to_bay_kwh": 1.6666666666666,
+          "bay_to_melt_kwh": 5.962828327453506,
+          "melted_kg": 49.99999999999993,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.4708828211494234e-05,
+          "full_closure_percent": 1.3512959653832876e-10
+        },
+        "Truck2": {
+          "transitions": [
+            {
+              "minute": 1800,
+              "event": "departure",
+              "truck_c": 15.0
+            },
+            {
+              "minute": 1860,
+              "event": "return",
+              "truck_c": -26.174101512133195
+            }
+          ],
+          "end_c": 14.986162016651088,
+          "storage_kwh": -0.023063305581520293,
+          "bay_to_truck_kwh": 68.60043921464045,
+          "outdoor_to_truck_kwh": -68.62350252022199,
+          "parked_storage_kwh": 68.60043921464047,
+          "engine_to_bay_kwh": 1.6666666666666,
+          "bay_to_melt_kwh": 5.962828327453506,
+          "melted_kg": 49.99999999999993,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.4708828211494234e-05,
+          "full_closure_percent": 1.3512959653832876e-10
+        }
+      },
+      "storage_only_trucks": {
+        "Truck1": {
+          "transitions": [
+            {
+              "minute": 1800,
+              "event": "departure",
+              "truck_c": 15.0
+            },
+            {
+              "minute": 1860,
+              "event": "return",
+              "truck_c": -26.174101512133195
+            }
+          ],
+          "end_c": 14.986887142216919,
+          "storage_kwh": -0.021854762971802444,
+          "bay_to_truck_kwh": 68.60164775725009,
+          "outdoor_to_truck_kwh": -68.62350252022199,
+          "parked_storage_kwh": 68.60164775725019,
+          "engine_to_bay_kwh": 0.0,
+          "bay_to_melt_kwh": 0.0,
+          "melted_kg": 0.0,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.4708828211494234e-05,
+          "full_closure_percent": 4.368692207531789e-10
+        },
+        "Truck2": {
+          "transitions": [
+            {
+              "minute": 1800,
+              "event": "departure",
+              "truck_c": 15.0
+            },
+            {
+              "minute": 1860,
+              "event": "return",
+              "truck_c": -26.174101512133195
+            }
+          ],
+          "end_c": 14.986887142216919,
+          "storage_kwh": -0.021854762971802444,
+          "bay_to_truck_kwh": 68.60164775725009,
+          "outdoor_to_truck_kwh": -68.62350252022199,
+          "parked_storage_kwh": 68.60164775725019,
+          "engine_to_bay_kwh": 0.0,
+          "bay_to_melt_kwh": 0.0,
+          "melted_kg": 0.0,
+          "ice_remaining_kg": 0.0,
+          "worst_parked_closure_percent": 1.4708828211494234e-05,
+          "full_closure_percent": 4.368692207531789e-10
+        }
+      }
+    }
+  ],
+  "native_runs": {
+    "trucks-simple-single-60m-1m-absent-base": {
+      "area_seconds": 3471.8500877802435,
+      "warnings": 2,
+      "severe": 0
+    },
+    "trucks-simple-none-60m-1m-absent-base": {
+      "area_seconds": 0.0,
+      "warnings": 2,
+      "severe": 0
+    },
+    "trucks-simple-single-60m-1m-parked-base": {
+      "area_seconds": 3471.8500877802435,
+      "warnings": 2,
+      "severe": 0
+    },
+    "trucks-simple-none-60m-1m-parked-base": {
+      "area_seconds": 0.0,
+      "warnings": 2,
+      "severe": 0
+    },
+    "trucks-simple-single-60m-1m-deployed-base": {
+      "area_seconds": 3471.8500877802435,
+      "warnings": 2,
+      "severe": 0
+    },
+    "trucks-simple-single-60m-1m-storage-base": {
+      "area_seconds": 3471.8500877802435,
+      "warnings": 2,
+      "severe": 0
+    },
+    "trucks-afn-single-60m-1m-absent-base": {
+      "area_seconds": 3471.8500877802435,
+      "warnings": 3,
+      "severe": 0
+    },
+    "trucks-afn-none-60m-1m-absent-base": {
+      "area_seconds": 0.0,
+      "warnings": 3,
+      "severe": 0
+    },
+    "trucks-afn-single-60m-1m-parked-base": {
+      "area_seconds": 3471.8500877802435,
+      "warnings": 3,
+      "severe": 0
+    },
+    "trucks-afn-none-60m-1m-parked-base": {
+      "area_seconds": 0.0,
+      "warnings": 3,
+      "severe": 0
+    },
+    "trucks-afn-single-60m-1m-deployed-base": {
+      "area_seconds": 3471.8500877802435,
+      "warnings": 3,
+      "severe": 0
+    },
+    "trucks-afn-single-60m-1m-storage-base": {
+      "area_seconds": 3471.8500877802435,
+      "warnings": 3,
+      "severe": 0
+    }
+  },
+  "severe_total": 0
+}

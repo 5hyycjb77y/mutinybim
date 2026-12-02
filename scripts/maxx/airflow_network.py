@@ -5,10 +5,7 @@ from engine import run_case, series, write_json
 from events import schedule
 from thermal import BAY,KEY,OUT,RUN,base,box,put
 
-def afn(kind,scenario):
-    weather=RUN/"weather";sizing=json.loads((OUT/"sizing.json").read_text())
-    d,_=base(weather,1.2*sizing["bayW"])
-    event=schedule(d,kind,scenario,False,json.loads((OUT/"doors.json").read_text()),.6)
+def configure_network(d, kind):
     del d["ZoneVentilation:WindandStackOpenArea"]
     del d["ZoneInfiltration:DesignFlowRate"]["Leakage "+BAY]
     put(d,"AirflowNetwork:SimulationControl","Station airflow",airflownetwork_control="MultizoneWithoutDistribution",
@@ -48,6 +45,14 @@ def afn(kind,scenario):
         if "Ventilation" in d["Output:Variable"][n]["variable_name"] or "Infiltration" in d["Output:Variable"][n]["variable_name"]:del d["Output:Variable"][n]
     for i,var in enumerate(["AFN Surface Venting Window or Door Opening Factor","AFN Linkage Node 1 to Node 2 Mass Flow Rate","AFN Linkage Node 2 to Node 1 Mass Flow Rate"]):
         put(d,"Output:Variable","AFN "+str(i),key_value="*",variable_name=var,reporting_frequency="Timestep")
+    return front
+
+
+def afn(kind,scenario):
+    weather=RUN/"weather";sizing=json.loads((OUT/"sizing.json").read_text())
+    d,_=base(weather,1.2*sizing["bayW"])
+    event=schedule(d,kind,scenario,False,json.loads((OUT/"doors.json").read_text()),.6)
+    front = configure_network(d, kind)
     folder,diagnostic=run_case("afn-"+kind+"-"+scenario,d,weather/"vortex.epw")
     with sqlite3.connect(folder/"eplusout.sql") as db:
         temps=series(db,BAY,"Zone Mean Air Temperature",3)

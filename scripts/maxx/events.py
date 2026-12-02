@@ -7,7 +7,7 @@ DWELL = 90
 RETURN = 20 * 60
 AREA = 4.267**2
 
-def schedule(doc,kind,scenario,curtain,curves,cd):
+def schedule(doc,kind,scenario,curtain,curves,cd,return_seconds=RETURN):
     from thermal import BAY,put
     rows=curves[kind]["rows"]; times=[r["seconds"] for r in rows]; areas=[r["areaM2"]/AREA for r in rows]
     duration=times[-1]; stop=2*duration+DWELL
@@ -15,7 +15,7 @@ def schedule(doc,kind,scenario,curtain,curves,cd):
     event=list(zip(times,areas))+[(duration+DWELL,areas[-1])]+[(stop-t,a) for t,a in reversed(list(zip(times,areas))[:-1])]
     fractions=[0.0]*(72*60)
     for call in DEPARTURES[scenario]:
-        for start in (call,call+RETURN):
+        for start in (call,call+return_seconds):
             for (s,a),(e,b) in zip(event,event[1:]):
                 s+=start;e+=start
                 for m in range(int(s//60),int(e//60)+1):
@@ -41,4 +41,4 @@ def schedule(doc,kind,scenario,curtain,curves,cd):
         minimum_outdoor_temperature=-100,maximum_outdoor_temperature=100,delta_temperature=-100,maximum_wind_speed=40)
     calls=DEPARTURES[scenario]
     return dict(openAreaSeconds=sum(fractions)*60*AREA*(0.5 if curtain else 1),n=len(calls),start=START/60,
-                lastClose=(calls[-1]+RETURN+stop)/60 if calls else None)
+                lastClose=(calls[-1]+return_seconds+stop)/60 if calls else None)
