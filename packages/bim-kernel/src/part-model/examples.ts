@@ -261,6 +261,10 @@ export function exampleFloorDrain(): PartTypeDefinition {
  *
  * Each leaf is drawn once, flat. Nothing about its shape reads `fold_q`, so
  * every position shares the two leaves' solids.
+ *
+ * Its positions name the values that put it there (`flat`, `folded`), and
+ * its travel is a sweep of `fold_q`: the space the leaves pass through is
+ * worked out from the bodies, with no envelope drawn by hand.
  */
 export function exampleFoldingLeaves(): PartTypeDefinition {
   const W = { param: "leaf_width" } as const;
@@ -305,6 +309,11 @@ export function exampleFoldingLeaves(): PartTypeDefinition {
     symbol: [],
     tagFields: ["mark"],
     source: { kind: "builtin", libraryVersion: "part-editor-example-1" },
+    positions: [
+      { id: "flat", name: "Flat along the track", role: "closed", envelopes: [], values: { fold_q: 0 } },
+      { id: "folded", name: "Folded at the pivot", role: "open", envelopes: [], values: { fold_q: 1 } },
+      { id: "travel", name: "Folding travel", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 1, reportAs: "fold_deg" } },
+    ],
     model: {
       schema: 3,
       id: "folding_leaves",

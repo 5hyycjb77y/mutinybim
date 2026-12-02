@@ -1,24 +1,11 @@
 import type { Mat4Tuple, SolidStep, Vec3Tuple } from "@permitzip/bim-geometry";
 import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import type { Dim } from "../part-dim";
+import { IDENTITY_MAT4 as IDENTITY } from "./mat4";
 import { AXIS, apply, boxCorners, modelDims2, mul, resolveSolidFeatures, rotation, solidModelIssues, translation, type Bounds } from "./resolve-2";
 import { boundsOf, safeNum, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolveOptions } from "./resolve-common";
-import { solveTurnToLine, solveTwoLinks, type SolveRefusal } from "./closure-solve";
+import { fixedTrackFoldAngle, solveTurnToLine, solveTwoLinks, type SolveRefusal } from "./closure-solve";
 import { DEFAULT_CLOSURE_TOLERANCE_MM, GROUND_BODY, type BodyPoint, type LineDirection, type PartClosure, type PartJoint, type PartModel3 } from "./schema-3";
-
-/**
- * Part model schema 3 → bodies and where each one is. Features resolve
- * exactly as in schema 2; each then goes to the body that lists it (or to
- * the fixed piece, `ground`). The joints are walked from ground outward: a
- * body's place is its parent's place, then its own joint's turn or slide, so
- * every body gets one rigid move. A joint with no value takes it from the
- * closure that solves it, by a closed formula on the branch the closure
- * names (`closure-solve.ts`). Closures and limits are then checked against
- * the result. Nothing is iterated or searched: the same model and values
- * give the same numbers everywhere.
- */
-
-const IDENTITY: Mat4Tuple = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 /** A joint value a rounding hair past its limit is still at the limit. */
 const LIMIT_SLACK = 1e-9;
@@ -26,6 +13,7 @@ const LIMIT_SLACK = 1e-9;
 const sub = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const len = (a: Vec3Tuple): number => Math.hypot(a[0], a[1], a[2]);
 const cross = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const roundedPoint = ([x, y, z]: Vec3Tuple): Vec3Tuple => [Math.fround(x), Math.fround(y), Math.fround(z)];
 
 /** The move that undoes a rigid move. */
 function inverseRigid(m: Mat4Tuple): Mat4Tuple {
@@ -64,7 +52,7 @@ function gapText(mm: number, units: UnitSystem | undefined): string {
   return mm < 25.4 ? fineLengthText(mm, units) : lengthText(mm, units);
 }
 
-export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedPartModel {
+export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string) => number, options: ResolveOptions = {}, posedFeatureBounds = true): ResolvedPartModel {
   const { sketches, stepsBy, boundsBy, order, segments, issues, notes, unloaded } = resolveSolidFeatures(model, num, options);
   const safe = safeNum(num, issues);
 
@@ -149,9 +137,11 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
       namedInSolve.add(id);
       const j = jointById.get(id);
       const other = solverOf.get(id);
-      // A joint written in the model but refused above has said why already.
-      if (!j && writtenJoints.has(id)) sound = false;
-      if (!j && writtenJoints.has(id)) continue;
+      // A joint refused above has already reported why.
+      if (!j && writtenJoints.has(id)) {
+        sound = false;
+        continue;
+      }
       if (!j) issues.push({ field: c.id, message: `${label} solves joint ${id}, which doesn't exist` });
       else if (j.kind !== "revolute") issues.push({ field: c.id, message: `${label} solves "${j.name}", which ${j.kind === "fixed" ? "is fixed" : "slides"}; a closure solves turning joints${j.kind === "prismatic" ? `, so give "${j.name}" a value` : ""}` });
       else if (j.value !== undefined) issues.push({ field: c.id, message: `"${j.name}" has a value and ${label} solves it too; give the joint a value or let the closure solve it, not both` });
@@ -174,14 +164,15 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
   const walking = new Set<string>();
   /** The closures being solved now, innermost last, each with the bodies that were waiting on it when it began. */
   const solving: Array<{ readonly closure: PartClosure; readonly held: ReadonlySet<string> }> = [];
+  const readPoint = ({ x, y, z }: BodyPoint["at"], label: string): Vec3Tuple | null => {
+    const a = safe(x, label), b = safe(y, label), c = safe(z, label);
+    return a === null || b === null || c === null ? null : [a, b, c];
+  };
   const axisAts = new Map<string, Vec3Tuple | null>();
   const axisAt = (j: Exclude<PartJoint, { kind: "fixed" }>): Vec3Tuple | null => {
     const known = axisAts.get(j.id);
     if (known !== undefined) return known;
-    const x = safe(j.axis.at.x, `"${j.name}" axis`);
-    const y = safe(j.axis.at.y, `"${j.name}" axis`);
-    const z = safe(j.axis.at.z, `"${j.name}" axis`);
-    const at: Vec3Tuple | null = x === null || y === null || z === null ? null : [x, y, z];
+    const at = readPoint(j.axis.at, `"${j.name}" axis`);
     axisAts.set(j.id, at);
     return at;
   };
@@ -190,10 +181,7 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
   const point3 = (p: BodyPoint["at"], label: string): Vec3Tuple | null => {
     const known = point3s.get(p);
     if (known !== undefined) return known;
-    const x = safe(p.x, label);
-    const y = safe(p.y, label);
-    const z = safe(p.z, label);
-    const at: Vec3Tuple | null = x === null || y === null || z === null ? null : [x, y, z];
+    const at = readPoint(p, label);
     point3s.set(p, at);
     return at;
   };
@@ -241,6 +229,7 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
     return `${label} can't be solved: ${why[r.reason]}`;
   };
   const solved = new Map<string, number>();
+  const fixedTrackFolds = new Map<string, number>();
   const attempted = new Set<string>();
   /** Work out the joints a closure solves, once. A loop it can't solve leaves them unset, with the reason as an issue. */
   const solveClosure = (c: PartClosure): void => {
@@ -269,6 +258,17 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
       const lineAt = point3(c.line.at, label);
       const along = direction(c.line.along, label);
       if (!pivot || !point || !lineAt || !along) return;
+      const shoulder = jointOfBody.get(first.parent);
+      if (c.line.body === GROUND_BODY && shoulder?.kind === "revolute" && shoulder.parent === GROUND_BODY && shoulder.axis.along === first.axis.along && shoulder.value !== undefined) {
+        const at = axisAt(shoulder);
+        const angle = values.get(shoulder.id);
+        const fold = at && angle != null ? fixedTrackFoldAngle({ axisAt: pivot, axis: k, point, lineAt, lineAlong: along, branch: c.solve.branch, toleranceMm }, at, angle) : null;
+        if (fold !== null) {
+          fixedTrackFolds.set(first.id, fold);
+          solved.set(first.id, fold === -180 ? 180 : fold);
+          return;
+        }
+      }
       // The line where its body now is, seen from the body the joint rides on.
       const toParent = mul(inverseRigid(placeOf(first.parent)), placeFor(c.line.body));
       const r = solveTurnToLine({ axisAt: pivot, axis: k, point, lineAt: apply(toParent, lineAt), lineAlong: movedDirection(toParent, along), branch: c.solve.branch, toleranceMm });
@@ -356,18 +356,28 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
   const stepsOf = new Map<string, SolidStep[]>([[GROUND_BODY, []]]);
   for (const id of bodyNames.keys()) if (!stepsOf.has(id)) stepsOf.set(id, []);
   const featureBounds: Bounds[] = [];
+  const drawnOf = new Map<string, Bounds[]>();
   for (const id of order) {
     const body = bodyOfFeature.get(id) ?? GROUND_BODY;
     stepsOf.get(body)?.push(...(stepsBy.get(id) ?? []));
     const place = places.get(body) ?? IDENTITY;
-    for (const b of boundsBy.get(id) ?? []) featureBounds.push(place === IDENTITY ? b : { id: b.id, ...boundsOf(boxCorners(b).map((q) => apply(place, q))) });
+    const drawn = drawnOf.get(body) ?? [];
+    drawnOf.set(body, drawn);
+    drawn.push(...(boundsBy.get(id) ?? []));
+    if (!posedFeatureBounds) continue;
+    for (const b of boundsBy.get(id) ?? []) {
+      // Both writes to the mesh are monotone coordinate rounding. Transform
+      // the rounded rest corners before rounding the extrema in the posed frame.
+      const corners = boxCorners(b).flatMap((p) => [apply(place, p), roundedPoint(apply(place, roundedPoint(p)))]);
+      featureBounds.push({ id: b.id, ...boundsOf(corners) });
+    }
   }
   const bodies: ResolvedBody[] = [];
   for (const [id, name] of bodyNames) {
     const steps = stepsOf.get(id) ?? [];
     const first = steps[0];
     if (first && first.operation !== "join" && unloaded.length === 0) issues.push({ field: first.id, message: id === GROUND_BODY ? "The first solid feature must add material (join); there is nothing yet to cut or intersect" : `Body "${name}": its first solid feature must add material (join); there is nothing yet in the body to cut or intersect` });
-    bodies.push({ id, name: id === GROUND_BODY ? GROUND_BODY : name, program: { steps, circularSegments: segments }, transform: places.get(id) ?? IDENTITY });
+    bodies.push({ id, name: id === GROUND_BODY ? GROUND_BODY : name, program: { steps, circularSegments: segments }, transform: places.get(id) ?? IDENTITY, drawnBounds: drawnOf.get(id) ?? [] });
   }
   solidModelIssues(model, sketches, issues);
 
@@ -407,7 +417,15 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
 
   const joints: ResolvedJoint[] = model.joints.filter((j) => jointOfBody.get(j.child) === j).map((j) => {
     const solver = solverOf.get(j.id);
-    return { id: j.id, kind: j.kind, parent: j.parent, child: j.child, value: values.get(j.id) ?? null, ...(solver ? { solvedBy: solver.id } : {}) };
+    const drawnAt = j.kind === "fixed" ? null : (axisAts.get(j.id) ?? null);
+    const parent = places.get(j.parent) ?? IDENTITY;
+    // Use a point on the axis with its redundant along-axis coordinate removed before transforming it.
+    const anchor: Vec3Tuple | null = drawnAt && j.kind === "revolute"
+      ? [j.axis.along === "x" ? 0 : drawnAt[0], j.axis.along === "y" ? 0 : drawnAt[1], j.axis.along === "z" ? 0 : drawnAt[2]]
+      : drawnAt;
+    const axis = j.kind !== "fixed" && anchor ? { axis: { at: apply(parent, anchor), along: movedDirection(parent, AXIS[j.axis.along]) } } : {};
+    const fixedTrackFold = fixedTrackFolds.get(j.id);
+    return { id: j.id, kind: j.kind, parent: j.parent, child: j.child, value: values.get(j.id) ?? null, ...(solver ? { solvedBy: solver.id } : {}), ...(fixedTrackFold !== undefined ? { fixedTrackFold } : {}), ...axis };
   });
   const ground = bodies[0];
   return { sketches, program: ground ? ground.program : { steps: [], circularSegments: segments }, bodies, joints, closures, featureBounds, issues, notes, unloaded };

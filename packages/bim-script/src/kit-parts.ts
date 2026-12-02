@@ -22,6 +22,7 @@ import {
   type PartHostingMode,
   type PartModel2,
   type PartModel3,
+  type PartPosition,
   type PartProfile,
   type PartSymbol,
   type PartTypeDefinition,
@@ -306,6 +307,7 @@ export class PartBuilder {
   private readonly planSymbols: SymbolPrimitive[] = [];
   private readonly clearances: NonNullable<PartTypeDefinition["clearances"]> = [];
   private motion: Mechanism | undefined;
+  private readonly positions: PartPosition[] = [];
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
   private counter = 0;
   private lastIds: string[] = [];
@@ -318,6 +320,12 @@ export class PartBuilder {
   /** Group drawn features into rigid bodies and define how the bodies move. */
   mechanism(spec: Mechanism): this {
     this.motion = spec;
+    return this;
+  }
+
+  /** A named parked pose or a travel driven by one instance parameter. */
+  position(spec: Omit<PartPosition, "envelopes"> & { envelopes?: PartPosition["envelopes"] }): this {
+    this.positions.push({ ...spec, envelopes: spec.envelopes ?? [] });
     return this;
   }
 
@@ -977,6 +985,7 @@ export class PartBuilder {
       source: { kind: "script" },
       ...(this.features.length > 0 || this.motion ? { model: this.motion ? { ...model, ...this.motion, schema: 3 } : model } : {}),
       ...(this.clearances.length > 0 ? { clearances: [...this.clearances] } : {}),
+      ...(this.positions.length > 0 ? { positions: [...this.positions] } : {}),
     });
   };
 }
