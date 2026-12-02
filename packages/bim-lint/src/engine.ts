@@ -511,6 +511,7 @@ export class LintEngine {
       },
       bodiesNear,
       obstaclesNear: (box) => recordsAt(state.obstacleSlotsNear(box)),
+      unavailableBodies: () => recordsAt([...state.unavailableBodies.keys()]),
       surfacesAt: (x, y) => this.surfacesAt(state, x, y),
       surfacesNear: (box) => {
         const out: Surface[] = [];

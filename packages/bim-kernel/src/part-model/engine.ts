@@ -2,27 +2,12 @@ import type { ConvexPieces, Mat4Tuple, SolidProgram, TriangleMesh } from "@permi
 import { canonicalJson } from "../canonical";
 import { modelShapeParams, paramValue, resolveDim, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
+import { IDENTITY_MAT4, meshBounds } from "./mat4";
 import { bodiesMeshKey, modelMeshKey, partMeshProvider as provider, registerPartMeshProvider, type PartMeshProvider } from "./mesh-provider";
 import { resolvePartModel, type ResolvedBody } from "./resolve";
 import { apply } from "./resolve-2";
 import type { DetailLevel } from "./schema";
 import { GROUND_BODY, isPartModel3, type AnyPartModel, type PartModel3 } from "./schema-3";
-
-/**
- * Meshes for modeled parts. The kernel never loads the geometry engine; the
- * host (browser, worker, MCP server) registers a provider once:
- *
- *   setPartMeshProvider(new MeshCache(await loadManifoldEngine()))
- *
- * Drawing a modeled part without one throws PartGeometryUnavailableError, so
- * a missing engine shows up as an error, never as a part silently drawn as a
- * box.
- *
- * A part that moves (part model schema 3) is built body by body: each body's
- * solid is made once as drawn, under a key its joint values don't enter, and
- * then only moved to where its joints put it. Changing a joint's value costs
- * a matrix per body, not a new solid.
- */
 
 export type { PartMeshProvider } from "./mesh-provider";
 
@@ -85,22 +70,15 @@ export interface PartBodyMesh {
   readonly mesh: TriangleMesh;
 }
 
-/**
- * The modeled part's triangles body by body: what `partMesh` joins into
- * one. A part that moves answers with each body that has a solid, the fixed
- * piece first; a part that doesn't answers with one, its whole solid. A
- * writer that keeps the pieces apart (one IFC item per body) reads this.
- */
+/** Meshes in the posed part frame, in body order with the fixed piece first. */
 export function partBodyMeshes(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartBodyMesh[] {
   const model = def.model;
   if (!model) throw new PartModelError(`${def.typeName} has no model`, "model");
   if (!provider) throw new PartGeometryUnavailableError();
   if (!isPartModel3(model)) return [{ id: GROUND_BODY, name: def.typeName, mesh: partMesh(def, values, detail) }];
   const out: PartBodyMesh[] = [];
-  const drawnKey = bodiesKey(def, model, values, detail);
-  for (const body of posedBodies(def, model, values, detail)) {
-    if (body.program.steps.length === 0) continue;
-    out.push({ id: body.id, name: body.name, mesh: movedMesh(provider.get(`${drawnKey}|body:${body.id}`, () => body.program), body.transform) });
+  for (const { body, key } of bodySolids(def, model, values, detail)) {
+    out.push({ id: body.id, name: body.name, mesh: movedMesh(provider.get(key, () => body.program), body.transform) });
   }
   return out;
 }
@@ -113,23 +91,15 @@ export interface PartBodyPieces {
   readonly pieces: ConvexPieces;
 }
 
-/**
- * A part that moves, body by body, as the convex pieces clash reads, each
- * where it was drawn. Built once per type, size and detail level: stepping
- * the part through its travel then costs one rigid move per body per state
- * and no new solid, and every clash can say which body it was. A part with
- * no bodies and joints has none.
- */
+/** Convex pieces in each body's drawn frame. Joint values leave these solids unchanged. */
 export function partBodyPieces(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartBodyPieces[] {
   const model = def.model;
   if (!model) throw new PartModelError(`${def.typeName} has no model`, "model");
   if (!provider) throw new PartGeometryUnavailableError();
   if (!isPartModel3(model)) return [];
   const out: PartBodyPieces[] = [];
-  const drawnKey = bodiesKey(def, model, values, detail);
-  for (const body of posedBodies(def, model, values, detail)) {
-    if (body.program.steps.length === 0) continue;
-    out.push({ id: body.id, name: body.name, pieces: provider.pieces(`${drawnKey}|body:${body.id}`, () => body.program) });
+  for (const { body, key } of bodySolids(def, model, values, detail)) {
+    out.push({ id: body.id, name: body.name, pieces: provider.pieces(key, () => body.program) });
   }
   return out;
 }
@@ -156,12 +126,11 @@ export function partConvexPieces(def: PartTypeDefinition, values: Readonly<Recor
   if (hit) return hit;
   const pieces: Array<{ positions: Float32Array; indices: Uint32Array }> = [];
   let cellMm = 0;
-  const places = new Map(posedBodies(def, model, values, detail).map((b) => [b.id, b.transform]));
-  for (const body of partBodyPieces(def, values, detail)) {
-    // A rigid move keeps a convex piece convex, so the body's pieces as drawn are its pieces anywhere.
-    cellMm = Math.max(cellMm, body.pieces.cellMm);
-    const place = places.get(body.id) ?? IDENTITY_MOVE;
-    for (const piece of body.pieces.pieces) pieces.push({ positions: movedPositions(piece.positions, place), indices: piece.indices });
+  const bodies = posedBodies(def, model, values, detail);
+  for (const { body, key: bodyKey } of bodySolids(def, model, values, detail, bodies)) {
+    const drawn = provider.pieces(bodyKey, () => body.program);
+    cellMm = Math.max(cellMm, drawn.cellMm);
+    for (const piece of drawn.pieces) pieces.push({ positions: movedPositions(piece.positions, body.transform), indices: piece.indices });
   }
   return remember(posedPieces, key, { pieces, cellMm });
 }
@@ -190,15 +159,7 @@ function remember<T>(map: Map<string, T>, key: string, value: T): T {
   return value;
 }
 
-/**
- * Where each body of a part that moves is at these values: its id, its place
- * (one rigid move) and the boxes of its solid features as drawn. Resolving
- * only: no solid is built and the geometry engine isn't needed, so stepping a
- * part through a thousand positions costs a thousand small matrix products.
- * The fixed piece (`ground`) comes first. A part with no bodies and joints
- * has none. Throws `PartModelError` when the model has an issue at these
- * values (a joint past its limit, a closure that can't close).
- */
+/** Resolve rigid body transforms and drawn bounds without building solids. */
 export function partBodyPoses(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): readonly ResolvedBody[] {
   const model = def.model;
   if (!model || !isPartModel3(model)) return [];
@@ -220,10 +181,15 @@ function bodiesKey(def: PartTypeDefinition, model: PartModel3, values: Readonly<
   return bodiesMeshKey(model, detail, resolved);
 }
 
-const IDENTITY_MOVE: Mat4Tuple = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+function* bodySolids(def: PartTypeDefinition, model: PartModel3, values: Readonly<Record<string, ParamValue>>, detail: DetailLevel, bodies?: readonly ResolvedBody[]) {
+  const drawnKey = bodiesKey(def, model, values, detail);
+  for (const body of bodies ?? posedBodies(def, model, values, detail)) {
+    if (body.program.steps.length) yield { body, key: `${drawnKey}|body:${body.id}` };
+  }
+}
 
 function isIdentity(m: Mat4Tuple): boolean {
-  return m.every((v, i) => v === IDENTITY_MOVE[i]);
+  return m.every((v, i) => v === IDENTITY_MAT4[i]);
 }
 
 /** Positions moved by a rigid transform: worked in doubles, stored as the mesh stores them. */
@@ -234,24 +200,10 @@ function movedPositions(positions: Float32Array, m: Mat4Tuple): Float32Array {
   return out;
 }
 
-function boundsOfPositions(positions: Float32Array): TriangleMesh["bounds"] {
-  if (positions.length < 3) return { min: [0, 0, 0], max: [0, 0, 0] };
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i + 2 < positions.length; i += 3) {
-    for (let k = 0; k < 3; k++) {
-      const v = positions[i + k] ?? 0;
-      if (v < (min[k] ?? 0)) min[k] = v;
-      if (v > (max[k] ?? 0)) max[k] = v;
-    }
-  }
-  return { min: [min[0] ?? 0, min[1] ?? 0, min[2] ?? 0], max: [max[0] ?? 0, max[1] ?? 0, max[2] ?? 0] };
-}
-
 function movedMesh(mesh: TriangleMesh, m: Mat4Tuple): TriangleMesh {
   if (isIdentity(m)) return mesh;
   const positions = movedPositions(mesh.positions, m);
-  return { positions, indices: mesh.indices, triangleCount: mesh.triangleCount, bounds: boundsOfPositions(positions) };
+  return { positions, indices: mesh.indices, triangleCount: mesh.triangleCount, bounds: meshBounds(positions) };
 }
 
 /** Several bodies' triangles as one mesh, in body order (the bodies stay separate solids). */
@@ -268,5 +220,5 @@ function joinedMesh(meshes: readonly TriangleMesh[]): TriangleMesh {
     pOff += m.positions.length;
     iOff += m.indices.length;
   }
-  return { positions, indices, triangleCount: indices.length / 3, bounds: boundsOfPositions(positions) };
+  return { positions, indices, triangleCount: indices.length / 3, bounds: meshBounds(positions) };
 }

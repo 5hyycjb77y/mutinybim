@@ -78,6 +78,17 @@ export const clearanceRules: readonly RuleDef[] = [
         if (zone.excludes === "foreign_systems") continue;
         const solid = zoneSolid(zone, tol);
         if (!solid) continue;
+        // A travel's swept space that holds only at its tested states: checked as it is, and said, never vouched for.
+        if (zone.uncertified) {
+          ctx.emit({
+            rule: "clearance-intrusion",
+            severity: "warning",
+            elementIds: [el.id],
+            at: { level: ctx.levelNameOf(el), x_ft: feet((zone.corners[0].x + zone.corners[2].x) / 2), y_ft: feet((zone.corners[0].y + zone.corners[2].y) / 2), z_ft: feet(zone.bottomMm) },
+            message: clip(`${owner}'s ${zone.name.toLowerCase()} is checked only where its tested states put it: ${zone.uncertified}`),
+            fix: { tool: "bim_set_parameters", hint: clip(`give ${owner}'s travel joint values that only rise or only fall as it moves`, 120) },
+          });
+        }
         for (const body of intruders(ctx, el, solid.box)) {
           if (reported.has(body.key)) continue;
           const m = measurePair([solid.convex], body.pieces(), 0);
