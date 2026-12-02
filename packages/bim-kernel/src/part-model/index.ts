@@ -4,8 +4,8 @@ export { solveSketch, sketchProfile, expandedEntities, type SketchInputs, type S
 export { DEFAULT_CIRCULAR_SEGMENTS, allPlanes, featureShows, modelDims, planeFrame, planeLineIn, resolvePartModel, resolveSketchSet, type ModelIssue, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolvedSketch } from "./resolve";
 export { PartGeometryUnavailableError, PartModelError, partBodyMeshes, partBodyPieces, partBodyPoses, partConvexPieces, partGeometryReady, partMesh, partMeshKey, setPartMeshProvider, type PartBodyMesh, type PartBodyPieces, type PartMeshProvider } from "./engine";
 export { DEFAULT_SWEEP_STEPS, MAX_TURN_PER_STEP_DEG, sweepStates, sweepSteps, sweepValue, sweptBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./motion";
-export { ImportedBodyStore, importedBody, setImportedBodySource, type ImportedBodySource } from "./bodies";
-export { MAX_RESOLVED_STEPS, modelDims2, resolvePartModel2 } from "./resolve-2";
+export { ImportedBodyStore, importedBody, effectiveImportedBody as resolvedImportedBody, setImportedBodySource, type ImportedBodySource } from "./bodies";
+export { MAX_RESOLVED_STEPS, turningBoxBounds, modelDims2, resolvePartModel2 } from "./resolve-2";
 export { mechanismDims, modelDims3, resolvePartModel3 } from "./resolve-3";
 export { float32Ulp } from "./resolve-common";
 export * from "./commands";
