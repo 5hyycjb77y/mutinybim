@@ -11,6 +11,7 @@ import { BUILTIN_CONNECTOR_IDS, BUILTIN_SERVICES, BUILTIN_SYSTEM_KIND_IDS } from
 import { BUILTIN_LIBRARY_VERSION } from "../library/builtin";
 import { GEOMETRY_SOLID_PROGRAM_2_FEATURE } from "../part-model/schema-2";
 import { GEOMETRY_PART_MECHANISM_1_FEATURE, isPartModel3, isSolidProgramModel } from "../part-model/schema-3";
+import { PARTS_POSITION_VALUES_FEATURE } from "../part-model/clearance";
 
 /**
  * Writers validate services at command time (MIGRATION-PLAN §3, §6
@@ -212,6 +213,19 @@ function checkPartMechanism(next: Extract<BimElement, { kind: "part_type" }>, pr
   refuse("invalid_value", `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that doesn't store parts that move (bodies and joints). Try again once the server is updated`, [next.id]);
 }
 
+/**
+ * A part type newly written with positions that name values or a sweep needs a peer that reads them. An older one
+ * parses positions strictly and would fail on the fields it doesn't know, so the write is refused here, in words,
+ * before it gets there. Positions as stored before (envelopes only) pass.
+ */
+function checkPartPositions(next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
+  const positions = next.definition.positions;
+  if (!positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) return;
+  if (prior?.kind === "part_type" && sameJson(prior.definition.positions, positions)) return;
+  if (peerReadsServiceFeature(PARTS_POSITION_VALUES_FEATURE)) return;
+  refuse("invalid_value", `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that doesn't store positions that set values or sweep a range. Try again once the server is updated`, [next.id]);
+}
+
 /** A link written with `adapter` / `design` to a peer that doesn't read them goes out in the old shape, or is refused when the old shape can't say it. */
 function linkForPeer(working: Record<string, BimElement>, next: ServiceLink, prior: BimElement | undefined): void {
   if (next.adapter === undefined && next.design === undefined) return;
@@ -234,6 +248,7 @@ function checkTouched(base: Readonly<Record<string, BimElement>>, working: Recor
       checkSolidProgram(next, base[id]);
       checkFormulaFunctions(next, base[id]);
       checkPartMechanism(next, base[id]);
+      checkPartPositions(next, base[id]);
     }
     if (next.kind === "service_link") linkForPeer(working, next, base[id]);
     after.clear();

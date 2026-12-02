@@ -1,7 +1,8 @@
 import type { Frame, LoftSection, Loop, Mat4Tuple, SolidStep, Vec3Tuple } from "@permitzip/bim-geometry";
 import type { Dim } from "../part-dim";
 import { effectiveImportedBody } from "./bodies";
-import { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, inFrame, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
+import { applyMat4 as apply, mulMat4 as mul } from "./mat4";
+import { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, float32Ulp, inFrame, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import type { DetailLevel, PlaneAxis } from "./schema";
 import type { PartFeature2, PartModel2, PartProfile } from "./schema-2";
 import { expandedEntities, sketchProfile, type Uv } from "./sketch";
@@ -42,15 +43,31 @@ function rotate(v: Vec3Tuple, k: Vec3Tuple, rad: number): Vec3Tuple {
   return add(add(scale(v, c), scale(cross(k, v), s)), scale(k, dot(k, v) * (1 - c)));
 }
 
-export function mul(a: Mat4Tuple, b: Mat4Tuple): Mat4Tuple {
-  const out = new Array<number>(16).fill(0);
-  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) out[c * 4 + r] = (out[c * 4 + r] ?? 0) + (a[k * 4 + r] ?? 0) * (b[c * 4 + k] ?? 0);
-  return out as unknown as Mat4Tuple;
+/** Endpoints and coordinate extrema of a profile vertex's circular path. */
+function arcExtrema(pts: Vec3Tuple[], point: Vec3Tuple, center: Vec3Tuple, axis: Vec3Tuple, startDeg: number, endDeg: number): void {
+  const rel = sub(point, center);
+  const radial = sub(rel, scale(axis, dot(axis, rel)));
+  const tangent = cross(axis, rel);
+  const start = ((startDeg % 360) * Math.PI) / 180;
+  const end = start + ((endDeg - startDeg) * Math.PI) / 180;
+  const at = (angle: number) => add(center, rotate(rel, axis, angle));
+  pts.push(at(start), at(end));
+  // Each coordinate is a constant plus radial[i] cos(t) + tangent[i] sin(t).
+  for (const i of [0, 1, 2] as const) {
+    const peak = Math.atan2(tangent[i], radial[i]);
+    const first = peak + Math.PI * Math.ceil((start - peak) / Math.PI);
+    for (let t = first; t <= end; t += Math.PI) pts.push(at(t));
+  }
 }
 
-export function apply(m: Mat4Tuple, p: Vec3Tuple): Vec3Tuple {
-  return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
+/** Analytic arc extrema are in doubles. Pad for mesh construction about the axis and Float32 storage. */
+function arcMeshBounds(pts: readonly Vec3Tuple[], scaleMm: number): Pick<Bounds, "min" | "max"> {
+  const box = boundsOf(pts);
+  const pad = 2 * float32Ulp(Math.max(scaleMm, ...box.min.map(Math.abs), ...box.max.map(Math.abs)));
+  return { min: [box.min[0] - pad, box.min[1] - pad, box.min[2] - pad], max: [box.max[0] + pad, box.max[1] + pad, box.max[2] + pad] };
 }
+
+export { apply, mul };
 
 export const translation = (t: Vec3Tuple): Mat4Tuple => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1];
 
@@ -328,27 +345,27 @@ export function resolveSolidFeatures(model: SolidProgramModel, num: (d: Dim, fie
           issues.push({ field: f.id, message: `"${f.name}" revolves about ${f.axis}, which must be a line with length in its profile's sketch` });
           break;
         }
-        const startDeg = safe(f.startAngle, `"${f.name}" start angle`);
-        const endDeg = safe(f.endAngle, `"${f.name}" end angle`);
-        if (startDeg === null || endDeg === null) break;
-        if (!(endDeg > startDeg) || endDeg - startDeg > 360) {
+        const start = safe(f.startAngle, `"${f.name}" start angle`);
+        const end = safe(f.endAngle, `"${f.name}" end angle`);
+        if (start === null || end === null) break;
+        const sweep = end - start;
+        if (!(sweep > 0) || sweep > 360) {
           issues.push({ field: f.id, message: `"${f.name}" must turn more than 0° and at most 360°` });
           break;
         }
+        // Reduce before converting to radians, and keep the sweep measured from the original angles.
+        const startDeg = start % 360;
+        const endDeg = startDeg + sweep;
         const l = Math.hypot(b.u - a.u, b.v - a.v);
         const d = { u: (b.u - a.u) / l, v: (b.v - a.v) / l };
         const loops = [p.outer, ...p.holes];
         if (visible) steps.push({ id: f.id, operation: f.operation, op: { kind: "revolve", frame: p.rs.frame, loops, axisPoint: [a.u, a.v], axisDirection: [d.u, d.v], startDeg, endDeg } });
         if (f.operation === "join") {
-          // The full turn's box: every profile point at every quarter of its circle.
           const c0 = inFrame(p.rs.frame, a.u, a.v, 0);
           const k = unit(sub(inFrame(p.rs.frame, b.u, b.v, 0), c0));
           const pts: Vec3Tuple[] = [];
-          for (const [u, v] of p.outer) {
-            const q = inFrame(p.rs.frame, u, v, 0);
-            for (let i = 0; i < 8; i++) pts.push(add(c0, rotate(sub(q, c0), k, (i * Math.PI) / 4)));
-          }
-          bounds.push({ id: f.id, ...boundsOf(pts) });
+          for (const [u, v] of p.outer) arcExtrema(pts, inFrame(p.rs.frame, u, v, 0), c0, k, startDeg, endDeg);
+          bounds.push({ id: f.id, ...arcMeshBounds(pts, len(c0) + len(p.rs.frame.origin)) });
         }
         break;
       }
@@ -374,6 +391,7 @@ export function resolveSolidFeatures(model: SolidProgramModel, num: (d: Dim, fie
         }
         const loops = [p.outer, ...p.holes];
         const pts: Vec3Tuple[] = [];
+        let arcScale = 0;
         const sample = (fr: Frame) => {
           for (const [u, v] of p.outer) pts.push(inFrame(fr, u, v, 0));
         };
@@ -401,17 +419,15 @@ export function resolveSolidFeatures(model: SolidProgramModel, num: (d: Dim, fie
             const k = seg.axis as Vec3Tuple;
             const deg = seg.angleDeg ?? 0;
             const rel = sub(c, frame.origin);
+            arcScale = Math.max(arcScale, len(c) + len(frame.origin));
             if (visible) steps.push({ id, operation: f.operation, op: { kind: "revolve", frame, loops, axisPoint: [dot(rel, frame.uAxis), dot(rel, frame.vAxis)], axisDirection: [dot(k, frame.uAxis), dot(k, frame.vAxis)], startDeg: 0, endDeg: deg } });
-            for (let s = 1; s <= 8; s++) {
-              const rad = (((deg * s) / 8) * Math.PI) / 180;
-              sample(moved(frame, (v) => rotate(v, k, rad), add(c, rotate(sub(frame.origin, c), k, rad))));
-            }
+            for (const [u, v] of p.outer) arcExtrema(pts, inFrame(frame, u, v, 0), c, k, 0, deg);
             const rad = (deg * Math.PI) / 180;
             frame = moved(frame, (v) => rotate(v, k, rad), add(c, rotate(sub(frame.origin, c), k, rad)));
           }
           sample(frame);
         }
-        if (ok && f.operation === "join") bounds.push({ id: f.id, ...boundsOf(pts) });
+        if (ok && f.operation === "join") bounds.push({ id: f.id, ...(arcScale > 0 || chain.some((s) => s.kind === "arc") ? arcMeshBounds(pts, arcScale) : boundsOf(pts)) });
         if (!ok) steps.length = 0;
         break;
       }
