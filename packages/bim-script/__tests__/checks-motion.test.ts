@@ -8,7 +8,7 @@
  * could not ask for the rules and a compact report dropped the numbers.
  */
 import { MeshCache } from "@permitzip/bim-geometry";
-import { DEFAULT_SETTINGS, exampleFoldingLeaves, ImportedBodyStore, isPartModel3, planCommit, setImportedBodySource, setPartMeshProvider, withUpgradePolicy, type Command, type ModelState, type PartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, ImportedBodyStore, isPartModel3, planCommit, setImportedBodySource, setPartMeshProvider, withUpgradePolicy, type Command, type ModelState, type PartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { CLASH_TYPES, evaluateClashes, evaluateClashReport } from "../src/kit-checks";
 
@@ -126,11 +126,52 @@ describe("checks: motion", () => {
     expect(evaluateClashReport(model, { types: ["motion"], detail: "summary" }).by_rule["clash-motion"]).toBe(1);
   });
 
+  it("a check of what a script touched answers for the parts placed from a part type it edited", () => {
+    // The script changed the type, not the placed part: the clash the leaves' travel makes is still the type's to answer for.
+    const model = leavesAndDuct();
+    const touched = evaluateClashes(model, { types: ["motion"], scope: "touched" }, ["folding-leaves"]);
+    expect(touched.find((f) => f.rule === "clash-motion")?.elementIds).toContain("leaves-1");
+  });
+
   it("the compact report keeps a motion finding's numbers", () => {
     const report = evaluateClashReport(leavesAndDuct(), { types: ["motion"], detail: "compact" });
     expect(report.by_rule["clash-motion"]).toBe(1);
     const row = (report.findings ?? []).find((f) => f.rule === "clash-motion");
     expect(row && "motion" in row ? row.motion?.depthMm : undefined).toBeGreaterThan(25);
+  });
+
+  it("a check around an obstacle never reads clear for a travel that can't be vouched for, whatever the filters (Astra r3 new 9)", () => {
+    // 360 q (1 - q) in one step: both tested states are flat, half way the pivot is at 90° and the leaves cross a duct 1000 mm
+    // off. The tested box never reaches the duct.
+    const leaves = exampleFoldingLeaves();
+    const model3 = leaves.model;
+    if (!model3 || !isPartModel3(model3)) throw new Error("schema 3");
+    const back: PartTypeDefinition = {
+      ...leaves,
+      positions: leaves.positions?.map((p) => (p.sweep ? { ...p, sweep: { ...p.sweep, steps: 1 } } : p)),
+      model: { ...model3, closures: [], joints: model3.joints.map((j) => (j.kind !== "revolute" ? j : j.id === "pivot" ? { kind: "revolute" as const, id: j.id, name: j.name, parent: j.parent, child: j.child, axis: j.axis, value: { formula: "360 * fold_q * (1 - fold_q)" } } : { ...j, value: 0 })) },
+    };
+    let model = leavesAndDuct(back);
+    const duct = elementsOfKind(model.elements, "run_segment").map((el) => el.id);
+    expect(duct.length).toBeGreaterThan(0);
+    // The duct moved out to 1000 mm, where only the untested half of the travel reaches.
+    model = { ...model, elements: Object.fromEntries(Object.entries(model.elements).map(([id, el]) => [id, el.kind === "run_segment" ? { ...el, start: { ...el.start, y: 20 * FT + 1000 }, end: { ...el.end, y: 20 * FT + 1000 } } : el])) };
+    const touched = evaluateClashReport(model, { types: ["motion"], scope: "touched", detail: "summary" }, duct);
+    expect(touched.not_checked?.some((n) => n.rule === "clash-motion-untested" && n.elements?.includes("leaves-1"))).toBe(true);
+    // An error-only report keeps it too: what wasn't checked isn't a finding a severity filter drops.
+    const errors = evaluateClashReport(model, { types: ["motion"], scope: "touched", minSeverity: "error", detail: "summary" }, duct);
+    expect(errors.total).toBe(0);
+    expect(errors.not_checked?.some((n) => n.rule === "clash-motion-untested")).toBe(true);
+    // The findings list a script reads carries it as well, still an array.
+    const list = evaluateClashes(model, { types: ["motion"], scope: "touched", minSeverity: "error" }, duct);
+    expect(Array.isArray(list)).toBe(true);
+    expect(list.not_checked?.some((n) => n.rule === "clash-motion-untested")).toBe(true);
+    // 20 m off, the duct is past anything the leaves' rigid links can reach from the pivot, whatever the pivot does
+    // between tested states (triage item 9): nothing is said of the leaves there.
+    const far = { ...model, elements: Object.fromEntries(Object.entries(model.elements).map(([id, el]) => [id, el.kind === "run_segment" ? { ...el, start: { ...el.start, y: 20 * FT + 20_000 }, end: { ...el.end, y: 20 * FT + 20_000 } } : el])) };
+    const away = evaluateClashReport(far, { types: ["motion"], scope: "touched", detail: "summary" }, duct);
+    expect(away.not_checked?.some((n) => n.elements?.includes("leaves-1")) ?? false).toBe(false);
+    expect(away.total).toBe(0);
   });
 
   it("serializes an error-only uncertified slide with its coverage", () => {

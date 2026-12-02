@@ -1,5 +1,5 @@
 import { partLabelOf, routingIssues, runLabel, type ModelState, type RunIssue } from "@permitzip/bim-kernel";
-import { LintDeadline, type LintEngine, type LintRunOptions } from "./engine";
+import { LintDeadline, withPlacedParts, type LintEngine, type LintRunOptions } from "./engine";
 import type { Finding, FindingMotion, LintConfig, MotionInterval } from "./types";
 
 /**
@@ -120,12 +120,14 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   const deadline = t0 + budget;
   const radius = config.scope_radius_ft * MM_PER_FT;
   if (engine.revision !== before.revision) engine.build(before);
-  const beforeBoxes = engine.boxesIn(before, changedIds);
-  const afterBoxes = engine.boxesIn(after, changedIds);
+  // A part type has no body: the parts placed from it are what its edit moves, so they set the scope and the pairs.
+  const moved = withPlacedParts(changedIds, before, after);
+  const beforeBoxes = engine.boxesIn(before, moved);
+  const afterBoxes = engine.boxesIn(after, moved);
   const docKinds = new Set(["view", "sheet", "viewport", "drawing_item"]);
   const base = engine.scopeFor(changedIds, beforeBoxes, afterBoxes, radius);
   const documents = changedIds.filter((id) => docKinds.has(before.elements[id]?.kind ?? "") || docKinds.has(after.elements[id]?.kind ?? ""));
-  const scope = { ...base, documents, pairsFrom: changedIds };
+  const scope = { ...base, documents, pairsFrom: moved };
   const deferred = (reason: string): LintBlock => ({
     status: "deferred",
     ruleset: config.ruleset,
