@@ -841,6 +841,7 @@ export type PipeMaterial = Extract<RunSize, { shape: "pipe" }>["material"];
 export type RouteEnd = NonNullable<Extract<EditCommand, { type: "route_run" }>["from"]>;
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
 export type PartCategory = PartTypeDefinition["category"];
+export type Mechanism = Pick<Extract<NonNullable<PartTypeDefinition["model"]>, { schema: 3 }>, "bodies" | "joints" | "closures">;
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
 export interface CalcValue { readonly key: string; readonly label: string; readonly value: number | string | boolean | null; readonly unit: string | null }
 /** A calculation's answer: its values, and what it flagged. */

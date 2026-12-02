@@ -4,6 +4,7 @@ import {
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
   elementValues,
+  exampleFoldingLeaves,
   END_INVERT_KEY,
   executeCommand,
   HANDOFF_FROM_SYSTEM_KEY,
@@ -5699,5 +5700,10 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  const { positions: _positions, ...foldingDoor } = exampleFoldingLeaves();
+  m = runCmds(m, [{ type: "place_part", partId: "showcase-folding-door", typeId: "showcase-folding-door-type", levelId: "L1",
+    position: pt(W_ALL + 4 * FT, D_ALL / 2), mark: "FD-1", discipline: "architecture",
+    partType: { ...foldingDoor, familyName: "Showcase folding door", typeName: "900 x 2100", typeValues: { ...foldingDoor.typeValues, leaf_width: 900 } },
+  }]);
   return m;
 }
