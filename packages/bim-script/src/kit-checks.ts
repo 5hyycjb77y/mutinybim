@@ -1,4 +1,4 @@
-import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { LintEngine, readLintConfig, withPlacedParts, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import { elementValues, type ModelState } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
@@ -186,7 +186,8 @@ function runClashes(model: ModelState, options: RawClashReportOptions, touchedId
   }
 
   const minRank = options.minSeverity ? SEVERITY_RANK[options.minSeverity] : 2;
-  const idSet = ids && ids.length > 0 ? new Set(ids) : null;
+  // A part type has no body of its own: its findings name the parts placed from it, as the engine's scope does.
+  const idSet = ids && ids.length > 0 ? new Set(withPlacedParts(ids, model)) : null;
   let wantedLevel: string | null = null;
   if (options.level) {
     const q = options.level.trim().toLowerCase();
