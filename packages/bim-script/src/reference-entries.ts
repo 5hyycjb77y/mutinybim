@@ -1409,7 +1409,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "ctx.decisions.why",
-    summary: "Backward knowledge-graph query: explains why an element, system, space, zone, or determination exists by traversing requirements, rules, and matching Storybook chapters (bounded to <= 15 items). A requirement item's `node.id` is the id `set_requirement_state` takes; a rule's record id (`rule:<ruleId>`) answers with the requirements its rule makes. The target must be in the script's reads (add `space` to `reads.kinds` to ask about a room).",
+    summary: "Backward knowledge-graph query: explains why an element, system, space, zone, or determination exists by traversing requirements, rules, and matching Storybook chapters (bounded to <= 15 items). For an element it lists the requirements of its space and its own, plus the model-wide ones it counts toward or whose rule names one of its classes. A requirement item's `node.id` is the id `set_requirement_state` takes; a rule's record id (`rule:<ruleId>`) answers with the requirements its rule makes. The target must be in the script's reads (add `space` to `reads.kinds` to ask about a room).",
     signature: "decisions.why(target: string | NodeRef, opts?: { limit?: number; includePrivateNotes?: boolean }): ScriptWhyResult",
     example: layout(`    const ans = ctx.decisions.why("L1", { limit: 5 });\n    ctx.report("why", ans);`),
     topics: ["knowledge graph", "why", "provenance", "requirements graph", "storybook", "traceability"],
@@ -1744,6 +1744,14 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "note(ctx: ScriptContext, spec: DraftNoteSpec): string",
     example: layout(`    const detail = drafting.view(ctx, { name: "Note Example", scale: 16 });\n    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(36), height: units.in(20), lineStyle: "wide" });\n    drafting.note(ctx, { view: detail, at: { x: units.in(48), y: units.in(18) }, text: "14\\" INSULATED ROOF CURB\\nW/ CANT STRIP & FLASHING", leaders: [{ to: { x: units.in(36), y: units.in(14) } }] });`),
     topics: ["note", "sheet note", "general notes", "callout", "leader", "text note", "mask", "arrow", "annotation"],
+  },
+  {
+    name: "drafting.editNote",
+    summary:
+      "Changes a text note's words (`edit_text_note`) on a view or sheet: new `text` or `paragraphs`, and optionally its text height or background mask. It reads the note's content fingerprint from the script's model for you, so a note drafted earlier in the run can be edited too; to edit a note already in the model, put `\"drawing_item\"` and its sheet or view in the script's reads. If someone changes the note before the run is applied, the apply is refused as a conflict.",
+    signature: "editNote(ctx: ScriptContext, spec: DraftEditNoteSpec): void",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Edit Note Example", scale: 16 });\n    const n = drafting.note(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, text: "SEAL JOINTS" });\n    drafting.editNote(ctx, { note: n, text: "SEAL ALL SUPPLY JOINTS\\nTEST TO 2 IN. WG" });`),
+    topics: ["edit note", "edit note text", "change note", "reword note", "text note", "fingerprint", "expectedContent", "edit_text_note", "annotation"],
   },
   {
     name: "drafting.calloutStack",

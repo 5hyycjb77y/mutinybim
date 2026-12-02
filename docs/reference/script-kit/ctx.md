@@ -570,7 +570,7 @@ export default defineScript({
 
 ## ctx.decisions.why
 
-Backward knowledge-graph query: explains why an element, system, space, zone, or determination exists by traversing requirements, rules, and matching Storybook chapters (bounded to <= 15 items). A requirement item's `node.id` is the id `set_requirement_state` takes; a rule's record id (`rule:<ruleId>`) answers with the requirements its rule makes. The target must be in the script's reads (add `space` to `reads.kinds` to ask about a room).
+Backward knowledge-graph query: explains why an element, system, space, zone, or determination exists by traversing requirements, rules, and matching Storybook chapters (bounded to <= 15 items). For an element it lists the requirements of its space and its own, plus the model-wide ones it counts toward or whose rule names one of its classes. A requirement item's `node.id` is the id `set_requirement_state` takes; a rule's record id (`rule:<ruleId>`) answers with the requirements its rule makes. The target must be in the script's reads (add `space` to `reads.kinds` to ask about a room).
 
 ```ts
 decisions.why(target: string | NodeRef, opts?: { limit?: number; includePrivateNotes?: boolean }): ScriptWhyResult
