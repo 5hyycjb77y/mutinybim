@@ -1,4 +1,4 @@
-import { documentIndex, elementValues, evaluateDiagram, levelElevationOf, loadPointPosition, recordsOfKinds, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { documentIndex, elementsOfKind, elementValues, evaluateDiagram, levelElevationOf, loadPointPosition, recordsOfKinds, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
@@ -21,6 +21,19 @@ const MM_PER_FT = 304.8;
 const SEVERITY_RANK = { error: 0, warning: 1, info: 2 } as const;
 /** How far below a body "what's here" looks first for the surface it stands on (two storeys). */
 const HOST_WINDOW_MM = 2 * 14 * MM_PER_FT;
+
+/**
+ * `ids`, and every part placed from a part type among them, in any of
+ * `models`. A part type has no body: the parts placed from it are what an
+ * edit of it moves, so they set a scoped check's box and its pairs.
+ */
+export function withPlacedParts(ids: readonly string[], ...models: readonly ModelState[]): readonly string[] {
+  const types = new Set(ids.filter((id) => models.some((m) => m.elements[id]?.kind === "part_type")));
+  if (types.size === 0) return ids;
+  const out = new Set(ids);
+  for (const model of models) for (const el of elementsOfKind(model.elements, "part")) if (types.has(el.typeId)) out.add(el.id);
+  return [...out];
+}
 
 export class LintDeadline extends Error {
   constructor() {
@@ -232,6 +245,30 @@ export class LintEngine {
     }
     if (inScope.size > 0) tick();
 
+    // Rules that read an element over more than its body (`reach`: a moving part's travel): an element whose reach meets
+    // the scope runs them wherever it stands, and outside pairsFrom too (the rule keeps to its pairs with what is in it).
+    const reachers = scope.all || !scope.box ? [] : elementRules.filter((r) => r.reach !== undefined);
+    if (reachers.length > 0 && scope.box) {
+      const box = scope.box;
+      const ran = new Set(ids);
+      for (const r of reachers) {
+        const targets: BimElement[] = [];
+        for (const el of r.kinds ? recordsOfKinds(model.elements, r.kinds) : elementValues(model.elements)) {
+          if (ran.has(el.id) && rulesHere(el.id, el.kind).includes(r)) continue;
+          const reach = r.reach?.(ctx, el);
+          if (reach && aabbOverlap(reach, box)) targets.push(el);
+          // A reach can resolve a part's whole travel: the budget holds inside the scan, not only after it.
+          tick();
+        }
+        targets.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        // Each run can step a whole travel: the budget holds between them too.
+        for (const el of targets) {
+          r.run(ctx, el);
+          tick();
+        }
+      }
+    }
+
     // Rules that read other kinds (`reads`): when the edit changed one of those kinds, re-run them on every element they lint, wherever it is.
     const readers = scope.all ? [] : elementRules.filter((r) => (r.reads?.length ?? 0) > 0);
     if (readers.length > 0 && scope.changed.length > 0) {
@@ -307,8 +344,9 @@ export class LintEngine {
     const model = this.current;
     if (!model) throw new Error("The lint engine has not read a model yet");
     if (opts.ids && opts.ids.length > 0) {
-      const boxes = this.boxesIn(model, opts.ids);
-      return this.run({ ...this.scopeFor(opts.ids, boxes, [], opts.config.scope_radius_ft * MM_PER_FT), changed: opts.ids }, opts);
+      const ids = withPlacedParts(opts.ids, model);
+      const boxes = this.boxesIn(model, ids);
+      return this.run({ ...this.scopeFor(ids, boxes, [], opts.config.scope_radius_ft * MM_PER_FT), changed: ids }, opts);
     }
     const all = this.run({ box: null, documents: [], changed: [], all: true }, opts);
     if (!opts.level) return all;
