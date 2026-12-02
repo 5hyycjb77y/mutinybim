@@ -209,6 +209,12 @@ export function sliceModel(model: ModelState, reads: ScriptReads, selection: rea
     const system = model.elements[el.systemId];
     if (system?.kind === "mep_system") elements[system.id] = system;
   }
+  // Always hydrate the model's singleton `site` element (true north, shared coordinates,
+  // geographic location, climate/design-day conditions) so `building.siteLocation`,
+  // partial `building.setSiteLocation` updates, and altitude/solar calcs never silently
+  // read sea-level defaults just because a script omitted `"site"` from `reads.kinds`.
+  const siteEl = model.elements["site"];
+  if (siteEl?.kind === "site" && !elements[siteEl.id]) elements[siteEl.id] = siteEl;
   // Always hydrate model-level Code Study / jurisdiction determinations (so calcs honor adopted
   // editions automatically) plus active determinations anchored to elements or systems already
   // present in the slice (so strict provenance, storybook(), why(), and dependsOn() stay complete
