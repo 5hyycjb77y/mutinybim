@@ -9,7 +9,7 @@ import { resolvePartModel, type ResolvedBody } from "./resolve";
 import { apply, modelDims2 } from "./resolve-2";
 import type { DetailLevel } from "./schema";
 import type { ImportedBodyRef } from "./schema-2";
-import { isPartModel3, isSolidProgramModel, type AnyPartModel, type PartModel3 } from "./schema-3";
+import { GROUND_BODY, isPartModel3, isSolidProgramModel, type AnyPartModel, type PartModel3 } from "./schema-3";
 
 /**
  * Meshes for modeled parts. The kernel never loads the geometry engine; the
@@ -98,13 +98,64 @@ export function partMesh(def: PartTypeDefinition, values: Readonly<Record<string
   if (!isPartModel3(model)) return provider.get(key, () => programOf(def, model, values, detail));
   const hit = recent(posedMeshes, key);
   if (hit) return hit;
-  const parts: TriangleMesh[] = [];
+  return remember(posedMeshes, key, joinedMesh(partBodyMeshes(def, values, detail).map((b) => b.mesh)));
+}
+
+/** One rigid piece of a part, as triangles where the part's joints now put it (the part's local frame, millimetres). */
+export interface PartBodyMesh {
+  /** The body's id; `ground` for the part's fixed piece, and for the whole of a part that doesn't move. */
+  readonly id: string;
+  readonly name: string;
+  readonly mesh: TriangleMesh;
+}
+
+/**
+ * The modeled part's triangles body by body: what `partMesh` joins into
+ * one. A part that moves answers with each body that has a solid, the fixed
+ * piece first; a part that doesn't answers with one, its whole solid. A
+ * writer that keeps the pieces apart (one IFC item per body) reads this.
+ */
+export function partBodyMeshes(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartBodyMesh[] {
+  const model = def.model;
+  if (!model) throw new PartModelError(`${def.typeName} has no model`, "model");
+  if (!provider) throw new PartGeometryUnavailableError();
+  if (!isPartModel3(model)) return [{ id: GROUND_BODY, name: def.typeName, mesh: partMesh(def, values, detail) }];
+  const out: PartBodyMesh[] = [];
   const drawnKey = bodiesKey(def, model, values, detail);
   for (const body of posedBodies(def, model, values, detail)) {
     if (body.program.steps.length === 0) continue;
-    parts.push(movedMesh(provider.get(`${drawnKey}|body:${body.id}`, () => body.program), body.transform));
+    out.push({ id: body.id, name: body.name, mesh: movedMesh(provider.get(`${drawnKey}|body:${body.id}`, () => body.program), body.transform) });
   }
-  return remember(posedMeshes, key, joinedMesh(parts));
+  return out;
+}
+
+/** One rigid piece of a part as convex pieces where it was drawn (every joint at 0), in the part's local frame (millimetres). */
+export interface PartBodyPieces {
+  readonly id: string;
+  readonly name: string;
+  /** The body's solid as drawn. Moved by the body's place at any state (`partBodyPoses`, `partSweep`), it is the body there: a rigid move keeps a convex piece convex. */
+  readonly pieces: ConvexPieces;
+}
+
+/**
+ * A part that moves, body by body, as the convex pieces clash reads, each
+ * where it was drawn. Built once per type, size and detail level: stepping
+ * the part through its travel then costs one rigid move per body per state
+ * and no new solid, and every clash can say which body it was. A part with
+ * no bodies and joints has none.
+ */
+export function partBodyPieces(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartBodyPieces[] {
+  const model = def.model;
+  if (!model) throw new PartModelError(`${def.typeName} has no model`, "model");
+  if (!provider) throw new PartGeometryUnavailableError();
+  if (!isPartModel3(model)) return [];
+  const out: PartBodyPieces[] = [];
+  const drawnKey = bodiesKey(def, model, values, detail);
+  for (const body of posedBodies(def, model, values, detail)) {
+    if (body.program.steps.length === 0) continue;
+    out.push({ id: body.id, name: body.name, pieces: provider.pieces(`${drawnKey}|body:${body.id}`, () => body.program) });
+  }
+  return out;
 }
 
 function programOf(def: PartTypeDefinition, model: AnyPartModel, values: Readonly<Record<string, ParamValue>>, detail: DetailLevel): SolidProgram {
@@ -129,13 +180,12 @@ export function partConvexPieces(def: PartTypeDefinition, values: Readonly<Recor
   if (hit) return hit;
   const pieces: Array<{ positions: Float32Array; indices: Uint32Array }> = [];
   let cellMm = 0;
-  const drawnKey = bodiesKey(def, model, values, detail);
-  for (const body of posedBodies(def, model, values, detail)) {
-    if (body.program.steps.length === 0) continue;
+  const places = new Map(posedBodies(def, model, values, detail).map((b) => [b.id, b.transform]));
+  for (const body of partBodyPieces(def, values, detail)) {
     // A rigid move keeps a convex piece convex, so the body's pieces as drawn are its pieces anywhere.
-    const drawn = provider.pieces(`${drawnKey}|body:${body.id}`, () => body.program);
-    cellMm = Math.max(cellMm, drawn.cellMm);
-    for (const piece of drawn.pieces) pieces.push({ positions: movedPositions(piece.positions, body.transform), indices: piece.indices });
+    cellMm = Math.max(cellMm, body.pieces.cellMm);
+    const place = places.get(body.id) ?? IDENTITY_MOVE;
+    for (const piece of body.pieces.pieces) pieces.push({ positions: movedPositions(piece.positions, place), indices: piece.indices });
   }
   return remember(posedPieces, key, { pieces, cellMm });
 }

@@ -19,6 +19,9 @@ import {
   isPartModel3,
   isSolidProgramModel,
   localBounds,
+  partBodyMeshes,
+  partBodyPieces,
+  partBodyPoses,
   partConvexPieces,
   partDefinition,
   partMesh,
@@ -81,14 +84,16 @@ it("refreshes drawn and posed body caches when medium replaces the fine fallback
   const maxX = (positions: Float32Array) => Math.max(...positions.filter((_, i) => i % 3 === 0));
   const extents = () => ({
     mesh: partMesh(def, {}, "medium").bounds.max[0],
+    bodyMesh: partBodyMeshes(def, {}, "medium")[0]?.mesh.bounds.max[0],
+    bodyPieces: Math.max(...partBodyPieces(def, {}, "medium").flatMap((b) => b.pieces.pieces.map((p) => maxX(p.positions)))),
     posedPieces: Math.max(...partConvexPieces(def, {}, "medium").pieces.map((p) => maxX(p.positions))),
   });
   setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
   setImportedBodySource({ body: (_ref, detail) => detail === "medium" ? medium : fine });
   try {
-    expect(extents()).toEqual({ mesh: 60, posedPieces: 60 });
+    expect(extents()).toEqual({ mesh: 60, bodyMesh: 60, bodyPieces: 10, posedPieces: 60 });
     medium = mesh(200);
-    expect(extents()).toEqual({ mesh: 250, posedPieces: 250 });
+    expect(extents()).toEqual({ mesh: 250, bodyMesh: 250, bodyPieces: 200, posedPieces: 250 });
   } finally {
     setImportedBodySource(null);
     setPartMeshProvider(null);
@@ -439,6 +444,43 @@ describe("through the geometry engine", () => {
       }
     }
     expect(worst).toBeLessThan(0.001);
+  });
+
+  it("body by body: each body's mesh where it is, and its convex pieces where it was drawn", () => {
+    const def = exampleFoldingLeaves();
+    const meshes = partBodyMeshes(def, { fold_q: 0.5 });
+    expect(meshes.map((b) => [b.id, b.name])).toEqual([["ground", "ground"], ["first", "First leaf"], ["second", "Second leaf"]]);
+    // Joined in order, they are the part's mesh.
+    const whole = partMesh(def, { fold_q: 0.5 });
+    expect(meshes.reduce((n, b) => n + b.mesh.triangleCount, 0)).toBe(whole.triangleCount);
+    expect(Array.from(meshes[1]?.mesh.positions ?? []).slice(0, 9)).toEqual(Array.from(whole.positions.slice(meshes[0]?.mesh.positions.length ?? 0, (meshes[0]?.mesh.positions.length ?? 0) + 9)));
+    // Pieces are as drawn, so every position of the part shares them: the same objects at any fold.
+    const flat = partBodyPieces(def, { fold_q: 0 }, "medium");
+    const half = partBodyPieces(def, { fold_q: 0.5 }, "medium");
+    expect(flat.map((b) => b.id)).toEqual(["ground", "first", "second"]);
+    flat.forEach((b, i) => expect(half[i]?.pieces).toBe(b.pieces));
+    // The second leaf as drawn runs from one leaf's width to two along the track.
+    const xs = (flat[2]?.pieces.pieces ?? []).flatMap((p) => Array.from(p.positions).filter((_, k) => k % 3 === 0));
+    expect(Math.min(...xs)).toBeCloseTo(1200, 3);
+    expect(Math.max(...xs)).toBeCloseTo(2400, 3);
+    // Moved by each body's place, they are the pieces clash reads.
+    const places = new Map(partBodyPoses(def, { fold_q: 0.5 }, "medium").map((b) => [b.id, b.transform]));
+    const posed = partConvexPieces(def, { fold_q: 0.5 }, "medium").pieces;
+    let k = 0;
+    for (const body of half) {
+      for (const piece of body.pieces.pieces) {
+        const at = moved(places.get(body.id) ?? ([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] as Mat4Tuple), [piece.positions[0] ?? 0, piece.positions[1] ?? 0, piece.positions[2] ?? 0]);
+        const got = posed[k]?.positions;
+        expect(Math.hypot(at[0] - (got?.[0] ?? NaN), at[1] - (got?.[1] ?? NaN), at[2] - (got?.[2] ?? NaN))).toBeLessThan(1e-3);
+        k += 1;
+      }
+    }
+    expect(k).toBe(posed.length);
+    // A part that doesn't move is one body, its whole solid; it has no pieces as drawn apart from that.
+    const drain = exampleFloorDrain();
+    expect(partBodyMeshes(drain).map((b) => b.id)).toEqual(["ground"]);
+    expect(partBodyMeshes(drain)[0]?.mesh).toBe(partMesh(drain));
+    expect(partBodyPieces(drain)).toEqual([]);
   });
 
   it("bodies are rigid: the part's volume is the same in every position", () => {
