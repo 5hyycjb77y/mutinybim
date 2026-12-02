@@ -63,7 +63,7 @@ commands, one undo step) or **part types**. The core tools are:
    (route_run) was refused: …"). Pass `clashes: true` (touched hard, self,
    clearance, dedicated-space, and ceiling clashes) or `clashes: { scope:
    "touched" | "level" | "all", types: ["hard", "self", "soft", "clearance",
-   "dedicated_space", "ceiling", "placement", "connectors"], min_severity:
+   "dedicated_space", "ceiling", "placement", "connectors", "motion"], min_severity:
    "error" | "warning", detail: "summary" | "compact" | "full",
    tolerance_in, soft_clearance_in, structure_clearance_in, max_findings }`
    for immediate clash feedback on the previewed edits without saving. Inside
