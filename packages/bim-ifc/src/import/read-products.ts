@@ -799,6 +799,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const typeSets = type ? typeValues(type) : null;
     const ownSets = valueSets(psetsOf.get(e.id) ?? []);
     const sets = properties(e.id, type);
+    const section = entity === "IfcBeam" || general.includes("IfcBeam")
+      ? sets[ELEMENT_SET]?.SectionName ?? sets.MutinyBIM_Structural?.Section
+      : undefined;
+    const sectionName = typeof section === "string" && section.trim() ? section.trim() : undefined;
     const pipe = entity === "IfcPipeSegment" || general.includes("IfcPipeSegment");
     const nominalMm = pipe ? runNominalMm(e.id, type) : undefined;
     const storedRun = pipe ? sets.MutinyBIM_Run : undefined;
@@ -827,6 +831,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       typeId: type ? globalIdOf(type) : null,
       typeName: type ? str(type.args[2]) : null,
       hostId: hostId !== undefined ? gid(hostId) : null,
+      ...(sectionName ? { sectionName } : {}),
       ...(openings > 0 ? { openings } : {}),
       groupIds: groupsOf.get(e.id) ?? [],
       geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.holed ? OUTLINE_WITH_HOLES : null) },
