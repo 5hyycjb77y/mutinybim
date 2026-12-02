@@ -1,0 +1,20 @@
+Program Version,EnergyPlus, Version 26.1.0-6f2e40d102, YMD=2026.12.02 13:57,
+   ************* Beginning Zone Sizing Calculations
+   ** Warning ** This building has no thermal mass which can cause an unstable solution.
+   **   ~~~   ** Use Material object for all opaque material definitions except very light insulation layers.
+   ** Warning ** GetHTSurfaceData: Surfaces with interface to Ground found but no "Ground Temperatures" were input.
+   **   ~~~   ** Found first in surface=ZONE_A_SP-A_SP-A:FLOOR
+   **   ~~~   ** Defaults, constant throughout the year of (18.0) will be used.
+   ** Severe  ** FenestrationSurface:Detailed="ZONE_A_SP-A_SP-A:WALL:1_DOOR-1", invalid blank outside_boundary_condition_object
+   **   ~~~   ** ...when Base surface uses "Surface" as outside_boundary_condition_object, subsurfaces must also specify specific surfaces in the adjacent zone.
+   ** Severe  ** FenestrationSurface:Detailed="ZONE_B_SP-B_SP-B:WALL:3_DOOR-1", invalid blank outside_boundary_condition_object
+   **   ~~~   ** ...when Base surface uses "Surface" as outside_boundary_condition_object, subsurfaces must also specify specific surfaces in the adjacent zone.
+   **  Fatal  ** GetSurfaceData: Errors discovered, program terminates.
+   ...Summary of Errors that led to program termination:
+   ..... Reference severe error count=2
+   ..... Last severe error=FenestrationSurface:Detailed="ZONE_B_SP-B_SP-B:WALL:3_DOOR-1", invalid blank outside_boundary_condition_object
+   ************* Warning:  Node connection errors not checked - most system input has not been read (see previous warning).
+   ************* Fatal error -- final processing.  Program exited before simulations began.  See previous error messages.
+   ************* EnergyPlus Warmup Error Summary. During Warmup: 0 Warning; 0 Severe Errors.
+   ************* EnergyPlus Sizing Error Summary. During Sizing: 2 Warning; 2 Severe Errors.
+   ************* EnergyPlus Terminated--Fatal Error Detected. 2 Warning; 2 Severe Errors; Elapsed Time=00hr 00min  0.07sec

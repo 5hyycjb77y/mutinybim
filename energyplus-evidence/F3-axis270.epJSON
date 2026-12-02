@@ -1,0 +1,602 @@
+{
+  "Building": {
+    "m-thermal-epjson": {
+      "loads_convergence_tolerance_value": 0.04,
+      "maximum_number_of_warmup_days": 25,
+      "minimum_number_of_warmup_days": 6,
+      "north_axis": 270,
+      "solar_distribution": "FullInteriorAndExterior",
+      "temperature_convergence_tolerance_value": 0.4,
+      "terrain": "Suburbs"
+    }
+  },
+  "BuildingSurface:Detailed": {
+    "Zone_101_sp-101_sp-101:floor": {
+      "construction_name": "Const_FloorGround_Default",
+      "outside_boundary_condition": "Ground",
+      "sun_exposure": "NoSun",
+      "surface_type": "Floor",
+      "vertices": [
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 0
+        }
+      ],
+      "wind_exposure": "NoWind",
+      "zone_name": "Zone_101_sp-101"
+    },
+    "Zone_101_sp-101_sp-101:roof": {
+      "construction_name": "Const_Roof_Default",
+      "outside_boundary_condition": "Outdoors",
+      "sun_exposure": "SunExposed",
+      "surface_type": "Roof",
+      "vertices": [
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 3
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 3
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 3
+        },
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 3
+        }
+      ],
+      "wind_exposure": "WindExposed",
+      "zone_name": "Zone_101_sp-101"
+    },
+    "Zone_101_sp-101_sp-101:wall:0": {
+      "construction_name": "Const_ExteriorWall_Default",
+      "outside_boundary_condition": "Outdoors",
+      "sun_exposure": "SunExposed",
+      "surface_type": "Wall",
+      "vertices": [
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 3
+        },
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 3
+        }
+      ],
+      "wind_exposure": "WindExposed",
+      "zone_name": "Zone_101_sp-101"
+    },
+    "Zone_101_sp-101_sp-101:wall:1": {
+      "construction_name": "Const_ExteriorWall_Default",
+      "outside_boundary_condition": "Outdoors",
+      "sun_exposure": "SunExposed",
+      "surface_type": "Wall",
+      "vertices": [
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 3
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 3
+        }
+      ],
+      "wind_exposure": "WindExposed",
+      "zone_name": "Zone_101_sp-101"
+    },
+    "Zone_101_sp-101_sp-101:wall:2": {
+      "construction_name": "Const_ExteriorWall_Default",
+      "outside_boundary_condition": "Outdoors",
+      "sun_exposure": "SunExposed",
+      "surface_type": "Wall",
+      "vertices": [
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 3
+        },
+        {
+          "vertex_x_coordinate": 5.9,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 3
+        }
+      ],
+      "wind_exposure": "WindExposed",
+      "zone_name": "Zone_101_sp-101"
+    },
+    "Zone_101_sp-101_sp-101:wall:3": {
+      "construction_name": "Const_ExteriorWall_Default",
+      "outside_boundary_condition": "Outdoors",
+      "sun_exposure": "SunExposed",
+      "surface_type": "Wall",
+      "vertices": [
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 0
+        },
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 0.1,
+          "vertex_z_coordinate": 3
+        },
+        {
+          "vertex_x_coordinate": 0.1,
+          "vertex_y_coordinate": 3.9,
+          "vertex_z_coordinate": 3
+        }
+      ],
+      "wind_exposure": "WindExposed",
+      "zone_name": "Zone_101_sp-101"
+    }
+  },
+  "Construction": {
+    "Const_Ceiling_Default": {
+      "outside_layer": "Mat_Ceiling_Default"
+    },
+    "Const_Door_Default": {
+      "outside_layer": "Mat_Door_Default"
+    },
+    "Const_ExteriorWall_Default": {
+      "outside_layer": "Mat_ExteriorWall_Default"
+    },
+    "Const_FloorGround_Default": {
+      "outside_layer": "Mat_FloorGround_Default"
+    },
+    "Const_FloorInterior_Default": {
+      "outside_layer": "Mat_FloorInterior_Default"
+    },
+    "Const_InteriorWall_Default": {
+      "outside_layer": "Mat_InteriorWall_Default"
+    },
+    "Const_Roof_Default": {
+      "outside_layer": "Mat_Roof_Default"
+    },
+    "Const_Window_Default": {
+      "outside_layer": "Glazing_Window_Default"
+    },
+    "Const_Window_U1_6_S0_36": {
+      "outside_layer": "Glazing_U1_6_S0_36"
+    }
+  },
+  "DesignSpecification:OutdoorAir": {
+    "DSOA_Zone_101_sp-101": {
+      "outdoor_air_flow_per_person": 0.00236,
+      "outdoor_air_flow_per_zone_floor_area": 0.000305,
+      "outdoor_air_method": "Sum"
+    }
+  },
+  "ElectricEquipment": {
+    "Equip_Zone_101_sp-101": {
+      "design_level": 237.15,
+      "design_level_calculation_method": "EquipmentLevel",
+      "fraction_latent": 0,
+      "fraction_lost": 0,
+      "fraction_radiant": 0.3,
+      "schedule_name": "AlwaysOn",
+      "zone_or_zonelist_or_space_or_spacelist_name": "Zone_101_sp-101"
+    }
+  },
+  "FenestrationSurface:Detailed": {
+    "Zone_101_sp-101_sp-101:wall:0_win-1": {
+      "building_surface_name": "Zone_101_sp-101_sp-101:wall:0",
+      "construction_name": "Const_Window_U1_6_S0_36",
+      "surface_type": "Window",
+      "vertex_1_x_coordinate": 2,
+      "vertex_1_y_coordinate": 0.1,
+      "vertex_1_z_coordinate": 0.9,
+      "vertex_2_x_coordinate": 4,
+      "vertex_2_y_coordinate": 0.1,
+      "vertex_2_z_coordinate": 0.9,
+      "vertex_3_x_coordinate": 4,
+      "vertex_3_y_coordinate": 0.1,
+      "vertex_3_z_coordinate": 2.4,
+      "vertex_4_x_coordinate": 2,
+      "vertex_4_y_coordinate": 0.1,
+      "vertex_4_z_coordinate": 2.4
+    }
+  },
+  "GlobalGeometryRules": {
+    "GlobalGeometryRules 1": {
+      "coordinate_system": "Relative",
+      "starting_vertex_position": "UpperLeftCorner",
+      "vertex_entry_direction": "Counterclockwise"
+    }
+  },
+  "Lights": {
+    "Lights_Zone_101_sp-101": {
+      "design_level_calculation_method": "LightingLevel",
+      "fraction_radiant": 0.42,
+      "fraction_replaceable": 1,
+      "fraction_visible": 0.18,
+      "lighting_level": 189.76,
+      "return_air_fraction": 0,
+      "schedule_name": "AlwaysOn",
+      "zone_or_zonelist_or_space_or_spacelist_name": "Zone_101_sp-101"
+    }
+  },
+  "Material:NoMass": {
+    "Mat_Ceiling_Default": {
+      "roughness": "Smooth",
+      "solar_absorptance": 0.5,
+      "thermal_absorptance": 0.9,
+      "thermal_resistance": 0.5,
+      "visible_absorptance": 0.5
+    },
+    "Mat_Door_Default": {
+      "roughness": "MediumSmooth",
+      "solar_absorptance": 0.7,
+      "thermal_absorptance": 0.9,
+      "thermal_resistance": 0.2845,
+      "visible_absorptance": 0.7
+    },
+    "Mat_ExteriorWall_Default": {
+      "roughness": "MediumRough",
+      "solar_absorptance": 0.7,
+      "thermal_absorptance": 0.9,
+      "thermal_resistance": 2.6,
+      "visible_absorptance": 0.7
+    },
+    "Mat_FloorGround_Default": {
+      "roughness": "MediumRough",
+      "solar_absorptance": 0.7,
+      "thermal_absorptance": 0.9,
+      "thermal_resistance": 1.5,
+      "visible_absorptance": 0.7
+    },
+    "Mat_FloorInterior_Default": {
+      "roughness": "MediumSmooth",
+      "solar_absorptance": 0.6,
+      "thermal_absorptance": 0.9,
+      "thermal_resistance": 0.65,
+      "visible_absorptance": 0.6
+    },
+    "Mat_InteriorWall_Default": {
+      "roughness": "Smooth",
+      "solar_absorptance": 0.5,
+      "thermal_absorptance": 0.9,
+      "thermal_resistance": 0.45,
+      "visible_absorptance": 0.5
+    },
+    "Mat_Roof_Default": {
+      "roughness": "Rough",
+      "solar_absorptance": 0.7,
+      "thermal_absorptance": 0.9,
+      "thermal_resistance": 5.1,
+      "visible_absorptance": 0.7
+    }
+  },
+  "Output:Table:SummaryReports": {
+    "Output:Table:SummaryReports 1": {
+      "reports": [
+        {
+          "report_name": "AllSummary"
+        }
+      ]
+    }
+  },
+  "OutputControl:Table:Style": {
+    "OutputControl:Table:Style 1": {
+      "column_separator": "CommaAndHTML"
+    }
+  },
+  "People": {
+    "People_Zone_101_sp-101": {
+      "activity_level_schedule_name": "Activity_Office",
+      "fraction_radiant": 0.3,
+      "number_of_people": 1.186,
+      "number_of_people_calculation_method": "People",
+      "number_of_people_schedule_name": "AlwaysOn",
+      "sensible_heat_fraction": "Autocalculate",
+      "zone_or_zonelist_or_space_or_spacelist_name": "Zone_101_sp-101"
+    }
+  },
+  "Schedule:Constant": {
+    "Activity_Office": {
+      "hourly_value": 120,
+      "schedule_type_limits_name": "ActivityLevel"
+    },
+    "AlwaysOn": {
+      "hourly_value": 1,
+      "schedule_type_limits_name": "Fraction"
+    },
+    "CoolingSetpoint": {
+      "hourly_value": 23.9,
+      "schedule_type_limits_name": "Temperature"
+    },
+    "HeatingSetpoint": {
+      "hourly_value": 21.1,
+      "schedule_type_limits_name": "Temperature"
+    },
+    "ThermostatControlType": {
+      "hourly_value": 4,
+      "schedule_type_limits_name": "ControlType"
+    }
+  },
+  "ScheduleTypeLimits": {
+    "ActivityLevel": {
+      "lower_limit_value": 0,
+      "numeric_type": "Continuous",
+      "unit_type": "ActivityLevel"
+    },
+    "ControlType": {
+      "lower_limit_value": 0,
+      "numeric_type": "Discrete",
+      "upper_limit_value": 4
+    },
+    "Fraction": {
+      "lower_limit_value": 0,
+      "numeric_type": "Continuous",
+      "upper_limit_value": 1
+    },
+    "Temperature": {
+      "lower_limit_value": -60,
+      "numeric_type": "Continuous",
+      "unit_type": "Temperature",
+      "upper_limit_value": 200
+    }
+  },
+  "SimulationControl": {
+    "SimulationControl 1": {
+      "do_plant_sizing_calculation": "No",
+      "do_system_sizing_calculation": "Yes",
+      "do_zone_sizing_calculation": "Yes",
+      "run_simulation_for_sizing_periods": "Yes",
+      "run_simulation_for_weather_file_run_periods": "No"
+    }
+  },
+  "Site:Location": {
+    "Richmond_ VA": {
+      "elevation": 49.987,
+      "latitude": 37.5407,
+      "longitude": -77.436,
+      "time_zone": -5
+    }
+  },
+  "Sizing:Parameters": {
+    "Sizing:Parameters 1": {
+      "cooling_sizing_factor": 1.15,
+      "heating_sizing_factor": 1.25
+    }
+  },
+  "Sizing:System": {
+    "SizingSystem_Default": {
+      "airloop_name": "AirLoop_Default",
+      "all_outdoor_air_in_cooling": "No",
+      "all_outdoor_air_in_heating": "No",
+      "central_cooling_design_supply_air_temperature": 12.8,
+      "central_heating_design_supply_air_temperature": 40,
+      "central_heating_maximum_system_air_flow_ratio": 0.3,
+      "design_outdoor_air_flow_rate": "Autosize",
+      "precool_design_humidity_ratio": 0.008,
+      "precool_design_temperature": 12.8,
+      "preheat_design_humidity_ratio": 0.008,
+      "preheat_design_temperature": 7,
+      "type_of_load_to_size_on": "Sensible",
+      "type_of_zone_sum_to_use": "Coincident"
+    }
+  },
+  "Sizing:Zone": {
+    "SizingZone_Zone_101_sp-101": {
+      "cooling_design_air_flow_method": "DesignDay",
+      "design_specification_outdoor_air_object_name": "DSOA_Zone_101_sp-101",
+      "heating_design_air_flow_method": "DesignDay",
+      "zone_cooling_design_supply_air_humidity_ratio": 0.0085,
+      "zone_cooling_design_supply_air_temperature": 12.8,
+      "zone_cooling_design_supply_air_temperature_difference": 11.1,
+      "zone_cooling_design_supply_air_temperature_input_method": "SupplyAirTemperature",
+      "zone_heating_design_supply_air_humidity_ratio": 0.008,
+      "zone_heating_design_supply_air_temperature": 40,
+      "zone_heating_design_supply_air_temperature_difference": 18.9,
+      "zone_heating_design_supply_air_temperature_input_method": "SupplyAirTemperature",
+      "zone_or_zonelist_name": "Zone_101_sp-101"
+    }
+  },
+  "SizingPeriod:DesignDay": {
+    "summer-doas - Summer 0.4_ DOAS Enthalpy": {
+      "barometric_pressure": 100725.9,
+      "daily_dry_bulb_temperature_range": 10.5,
+      "day_of_month": 21,
+      "day_type": "SummerDesignDay",
+      "daylight_saving_time_indicator": "No",
+      "dry_bulb_temperature_range_modifier_type": "DefaultMultipliers",
+      "enthalpy_at_maximum_dry_bulb": 92000,
+      "humidity_condition_type": "Enthalpy",
+      "maximum_dry_bulb_temperature": 32.2,
+      "month": 7,
+      "rain_indicator": "No",
+      "sky_clearness": 1,
+      "snow_indicator": "No",
+      "solar_model_indicator": "ASHRAEClearSky",
+      "wind_direction": 180,
+      "wind_speed": 3.4
+    },
+    "summer-rtu - Summer 0.4_ RTU DB": {
+      "barometric_pressure": 100725.9,
+      "daily_dry_bulb_temperature_range": 11.1,
+      "day_of_month": 21,
+      "day_type": "SummerDesignDay",
+      "daylight_saving_time_indicator": "No",
+      "dry_bulb_temperature_range_modifier_type": "DefaultMultipliers",
+      "humidity_condition_type": "WetBulb",
+      "maximum_dry_bulb_temperature": 35,
+      "month": 7,
+      "rain_indicator": "No",
+      "sky_clearness": 1,
+      "snow_indicator": "No",
+      "solar_model_indicator": "ASHRAEClearSky",
+      "wetbulb_or_dewpoint_at_maximum_dry_bulb": 24.4,
+      "wind_direction": 180,
+      "wind_speed": 3.4
+    },
+    "winter-99.6 - Winter 99.6_ Heating": {
+      "barometric_pressure": 100725.9,
+      "daily_dry_bulb_temperature_range": 0,
+      "day_of_month": 21,
+      "day_type": "WinterDesignDay",
+      "daylight_saving_time_indicator": "No",
+      "dry_bulb_temperature_range_modifier_type": "DefaultMultipliers",
+      "humidity_condition_type": "WetBulb",
+      "maximum_dry_bulb_temperature": -10,
+      "month": 1,
+      "rain_indicator": "No",
+      "sky_clearness": 0,
+      "snow_indicator": "No",
+      "solar_model_indicator": "ASHRAEClearSky",
+      "wetbulb_or_dewpoint_at_maximum_dry_bulb": -10,
+      "wind_direction": 270,
+      "wind_speed": 4.9
+    }
+  },
+  "ThermostatSetpoint:DualSetpoint": {
+    "DualSetpoint_Default": {
+      "cooling_setpoint_temperature_schedule_name": "CoolingSetpoint",
+      "heating_setpoint_temperature_schedule_name": "HeatingSetpoint"
+    }
+  },
+  "Timestep": {
+    "Timestep 1": {
+      "number_of_timesteps_per_hour": 4
+    }
+  },
+  "Version": {
+    "Version 1": {
+      "version_identifier": "26.1"
+    }
+  },
+  "WindowMaterial:SimpleGlazingSystem": {
+    "Glazing_U1_6_S0_36": {
+      "solar_heat_gain_coefficient": 0.36,
+      "u_factor": 1.6,
+      "visible_transmittance": 0.522
+    },
+    "Glazing_Window_Default": {
+      "solar_heat_gain_coefficient": 0.38,
+      "u_factor": 2.27,
+      "visible_transmittance": 0.65
+    }
+  },
+  "Zone": {
+    "Zone_101_sp-101": {
+      "ceiling_height": 3,
+      "direction_of_relative_north": 0,
+      "floor_area": 22.04,
+      "multiplier": 1,
+      "volume": 66.12,
+      "x_origin": 0,
+      "y_origin": 0,
+      "z_origin": 0
+    }
+  },
+  "ZoneControl:Thermostat": {
+    "Thermostat_Zone_101_sp-101": {
+      "control_1_name": "DualSetpoint_Default",
+      "control_1_object_type": "ThermostatSetpoint:DualSetpoint",
+      "control_type_schedule_name": "ThermostatControlType",
+      "zone_or_zonelist_name": "Zone_101_sp-101"
+    }
+  },
+  "ZoneHVAC:EquipmentConnections": {
+    "EquipConn_Zone_101_sp-101": {
+      "zone_air_inlet_node_or_nodelist_name": "Zone_101_sp-101_SupplyNode",
+      "zone_air_node_name": "Zone_101_sp-101_AirNode",
+      "zone_conditioning_equipment_list_name": "EquipList_Zone_101_sp-101",
+      "zone_name": "Zone_101_sp-101",
+      "zone_return_air_node_or_nodelist_name": "Zone_101_sp-101_ReturnNode"
+    }
+  },
+  "ZoneHVAC:EquipmentList": {
+    "EquipList_Zone_101_sp-101": {
+      "equipment": [
+        {
+          "zone_equipment_cooling_sequence": 1,
+          "zone_equipment_heating_or_no_load_sequence": 1,
+          "zone_equipment_name": "IdealLoads_Zone_101_sp-101",
+          "zone_equipment_object_type": "ZoneHVAC:IdealLoadsAirSystem"
+        }
+      ],
+      "load_distribution_scheme": "SequentialLoad"
+    }
+  },
+  "ZoneHVAC:IdealLoadsAirSystem": {
+    "IdealLoads_Zone_101_sp-101": {
+      "cooling_limit": "NoLimit",
+      "cooling_sensible_heat_ratio": 0.7,
+      "dehumidification_control_type": "ConstantSensibleHeatRatio",
+      "demand_controlled_ventilation_type": "None",
+      "design_specification_outdoor_air_object_name": "DSOA_Zone_101_sp-101",
+      "heat_recovery_type": "None",
+      "heating_limit": "NoLimit",
+      "humidification_control_type": "None",
+      "maximum_heating_supply_air_humidity_ratio": 0.0156,
+      "maximum_heating_supply_air_temperature": 40,
+      "minimum_cooling_supply_air_humidity_ratio": 0.0077,
+      "minimum_cooling_supply_air_temperature": 12.8,
+      "outdoor_air_economizer_type": "NoEconomizer",
+      "outdoor_air_inlet_node_name": "Zone_101_sp-101_OANode",
+      "zone_supply_air_node_name": "Zone_101_sp-101_SupplyNode"
+    }
+  }
+}

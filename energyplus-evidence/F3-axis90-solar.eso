@@ -1,0 +1,20 @@
+Program Version,EnergyPlus, Version 26.1.0-6f2e40d102, YMD=2026.12.02 13:57
+1,5,Environment Title[],Latitude[deg],Longitude[deg],Time Zone[],Elevation[m]
+2,8,Day of Simulation[],Month[],Day of Month[],DST Indicator[1=yes 0=no],Hour[],StartMinute[],EndMinute[],DayType
+3,5,Cumulative Day of Simulation[],Month[],Day of Month[],DST Indicator[1=yes 0=no],DayType  ! When Daily Report Variables Requested
+4,2,Cumulative Days of Simulation[],Month[]  ! When Monthly Report Variables Requested
+5,1,Cumulative Days of Simulation[] ! When Run Period Report Variables Requested
+6,1,Calendar Year of Simulation[] ! When Annual Report Variables Requested
+201,11,ZONE_101_SP-101_SP-101:WALL:0_WIN-1,Surface Window Transmitted Solar Radiation Energy [J] !RunPeriod [Value,Min,Month,Day,Hour,Minute,Max,Month,Day,Hour,Minute]
+End of Data Dictionary
+1,SUMMER-DOAS - SUMMER 0.4_ DOAS ENTHALPY,  37.54, -77.44,  -5.00,  49.99
+5,1
+201,11063798.038136605,0.0, 7,21, 1,15,543616.4080457872, 7,21,17,45
+1,SUMMER-RTU - SUMMER 0.4_ RTU DB,  37.54, -77.44,  -5.00,  49.99
+5,1
+201,11063798.038136605,0.0, 7,21, 1,15,543616.4080457872, 7,21,17,45
+1,WINTER-99.6 - WINTER 99.6_ HEATING,  37.54, -77.44,  -5.00,  49.99
+5,1
+201,0.0,0.0, 1,21, 1,15,0.0, 1,21, 1,15
+End of Data
+ Number of Records Written=           3

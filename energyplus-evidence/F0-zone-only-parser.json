@@ -1,0 +1,64 @@
+{
+  "csv": {
+    "spaces": [
+      {
+        "spaceId": "sp-101",
+        "zoneName": "Zone_101_sp-101",
+        "coolingSensibleW": 1216.4,
+        "coolingLatentW": 243.28,
+        "coolingTotalW": 1459.68,
+        "heatingTotalW": 344.53,
+        "supplyAirflowM3PerS": 0.09,
+        "outdoorAirM3PerS": 0,
+        "peakCoolingConditionId": "summer-rtu",
+        "peakHeatingConditionId": "winter-99.6",
+        "components": {
+          "envelopeW": 0,
+          "glazingSolarW": 0,
+          "glazingConductionW": 0,
+          "peopleSensibleW": 0,
+          "peopleLatentW": 0,
+          "lightingW": 0,
+          "equipmentW": 0,
+          "ventilationSensibleW": 0,
+          "ventilationLatentW": 0,
+          "infiltrationW": 0
+        }
+      }
+    ],
+    "warnings": []
+  },
+  "json": {
+    "spaces": [],
+    "warnings": []
+  },
+  "combined": {
+    "spaces": [
+      {
+        "spaceId": "sp-101",
+        "zoneName": "Zone_101_sp-101",
+        "coolingSensibleW": 1216.4,
+        "coolingLatentW": 243.28,
+        "coolingTotalW": 1459.68,
+        "heatingTotalW": 344.53,
+        "supplyAirflowM3PerS": 0.09,
+        "outdoorAirM3PerS": 0,
+        "peakCoolingConditionId": "summer-rtu",
+        "peakHeatingConditionId": "winter-99.6",
+        "components": {
+          "envelopeW": 0,
+          "glazingSolarW": 0,
+          "glazingConductionW": 0,
+          "peopleSensibleW": 0,
+          "peopleLatentW": 0,
+          "lightingW": 0,
+          "equipmentW": 0,
+          "ventilationSensibleW": 0,
+          "ventilationLatentW": 0,
+          "infiltrationW": 0
+        }
+      }
+    ],
+    "warnings": []
+  }
+}
