@@ -34,13 +34,15 @@ export interface ResolvedBody {
   readonly transform: Mat4Tuple;
 }
 
-/** A joint as resolved: its value now (degrees for a turn, millimetres for a slide; null for a fixed joint or a value that didn't resolve). */
+/** A joint as resolved: its value now (degrees for a turn, millimetres for a slide; null for a fixed joint or a value that didn't resolve or couldn't be solved). */
 export interface ResolvedJoint {
   readonly id: string;
   readonly kind: string;
   readonly parent: string;
   readonly child: string;
   readonly value: number | null;
+  /** The closure that solved the value, for a joint that has none of its own. */
+  readonly solvedBy?: string;
 }
 
 /** A closure as resolved: how far open it is now, millimetres. */

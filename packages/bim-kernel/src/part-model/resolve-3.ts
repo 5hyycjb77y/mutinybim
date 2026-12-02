@@ -3,16 +3,19 @@ import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import type { Dim } from "../part-dim";
 import { AXIS, apply, boxCorners, modelDims2, mul, resolveSolidFeatures, rotation, solidModelIssues, translation, type Bounds } from "./resolve-2";
 import { boundsOf, safeNum, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolveOptions } from "./resolve-common";
-import { DEFAULT_CLOSURE_TOLERANCE_MM, GROUND_BODY, type BodyPoint, type PartJoint, type PartModel3 } from "./schema-3";
+import { solveTurnToLine, solveTwoLinks, type SolveRefusal } from "./closure-solve";
+import { DEFAULT_CLOSURE_TOLERANCE_MM, GROUND_BODY, type BodyPoint, type LineDirection, type PartClosure, type PartJoint, type PartModel3 } from "./schema-3";
 
 /**
  * Part model schema 3 → bodies and where each one is. Features resolve
  * exactly as in schema 2; each then goes to the body that lists it (or to
  * the fixed piece, `ground`). The joints are walked from ground outward: a
  * body's place is its parent's place, then its own joint's turn or slide, so
- * every body gets one rigid move. Closures and limits are checked against
- * the result. Nothing is solved or iterated: the same model and values give
- * the same numbers everywhere.
+ * every body gets one rigid move. A joint with no value takes it from the
+ * closure that solves it, by a closed formula on the branch the closure
+ * names (`closure-solve.ts`). Closures and limits are then checked against
+ * the result. Nothing is iterated or searched: the same model and values
+ * give the same numbers everywhere.
  */
 
 const IDENTITY: Mat4Tuple = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -24,6 +27,29 @@ const sub = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] - b[0], a[1] - b[1]
 const len = (a: Vec3Tuple): number => Math.hypot(a[0], a[1], a[2]);
 const cross = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
+/** The move that undoes a rigid move. */
+function inverseRigid(m: Mat4Tuple): Mat4Tuple {
+  return [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, -(m[0] * m[12] + m[1] * m[13] + m[2] * m[14]), -(m[4] * m[12] + m[5] * m[13] + m[6] * m[14]), -(m[8] * m[12] + m[9] * m[13] + m[10] * m[14]), 1];
+}
+
+/** A direction moved by a rigid move: turned, never shifted. Only the turn is read, so a body far from the origin keeps every digit of the direction. */
+function movedDirection(m: Mat4Tuple, d: Vec3Tuple): Vec3Tuple {
+  return [m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]];
+}
+
+/**
+ * A solved turn inside the joint's limits when whole turns put it there: a leaf folded flat reads -180° or 180° as its
+ * limits say, and a joint whose limits run past a full turn reads 720° for 0° when that is where they are. Of the whole
+ * turns that fit, the fewest.
+ */
+function intoLimits(deg: number, min: number, max: number): number {
+  const lo = Math.ceil((min - LIMIT_SLACK - deg) / 360);
+  const hi = Math.floor((max + LIMIT_SLACK - deg) / 360);
+  if (lo > hi) return deg;
+  const turns = lo > 0 ? lo : hi < 0 ? hi : 0;
+  return deg + turns * 360;
+}
+
 function round(v: number): number {
   return Math.round(v * 1000) / 1000;
 }
@@ -31,10 +57,11 @@ function round(v: number): number {
 /** The finest length a message shows, millimetres: a thousandth of an inch, or a tenth of a millimetre. */
 const FINEST_SHOWN_MM: Record<UnitSystem, number> = { imperial: 0.0254, metric: 0.1 };
 
-/** How far open a closure is, as a sentence says it. A gap too small to print is "less than" the finest length that does. */
-function openText(mm: number, units: UnitSystem | undefined): string {
+/** A gap (how far open a closure is, how far out of reach), as a sentence says it: finely under an inch, as any length above. One too small to print is "less than" the finest length that does. */
+function gapText(mm: number, units: UnitSystem | undefined): string {
   const finest = FINEST_SHOWN_MM[units ?? "imperial"];
-  return mm < finest ? `less than ${fineLengthText(finest, units)}` : fineLengthText(mm, units);
+  if (mm < finest) return `less than ${fineLengthText(finest, units)}`;
+  return mm < 25.4 ? fineLengthText(mm, units) : lengthText(mm, units);
 }
 
 export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedPartModel {
@@ -87,25 +114,211 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
     jointOfBody.set(j.child, j);
   }
 
+  // The closure that solves each joint that has no value of its own.
+  const closureList: PartClosure[] = [];
+  const closureIds = new Set<string>();
+  for (const c of model.closures) {
+    if (closureIds.has(c.id)) {
+      issues.push({ field: c.id, message: `Closure ${c.id} is defined twice` });
+      continue;
+    }
+    closureIds.add(c.id);
+    closureList.push(c);
+  }
+  const jointById = new Map<string, PartJoint>();
+  for (const j of jointOfBody.values()) jointById.set(j.id, j);
+  const solverOf = new Map<string, PartClosure>();
+  const namedInSolve = new Set<string>();
+  /** Closures whose solve statement is well formed: the only ones that solve, and the only ones whose gap is theirs to explain. */
+  const solvers = new Set<string>();
+  const writtenJoints = new Set(model.joints.map((j) => j.id));
+  for (const c of closureList) {
+    if (!c.solve) continue;
+    const label = `Closure "${c.name}"`;
+    let sound = true;
+    const want = c.kind === "on_line" ? 1 : 2;
+    if (c.solve.joints.length !== want) {
+      issues.push({ field: c.id, message: c.kind === "on_line" ? `${label} solves ${c.solve.joints.length} joints; a point held on a line sets one turning joint` : `${label} solves ${c.solve.joints.length} joint; two points held together set two turning joints in a row (the shoulder, then the elbow)` });
+      sound = false;
+    }
+    if (c.solve.joints.length === 2 && c.solve.joints[0] === c.solve.joints[1]) {
+      issues.push({ field: c.id, message: `${label} names joint ${c.solve.joints[0]} twice; it solves two different joints, the shoulder then the elbow` });
+      sound = false;
+    }
+    for (const id of c.solve.joints) {
+      namedInSolve.add(id);
+      const j = jointById.get(id);
+      const other = solverOf.get(id);
+      // A joint written in the model but refused above has said why already.
+      if (!j && writtenJoints.has(id)) sound = false;
+      if (!j && writtenJoints.has(id)) continue;
+      if (!j) issues.push({ field: c.id, message: `${label} solves joint ${id}, which doesn't exist` });
+      else if (j.kind !== "revolute") issues.push({ field: c.id, message: `${label} solves "${j.name}", which ${j.kind === "fixed" ? "is fixed" : "slides"}; a closure solves turning joints${j.kind === "prismatic" ? `, so give "${j.name}" a value` : ""}` });
+      else if (j.value !== undefined) issues.push({ field: c.id, message: `"${j.name}" has a value and ${label} solves it too; give the joint a value or let the closure solve it, not both` });
+      else if (other) issues.push({ field: c.id, message: `"${j.name}" is solved by closure "${other.name}" and by closure "${c.name}"; one closure solves a joint` });
+      else continue;
+      sound = false;
+    }
+    if (!sound) continue;
+    solvers.add(c.id);
+    for (const id of c.solve.joints) solverOf.set(id, c);
+  }
+  for (const j of jointById.values()) {
+    if (j.kind === "fixed" || j.value !== undefined || namedInSolve.has(j.id)) continue;
+    issues.push({ field: j.id, message: j.kind === "prismatic" ? `"${j.name}" slides and has no value: give it one (a closure solves turning joints only)` : `"${j.name}" has no value: give it one, or name it in the solve of the closure that holds it` });
+  }
+
   // Each body's place: its parent's, then its own joint's move.
   const places = new Map<string, Mat4Tuple>([[GROUND_BODY, IDENTITY]]);
   const values = new Map<string, number | null>();
   const walking = new Set<string>();
+  /** The closures being solved now, innermost last, each with the bodies that were waiting on it when it began. */
+  const solving: Array<{ readonly closure: PartClosure; readonly held: ReadonlySet<string> }> = [];
+  const axisAts = new Map<string, Vec3Tuple | null>();
+  const axisAt = (j: Exclude<PartJoint, { kind: "fixed" }>): Vec3Tuple | null => {
+    const known = axisAts.get(j.id);
+    if (known !== undefined) return known;
+    const x = safe(j.axis.at.x, `"${j.name}" axis`);
+    const y = safe(j.axis.at.y, `"${j.name}" axis`);
+    const z = safe(j.axis.at.z, `"${j.name}" axis`);
+    const at: Vec3Tuple | null = x === null || y === null || z === null ? null : [x, y, z];
+    axisAts.set(j.id, at);
+    return at;
+  };
+  // A closure's points and direction are read once: solving it and checking it share the numbers, and a bad one is said once.
+  const point3s = new Map<BodyPoint["at"], Vec3Tuple | null>();
+  const point3 = (p: BodyPoint["at"], label: string): Vec3Tuple | null => {
+    const known = point3s.get(p);
+    if (known !== undefined) return known;
+    const x = safe(p.x, label);
+    const y = safe(p.y, label);
+    const z = safe(p.z, label);
+    const at: Vec3Tuple | null = x === null || y === null || z === null ? null : [x, y, z];
+    point3s.set(p, at);
+    return at;
+  };
+  const directions = new Map<LineDirection, Vec3Tuple | null>();
+  /** A line's unit direction as drawn: one of the part's axes, or any direction with a length. */
+  const direction = (along: LineDirection, label: string): Vec3Tuple | null => {
+    if (typeof along === "string") return AXIS[along];
+    const known = directions.get(along);
+    if (known !== undefined) return known;
+    const v = point3(along, label);
+    const l = v ? len(v) : 0;
+    if (v && l < 1e-9) issues.push({ field: label, message: `${label}: its line's direction has no length; give it a direction to run along` });
+    const unit: Vec3Tuple | null = v && l >= 1e-9 ? [v[0] / l, v[1] / l, v[2] / l] : null;
+    directions.set(along, unit);
+    return unit;
+  };
+  const ridesOn = (body: string, on: string): boolean => {
+    let at = body;
+    for (let i = 0; i <= model.joints.length; i++) {
+      if (at === on) return true;
+      const j = jointOfBody.get(at);
+      if (!j) return false;
+      at = j.parent;
+    }
+    return false;
+  };
+  const refusalText = (label: string, r: SolveRefusal, first: PartJoint, second: PartJoint | undefined): string => {
+    const L = (mm: number): string => lengthText(mm, options.units);
+    if (r.refused === "unreachable") {
+      const short = gapText(r.shortMm, options.units);
+      if (!second) return `${label} can't close: "${first.name}" carries its point ${L(r.reachMm)} from its axis, and the line comes no nearer than ${L(r.distanceMm)} (${short} out of reach)`;
+      return r.reason === "too_far"
+        ? `${label} can't close: "${first.name}" and "${second.name}" reach ${L(r.reachMm)} at most, and the point to reach is ${L(r.distanceMm)} away (${short} out of reach)`
+        : `${label} can't close: "${first.name}" and "${second.name}" fold no nearer than ${L(r.reachMm)} to "${first.name}"'s axis, and the point to reach is ${L(r.distanceMm)} from it (${short} too near)`;
+    }
+    const why: Record<typeof r.reason, string> = {
+      point_on_axis: `its point is on "${first.name}"'s axis, so turning "${first.name}" doesn't move it`,
+      line_along_axis: `its line runs along "${first.name}"'s axis, so the turn never crosses it`,
+      line_not_square: `its line isn't square to "${first.name}"'s axis; a point turning about the axis stays on a line only when the line is square to it`,
+      first_link_no_length: `"${second?.name ?? ""}"'s axis is on "${first.name}"'s, so the link between them has no length`,
+      second_link_no_length: `its point is on "${second?.name ?? ""}"'s axis, so the link that carries it has no length`,
+      target_on_axis: `the point to reach is on "${first.name}"'s axis, so every turn of "${first.name}" reaches it as well as any other`,
+      not_finite: "its lengths are too large to work a turn out from",
+    };
+    return `${label} can't be solved: ${why[r.reason]}`;
+  };
+  const solved = new Map<string, number>();
+  const attempted = new Set<string>();
+  /** Work out the joints a closure solves, once. A loop it can't solve leaves them unset, with the reason as an issue. */
+  const solveClosure = (c: PartClosure): void => {
+    if (attempted.has(c.id) || !c.solve) return;
+    attempted.add(c.id);
+    const label = `Closure "${c.name}"`;
+    const toleranceMm = c.toleranceMm ?? DEFAULT_CLOSURE_TOLERANCE_MM;
+    const say = (message: string): void => {
+      issues.push({ field: c.id, message });
+    };
+    const placeFor = (body: string): Mat4Tuple => {
+      solving.push({ closure: c, held: new Set(walking) });
+      const place = placeOf(body);
+      solving.pop();
+      return place;
+    };
+    const [first, second] = c.solve.joints.map((id) => jointById.get(id));
+    if (!first || first.kind !== "revolute") return;
+    const k = AXIS[first.axis.along];
+    if (c.kind === "on_line") {
+      if (c.point.body !== first.child) return say(`${label} solves "${first.name}", so its point must be on body "${bodyNames.get(first.child) ?? first.child}", the one "${first.name}" moves`);
+      if (!bodyNames.has(c.line.body)) return;
+      if (ridesOn(c.line.body, first.child)) return say(`${label} solves "${first.name}", so its line can't be on a body "${first.name}" moves`);
+      const pivot = axisAt(first);
+      const point = point3(c.point.at, label);
+      const lineAt = point3(c.line.at, label);
+      const along = direction(c.line.along, label);
+      if (!pivot || !point || !lineAt || !along) return;
+      // The line where its body now is, seen from the body the joint rides on.
+      const toParent = mul(inverseRigid(placeOf(first.parent)), placeFor(c.line.body));
+      const r = solveTurnToLine({ axisAt: pivot, axis: k, point, lineAt: apply(toParent, lineAt), lineAlong: movedDirection(toParent, along), branch: c.solve.branch, toleranceMm });
+      if ("refused" in r) return say(refusalText(label, r, first, undefined));
+      solved.set(first.id, r.deg);
+      return;
+    }
+    if (!second || second.kind !== "revolute") return;
+    if (second.parent !== first.child) return say(`${label} solves "${first.name}" then "${second.name}", so "${second.name}" must ride on body "${bodyNames.get(first.child) ?? first.child}", the one "${first.name}" moves (the shoulder first, then the elbow)`);
+    if (second.axis.along !== first.axis.along) return say(`${label} can't be solved: "${first.name}" turns about ${first.axis.along} and "${second.name}" about ${second.axis.along}; the two must turn about the same direction`);
+    const aOnTip = c.a.body === second.child;
+    const bOnTip = c.b.body === second.child;
+    const [tipPoint, targetPoint] = aOnTip ? [c.a, c.b] : [c.b, c.a];
+    if (aOnTip === bOnTip || (bodyNames.has(targetPoint.body) && ridesOn(targetPoint.body, first.child))) return say(`${label} solves "${first.name}" and "${second.name}", so one of its points must be on body "${bodyNames.get(second.child) ?? second.child}", the one "${second.name}" moves, and the other on a body neither joint moves`);
+    if (!bodyNames.has(targetPoint.body)) return;
+    const shoulder = axisAt(first);
+    const elbow = axisAt(second);
+    const tip = point3(tipPoint.at, label);
+    const target = point3(targetPoint.at, label);
+    if (!shoulder || !elbow || !tip || !target) return;
+    const toParent = mul(inverseRigid(placeOf(first.parent)), placeFor(targetPoint.body));
+    const r = solveTwoLinks({ axis: k, shoulderAt: shoulder, elbowAt: elbow, tip, target: apply(toParent, target), branch: c.solve.branch, toleranceMm });
+    if ("refused" in r) return say(refusalText(label, r, first, second));
+    solved.set(first.id, r.shoulderDeg);
+    solved.set(second.id, r.elbowDeg);
+  };
   const ownMove = (j: PartJoint): Mat4Tuple => {
     if (j.kind === "fixed") {
       values.set(j.id, null);
       return IDENTITY;
     }
     const turn = j.kind === "revolute";
-    const value = safe(j.value, `"${j.name}" ${turn ? "angle" : "travel"}`);
-    const x = safe(j.axis.at.x, `"${j.name}" axis`);
-    const y = safe(j.axis.at.y, `"${j.name}" axis`);
-    const z = safe(j.axis.at.z, `"${j.name}" axis`);
+    let value: number | null;
+    if (j.value !== undefined) value = safe(j.value, `"${j.name}" ${turn ? "angle" : "travel"}`);
+    else {
+      const solver = solverOf.get(j.id);
+      if (solver) solveClosure(solver);
+      value = solved.get(j.id) ?? null;
+    }
+    const at = axisAt(j);
     values.set(j.id, value);
-    if (value === null || x === null || y === null || z === null) return IDENTITY;
+    if (value === null || at === null) return IDENTITY;
+    const [x, y, z] = at;
     if (j.limits) {
       const min = safe(j.limits.min, `"${j.name}" least`);
       const max = safe(j.limits.max, `"${j.name}" most`);
+      if (j.value === undefined && min !== null && max !== null && min <= max) {
+        value = intoLimits(value, min, max);
+        values.set(j.id, value);
+      }
       // A turn reads in degrees; a slide is a length, in the units the model is shown in.
       const text = (v: number): string => (turn ? `${round(v)}°` : lengthText(v, options.units));
       if (min !== null && max !== null && min > max) issues.push({ field: j.id, message: `"${j.name}" has its limits the wrong way round: least ${text(min)}, most ${text(max)}` });
@@ -125,7 +338,10 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
       return IDENTITY;
     }
     if (walking.has(body)) {
-      issues.push({ field: j.id, message: `Body "${bodyNames.get(body) ?? body}" rides on itself through joint "${j.name}"; joints must lead back to "${GROUND_BODY}"` });
+      // The closure is to blame only when the body met again was already waiting on it; a ring of joints met on the way is the joints' own.
+      const waiting = solving[solving.length - 1];
+      if (waiting?.held.has(body)) issues.push({ field: waiting.closure.id, message: `Closure "${waiting.closure.name}" can't be solved before body "${bodyNames.get(body) ?? body}" is placed, and that body waits on the closure; give one of the joints between them a value` });
+      else issues.push({ field: j.id, message: `Body "${bodyNames.get(body) ?? body}" rides on itself through joint "${j.name}"; joints must lead back to "${GROUND_BODY}"` });
       return IDENTITY;
     }
     walking.add(body);
@@ -161,19 +377,11 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
       issues.push({ field: label, message: `${label} names body ${p.body}, which doesn't exist (use "${GROUND_BODY}" for the part's fixed piece)` });
       return null;
     }
-    const x = safe(p.at.x, label);
-    const y = safe(p.at.y, label);
-    const z = safe(p.at.z, label);
-    return x === null || y === null || z === null ? null : apply(places.get(p.body) ?? IDENTITY, [x, y, z]);
+    const drawn = point3(p.at, label);
+    return drawn === null ? null : apply(places.get(p.body) ?? IDENTITY, drawn);
   };
   const closures: ResolvedClosure[] = [];
-  const closureIds = new Set<string>();
-  for (const c of model.closures) {
-    if (closureIds.has(c.id)) {
-      issues.push({ field: c.id, message: `Closure ${c.id} is defined twice` });
-      continue;
-    }
-    closureIds.add(c.id);
+  for (const c of closureList) {
     const label = `Closure "${c.name}"`;
     const toleranceMm = c.toleranceMm ?? DEFAULT_CLOSURE_TOLERANCE_MM;
     let openMm: number | null = null;
@@ -184,18 +392,23 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
     } else {
       const p = at(c.point, label);
       const p0 = at(c.line, label);
-      const k = AXIS[c.line.along];
-      const place = places.get(c.line.body) ?? IDENTITY;
+      const k = direction(c.line.along, label);
       // The line's direction where its body now is (a rigid move keeps it a unit vector).
-      const d = sub(apply(place, k), apply(place, [0, 0, 0]));
-      if (p && p0) openMm = len(cross(sub(p, p0), d));
+      if (p && p0 && k) openMm = len(cross(sub(p, p0), movedDirection(places.get(c.line.body) ?? IDENTITY, k)));
     }
     if (openMm === null) continue;
+    // A closure that couldn't solve its joints has said why; how far open the drawn position leaves it adds nothing.
+    // So has one whose solve statement was refused.
+    const unsolved = c.solve !== undefined && (!solvers.has(c.id) || c.solve.joints.some((id) => !solved.has(id)));
+    if (unsolved) continue;
     closures.push({ id: c.id, openMm, toleranceMm });
-    if (openMm > toleranceMm) issues.push({ field: c.id, message: `${label} is open by ${openText(openMm, options.units)}: the joint values don't keep ${c.kind === "coincident" ? "its two points together" : "its point on its line"}. Check the formulas of the joints between them` });
+    if (openMm > toleranceMm) issues.push({ field: c.id, message: `${label} is open by ${gapText(openMm, options.units)}: the joint values don't keep ${c.kind === "coincident" ? "its two points together" : "its point on its line"}. ${c.solve ? "Its points and the joints it solves must lie in one plane, square to the joints' axes" : "Check the formulas of the joints between them"}` });
   }
 
-  const joints: ResolvedJoint[] = model.joints.filter((j) => jointOfBody.get(j.child) === j).map((j) => ({ id: j.id, kind: j.kind, parent: j.parent, child: j.child, value: values.get(j.id) ?? null }));
+  const joints: ResolvedJoint[] = model.joints.filter((j) => jointOfBody.get(j.child) === j).map((j) => {
+    const solver = solverOf.get(j.id);
+    return { id: j.id, kind: j.kind, parent: j.parent, child: j.child, value: values.get(j.id) ?? null, ...(solver ? { solvedBy: solver.id } : {}) };
+  });
   const ground = bodies[0];
   return { sketches, program: ground ? ground.program : { steps: [], circularSegments: segments }, bodies, joints, closures, featureBounds, issues, notes, unloaded };
 }
@@ -205,11 +418,15 @@ export function mechanismDims(model: PartModel3): Dim[] {
   const out: Dim[] = [];
   for (const j of model.joints) {
     if (j.kind === "fixed") continue;
-    out.push(j.axis.at.x, j.axis.at.y, j.axis.at.z, j.value);
+    out.push(j.axis.at.x, j.axis.at.y, j.axis.at.z);
+    // A joint a closure solves has no value of its own to read.
+    if (j.value !== undefined) out.push(j.value);
     if (j.limits) out.push(j.limits.min, j.limits.max);
   }
   for (const c of model.closures) {
     const points = c.kind === "coincident" ? [c.a.at, c.b.at] : [c.point.at, c.line.at];
+    // A line that runs along a direction of its own (not one of the part's axes) reads three more.
+    if (c.kind === "on_line" && typeof c.line.along !== "string") points.push(c.line.along);
     for (const p of points) out.push(p.x, p.y, p.z);
   }
   return out;
