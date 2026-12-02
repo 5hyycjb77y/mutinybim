@@ -106,8 +106,22 @@ it("a distant point along the rotation axis preserves the leaf elevation at 90.2
 });
 
 /** The example with its model changed. */
-function changed(change: (m: PartModel3) => PartModel3): PartTypeDefinition {
+/** The folding leaves with the fold hinge's turn written by hand and the closure only checking it: what a closure does when it solves nothing. */
+function checkedLeaves(): PartTypeDefinition {
   const def = exampleFoldingLeaves();
+  const m = model3(def);
+  return {
+    ...def,
+    model: {
+      ...m,
+      joints: m.joints.map((j) => (j.id === "fold" && j.kind === "revolute" ? { ...j, value: { param: "fold_deg", scale: -2 } } : j)),
+      closures: m.closures.map(({ solve: _solve, ...c }) => c),
+    },
+  };
+}
+
+function changed(change: (m: PartModel3) => PartModel3): PartTypeDefinition {
+  const def = checkedLeaves();
   return { ...def, model: change(model3(def)) };
 }
 
@@ -260,7 +274,10 @@ describe("joints place bodies", () => {
     expect(free[0]).toBeCloseTo(2400 * Math.cos(45 * RAD), 9);
     expect(free[1]).toBeCloseTo(0, 9);
     expect(free[2]).toBe(2100);
-    expect(r.joints?.map((j) => j.value)).toEqual([45, -90]);
+    expect(r.joints?.[0]?.value).toBe(45);
+    // The fold hinge's turn is solved from the closure: twice the pivot's, the other way.
+    expect(r.joints?.[1]?.value).toBeCloseTo(-90, 9);
+    expect(resolved(checkedLeaves(), { fold_q: 0.5 }).joints?.map((j) => j.value)).toEqual([45, -90]);
     expect(r.bodies?.map((b) => b.id)).toEqual(["ground", "first", "second"]);
     // The fixed piece is the track alone.
     expect(r.program.steps.map((s) => s.id)).toEqual(["track_rail"]);
@@ -310,7 +327,7 @@ describe("what the model refuses, in plain words", () => {
   it("a closure the joint values leave open", () => {
     const off = changed((m) => ({ ...m, joints: m.joints.map((j) => (j.id === "fold" && j.kind === "revolute" ? { ...j, value: { param: "fold_deg", scale: -1.9 } } : j)) }));
     expect(messages(off, { fold_q: 0 })).toBe("");
-    expect(messages(off, { fold_q: 0.5 })).toMatch(/Closure "Second leaf's free end on the track" is open by [\d.]+": .*Check the formulas of the joints between them/);
+    expect(messages(off, { fold_q: 0.5 })).toMatch(/Closure "Second leaf's free end on the track" is open by 0'-2 3\/4": .*Check the formulas of the joints between them/);
     expect(() => {
       setPartMeshProvider({ get: () => { throw new Error("never built"); }, pieces: () => { throw new Error("never built"); } });
       try {
