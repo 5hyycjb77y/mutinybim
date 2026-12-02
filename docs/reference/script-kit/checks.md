@@ -6,15 +6,15 @@ Checks a script runs on its own output before a person sees it.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors), minSeverity, level, ids, tolerances and maxFindings.
-- [`checks.clashReport`](#checksclashreport): Structured clash & clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full').
+- [`checks.clashes`](#checksclashes): Configurable coordination and clash findings for the current script model.
+- [`checks.clashReport`](#checksclashreport): Structured clash and clearance report with severity and rule totals.
 
 ## checks.clashes
 
-Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors), minSeverity, level, ids, tolerances and maxFindings. Read only: move things with ctx.edit.
+Configurable coordination and clash findings for the current script model. Filter by clash type, severity, level, ids, tolerances and maxFindings. Motion findings carry the tested interval, body, depth, gap and any proven sampling bound. The original list carries `not_checked` regardless of severity and preserves it when serialized directly. Array methods such as `.slice()` and `.map()` drop that property. Use `checks.clashReport` for coverage-safe filtering, transformation or forwarding. Move things with ctx.edit.
 
 ```ts
-clashes(ctx: ScriptContext, spec?: { ruleset?: "default" | "coordination" | "documents" | "issue"; types?: readonly ClashType[]; minSeverity?: "error" | "warning" | "info"; scope?: "touched" | "level" | "all"; level?: string; ids?: readonly string[]; tolerance?: Measure; softClearance?: Measure; structureClearance?: Measure; maxFindings?: number; skipRules?: readonly string[] }): readonly Finding[]
+clashes(ctx: ScriptContext, spec?: { ruleset?: "default" | "coordination" | "documents" | "issue"; types?: readonly ClashType[]; minSeverity?: "error" | "warning" | "info"; scope?: "touched" | "level" | "all"; level?: string; ids?: readonly string[]; tolerance?: Measure; softClearance?: Measure; structureClearance?: Measure; maxFindings?: number; skipRules?: readonly string[] }): readonly Finding[] & { readonly not_checked?: readonly ClashNotChecked[] }
 ```
 
 Topics: clash, clash check, coordination, lint, interference, clearance, dedicated space
@@ -41,7 +41,7 @@ export default defineScript({
 
 ## checks.clashReport
 
-Structured clash & clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full'). Same options are also available directly on bim_run_script(..., { clashes: ... }).
+Structured clash and clearance report with severity and rule totals. Choose summary, compact or full detail. Keep the report's `not_checked` when transforming its `findings` with array methods. For motion checks, skipping `clash-motion-untested` records that coverage reporting was disabled. The same options are available on bim_run_script(..., { clashes: ... }).
 
 ```ts
 clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { detail?: "summary" | "compact" | "full" }): ClashReport

@@ -1,0 +1,187 @@
+/**
+ * @jest-environment node
+ *
+ * A script reads motion findings: `types: ["motion"]` asks for a moving
+ * part's travel clashes, and each finding carries `motion` (where in the
+ * travel, the body, the depth, the sampling bound) in the full and the
+ * compact report. Fails before: the clash types had no motion, so a script
+ * could not ask for the rules and a compact report dropped the numbers.
+ */
+import { MeshCache } from "@permitzip/bim-geometry";
+import { DEFAULT_SETTINGS, exampleFoldingLeaves, ImportedBodyStore, isPartModel3, planCommit, setImportedBodySource, setPartMeshProvider, withUpgradePolicy, type Command, type ModelState, type PartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
+import { CLASH_TYPES, evaluateClashes, evaluateClashReport } from "../src/kit-checks";
+
+/** How many times a body's convex pieces were asked for: stepping a travel asks for every moving body's. */
+let piecesAsked = 0;
+let counting: PartMeshProvider;
+beforeAll(async () => {
+  const cache = new MeshCache(await nodeManifoldEngine());
+  counting = {
+    get: (key, program) => cache.get(key, program),
+    pieces: (key, program) => {
+      piecesAsked += 1;
+      return cache.pieces(key, program);
+    },
+  };
+  setPartMeshProvider(counting);
+});
+afterAll(() => setPartMeshProvider(null));
+
+const FT = 304.8;
+const IN = 25.4;
+
+/** Folding leaves lying flat at (20 ft, 20 ft) with a duct 600 mm to the side they fold toward: clear as they stand, in the way of the fold. */
+function leavesAndDuct(partType = exampleFoldingLeaves()): ModelState {
+  let model: ModelState = { modelId: "checks-motion", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  let seq = 0;
+  const send = (command: Command): void => {
+    seq += 1;
+    const d = planCommit(model, [], { idempotencyKey: `checks-motion-${seq}-key`, baseRevision: model.revision, actor: { id: "agent:test", name: "Agent", kind: "agent" }, command });
+    if (!d.ok) throw new Error(d.error.message);
+    model = d.model;
+  };
+  send({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+  withUpgradePolicy(() => true, () => send({ type: "place_part", partId: "leaves-1", typeId: "folding-leaves", partType, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FP-1", values: { fold_q: 0 } }));
+  send({ type: "route_run", idPrefix: "sa", levelId: "lvl-1", domain: "duct", size: { shape: "rect", width: 6 * IN, height: 4 * IN }, elevationMm: 3 * FT, system: { id: "sys-sa", kind: "supply_air", name: "Supply Air 1" }, points: [{ x: 19 * FT, y: 20 * FT + 600 }, { x: 29 * FT, y: 20 * FT + 600 }] });
+  return model;
+}
+
+describe("checks: motion", () => {
+  it("motion is a clash type, and asking for it returns only the motion rules, each with its numbers", () => {
+    expect(CLASH_TYPES).toContain("motion");
+    const model = leavesAndDuct();
+    const found = evaluateClashes(model, { types: ["motion"] });
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((f) => f.rule.startsWith("clash-motion"))).toBe(true);
+    const hit = found.find((f) => f.rule === "clash-motion");
+    expect(hit?.elementIds).toContain("leaves-1");
+    expect(hit?.motion).toMatchObject({ position: "travel", param: "fold_q", reportAs: "fold_deg" });
+    expect(hit?.motion?.clashes.length).toBeGreaterThan(0);
+    expect(hit?.motion?.missedMm).toBeGreaterThan(0);
+    // Asking for the standing clashes leaves the travel out: flat, the duct is clear.
+    expect(evaluateClashes(model, { types: ["hard"] })).toEqual([]);
+  });
+
+  it("a clash type left out isn't run at all: asking for standing clashes never steps a travel", () => {
+    const model = leavesAndDuct();
+    const motionRules = ["clash-motion", "clash-motion-near", "clash-motion-self", "clash-motion-untested"];
+    // Warm, then count: the same request with the motion rules skipped outright, and as the clash type asks.
+    evaluateClashes(model, { types: ["hard"], skipRules: motionRules });
+    piecesAsked = 0;
+    evaluateClashes(model, { types: ["hard"], skipRules: motionRules });
+    const skipped = piecesAsked;
+    piecesAsked = 0;
+    expect(evaluateClashes(model, { types: ["hard"] })).toEqual([]);
+    expect(piecesAsked).toBe(skipped);
+    // Asked for, it does step the travel.
+    piecesAsked = 0;
+    expect(evaluateClashes(model, { types: ["motion"] }).length).toBeGreaterThan(0);
+    expect(piecesAsked).toBeGreaterThan(skipped);
+  });
+
+  it("the default check steps a travel once, cold, and the motion rules reuse that run", () => {
+    // A copy with fresh part types, so nothing is swept yet, and a count of each time the leaves' model is posed (read for its joints).
+    const copy = JSON.parse(JSON.stringify(leavesAndDuct())) as ModelState;
+    const type = copy.elements["folding-leaves"] as unknown as { definition: { model: object } };
+    let posed = 0;
+    type.definition.model = new Proxy(type.definition.model, {
+      get: (target, key, receiver) => {
+        if (key === "joints") posed += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    const defaults = ["hard", "self", "clearance", "dedicated_space", "ceiling"] as const;
+    evaluateClashes(copy, { types: [...defaults] });
+    const cold = posed;
+    posed = 0;
+    evaluateClashes(copy, { types: [...defaults, "motion"] });
+    const again = posed;
+    // Placed here, the leaves were swept when the write was checked: the default check and motion use that run.
+    const leaves = exampleFoldingLeaves();
+    let warm = 0;
+    const model = leavesAndDuct({ ...leaves, model: new Proxy(leaves.model as object, { get: (target, key, receiver) => { if (key === "joints") warm += 1; return Reflect.get(target, key, receiver) as unknown; } }) as typeof leaves.model });
+    const placed = warm;
+    warm = 0;
+    evaluateClashes(model, { types: [...defaults, "motion"] });
+    // Fails before: a placed part's sweep was kept under the model's units and clearance asked without them, so it stepped all 181 states again.
+    expect(cold).toBeGreaterThanOrEqual(181);
+    expect(placed).toBeGreaterThanOrEqual(181);
+    expect(again).toBeLessThan(cold / 10);
+    expect(warm).toBeLessThan(placed / 10);
+  });
+
+  it("a clash type that can't run here is said in the report, never a clean zero", () => {
+    const model = leavesAndDuct();
+    setPartMeshProvider(null);
+    let report;
+    try {
+      report = evaluateClashReport(model, { types: ["motion"], detail: "summary" });
+    } finally {
+      setPartMeshProvider(counting);
+    }
+    expect(report.total).toBe(0);
+    expect(report.not_checked?.map((n) => n.rule).sort()).toEqual(["clash-motion", "clash-motion-near", "clash-motion-self", "clash-motion-untested"]);
+    expect(report.not_checked?.[0]?.reason).toMatch(/geometry engine isn't loaded here/);
+    expect(evaluateClashReport(model, { types: ["motion"], detail: "summary" }).by_rule["clash-motion"]).toBe(1);
+  });
+
+  it("the compact report keeps a motion finding's numbers", () => {
+    const report = evaluateClashReport(leavesAndDuct(), { types: ["motion"], detail: "compact" });
+    expect(report.by_rule["clash-motion"]).toBe(1);
+    const row = (report.findings ?? []).find((f) => f.rule === "clash-motion");
+    expect(row && "motion" in row ? row.motion?.depthMm : undefined).toBeGreaterThan(25);
+  });
+
+  it("serializes an error-only uncertified slide with its coverage", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const slide: PartTypeDefinition = { ...def, model: { ...def.model, closures: [], joints: def.model.joints.map((j) => ({
+      kind: "prismatic", id: j.id, name: j.name, parent: j.parent, child: j.child,
+      axis: { at: { x: 0, y: 0, z: 0 }, along: "y" }, value: j.id === "pivot" ? { formula: "abs(fold_q)" } : 0,
+    })) } };
+    const list = evaluateClashes(leavesAndDuct(slide), { minSeverity: "error", types: ["motion"] });
+    expect(list).toHaveLength(0);
+    expect(JSON.parse(JSON.stringify(list))).toMatchObject({ detail: "full", findings: [], not_checked: [expect.objectContaining({ elements: ["leaves-1"] })] });
+  });
+
+  it("reports disabled motion coverage even when transformed findings are empty", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const slide: PartTypeDefinition = { ...def,
+      positions: def.positions?.map((p) => p.sweep ? { ...p, sweep: { ...p.sweep, steps: 1 } } : p),
+      model: { ...def.model, closures: [], joints: def.model.joints.map((j) => ({ kind: "prismatic", id: j.id,
+        name: j.name, parent: j.parent, child: j.child, axis: { at: { x: 0, y: 0, z: 0 }, along: "y" }, value: j.id === "pivot" ? { formula: "2000 * fold_q" } : 0 })) },
+    };
+    const model = leavesAndDuct(slide);
+    const spec = { minSeverity: "error", types: ["motion"], detail: "full" } as const;
+    const enabled = evaluateClashReport(model, spec);
+    expect(enabled.total).toBe(0);
+    expect(enabled.not_checked?.some((n) => n.elements?.includes("leaves-1"))).toBe(true);
+    const disabled = evaluateClashReport(model, { ...spec, skipRules: ["clash-motion-untested"] });
+    const shown = disabled.findings?.slice().map((f) => f.rule);
+    const payload = JSON.parse(JSON.stringify({ ...disabled, findings: shown }));
+    expect(payload).toMatchObject({ total: 0, findings: [], not_checked: [
+      { rule: "clash-motion-untested", reason: expect.stringMatching(/disabled/) },
+    ] });
+    expect(evaluateClashReport(model, { types: ["hard"], skipRules: ["clash-motion-untested"] })).not.toHaveProperty("not_checked");
+  });
+  it("a mover whose body isn't loaded is never an unqualified zero under an error-only filter (Astra r3 new 9)", () => {
+    setImportedBodySource(new ImportedBodyStore());
+    try {
+      const leaves = exampleFoldingLeaves();
+      const model3 = leaves.model;
+      if (!model3 || !isPartModel3(model3)) throw new Error("schema 3");
+      const ref = { fileId: "file-1", format: "gltf" as const, contentHash: "sha256:handle-script", mmPerUnit: 1 };
+      const handled: PartTypeDefinition = { ...leaves, model: { ...model3, features: [...model3.features, { kind: "imported" as const, id: "handle", name: "Handle", operation: "join" as const, body: ref, at: { x: 1500, y: 0, z: 100 } }], bodies: model3.bodies.map((b) => (b.id === "second" ? { ...b, features: [...b.features, "handle"] } : b)) } };
+      const report = evaluateClashReport(leavesAndDuct(handled), { types: ["motion"], minSeverity: "error", detail: "summary" });
+      const list = evaluateClashes(leavesAndDuct(handled), { types: ["motion"], minSeverity: "error" });
+      expect(list).toHaveLength(0);
+      expect(JSON.parse(JSON.stringify(list))).toMatchObject({ total: 0, findings: [], not_checked: report.not_checked });
+      expect(report.total).toBe(0);
+      expect(report.not_checked?.find((n) => n.rule === "clash-motion-untested")?.reason).toMatch(/isn't loaded/);
+    } finally {
+      setImportedBodySource(null);
+    }
+  });
+});
