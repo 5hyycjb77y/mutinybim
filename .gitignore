@@ -13,3 +13,4 @@ dist/
 .fixtures-cache/
 mutinybim-examples/
 .mutinybench/
+.maxx/
