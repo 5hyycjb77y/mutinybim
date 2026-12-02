@@ -1,9 +1,9 @@
 # Status
 
-**Ran · P6 and both stretch goals done.** [Field report](REPORT.md) and [hinge moments](maxx-out/hinge-wind.csv).
+**Ran · P6 and both stretches done.** [Field report](REPORT.md) and [hinge loads](maxx-out/hinge-wind.csv).
 
-- Ran · The solver delivered the same 3,471.85 m²·s of door exposure on all three time grids.
-- Ran · Half-open wind moments were 92.2 and 6.6 N·m toward closed on the two jamb leaves.
-- Ran · The 70 focused tests passed. The corrected Office smoke had zero severe errors.
+- Ran · Fresh and cached study runs reproduced the numerical results.
+- Ran · All 70 station-related tests passed on the final study code.
+- Ran · Full Jest found 14 failing suites on the integration and eight on plain main.
 
-**Next ·** Finish the integration versus plain-main Jest comparison.
+**Next ·** Finish the isolated replay of the 18 files that failed on either checkout. [Base evidence](SETUP.md)

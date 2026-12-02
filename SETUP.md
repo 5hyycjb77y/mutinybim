@@ -16,7 +16,7 @@
 | #355 | `bim-kernel/src/index.ts` exports the drawing and analysis APIs. `bim-script/src/kit-mechanical.ts` retains the existing kit plus the thermal-stack imports. Regenerated the reference index. |
 | r4f | `bim-kernel/src/command-core.ts` keeps both refresh paths. `bim-lint/src/engine.ts` keeps motion reach and scoped dependency reads. `c6x-lint-order.test.ts` and `rules.test.ts` cover both rule families. `bim-script/src/reference-entries.ts` keeps both reference sets. `bim-sync/src/protocol-version.ts` retains all source features in both arrays. Regenerated the reference index and commands. |
 
-**Ran — install and checks.** The pinned thermal stack omitted its workspace link in the npm lockfile. Regenerated the lockfile (15 added lines), then ran clean install successfully with a writable npm cache. The integrated base passed typecheck, lint and docs freshness (24 files). Full integration and detached-main Jest suites were started on the same Cloud machine. Final comparison follows when both runs finish.
+**Ran — install and checks.** The pinned thermal stack omitted its workspace link in the npm lockfile. Regenerated the lockfile (15 added lines), then ran clean install successfully with a writable npm cache. The integrated base passed typecheck, lint and docs freshness (24 files). Both full Jest runs completed. The comparison below uses the same root install procedure on the integrated checkout and detached upstream main.
 
 **Ran — downloads.** `scripts/maxx-setup.sh` verified the Linux x86-64 release archive SHA-256 `b651f4197bfc147a0f66dc92c58895d1748bdadb7a0288145fa9d50375edfbca` and printed `EnergyPlus, Version 26.1.0-6f2e40d102`. Weather archive SHA-256 `3c9a741d81117ede8639c2d4be86254bdbc37ebf3d7e170b390794911e2c4352`, extracted EPW `a038264d7bb9ae4891c790e60f12ddee05cb43a171ad7e993ab26f58fe1431d5`. [EnergyPlus release](https://github.com/NatLabRockies/EnergyPlus/releases/tag/v26.1.0) · [Prairie TMYx archive, 2009–2023](https://climate.onebuilding.org/WMO_Region_4_North_and_Central_America/CAN_Canada/SK_Saskatchewan/CAN_SK_Saskatoon-Diefenbaker.Intl.AP.718660_TMYx.2009-2023.zip)
 
@@ -31,3 +31,14 @@
 **Ran — study verification.** All six relevant thermal, boundary, and envelope Jest suites passed (70 tests including the eight negative controls). An independent run at each bay-count limit retained 13 watertight spaces. One sectional bay without rear doors produced one boundary door and 59 public determinations for 118 edits. Twenty bifold bays with rear doors produced 40 boundary doors and 136 determinations for 272 edits.
 
 **Ran — full reproduction.** `npm run maxx:polar-vortex -- --fresh` rebuilt the station, forced every native solver execution, and regenerated the report and hinge loads. The pre-stretch sizing, validation, scenario summaries, minute traces, door curve and both PNGs matched their committed bytes. All prior fields of the detailed motion JSON also matched after adding the per-pose jamb angles. A second invocation of the exact command `npm run maxx:polar-vortex` reproduced every published output and the report byte for byte. The 39 traces contain 168,480 unique consecutive minute records.
+
+## Full Jest comparison
+
+**Ran** — Root `npm test -- --maxWorkers=2` completed on both checkouts. The integration run used setup commit `9f92fb6df4050a740d42d51441711d197b88d3d4`, whose application code is the pinned merge `d61f48b`. The two runs overlapped on a Cloud worker limited to four CPU cores and 16 GiB of memory. Their raw results include time limits and worker terminations.
+
+| Checkout (ran) | Suites passed / failed / skipped | Tests passed / failed / skipped / todo |
+| --- | --- | --- |
+| Integration | 1,090 / 14 / 21 | 7,586 / 16 / 60 / 1 |
+| Plain main `bd888e9` | 1,075 / 8 / 21 | 7,278 / 6 / 60 / 1 |
+
+**Ran — dependency control.** Both root installs left `postgres` unresolved for `authority-units` and `native-migrations`. In a separate checkout of the integration merge, `npm ci --prefix services/bim-authority` installed the service’s own lockfile. The same two suites then passed all 38 tests. The original full-run counts above retain the root-install outcome.
