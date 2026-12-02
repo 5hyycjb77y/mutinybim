@@ -164,6 +164,21 @@ function remember<T>(map: Map<string, T>, key: string, value: T): T {
   return value;
 }
 
+/**
+ * Where each body of a part that moves is at these values: its id, its place
+ * (one rigid move) and the boxes of its solid features as drawn. Resolving
+ * only: no solid is built and the geometry engine isn't needed, so stepping a
+ * part through a thousand positions costs a thousand small matrix products.
+ * The fixed piece (`ground`) comes first. A part with no bodies and joints
+ * has none. Throws `PartModelError` when the model has an issue at these
+ * values (a joint past its limit, a closure that can't close).
+ */
+export function partBodyPoses(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): readonly ResolvedBody[] {
+  const model = def.model;
+  if (!model || !isPartModel3(model)) return [];
+  return posedBodies(def, model, values, detail);
+}
+
 /** The model's bodies where its joints now put them. Throws like `programOf` when the model has an issue (a joint past its limit, an open closure). */
 function posedBodies(def: PartTypeDefinition, model: PartModel3, values: Readonly<Record<string, ParamValue>>, detail: DetailLevel): readonly ResolvedBody[] {
   const resolved = resolvePartModel(model, (d) => resolveDim(def, values, d), { detail });

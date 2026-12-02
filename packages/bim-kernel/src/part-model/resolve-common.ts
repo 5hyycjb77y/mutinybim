@@ -32,6 +32,8 @@ export interface ResolvedBody {
   readonly program: SolidProgram;
   /** Where the body is now: its drawn solid moved by this (column-major 4×4, a rigid move). */
   readonly transform: Mat4Tuple;
+  /** The box of each of the body's solid (join) features as drawn. Moved by `transform`, they say where the body is without the geometry engine. */
+  readonly drawnBounds: ReadonlyArray<{ readonly id: string; readonly min: Vec3Tuple; readonly max: Vec3Tuple }>;
 }
 
 /** A joint as resolved: its value now (degrees for a turn, millimetres for a slide; null for a fixed joint or a value that didn't resolve or couldn't be solved). */
@@ -43,6 +45,10 @@ export interface ResolvedJoint {
   readonly value: number | null;
   /** The closure that solved the value, for a joint that has none of its own. */
   readonly solvedBy?: string;
+  /** The equal-link, fixed-track solution was used for this pose. */
+  readonly fixedTrackFold?: true;
+  /** Where the joint's axis is now, in the part's frame: a point on it and its unit direction (its parent body moved). Absent for a fixed joint or an axis that didn't resolve. */
+  readonly axis?: { readonly at: Vec3Tuple; readonly along: Vec3Tuple };
 }
 
 /** A closure as resolved: how far open it is now, millimetres. */
@@ -179,4 +185,8 @@ export function resolveSketchSet(model: Pick<PartModel, "referencePlanes" | "ske
   }
 
   return sketches;
+}
+/** Spacing between Float32 coordinates at this magnitude, including subnormals. */
+export function float32Ulp(magnitude: number): number {
+  return 2 ** Math.max(-149, Math.floor(Math.log2(Math.abs(magnitude))) - 23);
 }

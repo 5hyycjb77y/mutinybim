@@ -10,6 +10,7 @@ import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import {
   GEOMETRY_PART_MECHANISM_1_FEATURE,
   GEOMETRY_SOLID_PROGRAM_2_FEATURE,
+  PARTS_POSITION_VALUES_FEATURE,
   anyPartModelSchema,
   definitionTypes,
   exampleFloorDrain,
@@ -258,7 +259,8 @@ describe("joints place bodies", () => {
   it("a prismatic joint slides a body along its axis", () => {
     const r = resolved(block([{ kind: "prismatic", id: "j", name: "J", parent: "ground", child: "block", axis: { at: at0, along: "y" }, value: { param: "travel" } }], [{ name: "travel", label: "Travel", kind: "length", default: 0 }]), { travel: 250 });
     expect(moved(placeOf(r, "block"), [100, 20, 50])).toEqual([100, 270, 50]);
-    expect(r.joints).toEqual([{ id: "j", kind: "prismatic", parent: "ground", child: "block", value: 250 }]);
+    // Each joint carries its axis as it stands in the part's frame: what the sweep's sampling bound measures from.
+    expect(r.joints).toEqual([{ id: "j", kind: "prismatic", parent: "ground", child: "block", value: 250, axis: { at: [0, 0, 0], along: [0, 1, 0] } }]);
   });
 
   it("a fixed joint, and a body with no joint, stay where they were drawn", () => {
@@ -600,7 +602,7 @@ describe("saving a part that moves", () => {
   });
 
   it("a peer that reads them takes every size", () => {
-    const now = save(exampleFoldingLeaves(), (f) => f === GEOMETRY_SOLID_PROGRAM_2_FEATURE || f === GEOMETRY_PART_MECHANISM_1_FEATURE);
+    const now = save(exampleFoldingLeaves(), (f) => f === GEOMETRY_SOLID_PROGRAM_2_FEATURE || f === GEOMETRY_PART_MECHANISM_1_FEATURE || f === PARTS_POSITION_VALUES_FEATURE);
     if (!now.ok) throw new Error(now.error.message);
     expect(now.model.elements["folding_leaves.1200-x-2100"]?.kind).toBe("part_type");
     expect(now.model.elements["folding_leaves.900-x-2100"]?.kind).toBe("part_type");
