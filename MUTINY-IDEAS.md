@@ -4,3 +4,6 @@
 | --- | --- | --- |
 | Audit the assembly lineage of every analytical face. | Ran · A roof was geometrically present while its U-value disappeared. | Report the generating element, layer set, material data and fallback per face. |
 | Attach a public engineering note to a single kit edit. | Ran · 76 model edits required 76 companion determinations. | Allow a note on a command batch and record its touched ids automatically. |
+| Use a travel sweep to drive a ventilation schedule. | Ran · The two mechanisms have different instantaneous clear area and height in the same framed aperture. | Expose projected free aperture and throat height for every sweep state. |
+| Export articulated parts using the maintainer's #357 exporter. | Read · Solved body transforms and pivots exist at every sweep state. | Request one glTF node per rigid body, its pivot as node origin, plus the travel sweep as a glTF animation. |
+| Certify segmented tracks from their piecewise motion laws. | Ran · The coordination checker could not certify the sectional's clamped hinge angles between samples. | Split a sweep at formula breakpoints and bound each monotonic interval. |
