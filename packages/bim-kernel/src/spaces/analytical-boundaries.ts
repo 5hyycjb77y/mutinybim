@@ -843,8 +843,9 @@ function readFirstValue(elements: Elements, el: BimElement, keys: readonly strin
 }
 
 function materialLayerSetIdOf(elements: Elements, el: BimElement | undefined): string | undefined {
-  if (!el || !isCoreElement(el)) return undefined;
-  const v = elementTypeValue(elements, el, MATERIAL_LAYER_SET_KEY);
+  if (!el) return undefined;
+  const own = "values" in el ? el.values?.[MATERIAL_LAYER_SET_KEY] : undefined;
+  const v = own ?? elementTypeValue(elements, el, MATERIAL_LAYER_SET_KEY);
   return typeof v === "string" && v.trim().length > 0 ? v : undefined;
 }
 
@@ -1697,7 +1698,12 @@ function extractOutlineSurfaces(
     ? { kind: "surface", adjacentSpaceId: aboveSpace.id }
     : { kind: "outside" };
 
-  const topElId = topSurfaceElId ?? (atProbe.ok && atProbe.structureAbove ? originElementId(atProbe.structureAbove.source) : undefined);
+  // The ceiling of a lower room shares the floor assembly of the room immediately above.
+  const upperLevelId = aboveSpace ? spaceLevelIdOf(aboveSpace) : undefined;
+  const upperFloor = upperLevelId ? surfacesAt(model, { point: probe, levelId: upperLevelId, elevationMm: verticalBounds.topElevationMm }, opts?.linked ?? []) : undefined;
+  const sharedDeck = upperFloor?.ok && upperFloor.floor && Math.abs(upperFloor.floor.elevationMm - verticalBounds.topElevationMm) < 1
+    ? originElementId(upperFloor.floor.source) : undefined;
+  const topElId = sharedDeck ?? topSurfaceElId ?? (atProbe.ok && atProbe.structureAbove ? originElementId(atProbe.structureAbove.source) : undefined);
   const topEl = topElId ? elements[topElId] : undefined;
   const topLayerSetId = materialLayerSetIdOf(elements, topEl);
   const topLayerSet = topLayerSetId && opts?.materialLayerSets ? opts.materialLayerSets.get(topLayerSetId) : undefined;

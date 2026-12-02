@@ -1,0 +1,466 @@
+{
+  "totals": {
+    "spaceCount": 13,
+    "floorAreaM2": 760.4439999999996,
+    "volumeM3": 4612.523300000001,
+    "exteriorWallGrossAreaM2": 859.6087499999998,
+    "exteriorWallNetAreaM2": 677.5358599999998,
+    "windowAreaM2": 0,
+    "wwr": 0,
+    "watertightCount": 13,
+    "nonConvexCount": 0
+  },
+  "openings": [
+    "front-1",
+    "front-2",
+    "front-3",
+    "front-4",
+    "front-5",
+    "rear-5",
+    "rear-4",
+    "rear-3",
+    "rear-2",
+    "rear-1"
+  ],
+  "audit": {
+    "totals": {
+      "spaceCount": 13,
+      "floorAreaM2": 760.4439999999996,
+      "volumeM3": 4612.523300000001,
+      "exteriorWallGrossAreaM2": 859.6087499999998,
+      "exteriorWallNetAreaM2": 677.5358599999998,
+      "windowAreaM2": 0,
+      "wwr": 0,
+      "watertightCount": 13,
+      "nonConvexCount": 0,
+      "shadingSurfaceCount": 0
+    },
+    "nonConvexSpaces": [],
+    "unclosedSpaces": [],
+    "ambiguousHeightSpaces": [],
+    "legacyThermalValues": [],
+    "openingGeometryIssues": []
+  },
+  "surfaceLayers": {
+    "bay": [
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "floor_ground",
+        "station.ground"
+      ],
+      [
+        "roof",
+        "station.roof"
+      ]
+    ],
+    "support-0-0": [
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_ground",
+        "station.ground"
+      ],
+      [
+        "ceiling",
+        "station.deck"
+      ]
+    ],
+    "support-0-1": [
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_ground",
+        "station.ground"
+      ],
+      [
+        "ceiling",
+        "station.deck"
+      ]
+    ],
+    "support-0-2": [
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_ground",
+        "station.ground"
+      ],
+      [
+        "ceiling",
+        "station.deck"
+      ]
+    ],
+    "support-0-3": [
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_ground",
+        "station.ground"
+      ],
+      [
+        "ceiling",
+        "station.deck"
+      ]
+    ],
+    "support-0-4": [
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_ground",
+        "station.ground"
+      ],
+      [
+        "ceiling",
+        "station.deck"
+      ]
+    ],
+    "support-0-5": [
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_ground",
+        "station.ground"
+      ],
+      [
+        "ceiling",
+        "station.deck"
+      ]
+    ],
+    "support-1-0": [
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_interior",
+        "station.deck"
+      ],
+      [
+        "roof",
+        "station.roof"
+      ]
+    ],
+    "support-1-1": [
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_interior",
+        "station.deck"
+      ],
+      [
+        "roof",
+        "station.roof"
+      ]
+    ],
+    "support-1-2": [
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_interior",
+        "station.deck"
+      ],
+      [
+        "roof",
+        "station.roof"
+      ]
+    ],
+    "support-1-3": [
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_interior",
+        "station.deck"
+      ],
+      [
+        "roof",
+        "station.roof"
+      ]
+    ],
+    "support-1-4": [
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_interior",
+        "station.deck"
+      ],
+      [
+        "roof",
+        "station.roof"
+      ]
+    ],
+    "support-1-5": [
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "exterior_wall",
+        "station.wall"
+      ],
+      [
+        "interior_wall",
+        "station.partition"
+      ],
+      [
+        "floor_interior",
+        "station.deck"
+      ],
+      [
+        "roof",
+        "station.roof"
+      ]
+    ]
+  },
+  "assemblies": {
+    "station.wall": {
+      "totalThicknessMm": 253,
+      "rSiM2KPerW": 6.207,
+      "rImperial": 35.25,
+      "uValueWPerM2K": 0.161,
+      "uValueImperial": 0.028,
+      "missingThermalMaterials": []
+    },
+    "station.roof": {
+      "totalThicknessMm": 338,
+      "rSiM2KPerW": 8.6,
+      "rImperial": 48.83,
+      "uValueWPerM2K": 0.116,
+      "uValueImperial": 0.02,
+      "missingThermalMaterials": []
+    },
+    "station.ground": {
+      "totalThicknessMm": 275,
+      "rSiM2KPerW": 3.548,
+      "rImperial": 20.14,
+      "uValueWPerM2K": 0.282,
+      "uValueImperial": 0.05,
+      "missingThermalMaterials": []
+    },
+    "station.deck": {
+      "totalThicknessMm": 150,
+      "rSiM2KPerW": 0.258,
+      "rImperial": 1.47,
+      "uValueWPerM2K": 3.872,
+      "uValueImperial": 0.682,
+      "missingThermalMaterials": []
+    },
+    "station.partition": {
+      "totalThicknessMm": 140,
+      "rSiM2KPerW": 3.332,
+      "rImperial": 18.92,
+      "uValueWPerM2K": 0.3,
+      "uValueImperial": 0.053,
+      "missingThermalMaterials": []
+    }
+  }
+}

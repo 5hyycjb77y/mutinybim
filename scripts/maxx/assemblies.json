@@ -1,0 +1,7 @@
+{
+  "wall": [["architecture.cedar_siding",20],["architecture.batt_insulation",220],["architecture.gypsum_partition",13]],
+  "roof": [["architecture.asphalt_shingle",10],["architecture.batt_insulation",315],["architecture.gypsum_partition",13]],
+  "ground": [["architecture.batt_insulation",125],["architecture.concrete_slab",150]],
+  "deck": [["architecture.concrete_slab",150]],
+  "partition": [["architecture.gypsum_partition",13],["architecture.batt_insulation",114],["architecture.gypsum_partition",13]]
+}
