@@ -66,6 +66,13 @@ function arcMeshBounds(pts: readonly Vec3Tuple[], scaleMm: number): Pick<Bounds,
   return { min: [box.min[0] - pad, box.min[1] - pad, box.min[2] - pad], max: [box.max[0] + pad, box.max[1] + pad, box.max[2] + pad] };
 }
 
+/** Enclose a rigid box as it turns about a coordinate axis in its parent's drawn frame. */
+export function turningBoxBounds(box: Pick<Bounds, "min" | "max">, axis: PlaneAxis, center: Vec3Tuple, from: number, to: number): Pick<Bounds, "min" | "max"> {
+  const pts: Vec3Tuple[] = [];
+  for (const corner of boxCorners(box)) arcExtrema(pts, corner, center, AXIS[axis], Math.min(from, to), Math.max(from, to));
+  return boundsOf(pts);
+}
+
 export { apply, mul };
 
 export const translation = (t: Vec3Tuple): Mat4Tuple => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1];

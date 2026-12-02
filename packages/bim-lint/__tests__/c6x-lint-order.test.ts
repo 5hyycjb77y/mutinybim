@@ -64,6 +64,9 @@ const ADDED_ENVELOPE = [
   "envelope-missing-thermal-zone",
 ];
 
+/** Motion pack (BD-02): swept moving-part clash, near-miss and self-clash rules (rank 150, after coordination). */
+const ADDED_MOTION = ["clash-motion", "clash-motion-near", "clash-motion-self", "clash-motion-untested"];
+
 /** Plumbing DWV & venting rules added alongside WS-2/WS-3 (IPC 708, 901, 909, 910, 912, 913, 914, 916). */
 const ADDED_PLUMBING_DWV_VENTS = [
   "cleanout-required-missing",
@@ -77,7 +80,7 @@ const ADDED_PLUMBING_DWV_VENTS = [
 describe("c6x-lint-order", () => {
   it("runs every rule in the batch 5c order, each unchanged", () => {
     const now = activeLintRules()
-      .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && r.id !== OPEN_RUN_END && !ADDED_ENVELOPE.includes(r.id))
+      .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && r.id !== OPEN_RUN_END && !ADDED_ENVELOPE.includes(r.id) && !ADDED_MOTION.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
     expect(now).toEqual(BATCH_5C);
   });
@@ -91,7 +94,7 @@ describe("c6x-lint-order", () => {
 
   it("keeps the built-in rules in that order on their own, with no add-on's rules among them", () => {
     const builtin = new Set(ALL_RULES.map((r) => r.id));
-    expect(ALL_RULES.map((r) => r.id).filter((id) => !ADDED_AFTER_5C.includes(id) && !ADDED_WS6.includes(id) && id !== OPEN_RUN_END && !ADDED_ENVELOPE.includes(id))).toEqual(BATCH_5C.map(([id]) => id).filter((id) => builtin.has(id)));
+    expect(ALL_RULES.map((r) => r.id).filter((id) => !ADDED_AFTER_5C.includes(id) && !ADDED_WS6.includes(id) && id !== OPEN_RUN_END && !ADDED_ENVELOPE.includes(id) && !ADDED_MOTION.includes(id))).toEqual(BATCH_5C.map(([id]) => id).filter((id) => builtin.has(id)));
     expect(ALL_RULES.map((r) => r.id)).not.toContain("not-fed");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("sewer-floor-needs-pump");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("zone-pressure-off-target");
