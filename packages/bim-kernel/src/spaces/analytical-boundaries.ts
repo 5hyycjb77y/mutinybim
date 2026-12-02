@@ -844,8 +844,8 @@ function readFirstValue(elements: Elements, el: BimElement, keys: readonly strin
 
 function materialLayerSetIdOf(elements: Elements, el: BimElement | undefined): string | undefined {
   if (!el) return undefined;
-  const own = "values" in el ? el.values?.[MATERIAL_LAYER_SET_KEY] : undefined;
-  const v = own ?? elementTypeValue(elements, el, MATERIAL_LAYER_SET_KEY);
+  const values: Readonly<Record<string, unknown>> | undefined = "values" in el ? el.values : undefined;
+  const v = values?.[MATERIAL_LAYER_SET_KEY] ?? elementTypeValue(elements, el, MATERIAL_LAYER_SET_KEY);
   return typeof v === "string" && v.trim().length > 0 ? v : undefined;
 }
 

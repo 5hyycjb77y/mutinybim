@@ -1,0 +1,70 @@
+{
+  "airflow": {
+    "areaM2": 15.954869449084374,
+    "localWindMS": 4.034829041923154,
+    "previousBayC": 15.0,
+    "outdoorC": -38.01527498714267,
+    "cw": 0.3,
+    "cd": 0.6,
+    "headM": 2.1335,
+    "rhoKgM3": 1.4075028503854479,
+    "windM3s": 19.31255118397743,
+    "stackM3s": 26.56632783687085,
+    "combinedM3s": 32.84424467041139,
+    "predictedKgS": 46.228367992361086,
+    "observedKgS": 46.23008396669245,
+    "differencePercent": -0.0037118131401170373
+  },
+  "ranking": [
+    {
+      "input": "wind",
+      "low": 10,
+      "high": 40,
+      "minTemperatureSpanK": 7.350023354140614,
+      "gasSpanKWh": 12.12121974812726,
+      "recoverySpanMin": 35.0
+    },
+    {
+      "input": "cd",
+      "low": 0.5,
+      "high": 0.65,
+      "minTemperatureSpanK": 2.2725705381386554,
+      "gasSpanKWh": 4.573037056968133,
+      "recoverySpanMin": 8.0
+    },
+    {
+      "input": "wallUFactor",
+      "low": 0.75,
+      "high": 1.25,
+      "minTemperatureSpanK": 0.08466398367719563,
+      "gasSpanKWh": 1.5791813639589236,
+      "recoverySpanMin": 16.0
+    }
+  ],
+  "convergence": [
+    {
+      "tph": 60,
+      "minimumC": -20.989492566029703,
+      "recoveryMin": 123.16666666666674,
+      "incrementalGasKWhPerCall": 62.61211233484073,
+      "peakDoorKgS": 46.23008396669245,
+      "severe": 0
+    },
+    {
+      "tph": 20,
+      "minimumC": -16.939939920427793,
+      "recoveryMin": 143.16666666666674,
+      "incrementalGasKWhPerCall": 70.01250657831861,
+      "peakDoorKgS": 26.289942281271163,
+      "severe": 0
+    },
+    {
+      "tph": 6,
+      "minimumC": -10.192767511778982,
+      "recoveryMin": 158.16666666666674,
+      "incrementalGasKWhPerCall": 67.16965236851956,
+      "peakDoorKgS": 7.623685757867807,
+      "severe": 0
+    }
+  ]
+}

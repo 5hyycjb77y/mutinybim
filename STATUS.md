@@ -1,8 +1,9 @@
 # Status
 
-**Ran · P4 done.** All 36 call scenarios and three closed references completed.
-- Ran · Each has a 4,320-minute trace and zero severe errors.
-- Ran · One bifold call at 1.2× added 62.6 kWh gas in the simple model, 28.9 kWh in the pressure network.
-- Design · One front door per passage, 90 s fully open, 20 min between departure and return.
+**Ran · P5 done.** The independent opening airflow calculation matched EnergyPlus within 0.004%.
 
-Next · Timestep, airflow and sensitivity checks.
+- Ran · A 1-minute step gave −21.0 °C. A 10-minute step gave −10.2 °C for the same call.
+- Ran · Wind, discharge coefficient, then wall U ranked in order of impact on the minimum.
+- Design · Use the call results for comparisons. Field temperature and recovery still need calibration.
+
+**Next ·** Write the field report and select the upstream engine requests.
