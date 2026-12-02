@@ -649,7 +649,8 @@ export interface WaterSystemReport {
     readonly values: readonly { readonly key: string; readonly label: string; readonly value: unknown; readonly unit: string | null }[];
     readonly issues: readonly { readonly severity: string; readonly message: string }[];
   } | null;
-  readonly issues: readonly { readonly severity: string; readonly message: string }[];
+  /** The sizer's and the hydraulics report's issues; `elementIds` names the pipe, part or system each is about (empty when it is about none). */
+  readonly issues: readonly { readonly severity: string; readonly message: string; readonly elementIds: readonly string[] }[];
   readonly sizingRaw: unknown;
   readonly hydraulicsRaw: unknown;
 }
@@ -2074,9 +2075,9 @@ export const plumbing = {
       }
     }
 
-    const issues: Array<{ readonly severity: string; readonly message: string }> = [
-      ...(sizing.ok ? sizing.run.issues.map((i) => ({ severity: i.severity, message: i.message })) : [{ severity: "error", message: sizing.reason }]),
-      ...(hydraulics.ok ? hydraulics.run.issues.map((i) => ({ severity: i.severity, message: i.message })) : [{ severity: "error", message: hydraulics.reason }]),
+    const issues: WaterSystemReport["issues"] = [
+      ...(sizing.ok ? sizing.run.issues.map((i) => ({ severity: i.severity, message: i.message, elementIds: i.elementIds ?? [] })) : [{ severity: "error", message: sizing.reason, elementIds: [] }]),
+      ...(hydraulics.ok ? hydraulics.run.issues.map((i) => ({ severity: i.severity, message: i.message, elementIds: i.elementIds ?? [] })) : [{ severity: "error", message: hydraulics.reason, elementIds: [] }]),
     ];
 
     const hydMethodRec = asRecord(hydDetail?.method);
