@@ -252,3 +252,5 @@ export * from "./materials";
 // Sheet review markups: non-printing felt-tip marker & highlighter ink on sheets (`documents:sheet_markups`).
 export * from "./annotation/markups";
 export * from "./annotation/markup-commands";
+// Async analysis-run metadata, deterministic fingerprinting, and O(touched) staleness (#306).
+export * from "./analysis";
