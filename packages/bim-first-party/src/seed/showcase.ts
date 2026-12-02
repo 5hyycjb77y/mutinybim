@@ -10,6 +10,7 @@ import {
   HANDOFF_FROM_SYSTEM_KEY,
   HANDOFF_TARGET_ID_KEY,
   HANDOFF_TO_SYSTEM_KEY,
+  partDefinition,
   querySurfaceElevation,
   START_INVERT_KEY,
   tagStylePreset,
@@ -4489,6 +4490,13 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [{ type: "place_part", partId: "showcase-folding-door", typeId: "showcase-folding-door-type", levelId: "L1",
     position: pt(W_ALL + 4 * FT, D_ALL / 2), mark: "FD-1", discipline: "architecture",
     partType: { ...foldingDoor, familyName: "Showcase folding door", typeName: "900 x 2100", typeValues: { ...foldingDoor.typeValues, leaf_width: 900 } },
+  }]);
+  m = runCmds(m, [{ type: "place_part", partId: "showcase-folding-door-obstacle", typeId: "showcase-folding-door-obstacle-type", levelId: "L1",
+    position: pt(W_ALL + 4 * FT + 450, D_ALL / 2 + 450), mark: "FD-STOP", discipline: "architecture",
+    partType: partDefinition("Parked cabinet", { typeName: "250 x 200 x 1000", category: "generic",
+      typeParams: [], typeValues: {}, instanceParams: [], connectors: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "showcase-1" },
+      symbol: [{ kind: "rect", center: [0, 0], size: [250, 200] }],
+      geometry: [{ kind: "box", center: [0, 0, 500], size: [250, 200, 1000] }] }),
   }]);
   return m;
 }
