@@ -13,7 +13,7 @@ import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePol
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintDeadline, LintEngine, lintEdit, measurePair, type Finding, type RuleDef } from "../src";
 import { p3 } from "../src/geometry/convex";
-import { elementShape } from "../src/shapes";
+import { elementShape, partIntakeGeometry } from "../src/shapes";
 import { config, engineFor, FT, IN, Model, ROOF_ELEVATION, SUPPLY } from "./fixtures";
 
 let provider: MeshCache;
@@ -27,9 +27,9 @@ const small = { shape: "rect", width: 6 * IN, height: 4 * IN } as const;
 const reads = (): boolean => true;
 
 /** The leaves at (20 ft, 20 ft), folded by `fold_q`, with a duct `ductOffMm` to the side they fold toward, 3 ft up. */
-function withLeaves(foldQ: number, ductOffMm: number | null = 600, def: PartTypeDefinition = exampleFoldingLeaves()): Model {
+function withLeaves(foldQ: number, ductOffMm: number | null = 600, def: PartTypeDefinition = exampleFoldingLeaves(), mount?: "on_side"): Model {
   const m = new Model();
-  withUpgradePolicy(reads, () => m.ok({ type: "place_part", partId: "leaves-1", typeId: "folding-leaves", partType: def, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FP-1", values: { fold_q: foldQ } }));
+  withUpgradePolicy(reads, () => m.ok({ type: "place_part", partId: "leaves-1", typeId: "folding-leaves", partType: def, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FP-1", values: { fold_q: foldQ }, ...(mount ? { mount } : {}) }));
   if (ductOffMm !== null) m.duct("sa", SUPPLY, [[20 - 1, 20 + ductOffMm / FT], [20 + 9, 20 + ductOffMm / FT]], 3, small, "lvl-1");
   return m;
 }
@@ -41,6 +41,92 @@ function check(model: ModelState, ruleset: "coordination" | "default" | "issue" 
 const of = (findings: readonly Finding[], rule: string): Finding[] => findings.filter((f) => f.rule === rule);
 
 describe("part-motion-clash", () => {
+  it("shares intake geometry for the same placed records and invalidates on record or elevation changes", () => {
+    const def: PartTypeDefinition = {
+      ...exampleFoldingLeaves(),
+      connectors: [{
+        id: "oa", label: "Outdoor air", domain: "duct", systemKind: "outside_air",
+        position: [2500, 0, 1000], direction: [-1, 0, 0], shape: "rect",
+        width: 400, height: 400, flowDirection: "in", intake: "hood",
+      }],
+    };
+    const model = withLeaves(0, null, def);
+    const part = model.head.elements["leaves-1"];
+    const type = model.head.elements["folding-leaves"];
+    if (part?.kind !== "part" || type?.kind !== "part_type") throw new Error("missing placed part/type");
+    const z = model.head.elements["lvl-1"]?.kind === "level" ? model.head.elements["lvl-1"].elevationMm + part.offsetMm : part.offsetMm;
+    const shared = partIntakeGeometry(type, part, z);
+    expect(partIntakeGeometry(type, part, z)).toBe(shared);
+    expect(shared.box).toBeTruthy();
+    const sharedPieces = shared.pieces();
+    expect(shared.pieces()).toBe(sharedPieces);
+    const shape = elementShape(model.head.elements, part, () => null);
+    expect(shape?.pieces()).toContain(sharedPieces[0]);
+    expect(partIntakeGeometry(type, { ...part, offsetMm: part.offsetMm + 1 }, z)).not.toBe(shared);
+    expect(partIntakeGeometry(type, part, z + 1)).not.toBe(shared);
+    expect(partIntakeGeometry({ ...type }, part, z)).not.toBe(shared);
+  });
+
+  it.each([undefined, "on_side"] as const)("includes a stationary hood in mounted ground and self clashes (%s)", (mount) => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const withHood: PartTypeDefinition = {
+      ...def,
+      // On its side the hood is the only ground solid.
+      model: mount ? { ...def.model, features: def.model.features.filter((f) => f.id !== "track_rail") } : def.model,
+      connectors: [{
+        id: "oa",
+        label: "Outdoor air",
+        domain: "duct",
+        systemKind: "outside_air",
+        position: [2500, 0, 1000],
+        direction: [-1, 0, 0],
+        shape: "rect",
+        width: 400,
+        height: 400,
+        flowDirection: "in",
+        intake: "hood",
+      }],
+    };
+    const m = withLeaves(0, null, withHood, mount);
+    const x = 20 + (mount ? -1000 : 2450) / FT;
+    const z = (mount ? 2450 : 1000) / FT;
+    const ids = m.duct("hood-obstacle", SUPPLY, [[x, 20 + 200 / FT], [x, 22]], z, { shape: "rect", width: 2 * IN, height: 2 * IN }, "lvl-1");
+    const duct = ids.find((id) => m.head.elements[id]?.kind === "run_segment");
+    if (!duct) throw new Error("missing hood obstacle");
+    const findings = check(m.head);
+    expect(of(findings, "clash-hard").some((f) => f.elementIds.includes(duct))).toBe(true);
+    expect(of(findings, "clash-motion").find((f) => f.elementIds.includes(duct))?.motion?.bodyId).toBe("ground");
+    const aroundDuct = engineFor(m.head).check({ ids: [duct], config: config({ ruleset: "coordination" }) });
+    expect(of(aroundDuct, "clash-motion").find((f) => f.elementIds.includes(duct))?.motion?.bodyId).toBe("ground");
+    expect(of(findings, "clash-motion-self").some(({ motion }) =>
+      [motion?.bodyId, motion?.otherBodyId].includes("ground") && [motion?.bodyId, motion?.otherBodyId].includes("second"))).toBe(true);
+  });
+
+  it("does not certify a sweep when its outdoor-air connector moves with the sweep parameter", () => {
+    const def = exampleFoldingLeaves();
+    const movingConnector: PartTypeDefinition = {
+      ...def,
+      connectors: [{
+        id: "oa",
+        label: "Outdoor air",
+        domain: "duct",
+        systemKind: "outside_air",
+        // clear_width is driven through fold_deg by fold_q.
+        position: [{ param: "clear_width" }, 0, 1000],
+        direction: [-1, 0, 0],
+        shape: "rect",
+        width: 400,
+        height: 300,
+        flowDirection: "in",
+        intake: "hood",
+      }],
+    };
+    const findings = check(withLeaves(0, null, movingConnector).head);
+    const [untested] = of(findings, "clash-motion-untested");
+    expect(untested?.message).toContain("a connector moves with fold_q");
+  });
+
   it.each([[2000, 1, 600, 0.3], [2000, 1, 78, 0.03], [36000, undefined, 120, 1 / 360]] as const)(
     "qualifies a duct crossed between samples of a %i mm slide (%s steps, duct at %i mm)",
     (length, steps, offset, parked) => {
