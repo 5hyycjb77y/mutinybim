@@ -21,7 +21,7 @@ import {
   OCCUPANT_LOAD_KEY,
 } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
-import { cellProblem, millimetresPer, unitProblems } from "./units";
+import { cellProblem, conversionProblem, millimetresPer, unitProblems } from "./units";
 
 export const EGRESS_DIRECTIONS = ["INWARD", "OUTWARD"] as const;
 export type EgressDirection = (typeof EGRESS_DIRECTIONS)[number];
@@ -68,6 +68,9 @@ export const EXIT_TABLE_SCHEMA = lookupTableSchema
       cellProblem(t.columns, t.rows, EXIT_TABLE_LOAD_COLUMN, "the occupant count must be a number of 0 or more"),
       // Batch 8: the optional deduction column.
       cellProblem(t.columns, t.rows, EXIT_TABLE_DEDUCTION_COLUMN, "the deduction must be a length of 0 or more"),
+      // Batch 11: a width or deduction that is a finite number can still overflow in millimetres, and print as nonsense.
+      conversionProblem(t.columns, t.rows, EXIT_TABLE_WIDTH_COLUMN, millimetresPer, "millimetres"),
+      conversionProblem(t.columns, t.rows, EXIT_TABLE_DEDUCTION_COLUMN, millimetresPer, "millimetres"),
     ];
     for (const message of cells) if (message !== null) ctx.addIssue({ code: "custom", message });
   });

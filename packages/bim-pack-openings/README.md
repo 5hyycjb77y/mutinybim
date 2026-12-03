@@ -58,8 +58,8 @@ saved in the model, using the row for the door's occupant count.
 - `openings.exit_clear_width` (error): flags a door whose clear width is under the exit table's clear width for its
   occupant count. The clear width is the opening's nominal width, less the row's deduction when the table has the
   optional `clear_width_deduction_mm` column. That column is in a length unit and is converted like the width column.
-  A cell that isn't a number, or is negative, is refused when the table is saved. Without the column, the nominal
-  width is used.
+  A cell that isn't a number, or is negative, is refused when the table is saved, as is a width or deduction too
+  large to convert to millimetres. Without the column, the nominal width is used.
   The finding says how far short the door is. The widths the door has are rounded down and the width it needs is
   rounded up, so a near miss never reads as equal; a shortfall under 1 mm (or 1/16") is given to 0.1 mm (or
   0.001").

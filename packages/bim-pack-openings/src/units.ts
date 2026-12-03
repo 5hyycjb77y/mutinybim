@@ -41,3 +41,19 @@ export function cellProblem(columns: readonly Column[], rows: readonly (readonly
   const ri = rows.findIndex((r) => !isMeasure(r[ci]));
   return ri < 0 ? null : `column ${key}, row ${ri + 1}: ${rule}`;
 }
+
+/**
+ * Batch 11: the first row whose `key` cell is a number that overflows once converted by its column's unit (1e308 m is
+ * a finite number, but no finite length in millimetres), as a problem; null when none does. Cells that aren't numbers,
+ * and units that don't convert, are left to the other checks. Like `cellProblem`, it runs in the table's schema.
+ */
+export function conversionProblem(columns: readonly Column[], rows: readonly (readonly unknown[])[], key: string, per: (unit: string | undefined) => number | null, words: string): string | null {
+  const ci = columns.findIndex((c) => c.key === key);
+  const f = ci < 0 ? null : per(columns[ci]!.unit);
+  if (f === null) return null;
+  const ri = rows.findIndex((r) => {
+    const v = r[ci];
+    return typeof v === "number" && Number.isFinite(v) && !Number.isFinite(v * f);
+  });
+  return ri < 0 ? null : `column ${key}, row ${ri + 1}: too large to convert to ${words}`;
+}

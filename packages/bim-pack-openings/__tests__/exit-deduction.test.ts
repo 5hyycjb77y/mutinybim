@@ -13,8 +13,9 @@ const R = RULE_IDS;
 const WIDTH = new Set<string>([R.exitClearWidth, R.exitNotChecked]);
 
 /** One exit door D-1 for 60 occupants (row: 888 mm, swing with egress) that swings with egress; only its width and the table vary. */
-function exitDoor(widthMm: number, table: Record<string, unknown> = withDeduction()): ModelState {
-  return apply(set, emptyModel("openings-exit-deduction"), [
+function exitDoor(widthMm: number, table: Record<string, unknown> = withDeduction(), unitSystem: "imperial" | "metric" = "imperial"): ModelState {
+  const empty = emptyModel("openings-exit-deduction");
+  return apply(set, { ...empty, settings: { ...empty.settings, unitSystem } }, [
     level,
     wall("W-1", 0),
     { ...door("D-1", "W-1", { "architecture.door_operation": "SINGLE_SWING_LEFT", [OCCUPANT_LOAD_KEY]: 60, "openings.egress_direction": "INWARD" }, widthMm), side: 1 },
@@ -70,6 +71,38 @@ describe("the exit table's clear-width deduction", () => {
     expect(rules(exitDoor(900, withDeduction([950, 950, 950])))).toStrictEqual([R.exitClearWidth]);
   });
 
+  // Batch 11 (Dot's b7-9 objection): the tests above give every row the same deduction and check only the rule id,
+  // so a build that always took the first row's deduction, or dropped the clamp at zero, passed them all.
+  describe("unequal deductions per row (0, 37 and 40 mm), and the clamp as displayed", () => {
+    const unequal = withDeduction([0, 37, 40]);
+
+    it("each count reads its own row's deduction", () => {
+      withPackSet(set, () => {
+        const m = exitDoor(900, unequal).elements;
+        const at = (load: number) => {
+          const row = exitRow(m, load);
+          return row.s === "ok" ? row.deductionMm : row.s;
+        };
+        expect([at(1), at(34), at(35), at(60), at(139), at(140), at(500)]).toStrictEqual([0, 0, 37, 37, 37, 40, 40]);
+      });
+    });
+
+    it("the door for 60 occupants is judged on the middle row's 37 mm: 925 passes, 924 fails", () => {
+      // The first row's deduction (0) would pass 924; the last row's (40) would fail 925.
+      expect([rules(exitDoor(925, unequal)), rules(exitDoor(924, unequal))]).toStrictEqual([[], [R.exitClearWidth]]);
+      expect(found(exitDoor(924, unequal, "metric"))[0]!.message).toBe("D-1: 887 mm clear (924 mm wide, less 37 mm), 1 mm short of the 888 mm that 60 occupants need (Test-only exit table).");
+    });
+
+    it("a deduction wider than the door displays zero clear width, never a negative one", () => {
+      expect(found(exitDoor(900, withDeduction([950, 950, 950]), "metric")).map((f) => f.message)).toStrictEqual([
+        "D-1: 0 mm clear (900 mm wide, less 950 mm), 888 mm short of the 888 mm that 60 occupants need (Test-only exit table).",
+      ]);
+      expect(found(exitDoor(900, withDeduction([950, 950, 950]))).map((f) => f.message)).toStrictEqual([
+        "D-1: 0'-0\" clear (2'-11 3/8\" wide, less 3'-1 3/8\"), 2'-11\" short of the 2'-11\" that 60 occupants need (Test-only exit table).",
+      ]);
+    });
+  });
+
   it("rows for one count that differ only in their deduction disagree", () => {
     const t = withDeduction();
     const rows = [...(t.rows as unknown[][]), [35, 888, 1, 40]];
@@ -97,6 +130,30 @@ describe("refused when the table is saved, naming the column", () => {
 
   it("a negative cell", () => {
     expect(refusal(set, base, saveExitTable(withDeduction([37, -5, 37])))).toMatch(/clear_width_deduction_mm/);
+  });
+
+  // Batch 11 (Dot's b7-9 objection): finite cells that overflow once converted to millimetres.
+  it.each([
+    ["deduction", withDeduction([37, 1e308, 37], "m"), /column clear_width_deduction_mm, row 2: too large to convert to millimetres/],
+    ["clear width", { ...TEST_EXIT_TABLE, columns: TEST_EXIT_TABLE.columns.map((c) => (c.key === "min_clear_width_mm" ? { ...c, unit: "m" } : c)), rows: [[1, 0.777, 0], [35, 1e308, 1], [140, 1.666, 1]] }, /column min_clear_width_mm, row 2: too large to convert to millimetres/],
+  ] as const)("a %s cell that overflows once converted (1e308 m)", (_what, table, message) => {
+    expect(refusal(set, base, saveExitTable(table))).toMatch(message);
+  });
+
+  it("a large cell that still converts to a finite length is accepted (1e300 m)", () => {
+    expect(refusal(set, base, saveExitTable(withDeduction([37, 1e300, 37], "m")))).toBeNull();
+  });
+
+  it("a stored deduction that overflows (written by hand) stops the check, and nothing prints as Infinity", () => {
+    const m = exitDoor(900);
+    const stored = Object.values(m.elements).find((el) => el.kind === "service_catalog" && el.entry.type === TEST_EXIT_TABLE.type);
+    if (stored?.kind !== "service_catalog") throw new Error("no stored exit table");
+    const t = withDeduction([1e308, 1e308, 1e308], "m");
+    const bad = withElement(m, { ...stored, entry: { ...stored.entry, columns: t.columns, rows: t.rows } } as BimElement);
+    const out = found(bad);
+    expect(out.map((f) => f.rule)).toStrictEqual([R.exitNotChecked]);
+    expect(out[0]!.message).toMatch(/too large to convert to millimetres/);
+    expect(out[0]!.message).not.toMatch(/In,?fin|Infinity|NaN|undefined/);
   });
 
   it("a stored table with a negative deduction (written by hand) stops the check rather than widening the door", () => {
