@@ -43,7 +43,8 @@ const ratingNotChecked: RuleDef = {
     if (!host) return say([door.id], `its host ${door.hostId} is missing.`);
     const elements = ctx.model.elements;
     const hs = ratingState(elements, host);
-    const wall = ctx.name(host.id);
+    // Lint names a wall "wall <type>", which repeats the word and doesn't tell walls apart; name it by its id.
+    const wall = host.id;
     const ids = [door.id, host.id];
     if (hs.s === "unreadable") return say(ids, `wall ${wall} rating "${quoted(hs.raw)}" (${hs.key}) doesn't read as a time.`);
     if (hs.s === "implausible") return say(ids, `wall ${wall} rating "${quoted(hs.raw)}" reads as ${hs.hours} hours.`);
@@ -79,7 +80,8 @@ const doorRatingMismatch: RuleDef = {
     if (t.s !== "ok") return;
     const ds = ratingState(elements, door);
     const name = doorName(ctx, door);
-    const wall = ctx.name(host.id);
+    // Lint names a wall "wall <type>", which repeats the word and doesn't tell walls apart; name it by its id.
+    const wall = host.id;
     const wallH = hoursText(row, hs.hours);
     const minH = hoursText(row, t.minHours);
     if (ds.s === "unrated" && t.minHours > 0) {

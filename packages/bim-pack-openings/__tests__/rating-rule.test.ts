@@ -50,13 +50,13 @@ describe("door_rating_mismatch", () => {
     const [f] = findings(oneDoor({ "arch.fire_resistance": 2 }, "45 min"));
     expect(f?.severity).toBe("error");
     expect(f?.elementIds).toEqual(["D-1", "W-1"]);
-    expect(f?.message).toMatch(/^D-1: rated 45-minute, below the 1\.25-hour that wall .+ \(2-hour\) needs \(Test-only rating table\)\.$/);
+    expect(f?.message).toBe("D-1: rated 45-minute, below the 1.25-hour that wall W-1 (2-hour) needs (Test-only rating table).");
     expect(f!.message.length).toBeLessThanOrEqual(160);
   });
 
   it("an unrated door says what it needs", () => {
     const [f] = findings(oneDoor({ "arch.fire_resistance": 1 }, null));
-    expect(f?.message).toMatch(/^D-1: unrated, but wall .+ \(1-hour\) needs a door rated at least 36-minute \(Test-only rating table\)\.$/);
+    expect(f?.message).toBe("D-1: unrated, but wall W-1 (1-hour) needs a door rated at least 36-minute (Test-only rating table).");
   });
 
   it("a door in an unrated wall is never checked against the table", () => {
@@ -96,7 +96,7 @@ describe("rating_not_checked", () => {
   it("no table saved", () => {
     const m = oneDoor({ "arch.fire_resistance": 1 }, "45 min", []);
     expect(rulesOn(m)).toEqual([R.ratingNotChecked]);
-    expect(msgOf(m)[0]).toMatch(/^D-1: fire rating not checked; no rating table is saved in this model for the 1-hour wall .+\.$/);
+    expect(msgOf(m)[0]).toBe("D-1: fire rating not checked; no rating table is saved in this model for the 1-hour wall W-1.");
   });
 
   it("two project tables: keep one", () => {
@@ -136,7 +136,7 @@ describe("rating_not_checked", () => {
     expect(rulesOn(m)).toEqual([R.ratingNotChecked]);
     const f = findings(m)[0]!;
     expect(f.elementIds).toEqual(["D-1", "W-1"]);
-    expect(f.message).toMatch(/wall .+ rating "two hours" \(arch\.fire_rating\) doesn't read as a time\.$/);
+    expect(f.message).toBe('D-1: fire rating not checked; wall W-1 rating "two hours" (arch.fire_rating) doesn\'t read as a time.');
   });
 
   it("the host wall's rating is implausible", () => {
