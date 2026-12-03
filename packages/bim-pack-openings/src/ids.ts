@@ -62,6 +62,8 @@ export const RULE_IDS = {
   egressLockOperation: "openings.egress_lock_operation",
   /** Batch 10: the fail-safe case of egress_blocked, a warning until release paths are modelled. */
   egressHeldFailSafe: "openings.egress_held_fail_safe",
+  /** Batch 12: an exit door's passive hardware (the latch and restraints released separately) takes more than one operation. */
+  egressSingleMotion: "openings.egress_single_motion",
 } as const;
 
 export type OpeningsRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];

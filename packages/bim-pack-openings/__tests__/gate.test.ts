@@ -102,6 +102,8 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
     d.exit ? [[saveSet(setOf(d.id), { ...d.set!, electrifiedLock: "fail_safe", egressSide: "held_when_locked" }, setOf(d.id))]] : "needs an occupant load and a fail-safe lock that holds the egress side",
   [R.egressLockOperation]: (d) =>
     d.exit ? [[saveSet(setOf(d.id), { ...d.set!, mechanicalLock: "key_tool_or_knowledge" }, setOf(d.id))]] : "needs an occupant load and a lock that takes more than one operation",
+  [R.egressSingleMotion]: (d) =>
+    d.exit || d.designated ? [[saveSet(setOf(d.id), { ...d.set!, egressRestraints: [{ label: "bolt", release: "separate" }] }, setOf(d.id))]] : "needs an exit door and a restraint released separately from the latch",
 };
 
 /** The cells no single change can raise alone, each for the reason the verbose log gives. */
@@ -109,6 +111,8 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
 // for the swing rule; a load of 150 on a door with no egress direction also raises "not checked"; rating D-C5's or
 // D-C6's wall also trips closing (D-C5's set has no closer, D-C6's no latching); D-C6 swings both ways, so a load of 60 alone raises nothing (a load of 0 does: it doesn't read).
 // OP-6 and batches 7 and 10: a door with no occupant load needs a load and a lock for any egress rule.
+// Batch 12: likewise an exit designation (or a load) and a separately released restraint for egress_single_motion;
+// D-C11, a designated exit door, is unrated like D-C7 to D-C10.
 const EXPECTED_NA: readonly string[] = [
   "D-C1 × openings.rated_door_closing_latching",
   "D-C1 × openings.rated_door_hold_open",
@@ -117,21 +121,25 @@ const EXPECTED_NA: readonly string[] = [
   "D-C1 × openings.egress_blocked",
   "D-C1 × openings.egress_lock_operation",
   "D-C1 × openings.egress_held_fail_safe",
+  "D-C1 × openings.egress_single_motion",
   "D-C2 × openings.exit_swing_direction",
   "D-C2 × openings.exit_clear_width",
   "D-C2 × openings.egress_blocked",
   "D-C2 × openings.egress_lock_operation",
   "D-C2 × openings.egress_held_fail_safe",
+  "D-C2 × openings.egress_single_motion",
   "D-C3 × openings.exit_swing_direction",
   "D-C3 × openings.exit_clear_width",
   "D-C3 × openings.egress_blocked",
   "D-C3 × openings.egress_lock_operation",
   "D-C3 × openings.egress_held_fail_safe",
+  "D-C3 × openings.egress_single_motion",
   "D-C4 × openings.exit_swing_direction",
   "D-C4 × openings.exit_clear_width",
   "D-C4 × openings.egress_blocked",
   "D-C4 × openings.egress_lock_operation",
   "D-C4 × openings.egress_held_fail_safe",
+  "D-C4 × openings.egress_single_motion",
   "D-C5 × openings.door_rating_mismatch",
   "D-C5 × openings.rated_door_hold_open",
   "D-C5 × openings.exit_swing_direction",
@@ -139,12 +147,14 @@ const EXPECTED_NA: readonly string[] = [
   "D-C5 × openings.egress_blocked",
   "D-C5 × openings.egress_lock_operation",
   "D-C5 × openings.egress_held_fail_safe",
+  "D-C5 × openings.egress_single_motion",
   "D-C6 × openings.door_rating_mismatch",
   "D-C6 × openings.rated_door_hold_open",
   "D-C6 × openings.exit_swing_direction",
   "D-C6 × openings.egress_blocked",
   "D-C6 × openings.egress_lock_operation",
   "D-C6 × openings.egress_held_fail_safe",
+  "D-C6 × openings.egress_single_motion",
   "D-C7 × openings.rated_door_closing_latching",
   "D-C7 × openings.rated_door_hold_open",
   "D-C8 × openings.rated_door_closing_latching",
@@ -153,6 +163,8 @@ const EXPECTED_NA: readonly string[] = [
   "D-C9 × openings.rated_door_hold_open",
   "D-C10 × openings.rated_door_closing_latching",
   "D-C10 × openings.rated_door_hold_open",
+  "D-C11 × openings.rated_door_closing_latching",
+  "D-C11 × openings.rated_door_hold_open",
 ];
 
 describe("mutation proof: one change per rule on a clean door", () => {
@@ -172,6 +184,7 @@ describe("mutation proof: one change per rule on a clean door", () => {
     [R.egressBlocked, "D-C10", [saveSet("HW-C10", { electrifiedLock: "fail_secure", egressSide: "held_when_locked" }, "HW-C10")]],
     [R.egressHeldFailSafe, "D-C8", [saveSet("HW-C8", { electrifiedLock: "fail_safe", egressSide: "held_when_locked" }, "HW-C8")]],
     [R.egressLockOperation, "D-C9", [saveSet("HW-C9", { mechanicalLock: "several_operations" }, "HW-C9")]],
+    [R.egressSingleMotion, "D-C11", [saveSet("HW-C11", { egressRestraints: [{ label: "bolt", release: "separate" }] }, "HW-C11")]],
   ];
 
   it("names one mutation for each rule", () => {

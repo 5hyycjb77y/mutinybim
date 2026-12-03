@@ -10,11 +10,11 @@
  * when the set changes to fail-secure. Exactly one of the two can fire on a door.
  */
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
-import type { BimElement } from "@permitzip/bim-kernel";
+import { catalogElementId, type BimElement } from "@permitzip/bim-kernel";
 import { doorName, doorOf, resolveSet } from "../door-facts";
-import { blockedStates, mechanicalBlock, whenBlocked } from "../egress";
+import { blockedStates, mechanicalBlock, passiveOperations, whenBlocked } from "../egress";
 import { isExitDoor } from "../exit";
-import { PACK_ID, RULE_IDS } from "../ids";
+import { HARDWARE_SET_TYPE, PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
 
 /** The exit door's held electrified lock, when it has one of `lock`'s kind, with the states it blocks. */
@@ -105,4 +105,40 @@ const egressLockOperation: RuleDef = {
   },
 };
 
-export const EGRESS_RULES: readonly RuleDef[] = [egressBlocked, egressHeldFailSafe, egressLockOperation];
+/**
+ * Batch 12: the passive single-motion claim. On an exit door, the set's latch and the restraints it lists as released
+ * separately take more than one operation to open the egress side. A set that already says its lock takes more than
+ * one operation, or a key, is egress_lock_operation's claim, so a door gets one finding, not two.
+ *
+ * The finding names the door and the set's record, so its id (the rule plus sorted ids) changes when the door names
+ * another set or the set is renamed: an acceptance of one set never covers another.
+ */
+const egressSingleMotion: RuleDef = {
+  id: RULE_IDS.egressSingleMotion,
+  version: 1,
+  pack: PACK_ID,
+  severity: "error",
+  title: "Exit door's passive hardware takes more than one operation to exit",
+  scope: "element",
+  kinds: ["opening"],
+  reads: ["service_catalog"],
+  run(ctx, el) {
+    const door = doorOf(el);
+    if (!door || !isExitDoor(door)) return;
+    const set = resolveSet(ctx.model.elements, door);
+    if (set.s !== "ok" || mechanicalBlock(set.entry) !== null) return;
+    const ops = passiveOperations(set.entry);
+    if (ops.count <= 1) return;
+    const record = catalogElementId(HARDWARE_SET_TYPE, set.id);
+    const labels = ops.separate.map((l) => `"${quoted(l, 24)}"`).join(" and ");
+    ctx.emit({
+      rule: RULE_IDS.egressSingleMotion,
+      severity: "error",
+      elementIds: ctx.model.elements[record] ? [door.id, record] : [door.id],
+      at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
+      message: clip(`${doorName(ctx, door)}: takes ${ops.count} operations to exit, not one (hardware set ${quoted(set.id, 24)}: ${ops.latch ? "the latch, and " : ""}${labels} released separately).`),
+    });
+  },
+};
+
+export const EGRESS_RULES: readonly RuleDef[] = [egressBlocked, egressHeldFailSafe, egressLockOperation, egressSingleMotion];

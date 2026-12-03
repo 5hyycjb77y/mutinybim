@@ -40,6 +40,24 @@ export function whenBlocked(states: readonly LockState[]): string {
   return states.some((s) => s.power === "off") ? "while secured or unpowered" : "while powered and secured";
 }
 
+/** Batch 12: the operations a set's passive hardware takes to open the egress side. */
+export interface PassiveOperations {
+  readonly count: number;
+  readonly latch: boolean;
+  /** The labels of the restraints released by an operation of their own, in the set's order. */
+  readonly separate: readonly string[];
+}
+
+/**
+ * Batch 12: the latch is one operation when the set has latching; each restraint released separately adds one, and a
+ * restraint released with the latch adds none. Power doesn't change it: these are passive.
+ */
+export function passiveOperations(entry: Pick<HardwareSetEntry, "latching" | "egressRestraints">): PassiveOperations {
+  const latch = entry.latching !== "none";
+  const separate = (entry.egressRestraints ?? []).filter((r) => r.release === "separate").map((r) => r.label);
+  return { count: (latch ? 1 : 0) + separate.length, latch, separate };
+}
+
 /**
  * Batch 7: a lock that isn't electrified doesn't respond to power, so it blocks one-motion egress whenever it's
  * locked, with or without power, unless one operation opens its egress side. The outcome, in words; null when none.

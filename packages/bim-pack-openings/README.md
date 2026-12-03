@@ -63,8 +63,10 @@ Each check, and what it rests on:
 - `openings.hardware_operation_mismatch` (warning): flags pair hardware recorded on a single leaf, and a pair with no
   pair hardware. Every `DOUBLE_DOOR_*` operation counts as a pair.
 
-Exit doors are doors where the designer has supplied the occupant load the door serves ("Occupant load served
-(Openings)"). Their egress direction ("Egress direction (Openings)") is given in the same terms as the door's swing:
+Exit doors are doors the designer marks "Designated exit (Openings)": Yes (`openings.egress_door`, batch 12). A
+door marked No isn't an exit door. A door left blank is an exit door when the designer has supplied the occupant load
+it serves ("Occupant load served (Openings)"), as before batch 12, so existing models are checked as they were. The
+door hardware schedule shows the designation as EXIT. Their egress direction ("Egress direction (Openings)") is given in the same terms as the door's swing:
 INWARD or OUTWARD. The minimum clear width, and whether the door must swing with egress, come from the one exit table
 saved in the model, using the row for the door's occupant count.
 
@@ -80,8 +82,9 @@ saved in the model, using the row for the door's occupant count.
   the deduction are rounded up, so nothing shown reads as a pass; a shortfall under 1 mm (or 1/16") is given to
   0.1 mm (or 0.001"). A deduction that takes the whole width reads "0 mm clear (the … deduction exceeds the …
   width)".
-- `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a load that isn't a
-  number, no table, tables saved only for other stages, more than one table, no row, a table problem, no egress
+- `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a designation that
+  isn't Yes or No (the lock rules still run on such a door), a door marked Yes with no occupant load (the lock rules
+  run; width and swing can't), a door marked No that has an occupant load, a load that isn't a number, no table, tables saved only for other stages, more than one table, no row, a table problem, no egress
   direction, a door that doesn't swing, an operation that doesn't say how the door moves (such as USERDEFINED), or a
   pair whose leaves swing opposite ways.
 
@@ -108,6 +111,20 @@ Such a lock has no fail state, since a fail state belongs only to an electrified
 - `openings.egress_lock_operation` (error): flags an exit door whose lock, once locked, takes more than one operation
   to exit or needs a key, a tool or special knowledge on the egress side. A door with an electrified lock that also
   holds the egress side raises `openings.egress_blocked` or `openings.egress_held_fail_safe` as well, one claim each.
+
+A hardware set can also list its passive restraints on the egress side besides the latch, as `egressRestraints`: up
+to four, each with the designer's own label (24 characters at most, each label once) and how it opens, `with_latch`
+(the latch's own motion opens it) or `separate` (it takes an operation of its own). A restraint can open with the
+latch only on a set with latching. The hardware-set form shows the list as EGRESS RESTRAINTS. No device list is
+kept: a restraint is only a label and how it opens.
+
+- `openings.egress_single_motion` (error): flags an exit door whose passive hardware takes more than one operation to
+  exit: the latch, if the set has latching, is one, and each restraint that opens separately adds one. A set whose
+  `mechanicalLock` already says it takes more than one operation, or a key, is `openings.egress_lock_operation`'s
+  claim, so the door gets one finding. The finding names the door and the set's record, so its id changes when the
+  door names another set or the set is renamed: an acceptance of one set never covers another. An edit inside the
+  same set that still needs more than one operation keeps the id (the host keys acceptances by finding id and rule
+  version only).
 
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.

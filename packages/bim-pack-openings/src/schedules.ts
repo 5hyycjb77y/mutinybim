@@ -42,7 +42,7 @@ export const DOOR_SCHEDULE: LibraryRow & { readonly item: { readonly id: string;
   },
 };
 
-const FIELDS = ["id", "name", "closingDevice", "latching", "holdOpen", "pairHardware", "handed", "electrifiedLock", "egressSide", "mechanicalLock", "closingLeaves"] as const;
+const FIELDS = ["id", "name", "closingDevice", "latching", "holdOpen", "pairHardware", "handed", "electrifiedLock", "egressSide", "mechanicalLock", "closingLeaves", "egressRestraints"] as const;
 
 /** OP-6 and batch 7: a set saved without these fields has no such lock, and the form says so. */
 const ABSENT: Readonly<Partial<Record<(typeof FIELDS)[number], string>>> = { electrifiedLock: "none", mechanicalLock: "none" };
@@ -62,6 +62,8 @@ export const HARDWARE_SET_TEMPLATE: FormTemplate = {
       { heading: "HOLD-OPEN", value: "{holdOpen}" },
       { heading: "PAIR", value: "{pairHardware}" },
       { heading: "HANDED", value: "{handed}" },
+      // Batch 12: before the lock columns, so the electrified pair and the mechanical lock keep their places at the end.
+      { heading: "EGRESS RESTRAINTS", value: "{egressRestraints}" },
       { heading: "ELECTRIFIED", value: "{electrifiedLock}" },
       { heading: "EGRESS SIDE", value: "{egressSide}" },
       { heading: "MECHANICAL LOCK", value: "{mechanicalLock}" },
@@ -83,6 +85,17 @@ function cellText(v: unknown, faulted: boolean, absent: string): string {
   return faulted ? `invalid (${JSON.stringify(quoted(v, 20))})` : v;
 }
 
+/**
+ * Batch 12: the passive restraints as one cell, "label (release); ...", or "none" for a set that lists none. A list the
+ * schema faults is marked, never printed as if it read.
+ */
+function restraintsText(v: unknown, faulted: boolean): string {
+  if (v === undefined) return "none";
+  if (faulted || !Array.isArray(v)) return `invalid (${quoted(JSON.stringify(v) ?? String(v), 20)})`;
+  if (v.length === 0) return "none";
+  return v.map((r: { label: string; release: string }) => `${r.label} (${r.release === "with_latch" ? "with latch" : "separate"})`).join("; ");
+}
+
 /** The record's fields the hardware-set schema faults, by name. */
 function faultedFields(entry: unknown): ReadonlySet<string> {
   const parsed = HARDWARE_SET_SCHEMA.safeParse(entry);
@@ -93,7 +106,7 @@ function evaluateHardwareSets(model: Pick<ModelState, "elements">, def: FormSche
   const rows = catalogRecords(model, HARDWARE_SET_TYPE).map((r) => {
     const entry = r.entry as unknown as Readonly<Record<string, unknown>>;
     const faulted = faultedFields(entry);
-    const map = new Map<string, string>(FIELDS.map((f) => [f, cellText(entry[f], faulted.has(f), ABSENT[f] ?? "")]));
+    const map = new Map<string, string>(FIELDS.map((f) => [f, f === "egressRestraints" ? restraintsText(entry[f], faulted.has(f)) : cellText(entry[f], faulted.has(f), ABSENT[f] ?? "")]));
     return { ids: [r.id as string], value: (path: string) => map.get(path) ?? "" };
   });
   return formScheduleSupport.listForm(model, def, rows);

@@ -33,9 +33,9 @@ describe("openings pack manifest", () => {
     expect(set.has("openings")).toBe(true);
   });
 
-  it("owns exactly thirteen rule ids (eight from slice 1, three exit rules from OP-7, two egress rules from OP-6 and batch 7), all in its own namespace", () => {
-    expect(ALL_RULE_IDS).toHaveLength(14);
-    expect(new Set(ALL_RULE_IDS).size).toBe(14);
+  it("owns exactly fifteen rule ids (eight from slice 1, three exit rules from OP-7, egress rules from OP-6 and batches 7, 10 and 12), all in its own namespace", () => {
+    expect(ALL_RULE_IDS).toHaveLength(15);
+    expect(new Set(ALL_RULE_IDS).size).toBe(15);
     for (const id of ALL_RULE_IDS) expect(id.startsWith("openings.")).toBe(true);
     expect(RULE_IDS.doorRatingMismatch).toBe("openings.door_rating_mismatch");
   });

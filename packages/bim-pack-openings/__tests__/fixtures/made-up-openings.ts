@@ -2,7 +2,7 @@
  * The gate fixture: a made-up facility on one level. One wall and one hardware set per door (set id
  * HW-<door suffix>), so each change touches one door. Clean doors raise nothing; each miswired door raises
  * exactly one openings finding, one door per rule. Every value is written out. Ratings use the test-only table;
- * exit doors (a supplied occupant load) use the test-only exit table.
+ * exit doors (a supplied occupant load, or batch 12's Designated exit: Yes) use the test-only exit table.
  */
 import type { PackSet } from "@permitzip/bim-pack";
 import type { ModelState } from "@permitzip/bim-kernel";
@@ -12,7 +12,7 @@ import { saveExitTable } from "./exit-table";
 import { saveTable } from "./rating-table";
 
 /** A gate door's set: every slice-1 field written out; the OP-6 and batch 7 lock fields only where a door has one. */
-export type GateSet = Required<Omit<SetFields, "name" | "electrifiedLock" | "egressSide" | "mechanicalLock" | "closingLeaves">> & Pick<SetFields, "electrifiedLock" | "egressSide" | "mechanicalLock" | "closingLeaves">;
+export type GateSet = Required<Omit<SetFields, "name" | "electrifiedLock" | "egressSide" | "mechanicalLock" | "closingLeaves" | "egressRestraints">> & Pick<SetFields, "electrifiedLock" | "egressSide" | "mechanicalLock" | "closingLeaves" | "egressRestraints">;
 
 export interface GateDoor {
   readonly id: string;
@@ -24,6 +24,8 @@ export interface GateDoor {
   readonly set: GateSet | null;
   /** OP-7: the occupant load the door serves and its egress direction (exit doors only). */
   readonly exit?: { readonly load: number; readonly egress: string | null; readonly widthMm?: number };
+  /** Batch 12: Designated exit (Openings), where a door has one. */
+  readonly designated?: boolean;
   /** The one rule a miswired door raises; null for a clean door. */
   readonly expect: OpeningsRuleId | null;
   /** Raw commands that fix a miswired door. */
@@ -117,6 +119,23 @@ export const GATE_DOORS: readonly GateDoor[] = [
     exit: { load: 60, egress: "INWARD" },
     fix: [saveSet("HW-F14", { ...STD, electrifiedLock: "fail_safe", egressSide: "free" }, "HW-F14")],
   },
+
+  // Batch 12: designated exit doors whose sets list a passive restraint. D-C11's bolt opens with the latch; D-F15's
+  // opens separately, so the latch and the bolt take two operations.
+  { id: "D-C11", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: { ...STD, egressRestraints: [{ label: "bolt", release: "with_latch" }] }, expect: null, exit: { load: 60, egress: "INWARD" }, designated: true },
+  {
+    id: "D-F15",
+    wallHours: null,
+    rating: null,
+    operation: "SINGLE_SWING_LEFT",
+    handing: "LH",
+    pair: false,
+    set: { ...STD, egressRestraints: [{ label: "bolt", release: "separate" }] },
+    expect: RULE_IDS.egressSingleMotion,
+    exit: { load: 60, egress: "INWARD" },
+    designated: true,
+    fix: [saveSet("HW-F15", { ...STD, egressRestraints: [{ label: "bolt", release: "with_latch" }] }, "HW-F15")],
+  },
 ];
 
 export const wallOf = (doorId: string) => doorId.replace(/^D-/, "W-");
@@ -134,6 +153,7 @@ export function gateCommands(): unknown[] {
       values["openings.occupant_load"] = d.exit.load;
       if (d.exit.egress !== null) values["openings.egress_direction"] = d.exit.egress;
     }
+    if (d.designated !== undefined) values["openings.egress_door"] = d.designated;
     raws.push(door(d.id, wallOf(d.id), values, d.exit?.widthMm ?? (d.pair ? 1800 : 900)));
     if (d.set) raws.push(saveSet(setOf(d.id), d.set));
     if (d.set && d.expect !== RULE_IDS.hardwareSetMissing) raws.push(setValues([d.id], { "openings.hardware_set": setOf(d.id) }));

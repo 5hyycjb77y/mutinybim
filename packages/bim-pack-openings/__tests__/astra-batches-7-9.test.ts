@@ -9,9 +9,10 @@ const set = openingsSet();
 const empty = emptyModel("synthetic-astra-7-9");
 const form = { kind: HARDWARE_SET_FORM.kind, template: HARDWARE_SET_FORM.template! };
 
+// Batch 12 merge note: EGRESS RESTRAINTS joined the form before the lock columns, so MECHANICAL LOCK is now column 11.
 it.each([
   ["closingLeaves", "each_leaf", 3],
-  ["mechanicalLock", "one_operation", 10],
+  ["mechanicalLock", "one_operation", 11],
 ] as const)("RED on 2db59ed4: stored unreadable %s must look different from its valid choice", (key, valid, column) => {
   const model = apply(set, empty, [
     level, wall("W", 0), door("D", "W", { "openings.hardware_set": "S" }), saveSet("S", { [key]: valid }),

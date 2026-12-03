@@ -23,6 +23,13 @@ export const EGRESS_SIDES = ["free", "held_when_locked"] as const;
 export const MECHANICAL_LOCKS = ["none", "one_operation", "several_operations", "key_tool_or_knowledge"] as const;
 /** Batch 9: whether a pair's closing device closes each leaf or only the active one (ignored on a single leaf). */
 export const CLOSING_LEAVES = ["each_leaf", "active_leaf_only"] as const;
+/**
+ * Batch 12: how a passive restraint on the egress side opens: with the latch's own motion (interconnected), or by an
+ * operation of its own. A restraint is named by the designer's label only; no device list is kept.
+ */
+export const RESTRAINT_RELEASES = ["with_latch", "separate"] as const;
+export const RESTRAINTS_MAX = 4;
+const RESTRAINT_SCHEMA = z.object({ label: z.string().trim().min(1).max(24), release: z.enum(RESTRAINT_RELEASES) }).strict();
 
 export const HARDWARE_SET_SCHEMA = z
   .object({
@@ -43,12 +50,23 @@ export const HARDWARE_SET_SCHEMA = z
     mechanicalLock: z.enum(MECHANICAL_LOCKS).optional(),
     // Batch 9: optional; absent means the set doesn't say.
     closingLeaves: z.enum(CLOSING_LEAVES).optional(),
+    // Batch 12: optional; the passive restraints on the egress side besides the latch (a bolt, a second lock), each
+    // with how it opens. Absent means the set lists none.
+    egressRestraints: z.array(RESTRAINT_SCHEMA).max(RESTRAINTS_MAX).optional(),
   })
   .strict()
   .superRefine((s, ctx) => {
     const electrified = s.electrifiedLock !== undefined && s.electrifiedLock !== "none";
     if (electrified && s.egressSide === undefined) ctx.addIssue({ code: "custom", path: ["egressSide"], message: "an electrified lock needs egressSide (free or held_when_locked)" });
     if (!electrified && s.egressSide !== undefined) ctx.addIssue({ code: "custom", path: ["egressSide"], message: "egressSide describes an electrified lock; set electrifiedLock to fail_safe or fail_secure, or leave egressSide out" });
+    const restraints = s.egressRestraints ?? [];
+    if (s.latching === "none" && restraints.some((r) => r.release === "with_latch")) ctx.addIssue({ code: "custom", path: ["egressRestraints"], message: "a restraint released with the latch needs latching; mark it separate, or set latching" });
+    const seen = new Set<string>();
+    for (const r of restraints) {
+      const k = r.label.toLowerCase();
+      if (seen.has(k)) ctx.addIssue({ code: "custom", path: ["egressRestraints"], message: `restraint "${r.label}" is listed twice; give each restraint its own label` });
+      seen.add(k);
+    }
   });
 
 export type HardwareSetEntry = z.infer<typeof HARDWARE_SET_SCHEMA>;

@@ -34,8 +34,9 @@ Each one starts again from the door wired right.
 | 10 | The room grows to 150 people, too many for one 900 mm leaf | exit door too narrow (error) |
 | 11 | Nobody says which way people leave | exit door not checked, with the reason (info) |
 | 12 | A fail-secure electrified lock goes on that holds the side people leave from | exit door's lock blocks egress (error) |
-| 13 | A bolt that isn't interconnected with the latch, so getting out takes two operations | exit door's lock needs more than one operation (error) |
+| 13 | The set says its lock takes more than one operation to open | exit door's lock needs more than one operation (error) |
 | 14 | A fail-safe electrified lock that holds the side people leave from | exit door's fail-safe lock holds egress, releases not modelled (warning) |
+| 15 | The set lists a bolt beside the latch that opens separately, so getting out takes two operations | exit door's passive hardware takes more than one operation (error) |
 
 ## Run it
 
