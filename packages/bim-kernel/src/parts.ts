@@ -11,7 +11,7 @@ import type { DetailLevel } from "./part-model/schema";
 import { sizeNameCollision } from "./part-model/types-table";
 import { anyPartModelSchema, isPartModel3, isSolidProgramModel } from "./part-model/schema-3";
 import { importedBodyGeometryKey } from "./part-model/bodies";
-import { encloseSweptMeshes, escapingRestBounds, foot, largestTurnDeg, MAX_TURN_PER_STEP_DEG, sweepStates, sweptBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./part-model/motion";
+import { encloseSweptMeshes, escapingRestBounds, foot, largestTurnDeg, MAX_TURN_PER_STEP_DEG, sweepStates, sweptBounds, type RestBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./part-model/motion";
 import { bodiesMeshKey, partMeshProvider, partMeshProviderGeneration } from "./part-model/mesh-provider";
 import { dimAffine } from "./part-model/affine";
 import { float32Ulp } from "./part-model/resolve-common";
@@ -715,17 +715,20 @@ export interface PartSweepResult {
 const dist = (p: Vec3, q: Vec3): number => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 
 /** Enclose each rigid chain by summing link lengths and bounded slide travel back to the fixed pivot. */
-function uncertifiedReach(def: PartTypeDefinition, model: PartModel3, driver: string, values: Readonly<Record<string, ParamValue>>, first: SweepState, bounds: SweptBounds): { readonly min: Vec3; readonly max: Vec3 } | null {
+function uncertifiedReach(def: PartTypeDefinition, model: PartModel3, driver: string, values: Readonly<Record<string, ParamValue>>, first: SweepState, bounds: SweptBounds, represented?: RestBounds): { readonly min: Vec3; readonly max: Vec3 } | null {
   const moves = (dims: readonly Dim[]): boolean => paramsOfDims(def, dims).has(driver);
   const jointOf = new Map(model.joints.map((j) => [j.child, j]));
   const posed = new Map(first.joints.map((j) => [j.id, j]));
   const min = [...bounds.min];
   const max = [...bounds.max];
+  let drawnMagnitude = 0;
   for (const body of first.bodies) {
-    if (body.drawnBounds.length === 0) continue;
+    const bodyBounds = represented?.get(body.id) ?? body.drawnBounds;
+    if (bodyBounds.length === 0) continue;
+    for (const box of bodyBounds) drawnMagnitude = Math.max(drawnMagnitude, ...box.min.map(Math.abs), ...box.max.map(Math.abs));
     // A point on the axis of each moving joint from this body down to the fixed piece, and each slide's travel. Any point
     // on an axis stays put in the bodies either side of it; the one level with the body's middle keeps the sum small.
-    const corners = body.drawnBounds.flatMap((b) => boxCorners(b)).map((c) => apply(body.transform, c));
+    const corners = bodyBounds.flatMap((b) => boxCorners(b)).map((c) => apply(body.transform, c));
     const mid = [0, 1, 2].map((a) => corners.reduce((t, c) => t + (c[a] ?? 0), 0) / corners.length) as unknown as Vec3;
     const points: Vec3[] = [];
     let reach = 0;
@@ -750,7 +753,6 @@ function uncertifiedReach(def: PartTypeDefinition, model: PartModel3, driver: st
       max[a] = Math.max(max[a] ?? -Infinity, base[a] + reach);
     }
   }
-  const drawnMagnitude = first.bodies.reduce((m, b) => b.drawnBounds.reduce((n, box) => Math.max(n, ...box.min.map(Math.abs), ...box.max.map(Math.abs)), m), 0);
   const pad = 2 * float32Ulp(Math.max(drawnMagnitude, ...min.map(Math.abs), ...max.map(Math.abs)));
   return { min: [min[0]! - pad, min[1]! - pad, min[2]! - pad], max: [max[0]! + pad, max[1]! + pad, max[2]! + pad] };
 }
@@ -991,13 +993,13 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
     let represented;
     let meshFailed = false;
     const first = states[0];
-    if (!uncertified && first && partMeshProvider && shapeFixed) {
+    if (!large && first && partMeshProvider && shapeFixed) {
       const drawn = Object.fromEntries([...shapeParams].map((name) => [name, resolved[name] ?? null]));
       try {
         represented = escapingRestBounds(bodiesMeshKey(model, detail, drawn), first.bodies);
       } catch (err) {
         meshFailed = true;
-        uncertified = `the rest meshes couldn't be bounded: ${err instanceof Error ? err.message : String(err)}`;
+        uncertified ??= `the rest meshes couldn't be bounded: ${err instanceof Error ? err.message : String(err)}`;
       }
     }
     const swept = sweptBounds(states, turn, represented);
@@ -1006,7 +1008,7 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
       if ([...swept.min, ...swept.max].some((v) => !(Math.abs(v) <= MAX_SWEEP_COORDINATE_MM))) large ??= LARGE_SWEEP_BOUNDS;
       uncertified ??= large;
       const bounds = !large && first ? encloseSweptMeshes(swept, first, represented) : swept;
-      const reach = uncertified && !large && !meshFailed && first ? uncertifiedReach(def, model, sweep.param, values, first, bounds) : null;
+      const reach = uncertified && !large && !meshFailed && first ? uncertifiedReach(def, model, sweep.param, values, first, bounds, represented) : null;
       out = { states, bounds, ...(uncertified ? { uncertified } : {}), ...(reach ? { reach } : {}) };
     }
   }

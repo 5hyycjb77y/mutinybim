@@ -38,9 +38,9 @@ import {
   type PartModel3,
   type PartTypeDefinition,
 } from "../src";
-import { MeshCache } from "@permitzip/bim-geometry";
+import { MeshCache, type TriangleMesh } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
-import { partMesh, setPartMeshProvider } from "../src";
+import { partMesh, setPartMeshProvider, type PartMeshProvider } from "../src";
 import { drawPartClearances } from "../src/drawing/runs";
 import { apply, boxCorners } from "../src/part-model/resolve-2";
 import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "../src/part-model/resolve-3";
@@ -804,6 +804,97 @@ describe("a sweep is certified only when every joint, axis, limit and closure is
     // value that uses floor without reading the driver.
     for (const f of ["90 * fold_q", "fold_limit * fold_q / 2 + 10", "-(45 - 45 * fold_q) + floor(leaf_width / 1000)"]) {
       expect(answered(pivotOnly({ value: { formula: f } }), sweep)).not.toHaveProperty("uncertified");
+    }
+  });
+
+  it("includes the escaped mesh vertex's orbit in an uncertified reach", () => {
+    const def = pivotOnly({ value: { formula: "90 * fold_q * fold_q" } });
+    const sweep = { param: "fold_q", from: 0, to: 1, steps: 4 };
+    const analytic = answered(def, sweep);
+    const escapedBody = analytic.states[0]!.bodies.find((body) => body.id === "second");
+    if (!escapedBody?.drawnBounds[0]) throw new Error("missing second body's drawn bounds");
+    const source = escapedBody.drawnBounds[0];
+    const vertex: [number, number, number] = [Math.fround(source.max[0] + 50), source.max[1], source.max[2]];
+    const meshBounds: TriangleMesh["bounds"] = {
+      min: [source.min[0], source.min[1], source.min[2]],
+      max: [vertex[0], vertex[1], vertex[2]],
+    };
+    const { min, max } = meshBounds;
+    const escapedMesh: TriangleMesh = {
+      positions: new Float32Array([
+        min[0], min[1], min[2], max[0], min[1], min[2],
+        min[0], max[1], min[2], max[0], max[1], min[2],
+        min[0], min[1], max[2], max[0], min[1], max[2],
+        min[0], max[1], max[2], max[0], max[1], max[2],
+      ]),
+      indices: new Uint32Array([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
+      triangleCount: 12,
+      bounds: meshBounds,
+    };
+    const emptyMesh: TriangleMesh = {
+      positions: new Float32Array(),
+      indices: new Uint32Array(),
+      triangleCount: 0,
+      bounds: { min: [0, 0, 0], max: [0, 0, 0] },
+    };
+    const escapedKeys: string[] = [];
+    const provider: PartMeshProvider = {
+      get: (key) => {
+        if (key.endsWith("|body:second")) {
+          escapedKeys.push(key);
+          return escapedMesh;
+        }
+        return emptyMesh;
+      },
+      pieces: () => { throw new Error("pieces are unused by partSweep"); },
+    };
+
+    setPartMeshProvider(provider);
+    try {
+      const withMesh = answered(def, sweep);
+      expect(withMesh.uncertified).toMatch(/isn't a straight line/);
+      expect(withMesh.reach).toBeDefined();
+      const width = (reach: NonNullable<typeof withMesh.reach>) => reach.max[0] - reach.min[0];
+      expect(width(withMesh.reach!)).toBeGreaterThanOrEqual(width(analytic.reach!) + 50);
+      // The fixed pivot is at x=0 and the second hinge is at the start of this leaf.
+      // The negative side of the chain envelope is beyond the sampled positive quarter turn.
+      const hingeX = source.min[0];
+      const halfHeight = (source.max[2] - source.min[2]) / 2;
+      const chainReach = hingeX + Math.hypot(vertex[0] - hingeX, vertex[1], halfHeight);
+      expect(withMesh.reach!.min[0]).toBeLessThanOrEqual(-chainReach);
+      expect(escapedKeys).toHaveLength(1);
+      expect(escapedKeys[0]).toMatch(/\|body:second$/);
+
+      const model = def.model;
+      if (!model || !isPartModel3(model)) throw new Error("schema 3");
+      for (let i = 0; i <= 64; i++) {
+        const fold_q = i / 64;
+        const posed = resolvePartModel3(model, (d) => resolveDim(def, { fold_q }, d));
+        const body = posed.bodies?.find((candidate) => candidate.id === "second");
+        if (!body) throw new Error("missing posed second body");
+        const point = apply(body.transform, vertex);
+        for (const axis of [0, 1, 2] as const) {
+          expect(point[axis]).toBeGreaterThanOrEqual(withMesh.reach!.min[axis]);
+          expect(point[axis]).toBeLessThanOrEqual(withMesh.reach!.max[axis]);
+        }
+      }
+    } finally {
+      setPartMeshProvider(null);
+    }
+  });
+
+  it("withholds uncertified reach when rest mesh evaluation throws", () => {
+    const def = pivotOnly({ value: { formula: "90 * fold_q * fold_q" } });
+    setPartMeshProvider({
+      get: () => { throw new Error("mesh unavailable"); },
+      pieces: () => { throw new Error("pieces are unused by partSweep"); },
+    });
+    try {
+      const result = answered(def);
+      expect(result.uncertified).toMatch(/isn't a straight line/);
+      expect(result.reach).toBeUndefined();
+    } finally {
+      setPartMeshProvider(null);
     }
   });
 
