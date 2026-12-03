@@ -3,6 +3,7 @@ import { catalogEntryOf, elementTypeValue, fieldProviderRegistry, type BimElemen
 import type { RuleContext } from "@permitzip/bim-pack/runtime";
 import { HARDWARE_SET_SCHEMA, savedSetId, type HardwareSetEntry } from "./hardware-sets";
 import { HARDWARE_SET_KEY, HARDWARE_SET_TYPE } from "./ids";
+import { quoted } from "./text";
 
 type Elements = Readonly<Record<string, BimElement>>;
 export type Door = Opening & { readonly openingType: "door" };
@@ -11,8 +12,14 @@ export function doorOf(el: BimElement): Door | null {
   return el.kind === "opening" && el.openingType === "door" ? (el as Door) : null;
 }
 
+const MARK_MAX = 40;
+
+/**
+ * The door as a message names it: its mark, cut to the 40 characters a command allows (batch 10: a longer mark stored
+ * by hand pushed the outcome past the message cap), or lint's name for it.
+ */
 export function doorName(ctx: Pick<RuleContext, "name">, el: Door): string {
-  return el.mark.trim() || ctx.name(el.id);
+  return quoted(el.mark.trim(), MARK_MAX) || ctx.name(el.id);
 }
 
 export type SetState =
