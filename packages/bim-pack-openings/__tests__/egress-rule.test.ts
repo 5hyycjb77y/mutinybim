@@ -57,7 +57,7 @@ describe("egress_blocked", () => {
   it("a fail-secure lock that holds the egress side blocks egress while secured and when power is lost", () => {
     const out = onDoor(exitDoor({ lock: "fail_secure", side: "held_when_locked" }));
     expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toEqual([[R.egressBlocked, "error", ["D-1"]]]);
-    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while secured or unpowered, in the modelled states; set HW-1 has a fail-secure electrified lock holding the egress side.");
+    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while secured or unpowered, in the modelled states; set HW-1's fail-secure electrified lock holds the egress side.");
   });
 
   it("a fail-safe lock that holds the egress side is the warning rule's claim since batch 10, not this rule's", () => {
