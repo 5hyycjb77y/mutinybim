@@ -21,6 +21,7 @@ Open `colab-first-run.ipynb` in Colab and run its one cell (CPU runtime). It ins
 - `compile.mts`: export → `station9.epJSON` + `compile-summary.json` (counts, bay doors found by element id, validator result).
 - `check.py`: the checks, standard-library Python.
 - `test-check.py`: mutation tests for the severe-error checks on made-up EnergyPlus outputs (`python3 benchmarks/station-9/heavy/energyplus/test-check.py`, standard library, under a second).
+- `test-run.py`: a crashed compile must exit 3, not pass on the last run's outputs (`python3 benchmarks/station-9/heavy/energyplus/test-run.py`, about 15 s, needs `npm ci`).
 - `run.sh`: compile, fetch the pinned EnergyPlus, run it, check.
 - `expected.json`: the recorded values and tolerances.
 - `versions.json`: the pins.

@@ -30,7 +30,11 @@ cd "$ROOT"
 [ -d node_modules ] || { echo "SETUP ERROR: node_modules missing; run npm ci first" >&2; exit 3; }
 node --version
 echo "== compile"
+# Clear this job's outputs first: a compile that crashes (Node exits 1 on an uncaught error, the same code as a failed
+# validator) must leave nothing for check.py to pass on. Only these names are removed from out-dir.
+rm -f "$OUT/compile-summary.json" "$OUT/station9.epJSON" "$OUT/results.json"
 node node_modules/tsx/dist/cli.mjs "$HERE/compile.mts" "$OUT" || { rc=$?; [ $rc -eq 1 ] || exit 3; }
+[ -f "$OUT/compile-summary.json" ] && [ -f "$OUT/station9.epJSON" ] || { echo "SETUP ERROR: the compile wrote no summary or epJSON" >&2; exit 3; }
 
 if [ $DRY -eq 1 ]; then
   python3 "$HERE/check.py" "$OUT" --compile-only --json "$OUT/results.json"
@@ -58,6 +62,7 @@ fi
 "$EPLUS_DIR/energyplus" --version | grep -qF "${LINE#EnergyPlus, }" || { echo "SETUP ERROR: not the pinned EnergyPlus" >&2; exit 3; }
 
 echo "== EnergyPlus sizing run (-D)"
+rm -f "$OUT"/eplusout.* "$OUT/eplus.log"
 ( cd "$OUT" && timeout 3600 "$EPLUS_DIR/energyplus" -D -d "$OUT" "$OUT/station9.epJSON" > "$OUT/eplus.log" 2>&1 ) || true
 tail -1 "$OUT/eplusout.end" 2>/dev/null || true
 python3 "$HERE/check.py" "$OUT" --json "$OUT/results.json"
