@@ -2,7 +2,7 @@ import { IDENTITY_MAT4 as IDENTITY, type Mat4Tuple, type SolidStep, type Vec3Tup
 import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import type { Dim } from "../part-dim";
 import { AXIS, apply, boxCorners, modelDims2, mul, resolveSolidFeatures, rotation, solidModelIssues, translation, type Bounds } from "./resolve-2";
-import { boundsOf, safeNum, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolveOptions } from "./resolve-common";
+import { boundsOf, safeNum, type ModelIssue, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import { fixedTrackFoldAngle, solveTurnToLine, solveTwoLinks, type SolveRefusal } from "./closure-solve";
 import { DEFAULT_CLOSURE_TOLERANCE_MM, GROUND_BODY, type BodyPoint, type LineDirection, type PartClosure, type PartJoint, type PartModel3 } from "./schema-3";
 
@@ -51,9 +51,29 @@ function gapText(mm: number, units: UnitSystem | undefined): string {
   return mm < 25.4 ? fineLengthText(mm, units) : lengthText(mm, units);
 }
 
-export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string) => number, options: ResolveOptions = {}, posedFeatureBounds = true): ResolvedPartModel {
-  const { sketches, stepsBy, boundsBy, order, segments, issues, notes, unloaded } = resolveSolidFeatures(model, num, options);
-  const safe = safeNum(num, issues);
+export interface PreparedPartModel3 {
+  readonly model: PartModel3;
+  readonly sketches: ReadonlyMap<string, ResolvedSketch>;
+  readonly boundsBy: ReadonlyMap<string, readonly Bounds[]>;
+  readonly order: readonly string[];
+  readonly segments: number;
+  readonly notes: readonly string[];
+  readonly unloaded: readonly ModelIssue[];
+  readonly bodyNames: ReadonlyMap<string, string>;
+  readonly bodyOfFeature: ReadonlyMap<string, string>;
+  readonly jointOfBody: ReadonlyMap<string, PartJoint>;
+  readonly jointById: ReadonlyMap<string, PartJoint>;
+  readonly closureList: readonly PartClosure[];
+  readonly solverOf: ReadonlyMap<string, PartClosure>;
+  readonly solvers: ReadonlySet<string>;
+  readonly baseBodies: ReadonlyArray<Omit<ResolvedBody, "transform">>;
+  readonly prePlaceIssues: readonly ModelIssue[];
+  readonly postPlaceIssues: readonly ModelIssue[];
+}
+
+/** Resolve solid features and structural body/joint/closure topology once before stepping joint poses. */
+export function preparePartModel3(model: PartModel3, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): PreparedPartModel3 {
+  const { sketches, stepsBy, boundsBy, order, segments, issues: prePlaceIssues, notes, unloaded } = resolveSolidFeatures(model, num, options);
 
   // Which body each feature belongs to.
   const bodyNames = new Map<string, string>([[GROUND_BODY, "the fixed piece"]]);
@@ -61,17 +81,17 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
   const featureIds = new Set(model.features.map((f) => f.id));
   for (const b of model.bodies) {
     if (b.id === GROUND_BODY) {
-      issues.push({ field: b.id, message: `"${GROUND_BODY}" is the part's fixed piece; give body "${b.name}" another id` });
+      prePlaceIssues.push({ field: b.id, message: `"${GROUND_BODY}" is the part's fixed piece; give body "${b.name}" another id` });
       continue;
     }
     if (bodyNames.has(b.id)) {
-      issues.push({ field: b.id, message: `Body ${b.id} is defined twice` });
+      prePlaceIssues.push({ field: b.id, message: `Body ${b.id} is defined twice` });
       continue;
     }
     bodyNames.set(b.id, b.name);
     for (const f of b.features) {
-      if (!featureIds.has(f)) issues.push({ field: b.id, message: `Body "${b.name}" lists feature ${f}, which isn't in the model` });
-      else if (bodyOfFeature.has(f)) issues.push({ field: b.id, message: `Feature ${f} is in body "${bodyNames.get(bodyOfFeature.get(f) ?? "") ?? ""}" and in body "${b.name}"; a feature belongs to one body` });
+      if (!featureIds.has(f)) prePlaceIssues.push({ field: b.id, message: `Body "${b.name}" lists feature ${f}, which isn't in the model` });
+      else if (bodyOfFeature.has(f)) prePlaceIssues.push({ field: b.id, message: `Feature ${f} is in body "${bodyNames.get(bodyOfFeature.get(f) ?? "") ?? ""}" and in body "${b.name}"; a feature belongs to one body` });
       else bodyOfFeature.set(f, b.id);
     }
   }
@@ -81,21 +101,21 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
   const jointIds = new Set<string>();
   for (const j of model.joints) {
     if (jointIds.has(j.id)) {
-      issues.push({ field: j.id, message: `Joint ${j.id} is defined twice` });
+      prePlaceIssues.push({ field: j.id, message: `Joint ${j.id} is defined twice` });
       continue;
     }
     jointIds.add(j.id);
     if (j.child === GROUND_BODY || !bodyNames.has(j.child)) {
-      issues.push({ field: j.id, message: j.child === GROUND_BODY ? `Joint "${j.name}" moves the part's fixed piece; a joint moves a body` : `Joint "${j.name}" moves body ${j.child}, which doesn't exist` });
+      prePlaceIssues.push({ field: j.id, message: j.child === GROUND_BODY ? `Joint "${j.name}" moves the part's fixed piece; a joint moves a body` : `Joint "${j.name}" moves body ${j.child}, which doesn't exist` });
       continue;
     }
     if (!bodyNames.has(j.parent)) {
-      issues.push({ field: j.id, message: `Joint "${j.name}" rides on body ${j.parent}, which doesn't exist (use "${GROUND_BODY}" for the part's fixed piece)` });
+      prePlaceIssues.push({ field: j.id, message: `Joint "${j.name}" rides on body ${j.parent}, which doesn't exist (use "${GROUND_BODY}" for the part's fixed piece)` });
       continue;
     }
     const other = jointOfBody.get(j.child);
     if (other) {
-      issues.push({ field: j.id, message: `Body "${bodyNames.get(j.child) ?? j.child}" is moved by joint "${other.name}" and by joint "${j.name}"; a body has one joint (say what else holds it with a closure)` });
+      prePlaceIssues.push({ field: j.id, message: `Body "${bodyNames.get(j.child) ?? j.child}" is moved by joint "${other.name}" and by joint "${j.name}"; a body has one joint (say what else holds it with a closure)` });
       continue;
     }
     jointOfBody.set(j.child, j);
@@ -106,7 +126,7 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
   const closureIds = new Set<string>();
   for (const c of model.closures) {
     if (closureIds.has(c.id)) {
-      issues.push({ field: c.id, message: `Closure ${c.id} is defined twice` });
+      prePlaceIssues.push({ field: c.id, message: `Closure ${c.id} is defined twice` });
       continue;
     }
     closureIds.add(c.id);
@@ -125,26 +145,26 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
     let sound = true;
     const want = c.kind === "on_line" ? 1 : 2;
     if (c.solve.joints.length !== want) {
-      issues.push({ field: c.id, message: c.kind === "on_line" ? `${label} solves ${c.solve.joints.length} joints; a point held on a line sets one turning joint` : `${label} solves ${c.solve.joints.length} joint; two points held together set two turning joints in a row (the shoulder, then the elbow)` });
+      prePlaceIssues.push({ field: c.id, message: c.kind === "on_line" ? `${label} solves ${c.solve.joints.length} joints; a point held on a line sets one turning joint` : `${label} solves ${c.solve.joints.length} joint; two points held together set two turning joints in a row (the shoulder, then the elbow)` });
       sound = false;
     }
     if (c.solve.joints.length === 2 && c.solve.joints[0] === c.solve.joints[1]) {
-      issues.push({ field: c.id, message: `${label} names joint ${c.solve.joints[0]} twice; it solves two different joints, the shoulder then the elbow` });
+      prePlaceIssues.push({ field: c.id, message: `${label} names joint ${c.solve.joints[0]} twice; it solves two different joints, the shoulder then the elbow` });
       sound = false;
     }
     for (const id of c.solve.joints) {
       namedInSolve.add(id);
       const j = jointById.get(id);
       const other = solverOf.get(id);
-      // A joint refused above has already reported why.
+      // A joint written in the model but refused above has said why already.
       if (!j && writtenJoints.has(id)) {
         sound = false;
         continue;
       }
-      if (!j) issues.push({ field: c.id, message: `${label} solves joint ${id}, which doesn't exist` });
-      else if (j.kind !== "revolute") issues.push({ field: c.id, message: `${label} solves "${j.name}", which ${j.kind === "fixed" ? "is fixed" : "slides"}; a closure solves turning joints${j.kind === "prismatic" ? `, so give "${j.name}" a value` : ""}` });
-      else if (j.value !== undefined) issues.push({ field: c.id, message: `"${j.name}" has a value and ${label} solves it too; give the joint a value or let the closure solve it, not both` });
-      else if (other) issues.push({ field: c.id, message: `"${j.name}" is solved by closure "${other.name}" and by closure "${c.name}"; one closure solves a joint` });
+      if (!j) prePlaceIssues.push({ field: c.id, message: `${label} solves joint ${id}, which doesn't exist` });
+      else if (j.kind !== "revolute") prePlaceIssues.push({ field: c.id, message: `${label} solves "${j.name}", which ${j.kind === "fixed" ? "is fixed" : "slides"}; a closure solves turning joints${j.kind === "prismatic" ? `, so give "${j.name}" a value` : ""}` });
+      else if (j.value !== undefined) prePlaceIssues.push({ field: c.id, message: `"${j.name}" has a value and ${label} solves it too; give the joint a value or let the closure solve it, not both` });
+      else if (other) prePlaceIssues.push({ field: c.id, message: `"${j.name}" is solved by closure "${other.name}" and by closure "${c.name}"; one closure solves a joint` });
       else continue;
       sound = false;
     }
@@ -154,8 +174,38 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
   }
   for (const j of jointById.values()) {
     if (j.kind === "fixed" || j.value !== undefined || namedInSolve.has(j.id)) continue;
-    issues.push({ field: j.id, message: j.kind === "prismatic" ? `"${j.name}" slides and has no value: give it one (a closure solves turning joints only)` : `"${j.name}" has no value: give it one, or name it in the solve of the closure that holds it` });
+    prePlaceIssues.push({ field: j.id, message: j.kind === "prismatic" ? `"${j.name}" slides and has no value: give it one (a closure solves turning joints only)` : `"${j.name}" has no value: give it one, or name it in the solve of the closure that holds it` });
   }
+
+  // Each body's own program, in the model's feature order.
+  const stepsOf = new Map<string, SolidStep[]>([[GROUND_BODY, []]]);
+  for (const id of bodyNames.keys()) if (!stepsOf.has(id)) stepsOf.set(id, []);
+  const drawnOf = new Map<string, Bounds[]>();
+  for (const id of order) {
+    const body = bodyOfFeature.get(id) ?? GROUND_BODY;
+    stepsOf.get(body)?.push(...(stepsBy.get(id) ?? []));
+    const drawn = drawnOf.get(body) ?? [];
+    drawnOf.set(body, drawn);
+    drawn.push(...(boundsBy.get(id) ?? []));
+  }
+  const postPlaceIssues: ModelIssue[] = [];
+  const baseBodies: Array<Omit<ResolvedBody, "transform">> = [];
+  for (const [id, name] of bodyNames) {
+    const steps = stepsOf.get(id) ?? [];
+    const first = steps[0];
+    if (first && first.operation !== "join" && unloaded.length === 0) postPlaceIssues.push({ field: first.id, message: id === GROUND_BODY ? "The first solid feature must add material (join); there is nothing yet to cut or intersect" : `Body "${name}": its first solid feature must add material (join); there is nothing yet in the body to cut or intersect` });
+    baseBodies.push({ id, name: id === GROUND_BODY ? GROUND_BODY : name, program: { steps, circularSegments: segments }, drawnBounds: drawnOf.get(id) ?? [] });
+  }
+  solidModelIssues(model, sketches, postPlaceIssues);
+
+  return { model, sketches, boundsBy, order, segments, notes, unloaded, bodyNames, bodyOfFeature, jointOfBody, jointById, closureList, solverOf, solvers, baseBodies, prePlaceIssues, postPlaceIssues };
+}
+
+/** Pose a prepared schema 3 mechanism at the parameter values read by `num`, without re-solving sketches or solid features. */
+export function posePreparedPartModel3(prepared: PreparedPartModel3, num: (d: Dim, field: string) => number, options: ResolveOptions = {}, computeFeatureBounds = true): ResolvedPartModel {
+  const { model, sketches, boundsBy, order, notes, unloaded, bodyNames, bodyOfFeature, jointOfBody, jointById, closureList, solverOf, solvers, baseBodies, prePlaceIssues, postPlaceIssues } = prepared;
+  const issues: ModelIssue[] = [...prePlaceIssues];
+  const safe = safeNum(num, issues);
 
   // Each body's place: its parent's, then its own joint's move.
   const places = new Map<string, Mat4Tuple>([[GROUND_BODY, IDENTITY]]);
@@ -351,34 +401,19 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
   };
   for (const b of model.bodies) if (bodyNames.has(b.id) && b.id !== GROUND_BODY) placeOf(b.id);
 
-  // Each body's own program, in the model's feature order.
-  const stepsOf = new Map<string, SolidStep[]>([[GROUND_BODY, []]]);
-  for (const id of bodyNames.keys()) if (!stepsOf.has(id)) stepsOf.set(id, []);
   const featureBounds: Bounds[] = [];
-  const drawnOf = new Map<string, Bounds[]>();
-  for (const id of order) {
-    const body = bodyOfFeature.get(id) ?? GROUND_BODY;
-    stepsOf.get(body)?.push(...(stepsBy.get(id) ?? []));
-    const place = places.get(body) ?? IDENTITY;
-    const drawn = drawnOf.get(body) ?? [];
-    drawnOf.set(body, drawn);
-    drawn.push(...(boundsBy.get(id) ?? []));
-    if (!posedFeatureBounds) continue;
-    for (const b of boundsBy.get(id) ?? []) {
-      // Both writes to the mesh are monotone coordinate rounding. Transform
-      // the rounded rest corners before rounding the extrema in the posed frame.
-      const corners = boxCorners(b).flatMap((p) => [apply(place, p), roundedPoint(apply(place, roundedPoint(p)))]);
-      featureBounds.push({ id: b.id, ...boundsOf(corners) });
+  if (computeFeatureBounds) {
+    for (const id of order) {
+      const body = bodyOfFeature.get(id) ?? GROUND_BODY;
+      const place = places.get(body) ?? IDENTITY;
+      for (const b of boundsBy.get(id) ?? []) {
+        const corners = boxCorners(b).flatMap((p) => [apply(place, p), roundedPoint(apply(place, roundedPoint(p)))]);
+        featureBounds.push({ id: b.id, ...boundsOf(corners) });
+      }
     }
   }
-  const bodies: ResolvedBody[] = [];
-  for (const [id, name] of bodyNames) {
-    const steps = stepsOf.get(id) ?? [];
-    const first = steps[0];
-    if (first && first.operation !== "join" && unloaded.length === 0) issues.push({ field: first.id, message: id === GROUND_BODY ? "The first solid feature must add material (join); there is nothing yet to cut or intersect" : `Body "${name}": its first solid feature must add material (join); there is nothing yet in the body to cut or intersect` });
-    bodies.push({ id, name: id === GROUND_BODY ? GROUND_BODY : name, program: { steps, circularSegments: segments }, transform: places.get(id) ?? IDENTITY, drawnBounds: drawnOf.get(id) ?? [] });
-  }
-  solidModelIssues(model, sketches, issues);
+  const bodies: ResolvedBody[] = baseBodies.map((b) => ({ ...b, transform: places.get(b.id) ?? IDENTITY }));
+  issues.push(...postPlaceIssues);
 
   // Closures: what the joints alone don't hold, checked where the bodies now are.
   const at = (p: BodyPoint, label: string): Vec3Tuple | null => {
@@ -414,7 +449,9 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
     if (openMm > toleranceMm) issues.push({ field: c.id, message: `${label} is open by ${gapText(openMm, options.units)}: the joint values don't keep ${c.kind === "coincident" ? "its two points together" : "its point on its line"}. ${c.solve ? "Its points and the joints it solves must lie in one plane, square to the joints' axes" : "Check the formulas of the joints between them"}` });
   }
 
-  const joints: ResolvedJoint[] = model.joints.filter((j) => jointOfBody.get(j.child) === j).map((j) => {
+  const joints: ResolvedJoint[] = [];
+  for (const j of model.joints) {
+    if (jointOfBody.get(j.child) !== j) continue;
     const solver = solverOf.get(j.id);
     const drawnAt = j.kind === "fixed" ? null : (axisAts.get(j.id) ?? null);
     const parent = places.get(j.parent) ?? IDENTITY;
@@ -424,10 +461,14 @@ export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string
       : drawnAt;
     const axis = j.kind !== "fixed" && anchor ? { axis: { at: apply(parent, anchor), along: movedDirection(parent, AXIS[j.axis.along]) } } : {};
     const fixedTrackFold = fixedTrackFolds.get(j.id);
-    return { id: j.id, kind: j.kind, parent: j.parent, child: j.child, value: values.get(j.id) ?? null, ...(solver ? { solvedBy: solver.id } : {}), ...(fixedTrackFold !== undefined ? { fixedTrackFold } : {}), ...axis };
-  });
+    joints.push({ id: j.id, kind: j.kind, parent: j.parent, child: j.child, value: values.get(j.id) ?? null, ...(solver ? { solvedBy: solver.id } : {}), ...(fixedTrackFold !== undefined ? { fixedTrackFold } : {}), ...axis });
+  }
   const ground = bodies[0];
-  return { sketches, program: ground ? ground.program : { steps: [], circularSegments: segments }, bodies, joints, closures, featureBounds, issues, notes, unloaded };
+  return { sketches, program: ground ? ground.program : { steps: [], circularSegments: prepared.segments }, bodies, joints, closures, featureBounds, issues, notes, unloaded };
+}
+
+export function resolvePartModel3(model: PartModel3, num: (d: Dim, field: string) => number, options: ResolveOptions = {}, computeFeatureBounds = true): ResolvedPartModel {
+  return posePreparedPartModel3(preparePartModel3(model, num, options), num, options, computeFeatureBounds);
 }
 
 /** The dimensions only motion reads: joint axes, values and limits, and closure points. A body's drawn shape never depends on them. */
