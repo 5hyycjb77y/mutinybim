@@ -81,11 +81,20 @@ const exitClearWidth: RuleDef = {
     // Batch 8: the clear width is the nominal width less the table row's deduction (0 without the column).
     const clear = Math.max(0, f.door.width - f.row.deductionMm);
     if (clear + 1e-6 >= f.row.minWidthMm) return;
-    // Batch 11: the widths the door has round down and the width it needs rounds up, so a near miss never reads
-    // "888 mm clear, under the 888 mm"; the shortfall says by how much (finely when it's under the display step).
+    // Batch 11: the widths the door has round down, the width it needs and the deduction round up. So the shown
+    // subtraction is never more than the shown clear width, which is under the shown minimum: nothing displayed reads
+    // as a pass ("888 mm clear, under the 888 mm"). The shortfall says by how much (finely under the display step),
+    // and a deduction that takes the whole width says so rather than showing a negative subtraction as 0.
     const units = unitSystemOf(ctx.model);
     const len = (mm: number, round: LengthRounding = "nearest") => lengthText(mm, units, { round });
-    const what = f.row.deductionMm > 0 ? `${len(clear, "down")} clear (${len(f.door.width, "down")} wide, less ${len(f.row.deductionMm)})` : `${len(f.door.width, "down")} wide`;
+    const d = f.row.deductionMm;
+    const w = f.door.width;
+    const what =
+      d <= 0
+        ? `${len(w, "down")} wide`
+        : d >= w
+          ? `${len(0)} clear (the ${len(d, "up")} deduction ${d > w ? "exceeds" : "equals"} the ${len(w, "down")} width)`
+          : `${len(clear, "down")} clear (${len(w, "down")} wide, less ${len(d, "up")})`;
     emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${what}, ${shortBy(f.row.minWidthMm - clear, units)} the ${len(f.row.minWidthMm, "up")} that ${f.occupants} occupants need (${tableName(f.row.name)}).`);
   },
 };

@@ -95,7 +95,7 @@ describe("hardware_handing_mismatch", () => {
 describe("hardware_operation_mismatch", () => {
   it("a pair without pair hardware warns", () => {
     const out = hw(oneDoor({ "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING" }, {}, { assign: "HW-1", widthMm: 1800 }));
-    expect(out.map((f) => [f.rule, f.severity, f.message])).toEqual([[R.operationMismatch, "warning", "D-1: pair door (DOUBLE_DOOR_SINGLE_SWING) but hardware set HW-1 has no pair hardware."]]);
+    expect(out.map((f) => [f.rule, f.severity, f.message])).toEqual([[R.operationMismatch, "warning", "D-1: no pair hardware (hardware set HW-1) on a pair door (DOUBLE_DOOR_SINGLE_SWING)."]]);
   });
 
   it("a pair with pair hardware is quiet", () => {
@@ -103,11 +103,11 @@ describe("hardware_operation_mismatch", () => {
   });
 
   it("a single leaf with pair hardware warns", () => {
-    expect(hw(oneDoor(LH, { pairHardware: "flush_bolts" }, { assign: "HW-1" })).map((f) => f.message)).toEqual(["D-1: single-leaf door (SINGLE_SWING_LEFT) but hardware set HW-1 has pair hardware (flush_bolts)."]);
+    expect(hw(oneDoor(LH, { pairHardware: "flush_bolts" }, { assign: "HW-1" })).map((f) => f.message)).toEqual(["D-1: pair hardware flush_bolts (hardware set HW-1) on a single-leaf door (SINGLE_SWING_LEFT)."]);
   });
 
   it("a door with no operation is a single leaf", () => {
-    expect(hw(oneDoor({}, { pairHardware: "coordinator" }, { assign: "HW-1" })).map((f) => f.message)).toEqual(['D-1: single-leaf door (no operation) but hardware set HW-1 has pair hardware (coordinator).']);
+    expect(hw(oneDoor({}, { pairHardware: "coordinator" }, { assign: "HW-1" })).map((f) => f.message)).toEqual(['D-1: pair hardware coordinator (hardware set HW-1) on a single-leaf door (no operation).']);
   });
 
   it.each(["REVOLVING", "USERDEFINED"])("%s isn't checked", (op) => {

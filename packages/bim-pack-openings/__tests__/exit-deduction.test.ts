@@ -93,12 +93,12 @@ describe("the exit table's clear-width deduction", () => {
       expect(found(exitDoor(924, unequal, "metric"))[0]!.message).toBe("D-1: 887 mm clear (924 mm wide, less 37 mm), 1 mm short of the 888 mm that 60 occupants need (Test-only exit table).");
     });
 
-    it("a deduction wider than the door displays zero clear width, never a negative one", () => {
+    it("a deduction wider than the door displays zero clear width and says the deduction exceeds the width (Sol)", () => {
       expect(found(exitDoor(900, withDeduction([950, 950, 950]), "metric")).map((f) => f.message)).toStrictEqual([
-        "D-1: 0 mm clear (900 mm wide, less 950 mm), 888 mm short of the 888 mm that 60 occupants need (Test-only exit table).",
+        "D-1: 0 mm clear (the 950 mm deduction exceeds the 900 mm width), 888 mm short of the 888 mm that 60 occupants need (Test-only exit table).",
       ]);
       expect(found(exitDoor(900, withDeduction([950, 950, 950]))).map((f) => f.message)).toStrictEqual([
-        "D-1: 0'-0\" clear (2'-11 3/8\" wide, less 3'-1 3/8\"), 2'-11\" short of the 2'-11\" that 60 occupants need (Test-only exit table).",
+        "D-1: 0'-0\" clear (the 3'-1 7/16\" deduction exceeds the 2'-11 3/8\" width), 2'-11\" short of the 2'-11\" that 60 occupants need (Test-only exit table).",
       ]);
     });
   });

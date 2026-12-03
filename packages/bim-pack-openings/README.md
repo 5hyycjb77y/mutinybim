@@ -75,9 +75,10 @@ saved in the model, using the row for the door's occupant count.
   optional `clear_width_deduction_mm` column. That column is in a length unit and is converted like the width column.
   A cell that isn't a number, or is negative, is refused when the table is saved, as is a width or deduction too
   large to convert to millimetres. Without the column, the nominal width is used.
-  The finding says how far short the door is. The widths the door has are rounded down and the width it needs is
-  rounded up, so a near miss never reads as equal; a shortfall under 1 mm (or 1/16") is given to 0.1 mm (or
-  0.001").
+  The finding says how far short the door is. The widths the door has are rounded down, and the width it needs and
+  the deduction are rounded up, so nothing shown reads as a pass; a shortfall under 1 mm (or 1/16") is given to
+  0.1 mm (or 0.001"). A deduction that takes the whole width reads "0 mm clear (the … deduction exceeds the …
+  width)".
 - `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a load that isn't a
   number, no table, tables saved only for other stages, more than one table, no row, a table problem, no egress
   direction, a door that doesn't swing, an operation that doesn't say how the door moves (such as USERDEFINED), or a
