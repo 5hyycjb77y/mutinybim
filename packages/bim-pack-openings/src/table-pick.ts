@@ -1,0 +1,96 @@
+/**
+ * Which saved table applies, for the rating table and the exit table alike.
+ *
+ * The kernel's own rule (`lookupTable`, bim-kernel policy/lookup-tables.ts): the project's tables beat the firm's.
+ * Two rules are the add-on's own, so a check never quietly runs on a more permissive table:
+ * - a saved record that doesn't read, of the scope that would win, stops the check (it is never skipped in favour
+ *   of another table);
+ * - two applicable tables of the same scope stop it too.
+ */
+import { catalogRecords, type BimElement, type CatalogEntryType } from "@permitzip/bim-kernel";
+
+type Elements = Readonly<Record<string, BimElement>>;
+export type TableScope = "project" | "firm";
+
+export interface SavedTable {
+  readonly id: string;
+  readonly name: string;
+  readonly scope: TableScope;
+  readonly stages?: readonly string[] | undefined;
+}
+
+interface Issue {
+  readonly code?: string;
+  readonly message: string;
+  readonly path: readonly PropertyKey[];
+}
+
+/** What a table schema's `safeParse` gives; only these parts are read. */
+export interface TableSchema<T> {
+  safeParse(value: unknown): { readonly success: true; readonly data: T } | { readonly success: false; readonly error: { readonly issues: readonly Issue[] } };
+}
+
+export type TablePick<T> =
+  | { readonly s: "none" }
+  | { readonly s: "duplicates"; readonly scope: TableScope; readonly ids: readonly string[] }
+  | { readonly s: "unreadable"; readonly scope: TableScope; readonly name: string; readonly problem: string }
+  | { readonly s: "ok"; readonly table: T };
+
+interface Candidate<T> {
+  readonly scope: TableScope;
+  readonly stages: readonly string[] | null;
+  readonly table: T | null;
+  readonly name: string;
+  readonly problem: string;
+}
+
+function text(v: unknown): string | null {
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+}
+
+function problemOf(issues: readonly Issue[], name: string): string {
+  const issue = issues[0];
+  if (!issue) return "it can't be read";
+  const prefix = `${name}: `;
+  const message = issue.message.startsWith(prefix) ? issue.message.slice(prefix.length) : issue.message;
+  const where = issue.code === "custom" || issue.path.length === 0 ? "" : `${issue.path.map(String).join(".")}: `;
+  return `it can't be read (${where}${message})`;
+}
+
+/**
+ * The one table that applies, per model state. `cache` is the caller's own, keyed by the elements record, so
+ * every rule in one lint pass shares one parse.
+ */
+export function pickTable<T extends SavedTable>(elements: Elements, type: CatalogEntryType, schema: TableSchema<T>, cache: WeakMap<Elements, TablePick<T>>): TablePick<T> {
+  const known = cache.get(elements);
+  if (known) return known;
+  const candidates: Candidate<T>[] = [];
+  for (const rec of catalogRecords({ elements }, type)) {
+    const raw: unknown = rec.entry;
+    const get = (key: string): unknown => (raw !== null && typeof raw === "object" ? Reflect.get(raw, key) : undefined);
+    const parsed = schema.safeParse(raw);
+    if (parsed.success) {
+      const t = parsed.data;
+      candidates.push({ scope: t.scope, stages: t.stages ?? null, table: t, name: t.name, problem: "" });
+      continue;
+    }
+    // A record that doesn't read: take its scope and stages as written where they read, and assume the worst
+    // where they don't (project scope, every stage), so it can't be passed over for a looser table.
+    const name = text(get("name")) ?? text(get("id")) ?? rec.id;
+    const rawStages = get("stages");
+    const stages = Array.isArray(rawStages) && rawStages.every((s) => typeof s === "string") ? (rawStages as string[]) : null;
+    candidates.push({ scope: get("scope") === "firm" ? "firm" : "project", stages, table: null, name, problem: problemOf(parsed.error.issues, name) });
+  }
+  const live = candidates;
+  const project = live.filter((c) => c.scope === "project");
+  const pool = project.length > 0 ? project : live.filter((c) => c.scope === "firm");
+  const scope: TableScope = project.length > 0 ? "project" : "firm";
+  let out: TablePick<T>;
+  const broken = pool.find((c) => c.table === null);
+  if (pool.length === 0) out = { s: "none" };
+  else if (broken) out = { s: "unreadable", scope, name: broken.name, problem: broken.problem };
+  else if (pool.length > 1) out = { s: "duplicates", scope, ids: pool.map((c) => c.table!.id) };
+  else out = { s: "ok", table: pool[0]!.table! };
+  cache.set(elements, out);
+  return out;
+}

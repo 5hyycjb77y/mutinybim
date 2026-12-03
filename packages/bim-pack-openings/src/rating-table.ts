@@ -1,12 +1,13 @@
 /**
  * OP-2: the rating table record. Lint has no firm or project library, so the rule reads only rating tables
- * saved in the model as catalog records; firm vs project comes from each record's `scope`. The add-on ships
- * no numbers of its own and never falls back to any.
+ * saved in the model as catalog records; firm vs project comes from each record's `scope`, and which one applies
+ * is `pickTable`'s rule. The add-on ships no numbers of its own and never falls back to any.
  */
-import { catalogRecords, type BimElement, type CatalogEntryTypeRow } from "@permitzip/bim-kernel";
+import type { BimElement, CatalogEntryTypeRow } from "@permitzip/bim-kernel";
 import { lookupTableProblems, lookupTableSchema } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { RATING_TABLE_DOOR_COLUMN, RATING_TABLE_PREFIX, RATING_TABLE_SLOT, RATING_TABLE_TYPE, RATING_TABLE_WALL_COLUMN } from "./ids";
+import { pickTable, type TablePick } from "./table-pick";
 
 export const RATING_TABLE_SCHEMA = lookupTableSchema
   .extend({
@@ -48,41 +49,20 @@ export type TableLookup =
   | { readonly s: "no_row"; readonly name: string }
   | { readonly s: "ok"; readonly name: string; readonly minHours: number };
 
-interface ParsedTables {
-  readonly project: readonly RatingTableEntry[];
-  readonly firm: readonly RatingTableEntry[];
-}
-
 type Elements = Readonly<Record<string, BimElement>>;
 
-/** Parsed tables per model state (keyed by the elements record, so severity overrides share it). */
-const parsedCache = new WeakMap<Elements, ParsedTables>();
-
-function tablesOf(elements: Elements): ParsedTables {
-  const known = parsedCache.get(elements);
-  if (known) return known;
-  const project: RatingTableEntry[] = [];
-  const firm: RatingTableEntry[] = [];
-  for (const rec of catalogRecords({ elements }, RATING_TABLE_TYPE)) {
-    const parsed = RATING_TABLE_SCHEMA.safeParse(rec.entry);
-    if (!parsed.success) continue;
-    (parsed.data.scope === "firm" ? firm : project).push(parsed.data);
-  }
-  const out = { project, firm };
-  parsedCache.set(elements, out);
-  return out;
-}
+/** The table pick per model state (keyed by the elements record, so severity overrides share it). */
+const pickCache = new WeakMap<Elements, TablePick<RatingTableEntry>>();
 
 const SAME = 1e-6;
 
 /** The minimum door rating, in hours, the one applicable table gives a wall of `wallHours`. */
 export function minDoorRating(elements: Elements, wallHours: number): TableLookup {
-  const { project, firm } = tablesOf(elements);
-  const scope = project.length > 0 ? "project" : "firm";
-  const pool = scope === "project" ? project : firm;
-  if (pool.length === 0) return { s: "none" };
-  if (pool.length > 1) return { s: "duplicates", scope, ids: pool.map((t) => t.id) };
-  const table = pool[0]!;
+  const pick = pickTable(elements, RATING_TABLE_TYPE, RATING_TABLE_SCHEMA, pickCache);
+  if (pick.s === "none") return { s: "none" };
+  if (pick.s === "duplicates") return { s: "duplicates", scope: pick.scope, ids: pick.ids };
+  if (pick.s === "unreadable") return { s: "bad", name: pick.name, problem: pick.problem };
+  const table = pick.table;
   const problems = lookupTableProblems(table);
   if (problems.length > 0) return { s: "bad", name: table.name, problem: problems[0]! };
   const wi = table.columns.findIndex((c) => c.key === RATING_TABLE_WALL_COLUMN);

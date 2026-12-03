@@ -46,7 +46,7 @@ it.failing("RED on ec7950a4: disjoint stage tables select the table for the save
   expect([model, later].map((m) => onDoor(m).map((f) => f.rule))).toEqual([[RULE_IDS.doorRatingMismatch], []]);
 });
 
-it.failing("RED on ec7950a4: a malformed saved project table must be reported before trusting a permissive firm table", () => {
+it("RED on ec7950a4: a malformed saved project table must be reported before trusting a permissive firm table", () => {
   const firm = { ...TEST_RATING_TABLE, id: "firm", scope: "firm", rows: [[1, 0]] };
   const model = ratedWallWithDoor("20 min", saveTable(TEST_RATING_TABLE), saveTable(firm));
   expect(onDoor(model).map((f) => f.rule)).toEqual([RULE_IDS.doorRatingMismatch]);

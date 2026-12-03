@@ -4,7 +4,7 @@
  * minimum clear width and whether it must swing with egress come from the one exit table saved in the model;
  * the add-on ships no numbers of its own.
  */
-import { catalogRecords, fieldProviderRegistry, type BimElement, type CatalogEntryTypeRow } from "@permitzip/bim-kernel";
+import { fieldProviderRegistry, type BimElement, type CatalogEntryTypeRow } from "@permitzip/bim-kernel";
 import { lookupTableProblems, lookupTableSchema, type PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { doorOperation } from "./door-facts";
@@ -19,6 +19,7 @@ import {
   EXIT_TABLE_WIDTH_COLUMN,
   OCCUPANT_LOAD_KEY,
 } from "./ids";
+import { pickTable, type TablePick } from "./table-pick";
 
 export const EGRESS_DIRECTIONS = ["INWARD", "OUTWARD"] as const;
 export type EgressDirection = (typeof EGRESS_DIRECTIONS)[number];
@@ -89,38 +90,18 @@ export type ExitLookup =
   | { readonly s: "no_row"; readonly name: string }
   | { readonly s: "ok"; readonly name: string; readonly minWidthMm: number; readonly swingWithEgress: boolean };
 
-interface ParsedTables {
-  readonly project: readonly ExitTableEntry[];
-  readonly firm: readonly ExitTableEntry[];
-}
-
-/** Parsed tables per model state (keyed by the elements record). */
-const parsedCache = new WeakMap<Elements, ParsedTables>();
-
-function tablesOf(elements: Elements): ParsedTables {
-  const known = parsedCache.get(elements);
-  if (known) return known;
-  const project: ExitTableEntry[] = [];
-  const firm: ExitTableEntry[] = [];
-  for (const rec of catalogRecords({ elements }, EXIT_TABLE_TYPE)) {
-    const parsed = EXIT_TABLE_SCHEMA.safeParse(rec.entry);
-    if (parsed.success) (parsed.data.scope === "firm" ? firm : project).push(parsed.data);
-  }
-  const out = { project, firm };
-  parsedCache.set(elements, out);
-  return out;
-}
+/** The table pick per model state (keyed by the elements record). */
+const pickCache = new WeakMap<Elements, TablePick<ExitTableEntry>>();
 
 const SAME = 1e-6;
 
 /** The exit table row for `occupants`: the row with the largest "from occupants" at or below it. */
 export function exitRow(elements: Elements, occupants: number): ExitLookup {
-  const { project, firm } = tablesOf(elements);
-  const scope = project.length > 0 ? "project" : "firm";
-  const pool = scope === "project" ? project : firm;
-  if (pool.length === 0) return { s: "none" };
-  if (pool.length > 1) return { s: "duplicates", scope, ids: pool.map((t) => t.id) };
-  const table = pool[0]!;
+  const pick = pickTable(elements, EXIT_TABLE_TYPE, EXIT_TABLE_SCHEMA, pickCache);
+  if (pick.s === "none") return { s: "none" };
+  if (pick.s === "duplicates") return { s: "duplicates", scope: pick.scope, ids: pick.ids };
+  if (pick.s === "unreadable") return { s: "bad", name: pick.name, problem: pick.problem };
+  const table = pick.table;
   const bad = (problem: string): ExitLookup => ({ s: "bad", name: table.name, problem });
   const problems = lookupTableProblems(table);
   if (problems.length > 0) return bad(problems[0]!);

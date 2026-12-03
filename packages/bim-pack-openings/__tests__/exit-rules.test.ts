@@ -166,6 +166,19 @@ describe("exit_not_checked", () => {
   });
 });
 
+describe("which exit table applies (review fixes)", () => {
+  it("a project exit table that doesn't read stops the check; it never gives way to a looser firm table", () => {
+    const firm = { ...TEST_EXIT_TABLE, id: "firm-exit", scope: "firm", rows: [[1, 1, 0]] };
+    const m = exitDoor({ load: 60, widthMm: 800, tables: [saveExitTable(), saveExitTable(firm)] });
+    expect(rules(m)).toEqual([R.exitClearWidth]);
+    const project = Object.values(m.elements).find((el) => el.kind === "service_catalog" && el.entry.type === TEST_EXIT_TABLE.type && el.entry.id === TEST_EXIT_TABLE.id);
+    if (project?.kind !== "service_catalog") throw new Error("no project exit table");
+    const stored = withElement(m, { ...project, entry: { ...project.entry, rows: [[1, 777]] } } as BimElement);
+    expect(rules(stored)).toEqual([R.exitNotChecked]);
+    expect(messages(stored)[0]).toMatch(/Test-only exit table: it can't be read \(row 1 has 2 cells/);
+  });
+});
+
 describe("reads: editing the exit table re-checks doors per edit", () => {
   it("tightening the table raises the width finding", () => {
     const before = exitDoor({ load: 60 });
