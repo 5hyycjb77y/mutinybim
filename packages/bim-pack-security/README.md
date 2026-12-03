@@ -112,4 +112,64 @@ node --import tsx packages/bim-pack-security/scripts/emit-studio.mjs
 ```
 
 `studioBuildingSchema` is the local contract mirror. External validation is
-recorded separately for the exact bytes tested.
+recorded separately for the exact bytes tested. The supplied independent validator accepted all 11 generated cases and classified each as authored.
+
+## Opening assessments
+
+Save a `security.opening` record with a `safetyModel` to evaluate anonymous
+mode observations for free egress, motor release and interlock integrity.
+The model declares its initial index, successor indices, observations and
+whether it is closed. A state limit or an open model keeps unproved properties
+unknown. The scoped `security.diagnostics` read returns each assessment's
+logical record, invariant, status, reason and remediation category. Lint
+findings also flag invalid inventory references and disagreements between a
+panel's supplied `terminationRegister` and the computed TR-1 rows.
+
+`exploreStateCoverage` gives completed sources, pending sources, attempted
+transitions and the number of enabled labels observed. The original
+`exploreStates` summary remains available. The `allocation` TLA+ fixture
+checks mutual exclusion and grant ownership, and the egress specification
+checks restoration from the abstract fault mode. `shortestCounterWitness`
+accepts only a bounded integer target and positive integer increments.
+
+## Engineering calculations
+
+`security.conductor_screen` and `security.supply_margins` are available through
+the pack calc and read hooks. The reads return structured missing-data reasons.
+The same operations are available as `screenConductorCandidates` and
+`evaluateSupplyMargins`. Their input schemas, units, provenance and worked
+fixtures are in `src/engineering.ts` and `__tests__/engineering.test.ts`.
+
+For conductor screening, supply an explicit length in metres and choose
+`one_way` or `loop`. Supply steady and total peak inrush currents, source
+voltage, both terminal-voltage minimums and any absolute drop limits. Supply
+a reviewed table with a source, assumptions, unique candidate identifiers,
+cross-sectional areas and resistance per kilometre. Each row reports its loop
+resistance, steady and peak terminal voltages, and signed margins. Selection
+uses the smallest area that passes both checks. Ampacity and installation
+suitability require separate review. All example resistance values are
+fictional arithmetic data.
+
+For the supply check, specify continuous and peak capacity, the quantities and
+three currents for each load, standby and active hours, reserve factor and
+usable battery charge. The model assumes coincident peaks. Its current margins
+are in amperes and its charge balance is in ampere-hours inside calc detail.
+A `security.supply` record can carry the inputs in `conductorScreen` or
+`supplyCheck` for lint review.
+
+## Coverage evaluated from a model
+
+`security.model_coverage` and `assessModelCoverage` use an explicitly named
+opening, level and source Y direction. Sample offsets are given in source
+millimetres, with Z measured above the level. Each declared observer resolves
+to a point-placed component. Each declared obstruction resolves to a component
+footprint with a supplied height. The computation uses the authored positions,
+level elevations and rotations. A logical opening can carry the same
+declaration in `modelScene`.
+
+Moving solids have local metric bounds. A pure `RigidPoseProvider` or a
+stored `poseSet` supplies translations in metres and unit quaternions in
+the output frame. Results include the minimum nominal and single-loss fractions
+across the evaluated poses. A finite domain covers the declared discrete poses.
+A sampled domain can establish failure at an evaluated pose and leaves the
+intervening motion unknown. Results describe only the supplied spatial samples.

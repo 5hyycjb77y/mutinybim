@@ -126,3 +126,102 @@ explicit in structured calc detail. The public checkout contains no canonical
   unverified. The two abstract fixture counts are independent results.
 - The focused tests and repository package typecheck ran in Linux. Any
   life-safety application requires licensed review.
+
+## Round 2 on Linux
+
+Round 2 began at the exact local and fork tip
+`14df7c9984e17e609ff04465cf90dbeda58979c3` on
+`dot/bim-pack-security`. The starting tree was clean. The changes below are
+local signed-off commits.
+
+| Ticket | Commit | Change |
+| --- | --- | --- |
+| SEC-07 | `b0bebad8fd4183b46f736257365c28b9a2757d69` | Authored envelope, geometry, graph faces and generated rectangle |
+| SEC-08 | `2e85f8f5782708d0f4d59815c535469fa5936f91` | Exploration coverage, mathematical witness, allocation and restoration |
+| SEC-09 | `188794a774226390364a10a984574c80962ed24f` | Eight opt-in lint rules, engineering margins, TR-1 reconciliation |
+| SEC-10 | `1add57a399d9fe429e2c8317efd25e04ab6c60f4` | Model geometry and aggregate coverage over rigid poses |
+| SEC-07 | `c2dfebbe02e1bc2f5b3b138c1f6792f9747a0b47` | Documented opening kinds, inferred heights, outward swing and wall stubs |
+| SEC-09 | `855d96b14130863b27561770581e32115ca7f19d` | Reused lint contexts observe replacement model snapshots |
+| SEC-10 | `989e2a2346d9d384bf0e15c3c03a8356874a4231` | Inconsistent opening/host position yields unknown |
+| SEC-07 | `49ffd06db40d781ef1d42d880ed649ef6dc9394c` | Pair-only leaf widths, collision-safe geometry IDs and 11 oracle inputs |
+
+### Ran
+
+From the repository root, the focused checks used these commands:
+
+```sh
+TLA_JAR=/tmp/mutinybim-tla2tools-1.7.4.jar npm test -- --runInBand packages/bim-pack-security packages/bim-pack-civil/__tests__/c5v-pack.test.ts packages/bim-kernel/__tests__/c5k-proof-pack-isolation.test.ts packages/bim-kernel/src/__tests__/import-layers.test.ts packages/bim-mcp/__tests__/core-tool-budget.test.ts
+npm run typecheck
+node_modules/.bin/eslint packages/bim-pack-security
+node eslint/plugins/mutinybim-oss-boundary-licenses.mjs
+npm run docs:check
+npm run proof-packs -- 14df7c9984e17e609ff04465cf90dbeda58979c3 HEAD
+node --import tsx packages/bim-pack-security/scripts/emit-studio.mjs
+sha256sum packages/bim-pack-security/__tests__/fixtures/studio.specimen.json
+git diff --check 14df7c9984e17e609ff04465cf90dbeda58979c3
+git diff --exit-code 14df7c9984e17e609ff04465cf90dbeda58979c3 -- packages/bim-kernel packages/bim-lint packages/bim-first-party
+git ls-files --others --exclude-standard -- packages/bim-kernel packages/bim-lint packages/bim-first-party
+git log --oneline 14df7c9984e17e609ff04465cf90dbeda58979c3..HEAD -- packages/bim-kernel packages/bim-lint packages/bim-first-party
+```
+
+75 tests passed in 17 suites, including native calc, lint, catalog, form,
+read, pack conformance and isolation entry points. TLC 2.19 enumerated the
+counter (3 distinct, 9 generated), egress (4 distinct, 14 generated) and
+allocation (5 distinct, 14 generated). Their labelled edge counts are 8,
+13 and 13. Each has one initial state. The named reference's 874 and 3,941
+counts remain unverified. Java used the existing TLA+ tools jar with SHA-256
+`936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.
+
+Before implementation the focused Jest files exposed geometry, state-limit,
+TLC, lint, circuit screening and pose-coverage failures. Subsequent red tests
+also reproduced stale rule-context results and inconsistent host positions.
+The protected-directory working diff, untracked-file list and per-commit
+history were empty. All Round 2 changed paths are in this package.
+
+The initial generated Studio checkpoint at `b0bebad` has SHA-256
+`b191cb8aa61cedd4651870a8a311dd88694e1e05351252ac2a58176e34971155`.
+After applying the supplied contract documentation, the same fictional
+rectangle emitted at `c2dfebb` is 1,310 bytes including the trailing LF,
+SHA-256 `3e3a834e5bc81ccef868a5fa4856deb0e79f3ca8ea8a62048fd0885c606c83e2`.
+The regression compares every byte with the generated fixture.
+
+The requester ran the original checkpoint through the independent consumer.
+It classified as authored and had one error. A single door included the
+pair-only `leafWidths` field. The corrected generator emits that field only
+on pairs. On Linux, the supplied standalone `building/contract.js` (SHA-256
+`55ae44a98388eeb9d22969f4c60e05ba08c60649bbefed231baaaefae6d7d66d`)
+again reproduced the original error. Its `validateBuilding` accepted all 11
+current generated cases with zero errors, and `classifyImported` returned
+`authored` on each. The byte-exact stored rectangle passed both calls as well.
+Cases covered a rectangle, window, slider, plain opening, symmetric pair,
+outward swing, unequal pair, split host, interior crossing, interior wall
+stub and a reflected input frame.
+
+The check executed the supplied validator alone in a restricted Node VM with
+synthetic JSON. To repeat against an independently supplied standalone
+validator, set `STUDIO_CONTRACT` to its absolute path on the verifying machine:
+
+```sh
+node --import tsx packages/bim-pack-security/scripts/emit-studio.mjs --cases > /tmp/mutiny-studio-cases.json
+node -e 'const fs = require("node:fs"), c = require(process.argv[1]); const cases = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); for (const [name, doc] of Object.entries(cases)) { const result = c.validateBuilding(doc), classification = c.classifyImported(doc); console.log(name, result, classification); if (!result.ok || classification !== "authored") process.exitCode = 1; }' "$STUDIO_CONTRACT" /tmp/mutiny-studio-cases.json
+```
+
+### Read
+
+The public catalog, form, calc, lint and geometry contracts at the fork base
+informed the implementation. The privately supplied interchange documentation
+clarified non-swinging kinds, handedness, and display-height defaults.
+The requester's reported 41 errors apply to the earlier Round 1 serializer.
+
+### Design limits
+
+- Licensed review is required for life-safety applications. The formal checks
+  apply to the stated observations and modeled states.
+- Conductor tables, load conditions and capacity data come from the caller.
+  The synthetic values test units and arithmetic. Screening orders the supplied
+  candidates by area and checks the stated voltage constraints.
+- A coverage pass covers the declared spatial samples and static or discrete
+  pose domain. For sampled motion, unexamined poses remain unknown. The read
+  returns aggregate minimum fractions and reasons.
+- The locally implemented interchange schema is a mirror. External validator
+  results are specific to the exact specimen that was tested.
