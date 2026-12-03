@@ -257,3 +257,18 @@ describe("objection: a damaged project table with a blank stage id still stops t
     expect(rating(damaged("occupancy"))).toStrictEqual([R.ratingNotChecked]);
   });
 });
+
+describe("objection: an operation that doesn't say how the door moves isn't called a non-swinging door", () => {
+  const withOp = (op: string) => {
+    const m = apply(set, base, [setValues(["D"], { "architecture.door_operation": op })]);
+    return onD(m).filter((f) => f.rule === R.exitNotChecked).map((f) => f.message);
+  };
+
+  it.each(["USERDEFINED", "NOTDEFINED", "SOMETHING_NEW"])("%s gets an unknown-operation reason", (op) => {
+    expect(withOp(op)).toStrictEqual([`D: exit door not checked; operation ${op} doesn't say how the door moves, so its swing can't be checked.`]);
+  });
+
+  it.each(["SLIDING_TO_LEFT", "DOUBLE_DOOR_FOLDING", "REVOLVING", "ROLLINGUP", "LIFTING_HORIZONTAL"])("%s is still a door that doesn't swing", (op) => {
+    expect(withOp(op)).toStrictEqual([`D: exit door not checked; operation ${op} isn't a swinging door, so its swing can't be checked.`]);
+  });
+});
