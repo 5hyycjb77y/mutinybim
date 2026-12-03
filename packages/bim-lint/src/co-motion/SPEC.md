@@ -1,6 +1,6 @@
 # co-motion/1: two movers on one clock, with a between-sample certificate
 
-Lane-local (branch `claude/choreo`, cut from r5-slim `10520bd`). Not exported from the package. Every number below is
+Lane-local (branch `claude/choreo-public`, cut from r5-slim `10520bd`). Not exported from the package. Every number below is
 labelled **read**, **ASSUMED** or **design**.
 
 ## What it checks
@@ -19,6 +19,32 @@ stay put. For every clock step `k = [t_k, t_{k+1}]` the engine answers one of:
 "Certified clear" means this kernel's own between-sample bound, door against truck (and head against truck), nothing
 more. It does **not** cover the door's own leaves against each other: the r4f/r5-slim receipts still flag the proxy's
 West and East fold leaves as possibly passing through each other between tested states (read).
+
+### What the guarantee is about (read this before quoting a margin)
+
+The certificate is about the **Float32-posed proxy geometry**: the convex pieces the kernel draws for the movers'
+declared definitions, posed with `Math.fround` exactly as the lint poses them. It is **not** a statement about ideal
+solids, and not about the physical door and truck.
+
+- **Rounding.** A stationary pose is charged no motion term, so an ideal gap a hair under `c` can round to `c` and pass
+  (second independent review: an ideal 149.99998 mm posed as 150 mm). At the ±131072 mm pose limit the rounding is
+  at most about 0.05 mm per moving body (same review): far below any margin quoted here, but not charged.
+- **The proxy.** Every size not read from a drawing is ASSUMED (`truck.ts`, the fourfold proxy). A certificate for an
+  envelope smaller than the real truck says nothing about the real truck.
+- **Tolerances are not in it.** Hold angle, leaf thickness, mirror placement and the truck's line are nominal. At the
+  77° hold the proxy's inward fold corner moves about 36 mm per degree, so a 0.05° hold error costs about 1.8 mm, and
+  a mirror 2 mm proud of its box costs 2 mm (same review, closed form). A margin in millimetres is a margin in the nominal
+  model, never a physical tolerance.
+- **A replay isn't an oracle.** A dense replay through `exactGapsAt` uses the same pieces and the same posing, so it
+  checks the bound, not the geometry.
+
+### The clock
+
+A clock is at least two times, every one finite, strictly increasing. `certifyTimeline` checks the whole clock before
+it judges any step and throws otherwise (a bad time after a failing step is still caught under
+`stopAtFirstFailure`); `certifyStep` throws unless `t0 < t1` with both finite. An empty or one-time clock used to come
+back `certified` without reading any geometry (second independent review; red test "rejects a zero-interval clock even when
+its only pose collides").
 
 ## The rule (design; the preflight's corrected rule, built exactly)
 
@@ -87,8 +113,45 @@ side and every door pose (its full swept bounds) and the head on the other, each
 truck moves on (`|Δxz|² + (Δy − t)²` with `Δy < 0`), so the least gap only grows. That plane is checked per run
 (the runner's `exitSeparation`), not assumed.
 
+**A departure result is incomplete without its `exitSeparation` receipt** (second independent review). Steps after the exit
+certify the door against the truck parked at its exit, not the truck driving on. Without the separating plane the
+extension fails: an obstacle farther out (a bollard, a second head) that the parked truck clears can be hit by the
+truck that keeps going. This library doesn't compute the plane; the runner does, refuses to write results when it
+fails, and records it in the run's meta. Never quote a departure result without it.
+
+## Inputs are snapshots (a precondition on reuse)
+
+Rest geometry is cached per `Mover` object, one-step sweeps by the driver's endpoints, posed pieces by the driver's
+value, and the search memoizes by choreography. None of those keys sees a change to a mover's definition or to its
+non-driving values, so **movers and scenes must be immutable snapshots**: after any edit, build a fresh `Mover`, scene
+and `SearchContext`; never change `def` or `values` in place. TypeScript's `readonly` doesn't stop a change through
+another alias (second independent review: change a non-driving height on the same values object and the old gap is reused).
+The runner builds every object fresh once per run.
+
+## Receipts
+
+Every `StepResult`, `TimelineResult` and search `Evaluation` carries `rule`:
+`{ id: "co-motion/1", mutant, boundScale, from, reviewed }`, where `from` says whether each came from an option, the
+environment or the default, and `ruleReceipt(options)` gives the same for a run's meta. **Only a result with
+`rule.reviewed` true (no mutant, bound scale 1) is a certificate**; anything else is a mutation control. An unknown
+mutant, an unreadable `reuse-bound`, or a bound scale that isn't a finite number above 0 throws: a silent fallback to
+the reviewed rule would report a mutant as surviving when it never ran. The runner also refuses to start with either
+variable set.
+
+A departure is quoted with three receipts: the rule, the `exitSeparation` plane, and the limiting step (its
+`marginMm`, pair and form, scalar or hull). The least sampled gap is not the certified margin: the margin subtracts the
+motion and rounding bounds and may be smaller.
+
 ## Mutation hooks (for the hostile check only)
 
 `CHOREO_MUTANT` (environment) selects a deliberately wrong rule so the suite can be shown to catch it:
 `samples-only`, `one-end`, `reuse-bound:<mm>`, `no-door-term`, `no-truck-term`, `strict-gt`, `no-breaks`.
-`CHOREO_BOUND_SCALE` multiplies every subtracted bound (0.99 is the 1 % shrink). Both default to the correct rule.
+`CHOREO_BOUND_SCALE` multiplies every subtracted bound (0.99 is the 1 % shrink). Both default to the correct rule, and
+every result records which rule it ran (Receipts).
+
+The 1 % shrink has two tests. "sensitivity: sits 0.5 % of its bound short" calibrates against the implementation's own
+bound on a fixture that is clear in fact (by about 40 mm), so it shows sensitivity, not a hidden collision (second
+independent review). "a 1% bound shrink can hide a physical mid-arc collision" is the witness: a tip on a 100 m radius
+swings 30° in one step past a post at 15°, both samples about 26 m clear and the tip through the post mid-arc. The
+kernel's door bound for the step is 26,180.2 mm, so the reviewed rule's margin is −227.4 mm (`unproven`); at 0.99 it is
++34.4 mm and the step certifies (ran, 3 Dec). Under `CHOREO_BOUND_SCALE=0.99` the suite goes red at that assertion.

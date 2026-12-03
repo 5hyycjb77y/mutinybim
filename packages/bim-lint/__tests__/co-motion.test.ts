@@ -381,7 +381,71 @@ describe("co-motion/1: the door and the truck on one clock", () => {
     });
   });
 
-  it("sits 0.5 % of its bound short, so a 1 % shrink of the bound would certify it", () => {
+  describe("clocks and receipts (second independent review)", () => {
+    it("RED: rejects a zero-interval clock even when its only pose collides", () => {
+      const m = need();
+      const door = boxMover("leaf", "x", [{ id: "leaf", name: "Leaf", min: [0, 0, 0], max: [100, 100, 100] }], { kind: "prismatic", along: "x", scale: 1 });
+      const truck = boxMover("truck", "slide", [{ id: "truck", name: "Truck", min: [50, 50, 0], max: [150, 150, 100] }], { kind: "prismatic", along: "y", scale: -1 });
+      const scene: CoMotion.CoMotionScene = { door, truck, fixed: [], clearanceMm: 150 };
+      expect(leastGap(scene, 0, 0)).toBeLessThan(0);
+      for (const times of [[], [0]]) {
+        expect(() => m.certifyTimeline(scene, times, m.still(0), m.still(0))).toThrow();
+      }
+    });
+
+    it("checks the whole clock before judging a step, and refuses a step that isn't an interval", () => {
+      const m = need();
+      const door = boxMover("leaf", "x", [{ id: "leaf", name: "Leaf", min: [0, 0, 0], max: [100, 100, 100] }], { kind: "prismatic", along: "x", scale: 1 });
+      const truck = boxMover("truck", "slide", [{ id: "truck", name: "Truck", min: [50, 50, 0], max: [150, 150, 100] }], { kind: "prismatic", along: "y", scale: -1 });
+      const scene: CoMotion.CoMotionScene = { door, truck, fixed: [], clearanceMm: 150 };
+      // The first step clashes, so stopping at it would never reach the bad times later in the clock.
+      for (const times of [[0, 0.1, NaN], [0, 0.1, Infinity], [0, 0.1, 0.1], [0, 0.1, 0.05]]) {
+        expect(() => m.certifyTimeline(scene, times, m.still(0), m.still(0), { stopAtFirstFailure: true })).toThrow();
+      }
+      for (const [t0, t1] of [[0, 0], [0.1, 0], [NaN, 0.1], [0, Infinity]] as const) {
+        expect(() => m.certifyStep(scene, 0, t0, t1, m.still(0), m.still(0))).toThrow(/t0 < t1/);
+      }
+    });
+
+    it("records the rule it judged by on every result, and refuses a mutation control it can't read", () => {
+      const m = need();
+      const door = boxMover("leaf", "x", [{ id: "leaf", name: "Leaf", min: [0, 0, 0], max: [100, 100, 100] }], { kind: "prismatic", along: "x", scale: 1 });
+      const truck = boxMover("truck", "slide", [{ id: "truck", name: "Truck", min: [5000, 0, 0], max: [5100, 100, 100] }], { kind: "prismatic", along: "y", scale: -1 });
+      const scene: CoMotion.CoMotionScene = { door, truck, fixed: [], clearanceMm: 150 };
+      const st = oneStep(0, 10, 0, 10);
+      const reviewed = { id: "co-motion/1", mutant: "", boundScale: 1, from: { mutant: "option", boundScale: "option" }, reviewed: true };
+      const r = m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck, { mutant: "", boundScale: 1 });
+      expect(r.status).toBe("certified");
+      expect(r.rule).toEqual(reviewed);
+      const tl = m.certifyTimeline(scene, [0, 0.05, 0.1], st.door, st.truck, { mutant: "", boundScale: 1 });
+      expect(tl.rule).toEqual(reviewed);
+      for (const step of tl.steps) expect(step.rule).toEqual(reviewed);
+      expect(m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck, { mutant: "one-end", boundScale: 1 }).rule.reviewed).toBe(false);
+      expect(m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck, { mutant: "", boundScale: 0.99 }).rule).toMatchObject({ boundScale: 0.99, reviewed: false });
+      for (const bad of [{ mutant: "one_end" }, { mutant: "reuse-bound:abc" }, { boundScale: 0 }, { boundScale: -1 }, { boundScale: NaN }]) {
+        expect(() => m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck, { mutant: "", boundScale: 1, ...bad })).toThrow();
+      }
+      // From the environment: the receipt says so, and an option still wins. Restores whatever the run set.
+      const saved = { mutant: process.env.CHOREO_MUTANT, scale: process.env.CHOREO_BOUND_SCALE };
+      try {
+        process.env.CHOREO_MUTANT = "one-end";
+        process.env.CHOREO_BOUND_SCALE = "0.99";
+        expect(m.ruleReceipt()).toEqual({ id: "co-motion/1", mutant: "one-end", boundScale: 0.99, from: { mutant: "env", boundScale: "env" }, reviewed: false });
+        expect(m.ruleReceipt({ mutant: "" })).toMatchObject({ mutant: "", from: { mutant: "option", boundScale: "env" }, reviewed: false });
+        process.env.CHOREO_BOUND_SCALE = "0.99x";
+        expect(() => m.ruleReceipt({ mutant: "" })).toThrow(/bound scale/);
+      } finally {
+        for (const [k, v] of [["CHOREO_MUTANT", saved.mutant], ["CHOREO_BOUND_SCALE", saved.scale]] as const) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    });
+  });
+
+  // A sensitivity check, not a collision witness: this fixture is clear in fact, so certifying it under a shrunken bound
+  // is not a false green. The arc test below is the collision witness (second independent review).
+  it("sensitivity: sits 0.5 % of its bound short, so a 1 % shrink of the bound would certify it", () => {
     const m = need();
     // A slider leaf moving 80 mm toward a box that slides 200 mm past it sideways: both movers charged.
     const door = boxMover("slider", "x", [{ id: "leaf", name: "Slider", min: [0, 0, 0], max: [1000, 50, 3000] }], { kind: "prismatic", along: "x", scale: 1 });
@@ -400,5 +464,29 @@ describe("co-motion/1: the door and the truck on one clock", () => {
     const r = m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck);
     expect(r.marginMm).toBeCloseTo(-0.005 * bound, 6);
     expect(r.status).not.toBe("certified");
+  });
+
+  // The second independent review's physical witness: a tip on a 100 m radius swings 30 degrees in one step past a post at
+  // 15 degrees. Both samples are clear by about 26 m and the tip passes through the post mid-arc, so a 1 % shrink of
+  // the bound certifies a real collision. Its middle assertion reads the mutation environment and turns red under
+  // CHOREO_BOUND_SCALE=0.99.
+  it("a 1% bound shrink can hide a physical mid-arc collision", () => {
+    const m = need();
+    const R = 100000;
+    const px = R * Math.cos(Math.PI / 12);
+    const py = R * Math.sin(Math.PI / 12);
+    const door = boxMover("arc", "fold_q", [{ id: "tip", name: "Tip", min: [R - 1, -1, 0], max: [R + 1, 1, 2] }], { kind: "revolute", at: [0, 0], scale: 30 });
+    const truck = boxMover("post", "slide", [{ id: "post", name: "Post", min: [px - 1, py - 1, 0], max: [px + 1, py + 1, 2] }], { kind: "prismatic", along: "y", scale: -1 });
+    const scene: CoMotion.CoMotionScene = { door, truck, fixed: [], clearanceMm: 150 };
+    const st = oneStep(0, 1, 0, 0, 1);
+    expect(2 * R * Math.sin(Math.PI / 24) - 2 * Math.SQRT2).toBeGreaterThan(26102);
+    expect(leastGap(scene, 0, 0)).toBeGreaterThanOrEqual(scene.clearanceMm);
+    expect(leastGap(scene, 1, 0)).toBeGreaterThanOrEqual(scene.clearanceMm);
+    expect(leastGap(scene, 0.5, 0)).toBeLessThan(0);
+    expect(m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck, { mutant: "", boundScale: 1 }).status).toBe("unproven");
+    // This assertion is intended to turn red under CHOREO_BOUND_SCALE=0.99.
+    expect(m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck, { mutant: "" }).status).not.toBe("certified");
+    // Confirm the intentional mutant can actually accept the collision.
+    expect(m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck, { mutant: "", boundScale: 0.99 }).status).toBe("certified");
   });
 });

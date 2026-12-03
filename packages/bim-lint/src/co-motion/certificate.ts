@@ -72,6 +72,23 @@ export interface StepResult {
   /** The largest door and truck bounds subtracted in this step (mm). */
   readonly boundMm: { readonly door: number; readonly truck: number };
   readonly pairs?: readonly PairReading[];
+  /** The rule this step was judged by. Only `rule.reviewed` results are certificates (SPEC "Receipts"). */
+  readonly rule: RuleReceipt;
+}
+
+/**
+ * The rule a result was judged by, kept on every result so a receipt can't be read without it. `reviewed` is true only
+ * for the reviewed rule: no mutant and a bound scale of 1. Anything else is a mutation control, never a certificate.
+ */
+export interface RuleReceipt {
+  readonly id: "co-motion/1";
+  /** "" is the reviewed rule. */
+  readonly mutant: string;
+  /** 1 is the reviewed rule. */
+  readonly boundScale: number;
+  /** Where each came from: an option, the environment, or the default. */
+  readonly from: { readonly mutant: "option" | "env" | "default"; readonly boundScale: "option" | "env" | "default" };
+  readonly reviewed: boolean;
 }
 
 export interface CertifyOptions {
@@ -91,14 +108,34 @@ interface Rule {
   readonly mutant: string;
   readonly scale: number;
   readonly reuse: number | null;
+  readonly receipt: RuleReceipt;
 }
 
+const MUTANTS = new Set(["", "samples-only", "one-end", "no-door-term", "no-truck-term", "strict-gt", "no-breaks"]);
+
+// A mutation control that silently fell back to the reviewed rule would report "survived" for a mutant that never ran,
+// so an unknown mutant or an unreadable scale is refused rather than ignored.
 function ruleOf(o?: CertifyOptions): Rule {
-  const mutant = o?.mutant ?? env("CHOREO_MUTANT") ?? "";
-  const scaleRaw = o?.boundScale ?? Number(env("CHOREO_BOUND_SCALE") ?? "1");
-  const scale = Number.isFinite(scaleRaw) && scaleRaw > 0 ? scaleRaw : 1;
+  const envMutant = env("CHOREO_MUTANT");
+  const envScale = env("CHOREO_BOUND_SCALE");
+  const mutant = o?.mutant ?? envMutant ?? "";
+  const scale = o?.boundScale ?? (envScale !== undefined ? Number(envScale) : 1);
+  if (!(Number.isFinite(scale) && scale > 0)) throw new Error(`bound scale must be a finite number above 0 (got ${o?.boundScale ?? envScale})`);
   const reuse = mutant.startsWith("reuse-bound:") ? Number(mutant.slice("reuse-bound:".length)) : null;
-  return { mutant, scale, reuse };
+  if (reuse !== null && !(Number.isFinite(reuse) && reuse >= 0)) throw new Error(`reuse-bound needs a finite bound in mm (got ${mutant})`);
+  if (reuse === null && !MUTANTS.has(mutant)) throw new Error(`unknown mutant "${mutant}"`);
+  const from = (opt: unknown, e: string | undefined) => (opt !== undefined ? "option" : e !== undefined ? "env" : "default") as "option" | "env" | "default";
+  const receipt: RuleReceipt = {
+    id: "co-motion/1", mutant, boundScale: scale,
+    from: { mutant: from(o?.mutant, envMutant), boundScale: from(o?.boundScale, envScale) },
+    reviewed: mutant === "" && scale === 1,
+  };
+  return { mutant, scale, reuse, receipt };
+}
+
+/** The rule `options` resolve to (options first, then the environment, then the reviewed rule). For a run's receipt. */
+export function ruleReceipt(options?: CertifyOptions): RuleReceipt {
+  return ruleOf(options).receipt;
 }
 
 // ------------------------------------------------------------------------------------------------- posing
@@ -276,13 +313,20 @@ function hullOf(k: readonly Convex[], k1: readonly Convex[]): Convex[] {
  * Certify one clock step. `profiles` are the two movers' profiles (door first), used for the break precondition.
  */
 export function certifyStep(scene: CoMotionScene, k: number, t0: number, t1: number, door: Profile, truck: Profile, options?: CertifyOptions): StepResult {
-  const rule = ruleOf(options);
+  // A step is an interval: two finite samples, the second later. A zero or reversed interval would make "both ends
+  // clear" mean one pose (found by the second independent review).
+  if (!(Number.isFinite(t0) && Number.isFinite(t1) && t0 < t1)) throw new Error(`a step needs finite times with t0 < t1 (got ${t0}, ${t1})`);
+  return judgeStep(scene, k, t0, t1, door, truck, ruleOf(options), options);
+}
+
+/** One step under a resolved rule; the times are already checked. */
+function judgeStep(scene: CoMotionScene, k: number, t0: number, t1: number, door: Profile, truck: Profile, rule: Rule, options?: CertifyOptions): StepResult {
   const c = scene.clearanceMm;
   const q0 = door.at(t0);
   const q1 = door.at(t1);
   const s0 = truck.at(t0);
   const s1 = truck.at(t1);
-  const base = { k, t0, t1, q0, q1, s0, s1 };
+  const base = { k, t0, t1, q0, q1, s0, s1, rule: rule.receipt };
 
   // Rest solids are drawn once, at the driving parameter's zero, and posed by the sweep's transforms. That holds only
   // when the driving parameter moves joints and draws nothing (found by the independent review).
@@ -405,21 +449,31 @@ export function certifyStep(scene: CoMotionScene, k: number, t0: number, t1: num
 
 export interface TimelineResult {
   readonly steps: readonly StepResult[];
+  /** Every step certified, under `rule`. A certificate only when `rule.reviewed` is true too. */
   readonly certified: boolean;
   readonly firstFailure?: StepResult;
   readonly counts: Readonly<Record<StepStatus, number>>;
+  readonly rule: RuleReceipt;
 }
 
-/** Certify every step of one clock. Door and truck are posed at the same instants: the clock's. */
+/**
+ * Certify every step of one clock. Door and truck are posed at the same instants: the clock's. The clock is checked
+ * whole before any step is judged: at least two times, every one finite, strictly increasing. An empty or one-time
+ * clock has no step, and certifying it would read no geometry (found by the second independent review).
+ */
 export function certifyTimeline(scene: CoMotionScene, times: readonly number[], door: Profile, truck: Profile, options?: CertifyOptions): TimelineResult {
+  if (times.length < 2) throw new Error(`a clock needs at least two times (got ${times.length}); with fewer there is no step to certify`);
+  for (let k = 0; k < times.length; k++) {
+    if (!Number.isFinite(times[k])) throw new Error(`clock time ${k} is not finite (${times[k]})`);
+    if (k > 0 && !(times[k]! > times[k - 1]!)) throw new Error(`clock times must increase (${times[k - 1]} then ${times[k]})`);
+  }
+  // Resolve the rule once, so every step and the receipt read the same one.
+  const rule = ruleOf(options);
   const steps: StepResult[] = [];
   const counts: Record<StepStatus, number> = { certified: 0, unproven: 0, "sampled-clash": 0, "sampled-only": 0 };
   let firstFailure: StepResult | undefined;
   for (let k = 0; k + 1 < times.length; k++) {
-    const t0 = times[k]!;
-    const t1 = times[k + 1]!;
-    if (!(t1 > t0)) throw new Error(`clock times must increase (${t0} then ${t1})`);
-    const r = certifyStep(scene, k, t0, t1, door, truck, options);
+    const r = judgeStep(scene, k, times[k]!, times[k + 1]!, door, truck, rule, options);
     steps.push(r);
     counts[r.status]++;
     if (r.status !== "certified" && !firstFailure) {
@@ -427,7 +481,7 @@ export function certifyTimeline(scene: CoMotionScene, times: readonly number[], 
       if (options?.stopAtFirstFailure) break;
     }
   }
-  return { steps, certified: !firstFailure, ...(firstFailure ? { firstFailure } : {}), counts };
+  return { steps, certified: !firstFailure, ...(firstFailure ? { firstFailure } : {}), counts, rule: rule.receipt };
 }
 
 /** Exact gaps (negative: overlap) of every pair at one instant, posed by the kernel at the given parameter values. For resampling. */

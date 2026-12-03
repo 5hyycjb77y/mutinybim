@@ -5,7 +5,7 @@
  * must agree (IDEA-233: a small option set is checked by enumeration).
  */
 import { buildClock, doorProfile, truckProfile, type Profile } from "./profile";
-import { certifyTimeline, type CertifyOptions, type CoMotionScene, type StepResult } from "./certificate";
+import { certifyTimeline, type CertifyOptions, type CoMotionScene, type RuleReceipt, type StepResult } from "./certificate";
 
 export interface Choreography {
   readonly strokeS: number;
@@ -89,6 +89,8 @@ export interface Evaluation {
   readonly truckExitAt: number;
   readonly doorClosedAt: number;
   readonly steps: number;
+  /** The rule the timeline was judged by; a certificate only when `rule.reviewed`. */
+  readonly rule: RuleReceipt;
 }
 
 export interface SearchContext {
@@ -115,7 +117,7 @@ export function evaluate(ctx: SearchContext, c: Choreography): Evaluation {
   ctx.evaluations++;
   const out: Evaluation = {
     choreo: c, certified: r.certified, ...(r.firstFailure ? { failure: r.firstFailure } : {}),
-    areaTimeM2s: areaTime(tl.door, ctx.staging.areaM2), delayS: c.tGo, truckExitAt: tl.truckExitAt, doorClosedAt: tl.doorClosedAt, steps: r.steps.length,
+    areaTimeM2s: areaTime(tl.door, ctx.staging.areaM2), delayS: c.tGo, truckExitAt: tl.truckExitAt, doorClosedAt: tl.doorClosedAt, steps: r.steps.length, rule: r.rule,
   };
   ctx.memo.set(key, out);
   return out;
