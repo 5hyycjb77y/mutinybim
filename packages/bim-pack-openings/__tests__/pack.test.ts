@@ -23,9 +23,9 @@ describe("openings pack manifest", () => {
     expect(set.has("openings")).toBe(true);
   });
 
-  it("owns exactly eleven rule ids (eight from slice 1, three exit rules from OP-7), all in its own namespace", () => {
-    expect(ALL_RULE_IDS).toHaveLength(11);
-    expect(new Set(ALL_RULE_IDS).size).toBe(11);
+  it("owns exactly twelve rule ids (eight from slice 1, three exit rules from OP-7, one egress rule from OP-6), all in its own namespace", () => {
+    expect(ALL_RULE_IDS).toHaveLength(12);
+    expect(new Set(ALL_RULE_IDS).size).toBe(12);
     for (const id of ALL_RULE_IDS) expect(id.startsWith("openings.")).toBe(true);
     expect(RULE_IDS.doorRatingMismatch).toBe("openings.door_rating_mismatch");
   });

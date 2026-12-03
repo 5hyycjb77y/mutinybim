@@ -58,6 +58,16 @@ saved in the model, using the row for the door's occupant count.
   number, no table, more than one table, no row, a table problem, no egress direction, a door that doesn't swing, or
   a pair whose leaves swing opposite ways.
 
+An exit door's hardware set can also record an electrified lock. `electrifiedLock` is `none`, `fail_safe` (unlocked
+without power) or `fail_secure` (locked without power). `egressSide` says whether that lock leaves the side people
+leave from `free`, or keeps it `held_when_locked`. A set with an electrified lock needs `egressSide`. The check tries
+the lock in each of its four states: power on or off, secured or released.
+
+- `openings.egress_blocked` (error): flags an exit door whose electrified lock holds the egress side, and names the
+  states in which people can't get out in one motion. A fail-secure lock blocks egress while secured and whenever
+  power is lost; a fail-safe lock blocks it while powered and secured. The add-on doesn't model release paths, so a
+  fail-safe lock that holds the egress side is flagged even where a release would free it.
+
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.
 

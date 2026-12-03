@@ -15,7 +15,7 @@ const SET = "HW-101";
 
 const GOOD_SET = { closingDevice: "closer", latching: "positive_latch", holdOpen: "none", pairHardware: "none", handed: "RH" };
 
-const saveSet = (fields: Partial<typeof GOOD_SET>) => ({
+const saveSet = (fields: Partial<Record<keyof typeof GOOD_SET | "electrifiedLock" | "egressSide", string>>) => ({
   type: "save_catalog_entry",
   entry: { type: "openings.hardware_set", id: SET, name: "Closer, latch, right hand", ...GOOD_SET, ...fields },
   replaces: SET,
@@ -92,6 +92,7 @@ export const MISTAKES: readonly Mistake[] = [
   { what: "People leave the other way, so the door now swings against egress", rule: "openings.exit_swing_direction", change: [setDoor({ "openings.egress_direction": "OUTWARD" })] },
   { what: "The room grows to 150 people, too many for a single 900 mm leaf", rule: "openings.exit_clear_width", change: [setDoor({ "openings.occupant_load": 150 })] },
   { what: "Nobody says which way people leave", rule: "openings.exit_not_checked", change: [setDoor({ "openings.egress_direction": null })] },
+  { what: "A fail-secure electrified lock goes on that holds the side people leave from", rule: "openings.egress_blocked", change: [saveSet({ electrifiedLock: "fail_secure", egressSide: "held_when_locked" })] },
 ];
 
 export interface Step {

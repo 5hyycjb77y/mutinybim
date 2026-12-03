@@ -10,6 +10,7 @@ import { PACK_ID, PACK_VERSION } from "./ids";
 import { OPENINGS_PARAMETER_SET } from "./parameters";
 import { RATING_TABLE_ROWS } from "./rating-table";
 import { CLOSING_RULES } from "./rules/closing";
+import { EGRESS_RULES } from "./rules/egress";
 import { EXIT_RULES } from "./rules/exit";
 import { HARDWARE_RULES } from "./rules/hardware";
 import { RATING_RULES } from "./rules/rating";
@@ -20,7 +21,7 @@ export const OPENINGS_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CATALOG_ENTRY_POINT, [HARDWARE_SET_ROW, ...RATING_TABLE_ROWS, EXIT_TABLE_ROW]),
   contribute(LIBRARY_ROWS_POINT, [DOOR_SCHEDULE]),
   contribute(FORM_SCHEDULE_POINT, [HARDWARE_SET_FORM]),
-  contribute(LINT_RULE_POINT, [...RATING_RULES, ...CLOSING_RULES, ...HARDWARE_RULES, ...EXIT_RULES]),
+  contribute(LINT_RULE_POINT, [...RATING_RULES, ...CLOSING_RULES, ...HARDWARE_RULES, ...EXIT_RULES, ...EGRESS_RULES]),
 ];
 
 export const OPENINGS_PACK: Pack = definePack(

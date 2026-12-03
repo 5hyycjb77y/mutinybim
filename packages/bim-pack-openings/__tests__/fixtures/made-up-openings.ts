@@ -1,7 +1,7 @@
 /**
  * The gate fixture: a made-up facility on one level. One wall and one hardware set per door (set id
- * HW-<door suffix>), so each change touches one door. Six clean doors raise nothing; eight miswired doors raise
- * exactly one openings finding each, one per rule. Every value is written out. Ratings use the test-only table;
+ * HW-<door suffix>), so each change touches one door. Clean doors raise nothing; each miswired door raises
+ * exactly one openings finding, one door per rule. Every value is written out. Ratings use the test-only table;
  * exit doors (a supplied occupant load) use the test-only exit table.
  */
 import type { PackSet } from "@permitzip/bim-pack";
@@ -71,6 +71,21 @@ export const GATE_DOORS: readonly GateDoor[] = [
     ],
   },
   { id: "D-F11", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.exitNotChecked, exit: { load: 60, egress: null }, fix: [setValues(["D-F11"], { "openings.egress_direction": "INWARD" })] },
+
+  // OP-6 exit doors with an electrified lock: D-C8's fails safe and leaves egress free; D-F12's fails secure and holds it.
+  { id: "D-C8", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: { ...STD, electrifiedLock: "fail_safe", egressSide: "free" }, expect: null, exit: { load: 60, egress: "INWARD" } },
+  {
+    id: "D-F12",
+    wallHours: null,
+    rating: null,
+    operation: "SINGLE_SWING_LEFT",
+    handing: "LH",
+    pair: false,
+    set: { ...STD, electrifiedLock: "fail_secure", egressSide: "held_when_locked" },
+    expect: RULE_IDS.egressBlocked,
+    exit: { load: 60, egress: "INWARD" },
+    fix: [saveSet("HW-F12", { ...STD, electrifiedLock: "fail_secure", egressSide: "free" }, "HW-F12")],
+  },
 ];
 
 export const wallOf = (doorId: string) => doorId.replace(/^D-/, "W-");

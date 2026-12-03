@@ -51,6 +51,7 @@ export const RULE_IDS = {
   exitSwingDirection: "openings.exit_swing_direction",
   exitClearWidth: "openings.exit_clear_width",
   exitNotChecked: "openings.exit_not_checked",
+  egressBlocked: "openings.egress_blocked",
 } as const;
 
 export type OpeningsRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];

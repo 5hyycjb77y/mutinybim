@@ -33,6 +33,7 @@ Each one starts again from the door wired right.
 | 9 | People leave the other way, so the door swings against egress | exit door swings against egress (error) |
 | 10 | The room grows to 150 people, too many for one 900 mm leaf | exit door too narrow (error) |
 | 11 | Nobody says which way people leave | exit door not checked, with the reason (info) |
+| 12 | A fail-secure electrified lock goes on that holds the side people leave from | exit door's lock blocks egress (error) |
 
 ## Run it
 

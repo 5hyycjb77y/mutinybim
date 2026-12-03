@@ -1,0 +1,41 @@
+/**
+ * OP-6: egress on an electrified opening. A hardware set can say that its lock is electrified, how it fails when
+ * power is lost, and whether it holds the side people leave from. The check walks every state of that one lock
+ * (power on or off, lock secured or released) and finds the states in which people can't get out in one motion.
+ * No device is named. Release paths that would free a held egress side need roles this add-on doesn't model yet.
+ */
+import type { HardwareSetEntry } from "./hardware-sets";
+
+export interface LockState {
+  readonly power: "on" | "off";
+  readonly command: "secured" | "released";
+}
+
+/** Every state of one electrified lock. */
+export const LOCK_STATES: readonly LockState[] = [
+  { power: "on", command: "released" },
+  { power: "on", command: "secured" },
+  { power: "off", command: "released" },
+  { power: "off", command: "secured" },
+];
+
+type LockFields = Pick<HardwareSetEntry, "electrifiedLock" | "egressSide">;
+type Lock = NonNullable<HardwareSetEntry["electrifiedLock"]>;
+
+/** Powered, the lock does what it's told; unpowered, it fails safe (unlocked) or secure (locked). */
+export function isLocked(lock: Lock, s: LockState): boolean {
+  if (lock === "none") return false;
+  return s.power === "on" ? s.command === "secured" : lock === "fail_secure";
+}
+
+/** The states in which the set's lock holds the egress side; empty when people can always leave in one motion. */
+export function blockedStates(entry: LockFields): readonly LockState[] {
+  const lock = entry.electrifiedLock ?? "none";
+  if (lock === "none" || entry.egressSide !== "held_when_locked") return [];
+  return LOCK_STATES.filter((s) => isLocked(lock, s));
+}
+
+/** When egress is blocked, in words. Any lock that holds the egress side blocks it while powered and secured. */
+export function whenBlocked(states: readonly LockState[]): string {
+  return states.some((s) => s.power === "off") ? "while it's secured or whenever power is lost" : "while it's powered and secured";
+}
