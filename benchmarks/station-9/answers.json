@@ -231,10 +231,10 @@
     {
       "id": "heavy.chain-rebuild",
       "tier": "heavy",
-      "title": "Rebuild Station 9 from its chain steps, run each step twice, compare the model sha",
+      "title": "Rebuild Station 9 from its public chain steps, run each step twice, compare with the public export",
       "basis": "ran",
       "status": "runnable",
-      "note": "8 of the 30 steps are public so far (1,779 elements). Ran on the Mac at 43d4e911, 3 Dec: matches expected.json, second pass 0 edits, about 1 s; against the public export 966 elements identical, 812 differ only in fields later steps write, 1 removed later, 0 unexplained. The full 30-step chain ran on a Colab CPU on 2 Dec (about 120 s); its other steps are being ported.",
+      "note": "27 of the 30 steps are public (3 left out: security, Division 08 rulings, door rating review). Ran on the Mac at 43d4e911, 3 Dec: 6,417 elements, kind for kind the export; second pass 0 edits; against the export 6,119 identical, 270 differ only in reference form, 28 only in the left-out rating review fields, 0 unexplained; about 25 s.",
       "path": "heavy/chain/"
     },
     {

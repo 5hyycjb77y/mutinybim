@@ -11,19 +11,23 @@ It writes `chain-model.json` and `chain-steps.json` to the output folder. Exit c
 
 ## What runs today
 
-**8 of the chain's 30 steps** (`steps/01` to `steps/08`): levels, walls, stairs, spaces and openings; structure (piles, grade beams, slabs, framing); electrical; the mechanical stage B start; civil; sprinklers; plumbing. 1,779 elements in all. The other 22 steps are being ported; some will stay out of the public form.
+**27 of the chain's 30 steps**, from the levels and walls to the bay doors: 6,417 elements, the public export's count, kind for kind. A full rebuild takes about 25 s on a laptop.
 
 | Check | Proves | Expected | Label |
 |---|---|---|---|
-| elements | The steps build what they built for candidate 44 | 1,779 | ran (Mac, 3 Dec 2026, `43d4e911`) |
-| kinds | Same mix, kind by kind | as in `expected.json` | ran |
+| elements | The steps build the model | 6,417 | ran (Mac, 3 Dec 2026, `43d4e911`) |
+| kinds | Same mix, kind by kind, as the export | as in `expected.json` | ran |
 | second pass | Each step is idempotent on its own output | 0 edits, 0 refused | ran |
-| matches export | Every element built equals the one in `../../model/`, or differs only in fields a later step writes (`expected.json` `laterWrites`, from the candidate 44 build log), or is removed by a later step | 966 identical, 812 later-step fields only, 1 removed, 0 unexplained | ran |
-| model sha256 | The rebuild is deterministic, byte for byte | `f9b3522f…` | ran |
+| matches export | Every element built is in `../../model/` and every exported element is built; each one is identical, or differs only in the form of an internal reference, or only in fields a left-out step writes | 6,119 identical, 270 reference form, 28 left-out fields, 0 not built, 0 unexplained | ran |
+| model sha256 | The rebuild is deterministic, byte for byte | `3bef17f6…` | ran |
 
-The ported steps differ from the generated originals only in their header line, internal file references and first names, the same strings the export's sanitizer replaces. Their output equals the originals' output after that sanitizer, element for element. The originals give the same model on this commit and on `1012e9c`, the engine candidate 44 was built on.
+**The three steps left out of the public form**, with the reason, are listed in `expected.json` (`leftOut`): the door hardware and security step and the Division 08 rulings (out of the public data), and the door fire-rating review, which mixes ratings with Division 08 work. Of the three, only the rating review leaves a trace in the export: its rating fields on 28 openings (`leftOutWrites`).
 
-Once every public step runs, `matches export` tightens to "identical" for every element, apart from the fields of steps that stay out of the public form.
+**How the steps were made public.** The ported steps differ from the generated originals in their header line, internal file names (a sheet-cell fragment such as `#A101-r02c01` is kept, so references compose and compare as before), first names, and the data the export also drops: 13 planned parts of two coordination-only device types, those two types and one quantity question, and the Division 08 value keys.
+
+**Reference form.** The export replaced a file name and its fragment together; the steps keep the fragment, and a step that builds a reference at run time keeps whatever it appends. The export also kept one `.js` file name its sanitizer missed. The check compares references with fragments removed, and counts those elements separately (270).
+
+**Long notes.** A text value holds at most 400 characters, so a step runs a long note on into `station9_note_2` to `_4`. The step splits the scrubbed text; the export scrubbed the split text, so the split point can move. The check compares the joined note.
 
 **Runner note.** Each step is loaded as ESM with its kit import pointed at the runner's own copy of `@permitzip/bim-script`. Importing a step's `.ts` file directly gives it a second (CommonJS) copy of the kit, which can't see the running script: level names then stop resolving (`Element Second floor does not exist` in step 5).
 

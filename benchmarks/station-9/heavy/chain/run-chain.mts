@@ -88,55 +88,67 @@ const got = {
   sha256: createHash("sha256").update(text).digest("hex"),
 };
 
-// Every element the steps built must match the public export: identical, or different only in fields that later
-// steps of the chain write (expected.laterWrites), or removed by a later step (expected.removedLater).
-const tally = { identical: 0, laterWritesOnly: 0, removedLater: 0, unexplained: 0 };
+// Every element the steps built must match the public export, and every exported element must be built. An element
+// is identical; or differs only in the form of an internal reference (see refForm); or differs only in fields that
+// steps left out of the public chain write (expected.leftOutWrites); anything else is unexplained.
+const tally = { identical: 0, refFormOnly: 0, leftOutOnly: 0, notBuilt: 0, unexplained: 0 };
 const unexplained: string[] = [];
 try {
   const { gunzipSync } = await import("node:zlib");
   const pub = JSON.parse(gunzipSync(readFileSync(join(HERE, "..", "..", "model", "station9-c44-public.json.gz"))).toString("utf8"));
-  const later = new Set(Object.keys(expected.removedLater ?? {}));
-  const allowed: Record<string, Record<string, string>> = expected.laterWrites?.byKind ?? {};
-  // The export is written with sorted keys, so compare values whatever their key order.
-  const canon = (v: unknown): unknown =>
-    Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, canon(x)])) : v;
-  const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-  for (const [id, el] of Object.entries(model.elements) as [string, any][]) {
-    const ex = pub.elements[id];
-    if (!ex) {
-      if (later.has(id)) tally.removedLater++;
-      else { tally.unexplained++; unexplained.push(`${id}: not in the export`); }
-      continue;
-    }
+  const allowed: Record<string, Record<string, string>> = expected.leftOutWrites?.byKind ?? {};
+  // refForm: a step that builds a reference at run time keeps the part it appends ("[internal ref]#A101-r02c01"),
+  // where the export replaced file and fragment together; and the export kept one ".js" file name its sanitizer
+  // missed, which the port replaces. Both compare as "[internal ref]".
+  const refForm = (s: string) => s.replace(/[\w.\-/#]*[\w-]+\.js\b/g, "[internal ref]").replace(/#\[internal ref\]/g, "").replace(/\[internal ref\][#\w/\-.,]*/g, "[internal ref]");
+  const canon = (v: unknown, norm: boolean): unknown =>
+    typeof v === "string" ? (norm ? refForm(v) : v)
+    : Array.isArray(v) ? v.map((x) => canon(x, norm))
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, canon(x, norm)])) : v;
+  // A text value holds at most 400 characters, so a step runs a long note on into station9_note_2 to _4. The step
+  // splits the scrubbed text, the export scrubbed the split text: the split point can move. Compare the joined note.
+  const NOTE = ["station9_note", "station9_note_2", "station9_note_3", "station9_note_4"];
+  const differing = (el: any, ex: any, norm: boolean) => {
+    const same = (a: unknown, b: unknown) => JSON.stringify(canon(a, norm)) === JSON.stringify(canon(b, norm));
+    const joined = (v: any) => NOTE.map((k) => v?.[k] ?? "").join("");
+    const notesAgree = same(joined(el.values), joined(ex.values));
     const fields: string[] = [];
     for (const f of new Set([...Object.keys(el), ...Object.keys(ex)])) {
       if (f === "values") {
         for (const v of new Set([...Object.keys(el.values ?? {}), ...Object.keys(ex.values ?? {})]))
-          if (!same(el.values?.[v], ex.values?.[v])) fields.push(`values.${v}`);
+          if (!(notesAgree && NOTE.includes(v)) && !same(el.values?.[v], ex.values?.[v])) fields.push(`values.${v}`);
       } else if (!same(el[f], ex[f])) fields.push(f);
     }
-    if (!fields.length) { tally.identical++; continue; }
-    const bad = fields.filter((f) => !allowed[el.kind]?.[f]);
+    return fields;
+  };
+  for (const [id, el] of Object.entries(model.elements) as [string, any][]) {
+    const ex = pub.elements[id];
+    if (!ex) { tally.unexplained++; unexplained.push(`${id}: not in the export`); continue; }
+    if (!differing(el, ex, false).length) { tally.identical++; continue; }
+    const left = differing(el, ex, true);
+    if (!left.length) { tally.refFormOnly++; continue; }
+    const bad = left.filter((f) => !allowed[el.kind]?.[f]);
     if (bad.length) { tally.unexplained++; unexplained.push(`${id} (${el.kind}): ${bad.join(", ")}`); }
-    else tally.laterWritesOnly++;
+    else tally.leftOutOnly++;
   }
+  for (const id of Object.keys(pub.elements)) if (!model.elements[id]) { tally.notBuilt++; unexplained.push(`${id}: in the export, not built`); }
 } catch (e) {
   console.error(`SETUP ERROR: cannot read the public export: ${(e as Error).message}`);
   process.exit(3);
 }
-const exportDetail = `${tally.identical} identical, ${tally.laterWritesOnly} differ only in later steps' fields, ${tally.removedLater} removed later, ${tally.unexplained} unexplained`;
+const exportDetail = `${tally.identical} identical, ${tally.refFormOnly} reference form only, ${tally.leftOutOnly} left-out steps' fields only, ${tally.notBuilt} not built, ${tally.unexplained} unexplained`;
 
 const want = given.length ? null : expected;
-const same3 = (got: typeof tally, w: any) => !w || (got.identical === w.identical && got.laterWritesOnly === w.laterWritesOnly && got.removedLater === w.removedLater);
+const same3 = (got: typeof tally, w: any) => !w || (["identical", "refFormOnly", "leftOutOnly", "notBuilt"] as const).every((k) => got[k] === w[k]);
 const rows: [string, boolean, string][] = want
   ? [
       ["elements", got.elements === want.elements, `${got.elements} (expected ${want.elements})`],
       ["kinds", JSON.stringify(got.kinds) === JSON.stringify(want.kinds), JSON.stringify(got.kinds)],
       ["second pass", got.pass2Edits === 0 && got.pass2Refused === 0, `${got.pass2Edits} edits, ${got.pass2Refused} refused`],
-      ["matches export", tally.unexplained === 0 && same3(tally, want.matchesExport), exportDetail],
+      ["matches export", tally.unexplained === 0 && tally.notBuilt === 0 && same3(tally, want.matchesExport), exportDetail],
       ["model sha256", got.sha256 === want.sha256, `${got.sha256.slice(0, 16)} (expected ${String(want.sha256).slice(0, 16)})`],
     ]
-  : [["matches export", tally.unexplained === 0, exportDetail]];
+  : [["matches export", tally.unexplained === 0 && tally.notBuilt === 0, exportDetail]];
 console.log(`\nStation 9 heavy tier, chain rebuild (${steps.length} steps, ${Math.round(performance.now() - t0)} ms)\n`);
 for (const [name, ok, detail] of rows) console.log(`  ${ok ? "PASS" : "FAIL"}  ${name.padEnd(18)} ${detail}`);
 console.log("");
