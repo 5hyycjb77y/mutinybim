@@ -198,3 +198,24 @@ describe("medium: the hardware-set form checks the stored record as a whole", ()
     expect([ok("ELECTRIFIED"), ok("EGRESS SIDE"), ok("CLOSING")]).toStrictEqual(["fail_secure", "held_when_locked", "closer"]);
   });
 });
+
+describe("medium: a long stored mark never pushes a finding's outcome out of the message", () => {
+  const LONG = "Q".repeat(160);
+  const longMark = (m: ModelState, id: string) => withElement(m, { ...m.elements[id]!, mark: LONG } as BimElement);
+
+  it("door names in messages are cut to the 40 characters a command allows", () => {
+    const messages = runPackLint(longMark(base, "D"), set).filter((f) => f.elementIds.includes("D")).map((f) => f.message);
+    expect(messages.length).toBeGreaterThan(0);
+    for (const m of messages) {
+      expect(m.length).toBeLessThanOrEqual(160);
+      expect(m.startsWith(`${"Q".repeat(39)}…: `)).toBe(true);
+    }
+  });
+
+  it("a 40-character mark from a command is shown whole", () => {
+    const forty = "M".repeat(40);
+    const m = withElement(base, { ...base.elements.D!, mark: forty } as BimElement);
+    const messages = runPackLint(m, set).filter((f) => f.elementIds.includes("D")).map((f) => f.message);
+    expect(messages.every((x) => x.startsWith(`${forty}: `))).toBe(true);
+  });
+});
