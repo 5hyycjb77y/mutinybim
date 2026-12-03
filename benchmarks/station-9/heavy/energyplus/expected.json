@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "job": "station-9 heavy tier: five bay doors through the thermal compiler and EnergyPlus 26.1 sizing",
+  "designDays": "The compiler's defaults: winter 99.6 % heating at -10 C dry bulb, summer 0.4 % cooling. Not Winnipeg's design climate; the model authors none of its own.",
+  "baseline": "upstream main 43d4e911, compiled from the public export (ran on a Mac, 3 Dec 2026). The EnergyPlus values ran on a Colab L4 at df52e3e on 3 Dec 2026, from a compile with the same counts and warnings.",
+  "gapClosed": "the same with the collinear-join fix (fork branch fix/collinear-wall-joins): compile ran on a Mac at 72746e22, EnergyPlus ran on the Colab L4 at df52e3e plus the fix.",
+  "checks": [
+    {
+      "id": "compile.validator",
+      "title": "The compiled epJSON passes MutinyBIM's own validator",
+      "expect": true
+    },
+    {
+      "id": "compile.zones",
+      "title": "One thermal zone per model space",
+      "expect": 55
+    },
+    {
+      "id": "compile.counts",
+      "title": "Surfaces, fenestration and doors in the epJSON",
+      "expect": { "surfaces": 364, "fenestration": 88, "doors": 46 },
+      "gapClosed": { "surfaces": 414, "fenestration": 133, "doors": 78 }
+    },
+    {
+      "id": "compile.bay-doors",
+      "title": "All five bay doors (D1117-A to E) reach the epJSON",
+      "target": 5,
+      "expect": 1,
+      "knownGap": "Doors on collinear drawn walls drop at the analytical boundary; see ../../answers.json, bay.doors-in-envelope."
+    },
+    {
+      "id": "eplus.version",
+      "title": "The EnergyPlus that ran is the pinned build",
+      "expect": "EnergyPlus, Version 26.1.0-6f2e40d102"
+    },
+    {
+      "id": "eplus.completed",
+      "title": "EnergyPlus completes the sizing run",
+      "expect": "Completed Successfully"
+    },
+    {
+      "id": "eplus.severe",
+      "title": "Severe errors at or below the recorded count",
+      "max": 1,
+      "note": "The one recorded severe is a degenerate 3-vertex wall in room 107 (two vertices 10 mm apart). EnergyPlus drops it and still sizes every zone. A sliver filter in the compiler would take this to 0."
+    },
+    {
+      "id": "eplus.zones-sized",
+      "title": "Every zone gets a heating and a cooling sizing row",
+      "expect": 110
+    },
+    {
+      "id": "eplus.bay-heating-load",
+      "title": "Apparatus bay design heating load (Calc Des Load, W)",
+      "expect": 5949.34323,
+      "gapClosed": 9029.34495,
+      "relTol": 0.01,
+      "note": "With four of five bay doors missing, the bay is under-sized by about a third on main."
+    }
+  ],
+  "admittedContext": {
+    "label": "admitted (project owner, 3 Dec 2026): 8 Colab EnergyPlus runs of the Station 9 P6 bay study",
+    "applies": "They show the same pinned build, EnergyPlus 26.1.0-6f2e40d102, completing 8 of 8 runs with 0 severe errors on Colab. The study builds its own single-zone bay model, not a compile of this export, so none of its energy numbers are compared here."
+  }
+}

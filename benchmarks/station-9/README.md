@@ -57,12 +57,12 @@ The ERV leaving-air check is wired in the runner but switched off until `answers
 
 ### Heavy tier (nightly or by label; not run by `run.mts`)
 
+Each heavy job has its own folder, runner and `expected.json`.
+
 | Check | What it does | Status |
 |---|---|---|
-| `heavy.chain-rebuild` | Rebuilds candidate 44 from its 30-step script chain and compares the model checksum | design here. It ran on a Colab CPU (about 120 s, 2 Dec 2026), but the chain scripts aren't in this folder yet |
-| `heavy.five-door-energyplus` | Compiles the envelope to epJSON, counts the bay doors in it, and runs EnergyPlus 26.1 `-D` | design here. It ran on a Colab L4 at `df52e3e` (3 Dec 2026): 1 of 5 doors in the epJSON on main, 5 of 5 with the fix; EnergyPlus completes on both with one severe error (a 10 mm sliver wall in room 107) |
-
-Sketch for the EnergyPlus job: install the pinned EnergyPlus 26.1.0 Linux release and check its sha256; compile with `compileModelToEpJson` from `@permitzip/bim-pack-thermal` and run its validator; then `energyplus -D -r` on the epJSON; pass if it completes, the five bay doors are in the epJSON, and the severe count is at or below the recorded one.
+| `heavy.chain-rebuild` ([`heavy/chain/`](heavy/chain/)) | Rebuilds the model from its script chain, runs each step a second time, and compares the model checksum | runnable. 2 of the 30 steps are public so far (267 elements); ran on the Mac at `43d4e911`, 3 Dec 2026, in 3 s. The full chain ran on a Colab CPU (about 120 s, 2 Dec 2026); the other steps are being ported |
+| `heavy.five-door-energyplus` ([`heavy/energyplus/`](heavy/energyplus/)) | Compiles the export to epJSON, counts the bay doors in it, and sizes every zone with the pinned EnergyPlus 26.1 (`-D`) | runnable. The compile and its checks ran on the Mac (`--dry-run`); the full job needs Linux x86_64. Its EnergyPlus values ran on a Colab L4 at `df52e3e` (3 Dec 2026): 1 of 5 doors in the epJSON on main, 5 of 5 with the fix; completes on both with one severe error (a 10 mm sliver wall in room 107) |
 
 ## Files
 

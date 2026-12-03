@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "steps": 2,
+  "elements": 267,
+  "kinds": { "architecture.stair": 4, "level": 4, "opening": 64, "space": 37, "wall": 158 },
+  "sha256": "9303cb2f31b0b67f639b88e05baed3f8fdf1e6721b9a9929aea6aaeff9d76001",
+  "removedLater": {
+    "station9b-D110-S": "space, replaced by a later step (arch-complete) that retraces the rooms; not in the export"
+  },
+  "basis": "ran on a Mac, 3 Dec 2026, upstream 43d4e911: the two ported steps give a model byte-identical to the two unported steps; step counts (308 and 13 edits, 267 elements) equal the original candidate 44 run log at 1012e9c."
+}

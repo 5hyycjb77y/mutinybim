@@ -31,7 +31,9 @@ interface Check {
   tier: "fast" | "heavy";
   title: string;
   expected?: "fail";
-  status?: "planned" | "documented";
+  status?: "planned" | "documented" | "runnable";
+  path?: string;
+  basis?: string;
   knownGap?: { issue: string | null; related?: string };
   note?: string;
 }
@@ -238,7 +240,7 @@ async function main() {
   const results: Result[] = [];
   for (const c of wanted) {
     if (c.status === "planned") { results.push({ id: c.id, outcome: "TODO", detail: c.note ?? "planned" }); continue; }
-    if (c.tier === "heavy" || c.status === "documented") { results.push({ id: c.id, outcome: "SKIP", detail: `heavy tier, not run here. ${c.note ?? ""}`.trim() }); continue; }
+    if (c.tier === "heavy" || c.status === "documented") { results.push({ id: c.id, outcome: "SKIP", detail: `heavy tier, not run here${c.path ? `; run ${c.path}` : ""}. ${c.note ?? ""}`.trim() }); continue; }
     if (outputFile && c.id === "m7.erv-leaving-air") { results.push({ id: c.id, outcome: "SKIP", detail: "needs the engine; --output checks a file" }); continue; }
     const fn = (impl as any)[c.id];
     if (!fn) { results.push({ id: c.id, outcome: "FAIL", detail: "no implementation for this check id" }); continue; }
