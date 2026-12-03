@@ -66,7 +66,9 @@ the lock in each of its four states: power on or off, secured or released.
 - `openings.egress_blocked` (error): flags an exit door whose electrified lock holds the egress side, and names the
   states in which people can't get out in one motion. A fail-secure lock blocks egress while secured and whenever
   power is lost; a fail-safe lock blocks it while powered and secured. The add-on doesn't model release paths, so a
-  fail-safe lock that holds the egress side is flagged even where a release would free it.
+  fail-safe lock that holds the egress side is flagged even where a release would free it. That's a known
+  strictness, kept on purpose as the safer reading. Once release paths are modelled, a door with a release will
+  read as "not checked" or clean.
 
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.
