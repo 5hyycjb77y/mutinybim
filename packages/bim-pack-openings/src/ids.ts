@@ -1,0 +1,44 @@
+/**
+ * Every id the Openings add-on owns, in one place: the pack, its door field, its catalog record types,
+ * its schedules and its lint rules. Stored ids are frozen once a model holds them.
+ */
+
+export const PACK_ID = "openings";
+export const PACK_VERSION = "0.1.0";
+
+/** The door field holding the id of a hardware-set record (instance value only). */
+export const HARDWARE_SET_KEY = "openings.hardware_set";
+export const PARAMETER_SET_ID = "openings.door_hardware";
+
+/** Catalog record types and their id prefixes. */
+export const HARDWARE_SET_TYPE = "openings.hardware_set";
+export const HARDWARE_SET_PREFIX = "openings_hw";
+export const RATING_TABLE_TYPE = "openings.rating_table";
+export const RATING_TABLE_PREFIX = "openings_rt";
+export const RATING_TABLE_SLOT = "openings.fire_rating_matrix";
+export const RATING_TABLE_WALL_COLUMN = "wall_rating_hr";
+export const RATING_TABLE_DOOR_COLUMN = "min_door_rating_hr";
+
+/** Schedules. */
+export const DOOR_SCHEDULE_TEMPLATE_ID = "openings:schedule_template:door_hardware_schedule";
+export const DOOR_SCHEDULE_KEY = "door_hardware_schedule";
+export const HARDWARE_SET_FORM_KIND = "openings.hardware_sets";
+
+/** The rating kind this add-on reads (the Architecture add-on registers it). */
+export const FIRE_RESISTANCE_KIND = "fire_resistance";
+
+/** Lint rules: one claim per finding. */
+export const RULE_IDS = {
+  ratingNotChecked: "openings.rating_not_checked",
+  doorRatingMismatch: "openings.door_rating_mismatch",
+  doorRatingUnreadable: "openings.door_rating_unreadable",
+  closingLatching: "openings.rated_door_closing_latching",
+  holdOpen: "openings.rated_door_hold_open",
+  hardwareSetMissing: "openings.hardware_set_missing",
+  handingMismatch: "openings.hardware_handing_mismatch",
+  operationMismatch: "openings.hardware_operation_mismatch",
+} as const;
+
+export type OpeningsRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
+
+export const ALL_RULE_IDS: readonly OpeningsRuleId[] = Object.values(RULE_IDS);
