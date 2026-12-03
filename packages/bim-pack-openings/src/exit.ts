@@ -152,7 +152,12 @@ export function exitRow(elements: Elements, occupants: number): ExitLookup {
   if (typeof d !== "number" || !Number.isFinite(d) || d < 0) return bad(`the clear width deduction from ${best.from} occupants must be a length of 0 or more`);
   const dPer = di < 0 ? 1 : millimetresPer(table.columns[di]!.unit);
   if (dPer === null) return bad(unitProblems(table.columns, [EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")[0]!);
-  return { s: "ok", name: table.name, minWidthMm: best.width * per, swingWithEgress: best.swing === 1, deductionMm: d * dPer };
+  // Batch 11: the converted values are checked again here, on read. The table pick re-parses every stored record with
+  // the schema (table-pick.ts), whose conversionProblem refuses these first, so this guard is defence in depth.
+  const minWidthMm = best.width * per;
+  const deductionMm = d * dPer;
+  if (!Number.isFinite(minWidthMm) || !Number.isFinite(deductionMm)) return bad(`a width or deduction from ${best.from} occupants is too large to convert to millimetres`);
+  return { s: "ok", name: table.name, minWidthMm, swingWithEgress: best.swing === 1, deductionMm };
 }
 
 export type LoadState = { readonly s: "unset" } | { readonly s: "bad"; readonly raw: string } | { readonly s: "ok"; readonly occupants: number };
