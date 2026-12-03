@@ -8,7 +8,7 @@
  * the part only where it stood.
  */
 import { MeshCache } from "@permitzip/bim-geometry";
-import { ImportedBodyStore, setImportedBodySource } from "@permitzip/bim-kernel";
+import { ImportedBodyStore, partSweep, setImportedBodySource } from "@permitzip/bim-kernel";
 import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintDeadline, LintEngine, lintEdit, measurePair, type Finding, type RuleDef } from "../src";
@@ -813,5 +813,81 @@ describe("part-motion-clash", () => {
     expect(changedIds).toEqual(["folding-leaves-a"]);
     const block = lintEdit(engine, { before, after: m.head, changedIds, options: { config: cfg }, budgetMs: 60_000 });
     expect(block.new).toContainEqual(expect.objectContaining({ rule: "clash-motion-untested", msg: expect.stringMatching(/simultaneous travel/) }));
+  });
+
+  it("ignores a coarse-only imported feature at medium detail", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const body = { fileId: "file-coarse", format: "gltf" as const, contentHash: "sha256:coarse", mmPerUnit: 1 };
+    const coarseOnly: PartTypeDefinition = { ...def, model: { ...def.model, features: [...def.model.features, {
+      kind: "imported" as const, id: "coarse", name: "Coarse insert", operation: "join" as const, visibility: ["coarse"] as const, body, at: { x: 0, y: 0, z: 0 },
+    }], bodies: def.model.bodies.map((b) => b.id === "first" ? { ...b, features: [...b.features, "coarse"] } : b) } };
+    const model = withLeaves(0, null, coarseOnly).head;
+    const part = model.elements["leaves-1"];
+    if (part?.kind !== "part") throw new Error("missing part");
+    const shape = elementShape(model.elements, part, () => 0);
+    expect(shape).toBeDefined();
+    expect(shape?.unavailable).toBeUndefined();
+    const sweep = coarseOnly.positions?.find((p) => p.role === "travel")?.sweep;
+    if (!sweep) throw new Error("missing travel");
+    expect("refusedAt" in partSweep(coarseOnly, part.values, sweep, "medium")).toBe(false);
+    expect(of(check(model), "clash-motion-untested").some((f) => f.elementIds.includes(part.id))).toBe(false);
+  });
+
+  it("warns about a mover beside a fine-only join that extends beyond medium bounds", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const leaf = def.model.features.find((f) => f.id === "first_leaf");
+    if (!leaf || leaf.kind !== "extrude") throw new Error("missing leaf");
+    // The 500 mm cabinet clears even the overhead track. Only its fine handle reaches the leaf.
+    const obstacle: PartTypeDefinition = { ...def, positions: [], model: { ...def.model, schema: 2, features: [
+      { ...leaf, id: "cabinet", start: 2500, end: 3000 },
+      { ...leaf, id: "fine_handle", name: "Fine handle", visibility: ["fine"], start: 2050, end: 2550 },
+    ] } };
+    const m = withLeaves(0, null);
+    withUpgradePolicy(reads, () => m.ok({ type: "place_part", partId: "fine-obstacle", typeId: "fine-obstacle-type", partType: obstacle, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FH-1", values: { fold_q: 0 } }));
+    const part = m.head.elements["fine-obstacle"];
+    if (part?.kind !== "part") throw new Error("missing obstacle");
+    const shape = elementShape(m.head.elements, part, () => 0);
+    expect(shape).toBeDefined();
+    expect(shape?.unavailable).toMatch(/Fine handle.*fine-detail only.*outside medium bounds/);
+    expect(shape?.box.min.z).toBeLessThanOrEqual(2050);
+    expect(shape?.box.max.z).toBeGreaterThanOrEqual(3000);
+    expect(of(check(m.head), "clash-motion-untested")).toContainEqual(expect.objectContaining({
+      elementIds: expect.arrayContaining(["leaves-1", "fine-obstacle"]),
+    }));
+  });
+
+  it("reports an unloaded fine-only imported join as unavailable to medium motion checks", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const body = { fileId: "file-fine", format: "gltf" as const, contentHash: "sha256:fine", mmPerUnit: 1 };
+    const imported: PartTypeDefinition = { ...def, model: { ...def.model, features: [...def.model.features, {
+      kind: "imported" as const, id: "fine_import", name: "Fine imported join", operation: "join" as const, visibility: ["fine"] as const, body, at: { x: 0, y: 0, z: 0 },
+    }], bodies: def.model.bodies.map((b) => b.id === "first" ? { ...b, features: [...b.features, "fine_import"] } : b) } };
+    const model = withLeaves(0, null, imported).head;
+    const part = model.elements["leaves-1"];
+    if (part?.kind !== "part") throw new Error("missing part");
+    const shape = elementShape(model.elements, part, () => 0);
+    expect(shape).toBeDefined();
+    expect(shape?.unavailable).toMatch(/Fine imported join.*isn't loaded/);
+    expect(of(check(model), "clash-motion-untested")).toContainEqual(expect.objectContaining({ elementIds: [part.id] }));
+  });
+
+  it("keeps a fine-only cut available and does not warn that its medium sweep was missed", () => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const rail = def.model.features.find((f) => f.id === "track_rail");
+    if (!rail || rail.kind !== "extrude") throw new Error("missing rail");
+    const fineCut: PartTypeDefinition = { ...def, model: { ...def.model, features: [...def.model.features, {
+      ...rail, id: "fine_groove", name: "Fine groove", operation: "cut" as const, visibility: ["fine"] as const,
+    }], bodies: def.model.bodies.map((b) => b.features.includes("track_rail") ? { ...b, features: [...b.features, "fine_groove"] } : b) } };
+    const model = withLeaves(0, null, fineCut).head;
+    const part = model.elements["leaves-1"];
+    if (part?.kind !== "part") throw new Error("missing part");
+    const shape = elementShape(model.elements, part, () => 0);
+    expect(shape).toBeDefined();
+    expect(shape?.unavailable).toBeUndefined();
+    expect(of(check(model), "clash-motion-untested").some((f) => f.elementIds.includes(part.id))).toBe(false);
   });
 });
