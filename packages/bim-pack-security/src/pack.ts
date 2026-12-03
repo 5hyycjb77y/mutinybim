@@ -1,12 +1,18 @@
-import { contribute, definePack, PACK_READ_POINT } from "@permitzip/bim-pack/runtime";
+import { CATALOG_ENTRY_POINT, FORM_SCHEDULE_POINT, PACK_READ_POINT, contribute, definePack } from "@permitzip/bim-pack/runtime";
+import { inventoryTypes } from "./inventory";
+import { inventoryForms, schedulesRead } from "./schedules";
 import { exploreStates } from "./explorer";
 import { abstractEgress } from "./safety-fixtures";
 
 export const SECURITY_PACK = definePack(
   { id: "security", name: "Security", version: "0.1.0", kernel: "^1.14.0" },
-  [contribute(PACK_READ_POINT, [{
-    id: "security.abstract_egress",
-    label: "Abstract egress fixture checks",
-    run: () => exploreStates(abstractEgress),
-  }])],
+  [
+    contribute(CATALOG_ENTRY_POINT, inventoryTypes),
+    contribute(FORM_SCHEDULE_POINT, inventoryForms),
+    contribute(PACK_READ_POINT, [schedulesRead, {
+      id: "security.abstract_egress",
+      label: "Abstract egress fixture checks",
+      run: () => exploreStates(abstractEgress),
+    }]),
+  ],
 );

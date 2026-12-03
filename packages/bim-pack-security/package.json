@@ -5,5 +5,9 @@
   "type": "module",
   "description": "Opt-in defensive modeling and abstract safety checks for synthetic fixtures.",
   "exports": { ".": "./src/index.ts" },
-  "peerDependencies": { "@permitzip/bim-pack": "*" }
+  "peerDependencies": {
+    "@permitzip/bim-kernel": "*",
+    "@permitzip/bim-pack": "*",
+    "zod": "^4.0.0"
+  }
 }

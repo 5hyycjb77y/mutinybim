@@ -33,3 +33,24 @@ states and 13 labelled edges. With one initial state and one disjunct per
 event, TLC's generated-state counts are 9 and 14, respectively. The egress
 properties check free egress, confirmed release during motion and rest on a
 fault. These are properties of the abstract observations in the fixture.
+
+## Inventory and schedules
+
+The five typed inventory records use the public catalog-entry hook. Use the host's
+`save_catalog_entry` command, optionally inside `batch_edits`. Supply `type`, `id` and `name` for each record. An opening references its zone by
+`zoneId`. A panel references its supply by `supplyId`. Each device names its
+`openingId`, `panelId` and a logical `point` unique within that panel.
+Catalog renames carry references forward. The host refuses to delete a referenced
+record. Graph validation also works while an inventory is only partly populated.
+
+At this pin, adding new members of `BimElement` by module augmentation fails
+the kernel's exhaustive kind list and its network-index reference test at
+compile time. The catalog contract supports these inventory records on the
+existing `service_catalog` element kind.
+
+The native form kinds `security.hardware` and `security.terminations` draw from
+these references. Their rows update when the host supplies a new model state.
+`security.schedules` returns both tables and counts for invalid records,
+duplicate ids, missing references, wrong record kinds and conflicting logical
+points. Invalid graphs yield empty tables. The same projection is available as
+`buildSecuritySchedules(records)` for in-memory fixtures.
