@@ -5,7 +5,7 @@ A real building as an answer key. Station 9 is a two-storey, five-bay fire hall 
 The benchmark checks MutinyBIM's outputs two ways:
 
 - **against the input model**: could this result have come from this model? A made-up result can't pass these;
-- **against printed schedule values** (`answers.json`): each answer cites the sheet and mark it was read from.
+- **against printed schedule values** (`answers.json`): each schedule answer cites its sheet and mark. The gross-area anchor (`bay.exteriorWallGross`) is the engine's own figure, and its entry says so.
 
 ```bash
 node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts            # fast tier
@@ -16,7 +16,7 @@ node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --write-output e
 python3 benchmarks/station-9/test-mutations.py                              # the runner's own mutation tests
 ```
 
-The first command takes about 1.3 s wall time on a fanless laptop (ran, 3 runs, 3 Dec 2026), most of it Node and TypeScript start-up. The total the runner prints (about 70 ms) counts only the work after its modules load: it leaves out process start, and `npm ci` (once) is not included in either figure.
+The first command takes about 1.3 s wall time on a fanless laptop (ran, 3 runs, 3 Dec 2026, rechecked at the PR head), most of it Node and TypeScript start-up. The total the runner prints (under 100 ms) counts only the work after its modules load: it leaves out process start, and `npm ci` (once) is not included in either figure.
 
 The runner prints how many checks executed and stops with exit 3 if none did. `--tier` takes `fast` (default), `heavy` or `all`; any other value is a setup error. `--ci` prints one `id OUTCOME` line per check and the totals, with no marks or values; with `--json` the file then holds ids and outcomes only.
 
@@ -64,7 +64,7 @@ The ERV leaving-air check's exhaust state (21 °C, 30 % RH) is our input, not th
 
 ### Known gaps
 
-- **Bay doors on collinear walls (`bay.doors-in-envelope`, `bay.net-wall-area`).** On main the bay's south wall is five drawn walls on one line. The analytical boundary makes one face of them, and the doors hosted on four of the walls drop: 1 of 5 doors in the envelope, and the bay's net wall area is gross less one door. A fix exists (subdivide drawn wall faces at collinear joins); with it both checks pass and the runner exits 2. Issue: [permitzip/mutinybim#433](https://github.com/permitzip/mutinybim/issues/433); context on #335.
+- **Bay doors on collinear walls (`bay.doors-in-envelope`, `bay.net-wall-area`).** On main the bay's south wall is five drawn walls on one line. The analytical boundary makes one face of them, and the doors hosted on four of the walls drop: 1 of 5 doors in the envelope, and the bay's net wall area is gross less one door. The fix is #435 (subdivide drawn wall faces at collinear joins); with it both checks pass and the runner exits 2. To try it, apply #435 on top of this branch: cherry-pick its commit `72746e22`, or `0312dfa`, the same patch on another base. Checking out #435's own branch won't work, because it has no `benchmarks/` folder. Issue: [permitzip/mutinybim#433](https://github.com/permitzip/mutinybim/issues/433); context on #335.
 
 ### Heavy tier (nightly or by label; not run by `run.mts`)
 
@@ -97,7 +97,11 @@ The export is the model as built, with these changes:
 
 The public-text scanner also flags 2 phone-number-like strings. Both are numeric cells in a schedule row's values (`values.schedule_row`), not phone numbers, and are left as they are.
 
-It was built from the tender as issued, not as built. Each element's `values` say what was observed, inferred or assumed.
+It was built from the tender as issued, not as built. Most elements record in their `values` whether a value was observed, inferred or assumed: 5,215 of 6,417 (81 %; ran, 3 Dec 2026). Derived kinds such as run fittings, part types and service links don't, and neither do a few physical elements: 36 parts, 33 beams, 31 columns, 8 walls, 6 openings and 2 slabs. To count:
+
+```bash
+python3 -c 'import gzip,json,re; E=json.loads(gzip.open("benchmarks/station-9/model/station9-c44-public.json.gz").read())["elements"].values(); print(sum(bool(re.search(r"(?i)\b(observed|inferred|assumed)\b", json.dumps(e.get("values",{})))) for e in E), "of", len(E))'
+```
 
 ## Limits
 

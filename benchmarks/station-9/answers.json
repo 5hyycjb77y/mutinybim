@@ -207,7 +207,7 @@
       "expected": "fail",
       "knownGap": {
         "onMain": "1 of 5: D1117-A only. The bay's collinear drawn wall comes out as one face, and openings hosted on the other four walls drop.",
-        "fix": "fix(kernel): subdivide drawn wall faces at collinear joins (fork branch fix/collinear-wall-joins, not yet proposed upstream)",
+        "fix": "fix(kernel): subdivide drawn wall faces at collinear joins, https://github.com/permitzip/mutinybim/pull/435. Apply it on top of this branch (cherry-pick 72746e22, or 0312dfa: the same patch); its own branch has no benchmarks/ folder.",
         "issue": "https://github.com/permitzip/mutinybim/issues/433",
         "related": "https://github.com/permitzip/mutinybim/pull/335"
       }
