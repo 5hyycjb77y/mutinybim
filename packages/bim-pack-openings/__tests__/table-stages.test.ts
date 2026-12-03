@@ -27,7 +27,7 @@ describe("rating tables by stage", () => {
   it("a table limited to another stage doesn't apply, and the door says no table applies", () => {
     const m = ratedDoor(saveTable({ ...TEST_RATING_TABLE, stages: ["occupancy"] }), stage("construction_documents"));
     expect(onDoor(m).map((f) => f.rule)).toEqual([RULE_IDS.ratingNotChecked]);
-    expect(onDoor(m)[0]!.message).toMatch(/no rating table is saved/);
+    expect(onDoor(m)[0]!.message).toMatch(/no rating table applies at stage construction_documents/);
     expect(onDoor(apply(set, m, [stage("occupancy")])).map((f) => f.rule)).toEqual([RULE_IDS.doorRatingMismatch]);
   });
 
