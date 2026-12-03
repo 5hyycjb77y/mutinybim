@@ -13,15 +13,15 @@ import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import type { BimElement } from "@permitzip/bim-kernel";
 import { doorName, doorOf, resolveSet } from "../door-facts";
 import { blockedStates, mechanicalBlock, whenBlocked } from "../egress";
-import { occupantLoad } from "../exit";
+import { isExitDoor } from "../exit";
 import { PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
 
 /** The exit door's held electrified lock, when it has one of `lock`'s kind, with the states it blocks. */
 function heldLock(ctx: RuleContext, el: BimElement, lock: "fail_safe" | "fail_secure") {
   const door = doorOf(el);
-  // An exit door is one with a supplied occupant load (OP-7's marker), whether or not the load reads.
-  if (!door || occupantLoad(door).s === "unset") return null;
+  // An exit door: designated Yes, or left blank with a supplied occupant load, read or not (batch 12, OP-7).
+  if (!door || !isExitDoor(door)) return null;
   const set = resolveSet(ctx.model.elements, door);
   if (set.s !== "ok" || set.entry.electrifiedLock !== lock) return null;
   const blocked = blockedStates(set.entry);
@@ -90,7 +90,7 @@ const egressLockOperation: RuleDef = {
   reads: ["service_catalog"],
   run(ctx, el) {
     const door = doorOf(el);
-    if (!door || occupantLoad(door).s === "unset") return;
+    if (!door || !isExitDoor(door)) return;
     const set = resolveSet(ctx.model.elements, door);
     if (set.s !== "ok") return;
     const outcome = mechanicalBlock(set.entry);

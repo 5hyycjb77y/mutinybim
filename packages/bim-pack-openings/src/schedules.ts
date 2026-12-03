@@ -2,7 +2,7 @@
 import { catalogRecords, formScheduleSupport, type FormScheduleDef, type FormScheduleDefinition, type FormTemplate, type ModelState, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import type { LibraryRow } from "@permitzip/bim-pack/runtime";
 import { HARDWARE_SET_SCHEMA } from "./hardware-sets";
-import { DOOR_SCHEDULE_KEY, DOOR_SCHEDULE_TEMPLATE_ID, HARDWARE_SET_FORM_KIND, HARDWARE_SET_KEY, HARDWARE_SET_TYPE } from "./ids";
+import { DOOR_SCHEDULE_KEY, DOOR_SCHEDULE_TEMPLATE_ID, EGRESS_DOOR_KEY, HARDWARE_SET_FORM_KIND, HARDWARE_SET_KEY, HARDWARE_SET_TYPE } from "./ids";
 import { quoted } from "./text";
 
 const DOOR_SCHEDULE_DEFINITION: ScheduleDefinitionV2 = {
@@ -17,6 +17,8 @@ const DOOR_SCHEDULE_DEFINITION: ScheduleDefinitionV2 = {
     { id: "handing", kind: "field", path: "handing", heading: "HANDING" },
     { id: "swing", kind: "field", path: "swing", heading: "OPERATION" },
     { id: HARDWARE_SET_KEY, kind: "field", path: HARDWARE_SET_KEY, heading: "HARDWARE SET" },
+    // Batch 12: the door's exit designation as typed (blank when left blank; a door with a load is then an exit door).
+    { id: EGRESS_DOOR_KEY, kind: "field", path: EGRESS_DOOR_KEY, heading: "EXIT" },
   ],
   filters: [],
   sort: [{ path: "mark", direction: "asc" }],
@@ -31,11 +33,11 @@ export const DOOR_SCHEDULE: LibraryRow & { readonly item: { readonly id: string;
   section: "scheduleTemplates",
   item: {
     id: DOOR_SCHEDULE_TEMPLATE_ID,
-    revision: 1,
+    revision: 2,
     key: DOOR_SCHEDULE_KEY,
     name: "Door hardware schedule",
     discipline: "architecture",
-    description: "Every door with its rating, handing, operation and the hardware set it names (Openings add-on).",
+    description: "Every door with its rating, handing, operation, the hardware set it names and its exit designation (Openings add-on).",
     definition: DOOR_SCHEDULE_DEFINITION,
   },
 };

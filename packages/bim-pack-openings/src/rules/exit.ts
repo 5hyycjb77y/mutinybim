@@ -1,12 +1,13 @@
 /**
- * OP-7: exit door rules, for doors with a supplied occupant load. One claim per finding: the door swings
+ * OP-7: exit door rules, for exit doors: a supplied occupant load, or (batch 12) Designated exit (Openings): Yes. A
+ * door designated No isn't checked. One claim per finding: the door swings
  * against egress when the exit table says it must swing with it; the door is narrower than the table's clear
  * width; or the check couldn't run, and why.
  */
 import { fineLengthText, lengthText, unitSystemOf, type LengthRounding } from "@permitzip/bim-kernel";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import { doorName, doorOf, type Door } from "../door-facts";
-import { doorSwing, egressDirection, exitRow, occupantLoad, type ExitLookup } from "../exit";
+import { doorSwing, egressDirection, exitDesignation, exitRow, isExitDoor, occupantLoad, type ExitLookup } from "../exit";
 import { PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted, tableName } from "../text";
 import { STAGE_PLAN_READ } from "./reads";
@@ -37,7 +38,8 @@ interface ExitFacts {
 /** The exit door's load and table row; null when the door isn't an exit door or the check can't run. */
 function facts(ctx: RuleContext, el: Parameters<RuleDef["run"]>[1]): ExitFacts | null {
   const door = doorOf(el);
-  if (!door) return null;
+  // Batch 12: a door designated No isn't an exit door, and one whose designation doesn't read isn't checked here.
+  if (!door || !isExitDoor(door) || exitDesignation(door).s === "bad") return null;
   const load = occupantLoad(door);
   if (load.s !== "ok") return null;
   const row = exitRow(ctx.model.elements, load.occupants);
@@ -112,8 +114,16 @@ const exitNotChecked: RuleDef = {
     const door = doorOf(el);
     if (!door) return;
     const load = occupantLoad(door);
-    if (load.s === "unset") return;
     const say = (why: string) => emit(ctx, RULE_IDS.exitNotChecked, "info", door, `${doorName(ctx, door)}: exit door not checked; ${why}`);
+    // Batch 12: the designation first. One that doesn't read stops the table checks; No with a load is said, not passed.
+    const designated = exitDesignation(door);
+    if (designated.s === "bad") return say(`Designated exit (Openings) reads "${quoted(designated.raw)}", not Yes or No.`);
+    if (designated.s === "ok" && !designated.exit) {
+      if (load.s !== "unset") emit(ctx, RULE_IDS.exitNotChecked, "info", door, `${doorName(ctx, door)}: not checked as an exit; it's marked No (Designated exit (Openings)), though an occupant load is supplied.`);
+      return;
+    }
+    if (!isExitDoor(door)) return;
+    if (load.s === "unset") return say("no occupant load (Occupant load served (Openings)), so width and swing aren't checked.");
     if (load.s === "bad") return say(`occupant load "${quoted(load.raw)}" isn't a positive number.`);
     const row = exitRow(ctx.model.elements, load.occupants);
     if (row.s === "none") return say("no exit table is saved in this model.");

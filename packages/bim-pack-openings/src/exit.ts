@@ -1,6 +1,7 @@
 /**
  * OP-7: exit doors. A door becomes an exit door for these checks when someone supplies the occupant load it
- * serves. Its egress direction is supplied in the Architecture add-on's swing terms (INWARD or OUTWARD). The
+ * serves. Batch 12: or when it's designated an exit door (Designated exit (Openings): Yes); a door designated No
+ * isn't one, whatever its load. Its egress direction is supplied in the Architecture add-on's swing terms (INWARD or OUTWARD). The
  * minimum clear width and whether it must swing with egress come from the one exit table saved in the model;
  * the add-on ships no numbers of its own.
  */
@@ -10,6 +11,7 @@ import { z } from "zod";
 import { doorOperation } from "./door-facts";
 import {
   EGRESS_DIRECTION_KEY,
+  EGRESS_DOOR_KEY,
   EXIT_PARAMETER_SET_ID,
   EXIT_TABLE_DEDUCTION_COLUMN,
   EXIT_TABLE_LOAD_COLUMN,
@@ -48,6 +50,14 @@ export const EXIT_PARAMETER_SET: PackParameterSet = {
       choices: [...EGRESS_DIRECTIONS],
       group: "Openings",
       description: "Which way people leave through this door, in the same terms as the door's swing direction (INWARD or OUTWARD).",
+    },
+    {
+      key: EGRESS_DOOR_KEY,
+      label: "Designated exit (Openings)",
+      classes: ["arch.door"],
+      valueType: "boolean",
+      group: "Openings",
+      description: "Yes makes this door an exit door for the exit and egress checks; No says it isn't one. Left blank, a door with an occupant load counts as an exit door.",
     },
   ],
 };
@@ -167,6 +177,26 @@ export function occupantLoad(door: BimElement): LoadState {
   const v = door.kind === "opening" ? door.values?.[OCCUPANT_LOAD_KEY] : undefined;
   if (v === undefined || v === null || v === "") return { s: "unset" };
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? { s: "ok", occupants: v } : { s: "bad", raw: String(v) };
+}
+
+export type DesignationState = { readonly s: "unset" } | { readonly s: "bad"; readonly raw: string } | { readonly s: "ok"; readonly exit: boolean };
+
+/** Batch 12: the door's exit designation (instance value only). Anything but Yes or No doesn't read. */
+export function exitDesignation(door: BimElement): DesignationState {
+  const v = door.kind === "opening" ? door.values?.[EGRESS_DOOR_KEY] : undefined;
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return { s: "unset" };
+  return typeof v === "boolean" ? { s: "ok", exit: v } : { s: "bad", raw: String(v) };
+}
+
+/**
+ * Batch 12: whether the exit and egress checks treat the door as an exit door. Yes or No decides. Left blank, a
+ * supplied occupant load does, read or not (OP-7's marker, so existing models are checked as before). A designation
+ * that doesn't read keeps the door an exit door for the lock rules, as an unreadable load does: checked, not passed.
+ */
+export function isExitDoor(door: BimElement): boolean {
+  const d = exitDesignation(door);
+  if (d.s === "ok") return d.exit;
+  return d.s === "bad" || occupantLoad(door).s !== "unset";
 }
 
 export type EgressState = { readonly s: "unset" } | { readonly s: "bad"; readonly raw: string } | { readonly s: "ok"; readonly dir: EgressDirection };

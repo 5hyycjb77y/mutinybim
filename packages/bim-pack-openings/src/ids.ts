@@ -22,6 +22,11 @@ export const RATING_TABLE_DOOR_COLUMN = "min_door_rating_hr";
 /** OP-7: exit door fields and the exit table record. */
 export const OCCUPANT_LOAD_KEY = "openings.occupant_load";
 export const EGRESS_DIRECTION_KEY = "openings.egress_direction";
+/**
+ * Batch 12: the door's exit designation (Yes or No). Left blank, a door with an occupant load is an exit door, as
+ * OP-7 marked it.
+ */
+export const EGRESS_DOOR_KEY = "openings.egress_door";
 export const EXIT_PARAMETER_SET_ID = "openings.exit_door";
 export const EXIT_TABLE_TYPE = "openings.egress_table";
 export const EXIT_TABLE_PREFIX = "openings_et";
