@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 12)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 13)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,12 +6,12 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (38 suites, 534 tests pass and 1 is skipped), with the private clean-room term list
-  enabled (batch 12; batch 11 was 36 suites and 488). The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
+- **ran**: jest on this package (40 suites, 583 tests pass and 1 is skipped), with the private clean-room term list
+  enabled (batch 13; batch 12 was 38 suites and 534). The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
   below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
-  (exit 0, 27 s).
+  (exit 0, 32 s).
 - **ran**: ESLint on the package (exit 0). See the gaps below: the repo's rules barely touch this package.
 - **ran**: the licence check, `node eslint/plugins/mutinybim-oss-boundary-licenses.mjs`:
   "38 packages, all Apache-2.0; 0 chat packages, no refused dependencies".
@@ -19,10 +19,10 @@ a fanless laptop, with one heavy job at a time.
   ratchet, image packages, pack isolation, the civil pack, the core tool budget, and no add-on cycle in lint.
 - **ran**: `npm run -s docs:check` (exit 0).
 - **ran**: footprint. Against `43d4e911`, the branch changes only `packages/bim-pack-openings/**` and the two
-  workspace entries in `package-lock.json` (batches 11 and 12 change only the package entry's version, now 0.3.0). No file
+  workspace entries in `package-lock.json` (batches 11 to 13 change only the package entry's version, now 0.4.0). No file
   under bim-kernel, bim-lint or bim-first-party changes.
 - **ran**: the miswire demo, `node node_modules/tsx/dist/cli.mjs packages/bim-pack-openings/examples/run-demo.ts`.
-  It ends "15 of 15 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
+  It ends "19 of 19 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
   mistakes in jest.
 
 ### The review (ran)
@@ -44,15 +44,15 @@ commits and objections are in the review notes kept beside this work.
 
 ### The gate (`__tests__/gate.test.ts`, ran)
 
-- Ten clean doors raise no openings finding. Fourteen miswired doors raise exactly one each, and together they
-  cover all fourteen rule ids. Batch 10: a door missing from the model counts as a failure, never as a clean door,
+- Eleven clean doors raise no openings finding. Nineteen miswired doors raise exactly one each, and together they
+  cover all nineteen rule ids (batch 13; the list below is from earlier batches and still applies). Batch 10: a door missing from the model counts as a failure, never as a clean door,
   and with every fix applied every door is still there (D-F10, replaced to widen it, is 1000 mm with its set).
 - Each miswired door's fix clears it without touching any other door. With every fix applied, the facility has no
   openings findings.
 - Mutation proof: one named single change per rule on a clean door raises exactly that rule on that door, and
-  nothing on any other door (all fourteen rules).
-- Wider matrix, each clean door against each rule (140 combinations), trying every listed single change per cell:
-  97 pass with one change, and 43 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
+  nothing on any other door (all nineteen rules).
+- Wider matrix, each clean door against each rule (209 combinations at batch 13), trying every listed single change
+  per cell: 129 pass with one change, and 80 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
   into an N/A. Each needs two changes:
   - the door is unrated and stands in an unrated wall, so the rated-door rules need two changes;
   - the door's set already lacks a closer or latching;
@@ -256,6 +256,53 @@ Reviewer tests touched: `astra-batches-7-9.test.ts` addresses MECHANICAL LOCK by
 says why. No other reviewer test changed. Any position for the new form column moves some reviewer test's index,
 and this placement moves only one.
 
+### Batch 13: GPT Pro's P5 logic review of the rules (`__tests__/p5-review.test.ts`, `__tests__/p5-stage-failure.test.ts`, ran)
+
+P5 found no contradictions and a stable rule order. Its verdict was that the rules are "not complete or stable under
+the input and acceptance model". Before this batch, the builder had already checked three of its findings against
+`739c8832` (F2, F3 and F4), and all three held there.
+
+The tests were written red first. 26 of 32 failed before the change (log `b13-red.log`). The 6 that passed pin
+today's behaviour: a clean door, a table with no stages, and a same-claim edit that keeps its id. Pro's witnesses
+T1 to T3 are in these tests as written (T2 injects a stage-read failure by mocking the kernel lifecycle entry; the add-on is
+its only caller on that module path).
+
+| Finding | What changed | Proof |
+| --- | --- | --- |
+| F1 (high): a stale acceptance hides a new defect | **One claim per rule, and the record in the id.** `rated_door_closing_latching` is retired; in its place are `rated_door_closer`, `rated_door_latching` and `rated_door_leaf_closing` (each version 1). A set with neither a closer nor latching gives two findings. The key and tool case leaves `egress_lock_operation` (now version 2, several operations only) for the new `egress_lock_key` (version 1). Every finding about a hardware set names the set's record; rating and exit findings name the saved table's record. So moving a door to another set or table, or a change of claim, gives a new id. `RETIRED_RULE_IDS` lists the old id. | Pro's closing case (no closer, then active leaf only) and lock case (several operations, then a key) each give a new id. Pro's exit case, a changed shortfall, gives a new id when the door is checked against another table, and so does moving a door to another set. **Pinned residual:** a deeper shortfall against the same table and door keeps its id. Closing it needs an evidence fingerprint in the host; that is an engine ask, not built here. |
+| F2: a failed stage read meant "every table applies" | **Read failure is its own state.** If the current stage can't be read and a candidate table names stages, the rating and exit checks give `not_checked`, "the model's current stage can't be read, and a saved … table names its stages". Tables that name no stages still apply. | T2, with the reader made to throw; a control with unstaged tables; a control read as normal. |
+| F3: rows were compared with the first row | **Order-independent.** Every matching row's minimum must be a finite number of 0 or more. Rows agree when max − min is within 1e-6 h, and the requirement is the max. The table schema now refuses a door minimum that isn't such a number at save. | Pro's T3 rows (0.5, 0.50000075 and 0.5000015 h) disagree in all three orders. Two rows 0.0000008 h apart give one verdict in both orders, against the larger. Pro's witness, +0.0000001 and −0.0000001 h, stops the check in both orders. A text minimum is refused at save. |
+| F4: a non-text operation read as single; an unknown one dropped coverage silently | **Absent, known and unreadable.** No operation, or a blank one, is a single leaf as before. A non-text operation is unreadable. New rule `door_operation_not_checked` (info, version 1) says so on a door with a readable set, as it does for a text operation that doesn't say how many leaves the door has. The exit swing check says "isn't text" for an unreadable operation. | An object, a number and an unknown string; a known pair and a known single as controls; the gate's USERDEFINED door D-F19. |
+| F6: width had no unreadable path | **New reason.** An exit door whose width isn't a finite length above 0 gives `exit_not_checked`, "its width … isn't a length above 0", and the width check doesn't run. The kernel's reader types width as a number (`bim-kernel/src/elements/read.ts:67`, read), so this covers a stored value that isn't one. | Infinity, NaN, text, negative, zero, null and absent widths; 800 and 1000 mm still check. |
+| F8: rows that don't match were never validated | **Whole-table checks at save.** The exit table refuses a width cell that isn't a length of 0 or more, and a swing cell that isn't 0 or 1, in every row. The rating table refuses a bad door minimum in every row. The kernel itself checks only row length and duplicate columns (`bim-kernel/src/policy/lookup-tables.ts:31`, read). | A bad cell in a row no door matches is refused at save. |
+| F5, F7 | **Documented** in the README: "A table no door can meet" and "Tolerances". | read |
+
+Rule versions after this batch:
+- new, each version 1: `rated_door_closer`, `rated_door_latching`, `rated_door_leaf_closing`, `egress_lock_key`,
+  `door_operation_not_checked`;
+- version 2: `rated_door_hold_open`, `hardware_handing_mismatch`, `hardware_operation_mismatch`,
+  `egress_held_fail_safe`, `egress_lock_operation`, `rating_not_checked`, `door_rating_mismatch`,
+  `exit_swing_direction`, `exit_clear_width` and `exit_not_checked`;
+- version 3: `egress_blocked`;
+- unchanged: `hardware_set_missing`, `door_rating_unreadable` and `egress_single_motion`.
+
+The pack is 0.4.0 (rules added and retired), in the manifest, `package.json` and the lockfile entry.
+
+The gate is 30 doors. New miswired doors:
+- D-F16, latching;
+- D-F17, a rated pair with a closer on the active leaf only;
+- D-F18, several operations;
+- D-F19, USERDEFINED.
+
+Each new rule has a named mutation, and the N/A list was regenerated (80 cells). No cell that passed before became
+N/A. The demo has 19 mistakes, each caught by exactly one check.
+
+Reviewer tests touched (each with a merge note where its text changed):
+- `astra-gate.test.ts`: D-C5 and D-C6 now map to the closer and latching rules.
+- `astra-batches-7-9.test.ts`: leaf closing, and the set's record.
+- `astra-followup-display.test.ts`: the set's record.
+- `review-b7-9-*.test.ts`: the three closing rules.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -265,13 +312,13 @@ cycle through:
 - its hardware set's closing device (a saved record replaced);
 - its host wall's rating.
 
-The pack set holds all fourteen rules, the exit and egress rules included. Every block's status is "ok", and 14 of the 21
+The pack set holds all nineteen rules, the exit and egress rules included. Every block's status is "ok", and 14 of the 21
 timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
 | --- | --- | --- | --- |
-| Gate facility (24 doors) | 0.25 / 1.14 / 2.74 / 4.07 ms | 0.04 ms | 1.09 ms |
-| XS full model (2,121 elements, 16 doors) | 0.21 / 1.05 / 1.63 / 1.88 ms | 0.05 ms | 1.00 ms |
+| Gate facility (30 doors) | 0.32 / 1.78 / 5.24 / 5.49 ms | 0.04 ms | 1.74 ms |
+| XS full model (2,121 elements, 16 doors) | 0.26 / 1.53 / 1.76 / 2.25 ms | 0.06 ms | 1.48 ms |
 
 Budgets:
 
@@ -283,7 +330,8 @@ Both runs are under both budgets with room to spare. The test asserts them:
 - with `MUTINYBIM_PERF_BUDGETS=relative` (as CI sets it), the pack's own p95 cost over the same edits without it must
   stay under the hard stop.
 The log names the machine (platform, CPU and Node). Run to run, the medians move by about 0.2 ms. Batch 11: the
-numbers above are from the file run alone. A run straight after the full suite, with other work on the Mac (load
+numbers above are from the file run alone (batch 13). In a full suite on parallel jest workers, the gate median rose to
+about 5 ms and the p95 to about 18 ms, so the full suite runs `--runInBand`, as the command above does. A run straight after the full suite, with other work on the Mac (load
 average near 4), gave a 1.71 ms median and a 4.72 ms p95 on the gate facility, still under both budgets.
 
 ### Clean room (`__tests__/clean-room.test.ts`, ran)
@@ -338,11 +386,11 @@ The review's fixes are listed under "The review" above. These three are the buil
 
 - **design**: the door field is the add-on's own `openings.hardware_set`, not the library's `arch.hardware_set`
   (the README says why).
-- **design**: there are fourteen rules with one claim per finding. `rating_not_checked` and `exit_not_checked` (info)
+- **design**: there are nineteen rules with one claim per finding (batch 13 split closing three ways and the lock rule two ways). `rating_not_checked` and `exit_not_checked` (info)
   and `door_rating_unreadable` (warning) say why a check couldn't run. They are still rules, each with its own
   miswired door and mutation in the gate.
 - **design**: closing, latching and hold-open apply when the door is rated or its host wall is rated. On a pair, a set
-  that closes only its active leaf fails closing too (batch 9); a set that doesn't say passes (a reversible default). Panic hardware
+  that closes only its active leaf fails `rated_door_leaf_closing` (batch 9; its own rule since batch 13); a set that doesn't say passes (a reversible default). Panic hardware
   counts as latching in slice 1 (an open trade question).
 - **design**: `hardware_set_missing` is unavailable until the model holds at least one hardware set.
 - **design**: the rating table and the exit table are catalog records saved in the model. The add-on ships no
