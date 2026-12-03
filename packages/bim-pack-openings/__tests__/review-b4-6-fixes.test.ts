@@ -3,11 +3,11 @@
 // reviewer's own red cases are in astra-followup*.test.ts. All values are made up and match no code.
 import { runPackLint } from "@permitzip/bim-pack";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel";
-import { EGRESS_DIRECTION_KEY, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
+import { EGRESS_DIRECTION_KEY, HARDWARE_SET_KEY, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
 import { hoursPer, millimetresPer } from "../src/units";
 import { TEST_EXIT_TABLE, saveExitTable } from "./fixtures/exit-table";
 import { TEST_RATING_TABLE, saveTable } from "./fixtures/rating-table";
-import { apply, door, emptyModel, level, openingsSet, refusal, wall, withElement } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, refusal, saveSet, setValues, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const R = RULE_IDS;
@@ -111,5 +111,50 @@ describe("medium: tables saved only for other stages aren't reported as absent",
       "D: exit door not checked; no exit table is saved in this model.",
       "D: fire rating not checked; no rating table is saved in this model for the 1-hour wall W.",
     ]);
+  });
+});
+
+describe("low and medium: a door names a set by its exact id, and only such doors follow a rename", () => {
+  const SET = "openings.hardware_set";
+  const named = (...doors: [string, string][]) => apply(set, emptyModel("openings-review-b4-6-ids"), [
+    level,
+    wall("W", 0),
+    ...doors.map(([id], i) => ({ ...door(id, "W"), s: 500 + 1000 * i })),
+    saveSet("HW-1"),
+    ...doors.map(([id, v]) => setValues([id], { [HARDWARE_SET_KEY]: v })),
+  ]);
+  const missing = (m: ModelState) => runPackLint(m, set).filter((f) => f.rule === R.hardwareSetMissing);
+  const valueOf = (m: ModelState, id: string) => (m.elements[id] as BimElement & { values?: Record<string, unknown> }).values?.[HARDWARE_SET_KEY];
+
+  it("a different letter case matches no saved set, and the finding names the saved spelling", () => {
+    const found = missing(named(["D-1", "hw-1"]));
+    expect(found.map((f) => f.message)).toStrictEqual(['D-1: hardware set "hw-1" matches no saved set as written (saved as "HW-1").']);
+  });
+
+  it("a different run of inner spaces matches no saved set either", () => {
+    const m = apply(set, named(), [saveSet("HW 2"), { ...door("D-2", "W"), s: 600 }, setValues(["D-2"], { [HARDWARE_SET_KEY]: "HW  2" })]);
+    expect(missing(m).map((f) => f.message)).toStrictEqual(['D-2: hardware set "HW  2" matches no saved set as written (saved as "HW 2").']);
+  });
+
+  it("the exact id still resolves", () => {
+    expect(missing(named(["D-1", "HW-1"]))).toStrictEqual([]);
+  });
+
+  it("a rename follows onto the door that names the set exactly, and leaves the others as they were", () => {
+    const m = apply(set, named(["D-1", "HW-1"], ["D-2", " HW-1 "], ["D-3", "hw-1"]), [saveSet("HW-2", {}, "HW-1")]);
+    expect(["D-1", "D-2", "D-3"].map((id) => valueOf(m, id))).toStrictEqual(["HW-2", " HW-1 ", "hw-1"]);
+    expect(missing(m).map((f) => f.elementIds[0]).sort()).toStrictEqual(["D-2", "D-3"]);
+  });
+
+  it("deleting a set is refused while a door names it exactly, and allowed when no door does", () => {
+    const del = { type: "delete_catalog_entry", entryType: SET, name: "HW-1" };
+    expect(refusal(set, named(["D-1", "HW-1"]), del)).not.toBeNull();
+    expect(refusal(set, named(["D-2", " HW-1 "], ["D-3", "hw-1"]), del)).toBeNull();
+  });
+
+  it("a rename that changes only letter case doesn't reach the doors (the kernel calls it the same name), so they are flagged", () => {
+    const m = apply(set, named(["D-1", "HW-1"]), [saveSet("hw-1", {}, "HW-1")]);
+    expect(valueOf(m, "D-1")).toBe("HW-1");
+    expect(missing(m).map((f) => f.message)).toStrictEqual(['D-1: hardware set "HW-1" matches no saved set as written (saved as "hw-1").']);
   });
 });

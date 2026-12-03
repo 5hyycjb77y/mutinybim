@@ -1,9 +1,9 @@
 /**
  * Hardware-set records: one catalog record per set, keyed by its id. Doors name a set in their
- * "Hardware set (Openings)" field; renaming a set follows onto those doors and deleting one is refused
- * while a door names it.
+ * "Hardware set (Openings)" field, by its id exactly as saved (letter case and spaces included); renaming a set
+ * follows onto those doors and deleting one is refused while a door names it.
  */
-import { catalogKey, elementValues, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ElementId } from "@permitzip/bim-kernel";
+import { catalogEntryOf, elementValues, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ElementId } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { HARDWARE_SET_KEY, HARDWARE_SET_PREFIX, HARDWARE_SET_TYPE } from "./ids";
 
@@ -27,7 +27,7 @@ export const CLOSING_LEAVES = ["each_leaf", "active_leaf_only"] as const;
 export const HARDWARE_SET_SCHEMA = z
   .object({
     type: z.literal(HARDWARE_SET_TYPE),
-    /** The key: doors store it; `catalogKey` compares it. */
+    /** The key: doors store it, and name the set only when their text is exactly this (batch 10). */
     id: z.string().trim().min(1).max(40),
     /** Display title. */
     name: z.string().trim().min(1).max(120),
@@ -68,11 +68,27 @@ function namedSet(el: BimElement): string | null {
   return typeof v === "string" && v.trim() !== "" ? v : null;
 }
 
+/**
+ * The saved set's own id, as written in its record, for any spelling the kernel files under the same key; null when
+ * no set is saved there.
+ */
+export function savedSetId(elements: Elements, name: string): string | null {
+  const stored = catalogEntryOf(elements, HARDWARE_SET_TYPE, name);
+  const id = stored ? Reflect.get(stored, "id") : undefined;
+  return typeof id === "string" ? id : null;
+}
+
+/**
+ * The doors that name the set filed under `key`. Batch 10: only doors whose text is the set's id exactly, so a
+ * rename never attaches a door the checks reported as naming no saved set (spaces at its ends, or another letter
+ * case), and such a door doesn't block deleting the set.
+ */
 function findUses(elements: Elements, key: string): readonly CatalogEntryUse[] {
+  const id = savedSetId(elements, key);
+  if (id === null) return [];
   const out: CatalogEntryUse[] = [];
   for (const el of elementValues(elements)) {
-    const v = namedSet(el);
-    if (v !== null && catalogKey(v) === key && el.kind === "opening") out.push({ id: el.id as ElementId, name: el.mark || el.id });
+    if (el.kind === "opening" && namedSet(el) === id) out.push({ id: el.id as ElementId, name: el.mark || el.id });
   }
   return out;
 }

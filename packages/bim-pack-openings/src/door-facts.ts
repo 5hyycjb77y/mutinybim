@@ -1,7 +1,7 @@
 /** Shared readers for the rules: the door, its name, its hardware set, its operation and its handing. */
 import { catalogEntryOf, elementTypeValue, fieldProviderRegistry, type BimElement, type Opening } from "@permitzip/bim-kernel";
 import type { RuleContext } from "@permitzip/bim-pack/runtime";
-import { HARDWARE_SET_SCHEMA, type HardwareSetEntry } from "./hardware-sets";
+import { HARDWARE_SET_SCHEMA, savedSetId, type HardwareSetEntry } from "./hardware-sets";
 import { HARDWARE_SET_KEY, HARDWARE_SET_TYPE } from "./ids";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -20,13 +20,16 @@ export type SetState =
   | { readonly s: "not_text"; readonly raw: string }
   | { readonly s: "dangling"; readonly id: string }
   | { readonly s: "padded"; readonly raw: string }
+  /** Batch 10: a set is saved under the same key, spelled differently (letter case or inner spaces). */
+  | { readonly s: "spelled"; readonly raw: string; readonly savedAs: string }
   | { readonly s: "unreadable"; readonly id: string }
   | { readonly s: "ok"; readonly id: string; readonly entry: HardwareSetEntry };
 
 /**
  * The hardware set a door names, read from the instance only and exactly as stored, as the parameter's reader (and
  * so the door schedule) shows it. Review fix: a value with spaces at its ends no longer resolves after trimming,
- * which made lint pass a door whose schedule cell named no saved set.
+ * which made lint pass a door whose schedule cell named no saved set. Batch 10: nor does another letter case or run
+ * of inner spaces; the door's text must be the set's id exactly.
  */
 export function resolveSet(elements: Elements, door: BimElement): SetState {
   const v = door.kind === "opening" ? door.values?.[HARDWARE_SET_KEY] : undefined;
@@ -37,6 +40,9 @@ export function resolveSet(elements: Elements, door: BimElement): SetState {
   const id = v;
   const stored = catalogEntryOf(elements, HARDWARE_SET_TYPE, id);
   if (!stored) return { s: "dangling", id };
+  // Batch 10: the kernel files "hw-1" and "HW-1" under one key; the door must spell the id as saved.
+  const savedAs = savedSetId(elements, id);
+  if (savedAs !== null && savedAs !== v) return { s: "spelled", raw: v, savedAs };
   const parsed = HARDWARE_SET_SCHEMA.safeParse(stored);
   return parsed.success ? { s: "ok", id: parsed.data.id, entry: parsed.data } : { s: "unreadable", id };
 }

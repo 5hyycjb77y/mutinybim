@@ -42,10 +42,13 @@ describe("resolveSet", () => {
   });
   it("not_text for a non-string", () => expect(setOf(7)).toEqual({ s: "not_text", raw: "7" }));
   it("dangling when no record has that id", () => expect(setOf("HW-404")).toEqual({ s: "dangling", id: "HW-404" }));
-  it("ok with the parsed entry, whatever the letter case", () => {
-    const r = setOf("hw-1");
+  it("ok with the parsed entry for the exact id", () => {
+    const r = setOf("HW-1");
     expect(r.s).toBe("ok");
     if (r.s === "ok") expect(r.entry.closingDevice).toBe("closer");
+  });
+  it("batch 10: another letter case is spelled differently from the saved id, not ok", () => {
+    expect(setOf("hw-1")).toEqual({ s: "spelled", raw: "hw-1", savedAs: "HW-1" });
   });
   it("unreadable when the stored record no longer parses", () => {
     const rec = base.elements["etype:openings_hw:HW-1"] as BimElement & { entry: Record<string, unknown> };

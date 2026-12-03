@@ -228,7 +228,8 @@ The review's fixes are listed under "The review" above. These three are the buil
   - A project table that can't be read stops the check. Two tables applying at once stop it too.
   - Table cells are converted from their column's unit; an unknown unit is refused at save.
   - A negative rating doesn't read; only zero is unrated.
-  - A hardware-set id is matched exactly as stored, spaces included.
+  - A hardware-set id is matched exactly as stored, spaces included. Batch 10: letter case too (it was folded until
+    then, against this claim); see the batch 10 section.
   - Every `DOUBLE_DOOR_*` operation is a pair. A pair whose leaves swing opposite ways gets "not checked" on an exit
     door that must swing with egress.
 

@@ -32,6 +32,7 @@ const hardwareSetMissing: RuleDef = {
     else if (s.s === "not_text") say(`hardware set value ${quoted(s.raw)} isn't text; enter a hardware set id.`);
     else if (s.s === "dangling") say(`hardware set "${quoted(s.id)}" isn't saved in this model.`);
     else if (s.s === "padded") say(`hardware set "${quoted(s.raw)}" has spaces at its ends, so it matches no saved set as written.`);
+    else if (s.s === "spelled") say(`hardware set "${quoted(s.raw, 24)}" matches no saved set as written (saved as "${quoted(s.savedAs, 24)}").`);
     else if (s.s === "unreadable") say(`hardware set "${quoted(s.id)}" has fields this add-on can't read; save it again.`);
   },
 };

@@ -39,7 +39,9 @@ Each check, and what it rests on:
 - `openings.rated_door_hold_open` (error): flags such a door when its hardware set's hold-open is `mechanical`. A
   hold-open recorded as releasing on a fire or smoke signal isn't flagged.
 - `openings.hardware_set_missing` (warning): flags a door that names no hardware set saved in the model, once the
-  model has any.
+  model has any. A door names a set only by its id exactly as saved: another letter case, or spaces at the ends,
+  match nothing, and the finding gives the saved spelling. Renaming a set follows onto the doors that name it
+  exactly. A rename that only changes letter case doesn't reach the doors, so they are then flagged.
 - `openings.hardware_handing_mismatch` (warning): flags a handed hardware set that differs from the door's handing,
   as the schedule shows it.
 - `openings.hardware_operation_mismatch` (warning): flags pair hardware recorded on a single leaf, and a pair with no
