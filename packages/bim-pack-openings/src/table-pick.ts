@@ -97,7 +97,8 @@ export function pickTable<T extends SavedTable>(elements: Elements, type: Catalo
     // where they don't (project scope, every stage), so it can't be passed over for a looser table.
     const name = text(get("name")) ?? text(get("id")) ?? rec.id;
     const rawStages = get("stages");
-    const stages = Array.isArray(rawStages) && rawStages.every((s) => typeof s === "string") ? (rawStages as string[]) : null;
+    // Batch 10: a blank stage id names no stage, so a list with one reads as unknown too.
+    const stages = Array.isArray(rawStages) && rawStages.every((s) => typeof s === "string" && s.trim() !== "") ? (rawStages as string[]) : null;
     candidates.push({ scope: get("scope") === "firm" ? "firm" : "project", stages, table: null, name, problem: problemOf(parsed.error.issues, name) });
   }
   const live = candidates.filter((c) => applies(c.stages, stage));

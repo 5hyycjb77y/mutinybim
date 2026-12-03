@@ -236,3 +236,24 @@ describe("objection: a row applies from its stated occupant count, not a hair be
     expect(exitOn(1)).toStrictEqual([]);
   });
 });
+
+describe("objection: a damaged project table with a blank stage id still stops the check", () => {
+  const firm = saveTable({ ...TEST_RATING_TABLE, id: "test-only-firm-table", name: "Test-only firm table", scope: "firm" });
+  const damaged = (stages: unknown) => {
+    const m = apply(set, base, [firm]);
+    const el = Object.values(m.elements).find((e) => e.kind === "service_catalog" && e.entry.type === TEST_RATING_TABLE.type && (e.entry as { scope?: string }).scope === "project");
+    if (el?.kind !== "service_catalog") throw new Error("no stored project table");
+    return withElement(m, { ...el, entry: { ...el.entry, rows: [[1]], stages } } as BimElement);
+  };
+  const rating = (m: ModelState) => onD(m).filter((f) => f.rule === R.doorRatingMismatch || f.rule === R.ratingNotChecked).map((f) => f.rule);
+
+  it("stages [\"\"] reads as unknown stages (every stage), so the firm table doesn't take over", () => {
+    expect(rating(damaged([""]))).toStrictEqual([R.ratingNotChecked]);
+    expect(rating(damaged(["  "]))).toStrictEqual([R.ratingNotChecked]);
+  });
+
+  it("controls: a well-formed stage list for another stage still excludes the damaged record; a non-list stops it", () => {
+    expect(rating(damaged(["occupancy"]))).toStrictEqual([R.doorRatingMismatch]);
+    expect(rating(damaged("occupancy"))).toStrictEqual([R.ratingNotChecked]);
+  });
+});
