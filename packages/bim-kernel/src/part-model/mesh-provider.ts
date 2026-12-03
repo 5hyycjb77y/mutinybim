@@ -20,22 +20,37 @@ export function registerPartMeshProvider(next: PartMeshProvider | null): void {
   partMeshProviderGeneration++;
 }
 
-const modelKeys = new WeakMap<AnyPartModel, { readonly shape: string; readonly imports: readonly ImportedBodyRef[] }>();
+const modelKeys = new WeakMap<AnyPartModel, { shape?: string; readonly imports: readonly ImportedBodyRef[]; readonly detailBlind: boolean }>();
+
+function modelKey(model: AnyPartModel) {
+  let key = modelKeys.get(model);
+  if (!key) {
+    const imports = isSolidProgramModel(model) ? model.features.flatMap((f) => f.kind === "imported" ? [f.body] : []) : [];
+    const detailBlind = !model.features.some((f) => f.kind === "imported" || ("visibility" in f && f.visibility !== undefined));
+    key = { imports, detailBlind };
+    modelKeys.set(model, key);
+  }
+  return key;
+}
+
+/** Whether the model's geometry is identical at every detail level. */
+export function isDetailBlind(model: AnyPartModel): boolean {
+  return modelKey(model).detailBlind;
+}
 
 /** The model's shape, without its types table (sizes don't change the recipe). */
 export function modelMeshKey(model: AnyPartModel, detail: DetailLevel): string {
-  let key = modelKeys.get(model);
-  if (!key) {
+  const key = modelKey(model);
+  if (key.shape === undefined) {
     const { types: _sizes, ...shape } = model;
-    const imports = isSolidProgramModel(model) ? model.features.flatMap((f) => f.kind === "imported" ? [f.body] : []) : [];
-    key = { shape: canonicalJson(shape), imports };
-    modelKeys.set(model, key);
+    key.shape = canonicalJson(shape);
   }
   if (key.imports.length === 0) return key.shape;
   return `${key.shape}|imports:${key.imports.map((ref) => importedBodyGeometryKey(ref, detail)).join(",")}`;
 }
 
-/** Everything the bodies' drawn solids depend on (each body adds its id). */
+/** Mesh key for the given resolved inputs. Individual drawn bodies append their body id. */
 export function bodiesMeshKey(model: AnyPartModel, detail: DetailLevel, resolved: Readonly<Record<string, ParamValue | null>>): string {
-  return `${detail}|${modelMeshKey(model, detail)}|${canonicalJson(resolved)}`;
+  const d = isDetailBlind(model) ? "any" : detail;
+  return `${d}|${modelMeshKey(model, detail)}|${canonicalJson(resolved)}`;
 }
