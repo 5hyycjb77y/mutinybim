@@ -38,7 +38,7 @@ const opening = z.strictObject({
   level: id,
   width: positive,
   leaf: z.number().nonnegative().nullable().optional(),
-  leafWidths: z.array(positive).max(2).optional(),
+  leafWidths: z.array(positive).length(2).optional(),
   pair: z.boolean(),
   ext: z.boolean(),
   hinge: z.enum(["a", "b", "both", "none"]),

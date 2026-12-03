@@ -59,3 +59,21 @@ test("an interior wall stub is retained without splitting the enclosing room", (
   expect(doc.rooms.map(r => r.id)).toEqual(["R"]);
   expect(doc.walls.find(w => w.id === "stub")?.exterior).toBe(false);
 });
+
+test("the local mirror rejects a single-door leafWidths field as the independent consumer does", () => {
+  const doc=emit(specimen(),source);
+  expect(doc.openings[0]).not.toHaveProperty("leafWidths");
+  expect(studioBuildingSchema.safeParse({...doc,openings:[{...doc.openings[0],leafWidths:[1]}]}).success).toBe(false);
+});
+
+test("generated split, room and mass IDs cannot shadow valid authored IDs, including a 128-character host", () => {
+  const longId="x".repeat(128);
+  const shell=outlineWalls(rectangle);
+  const input=model(level,wall(longId,[0,0],[6000,0]),...shell.slice(1),wall("divider",[3000,0],[3000,4000]),
+    room("mass:1",[[0,0],[3000,0],[3000,4000],[0,4000]]));
+  const doc=emit(input,source);
+  const ids=[...doc.walls,...doc.rooms,...doc.masses,...doc.levels].map(r=>r.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids.every(id=>/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id))).toBe(true);
+  expect(emit(model(...Object.values(input.elements).reverse()),source)).toEqual(doc);
+});

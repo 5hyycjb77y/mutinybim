@@ -105,7 +105,16 @@ export function sameRing(a: Point[], b: Point[]): boolean {
     bb = corners(b);
   return aa.length === bb.length && bb.some((p, j) => near(aa[0]!, p) && aa.every((v, i) => near(v, bb[(j + i) % bb.length]!)));
 }
-export function buildPlan(sources: Segment[]) {
+/** Reserve a deterministic derived ID without truncating its distinguishing suffix. */
+export function derivedId(used: Set<string>, stem: string, index: number): string {
+  for (let attempt=0; ; attempt++) {
+    const suffix=":"+index+(attempt ? ":"+attempt : "");
+    const id=stem.slice(0,128-suffix.length)+suffix;
+    if (!used.has(id)) { used.add(id); return id; }
+  }
+}
+
+export function buildPlan(sources: Segment[], reservedIds = new Set(sources.map(s=>s.id))) {
   if (!sources.length) throw new GeometryError("Wall geometry must form at least one closed face.");
   const ordered = sources.slice().sort((a, b) => cmp(a.id, b.id));
   if (new Set(ordered.map(s => s.id)).size !== ordered.length) throw new GeometryError("Wall ids must be unique.");
@@ -146,7 +155,7 @@ export function buildPlan(sources: Segment[]) {
         byPair.set(pair, index);
         endpoints.push([a, b]);
         edges.push({
-          id: verts.length === 2 ? s.id : s.id + ":" + k,
+          id: verts.length === 2 ? s.id : derivedId(reservedIds,s.id,k),
           a: nodes[a]!,
           b: nodes[b]!,
           thickness: s.thickness,

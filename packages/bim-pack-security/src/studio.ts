@@ -2,7 +2,7 @@ import { elementTypeValue, OPENING_SILL_KEY, type Level, type Opening, type Room
 import type { ModelState, PackReadDef } from "@permitzip/bim-pack/runtime";
 import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
-import { buildPlan, cmp, dot, EPS, GeometryError, move, near, onSegment, sameRing, unit, type Point } from "./studio-plan";
+import { buildPlan, cmp, derivedId, dot, EPS, GeometryError, move, near, onSegment, sameRing, unit, type Point } from "./studio-plan";
 import { leafGeometry, point, studioBuildingSchema, studioId, type StudioBuilding, type StudioOpening } from "./studio-schema";
 const positive = z.number().positive();
 const details = z.strictObject({
@@ -91,9 +91,10 @@ export function serializeStudioBuilding(model: Input, options: StudioOptions): S
       thickness: metres(w.thickness)
     };
   });
-  const plan = buildPlan(segments);
+  const ids=new Set<string>([level.id,...walls.map(w=>w.id),...rooms.map(r=>r.id),...openings.map(o=>o.id)]);
+  const plan = buildPlan(segments,ids);
   const traced = plan.faces.map((pts, i) => ({
-    id: "face:" + (i + 1),
+    id: derivedId(ids,"face",i+1),
     name: "Face " + (i + 1),
     pts,
     zone: null,
@@ -203,7 +204,7 @@ export function serializeStudioBuilding(model: Input, options: StudioOptions): S
     frame: "metres:+x-east,+y-south",
     site,
     masses: plan.masses.map((pts, i) => ({
-      id: "mass:" + (i + 1),
+      id: derivedId(ids,"mass",i+1),
       name: "Mass " + (i + 1),
       pts,
       h: slabHeight,
