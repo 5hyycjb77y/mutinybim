@@ -1,5 +1,5 @@
 import { elementsOfKind, float32Ulp, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
-import { aabbOfPoints, distance, growAabb, hullConvex, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
+import { aabbOfPoints, growAabb, hullConvex, measureMotionPair, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
 import { levelElevation, partPointsInModel } from "../../shapes";
 import { UniformGrid } from "../../spatial/grid";
@@ -42,6 +42,7 @@ interface ObstacleTrack extends Track {
   readonly clearanceMm: number;
   failed?: string;
   uncertainClash?: boolean;
+  hasHardClash?: boolean;
 }
 
 interface SelfTrack extends Track {
@@ -150,23 +151,84 @@ function boxOfRigid(m: RigidMat4, b: Aabb): Aabb {
   return { min: p3(tx - ex, ty - ey, tz - ez), max: p3(tx + ex, ty + ey, tz + ez) };
 }
 
+/** Write tight world AABB (grown by `pad`) of a rest-frame AABB moved by a rigid transform into `out[off..off+5]`. */
+function boxOfRigidInto(m: RigidMat4, b: Aabb, pad: number, out: Float64Array, off: number): void {
+  if (b.min.x > b.max.x) {
+    out[off] = out[off + 1] = out[off + 2] = Infinity;
+    out[off + 3] = out[off + 4] = out[off + 5] = -Infinity;
+    return;
+  }
+  const cx = (b.min.x + b.max.x) / 2;
+  const cy = (b.min.y + b.max.y) / 2;
+  const cz = (b.min.z + b.max.z) / 2;
+  const hx = (b.max.x - b.min.x) / 2;
+  const hy = (b.max.y - b.min.y) / 2;
+  const hz = (b.max.z - b.min.z) / 2;
+  const tx = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+  const ty = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+  const tz = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+  const ex = Math.abs(m[0]) * hx + Math.abs(m[4]) * hy + Math.abs(m[8]) * hz + pad;
+  const ey = Math.abs(m[1]) * hx + Math.abs(m[5]) * hy + Math.abs(m[9]) * hz + pad;
+  const ez = Math.abs(m[2]) * hx + Math.abs(m[6]) * hy + Math.abs(m[10]) * hz + pad;
+  out[off] = tx - ex;
+  out[off + 1] = ty - ey;
+  out[off + 2] = tz - ez;
+  out[off + 3] = tx + ex;
+  out[off + 4] = ty + ey;
+  out[off + 5] = tz + ez;
+}
+
+function boxGapFlat(boxes: Float64Array, off: number, b: Aabb): number {
+  const dx = Math.max(0, boxes[off]! - b.max.x, b.min.x - boxes[off + 3]!);
+  const dy = Math.max(0, boxes[off + 1]! - b.max.y, b.min.y - boxes[off + 4]!);
+  const dz = Math.max(0, boxes[off + 2]! - b.max.z, b.min.z - boxes[off + 5]!);
+  return dx === 0 && dy === 0 && dz === 0 ? 0 : Math.hypot(dx, dy, dz);
+}
+
+function boxGapFlatPair(a: Float64Array, aOff: number, b: Float64Array, bOff: number): number {
+  const dx = Math.max(0, a[aOff]! - b[bOff + 3]!, b[bOff]! - a[aOff + 3]!);
+  const dy = Math.max(0, a[aOff + 1]! - b[bOff + 4]!, b[bOff + 1]! - a[aOff + 4]!);
+  const dz = Math.max(0, a[aOff + 2]! - b[bOff + 5]!, b[bOff + 2]! - a[aOff + 5]!);
+  return dx === 0 && dy === 0 && dz === 0 ? 0 : Math.hypot(dx, dy, dz);
+}
+
 /** A rest-frame convex piece moved by a proper rigid transform: points shift and turn, unit normals and crease edges only turn (no hull rebuild). */
 function moveConvex(m: RigidMat4, c: Convex, local: RigidMat4, world: RigidMat4): Convex {
   const m0 = m[0], m1 = m[1], m2 = m[2];
   const m4 = m[4], m5 = m[5], m6 = m[6];
   const m8 = m[8], m9 = m[9], m10 = m[10];
   const m12 = m[12], m13 = m[13], m14 = m[14];
+  const pLen = c.points.length;
+  const points = new Array<P3>(pLen);
   // Match standing geometry: pose into Float32 in part coordinates, then place in model doubles.
-  const points = sameMat4(local, IDENTITY_MAT4)
-    ? c.points.map((p) => p3(m0 * p.x + m4 * p.y + m8 * p.z + m12, m1 * p.x + m5 * p.y + m9 * p.z + m13, m2 * p.x + m6 * p.y + m10 * p.z + m14))
-    : c.points.map((p) => {
-        const x = Math.fround(local[0] * p.x + local[4] * p.y + local[8] * p.z + local[12]);
-        const y = Math.fround(local[1] * p.x + local[5] * p.y + local[9] * p.z + local[13]);
-        const z = Math.fround(local[2] * p.x + local[6] * p.y + local[10] * p.z + local[14]);
-        return p3(world[0] * x + world[4] * y + world[8] * z + world[12], world[1] * x + world[5] * y + world[9] * z + world[13], world[2] * x + world[6] * y + world[10] * z + world[14]);
-      });
-  const normals = c.normals.map((v) => p3(m0 * v.x + m4 * v.y + m8 * v.z, m1 * v.x + m5 * v.y + m9 * v.z, m2 * v.x + m6 * v.y + m10 * v.z));
-  const edges = c.edges.map((v) => p3(m0 * v.x + m4 * v.y + m8 * v.z, m1 * v.x + m5 * v.y + m9 * v.z, m2 * v.x + m6 * v.y + m10 * v.z));
+  if (sameMat4(local, IDENTITY_MAT4)) {
+    for (let i = 0; i < pLen; i++) {
+      const p = c.points[i]!;
+      points[i] = { x: m0 * p.x + m4 * p.y + m8 * p.z + m12, y: m1 * p.x + m5 * p.y + m9 * p.z + m13, z: m2 * p.x + m6 * p.y + m10 * p.z + m14 };
+    }
+  } else {
+    const l0 = local[0], l1 = local[1], l2 = local[2], l4 = local[4], l5 = local[5], l6 = local[6], l8 = local[8], l9 = local[9], l10 = local[10], l12 = local[12], l13 = local[13], l14 = local[14];
+    const w0 = world[0], w1 = world[1], w2 = world[2], w4 = world[4], w5 = world[5], w6 = world[6], w8 = world[8], w9 = world[9], w10 = world[10], w12 = world[12], w13 = world[13], w14 = world[14];
+    for (let i = 0; i < pLen; i++) {
+      const p = c.points[i]!;
+      const x = Math.fround(l0 * p.x + l4 * p.y + l8 * p.z + l12);
+      const y = Math.fround(l1 * p.x + l5 * p.y + l9 * p.z + l13);
+      const z = Math.fround(l2 * p.x + l6 * p.y + l10 * p.z + l14);
+      points[i] = { x: w0 * x + w4 * y + w8 * z + w12, y: w1 * x + w5 * y + w9 * z + w13, z: w2 * x + w6 * y + w10 * z + w14 };
+    }
+  }
+  const nLen = c.normals.length;
+  const normals = new Array<P3>(nLen);
+  for (let i = 0; i < nLen; i++) {
+    const v = c.normals[i]!;
+    normals[i] = { x: m0 * v.x + m4 * v.y + m8 * v.z, y: m1 * v.x + m5 * v.y + m9 * v.z, z: m2 * v.x + m6 * v.y + m10 * v.z };
+  }
+  const eLen = c.edges.length;
+  const edges = new Array<P3>(eLen);
+  for (let i = 0; i < eLen; i++) {
+    const v = c.edges[i]!;
+    edges[i] = { x: m0 * v.x + m4 * v.y + m8 * v.z, y: m1 * v.x + m5 * v.y + m9 * v.z, z: m2 * v.x + m6 * v.y + m10 * v.z };
+  }
   return { points, normals, edges };
 }
 
@@ -183,7 +245,7 @@ function hasTravel(def: PartTypeDefinition): boolean {
 
 /** The medium solid may omit material shown at fine detail. Fine-only voids keep the medium solid conservative. */
 function losesMaterialAtMedium(def: PartTypeDefinition): boolean {
-  return def.model !== undefined && isPartModel3(def.model) && def.model.features.some((f) => {
+  return def.model !== undefined && "features" in def.model && def.model.features.some((f) => {
     if (!("operation" in f) || !("visibility" in f) || !f.visibility) return false;
     return f.operation === "join" ? !f.visibility.includes("medium")
       : f.visibility.includes("medium") && !f.visibility.includes("fine");
@@ -322,9 +384,9 @@ function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
   // of them with a body in the travel's reach gets its own untested pair, so a filter by element keeps it.
   const own = why.find((u) => !u.other && !u.refine);
   const reach = own ? travelReach(ctx, el) : null;
-  if (own && reach && body) {
+  if (own && reach) {
     const covered = new Set(why.flatMap((u) => u.other ? [u.other.key] : []));
-    for (const { other } of obstaclesFor(ctx, el, body, reach)) {
+    for (const { other } of obstaclesFor(ctx, el, body ?? null, reach)) {
       if (ctx.pairsFrom && !ctx.pairsFrom.has(el.id) && (!other.elementId || !ctx.pairsFrom.has(other.elementId))) continue;
       if (!covered.has(other.key)) why.push({ why: `${own.why}, so ${otherName(ctx, other)} isn't shown clear of it`, other, ownFault: true });
     }
@@ -412,32 +474,36 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
   });
 
   // Per-body transform index lookup: map each body id to its slot in `state.bodies` (order is fixed across states).
-  const slots = restBodies.map((b) => swept.states[0]?.bodies.findIndex((x) => x.id === b.id) ?? -1);
-  const frames = restBodies.map((rb, bi) => {
-    const frame = (local: RigidMat4) => {
-      const world = mulRigid(worldOfPart, local);
-      return { local, world, box: boxOfRigid(world, rb.restBox) };
-    };
-    return rb.stationary ? [frame(rb.firstTransform)] : swept.states.map((state) => {
-      const direct = state.bodies[slots[bi]!];
-      return frame((direct?.id === rb.id ? direct : state.bodies.find((b) => b.id === rb.id))?.transform ?? IDENTITY_MAT4);
-    });
-  });
-  const pose = (rb: RestBody, { local, world, box }: (typeof frames)[number][number]) => {
-    let pieces: Convex[] | undefined;
-    return {
-      id: rb.id,
-      box: growAabb(box, rb.roundoff),
-      pieces: () => (pieces ??= rb.restConvexes.map((c) => moveConvex(world, c, local, worldOfPart))),
-    };
+  const bodySlotInState = restBodies.map((b) => swept.states[0]?.bodies.findIndex((x) => x.id === b.id) ?? -1);
+  const bodyTransformAt = (state: SweepState, bi: number, rb: RestBody): RigidMat4 => {
+    const slot = bodySlotInState[bi] ?? -1;
+    const direct = slot >= 0 ? state.bodies[slot] : undefined;
+    if (direct?.id === rb.id) return direct.transform;
+    return state.bodies.find((x) => x.id === rb.id)?.transform ?? IDENTITY_MAT4;
   };
 
-  // The same state boxes also enclose the sweep, with its sampling and rounding bounds.
+  // Precompute each body's per-state world AABB (flat Float64Array) and swept world AABB across all states.
+  const bodyStateBoxes: Array<Float64Array | null> = new Array(restBodies.length).fill(null);
   const bodySweptBoxes: Aabb[] = restBodies.map((rb, bi) => {
     if (rb.restBox.min.x > rb.restBox.max.x) return EMPTY_AABB;
-    const boxes = frames[bi]!;
-    const union = boxes.reduce((box, next) => unionAabb(box, next.box), boxes[0]!.box);
-    return growAabb(union, missedByBody[bi]! + rb.roundoff);
+    if (rb.stationary && !swept.bounds.missedByBody[rb.id]) return growAabb(boxOfRigid(mulRigid(worldOfPart, rb.firstTransform), rb.restBox), rb.roundoff);
+    const boxes = new Float64Array(n * 6);
+    bodyStateBoxes[bi] = boxes;
+    let ux0 = Infinity, uy0 = Infinity, uz0 = Infinity, ux1 = -Infinity, uy1 = -Infinity, uz1 = -Infinity;
+    for (let s = 0; s < n; s++) {
+      const state = swept.states[s];
+      if (!state) continue;
+      const off = s * 6;
+      boxOfRigidInto(mulRigid(worldOfPart, bodyTransformAt(state, bi, rb)), rb.restBox, rb.roundoff, boxes, off);
+      if (boxes[off]! < ux0) ux0 = boxes[off]!;
+      if (boxes[off + 1]! < uy0) uy0 = boxes[off + 1]!;
+      if (boxes[off + 2]! < uz0) uz0 = boxes[off + 2]!;
+      if (boxes[off + 3]! > ux1) ux1 = boxes[off + 3]!;
+      if (boxes[off + 4]! > uy1) uy1 = boxes[off + 4]!;
+      if (boxes[off + 5]! > uz1) uz1 = boxes[off + 5]!;
+    }
+    const missed = missedByBody[bi]!;
+    return { min: p3(ux0 - missed, uy0 - missed, uz0 - missed), max: p3(ux1 + missed, uy1 + missed, uz1 + missed) };
   });
 
   // Use the represented geometry to find obstacles at sampled poses, including when rounding widens it.
@@ -479,7 +545,17 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
     }
   }
 
-  const fixedPosed = restBodies.map((rb, bi) => rb.stationary ? pose(rb, frames[bi]![0]!) : null);
+  const fixedPosed = restBodies.map((rb) => {
+    if (!rb.stationary) return null;
+    const world = mulRigid(worldOfPart, rb.firstTransform);
+    const fixedBox = growAabb(boxOfRigid(world, rb.restBox), rb.roundoff);
+    let pieces: Convex[] | null = null;
+    return {
+      id: rb.id,
+      box: fixedBox,
+      pieces: (): Convex[] => (pieces ??= rb.restConvexes.map((c) => moveConvex(world, c, rb.firstTransform, worldOfPart))),
+    };
+  });
 
   // Pairs of two stationary bodies only need one overlap test (broadcast across every state).
   const dynamicSelf: SelfTrack[] = [];
@@ -510,19 +586,37 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
       for (const bi of track.bodyIdx) activeBody[bi] = 1;
     }
 
-    const posed: Array<ReturnType<typeof pose> | null> = new Array(restBodies.length).fill(null);
+    const hardTol = ctx.config.tolerance_in * MM_PER_IN;
+    const activeIndices: number[] = [];
+    for (let bi = 0; bi < restBodies.length; bi++) if (activeBody[bi]) activeIndices.push(bi);
+    const statePieces: Array<Convex[] | null> = new Array(restBodies.length).fill(null);
+    const getPieces = (s: number, bi: number): readonly Convex[] => {
+      const fixed = fixedPosed[bi];
+      if (fixed) return fixed.pieces();
+      let cached = statePieces[bi];
+      if (cached) return cached;
+      const rb = restBodies[bi]!;
+      const local = bodyTransformAt(swept.states[s]!, bi, rb);
+      const world = mulRigid(worldOfPart, local);
+      const rc = rb.restConvexes;
+      cached = new Array<Convex>(rc.length);
+      for (let i = 0; i < rc.length; i++) cached[i] = moveConvex(world, rc[i]!, local, worldOfPart);
+      statePieces[bi] = cached;
+      return cached;
+    };
     for (let s = 0; s < n; s++) {
-      for (let bi = 0; bi < restBodies.length; bi++) {
-        if (!activeBody[bi]) continue;
-        posed[bi] = fixedPosed[bi] ?? pose(restBodies[bi]!, frames[bi]![s]!);
-      }
-      for (const track of tracks) {
+      for (let i = 0; i < activeIndices.length; i++) statePieces[activeIndices[i]!] = null;
+      const off = s * 6;
+      for (let ti = 0; ti < tracks.length; ti++) {
+        const track = tracks[ti]!;
         const other = track.other;
         if (track.failed) continue;
-        for (const bi of track.candidates) {
-          const b = posed[bi]!;
-          // Boxes farther apart than the clearance can't hold solids closer than it (overlapping boxes have gap 0 and must still be tested when clearance is 0).
-          const bg = boxGap(b.box, other.box);
+        const candidates = track.candidates;
+        for (let ci = 0; ci < candidates.length; ci++) {
+          const bi = candidates[ci]!;
+          const rb = restBodies[bi]!;
+          const fixed = fixedPosed[bi];
+          const bg = fixed ? boxGap(fixed.box, other.box) : boxGapFlat(bodyStateBoxes[bi]!, off, other.box);
           const missed = missedByBody[bi]!;
           const required = track.clearanceMm + missed;
           if (bg > 0 && bg >= required) continue;
@@ -534,44 +628,43 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
             track.failed = e instanceof Error ? e.message : String(e);
             break;
           }
-          if (missed > 0 && !track.uncertainClash && !swept.uncertified && (!track.uncertainGap || bg < missed)) {
-            // Use GJK's supporting-plane lower bound. Stop when both coverage flags are decided.
-            pieces: for (const piece of b.pieces()) {
-              for (const target of theirs) {
-                const lower = Math.max(bg, distance(piece, target, true));
-                if (lower < required) track.uncertainGap = true;
-                if (lower < missed) {
-                  track.uncertainClash = true;
-                  break pieces;
-                }
-                if (track.uncertainGap && bg >= missed) break pieces;
-              }
-            }
-          }
-          if (bg > 0 && bg >= track.clearanceMm) continue;
-          const m = measurePair(b.pieces(), theirs, track.clearanceMm, true);
+          const checkUGap = missed > 0 && !swept.uncertified && !track.hasHardClash && !track.uncertainGap;
+          const checkUClash = missed > 0 && !swept.uncertified && !track.hasHardClash && !track.uncertainClash && bg < missed;
+          const needMeasure = bg === 0 || bg < track.clearanceMm;
+          if (!checkUGap && !checkUClash && !needMeasure) continue;
+          const res = measureMotionPair(getPieces(s, bi), theirs, track.clearanceMm, true, needMeasure, checkUGap, checkUClash, bg, required, missed);
+          if (res.uncertainGap) track.uncertainGap = true;
+          if (res.uncertainClash) track.uncertainClash = true;
+          const m = res.measure;
+          if (!m) continue;
           const signed = m.kind === "overlap" ? m.depthMm : -m.gapMm;
           if (m.kind === "gap" && m.gapMm >= track.clearanceMm) continue;
           if (m.kind === "overlap" && m.depthIsUpperBound) track.depthIsUpperBound = true;
+          if (signed > hardTol) track.hasHardClash = true;
           const was = track.signed[s];
           if (was === null || was === undefined || signed > was) {
             track.signed[s] = signed;
-            track.by[s] = b.id;
+            track.by[s] = rb.id;
           }
         }
       }
-      for (const track of dynamicSelf) {
+      for (let ti = 0; ti < dynamicSelf.length; ti++) {
+        const track = dynamicSelf[ti]!;
         const [ai, bi] = track.bodyIdx;
-        const a = posed[ai]!;
-        const b = posed[bi]!;
-        const gap = boxGap(a.box, b.box);
+        const fa = fixedPosed[ai];
+        const fb = fixedPosed[bi];
+        const gap = fa && fb ? boxGap(fa.box, fb.box)
+          : fa ? boxGapFlat(bodyStateBoxes[bi]!, off, fa.box)
+          : fb ? boxGapFlat(bodyStateBoxes[ai]!, off, fb.box)
+          : boxGapFlatPair(bodyStateBoxes[ai]!, off, bodyStateBoxes[bi]!, off);
+        const ra = restBodies[ai]!;
         const relative = track.missedMm;
         if (relative > 0 && gap <= relative && !swept.uncertified) track.uncertainGap = true;
         if (gap > 0) continue;
-        const m = measurePair(a.pieces(), b.pieces(), 0, true);
+        const m = measurePair(getPieces(s, ai), getPieces(s, bi), 0, true);
         if (m.kind !== "overlap") continue;
         track.signed[s] = m.depthMm;
-        track.by[s] = a.id;
+        track.by[s] = ra.id;
         if (m.depthIsUpperBound) track.depthIsUpperBound = true;
       }
     }

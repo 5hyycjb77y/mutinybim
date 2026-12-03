@@ -170,9 +170,38 @@ describe("checks: motion", () => {
     const fineOnly: PartTypeDefinition = { ...def, model: { ...m, features: m.features.map((f) => ({ ...f, visibility: ["fine"] })) } };
     expect(partMesh(fineOnly, { fold_q: 1 }, "fine").bounds.min[1]).toBe(600);
     expect(partMesh(fineOnly, { fold_q: 1 }, "medium").triangleCount).toBe(0);
-    const report = evaluateClashReport(leavesAndDuct(fineOnly), { types: ["motion"], minSeverity: "error" });
+    const model = leavesAndDuct(fineOnly);
+    const report = evaluateClashReport(model, { types: ["motion"], minSeverity: "error" });
     expect(report.total).toBe(0);
     expect(report.not_checked).toContainEqual(expect.objectContaining({ elements: expect.arrayContaining(["leaves-1"]), reason: expect.stringMatching(/medium detail/) }));
+    const ductIds = elementsOfKind(model.elements, "run_segment").map((e) => e.id);
+    const touched = evaluateClashReport(model, { types: ["motion"], scope: "touched", minSeverity: "error" }, ductIds);
+    expect(touched.total).toBe(0);
+    expect(touched.not_checked).toContainEqual(expect.objectContaining({ elements: ["leaves-1", ductIds[0]], reason: expect.stringMatching(/medium detail/) }));
+  });
+
+  it("qualifies travel against a schema 2 obstacle that omits a fine-only join at medium detail", () => {
+    const slide = slidingLeaf();
+    const { bodies: _b, joints: _j, closures: _c, ...restModel } = slide.model;
+    const fineJoin = {
+      id: "fine_tab", name: "Fine tab", kind: "extrude" as const, operation: "join" as const,
+      visibility: ["fine" as const], profile: slide.model.profiles[0]!.id, start: 0, end: 200,
+    };
+    const boxJoin = {
+      id: "med_base", name: "Medium base", kind: "extrude" as const, operation: "join" as const,
+      profile: slide.model.profiles[0]!.id, start: 0, end: 200,
+    };
+    const obstacle2: PartTypeDefinition = {
+      ...slide,
+      positions: [],
+      model: { ...restModel, schema: 2, features: [boxJoin, fineJoin] },
+    };
+    const model = leavesAndDuct(slide, obstacle2);
+    const report = evaluateClashReport(model, { types: ["motion"], minSeverity: "error" });
+    expect(report.not_checked).toContainEqual(expect.objectContaining({
+      elements: ["leaves-1", "obstacle"],
+      reason: expect.stringMatching(/omit at medium detail/),
+    }));
   });
 
   it("finds an imported obstacle whose medium mesh reaches the travel but its fine mesh does not", () => {
