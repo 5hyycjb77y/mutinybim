@@ -26,7 +26,8 @@ A model pins an add-on by id and version, so each version must name one build. T
   separate from the add-on's version.
 
 Every build up to the batch 10 commit `27b3b136` called itself 0.1.0; pin those by commit. 0.2.0 is the first
-version under this rule.
+version under this rule. 0.2.1 changes only messages and display rounding, and adds a read-side guard that the
+save check already covers.
 
 ## Basis and review
 
