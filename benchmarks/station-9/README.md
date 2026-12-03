@@ -4,7 +4,7 @@ A real building as an answer key. Station 9 is a two-storey, five-bay fire hall 
 
 The benchmark checks MutinyBIM's outputs two ways:
 
-- **against the input model**: could this result have come from this model? A made-up result can't pass these;
+- **against the input model**: does the result agree with this model? The checks cover the export's digest and element counts, one boundary record per model space with a floor, opening references that are real openings, the bay found by its model id with its scheduled door set, and the bay's closure. A result made for another model, or one with records missing, fails them. They don't recompute geometry, and no file check can tell a copied correct result from a computed one;
 - **against printed schedule values** (`answers.json`): each schedule answer cites its sheet and mark. The gross-area anchor (`bay.exteriorWallGross`) is the engine's own figure, and its entry says so.
 
 ```bash
@@ -73,7 +73,7 @@ Each heavy job has its own folder, runner and `expected.json`.
 | Check | What it does | Status |
 |---|---|---|
 | `heavy.chain-rebuild` ([`heavy/chain/`](heavy/chain/)) | Rebuilds the model from its public script chain, runs each step a second time, and compares every element with the public export | runnable. 28 of the 30 steps are public (two are left out: security, Division 08 rulings); ran on the Mac at `43d4e911`, 3 Dec 2026, in about 25 s: the export's 6,417 elements, 0 differences beyond the documented reference form |
-| `heavy.five-door-energyplus` ([`heavy/energyplus/`](heavy/energyplus/)) | Compiles the export to epJSON, counts the bay doors in it, and sizes every zone with the pinned EnergyPlus 26.1 (`-D`) | runnable. The compile and its checks ran on the Mac (`--dry-run`); the full job needs Linux x86_64, and `colab-first-run.ipynb` runs it on Colab. It ran end to end on Colab on 3 Dec 2026, engine `43d4e911` via the fork at `5e7898d7`: exit 0 in 52 s, 8 pass, 1 known gap (1 of 5 doors in the epJSON), one severe error (a 10 mm sliver wall in room 107), the same values as an earlier L4 run at `df52e3e`. With the #433 fix on the same engine, also on Colab: 5 of 5 doors, exit 2 |
+| `heavy.five-door-energyplus` ([`heavy/energyplus/`](heavy/energyplus/)) | Compiles the export to epJSON, counts the bay doors in it, and sizes every zone with the pinned EnergyPlus 26.1 (`-D`) | runnable. The compile and its checks ran on the Mac (`--dry-run`); the full job needs Linux x86_64, and `colab-first-run.ipynb` runs it on Colab. It ran end to end on Colab on 3 Dec 2026, engine `43d4e911` via the fork at `5e7898d7`: exit 0 in 52 s, 8 pass and 1 known gap (1 of 5 doors in the epJSON) of the 9 checks it had then, one severe error (a 10 mm sliver wall in room 107), the same values as an earlier L4 run at `df52e3e`. With the #433 fix on the same engine, also on Colab: 5 of 5 doors, exit 2 (6 pass, 3 gaps now passing, of 9). The job now has **10 checks**: a severe-message check came after those runs, so on main it gives 9 pass and 1 known gap. They validate the model digest, the epJSON counts, the bay-door set, the pinned EnergyPlus version and its completion, every zone sized, the severe errors, and the bay heating load within 1 % of the recorded value; they don't validate the building's real loads |
 
 ## Files
 
