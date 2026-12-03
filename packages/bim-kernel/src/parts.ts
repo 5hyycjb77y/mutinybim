@@ -6,7 +6,7 @@ import { dimSchema, PARAM_NAME, type Dim } from "./part-dim";
 import { evaluateFormula, FormulaError, formulaNames, parseFormula, PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "./part-model/formula";
 import { modelDims, resolvePartModel } from "./part-model/resolve";
 import { apply, boxCorners, modelDims2 } from "./part-model/resolve-2";
-import { resolvePartModel3 } from "./part-model/resolve-3";
+import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "./part-model/resolve-3";
 import type { DetailLevel } from "./part-model/schema";
 import { sizeNameCollision } from "./part-model/types-table";
 import { anyPartModelSchema, isPartModel3, isSolidProgramModel } from "./part-model/schema-3";
@@ -948,9 +948,15 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
   // A body this host hasn't loaded yet is said, but not kept: once it loads, the same sweep answers. The joints and closures
   // don't need it, so the sweep still goes through the range: a value the mechanism can't make further on is still found.
   let unloaded: SweepRefusal | null = null;
+  const shapeParams = modelShapeParams(def);
+  const shapeFixed = !shapeParams.has(sweep.param);
+  const at: Record<string, ParamValue> = { ...values, [sweep.param]: sweep.from };
+  const read = (d: Dim) => resolveDim(def, at, d);
+  const options = { detail, units };
+  const prepared = shapeFixed ? preparePartModel3(model, read, options) : null;
   const states = sweepStates(sweep, (value) => {
-    const at = { ...values, [sweep.param]: value };
-    const r = resolvePartModel3(model, (d) => resolveDim(def, at, d), { detail, units }, false);
+    at[sweep.param] = value;
+    const r = prepared ? posePreparedPartModel3(prepared, read, options, false) : resolvePartModel3(model, read, options, false);
     const missing = r.unloaded?.[0];
     if (!r.issues[0] && missing) unloaded ??= { refusedAt: value, why: missing.message, unloaded: true };
     return r.issues[0] ? r.issues[0].message : { bodies: r.bodies ?? [], joints: r.joints ?? [] };
@@ -968,8 +974,8 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
     let represented;
     let meshFailed = false;
     const first = states[0];
-    if (!uncertified && first && partMeshProvider && !modelShapeParams(def).has(sweep.param)) {
-      const drawn = Object.fromEntries([...modelShapeParams(def)].map((name) => [name, resolved[name] ?? null]));
+    if (!uncertified && first && partMeshProvider && shapeFixed) {
+      const drawn = Object.fromEntries([...shapeParams].map((name) => [name, resolved[name] ?? null]));
       try {
         represented = escapingRestBounds(bodiesMeshKey(model, detail, drawn), first.bodies);
       } catch (err) {
