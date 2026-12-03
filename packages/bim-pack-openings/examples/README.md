@@ -47,7 +47,7 @@ Each step prints the finding in plain words. For example, step 2:
 
     2. The closer is left off the hardware set.
        [error] openings.rated_door_closing_latching
-       D-101: rated door needs a closer and positive latching; hardware set HW-101 has no closer.
+       D-101: no closer (hardware set HW-101); a rated door needs a closer and positive latching.
        OK: exactly one finding, naming the door
 
 The last line counts how many mistakes were each caught by exactly one check. Widths print in the model's units

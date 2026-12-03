@@ -38,12 +38,12 @@ describe("rated_door_closing_latching", () => {
     expect(out.map((f) => f.rule)).toEqual([R.closingLatching]);
     expect(out[0]?.severity).toBe("error");
     expect(out[0]?.elementIds).toEqual(["D-1"]);
-    expect(out[0]?.message).toBe(`D-1: rated door needs a closer and positive latching; hardware set HW-1 has ${what}.`);
+    expect(out[0]?.message).toBe(`D-1: ${what} (hardware set HW-1); a rated door needs a closer and positive latching.`);
   });
 
   it("an unrated door in a rated wall is held to the same hardware, and says why", () => {
     const out = closing(oneDoor({ wallH: 1, set: { closingDevice: "none" } }));
-    expect(out.map((f) => f.message)).toEqual(["D-1: door in a 1-hour wall needs a closer and positive latching; hardware set HW-1 has no closer."]);
+    expect(out.map((f) => f.message)).toEqual(["D-1: no closer (hardware set HW-1); a door in a 1-hour wall needs a closer and positive latching."]);
   });
 
   it("a door that is neither rated nor in a rated wall needs neither", () => {
@@ -72,7 +72,7 @@ describe("rated_door_hold_open", () => {
     const out = closing(oneDoor({ rating: "90 min", wallH: 2, set: { holdOpen: "mechanical" } }));
     expect(out.map((f) => f.rule)).toEqual([R.holdOpen]);
     expect(out[0]?.severity).toBe("error");
-    expect(out[0]?.message).toBe("D-1: rated door must not be held open without a fire or smoke release; hardware set HW-1 has a mechanical hold-open.");
+    expect(out[0]?.message).toBe("D-1: mechanical hold-open (hardware set HW-1); a rated door must not be held open without a fire or smoke release.");
   });
 
   it.each(["none", "electromagnetic_released"])("%s passes", (h) => {
@@ -81,7 +81,7 @@ describe("rated_door_hold_open", () => {
 
   it("applies to an unrated door in a rated wall", () => {
     expect(closing(oneDoor({ wallH: 2, set: { holdOpen: "mechanical" } })).map((f) => f.message)).toEqual([
-      "D-1: door in a 2-hour wall must not be held open without a fire or smoke release; hardware set HW-1 has a mechanical hold-open.",
+      "D-1: mechanical hold-open (hardware set HW-1); a door in a 2-hour wall must not be held open without a fire or smoke release.",
     ]);
   });
 

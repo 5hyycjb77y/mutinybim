@@ -37,6 +37,8 @@ function applies(ctx: RuleContext, el: Parameters<RuleDef["run"]>[1]): Applies |
   return why === null ? null : { door, name: doorName(ctx, door), why, setId: set.id, entry: set.entry };
 }
 
+// Batch 11: every message here says what the set does first and why it matters after, as egress does, so a
+// 40-character mark and set id can only clip the general requirement, never what the record says.
 function emit(ctx: RuleContext, rule: string, a: Applies, message: string): void {
   const el = a.door;
   ctx.emit({ rule, severity: "error", elementIds: [el.id], at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
@@ -60,11 +62,11 @@ const closingLatching: RuleDef = {
     const noLatch = a.entry.latching === "none";
     if (noCloser || noLatch) {
       const has = noCloser && noLatch ? "no closer and no latching" : noCloser ? "no closer" : "no latching";
-      return emit(ctx, RULE_IDS.closingLatching, a, `${a.name}: ${a.why} needs a closer and positive latching; hardware set ${a.setId} has ${has}.`);
+      return emit(ctx, RULE_IDS.closingLatching, a, `${a.name}: ${has} (hardware set ${a.setId}); a ${a.why} needs a closer and positive latching.`);
     }
     // Batch 9: the same claim per leaf. A pair whose set closes only its active leaf leaves the other leaf open.
     if (a.entry.closingLeaves === "active_leaf_only" && doorOperation(ctx.model.elements, a.door).leaves === "pair") {
-      emit(ctx, RULE_IDS.closingLatching, a, `${a.name}: ${a.why} needs a closer on each leaf; hardware set ${a.setId} closes only the pair's active leaf.`);
+      emit(ctx, RULE_IDS.closingLatching, a, `${a.name}: only the pair's active leaf closes (hardware set ${a.setId}); a ${a.why} needs a closer on each leaf.`);
     }
   },
 };
@@ -81,7 +83,7 @@ const holdOpen: RuleDef = {
   run(ctx, el) {
     const a = applies(ctx, el);
     if (!a || a.entry.holdOpen !== "mechanical") return;
-    emit(ctx, RULE_IDS.holdOpen, a, `${a.name}: ${a.why} must not be held open without a fire or smoke release; hardware set ${a.setId} has a mechanical hold-open.`);
+    emit(ctx, RULE_IDS.holdOpen, a, `${a.name}: mechanical hold-open (hardware set ${a.setId}); a ${a.why} must not be held open without a fire or smoke release.`);
   },
 };
 
