@@ -326,6 +326,20 @@ describe("co-motion/1: the door and the truck on one clock", () => {
     for (const s of r.steps) expect(s.reason).toContain('closure "West trolley in its head track" solves joints at the tested states');
   });
 
+  it("holds the truck at its exit, so a door that closes long after the truck has gone is still certified", () => {
+    // Found by the earliest-roll run: a cruising truck passes the kernel's ±131072 mm pose limit about 50 s after it
+    // rolls, and every later step was sampled-only. Past the exit the truck is out of the scene; it holds there.
+    const m = need();
+    const scene = m.departureScene({ door: proxy() });
+    const st = m.departureStaging(m.proxyAreaM2(PROXY));
+    const tl = m.timelineOf({ strokeS: 10, qPart: 1, tOpen: -10, tGo: 0, tClose: 60 }, st);
+    expect(tl.truck.at(tl.truckExitAt + 100)).toBe(st.exitSlideMm);
+    expect(tl.truck.breaks).toContain(tl.truckExitAt);
+    const r = m.certifyTimeline(scene, tl.times, tl.door, tl.truck, { keepPairs: false });
+    expect(r.counts["sampled-only"]).toBe(0);
+    expect(r.certified).toBe(true);
+  });
+
   it("sits 0.5 % of its bound short, so a 1 % shrink of the bound would certify it", () => {
     const m = need();
     // A slider leaf moving 80 mm toward a box that slides 200 mm past it sideways: both movers charged.

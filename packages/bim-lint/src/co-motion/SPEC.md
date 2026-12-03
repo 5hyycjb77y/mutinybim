@@ -70,6 +70,17 @@ For the hull form: `y(t)` lies on the segment between its two sampled places, in
 `M_L` of its nearer sample `s`, so `|x(t) − y(t)| ≥ dist(L_s, H_B) − M_L` for that `s`, and the minimum over both
 `s` covers whichever is nearer.
 
+### The truck leaves the scene at its exit (design; found by the first run)
+
+A cruising truck passes the kernel's ±131072 mm pose limit about 50 s after it rolls, and every later step became
+`sampled-only` (ran, earliest-roll run 2 Dec: no timing with a late close certified, under either rule). So the truck
+profile takes the staging's `exitSlideMm` (its rear past the head's exterior face by the clearance plus a metre) and
+holds there; the exit is a profile break. Steps after the exit check the closing door against the truck parked at
+its exit. The real truck is farther: it only moves in −y, and when one plane `y = y0` has the whole truck on one
+side and every door pose (its full swept bounds) and the head on the other, each point pair's distance grows as the
+truck moves on (`|Δxz|² + (Δy − t)²` with `Δy < 0`), so the least gap only grows. That plane is checked per run
+(the runner's `exitSeparation`), not assumed.
+
 ## Mutation hooks (for the hostile check only)
 
 `CHOREO_MUTANT` (environment) selects a deliberately wrong rule so the suite can be shown to catch it:

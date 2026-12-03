@@ -34,8 +34,10 @@ export interface Timeline {
   readonly truckExitAt: number;
 }
 
-/** When the truck's slide reaches `slide`. */
+/** When the truck's slide reaches `slide` (a break of the profile when it is the truck's exit). */
 export function timeAtSlide(truck: Profile, tGo: number, slide: number): number {
+  const exact = truck.breaks.find((b) => b >= tGo && truck.at(b) === slide);
+  if (exact !== undefined) return exact;
   let lo = tGo;
   let hi = tGo + 1;
   while (truck.at(hi) < slide) hi = tGo + (hi - tGo) * 2;
@@ -49,7 +51,7 @@ export function timeAtSlide(truck: Profile, tGo: number, slide: number): number 
 
 export function timelineOf(c: Choreography, st: Staging): Timeline {
   const door = doorProfile({ tOpen: c.tOpen, strokeS: c.strokeS, qPart: c.qPart, tClose: c.tClose });
-  const truck = truckProfile({ tGo: c.tGo, accelMmS2: st.accelMmS2, vmaxMmS: st.vmaxMmS });
+  const truck = truckProfile({ tGo: c.tGo, accelMmS2: st.accelMmS2, vmaxMmS: st.vmaxMmS, exitSlideMm: st.exitSlideMm });
   const doorClosedAt = door.breaks[door.breaks.length - 1] ?? c.tOpen;
   const truckExitAt = timeAtSlide(truck, c.tGo, st.exitSlideMm);
   const t0 = Math.min(c.tOpen, c.tGo);

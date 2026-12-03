@@ -77,23 +77,42 @@ export interface TruckMotion {
   readonly accelMmS2: number;
   /** Top speed through the door, mm/s (ASSUMED). */
   readonly vmaxMmS: number;
+  /**
+   * The slide (mm) at which the truck is past everything it could meet. From then on it holds there: it is out of the
+   * scene. Without it a cruising truck passes the kernel's ±131072 mm pose limit and every later step is sampled-only.
+   */
+  readonly exitSlideMm?: number;
 }
 
 /** The truck's slide (mm travelled toward the exterior) over time: at rest, constant acceleration, then constant speed. Never reverses. */
 export function truckProfile(m: TruckMotion): Profile {
   if (!(m.accelMmS2 > 0) || !(m.vmaxMmS > 0)) throw new Error("acceleration and top speed must be positive");
+  if (m.exitSlideMm !== undefined && !(m.exitSlideMm > 0)) throw new Error("the exit slide must be positive");
   const tCruise = m.tGo + m.vmaxMmS / m.accelMmS2;
   const sCruise = (m.vmaxMmS * m.vmaxMmS) / (2 * m.accelMmS2);
+  const roll = (t: number): number => {
+    if (t <= m.tGo) return 0;
+    if (t <= tCruise) {
+      const dt = t - m.tGo;
+      return 0.5 * m.accelMmS2 * dt * dt;
+    }
+    return sCruise + m.vmaxMmS * (t - tCruise);
+  };
+  const exit = m.exitSlideMm;
+  // When the truck reaches its exit, in closed form for each regime.
+  const tExit = exit === undefined ? undefined
+    : exit <= sCruise ? m.tGo + Math.sqrt((2 * exit) / m.accelMmS2) : tCruise + (exit - sCruise) / m.vmaxMmS;
+  const breaks = [m.tGo, tCruise];
+  if (tExit !== undefined) {
+    if (tExit < tCruise) breaks.splice(1, 1, tExit);
+    else if (tExit > tCruise) breaks.push(tExit);
+  }
   return {
-    describe: `truck: rolls at ${m.tGo} s, ${m.accelMmS2 / 1000} m/s² to ${m.vmaxMmS / 1000} m/s`,
-    breaks: [m.tGo, tCruise],
+    describe: `truck: rolls at ${m.tGo} s, ${m.accelMmS2 / 1000} m/s² to ${m.vmaxMmS / 1000} m/s${exit === undefined ? "" : `, out of the scene at ${exit} mm`}`,
+    breaks,
     at(t: number): number {
-      if (t <= m.tGo) return 0;
-      if (t <= tCruise) {
-        const dt = t - m.tGo;
-        return 0.5 * m.accelMmS2 * dt * dt;
-      }
-      return sCruise + m.vmaxMmS * (t - tCruise);
+      if (tExit !== undefined && t >= tExit) return exit!;
+      return roll(t);
     },
   };
 }
