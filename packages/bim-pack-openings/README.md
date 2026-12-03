@@ -52,8 +52,11 @@ saved in the model, using the row for the door's occupant count.
 - `openings.exit_swing_direction` (error): when the exit table's row for the door's occupant count says it must swing
   with egress, flags a door that swings one way against its egress direction. A door that swings both ways isn't
   flagged.
-- `openings.exit_clear_width` (error): flags a door whose opening width is under the exit table's clear width for its
-  occupant count.
+- `openings.exit_clear_width` (error): flags a door whose clear width is under the exit table's clear width for its
+  occupant count. The clear width is the opening's nominal width, less the row's deduction when the table has the
+  optional `clear_width_deduction_mm` column. That column is in a length unit and is converted like the width column.
+  A cell that isn't a number, or is negative, is refused when the table is saved. Without the column, the nominal
+  width is used.
 - `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a load that isn't a
   number, no table, more than one table, no row, a table problem, no egress direction, a door that doesn't swing, or
   a pair whose leaves swing opposite ways.
@@ -88,5 +91,5 @@ Open trade questions for slice 2:
 2. A later rule for rated pairs that use flush bolts.
 3. Closers per leaf on pairs (slice 1 reads one closing device per set).
 4. Smoke-barrier doors, which come later.
-5. Clear width: slice 1 compares the opening's nominal width. Stops, hardware and the leaf reduce the real clear
-   width; should the exit table carry a deduction?
+5. Clear-width deductions: the exit table can now carry one per row. Who sets the values, and should a hardware
+   set's projection supply them instead?

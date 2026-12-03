@@ -25,3 +25,12 @@ export const TEST_EXIT_TABLE = {
 export function saveExitTable(entry: Record<string, unknown> = TEST_EXIT_TABLE): Record<string, unknown> {
   return { type: "save_catalog_entry", entry };
 }
+
+/** Batch 8: the test table with a made-up clear-width deduction column, one cell per row (37 mm matches no code). */
+export function withDeduction(cells: readonly unknown[] = [37, 37, 37], unit = "mm"): Record<string, unknown> {
+  return {
+    ...TEST_EXIT_TABLE,
+    columns: [...TEST_EXIT_TABLE.columns, { key: "clear_width_deduction_mm", label: "Clear width deduction", unit }],
+    rows: TEST_EXIT_TABLE.rows.map((r, i) => [...r, cells[i]]),
+  };
+}

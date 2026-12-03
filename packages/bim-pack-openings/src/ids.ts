@@ -29,6 +29,8 @@ export const EXIT_TABLE_SLOT = "openings.exit_door_matrix";
 export const EXIT_TABLE_LOAD_COLUMN = "min_occupants";
 export const EXIT_TABLE_WIDTH_COLUMN = "min_clear_width_mm";
 export const EXIT_TABLE_SWING_COLUMN = "swing_with_egress";
+/** Batch 8: an optional column, the deduction from a door's nominal width to its clear width, per row. */
+export const EXIT_TABLE_DEDUCTION_COLUMN = "clear_width_deduction_mm";
 
 /** Schedules. */
 export const DOOR_SCHEDULE_TEMPLATE_ID = "openings:schedule_template:door_hardware_schedule";

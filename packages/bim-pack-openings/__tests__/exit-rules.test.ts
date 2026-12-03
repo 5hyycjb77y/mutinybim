@@ -47,9 +47,9 @@ describe("the test-only exit table", () => {
   it("picks the row an occupant count falls in", () => {
     const m = exitDoor({ load: 60 });
     withPackSet(set, () => {
-      expect(exitRow(m.elements, 20)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 777, swingWithEgress: false });
-      expect(exitRow(m.elements, 35)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 888, swingWithEgress: true });
-      expect(exitRow(m.elements, 500)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 1666, swingWithEgress: true });
+      expect(exitRow(m.elements, 20)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 777, swingWithEgress: false, deductionMm: 0 });
+      expect(exitRow(m.elements, 35)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 888, swingWithEgress: true, deductionMm: 0 });
+      expect(exitRow(m.elements, 500)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 1666, swingWithEgress: true, deductionMm: 0 });
       expect(exitRow(m.elements, 0.5).s).toBe("no_row");
     });
   });

@@ -11,6 +11,7 @@ import { doorOperation } from "./door-facts";
 import {
   EGRESS_DIRECTION_KEY,
   EXIT_PARAMETER_SET_ID,
+  EXIT_TABLE_DEDUCTION_COLUMN,
   EXIT_TABLE_LOAD_COLUMN,
   EXIT_TABLE_PREFIX,
   EXIT_TABLE_SLOT,
@@ -61,8 +62,18 @@ export const EXIT_TABLE_SCHEMA = lookupTableSchema
   .strict()
   .superRefine((t, ctx) => {
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
-    for (const message of unitProblems(t.columns, [EXIT_TABLE_WIDTH_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")) ctx.addIssue({ code: "custom", message });
+    for (const message of unitProblems(t.columns, [EXIT_TABLE_WIDTH_COLUMN, EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")) ctx.addIssue({ code: "custom", message });
+    const message = deductionProblem(t.columns, t.rows);
+    if (message !== null) ctx.addIssue({ code: "custom", message });
   });
+
+/** Batch 8: the first deduction cell that isn't a length of 0 or more, as a problem; null when every cell is one. */
+function deductionProblem(columns: readonly { readonly key: string }[], rows: readonly (readonly unknown[])[]): string | null {
+  const di = columns.findIndex((c) => c.key === EXIT_TABLE_DEDUCTION_COLUMN);
+  if (di < 0) return null;
+  const i = rows.findIndex((r) => typeof r[di] !== "number" || !Number.isFinite(r[di]) || (r[di] as number) < 0);
+  return i < 0 ? null : `column ${EXIT_TABLE_DEDUCTION_COLUMN}, row ${i + 1}: the deduction must be a length of 0 or more`;
+}
 
 export type ExitTableEntry = z.infer<typeof EXIT_TABLE_SCHEMA>;
 
@@ -90,7 +101,7 @@ export type ExitLookup =
   | { readonly s: "duplicates"; readonly scope: "project" | "firm"; readonly ids: readonly string[] }
   | { readonly s: "bad"; readonly name: string; readonly problem: string }
   | { readonly s: "no_row"; readonly name: string }
-  | { readonly s: "ok"; readonly name: string; readonly minWidthMm: number; readonly swingWithEgress: boolean };
+  | { readonly s: "ok"; readonly name: string; readonly minWidthMm: number; readonly swingWithEgress: boolean; readonly deductionMm: number };
 
 /** The table pick per model state (keyed by the elements record). */
 const pickCache = new WeakMap<Elements, TablePick<ExitTableEntry>>();
@@ -112,15 +123,18 @@ export function exitRow(elements: Elements, occupants: number): ExitLookup {
   const wi = col(EXIT_TABLE_WIDTH_COLUMN);
   const si = col(EXIT_TABLE_SWING_COLUMN);
   for (const [i, key] of [[li, EXIT_TABLE_LOAD_COLUMN], [wi, EXIT_TABLE_WIDTH_COLUMN], [si, EXIT_TABLE_SWING_COLUMN]] as const) if (i < 0) return bad(`no ${key} column`);
-  let best: { from: number; width: unknown; swing: unknown } | null = null;
+  // Batch 8: optional; a table without it deducts nothing.
+  const di = col(EXIT_TABLE_DEDUCTION_COLUMN);
+  const deductionOf = (row: readonly unknown[]): unknown => (di < 0 ? 0 : row[di]);
+  let best: { from: number; width: unknown; swing: unknown; deduction: unknown } | null = null;
   let conflict = false;
   for (const row of table.rows) {
     const from = row[li];
     if (typeof from !== "number" || !Number.isFinite(from) || from > occupants + SAME) continue;
     if (best === null || from > best.from + SAME) {
-      best = { from, width: row[wi], swing: row[si] };
+      best = { from, width: row[wi], swing: row[si], deduction: deductionOf(row) };
       conflict = false;
-    } else if (Math.abs(from - best.from) <= SAME && (row[wi] !== best.width || row[si] !== best.swing)) conflict = true;
+    } else if (Math.abs(from - best.from) <= SAME && (row[wi] !== best.width || row[si] !== best.swing || deductionOf(row) !== best.deduction)) conflict = true;
   }
   if (best === null) return { s: "no_row", name: table.name };
   if (conflict) return bad(`rows from ${best.from} occupants disagree`);
@@ -129,7 +143,12 @@ export function exitRow(elements: Elements, occupants: number): ExitLookup {
   // The width cell is in its column's unit (millimetres unless it says otherwise).
   const per = millimetresPer(table.columns[wi]!.unit);
   if (per === null) return bad(unitProblems(table.columns, [EXIT_TABLE_WIDTH_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")[0]!);
-  return { s: "ok", name: table.name, minWidthMm: best.width * per, swingWithEgress: best.swing === 1 };
+  // A stored table can skip the save check; a deduction that isn't a length of 0 or more stops the check.
+  const d = best.deduction;
+  if (typeof d !== "number" || !Number.isFinite(d) || d < 0) return bad(`the clear width deduction from ${best.from} occupants must be a length of 0 or more`);
+  const dPer = di < 0 ? 1 : millimetresPer(table.columns[di]!.unit);
+  if (dPer === null) return bad(unitProblems(table.columns, [EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")[0]!);
+  return { s: "ok", name: table.name, minWidthMm: best.width * per, swingWithEgress: best.swing === 1, deductionMm: d * dPer };
 }
 
 export type LoadState = { readonly s: "unset" } | { readonly s: "bad"; readonly raw: string } | { readonly s: "ok"; readonly occupants: number };

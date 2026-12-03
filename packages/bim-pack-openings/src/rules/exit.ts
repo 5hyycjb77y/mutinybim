@@ -67,9 +67,14 @@ const exitClearWidth: RuleDef = {
   reads: READS,
   run(ctx, el) {
     const f = facts(ctx, el);
-    if (!f || f.door.width + 1e-6 >= f.row.minWidthMm) return;
+    if (!f) return;
+    // Batch 8: the clear width is the nominal width less the table row's deduction (0 without the column).
+    const clear = Math.max(0, f.door.width - f.row.deductionMm);
+    if (clear + 1e-6 >= f.row.minWidthMm) return;
     const units = unitSystemOf(ctx.model);
-    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${lengthText(f.door.width, units)} wide, under the ${lengthText(f.row.minWidthMm, units)} that ${f.occupants} occupants need (${tableName(f.row.name)}).`);
+    const len = (mm: number) => lengthText(mm, units);
+    const what = f.row.deductionMm > 0 ? `${len(clear)} clear (${len(f.door.width)} wide, less ${len(f.row.deductionMm)})` : `${len(f.door.width)} wide`;
+    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${what}, under the ${len(f.row.minWidthMm)} that ${f.occupants} occupants need (${tableName(f.row.name)}).`);
   },
 };
 
