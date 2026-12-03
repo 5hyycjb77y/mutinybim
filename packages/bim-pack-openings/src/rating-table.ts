@@ -8,7 +8,7 @@ import { lookupTableProblems, lookupTableSchema } from "@permitzip/bim-pack/runt
 import { z } from "zod";
 import { RATING_TABLE_DOOR_COLUMN, RATING_TABLE_PREFIX, RATING_TABLE_SLOT, RATING_TABLE_TYPE, RATING_TABLE_WALL_COLUMN } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
-import { hoursPer, unitProblems } from "./units";
+import { cellProblem, hoursPer, unitProblems } from "./units";
 
 export const RATING_TABLE_SCHEMA = lookupTableSchema
   .extend({
@@ -21,6 +21,9 @@ export const RATING_TABLE_SCHEMA = lookupTableSchema
   .superRefine((t, ctx) => {
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
     for (const message of unitProblems(t.columns, [RATING_TABLE_WALL_COLUMN, RATING_TABLE_DOOR_COLUMN], hoursPer, "hours or minutes")) ctx.addIssue({ code: "custom", message });
+    // Batch 10: a text wall rating would never match, and the check would say there's no row.
+    const message = cellProblem(t.columns, t.rows, RATING_TABLE_WALL_COLUMN, "the wall rating must be a number of 0 or more");
+    if (message !== null) ctx.addIssue({ code: "custom", message });
   });
 
 export type RatingTableEntry = z.infer<typeof RATING_TABLE_SCHEMA>;

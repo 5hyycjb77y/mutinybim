@@ -21,7 +21,7 @@ import {
   OCCUPANT_LOAD_KEY,
 } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
-import { millimetresPer, unitProblems } from "./units";
+import { cellProblem, millimetresPer, unitProblems } from "./units";
 
 export const EGRESS_DIRECTIONS = ["INWARD", "OUTWARD"] as const;
 export type EgressDirection = (typeof EGRESS_DIRECTIONS)[number];
@@ -63,17 +63,14 @@ export const EXIT_TABLE_SCHEMA = lookupTableSchema
   .superRefine((t, ctx) => {
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
     for (const message of unitProblems(t.columns, [EXIT_TABLE_WIDTH_COLUMN, EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")) ctx.addIssue({ code: "custom", message });
-    const message = deductionProblem(t.columns, t.rows);
-    if (message !== null) ctx.addIssue({ code: "custom", message });
+    // Batch 10: a text or negative occupant count would be passed over, and a lower row picked without a word.
+    const cells = [
+      cellProblem(t.columns, t.rows, EXIT_TABLE_LOAD_COLUMN, "the occupant count must be a number of 0 or more"),
+      // Batch 8: the optional deduction column.
+      cellProblem(t.columns, t.rows, EXIT_TABLE_DEDUCTION_COLUMN, "the deduction must be a length of 0 or more"),
+    ];
+    for (const message of cells) if (message !== null) ctx.addIssue({ code: "custom", message });
   });
-
-/** Batch 8: the first deduction cell that isn't a length of 0 or more, as a problem; null when every cell is one. */
-function deductionProblem(columns: readonly { readonly key: string }[], rows: readonly (readonly unknown[])[]): string | null {
-  const di = columns.findIndex((c) => c.key === EXIT_TABLE_DEDUCTION_COLUMN);
-  if (di < 0) return null;
-  const i = rows.findIndex((r) => typeof r[di] !== "number" || !Number.isFinite(r[di]) || (r[di] as number) < 0);
-  return i < 0 ? null : `column ${EXIT_TABLE_DEDUCTION_COLUMN}, row ${i + 1}: the deduction must be a length of 0 or more`;
-}
 
 export type ExitTableEntry = z.infer<typeof EXIT_TABLE_SCHEMA>;
 
