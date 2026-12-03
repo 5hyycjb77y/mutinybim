@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "steps": 27,
+  "steps": 28,
   "elements": 6417,
   "kinds": {
     "architecture.railing": 37,
@@ -27,29 +27,20 @@
     "view": 1,
     "wall": 182
   },
-  "sha256": "3bef17f6c8798f7d7ab6d452f51bb8b7b1985e06b3779ab677b098212e7aeec8",
-  "basis": "ran on a Mac, 3 Dec 2026, upstream 43d4e911: 27 of the 30 steps build the export's 6,417 elements, kind for kind; the second pass makes 0 edits; against the public export 6,119 elements identical, 270 differ only in the form of an internal reference, 28 only in the fields of door-ratings-review-b (left out), 0 not built, 0 unexplained.",
+  "sha256": "23d3f5dae2e3d0faf749b797898c08cc09f46147e26172886b334e833b4274dd",
+  "basis": "ran on a Mac, 3 Dec 2026, upstream 43d4e911: 28 of the 30 steps build the export's 6,417 elements, kind for kind; the second pass makes 0 edits; against the public export 6,139 elements identical, 278 differ only in the form of an internal reference (the steps keep sheet-cell fragments the export drops), 0 in other fields, 0 not built, 0 unexplained.",
   "leftOutWrites": {
-    "note": "Fields that the chain steps left out of the public form write on elements that are in the public export, by element kind, with the step (from the candidate 44 build log). A built element may differ from the export in these fields only.",
-    "byKind": {
-      "opening": {
-        "values.station9.fr_basis": "door-ratings-review-b",
-        "values.station9.fr_host_read": "door-ratings-review-b",
-        "values.station9.fr_ruling": "door-ratings-review-b",
-        "values.station9.fr_schedule_read": "door-ratings-review-b",
-        "values.station9.fr_status": "door-ratings-review-b"
-      }
-    }
+    "note": "Fields that the chain steps left out of the public form write on elements in the public export, by element kind. None today: the two steps left out leave no trace in the export.",
+    "byKind": {}
   },
   "matchesExport": {
-    "identical": 6119,
-    "refFormOnly": 270,
-    "leftOutOnly": 28,
+    "identical": 6139,
+    "refFormOnly": 278,
+    "leftOutOnly": 0,
     "notBuilt": 0
   },
   "leftOut": {
     "security-b": "door hardware and security step (Division 08/28); the candidate 44 build skipped it too",
-    "div8-apply-b": "Division 08 rulings; it writes only Division 08 keys, which the export strips",
-    "door-ratings-review-b": "door fire-rating rulings mixed with Division 08 work; out by default, the project owner can bring it in"
+    "div8-apply-b": "Division 08 rulings; it writes only Division 08 keys, which the export strips"
   }
 }

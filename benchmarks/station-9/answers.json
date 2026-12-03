@@ -10,7 +10,7 @@
   },
   "export": {
     "file": "model/station9-c44-public.json.gz",
-    "sha256": "668b6f17e6657d5ecf9a3fdd537c78654ff4d89344fbed2fbea10640f4cb585d",
+    "sha256": "fcd8f3dd2027d6974f663756a176a1784d558bbb4ea8434214336f3b8af36acc",
     "candidate": "44",
     "elements": 6417,
     "kinds": {
@@ -234,7 +234,7 @@
       "title": "Rebuild Station 9 from its public chain steps, run each step twice, compare with the public export",
       "basis": "ran",
       "status": "runnable",
-      "note": "27 of the 30 steps are public (3 left out: security, Division 08 rulings, door rating review). Ran on the Mac at 43d4e911, 3 Dec: 6,417 elements, kind for kind the export; second pass 0 edits; against the export 6,119 identical, 270 differ only in reference form, 28 only in the left-out rating review fields, 0 unexplained; about 25 s.",
+      "note": "28 of the 30 steps are public (2 left out: security, Division 08 rulings; neither leaves a trace in the export). Ran on the Mac at 43d4e911, 3 Dec: 6,417 elements, kind for kind the export; second pass 0 edits; against the export 6,139 identical, 278 differ only in reference form (sheet-cell fragments), 0 in other fields, 0 unexplained; about 25 s.",
       "path": "heavy/chain/"
     },
     {

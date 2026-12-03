@@ -11,21 +11,21 @@ It writes `chain-model.json` and `chain-steps.json` to the output folder. Exit c
 
 ## What runs today
 
-**27 of the chain's 30 steps**, from the levels and walls to the bay doors: 6,417 elements, the public export's count, kind for kind. A full rebuild takes about 25 s on a laptop.
+**28 of the chain's 30 steps**, from the levels and walls to the bay doors: 6,417 elements, the public export's count, kind for kind. A full rebuild takes about 25 s on a laptop.
 
 | Check | Proves | Expected | Label |
 |---|---|---|---|
 | elements | The steps build the model | 6,417 | ran (Mac, 3 Dec 2026, `43d4e911`) |
 | kinds | Same mix, kind by kind, as the export | as in `expected.json` | ran |
 | second pass | Each step is idempotent on its own output | 0 edits, 0 refused | ran |
-| matches export | Every element built is in `../../model/` and every exported element is built; each one is identical, or differs only in the form of an internal reference, or only in fields a left-out step writes | 6,119 identical, 270 reference form, 28 left-out fields, 0 not built, 0 unexplained | ran |
-| model sha256 | The rebuild is deterministic, byte for byte | `3bef17f6…` | ran |
+| matches export | Every element built is in `../../model/` and every exported element is built; each one is identical, or differs only in the form of an internal reference, or only in fields a left-out step writes | 6,139 identical, 278 reference form, 0 left-out fields, 0 not built, 0 unexplained | ran |
+| model sha256 | The rebuild is deterministic, byte for byte | `23d3f5da…` | ran |
 
-**The three steps left out of the public form**, with the reason, are listed in `expected.json` (`leftOut`): the door hardware and security step and the Division 08 rulings (out of the public data), and the door fire-rating review, which mixes ratings with Division 08 work. Of the three, only the rating review leaves a trace in the export: its rating fields on 28 openings (`leftOutWrites`).
+**The two steps left out of the public form**, with the reason, are listed in `expected.json` (`leftOut`): the door hardware and security step and the Division 08 rulings. Neither leaves a trace in the export. The door fire-rating review is in, without its two door hardware group citations (the export drops them too).
 
-**How the steps were made public.** The ported steps differ from the generated originals in their header line, internal file names (a sheet-cell fragment such as `#A101-r02c01` is kept, so references compose and compare as before), first names, and the data the export also drops: 13 planned parts of two coordination-only device types, those two types and one quantity question, and the Division 08 value keys.
+**How the steps were made public.** The ported steps differ from the generated originals in their header line, internal file names (a sheet-cell fragment such as `#A101-r02c01` is kept, so references compose and compare as before), first names, and the data the export also drops: 13 planned parts of two coordination-only device types, those two types and one quantity question, the Division 08 value keys, and two door hardware group citations in the fire-rating basis.
 
-**Reference form.** The export replaced a file name and its fragment together; the steps keep the fragment, and a step that builds a reference at run time keeps whatever it appends. The check compares references with fragments removed, and counts those elements separately (270).
+**Reference form.** The export replaced a file name and its fragment together; the steps keep the fragment, and a step that builds a reference at run time keeps whatever it appends. The check compares references with fragments removed, and counts those elements separately (278).
 
 **Long notes.** A text value holds at most 400 characters, so a step runs a long note on into `station9_note_2` to `_4`. The step splits the scrubbed text; the export scrubbed the split text, so the split point can move. The check compares the joined note.
 
