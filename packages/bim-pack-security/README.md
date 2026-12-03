@@ -67,3 +67,18 @@ The current calc registry accepts amperes, volts, ohms and percent. Its
 registered output-unit list lacks ampere-hours. Battery charge results are
 available in the typed `detail.demand_ah`, `required_ah` and `margin_ah`
 fields. The calc's unit-bearing summary rows carry the two currents in amperes.
+
+## Sampled static coverage
+
+`coverageSummary(scene, provider?)` checks caller-supplied, equally weighted
+3D samples in metres against finite-range cones and opaque axis-aligned solids.
+A tangent or endpoint intersection counts as obstructed. A coincident sample
+has no viewing direction and is excluded from the covered count.
+The result gives the nominal sample fraction and whether the target still holds
+after every possible single observer removal.
+
+The optional `MovingLeafSweepProvider.sweptBoundsM()` supplies conservative
+occupied boxes in the same frame. The result records whether these boxes were
+included. The pack read `security.static_coverage` evaluates supplied static
+geometry. Both entry points return aggregate diagnostics. The fraction
+describes only the supplied samples.
