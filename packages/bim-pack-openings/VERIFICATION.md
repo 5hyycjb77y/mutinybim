@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batch 7)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6, batch 7 and batch 8)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,11 +6,11 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (27 suites, 345 tests pass and 1 is skipped), with the private clean-room term list
+- **ran**: jest on this package (28 suites, 359 tests pass and 1 is skipped), with the private clean-room term list
   enabled. The skipped test, and the three held as expected failures, are listed under "The review" below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
-  (exit 0, 22 s).
+  (exit 0, 23 s).
 - **ran**: ESLint on the package (exit 0). See the gaps below: the repo's rules barely touch this package.
 - **ran**: the licence check, `node eslint/plugins/mutinybim-oss-boundary-licenses.mjs`:
   "38 packages, all Apache-2.0; 0 chat packages, no refused dependencies".
@@ -121,6 +121,26 @@ These 20 tests cover the following:
 The gate has two more doors: D-C9, whose lock opens in one operation, and D-F13, whose lock needs a key, a tool or
 special knowledge. The demo has a thirteenth mistake.
 
+### Batch 8: clear-width deductions (`__tests__/exit-deduction.test.ts`, ran)
+
+These 14 tests cover the following:
+- the optional `clear_width_deduction_mm` column, read per row in millimetres or converted from cm, with no
+  deduction when the column is absent;
+- a door exactly at the minimum after the deduction passes, and 1 mm narrower fails;
+- nominal width when the column is absent;
+- the message naming the clear width, the nominal width and the deduction, outcome first, and unchanged when there's
+  no deduction;
+- a deduction at least as wide as the door, which leaves no clear width;
+- rows that differ only in their deduction, which disagree;
+- the long-name cap;
+- refusals at save for a unit that isn't a length, a cell that isn't a number and a negative cell, each naming the
+  column;
+- a stored table with a negative deduction, which stops the check;
+- per edit, adding the column raising the width finding.
+
+The fixture's 37 mm is made up. No new rule id, so the gate, the matrix and the demo are unchanged: 81 of 117 cells
+pass, and the demo catches 13 of 13 mistakes.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -135,8 +155,8 @@ timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
 | --- | --- | --- | --- |
-| Gate facility (22 doors) | 0.23 / 1.03 / 1.93 / 2.02 ms | 0.04 ms | 0.98 ms |
-| XS full model (2,121 elements, 16 doors) | 0.21 / 0.93 / 1.45 / 1.51 ms | 0.06 ms | 0.87 ms |
+| Gate facility (22 doors) | 0.25 / 0.95 / 2.05 / 2.86 ms | 0.05 ms | 0.91 ms |
+| XS full model (2,121 elements, 16 doors) | 0.21 / 0.91 / 1.38 / 1.77 ms | 0.07 ms | 0.84 ms |
 
 Budgets:
 
@@ -213,7 +233,8 @@ The review's fixes are listed under "The review" above. These three are the buil
     occupant load.
   - The egress direction (`openings.egress_direction`) uses the Architecture swing words, inward or outward. It is
     compared with the door's resolved swing side.
-  - Clear width is the opening's nominal width, with no deduction for stops or hardware (README trade question 5).
+  - Clear width is the opening's nominal width, less the exit table row's optional deduction (batch 8; README trade
+    question 5). The deduction is per row; a stored negative one stops the check rather than widening the door.
   - The row used is the one with the largest minimum load at or below the door's load. Project tables beat firm
     tables, as for ratings.
   - A double-acting door passes the swing check.
