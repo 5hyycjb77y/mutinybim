@@ -33,7 +33,7 @@ function modelKey(model: AnyPartModel) {
   return key;
 }
 
-/** Whether the model's geometry is identical at every detail level. */
+/** Returns true only when every detail level builds the same solid. */
 export function isDetailBlind(model: AnyPartModel): boolean {
   return modelKey(model).detailBlind;
 }
