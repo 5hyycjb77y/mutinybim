@@ -13,6 +13,21 @@ checks on doors. Every example and test uses made-up openings.
 
 Licence: Apache-2.0 (see LICENSE).
 
+## Versions
+
+A model pins an add-on by id and version, so each version must name one build. The manifest version, the
+`package.json` version and the lockfile's entry for this package always match (a test checks this).
+
+- A minor bump (0.x.0, while below 1.0) for any change in what a check decides or reads: a door flagged or cleared
+  differently, a rule added, removed or given another severity, a field or record changed, or a saved table read or
+  refused differently.
+- A patch bump (0.x.y) for message wording, display rounding, documentation or tests only.
+- A rule's own `version` also goes up when what it decides changes, so an accepted finding is reviewed again. That is
+  separate from the add-on's version.
+
+Every build up to the batch 10 commit `27b3b136` called itself 0.1.0; pin those by commit. 0.2.0 is the first
+version under this rule.
+
 ## Basis and review
 
 Slice 1 reads only rating tables saved in the model (and, for exit doors, exit tables). It ships no rating or exit
