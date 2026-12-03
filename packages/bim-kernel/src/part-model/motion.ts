@@ -166,8 +166,14 @@ function fromAxis(p: Vec3Tuple, at: Vec3Tuple, along: Vec3Tuple): number {
 export function largestTurnDeg(states: readonly SweepState[]): number {
   let most = 0;
   for (let i = 1; i < states.length; i++) {
-    const now = new Map((states[i]?.joints ?? []).map((j) => [j.id, j]));
-    for (const j of states[i - 1]?.joints ?? []) if (j.kind === "revolute") most = Math.max(most, jointStep(j, now.get(j.id)));
+    const prevJoints = states[i - 1]?.joints ?? [];
+    const nowJoints = states[i]?.joints ?? [];
+    for (let k = 0; k < prevJoints.length; k++) {
+      const j = prevJoints[k]!;
+      if (j.kind !== "revolute") continue;
+      const after = nowJoints[k]?.id === j.id ? nowJoints[k] : nowJoints.find((x) => x.id === j.id);
+      most = Math.max(most, jointStep(j, after));
+    }
   }
   return most;
 }
@@ -182,55 +188,115 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
     readonly min: [number, number, number];
     readonly max: [number, number, number];
     readonly moves: [boolean, boolean, boolean];
+    boxes: readonly Box[];
+    restCorners: Vec3Tuple[];
+    readonly chainSlots: readonly number[];
     missed: number;
     before: Vec3Tuple[] | null;
   }
+  const firstState = states[0];
+  if (!firstState) return null;
   const reach = new Map<string, Reach>();
+  const firstCarrierSlot = new Map<string, number>();
+  for (let k = 0; k < firstState.joints.length; k++) {
+    const j = firstState.joints[k]!;
+    firstCarrierSlot.set(j.child, k);
+  }
   let prev: SweepState | null = null;
-  for (const state of states) {
-    // Each joint's move from the last state, and the joint that carries each body, as they were at the last state.
-    const steps = new Map<string, number>();
-    const carrier = new Map<string, ResolvedJoint>();
+  const steps: number[] = new Array(firstState.joints.length).fill(0);
+  for (let si = 0; si < states.length; si++) {
+    const state = states[si]!;
     if (prev) {
-      const now = new Map(state.joints.map((j) => [j.id, j]));
-      for (const j of prev.joints) {
-        const step = jointStep(j, now.get(j.id));
-        steps.set(j.id, step);
-        carrier.set(j.child, j);
+      const pj = prev.joints;
+      const nj = state.joints;
+      for (let k = 0; k < pj.length; k++) {
+        const j = pj[k]!;
+        const after = nj[k]?.id === j.id ? nj[k] : nj.find((x) => x.id === j.id);
+        const step = jointStep(j, after);
+        steps[k] = step;
       }
     }
-    for (const body of state.bodies) {
+    for (let bi = 0; bi < state.bodies.length; bi++) {
+      const body = state.bodies[bi]!;
       if (body.drawnBounds.length === 0) continue;
-      const corners = restBoxes(body, represented).flatMap(boxCorners).map((c) => apply(body.transform, c));
-      const r: Reach = reach.get(body.id) ?? { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], moves: [false, false, false], missed: 0, before: null };
-      reach.set(body.id, r);
-      for (const c of corners) {
-        ([0, 1, 2] as const).forEach((a) => {
-          if (c[a] < r.min[a]) r.min[a] = c[a];
-          if (c[a] > r.max[a]) r.max[a] = c[a];
-        });
+      let r = reach.get(body.id);
+      const boxes = restBoxes(body, represented);
+      if (!r) {
+        const chainSlots: number[] = [];
+        for (let slot = firstCarrierSlot.get(body.id); slot !== undefined && chainSlots.length <= firstCarrierSlot.size; ) {
+          chainSlots.push(slot);
+          slot = firstCarrierSlot.get(firstState.joints[slot]!.parent);
+        }
+        r = {
+          min: [Infinity, Infinity, Infinity],
+          max: [-Infinity, -Infinity, -Infinity],
+          moves: [false, false, false],
+          boxes,
+          restCorners: boxes.flatMap(boxCorners),
+          chainSlots,
+          missed: 0,
+          before: null,
+        };
+        reach.set(body.id, r);
+      } else if (boxes !== r.boxes) {
+        r.boxes = boxes;
+        r.restCorners = boxes.flatMap(boxCorners);
       }
-      if (r.before) {
-        // Count every joint back to the fixed piece, even turns that nominally cancel.
-        const links: Array<{ joint: ResolvedJoint; step: number }> = [];
-        for (let j = carrier.get(body.id); j && links.length <= carrier.size; j = carrier.get(j.parent)) {
-          const step = steps.get(j.id) ?? 0;
-          links.push({ joint: j, step });
+      const rc = r.restCorners;
+      const corners = new Array<Vec3Tuple>(rc.length);
+      const m = body.transform;
+      for (let ci = 0; ci < rc.length; ci++) {
+        const c = apply(m, rc[ci]!);
+        corners[ci] = c;
+        if (c[0] < r.min[0]) r.min[0] = c[0];
+        if (c[1] < r.min[1]) r.min[1] = c[1];
+        if (c[2] < r.min[2]) r.min[2] = c[2];
+        if (c[0] > r.max[0]) r.max[0] = c[0];
+        if (c[1] > r.max[1]) r.max[1] = c[1];
+        if (c[2] > r.max[2]) r.max[2] = c[2];
+      }
+      if (r.before && prev) {
+        const pj = prev.joints;
+        const chainSlots = r.chainSlots;
+        for (let li = 0; li < chainSlots.length; li++) {
+          const slot = chainSlots[li]!;
+          const j = pj[slot]!;
+          const step = steps[slot] ?? 0;
           if (j.kind === "fixed" || step === 0) continue;
           const along = j.axis?.along;
-          ([0, 1, 2] as const).forEach((a) => {
-            if (!along || (j.kind === "revolute" ? along.some((v, i) => i !== a && v !== 0) : along[a] !== 0)) r.moves[a] = true;
-          });
+          if (!along) {
+            r.moves[0] = r.moves[1] = r.moves[2] = true;
+          } else if (j.kind === "revolute") {
+            if (along[1] !== 0 || along[2] !== 0) r.moves[0] = true;
+            if (along[0] !== 0 || along[2] !== 0) r.moves[1] = true;
+            if (along[0] !== 0 || along[1] !== 0) r.moves[2] = true;
+          } else {
+            if (along[0] !== 0) r.moves[0] = true;
+            if (along[1] !== 0) r.moves[1] = true;
+            if (along[2] !== 0) r.moves[2] = true;
+          }
         }
-        for (const c of r.before) {
+        const tx = Math.abs(m[12]);
+        const ty = Math.abs(m[13]);
+        const tz = Math.abs(m[14]);
+        const baseScale = Math.max(tx, ty, tz);
+        // Each turn counts its own step: two on one line can undo each other only when their values cancel exactly, which
+        // two values that each read the driver needn't do between tested states (Fable r4c probe).
+        for (let ci = 0; ci < r.before.length; ci++) {
+          const c = r.before[ci]!;
           // `path`: how far the joints so far can carry the point. `p` and `held`: a point that rides with the next joint's
           // child and the most the links so far keep the corner from it, whatever those joints do (the rigid chain's reach).
           let path = 0;
-          let scale = Math.max(...c.map(Math.abs), ...body.transform.slice(12, 15).map(Math.abs));
+          let scale = Math.max(Math.abs(c[0]), Math.abs(c[1]), Math.abs(c[2]), baseScale);
           let p: Vec3Tuple = c;
           let held = 0;
-          for (const { joint: j, step } of links) {
-            scale = Math.max(scale, Math.abs(j.value ?? 0), ...(j.axis?.at.map(Math.abs) ?? []));
+          for (let li = 0; li < chainSlots.length; li++) {
+            const slot = chainSlots[li]!;
+            const j = pj[slot]!;
+            const step = steps[slot] ?? 0;
+            const axisAt = j.axis?.at;
+            scale = Math.max(scale, Math.abs(j.value ?? 0));
+            if (axisAt) scale = Math.max(scale, Math.abs(axisAt[0]), Math.abs(axisAt[1]), Math.abs(axisAt[2]));
             if (j.kind === "fixed" || step === 0) continue;
             if (j.kind !== "revolute") {
               path += step;
@@ -242,15 +308,16 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
               continue;
             }
             const out = fromAxis(p, j.axis.at, j.axis.along);
-            scale = Math.max(scale, (out + held) * Math.abs((j.value ?? 0) * Math.PI / 180));
+            scale = Math.max(scale, (out + held) * Math.abs(((j.value ?? 0) * Math.PI) / 180));
             path += ((step * Math.PI) / 180) * Math.min(fromAxis(c, j.axis.at, j.axis.along) + path, out + held);
             held += out;
             p = foot(p, j.axis.at, j.axis.along);
           }
           // Conversion to radians and composition of the rigid moves round at the scale of
           // the angle times its lever arm, and of the coordinates added at each joint.
-          const roundoff = path > 0 ? 16 * Number.EPSILON * links.length * (scale + path) : 0;
-          r.missed = Math.max(r.missed, path / 2 + roundoff);
+          const roundoff = path > 0 ? 16 * Number.EPSILON * chainSlots.length * (scale + path) : 0;
+          const candidate = path / 2 + roundoff;
+          if (candidate > r.missed) r.missed = candidate;
         }
       }
       r.before = corners;
@@ -266,13 +333,13 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
   for (const [id, r] of reach) {
     missedByBody[id] = r.missed;
     missedMm = Math.max(missedMm, r.missed);
-    ([0, 1, 2] as const).forEach((a) => {
+    for (let a = 0; a < 3; a++) {
       const grow = r.moves[a] ? r.missed : 0;
-      r.min[a] -= grow;
-      r.max[a] += grow;
-      min[a] = Math.min(min[a], r.min[a]);
-      max[a] = Math.max(max[a], r.max[a]);
-    });
+      r.min[a] = r.min[a]! - grow;
+      r.max[a] = r.max[a]! + grow;
+      if (r.min[a]! < min[a]!) min[a] = r.min[a]!;
+      if (r.max[a]! > max[a]!) max[a] = r.max[a]!;
+    }
     byBody[id] = { min: r.min, max: r.max };
   }
   return { min, max, missedMm, missedByBody, byBody, states: states.length, largestTurnDeg };
