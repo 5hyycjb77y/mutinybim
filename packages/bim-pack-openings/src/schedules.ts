@@ -77,7 +77,8 @@ export const HARDWARE_SET_TEMPLATE: FormTemplate = {
 function cellText(v: unknown, faulted: boolean, absent: string): string {
   if (v === undefined) return faulted ? "missing" : absent;
   if (typeof v !== "string") return `unreadable (${quoted(String(v), 20)})`;
-  return faulted ? `invalid (${quoted(v, 20)})` : v;
+  // Batch 11: quoted, so a stray space shows (the form trims cell edges, never the inside).
+  return faulted ? `invalid (${JSON.stringify(quoted(v, 20))})` : v;
 }
 
 /** The record's fields the hardware-set schema faults, by name. */
