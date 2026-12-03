@@ -1,4 +1,4 @@
-export type SafetyFixture = "counter" | "egress";
+export type SafetyFixture = "counter" | "egress" | "allocation";
 
 export interface TlaFiles {
   readonly moduleName: string;
@@ -50,11 +50,32 @@ Next == Hold \/ Confirm \/ Cycle \/ Settle \/ Fault \/ Recover
 FreeEgress == free
 ReleaseBeforeMotion == moving => released
 FaultRest == faulted => (free /\ ~moving)
+RestoredEgress == faulted => ((ENABLED Recover) /\ ~(ENABLED (Recover /\ ~(free' /\ ~moving' /\ ~faulted'))))
 FaultResponse == (ENABLED Fault) /\ ~(ENABLED (Fault /\ ~(faulted' /\ free' /\ ~moving')))
 ====
 `,
-        cfg: "INIT Init\nNEXT Next\nINVARIANT FreeEgress\nINVARIANT ReleaseBeforeMotion\nINVARIANT FaultRest\nINVARIANT FaultResponse\n",
+        cfg: "INIT Init\nNEXT Next\nINVARIANT FreeEgress\nINVARIANT ReleaseBeforeMotion\nINVARIANT FaultRest\nINVARIANT FaultResponse\nINVARIANT RestoredEgress\n",
       };
-    default: throw new RangeError("Choose the counter or egress fixture.");
+    case "allocation":
+      return {
+        moduleName: "SecurityAllocation",
+        tla: String.raw`---- MODULE SecurityAllocation ----
+EXTENDS Naturals
+VARIABLES grant, a, b
+vars == <<grant, a, b>>
+Init == grant = 0 /\ a = FALSE /\ b = FALSE
+Hold == UNCHANGED vars
+Select(i) == grant = 0 /\ grant' = i /\ UNCHANGED <<a, b>>
+Take == grant # 0 /\ ~a /\ ~b /\ a' = (grant = 1) /\ b' = (grant = 2) /\ UNCHANGED grant
+GiveBack == (a \/ b) /\ grant' = 0 /\ a' = FALSE /\ b' = FALSE
+Clear == grant # 0 /\ ~a /\ ~b /\ grant' = 0 /\ a' = FALSE /\ b' = FALSE
+Next == Hold \/ Select(1) \/ Select(2) \/ Take \/ GiveBack \/ Clear
+MutualExclusion == ~(a /\ b)
+AuthorizedState == (a => grant = 1) /\ (b => grant = 2)
+====
+`,
+        cfg: "INIT Init\nNEXT Next\nINVARIANT MutualExclusion\nINVARIANT AuthorizedState\n",
+      };
+    default: throw new RangeError("Choose the counter, allocation or egress fixture.");
   }
 }

@@ -39,7 +39,7 @@ function checkState(state: string | number): void {
 /** Deterministic breadth-first enumeration. An additional distinct state is
  * evidence of truncation. Merely reaching the cap can still yield a complete graph.
  */
-export function exploreStates<S extends string | number>(model: AbstractMachine<S>, stateLimit = MAX_STATES): Exploration {
+export function exploreStateCoverage<S extends string | number>(model: AbstractMachine<S>, stateLimit = MAX_STATES): Exploration & { coverage: ExplorationCoverage } {
   if (!Number.isInteger(stateLimit) || stateLimit < 1 || stateLimit > MAX_STATES) {
     throw new RangeError("The state limit must be an integer from 1 through 50,000.");
   }
@@ -50,6 +50,13 @@ export function exploreStates<S extends string | number>(model: AbstractMachine<
   const seen = new Set<S>();
   const queue: S[] = [];
   let labelledEdges = 0;
+  let fullyExpanded = 0;
+  let attemptedTransitions = 0;
+  const enabled = new Set<string>();
+  function coverage(): ExplorationCoverage {
+    return { limit: stateLimit, fullyExpanded, remainingSources: seen.size - fullyExpanded,
+      attemptedTransitions, alphabetSize: events.length, enabledLabelsSeen: enabled.size };
+  }
   function admit(state: S): void {
     seen.add(state);
     queue.push(state);
@@ -69,15 +76,32 @@ export function exploreStates<S extends string | number>(model: AbstractMachine<
   admit(model.initial);
   for (let i = 0; i < queue.length; i++) {
     for (const event of events) {
+      attemptedTransitions++;
       const target = model.step(queue[i]!, event);
       if (target === undefined) continue;
+      enabled.add(event);
       checkState(target);
       if (!seen.has(target)) {
-        if (seen.size === stateLimit) return { ...counts(false), complete: false, reason: "state_limit" };
+        if (seen.size === stateLimit) return { ...counts(false), coverage: coverage(), complete: false, reason: "state_limit" };
         admit(target);
       }
       labelledEdges++;
     }
+    fullyExpanded++;
   }
-  return { ...counts(true), complete: true };
+  return { ...counts(true), coverage: coverage(), complete: true };
+}
+export interface ExplorationCoverage {
+  readonly limit: number;
+  readonly fullyExpanded: number;
+  /** Includes a partially expanded source when a limit interrupts its event loop. */
+  readonly remainingSources: number;
+  readonly attemptedTransitions: number;
+  readonly alphabetSize: number;
+  readonly enabledLabelsSeen: number;
+}
+/** Preserves the original summary shape for existing consumers. */
+export function exploreStates<S extends string | number>(model: AbstractMachine<S>, stateLimit = MAX_STATES): Exploration {
+  const { coverage: _coverage, ...summary } = exploreStateCoverage(model, stateLimit);
+  return summary;
 }

@@ -46,3 +46,15 @@ export const abstractEgress: AbstractMachine<Mode> = {
     { id: "fault_response", holds: (mode, step) => step(mode, "fault") === "fault" },
   ],
 };
+
+/** Recovery models restoration to the abstract supervisor's idle state. */
+export const abstractRestoration: AbstractMachine<Mode> = {
+  ...abstractEgress,
+  invariants: [...abstractEgress.invariants, {
+    id: "restored_egress", holds: (mode, step) => {
+      if (!readings[mode].faulted) return true;
+      const restored = step(mode, "recover");
+      return restored !== undefined && readings[restored].freeEgress && !readings[restored].faulted && !readings[restored].running;
+    },
+  }],
+};
