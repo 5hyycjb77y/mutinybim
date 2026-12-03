@@ -5,6 +5,7 @@ import { runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { evaluateFormSchedule, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { EGRESS_DIRECTION_KEY, HARDWARE_SET_FORM, HARDWARE_SET_KEY, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
 import { hoursPer, millimetresPer } from "../src/units";
+import { termHits } from "./helpers/term-match";
 import { TEST_EXIT_TABLE, saveExitTable } from "./fixtures/exit-table";
 import { TEST_RATING_TABLE, saveTable } from "./fixtures/rating-table";
 import { apply, door, emptyModel, level, openingsSet, refusal, saveSet, setValues, wall, withElement } from "./helpers/model";
@@ -270,5 +271,18 @@ describe("objection: an operation that doesn't say how the door moves isn't call
 
   it.each(["SLIDING_TO_LEFT", "DOUBLE_DOOR_FOLDING", "REVOLVING", "ROLLINGUP", "LIFTING_HORIZONTAL"])("%s is still a door that doesn't swing", (op) => {
     expect(withOp(op)).toStrictEqual([`D: exit door not checked; operation ${op} isn't a swinging door, so its swing can't be checked.`]);
+  });
+});
+
+describe("objection: a term that is one number matches only that whole number", () => {
+  it("666 doesn't match inside 1666, and still matches on its own", () => {
+    expect(termHits("666", "    [140, 1666, 1],")).toBe(false);
+    expect(termHits("666", "a 666 b")).toBe(true);
+    expect(termHits("666", "x-666-y")).toBe(true);
+  });
+
+  it("controls: separator and compact spellings of a word term still match", () => {
+    expect(termHits("test-only-second", "a test only second b")).toBe(true);
+    expect(termHits("d-f8", "door df8 here")).toBe(true);
   });
 });
