@@ -10,6 +10,7 @@ import { PACK_ID, RULE_IDS } from "../ids";
 import { minDoorRating } from "../rating-table";
 import { fireResistanceRow, ratingState } from "../ratings";
 import { clip, hoursText, quoted } from "../text";
+import { STAGE_PLAN_READ } from "./reads";
 
 type Severity = RuleDef["severity"];
 
@@ -31,7 +32,7 @@ const ratingNotChecked: RuleDef = {
   title: "Door fire rating can't be checked against a rating table",
   scope: "element",
   kinds: ["opening"],
-  reads: ["wall", "element_type", "service_catalog"],
+  reads: ["wall", "element_type", "service_catalog", STAGE_PLAN_READ],
   run(ctx, el) {
     const door = doorOf(el);
     if (!door) return;
@@ -66,7 +67,7 @@ const doorRatingMismatch: RuleDef = {
   title: "Door fire rating below what its wall needs (rating table saved in the model)",
   scope: "element",
   kinds: ["opening"],
-  reads: ["wall", "element_type", "service_catalog"],
+  reads: ["wall", "element_type", "service_catalog", STAGE_PLAN_READ],
   run(ctx, el) {
     const door = doorOf(el);
     if (!door) return;

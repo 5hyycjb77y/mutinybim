@@ -9,6 +9,7 @@ import { doorName, doorOf, type Door } from "../door-facts";
 import { doorSwing, egressDirection, exitRow, occupantLoad, type ExitLookup } from "../exit";
 import { PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
+import { STAGE_PLAN_READ } from "./reads";
 
 type Severity = RuleDef["severity"];
 
@@ -33,7 +34,8 @@ function facts(ctx: RuleContext, el: Parameters<RuleDef["run"]>[1]): ExitFacts |
   return row.s === "ok" ? { door, name: doorName(ctx, door), occupants: load.occupants, row } : null;
 }
 
-const READS = ["element_type", "service_catalog"] as const;
+// A stage change can change which exit table applies (the stage plan is a `stage_plan` record).
+const READS: RuleDef["reads"] = ["element_type", "service_catalog", STAGE_PLAN_READ];
 
 const exitSwingDirection: RuleDef = {
   id: RULE_IDS.exitSwingDirection,

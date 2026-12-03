@@ -1,13 +1,16 @@
 /**
  * Which saved table applies, for the rating table and the exit table alike.
  *
- * The kernel's own rule (`lookupTable`, bim-kernel policy/lookup-tables.ts): the project's tables beat the firm's.
+ * The kernel's own rule (`lookupTable`, bim-kernel policy/lookup-tables.ts): a table applies at the model's
+ * current stage when it names no stages or names that one, and the project's applicable tables beat the firm's.
+ * The current stage is the kernel's (`currentStageIdOf`): the stage plan's, else its stage list's first stage.
  * Two rules are the add-on's own, so a check never quietly runs on a more permissive table:
  * - a saved record that doesn't read, of the scope that would win, stops the check (it is never skipped in favour
  *   of another table);
  * - two applicable tables of the same scope stop it too.
  */
 import { catalogRecords, type BimElement, type CatalogEntryType } from "@permitzip/bim-kernel";
+import { currentStageIdOf } from "@permitzip/bim-kernel/lifecycle";
 
 type Elements = Readonly<Record<string, BimElement>>;
 export type TableScope = "project" | "firm";
@@ -57,6 +60,19 @@ function problemOf(issues: readonly Issue[], name: string): string {
   return `it can't be read (${where}${message})`;
 }
 
+/** The current stage id, or null when it can't be read (every table then applies). */
+function stageOf(elements: Elements): string | null {
+  try {
+    return currentStageIdOf(elements);
+  } catch {
+    return null;
+  }
+}
+
+function applies(stages: readonly string[] | null, stage: string | null): boolean {
+  return stage === null || stages === null || stages.length === 0 || stages.includes(stage);
+}
+
 /**
  * The one table that applies, per model state. `cache` is the caller's own, keyed by the elements record, so
  * every rule in one lint pass shares one parse.
@@ -64,6 +80,7 @@ function problemOf(issues: readonly Issue[], name: string): string {
 export function pickTable<T extends SavedTable>(elements: Elements, type: CatalogEntryType, schema: TableSchema<T>, cache: WeakMap<Elements, TablePick<T>>): TablePick<T> {
   const known = cache.get(elements);
   if (known) return known;
+  const stage = stageOf(elements);
   const candidates: Candidate<T>[] = [];
   for (const rec of catalogRecords({ elements }, type)) {
     const raw: unknown = rec.entry;
@@ -81,7 +98,7 @@ export function pickTable<T extends SavedTable>(elements: Elements, type: Catalo
     const stages = Array.isArray(rawStages) && rawStages.every((s) => typeof s === "string") ? (rawStages as string[]) : null;
     candidates.push({ scope: get("scope") === "firm" ? "firm" : "project", stages, table: null, name, problem: problemOf(parsed.error.issues, name) });
   }
-  const live = candidates;
+  const live = candidates.filter((c) => applies(c.stages, stage));
   const project = live.filter((c) => c.scope === "project");
   const pool = project.length > 0 ? project : live.filter((c) => c.scope === "firm");
   const scope: TableScope = project.length > 0 ? "project" : "firm";

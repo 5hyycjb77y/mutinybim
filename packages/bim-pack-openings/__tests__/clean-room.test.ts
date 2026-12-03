@@ -12,7 +12,8 @@ import { join, relative } from "node:path";
 
 const ROOT = join(__dirname, "..");
 const SRC = join(ROOT, "src");
-const ALLOWED = new Set(["@permitzip/bim-pack/runtime", "@permitzip/bim-kernel", "@permitzip/bim-kernel/rated-routes", "zod"]);
+// bim-kernel/lifecycle is the kernel's public stage entry (bim-pack itself imports it); src uses only currentStageIdOf.
+const ALLOWED = new Set(["@permitzip/bim-pack/runtime", "@permitzip/bim-kernel", "@permitzip/bim-kernel/rated-routes", "@permitzip/bim-kernel/lifecycle", "zod"]);
 const OWNER = ["permit", "zip"].join("");
 const BARE_MARKER = ["@mutinybim", "bare-kernel"].join("-");
 const BARE_FILES = new Set(["__tests__/isolation.test.ts", "__tests__/rating-rule.bare.test.ts"]);

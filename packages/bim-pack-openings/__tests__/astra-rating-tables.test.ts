@@ -37,7 +37,7 @@ it("RED on ec7950a4: a declared 36-minute minimum must not generate a 36-hour mi
   expect([[[], [RULE_IDS.doorRatingMismatch]], [[RULE_IDS.ratingNotChecked], [RULE_IDS.ratingNotChecked]]]).toContainEqual(rules);
 });
 
-it.failing("RED on ec7950a4: disjoint stage tables select the table for the saved stage", () => {
+it("RED on ec7950a4: disjoint stage tables select the table for the saved stage", () => {
   const early = { ...TEST_RATING_TABLE, id: "early", stages: ["construction_documents"] };
   const late = { ...TEST_RATING_TABLE, id: "late", stages: ["occupancy"], rows: [[1, 0]] };
   const stage = (currentStageId: string) => ({ type: "set_stage_plan", stageSetId: "default", stageSetVersion: "1", currentStageId });
