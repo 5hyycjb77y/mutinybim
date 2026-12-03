@@ -22,24 +22,27 @@ const readings = {
 } as const;
 type Mode = keyof typeof readings;
 
+function nextMode(mode: Mode, event: string): Mode | undefined {
+  switch (event) {
+    case "hold": return mode;
+    case "confirm": return mode === "ready" ? "confirmed" : undefined;
+    case "cycle": return mode === "confirmed" ? "moving" : undefined;
+    case "settle": return mode === "confirmed" || mode === "moving" ? "ready" : undefined;
+    case "fault": return "fault";
+    case "recover": return mode === "fault" ? "ready" : undefined;
+    default: return undefined;
+  }
+}
+
 /** A synthetic supervisor with independent observations at each abstract mode. */
 export const abstractEgress: AbstractMachine<Mode> = {
   initial: "ready",
   events: ["hold", "confirm", "cycle", "settle", "fault", "recover"],
-  step(mode, event) {
-    switch (event) {
-      case "hold": return mode;
-      case "confirm": return mode === "ready" ? "confirmed" : undefined;
-      case "cycle": return mode === "confirmed" ? "moving" : undefined;
-      case "settle": return mode === "confirmed" || mode === "moving" ? "ready" : undefined;
-      case "fault": return "fault";
-      case "recover": return mode === "fault" ? "ready" : undefined;
-      default: return undefined;
-    }
-  },
+  step: nextMode,
   invariants: [
     { id: "free_egress", holds: mode => readings[mode].freeEgress },
     { id: "release_before_motion", holds: mode => !readings[mode].running || readings[mode].releaseConfirmed },
     { id: "fault_rest", holds: mode => !readings[mode].faulted || (readings[mode].freeEgress && !readings[mode].running) },
+    { id: "fault_response", holds: (mode, step) => step(mode, "fault") === "fault" },
   ],
 };

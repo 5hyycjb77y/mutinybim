@@ -37,6 +37,13 @@ test("retains at most 50,000 states even for an unbounded counter", () => {
   for (const cap of [0, -1, 1.5, Infinity, NaN, 50_001]) expect(() => exploreStates(model, cap)).toThrow(RangeError);
 });
 
+test("an enabled-action property reads the transition function of the machine under test", () => {
+  const model: AbstractMachine<number> = {
+    ...abstractCounter, invariants: [{ id: "can_increment", holds: (n, step) => step(n, "increment") !== undefined }],
+  };
+  expect(exploreStates(model).properties).toEqual([{ id: "can_increment", status: "fail", violations: 1 }]);
+});
+
 test("every abstract mode handles a fault, and confirmed motion and fault rest are both reachable", () => {
   expect(exploreStates(abstractEgress)).toEqual({
     complete: true, states: 4, labelledEdges: 13,
@@ -44,6 +51,7 @@ test("every abstract mode handles a fault, and confirmed motion and fault rest a
       { id: "free_egress", status: "pass", violations: 0 },
       { id: "release_before_motion", status: "pass", violations: 0 },
       { id: "fault_rest", status: "pass", violations: 0 },
+      { id: "fault_response", status: "pass", violations: 0 },
     ],
   });
   for (const mode of ["ready", "confirmed", "moving", "fault"] as const) {

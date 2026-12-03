@@ -31,8 +31,10 @@ java -cp "$TLA_JAR" tlc2.TLC -workers 1 -metadir /tmp/mutinybim-egress/states -c
 The counter has 3 states and 8 labelled edges. The egress supervisor has 4
 states and 13 labelled edges. With one initial state and one disjunct per
 event, TLC's generated-state counts are 9 and 14, respectively. The egress
-properties check free egress, confirmed release during motion and rest on a
-fault. These are properties of the abstract observations in the fixture.
+properties check free egress, confirmed release during motion, rest while
+faulted, and the availability and safe result of the fault action in every
+reachable mode. The pack read carries `review: "licensed_review_required"`.
+These are properties of the abstract observations in the fixture.
 
 ## Inventory and schedules
 

@@ -6,7 +6,10 @@ export interface AbstractMachine<S extends string | number> {
   readonly initial: S;
   readonly events: readonly string[];
   readonly step: (state: S, event: string) => S | undefined;
-  readonly invariants: readonly { readonly id: string; readonly holds: (state: S) => boolean }[];
+  readonly invariants: readonly {
+    readonly id: string;
+    readonly holds: (state: S, step: AbstractMachine<S>["step"]) => boolean;
+  }[];
 }
 
 export const MAX_STATES = 50_000;
@@ -51,7 +54,7 @@ export function exploreStates<S extends string | number>(model: AbstractMachine<
     seen.add(state);
     queue.push(state);
     for (const property of checks) {
-      if (!property.holds(state)) property.violations++;
+      if (!property.holds(state, model.step)) property.violations++;
     }
   }
   function counts(complete: boolean): Counts {

@@ -16,7 +16,7 @@ export const SECURITY_PACK = definePack(
     contribute(PACK_READ_POINT, [schedulesRead, coverageRead, studioRead, {
       id: "security.abstract_egress",
       label: "Abstract egress fixture checks",
-      run: () => exploreStates(abstractEgress),
+      run: () => ({ ...exploreStates(abstractEgress), review: "licensed_review_required" }),
     }]),
   ],
 );

@@ -50,9 +50,10 @@ Next == Hold \/ Confirm \/ Cycle \/ Settle \/ Fault \/ Recover
 FreeEgress == free
 ReleaseBeforeMotion == moving => released
 FaultRest == faulted => (free /\ ~moving)
+FaultResponse == (ENABLED Fault) /\ ~(ENABLED (Fault /\ ~(faulted' /\ free' /\ ~moving')))
 ====
 `,
-        cfg: "INIT Init\nNEXT Next\nINVARIANT FreeEgress\nINVARIANT ReleaseBeforeMotion\nINVARIANT FaultRest\n",
+        cfg: "INIT Init\nNEXT Next\nINVARIANT FreeEgress\nINVARIANT ReleaseBeforeMotion\nINVARIANT FaultRest\nINVARIANT FaultResponse\n",
       };
     default: throw new RangeError("Choose the counter or egress fixture.");
   }
