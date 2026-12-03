@@ -865,6 +865,19 @@ function paramsOfDims(def: PartTypeDefinition, dims: readonly Dim[]): Set<string
   return out;
 }
 
+/** Whether any placed connector dimension can change with `param`, including formulas that depend on other parameters. */
+export function partConnectorUsesParam(def: PartTypeDefinition, param: string): boolean {
+  if (!def.connectors.length) return false;
+  const dims: Dim[] = [];
+  for (const connector of def.connectors) {
+    dims.push(...connector.position);
+    if (connector.width !== undefined) dims.push(connector.width);
+    if (connector.height !== undefined) dims.push(connector.height);
+    if (connector.diameter !== undefined) dims.push(connector.diameter);
+  }
+  return paramsOfDims(def, dims).has(param);
+}
+
 /** The parameters a type's model reads, directly or through other parameters' formulas, in a fixed order: all that where its bodies are can depend on. */
 function modelParams(def: PartTypeDefinition): readonly string[] {
   const hit = modelParamNames.get(def);

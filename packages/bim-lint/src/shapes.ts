@@ -28,7 +28,7 @@ import {
   type RunSize,
 } from "@permitzip/bim-kernel";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
-import { aabbOfPoints, boxConvex, hullConvex, loftConvex, p3, prismConvex, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { aabbOfPoints, boxConvex, hullConvex, loftConvex, p3, prismConvex, unionAabb, type Aabb, type Convex, type P3 } from "./geometry/convex";
 
 type Elements = ModelState["elements"];
 
@@ -180,8 +180,55 @@ function partPieces(el: PartInstance, drawn: readonly ResolvedPrimitive[], z: nu
   return pieces;
 }
 
+export function hasPlacedIntakes(def: PartTypeElement["definition"], part: PartInstance): boolean {
+  return def.connectors.some((c) => c.intake !== undefined || part.intakes?.[c.id] !== undefined);
+}
+
+export interface PlacedIntakeGeometry {
+  readonly box: Aabb | null;
+  /** Built only when a narrow-phase caller needs the actual convex geometry. */
+  pieces(): readonly Convex[];
+}
+
+// Keep only the current record for a live part. Model edits replace either
+// object; elevation is checked too because a level can move independently.
+const intakeGeometryCache = new WeakMap<PartInstance, { readonly type: PartTypeElement; readonly z: number; readonly geometry: PlacedIntakeGeometry }>();
+
+/** Placed intake primitives already include the mount. Only the world placement remains. */
+export function partIntakeGeometry(type: PartTypeElement, part: PartInstance, z: number): PlacedIntakeGeometry {
+  const cached = intakeGeometryCache.get(part);
+  if (cached?.type === type && cached.z === z) return cached.geometry;
+  const prims = placedIntakePrimitives(type, part);
+  const world = (x: number, y: number) => partToWorld(part, { x, y });
+  const corners: P3[] = [];
+  let needsFallbackBounds = false;
+  for (const prim of prims) {
+    if (prim.kind !== "box") {
+      needsFallbackBounds = true;
+      continue;
+    }
+    const [cx, cy, cz] = prim.center;
+    const [sx, sy, sz] = prim.size;
+    if (!(sx > 0 && sy > 0 && sz > 0)) continue;
+    for (const [x, y] of [[cx - sx / 2, cy - sy / 2], [cx + sx / 2, cy - sy / 2], [cx + sx / 2, cy + sy / 2], [cx - sx / 2, cy + sy / 2]] as const) {
+      const w = world(x, y);
+      corners.push(p3(w.x, w.y, z + cz - sz / 2), p3(w.x, w.y, z + cz + sz / 2));
+    }
+  }
+  // Intake generators currently produce boxes. If a future supported shape
+  // appears, retain its exact placed bounds until a corner path is added.
+  let built: readonly Convex[] | null = needsFallbackBounds ? partPieces(part, prims, z) : null;
+  const boundsPoints = built ? built.flatMap((piece) => piece.points) : corners;
+  const geometry: PlacedIntakeGeometry = {
+    box: boundsPoints.length ? aabbOfPoints(boundsPoints) : null,
+    pieces: () => (built ??= partPieces(part, prims, z)),
+  };
+  intakeGeometryCache.set(part, { type, z, geometry });
+  return geometry;
+}
+
 /** A modeled part's solid as placed convex pieces, plus its hoods, louvers and screens. Throws when the part doesn't resolve (callers report it). */
-function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): Convex[] {
+function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number, intakes: readonly Convex[]): Convex[] {
   const out: Convex[] = [];
   // Medium detail: the body sheets draw, without fine-only grooves and louvres (which only take material away).
   for (const piece of partConvexPieces(type.definition, el.values, "medium").pieces) {
@@ -193,7 +240,7 @@ function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): 
     }
     out.push(hullConvex(pts, piece.indices));
   }
-  out.push(...partPieces(el, placedIntakePrimitives(type, el), z));
+  out.push(...intakes);
   return out;
 }
 
@@ -527,7 +574,10 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const resolved = partPrimitives(type, el, modeled ? "medium" : undefined);
       if ("error" in resolved) return null;
       const prims = mountedGeometry(resolved.prims, el.mount);
-      const box = primsBox(el, prims, z);
+      const intakeGeometry = hasPlacedIntakes(type.definition, el) ? partIntakeGeometry(type, el, z) : null;
+      const partBox = primsBox(el, prims, z);
+      const intakeBox = intakeGeometry?.box ?? null;
+      const box = partBox && intakeBox ? unionAabb(partBox, intakeBox) : partBox ?? intakeBox;
       const category = type.definition.category;
       const role: BodyRole = category === "mechanical_equipment" || category === "electrical_equipment" || category === "plumbing_fixture" ? "equipment" : "mep";
       const missing = type.definition.model?.features.find((f) => f.kind === "imported" && !resolvedImportedBody(f.body, "medium"));
@@ -536,8 +586,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         return { role, box: box ?? { min: anchor, max: anchor }, unavailable: `"${missing.name}": its body file isn't loaded here`, pieces: () => [] };
       }
       if (!box) return null;
-      if (modeled) return { role, box, pieces: () => modeledPartPieces(type, el, z) };
-      return { role, box, pieces: () => partPieces(el, resolved.prims, z, el.mount) };
+      if (modeled) return { role, box, pieces: () => modeledPartPieces(type, el, z, intakeGeometry?.pieces() ?? []) };
+      return { role, box, pieces: () => [...partPieces(el, resolved.prims, z, el.mount), ...(intakeGeometry?.pieces() ?? [])] };
     }
     case "duct_segment": {
       const named = levelElevationByName(el.partition?.level ?? "");
