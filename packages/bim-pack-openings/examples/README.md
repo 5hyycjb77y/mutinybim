@@ -1,0 +1,48 @@
+# Miswire a door (five-minute demo)
+
+One made-up door, wired right, then one mistake at a time. Each mistake should be caught by exactly one check,
+and the finding should name the door.
+
+## The door
+
+Door D-101 is a 45 min door in a 1-hour wall. It's a single leaf that swings right, with a right-hand hardware set:
+closer, positive latching, no hold-open, no pair hardware. The model holds an example rating table: a 1-hour wall
+needs at least a 0.6-hour door, and a 2-hour wall at least 1.25-hour. Those numbers are made up for the demo and are
+not code values.
+
+Wired right, the door raises no findings.
+
+## The mistakes, one at a time
+
+Each one starts again from the door wired right.
+
+| # | What goes wrong on the door | What catches it |
+| --- | --- | --- |
+| 1 | Rating dropped to 20 min, too low for its 1-hour wall | door rating below what the wall needs (error) |
+| 2 | Closer left off the hardware set | rated door must close and latch (error) |
+| 3 | Mechanical hold-open, with no fire or smoke release | rated door held open (error) |
+| 4 | The door loses its hardware set | no hardware set (warning) |
+| 5 | Left-hand set ordered for a right-hand door | handing doesn't match (warning) |
+| 6 | Flush bolts on a single leaf | pair hardware on a single (warning) |
+| 7 | Rating typed "45-minute" | rating doesn't read as a time (warning) |
+| 8 | Wall changed to 3-hour, and the table has no row for it | rating not checked, with the reason (info) |
+
+## Run it
+
+From the root of the repository (Node 22, after `npm ci`):
+
+    node node_modules/tsx/dist/cli.mjs packages/bim-pack-openings/examples/run-demo.ts
+
+Each step prints the finding in plain words. For example, step 2:
+
+    2. The closer is left off the hardware set.
+       [error] openings.rated_door_closing_latching
+       D-101: rated door needs a closer and positive latching; hardware set HW-101 has no closer.
+       OK: exactly one finding, naming the door
+
+The last line counts how many mistakes were each caught by exactly one check.
+
+## What this is and isn't
+
+This is a drafting aid on a made-up door, not a code check. Every check needs licensed review before permit, bid or
+construction use. Your rating table and limits go into the model; the add-on ships none.
