@@ -29,25 +29,25 @@ describe("the gate facility", () => {
   const found = byDoor(base);
 
   it("covers every rule id with exactly one miswired door", () => {
-    expect(miswired.map((d) => d.expect).sort()).toEqual([...ALL_RULE_IDS].sort());
+    expect(miswired.map((d) => d.expect).sort()).toStrictEqual([...ALL_RULE_IDS].sort());
   });
 
   it.each(clean.map((d) => [d.id]))("%s raises no openings finding", (id) => {
-    expect(found.get(id)).toEqual([]);
+    expect(found.get(id)).toStrictEqual([]);
   });
 
   it.each(miswired.map((d) => [d.id, d.expect]))("%s raises exactly %s", (id, rule) => {
-    expect(found.get(id)).toEqual([rule]);
+    expect(found.get(id)).toStrictEqual([rule]);
   });
 
   it.each(miswired.map((d) => [d.id, d]))("fixing %s clears it and touches no other door", (id, d) => {
     const after = byDoor(apply(set, base, (d as GateDoor).fix ?? []));
-    for (const other of GATE_DOORS) expect(after.get(other.id)).toEqual(other.id === id ? [] : found.get(other.id));
+    for (const other of GATE_DOORS) expect(after.get(other.id)).toStrictEqual(other.id === id ? [] : found.get(other.id));
   });
 
   it("with every fix, the whole facility has no openings findings", () => {
     const fixed = fixAll(base);
-    expect(runPackLint(fixed, set).filter((f) => f.rule.startsWith("openings."))).toEqual([]);
+    expect(runPackLint(fixed, set).filter((f) => f.rule.startsWith("openings."))).toStrictEqual([]);
   });
 
   it("with every fix, every door is still there, and D-F10 (replaced to widen it) is 1000 mm wide with its set", () => {
@@ -175,12 +175,12 @@ describe("mutation proof: one change per rule on a clean door", () => {
   ];
 
   it("names one mutation for each rule", () => {
-    expect(named.map(([r]) => r).sort()).toEqual([...ALL_RULE_IDS].sort());
+    expect(named.map(([r]) => r).sort()).toStrictEqual([...ALL_RULE_IDS].sort());
   });
 
   it.each(named.map(([rule, id, raws]) => [rule, id, raws]))("%s on %s", (rule, id, raws) => {
     const after = byDoor(apply(set, fixed, raws as unknown[]));
-    for (const d of GATE_DOORS) expect([d.id, after.get(d.id)]).toEqual([d.id, d.id === id ? [rule] : []]);
+    for (const d of GATE_DOORS) expect([d.id, after.get(d.id)]).toStrictEqual([d.id, d.id === id ? [rule] : []]);
   });
 
   it("the wider matrix: each clean door against each rule, where one change suffices", () => {
@@ -217,8 +217,8 @@ describe("mutation proof: one change per rule on a clean door", () => {
       }
     }
     console.log(`gate mutation matrix (clean doors × rules):\n${lines.join("\n")}`);
-    for (const rule of ALL_RULE_IDS) expect([rule, (hits.get(rule) ?? 0) > 0]).toEqual([rule, true]);
+    for (const rule of ALL_RULE_IDS) expect([rule, (hits.get(rule) ?? 0) > 0]).toStrictEqual([rule, true]);
     // Review fix: the N/A cells are pinned, so a cell that used to pass can't quietly turn into an N/A.
-    expect(na).toEqual(EXPECTED_NA);
+    expect(na).toStrictEqual(EXPECTED_NA);
   });
 });
