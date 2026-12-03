@@ -6,12 +6,12 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (35 suites, 477 tests pass and 1 is skipped), with the private clean-room term list
+- **ran**: jest on this package (36 suites, 488 tests pass and 1 is skipped), with the private clean-room term list
   enabled. The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
   below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
-  (exit 0, 30 s).
+  (exit 0, 27 s).
 - **ran**: ESLint on the package (exit 0). See the gaps below: the repo's rules barely touch this package.
 - **ran**: the licence check, `node eslint/plugins/mutinybim-oss-boundary-licenses.mjs`:
   "38 packages, all Apache-2.0; 0 chat packages, no refused dependencies".
@@ -19,7 +19,7 @@ a fanless laptop, with one heavy job at a time.
   ratchet, image packages, pack isolation, the civil pack, the core tool budget, and no add-on cycle in lint.
 - **ran**: `npm run -s docs:check` (exit 0).
 - **ran**: footprint. Against `43d4e911`, the branch changes only `packages/bim-pack-openings/**` and the two
-  workspace entries in `package-lock.json` (batch 11 changes only the package entry's version, to 0.2.0). No file
+  workspace entries in `package-lock.json` (batch 11 changes only the package entry's version, to 0.2.1). No file
   under bim-kernel, bim-lint or bim-first-party changes.
 - **ran**: the miswire demo, `node node_modules/tsx/dist/cli.mjs packages/bim-pack-openings/examples/run-demo.ts`.
   It ends "14 of 14 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
@@ -205,28 +205,38 @@ The gate gains D-C10 (fail-secure, egress free; clean) and D-F14 (fail-safe, hel
 named mutations are now single fields: holding D-C10's egress side raises the error, and holding D-C8's raises the
 warning. The demo has a fourteenth mistake.
 
-### Batch 11: the batch 7 to 9 verify pass (`__tests__/review-b7-9-fixes.test.ts`, ran)
+### Batch 11: two verify passes on batches 7 to 9 (`__tests__/review-b7-9-fixes.test.ts`, ran)
 
-A third hostile review (`REVIEW-OPENINGS-B7-9.md` beside this file, reviewing `2db59ed4`) raised five mediums and
-six lows, with 5 red tests in `__tests__/astra-batches-7-9.test.ts`. It was applied the same way as the batch 10
-one: authorship kept, report moved beside this file. On the batch 10 tip `27b3b136`, three of the five were already
-green: batch 10's form check and exact row comparison fixed them. Batch 11 pins those three with its own tests and
-fixes the other two. All 5 are now plain passing tests.
+Two independent hostile reviews of `2db59ed4` arrived, each with 5 red tests:
 
-| Finding | Answer | Evidence |
+- **Astra** (`REVIEW-OPENINGS-B7-9.md`, `__tests__/astra-batches-7-9.test.ts`): five mediums and six lows. It came as
+  a patch and was applied with authorship kept, with the report moved beside this file.
+- **Sol** (`REVIEW-OPENINGS-B7-9-SOL.md`, `__tests__/review-b7-9-red.test.ts`): two mediums, two lows and three
+  objections. It came as loose files and was copied in, with Sol credited in the commit message. One edit to the
+  report: line 9 no longer names the upstream owner, for this package's clean-room rule. The test is unchanged.
+
+The reviews overlap. Each defect is fixed once, and the table maps every red to its fix. Before batch 11, three of
+Astra's reds were already green at the batch 10 tip `27b3b136`, and four of Sol's were green at the first batch 11
+push `fcd28302`. All 10 are now plain passing tests.
+
+| Finding (review) | Answer | Evidence |
 | --- | --- | --- |
-| Medium (batch 9): an invalid stored leaf setting prints as verified | **Fixed in batch 10, sharpened here.** The form checks each record with the hardware-set schema (batch 10, the batch 5 review's form finding). This is the same helper, not a second fix. Batch 11 quotes the stored value, so a stray space shows: `invalid ("each_leaf ")`. A null reads "unreadable (null)", and an absent field reads as unspecified ("" for CLOSING LEAVES, "none" for MECHANICAL LOCK). One helper serves every choice column; a test covers LATCHING too. | review test; 3 builder tests |
-| Medium (batch 7): an unreadable operation setting prints as a choice | **Fixed in batch 10**, by the same helper; pinned with the leaf case. | review test; builder test |
-| Medium (batch 8): a row permutation changes the result | **Fixed in batch 10.** Counts are compared exactly, and exact equality is transitive, so grouping doesn't depend on order. Near-duplicate counts therefore don't need refusing at save. All six orders of the review's three rows pick the 35.0000016 row (deduction 0) and give the same findings. | review test; 2 builder tests |
-| Medium (batch 8): "888 mm clear, under the 888 mm" | **Fixed.** The widths the door has round down, the width it needs rounds up, and the finding says how far short: "D: 887 mm clear (924 mm wide, less 37 mm), 0.1 mm short of the 888 mm that 60 occupants need (Test-only exit table)." A shortfall under the display step (1 mm or 1/16") is given to 0.1 mm or 0.001", and reads "just short of" when even that shows 0. A shortfall of a step or more rounds up, so widening by what it says is enough. What the rule decides is unchanged, so it stays at rule version 1. | review test; 6 builder tests (mm, feet and inches, just short, no deduction, exact minimum, 40-character mark) |
-| Low (batch 9): long legal ids crowd out the observed leaf | **Fixed in all three closing messages**, not just the pair one. Each now gives what the set does first, then the set id, then the requirement: "D-1: only the pair's active leaf closes (hardware set HW-1); a rated door needs a closer on each leaf." The same applies to no closer or latching, and to a mechanical hold-open. With a 40-character mark and set id, only the general requirement can be cut. | review test; 3 builder tests |
-| Objection (batch 8): two wrong deduction builds survive the tests | **Fixed.** With unequal deductions (0, 37 and 40 mm), each of seven counts reads its own row. At 60 occupants, 925 passes and 924 fails. The clamped zero is pinned as displayed, in mm and in feet and inches. Mutation, ran on scratch edits that were then restored: always taking the first row's deduction fails 2 tests, and dropping the clamp fails 1. | 3 builder tests |
-| Objection (batch 8): conversion can overflow | **Fixed.** A width or deduction cell that is a finite number but overflows in millimetres is refused at save: "column k, row n: too large to convert to millimetres". A table written by hand stops the check with that reason, and nothing prints as Infinity. 1e300 m still saves. Without the guard, these 3 tests fail. Rating columns convert to hours by factors of 1 or less, so they can't overflow. | 4 builder tests |
-| Objection (batch 7): the legacy-record test passes for an absent record | **Fixed.** The test checks the record's id before the missing field. | `mechanical-lock.test.ts` |
-| Objection (batch 8): a version-only pin can't tell builds apart | **Fixed.** The add-on is now 0.2.0, under a versioning rule (README, "Versions"). A test checks that the manifest, `package.json` and the lockfile's entry agree. Every build up to `27b3b136` called itself 0.1.0, so pin those by commit. | `pack.test.ts` |
-| Objection (batch 9): the gate can substitute another closing defect | **Accepted as evidence, no change.** The gate checks rule ids per door, not reasons. The dedicated closing-leaves tests are the evidence for the active-leaf branch: the review saw 3 of 10 fail with it disabled. | read |
-| Objection (batch 8): deductions of 0.3 and 0.1 + 0.2 disagree | **Kept.** Rows for one count must agree exactly, or both checks stop ("rows from 35 occupants disagree"). That never picks one row silently. A tolerance would bring back the order dependence fixed above. | design |
-| Run note (batch 9): a new reason on an already-open id gives empty new and resolved lists | **Host behaviour.** The edit API compares finding ids (bim-lint `block.ts`), so a consumer that shows a finding's message needs a full refresh when only the reason changes. Listed under known gaps; not an engine ask. | read |
+| Medium: an invalid stored leaf setting prints as verified (Astra, batch 9) | **Fixed in batch 10, sharpened here.** The form checks each record with the hardware-set schema; that's the batch 5 review's form finding, so the same helper and not a second fix. Batch 11 quotes the stored value, so a stray space shows: `invalid ("each_leaf ")`. A null reads "unreadable (null)", and an absent field reads as unspecified ("" for CLOSING LEAVES, "none" for MECHANICAL LOCK). One helper serves every choice column; LATCHING is tested too. | Astra red; 3 builder tests |
+| Medium: an unreadable operation setting prints as a choice (Astra, batch 7) | **Fixed in batch 10** by the same helper; pinned with the leaf case. | Astra red; builder test |
+| Medium: a row permutation changes the result (Astra, batch 8) | **Fixed in batch 10.** Counts compare exactly, and exact equality is transitive, so grouping doesn't depend on order; near-duplicate counts need no save refusal. All six orders of the review's rows pick the 35.0000016 row (deduction 0) and give the same findings. | Astra red; 2 builder tests |
+| Medium: the unit "constructor" reaches the deduction column as NaN (Sol, batch 8) | **Fixed in batch 10**, at the root cause the batch 4 to 6 review found: `src/units.ts` looks a unit up as the add-on's own entry (`Object.hasOwn`), never an inherited member. One fix covers every unit column. The table is refused at save, and a stored copy stops the check. | Sol red; batch 10's 16 unit tests |
+| "888 mm clear, under the 888 mm" (Astra medium, Sol low, batch 8) | **Fixed.** The widths the door has round down; the width it needs and the deduction round up. So the shown subtraction is never more than the shown clear width, which is under the shown minimum: nothing displayed reads as a pass. The finding states the shortfall, for example "887 mm clear (900 mm wide, less 13 mm), 0.4 mm short of the 888 mm". Under the display step, it's given to 0.1 mm (0.001"), or "just short of". A sweep over 300+ fractional widths and deductions checks the inequality on every message. What the rule decides is unchanged (rule version 1). | Astra red; Sol red; 10 builder tests |
+| The zero floor isn't stated (Sol, batch 8) | **Fixed.** "0 mm clear (the 950 mm deduction exceeds the 900 mm width), 888 mm short of the 888 mm …"; "equals" when it's exactly the width. | Sol red; 3 builder tests |
+| Overflow after conversion (Sol medium, Astra low, batch 8) | **Fixed on save and on read.** A finite width or deduction cell that overflows in millimetres is refused at save ("column k, row n: too large to convert to millimetres"). On read, the table pick re-parses every stored record with that schema, and `exitRow` checks the converted values again. Both ran: without the save check, the 3 save tests fail; with only the read guard, the stored-table test still stops the check with that reason. 1e300 m still saves. Rating columns convert by factors of 1 or less, so they can't overflow. | Sol red; 5 builder tests |
+| A long mark clips the message (Astra low on closing, batch 9; Sol low on `egress_lock_operation`, batch 7) | **Fixed in two places.** Batch 10 cuts every door mark to 40 characters, which is what turned Sol's red green. Batch 11 then read every rule's message for order. All three closing messages and both `operation_mismatch` messages now give the observation first, then the set id, then the rest. For example "no pair hardware (hardware set HW-1) on a pair door (…)", where the observation used to come after a 39-character operation name. With a 40-character mark and set id, only the tail can be cut. The handing message was trimmed to fit. The other rules (rating, exit, egress, hardware set missing) already lead with the outcome. | Astra red; Sol red; 5 builder tests |
+| Objection: two wrong deduction builds survive (Astra, batch 8) | **Fixed.** Unequal deductions (0, 37, 40 mm) are read per count at seven loads; at 60 occupants, 925 passes and 924 fails. The floor is pinned as displayed. On scratch edits, ran: first-row deduction fails 2 tests, and no clamp fails 1. | 3 builder tests |
+| Objection: the legacy-record test passes for an absent record (Astra, batch 7) | **Fixed.** It checks the record's id before the field. | `mechanical-lock.test.ts` |
+| Objection: a version-only pin can't tell builds apart (Astra, batch 8) | **Fixed.** A versioning rule (README, "Versions"). 0.2.0 at the first batch 11 push and 0.2.1 at this tip (messages and display only). A test checks that the manifest, `package.json` and the lockfile's entry agree. Builds up to `27b3b136` all say 0.1.0, so pin those by commit. | `pack.test.ts` |
+| Objection: the gate uses `toEqual` on id arrays (Sol, batch 7) | **Fixed.** Every gate assertion is now `toStrictEqual`, so `[undefined]` can't pass as `[]`. The gate stays at 58 tests, all green. | `gate.test.ts` |
+| Objection: the gate can substitute another closing defect (Astra, batch 9) | **Accepted as evidence; no change.** The gate checks rule ids per door. The closing-leaves tests are the evidence for the active-leaf branch. | read |
+| Objection: absent, unknown and unsupported leaf information are treated differently (Sol, batch 9) | **By design.** An absent `closingLeaves` is a readable legacy record and makes no per-leaf claim. An unknown stored value makes the set unreadable (`hardware_set_missing`). An operation that doesn't say how the door moves gives "not checked". Whether an absent field should be flagged on a rated pair is README trade question 3, still open. | read |
+| Objection: a malformed deduction or a conflicting duplicate stops both exit checks (Sol, batch 8), and 0.3 and 0.1 + 0.2 disagree (Astra, batch 8) | **Kept.** One damaged or ambiguous table stops both checks, as the README says, even where the swing could have been compared. Rows for one count must agree exactly. That never picks a row silently, and a tolerance would bring back the order dependence fixed above. | design |
+| Run note: a new reason on an open id gives empty new and resolved lists (Astra, batch 9) | **Host behaviour.** The edit API compares ids (bim-lint `block.ts`). Listed under known gaps; not an engine ask. | read |
 
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
@@ -242,8 +252,8 @@ timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
 | --- | --- | --- | --- |
-| Gate facility (24 doors) | 0.26 / 1.19 / 2.74 / 3.76 ms | 0.04 ms | 1.15 ms |
-| XS full model (2,121 elements, 16 doors) | 0.22 / 1.02 / 1.50 / 2.01 ms | 0.06 ms | 0.96 ms |
+| Gate facility (24 doors) | 0.25 / 1.14 / 2.74 / 4.07 ms | 0.04 ms | 1.09 ms |
+| XS full model (2,121 elements, 16 doors) | 0.21 / 1.05 / 1.63 / 1.88 ms | 0.05 ms | 1.00 ms |
 
 Budgets:
 
