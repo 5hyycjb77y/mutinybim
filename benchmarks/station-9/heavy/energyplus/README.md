@@ -20,6 +20,7 @@ Open `colab-first-run.ipynb` in Colab and run its one cell (CPU runtime). It ins
 
 - `compile.mts`: export → `station9.epJSON` + `compile-summary.json` (counts, bay doors found by element id, validator result).
 - `check.py`: the checks, standard-library Python.
+- `test-check.py`: mutation tests for the severe-error checks on made-up EnergyPlus outputs (`python3 benchmarks/station-9/heavy/energyplus/test-check.py`, standard library, under a second).
 - `run.sh`: compile, fetch the pinned EnergyPlus, run it, check.
 - `expected.json`: the recorded values and tolerances.
 - `versions.json`: the pins.
@@ -36,11 +37,12 @@ Open `colab-first-run.ipynb` in Colab and run its one cell (CPU runtime). It ins
 | `eplus.version` | The pinned build ran | 26.1.0-6f2e40d102 | pin |
 | `eplus.completed` | The sizing run completes | Completed Successfully | ran (Colab, 3 Dec 2026, `43d4e911` via the fork at `5e7898d7`; same on the L4 at `df52e3e`) |
 | `eplus.severe` | No new severe errors | at most 1 (the room 107 sliver wall) | ran (Colab, both runs) |
+| `eplus.severe-messages` | Each severe is the recorded one, so a different severe can't replace it at the same count | the degenerate-surface message | ran (text recorded by the Colab run at `5e7898d7`); `test-check.py` covers it |
 | `eplus.zones-sized` | Every zone sized for heating and cooling | 110 rows | ran (Colab, both runs) |
 | `eplus.bay-heating-load` | Apparatus bay design heating load, ±1 % | 5,949 W on main; 9,029 W once the gap closes | ran (Colab, both runs) |
 
 - **The design days are the compiler's defaults** (winter −10 °C dry bulb), not Winnipeg's. The heating load is a comparison between versions, not a sizing for the building.
-- **Where the EnergyPlus values come from.** They ran on a Colab L4 from a chain rebuild of candidate 44 at upstream `df52e3e`. On this repository's main (`43d4e911`), the public export compiles to the same counts and the same 126 compiler warnings, and to an epJSON byte-identical to the full model's. **First end-to-end run (ran, Colab, 3 Dec 2026):** the notebook cloned the fork at `5e7898d7` (engine `43d4e911`), compiled the export (sha `52aeeba5…`) and ran EnergyPlus 26.1.0 in 52 s on 2 CPUs. Job exit 0; 8 pass, 1 known gap (1 of 5 bay doors); every value matches the L4 run. The `gapClosed` values are still from the L4 run at `df52e3e` plus the fix.
+- **Where the EnergyPlus values come from.** They ran on a Colab L4 from a chain rebuild of candidate 44 at upstream `df52e3e`. On this repository's main (`43d4e911`), the public export compiles to the same counts and the same 126 compiler warnings, and to an epJSON byte-identical to the full model's. **First end-to-end run (ran, Colab, 3 Dec 2026):** the notebook cloned the fork at `5e7898d7` (engine `43d4e911`), compiled the export (sha `52aeeba5…`) and ran EnergyPlus 26.1.0 in 52 s on 2 CPUs. Job exit 0; 8 pass, 1 known gap (1 of 5 bay doors); every value matches the L4 run. **The fixed values ran too (Colab, 3 Dec 2026):** `5e7898d7` plus the #433 fix cherry-picked (`0312dfa`): job exit 2, bay doors 5 of 5, 414 / 133 / 78, 9,029.34 W, still 1 severe, the same as the L4 run with the fix.
 - **Known gap:** doors on collinear drawn walls drop at the analytical boundary (see `../../answers.json`, `bay.doors-in-envelope`). When it closes, three checks report `XPASS` and the job exits 2. Then move the `gapClosed` values to `expect`.
 
 **Admitted context, not compared.** The project owner admitted eight Colab EnergyPlus runs of the Station 9 P6 bay study on 3 Dec 2026. They show the same pinned build completing 8 of 8 runs with 0 severe errors on Colab. That study builds its own single-zone bay model, so none of its energy numbers apply to this compile.

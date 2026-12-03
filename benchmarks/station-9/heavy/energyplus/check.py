@@ -81,6 +81,8 @@ def measure(cid):
     if cid == "eplus.severe":
         m = re.search(r"(\d+) Severe Errors", end)
         return int(m.group(1)) if m else None
+    if cid == "eplus.severe-messages":
+        return severe_messages()
     if cid == "eplus.zones-sized":
         return len(sizing_rows())
     if cid == "eplus.bay-heating-load":
@@ -90,6 +92,11 @@ def measure(cid):
                 return float(r["Calc Des Load {W}"])
         return None
     raise KeyError(cid)
+
+
+def severe_messages():
+    """The text of each severe error in eplusout.err, without the '** Severe  **' prefix, sorted."""
+    return sorted(re.sub(r"\s+", " ", line.split("**", 2)[2]).strip() for line in err.splitlines() if re.match(r"\s*\*\* Severe\s+\*\*", line))
 
 
 def same(a, b, c):
@@ -113,6 +120,11 @@ for c in expected["checks"]:
         else:
             outcome = "FAIL"
         detail = f"{got} (target {c['target']}, recorded {c['expect']}; known gap)"
+    elif "allowed" in c:  # every severe message must be one recorded here, as often as recorded
+        left = list(c["allowed"])
+        extra = [m for m in got if not (m in left and not left.remove(m))]
+        outcome = "PASS" if not extra else "FAIL"
+        detail = f"{len(got)} severe, {len(extra)} not recorded" + (f": {extra[0][:120]}" if extra else "")
     elif "max" in c:
         outcome = "PASS" if got is not None and got <= c["max"] else "FAIL"
         detail = f"{got} (max {c['max']})"
@@ -137,6 +149,7 @@ if json_out:
         "benchmark": "station-9", "job": "heavy.five-door-energyplus", "compileOnly": compile_only, "exit": code,
         "modelSha256": summary["modelSha256"], "epJsonSha256": summary["epJsonSha256"],
         "eplusVersion": None if compile_only else measure("eplus.version"),
+        "severeLines": None if compile_only else severe_messages(),
         "counts": n, "results": [{"id": c, "outcome": o, "detail": d} for c, o, d in results],
         "compile": {k: summary.get(k) for k in ("zones", "surfaces", "fenestration", "doors", "bayZone", "bayDoors", "bayDoorsInEpJson", "validateOk")},
     }, indent=2) + "\n")
