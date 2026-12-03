@@ -191,6 +191,8 @@ function sliceOf(m: Mover, from: number, to: number): Slice {
     if (!a || !b) throw new Error("a one-step sweep has two states");
     slice = { states: [a, b], missedByBody: r.bounds.missedByBody, byBody: r.bounds.byBody, why: r.uncertified ?? null };
   }
+  // Dense resampling poses tens of thousands of values once each: keep the cache bounded.
+  if (rt.slices.size > 20000) rt.slices.clear();
   rt.slices.set(key, slice);
   return slice;
 }
