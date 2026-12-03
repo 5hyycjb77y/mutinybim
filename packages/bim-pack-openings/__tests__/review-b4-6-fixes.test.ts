@@ -176,7 +176,7 @@ describe("medium: the hardware-set form checks the stored record as a whole", ()
 
   it("an egress side without an electrified lock is marked invalid, not shown as an ordinary value", () => {
     const c = cells({}, ["electrifiedLock"]);
-    expect([c("ELECTRIFIED"), c("EGRESS SIDE")]).toStrictEqual(["none", "invalid (held_when_locked)"]);
+    expect([c("ELECTRIFIED"), c("EGRESS SIDE")]).toStrictEqual(["none", 'invalid ("held_when_locked")']);
   });
 
   it("an electrified lock without an egress side shows the egress side as missing", () => {
@@ -189,7 +189,7 @@ describe("medium: the hardware-set form checks the stored record as a whole", ()
   });
 
   it("a value outside the field's choices is marked invalid", () => {
-    expect(cells({ closingDevice: "telepathy" })("CLOSING")).toBe("invalid (telepathy)");
+    expect(cells({ closingDevice: "telepathy" })("CLOSING")).toBe('invalid ("telepathy")');
   });
 
   it("a set saved before the lock fields shows none and a blank egress side; a valid set shows its values", () => {

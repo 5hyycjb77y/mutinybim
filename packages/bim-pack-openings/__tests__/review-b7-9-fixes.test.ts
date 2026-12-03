@@ -1,0 +1,58 @@
+/** @jest-environment node */
+// Batch 11: the builder's own tests for the fixes to the batch 7–9 verify pass (REVIEW-OPENINGS-B7-9.md). The
+// reviewer's own red cases are in astra-batches-7-9.test.ts. All values are made up and match no code.
+import { runPackLint, withPackSet } from "@permitzip/bim-pack";
+import { evaluateFormSchedule, type BimElement } from "@permitzip/bim-kernel";
+import { HARDWARE_SET_FORM, exitRow } from "../src";
+import { saveExitTable, withDeduction } from "./fixtures/exit-table";
+import { apply, door, emptyModel, level, openingsSet, saveSet, wall, withElement } from "./helpers/model";
+
+const set = openingsSet();
+const empty = emptyModel("openings-review-b7-9");
+const metric = { ...empty, settings: { ...empty.settings, unitSystem: "metric" as const } };
+
+describe("medium (batches 7 and 9): the form never shows an unreadable stored value as a valid choice", () => {
+  const heads = HARDWARE_SET_FORM.template!.body.columns.map((c) => c.heading);
+  const withSet = apply(set, empty, [saveSet("S", { closingLeaves: "each_leaf", mechanicalLock: "one_operation" })]);
+  /** The form's cell under `heading` for set S with `fields` written over its stored entry by hand. */
+  const cell = (heading: string, fields: Record<string, unknown> = {}, drop: readonly string[] = []) => {
+    const rec = Object.values(withSet.elements).find((el) => el.kind === "service_catalog");
+    if (rec?.kind !== "service_catalog") throw new Error("no stored set");
+    const entry: Record<string, unknown> = { ...rec.entry, ...fields };
+    for (const k of drop) delete entry[k];
+    const m = withElement(withSet, { ...rec, entry } as BimElement);
+    return withPackSet(set, () => evaluateFormSchedule(m, { kind: HARDWARE_SET_FORM.kind, template: HARDWARE_SET_FORM.template! })).grid.rows[0]![heads.indexOf(heading)];
+  };
+
+  it.each([
+    ["CLOSING LEAVES", "closingLeaves", "each_leaf", ""],
+    ["MECHANICAL LOCK", "mechanicalLock", "one_operation", "none"],
+  ] as const)("%s: valid, stray space, null and absent all read differently", (heading, key, valid, absent) => {
+    expect([
+      cell(heading),
+      cell(heading, { [key]: `${valid} ` }),
+      cell(heading, { [key]: null }),
+      cell(heading, {}, [key]),
+    ]).toStrictEqual([valid, `invalid ("${valid} ")`, "unreadable (null)", absent]);
+  });
+
+  it("the same helper serves every choice column: a stray space on latching is marked too", () => {
+    expect(cell("LATCHING", { latching: "positive_latch " })).toBe('invalid ("positive_latch ")');
+  });
+});
+
+describe("medium (batch 8): the exit row doesn't depend on the order of the rows", () => {
+  const rows = [[35, 888, 1, 0], [35.0000008, 888, 1, 50], [35.0000016, 888, 1, 0]];
+  const permutations = (xs: number[][]): number[][][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
+  const model = (ordered: number[][]) => apply(set, metric, [level, wall("W", 0), saveExitTable({ ...withDeduction(), rows: ordered }), door("D", "W", { "openings.occupant_load": 60, "openings.egress_direction": "INWARD" }, 900)]);
+
+  it("thresholds compare exactly (batch 10), so every order picks the row from 35.0000016", () => {
+    const picked = permutations(rows).map((p) => withPackSet(set, () => exitRow(model(p).elements, 60)));
+    for (const row of picked) expect(row.s === "ok" && row.deductionMm).toBe(0);
+  });
+
+  it("every order gives the same findings", () => {
+    const results = permutations(rows).map((p) => runPackLint(model(p), set).filter((f) => f.rule.startsWith("openings.exit_")).map((f) => f.rule));
+    expect(new Set(results.map((r) => r.join(","))).size).toBe(1);
+  });
+});
