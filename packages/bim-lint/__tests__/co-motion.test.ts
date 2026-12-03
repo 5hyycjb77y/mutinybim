@@ -9,7 +9,7 @@
  * at the samples and at a pose between them, so a test can't pass on a fixture that doesn't do what it says.
  */
 import { MeshCache } from "@permitzip/bim-geometry";
-import { partSweep, setPartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { partBodyPieces, partSweep, setPartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { boxConvex, p3 } from "../src/geometry/convex";
 import type * as CoMotion from "../src/co-motion";
@@ -338,6 +338,47 @@ describe("co-motion/1: the door and the truck on one clock", () => {
     const r = m.certifyTimeline(scene, tl.times, tl.door, tl.truck, { keepPairs: false });
     expect(r.counts["sampled-only"]).toBe(0);
     expect(r.certified).toBe(true);
+  });
+
+  describe("found by the independent review", () => {
+    it("never uses the hull form for a truck that turns: the hull of two poses doesn't hold the turn between them", () => {
+      const m = need();
+      // A 1 m arm turning 90° in one step (the kernel's limit) past a post at radius ~885-914 on the 45° line.
+      const door = boxMover("far", "fold_q", [{ id: "far", name: "Far box", min: [5000, 5000, 0], max: [5100, 5100, 3000] }], { kind: "prismatic", along: "x", scale: 1 });
+      const truck = boxMover("arm", "slide", [{ id: "arm", name: "Arm", min: [0, -25, 0], max: [1000, 25, 3000] }], { kind: "revolute", at: [0, 0], scale: 90 });
+      const post = { id: "post", name: "Post", pieces: [boxConvex({ min: p3(626, 626, 0), max: p3(646, 646, 3000) })] };
+      const scene: CoMotion.CoMotionScene = { door, truck, fixed: [post], clearanceMm: 100 };
+      const st = oneStep(0, 0, 0, 1, 1);
+      // The fixture does what it says: clear by 601 mm at both samples, through the post halfway.
+      for (const s of [0, 1]) expect(leastGap(scene, 0, s)).toBeGreaterThan(600);
+      expect(leastGap(scene, 0, 0.5)).toBeLessThan(0);
+      const r = m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck);
+      expect(r.status).not.toBe("certified");
+    });
+
+    it("says sampled-only when the driving parameter also sets the drawn shapes (rest solids would be wrong)", () => {
+      const m = need();
+      // A leaf whose top is the driving parameter itself, barely moved by its joint: at h = 2000 it reaches a post
+      // that starts at z = 1000; its rest shape (h = 0) stops at z = 0.
+      const door = boxMover("grow", "h", [{ id: "leaf", name: "Leaf", min: [0, 0, -1], max: [1000, 50, 1] }], { kind: "prismatic", along: "z", scale: 1e-9 });
+      const model = door.def.model as unknown as { features: Array<{ end: unknown }> };
+      model.features[0]!.end = { param: "h" };
+      const truck = boxMover("post", "slide", [{ id: "post", name: "Post", min: [400, -100, 1000], max: [600, 150, 3000] }], { kind: "prismatic", along: "y", scale: -1 });
+      const scene: CoMotion.CoMotionScene = { door, truck, fixed: [], clearanceMm: 100 };
+      const top = Math.max(...partBodyPieces(door.def, { h: 2000 }, "medium").flatMap((b) => b.pieces.pieces.flatMap((p) => Array.from(p.positions).filter((_, i) => i % 3 === 2))));
+      expect(top).toBeGreaterThan(1000);
+      const st = oneStep(2000, 2000, 0, 0);
+      const r = m.certifyStep(scene, 0, st.t0, st.t1, st.door, st.truck);
+      expect(r.status).toBe("sampled-only");
+      expect(r.reason).toMatch(/also sets the drawn shapes/);
+    });
+
+    it("refuses to look for a slide past the truck's exit instead of searching forever", () => {
+      const m = need();
+      const truck = m.truckProfile({ tGo: 0, accelMmS2: 1000, vmaxMmS: 2500, exitSlideMm: 1000 });
+      expect(() => m.timeAtSlide(truck, 0, 2000)).toThrow(/never reaches/);
+      expect(m.timeAtSlide(truck, 0, 1000)).toBeCloseTo(Math.sqrt(2), 9);
+    });
   });
 
   it("sits 0.5 % of its bound short, so a 1 % shrink of the bound would certify it", () => {
