@@ -27,9 +27,11 @@ The runner prints how many checks executed and stops with exit 3 if none did. `-
 | 0 | Every check passed, or failed exactly as recorded in `answers.json` |
 | 1 | A check that should pass failed |
 | 2 | A recorded known gap now passes: close it in `answers.json` |
-| 3 | Setup error: export missing, export sha256 mismatch, unknown `--tier`, no check executed, or the engine threw |
+| 3 | Setup error: export missing or sha256 mismatch, an unknown, repeated or valueless flag, `answers.json` unreadable or out of step with the runner's check registry, a tolerance that isn't a positive number, a report path that is an input, no check executed, or the engine threw |
 
-Known gaps are expected failures (`XFAIL`) with a link. They track progress without blocking merges. When a fix lands they turn into `XPASS` and exit 2, so the answer key gets updated in the same PR.
+Known gaps are expected failures (`XFAIL`) with a link. They track progress without blocking merges. When a fix lands they turn into `XPASS` and exit 2, so the answer key gets updated in the same PR. A known gap is accepted only with its recorded symptom (for the bay doors: only D1117-A in the envelope, and a net area that deducts exactly the doors in the envelope). A worse or different failure of the same check is an ordinary `FAIL`.
+
+**Check registry.** `run.mts` keeps the list of check ids, their tiers and statuses, and which ids may be known gaps. `answers.json` must match it: dropping, duplicating, retiering or parking a check, or marking a new known gap, takes a change to both files in one reviewed commit.
 
 ## What each check proves
 
@@ -52,9 +54,9 @@ Labels: **ran** means the check runs MutinyBIM code on every run. **read** means
 | `m7.erv-leaving-air` | The psychrometrics ERV op gives M7.1's scheduled winter leaving-air temperature (12 °C, ±0.5 °C) from its −40 °C outdoor air and 85 % sensible / 70 % latent efficiency | M7.1-R0, ERV-1, ERV-2, winter performance columns | ran, values read |
 | `m7.load-table` | Zone loads and heat-pump capacities against the M7.1 heat-pump schedule | M7.1-R0, HP-1 to HP-13 | design (`TODO`) |
 
-**Checking someone else's result (`--output`).** The file must carry `kinds` (counts), a non-empty `boundaries.spaces`, and an `audit.openingGeometryIssues` array. Every surface category must be one of the engine's nine, and every element id a string. A file that breaks any of these prints `OUTPUT INVALID` and exits 1. Floors are `floor_ground`, `floor_interior` or `floor_exterior`; issue ids must name openings.
+**Checking someone else's result (`--output`).** The file must carry `kinds` (counts), a non-empty `boundaries.spaces`, and an `audit.openingGeometryIssues` array. Every surface category must be one of the engine's nine, and every element id a string. A file that breaks any of these prints `OUTPUT INVALID` and exits 1. Areas and closure flux must be numbers (not numeric strings) and `watertight` a boolean; an opening may not repeat within one space. Floors are `floor_ground`, `floor_interior` or `floor_exterior`; issue ids must name openings. The bay is found by its model space id, and only that record may carry room number 117.
 
-**Mutation tests.** `test-mutations.py` runs the runner on copies of its inputs, one change at a time: door rows removed, a repeated mark, a lowered door count, the gross anchor removed, gross and net shifted together, missing sections, a made-up category, a non-string id, a non-opening issue id, an ERV leaving-air answer moved off the schedule, the known gap closed (exit 2), a wrong export sha, an unknown tier, a tier with nothing to run, and `--ci` leaking a mark. Each must be caught. The method follows an external hostile review of this folder.
+**Mutation tests.** `test-mutations.py` runs the runner on copies of its inputs, one change at a time (35 cases), and checks the outcome and, for setup and invalid-output cases, the reason. Cases cover incomplete door evidence, a shifted gross, malformed or numeric-string output, a repeated opening, a moved or doubled bay number, an inherited-property issue id, a known gap made worse, a net area that deducts the wrong doors, a failed ERV op, a moved ERV answer, edits to the check list, bad flags and tolerances, unreadable answers, a report aimed at an input, the gap closing (exit 2), a wrong export sha and `--ci` leaking a mark. The method follows two outside reviews of this folder.
 
 The four `cross.*` checks come from "the gate that passed a fake": two fake result files once passed a counts-only gate, because the counts were in the brief. Checked against the model, they fail on all four (`--output` reproduces that).
 
