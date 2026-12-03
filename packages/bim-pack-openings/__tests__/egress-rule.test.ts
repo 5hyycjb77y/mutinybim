@@ -57,13 +57,12 @@ describe("egress_blocked", () => {
   it("a fail-secure lock that holds the egress side blocks egress while secured and when power is lost", () => {
     const out = onDoor(exitDoor({ lock: "fail_secure", side: "held_when_locked" }));
     expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toEqual([[R.egressBlocked, "error", ["D-1"]]]);
-    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while secured or unpowered; set HW-1 has a fail-secure electrified lock holding the egress side.");
+    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while secured or unpowered, in the modelled states; set HW-1 has a fail-secure electrified lock holding the egress side.");
   });
 
-  it("a fail-safe lock that holds the egress side blocks egress while powered and secured", () => {
+  it("a fail-safe lock that holds the egress side is the warning rule's claim since batch 10, not this rule's", () => {
     const out = onDoor(exitDoor({ lock: "fail_safe", side: "held_when_locked" }));
-    expect(out.map((f) => f.rule)).toEqual([R.egressBlocked]);
-    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while powered and secured; set HW-1 has a fail-safe electrified lock holding the egress side.");
+    expect(out.map((f) => [f.rule, f.severity])).toStrictEqual([[R.egressHeldFailSafe, "warning"]]);
   });
 
   it.each([
@@ -85,7 +84,7 @@ describe("egress_blocked", () => {
     const m = withElement(named, { ...named.elements["D-1"]!, mark: "Door 12-034A" } as BimElement);
     const msg = onDoor(m).find((f) => f.rule === R.egressBlocked)!.message;
     expect(msg.length).toBeLessThanOrEqual(160);
-    expect(msg).toMatch(/^Door 12-034A: can't be exited in one motion while secured or unpowered; /);
+    expect(msg).toMatch(/^Door 12-034A: can't be exited in one motion while secured or unpowered, in the modelled states; /);
   });
 
   it("a door that isn't an exit door (no occupant load) isn't checked", () => {

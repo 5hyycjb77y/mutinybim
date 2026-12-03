@@ -69,12 +69,15 @@ without power) or `fail_secure` (locked without power). `egressSide` says whethe
 leave from `free`, or keeps it `held_when_locked`. A set with an electrified lock needs `egressSide`. The check tries
 the lock in each of its four states: power on or off, secured or released.
 
-- `openings.egress_blocked` (error): flags an exit door whose electrified lock holds the egress side, and names the
-  states in which people can't get out in one motion. A fail-secure lock blocks egress while secured and whenever
-  power is lost; a fail-safe lock blocks it while powered and secured. The add-on doesn't model release paths, so a
-  fail-safe lock that holds the egress side is flagged even where a release would free it. That's a known
-  strictness, kept on purpose as the safer reading. Once release paths are modelled, a door with a release will
-  read as "not checked" or clean.
+- `openings.egress_blocked` (error): flags an exit door whose fail-secure electrified lock holds the egress side, and
+  names the states, of those modelled, in which people can't get out in one motion: while secured, and whenever power
+  is lost.
+- `openings.egress_held_fail_safe` (warning): flags an exit door whose fail-safe electrified lock holds the egress
+  side. It blocks egress while powered and secured. The add-on doesn't model release paths, so this case is flagged
+  as a warning until releases are modelled: a release may free it. Once release paths are modelled, a door with a
+  release will read as "not checked" or clean. It is a rule of its own, not a softer egress_blocked, so accepting
+  the warning on a door can't hide the error if its set later changes to fail-secure. A door raises one of the two
+  at most.
 
 A hardware set can also record a lock that isn't electrified, as `mechanicalLock`: `none`, `one_operation` (one
 operation opens it from the egress side even when it's locked), `several_operations` (for example a bolt and a latch
@@ -83,7 +86,7 @@ Such a lock has no fail state, since a fail state belongs only to an electrified
 
 - `openings.egress_lock_operation` (error): flags an exit door whose lock, once locked, takes more than one operation
   to exit or needs a key, a tool or special knowledge on the egress side. A door with an electrified lock that also
-  holds the egress side raises `openings.egress_blocked` as well, one claim each.
+  holds the egress side raises `openings.egress_blocked` or `openings.egress_held_fail_safe` as well, one claim each.
 
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.

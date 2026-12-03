@@ -96,7 +96,9 @@ describe("egress_lock_operation", () => {
 
   it("leaves the electrified four-state check as it was: a free egress side with a one-operation lock raises nothing", () => {
     expect(rules(exitDoor({ electrifiedLock: "fail_secure", egressSide: "free", mechanicalLock: "one_operation" }))).toStrictEqual([]);
-    expect(rules(exitDoor({ electrifiedLock: "fail_safe", egressSide: "held_when_locked", mechanicalLock: "one_operation" }))).toStrictEqual([R.egressBlocked]);
+    // Batch 10: the fail-safe case is now its own warning rule; the fail-secure case is still egress_blocked.
+    expect(rules(exitDoor({ electrifiedLock: "fail_safe", egressSide: "held_when_locked", mechanicalLock: "one_operation" }))).toStrictEqual([R.egressHeldFailSafe]);
+    expect(rules(exitDoor({ electrifiedLock: "fail_secure", egressSide: "held_when_locked", mechanicalLock: "one_operation" }))).toStrictEqual([R.egressBlocked]);
   });
 
   it("a long door mark and set id still leave the outcome in the message", () => {

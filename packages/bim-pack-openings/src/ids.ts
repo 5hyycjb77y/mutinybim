@@ -55,6 +55,8 @@ export const RULE_IDS = {
   exitNotChecked: "openings.exit_not_checked",
   egressBlocked: "openings.egress_blocked",
   egressLockOperation: "openings.egress_lock_operation",
+  /** Batch 10: the fail-safe case of egress_blocked, a warning until release paths are modelled. */
+  egressHeldFailSafe: "openings.egress_held_fail_safe",
 } as const;
 
 export type OpeningsRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];

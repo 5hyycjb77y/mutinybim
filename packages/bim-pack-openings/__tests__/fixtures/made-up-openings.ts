@@ -101,6 +101,22 @@ export const GATE_DOORS: readonly GateDoor[] = [
     exit: { load: 60, egress: "INWARD" },
     fix: [saveSet("HW-F13", { ...STD, mechanicalLock: "one_operation" }, "HW-F13")],
   },
+
+  // Batch 10: the fail-safe case is its own warning rule. D-C10's lock fails secure and leaves egress free (so holding
+  // its egress side is one change to egress_blocked); D-F14's fails safe and holds it.
+  { id: "D-C10", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: { ...STD, electrifiedLock: "fail_secure", egressSide: "free" }, expect: null, exit: { load: 60, egress: "INWARD" } },
+  {
+    id: "D-F14",
+    wallHours: null,
+    rating: null,
+    operation: "SINGLE_SWING_LEFT",
+    handing: "LH",
+    pair: false,
+    set: { ...STD, electrifiedLock: "fail_safe", egressSide: "held_when_locked" },
+    expect: RULE_IDS.egressHeldFailSafe,
+    exit: { load: 60, egress: "INWARD" },
+    fix: [saveSet("HW-F14", { ...STD, electrifiedLock: "fail_safe", egressSide: "free" }, "HW-F14")],
+  },
 ];
 
 export const wallOf = (doorId: string) => doorId.replace(/^D-/, "W-");

@@ -35,6 +35,7 @@ Each one starts again from the door wired right.
 | 11 | Nobody says which way people leave | exit door not checked, with the reason (info) |
 | 12 | A fail-secure electrified lock goes on that holds the side people leave from | exit door's lock blocks egress (error) |
 | 13 | A bolt that isn't interconnected with the latch, so getting out takes two operations | exit door's lock needs more than one operation (error) |
+| 14 | A fail-safe electrified lock that holds the side people leave from | exit door's fail-safe lock holds egress, releases not modelled (warning) |
 
 ## Run it
 

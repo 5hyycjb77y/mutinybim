@@ -79,7 +79,9 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
   [R.exitClearWidth]: (d) => [[setValues([d.id], { "openings.occupant_load": 150 })]],
   [R.exitNotChecked]: (d) => [d.exit ? [setValues([d.id], { "openings.egress_direction": null })] : [setValues([d.id], { "openings.occupant_load": 60 })]],
   [R.egressBlocked]: (d) =>
-    d.exit ? [[saveSet(setOf(d.id), { ...d.set!, electrifiedLock: d.set!.electrifiedLock ?? "fail_safe", egressSide: "held_when_locked" }, setOf(d.id))]] : "needs an occupant load and an electrified lock that holds the egress side",
+    d.exit ? [[saveSet(setOf(d.id), { ...d.set!, electrifiedLock: "fail_secure", egressSide: "held_when_locked" }, setOf(d.id))]] : "needs an occupant load and a fail-secure lock that holds the egress side",
+  [R.egressHeldFailSafe]: (d) =>
+    d.exit ? [[saveSet(setOf(d.id), { ...d.set!, electrifiedLock: "fail_safe", egressSide: "held_when_locked" }, setOf(d.id))]] : "needs an occupant load and a fail-safe lock that holds the egress side",
   [R.egressLockOperation]: (d) =>
     d.exit ? [[saveSet(setOf(d.id), { ...d.set!, mechanicalLock: "key_tool_or_knowledge" }, setOf(d.id))]] : "needs an occupant load and a lock that takes more than one operation",
 };
@@ -88,7 +90,7 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
 // Unrated doors in unrated walls need two changes for the rated-door rules; doors with no exit values need two
 // for the swing rule; a load of 150 on a door with no egress direction also raises "not checked"; rating D-C5's or
 // D-C6's wall also trips closing (D-C5's set has no closer, D-C6's no latching); D-C6 swings both ways, so a load alone raises nothing.
-// OP-6 and batch 7: a door with no occupant load needs a load and a lock for either egress rule.
+// OP-6 and batches 7 and 10: a door with no occupant load needs a load and a lock for any egress rule.
 const EXPECTED_NA: readonly string[] = [
   "D-C1 × openings.rated_door_closing_latching",
   "D-C1 × openings.rated_door_hold_open",
@@ -96,36 +98,44 @@ const EXPECTED_NA: readonly string[] = [
   "D-C1 × openings.exit_clear_width",
   "D-C1 × openings.egress_blocked",
   "D-C1 × openings.egress_lock_operation",
+  "D-C1 × openings.egress_held_fail_safe",
   "D-C2 × openings.exit_swing_direction",
   "D-C2 × openings.exit_clear_width",
   "D-C2 × openings.egress_blocked",
   "D-C2 × openings.egress_lock_operation",
+  "D-C2 × openings.egress_held_fail_safe",
   "D-C3 × openings.exit_swing_direction",
   "D-C3 × openings.exit_clear_width",
   "D-C3 × openings.egress_blocked",
   "D-C3 × openings.egress_lock_operation",
+  "D-C3 × openings.egress_held_fail_safe",
   "D-C4 × openings.exit_swing_direction",
   "D-C4 × openings.exit_clear_width",
   "D-C4 × openings.egress_blocked",
   "D-C4 × openings.egress_lock_operation",
+  "D-C4 × openings.egress_held_fail_safe",
   "D-C5 × openings.door_rating_mismatch",
   "D-C5 × openings.rated_door_hold_open",
   "D-C5 × openings.exit_swing_direction",
   "D-C5 × openings.exit_clear_width",
   "D-C5 × openings.egress_blocked",
   "D-C5 × openings.egress_lock_operation",
+  "D-C5 × openings.egress_held_fail_safe",
   "D-C6 × openings.door_rating_mismatch",
   "D-C6 × openings.rated_door_hold_open",
   "D-C6 × openings.exit_swing_direction",
   "D-C6 × openings.exit_not_checked",
   "D-C6 × openings.egress_blocked",
   "D-C6 × openings.egress_lock_operation",
+  "D-C6 × openings.egress_held_fail_safe",
   "D-C7 × openings.rated_door_closing_latching",
   "D-C7 × openings.rated_door_hold_open",
   "D-C8 × openings.rated_door_closing_latching",
   "D-C8 × openings.rated_door_hold_open",
   "D-C9 × openings.rated_door_closing_latching",
   "D-C9 × openings.rated_door_hold_open",
+  "D-C10 × openings.rated_door_closing_latching",
+  "D-C10 × openings.rated_door_hold_open",
 ];
 
 describe("mutation proof: one change per rule on a clean door", () => {
@@ -142,7 +152,8 @@ describe("mutation proof: one change per rule on a clean door", () => {
     [R.exitSwingDirection, "D-C7", [setValues(["D-C7"], { "openings.egress_direction": "OUTWARD" })]],
     [R.exitClearWidth, "D-C7", [setValues(["D-C7"], { "openings.occupant_load": 150 })]],
     [R.exitNotChecked, "D-C7", [setValues(["D-C7"], { "openings.egress_direction": null })]],
-    [R.egressBlocked, "D-C8", [saveSet("HW-C8", { electrifiedLock: "fail_safe", egressSide: "held_when_locked" }, "HW-C8")]],
+    [R.egressBlocked, "D-C10", [saveSet("HW-C10", { electrifiedLock: "fail_secure", egressSide: "held_when_locked" }, "HW-C10")]],
+    [R.egressHeldFailSafe, "D-C8", [saveSet("HW-C8", { electrifiedLock: "fail_safe", egressSide: "held_when_locked" }, "HW-C8")]],
     [R.egressLockOperation, "D-C9", [saveSet("HW-C9", { mechanicalLock: "several_operations" }, "HW-C9")]],
   ];
 
