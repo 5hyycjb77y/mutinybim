@@ -1,4 +1,4 @@
-import { elementsOfKind, float32Ulp, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, partConnectorUsesParam, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
+import { elementsOfKind, float32Ulp, IDENTITY_MAT4, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, partConnectorUsesParam, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, hullConvex, measureMotionPair, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
 import { hasPlacedIntakes, levelElevation, partIntakePieces, partPointsInModel } from "../../shapes";
@@ -20,8 +20,8 @@ const MM_PER_IN = 25.4;
 type Sweep = NonNullable<NonNullable<PartTypeDefinition["positions"]>[number]["sweep"]>;
 type RigidMat4 = SweepState["bodies"][number]["transform"];
 
-const IDENTITY_MAT4: RigidMat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const EMPTY_AABB: Aabb = { min: p3(Infinity, Infinity, Infinity), max: p3(-Infinity, -Infinity, -Infinity) };
+const BOX_BOUNDS = new Float64Array(6);
 /** The reach of a travel that can't be taken through or vouched for: anywhere. */
 const EVERYWHERE: Aabb = { min: p3(-Infinity, -Infinity, -Infinity), max: p3(Infinity, Infinity, Infinity) };
 
@@ -138,19 +138,8 @@ function sameMat4(a: RigidMat4, b: RigidMat4): boolean {
 /** Tight world AABB of a rest-frame AABB moved by a rigid transform (Arvo's method: 9 multiplies, exact for boxes, conservative for other shapes). */
 function boxOfRigid(m: RigidMat4, b: Aabb): Aabb {
   if (b.min.x > b.max.x) return EMPTY_AABB;
-  const cx = (b.min.x + b.max.x) / 2;
-  const cy = (b.min.y + b.max.y) / 2;
-  const cz = (b.min.z + b.max.z) / 2;
-  const hx = (b.max.x - b.min.x) / 2;
-  const hy = (b.max.y - b.min.y) / 2;
-  const hz = (b.max.z - b.min.z) / 2;
-  const tx = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
-  const ty = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
-  const tz = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
-  const ex = Math.abs(m[0]) * hx + Math.abs(m[4]) * hy + Math.abs(m[8]) * hz;
-  const ey = Math.abs(m[1]) * hx + Math.abs(m[5]) * hy + Math.abs(m[9]) * hz;
-  const ez = Math.abs(m[2]) * hx + Math.abs(m[6]) * hy + Math.abs(m[10]) * hz;
-  return { min: p3(tx - ex, ty - ey, tz - ez), max: p3(tx + ex, ty + ey, tz + ez) };
+  boxOfRigidInto(m, b, 0, BOX_BOUNDS, 0);
+  return { min: p3(BOX_BOUNDS[0]!, BOX_BOUNDS[1]!, BOX_BOUNDS[2]!), max: p3(BOX_BOUNDS[3]!, BOX_BOUNDS[4]!, BOX_BOUNDS[5]!) };
 }
 
 /** Write tight world AABB (grown by `pad`) of a rest-frame AABB moved by a rigid transform into `out[off..off+5]`. */
