@@ -944,7 +944,11 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
   // A model with no detail-level features and no imported bodies poses the same at every detail level: one run serves all.
   const detailBlind = !model.features.some((f) => f.kind === "imported" || ("visibility" in f && f.visibility !== undefined));
   // Keep only results for the effective geometry, including a fine mesh used as a fallback.
-  const loaded = model.features.flatMap((f) => (f.kind === "imported" ? [importedBodyGeometryKey(f.body, detail)] : []));
+  const loaded = model.features.flatMap((f) => {
+    if (f.kind !== "imported") return [];
+    const fineBoundsOnly = f.operation === "join" && f.visibility?.includes("fine") && !f.visibility.includes(detail);
+    return [importedBodyGeometryKey(f.body, fineBoundsOnly ? "fine" : detail)];
+  });
   const base = { param: sweep.param, from: sweep.from, to: sweep.to, steps: sweep.steps ?? null, detail: detailBlind ? null : detail, resolved, ...(loaded.length > 0 ? { loaded } : {}), ...(partMeshProvider ? { mesh: partMeshProviderGeneration } : {}) };
   // The units only say a refusal: a sweep that goes through is the same for every caller (the write check, clearance, lint).
   const shared = canonicalJson(base);
