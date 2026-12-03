@@ -43,6 +43,8 @@ import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { partMesh, setPartMeshProvider } from "../src";
 import { drawPartClearances } from "../src/drawing/runs";
 import { apply, boxCorners } from "../src/part-model/resolve-2";
+import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "../src/part-model/resolve-3";
+import { resolveDim } from "../src/parts";
 
 type Positions = NonNullable<PartTypeDefinition["positions"]>;
 type Dim = NonNullable<Extract<PartModel3["joints"][number], { kind: "revolute" }>["value"]>;
@@ -64,6 +66,40 @@ function leaves(positions?: (p: Positions) => Positions, model?: (m: PartModel3)
   if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
   return { ...def, positions: positions ? positions(def.positions ?? []) : def.positions, model: model ? model(def.model) : def.model };
 }
+
+it("poses one prepared door independently at each joint value, including after a refusal", () => {
+  const def = leaves();
+  const model = def.model;
+  if (!model || !isPartModel3(model)) throw new Error("schema 3");
+  const read = (fold_q: number) => (d: Dim) => resolveDim(def, { fold_q, leaf_width: 900 }, d);
+  const prepared = preparePartModel3(model, read(0));
+  const refused = posePreparedPartModel3(prepared, read(1.5));
+  expect(refused.issues[0]?.message).toMatch(/Pivot.*goes no further/);
+  const run = partSweep(def, { leaf_width: 900 }, { param: "fold_q", from: 0, to: 1, steps: 4 });
+  if ("refusedAt" in run) throw new Error(run.why);
+  for (const state of run.states) {
+    const direct = resolvePartModel3(model, read(state.value));
+    expect(direct.issues).toEqual([]);
+    expect(posePreparedPartModel3(prepared, read(state.value))).toStrictEqual(direct);
+    expect(state.bodies).toStrictEqual(direct.bodies);
+    expect(state.joints).toStrictEqual(direct.joints);
+  }
+});
+
+it("rebuilds the solids and their swept bounds when the sweep changes leaf width", () => {
+  const def = leaves();
+  const run = partSweep(def, { fold_q: 0 }, { param: "leaf_width", from: 900, to: 1800, steps: 2 });
+  if ("refusedAt" in run) throw new Error(run.why);
+  const model = def.model;
+  if (!model || !isPartModel3(model)) throw new Error("schema 3");
+  for (const state of run.states) {
+    const direct = resolvePartModel3(model, (d) => resolveDim(def, { fold_q: 0, leaf_width: state.value }, d));
+    expect(state.bodies).toStrictEqual(direct.bodies);
+  }
+  const lastTrack = run.states.at(-1)?.bodies.find((body) => body.id === "ground")?.drawnBounds[0];
+  expect(lastTrack?.max[0]).toBeCloseTo(3600, 5);
+  expect(run.bounds.byBody.ground?.max[0]).toBeGreaterThanOrEqual(lastTrack!.max[0]);
+});
 
 function issues(def: PartTypeDefinition): string {
   return partTypeIssues(def)
