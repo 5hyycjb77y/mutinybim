@@ -1,7 +1,7 @@
-import { elementsOfKind, float32Ulp, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
+import { elementsOfKind, float32Ulp, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, partConnectorUsesParam, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, hullConvex, measureMotionPair, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
-import { levelElevation, partPointsInModel } from "../../shapes";
+import { hasPlacedIntakes, levelElevation, partIntakeGeometry, partPointsInModel } from "../../shapes";
 import { UniformGrid } from "../../spatial/grid";
 import type { FindingMotion, MotionInterval } from "../../types";
 import { clip, feet, fineInches, inches } from "../format";
@@ -72,6 +72,8 @@ interface RestBody {
   readonly firstTransform: RigidMat4;
   /** Maximum displacement from storing a local posed vertex in Float32. */
   readonly roundoff: number;
+  /** Ground with its mounted intake geometry, already in model coordinates. */
+  readonly placedGround?: { readonly box: Aabb; readonly pieces: Convex[] };
 }
 
 const cache = new WeakMap<RuleContext, Map<string, SweepRun[]>>();
@@ -259,9 +261,15 @@ function boxInModel(elements: RuleContext["model"]["elements"], part: PartInstan
 
 const reaches = new WeakMap<RuleContext, Map<string, Aabb | null>>();
 
-function sweepReach(ctx: RuleContext, part: PartInstance, swept: ReturnType<typeof partSweep>): Aabb {
+function sweepReach(ctx: RuleContext, part: PartInstance, swept: ReturnType<typeof partSweep>, def: PartTypeDefinition, param: string): Aabb {
+  if (partConnectorUsesParam(def, param)) return EVERYWHERE;
   const held = "refusedAt" in swept ? null : swept.uncertified ? swept.reach : swept.bounds;
-  return held ? growAabb(boxInModel(ctx.model.elements, part, held.min, held.max), clashReachMm(ctx)) : EVERYWHERE;
+  if (!held) return EVERYWHERE;
+  let box = boxInModel(ctx.model.elements, part, held.min, held.max);
+  // The standing box encloses the fixed intake throughout travel.
+  const standing = hasPlacedIntakes(def, part) && ctx.body(part.id);
+  if (standing) box = unionAabb(box, standing.box);
+  return growAabb(box, clashReachMm(ctx));
 }
 
 /** Use certified bounds or the links' possible reach. A travel without either may reach anywhere. */
@@ -278,7 +286,7 @@ function travelReach(ctx: RuleContext, el: BimElement): Aabb | null {
   for (const position of found?.def.positions ?? []) {
     if (!found || position.role !== "travel" || !position.sweep) continue;
     const swept = partSweep(found.def, found.part.values, position.sweep, "medium");
-    const box = sweepReach(ctx, found.part, swept);
+    const box = sweepReach(ctx, found.part, swept, found.def, position.sweep.param);
     out = out ? unionAabb(out, box) : box;
     if (box === EVERYWHERE) break;
   }
@@ -390,7 +398,7 @@ function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
       }
     }
     if (own) {
-      const reach = sweepReach(ctx, part, swept);
+      const reach = sweepReach(ctx, part, swept, def, position.sweep.param);
       const volume = (reach.max.x - reach.min.x) * (reach.max.y - reach.min.y) * (reach.max.z - reach.min.z);
       faults.push({ why: own, reach, volume, refused: "refusedAt" in swept });
     }
@@ -451,6 +459,10 @@ function hingeClear(def: PartTypeDefinition, values: PartInstance["values"], sta
 /** The sweep's states and what each body passes, or why it can't be tested. */
 function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition, body: BodyRecord | undefined, positionId: string, positionName: string, sweep: Sweep, swept: ReturnType<typeof partSweep>): SweepRun | string {
   if ("refusedAt" in swept) return swept.why;
+  const movingConnector = partConnectorUsesParam(def, sweep.param);
+  const uncertified = movingConnector
+    ? [swept.uncertified, `a connector moves with ${sweep.param}`].filter(Boolean).join(", and ")
+    : swept.uncertified ?? null;
   let rest;
   try {
     rest = partBodyPieces(def, { ...part.values, [sweep.param]: sweep.from }, "medium");
@@ -484,6 +496,21 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
       ? Math.hypot(...local.min.map((lo, i) => float32Ulp(Math.max(Math.abs(lo), Math.abs(local.max[i]!))) / 2)) + Math.sqrt(3) * float32Ulp(restMagnitude) / 2 : 0;
     return { id: b.id, name: b.name, restBox, restConvexes, stationary, firstTransform, roundoff };
   });
+  const type = elements[part.typeId];
+  if (!movingConnector && type?.kind === "part_type" && hasPlacedIntakes(def, part)) {
+    // The shape index shares these cached pieces. Keep the cache immutable as
+    // the motion ground also carries the sweep's stationary ground geometry.
+    const pieces = [...partIntakeGeometry(type, part, levelElevation(elements, part.levelId) + part.offsetMm).pieces()];
+    if (pieces.length) {
+      const i = restBodies.findIndex((rb) => rb.id === "ground" && rb.stationary);
+      const ground = restBodies[i] ?? { id: "ground", name: "Ground", stationary: true,
+        restBox: EMPTY_AABB, restConvexes: [], firstTransform: IDENTITY_MAT4, roundoff: 0 };
+      const world = mulRigid(worldOfPart, ground.firstTransform);
+      for (const piece of ground.restConvexes) pieces.push(moveConvex(world, piece, ground.firstTransform, worldOfPart));
+      const box = growAabb(aabbOfPoints(pieces.flatMap((piece) => piece.points)), ground.roundoff);
+      restBodies[i < 0 ? restBodies.length : i] = { ...ground, placedGround: { box, pieces } };
+    }
+  }
   const missedByBody = restBodies.map((b) => {
     const travel = swept.bounds.missedByBody[b.id] ?? 0;
     return travel > 0 ? travel + 2 * b.roundoff : 0;
@@ -501,6 +528,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
   // Precompute each body's per-state world AABB (flat Float64Array) and swept world AABB across all states.
   const bodyStateBoxes: Array<Float64Array | null> = new Array(restBodies.length).fill(null);
   const bodySweptBoxes: Aabb[] = restBodies.map((rb, bi) => {
+    if (rb.placedGround) return rb.placedGround.box;
     if (rb.restBox.min.x > rb.restBox.max.x) return EMPTY_AABB;
     if (rb.stationary && !swept.bounds.missedByBody[rb.id]) return growAabb(boxOfRigid(mulRigid(worldOfPart, rb.firstTransform), rb.restBox), rb.roundoff);
     const boxes = new Float64Array(n * 6);
@@ -563,6 +591,8 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
 
   const fixedPosed = restBodies.map((rb) => {
     if (!rb.stationary) return null;
+    const placed = rb.placedGround;
+    if (placed) return { id: rb.id, box: placed.box, pieces: () => placed.pieces };
     const world = mulRigid(worldOfPart, rb.firstTransform);
     const fixedBox = growAabb(boxOfRigid(world, rb.restBox), rb.roundoff);
     let pieces: Convex[] | null = null;
@@ -644,8 +674,8 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
             track.failed = e instanceof Error ? e.message : String(e);
             break;
           }
-          const checkUGap = missed > 0 && !swept.uncertified && !track.hasHardClash && !track.uncertainGap;
-          const checkUClash = missed > 0 && !swept.uncertified && !track.hasHardClash && !track.uncertainClash && bg < missed;
+          const checkUGap = missed > 0 && !uncertified && !track.hasHardClash && !track.uncertainGap;
+          const checkUClash = missed > 0 && !uncertified && !track.hasHardClash && !track.uncertainClash && bg < missed;
           const needMeasure = bg === 0 || bg < track.clearanceMm;
           if (!checkUGap && !checkUClash && !needMeasure) continue;
           const res = measureMotionPair(getPieces(s, bi), theirs, track.clearanceMm, true, needMeasure, checkUGap, checkUClash, bg, required, missed);
@@ -675,7 +705,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
           : boxGapFlatPair(bodyStateBoxes[ai]!, off, bodyStateBoxes[bi]!, off);
         const ra = restBodies[ai]!;
         const relative = track.missedMm;
-        if (relative > 0 && gap <= relative && !swept.uncertified) track.uncertainGap = true;
+        if (relative > 0 && gap <= relative && !uncertified) track.uncertainGap = true;
         if (gap > 0) continue;
         const m = measurePair(getPieces(s, ai), getPieces(s, bi), 0, true);
         if (m.kind !== "overlap") continue;
@@ -694,8 +724,8 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
     const ab = swept.bounds.byBody[a.id];
     const bb = swept.bounds.byBody[b.id];
     if (track.signed.some((v) => v !== null && v > selfTolerance) ||
-        (ab && bb && boxesClearAtTolerance(ab, bb, selfTolerance)) ||
-        hingeClear(def, part.values, swept.states, a, b, selfTolerance - a.roundoff - b.roundoff)) track.uncertainGap = false;
+        (!a.placedGround && !b.placedGround && ((ab && bb && boxesClearAtTolerance(ab, bb, selfTolerance)) ||
+          hingeClear(def, part.values, swept.states, a, b, selfTolerance - a.roundoff - b.roundoff)))) track.uncertainGap = false;
   }
 
   return {
@@ -707,7 +737,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
     box,
     tracks,
     self,
-    uncertified: swept.uncertified ?? null,
+    uncertified,
   };
 }
 
