@@ -1,9 +1,9 @@
 /** @jest-environment node */
 // Batch 10: the builder's own tests for the fixes to the batch 4–6 verify pass (REVIEW-OPENINGS-B4-6.md). The
 // reviewer's own red cases are in astra-followup*.test.ts. All values are made up and match no code.
-import { runPackLint } from "@permitzip/bim-pack";
-import type { BimElement, ModelState } from "@permitzip/bim-kernel";
-import { EGRESS_DIRECTION_KEY, HARDWARE_SET_KEY, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
+import { runPackLint, withPackSet } from "@permitzip/bim-pack";
+import { evaluateFormSchedule, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { EGRESS_DIRECTION_KEY, HARDWARE_SET_FORM, HARDWARE_SET_KEY, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
 import { hoursPer, millimetresPer } from "../src/units";
 import { TEST_EXIT_TABLE, saveExitTable } from "./fixtures/exit-table";
 import { TEST_RATING_TABLE, saveTable } from "./fixtures/rating-table";
@@ -156,5 +156,45 @@ describe("low and medium: a door names a set by its exact id, and only such door
     const m = apply(set, named(["D-1", "HW-1"]), [saveSet("hw-1", {}, "HW-1")]);
     expect(valueOf(m, "D-1")).toBe("HW-1");
     expect(missing(m).map((f) => f.message)).toStrictEqual(['D-1: hardware set "HW-1" matches no saved set as written (saved as "hw-1").']);
+  });
+});
+
+describe("medium: the hardware-set form checks the stored record as a whole", () => {
+  const withSet = apply(set, emptyModel("openings-review-b4-6-form"), [saveSet("H", { electrifiedLock: "fail_secure", egressSide: "held_when_locked" })]);
+  const heads = HARDWARE_SET_FORM.template!.body.columns.map((c) => c.heading);
+  /** The form's cells for the stored set H with `fields` written over its stored entry by hand. */
+  const cells = (fields: Record<string, unknown>, drop: readonly string[] = []) => {
+    const rec = Object.values(withSet.elements).find((el) => el.kind === "service_catalog");
+    if (rec?.kind !== "service_catalog") throw new Error("no stored set");
+    const entry: Record<string, unknown> = { ...rec.entry, ...fields };
+    for (const k of drop) delete entry[k];
+    const m = withElement(withSet, { ...rec, entry } as BimElement);
+    const row = withPackSet(set, () => evaluateFormSchedule(m, { kind: HARDWARE_SET_FORM.kind, template: HARDWARE_SET_FORM.template! })).grid.rows[0]!;
+    return (heading: string) => row[heads.indexOf(heading)];
+  };
+
+  it("an egress side without an electrified lock is marked invalid, not shown as an ordinary value", () => {
+    const c = cells({}, ["electrifiedLock"]);
+    expect([c("ELECTRIFIED"), c("EGRESS SIDE")]).toStrictEqual(["none", "invalid (held_when_locked)"]);
+  });
+
+  it("an electrified lock without an egress side shows the egress side as missing", () => {
+    const c = cells({}, ["egressSide"]);
+    expect([c("ELECTRIFIED"), c("EGRESS SIDE")]).toStrictEqual(["fail_secure", "missing"]);
+  });
+
+  it("an explicit null is unreadable, not blank", () => {
+    expect(cells({ electrifiedLock: null })("ELECTRIFIED")).toBe("unreadable (null)");
+  });
+
+  it("a value outside the field's choices is marked invalid", () => {
+    expect(cells({ closingDevice: "telepathy" })("CLOSING")).toBe("invalid (telepathy)");
+  });
+
+  it("a set saved before the lock fields shows none and a blank egress side; a valid set shows its values", () => {
+    const legacy = cells({}, ["electrifiedLock", "egressSide"]);
+    expect([legacy("ELECTRIFIED"), legacy("EGRESS SIDE"), legacy("MECHANICAL LOCK")]).toStrictEqual(["none", "", "none"]);
+    const ok = cells({});
+    expect([ok("ELECTRIFIED"), ok("EGRESS SIDE"), ok("CLOSING")]).toStrictEqual(["fail_secure", "held_when_locked", "closer"]);
   });
 });

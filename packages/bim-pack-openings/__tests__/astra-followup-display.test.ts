@@ -17,7 +17,8 @@ it("RED on 745ee98a: the form must distinguish an incomplete stored pair from a 
   const saved = withElement(model, { ...record, entry } as BimElement);
   const cells = (m: typeof model) => withPackSet(set, () => evaluateFormSchedule(m, {
     kind: HARDWARE_SET_FORM.kind, template: HARDWARE_SET_FORM.template!,
-  })).grid.rows[0]!.slice(-2);
+  // Batch 10 merge note: batch 7 added MECHANICAL LOCK as the last column, so the pair is now the two before it.
+  })).grid.rows[0]!.slice(-3, -1);
   expect(cells(model)).toEqual(["fail_secure", "held_when_locked"]);
   expect(runPackLint(saved, set).map((f) => f.rule)).toContain(RULE_IDS.hardwareSetMissing);
   expect(cells(saved).join(" ")).toMatch(/unreadable|invalid|incomplete|missing/i);
