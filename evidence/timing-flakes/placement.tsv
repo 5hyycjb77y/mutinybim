@@ -1,0 +1,4 @@
+shard	suites_in_shard	sha1_rank_1_based	sha1_of_posix_root_relative_path	path
+1/2	575	26	06febda6b18cd63883aa824cb56f470243f6a4e3	packages/bim-kernel/__tests__/rich-text-notes.test.ts
+2/2	574	787	b05e31ee506a8c60fc00e481584b6209032bc43c	packages/bim-pack-electrical/__tests__/photometrics.test.ts
+2/2	574	1103	f68caabaa37fd75955829e23a043c0acb0ac11ae	tools/mutinybench/__tests__/mutinybench-agent-process.test.ts
