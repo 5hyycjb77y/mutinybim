@@ -1,0 +1,65 @@
+/** Shared readers for the rules: the door, its name, its hardware set, its operation and its handing. */
+import { catalogEntryOf, elementTypeValue, fieldProviderRegistry, type BimElement, type Opening } from "@permitzip/bim-kernel";
+import type { RuleContext } from "@permitzip/bim-pack/runtime";
+import { HARDWARE_SET_SCHEMA, type HardwareSetEntry } from "./hardware-sets";
+import { HARDWARE_SET_KEY, HARDWARE_SET_TYPE } from "./ids";
+
+type Elements = Readonly<Record<string, BimElement>>;
+export type Door = Opening & { readonly openingType: "door" };
+
+export function doorOf(el: BimElement): Door | null {
+  return el.kind === "opening" && el.openingType === "door" ? (el as Door) : null;
+}
+
+export function doorName(ctx: Pick<RuleContext, "name">, el: Door): string {
+  return el.mark.trim() || ctx.name(el.id);
+}
+
+export type SetState =
+  | { readonly s: "unset" }
+  | { readonly s: "not_text"; readonly raw: string }
+  | { readonly s: "dangling"; readonly id: string }
+  | { readonly s: "unreadable"; readonly id: string }
+  | { readonly s: "ok"; readonly id: string; readonly entry: HardwareSetEntry };
+
+/** The hardware set a door names, read from the instance only (as the parameter's reader does). */
+export function resolveSet(elements: Elements, door: BimElement): SetState {
+  const v = door.kind === "opening" ? door.values?.[HARDWARE_SET_KEY] : undefined;
+  if (v === undefined || v === null) return { s: "unset" };
+  if (typeof v !== "string") return { s: "not_text", raw: String(v) };
+  const id = v.trim();
+  if (id === "") return { s: "unset" };
+  const stored = catalogEntryOf(elements, HARDWARE_SET_TYPE, id);
+  if (!stored) return { s: "dangling", id };
+  const parsed = HARDWARE_SET_SCHEMA.safeParse(stored);
+  return parsed.success ? { s: "ok", id: parsed.data.id, entry: parsed.data } : { s: "unreadable", id };
+}
+
+const PAIRS = new Set(["DOUBLE_DOOR_SINGLE_SWING", "DOUBLE_DOOR_DOUBLE_SWING", "DOUBLE_DOOR_SLIDING", "DOUBLE_DOOR_FOLDING"]);
+const SINGLES = new Set(["SINGLE_SWING_LEFT", "SINGLE_SWING_RIGHT", "DOUBLE_SWING_LEFT", "DOUBLE_SWING_RIGHT", "SLIDING_TO_LEFT", "SLIDING_TO_RIGHT", "FOLDING_TO_LEFT", "FOLDING_TO_RIGHT", "SWING_FIXED_LEFT", "SWING_FIXED_RIGHT"]);
+export const OPERATION_KEY = "architecture.door_operation";
+
+export interface DoorOperation {
+  readonly op: string | null;
+  readonly leaves: "pair" | "single" | "not_checked";
+}
+
+/** The door's stored operation; a door with none draws as a single swing, so it is a single leaf. */
+export function doorOperation(elements: Elements, door: BimElement): DoorOperation {
+  const v = elementTypeValue(elements, door, OPERATION_KEY);
+  const op = typeof v === "string" && v.trim() !== "" ? v.trim().toUpperCase() : null;
+  if (op === null) return { op: null, leaves: "single" };
+  if (PAIRS.has(op)) return { op, leaves: "pair" };
+  if (SINGLES.has(op)) return { op, leaves: "single" };
+  return { op, leaves: "not_checked" };
+}
+
+/** The door's resolved handing, as the schedule's HANDING column shows it; null when it has none. */
+export function doorHanding(elements: Elements, door: BimElement): string | null {
+  try {
+    const v = fieldProviderRegistry().field("arch.door", "handing")?.read?.(door, { elements });
+    return typeof v === "string" && v.trim() !== "" ? v.trim().toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}
