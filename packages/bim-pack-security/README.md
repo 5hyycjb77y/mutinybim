@@ -9,6 +9,9 @@ All examples use synthetic inputs. Any life-safety application requires licensed
 professional review. The named reference's reported 874 states and 3,941
 labelled edges are unverified.
 
+Checkpoint commits, reproducible commands and observed results are in
+[Linux verification](./VERIFICATION.md).
+
 ## Abstract safety fixtures
 
 `exploreStates(machine, limit)` counts distinct primitive states and labelled
