@@ -47,7 +47,7 @@ const egressBlocked: RuleDef = {
       elementIds: [door.id],
       at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
       // The outcome comes first, so a long mark or set id can only cut the explanation.
-      message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${held.when}, in the modelled states; set ${quoted(held.id, 24)} has a fail-secure electrified lock holding the egress side.`),
+      message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${held.when}, in the modelled states; set ${quoted(held.id, 24)}'s fail-secure electrified lock holds the egress side.`),
     });
   },
 };
@@ -70,7 +70,7 @@ const egressHeldFailSafe: RuleDef = {
       severity: "warning",
       elementIds: [door.id],
       at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
-      message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${held.when}, in the modelled states (no release paths); set ${quoted(held.id, 24)} has a fail-safe lock holding the egress side.`),
+      message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${held.when}, in the modelled states (no release paths); set ${quoted(held.id, 24)}'s fail-safe lock holds the egress side.`),
     });
   },
 };

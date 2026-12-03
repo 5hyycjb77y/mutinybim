@@ -38,13 +38,13 @@ describe("egress_held_fail_safe", () => {
   it("flags a fail-safe lock that holds the egress side, as a warning, with the modelled-states wording", () => {
     const out = electric(exitDoor("fail_safe", "held_when_locked"));
     expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toStrictEqual([[R.egressHeldFailSafe, "warning", ["D-1"]]]);
-    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while powered and secured, in the modelled states (no release paths); set HW-1 has a fail-safe lock holding the egress side.");
+    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while powered and secured, in the modelled states (no release paths); set HW-1's fail-safe lock holds the egress side.");
   });
 
   it("egress_blocked keeps the fail-secure case as an error, with the modelled-states wording", () => {
     const out = electric(exitDoor("fail_secure", "held_when_locked"));
     expect(out.map((f) => [f.rule, f.severity])).toStrictEqual([[R.egressBlocked, "error"]]);
-    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while secured or unpowered, in the modelled states; set HW-1 has a fail-secure electrified lock holding the egress side.");
+    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while secured or unpowered, in the modelled states; set HW-1's fail-secure electrified lock holds the egress side.");
   });
 
   it.each([
@@ -62,6 +62,15 @@ describe("egress_held_fail_safe", () => {
     for (const lock of ELECTRIFIED_LOCKS) {
       const side = lock === "none" ? undefined : "held_when_locked";
       expect(electric(exitDoor(lock, side)).length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("both messages fit whole with a demo-length mark and set id (D-101, HW-101)", () => {
+    for (const lock of ["fail_safe", "fail_secure"]) {
+      const m = apply(set, exitDoor(lock, "held_when_locked"), [saveSet("HW-101", { electrifiedLock: lock, egressSide: "held_when_locked" }), setValues(["D-1"], { "openings.hardware_set": "HW-101" })]);
+      const named = { ...m, elements: { ...m.elements, "D-1": { ...m.elements["D-1"]!, mark: "D-101" } } } as ModelState;
+      const msg = electric(named)[0]!.message;
+      expect([msg.length <= 160, msg.endsWith("holds the egress side.")]).toStrictEqual([true, true]);
     }
   });
 
