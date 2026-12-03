@@ -84,8 +84,9 @@
     },
     {
       "id": "eplus.zones-sized",
-      "title": "Every zone gets a heating and a cooling sizing row",
-      "expect": 110
+      "title": "Each of the 55 epJSON zones has exactly one heating and one cooling sizing row, and no other rows",
+      "expect": {"zones": 55, "sizedOnceForHeatingAndCooling": 55, "otherRows": 0},
+      "note": "Replaces a bare count of 110 rows, which a duplicated row could satisfy with a zone missing. Ran per zone: Dot's Linux replay, main and with the fix, and the L4 main outputs on a Mac (3 Dec 2026)."
     },
     {
       "id": "eplus.bay-heating-load",

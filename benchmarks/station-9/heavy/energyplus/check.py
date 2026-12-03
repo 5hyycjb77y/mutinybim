@@ -5,13 +5,16 @@
   python3 check.py <out-dir> [--compile-only] [--json <results.json>]
 
 <out-dir> holds compile-summary.json (from compile.mts) and, unless --compile-only, the EnergyPlus outputs
-eplusout.end, eplusout.err and eplusout.eio.
+eplusout.end, eplusout.err and eplusout.eio. eplus.zones-sized also reads station9.epJSON, which must match the
+summary's epJSON sha256.
 
 Exit codes, as the fast tier: 0 every check passed or failed as recorded; 1 a check failed that should pass;
 2 a recorded known gap now passes (update expected.json and ../../answers.json); 3 setup error.
 """
+import hashlib
 import json
 import re
+from collections import Counter
 import sys
 from pathlib import Path
 
@@ -84,7 +87,7 @@ def measure(cid):
     if cid == "eplus.severe-messages":
         return severe_messages()
     if cid == "eplus.zones-sized":
-        return len(sizing_rows())
+        return zone_coverage()
     if cid == "eplus.bay-heating-load":
         zone = str(summary.get("bayZone") or "").upper()
         for r in sizing_rows():
@@ -92,6 +95,24 @@ def measure(cid):
                 return float(r["Calc Des Load {W}"])
         return None
     raise KeyError(cid)
+
+
+def zone_coverage():
+    """How many of the epJSON's zones have exactly one heating and one cooling sizing row, and how many rows don't
+    fit (a zone the epJSON lacks, a duplicate or another load type). The epJSON is bound to the compile summary by
+    its sha256, so a run can't swap in a smaller model."""
+    try:
+        text = (out / "station9.epJSON").read_bytes()
+    except OSError:
+        return None
+    if hashlib.sha256(text).hexdigest() != summary["epJsonSha256"]:
+        return "station9.epJSON does not match the compile summary's sha256"
+    zones = {z.upper() for z in json.loads(text).get("Zone", {})}
+    rows = Counter((r.get("Zone Name", "").upper(), r.get("Load Type")) for r in sizing_rows())
+    once = sum(1 for z in zones if rows[(z, "Heating")] == 1 and rows[(z, "Cooling")] == 1)
+    other = sum(n for (z, t), n in rows.items() if z not in zones or t not in ("Heating", "Cooling")) + \
+        sum(n - 1 for (z, t), n in rows.items() if z in zones and t in ("Heating", "Cooling") and n > 1)
+    return {"zones": len(zones), "sizedOnceForHeatingAndCooling": once, "otherRows": other}
 
 
 def severe_messages():

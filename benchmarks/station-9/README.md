@@ -73,7 +73,7 @@ Each heavy job has its own folder, runner and `expected.json`.
 | Check | What it does | Status |
 |---|---|---|
 | `heavy.chain-rebuild` ([`heavy/chain/`](heavy/chain/)) | Rebuilds the model from its public script chain, runs each step a second time, and compares every element with the public export | runnable. 28 of the 30 steps are public (two are left out: security, Division 08 rulings); ran on the Mac at `43d4e911`, 3 Dec 2026, in about 25 s: the export's 6,417 elements, 0 differences beyond the documented reference form |
-| `heavy.five-door-energyplus` ([`heavy/energyplus/`](heavy/energyplus/)) | Compiles the export to epJSON, counts the bay doors in it, and sizes every zone with the pinned EnergyPlus 26.1 (`-D`) | runnable. The compile and its checks ran on the Mac (`--dry-run`); the full job needs Linux x86_64, and `colab-first-run.ipynb` runs it on Colab. It ran end to end on Colab on 3 Dec 2026, engine `43d4e911` via the fork at `5e7898d7`: exit 0 in 52 s, 8 pass and 1 known gap (1 of 5 doors in the epJSON) of the 9 checks it had then, one severe error (a 10 mm sliver wall in room 107), the same values as an earlier L4 run at `df52e3e`. With the #433 fix on the same engine, also on Colab: 5 of 5 doors, exit 2 (6 pass, 3 gaps now passing, of 9). The job now has **10 checks**: a severe-message check came after those runs, so on main it gives 9 pass and 1 known gap. They validate the model digest, the epJSON counts, the bay-door set, the pinned EnergyPlus version and its completion, every zone sized, the severe errors, and the bay heating load within 1 % of the recorded value; they don't validate the building's real loads |
+| `heavy.five-door-energyplus` ([`heavy/energyplus/`](heavy/energyplus/)) | Compiles the export to epJSON, counts the bay doors in it, and sizes every zone with the pinned EnergyPlus 26.1 (`-D`) | runnable. The compile and its checks ran on the Mac (`--dry-run`); the full job needs Linux x86_64, and `colab-first-run.ipynb` runs it on Colab. It ran end to end on Colab on 3 Dec 2026, engine `43d4e911` via the fork at `5e7898d7`: exit 0 in 52 s, 8 pass and 1 known gap (1 of 5 doors in the epJSON) of the 9 checks it had then, one severe error (a 10 mm sliver wall in room 107), the same values as an earlier L4 run at `df52e3e`. With the #433 fix on the same engine, also on Colab: 5 of 5 doors, exit 2 (6 pass, 3 gaps now passing, of 9). The job now has **10 checks**: a severe-message check came after those runs, so on main it gives 9 pass and 1 known gap. **Independently replayed on a Linux cloud container (EnergyPlus 26.1): identical export hashes** (ran, Dot, 3 Dec 2026, at `710702bf`), and #435 flips the same 1 of 5 doors to 5 of 5 and the bay heating from 5.95 to 9.03 kW. They validate the model digest, the epJSON counts, the bay-door set, the pinned EnergyPlus version and its completion, every zone sized, the severe errors, and the bay heating load within 1 % of the recorded value; they don't validate the building's real loads |
 
 ## Files
 
@@ -102,6 +102,20 @@ It was built from the tender as issued, not as built. Most elements record in th
 ```bash
 python3 -c 'import gzip,json,re; E=json.loads(gzip.open("benchmarks/station-9/model/station9-c44-public.json.gz").read())["elements"].values(); print(sum(bool(re.search(r"(?i)\b(observed|inferred|assumed)\b", json.dumps(e.get("values",{})))) for e in E), "of", len(E))'
 ```
+
+## Verify the tender yourself
+
+The answer key cites sheets you can check against the City's own files.
+
+1. Open the City's bid page for 543-2022B: <https://legacy.winnipeg.ca/matmgt/FolderContents.asp?FOLDER_NAME=543-2022_B&YEAR=2022>. Download the 51 files, keeping the folder layout the checksum file shows (for example `ADDENDUM_1/`).
+2. 48 of the file names contain a literal `#` (as in `Addendum_#1`). A browser or `curl` reads an unencoded `#` as the start of a fragment, so the request is cut short. Write it as `%23` in the link.
+3. From the folder that holds them, check every file:
+
+   ```bash
+   sha256sum -c path/to/tender-SHA256SUMS.txt      # on macOS: shasum -a 256 -c path/to/tender-SHA256SUMS.txt
+   ```
+
+   Every line should say `OK`. The City's files can change; the checksums are as downloaded on 28 Nov 2026, and all 51 matched again in an independent check on 3 Dec 2026.
 
 ## Limits
 
