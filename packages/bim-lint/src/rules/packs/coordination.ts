@@ -74,22 +74,22 @@ export function clashReachMm(ctx: RuleContext): number {
  * itself, a body on another assumed height layer, what it meets by design,
  * linked bodies when they are off, and floors and roofs under a part.
  */
-export function obstaclesFor(ctx: RuleContext, el: BimElement, body: BodyRecord, box: BodyRecord["box"]): Obstacle[] {
+export function obstaclesFor(ctx: RuleContext, el: BimElement, body: BodyRecord | null, box: BodyRecord["box"]): Obstacle[] {
   const soft = ctx.config.soft_clearance_in * MM_PER_IN;
   const structure = ctx.config.structure_clearance_in * MM_PER_IN;
   const isPart = el.kind === "part";
   const out: Obstacle[] = [];
   for (const other of ctx.obstaclesNear(box)) {
-    if (other.key === body.key) continue;
+    if (body ? other.key === body.key : other.elementId === el.id) continue;
     // Two elements whose heights are both assumed from different level names can't be compared in height.
-    if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
+    if (body && body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
     if (other.elementId) {
       if (!OUR_OBSTACLES.has(other.kind)) continue;
       if (ctx.joined(el.id, other.elementId)) continue;
     } else {
       if (other.kind !== "linked_obstacle" || !ctx.config.include_linked) continue;
     }
-    if (isSurfaceKind(other, ctx) && (isPart || body.plumb)) continue;
+    if (isSurfaceKind(other, ctx) && (isPart || body?.plumb)) continue;
     const isStructure = other.kind === "architecture" || other.kind === "structure" || (other.kind === "linked_obstacle" && other.linkedKind !== "mep");
     out.push({ other, clearanceMm: isStructure ? structure : soft });
   }
