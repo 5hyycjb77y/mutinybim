@@ -1,0 +1,21 @@
+{
+  "styledKeynote": {
+    "textAnchors": 14,
+    "maxXDeltaMm": 0.0039,
+    "maxYDeltaMm": 0.0046,
+    "vectors": {
+      "fill": 5,
+      "line": 9,
+      "box": 4
+    }
+  },
+  "legacySchedule": {
+    "textAnchors": 5,
+    "maxXDeltaMm": 0.3552,
+    "maxYDeltaMm": 0.004,
+    "vectors": {
+      "box": 1,
+      "line": 3
+    }
+  }
+}

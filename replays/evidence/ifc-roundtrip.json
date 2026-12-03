@@ -1,0 +1,23 @@
+{
+  "rooftopUnit": {
+    "ifcJoins": 6,
+    "reciprocalEndpoints": 12,
+    "importNotes": 0
+  },
+  "electricalRoom": {
+    "panel": "LP-1",
+    "importNotes": 0,
+    "edits": [
+      {
+        "description": "Bedroom receptacles (replay edit)",
+        "ratingA": 15,
+        "memberCount": 5
+      },
+      {
+        "description": "Living room receptacles (replay edit)",
+        "ratingA": 15,
+        "memberCount": 6
+      }
+    ]
+  }
+}

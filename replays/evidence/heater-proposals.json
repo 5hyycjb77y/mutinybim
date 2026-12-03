@@ -1,0 +1,45 @@
+{
+  "status": "previewed",
+  "nothingChanged": true,
+  "steps": 4,
+  "proposals": [
+    {
+      "system": "sys-cw",
+      "maxVelocityFps": 8,
+      "queuedSizeChanges": true,
+      "proposals": [
+        {
+          "segmentId": "cw-s1",
+          "carries": "4.5 WSFU, 5.7 gpm",
+          "demandBasis": "hunter_main",
+          "proposedIn": 0.5,
+          "governs": "velocity 8 ft/s",
+          "velocityFps": 7.88
+        },
+        {
+          "segmentId": "cw-s2",
+          "carries": "4.5 WSFU, 5.7 gpm",
+          "demandBasis": "hunter_main",
+          "proposedIn": 0.5,
+          "governs": "velocity 8 ft/s",
+          "velocityFps": 7.88
+        }
+      ]
+    },
+    {
+      "system": "sys-hw",
+      "maxVelocityFps": 5,
+      "queuedSizeChanges": true,
+      "proposals": [
+        {
+          "segmentId": "hw1-s1",
+          "carries": "4.5 WSFU, 5.7 gpm",
+          "demandBasis": "hunter_main",
+          "proposedIn": 0.75,
+          "governs": "velocity 5 ft/s",
+          "velocityFps": 3.8
+        }
+      ]
+    }
+  ]
+}

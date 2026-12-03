@@ -1,0 +1,105 @@
+{
+  "installation": {
+    "mode": "native",
+    "migrations": 3,
+    "models": 0,
+    "people": 0,
+    "postgresMajor": 17,
+    "issuerMode": "demo",
+    "loopbackEndpoints": true
+  },
+  "editorEntry": {
+    "landing": "/m/east-plant?view=plan",
+    "configuredOrigin": "http://127.0.0.1:3095",
+    "alternateOrigin": "http://localhost:3095",
+    "correctionShown": true
+  },
+  "provisioning": {
+    "personIdReadBeforeModelExisted": true,
+    "ownerCliExitCode": 0,
+    "maraDesignated": true,
+    "authorizationRevision": 1,
+    "mainRevision": 0,
+    "maraRole": "manager",
+    "julesRole": null
+  },
+  "editorGrant": {
+    "maraDesignated": true,
+    "authorizationRevision": 2,
+    "mainRevision": 1,
+    "maraRole": "manager",
+    "julesRole": "editor"
+  },
+  "julesSave": {
+    "name": "East plant operator deck",
+    "before": 1,
+    "revision": 2,
+    "elevationMm": 7924.8,
+    "ownerReceived": true
+  },
+  "downgrade": {
+    "maraDesignated": true,
+    "authorizationRevision": 3,
+    "mainRevision": 2,
+    "maraRole": "manager",
+    "julesRole": "viewer",
+    "sameSocket": true,
+    "uiStatus": "View only on this copy"
+  },
+  "restart": {
+    "postgresStartChanged": true,
+    "bothOriginalSessions": true,
+    "sameViewerDocument": true,
+    "viewerReceivedPersistedLevel": true,
+    "viewerAddLevelDisabled": true,
+    "maraDesignated": true,
+    "authorizationRevision": 3,
+    "mainRevision": 2,
+    "maraRole": "manager",
+    "julesRole": "viewer"
+  },
+  "postRestartSave": {
+    "name": "East plant restart marker",
+    "before": 2,
+    "revision": 3,
+    "elevationMm": 10668,
+    "viewerReceived": true,
+    "final": {
+      "maraDesignated": true,
+      "authorizationRevision": 3,
+      "mainRevision": 3,
+      "maraRole": "manager",
+      "julesRole": "viewer"
+    }
+  },
+  "signOut": {
+    "originalRevoked": true,
+    "originalLive": false,
+    "independentLive": true,
+    "samePerson": true,
+    "distinctSessions": true,
+    "serverStatuses": [
+      204,
+      204
+    ],
+    "initialReplyDropped": true,
+    "automaticSameSessionRetry": true,
+    "originalSocketClosed": true,
+    "originalTabDidNotReconnect": true,
+    "confirmed": true,
+    "otherSessionSavedOnOriginalSocket": true,
+    "independentSave": {
+      "name": "East plant independent session marker",
+      "before": 3,
+      "revision": 4,
+      "elevationMm": 12801.6
+    },
+    "final": {
+      "maraDesignated": true,
+      "authorizationRevision": 3,
+      "mainRevision": 4,
+      "maraRole": "manager",
+      "julesRole": "viewer"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "status": "pass",
+  "ruleset": "issue",
+  "revision": 1,
+  "modelIssues": 0,
+  "bySeverity": {
+    "error": 0,
+    "warning": 2,
+    "info": 5
+  },
+  "byRule": {
+    "title-field-not-printing": 1,
+    "water-heater-condensate-neutralizer": 1,
+    "open-run-end": 5
+  }
+}
