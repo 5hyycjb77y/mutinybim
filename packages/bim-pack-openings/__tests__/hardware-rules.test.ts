@@ -40,6 +40,11 @@ describe("hardware_set_missing", () => {
     expect(hw(oneDoor(LH, {}, { assign: "HW-404" })).map((f) => f.message)).toEqual(['D-1: hardware set "HW-404" isn\'t saved in this model.']);
   });
 
+  it("an id with spaces at its ends matches no set as written, as the door schedule shows it (review fix)", () => {
+    const f = hw(oneDoor(LH, {}, { assign: "  HW-1  " }));
+    expect(f.map((x) => [x.rule, x.message])).toEqual([[R.hardwareSetMissing, 'D-1: hardware set "  HW-1  " has spaces at its ends, so it matches no saved set as written.']]);
+  });
+
   it("a value that isn't text", () => {
     const m = oneDoor(LH, {});
     const d = m.elements["D-1"] as BimElement & { values?: Record<string, unknown> };

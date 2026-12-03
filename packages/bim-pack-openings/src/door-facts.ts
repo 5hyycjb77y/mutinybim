@@ -19,16 +19,22 @@ export type SetState =
   | { readonly s: "unset" }
   | { readonly s: "not_text"; readonly raw: string }
   | { readonly s: "dangling"; readonly id: string }
+  | { readonly s: "padded"; readonly raw: string }
   | { readonly s: "unreadable"; readonly id: string }
   | { readonly s: "ok"; readonly id: string; readonly entry: HardwareSetEntry };
 
-/** The hardware set a door names, read from the instance only (as the parameter's reader does). */
+/**
+ * The hardware set a door names, read from the instance only and exactly as stored, as the parameter's reader (and
+ * so the door schedule) shows it. Review fix: a value with spaces at its ends no longer resolves after trimming,
+ * which made lint pass a door whose schedule cell named no saved set.
+ */
 export function resolveSet(elements: Elements, door: BimElement): SetState {
   const v = door.kind === "opening" ? door.values?.[HARDWARE_SET_KEY] : undefined;
   if (v === undefined || v === null) return { s: "unset" };
   if (typeof v !== "string") return { s: "not_text", raw: String(v) };
-  const id = v.trim();
-  if (id === "") return { s: "unset" };
+  if (v.trim() === "") return { s: "unset" };
+  if (v !== v.trim()) return { s: "padded", raw: v };
+  const id = v;
   const stored = catalogEntryOf(elements, HARDWARE_SET_TYPE, id);
   if (!stored) return { s: "dangling", id };
   const parsed = HARDWARE_SET_SCHEMA.safeParse(stored);
