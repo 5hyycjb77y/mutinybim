@@ -1,7 +1,9 @@
+export { assessSecurityModel, type Assessment, type AssessmentStatus } from "./diagnostics";
 export { SECURITY_PACK } from "./pack";
 export { serializeStudioBuilding, type StudioOptions } from "./studio";
 export { studioBuildingSchema, type StudioBuilding } from "./studio-schema";
 export { coverageSummary, type CoverageScene, type CoverageSummary, type MovingLeafSweepProvider, type Bounds3M } from "./coverage";
+export { screenConductorCandidates, evaluateSupplyMargins, type ConductorScreenInput, type SupplyMarginInput } from "./engineering";
 export { loadBattery, roundTripDrop, type LoadBatteryInput, type RoundTripInput } from "./arithmetic";
 export { buildSecuritySchedules, type SecurityRecord, type HardwareRow, type TerminationRow, type InventoryDiagnostics, type SecuritySchedules } from "./inventory";
 export { shortestCounterWitness, type CounterWitness } from "./counter-witness";

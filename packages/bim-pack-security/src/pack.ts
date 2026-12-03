@@ -1,4 +1,6 @@
-import { CALC_POINT, CATALOG_ENTRY_POINT, FORM_SCHEDULE_POINT, PACK_READ_POINT, contribute, definePack } from "@permitzip/bim-pack/runtime";
+import { CALC_POINT, CATALOG_ENTRY_POINT, FORM_SCHEDULE_POINT, LINT_RULE_POINT, PACK_READ_POINT, contribute, definePack } from "@permitzip/bim-pack/runtime";
+import { diagnosticsRead, diagnosticRules } from "./diagnostics";
+import { engineeringReads, engineeringCalcs } from "./engineering";
 import { arithmeticCalcs } from "./arithmetic";
 import { coverageRead } from "./coverage";
 import { studioRead } from "./studio";
@@ -13,10 +15,11 @@ const checkOptions = z.strictObject({ stateLimit: z.number().int().min(1).max(MA
 export const SECURITY_PACK = definePack(
   { id: "security", name: "Security", version: "0.1.0", kernel: "^1.14.0" },
   [
+    contribute(LINT_RULE_POINT, diagnosticRules),
     contribute(CATALOG_ENTRY_POINT, inventoryTypes),
-    contribute(CALC_POINT, arithmeticCalcs),
+    contribute(CALC_POINT, [...arithmeticCalcs, ...engineeringCalcs]),
     contribute(FORM_SCHEDULE_POINT, inventoryForms),
-    contribute(PACK_READ_POINT, [schedulesRead, coverageRead, studioRead, {
+    contribute(PACK_READ_POINT, [schedulesRead, coverageRead, studioRead, diagnosticsRead, ...engineeringReads, {
       id: "security.abstract_egress",
       label: "Abstract egress fixture checks",
       run(_model, input) {

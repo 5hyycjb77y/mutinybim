@@ -3,7 +3,7 @@ import { fromCanonical, qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 
 const amount = z.number().nonnegative();
-const dropInput = z.strictObject({
+export const dropInput = z.strictObject({
   one_way_m: amount, resistance_ohm_per_km: amount, current_a: amount, source_v: z.number().positive(),
 });
 const loadInput = z.strictObject({

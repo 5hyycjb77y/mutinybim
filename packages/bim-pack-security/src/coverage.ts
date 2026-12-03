@@ -11,7 +11,7 @@ const observer = z.strictObject({
   id: z.string().trim().min(1), positionM: vector, direction: vector, rangeM: z.number().positive(),
   halfAngleDeg: z.number().positive().max(180),
 });
-const sceneSchema = z.strictObject({
+export const sceneSchema = z.strictObject({
   observers: z.array(observer).min(1).readonly(),
   samplesM: z.array(vector).min(1).readonly(),
   obstructionsM: z.array(bounds).readonly(),
