@@ -3,6 +3,8 @@ import { lengthText, unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
 import { viewFloorMm } from "./levels";
 import { localBounds, paramValue, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
+import { boxCorners } from "./part-model/resolve-2";
+import { boundsOf } from "./part-model/resolve-common";
 import { placeClearance, resolveClearances, resolvePositionEnvelopes, type ClearanceFace, type PlacedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
 import { mountPoint } from "./part-mount";
@@ -790,21 +792,8 @@ function autoShiftClearanceForWalls(
 function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }): ResolvedEnvelope[] {
   const out: ResolvedEnvelope[] = [];
   // A box in the part's frame as drawn, where the part's mount puts it (turned over, on its side): still in its own frame, before its plan turn.
-  const mounted = (min: readonly [number, number, number], max: readonly [number, number, number]): { min: [number, number, number]; max: [number, number, number] } => {
-    const lo: [number, number, number] = [Infinity, Infinity, Infinity];
-    const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-    for (const x of [min[0], max[0]]) {
-      for (const y of [min[1], max[1]]) {
-        for (const z of [min[2], max[2]]) {
-          const q = mountPoint(part.mount, [x, y, z]);
-          for (const a of [0, 1, 2] as const) {
-            lo[a] = Math.min(lo[a], q[a]);
-            hi[a] = Math.max(hi[a], q[a]);
-          }
-        }
-      }
-    }
-    return { min: lo, max: hi };
+  const mounted = (min: readonly [number, number, number], max: readonly [number, number, number]) => {
+    return boundsOf(boxCorners({ min, max }).map((q) => mountPoint(part.mount, q)));
   };
   const box = mounted(drawnBox.min, drawnBox.max);
   for (const p of def.positions ?? []) {

@@ -2,16 +2,13 @@ import { IDENTITY_MAT4 as IDENTITY, type Mat4Tuple, type SolidStep, type Vec3Tup
 import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import type { Dim } from "../part-dim";
 import { AXIS, apply, boxCorners, modelDims2, mul, resolveSolidFeatures, rotation, solidModelIssues, translation, type Bounds } from "./resolve-2";
-import { boundsOf, safeNum, type ModelIssue, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
+import { boundsOf, safeNum, vecCross as cross, vecLen as len, vecSub as sub, type ModelIssue, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import { fixedTrackFoldAngle, solveTurnToLine, solveTwoLinks, type SolveRefusal } from "./closure-solve";
 import { DEFAULT_CLOSURE_TOLERANCE_MM, GROUND_BODY, type BodyPoint, type LineDirection, type PartClosure, type PartJoint, type PartModel3 } from "./schema-3";
 
 /** A joint value a rounding hair past its limit is still at the limit. */
 const LIMIT_SLACK = 1e-9;
 
-const sub = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const len = (a: Vec3Tuple): number => Math.hypot(a[0], a[1], a[2]);
-const cross = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const roundedPoint = ([x, y, z]: Vec3Tuple): Vec3Tuple => [Math.fround(x), Math.fround(y), Math.fround(z)];
 
 /** The move that undoes a rigid move. */
