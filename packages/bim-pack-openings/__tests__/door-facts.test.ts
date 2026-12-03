@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { withPackSet } from "@permitzip/bim-pack";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel";
-import { clip, doorHanding, doorOf, doorOperation, HARDWARE_SET_KEY, resolveSet } from "../src";
+import { clip, doorHanding, doorOf, doorOperation, HARDWARE_SET_KEY, readHanding, resolveSet } from "../src";
 import { apply, door, emptyModel, level, openingsSet, saveSet, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
@@ -85,6 +85,18 @@ describe("doorOperation", () => {
     expect(opOf("  ")).toEqual({ op: null, leaves: "single" });
   });
   it("normalises letter case and spaces", () => expect(opOf(" double_door_single_swing ")).toEqual({ op: "DOUBLE_DOOR_SINGLE_SWING", leaves: "pair" }));
+});
+
+describe("readHanding (review fix)", () => {
+  it("tells a reader that throws apart from a door with no handing", () => {
+    const m = apply(set, emptyModel("openings-handing-states"), [level, wall("W-1", 0), door("D-1", "W-1")]);
+    const d = m.elements["D-1"]!;
+    expect(readHanding(m.elements, d, () => {
+      throw new Error("provider failed");
+    })).toEqual({ s: "error" });
+    expect(readHanding(m.elements, d, () => "")).toEqual({ s: "none" });
+    expect(readHanding(m.elements, d, () => " lh ")).toEqual({ s: "ok", handing: "LH" });
+  });
 });
 
 describe("doorHanding", () => {

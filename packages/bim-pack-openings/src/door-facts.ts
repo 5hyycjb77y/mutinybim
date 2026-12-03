@@ -65,12 +65,28 @@ export function doorOperation(elements: Elements, door: BimElement): DoorOperati
   return { op, leaves: "not_checked" };
 }
 
-/** The door's resolved handing, as the schedule's HANDING column shows it; null when it has none. */
-export function doorHanding(elements: Elements, door: BimElement): string | null {
+export type HandingState = { readonly s: "ok"; readonly handing: string } | { readonly s: "none" } | { readonly s: "error" };
+
+type HandingReader = (elements: Elements, door: BimElement) => unknown;
+
+const architectureHanding: HandingReader = (elements, door) => fieldProviderRegistry().field("arch.door", "handing")?.read?.(door, { elements });
+
+/**
+ * The door's resolved handing, as the schedule's HANDING column shows it. Review fix: a reader that throws is an
+ * error of its own, not "no handing", so the finding doesn't tell the drafter to fill in data that is there.
+ */
+export function readHanding(elements: Elements, door: BimElement, read: HandingReader = architectureHanding): HandingState {
+  let v: unknown;
   try {
-    const v = fieldProviderRegistry().field("arch.door", "handing")?.read?.(door, { elements });
-    return typeof v === "string" && v.trim() !== "" ? v.trim().toUpperCase() : null;
+    v = read(elements, door);
   } catch {
-    return null;
+    return { s: "error" };
   }
+  return typeof v === "string" && v.trim() !== "" ? { s: "ok", handing: v.trim().toUpperCase() } : { s: "none" };
+}
+
+/** The door's resolved handing, or null when it has none or it can't be read. */
+export function doorHanding(elements: Elements, door: BimElement): string | null {
+  const h = readHanding(elements, door);
+  return h.s === "ok" ? h.handing : null;
 }

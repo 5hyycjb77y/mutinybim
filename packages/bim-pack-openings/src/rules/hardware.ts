@@ -4,7 +4,7 @@
  */
 import { catalogRecords } from "@permitzip/bim-kernel";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
-import { doorHanding, doorName, doorOf, doorOperation, resolveSet, type Door } from "../door-facts";
+import { doorName, doorOf, doorOperation, readHanding, resolveSet, type Door } from "../door-facts";
 import { HARDWARE_SET_TYPE, PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
 
@@ -54,9 +54,11 @@ const handingMismatch: RuleDef = {
     const s = resolveSet(elements, door);
     if (s.s !== "ok" || s.entry.handed === "non_handed") return;
     const want = s.entry.handed;
-    const have = doorHanding(elements, door);
+    const h = readHanding(elements, door);
     const name = doorName(ctx, door);
-    if (have === null) return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: no handing on the door; hardware set ${s.id} is ${want}.`);
+    if (h.s === "error") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: the door's handing can't be read (its handing field failed); hardware set ${s.id} is ${want}.`);
+    if (h.s === "none") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: no handing on the door; hardware set ${s.id} is ${want}.`);
+    const have = h.handing;
     if (have === want) return;
     if (REVERSE[have] === want) return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have)} is the reverse bevel of hardware set ${s.id} (${want}).`);
     emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have)} doesn't match hardware set ${s.id} (${want}).`);

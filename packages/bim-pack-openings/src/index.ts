@@ -9,7 +9,7 @@ export { OPENINGS_PARAMETER_SET } from "./parameters";
 export { HARDWARE_SET_ROW, HARDWARE_SET_SCHEMA, CLOSING_DEVICES, LATCHING, HOLD_OPEN, PAIR_HARDWARE, HANDED, type HardwareSetEntry } from "./hardware-sets";
 export { DOOR_SCHEDULE, HARDWARE_SET_FORM, HARDWARE_SET_TEMPLATE } from "./schedules";
 export { ratingState, isUnratedLike, fireResistanceRow, type RatingState } from "./ratings";
-export { doorOf, doorName, resolveSet, doorOperation, doorHanding, OPERATION_KEY, type Door, type SetState, type DoorOperation } from "./door-facts";
+export { doorOf, doorName, resolveSet, doorOperation, doorHanding, readHanding, OPERATION_KEY, type Door, type SetState, type DoorOperation, type HandingState } from "./door-facts";
 export { clip, quoted, hoursText, MAX_MESSAGE } from "./text";
 export { EXIT_RULES } from "./rules/exit";
 export { EXIT_PARAMETER_SET, EXIT_TABLE_ROW, EXIT_TABLE_SCHEMA, EGRESS_DIRECTIONS, exitRow, occupantLoad, egressDirection, doorSwing, type ExitTableEntry, type ExitLookup, type LoadState, type EgressState, type SwingState, type EgressDirection } from "./exit";
