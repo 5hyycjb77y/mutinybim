@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6, batch 7 and batch 8)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 9)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,7 +6,7 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (28 suites, 359 tests pass and 1 is skipped), with the private clean-room term list
+- **ran**: jest on this package (29 suites, 369 tests pass and 1 is skipped), with the private clean-room term list
   enabled. The skipped test, and the three held as expected failures, are listed under "The review" below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
@@ -141,6 +141,20 @@ These 14 tests cover the following:
 The fixture's 37 mm is made up. No new rule id, so the gate, the matrix and the demo are unchanged: 81 of 117 cells
 pass, and the demo catches 13 of 13 mistakes.
 
+### Batch 9: closers per leaf on pairs (`__tests__/closing-leaves.test.ts`, ran)
+
+These 10 tests cover the following:
+- the optional `closingLeaves` field (`each_leaf` or `active_leaf_only`), an unknown value refused, and the form
+  column after CLOSING;
+- `rated_door_closing_latching` flagging a rated pair, or a pair in a rated wall, whose set closes only its active
+  leaf, with the exact messages;
+- `each_leaf` and an absent value passing;
+- the field ignored on a single leaf and on an unrated pair in an unrated wall;
+- per edit, the change raising the finding.
+
+No new rule id. The gate matrix tries closing only the active leaf first on pair doors with a closer. The cells are
+unchanged: 81 of 117 pass, and the demo catches 13 of 13 mistakes.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -155,8 +169,8 @@ timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
 | --- | --- | --- | --- |
-| Gate facility (22 doors) | 0.25 / 0.95 / 2.05 / 2.86 ms | 0.05 ms | 0.91 ms |
-| XS full model (2,121 elements, 16 doors) | 0.21 / 0.91 / 1.38 / 1.77 ms | 0.07 ms | 0.84 ms |
+| Gate facility (22 doors) | 0.26 / 1.05 / 2.27 / 3.10 ms | 0.04 ms | 1.01 ms |
+| XS full model (2,121 elements, 16 doors) | 0.22 / 1.01 / 1.44 / 1.72 ms | 0.06 ms | 0.95 ms |
 
 Budgets:
 
@@ -223,7 +237,8 @@ The review's fixes are listed under "The review" above. These three are the buil
 - **design**: there are thirteen rules with one claim per finding. `rating_not_checked` and `exit_not_checked` (info)
   and `door_rating_unreadable` (warning) say why a check couldn't run. They are still rules, each with its own
   miswired door and mutation in the gate.
-- **design**: closing, latching and hold-open apply when the door is rated or its host wall is rated. Panic hardware
+- **design**: closing, latching and hold-open apply when the door is rated or its host wall is rated. On a pair, a set
+  that closes only its active leaf fails closing too (batch 9); a set that doesn't say passes (a reversible default). Panic hardware
   counts as latching in slice 1 (an open trade question).
 - **design**: `hardware_set_missing` is unavailable until the model holds at least one hardware set.
 - **design**: the rating table and the exit table are catalog records saved in the model. The add-on ships no
