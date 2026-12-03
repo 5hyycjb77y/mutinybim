@@ -175,11 +175,15 @@ const ONE_WAY = new Set(["SINGLE_SWING_LEFT", "SINGLE_SWING_RIGHT", "DOUBLE_DOOR
 const BOTH_WAYS = new Set(["DOUBLE_SWING_LEFT", "DOUBLE_SWING_RIGHT", "DOUBLE_DOOR_DOUBLE_SWING"]);
 /** Pairs whose two leaves swing opposite ways: one leaf always swings against egress. */
 const OPPOSITE = new Set(["DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT", "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT"]);
+/** Batch 10: IFC operations that move a door some other way than swinging (sliding, folding, lifting, revolving, rolling). */
+const MOVES_OTHERWISE = /^(?:DOUBLE_DOOR_)?(?:SLIDING|FOLDING|LIFTING)|^REVOLVING|^ROLLINGUP$/;
 
 export type SwingState =
   | { readonly s: "both_ways" }
   | { readonly s: "opposite"; readonly op: string }
   | { readonly s: "not_swinging"; readonly op: string }
+  /** Batch 10: an operation that doesn't say how the door moves (USERDEFINED, NOTDEFINED, or one this add-on doesn't know). */
+  | { readonly s: "op_unknown"; readonly op: string }
   | { readonly s: "unknown" }
   | { readonly s: "one_way"; readonly side: EgressDirection };
 
@@ -188,7 +192,8 @@ export function doorSwing(elements: Elements, door: BimElement): SwingState {
   const { op } = doorOperation(elements, door);
   if (op !== null && BOTH_WAYS.has(op)) return { s: "both_ways" };
   if (op !== null && OPPOSITE.has(op)) return { s: "opposite", op };
-  if (op !== null && !ONE_WAY.has(op)) return { s: "not_swinging", op };
+  if (op !== null && MOVES_OTHERWISE.test(op)) return { s: "not_swinging", op };
+  if (op !== null && !ONE_WAY.has(op)) return { s: "op_unknown", op };
   try {
     const v = fieldProviderRegistry().field("arch.door", "swing_side")?.read?.(door, { elements });
     const t = typeof v === "string" ? v.trim().toLowerCase() : "";

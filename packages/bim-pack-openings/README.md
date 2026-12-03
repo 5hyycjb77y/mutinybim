@@ -62,7 +62,8 @@ saved in the model, using the row for the door's occupant count.
   width is used.
 - `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a load that isn't a
   number, no table, tables saved only for other stages, more than one table, no row, a table problem, no egress
-  direction, a door that doesn't swing, or a pair whose leaves swing opposite ways.
+  direction, a door that doesn't swing, an operation that doesn't say how the door moves (such as USERDEFINED), or a
+  pair whose leaves swing opposite ways.
 
 An exit door's hardware set can also record an electrified lock. `electrifiedLock` is `none`, `fail_safe` (unlocked
 without power) or `fail_secure` (locked without power). `egressSide` says whether that lock leaves the side people

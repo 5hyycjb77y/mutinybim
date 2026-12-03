@@ -106,6 +106,7 @@ const exitNotChecked: RuleDef = {
     if (swing.s === "both_ways") return;
     if (swing.s === "opposite") return say(`operation ${swing.op} swings its two leaves opposite ways, so check by hand which leaf serves egress.`);
     if (swing.s === "not_swinging") return say(`operation ${swing.op} isn't a swinging door, so its swing can't be checked.`);
+    if (swing.s === "op_unknown") return say(`operation ${quoted(swing.op, 32)} doesn't say how the door moves, so its swing can't be checked.`);
     const egress = egressDirection(door);
     if (egress.s === "unset") return say("no egress direction is set (Egress direction (Openings)).");
     if (egress.s === "bad") return say(`egress direction "${quoted(egress.raw)}" isn't INWARD or OUTWARD.`);
