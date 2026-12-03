@@ -8,3 +8,28 @@ in the host scope that needs it.
 All examples use synthetic inputs. Any life-safety application requires licensed
 professional review. The named reference's reported 874 states and 3,941
 labelled edges are unverified.
+
+## Abstract safety fixtures
+
+`exploreStates(machine, limit)` counts distinct primitive states and labelled
+transitions. Each enabled event contributes one edge, including self-loops.
+The default and maximum limit is 50,000 states. If admitting another state
+would exceed the limit, counts cover the explored prefix and a property with
+zero observed violations is marked `unknown`. Diagnostics contain counts.
+The opt-in pack read `security.abstract_egress` runs the four-mode fixture.
+
+From the repository root, emit the independent TLA+ specifications and run
+TLC with a local TLA+ tools jar:
+
+```sh
+node --import tsx packages/bim-pack-security/scripts/emit-fixture.mjs counter /tmp/mutinybim-counter
+node --import tsx packages/bim-pack-security/scripts/emit-fixture.mjs egress /tmp/mutinybim-egress
+java -cp "$TLA_JAR" tlc2.TLC -workers 1 -metadir /tmp/mutinybim-counter/states -config /tmp/mutinybim-counter/SecurityCounter.cfg /tmp/mutinybim-counter/SecurityCounter.tla
+java -cp "$TLA_JAR" tlc2.TLC -workers 1 -metadir /tmp/mutinybim-egress/states -config /tmp/mutinybim-egress/SecurityEgress.cfg /tmp/mutinybim-egress/SecurityEgress.tla
+```
+
+The counter has 3 states and 8 labelled edges. The egress supervisor has 4
+states and 13 labelled edges. With one initial state and one disjunct per
+event, TLC's generated-state counts are 9 and 14, respectively. The egress
+properties check free egress, confirmed release during motion and rest on a
+fault. These are properties of the abstract observations in the fixture.
