@@ -1,6 +1,7 @@
 /** The door hardware schedule (a library schedule template) and the hardware-set form schedule. */
 import { catalogRecords, formScheduleSupport, type FormScheduleDef, type FormScheduleDefinition, type FormTemplate, type ModelState, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import type { LibraryRow } from "@permitzip/bim-pack/runtime";
+import { HARDWARE_SET_SCHEMA } from "./hardware-sets";
 import { DOOR_SCHEDULE_KEY, DOOR_SCHEDULE_TEMPLATE_ID, HARDWARE_SET_FORM_KIND, HARDWARE_SET_KEY, HARDWARE_SET_TYPE } from "./ids";
 import { quoted } from "./text";
 
@@ -67,17 +68,29 @@ export const HARDWARE_SET_TEMPLATE: FormTemplate = {
   notes: [],
 };
 
-/** A stored field as the form prints it. Review fix: a value that isn't text says so, never a blank cell. */
-function cellText(v: unknown): string {
-  if (v === undefined || v === null) return "";
-  if (typeof v === "string") return v;
-  return `unreadable (${quoted(String(v), 20)})`;
+/**
+ * A stored field as the form prints it. Review fix: a value that isn't text (null included) says so, never a blank
+ * cell. Batch 10: the record is checked as a whole, as the checks read it, so a field the hardware-set schema faults
+ * (a value outside its choices, or half of the electrified lock and egress side pair) is marked, never shown as an
+ * ordinary value; a field it needs but the record lacks reads "missing".
+ */
+function cellText(v: unknown, faulted: boolean, absent: string): string {
+  if (v === undefined) return faulted ? "missing" : absent;
+  if (typeof v !== "string") return `unreadable (${quoted(String(v), 20)})`;
+  return faulted ? `invalid (${quoted(v, 20)})` : v;
+}
+
+/** The record's fields the hardware-set schema faults, by name. */
+function faultedFields(entry: unknown): ReadonlySet<string> {
+  const parsed = HARDWARE_SET_SCHEMA.safeParse(entry);
+  return new Set(parsed.success ? [] : parsed.error.issues.map((i) => String(i.path[0] ?? "")));
 }
 
 function evaluateHardwareSets(model: Pick<ModelState, "elements">, def: FormScheduleDefinition) {
   const rows = catalogRecords(model, HARDWARE_SET_TYPE).map((r) => {
     const entry = r.entry as unknown as Readonly<Record<string, unknown>>;
-    const map = new Map<string, string>(FIELDS.map((f) => [f, entry[f] === undefined ? (ABSENT[f] ?? "") : cellText(entry[f])]));
+    const faulted = faultedFields(entry);
+    const map = new Map<string, string>(FIELDS.map((f) => [f, cellText(entry[f], faulted.has(f), ABSENT[f] ?? "")]));
     return { ids: [r.id as string], value: (path: string) => map.get(path) ?? "" };
   });
   return formScheduleSupport.listForm(model, def, rows);
