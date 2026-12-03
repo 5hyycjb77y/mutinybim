@@ -604,7 +604,9 @@ export function measureMotionPair(
       const skipForMeasure = !needMeasure || (deepest > 0 ? pg > 0 : pg > 0 && (pg >= farMm || pg >= nearest));
       const skipForUncertain = (!checkUncertainGap || uncertainGap || pg >= requiredMm) && (!checkUncertainClash || uncertainClash || pg >= missedMm);
       if (skipForMeasure && skipForUncertain) continue;
-      const s = penetration(pa, pb, separating);
+      // Disjoint boxes prove separation. Go straight to distance when the box bound
+      // alone can't settle the measurement.
+      const s = pg > 0 ? -pg : penetration(pa, pb, separating);
       if (s > 0) {
         if (s > deepest) deepest = s;
         if (multi) {
@@ -622,9 +624,17 @@ export function measureMotionPair(
       if (!uGapNeeded && !uClashNeeded && !mNeeded) continue;
       const wantLower = uGapNeeded || uClashNeeded;
       gjkDistance(pa, pb, wantLower, gjkOut);
-      if (mNeeded && gjkOut.distance < nearest) nearest = gjkOut.distance;
+      let separation = satLb;
+      const lower = Math.max(separation, gjkOut.lower);
+      // GJK can round a tiny gap to zero or stop short of an uncertainty
+      // threshold. Retain the SAT certificate whenever either result needs it.
+      if (pg > 0 && ((mNeeded && gjkOut.distance < pg) ||
+          (uGapNeeded && lower < requiredMm) || (uClashNeeded && lower < missedMm))) {
+        separation = Math.max(separation, -penetration(pa, pb, separating));
+      }
+      if (mNeeded && separation < farMm && separation < nearest && gjkOut.distance < nearest) nearest = gjkOut.distance;
       if (wantLower) {
-        const lb = satLb > gjkOut.lower ? satLb : gjkOut.lower;
+        const lb = Math.max(separation, lower);
         if (checkUncertainGap && lb < requiredMm) uncertainGap = true;
         if (checkUncertainClash && lb < missedMm) uncertainClash = true;
       }

@@ -3,6 +3,15 @@ import { boxConvex, distance, measureMotionPair, p3 } from "../src/geometry/conv
 
 const unitBox = (x: number, y: number) => boxConvex({ min: p3(x, y, 0), max: p3(x + 1, y + 1, 1) });
 
+it("measures across disjoint padded piece boxes without projecting their axes", () => {
+  const near = unitBox(2, 0);
+  const normals = jest.fn(() => near.normals);
+  const watched = { ...near, get normals() { return normals(); } };
+  const result = measureMotionPair([unitBox(0, 0)], [watched, unitBox(20, 0)], 5, true, true, true, true, 0, 0.75, 0.5);
+  expect(result).toEqual({ measure: { kind: "gap", gapMm: 1 }, uncertainGap: false, uncertainClash: false });
+  expect(normals).not.toHaveBeenCalled();
+});
+
 it("keeps the narrow-phase result near a world-coordinate corner when a body has more than one piece", () => {
   const origin = 1_000_000;
   const base = unitBox(origin, origin);
@@ -32,4 +41,15 @@ it("keeps gap and clash uncertainty independent across distance calls", () => {
   expect(distance(base, far, true)).toBe(99);
   expect(distance(base, base)).toBe(0);
   expect(read()).toEqual(expected);
+});
+
+it("retains a separating-axis certificate when GJK rounds a tiny positive gap to zero", () => {
+  const base = unitBox(0, 0);
+  const near = unitBox(1 + 5e-7, 0);
+  const threshold = near.points[0]!.x - 1;
+  expect(distance(base, near, true)).toBe(0);
+  const result = measureMotionPair([base], [near, unitBox(20, 0)], 1, true, false, true, true, 0, threshold, threshold);
+  expect(result).toEqual({ measure: null, uncertainGap: false, uncertainClash: false });
+  expect(measureMotionPair([base], [near, unitBox(20, 0)], threshold, true, true, false, false, 0, 0, 0).measure)
+    .toEqual({ kind: "gap", gapMm: Infinity });
 });
