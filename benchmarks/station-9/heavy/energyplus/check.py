@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check a Station 9 heavy-tier run against expected.json. Standard library only.
 
-  python3 check.py <out-dir> [--compile-only]
+  python3 check.py <out-dir> [--compile-only] [--json <results.json>]
 
 <out-dir> holds compile-summary.json (from compile.mts) and, unless --compile-only, the EnergyPlus outputs
 eplusout.end, eplusout.err and eplusout.eio.
@@ -16,8 +16,14 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-compile_only = "--compile-only" in sys.argv
+argv = sys.argv[1:]
+json_out = None
+if "--json" in argv:
+    i = argv.index("--json")
+    json_out = argv[i + 1] if i + 1 < len(argv) else None
+    del argv[i:i + 2]
+args = [a for a in argv if not a.startswith("--")]
+compile_only = "--compile-only" in argv
 if not args:
     print(__doc__)
     sys.exit(3)
@@ -125,4 +131,13 @@ for cid, o, d in results:
     print(f"  {o:5s} {cid:24s} {d}")
 n = {k: sum(1 for r in results if r[1] == k) for k in ("PASS", "XFAIL", "FAIL", "XPASS", "SKIP")}
 print(f"\n  {n['PASS']} pass, {n['XFAIL']} known gaps, {n['FAIL']} fail, {n['XPASS']} gaps now passing, {n['SKIP']} skipped\n")
-sys.exit(1 if n["FAIL"] else 2 if n["XPASS"] else 0)
+code = 1 if n["FAIL"] else 2 if n["XPASS"] else 0
+if json_out:
+    Path(json_out).write_text(json.dumps({
+        "benchmark": "station-9", "job": "heavy.five-door-energyplus", "compileOnly": compile_only, "exit": code,
+        "modelSha256": summary["modelSha256"], "epJsonSha256": summary["epJsonSha256"],
+        "eplusVersion": None if compile_only else measure("eplus.version"),
+        "counts": n, "results": [{"id": c, "outcome": o, "detail": d} for c, o, d in results],
+        "compile": {k: summary.get(k) for k in ("zones", "surfaces", "fenestration", "doors", "bayZone", "bayDoors", "bayDoorsInEpJson", "validateOk")},
+    }, indent=2) + "\n")
+sys.exit(code)

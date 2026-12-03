@@ -9,7 +9,7 @@
 # A full run needs Linux x86_64. It downloads the pinned EnergyPlus release once (about 200 MB) into
 # $EPLUS_DIR (default .cache/eplus-26.1.0 in the home folder) and checks its sha256 first. Outputs go to out-dir
 # (default $TMPDIR/station9-heavy).
-# Exit codes: as check.py (0 ok or as recorded, 1 fail, 2 known gap now passes, 3 setup error).
+# Writes out-dir/results.json. Exit codes: as check.py (0 ok or as recorded, 1 fail, 2 known gap now passes, 3 setup error).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +33,7 @@ echo "== compile"
 node node_modules/tsx/dist/cli.mjs "$HERE/compile.mts" "$OUT" || { rc=$?; [ $rc -eq 1 ] || exit 3; }
 
 if [ $DRY -eq 1 ]; then
-  python3 "$HERE/check.py" "$OUT" --compile-only
+  python3 "$HERE/check.py" "$OUT" --compile-only --json "$OUT/results.json"
   exit $?
 fi
 
@@ -60,4 +60,4 @@ fi
 echo "== EnergyPlus sizing run (-D)"
 ( cd "$OUT" && timeout 3600 "$EPLUS_DIR/energyplus" -D -d "$OUT" "$OUT/station9.epJSON" > "$OUT/eplus.log" 2>&1 ) || true
 tail -1 "$OUT/eplusout.end" 2>/dev/null || true
-python3 "$HERE/check.py" "$OUT"
+python3 "$HERE/check.py" "$OUT" --json "$OUT/results.json"

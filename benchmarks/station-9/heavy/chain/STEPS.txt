@@ -1,3 +1,9 @@
-# Public chain steps, in order. Steps 3 to 30 are not ported yet: see PORT-PLAN.md.
+# The public chain steps, in order. The rest of the 30-step chain is being ported (see README.md).
 steps/01-station9b.ts
 steps/02-opening-hosts-b.ts
+steps/03-structure.ts
+steps/04-electrical.ts
+steps/05-neon-mep-stageb.ts
+steps/06-civil-b.ts
+steps/07-sprinklers-b.ts
+steps/08-plumbing-b.ts

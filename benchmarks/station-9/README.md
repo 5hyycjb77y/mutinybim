@@ -61,8 +61,8 @@ Each heavy job has its own folder, runner and `expected.json`.
 
 | Check | What it does | Status |
 |---|---|---|
-| `heavy.chain-rebuild` ([`heavy/chain/`](heavy/chain/)) | Rebuilds the model from its script chain, runs each step a second time, and compares the model checksum | runnable. 2 of the 30 steps are public so far (267 elements); ran on the Mac at `43d4e911`, 3 Dec 2026, in 3 s. The full chain ran on a Colab CPU (about 120 s, 2 Dec 2026); the other steps are being ported |
-| `heavy.five-door-energyplus` ([`heavy/energyplus/`](heavy/energyplus/)) | Compiles the export to epJSON, counts the bay doors in it, and sizes every zone with the pinned EnergyPlus 26.1 (`-D`) | runnable. The compile and its checks ran on the Mac (`--dry-run`); the full job needs Linux x86_64. Its EnergyPlus values ran on a Colab L4 at `df52e3e` (3 Dec 2026): 1 of 5 doors in the epJSON on main, 5 of 5 with the fix; completes on both with one severe error (a 10 mm sliver wall in room 107) |
+| `heavy.chain-rebuild` ([`heavy/chain/`](heavy/chain/)) | Rebuilds the model from its script chain, runs each step a second time, and compares the model checksum | runnable. 8 of the 30 steps are public so far (1,779 elements); ran on the Mac at `43d4e911`, 3 Dec 2026, in about 1 s, and every element built matches the public export or differs only in fields a later step writes. The full chain ran on a Colab CPU (about 120 s, 2 Dec 2026); the other steps are being ported |
+| `heavy.five-door-energyplus` ([`heavy/energyplus/`](heavy/energyplus/)) | Compiles the export to epJSON, counts the bay doors in it, and sizes every zone with the pinned EnergyPlus 26.1 (`-D`) | runnable. The compile and its checks ran on the Mac (`--dry-run`); the full job needs Linux x86_64, and `colab-first-run.ipynb` runs it on Colab. Its EnergyPlus values ran on a Colab L4 at `df52e3e` (3 Dec 2026): 1 of 5 doors in the epJSON on main, 5 of 5 with the fix; completes on both with one severe error (a 10 mm sliver wall in room 107) |
 
 ## Files
 

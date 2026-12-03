@@ -11,17 +11,21 @@ It writes `chain-model.json` and `chain-steps.json` to the output folder. Exit c
 
 ## What runs today
 
-**2 of the chain's 30 steps** (`steps/01-station9b.ts`, `steps/02-opening-hosts-b.ts`): levels, walls, stairs, spaces and the openings hosted in the walls, 267 elements in all. The other 28 steps are being ported; some will stay out of the public form.
+**8 of the chain's 30 steps** (`steps/01` to `steps/08`): levels, walls, stairs, spaces and openings; structure (piles, grade beams, slabs, framing); electrical; the mechanical stage B start; civil; sprinklers; plumbing. 1,779 elements in all. The other 22 steps are being ported; some will stay out of the public form.
 
 | Check | Proves | Expected | Label |
 |---|---|---|---|
-| elements | The steps build what they built for candidate 44 | 267 | ran (Mac, 3 Dec 2026, `43d4e911`) |
-| kinds | Same mix: 4 stairs, 4 levels, 64 openings, 37 spaces, 158 walls | as listed | ran |
+| elements | The steps build what they built for candidate 44 | 1,779 | ran (Mac, 3 Dec 2026, `43d4e911`) |
+| kinds | Same mix, kind by kind | as in `expected.json` | ran |
 | second pass | Each step is idempotent on its own output | 0 edits, 0 refused | ran |
-| in public export | Every element built exists, with the same kind, in `../../model/` | 0 missing (1 space replaced by a later step, allowed) | ran |
-| model sha256 | The rebuild is deterministic, byte for byte | `9303cb2f…` | ran |
+| matches export | Every element built equals the one in `../../model/`, or differs only in fields a later step writes (`expected.json` `laterWrites`, from the candidate 44 build log), or is removed by a later step | 966 identical, 812 later-step fields only, 1 removed, 0 unexplained | ran |
+| model sha256 | The rebuild is deterministic, byte for byte | `f9b3522f…` | ran |
 
-The ported steps differ from the generated originals only in their header line and one comment (an internal file reference). Their output is byte-identical to the originals'.
+The ported steps differ from the generated originals only in their header line, internal file references and first names, the same strings the export's sanitizer replaces. Their output equals the originals' output after that sanitizer, element for element. The originals give the same model on this commit and on `1012e9c`, the engine candidate 44 was built on.
+
+Once every public step runs, `matches export` tightens to "identical" for every element, apart from the fields of steps that stay out of the public form.
+
+**Runner note.** Each step is loaded as ESM with its kit import pointed at the runner's own copy of `@permitzip/bim-script`. Importing a step's `.ts` file directly gives it a second (CommonJS) copy of the kit, which can't see the running script: level names then stop resolving (`Element Second floor does not exist` in step 5).
 
 ## Why it matters
 

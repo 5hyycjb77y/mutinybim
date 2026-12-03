@@ -12,12 +12,9 @@ The first full run downloads EnergyPlus 26.1.0-6f2e40d102 (Linux x86_64, about 2
 
 ## On Colab
 
-```bash
-!git clone -q <this repository> mb && cd mb && npm ci --no-audit --no-fund
-!cd mb && bash benchmarks/station-9/heavy/energyplus/run.sh /content/s9h
-```
+Open `colab-first-run.ipynb` in Colab and run its one cell (CPU runtime). It installs Node 22 (sha256 checked against nodejs.org's list), clones this branch or unpacks an uploaded `git archive` of it, runs `run.sh`, and downloads `station9-heavy-results.json`: the checks, the compile counts, the EnergyPlus version and end line, and the severe-error lines. No secrets and no sign-in. About 5 to 10 minutes, most of it `npm ci`.
 
-Keep cell output short: the job prints about 30 lines. The `eplusout.*` files stay in the output folder.
+`run.sh` also writes `results.json` to the output folder on any platform (`check.py --json`).
 
 ## Files
 
@@ -26,6 +23,7 @@ Keep cell output short: the job prints about 30 lines. The `eplusout.*` files st
 - `run.sh`: compile, fetch the pinned EnergyPlus, run it, check.
 - `expected.json`: the recorded values and tolerances.
 - `versions.json`: the pins.
+- `colab-first-run.ipynb`: the one-cell Colab run.
 
 ## What each check proves, and where its expected value comes from
 

@@ -234,7 +234,7 @@
       "title": "Rebuild Station 9 from its chain steps, run each step twice, compare the model sha",
       "basis": "ran",
       "status": "runnable",
-      "note": "2 of the 30 steps are public so far (levels, walls, stairs, spaces, openings: 267 elements). Ran on the Mac at 43d4e911, 3 Dec: matches expected.json, second pass 0 edits, 3 s. The full 30-step chain ran on a Colab CPU on 2 Dec (about 120 s); its other steps are being ported.",
+      "note": "8 of the 30 steps are public so far (1,779 elements). Ran on the Mac at 43d4e911, 3 Dec: matches expected.json, second pass 0 edits, about 1 s; against the public export 966 elements identical, 812 differ only in fields later steps write, 1 removed later, 0 unexplained. The full 30-step chain ran on a Colab CPU on 2 Dec (about 120 s); its other steps are being ported.",
       "path": "heavy/chain/"
     },
     {
@@ -243,7 +243,7 @@
       "title": "Compile the envelope to epJSON, count the bay doors and run EnergyPlus 26.1 -D",
       "basis": "ran",
       "status": "runnable",
-      "note": "Compile and checks ran on the Mac at 43d4e911, 3 Dec (dry run: 3 pass, 1 known gap). The EnergyPlus values in heavy/energyplus/expected.json ran on a Colab L4 at df52e3e, 3 Dec: main 1 of 5 doors in the epJSON, 5 of 5 with the fix; completes on both with 1 severe (a 10 mm sliver wall in room 107). The full job needs Linux x86_64.",
+      "note": "Compile and checks ran on the Mac at 43d4e911, 3 Dec (dry run: 3 pass, 1 known gap). The EnergyPlus values in heavy/energyplus/expected.json ran on a Colab L4 at df52e3e, 3 Dec: main 1 of 5 doors in the epJSON, 5 of 5 with the fix; completes on both with 1 severe (a 10 mm sliver wall in room 107). The full job needs Linux x86_64; heavy/energyplus/colab-first-run.ipynb runs it on Colab and returns a results JSON.",
       "path": "heavy/energyplus/"
     }
   ],
