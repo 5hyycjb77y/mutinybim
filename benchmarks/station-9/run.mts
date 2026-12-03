@@ -91,6 +91,8 @@ async function runEngine() {
       got.audit = building.envelopeAudit(ctx);
       ctx.report("spaces", (got.boundaries?.spaces ?? []).length);
       for (const p of ervParts) {
+        // Only once the answers carry the schedule's effectiveness and temperatures (pending a read of M7.1).
+        if (![p.ans.outdoorC, p.ans.sensiblePct, p.ans.latentPct].every((x) => Number.isFinite(x))) continue;
         const r = mechanical.psychrometrics(ctx, {
           op: "erv",
           // Outdoor at the schedule's -40 C; RH does not move the sensible leaving dry bulb.

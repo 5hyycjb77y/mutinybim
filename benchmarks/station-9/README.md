@@ -44,12 +44,12 @@ Labels: **ran** means the check runs MutinyBIM code on every run. **read** means
 | `bay.doors-in-envelope` | All five bay doors reach the bay's exterior wall faces | D1117-A to E | ran, **known gap** |
 | `bay.net-wall-area` | Bay exterior net wall area = gross less the five scheduled door areas (91.04 m²) | door schedule sizes | ran, **known gap** |
 | `m7.erv-airflow` | ERV-1 and ERV-2 in the model carry M7.1's outdoor airflow (1,600 and 950 cfm) | M7.1-R0, ERV-1, ERV-2 | ran, values read |
-| `m7.erv-leaving-air` | The psychrometrics ERV op gives M7.1's 12 °C leaving air at −40 °C outdoor, 85 % sensible (±0.5 °C) | M7.1-R0, ERV-1, ERV-2 | ran, values read |
+| `m7.erv-leaving-air` | The psychrometrics ERV op gives M7.1's scheduled leaving-air temperature (±0.5 °C) | M7.1-R0, ERV-1, ERV-2 | design (`TODO`): the effectiveness and temperature cells wait for a read of the sheet's column header |
 | `m7.load-table` | Zone loads and heat-pump capacities against the M7.1 heat-pump schedule | M7.1-R0, HP-1 to HP-13 | design (`TODO`) |
 
 The four `cross.*` checks come from "the gate that passed a fake": two fake result files once passed a counts-only gate, because the counts were in the brief. Checked against the model, they fail on all four (`--output` reproduces that).
 
-The ERV check's exhaust state (21 °C, 30 % RH) is our input, not the schedule's. It doesn't change the sensible leaving temperature.
+The ERV leaving-air check is wired in the runner but switched off until `answers.json` carries the schedule's effectiveness and temperatures. When it runs, its exhaust state (21 °C, 30 % RH) is our input, not the schedule's; it doesn't change the sensible leaving temperature.
 
 ### Known gaps
 
@@ -68,6 +68,7 @@ Sketch for the EnergyPlus job: install the pinned EnergyPlus 26.1.0 Linux releas
 
 - `model/station9-c44-public.json.gz`: the public export of candidate 44 (6,417 elements, 55 spaces). Checksums are in `model/SHA256SUMS`.
 - `answers.json`: the export manifest, the answers with sources, tolerances and the check list.
+- `LICENSE-DATA`: the data licence (CC BY 4.0) and the attribution line.
 - `run.mts`: the runner.
 - `tender-SHA256SUMS.txt`: checksums of the 51 tender files as downloaded from the City's page, so you can confirm you hold the same sheets. The sheets themselves are linked, never copied here: <https://legacy.winnipeg.ca/matmgt/FolderContents.asp?FOLDER_NAME=543-2022_B&YEAR=2022>
 
@@ -78,13 +79,25 @@ The export is the model as built, with these changes:
 - Security devices: end-of-line security devices would be replaced by blank "device out of scope" plates in the same place. Candidate 44 has none, because its chain doesn't run the security step.
 - Planned access devices are dropped: 13 parts, their 2 types, and one quantity question.
 - Our Division 08 review notes and door hardware groups are removed. The door schedule's printed fields (mark, size, type, glazing) stay.
-- Keynotes 5, 9 and 10 are withheld.
+- Plan keynotes are kept. Door-schedule keynotes would be withheld only if their text concerns the security contract's devices or wiring. Candidate 44 carries none of the ones that needed that read.
 - Internal file references are replaced by `[internal ref]`.
 
 It was built from the tender as issued, not as built. Each element's `values` say what was observed, inferred or assumed.
 
 ## Limits
 
-- The answers were read from the sheets by people and agents. The ERV column decode is inferred from the cell pattern; `answers.json` says so.
+- The answers were read from the sheets by people and agents. The ERV effectiveness and temperature cells are held out until someone reads M7.1's column header.
 - The plan door marks (D1117-) and the schedule rows (D17-) are two mark series, associated by position.
-- Licence for the model data: to be decided.
+
+## Licence
+
+- **Data:** the model export and `answers.json` are licensed CC BY 4.0. Credit the City of Winnipeg and the design team of record; `LICENSE-DATA` has the attribution line.
+- **Code:** `run.mts` is Apache-2.0, like the rest of the repository.
+- **Tender documents:** not included and not covered. They are the City's, on its page.
+
+## For maintainers
+
+- **Where the model file lives.** The proposal is to commit it here: 479 KB gzip, reproducible bytes (gzip mtime 0), and `export.integrity` pins its sha256. That way every PR runs against the same file with no network fetch. The alternative is a release asset: CI downloads it and checks the same sha, so the repo stays text-only, but the fast tier gains a fetch and a moving part. Either way `answers.json` → `export.sha256` is the contract.
+- **A new candidate** means a new export, a new sha and new kind counts in `answers.json`, in one commit.
+- **When a known gap closes,** the runner exits 2. Set that check's `expected` off in `answers.json` in the same PR as the fix.
+- **CI:** not wired yet. The fast tier is one command under 2 seconds; exit codes 1 and 3 should fail a job, 2 should ask for the answers update.

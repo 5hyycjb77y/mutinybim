@@ -10,7 +10,7 @@
   },
   "export": {
     "file": "model/station9-c44-public.json.gz",
-    "sha256": "a277142bb1ac8cf43f9f4242ff237abe4eef7c90d94b4a3d6291b39a4ac1e2a7",
+    "sha256": "9036b873ceec86a4e88729e2b371da659c79b02f71c20ce6ef9d3e43ee0d3652",
     "candidate": "44",
     "elements": 6417,
     "kinds": {
@@ -38,21 +38,52 @@
       "view": 1,
       "wall": 182
     },
-    "sanitized": "Public export: planned access devices dropped (13 parts, 2 types, 1 question); our Division 08 rulings and hardware groups removed; keynotes 5, 9 and 10 withheld; internal file references replaced. End-of-line security devices would become 'device out of scope' plates; candidate 44 has none."
+    "sanitized": "Public export: planned access devices dropped (13 parts, 2 types, 1 question); our Division 08 rulings and hardware groups removed; internal file references replaced. Plan keynotes are kept. End-of-line security devices would become 'device out of scope' plates; candidate 44 has none."
   },
   "answers": {
     "bay.space": {
-      "value": { "number": "117", "name": "APPARATUS BAYS" },
-      "source": { "sheet": "A101-R0", "mark": "room 117" },
+      "value": {
+        "number": "117",
+        "name": "APPARATUS BAYS"
+      },
+      "source": {
+        "sheet": "A101-R0",
+        "mark": "room 117"
+      },
       "basis": "read"
     },
     "bay.doors": {
       "value": [
-        { "mark": "D1117-A", "scheduleRow": "D17-A", "widthMm": 4267, "heightMm": 4267 },
-        { "mark": "D1117-B", "scheduleRow": "D17-B", "widthMm": 4267, "heightMm": 4267 },
-        { "mark": "D1117-C", "scheduleRow": "D17-C", "widthMm": 4267, "heightMm": 4267 },
-        { "mark": "D1117-D", "scheduleRow": "D17-D", "widthMm": 4267, "heightMm": 4267 },
-        { "mark": "D1117-E", "scheduleRow": "D17-E", "widthMm": 4267, "heightMm": 4267 }
+        {
+          "mark": "D1117-A",
+          "scheduleRow": "D17-A",
+          "widthMm": 4267,
+          "heightMm": 4267
+        },
+        {
+          "mark": "D1117-B",
+          "scheduleRow": "D17-B",
+          "widthMm": 4267,
+          "heightMm": 4267
+        },
+        {
+          "mark": "D1117-C",
+          "scheduleRow": "D17-C",
+          "widthMm": 4267,
+          "heightMm": 4267
+        },
+        {
+          "mark": "D1117-D",
+          "scheduleRow": "D17-D",
+          "widthMm": 4267,
+          "heightMm": 4267
+        },
+        {
+          "mark": "D1117-E",
+          "scheduleRow": "D17-E",
+          "widthMm": 4267,
+          "heightMm": 4267
+        }
       ],
       "source": {
         "sheet": "A101-R0 (marks); 3/A301-R1 south elevation; specification 08 06 10 door schedule, PDF p355",
@@ -62,35 +93,88 @@
       "note": "Nominal width x height. The plan marks (D1117-) and the schedule rows (D17-) are two mark series; their association is inferred from position, west to east."
     },
     "erv.ERV-1": {
-      "value": { "outdoorCfm": 1600, "sensiblePct": 85, "latentPct": 70, "outdoorC": -40, "leavingC": 12 },
-      "source": { "sheet": "M7.1-R0", "mark": "ERV-1" },
+      "value": {
+        "outdoorCfm": 1600
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "ERV-1"
+      },
       "basis": "read",
-      "note": "Column decode of the effectiveness and temperature cells (85 | 70 | -40 | -40 | 54 | 12) is inferred: sensible %, latent %, outdoor F, outdoor C, leaving F, leaving C. Check against the sheet header."
+      "pending": "Sensible and latent effectiveness, outdoor design temperature and leaving-air temperature: pending a read of M7.1's column header."
     },
     "erv.ERV-2": {
-      "value": { "outdoorCfm": 950, "sensiblePct": 85, "latentPct": 70, "outdoorC": -40, "leavingC": 12 },
-      "source": { "sheet": "M7.1-R0", "mark": "ERV-2" },
+      "value": {
+        "outdoorCfm": 950
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "ERV-2"
+      },
       "basis": "read",
-      "note": "M7.3 prints 900 cfm for the same unit; M7.1's 950 is used. Same column decode note as ERV-1."
+      "note": "M7.3 prints 900 cfm for the same unit; M7.1's 950 is used.",
+      "pending": "Sensible and latent effectiveness, outdoor design temperature and leaving-air temperature: pending a read of M7.1's column header."
     }
   },
   "tolerances": {
     "areaM2": 0.05,
-    "closureFluxM2": 1e-6,
+    "closureFluxM2": 1e-06,
     "ervLeavingC": 0.5
   },
   "checks": [
-    { "id": "export.integrity", "tier": "fast", "title": "The export's sha256, element count and kind counts match this file", "basis": "ran" },
-    { "id": "cross.spaces", "tier": "fast", "title": "Every model space has exactly one boundary record, and no others", "basis": "ran" },
-    { "id": "cross.floors", "tier": "fast", "title": "Every space has a floor surface", "basis": "ran" },
-    { "id": "cross.openings", "tier": "fast", "title": "Every envelope opening id exists in the model as an opening", "basis": "ran" },
-    { "id": "cross.issues", "tier": "fast", "title": "Every reported opening-geometry issue points at a real element", "basis": "ran" },
-    { "id": "bay.watertight", "tier": "fast", "title": "The apparatus bay closes: watertight, closure flux under tolerance, floor and roof present", "basis": "ran" },
-    { "id": "bay.door-sizes", "tier": "fast", "title": "The five bay doors in the model have the scheduled marks and sizes", "basis": "ran", "answers": ["bay.doors"] },
     {
-      "id": "bay.doors-in-envelope", "tier": "fast",
+      "id": "export.integrity",
+      "tier": "fast",
+      "title": "The export's sha256, element count and kind counts match this file",
+      "basis": "ran"
+    },
+    {
+      "id": "cross.spaces",
+      "tier": "fast",
+      "title": "Every model space has exactly one boundary record, and no others",
+      "basis": "ran"
+    },
+    {
+      "id": "cross.floors",
+      "tier": "fast",
+      "title": "Every space has a floor surface",
+      "basis": "ran"
+    },
+    {
+      "id": "cross.openings",
+      "tier": "fast",
+      "title": "Every envelope opening id exists in the model as an opening",
+      "basis": "ran"
+    },
+    {
+      "id": "cross.issues",
+      "tier": "fast",
+      "title": "Every reported opening-geometry issue points at a real element",
+      "basis": "ran"
+    },
+    {
+      "id": "bay.watertight",
+      "tier": "fast",
+      "title": "The apparatus bay closes: watertight, closure flux under tolerance, floor and roof present",
+      "basis": "ran"
+    },
+    {
+      "id": "bay.door-sizes",
+      "tier": "fast",
+      "title": "The five bay doors in the model have the scheduled marks and sizes",
+      "basis": "ran",
+      "answers": [
+        "bay.doors"
+      ]
+    },
+    {
+      "id": "bay.doors-in-envelope",
+      "tier": "fast",
       "title": "All five bay doors reach the bay's exterior wall faces in the envelope",
-      "basis": "ran", "answers": ["bay.doors"],
+      "basis": "ran",
+      "answers": [
+        "bay.doors"
+      ],
       "expected": "fail",
       "knownGap": {
         "onMain": "1 of 5: D1117-A only. The bay's collinear drawn wall comes out as one face, and openings hosted on the other four walls drop.",
@@ -100,9 +184,13 @@
       }
     },
     {
-      "id": "bay.net-wall-area", "tier": "fast",
+      "id": "bay.net-wall-area",
+      "tier": "fast",
       "title": "Bay exterior wall net area = gross area less the five scheduled door areas",
-      "basis": "ran", "answers": ["bay.doors"],
+      "basis": "ran",
+      "answers": [
+        "bay.doors"
+      ],
       "expected": "fail",
       "knownGap": {
         "onMain": "Net area is gross less one door (18.21 m2), not five (91.04 m2). Same cause as bay.doors-in-envelope.",
@@ -110,25 +198,55 @@
         "related": "https://github.com/permitzip/mutinybim/pull/335"
       }
     },
-    { "id": "m7.erv-airflow", "tier": "fast", "title": "ERV-1 and ERV-2 in the model carry M7.1's outdoor airflow", "basis": "ran", "answers": ["erv.ERV-1", "erv.ERV-2"] },
-    { "id": "m7.erv-leaving-air", "tier": "fast", "title": "The psychrometrics ERV op reproduces M7.1's 12 C leaving air at -40 C outdoor", "basis": "ran", "answers": ["erv.ERV-1", "erv.ERV-2"] },
     {
-      "id": "m7.load-table", "tier": "fast",
+      "id": "m7.erv-airflow",
+      "tier": "fast",
+      "title": "ERV-1 and ERV-2 in the model carry M7.1's outdoor airflow",
+      "basis": "ran",
+      "answers": [
+        "erv.ERV-1",
+        "erv.ERV-2"
+      ]
+    },
+    {
+      "id": "m7.erv-leaving-air",
+      "tier": "fast",
+      "title": "The psychrometrics ERV op reproduces M7.1's scheduled leaving-air temperature for ERV-1 and ERV-2",
+      "basis": "design",
+      "answers": [
+        "erv.ERV-1",
+        "erv.ERV-2"
+      ],
+      "status": "planned",
+      "note": "Pending a read of M7.1's header: the effectiveness and temperature cells are held out of the answers until their columns are confirmed. The runner already has the ERV op wired; it runs once the answers carry sensiblePct, latentPct, outdoorC and leavingC."
+    },
+    {
+      "id": "m7.load-table",
+      "tier": "fast",
       "title": "The load and heat-pump table against the M7.1 heat-pump schedule (HP-1 to HP-13)",
-      "basis": "design", "status": "planned",
+      "basis": "design",
+      "status": "planned",
       "note": "Not built yet: needs the zone-to-heat-pump links (servedBy) in the model and a table of record values. No result is claimed."
     },
     {
-      "id": "heavy.chain-rebuild", "tier": "heavy",
+      "id": "heavy.chain-rebuild",
+      "tier": "heavy",
       "title": "Rebuild candidate 44 from its 30-step chain and compare the model sha",
-      "basis": "design", "status": "documented",
+      "basis": "design",
+      "status": "documented",
       "note": "About 120 s on a Colab CPU (ran there, 2 Dec). The chain scripts are not in this folder yet; see the README."
     },
     {
-      "id": "heavy.five-door-energyplus", "tier": "heavy",
+      "id": "heavy.five-door-energyplus",
+      "tier": "heavy",
       "title": "Compile the envelope to epJSON, count the bay doors and run EnergyPlus 26.1 -D",
-      "basis": "design", "status": "documented",
+      "basis": "design",
+      "status": "documented",
       "note": "Ran on a Colab L4 at df52e3e, 3 Dec: main 1 of 5 doors in the epJSON, 5 of 5 with the fix; EnergyPlus completes on both with 1 severe (a 10 mm sliver wall in room 107). Not run locally."
     }
-  ]
+  ],
+  "licence": {
+    "data": "CC BY 4.0 (model export and answers.json); see LICENSE-DATA",
+    "code": "Apache-2.0 (run.mts), as the repository"
+  }
 }
