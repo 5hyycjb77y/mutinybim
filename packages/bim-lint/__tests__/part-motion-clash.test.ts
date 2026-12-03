@@ -849,7 +849,7 @@ describe("part-motion-clash", () => {
     if (part?.kind !== "part") throw new Error("missing obstacle");
     const shape = elementShape(m.head.elements, part, () => 0);
     expect(shape).toBeDefined();
-    expect(shape?.unavailable).toMatch(/Fine handle.*fine-detail only.*outside medium bounds/);
+    expect(shape?.unavailable).toMatch(/Fine handle.*fine-detail only/);
     expect(shape?.box.min.z).toBeLessThanOrEqual(2050);
     expect(shape?.box.max.z).toBeGreaterThanOrEqual(3000);
     expect(of(check(m.head), "clash-motion-untested")).toContainEqual(expect.objectContaining({
@@ -889,4 +889,42 @@ describe("part-motion-clash", () => {
     expect(shape?.unavailable).toBeUndefined();
     expect(of(check(model), "clash-motion-untested").some((f) => f.elementIds.includes(part.id))).toBe(false);
   });
+  it("withholds a medium clearance when a fine-only join fills the recess around a moving leaf", () => {
+    const def = exampleFoldingLeaves();
+    const model = def.model;
+    if (!model || !isPartModel3(model)) throw new Error("schema 3");
+    const mover = { ...def, typeValues: { ...def.typeValues, leaf_height: 100 } };
+    const report = (fill: "empty" | "visible" | "fine-only") => {
+      const block = { id: "front", name: "Cabinet front", kind: "extrude", operation: "join", profile: "first_outline", start: 0, end: 220 } as const;
+      const cabinet: PartTypeDefinition = {
+        ...def, positions: [], model: {
+          schema: 2, id: "recess-cabinet", referencePlanes: model.referencePlanes, sketches: model.sketches,
+          profiles: model.profiles, planDisplay: "model", symbols: [], types: [],
+          features: [block, { ...block, id: "back", profile: "second_outline" },
+            { ...block, id: "recess", name: "Leaf recess", operation: "cut", start: -1, end: 180 },
+            ...(fill === "empty" ? [] : [{ ...block, id: "fill", name: "Recess handle", start: 20, end: 80,
+              ...(fill === "fine-only" ? { visibility: ["fine" as const] } : {}) }])],
+        },
+      };
+      // At q=0 the leaf ends 100 mm inside the opening. The roof clears the track,
+      // and the back starts another 1200 mm beyond the opening.
+      const m = withLeaves(0, null, mover);
+      withUpgradePolicy(reads, () => m.ok({
+        type: "place_part", partId: "cabinet", typeId: "cabinet-type", partType: cabinet,
+        levelId: "lvl-1", position: { x: 20 * FT + 2300, y: 20 * FT }, mark: "RC-1",
+      }));
+      if (fill === "fine-only") {
+        const obstacle = m.head.elements.cabinet;
+        if (obstacle?.kind !== "part") throw new Error("missing cabinet");
+        expect(elementShape(m.head.elements, obstacle, () => 0)?.unavailable).toMatch(/Recess handle.*fine-detail only/);
+      }
+      return check(m.head).filter((f) => f.elementIds.includes("cabinet") && f.elementIds.includes("leaves-1"));
+    };
+    expect(of(report("empty"), "clash-motion")).toHaveLength(0);
+    expect(of(report("visible"), "clash-motion").length).toBeGreaterThan(0);
+    expect(of(report("fine-only"), "clash-motion-untested")).toContainEqual(expect.objectContaining({
+      message: expect.stringMatching(/Recess handle.*fine-detail only/),
+    }));
+  });
+
 });
