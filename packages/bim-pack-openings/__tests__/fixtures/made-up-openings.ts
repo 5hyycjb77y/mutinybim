@@ -1,0 +1,68 @@
+/**
+ * The gate fixture: a made-up facility on one level. One wall and one hardware set per door (set id
+ * HW-<door suffix>), so each change touches one door. Six clean doors raise nothing; eight miswired doors raise
+ * exactly one openings finding each, one per rule. Every value is written out. Ratings use the test-only table.
+ */
+import type { PackSet } from "@permitzip/bim-pack";
+import type { ModelState } from "@permitzip/bim-kernel";
+import { RULE_IDS, type OpeningsRuleId } from "../../src";
+import { apply, door, emptyModel, level, saveSet, setValues, wall, type SetFields } from "../helpers/model";
+import { saveTable } from "./rating-table";
+
+export interface GateDoor {
+  readonly id: string;
+  readonly wallHours: number | null;
+  readonly rating: string | null;
+  readonly operation: string;
+  readonly handing: string | null;
+  readonly pair: boolean;
+  readonly set: Required<Omit<SetFields, "name">> | null;
+  /** The one rule a miswired door raises; null for a clean door. */
+  readonly expect: OpeningsRuleId | null;
+  /** Raw commands that fix a miswired door. */
+  readonly fix?: readonly unknown[];
+}
+
+const S = (closingDevice: string, latching: string, holdOpen: string, pairHardware: string, handed: string) => ({ closingDevice, latching, holdOpen, pairHardware, handed });
+const STD = S("closer", "positive_latch", "none", "none", "non_handed");
+
+export const GATE_DOORS: readonly GateDoor[] = [
+  { id: "D-C1", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: null },
+  { id: "D-C2", wallHours: 1, rating: "45 min", operation: "SINGLE_SWING_RIGHT", handing: "RH", pair: false, set: S("closer", "positive_latch", "none", "none", "RH"), expect: null },
+  { id: "D-C3", wallHours: 2, rating: "90 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "fire_exit_hardware", "electromagnetic_released", "none", "non_handed"), expect: null },
+  { id: "D-C4", wallHours: 2, rating: "90 min", operation: "DOUBLE_DOOR_SINGLE_SWING", handing: null, pair: true, set: S("closer", "fire_exit_hardware", "none", "coordinator", "non_handed"), expect: null },
+  { id: "D-C5", wallHours: null, rating: null, operation: "DOUBLE_DOOR_SINGLE_SWING", handing: null, pair: true, set: S("none", "positive_latch", "none", "flush_bolts", "non_handed"), expect: null },
+  { id: "D-C6", wallHours: null, rating: null, operation: "DOUBLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "none", "none", "none", "non_handed"), expect: null },
+
+  { id: "D-F1", wallHours: 1, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.doorRatingMismatch, fix: [setValues(["D-F1"], { "arch.fire_rating": "1 hr" })] },
+  { id: "D-F2", wallHours: 1, rating: "45 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("none", "positive_latch", "none", "none", "non_handed"), expect: RULE_IDS.closingLatching, fix: [saveSet("HW-F2", { ...STD }, "HW-F2")] },
+  { id: "D-F3", wallHours: 2, rating: "90 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "positive_latch", "mechanical", "none", "non_handed"), expect: RULE_IDS.holdOpen, fix: [saveSet("HW-F3", { ...STD }, "HW-F3")] },
+  // D-F4's set HW-F4 is saved but not assigned.
+  { id: "D-F4", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.hardwareSetMissing, fix: [setValues(["D-F4"], { "openings.hardware_set": "HW-F4" })] },
+  { id: "D-F5", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "positive_latch", "none", "none", "RH"), expect: RULE_IDS.handingMismatch, fix: [saveSet("HW-F5", { ...STD, handed: "LH" }, "HW-F5")] },
+  { id: "D-F6", wallHours: null, rating: null, operation: "DOUBLE_DOOR_SINGLE_SWING", handing: null, pair: true, set: STD, expect: RULE_IDS.operationMismatch, fix: [saveSet("HW-F6", { ...STD, pairHardware: "coordinator" }, "HW-F6")] },
+  { id: "D-F7", wallHours: null, rating: "45-minute", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.doorRatingUnreadable, fix: [setValues(["D-F7"], { "arch.fire_rating": "45 min" })] },
+  { id: "D-F8", wallHours: 3, rating: "90 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.ratingNotChecked, fix: [setValues(["W-F8"], { "arch.fire_resistance": 2 })] },
+];
+
+export const wallOf = (doorId: string) => doorId.replace(/^D-/, "W-");
+export const setOf = (doorId: string) => doorId.replace(/^D-/, "HW-");
+
+/** Every command that builds the facility. */
+export function gateCommands(): unknown[] {
+  const raws: unknown[] = [level, saveTable()];
+  GATE_DOORS.forEach((d, i) => {
+    raws.push(wall(wallOf(d.id), i, d.wallHours === null ? {} : { values: { "arch.fire_resistance": d.wallHours } }));
+    const values: Record<string, unknown> = { "architecture.door_operation": d.operation };
+    if (d.rating !== null) values["arch.fire_rating"] = d.rating;
+    if (d.handing !== null) values["architecture.door_handing"] = d.handing;
+    raws.push(door(d.id, wallOf(d.id), values, d.pair ? 1800 : 900));
+    if (d.set) raws.push(saveSet(setOf(d.id), d.set));
+    if (d.set && d.expect !== RULE_IDS.hardwareSetMissing) raws.push(setValues([d.id], { "openings.hardware_set": setOf(d.id) }));
+  });
+  return raws;
+}
+
+export function buildGateModel(set: PackSet, modelId = "openings-gate"): ModelState {
+  return apply(set, emptyModel(modelId), gateCommands());
+}

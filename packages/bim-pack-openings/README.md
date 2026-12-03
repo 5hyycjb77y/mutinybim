@@ -12,3 +12,34 @@ checks on doors. Every example and test uses made-up openings.
 - It is an out-of-tree add-on built only through the add-on contract, not a proposal to change MutinyBIM itself.
 
 Licence: Apache-2.0 (see LICENSE).
+
+## Basis and review
+
+Slice 1 reads only rating tables saved in the model. It ships no rating numbers of its own, and its test table uses
+invented values that match no code. Each check, and what it rests on:
+
+- `openings.door_rating_mismatch` (error): the door's fire rating is below the minimum that the one rating table saved
+  in this model gives for its host wall's rating. The basis is that table, whoever saved it.
+- `openings.rating_not_checked` (info): the rating check couldn't run, and the finding says why: no rating kind
+  loaded, a missing host, a wall rating that doesn't read, no table, more than one table, no row, or a table with a
+  problem. It never guesses.
+- `openings.door_rating_unreadable` (warning): the door's rating text doesn't read as a time, or reads as an hour count
+  no rating reaches ("90" is read as 90 hours).
+- `openings.rated_door_closing_latching` (error): a door that is rated, or sits in a rated wall, should close and latch
+  by itself, so its hardware set needs a closing device and latching.
+- `openings.rated_door_hold_open` (error): such a door should not be held open unless the hold-open lets go on a fire or
+  smoke signal, so a mechanical hold-open fails.
+- `openings.hardware_set_missing` (warning): every door names a hardware set saved in the model, once the model has any.
+- `openings.hardware_handing_mismatch` (warning): a handed hardware set matches the door's handing, as the schedule
+  shows it.
+- `openings.hardware_operation_mismatch` (warning): pair hardware goes on pairs, and a pair has pair hardware.
+
+These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
+professional decides what the project's rules are and saves the table that encodes them.
+
+Open trade questions for slice 2:
+
+1. Should panic hardware fail closing and latching on a rated door? Slice 1 counts it as latching.
+2. A later rule for rated pairs that use flush bolts.
+3. Closers per leaf on pairs (slice 1 reads one closing device per set).
+4. Smoke-barrier doors, which come later.
