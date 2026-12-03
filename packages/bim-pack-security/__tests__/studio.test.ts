@@ -1,77 +1,182 @@
 /** @jest-environment node */
-import { asElementId, asRevision, DEFAULT_SETTINGS, type BimElement, type Level, type ModelState, type Opening, type Room, type Wall } from "@permitzip/bim-kernel";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { asElementId } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, PackSet } from "@permitzip/bim-pack";
-import { serializeStudioBuilding, studioBuildingSchema, SECURITY_PACK } from "@permitzip/bim-pack-security";
-
-const base = (id: string) => ({ id: asElementId(id), version: 0, authoredRev: {} });
-const level: Level = { ...base("L"), kind: "level", name: "Fixture level", elevationMm: 500 };
-const location = { level: level.name, discipline: "architecture", zone: "*" } as const;
-const wall: Wall = { ...base("W"), kind: "wall", start: { x: -1000, y: 2000 }, end: { x: 3000, y: 2000 },
-  thickness: 200, height: 2500, wallType: "fixture", partition: location };
-const opening: Opening = { ...base("O"), kind: "opening", openingType: "door", hostId: wall.id, mark: "sample",
-  offset: 2000, position: { x: 1000, y: 2000 }, width: 900, height: 2000, partition: location };
-const room: Room = { ...base("R"), kind: "room", number: "A", name: "Test region", areaSqM: 1,
-  outline: [{ x: 0, y: 0 }, { x: 2000, y: 0 }, { x: 0, y: 1000 }], partition: location };
-function model(...elements: BimElement[]): ModelState {
-  return { modelId: "synthetic-shapes", revision: asRevision(0), elements: Object.fromEntries(elements.map(x => [x.id, x])),
-    settings: DEFAULT_SETTINGS, connections: [] };
-}
-const north = { sourceY: "north", inferredHeightMm: 2400 } as const;
-
-test("serializes metres, a single reflected axis and explicit height provenance without mutating the model", () => {
-  const source = model(room, level, wall, opening);
-  const before = JSON.stringify(source);
-  const doc = serializeStudioBuilding(source, north);
-  expect(doc).toEqual({
-    schema: "studio.building.v1", units: "m", axes: { x: "east", y: "south", z: "up" },
-    id: "synthetic-shapes", level: { id: "L", elevationM: 0.5 },
-    walls: [{ id: "W", start: [-1, -2], end: [3, -2], baseM: 0.5, thicknessM: 0.2, height: { m: 2.5, source: "model" } }],
-    openings: [{ id: "O", hostId: "W", type: "door", position: [1, -2], widthM: 0.9, height: { m: 2, source: "model" } }],
-    rooms: [{ id: "R", outline: [[0, 0], [2, 0], [0, -1]], holes: [], baseM: 0.5,
-      height: { m: 2.4, source: "inferred", basis: "caller_fixture_height" } }],
+import { serializeStudioBuilding as emit, studioBuildingSchema, SECURITY_PACK } from "@permitzip/bim-pack-security";
+import { level, model, opening, outlineWalls, rectangle, room, source, specimen, wall } from "./fixtures/studio";
+test("emits exactly the authored envelope and one metric frame transformation", () => {
+  const original = specimen();
+  const before = JSON.stringify(original);
+  expect(JSON.stringify(emit(original, source)) + "\n").toBe(readFileSync(join(__dirname, "fixtures/studio.specimen.json"), "utf8"));
+  const doc = emit(original, source);
+  expect(Object.keys(doc).sort()).toEqual(["frame", "levels", "masses", "name", "openings", "provenance", "rooms", "schema", "site", "walls"]);
+  expect(doc.frame).toBe("metres:+x-east,+y-south");
+  expect(doc.levels).toEqual([{
+    id: "L1",
+    name: "Fixture level",
+    elevation: 0,
+    wallHeight: 3,
+    slabHeight: 3
+  }]);
+  expect(doc.provenance).toMatchObject({
+    reading: null,
+    inferred: expect.any(Array),
+    source: expect.any(String)
+  });
+  expect(doc.provenance.inferred.length).toBeGreaterThan(0);
+  expect(doc.walls[0]?.thickness).toBe(0.15);
+  expect(doc.masses).toHaveLength(1);
+  expect(doc.rooms).toEqual([expect.objectContaining({
+    id: "R1",
+    zone: null,
+    level: "L1"
+  })]);
+  expect(doc.walls.every(w => w.exterior)).toBe(true);
+  expect(doc.openings[0]).toMatchObject({
+    id: "D1",
+    at: [1.5, 0],
+    width: 1,
+    wall: "W0",
+    ext: true,
+    headHeight: 2,
+    sillHeight: 0
   });
   expect(studioBuildingSchema.parse(JSON.parse(JSON.stringify(doc)))).toEqual(doc);
-  expect(serializeStudioBuilding(model(opening, wall, level, room), north)).toEqual(doc);
-  expect(JSON.stringify(source)).toBe(before);
-  expect(serializeStudioBuilding(source, { ...north, sourceY: "south" }).openings[0]?.position).toEqual([1, 2]);
-  expect(() => serializeStudioBuilding(source, { sourceY: "north" })).toThrow(/height/i);
+  expect(emit(model(...Object.values(original.elements).reverse()), source)).toEqual(doc);
+  expect(JSON.stringify(original)).toBe(before);
+  const flipped = emit(original, {
+    sourceY: "north"
+  });
+  expect(flipped.masses[0]!.pts.some(p => p[1] === -4)).toBe(true);
+  expect(doc.masses[0]!.pts.some(p => p[1] === 4)).toBe(true);
 });
-
-test("refuses multiple levels, contradictory geometry membership and missing hosts", () => {
-  expect(() => serializeStudioBuilding(model(level, { ...level, ...base("L2") }, wall), north)).toThrow(/one level/i);
-  expect(() => serializeStudioBuilding(model(level, { ...room, partition: { ...location, level: "Other" } }), north)).toThrow(/level/i);
-  expect(() => serializeStudioBuilding(model(level, { ...room, placement: {
-    kind: "area", levelId: asElementId("L2"), outline: room.outline, offsetMm: 0, vertical: "bottom",
-  } }), north)).toThrow(/level/i);
-  expect(() => serializeStudioBuilding(model(level, opening), north)).toThrow(/host/i);
-  expect(() => serializeStudioBuilding(model(level, { ...wall, end: wall.start }), north)).toThrow();
-  expect(() => serializeStudioBuilding(model(level, { ...wall, thickness: NaN }), north)).toThrow();
+test("nodes a T and a crossing, traces whole faces, and resolves a split host", () => {
+  const shell = outlineWalls(rectangle);
+  const divide = wall("X", [3000, 0], [3000, 4000]);
+  const doc = emit(model(level, ...shell, divide, opening()), source);
+  expect(doc.masses).toHaveLength(1);
+  expect(doc.rooms).toHaveLength(2);
+  expect(doc.walls).toHaveLength(7);
+  const host = doc.walls.find(w => w.id === doc.openings[0]!.wall)!;
+  expect(host.a).toEqual([0, 0]);
+  expect(host.b).toEqual([3, 0]);
+  const cross = wall("Y", [0, 2000], [6000, 2000]);
+  expect(emit(model(level, ...shell, divide, cross), source).rooms).toHaveLength(4);
+  expect(() => emit(model(level, ...shell, divide, opening("D", 3000)), source)).toThrow(/split|fit|junction/i);
+  expect(() => emit(model(level, ...shell, opening(), opening("D2", 1600)), source)).toThrow(/overlap/i);
+  expect(() => emit(model(level, ...shell, divide, room("Across", rectangle)), source)).toThrow(/face|partition/i);
 });
-
-test("the local schema checks foreign keys, dimensions, unique ids and its geometry-only envelope", () => {
-  const doc = serializeStudioBuilding(model(level, wall, opening), north);
-  for (const bad of [
-    { ...doc, units: "mm" }, { ...doc, rooms: [...doc.walls] }, { ...doc, walls: [...doc.walls, ...doc.walls] },
-    { ...doc, openings: [{ ...doc.openings[0], hostId: "missing" }] },
-    { ...doc, walls: [{ ...doc.walls[0], height: { m: 1, source: "inferred" } }] }, { ...doc, events: [] },
-  ]) expect(studioBuildingSchema.safeParse(bad).success).toBe(false);
+test("deduplicates coincident walls, rejects conflicting overlaps, nested loops and open graph", () => {
+  const shell = outlineWalls(rectangle);
+  expect(emit(model(level, ...shell, wall("copy", [6000, 0], [0, 0]), opening()), source).walls).toHaveLength(4);
+  expect(() => emit(model(level, ...shell, {
+    ...shell[0]!,
+    id: asElementId("copy"),
+    thickness: 333
+  }), source)).toThrow(/ambig|conflict/i);
+  const inner = outlineWalls([[1000, 1000], [2500, 1000], [2000, 2000]], "I");
+  expect(() => emit(model(level, ...shell, ...inner), source)).toThrow(/nested|hole/i);
+  expect(() => emit(model(level, ...shell.slice(1)), source)).toThrow(/closed|degree|face|dangling/i);
+  const hollow = {
+    ...room("R", rectangle),
+    placement: {
+      kind: "area" as const,
+      outline: [],
+      holes: [[{
+        x: 1,
+        y: 1
+      }]],
+      levelId: level.id,
+      offsetMm: 0,
+      vertical: "bottom" as const
+    }
+  };
+  expect(() => emit(model(level, ...shell, hollow), source)).toThrow(/hole/i);
+  expect(() => emit(model(level, ...shell, room("R", rectangle), room("Q", rectangle)), source)).toThrow(/ambig|face/i);
 });
-
-test("preserves an authored sill and reflects a room hole once", () => {
-  const withSill = { ...opening, values: { "opening.sill_mm": 125 } };
-  const withHole: Room = { ...room, placement: {
-    kind: "area", levelId: level.id, outline: room.outline, offsetMm: 250, vertical: "bottom",
-    holes: [[{ x: 100, y: 100 }, { x: 100, y: 300 }, { x: 300, y: 100 }]],
-  } };
-  const doc = serializeStudioBuilding(model(level, wall, withSill, withHole), north);
-  expect(doc.openings[0]?.sillM).toBe(0.125);
-  expect(doc.rooms[0]).toMatchObject({ baseM: 0.75, holes: [[[0.1, -0.1], [0.1, -0.3], [0.3, -0.1]]] });
+test("rejects other levels, non-simple sites and a concave site whose notch crosses a mass edge", () => {
+  const shell = outlineWalls(rectangle);
+  expect(() => emit(model(level, {
+    ...level,
+    id: asElementId("L2")
+  }, ...shell), source)).toThrow(/one level/i);
+  const bad = {
+    ...shell[0]!,
+    partition: {
+      level: "other",
+      zone: "*",
+      discipline: "architecture" as const
+    }
+  };
+  expect(() => emit(model(level, bad, ...shell.slice(1)), source)).toThrow(/level/i);
+  expect(() => emit(specimen(), {
+    ...source,
+    slabHeightMm: 2900
+  })).toThrow(/height/i);
+  expect(() => emit(specimen(), {
+    ...source,
+    siteMm: [[-1, -1], [8000, 5000], [-1, 5000], [8000, -1]]
+  })).toThrow(/site|simple/i);
+  const notch: [number, number][] = [[-1000, -1000], [7000, -1000], [7000, 5000], [4000, 5000], [4000, 2000], [2000, 2000], [2000, 5000], [-1000, 5000]];
+  expect(() => emit(specimen(), {
+    ...source,
+    siteMm: notch
+  })).toThrow(/site/i);
 });
-
-test("the scoped export read returns the same JSON data or a concise refusal", () => {
+test("preserves opposite hinge geometry and unequal leaves on a known swing side", () => {
+  const input = model(level, ...outlineWalls(rectangle), room("R1", rectangle), opening());
+  const doc = emit(input, {
+    ...source,
+    openingDetails: {
+      D1: {
+        hinge: "both",
+        leafWidthsMm: [400, 600],
+        swingInto: "R1"
+      }
+    }
+  });
+  const op = doc.openings[0]!;
+  expect(op.leafWidths).toEqual([0.4, 0.6]);
+  expect(op.normal).toEqual([0, 1]);
+  expect(op.rooms).toEqual(["R1", null]);
+  expect(op.leaves[1]).toEqual({
+    width: 0.6,
+    hinge: [2, 0],
+    closed: [1.4, 0],
+    open: [2, 0.6]
+  });
+  expect(op.leaves).toHaveLength(2);
+  expect(studioBuildingSchema.safeParse({
+    ...doc,
+    openings: [{
+      ...op,
+      tangent: [0, 1]
+    }]
+  }).success).toBe(false);
+  expect(studioBuildingSchema.safeParse({
+    ...doc,
+    openings: [{
+      ...op,
+      headHeight: 9
+    }]
+  }).success).toBe(false);
+  expect(studioBuildingSchema.safeParse({
+    ...doc,
+    openings: [{
+      ...op,
+      leafWidths: [0.5, 0.6]
+    }]
+  }).success).toBe(false);
+  expect(studioBuildingSchema.safeParse({
+    ...doc,
+    security: {}
+  }).success).toBe(false);
+});
+test("runs through the scoped public export read and refuses unsupported geometry", () => {
   const read = PackSet.create([SECURITY_PACK]).items(PACK_READ_POINT).find(r => r.id === "security.studio_building")!;
-  const source = model(level, wall, opening, room);
-  expect(read.run(source, north)).toEqual(serializeStudioBuilding(source, north));
-  expect(read.run(source, { sourceY: "ambiguous" })).toEqual({ refused: expect.any(String) });
-  expect(read.run(model(level, { ...level, ...base("another") }), north)).toEqual({ refused: expect.stringMatching(/one level/i) });
+  expect(read.run(specimen(), source)).toEqual(emit(specimen(), source));
+  expect(read.run(model(level, opening()), source)).toEqual({
+    refused: expect.any(String)
+  });
 });

@@ -2,98 +2,256 @@ import { elementTypeValue, OPENING_SILL_KEY, type Level, type Opening, type Room
 import type { ModelState, PackReadDef } from "@permitzip/bim-pack/runtime";
 import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
-import { studioBuildingSchema, type StudioBuilding } from "./studio-schema";
-
-const optionsSchema = z.strictObject({ sourceY: z.enum(["north", "south"]), inferredHeightMm: z.number().positive().optional() });
+import { buildPlan, cmp, dot, EPS, GeometryError, move, near, onSegment, sameRing, unit, type Point } from "./studio-plan";
+import { leafGeometry, point, studioBuildingSchema, studioId, type StudioBuilding, type StudioOpening } from "./studio-schema";
+const positive = z.number().positive();
+const details = z.strictObject({
+  hinge: z.enum(["left", "right", "both"]).optional(),
+  leafWidthsMm: z.array(positive).min(1).max(2).optional(),
+  swingInto: studioId.optional(),
+  swingSide: z.enum(["left", "right"]).optional()
+});
+const optionsSchema = z.strictObject({
+  sourceY: z.enum(["north", "south"]),
+  inferredHeightMm: positive.optional(),
+  wallHeightMm: positive.optional(),
+  slabHeightMm: positive.optional(),
+  siteMm: z.array(point).min(3).optional(),
+  siteMarginM: positive.optional(),
+  openingDetails: z.record(studioId, details).optional(),
+  name: z.string().min(1).optional(),
+  source: z.string().min(1).optional()
+});
 export type StudioOptions = z.input<typeof optionsSchema>;
-class GeometryError extends Error {}
-
+type Input = Pick<ModelState, "modelId" | "elements">;
 function metres(mm: number): number {
   if (!Number.isFinite(mm)) throw new GeometryError("A geometry dimension must be finite.");
   return mm === 0 ? 0 : to(qty("length", mm, "mm"), "m");
 }
-
-function heightOf(mm: number | undefined, fallback: number | undefined): StudioBuilding["walls"][number]["height"] {
-  if (mm !== undefined) return { m: metres(mm), source: "model" };
-  if (fallback === undefined) throw new GeometryError("Supply an explicit fixture height for geometry without a modeled height.");
-  return { m: metres(fallback), source: "inferred", basis: "caller_fixture_height" };
-}
-
-function assertOnLevel(element: Wall | Room | Opening, level: Level): void {
-  const partition = element.partition?.level;
-  const placement = element.placement;
-  if (("levelId" in element && element.levelId !== undefined && element.levelId !== level.id)
-    || (partition && partition !== "*" && partition !== level.name && partition !== level.id)
-    || (placement && placement.levelId !== level.id)
-    || (placement && "topLevelId" in placement && placement.topLevelId && placement.topLevelId !== level.id)) {
-    throw new GeometryError("Geometry refers to a level outside the single exported level.");
+function assertOnLevel(el: Wall | Room | Opening, level: Level) {
+  const p = el.placement,
+    partition = el.partition?.level;
+  if ("levelId" in el && el.levelId !== undefined && el.levelId !== level.id || partition && partition !== "*" && partition !== level.name && partition !== level.id || p && (p.levelId !== level.id || "topLevelId" in p && p.topLevelId && p.topLevelId !== level.id)) {
+    throw new GeometryError("Geometry refers to another level.");
   }
 }
-
-/** Projects only the explicitly supported geometry. Coordinates enter this
- * function as MutinyBIM millimetres. The world-to-Studio Y transform lives here.
- */
-export function serializeStudioBuilding(model: Pick<ModelState, "modelId" | "elements">, options: StudioOptions): StudioBuilding {
-  const { sourceY, inferredHeightMm } = optionsSchema.parse(options);
-  const elements = Object.values(model.elements).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+function inferredSite(masses: Point[][], margin: number): Point[] {
+  const pts = masses.flat(),
+    xs = pts.map(p => p[0]),
+    ys = pts.map(p => p[1]);
+  const a = Math.min(...xs) - margin,
+    b = Math.max(...xs) + margin,
+    c = Math.min(...ys) - margin,
+    d = Math.max(...ys) + margin;
+  return [[a, c], [b, c], [b, d], [a, d]];
+}
+function handOf(value: unknown): "left" | "right" | "both" | null {
+  if (value === "SINGLE_SWING_LEFT") return "left";
+  if (value === "SINGLE_SWING_RIGHT") return "right";
+  if (value === "DOUBLE_DOOR_SINGLE_SWING") return "both";
+  if (value === undefined || value === null || value === "NOTDEFINED") return null;
+  throw new GeometryError("Unsupported authored door operation.");
+}
+export function serializeStudioBuilding(model: Input, options: StudioOptions): StudioBuilding {
+  const opt = optionsSchema.parse(options),
+    inferred: string[] = [];
+  const elements = Object.values(model.elements).sort((a, b) => cmp(a.id, b.id));
   const levels = elements.filter(el => el.kind === "level");
-  if (levels.length !== 1) throw new GeometryError("Studio geometry requires exactly one level.");
-  const level = levels[0]!;
-  const xy = (p: Vec2): [number, number] => [metres(p.x), metres(sourceY === "north" ? -p.y : p.y)];
-  const walls: StudioBuilding["walls"] = [];
-  const openings: StudioBuilding["openings"] = [];
-  const rooms: StudioBuilding["rooms"] = [];
-  for (const el of elements) {
-    if (el.kind !== "wall" && el.kind !== "room" && el.kind !== "opening") continue;
+  if (levels.length !== 1) throw new GeometryError("Studio export requires exactly one level.");
+  const level = levels[0]!,
+    name = opt.name ?? model.modelId;
+  const xy = (p: Vec2): Point => [metres(p.x), metres(opt.sourceY === "north" ? -p.y : p.y)];
+  const walls = elements.filter(el => el.kind === "wall"),
+    rooms = elements.filter(el => el.kind === "room"),
+    openings = elements.filter(el => el.kind === "opening");
+  for (const el of [...walls, ...rooms, ...openings]) {
+    studioId.parse(el.id);
     assertOnLevel(el, level);
-    const p = el.placement;
-    switch (el.kind) {
-      case "wall": {
-        if (el.bodyProfile?.length || (p && (p.kind !== "line" || p.startOffsetMm !== p.endOffsetMm || p.rollDeg))) {
-          throw new GeometryError("The local profile requires a straight wall with a constant base and height.");
-        }
-        walls.push({
-          id: el.id, start: xy(el.start), end: xy(el.end), baseM: metres(level.elevationMm + (p?.startOffsetMm ?? 0)),
-          thicknessM: metres(el.thickness), height: heightOf(el.height, inferredHeightMm),
-        });
-        break;
-      }
-      case "opening": {
-        const sill = elementTypeValue(model.elements, el, OPENING_SILL_KEY);
-        if (sill !== undefined && sill !== null && typeof sill !== "number") throw new GeometryError("A modeled sill needs a numeric height.");
-        openings.push({
-          id: el.id, type: el.openingType, hostId: el.hostId, position: xy(el.position),
-          widthM: metres(el.width), height: heightOf(el.height, inferredHeightMm),
-          ...(typeof sill === "number" ? { sillM: metres(sill) } : {}),
-        });
-        break;
-      }
-      case "room": {
-        if (p && (p.kind !== "area" || p.slope?.rise)) throw new GeometryError("The local profile requires a flat room outline.");
-        rooms.push({
-          id: el.id, outline: (p?.outline ?? el.outline).map(xy), holes: (p?.holes ?? []).map(hole => hole.map(xy)),
-          baseM: metres(level.elevationMm + (p?.offsetMm ?? 0)), height: heightOf(undefined, inferredHeightMm),
-        });
-        break;
-      }
-    }
   }
+  studioId.parse(level.id);
+  if (Object.keys(opt.openingDetails ?? {}).some(key => !openings.some(o => o.id === key))) throw new GeometryError("Opening details reference missing geometry.");
+  const modeledHeights = walls.map(w => w.height).filter(h => h !== undefined);
+  const heightMm = opt.wallHeightMm ?? modeledHeights[0] ?? opt.inferredHeightMm;
+  if (heightMm === undefined || !Number.isFinite(heightMm) || heightMm <= 0 || modeledHeights.some(h => Math.abs(metres(h - heightMm)) > EPS)) {
+    throw new GeometryError("Walls need a single positive level height.");
+  }
+  if (walls.some(w => w.height === undefined)) inferred.push("Missing wall heights use the supplied or common level wall height.");
+  const wallHeight = metres(heightMm),
+    slabHeight = metres(opt.slabHeightMm ?? heightMm);
+  if (opt.slabHeightMm === undefined) inferred.push("Level slab height uses the level wall height.");
+  const segments = walls.map(w => {
+    const p = w.placement;
+    if (w.bodyProfile?.length || p && (p.kind !== "line" || p.startOffsetMm !== 0 || p.endOffsetMm !== 0 || p.rollDeg)) {
+      throw new GeometryError("Export requires straight level-based walls of constant height.");
+    }
+    return {
+      id: w.id,
+      a: xy(w.start),
+      b: xy(w.end),
+      thickness: metres(w.thickness)
+    };
+  });
+  const plan = buildPlan(segments);
+  const traced = plan.faces.map((pts, i) => ({
+    id: "face:" + (i + 1),
+    name: "Face " + (i + 1),
+    pts,
+    zone: null,
+    level: level.id
+  }));
+  const matched = new Set<number>();
+  for (const r of rooms) {
+    const p = r.placement;
+    if (p && (p.kind !== "area" || p.holes?.length || p.slope?.rise || p.offsetMm !== 0)) throw new GeometryError("Room holes, slopes and vertical offsets cannot be represented.");
+    const ring = (p?.outline ?? r.outline).map(xy);
+    const matches = plan.faces.flatMap((face, i) => sameRing(face, ring) ? [i] : []);
+    if (matches.length !== 1 || matched.has(matches[0]!)) throw new GeometryError("Room does not match one unambiguous whole bounded face.");
+    const index = matches[0]!;
+    matched.add(index);
+    traced[index] = {
+      ...traced[index]!,
+      id: r.id,
+      name: r.name || r.number || r.id
+    };
+  }
+  if (matched.size !== traced.length) inferred.push("Unnamed rooms are bounded faces traced from the authored walls.");
+  const site = opt.siteMm?.map(([x, y]) => xy({
+    x,
+    y
+  })) ?? inferredSite(plan.masses, opt.siteMarginM ?? 10);
+  if (!opt.siteMm) inferred.push("Site is the exterior bounds plus a " + (opt.siteMarginM ?? 10) + " m margin.");
+  const docOpenings: StudioOpening[] = openings.map(o => {
+    const parent = segments.find(s => s.id === o.hostId),
+      opts = opt.openingDetails?.[o.id] ?? {};
+    if (!parent) throw new GeometryError("Opening requires a modeled wall host.");
+    const parentDir = unit(parent.a, parent.b),
+      at = xy(o.position),
+      width = metres(o.width);
+    if (!near(move(parent.a, parentDir, metres(o.offset)), at)) throw new GeometryError("Opening position and authored host offset disagree.");
+    const ends = [move(at, parentDir, -width / 2), move(at, parentDir, width / 2)];
+    const hosts = plan.aliases.get(parent.id)!.filter(host => ends.every(p => onSegment(p, host.a, host.b)));
+    if (hosts.length !== 1) throw new GeometryError("Opening must fit exactly one split host.");
+    const e = hosts[0]!,
+      tangent = unit(e.a, e.b),
+      reversed = dot(tangent, parentDir) < 0;
+    const adj: [string | null, string | null] = [e.left === undefined ? null : traced[e.left]!.id, e.right === undefined ? null : traced[e.right]!.id];
+    let hinge = opts.hinge ?? (o.openingType === "door" ? handOf(elementTypeValue(model.elements, o, "architecture.door_operation")) : null);
+    if (reversed && hinge && hinge !== "both") hinge = hinge === "left" ? "right" : "left";
+    if (!["door", "window", "opening"].includes(o.openingType) || hinge && o.openingType !== "door") throw new GeometryError("Unsupported or ambiguous opening kind.");
+    if (o.openingType === "door" && hinge === null) throw new GeometryError("Door operation or explicit fixture handing is required.");
+    const pair = hinge === "both",
+      count = pair ? 2 : hinge ? 1 : 0;
+    const widths = opts.leafWidthsMm?.map(metres) ?? Array<number>(count).fill(width / (count || 1));
+    if (reversed) widths.reverse();
+    if (pair && !opts.leafWidthsMm) inferred.push(o.id + " paired leaves use equal widths.");
+    let swingSide = opts.swingSide;
+    if (swingSide && opt.sourceY === "north" !== reversed) swingSide = swingSide === "left" ? "right" : "left";
+    const swingInto = opts.swingInto;
+    if (swingInto) {
+      const i = traced.findIndex(r => r.id === swingInto);
+      if (i < 0 || i !== e.left && i !== e.right) throw new GeometryError("Swing destination must be an adjacent room.");
+      const chosen = i === e.left ? "left" : "right";
+      if (swingSide && swingSide !== chosen) throw new GeometryError("Swing side conflicts with destination.");
+      swingSide = chosen;
+    }
+    const normal = swingSide ? move([0, 0], [-tangent[1], tangent[0]], swingSide === "left" ? 1 : -1) : null;
+    const jambs: [Point, Point] = [move(at, tangent, -width / 2), move(at, tangent, width / 2)];
+    const sill = elementTypeValue(model.elements, o, OPENING_SILL_KEY);
+    if (sill != null && typeof sill !== "number") throw new GeometryError("Opening sill height must be numeric.");
+    if (sill == null) inferred.push(o.id + " sill height uses the level datum.");
+    const clear = o.height ?? opt.inferredHeightMm;
+    if (clear === undefined) throw new GeometryError("Supply a positive fixture height for an opening without modeled height.");
+    if (o.height === undefined) inferred.push(o.id + " clear height uses the caller-supplied fixture height.");
+    const sillHeight = metres(sill ?? 0);
+    const jambHinge = hinge === "left" ? "a" : hinge === "right" ? "b" : hinge;
+    return {
+      id: o.id,
+      name: o.mark || o.id,
+      tag: o.mark,
+      kind: pair ? "pair" : hinge ? "door" : o.openingType === "window" ? "window" : "opening",
+      at,
+      wall: e.id,
+      level: level.id,
+      width,
+      leaf: widths[0] ?? null,
+      leafWidths: widths,
+      pair,
+      ext: e.exterior,
+      hinge: jambHinge,
+      rooms: adj,
+      room: swingInto ?? adj[0] ?? adj[1],
+      ...(swingInto && {
+        swingInto
+      }),
+      ...(swingSide && {
+        swingSide
+      }),
+      tangent,
+      normal,
+      jambs,
+      leaves: leafGeometry(jambs, tangent, normal, widths, jambHinge),
+      headHeight: sillHeight + metres(clear),
+      sillHeight
+    };
+  });
   return studioBuildingSchema.parse({
-    schema: "studio.building.v1", units: "m", axes: { x: "east", y: "south", z: "up" }, id: model.modelId,
-    level: { id: level.id, elevationM: metres(level.elevationMm) }, walls, openings, rooms,
+    schema: "studio.building.v1",
+    name,
+    frame: "metres:+x-east,+y-south",
+    site,
+    masses: plan.masses.map((pts, i) => ({
+      id: "mass:" + (i + 1),
+      name: "Mass " + (i + 1),
+      pts,
+      h: wallHeight,
+      level: level.id
+    })),
+    levels: [{
+      id: level.id,
+      name: level.name,
+      elevation: metres(level.elevationMm),
+      wallHeight,
+      slabHeight
+    }],
+    rooms: traced,
+    walls: plan.edges.map(({
+      id,
+      a,
+      b,
+      thickness,
+      exterior
+    }) => ({
+      id,
+      a,
+      b,
+      thickness,
+      level: level.id,
+      exterior,
+      evidence: "authored"
+    })),
+    openings: docOpenings,
+    provenance: {
+      reading: null,
+      inferred,
+      source: opt.source ?? "mutinybim:@permitzip/bim-pack-security"
+    }
   });
 }
-
 export const studioRead: PackReadDef = {
-  id: "security.studio_building", label: "Synthetic Studio geometry",
+  id: "security.studio_building",
+  label: "Synthetic Studio geometry",
   run(model, input) {
     const options = optionsSchema.safeParse(input);
-    if (!options.success) return { refused: "Declare the source Y direction and any positive inferred fixture height in millimetres." };
-    try { return serializeStudioBuilding(model, options.data); }
-    catch (error) {
-      if (error instanceof GeometryError) return { refused: error.message };
-      if (error instanceof z.ZodError) return { refused: error.issues[0]?.message ?? "Invalid geometry." };
-      throw error;
+    if (!options.success) return {
+      refused: "Invalid Studio fixture options or source frame."
+    };
+    try {
+      return serializeStudioBuilding(model, options.data);
+    } catch (err) {
+      if (err instanceof GeometryError || err instanceof z.ZodError) return {
+        refused: err.message
+      };
+      throw err;
     }
-  },
+  }
 };

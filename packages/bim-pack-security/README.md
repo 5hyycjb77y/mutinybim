@@ -88,22 +88,28 @@ included. The pack read `security.static_coverage` evaluates supplied static
 geometry. Both entry points return aggregate diagnostics. The fraction
 describes only the supplied samples.
 
-## Studio geometry
+## Authored Studio geometry
 
-`serializeStudioBuilding(model, { sourceY, inferredHeightMm })` returns a JSON
-object in metres. The opt-in model read is `security.studio_building`.
-Set `sourceY` to `north` or `south` to describe the input. North-positive Y
-is reflected exactly once. Output axes are east, south and up. Geometry is
-sorted by id. Openings reference their host walls. Room holes preserve their
-vertex order and an explicitly modeled sill is measured above its host.
+The pure `serializeStudioBuilding(model, { sourceY })` and the scoped
+`security.studio_building` read export one level in metres, with +x east and
++y south. A north-positive source receives one Y reflection. The public schema
+checks the ten authored interchange fields, unique IDs, a simple enclosing
+site, and the level height relationship. The site defaults to a 10 m margin.
+Inferred geometry and heights are identified in provenance.
 
-The local `studioBuildingSchema` describes a single level, straight wall
-segments of constant height, opening positions and flat room outlines. It
-validates dimensions, ids, ring area, host references and height provenance.
-The exporter requires a single level and consistent level references. Supply
-`inferredHeightMm` for heights absent from the model, including room heights.
-Each inferred height carries its basis. Schedules and controller events are
-outside the geometry document.
+Straight coplanar walls are split at junctions. Coincident portions with
+matching dimensions share a segment. Exterior cycles define masses. Bounded
+faces define rooms. An authored room must match one entire face. Nested
+loops, ambiguous faces, conflicting heights, level mismatches and openings
+that overlap or span a junction cause refusal. Optional opening details can
+supply unequal leaf widths or an adjacent swing destination. Unknown swings
+are exported with a null normal and null open tips.
 
-The public base contains no canonical Studio schema or consumer. Compatibility
-has been exercised against this local profile using synthetic JSON round trips.
+Generate the fictional rectangle used for the independent consumer check:
+
+```sh
+node --import tsx packages/bim-pack-security/scripts/emit-studio.mjs
+```
+
+`studioBuildingSchema` is the local contract mirror. External validation is
+recorded separately for the exact bytes tested.
