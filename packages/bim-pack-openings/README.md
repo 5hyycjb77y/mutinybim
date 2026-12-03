@@ -34,7 +34,8 @@ Each check, and what it rests on:
 - `openings.door_rating_unreadable` (warning): the door's rating text doesn't read as a time, or reads as an hour count
   no rating reaches ("90" is read as 90 hours).
 - `openings.rated_door_closing_latching` (error): flags a door that is rated, or sits in a rated wall, when its
-  hardware set records no closing device or no latching.
+  hardware set records no closing device or no latching. On a pair, it also flags a set whose `closingLeaves` is
+  `active_leaf_only`, because the other leaf wouldn't close. A set that doesn't say isn't flagged.
 - `openings.rated_door_hold_open` (error): flags such a door when its hardware set's hold-open is `mechanical`. A
   hold-open recorded as releasing on a fire or smoke signal isn't flagged.
 - `openings.hardware_set_missing` (warning): flags a door that names no hardware set saved in the model, once the
@@ -89,7 +90,8 @@ Open trade questions for slice 2:
 
 1. Should panic hardware fail closing and latching on a rated door? Slice 1 counts it as latching.
 2. A later rule for rated pairs that use flush bolts.
-3. Closers per leaf on pairs (slice 1 reads one closing device per set).
+3. Closers per leaf on pairs: a set can now say whether a pair closes each leaf. Should a rated pair whose set
+   doesn't say be flagged too?
 4. Smoke-barrier doors, which come later.
 5. Clear-width deductions: the exit table can now carry one per row. Who sets the values, and should a hardware
    set's projection supply them instead?

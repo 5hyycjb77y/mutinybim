@@ -61,6 +61,8 @@ const opposite: Readonly<Record<string, string>> = { LH: "RH", RH: "LH", LHR: "R
 const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
   [R.doorRatingMismatch]: (d) => [d.wallHours !== null ? [setValues([d.id], { "arch.fire_rating": "20 min" })] : [setValues([wallOf(d.id)], { "arch.fire_resistance": 1 })]],
   [R.closingLatching]: (d) => [
+    // Batch 9: on a pair with a closer, closing only the active leaf is a single change too.
+    ...(d.pair && d.set!.closingDevice !== "none" ? [[saveSet(setOf(d.id), { ...d.set!, closingLeaves: "active_leaf_only" }, setOf(d.id))]] : []),
     ...(d.set!.closingDevice === "none" ? [] : [[saveSet(setOf(d.id), { ...d.set!, closingDevice: "none" }, setOf(d.id))]]),
     [setValues([d.id], { "arch.fire_rating": "45 min" })],
   ],

@@ -4,7 +4,7 @@
  * readable set is left to hardware_set_missing.
  */
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
-import { doorName, doorOf, resolveSet, type Door } from "../door-facts";
+import { doorName, doorOf, doorOperation, resolveSet, type Door } from "../door-facts";
 import type { HardwareSetEntry } from "../hardware-sets";
 import { PACK_ID, RULE_IDS } from "../ids";
 import { fireResistanceRow, ratingState } from "../ratings";
@@ -58,9 +58,14 @@ const closingLatching: RuleDef = {
     if (!a) return;
     const noCloser = a.entry.closingDevice === "none";
     const noLatch = a.entry.latching === "none";
-    if (!noCloser && !noLatch) return;
-    const has = noCloser && noLatch ? "no closer and no latching" : noCloser ? "no closer" : "no latching";
-    emit(ctx, RULE_IDS.closingLatching, a, `${a.name}: ${a.why} needs a closer and positive latching; hardware set ${a.setId} has ${has}.`);
+    if (noCloser || noLatch) {
+      const has = noCloser && noLatch ? "no closer and no latching" : noCloser ? "no closer" : "no latching";
+      return emit(ctx, RULE_IDS.closingLatching, a, `${a.name}: ${a.why} needs a closer and positive latching; hardware set ${a.setId} has ${has}.`);
+    }
+    // Batch 9: the same claim per leaf. A pair whose set closes only its active leaf leaves the other leaf open.
+    if (a.entry.closingLeaves === "active_leaf_only" && doorOperation(ctx.model.elements, a.door).leaves === "pair") {
+      emit(ctx, RULE_IDS.closingLatching, a, `${a.name}: ${a.why} needs a closer on each leaf; hardware set ${a.setId} closes only the pair's active leaf.`);
+    }
   },
 };
 

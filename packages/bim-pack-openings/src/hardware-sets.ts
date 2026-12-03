@@ -21,6 +21,8 @@ export const EGRESS_SIDES = ["free", "held_when_locked"] as const;
  * fail state belongs only to an electrified lock.
  */
 export const MECHANICAL_LOCKS = ["none", "one_operation", "several_operations", "key_tool_or_knowledge"] as const;
+/** Batch 9: whether a pair's closing device closes each leaf or only the active one (ignored on a single leaf). */
+export const CLOSING_LEAVES = ["each_leaf", "active_leaf_only"] as const;
 
 export const HARDWARE_SET_SCHEMA = z
   .object({
@@ -39,6 +41,8 @@ export const HARDWARE_SET_SCHEMA = z
     egressSide: z.enum(EGRESS_SIDES).optional(),
     // Batch 7: optional; absent means no lock that isn't electrified.
     mechanicalLock: z.enum(MECHANICAL_LOCKS).optional(),
+    // Batch 9: optional; absent means the set doesn't say.
+    closingLeaves: z.enum(CLOSING_LEAVES).optional(),
   })
   .strict()
   .superRefine((s, ctx) => {

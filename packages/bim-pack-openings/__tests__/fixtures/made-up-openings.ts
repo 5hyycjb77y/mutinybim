@@ -12,7 +12,7 @@ import { saveExitTable } from "./exit-table";
 import { saveTable } from "./rating-table";
 
 /** A gate door's set: every slice-1 field written out; the OP-6 and batch 7 lock fields only where a door has one. */
-export type GateSet = Required<Omit<SetFields, "name" | "electrifiedLock" | "egressSide" | "mechanicalLock">> & Pick<SetFields, "electrifiedLock" | "egressSide" | "mechanicalLock">;
+export type GateSet = Required<Omit<SetFields, "name" | "electrifiedLock" | "egressSide" | "mechanicalLock" | "closingLeaves">> & Pick<SetFields, "electrifiedLock" | "egressSide" | "mechanicalLock" | "closingLeaves">;
 
 export interface GateDoor {
   readonly id: string;

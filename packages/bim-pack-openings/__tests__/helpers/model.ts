@@ -65,6 +65,8 @@ export interface SetFields {
   readonly egressSide?: string;
   /** Batch 7: left out of the entry when undefined. */
   readonly mechanicalLock?: string;
+  /** Batch 9: left out of the entry when undefined. */
+  readonly closingLeaves?: string;
 }
 
 export function saveSet(id: string, f: SetFields = {}, replaces?: string): Record<string, unknown> {
@@ -74,6 +76,7 @@ export function saveSet(id: string, f: SetFields = {}, replaces?: string): Recor
       ...(f.electrifiedLock === undefined ? {} : { electrifiedLock: f.electrifiedLock }),
       ...(f.egressSide === undefined ? {} : { egressSide: f.egressSide }),
       ...(f.mechanicalLock === undefined ? {} : { mechanicalLock: f.mechanicalLock }),
+      ...(f.closingLeaves === undefined ? {} : { closingLeaves: f.closingLeaves }),
     },
     ...(replaces ? { replaces } : {}),
   };

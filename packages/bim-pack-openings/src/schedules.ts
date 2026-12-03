@@ -39,7 +39,7 @@ export const DOOR_SCHEDULE: LibraryRow & { readonly item: { readonly id: string;
   },
 };
 
-const FIELDS = ["id", "name", "closingDevice", "latching", "holdOpen", "pairHardware", "handed", "electrifiedLock", "egressSide", "mechanicalLock"] as const;
+const FIELDS = ["id", "name", "closingDevice", "latching", "holdOpen", "pairHardware", "handed", "electrifiedLock", "egressSide", "mechanicalLock", "closingLeaves"] as const;
 
 /** OP-6 and batch 7: a set saved without these fields has no such lock, and the form says so. */
 const ABSENT: Readonly<Partial<Record<(typeof FIELDS)[number], string>>> = { electrifiedLock: "none", mechanicalLock: "none" };
@@ -54,6 +54,7 @@ export const HARDWARE_SET_TEMPLATE: FormTemplate = {
       { heading: "SET", value: "{id}", align: "left" },
       { heading: "NAME", value: "{name}", align: "left" },
       { heading: "CLOSING", value: "{closingDevice}" },
+      { heading: "CLOSING LEAVES", value: "{closingLeaves}" },
       { heading: "LATCHING", value: "{latching}" },
       { heading: "HOLD-OPEN", value: "{holdOpen}" },
       { heading: "PAIR", value: "{pairHardware}" },
