@@ -63,6 +63,8 @@ export interface SetFields {
   /** OP-6: left out of the entry when undefined, as a set saved before OP-6 would be. */
   readonly electrifiedLock?: string;
   readonly egressSide?: string;
+  /** Batch 7: left out of the entry when undefined. */
+  readonly mechanicalLock?: string;
 }
 
 export function saveSet(id: string, f: SetFields = {}, replaces?: string): Record<string, unknown> {
@@ -71,6 +73,7 @@ export function saveSet(id: string, f: SetFields = {}, replaces?: string): Recor
     entry: { type: "openings.hardware_set", id, name: f.name ?? `Set ${id}`, closingDevice: f.closingDevice ?? "closer", latching: f.latching ?? "positive_latch", holdOpen: f.holdOpen ?? "none", pairHardware: f.pairHardware ?? "none", handed: f.handed ?? "non_handed",
       ...(f.electrifiedLock === undefined ? {} : { electrifiedLock: f.electrifiedLock }),
       ...(f.egressSide === undefined ? {} : { egressSide: f.egressSide }),
+      ...(f.mechanicalLock === undefined ? {} : { mechanicalLock: f.mechanicalLock }),
     },
     ...(replaces ? { replaces } : {}),
   };

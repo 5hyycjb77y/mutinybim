@@ -16,6 +16,11 @@ export const HANDED = ["non_handed", "LH", "RH", "LHR", "RHR"] as const;
 export const ELECTRIFIED_LOCKS = ["none", "fail_safe", "fail_secure"] as const;
 /** OP-6: what an electrified lock does on the side people leave from. */
 export const EGRESS_SIDES = ["free", "held_when_locked"] as const;
+/**
+ * Batch 7: a lock that isn't electrified, by how its egress side opens once it's locked. It has no fail state: a
+ * fail state belongs only to an electrified lock.
+ */
+export const MECHANICAL_LOCKS = ["none", "one_operation", "several_operations", "key_tool_or_knowledge"] as const;
 
 export const HARDWARE_SET_SCHEMA = z
   .object({
@@ -32,6 +37,8 @@ export const HARDWARE_SET_SCHEMA = z
     // OP-6: optional, so sets saved before OP-6 still read (absent means not electrified).
     electrifiedLock: z.enum(ELECTRIFIED_LOCKS).optional(),
     egressSide: z.enum(EGRESS_SIDES).optional(),
+    // Batch 7: optional; absent means no lock that isn't electrified.
+    mechanicalLock: z.enum(MECHANICAL_LOCKS).optional(),
   })
   .strict()
   .superRefine((s, ctx) => {

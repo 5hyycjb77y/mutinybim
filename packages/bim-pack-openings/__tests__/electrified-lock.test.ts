@@ -52,12 +52,13 @@ describe("electrified-lock fields on a hardware set", () => {
 });
 
 describe("the hardware-set form", () => {
-  it("shows both fields last, with 'none' for a set saved without them", () => {
+  it("shows both fields after the slice-1 columns, with 'none' for a set saved without them", () => {
     const m = apply(set, base, [saveSet("HW-1"), saveSet("HW-2", { electrifiedLock: "fail_safe", egressSide: "held_when_locked" })]);
     const def: FormScheduleDefinition = { kind: HARDWARE_SET_FORM.kind, template: HARDWARE_SET_FORM.template! };
     const form = withPackSet(set, () => evaluateFormSchedule(m, def));
     expect(form.problem).toBeNull();
-    expect(form.grid.rows.map((r) => r.slice(-2))).toEqual([
+    // Batch 7 added the mechanical-lock column after these two.
+    expect(form.grid.rows.map((r) => r.slice(-3, -1))).toEqual([
       ["none", ""],
       ["fail_safe", "held_when_locked"],
     ]);
