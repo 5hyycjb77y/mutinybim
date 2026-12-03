@@ -82,3 +82,23 @@ occupied boxes in the same frame. The result records whether these boxes were
 included. The pack read `security.static_coverage` evaluates supplied static
 geometry. Both entry points return aggregate diagnostics. The fraction
 describes only the supplied samples.
+
+## Studio geometry
+
+`serializeStudioBuilding(model, { sourceY, inferredHeightMm })` returns a JSON
+object in metres. The opt-in model read is `security.studio_building`.
+Set `sourceY` to `north` or `south` to describe the input. North-positive Y
+is reflected exactly once. Output axes are east, south and up. Geometry is
+sorted by id. Openings reference their host walls. Room holes preserve their
+vertex order and an explicitly modeled sill is measured above its host.
+
+The local `studioBuildingSchema` describes a single level, straight wall
+segments of constant height, opening positions and flat room outlines. It
+validates dimensions, ids, ring area, host references and height provenance.
+The exporter requires a single level and consistent level references. Supply
+`inferredHeightMm` for heights absent from the model, including room heights.
+Each inferred height carries its basis. Schedules and controller events are
+outside the geometry document.
+
+The public base contains no canonical Studio schema or consumer. Compatibility
+has been exercised against this local profile using synthetic JSON round trips.

@@ -1,6 +1,7 @@
 import { CALC_POINT, CATALOG_ENTRY_POINT, FORM_SCHEDULE_POINT, PACK_READ_POINT, contribute, definePack } from "@permitzip/bim-pack/runtime";
 import { arithmeticCalcs } from "./arithmetic";
 import { coverageRead } from "./coverage";
+import { studioRead } from "./studio";
 import { inventoryTypes } from "./inventory";
 import { inventoryForms, schedulesRead } from "./schedules";
 import { exploreStates } from "./explorer";
@@ -12,7 +13,7 @@ export const SECURITY_PACK = definePack(
     contribute(CATALOG_ENTRY_POINT, inventoryTypes),
     contribute(CALC_POINT, arithmeticCalcs),
     contribute(FORM_SCHEDULE_POINT, inventoryForms),
-    contribute(PACK_READ_POINT, [schedulesRead, coverageRead, {
+    contribute(PACK_READ_POINT, [schedulesRead, coverageRead, studioRead, {
       id: "security.abstract_egress",
       label: "Abstract egress fixture checks",
       run: () => exploreStates(abstractEgress),
