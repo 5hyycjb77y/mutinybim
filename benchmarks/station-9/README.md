@@ -49,16 +49,16 @@ Labels: **ran** means the check runs MutinyBIM code on every run. **read** means
 | `bay.doors-in-envelope` | All the bay doors (`bay.doors.count`) reach the bay's exterior wall faces | D1117-A to E | ran, **known gap** |
 | `bay.net-wall-area` | Bay exterior net wall area = gross less the five scheduled door areas (91.04 m²). The gross comes from `answers.json` (`bay.exteriorWallGross`, 189.95 m², the engine's own figure at `43d4e911`), not from the result under test; a result whose gross differs from it is invalid | door schedule sizes | ran, **known gap** |
 | `m7.erv-airflow` | ERV-1 and ERV-2 in the model carry M7.1's outdoor airflow (1,600 and 950 cfm) | M7.1-R0, ERV-1, ERV-2 | ran, values read |
-| `m7.erv-leaving-air` | The psychrometrics ERV op gives M7.1's scheduled leaving-air temperature (±0.5 °C) | M7.1-R0, ERV-1, ERV-2 | design (`TODO`): the effectiveness and temperature cells wait for a read of the sheet's column header |
+| `m7.erv-leaving-air` | The psychrometrics ERV op gives M7.1's scheduled winter leaving-air temperature (12 °C, ±0.5 °C) from its −40 °C outdoor air and 85 % sensible / 70 % latent efficiency | M7.1-R0, ERV-1, ERV-2, winter performance columns | ran, values read |
 | `m7.load-table` | Zone loads and heat-pump capacities against the M7.1 heat-pump schedule | M7.1-R0, HP-1 to HP-13 | design (`TODO`) |
 
 **Checking someone else's result (`--output`).** The file must carry `kinds` (counts), a non-empty `boundaries.spaces`, and an `audit.openingGeometryIssues` array. Every surface category must be one of the engine's nine, and every element id a string. A file that breaks any of these prints `OUTPUT INVALID` and exits 1. Floors are `floor_ground`, `floor_interior` or `floor_exterior`; issue ids must name openings.
 
-**Mutation tests.** `test-mutations.py` runs the runner on copies of its inputs, one change at a time: door rows removed, a repeated mark, a lowered door count, the gross anchor removed, gross and net shifted together, missing sections, a made-up category, a non-string id, a non-opening issue id, the known gap closed (exit 2), a wrong export sha, an unknown tier, a tier with nothing to run, and `--ci` leaking a mark. Each must be caught. The method follows an external hostile review of this folder.
+**Mutation tests.** `test-mutations.py` runs the runner on copies of its inputs, one change at a time: door rows removed, a repeated mark, a lowered door count, the gross anchor removed, gross and net shifted together, missing sections, a made-up category, a non-string id, a non-opening issue id, an ERV leaving-air answer moved off the schedule, the known gap closed (exit 2), a wrong export sha, an unknown tier, a tier with nothing to run, and `--ci` leaking a mark. Each must be caught. The method follows an external hostile review of this folder.
 
 The four `cross.*` checks come from "the gate that passed a fake": two fake result files once passed a counts-only gate, because the counts were in the brief. Checked against the model, they fail on all four (`--output` reproduces that).
 
-The ERV leaving-air check is wired in the runner but switched off until `answers.json` carries the schedule's effectiveness and temperatures. When it runs, its exhaust state (21 °C, 30 % RH) is our input, not the schedule's; it doesn't change the sensible leaving temperature.
+The ERV leaving-air check's exhaust state (21 °C, 30 % RH) is our input, not the schedule's: M7.1 doesn't print one. With it the op gives 11.85 °C against the scheduled 12 °C, so the check tests the op against the schedule under that assumption.
 
 ### Known gaps
 
@@ -99,7 +99,7 @@ It was built from the tender as issued, not as built. Each element's `values` sa
 
 ## Limits
 
-- The answers were read from the sheets by people and agents. The ERV effectiveness and temperature cells are held out until someone reads M7.1's column header.
+- The answers were read from the sheets by people and agents. M7.1's ERV header was read from the sheet's text layer, with columns matched by word position.
 - The plan door marks (D1117-) and the schedule rows (D17-) are two mark series, associated by position.
 
 ## Licence

@@ -107,26 +107,42 @@
     },
     "erv.ERV-1": {
       "value": {
-        "outdoorCfm": 1600
+        "outdoorCfm": 1600,
+        "sensiblePct": 85,
+        "latentPct": 70,
+        "outdoorC": -40,
+        "outdoorF": -40,
+        "leavingC": 12,
+        "leavingF": 54
       },
       "source": {
         "sheet": "M7.1-R0",
-        "mark": "ERV-1"
+        "mark": "ERV-1",
+        "table": "Heat/energy recovery ventilation unit schedule",
+        "columns": "Min. sensible efficiency (%), min. latent efficiency (%), winter performance: entering air temp (F, C), leaving air temp (F, C)"
       },
       "basis": "read",
-      "pending": "Sensible and latent effectiveness, outdoor design temperature and leaving-air temperature: pending a read of M7.1's column header."
+      "readNote": "Header read 3 Dec 2026 from the sheet's text layer, columns matched by word position under each header; the sheet file matches the City's drawing zip in tender-SHA256SUMS.txt."
     },
     "erv.ERV-2": {
       "value": {
-        "outdoorCfm": 950
+        "outdoorCfm": 950,
+        "sensiblePct": 85,
+        "latentPct": 70,
+        "outdoorC": -40,
+        "outdoorF": -40,
+        "leavingC": 12,
+        "leavingF": 54
       },
       "source": {
         "sheet": "M7.1-R0",
-        "mark": "ERV-2"
+        "mark": "ERV-2",
+        "table": "Heat/energy recovery ventilation unit schedule",
+        "columns": "Min. sensible efficiency (%), min. latent efficiency (%), winter performance: entering air temp (F, C), leaving air temp (F, C)"
       },
       "basis": "read",
       "note": "M7.3 prints 900 cfm for the same unit; M7.1's 950 is used.",
-      "pending": "Sensible and latent effectiveness, outdoor design temperature and leaving-air temperature: pending a read of M7.1's column header."
+      "readNote": "Header read 3 Dec 2026 from the sheet's text layer, columns matched by word position under each header; the sheet file matches the City's drawing zip in tender-SHA256SUMS.txt."
     }
   },
   "tolerances": {
@@ -225,13 +241,12 @@
       "id": "m7.erv-leaving-air",
       "tier": "fast",
       "title": "The psychrometrics ERV op reproduces M7.1's scheduled leaving-air temperature for ERV-1 and ERV-2",
-      "basis": "design",
+      "basis": "ran",
       "answers": [
         "erv.ERV-1",
         "erv.ERV-2"
       ],
-      "status": "planned",
-      "note": "Pending a read of M7.1's header: the effectiveness and temperature cells are held out of the answers until their columns are confirmed. The runner already has the ERV op wired; it runs once the answers carry sensiblePct, latentPct, outdoorC and leavingC."
+      "note": "Inputs from M7.1: outdoor -40 C, sensible 85 %, latent 70 %, outdoor airflow. The exhaust state (21 C, 30 % RH) is the runner's design input; the schedule does not print it. With it, a sensible-only estimate gives -40 + 0.85 x 61 = 11.85 C against the scheduled 12 C, so this check tests the op against the schedule under that assumption, not the schedule's own exhaust condition."
     },
     {
       "id": "m7.load-table",

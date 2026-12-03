@@ -120,6 +120,9 @@ with TemporaryDirectory() as tmp:
         b["exteriorWallNetAreaM2"] = base_answers["answers"]["bay.exteriorWallGross"]["value"]["m2"] - door_m2
     case("gap closed in the result", 2, {"bay.doors-in-envelope": "XPASS", "bay.net-wall-area": "XPASS"}, output=out(close_gap))
 
+    case("ERV leaving air moved off the schedule", 1, {"m7.erv-leaving-air": "FAIL"},
+         answers=ans(lambda A: A["erv.ERV-1"]["value"].update(leavingC=20)))
+
     # Section 7: exit codes and CI output.
     case("export digest mismatch", 3, answers={**base_answers, "export": {**base_answers["export"], "sha256": "0" * 64}})
     case("unknown tier", 3, args=["--tier", "fas"])
