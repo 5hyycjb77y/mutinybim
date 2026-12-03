@@ -91,7 +91,11 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
   [R.ratingNotChecked]: (d) => [[setValues([wallOf(d.id)], { "arch.fire_resistance": 3 })], [setValues([wallOf(d.id)], { "arch.fire_rating": "test text" })]],
   [R.exitSwingDirection]: (d) => (d.exit?.egress ? [[setValues([d.id], { "openings.egress_direction": d.exit.egress === "INWARD" ? "OUTWARD" : "INWARD" })]] : "needs an occupant load and an egress direction"),
   [R.exitClearWidth]: (d) => [[setValues([d.id], { "openings.occupant_load": 150 })]],
-  [R.exitNotChecked]: (d) => [d.exit ? [setValues([d.id], { "openings.egress_direction": null })] : [setValues([d.id], { "openings.occupant_load": 60 })]],
+  [R.exitNotChecked]: (d) =>
+    d.exit
+      ? [[setValues([d.id], { "openings.egress_direction": null })]]
+      : // Batch 10 (review): a load of 0 doesn't read, a single change that works even on a door that swings both ways.
+        [[setValues([d.id], { "openings.occupant_load": 60 })], [setValues([d.id], { "openings.occupant_load": 0 })]],
   [R.egressBlocked]: (d) =>
     d.exit ? [[saveSet(setOf(d.id), { ...d.set!, electrifiedLock: "fail_secure", egressSide: "held_when_locked" }, setOf(d.id))]] : "needs an occupant load and a fail-secure lock that holds the egress side",
   [R.egressHeldFailSafe]: (d) =>
@@ -103,7 +107,7 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
 /** The cells no single change can raise alone, each for the reason the verbose log gives. */
 // Unrated doors in unrated walls need two changes for the rated-door rules; doors with no exit values need two
 // for the swing rule; a load of 150 on a door with no egress direction also raises "not checked"; rating D-C5's or
-// D-C6's wall also trips closing (D-C5's set has no closer, D-C6's no latching); D-C6 swings both ways, so a load alone raises nothing.
+// D-C6's wall also trips closing (D-C5's set has no closer, D-C6's no latching); D-C6 swings both ways, so a load of 60 alone raises nothing (a load of 0 does: it doesn't read).
 // OP-6 and batches 7 and 10: a door with no occupant load needs a load and a lock for any egress rule.
 const EXPECTED_NA: readonly string[] = [
   "D-C1 × openings.rated_door_closing_latching",
@@ -138,7 +142,6 @@ const EXPECTED_NA: readonly string[] = [
   "D-C6 × openings.door_rating_mismatch",
   "D-C6 × openings.rated_door_hold_open",
   "D-C6 × openings.exit_swing_direction",
-  "D-C6 × openings.exit_not_checked",
   "D-C6 × openings.egress_blocked",
   "D-C6 × openings.egress_lock_operation",
   "D-C6 × openings.egress_held_fail_safe",
