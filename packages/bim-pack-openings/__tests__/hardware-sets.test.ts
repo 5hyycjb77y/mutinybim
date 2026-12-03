@@ -1,7 +1,7 @@
 /** @jest-environment node */
-import { packFieldRegistry, withPackSet } from "@permitzip/bim-pack";
+import { packFieldRegistry, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { catalogEntryOf, catalogRecords, evaluateFormSchedule, formTemplateSchema, type FormScheduleDefinition } from "@permitzip/bim-kernel";
-import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
+import { buildRowSet, openSchedule, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import { scheduleTemplateItemSchema } from "@permitzip/bim-library";
 import { DOOR_SCHEDULE, HARDWARE_SET_FORM, HARDWARE_SET_KEY, HARDWARE_SET_SCHEMA, OPENINGS_PARAMETER_SET } from "../src";
 import { apply, door, emptyModel, level, openingsSet, refusal, saveSet, setValues, wall } from "./helpers/model";
@@ -74,6 +74,22 @@ describe("door hardware schedule", () => {
     expect(rows.values.get("fire_rating")?.values[i]).toBe("45-minute");
     expect(rows.values.get("handing")?.values[i]).toBe("LH");
     expect(rows.values.get(HARDWARE_SET_KEY)?.values[i]).toBe("HW-1");
+  });
+
+  // Control for the review's schedule-edit finding: opened with the add-on's fields (as the model server opens it),
+  // the hardware-set cell plans a real edit, and saving it clears the missing-set warning. The editor's planner
+  // opening over the built-in registry is the host gap (astra-door-schedules.test.ts).
+  it("plans and saves a hardware-set cell edit when opened with the add-on's fields", () => {
+    const unset = apply(set, base, [setValues(["D-1"], { [HARDWARE_SET_KEY]: null })]);
+    expect(runPackLint(unset, set).map((f) => f.rule)).toContain("openings.hardware_set_missing");
+    const session = withPackSet(set, () => openSchedule(unset, def, { viewId: "t", revision: unset.revision, registry: packFieldRegistry(set) }));
+    const rows = session.rows();
+    const i = rows.elementIds.indexOf("D-1");
+    expect(rows.columns.find((c) => c.id === HARDWARE_SET_KEY)?.writer).toEqual({ scope: "instance" });
+    const plan = withPackSet(set, () => session.planEdit({ rowKey: rows.rowKeys[i]!, columnId: HARDWARE_SET_KEY, value: "HW-1" }));
+    if (!plan.ok) throw new Error(plan.reason);
+    const saved = apply(set, unset, plan.commands);
+    expect(runPackLint(saved, set).map((f) => f.rule)).not.toContain("openings.hardware_set_missing");
   });
 });
 
