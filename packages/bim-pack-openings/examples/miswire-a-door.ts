@@ -94,6 +94,7 @@ export const MISTAKES: readonly Mistake[] = [
   { what: "Nobody says which way people leave", rule: "openings.exit_not_checked", change: [setDoor({ "openings.egress_direction": null })] },
   { what: "A fail-secure electrified lock goes on that holds the side people leave from", rule: "openings.egress_blocked", change: [saveSet({ electrifiedLock: "fail_secure", egressSide: "held_when_locked" })] },
   { what: "A bolt goes on that isn't interconnected with the latch, so getting out takes two operations", rule: "openings.egress_lock_operation", change: [saveSet({ mechanicalLock: "several_operations" })] },
+  { what: "A fail-safe electrified lock goes on that holds the side people leave from (a warning: releases aren't modelled)", rule: "openings.egress_held_fail_safe", change: [saveSet({ electrifiedLock: "fail_safe", egressSide: "held_when_locked" })] },
 ];
 
 export interface Step {
