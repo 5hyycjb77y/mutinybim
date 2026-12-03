@@ -364,6 +364,56 @@ describe("analytical-boundaries (permitzip/mutinybim#304)", () => {
       expect(hosted(result)).toEqual([[left.id, a.id, true, 0.945], [left.id, a.id, true, 0.945]]);
       expect(result.exteriorWallGrossAreaM2).toBe(60);
     });
+
+    it("subdivides both sides of an interzone partition when one outline sits on the wall face", () => {
+      const left = wall("left", 0, 6000);
+      const right = wall("right", 6000, 12000);
+      const a = door(left, 3000);
+      const b = door(right, 3000);
+      const southRoom = makeOutlineSpace("south-room", "102", "Office", level.id,
+        [at(0, -4000), at(12000, -4000), at(12000, -100), at(0, -100)], { ceilingHeightMm: 3000 });
+      const northRoom = room();
+      const model = makeModel([level, northRoom, southRoom, left, right, a, b]);
+      const north = extractSpaceAnalyticalBoundaries(model, northRoom.id)!;
+      const southRes = extractSpaceAnalyticalBoundaries(model, southRoom.id)!;
+      const northShared = north.surfaces.filter((s) => s.adjacency.kind === "surface" && s.adjacency.adjacentSpaceId === southRoom.id);
+      const southShared = southRes.surfaces.filter((s) => s.adjacency.kind === "surface" && s.adjacency.adjacentSpaceId === northRoom.id);
+      expect(northShared.map((s) => [s.sourceElementId, s.grossAreaM2])).toEqual([[left.id, 18], [right.id, 18]]);
+      expect(southShared.map((s) => [s.sourceElementId, s.grossAreaM2])).toEqual([[right.id, 18], [left.id, 18]]);
+      expect(southShared.flatMap((s) => s.subSurfaces.map((sub) => [s.sourceElementId, sub.elementId, sub.withinHostBounds]))).toEqual([
+        [right.id, b.id, true],
+        [left.id, a.id, true],
+      ]);
+      expect(north.watertight).toBe(true);
+      expect(southRes.watertight).toBe(true);
+    });
+
+    it("does not jump to an offset wall pair when a zero-offset interior wall ties the score", () => {
+      const ownWall = wall("own", 0, 5800, -100);
+      const farLeft = wall("far-left", 0, 6000, 0);
+      const farRight = wall("far-right", 6000, 12000, 0);
+      const southRoom = makeOutlineSpace("south-room", "102", "Office", level.id,
+        [at(0, -4000), at(12000, -4000), at(12000, -100), at(0, -100)], { ceilingHeightMm: 3000 });
+      const northRoom = room();
+      const model = makeModel([level, northRoom, southRoom, ownWall, farLeft, farRight]);
+      const southRes = extractSpaceAnalyticalBoundaries(model, southRoom.id)!;
+      const southShared = southRes.surfaces.filter((s) => s.adjacency.kind === "surface" && s.adjacency.adjacentSpaceId === northRoom.id);
+      expect(southShared).toHaveLength(1);
+    });
+
+    it("checks recovered collinear host openings against intermediate profiled-shell stations", () => {
+      const dippedLeft = makeWall("left", level.id, level.name, at(0), at(7000), { bodyProfile: [
+        { atMm: 0, baseMm: 0, topMm: 3000 },
+        { atMm: 6500, baseMm: 0, topMm: 3000 },
+        { atMm: 6700, baseMm: 0, topMm: 1000 },
+        { atMm: 6900, baseMm: 0, topMm: 3000 },
+        { atMm: 7000, baseMm: 0, topMm: 3000 },
+      ] });
+      const right = wall("right", 6000, 12000);
+      const tallDoor = makeOpening("door-right", right, "door", 1200, 1400, 2100);
+      const result = extract(room(), dippedLeft, right, tallDoor);
+      expect(hosted(result)).toEqual([[right.id, tallDoor.id, false, 2.94]]);
+    });
   });
 
   describe("1. Rectangular bounded room: watertightness, outward normals, area conservation & WWR", () => {

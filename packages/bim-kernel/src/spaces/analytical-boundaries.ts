@@ -796,10 +796,12 @@ function matchWallToEdge(
     if (spans) {
       const start = (line.start.x - a.x) * ex + (line.start.y - a.y) * ey;
       const end = (line.end.x - a.x) * ex + (line.end.y - a.y) * ey;
-      const collinear = [line.start, line.end].every((p) =>
-        Math.abs((p.x - a.x) * ey - (p.y - a.y) * ex) <= COLLINEAR_TOL_MM + LEN_EPS_MM);
+      const offStart = (line.start.x - a.x) * ey - (line.start.y - a.y) * ex;
+      const offEnd = (line.end.x - a.x) * ey - (line.end.y - a.y) * ex;
+      const collinear = Math.abs(offStart) <= COLLINEAR_TOL_MM + LEN_EPS_MM &&
+        Math.abs(offEnd) <= COLLINEAR_TOL_MM + LEN_EPS_MM;
       spans.push({ wall: w, lo: Math.max(0, Math.min(start, end)), hi: Math.min(edgeLen, Math.max(start, end)),
-        distance: perpDist, collinear, score });
+        distance: perpDist, offStart, offEnd, collinear, score });
     }
   }
   return best;
@@ -1818,6 +1820,8 @@ interface WallSpan {
   readonly lo: number;
   readonly hi: number;
   readonly distance: number;
+  readonly offStart: number;
+  readonly offEnd: number;
   readonly collinear: boolean;
   readonly score: number;
 }
@@ -1882,9 +1886,30 @@ function subdivideWallRun(
   const matches: WallSpan[] = [];
   if (run.length === 1) matches.push(...(first.wallSpans ?? []).filter((s) => eligibleSet.has(s.wall)));
   else matchWallToEdge(elements, eligible, a, b, matches);
-  const spans = matches.filter((s) => s.collinear);
+  let spans = matches.filter((s) => s.collinear);
   const bestScore = Math.max(...matches.map((s) => s.score));
-  const split = spans.length > 1 && spans.some((s) => s.score >= bestScore - LEN_EPS_MM);
+  let split = spans.length > 1 && spans.some((s) => s.score >= bestScore - LEN_EPS_MM);
+  // On interior partitions, an adjacent room's outline often runs on the wall face rather than its
+  // centreline. When no zero-offset wall already achieved the winning score, subdivide coplanar
+  // walls on the winning parallel offset plane so both sides of a shared partition split
+  // identically and pair 1-to-1 for interzone heat transfer.
+  if (!split && !spans.some((s) => s.score >= bestScore - LEN_EPS_MM) &&
+      matches.length > 1 && run.some(({ edge }) => edge.adjacency.kind === "surface")) {
+    const planeTol = 2 * COLLINEAR_TOL_MM + LEN_EPS_MM;
+    const winners = matches
+      .filter((s) => s.score >= bestScore - LEN_EPS_MM && Math.abs(s.offStart - s.offEnd) <= planeTol)
+      .sort((p, q) => p.distance - q.distance || (q.hi - q.lo) - (p.hi - p.lo) || (p.wall.id < q.wall.id ? -1 : 1));
+    for (const w of winners) {
+      const refOff = (w.offStart + w.offEnd) / 2;
+      const coplanar = matches.filter((s) =>
+        Math.abs(s.offStart - refOff) <= planeTol && Math.abs(s.offEnd - refOff) <= planeTol);
+      if (coplanar.length > 1) {
+        spans = coplanar;
+        split = true;
+        break;
+      }
+    }
+  }
   if (!split && run.every(({ edge }) => !edge.host || eligibleSet.has(edge.host))) return run.map(({ surface }) => surface);
 
   // The geometric scores gate the cut. Ids only break ties in ownership.
@@ -1923,8 +1948,13 @@ function subdivideWallRun(
     const z = wallLevelElevationMm(elements, host, bounds.baseElevationMm);
     const baseAt = (s: number) => profiled ? z + sampleWallProfileMm(profiled, s, bounds.heightMm).baseMm : sample(bottom, along(s))[2];
     const topAt = (s: number) => profiled ? z + sampleWallProfileMm(profiled, s, bounds.heightMm).topMm : sample(top, along(s))[2];
+    const wux = (line.end.x - line.start.x) / wallLen;
+    const wuy = (line.end.y - line.start.y) / wallLen;
+    const checkStations = profiled
+      ? profiled.bodyProfile.map((p) => p.atMm)
+      : shell.map((pt) => (pt.x - line.start.x) * wux + (pt.y - line.start.y) * wuy);
     return extractSubSurfacesForWallEdge(elements, host, "", a, b, run[0]!.surface.normal, baseAt, topAt,
-      profiled?.bodyProfile.map((p) => p.atMm) ?? []).map((sub) => ({ host, sub }));
+      checkStations).map((sub) => ({ host, sub }));
   });
 
   const cuts = [0, ...spans.flatMap((s) => [s.lo, s.hi]).sort((p, q) => p - q), length];
