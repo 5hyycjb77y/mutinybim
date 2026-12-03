@@ -3,6 +3,7 @@ import { buildSecuritySchedules, record } from "./inventory";
 import { roundTripDrop } from "./arithmetic";
 import { screenConductorCandidates, evaluateSupplyMargins } from "./engineering";
 import { checkObservations } from "./safety-observations";
+import { assessModelCoverage, type ModelCoverageResult } from "./model-coverage";
 import { coverageSummary, type CoverageScene } from "./coverage";
 const rules = {
   motor_release: ["Controller model", "Motion requires confirmed release and a healthy modeled state."],
@@ -22,6 +23,7 @@ export interface Assessment {
   status: AssessmentStatus;
   remediationCategory: string;
   reason: string;
+  coverage?: Pick<ModelCoverageResult,"poseCount"|"minimumCoveredFraction"|"minimumNMinusOneFraction">;
 }
 interface Anchored {
   elementId: string;
@@ -31,7 +33,7 @@ interface Anchored {
 function evaluate(model: Pick<ModelState, "elements">) {
   const rows = Object.values(model.elements).filter(e => e.kind === "service_catalog" && e.entry.type.startsWith("security.")).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const results: Anchored[] = [];
-  function add(elementId: string, recordId: string, code: Code, status: AssessmentStatus, reason: string, report = true) {
+  function add(elementId: string, recordId: string, code: Code, status: AssessmentStatus, reason: string, report = true, coverage?: Assessment["coverage"]) {
     results.push({
       elementId,
       report,
@@ -40,7 +42,7 @@ function evaluate(model: Pick<ModelState, "elements">) {
         rule: "security." + code,
         status,
         remediationCategory: rules[code][0],
-        reason
+        ...(coverage && {coverage}), reason
       }
     });
   }
@@ -87,7 +89,17 @@ function evaluate(model: Pick<ModelState, "elements">) {
         check("model_incomplete", "could_not_verify", "Could not verify opening safety because its abstract evidence is missing.");
       }
       const declared = entry.coverage ?? zones.get(entry.zoneId)?.coverage;
-      if (declared) coverage(elementId, entry.id, declared);else add(elementId, entry.id, "aggregate_coverage", "could_not_verify", "Coverage criteria and samples were not supplied.", false);
+      if (entry.modelScene && entry.coverage) {
+        check("aggregate_coverage","could_not_verify","Two conflicting opening coverage descriptions were supplied.");
+      } else if (entry.modelScene) {
+        const result=assessModelCoverage(model,entry.modelScene);
+        const {poseCount,minimumCoveredFraction,minimumNMinusOneFraction}=result;
+        add(elementId,entry.id,"aggregate_coverage",result.status,result.reason,true,{poseCount,minimumCoveredFraction,minimumNMinusOneFraction});
+      } else if (declared) {
+        coverage(elementId, entry.id, declared);
+      } else {
+        add(elementId, entry.id, "aggregate_coverage", "could_not_verify", "Coverage criteria and samples were not supplied.", false);
+      }
     }
     if (entry.type === "security.zone" && entry.coverage && !parsed.some(r => r.entry.type === "security.opening" && r.entry.zoneId === entry.id)) {
       coverage(elementId, entry.id, entry.coverage);
@@ -149,7 +161,7 @@ export const diagnosticRules: readonly RuleDef[] = (Object.entries(rules) as [Co
     title,
     scope: "element",
     kinds: ["service_catalog"],
-    reads: ["service_catalog"],
+    reads: ["service_catalog", "level", "opening", "wall", "component"],
     run(ctx, el) {
       if (el.kind !== "service_catalog" || !el.entry.type.startsWith("security.")) return;
       let rows = byContext.get(ctx);

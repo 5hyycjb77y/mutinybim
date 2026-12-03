@@ -2,6 +2,7 @@ export { assessSecurityModel, type Assessment, type AssessmentStatus } from "./d
 export { SECURITY_PACK } from "./pack";
 export { serializeStudioBuilding, type StudioOptions } from "./studio";
 export { studioBuildingSchema, type StudioBuilding } from "./studio-schema";
+export { assessModelCoverage, type ModelCoverageResult, type ModelCoverageInput, type RigidPoseProvider } from "./model-coverage";
 export { coverageSummary, type CoverageScene, type CoverageSummary, type MovingLeafSweepProvider, type Bounds3M } from "./coverage";
 export { screenConductorCandidates, evaluateSupplyMargins, type ConductorScreenInput, type SupplyMarginInput } from "./engineering";
 export { loadBattery, roundTripDrop, type LoadBatteryInput, type RoundTripInput } from "./arithmetic";

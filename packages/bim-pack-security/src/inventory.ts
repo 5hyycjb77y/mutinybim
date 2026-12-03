@@ -2,6 +2,7 @@ import { z } from "zod";
 import { safetyModel } from "./safety-observations";
 import { dropInput } from "./arithmetic";
 import { screenInput, supplyInput } from "./engineering";
+import { modelSceneSchema } from "./model-coverage";
 import { sceneSchema } from "./coverage";
 import type { CatalogEntryTypeRow, ModelState } from "@permitzip/bim-pack/runtime";
 import { catalogKey, catalogRecords } from "@permitzip/bim-kernel";
@@ -9,7 +10,7 @@ import { catalogKey, catalogRecords } from "@permitzip/bim-kernel";
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/).transform(catalogKey);
 const fields = { id, name: z.string().trim().min(1).max(120) };
 const zone = z.object({ ...fields, type: z.literal("security.zone"), coverage: sceneSchema.optional() });
-const opening = z.object({ ...fields, type: z.literal("security.opening"), zoneId: id, safetyModel: safetyModel.optional(), coverage: sceneSchema.optional() });
+const opening = z.object({ ...fields, type: z.literal("security.opening"), zoneId: id, safetyModel: safetyModel.optional(), coverage: sceneSchema.optional(), modelScene: modelSceneSchema.optional() });
 const supply = z.object({ ...fields, type: z.literal("security.supply"), dropCheck: dropInput.extend({maximum_drop_pct:z.number().nonnegative()}).optional(),
   conductorScreen: screenInput.optional(), supplyCheck: supplyInput.optional() });
 const panel = z.object({ ...fields, type: z.literal("security.panel"), supplyId: id, terminationRegister: z.array(z.strictObject({device:id,point:id})).optional() });

@@ -2,9 +2,9 @@ import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 
 const axes = [0, 1, 2] as const;
-const vector = z.tuple([z.number(), z.number(), z.number()]).readonly();
-type Vec3 = z.output<typeof vector>;
-const bounds = z.strictObject({ min: vector, max: vector })
+export const vector = z.tuple([z.number(), z.number(), z.number()]).readonly();
+export type Vec3 = z.output<typeof vector>;
+export const bounds = z.strictObject({ min: vector, max: vector })
   .refine(b => axes.every(axis => b.min[axis] < b.max[axis]), "An obstruction needs positive volume on every axis.");
 export type Bounds3M = z.output<typeof bounds>;
 const observer = z.strictObject({
@@ -44,7 +44,7 @@ function prepareObserver(input: z.output<typeof observer>) {
 }
 
 /** Closed segment versus a solid axis-aligned box, clipping its parameter to [0, 1]. */
-function intersects(box: Bounds3M, origin: Vec3, delta: Vec3): boolean {
+export function intersects(box: Bounds3M, origin: Vec3, delta: Vec3): boolean {
   let lo = 0;
   let hi = 1;
   for (const axis of axes) {
@@ -62,20 +62,21 @@ function intersects(box: Bounds3M, origin: Vec3, delta: Vec3): boolean {
   return true;
 }
 
-function observes(sensor: ReturnType<typeof prepareObserver>, sample: Vec3, solids: readonly Bounds3M[]): boolean {
+export type OcclusionTest = (origin: Vec3, delta: Vec3) => boolean;
+function observes(sensor: ReturnType<typeof prepareObserver>, sample: Vec3, solids: readonly Bounds3M[], extra: readonly OcclusionTest[]): boolean {
   const delta: Vec3 = [sample[0] - sensor.position[0], sample[1] - sensor.position[1], sample[2] - sensor.position[2]];
   const distance = Math.hypot(...delta);
   if (distance === 0 || distance > sensor.range) return false;
   const [x, y, z] = sensor.aim;
   const cosine = x * (delta[0] / distance) + y * (delta[1] / distance) + z * (delta[2] / distance);
   if (cosine + 4 * Number.EPSILON < sensor.cosHalfAngle) return false;
-  return !solids.some(box => intersects(box, sensor.position, delta));
+  return !solids.some(box => intersects(box, sensor.position, delta)) && !extra.some(blocks => blocks(sensor.position, delta));
 }
 
 /** Each supplied sample has equal weight. Removing one observer loses exactly
  * its exclusively observed samples. Only aggregate diagnostics leave this read.
  */
-export function coverageSummary(input: CoverageScene, sweep?: MovingLeafSweepProvider): CoverageSummary {
+export function measureCoverage(input: CoverageScene, extra: readonly OcclusionTest[], sweep?: MovingLeafSweepProvider) {
   const scene = sceneSchema.parse(input);
   if (new Set(scene.observers.map(s => s.id)).size !== scene.observers.length) throw new TypeError("Observer ids must be unique.");
   const sensors = scene.observers.map(prepareObserver);
@@ -86,7 +87,7 @@ export function coverageSummary(input: CoverageScene, sweep?: MovingLeafSweepPro
     let hits = 0;
     let first = 0;
     for (const [index, sensor] of sensors.entries()) {
-      if (!observes(sensor, sample, solids)) continue;
+      if (!observes(sensor, sample, solids, extra)) continue;
       if (++hits === 2) break;
       first = index;
     }
@@ -96,11 +97,17 @@ export function coverageSummary(input: CoverageScene, sweep?: MovingLeafSweepPro
   const worstLoss = exclusive.reduce((largest, count) => Math.max(largest, count), 0);
   const samples = scene.samplesM.length;
   const coveredFraction = coveredSamples / samples;
-  return {
+  const nMinusOneFraction = (coveredSamples - worstLoss) / samples;
+  const summary: CoverageSummary = {
     samples, observers: sensors.length, obstructionModel: sweep ? "static_and_swept_bounds" : "static",
     coveredSamples, coveredFraction, nominal: coveredFraction >= scene.requiredFraction ? "pass" : "fail",
-    nMinusOne: (coveredSamples - worstLoss) / samples >= scene.requiredFraction ? "pass" : "fail",
+    nMinusOne: nMinusOneFraction >= scene.requiredFraction ? "pass" : "fail",
   };
+  return { summary, nMinusOneFraction };
+}
+
+export function coverageSummary(input: CoverageScene, sweep?: MovingLeafSweepProvider): CoverageSummary {
+  return measureCoverage(input, [], sweep).summary;
 }
 
 export const coverageRead: PackReadDef = {
