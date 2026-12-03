@@ -54,3 +54,16 @@ these references. Their rows update when the host supplies a new model state.
 duplicate ids, missing references, wrong record kinds and conflicting logical
 points. Invalid graphs yield empty tables. The same projection is available as
 `buildSecuritySchedules(records)` for in-memory fixtures.
+
+## Arithmetic
+
+`security.round_trip_drop` uses two equal one-way lengths and their linear
+resistance to compute loop resistance and voltage drop. `security.load_battery`
+adds simultaneous currents, integrates separate standby and active periods,
+applies the supplied reserve factor and subtracts required charge from the
+supplied capacity. Every parameter is explicit. The examples are fictional.
+
+The current calc registry accepts amperes, volts, ohms and percent. Its
+registered output-unit list lacks ampere-hours. Battery charge results are
+available in the typed `detail.demand_ah`, `required_ah` and `margin_ah`
+fields. The calc's unit-bearing summary rows carry the two currents in amperes.

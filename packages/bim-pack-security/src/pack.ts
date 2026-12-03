@@ -1,4 +1,5 @@
-import { CATALOG_ENTRY_POINT, FORM_SCHEDULE_POINT, PACK_READ_POINT, contribute, definePack } from "@permitzip/bim-pack/runtime";
+import { CALC_POINT, CATALOG_ENTRY_POINT, FORM_SCHEDULE_POINT, PACK_READ_POINT, contribute, definePack } from "@permitzip/bim-pack/runtime";
+import { arithmeticCalcs } from "./arithmetic";
 import { inventoryTypes } from "./inventory";
 import { inventoryForms, schedulesRead } from "./schedules";
 import { exploreStates } from "./explorer";
@@ -8,6 +9,7 @@ export const SECURITY_PACK = definePack(
   { id: "security", name: "Security", version: "0.1.0", kernel: "^1.14.0" },
   [
     contribute(CATALOG_ENTRY_POINT, inventoryTypes),
+    contribute(CALC_POINT, arithmeticCalcs),
     contribute(FORM_SCHEDULE_POINT, inventoryForms),
     contribute(PACK_READ_POINT, [schedulesRead, {
       id: "security.abstract_egress",
