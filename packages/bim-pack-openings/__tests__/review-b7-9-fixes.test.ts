@@ -81,9 +81,9 @@ describe("medium (batch 8): the width message shows the shortfall, never \"888 m
     expect(widthMessage(925)).toStrictEqual([]);
   });
 
-  it("in feet and inches the same: rounded to 1/16\" the safe ways, a sub-step shortfall in decimal inches", () => {
+  it("in feet and inches the same: rounded to 1/16\" the safe ways (the deduction up), a sub-step shortfall in decimal inches", () => {
     expect(widthMessage(924.9, withDeduction(), empty)).toStrictEqual([
-      "D: 2'-10 15/16\" clear (3'-0 3/8\" wide, less 0'-1 7/16\"), 0.004\" short of the 2'-11\" that 60 occupants need (Test-only exit table).",
+      "D: 2'-10 15/16\" clear (3'-0 3/8\" wide, less 0'-1 1/2\"), 0.004\" short of the 2'-11\" that 60 occupants need (Test-only exit table).",
     ]);
     expect(widthMessage(800, TEST_EXIT_TABLE, empty)).toStrictEqual(["D: 2'-7 7/16\" wide, 0'-3 1/2\" short of the 2'-11\" that 60 occupants need (Test-only exit table)."]);
   });
@@ -118,5 +118,68 @@ describe("low (batch 9): with 40-character ids, a closing message still says wha
     const hits = closing(fields);
     expect(hits).toHaveLength(1);
     expect(hits[0]!.message.startsWith(`${"D".repeat(40)}: ${observed}${id}); a door in a `)).toBe(true);
+  });
+});
+
+describe("Sol's review (batch 8): the displayed width arithmetic never reads as a pass, and the zero floor says why", () => {
+  const widthMessage = (widthMm: number, table: Record<string, unknown>, base: ModelState = metric, mark?: string) => {
+    const m = apply(set, base, [level, wall("W", 0), saveExitTable(table), door("D", "W", { "openings.occupant_load": 60, "openings.egress_direction": "INWARD" }, widthMm)]);
+    const named = mark === undefined ? m : withElement(m, { ...m.elements["D"]!, mark } as BimElement);
+    return runPackLint(named, set).filter((f) => f.rule === RULE_IDS.exitClearWidth).map((f) => f.message);
+  };
+
+  it("Sol's 12.4 mm deduction: the deduction rounds up, so 900 less 13 is the 887 shown", () => {
+    expect(widthMessage(900, withDeduction([0, 12.4, 0]))).toStrictEqual(["D: 887 mm clear (900 mm wide, less 13 mm), 0.4 mm short of the 888 mm that 60 occupants need (Test-only exit table)."]);
+  });
+
+  it("a deduction equal to the width says so", () => {
+    expect(widthMessage(900, withDeduction([900, 900, 900]))).toStrictEqual([
+      "D: 0 mm clear (the 900 mm deduction equals the 900 mm width), 888 mm short of the 888 mm that 60 occupants need (Test-only exit table).",
+    ]);
+  });
+
+  it("across fractional widths and deductions, shown width less shown deduction ≤ shown clear < shown minimum", () => {
+    let checked = 0;
+    for (const deduction of [0.3, 1.5, 12.4, 37, 37.6, 44.9]) {
+      for (let width = 880; width < 935; width += 0.37) {
+        for (const msg of widthMessage(width, withDeduction([0, deduction, 0]))) {
+          const m = /^D: (\d+) mm clear \((\d+) mm wide, less (\d+) mm\), .* of the (\d+) mm that /.exec(msg);
+          if (!m) throw new Error(`unexpected message: ${msg}`);
+          const [clear, wide, less, min] = m.slice(1).map(Number) as [number, number, number, number];
+          expect([wide - less <= clear, clear < min]).toStrictEqual([true, true]);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+  });
+
+  it("worst case for the cap: a 40-character mark, feet and inches, the floor and a long table name keep the shortfall", () => {
+    const table = { ...withDeduction([950, 950, 950]), name: "Synthetic exit table ".repeat(4).trim() };
+    const [msg] = widthMessage(900, table, empty, "M".repeat(40));
+    expect([msg!.length <= 160, msg!.includes("deduction exceeds the"), msg!.includes("short of the 2'-11\"")]).toStrictEqual([true, true, true]);
+  });
+});
+
+describe("outcome first in every rule (batch 11): operation_mismatch with the longest ids", () => {
+  const id = "S".repeat(40);
+  const message = (operation: string, pairHardware: string) => {
+    const m = apply(set, empty, [
+      level,
+      wall("W", 0),
+      saveSet(id, { pairHardware }),
+      { ...door("D", "W", { "architecture.door_operation": operation, "openings.hardware_set": id }, 1800), mark: "D".repeat(40) },
+    ]);
+    return runPackLint(m, set).filter((f) => f.rule === RULE_IDS.operationMismatch).map((f) => f.message);
+  };
+
+  it("a pair without pair hardware: the observation and the whole set id come first, before the 39-character operation", () => {
+    const [msg] = message("DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT", "none");
+    expect(msg!.startsWith(`${"D".repeat(40)}: no pair hardware (hardware set ${id}) on a pair door (`)).toBe(true);
+  });
+
+  it("pair hardware on a single leaf: the same order; at these lengths only the operation is cut", () => {
+    const [msg] = message("SINGLE_SWING_RIGHT", "vertical_rod_pair");
+    expect([msg!.startsWith(`${"D".repeat(40)}: pair hardware vertical_rod_pair (hardware set ${id}) on a single-leaf door (`), msg!.length]).toStrictEqual([true, 160]);
   });
 });

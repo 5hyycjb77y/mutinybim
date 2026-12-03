@@ -57,12 +57,12 @@ const handingMismatch: RuleDef = {
     const want = s.entry.handed;
     const h = readHanding(elements, door);
     const name = doorName(ctx, door);
-    if (h.s === "error") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: the door's handing can't be read (its handing field failed); hardware set ${s.id} is ${want}.`);
+    if (h.s === "error") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: the door's handing can't be read (its field failed); hardware set ${s.id} is ${want}.`);
     if (h.s === "none") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: no handing on the door; hardware set ${s.id} is ${want}.`);
     const have = h.handing;
     if (have === want) return;
     if (REVERSE[have] === want) return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have)} is the reverse bevel of hardware set ${s.id} (${want}).`);
-    emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have)} doesn't match hardware set ${s.id} (${want}).`);
+    emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have, 24)} doesn't match hardware set ${s.id} (${want}).`);
   },
 };
 
@@ -84,8 +84,10 @@ const operationMismatch: RuleDef = {
     const { op, leaves } = doorOperation(elements, door);
     const pair = s.entry.pairHardware;
     const name = doorName(ctx, door);
-    if (leaves === "pair" && pair === "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: pair door (${op}) but hardware set ${s.id} has no pair hardware.`);
-    else if (leaves === "single" && pair !== "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: single-leaf door (${op ?? "no operation"}) but hardware set ${s.id} has pair hardware (${pair}).`);
+    // Batch 11: what the set lacks or adds first, then the set and the door's operation, so a 40-character mark, set id
+    // and the longest operation name can only cut the operation at the end.
+    if (leaves === "pair" && pair === "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: no pair hardware (hardware set ${s.id}) on a pair door (${op}).`);
+    else if (leaves === "single" && pair !== "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: pair hardware ${pair} (hardware set ${s.id}) on a single-leaf door (${op ?? "no operation"}).`);
   },
 };
 
