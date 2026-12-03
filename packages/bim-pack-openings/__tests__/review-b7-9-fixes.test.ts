@@ -96,3 +96,27 @@ describe("medium (batch 8): the width message shows the shortfall, never \"888 m
     ]);
   });
 });
+
+describe("low (batch 9): with 40-character ids, a closing message still says what the set does", () => {
+  const id = "S".repeat(40);
+  /** Door D marked with 40 Ds, in a 1-1/2-hour wall (the longest made-up rating wording here), with set `id`. */
+  const closing = (fields: Parameters<typeof saveSet>[1], operation = "DOUBLE_DOOR_SINGLE_SWING") => {
+    const m = apply(set, empty, [
+      level,
+      wall("W", 0, { values: { "arch.fire_resistance": 1.5 } }),
+      saveSet(id, fields),
+      { ...door("D", "W", { "architecture.door_operation": operation, "openings.hardware_set": id }), mark: "D".repeat(40) },
+    ]);
+    return runPackLint(m, set).filter((f) => f.rule === RULE_IDS.closingLatching || f.rule === RULE_IDS.holdOpen);
+  };
+
+  it.each([
+    ["the pair's active leaf only", { closingLeaves: "active_leaf_only", pairHardware: "coordinator" }, "only the pair's active leaf closes (hardware set "],
+    ["no closer and no latching", { closingDevice: "none", latching: "none", pairHardware: "coordinator" }, "no closer and no latching (hardware set "],
+    ["a mechanical hold-open", { holdOpen: "mechanical", pairHardware: "coordinator" }, "mechanical hold-open (hardware set "],
+  ] as const)("%s: the observation and the whole set id come before anything the cap can cut", (_what, fields, observed) => {
+    const hits = closing(fields);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.message.startsWith(`${"D".repeat(40)}: ${observed}${id}); a door in a `)).toBe(true);
+  });
+});

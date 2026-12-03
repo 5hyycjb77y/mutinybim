@@ -63,13 +63,13 @@ describe("rated_door_closing_latching on pairs", () => {
   it("flags a rated pair whose set closes only the active leaf", () => {
     const out = onDoor(pairDoor({ leaves: "active_leaf_only" }));
     expect(out.map((f) => [f.rule, f.severity])).toStrictEqual([[R.closingLatching, "error"]]);
-    expect(out[0]!.message).toBe("D-1: rated door needs a closer on each leaf; hardware set HW-1 closes only the pair's active leaf.");
+    expect(out[0]!.message).toBe("D-1: only the pair's active leaf closes (hardware set HW-1); a rated door needs a closer on each leaf.");
   });
 
   it("flags a pair in a rated wall the same way, naming the wall's rating", () => {
     // The unrated door also raises the rating mismatch; this test reads only the closing finding.
     const closing = onDoor(pairDoor({ leaves: "active_leaf_only", rating: null })).filter((f) => f.rule === R.closingLatching);
-    expect(closing.map((f) => f.message)).toStrictEqual(["D-1: door in a 1-hour wall needs a closer on each leaf; hardware set HW-1 closes only the pair's active leaf."]);
+    expect(closing.map((f) => f.message)).toStrictEqual(["D-1: only the pair's active leaf closes (hardware set HW-1); a door in a 1-hour wall needs a closer on each leaf."]);
   });
 
   it.each([["each_leaf"], [undefined]])("a rated pair whose set says %s passes", (leaves) => {
