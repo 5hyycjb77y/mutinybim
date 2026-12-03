@@ -1,5 +1,5 @@
 import { elementsOfKind, float32Ulp, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
-import { aabbOfPoints, growAabb, hullConvex, measureMotionPair, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
+import { aabbOfPoints, aabbOverlap, growAabb, hullConvex, measureMotionPair, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
 import { levelElevation, partPointsInModel } from "../../shapes";
 import { UniformGrid } from "../../spatial/grid";
@@ -259,6 +259,11 @@ function boxInModel(elements: RuleContext["model"]["elements"], part: PartInstan
 
 const reaches = new WeakMap<RuleContext, Map<string, Aabb | null>>();
 
+function sweepReach(ctx: RuleContext, part: PartInstance, swept: ReturnType<typeof partSweep>): Aabb {
+  const held = "refusedAt" in swept ? null : swept.uncertified ? swept.reach : swept.bounds;
+  return held ? growAabb(boxInModel(ctx.model.elements, part, held.min, held.max), clashReachMm(ctx)) : EVERYWHERE;
+}
+
 /** Use certified bounds or the links' possible reach. A travel without either may reach anywhere. */
 function travelReach(ctx: RuleContext, el: BimElement): Aabb | null {
   let byEl = reaches.get(ctx);
@@ -273,15 +278,10 @@ function travelReach(ctx: RuleContext, el: BimElement): Aabb | null {
   for (const position of found?.def.positions ?? []) {
     if (!found || position.role !== "travel" || !position.sweep) continue;
     const swept = partSweep(found.def, found.part.values, position.sweep, "medium");
-    const held = "refusedAt" in swept ? null : !swept.uncertified ? swept.bounds : swept.reach;
-    if (!held) {
-      out = EVERYWHERE;
-      break;
-    }
-    const box = boxInModel(ctx.model.elements, found.part, held.min, held.max);
+    const box = sweepReach(ctx, found.part, swept);
     out = out ? unionAabb(out, box) : box;
+    if (box === EVERYWHERE) break;
   }
-  if (out) out = growAabb(out, clashReachMm(ctx));
   byEl.set(el.id, out);
   return out;
 }
@@ -330,21 +330,31 @@ function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
   const body = ctx.body(el.id);
   const { part, def } = found;
   const why: Untested[] = [];
+  const faults: { why: string; reach: Aabb; volume: number; refused: boolean }[] = [];
   for (const position of def.positions ?? []) {
     if (position.role !== "travel" || !position.sweep) continue;
     const name = position.name.toLowerCase();
-    if (losesMaterialAtMedium(def)) why.push({ why: `${name} can omit material at medium detail, so the omitted material's travel wasn't checked` });
+    let own = losesMaterialAtMedium(def) ? `${name} can omit material at medium detail, so the omitted material's travel wasn't checked` : null;
+    if (own) why.push({ why: own });
     for (const other of ctx.unavailableBodies()) {
       if (!other.elementId || other.elementId === el.id || ctx.joined(el.id, other.elementId)) continue;
       if (ctx.pairsFrom && !ctx.pairsFrom.has(el.id) && !ctx.pairsFrom.has(other.elementId)) continue;
       why.push({ why: `${name} can't be checked against ${otherName(ctx, other)}: ${other.unavailable}`, other });
     }
     // A placed part with no body here has nothing to step: why not is said, never read as a part with nothing in its way.
-    const run = runSweep(ctx, part, def, body, position.id, position.name, position.sweep);
-    if (typeof run === "string") why.push({ why: `${name} can't be checked for clashes: ${run}` });
+    const swept = partSweep(def, part.values, position.sweep, "medium");
+    const run = runSweep(ctx, part, def, body, position.id, position.name, position.sweep, swept);
+    if (typeof run === "string") {
+      own = `${name} can't be checked for clashes: ${run}`;
+      why.push({ why: own });
+    }
     else {
       out.push(run);
-      if (run.uncertified) why.push({ why: `${name} can't be vouched for between its tested states: ${run.uncertified}` });
+      if (run.uncertified) {
+        const reason = `${name} can't be vouched for between its tested states: ${run.uncertified}`;
+        why.push({ why: reason });
+        own ??= reason;
+      }
       for (const { other, failed } of run.tracks) {
         const obstacle = other.elementId ? ctx.model.elements[other.elementId] : undefined;
         const obstaclePart = obstacle && partOf(ctx, obstacle);
@@ -379,16 +389,24 @@ function sweepsOf(ctx: RuleContext, el: BimElement): SweepRun[] {
           selfPair: { position: position.id, bodyIds: t.bodies } });
       }
     }
+    if (own) {
+      const reach = sweepReach(ctx, part, swept);
+      const volume = (reach.max.x - reach.min.x) * (reach.max.y - reach.min.y) * (reach.max.z - reach.min.z);
+      faults.push({ why: own, reach, volume, refused: "refusedAt" in swept });
+    }
   }
   // A check around other elements (ids, or what an edit changed) is never clear of a travel this part couldn't check: each
   // of them with a body in the travel's reach gets its own untested pair, so a filter by element keeps it.
-  const own = why.find((u) => !u.other && !u.refine);
-  const reach = own ? travelReach(ctx, el) : null;
-  if (own && reach) {
+  if (faults.length) {
+    // Stable order breaks ties between equally wide sweeps.
+    faults.sort((a, b) => Number(b.refused) - Number(a.refused) || (a.volume === b.volume ? 0 : b.volume - a.volume));
+    const reach = faults.map((f) => f.reach).reduce(unionAabb);
     const covered = new Set(why.flatMap((u) => u.other ? [u.other.key] : []));
     for (const { other } of obstaclesFor(ctx, el, body ?? null, reach)) {
       if (ctx.pairsFrom && !ctx.pairsFrom.has(el.id) && (!other.elementId || !ctx.pairsFrom.has(other.elementId))) continue;
-      if (!covered.has(other.key)) why.push({ why: `${own.why}, so ${otherName(ctx, other)} isn't shown clear of it`, other, ownFault: true });
+      if (covered.has(other.key)) continue;
+      const own = faults.find((f) => aabbOverlap(f.reach, other.box));
+      if (own) why.push({ why: `${own.why}, so ${otherName(ctx, other)} isn't shown clear of it`, other, ownFault: true });
     }
   }
   if (why.length > 0) {
@@ -431,9 +449,7 @@ function hingeClear(def: PartTypeDefinition, values: PartInstance["values"], sta
 }
 
 /** The sweep's states and what each body passes, or why it can't be tested. */
-function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition, body: BodyRecord | undefined, positionId: string, positionName: string, sweep: Sweep): SweepRun | string {
-  // The sweep and pieces must use the same visibility level.
-  const swept = partSweep(def, part.values, sweep, "medium");
+function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition, body: BodyRecord | undefined, positionId: string, positionName: string, sweep: Sweep, swept: ReturnType<typeof partSweep>): SweepRun | string {
   if ("refusedAt" in swept) return swept.why;
   let rest;
   try {
