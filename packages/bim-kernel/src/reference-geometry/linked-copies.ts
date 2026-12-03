@@ -111,8 +111,8 @@ function shiftMm(el: CoreElement, item: ReferenceItem): number | null {
   return Math.min(Math.max(d(a, start), d(b, end)), Math.max(d(a, end), d(b, start)));
 }
 
-/** The copies whose linked source moved, changed or left its model, west to east. */
-export function linkedCopyReview(elements: Elements, index: LinkedReferenceIndex, units?: UnitSystem): LinkedCopyReview {
+/** The copies whose linked source moved, changed or left its model, west to east. The element-only read defaults to its original metric units. */
+export function linkedCopyReview(elements: Elements, index: LinkedReferenceIndex, units: UnitSystem = "metric"): LinkedCopyReview {
   const rows: LinkedCopyRow[] = [];
   let current = 0;
   let notLoaded = 0;

@@ -104,8 +104,9 @@ describe("d16b copies kept in step with the link (kernel)", () => {
     expect(linkedCopyReview(m.elements, index1)).toEqual({ rows: [], current: 1, notLoaded: 0 });
 
     const index2 = buildLinkedReferenceIndex([{ ...moved, version: "v2" }], linkedReferenceRulesOf([], ["IFCWALLSTANDARDCASE", "IFCWINDOW"]));
-    const imperial = linkedCopyReview(m.elements, index2);
-    const metric = linkedCopyReview(m.elements, index2, "metric");
+    const imperial = linkedCopyReview(m.elements, index2, "imperial");
+    const metric = linkedCopyReview(m.elements, index2);
+    expect(metric).toEqual(linkedCopyReview(m.elements, index2, "metric"));
     expect(imperial.rows[0]?.words).toBe(`The linked wall this wall was copied from moved 1'-7 11/16" in Sample Warehouse (architect).`);
     expect(metric.rows[0]?.words).toBe("The linked wall this wall was copied from moved 500 mm in Sample Warehouse (architect).");
     expect(metric.rows.map(({ words: _words, ...row }) => row)).toEqual(imperial.rows.map(({ words: _words, ...row }) => row));
