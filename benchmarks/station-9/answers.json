@@ -10,7 +10,7 @@
   },
   "export": {
     "file": "model/station9-c44-public.json.gz",
-    "sha256": "fcd8f3dd2027d6974f663756a176a1784d558bbb4ea8434214336f3b8af36acc",
+    "sha256": "52aeeba5097acfb22135ae50e7b125a05cd3912a2061cbd833e7b753f31f9b87",
     "candidate": "44",
     "elements": 6417,
     "kinds": {
@@ -90,7 +90,20 @@
         "mark": "D1117-A to D1117-E; schedule rows D17-A to D17-E; U/S door opening 104 267 on A503-R1 and A401-R0"
       },
       "basis": "read",
-      "note": "Nominal width x height. The plan marks (D1117-) and the schedule rows (D17-) are two mark series; their association is inferred from position, west to east."
+      "note": "Nominal width x height. The plan marks (D1117-) and the schedule rows (D17-) are two mark series; their association is inferred from position, west to east.",
+      "count": 5,
+      "countSource": "Five apparatus bays, one overhead door each: A101-R0 plan and 3/A301-R1 south elevation. The checks require exactly this many rows with distinct marks before they report coverage."
+    },
+    "bay.exteriorWallGross": {
+      "value": {
+        "m2": 189.952672
+      },
+      "basis": "recorded",
+      "source": {
+        "sheet": "none: engine output",
+        "mark": "MutinyBIM analytical boundaries at upstream 43d4e911, apparatus bay exteriorWallGrossAreaM2"
+      },
+      "note": "Not a drawing read. It anchors the net wall area check, so a result can't shift its gross to make net fit. Replace it with a gross read from the elevations when one exists."
     },
     "erv.ERV-1": {
       "value": {

@@ -4,15 +4,18 @@
  * Station 9 benchmark runner. Checks MutinyBIM's outputs against the input model and against printed
  * schedule values (answers.json), and reports per check.
  *
- *   node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts [--tier fast|heavy|all] [--json <out.json>]
+ *   node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts [--tier fast|all] [--json <out.json>] [--ci]
  *   node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --output <envelope.json>
+ *   node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --write-output <envelope.json>
  *
- * --output checks an envelope result someone else produced (the s9-envelope format: kinds, boundaries, audit)
- * against the model, instead of running the engine. That is the gate a made-up result can't pass.
+ * --output checks an envelope result someone else produced (kinds, boundaries.spaces, audit.openingGeometryIssues)
+ * against the model, instead of running the engine. The file must carry all three sections with the engine's
+ * types and surface categories, or the run fails before any check. --write-output saves the engine's own result
+ * in that format. --ci prints check ids, outcomes and totals only (no marks or values).
  *
- * Exit codes: 0 every check passed or failed as recorded; 1 a check failed that should pass;
- * 2 a recorded known gap now passes (close it in answers.json); 3 setup error (export missing, sha mismatch,
- * engine threw).
+ * Exit codes: 0 every check passed or failed as recorded; 1 a check failed that should pass, or an --output file
+ * is malformed; 2 a recorded known gap now passes (close it in answers.json); 3 setup error (export missing, sha
+ * mismatch, unknown tier, no check executed, engine threw).
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -55,6 +58,9 @@ const tol = answersDoc.tolerances;
 const tier = arg("--tier") ?? "fast";
 const outputFile = arg("--output");
 const jsonOut = arg("--json");
+const writeOutput = arg("--write-output");
+const ci = process.argv.includes("--ci");
+if (!["fast", "heavy", "all"].includes(tier)) fail(`unknown --tier "${tier}" (fast, heavy or all)`);
 const t0 = performance.now();
 
 // --- Load and verify the export -------------------------------------------------------------------------------
@@ -66,6 +72,7 @@ const gz = (() => {
   }
 })();
 const sha = createHash("sha256").update(gz).digest("hex");
+if (sha !== answersDoc.export.sha256) fail(`export sha256 ${sha.slice(0, 12)} is not the one answers.json was written for (${String(answersDoc.export.sha256).slice(0, 12)})`);
 const model = JSON.parse(gunzipSync(gz).toString("utf8")) as ModelState;
 const els = Object.values(model.elements) as any[];
 const byId = model.elements as Record<string, any>;
@@ -122,8 +129,46 @@ async function runEngine() {
   };
 }
 
+// --- Evidence the checks rely on: complete before any coverage is reported --------------------------------------
+const doorCount: number = A["bay.doors"].count;
+const doorRows: any[] = A["bay.doors"].value ?? [];
+const doorProblems = [
+  ...(Number.isInteger(doorCount) && doorCount > 0 ? [] : ["answers.json bay.doors has no count"]),
+  ...(doorRows.length === doorCount ? [] : [`${doorRows.length} door rows for ${doorCount} doors`]),
+  ...(new Set(doorRows.map((d) => d.mark)).size === doorRows.length ? [] : ["door marks repeat"]),
+  ...(doorRows.every((d) => Number(d.widthMm) > 0 && Number(d.heightMm) > 0) ? [] : ["a door row has no size"]),
+];
+const grossAnchor: number = A["bay.exteriorWallGross"]?.value?.m2;
+
+// --- An --output file must be a whole result of the engine's shape --------------------------------------------
+const CATEGORIES = new Set(["exterior_wall", "interior_wall", "air_wall", "floor_ground", "floor_interior", "floor_exterior", "roof", "ceiling", "shading"]);
+function outputProblems(env: any): string[] {
+  const p: string[] = [];
+  const isStr = (x: unknown) => typeof x === "string" && x.length > 0;
+  if (!env || typeof env !== "object") return ["not a JSON object"];
+  if (!env.kinds || typeof env.kinds !== "object" || !Object.values(env.kinds).every((n) => Number.isInteger(n))) p.push("kinds missing or not counts");
+  const spaces = env.boundaries?.spaces;
+  if (!Array.isArray(spaces) || spaces.length === 0) p.push("boundaries.spaces missing or empty");
+  if (!Array.isArray(env.audit?.openingGeometryIssues)) p.push("audit.openingGeometryIssues missing");
+  let badSpace = 0, badCat = 0, badSub = 0, badIssue = 0;
+  for (const s of Array.isArray(spaces) ? spaces : []) {
+    if (!isStr(s?.spaceId) || !Array.isArray(s?.surfaces)) { badSpace++; continue; }
+    for (const su of s.surfaces) {
+      if (!CATEGORIES.has(su?.category)) badCat++;
+      for (const x of su?.subSurfaces ?? []) if (!isStr(x?.elementId)) badSub++;
+    }
+  }
+  for (const x of Array.isArray(env.audit?.openingGeometryIssues) ? env.audit.openingGeometryIssues : []) if (!isStr(x?.elementId)) badIssue++;
+  if (badSpace) p.push(`${badSpace} spaces without an id or surfaces`);
+  if (badCat) p.push(`${badCat} surfaces with a category the engine doesn't emit`);
+  if (badSub) p.push(`${badSub} sub-surfaces without an element id`);
+  if (badIssue) p.push(`${badIssue} issues without an element id`);
+  return p;
+}
+
 // --- Checks ----------------------------------------------------------------------------------------------------
-type Verdict = [boolean, string];
+// [ok, detail, invalid]: invalid means the evidence is incomplete, which fails even a check recorded as a known gap.
+type Verdict = [boolean, string] | [boolean, string, true];
 const near = (a: number, b: number, t: number) => Math.abs(a - b) <= t;
 
 function bay(env: any) {
@@ -132,7 +177,7 @@ function bay(env: any) {
 }
 function bayDoorIdsInExterior(env: any): Map<string, string> {
   const doorsByMark = new Map<string, string>(); // element id -> mark
-  for (const d of A["bay.doors"].value) {
+  for (const d of doorRows) {
     const el = els.find((e) => e.kind === "opening" && e.mark === d.mark);
     if (el) doorsByMark.set(el.id, d.mark);
   }
@@ -149,7 +194,7 @@ function makeChecks(env: any, erv: any): Record<string, () => Verdict> {
   return {
     "export.integrity": () => {
       const bad = Object.keys({ ...kinds, ...answersDoc.export.kinds }).filter((k) => kinds[k] !== answersDoc.export.kinds[k]);
-      const okSha = sha === answersDoc.export.sha256;
+      const okSha = sha === answersDoc.export.sha256; // a mismatch already stopped the run (exit 3)
       const okN = els.length === answersDoc.export.elements;
       return [okSha && okN && bad.length === 0,
         `sha ${okSha ? "ok" : "differs"}; ${els.length} elements; ${bad.length} kinds differ`];
@@ -162,7 +207,8 @@ function makeChecks(env: any, erv: any): Record<string, () => Verdict> {
       return [same && kindsDiffer === 0, `${outSpaces.length} boundary records for ${modelSpaces.length} model spaces; ${kindsDiffer} kind counts differ`];
     },
     "cross.floors": () => {
-      const noFloor = spaces.filter((s) => !(s.surfaces ?? []).some((su: any) => String(su.category ?? "").startsWith("floor")));
+      const FLOORS = new Set(["floor_ground", "floor_interior", "floor_exterior"]);
+      const noFloor = spaces.filter((s) => !(s.surfaces ?? []).some((su: any) => FLOORS.has(su.category)));
       return [spaces.length > 0 && noFloor.length === 0, `${noFloor.length} of ${spaces.length} spaces have no floor`];
     },
     "cross.openings": () => {
@@ -172,37 +218,44 @@ function makeChecks(env: any, erv: any): Record<string, () => Verdict> {
     },
     "cross.issues": () => {
       const issues = (env.audit?.openingGeometryIssues ?? []).map((x: any) => x.elementId);
-      const unknown = issues.filter((i: string) => !byId[i]);
-      return [spaces.length > 0 && unknown.length === 0, `${unknown.length} of ${issues.length} issue ids are not in the model`];
+      const unknown = issues.filter((i: string) => byId[i]?.kind !== "opening");
+      return [spaces.length > 0 && unknown.length === 0, `${unknown.length} of ${issues.length} opening issue ids are not openings in the model`];
     },
     "bay.watertight": () => {
       const b = bay(env);
       if (!b) return [false, "bay space not in the result"];
       const cats = new Set<string>((b.surfaces ?? []).map((s: any) => String(s.category)));
-      const floor = [...cats].some((c) => c.startsWith("floor"));
-      const top = cats.has("roof") || [...cats].some((c) => c.startsWith("ceiling"));
+      const floor = ["floor_ground", "floor_interior", "floor_exterior"].some((c) => cats.has(c));
+      const top = cats.has("roof") || cats.has("ceiling");
       const ok = b.watertight === true && Math.abs(b.closureFluxM2 ?? 1) <= tol.closureFluxM2 && floor && top;
       return [ok, `watertight ${b.watertight}, closure ${Number(b.closureFluxM2).toExponential(1)} m2, floor ${floor}, roof ${top}, floor area ${Number(b.floorAreaM2).toFixed(1)} m2`];
     },
     "bay.door-sizes": () => {
+      if (doorProblems.length) return [false, `answers incomplete: ${doorProblems.join("; ")}`, true];
       const bad: string[] = [];
-      for (const d of A["bay.doors"].value) {
-        const el = els.find((e) => e.kind === "opening" && e.mark === d.mark);
-        if (!el || el.width !== d.widthMm || el.height !== d.heightMm) bad.push(d.mark);
+      for (const d of doorRows) {
+        const found = els.filter((e) => e.kind === "opening" && e.mark === d.mark);
+        if (found.length !== 1 || found[0].width !== d.widthMm || found[0].height !== d.heightMm) bad.push(d.mark);
       }
-      return [bad.length === 0, bad.length ? `wrong or missing: ${bad.join(", ")}` : `5 of 5 at ${A["bay.doors"].value[0].widthMm} x ${A["bay.doors"].value[0].heightMm} mm`];
+      const ok = doorCount - bad.length;
+      return [bad.length === 0, bad.length ? `${ok} of ${doorCount}; wrong, missing or repeated: ${bad.join(", ")}` : `${ok} of ${doorCount} distinct marks at their scheduled size`];
     },
     "bay.doors-in-envelope": () => {
+      if (doorProblems.length) return [false, `answers incomplete: ${doorProblems.join("; ")}`, true];
       const f = bayDoorIdsInExterior(env);
-      return [f.size === 5, `${f.size} of 5 bay doors on the bay's exterior wall faces (${[...f.values()].sort().join(", ") || "none"})`];
+      return [f.size === doorCount, `${f.size} of ${doorCount} bay doors on the bay's exterior wall faces (${[...f.values()].sort().join(", ") || "none"})`];
     },
     "bay.net-wall-area": () => {
+      if (doorProblems.length) return [false, `answers incomplete: ${doorProblems.join("; ")}`, true];
+      if (!Number.isFinite(grossAnchor)) return [false, "answers.json has no bay.exteriorWallGross anchor", true];
       const b = bay(env);
       if (!b) return [false, "bay space not in the result"];
-      const doorM2 = A["bay.doors"].value.reduce((s: number, d: any) => s + (d.widthMm * d.heightMm) / 1e6, 0);
-      const want = b.exteriorWallGrossAreaM2 - doorM2;
+      const gross = Number(b.exteriorWallGrossAreaM2);
+      if (!near(gross, grossAnchor, tol.areaM2)) return [false, `gross ${gross.toFixed(2)} m2 is not the anchored ${grossAnchor.toFixed(2)} m2`, true];
+      const doorM2 = doorRows.reduce((s: number, d: any) => s + (d.widthMm * d.heightMm) / 1e6, 0);
+      const want = grossAnchor - doorM2;
       return [near(b.exteriorWallNetAreaM2, want, tol.areaM2),
-        `net ${Number(b.exteriorWallNetAreaM2).toFixed(2)} m2; gross ${Number(b.exteriorWallGrossAreaM2).toFixed(2)} less five doors ${doorM2.toFixed(2)} = ${want.toFixed(2)} m2`];
+        `net ${Number(b.exteriorWallNetAreaM2).toFixed(2)} m2; anchored gross ${grossAnchor.toFixed(2)} less ${doorCount} doors ${doorM2.toFixed(2)} = ${want.toFixed(2)} m2`];
     },
     "m7.erv-airflow": () => {
       const bad = ervParts.filter((p) => Number(p.el?.values?.outdoor_cfm) !== p.ans.outdoorCfm).map((p) => p.mark);
@@ -227,10 +280,20 @@ async function main() {
   let erv: any;
   const tE = performance.now();
   if (outputFile) {
-    env = JSON.parse(readFileSync(outputFile, "utf8"));
+    try {
+      env = JSON.parse(readFileSync(outputFile, "utf8"));
+    } catch (e) {
+      fail(`cannot read --output: ${(e as Error).message}`);
+    }
+    const bad = outputProblems(env);
+    if (bad.length) {
+      console.log(`\nOUTPUT INVALID (${outputFile}): ${bad.join("; ")}\n`);
+      process.exit(1);
+    }
   } else if (wanted.some((c) => c.tier === "fast")) {
     try {
       ({ envelope: env, erv } = await runEngine());
+      if (writeOutput) writeFileSync(writeOutput, JSON.stringify(env) + "\n");
     } catch (e) {
       fail(`engine threw: ${(e as Error).stack ?? e}`);
     }
@@ -245,21 +308,31 @@ async function main() {
     const fn = (impl as any)[c.id];
     if (!fn) { results.push({ id: c.id, outcome: "FAIL", detail: "no implementation for this check id" }); continue; }
     const s = performance.now();
-    let ok: boolean, detail: string;
-    try { [ok, detail] = fn(); } catch (e) { ok = false; detail = `threw: ${(e as Error).message}`; }
-    const outcome: Outcome = c.expected === "fail" ? (ok ? "XPASS" : "XFAIL") : ok ? "PASS" : "FAIL";
+    let ok: boolean, detail: string, invalid = false;
+    try { [ok, detail, invalid = false] = fn(); } catch (e) { ok = false; detail = `threw: ${(e as Error).message}`; invalid = true; }
+    const outcome: Outcome = invalid ? "FAIL" : c.expected === "fail" ? (ok ? "XPASS" : "XFAIL") : ok ? "PASS" : "FAIL";
     if (c.expected === "fail") detail += ` | known gap: ${c.knownGap?.issue ?? "issue not filed yet"}${c.knownGap?.related ? `, see ${c.knownGap.related}` : ""}`;
     results.push({ id: c.id, outcome, detail, ms: Math.round(performance.now() - s) });
   }
 
   const color = process.stdout.isTTY;
   const paint = (o: Outcome) => !color ? o : o === "PASS" || o === "XFAIL" ? `\x1b[32m${o}\x1b[0m` : o === "FAIL" || o === "XPASS" ? `\x1b[31m${o}\x1b[0m` : `\x1b[33m${o}\x1b[0m`;
-  console.log(`\nStation 9 benchmark, tier ${outputFile ? `fast (checking ${outputFile})` : tier}; export ${sha.slice(0, 12)}, ${els.length} elements\n`);
-  for (const r of results) console.log(`  ${paint(r.outcome).padEnd(color ? 14 : 5)} ${r.id.padEnd(24)} ${r.detail}`);
   const count = (o: Outcome) => results.filter((r) => r.outcome === o).length;
+  const executed = results.filter((r) => ["PASS", "FAIL", "XFAIL", "XPASS"].includes(r.outcome)).length;
   const totalMs = Math.round(performance.now() - t0);
-  console.log(`\n  ${count("PASS")} pass, ${count("XFAIL")} known gaps, ${count("FAIL")} fail, ${count("XPASS")} gaps now passing, ${count("SKIP")} skipped, ${count("TODO")} planned; engine ${engineMs} ms, total ${totalMs} ms\n`);
-  if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ export: sha, tier, outputFile: outputFile ?? null, engineMs, totalMs, results }, null, 2));
+  const totals = `${executed} executed: ${count("PASS")} pass, ${count("XFAIL")} known gaps, ${count("FAIL")} fail, ${count("XPASS")} gaps now passing; ${count("SKIP")} skipped, ${count("TODO")} planned`;
+  if (ci) {
+    for (const r of results) console.log(`${r.id} ${r.outcome}`);
+    console.log(totals);
+  } else {
+    console.log(`\nStation 9 benchmark, tier ${outputFile ? `fast (checking ${outputFile})` : tier}; export ${sha.slice(0, 12)}, ${els.length} elements\n`);
+    for (const r of results) console.log(`  ${paint(r.outcome).padEnd(color ? 14 : 5)} ${r.id.padEnd(24)} ${r.detail}`);
+    // The runner's clock starts after Node and its modules have loaded: process start and npm ci are not in "total".
+    console.log(`\n  ${totals}; engine ${engineMs} ms, total ${totalMs} ms (after module load)\n`);
+  }
+  if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ export: sha, tier, outputFile: outputFile ?? null, engineMs, totalMs, executed,
+    results: ci ? results.map(({ id, outcome }) => ({ id, outcome })) : results }, null, 2));
+  if (executed === 0) fail(`no check executed for tier ${tier}${tier === "heavy" ? ": the heavy jobs run from heavy/chain and heavy/energyplus" : ""}`);
   process.exit(count("FAIL") ? 1 : count("XPASS") ? 2 : 0);
 }
 

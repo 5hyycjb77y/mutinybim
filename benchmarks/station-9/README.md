@@ -11,9 +11,14 @@ The benchmark checks MutinyBIM's outputs two ways:
 node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts            # fast tier
 node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --json out.json
 node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --output envelope.json   # check someone else's result
+node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --ci       # ids, outcomes and totals only
+node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --write-output envelope.json   # save the engine's result
+python3 benchmarks/station-9/test-mutations.py                              # the runner's own mutation tests
 ```
 
-The fast tier takes under 2 seconds on a laptop (0.7 s warm), most of it TypeScript start-up.
+The first command takes about 1.3 s wall time on a fanless laptop (ran, 3 runs, 3 Dec 2026), most of it Node and TypeScript start-up. The total the runner prints (about 70 ms) counts only the work after its modules load: it leaves out process start, and `npm ci` (once) is not included in either figure.
+
+The runner prints how many checks executed and stops with exit 3 if none did. `--tier` takes `fast` (default), `heavy` or `all`; any other value is a setup error. `--ci` prints one `id OUTCOME` line per check and the totals, with no marks or values; with `--json` the file then holds ids and outcomes only.
 
 ## Exit codes
 
@@ -22,7 +27,7 @@ The fast tier takes under 2 seconds on a laptop (0.7 s warm), most of it TypeScr
 | 0 | Every check passed, or failed exactly as recorded in `answers.json` |
 | 1 | A check that should pass failed |
 | 2 | A recorded known gap now passes: close it in `answers.json` |
-| 3 | Setup error: export missing, checksum mismatch, or the engine threw |
+| 3 | Setup error: export missing, export sha256 mismatch, unknown `--tier`, no check executed, or the engine threw |
 
 Known gaps are expected failures (`XFAIL`) with a link. They track progress without blocking merges. When a fix lands they turn into `XPASS` and exit 2, so the answer key gets updated in the same PR.
 
@@ -40,12 +45,16 @@ Labels: **ran** means the check runs MutinyBIM code on every run. **read** means
 | `cross.openings` | Every envelope sub-surface points at an opening that exists in the model | the model | ran |
 | `cross.issues` | Every opening-geometry issue points at a real element | the model | ran |
 | `bay.watertight` | The apparatus bay (room 117) closes: watertight, closure flux about 0, floor and roof present | the model | ran |
-| `bay.door-sizes` | The five bay doors carry the scheduled marks and 4,267 × 4,267 mm nominal size | A101-R0, 3/A301-R1, spec 08 06 10 door schedule | ran, values read |
-| `bay.doors-in-envelope` | All five bay doors reach the bay's exterior wall faces | D1117-A to E | ran, **known gap** |
-| `bay.net-wall-area` | Bay exterior net wall area = gross less the five scheduled door areas (91.04 m²) | door schedule sizes | ran, **known gap** |
+| `bay.door-sizes` | The bay doors carry the scheduled marks and 4,267 × 4,267 mm nominal size: exactly one opening per mark, one answer row per door, no repeated mark, and as many rows as `bay.doors.count` (5) | A101-R0, 3/A301-R1, spec 08 06 10 door schedule | ran, values read |
+| `bay.doors-in-envelope` | All the bay doors (`bay.doors.count`) reach the bay's exterior wall faces | D1117-A to E | ran, **known gap** |
+| `bay.net-wall-area` | Bay exterior net wall area = gross less the five scheduled door areas (91.04 m²). The gross comes from `answers.json` (`bay.exteriorWallGross`, 189.95 m², the engine's own figure at `43d4e911`), not from the result under test; a result whose gross differs from it is invalid | door schedule sizes | ran, **known gap** |
 | `m7.erv-airflow` | ERV-1 and ERV-2 in the model carry M7.1's outdoor airflow (1,600 and 950 cfm) | M7.1-R0, ERV-1, ERV-2 | ran, values read |
 | `m7.erv-leaving-air` | The psychrometrics ERV op gives M7.1's scheduled leaving-air temperature (±0.5 °C) | M7.1-R0, ERV-1, ERV-2 | design (`TODO`): the effectiveness and temperature cells wait for a read of the sheet's column header |
 | `m7.load-table` | Zone loads and heat-pump capacities against the M7.1 heat-pump schedule | M7.1-R0, HP-1 to HP-13 | design (`TODO`) |
+
+**Checking someone else's result (`--output`).** The file must carry `kinds` (counts), a non-empty `boundaries.spaces`, and an `audit.openingGeometryIssues` array. Every surface category must be one of the engine's nine, and every element id a string. A file that breaks any of these prints `OUTPUT INVALID` and exits 1. Floors are `floor_ground`, `floor_interior` or `floor_exterior`; issue ids must name openings.
+
+**Mutation tests.** `test-mutations.py` runs the runner on copies of its inputs, one change at a time: door rows removed, a repeated mark, a lowered door count, the gross anchor removed, gross and net shifted together, missing sections, a made-up category, a non-string id, a non-opening issue id, the known gap closed (exit 2), a wrong export sha, an unknown tier, a tier with nothing to run, and `--ci` leaking a mark. Each must be caught. The method follows an external hostile review of this folder.
 
 The four `cross.*` checks come from "the gate that passed a fake": two fake result files once passed a counts-only gate, because the counts were in the brief. Checked against the model, they fail on all four (`--output` reproduces that).
 
@@ -70,6 +79,7 @@ Each heavy job has its own folder, runner and `expected.json`.
 - `answers.json`: the export manifest, the answers with sources, tolerances and the check list.
 - `LICENSE-DATA`: the data licence (CC BY 4.0) and the attribution line.
 - `run.mts`: the runner.
+- `test-mutations.py`: the runner's mutation tests (Python 3 standard library).
 - `tender-SHA256SUMS.txt`: checksums of the 51 tender files as downloaded from the City's page, so you can confirm you hold the same sheets. The sheets themselves are linked, never copied here: <https://legacy.winnipeg.ca/matmgt/FolderContents.asp?FOLDER_NAME=543-2022_B&YEAR=2022>
 
 ## The public export
@@ -81,6 +91,9 @@ The export is the model as built, with these changes:
 - Our Division 08 review notes and door hardware groups are removed. The door schedule's printed fields (mark, size, type, glazing) stay.
 - Plan keynotes are kept. Door-schedule keynotes would be withheld only if their text concerns the security contract's devices or wiring. Candidate 44 carries none of the ones that needed that read.
 - Internal file references are replaced by `[internal ref]`.
+- Web links in free text are replaced by `[external link removed]`, except the tender's own page on `legacy.winnipeg.ca` (5 links, all in furnishing notes, cited vendor and wiki pages).
+
+The public-text scanner also flags 2 phone-number-like strings. Both are numeric cells in a schedule row's values (`values.schedule_row`), not phone numbers, and are left as they are.
 
 It was built from the tender as issued, not as built. Each element's `values` say what was observed, inferred or assumed.
 
@@ -91,8 +104,8 @@ It was built from the tender as issued, not as built. Each element's `values` sa
 
 ## Licence
 
-- **Data:** the model export and `answers.json` are licensed CC BY 4.0. Credit the City of Winnipeg and the design team of record; `LICENSE-DATA` has the attribution line.
-- **Code:** `run.mts` is Apache-2.0, like the rest of the repository.
+- **Data:** the model export, `answers.json` and the checksum files are licensed CC BY 4.0. Credit the City of Winnipeg and the design team of record; `LICENSE-DATA` has the attribution line.
+- **Code:** `run.mts`, `test-mutations.py` and the heavy-tier scripts are Apache-2.0, like the rest of the repository.
 - **Tender documents:** not included and not covered. They are the City's, on its page.
 
 ## For maintainers
