@@ -2,7 +2,7 @@ import type { Frame, LoftSection, Loop, Mat4Tuple, SolidStep, Vec3Tuple } from "
 import type { Dim } from "../part-dim";
 import { effectiveImportedBody } from "./bodies";
 import { applyMat4 as apply, mulMat4 as mul } from "./mat4";
-import { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, float32Ulp, inFrame, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
+import { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, float32Ulp, inFrame, resolveSketchSet, safeNum, vecAdd as add, vecCross as cross, vecDot as dot, vecLen as len, vecScale as scale, vecSub as sub, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import type { DetailLevel, PlaneAxis } from "./schema";
 import type { PartFeature2, PartModel2, PartProfile } from "./schema-2";
 import { expandedEntities, sketchProfile, type Uv } from "./sketch";
@@ -25,12 +25,6 @@ const TOL = 0.5;
 
 export type Bounds = { readonly id: string; readonly min: Vec3Tuple; readonly max: Vec3Tuple };
 
-const add = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const sub = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const scale = (a: Vec3Tuple, k: number): Vec3Tuple => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a: Vec3Tuple, b: Vec3Tuple): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const len = (a: Vec3Tuple): number => Math.hypot(a[0], a[1], a[2]);
 const unit = (a: Vec3Tuple): Vec3Tuple => {
   const l = len(a);
   return l < 1e-12 ? [0, 0, 0] : [a[0] / l, a[1] / l, a[2] / l];

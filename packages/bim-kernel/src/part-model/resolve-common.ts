@@ -12,6 +12,13 @@ import { solveSketch, type PlaneLine, type SketchSolution } from "./sketch";
 
 export const DEFAULT_CIRCULAR_SEGMENTS = 48;
 
+export const vecAdd = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+export const vecSub = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const vecScale = (a: Vec3Tuple, k: number): Vec3Tuple => [a[0] * k, a[1] * k, a[2] * k];
+export const vecDot = (a: Vec3Tuple, b: Vec3Tuple): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const vecCross = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const vecLen = (a: Vec3Tuple): number => Math.hypot(a[0], a[1], a[2]);
+
 export interface ModelIssue {
   readonly field: string;
   readonly message: string;
