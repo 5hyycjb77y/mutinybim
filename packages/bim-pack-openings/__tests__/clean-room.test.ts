@@ -38,13 +38,14 @@ function linesMatching(re: RegExp, files = FILES): string[] {
 describe("clean room: public checks", () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Record<string, unknown>;
 
+  // Review fix: the agreed name and exactly the agreed peers, so a different scope or an extra peer fails.
   it("package.json is an unscoped private package with only kernel, pack and zod peers", () => {
-    expect(String(pkg.name).startsWith(`@${OWNER}/`)).toBe(false);
+    expect(pkg.name).toBe("bim-pack-openings");
     expect(pkg.private).toBe(true);
     expect(pkg.license).toBe("Apache-2.0");
     for (const k of ["repository", "publishConfig", "dependencies", "scripts"]) expect([k, pkg[k]]).toEqual([k, undefined]);
-    const peers = Object.keys((pkg.peerDependencies ?? {}) as Record<string, string>);
-    for (const p of peers) expect(p === "zod" || p.startsWith("@permitzip/bim-")).toBe(true);
+    const peers = Object.keys((pkg.peerDependencies ?? {}) as Record<string, string>).sort();
+    expect(peers).toEqual([`@${OWNER}/bim-kernel`, `@${OWNER}/bim-pack`, "zod"]);
   });
 
   it("src imports only the runtime entry, the kernel, rated routes, zod and its own files", () => {
