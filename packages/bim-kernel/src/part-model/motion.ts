@@ -5,7 +5,7 @@ import { apply, boxCorners } from "./resolve-2";
 import { float32Ulp, type ResolvedBody, type ResolvedJoint } from "./resolve-common";
 
 type Box = TriangleMesh["bounds"];
-type RestBounds = ReadonlyMap<string, readonly Box[]>;
+export type RestBounds = ReadonlyMap<string, readonly Box[]>;
 
 function restBoxes(body: ResolvedBody, represented?: RestBounds) {
   return represented?.get(body.id) ?? body.drawnBounds;
