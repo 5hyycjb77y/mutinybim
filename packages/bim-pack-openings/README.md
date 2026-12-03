@@ -70,6 +70,15 @@ the lock in each of its four states: power on or off, secured or released.
   strictness, kept on purpose as the safer reading. Once release paths are modelled, a door with a release will
   read as "not checked" or clean.
 
+A hardware set can also record a lock that isn't electrified, as `mechanicalLock`: `none`, `one_operation` (one
+operation opens it from the egress side even when it's locked), `several_operations` (for example a bolt and a latch
+that aren't interconnected) or `key_tool_or_knowledge` (the egress side needs a key, a tool or special knowledge).
+Such a lock has no fail state, since a fail state belongs only to an electrified lock, and power doesn't change it.
+
+- `openings.egress_lock_operation` (error): flags an exit door whose lock, once locked, takes more than one operation
+  to exit or needs a key, a tool or special knowledge on the egress side. A door with an electrified lock that also
+  holds the egress side raises `openings.egress_blocked` as well, one claim each.
+
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.
 

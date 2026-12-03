@@ -14,4 +14,4 @@ export { clip, quoted, hoursText, MAX_MESSAGE } from "./text";
 export { EXIT_RULES } from "./rules/exit";
 export { EXIT_PARAMETER_SET, EXIT_TABLE_ROW, EXIT_TABLE_SCHEMA, EGRESS_DIRECTIONS, exitRow, occupantLoad, egressDirection, doorSwing, type ExitTableEntry, type ExitLookup, type LoadState, type EgressState, type SwingState, type EgressDirection } from "./exit";
 export { EGRESS_RULES } from "./rules/egress";
-export { LOCK_STATES, isLocked, blockedStates, whenBlocked, type LockState } from "./egress";
+export { LOCK_STATES, isLocked, blockedStates, whenBlocked, mechanicalBlock, type LockState } from "./egress";

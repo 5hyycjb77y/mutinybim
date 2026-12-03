@@ -39,3 +39,13 @@ export function blockedStates(entry: LockFields): readonly LockState[] {
 export function whenBlocked(states: readonly LockState[]): string {
   return states.some((s) => s.power === "off") ? "while secured or unpowered" : "while powered and secured";
 }
+
+/**
+ * Batch 7: a lock that isn't electrified doesn't respond to power, so it blocks one-motion egress whenever it's
+ * locked, with or without power, unless one operation opens its egress side. The outcome, in words; null when none.
+ */
+export function mechanicalBlock(entry: Pick<HardwareSetEntry, "mechanicalLock">): string | null {
+  if (entry.mechanicalLock === "key_tool_or_knowledge") return "can't be exited without a key, a tool or special knowledge";
+  if (entry.mechanicalLock === "several_operations") return "takes more than one operation to exit";
+  return null;
+}

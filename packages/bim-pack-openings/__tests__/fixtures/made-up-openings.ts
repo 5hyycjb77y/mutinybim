@@ -86,6 +86,21 @@ export const GATE_DOORS: readonly GateDoor[] = [
     exit: { load: 60, egress: "INWARD" },
     fix: [saveSet("HW-F12", { ...STD, electrifiedLock: "fail_secure", egressSide: "free" }, "HW-F12")],
   },
+
+  // Batch 7 exit doors with a lock that isn't electrified: D-C9's opens in one operation; D-F13's needs a key, a tool or special knowledge.
+  { id: "D-C9", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: { ...STD, mechanicalLock: "one_operation" }, expect: null, exit: { load: 60, egress: "INWARD" } },
+  {
+    id: "D-F13",
+    wallHours: null,
+    rating: null,
+    operation: "SINGLE_SWING_LEFT",
+    handing: "LH",
+    pair: false,
+    set: { ...STD, mechanicalLock: "key_tool_or_knowledge" },
+    expect: RULE_IDS.egressLockOperation,
+    exit: { load: 60, egress: "INWARD" },
+    fix: [saveSet("HW-F13", { ...STD, mechanicalLock: "one_operation" }, "HW-F13")],
+  },
 ];
 
 export const wallOf = (doorId: string) => doorId.replace(/^D-/, "W-");

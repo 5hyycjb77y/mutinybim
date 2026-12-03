@@ -5,7 +5,7 @@
  */
 import type { RuleDef } from "@permitzip/bim-pack/runtime";
 import { doorName, doorOf, resolveSet } from "../door-facts";
-import { blockedStates, whenBlocked } from "../egress";
+import { blockedStates, mechanicalBlock, whenBlocked } from "../egress";
 import { occupantLoad } from "../exit";
 import { PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
@@ -39,4 +39,34 @@ const egressBlocked: RuleDef = {
   },
 };
 
-export const EGRESS_RULES: readonly RuleDef[] = [egressBlocked];
+/**
+ * Batch 7: the sibling claim. Once locked, an exit door's lock that isn't electrified needs more than one operation,
+ * or a key, a tool or special knowledge, on the egress side. Power doesn't change it.
+ */
+const egressLockOperation: RuleDef = {
+  id: RULE_IDS.egressLockOperation,
+  version: 1,
+  pack: PACK_ID,
+  severity: "error",
+  title: "Exit door's lock needs more than one operation, or a key, to exit",
+  scope: "element",
+  kinds: ["opening"],
+  reads: ["service_catalog"],
+  run(ctx, el) {
+    const door = doorOf(el);
+    if (!door || occupantLoad(door).s === "unset") return;
+    const set = resolveSet(ctx.model.elements, door);
+    if (set.s !== "ok") return;
+    const outcome = mechanicalBlock(set.entry);
+    if (outcome === null) return;
+    ctx.emit({
+      rule: RULE_IDS.egressLockOperation,
+      severity: "error",
+      elementIds: [door.id],
+      at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
+      message: clip(`${doorName(ctx, door)}: once locked, ${outcome}, with or without power (hardware set ${quoted(set.id, 24)}).`),
+    });
+  },
+};
+
+export const EGRESS_RULES: readonly RuleDef[] = [egressBlocked, egressLockOperation];
