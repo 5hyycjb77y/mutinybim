@@ -1,4 +1,4 @@
-import { elementsOfKind, float32Ulp, IDENTITY_MAT4, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, partConnectorUsesParam, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
+import { elementsOfKind, float32Ulp, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, partConnectorUsesParam, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, hullConvex, measureMotionPair, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
 import { hasPlacedIntakes, levelElevation, partIntakePieces, partPointsInModel } from "../../shapes";
@@ -20,6 +20,7 @@ const MM_PER_IN = 25.4;
 type Sweep = NonNullable<NonNullable<PartTypeDefinition["positions"]>[number]["sweep"]>;
 type RigidMat4 = SweepState["bodies"][number]["transform"];
 
+const IDENTITY_MAT4: RigidMat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const EMPTY_AABB: Aabb = { min: p3(Infinity, Infinity, Infinity), max: p3(-Infinity, -Infinity, -Infinity) };
 const BOX_BOUNDS = new Float64Array(6);
 /** The reach of a travel that can't be taken through or vouched for: anywhere. */

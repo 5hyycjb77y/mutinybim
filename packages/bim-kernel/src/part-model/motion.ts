@@ -2,7 +2,7 @@ import type { TriangleMesh, Vec3Tuple } from "@permitzip/bim-geometry";
 import type { PartSweep } from "./clearance";
 import { partMeshProvider } from "./mesh-provider";
 import { apply, boxCorners } from "./resolve-2";
-import { float32Ulp, vecCross, vecLen, type ResolvedBody, type ResolvedJoint } from "./resolve-common";
+import { float32Ulp, type ResolvedBody, type ResolvedJoint } from "./resolve-common";
 
 type Box = TriangleMesh["bounds"];
 export type RestBounds = ReadonlyMap<string, readonly Box[]>;
@@ -155,7 +155,7 @@ export function foot(p: Vec3Tuple, at: Vec3Tuple, along: Vec3Tuple): Vec3Tuple {
   return [at[0] + t * along[0], at[1] + t * along[1], at[2] + t * along[2]];
 }
 
-const crossLength = (a: Vec3Tuple, b: Vec3Tuple): number => vecLen(vecCross(a, b));
+const crossLength = (a: Vec3Tuple, b: Vec3Tuple): number => Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
 
 /** The distance from a point to a line through `at` along the unit direction `along`: the cross product's length, so a point far along the line loses nothing to cancellation. */
 function fromAxis(p: Vec3Tuple, at: Vec3Tuple, along: Vec3Tuple): number {
