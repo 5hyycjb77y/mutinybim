@@ -25,6 +25,12 @@ function saveAndLint(before: ModelState, raw: unknown) {
   }));
 }
 
+// Both tests are kept red on purpose: a lint engine gap, not an add-on bug. On the pre-edit pass the engine can't
+// tell the kind of a record the edit creates (bim-lint engine.ts:236-246: an id missing from the before-model is
+// "newly created", so its kind is unknown and no `reads` rule re-runs there). Rules that read `service_catalog`
+// are re-run after the save but not before it, so the edit's new and resolved lists are wrong for every add-on that
+// reads catalog records, not only this one. Full checks are right. When the engine passes the created record's
+// kind to the pre-edit pass, these pass and `it.failing` reports it: then make them plain `it`.
 it.failing("RED on ec7950a4: the first saved rating table must resolve the door's previous not-checked finding", () => {
   const before = apply(set, emptyModel("review-first-table"), [
     level, wall("W", 0, wallValues), door("D", "W", { "arch.fire_rating": "45 min" }),
