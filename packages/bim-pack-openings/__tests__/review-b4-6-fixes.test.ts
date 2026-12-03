@@ -219,3 +219,20 @@ describe("medium: a long stored mark never pushes a finding's outcome out of the
     expect(messages.every((x) => x.startsWith(`${forty}: `))).toBe(true);
   });
 });
+
+describe("objection: a row applies from its stated occupant count, not a hair before", () => {
+  const exitOn = (load: number) => {
+    const m = apply(set, base, [setValues(["D"], { [OCCUPANT_LOAD_KEY]: load })]);
+    return onD(m).filter((f) => f.rule.startsWith("openings.exit_")).map((f) => f.rule).sort();
+  };
+
+  it("a load just under a row's count uses the row below", () => {
+    expect(exitOn(34.9999995)).toStrictEqual([]);
+    expect(exitOn(35)).toStrictEqual([R.exitClearWidth, R.exitSwingDirection].sort());
+  });
+
+  it("a load just under the first row's count has no row", () => {
+    expect(exitOn(0.9999995)).toStrictEqual([R.exitNotChecked]);
+    expect(exitOn(1)).toStrictEqual([]);
+  });
+});
