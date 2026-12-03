@@ -12,7 +12,9 @@ import {
   partLabelOf,
   partToWorld,
   placedIntakePrimitives,
+  resolveDim,
   resolveGeometry,
+  resolvePartModel,
   resolvedImportedBody,
   runLabel,
   sizeHeight,
@@ -288,6 +290,41 @@ function primsBox(el: PartInstance, prims: readonly ResolvedPrimitive[], z: numb
   const pieces = partPieces(el, prims, z);
   if (pieces.length === 0) return null;
   return aabbOfPoints(pieces.flatMap((p) => p.points));
+}
+
+/** Fine-only joins can have drawing bounds at medium detail even when no medium solid was built.
+ * Compare against the bounds of actual join steps, including pattern copies and all posed bodies. */
+function unavailableFineJoin(type: PartTypeElement, part: PartInstance, z: number, role: BodyRole, box: Aabb | null): ElementShape | null {
+  const def = type.definition;
+  const model = def.model;
+  if (!model) return null;
+  const omitted = model.features.filter((f) => "operation" in f && f.operation === "join" && f.visibility?.includes("fine") && !f.visibility.includes("medium"));
+  if (!omitted.length) return null;
+  const read = (d: Parameters<typeof resolveDim>[2]) => resolveDim(def, part.values, d);
+  const medium = resolvePartModel(model, read, { detail: "medium" });
+  const fine = resolvePartModel(model, read, { detail: "fine" });
+  const programs = medium.bodies?.map((b) => b.program) ?? [medium.program];
+  const material = new Set(programs.flatMap((program) => program.steps.filter((s) => s.operation === "join").map((s) => s.id)));
+  const visible = aabbOfPoints(medium.featureBounds.filter((b) => material.has(b.id)).flatMap((b) => [p3(...b.min), p3(...b.max)]));
+  const missing = omitted.find((f) => f.kind === "imported" && !resolvedImportedBody(f.body, "fine"));
+  const outside = omitted.find((f) => fine.featureBounds.some((b) => (b.id === f.id || b.id.startsWith(f.id + "~")) &&
+    (b.min[0] < visible.min.x || b.min[1] < visible.min.y || b.min[2] < visible.min.z ||
+     b.max[0] > visible.max.x || b.max[1] > visible.max.y || b.max[2] > visible.max.z)));
+  if (!missing && !outside) return null;
+
+  // Include every known fine bound, even if another omitted import has no mesh.
+  const prims: ResolvedPrimitive[] = fine.featureBounds.map(({min, max}) => ({
+    kind: "box", center: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
+    size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+  }));
+  const fineBox = primsBox(part, mountedGeometry(prims, part.mount), z);
+  const anchor = p3(part.position.x, part.position.y, z);
+  let reach = box ?? fineBox ?? { min: anchor, max: anchor };
+  if (fineBox && box) reach = unionAabb(reach, fineBox);
+  if (missing) reach = unionAabb(reach, { min: anchor, max: anchor });
+  const unavailable = missing ? `"${missing.name}" is fine-detail only and its body file isn't loaded here`
+    : `"${outside!.name}" is fine-detail only and reaches outside medium bounds`;
+  return { role, box: reach, unavailable, pieces: () => [] };
 }
 
 function tiltedZAt(z: number, tilt: { readonly at: { readonly x: number; readonly y: number }; readonly rise: { readonly x: number; readonly y: number } } | undefined, q: { readonly x: number; readonly y: number }): number {
@@ -580,11 +617,13 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const box = partBox && intakeBox ? unionAabb(partBox, intakeBox) : partBox ?? intakeBox;
       const category = type.definition.category;
       const role: BodyRole = category === "mechanical_equipment" || category === "electrical_equipment" || category === "plumbing_fixture" ? "equipment" : "mep";
-      const missing = type.definition.model?.features.find((f) => f.kind === "imported" && !resolvedImportedBody(f.body, "medium"));
+      const missing = type.definition.model?.features.find((f) => f.kind === "imported" && (!f.visibility || f.visibility.includes("medium")) && !resolvedImportedBody(f.body, "medium"));
       if (missing?.kind === "imported") {
         const anchor = p3(el.position.x, el.position.y, z);
         return { role, box: box ?? { min: anchor, max: anchor }, unavailable: `"${missing.name}": its body file isn't loaded here`, pieces: () => [] };
       }
+      const omitted = unavailableFineJoin(type, el, z, role, box);
+      if (omitted) return omitted;
       if (!box) return null;
       if (modeled) return { role, box, pieces: () => modeledPartPieces(type, el, z, intakeGeometry?.pieces() ?? []) };
       return { role, box, pieces: () => [...partPieces(el, resolved.prims, z, el.mount), ...(intakeGeometry?.pieces() ?? [])] };
