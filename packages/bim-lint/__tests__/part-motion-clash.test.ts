@@ -225,6 +225,28 @@ describe("part-motion-clash", () => {
     expect(untested?.message).toMatch(/snap travel can't be checked for clashes: .*turns 180° in one step/);
   });
 
+  it.each([0, 5000])("reports the widest failed sweep for an obstacle %i mm from the part", (offset) => {
+    const def = exampleFoldingLeaves();
+    if (!def.model || !isPartModel3(def.model)) throw new Error("schema 3");
+    const visibleAtFine: PartTypeDefinition = { ...def,
+      model: { ...def.model, features: def.model.features.map((f) => f.id === "track_rail" && f.kind === "extrude" ? { ...f, visibility: ["fine"] as const } : f) },
+    };
+    const m = withLeaves(0, null, visibleAtFine);
+    const type = m.head.elements["folding-leaves"];
+    if (type?.kind !== "part_type") throw new Error("no type");
+    m.put({ ...type, definition: { ...type.definition, positions: [
+      ...(def.positions ?? []).map((p) => p.sweep ? { ...p, name: "Normal open" } : p),
+      { id: "maintenance", name: "Maintenance fold", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 1, steps: 1 } },
+    ] } });
+    const offsetFt = offset / FT;
+    const obstacleIds = m.duct("far", SUPPLY, [[20 + offsetFt, 20], [22 + offsetFt, 20]], 3, small, "lvl-1");
+    const findings = engineFor(m.head).check({ ids: obstacleIds, config: config({ ruleset: "coordination" }) });
+    const pair = of(findings, "clash-motion-untested").filter((f) => f.elementIds.includes("leaves-1") && f.elementIds.some((id) => obstacleIds.includes(id)));
+    expect(pair).toHaveLength(1);
+    expect(pair[0]?.message).toMatch(/maintenance fold can't be checked for clashes: .*turns 180° in one step/i);
+    expect(pair[0]?.message).not.toMatch(/normal open can omit material at medium detail/i);
+  });
+
   it("a travel whose bound can't be shown is checked at its states and said, never certified between them", () => {
     // The pivot turns back (360 q (1 - q)): the states are tested, the stretch between them isn't vouched for.
     const def = exampleFoldingLeaves();
