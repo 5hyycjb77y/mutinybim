@@ -3,7 +3,7 @@
  * against egress when the exit table says it must swing with it; the door is narrower than the table's clear
  * width; or the check couldn't run, and why.
  */
-import { lengthText, unitSystemOf } from "@permitzip/bim-kernel";
+import { fineLengthText, lengthText, unitSystemOf, type LengthRounding } from "@permitzip/bim-kernel";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import { doorName, doorOf, type Door } from "../door-facts";
 import { doorSwing, egressDirection, exitRow, occupantLoad, type ExitLookup } from "../exit";
@@ -15,6 +15,16 @@ type Severity = RuleDef["severity"];
 
 function emit(ctx: RuleContext, rule: string, severity: Severity, el: Door, message: string): void {
   ctx.emit({ rule, severity, elementIds: [el.id], at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+}
+
+/**
+ * How far short of the minimum, as "N short of": rounded up (widening by what it says is enough) when it's at least
+ * the display step, given finely when it's less, and "just short of" when even the fine text shows nothing.
+ */
+function shortBy(mm: number, units: ReturnType<typeof unitSystemOf>): string {
+  if (lengthText(mm, units, { round: "down" }) !== lengthText(0, units)) return `${lengthText(mm, units, { round: "up" })} short of`;
+  const fine = fineLengthText(mm, units);
+  return fine === fineLengthText(0, units) ? "just short of" : `${fine} short of`;
 }
 
 interface ExitFacts {
@@ -71,10 +81,12 @@ const exitClearWidth: RuleDef = {
     // Batch 8: the clear width is the nominal width less the table row's deduction (0 without the column).
     const clear = Math.max(0, f.door.width - f.row.deductionMm);
     if (clear + 1e-6 >= f.row.minWidthMm) return;
+    // Batch 11: the widths the door has round down and the width it needs rounds up, so a near miss never reads
+    // "888 mm clear, under the 888 mm"; the shortfall says by how much (finely when it's under the display step).
     const units = unitSystemOf(ctx.model);
-    const len = (mm: number) => lengthText(mm, units);
-    const what = f.row.deductionMm > 0 ? `${len(clear)} clear (${len(f.door.width)} wide, less ${len(f.row.deductionMm)})` : `${len(f.door.width)} wide`;
-    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${what}, under the ${len(f.row.minWidthMm)} that ${f.occupants} occupants need (${tableName(f.row.name)}).`);
+    const len = (mm: number, round: LengthRounding = "nearest") => lengthText(mm, units, { round });
+    const what = f.row.deductionMm > 0 ? `${len(clear, "down")} clear (${len(f.door.width, "down")} wide, less ${len(f.row.deductionMm)})` : `${len(f.door.width, "down")} wide`;
+    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${what}, ${shortBy(f.row.minWidthMm - clear, units)} the ${len(f.row.minWidthMm, "up")} that ${f.occupants} occupants need (${tableName(f.row.name)}).`);
   },
 };
 

@@ -2,14 +2,14 @@
 // Batch 11: the builder's own tests for the fixes to the batch 7–9 verify pass (REVIEW-OPENINGS-B7-9.md). The
 // reviewer's own red cases are in astra-batches-7-9.test.ts. All values are made up and match no code.
 import { runPackLint, withPackSet } from "@permitzip/bim-pack";
-import { evaluateFormSchedule, type BimElement } from "@permitzip/bim-kernel";
-import { HARDWARE_SET_FORM, exitRow } from "../src";
-import { saveExitTable, withDeduction } from "./fixtures/exit-table";
+import { evaluateFormSchedule, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { HARDWARE_SET_FORM, RULE_IDS, exitRow } from "../src";
+import { TEST_EXIT_TABLE, saveExitTable, withDeduction } from "./fixtures/exit-table";
 import { apply, door, emptyModel, level, openingsSet, saveSet, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const empty = emptyModel("openings-review-b7-9");
-const metric = { ...empty, settings: { ...empty.settings, unitSystem: "metric" as const } };
+const metric: ModelState = { ...empty, settings: { ...empty.settings, unitSystem: "metric" } };
 
 describe("medium (batches 7 and 9): the form never shows an unreadable stored value as a valid choice", () => {
   const heads = HARDWARE_SET_FORM.template!.body.columns.map((c) => c.heading);
@@ -54,5 +54,45 @@ describe("medium (batch 8): the exit row doesn't depend on the order of the rows
   it("every order gives the same findings", () => {
     const results = permutations(rows).map((p) => runPackLint(model(p), set).filter((f) => f.rule.startsWith("openings.exit_")).map((f) => f.rule));
     expect(new Set(results.map((r) => r.join(","))).size).toBe(1);
+  });
+});
+
+describe("medium (batch 8): the width message shows the shortfall, never \"888 mm clear, under the 888 mm\"", () => {
+  const widthMessage = (widthMm: number, table: Record<string, unknown> = withDeduction(), base = metric) =>
+    runPackLint(apply(set, base, [level, wall("W", 0), saveExitTable(table), door("D", "W", { "openings.occupant_load": 60, "openings.egress_direction": "INWARD" }, widthMm)]), set)
+      .filter((f) => f.rule === RULE_IDS.exitClearWidth)
+      .map((f) => f.message);
+
+  it("a measured width rounds down, the minimum rounds up, and the shortfall is given finely", () => {
+    expect(widthMessage(924.9)).toStrictEqual(["D: 887 mm clear (924 mm wide, less 37 mm), 0.1 mm short of the 888 mm that 60 occupants need (Test-only exit table)."]);
+  });
+
+  it("a shortfall too small to show reads as just short", () => {
+    expect(widthMessage(924.97)).toStrictEqual(["D: 887 mm clear (924 mm wide, less 37 mm), just short of the 888 mm that 60 occupants need (Test-only exit table)."]);
+  });
+
+  it("without a deduction column, the nominal width and the shortfall", () => {
+    expect(widthMessage(800, TEST_EXIT_TABLE)).toStrictEqual([
+      "D: 800 mm wide, 88 mm short of the 888 mm that 60 occupants need (Test-only exit table).",
+    ]);
+  });
+
+  it("at exactly the minimum, no finding", () => {
+    expect(widthMessage(925)).toStrictEqual([]);
+  });
+
+  it("in feet and inches the same: rounded to 1/16\" the safe ways, a sub-step shortfall in decimal inches", () => {
+    expect(widthMessage(924.9, withDeduction(), empty)).toStrictEqual([
+      "D: 2'-10 15/16\" clear (3'-0 3/8\" wide, less 0'-1 7/16\"), 0.004\" short of the 2'-11\" that 60 occupants need (Test-only exit table).",
+    ]);
+    expect(widthMessage(800, TEST_EXIT_TABLE, empty)).toStrictEqual(["D: 2'-7 7/16\" wide, 0'-3 1/2\" short of the 2'-11\" that 60 occupants need (Test-only exit table)."]);
+  });
+
+  it("with a 40-character mark the shortfall still shows whole before the message cap", () => {
+    const m = apply(set, metric, [level, wall("W", 0), saveExitTable(withDeduction()), door("D", "W", { "openings.occupant_load": 60, "openings.egress_direction": "INWARD" }, 924.9)]);
+    const named = withElement(m, { ...m.elements["D"]!, mark: "M".repeat(40) } as BimElement);
+    expect(runPackLint(named, set).filter((f) => f.rule === RULE_IDS.exitClearWidth).map((f) => f.message)).toStrictEqual([
+      `${"M".repeat(40)}: 887 mm clear (924 mm wide, less 37 mm), 0.1 mm short of the 888 mm that 60 occupants need (Test-only exit table).`,
+    ]);
   });
 });

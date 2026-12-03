@@ -58,12 +58,12 @@ describe("the exit table's clear-width deduction", () => {
 
   it("names the clear width, the nominal width and the deduction, outcome first", () => {
     const msg = found(exitDoor(900))[0]!.message;
-    expect(msg).toMatch(/^D-1: \S.* clear \(\S.* wide, less \S.*\), under the \S.* that 60 occupants need \(Test-only exit table\)\.$/);
+    expect(msg).toMatch(/^D-1: \S.* clear \(\S.* wide, less \S.*\), \S.* short of the \S.* that 60 occupants need \(Test-only exit table\)\.$/);
     expect(msg).not.toMatch(/\d mm\b/);
   });
 
   it("with no deduction, the message is the one it always was", () => {
-    expect(found(exitDoor(800, TEST_EXIT_TABLE))[0]!.message).toMatch(/^D-1: \S.* wide, under the \S.* that 60 occupants need \(Test-only exit table\)\.$/);
+    expect(found(exitDoor(800, TEST_EXIT_TABLE))[0]!.message).toMatch(/^D-1: \S.* wide, \S.* short of the \S.* that 60 occupants need \(Test-only exit table\)\.$/);
   });
 
   it("a deduction at least as wide as the door leaves no clear width, and the door is flagged", () => {
@@ -80,7 +80,7 @@ describe("the exit table's clear-width deduction", () => {
   it("a long table name leaves the outcome visible", () => {
     const msg = found(exitDoor(900, { ...withDeduction(), name: "Synthetic exit table ".repeat(8).trim() }))[0]!.message;
     expect(msg.length).toBeLessThanOrEqual(160);
-    expect(msg).toMatch(/^D-1: \S.* clear \(\S.* wide, less \S.*\), under the /);
+    expect(msg).toMatch(/^D-1: \S.* clear \(\S.* wide, less \S.*\), \S.* short of the /);
   });
 });
 

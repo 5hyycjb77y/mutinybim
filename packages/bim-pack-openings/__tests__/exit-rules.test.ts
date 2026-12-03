@@ -94,7 +94,7 @@ describe("exit_clear_width", () => {
   it("a door narrower than the row needs fails, in the model's units", () => {
     const out = exitFindings(exitDoor({ load: 60, widthMm: 800 }));
     expect(out.map((f) => [f.rule, f.severity])).toEqual([[R.exitClearWidth, "error"]]);
-    expect(out[0]!.message).toMatch(/^D-1: \S.* wide, under the \S.* that 60 occupants need \(Test-only exit table\)\.$/);
+    expect(out[0]!.message).toMatch(/^D-1: \S.* wide, \S.* short of the \S.* that 60 occupants need \(Test-only exit table\)\.$/);
     expect(out[0]!.message).not.toMatch(/\d mm\b/);
   });
 
