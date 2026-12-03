@@ -160,8 +160,23 @@ export function buildPlan(sources: Segment[]) {
   const around = nodes.map((): number[] => []);
   const start = (h: number) => endpoints[h >> 1]![h % 2]!;
   for (let h = 0; h < edges.length * 2; h++) around[start(h)]!.push(h);
+  // Peel dangling branches before walking cycles. A retained stub must lie in
+  // exactly one bounded face; an open exterior boundary cannot form a mass.
+  const degree = around.map(fan => fan.length);
+  const tips = degree.flatMap((d,i) => d === 1 ? [i] : []);
+  const stubs = new Set<number>();
+  for (let i=0;i<tips.length;i++) {
+    const v = tips[i]!;
+    for (const h of around[v]!) {
+      if (stubs.has(h >> 1)) continue;
+      stubs.add(h >> 1);
+      const next = start(h ^ 1);
+      degree[next] = degree[next]! - 1;
+      if (degree[next] === 1) tips.push(next);
+    }
+  }
+  for (let i=0;i<around.length;i++) around[i] = around[i]!.filter(h => !stubs.has(h >> 1));
   for (const [i, fan] of around.entries()) {
-    if (fan.length < 2) throw new GeometryError("Dangling wall endpoint outside a closed face.");
     const angle = (h: number) => {
       const v = minus(nodes[start(h ^ 1)]!, nodes[i]!);
       return Math.atan2(v[1], v[0]);
@@ -173,7 +188,7 @@ export function buildPlan(sources: Segment[]) {
     masses: Point[][] = [];
   // In cyclic angular order the predecessor of the twin keeps the face on the left.
   for (let first = 0; first < edges.length * 2; first++) {
-    if (seen.has(first)) continue;
+    if (seen.has(first) || stubs.has(first >> 1)) continue;
     const cycle: number[] = [];
     let h = first;
     while (!seen.has(h)) {
@@ -190,6 +205,14 @@ export function buildPlan(sources: Segment[]) {
     }
     const face = faces.push(canonical(ring)) - 1;
     for (const k of cycle) edges[k >> 1]![k % 2 === 0 ? "left" : "right"] = face;
+  }
+  if (!masses.length || !faces.length) throw new GeometryError("Wall geometry must have a closed exterior boundary.");
+  for (const i of stubs) {
+    const e=edges[i]!, mid=move(e.a,minus(e.b,e.a),0.5);
+    const hits=faces.flatMap((face,j)=>inside(mid,face) ? [j] : []);
+    if (hits.length !== 1) throw new GeometryError("Dangling wall does not lie inside a unique bounded face.");
+    e.left=hits[0]!;
+    e.right=hits[0]!;
   }
   const degrees = nodes.map(() => 0);
   for (const [i, e] of edges.entries()) {

@@ -17,7 +17,7 @@ test("emits exactly the authored envelope and one metric frame transformation", 
     name: "Fixture level",
     elevation: 0,
     wallHeight: 3,
-    slabHeight: 3
+    slabHeight: 3.6
   }]);
   expect(doc.provenance).toMatchObject({
     reading: null,

@@ -32,19 +32,19 @@ const opening = z.strictObject({
   id,
   name,
   tag: z.string(),
-  kind: z.enum(["door", "pair", "window", "opening"]),
+  kind: z.enum(["door", "pair", "slider", "window", "opening"]),
   at: point,
   wall: id,
   level: id,
   width: positive,
-  leaf: positive.nullable(),
-  leafWidths: z.array(positive).max(2),
+  leaf: z.number().nonnegative().nullable().optional(),
+  leafWidths: z.array(positive).max(2).optional(),
   pair: z.boolean(),
   ext: z.boolean(),
-  hinge: z.enum(["a", "b", "both"]).nullable(),
+  hinge: z.enum(["a", "b", "both", "none"]),
   rooms: z.tuple([id.nullable(), id.nullable()]),
   room: id.nullable(),
-  swingInto: id.optional(),
+  swingInto: id.nullable().optional(),
   swingSide: z.enum(["left", "right"]).optional(),
   tangent: point,
   normal: point.nullable(),
@@ -112,7 +112,7 @@ function validate(doc: StudioBuilding) {
   if (plan.edges.length !== doc.walls.length) throw new GeometryError("Document contains unresolved wall intersections or duplicates.");
   expectedRingOrder(doc.masses, plan.masses);
   const faces = expectedRingOrder(doc.rooms, plan.faces);
-  if (doc.masses.some(m => !encloses(doc.site, m.pts) || Math.abs(m.h - l.wallHeight) > EPS)) throw new GeometryError("Mass must fit its site and level height.");
+  if (doc.masses.some(m => !encloses(doc.site, m.pts) || Math.abs(m.h - l.slabHeight) > EPS)) throw new GeometryError("Mass must fit its site and level height.");
   const edges = new Map(plan.edges.map(e => [e.id, e]));
   if (doc.walls.some(w => edges.get(w.id)?.exterior !== w.exterior)) throw new GeometryError("Exterior flags must agree with the boundary.");
   const occupied = new Map<string, [number, number][]>();
@@ -123,8 +123,10 @@ function validate(doc: StudioBuilding) {
       left: Point = [-tangent[1], tangent[0]];
     const actualRooms = [e.left, e.right].map(f => f === undefined ? null : doc.rooms[faces.indexOf(f)]!.id);
     if (JSON.stringify(actualRooms) !== JSON.stringify(op.rooms) || op.room !== null && !actualRooms.includes(op.room)) throw new GeometryError("Opening rooms must belong to its host.");
-    const side = op.swingInto === undefined ? undefined : faces[doc.rooms.findIndex(r => r.id === op.swingInto)];
-    if (op.swingInto !== undefined && (side === undefined || side !== e.left && side !== e.right || op.swingSide !== (side === e.left ? "left" : "right"))) throw new GeometryError("Opening swing must agree with its adjacent room.");
+    if (op.swingInto !== undefined) {
+      const target = actualRooms.indexOf(op.swingInto);
+      if (target < 0 || actualRooms[0] === actualRooms[1] || op.swingSide !== (target === 0 ? "left" : "right")) throw new GeometryError("Opening swing must agree with its adjacent room or exterior.");
+    }
     const normal = op.swingSide === undefined ? null : move([0, 0], left, op.swingSide === "left" ? 1 : -1);
     if (!near(tangent, op.tangent) || (normal === null ? op.normal !== null : !op.normal || !near(normal, op.normal))) throw new GeometryError("Invalid opening tangent or normal.");
     const jambs: [Point, Point] = [move(op.at, tangent, -op.width / 2), move(op.at, tangent, op.width / 2)];
@@ -136,8 +138,12 @@ function validate(doc: StudioBuilding) {
     spans.push([lo, hi]);
     occupied.set(e.id, spans);
     const count = op.kind === "door" ? 1 : op.kind === "pair" ? 2 : 0;
-    if (op.leaves.length !== count || op.leafWidths.length !== count || op.pair !== (count === 2) || (count === 0 ? op.hinge !== null : count === 2 ? op.hinge !== "both" : !op.hinge || op.hinge === "both") || (count === 0 ? op.leaf !== null || op.normal !== null || op.swingInto !== undefined : op.leaf === null || Math.abs(op.leaf - op.leafWidths[0]!) > EPS || Math.abs(op.leafWidths.reduce((a, b) => a + b, 0) - op.width) > EPS)) throw new GeometryError("Opening kind, hinge and leaf widths must agree.");
-    const leaves = leafGeometry(jambs, tangent, normal, op.leafWidths, op.hinge);
+    const widths = op.leafWidths ?? op.leaves.map(leaf => leaf.width);
+    const handed = count === 0 ? op.hinge === "none" : count === 2 ? op.hinge === "both" : op.hinge === "a" || op.hinge === "b";
+    if (!handed || op.leaves.length !== count || widths.length !== count || op.pair !== (count === 2)) throw new GeometryError("Opening kind, hinge and leaf count must agree.");
+    if (count === 0 && (op.normal !== null || op.swingInto !== undefined)) throw new GeometryError("Non-hinged openings cannot have a swing direction.");
+    if (count > 0 && (op.leaf == null || Math.abs(op.leaf - widths[0]!) > EPS || Math.abs(widths.reduce((a,b)=>a+b,0)-op.width)>EPS)) throw new GeometryError("Opening leaf widths must span its clear width.");
+    const leaves = leafGeometry(jambs, tangent, normal, widths, op.hinge);
     if (leaves.some((leaf, i) => {
       const other = op.leaves[i]!;
       return Math.abs(leaf.width - other.width) > EPS || !near(leaf.hinge, other.hinge) || !near(leaf.closed, other.closed) || (leaf.open === null ? other.open !== null : !other.open || !near(leaf.open, other.open));
