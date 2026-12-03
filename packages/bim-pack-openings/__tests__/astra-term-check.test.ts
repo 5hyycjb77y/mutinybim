@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-it.failing("RED on ec7950a4: the term check must report compact and separator variants at the public fixture locations", () => {
+it("RED on ec7950a4: the term check must report compact and separator variants at the public fixture locations", () => {
   const dir = mkdtempSync(join(tmpdir(), "openings-public-decoys-"));
   try {
     const path = join(dir, "terms.txt");

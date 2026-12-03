@@ -87,19 +87,34 @@ describe("clean room: public checks", () => {
   });
 });
 
-/** A term matches as a literal substring when it holds anything but letters, digits, spaces, dots, dashes and underscores. */
-const SIMPLE = /^[\p{L}\p{N} ._-]+$/u;
 const tokens = (s: string) => s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const norm = (s: string) => s.normalize("NFKC").toLowerCase();
 
+/**
+ * A term hits a line when (review fix: the token tests below now apply whatever separators a term is written with):
+ * - it appears literally (the only test for a one-token term written with other characters, such as a path
+ *   fragment, which would otherwise match the bare word everywhere); or
+ * - its letters-and-digits tokens appear in a row; or
+ * - its tokens run together equal some run of the line's tokens run together ("DF8" and "D-F8" alike); or
+ * - (5 characters or more) its tokens run together appear inside the line's tokens run together.
+ * A term that is one number matches only that whole number.
+ */
 function termHits(term: string, line: string): boolean {
-  if (!SIMPLE.test(term)) return line.includes(term);
+  if (line.includes(term)) return true;
   const want = tokens(term);
   if (want.length === 0) return false;
+  if (want.length === 1 && /[^\p{L}\p{N} ._-]/u.test(term)) return false;
   const have = tokens(line);
   if (want.length === 1 && /^\p{N}+$/u.test(want[0]!)) return have.includes(want[0]!);
   for (let k = 0; k + want.length <= have.length; k++) if (want.every((w, j) => have[k + j] === w)) return true;
   const joined = want.join("");
+  for (let k = 0; k < have.length; k++) {
+    let run = "";
+    for (let m = k; m < have.length && run.length < joined.length; m++) {
+      run += have[m];
+      if (run === joined) return true;
+    }
+  }
   return joined.length >= 5 && have.join("").includes(joined);
 }
 
