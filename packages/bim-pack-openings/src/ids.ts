@@ -4,7 +4,7 @@
  */
 
 export const PACK_ID = "openings";
-export const PACK_VERSION = "0.1.0";
+export const PACK_VERSION = "0.2.0";
 
 /** The door field holding the id of a hardware-set record (instance value only). */
 export const HARDWARE_SET_KEY = "openings.hardware_set";

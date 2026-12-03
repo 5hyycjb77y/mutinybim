@@ -1,17 +1,27 @@
 /** @jest-environment node */
 import { PackSet, runPackConformance, withPackSet } from "@permitzip/bim-pack";
 import { LINT_RULE_POINT, CATALOG_ENTRY_POINT } from "@permitzip/bim-pack/runtime";
-import { ALL_RULE_IDS, OPENINGS_PACK, PACK_ID, RULE_IDS } from "../src";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ALL_RULE_IDS, OPENINGS_PACK, PACK_ID, PACK_VERSION, RULE_IDS } from "../src";
 
 describe("openings pack manifest", () => {
   it("names itself openings, needs architecture and a literal kernel range", () => {
     const m = OPENINGS_PACK.manifest;
     expect(m.id).toBe(PACK_ID);
     expect(m.id).toBe("openings");
-    expect(m.version).toBe("0.1.0");
+    expect(m.version).toBe("0.2.0");
     expect(m.kernel).toBe("^1.14.0");
     expect(m.requires).toEqual([{ id: "architecture", range: "^1.0.0" }]);
     expect(m.description?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it("one version everywhere: the manifest, package.json and the lockfile's own entry (BUILD versioning rule)", () => {
+    // Batch 11: a model pins the manifest version, so it must name one build; the npm version moves with it.
+    const read = (rel: string): unknown => JSON.parse(readFileSync(join(__dirname, rel), "utf8"));
+    const pkg = read("../package.json") as { version: string };
+    const lock = read("../../../package-lock.json") as { packages: Record<string, { version?: string }> };
+    expect([pkg.version, lock.packages["packages/bim-pack-openings"]?.version]).toStrictEqual([PACK_VERSION, PACK_VERSION]);
   });
 
   it("passes the pack conformance suite with first-party add-ons installed", () => {
