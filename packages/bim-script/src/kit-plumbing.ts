@@ -910,7 +910,7 @@ function isCleanoutElementOnWorking(m: ModelState, el: ModelState["elements"][st
   return /cleanout/i.test(el.typeId) || /^(FCO|WCO|CO)(?:[-_\s]|\d|$)/i.test(el.mark.trim());
 }
 
-function hasExistingCleanoutNear(m: ModelState, segId: string, atMm: number, clearanceMm = 600): boolean {
+function hasExistingCleanoutNear(m: ModelState, segId: string, atMm: number, clearanceMm: number): boolean {
   const seg = m.elements[segId];
   if (seg?.kind !== "run_segment") return false;
   const localPt = add3(seg.start, scale3(segmentAxis(seg), atMm));
@@ -1723,7 +1723,8 @@ export const plumbing = {
         const itemPrefix = `${prefix}-${idx + 1}`;
         // Skip if an existing cleanout (or one placed earlier in this loop) is already within 600 mm clearance.
         const overlapCheck = onWorking(ctx, "plumbing.proposeCleanouts:clearance", (m) => {
-          if (hasExistingCleanoutNear(m, segId, atMm, 600)) return { skip: `existing cleanout within ${lengthText(600, units)} clearance` };
+          const clearanceMm = 600;
+          if (hasExistingCleanoutNear(m, segId, atMm, clearanceMm)) return { skip: `existing cleanout within ${lengthText(clearanceMm, units)} clearance` };
           const seg = m.elements[segId];
           if (seg?.kind !== "run_segment") return { skip: `segment ${segId} no longer exists` as const };
           const pinned = m.elements[g.typeId]?.kind === "part_type";
@@ -1762,7 +1763,7 @@ export const plumbing = {
           });
           return { skip: null, plan, nearHostedFitting };
         });
-        if (overlapCheck.skip) {
+        if (overlapCheck.skip !== null) {
           applyNotes.push(`Skipped cleanout on ${segId} at ${lengthText(atMm, units)}: ${overlapCheck.skip}.`);
           continue;
         }
