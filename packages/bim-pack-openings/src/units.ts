@@ -6,7 +6,11 @@
 const HOURS: Readonly<Record<string, number>> = { "": 1, h: 1, hr: 1, hrs: 1, hour: 1, hours: 1, min: 1 / 60, mins: 1 / 60, minute: 1 / 60, minutes: 1 / 60 };
 const MILLIMETRES: Readonly<Record<string, number>> = { "": 1, mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
-const factor = (table: Readonly<Record<string, number>>, unit: string | undefined): number | null => table[(unit ?? "").trim().toLowerCase()] ?? null;
+/** The table's own factor for `unit`, never an inherited member ("constructor" is not a unit). */
+function factor(table: Readonly<Record<string, number>>, unit: string | undefined): number | null {
+  const key = (unit ?? "").trim().toLowerCase();
+  return Object.hasOwn(table, key) ? table[key]! : null;
+}
 
 /** Hours per one of `unit` (none means hours), or null when it isn't a time. */
 export const hoursPer = (unit: string | undefined): number | null => factor(HOURS, unit);

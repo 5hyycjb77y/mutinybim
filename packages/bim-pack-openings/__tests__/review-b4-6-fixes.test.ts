@@ -4,6 +4,7 @@
 import { runPackLint } from "@permitzip/bim-pack";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel";
 import { EGRESS_DIRECTION_KEY, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
+import { hoursPer, millimetresPer } from "../src/units";
 import { TEST_EXIT_TABLE, saveExitTable } from "./fixtures/exit-table";
 import { TEST_RATING_TABLE, saveTable } from "./fixtures/rating-table";
 import { apply, door, emptyModel, level, openingsSet, refusal, wall, withElement } from "./helpers/model";
@@ -61,5 +62,28 @@ describe("high: a table's lookup column holds numbers only", () => {
     const rating = onD(m).filter((f) => f.rule === R.doorRatingMismatch || f.rule === R.ratingNotChecked);
     expect(rating.map((f) => f.rule)).toStrictEqual([R.ratingNotChecked]);
     expect(rating[0]!.message).toMatch(/can't be read \(column wall_rating_hr, row 1/);
+  });
+});
+
+describe("medium: a unit name is looked up as the table's own entry only", () => {
+  const INHERITED = ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"];
+
+  it.each(INHERITED)("unit %s doesn't convert as a time or a length", (unit) => {
+    expect(hoursPer(unit)).toBeNull();
+    expect(millimetresPer(unit)).toBeNull();
+  });
+
+  it.each(INHERITED)("a rating table in %s is refused at save", (unit) => {
+    const table = { ...TEST_RATING_TABLE, columns: [TEST_RATING_TABLE.columns[0], { ...TEST_RATING_TABLE.columns[1], unit }] };
+    expect(refusal(set, base, saveTable(table))).toMatch(/min_door_rating_hr is in/);
+  });
+
+  it.each(INHERITED)("an exit table whose width is in %s is refused at save", (unit) => {
+    const table = { ...TEST_EXIT_TABLE, columns: [TEST_EXIT_TABLE.columns[0], { ...TEST_EXIT_TABLE.columns[1], unit }, TEST_EXIT_TABLE.columns[2]] };
+    expect(refusal(set, base, saveExitTable(table))).toMatch(/min_clear_width_mm is in/);
+  });
+
+  it("the documented spellings still convert", () => {
+    expect([hoursPer(undefined), hoursPer(" Minutes "), millimetresPer("FT"), millimetresPer("")]).toStrictEqual([1, 1 / 60, 304.8, 1]);
   });
 });
