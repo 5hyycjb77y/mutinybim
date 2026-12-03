@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 9)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 10)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,8 +6,9 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (29 suites, 369 tests pass and 1 is skipped), with the private clean-room term list
-  enabled. The skipped test, and the three held as expected failures, are listed under "The review" below.
+- **ran**: jest on this package (33 suites, 450 tests pass and 1 is skipped), with the private clean-room term list
+  enabled. The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
+  below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
   (exit 0, 23 s).
@@ -20,7 +21,7 @@ a fanless laptop, with one heavy job at a time.
 - **ran**: footprint. Against `43d4e911`, the branch changes only `packages/bim-pack-openings/**` and the two
   workspace entries in `package-lock.json`. No file under bim-kernel, bim-lint or bim-first-party changes.
 - **ran**: the miswire demo, `node node_modules/tsx/dist/cli.mjs packages/bim-pack-openings/examples/run-demo.ts`.
-  It ends "13 of 13 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
+  It ends "14 of 14 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
   mistakes in jest.
 
 ### The review (ran)
@@ -42,14 +43,15 @@ commits and objections are in the review notes kept beside this work.
 
 ### The gate (`__tests__/gate.test.ts`, ran)
 
-- Nine clean doors raise no openings finding. Thirteen miswired doors raise exactly one each, and together they
-  cover all thirteen rule ids.
+- Ten clean doors raise no openings finding. Fourteen miswired doors raise exactly one each, and together they
+  cover all fourteen rule ids. Batch 10: a door missing from the model counts as a failure, never as a clean door,
+  and with every fix applied every door is still there (D-F10, replaced to widen it, is 1000 mm with its set).
 - Each miswired door's fix clears it without touching any other door. With every fix applied, the facility has no
   openings findings.
 - Mutation proof: one named single change per rule on a clean door raises exactly that rule on that door, and
-  nothing on any other door (all thirteen rules).
-- Wider matrix, each clean door against each rule (117 combinations), trying every listed single change per cell:
-  81 pass with one change, and 36 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
+  nothing on any other door (all fourteen rules).
+- Wider matrix, each clean door against each rule (140 combinations), trying every listed single change per cell:
+  97 pass with one change, and 43 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
   into an N/A. Each needs two changes:
   - the door is unrated and stands in an unrated wall, so the rated-door rules need two changes;
   - the door's set already lacks a closer or latching;
@@ -57,8 +59,9 @@ commits and objections are in the review notes kept beside this work.
   - the swing rule on a door with no occupant load and no egress direction;
   - the width mutation gives the door a load of 150. On a door with no egress direction, that load's row needs a
     swing direction, so "not checked" fires too, or alone where the door is already wide enough;
-  - D-C6 swings both ways, so a load alone raises nothing;
-  - either egress rule on a door with no occupant load needs a load and a lock.
+  - any egress rule on a door with no occupant load needs a load and a lock.
+  Batch 10: D-C6's "not checked" cell now passes with a load of 0, which doesn't read (the review showed one change
+  was enough).
   Every rule has at least one passing combination.
 
 ### The exit-door rules (`__tests__/exit-rules.test.ts`, ran)
@@ -155,6 +158,52 @@ These 10 tests cover the following:
 No new rule id. The gate matrix tries closing only the active leaf first on pair doors with a closer. The cells are
 unchanged: 81 of 117 pass, and the demo catches 13 of 13 mistakes.
 
+### Batch 10: the batch 4 to 6 verify pass (`__tests__/review-b4-6-fixes.test.ts`, `__tests__/egress-fail-safe.test.ts`, ran)
+
+A second hostile review (`REVIEW-OPENINGS-B4-6.md` beside this file, reviewing `745ee98a`) raised one high, nine
+mediums and seven lows, with 7 red tests (`__tests__/astra-followup*.test.ts`). The reviewer's patch put the report at
+the repository root; it was applied with its authorship kept, with the report moved beside this file so the branch
+still touches only this package. It applied without conflicts. One test needed adapting to batch 7: the hardware-set
+form gained a MECHANICAL LOCK column at the end, so the review's lock-pair test reads the two cells before it
+(`slice(-3, -1)` for `slice(-2)`), marked in the test. All 7 are now plain passing tests.
+
+| Finding | Answer | Evidence |
+| --- | --- | --- |
+| High: a text occupant count silently picks a lower exit row | **Fixed.** A lookup column (`min_occupants`, `wall_rating_hr`) must hold numbers of 0 or more, refused at save. The table pick re-reads stored records with the same schema, so a table written by hand stops the check. | review test; 6 builder tests |
+| Medium: the unit "constructor" passes save | **Fixed.** A unit is looked up as the add-on's own entry only. Only all-lowercase names could slip through, since units are lowercased: "constructor" and "\_\_proto\_\_". | review test; 16 builder tests |
+| Medium: tables saved only for other stages reported as absent | **Fixed.** "No rating table applies at stage X (N saved for other stages)." No saved table at all still says none is saved. | review test; 2 builder tests |
+| Medium: a rename attaches a door lint called unresolved | **Fixed** with the low below: only doors naming the set's exact id follow a rename or block a delete. | review test; 4 builder tests |
+| Low: case variants resolve against the exact-id claim | **Fixed the lookup, not the contract.** The door's text must equal the saved id, letter case and spaces included, as the door schedule shows it; the finding gives the saved spelling. Consequence, tested: a rename that only changes letter case doesn't reach the doors (the kernel calls it the same name), so they are flagged. | review test; 2 builder tests |
+| Medium: the form shows an invalid lock pair as ordinary values | **Fixed.** The form checks each record with the hardware-set schema: a faulted field reads "invalid (…)", a needed missing one "missing", a null "unreadable (null)". | review test; 5 builder tests |
+| Medium: a long stored mark clips the egress outcome | **Fixed for every rule.** A door's mark is cut to the 40 characters a command allows. | review test; 2 builder tests |
+| Low: wording beyond the modelled claim | **Fixed.** Both electrified-lock messages say "in the modelled states"; the fail-safe one adds "(no release paths)". | exact-message tests |
+| Medium: first stage-plan creation omits resolved findings | **Accepted as a host gap**, held red by a new `it.failing` test. It is the catalog-create gap again: the pre-edit pass can't see the record the edit creates. | `table-stages.test.ts` |
+| Low: a numeric decoy matches inside another number | **Fixed.** A one-number term is tested before the literal test. The matcher moved to `__tests__/helpers/term-match.ts` so public decoys can test it. | 2 builder tests |
+| Low: the next row applies a hair before its count | **Fixed.** Rows are compared exactly: counts are typed numbers, not arithmetic. | 2 builder tests |
+| Low: a blank stage id hides a damaged project record | **Fixed:** a blank stage id reads as unknown, so the damaged record applies everywhere and stops the check. **Accepted:** a current stage that can't be read makes every table apply. Only a stage plan written by hand can get there, and two applying tables still stop the check; one table naming another stage would then be used. To fix when stage plans get a fault state. | 2 builder tests |
+| Low: an unknown operation is called "not a swinging door" | **Fixed.** Sliding, folding, lifting, revolving and rolling operations keep that reason; USERDEFINED, NOTDEFINED and unknown values get "doesn't say how the door moves". | 8 builder tests |
+| Low: swing depends on English display text | **Accepted, fails safe.** Reading the provider's structured side would copy the Architecture add-on's logic into this one. If its words change, the side reads as unknown and the door gets "not checked", never a pass. A stable provider value is a host ask, not made here. | read |
+| Medium: pair width compares the whole nominal opening | **Disagree with changing it here.** Which leaf counts (the active leaf, or both when both open in one motion) is a trade call. It goes on the questions for the trade; the deduction column (batch 8) covers a fixed allowance meanwhile. | read |
+| Medium: an N/A gate cell takes one field edit | **Fixed.** The matrix tries a load of 0 for `exit_not_checked`; D-C6's cell passes. | gate matrix |
+| Medium: dropping D-F10 can satisfy the repair check | **Fixed.** A door missing from the model counts as a failure, and D-F10's replacement is checked for its width and set. | 2 gate tests |
+| (Run notes) the 10 ms p95 failing under parallel jest | **Accepted.** That's the environment; `MUTINYBIM_PERF_BUDGETS=relative` is the CI mode. One full serial run here hit a max outlier under load (load average 2.6); the file alone passed with a max of 3.1 ms. | `lint-budget.test.ts` |
+
+**The trade's ruling on the fail-safe case (ran).** A fail-safe electrified lock that holds the egress side is now
+`openings.egress_held_fail_safe` (warning, rule version 1): "D-101: can't be exited in one motion while powered and
+secured, in the modelled states (no release paths); set HW-101's fail-safe lock holds the egress side."
+`openings.egress_blocked` stays an error for fail-secure, at rule version 2 since its claim narrowed, so a decision
+taken against version 1 re-opens. A separate rule rather than one rule with two severities, because a finding's id
+is its rule and its doors: an accepted warning must never hide the error when the set changes to fail-secure.
+Tests cover the following:
+- the two rules exclusive on every lock and side pair;
+- per edit, fail-safe to fail-secure resolving the warning id and raising the error id, under a different finding
+  id, and back again;
+- both messages whole at demo-length marks and ids.
+
+The gate gains D-C10 (fail-secure, egress free; clean) and D-F14 (fail-safe, held; the warning's miswired door). The
+named mutations are now single fields: holding D-C10's egress side raises the error, and holding D-C8's raises the
+warning. The demo has a fourteenth mistake.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -164,13 +213,13 @@ cycle through:
 - its hardware set's closing device (a saved record replaced);
 - its host wall's rating.
 
-The pack set holds all thirteen rules, the exit and egress rules included. Every block's status is "ok", and 14 of the 21
+The pack set holds all fourteen rules, the exit and egress rules included. Every block's status is "ok", and 14 of the 21
 timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
 | --- | --- | --- | --- |
-| Gate facility (22 doors) | 0.26 / 1.05 / 2.27 / 3.10 ms | 0.04 ms | 1.01 ms |
-| XS full model (2,121 elements, 16 doors) | 0.22 / 1.01 / 1.44 / 1.72 ms | 0.06 ms | 0.95 ms |
+| Gate facility (24 doors) | 0.25 / 1.07 / 3.00 / 3.39 ms | 0.04 ms | 1.03 ms |
+| XS full model (2,121 elements, 16 doors) | 0.21 / 0.96 / 1.17 / 2.10 ms | 0.05 ms | 0.91 ms |
 
 Budgets:
 
@@ -235,7 +284,7 @@ The review's fixes are listed under "The review" above. These three are the buil
 
 - **design**: the door field is the add-on's own `openings.hardware_set`, not the library's `arch.hardware_set`
   (the README says why).
-- **design**: there are thirteen rules with one claim per finding. `rating_not_checked` and `exit_not_checked` (info)
+- **design**: there are fourteen rules with one claim per finding. `rating_not_checked` and `exit_not_checked` (info)
   and `door_rating_unreadable` (warning) say why a check couldn't run. They are still rules, each with its own
   miswired door and mutation in the gate.
 - **design**: closing, latching and hold-open apply when the door is rated or its host wall is rated. On a pair, a set
@@ -266,9 +315,9 @@ The review's fixes are listed under "The review" above. These three are the buil
     secured; a fail-secure one also blocks it whenever it's unpowered.
   - An exit door is a door with a supplied occupant load, as for OP-7.
   - No release path is modelled, so a fail-safe lock that holds the egress side is flagged even where a release
-    would free it.
+    would free it. Batch 10 (the trade's ruling): that case is a warning of its own, `egress_held_fail_safe`, until
+    releases are modelled; `egress_blocked` stays an error and now covers only fail-secure.
   - Nothing names a reader or any other device.
-  - The fail-safe strictness is kept on purpose until release paths are modelled (a reversible default).
 - **design** (batch 7):
   - A lock that isn't electrified is the set's optional `mechanicalLock`, described by how its egress side opens
     once locked. Absent means none.
@@ -291,11 +340,16 @@ The review's fixes are listed under "The review" above. These three are the buil
 - A set may record panic or fire exit hardware next to a lock that needs a key. That isn't refused as
   contradictory.
 - The timed edits don't include a lock edit either. The per-edit egress tests are functional, not timed.
-- Two gaps outside this package, each held red by an `it.failing` test:
+- Gaps outside this package, each held red by an `it.failing` test:
   - the editor's schedule cell planner opens a schedule over the built-in fields, outside the model's add-ons
     (bim-editor schedules/schedule-planner.ts);
   - the lint engine's pre-edit pass can't tell the kind of a record the edit creates (bim-lint engine.ts and
-    block.ts), so the per-edit new and resolved lists are wrong when a catalog record is created.
+    block.ts), so the per-edit new and resolved lists are wrong when a catalog record is created. Batch 10: the
+    first stage plan is such a record, so creating it raises the new findings and resolves none of the old ones
+    (`__tests__/table-stages.test.ts`).
+- Batch 10 residuals from the review, answered in the batch 10 section: a current stage that can't be read makes
+  every table apply; the swing side is read from the Architecture provider's display words; a pair's width is its
+  whole nominal opening.
 - Lint's `reads` type lists element kinds only. The rules read the stage plan record by its kind through one
   narrow cast (`src/rules/reads.ts`); the per-edit stage test shows the engine honours it.
 - `hardware_set_missing.available` walks the model once per revision through the kernel's catalog index. That
