@@ -306,6 +306,7 @@ export function certifyStep(scene: CoMotionScene, k: number, t0: number, t1: num
     return { ...base, status: "sampled-only", reason: reasons.join("; "), marginMm: NaN, sampledGapMm: NaN, boundMm: { door: NaN, truck: NaN } };
   }
 
+  const truckStates = ts.states;
   const doorRt = runtimeOf(scene.door);
   const truckRt = runtimeOf(scene.truck);
   const doorK = posedAt(scene.door, q0, ds.states[0]);
@@ -343,11 +344,11 @@ export function certifyStep(scene: CoMotionScene, k: number, t0: number, t1: num
   // The hull of a piece's two poses holds every pose between them only when the piece translates: same rotation at both
   // ends, and a joint that can't turn in between (found by the independent review). Otherwise only the scalar form.
   const translates = (id: string): boolean => {
-    const a = ts.states[0].bodies.find((b) => b.id === id)?.transform;
-    const b = ts.states[1].bodies.find((b) => b.id === id)?.transform;
+    const a = truckStates[0].bodies.find((b) => b.id === id)?.transform;
+    const b = truckStates[1].bodies.find((b) => b.id === id)?.transform;
     if (!a || !b) return false;
     for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) if (a[i] !== b[i]) return false;
-    return ts.states.every((st) => st.joints.every((j) => j.kind !== "revolute" || j.value === ts.states[0].joints.find((x) => x.id === j.id)?.value));
+    return truckStates.every((st) => st.joints.every((j) => j.kind !== "revolute" || j.value === truckStates[0].joints.find((x) => x.id === j.id)?.value));
   };
   for (const rb of truckRt.rest) {
     const bk = truckK.get(rb.id) ?? [];
