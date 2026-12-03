@@ -12,6 +12,11 @@ export function quoted(raw: string, max = 40): string {
   return raw.length > max ? `${raw.slice(0, max - 1)}…` : raw;
 }
 
+/** A saved table's name in a message, cut short so the reason after it still fits under the message cap. */
+export function tableName(name: string): string {
+  return quoted(name, 32);
+}
+
 /** Hours as the rating kind words them ("45-minute", "1-hour"). */
 export function hoursText(row: RatingKindRow, hours: number): string {
   return formatRating(row, hours);

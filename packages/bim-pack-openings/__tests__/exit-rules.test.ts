@@ -173,6 +173,13 @@ describe("exit_not_checked", () => {
 });
 
 describe("which exit table applies (review fixes)", () => {
+  it("a long exit table name leaves the reason visible (review fix, as for rating tables)", () => {
+    const long = { ...TEST_EXIT_TABLE, name: "Synthetic exit table ".repeat(8).trim() };
+    const msg = messages(exitDoor({ load: 0.5, tables: [saveExitTable(long)] }))[0]!;
+    expect(msg.length).toBeLessThanOrEqual(160);
+    expect(msg).toMatch(/has no row for 0\.5 occupants\.$/);
+  });
+
   it("a project exit table that doesn't read stops the check; it never gives way to a looser firm table", () => {
     const firm = { ...TEST_EXIT_TABLE, id: "firm-exit", scope: "firm", rows: [[1, 1, 0]] };
     const m = exitDoor({ load: 60, widthMm: 800, tables: [saveExitTable(), saveExitTable(firm)] });

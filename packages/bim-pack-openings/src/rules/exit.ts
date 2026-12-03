@@ -8,7 +8,7 @@ import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import { doorName, doorOf, type Door } from "../door-facts";
 import { doorSwing, egressDirection, exitRow, occupantLoad, type ExitLookup } from "../exit";
 import { PACK_ID, RULE_IDS } from "../ids";
-import { clip, quoted } from "../text";
+import { clip, quoted, tableName } from "../text";
 import { STAGE_PLAN_READ } from "./reads";
 
 type Severity = RuleDef["severity"];
@@ -52,7 +52,7 @@ const exitSwingDirection: RuleDef = {
     const egress = egressDirection(f.door);
     const swing = doorSwing(ctx.model.elements, f.door);
     if (egress.s !== "ok" || swing.s !== "one_way" || swing.side === egress.dir) return;
-    emit(ctx, RULE_IDS.exitSwingDirection, "error", f.door, `${f.name}: swings ${swing.side}, against its egress direction (${egress.dir}); ${f.occupants} occupants need it to swing with egress (${f.row.name}).`);
+    emit(ctx, RULE_IDS.exitSwingDirection, "error", f.door, `${f.name}: swings ${swing.side}, against its egress direction (${egress.dir}); ${f.occupants} occupants need it to swing with egress (${tableName(f.row.name)}).`);
   },
 };
 
@@ -69,7 +69,7 @@ const exitClearWidth: RuleDef = {
     const f = facts(ctx, el);
     if (!f || f.door.width + 1e-6 >= f.row.minWidthMm) return;
     const units = unitSystemOf(ctx.model);
-    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${lengthText(f.door.width, units)} wide, under the ${lengthText(f.row.minWidthMm, units)} that ${f.occupants} occupants need (${f.row.name}).`);
+    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${lengthText(f.door.width, units)} wide, under the ${lengthText(f.row.minWidthMm, units)} that ${f.occupants} occupants need (${tableName(f.row.name)}).`);
   },
 };
 
@@ -92,8 +92,8 @@ const exitNotChecked: RuleDef = {
     const row = exitRow(ctx.model.elements, load.occupants);
     if (row.s === "none") return say("no exit table is saved in this model.");
     if (row.s === "duplicates") return say(`${row.ids.length} ${row.scope} exit tables apply (${row.ids.join(", ")}); keep one.`);
-    if (row.s === "no_row") return say(`exit table ${row.name} has no row for ${load.occupants} occupants.`);
-    if (row.s === "bad") return say(`exit table ${row.name}: ${row.problem}.`);
+    if (row.s === "no_row") return say(`exit table ${tableName(row.name)} has no row for ${load.occupants} occupants.`);
+    if (row.s === "bad") return say(`exit table ${tableName(row.name)}: ${row.problem}.`);
     if (!row.swingWithEgress) return;
     // A door that swings both ways needs no egress direction; a door that doesn't swing can't be checked at all.
     const swing = doorSwing(ctx.model.elements, door);

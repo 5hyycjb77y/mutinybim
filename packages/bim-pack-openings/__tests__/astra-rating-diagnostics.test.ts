@@ -26,7 +26,7 @@ it("RED on ec7950a4: a negative wall-hour count must make the rating check visib
   expect(runPackLint(edited, set).map((f) => f.rule)).toContain(RULE_IDS.ratingNotChecked);
 });
 
-it.failing("RED on ec7950a4: a long table name must leave the reason for a skipped check visible", () => {
+it("RED on ec7950a4: a long table name must leave the reason for a skipped check visible", () => {
   const model = apply(set, emptyModel("review-long-table-name"), [
     level, wall("W", 0, { values: { "arch.fire_resistance": 3 } }),
     door("D", "W", { "arch.fire_rating": "45 min" }),

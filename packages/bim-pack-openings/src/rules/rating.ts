@@ -9,7 +9,7 @@ import { doorName, doorOf, type Door } from "../door-facts";
 import { PACK_ID, RULE_IDS } from "../ids";
 import { minDoorRating } from "../rating-table";
 import { fireResistanceRow, ratingState } from "../ratings";
-import { clip, hoursText, quoted } from "../text";
+import { clip, hoursText, quoted, tableName } from "../text";
 import { STAGE_PLAN_READ } from "./reads";
 
 type Severity = RuleDef["severity"];
@@ -54,8 +54,8 @@ const ratingNotChecked: RuleDef = {
     const t = minDoorRating(elements, hs.hours);
     if (t.s === "none") return say(ids, `no rating table is saved in this model for the ${wallH} wall ${wall}.`);
     if (t.s === "duplicates") return say(ids, `${t.ids.length} ${t.scope} rating tables apply (${t.ids.join(", ")}); keep one.`);
-    if (t.s === "no_row") return say(ids, `rating table ${t.name} has no row for a ${wallH} wall.`);
-    if (t.s === "bad") return say(ids, `rating table ${t.name}: ${t.problem}.`);
+    if (t.s === "no_row") return say(ids, `rating table ${tableName(t.name)} has no row for a ${wallH} wall.`);
+    if (t.s === "bad") return say(ids, `rating table ${tableName(t.name)}: ${t.problem}.`);
   },
 };
 
@@ -86,9 +86,9 @@ const doorRatingMismatch: RuleDef = {
     const wallH = hoursText(row, hs.hours);
     const minH = hoursText(row, t.minHours);
     if (ds.s === "unrated" && t.minHours > 0) {
-      emit(ctx, RULE_IDS.doorRatingMismatch, "error", door, [door.id, host.id], `${name}: unrated, but wall ${wall} (${wallH}) needs a door rated at least ${minH} (${t.name}).`);
+      emit(ctx, RULE_IDS.doorRatingMismatch, "error", door, [door.id, host.id], `${name}: unrated, but wall ${wall} (${wallH}) needs a door rated at least ${minH} (${tableName(t.name)}).`);
     } else if (ds.s === "rated" && ds.hours + 1e-6 < t.minHours) {
-      emit(ctx, RULE_IDS.doorRatingMismatch, "error", door, [door.id, host.id], `${name}: rated ${hoursText(row, ds.hours)}, below the ${minH} that wall ${wall} (${wallH}) needs (${t.name}).`);
+      emit(ctx, RULE_IDS.doorRatingMismatch, "error", door, [door.id, host.id], `${name}: rated ${hoursText(row, ds.hours)}, below the ${minH} that wall ${wall} (${wallH}) needs (${tableName(t.name)}).`);
     }
   },
 };
