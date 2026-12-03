@@ -1,0 +1,63 @@
+# bim-pack-door-detailer
+
+An unofficial, opt-in add-on for MutinyBIM. It wires an Openings hardware set into a modelled electrified opening,
+then checks every reachable state of that opening: power loss, fire alarm, card, inside exit, timers. If a wiring
+choice breaks a property, lint names the property and gives the shortest sequence of events that breaks it.
+
+Every example and test uses made-up openings. The output is design intent only, never an approval.
+
+- It needs the Openings add-on (`requires: openings ^0.2.0`). It reads the Openings door field
+  `openings.hardware_set` and the hardware-set record, and never edits either.
+- It is built only through the add-on contract: one catalog record type and two lint rules.
+
+Licence: Apache-2.0 (see LICENSE). The TLA+ parts are ported from the author's private door detailer and contributed
+under Apache-2.0 by their rights holder. See `formal/README.md`.
+
+## Step 1: STR-1
+
+STR-1 has a fail-secure strike in the frame, mechanical egress from inside, and a single-door controller with an
+exit-request (REX) input.
+
+A door is checked when its hardware set has a detailing record (`door_detailer.detailing`, keyed by the set's id,
+exactly as saved). The fields come from two places:
+
+| STR-1 constant | Comes from |
+| --- | --- |
+| `StrikeFailSecure` | Openings set `electrifiedLock` (`fail_secure`, otherwise fail-safe) |
+| `ElectrifiedInside` | Openings set `egressSide` (`held_when_locked`) |
+| `WrongRexInput` | detailing `exitSwitchInput` (`other_input`) |
+| `OutsideToRex` | detailing `outsidePlate` (`exit_request_input`) |
+| `StrikeTime`, `EntryWindow`, `ExitUnlock` | detailing `strikeTimeTicks`, `entryWindowTicks`, `exitUnlockTicks` (1 to 20 ticks of 0.5 s; absent: 4, 2, 4) |
+
+Rules:
+
+- `door_detailer.egress_model` (error): the opening breaks one of design.cfg's properties. The finding names the
+  property with the shortest counterexample, and counts any others. For example, `D-1: STR-1 model fails
+  AuthorizedRelease (strike released without a card or inside exit) in 2 steps: outside plate, controller releases
+  strike; set HW-1.`
+- `door_detailer.model_not_checked` (warning): the set has a detailing, but STR-1 can't be applied, so nothing was
+  checked. The reasons are: no electrified lock, no latch, a powered operator, a lock that needs more than the lever,
+  a pair, an operation STR-1 doesn't model, or an unreadable detailing.
+
+`checkDoor` returns the full verdict, including every broken property and its states step by step, for a later viewer
+that replays the counterexample on the leaf.
+
+## Why the lint result can be trusted
+
+1. The TLA+ model in `formal/` is the authority. TLC checks it (see `formal/README.md`).
+2. TLC dumps the complete state graph for the design config and for each fault config, and the graphs are put in
+   canonical form.
+3. `src/models/str1.ts` is a literal port of that model, and `src/explore.ts` explores it breadth-first.
+4. A test requires the port's complete graph to be byte-identical to TLC's, for all five configs. It also requires
+   the four fault configs to reproduce TLC's exact property and counterexample.
+5. The rule runs the port. It never runs Java, and a stale port fails the test.
+
+Until TLC's graphs are committed, step 4 checks the counts in `cases.json` (969 generated / 188 distinct for the
+design), and `formal/openings/STR-1/graph/PENDING-TLC.md` says so.
+
+## Scope guard
+
+The detailer's parts include electronic door control: the controller, its exit-request input and a forced-door
+observer. Its fault stories describe ways a door fails to lock or fails open. On a synthetic opening they teach design
+review. Bound to a real building's door schedule, they would become a list of that building's weak points. So every
+fixture and example here uses made-up openings, and nothing in the package names a real door, building or product.

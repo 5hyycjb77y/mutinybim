@@ -1,0 +1,200 @@
+/**
+ * A small explicit-state explorer: breadth-first search over a `Spec`, the way TLC explores a model with one worker.
+ *
+ * It mirrors what TLC counts, so the two can be compared number for number:
+ * - "generated" is the initial states plus every successor produced, repeats and self-loops included;
+ * - "distinct" is the number of different states reached;
+ * - actions are tried in the order of the TLA+ `Next` disjuncts, and new states are queued first in, first out, so a
+ *   counterexample is a shortest one (TLC's breadth-first search gives a shortest one too).
+ *
+ * The TLA+ model stays the authority. A port of a model into a `Spec` is trusted only because a test proves the whole
+ * reachable graph it produces is identical to the graph TLC dumped from the TLA+ source (see canonical-graph.ts).
+ */
+
+export type Value = boolean | number | string;
+export type State = Readonly<Record<string, Value>>;
+
+/** One disjunct of `Next`: every successor it allows from `s` (none when it is disabled). */
+export interface Action<S extends State> {
+  readonly name: string;
+  next(s: S): readonly S[];
+}
+
+export interface Invariant<S extends State> {
+  readonly name: string;
+  holds(s: S): boolean;
+}
+
+/** A property `[][A]_vars`: checked on every step that changes a variable (a stuttering step satisfies it). */
+export interface ActionProperty<S extends State> {
+  readonly name: string;
+  holds(from: S, to: S): boolean;
+}
+
+export interface Spec<S extends State> {
+  /** Every variable, so a state's key is the same however its record was built. */
+  readonly variables: readonly string[];
+  readonly init: readonly S[];
+  /** `Next`'s disjuncts, in the order the TLA+ source lists them. */
+  readonly actions: readonly Action<S>[];
+  readonly invariants: readonly Invariant<S>[];
+  readonly actionProperties: readonly ActionProperty<S>[];
+}
+
+/** One step of a counterexample: the action taken to reach `state` (null for the initial state). */
+export interface Step<S extends State> {
+  readonly action: string | null;
+  readonly state: S;
+}
+
+export interface Violation<S extends State> {
+  readonly property: string;
+  readonly kind: "invariant" | "action";
+  /** A shortest behaviour that ends in the violation, initial state first. Its length is TLC's "witness states". */
+  readonly trace: readonly Step<S>[];
+}
+
+export interface ExploreOptions {
+  /** Stop at the first violation, as TLC does without `-continue`. Default false: explore the whole graph. */
+  readonly stopAtFirstViolation?: boolean;
+  /** Refuse to explore past this many distinct states (a lint budget guard). Default 100,000. */
+  readonly maxStates?: number;
+}
+
+export interface Exploration<S extends State> {
+  readonly variables: readonly string[];
+  /** Distinct states, in the order they were found. */
+  readonly states: readonly S[];
+  /** Indexes of the initial states. */
+  readonly initial: readonly number[];
+  /** Every successor produced, in the order produced: [from, action index, to]. Repeats are kept. */
+  readonly transitions: readonly (readonly [number, number, number])[];
+  readonly actionNames: readonly string[];
+  readonly generated: number;
+  readonly distinct: number;
+  /** Breadth-first levels, counting the initial states as level 1 (TLC's "depth of the complete state graph search"). */
+  readonly depth: number;
+  /** False when the search stopped at a violation or at the state budget. */
+  readonly complete: boolean;
+  /** The first violation of each property, in the order found: each is a shortest counterexample for its property. */
+  readonly violations: readonly Violation<S>[];
+}
+
+export class StateBudgetExceeded extends Error {
+  constructor(readonly limit: number) {
+    super(`the model has more than ${limit} distinct states`);
+  }
+}
+
+export function stateKey(variables: readonly string[], s: State): string {
+  return JSON.stringify(variables.map((v) => {
+    const value = s[v];
+    if (value === undefined) throw new Error(`state has no variable ${v}`);
+    return value;
+  }));
+}
+
+export function explore<S extends State>(spec: Spec<S>, options: ExploreOptions = {}): Exploration<S> {
+  const maxStates = options.maxStates ?? 100_000;
+  const stopEarly = options.stopAtFirstViolation === true;
+  const vars = spec.variables;
+  const index = new Map<string, number>();
+  const states: S[] = [];
+  const parent: (readonly [number, number] | null)[] = [];
+  const level: number[] = [];
+  const initial: number[] = [];
+  const transitions: [number, number, number][] = [];
+  const violations: Violation<S>[] = [];
+  const broken = new Set<string>();
+  let generated = 0;
+  let stopped = false;
+
+  const traceTo = (i: number): Step<S>[] => {
+    const out: Step<S>[] = [];
+    for (let k: number | null = i; k !== null; ) {
+      const p: readonly [number, number] | null = parent[k] ?? null;
+      out.push({ action: p === null ? null : spec.actions[p[1]]!.name, state: states[k]! });
+      k = p === null ? null : p[0];
+    }
+    return out.reverse();
+  };
+
+  /** Checks a newly found state's invariants, in the spec's order. True when the search must stop. */
+  const checkState = (i: number): boolean => {
+    for (const inv of spec.invariants) {
+      if (broken.has(inv.name) || inv.holds(states[i]!)) continue;
+      broken.add(inv.name);
+      violations.push({ property: inv.name, kind: "invariant", trace: traceTo(i) });
+      if (stopEarly) return true;
+    }
+    return false;
+  };
+
+  const add = (s: S, from: readonly [number, number] | null, depth: number): { i: number; isNew: boolean } => {
+    const key = stateKey(vars, s);
+    const known = index.get(key);
+    if (known !== undefined) return { i: known, isNew: false };
+    if (states.length >= maxStates) throw new StateBudgetExceeded(maxStates);
+    const i = states.length;
+    index.set(key, i);
+    states.push(s);
+    parent.push(from);
+    level.push(depth);
+    return { i, isNew: true };
+  };
+
+  for (const s of spec.init) {
+    generated++;
+    const { i, isNew } = add(s, null, 1);
+    if (!isNew) continue;
+    initial.push(i);
+    if (checkState(i)) {
+      stopped = true;
+      break;
+    }
+  }
+
+  search: for (let head = 0; !stopped && head < states.length; head++) {
+    const from = states[head]!;
+    const fromKey = stateKey(vars, from);
+    for (let a = 0; a < spec.actions.length; a++) {
+      for (const to of spec.actions[a]!.next(from)) {
+        generated++;
+        const { i, isNew } = add(to, [head, a], level[head]! + 1);
+        transitions.push([head, a, i]);
+        if (isNew && checkState(i)) {
+          stopped = true;
+          break search;
+        }
+        if (stateKey(vars, to) === fromKey) continue;
+        for (const prop of spec.actionProperties) {
+          if (broken.has(prop.name) || prop.holds(from, to)) continue;
+          broken.add(prop.name);
+          violations.push({ property: prop.name, kind: "action", trace: [...traceTo(head), { action: spec.actions[a]!.name, state: to }] });
+          if (stopEarly) {
+            stopped = true;
+            break search;
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    variables: vars,
+    states,
+    initial,
+    transitions,
+    actionNames: spec.actions.map((a) => a.name),
+    generated,
+    distinct: states.length,
+    depth: level.reduce((m, d) => Math.max(m, d), 0),
+    complete: !stopped,
+    violations,
+  };
+}
+
+/** True when the action has a successor from `s` (TLA+ `ENABLED`). */
+export function enabled<S extends State>(action: Action<S>, s: S): boolean {
+  return action.next(s).length > 0;
+}
