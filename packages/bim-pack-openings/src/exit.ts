@@ -20,6 +20,7 @@ import {
   OCCUPANT_LOAD_KEY,
 } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
+import { millimetresPer, unitProblems } from "./units";
 
 export const EGRESS_DIRECTIONS = ["INWARD", "OUTWARD"] as const;
 export type EgressDirection = (typeof EGRESS_DIRECTIONS)[number];
@@ -60,6 +61,7 @@ export const EXIT_TABLE_SCHEMA = lookupTableSchema
   .strict()
   .superRefine((t, ctx) => {
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
+    for (const message of unitProblems(t.columns, [EXIT_TABLE_WIDTH_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")) ctx.addIssue({ code: "custom", message });
   });
 
 export type ExitTableEntry = z.infer<typeof EXIT_TABLE_SCHEMA>;
@@ -124,7 +126,10 @@ export function exitRow(elements: Elements, occupants: number): ExitLookup {
   if (conflict) return bad(`rows from ${best.from} occupants disagree`);
   if (typeof best.width !== "number" || !Number.isFinite(best.width) || best.width < 0) return bad(`the clear width from ${best.from} occupants isn't a number`);
   if (best.swing !== 0 && best.swing !== 1) return bad(`swing_with_egress from ${best.from} occupants must be 0 or 1`);
-  return { s: "ok", name: table.name, minWidthMm: best.width, swingWithEgress: best.swing === 1 };
+  // The width cell is in its column's unit (millimetres unless it says otherwise).
+  const per = millimetresPer(table.columns[wi]!.unit);
+  if (per === null) return bad(unitProblems(table.columns, [EXIT_TABLE_WIDTH_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")[0]!);
+  return { s: "ok", name: table.name, minWidthMm: best.width * per, swingWithEgress: best.swing === 1 };
 }
 
 export type LoadState = { readonly s: "unset" } | { readonly s: "bad"; readonly raw: string } | { readonly s: "ok"; readonly occupants: number };

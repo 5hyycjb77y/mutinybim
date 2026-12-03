@@ -20,7 +20,7 @@ function onDoor(model: ModelState) {
   return runPackLint(model, set).filter((f) => f.rule.startsWith("openings.") && f.elementIds.includes("D"));
 }
 
-it.failing("RED on ec7950a4: a declared 36-minute minimum must not generate a 36-hour mismatch", () => {
+it("RED on ec7950a4: a declared 36-minute minimum must not generate a 36-hour mismatch", () => {
   const table = {
     ...TEST_RATING_TABLE,
     columns: [TEST_RATING_TABLE.columns[0], { ...TEST_RATING_TABLE.columns[1], unit: "min" }],

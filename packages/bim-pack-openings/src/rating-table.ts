@@ -8,6 +8,7 @@ import { lookupTableProblems, lookupTableSchema } from "@permitzip/bim-pack/runt
 import { z } from "zod";
 import { RATING_TABLE_DOOR_COLUMN, RATING_TABLE_PREFIX, RATING_TABLE_SLOT, RATING_TABLE_TYPE, RATING_TABLE_WALL_COLUMN } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
+import { hoursPer, unitProblems } from "./units";
 
 export const RATING_TABLE_SCHEMA = lookupTableSchema
   .extend({
@@ -19,6 +20,7 @@ export const RATING_TABLE_SCHEMA = lookupTableSchema
   .strict()
   .superRefine((t, ctx) => {
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
+    for (const message of unitProblems(t.columns, [RATING_TABLE_WALL_COLUMN, RATING_TABLE_DOOR_COLUMN], hoursPer, "hours or minutes")) ctx.addIssue({ code: "custom", message });
   });
 
 export type RatingTableEntry = z.infer<typeof RATING_TABLE_SCHEMA>;
@@ -69,10 +71,14 @@ export function minDoorRating(elements: Elements, wallHours: number): TableLooku
   const di = table.columns.findIndex((c) => c.key === RATING_TABLE_DOOR_COLUMN);
   if (wi < 0) return { s: "bad", name: table.name, problem: `no ${RATING_TABLE_WALL_COLUMN} column` };
   if (di < 0) return { s: "bad", name: table.name, problem: `no ${RATING_TABLE_DOOR_COLUMN} column` };
+  // Cells are in their column's unit (hours unless it says minutes); compare in hours.
+  const wallPer = hoursPer(table.columns[wi]!.unit);
+  const doorPer = hoursPer(table.columns[di]!.unit);
+  if (wallPer === null || doorPer === null) return { s: "bad", name: table.name, problem: unitProblems(table.columns, [RATING_TABLE_WALL_COLUMN, RATING_TABLE_DOOR_COLUMN], hoursPer, "hours or minutes")[0]! };
   const mins: unknown[] = [];
   for (const row of table.rows) {
     const w = row[wi];
-    if (typeof w === "number" && Math.abs(w - wallHours) <= SAME) mins.push(row[di]);
+    if (typeof w === "number" && Math.abs(w * wallPer - wallHours) <= SAME) mins.push(typeof row[di] === "number" ? (row[di] as number) * doorPer : row[di]);
   }
   if (mins.length === 0) return { s: "no_row", name: table.name };
   const first = mins[0];
