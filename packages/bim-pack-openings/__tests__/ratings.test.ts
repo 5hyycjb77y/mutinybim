@@ -86,7 +86,26 @@ describe("ratingState on walls", () => {
   });
 });
 
+describe("review fixes to the rating reader", () => {
+  const withValues = (values: Record<string, unknown>) => {
+    const m = apply(set, emptyModel("openings-ratings-review"), [level, wall("W-1", 0), door("D-1", "W-1")]);
+    const d = m.elements["D-1"] as BimElement & { values?: Record<string, unknown> };
+    const el = { ...d, values: { ...(d.values ?? {}), ...values } } as BimElement;
+    return withPackSet(set, () => ratingState(withElement(m, el).elements, el));
+  };
+
+  it("a negative hour count doesn't read; it isn't unrated", () => {
+    expect(withValues({ "arch.fire_resistance": -1 })).toEqual({ s: "unreadable", key: "arch.fire_resistance", raw: "-1" });
+  });
+
+  it("an implausible value names the field that supplied it, not the first field with text", () => {
+    expect(withValues({ "arch.fire_resistance": "legacy", "arch.fire_rating": "90" })).toEqual({ s: "implausible", key: "arch.fire_rating", raw: "90", hours: 90 });
+    expect(withValues({ "arch.fire_resistance": 90, "arch.fire_rating": "junk" })).toEqual({ s: "implausible", key: "arch.fire_resistance", raw: "90", hours: 90 });
+  });
+});
+
 describe("isUnratedLike", () => {
-  it.each([undefined, null, false, 0, -1, "", "NR", "0 hours"])("%j is unrated-like", (v) => expect(isUnratedLike(v)).toBe(true));
-  it.each([true, 1, "1 hr", Number.NaN, "45-minute"])("%j is not", (v) => expect(isUnratedLike(v)).toBe(false));
+  it.each([undefined, null, false, 0, -0, "", "NR", "0 hours"])("%j is unrated-like", (v) => expect(isUnratedLike(v)).toBe(true));
+  // Review fix: a negative number is a value that doesn't read, not an "unrated" sentinel.
+  it.each([true, 1, -1, -0.5, "1 hr", Number.NaN, "45-minute"])("%j is not", (v) => expect(isUnratedLike(v)).toBe(false));
 });

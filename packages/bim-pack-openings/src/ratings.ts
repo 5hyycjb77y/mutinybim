@@ -22,7 +22,8 @@ const ZERO_TIME = /^0+(?:\.0+)?\s*(?:min|minutes?|h|hr|hrs|hours?)?$/;
 /** Values that mean "no rating" rather than a rating that doesn't read. */
 export function isUnratedLike(v: unknown): boolean {
   if (v === undefined || v === null || v === false) return true;
-  if (typeof v === "number") return Number.isFinite(v) && v <= 0;
+  // Zero is "no rating"; a negative number is a value that doesn't read, not a sentinel (no upstream reader uses one).
+  if (typeof v === "number") return v === 0;
   if (typeof v === "string") {
     const t = v.trim().toLowerCase();
     return UNRATED_WORDS.has(t) || ZERO_TIME.test(t);
@@ -35,6 +36,22 @@ export function fireResistanceRow(): RatingKindRow | null {
   return ratingKindRow(FIRE_RESISTANCE_KIND);
 }
 
+/**
+ * The parameter that supplied `hours`: the first key whose value, read alone by the kind, gives the same hours.
+ * The kind may read several keys in its own order (Architecture tries a number, then rating text), so the first
+ * non-empty key isn't always the one that counted.
+ */
+function sourceOf(elements: Elements, el: BimElement, keys: readonly string[], hours: number): { readonly key: string; readonly raw: string } | null {
+  for (const key of keys) {
+    const v = elementTypeValue(elements, el, key);
+    if (v === undefined || isUnratedLike(v)) continue;
+    const alone = { ...el, typeId: undefined, values: { [key]: v } } as BimElement;
+    const h = ratingOf(elements, alone, FIRE_RESISTANCE_KIND);
+    if (h !== null && Math.abs(h - hours) <= 1e-9) return { key, raw: String(v) };
+  }
+  return null;
+}
+
 export function ratingState(elements: Elements, el: BimElement): RatingState {
   const row = fireResistanceRow();
   if (!row) return { s: "missing" };
@@ -42,11 +59,8 @@ export function ratingState(elements: Elements, el: BimElement): RatingState {
   if (hours !== null) {
     const levels = row.levels ?? [];
     if (levels.length > 0 && hours > Math.max(...levels) + 1e-9) {
-      for (const key of row.parameterKeys) {
-        const v = elementTypeValue(elements, el, key);
-        if (!isUnratedLike(v)) return { s: "implausible", key, raw: String(v), hours };
-      }
-      return { s: "implausible", key: row.parameterKeys[0] ?? "", raw: String(hours), hours };
+      const from = sourceOf(elements, el, row.parameterKeys, hours);
+      return { s: "implausible", key: from?.key ?? row.parameterKeys[0] ?? "", raw: from?.raw ?? String(hours), hours };
     }
     return { s: "rated", hours };
   }

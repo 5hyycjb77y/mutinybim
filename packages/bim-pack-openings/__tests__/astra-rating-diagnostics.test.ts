@@ -6,7 +6,7 @@ import { apply, door, emptyModel, level, openingsSet, setValues, wall } from "./
 
 const set = openingsSet();
 
-it.failing("RED on ec7950a4: the 90-hour diagnostic must quote the field that actually supplied 90", () => {
+it("RED on ec7950a4: the 90-hour diagnostic must quote the field that actually supplied 90", () => {
   const model = apply(set, emptyModel("review-rating-source"), [
     level, wall("W", 0),
     door("D", "W", { "arch.fire_resistance": "legacy", "arch.fire_rating": "90" }),
@@ -16,7 +16,7 @@ it.failing("RED on ec7950a4: the 90-hour diagnostic must quote the field that ac
   expect(findings[0]?.message).toContain('"90" (arch.fire_rating)');
 });
 
-it.failing("RED on ec7950a4: a negative wall-hour count must make the rating check visibly inconclusive", () => {
+it("RED on ec7950a4: a negative wall-hour count must make the rating check visibly inconclusive", () => {
   const base = apply(set, emptyModel("review-negative-hours"), [
     level, wall("W", 0, { values: { "arch.fire_resistance": 1 } }),
     door("D", "W", { "arch.fire_rating": "20 min" }), saveTable(),
