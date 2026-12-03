@@ -1654,8 +1654,9 @@ export const plumbing = {
    * optionally inserts every proposed cleanout in-line when `apply: true`.
    */
   proposeCleanouts(ctx: ScriptContext, spec: ProposeCleanoutsSpec = {}): ProposeCleanoutsResult {
-    const segmentIds = onWorking(ctx, "plumbing.proposeCleanouts", (m) => {
-      if (spec.segments && spec.segments.length > 0) return [...spec.segments];
+    const { segmentIds, units } = onWorking(ctx, "plumbing.proposeCleanouts", (m) => {
+      const units = unitSystemOf(m);
+      if (spec.segments && spec.segments.length > 0) return { segmentIds: [...spec.segments], units };
       const sysId = spec.system ? resolvePipeSystem(m, spec.system).id : null;
       const horizontalDrains = elementsOfKind(m.elements, "run_segment")
         .filter((s) => {
@@ -1674,7 +1675,7 @@ export const plumbing = {
             : "No horizontal drainage pipe segments found in the working model; pass `segments` or route a drain first.",
         );
       }
-      return horizontalDrains;
+      return { segmentIds: horizontalDrains, units };
     });
 
     const spacingFt = spec.spacing !== undefined ? lengthFt(spec.spacing, "Cleanout spacing") : undefined;
@@ -1722,7 +1723,7 @@ export const plumbing = {
         const itemPrefix = `${prefix}-${idx + 1}`;
         // Skip if an existing cleanout (or one placed earlier in this loop) is already within 600 mm clearance.
         const overlapCheck = onWorking(ctx, "plumbing.proposeCleanouts:clearance", (m) => {
-          if (hasExistingCleanoutNear(m, segId, atMm, 600)) return { skip: "existing cleanout within 600 mm clearance" as const };
+          if (hasExistingCleanoutNear(m, segId, atMm, 600)) return { skip: `existing cleanout within ${lengthText(600, units)} clearance` };
           const seg = m.elements[segId];
           if (seg?.kind !== "run_segment") return { skip: `segment ${segId} no longer exists` as const };
           const pinned = m.elements[g.typeId]?.kind === "part_type";
@@ -1762,13 +1763,13 @@ export const plumbing = {
           return { skip: null, plan, nearHostedFitting };
         });
         if (overlapCheck.skip) {
-          applyNotes.push(`Skipped cleanout on ${segId} at ${Math.round(atMm)} mm: ${overlapCheck.skip}.`);
+          applyNotes.push(`Skipped cleanout on ${segId} at ${lengthText(atMm, units)}: ${overlapCheck.skip}.`);
           continue;
         }
         const plan = overlapCheck.plan;
         if ("refused" in plan) {
           if (overlapCheck.nearHostedFitting) {
-            applyNotes.push(`Skipped cleanout on ${segId} at ${Math.round(atMm)} mm: ${plan.refused} (fitting nearby).`);
+            applyNotes.push(`Skipped cleanout on ${segId} at ${lengthText(atMm, units)}: ${plan.refused} (fitting nearby).`);
             continue;
           }
           // Graceful fallback to hosted wye cleanout accessory when clear of existing cleanouts/fittings
@@ -1784,7 +1785,7 @@ export const plumbing = {
             placedIds.push(accId);
           } catch (err) {
             if (!(err instanceof ScriptRunError)) throw err;
-            applyNotes.push(`Skipped cleanout on ${segId} at ${Math.round(atMm)} mm: ${err.message}`);
+            applyNotes.push(`Skipped cleanout on ${segId} at ${lengthText(atMm, units)}: ${err.message}`);
           }
         } else {
           for (const cmd of plan) ctx.editSteps(cmd);
