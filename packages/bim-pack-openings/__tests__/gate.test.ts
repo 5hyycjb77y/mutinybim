@@ -49,27 +49,61 @@ describe("the gate facility", () => {
   });
 });
 
-/** One change on a clean door that should raise exactly one rule there and nowhere else; a string says why there's none. */
-type Mutation = (d: GateDoor, m: ModelState) => unknown[] | string;
+/**
+ * Single changes on a clean door that should raise exactly one rule there and nowhere else, tried in order (each
+ * candidate is one change); a string says why there's none. Review fix: more than one candidate per rule, so a
+ * cell isn't logged N/A when another single change would do.
+ */
+type Mutation = (d: GateDoor, m: ModelState) => readonly (readonly unknown[])[] | string;
 
 const opposite: Readonly<Record<string, string>> = { LH: "RH", RH: "LH", LHR: "RHR", RHR: "LHR" };
 
 const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
-  [R.doorRatingMismatch]: (d) => (d.wallHours !== null ? [setValues([d.id], { "arch.fire_rating": "20 min" })] : [setValues([wallOf(d.id)], { "arch.fire_resistance": 1 })]),
-  [R.closingLatching]: (d) => (d.set!.closingDevice === "none" ? "the set already has no closer" : [saveSet(setOf(d.id), { ...d.set!, closingDevice: "none" }, setOf(d.id))]),
-  [R.holdOpen]: (d) => [saveSet(setOf(d.id), { ...d.set!, holdOpen: "mechanical" }, setOf(d.id))],
-  [R.hardwareSetMissing]: (d) => [setValues([d.id], { "openings.hardware_set": null })],
+  [R.doorRatingMismatch]: (d) => [d.wallHours !== null ? [setValues([d.id], { "arch.fire_rating": "20 min" })] : [setValues([wallOf(d.id)], { "arch.fire_resistance": 1 })]],
+  [R.closingLatching]: (d) => [
+    ...(d.set!.closingDevice === "none" ? [] : [[saveSet(setOf(d.id), { ...d.set!, closingDevice: "none" }, setOf(d.id))]]),
+    [setValues([d.id], { "arch.fire_rating": "45 min" })],
+  ],
+  [R.holdOpen]: (d) => [[saveSet(setOf(d.id), { ...d.set!, holdOpen: "mechanical" }, setOf(d.id))]],
+  [R.hardwareSetMissing]: (d) => [[setValues([d.id], { "openings.hardware_set": null })]],
   [R.handingMismatch]: (d, m) => {
     const h = withPackSet(set, () => doorHanding(m.elements, m.elements[d.id]!));
-    return [saveSet(setOf(d.id), { ...d.set!, handed: h === null ? "LH" : (opposite[h] ?? "LH") }, setOf(d.id))];
+    return [[saveSet(setOf(d.id), { ...d.set!, handed: h === null ? "LH" : (opposite[h] ?? "LH") }, setOf(d.id))]];
   },
-  [R.operationMismatch]: (d) => [saveSet(setOf(d.id), { ...d.set!, pairHardware: d.set!.pairHardware === "none" ? "coordinator" : "none" }, setOf(d.id))],
-  [R.doorRatingUnreadable]: (d) => [setValues([d.id], { "arch.fire_rating": "45-minute" })],
-  [R.ratingNotChecked]: (d) => [setValues([wallOf(d.id)], { "arch.fire_resistance": 3 })],
-  [R.exitSwingDirection]: (d) => (d.exit?.egress ? [setValues([d.id], { "openings.egress_direction": d.exit.egress === "INWARD" ? "OUTWARD" : "INWARD" })] : "needs an occupant load and an egress direction"),
-  [R.exitClearWidth]: (d) => [setValues([d.id], { "openings.occupant_load": 150 })],
-  [R.exitNotChecked]: (d) => (d.exit ? [setValues([d.id], { "openings.egress_direction": null })] : [setValues([d.id], { "openings.occupant_load": 60 })]),
+  [R.operationMismatch]: (d) => [[saveSet(setOf(d.id), { ...d.set!, pairHardware: d.set!.pairHardware === "none" ? "coordinator" : "none" }, setOf(d.id))]],
+  [R.doorRatingUnreadable]: (d) => [[setValues([d.id], { "arch.fire_rating": "45-minute" })]],
+  [R.ratingNotChecked]: (d) => [[setValues([wallOf(d.id)], { "arch.fire_resistance": 3 })], [setValues([wallOf(d.id)], { "arch.fire_rating": "test text" })]],
+  [R.exitSwingDirection]: (d) => (d.exit?.egress ? [[setValues([d.id], { "openings.egress_direction": d.exit.egress === "INWARD" ? "OUTWARD" : "INWARD" })]] : "needs an occupant load and an egress direction"),
+  [R.exitClearWidth]: (d) => [[setValues([d.id], { "openings.occupant_load": 150 })]],
+  [R.exitNotChecked]: (d) => [d.exit ? [setValues([d.id], { "openings.egress_direction": null })] : [setValues([d.id], { "openings.occupant_load": 60 })]],
 };
+
+/** The cells no single change can raise alone, each for the reason the verbose log gives. */
+// Unrated doors in unrated walls need two changes for the rated-door rules; doors with no exit values need two
+// for the swing rule; a load of 150 on a door with no egress direction also raises "not checked"; rating D-C5's or
+// D-C6's wall also trips closing (D-C5's set has no closer, D-C6's no latching); D-C6 swings both ways, so a load alone raises nothing.
+const EXPECTED_NA: readonly string[] = [
+  "D-C1 × openings.rated_door_closing_latching",
+  "D-C1 × openings.rated_door_hold_open",
+  "D-C1 × openings.exit_swing_direction",
+  "D-C1 × openings.exit_clear_width",
+  "D-C2 × openings.exit_swing_direction",
+  "D-C2 × openings.exit_clear_width",
+  "D-C3 × openings.exit_swing_direction",
+  "D-C3 × openings.exit_clear_width",
+  "D-C4 × openings.exit_swing_direction",
+  "D-C4 × openings.exit_clear_width",
+  "D-C5 × openings.door_rating_mismatch",
+  "D-C5 × openings.rated_door_hold_open",
+  "D-C5 × openings.exit_swing_direction",
+  "D-C5 × openings.exit_clear_width",
+  "D-C6 × openings.door_rating_mismatch",
+  "D-C6 × openings.rated_door_hold_open",
+  "D-C6 × openings.exit_swing_direction",
+  "D-C6 × openings.exit_not_checked",
+  "D-C7 × openings.rated_door_closing_latching",
+  "D-C7 × openings.rated_door_hold_open",
+];
 
 describe("mutation proof: one change per rule on a clean door", () => {
   const fixed = fixAll(base);
@@ -98,26 +132,40 @@ describe("mutation proof: one change per rule on a clean door", () => {
 
   it("the wider matrix: each clean door against each rule, where one change suffices", () => {
     const lines: string[] = [];
+    const na: string[] = [];
     const hits = new Map<string, number>(ALL_RULE_IDS.map((r) => [r, 0]));
     for (const d of clean) {
       for (const rule of ALL_RULE_IDS) {
-        const raws = MUTATIONS[rule](d, fixed);
-        if (typeof raws === "string") {
-          lines.push(`${d.id} × ${rule}: N/A (${raws})`);
+        const candidates = MUTATIONS[rule](d, fixed);
+        if (typeof candidates === "string") {
+          lines.push(`${d.id} × ${rule}: N/A (${candidates})`);
+          na.push(`${d.id} × ${rule}`);
           continue;
         }
-        const after = byDoor(apply(set, fixed, raws));
-        const own = after.get(d.id) ?? [];
-        const others = GATE_DOORS.filter((o) => o.id !== d.id && (after.get(o.id) ?? []).length > 0).map((o) => o.id);
-        if (own.length === 1 && own[0] === rule && others.length === 0) {
+        const tried: string[] = [];
+        let ok = false;
+        for (const raws of candidates) {
+          const after = byDoor(apply(set, fixed, raws));
+          const own = after.get(d.id) ?? [];
+          const others = GATE_DOORS.filter((o) => o.id !== d.id && (after.get(o.id) ?? []).length > 0).map((o) => o.id);
+          if (own.length === 1 && own[0] === rule && others.length === 0) {
+            ok = true;
+            break;
+          }
+          tried.push(`[${own.join(", ")}]${others.length ? ` and touches ${others.join(", ")}` : ""}`);
+        }
+        if (ok) {
           hits.set(rule, (hits.get(rule) ?? 0) + 1);
           lines.push(`${d.id} × ${rule}: ok`);
         } else {
-          lines.push(`${d.id} × ${rule}: N/A (one change raises [${own.join(", ")}]${others.length ? ` and touches ${others.join(", ")}` : ""}; needs two changes)`);
+          lines.push(`${d.id} × ${rule}: N/A (each single change raises ${tried.join(" or ")}; needs two changes)`);
+          na.push(`${d.id} × ${rule}`);
         }
       }
     }
     console.log(`gate mutation matrix (clean doors × rules):\n${lines.join("\n")}`);
     for (const rule of ALL_RULE_IDS) expect([rule, (hits.get(rule) ?? 0) > 0]).toEqual([rule, true]);
+    // Review fix: the N/A cells are pinned, so a cell that used to pass can't quietly turn into an N/A.
+    expect(na).toEqual(EXPECTED_NA);
   });
 });

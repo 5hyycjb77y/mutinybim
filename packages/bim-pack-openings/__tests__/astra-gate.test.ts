@@ -6,7 +6,7 @@ import { RULE_IDS } from "../src";
 import { buildGateModel, GATE_DOORS, wallOf } from "./fixtures/made-up-openings";
 import { apply, openingsSet, setValues } from "./helpers/model";
 
-it.failing("RED on ec7950a4: the matrix must count four independently demonstrated single-field edits", () => {
+it("RED on ec7950a4: the matrix must count four independently demonstrated single-field edits", () => {
   const set = openingsSet();
   const fixed = apply(set, buildGateModel(set), GATE_DOORS.flatMap((d) => d.fix ?? []));
   const findings = (m: typeof fixed) => runPackLint(m, set).filter((f) => f.rule.startsWith("openings."));
