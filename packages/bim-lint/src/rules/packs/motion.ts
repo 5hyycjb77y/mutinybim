@@ -249,7 +249,7 @@ function hasTravel(def: PartTypeDefinition): boolean {
 function losesMaterialAtMedium(def: PartTypeDefinition): boolean {
   return def.model !== undefined && "features" in def.model && def.model.features.some((f) => {
     if (!("operation" in f) || !("visibility" in f) || !f.visibility) return false;
-    return f.operation === "join" ? !f.visibility.includes("medium")
+    return f.operation === "join" ? f.visibility.includes("fine") && !f.visibility.includes("medium")
       : f.visibility.includes("medium") && !f.visibility.includes("fine");
   });
 }

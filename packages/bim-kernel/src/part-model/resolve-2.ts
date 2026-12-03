@@ -456,12 +456,14 @@ export function resolveSolidFeatures(model: SolidProgramModel, num: (d: Dim, fie
         break;
       }
       case "imported": {
+        const fineBoundsOnly = !visible && f.operation === "join" && !!f.visibility?.includes("fine");
+        if (!visible && !fineBoundsOnly) break;
         const x = safe(f.at.x, `"${f.name}" x`);
         const y = safe(f.at.y, `"${f.name}" y`);
         const z = safe(f.at.z, `"${f.name}" z`);
         const turn = f.rotationDeg === undefined ? 0 : safe(f.rotationDeg, `"${f.name}" turn`);
         if (x === null || y === null || z === null || turn === null) break;
-        const body = effectiveImportedBody(f.body, detail);
+        const body = effectiveImportedBody(f.body, fineBoundsOnly ? "fine" : detail);
         if (!body) {
           unloaded.push({ field: f.id, message: `"${f.name}": its body file (${f.body.format}, ${f.body.contentHash.slice(0, 12)}) isn't loaded here, so the part can't be drawn yet` });
           break;
