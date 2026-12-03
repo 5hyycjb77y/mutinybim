@@ -14,7 +14,7 @@ import { importedBodyGeometryKey } from "./part-model/bodies";
 import { encloseSweptMeshes, escapingRestBounds, foot, MAX_SWEEP_COORDINATE_MM, MAX_TURN_PER_STEP_DEG, refineRepresentedSweepBounds, scanSweep, sweepStates, type RestBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./part-model/motion";
 import { bodiesMeshKey, isDetailBlind, partMeshProvider, partMeshProviderGeneration } from "./part-model/mesh-provider";
 import { dimAffine } from "./part-model/affine";
-import { float32Ulp } from "./part-model/resolve-common";
+import { float32Ulp, vecLen, vecSub } from "./part-model/resolve-common";
 import type { PartModel3 } from "./part-model/schema-3";
 import type { PartSweep } from "./part-model/clearance";
 import type { UnitSystem } from "./display-units";
@@ -712,7 +712,7 @@ export interface PartSweepResult {
   readonly reach?: { readonly min: Vec3; readonly max: Vec3 };
 }
 
-const dist = (p: Vec3, q: Vec3): number => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+const dist = (p: Vec3, q: Vec3): number => vecLen(vecSub(p, q));
 
 /** Enclose each rigid chain by summing link lengths and bounded slide travel back to the fixed pivot. */
 function uncertifiedReach(def: PartTypeDefinition, model: PartModel3, driver: string, values: Readonly<Record<string, ParamValue>>, first: SweepState, bounds: SweptBounds, represented?: RestBounds): { readonly min: Vec3; readonly max: Vec3 } | null {

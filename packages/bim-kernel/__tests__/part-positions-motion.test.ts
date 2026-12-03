@@ -706,12 +706,14 @@ describe("a travel position sweeps a parameter range", () => {
     const over = at("turned_over", 3000);
     expect(over.bottomMm).toBeCloseTo(3000 - swept.max[2], 9);
     expect(over.topMm).toBeCloseTo(3000 - swept.min[2], 9);
-    expect(over.min[1]).toBeCloseTo(-swept.max[1], 9);
+    expect(over.min).toEqual([swept.min[0], -swept.max[1], -swept.max[2]]);
+    expect(over.max).toEqual([swept.max[0], -swept.min[1], -swept.min[2]]);
     // On its side, (x, y, z) -> (-z, y, x): the travel's reach along x stands up.
     const side = at("on_side", 0);
     expect(side.bottomMm).toBeCloseTo(swept.min[0], 9);
     expect(side.topMm).toBeCloseTo(swept.max[0], 9);
-    expect(side.min[0]).toBeCloseTo(-swept.max[2], 9);
+    expect(side.min).toEqual([-swept.max[2], swept.min[1], swept.min[0]]);
+    expect(side.max).toEqual([-swept.min[2], swept.max[1], swept.max[0]]);
   });
 
   it("the placed part keeps the swept space clear in whatever position it is, as a travel envelope", () => {
