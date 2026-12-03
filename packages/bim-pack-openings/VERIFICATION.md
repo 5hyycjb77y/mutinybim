@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 10)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 11)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,12 +6,12 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (33 suites, 450 tests pass and 1 is skipped), with the private clean-room term list
+- **ran**: jest on this package (35 suites, 477 tests pass and 1 is skipped), with the private clean-room term list
   enabled. The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
   below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
-  (exit 0, 23 s).
+  (exit 0, 30 s).
 - **ran**: ESLint on the package (exit 0). See the gaps below: the repo's rules barely touch this package.
 - **ran**: the licence check, `node eslint/plugins/mutinybim-oss-boundary-licenses.mjs`:
   "38 packages, all Apache-2.0; 0 chat packages, no refused dependencies".
@@ -19,7 +19,8 @@ a fanless laptop, with one heavy job at a time.
   ratchet, image packages, pack isolation, the civil pack, the core tool budget, and no add-on cycle in lint.
 - **ran**: `npm run -s docs:check` (exit 0).
 - **ran**: footprint. Against `43d4e911`, the branch changes only `packages/bim-pack-openings/**` and the two
-  workspace entries in `package-lock.json`. No file under bim-kernel, bim-lint or bim-first-party changes.
+  workspace entries in `package-lock.json` (batch 11 changes only the package entry's version, to 0.2.0). No file
+  under bim-kernel, bim-lint or bim-first-party changes.
 - **ran**: the miswire demo, `node node_modules/tsx/dist/cli.mjs packages/bim-pack-openings/examples/run-demo.ts`.
   It ends "14 of 14 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
   mistakes in jest.
@@ -204,6 +205,29 @@ The gate gains D-C10 (fail-secure, egress free; clean) and D-F14 (fail-safe, hel
 named mutations are now single fields: holding D-C10's egress side raises the error, and holding D-C8's raises the
 warning. The demo has a fourteenth mistake.
 
+### Batch 11: the batch 7 to 9 verify pass (`__tests__/review-b7-9-fixes.test.ts`, ran)
+
+A third hostile review (`REVIEW-OPENINGS-B7-9.md` beside this file, reviewing `2db59ed4`) raised five mediums and
+six lows, with 5 red tests in `__tests__/astra-batches-7-9.test.ts`. It was applied the same way as the batch 10
+one: authorship kept, report moved beside this file. On the batch 10 tip `27b3b136`, three of the five were already
+green: batch 10's form check and exact row comparison fixed them. Batch 11 pins those three with its own tests and
+fixes the other two. All 5 are now plain passing tests.
+
+| Finding | Answer | Evidence |
+| --- | --- | --- |
+| Medium (batch 9): an invalid stored leaf setting prints as verified | **Fixed in batch 10, sharpened here.** The form checks each record with the hardware-set schema (batch 10, the batch 5 review's form finding). This is the same helper, not a second fix. Batch 11 quotes the stored value, so a stray space shows: `invalid ("each_leaf ")`. A null reads "unreadable (null)", and an absent field reads as unspecified ("" for CLOSING LEAVES, "none" for MECHANICAL LOCK). One helper serves every choice column; a test covers LATCHING too. | review test; 3 builder tests |
+| Medium (batch 7): an unreadable operation setting prints as a choice | **Fixed in batch 10**, by the same helper; pinned with the leaf case. | review test; builder test |
+| Medium (batch 8): a row permutation changes the result | **Fixed in batch 10.** Counts are compared exactly, and exact equality is transitive, so grouping doesn't depend on order. Near-duplicate counts therefore don't need refusing at save. All six orders of the review's three rows pick the 35.0000016 row (deduction 0) and give the same findings. | review test; 2 builder tests |
+| Medium (batch 8): "888 mm clear, under the 888 mm" | **Fixed.** The widths the door has round down, the width it needs rounds up, and the finding says how far short: "D: 887 mm clear (924 mm wide, less 37 mm), 0.1 mm short of the 888 mm that 60 occupants need (Test-only exit table)." A shortfall under the display step (1 mm or 1/16") is given to 0.1 mm or 0.001", and reads "just short of" when even that shows 0. A shortfall of a step or more rounds up, so widening by what it says is enough. What the rule decides is unchanged, so it stays at rule version 1. | review test; 6 builder tests (mm, feet and inches, just short, no deduction, exact minimum, 40-character mark) |
+| Low (batch 9): long legal ids crowd out the observed leaf | **Fixed in all three closing messages**, not just the pair one. Each now gives what the set does first, then the set id, then the requirement: "D-1: only the pair's active leaf closes (hardware set HW-1); a rated door needs a closer on each leaf." The same applies to no closer or latching, and to a mechanical hold-open. With a 40-character mark and set id, only the general requirement can be cut. | review test; 3 builder tests |
+| Objection (batch 8): two wrong deduction builds survive the tests | **Fixed.** With unequal deductions (0, 37 and 40 mm), each of seven counts reads its own row. At 60 occupants, 925 passes and 924 fails. The clamped zero is pinned as displayed, in mm and in feet and inches. Mutation, ran on scratch edits that were then restored: always taking the first row's deduction fails 2 tests, and dropping the clamp fails 1. | 3 builder tests |
+| Objection (batch 8): conversion can overflow | **Fixed.** A width or deduction cell that is a finite number but overflows in millimetres is refused at save: "column k, row n: too large to convert to millimetres". A table written by hand stops the check with that reason, and nothing prints as Infinity. 1e300 m still saves. Without the guard, these 3 tests fail. Rating columns convert to hours by factors of 1 or less, so they can't overflow. | 4 builder tests |
+| Objection (batch 7): the legacy-record test passes for an absent record | **Fixed.** The test checks the record's id before the missing field. | `mechanical-lock.test.ts` |
+| Objection (batch 8): a version-only pin can't tell builds apart | **Fixed.** The add-on is now 0.2.0, under a versioning rule (README, "Versions"). A test checks that the manifest, `package.json` and the lockfile's entry agree. Every build up to `27b3b136` called itself 0.1.0, so pin those by commit. | `pack.test.ts` |
+| Objection (batch 9): the gate can substitute another closing defect | **Accepted as evidence, no change.** The gate checks rule ids per door, not reasons. The dedicated closing-leaves tests are the evidence for the active-leaf branch: the review saw 3 of 10 fail with it disabled. | read |
+| Objection (batch 8): deductions of 0.3 and 0.1 + 0.2 disagree | **Kept.** Rows for one count must agree exactly, or both checks stop ("rows from 35 occupants disagree"). That never picks one row silently. A tolerance would bring back the order dependence fixed above. | design |
+| Run note (batch 9): a new reason on an already-open id gives empty new and resolved lists | **Host behaviour.** The edit API compares finding ids (bim-lint `block.ts`), so a consumer that shows a finding's message needs a full refresh when only the reason changes. Listed under known gaps; not an engine ask. | read |
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -218,8 +242,8 @@ timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
 | --- | --- | --- | --- |
-| Gate facility (24 doors) | 0.25 / 1.07 / 3.00 / 3.39 ms | 0.04 ms | 1.03 ms |
-| XS full model (2,121 elements, 16 doors) | 0.21 / 0.96 / 1.17 / 2.10 ms | 0.05 ms | 0.91 ms |
+| Gate facility (24 doors) | 0.26 / 1.19 / 2.74 / 3.76 ms | 0.04 ms | 1.15 ms |
+| XS full model (2,121 elements, 16 doors) | 0.22 / 1.02 / 1.50 / 2.01 ms | 0.06 ms | 0.96 ms |
 
 Budgets:
 
@@ -230,7 +254,9 @@ Both runs are under both budgets with room to spare. The test asserts them:
 - on a developer machine, the median and p95 must meet the repo target, and no edit may reach the hard stop;
 - with `MUTINYBIM_PERF_BUDGETS=relative` (as CI sets it), the pack's own p95 cost over the same edits without it must
   stay under the hard stop.
-The log names the machine (platform, CPU and Node). Run to run, the medians move by about 0.2 ms.
+The log names the machine (platform, CPU and Node). Run to run, the medians move by about 0.2 ms. Batch 11: the
+numbers above are from the file run alone. A run straight after the full suite, with other work on the Mac (load
+average near 4), gave a 1.71 ms median and a 4.72 ms p95 on the gate facility, still under both budgets.
 
 ### Clean room (`__tests__/clean-room.test.ts`, ran)
 
@@ -350,6 +376,10 @@ The review's fixes are listed under "The review" above. These three are the buil
 - Batch 10 residuals from the review, answered in the batch 10 section: a current stage that can't be read makes
   every table apply; the swing side is read from the Architecture provider's display words; a pair's width is its
   whole nominal opening.
+- Batch 11: when an open finding keeps its id but its reason changes (for example a set changed from "no closer" to
+  "no closer and no latching"), the per-edit lists show nothing new or resolved, since the edit API compares ids
+  (bim-lint block.ts). A screen that shows the message needs a full refresh. Deduction cells must agree exactly
+  between rows for one count (0.3 and 0.1 + 0.2 don't).
 - Lint's `reads` type lists element kinds only. The rules read the stage plan record by its kind through one
   narrow cast (`src/rules/reads.ts`); the per-edit stage test shows the engine honours it.
 - `hardware_set_missing.available` walks the model once per revision through the kernel's catalog index. That
