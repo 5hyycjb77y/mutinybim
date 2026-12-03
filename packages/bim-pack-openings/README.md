@@ -25,26 +25,30 @@ numbers of its own, and its test tables use invented values that match no code. 
   problem. It never guesses.
 - `openings.door_rating_unreadable` (warning): the door's rating text doesn't read as a time, or reads as an hour count
   no rating reaches ("90" is read as 90 hours).
-- `openings.rated_door_closing_latching` (error): a door that is rated, or sits in a rated wall, should close and latch
-  by itself, so its hardware set needs a closing device and latching.
-- `openings.rated_door_hold_open` (error): such a door should not be held open unless the hold-open lets go on a fire or
-  smoke signal, so a mechanical hold-open fails.
-- `openings.hardware_set_missing` (warning): every door names a hardware set saved in the model, once the model has any.
-- `openings.hardware_handing_mismatch` (warning): a handed hardware set matches the door's handing, as the schedule
-  shows it.
-- `openings.hardware_operation_mismatch` (warning): pair hardware goes on pairs, and a pair has pair hardware.
+- `openings.rated_door_closing_latching` (error): flags a door that is rated, or sits in a rated wall, when its
+  hardware set records no closing device or no latching.
+- `openings.rated_door_hold_open` (error): flags such a door when its hardware set's hold-open is `mechanical`. A
+  hold-open recorded as releasing on a fire or smoke signal isn't flagged.
+- `openings.hardware_set_missing` (warning): flags a door that names no hardware set saved in the model, once the
+  model has any.
+- `openings.hardware_handing_mismatch` (warning): flags a handed hardware set that differs from the door's handing,
+  as the schedule shows it.
+- `openings.hardware_operation_mismatch` (warning): flags pair hardware recorded on a single leaf, and a pair with no
+  pair hardware. Every `DOUBLE_DOOR_*` operation counts as a pair.
 
 Exit doors are doors where the designer has supplied the occupant load the door serves ("Occupant load served
 (Openings)"). Their egress direction ("Egress direction (Openings)") is given in the same terms as the door's swing:
 INWARD or OUTWARD. The minimum clear width, and whether the door must swing with egress, come from the one exit table
 saved in the model, using the row for the door's occupant count.
 
-- `openings.exit_swing_direction` (error): when the exit table says a door with this many occupants must swing with
-  egress, a door that swings one way must swing the way people leave. A door that swings both ways passes.
-- `openings.exit_clear_width` (error): the door's opening width is at least the exit table's clear width for its
+- `openings.exit_swing_direction` (error): when the exit table's row for the door's occupant count says it must swing
+  with egress, flags a door that swings one way against its egress direction. A door that swings both ways isn't
+  flagged.
+- `openings.exit_clear_width` (error): flags a door whose opening width is under the exit table's clear width for its
   occupant count.
 - `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a load that isn't a
-  number, no table, more than one table, no row, a table problem, no egress direction, or a door that doesn't swing.
+  number, no table, more than one table, no row, a table problem, no egress direction, a door that doesn't swing, or
+  a pair whose leaves swing opposite ways.
 
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.
