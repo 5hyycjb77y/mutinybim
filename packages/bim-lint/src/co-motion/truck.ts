@@ -29,10 +29,12 @@ export interface Tagged {
 /**
  * The design truck, as an envelope. Millimetres.
  *
- * The width over mirrors governs. At 2,896 mm the shallowest fold that clears it (fold_q 0.856 on the runner's
- * 0.001 grid, 77.04 degrees) leaves 1.7 mm beyond the 150 mm clearance on each side. That 1.7 mm is only the grid
- * rounding the exact minimum fold up (closed form; a 1 ms replay found 151.7 mm), not spare room: a truck any wider
- * than assumed needs a deeper fold.
+ * The width over mirrors governs. At 2,896 mm the shallowest fold that clears it is fold_q 0.856 on the runner's
+ * 0.001 grid (77.04 degrees): certified clear in the model, 1.7 mm to spare beyond the 150 mm clearance on each side;
+ * real installation tolerances are not in it. The 1.7 mm is the grid rounding the exact minimum fold up (closed form;
+ * the limiting step's certified margin is 1.679 mm, west fold against the mirrors, hull form). It is a margin in the
+ * nominal model, not a physical tolerance: a 0.05 degree hold error (about 1.8 mm) or mirrors 2 mm wider than assumed
+ * use it up, and a truck any wider than assumed needs a deeper fold. Nothing here says the door clears a real truck.
  */
 export const DESIGN_TRUCK = {
   height: { value: 3912, tag: "READ-unverified", note: "overall height 12 ft 10 in (154.0 in = 3,911.6 mm), rounded up; reported from SVI's as-built spec sheet, not yet read here" },
