@@ -95,6 +95,7 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 export type ExitLookup =
   | { readonly s: "none" }
+  | { readonly s: "off_stage"; readonly stage: string; readonly saved: number }
   | { readonly s: "duplicates"; readonly scope: "project" | "firm"; readonly ids: readonly string[] }
   | { readonly s: "bad"; readonly name: string; readonly problem: string }
   | { readonly s: "no_row"; readonly name: string }
@@ -109,6 +110,7 @@ const SAME = 1e-6;
 export function exitRow(elements: Elements, occupants: number): ExitLookup {
   const pick = pickTable(elements, EXIT_TABLE_TYPE, EXIT_TABLE_SCHEMA, pickCache);
   if (pick.s === "none") return { s: "none" };
+  if (pick.s === "off_stage") return pick;
   if (pick.s === "duplicates") return { s: "duplicates", scope: pick.scope, ids: pick.ids };
   if (pick.s === "unreadable") return { s: "bad", name: pick.name, problem: pick.problem };
   const table = pick.table;

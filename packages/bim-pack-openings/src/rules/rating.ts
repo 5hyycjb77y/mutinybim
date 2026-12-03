@@ -53,6 +53,7 @@ const ratingNotChecked: RuleDef = {
     const wallH = hoursText(row, hs.hours);
     const t = minDoorRating(elements, hs.hours);
     if (t.s === "none") return say(ids, `no rating table is saved in this model for the ${wallH} wall ${wall}.`);
+    if (t.s === "off_stage") return say(ids, `no rating table applies at stage ${quoted(t.stage, 24)} (${t.saved} saved for other stages).`);
     if (t.s === "duplicates") return say(ids, `${t.ids.length} ${t.scope} rating tables apply (${t.ids.join(", ")}); keep one.`);
     if (t.s === "no_row") return say(ids, `rating table ${tableName(t.name)} has no row for a ${wallH} wall.`);
     if (t.s === "bad") return say(ids, `rating table ${tableName(t.name)}: ${t.problem}.`);

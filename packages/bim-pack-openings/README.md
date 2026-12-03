@@ -29,8 +29,8 @@ Each check, and what it rests on:
 - `openings.door_rating_mismatch` (error): the door's fire rating is below the minimum that the one rating table saved
   in this model gives for its host wall's rating. The basis is that table, whoever saved it.
 - `openings.rating_not_checked` (info): the rating check couldn't run, and the finding says why: no rating kind
-  loaded, a missing host, a wall rating that doesn't read, no table, more than one table, no row, or a table with a
-  problem. It never guesses.
+  loaded, a missing host, a wall rating that doesn't read, no table, tables saved only for other stages, more than one
+  table, no row, or a table with a problem. It never guesses.
 - `openings.door_rating_unreadable` (warning): the door's rating text doesn't read as a time, or reads as an hour count
   no rating reaches ("90" is read as 90 hours).
 - `openings.rated_door_closing_latching` (error): flags a door that is rated, or sits in a rated wall, when its
@@ -59,8 +59,8 @@ saved in the model, using the row for the door's occupant count.
   A cell that isn't a number, or is negative, is refused when the table is saved. Without the column, the nominal
   width is used.
 - `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a load that isn't a
-  number, no table, more than one table, no row, a table problem, no egress direction, a door that doesn't swing, or
-  a pair whose leaves swing opposite ways.
+  number, no table, tables saved only for other stages, more than one table, no row, a table problem, no egress
+  direction, a door that doesn't swing, or a pair whose leaves swing opposite ways.
 
 An exit door's hardware set can also record an electrified lock. `electrifiedLock` is `none`, `fail_safe` (unlocked
 without power) or `fail_secure` (locked without power). `egressSide` says whether that lock leaves the side people

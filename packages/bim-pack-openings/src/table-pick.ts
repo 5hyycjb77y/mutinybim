@@ -35,6 +35,8 @@ export interface TableSchema<T> {
 
 export type TablePick<T> =
   | { readonly s: "none" }
+  /** Batch 10: tables are saved, but none applies at the current stage. */
+  | { readonly s: "off_stage"; readonly stage: string; readonly saved: number }
   | { readonly s: "duplicates"; readonly scope: TableScope; readonly ids: readonly string[] }
   | { readonly s: "unreadable"; readonly scope: TableScope; readonly name: string; readonly problem: string }
   | { readonly s: "ok"; readonly table: T };
@@ -104,7 +106,7 @@ export function pickTable<T extends SavedTable>(elements: Elements, type: Catalo
   const scope: TableScope = project.length > 0 ? "project" : "firm";
   let out: TablePick<T>;
   const broken = pool.find((c) => c.table === null);
-  if (pool.length === 0) out = { s: "none" };
+  if (pool.length === 0) out = candidates.length > 0 && stage !== null ? { s: "off_stage", stage, saved: candidates.length } : { s: "none" };
   else if (broken) out = { s: "unreadable", scope, name: broken.name, problem: broken.problem };
   else if (pool.length > 1) out = { s: "duplicates", scope, ids: pool.map((c) => c.table!.id) };
   else out = { s: "ok", table: pool[0]!.table! };

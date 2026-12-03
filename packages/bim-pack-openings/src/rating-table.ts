@@ -49,6 +49,7 @@ export const RATING_TABLE_ROWS: readonly CatalogEntryTypeRow[] = [RATING_TABLE_R
 
 export type TableLookup =
   | { readonly s: "none" }
+  | { readonly s: "off_stage"; readonly stage: string; readonly saved: number }
   | { readonly s: "duplicates"; readonly scope: "project" | "firm"; readonly ids: readonly string[] }
   | { readonly s: "bad"; readonly name: string; readonly problem: string }
   | { readonly s: "no_row"; readonly name: string }
@@ -65,6 +66,7 @@ const SAME = 1e-6;
 export function minDoorRating(elements: Elements, wallHours: number): TableLookup {
   const pick = pickTable(elements, RATING_TABLE_TYPE, RATING_TABLE_SCHEMA, pickCache);
   if (pick.s === "none") return { s: "none" };
+  if (pick.s === "off_stage") return pick;
   if (pick.s === "duplicates") return { s: "duplicates", scope: pick.scope, ids: pick.ids };
   if (pick.s === "unreadable") return { s: "bad", name: pick.name, problem: pick.problem };
   const table = pick.table;

@@ -87,3 +87,29 @@ describe("medium: a unit name is looked up as the table's own entry only", () =>
     expect([hoursPer(undefined), hoursPer(" Minutes "), millimetresPer("FT"), millimetresPer("")]).toStrictEqual([1, 1 / 60, 304.8, 1]);
   });
 });
+
+describe("medium: tables saved only for other stages aren't reported as absent", () => {
+  const stage = (currentStageId: string) => ({ type: "set_stage_plan", stageSetId: "default", stageSetVersion: "1", currentStageId });
+  const onlyAt = (...stages: string[]) => [saveTable({ ...TEST_RATING_TABLE, stages }), saveExitTable({ ...TEST_EXIT_TABLE, stages })];
+  const bare = apply(set, emptyModel("openings-review-b4-6-stages"), [
+    level,
+    wall("W", 0, { values: { "arch.fire_resistance": 1 } }),
+    door("D", "W", { [OCCUPANT_LOAD_KEY]: 35, [EGRESS_DIRECTION_KEY]: "OUTWARD", "arch.fire_rating": "20 min" }, 800),
+  ]);
+  const why = (m: ModelState) => onD(m).filter((f) => f.rule === R.ratingNotChecked || f.rule === R.exitNotChecked).map((f) => f.message).sort();
+
+  it("says no table applies at the current stage, and how many are saved for others", () => {
+    const m = apply(set, bare, [...onlyAt("occupancy"), stage("construction_documents")]);
+    expect(why(m)).toStrictEqual([
+      "D: exit door not checked; no exit table applies at stage construction_documents (1 saved for other stages).",
+      "D: fire rating not checked; no rating table applies at stage construction_documents (1 saved for other stages).",
+    ]);
+  });
+
+  it("with no table saved at all, still says none is saved", () => {
+    expect(why(apply(set, bare, [stage("construction_documents")]))).toStrictEqual([
+      "D: exit door not checked; no exit table is saved in this model.",
+      "D: fire rating not checked; no rating table is saved in this model for the 1-hour wall W.",
+    ]);
+  });
+});

@@ -96,6 +96,7 @@ const exitNotChecked: RuleDef = {
     if (load.s === "bad") return say(`occupant load "${quoted(load.raw)}" isn't a positive number.`);
     const row = exitRow(ctx.model.elements, load.occupants);
     if (row.s === "none") return say("no exit table is saved in this model.");
+    if (row.s === "off_stage") return say(`no exit table applies at stage ${quoted(row.stage, 24)} (${row.saved} saved for other stages).`);
     if (row.s === "duplicates") return say(`${row.ids.length} ${row.scope} exit tables apply (${row.ids.join(", ")}); keep one.`);
     if (row.s === "no_row") return say(`exit table ${tableName(row.name)} has no row for ${load.occupants} occupants.`);
     if (row.s === "bad") return say(`exit table ${tableName(row.name)}: ${row.problem}.`);
