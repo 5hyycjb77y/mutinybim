@@ -5,10 +5,14 @@ and the finding should name the door.
 
 ## The door
 
-Door D-101 is a 45 min door in a 1-hour wall. It's a single leaf that swings right, with a right-hand hardware set:
-closer, positive latching, no hold-open, no pair hardware. The model holds an example rating table: a 1-hour wall
-needs at least a 0.6-hour door, and a 2-hour wall at least 1.25-hour. Those numbers are made up for the demo and are
-not code values.
+Door D-101 is a 45 min exit door in a 1-hour wall. It serves 60 people and swings the way they leave. It's a
+single right-hand leaf, 900 mm wide, with a right-hand hardware set: closer, positive latching, no hold-open, no pair
+hardware.
+
+The model holds two example tables. The numbers are made up for the demo and are not code values.
+- The rating table: a 1-hour wall needs at least a 0.6-hour door, and a 2-hour wall at least 1.25-hour.
+- The exit table: from 1 person a door needs 777 mm clear. From 35 people it needs 888 mm and must swing with egress.
+  From 140 people it needs 1666 mm.
 
 Wired right, the door raises no findings.
 
@@ -26,6 +30,9 @@ Each one starts again from the door wired right.
 | 6 | Flush bolts on a single leaf | pair hardware on a single (warning) |
 | 7 | Rating typed "45-minute" | rating doesn't read as a time (warning) |
 | 8 | Wall changed to 3-hour, and the table has no row for it | rating not checked, with the reason (info) |
+| 9 | People leave the other way, so the door swings against egress | exit door swings against egress (error) |
+| 10 | The room grows to 150 people, too many for one 900 mm leaf | exit door too narrow (error) |
+| 11 | Nobody says which way people leave | exit door not checked, with the reason (info) |
 
 ## Run it
 
@@ -40,7 +47,8 @@ Each step prints the finding in plain words. For example, step 2:
        D-101: rated door needs a closer and positive latching; hardware set HW-101 has no closer.
        OK: exactly one finding, naming the door
 
-The last line counts how many mistakes were each caught by exactly one check.
+The last line counts how many mistakes were each caught by exactly one check. Widths print in the model's units
+(feet and inches unless the model is set to metric).
 
 ## What this is and isn't
 

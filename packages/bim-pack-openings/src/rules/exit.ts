@@ -1,0 +1,107 @@
+/**
+ * OP-7: exit door rules, for doors with a supplied occupant load. One claim per finding: the door swings
+ * against egress when the exit table says it must swing with it; the door is narrower than the table's clear
+ * width; or the check couldn't run, and why.
+ */
+import { lengthText, unitSystemOf } from "@permitzip/bim-kernel";
+import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
+import { doorName, doorOf, type Door } from "../door-facts";
+import { doorSwing, egressDirection, exitRow, occupantLoad, type ExitLookup } from "../exit";
+import { PACK_ID, RULE_IDS } from "../ids";
+import { clip, quoted } from "../text";
+
+type Severity = RuleDef["severity"];
+
+function emit(ctx: RuleContext, rule: string, severity: Severity, el: Door, message: string): void {
+  ctx.emit({ rule, severity, elementIds: [el.id], at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+}
+
+interface ExitFacts {
+  readonly door: Door;
+  readonly name: string;
+  readonly occupants: number;
+  readonly row: Extract<ExitLookup, { s: "ok" }>;
+}
+
+/** The exit door's load and table row; null when the door isn't an exit door or the check can't run. */
+function facts(ctx: RuleContext, el: Parameters<RuleDef["run"]>[1]): ExitFacts | null {
+  const door = doorOf(el);
+  if (!door) return null;
+  const load = occupantLoad(door);
+  if (load.s !== "ok") return null;
+  const row = exitRow(ctx.model.elements, load.occupants);
+  return row.s === "ok" ? { door, name: doorName(ctx, door), occupants: load.occupants, row } : null;
+}
+
+const READS = ["element_type", "service_catalog"] as const;
+
+const exitSwingDirection: RuleDef = {
+  id: RULE_IDS.exitSwingDirection,
+  version: 1,
+  pack: PACK_ID,
+  severity: "error",
+  title: "Exit door swings against its egress direction",
+  scope: "element",
+  kinds: ["opening"],
+  reads: READS,
+  run(ctx, el) {
+    const f = facts(ctx, el);
+    if (!f || !f.row.swingWithEgress) return;
+    const egress = egressDirection(f.door);
+    const swing = doorSwing(ctx.model.elements, f.door);
+    if (egress.s !== "ok" || swing.s !== "one_way" || swing.side === egress.dir) return;
+    emit(ctx, RULE_IDS.exitSwingDirection, "error", f.door, `${f.name}: swings ${swing.side}, against its egress direction (${egress.dir}); ${f.occupants} occupants need it to swing with egress (${f.row.name}).`);
+  },
+};
+
+const exitClearWidth: RuleDef = {
+  id: RULE_IDS.exitClearWidth,
+  version: 1,
+  pack: PACK_ID,
+  severity: "error",
+  title: "Exit door narrower than its occupant load needs",
+  scope: "element",
+  kinds: ["opening"],
+  reads: READS,
+  run(ctx, el) {
+    const f = facts(ctx, el);
+    if (!f || f.door.width + 1e-6 >= f.row.minWidthMm) return;
+    const units = unitSystemOf(ctx.model);
+    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${lengthText(f.door.width, units)} wide, under the ${lengthText(f.row.minWidthMm, units)} that ${f.occupants} occupants need (${f.row.name}).`);
+  },
+};
+
+const exitNotChecked: RuleDef = {
+  id: RULE_IDS.exitNotChecked,
+  version: 1,
+  pack: PACK_ID,
+  severity: "info",
+  title: "Exit door can't be checked against an exit table",
+  scope: "element",
+  kinds: ["opening"],
+  reads: READS,
+  run(ctx, el) {
+    const door = doorOf(el);
+    if (!door) return;
+    const load = occupantLoad(door);
+    if (load.s === "unset") return;
+    const say = (why: string) => emit(ctx, RULE_IDS.exitNotChecked, "info", door, `${doorName(ctx, door)}: exit door not checked; ${why}`);
+    if (load.s === "bad") return say(`occupant load "${quoted(load.raw)}" isn't a positive number.`);
+    const row = exitRow(ctx.model.elements, load.occupants);
+    if (row.s === "none") return say("no exit table is saved in this model.");
+    if (row.s === "duplicates") return say(`${row.ids.length} ${row.scope} exit tables apply (${row.ids.join(", ")}); keep one.`);
+    if (row.s === "no_row") return say(`exit table ${row.name} has no row for ${load.occupants} occupants.`);
+    if (row.s === "bad") return say(`exit table ${row.name}: ${row.problem}.`);
+    if (!row.swingWithEgress) return;
+    // A door that swings both ways needs no egress direction; a door that doesn't swing can't be checked at all.
+    const swing = doorSwing(ctx.model.elements, door);
+    if (swing.s === "both_ways") return;
+    if (swing.s === "not_swinging") return say(`operation ${swing.op} isn't a swinging door, so its swing can't be checked.`);
+    const egress = egressDirection(door);
+    if (egress.s === "unset") return say("no egress direction is set (Egress direction (Openings)).");
+    if (egress.s === "bad") return say(`egress direction "${quoted(egress.raw)}" isn't INWARD or OUTWARD.`);
+    if (swing.s === "unknown") return say("its swing side can't be read.");
+  },
+};
+
+export const EXIT_RULES: readonly RuleDef[] = [exitSwingDirection, exitClearWidth, exitNotChecked];

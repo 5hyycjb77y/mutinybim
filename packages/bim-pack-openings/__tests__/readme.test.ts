@@ -23,8 +23,8 @@ describe("README", () => {
     expect(readme).toMatch(/needs the Architecture add-on/);
   });
 
-  it("lists the four open trade questions", () => {
+  it("lists the five open trade questions", () => {
     const q = readme.slice(readme.indexOf("Open trade questions"));
-    expect(q.match(/^\d\. /gm)?.length).toBe(4);
+    expect(q.match(/^\d\. /gm)?.length).toBe(5);
   });
 });

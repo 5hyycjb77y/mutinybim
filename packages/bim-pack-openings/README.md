@@ -15,8 +15,8 @@ Licence: Apache-2.0 (see LICENSE).
 
 ## Basis and review
 
-Slice 1 reads only rating tables saved in the model. It ships no rating numbers of its own, and its test table uses
-invented values that match no code. Each check, and what it rests on:
+Slice 1 reads only rating tables saved in the model (and, for exit doors, exit tables). It ships no rating or exit
+numbers of its own, and its test tables use invented values that match no code. Each check, and what it rests on:
 
 - `openings.door_rating_mismatch` (error): the door's fire rating is below the minimum that the one rating table saved
   in this model gives for its host wall's rating. The basis is that table, whoever saved it.
@@ -34,6 +34,18 @@ invented values that match no code. Each check, and what it rests on:
   shows it.
 - `openings.hardware_operation_mismatch` (warning): pair hardware goes on pairs, and a pair has pair hardware.
 
+Exit doors are doors where the designer has supplied the occupant load the door serves ("Occupant load served
+(Openings)"). Their egress direction ("Egress direction (Openings)") is given in the same terms as the door's swing:
+INWARD or OUTWARD. The minimum clear width, and whether the door must swing with egress, come from the one exit table
+saved in the model, using the row for the door's occupant count.
+
+- `openings.exit_swing_direction` (error): when the exit table says a door with this many occupants must swing with
+  egress, a door that swings one way must swing the way people leave. A door that swings both ways passes.
+- `openings.exit_clear_width` (error): the door's opening width is at least the exit table's clear width for its
+  occupant count.
+- `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a load that isn't a
+  number, no table, more than one table, no row, a table problem, no egress direction, or a door that doesn't swing.
+
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.
 
@@ -43,3 +55,5 @@ Open trade questions for slice 2:
 2. A later rule for rated pairs that use flush bolts.
 3. Closers per leaf on pairs (slice 1 reads one closing device per set).
 4. Smoke-barrier doors, which come later.
+5. Clear width: slice 1 compares the opening's nominal width. Stops, hardware and the leaf reduce the real clear
+   width; should the exit table carry a deduction?

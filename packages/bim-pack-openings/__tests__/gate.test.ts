@@ -49,14 +49,14 @@ describe("the gate facility", () => {
   });
 });
 
-/** One change on a clean door that should raise exactly one rule there and nowhere else. */
-type Mutation = (d: GateDoor, m: ModelState) => unknown[] | null;
+/** One change on a clean door that should raise exactly one rule there and nowhere else; a string says why there's none. */
+type Mutation = (d: GateDoor, m: ModelState) => unknown[] | string;
 
 const opposite: Readonly<Record<string, string>> = { LH: "RH", RH: "LH", LHR: "RHR", RHR: "LHR" };
 
 const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
   [R.doorRatingMismatch]: (d) => (d.wallHours !== null ? [setValues([d.id], { "arch.fire_rating": "20 min" })] : [setValues([wallOf(d.id)], { "arch.fire_resistance": 1 })]),
-  [R.closingLatching]: (d) => (d.set!.closingDevice === "none" ? null : [saveSet(setOf(d.id), { ...d.set!, closingDevice: "none" }, setOf(d.id))]),
+  [R.closingLatching]: (d) => (d.set!.closingDevice === "none" ? "the set already has no closer" : [saveSet(setOf(d.id), { ...d.set!, closingDevice: "none" }, setOf(d.id))]),
   [R.holdOpen]: (d) => [saveSet(setOf(d.id), { ...d.set!, holdOpen: "mechanical" }, setOf(d.id))],
   [R.hardwareSetMissing]: (d) => [setValues([d.id], { "openings.hardware_set": null })],
   [R.handingMismatch]: (d, m) => {
@@ -66,6 +66,9 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
   [R.operationMismatch]: (d) => [saveSet(setOf(d.id), { ...d.set!, pairHardware: d.set!.pairHardware === "none" ? "coordinator" : "none" }, setOf(d.id))],
   [R.doorRatingUnreadable]: (d) => [setValues([d.id], { "arch.fire_rating": "45-minute" })],
   [R.ratingNotChecked]: (d) => [setValues([wallOf(d.id)], { "arch.fire_resistance": 3 })],
+  [R.exitSwingDirection]: (d) => (d.exit?.egress ? [setValues([d.id], { "openings.egress_direction": d.exit.egress === "INWARD" ? "OUTWARD" : "INWARD" })] : "needs an occupant load and an egress direction"),
+  [R.exitClearWidth]: (d) => [setValues([d.id], { "openings.occupant_load": 150 })],
+  [R.exitNotChecked]: (d) => (d.exit ? [setValues([d.id], { "openings.egress_direction": null })] : [setValues([d.id], { "openings.occupant_load": 60 })]),
 };
 
 describe("mutation proof: one change per rule on a clean door", () => {
@@ -79,9 +82,12 @@ describe("mutation proof: one change per rule on a clean door", () => {
     [R.operationMismatch, "D-C1", [saveSet("HW-C1", { pairHardware: "coordinator" }, "HW-C1")]],
     [R.doorRatingUnreadable, "D-C2", [setValues(["D-C2"], { "arch.fire_rating": "45-minute" })]],
     [R.ratingNotChecked, "D-C2", [setValues(["W-C2"], { "arch.fire_resistance": 3 })]],
+    [R.exitSwingDirection, "D-C7", [setValues(["D-C7"], { "openings.egress_direction": "OUTWARD" })]],
+    [R.exitClearWidth, "D-C7", [setValues(["D-C7"], { "openings.occupant_load": 150 })]],
+    [R.exitNotChecked, "D-C7", [setValues(["D-C7"], { "openings.egress_direction": null })]],
   ];
 
-  it("names one mutation for each of the eight rules", () => {
+  it("names one mutation for each rule", () => {
     expect(named.map(([r]) => r).sort()).toEqual([...ALL_RULE_IDS].sort());
   });
 
@@ -96,8 +102,8 @@ describe("mutation proof: one change per rule on a clean door", () => {
     for (const d of clean) {
       for (const rule of ALL_RULE_IDS) {
         const raws = MUTATIONS[rule](d, fixed);
-        if (raws === null) {
-          lines.push(`${d.id} × ${rule}: N/A (the set already lacks it)`);
+        if (typeof raws === "string") {
+          lines.push(`${d.id} × ${rule}: N/A (${raws})`);
           continue;
         }
         const after = byDoor(apply(set, fixed, raws));

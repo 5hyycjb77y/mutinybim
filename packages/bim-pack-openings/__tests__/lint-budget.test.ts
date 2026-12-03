@@ -119,10 +119,10 @@ function report(label: string, edits: readonly Edit[]): Stats {
 const enforce = process.env.MUTINYBIM_PERF_BUDGETS !== "relative";
 
 describe("openings lint cost per edit", () => {
-  it("the gate facility (14 doors)", () => {
+  it(`the gate facility (${GATE_DOORS.length} doors)`, () => {
     const model = buildGateModel(set, "openings-lint-budget-gate");
     const targets = GATE_DOORS.filter((d) => d.set && d.expect !== "openings.hardware_set_missing").map((d) => ({ door: d.id, wall: wallOf(d.id), set: setOf(d.id) }));
-    const s = report("gate facility", editsFor(model, targets));
+    const s = report(`gate facility (${GATE_DOORS.length} doors)`, editsFor(model, targets));
     if (enforce) expect(s.median).toBeLessThan(LINT_BUDGET_MS);
   });
 

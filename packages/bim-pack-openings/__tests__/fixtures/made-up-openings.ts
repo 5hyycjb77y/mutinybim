@@ -1,12 +1,14 @@
 /**
  * The gate fixture: a made-up facility on one level. One wall and one hardware set per door (set id
  * HW-<door suffix>), so each change touches one door. Six clean doors raise nothing; eight miswired doors raise
- * exactly one openings finding each, one per rule. Every value is written out. Ratings use the test-only table.
+ * exactly one openings finding each, one per rule. Every value is written out. Ratings use the test-only table;
+ * exit doors (a supplied occupant load) use the test-only exit table.
  */
 import type { PackSet } from "@permitzip/bim-pack";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { RULE_IDS, type OpeningsRuleId } from "../../src";
 import { apply, door, emptyModel, level, saveSet, setValues, wall, type SetFields } from "../helpers/model";
+import { saveExitTable } from "./exit-table";
 import { saveTable } from "./rating-table";
 
 export interface GateDoor {
@@ -17,6 +19,8 @@ export interface GateDoor {
   readonly handing: string | null;
   readonly pair: boolean;
   readonly set: Required<Omit<SetFields, "name">> | null;
+  /** OP-7: the occupant load the door serves and its egress direction (exit doors only). */
+  readonly exit?: { readonly load: number; readonly egress: string | null; readonly widthMm?: number };
   /** The one rule a miswired door raises; null for a clean door. */
   readonly expect: OpeningsRuleId | null;
   /** Raw commands that fix a miswired door. */
@@ -43,6 +47,27 @@ export const GATE_DOORS: readonly GateDoor[] = [
   { id: "D-F6", wallHours: null, rating: null, operation: "DOUBLE_DOOR_SINGLE_SWING", handing: null, pair: true, set: STD, expect: RULE_IDS.operationMismatch, fix: [saveSet("HW-F6", { ...STD, pairHardware: "coordinator" }, "HW-F6")] },
   { id: "D-F7", wallHours: null, rating: "45-minute", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.doorRatingUnreadable, fix: [setValues(["D-F7"], { "arch.fire_rating": "45 min" })] },
   { id: "D-F8", wallHours: 3, rating: "90 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.ratingNotChecked, fix: [setValues(["W-F8"], { "arch.fire_resistance": 2 })] },
+
+  // OP-7 exit doors. Side +1 swings INWARD.
+  { id: "D-C7", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: null, exit: { load: 60, egress: "INWARD" } },
+  { id: "D-F9", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.exitSwingDirection, exit: { load: 60, egress: "OUTWARD" }, fix: [setValues(["D-F9"], { "host.side": -1 })] },
+  {
+    id: "D-F10",
+    wallHours: null,
+    rating: null,
+    operation: "SINGLE_SWING_LEFT",
+    handing: "LH",
+    pair: false,
+    set: STD,
+    expect: RULE_IDS.exitClearWidth,
+    exit: { load: 60, egress: "INWARD", widthMm: 800 },
+    // There's no resize command for an opening: replace the door with a wider one.
+    fix: [
+      { type: "delete_elements", ids: ["D-F10"], policy: "refuse" },
+      door("D-F10", "W-F10", { "architecture.door_operation": "SINGLE_SWING_LEFT", "architecture.door_handing": "LH", "openings.occupant_load": 60, "openings.egress_direction": "INWARD", "openings.hardware_set": "HW-F10" }, 1000),
+    ],
+  },
+  { id: "D-F11", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.exitNotChecked, exit: { load: 60, egress: null }, fix: [setValues(["D-F11"], { "openings.egress_direction": "INWARD" })] },
 ];
 
 export const wallOf = (doorId: string) => doorId.replace(/^D-/, "W-");
@@ -50,13 +75,17 @@ export const setOf = (doorId: string) => doorId.replace(/^D-/, "HW-");
 
 /** Every command that builds the facility. */
 export function gateCommands(): unknown[] {
-  const raws: unknown[] = [level, saveTable()];
+  const raws: unknown[] = [level, saveTable(), saveExitTable()];
   GATE_DOORS.forEach((d, i) => {
     raws.push(wall(wallOf(d.id), i, d.wallHours === null ? {} : { values: { "arch.fire_resistance": d.wallHours } }));
     const values: Record<string, unknown> = { "architecture.door_operation": d.operation };
     if (d.rating !== null) values["arch.fire_rating"] = d.rating;
     if (d.handing !== null) values["architecture.door_handing"] = d.handing;
-    raws.push(door(d.id, wallOf(d.id), values, d.pair ? 1800 : 900));
+    if (d.exit) {
+      values["openings.occupant_load"] = d.exit.load;
+      if (d.exit.egress !== null) values["openings.egress_direction"] = d.exit.egress;
+    }
+    raws.push(door(d.id, wallOf(d.id), values, d.exit?.widthMm ?? (d.pair ? 1800 : 900)));
     if (d.set) raws.push(saveSet(setOf(d.id), d.set));
     if (d.set && d.expect !== RULE_IDS.hardwareSetMissing) raws.push(setValues([d.id], { "openings.hardware_set": setOf(d.id) }));
   });

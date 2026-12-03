@@ -1,0 +1,187 @@
+/**
+ * OP-7: exit doors. A door becomes an exit door for these checks when someone supplies the occupant load it
+ * serves. Its egress direction is supplied in the Architecture add-on's swing terms (INWARD or OUTWARD). The
+ * minimum clear width and whether it must swing with egress come from the one exit table saved in the model;
+ * the add-on ships no numbers of its own.
+ */
+import { catalogRecords, fieldProviderRegistry, type BimElement, type CatalogEntryTypeRow } from "@permitzip/bim-kernel";
+import { lookupTableProblems, lookupTableSchema, type PackParameterSet } from "@permitzip/bim-pack/runtime";
+import { z } from "zod";
+import { doorOperation } from "./door-facts";
+import {
+  EGRESS_DIRECTION_KEY,
+  EXIT_PARAMETER_SET_ID,
+  EXIT_TABLE_LOAD_COLUMN,
+  EXIT_TABLE_PREFIX,
+  EXIT_TABLE_SLOT,
+  EXIT_TABLE_SWING_COLUMN,
+  EXIT_TABLE_TYPE,
+  EXIT_TABLE_WIDTH_COLUMN,
+  OCCUPANT_LOAD_KEY,
+} from "./ids";
+
+export const EGRESS_DIRECTIONS = ["INWARD", "OUTWARD"] as const;
+export type EgressDirection = (typeof EGRESS_DIRECTIONS)[number];
+
+export const EXIT_PARAMETER_SET: PackParameterSet = {
+  id: EXIT_PARAMETER_SET_ID,
+  label: "Exit door (Openings)",
+  parameters: [
+    {
+      key: OCCUPANT_LOAD_KEY,
+      label: "Occupant load served (Openings)",
+      classes: ["arch.door"],
+      valueType: "quantity",
+      kind: "occupants",
+      unit: "occ",
+      group: "Openings",
+      description: "The occupant load this door serves, as the designer supplies it. Supplying it makes the door an exit door for the exit checks.",
+    },
+    {
+      key: EGRESS_DIRECTION_KEY,
+      label: "Egress direction (Openings)",
+      classes: ["arch.door"],
+      valueType: "choice",
+      choices: [...EGRESS_DIRECTIONS],
+      group: "Openings",
+      description: "Which way people leave through this door, in the same terms as the door's swing direction (INWARD or OUTWARD).",
+    },
+  ],
+};
+
+export const EXIT_TABLE_SCHEMA = lookupTableSchema
+  .extend({
+    type: z.literal(EXIT_TABLE_TYPE),
+    id: z.string().trim().min(1).max(80),
+    slot: z.literal(EXIT_TABLE_SLOT),
+    scope: z.enum(["project", "firm"]).default("project"),
+  })
+  .strict()
+  .superRefine((t, ctx) => {
+    for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
+  });
+
+export type ExitTableEntry = z.infer<typeof EXIT_TABLE_SCHEMA>;
+
+declare module "@permitzip/bim-kernel" {
+  interface CatalogEntryTypes {
+    "openings.egress_table": ExitTableEntry;
+  }
+}
+
+export const EXIT_TABLE_ROW: CatalogEntryTypeRow = {
+  type: EXIT_TABLE_TYPE,
+  idPrefix: EXIT_TABLE_PREFIX,
+  label: "Exit table",
+  schema: EXIT_TABLE_SCHEMA,
+  nameOf: (entry) => {
+    const v = Reflect.get(entry, "id");
+    return typeof v === "string" ? v : "";
+  },
+};
+
+type Elements = Readonly<Record<string, BimElement>>;
+
+export type ExitLookup =
+  | { readonly s: "none" }
+  | { readonly s: "duplicates"; readonly scope: "project" | "firm"; readonly ids: readonly string[] }
+  | { readonly s: "bad"; readonly name: string; readonly problem: string }
+  | { readonly s: "no_row"; readonly name: string }
+  | { readonly s: "ok"; readonly name: string; readonly minWidthMm: number; readonly swingWithEgress: boolean };
+
+interface ParsedTables {
+  readonly project: readonly ExitTableEntry[];
+  readonly firm: readonly ExitTableEntry[];
+}
+
+/** Parsed tables per model state (keyed by the elements record). */
+const parsedCache = new WeakMap<Elements, ParsedTables>();
+
+function tablesOf(elements: Elements): ParsedTables {
+  const known = parsedCache.get(elements);
+  if (known) return known;
+  const project: ExitTableEntry[] = [];
+  const firm: ExitTableEntry[] = [];
+  for (const rec of catalogRecords({ elements }, EXIT_TABLE_TYPE)) {
+    const parsed = EXIT_TABLE_SCHEMA.safeParse(rec.entry);
+    if (parsed.success) (parsed.data.scope === "firm" ? firm : project).push(parsed.data);
+  }
+  const out = { project, firm };
+  parsedCache.set(elements, out);
+  return out;
+}
+
+const SAME = 1e-6;
+
+/** The exit table row for `occupants`: the row with the largest "from occupants" at or below it. */
+export function exitRow(elements: Elements, occupants: number): ExitLookup {
+  const { project, firm } = tablesOf(elements);
+  const scope = project.length > 0 ? "project" : "firm";
+  const pool = scope === "project" ? project : firm;
+  if (pool.length === 0) return { s: "none" };
+  if (pool.length > 1) return { s: "duplicates", scope, ids: pool.map((t) => t.id) };
+  const table = pool[0]!;
+  const bad = (problem: string): ExitLookup => ({ s: "bad", name: table.name, problem });
+  const problems = lookupTableProblems(table);
+  if (problems.length > 0) return bad(problems[0]!);
+  const col = (key: string) => table.columns.findIndex((c) => c.key === key);
+  const li = col(EXIT_TABLE_LOAD_COLUMN);
+  const wi = col(EXIT_TABLE_WIDTH_COLUMN);
+  const si = col(EXIT_TABLE_SWING_COLUMN);
+  for (const [i, key] of [[li, EXIT_TABLE_LOAD_COLUMN], [wi, EXIT_TABLE_WIDTH_COLUMN], [si, EXIT_TABLE_SWING_COLUMN]] as const) if (i < 0) return bad(`no ${key} column`);
+  let best: { from: number; width: unknown; swing: unknown } | null = null;
+  let conflict = false;
+  for (const row of table.rows) {
+    const from = row[li];
+    if (typeof from !== "number" || !Number.isFinite(from) || from > occupants + SAME) continue;
+    if (best === null || from > best.from + SAME) {
+      best = { from, width: row[wi], swing: row[si] };
+      conflict = false;
+    } else if (Math.abs(from - best.from) <= SAME && (row[wi] !== best.width || row[si] !== best.swing)) conflict = true;
+  }
+  if (best === null) return { s: "no_row", name: table.name };
+  if (conflict) return bad(`rows from ${best.from} occupants disagree`);
+  if (typeof best.width !== "number" || !Number.isFinite(best.width) || best.width < 0) return bad(`the clear width from ${best.from} occupants isn't a number`);
+  if (best.swing !== 0 && best.swing !== 1) return bad(`swing_with_egress from ${best.from} occupants must be 0 or 1`);
+  return { s: "ok", name: table.name, minWidthMm: best.width, swingWithEgress: best.swing === 1 };
+}
+
+export type LoadState = { readonly s: "unset" } | { readonly s: "bad"; readonly raw: string } | { readonly s: "ok"; readonly occupants: number };
+
+/** The occupant load supplied on the door (instance value only). */
+export function occupantLoad(door: BimElement): LoadState {
+  const v = door.kind === "opening" ? door.values?.[OCCUPANT_LOAD_KEY] : undefined;
+  if (v === undefined || v === null || v === "") return { s: "unset" };
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? { s: "ok", occupants: v } : { s: "bad", raw: String(v) };
+}
+
+export type EgressState = { readonly s: "unset" } | { readonly s: "bad"; readonly raw: string } | { readonly s: "ok"; readonly dir: EgressDirection };
+
+/** The egress direction supplied on the door (instance value only). */
+export function egressDirection(door: BimElement): EgressState {
+  const v = door.kind === "opening" ? door.values?.[EGRESS_DIRECTION_KEY] : undefined;
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return { s: "unset" };
+  const t = typeof v === "string" ? v.trim().toUpperCase() : "";
+  return t === "INWARD" || t === "OUTWARD" ? { s: "ok", dir: t } : { s: "bad", raw: String(v) };
+}
+
+const ONE_WAY = new Set(["SINGLE_SWING_LEFT", "SINGLE_SWING_RIGHT", "DOUBLE_DOOR_SINGLE_SWING", "SWING_FIXED_LEFT", "SWING_FIXED_RIGHT"]);
+const BOTH_WAYS = new Set(["DOUBLE_SWING_LEFT", "DOUBLE_SWING_RIGHT", "DOUBLE_DOOR_DOUBLE_SWING"]);
+
+export type SwingState = { readonly s: "both_ways" } | { readonly s: "not_swinging"; readonly op: string } | { readonly s: "unknown" } | { readonly s: "one_way"; readonly side: EgressDirection };
+
+/** How the door swings: one way (and which), both ways, or not a swinging door. No operation is a single swing. */
+export function doorSwing(elements: Elements, door: BimElement): SwingState {
+  const { op } = doorOperation(elements, door);
+  if (op !== null && BOTH_WAYS.has(op)) return { s: "both_ways" };
+  if (op !== null && !ONE_WAY.has(op)) return { s: "not_swinging", op };
+  try {
+    const v = fieldProviderRegistry().field("arch.door", "swing_side")?.read?.(door, { elements });
+    const t = typeof v === "string" ? v.trim().toLowerCase() : "";
+    if (t.startsWith("inward")) return { s: "one_way", side: "INWARD" };
+    if (t.startsWith("outward")) return { s: "one_way", side: "OUTWARD" };
+  } catch {
+    return { s: "unknown" };
+  }
+  return { s: "unknown" };
+}

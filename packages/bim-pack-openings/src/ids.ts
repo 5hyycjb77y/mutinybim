@@ -19,6 +19,17 @@ export const RATING_TABLE_SLOT = "openings.fire_rating_matrix";
 export const RATING_TABLE_WALL_COLUMN = "wall_rating_hr";
 export const RATING_TABLE_DOOR_COLUMN = "min_door_rating_hr";
 
+/** OP-7: exit door fields and the exit table record. */
+export const OCCUPANT_LOAD_KEY = "openings.occupant_load";
+export const EGRESS_DIRECTION_KEY = "openings.egress_direction";
+export const EXIT_PARAMETER_SET_ID = "openings.exit_door";
+export const EXIT_TABLE_TYPE = "openings.egress_table";
+export const EXIT_TABLE_PREFIX = "openings_et";
+export const EXIT_TABLE_SLOT = "openings.exit_door_matrix";
+export const EXIT_TABLE_LOAD_COLUMN = "min_occupants";
+export const EXIT_TABLE_WIDTH_COLUMN = "min_clear_width_mm";
+export const EXIT_TABLE_SWING_COLUMN = "swing_with_egress";
+
 /** Schedules. */
 export const DOOR_SCHEDULE_TEMPLATE_ID = "openings:schedule_template:door_hardware_schedule";
 export const DOOR_SCHEDULE_KEY = "door_hardware_schedule";
@@ -37,6 +48,9 @@ export const RULE_IDS = {
   hardwareSetMissing: "openings.hardware_set_missing",
   handingMismatch: "openings.hardware_handing_mismatch",
   operationMismatch: "openings.hardware_operation_mismatch",
+  exitSwingDirection: "openings.exit_swing_direction",
+  exitClearWidth: "openings.exit_clear_width",
+  exitNotChecked: "openings.exit_not_checked",
 } as const;
 
 export type OpeningsRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];

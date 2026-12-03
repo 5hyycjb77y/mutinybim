@@ -23,7 +23,7 @@ const saveSet = (fields: Partial<typeof GOOD_SET>) => ({
 const setDoor = (values: Record<string, unknown>) => ({ type: "set_element_values", elementIds: [DOOR], values });
 const setWall = (values: Record<string, unknown>) => ({ type: "set_element_values", elementIds: [WALL], values });
 
-/** The door wired right: a 45 min door in a 1-hour wall, closer, positive latch, right-hand set. */
+/** The door wired right: a 45 min exit door in a 1-hour wall serving 60 people, swinging the way they leave, closer, positive latch, right-hand set. */
 const START: readonly unknown[] = [
   { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
   {
@@ -45,8 +45,29 @@ const START: readonly unknown[] = [
       citation: { source: "Example values only; not compliance guidance" },
     },
   },
+  {
+    type: "save_catalog_entry",
+    entry: {
+      type: "openings.egress_table",
+      id: "example-exit-table",
+      slot: "openings.exit_door_matrix",
+      scope: "project",
+      name: "Example exit table",
+      columns: [
+        { key: "min_occupants", label: "From occupants", unit: "occ" },
+        { key: "min_clear_width_mm", label: "Minimum clear width", unit: "mm" },
+        { key: "swing_with_egress", label: "Must swing with egress (1 = yes)" },
+      ],
+      rows: [
+        [1, 777, 0],
+        [35, 888, 1],
+        [140, 1666, 1],
+      ],
+      citation: { source: "Example values only; not compliance guidance" },
+    },
+  },
   { type: "create_element", elementId: WALL, kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 3000 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 3000, y: 0 } }, values: { "arch.fire_resistance": 1 } },
-  { type: "create_hosted", elementId: DOOR, kind: "opening", openingType: "door", mark: DOOR, hostId: WALL, s: 1500, side: 1, size: { widthMm: 900, heightMm: 2100 }, values: { "arch.fire_rating": "45 min", "architecture.door_operation": "SINGLE_SWING_RIGHT", "architecture.door_handing": "RH" } },
+  { type: "create_hosted", elementId: DOOR, kind: "opening", openingType: "door", mark: DOOR, hostId: WALL, s: 1500, side: 1, size: { widthMm: 900, heightMm: 2100 }, values: { "arch.fire_rating": "45 min", "architecture.door_operation": "SINGLE_SWING_RIGHT", "architecture.door_handing": "RH", "openings.occupant_load": 60, "openings.egress_direction": "INWARD" } },
   { type: "save_catalog_entry", entry: { type: "openings.hardware_set", id: SET, name: "Closer, latch, right hand", ...GOOD_SET } },
   setDoor({ "openings.hardware_set": SET }),
 ];
@@ -68,6 +89,9 @@ export const MISTAKES: readonly Mistake[] = [
   { what: "Flush bolts (pair hardware) go on a single leaf", rule: "openings.hardware_operation_mismatch", change: [saveSet({ pairHardware: "flush_bolts" })] },
   { what: 'The rating is typed "45-minute", which doesn\'t read as a time', rule: "openings.door_rating_unreadable", change: [setDoor({ "arch.fire_rating": "45-minute" })] },
   { what: "The wall becomes 3-hour, and the rating table has no row for it", rule: "openings.rating_not_checked", change: [setWall({ "arch.fire_resistance": 3 })] },
+  { what: "People leave the other way, so the door now swings against egress", rule: "openings.exit_swing_direction", change: [setDoor({ "openings.egress_direction": "OUTWARD" })] },
+  { what: "The room grows to 150 people, too many for a single 900 mm leaf", rule: "openings.exit_clear_width", change: [setDoor({ "openings.occupant_load": 150 })] },
+  { what: "Nobody says which way people leave", rule: "openings.exit_not_checked", change: [setDoor({ "openings.egress_direction": null })] },
 ];
 
 export interface Step {
@@ -114,7 +138,8 @@ export function demoText(): string {
   const { start, steps } = miswireDemo();
   const out = [
     "Miswire a door: one mistake at a time, one finding each time.",
-    `Door ${DOOR}: a 45 min door in a 1-hour wall, with a closer, positive latching and a right-hand hardware set.`,
+    `Door ${DOOR}: a 45 min exit door in a 1-hour wall, serving 60 people and swinging the way they leave,`,
+    "with a closer, positive latching and a right-hand hardware set.",
     `Wired right, it raises ${start.length} findings.`,
     "",
   ];
