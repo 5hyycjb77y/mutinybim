@@ -13,6 +13,7 @@ import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePol
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintDeadline, LintEngine, lintEdit, measurePair, type Finding, type RuleDef } from "../src";
 import { p3 } from "../src/geometry/convex";
+import { elementShape } from "../src/shapes";
 import { config, engineFor, FT, IN, Model, ROOF_ELEVATION, SUPPLY } from "./fixtures";
 
 let provider: MeshCache;
@@ -671,5 +672,38 @@ describe("part-motion-clash", () => {
     expect(self).toBeDefined();
     // Two distinct pairs (ground-first and ground-second) across two sweeps = "and 1 more pair", never "and 3 more pairs".
     expect(self?.message).toMatch(/and 1 more pair of its bodies/);
+  });
+
+  it("reports a mover with no standing body when only the nearby duct is checked", () => {
+    const model = withLeaves(0).head;
+    const type = model.elements["folding-leaves"];
+    const part = model.elements["leaves-1"];
+    const duct = Object.values(model.elements).find((element) => element.kind === "run_segment");
+    if (type?.kind !== "part_type" || !type.definition.model || !isPartModel3(type.definition.model) || !part || !duct) throw new Error("missing fixture");
+    const mechanism = { ...type.definition.model, features: [], bodies: [], joints: [], closures: [] };
+    const elements = { ...model.elements, [type.id]: { ...type, definition: { ...type.definition, model: mechanism } } };
+    expect(elementShape(elements, part, () => 0)).toBeNull();
+    const findings = engineFor({ ...model, elements }).check({ config: config({ ruleset: "coordination" }), ids: [duct.id] });
+    expect(of(findings, "clash-motion-untested")).toContainEqual(expect.objectContaining({
+      elementIds: expect.arrayContaining([part.id, duct.id]), message: expect.stringMatching(/no solid/),
+    }));
+  });
+
+  it("lintEdit reports simultaneous travel overlap when editing a part type widens its placed parts into another moving part", () => {
+    const def = exampleFoldingLeaves();
+    const narrow: PartTypeDefinition = { ...def, typeName: "200 x 2100", typeValues: { ...def.typeValues, leaf_width: 200 } };
+    const m = new Model();
+    withUpgradePolicy(reads, () => {
+      m.ok({ type: "place_part", partId: "leaves-a", typeId: "folding-leaves-a", partType: narrow, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FP-A", values: { fold_q: 0 } });
+      m.ok({ type: "place_part", partId: "leaves-b", typeId: "folding-leaves-b", partType: narrow, levelId: "lvl-1", position: { x: 20 * FT + 150, y: 20 * FT + 955 }, rotationDeg: 180, mark: "FP-B", values: { fold_q: 0 } });
+    });
+    const before = m.head;
+    const cfg = config({ ruleset: "coordination", scope_radius_ft: 1 });
+    const engine = engineFor(before);
+    expect(of(check(before), "clash-motion-untested")).toEqual([]);
+    const changedIds = withUpgradePolicy(reads, () => m.ok({ type: "set_parameters", id: "folding-leaves-a", scope: "type", values: { leaf_width: 1200 } }));
+    expect(changedIds).toEqual(["folding-leaves-a"]);
+    const block = lintEdit(engine, { before, after: m.head, changedIds, options: { config: cfg }, budgetMs: 60_000 });
+    expect(block.new).toContainEqual(expect.objectContaining({ rule: "clash-motion-untested", msg: expect.stringMatching(/simultaneous travel/) }));
   });
 });

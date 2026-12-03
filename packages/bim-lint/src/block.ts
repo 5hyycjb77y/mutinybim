@@ -125,7 +125,7 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   const beforeBoxes = engine.boxesIn(before, moved);
   const afterBoxes = engine.boxesIn(after, moved);
   const docKinds = new Set(["view", "sheet", "viewport", "drawing_item"]);
-  const base = engine.scopeFor(changedIds, beforeBoxes, afterBoxes, radius);
+  const base = engine.scopeFor(moved, beforeBoxes, afterBoxes, radius);
   const documents = changedIds.filter((id) => docKinds.has(before.elements[id]?.kind ?? "") || docKinds.has(after.elements[id]?.kind ?? ""));
   const scope = { ...base, documents, pairsFrom: moved };
   const deferred = (reason: string): LintBlock => ({
