@@ -4,7 +4,7 @@
  * states, the truck's from its own one-step sweep as a part on one prismatic joint, and the gap from the lint's
  * convex pieces and GJK lower bound, posed exactly as the lint poses them.
  */
-import { float32Ulp, partBodyPieces, partSweep, type ParamValue, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
+import { float32Ulp, modelShapeParams, partBodyPieces, partSweep, type ParamValue, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, distance, hullConvex, measurePair, p3, type Aabb, type Convex, type P3 } from "../geometry/convex";
 import { breaksInside, type Profile } from "./profile";
 
@@ -284,6 +284,14 @@ export function certifyStep(scene: CoMotionScene, k: number, t0: number, t1: num
   const s1 = truck.at(t1);
   const base = { k, t0, t1, q0, q1, s0, s1 };
 
+  // Rest solids are drawn once, at the driving parameter's zero, and posed by the sweep's transforms. That holds only
+  // when the driving parameter moves joints and draws nothing (found by the independent review).
+  const reshaping = [scene.door, scene.truck].filter((mv) => modelShapeParams(mv.def).has(mv.param));
+  if (reshaping.length > 0) {
+    const reason = reshaping.map((mv) => `${mv.label}: its driving parameter ${mv.param} also sets the drawn shapes, so posing its rest solids doesn't stand for it`).join("; ");
+    return { ...base, status: "sampled-only", reason, marginMm: NaN, sampledGapMm: NaN, boundMm: { door: NaN, truck: NaN } };
+  }
+
   const ds = sliceOf(scene.door, q0, q1);
   const ts = sliceOf(scene.truck, s0, s1);
   const reasons: string[] = [];
@@ -332,9 +340,19 @@ export function certifyStep(scene: CoMotionScene, k: number, t0: number, t1: num
   let doorBound = 0;
   let truckBound = 0;
   for (const side of sides) doorBound = Math.max(doorBound, side.miss);
+  // The hull of a piece's two poses holds every pose between them only when the piece translates: same rotation at both
+  // ends, and a joint that can't turn in between (found by the independent review). Otherwise only the scalar form.
+  const translates = (id: string): boolean => {
+    const a = ts.states[0].bodies.find((b) => b.id === id)?.transform;
+    const b = ts.states[1].bodies.find((b) => b.id === id)?.transform;
+    if (!a || !b) return false;
+    for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) if (a[i] !== b[i]) return false;
+    return ts.states.every((st) => st.joints.every((j) => j.kind !== "revolute" || j.value === ts.states[0].joints.find((x) => x.id === j.id)?.value));
+  };
   for (const rb of truckRt.rest) {
     const bk = truckK.get(rb.id) ?? [];
     const bk1 = truckK1.get(rb.id) ?? [];
+    const hullAllowed = translates(rb.id);
     const hull = hullOf(bk, bk1);
     const missB = truckMiss.get(rb.id) ?? 0;
     const roundB = truckRound.get(rb.id) ?? 0;
@@ -344,7 +362,7 @@ export function certifyStep(scene: CoMotionScene, k: number, t0: number, t1: num
       const enough = c + side.miss + missB + 1;
       const gapK = lowerGap(side.k, bk, enough);
       const gapK1 = rule.mutant === "one-end" ? gapK : lowerGap(side.k1, bk1, enough);
-      const noHull = rule.mutant === "no-truck-term" || rule.mutant === "samples-only";
+      const noHull = !hullAllowed || rule.mutant === "no-truck-term" || rule.mutant === "samples-only";
       const hullK = noHull ? -Infinity : lowerGap(side.k, hull, enough);
       const hullK1 = noHull || rule.mutant === "one-end" ? hullK : lowerGap(side.k1, hull, enough);
       const hullGap = Math.min(hullK, hullK1);

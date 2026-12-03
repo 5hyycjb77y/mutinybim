@@ -57,7 +57,13 @@ Fixed obstacle `F` against truck body `B`: the same, with `M_F = 0`.
    acceleration from rest, then constant speed, never reversing).
 4. Door and truck are posed at the same instants (one clock; asserted).
 5. No joint turns more than 90° in a step (`partSweep` refuses such a step; refusal is precondition 1).
-6. Transforms are rigid (the scene is in the door's frame; the truck only translates).
+6. Transforms are rigid (the scene is in the door's frame). The hull form is used only for a truck body whose rotation
+   is the same at both ends of the step and whose revolute joints keep their values: the hull of two poses holds the
+   poses between them only for a translation. A turning truck gets the scalar form alone (found by the independent
+   review, 2 Dec; red test "never uses the hull form for a truck that turns").
+7. Neither mover's driving parameter sets a drawn shape (`modelShapeParams`). Rest solids are drawn once, at the
+   parameter's zero, and posed by the sweep's transforms; a parameter that also reshapes the part makes every step
+   `sampled-only` (found by the independent review, 2 Dec).
 
 ### Why both ends (design, from the preflight's proof)
 

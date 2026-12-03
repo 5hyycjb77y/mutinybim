@@ -40,7 +40,11 @@ export function timeAtSlide(truck: Profile, tGo: number, slide: number): number 
   if (exact !== undefined) return exact;
   let lo = tGo;
   let hi = tGo + 1;
-  while (truck.at(hi) < slide) hi = tGo + (hi - tGo) * 2;
+  while (truck.at(hi) < slide) {
+    hi = tGo + (hi - tGo) * 2;
+    // A profile that holds short of the slide (the truck's exit) never reaches it (found by the independent review).
+    if (hi - tGo > 1e7) throw new Error(`the truck never reaches slide ${slide} mm (it holds at ${truck.at(hi)} mm)`);
+  }
   for (let i = 0; i < 80; i++) {
     const mid = (lo + hi) / 2;
     if (truck.at(mid) < slide) lo = mid;
