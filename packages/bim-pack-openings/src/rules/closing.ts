@@ -1,4 +1,83 @@
-/** Stub from OP-0: ticket OP-3 and OP-3b fills this list. */
-import type { RuleDef } from "@permitzip/bim-pack/runtime";
+/**
+ * OP-3 and OP-3b: a door that is rated, or sits in a rated wall, needs a closer and positive latching, and
+ * must not be held open without a fire or smoke release. Both read the door's hardware set; a door with no
+ * readable set is left to hardware_set_missing.
+ */
+import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
+import { doorName, doorOf, resolveSet, type Door } from "../door-facts";
+import type { HardwareSetEntry } from "../hardware-sets";
+import { PACK_ID, RULE_IDS } from "../ids";
+import { fireResistanceRow, ratingState } from "../ratings";
+import { clip, hoursText } from "../text";
 
-export const CLOSING_RULES: readonly RuleDef[] = [];
+interface Applies {
+  readonly door: Door;
+  readonly name: string;
+  readonly why: string;
+  readonly setId: string;
+  readonly entry: HardwareSetEntry;
+}
+
+/** Why the door is held to rated-door hardware ("rated door", "door in a 1-hour wall"), with its set; null when it isn't. */
+function applies(ctx: RuleContext, el: Parameters<RuleDef["run"]>[1]): Applies | null {
+  const door = doorOf(el);
+  if (!door) return null;
+  const row = fireResistanceRow();
+  if (!row) return null;
+  const elements = ctx.model.elements;
+  const set = resolveSet(elements, door);
+  if (set.s !== "ok") return null;
+  let why: string | null = null;
+  if (ratingState(elements, door).s === "rated") why = "rated door";
+  else {
+    const host = elements[door.hostId];
+    const hs = host ? ratingState(elements, host) : null;
+    if (hs?.s === "rated") why = `door in a ${hoursText(row, hs.hours)} wall`;
+  }
+  return why === null ? null : { door, name: doorName(ctx, door), why, setId: set.id, entry: set.entry };
+}
+
+function emit(ctx: RuleContext, rule: string, a: Applies, message: string): void {
+  const el = a.door;
+  ctx.emit({ rule, severity: "error", elementIds: [el.id], at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+}
+
+const READS = ["wall", "element_type", "service_catalog"] as const;
+
+const closingLatching: RuleDef = {
+  id: RULE_IDS.closingLatching,
+  version: 1,
+  pack: PACK_ID,
+  severity: "error",
+  title: "Rated door, or door in a rated wall, without a closer or positive latching",
+  scope: "element",
+  kinds: ["opening"],
+  reads: READS,
+  run(ctx, el) {
+    const a = applies(ctx, el);
+    if (!a) return;
+    const noCloser = a.entry.closingDevice === "none";
+    const noLatch = a.entry.latching === "none";
+    if (!noCloser && !noLatch) return;
+    const has = noCloser && noLatch ? "no closer and no latching" : noCloser ? "no closer" : "no latching";
+    emit(ctx, RULE_IDS.closingLatching, a, `${a.name}: ${a.why} needs a closer and positive latching; hardware set ${a.setId} has ${has}.`);
+  },
+};
+
+const holdOpen: RuleDef = {
+  id: RULE_IDS.holdOpen,
+  version: 1,
+  pack: PACK_ID,
+  severity: "error",
+  title: "Rated door, or door in a rated wall, held open without a release",
+  scope: "element",
+  kinds: ["opening"],
+  reads: READS,
+  run(ctx, el) {
+    const a = applies(ctx, el);
+    if (!a || a.entry.holdOpen !== "mechanical") return;
+    emit(ctx, RULE_IDS.holdOpen, a, `${a.name}: ${a.why} must not be held open without a fire or smoke release; hardware set ${a.setId} has a mechanical hold-open.`);
+  },
+};
+
+export const CLOSING_RULES: readonly RuleDef[] = [closingLatching, holdOpen];
