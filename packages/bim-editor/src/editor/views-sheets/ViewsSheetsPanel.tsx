@@ -348,8 +348,8 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
       )}
 
       <ItemGroup className="gap-0.5">
-        <OpenRow label="3D model" description="Everything, live" active={sameOpen(open, { kind: 'model', mode: '3d' })} onOpen={() => onOpen({ kind: 'model', mode: '3d' })} />
-        <OpenRow label="Top-down plan" description="All levels, looking down" active={sameOpen(open, { kind: 'model', mode: 'plan' })} onOpen={() => onOpen({ kind: 'model', mode: 'plan' })} />
+        <OpenRow label="3D model" description="Everything, live" testId="open-row-3d" active={sameOpen(open, { kind: 'model', mode: '3d' })} onOpen={() => onOpen({ kind: 'model', mode: '3d' })} />
+        <OpenRow label="Top-down plan" description="All levels, looking down" testId="open-row-plan" active={sameOpen(open, { kind: 'model', mode: 'plan' })} onOpen={() => onOpen({ kind: 'model', mode: 'plan' })} />
       </ItemGroup>
 
       {!model ? (
@@ -584,10 +584,10 @@ function Group({ title, count, children }: { title: string; count: number; child
   )
 }
 
-function OpenRow({ label, description, active, onOpen }: { label: string; description: string; active: boolean; onOpen: () => void }) {
+function OpenRow({ label, description, active, onOpen, testId }: { label: string; description: string; active: boolean; onOpen: () => void; testId: string }) {
   return (
     <Item asChild size="xs" variant={active ? 'muted' : 'default'}>
-      <Button variant="ghost" className="h-auto justify-start" aria-current={active ? 'page' : undefined} onClick={onOpen}>
+      <Button variant="ghost" className="h-auto justify-start" aria-current={active ? 'page' : undefined} title="Open in a tab" data-testid={testId} onClick={onOpen}>
         <ItemContent>
           <ItemTitle className="text-xs">{label}</ItemTitle>
           <ItemDescription className="text-xs">{description}</ItemDescription>
@@ -674,11 +674,6 @@ function ViewRow({
               className="min-w-0 flex-1 justify-start px-1 font-normal"
               aria-current={active ? 'page' : undefined}
               onClick={onOpen}
-              onDoubleClick={(e) => {
-                if (!canEdit) return
-                e.stopPropagation()
-                beginInlineRename()
-              }}
               draggable={draggable}
               onDragStart={(e) => {
                 e.dataTransfer.setData(VIEW_DRAG_TYPE, view.id)
@@ -691,10 +686,10 @@ function ViewRow({
           </TooltipTrigger>
           <TooltipContent>
             {onSheet
-              ? `${viewTypeLabel}. On sheet ${onSheet}.${canEdit ? ' Double-click to rename.' : ''}`
+              ? `${viewTypeLabel}. On sheet ${onSheet}. Click to open it in a tab.${canEdit ? ' Rename it from the menu.' : ''}`
               : canEdit
-                ? `${viewTypeLabel}. Open it, double-click to rename, or drag it onto an open sheet.`
-                : viewTypeLabel}
+                ? `${viewTypeLabel}. Click to open it in a tab. Rename it from the menu, or drag it onto an open sheet.`
+                : `${viewTypeLabel}. Click to open it in a tab.`}
           </TooltipContent>
         </Tooltip>
       )}
@@ -723,7 +718,7 @@ function ViewRow({
           canEdit={canEdit}
           blockedReason={blockedReason}
           items={[
-            { label: 'Rename…', onSelect: () => onRequest({ kind: 'rename_view', view }) },
+            { label: 'Rename…', onSelect: () => beginInlineRename() },
             { label: 'Duplicate', onSelect: () => onRequest({ kind: 'duplicate_view', view }) },
             { label: 'Delete…', destructive: true, onSelect: () => onRequest({ kind: 'delete_view', view }) },
           ]}
@@ -752,7 +747,7 @@ function SheetRow({
 }) {
   return (
     <Item size="xs" variant={active ? 'muted' : 'default'} className="flex-nowrap gap-1 py-0.5 pl-2 pr-0.5" data-testid={`sheet-row-${sheet.number}`}>
-      <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 font-normal" aria-current={active ? 'page' : undefined} onClick={onOpen}>
+      <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 font-normal" aria-current={active ? 'page' : undefined} title="Open in a tab" onClick={onOpen}>
         <span className="shrink-0 font-medium">{sheet.number}</span>
         <span className="truncate text-muted-foreground">{sheet.title}</span>
       </Button>
