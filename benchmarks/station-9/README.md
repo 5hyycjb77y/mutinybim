@@ -1,0 +1,90 @@
+# Station 9 benchmark
+
+A real building as an answer key. Station 9 is a two-storey, five-bay fire hall from a public City of Winnipeg tender (543-2022B). It was modelled in MutinyBIM from the tender drawings and specifications, and is published as open data.
+
+The benchmark checks MutinyBIM's outputs two ways:
+
+- **against the input model**: could this result have come from this model? A made-up result can't pass these;
+- **against printed schedule values** (`answers.json`): each answer cites the sheet and mark it was read from.
+
+```bash
+node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts            # fast tier
+node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --json out.json
+node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --output envelope.json   # check someone else's result
+```
+
+The fast tier takes under 2 seconds on a laptop (0.7 s warm), most of it TypeScript start-up.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Every check passed, or failed exactly as recorded in `answers.json` |
+| 1 | A check that should pass failed |
+| 2 | A recorded known gap now passes: close it in `answers.json` |
+| 3 | Setup error: export missing, checksum mismatch, or the engine threw |
+
+Known gaps are expected failures (`XFAIL`) with a link. They track progress without blocking merges. When a fix lands they turn into `XPASS` and exit 2, so the answer key gets updated in the same PR.
+
+## What each check proves
+
+Labels: **ran** means the check runs MutinyBIM code on every run. **read** means the expected value was read from a tender sheet by a person or an agent and is cited, but this folder does not re-read the sheet. **design** means it is described here and not run.
+
+### Fast tier (every PR)
+
+| Check | Proves | Expected value | Label |
+|---|---|---|---|
+| `export.integrity` | The model file is the one the answers were written for: sha256, element count, kind counts | `answers.json` → `export` | ran |
+| `cross.spaces` | Every model space has exactly one boundary record, and the result's kind counts (if it carries them) match the model | the model | ran |
+| `cross.floors` | Every space boundary has a floor surface | the model | ran |
+| `cross.openings` | Every envelope sub-surface points at an opening that exists in the model | the model | ran |
+| `cross.issues` | Every opening-geometry issue points at a real element | the model | ran |
+| `bay.watertight` | The apparatus bay (room 117) closes: watertight, closure flux about 0, floor and roof present | the model | ran |
+| `bay.door-sizes` | The five bay doors carry the scheduled marks and 4,267 × 4,267 mm nominal size | A101-R0, 3/A301-R1, spec 08 06 10 door schedule | ran, values read |
+| `bay.doors-in-envelope` | All five bay doors reach the bay's exterior wall faces | D1117-A to E | ran, **known gap** |
+| `bay.net-wall-area` | Bay exterior net wall area = gross less the five scheduled door areas (91.04 m²) | door schedule sizes | ran, **known gap** |
+| `m7.erv-airflow` | ERV-1 and ERV-2 in the model carry M7.1's outdoor airflow (1,600 and 950 cfm) | M7.1-R0, ERV-1, ERV-2 | ran, values read |
+| `m7.erv-leaving-air` | The psychrometrics ERV op gives M7.1's 12 °C leaving air at −40 °C outdoor, 85 % sensible (±0.5 °C) | M7.1-R0, ERV-1, ERV-2 | ran, values read |
+| `m7.load-table` | Zone loads and heat-pump capacities against the M7.1 heat-pump schedule | M7.1-R0, HP-1 to HP-13 | design (`TODO`) |
+
+The four `cross.*` checks come from "the gate that passed a fake": two fake result files once passed a counts-only gate, because the counts were in the brief. Checked against the model, they fail on all four (`--output` reproduces that).
+
+The ERV check's exhaust state (21 °C, 30 % RH) is our input, not the schedule's. It doesn't change the sensible leaving temperature.
+
+### Known gaps
+
+- **Bay doors on collinear walls (`bay.doors-in-envelope`, `bay.net-wall-area`).** On main the bay's south wall is five drawn walls on one line. The analytical boundary makes one face of them, and the doors hosted on four of the walls drop: 1 of 5 doors in the envelope, and the bay's net wall area is gross less one door. A fix exists (subdivide drawn wall faces at collinear joins); with it both checks pass and the runner exits 2. Issue: not filed yet; context on #335.
+
+### Heavy tier (nightly or by label; not run by `run.mts`)
+
+| Check | What it does | Status |
+|---|---|---|
+| `heavy.chain-rebuild` | Rebuilds candidate 44 from its 30-step script chain and compares the model checksum | design here. It ran on a Colab CPU (about 120 s, 2 Dec 2026), but the chain scripts aren't in this folder yet |
+| `heavy.five-door-energyplus` | Compiles the envelope to epJSON, counts the bay doors in it, and runs EnergyPlus 26.1 `-D` | design here. It ran on a Colab L4 at `df52e3e` (3 Dec 2026): 1 of 5 doors in the epJSON on main, 5 of 5 with the fix; EnergyPlus completes on both with one severe error (a 10 mm sliver wall in room 107) |
+
+Sketch for the EnergyPlus job: install the pinned EnergyPlus 26.1.0 Linux release and check its sha256; compile with `compileModelToEpJson` from `@permitzip/bim-pack-thermal` and run its validator; then `energyplus -D -r` on the epJSON; pass if it completes, the five bay doors are in the epJSON, and the severe count is at or below the recorded one.
+
+## Files
+
+- `model/station9-c44-public.json.gz`: the public export of candidate 44 (6,417 elements, 55 spaces). Checksums are in `model/SHA256SUMS`.
+- `answers.json`: the export manifest, the answers with sources, tolerances and the check list.
+- `run.mts`: the runner.
+- `tender-SHA256SUMS.txt`: checksums of the 51 tender files as downloaded from the City's page, so you can confirm you hold the same sheets. The sheets themselves are linked, never copied here: <https://legacy.winnipeg.ca/matmgt/FolderContents.asp?FOLDER_NAME=543-2022_B&YEAR=2022>
+
+## The public export
+
+The export is the model as built, with these changes:
+
+- Security devices: end-of-line security devices would be replaced by blank "device out of scope" plates in the same place. Candidate 44 has none, because its chain doesn't run the security step.
+- Planned access devices are dropped: 13 parts, their 2 types, and one quantity question.
+- Our Division 08 review notes and door hardware groups are removed. The door schedule's printed fields (mark, size, type, glazing) stay.
+- Keynotes 5, 9 and 10 are withheld.
+- Internal file references are replaced by `[internal ref]`.
+
+It was built from the tender as issued, not as built. Each element's `values` say what was observed, inferred or assumed.
+
+## Limits
+
+- The answers were read from the sheets by people and agents. The ERV column decode is inferred from the cell pattern; `answers.json` says so.
+- The plan door marks (D1117-) and the schedule rows (D17-) are two mark series, associated by position.
+- Licence for the model data: to be decided.
