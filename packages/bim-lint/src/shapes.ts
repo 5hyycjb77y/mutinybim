@@ -254,8 +254,7 @@ function primsBox(el: PartInstance, prims: readonly ResolvedPrimitive[], z: numb
   return aabbOfPoints(pieces.flatMap((p) => p.points));
 }
 
-/** Fine-only joins can have drawing bounds at medium detail even when no medium solid was built.
- * Compare against the bounds of actual join steps, including pattern copies and all posed bodies. */
+/** A medium solid omits every fine-only join, even when that join fits inside the medium envelope. */
 function unavailableFineJoin(type: PartTypeElement, part: PartInstance, z: number, role: BodyRole, box: Aabb | null): ElementShape | null {
   const def = type.definition;
   const model = def.model;
@@ -263,18 +262,11 @@ function unavailableFineJoin(type: PartTypeElement, part: PartInstance, z: numbe
   const omitted = model.features.filter((f) => "operation" in f && f.operation === "join" && f.visibility?.includes("fine") && !f.visibility.includes("medium"));
   if (!omitted.length) return null;
   const read = (d: Parameters<typeof resolveDim>[2]) => resolveDim(def, part.values, d);
-  const medium = resolvePartModel(model, read, { detail: "medium" });
   const fine = resolvePartModel(model, read, { detail: "fine" });
-  const programs = medium.bodies?.map((b) => b.program) ?? [medium.program];
-  const material = new Set(programs.flatMap((program) => program.steps.filter((s) => s.operation === "join").map((s) => s.id)));
-  const visible = aabbOfPoints(medium.featureBounds.filter((b) => material.has(b.id)).flatMap((b) => [p3(...b.min), p3(...b.max)]));
   const missing = omitted.find((f) => f.kind === "imported" && !resolvedImportedBody(f.body, "fine"));
-  const outside = omitted.find((f) => fine.featureBounds.some((b) => (b.id === f.id || b.id.startsWith(f.id + "~")) &&
-    (b.min[0] < visible.min.x || b.min[1] < visible.min.y || b.min[2] < visible.min.z ||
-     b.max[0] > visible.max.x || b.max[1] > visible.max.y || b.max[2] > visible.max.z)));
-  if (!missing && !outside) return null;
 
-  // Include every known fine bound, even if another omitted import has no mesh.
+  // Include every known fine bound, even if another omitted import has no mesh. These boxes use the
+  // same mount and placement path as the medium bounds, so the broad phase covers omitted geometry.
   const prims: ResolvedPrimitive[] = fine.featureBounds.map(({min, max}) => ({
     kind: "box", center: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
     size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
@@ -285,7 +277,7 @@ function unavailableFineJoin(type: PartTypeElement, part: PartInstance, z: numbe
   if (fineBox && box) reach = unionAabb(reach, fineBox);
   if (missing) reach = unionAabb(reach, { min: anchor, max: anchor });
   const unavailable = missing ? `"${missing.name}" is fine-detail only and its body file isn't loaded here`
-    : `"${outside!.name}" is fine-detail only and reaches outside medium bounds`;
+    : `"${omitted[0]!.name}" is fine-detail only and adds material that checks omit at medium detail`;
   return { role, box: reach, unavailable, pieces: () => [] };
 }
 
