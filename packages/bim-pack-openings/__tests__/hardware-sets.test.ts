@@ -1,10 +1,10 @@
 /** @jest-environment node */
 import { packFieldRegistry, runPackLint, withPackSet } from "@permitzip/bim-pack";
-import { catalogEntryOf, catalogRecords, evaluateFormSchedule, formTemplateSchema, type FormScheduleDefinition } from "@permitzip/bim-kernel";
+import { catalogEntryOf, catalogRecords, evaluateFormSchedule, formTemplateSchema, type BimElement, type FormScheduleDefinition } from "@permitzip/bim-kernel";
 import { buildRowSet, openSchedule, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import { scheduleTemplateItemSchema } from "@permitzip/bim-library";
 import { DOOR_SCHEDULE, HARDWARE_SET_FORM, HARDWARE_SET_KEY, HARDWARE_SET_SCHEMA, OPENINGS_PARAMETER_SET } from "../src";
-import { apply, door, emptyModel, level, openingsSet, refusal, saveSet, setValues, wall } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, refusal, saveSet, setValues, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const base = apply(set, emptyModel("openings-hardware-sets"), [
@@ -105,5 +105,14 @@ describe("hardware set form schedule", () => {
     expect(form.problem).toBeNull();
     expect(form.grid.rowIds).toEqual([["etype:openings_hw:HW-0"], ["etype:openings_hw:HW-1"]]);
     expect(form.grid.rows[0]).toContain("coordinator");
+  });
+
+  it("prints a stored field that isn't text as unreadable, not as a blank cell (review fix)", () => {
+    const stored = Object.values(base.elements).find((el) => el.kind === "service_catalog" && el.entry.type === "openings.hardware_set");
+    if (stored?.kind !== "service_catalog") throw new Error("no stored set");
+    const bad = withElement(base, { ...stored, entry: { ...stored.entry, closingDevice: 3 } } as BimElement);
+    const def: FormScheduleDefinition = { kind: HARDWARE_SET_FORM.kind, template: HARDWARE_SET_FORM.template! };
+    const form = withPackSet(set, () => evaluateFormSchedule(bad, def));
+    expect(form.grid.rows[0]).toContain("unreadable (3)");
   });
 });

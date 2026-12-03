@@ -2,6 +2,7 @@
 import { catalogRecords, formScheduleSupport, type FormScheduleDef, type FormScheduleDefinition, type FormTemplate, type ModelState, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import type { LibraryRow } from "@permitzip/bim-pack/runtime";
 import { DOOR_SCHEDULE_KEY, DOOR_SCHEDULE_TEMPLATE_ID, HARDWARE_SET_FORM_KIND, HARDWARE_SET_KEY, HARDWARE_SET_TYPE } from "./ids";
+import { quoted } from "./text";
 
 const DOOR_SCHEDULE_DEFINITION: ScheduleDefinitionV2 = {
   name: "Door hardware schedule",
@@ -59,10 +60,17 @@ export const HARDWARE_SET_TEMPLATE: FormTemplate = {
   notes: [],
 };
 
+/** A stored field as the form prints it. Review fix: a value that isn't text says so, never a blank cell. */
+function cellText(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v === "string") return v;
+  return `unreadable (${quoted(String(v), 20)})`;
+}
+
 function evaluateHardwareSets(model: Pick<ModelState, "elements">, def: FormScheduleDefinition) {
   const rows = catalogRecords(model, HARDWARE_SET_TYPE).map((r) => {
     const entry = r.entry as unknown as Readonly<Record<string, unknown>>;
-    const map = new Map<string, string>(FIELDS.map((f) => [f, typeof entry[f] === "string" ? (entry[f] as string) : ""]));
+    const map = new Map<string, string>(FIELDS.map((f) => [f, cellText(entry[f])]));
     return { ids: [r.id as string], value: (path: string) => map.get(path) ?? "" };
   });
   return formScheduleSupport.listForm(model, def, rows);
