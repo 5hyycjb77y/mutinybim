@@ -57,7 +57,11 @@ const subtract = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b
 /** Intersect in the box's local frame. Transposition inverts the proper rigid rotation. */
 function orientedBox(box: Bounds3M, p: z.output<typeof pose>): OcclusionTest {
   const [x, y, z, w] = p.rotation;
-  const local = (v: Vec3): Vec3 => [(1 - 2 * (y * y + z * z)) * v[0] + 2 * (x * y + w * z) * v[1] + 2 * (x * z - w * y) * v[2], 2 * (x * y - w * z) * v[0] + (1 - 2 * (x * x + z * z)) * v[1] + 2 * (y * z + w * x) * v[2], 2 * (x * z + w * y) * v[0] + 2 * (y * z - w * x) * v[1] + (1 - 2 * (x * x + y * y)) * v[2]];
+  const local = ([i,j,k]: Vec3): Vec3 => [
+    (1 - 2*(y*y + z*z))*i + 2*(x*y + w*z)*j + 2*(x*z - w*y)*k,
+    2*(x*y - w*z)*i + (1 - 2*(x*x + z*z))*j + 2*(y*z + w*x)*k,
+    2*(x*z + w*y)*i + 2*(y*z - w*x)*j + (1 - 2*(x*x + y*y))*k,
+  ];
   return (origin, delta) => intersects(box, local(subtract(origin, p.translationM)), local(delta));
 }
 class SceneError extends Error {}
@@ -67,8 +71,15 @@ function extract(model: Pick<ModelState, "elements">, input: z.output<typeof mod
     } = model,
     target = elements[input.openingId],
     level = elements[input.levelId];
-  if (level?.kind !== "level" || target?.kind !== "opening" || elements[target.hostId]?.kind !== "wall") throw new SceneError("A declared opening, wall host or level is missing.");
-  const host = elements[target.hostId]!;
+  const host = target?.kind === "opening" ? elements[target.hostId] : undefined;
+  if (level?.kind !== "level" || target?.kind !== "opening" || host?.kind !== "wall") throw new SceneError("A declared opening, wall host or level is missing.");
+  const dx = host.end.x-host.start.x, dy = host.end.y-host.start.y, run = Math.hypot(dx,dy);
+  const toleranceMm = 1e-3;
+  const distance = Math.hypot(host.start.x+dx/run*target.offset-target.position.x, host.start.y+dy/run*target.offset-target.position.y);
+  if (!(run>toleranceMm && target.width>0 && distance<=toleranceMm &&
+    target.offset-target.width/2>=-toleranceMm && target.offset+target.width/2<=run+toleranceMm)) {
+    throw new SceneError("The opening position or extent disagrees with its host.");
+  }
   const elevation = level.elevationMm;
   for (const element of [target, host]) {
     const p = "placement" in element ? element.placement : undefined;

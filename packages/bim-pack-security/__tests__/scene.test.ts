@@ -89,6 +89,8 @@ test("extracts metre geometry from authored placements, gives only aggregate res
     ...target,
     ...override
   }).status).toBe("could_not_verify");
+  const changed = Object.values(geometry.elements).map(el => el.kind === "opening" ? {...el, offset: el.offset+500} : el);
+  expect(assessModelCoverage(model(...changed),target).status).toBe("could_not_verify");
   const read = enabled.items(PACK_READ_POINT).find(r => r.id === "security.model_coverage")!;
   expect(read.run(geometry, target)).toEqual(assessModelCoverage(geometry, target));
   expect(PackSet.create([]).items(PACK_READ_POINT).some(r => r.id === read.id)).toBe(false);
