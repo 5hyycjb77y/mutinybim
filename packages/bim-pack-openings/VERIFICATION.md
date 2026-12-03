@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1 and the OP-7 exit-door rules)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules and the review fixes)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,7 +6,8 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (15 suites, 247 tests pass), with the private clean-room term list enabled.
+- **ran**: jest on this package (24 suites, 286 tests pass and 1 is skipped), with the private clean-room term list
+  enabled. The skipped test, and the three held as expected failures, are listed under "The review" below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
   (exit 0, 22 s).
@@ -22,6 +23,23 @@ a fanless laptop, with one heavy job at a time.
   It ends "11 of 11 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
   mistakes in jest.
 
+### The review (ran)
+
+A hostile review of slice 1 (`REVIEW-OPENINGS.md` beside this file, reviewing `ec7950a4`) raised 19 findings and
+15 red tests (`__tests__/astra-*.test.ts`, kept here as regression tests). All 15 were still red on `1f47853e`.
+
+- 11 of them are now plain passing tests, each turned green by its fix.
+- Three stay red on purpose, as jest `it.failing` tests: they pass while the bug is there and fail once it is fixed.
+  Each is a gap outside this package:
+  - the editor's schedule cell planner opens a schedule without the add-on's fields;
+  - the lint engine's pre-edit pass doesn't re-run rules for a record the edit creates (two tests).
+  The add-on's side of the schedule edit is shown working by a control test in `__tests__/hardware-sets.test.ts`.
+- One is skipped with an objection to what it asks for: lint passing a set id with spaces at its ends. Lint now
+  agrees with the door schedule instead, which shows the stored value as is.
+
+The findings without a red test were each either fixed with a new test or answered with an objection. The fix
+commits and objections are in the review notes kept beside this work.
+
 ### The gate (`__tests__/gate.test.ts`, ran)
 
 - Seven clean doors raise no openings finding. Eleven miswired doors raise exactly one each, and together they
@@ -30,14 +48,16 @@ a fanless laptop, with one heavy job at a time.
   openings findings.
 - Mutation proof: one named single change per rule on a clean door raises exactly that rule on that door, and
   nothing on any other door (all eleven rules).
-- Wider matrix, each clean door against each rule (77 combinations): 53 pass with one change, and 24 are logged as
-  N/A. Most N/A cases need two changes:
+- Wider matrix, each clean door against each rule (77 combinations), trying every listed single change per cell:
+  57 pass with one change, and 20 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
+  into an N/A. Each needs two changes:
   - the door is unrated and stands in an unrated wall, so the rated-door rules need two changes;
   - the door's set already lacks a closer or latching;
-  - rating the door or its wall also trips the closing rule;
-  - an exit rule on a door with no occupant load and no egress direction;
+  - rating the wall also trips the closing rule;
+  - the swing rule on a door with no occupant load and no egress direction;
   - the width mutation gives the door a load of 150. On a door with no egress direction, that load's row needs a
-    swing direction, so "not checked" fires too, or alone where the door is already wide enough.
+    swing direction, so "not checked" fires too, or alone where the door is already wide enough;
+  - D-C6 swings both ways, so a load alone raises nothing.
   Every rule has at least one passing combination.
 
 ### The exit-door rules (`__tests__/exit-rules.test.ts`, ran)
@@ -69,30 +89,40 @@ timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
 | --- | --- | --- | --- |
-| Gate facility (18 doors) | 0.20 / 0.85 / 1.46 / 1.53 ms | 0.04 ms | 0.80 ms |
-| XS full model (2,121 elements, 16 doors) | 0.19 / 0.90 / 1.25 / 1.29 ms | 0.05 ms | 0.85 ms |
+| Gate facility (18 doors) | 0.20 / 0.79 / 1.55 / 2.22 ms | 0.04 ms | 0.75 ms |
+| XS full model (2,121 elements, 16 doors) | 0.21 / 0.96 / 1.53 / 1.62 ms | 0.05 ms | 0.91 ms |
 
 Budgets:
 
 - `LINT_BUDGET_MS = 50` is the per-edit hard stop (bim-lint/src/block.ts:17).
 - `lint.advance.50` is the repo's per-edit target: p50 5 ms, p95 10 ms (docs/perf/mutinybim-budgets.json).
 
-Both runs are under both budgets with room to spare. The test asserts a median under 50 ms unless `MUTINYBIM_PERF_BUDGETS=relative` (as CI sets it). Run to run, the medians move by about 0.2 ms.
+Both runs are under both budgets with room to spare. The test asserts them:
+- on a developer machine, the median and p95 must meet the repo target, and no edit may reach the hard stop;
+- with `MUTINYBIM_PERF_BUDGETS=relative` (as CI sets it), the pack's own p95 cost over the same edits without it must
+  stay under the hard stop.
+The log names the machine (platform, CPU and Node). Run to run, the medians move by about 0.2 ms.
 
 ### Clean room (`__tests__/clean-room.test.ts`, ran)
 
 - The public checks pass:
-  - the package is unscoped and private, with peers only on `@permitzip/bim-*` and zod;
-  - src imports only the runtime entry, the kernel, rated routes, zod and its own files;
+  - the package is named `bim-pack-openings`, private, with exactly the kernel, pack and zod peers;
+  - src imports only the runtime entry, the kernel, rated routes, the kernel's lifecycle entry (for the current
+    stage only), zod and its own files;
   - nothing names the upstream owner outside package names;
   - there are no home paths, no e-mail addresses, no millimetre strings in src and no lint disables;
   - only the two bare test files carry the bare-kernel marker.
 - The private term list lives outside the repo, and the test reads it from the path in `OPENINGS_CLEAN_ROOM_TERMS`:
   - with the list set, there are 0 hits;
   - with a decoy list holding one generic phrase, the check fails and reports file:line plus the term's line number, never the term;
-  - with the env unset, it is skipped with a warning.
+  - with the env unset, it is skipped with a warning; with it set to a path that doesn't exist, the run fails.
+  - The matcher catches a term however it is written: separators (slashes too), run together ("DF8" for "D-F8"), or
+    inside a longer token. A one-token term written with other characters, such as a path fragment, matches only
+    literally.
 
 ## Bugs found and fixed after slice 1 (ran)
+
+The review's fixes are listed under "The review" above. These three are the builder's own:
 
 - **Wall name in rating messages** (commit `d7cbd2ea`), found by the demo. Lint names a wall "wall <type>", so the
   message read "that wall wall …" and didn't tell walls apart. Messages now name the wall by its id. The exact
@@ -111,6 +141,16 @@ Both runs are under both budgets with room to spare. The test asserts a median u
   the door's `swing_side` field.
 
 ## Design choices
+
+- **design** (review fixes):
+  - A saved table applies at the current stage when it names no stages or names that stage (the kernel's
+    `lookupTable` rule). The project's tables beat the firm's.
+  - A project table that can't be read stops the check. Two tables applying at once stop it too.
+  - Table cells are converted from their column's unit; an unknown unit is refused at save.
+  - A negative rating doesn't read; only zero is unrated.
+  - A hardware-set id is matched exactly as stored, spaces included.
+  - Every `DOUBLE_DOOR_*` operation is a pair. A pair whose leaves swing opposite ways gets "not checked" on an exit
+    door that must swing with egress.
 
 - **design**: the door field is the add-on's own `openings.hardware_set`, not the library's `arch.hardware_set`
   (the README says why).
@@ -144,3 +184,12 @@ Both runs are under both budgets with room to spare. The test asserts a median u
 - The timed edits don't include an occupant-load, egress-direction or exit-table edit. The per-edit exit-table test
   is functional, not timed.
 - Egress on an electrified opening (OP-6) isn't built.
+- Two gaps outside this package, each held red by an `it.failing` test:
+  - the editor's schedule cell planner opens a schedule over the built-in fields, outside the model's add-ons
+    (bim-editor schedules/schedule-planner.ts);
+  - the lint engine's pre-edit pass can't tell the kind of a record the edit creates (bim-lint engine.ts and
+    block.ts), so the per-edit new and resolved lists are wrong when a catalog record is created.
+- Lint's `reads` type lists element kinds only. The rules read the stage plan record by its kind through one
+  narrow cast (`src/rules/reads.ts`); the per-edit stage test shows the engine honours it.
+- `hardware_set_missing.available` walks the model once per revision through the kernel's catalog index. That
+  cost is inside the measured per-edit time.

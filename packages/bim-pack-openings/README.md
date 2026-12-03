@@ -16,7 +16,15 @@ Licence: Apache-2.0 (see LICENSE).
 ## Basis and review
 
 Slice 1 reads only rating tables saved in the model (and, for exit doors, exit tables). It ships no rating or exit
-numbers of its own, and its test tables use invented values that match no code. Each check, and what it rests on:
+numbers of its own, and its test tables use invented values that match no code.
+
+Which table applies follows the kernel's rule: a table applies at the model's current stage when it names no stages
+or names that one, and the project's tables beat the firm's. Two rules are the add-on's own. A saved table of the
+winning scope that can't be read stops the check; it is never passed over for another table. And two tables that
+apply at once stop it too. A cell means what its column's unit says: rating columns are in hours or minutes, and the
+exit width column is in mm, cm, m, in or ft. A table in any other unit is refused when it is saved.
+
+Each check, and what it rests on:
 
 - `openings.door_rating_mismatch` (error): the door's fire rating is below the minimum that the one rating table saved
   in this model gives for its host wall's rating. The basis is that table, whoever saved it.
