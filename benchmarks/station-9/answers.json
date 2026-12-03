@@ -179,7 +179,7 @@
       "knownGap": {
         "onMain": "1 of 5: D1117-A only. The bay's collinear drawn wall comes out as one face, and openings hosted on the other four walls drop.",
         "fix": "fix(kernel): subdivide drawn wall faces at collinear joins (fork branch fix/collinear-wall-joins, not yet proposed upstream)",
-        "issue": null,
+        "issue": "https://github.com/permitzip/mutinybim/issues/433",
         "related": "https://github.com/permitzip/mutinybim/pull/335"
       }
     },
@@ -194,7 +194,7 @@
       "expected": "fail",
       "knownGap": {
         "onMain": "Net area is gross less one door (18.21 m2), not five (91.04 m2). Same cause as bay.doors-in-envelope.",
-        "issue": null,
+        "issue": "https://github.com/permitzip/mutinybim/issues/433",
         "related": "https://github.com/permitzip/mutinybim/pull/335"
       }
     },

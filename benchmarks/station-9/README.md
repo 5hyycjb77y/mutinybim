@@ -53,7 +53,7 @@ The ERV leaving-air check is wired in the runner but switched off until `answers
 
 ### Known gaps
 
-- **Bay doors on collinear walls (`bay.doors-in-envelope`, `bay.net-wall-area`).** On main the bay's south wall is five drawn walls on one line. The analytical boundary makes one face of them, and the doors hosted on four of the walls drop: 1 of 5 doors in the envelope, and the bay's net wall area is gross less one door. A fix exists (subdivide drawn wall faces at collinear joins); with it both checks pass and the runner exits 2. Issue: not filed yet; context on #335.
+- **Bay doors on collinear walls (`bay.doors-in-envelope`, `bay.net-wall-area`).** On main the bay's south wall is five drawn walls on one line. The analytical boundary makes one face of them, and the doors hosted on four of the walls drop: 1 of 5 doors in the envelope, and the bay's net wall area is gross less one door. A fix exists (subdivide drawn wall faces at collinear joins); with it both checks pass and the runner exits 2. Issue: [permitzip/mutinybim#433](https://github.com/permitzip/mutinybim/issues/433); context on #335.
 
 ### Heavy tier (nightly or by label; not run by `run.mts`)
 
