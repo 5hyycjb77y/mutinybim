@@ -7,11 +7,12 @@
 | Native shard | Starting receipt | New qualifying | Total qualifying | Remaining |
 |---|---:|---:|---:|---:|
 | 1/2 | 2 | 1 | 3/5 | 2 |
-| 2/2 | 2 | 0 | 2/5 | 3 |
+| 2/2 | 2 | 1 | 3/5 | 2 |
 
 | New invocation | Jest exit | Suites / expected | Target passes / observed | Qualifying |
 |---|---:|---:|---:|---|
 | native-shard-1-continuation/01-relative | 0 | 575/575 | 1/1 | Yes |
+| native-shard-2-continuation/01-relative | 1 | 574/574 | 0/5 | Yes |
 
 ## Timing assertions
 
@@ -20,8 +21,8 @@
 | Metric | Case passes / observed | Values below cutoff / observed | n | Min | Median | p95 | Max |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `note_ms < 16` | 3/3 | 3/3 | 3 | 8.171 | 8.775 | 14.480 | 14.480 |
-| `patch_ms < 800` | 0/2 | 1/2 | 2 | 789.810 | 1266.972 | 1744.135 | 1744.135 |
-| `cavity_ms < 300` | 0/2 | 0/1 | 1 | 383.906 | 383.906 | 383.906 | 383.906 |
+| `patch_ms < 800` | 0/3 | 2/3 | 3 | 502.869 | 789.810 | 1744.135 | 1744.135 |
+| `cavity_ms < 300` | 0/3 | 0/2 | 2 | 356.273 | 370.090 | 383.906 | 383.906 |
 
 ## Process lifecycle
 
@@ -29,9 +30,9 @@
 
 | Case | Passes / observed | n (waits) | Min ms | Median ms | p95 ms | Max ms | Final Z and PPID 1 / snapshots |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| SIGINT to the runner stops the agent and its child, and still stops the runner | 0/2 | 2 | 10034.334 | 10039.105 | 10043.877 | 10043.877 | 2/2 |
-| SIGTERM to the runner stops the agent and its child, and still stops the runner | 0/2 | 2 | 10000.405 | 10025.125 | 10049.846 | 10049.846 | 2/2 |
-| a child left behind by an agent that exited is stopped when the agent's run ends | 0/2 | 2 | 10001.994 | 10023.825 | 10045.656 | 10045.656 | 2/2 |
-| stopAllAgents stops a running agent and the child it started | 0/2 | 2 | 10010.328 | 10030.668 | 10051.008 | 10051.008 | 2/2 |
+| SIGINT to the runner stops the agent and its child, and still stops the runner | 0/3 | 3 | 10023.364 | 10034.334 | 10043.877 | 10043.877 | 3/3 |
+| SIGTERM to the runner stops the agent and its child, and still stops the runner | 0/3 | 3 | 10000.405 | 10003.340 | 10049.846 | 10049.846 | 3/3 |
+| a child left behind by an agent that exited is stopped when the agent's run ends | 0/3 | 3 | 10001.994 | 10038.988 | 10045.656 | 10045.656 | 3/3 |
+| stopAllAgents stops a running agent and the child it started | 0/3 | 3 | 10010.328 | 10031.888 | 10051.008 | 10051.008 | 3/3 |
 
 **Unchecked.** Hosted GitHub Actions and calibrated perf execution. This continuation covers the remaining relative-mode full shard repeats.
