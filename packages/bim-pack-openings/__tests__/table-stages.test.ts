@@ -70,6 +70,29 @@ describe("rating tables by stage", () => {
   });
 });
 
+// Batch 10 (review, host gap): creating the FIRST stage plan raises the new findings but resolves none of the old
+// ones, while replacing an existing plan (above) resolves them. The same lint-engine gap as the catalog-create reds
+// in astra-catalog-edits.test.ts: the pre-edit pass doesn't see the record the edit creates. No host edit here; when
+// the engine is fixed this passes and `it.failing` reports it: then make it a plain `it`.
+it.failing("RED (host gap): creating the first stage plan must resolve the door's previous not-checked finding", () => {
+  const before = ratedDoor(saveTable({ ...TEST_RATING_TABLE, stages: ["occupancy"] }));
+  const previous = onDoor(before);
+  expect(previous.map((f) => f.rule)).toEqual([RULE_IDS.ratingNotChecked]);
+  const block = withPackSet(set, () =>
+    withUpgradePolicy(() => true, () => {
+      const engine = new LintEngine();
+      engine.build(before);
+      const res = executeCommand(before, commandSchema.parse(stage("occupancy")));
+      if (!res.ok) throw new Error(res.error.message);
+      const after = { ...res.model, revision: (before.revision + 1) as Revision };
+      return lintEdit(engine, { before, after, changedIds: [...res.changedIds, ...res.removedIds].map(String), options: { config: DEFAULT_LINT_CONFIG } });
+    }),
+  );
+  expect(block.status).toBe("ok");
+  expect(block.new.map((f) => f.rule)).toContain(RULE_IDS.doorRatingMismatch);
+  expect(block.resolved).toContain(previous[0]!.id);
+});
+
 describe("exit tables by stage", () => {
   it("an exit table limited to another stage doesn't apply", () => {
     const m = apply(set, emptyModel("openings-exit-stages"), [
