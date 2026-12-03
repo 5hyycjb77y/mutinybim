@@ -11,6 +11,8 @@ const base = buildGateModel(set);
 
 function byDoor(m: ModelState): Map<string, string[]> {
   const out = new Map<string, string[]>(GATE_DOORS.map((d) => [d.id, []]));
+  // Batch 10 (review): a door missing from the model must not read as a clean door with no findings.
+  for (const d of GATE_DOORS) if (m.elements[d.id]?.kind !== "opening") out.get(d.id)!.push("(missing from the model)");
   for (const f of runPackLint(m, set)) {
     if (!f.rule.startsWith("openings.")) continue;
     for (const id of f.elementIds) out.get(id)?.push(f.rule);
@@ -46,6 +48,18 @@ describe("the gate facility", () => {
   it("with every fix, the whole facility has no openings findings", () => {
     const fixed = fixAll(base);
     expect(runPackLint(fixed, set).filter((f) => f.rule.startsWith("openings."))).toEqual([]);
+  });
+
+  it("with every fix, every door is still there, and D-F10 (replaced to widen it) is 1000 mm wide with its set", () => {
+    const fixed = fixAll(base);
+    expect(GATE_DOORS.filter((d) => fixed.elements[d.id]?.kind !== "opening").map((d) => d.id)).toStrictEqual([]);
+    const f10 = fixed.elements["D-F10"] as { width?: number; values?: Record<string, unknown> };
+    expect([f10.width, f10.values?.["openings.hardware_set"]]).toStrictEqual([1000, "HW-F10"]);
+  });
+
+  it("a fix that dropped a door would fail the clean check", () => {
+    const dropped = apply(set, fixAll(base), [{ type: "delete_elements", ids: ["D-F10"], policy: "refuse" }]);
+    expect(byDoor(dropped).get("D-F10")).toStrictEqual(["(missing from the model)"]);
   });
 });
 
