@@ -149,8 +149,8 @@ export const diagnosticsRead: PackReadDef = {
   })
 };
 
-// A lint pass has one immutable model snapshot. A new rule context starts a new cache.
-const byContext = new WeakMap<RuleContext, ReturnType<typeof evaluate>>();
+// Cache only the pure assessment of this context’s immutable elements snapshot.
+const byContext = new WeakMap<RuleContext, { elements: ModelState["elements"]; rows: Anchored[] }>();
 export const diagnosticRules: readonly RuleDef[] = (Object.entries(rules) as [Code, readonly [string, string]][]).map(([code, [category, title]]) => {
   const id = "security." + code;
   return {
@@ -164,12 +164,12 @@ export const diagnosticRules: readonly RuleDef[] = (Object.entries(rules) as [Co
     reads: ["service_catalog", "level", "opening", "wall", "component"],
     run(ctx, el) {
       if (el.kind !== "service_catalog" || !el.entry.type.startsWith("security.")) return;
-      let rows = byContext.get(ctx);
-      if (!rows) {
-        rows = evaluate(ctx.model);
-        byContext.set(ctx, rows);
+      let cached = byContext.get(ctx);
+      if (cached?.elements !== ctx.model.elements) {
+        cached = { elements: ctx.model.elements, rows: evaluate(ctx.model) };
+        byContext.set(ctx, cached);
       }
-      const relevant = rows.filter(r => r.elementId === el.id && r.item.rule === id && r.report && r.item.status !== "pass");
+      const relevant = cached.rows.filter(r => r.elementId === el.id && r.item.rule === id && r.report && r.item.status !== "pass");
       const issue = relevant.find(r => r.item.status === "fail") ?? relevant[0];
       if (!issue) return;
       ctx.emit({

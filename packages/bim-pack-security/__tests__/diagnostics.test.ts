@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { commandSchema } from "@permitzip/bim-kernel";
-import { LINT_RULE_POINT, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
+import { type RuleContext, LINT_RULE_POINT, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { enabled, electrical, flags, invalid, obs, openingRecord, safe, sameRevision, save, scene, supply, zone } from "./fixtures/assessment";
 test("scoped lint checks abstract safety, declared voltage tolerance, schedule consistency and aggregate N−1", () => {
   const model = save([{
@@ -41,6 +41,18 @@ test("corrected immutable snapshots at the same revision invalidate diagnostics;
   }], bad);
   expect(flags(sameRevision(good))).toEqual([]);
   expect(flags(sameRevision(bad))).toContain("security.motor_release");
+});
+test("a reused rule context with a replacement model snapshot cannot replay a stale failure", () => {
+  const bad=save([zone,{...openingRecord,safetyModel:invalid}]);
+  const good=save([{...openingRecord,safetyModel:safe}],bad);
+  const record=Object.values(bad.elements).find(e=>e.kind==="service_catalog" && e.entry.type==="security.opening")!;
+  const rule=enabled.items(LINT_RULE_POINT).find(r=>r.id==="security.motor_release")!;
+  const context={model:bad,emit:jest.fn()};
+  rule.run(context as unknown as RuleContext,record);
+  expect(context.emit).toHaveBeenCalledTimes(1);
+  context.model=good;
+  rule.run(context as unknown as RuleContext,good.elements[record.id]!);
+  expect(context.emit).toHaveBeenCalledTimes(1);
 });
 test("TR-1 compares a separately supplied logical termination register with the actual referenced device rows", () => {
   const dev = {
