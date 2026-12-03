@@ -104,9 +104,11 @@ export type ExitLookup =
 /** The table pick per model state (keyed by the elements record). */
 const pickCache = new WeakMap<Elements, TablePick<ExitTableEntry>>();
 
-const SAME = 1e-6;
-
-/** The exit table row for `occupants`: the row with the largest "from occupants" at or below it. */
+/**
+ * The exit table row for `occupants`: the row with the largest "from occupants" at or below it. Batch 10: compared
+ * exactly. Counts are numbers someone typed, not results of arithmetic, and a tolerance applied the next row a hair
+ * before its stated count.
+ */
 export function exitRow(elements: Elements, occupants: number): ExitLookup {
   const pick = pickTable(elements, EXIT_TABLE_TYPE, EXIT_TABLE_SCHEMA, pickCache);
   if (pick.s === "none") return { s: "none" };
@@ -129,11 +131,11 @@ export function exitRow(elements: Elements, occupants: number): ExitLookup {
   let conflict = false;
   for (const row of table.rows) {
     const from = row[li];
-    if (typeof from !== "number" || !Number.isFinite(from) || from > occupants + SAME) continue;
-    if (best === null || from > best.from + SAME) {
+    if (typeof from !== "number" || !Number.isFinite(from) || from > occupants) continue;
+    if (best === null || from > best.from) {
       best = { from, width: row[wi], swing: row[si], deduction: deductionOf(row) };
       conflict = false;
-    } else if (Math.abs(from - best.from) <= SAME && (row[wi] !== best.width || row[si] !== best.swing || deductionOf(row) !== best.deduction)) conflict = true;
+    } else if (from === best.from && (row[wi] !== best.width || row[si] !== best.swing || deductionOf(row) !== best.deduction)) conflict = true;
   }
   if (best === null) return { s: "no_row", name: table.name };
   if (conflict) return bad(`rows from ${best.from} occupants disagree`);
