@@ -120,8 +120,14 @@ function termHits(term: string, line: string): boolean {
 
 describe("clean room: private term list", () => {
   const listPath = process.env.OPENINGS_CLEAN_ROOM_TERMS;
-  const enabled = typeof listPath === "string" && listPath !== "" && existsSync(listPath);
-  if (!enabled) console.warn("clean-room: OPENINGS_CLEAN_ROOM_TERMS is not set to a readable file; the private term check is SKIPPED");
+  const configured = typeof listPath === "string" && listPath !== "";
+  const enabled = configured && existsSync(listPath);
+  if (!configured) console.warn("clean-room: OPENINGS_CLEAN_ROOM_TERMS is not set; the private term check is SKIPPED");
+
+  // Review fix: a path that is set but doesn't exist fails, so a mistyped path can't pass as a clean scan.
+  (configured ? it : it.skip)("the configured term list exists", () => {
+    expect([listPath, existsSync(listPath!)]).toEqual([listPath, true]);
+  });
 
   (enabled ? it : it.skip)("no file holds a private term", () => {
     const terms = readFileSync(listPath!, "utf8")
