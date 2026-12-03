@@ -3,14 +3,14 @@ import { PackSet, runPackConformance, withPackSet } from "@permitzip/bim-pack";
 import { LINT_RULE_POINT, CATALOG_ENTRY_POINT } from "@permitzip/bim-pack/runtime";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_RULE_IDS, OPENINGS_PACK, PACK_ID, PACK_VERSION, RULE_IDS } from "../src";
+import { ALL_RULE_IDS, OPENINGS_PACK, PACK_ID, PACK_VERSION, RETIRED_RULE_IDS, RULE_IDS } from "../src";
 
 describe("openings pack manifest", () => {
   it("names itself openings, needs architecture and a literal kernel range", () => {
     const m = OPENINGS_PACK.manifest;
     expect(m.id).toBe(PACK_ID);
     expect(m.id).toBe("openings");
-    expect(m.version).toBe("0.3.0");
+    expect(m.version).toBe("0.4.0");
     expect(m.kernel).toBe("^1.14.0");
     expect(m.requires).toEqual([{ id: "architecture", range: "^1.0.0" }]);
     expect(m.description?.length ?? 0).toBeGreaterThan(0);
@@ -33,9 +33,12 @@ describe("openings pack manifest", () => {
     expect(set.has("openings")).toBe(true);
   });
 
-  it("owns exactly fifteen rule ids (eight from slice 1, three exit rules from OP-7, egress rules from OP-6 and batches 7, 10 and 12), all in its own namespace", () => {
-    expect(ALL_RULE_IDS).toHaveLength(15);
-    expect(new Set(ALL_RULE_IDS).size).toBe(15);
+  it("owns exactly nineteen rule ids (slice 1, OP-7's exit rules, egress rules from OP-6 and batches 7, 10 and 12, and batch 13's splits), all in its own namespace", () => {
+    expect(ALL_RULE_IDS).toHaveLength(19);
+    expect(new Set(ALL_RULE_IDS).size).toBe(19);
+    // Batch 13 (P5 F1): the combined closing rule is retired, never reused.
+    for (const id of RETIRED_RULE_IDS) expect(ALL_RULE_IDS).not.toContain(id);
+    expect(RETIRED_RULE_IDS).toStrictEqual(["openings.rated_door_closing_latching"]);
     for (const id of ALL_RULE_IDS) expect(id.startsWith("openings.")).toBe(true);
     expect(RULE_IDS.doorRatingMismatch).toBe("openings.door_rating_mismatch");
   });

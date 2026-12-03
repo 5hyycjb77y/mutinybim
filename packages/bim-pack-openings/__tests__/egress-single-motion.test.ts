@@ -128,9 +128,10 @@ describe("openings.egress_single_motion", () => {
     expect(rules(exitDoor({ ...two, load: null, designated: true }))).toStrictEqual([RULE, R.exitNotChecked].sort());
   });
 
-  it("leaves a set that already says two operations or a key to egress_lock_operation: one finding per door", () => {
+  // Batch 13: the key case is egress_lock_key, split from egress_lock_operation (P5 F1).
+  it("leaves a set that already says two operations or a key to the lock rules: one finding per door", () => {
     expect(rules(exitDoor({ mechanicalLock: "several_operations", egressRestraints: [sep("deadbolt")] }))).toStrictEqual([R.egressLockOperation]);
-    expect(rules(exitDoor({ mechanicalLock: "key_tool_or_knowledge", egressRestraints: [sep("deadbolt")] }))).toStrictEqual([R.egressLockOperation]);
+    expect(rules(exitDoor({ mechanicalLock: "key_tool_or_knowledge", egressRestraints: [sep("deadbolt")] }))).toStrictEqual([R.egressLockKey]);
     expect(rules(exitDoor({ mechanicalLock: "one_operation", egressRestraints: [sep("deadbolt")] }))).toStrictEqual([RULE]);
   });
 
@@ -201,12 +202,13 @@ describe("an acceptance can't go stale when the set changes", () => {
     expect([now.id === old.id, now.message === old.message]).toStrictEqual([true, false]);
   });
 
-  // Pinned contrast, for the next review: the older lock rules name the door alone, so switching it to another set
-  // that also fails keeps their id.
-  it("contrast: egress_lock_operation's id is the door alone, so a switch to another failing set keeps it", () => {
-    const before = apply(set, exitDoor({ mechanicalLock: "several_operations" }), [saveSet("HW-2", { mechanicalLock: "key_tool_or_knowledge" })]);
+  // Batch 12 pinned a contrast here: the older lock rules named the door alone, so switching it to another failing set
+  // kept their id. Batch 13 (P5 F1) closed it: every finding about a set names the set's record.
+  it("closed in batch 13: egress_lock_operation names the set's record, so a switch to another failing set gives a new id", () => {
+    const before = apply(set, exitDoor({ mechanicalLock: "several_operations" }), [saveSet("HW-2", { mechanicalLock: "several_operations" })]);
     const old = openings(before).find((f) => f.rule === R.egressLockOperation)!;
     const after = apply(set, before, [setValues(["D-1"], { "openings.hardware_set": "HW-2" })]);
-    expect(openings(after).find((f) => f.rule === R.egressLockOperation)?.id).toBe(old.id);
+    const now = openings(after).find((f) => f.rule === R.egressLockOperation)!;
+    expect([now.id === old.id, now.elementIds]).toStrictEqual([false, ["D-1", recordId(after, "HW-2")].sort()]);
   });
 });

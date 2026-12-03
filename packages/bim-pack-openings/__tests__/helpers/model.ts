@@ -1,6 +1,6 @@
 /** Test helpers: build made-up door models through real commands inside the openings pack set. */
 import { PackSet, withPackSet } from "@permitzip/bim-pack";
-import { commandSchema, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { catalogElementId, commandSchema, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type CatalogEntryType, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { OPENINGS_PACK } from "../../src";
 
 export function openingsSet(): PackSet {
@@ -92,4 +92,9 @@ export function setValues(ids: readonly string[], values: Record<string, unknown
 /** A copy of the model with one element replaced by hand (for stored states no command writes). */
 export function withElement(model: ModelState, el: BimElement): ModelState {
   return { ...model, elements: { ...model.elements, [el.id]: el } };
+}
+
+/** Batch 13: the element id a saved record of `type` named `id` gets (the kernel needs the pack loaded to say). */
+export function recordIdOf(type: CatalogEntryType, id: string): string {
+  return withPackSet(openingsSet(), () => catalogElementId(type, id));
 }

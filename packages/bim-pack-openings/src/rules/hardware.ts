@@ -1,15 +1,18 @@
 /**
  * OP-4: the hardware rules. Every door names a readable hardware set (once the model has any), a handed set
  * matches the door's resolved handing, and pair hardware goes on pairs only.
+ *
+ * Batch 13 (P5): the handing and operation findings name the set's record as well as the door (F1), and a door whose
+ * operation doesn't say how many leaves it has says so instead of dropping the leaf checks silently (F4).
  */
 import { catalogRecords } from "@permitzip/bim-kernel";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
-import { doorName, doorOf, doorOperation, readHanding, resolveSet, type Door } from "../door-facts";
+import { doorName, doorOf, doorOperation, readHanding, resolveSet, withRecord, type Door } from "../door-facts";
 import { HARDWARE_SET_TYPE, PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
 
-function emit(ctx: RuleContext, rule: string, el: Door, message: string): void {
-  ctx.emit({ rule, severity: "warning", elementIds: [el.id], at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+function emit(ctx: RuleContext, rule: string, el: Door, message: string, ids: readonly string[] = [el.id], severity: RuleDef["severity"] = "warning"): void {
+  ctx.emit({ rule, severity, elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
 }
 
 const hardwareSetMissing: RuleDef = {
@@ -41,7 +44,8 @@ const REVERSE: Readonly<Record<string, string>> = { LH: "LHR", LHR: "LH", RH: "R
 
 const handingMismatch: RuleDef = {
   id: RULE_IDS.handingMismatch,
-  version: 1,
+  // Batch 13: the finding names the set's record (P5 F1).
+  version: 2,
   pack: PACK_ID,
   severity: "warning",
   title: "Door handing doesn't match its handed hardware set",
@@ -57,18 +61,20 @@ const handingMismatch: RuleDef = {
     const want = s.entry.handed;
     const h = readHanding(elements, door);
     const name = doorName(ctx, door);
-    if (h.s === "error") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: the door's handing can't be read (its field failed); hardware set ${s.id} is ${want}.`);
-    if (h.s === "none") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: no handing on the door; hardware set ${s.id} is ${want}.`);
+    const ids = withRecord(elements, door, HARDWARE_SET_TYPE, s.id);
+    if (h.s === "error") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: the door's handing can't be read (its field failed); hardware set ${s.id} is ${want}.`, ids);
+    if (h.s === "none") return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: no handing on the door; hardware set ${s.id} is ${want}.`, ids);
     const have = h.handing;
     if (have === want) return;
-    if (REVERSE[have] === want) return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have)} is the reverse bevel of hardware set ${s.id} (${want}).`);
-    emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have, 24)} doesn't match hardware set ${s.id} (${want}).`);
+    if (REVERSE[have] === want) return emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have)} is the reverse bevel of hardware set ${s.id} (${want}).`, ids);
+    emit(ctx, RULE_IDS.handingMismatch, door, `${name}: handing ${quoted(have, 24)} doesn't match hardware set ${s.id} (${want}).`, ids);
   },
 };
 
 const operationMismatch: RuleDef = {
   id: RULE_IDS.operationMismatch,
-  version: 1,
+  // Batch 13: the finding names the set's record (P5 F1), and an operation that isn't text is no longer a single leaf (F4).
+  version: 2,
   pack: PACK_ID,
   severity: "warning",
   title: "Pair hardware on a single leaf, or none on a pair",
@@ -86,9 +92,36 @@ const operationMismatch: RuleDef = {
     const name = doorName(ctx, door);
     // Batch 11: what the set lacks or adds first, then the set and the door's operation, so a 40-character mark, set id
     // and the longest operation name can only cut the operation at the end.
-    if (leaves === "pair" && pair === "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: no pair hardware (hardware set ${s.id}) on a pair door (${op}).`);
-    else if (leaves === "single" && pair !== "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: pair hardware ${pair} (hardware set ${s.id}) on a single-leaf door (${op ?? "no operation"}).`);
+    const ids = withRecord(elements, door, HARDWARE_SET_TYPE, s.id);
+    if (leaves === "pair" && pair === "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: no pair hardware (hardware set ${s.id}) on a pair door (${op}).`, ids);
+    else if (leaves === "single" && pair !== "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: pair hardware ${pair} (hardware set ${s.id}) on a single-leaf door (${op ?? "no operation"}).`, ids);
   },
 };
 
-export const HARDWARE_RULES: readonly RuleDef[] = [hardwareSetMissing, handingMismatch, operationMismatch];
+/**
+ * Batch 13 (P5 F4): the leaf checks (pair hardware, and a closer on each leaf of a rated pair) need to know whether the
+ * door is one leaf or two. When its stored operation isn't text, or is text that doesn't say, the door says so. A door
+ * with no readable hardware set has nothing to check against, so it is left to hardware_set_missing.
+ */
+const operationNotChecked: RuleDef = {
+  id: RULE_IDS.operationNotChecked,
+  version: 1,
+  pack: PACK_ID,
+  severity: "info",
+  title: "Door's operation doesn't say how many leaves it has, so leaf checks don't run",
+  scope: "element",
+  kinds: ["opening"],
+  reads: ["element_type", "service_catalog"],
+  run(ctx, el) {
+    const door = doorOf(el);
+    if (!door) return;
+    const elements = ctx.model.elements;
+    if (resolveSet(elements, door).s !== "ok") return;
+    const o = doorOperation(elements, door);
+    const say = (why: string) => emit(ctx, RULE_IDS.operationNotChecked, door, `${doorName(ctx, door)}: pair hardware and leaf closing not checked; ${why}`, [door.id], "info");
+    if (o.leaves === "unreadable") say(`operation "${quoted(o.raw ?? "", 32)}" isn't text.`);
+    else if (o.leaves === "not_checked") say(`operation "${quoted(o.op ?? "", 32)}" doesn't say how many leaves the door has.`);
+  },
+};
+
+export const HARDWARE_RULES: readonly RuleDef[] = [hardwareSetMissing, handingMismatch, operationMismatch, operationNotChecked];

@@ -10,9 +10,9 @@
  * when the set changes to fail-secure. Exactly one of the two can fire on a door.
  */
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
-import { catalogElementId, type BimElement } from "@permitzip/bim-kernel";
-import { doorName, doorOf, resolveSet } from "../door-facts";
-import { blockedStates, mechanicalBlock, passiveOperations, whenBlocked } from "../egress";
+import type { BimElement } from "@permitzip/bim-kernel";
+import { doorName, doorOf, resolveSet, withRecord } from "../door-facts";
+import { blockedStates, mechanicalBlock, passiveOperations, whenBlocked, type MechanicalBlock } from "../egress";
 import { isExitDoor } from "../exit";
 import { HARDWARE_SET_TYPE, PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
@@ -25,12 +25,13 @@ function heldLock(ctx: RuleContext, el: BimElement, lock: "fail_safe" | "fail_se
   const set = resolveSet(ctx.model.elements, door);
   if (set.s !== "ok" || set.entry.electrifiedLock !== lock) return null;
   const blocked = blockedStates(set.entry);
-  return blocked.length === 0 ? null : { door, id: set.id, when: whenBlocked(blocked) };
+  return blocked.length === 0 ? null : { door, id: set.id, ids: withRecord(ctx.model.elements, door, HARDWARE_SET_TYPE, set.id), when: whenBlocked(blocked) };
 }
 
 const egressBlocked: RuleDef = {
   id: RULE_IDS.egressBlocked,
-  version: 2,
+  // Batch 13: the finding names the set's record (P5 F1).
+  version: 3,
   pack: PACK_ID,
   severity: "error",
   title: "Exit door's fail-secure electrified lock holds the egress side",
@@ -44,7 +45,7 @@ const egressBlocked: RuleDef = {
     ctx.emit({
       rule: RULE_IDS.egressBlocked,
       severity: "error",
-      elementIds: [door.id],
+      elementIds: held.ids,
       at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
       // The outcome comes first, so a long mark or set id can only cut the explanation.
       message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${held.when}, in the modelled states; set ${quoted(held.id, 24)}'s fail-secure electrified lock holds the egress side.`),
@@ -54,7 +55,8 @@ const egressBlocked: RuleDef = {
 
 const egressHeldFailSafe: RuleDef = {
   id: RULE_IDS.egressHeldFailSafe,
-  version: 1,
+  // Batch 13: the finding names the set's record (P5 F1).
+  version: 2,
   pack: PACK_ID,
   severity: "warning",
   title: "Exit door's fail-safe electrified lock holds the egress side (release paths aren't modelled)",
@@ -68,7 +70,7 @@ const egressHeldFailSafe: RuleDef = {
     ctx.emit({
       rule: RULE_IDS.egressHeldFailSafe,
       severity: "warning",
-      elementIds: [door.id],
+      elementIds: held.ids,
       at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
       message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${held.when}, in the modelled states (no release paths); set ${quoted(held.id, 24)}'s fail-safe lock holds the egress side.`),
     });
@@ -78,32 +80,41 @@ const egressHeldFailSafe: RuleDef = {
 /**
  * Batch 7: the sibling claim. Once locked, an exit door's lock that isn't electrified needs more than one operation,
  * or a key, a tool or special knowledge, on the egress side. Power doesn't change it.
+ *
+ * Batch 13 (P5 F1): two claims, two rules. A set changed from several operations to a key was one finding id before,
+ * so an acceptance of the first covered the second. Each finding names the set's record too.
  */
-const egressLockOperation: RuleDef = {
-  id: RULE_IDS.egressLockOperation,
-  version: 1,
-  pack: PACK_ID,
-  severity: "error",
-  title: "Exit door's lock needs more than one operation, or a key, to exit",
-  scope: "element",
-  kinds: ["opening"],
-  reads: ["service_catalog"],
-  run(ctx, el) {
-    const door = doorOf(el);
-    if (!door || !isExitDoor(door)) return;
-    const set = resolveSet(ctx.model.elements, door);
-    if (set.s !== "ok") return;
-    const outcome = mechanicalBlock(set.entry);
-    if (outcome === null) return;
-    ctx.emit({
-      rule: RULE_IDS.egressLockOperation,
-      severity: "error",
-      elementIds: [door.id],
-      at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
-      message: clip(`${doorName(ctx, door)}: once locked, ${outcome}, with or without power (hardware set ${quoted(set.id, 24)}).`),
-    });
-  },
-};
+function mechanicalRule(id: string, kind: MechanicalBlock["kind"], version: number, title: string): RuleDef {
+  return {
+    id,
+    version,
+    pack: PACK_ID,
+    severity: "error",
+    title,
+    scope: "element",
+    kinds: ["opening"],
+    reads: ["service_catalog"],
+    run(ctx, el) {
+      const door = doorOf(el);
+      if (!door || !isExitDoor(door)) return;
+      const set = resolveSet(ctx.model.elements, door);
+      if (set.s !== "ok") return;
+      const block = mechanicalBlock(set.entry);
+      if (block === null || block.kind !== kind) return;
+      ctx.emit({
+        rule: id,
+        severity: "error",
+        elementIds: withRecord(ctx.model.elements, door, HARDWARE_SET_TYPE, set.id),
+        at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
+        message: clip(`${doorName(ctx, door)}: once locked, ${block.words}, with or without power (hardware set ${quoted(set.id, 24)}).`),
+      });
+    },
+  };
+}
+
+// Version 2: it no longer covers a key, a tool or special knowledge (egress_lock_key does), and names the set's record.
+const egressLockOperation = mechanicalRule(RULE_IDS.egressLockOperation, "several_operations", 2, "Exit door's lock needs more than one operation to exit");
+const egressLockKey = mechanicalRule(RULE_IDS.egressLockKey, "key_tool_or_knowledge", 1, "Exit door's lock needs a key, a tool or special knowledge to exit");
 
 /**
  * Batch 12: the passive single-motion claim. On an exit door, the set's latch and the restraints it lists as released
@@ -129,16 +140,15 @@ const egressSingleMotion: RuleDef = {
     if (set.s !== "ok" || mechanicalBlock(set.entry) !== null) return;
     const ops = passiveOperations(set.entry);
     if (ops.count <= 1) return;
-    const record = catalogElementId(HARDWARE_SET_TYPE, set.id);
     const labels = ops.separate.map((l) => `"${quoted(l, 24)}"`).join(" and ");
     ctx.emit({
       rule: RULE_IDS.egressSingleMotion,
       severity: "error",
-      elementIds: ctx.model.elements[record] ? [door.id, record] : [door.id],
+      elementIds: withRecord(ctx.model.elements, door, HARDWARE_SET_TYPE, set.id),
       at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
       message: clip(`${doorName(ctx, door)}: takes ${ops.count} operations to exit, not one (hardware set ${quoted(set.id, 24)}: ${ops.latch ? "the latch, and " : ""}${labels} released separately).`),
     });
   },
 };
 
-export const EGRESS_RULES: readonly RuleDef[] = [egressBlocked, egressHeldFailSafe, egressLockOperation, egressSingleMotion];
+export const EGRESS_RULES: readonly RuleDef[] = [egressBlocked, egressHeldFailSafe, egressLockOperation, egressLockKey, egressSingleMotion];

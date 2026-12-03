@@ -23,7 +23,7 @@ import {
   OCCUPANT_LOAD_KEY,
 } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
-import { cellProblem, conversionProblem, millimetresPer, unitProblems } from "./units";
+import { cellProblem, conversionProblem, millimetresPer, oneOfProblem, unitProblems } from "./units";
 
 export const EGRESS_DIRECTIONS = ["INWARD", "OUTWARD"] as const;
 export type EgressDirection = (typeof EGRESS_DIRECTIONS)[number];
@@ -78,6 +78,10 @@ export const EXIT_TABLE_SCHEMA = lookupTableSchema
       cellProblem(t.columns, t.rows, EXIT_TABLE_LOAD_COLUMN, "the occupant count must be a number of 0 or more"),
       // Batch 8: the optional deduction column.
       cellProblem(t.columns, t.rows, EXIT_TABLE_DEDUCTION_COLUMN, "the deduction must be a length of 0 or more"),
+      // Batch 13 (P5 F8): every row's width and swing, not only the row a door's load picks, so a bad cell in a row no
+      // door reaches yet can't leave the table read as sound.
+      cellProblem(t.columns, t.rows, EXIT_TABLE_WIDTH_COLUMN, "the clear width must be a length of 0 or more"),
+      oneOfProblem(t.columns, t.rows, EXIT_TABLE_SWING_COLUMN, [0, 1], "swing_with_egress must be 0 or 1"),
       // Batch 11: a width or deduction that is a finite number can still overflow in millimetres, and print as nonsense.
       conversionProblem(t.columns, t.rows, EXIT_TABLE_WIDTH_COLUMN, millimetresPer, "millimetres"),
       conversionProblem(t.columns, t.rows, EXIT_TABLE_DEDUCTION_COLUMN, millimetresPer, "millimetres"),
@@ -109,10 +113,11 @@ type Elements = Readonly<Record<string, BimElement>>;
 export type ExitLookup =
   | { readonly s: "none" }
   | { readonly s: "off_stage"; readonly stage: string; readonly saved: number }
+  | { readonly s: "stage_unreadable" }
   | { readonly s: "duplicates"; readonly scope: "project" | "firm"; readonly ids: readonly string[] }
   | { readonly s: "bad"; readonly name: string; readonly problem: string }
   | { readonly s: "no_row"; readonly name: string }
-  | { readonly s: "ok"; readonly name: string; readonly minWidthMm: number; readonly swingWithEgress: boolean; readonly deductionMm: number };
+  | { readonly s: "ok"; readonly name: string; readonly minWidthMm: number; readonly swingWithEgress: boolean; readonly deductionMm: number; readonly recordId: string };
 
 /** The table pick per model state (keyed by the elements record). */
 const pickCache = new WeakMap<Elements, TablePick<ExitTableEntry>>();
@@ -125,7 +130,7 @@ const pickCache = new WeakMap<Elements, TablePick<ExitTableEntry>>();
 export function exitRow(elements: Elements, occupants: number): ExitLookup {
   const pick = pickTable(elements, EXIT_TABLE_TYPE, EXIT_TABLE_SCHEMA, pickCache);
   if (pick.s === "none") return { s: "none" };
-  if (pick.s === "off_stage") return pick;
+  if (pick.s === "off_stage" || pick.s === "stage_unreadable") return pick;
   if (pick.s === "duplicates") return { s: "duplicates", scope: pick.scope, ids: pick.ids };
   if (pick.s === "unreadable") return { s: "bad", name: pick.name, problem: pick.problem };
   const table = pick.table;
@@ -167,7 +172,7 @@ export function exitRow(elements: Elements, occupants: number): ExitLookup {
   const minWidthMm = best.width * per;
   const deductionMm = d * dPer;
   if (!Number.isFinite(minWidthMm) || !Number.isFinite(deductionMm)) return bad(`a width or deduction from ${best.from} occupants is too large to convert to millimetres`);
-  return { s: "ok", name: table.name, minWidthMm, swingWithEgress: best.swing === 1, deductionMm };
+  return { s: "ok", name: table.name, minWidthMm, swingWithEgress: best.swing === 1, deductionMm, recordId: pick.recordId };
 }
 
 export type LoadState = { readonly s: "unset" } | { readonly s: "bad"; readonly raw: string } | { readonly s: "ok"; readonly occupants: number };
@@ -222,12 +227,15 @@ export type SwingState =
   | { readonly s: "not_swinging"; readonly op: string }
   /** Batch 10: an operation that doesn't say how the door moves (USERDEFINED, NOTDEFINED, or one this add-on doesn't know). */
   | { readonly s: "op_unknown"; readonly op: string }
+  /** Batch 13 (P5 F4): a stored operation that isn't text; it used to read as no operation, so as a single swing. */
+  | { readonly s: "op_unreadable"; readonly raw: string }
   | { readonly s: "unknown" }
   | { readonly s: "one_way"; readonly side: EgressDirection };
 
 /** How the door swings: one way (and which), both ways, or not a swinging door. No operation is a single swing. */
 export function doorSwing(elements: Elements, door: BimElement): SwingState {
-  const { op } = doorOperation(elements, door);
+  const { op, leaves, raw } = doorOperation(elements, door);
+  if (leaves === "unreadable") return { s: "op_unreadable", raw: raw ?? "" };
   if (op !== null && BOTH_WAYS.has(op)) return { s: "both_ways" };
   if (op !== null && OPPOSITE.has(op)) return { s: "opposite", op };
   if (op !== null && MOVES_OTHERWISE.test(op)) return { s: "not_swinging", op };

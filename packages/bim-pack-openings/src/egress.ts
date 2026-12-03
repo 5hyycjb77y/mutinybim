@@ -58,12 +58,18 @@ export function passiveOperations(entry: Pick<HardwareSetEntry, "latching" | "eg
   return { count: (latch ? 1 : 0) + separate.length, latch, separate };
 }
 
+/** Batch 13: which way a lock that isn't electrified blocks one-motion egress, and the outcome in words. */
+export interface MechanicalBlock {
+  readonly kind: "several_operations" | "key_tool_or_knowledge";
+  readonly words: string;
+}
+
 /**
  * Batch 7: a lock that isn't electrified doesn't respond to power, so it blocks one-motion egress whenever it's
- * locked, with or without power, unless one operation opens its egress side. The outcome, in words; null when none.
+ * locked, with or without power, unless one operation opens its egress side. The outcome; null when none.
  */
-export function mechanicalBlock(entry: Pick<HardwareSetEntry, "mechanicalLock">): string | null {
-  if (entry.mechanicalLock === "key_tool_or_knowledge") return "can't be exited without a key, a tool or special knowledge";
-  if (entry.mechanicalLock === "several_operations") return "takes more than one operation to exit";
+export function mechanicalBlock(entry: Pick<HardwareSetEntry, "mechanicalLock">): MechanicalBlock | null {
+  if (entry.mechanicalLock === "key_tool_or_knowledge") return { kind: "key_tool_or_knowledge", words: "can't be exited without a key, a tool or special knowledge" };
+  if (entry.mechanicalLock === "several_operations") return { kind: "several_operations", words: "takes more than one operation to exit" };
   return null;
 }

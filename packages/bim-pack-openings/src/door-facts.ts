@@ -1,5 +1,5 @@
 /** Shared readers for the rules: the door, its name, its hardware set, its operation and its handing. */
-import { catalogEntryOf, elementTypeValue, fieldProviderRegistry, type BimElement, type Opening } from "@permitzip/bim-kernel";
+import { catalogElementId, catalogEntryOf, elementTypeValue, fieldProviderRegistry, type BimElement, type CatalogEntryType, type Opening } from "@permitzip/bim-kernel";
 import type { RuleContext } from "@permitzip/bim-pack/runtime";
 import { HARDWARE_SET_SCHEMA, savedSetId, type HardwareSetEntry } from "./hardware-sets";
 import { HARDWARE_SET_KEY, HARDWARE_SET_TYPE } from "./ids";
@@ -20,6 +20,16 @@ const MARK_MAX = 40;
  */
 export function doorName(ctx: Pick<RuleContext, "name">, el: Door): string {
   return quoted(el.mark.trim(), MARK_MAX) || ctx.name(el.id);
+}
+
+/**
+ * Batch 13 (P5 F1): the element ids a finding about this door and a saved record names: the door, and the record's
+ * element when it is saved. A finding's id is its rule plus these sorted ids, so it changes when the door moves to
+ * another record or the record is renamed, and an acceptance of one record never covers another.
+ */
+export function withRecord(elements: Elements, door: BimElement, type: CatalogEntryType, id: string): string[] {
+  const rec = catalogElementId(type, id);
+  return elements[rec] ? [door.id, rec] : [door.id];
 }
 
 export type SetState =
@@ -65,14 +75,21 @@ export const OPERATION_KEY = "architecture.door_operation";
 
 export interface DoorOperation {
   readonly op: string | null;
-  readonly leaves: "pair" | "single" | "not_checked";
+  /**
+   * Batch 13 (P5 F4): "unreadable" is a stored operation that isn't text (a number, a flag, a list); it used to read
+   * as no operation, so as a single leaf. "not_checked" is text that doesn't say how many leaves the door has.
+   */
+  readonly leaves: "pair" | "single" | "not_checked" | "unreadable";
+  /** The stored value as text, when it is unreadable. */
+  readonly raw?: string;
 }
 
-/** The door's stored operation; a door with none draws as a single swing, so it is a single leaf. */
+/** The door's stored operation; a door with none (absent, null or blank) draws as a single swing, so it is a single leaf. */
 export function doorOperation(elements: Elements, door: BimElement): DoorOperation {
   const v = elementTypeValue(elements, door, OPERATION_KEY);
-  const op = typeof v === "string" && v.trim() !== "" ? v.trim().toUpperCase() : null;
-  if (op === null) return { op: null, leaves: "single" };
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return { op: null, leaves: "single" };
+  if (typeof v !== "string") return { op: null, leaves: "unreadable", raw: typeof v === "object" ? JSON.stringify(v) : String(v) };
+  const op = v.trim().toUpperCase();
   if (isPair(op)) return { op, leaves: "pair" };
   if (SINGLES.has(op)) return { op, leaves: "single" };
   return { op, leaves: "not_checked" };

@@ -7,7 +7,7 @@ import { commandSchema, executeCommand, withUpgradePolicy, type ModelState, type
 import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { EGRESS_RULES, ELECTRIFIED_LOCKS, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
 import { saveExitTable } from "./fixtures/exit-table";
-import { apply, door, emptyModel, level, openingsSet, saveSet, setValues, wall } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, saveSet, setValues, wall } from "./helpers/model";
 
 const set = openingsSet();
 const R = RULE_IDS;
@@ -37,7 +37,8 @@ describe("egress_held_fail_safe", () => {
 
   it("flags a fail-safe lock that holds the egress side, as a warning, with the modelled-states wording", () => {
     const out = electric(exitDoor("fail_safe", "held_when_locked"));
-    expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toStrictEqual([[R.egressHeldFailSafe, "warning", ["D-1"]]]);
+    // Batch 13: the finding names the set's record beside the door (P5 F1).
+    expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toStrictEqual([[R.egressHeldFailSafe, "warning", ["D-1", recordIdOf("openings.hardware_set", "HW-1")].sort()]]);
     expect(out[0]!.message).toBe("D-1: can't be exited in one motion while powered and secured, in the modelled states (no release paths); set HW-1's fail-safe lock holds the egress side.");
   });
 
@@ -100,7 +101,7 @@ describe("per edit: the two ids never stand for each other", () => {
     const { after, block } = edit(safe, saveSet("HW-1", { electrifiedLock: "fail_secure", egressSide: "held_when_locked" }, "HW-1"));
     expect(block.status).toBe("ok");
     expect(block.resolved).toContain(warning.id);
-    expect(block.new.filter((f) => ELECTRIC.has(f.rule)).map((f) => [f.rule, f.sev, f.ids])).toStrictEqual([[R.egressBlocked, "error", ["D-1"]]]);
+    expect(block.new.filter((f) => ELECTRIC.has(f.rule)).map((f) => [f.rule, f.sev, f.ids])).toStrictEqual([[R.egressBlocked, "error", ["D-1", recordIdOf("openings.hardware_set", "HW-1")].sort()]]);
     // Same door, other rule: a new id, so an acceptance of the warning can't suppress it.
     const error = electric(after);
     expect(error.map((f) => f.rule)).toStrictEqual([R.egressBlocked]);

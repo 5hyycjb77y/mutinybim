@@ -4,7 +4,7 @@
  */
 
 export const PACK_ID = "openings";
-export const PACK_VERSION = "0.3.0";
+export const PACK_VERSION = "0.4.0";
 
 /** The door field holding the id of a hardware-set record (instance value only). */
 export const HARDWARE_SET_KEY = "openings.hardware_set";
@@ -50,7 +50,13 @@ export const RULE_IDS = {
   ratingNotChecked: "openings.rating_not_checked",
   doorRatingMismatch: "openings.door_rating_mismatch",
   doorRatingUnreadable: "openings.door_rating_unreadable",
-  closingLatching: "openings.rated_door_closing_latching",
+  /**
+   * Batch 13 (P5 F1): the old rated_door_closing_latching claim, split one claim per rule, so an acceptance of "no
+   * closer" can't cover "no latching" or "only the active leaf closes" on the same door. The old id is retired.
+   */
+  closer: "openings.rated_door_closer",
+  latching: "openings.rated_door_latching",
+  leafClosing: "openings.rated_door_leaf_closing",
   holdOpen: "openings.rated_door_hold_open",
   hardwareSetMissing: "openings.hardware_set_missing",
   handingMismatch: "openings.hardware_handing_mismatch",
@@ -60,11 +66,18 @@ export const RULE_IDS = {
   exitNotChecked: "openings.exit_not_checked",
   egressBlocked: "openings.egress_blocked",
   egressLockOperation: "openings.egress_lock_operation",
+  /** Batch 13 (P5 F1): the key, tool or special knowledge case, split from egress_lock_operation (several operations). */
+  egressLockKey: "openings.egress_lock_key",
   /** Batch 10: the fail-safe case of egress_blocked, a warning until release paths are modelled. */
   egressHeldFailSafe: "openings.egress_held_fail_safe",
   /** Batch 12: an exit door's passive hardware (the latch and restraints released separately) takes more than one operation. */
   egressSingleMotion: "openings.egress_single_motion",
+  /** Batch 13 (P5 F4): a door's operation doesn't read, or doesn't say how many leaves it has, so leaf checks don't run. */
+  operationNotChecked: "openings.door_operation_not_checked",
 } as const;
+
+/** Batch 13: rule ids a release has retired. A model's acceptances of these no longer match any finding. */
+export const RETIRED_RULE_IDS: readonly string[] = ["openings.rated_door_closing_latching"];
 
 export type OpeningsRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
 

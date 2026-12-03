@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { runPackLint } from "@permitzip/bim-pack";
 import { RULE_IDS } from "../src";
-import { buildGateModel, GATE_DOORS, wallOf } from "./fixtures/made-up-openings";
-import { apply, openingsSet, setValues } from "./helpers/model";
+import { buildGateModel, GATE_DOORS, setOf, wallOf } from "./fixtures/made-up-openings";
+import { apply, openingsSet, recordIdOf, setValues } from "./helpers/model";
 
 it("RED on ec7950a4: the matrix must count four independently demonstrated single-field edits", () => {
   const set = openingsSet();
@@ -12,10 +12,12 @@ it("RED on ec7950a4: the matrix must count four independently demonstrated singl
   const findings = (m: typeof fixed) => runPackLint(m, set).filter((f) => f.rule.startsWith("openings."));
   expect(findings(fixed)).toEqual([]);
   const witnessed: string[] = [];
-  for (const id of ["D-C5", "D-C6"]) {
+  // Batch 13 merge note: the closing claim is three rules (P5 F1). D-C5's set has no closer and D-C6's no latching, so
+  // rating each door raises rated_door_closer and rated_door_latching, and the finding names the set's record.
+  for (const [id, closing] of [["D-C5", RULE_IDS.closer], ["D-C6", RULE_IDS.latching]] as const) {
     const wall = wallOf(id);
     for (const [rule, ids, edit] of [
-      [RULE_IDS.closingLatching, [id], setValues([id], { "arch.fire_rating": "45 min" })],
+      [closing, [id, recordIdOf("openings.hardware_set", setOf(id))].sort(), setValues([id], { "arch.fire_rating": "45 min" })],
       [RULE_IDS.ratingNotChecked, [id, wall], setValues([wall], { "arch.fire_rating": "test text" })],
     ] as const) {
       expect(findings(apply(set, fixed, [edit])).map((f) => [f.rule, f.elementIds])).toEqual([[rule, ids]]);

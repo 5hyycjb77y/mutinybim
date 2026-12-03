@@ -4,9 +4,10 @@ import { commandSchema, executeCommand, withUpgradePolicy, type BimElement, type
 import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { RATING_TABLE_SCHEMA, RULE_IDS, minDoorRating } from "../src";
 import { TEST_RATING_TABLE, saveTable } from "./fixtures/rating-table";
-import { apply, door, emptyModel, level, openingsSet, saveSet, setValues, wall, withElement } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, refusal, saveSet, setValues, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
+const RT = recordIdOf("openings.rating_table", "test-only-rating-table");
 const R = RULE_IDS;
 
 /** One door D-1 in wall W-1, with a closer-and-latch set so only rating rules can speak. */
@@ -49,7 +50,8 @@ describe("door_rating_mismatch", () => {
   it("names the door, the wall, both ratings and the table, within 160 characters", () => {
     const [f] = findings(oneDoor({ "arch.fire_resistance": 2 }, "45 min"));
     expect(f?.severity).toBe("error");
-    expect(f?.elementIds).toEqual(["D-1", "W-1"]);
+    // Batch 13: the door, its wall and the table's record (P5 F1).
+    expect(f?.elementIds).toEqual(["D-1", "W-1", RT].sort());
     expect(f?.message).toBe("D-1: rated 45-minute, below the 1.25-hour that wall W-1 (2-hour) needs (Test-only rating table).");
     expect(f!.message.length).toBeLessThanOrEqual(160);
   });
@@ -120,8 +122,12 @@ describe("rating_not_checked", () => {
   it("a table missing its minimum column, or with a minimum that isn't a number", () => {
     const noCol = { ...TEST_RATING_TABLE, columns: [{ key: "wall_rating_hr", label: "Wall" }, { key: "other", label: "Other" }] };
     expect(rulesOn(oneDoor({ "arch.fire_resistance": 1 }, "45 min", [saveTable(noCol)]))).toEqual([R.ratingNotChecked]);
+    // Batch 13 (P5 F8): a text minimum is refused when the table is saved; stored past that, the check stops.
     const text = { ...TEST_RATING_TABLE, rows: [[1, "most"]] };
-    expect(rulesOn(oneDoor({ "arch.fire_resistance": 1 }, "45 min", [saveTable(text)]))).toEqual([R.ratingNotChecked]);
+    expect(refusal(set, oneDoor({ "arch.fire_resistance": 1 }, "45 min", []), saveTable(text))).toMatch(/minimum door rating must be a number of 0 or more/);
+    const m = oneDoor({ "arch.fire_resistance": 1 }, "45 min");
+    const rec = Object.values(m.elements).find((e) => e.kind === "service_catalog" && (e as { entry: { type: string } }).entry.type === "openings.rating_table") as BimElement & { entry: Record<string, unknown> };
+    expect(rulesOn(withElement(m, { ...rec, entry: { ...rec.entry, rows: [[1, "most"]] } } as BimElement))).toEqual([R.ratingNotChecked]);
   });
 
   it("a stored table that no longer parses is skipped, never trusted", () => {
@@ -161,8 +167,8 @@ describe("rating_not_checked", () => {
 describe("minDoorRating", () => {
   it("reads the table saved in the model", () => {
     const m = oneDoor({ "arch.fire_resistance": 1 }, "45 min");
-    expect(withPackSet(set, () => minDoorRating(m.elements, 1))).toEqual({ s: "ok", name: "Test-only rating table", minHours: 0.6 });
-    expect(withPackSet(set, () => minDoorRating(m.elements, 2))).toEqual({ s: "ok", name: "Test-only rating table", minHours: 1.25 });
+    expect(withPackSet(set, () => minDoorRating(m.elements, 1))).toEqual({ s: "ok", name: "Test-only rating table", minHours: 0.6, recordId: RT });
+    expect(withPackSet(set, () => minDoorRating(m.elements, 2))).toEqual({ s: "ok", name: "Test-only rating table", minHours: 1.25, recordId: RT });
     expect(withPackSet(set, () => minDoorRating(m.elements, 3)).s).toBe("no_row");
   });
 });

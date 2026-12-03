@@ -16,7 +16,7 @@ const SET = "HW-101";
 const GOOD_SET = { closingDevice: "closer", latching: "positive_latch", holdOpen: "none", pairHardware: "none", handed: "RH" };
 
 type Restraint = { readonly label: string; readonly release: "with_latch" | "separate" };
-const saveSet = (fields: Partial<Record<keyof typeof GOOD_SET | "electrifiedLock" | "egressSide" | "mechanicalLock", string>> & { readonly egressRestraints?: readonly Restraint[] }) => ({
+const saveSet = (fields: Partial<Record<keyof typeof GOOD_SET | "electrifiedLock" | "egressSide" | "mechanicalLock" | "closingLeaves", string>> & { readonly egressRestraints?: readonly Restraint[] }) => ({
   type: "save_catalog_entry",
   entry: { type: "openings.hardware_set", id: SET, name: "Closer, latch, right hand", ...GOOD_SET, ...fields },
   replaces: SET,
@@ -83,7 +83,9 @@ export interface Mistake {
 
 export const MISTAKES: readonly Mistake[] = [
   { what: "The door's rating is dropped to 20 min, too low for its 1-hour wall", rule: "openings.door_rating_mismatch", change: [setDoor({ "arch.fire_rating": "20 min" })] },
-  { what: "The closer is left off the hardware set", rule: "openings.rated_door_closing_latching", change: [saveSet({ closingDevice: "none" })] },
+  { what: "The closer is left off the hardware set", rule: "openings.rated_door_closer", change: [saveSet({ closingDevice: "none" })] },
+  { what: "The latch is left off the hardware set", rule: "openings.rated_door_latching", change: [saveSet({ latching: "none" })] },
+  { what: "The door becomes a pair, and its set closes only the active leaf", rule: "openings.rated_door_leaf_closing", change: [setDoor({ "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING" }), saveSet({ pairHardware: "coordinator", closingLeaves: "active_leaf_only" })] },
   { what: "A mechanical hold-open goes on, with no fire or smoke release", rule: "openings.rated_door_hold_open", change: [saveSet({ holdOpen: "mechanical" })] },
   { what: "The door loses its hardware set", rule: "openings.hardware_set_missing", change: [setDoor({ "openings.hardware_set": null })] },
   { what: "The set is ordered left hand for a right-hand door", rule: "openings.hardware_handing_mismatch", change: [saveSet({ handed: "LH" })] },
@@ -95,8 +97,11 @@ export const MISTAKES: readonly Mistake[] = [
   { what: "Nobody says which way people leave", rule: "openings.exit_not_checked", change: [setDoor({ "openings.egress_direction": null })] },
   { what: "A fail-secure electrified lock goes on that holds the side people leave from", rule: "openings.egress_blocked", change: [saveSet({ electrifiedLock: "fail_secure", egressSide: "held_when_locked" })] },
   { what: "The set says its lock takes more than one operation to open", rule: "openings.egress_lock_operation", change: [saveSet({ mechanicalLock: "several_operations" })] },
+  { what: "The set says its lock needs a key, a tool or special knowledge to open", rule: "openings.egress_lock_key", change: [saveSet({ mechanicalLock: "key_tool_or_knowledge" })] },
   { what: "A fail-safe electrified lock goes on that holds the side people leave from (a warning: releases aren't modelled)", rule: "openings.egress_held_fail_safe", change: [saveSet({ electrifiedLock: "fail_safe", egressSide: "held_when_locked" })] },
   { what: "The set lists a bolt beside the latch that opens separately, so getting out takes two operations", rule: "openings.egress_single_motion", change: [saveSet({ egressRestraints: [{ label: "bolt", release: "separate" }] })] },
+  // An exit door whose swing the table checks would also say its swing can't be checked, so this door stops serving as one.
+  { what: "The door stops serving as an exit, and its operation becomes USERDEFINED, which doesn't say how many leaves it has", rule: "openings.door_operation_not_checked", change: [setDoor({ "openings.occupant_load": null, "architecture.door_operation": "USERDEFINED" })] },
 ];
 
 export interface Step {

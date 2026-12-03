@@ -3,6 +3,10 @@
  * door designated No isn't checked. One claim per finding: the door swings
  * against egress when the exit table says it must swing with it; the door is narrower than the table's clear
  * width; or the check couldn't run, and why.
+ *
+ * Batch 13 (P5): the width and swing findings name the exit table's record as well as the door, so another table gives
+ * a new id (F1). A width that isn't a length above 0 (F6), an operation that isn't text (F4) and a current stage that
+ * can't be read while a table names stages (F2) are said, not passed.
  */
 import { fineLengthText, lengthText, unitSystemOf, type LengthRounding } from "@permitzip/bim-kernel";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
@@ -14,8 +18,8 @@ import { STAGE_PLAN_READ } from "./reads";
 
 type Severity = RuleDef["severity"];
 
-function emit(ctx: RuleContext, rule: string, severity: Severity, el: Door, message: string): void {
-  ctx.emit({ rule, severity, elementIds: [el.id], at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+function emit(ctx: RuleContext, rule: string, severity: Severity, el: Door, message: string, ids: readonly string[] = [el.id]): void {
+  ctx.emit({ rule, severity, elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
 }
 
 /**
@@ -26,6 +30,16 @@ function shortBy(mm: number, units: ReturnType<typeof unitSystemOf>): string {
   if (lengthText(mm, units, { round: "down" }) !== lengthText(0, units)) return `${lengthText(mm, units, { round: "up" })} short of`;
   const fine = fineLengthText(mm, units);
   return fine === fineLengthText(0, units) ? "just short of" : `${fine} short of`;
+}
+
+/**
+ * Batch 13 (P5 F6): the door's nominal width when it is a length above 0. The kernel's element reader takes any number
+ * (bim-kernel/src/elements/read.ts:67, `width: z.number()`), so 0 or a negative width can reach a rule; a door stored
+ * by hand can carry anything.
+ */
+function widthOf(door: Door): number | null {
+  const w: unknown = door.width;
+  return typeof w === "number" && Number.isFinite(w) && w > 0 ? w : null;
 }
 
 interface ExitFacts {
@@ -51,7 +65,8 @@ const READS: RuleDef["reads"] = ["element_type", "service_catalog", STAGE_PLAN_R
 
 const exitSwingDirection: RuleDef = {
   id: RULE_IDS.exitSwingDirection,
-  version: 1,
+  // Batch 13: the finding names the exit table's record (P5 F1).
+  version: 2,
   pack: PACK_ID,
   severity: "error",
   title: "Exit door swings against its egress direction",
@@ -64,13 +79,14 @@ const exitSwingDirection: RuleDef = {
     const egress = egressDirection(f.door);
     const swing = doorSwing(ctx.model.elements, f.door);
     if (egress.s !== "ok" || swing.s !== "one_way" || swing.side === egress.dir) return;
-    emit(ctx, RULE_IDS.exitSwingDirection, "error", f.door, `${f.name}: swings ${swing.side}, against its egress direction (${egress.dir}); ${f.occupants} occupants need it to swing with egress (${tableName(f.row.name)}).`);
+    emit(ctx, RULE_IDS.exitSwingDirection, "error", f.door, `${f.name}: swings ${swing.side}, against its egress direction (${egress.dir}); ${f.occupants} occupants need it to swing with egress (${tableName(f.row.name)}).`, [f.door.id, f.row.recordId]);
   },
 };
 
 const exitClearWidth: RuleDef = {
   id: RULE_IDS.exitClearWidth,
-  version: 1,
+  // Batch 13: a width that doesn't read isn't checked (P5 F6), and the finding names the exit table's record (F1).
+  version: 2,
   pack: PACK_ID,
   severity: "error",
   title: "Exit door narrower than its occupant load needs",
@@ -80,8 +96,10 @@ const exitClearWidth: RuleDef = {
   run(ctx, el) {
     const f = facts(ctx, el);
     if (!f) return;
+    const w = widthOf(f.door);
+    if (w === null) return;
     // Batch 8: the clear width is the nominal width less the table row's deduction (0 without the column).
-    const clear = Math.max(0, f.door.width - f.row.deductionMm);
+    const clear = Math.max(0, w - f.row.deductionMm);
     if (clear + 1e-6 >= f.row.minWidthMm) return;
     // Batch 11: the widths the door has round down, the width it needs and the deduction round up. So the shown
     // subtraction is never more than the shown clear width, which is under the shown minimum: nothing displayed reads
@@ -90,20 +108,20 @@ const exitClearWidth: RuleDef = {
     const units = unitSystemOf(ctx.model);
     const len = (mm: number, round: LengthRounding = "nearest") => lengthText(mm, units, { round });
     const d = f.row.deductionMm;
-    const w = f.door.width;
     const what =
       d <= 0
         ? `${len(w, "down")} wide`
         : d >= w
           ? `${len(0)} clear (the ${len(d, "up")} deduction ${d > w ? "exceeds" : "equals"} the ${len(w, "down")} width)`
           : `${len(clear, "down")} clear (${len(w, "down")} wide, less ${len(d, "up")})`;
-    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${what}, ${shortBy(f.row.minWidthMm - clear, units)} the ${len(f.row.minWidthMm, "up")} that ${f.occupants} occupants need (${tableName(f.row.name)}).`);
+    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${what}, ${shortBy(f.row.minWidthMm - clear, units)} the ${len(f.row.minWidthMm, "up")} that ${f.occupants} occupants need (${tableName(f.row.name)}).`, [f.door.id, f.row.recordId]);
   },
 };
 
 const exitNotChecked: RuleDef = {
   id: RULE_IDS.exitNotChecked,
-  version: 1,
+  // Batch 13: new reasons for a stage that can't be read (P5 F2), an operation that isn't text (F4) and a width (F6).
+  version: 2,
   pack: PACK_ID,
   severity: "info",
   title: "Exit door can't be checked against an exit table",
@@ -128,15 +146,18 @@ const exitNotChecked: RuleDef = {
     const row = exitRow(ctx.model.elements, load.occupants);
     if (row.s === "none") return say("no exit table is saved in this model.");
     if (row.s === "off_stage") return say(`no exit table applies at stage ${quoted(row.stage, 24)} (${row.saved} saved for other stages).`);
+    if (row.s === "stage_unreadable") return say("the model's current stage can't be read, and a saved exit table names its stages.");
     if (row.s === "duplicates") return say(`${row.ids.length} ${row.scope} exit tables apply (${row.ids.join(", ")}); keep one.`);
     if (row.s === "no_row") return say(`exit table ${tableName(row.name)} has no row for ${load.occupants} occupants.`);
     if (row.s === "bad") return say(`exit table ${tableName(row.name)}: ${row.problem}.`);
+    if (widthOf(door) === null) return say(`its width "${quoted(String(door.width as unknown), 24)}" isn't a length above 0.`);
     if (!row.swingWithEgress) return;
     // A door that swings both ways needs no egress direction; a door that doesn't swing can't be checked at all.
     const swing = doorSwing(ctx.model.elements, door);
     if (swing.s === "both_ways") return;
     if (swing.s === "opposite") return say(`operation ${swing.op} swings its two leaves opposite ways, so check by hand which leaf serves egress.`);
     if (swing.s === "not_swinging") return say(`operation ${swing.op} isn't a swinging door, so its swing can't be checked.`);
+    if (swing.s === "op_unreadable") return say(`operation "${quoted(swing.raw, 32)}" isn't text, so its swing can't be checked.`);
     if (swing.s === "op_unknown") return say(`operation ${quoted(swing.op, 32)} doesn't say how the door moves, so its swing can't be checked.`);
     const egress = egressDirection(door);
     if (egress.s === "unset") return say("no egress direction is set (Egress direction (Openings)).");

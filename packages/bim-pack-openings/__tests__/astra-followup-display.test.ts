@@ -2,7 +2,7 @@
 import { evaluateFormSchedule, type BimElement } from "@permitzip/bim-kernel";
 import { runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { HARDWARE_SET_FORM, HARDWARE_SET_KEY, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
-import { apply, door, emptyModel, level, openingsSet, saveSet, wall, withElement } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, saveSet, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const model = apply(set, emptyModel("synthetic-set-display"), [
@@ -29,7 +29,8 @@ it("RED on 745ee98a: a long stored mark must leave the modeled outcome visible",
   const outcome = (m: typeof model) => runPackLint(m, set).filter((f) => f.rule === RULE_IDS.egressBlocked);
   expect(outcome(model)[0]?.message).toContain("while secured or unpowered");
   const found = outcome(stored);
-  expect(found.map((f) => f.elementIds)).toEqual([["D"]]);
+  // Batch 13 merge note: the finding names the set's record beside the door (P5 F1).
+  expect(found.map((f) => f.elementIds)).toEqual([["D", recordIdOf("openings.hardware_set", "H")].sort()]);
   expect(found[0]!.message.length).toBeLessThanOrEqual(160);
   expect(found[0]!.message).toContain("while secured or unpowered");
 });

@@ -44,7 +44,7 @@ export const GATE_DOORS: readonly GateDoor[] = [
   { id: "D-C6", wallHours: null, rating: null, operation: "DOUBLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "none", "none", "none", "non_handed"), expect: null },
 
   { id: "D-F1", wallHours: 1, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.doorRatingMismatch, fix: [setValues(["D-F1"], { "arch.fire_rating": "1 hr" })] },
-  { id: "D-F2", wallHours: 1, rating: "45 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("none", "positive_latch", "none", "none", "non_handed"), expect: RULE_IDS.closingLatching, fix: [saveSet("HW-F2", { ...STD }, "HW-F2")] },
+  { id: "D-F2", wallHours: 1, rating: "45 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("none", "positive_latch", "none", "none", "non_handed"), expect: RULE_IDS.closer, fix: [saveSet("HW-F2", { ...STD }, "HW-F2")] },
   { id: "D-F3", wallHours: 2, rating: "90 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "positive_latch", "mechanical", "none", "non_handed"), expect: RULE_IDS.holdOpen, fix: [saveSet("HW-F3", { ...STD }, "HW-F3")] },
   // D-F4's set HW-F4 is saved but not assigned.
   { id: "D-F4", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.hardwareSetMissing, fix: [setValues(["D-F4"], { "openings.hardware_set": "HW-F4" })] },
@@ -99,7 +99,8 @@ export const GATE_DOORS: readonly GateDoor[] = [
     handing: "LH",
     pair: false,
     set: { ...STD, mechanicalLock: "key_tool_or_knowledge" },
-    expect: RULE_IDS.egressLockOperation,
+    // Batch 13: the key case is its own rule (P5 F1).
+    expect: RULE_IDS.egressLockKey,
     exit: { load: 60, egress: "INWARD" },
     fix: [saveSet("HW-F13", { ...STD, mechanicalLock: "one_operation" }, "HW-F13")],
   },
@@ -136,6 +137,34 @@ export const GATE_DOORS: readonly GateDoor[] = [
     designated: true,
     fix: [saveSet("HW-F15", { ...STD, egressRestraints: [{ label: "bolt", release: "with_latch" }] }, "HW-F15")],
   },
+  // Batch 13 (P5): one miswired door for each new rule. D-F16's set has no latching and D-F17's pair closes only its
+  // active leaf, both in 1-hour walls (the closing claim split three ways); D-F18's lock takes several operations
+  // (split from the key case, D-F13); D-F19's operation doesn't say how many leaves it has.
+  { id: "D-F16", wallHours: 1, rating: "45 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "none", "none", "none", "non_handed"), expect: RULE_IDS.latching, fix: [saveSet("HW-F16", { ...STD }, "HW-F16")] },
+  {
+    id: "D-F17",
+    wallHours: 1,
+    rating: "45 min",
+    operation: "DOUBLE_DOOR_SINGLE_SWING",
+    handing: null,
+    pair: true,
+    set: { ...S("closer", "positive_latch", "none", "coordinator", "non_handed"), closingLeaves: "active_leaf_only" },
+    expect: RULE_IDS.leafClosing,
+    fix: [saveSet("HW-F17", { ...STD, pairHardware: "coordinator", closingLeaves: "each_leaf" }, "HW-F17")],
+  },
+  {
+    id: "D-F18",
+    wallHours: null,
+    rating: null,
+    operation: "SINGLE_SWING_LEFT",
+    handing: "LH",
+    pair: false,
+    set: { ...STD, mechanicalLock: "several_operations" },
+    expect: RULE_IDS.egressLockOperation,
+    exit: { load: 60, egress: "INWARD" },
+    fix: [saveSet("HW-F18", { ...STD, mechanicalLock: "one_operation" }, "HW-F18")],
+  },
+  { id: "D-F19", wallHours: null, rating: null, operation: "USERDEFINED", handing: "LH", pair: false, set: STD, expect: RULE_IDS.operationNotChecked, fix: [setValues(["D-F19"], { "architecture.door_operation": "SINGLE_SWING_LEFT" })] },
 ];
 
 export const wallOf = (doorId: string) => doorId.replace(/^D-/, "W-");

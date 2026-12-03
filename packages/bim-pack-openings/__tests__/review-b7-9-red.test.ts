@@ -4,7 +4,7 @@ import { readCoreElement } from "@permitzip/bim-kernel/elements";
 import { runPackLint } from "@permitzip/bim-pack";
 import { RULE_IDS } from "../src";
 import { TEST_EXIT_TABLE, saveExitTable, withDeduction } from "./fixtures/exit-table";
-import { apply, door, emptyModel, level, openingsSet, refusal, saveSet, wall, withElement } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, refusal, saveSet, wall, withElement } from "./helpers/model";
 
 const pack = openingsSet();
 const R = RULE_IDS;
@@ -68,6 +68,7 @@ it("RED Batch 7: an accepted stored door mark cannot consume the egress operatio
   const stored = readCoreElement(JSON.parse(JSON.stringify(raw)));
   if (!stored.ok) throw new Error(stored.reason);
   const finding = exitFindings(withElement(model, stored.element)).find((item) => item.rule === R.egressLockOperation);
-  expect(finding).toMatchObject({ rule: R.egressLockOperation, severity: "error", elementIds: ["D-1"] });
+  // Batch 13: the finding names the set's record beside the door (P5 F1).
+  expect(finding).toMatchObject({ rule: R.egressLockOperation, severity: "error", elementIds: ["D-1", recordIdOf("openings.hardware_set", "HW-1")].sort() });
   expect(finding?.message).toMatch(/more than one operation/);
 });

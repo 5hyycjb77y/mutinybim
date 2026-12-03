@@ -74,12 +74,15 @@ const opposite: Readonly<Record<string, string>> = { LH: "RH", RH: "LH", LHR: "R
 
 const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
   [R.doorRatingMismatch]: (d) => [d.wallHours !== null ? [setValues([d.id], { "arch.fire_rating": "20 min" })] : [setValues([wallOf(d.id)], { "arch.fire_resistance": 1 })]],
-  [R.closingLatching]: (d) => [
-    // Batch 9: on a pair with a closer, closing only the active leaf is a single change too.
-    ...(d.pair && d.set!.closingDevice !== "none" ? [[saveSet(setOf(d.id), { ...d.set!, closingLeaves: "active_leaf_only" }, setOf(d.id))]] : []),
-    ...(d.set!.closingDevice === "none" ? [] : [[saveSet(setOf(d.id), { ...d.set!, closingDevice: "none" }, setOf(d.id))]]),
-    [setValues([d.id], { "arch.fire_rating": "45 min" })],
-  ],
+  // Batch 13 (P5 F1): the closing claim is three rules. A rated rating on an unrated door with no closer (or no
+  // latching) is one change too.
+  [R.closer]: (d) => [...(d.set!.closingDevice === "none" ? [] : [[saveSet(setOf(d.id), { ...d.set!, closingDevice: "none" }, setOf(d.id))]]), [setValues([d.id], { "arch.fire_rating": "45 min" })]],
+  [R.latching]: (d) =>
+    JSON.stringify(d.set!.egressRestraints ?? []).includes("with_latch")
+      ? "its restraint opens with the latch, so the set can't lose latching alone"
+      : [...(d.set!.latching === "none" ? [] : [[saveSet(setOf(d.id), { ...d.set!, latching: "none" }, setOf(d.id))]]), [setValues([d.id], { "arch.fire_rating": "45 min" })]],
+  // Batch 9: on a pair with a closer, closing only the active leaf.
+  [R.leafClosing]: (d) => (d.pair && d.set!.closingDevice !== "none" ? [[saveSet(setOf(d.id), { ...d.set!, closingLeaves: "active_leaf_only" }, setOf(d.id))]] : "needs a pair with a closer"),
   [R.holdOpen]: (d) => [[saveSet(setOf(d.id), { ...d.set!, holdOpen: "mechanical" }, setOf(d.id))]],
   [R.hardwareSetMissing]: (d) => [[setValues([d.id], { "openings.hardware_set": null })]],
   [R.handingMismatch]: (d, m) => {
@@ -101,9 +104,13 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
   [R.egressHeldFailSafe]: (d) =>
     d.exit ? [[saveSet(setOf(d.id), { ...d.set!, electrifiedLock: "fail_safe", egressSide: "held_when_locked" }, setOf(d.id))]] : "needs an occupant load and a fail-safe lock that holds the egress side",
   [R.egressLockOperation]: (d) =>
-    d.exit ? [[saveSet(setOf(d.id), { ...d.set!, mechanicalLock: "key_tool_or_knowledge" }, setOf(d.id))]] : "needs an occupant load and a lock that takes more than one operation",
+    d.exit ? [[saveSet(setOf(d.id), { ...d.set!, mechanicalLock: "several_operations" }, setOf(d.id))]] : "needs an occupant load and a lock that takes more than one operation",
+  [R.egressLockKey]: (d) =>
+    d.exit ? [[saveSet(setOf(d.id), { ...d.set!, mechanicalLock: "key_tool_or_knowledge" }, setOf(d.id))]] : "needs an occupant load and a lock that needs a key, a tool or special knowledge",
   [R.egressSingleMotion]: (d) =>
     d.exit || d.designated ? [[saveSet(setOf(d.id), { ...d.set!, egressRestraints: [{ label: "bolt", release: "separate" }] }, setOf(d.id))]] : "needs an exit door and a restraint released separately from the latch",
+  // Batch 13 (P5 F4). On an exit door whose load needs the swing checked, an unknown operation also raises exit_not_checked.
+  [R.operationNotChecked]: (d) => [[setValues([d.id], { "architecture.door_operation": "USERDEFINED" })]],
 };
 
 /** The cells no single change can raise alone, each for the reason the verbose log gives. */
@@ -113,65 +120,101 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
 // OP-6 and batches 7 and 10: a door with no occupant load needs a load and a lock for any egress rule.
 // Batch 12: likewise an exit designation (or a load) and a separately released restraint for egress_single_motion;
 // D-C11, a designated exit door, is unrated like D-C7 to D-C10.
+// Batch 13: the closing claim is three rules, so each rated-door N/A above is now three (closer, latching, leaves), and
+// the leaves need a pair with a closer (only D-C4 has one). D-C5's set has no closer and D-C6's no latching, so rating
+// either door trips the other closing rule too. On an exit door (D-C7 to D-C11) an unknown operation also stops the
+// swing check, so door_operation_not_checked needs two changes there; D-C11's restraint opens with the latch, so its
+// set can't lose latching alone.
 const EXPECTED_NA: readonly string[] = [
-  "D-C1 × openings.rated_door_closing_latching",
+  "D-C1 × openings.rated_door_closer",
+  "D-C1 × openings.rated_door_latching",
+  "D-C1 × openings.rated_door_leaf_closing",
   "D-C1 × openings.rated_door_hold_open",
   "D-C1 × openings.exit_swing_direction",
   "D-C1 × openings.exit_clear_width",
   "D-C1 × openings.egress_blocked",
   "D-C1 × openings.egress_lock_operation",
+  "D-C1 × openings.egress_lock_key",
   "D-C1 × openings.egress_held_fail_safe",
   "D-C1 × openings.egress_single_motion",
+  "D-C2 × openings.rated_door_leaf_closing",
   "D-C2 × openings.exit_swing_direction",
   "D-C2 × openings.exit_clear_width",
   "D-C2 × openings.egress_blocked",
   "D-C2 × openings.egress_lock_operation",
+  "D-C2 × openings.egress_lock_key",
   "D-C2 × openings.egress_held_fail_safe",
   "D-C2 × openings.egress_single_motion",
+  "D-C3 × openings.rated_door_leaf_closing",
   "D-C3 × openings.exit_swing_direction",
   "D-C3 × openings.exit_clear_width",
   "D-C3 × openings.egress_blocked",
   "D-C3 × openings.egress_lock_operation",
+  "D-C3 × openings.egress_lock_key",
   "D-C3 × openings.egress_held_fail_safe",
   "D-C3 × openings.egress_single_motion",
   "D-C4 × openings.exit_swing_direction",
   "D-C4 × openings.exit_clear_width",
   "D-C4 × openings.egress_blocked",
   "D-C4 × openings.egress_lock_operation",
+  "D-C4 × openings.egress_lock_key",
   "D-C4 × openings.egress_held_fail_safe",
   "D-C4 × openings.egress_single_motion",
   "D-C5 × openings.door_rating_mismatch",
+  "D-C5 × openings.rated_door_latching",
+  "D-C5 × openings.rated_door_leaf_closing",
   "D-C5 × openings.rated_door_hold_open",
   "D-C5 × openings.exit_swing_direction",
   "D-C5 × openings.exit_clear_width",
   "D-C5 × openings.egress_blocked",
   "D-C5 × openings.egress_lock_operation",
+  "D-C5 × openings.egress_lock_key",
   "D-C5 × openings.egress_held_fail_safe",
   "D-C5 × openings.egress_single_motion",
   "D-C6 × openings.door_rating_mismatch",
+  "D-C6 × openings.rated_door_closer",
+  "D-C6 × openings.rated_door_leaf_closing",
   "D-C6 × openings.rated_door_hold_open",
   "D-C6 × openings.exit_swing_direction",
   "D-C6 × openings.egress_blocked",
   "D-C6 × openings.egress_lock_operation",
+  "D-C6 × openings.egress_lock_key",
   "D-C6 × openings.egress_held_fail_safe",
   "D-C6 × openings.egress_single_motion",
-  "D-C7 × openings.rated_door_closing_latching",
+  "D-C7 × openings.rated_door_closer",
+  "D-C7 × openings.rated_door_latching",
+  "D-C7 × openings.rated_door_leaf_closing",
   "D-C7 × openings.rated_door_hold_open",
-  "D-C8 × openings.rated_door_closing_latching",
+  "D-C7 × openings.door_operation_not_checked",
+  "D-C8 × openings.rated_door_closer",
+  "D-C8 × openings.rated_door_latching",
+  "D-C8 × openings.rated_door_leaf_closing",
   "D-C8 × openings.rated_door_hold_open",
-  "D-C9 × openings.rated_door_closing_latching",
+  "D-C8 × openings.door_operation_not_checked",
+  "D-C9 × openings.rated_door_closer",
+  "D-C9 × openings.rated_door_latching",
+  "D-C9 × openings.rated_door_leaf_closing",
   "D-C9 × openings.rated_door_hold_open",
-  "D-C10 × openings.rated_door_closing_latching",
+  "D-C9 × openings.door_operation_not_checked",
+  "D-C10 × openings.rated_door_closer",
+  "D-C10 × openings.rated_door_latching",
+  "D-C10 × openings.rated_door_leaf_closing",
   "D-C10 × openings.rated_door_hold_open",
-  "D-C11 × openings.rated_door_closing_latching",
+  "D-C10 × openings.door_operation_not_checked",
+  "D-C11 × openings.rated_door_closer",
+  "D-C11 × openings.rated_door_latching",
+  "D-C11 × openings.rated_door_leaf_closing",
   "D-C11 × openings.rated_door_hold_open",
+  "D-C11 × openings.door_operation_not_checked",
 ];
 
 describe("mutation proof: one change per rule on a clean door", () => {
   const fixed = fixAll(base);
   const named: ReadonlyArray<readonly [OpeningsRuleId, string, readonly unknown[]]> = [
     [R.doorRatingMismatch, "D-C2", [setValues(["D-C2"], { "arch.fire_rating": "20 min" })]],
-    [R.closingLatching, "D-C2", [saveSet("HW-C2", { closingDevice: "none", handed: "RH" }, "HW-C2")]],
+    [R.closer, "D-C2", [saveSet("HW-C2", { closingDevice: "none", handed: "RH" }, "HW-C2")]],
+    [R.latching, "D-C2", [saveSet("HW-C2", { latching: "none", handed: "RH" }, "HW-C2")]],
+    [R.leafClosing, "D-C4", [saveSet("HW-C4", { latching: "fire_exit_hardware", pairHardware: "coordinator", closingLeaves: "active_leaf_only" }, "HW-C4")]],
     [R.holdOpen, "D-C3", [saveSet("HW-C3", { latching: "fire_exit_hardware", holdOpen: "mechanical" }, "HW-C3")]],
     [R.hardwareSetMissing, "D-C1", [setValues(["D-C1"], { "openings.hardware_set": null })]],
     [R.handingMismatch, "D-C2", [setValues(["D-C2"], { "architecture.door_handing": "LH" })]],
@@ -184,6 +227,8 @@ describe("mutation proof: one change per rule on a clean door", () => {
     [R.egressBlocked, "D-C10", [saveSet("HW-C10", { electrifiedLock: "fail_secure", egressSide: "held_when_locked" }, "HW-C10")]],
     [R.egressHeldFailSafe, "D-C8", [saveSet("HW-C8", { electrifiedLock: "fail_safe", egressSide: "held_when_locked" }, "HW-C8")]],
     [R.egressLockOperation, "D-C9", [saveSet("HW-C9", { mechanicalLock: "several_operations" }, "HW-C9")]],
+    [R.egressLockKey, "D-C9", [saveSet("HW-C9", { mechanicalLock: "key_tool_or_knowledge" }, "HW-C9")]],
+    [R.operationNotChecked, "D-C1", [setValues(["D-C1"], { "architecture.door_operation": "USERDEFINED" })]],
     [R.egressSingleMotion, "D-C11", [saveSet("HW-C11", { egressRestraints: [{ label: "bolt", release: "separate" }] }, "HW-C11")]],
   ];
 

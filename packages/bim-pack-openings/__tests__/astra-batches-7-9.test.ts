@@ -3,13 +3,15 @@ import { evaluateFormSchedule, type BimElement } from "@permitzip/bim-kernel";
 import { runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { HARDWARE_SET_FORM, RULE_IDS } from "../src";
 import { saveExitTable, withDeduction } from "./fixtures/exit-table";
-import { apply, door, emptyModel, level, openingsSet, saveSet, wall, withElement } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, saveSet, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const empty = emptyModel("synthetic-astra-7-9");
 const form = { kind: HARDWARE_SET_FORM.kind, template: HARDWARE_SET_FORM.template! };
 
 // Batch 12 merge note: EGRESS RESTRAINTS joined the form before the lock columns, so MECHANICAL LOCK is now column 11.
+// Batch 13 merge note: the closing-leaf claim is its own rule (rated_door_leaf_closing), and its finding names the
+// set's record beside the door (P5 F1), so the expected ids gained the record.
 it.each([
   ["closingLeaves", "each_leaf", 3],
   ["mechanicalLock", "one_operation", 11],
@@ -33,8 +35,8 @@ it("RED on 2db59ed4: long legal identifiers must leave the observed closing-leaf
     saveSet(id, { closingLeaves: "active_leaf_only", pairHardware: "coordinator" }),
     { ...door("D", "W", { "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING", "openings.hardware_set": id }), mark: "D".repeat(40) },
   ]);
-  const hits = runPackLint(m, set).filter((f) => f.rule === RULE_IDS.closingLatching);
-  expect(hits.map((f) => f.elementIds)).toStrictEqual([["D"]]);
+  const hits = runPackLint(m, set).filter((f) => f.rule === RULE_IDS.leafClosing);
+  expect(hits.map((f) => f.elementIds)).toStrictEqual([["D", recordIdOf("openings.hardware_set", id)].sort()]);
   expect(hits[0]!.message).toMatch(/active leaf|other leaf|inactive leaf/i);
 });
 

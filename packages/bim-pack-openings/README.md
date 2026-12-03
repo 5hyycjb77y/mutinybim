@@ -31,6 +31,16 @@ save check already covers. 0.3.0 (batch 12) adds the door field Designated exit 
 `egressRestraints` and the rule `openings.egress_single_motion`. No existing rule's `version` moves: on a model that
 leaves the new fields blank, every existing rule decides exactly as before, so no accepted finding changes meaning.
 
+0.4.0 (batch 13) answers a logic review of the rules (GPT Pro, P5):
+- `openings.rated_door_closing_latching` is retired. It splits into `openings.rated_door_closer`,
+  `openings.rated_door_latching` and `openings.rated_door_leaf_closing`.
+- `openings.egress_lock_operation` now covers only several operations. The key, tool or special knowledge case is
+  `openings.egress_lock_key`.
+- A new rule, `openings.door_operation_not_checked`, says when the leaf checks can't run.
+- Every finding about a hardware set or a saved table names that record, so these findings get new ids.
+- The rules whose decisions or ids changed move up a `version`.
+An acceptance recorded under 0.3.0 matches no 0.4.0 finding about a set or table, so those findings come back for review.
+
 ## Basis and review
 
 Slice 1 reads only rating tables saved in the model (and, for exit doors, exit tables). It ships no rating or exit
@@ -42,20 +52,68 @@ winning scope that can't be read stops the check; it is never passed over for an
 apply at once stop it too. A cell means what its column's unit says: rating columns are in hours or minutes, and the
 exit width column is in mm, cm, m, in or ft. A table in any other unit is refused when it is saved.
 
+Batch 13 changed three things about tables:
+- **Every row is checked when a table is saved,** not only the row a door uses. Every rating row's minimum door rating
+  must be a number of 0 or more. Every exit row's clear width must be a length of 0 or more, and its
+  `swing_with_egress` must be 0 or 1. A stored table that skips the save check is re-read with the same check, so the
+  check stops.
+- **A current stage that can't be read stops the check** when any saved table names stages, since which one applies
+  can't be known. Before, it read as "every table applies". With no staged table, the stage can't matter and the
+  check runs.
+- **Matching rating rows must agree, whatever their order.** When several rows match a wall, every minimum must read,
+  and the rows agree when the largest is within 0.000001 h of the smallest. The requirement is the largest of them.
+
+**Tolerances.** Comparisons allow 0.000001 of their unit, so they don't fail on arithmetic noise:
+- a door rated within 0.000001 h below its minimum passes;
+- a clear width within 0.000001 mm below the table's passes;
+- a wall rating matches a row within 0.000001 h.
+
+What a message shows is rounded separately; see `openings.exit_clear_width`. Occupant counts are compared exactly.
+
+**A table no door can meet.** The add-on doesn't tell a table that no door can meet from a deliberate prohibition. A
+rating table can ask for a minimum above the highest level of the loaded rating kind. For example, with a kind that
+tops out at 4 hours, a table can ask for 5. Then:
+- a door rated at the kind's maximum gets `openings.door_rating_mismatch`;
+- a door rated at the table's minimum gets `openings.door_rating_unreadable`, because the add-on reads that rating as
+  implausible.
+
+If a door gets both in turn, check the table.
+
+**Accepting a finding.** A finding's id is its rule plus the sorted ids of the elements it names, and an acceptance
+covers that id.
+- One claim per rule: a finding that changes what it claims changes rule.
+- A finding about a hardware set names the set's record.
+- A finding about a saved table names that table's record.
+
+So moving a door to another set or table, renaming one, or changing what the finding claims gives a new id, which no
+earlier acceptance covers.
+
+An edit that keeps the same claim, record and door keeps the id, even if it changes the detail. Examples: a deeper
+width shortfall, or another restraint added to the same set. Catching those needs a fingerprint of what was reviewed,
+which the host doesn't keep. It is listed as an engine ask, not built here.
+
 Each check, and what it rests on:
 
 - `openings.door_rating_mismatch` (error): the door's fire rating is below the minimum that the one rating table saved
-  in this model gives for its host wall's rating. The basis is that table, whoever saved it.
+  in this model gives for its host wall's rating. The basis is that table, whoever saved it. The finding names the
+  door, the wall and the table's record.
 - `openings.rating_not_checked` (info): the rating check couldn't run, and the finding says why: no rating kind
-  loaded, a missing host, a wall rating that doesn't read, no table, tables saved only for other stages, more than one
-  table, no row, or a table with a problem. It never guesses.
+  loaded, a missing host, a wall rating that doesn't read, no table, tables saved only for other stages, a current stage
+  that can't be read while a table names stages, more than one table, no row, rows for the wall that disagree, or a
+  table with a problem. It never guesses.
 - `openings.door_rating_unreadable` (warning): the door's rating text doesn't read as a time, or reads as an hour count
   no rating reaches ("90" is read as 90 hours).
-- `openings.rated_door_closing_latching` (error): flags a door that is rated, or sits in a rated wall, when its
-  hardware set records no closing device or no latching. On a pair, it also flags a set whose `closingLeaves` is
-  `active_leaf_only`, because the other leaf wouldn't close. A set that doesn't say isn't flagged.
+- `openings.rated_door_closer` (error): flags a door that is rated, or sits in a rated wall, when its hardware set
+  records no closing device.
+- `openings.rated_door_latching` (error): flags such a door when its hardware set records no latching. A set with
+  neither raises both rules, one claim each.
+- `openings.rated_door_leaf_closing` (error): flags such a door that is a pair, with a closer, whose set's
+  `closingLeaves` is `active_leaf_only`, because the other leaf wouldn't close. A set that doesn't say isn't flagged.
+  These three were one rule, `openings.rated_door_closing_latching`, before batch 13.
 - `openings.rated_door_hold_open` (error): flags such a door when its hardware set's hold-open is `mechanical`. A
   hold-open recorded as releasing on a fire or smoke signal isn't flagged.
+
+Every finding about a hardware set names the door and the set's record (batch 13).
 - `openings.hardware_set_missing` (warning): flags a door that names no hardware set saved in the model, once the
   model has any. A door names a set only by its id exactly as saved: another letter case, or spaces at the ends,
   match nothing, and the finding gives the saved spelling. Renaming a set follows onto the doors that name it
@@ -63,7 +121,11 @@ Each check, and what it rests on:
 - `openings.hardware_handing_mismatch` (warning): flags a handed hardware set that differs from the door's handing,
   as the schedule shows it.
 - `openings.hardware_operation_mismatch` (warning): flags pair hardware recorded on a single leaf, and a pair with no
-  pair hardware. Every `DOUBLE_DOOR_*` operation counts as a pair.
+  pair hardware. Every `DOUBLE_DOOR_*` operation counts as a pair. A door with no operation (absent or blank) is a
+  single leaf. An operation stored as something other than text isn't one.
+- `openings.door_operation_not_checked` (info): on a door with a readable hardware set, says that pair hardware and
+  per-leaf closing aren't checked. It fires when the door's operation isn't text, or is text that doesn't say how many
+  leaves the door has, such as USERDEFINED.
 
 Exit doors are doors the designer marks "Designated exit (Openings)": Yes (`openings.egress_door`, batch 12). A
 door marked No isn't an exit door. A door left blank is an exit door when the designer has supplied the occupant load
@@ -74,21 +136,25 @@ saved in the model, using the row for the door's occupant count.
 
 - `openings.exit_swing_direction` (error): when the exit table's row for the door's occupant count says it must swing
   with egress, flags a door that swings one way against its egress direction. A door that swings both ways isn't
-  flagged.
+  flagged. The finding names the door and the exit table's record.
 - `openings.exit_clear_width` (error): flags a door whose clear width is under the exit table's clear width for its
-  occupant count. The clear width is the opening's nominal width, less the row's deduction when the table has the
+  occupant count. The finding names the door and the exit table's record. The clear width is the opening's nominal
+  width, less the row's deduction when the table has the
   optional `clear_width_deduction_mm` column. That column is in a length unit and is converted like the width column.
   A cell that isn't a number, or is negative, is refused when the table is saved, as is a width or deduction too
   large to convert to millimetres. Without the column, the nominal width is used.
   The finding says how far short the door is. The widths the door has are rounded down, and the width it needs and
   the deduction are rounded up, so nothing shown reads as a pass; a shortfall under 1 mm (or 1/16") is given to
   0.1 mm (or 0.001"). A deduction that takes the whole width reads "0 mm clear (the … deduction exceeds the …
-  width)".
+  width)". A nominal width that isn't a length above 0 isn't checked; `openings.exit_not_checked` says so. The kernel's
+  element reader takes any number for a width (`bim-kernel/src/elements/read.ts:67`).
 - `openings.exit_not_checked` (info): the exit check couldn't run, and the finding says why: a designation that
   isn't Yes or No (the lock rules still run on such a door), a door marked Yes with no occupant load (the lock rules
-  run; width and swing can't), a door marked No that has an occupant load, a load that isn't a number, no table, tables saved only for other stages, more than one table, no row, a table problem, no egress
-  direction, a door that doesn't swing, an operation that doesn't say how the door moves (such as USERDEFINED), or a
-  pair whose leaves swing opposite ways.
+  run; width and swing can't), a door marked No that has an occupant load, a load that isn't a number, no table, tables
+  saved only for other stages, a current stage that can't be read while a table names stages, more than one table, no
+  row, a table problem, a width that isn't a length above 0, no egress direction, a door that doesn't swing, an
+  operation that isn't text or doesn't say how the door moves (such as USERDEFINED), or a pair whose leaves swing
+  opposite ways.
 
 An exit door's hardware set can also record an electrified lock. `electrifiedLock` is `none`, `fail_safe` (unlocked
 without power) or `fail_secure` (locked without power). `egressSide` says whether that lock leaves the side people
@@ -111,8 +177,13 @@ that aren't interconnected) or `key_tool_or_knowledge` (the egress side needs a 
 Such a lock has no fail state, since a fail state belongs only to an electrified lock, and power doesn't change it.
 
 - `openings.egress_lock_operation` (error): flags an exit door whose lock, once locked, takes more than one operation
-  to exit or needs a key, a tool or special knowledge on the egress side. A door with an electrified lock that also
-  holds the egress side raises `openings.egress_blocked` or `openings.egress_held_fail_safe` as well, one claim each.
+  to exit.
+- `openings.egress_lock_key` (error): flags an exit door whose lock, once locked, needs a key, a tool or special
+  knowledge on the egress side. It was part of `openings.egress_lock_operation` before batch 13, so an acceptance of
+  one case covered the other.
+
+A door with an electrified lock that also holds the egress side raises `openings.egress_blocked` or
+`openings.egress_held_fail_safe` as well, one claim each.
 
 A hardware set can also list its passive restraints on the egress side besides the latch, as `egressRestraints`: up
 to four, each with the designer's own label (24 characters at most, each label once) and how it opens, `with_latch`
@@ -122,11 +193,10 @@ kept: a restraint is only a label and how it opens.
 
 - `openings.egress_single_motion` (error): flags an exit door whose passive hardware takes more than one operation to
   exit: the latch, if the set has latching, is one, and each restraint that opens separately adds one. A set whose
-  `mechanicalLock` already says it takes more than one operation, or a key, is `openings.egress_lock_operation`'s
-  claim, so the door gets one finding. The finding names the door and the set's record, so its id changes when the
+  `mechanicalLock` already says it takes more than one operation, or a key, is `openings.egress_lock_operation`'s or
+  `openings.egress_lock_key`'s claim, so the door gets one finding. The finding names the door and the set's record, so its id changes when the
   door names another set or the set is renamed: an acceptance of one set never covers another. An edit inside the
-  same set that still needs more than one operation keeps the id (the host keys acceptances by finding id and rule
-  version only).
+  same set that still needs more than one operation keeps the id (see "Accepting a finding").
 
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.

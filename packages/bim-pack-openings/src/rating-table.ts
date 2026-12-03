@@ -21,9 +21,13 @@ export const RATING_TABLE_SCHEMA = lookupTableSchema
   .superRefine((t, ctx) => {
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
     for (const message of unitProblems(t.columns, [RATING_TABLE_WALL_COLUMN, RATING_TABLE_DOOR_COLUMN], hoursPer, "hours or minutes")) ctx.addIssue({ code: "custom", message });
-    // Batch 10: a text wall rating would never match, and the check would say there's no row.
-    const message = cellProblem(t.columns, t.rows, RATING_TABLE_WALL_COLUMN, "the wall rating must be a number of 0 or more");
-    if (message !== null) ctx.addIssue({ code: "custom", message });
+    // Batch 10: a text wall rating would never match, and the check would say there's no row. Batch 13 (P5 F8): every
+    // row's minimum door rating too, not only the rows a wall matches, so a bad cell can't wait for a wall to reach it.
+    const cells = [
+      cellProblem(t.columns, t.rows, RATING_TABLE_WALL_COLUMN, "the wall rating must be a number of 0 or more"),
+      cellProblem(t.columns, t.rows, RATING_TABLE_DOOR_COLUMN, "the minimum door rating must be a number of 0 or more"),
+    ];
+    for (const message of cells) if (message !== null) ctx.addIssue({ code: "custom", message });
   });
 
 export type RatingTableEntry = z.infer<typeof RATING_TABLE_SCHEMA>;
@@ -50,10 +54,11 @@ export const RATING_TABLE_ROWS: readonly CatalogEntryTypeRow[] = [RATING_TABLE_R
 export type TableLookup =
   | { readonly s: "none" }
   | { readonly s: "off_stage"; readonly stage: string; readonly saved: number }
+  | { readonly s: "stage_unreadable" }
   | { readonly s: "duplicates"; readonly scope: "project" | "firm"; readonly ids: readonly string[] }
   | { readonly s: "bad"; readonly name: string; readonly problem: string }
   | { readonly s: "no_row"; readonly name: string }
-  | { readonly s: "ok"; readonly name: string; readonly minHours: number };
+  | { readonly s: "ok"; readonly name: string; readonly minHours: number; readonly recordId: string };
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -66,7 +71,7 @@ const SAME = 1e-6;
 export function minDoorRating(elements: Elements, wallHours: number): TableLookup {
   const pick = pickTable(elements, RATING_TABLE_TYPE, RATING_TABLE_SCHEMA, pickCache);
   if (pick.s === "none") return { s: "none" };
-  if (pick.s === "off_stage") return pick;
+  if (pick.s === "off_stage" || pick.s === "stage_unreadable") return pick;
   if (pick.s === "duplicates") return { s: "duplicates", scope: pick.scope, ids: pick.ids };
   if (pick.s === "unreadable") return { s: "bad", name: pick.name, problem: pick.problem };
   const table = pick.table;
@@ -86,8 +91,13 @@ export function minDoorRating(elements: Elements, wallHours: number): TableLooku
     if (typeof w === "number" && Math.abs(w * wallPer - wallHours) <= SAME) mins.push(typeof row[di] === "number" ? (row[di] as number) * doorPer : row[di]);
   }
   if (mins.length === 0) return { s: "no_row", name: table.name };
-  const first = mins[0];
-  if (typeof first !== "number" || !Number.isFinite(first) || first < 0) return { s: "bad", name: table.name, problem: `the minimum door rating for a ${wallHours} h wall isn't a number` };
-  if (mins.some((m) => typeof m !== "number" || Math.abs(m - first) > SAME)) return { s: "bad", name: table.name, problem: `rows for a ${wallHours} h wall disagree` };
-  return { s: "ok", name: table.name, minHours: first };
+  // Batch 13 (P5 F3): order doesn't matter. Every matching minimum must read, they agree when the largest is within the
+  // tolerance of the smallest, and the requirement is the largest. Comparing each to the first row's let reordering
+  // the same rows change "rows disagree", the requirement, or the verdict. The schema refuses a bad cell first; this
+  // guard reads a record stored past it.
+  if (mins.some((m) => typeof m !== "number" || !Number.isFinite(m) || m < 0)) return { s: "bad", name: table.name, problem: `the minimum door rating for a ${wallHours} h wall isn't a number` };
+  const nums = mins as number[];
+  const most = Math.max(...nums);
+  if (most - Math.min(...nums) > SAME) return { s: "bad", name: table.name, problem: `rows for a ${wallHours} h wall disagree` };
+  return { s: "ok", name: table.name, minHours: most, recordId: pick.recordId };
 }

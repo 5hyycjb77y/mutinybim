@@ -4,11 +4,13 @@ import { commandSchema, executeCommand, withUpgradePolicy, type ModelState, type
 import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { RULE_IDS } from "../src";
 import { saveTable } from "./fixtures/rating-table";
-import { apply, door, emptyModel, level, openingsSet, saveSet, setValues, wall, type SetFields } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, saveSet, type SetFields, setValues, wall } from "./helpers/model";
 
 const set = openingsSet();
 const R = RULE_IDS;
-const CLOSING = new Set<string>([R.closingLatching, R.holdOpen]);
+// Batch 13 (P5 F1): the closer, the latching and the leaves are three rules (they were rated_door_closing_latching).
+const CLOSING = new Set<string>([R.closer, R.latching, R.leafClosing, R.holdOpen]);
+const HW1 = recordIdOf("openings.hardware_set", "HW-1");
 
 function oneDoor(opts: { wallH?: number; rating?: string; set?: SetFields | null; table?: boolean }): ModelState {
   const raws: unknown[] = [
@@ -24,26 +26,27 @@ function oneDoor(opts: { wallH?: number; rating?: string; set?: SetFields | null
 
 const closing = (m: ModelState) => runPackLint(m, set).filter((f) => CLOSING.has(f.rule));
 
-describe("rated_door_closing_latching", () => {
+describe("rated_door_closer and rated_door_latching", () => {
   it("a rated door with a closer and positive latching passes", () => {
     expect(closing(oneDoor({ rating: "45 min" }))).toEqual([]);
   });
 
+  const CLOSER_SAYS = "D-1: no closer (hardware set HW-1); a rated door needs a closer.";
+  const LATCH_SAYS = "D-1: no latching (hardware set HW-1); a rated door needs positive latching.";
   it.each([
-    [{ closingDevice: "none" }, "no closer"],
-    [{ latching: "none" }, "no latching"],
-    [{ closingDevice: "none", latching: "none" }, "no closer and no latching"],
-  ])("a rated door with %j says %s", (fields, what) => {
+    [{ closingDevice: "none" }, [[R.closer, CLOSER_SAYS]]],
+    [{ latching: "none" }, [[R.latching, LATCH_SAYS]]],
+    // Batch 13: two claims, two findings (one finding used to say "no closer and no latching").
+    [{ closingDevice: "none", latching: "none" }, [[R.closer, CLOSER_SAYS], [R.latching, LATCH_SAYS]]],
+  ])("a rated door with %j", (fields, expected) => {
     const out = closing(oneDoor({ rating: "45 min", set: fields }));
-    expect(out.map((f) => f.rule)).toEqual([R.closingLatching]);
-    expect(out[0]?.severity).toBe("error");
-    expect(out[0]?.elementIds).toEqual(["D-1"]);
-    expect(out[0]?.message).toBe(`D-1: ${what} (hardware set HW-1); a rated door needs a closer and positive latching.`);
+    expect(out.map((f) => [f.rule, f.message]).sort()).toEqual(expected);
+    for (const f of out) expect([f.severity, f.elementIds]).toEqual(["error", ["D-1", HW1].sort()]);
   });
 
   it("an unrated door in a rated wall is held to the same hardware, and says why", () => {
     const out = closing(oneDoor({ wallH: 1, set: { closingDevice: "none" } }));
-    expect(out.map((f) => f.message)).toEqual(["D-1: no closer (hardware set HW-1); a door in a 1-hour wall needs a closer and positive latching."]);
+    expect(out.map((f) => f.message)).toEqual(["D-1: no closer (hardware set HW-1); a door in a 1-hour wall needs a closer."]);
   });
 
   it("a door that is neither rated nor in a rated wall needs neither", () => {
@@ -86,7 +89,7 @@ describe("rated_door_hold_open", () => {
   });
 
   it("one set can fail both rules, one finding each", () => {
-    expect(closing(oneDoor({ rating: "45 min", set: { closingDevice: "none", holdOpen: "mechanical" } })).map((f) => f.rule).sort()).toEqual([R.closingLatching, R.holdOpen].sort());
+    expect(closing(oneDoor({ rating: "45 min", set: { closingDevice: "none", holdOpen: "mechanical" } })).map((f) => f.rule).sort()).toEqual([R.closer, R.holdOpen].sort());
   });
 });
 
@@ -105,9 +108,9 @@ describe("reads: editing the hardware set re-checks its doors per edit", () => {
         };
         const a = step(before, saveSet("HW-1", { closingDevice: "none" }, "HW-1"));
         expect(a.block.status).toBe("ok");
-        expect(a.block.new.map((f) => f.rule)).toContain(R.closingLatching);
+        expect(a.block.new.map((f) => f.rule)).toContain(R.closer);
         const b = step(a.after, saveSet("HW-1", {}, "HW-1"));
-        expect(b.block.resolved.some((id) => id.startsWith(R.closingLatching))).toBe(true);
+        expect(b.block.resolved.some((id) => id.startsWith(R.closer))).toBe(true);
       }),
     );
   });

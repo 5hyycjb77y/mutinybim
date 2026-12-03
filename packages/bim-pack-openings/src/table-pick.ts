@@ -8,6 +8,8 @@
  * - a saved record that doesn't read, of the scope that would win, stops the check (it is never skipped in favour
  *   of another table);
  * - two applicable tables of the same scope stop it too.
+ * Batch 13 (P5 F2): a current stage that can't be read stops it when any saved table names stages, since which of
+ * them applies can't be known. It used to read as "every table applies". With no staged table the stage can't matter.
  */
 import { catalogRecords, type BimElement, type CatalogEntryType } from "@permitzip/bim-kernel";
 import { currentStageIdOf } from "@permitzip/bim-kernel/lifecycle";
@@ -37,9 +39,12 @@ export type TablePick<T> =
   | { readonly s: "none" }
   /** Batch 10: tables are saved, but none applies at the current stage. */
   | { readonly s: "off_stage"; readonly stage: string; readonly saved: number }
+  /** Batch 13: the current stage can't be read, and a saved table names stages. */
+  | { readonly s: "stage_unreadable" }
   | { readonly s: "duplicates"; readonly scope: TableScope; readonly ids: readonly string[] }
   | { readonly s: "unreadable"; readonly scope: TableScope; readonly name: string; readonly problem: string }
-  | { readonly s: "ok"; readonly table: T };
+  /** Batch 13: `recordId` is the saved record's element id, for a finding to name the table it was checked against. */
+  | { readonly s: "ok"; readonly table: T; readonly recordId: string };
 
 interface Candidate<T> {
   readonly scope: TableScope;
@@ -47,6 +52,7 @@ interface Candidate<T> {
   readonly table: T | null;
   readonly name: string;
   readonly problem: string;
+  readonly recordId: string;
 }
 
 function text(v: unknown): string | null {
@@ -62,12 +68,14 @@ function problemOf(issues: readonly Issue[], name: string): string {
   return `it can't be read (${where}${message})`;
 }
 
-/** The current stage id, or null when it can't be read (every table then applies). */
-function stageOf(elements: Elements): string | null {
+type StageRead = { readonly s: "ok"; readonly id: string | null } | { readonly s: "unreadable" };
+
+/** The current stage id (null when the model has no stages, so every table applies), or that it can't be read. */
+function stageOf(elements: Elements): StageRead {
   try {
-    return currentStageIdOf(elements);
+    return { s: "ok", id: currentStageIdOf(elements) };
   } catch {
-    return null;
+    return { s: "unreadable" };
   }
 }
 
@@ -82,7 +90,8 @@ function applies(stages: readonly string[] | null, stage: string | null): boolea
 export function pickTable<T extends SavedTable>(elements: Elements, type: CatalogEntryType, schema: TableSchema<T>, cache: WeakMap<Elements, TablePick<T>>): TablePick<T> {
   const known = cache.get(elements);
   if (known) return known;
-  const stage = stageOf(elements);
+  const read = stageOf(elements);
+  const stage = read.s === "ok" ? read.id : null;
   const candidates: Candidate<T>[] = [];
   for (const rec of catalogRecords({ elements }, type)) {
     const raw: unknown = rec.entry;
@@ -90,7 +99,7 @@ export function pickTable<T extends SavedTable>(elements: Elements, type: Catalo
     const parsed = schema.safeParse(raw);
     if (parsed.success) {
       const t = parsed.data;
-      candidates.push({ scope: t.scope, stages: t.stages ?? null, table: t, name: t.name, problem: "" });
+      candidates.push({ scope: t.scope, stages: t.stages ?? null, table: t, name: t.name, problem: "", recordId: rec.id });
       continue;
     }
     // A record that doesn't read: take its scope and stages as written where they read, and assume the worst
@@ -99,7 +108,13 @@ export function pickTable<T extends SavedTable>(elements: Elements, type: Catalo
     const rawStages = get("stages");
     // Batch 10: a blank stage id names no stage, so a list with one reads as unknown too.
     const stages = Array.isArray(rawStages) && rawStages.every((s) => typeof s === "string" && s.trim() !== "") ? (rawStages as string[]) : null;
-    candidates.push({ scope: get("scope") === "firm" ? "firm" : "project", stages, table: null, name, problem: problemOf(parsed.error.issues, name) });
+    candidates.push({ scope: get("scope") === "firm" ? "firm" : "project", stages, table: null, name, problem: problemOf(parsed.error.issues, name), recordId: rec.id });
+  }
+  // Batch 13: a record whose stages don't read is taken to name every stage (above), so only stages that read count.
+  if (read.s === "unreadable" && candidates.some((c) => c.stages !== null && c.stages.length > 0)) {
+    const out: TablePick<T> = { s: "stage_unreadable" };
+    cache.set(elements, out);
+    return out;
   }
   const live = candidates.filter((c) => applies(c.stages, stage));
   const project = live.filter((c) => c.scope === "project");
@@ -110,7 +125,7 @@ export function pickTable<T extends SavedTable>(elements: Elements, type: Catalo
   if (pool.length === 0) out = candidates.length > 0 && stage !== null ? { s: "off_stage", stage, saved: candidates.length } : { s: "none" };
   else if (broken) out = { s: "unreadable", scope, name: broken.name, problem: broken.problem };
   else if (pool.length > 1) out = { s: "duplicates", scope, ids: pool.map((c) => c.table!.id) };
-  else out = { s: "ok", table: pool[0]!.table! };
+  else out = { s: "ok", table: pool[0]!.table!, recordId: pool[0]!.recordId };
   cache.set(elements, out);
   return out;
 }

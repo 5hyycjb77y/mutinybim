@@ -6,7 +6,7 @@ import type { ModelState } from "@permitzip/bim-kernel";
 import { OCCUPANT_LOAD_KEY, RULE_IDS, exitRow } from "../src";
 import { TEST_EXIT_TABLE, saveExitTable } from "./fixtures/exit-table";
 import { TEST_RATING_TABLE, saveTable } from "./fixtures/rating-table";
-import { apply, door, emptyModel, level, openingsSet, refusal, wall } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, refusal, wall } from "./helpers/model";
 
 const set = openingsSet();
 
@@ -65,7 +65,8 @@ describe("exit tables in other lengths", () => {
       door("D-1", "W-1", { [OCCUPANT_LOAD_KEY]: 60, "openings.egress_direction": "INWARD" }, 850),
       saveExitTable(metres),
     ]);
-    expect(runPackLint(m, set).filter((f) => f.rule === RULE_IDS.exitClearWidth).map((f) => f.elementIds)).toEqual([["D-1"]]);
+    // Batch 13: the finding names the exit table's record beside the door (P5 F1).
+    expect(runPackLint(m, set).filter((f) => f.rule === RULE_IDS.exitClearWidth).map((f) => f.elementIds)).toEqual([["D-1", recordIdOf("openings.egress_table", String(metres.id))].sort()]);
   });
 
   it("refuse a width unit that isn't a length when the table is saved", () => {

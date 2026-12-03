@@ -107,12 +107,14 @@ describe("low (batch 9): with 40-character ids, a closing message still says wha
       saveSet(id, fields),
       { ...door("D", "W", { "architecture.door_operation": operation, "openings.hardware_set": id }), mark: "D".repeat(40) },
     ]);
-    return runPackLint(m, set).filter((f) => f.rule === RULE_IDS.closingLatching || f.rule === RULE_IDS.holdOpen);
+    // Batch 13 (P5 F1): the closer, the latching and the leaves are three rules now.
+    return runPackLint(m, set).filter((f) => [RULE_IDS.closer, RULE_IDS.latching, RULE_IDS.leafClosing, RULE_IDS.holdOpen].includes(f.rule as never));
   };
 
   it.each([
     ["the pair's active leaf only", { closingLeaves: "active_leaf_only", pairHardware: "coordinator" }, "only the pair's active leaf closes (hardware set "],
-    ["no closer and no latching", { closingDevice: "none", latching: "none", pairHardware: "coordinator" }, "no closer and no latching (hardware set "],
+    ["no closer", { closingDevice: "none", pairHardware: "coordinator" }, "no closer (hardware set "],
+    ["no latching", { latching: "none", pairHardware: "coordinator" }, "no latching (hardware set "],
     ["a mechanical hold-open", { holdOpen: "mechanical", pairHardware: "coordinator" }, "mechanical hold-open (hardware set "],
   ] as const)("%s: the observation and the whole set id come before anything the cap can cut", (_what, fields, observed) => {
     const hits = closing(fields);

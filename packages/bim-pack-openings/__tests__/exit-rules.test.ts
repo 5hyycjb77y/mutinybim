@@ -4,7 +4,7 @@ import { commandSchema, executeCommand, withUpgradePolicy, type BimElement, type
 import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { EGRESS_DIRECTION_KEY, EXIT_TABLE_SCHEMA, OCCUPANT_LOAD_KEY, RULE_IDS, exitRow } from "../src";
 import { TEST_EXIT_TABLE, saveExitTable } from "./fixtures/exit-table";
-import { apply, door, emptyModel, level, openingsSet, saveSet, setValues, wall, withElement } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, saveSet, setValues, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const R = RULE_IDS;
@@ -47,9 +47,11 @@ describe("the test-only exit table", () => {
   it("picks the row an occupant count falls in", () => {
     const m = exitDoor({ load: 60 });
     withPackSet(set, () => {
-      expect(exitRow(m.elements, 20)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 777, swingWithEgress: false, deductionMm: 0 });
-      expect(exitRow(m.elements, 35)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 888, swingWithEgress: true, deductionMm: 0 });
-      expect(exitRow(m.elements, 500)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 1666, swingWithEgress: true, deductionMm: 0 });
+      // Batch 13: the pick carries the table's record id, for a finding to name (P5 F1).
+      const recordId = recordIdOf("openings.egress_table", "test-only-exit-table");
+      expect(exitRow(m.elements, 20)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 777, swingWithEgress: false, deductionMm: 0, recordId });
+      expect(exitRow(m.elements, 35)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 888, swingWithEgress: true, deductionMm: 0, recordId });
+      expect(exitRow(m.elements, 500)).toEqual({ s: "ok", name: "Test-only exit table", minWidthMm: 1666, swingWithEgress: true, deductionMm: 0, recordId });
       expect(exitRow(m.elements, 0.5).s).toBe("no_row");
     });
   });
@@ -68,7 +70,7 @@ describe("exit_swing_direction", () => {
 
   it("a door that swings against egress fails once the load needs it", () => {
     const out = exitFindings(exitDoor({ load: 60, egress: "OUTWARD" }));
-    expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toEqual([[R.exitSwingDirection, "error", ["D-1"]]]);
+    expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toEqual([[R.exitSwingDirection, "error", ["D-1", recordIdOf("openings.egress_table", "test-only-exit-table")].sort()]]);
     expect(out[0]!.message).toBe("D-1: swings INWARD, against its egress direction (OUTWARD); 60 occupants need it to swing with egress (Test-only exit table).");
   });
 

@@ -26,7 +26,8 @@ const NOT_CHECKED = "fire rating not checked";
 
 const ratingNotChecked: RuleDef = {
   id: RULE_IDS.ratingNotChecked,
-  version: 1,
+  // Batch 13: a stage that can't be read (P5 F2) and rows read in any order (F3) change when it fires.
+  version: 2,
   pack: PACK_ID,
   severity: "info",
   title: "Door fire rating can't be checked against a rating table",
@@ -54,6 +55,7 @@ const ratingNotChecked: RuleDef = {
     const t = minDoorRating(elements, hs.hours);
     if (t.s === "none") return say(ids, `no rating table is saved in this model for the ${wallH} wall ${wall}.`);
     if (t.s === "off_stage") return say(ids, `no rating table applies at stage ${quoted(t.stage, 24)} (${t.saved} saved for other stages).`);
+    if (t.s === "stage_unreadable") return say(ids, "the model's current stage can't be read, and a saved rating table names its stages.");
     if (t.s === "duplicates") return say(ids, `${t.ids.length} ${t.scope} rating tables apply (${t.ids.join(", ")}); keep one.`);
     if (t.s === "no_row") return say(ids, `rating table ${tableName(t.name)} has no row for a ${wallH} wall.`);
     if (t.s === "bad") return say(ids, `rating table ${tableName(t.name)}: ${t.problem}.`);
@@ -62,7 +64,8 @@ const ratingNotChecked: RuleDef = {
 
 const doorRatingMismatch: RuleDef = {
   id: RULE_IDS.doorRatingMismatch,
-  version: 1,
+  // Batch 13: the requirement is the largest of agreeing rows (P5 F3), and the finding names the table's record (F1).
+  version: 2,
   pack: PACK_ID,
   severity: "error",
   title: "Door fire rating below what its wall needs (rating table saved in the model)",
@@ -86,10 +89,12 @@ const doorRatingMismatch: RuleDef = {
     const wall = host.id;
     const wallH = hoursText(row, hs.hours);
     const minH = hoursText(row, t.minHours);
+    // Batch 13 (P5 F1): the door, its wall and the table it was checked against, so another table gives a new id.
+    const ids = [door.id, host.id, t.recordId];
     if (ds.s === "unrated" && t.minHours > 0) {
-      emit(ctx, RULE_IDS.doorRatingMismatch, "error", door, [door.id, host.id], `${name}: unrated, but wall ${wall} (${wallH}) needs a door rated at least ${minH} (${tableName(t.name)}).`);
+      emit(ctx, RULE_IDS.doorRatingMismatch, "error", door, ids, `${name}: unrated, but wall ${wall} (${wallH}) needs a door rated at least ${minH} (${tableName(t.name)}).`);
     } else if (ds.s === "rated" && ds.hours + 1e-6 < t.minHours) {
-      emit(ctx, RULE_IDS.doorRatingMismatch, "error", door, [door.id, host.id], `${name}: rated ${hoursText(row, ds.hours)}, below the ${minH} that wall ${wall} (${wallH}) needs (${tableName(t.name)}).`);
+      emit(ctx, RULE_IDS.doorRatingMismatch, "error", door, ids, `${name}: rated ${hoursText(row, ds.hours)}, below the ${minH} that wall ${wall} (${wallH}) needs (${tableName(t.name)}).`);
     }
   },
 };

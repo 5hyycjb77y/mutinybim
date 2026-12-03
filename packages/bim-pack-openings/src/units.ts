@@ -57,3 +57,14 @@ export function conversionProblem(columns: readonly Column[], rows: readonly (re
   });
   return ri < 0 ? null : `column ${key}, row ${ri + 1}: too large to convert to ${words}`;
 }
+
+/**
+ * Batch 13 (P5 F8): the first row whose `key` cell isn't one of `allowed` (compared exactly), as a problem; null when
+ * every cell is one, or the table has no such column. Like `cellProblem`, it runs in the table's schema.
+ */
+export function oneOfProblem(columns: readonly Column[], rows: readonly (readonly unknown[])[], key: string, allowed: readonly unknown[], rule: string): string | null {
+  const ci = columns.findIndex((c) => c.key === key);
+  if (ci < 0) return null;
+  const ri = rows.findIndex((r) => !allowed.includes(r[ci]));
+  return ri < 0 ? null : `column ${key}, row ${ri + 1}: ${rule}`;
+}

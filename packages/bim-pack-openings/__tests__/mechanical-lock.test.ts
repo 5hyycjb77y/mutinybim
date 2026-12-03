@@ -5,7 +5,7 @@ import { catalogEntryOf, commandSchema, evaluateFormSchedule, executeCommand, wi
 import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { HARDWARE_SET_FORM, MECHANICAL_LOCKS, OCCUPANT_LOAD_KEY, RULE_IDS } from "../src";
 import { saveExitTable } from "./fixtures/exit-table";
-import { apply, door, emptyModel, level, openingsSet, refusal, saveSet, setValues, wall, withElement, type SetFields } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, refusal, saveSet, type SetFields, setValues, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const base = apply(set, emptyModel("openings-mechanical-lock"), [level]);
@@ -66,10 +66,12 @@ const onDoor = (m: ModelState) => runPackLint(m, set).filter((f) => f.rule.start
 const rules = (m: ModelState) => onDoor(m).map((f) => f.rule).sort();
 
 // toStrictEqual throughout: toEqual ignores an undefined array item, so an id that doesn't exist yet would pass.
-describe("egress_lock_operation", () => {
+// Batch 13 (P5 F1): case (a), a key, a tool or special knowledge, is egress_lock_key now, split from egress_lock_operation
+// (case b), and both findings name the set's record beside the door.
+describe("egress_lock_operation and egress_lock_key", () => {
   it("a lock that needs a key, a tool or special knowledge on the egress side (case a)", () => {
     const out = onDoor(exitDoor({ mechanicalLock: "key_tool_or_knowledge" }));
-    expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toStrictEqual([[R.egressLockOperation, "error", ["D-1"]]]);
+    expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toStrictEqual([[R.egressLockKey, "error", ["D-1", recordIdOf("openings.hardware_set", "HW-1")].sort()]]);
     expect(out[0]!.message).toBe("D-1: once locked, can't be exited without a key, a tool or special knowledge, with or without power (hardware set HW-1).");
   });
 
@@ -108,7 +110,7 @@ describe("egress_lock_operation", () => {
     expect(longId).toHaveLength(40);
     const named = apply(set, exitDoor(), [saveSet(longId, { mechanicalLock: "key_tool_or_knowledge" }), setValues(["D-1"], { "openings.hardware_set": longId })]);
     const m = withElement(named, { ...named.elements["D-1"]!, mark: "Door 12-034A" } as BimElement);
-    const msg = onDoor(m).find((f) => f.rule === R.egressLockOperation)!.message;
+    const msg = onDoor(m).find((f) => f.rule === R.egressLockKey)!.message;
     expect(msg.length).toBeLessThanOrEqual(160);
     expect(msg).toMatch(/^Door 12-034A: once locked, can't be exited without a key, a tool or special knowledge, with or without power /);
   });
@@ -126,6 +128,6 @@ describe("egress_lock_operation", () => {
       }),
     );
     expect(block.status).toBe("ok");
-    expect(block.new.map((f) => f.rule)).toStrictEqual([R.egressLockOperation]);
+    expect(block.new.map((f) => f.rule)).toStrictEqual([R.egressLockKey]);
   });
 });

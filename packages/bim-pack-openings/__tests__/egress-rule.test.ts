@@ -5,7 +5,7 @@ import { commandSchema, executeCommand, withUpgradePolicy, type BimElement, type
 import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { LOCK_STATES, OCCUPANT_LOAD_KEY, RULE_IDS, blockedStates } from "../src";
 import { saveExitTable } from "./fixtures/exit-table";
-import { apply, door, emptyModel, level, openingsSet, saveSet, setValues, wall, withElement } from "./helpers/model";
+import { apply, door, emptyModel, level, openingsSet, recordIdOf, saveSet, setValues, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const R = RULE_IDS;
@@ -56,7 +56,8 @@ describe("the lock's states", () => {
 describe("egress_blocked", () => {
   it("a fail-secure lock that holds the egress side blocks egress while secured and when power is lost", () => {
     const out = onDoor(exitDoor({ lock: "fail_secure", side: "held_when_locked" }));
-    expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toEqual([[R.egressBlocked, "error", ["D-1"]]]);
+    // Batch 13: the finding names the set's record beside the door (P5 F1).
+    expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toEqual([[R.egressBlocked, "error", ["D-1", recordIdOf("openings.hardware_set", "HW-1")].sort()]]);
     expect(out[0]!.message).toBe("D-1: can't be exited in one motion while secured or unpowered, in the modelled states; set HW-1's fail-secure electrified lock holds the egress side.");
   });
 
