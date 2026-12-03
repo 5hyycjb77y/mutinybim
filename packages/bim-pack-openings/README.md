@@ -27,7 +27,9 @@ A model pins an add-on by id and version, so each version must name one build. T
 
 Every build up to the batch 10 commit `27b3b136` called itself 0.1.0; pin those by commit. 0.2.0 is the first
 version under this rule. 0.2.1 changes only messages and display rounding, and adds a read-side guard that the
-save check already covers.
+save check already covers. 0.3.0 (batch 12) adds the door field Designated exit (Openings), the hardware-set field
+`egressRestraints` and the rule `openings.egress_single_motion`. No existing rule's `version` moves: on a model that
+leaves the new fields blank, every existing rule decides exactly as before, so no accepted finding changes meaning.
 
 ## Basis and review
 

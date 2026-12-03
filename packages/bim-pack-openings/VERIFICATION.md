@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 11)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 12)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,8 +6,8 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (36 suites, 488 tests pass and 1 is skipped), with the private clean-room term list
-  enabled. The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
+- **ran**: jest on this package (38 suites, 534 tests pass and 1 is skipped), with the private clean-room term list
+  enabled (batch 12; batch 11 was 36 suites and 488). The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
   below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
@@ -19,10 +19,10 @@ a fanless laptop, with one heavy job at a time.
   ratchet, image packages, pack isolation, the civil pack, the core tool budget, and no add-on cycle in lint.
 - **ran**: `npm run -s docs:check` (exit 0).
 - **ran**: footprint. Against `43d4e911`, the branch changes only `packages/bim-pack-openings/**` and the two
-  workspace entries in `package-lock.json` (batch 11 changes only the package entry's version, to 0.2.1). No file
+  workspace entries in `package-lock.json` (batches 11 and 12 change only the package entry's version, now 0.3.0). No file
   under bim-kernel, bim-lint or bim-first-party changes.
 - **ran**: the miswire demo, `node node_modules/tsx/dist/cli.mjs packages/bim-pack-openings/examples/run-demo.ts`.
-  It ends "14 of 14 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
+  It ends "15 of 15 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
   mistakes in jest.
 
 ### The review (ran)
@@ -237,6 +237,24 @@ push `fcd28302`. All 10 are now plain passing tests.
 | Objection: absent, unknown and unsupported leaf information are treated differently (Sol, batch 9) | **By design.** An absent `closingLeaves` is a readable legacy record and makes no per-leaf claim. An unknown stored value makes the set unreadable (`hardware_set_missing`). An operation that doesn't say how the door moves gives "not checked". Whether an absent field should be flagged on a rated pair is README trade question 3, still open. | read |
 | Objection: a malformed deduction or a conflicting duplicate stops both exit checks (Sol, batch 8), and 0.3 and 0.1 + 0.2 disagree (Astra, batch 8) | **Kept.** One damaged or ambiguous table stops both checks, as the README says, even where the swing could have been compared. Rows for one count must agree exactly. That never picks a row silently, and a tolerance would bring back the order dependence fixed above. | design |
 | Run note: a new reason on an open id gives empty new and resolved lists (Astra, batch 9) | **Host behaviour.** The edit API compares ids (bim-lint `block.ts`). Listed under known gaps; not an engine ask. | read |
+
+### Batch 12: exit designation and the passive single-motion rule (`__tests__/exit-designation.test.ts`, `__tests__/egress-single-motion.test.ts`, ran)
+
+Both tickets were written red first: 9 of 14 designation tests and 18 of 27 single-motion tests failed before the
+change (logs `b12a-red.log`, `b12b-red.log`). The tests that passed while red pin today's behaviour, such as a blank
+designation, or are refusals that a bad case met for another reason before the field existed. After the change, a
+direct parse of each bad restraint list confirmed it is refused for its own reason.
+
+| Ticket | What changed | Proof |
+| --- | --- | --- |
+| 12a | Door field Designated exit (Openings), `openings.egress_door`, a boolean pack parameter. Yes makes an exit door, No makes it not one, and blank keeps OP-7's marker (a supplied occupant load). The exit and egress rules read it. An unreadable designation keeps the lock rules running and stops the width and swing checks, as an unreadable load does. `exit_not_checked` explains a designation that doesn't read, Yes with no load, and No with a load. The door hardware schedule has an EXIT column (template revision 2). | The field reaches the Inspector's registry with its `set_element_values` writer. The schedule column evaluates (the engine stores a boolean as 1). Yes, No, blank, unreadable and empty cases run, with and without a load. A 40-character mark stays inside the cap. Per edit, setting and clearing the designation raises and resolves the findings. |
+| 12b | Hardware-set field `egressRestraints`: up to four restraints, each a label (24 characters, once each) released `with_latch` or `separate`; `with_latch` needs latching. New rule `openings.egress_single_motion` (error, version 1): an exit door whose latch plus separately released restraints take more than one operation. It defers to `egress_lock_operation` when the set already says several operations or a key. Its finding names the door and the set's record. The hardware-set form shows EGRESS RESTRAINTS, before the lock columns. | Two and three operations, no latch, and the clean cases. Exit doors only (designated Yes even with no load, or blank with a load). The deferral, an electrified set, and the cap. Gate doors D-C11 (clean) and D-F15 (miswired, with its fix), a named mutation, and pinned N/A cells (D-C1 to D-C6 aren't exit doors; D-C11 is unrated). The 15th demo mistake. |
+| 12b, acceptances | The finding id is the rule plus the sorted door and set-record ids. | Switching the door to another failing set gives a new id: per edit, the old id resolves and the new one is new. Renaming the set gives a new id. Editing the set down to one operation resolves it. **Pinned residual:** an edit inside the same set that still needs more than one operation keeps the id and changes only the message. The host keys acceptances by finding id and rule version, with no content fingerprint. **Pinned contrast:** the older lock rules name the door alone, so a switch to another failing set keeps their id. |
+| Version | 0.3.0 (a field and a rule added), in the manifest, `package.json` and the lockfile entry. No existing rule's `version` moves: with the new fields blank, every existing rule decides as before. | `pack.test.ts` version agreement. |
+
+Reviewer tests touched: `astra-batches-7-9.test.ts` addresses MECHANICAL LOCK by column index, now 11; a merge note
+says why. No other reviewer test changed. Any position for the new form column moves some reviewer test's index,
+and this placement moves only one.
 
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
