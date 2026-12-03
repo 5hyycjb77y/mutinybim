@@ -1,7 +1,7 @@
 import { elementsOfKind, float32Ulp, isPartModel3, paramValue, resolveDim, turningBoxBounds, partBodyPieces, partGeometryReady, partSweep, partConnectorUsesParam, type BimElement, type ParamValue, type PartInstance, type PartTypeDefinition, type SweepState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, hullConvex, measureMotionPair, measurePair, p3, sharedCentre, unionAabb, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
-import { hasPlacedIntakes, levelElevation, partIntakeGeometry, partPointsInModel } from "../../shapes";
+import { hasPlacedIntakes, levelElevation, partIntakePieces, partPointsInModel } from "../../shapes";
 import { UniformGrid } from "../../spatial/grid";
 import type { FindingMotion, MotionInterval } from "../../types";
 import { clip, feet, fineInches, inches } from "../format";
@@ -498,9 +498,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
   });
   const type = elements[part.typeId];
   if (!movingConnector && type?.kind === "part_type" && hasPlacedIntakes(def, part)) {
-    // The shape index shares these cached pieces. Keep the cache immutable as
-    // the motion ground also carries the sweep's stationary ground geometry.
-    const pieces = [...partIntakeGeometry(type, part, levelElevation(elements, part.levelId) + part.offsetMm).pieces()];
+    const pieces = partIntakePieces(type, part, levelElevation(elements, part.levelId) + part.offsetMm);
     if (pieces.length) {
       const i = restBodies.findIndex((rb) => rb.id === "ground" && rb.stationary);
       const ground = restBodies[i] ?? { id: "ground", name: "Ground", stationary: true,

@@ -13,7 +13,7 @@ import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePol
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintDeadline, LintEngine, lintEdit, measurePair, type Finding, type RuleDef } from "../src";
 import { p3 } from "../src/geometry/convex";
-import { elementShape, partIntakeGeometry } from "../src/shapes";
+import { elementShape } from "../src/shapes";
 import { config, engineFor, FT, IN, Model, ROOF_ELEVATION, SUPPLY } from "./fixtures";
 
 let provider: MeshCache;
@@ -41,7 +41,7 @@ function check(model: ModelState, ruleset: "coordination" | "default" | "issue" 
 const of = (findings: readonly Finding[], rule: string): Finding[] => findings.filter((f) => f.rule === rule);
 
 describe("part-motion-clash", () => {
-  it("shares intake geometry for the same placed records and invalidates on record or elevation changes", () => {
+  it("uses the indexed intake pieces without transforming the hood again during narrow phase", () => {
     const def: PartTypeDefinition = {
       ...exampleFoldingLeaves(),
       connectors: [{
@@ -54,17 +54,16 @@ describe("part-motion-clash", () => {
     const part = model.head.elements["leaves-1"];
     const type = model.head.elements["folding-leaves"];
     if (part?.kind !== "part" || type?.kind !== "part_type") throw new Error("missing placed part/type");
-    const z = model.head.elements["lvl-1"]?.kind === "level" ? model.head.elements["lvl-1"].elevationMm + part.offsetMm : part.offsetMm;
-    const shared = partIntakeGeometry(type, part, z);
-    expect(partIntakeGeometry(type, part, z)).toBe(shared);
-    expect(shared.box).toBeTruthy();
-    const sharedPieces = shared.pieces();
-    expect(shared.pieces()).toBe(sharedPieces);
-    const shape = elementShape(model.head.elements, part, () => null);
-    expect(shape?.pieces()).toContain(sharedPieces[0]);
-    expect(partIntakeGeometry(type, { ...part, offsetMm: part.offsetMm + 1 }, z)).not.toBe(shared);
-    expect(partIntakeGeometry(type, part, z + 1)).not.toBe(shared);
-    expect(partIntakeGeometry({ ...type }, part, z)).not.toBe(shared);
+    // Leave just the hood, so every world transform belongs to the intake.
+    const hoodOnly = { ...type, definition: { ...type.definition, model: undefined, geometry: [] } };
+    let rotations = 0;
+    const placed = { ...part, get rotationDeg() { rotations++; return part.rotationDeg; } };
+    const shape = elementShape({ ...model.head.elements, [type.id]: hoodOnly }, placed, () => 0);
+    if (!shape) throw new Error("missing hood shape");
+    const indexed = rotations;
+    expect(indexed).toBeGreaterThan(0);
+    expect(shape.pieces().length).toBeGreaterThan(0);
+    expect(rotations).toBe(indexed);
   });
 
   it.each([undefined, "on_side"] as const)("includes a stationary hood in mounted ground and self clashes (%s)", (mount) => {

@@ -186,47 +186,9 @@ export function hasPlacedIntakes(def: PartTypeElement["definition"], part: PartI
   return def.connectors.some((c) => c.intake !== undefined || part.intakes?.[c.id] !== undefined);
 }
 
-export interface PlacedIntakeGeometry {
-  readonly box: Aabb | null;
-  /** Built only when a narrow-phase caller needs the actual convex geometry. */
-  pieces(): readonly Convex[];
-}
-
-// Keep only the current record for a live part. Model edits replace either
-// object; elevation is checked too because a level can move independently.
-const intakeGeometryCache = new WeakMap<PartInstance, { readonly type: PartTypeElement; readonly z: number; readonly geometry: PlacedIntakeGeometry }>();
-
 /** Placed intake primitives already include the mount. Only the world placement remains. */
-export function partIntakeGeometry(type: PartTypeElement, part: PartInstance, z: number): PlacedIntakeGeometry {
-  const cached = intakeGeometryCache.get(part);
-  if (cached?.type === type && cached.z === z) return cached.geometry;
-  const prims = placedIntakePrimitives(type, part);
-  const world = (x: number, y: number) => partToWorld(part, { x, y });
-  const corners: P3[] = [];
-  let needsFallbackBounds = false;
-  for (const prim of prims) {
-    if (prim.kind !== "box") {
-      needsFallbackBounds = true;
-      continue;
-    }
-    const [cx, cy, cz] = prim.center;
-    const [sx, sy, sz] = prim.size;
-    if (!(sx > 0 && sy > 0 && sz > 0)) continue;
-    for (const [x, y] of [[cx - sx / 2, cy - sy / 2], [cx + sx / 2, cy - sy / 2], [cx + sx / 2, cy + sy / 2], [cx - sx / 2, cy + sy / 2]] as const) {
-      const w = world(x, y);
-      corners.push(p3(w.x, w.y, z + cz - sz / 2), p3(w.x, w.y, z + cz + sz / 2));
-    }
-  }
-  // Intake generators currently produce boxes. If a future supported shape
-  // appears, retain its exact placed bounds until a corner path is added.
-  let built: readonly Convex[] | null = needsFallbackBounds ? partPieces(part, prims, z) : null;
-  const boundsPoints = built ? built.flatMap((piece) => piece.points) : corners;
-  const geometry: PlacedIntakeGeometry = {
-    box: boundsPoints.length ? aabbOfPoints(boundsPoints) : null,
-    pieces: () => (built ??= partPieces(part, prims, z)),
-  };
-  intakeGeometryCache.set(part, { type, z, geometry });
-  return geometry;
+export function partIntakePieces(type: PartTypeElement, part: PartInstance, z: number): Convex[] {
+  return partPieces(part, placedIntakePrimitives(type, part), z);
 }
 
 /** A modeled part's solid as placed convex pieces, plus its hoods, louvers and screens. Throws when the part doesn't resolve (callers report it). */
@@ -400,9 +362,9 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const resolved = partPrimitives(type, el, modeled ? "medium" : undefined);
       if ("error" in resolved) return null;
       const prims = mountedGeometry(resolved.prims, el.mount);
-      const intakeGeometry = hasPlacedIntakes(type.definition, el) ? partIntakeGeometry(type, el, z) : null;
+      const intakes = hasPlacedIntakes(type.definition, el) ? partIntakePieces(type, el, z) : [];
       const partBox = primsBox(el, prims, z);
-      const intakeBox = intakeGeometry?.box ?? null;
+      const intakeBox = intakes.length ? aabbOfPoints(intakes.flatMap((piece) => piece.points)) : null;
       const box = partBox && intakeBox ? unionAabb(partBox, intakeBox) : partBox ?? intakeBox;
       const category = type.definition.category;
       const role: BodyRole = category === "mechanical_equipment" || category === "electrical_equipment" || category === "plumbing_fixture" ? "equipment" : "mep";
@@ -414,8 +376,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const omitted = unavailableFineJoin(type, el, z, role, box);
       if (omitted) return omitted;
       if (!box) return null;
-      if (modeled) return { role, box, pieces: () => modeledPartPieces(type, el, z, intakeGeometry?.pieces() ?? []) };
-      return { role, box, pieces: () => [...partPieces(el, resolved.prims, z, el.mount), ...(intakeGeometry?.pieces() ?? [])] };
+      if (modeled) return { role, box, pieces: () => modeledPartPieces(type, el, z, intakes) };
+      return { role, box, pieces: () => [...partPieces(el, resolved.prims, z, el.mount), ...intakes] };
     }
     case "duct_segment": {
       const named = levelElevationByName(el.partition?.level ?? "");
