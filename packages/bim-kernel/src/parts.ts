@@ -12,7 +12,7 @@ import { sizeNameCollision } from "./part-model/types-table";
 import { anyPartModelSchema, isPartModel3, isSolidProgramModel } from "./part-model/schema-3";
 import { importedBodyGeometryKey } from "./part-model/bodies";
 import { encloseSweptMeshes, escapingRestBounds, foot, largestTurnDeg, MAX_TURN_PER_STEP_DEG, sweepStates, sweptBounds, type RestBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./part-model/motion";
-import { bodiesMeshKey, partMeshProvider, partMeshProviderGeneration } from "./part-model/mesh-provider";
+import { bodiesMeshKey, isDetailBlind, partMeshProvider, partMeshProviderGeneration } from "./part-model/mesh-provider";
 import { dimAffine } from "./part-model/affine";
 import { float32Ulp } from "./part-model/resolve-common";
 import type { PartModel3 } from "./part-model/schema-3";
@@ -944,7 +944,7 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
     }
   }
   // A model with no detail-level features and no imported bodies poses the same at every detail level: one run serves all.
-  const detailBlind = !model.features.some((f) => f.kind === "imported" || ("visibility" in f && f.visibility !== undefined));
+  const detailBlind = isDetailBlind(model);
   // Keep only results for the effective geometry, including a fine mesh used as a fallback.
   const loaded = model.features.flatMap((f) => {
     if (f.kind !== "imported") return [];
