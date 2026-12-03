@@ -11,6 +11,9 @@ import { apply, door, emptyModel, level, saveSet, setValues, wall, type SetField
 import { saveExitTable } from "./exit-table";
 import { saveTable } from "./rating-table";
 
+/** A gate door's set: every slice-1 field written out; the OP-6 electrified-lock fields only where a door has one. */
+export type GateSet = Required<Omit<SetFields, "name" | "electrifiedLock" | "egressSide">> & Pick<SetFields, "electrifiedLock" | "egressSide">;
+
 export interface GateDoor {
   readonly id: string;
   readonly wallHours: number | null;
@@ -18,7 +21,7 @@ export interface GateDoor {
   readonly operation: string;
   readonly handing: string | null;
   readonly pair: boolean;
-  readonly set: Required<Omit<SetFields, "name">> | null;
+  readonly set: GateSet | null;
   /** OP-7: the occupant load the door serves and its egress direction (exit doors only). */
   readonly exit?: { readonly load: number; readonly egress: string | null; readonly widthMm?: number };
   /** The one rule a miswired door raises; null for a clean door. */

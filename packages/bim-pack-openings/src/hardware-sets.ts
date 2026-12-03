@@ -12,6 +12,10 @@ export const LATCHING = ["none", "positive_latch", "panic_hardware", "fire_exit_
 export const HOLD_OPEN = ["none", "mechanical", "electromagnetic_released"] as const;
 export const PAIR_HARDWARE = ["none", "flush_bolts", "coordinator", "vertical_rod_pair"] as const;
 export const HANDED = ["non_handed", "LH", "RH", "LHR", "RHR"] as const;
+/** OP-6: whether the set's lock is electrified, and if so what it does when it loses power. */
+export const ELECTRIFIED_LOCKS = ["none", "fail_safe", "fail_secure"] as const;
+/** OP-6: what an electrified lock does on the side people leave from. */
+export const EGRESS_SIDES = ["free", "held_when_locked"] as const;
 
 export const HARDWARE_SET_SCHEMA = z
   .object({
@@ -25,8 +29,16 @@ export const HARDWARE_SET_SCHEMA = z
     holdOpen: z.enum(HOLD_OPEN),
     pairHardware: z.enum(PAIR_HARDWARE),
     handed: z.enum(HANDED),
+    // OP-6: optional, so sets saved before OP-6 still read (absent means not electrified).
+    electrifiedLock: z.enum(ELECTRIFIED_LOCKS).optional(),
+    egressSide: z.enum(EGRESS_SIDES).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((s, ctx) => {
+    const electrified = s.electrifiedLock !== undefined && s.electrifiedLock !== "none";
+    if (electrified && s.egressSide === undefined) ctx.addIssue({ code: "custom", path: ["egressSide"], message: "an electrified lock needs egressSide (free or held_when_locked)" });
+    if (!electrified && s.egressSide !== undefined) ctx.addIssue({ code: "custom", path: ["egressSide"], message: "egressSide describes an electrified lock; set electrifiedLock to fail_safe or fail_secure, or leave egressSide out" });
+  });
 
 export type HardwareSetEntry = z.infer<typeof HARDWARE_SET_SCHEMA>;
 

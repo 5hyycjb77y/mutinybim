@@ -39,7 +39,10 @@ export const DOOR_SCHEDULE: LibraryRow & { readonly item: { readonly id: string;
   },
 };
 
-const FIELDS = ["id", "name", "closingDevice", "latching", "holdOpen", "pairHardware", "handed"] as const;
+const FIELDS = ["id", "name", "closingDevice", "latching", "holdOpen", "pairHardware", "handed", "electrifiedLock", "egressSide"] as const;
+
+/** OP-6: a set saved without these fields isn't electrified, and the form says so. */
+const ABSENT: Readonly<Partial<Record<(typeof FIELDS)[number], string>>> = { electrifiedLock: "none" };
 
 export const HARDWARE_SET_TEMPLATE: FormTemplate = {
   name: "Hardware sets",
@@ -55,6 +58,8 @@ export const HARDWARE_SET_TEMPLATE: FormTemplate = {
       { heading: "HOLD-OPEN", value: "{holdOpen}" },
       { heading: "PAIR", value: "{pairHardware}" },
       { heading: "HANDED", value: "{handed}" },
+      { heading: "ELECTRIFIED", value: "{electrifiedLock}" },
+      { heading: "EGRESS SIDE", value: "{egressSide}" },
     ],
   },
   notes: [],
@@ -70,7 +75,7 @@ function cellText(v: unknown): string {
 function evaluateHardwareSets(model: Pick<ModelState, "elements">, def: FormScheduleDefinition) {
   const rows = catalogRecords(model, HARDWARE_SET_TYPE).map((r) => {
     const entry = r.entry as unknown as Readonly<Record<string, unknown>>;
-    const map = new Map<string, string>(FIELDS.map((f) => [f, cellText(entry[f])]));
+    const map = new Map<string, string>(FIELDS.map((f) => [f, entry[f] === undefined ? (ABSENT[f] ?? "") : cellText(entry[f])]));
     return { ids: [r.id as string], value: (path: string) => map.get(path) ?? "" };
   });
   return formScheduleSupport.listForm(model, def, rows);
