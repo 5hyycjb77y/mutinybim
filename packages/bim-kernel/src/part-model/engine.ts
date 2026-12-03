@@ -1,8 +1,7 @@
 import { IDENTITY_MAT4, meshBounds, type ConvexPieces, type Mat4Tuple, type SolidProgram, type TriangleMesh } from "@permitzip/bim-geometry";
-import { canonicalJson } from "../canonical";
 import { modelShapeParams, paramValue, resolveDim, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
-import { bodiesMeshKey, modelMeshKey, partMeshProvider as provider, registerPartMeshProvider, type PartMeshProvider } from "./mesh-provider";
+import { bodiesMeshKey, partMeshProvider as provider, registerPartMeshProvider, type PartMeshProvider } from "./mesh-provider";
 import { resolvePartModel, type ResolvedBody } from "./resolve";
 import { apply } from "./resolve-2";
 import type { DetailLevel } from "./schema";
@@ -46,7 +45,7 @@ export function partMeshKey(def: PartTypeDefinition, values: Readonly<Record<str
     if (p.kind === "text" || p.kind === "choice" || p.kind === "material") continue;
     resolved[p.name] = paramValue(def, values, p.name) ?? null;
   }
-  return `${detail}|${modelMeshKey(model, detail)}|${canonicalJson(resolved)}`;
+  return bodiesMeshKey(model, detail, resolved);
 }
 
 /** The modeled part's triangles in its local frame (millimetres). */

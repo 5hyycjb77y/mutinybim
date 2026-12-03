@@ -21,6 +21,8 @@ import {
   landImportChunk,
   paramValue,
   planCommit,
+  partBodyMeshes,
+  partBodyPieces,
   partBodyPoses,
   partClearances,
   partPositionSchema,
@@ -369,6 +371,56 @@ async function withPartMeshes(check: () => void): Promise<void> {
     setPartMeshProvider(null);
   }
 }
+
+describe("detail-blind part mesh caching", () => {
+  it("reuses fine body meshes and convex pieces at medium detail", async () => {
+    const cache = new MeshCache(await nodeManifoldEngine());
+    setPartMeshProvider(cache);
+    try {
+      const def = leaves();
+      expect(partMesh(def, {}, "fine").triangleCount).toBeGreaterThan(0);
+      const evaluations = cache.evaluations;
+      expect(evaluations).toBeGreaterThan(0);
+
+      partBodyMeshes(def, {}, "medium");
+      const swept = partSweep(def, {}, { ...oneStep, steps: 4 }, "medium");
+      if ("refusedAt" in swept) throw new Error(swept.why);
+      expect(cache.evaluations).toBe(evaluations);
+
+      partBodyPieces(def, {}, "fine");
+      const pieceEvaluations = cache.pieceEvaluations;
+      expect(pieceEvaluations).toBeGreaterThan(0);
+      partBodyPieces(def, {}, "medium");
+      expect(cache.pieceEvaluations).toBe(pieceEvaluations);
+    } finally {
+      setPartMeshProvider(null);
+    }
+  });
+
+  it("keeps separate detail keys when a feature has a visibility override", async () => {
+    const cache = new MeshCache(await nodeManifoldEngine());
+    setPartMeshProvider(cache);
+    try {
+      const base = leaves();
+      const model = base.model;
+      if (!model || !isPartModel3(model)) throw new Error("schema 3");
+      const fineOnlyModel: PartModel3 = {
+        ...model,
+        features: model.features.map((feature) => feature.id === "second_leaf"
+          ? { ...feature, visibility: ["fine" as const] }
+          : feature),
+      };
+      const def: PartTypeDefinition = { ...base, model: fineOnlyModel };
+      const fine = partMesh(def, {}, "fine");
+      const fineEvaluations = cache.evaluations;
+      const medium = partMesh(def, {}, "medium");
+      expect(cache.evaluations).toBeGreaterThan(fineEvaluations);
+      expect(medium.triangleCount).toBeLessThan(fine.triangleCount);
+    } finally {
+      setPartMeshProvider(null);
+    }
+  });
+});
 
 function slideLeaf(left: number, right: number, along: "x" | "y", value: Dim = { param: "fold_q" }, fixed = true) {
   const x = (u: Dim | undefined) => u === 0 ? left : right;
