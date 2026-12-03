@@ -4,6 +4,7 @@ import { commandSchema, executeCommand, withUpgradePolicy, type ModelState, type
 import { DEFAULT_LINT_CONFIG, LINT_BUDGET_MS, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { createFullBimModel, FULL_BIM_TIERS } from "@permitzip/bim-first-party/seed";
 import { readFileSync } from "node:fs";
+import { arch, platform } from "node:os";
 import { join } from "node:path";
 import { HARDWARE_SET_KEY } from "../src";
 import { buildGateModel, GATE_DOORS, setOf, wallOf } from "./fixtures/made-up-openings";
@@ -89,41 +90,57 @@ function timeEdits(lintSet: PackSet, edits: readonly Edit[]): { stats: Stats; st
 
 const fmt = (s: Stats) => `min ${s.min.toFixed(2)} / median ${s.median.toFixed(2)} / p95 ${s.p95.toFixed(2)} / max ${s.max.toFixed(2)} ms`;
 
-function repoBudget(): string {
+/** The repo's per-edit lint target (docs/perf/mutinybim-budgets.json, `lint.advance.50`). */
+function repoBudget(): { readonly p50: number; readonly p95: number } {
   const file = join(__dirname, "..", "..", "..", "docs", "perf", "mutinybim-budgets.json");
   const json = JSON.parse(readFileSync(file, "utf8")) as { metrics: Record<string, { p50: number; p95: number }> };
   const b = json.metrics["lint.advance.50"];
-  return b ? `lint.advance.50: p50 ${b.p50} ms, p95 ${b.p95} ms` : "lint.advance.50: not found";
+  if (!b) throw new Error("lint.advance.50 is missing from docs/perf/mutinybim-budgets.json");
+  return b;
 }
 
+const enforce = process.env.MUTINYBIM_PERF_BUDGETS !== "relative";
+const machine = `${platform()} ${arch()}, Node ${process.version}`;
+
+/**
+ * Review fix: the budgets are asserted, not only printed.
+ * - On a developer machine: the median and p95 meet the repo's per-edit target, and no edit reaches the hard stop.
+ * - With `MUTINYBIM_PERF_BUDGETS=relative` (CI's shared machines): the pack's own p95 cost, over the same edits
+ *   without it, stays under the hard stop.
+ */
 function report(label: string, edits: readonly Edit[]): Stats {
   const pack = timeEdits(set, edits);
   const baseline = timeEdits(PackSet.create([]), edits);
+  const target = repoBudget();
   expect(pack.statuses.every((s) => s === "ok")).toBe(true);
   // The timed edits really reach the openings rules: some raise or resolve an openings finding.
   expect(pack.openingsBlocks).toBeGreaterThan(0);
   expect(baseline.openingsBlocks).toBe(0);
   console.log(
     [
-      `lint per edit, ${label}: ${TIMED} timed edits after ${WARMUP} warm-ups, one warm engine (integrator Mac)`,
+      `lint per edit, ${label}: ${TIMED} timed edits after ${WARMUP} warm-ups, one warm engine (${machine})`,
       `  with openings:    ${fmt(pack.stats)}`,
       `  without openings: ${fmt(baseline.stats)}`,
       `  timed edits that raised or resolved an openings finding: ${pack.openingsBlocks} of ${TIMED}`,
       `  pack's own cost (median difference): ${(pack.stats.median - baseline.stats.median).toFixed(2)} ms`,
-      `  budgets: LINT_BUDGET_MS = ${LINT_BUDGET_MS} (per-edit hard stop); ${repoBudget()}`,
+      `  budgets: LINT_BUDGET_MS = ${LINT_BUDGET_MS} (per-edit hard stop); lint.advance.50: p50 ${target.p50} ms, p95 ${target.p95} ms (${enforce ? "asserted" : "relative mode: pack's own p95 cost under the hard stop"})`,
     ].join("\n"),
   );
+  if (enforce) {
+    expect([label, "median", pack.stats.median <= target.p50]).toEqual([label, "median", true]);
+    expect([label, "p95", pack.stats.p95 <= target.p95]).toEqual([label, "p95", true]);
+    expect([label, "max", pack.stats.max < LINT_BUDGET_MS]).toEqual([label, "max", true]);
+  } else {
+    expect([label, "pack p95 cost", pack.stats.p95 - baseline.stats.p95 < LINT_BUDGET_MS]).toEqual([label, "pack p95 cost", true]);
+  }
   return pack.stats;
 }
-
-const enforce = process.env.MUTINYBIM_PERF_BUDGETS !== "relative";
 
 describe("openings lint cost per edit", () => {
   it(`the gate facility (${GATE_DOORS.length} doors)`, () => {
     const model = buildGateModel(set, "openings-lint-budget-gate");
     const targets = GATE_DOORS.filter((d) => d.set && d.expect !== "openings.hardware_set_missing").map((d) => ({ door: d.id, wall: wallOf(d.id), set: setOf(d.id) }));
-    const s = report(`gate facility (${GATE_DOORS.length} doors)`, editsFor(model, targets));
-    if (enforce) expect(s.median).toBeLessThan(LINT_BUDGET_MS);
+    report(`gate facility (${GATE_DOORS.length} doors)`, editsFor(model, targets));
   });
 
   it("the XS full model with a set per door and rated host walls", () => {
@@ -140,7 +157,6 @@ describe("openings lint cost per edit", () => {
     });
     raws.push(setValues([...new Set(targets.map((t) => t.wall))], { "arch.fire_resistance": 1 }));
     const model = apply(set, seeded, raws);
-    const s = report(`XS full model (${Object.keys(model.elements).length} elements, ${doors.length} doors)`, editsFor(model, targets));
-    if (enforce) expect(s.median).toBeLessThan(LINT_BUDGET_MS);
+    report(`XS full model (${Object.keys(model.elements).length} elements, ${doors.length} doors)`, editsFor(model, targets));
   });
 });
