@@ -1,4 +1,4 @@
-import { lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
+import { lengthText, paperLengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
 import { pushTo } from "../collections";
 import { cleanPolygon, polygonBounds } from "../drawing/polygon-clip";
 import { z } from "zod";
@@ -80,6 +80,7 @@ import { referenceDisplaySchema } from "../reference-display";
 import { boxFollowingPlanCrop, view3dPropsProblem, view3dPropsShape, withDefault3d, withoutWorking } from "../view3d";
 import { executeView3dCommand, isView3dCommand, view3dCommandSchemas } from "./view3d";
 import { formScheduleSchema } from "../schedules/forms/types";
+import { sheetTableGraphicsSchema } from "../drawing/table-graphics";
 import { UNIT_CODES, type UnitCode } from "../registry/units";
 import { diagramDefinitionSchema } from "../diagrams/definition";
 import { SYSTEM_LINE_PATTERNS } from "../routing/system-graphics";
@@ -222,6 +223,7 @@ const scheduleSchema = z
     itemize: z.boolean().optional(),
     textSizeMm: z.number().min(1.5).max(6).optional(),
     emptyText: z.string().trim().max(60).optional(),
+    graphics: sheetTableGraphicsSchema.optional(),
   })
   .strict();
 
@@ -284,7 +286,7 @@ export const scheduleV2Schema = z
     grandTotals: z.boolean(),
     itemize: z.boolean(),
     presentation: z.discriminatedUnion("kind", [z.object({ kind: z.literal("list") }).strict(), z.object({ kind: z.literal("form"), template: z.string().trim().min(1).max(80), form: formScheduleSchema.optional() }).strict()]),
-    display: z.object({ profile: z.string().trim().min(1).max(80).optional(), textSizeMm: z.number().min(1.5).max(6), emptyText: z.string().trim().max(60) }).strict(),
+    display: z.object({ profile: z.string().trim().min(1).max(80).optional(), textSizeMm: z.number().min(1.5).max(6), emptyText: z.string().trim().max(60), graphics: sheetTableGraphicsSchema.optional() }).strict(),
     pins: z.array(z.object({ id: z.string().min(1).max(120), type: z.string().min(1).max(40).optional(), revision: z.number().int().min(1), contentHash: z.string().min(1).max(100), body: z.unknown() }).strict()).max(100).readonly().optional(),
   })
   .strict();
@@ -1239,9 +1241,11 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   const next: Viewport = { ...vp, scale, center, size };
   const paper = paperOf(sheet);
   if (!keepCenter && (center.x < 0 || center.y < 0 || center.x > paper.x || center.y > paper.y)) {
-    const at = (p: Vec2) => `(${Math.round(p.x)}, ${Math.round(p.y)})`;
+    const units = unitSystemOf(reader.model);
+    const modelMove = `(${lengthText(a.x - b.x, units)}, ${lengthText(a.y - b.y, units)})`;
+    const onPaper = (p: Vec2) => `(${paperLengthText(p.x, units)}, ${paperLengthText(p.y, units)})`;
     fail(
-      `The crop centre moves ${at({ x: a.x - b.x, y: a.y - b.y })} mm in the model, so the viewport on sheet ${sheet.number} would follow it from ${at(vp.center)} to ${at(center)} mm on paper, off the ${Math.round(paper.x)} x ${Math.round(paper.y)} mm sheet. Send keepViewportCenter: true to keep the viewport where it is, or check the crop's units (millimetres).`,
+      `The crop centre moves ${modelMove} in the model, so the viewport on sheet ${sheet.number} would follow it from ${onPaper(vp.center)} to ${onPaper(center)} on paper, off the ${paperSizeText(paper.x, paper.y, units)} sheet. Send keepViewportCenter: true to keep the viewport where it is, or check the crop's units (millimetres).`,
       [vp.id, view.id],
     );
   }
