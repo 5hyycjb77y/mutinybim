@@ -1,0 +1,326 @@
+{
+  "mode": "replay",
+  "gitHead": "e85b0f14fa23f75fa79054b81115824c0b366d7a",
+  "node": "v22.23.5",
+  "cases": [
+    {
+      "hostCount": 1,
+      "modelSha256": "a740fd978d7a61afec90a521c5dde3a3eccf44543c85151f3c741e334bf3a270",
+      "authoredDoors": [
+        {
+          "id": "door-1",
+          "host": "wall-1",
+          "openingType": "door",
+          "widthMm": 900,
+          "heightMm": 2100
+        }
+      ],
+      "analytical": {
+        "watertight": true,
+        "grossAreaM2": 6,
+        "netAreaM2": 4.11,
+        "missingDoorIds": [],
+        "faces": [
+          {
+            "host": "wall-1",
+            "xRangeMm": [
+              0,
+              2000
+            ],
+            "openings": [
+              {
+                "id": "door-1",
+                "areaM2": 1.89,
+                "withinHostBounds": true
+              }
+            ]
+          }
+        ]
+      },
+      "thermalExport": {
+        "target": "thermal.epjson",
+        "counts": {
+          "zones": 1,
+          "surfaces": 5,
+          "fenestrations": 1,
+          "shadings": 0,
+          "designDays": 2,
+          "constructions": 8
+        },
+        "sha256": "35f90fac8281e7ec782559eba750f97d06edff168e66345d0fc2c345bd18c5c9",
+        "warnings": [
+          "Site has no authored geographic location; using default Site:Location coordinates (39.7392, -104.9903).",
+          "Site has no authored designConditions; emitted default summer and winter SizingPeriod:DesignDay objects."
+        ],
+        "fenestrations": [
+          {
+            "name": "Zone_1_room_room:wall:0_door-1",
+            "type": "Door",
+            "surface": "Zone_1_room_room:wall:0"
+          }
+        ],
+        "validation": {
+          "ok": true,
+          "errors": [],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "hostCount": 2,
+      "modelSha256": "6dd7749b5a41d34d78434de51bf9d829c1de689d591254ab2a778fed32d33e08",
+      "authoredDoors": [
+        {
+          "id": "door-1",
+          "host": "wall-1",
+          "openingType": "door",
+          "widthMm": 900,
+          "heightMm": 2100
+        },
+        {
+          "id": "door-2",
+          "host": "wall-2",
+          "openingType": "door",
+          "widthMm": 900,
+          "heightMm": 2100
+        }
+      ],
+      "analytical": {
+        "watertight": true,
+        "grossAreaM2": 12,
+        "netAreaM2": 8.22,
+        "missingDoorIds": [],
+        "faces": [
+          {
+            "host": "wall-1",
+            "xRangeMm": [
+              0,
+              2000
+            ],
+            "openings": [
+              {
+                "id": "door-1",
+                "areaM2": 1.89,
+                "withinHostBounds": true
+              }
+            ]
+          },
+          {
+            "host": "wall-2",
+            "xRangeMm": [
+              2000,
+              4000
+            ],
+            "openings": [
+              {
+                "id": "door-2",
+                "areaM2": 1.89,
+                "withinHostBounds": true
+              }
+            ]
+          }
+        ]
+      },
+      "thermalExport": {
+        "target": "thermal.epjson",
+        "counts": {
+          "zones": 1,
+          "surfaces": 6,
+          "fenestrations": 2,
+          "shadings": 0,
+          "designDays": 2,
+          "constructions": 8
+        },
+        "sha256": "2880710797ede2186f86fc471cba354f7ff914496eb679c636c27ecd3475b167",
+        "warnings": [
+          "Site has no authored geographic location; using default Site:Location coordinates (39.7392, -104.9903).",
+          "Site has no authored designConditions; emitted default summer and winter SizingPeriod:DesignDay objects."
+        ],
+        "fenestrations": [
+          {
+            "name": "Zone_1_room_room:wall:0:1_door-2",
+            "type": "Door",
+            "surface": "Zone_1_room_room:wall:0:1"
+          },
+          {
+            "name": "Zone_1_room_room:wall:0_door-1",
+            "type": "Door",
+            "surface": "Zone_1_room_room:wall:0"
+          }
+        ],
+        "validation": {
+          "ok": true,
+          "errors": [],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "hostCount": 5,
+      "modelSha256": "fbec2f89896e0aeeac306bdabb853c909e1f0a85086e92a802606715ab10a712",
+      "authoredDoors": [
+        {
+          "id": "door-1",
+          "host": "wall-1",
+          "openingType": "door",
+          "widthMm": 900,
+          "heightMm": 2100
+        },
+        {
+          "id": "door-2",
+          "host": "wall-2",
+          "openingType": "door",
+          "widthMm": 900,
+          "heightMm": 2100
+        },
+        {
+          "id": "door-3",
+          "host": "wall-3",
+          "openingType": "door",
+          "widthMm": 900,
+          "heightMm": 2100
+        },
+        {
+          "id": "door-4",
+          "host": "wall-4",
+          "openingType": "door",
+          "widthMm": 900,
+          "heightMm": 2100
+        },
+        {
+          "id": "door-5",
+          "host": "wall-5",
+          "openingType": "door",
+          "widthMm": 900,
+          "heightMm": 2100
+        }
+      ],
+      "analytical": {
+        "watertight": true,
+        "grossAreaM2": 30,
+        "netAreaM2": 20.55,
+        "missingDoorIds": [],
+        "faces": [
+          {
+            "host": "wall-1",
+            "xRangeMm": [
+              0,
+              2000
+            ],
+            "openings": [
+              {
+                "id": "door-1",
+                "areaM2": 1.89,
+                "withinHostBounds": true
+              }
+            ]
+          },
+          {
+            "host": "wall-2",
+            "xRangeMm": [
+              2000,
+              4000
+            ],
+            "openings": [
+              {
+                "id": "door-2",
+                "areaM2": 1.89,
+                "withinHostBounds": true
+              }
+            ]
+          },
+          {
+            "host": "wall-3",
+            "xRangeMm": [
+              4000,
+              6000
+            ],
+            "openings": [
+              {
+                "id": "door-3",
+                "areaM2": 1.89,
+                "withinHostBounds": true
+              }
+            ]
+          },
+          {
+            "host": "wall-4",
+            "xRangeMm": [
+              6000,
+              8000
+            ],
+            "openings": [
+              {
+                "id": "door-4",
+                "areaM2": 1.89,
+                "withinHostBounds": true
+              }
+            ]
+          },
+          {
+            "host": "wall-5",
+            "xRangeMm": [
+              8000,
+              10000
+            ],
+            "openings": [
+              {
+                "id": "door-5",
+                "areaM2": 1.89,
+                "withinHostBounds": true
+              }
+            ]
+          }
+        ]
+      },
+      "thermalExport": {
+        "target": "thermal.epjson",
+        "counts": {
+          "zones": 1,
+          "surfaces": 9,
+          "fenestrations": 5,
+          "shadings": 0,
+          "designDays": 2,
+          "constructions": 8
+        },
+        "sha256": "c6bd125a5c2b9ab5a4fdfd777ac7264cafa0f32cb8c1486a89cd58608f915df5",
+        "warnings": [
+          "Site has no authored geographic location; using default Site:Location coordinates (39.7392, -104.9903).",
+          "Site has no authored designConditions; emitted default summer and winter SizingPeriod:DesignDay objects."
+        ],
+        "fenestrations": [
+          {
+            "name": "Zone_1_room_room:wall:0:1_door-2",
+            "type": "Door",
+            "surface": "Zone_1_room_room:wall:0:1"
+          },
+          {
+            "name": "Zone_1_room_room:wall:0:2_door-3",
+            "type": "Door",
+            "surface": "Zone_1_room_room:wall:0:2"
+          },
+          {
+            "name": "Zone_1_room_room:wall:0:3_door-4",
+            "type": "Door",
+            "surface": "Zone_1_room_room:wall:0:3"
+          },
+          {
+            "name": "Zone_1_room_room:wall:0:4_door-5",
+            "type": "Door",
+            "surface": "Zone_1_room_room:wall:0:4"
+          },
+          {
+            "name": "Zone_1_room_room:wall:0_door-1",
+            "type": "Door",
+            "surface": "Zone_1_room_room:wall:0"
+          }
+        ],
+        "validation": {
+          "ok": true,
+          "errors": [],
+          "warnings": []
+        }
+      }
+    }
+  ]
+}
