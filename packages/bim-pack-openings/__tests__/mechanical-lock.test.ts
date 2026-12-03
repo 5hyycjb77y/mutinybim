@@ -23,7 +23,7 @@ describe("the mechanical-lock field on a hardware set", () => {
   it("a set saved without it still reads, as having no such lock", () => {
     // Batch 11 (Dot's b7-9 objection): a failed lookup also gives undefined, so pin the record before the field.
     const e = stored(apply(set, base, [saveSet("HW-1")]), "HW-1");
-    expect([e?.id, e !== undefined && Object.hasOwn(e, "mechanicalLock")]).toStrictEqual(["HW-1", false]);
+    expect([e?.id, e != null && Object.hasOwn(e, "mechanicalLock")]).toStrictEqual(["HW-1", false]);
   });
 
   it("sits beside an electrified lock without changing it", () => {
