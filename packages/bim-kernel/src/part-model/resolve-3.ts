@@ -1,6 +1,7 @@
-import { IDENTITY_MAT4 as IDENTITY, type Mat4Tuple, type SolidStep, type Vec3Tuple } from "@permitzip/bim-geometry";
+import type { Mat4Tuple, SolidStep, Vec3Tuple } from "@permitzip/bim-geometry";
 import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import type { Dim } from "../part-dim";
+import { IDENTITY_MAT4 as IDENTITY } from "./mat4";
 import { AXIS, apply, boxCorners, modelDims2, mul, resolveSolidFeatures, rotation, solidModelIssues, translation, type Bounds } from "./resolve-2";
 import { boundsOf, safeNum, vecCross as cross, vecLen as len, vecSub as sub, type ModelIssue, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import { fixedTrackFoldAngle, solveTurnToLine, solveTwoLinks, type SolveRefusal } from "./closure-solve";

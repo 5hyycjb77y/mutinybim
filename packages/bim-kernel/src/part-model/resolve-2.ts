@@ -1,6 +1,7 @@
-import { applyMat4 as apply, mulMat4 as mul, type Frame, type LoftSection, type Loop, type Mat4Tuple, type SolidStep, type Vec3Tuple } from "@permitzip/bim-geometry";
+import type { Frame, LoftSection, Loop, Mat4Tuple, SolidStep, Vec3Tuple } from "@permitzip/bim-geometry";
 import type { Dim } from "../part-dim";
 import { effectiveImportedBody } from "./bodies";
+import { applyMat4 as apply, mulMat4 as mul } from "./mat4";
 import { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, float32Ulp, inFrame, resolveSketchSet, safeNum, vecAdd as add, vecCross as cross, vecDot as dot, vecLen as len, vecScale as scale, vecSub as sub, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import type { DetailLevel, PlaneAxis } from "./schema";
 import type { PartFeature2, PartModel2, PartProfile } from "./schema-2";

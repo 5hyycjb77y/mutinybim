@@ -1,6 +1,7 @@
-import { IDENTITY_MAT4, meshBounds, type ConvexPieces, type Mat4Tuple, type SolidProgram, type TriangleMesh } from "@permitzip/bim-geometry";
+import type { ConvexPieces, Mat4Tuple, SolidProgram, TriangleMesh } from "@permitzip/bim-geometry";
 import { modelShapeParams, paramValue, resolveDim, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
+import { IDENTITY_MAT4, meshBounds } from "./mat4";
 import { bodiesMeshKey, partMeshProvider as provider, registerPartMeshProvider, type PartMeshProvider } from "./mesh-provider";
 import { resolvePartModel, type ResolvedBody } from "./resolve";
 import { apply } from "./resolve-2";
