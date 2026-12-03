@@ -8,7 +8,7 @@ import { doorName, doorOf, resolveSet } from "../door-facts";
 import { blockedStates, whenBlocked } from "../egress";
 import { occupantLoad } from "../exit";
 import { PACK_ID, RULE_IDS } from "../ids";
-import { clip } from "../text";
+import { clip, quoted } from "../text";
 
 const egressBlocked: RuleDef = {
   id: RULE_IDS.egressBlocked,
@@ -33,7 +33,8 @@ const egressBlocked: RuleDef = {
       severity: "error",
       elementIds: [door.id],
       at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
-      message: clip(`${doorName(ctx, door)}: hardware set ${set.id}'s ${lock} electrified lock holds the egress side, so people can't get out in one motion ${whenBlocked(blocked)}.`),
+      // The outcome comes first, so a long mark or set id can only cut the explanation.
+      message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${whenBlocked(blocked)}; set ${quoted(set.id, 24)} has a ${lock} electrified lock holding the egress side.`),
     });
   },
 };

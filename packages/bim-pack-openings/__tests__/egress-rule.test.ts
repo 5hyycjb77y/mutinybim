@@ -57,13 +57,13 @@ describe("egress_blocked", () => {
   it("a fail-secure lock that holds the egress side blocks egress while secured and when power is lost", () => {
     const out = onDoor(exitDoor({ lock: "fail_secure", side: "held_when_locked" }));
     expect(out.map((f) => [f.rule, f.severity, f.elementIds])).toEqual([[R.egressBlocked, "error", ["D-1"]]]);
-    expect(out[0]!.message).toBe("D-1: hardware set HW-1's fail-secure electrified lock holds the egress side, so people can't get out in one motion while it's secured or whenever power is lost.");
+    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while secured or unpowered; set HW-1 has a fail-secure electrified lock holding the egress side.");
   });
 
   it("a fail-safe lock that holds the egress side blocks egress while powered and secured", () => {
     const out = onDoor(exitDoor({ lock: "fail_safe", side: "held_when_locked" }));
     expect(out.map((f) => f.rule)).toEqual([R.egressBlocked]);
-    expect(out[0]!.message).toBe("D-1: hardware set HW-1's fail-safe electrified lock holds the egress side, so people can't get out in one motion while it's powered and secured.");
+    expect(out[0]!.message).toBe("D-1: can't be exited in one motion while powered and secured; set HW-1 has a fail-safe electrified lock holding the egress side.");
   });
 
   it.each([
@@ -73,6 +73,19 @@ describe("egress_blocked", () => {
     [undefined, undefined],
   ])("a %s lock whose egress side is %s passes", (lock, side) => {
     expect(rules(exitDoor({ lock, side }))).toEqual([]);
+  });
+
+  it("a long door mark and set id still leave the blocking states in the message (found by the demo)", () => {
+    const longId = "Synthetic electrified set for a test 001";
+    expect(longId).toHaveLength(40); // the longest id a set can have
+    const named = apply(set, exitDoor({ lock: "fail_secure", side: "held_when_locked" }), [
+      saveSet(longId, { electrifiedLock: "fail_secure", egressSide: "held_when_locked" }),
+      setValues(["D-1"], { "openings.hardware_set": longId }),
+    ]);
+    const m = withElement(named, { ...named.elements["D-1"]!, mark: "Door 12-034A" } as BimElement);
+    const msg = onDoor(m).find((f) => f.rule === R.egressBlocked)!.message;
+    expect(msg.length).toBeLessThanOrEqual(160);
+    expect(msg).toMatch(/^Door 12-034A: can't be exited in one motion while secured or unpowered; /);
   });
 
   it("a door that isn't an exit door (no occupant load) isn't checked", () => {

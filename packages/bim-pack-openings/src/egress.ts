@@ -37,5 +37,5 @@ export function blockedStates(entry: LockFields): readonly LockState[] {
 
 /** When egress is blocked, in words. Any lock that holds the egress side blocks it while powered and secured. */
 export function whenBlocked(states: readonly LockState[]): string {
-  return states.some((s) => s.power === "off") ? "while it's secured or whenever power is lost" : "while it's powered and secured";
+  return states.some((s) => s.power === "off") ? "while secured or unpowered" : "while powered and secured";
 }
