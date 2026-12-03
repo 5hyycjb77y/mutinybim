@@ -11,7 +11,7 @@ import type { DetailLevel } from "./part-model/schema";
 import { sizeNameCollision } from "./part-model/types-table";
 import { anyPartModelSchema, isPartModel3, isSolidProgramModel } from "./part-model/schema-3";
 import { importedBodyGeometryKey } from "./part-model/bodies";
-import { encloseSweptMeshes, escapingRestBounds, foot, largestTurnDeg, MAX_TURN_PER_STEP_DEG, sweepStates, sweptBounds, type RestBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./part-model/motion";
+import { encloseSweptMeshes, escapingRestBounds, foot, MAX_SWEEP_COORDINATE_MM, MAX_TURN_PER_STEP_DEG, refineRepresentedSweepBounds, scanSweep, sweepStates, type RestBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./part-model/motion";
 import { bodiesMeshKey, isDetailBlind, partMeshProvider, partMeshProviderGeneration } from "./part-model/mesh-provider";
 import { dimAffine } from "./part-model/affine";
 import { float32Ulp } from "./part-model/resolve-common";
@@ -804,30 +804,7 @@ function sweepTravel(def: PartTypeDefinition, model: PartModel3, driver: string,
   return why;
 }
 
-/** At this scale float32 mesh coordinates are spaced 1/64 mm apart or finer. Beyond it, qualify the
- * sweep and omit finite reach: the analytic bounds and the meshes used for clearance can diverge. */
-const MAX_SWEEP_COORDINATE_MM = 2 ** 17;
-
 const LARGE_SWEEP_BOUNDS = "body coordinates exceed ±131072 mm, where float32 mesh rounding can affect clearance";
-
-function largePoseCoordinates(states: readonly SweepState[]): string | null {
-  const large = (v: number): boolean => !(Math.abs(v) <= MAX_SWEEP_COORDINATE_MM);
-  for (const state of states) {
-    for (const j of state.joints) {
-      if ((j.kind === "prismatic" && large(j.value ?? 0)) || j.axis?.at.some(large)) return "joint coordinates exceed ±131072 mm, where pose rounding can affect clearance";
-    }
-    for (const b of state.bodies) {
-      if (b.transform.slice(12, 15).some(large) || b.drawnBounds.some((box) => box.min.some(large) || box.max.some(large))) return LARGE_SWEEP_BOUNDS;
-    }
-  }
-  return null;
-}
-
-/** A turn past a million degrees at a tested state, or null: the bound is in degrees, but the body turns by the angle in radians, and near 1e17° that conversion rounds in steps of about 14°. */
-function turnPastMillion(model: PartModel3, states: readonly SweepState[]): string | null {
-  for (const s of states) for (const j of s.joints) if (j.kind === "revolute" && j.value !== null && !(Math.abs(j.value) <= 1e6)) return `"${model.joints.find((m) => m.id === j.id)?.name ?? j.id}" turns past a million degrees, where rounding in the angle can't be bounded`;
-  return null;
-}
 
 const sweepCache = new WeakMap<PartTypeDefinition, Map<string, PartSweepResult | SweepRefusal>>();
 const SWEEPS_KEPT_PER_TYPE = 256;
@@ -981,15 +958,22 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
     return r.issues[0] ? r.issues[0].message : { bodies: r.bodies ?? [], joints: r.joints ?? [] };
   });
   let out: PartSweepResult | SweepRefusal;
-  const turn = "refusedAt" in states ? 0 : largestTurnDeg(states);
+  const scan = "refusedAt" in states ? null : scanSweep(states);
+  const turn = scan?.largestTurnDeg ?? 0;
   if ("refusedAt" in states) out = states;
   // The joints don't need an unloaded body: a step that turns one too far is said whether or not it is here.
   else if (turn > MAX_TURN_PER_STEP_DEG + 1e-9) out = { refusedAt: sweep.from, why: `a joint turns ${Math.round(turn)}° in one step, and a step may turn a joint a quarter turn at most to stand for the motion between its ends; give the sweep more steps` };
   else if (unloaded) return unloaded;
   else {
     const travel = sweepTravel(def, model, sweep.param, states[0], states.at(-1));
-    let large = largePoseCoordinates(states);
-    let uncertified = travel ?? turnPastMillion(model, states) ?? large;
+    let large = scan?.largePose === "joint"
+      ? "joint coordinates exceed ±131072 mm, where pose rounding can affect clearance"
+      : scan?.largePose === "body" ? LARGE_SWEEP_BOUNDS : null;
+    const millionId = scan?.pastMillionJointId;
+    const pastMillion = millionId
+      ? `"${model.joints.find((j) => j.id === millionId)?.name ?? millionId}" turns past a million degrees, where rounding in the angle can't be bounded`
+      : null;
+    let uncertified = travel ?? pastMillion ?? large;
     let represented;
     let meshFailed = false;
     const first = states[0];
@@ -1002,7 +986,7 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
         uncertified ??= `the rest meshes couldn't be bounded: ${err instanceof Error ? err.message : String(err)}`;
       }
     }
-    const swept = sweptBounds(states, turn, represented);
+    const swept = represented?.size ? refineRepresentedSweepBounds(states, represented, scan?.bounds ?? null) : scan?.bounds ?? null;
     if (!swept) out = { refusedAt: sweep.from, why: `${def.typeName} has no solid to sweep` };
     else {
       if ([...swept.min, ...swept.max].some((v) => !(Math.abs(v) <= MAX_SWEEP_COORDINATE_MM))) large ??= LARGE_SWEEP_BOUNDS;

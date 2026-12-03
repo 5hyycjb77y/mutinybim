@@ -47,6 +47,7 @@ import { drawPartClearances } from "../src/drawing/runs";
 import { apply, boxCorners } from "../src/part-model/resolve-2";
 import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "../src/part-model/resolve-3";
 import { resolveDim } from "../src/parts";
+import { encloseSweptMeshes, escapingRestBounds, largestTurnDeg, scanSweep, sweptBounds } from "../src/part-model/motion";
 
 type Positions = NonNullable<PartTypeDefinition["positions"]>;
 type Dim = NonNullable<Extract<PartModel3["joints"][number], { kind: "revolute" }>["value"]>;
@@ -1079,6 +1080,82 @@ describe("a sweep is certified only when every joint, axis, limit and closure is
     holds(short);
     // A normal affine hinge stays certified.
     expect(answered(pivotOnly({ value: { formula: "90 * fold_q" } }), sweep)).not.toHaveProperty("uncertified");
+  });
+
+  it("collects per-state checks, turn size and bounds in one sweep-state pass", () => {
+    const result = answered(turns({ x: 0, value: { formula: "90 * fold_q" } }, { x: 1200, value: 0 }), one);
+    const reads = new Array(result.states.length).fill(0);
+    const states = new Proxy(result.states, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) reads[Number(key)]++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const scan = scanSweep(states);
+    expect(reads).toEqual(result.states.map(() => 1));
+    expect(scan.largestTurnDeg).toBe(largestTurnDeg(result.states));
+    expect(scan.bounds).toEqual(sweptBounds(result.states, scan.largestTurnDeg));
+    expect(scan.largePose).toBeNull();
+    expect(scan.pastMillionJointId).toBeNull();
+  });
+
+  it("keeps turn refusal ahead of an unloaded body and skips rest-mesh evaluation", () => {
+    const store = new ImportedBodyStore();
+    setImportedBodySource(store);
+    const ref = { fileId: "file-1", format: "gltf" as const, contentHash: "sha256:quarter-turn-unloaded", mmPerUnit: 1 };
+    const base = leaves();
+    const model = base.model;
+    if (!model || !isPartModel3(model)) throw new Error("schema 3");
+    const def: PartTypeDefinition = { ...base, model: {
+      ...model,
+      features: [...model.features, { kind: "imported", id: "missing-handle", name: "Missing handle", operation: "join", body: ref, at: { x: 1500, y: 0, z: 100 } }],
+      bodies: model.bodies.map((body) => body.id === "second" ? { ...body, features: [...body.features, "missing-handle"] } : body),
+    } };
+    const get = jest.fn((_key: string): TriangleMesh => { throw new Error("rest mesh should not be read for a refused sweep"); });
+    setPartMeshProvider({ get, pieces: () => { throw new Error("pieces are unused by partSweep"); } });
+    try {
+      const result = partSweep(def, {}, one, "medium");
+      expect(result).toMatchObject({ refusedAt: 0, why: expect.stringMatching(/a joint turns 180° in one step/) });
+      expect(result).not.toHaveProperty("unloaded");
+      expect(get).not.toHaveBeenCalled();
+    } finally {
+      setPartMeshProvider(null);
+      setImportedBodySource(null);
+    }
+  });
+
+  it("keeps large-pose and represented-mesh sweep bounds and qualification unchanged", () => {
+    const largeDef = turns({ x: 200000, value: { formula: "90 * fold_q" } }, { x: 1200, value: 0 });
+    const large = answered(largeDef, one);
+    expect(large.uncertified).toBe("joint coordinates exceed ±131072 mm, where pose rounding can affect clearance");
+    expect(large.bounds).toEqual(sweptBounds(large.states, largestTurnDeg(large.states)));
+
+    const hugeDef = turns({ x: 0, value: { formula: "101330991615836160 + 80 * fold_q" } }, { x: 1200, value: 0 });
+    const beforeMesh = answered(hugeDef, one);
+    const second = beforeMesh.states[0]!.bodies.find((body) => body.id === "second");
+    const source = second?.drawnBounds[0];
+    if (!source) throw new Error("missing second body's drawn bounds");
+    const escapedBounds: TriangleMesh["bounds"] = {
+      min: source.min,
+      max: [Math.fround(source.max[0] + 50), source.max[1], source.max[2]],
+    };
+    const emptyMesh: TriangleMesh = { positions: new Float32Array(), indices: new Uint32Array(), triangleCount: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0] } };
+    const escapedMesh: TriangleMesh = { ...emptyMesh, triangleCount: 1, bounds: escapedBounds };
+    setPartMeshProvider({
+      get: (key) => key.endsWith("|body:second") ? escapedMesh : emptyMesh,
+      pieces: () => { throw new Error("pieces are unused by partSweep"); },
+    });
+    try {
+      const withMesh = answered(hugeDef, one);
+      const represented = escapingRestBounds("reference", withMesh.states[0]!.bodies);
+      expect(represented.size).toBeGreaterThan(0);
+      expect(withMesh.uncertified).toBe('"Pivot" turns past a million degrees, where rounding in the angle can\'t be bounded');
+      const raw = sweptBounds(withMesh.states, largestTurnDeg(withMesh.states), represented);
+      expect(raw).not.toBeNull();
+      expect(withMesh.bounds).toEqual(encloseSweptMeshes(raw!, withMesh.states[0]!, represented));
+    } finally {
+      setPartMeshProvider(null);
+    }
   });
 
   it("a joint limit that reads the driver is never certified: the travel could pass a stop between two states (Astra r3 new 8)", () => {

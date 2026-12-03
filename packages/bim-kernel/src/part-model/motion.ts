@@ -86,6 +86,17 @@ export interface SweptBounds {
   readonly largestTurnDeg: number;
 }
 
+export interface SweepScanResult {
+  readonly bounds: SweptBounds | null;
+  readonly largestTurnDeg: number;
+  readonly largePose: "joint" | "body" | null;
+  readonly pastMillionJointId: string | null;
+}
+
+/** At this scale float32 mesh coordinates are spaced 1/64 mm apart or finer. Beyond it, qualify the
+ * sweep and omit finite reach: the analytic bounds and the meshes used for clearance can diverge. */
+export const MAX_SWEEP_COORDINATE_MM = 2 ** 17;
+
 /** Enclose both the analytic bodies and the two Float32 writes (as drawn and as posed). */
 export function encloseSweptMeshes(bounds: SweptBounds, first: SweepState, represented?: RestBounds): SweptBounds {
   const carrier = new Map(first.joints.map((joint) => [joint.child, joint]));
@@ -183,7 +194,7 @@ export function largestTurnDeg(states: readonly SweepState[]): number {
  * and slides), halved for the nearer sample. This assumes each joint stays
  * between its sampled values, as checked by the certification in parts.ts.
  */
-export function sweptBounds(states: readonly SweepState[], largestTurnDeg: number, represented?: RestBounds): SweptBounds | null {
+export function scanSweep(states: readonly SweepState[], represented?: RestBounds, onlyBodies?: ReadonlySet<string>): SweepScanResult {
   interface Reach {
     readonly min: [number, number, number];
     readonly max: [number, number, number];
@@ -195,7 +206,7 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
     before: Vec3Tuple[] | null;
   }
   const firstState = states[0];
-  if (!firstState) return null;
+  if (!firstState) return { bounds: null, largestTurnDeg: 0, largePose: null, pastMillionJointId: null };
   const reach = new Map<string, Reach>();
   const firstCarrierSlot = new Map<string, number>();
   for (let k = 0; k < firstState.joints.length; k++) {
@@ -204,8 +215,16 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
   }
   let prev: SweepState | null = null;
   const steps: number[] = new Array(firstState.joints.length).fill(0);
+  let largestTurn = 0;
+  let largePose: SweepScanResult["largePose"] = null;
+  let pastMillionJointId: string | null = null;
+  const large = (value: number): boolean => !(Math.abs(value) <= MAX_SWEEP_COORDINATE_MM);
   for (let si = 0; si < states.length; si++) {
-    const state = states[si]!;
+    const state = si === 0 ? firstState : states[si]!;
+    for (const j of state.joints) {
+      if (!largePose && ((j.kind === "prismatic" && large(j.value ?? 0)) || j.axis?.at.some(large))) largePose = "joint";
+      if (pastMillionJointId === null && j.kind === "revolute" && j.value !== null && !(Math.abs(j.value) <= 1e6)) pastMillionJointId = j.id;
+    }
     if (prev) {
       const pj = prev.joints;
       const nj = state.joints;
@@ -214,10 +233,15 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
         const after = nj[k]?.id === j.id ? nj[k] : nj.find((x) => x.id === j.id);
         const step = jointStep(j, after);
         steps[k] = step;
+        if (j.kind === "revolute") largestTurn = Math.max(largestTurn, step);
       }
     }
     for (let bi = 0; bi < state.bodies.length; bi++) {
       const body = state.bodies[bi]!;
+      const m = body.transform;
+      if (!largePose && (large(m[12]) || large(m[13]) || large(m[14]) ||
+          body.drawnBounds.some((box) => box.min.some(large) || box.max.some(large)))) largePose = "body";
+      if (onlyBodies && !onlyBodies.has(body.id)) continue;
       if (body.drawnBounds.length === 0) continue;
       let r = reach.get(body.id);
       const boxes = restBoxes(body, represented);
@@ -244,7 +268,6 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
       }
       const rc = r.restCorners;
       const corners = new Array<Vec3Tuple>(rc.length);
-      const m = body.transform;
       for (let ci = 0; ci < rc.length; ci++) {
         const c = apply(m, rc[ci]!);
         corners[ci] = c;
@@ -324,7 +347,7 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
     }
     prev = state;
   }
-  if (reach.size === 0) return null;
+  if (reach.size === 0) return { bounds: null, largestTurnDeg: largestTurn, largePose, pastMillionJointId };
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   const missedByBody: Record<string, number> = {};
@@ -342,5 +365,31 @@ export function sweptBounds(states: readonly SweepState[], largestTurnDeg: numbe
     }
     byBody[id] = { min: r.min, max: r.max };
   }
-  return { min, max, missedMm, missedByBody, byBody, states: states.length, largestTurnDeg };
+  const bounds = { min, max, missedMm, missedByBody, byBody, states: states.length, largestTurnDeg: largestTurn };
+  return { bounds, largestTurnDeg: largestTurn, largePose, pastMillionJointId };
+}
+
+export function sweptBounds(states: readonly SweepState[], largestTurnDeg: number, represented?: RestBounds): SweptBounds | null {
+  const { bounds } = scanSweep(states, represented);
+  if (!bounds || bounds.largestTurnDeg === largestTurnDeg) return bounds;
+  return { ...bounds, largestTurnDeg };
+}
+
+export function refineRepresentedSweepBounds(states: readonly SweepState[], represented: RestBounds, base: SweptBounds | null): SweptBounds | null {
+  if (!base || represented.size === 0) return base;
+  const refined = scanSweep(states, represented, new Set(represented.keys())).bounds;
+  if (!refined) return base;
+  const byBody = { ...base.byBody, ...refined.byBody };
+  const missedByBody = { ...base.missedByBody, ...refined.missedByBody };
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  let missedMm = 0;
+  for (const [id, bounds] of Object.entries(byBody)) {
+    missedMm = Math.max(missedMm, missedByBody[id] ?? 0);
+    for (const axis of [0, 1, 2] as const) {
+      if (bounds.min[axis] < min[axis]) min[axis] = bounds.min[axis];
+      if (bounds.max[axis] > max[axis]) max[axis] = bounds.max[axis];
+    }
+  }
+  return { ...base, min, max, missedMm, missedByBody, byBody };
 }
