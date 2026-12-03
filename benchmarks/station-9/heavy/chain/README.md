@@ -25,7 +25,7 @@ It writes `chain-model.json` and `chain-steps.json` to the output folder. Exit c
 
 **How the steps were made public.** The ported steps differ from the generated originals in their header line, internal file names (a sheet-cell fragment such as `#A101-r02c01` is kept, so references compose and compare as before), first names, and the data the export also drops: 13 planned parts of two coordination-only device types, those two types and one quantity question, and the Division 08 value keys.
 
-**Reference form.** The export replaced a file name and its fragment together; the steps keep the fragment, and a step that builds a reference at run time keeps whatever it appends. The export also kept one `.js` file name its sanitizer missed. The check compares references with fragments removed, and counts those elements separately (270).
+**Reference form.** The export replaced a file name and its fragment together; the steps keep the fragment, and a step that builds a reference at run time keeps whatever it appends. The check compares references with fragments removed, and counts those elements separately (270).
 
 **Long notes.** A text value holds at most 400 characters, so a step runs a long note on into `station9_note_2` to `_4`. The step splits the scrubbed text; the export scrubbed the split text, so the split point can move. The check compares the joined note.
 

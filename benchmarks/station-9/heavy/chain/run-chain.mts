@@ -98,9 +98,8 @@ try {
   const pub = JSON.parse(gunzipSync(readFileSync(join(HERE, "..", "..", "model", "station9-c44-public.json.gz"))).toString("utf8"));
   const allowed: Record<string, Record<string, string>> = expected.leftOutWrites?.byKind ?? {};
   // refForm: a step that builds a reference at run time keeps the part it appends ("[internal ref]#A101-r02c01"),
-  // where the export replaced file and fragment together; and the export kept one ".js" file name its sanitizer
-  // missed, which the port replaces. Both compare as "[internal ref]".
-  const refForm = (s: string) => s.replace(/[\w.\-/#]*[\w-]+\.js\b/g, "[internal ref]").replace(/#\[internal ref\]/g, "").replace(/\[internal ref\][#\w/\-.,]*/g, "[internal ref]");
+  // where the export replaced file and fragment together. Both compare as "[internal ref]".
+  const refForm = (s: string) => s.replace(/#\[internal ref\]/g, "").replace(/\[internal ref\][#\w/\-.,]*/g, "[internal ref]");
   const canon = (v: unknown, norm: boolean): unknown =>
     typeof v === "string" ? (norm ? refForm(v) : v)
     : Array.isArray(v) ? v.map((x) => canon(x, norm))
