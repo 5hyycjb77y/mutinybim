@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes and OP-6)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batch 7)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,11 +6,11 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (26 suites, 320 tests pass and 1 is skipped), with the private clean-room term list
+- **ran**: jest on this package (27 suites, 345 tests pass and 1 is skipped), with the private clean-room term list
   enabled. The skipped test, and the three held as expected failures, are listed under "The review" below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
-  (exit 0, 27 s).
+  (exit 0, 22 s).
 - **ran**: ESLint on the package (exit 0). See the gaps below: the repo's rules barely touch this package.
 - **ran**: the licence check, `node eslint/plugins/mutinybim-oss-boundary-licenses.mjs`:
   "38 packages, all Apache-2.0; 0 chat packages, no refused dependencies".
@@ -20,7 +20,7 @@ a fanless laptop, with one heavy job at a time.
 - **ran**: footprint. Against `43d4e911`, the branch changes only `packages/bim-pack-openings/**` and the two
   workspace entries in `package-lock.json`. No file under bim-kernel, bim-lint or bim-first-party changes.
 - **ran**: the miswire demo, `node node_modules/tsx/dist/cli.mjs packages/bim-pack-openings/examples/run-demo.ts`.
-  It ends "12 of 12 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
+  It ends "13 of 13 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
   mistakes in jest.
 
 ### The review (ran)
@@ -42,14 +42,14 @@ commits and objections are in the review notes kept beside this work.
 
 ### The gate (`__tests__/gate.test.ts`, ran)
 
-- Eight clean doors raise no openings finding. Twelve miswired doors raise exactly one each, and together they
-  cover all twelve rule ids.
+- Nine clean doors raise no openings finding. Thirteen miswired doors raise exactly one each, and together they
+  cover all thirteen rule ids.
 - Each miswired door's fix clears it without touching any other door. With every fix applied, the facility has no
   openings findings.
 - Mutation proof: one named single change per rule on a clean door raises exactly that rule on that door, and
-  nothing on any other door (all twelve rules).
-- Wider matrix, each clean door against each rule (96 combinations), trying every listed single change per cell:
-  68 pass with one change, and 28 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
+  nothing on any other door (all thirteen rules).
+- Wider matrix, each clean door against each rule (117 combinations), trying every listed single change per cell:
+  81 pass with one change, and 36 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
   into an N/A. Each needs two changes:
   - the door is unrated and stands in an unrated wall, so the rated-door rules need two changes;
   - the door's set already lacks a closer or latching;
@@ -58,7 +58,7 @@ commits and objections are in the review notes kept beside this work.
   - the width mutation gives the door a load of 150. On a door with no egress direction, that load's row needs a
     swing direction, so "not checked" fires too, or alone where the door is already wide enough;
   - D-C6 swings both ways, so a load alone raises nothing;
-  - the egress rule on a door with no occupant load needs a load and a lock that holds the egress side.
+  - either egress rule on a door with no occupant load needs a load and a lock.
   Every rule has at least one passing combination.
 
 ### The exit-door rules (`__tests__/exit-rules.test.ts`, ran)
@@ -99,6 +99,28 @@ One per-edit `lintEdit` test shows that editing the exit table raises the width 
 The gate has two more doors: D-C8, a clean exit door whose fail-safe lock leaves egress free, and D-F12, whose
 fail-secure lock holds it. The demo has a twelfth mistake.
 
+### Batch 7: egress-side locks that aren't electrified (`__tests__/mechanical-lock.test.ts`, ran)
+
+These 20 tests cover the following:
+- the `mechanicalLock` choices, each one saving, and a set saved without the field;
+- the field sitting beside an electrified lock without changing it;
+- no fail state: `fail_safe` and `fail_secure` are refused here;
+- the form column;
+- `egress_lock_operation`:
+  - the exact message for a lock that needs a key, a tool or special knowledge, and for one that takes more than one
+    operation;
+  - the passing cases;
+  - a door with no load, and one with no readable set;
+  - both egress rules on one door, one claim each;
+  - the electrified four-state check left as it was;
+  - a long mark and set id;
+  - per edit, a key-needed lock raising the finding.
+- The rule tests use `toStrictEqual`, because `toEqual` ignores an undefined array item. That would let a test naming
+  an id that doesn't exist yet pass while red.
+
+The gate has two more doors: D-C9, whose lock opens in one operation, and D-F13, whose lock needs a key, a tool or
+special knowledge. The demo has a thirteenth mistake.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -108,13 +130,13 @@ cycle through:
 - its hardware set's closing device (a saved record replaced);
 - its host wall's rating.
 
-The pack set holds all twelve rules, the exit and egress rules included. Every block's status is "ok", and 14 of the 21
+The pack set holds all thirteen rules, the exit and egress rules included. Every block's status is "ok", and 14 of the 21
 timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
 | --- | --- | --- | --- |
-| Gate facility (20 doors) | 0.24 / 0.94 / 1.79 / 2.58 ms | 0.05 ms | 0.89 ms |
-| XS full model (2,121 elements, 16 doors) | 0.21 / 1.00 / 1.41 / 1.52 ms | 0.06 ms | 0.94 ms |
+| Gate facility (22 doors) | 0.23 / 1.03 / 1.93 / 2.02 ms | 0.04 ms | 0.98 ms |
+| XS full model (2,121 elements, 16 doors) | 0.21 / 0.93 / 1.45 / 1.51 ms | 0.06 ms | 0.87 ms |
 
 Budgets:
 
@@ -178,7 +200,7 @@ The review's fixes are listed under "The review" above. These three are the buil
 
 - **design**: the door field is the add-on's own `openings.hardware_set`, not the library's `arch.hardware_set`
   (the README says why).
-- **design**: there are twelve rules with one claim per finding. `rating_not_checked` and `exit_not_checked` (info)
+- **design**: there are thirteen rules with one claim per finding. `rating_not_checked` and `exit_not_checked` (info)
   and `door_rating_unreadable` (warning) say why a check couldn't run. They are still rules, each with its own
   miswired door and mutation in the gate.
 - **design**: closing, latching and hold-open apply when the door is rated or its host wall is rated. Panic hardware
@@ -209,6 +231,13 @@ The review's fixes are listed under "The review" above. These three are the buil
   - No release path is modelled, so a fail-safe lock that holds the egress side is flagged even where a release
     would free it.
   - Nothing names a reader or any other device.
+  - The fail-safe strictness is kept on purpose until release paths are modelled (a reversible default).
+- **design** (batch 7):
+  - A lock that isn't electrified is the set's optional `mechanicalLock`, described by how its egress side opens
+    once locked. Absent means none.
+  - It has no fail state: only `electrifiedLock` can record one. Power doesn't change it, so it blocks in every
+    locked state.
+  - It's a sibling rule, not part of `egress_blocked`, because it makes a different claim. A door can raise both.
 
 ## Known gaps
 
@@ -222,8 +251,9 @@ The review's fixes are listed under "The review" above. These three are the buil
 - OP-6 models one lock with no release paths and no other hardware roles. The richer model needs a role list that
   hasn't been written yet. With only four states there's no state explorer and no shortest event sequence.
   TLC parity can't run on the integrator Mac, which has no Java runtime.
-- Locks that aren't electrified (a key needed on the egress side, for example) aren't modelled.
-- The timed edits don't include an egress-side edit either. The per-edit egress test is functional, not timed.
+- A set may record panic or fire exit hardware next to a lock that needs a key. That isn't refused as
+  contradictory.
+- The timed edits don't include a lock edit either. The per-edit egress tests are functional, not timed.
 - Two gaps outside this package, each held red by an `it.failing` test:
   - the editor's schedule cell planner opens a schedule over the built-in fields, outside the model's add-ons
     (bim-editor schedules/schedule-planner.ts);
