@@ -39,6 +39,7 @@ interface Track {
 interface ObstacleTrack extends Track {
   readonly other: BodyRecord;
   readonly candidates: readonly number[];
+  readonly axisCaches: Array<Float64Array | undefined>;
   readonly clearanceMm: number;
   failed?: string;
   uncertainClash?: boolean;
@@ -48,6 +49,7 @@ interface ObstacleTrack extends Track {
 interface SelfTrack extends Track {
   readonly bodies: readonly [string, string];
   readonly bodyIdx: readonly [number, number];
+  axisCache?: Float64Array;
 }
 
 interface SweepRun {
@@ -570,7 +572,7 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
     if (candidates.length === 0) continue;
     const missedMm = candidates.reduce((most, i) => Math.max(most, missedByBody[i]!), 0);
     tracks.push({
-      other: o.other, candidates, clearanceMm: o.clearanceMm, missedMm, ...readings(),
+      other: o.other, candidates, axisCaches: new Array(candidates.length), clearanceMm: o.clearanceMm, missedMm, ...readings(),
       uncertainGap: false, uncertainClash: false, failed: undefined, depthIsUpperBound: undefined,
     });
   }
@@ -676,7 +678,9 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
           const checkUClash = missed > 0 && !uncertified && !track.hasHardClash && !track.uncertainClash && bg < missed;
           const needMeasure = bg === 0 || bg < track.clearanceMm;
           if (!checkUGap && !checkUClash && !needMeasure) continue;
-          const res = measureMotionPair(getPieces(s, bi), theirs, track.clearanceMm, true, needMeasure, checkUGap, checkUClash, bg, required, missed);
+          const pieces = getPieces(s, bi);
+          const axisCache = track.axisCaches[ci] ??= new Float64Array(pieces.length * theirs.length * 3);
+          const res = measureMotionPair(pieces, theirs, track.clearanceMm, true, needMeasure, checkUGap, checkUClash, bg, required, missed, axisCache, true);
           if (res.uncertainGap) track.uncertainGap = true;
           if (res.uncertainClash) track.uncertainClash = true;
           const m = res.measure;
@@ -705,7 +709,10 @@ function runSweep(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition,
         const relative = track.missedMm;
         if (relative > 0 && gap <= relative && !uncertified) track.uncertainGap = true;
         if (gap > 0) continue;
-        const m = measurePair(getPieces(s, ai), getPieces(s, bi), 0, true);
+        const aPieces = getPieces(s, ai);
+        const bPieces = getPieces(s, bi);
+        track.axisCache ??= new Float64Array(aPieces.length * bPieces.length * 3);
+        const m = measurePair(aPieces, bPieces, 0, true, track.axisCache);
         if (m.kind !== "overlap") continue;
         track.signed[s] = m.depthMm;
         track.by[s] = ra.id;

@@ -1,7 +1,111 @@
 /** @jest-environment node */
-import { boxConvex, distance, measureMotionPair, p3 } from "../src/geometry/convex";
+import { boxConvex, distance, measureMotionPair, measurePair, p3, penetration, type Convex } from "../src/geometry/convex";
 
 const unitBox = (x: number, y: number) => boxConvex({ min: p3(x, y, 0), max: p3(x + 1, y + 1, 1) });
+
+function posedBox(angle: number, x: number, y: number): Convex {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const rotate = (p: { x: number; y: number; z: number }, translate: boolean) => p3(
+    c * p.x - s * p.y + (translate ? x : 0),
+    s * p.x + c * p.y + (translate ? y : 0),
+    p.z,
+  );
+  const box = boxConvex({ min: p3(-1, -0.5, 0), max: p3(1, 0.5, 1) });
+  return {
+    points: box.points.map((p) => rotate(p, true)),
+    normals: box.normals.map((p) => rotate(p, false)),
+    edges: box.edges.map((p) => rotate(p, false)),
+  };
+}
+
+it("reuses a unit separating axis without scanning face or edge directions", () => {
+  const a = posedBox(Math.PI / 6, 0, 0);
+  const b = posedBox(-Math.PI / 9, 0, 4);
+  const cache = new Float64Array(3);
+  const cold = penetration(a, b, true, cache, 0, 1);
+  expect(cold).toBeLessThanOrEqual(-1);
+  expect(Math.hypot(...cache)).toBeCloseTo(1, 12);
+
+  let directionReads = 0;
+  const watch = (convex: Convex): Convex => ({
+    ...convex,
+    normals: new Proxy(convex.normals, { get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) directionReads++;
+      return Reflect.get(target, key, receiver);
+    } }),
+    edges: new Proxy(convex.edges, { get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) directionReads++;
+      return Reflect.get(target, key, receiver);
+    } }),
+  });
+  const warm = penetration(watch(a), watch(b), true, cache, 0, 1);
+  expect(warm).toBeGreaterThanOrEqual(cold);
+  expect(-warm).toBeGreaterThanOrEqual(1);
+  expect(directionReads).toBe(0);
+});
+
+it("falls through to cold SAT for a near-contact at large coordinates", () => {
+  const origin = 2 ** 40;
+  const a = unitBox(origin, 0);
+  const b = unitBox(origin + 1, 0);
+  const cache = new Float64Array([1, 0, 0]);
+  let directionReads = 0;
+  const watched = {
+    ...a,
+    normals: new Proxy(a.normals, { get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) directionReads++;
+      return Reflect.get(target, key, receiver);
+    } }),
+  };
+  expect(penetration(watched, b, true, cache, 0, 0)).toBe(penetration(a, b, true));
+  expect(directionReads).toBeGreaterThan(0);
+});
+
+it("matches cold motion-pair results while a cached axis goes stale through contact", () => {
+  const fixed = posedBox(Math.PI / 7, 0, 0);
+  const cache = new Float64Array(3);
+  const compare = (moving: Convex) => {
+    const cold = measureMotionPair([fixed], [moving], 50, true, true, true, true, 0, 50, 50);
+    const warm = measureMotionPair([fixed], [moving], 50, true, true, true, true, 0, 50, 50, cache);
+    expect(warm).toEqual(cold);
+  };
+  for (let state = 0; state < 50; state++) {
+    const x = state < 15 ? 12 - state * 0.5 : state < 30 ? 4 - (state - 15) * 0.35 : -1.25 - (state - 30) * 0.5;
+    compare(posedBox(-Math.PI / 11 + state * 0.006, x, 0.2));
+  }
+});
+
+it("keeps uncertainty results identical across strong and weak cached gaps", () => {
+  const fixed = posedBox(Math.PI / 7, 0, 0);
+  const cache = new Float64Array(3);
+  const check = (moving: Convex) => {
+    const cold = measureMotionPair([fixed], [moving], 5, true, false, true, false, 0, 5, 0);
+    const warm = measureMotionPair([fixed], [moving], 5, true, false, true, false, 0, 5, 0, cache);
+    expect(warm).toEqual(cold);
+  };
+  check(posedBox(-Math.PI / 11, 0, 20));
+  check(posedBox(-Math.PI / 11, 0, 10));
+  check(posedBox(-Math.PI / 11, 0, 3));
+});
+
+it("ignores a non-unit cached axis and still computes the exact overlap depth", () => {
+  const a = posedBox(Math.PI / 8, 0, 0);
+  const b = posedBox(-Math.PI / 10, 0.1, 0.1);
+  const stale = new Float64Array([3, 0, 0]);
+  expect(penetration(a, b, true, stale)).toBe(penetration(a, b, true));
+  expect(stale).toEqual(new Float64Array(3));
+});
+
+it("keeps the farMm zero sentinel result on a cached separated pair", () => {
+  const a = unitBox(0, 0);
+  const b = unitBox(5, 0);
+  const cache = new Float64Array(3);
+  const cold = measurePair([a], [b], 0, true);
+  expect(cold).toEqual({ kind: "gap", gapMm: Infinity });
+  expect(measurePair([a], [b], 0, true, cache)).toEqual(cold);
+  expect(measurePair([a], [b], 0, true, cache)).toEqual(cold);
+});
 
 it("measures across disjoint padded piece boxes without projecting their axes", () => {
   const near = unitBox(2, 0);

@@ -182,6 +182,13 @@ export function sharedCentre(a: Aabb, b: Aabb): P3 {
   return p3(mid(a.min.x, a.max.x, b.min.x, b.max.x), mid(a.min.y, a.max.y, b.min.y, b.max.y), mid(a.min.z, a.max.z, b.min.z, b.max.z));
 }
 
+function writeAxis(cache: Float64Array | undefined, offset: number, x: number, y: number, z: number): void {
+  if (!cache || offset < 0 || offset + 2 >= cache.length) return;
+  cache[offset] = x;
+  cache[offset + 1] = y;
+  cache[offset + 2] = z;
+}
+
 /**
  * Separating-axis test. Positive: the pieces overlap by that much along the
  * shallowest axis. Zero or negative: they don't overlap; the magnitude is a
@@ -196,7 +203,7 @@ export function sharedCentre(a: Aabb, b: Aabb): P3 {
  * reads the same depth as the whole; a moving part measures how far it is
  * into what it passes, so a part wholly inside something is never a touch.
  */
-export function penetration(a: Convex, b: Convex, separating = false): number {
+export function penetration(a: Convex, b: Convex, separating = false, axisCache?: Float64Array, axisOff = 0, earlyExitThreshold = 0): number {
   // Same arithmetic as projecting with `dot` and normalising with `unit(cross(…))`, without allocating per axis.
   const ap = a.points;
   const bp = b.points;
@@ -205,17 +212,37 @@ export function penetration(a: Convex, b: Convex, separating = false): number {
   const ae = a.edges;
   const be = b.edges;
   let least = Infinity;
+  if (axisCache && earlyExitThreshold >= 0 && axisOff >= 0 && axisOff + 2 < axisCache.length) {
+    const cx = axisCache[axisOff]!;
+    const cy = axisCache[axisOff + 1]!;
+    const cz = axisCache[axisOff + 2]!;
+    const lengthSquared = cx * cx + cy * cy + cz * cz;
+    if (Math.abs(lengthSquared - 1) <= 2e-12) {
+      const overlap = axisOverlap(ap, bp, cx, cy, cz, separating);
+      if (overlap < 0) {
+        // The previous world axis may no longer be a face or edge axis at this pose.
+        const certifiedGap = -overlap / Math.sqrt(lengthSquared) - (pieceBox(a)[6]! + pieceBox(b)[6]!);
+        if (certifiedGap > earlyExitThreshold) return -certifiedGap;
+      }
+    }
+  }
   for (let i = 0, len = an.length; i < len; i++) {
     const n = an[i]!;
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z, separating);
     if (overlap < least) least = overlap;
-    if (!(overlap > 0)) return least;
+    if (!(overlap > 0)) {
+      writeAxis(axisCache, axisOff, n.x, n.y, n.z);
+      return least;
+    }
   }
   for (let i = 0, len = bn.length; i < len; i++) {
     const n = bn[i]!;
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z, separating);
     if (overlap < least) least = overlap;
-    if (!(overlap > 0)) return least;
+    if (!(overlap > 0)) {
+      writeAxis(axisCache, axisOff, n.x, n.y, n.z);
+      return least;
+    }
   }
   for (let i = 0, al = ae.length; i < al; i++) {
     const ea = ae[i]!;
@@ -230,9 +257,13 @@ export function penetration(a: Convex, b: Convex, separating = false): number {
       const k = 1 / Math.sqrt(l2);
       const overlap = axisOverlap(ap, bp, cx * k, cy * k, cz * k, separating);
       if (overlap < least) least = overlap;
-      if (!(overlap > 0)) return least;
+      if (!(overlap > 0)) {
+        writeAxis(axisCache, axisOff, cx * k, cy * k, cz * k);
+        return least;
+      }
     }
   }
+  writeAxis(axisCache, axisOff, 0, 0, 0);
   return least;
 }
 
@@ -535,8 +566,8 @@ export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number; 
  * move to clear the other (`penetration`); with several pieces, how far one
  * whole body must move to clear the other at most (`unionDepth`).
  */
-export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: number, separating = false): PairMeasure {
-  return measureMotionPair(a, b, farMm, separating, true, false, false, 0, 0, 0).measure!;
+export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: number, separating = false, axisCache?: Float64Array): PairMeasure {
+  return measureMotionPair(a, b, farMm, separating, true, false, false, 0, 0, 0, axisCache).measure!;
 }
 
 export interface MotionPairResult {
@@ -561,6 +592,8 @@ export function measureMotionPair(
   boxGapMm: number,
   requiredMm: number,
   missedMm: number,
+  axisCache?: Float64Array,
+  allowFarAxisExit = false,
 ): MotionPairResult {
   const gjkOut: GjkResult = { distance: 0, lower: 0 };
   let deepest = 0;
@@ -568,6 +601,11 @@ export function measureMotionPair(
   let uncertainGap = false;
   let uncertainClash = false;
   const multi = a.length > 1 || b.length > 1;
+  // Exact gap callers distinguish a measured distance from Infinity. The motion
+  // rule only discards far gaps. Keep the original SAT order for open uncertainty checks.
+  const canExitFromCachedAxis = !checkUncertainGap && !checkUncertainClash &&
+    (!needMeasure || farMm === 0 || allowFarAxisExit);
+  const earlyExitThreshold = canExitFromCachedAxis ? (needMeasure ? farMm : 0) : -1;
   let inA: Set<Convex> | null = null;
   let inB: Set<Convex> | null = null;
   for (let i = 0, al = a.length; i < al; i++) {
@@ -606,7 +644,8 @@ export function measureMotionPair(
       if (skipForMeasure && skipForUncertain) continue;
       // Disjoint boxes prove separation. Go straight to distance when the box bound
       // alone can't settle the measurement.
-      const s = pg > 0 ? -pg : penetration(pa, pb, separating);
+      const axisOff = axisCache ? (i * b.length + j) * 3 : 0;
+      const s = pg > 0 ? -pg : penetration(pa, pb, separating, axisCache, axisOff, earlyExitThreshold);
       if (s > 0) {
         if (s > deepest) deepest = s;
         if (multi) {
