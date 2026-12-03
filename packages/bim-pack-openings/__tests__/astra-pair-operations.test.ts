@@ -14,7 +14,7 @@ const base = apply(set, emptyModel("review-pair-enums"), [
 const onDoor = (model: typeof base) => runPackLint(model, set)
   .filter((f) => f.rule.startsWith("openings.") && f.elementIds.includes("D")).map((f) => f.rule);
 
-it.failing.each([
+it.each([
   "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT",
   "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT",
   "DOUBLE_DOOR_LIFTING_VERTICAL",

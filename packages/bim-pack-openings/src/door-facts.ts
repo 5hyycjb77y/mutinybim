@@ -35,7 +35,12 @@ export function resolveSet(elements: Elements, door: BimElement): SetState {
   return parsed.success ? { s: "ok", id: parsed.data.id, entry: parsed.data } : { s: "unreadable", id };
 }
 
-const PAIRS = new Set(["DOUBLE_DOOR_SINGLE_SWING", "DOUBLE_DOOR_DOUBLE_SWING", "DOUBLE_DOOR_SLIDING", "DOUBLE_DOOR_FOLDING"]);
+/**
+ * Every IFC `DOUBLE_DOOR_*` operation is two leaves, and the Architecture add-on draws each one as a pair
+ * (bim-pack-architecture graphics.ts, `op.startsWith("DOUBLE_DOOR")`), including the three its choice list leaves
+ * out but a door may still carry: DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT / _RIGHT and DOUBLE_DOOR_LIFTING_VERTICAL.
+ */
+const isPair = (op: string): boolean => op.startsWith("DOUBLE_DOOR_");
 const SINGLES = new Set(["SINGLE_SWING_LEFT", "SINGLE_SWING_RIGHT", "DOUBLE_SWING_LEFT", "DOUBLE_SWING_RIGHT", "SLIDING_TO_LEFT", "SLIDING_TO_RIGHT", "FOLDING_TO_LEFT", "FOLDING_TO_RIGHT", "SWING_FIXED_LEFT", "SWING_FIXED_RIGHT"]);
 export const OPERATION_KEY = "architecture.door_operation";
 
@@ -49,7 +54,7 @@ export function doorOperation(elements: Elements, door: BimElement): DoorOperati
   const v = elementTypeValue(elements, door, OPERATION_KEY);
   const op = typeof v === "string" && v.trim() !== "" ? v.trim().toUpperCase() : null;
   if (op === null) return { op: null, leaves: "single" };
-  if (PAIRS.has(op)) return { op, leaves: "pair" };
+  if (isPair(op)) return { op, leaves: "pair" };
   if (SINGLES.has(op)) return { op, leaves: "single" };
   return { op, leaves: "not_checked" };
 }

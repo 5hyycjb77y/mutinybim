@@ -98,6 +98,7 @@ const exitNotChecked: RuleDef = {
     // A door that swings both ways needs no egress direction; a door that doesn't swing can't be checked at all.
     const swing = doorSwing(ctx.model.elements, door);
     if (swing.s === "both_ways") return;
+    if (swing.s === "opposite") return say(`operation ${swing.op} swings its two leaves opposite ways, so check by hand which leaf serves egress.`);
     if (swing.s === "not_swinging") return say(`operation ${swing.op} isn't a swinging door, so its swing can't be checked.`);
     const egress = egressDirection(door);
     if (egress.s === "unset") return say("no egress direction is set (Egress direction (Openings)).");

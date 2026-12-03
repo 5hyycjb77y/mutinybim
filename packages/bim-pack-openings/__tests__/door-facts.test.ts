@@ -69,7 +69,16 @@ describe("doorOperation", () => {
   };
   it("single swings are single", () => expect(opOf("SINGLE_SWING_LEFT")).toEqual({ op: "SINGLE_SWING_LEFT", leaves: "single" }));
   it("double-acting single leaves are single", () => expect(opOf("DOUBLE_SWING_LEFT")).toEqual({ op: "DOUBLE_SWING_LEFT", leaves: "single" }));
-  it.each(["DOUBLE_DOOR_SINGLE_SWING", "DOUBLE_DOOR_DOUBLE_SWING", "DOUBLE_DOOR_SLIDING", "DOUBLE_DOOR_FOLDING"])("%s is a pair", (op) => expect(opOf(op).leaves).toBe("pair"));
+  // Review fix: every IFC DOUBLE_DOOR_* operation, including the three Architecture's choice list leaves out.
+  it.each([
+    "DOUBLE_DOOR_SINGLE_SWING",
+    "DOUBLE_DOOR_DOUBLE_SWING",
+    "DOUBLE_DOOR_SLIDING",
+    "DOUBLE_DOOR_FOLDING",
+    "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT",
+    "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT",
+    "DOUBLE_DOOR_LIFTING_VERTICAL",
+  ])("%s is a pair", (op) => expect(opOf(op).leaves).toBe("pair"));
   it.each(["REVOLVING", "ROLLINGUP", "USERDEFINED", "NOTDEFINED", "TRAPDOOR"])("%s isn't checked", (op) => expect(opOf(op).leaves).toBe("not_checked"));
   it("no operation is a single leaf", () => {
     expect(opOf(undefined)).toEqual({ op: null, leaves: "single" });

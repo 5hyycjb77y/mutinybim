@@ -133,6 +133,12 @@ describe("exit_not_checked", () => {
     expect(why({ load: 60, op: "SLIDING_TO_LEFT", egress: null })).toBe("D-1: exit door not checked; operation SLIDING_TO_LEFT isn't a swinging door, so its swing can't be checked.");
   });
 
+  it("a pair whose leaves swing opposite ways (found while fixing the review's pair finding)", () => {
+    expect(why({ load: 60, op: "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT", widthMm: 1800 })).toBe(
+      "D-1: exit door not checked; operation DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT swings its two leaves opposite ways, so check by hand which leaf serves egress.",
+    );
+  });
+
   it("no exit table saved", () => {
     expect(why({ load: 60, tables: [] })).toBe("D-1: exit door not checked; no exit table is saved in this model.");
   });
