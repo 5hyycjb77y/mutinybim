@@ -1,6 +1,7 @@
 /**
- * Column units the add-on's saved tables accept. A cell is converted to the unit its rule compares in, so a table
- * written in minutes or metres means what it says; any other unit is refused when the table is saved.
+ * Column units the add-on's saved tables accept, and the cell checks they share. A cell is converted to the unit its
+ * rule compares in, so a table written in minutes or metres means what it says; any other unit is refused when the
+ * table is saved.
  */
 const HOURS: Readonly<Record<string, number>> = { "": 1, h: 1, hr: 1, hrs: 1, hour: 1, hours: 1, min: 1 / 60, mins: 1 / 60, minute: 1 / 60, minutes: 1 / 60 };
 const MILLIMETRES: Readonly<Record<string, number>> = { "": 1, mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
@@ -21,4 +22,18 @@ interface Column {
 /** A problem for each named column whose unit doesn't convert. */
 export function unitProblems(columns: readonly Column[], keys: readonly string[], per: (unit: string | undefined) => number | null, words: string): string[] {
   return columns.filter((c) => keys.includes(c.key) && per(c.unit) === null).map((c) => `column ${c.key} is in "${c.unit ?? ""}", which isn't ${words}`);
+}
+
+const isMeasure = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+/**
+ * The first row whose `key` cell isn't a number of 0 or more, as a problem ("column k, row n: `rule`"); null when
+ * every cell is one, or the table has no such column. It runs in the table's schema, so it refuses the save and, since
+ * the table pick re-reads each stored record with that schema, also stops a check on a table written by hand.
+ */
+export function cellProblem(columns: readonly Column[], rows: readonly (readonly unknown[])[], key: string, rule: string): string | null {
+  const ci = columns.findIndex((c) => c.key === key);
+  if (ci < 0) return null;
+  const ri = rows.findIndex((r) => !isMeasure(r[ci]));
+  return ri < 0 ? null : `column ${key}, row ${ri + 1}: ${rule}`;
 }
