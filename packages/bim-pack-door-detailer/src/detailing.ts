@@ -1,27 +1,46 @@
 /**
  * Detailing records: how one Openings hardware set is wired into a modelled opening. One record per set, keyed by the
  * set's id exactly as saved. The hardware set itself stays the Openings add-on's: this record only adds the wiring a
- * hardware set doesn't describe (which controller input each switch lands on) and the controller's timers.
+ * hardware set doesn't describe (which controller input each switch lands on, how lock power reaches the leaf, how
+ * the controller behaves in lockdown) and the controller's timers.
  *
- * What comes from where, for STR-1:
+ * What comes from where:
  * - from the Openings set: the lock's fail state (`electrifiedLock`) and whether the egress side is held when locked
- *   (`egressSide`);
- * - from this record: where the inside exit switch lands, whether an outside plate is wired to the exit-request
- *   input, and the three timers.
+ *   (`egressSide`: for a mortise, a function that controls both levers);
+ * - from this record: the modelled opening, where the inside exit switch lands, the outside plate (STR-1 only), the
+ *   power transfer (mortise openings), the fire relay's wiring (STA-1), the lockdown settings (CLS-1) and the timers.
+ *
+ * A field the chosen opening doesn't read is refused by the rules (model_not_checked names it), never ignored.
  */
 import type { CatalogEntryTypeRow } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { DETAILING_PREFIX, DETAILING_TYPE, OPENING_IDS } from "./ids";
 
-/** Where the inside exit switch (the one the inside lever or a sensor closes) lands on the controller. */
+/**
+ * Where the inside exit switch (the one the inside lever or a sensor closes) lands on the controller.
+ * - exit_request_input: the controller's exit-request (REX) input, which asks it to release the lock and shunts the
+ *   forced-door alarm. Right for STR-1, MOR-1 and STA-1. On CLS-1 it is the fault: the switch unlocks during lockdown.
+ * - other_input: another input, such as a monitor-only point. Right for CLS-1; on STR-1 and MOR-1 it is the fault
+ *   (a normal exit raises the forced-door alarm). STA-1 models the exit-request input only.
+ */
 export const EXIT_SWITCH_INPUTS = ["exit_request_input", "other_input"] as const;
-/** What an outside push plate is wired to, if there is one. */
+/** What an outside push plate is wired to, if there is one (STR-1 only; the mortise openings have no plate). */
 export const OUTSIDE_PLATES = ["none", "exit_request_input"] as const;
+/** How lock power reaches a mortise in the leaf: through a power transfer (EPT), or not at all. */
+export const POWER_TRANSFERS = ["ept", "none"] as const;
+/** STA-1: what the fire alarm relay interrupts. `lock_power` cuts the lock's final DC feed; `controller_input` leaves it live. */
+export const FIRE_RELAY_CUTS = ["lock_power", "controller_input"] as const;
+/** CLS-1: whether an ordinary card is granted while a lockdown is active. */
+export const CARD_DURING_LOCKDOWN = ["refused", "granted"] as const;
+/** CLS-1: whether a lockdown survives the controller's power coming back. */
+export const LOCKDOWN_AFTER_RESTART = ["kept", "cleared"] as const;
 
 /** Timer bounds, in ticks of 0.5 s: 1 tick to 10 seconds. */
 export const MIN_TICKS = 1;
 export const MAX_TICKS = 20;
 export const DEFAULT_TIMERS = { strikeTimeTicks: 4, entryWindowTicks: 2, exitUnlockTicks: 4 } as const;
+/** What an absent optional field means: the opening's design.cfg. */
+export const DETAILING_DEFAULTS = { powerTransfer: "ept", fireRelayCuts: "lock_power", cardDuringLockdown: "refused", lockdownAfterRestart: "kept" } as const;
 
 const ticks = z.number().int().min(MIN_TICKS).max(MAX_TICKS);
 
@@ -34,11 +53,19 @@ export const DETAILING_SCHEMA = z
     opening: z.enum(OPENING_IDS),
     exitSwitchInput: z.enum(EXIT_SWITCH_INPUTS),
     outsidePlate: z.enum(OUTSIDE_PLATES),
-    /** Strike relay time on a card grant. Absent: 4 ticks (2 s). */
+    /** Mortise openings (MOR-1, STA-1, CLS-1). Absent: an EPT. */
+    powerTransfer: z.enum(POWER_TRANSFERS).optional(),
+    /** STA-1 only. Absent: the relay cuts the lock's final feed. */
+    fireRelayCuts: z.enum(FIRE_RELAY_CUTS).optional(),
+    /** CLS-1 only. Absent: cards are refused during lockdown. */
+    cardDuringLockdown: z.enum(CARD_DURING_LOCKDOWN).optional(),
+    /** CLS-1 only. Absent: a lockdown is kept over a restart. */
+    lockdownAfterRestart: z.enum(LOCKDOWN_AFTER_RESTART).optional(),
+    /** Lock relay time on a card grant. Absent: 4 ticks (2 s). */
     strikeTimeTicks: ticks.optional(),
     /** Entry permit window on a card grant. Absent: 2 ticks (1 s). */
     entryWindowTicks: ticks.optional(),
-    /** Strike relay time when the controller honours an exit request. Absent: 4 ticks (2 s). */
+    /** Lock relay time when the controller honours an exit request. Absent: 4 ticks (2 s). */
     exitUnlockTicks: ticks.optional(),
   })
   .strict();

@@ -4,14 +4,16 @@
  * and, once TLC's graphs are committed, to TLC's graphs byte for byte.
  */
 import type { Spec, State } from "../explore";
+import { OPENING_IDS, type OpeningId } from "../ids";
 import { CLS1_DESIGN, CLS1_DESIGN_INVARIANTS, CLS1_DESIGN_PROPERTIES, CLS1_SWITCHES, CLS1_VARIABLES, cls1Spec } from "./cls1";
 import type { ModelOptions } from "./common";
 import { MOR1_DESIGN, MOR1_DESIGN_INVARIANTS, MOR1_DESIGN_PROPERTIES, MOR1_SWITCHES, MOR1_VARIABLES, mor1Spec } from "./mor1";
 import { STA1_DESIGN, STA1_DESIGN_INVARIANTS, STA1_DESIGN_PROPERTIES, STA1_SWITCHES, STA1_VARIABLES, sta1Spec } from "./sta1";
 import { STR1_DESIGN, STR1_DESIGN_INVARIANTS, STR1_DESIGN_PROPERTIES, STR1_VARIABLES, str1Spec } from "./str1";
 
-export const MODEL_IDS = ["STR-1", "MOR-1", "STA-1", "CLS-1"] as const;
-export type ModelId = (typeof MODEL_IDS)[number];
+/** Every modelled opening the rules can check: ids.ts' list, so the two can't drift. */
+export const MODEL_IDS = OPENING_IDS;
+export type ModelId = OpeningId;
 
 export type ModelConstants = Readonly<Record<string, boolean | number>>;
 

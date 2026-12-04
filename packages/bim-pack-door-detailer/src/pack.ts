@@ -1,16 +1,21 @@
 /**
- * The Door detailer add-on: wires an Openings hardware set into a modelled electrified opening and checks every
- * reachable state of it. It reads the Openings add-on's hardware sets and never edits them. Its TLA+ models live in
- * formal/, checked by TLC; the rules run a TypeScript port whose state graph a test holds equal to TLC's.
+ * The Door detailer add-on: wires an Openings hardware set into a modelled electrified opening (STR-1, MOR-1, STA-1 or
+ * CLS-1) and checks every reachable state of it. It reads the Openings add-on's hardware sets and never edits them.
+ * Its TLA+ models live in formal/, checked by TLC; the rules run TypeScript ports whose state graphs a test holds
+ * equal to TLC's (MOR-1, STA-1 and CLS-1 wait on their TLC graphs; formal/README.md says so).
  */
-import { CATALOG_ENTRY_POINT, LINT_RULE_POINT, contribute, definePack, type ErasedContribution, type Pack } from "@permitzip/bim-pack/runtime";
+import { CATALOG_ENTRY_POINT, LINT_RULE_POINT, contribute, definePack, type ErasedContribution, type Pack, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { DETAILING_ROW } from "./detailing";
 import { OPENINGS_PACK_ID, OPENINGS_RANGE, PACK_ID, PACK_VERSION } from "./ids";
 import { EGRESS_MODEL_RULES } from "./rules/egress-model";
+import { FIRE_REENTRY_RULES } from "./rules/fire-reentry";
+
+/** Every lint rule, in ALL_RULE_IDS order. */
+export const DOOR_DETAILER_RULES: readonly RuleDef[] = [...EGRESS_MODEL_RULES, ...FIRE_REENTRY_RULES];
 
 export const DOOR_DETAILER_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CATALOG_ENTRY_POINT, [DETAILING_ROW]),
-  contribute(LINT_RULE_POINT, [...EGRESS_MODEL_RULES]),
+  contribute(LINT_RULE_POINT, [...DOOR_DETAILER_RULES]),
 ];
 
 export const DOOR_DETAILER_PACK: Pack = definePack(
