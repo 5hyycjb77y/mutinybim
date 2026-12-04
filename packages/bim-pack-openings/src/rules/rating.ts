@@ -11,11 +11,12 @@ import { minDoorRating } from "../rating-table";
 import { fireResistanceRow, ratingState } from "../ratings";
 import { clip, hoursText, quoted, tableName } from "../text";
 import { STAGE_PLAN_READ } from "./reads";
+import { feetOf } from "../units";
 
 type Severity = RuleDef["severity"];
 
 function emit(ctx: RuleContext, rule: string, severity: Severity, el: Door, ids: readonly string[], message: string): void {
-  ctx.emit({ rule, severity, elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+  ctx.emit({ rule, severity, elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: feetOf(el.position.x), y_ft: feetOf(el.position.y), z_ft: 0 }, message: clip(message) });
 }
 
 function hostOf(ctx: RuleContext, door: Door): BimElement | undefined {

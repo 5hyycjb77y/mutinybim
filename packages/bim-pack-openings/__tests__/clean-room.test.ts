@@ -14,7 +14,8 @@ import { norm, termHits } from "./helpers/term-match";
 const ROOT = join(__dirname, "..");
 const SRC = join(ROOT, "src");
 // bim-kernel/lifecycle is the kernel's public stage entry (bim-pack itself imports it); src uses only currentStageIdOf.
-const ALLOWED = new Set(["@permitzip/bim-pack/runtime", "@permitzip/bim-kernel", "@permitzip/bim-kernel/rated-routes", "@permitzip/bim-kernel/lifecycle", "zod"]);
+const ALLOWED = new Set(["@permitzip/bim-pack/runtime", "@permitzip/bim-kernel", "@permitzip/bim-kernel/rated-routes", "@permitzip/bim-kernel/lifecycle", "@permitzip/bim-units", "zod"]);
+// Batch 16: bim-units, for lengths (review on #437). The kernel itself depends on it, so a bare kernel has it too.
 const OWNER = ["permit", "zip"].join("");
 const BARE_MARKER = ["@mutinybim", "bare-kernel"].join("-");
 const BARE_FILES = new Set(["__tests__/isolation.test.ts", "__tests__/rating-rule.bare.test.ts"]);
@@ -40,16 +41,16 @@ describe("clean room: public checks", () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Record<string, unknown>;
 
   // Review fix: the agreed name and exactly the agreed peers, so a different scope or an extra peer fails.
-  it("package.json is an unscoped private package with only kernel, pack and zod peers", () => {
+  it("package.json is an unscoped private package with only kernel, pack, units and zod peers", () => {
     expect(pkg.name).toBe("bim-pack-openings");
     expect(pkg.private).toBe(true);
     expect(pkg.license).toBe("Apache-2.0");
     for (const k of ["repository", "publishConfig", "dependencies", "scripts"]) expect([k, pkg[k]]).toEqual([k, undefined]);
     const peers = Object.keys((pkg.peerDependencies ?? {}) as Record<string, string>).sort();
-    expect(peers).toEqual([`@${OWNER}/bim-kernel`, `@${OWNER}/bim-pack`, "zod"]);
+    expect(peers).toEqual([`@${OWNER}/bim-kernel`, `@${OWNER}/bim-pack`, `@${OWNER}/bim-units`, "zod"]);
   });
 
-  it("src imports only the runtime entry, the kernel, rated routes, zod and its own files", () => {
+  it("src imports only the runtime entry, the kernel, rated routes, units, zod and its own files", () => {
     const bad: string[] = [];
     for (const f of SRC_FILES) {
       for (const imp of ts.preProcessFile(f.text, true, true).importedFiles) {

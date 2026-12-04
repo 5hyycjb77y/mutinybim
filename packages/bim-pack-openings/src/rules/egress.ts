@@ -16,6 +16,7 @@ import { blockedStates, mechanicalBlock, passiveOperations, whenBlocked, type Me
 import { isExitDoor } from "../exit";
 import { HARDWARE_SET_TYPE, PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
+import { feetOf } from "../units";
 
 /** The exit door's held electrified lock, when it has one of `lock`'s kind, with the states it blocks. */
 function heldLock(ctx: RuleContext, el: BimElement, lock: "fail_safe" | "fail_secure") {
@@ -46,7 +47,7 @@ const egressBlocked: RuleDef = {
       rule: RULE_IDS.egressBlocked,
       severity: "error",
       elementIds: held.ids,
-      at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
+      at: { level: ctx.levelNameOf(door), x_ft: feetOf(door.position.x), y_ft: feetOf(door.position.y), z_ft: 0 },
       // The outcome comes first, so a long mark or set id can only cut the explanation.
       message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${held.when}, in the modelled states; set ${quoted(held.id, 24)}'s fail-secure electrified lock holds the egress side.`),
     });
@@ -71,7 +72,7 @@ const egressHeldFailSafe: RuleDef = {
       rule: RULE_IDS.egressHeldFailSafe,
       severity: "warning",
       elementIds: held.ids,
-      at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
+      at: { level: ctx.levelNameOf(door), x_ft: feetOf(door.position.x), y_ft: feetOf(door.position.y), z_ft: 0 },
       message: clip(`${doorName(ctx, door)}: can't be exited in one motion ${held.when}, in the modelled states (no release paths); set ${quoted(held.id, 24)}'s fail-safe lock holds the egress side.`),
     });
   },
@@ -105,7 +106,7 @@ function mechanicalRule(id: string, kind: MechanicalBlock["kind"], version: numb
         rule: id,
         severity: "error",
         elementIds: withRecord(ctx.model.elements, door, HARDWARE_SET_TYPE, set.id),
-        at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
+        at: { level: ctx.levelNameOf(door), x_ft: feetOf(door.position.x), y_ft: feetOf(door.position.y), z_ft: 0 },
         message: clip(`${doorName(ctx, door)}: once locked, ${block.words}, with or without power (hardware set ${quoted(set.id, 24)}).`),
       });
     },
@@ -145,7 +146,7 @@ const egressSingleMotion: RuleDef = {
       rule: RULE_IDS.egressSingleMotion,
       severity: "error",
       elementIds: withRecord(ctx.model.elements, door, HARDWARE_SET_TYPE, set.id),
-      at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 },
+      at: { level: ctx.levelNameOf(door), x_ft: feetOf(door.position.x), y_ft: feetOf(door.position.y), z_ft: 0 },
       message: clip(`${doorName(ctx, door)}: takes ${ops.count} operations to exit, not one (hardware set ${quoted(set.id, 24)}: ${ops.latch ? "the latch, and " : ""}${labels} released separately).`),
     });
   },

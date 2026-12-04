@@ -57,7 +57,8 @@ An acceptance recorded under 0.3.0 matches no 0.4.0 finding about a set or table
 library (Openings)" and one rule per library gate, each version 1. They run only on a door that fills a library
 field, so no existing rule decides differently and no rule's `version` moves.
 
-0.7.0 (batch 16) reads 14 weathering sets under their right headers (see the opening library) and adds
+0.7.0 (batch 16) reads 14 weathering sets under their right headers (see the opening library), reads and converts
+lengths through `@permitzip/bim-units` (a peer dependency now), and adds
 `openings.lib_weathering_state_unrecorded`, version 1. No existing rule reads the moved values differently: the
 lost states held text that no gate read as a hold, so no rule's `version` moves.
 
@@ -70,7 +71,9 @@ Which table applies follows the kernel's rule: a table applies at the model's cu
 or names that one, and the project's tables beat the firm's. Two rules are the add-on's own. A saved table of the
 winning scope that can't be read stops the check; it is never passed over for another table. And two tables that
 apply at once stop it too. A cell means what its column's unit says: rating columns are in hours or minutes, and the
-exit width column is in mm, cm, m, in or ft. A table in any other unit is refused when it is saved.
+exit width and deduction columns are in any length unit that `@permitzip/bim-units` knows (mm, cm, m, in, ft, yd and
+the rest, in any of its spellings), converted by bim-units (batch 16). A table in any other unit is refused when it is
+saved.
 
 Batch 13 changed four things about tables, and batch 14 three more (below them):
 - **Every row is checked when a table is saved,** not only the row a door uses. Every rating row's minimum door rating

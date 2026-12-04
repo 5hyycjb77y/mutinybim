@@ -11,6 +11,7 @@ import { doorName, doorOf, type Door } from "../door-facts";
 import { LIBRARY_KEYS, LIBRARY_RULE_IDS, PACK_ID } from "../ids";
 import { checkOpening, GATE_KEYS, GATES, type GateKey, type Level, type OpeningCheck, type OpeningInput } from "../library/opening";
 import { clip } from "../text";
+import { feetOf } from "../units";
 
 const SEVERITY: Readonly<Record<Level, RuleDef["severity"]>> = { hold: "error", unknown: "info", review: "warning" };
 
@@ -71,7 +72,7 @@ function libraryRule(key: GateKey): RuleDef {
       if (!door || !usesLibrary(door)) return;
       const found = checkOf(door).results.find((r) => r.gate === key);
       if (!found) return;
-      ctx.emit({ rule: id, severity: SEVERITY[gate.level], elementIds: [door.id], at: { level: ctx.levelNameOf(door), x_ft: door.position.x / 304.8, y_ft: door.position.y / 304.8, z_ft: 0 }, message: clip(`${doorName(ctx, door)}: ${found.text}.`) });
+      ctx.emit({ rule: id, severity: SEVERITY[gate.level], elementIds: [door.id], at: { level: ctx.levelNameOf(door), x_ft: feetOf(door.position.x), y_ft: feetOf(door.position.y), z_ft: 0 }, message: clip(`${doorName(ctx, door)}: ${found.text}.`) });
     },
   };
 }

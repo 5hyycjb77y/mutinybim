@@ -13,6 +13,7 @@ import type { HardwareSetEntry } from "../hardware-sets";
 import { HARDWARE_SET_TYPE, PACK_ID, RULE_IDS } from "../ids";
 import { fireResistanceRow, ratingState } from "../ratings";
 import { clip, hoursText } from "../text";
+import { feetOf } from "../units";
 
 interface Applies {
   readonly door: Door;
@@ -45,7 +46,7 @@ function applies(ctx: RuleContext, el: Parameters<RuleDef["run"]>[1]): Applies |
 // 40-character mark and set id can only clip the general requirement, never what the record says.
 function emit(ctx: RuleContext, rule: string, a: Applies, message: string): void {
   const el = a.door;
-  ctx.emit({ rule, severity: "error", elementIds: withRecord(ctx.model.elements, el, HARDWARE_SET_TYPE, a.setId), at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+  ctx.emit({ rule, severity: "error", elementIds: withRecord(ctx.model.elements, el, HARDWARE_SET_TYPE, a.setId), at: { level: ctx.levelNameOf(el), x_ft: feetOf(el.position.x), y_ft: feetOf(el.position.y), z_ft: 0 }, message: clip(message) });
 }
 
 const READS = ["wall", "element_type", "service_catalog"] as const;

@@ -12,7 +12,8 @@ import { OPENINGS_PACK } from "../src";
 
 const SRC = join(__dirname, "..", "src");
 // bim-kernel/lifecycle is the kernel's public stage entry (bim-pack itself imports it); src uses only currentStageIdOf.
-const ALLOWED = new Set(["@permitzip/bim-pack/runtime", "@permitzip/bim-kernel", "@permitzip/bim-kernel/rated-routes", "@permitzip/bim-kernel/lifecycle", "zod"]);
+const ALLOWED = new Set(["@permitzip/bim-pack/runtime", "@permitzip/bim-kernel", "@permitzip/bim-kernel/rated-routes", "@permitzip/bim-kernel/lifecycle", "@permitzip/bim-units", "zod"]);
+// Batch 16: bim-units, for lengths (review on #437). The kernel itself depends on it, so a bare kernel has it too.
 
 function srcFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? srcFiles(join(dir, d.name)) : d.name.endsWith(".ts") ? [join(dir, d.name)] : []));
@@ -42,7 +43,7 @@ describe("openings on a bare kernel", () => {
     expect(PackSet.create([ARCHITECTURE_ADDON, OPENINGS_PACK]).has("openings")).toBe(true);
   });
 
-  it("src imports only the runtime entry, the kernel, rated routes, zod and its own files", () => {
+  it("src imports only the runtime entry, the kernel, rated routes, units, zod and its own files", () => {
     const bad: string[] = [];
     for (const file of srcFiles(SRC)) {
       for (const imp of ts.preProcessFile(readFileSync(file, "utf8"), true, true).importedFiles) {

@@ -542,6 +542,28 @@ status in the workbook itself, not from a shift. They are read as not held, as b
 **Final run (ran, logs `b16a-*`):** jest 45 suites, 771 pass, 1 skipped (`--runInBand`, clean-room list set); tsc 0; eslint 0.
 Guards on the changed files: end-of-line guard 0 hits, `scan-public.py` CLEAN, clean-room scan CLEAN.
 
+### Batch 16: lengths through `@permitzip/bim-units` (`__tests__/batch-16-units.test.ts`, ran)
+
+The review on #437 asked for the length and width maths to sit on `@permitzip/bim-units` before it leaves draft. The add-on's
+own factor table (mm, cm, m, in, ft) is gone. A column's unit is looked up in bim-units' registry for the length kind
+(`findUnit`), blank still meaning millimetres, and values are converted by its `convert`: the exit table's width
+and deduction, the overflow check on save, and every finding's position in feet (seven sites that divided by 304.8).
+bim-units is a peer dependency, as for the other packs; the workspace link already exists, so nothing was installed.
+
+What changes: an exit table may now be in any length bim-units knows (yd, km, mi, US survey feet, and spellings
+such as "inches" or "feet"); before, only the five units were accepted. A unit bim-units doesn't know as a length is
+still refused when the table is saved. The clear-width subtraction (nominal width less the deduction) stays a
+subtraction of two millimetre values: no unit is crossed, and routing it through bim-units' SI quantities would
+round-trip millimetres through metres and could move a displayed value across a rounding step. Hours and minutes in
+rating tables are a time, not a length, and keep the add-on's own table.
+
+Tests: no length factor (25.4, 304.8, 0.3048, 0.0254) appears in the add-on's code, the generated library aside
+(it is workbook text); unit spellings and refusals; conversions equal bim-units' `convert` exactly; exit tables in
+yards and inches; a refused unit; a finding's position equal to bim-units' conversion. Every existing exit, deduction
+and rounding test passes unchanged.
+
+**Final run (ran, logs `b16b-*`):** jest 46 suites, 777 pass, 1 skipped; tsc 0; eslint 0. Guards as for batch 16 above.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits

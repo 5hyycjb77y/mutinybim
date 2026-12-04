@@ -15,11 +15,12 @@ import { doorSwing, egressDirection, exitDesignation, exitRow, isExitDoor, occup
 import { PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted, tableName } from "../text";
 import { STAGE_PLAN_READ } from "./reads";
+import { feetOf } from "../units";
 
 type Severity = RuleDef["severity"];
 
 function emit(ctx: RuleContext, rule: string, severity: Severity, el: Door, message: string, ids: readonly string[] = [el.id]): void {
-  ctx.emit({ rule, severity, elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+  ctx.emit({ rule, severity, elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: feetOf(el.position.x), y_ft: feetOf(el.position.y), z_ft: 0 }, message: clip(message) });
 }
 
 /**

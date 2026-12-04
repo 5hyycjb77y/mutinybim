@@ -11,9 +11,10 @@ import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import { doorName, doorOf, doorOperation, readHanding, resolveSet, withRecord, type Door } from "../door-facts";
 import { HARDWARE_SET_TYPE, PACK_ID, RULE_IDS } from "../ids";
 import { clip, quoted } from "../text";
+import { feetOf } from "../units";
 
 function emit(ctx: RuleContext, rule: string, el: Door, message: string, ids: readonly string[] = [el.id], severity: RuleDef["severity"] = "warning"): void {
-  ctx.emit({ rule, severity, elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 }, message: clip(message) });
+  ctx.emit({ rule, severity, elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: feetOf(el.position.x), y_ft: feetOf(el.position.y), z_ft: 0 }, message: clip(message) });
 }
 
 const hardwareSetMissing: RuleDef = {

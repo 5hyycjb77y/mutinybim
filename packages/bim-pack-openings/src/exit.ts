@@ -23,7 +23,7 @@ import {
   OCCUPANT_LOAD_KEY,
 } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
-import { cellProblem, conversionProblem, millimetresPer, missingColumns, oneOfProblem, unitProblems } from "./units";
+import { cellProblem, conversionProblem, lengthUnitOf, millimetresPer, missingColumns, oneOfProblem, toMillimetres, unitProblems } from "./units";
 
 export const EGRESS_DIRECTIONS = ["INWARD", "OUTWARD"] as const;
 export type EgressDirection = (typeof EGRESS_DIRECTIONS)[number];
@@ -74,7 +74,7 @@ export const EXIT_TABLE_SCHEMA = lookupTableSchema
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
     // Batch 14 (Dot's batch 13 check, F8): the required columns at save, not only when a door's lookup reaches them.
     for (const message of missingColumns(t.columns, [EXIT_TABLE_LOAD_COLUMN, EXIT_TABLE_WIDTH_COLUMN, EXIT_TABLE_SWING_COLUMN])) ctx.addIssue({ code: "custom", message });
-    for (const message of unitProblems(t.columns, [EXIT_TABLE_WIDTH_COLUMN, EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")) ctx.addIssue({ code: "custom", message });
+    for (const message of unitProblems(t.columns, [EXIT_TABLE_WIDTH_COLUMN, EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in, ft or another length bim-units knows)")) ctx.addIssue({ code: "custom", message });
     // Batch 10: a text or negative occupant count would be passed over, and a lower row picked without a word.
     const cells = [
       cellProblem(t.columns, t.rows, EXIT_TABLE_LOAD_COLUMN, "the occupant count must be a number of 0 or more"),
@@ -85,8 +85,8 @@ export const EXIT_TABLE_SCHEMA = lookupTableSchema
       cellProblem(t.columns, t.rows, EXIT_TABLE_WIDTH_COLUMN, "the clear width must be a length of 0 or more"),
       oneOfProblem(t.columns, t.rows, EXIT_TABLE_SWING_COLUMN, [0, 1], "swing_with_egress must be 0 or 1"),
       // Batch 11: a width or deduction that is a finite number can still overflow in millimetres, and print as nonsense.
-      conversionProblem(t.columns, t.rows, EXIT_TABLE_WIDTH_COLUMN, millimetresPer, "millimetres"),
-      conversionProblem(t.columns, t.rows, EXIT_TABLE_DEDUCTION_COLUMN, millimetresPer, "millimetres"),
+      conversionProblem(t.columns, t.rows, EXIT_TABLE_WIDTH_COLUMN, toMillimetres, "millimetres"),
+      conversionProblem(t.columns, t.rows, EXIT_TABLE_DEDUCTION_COLUMN, toMillimetres, "millimetres"),
     ];
     for (const message of cells) if (message !== null) ctx.addIssue({ code: "custom", message });
   });
@@ -170,17 +170,15 @@ export function exitRow(elements: Elements, occupants: number): ExitLookup {
   if (typeof best.width !== "number" || !Number.isFinite(best.width) || best.width < 0) return bad(`the clear width from ${best.from} occupants isn't a number`);
   if (best.swing !== 0 && best.swing !== 1) return bad(`swing_with_egress from ${best.from} occupants must be 0 or 1`);
   // The width cell is in its column's unit (millimetres unless it says otherwise).
-  const per = millimetresPer(table.columns[wi]!.unit);
-  if (per === null) return bad(unitProblems(table.columns, [EXIT_TABLE_WIDTH_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")[0]!);
+  if (lengthUnitOf(table.columns[wi]!.unit) === null) return bad(unitProblems(table.columns, [EXIT_TABLE_WIDTH_COLUMN], millimetresPer, "a length (mm, cm, m, in, ft or another length bim-units knows)")[0]!);
   // A stored table can skip the save check; a deduction that isn't a length of 0 or more stops the check.
   const d = best.deduction;
   if (typeof d !== "number" || !Number.isFinite(d) || d < 0) return bad(`the clear width deduction from ${best.from} occupants must be a length of 0 or more`);
-  const dPer = di < 0 ? 1 : millimetresPer(table.columns[di]!.unit);
-  if (dPer === null) return bad(unitProblems(table.columns, [EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")[0]!);
+  if (di >= 0 && lengthUnitOf(table.columns[di]!.unit) === null) return bad(unitProblems(table.columns, [EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in, ft or another length bim-units knows)")[0]!);
   // Batch 11: the converted values are checked again here, on read. The table pick re-parses every stored record with
   // the schema (table-pick.ts), whose conversionProblem refuses these first, so this guard is defence in depth.
-  const minWidthMm = best.width * per;
-  const deductionMm = d * dPer;
+  const minWidthMm = toMillimetres(best.width, table.columns[wi]!.unit)!;
+  const deductionMm = di < 0 ? d : toMillimetres(d, table.columns[di]!.unit)!;
   if (!Number.isFinite(minWidthMm) || !Number.isFinite(deductionMm)) return bad(`a width or deduction from ${best.from} occupants is too large to convert to millimetres`);
   return { s: "ok", name: table.name, minWidthMm, swingWithEgress: best.swing === 1, deductionMm, recordId: pick.recordId };
 }
