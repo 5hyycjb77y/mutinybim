@@ -305,6 +305,36 @@ describe("a part type an older page can't read", () => {
     expect(welcomes().at(-1)?.model?.elements["lvl-foreign"]).toBeDefined();
   });
 
+  it("a fresh copy that runs out of stale reads on a quiet model is retried, not stranded until the next edit", async () => {
+    const sequencer = await Sequencer.start(new InMemoryCommitStore(modelWith(trig, "stranded-recovery")));
+    const hub = new SyncHub(sequencer);
+    await sequencer.submit({ idempotencyKey: "stranded-plain", baseRevision: 0 as ModelState["revision"], actor: avery, command: { type: "save_part_types", types: [{ typeId: "the-type", definition: drain }] } });
+    const old = attach(hub, "old", true);
+    await settle();
+    const welcomes = () => old.received.filter((m) => m.type === "welcome").map((w) => w.model?.revision);
+    expect(welcomes()).toEqual([3]);
+
+    // A head read that lags behind what the hub has already seen saved, four times running: the read limit.
+    const stale = await sequencer.headSnapshot();
+    expect(await createLevel(sequencer, 3 as ModelState["revision"], "lvl-saved")).toMatchObject({ status: "committed" });
+    await settle();
+    const reads = jest.spyOn(sequencer, "headSnapshot");
+    for (let i = 0; i < 4; i++) reads.mockResolvedValueOnce(stale);
+    try {
+      // Catch-up across revision 3 needs a fresh copy; every read comes back stale, so the page is told "unavailable".
+      await hub.handle(old.conn, JSON.stringify({ type: "sync", fromRevision: 2 }));
+      await settle();
+      expect(old.received.at(-1)?.type).toBe("unavailable");
+      // Nobody edits again. The fresh copy still arrives.
+      for (let i = 0; i < 200 && welcomes().length < 2; i++) await new Promise((r) => setTimeout(r, 25));
+      expect(welcomes()).toEqual([3, 4]);
+      expect(old.received.filter((m) => m.type === "welcome").at(-1)?.model?.elements["lvl-saved"]).toBeDefined();
+    } finally {
+      reads.mockRestore();
+      hub.leave(old.conn);
+    }
+  });
+
   it("a model with nothing new opens on an older page as before", async () => {
     const hub = new SyncHub(await Sequencer.start(new InMemoryCommitStore(modelWith(drain, "older-page-plain"))));
     const old = attach(hub, "old", true);

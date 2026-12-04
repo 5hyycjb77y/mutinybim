@@ -74,6 +74,9 @@ export interface JoinTiming {
 
 const JOIN_HISTORY = 50;
 const MAX_WELCOME_READS = 4;
+/** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
+const RECOVERY_RETRY_MS = 100;
+const RECOVERY_RETRY_MAX_MS = 5_000;
 
 /** Who a connection is, once its login has been checked for this model's project. */
 export interface ConnectionPrincipal {
@@ -185,6 +188,8 @@ export class SyncHub {
   /** Connections owed a fresh copy (a change they'd be sent can't be read there) that waits for their held changes to drain, so it never shows one before it is durable. */
   private readonly recovering = new Set<string>();
   private readonly recoveryReads = new Set<string>();
+  /** A timed retry for a fresh copy that ran out of reads: a quiet model sends no durability callback to try again. */
+  private readonly recoveryRetries = new Map<string, { timer: ReturnType<typeof setTimeout> | undefined; attempt: number }>();
   private durable = -1;
   readonly metrics: HubMetrics = { commits: 0, rejections: 0, broadcasts: 0, advances: 0, droppedBroadcasts: 0, unsaved: 0, bytesOut: 0, commitMs: [], joins: [] };
   /** Open schedules, evaluated over the whole model (null: this hub has no evaluator). */
@@ -332,6 +337,7 @@ export class SyncHub {
     this.held.delete(conn.id);
     this.recovering.delete(conn.id);
     this.recoveryReads.delete(conn.id);
+    this.clearRecoveryRetry(conn.id);
     this.schedules?.drop(conn.id);
     this.scheduleHeld.delete(conn.id);
     this.releaseHolds(conn.id);
@@ -644,10 +650,17 @@ export class SyncHub {
     }
     if (!head) {
       this.sendTo(conn, { type: "unavailable", message: STORAGE_UNAVAILABLE });
+      // Still owed a fresh copy. The edits that made these reads stale may all be durable already, so no callback
+      // would try again: retry on a timer.
+      if (this.connections.has(conn.id)) {
+        this.recovering.add(conn.id);
+        this.scheduleRecoveryRetry(conn.id);
+      }
       return;
     }
     this.observedHead = head.revision;
     this.recovering.delete(conn.id);
+    this.clearRecoveryRetry(conn.id);
     const interest = this.interests.get(conn.id);
     const sliceStarted = performance.now();
     this.modelId = head.modelId;
@@ -771,7 +784,10 @@ export class SyncHub {
       if (!conn) continue;
       this.recoveryReads.add(id);
       void this.sendWelcome(conn, performance.now(), true)
-        .catch((err: unknown) => console.error("[bim-sync] fresh copy after held changes failed", { id, err }));
+        .catch((err: unknown) => {
+          console.error("[bim-sync] fresh copy after held changes failed", { id, err });
+          if (this.connections.has(id)) this.scheduleRecoveryRetry(id);
+        });
     }
     for (const id of this.scheduleHeld.keys()) {
       const conn = this.connections.get(id);
@@ -788,6 +804,25 @@ export class SyncHub {
   private removePending(index: Map<string, Set<number>>, id: string, revision: number): void {
     const pending = index.get(id);
     if (pending?.delete(revision) && pending.size === 0) index.delete(id);
+  }
+
+  private scheduleRecoveryRetry(id: string): void {
+    const entry = this.recoveryRetries.get(id) ?? { timer: undefined, attempt: 0 };
+    if (entry.timer !== undefined) return;
+    const delay = Math.min(RECOVERY_RETRY_MAX_MS, RECOVERY_RETRY_MS * 2 ** entry.attempt);
+    entry.attempt++;
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      if (this.connections.has(id) && this.recovering.has(id)) this.releaseHeld();
+    }, delay);
+    (entry.timer as { unref?: () => void }).unref?.();
+    this.recoveryRetries.set(id, entry);
+  }
+
+  private clearRecoveryRetry(id: string): void {
+    const entry = this.recoveryRetries.get(id);
+    if (entry?.timer !== undefined) clearTimeout(entry.timer);
+    this.recoveryRetries.delete(id);
   }
 
   /** The newest revision this connection may be told about (its own unsaved edit holds it back). */
