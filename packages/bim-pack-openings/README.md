@@ -230,13 +230,15 @@ kept: a restraint is only a label and how it opens.
 
 ### The opening library (batch 15)
 
-The opening library is drawn from the owner's Batch 41 hardware workbook, read only. It holds the generic records:
-door types, frame types, hardware sets, security types, weathering sets, finish sets, security options, performance
-sets, application sets, component families with their lines per record, a register of manufacturer models and the
-office function matrix. Records tied to a real building or opening are left out. Manufacturer and model strings are
-kept exactly as the workbook writes them, never corrected, with the workbook's mark on each product claim
-(`workbook-reference-unverified`, `not-an-exact-product-reference` or `generic-basis-not-a-named-product`): none is a
-verified product.
+The opening library is drawn from the owner's Batch 41 hardware workbook, read only. It holds every record of the
+workbook's door types, frame types, hardware sets, security types, weathering sets, finish sets, security options,
+performance sets, application sets, dimension variants, frame installation options, hardware families, products and
+component families with their lines per record, plus its register of manufacturer models and its office function
+matrix. Project-specific records come in with the generic ones. Each record keeps every filled column: the ones the
+checks read as named fields, the rest in `details`, keyed by the workbook's column name. Left out: the provenance
+columns that point at the workbook's source files. Manufacturer and model strings are kept exactly as the workbook
+writes them, never corrected, with the workbook's mark on each product claim (`workbook-reference-unverified`,
+`not-an-exact-product-reference` or `generic-basis-not-a-named-product`): none is a verified product.
 
 An opening chains a door type, a frame type, a library hardware set (`openings.library_set`, not the hardware-set
 record that `openings.hardware_set` names), a security type, a weathering set and a finish set. Each owns component
@@ -251,11 +253,12 @@ Each gate of the workbook's rules is one rule here, at one of three levels:
 - review (warning): the library can't approve it; a person must, and can accept the finding.
 
 There is no pass. A rated or tested parent (the fire-rated door and frame evidence parents, the stainless acoustic
-types, the ballistic placeholders) can't be assigned as approved: its own status holds it. The security types are
-archetypes, offered as options only: none says which device a real opening has. End-of-line security devices are out
-of scope: each security type keeps only their roles (door monitoring, credential, a second credential, exit request)
-with the workbook's answer, and the components they were are generic "device out of scope" plates. The hardware
-interface (electrified lock, lock model, wire transfer) stays as the workbook has it.
+types, the ballistic placeholders) can't be assigned as approved: its own status holds it. Security types are offered
+as options only. End-of-line security devices (contacts, readers, second credentials, the one added device)
+are out of scope: each security type keeps their roles (contact, reader, second credential, REX) with the workbook's
+answer, and a device's model, location, offset or mounting dimension is a generic "security device — out of scope"
+plate. So are the four device components (`DEVICE-PLATE-*`). The hardware interface stays as the workbook has it:
+electrified lock, lock model, transfer and cables, boxes, conduit, wiring, service loops and power.
 
 - `openings.lib_set_unknown` (error, workbook B41-001): the door names no library hardware set, or one the library doesn't have.
 - `openings.lib_door_type_missing` (info, workbook B41-002): no door type, so construction and preparation aren't checked.
@@ -271,12 +274,17 @@ interface (electrified lock, lock model, wire transfer) stays as the workbook ha
 - `openings.lib_quantity_unknown` (error, workbook B41-014): a component line has no quantity; its total is withheld. No kept line lacks one today.
 - `openings.lib_component_overlap` (error, workbook B41-015): two of the opening's records supply the same component; its quantity is withheld. No kept pair does today.
 - `openings.lib_product_open` (warning, workbook B41-016): component lines leave manufacturer, model or finish open.
+- `openings.lib_f15_conflict` (error, workbook B41-019): the library set names L9485 as its F15 lock, which the workbook doesn't accept.
 - `openings.lib_model_conflict` (error, workbook B41-020): a model the selection names is marked as a conflict in the workbook's model register. It is never corrected silently.
 - `openings.lib_model_not_orderable` (error, workbook B41-021): a model the selection names is a basis in the register, not an orderable model.
+- `openings.lib_legacy_closer` (warning, workbook B41-022): a legacy 4041 or 4041LP closer is kept; no 4040XP replacement is established.
 - `openings.lib_not_assignable` (error, workbook B41-023): a selected record's own status holds it: blocked, suspended, non-assignable (the rated evidence parents and the ballistic placeholders) or non-procurement.
+- `openings.lib_transfer_ep10c` (error, workbook B41-024): an EP10C transfer stays unresolved, never rewritten as EPT10C.
+- `openings.lib_scramble_stop` (error, workbook B41-025): SEC-G-SCRAMBLE or ABLOY 8810100000 is on STOP.
 - `openings.lib_electrified_contradiction` (error, workbook B41-026): the opening says not electrified, but its records name an electrified lock, strike or transfer.
 - `openings.lib_electrified_no_actuator` (info, workbook B41-027): the opening needs electrification, but no record names an electrified lock or strike. A reader or panic label doesn't.
 - `openings.lib_security_devices_none` (error, workbook B41-028): the opening needs security devices, but its security type is SEC-NONE.
+- `openings.lib_set_not_default` (warning, workbook B41-029): the library set differs from the security type's default set.
 - `openings.lib_electrified_review` (warning, workbook B41-030): an electrified or controlled opening: products, power, fail states, wiring and fire response need review.
 - `openings.lib_fire_door_not_rated` (error, workbook B41-031): the opening needs a fire rating, but its door type is non-rated. A schedule rating can't change the type.
 - `openings.lib_fire_assembly_review` (warning, workbook B41-032): a fire-rated opening needs one complete listed assembly; a parent, a label or a panic device isn't enough.
@@ -291,8 +299,7 @@ interface (electrified lock, lock model, wire transfer) stays as the workbook ha
 - `openings.lib_fire_rating_missing` (info, workbook B41-042): the opening needs a fire rating, but the rating it needs isn't recorded.
 
 Gates not ported: the jurisdiction and code-edition gates (B41-009, 010, 041) and the opening quantity (012), which
-the model doesn't carry; the source-coverage gates (017, 018); and the gates only left-out records could trigger
-(019, 022, 024, 025, 029).
+the model doesn't carry, and the source-coverage gates (017, 018). Every other gate is ported.
 
 **The part-number reader** (`readPart`) splits a model string into segments (series, function, suffix, trim, finish,
 and models it knows whole) and writes the paragraph: what each segment means, and what the workbook leaves open
@@ -300,7 +307,8 @@ about it. "ND50PD RHO 626" reads as the ND series (Grade 1 cylindrical), the off
 the office standard's cylindrical trim and finish 626, satin chrome. Roles come from where a segment sits; meanings
 come only from the workbook: its office hardware standard, its office function matrix, its hardware sets'
 lock-function and finish columns, its model register and its product-coverage notes. A segment the workbook doesn't
-explain is named as unread, never guessed: across the library that is LDW and NRP. `setsByFunction` groups the
+explain is named as unread, never guessed: across the library that is 06, CON, LDW and NRP. Where two sheets
+disagree (the P suffix: left open by the coverage notes, a conventional cylinder by the F07 storeroom set), both are said. `setsByFunction` groups the
 library's hardware sets by ANSI/BHMA function.
 
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design

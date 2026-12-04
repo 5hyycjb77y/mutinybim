@@ -12,18 +12,22 @@ import {
   COMPONENT_MAPPINGS,
   COMPONENTS,
   componentTotals,
+  DIMENSION_VARIANTS,
   DOOR_TYPES,
   FINISH_SETS,
+  FRAME_INSTALL_OPTIONS,
   FRAME_TYPES,
   FUNCTION_MATRIX,
   GATE_KEYS,
   GATES,
+  HARDWARE_FAMILIES,
   HARDWARE_SETS,
   LIBRARY_KEYS,
   LIBRARY_RULE_IDS,
   libraryModelStrings,
   MODEL_REGISTER,
   PERFORMANCE_SETS,
+  PRODUCTS,
   readPart,
   readTri,
   SECURITY_OPTIONS,
@@ -48,7 +52,7 @@ const STC46_OFFICE_ELECTRIFIED: OpeningInput = { ...ALL_NO, doorType: "DT-HM-AC-
 const UNKNOWN_RATING: OpeningInput = { ...ALL_NO, doorType: "DT-HM-FR-75-SYS", frameType: "FT-HM-UTILITY", hardwareSet: "HW-OFC-MOR-STOR", securityType: "SEC-NONE", fire: "yes", fireRating: "75 min" };
 
 describe("the library's tables", () => {
-  it("holds the records kept from the workbook, by table", () => {
+  it("holds every record of the workbook's ported tables", () => {
     const counts = {
       doorTypes: DOOR_TYPES.length,
       frameTypes: FRAME_TYPES.length,
@@ -63,12 +67,17 @@ describe("the library's tables", () => {
       componentMappings: COMPONENT_MAPPINGS.length,
       modelRegister: MODEL_REGISTER.length,
       functionMatrix: FUNCTION_MATRIX.length,
+      dimensionVariants: DIMENSION_VARIANTS.length,
+      frameInstallOptions: FRAME_INSTALL_OPTIONS.length,
+      hardwareFamilies: HARDWARE_FAMILIES.length,
+      products: PRODUCTS.length,
     };
-    expect(counts).toStrictEqual({ doorTypes: 24, frameTypes: 17, hardwareSets: 16, securityTypes: 12, weatheringSets: 15, finishSets: 13, securityOptions: 2, performanceSets: 6, applicationSets: 10, components: 128, componentMappings: 134, modelRegister: 14, functionMatrix: 5 });
+    // Every record of every ported table: the workbook's own counts.
+    expect(counts).toStrictEqual({ doorTypes: 26, frameTypes: 19, hardwareSets: 22, securityTypes: 21, weatheringSets: 16, finishSets: 14, securityOptions: 6, performanceSets: 6, applicationSets: 10, components: 173, componentMappings: 238, modelRegister: 15, functionMatrix: 5, dimensionVariants: 12, frameInstallOptions: 3, hardwareFamilies: 3, products: 23 });
   });
 
-  it("codes are unique in each table, and every mapping names a kept record and component", () => {
-    for (const rows of [DOOR_TYPES, FRAME_TYPES, HARDWARE_SETS, SECURITY_TYPES, WEATHERING_SETS, FINISH_SETS, SECURITY_OPTIONS, PERFORMANCE_SETS, APPLICATION_SETS, COMPONENTS]) {
+  it("codes are unique in each table, and every mapping names a record and component that exist", () => {
+    for (const rows of [DOOR_TYPES, FRAME_TYPES, HARDWARE_SETS, SECURITY_TYPES, WEATHERING_SETS, FINISH_SETS, SECURITY_OPTIONS, PERFORMANCE_SETS, APPLICATION_SETS, COMPONENTS, DIMENSION_VARIANTS, FRAME_INSTALL_OPTIONS, HARDWARE_FAMILIES, PRODUCTS]) {
       expect(new Set(rows.map((r) => r.code)).size).toBe(rows.length);
     }
     const owners: Record<string, readonly { code: string }[]> = { door_type: DOOR_TYPES, frame_type: FRAME_TYPES, hardware_set: HARDWARE_SETS, security_type: SECURITY_TYPES, weathering_set: WEATHERING_SETS, finish_set: FINISH_SETS, security_option: SECURITY_OPTIONS, performance_set: PERFORMANCE_SETS };
@@ -77,10 +86,42 @@ describe("the library's tables", () => {
       expect([m.owner, m.ownerCode, owners[m.owner]!.some((r) => r.code === m.ownerCode)]).toStrictEqual([m.owner, m.ownerCode, true]);
       expect([m.component, parts.has(m.component)]).toStrictEqual([m.component, true]);
     }
+    for (const p of PRODUCTS) for (const c of p.components) expect([p.code, c, parts.has(c)]).toStrictEqual([p.code, c, true]);
   });
 
-  it("has the twelve security archetypes, as options only", () => {
-    expect(SECURITY_TYPES.map((s) => s.code)).toStrictEqual(["SEC-READER-DPS", "SEC-EM-READER", "SEC-NONE", "SEC-DPS", "SEC-READER-DPS-REX", "SEC-STRIKE-READER", "SEC-STRIKE-READER-KP", "SEC-EM-READER-KP", "SEC-EXIT-QEL", "SEC-EXIT-EL", "SEC-INTERLOCK", "SEC-SPECIAL"]);
+  it("keeps every other filled column literally, keyed by the workbook's column name, but no provenance column", () => {
+    const storeroom = HARDWARE_SETS.find((r) => r.code === "HW-F07-L9080P-06N-626")!;
+    expect(storeroom.lockModel).toBe("L9080P 06N 626");
+    expect(storeroom.details["Cylinder/Core"]).toBe("Conventional cylinder shown by model suffix P; keying TBD");
+    expect(DIMENSION_VARIANTS[0]!.details["Opening Module"]).toBe("100 mm module");
+    for (const rows of [DOOR_TYPES, FRAME_TYPES, HARDWARE_SETS, SECURITY_TYPES, WEATHERING_SETS, FINISH_SETS, SECURITY_OPTIONS, PERFORMANCE_SETS, APPLICATION_SETS, DIMENSION_VARIANTS, FRAME_INSTALL_OPTIONS, HARDWARE_FAMILIES]) {
+      for (const r of rows) expect([r.code, "Source" in r.details, "Source / Traceability" in r.details]).toStrictEqual([r.code, false, false]);
+    }
+  });
+
+  it("gives every end-of-line security device a generic plate: a role, never a model, location or offset", () => {
+    const PLATE = "security device — out of scope";
+    const plates = COMPONENTS.filter((c) => c.code.startsWith("DEVICE-PLATE-"));
+    expect(plates.map((c) => [c.code, c.description, c.manufacturer, c.model, c.finish])).toStrictEqual([
+      ["DEVICE-PLATE-CONTACT", "Security device — out of scope (contact)", "", "", ""],
+      ["DEVICE-PLATE-READER", "Security device — out of scope (reader)", "", "", ""],
+      ["DEVICE-PLATE-SECOND-CREDENTIAL", "Security device — out of scope (second credential)", "", "", ""],
+      ["DEVICE-PLATE-ADDED-DEVICE", "Security device — out of scope (added device)", "", "", ""],
+    ]);
+    const generic = new Set(["", "Yes", "No", "None", "TBD", "By approved variant", "Project-specific"]);
+    for (const s of SECURITY_TYPES) {
+      for (const role of [s.contact, s.reader, s.secondCredential]) expect([s.code, generic.has(role) || role.endsWith(PLATE)]).toStrictEqual([s.code, true]);
+      const where = s.details["DPS Location"] ?? "";
+      expect([s.code, ["", PLATE, "Exact approved contact/template and opening condition", "TBD per opening"].includes(where)]).toStrictEqual([s.code, true]);
+      expect([s.code, ["", PLATE, "No universal offset", "TBD"].includes(s.details["DPS Edge Offset"] ?? "")]).toStrictEqual([s.code, true]);
+    }
+    // The hardware interface stays literal.
+    const a5 = SECURITY_TYPES.find((s) => s.code === "SEC-F-VAR-A5")!;
+    expect([a5.lockModel, a5.wireTransfer, a5.details["Transfer Cable"], a5.details["Lock Cable"]]).toStrictEqual(["Schlage L9492EU-06-626-CON", "Von Duprin EPT10C", "Allegion CON-192P", "Allegion CON-50"]);
+  });
+
+  it("has all twenty-one security types, the project types and the archetypes, as options only", () => {
+    expect(SECURITY_TYPES.map((s) => s.code)).toStrictEqual(["SEC-A", "SEC-F", "SEC-F-VAR-A5", "SEC-EM-VAR-FACTORY", "SEC-EM-VAR-CONCRETE", "SEC-G-SCRAMBLE", "SEC-F-VAR-SVC", "SEC-D2-117V-PANIC", "SEC-READER-DPS", "SEC-B-STRIKE-KP", "SEC-EM-READER", "SEC-NONE", "SEC-DPS", "SEC-READER-DPS-REX", "SEC-STRIKE-READER", "SEC-STRIKE-READER-KP", "SEC-EM-READER-KP", "SEC-EXIT-QEL", "SEC-EXIT-EL", "SEC-INTERLOCK", "SEC-SPECIAL"]);
   });
 
   it("keeps every component's unverified mark: none is a verified product", () => {
@@ -131,7 +172,7 @@ describe("the part-number reader", () => {
     const r = readPart("L9080P 06N 626", "Schlage");
     expect(r.segments.map((s) => [s.text, s.role])).toStrictEqual([["L9", "series"], ["080", "function"], ["P", "suffix"], ["06N", "trim"], ["626", "finish"]]);
     expect(r.segments[1]!.meaning).toBe("the storeroom function, ANSI/BHMA F07 (storage, electrical, telecom, mechanical, custodial, records, service)");
-    expect(r.segments[2]!.gap).toBe("the workbook leaves its exact meaning open, as an ordering decision");
+    expect(r.segments[2]!.gap).toBe("the workbook leaves its exact meaning open, as an ordering decision; its F07 storeroom set reads it as a conventional cylinder");
   });
 
   it("names exactly the segments it can't read", () => {
@@ -162,6 +203,13 @@ describe("the part-number reader", () => {
     expect(readPart("9875 smooth case or 9975 grooved case").paragraph).toContain("It names alternatives, not one model.");
   });
 
+  it("reads a trim the workbook names only on a component, and a cable's length", () => {
+    expect(readPart("L9485 06B", "Schlage").segments.map((s) => [s.text, s.role])).toStrictEqual([["L9", "series"], ["485", "function"], ["06B", "trim"]]);
+    const cable = readPart("CON-192P 192 in.", "Allegion");
+    expect(cable.unread).toStrictEqual([]);
+    expect(cable.paragraph).toContain("192 in. is the length.");
+  });
+
   it("reads a basis as a basis and blank as none", () => {
     expect(readPart("TBD", "TBD").kind).toBe("basis");
     expect(readPart("Complete listed assembly required", "None approved").kind).toBe("basis");
@@ -184,7 +232,7 @@ describe("the part-number reader", () => {
       }
     }
     // The only segments the workbook leaves unexplained across the whole library.
-    expect([...unread].sort()).toStrictEqual(["LDW", "NRP"]);
+    expect([...unread].sort()).toStrictEqual(["06", "CON", "LDW", "NRP"]);
   });
 });
 
@@ -257,12 +305,17 @@ describe("gates", () => {
     quantity_unknown: { ...ALL_NO, securityType: "SEC-READER-DPS" },
     component_overlap: { ...ALL_NO },
     product_open: STC46_OFFICE_ELECTRIFIED,
+    f15_conflict: { ...ALL_NO, hardwareSet: "HW-F15-4041" },
     model_conflict: STC46_OFFICE_ELECTRIFIED,
     model_not_orderable: STAIR_60_PANIC,
+    legacy_closer: { ...ALL_NO, hardwareSet: "HW-F15-4041" },
     not_assignable: STAIR_60_PANIC,
+    transfer_ep10c: { ...ALL_NO, securityType: "SEC-EM-VAR-FACTORY" },
+    scramble_stop: { ...ALL_NO, securityType: "SEC-G-SCRAMBLE" },
     electrified_contradiction: { ...ALL_NO, securityType: "SEC-EM-READER" },
     electrified_no_actuator: { ...ALL_NO, securityType: "SEC-NONE", electrified: "yes" },
     security_devices_none: { ...ALL_NO, securityType: "SEC-NONE", securityDevices: "yes" },
+    set_not_default: { ...ALL_NO, hardwareSet: "HW-OFC-MOR-STOR", securityType: "SEC-F" },
     electrified_review: STC46_OFFICE_ELECTRIFIED,
     fire_door_not_rated: { ...ALL_NO, doorType: "DT-HM-AC-STC40-1.6MM", fire: "yes" },
     fire_assembly_review: STAIR_60_PANIC,
@@ -281,7 +334,7 @@ describe("gates", () => {
     expect(gates(CASES[key])).toContain(key);
   });
 
-  it("no kept record pair supplies one component twice, and every kept line has a quantity: those two gates can't fire on the library", () => {
+  it("no record pair supplies one component twice, and every line has a quantity: those two gates can't fire on the library", () => {
     // Every pair of owners of one opening, tried: no component comes from two records.
     const owned = new Map<string, Set<string>>();
     for (const m of COMPONENT_MAPPINGS) if (["door_type", "frame_type", "hardware_set", "security_type", "weathering_set", "finish_set"].includes(m.owner)) owned.set(m.component, new Set([...(owned.get(m.component) ?? []), m.owner]));
@@ -369,7 +422,7 @@ describe("through lint", () => {
 
   it("every library rule fires through lint on some made-up door", () => {
     const seen = new Set<string>();
-    const inputs: OpeningInput[] = [STAIR_60_PANIC, STC46_OFFICE_ELECTRIFIED, UNKNOWN_RATING, { ...ALL_NO, hardwareSet: "HW-X", frameType: "FT-X", securityType: "SEC-X", weatheringSet: "WT-X", finishSet: "FN-X" }, { ...ALL_NO, securityType: "SEC-EM-READER" }, { ...ALL_NO, securityType: "SEC-NONE", electrified: "yes", securityDevices: "yes", accessible: "yes", weathering: "yes" }, { ...ALL_NO, doorType: "DT-HM-AC-STC40-1.6MM", fire: "yes" }, { ...ALL_NO, weatheringSet: "WT-INT-LIGHT", egress: "" }];
+    const inputs: OpeningInput[] = [STAIR_60_PANIC, STC46_OFFICE_ELECTRIFIED, UNKNOWN_RATING, { ...ALL_NO, hardwareSet: "HW-X", frameType: "FT-X", securityType: "SEC-X", weatheringSet: "WT-X", finishSet: "FN-X" }, { ...ALL_NO, securityType: "SEC-EM-READER" }, { ...ALL_NO, securityType: "SEC-NONE", electrified: "yes", securityDevices: "yes", accessible: "yes", weathering: "yes" }, { ...ALL_NO, doorType: "DT-HM-AC-STC40-1.6MM", fire: "yes" }, { ...ALL_NO, weatheringSet: "WT-INT-LIGHT", egress: "" }, { ...ALL_NO, hardwareSet: "HW-F15-4041" }, { ...ALL_NO, securityType: "SEC-EM-VAR-FACTORY" }, { ...ALL_NO, hardwareSet: "HW-OFC-MOR-STOR", securityType: "SEC-G-SCRAMBLE" }, { ...ALL_NO, hardwareSet: "HW-OFC-MOR-STOR", securityType: "SEC-F" }];
     inputs.forEach((input, i) => lib(model(fields(input), `b15-${i}`)).forEach((f) => seen.add(f.rule)));
     const unreachable = new Set<string>([LIBRARY_RULE_IDS.component_overlap, LIBRARY_RULE_IDS.quantity_unknown]);
     expect([...seen].sort()).toStrictEqual(ALL_LIBRARY_RULE_IDS.filter((r) => !unreachable.has(r)).sort());

@@ -8,7 +8,7 @@
  * of manufacturer models and its product-coverage notes. A segment the workbook doesn't explain is left unread and
  * named, never guessed. Manufacturer and model strings are kept exactly as written.
  */
-import { COMPONENTS, FUNCTION_MATRIX, HARDWARE_SETS, MODEL_REGISTER } from "./data";
+import { COMPONENTS, FUNCTION_MATRIX, HARDWARE_SETS, MODEL_REGISTER, PRODUCTS } from "./data";
 import type { ModelRegisterRow } from "./types";
 import { isUnresolved } from "./words";
 
@@ -61,11 +61,12 @@ const SERIES: Readonly<Record<string, string>> = {
 const TRIMS: Readonly<Record<string, Fact>> = {
   RHO: { meaning: "the office standard's trim for cylindrical locks", gap: "the workbook doesn't name the design" },
   "06N": { meaning: "the office standard's trim for mortise locks", gap: "the workbook doesn't name the design" },
+  "06B": { meaning: "a mortise trim, as the workbook's F15 lockset component names it", gap: "the workbook doesn't name the design" },
 };
 
 /** L Series suffix letters the workbook explains. */
 const L_SUFFIXES: Readonly<Record<string, Fact>> = {
-  P: { meaning: "a cylinder suffix", gap: "the workbook leaves its exact meaning open, as an ordering decision" },
+  P: { meaning: "a cylinder suffix", gap: "the workbook leaves its exact meaning open, as an ordering decision; its F07 storeroom set reads it as a conventional cylinder" },
   EU: { meaning: "electrically unlocked, fail secure", gap: "the exact function and egress need review" },
   EL: { meaning: "electrically locked, fail safe", gap: "the exact function and egress need review" },
 };
@@ -107,10 +108,8 @@ interface FunctionFact {
 function functionTables(): { nd: Map<string, FunctionFact>; l: Map<string, FunctionFact> } {
   const nd = new Map<string, FunctionFact>();
   const l = new Map<string, FunctionFact>();
-  const ansiOf = (model: string) => {
-    const set = HARDWARE_SETS.find((s) => s.lockModel === model);
-    return set ? functionOf(set.lockFunction) : null;
-  };
+  // The first set with this lock model whose function reads as "use / Fnn" (a project set may word it otherwise).
+  const ansiOf = (model: string) => HARDWARE_SETS.filter((s) => s.lockModel === model).map((s) => functionOf(s.lockFunction)).find((fn) => fn !== null) ?? null;
   for (const row of FUNCTION_MATRIX) {
     const c = /^ND(\d{2}[A-Z]*)\s/.exec(row.cylindrical);
     if (c) nd.set(c[1]!, { use: row.use, defaultUse: row.defaultUse, fn: ansiOf(row.cylindrical) });
@@ -181,6 +180,8 @@ function carve(model: string): Piece[] {
   take(/\bVon Duprin\b/g, (m) => ({ text: m[0], role: "manufacturer", meaning: "the manufacturer" }));
   take(/\b\d+(?:\.\d+)?\s?in\.(?:\s+high)?\s+x\s+\d+(?:\.\d+)?\s?in\./g, (m) => ({ text: m[0], role: "size", meaning: "the size" }));
   take(/(?<![\d.])0?\.\d+\s?in\.\s+stainless\b/g, (m) => ({ text: m[0], role: "material", meaning: "the plate's thickness and material" }));
+  // A cable's length, written with its unit after the part (CON-192P 192 in.).
+  take(/(?<![\w./-])\d+\s?in\.(?!\s*(?:x|high))/g, (m) => ({ text: m[0], role: "size", meaning: "the length" }));
   spans.sort((a, b) => a.at - b.at);
   const out: Piece[] = [];
   let i = 0;
@@ -266,7 +267,7 @@ function sentence(s: Segment): string {
     case "note":
       return `The workbook adds "${s.text}".`;
     case "size":
-      return `${s.text} is the size.`;
+      return `${s.text} is ${s.meaning ?? "the size"}.`;
     case "material":
       return `${s.text} is the thickness and material.`;
     case "finish":
@@ -346,7 +347,7 @@ export interface LibraryModelString {
 
 /** Every manufacturer and model string the library holds, where it sits, for reading one by one. */
 export function libraryModelStrings(): LibraryModelString[] {
-  const all: LibraryModelString[] = [...modelStringsOfSets(), ...modelStringsOfComponents(), ...MODEL_REGISTER.map((r) => ({ where: `register ${r.model}`, manufacturer: r.manufacturer, model: r.model })), ...FUNCTION_MATRIX.flatMap((r) => [r.cylindrical, r.mortise].map((model) => ({ where: `function matrix ${r.use}`, manufacturer: "Schlage", model })))];
+  const all: LibraryModelString[] = [...modelStringsOfSets(), ...modelStringsOfComponents(), ...MODEL_REGISTER.map((r) => ({ where: `register ${r.model}`, manufacturer: r.manufacturer, model: r.model })), ...PRODUCTS.map((p) => ({ where: `product ${p.code}`, manufacturer: p.manufacturer, model: p.model, finish: p.finish, evidence: p.evidence })), ...FUNCTION_MATRIX.flatMap((r) => [r.cylindrical, r.mortise].map((model) => ({ where: `function matrix ${r.use}`, manufacturer: "Schlage", model })))];
   return all.filter((s) => s.model.trim() !== "");
 }
 

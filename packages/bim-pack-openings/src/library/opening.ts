@@ -202,6 +202,7 @@ interface Gate {
   readonly find: (f: Facts) => string | null;
 }
 
+const lineText = (l: ComponentLine) => `${l.component.description} | ${l.component.manufacturer} | ${l.component.model}`;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const isNonRated = (rating: string) => /\bNR\b|non[- ]rated|fire\s+TBD/i.test(rating);
 
@@ -268,6 +269,12 @@ export const GATES = {
       return n ? `${count(n, "component line")} leave manufacturer, model or finish open` : null;
     },
   },
+  f15_conflict: {
+    source: "B41-019",
+    level: "hold",
+    title: "L9485 named as the F15 basis",
+    find: (f) => (f.sel.set && /\bF15\b/i.test(f.sel.set.lockFunction) && hasToken(f.sel.set.lockModel, "L9485") ? `library set ${f.sel.set.code} names L9485 as its F15 lock, which the workbook doesn't accept; resolve the function, no automatic L9486` : null),
+  },
   model_conflict: {
     source: "B41-020",
     level: "hold",
@@ -280,11 +287,32 @@ export const GATES = {
     title: "Model is a basis, not an orderable model",
     find: (f) => (f.notOrderable.length ? `${f.notOrderable.join(", ")} is a basis, not an orderable model; resolve the exact device` : null),
   },
+  legacy_closer: {
+    source: "B41-022",
+    level: "review",
+    title: "Legacy 4041 closer kept",
+    find: (f) => {
+      const texts = [f.sel.set?.closerModel ?? "", ...f.lines.map((l) => l.component.model)];
+      return texts.some((t) => hasToken(t, "4041") || hasToken(t, "4041LP")) ? "a legacy 4041 or 4041LP closer is kept; the workbook doesn't establish a 4040XP replacement" : null;
+    },
+  },
   not_assignable: {
     source: "B41-023",
     level: "hold",
     title: "Library record that may not be assigned",
     find: (f) => (f.held.length ? `${f.held.join(", ")}: held by its library status (blocked, suspended, non-assignable or non-procurement)` : null),
+  },
+  transfer_ep10c: {
+    source: "B41-024",
+    level: "hold",
+    title: "EP10C transfer unresolved",
+    find: (f) => ([f.sel.security?.wireTransfer ?? "", ...f.lines.map(lineText)].some((t) => hasToken(t, "EP10C")) ? "names an EP10C transfer, which stays unresolved; confirm the drawing and the exact product, never rewrite it as EPT10C" : null),
+  },
+  scramble_stop: {
+    source: "B41-025",
+    level: "hold",
+    title: "Security type on STOP: SEC-G-SCRAMBLE or ABLOY 8810100000",
+    find: (f) => (f.sel.security?.code === "SEC-G-SCRAMBLE" || [f.sel.security?.wireTransfer ?? "", ...f.lines.map(lineText)].some((t) => hasToken(t, "8810100000")) ? "SEC-G-SCRAMBLE or ABLOY 8810100000 is on STOP; resolve the product identity and the whole security design" : null),
   },
   electrified_contradiction: {
     source: "B41-026",
@@ -303,6 +331,15 @@ export const GATES = {
     level: "hold",
     title: "Security devices needed, security type SEC-NONE",
     find: (f) => (f.req.securityDevices === "yes" && f.given.security === "SEC-NONE" ? "needs security devices, but its security type SEC-NONE records none" : null),
+  },
+  set_not_default: {
+    source: "B41-029",
+    level: "review",
+    title: "Hardware set differs from the security type's default",
+    find: (f) => {
+      const def = f.sel.security?.defaultSet ?? "";
+      return f.sel.set && SETS.has(def) && def !== f.sel.set.code ? `library set ${f.sel.set.code} differs from security type ${f.sel.security!.code}'s default ${def}; coordinate the override, no equivalence is assumed` : null;
+    },
   },
   electrified_review: {
     source: "B41-030",

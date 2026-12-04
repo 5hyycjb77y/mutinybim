@@ -2,8 +2,12 @@
  * Batch 15: the opening library's row shapes. An opening chains a door type, a frame type, a hardware set, a security
  * type, a weathering set and a finish set; each of those owns component lines, and each line names one component of
  * one component family with a quantity per opening. Performance and application sets say which door and frame types
- * go together for a purpose. Every field is the workbook's own text; a blank field is "".
+ * go together for a purpose. Every field is the workbook's own text; a blank field is "". `details` holds every other
+ * filled column of the record, keyed by the workbook's own column name.
  */
+
+/** The record's other filled columns, keyed by the workbook's column name, values literal. */
+export type Details = Readonly<Record<string, string>>;
 
 export interface DoorTypeRow {
   readonly code: string;
@@ -15,6 +19,7 @@ export interface DoorTypeRow {
   readonly modelBasis: string;
   readonly defaultFrame: string;
   readonly status: string;
+  readonly details: Details;
 }
 
 export interface FrameTypeRow {
@@ -24,6 +29,7 @@ export interface FrameTypeRow {
   readonly construction: string;
   readonly acoustic: string;
   readonly status: string;
+  readonly details: Details;
 }
 
 export interface HardwareSetRow {
@@ -43,22 +49,27 @@ export interface HardwareSetRow {
   readonly exitDevice: string;
   readonly protectionPlate: string;
   readonly otherHardware: string;
+  readonly details: Details;
 }
 
 export interface SecurityTypeRow {
   readonly code: string;
   readonly description: string;
-  /** Device roles. The devices themselves are out of scope: each role keeps the workbook's answer, never a device. */
-  readonly monitoring: string;
-  readonly credential: string;
+  /**
+   * End-of-line device roles: contact, reader, second credential, REX. Each keeps the workbook's
+   * answer; a device's model, location and offset are a "security device — out of scope" plate.
+   */
+  readonly contact: string;
+  readonly reader: string;
   readonly secondCredential: string;
-  readonly exitRequest: string;
+  readonly rex: string;
   readonly electrifiedLock: string;
   readonly lockModel: string;
   readonly wireTransfer: string;
   readonly defaultSet: string;
   readonly parent: string;
   readonly status: string;
+  readonly details: Details;
 }
 
 export interface WeatheringSetRow {
@@ -70,6 +81,7 @@ export interface WeatheringSetRow {
   readonly lifecycle: string;
   readonly assignment: string;
   readonly procurement: string;
+  readonly details: Details;
 }
 
 export interface FinishSetRow {
@@ -78,6 +90,7 @@ export interface FinishSetRow {
   readonly doorFinish: string;
   readonly frameFinish: string;
   readonly hardwareFinish: string;
+  readonly details: Details;
 }
 
 export interface SecurityOptionRow {
@@ -85,6 +98,7 @@ export interface SecurityOptionRow {
   readonly description: string;
   readonly appliesTo: string;
   readonly defaultStatus: string;
+  readonly details: Details;
 }
 
 export interface PerformanceSetRow {
@@ -96,6 +110,7 @@ export interface PerformanceSetRow {
   readonly fireVariant: string;
   readonly status: string;
   readonly recordStatus: string;
+  readonly details: Details;
 }
 
 export interface ApplicationSetRow {
@@ -107,6 +122,40 @@ export interface ApplicationSetRow {
   readonly expectedWeathering: string;
   readonly role: string;
   readonly status: string;
+  readonly details: Details;
+}
+
+/** Opening dimension variants: one dimensional system (metric or imperial) per opening. */
+export interface DimensionVariantRow {
+  readonly code: string;
+  readonly description: string;
+  readonly details: Details;
+}
+
+/** Frame installation options by wall condition. */
+export interface FrameInstallOptionRow {
+  readonly code: string;
+  readonly description: string;
+  readonly appliesTo: string;
+  readonly details: Details;
+}
+
+/** Hardware families: the values a family's hardware sets inherit. */
+export interface HardwareFamilyRow {
+  readonly code: string;
+  readonly description: string;
+  readonly details: Details;
+}
+
+/** The workbook's products: a manufacturer and model string, with the components that use it. */
+export interface ProductRow {
+  readonly code: string;
+  readonly manufacturer: string;
+  readonly model: string;
+  readonly finish: string;
+  readonly evidence: string;
+  readonly procurementApproved: boolean;
+  readonly components: readonly string[];
 }
 
 /** How the workbook marks a component's product claim; none of them is a verified product. */
