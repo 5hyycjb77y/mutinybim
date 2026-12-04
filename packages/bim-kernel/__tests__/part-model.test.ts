@@ -11,6 +11,7 @@ import {
   evaluateFormula,
   executeCommand,
   exampleFloorDrain,
+  exampleFoldingLeaves,
   exampleRooftopUnit,
   isSolidProgramModel,
   localBounds,
@@ -31,10 +32,12 @@ import {
   withPartGroupName,
   type AnyPartModel,
   type Command,
+  type DetailLevel,
   type ModelState,
   type PartTypeDefinition,
   type Sketch,
 } from "../src";
+import { isDetailBlind } from "../src/part-model/mesh-provider";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 
 const IN = 25.4;
@@ -501,6 +504,23 @@ describe("meshes through the geometry engine", () => {
     expect(cache.evaluations).toBe(1);
     expect(partMesh(mid.definition)).not.toBe(first);
     expect(cache.evaluations).toBe(2);
+  });
+
+  it("resolves detail-blind example parts to the same program and bodies at every level", () => {
+    let checked = 0;
+    for (const def of [exampleRooftopUnit(), exampleFloorDrain(), exampleFoldingLeaves()]) {
+      const model = def.model;
+      if (!model || !isDetailBlind(model)) continue;
+      const resolve = (detail: DetailLevel) => resolvePartModel(model, (d) => resolveDim(def, {}, d), { detail });
+      const fine = resolve("fine");
+      for (const level of ["coarse", "medium"] as const) {
+        const resolved = resolve(level);
+        expect(resolved.program).toStrictEqual(fine.program);
+        expect(resolved.bodies).toStrictEqual(fine.bodies);
+      }
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("resolves the same model to the same program every time (determinism)", () => {
