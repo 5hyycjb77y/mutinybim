@@ -28,11 +28,14 @@ instantly. TO MEASURE means an unknown that needs a bench, such as keeper releas
 
 ## Where these files came from
 
-The parts and STR-1 wiring are ported from the author's private door detailer. Its rights holder contributes them under
-Apache-2.0. In porting, every maker name, model number, data-sheet or document id and bench-test reference was replaced
-by generic role words. The behaviour, every non-comment line of TLA+ and every config value are unchanged.
-Bibliographies, receipts from the earlier project, bills of materials, generated sequences and graphs were not ported;
-receipts here are produced by this package's own runs.
+The parts, the STR-1 wiring, the five original STR-1 configs and the expected verdicts in `cases.json` are ported from
+the author's private door detailer. Its owner owns that code and its TLA+ parts, and on 3 Dec 2026 stated that they
+license them under Apache-2.0 (the package LICENSE). Every commit that adds them carries a Developer Certificate of
+Origin (DCO) `Signed-off-by` line. `unequal-timers.cfg` was written here, and so were the witness lengths, graph sizes
+and unequal-timer row in `cases.json`. In porting, every maker name, model number, data-sheet or document id and
+bench-test reference was replaced by generic role words. The behaviour, every non-comment line of TLA+ and every config
+value are unchanged. Bibliographies, receipts from the earlier project, bills of materials, generated sequences and
+graphs were not ported; receipts here are produced by this package's own runs.
 
 ## Running TLC
 
