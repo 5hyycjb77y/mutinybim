@@ -587,6 +587,88 @@ package, so these wait on the owner's approval.
 
 **Final run (ran, logs `b16c-*`):** jest 47 suites, 789 pass, 1 skipped; tsc 0; eslint 0. Guards as for batch 16 above.
 
+### Batch 17: mutation sweep over every rule (`__tests__/batch-17-mutants-*.test.ts`, ran)
+
+Gate prep for the 17 Dec gate. One-line mutants of every library gate (all 38 in `GATES`), the library's facts,
+line buckets and word readers, every door rule (22) and the helpers they decide with (`ratings.ts`,
+`door-facts.ts`, `egress.ts`, `exit.ts`, `table-pick.ts`, `library/words.ts`). The operators flip a comparison,
+swap `&&` and `||`, drop a `!`, swap yes and no, change a blank default, drop a guard, or make a gate or rule
+return nothing. Up to 10 mutants per region (25 for a shared one). Each mutant ran in a scratch copy of the
+package against the whole suite; the copy is never committed (ran).
+
+| Family | Mutants | Killed by the suite | Survived | Real, now killed | Equivalent | Unreachable |
+|---|---|---|---|---|---|---|
+| library | 201 | 172 | 29 | 16 | 8 | 5 |
+| rating | 51 | 39 | 12 | 4 | 6 | 2 |
+| closing | 33 | 31 | 2 | 1 | 1 | 0 |
+| hardware | 65 | 59 | 6 | 6 | 0 | 0 |
+| egress | 51 | 47 | 4 | 3 | 1 | 0 |
+| exit | 124 | 106 | 18 | 12 | 3 | 3 |
+| **all** | **525** | **454** | **71** | **42** | **19** | **10** |
+
+A survivor is **real** when some input the pack accepts tells the mutant from the original; each one now has a
+test that fails on its mutant and passes on the original (ran: all 71 survivors re-run against the batch 17 tests
+alone). **Equivalent** means no input can tell them apart. **Unreachable** means only data or a stored state the
+pack never holds could: the library's own tables, or a record the schema refuses on read.
+
+What the sweep found, by kill test:
+- **A window is not a door** (hardware file). Every rule runs on every opening, and no test had a window. Dropping
+  any rule's door guard crashed lint or reported the window as a door; that's 16 survivors across all six
+  families, killed by one model with a window beside a door.
+- **Public readers at their edges**: `occupantLoad` (blank text, 0, a negative number, infinity, a number written
+  as text), `egressDirection` (blank text, null, a number), `isLocked` with no lock, `hasToken` with the token run
+  into a letter on one side, `isUnresolved` on a named model, `bucketOf` on one made-up row per bucket, and
+  `doorOperation` quoting an object as JSON.
+- **Library gates**: `set_unknown`'s two messages could swap; `compatibility_review` with each of its three codes
+  left out; `conditional_review`'s exact count; `electrified_review` on either requirement alone; a set's
+  actuator by lock function or by lock model alone; a blocked line under a set that isn't held
+  (`HW-BR-LISTED-TBD`).
+- **A rating table row that asks 0 h**: an unrated door in that wall isn't below it.
+- **A stored table that doesn't read**: a name that isn't text falls back to the id (the mutant threw), a
+  wrong-type field is named by its path, and an unknown key at the top gets no path.
+
+Equivalent and unreachable survivors, each with its reason:
+
+| Where | Mutant | Class | Why |
+|---|---|---|---|
+| `rules/closing.ts:31` | drop guard | equivalent | with no rating kind loaded, ratingState is "missing" for the door and the wall, so it returns null anyway |
+| `egress.ts:34` | drop guard | equivalent | precedence drops only `lock === "none"`; isLocked repeats that guard, so a set with no lock still blocks no state |
+| `exit.ts:177` | flip >= | unreachable | a bad deduction unit is refused at save, and the pick re-parses every stored table with that schema first (defence in depth) |
+| `exit.ts:246` | ?? default | equivalent | doorOperation always sets raw when it says unreadable |
+| `rules/exit.ts:104` | flip >= | equivalent | the 1e-6 tolerance means > and >= differ only when clear + 1e-6 equals the minimum exactly in floating point |
+| `table-pick.ts:65` | drop guard | unreachable | a failed schema parse always carries at least one issue |
+| `table-pick.ts:80` | && to \|\| | equivalent | any stored value that isn't an object fails the kind check on the next line, so it reads unreadable either way |
+| `table-pick.ts:81` | drop guard | unreachable | precedence drops only `plan === null`; a stored element is always an object |
+| `library/opening.ts:176` | ?? default | equivalent | a missing record's code is undefined, and the next line drops entries with no code before the status is read |
+| `library/opening.ts:177` | ?? default | equivalent | as above |
+| `library/opening.ts:178` | ?? default | equivalent | as above |
+| `library/opening.ts:249` | disable rule | unreachable | every library mapping has a quantity; batch 15 pins that the gate never fires on the library |
+| `library/opening.ts:250` | drop ! | unreachable | as above |
+| `library/opening.ts:258` | disable rule | unreachable | no library component is supplied by two records; batch 15 pins that the gate never fires on the library |
+| `library/opening.ts:295` | ?? default | equivalent | "x" never holds the token 4041 |
+| `library/opening.ts:319` | ?? default | equivalent | "x" isn't the token EP10C |
+| `library/opening.ts:325` | \|\| to && | unreachable | 8810100000 appears only in SEC-G-SCRAMBLE's own records (its wire transfer and its one mapped component), so the code and the token always come together |
+| `library/opening.ts:325` | ?? default | equivalent | "x" isn't the token 8810100000 |
+| `library/opening.ts:350` | ?? default | equivalent | "x" isn't a set code, just as "" isn't |
+| `library/opening.ts:376` | flip > | unreachable | no library set declares closer quantity 0 with a named model (HW-F07's 0 has a blank model, unresolved either way), and an opening can't bring its own set |
+| `library/words.ts:48` | drop guard | equivalent | with at = -1 the loop's own `i >= 0` test ends it and returns false |
+| `ratings.ts:47` | \|\| to && | equivalent | &&: an unrated-like value never reads alone as the implausible hours; drop guard: precedence drops only `v === undefined`, which isUnratedLike already skips |
+| `ratings.ts:47` | drop guard | equivalent | &&: an unrated-like value never reads alone as the implausible hours; drop guard: precedence drops only `v === undefined`, which isUnratedLike already skips |
+| `ratings.ts:50` | flip <= | equivalent | the 1e-9 tolerance means <= and < differ only at exact floating-point equality |
+| `ratings.ts:50` | && to \|\| | equivalent | the kind reads its keys in parameter order and stops at the first that reads, so the first key that reads alone is the one that set the hours |
+| `ratings.ts:61` | flip > | unreachable | the loaded fire_resistance kind always has levels; only a kind with none would differ |
+| `ratings.ts:61` | flip > | equivalent | the 1e-9 tolerance means > and >= differ only at exact floating-point equality |
+| `ratings.ts:63` | ?? default | unreachable | the loaded kind always has parameter keys |
+| `rules/rating.ts:97` | flip < | equivalent | the 1e-6 tolerance means < and <= differ only when the rating + 1e-6 equals the minimum exactly |
+
+Limits (design): the sweep is a sample, not every line. Each region got at most 10 mutants (25 for a shared one),
+chosen one per operator first, so a region with no survivor isn't proven complete. Closing has no kill test of its
+own: its one real survivor is a dropped door guard, which the window test kills. The sweep script and its scratch
+copy stay out of the repository.
+
+**Final run (ran, logs `b17-*`):** jest 52 suites, 856 pass, 1 skipped; tsc 0; eslint 0. The EOL guard has 0 hits,
+the public scan is CLEAN and the clean-room scan is CLEAN.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
