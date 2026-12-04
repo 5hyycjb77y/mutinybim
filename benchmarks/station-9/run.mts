@@ -96,9 +96,10 @@ const REGISTRY: Record<string, { tier: "fast" | "heavy"; status?: "planned" | "r
   "m7.erv-airflow": { tier: "fast" }, "m7.erv-leaving-air": { tier: "fast" }, "m7.load-table": { tier: "fast", status: "planned" },
   "heavy.chain-rebuild": { tier: "heavy", status: "runnable" }, "heavy.five-door-energyplus": { tier: "heavy", status: "runnable" },
 };
-// A known gap is accepted only with its recorded symptom: the bay doors found in the envelope, by mark.
-// Anything else (no door, other doors, an inconsistent net area) is an ordinary failure.
-const KNOWN_GAPS: Record<string, string> = { "bay.doors-in-envelope": "D1117-A", "bay.net-wall-area": "D1117-A" };
+// A known gap is accepted only with its recorded symptom (for the bay checks, the doors found in the envelope, by
+// mark); anything else is an ordinary failure. None is open: the bay-door gap (#433, symptom "D1117-A") closed with
+// #435. To record a new gap, add its id and symptom here and mark its row "expected": "fail" in answers.json.
+const KNOWN_GAPS: Record<string, string> = {};
 {
   const rows: any[] = Array.isArray(answersDoc.checks) ? answersDoc.checks : [];
   const ids = rows.map((c) => c?.id);
@@ -213,9 +214,11 @@ function outputProblems(env: any): string[] {
     // Numbers must be numbers: "0" is not a closure flux of zero.
     if (!["closureFluxM2", "exteriorWallGrossAreaM2", "exteriorWallNetAreaM2", "floorAreaM2"].every((k) => num(s[k])) ||
       !(s.watertight === undefined || typeof s.watertight === "boolean")) badNum++;
-    const seen = new Set<string>();
     for (const su of s.surfaces) {
       if (!CATEGORIES.has(su?.category)) badCat++;
+      // One opening may sit on two faces of a space: since #435 a window across a collinear wall join is clipped into
+      // one piece per face. The same opening twice on one face is a duplicate.
+      const seen = new Set<string>();
       for (const x of su?.subSurfaces ?? []) {
         if (!isStr(x?.elementId)) badSub++;
         else if (seen.has(x.elementId)) dupSub++;
@@ -229,7 +232,7 @@ function outputProblems(env: any): string[] {
   if (badSub) p.push(`${badSub} sub-surfaces without an element id`);
   if (badIssue) p.push(`${badIssue} issues without an element id`);
   if (badNum) p.push(`${badNum} spaces with a non-numeric area or flux, or a non-boolean watertight flag`);
-  if (dupSub) p.push(`${dupSub} openings repeated within one space`);
+  if (dupSub) p.push(`${dupSub} openings repeated on one surface`);
   return p;
 }
 
