@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 14)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 15)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -353,6 +353,127 @@ with pair hardware, and D-F6 now expects `pair_hardware_missing`. Each new rule 
 unchanged at 80 cells, so every clean door takes each pair rule with one change. The demo has 20 mistakes, each caught
 by exactly one check.
 
+### Batch 15: the opening library and the part-number reader (`__tests__/batch-15-library.test.ts`, ran)
+
+**Source (read).** The owner's Batch 41 hardware workbook, read only: its workbench model, its rules, its engine and
+its engine contract. Nothing else was read and nothing was written there. The library's data file
+(`src/library/data.ts`) was generated from the model by a script kept outside the repo. Its records are literal:
+manufacturer and model strings are spelled as the workbook has them, never corrected. Two prose fields were reworded
+(the security interlock parent's description, and one hardware set's other-hardware note), neither a manufacturer or
+model string. The rules and engine were re-authored in this package's own structure and words. No code was copied.
+
+**Licence (open).** The workbook is the owner's. The owner's licence line for this data is still needed before any of
+it goes upstream.
+
+**Kept, by table (ran):**
+
+| Table | Kept | In the workbook |
+| --- | --- | --- |
+| Door types | 24 | 26 |
+| Frame types | 17 | 19 |
+| Hardware sets | 16 | 22 |
+| Security types (archetypes) | 12 | 21 |
+| Weathering sets | 15 | 16 |
+| Finish sets | 13 | 14 |
+| Security options | 2 | 6 |
+| Performance sets | 6 | 6 |
+| Application sets | 10 | 10 |
+| Components (one family each) | 128 | 173 |
+| Component lines per record | 134 | 238 |
+| Model register | 14 | 15 |
+| Office function matrix | 5 | 5 |
+
+**Left out, by reason (ran):**
+- tied to a project by its own source note: 1 door type, 1 frame type, 1 hardware set, 1 weathering
+  set, 1 finish set;
+- naming a project code: 1 door type, 1 frame type, 1 hardware set;
+- naming a real door mark: 4 hardware sets, 2 security options;
+- a project's security drawing: 4 security types; a project variant: 5 security types;
+- a project variant's dimensions: 1 security option; an option for a left-out project type: 1 security option;
+- whole tables: 12 dimension variants (dimensions), 3 frame-install options (not in the port list; one is an
+  owner-existing condition), 3 hardware families (owner-existing-system notes; their values already sit on the
+  sets), 23 products (their manufacturer, model and finish already sit on the components);
+- 45 components and 104 component lines that only left-out records own;
+- 1 model-register row tied to a left-out project security record.
+Fields left out of every kept record: source and governance notes, field verification, cylinder/core and keying
+(owner-existing-system notes), hinge size, closer arm and mount, device offsets and other dimensions, notes,
+submittals and costs.
+
+**Guards (ran):**
+- Deny-list: built outside the repo from the left-out records' codes, their project and variant codes, the door marks
+  and file names in them, and owner-existing-system phrases (101 terms; no vendor strings). Every changed file:
+  **0 hits**.
+- `scan-public.py` on the 17 changed files: counts in the final-run line below. The first run counted 34 device words
+  in this batch's files (the workbook's security archetypes named their devices, and the requirement was "access
+  control"), against none in the pack before. The owner's rule for public work is that end-of-line security devices
+  get a generic "device out of scope" plate that keeps the role and the hardware interface. So, in the generator:
+  - each security type's four device fields became role fields (door monitoring, credential, second credential,
+    exit request) keeping the workbook's answer; two answers that named the device were reworded to keep their sense;
+  - ten security-type descriptions and one option description were re-authored around the roles;
+  - the three device components became `PLATE-MONITORING`, `PLATE-CREDENTIAL` and `PLATE-SECOND-CREDENTIAL`, each
+    "Device out of scope (role)", with the same lines and quantities;
+  - the requirement became `openings.needs_security_devices`, and its gate `openings.lib_security_devices_none`.
+  - the one option code that named a device became `OPT-SECOND-CREDENTIAL`.
+  The electrified lock, lock model and wire transfer stay literal. The security type codes stay as the owner's codes
+  (some abbreviate a device kind); renaming them is the lane's call. The 4 device words left are on
+  package-lock lines this batch didn't touch.
+- **Final run (ran, logs `b15e-*`):** jest 44 suites, 711 pass, 1 skipped (`--runInBand`, clean-room list set);
+  tsc 0; eslint 0. `scan-public.py` CLEAN on the 16 package files; the deny-list 0 hits on all 17.
+- The clean-room term list (`clean-room.test.ts` with the list set): 0 hits. A probe of the vendor names and model
+  strings against the list first: none is on it. The owner's studio name is, so files call the source only "the
+  owner's Batch 41 hardware workbook". One workbook word in a kept note matched a term and was reworded.
+
+**What was ported (ran):**
+- the schema chain: an opening's door type, frame type, library hardware set, security type, weathering set and
+  finish set, each owning component lines with a quantity per opening, counted as base, conditional, option,
+  blocked, excluded or unresolved; performance and application sets as tables;
+- requirements as yes, no or unknown, blank unknown (`readTri`);
+- the workbook's levels mapped onto lint: hold is an error, unknown is info (a "not checked"), review is a warning
+  that a person can accept. One rule per gate, 32 in all, each version 1. No parallel system: acceptances work as for
+  every rule;
+- the evidence-parent idea: a record whose own status holds it (blocked, suspended, non-assignable, non-procurement)
+  is `openings.lib_not_assignable`, so the rated door and frame evidence parents, the stainless acoustic types and the
+  ballistic placeholders can't be assigned as approved;
+- two register gates ported from fixed codes to the register itself: a model the register marks as a conflict
+  (B41-020, TA4A3386) and a model it marks as not orderable (B41-021, the neutral 98/9975 basis);
+- hardware sets by ANSI/BHMA function (`setsByFunction`, 10 functions);
+- the part-number reader (`readPart`), from the office hardware standard, the office function matrix, the sets'
+  lock-function and finish columns, the model register and the product-coverage notes. It reads all 95 distinct
+  manufacturer and model strings in the library: 58 part numbers, 37 bases or descriptions. Only two segments go
+  unread anywhere: LDW and NRP, which the workbook never spells out. The test pins both.
+
+**The three made-up openings (ran):**
+- A 60-minute stair door with panic hardware: **HOLD**. The 60-minute door and frame are evidence parents
+  (`not_assignable`). The set's exit device is the neutral 98/9975 basis (`model_not_orderable`). Its hinge is TA4A3386
+  (`model_conflict`). Its set has no component lines (`set_unmapped`). Plus unknown: no closer model declared. Plus
+  review: the listed assembly, smoke, egress and compatibility.
+- An STC 46 office door with an electrified mortise: **HOLD**. The set has no component lines, and its hinge is
+  TA4A3386. Electrification isn't unknown: the security type names an electrified lock. Plus review: electrified,
+  product, conditional and compatibility.
+- An unknown-rating door: **HOLD**. Its door type isn't in the library, so no rating can be shown. A non-rated door
+  type that needs a rating holds too (`fire_door_not_rated`), as does a rated evidence parent whose labels are TBD.
+  A blank *needed* rating alone is unknown (`fire_rating_missing`), as the workbook has it, not a hold.
+
+**Not ported, and why:**
+- jurisdiction and code edition (B41-009, 010, 041) and the opening quantity (012): the model doesn't carry them;
+- the source-coverage gates (017, 018): custody material, left out;
+- the gates only left-out records could trigger (019, 022, 024, 025), and the security default-set gate (029): no kept
+  security type names an exact default set;
+- the submittal rules (SUB-001 to 014): there is no submittal in the model.
+Two ported gates can't fire on the kept library: `lib_component_overlap` (no two of an opening's records share a
+component) and `lib_quantity_unknown` (every kept line has a quantity). A test pins both facts.
+
+**Rules and version.** 32 new rules (`ALL_LIBRARY_RULE_IDS`), each version 1. They run only on a door that fills a
+field of the new parameter set "Opening library (Openings)", so no existing rule decides differently and no
+`version` moves. They are listed apart from `ALL_RULE_IDS`: the gate and the demo still exercise the door rules
+exactly as in batch 14, and the library rules have their own coverage (every reachable gate fires through lint on a
+made-up door). The pack is 0.6.0 (a minor bump: rules and fields added), in the manifest, `package.json` and the
+lockfile entry.
+
+**Host gap (red, `it.failing`).** Library records aren't model elements, so a library finding names only the door, and
+its id is the rule plus the door. Moving a door to another library set keeps the id, so an acceptance made for one set
+still covers the next. This is the same fingerprint ask as batch 14's F1 residual.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -398,6 +519,11 @@ the default-mode gate depends on what else is running.
 Dot's Linux run (read, from their notes) missed the median target: 7.24 ms against 5 ms, and 6.24 and 5.06 ms in a
 second run. In relative mode, everything passed there. This laptop's unloaded gate median is 1.8 to 3 ms. A 7 ms median
 is a slower or shared machine, not a pack regression; the A/B above shows the batch 13 code costs the same.
+
+**Batch 15 (ran).** One full-suite run under load had one failure: an egress-rule test saw a "deferred" result, which
+is lint's time budget running out, not a wrong finding. The same file passed 3 times out of 3 straight after, and the
+final run's result is in the batch 15 section. The 32 library rules return at once on a door that doesn't use the
+library, and the library check runs once per door state, shared by all 32.
 
 **The target isn't too tight.** It is the repo's own per-edit target (`lint.advance.50`), meant for a quiet developer
 machine. A shared or cloud machine should run the suite with `MUTINYBIM_PERF_BUDGETS=relative`, as the repo's CI does.

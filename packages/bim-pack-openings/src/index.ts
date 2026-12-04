@@ -5,7 +5,7 @@ export { RATING_TABLE_ROWS, RATING_TABLE_ROW, RATING_TABLE_SCHEMA, minDoorRating
 export { RATING_RULES } from "./rules/rating";
 export { CLOSING_RULES } from "./rules/closing";
 export { HARDWARE_RULES } from "./rules/hardware";
-export { OPENINGS_PARAMETER_SET } from "./parameters";
+export { OPENINGS_PARAMETER_SET, LIBRARY_PARAMETER_SET } from "./parameters";
 export { HARDWARE_SET_ROW, HARDWARE_SET_SCHEMA, CLOSING_DEVICES, LATCHING, HOLD_OPEN, PAIR_HARDWARE, HANDED, ELECTRIFIED_LOCKS, EGRESS_SIDES, MECHANICAL_LOCKS, CLOSING_LEAVES, RESTRAINT_RELEASES, RESTRAINTS_MAX, type HardwareSetEntry } from "./hardware-sets";
 export { DOOR_SCHEDULE, HARDWARE_SET_FORM, HARDWARE_SET_TEMPLATE } from "./schedules";
 export { ratingState, isUnratedLike, fireResistanceRow, type RatingState } from "./ratings";
@@ -15,3 +15,5 @@ export { EXIT_RULES } from "./rules/exit";
 export { EXIT_PARAMETER_SET, EXIT_TABLE_ROW, EXIT_TABLE_SCHEMA, EGRESS_DIRECTIONS, exitRow, occupantLoad, egressDirection, exitDesignation, isExitDoor, doorSwing, type ExitTableEntry, type ExitLookup, type LoadState, type EgressState, type DesignationState, type SwingState, type EgressDirection } from "./exit";
 export { EGRESS_RULES } from "./rules/egress";
 export { LOCK_STATES, isLocked, blockedStates, whenBlocked, mechanicalBlock, passiveOperations, type LockState, type PassiveOperations, type MechanicalBlock } from "./egress";
+export { LIBRARY_RULES, usesLibrary, openingInputOf } from "./rules/library";
+export * from "./library";

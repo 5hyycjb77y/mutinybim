@@ -3,8 +3,10 @@
  * its schedules and its lint rules. Stored ids are frozen once a model holds them.
  */
 
+import { GATE_KEYS, type GateKey } from "./library/opening";
+
 export const PACK_ID = "openings";
-export const PACK_VERSION = "0.5.0";
+export const PACK_VERSION = "0.6.0";
 
 /** The door field holding the id of a hardware-set record (instance value only). */
 export const HARDWARE_SET_KEY = "openings.hardware_set";
@@ -36,6 +38,27 @@ export const EXIT_TABLE_WIDTH_COLUMN = "min_clear_width_mm";
 export const EXIT_TABLE_SWING_COLUMN = "swing_with_egress";
 /** Batch 8: an optional column, the deduction from a door's nominal width to its clear width, per row. */
 export const EXIT_TABLE_DEDUCTION_COLUMN = "clear_width_deduction_mm";
+
+/**
+ * Batch 15: the opening library's door fields: library codes, then the six requirements (Yes, No or Unknown; blank
+ * is unknown) and the fire rating the opening needs. Separate from the hardware-set and exit fields above.
+ */
+export const LIBRARY_PARAMETER_SET_ID = "openings.opening_library";
+export const LIBRARY_KEYS = {
+  doorType: "openings.door_type",
+  frameType: "openings.frame_type",
+  hardwareSet: "openings.library_set",
+  securityType: "openings.security_type",
+  weatheringSet: "openings.weathering_set",
+  finishSet: "openings.finish_set",
+  fire: "openings.needs_fire",
+  fireRating: "openings.needs_fire_rating",
+  egress: "openings.needs_egress",
+  accessible: "openings.needs_accessible",
+  electrified: "openings.needs_electrified",
+  securityDevices: "openings.needs_security_devices",
+  weathering: "openings.needs_weathering",
+} as const;
 
 /** Schedules. */
 export const DOOR_SCHEDULE_TEMPLATE_ID = "openings:schedule_template:door_hardware_schedule";
@@ -86,5 +109,13 @@ export const RULE_IDS = {
 export const RETIRED_RULE_IDS: readonly string[] = ["openings.rated_door_closing_latching", "openings.hardware_operation_mismatch"];
 
 export type OpeningsRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
+
+/**
+ * Batch 15: one rule per opening-library gate, so an acceptance covers one claim. They run only on doors that use the
+ * library, and are listed apart from ALL_RULE_IDS (the door rules every made-up opening exercises).
+ */
+export type LibraryRuleId = `openings.lib_${GateKey}`;
+export const LIBRARY_RULE_IDS = Object.fromEntries(GATE_KEYS.map((k) => [k, `openings.lib_${k}`])) as { readonly [K in GateKey]: `openings.lib_${K}` };
+export const ALL_LIBRARY_RULE_IDS: readonly LibraryRuleId[] = Object.values(LIBRARY_RULE_IDS);
 
 export const ALL_RULE_IDS: readonly OpeningsRuleId[] = Object.values(RULE_IDS);

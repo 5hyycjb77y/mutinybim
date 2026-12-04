@@ -52,6 +52,10 @@ An acceptance recorded under 0.3.0 matches no 0.4.0 finding about a set or table
   the rating check for every door.
 - The rules whose decisions changed move up a `version`.
 
+0.6.0 (batch 15) adds the opening library (below): its tables, its part-number reader, the door fields "Opening
+library (Openings)" and one rule per library gate, each version 1. They run only on a door that fills a library
+field, so no existing rule decides differently and no rule's `version` moves.
+
 ## Basis and review
 
 Slice 1 reads only rating tables saved in the model (and, for exit doors, exit tables). It ships no rating or exit
@@ -223,6 +227,81 @@ kept: a restraint is only a label and how it opens.
   `openings.egress_lock_key`'s claim, so the door gets one finding. The finding names the door and the set's record, so its id changes when the
   door names another set or the set is renamed: an acceptance of one set never covers another. An edit inside the
   same set that still needs more than one operation keeps the id (see "Accepting a finding").
+
+### The opening library (batch 15)
+
+The opening library is drawn from the owner's Batch 41 hardware workbook, read only. It holds the generic records:
+door types, frame types, hardware sets, security types, weathering sets, finish sets, security options, performance
+sets, application sets, component families with their lines per record, a register of manufacturer models and the
+office function matrix. Records tied to a real building or opening are left out. Manufacturer and model strings are
+kept exactly as the workbook writes them, never corrected, with the workbook's mark on each product claim
+(`workbook-reference-unverified`, `not-an-exact-product-reference` or `generic-basis-not-a-named-product`): none is a
+verified product.
+
+An opening chains a door type, a frame type, a library hardware set (`openings.library_set`, not the hardware-set
+record that `openings.hardware_set` names), a security type, a weathering set and a finish set. Each owns component
+lines with a quantity per opening, counted as base, conditional, option, blocked, excluded or unresolved. Six
+requirements are Yes, No or Unknown: fire, egress, accessibility, electrification, security devices and weathering.
+Left blank, a requirement is unknown, never a no. Codes are read as the workbook reads them: spaces at the ends
+dropped, letters in upper case.
+
+Each gate of the workbook's rules is one rule here, at one of three levels:
+- hold (error): a contradiction, a code the library doesn't have, or a record whose status holds it;
+- unknown (info): something the check needs isn't known, so it doesn't decide (a "not checked");
+- review (warning): the library can't approve it; a person must, and can accept the finding.
+
+There is no pass. A rated or tested parent (the fire-rated door and frame evidence parents, the stainless acoustic
+types, the ballistic placeholders) can't be assigned as approved: its own status holds it. The security types are
+archetypes, offered as options only: none says which device a real opening has. End-of-line security devices are out
+of scope: each security type keeps only their roles (door monitoring, credential, a second credential, exit request)
+with the workbook's answer, and the components they were are generic "device out of scope" plates. The hardware
+interface (electrified lock, lock model, wire transfer) stays as the workbook has it.
+
+- `openings.lib_set_unknown` (error, workbook B41-001): the door names no library hardware set, or one the library doesn't have.
+- `openings.lib_door_type_missing` (info, workbook B41-002): no door type, so construction and preparation aren't checked.
+- `openings.lib_door_type_unknown` (error, workbook B41-003): a door type the library doesn't have.
+- `openings.lib_frame_type_missing` (info, workbook B41-004): no frame type.
+- `openings.lib_frame_type_unknown` (error, workbook B41-005): a frame type the library doesn't have.
+- `openings.lib_security_type_missing` (info, workbook B41-006): no security type. SEC-NONE records a reviewed choice of none.
+- `openings.lib_security_type_unknown` (error, workbook B41-007): a security type the library doesn't have.
+- `openings.lib_weathering_set_unknown` (error, workbook B41-008): a weathering set the library doesn't have.
+- `openings.lib_finish_set_unknown` (error, workbook B41-008): a finish set the library doesn't have.
+- `openings.lib_requirement_unknown` (info, workbook B41-011): one or more of the six requirements is unknown (blank counts as unknown).
+- `openings.lib_set_unmapped` (error, workbook B41-013): the library set has no component lines. A blank list isn't an empty set.
+- `openings.lib_quantity_unknown` (error, workbook B41-014): a component line has no quantity; its total is withheld. No kept line lacks one today.
+- `openings.lib_component_overlap` (error, workbook B41-015): two of the opening's records supply the same component; its quantity is withheld. No kept pair does today.
+- `openings.lib_product_open` (warning, workbook B41-016): component lines leave manufacturer, model or finish open.
+- `openings.lib_model_conflict` (error, workbook B41-020): a model the selection names is marked as a conflict in the workbook's model register. It is never corrected silently.
+- `openings.lib_model_not_orderable` (error, workbook B41-021): a model the selection names is a basis in the register, not an orderable model.
+- `openings.lib_not_assignable` (error, workbook B41-023): a selected record's own status holds it: blocked, suspended, non-assignable (the rated evidence parents and the ballistic placeholders) or non-procurement.
+- `openings.lib_electrified_contradiction` (error, workbook B41-026): the opening says not electrified, but its records name an electrified lock, strike or transfer.
+- `openings.lib_electrified_no_actuator` (info, workbook B41-027): the opening needs electrification, but no record names an electrified lock or strike. A reader or panic label doesn't.
+- `openings.lib_security_devices_none` (error, workbook B41-028): the opening needs security devices, but its security type is SEC-NONE.
+- `openings.lib_electrified_review` (warning, workbook B41-030): an electrified or controlled opening: products, power, fail states, wiring and fire response need review.
+- `openings.lib_fire_door_not_rated` (error, workbook B41-031): the opening needs a fire rating, but its door type is non-rated. A schedule rating can't change the type.
+- `openings.lib_fire_assembly_review` (warning, workbook B41-032): a fire-rated opening needs one complete listed assembly; a parent, a label or a panic device isn't enough.
+- `openings.lib_fire_closer_unknown` (info, workbook B41-033): a fire-rated opening whose library set declares no closer model.
+- `openings.lib_fire_smoke_review` (warning, workbook B41-034): a fire rating doesn't make it a smoke door.
+- `openings.lib_egress_review` (warning, workbook B41-035): an egress opening's operation needs review. REX, credentials or software don't replace mechanical egress.
+- `openings.lib_accessible_review` (warning, workbook B41-036): an accessible opening needs sourced criteria and installed checks; the library holds no limits.
+- `openings.lib_weathering_set_missing` (info, workbook B41-037): the opening needs weathering but names no weathering set.
+- `openings.lib_weathering_review` (warning, workbook B41-038): weathering needs exposure, fit, threshold, seals and drainage review.
+- `openings.lib_conditional_review` (warning, workbook B41-039): component lines that are conditional, optional or unclassed: allowances until resolved.
+- `openings.lib_compatibility_review` (warning, workbook B41-040): door, frame and hardware fit together only by review for this opening.
+- `openings.lib_fire_rating_missing` (info, workbook B41-042): the opening needs a fire rating, but the rating it needs isn't recorded.
+
+Gates not ported: the jurisdiction and code-edition gates (B41-009, 010, 041) and the opening quantity (012), which
+the model doesn't carry; the source-coverage gates (017, 018); and the gates only left-out records could trigger
+(019, 022, 024, 025, 029).
+
+**The part-number reader** (`readPart`) splits a model string into segments (series, function, suffix, trim, finish,
+and models it knows whole) and writes the paragraph: what each segment means, and what the workbook leaves open
+about it. "ND50PD RHO 626" reads as the ND series (Grade 1 cylindrical), the office function (ANSI/BHMA F82 basis),
+the office standard's cylindrical trim and finish 626, satin chrome. Roles come from where a segment sits; meanings
+come only from the workbook: its office hardware standard, its office function matrix, its hardware sets'
+lock-function and finish columns, its model register and its product-coverage notes. A segment the workbook doesn't
+explain is named as unread, never guessed: across the library that is LDW and NRP. `setsByFunction` groups the
+library's hardware sets by ANSI/BHMA function.
 
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.
