@@ -150,6 +150,12 @@ with TemporaryDirectory() as tmp:
         other = next(s for s in b["surfaces"] if s is not su)
         other.setdefault("subSurfaces", []).append(dict(su["subSurfaces"][0]))
     case("one opening split across two faces of a space", 0, output=out(split_sub))
+    # A copied surface record (same id, same sub-surfaces) must not slip through as a second face.
+    def dup_surface(e, b):
+        su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
+        b["surfaces"].append(deepcopy(su))
+    case("a surface record copied within a space", 1, has="surface ids repeated within one space", output=out(dup_surface))
+    case("a surface without an id", 1, has="surfaces without an id", output=out(lambda e, b: b["surfaces"][0].pop("id")))
 
     def no_doors(e, b):
         ids = door_ids()

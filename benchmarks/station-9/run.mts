@@ -207,22 +207,27 @@ function outputProblems(env: any): string[] {
   const spaces = env.boundaries?.spaces;
   if (!Array.isArray(spaces) || spaces.length === 0) p.push("boundaries.spaces missing or empty");
   if (!Array.isArray(env.audit?.openingGeometryIssues)) p.push("audit.openingGeometryIssues missing");
-  let badSpace = 0, badCat = 0, badSub = 0, badIssue = 0, badNum = 0, dupSub = 0;
+  let badSpace = 0, badCat = 0, badSub = 0, badIssue = 0, badNum = 0, dupSub = 0, badSurfaceId = 0, dupSurface = 0;
   const num = (x: unknown) => x === undefined || (typeof x === "number" && Number.isFinite(x));
   for (const s of Array.isArray(spaces) ? spaces : []) {
     if (!isStr(s?.spaceId) || !Array.isArray(s?.surfaces)) { badSpace++; continue; }
     // Numbers must be numbers: "0" is not a closure flux of zero.
     if (!["closureFluxM2", "exteriorWallGrossAreaM2", "exteriorWallNetAreaM2", "floorAreaM2"].every((k) => num(s[k])) ||
       !(s.watertight === undefined || typeof s.watertight === "boolean")) badNum++;
+    // One opening may sit on two faces of a space: since #435 a window across a collinear wall join is clipped into
+    // one piece per face. So within a space every surface id must be unique (a copied surface record is a duplicate),
+    // and the same opening may appear once per surface.
+    const surfaceIds = new Set<string>(), seen = new Set<string>();
     for (const su of s.surfaces) {
       if (!CATEGORIES.has(su?.category)) badCat++;
-      // One opening may sit on two faces of a space: since #435 a window across a collinear wall join is clipped into
-      // one piece per face. The same opening twice on one face is a duplicate.
-      const seen = new Set<string>();
+      if (!isStr(su?.id)) badSurfaceId++;
+      else if (surfaceIds.has(su.id)) dupSurface++;
+      else surfaceIds.add(su.id);
       for (const x of su?.subSurfaces ?? []) {
+        const key = `${su?.id}\u0000${x?.elementId}`;
         if (!isStr(x?.elementId)) badSub++;
-        else if (seen.has(x.elementId)) dupSub++;
-        else seen.add(x.elementId);
+        else if (seen.has(key)) dupSub++;
+        else seen.add(key);
       }
     }
   }
@@ -233,6 +238,8 @@ function outputProblems(env: any): string[] {
   if (badIssue) p.push(`${badIssue} issues without an element id`);
   if (badNum) p.push(`${badNum} spaces with a non-numeric area or flux, or a non-boolean watertight flag`);
   if (dupSub) p.push(`${dupSub} openings repeated on one surface`);
+  if (badSurfaceId) p.push(`${badSurfaceId} surfaces without an id`);
+  if (dupSurface) p.push(`${dupSurface} surface ids repeated within one space`);
   return p;
 }
 
