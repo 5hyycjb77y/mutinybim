@@ -13,11 +13,12 @@ installation, and no file describes a real door, building or product.
     (REX) input, with timers in ticks of 0.5 s.
   - `STR1Opening.tla`: STR-1, the wiring. It has a fail-secure strike, mechanical egress from inside, and the REX
     input on the controller. It also states seven invariants and one action property.
-- `openings/STR-1/`: `design.cfg` (the nominal settings and every check), one `.cfg` per injected fault, and
-  `cases.json`, the expected verdict for each config: the property TLC must name, the counterexample length, and the
-  size of the complete graph.
-  - After TLC has run, the folder also holds `results.json` (the receipt), `proof/` (TLC's logs) and `graph/` (one
-    canonical complete graph per config).
+- `openings/STR-1/`: `design.cfg` (the nominal settings and every check), one `.cfg` per injected fault,
+  `unequal-timers.cfg` (the design wiring with strike 8, entry window 3 and exit unlock 6 ticks), and `cases.json`,
+  the expected verdict for each config: the property TLC must name, the counterexample length, and the size of the
+  complete graph.
+  - TLC's output is committed beside them: `results.json` (the receipt), `proof/` (TLC's logs) and `graph/` (one
+    canonical complete graph per config). The tests require all three.
 
 ## Labels
 
@@ -45,16 +46,20 @@ The jar is never committed. The script refuses any other build.
 
     TLA2TOOLS=/absolute/path/tla2tools.jar node scripts/check.mjs
 
-For every case, the script runs TLC with one worker and seed 1. A pass case must finish with no error. A fault case
-must name its exact property, exit with code 12 (invariant) or 13 (action property), and give a counterexample of the
-expected length. Then it dumps each config's complete state graph (`-dump dot,actionlabels`, with no checks and
+For every case, the script runs TLC with one worker and seed 1, on the case's own cfg, so TLC's default deadlock
+check stays on. A pass case must finish with no error. A fault case must name its exact property, exit with code 12
+(invariant) or 13 (action property), and give a counterexample of the expected length. Then it dumps each config's complete state graph (`-dump dot,actionlabels`, with no checks and
 deadlock allowed) and puts it in canonical form (`scripts/tlc-graph.mjs`). It writes the graph, the logs and
 `results.json`. The receipt pins the jar, the TLA+ module bytes, `cases.json` and every config. If a source changes
-during the run, the run fails.
+during the run, the run fails. `allGraphsAgree` is true only with one agreeing graph per case, so a run with
+`--no-graphs` can't pass the tests.
 
 ## How the add-on uses this
 
 The lint rule runs a TypeScript port of each opening (`src/models/`) through a breadth-first explorer
 (`src/explore.ts`). The port is trusted only because `__tests__/graph.test.ts` proves that its complete graph is
-byte-identical to TLC's, for the design config and every fault config. If the TLA+ or the port changes, the graphs
-no longer match and the test fails until TLC is rerun.
+byte-identical to TLC's for every config here. That test is mandatory: without TLC's graphs and receipt it fails. If
+the TLA+ or the port changes, the graphs no longer match and the test fails until TLC is rerun.
+
+The proof covers the constants in these configs only. For other timer settings the port is a literal transcription
+that TLC hasn't checked. To widen coverage, add a cfg and its `cases.json` row and rerun TLC.

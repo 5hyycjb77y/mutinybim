@@ -44,6 +44,8 @@ export interface TlcReceipt {
     readonly configSha256: string;
     readonly matched: boolean;
     readonly actual: { readonly kind: string; readonly name?: string };
+    readonly generated: number | null;
+    readonly distinct: number | null;
     readonly traceStates: number;
     readonly trace: readonly { readonly action: string | null; readonly state: Readonly<Record<string, boolean | number | string>> }[];
   }[];

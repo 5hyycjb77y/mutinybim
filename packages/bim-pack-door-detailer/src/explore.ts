@@ -7,8 +7,13 @@
  * - actions are tried in the order of the TLA+ `Next` disjuncts, and new states are queued first in, first out, so a
  *   counterexample is a shortest one (TLC's breadth-first search gives a shortest one too).
  *
- * The TLA+ model stays the authority. A port of a model into a `Spec` is trusted only because a test proves the whole
- * reachable graph it produces is identical to the graph TLC dumped from the TLA+ source (see canonical-graph.ts).
+ * The TLA+ model stays the authority. What this explorer says about a port is evidence only for the configurations
+ * whose complete graph a test holds byte-identical to the graph TLC dumped from the TLA+ source (see
+ * canonical-graph.ts); for any other constants it is a literal transcription, not a checked one.
+ *
+ * Not TLC's semantics in general: no CONSTRAINT or ACTION_CONSTRAINT, no fairness or liveness, one worker's order only,
+ * and deadlock is checked only when asked (`checkDeadlock`; TLC checks it by default unless a cfg says
+ * CHECK_DEADLOCK FALSE).
  */
 
 export type Value = boolean | number | string;
@@ -49,7 +54,8 @@ export interface Step<S extends State> {
 
 export interface Violation<S extends State> {
   readonly property: string;
-  readonly kind: "invariant" | "action";
+  /** "deadlock": a state with no successor at all (property "Deadlock"), only with `checkDeadlock`. */
+  readonly kind: "invariant" | "action" | "deadlock";
   /** A shortest behaviour that ends in the violation, initial state first. Its length is TLC's "witness states". */
   readonly trace: readonly Step<S>[];
 }
@@ -59,6 +65,11 @@ export interface ExploreOptions {
   readonly stopAtFirstViolation?: boolean;
   /** Refuse to explore past this many distinct states (a lint budget guard). Default 100,000. */
   readonly maxStates?: number;
+  /**
+   * Report a reachable state with no successor, as TLC does by default (exit 11, "Deadlock reached"). Default false.
+   * A self-loop is a successor, so a state whose only move is to stay put is not a deadlock.
+   */
+  readonly checkDeadlock?: boolean;
 }
 
 export interface Exploration<S extends State> {
@@ -157,9 +168,11 @@ export function explore<S extends State>(spec: Spec<S>, options: ExploreOptions 
   search: for (let head = 0; !stopped && head < states.length; head++) {
     const from = states[head]!;
     const fromKey = stateKey(vars, from);
+    let successors = 0;
     for (let a = 0; a < spec.actions.length; a++) {
       for (const to of spec.actions[a]!.next(from)) {
         generated++;
+        successors++;
         const { i, isNew } = add(to, [head, a], level[head]! + 1);
         transitions.push([head, a, i]);
         if (isNew && checkState(i)) {
@@ -177,6 +190,11 @@ export function explore<S extends State>(spec: Spec<S>, options: ExploreOptions 
           }
         }
       }
+    }
+    if (successors === 0 && options.checkDeadlock === true && !broken.has("Deadlock")) {
+      broken.add("Deadlock");
+      violations.push({ property: "Deadlock", kind: "deadlock", trace: traceTo(head) });
+      if (stopEarly) stopped = true;
     }
   }
 

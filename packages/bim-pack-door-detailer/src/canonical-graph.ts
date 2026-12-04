@@ -2,12 +2,13 @@
  * One canonical form for a complete state graph, whether TLC dumped it (`-dump dot,actionlabels`) or the TypeScript
  * explorer built it. Two graphs are the same model behaviour exactly when their canonical JSON is byte-identical.
  *
- * Lossless and deterministic:
+ * Lossless for the labelled transition relation, and deterministic:
  * - variables are sorted by name, and each state is the tuple of its values in that order;
  * - states are sorted by their JSON tuple, comparing UTF-16 code units (no locale, so every Node gives one order);
  * - each column is a dictionary of the values that occur, and states store dictionary indexes;
  * - every labelled transition is kept, self-loops included, as [from, action, to], sorted; a transition produced more
- *   than once is kept once and its extra occurrences are counted, so "generated" can still be checked.
+ *   than once is kept once and only the total of occurrences is kept, so "generated" can still be checked (which
+ *   transitions repeated is not kept; no STR-1 action produces the same transition twice).
  *
  * scripts/tlc-graph.mjs is the plain-JavaScript twin used where TLC runs; a test holds the two to the same output.
  */

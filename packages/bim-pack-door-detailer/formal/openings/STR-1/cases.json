@@ -56,5 +56,15 @@
     },
     "completeGraph": { "generated": 819, "states": 160, "edges": 818 },
     "description": "Wrong mechanically controlled inside function makes egress depend on strike release."
+  },
+  {
+    "id": "STR-1/unequal-timers",
+    "module": "STR1Opening",
+    "config": "unequal-timers.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "completeGraph": { "generated": 1353, "states": 260, "edges": 1352 },
+    "description": "Design wiring with unequal timers (strike 8, entry window 3, exit unlock 6 ticks): exit honoured while a longer strike timer runs keeps the longer one."
   }
 ]

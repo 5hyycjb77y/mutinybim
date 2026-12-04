@@ -3,9 +3,11 @@
  * Strike). Fail-secure frame strike, manual mechanical egress from inside, a door controller with an exit-request
  * (REX) input. A synthetic generic opening: hardware classes only.
  *
- * Each definition below names the TLA+ definition it ports. The port is trusted only because a test proves its whole
- * reachable graph equals the graph TLC dumped from the TLA+ source, for the design configuration and every fault one.
- * Change the TLA+ first, rerun TLC, then change this file until the graphs match again.
+ * Each definition below names the TLA+ definition it ports. A mandatory test holds the port's complete reachable graph
+ * byte-identical to the graph TLC dumped from the TLA+ source for each configuration in formal/openings/STR-1/ (the
+ * design, the four faults and an unequal-timer case). That is the evidence, and it covers those constants only: the
+ * rule accepts any timers from 1 to 20 ticks, and for other combinations the port is a literal transcription that
+ * TLC has not checked. Change the TLA+ first, rerun TLC, then change this file until the graphs match again.
  */
 import { enabled, type Action, type ActionProperty, type Invariant, type Spec } from "../explore";
 
@@ -56,10 +58,13 @@ export const STR1_DESIGN_PROPERTIES = ["FireDoesNotUnlock"] as const;
 
 export type Str1Property = (typeof STR1_DESIGN_INVARIANTS)[number] | (typeof STR1_DESIGN_PROPERTIES)[number];
 
-/** ASSUME: the timers are positive whole numbers. */
+/** ASSUME: the timers are positive whole numbers and the four switches are Booleans (TLC refuses anything else). */
 export function checkStr1Constants(c: Str1Constants): void {
   for (const k of ["StrikeTime", "EntryWindow", "ExitUnlock"] as const) {
     if (!Number.isInteger(c[k]) || c[k] < 1) throw new Error(`STR-1 ASSUME fails: ${k} must be a whole number of ticks above 0`);
+  }
+  for (const k of ["StrikeFailSecure", "WrongRexInput", "OutsideToRex", "ElectrifiedInside"] as const) {
+    if (typeof c[k] !== "boolean") throw new Error(`STR-1 ASSUME fails: ${k} must be Boolean`);
   }
 }
 

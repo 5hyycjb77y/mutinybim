@@ -42,18 +42,27 @@ Rules:
 `checkDoor` returns the full verdict, including every broken property and its states step by step, for a later viewer
 that replays the counterexample on the leaf.
 
-## Why the lint result can be trusted
+## Why the lint result can be trusted, and how far
 
 1. The TLA+ model in `formal/` is the authority. TLC checks it (see `formal/README.md`).
-2. TLC dumps the complete state graph for the design config and for each fault config, and the graphs are put in
-   canonical form.
+2. TLC dumps the complete state graph for every configuration in `formal/openings/STR-1/`: the design, the four
+   faults, and an unequal-timer case. The graphs are committed in canonical form, with TLC's receipt and logs.
 3. `src/models/str1.ts` is a literal port of that model, and `src/explore.ts` explores it breadth-first.
-4. A test requires the port's complete graph to be byte-identical to TLC's, for all five configs. It also requires
-   the four fault configs to reproduce TLC's exact property and counterexample.
+4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for all six configurations. It
+   also requires each fault to reproduce TLC's exact property and counterexample, state for state. Without TLC's
+   graphs and receipt the tests fail; there is no counts-only fallback.
 5. The rule runs the port. It never runs Java, and a stale port fails the test.
 
-Until TLC's graphs are committed, step 4 checks the counts in `cases.json` (969 generated / 188 distinct for the
-design), and `formal/openings/STR-1/graph/PENDING-TLC.md` says so.
+The limits:
+
+- The evidence covers those six settings of the constants. The rule accepts any timers from 1 to 20 ticks, and for
+  other combinations the port is a literal transcription that TLC hasn't checked. The unequal-timer case (strike 8,
+  entry window 3, exit unlock 6) exists because the 4/2/4 settings never reach the step where an exit request arrives
+  while a longer strike timer is running.
+- Counts alone are not evidence. A test keeps two wrong ports whose counts all match and which only the graph
+  comparison rejects: FireOn and FireOff named the other way round, and an exit that drops a longer strike timer.
+- The explorer checks deadlock only when asked. The case tests ask, as TLC does by default, and no STR-1
+  configuration has a state without a successor.
 
 ## Scope guard
 

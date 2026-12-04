@@ -74,7 +74,7 @@ function verdict(log, status) {
 }
 
 function runTlc(stage, scratch, tag, cfgFile, module, extra = []) {
-  const args = ["-XX:-UsePerfData", "-XX:+UseParallelGC", "-Xmx768m", "-cp", jar, "tlc2.TLC", "-workers", "1", "-seed", "1",
+  const args = ["-XX:-UsePerfData", "-XX:+UseParallelGC", "-Xmx768m", `-Djava.io.tmpdir=${scratch}`, "-cp", jar, "tlc2.TLC", "-workers", "1", "-seed", "1",
     "-metadir", join(scratch, `meta-${tag}`), ...extra, "-config", cfgFile, `${module}.tla`];
   const r = spawnSync(java, args, { cwd: stage, encoding: "utf8", timeout, maxBuffer: 64 * 1024 * 1024 });
   const log = (r.stdout || "") + (r.stderr || "") + (r.error ? `\nRUNNER ERROR: ${r.error.message}` : "");
@@ -181,7 +181,10 @@ try {
     const receipt = { schema: "door-detailer-tlc-results/v1", opening, tool, jarSha256: jarSha, jarUrl: TLA2TOOLS_URL, workers: 1, seed: 1, tickSeconds: 0.5,
       java: (spawnSync(java, ["-version"], { encoding: "utf8" }).stderr || "").split("\n")[0] || null, node: process.version,
       command: "TLA2TOOLS=/abs/path/tla2tools.jar node scripts/check.mjs", moduleSha256, casesSha256: shaFile(join(openings, opening, "cases.json")),
-      allExpectedResultsMatched: entry.cases.every((r) => r.matched), allGraphsAgree: entry.graphs.every((g) => g.agreesWithCases), cases: entry.cases, graphs: entry.graphs,
+      allExpectedResultsMatched: entry.cases.length > 0 && entry.cases.every((r) => r.matched),
+      // One complete graph per case, each agreeing; an empty list (--no-graphs, or a failed export) is not agreement.
+      allGraphsAgree: entry.graphs.length === entry.cases.length && entry.graphs.every((g) => g.agreesWithCases),
+      cases: entry.cases, graphs: entry.graphs,
       note: "A reproduced counterexample is a successful regression check, never a safe-design verdict. Design intent only." };
     writeFileSync(join(openings, opening, "results.json"), `${JSON.stringify(receipt, null, 2)}\n`);
   }
