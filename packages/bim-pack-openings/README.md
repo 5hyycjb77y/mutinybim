@@ -57,6 +57,10 @@ An acceptance recorded under 0.3.0 matches no 0.4.0 finding about a set or table
 library (Openings)" and one rule per library gate, each version 1. They run only on a door that fills a library
 field, so no existing rule decides differently and no rule's `version` moves.
 
+0.7.0 (batch 16) reads 14 weathering sets under their right headers (see the opening library) and adds
+`openings.lib_weathering_state_unrecorded`, version 1. No existing rule reads the moved values differently: the
+lost states held text that no gate read as a hold, so no rule's `version` moves.
+
 ## Basis and review
 
 Slice 1 reads only rating tables saved in the model (and, for exit doors, exit tables). It ships no rating or exit
@@ -241,6 +245,14 @@ columns that point at the workbook's source files. Manufacturer and model string
 writes them, never corrected, with the workbook's mark on each product claim (`workbook-reference-unverified`,
 `not-an-exact-product-reference` or `generic-basis-not-a-named-product`): none is a verified product.
 
+One correction is made on reading. In 14 weathering sets (the interior, hollow-metal, aluminum and special-exposure
+engineering parents, `WT-INT-SMOKE` through `WT-PEST`), the workbook's cells from Meeting-Stile Seals on sit one column
+late, and 11 of them hold one more value with no header after Opening Force. The library puts each value back under its
+header and keeps the extra one in `details` as the "Unheaded workbook column (after Opening Force)". A value that the
+shift pushed past the last column is lost from the workbook's reading, and stays blank: the procurement state of the
+three interior sets, and the assignment and procurement states of the other 11. The older columns of these rows, Drip
+to Field Verification, repeat cells of the late block and are left out; threshold and bottom take the Bottom Type.
+
 An opening chains a door type, a frame type, a library hardware set (`openings.library_set`, not the hardware-set
 record that `openings.hardware_set` names), a security type, a weathering set and a finish set. Each owns component
 lines with a quantity per opening, counted as base, conditional, option, blocked, excluded or unresolved. Six
@@ -280,6 +292,7 @@ electrified lock, lock model, transfer and cables, boxes, conduit, wiring, servi
 - `openings.lib_model_not_orderable` (error, workbook B41-021): a model the selection names is a basis in the register, not an orderable model.
 - `openings.lib_legacy_closer` (warning, workbook B41-022): a legacy 4041 or 4041LP closer is kept; no 4040XP replacement is established.
 - `openings.lib_not_assignable` (error, workbook B41-023): a selected record's own status holds it: blocked, suspended, non-assignable (the rated evidence parents and the ballistic placeholders) or non-procurement.
+- `openings.lib_weathering_state_unrecorded` (info, workbook B41-023): a selected weathering set whose assignment or procurement state is lost, because its workbook row runs past the last column (see the library notes), so assignability isn't checked.
 - `openings.lib_transfer_ep10c` (error, workbook B41-024): an EP10C transfer stays unresolved, never rewritten as EPT10C.
 - `openings.lib_scramble_stop` (error, workbook B41-025): SEC-G-SCRAMBLE or ABLOY 8810100000 is on STOP.
 - `openings.lib_electrified_contradiction` (error, workbook B41-026): the opening says not electrified, but its records name an electrified lock, strike or transfer.

@@ -310,6 +310,7 @@ describe("gates", () => {
     model_not_orderable: STAIR_60_PANIC,
     legacy_closer: { ...ALL_NO, hardwareSet: "HW-F15-4041" },
     not_assignable: STAIR_60_PANIC,
+    weathering_state_unrecorded: { ...ALL_NO, weatheringSet: "WT-HM-EXT-NORMAL" },
     transfer_ep10c: { ...ALL_NO, securityType: "SEC-EM-VAR-FACTORY" },
     scramble_stop: { ...ALL_NO, securityType: "SEC-G-SCRAMBLE" },
     electrified_contradiction: { ...ALL_NO, securityType: "SEC-EM-READER" },

@@ -302,6 +302,16 @@ export const GATES = {
     title: "Library record that may not be assigned",
     find: (f) => (f.held.length ? `${f.held.join(", ")}: held by its library status (blocked, suspended, non-assignable or non-procurement)` : null),
   },
+  weathering_state_unrecorded: {
+    source: "B41-023",
+    level: "unknown",
+    title: "Weathering set whose assignment or procurement state is lost",
+    find: (f) => {
+      const w = f.sel.weathering;
+      const lost = w ? (["assignment", "procurement"] as const).filter((k) => w[k] === "") : [];
+      return w && lost.length ? `${w.code}: the workbook row runs past its last column, so its ${lost.join(" and ")} state is lost and assignability isn't checked` : null;
+    },
+  },
   transfer_ep10c: {
     source: "B41-024",
     level: "hold",

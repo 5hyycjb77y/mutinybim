@@ -487,6 +487,61 @@ still covers the next. This is the same fingerprint ask as batch 14's F1 residua
 
 **Final run (ran, logs `b15i-*`):** jest 44 suites, 719 pass, 1 skipped (`--runInBand`, clean-room list set); tsc 0; eslint 0.
 Guards on the final files: end-of-line guard 0 hits, `scan-public.py` CLEAN on the package files, clean-room scan CLEAN.
+
+### Batch 16: weathering sets read under the wrong headers (`__tests__/batch-16-weathering.test.ts`, ran)
+
+**The finding (Codex P2 on #437).** In `WT-HM-EXT-NORMAL` and the other extended weathering parents, threshold and
+bottom both held "Compatible meeting seal if pair", `details.Pan` held the bottom text and `details["Opening Force"]`
+the drainage text.
+
+**Cause (read).** Not the generator's header mapping: the generator reads each cell under its own header, and an
+independent check of every field against its cell found no mismatch. The workbook's own cells are late. In sheet 07,
+rows 66 to 79 (14 sets: `WT-INT-SMOKE`, `WT-INT-ACOUSTIC`, `WT-INT-LIGHT`, the three hollow-metal and three aluminum
+exterior parents, `WT-WASHDOWN`, `WT-COLD-ROOM`, `WT-FREEZER`, `WT-FLOOD`, `WT-PEST`), every cell from Meeting-Stile
+Seals (column R) on sits one column late: R repeats Head / Jamb Seals. In 11 of the 14, a further value with no header
+("Accessible profile and operating force review" or the like) sits after Opening Force, so from Replaceability on the
+cells are two late. The last one or two values then fall past the last header (AH), and the workbench model has no cell
+there. The rows' older columns (Threshold to Field Verification) are exact copies of cells from the late block,
+alone or joined: the workbook's own threshold and bottom came from the cell under Bottom Type, which held the
+meeting-seal text. The workbook's rules engine reads the same cells, so it inherits the shift.
+
+**Fix (ran).** The generator finds the late rows mechanically: Meeting-Stile equals Head / Jamb, and Lifecycle State
+holds no lifecycle word. The tail's lateness (one or two) is where the lifecycle word sits. Each value goes back under
+its header. The unheaded value is kept in `details` as the "Unheaded workbook column (after Opening Force)". The
+copied older columns are left out (nothing is lost: each copy is still in the block). Threshold and bottom take the
+realigned Bottom Type, as the workbook's own copies did. The values lost past AH stay blank: procurement for all 14,
+assignment for the 11 two-late rows. The owner's sheet may hold them; the workbench model doesn't.
+
+**New rule.** `openings.lib_weathering_state_unrecorded` (info, B41-023), version 1: a selected weathering set with a
+lost state isn't checked for assignability. Before the fix those sets carried text in their state fields that no gate
+read as a hold, so no existing rule decides differently. 38 library rules now. Pack 0.7.0.
+
+**Checks.**
+- Against the workbook (ran, outside the repo: the workbench model isn't in the repo). Every field of the 14 late rows
+  equals the cell under its corrected column, found by sheet cell letters, not by the generator: 473 of 473. Every
+  other field of every record table: 2,440 checked, 2,378 identical, 62 changed by a stated rule (plate, recode,
+  rewording), 0 unexplained.
+- In the repo (ran): every weathering record's states are workbook state words, or blank where lost; no Meeting-Stile
+  value repeats Head / Jamb; threshold and bottom name no meeting seal; Pan names no bottom and Opening Force no drain;
+  the lost states are exactly the 14 and the 11; `WT-HM-EXT-NORMAL` matches the workbook's cells field by field;
+  `WT-INT-SMOKE` and `WT-FREEZER` are pinned; the two untouched sets are unchanged. Across every record of all 12
+  record tables, no state word sits outside a state or status column.
+
+**Sweep of the other tables (read, then ran).** Door types, frame types, hardware sets, security types, finish sets,
+security options, performance sets, application sets, dimension variants, frame installation options and hardware
+families: each looked over for repeated neighbours and for values that don't fit their header, then checked by the
+state-word test above. Only weathering sets are shifted. The repeats found elsewhere are the workbook's meaning: door
+gauge and thickness both "By tested assembly"; frame face and soffit both "Manufacturer profile"; finish sets whose
+door and frame finish agree; one security type whose assignment is TBD in two role columns. Components (1,384
+fields: 1,375 identical, 9 plated or recoded) and products (69 of 69) were checked against their cells too. The
+register and the function matrix are read by cell address, not by header.
+
+Two door types (`DT-HM-INS`, `DT-O007-A5-HM`) and two frame types (`FT-HM-14`, `FT-HM-14-ELECTRIFIED`) have a blank
+status in the workbook itself, not from a shift. They are read as not held, as before.
+
+**Final run (ran, logs `b16a-*`):** jest 45 suites, 771 pass, 1 skipped (`--runInBand`, clean-room list set); tsc 0; eslint 0.
+Guards on the changed files: end-of-line guard 0 hits, `scan-public.py` CLEAN, clean-room scan CLEAN.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -535,7 +590,7 @@ is a slower or shared machine, not a pack regression; the A/B above shows the ba
 
 **Batch 15 (ran).** One full-suite run under load had one failure: an egress-rule test saw a "deferred" result, which
 is lint's time budget running out, not a wrong finding. The same file passed 3 times out of 3 straight after, and the
-final run's result is in the batch 15 section. The 37 library rules return at once on a door that doesn't use the
+final run's result is in the batch 15 section. The library rules (37 in batch 15, 38 from batch 16) return at once on a door that doesn't use the
 library, and the library check runs once per door state, shared by all 37.
 
 **The target isn't too tight.** It is the repo's own per-edit target (`lint.advance.50`), meant for a quiet developer
