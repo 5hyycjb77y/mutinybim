@@ -564,6 +564,29 @@ and rounding test passes unchanged.
 
 **Final run (ran, logs `b16b-*`):** jest 46 suites, 777 pass, 1 skipped; tsc 0; eslint 0. Guards as for batch 16 above.
 
+### Batch 16: the opt-in host load, package side (`__tests__/batch-16-host-load.test.ts`, ran)
+
+The review on #437 (Codex P1, and the repository's rule that every feature ships on the Showcase and through the
+script API) found that nothing outside the package used `OPENINGS_PACK`. The package now has both pieces a host
+needs, and stays private and opt-in:
+- `openingsShowcaseCommands`: raw commands for the Showcase sheet (OP-101): example tables, one 1-hour wall, three
+  made-up library doors with hardware sets, the door hardware schedule view and the sheet with its viewport.
+- `openings` and `OPENINGS_SCRIPT_ENTRIES`: five read-only script entry points, each with a summary, a signature and
+  a worked example, in the shape of the script reference's kit entries.
+
+Tests (ran): the commands run in the add-on's pack set and add the sheet, the schedule view (the add-on's own
+definition), the viewport and the three doors in one wall; each door raises the findings it is there to show (the
+stair door's status hold and egress review and no clear-width error, the office door's electrified review, the
+exterior door's lost-state finding and weathering review); a second copy with another prefix sits beside the first;
+every entry point has exactly one entry; every worked example runs; `checkDoor` and `records` behave as documented.
+
+Not done here (design, needs host changes): the Showcase seed (`bim-first-party/src/seed/showcase.ts`), the script
+kit and reference (`bim-script`), the regenerated reference docs, and the live dev-server and MCP run. The host
+package rule for this lane forbids editing `bim-first-party`, and the commit helper refuses files outside this
+package, so these wait on the owner's approval.
+
+**Final run (ran, logs `b16c-*`):** jest 47 suites, 789 pass, 1 skipped; tsc 0; eslint 0. Guards as for batch 16 above.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -718,7 +741,8 @@ The review's fixes are listed under "The review" above. These three are the buil
 
 - The repo's ESLint config barely covers this package: a probe through stdin shows `var` and `as any` both pass. The
   kernel's pack-isolation test checks only `bim-pack-civil` (its `PROOF_PACKS`), not this package.
-- Hosts can't load out-of-tree add-ons yet, so this package runs only in tests and the demo script.
+- Hosts can't load out-of-tree add-ons yet, so this package runs only in tests and the demo script. Batch 16 adds the
+  package's side of an opt-in load (a Showcase sheet's commands and script entry points); no host calls them yet.
 - The `missing` rating state (no fire_resistance kind) is reachable only on a bare kernel. It is tested by calling the
   rules directly with a hand-built rule context, not through the lint engine.
 - The timed edits don't include an occupant-load, egress-direction or exit-table edit. The per-edit exit-table test

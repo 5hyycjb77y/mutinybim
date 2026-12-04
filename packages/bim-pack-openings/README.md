@@ -62,6 +62,30 @@ lengths through `@permitzip/bim-units` (a peer dependency now), and adds
 `openings.lib_weathering_state_unrecorded`, version 1. No existing rule reads the moved values differently: the
 lost states held text that no gate read as a hold, so no rule's `version` moves.
 
+## Loading it in a host (opt-in)
+
+The add-on stays a private, opt-in workspace package: no host installs it by default. A host that chooses to load it
+(batch 16):
+
+1. adds `OPENINGS_PACK` to its pack set, next to the Architecture add-on;
+2. for its Showcase, runs `openingsShowcaseCommands({ levelId })` through its own command schema. The commands add
+   an example rating table and exit table, one 1-hour wall with three made-up doors (`OPENINGS_SHOWCASE_DOORS`: a
+   stair exit, an electrified office door and an exterior door whose weathering states are lost), their hardware
+   sets, and sheet OP-101 with the door hardware schedule. `origin` and `idPrefix` keep them clear of the host's
+   own content;
+3. for scripts, re-exports `openings` from its script kit, with `OPENINGS_SCRIPT_ENTRIES` as its reference:
+
+| Entry point | What it does |
+| --- | --- |
+| `openings.check(input)` | the opening library's gates on a selection typed as codes and requirements |
+| `openings.checkDoor(model, doorId)` | the same check on a door of the model, from its library fields; null otherwise |
+| `openings.readPart(text)` | a part number or model string, read segment by segment |
+| `openings.records(code)` | every library record with a code, in any table |
+| `openings.showcaseCommands(options)` | the Showcase sheet's commands (step 2) |
+
+Each entry has a summary, a signature and a worked example; a test runs every example. All are read only.
+No host does steps 1 to 3 yet: they need changes in the host packages, which this package doesn't make.
+
 ## Basis and review
 
 Slice 1 reads only rating tables saved in the model (and, for exit doors, exit tables). It ships no rating or exit
