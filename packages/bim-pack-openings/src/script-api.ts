@@ -5,7 +5,7 @@
  */
 import type { BimElement, ModelState } from "@permitzip/bim-kernel";
 import { doorOf } from "./door-facts";
-import { checkOpening, type OpeningCheck, type OpeningInput } from "./library/opening";
+import { checkOpening, libraryCode, type OpeningCheck, type OpeningInput } from "./library/opening";
 import { readPart, type PartReading } from "./library/part-number";
 import * as data from "./library/data";
 import { openingInputOf, usesLibrary } from "./rules/library";
@@ -17,7 +17,8 @@ export interface LibraryHit {
   readonly record: Readonly<Record<string, unknown>>;
 }
 
-const TABLES = Object.entries(data) as unknown as readonly (readonly [string, readonly Readonly<Record<string, unknown>>[]])[];
+// Only the tables: a transpiled module's namespace can carry other members (an `__esModule` flag).
+const TABLES = (Object.entries(data) as [string, unknown][]).filter((e): e is [string, readonly Readonly<Record<string, unknown>>[]] => Array.isArray(e[1]));
 
 /** The add-on's script entry points. */
 export const openings = {
@@ -32,8 +33,10 @@ export const openings = {
   readPart: (text: string): PartReading => readPart(text),
   /** Every library record with this code, in any table (codes are read as the workbook reads them). */
   records: (code: string): readonly LibraryHit[] => {
-    const key = code.trim().toUpperCase();
-    return TABLES.flatMap(([table, rows]) => rows.filter((r) => typeof r.code === "string" && r.code.toUpperCase() === key).map((record) => ({ table, record })));
+    // Batch 18 (#437 review): the same reading as `check` (ends trimmed, inner runs of spaces made one, upper case).
+    const key = libraryCode(code);
+    if (key === "") return [];
+    return TABLES.flatMap(([table, rows]) => rows.filter((r) => typeof r.code === "string" && libraryCode(r.code) === key).map((record) => ({ table, record })));
   },
   /** The commands that add the add-on's Showcase sheet on a level. */
   showcaseCommands: openingsShowcaseCommands,
