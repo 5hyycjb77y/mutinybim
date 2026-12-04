@@ -20,6 +20,12 @@ The first command takes about 1.3 s wall time on a fanless laptop (ran, 3 runs, 
 
 The runner prints how many checks executed and stops with exit 3 if none did. `--tier` takes `fast` (default), `heavy` or `all`; any other value is a setup error. `--ci` prints one `id OUTCOME` line per check and the totals, with no marks or values; with `--json` the file then holds ids and outcomes only.
 
+## Try it in your browser
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/permitzip/mutinybim/blob/main/benchmarks/station-9/station9-in-your-browser.ipynb)
+
+`station9-in-your-browser.ipynb` is an introduction for newcomers that needs no install. It runs on a free Colab runtime in a few minutes: setup (mostly `npm ci`), the fast tier, breaking a copy of the answer key and watching the gate catch it, the EnergyPlus heavy tier, and a before-and-after of the #433 fix (1 of 5 bay doors and 5,949 W before #435, 5 of 5 and 9,029 W after), with the old answer key run against today's engine to show exit 2. It runs `main`, checks that it contains #435, records the commit it ran, and never edits the committed files. Its figures are labelled ran, read or design.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -82,6 +88,7 @@ Each heavy job has its own folder, runner and `expected.json`.
 - `LICENSE-DATA`: the data licence (CC BY 4.0) and the attribution line.
 - `run.mts`: the runner.
 - `test-mutations.py`: the runner's mutation tests (Python 3 standard library).
+- `station9-in-your-browser.ipynb`: the Colab introduction above, committed with outputs cleared.
 - `tender-SHA256SUMS.txt`: checksums of the 51 tender files as downloaded from the City's page, so you can confirm you hold the same sheets. The sheets themselves are linked, never copied here: <https://legacy.winnipeg.ca/matmgt/FolderContents.asp?FOLDER_NAME=543-2022_B&YEAR=2022>
 
 ## The public export
