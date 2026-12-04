@@ -145,18 +145,26 @@ export function exitRow(elements: Elements, occupants: number): ExitLookup {
   // Batch 8: optional; a table without it deducts nothing.
   const di = col(EXIT_TABLE_DEDUCTION_COLUMN);
   const deductionOf = (row: readonly unknown[]): unknown => (di < 0 ? 0 : row[di]);
+  // Batch 13 (Dot's twin, P5 F8): rows for one count must agree exactly anywhere in the table, not only at the row this
+  // door uses. A table that contradicts itself stops the check for every door; the smallest such count is named.
+  const seen = new Map<number, readonly unknown[]>();
+  let conflictAt: number | null = null;
+  for (const row of table.rows) {
+    const from = row[li];
+    if (typeof from !== "number" || !Number.isFinite(from)) continue;
+    const cells = [row[wi], row[si], deductionOf(row)];
+    const prior = seen.get(from);
+    if (!prior) seen.set(from, cells);
+    else if (prior.some((c, i) => c !== cells[i]) && (conflictAt === null || from < conflictAt)) conflictAt = from;
+  }
+  if (conflictAt !== null) return bad(`rows from ${conflictAt} occupants disagree`);
   let best: { from: number; width: unknown; swing: unknown; deduction: unknown } | null = null;
-  let conflict = false;
   for (const row of table.rows) {
     const from = row[li];
     if (typeof from !== "number" || !Number.isFinite(from) || from > occupants) continue;
-    if (best === null || from > best.from) {
-      best = { from, width: row[wi], swing: row[si], deduction: deductionOf(row) };
-      conflict = false;
-    } else if (from === best.from && (row[wi] !== best.width || row[si] !== best.swing || deductionOf(row) !== best.deduction)) conflict = true;
+    if (best === null || from > best.from) best = { from, width: row[wi], swing: row[si], deduction: deductionOf(row) };
   }
   if (best === null) return { s: "no_row", name: table.name };
-  if (conflict) return bad(`rows from ${best.from} occupants disagree`);
   if (typeof best.width !== "number" || !Number.isFinite(best.width) || best.width < 0) return bad(`the clear width from ${best.from} occupants isn't a number`);
   if (best.swing !== 0 && best.swing !== 1) return bad(`swing_with_egress from ${best.from} occupants must be 0 or 1`);
   // The width cell is in its column's unit (millimetres unless it says otherwise).

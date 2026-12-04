@@ -52,7 +52,7 @@ winning scope that can't be read stops the check; it is never passed over for an
 apply at once stop it too. A cell means what its column's unit says: rating columns are in hours or minutes, and the
 exit width column is in mm, cm, m, in or ft. A table in any other unit is refused when it is saved.
 
-Batch 13 changed three things about tables:
+Batch 13 changed four things about tables:
 - **Every row is checked when a table is saved,** not only the row a door uses. Every rating row's minimum door rating
   must be a number of 0 or more. Every exit row's clear width must be a length of 0 or more, and its
   `swing_with_egress` must be 0 or 1. A stored table that skips the save check is re-read with the same check, so the
@@ -62,6 +62,9 @@ Batch 13 changed three things about tables:
   check runs.
 - **Matching rating rows must agree, whatever their order.** When several rows match a wall, every minimum must read,
   and the rows agree when the largest is within 0.000001 h of the smallest. The requirement is the largest of them.
+- **Exit rows for one occupant count must agree anywhere in the table,** not only at the row a door uses. A table
+  whose rows for some count differ, in width, swing or deduction, stops the exit check for every door, and the finding
+  names the smallest such count. An exact duplicate is fine. This was found by an independent check of the rules.
 
 **Tolerances.** Comparisons allow 0.000001 of their unit, so they don't fail on arithmetic noise:
 - a door rated within 0.000001 h below its minimum passes;
