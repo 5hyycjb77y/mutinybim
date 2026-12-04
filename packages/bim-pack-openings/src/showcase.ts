@@ -46,7 +46,11 @@ export const OPENINGS_SHOWCASE_DOORS = {
 
 const EXAMPLE = { source: "Example values only; not compliance guidance" } as const;
 
-/** The commands that add the Openings sheet. Run them, in order, in a pack set holding `OPENINGS_PACK` and Architecture. */
+/**
+ * The commands that add the Openings sheet. Run them, in order, in a pack set holding `OPENINGS_PACK` and Architecture.
+ * Batch 18: every call returns new objects (the schedule definition and citations are copies), so editing the commands,
+ * or the model they built, can't change the next call or `DOOR_SCHEDULE`.
+ */
 export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Record<string, unknown>[] {
   const { levelId } = options;
   const mode = options.tables ?? "if_missing";
@@ -93,7 +97,7 @@ export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Rec
           [1, 0.6],
           [2, 1.25],
         ],
-        citation: EXAMPLE,
+        citation: { ...EXAMPLE },
       },
     };
   const exitTable = {
@@ -113,7 +117,7 @@ export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Rec
           [1, 777, 0],
           [35, 888, 1],
         ],
-        citation: EXAMPLE,
+        citation: { ...EXAMPLE },
       },
     };
   return [
@@ -138,7 +142,7 @@ export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Rec
       "openings.hardware_set": set("exterior"),
       ...lib({ ...NO, doorType: "DT-HM-AC-STC46-1.6MM", frameType: "FT-HM-AC-STC46-1.6MM", hardwareSet: "HW-OFC-MOR-STOR", securityType: "SEC-NONE", weatheringSet: "WT-HM-EXT-NORMAL", weathering: "YES" }),
     }),
-    { type: "create_view", viewId: `${p}-view-door-hardware`, name: `Door Hardware Schedule (Openings)${own}`, viewType: "schedule", props: { discipline: "architecture", scheduleV2: DOOR_SCHEDULE.item.definition } },
+    { type: "create_view", viewId: `${p}-view-door-hardware`, name: `Door Hardware Schedule (Openings)${own}`, viewType: "schedule", props: { discipline: "architecture", scheduleV2: structuredClone(DOOR_SCHEDULE.item.definition) } },
     { type: "create_sheet", sheetId: `${p}-sheet`, number: `${OPENINGS_SHOWCASE_SHEET.number}${own}`, name: `${OPENINGS_SHOWCASE_SHEET.name}${own}`, discipline: "architecture", group: "Openings (add-on)", sortOrder: 901 },
     { type: "place_viewport", viewportId: `${p}-vp-door-hardware`, sheetId: `${p}-sheet`, viewId: `${p}-view-door-hardware`, center: { x: 420, y: 300 } },
   ];

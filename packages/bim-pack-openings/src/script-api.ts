@@ -9,7 +9,7 @@ import { checkOpening, libraryCode, type OpeningCheck, type OpeningInput } from 
 import { readPart, type PartReading } from "./library/part-number";
 import * as data from "./library/data";
 import { openingInputOf, usesLibrary } from "./rules/library";
-import { openingsShowcaseCommands } from "./showcase";
+import { openingsShowcaseCommands, type ShowcaseOptions } from "./showcase";
 
 /** A library record found by its code, with the table it came from. */
 export interface LibraryHit {
@@ -20,26 +20,34 @@ export interface LibraryHit {
 // Only the tables: a transpiled module's namespace can carry other members (an `__esModule` flag).
 const TABLES = (Object.entries(data) as [string, unknown][]).filter((e): e is [string, readonly Readonly<Record<string, unknown>>[]] => Array.isArray(e[1]));
 
+/**
+ * Batch 18 (#437 review): a script gets its own copy of what it reads. The library's rows, a check's component rows
+ * and the schedule definition are shared module data, and TypeScript's `readonly` doesn't hold at run time. Cloning
+ * here, at the script boundary, keeps the shared data unfrozen for the rules and the kernel, which receive and may
+ * normalize some of it, and costs a few dozen small objects per call.
+ */
+const detached = <T>(v: T): T => structuredClone(v);
+
 /** The add-on's script entry points. */
 export const openings = {
   /** The opening check on a selection typed as codes and requirements. */
-  check: (input: OpeningInput): OpeningCheck => checkOpening(input),
+  check: (input: OpeningInput): OpeningCheck => detached(checkOpening(input)),
   /** The opening check on a door of the model, read from its library fields; null when it isn't a door or fills no library field. */
   checkDoor: (model: ModelState, doorId: string): OpeningCheck | null => {
     const el: BimElement | undefined = model.elements[doorId];
-    return el && doorOf(el) && usesLibrary(el) ? checkOpening(openingInputOf(el)) : null;
+    return el && doorOf(el) && usesLibrary(el) ? detached(checkOpening(openingInputOf(el))) : null;
   },
   /** A part number or model string read segment by segment, saying what each segment means and what it leaves open. */
-  readPart: (text: string): PartReading => readPart(text),
+  readPart: (text: string): PartReading => detached(readPart(text)),
   /** Every library record with this code, in any table (codes are read as the workbook reads them). */
   records: (code: string): readonly LibraryHit[] => {
     // Batch 18 (#437 review): the same reading as `check` (ends trimmed, inner runs of spaces made one, upper case).
     const key = libraryCode(code);
     if (key === "") return [];
-    return TABLES.flatMap(([table, rows]) => rows.filter((r) => typeof r.code === "string" && libraryCode(r.code) === key).map((record) => ({ table, record })));
+    return TABLES.flatMap(([table, rows]) => rows.filter((r) => typeof r.code === "string" && libraryCode(r.code) === key).map((record) => ({ table, record: detached(record) })));
   },
   /** The commands that add the add-on's Showcase sheet on a level. */
-  showcaseCommands: openingsShowcaseCommands,
+  showcaseCommands: (options: ShowcaseOptions): readonly Record<string, unknown>[] => detached(openingsShowcaseCommands(options)),
 } as const;
 
 export type OpeningsScriptName = keyof typeof openings;
