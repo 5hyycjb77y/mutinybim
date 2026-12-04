@@ -49,7 +49,7 @@ export interface OpeningsScriptEntry {
   readonly name: `openings.${OpeningsScriptName}`;
   readonly summary: string;
   readonly signature: string;
-  /** A worked example: the body of a function given `openings` (and, for `checkDoor`, a `model`). */
+  /** A worked example: the body of a function given `openings` (and, for `checkDoor` and `showcaseCommands`, a `model`). */
   readonly example: string;
   readonly topics: readonly string[];
 }
@@ -85,9 +85,9 @@ export const OPENINGS_SCRIPT_ENTRIES: readonly OpeningsScriptEntry[] = [
   },
   {
     name: "openings.showcaseCommands",
-    summary: "The commands that add the add-on's Showcase sheet: three made-up doors in a 1-hour wall, wired to the library and to hardware sets, with the door hardware schedule on sheet OP-101. Run them in a pack set holding the add-on and Architecture.",
-    signature: "showcaseCommands(options: { levelId: string; origin?: { x: number; y: number }; idPrefix?: string }): readonly Record<string, unknown>[]",
-    example: 'const cmds = openings.showcaseCommands({ levelId: "L1" });\nreturn cmds.map((c) => String(c.type));',
+    summary: "The commands that add the add-on's Showcase sheet: three made-up doors in a 1-hour wall, wired to the library and to hardware sets, with the door hardware schedule on sheet OP-101. Run them in a pack set holding the add-on and Architecture. Pass the model's elements: the example rating and exit tables go in only for a table type the model has none of.",
+    signature: 'showcaseCommands(options: { levelId: string; origin?: { x: number; y: number }; idPrefix?: string; tables?: "if_missing" | "never"; elements?: Record<string, BimElement> }): readonly Record<string, unknown>[]',
+    example: 'const cmds = openings.showcaseCommands({ levelId: "L1", elements: model.elements });\nreturn cmds.map((c) => String(c.type));',
     topics: ["showcase", "sheet", "door hardware schedule"],
   },
 ];

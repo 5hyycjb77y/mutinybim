@@ -5,10 +5,12 @@
  *
  * The sheet shows three made-up doors in one 1-hour wall: a stair exit, an electrified office door and an exterior
  * door, each wired to the opening library and to a door hardware set, with the door hardware schedule on the sheet.
- * Every table value is made up and is not compliance guidance.
+ * Every table value is made up and is not compliance guidance. Batch 18: the example tables go into a model once, and
+ * never beside a table the model already has (see `ShowcaseOptions.tables`).
  */
+import { catalogRecords, type BimElement, type CatalogEntryType } from "@permitzip/bim-kernel";
 import { DOOR_SCHEDULE } from "./schedules";
-import { LIBRARY_KEYS, OCCUPANT_LOAD_KEY } from "./ids";
+import { EXIT_TABLE_TYPE, LIBRARY_KEYS, OCCUPANT_LOAD_KEY, RATING_TABLE_TYPE } from "./ids";
 
 /** Where the sheet's walls and doors go, and the prefix of every id it creates. */
 export interface ShowcaseOptions {
@@ -18,7 +20,19 @@ export interface ShowcaseOptions {
   readonly origin?: { readonly x: number; readonly y: number };
   /** Prefix for every id the commands create, and (when not the default) the mark of the sheet's and view's names. Default "op". */
   readonly idPrefix?: string;
+  /**
+   * Batch 18 (#437 review): whether the example rating and exit tables go in. "if_missing" (the default) adds each
+   * one only when the model has no table of that type at all (a second Showcase, or the project's own tables, any
+   * scope or stage), so a model never holds two applicable tables because of the Showcase; it needs `elements`.
+   * "never" adds none.
+   */
+  readonly tables?: "if_missing" | "never";
+  /** The elements of the model the commands will run in. Required when `tables` is "if_missing". */
+  readonly elements?: Readonly<Record<string, BimElement>>;
 }
+
+/** The example tables' ids: one per model, whatever the prefix, so even a repeated save is the same record. */
+export const OPENINGS_SHOWCASE_TABLE_IDS = { rating: "openings-showcase-rating-table", exit: "openings-showcase-exit-table" } as const;
 
 /** The sheet's number and name. */
 export const OPENINGS_SHOWCASE_SHEET = { number: "OP-101", name: "OPENINGS (OPT-IN ADD-ON): DOOR HARDWARE" } as const;
@@ -35,6 +49,11 @@ const EXAMPLE = { source: "Example values only; not compliance guidance" } as co
 /** The commands that add the Openings sheet. Run them, in order, in a pack set holding `OPENINGS_PACK` and Architecture. */
 export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Record<string, unknown>[] {
   const { levelId } = options;
+  const mode = options.tables ?? "if_missing";
+  if (mode === "if_missing" && options.elements === undefined) throw new Error('openingsShowcaseCommands: pass the model\'s elements, so the example tables go in only where the model has none, or tables: "never"');
+  const has = (type: string) => options.elements !== undefined && catalogRecords({ elements: options.elements }, type as CatalogEntryType).length > 0;
+  const wantRating = mode === "if_missing" && !has(RATING_TABLE_TYPE);
+  const wantExit = mode === "if_missing" && !has(EXIT_TABLE_TYPE);
   const { x, y } = options.origin ?? { x: 0, y: 0 };
   const p = options.idPrefix ?? "op";
   const wall = `${p}-wall`;
@@ -58,12 +77,11 @@ export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Rec
     entry: { type: "openings.hardware_set", id: set(id), name, closingDevice: "closer", latching: "positive_latch", holdOpen: "none", pairHardware: "none", handed: "RH", ...fields },
   });
   const NO = { fire: "NO", egress: "NO", accessible: "NO", electrified: "NO", securityDevices: "NO", weathering: "NO" };
-  return [
-    {
+  const ratingTable = {
       type: "save_catalog_entry",
       entry: {
         type: "openings.rating_table",
-        id: `${p}-rating-table`,
+        id: OPENINGS_SHOWCASE_TABLE_IDS.rating,
         slot: "openings.fire_rating_matrix",
         scope: "project",
         name: "Example rating table (Openings Showcase)",
@@ -77,12 +95,12 @@ export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Rec
         ],
         citation: EXAMPLE,
       },
-    },
-    {
+    };
+  const exitTable = {
       type: "save_catalog_entry",
       entry: {
         type: "openings.egress_table",
-        id: `${p}-exit-table`,
+        id: OPENINGS_SHOWCASE_TABLE_IDS.exit,
         slot: "openings.exit_door_matrix",
         scope: "project",
         name: "Example exit table (Openings Showcase)",
@@ -97,7 +115,10 @@ export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Rec
         ],
         citation: EXAMPLE,
       },
-    },
+    };
+  return [
+    ...(wantRating ? [ratingTable] : []),
+    ...(wantExit ? [exitTable] : []),
     { type: "create_element", elementId: wall, kind: "wall", levelId, size: { thicknessMm: 200, heightMm: 3000 }, placement: { kind: "line", start: { x, y }, end: { x: x + 9000, y } }, values: { "arch.fire_resistance": 1 } },
     hardwareSet("stair", "Stair exit: closer, latch, panic", {}),
     hardwareSet("office", "Office: electrified lock, fail-secure, free egress", { electrifiedLock: "fail_secure", egressSide: "free" }),

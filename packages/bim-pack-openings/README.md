@@ -68,11 +68,13 @@ The add-on stays a private, opt-in workspace package: no host installs it by def
 (batch 16):
 
 1. adds `OPENINGS_PACK` to its pack set, next to the Architecture add-on;
-2. for its Showcase, runs `openingsShowcaseCommands({ levelId })` through its own command schema. The commands add
-   an example rating table and exit table, one 1-hour wall with three made-up doors (`OPENINGS_SHOWCASE_DOORS`: a
-   stair exit, an electrified office door and an exterior door whose weathering states are lost), their hardware
-   sets, and sheet OP-101 with the door hardware schedule. `origin` and `idPrefix` keep them clear of the host's
-   own content;
+2. for its Showcase, runs `openingsShowcaseCommands({ levelId, elements })` through its own command schema, with
+   `elements` from the model the commands go into. The commands add one 1-hour wall with three made-up doors
+   (`OPENINGS_SHOWCASE_DOORS`: a stair exit, an electrified office door and an exterior door whose weathering states
+   are lost), their hardware sets, and sheet OP-101 with the door hardware schedule. `origin` and `idPrefix` keep
+   them clear of the host's own content. Batch 18: the example rating and exit tables go in once per model, under
+   fixed ids, and only for a table type the model has no table of at all. A second Showcase reuses the first one's
+   tables, and a project's own tables (any scope or stage) are left to decide; `tables: "never"` adds none;
 3. for scripts, re-exports `openings` from its script kit, with `OPENINGS_SCRIPT_ENTRIES` as its reference:
 
 | Entry point | What it does |

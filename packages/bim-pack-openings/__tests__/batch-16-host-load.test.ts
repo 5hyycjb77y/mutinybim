@@ -7,7 +7,10 @@ import { DOOR_SCHEDULE, OPENINGS_SCRIPT_ENTRIES, OPENINGS_SHOWCASE_DOORS, OPENIN
 import { apply, emptyModel, level, openingsSet } from "./helpers/model";
 
 const set = openingsSet();
-const showcase = (): ModelState => apply(set, emptyModel("openings-b16-showcase"), [level, ...openingsShowcaseCommands({ levelId: "L1" })]);
+const showcase = (): ModelState => {
+  const base = apply(set, emptyModel("openings-b16-showcase"), [level]);
+  return apply(set, base, openingsShowcaseCommands({ levelId: "L1", elements: base.elements }));
+};
 const el = (m: ModelState, id: string) => m.elements[id] as unknown as Record<string, unknown> & { values?: Record<string, unknown> };
 
 describe("the Showcase sheet", () => {
@@ -39,7 +42,7 @@ describe("the Showcase sheet", () => {
   });
 
   it("a second copy with its own prefix and origin sits beside the first", () => {
-    const two = apply(set, m, openingsShowcaseCommands({ levelId: "L1", origin: { x: 0, y: 6000 }, idPrefix: "op2" }));
+    const two = apply(set, m, openingsShowcaseCommands({ levelId: "L1", origin: { x: 0, y: 6000 }, idPrefix: "op2", elements: m.elements }));
     expect(el(two, "op2-sheet")).toBeDefined();
     expect(el(two, "op-sheet")).toBeDefined();
   });
