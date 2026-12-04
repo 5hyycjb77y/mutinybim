@@ -365,8 +365,8 @@ records come in with their part numbers. The one redaction class is end-of-line 
 plate. Still out: costs, and the custody material (held files, coverage gaps). A first build left the project records
 out (committed locally as `a9e090e5`, never pushed). This build replaces it.
 
-**Licence (open).** The workbook is the owner's. The owner's licence line for this data is still needed before any of
-it goes upstream.
+**Licence (closed, 3 Dec 2026).** The owner's decision: "Apache-2.0, I own it". He owns the Batch 41 hardware workbook
+content and licenses it Apache-2.0 under the DCO, the same terms as this package.
 
 **Kept, by table (ran): every record.**
 

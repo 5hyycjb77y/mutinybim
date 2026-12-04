@@ -12,6 +12,7 @@ checks on doors. Every example and test uses made-up openings.
 - It is an out-of-tree add-on built only through the add-on contract, not a proposal to change MutinyBIM itself.
 
 Licence: Apache-2.0 (see LICENSE).
+The opening library (`src/library/`) is derived from the owner's own hardware workbook, licensed by its owner under Apache-2.0.
 
 ## Versions
 
