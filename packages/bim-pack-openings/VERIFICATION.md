@@ -6,8 +6,8 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (40 suites, 583 tests pass and 1 is skipped), with the private clean-room term list
-  enabled (batch 13; batch 12 was 38 suites and 534). The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
+- **ran**: jest on this package (41 suites, 596 tests pass and 1 is skipped), with the private clean-room term list
+  enabled (batch 13 with the twin addition; batch 12 was 38 suites and 534). The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
   below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
@@ -276,6 +276,17 @@ its only caller on that module path).
 | F6: width had no unreadable path | **New reason.** An exit door whose width isn't a finite length above 0 gives `exit_not_checked`, "its width … isn't a length above 0", and the width check doesn't run. The kernel's reader types width as a number (`bim-kernel/src/elements/read.ts:67`, read), so this covers a stored value that isn't one. | Infinity, NaN, text, negative, zero, null and absent widths; 800 and 1000 mm still check. |
 | F8: rows that don't match were never validated | **Whole-table checks at save.** The exit table refuses a width cell that isn't a length of 0 or more, and a swing cell that isn't 0 or 1, in every row. The rating table refuses a bad door minimum in every row. The kernel itself checks only row length and duplicate columns (`bim-kernel/src/policy/lookup-tables.ts:31`, read). | A bad cell in a row no door matches is refused at save. |
 | F5, F7 | **Documented** in the README: "A table no door can meet" and "Tolerances". | read |
+
+**Batch 13 addition: an independent twin of the rules (`__tests__/twin-replays.test.ts`, ran).** A separate checker,
+written from the README and the fixture data alone, matched the add-on on every gate door. It reported two add-on bugs,
+both in table reads, and its driver stores records past the save check.
+- A malformed row the door doesn't use (text, null, negative or boolean cell) left the table in use. This is P5 F8 again,
+  and the whole-table schema checks above had already closed it on this tip: those 8 replays pass.
+- A conflicting duplicate at an occupant count the door doesn't use left the exit table in use. This was still red here
+  (3 of 13 replays failed, log `b13t-red.log`). The exit lookup now compares rows for each count across the whole table,
+  and a table that disagrees with itself anywhere stops the check, naming the smallest such count. An exact duplicate
+  still checks. Rating tables are unchanged: matching rows already agree within the tolerance (F3), and no conflict at an
+  unused wall rating was reported.
 
 Rule versions after this batch:
 - new, each version 1: `rated_door_closer`, `rated_door_latching`, `rated_door_leaf_closing`, `egress_lock_key`,
