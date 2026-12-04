@@ -1,42 +1,67 @@
 /**
  * @jest-environment node
  *
- * The TypeScript port of STR-1 is trusted only because its complete reachable graph equals TLC's, for every
- * configuration in formal/openings/STR-1/: the design, the four faults and the unequal-timer case. Counts first (from
- * cases.json), then the gate: byte-identical canonical JSON against TLC's committed graphs and a receipt bound to the
- * current TLA+ bytes. The gate is mandatory; without TLC's graphs this file fails.
+ * Each TypeScript port is trusted only because its complete reachable graph equals TLC's, for every configuration in
+ * formal/openings/<ID>/. Counts first (from cases.json), then the gate: byte-identical canonical JSON against TLC's
+ * committed graphs and a receipt bound to the current bytes of the TLA+ modules that opening reads.
  *
- * Counts alone are not evidence: the last block shows two wrong ports whose counts all match and which only the
- * graph comparison rejects.
+ * The gate is mandatory for STR-1: without TLC's graphs this file fails. MOR-1, STA-1 and CLS-1 were ported in step 2
+ * and wait on their TLC run: while graph/PENDING-TLC.md stands in a folder, its byte-for-byte gate is NOT checked, the
+ * test output lists it as a todo, and only the counts in cases.json hold the port. MAY_BE_PENDING names the openings
+ * allowed to wait; remove an id in the change that commits its graphs.
+ *
+ * Counts alone are not evidence: the last blocks show wrong ports whose counts all match and which only the graph
+ * comparison rejects.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { canonicalFromExploration, explore, serializeGraph, STR1_DESIGN, str1Spec, type Spec, type Str1Constants, type Str1State } from "../src";
-import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, moduleClosure, pendingFile, STR1_DIR } from "./helpers/formal";
+import { canonicalFromExploration, explore, MODEL_IDS, OPENING_MODELS, serializeGraph, type ModelConstants, type ModelId, type OpeningModel, type Spec, type State } from "../src";
+import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, moduleClosure, openingDir, pendingFile, type CaseRow } from "./helpers/formal";
 
-const CASES = loadCases();
-const KEYS = Object.keys(STR1_DESIGN).sort();
+/** The openings allowed to wait on TLC. STR-1 never is. */
+const MAY_BE_PENDING: readonly ModelId[] = ["MOR-1", "STA-1", "CLS-1"];
+
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
-function constantsOf(cfg: { readonly constants: Readonly<Record<string, boolean | number>> }): Str1Constants {
-  expect(Object.keys(cfg.constants).sort()).toEqual(KEYS);
-  return cfg.constants as unknown as Str1Constants;
+interface Opening {
+  readonly id: ModelId;
+  readonly model: OpeningModel;
+  readonly dir: string;
+  readonly cases: readonly CaseRow[];
+  readonly pending: boolean;
+}
+const OPENINGS: readonly Opening[] = MODEL_IDS.map((id) => {
+  const dir = openingDir(id);
+  return { id, model: OPENING_MODELS[id], dir, cases: loadCases(dir), pending: existsSync(pendingFile(dir)) };
+});
+const GATED = OPENINGS.filter((o) => !o.pending);
+
+function constantsOf(o: Opening, c: CaseRow): ModelConstants {
+  expect([c.id, Object.keys(c.cfg.constants).sort()]).toEqual([c.id, Object.keys(o.model.design).sort()]);
+  return c.cfg.constants;
 }
 
 /** The complete graph, no checks: what TLC dumps with INIT Init / NEXT Next. */
-const completeGraph = (c: Str1Constants) => explore(str1Spec(c, { invariants: [], properties: [] }));
-const tlcGraph = (short: string) => readFileSync(graphFile(short));
-const graphSha = (spec: Spec<Str1State>) => sha(serializeGraph(canonicalFromExploration(explore(spec)).graph));
+const completeGraph = (o: Opening, k: ModelConstants) => explore(o.model.spec(k, { invariants: [], properties: [] }));
+const tlcGraph = (o: Opening, short: string) => readFileSync(graphFile(short, o.dir));
+const graphSha = (spec: Spec<State>) => sha(serializeGraph(canonicalFromExploration(explore(spec)).graph));
 
-describe("STR-1 complete graphs: TypeScript explorer", () => {
-  it("design: 969 states generated, 188 distinct, 968 labelled edges, depth 11", () => {
-    const x = completeGraph(constantsOf(CASES.find((c) => c.short === "design")!.cfg));
-    expect([x.complete, x.generated, x.distinct, canonicalFromExploration(x).graph.edges.length, x.depth]).toEqual([true, 969, 188, 968, 11]);
+describe("every opening in formal/openings/ is ported, and every port has its folder", () => {
+  it("the folders and the models table name the same openings", () => {
+    const folders = MODEL_IDS.filter((id) => existsSync(join(openingDir(id), "cases.json")));
+    expect(folders).toEqual([...MODEL_IDS]);
   });
 
-  it.each(CASES.map((c) => [c.short, c] as const))("%s: generated, distinct and labelled edges match cases.json", (_, c) => {
-    const x = completeGraph(constantsOf(c.cfg));
+  it("only listed openings wait on TLC, and every listed one still does (STR-1 never)", () => {
+    expect(OPENINGS.filter((o) => o.pending).map((o) => o.id)).toEqual([...MAY_BE_PENDING]);
+    expect(MAY_BE_PENDING).not.toContain("STR-1");
+  });
+});
+
+describe.each(OPENINGS)("$id complete graphs: TypeScript explorer against cases.json", (o) => {
+  it.each(o.cases.map((c) => [c.short, c] as const))("%s: generated, distinct and labelled edges match cases.json", (_, c) => {
+    const x = completeGraph(o, constantsOf(o, c));
     const { graph, occurrences } = canonicalFromExploration(x);
     expect({ generated: x.generated, states: x.distinct, edges: graph.edges.length }).toEqual(c.completeGraph);
     // TLC's "generated" counts the initial state plus every successor produced, as the explorer does.
@@ -44,77 +69,118 @@ describe("STR-1 complete graphs: TypeScript explorer", () => {
   });
 });
 
-describe("STR-1 complete graphs: TLC's committed graphs (mandatory gate)", () => {
-  const present = graphFilesPresent();
+it("STR-1 design: 969 states generated, 188 distinct, 968 labelled edges, depth 11", () => {
+  const o = OPENINGS.find((k) => k.id === "STR-1")!;
+  const x = completeGraph(o, constantsOf(o, o.cases.find((c) => c.short === "design")!));
+  expect([x.complete, x.generated, x.distinct, canonicalFromExploration(x).graph.edges.length, x.depth]).toEqual([true, 969, 188, 968, 11]);
+});
+
+describe.each(OPENINGS.filter((o) => o.pending))("$id: TLC's graphs are PENDING", (o) => {
+  it("PENDING-TLC.md stands alone: no TLC graph, receipt or log sits beside it", () => {
+    expect([graphFilesPresent(o.dir), loadReceipt(o.dir), existsSync(join(o.dir, "proof"))]).toEqual([[], null, false]);
+    expect(readFileSync(pendingFile(o.dir), "utf8")).toContain("TLC graphs pending");
+  });
+  it.todo(`${o.id}: the explorer's canonical graph is byte-identical to TLC's for every case (waits on the TLC run)`);
+});
+
+describe.each(GATED)("$id complete graphs: TLC's committed graphs (mandatory gate)", (o) => {
+  const present = graphFilesPresent(o.dir);
 
   it("requires independent TLC evidence: TLC's graphs and receipt are committed, and no PENDING-TLC.md", () => {
-    expect([existsSync(pendingFile()), loadReceipt() !== null]).toEqual([false, true]);
+    expect([existsSync(pendingFile(o.dir)), loadReceipt(o.dir) !== null]).toEqual([false, true]);
   });
 
   it("there is one TLC graph per case, and no other", () => {
-    expect(present).toEqual(CASES.map((c) => `${c.short}.graph.json`).sort());
+    expect(present).toEqual(o.cases.map((c) => `${c.short}.graph.json`).sort());
   });
 
-  it.each(CASES.map((c) => [c.short, c] as const))("%s: the explorer's canonical graph is byte-identical to TLC's", (_, c) => {
-    const ours = serializeGraph(canonicalFromExploration(completeGraph(constantsOf(c.cfg))).graph);
-    expect(sha(ours)).toBe(sha(tlcGraph(c.short)));
+  it.each(o.cases.map((c) => [c.short, c] as const))("%s: the explorer's canonical graph is byte-identical to TLC's", (_, c) => {
+    const ours = serializeGraph(canonicalFromExploration(completeGraph(o, constantsOf(o, c))).graph);
+    expect(sha(ours)).toBe(sha(tlcGraph(o, c.short)));
   });
 
-  it("the receipt is TLC 2.19 from the pinned jar, bound to today's bytes of the modules STR-1 reads, its cases and configs, every result matched", () => {
-    const r = loadReceipt();
+  it("the receipt is TLC 2.19 from the pinned jar, bound to today's bytes of the modules this opening reads, its cases and configs, every result matched", () => {
+    const r = loadReceipt(o.dir);
     expect(r).not.toBeNull();
     expect(r!.tool).toMatch(/^2\.19 of 08 August 2024 \(rev: 5a47802\)/);
     expect(r!.jarSha256).toBe("936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88");
-    // The modules STR1Opening EXTENDS or INSTANCEs, at any depth. Modules added later for other openings are not STR-1's
-    // evidence, so the receipt need not name them; every module STR-1 reads must be named, with today's bytes.
-    const closure = moduleClosure("STR1Opening");
-    expect(closure).toEqual(["Panel.tla", "STR1Opening.tla", "Strike.tla", "Supply.tla"]);
+    // The modules the opening's module EXTENDS or INSTANCEs, at any depth. Modules added later for other openings are
+    // not this opening's evidence, so the receipt need not name them; every module it reads must be named, with
+    // today's bytes.
+    const closure = moduleClosure(o.model.module);
+    expect(closure).toContain(`${o.model.module}.tla`);
     for (const f of closure) expect([f, r!.moduleSha256[f]]).toEqual([f, sha(readFileSync(join(FORMAL, "parts", f)))]);
-    expect(r!.casesSha256).toBe(sha(readFileSync(join(STR1_DIR, "cases.json"))));
-    expect(r!.cases.map((k) => k.id)).toEqual(CASES.map((c) => c.short));
-    for (const c of CASES) expect([c.short, r!.cases.find((k) => k.id === c.short)?.configSha256]).toEqual([c.short, sha(readFileSync(join(STR1_DIR, c.config)))]);
-    expect([r!.allExpectedResultsMatched, r!.allGraphsAgree, r!.graphs.length]).toEqual([true, true, CASES.length]);
-    for (const g of r!.graphs) expect([g.id, g.sha256]).toEqual([g.id, sha(readFileSync(join(STR1_DIR, g.file)))]);
+    expect(r!.casesSha256).toBe(sha(readFileSync(join(o.dir, "cases.json"))));
+    expect(r!.cases.map((k) => k.id)).toEqual(o.cases.map((c) => c.short));
+    for (const c of o.cases) expect([c.short, r!.cases.find((k) => k.id === c.short)?.configSha256]).toEqual([c.short, sha(readFileSync(join(o.dir, c.config)))]);
+    expect([r!.allExpectedResultsMatched, r!.allGraphsAgree, r!.graphs.length]).toEqual([true, true, o.cases.length]);
+    for (const g of r!.graphs) expect([g.id, g.sha256]).toEqual([g.id, sha(readFileSync(join(o.dir, g.file)))]);
   });
 
   it("TLC's depth and counts for every graph equal the explorer's", () => {
-    const r = loadReceipt()!;
-    for (const c of CASES) {
-      const x = completeGraph(constantsOf(c.cfg));
+    const r = loadReceipt(o.dir)!;
+    for (const c of o.cases) {
+      const x = completeGraph(o, constantsOf(o, c));
       const g = r.graphs.find((k) => k.id === c.short);
       expect([c.short, g?.depth, g?.generated, g?.states, g?.edges]).toEqual([c.short, x.depth, x.generated, x.distinct, canonicalFromExploration(x).graph.edges.length]);
     }
   });
 });
 
-describe("the gate rejects wrong ports whose counts all match", () => {
-  const relabel = (spec: Spec<Str1State>, rename: Readonly<Record<string, string>>): Spec<Str1State> => ({
-    ...spec,
-    actions: spec.actions.map((a) => ({ name: rename[a.name] ?? a.name, next: (s: Str1State) => a.next(s) })),
-  });
+it("STR-1's receipt reads exactly the four STR-1 modules", () => {
+  expect(moduleClosure("STR1Opening")).toEqual(["Panel.tla", "STR1Opening.tla", "Strike.tla", "Supply.tla"]);
+});
 
-  it.each(CASES.map((c) => [c.short, c] as const))("%s: FireOn and FireOff named the other way round keep every count but not TLC's graph", (_, c) => {
-    const k = constantsOf(c.cfg);
-    const wrong = relabel(str1Spec(k, { invariants: [], properties: [] }), { FireOn: "FireOff", FireOff: "FireOn" });
+it("each step 2 opening reads Supply, Panel, PowerTransfer, ElectrifiedMortise and its own wiring", () => {
+  for (const m of ["MOR1Opening", "STA1Opening", "CLS1Opening"]) {
+    expect(moduleClosure(m)).toEqual(["ElectrifiedMortise.tla", `${m}.tla`, "Panel.tla", "PowerTransfer.tla", "Supply.tla"].sort());
+  }
+});
+
+const relabel = (spec: Spec<State>, rename: Readonly<Record<string, string>>): Spec<State> => ({
+  ...spec,
+  actions: spec.actions.map((a) => ({ name: rename[a.name] ?? a.name, next: (s: State) => a.next(s) })),
+});
+
+/** HonourExit made to reset the strike timer to ExitUnlock even when a longer one runs. */
+const dropsLongerTimer = (o: Opening, k: ModelConstants): Spec<State> => {
+  const spec = o.model.spec(k, { invariants: [], properties: [] });
+  return { ...spec, actions: spec.actions.map((a) => (a.name === "HonourExit" ? { name: a.name, next: (s: State) => a.next(s).map((t) => ({ ...t, strikeLeft: k.ExitUnlock as number })) } : a)) };
+};
+
+describe.each(GATED)("$id: the gate rejects wrong ports whose counts all match", (o) => {
+  it.each(o.cases.map((c) => [c.short, c] as const))("%s: FireOn and FireOff named the other way round keep every count but not TLC's graph", (_, c) => {
+    const k = constantsOf(o, c);
+    const wrong = relabel(o.model.spec(k, { invariants: [], properties: [] }), { FireOn: "FireOff", FireOff: "FireOn" });
     const x = explore(wrong);
     expect({ generated: x.generated, states: x.distinct, edges: canonicalFromExploration(x).graph.edges.length, depth: x.depth }).toEqual({
       ...c.completeGraph,
-      depth: completeGraph(k).depth,
+      depth: completeGraph(o, k).depth,
     });
-    expect(graphSha(wrong)).not.toBe(sha(tlcGraph(c.short)));
+    expect(graphSha(wrong)).not.toBe(sha(tlcGraph(o, c.short)));
+  });
+});
+
+describe("a HonourExit that drops a longer strike timer: only an unequal-timer case tells it apart", () => {
+  it("STR-1: all five 4/2/4 graphs pass it; only TLC's unequal-timer graph rejects it", () => {
+    const o = OPENINGS.find((k) => k.id === "STR-1")!;
+    const rejectedBy = o.cases.filter((c) => graphSha(dropsLongerTimer(o, constantsOf(o, c))) !== sha(tlcGraph(o, c.short))).map((c) => c.short);
+    expect(rejectedBy).toEqual(["unequal-timers"]);
+    const x = explore(dropsLongerTimer(o, constantsOf(o, o.cases.find((c) => c.short === "unequal-timers")!)));
+    expect([x.generated, x.distinct]).toEqual([1545, 296]);
   });
 
-  it("HonourExit that drops a longer strike timer passes all five 4/2/4 graphs; only the unequal-timer graph rejects it", () => {
-    const dropsLongerTimer = (k: Str1Constants): Spec<Str1State> => {
-      const spec = str1Spec(k, { invariants: [], properties: [] });
-      return {
-        ...spec,
-        actions: spec.actions.map((a) => (a.name === "HonourExit" ? { name: a.name, next: (s: Str1State) => a.next(s).map((t) => ({ ...t, strikeLeft: k.ExitUnlock })) } : a)),
-      };
-    };
-    const rejectedBy = CASES.filter((c) => graphSha(dropsLongerTimer(constantsOf(c.cfg))) !== sha(tlcGraph(c.short))).map((c) => c.short);
-    expect(rejectedBy).toEqual(["unequal-timers"]);
-    const x = explore(dropsLongerTimer(constantsOf(CASES.find((c) => c.short === "unequal-timers")!.cfg)));
-    expect([x.generated, x.distinct]).toEqual([1545, 296]);
+  // MOR-1 and STA-1 share the step 2 controller helper (src/models/common.ts), so their unequal-timer cases pin it.
+  // Until TLC's graphs land, the mutant is told apart by cases.json's counts (the explorer's own, TLC pending).
+  it.each([["MOR-1", 1545, 296], ["STA-1", 1641, 312]] as const)("%s: every 4/2/4 case gives the port's own graph; the unequal-timer case's counts change (%i/%i)", (id, generated, distinct) => {
+    const o = OPENINGS.find((k) => k.id === id)!;
+    for (const c of o.cases.filter((k) => k.short !== "unequal-timers")) {
+      const k = constantsOf(o, c);
+      expect([c.short, graphSha(dropsLongerTimer(o, k))]).toEqual([c.short, graphSha(o.model.spec(k, { invariants: [], properties: [] }))]);
+    }
+    const timers = o.cases.find((c) => c.short === "unequal-timers")!;
+    const x = explore(dropsLongerTimer(o, constantsOf(o, timers)));
+    expect([x.generated, x.distinct]).toEqual([generated, distinct]);
+    expect([x.generated, x.distinct]).not.toEqual([timers.completeGraph.generated, timers.completeGraph.states]);
   });
 });

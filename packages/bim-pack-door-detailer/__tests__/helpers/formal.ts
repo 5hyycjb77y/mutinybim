@@ -6,6 +6,7 @@ import { parseConfig, type TlcConfig } from "../../scripts/tlc-graph.mjs";
 export const ROOT = join(__dirname, "..", "..");
 export const FORMAL = join(ROOT, "formal");
 export const STR1_DIR = join(FORMAL, "openings", "STR-1");
+export const openingDir = (id: string) => join(FORMAL, "openings", id);
 
 export interface CaseRow {
   readonly id: string;
