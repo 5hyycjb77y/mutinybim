@@ -14,6 +14,7 @@ import {
   elementsOfKind,
   extractModelAnalyticalBoundaries,
   extractSpaceAnalyticalBoundaries,
+  floorRoomCoverage,
   isCoreElement,
   lengthText,
   nearestWallFace,
@@ -32,6 +33,7 @@ import {
   type Ceiling,
   type CeilingGrid,
   type Command,
+  type FloorRoomCoverage,
   type LevelSyncPlan,
   type MaterialLayer,
   type PartHost,
@@ -55,7 +57,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
-import { hasSliceFeature, onWorking, onWorkingIfAny } from "./working";
+import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -740,6 +742,13 @@ export const building = {
     const roomId = spec.id ?? ctx.id("room");
     ctx.edit({ type: "add_architecture", levelId: levelOf(ctx, spec.level), walls: [], openings: [], casework: [], rooms: [{ roomId, number: spec.number, name: spec.name, outline: spec.outline.map((p, i) => planMm(p, `Room corner ${i + 1}`)) }] });
     return roomId;
+  },
+  /** Read only. Finds unclaimed/overlapping plan area on one rectangular slab, considering only the supplied rooms. */
+  floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage {
+    if (!sliceOf(ctx)?.reads.levels) {
+      return { status: "not_checked", slabId, reason: "Set reads.levels to true so room and slab levels can be compared.", excluded: [] };
+    }
+    return floorRoomCoverage((id) => ctx.model.find(id), slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
   },
   /**
    * The floor or roof under an element or point, the ceiling and roof over
