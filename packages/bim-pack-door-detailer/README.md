@@ -14,16 +14,17 @@ Every example and test uses made-up openings. The output is design intent only, 
 
 Apache-2.0 (see LICENSE).
 
-- The four TLA+ modules in `formal/parts/`, the five original STR-1 configs (`design.cfg` and the four fault configs)
-  and the expected verdicts in `cases.json` are ported from the author's private door detailer, an earlier project. Its
-  owner owns that code and its TLA+ parts, and on 3 Dec 2026 stated that they license them under Apache-2.0. Every
-  commit that adds them carries a Developer Certificate of Origin (DCO) `Signed-off-by` line.
+- The TLA+ modules in `formal/parts/`, the original configs of STR-1, MOR-1, STA-1 and CLS-1 (every cfg except
+  `unequal-timers.cfg`) and the expected verdicts in their `cases.json` files are ported from the author's private door
+  detailer, an earlier project. Its owner owns that code and its TLA+ parts, and on 3 Dec 2026 stated that they license
+  them under Apache-2.0. Every commit that adds them carries a Developer Certificate of Origin (DCO) `Signed-off-by`
+  line.
 - Porting replaced maker names, model numbers, document ids and bench references with generic role words. The behaviour,
   every non-comment TLA+ line and every config value are unchanged. Nothing else came from that project: no
   bibliography, receipt, bill of materials, generated sequence or graph. `formal/README.md` has the detail.
-- Everything else was written or produced in this package: `unequal-timers.cfg`, the witness lengths, graph sizes and
-  unequal-timer row added to `cases.json`, the TypeScript explorer and port, the rules, the check script, the tests, and
-  TLC's receipt, graphs and logs from this package's own run.
+- Everything else was written or produced in this package: the `unequal-timers.cfg` files, the witness lengths, graph
+  sizes and unequal-timer rows added to the `cases.json` files, the TypeScript explorer and ports, the rules, the check
+  script, the tests, and TLC's receipts, graphs and logs from this package's own runs.
 
 ## Step 1: STR-1
 

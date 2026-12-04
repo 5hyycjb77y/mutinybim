@@ -10,10 +10,10 @@
  * graph comparison rejects.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalFromExploration, explore, serializeGraph, STR1_DESIGN, str1Spec, type Spec, type Str1Constants, type Str1State } from "../src";
-import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, pendingFile, STR1_DIR } from "./helpers/formal";
+import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, moduleClosure, pendingFile, STR1_DIR } from "./helpers/formal";
 
 const CASES = loadCases();
 const KEYS = Object.keys(STR1_DESIGN).sort();
@@ -60,14 +60,16 @@ describe("STR-1 complete graphs: TLC's committed graphs (mandatory gate)", () =>
     expect(sha(ours)).toBe(sha(tlcGraph(c.short)));
   });
 
-  it("the receipt is TLC 2.19 from the pinned jar, bound to today's TLA+ modules, cases and configs, every result matched", () => {
+  it("the receipt is TLC 2.19 from the pinned jar, bound to today's bytes of the modules STR-1 reads, its cases and configs, every result matched", () => {
     const r = loadReceipt();
     expect(r).not.toBeNull();
     expect(r!.tool).toMatch(/^2\.19 of 08 August 2024 \(rev: 5a47802\)/);
     expect(r!.jarSha256).toBe("936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88");
-    const parts = join(FORMAL, "parts");
-    const modules = Object.fromEntries(readdirSync(parts).filter((f) => f.endsWith(".tla")).sort().map((f) => [f, sha(readFileSync(join(parts, f)))]));
-    expect(r!.moduleSha256).toEqual(modules);
+    // The modules STR1Opening EXTENDS or INSTANCEs, at any depth. Modules added later for other openings are not STR-1's
+    // evidence, so the receipt need not name them; every module STR-1 reads must be named, with today's bytes.
+    const closure = moduleClosure("STR1Opening");
+    expect(closure).toEqual(["Panel.tla", "STR1Opening.tla", "Strike.tla", "Supply.tla"]);
+    for (const f of closure) expect([f, r!.moduleSha256[f]]).toEqual([f, sha(readFileSync(join(FORMAL, "parts", f)))]);
     expect(r!.casesSha256).toBe(sha(readFileSync(join(STR1_DIR, "cases.json"))));
     expect(r!.cases.map((k) => k.id)).toEqual(CASES.map((c) => c.short));
     for (const c of CASES) expect([c.short, r!.cases.find((k) => k.id === c.short)?.configSha256]).toEqual([c.short, sha(readFileSync(join(STR1_DIR, c.config)))]);
