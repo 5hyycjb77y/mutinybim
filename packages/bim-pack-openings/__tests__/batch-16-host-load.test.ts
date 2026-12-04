@@ -60,11 +60,7 @@ describe("script entry points", () => {
     }
   });
 
-  it.each(OPENINGS_SCRIPT_ENTRIES.map((e) => [e.name, e] as const))("%s: its worked example runs and returns something", (_, e) => {
-    const run = new Function("openings", "model", e.example) as (o: typeof openings, model: ModelState) => unknown;
-    const out = run(openings, m);
-    expect(Array.isArray(out) ? out.length : String(out).length).toBeGreaterThan(0);
-  });
+  // Batch 18: each worked example's returned value is asserted in batch-18-worked-examples.test.ts.
 
   it("checkDoor reads a door's library fields, and is null for anything else", () => {
     expect(openings.checkDoor(m, "op-door-3")?.results.find((r) => r.gate === "weathering_state_unrecorded")?.level).toBe("unknown");
