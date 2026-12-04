@@ -630,7 +630,8 @@ export class SyncHub {
           this.headEpoch = snapshot.epoch;
         }
         const latest = Math.max(snapshot.model.revision, this.observedHead);
-        if (this.visibleRevision(conn.id, latest) < latest) {
+        // A welcome replaces the whole view, so everything in it must be durable, other people's edits included.
+        if (this.visibleRevision(conn.id, latest) < latest || this.sequencer.durableRevision(latest) < latest) {
           this.recovering.add(conn.id);
           return;
         }

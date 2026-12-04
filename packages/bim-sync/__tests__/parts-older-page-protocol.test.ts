@@ -259,6 +259,52 @@ describe("a part type an older page can't read", () => {
     expect(welcomes().at(-1)?.model?.elements["lvl-second"]).toBeDefined();
   });
 
+  it("defers a recovery welcome when another person's edit is held during its head read", async () => {
+    const log = new GatedLog(modelWith(trig, "recovery-foreign-race"));
+    const store = new GroupCommitMemoryStore(log);
+    const sequencer = await Sequencer.start(store, { windowMs: 0 });
+    const hub = new SyncHub(sequencer);
+    await sequencer.submit({ idempotencyKey: "foreign-plain", baseRevision: 2 as ModelState["revision"], actor: avery, command: { type: "save_part_types", types: [{ typeId: "the-type", definition: drain }] } });
+    const old = attach(hub, "old", true);
+    await settle();
+    const welcomes = () => old.received.filter((m) => m.type === "welcome");
+    expect(welcomes().map((w) => w.model?.revision)).toEqual([3]);
+
+    const flushOwn = log.hold();
+    const own = createLevel(sequencer, (await store.head()).revision, "lvl-own");
+    await settle();
+    await hub.handle(old.conn, JSON.stringify({ type: "sync", fromRevision: 2 }));
+
+    const { gate: readGate, release: readHead } = pause();
+    const head = store.head.bind(store);
+    const pendingRead = jest.spyOn(store, "head").mockImplementationOnce(async () => {
+      await readGate;
+      return head();
+    });
+    flushOwn();
+    await own;
+    expect(pendingRead).toHaveBeenCalled();
+
+    // Bea is not this page's person, so the own-edit barrier does not hold her edit back.
+    const flushForeign = log.hold();
+    const foreign = sequencer.submit({ idempotencyKey: "lvl-foreign", baseRevision: (await head()).revision, actor: { id: "user-bea", name: "Bea", kind: "human" },
+      command: { type: "create_level", levelId: "lvl-foreign", name: "lvl-foreign", elevationMm: 6000 } });
+    await settle();
+    expect((await head()).revision).toBe(5);
+    expect(store.durableRevision()).toBe(4);
+    readHead();
+    await settle();
+    const beforeFlush = welcomes();
+    flushForeign();
+    await foreign;
+    await settle();
+
+    expect(beforeFlush.map((w) => w.model?.revision)).toEqual([3]);
+    expect(welcomes().map((w) => w.model?.revision)).toEqual([3, 5]);
+    expect(welcomes().at(-1)).toMatchObject({ durableRevision: 5 });
+    expect(welcomes().at(-1)?.model?.elements["lvl-foreign"]).toBeDefined();
+  });
+
   it("a model with nothing new opens on an older page as before", async () => {
     const hub = new SyncHub(await Sequencer.start(new InMemoryCommitStore(modelWith(drain, "older-page-plain"))));
     const old = attach(hub, "old", true);
