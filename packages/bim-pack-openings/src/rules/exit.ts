@@ -34,6 +34,39 @@ function shortBy(mm: number, units: ReturnType<typeof unitSystemOf>): string {
 }
 
 /**
+ * The width finding's sentence, without the door name and table. Batch 18 (#437 review): the rule compares raw
+ * millimetres within 1e-6 mm, while a shown length snaps to 1 mm or 1/16" (with its own 1e-6-step tolerance), so a
+ * shown pair can contradict the comparison. Where it would, the sentence changes what it shows rather than its claim:
+ * - a deduction equal to a width off the display step shows one number, finely (900.2 mm);
+ * - a deduction over the width by less than the rounding shows the width alone: "just exceeds";
+ * - a clear width short of the minimum by less than the rounding (both would show 888 mm) drops the clear width and its
+ *   parts and says "just short of", by less than the fine step (0.1 mm or 0.001"). Only rounding can make the two
+ *   shown numbers meet, and then they differ by about 1e-6 of a step.
+ */
+function clearWidthText(w: number, d: number, min: number, units: ReturnType<typeof unitSystemOf>, occupants: number): string {
+  const len = (mm: number, round: LengthRounding = "nearest") => lengthText(mm, units, { round });
+  const clear = Math.max(0, w - d);
+  const need = `the ${len(min, "up")} that ${occupants} occupants need`;
+  if (d >= w) {
+    const relation =
+      len(d, "up") === len(w, "down")
+        ? d === w
+          ? `the ${len(w)} deduction equals the ${len(w)} width`
+          : `the deduction just exceeds the ${len(w, "down")} width`
+        : d === w
+          ? `the deduction equals the ${fineLengthText(w, units)} width`
+          : `the ${len(d, "up")} deduction exceeds the ${len(w, "down")} width`;
+    return `${len(0)} clear (${relation}), ${shortBy(min - clear, units)} ${need}`;
+  }
+  if (len(clear, "down") === len(min, "up")) return `clear width just short of ${need}, by less than ${fineLengthText(FINE_STEP_MM[units], units)}`;
+  const what = d <= 0 ? `${len(w, "down")} wide` : `${len(clear, "down")} clear (${len(w, "down")} wide, less ${len(d, "up")})`;
+  return `${what}, ${shortBy(min - clear, units)} ${need}`;
+}
+
+/** The step `fineLengthText` shows, in mm: 0.001" or 0.1 mm. */
+const FINE_STEP_MM = { imperial: 0.0254, metric: 0.1 } as const;
+
+/**
  * Batch 13 (P5 F6): the door's nominal width when it is a length above 0. The kernel's element reader takes any number
  * (bim-kernel/src/elements/read.ts:67, `width: z.number()`), so 0 or a negative width can reach a rule; a door stored
  * by hand can carry anything.
@@ -107,15 +140,7 @@ const exitClearWidth: RuleDef = {
     // as a pass ("888 mm clear, under the 888 mm"). The shortfall says by how much (finely under the display step),
     // and a deduction that takes the whole width says so rather than showing a negative subtraction as 0.
     const units = unitSystemOf(ctx.model);
-    const len = (mm: number, round: LengthRounding = "nearest") => lengthText(mm, units, { round });
-    const d = f.row.deductionMm;
-    const what =
-      d <= 0
-        ? `${len(w, "down")} wide`
-        : d >= w
-          ? `${len(0)} clear (the ${len(d, "up")} deduction ${d > w ? "exceeds" : "equals"} the ${len(w, "down")} width)`
-          : `${len(clear, "down")} clear (${len(w, "down")} wide, less ${len(d, "up")})`;
-    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${what}, ${shortBy(f.row.minWidthMm - clear, units)} the ${len(f.row.minWidthMm, "up")} that ${f.occupants} occupants need (${tableName(f.row.name)}).`, [f.door.id, f.row.recordId]);
+    emit(ctx, RULE_IDS.exitClearWidth, "error", f.door, `${f.name}: ${clearWidthText(w, f.row.deductionMm, f.row.minWidthMm, units, f.occupants)} (${tableName(f.row.name)}).`, [f.door.id, f.row.recordId]);
   },
 };
 
