@@ -669,6 +669,57 @@ copy stay out of the repository.
 **Final run (ran, logs `b17-*`):** jest 52 suites, 856 pass, 1 skipped; tsc 0; eslint 0. The EOL guard has 0 hits,
 the public scan is CLEAN and the clean-room scan is CLEAN.
 
+### Batch 18: fixes from the second hostile review of #437 (`__tests__/batch-18-*.test.ts`, ran)
+
+Each finding was first reproduced by a new synthetic test on the batch 17 code (red), then fixed (green). Made-up
+values only.
+
+- **A second Showcase turned table checks off (Medium).** The Showcase's example rating and exit tables took ids from
+  the copy's prefix, so a second copy added a second pair of project tables, and both lookups then found two
+  applicable tables and stopped. Now the tables have one fixed id per model (`OPENINGS_SHOWCASE_TABLE_IDS`), and
+  `openingsShowcaseCommands` reads the model it goes into (`elements`) and adds a table only when the model has no
+  table of that type, at any scope or stage. Without `elements` it refuses rather than guess; `tables: "never"` adds
+  none. A project with its own tables keeps them: the Showcase adds none, and the project's tables decide. A firm
+  table isn't overridden by an example project table. Tests: two copies in one model (both lookups `ok`, no
+  not-checked finding, each copy's doors get a lone copy's findings), a project with its own tables, a firm table.
+- **Script reads exposed shared data (Medium).** `records` returned the library's own rows; `check` and `checkDoor`
+  returned component rows shared with the library; `showcaseCommands` returned the shared schedule definition and
+  citation. A script that edited them changed every later call. Now each of the five entry points returns a copy
+  (`structuredClone` at the script boundary), and the Showcase builds a fresh definition and citation per call.
+  Cloning was chosen over deep-freezing: the shared rows are handed to the rules and the kernel, which may normalize
+  what they receive, and a freeze would turn a script's edit into a thrown error in strict mode rather than a private
+  change. The cost is a few dozen small objects per call. Test: every string, number, object and array a call returns
+  is written over, and the next call (and `DOOR_SCHEDULE`, and the model) is unchanged, for all five.
+- **`records` and `check` read codes differently (Low).** `records` trimmed and uppercased; `check` also collapsed
+  internal spaces. `records` now uses the library's own normalizer (`libraryCode`). Test: a made-up code with an
+  internal space, written three ways, is found by both, and a code both should miss is missed by both.
+- **The clear-width sentence could contradict its numbers (Low).** The rule compares raw millimetres within 1e-6 mm;
+  the sentence rounds to 1 mm or 1/16". A deduction equal to a 900.2 mm width read "the 901 mm deduction equals the
+  900 mm width"; a deduction a hair over an on-step width read "the 900 mm deduction exceeds the 900 mm width"; and a
+  clear width 1.8e-6 mm short read "888 mm clear ... short of the 888 mm". The sentence now changes what it shows,
+  not what it claims: an equal deduction off the display step shows one fine number ("the deduction equals the
+  900.2 mm width"); a deduction over the width by less than the rounding says "the deduction just exceeds the 900 mm
+  width"; a shortfall smaller than the rounding drops the clear width and says "clear width just short of the 888 mm
+  that 60 occupants need, by less than 0.1 mm" (0.001" in imperial). Ordinary messages are unchanged. Tests: metric and
+  imperial for each case, plus ordinary controls.
+- **Worked examples had smoke tests only (Low).** Each of the five snippets is now asserted against its full returned
+  value on the Showcase model. The batch 16 length check is retired; the new test shows that it let `null`,
+  `undefined` and a broken part reading through.
+- **Weathering realignment could shift an aligned row (Medium).** The batch 16 realignment shifted any row whose
+  Meeting-Stile repeated Head / Jamb with a blank lifecycle. The generator (outside the repository, in the lane's
+  own tools; it reads the owner's Batch 41 hardware workbook export, which isn't in the repository either) now fails
+  closed: a candidate row is shifted only when exactly one offset puts a lifecycle word under Lifecycle State and every
+  older-column value is a copy of a late cell. Any other candidate is reported as ambiguous, left alone, and the
+  generator refuses to write the library. Synthetic fixtures (outside the repository with the generator): a correctly
+  aligned row with equal seals and a blank lifecycle is ambiguous, not shifted; so are a lifecycle word one column late
+  with no corroborating copies, lifecycle words at both offsets, and an older value that isn't a late copy. The batch 16
+  code shifted all four. All 14 real late rows are corroborated, and the regenerated `src/library/data.ts` is
+  byte-identical to the committed one, so no weathering value changes (lost values stay blank).
+
+**Not changed here.** Whether a suspended weathering lifecycle should hold the selection is a hardware policy
+question, left open. A host still has no route to load the package (Known gaps). The absolute lint budget miss in the
+review ran on a shared cloud worker; CI runs relative mode (see Lint cost per edit).
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
