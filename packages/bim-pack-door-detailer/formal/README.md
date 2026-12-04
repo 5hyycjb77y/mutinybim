@@ -28,8 +28,10 @@ installation, and no file describes a real door, building or product.
   strike 8, entry window 3 and exit unlock 6 ticks). MOR-1's `egress-with-ept-fault.cfg` lets the EPT conductor open and
   checks that free egress, fire egress and fail-secure on power loss still hold.
   - TLC's output is committed beside them: `results.json` (the receipt), `proof/` (TLC's logs) and `graph/` (one
-    canonical complete graph per config). The tests require all three for STR-1. For MOR-1, STA-1 and CLS-1 they are
-    pending: `graph/PENDING-TLC.md` stands in until TLC has run, and the tests say so.
+    canonical complete graph per config). The tests require all three for every opening. STR-1's come from the P8
+    round; MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configs). An opening
+    added later may carry `graph/PENDING-TLC.md` until its TLC run lands, only while the graph test lists it as allowed
+    to wait.
 
 ## Labels
 
@@ -75,9 +77,8 @@ during the run, the run fails. `allGraphsAgree` is true only with one agreeing g
 
 The lint rule runs a TypeScript port of each opening (`src/models/`) through a breadth-first explorer
 (`src/explore.ts`). The port is trusted only because `__tests__/graph.test.ts` proves that its complete graph is
-byte-identical to TLC's for every config here. That test is mandatory for STR-1: without TLC's graphs and receipt it
-fails. MOR-1, STA-1 and CLS-1 are pending until their TLC run lands; the test lists each as a todo. If
-the TLA+ or the port changes, the graphs no longer match and the test fails until TLC is rerun.
+byte-identical to TLC's for every config here. That test is mandatory for every opening: without TLC's graphs and
+receipt it fails. If the TLA+ or the port changes, the graphs no longer match and the test fails until TLC is rerun.
 
 The proof covers the constants in these configs only. For other timer settings the port is a literal transcription
 that TLC hasn't checked. To widen coverage, add a cfg and its `cases.json` row and rerun TLC.

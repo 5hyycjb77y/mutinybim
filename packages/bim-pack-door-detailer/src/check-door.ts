@@ -7,7 +7,8 @@
  *
  * The rules always explore with the power transfer intact (AllowEPTBreak FALSE). What an open transfer conductor does
  * is fixed by the hardware, not by a setting: MOR-1 loses electrical entry and STA-1's stair side unlocks, while
- * egress survives. Those are TLC-checked cases in formal/openings/, not per-door findings.
+ * egress survives. Those are cases TLC checked in formal/openings/ (ept-open on both, and MOR-1's
+ * egress-with-ept-fault), with their graphs committed; they are not per-door findings.
  */
 import { catalogEntryOf, type BimElement } from "@permitzip/bim-kernel";
 import { doorOf, doorOperation, resolveSet, type HardwareSetEntry } from "bim-pack-openings";

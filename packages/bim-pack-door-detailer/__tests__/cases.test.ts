@@ -5,13 +5,11 @@
  * default; no case cfg turns it off), stopping at the first violation. Every expected verdict is the exact property
  * cases.json names, with a counterexample of TLC's length.
  *
- * Where TLC's receipt is committed (STR-1), it is required, and its counterexamples and counts must be the explorer's,
- * state for state. MOR-1, STA-1 and CLS-1 wait on their TLC run (graph/PENDING-TLC.md): their receipt checks are
- * listed as todos, and their witness lengths come from the earlier project's TLC receipts, not from a run here.
+ * Every opening's TLC receipt is required (STR-1's from the P8 round; MOR-1's, STA-1's and CLS-1's from the step 2 run:
+ * TLC 2.19, Colab CPU, 4 Dec 2026), and its counterexamples and counts must be the explorer's, state for state.
  */
-import { existsSync } from "node:fs";
 import { explore, MODEL_IDS, OPENING_MODELS, type ModelId } from "../src";
-import { loadCases, loadReceipt, openingDir, pendingFile, type CaseRow } from "./helpers/formal";
+import { loadCases, loadReceipt, openingDir, type CaseRow } from "./helpers/formal";
 
 /** cases.json, opening by opening: [case, expected kind, property]. */
 const EXPECTED: Readonly<Record<ModelId, readonly (readonly [string, string, string | null])[]>> = {
@@ -96,11 +94,6 @@ describe.each(OPENINGS)("$id cases, checked as TLC checks them", ({ id, model, d
       expect(c.cfg.invariants.every((n) => design.invariants.includes(n)) && c.cfg.properties.every((n) => design.properties.includes(n))).toBe(true);
     }
   });
-
-  if (existsSync(pendingFile(dir))) {
-    it.todo(`${id}: TLC's receipt, its counterexamples state for state and its counts (waits on the TLC run)`);
-    return;
-  }
 
   const receipt = loadReceipt(dir);
 

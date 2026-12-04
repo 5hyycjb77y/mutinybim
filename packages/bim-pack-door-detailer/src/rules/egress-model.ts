@@ -2,10 +2,9 @@
  * The modelled-opening rules. One claim each:
  * - egress_model: a door's hardware set, wired as its detailing says, breaks a property of the modelled opening other
  *   than STA-1's fire re-entry (that is fire_reentry's claim). The finding names the property and the shortest
- *   behaviour that breaks it, as the explorer found it from the TypeScript port. Where TLC's graphs for the opening
- *   are committed in formal/openings/, a mandatory test holds the port's graph to TLC's, so there the steps are steps
- *   TLC reaches; for other timer settings, and for an opening whose TLC graphs are still pending, the port is a literal
- *   transcription that TLC's graphs haven't been compared with.
+ *   behaviour that breaks it, as the explorer found it from the TypeScript port. For the configs committed in
+ *   formal/openings/, a mandatory test holds the port's graph to TLC's, so there the steps are steps TLC reaches; for
+ *   other timer settings the port is a literal transcription that TLC hasn't checked.
  * - model_not_checked: a door's set has a detailing, but the set can't be read as that opening, so nothing was checked
  *   (silence there would read as a pass).
  *

@@ -101,19 +101,14 @@ Rules for these openings:
 
 1. The TLA+ model in `formal/` is the authority. TLC checks it (see `formal/README.md`).
 2. TLC dumps the complete state graph for every configuration of an opening, and the graphs are committed in
-   canonical form with TLC's receipt and logs. STR-1's are committed: the design, the four faults, and an unequal-timer
-   case. MOR-1's, STA-1's and CLS-1's are not yet: each folder has `graph/PENDING-TLC.md` until the Colab TLC run
-   brings them back.
+   canonical form with TLC's receipt and logs. STR-1's six (the design, the four faults, and an unequal-timer case)
+   come from the P8 round. MOR-1's, STA-1's and CLS-1's 17 come from the step 2 run: TLC 2.19 (the pinned v1.7.4 jar)
+   on a Colab CPU runtime, 4 Dec 2026.
 3. `src/models/` holds a literal port of each model, and `src/explore.ts` explores it breadth-first.
-4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for every configuration whose
-   graphs are committed. It also requires each fault to reproduce TLC's exact property and counterexample, state for
-   state. Without TLC's graphs and receipt the tests fail; there is no counts-only fallback. Only an opening with a
-   `PENDING-TLC.md` marker may wait, its graph checks show as todos, and STR-1 can never be pending.
+4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for every configuration of
+   every opening. It also requires each fault to reproduce TLC's exact property and counterexample, state for state.
+   Without TLC's graphs and receipt the tests fail; there is no counts-only fallback.
 5. The rule runs the port. It never runs Java, and a stale port fails the test.
-
-Until their graphs land, MOR-1, STA-1 and CLS-1 rest on this: each case's verdict and witness length match the earlier
-project's TLC results, and the port's graph matched the earlier project's TLC graph for every configuration in a check
-run while porting. That check isn't committed, so it isn't the gate.
 
 The limits:
 
@@ -124,6 +119,7 @@ The limits:
   in its design the inside switch only monitors, so no exit request ever reaches the controller.
 - Counts alone are not evidence. A test keeps two wrong ports whose counts all match and which only the graph
   comparison rejects: FireOn and FireOff named the other way round, and an exit that drops a longer strike timer.
+  The first is now also caught in one step by a test of each fire event's transition (the P9 review's F1).
 - The explorer checks deadlock only when asked. The case tests ask, as TLC does by default, and no configuration of
   any opening has a state without a successor.
 

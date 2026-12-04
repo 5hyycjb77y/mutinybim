@@ -31,6 +31,18 @@ describe("ASSUME: positive whole-number timers and Boolean switches, for every o
   });
 });
 
+// Regression for the P9 review's F1 mutant: FireOn and FireOff named the other way round kept every count green, so
+// only TLC's graph caught it. This catches it in one step, without the graph.
+describe("the fire event names keep their transitions, for every opening", () => {
+  it.each([...MODEL_IDS])("%s: FireOn sets only the alarm, and FireOff puts the state back", (id) => {
+    const model = OPENING_MODELS[id];
+    const spec = model.spec(model.design);
+    const initial = spec.init[0]!;
+    expect(run(spec, ["FireOn"])).toEqual({ ...initial, fire: true });
+    expect(run(spec, ["FireOn", "FireOff"])).toEqual(initial);
+  });
+});
+
 describe("MOR-1: EU mortise through an EPT", () => {
   it("an inside exit with the RX on the exit-request input asks the controller and raises no alarm; HonourExit then unlocks the outside lever", () => {
     const spec = mor1Spec(MOR1_DESIGN);

@@ -5,10 +5,11 @@
  * formal/openings/<ID>/. Counts first (from cases.json), then the gate: byte-identical canonical JSON against TLC's
  * committed graphs and a receipt bound to the current bytes of the TLA+ modules that opening reads.
  *
- * The gate is mandatory for STR-1: without TLC's graphs this file fails. MOR-1, STA-1 and CLS-1 were ported in step 2
- * and wait on their TLC run: while graph/PENDING-TLC.md stands in a folder, its byte-for-byte gate is NOT checked, the
- * test output lists it as a todo, and only the counts in cases.json hold the port. MAY_BE_PENDING names the openings
- * allowed to wait; remove an id in the change that commits its graphs.
+ * The gate is mandatory for every opening: without TLC's graphs this file fails. STR-1's graphs come from the P8 round;
+ * MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configurations). An opening
+ * added later may wait on its TLC run only while MAY_BE_PENDING names it: then graph/PENDING-TLC.md stands alone in
+ * its folder, its byte-for-byte gate is NOT checked, and the output lists it as a todo. Remove the id in the change
+ * that commits its graphs.
  *
  * Counts alone are not evidence: the last blocks show wrong ports whose counts all match and which only the graph
  * comparison rejects.
@@ -19,8 +20,8 @@ import { join } from "node:path";
 import { canonicalFromExploration, explore, MODEL_IDS, OPENING_MODELS, serializeGraph, type ModelConstants, type ModelId, type OpeningModel, type Spec, type State } from "../src";
 import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, moduleClosure, openingDir, pendingFile, type CaseRow } from "./helpers/formal";
 
-/** The openings allowed to wait on TLC. STR-1 never is. */
-const MAY_BE_PENDING: readonly ModelId[] = ["MOR-1", "STA-1", "CLS-1"];
+/** The openings allowed to wait on TLC: none since the step 2 run. STR-1 never is. */
+const MAY_BE_PENDING: readonly ModelId[] = [];
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
@@ -75,13 +76,16 @@ it("STR-1 design: 969 states generated, 188 distinct, 968 labelled edges, depth 
   expect([x.complete, x.generated, x.distinct, canonicalFromExploration(x).graph.edges.length, x.depth]).toEqual([true, 969, 188, 968, 11]);
 });
 
-describe.each(OPENINGS.filter((o) => o.pending))("$id: TLC's graphs are PENDING", (o) => {
-  it("PENDING-TLC.md stands alone: no TLC graph, receipt or log sits beside it", () => {
-    expect([graphFilesPresent(o.dir), loadReceipt(o.dir), existsSync(join(o.dir, "proof"))]).toEqual([[], null, false]);
-    expect(readFileSync(pendingFile(o.dir), "utf8")).toContain("TLC graphs pending");
+// A plain loop, not describe.each: with nothing pending there is nothing to describe, and jest refuses an empty table.
+for (const o of OPENINGS.filter((k) => k.pending)) {
+  describe(`${o.id}: TLC's graphs are PENDING`, () => {
+    it("PENDING-TLC.md stands alone: no TLC graph, receipt or log sits beside it", () => {
+      expect([graphFilesPresent(o.dir), loadReceipt(o.dir), existsSync(join(o.dir, "proof"))]).toEqual([[], null, false]);
+      expect(readFileSync(pendingFile(o.dir), "utf8")).toContain("TLC graphs pending");
+    });
+    it.todo(`${o.id}: the explorer's canonical graph is byte-identical to TLC's for every case (waits on the TLC run)`);
   });
-  it.todo(`${o.id}: the explorer's canonical graph is byte-identical to TLC's for every case (waits on the TLC run)`);
-});
+}
 
 describe.each(GATED)("$id complete graphs: TLC's committed graphs (mandatory gate)", (o) => {
   const present = graphFilesPresent(o.dir);
@@ -162,25 +166,18 @@ describe.each(GATED)("$id: the gate rejects wrong ports whose counts all match",
 });
 
 describe("a HonourExit that drops a longer strike timer: only an unequal-timer case tells it apart", () => {
-  it("STR-1: all five 4/2/4 graphs pass it; only TLC's unequal-timer graph rejects it", () => {
-    const o = OPENINGS.find((k) => k.id === "STR-1")!;
+  // MOR-1, STA-1 and CLS-1 share the controller helper (src/models/common.ts), so MOR-1's and STA-1's unequal-timer
+  // graphs pin it for all three.
+  it.each([["STR-1", 1545, 296], ["MOR-1", 1545, 296], ["STA-1", 1641, 312]] as const)("%s: every 4/2/4 graph passes it; only TLC's unequal-timer graph rejects it (%i/%i)", (id, generated, distinct) => {
+    const o = OPENINGS.find((k) => k.id === id)!;
     const rejectedBy = o.cases.filter((c) => graphSha(dropsLongerTimer(o, constantsOf(o, c))) !== sha(tlcGraph(o, c.short))).map((c) => c.short);
     expect(rejectedBy).toEqual(["unequal-timers"]);
     const x = explore(dropsLongerTimer(o, constantsOf(o, o.cases.find((c) => c.short === "unequal-timers")!)));
-    expect([x.generated, x.distinct]).toEqual([1545, 296]);
+    expect([x.generated, x.distinct]).toEqual([generated, distinct]);
   });
 
-  // MOR-1 and STA-1 share the step 2 controller helper (src/models/common.ts), so their unequal-timer cases pin it.
-  // Until TLC's graphs land, the mutant is told apart by cases.json's counts (the explorer's own, TLC pending).
-  it.each([["MOR-1", 1545, 296], ["STA-1", 1641, 312]] as const)("%s: every 4/2/4 case gives the port's own graph; the unequal-timer case's counts change (%i/%i)", (id, generated, distinct) => {
-    const o = OPENINGS.find((k) => k.id === id)!;
-    for (const c of o.cases.filter((k) => k.short !== "unequal-timers")) {
-      const k = constantsOf(o, c);
-      expect([c.short, graphSha(dropsLongerTimer(o, k))]).toEqual([c.short, graphSha(o.model.spec(k, { invariants: [], properties: [] }))]);
-    }
-    const timers = o.cases.find((c) => c.short === "unequal-timers")!;
-    const x = explore(dropsLongerTimer(o, constantsOf(o, timers)));
-    expect([x.generated, x.distinct]).toEqual([generated, distinct]);
-    expect([x.generated, x.distinct]).not.toEqual([timers.completeGraph.generated, timers.completeGraph.states]);
+  it("CLS-1: no committed graph rejects it (its design sends no exit request, and its fault cases run 4/2/4)", () => {
+    const o = OPENINGS.find((k) => k.id === "CLS-1")!;
+    expect(o.cases.filter((c) => graphSha(dropsLongerTimer(o, constantsOf(o, c))) !== sha(tlcGraph(o, c.short)))).toEqual([]);
   });
 });

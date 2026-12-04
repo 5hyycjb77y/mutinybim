@@ -4,10 +4,10 @@
  * mortise, an inside lockdown button that holds the outside lever locked until an authorised reset, the inside lever
  * free, and an inside exit switch (RX) that only monitors. A synthetic generic opening: hardware classes only.
  *
- * Each definition below names the TLA+ definition it ports. Until TLC's graphs for CLS-1 are committed, the port is
- * held to the complete-graph sizes in formal/openings/CLS-1/cases.json only; the byte-for-byte gate against TLC is
- * pending (see that folder's graph/PENDING-TLC.md). Once the graphs land, the gate covers those constants only; for
- * other timer settings the port stays a literal transcription TLC hasn't checked.
+ * Each definition below names the TLA+ definition it ports. A mandatory test holds the port's complete graph
+ * byte-identical to TLC's for every config in formal/openings/CLS-1/ (the step 2 run: TLC 2.19, Colab CPU, 4 Dec 2026).
+ * That covers those constants only; for other timer settings the port stays a literal transcription TLC hasn't
+ * checked.
  */
 import { enabled, type Action, type Spec } from "../explore";
 import { checkConstants, drop, grant, honour, mortise, panelTypeOK, pickChecks, POWER_LOST, request, strikeRelay, tick, LEVERS, type Lever, type ModelOptions, type PanelTimers } from "./common";
