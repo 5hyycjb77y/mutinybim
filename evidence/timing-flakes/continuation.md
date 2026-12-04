@@ -6,7 +6,7 @@
 
 | Native shard | Starting receipt | New qualifying | Total qualifying | Remaining |
 |---|---:|---:|---:|---:|
-| 1/2 | 2 | 2 | 4/5 | 1 |
+| 1/2 | 2 | 3 | 5/5 | 0 |
 | 2/2 | 2 | 2 | 4/5 | 1 |
 
 | New invocation | Jest exit | Suites / expected | Target passes / observed | Qualifying |
@@ -15,6 +15,7 @@
 | native-shard-2-continuation/01-relative | 1 | 574/574 | 0/5 | Yes |
 | native-shard-1-continuation/02-relative | 1 | 575/575 | 1/1 | Yes |
 | native-shard-2-continuation/02-relative | 1 | 574/574 | 0/5 | Yes |
+| native-shard-1-continuation/03-relative | 0 | 575/575 | 1/1 | Yes |
 
 ## Timing assertions
 
@@ -22,7 +23,7 @@
 
 | Metric | Case passes / observed | Values below cutoff / observed | n | Min | Median | p95 | Max |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `note_ms < 16` | 4/4 | 4/4 | 4 | 7.427 | 8.473 | 14.480 | 14.480 |
+| `note_ms < 16` | 5/5 | 5/5 | 5 | 7.427 | 8.775 | 14.480 | 14.480 |
 | `patch_ms < 800` | 0/4 | 3/4 | 4 | 458.885 | 646.339 | 1744.135 | 1744.135 |
 | `cavity_ms < 300` | 0/4 | 0/3 | 3 | 356.273 | 358.724 | 383.906 | 383.906 |
 
