@@ -7,7 +7,7 @@ import { apply, door, emptyModel, level, openingsSet, saveSet, setValues, wall, 
 
 const set = openingsSet();
 const R = RULE_IDS;
-const HW = new Set<string>([R.hardwareSetMissing, R.handingMismatch, R.operationMismatch]);
+const HW = new Set<string>([R.hardwareSetMissing, R.handingMismatch, R.pairHardwareMissing, R.pairHardwareOnSingle]);
 
 function oneDoor(doorValues: Record<string, unknown>, fields: SetFields | null, opts: { assign?: unknown; widthMm?: number } = {}): ModelState {
   const raws: unknown[] = [level, wall("W-1", 0), door("D-1", "W-1", doorValues, opts.widthMm ?? 900)];
@@ -92,10 +92,11 @@ describe("hardware_handing_mismatch", () => {
   });
 });
 
-describe("hardware_operation_mismatch", () => {
+// Batch 14: hardware_operation_mismatch is two rules, one claim each (Dot's batch 13 check, F1).
+describe("pair_hardware_missing and pair_hardware_on_single_leaf", () => {
   it("a pair without pair hardware warns", () => {
     const out = hw(oneDoor({ "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING" }, {}, { assign: "HW-1", widthMm: 1800 }));
-    expect(out.map((f) => [f.rule, f.severity, f.message])).toEqual([[R.operationMismatch, "warning", "D-1: no pair hardware (hardware set HW-1) on a pair door (DOUBLE_DOOR_SINGLE_SWING)."]]);
+    expect(out.map((f) => [f.rule, f.severity, f.message])).toEqual([[R.pairHardwareMissing, "warning", "D-1: no pair hardware (hardware set HW-1) on a pair door (DOUBLE_DOOR_SINGLE_SWING)."]]);
   });
 
   it("a pair with pair hardware is quiet", () => {
@@ -103,7 +104,7 @@ describe("hardware_operation_mismatch", () => {
   });
 
   it("a single leaf with pair hardware warns", () => {
-    expect(hw(oneDoor(LH, { pairHardware: "flush_bolts" }, { assign: "HW-1" })).map((f) => f.message)).toEqual(["D-1: pair hardware flush_bolts (hardware set HW-1) on a single-leaf door (SINGLE_SWING_LEFT)."]);
+    expect(hw(oneDoor(LH, { pairHardware: "flush_bolts" }, { assign: "HW-1" })).map((f) => [f.rule, f.message])).toEqual([[R.pairHardwareOnSingle, "D-1: pair hardware flush_bolts (hardware set HW-1) on a single-leaf door (SINGLE_SWING_LEFT)."]]);
   });
 
   it("a door with no operation is a single leaf", () => {

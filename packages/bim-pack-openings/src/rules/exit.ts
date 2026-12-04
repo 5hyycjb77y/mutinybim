@@ -66,7 +66,7 @@ const READS: RuleDef["reads"] = ["element_type", "service_catalog", STAGE_PLAN_R
 const exitSwingDirection: RuleDef = {
   id: RULE_IDS.exitSwingDirection,
   // Batch 13: the finding names the exit table's record (P5 F1).
-  version: 2,
+  version: 3, // Batch 14 (F2): a damaged stage plan stops it.
   pack: PACK_ID,
   severity: "error",
   title: "Exit door swings against its egress direction",
@@ -86,7 +86,7 @@ const exitSwingDirection: RuleDef = {
 const exitClearWidth: RuleDef = {
   id: RULE_IDS.exitClearWidth,
   // Batch 13: a width that doesn't read isn't checked (P5 F6), and the finding names the exit table's record (F1).
-  version: 2,
+  version: 3, // Batch 14 (F2): a damaged stage plan stops it.
   pack: PACK_ID,
   severity: "error",
   title: "Exit door narrower than its occupant load needs",
@@ -121,7 +121,7 @@ const exitClearWidth: RuleDef = {
 const exitNotChecked: RuleDef = {
   id: RULE_IDS.exitNotChecked,
   // Batch 13: new reasons for a stage that can't be read (P5 F2), an operation that isn't text (F4) and a width (F6).
-  version: 2,
+  version: 3, // Batch 14 (F2): a damaged stage plan stops it.
   pack: PACK_ID,
   severity: "info",
   title: "Exit door can't be checked against an exit table",

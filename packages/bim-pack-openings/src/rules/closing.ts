@@ -88,7 +88,7 @@ const latching: RuleDef = {
  */
 const leafClosing: RuleDef = {
   id: RULE_IDS.leafClosing,
-  version: 1,
+  version: 2, // Batch 14 (F4): a made-up DOUBLE_DOOR_ name is no longer a pair.
   pack: PACK_ID,
   severity: "error",
   title: "Rated pair, or pair in a rated wall, that closes only its active leaf",

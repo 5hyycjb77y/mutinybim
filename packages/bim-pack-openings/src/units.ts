@@ -28,6 +28,14 @@ export function unitProblems(columns: readonly Column[], keys: readonly string[]
   return columns.filter((c) => keys.includes(c.key) && per(c.unit) === null).map((c) => `column ${c.key} is in "${c.unit ?? ""}", which isn't ${words}`);
 }
 
+/**
+ * Batch 14 (Dot's batch 13 check, F8): the columns a table can't be used without, as problems ("no `key` column"). It
+ * runs in the table's schema, so a table missing one is refused when it is saved, and stops a check when stored by hand.
+ */
+export function missingColumns(columns: readonly Column[], keys: readonly string[]): string[] {
+  return keys.filter((k) => !columns.some((c) => c.key === k)).map((k) => `no ${k} column`);
+}
+
 const isMeasure = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
 /**

@@ -89,7 +89,15 @@ const MUTATIONS: Readonly<Record<OpeningsRuleId, Mutation>> = {
     const h = withPackSet(set, () => doorHanding(m.elements, m.elements[d.id]!));
     return [[saveSet(setOf(d.id), { ...d.set!, handed: h === null ? "LH" : (opposite[h] ?? "LH") }, setOf(d.id))]];
   },
-  [R.operationMismatch]: (d) => [[saveSet(setOf(d.id), { ...d.set!, pairHardware: d.set!.pairHardware === "none" ? "coordinator" : "none" }, setOf(d.id))]],
+  // Batch 14: the pair check is two rules (Dot's batch 13 check, F1). Either the set's pair hardware or the door's leaves change.
+  [R.pairHardwareMissing]: (d) =>
+    d.pair
+      ? [[saveSet(setOf(d.id), { ...d.set!, pairHardware: "none" }, setOf(d.id))]]
+      : [[setValues([d.id], { "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING" })]],
+  [R.pairHardwareOnSingle]: (d) =>
+    d.pair
+      ? [[setValues([d.id], { "architecture.door_operation": "SINGLE_SWING_LEFT" })]]
+      : [[saveSet(setOf(d.id), { ...d.set!, pairHardware: "coordinator" }, setOf(d.id))]],
   [R.doorRatingUnreadable]: (d) => [[setValues([d.id], { "arch.fire_rating": "45-minute" })]],
   [R.ratingNotChecked]: (d) => [[setValues([wallOf(d.id)], { "arch.fire_resistance": 3 })], [setValues([wallOf(d.id)], { "arch.fire_rating": "test text" })]],
   [R.exitSwingDirection]: (d) => (d.exit?.egress ? [[setValues([d.id], { "openings.egress_direction": d.exit.egress === "INWARD" ? "OUTWARD" : "INWARD" })]] : "needs an occupant load and an egress direction"),
@@ -218,7 +226,8 @@ describe("mutation proof: one change per rule on a clean door", () => {
     [R.holdOpen, "D-C3", [saveSet("HW-C3", { latching: "fire_exit_hardware", holdOpen: "mechanical" }, "HW-C3")]],
     [R.hardwareSetMissing, "D-C1", [setValues(["D-C1"], { "openings.hardware_set": null })]],
     [R.handingMismatch, "D-C2", [setValues(["D-C2"], { "architecture.door_handing": "LH" })]],
-    [R.operationMismatch, "D-C1", [saveSet("HW-C1", { pairHardware: "coordinator" }, "HW-C1")]],
+    [R.pairHardwareMissing, "D-C5", [saveSet("HW-C5", { closingDevice: "none", pairHardware: "none" }, "HW-C5")]],
+    [R.pairHardwareOnSingle, "D-C1", [saveSet("HW-C1", { pairHardware: "coordinator" }, "HW-C1")]],
     [R.doorRatingUnreadable, "D-C2", [setValues(["D-C2"], { "arch.fire_rating": "45-minute" })]],
     [R.ratingNotChecked, "D-C2", [setValues(["W-C2"], { "arch.fire_resistance": 3 })]],
     [R.exitSwingDirection, "D-C7", [setValues(["D-C7"], { "openings.egress_direction": "OUTWARD" })]],

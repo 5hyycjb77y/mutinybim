@@ -3,7 +3,8 @@
  * matches the door's resolved handing, and pair hardware goes on pairs only.
  *
  * Batch 13 (P5): the handing and operation findings name the set's record as well as the door (F1), and a door whose
- * operation doesn't say how many leaves it has says so instead of dropping the leaf checks silently (F4).
+ * operation doesn't say how many leaves it has says so instead of dropping the leaf checks silently (F4). Batch 14:
+ * the pair check is two rules, one per claim.
  */
 import { catalogRecords } from "@permitzip/bim-kernel";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
@@ -71,32 +72,41 @@ const handingMismatch: RuleDef = {
   },
 };
 
-const operationMismatch: RuleDef = {
-  id: RULE_IDS.operationMismatch,
-  // Batch 13: the finding names the set's record (P5 F1), and an operation that isn't text is no longer a single leaf (F4).
-  version: 2,
-  pack: PACK_ID,
-  severity: "warning",
-  title: "Pair hardware on a single leaf, or none on a pair",
-  scope: "element",
-  kinds: ["opening"],
-  reads: ["element_type", "service_catalog"],
-  run(ctx, el) {
-    const door = doorOf(el);
-    if (!door) return;
-    const elements = ctx.model.elements;
-    const s = resolveSet(elements, door);
-    if (s.s !== "ok") return;
-    const { op, leaves } = doorOperation(elements, door);
-    const pair = s.entry.pairHardware;
-    const name = doorName(ctx, door);
-    // Batch 11: what the set lacks or adds first, then the set and the door's operation, so a 40-character mark, set id
-    // and the longest operation name can only cut the operation at the end.
-    const ids = withRecord(elements, door, HARDWARE_SET_TYPE, s.id);
-    if (leaves === "pair" && pair === "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: no pair hardware (hardware set ${s.id}) on a pair door (${op}).`, ids);
-    else if (leaves === "single" && pair !== "none") emit(ctx, RULE_IDS.operationMismatch, door, `${name}: pair hardware ${pair} (hardware set ${s.id}) on a single-leaf door (${op ?? "no operation"}).`, ids);
-  },
-};
+/**
+ * Pair hardware goes on pairs only. Batch 14 (Dot's batch 13 check, F1): one claim per rule, so the two directions are
+ * two rules. They were one, `openings.hardware_operation_mismatch`, and an acceptance of one direction covered the
+ * other when a set was edited in place.
+ */
+function pairRule(id: string, title: string, want: "pair" | "single"): RuleDef {
+  return {
+    id,
+    version: 1,
+    pack: PACK_ID,
+    severity: "warning",
+    title,
+    scope: "element",
+    kinds: ["opening"],
+    reads: ["element_type", "service_catalog"],
+    run(ctx, el) {
+      const door = doorOf(el);
+      if (!door) return;
+      const elements = ctx.model.elements;
+      const s = resolveSet(elements, door);
+      if (s.s !== "ok") return;
+      const { op, leaves } = doorOperation(elements, door);
+      const pair = s.entry.pairHardware;
+      const name = doorName(ctx, door);
+      // Batch 11: what the set lacks or adds first, then the set and the door's operation, so a 40-character mark, set id
+      // and the longest operation name can only cut the operation at the end.
+      const ids = withRecord(elements, door, HARDWARE_SET_TYPE, s.id);
+      if (want === "pair" && leaves === "pair" && pair === "none") emit(ctx, id, door, `${name}: no pair hardware (hardware set ${s.id}) on a pair door (${op}).`, ids);
+      else if (want === "single" && leaves === "single" && pair !== "none") emit(ctx, id, door, `${name}: pair hardware ${pair} (hardware set ${s.id}) on a single-leaf door (${op ?? "no operation"}).`, ids);
+    },
+  };
+}
+
+const pairHardwareMissing = pairRule(RULE_IDS.pairHardwareMissing, "Pair door without pair hardware", "pair");
+const pairHardwareOnSingle = pairRule(RULE_IDS.pairHardwareOnSingle, "Pair hardware on a single-leaf door", "single");
 
 /**
  * Batch 13 (P5 F4): the leaf checks (pair hardware, and a closer on each leaf of a rated pair) need to know whether the
@@ -105,7 +115,8 @@ const operationMismatch: RuleDef = {
  */
 const operationNotChecked: RuleDef = {
   id: RULE_IDS.operationNotChecked,
-  version: 1,
+  // Batch 14 (F4): an operation that only starts like a pair (DOUBLE_DOOR_ and a name IFC doesn't list) fires it too.
+  version: 2,
   pack: PACK_ID,
   severity: "info",
   title: "Door's operation doesn't say how many leaves it has, so leaf checks don't run",
@@ -124,4 +135,4 @@ const operationNotChecked: RuleDef = {
   },
 };
 
-export const HARDWARE_RULES: readonly RuleDef[] = [hardwareSetMissing, handingMismatch, operationMismatch, operationNotChecked];
+export const HARDWARE_RULES: readonly RuleDef[] = [hardwareSetMissing, handingMismatch, pairHardwareMissing, pairHardwareOnSingle, operationNotChecked];

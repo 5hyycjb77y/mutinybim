@@ -168,9 +168,14 @@ describe("exit_not_checked", () => {
     expect(why({ load: 60, tables: [saveExitTable(bad)] })).toMatch(/^D-1: exit door not checked; exit table Test-only exit table: .+\.$/);
   });
 
+  // Batch 14 (Dot's batch 13 check, F8): a missing required column is refused at save; stored past that, the check stops.
   it("a table missing a column", () => {
     const bad = { ...TEST_EXIT_TABLE, columns: TEST_EXIT_TABLE.columns.slice(0, 2), rows: [[1, 777], [35, 888]] };
-    expect(why({ load: 60, tables: [saveExitTable(bad)] })).toBe("D-1: exit door not checked; exit table Test-only exit table: no swing_with_egress column.");
+    expect(() => exitDoor({ load: 60, tables: [saveExitTable(bad)] })).toThrow(/no swing_with_egress column/);
+    const m = exitDoor({ load: 60 });
+    const rec = Object.values(m.elements).find((e) => e.kind === "service_catalog" && e.entry.type === "openings.egress_table")!;
+    const stored = withElement(m, { ...rec, entry: { ...(rec as { entry: object }).entry, ...bad } } as BimElement);
+    expect(messages(stored)).toStrictEqual(["D-1: exit door not checked; exit table Test-only exit table: it can't be read (no swing_with_egress column)."]);
   });
 });
 

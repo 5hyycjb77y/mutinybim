@@ -41,6 +41,17 @@ leaves the new fields blank, every existing rule decides exactly as before, so n
 - The rules whose decisions or ids changed move up a `version`.
 An acceptance recorded under 0.3.0 matches no 0.4.0 finding about a set or table, so those findings come back for review.
 
+0.5.0 (batch 14) answers an independent check of batch 13 (Dot's):
+- `openings.hardware_operation_mismatch` is retired. It splits into `openings.pair_hardware_missing` (a pair door with
+  no pair hardware) and `openings.pair_hardware_on_single_leaf`, so an acceptance of one can't cover the other when the
+  same set is edited in place.
+- A pair is one of the seven IFC `DOUBLE_DOOR_*` operations by name. Another name that only starts that way now gets
+  `openings.door_operation_not_checked`, not a pair verdict.
+- A stored stage plan that is damaged is a stage that can't be read, not the default stage.
+- A table missing a required column is refused when it is saved. Rating rows that disagree anywhere in the table stop
+  the rating check for every door.
+- The rules whose decisions changed move up a `version`.
+
 ## Basis and review
 
 Slice 1 reads only rating tables saved in the model (and, for exit doors, exit tables). It ships no rating or exit
@@ -52,7 +63,7 @@ winning scope that can't be read stops the check; it is never passed over for an
 apply at once stop it too. A cell means what its column's unit says: rating columns are in hours or minutes, and the
 exit width column is in mm, cm, m, in or ft. A table in any other unit is refused when it is saved.
 
-Batch 13 changed four things about tables:
+Batch 13 changed four things about tables, and batch 14 three more (below them):
 - **Every row is checked when a table is saved,** not only the row a door uses. Every rating row's minimum door rating
   must be a number of 0 or more. Every exit row's clear width must be a length of 0 or more, and its
   `swing_with_egress` must be 0 or 1. A stored table that skips the save check is re-read with the same check, so the
@@ -65,6 +76,15 @@ Batch 13 changed four things about tables:
 - **Exit rows for one occupant count must agree anywhere in the table,** not only at the row a door uses. A table
   whose rows for some count differ, in width, swing or deduction, stops the exit check for every door, and the finding
   names the smallest such count. An exact duplicate is fine. This was found by an independent check of the rules.
+- **Batch 14: required columns are checked when a table is saved.** A rating table needs `wall_rating_hr` and
+  `min_door_rating_hr`; an exit table needs `min_occupants`, `min_clear_width_mm` and `swing_with_egress`. A stored
+  table missing one stops the check, as before.
+- **Batch 14: rating rows for one wall rating must agree anywhere in the table,** not only for the walls doors are in.
+  A table whose rows for some wall rating disagree stops the rating check for every door, and the finding names the
+  smallest such wall rating. Agreement uses the same tolerance as a door's own rows.
+- **Batch 14: a damaged stage plan can't be read.** A stage plan that is stored but doesn't read is treated like a
+  current stage that can't be read, so it stops the check when a table names stages. It used to read as the default
+  list's first stage.
 
 **Tolerances.** Comparisons allow 0.000001 of their unit, so they don't fail on arithmetic noise:
 - a door rated within 0.000001 h below its minimum passes;
@@ -92,7 +112,8 @@ So moving a door to another set or table, renaming one, or changing what the fin
 earlier acceptance covers.
 
 An edit that keeps the same claim, record and door keeps the id, even if it changes the detail. Examples: a deeper
-width shortfall, or another restraint added to the same set. Catching those needs a fingerprint of what was reviewed,
+width shortfall, another restraint added to the same set, or a stage change that raises the minimum the same table
+record gives. Catching those needs a fingerprint of what was reviewed,
 which the host doesn't keep. It is listed as an engine ask, not built here.
 
 Each check, and what it rests on:
@@ -123,12 +144,14 @@ Every finding about a hardware set names the door and the set's record (batch 13
   exactly. A rename that only changes letter case doesn't reach the doors, so they are then flagged.
 - `openings.hardware_handing_mismatch` (warning): flags a handed hardware set that differs from the door's handing,
   as the schedule shows it.
-- `openings.hardware_operation_mismatch` (warning): flags pair hardware recorded on a single leaf, and a pair with no
-  pair hardware. Every `DOUBLE_DOOR_*` operation counts as a pair. A door with no operation (absent or blank) is a
-  single leaf. An operation stored as something other than text isn't one.
+- `openings.pair_hardware_missing` (warning): flags a pair door whose hardware set records no pair hardware. The seven
+  IFC `DOUBLE_DOOR_*` operations count as pairs, by name.
+- `openings.pair_hardware_on_single_leaf` (warning): flags pair hardware recorded for a single-leaf door. A door with no
+  operation (absent or blank) is a single leaf. An operation stored as something other than text isn't one.
+  These two were one rule, `openings.hardware_operation_mismatch`, before batch 14.
 - `openings.door_operation_not_checked` (info): on a door with a readable hardware set, says that pair hardware and
   per-leaf closing aren't checked. It fires when the door's operation isn't text, or is text that doesn't say how many
-  leaves the door has, such as USERDEFINED.
+  leaves the door has, such as USERDEFINED, or a made-up name that starts `DOUBLE_DOOR_`.
 
 Exit doors are doors the designer marks "Designated exit (Openings)": Yes (`openings.egress_door`, batch 12). A
 door marked No isn't an exit door. A door left blank is an exit door when the designer has supplied the occupant load

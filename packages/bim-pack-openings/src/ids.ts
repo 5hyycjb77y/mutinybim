@@ -4,7 +4,7 @@
  */
 
 export const PACK_ID = "openings";
-export const PACK_VERSION = "0.4.0";
+export const PACK_VERSION = "0.5.0";
 
 /** The door field holding the id of a hardware-set record (instance value only). */
 export const HARDWARE_SET_KEY = "openings.hardware_set";
@@ -60,7 +60,13 @@ export const RULE_IDS = {
   holdOpen: "openings.rated_door_hold_open",
   hardwareSetMissing: "openings.hardware_set_missing",
   handingMismatch: "openings.hardware_handing_mismatch",
-  operationMismatch: "openings.hardware_operation_mismatch",
+  /**
+   * Batch 14 (Dot's batch 13 check, F1): the old hardware_operation_mismatch claim, split one claim per rule, so an
+   * acceptance of "no pair hardware on a pair" can't cover "pair hardware on a single leaf" after the same set is
+   * edited in place. The old id is retired.
+   */
+  pairHardwareMissing: "openings.pair_hardware_missing",
+  pairHardwareOnSingle: "openings.pair_hardware_on_single_leaf",
   exitSwingDirection: "openings.exit_swing_direction",
   exitClearWidth: "openings.exit_clear_width",
   exitNotChecked: "openings.exit_not_checked",
@@ -77,7 +83,7 @@ export const RULE_IDS = {
 } as const;
 
 /** Batch 13: rule ids a release has retired. A model's acceptances of these no longer match any finding. */
-export const RETIRED_RULE_IDS: readonly string[] = ["openings.rated_door_closing_latching"];
+export const RETIRED_RULE_IDS: readonly string[] = ["openings.rated_door_closing_latching", "openings.hardware_operation_mismatch"];
 
 export type OpeningsRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
 

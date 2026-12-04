@@ -8,7 +8,7 @@ import { lookupTableProblems, lookupTableSchema } from "@permitzip/bim-pack/runt
 import { z } from "zod";
 import { RATING_TABLE_DOOR_COLUMN, RATING_TABLE_PREFIX, RATING_TABLE_SLOT, RATING_TABLE_TYPE, RATING_TABLE_WALL_COLUMN } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
-import { cellProblem, hoursPer, unitProblems } from "./units";
+import { cellProblem, hoursPer, missingColumns, unitProblems } from "./units";
 
 export const RATING_TABLE_SCHEMA = lookupTableSchema
   .extend({
@@ -20,6 +20,7 @@ export const RATING_TABLE_SCHEMA = lookupTableSchema
   .strict()
   .superRefine((t, ctx) => {
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
+    for (const message of missingColumns(t.columns, [RATING_TABLE_WALL_COLUMN, RATING_TABLE_DOOR_COLUMN])) ctx.addIssue({ code: "custom", message });
     for (const message of unitProblems(t.columns, [RATING_TABLE_WALL_COLUMN, RATING_TABLE_DOOR_COLUMN], hoursPer, "hours or minutes")) ctx.addIssue({ code: "custom", message });
     // Batch 10: a text wall rating would never match, and the check would say there's no row. Batch 13 (P5 F8): every
     // row's minimum door rating too, not only the rows a wall matches, so a bad cell can't wait for a wall to reach it.
@@ -67,6 +68,37 @@ const pickCache = new WeakMap<Elements, TablePick<RatingTableEntry>>();
 
 const SAME = 1e-6;
 
+const conflicts = new WeakMap<RatingTableEntry, number | null>();
+
+/**
+ * The smallest wall rating, in hours, at which two rows disagree: their wall ratings within the tolerance and their
+ * minimums more than it apart (the same test as a door's own rows, F3). Null when every group agrees. Cells that don't
+ * read are the schema's to refuse; they are passed over here. Kept per table, so a lint pass sorts each table once.
+ */
+function conflictOf(table: RatingTableEntry, wi: number, di: number, wallPer: number, doorPer: number): number | null {
+  const known = conflicts.get(table);
+  if (known !== undefined) return known;
+  const rows: [number, number][] = [];
+  for (const row of table.rows) {
+    const w = row[wi];
+    const d = row[di];
+    if (typeof w === "number" && Number.isFinite(w) && typeof d === "number" && Number.isFinite(d)) rows.push([w * wallPer, d * doorPer]);
+  }
+  rows.sort((a, b) => a[0] - b[0]);
+  let at: number | null = null;
+  for (let i = 0; i < rows.length && at === null; i++) {
+    for (let j = i + 1; j < rows.length && rows[j]![0] - rows[i]![0] <= SAME; j++) {
+      if (Math.abs(rows[j]![1] - rows[i]![1]) > SAME) {
+        at = rows[i]![0];
+        break;
+      }
+    }
+  }
+  const out = at === null ? null : Number(at.toPrecision(12));
+  conflicts.set(table, out);
+  return out;
+}
+
 /** The minimum door rating, in hours, the one applicable table gives a wall of `wallHours`. */
 export function minDoorRating(elements: Elements, wallHours: number): TableLookup {
   const pick = pickTable(elements, RATING_TABLE_TYPE, RATING_TABLE_SCHEMA, pickCache);
@@ -85,6 +117,10 @@ export function minDoorRating(elements: Elements, wallHours: number): TableLooku
   const wallPer = hoursPer(table.columns[wi]!.unit);
   const doorPer = hoursPer(table.columns[di]!.unit);
   if (wallPer === null || doorPer === null) return { s: "bad", name: table.name, problem: unitProblems(table.columns, [RATING_TABLE_WALL_COLUMN, RATING_TABLE_DOOR_COLUMN], hoursPer, "hours or minutes")[0]! };
+  // Batch 14 (Dot's batch 13 check, F8): rows for one wall rating must agree anywhere in the table, not only for the wall
+  // this door is in, so a table that contradicts itself stops the check for every door; the smallest such wall is named.
+  const conflict = conflictOf(table, wi, di, wallPer, doorPer);
+  if (conflict !== null) return { s: "bad", name: table.name, problem: `rows for a ${conflict} h wall disagree` };
   const mins: unknown[] = [];
   for (const row of table.rows) {
     const w = row[wi];

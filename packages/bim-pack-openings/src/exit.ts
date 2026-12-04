@@ -23,7 +23,7 @@ import {
   OCCUPANT_LOAD_KEY,
 } from "./ids";
 import { pickTable, type TablePick } from "./table-pick";
-import { cellProblem, conversionProblem, millimetresPer, oneOfProblem, unitProblems } from "./units";
+import { cellProblem, conversionProblem, millimetresPer, missingColumns, oneOfProblem, unitProblems } from "./units";
 
 export const EGRESS_DIRECTIONS = ["INWARD", "OUTWARD"] as const;
 export type EgressDirection = (typeof EGRESS_DIRECTIONS)[number];
@@ -72,6 +72,8 @@ export const EXIT_TABLE_SCHEMA = lookupTableSchema
   .strict()
   .superRefine((t, ctx) => {
     for (const message of lookupTableProblems(t)) ctx.addIssue({ code: "custom", message });
+    // Batch 14 (Dot's batch 13 check, F8): the required columns at save, not only when a door's lookup reaches them.
+    for (const message of missingColumns(t.columns, [EXIT_TABLE_LOAD_COLUMN, EXIT_TABLE_WIDTH_COLUMN, EXIT_TABLE_SWING_COLUMN])) ctx.addIssue({ code: "custom", message });
     for (const message of unitProblems(t.columns, [EXIT_TABLE_WIDTH_COLUMN, EXIT_TABLE_DEDUCTION_COLUMN], millimetresPer, "a length (mm, cm, m, in or ft)")) ctx.addIssue({ code: "custom", message });
     // Batch 10: a text or negative occupant count would be passed over, and a lower row picked without a word.
     const cells = [

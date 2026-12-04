@@ -65,11 +65,13 @@ export function resolveSet(elements: Elements, door: BimElement): SetState {
 }
 
 /**
- * Every IFC `DOUBLE_DOOR_*` operation is two leaves, and the Architecture add-on draws each one as a pair
- * (bim-pack-architecture graphics.ts, `op.startsWith("DOUBLE_DOOR")`), including the three its choice list leaves
- * out but a door may still carry: DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT / _RIGHT and DOUBLE_DOOR_LIFTING_VERTICAL.
+ * The IFC 4.3 door operations that are two leaves (bim-ifc schema-ifc4x3.ts, IfcDoorTypeOperationEnum), including the
+ * three the Architecture add-on's choice list leaves out but a door may still carry: DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT
+ * / _RIGHT and DOUBLE_DOOR_LIFTING_VERTICAL. Batch 14 (Dot's batch 13 check, F4): listed by name. The prefix alone gave
+ * any made-up DOUBLE_DOOR_ name a pair verdict; such a name now says the leaf checks can't run.
  */
-const isPair = (op: string): boolean => op.startsWith("DOUBLE_DOOR_");
+const PAIRS = new Set(["DOUBLE_DOOR_SINGLE_SWING", "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT", "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT", "DOUBLE_DOOR_DOUBLE_SWING", "DOUBLE_DOOR_SLIDING", "DOUBLE_DOOR_FOLDING", "DOUBLE_DOOR_LIFTING_VERTICAL"]);
+const isPair = (op: string): boolean => PAIRS.has(op);
 const SINGLES = new Set(["SINGLE_SWING_LEFT", "SINGLE_SWING_RIGHT", "DOUBLE_SWING_LEFT", "DOUBLE_SWING_RIGHT", "SLIDING_TO_LEFT", "SLIDING_TO_RIGHT", "FOLDING_TO_LEFT", "FOLDING_TO_RIGHT", "SWING_FIXED_LEFT", "SWING_FIXED_RIGHT"]);
 export const OPERATION_KEY = "architecture.door_operation";
 

@@ -19,7 +19,7 @@ it.each([
   "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT",
   "DOUBLE_DOOR_LIFTING_VERTICAL",
 ])("RED on ec7950a4: the pair-hardware check must cover the exported %s operation", (operation) => {
-  expect(onDoor(base)).toEqual([RULE_IDS.operationMismatch]);
+  expect(onDoor(base)).toEqual([RULE_IDS.pairHardwareMissing]);
   const model = apply(set, base, [setValues(["D"], { [operationKey]: operation })]);
   const exported = withPackSet(set, () => exportIfc({
     model, project: { id: "de0624c9-813a-4258-8c46-7208aad935a1", name: "Synthetic enum check", number: "1" },
@@ -27,5 +27,5 @@ it.each([
   }));
   const occurrence = exported.text.split("\n").find((line) => line.includes("=IFCDOOR("));
   expect(occurrence).toContain(`.${operation}.`);
-  expect(onDoor(model)).toEqual([RULE_IDS.operationMismatch]);
+  expect(onDoor(model)).toEqual([RULE_IDS.pairHardwareMissing]);
 });

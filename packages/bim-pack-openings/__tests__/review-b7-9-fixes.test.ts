@@ -172,7 +172,7 @@ describe("outcome first in every rule (batch 11): operation_mismatch with the lo
       saveSet(id, { pairHardware }),
       { ...door("D", "W", { "architecture.door_operation": operation, "openings.hardware_set": id }, 1800), mark: "D".repeat(40) },
     ]);
-    return runPackLint(m, set).filter((f) => f.rule === RULE_IDS.operationMismatch).map((f) => f.message);
+    return runPackLint(m, set).filter((f) => f.rule === RULE_IDS.pairHardwareMissing || f.rule === RULE_IDS.pairHardwareOnSingle).map((f) => f.message);
   };
 
   it("a pair without pair hardware: the observation and the whole set id come first, before the 39-character operation", () => {

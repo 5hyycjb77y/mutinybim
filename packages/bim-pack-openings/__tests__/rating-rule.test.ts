@@ -120,8 +120,12 @@ describe("rating_not_checked", () => {
   });
 
   it("a table missing its minimum column, or with a minimum that isn't a number", () => {
+    // Batch 14 (Dot's batch 13 check, F8): a missing minimum column is refused at save; stored past that, the check stops.
     const noCol = { ...TEST_RATING_TABLE, columns: [{ key: "wall_rating_hr", label: "Wall" }, { key: "other", label: "Other" }] };
-    expect(rulesOn(oneDoor({ "arch.fire_resistance": 1 }, "45 min", [saveTable(noCol)]))).toEqual([R.ratingNotChecked]);
+    expect(refusal(set, oneDoor({ "arch.fire_resistance": 1 }, "45 min", []), saveTable(noCol))).toMatch(/no min_door_rating_hr column/);
+    const saved = oneDoor({ "arch.fire_resistance": 1 }, "45 min");
+    const table = Object.values(saved.elements).find((e) => e.kind === "service_catalog" && (e as { entry: { type: string } }).entry.type === "openings.rating_table") as BimElement & { entry: Record<string, unknown> };
+    expect(rulesOn(withElement(saved, { ...table, entry: { ...table.entry, columns: noCol.columns } } as BimElement))).toEqual([R.ratingNotChecked]);
     // Batch 13 (P5 F8): a text minimum is refused when the table is saved; stored past that, the check stops.
     const text = { ...TEST_RATING_TABLE, rows: [[1, "most"]] };
     expect(refusal(set, oneDoor({ "arch.fire_resistance": 1 }, "45 min", []), saveTable(text))).toMatch(/minimum door rating must be a number of 0 or more/);

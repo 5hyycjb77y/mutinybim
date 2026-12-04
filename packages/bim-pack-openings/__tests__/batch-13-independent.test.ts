@@ -23,7 +23,9 @@ const width = "openings.exit_clear_width";
 const ratingNotChecked = "openings.rating_not_checked";
 const exitNotChecked = "openings.exit_not_checked";
 const operationNotChecked = "openings.door_operation_not_checked";
-const operationMismatch = "openings.hardware_operation_mismatch";
+// Batch 14: hardware_operation_mismatch split one claim per rule (F1); both halves are named here.
+const pairMissing = "openings.pair_hardware_missing";
+const pairOnSingle = "openings.pair_hardware_on_single_leaf";
 const stage = (currentStageId: string) => ({
   type: "set_stage_plan", stageSetId: "default", stageSetVersion: "1", currentStageId,
 });
@@ -88,8 +90,8 @@ describe("Batch 13 independent verification", () => {
       saveTable(), saveSet("A", { pairHardware: "coordinator" }), saveSet("B", { pairHardware: "coordinator" }),
     );
     const after = apply(packs, before, [editDoor({ "openings.hardware_set": "B" })]);
-    const first = onlyFinding(before, operationMismatch);
-    expect(visible(after, first.id, operationMismatch)).toEqual([onlyFinding(after, operationMismatch)]);
+    const first = onlyFinding(before, pairOnSingle);
+    expect(visible(after, first.id, pairOnSingle)).toEqual([onlyFinding(after, pairOnSingle)]);
   });
 
   it("F1 keeps a rating finding visible after a stage switch selects a different table record", () => {
@@ -106,7 +108,8 @@ describe("Batch 13 independent verification", () => {
     expect(visible(after, first.id, rated)).toEqual([second]);
   });
 
-  it("F1 an in-place hardware record edit still shares acceptance across opposite leaf defects", () => {
+  // Batch 14: was "still shares acceptance"; the two directions are now two rules, so the second is a new finding.
+  it("F1 an in-place hardware record edit no longer shares acceptance across opposite leaf defects", () => {
     const before = model(
       { "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING", "openings.hardware_set": "A" },
       saveTable(), saveSet("A"),
@@ -115,14 +118,17 @@ describe("Batch 13 independent verification", () => {
       editDoor({ "architecture.door_operation": "SINGLE_SWING_LEFT" }),
       saveSet("A", { pairHardware: "coordinator" }, "A"),
     ]);
-    const first = onlyFinding(before, operationMismatch);
-    const second = onlyFinding(after, operationMismatch);
+    const first = onlyFinding(before, pairMissing);
+    const second = onlyFinding(after, pairOnSingle);
     expect(first.message).toMatch(/no pair hardware/);
     expect(second.message).toMatch(/pair hardware coordinator.*on a single-leaf door/);
-    expect(second.id).toBe(first.id);
-    expect(visible(after, first.id, operationMismatch)).toEqual([]);
+    expect(second.id).not.toBe(first.id);
+    expect(findings(after, pairMissing)).toEqual([]);
+    expect(visible(after, first.id, pairOnSingle)).toEqual([second]);
   });
 
+  // Batch 14: still open, held for the engine (OPENINGS-S1/ENGINE-ASK-ACCEPTANCE-FINGERPRINT.md). Same claim, door and
+  // record with a different number keeps its id; only an evidence fingerprint the host keeps would tell them apart.
   it("F1 a stage switch with the same edited table record still shares acceptance", () => {
     const entry = { ...ratingTable([[1, 0.7]]), stages: ["construction_documents", "occupancy"] };
     const before = model({ "arch.fire_rating": "30 min" }, stage("construction_documents"), saveTable(entry));
@@ -149,7 +155,8 @@ describe("Batch 13 independent verification", () => {
     ]);
   });
 
-  it("F2 a malformed stored stage plan still selects the default-stage tables", () => {
+  // Batch 14: was "still selects the default-stage tables"; a damaged stored plan is now a stage that can't be read.
+  it("F2 a malformed stored stage plan stops both scoped checks as an unreadable stage", () => {
     const firstStage = withPackSet(packs, () => currentStageIdOf({}));
     expect(firstStage).toEqual(expect.any(String));
     const stages = [firstStage!];
@@ -162,7 +169,10 @@ describe("Batch 13 independent verification", () => {
     const plan = before.elements.stage_plan!;
     const damaged = withElement(before, { ...plan, plan: { stageSet: { id: "default", version: "1" }, currentStageId: 42 } } as unknown as BimElement);
     expect(withPackSet(packs, () => currentStageIdOf(damaged.elements))).toBe(firstStage);
-    expect(findings(damaged)).toEqual([]);
+    expect(findings(damaged).map((f) => [f.rule, f.message])).toEqual([
+      [exitNotChecked, expect.stringContaining("current stage can't be read")],
+      [ratingNotChecked, expect.stringContaining("current stage can't be read")],
+    ]);
   });
 
   it("F3 gives all six permutations of disagreeing rating rows the same result", () => {
@@ -187,16 +197,19 @@ describe("Batch 13 independent verification", () => {
     const m = storedDoor(original, { values: { ...doorValues, "architecture.door_operation": value } });
     const expected = typeof value === "number" ? "isn't text" : "doesn't say how many leaves";
     expect(onlyFinding(m, operationNotChecked).message).toContain(expected);
-    expect(findings(m, operationMismatch)).toEqual([]);
+    expect(findings(m, pairMissing)).toEqual([]);
+    expect(findings(m, pairOnSingle)).toEqual([]);
   });
 
-  it("F4 an unrecognized operation with a pair prefix still gets pair geometry", () => {
+  // Batch 14: was "still gets pair geometry"; pairs are now the seven IFC names, so a made-up one says so.
+  it("F4 an unrecognized operation with a pair prefix reports skipped leaf checks", () => {
     const m = model(
       { "architecture.door_operation": "DOUBLE_DOOR_SYNTHETIC_UNKNOWN", "openings.hardware_set": "A" },
       saveTable(), saveSet("A"),
     );
-    expect(onlyFinding(m, operationMismatch).message).toMatch(/no pair hardware.*on a pair door/);
-    expect(findings(m, operationNotChecked)).toEqual([]);
+    expect(onlyFinding(m, operationNotChecked).message).toContain("doesn't say how many leaves");
+    expect(findings(m, pairMissing)).toEqual([]);
+    expect(findings(m, pairOnSingle)).toEqual([]);
   });
 
   it("F5 saves an impossible minimum, flags the kind maximum, then flags the authored minimum as implausible", () => {
@@ -259,18 +272,28 @@ describe("Batch 13 independent verification", () => {
     expect(findings(replay, width)).toEqual([]);
   });
 
-  it("F8 a conflicting unused rating group is still accepted until a wall matches it", () => {
+  // Batch 14: was "still accepted until a wall matches it"; rows that disagree anywhere stop the check for every door.
+  it("F8 a conflicting unused rating group stops the check before any wall matches it", () => {
     const m = model({}, saveTable(ratingTable([[1, 0.6], [3, 1.25], [3, 1.5]])));
-    expect(findings(m)).toEqual([]);
+    expect(findings(m).map((f) => [f.rule, f.message])).toEqual([[ratingNotChecked, expect.stringContaining("rows for a 3 h wall disagree")]]);
     const wallElement = m.elements["W-1"]!;
     const matched = withElement(m, { ...wallElement, values: { "arch.fire_resistance": 3 } } as BimElement);
     expect(onlyFinding(matched, ratingNotChecked).message).toMatch(/rows for a 3 h wall disagree/);
   });
 
-  it("F8 required columns are still checked at lookup rather than at save", () => {
+  // Batch 14: was "still checked at lookup rather than at save"; a missing required column is now refused at save, and a
+  // table stored past the save check is still diagnosed when it is read.
+  it("F8 required columns are refused at save and diagnosed in stored tables", () => {
     const rating = { ...TEST_RATING_TABLE, columns: TEST_RATING_TABLE.columns.slice(0, 1), rows: [[1]] };
     const exit = { ...TEST_EXIT_TABLE, columns: TEST_EXIT_TABLE.columns.slice(0, 2), rows: [[1, 777]] };
-    const m = model(exitValues, saveTable(rating), saveExitTable(exit));
+    const base = model(exitValues, saveTable(), saveExitTable());
+    expect(refusal(packs, base, saveTable(rating, TEST_RATING_TABLE.id))).toEqual(expect.stringContaining("no min_door_rating_hr column"));
+    expect(refusal(packs, base, { ...saveExitTable(exit), replaces: TEST_EXIT_TABLE.id })).toEqual(expect.stringContaining("no swing_with_egress column"));
+    const stored = (m: ModelState, type: string, entry: Record<string, unknown>) => {
+      const record = Object.values(m.elements).find((e) => e.kind === "service_catalog" && e.entry.type === type)!;
+      return withElement(m, { ...record, entry: { ...(record as { entry: object }).entry, ...entry } } as BimElement);
+    };
+    const m = stored(stored(base, TEST_RATING_TABLE.type, rating), TEST_EXIT_TABLE.type, exit);
     expect(onlyFinding(m, ratingNotChecked).message).toContain("min_door_rating_hr");
     expect(onlyFinding(m, exitNotChecked).message).toContain("swing_with_egress");
   });

@@ -10,9 +10,10 @@
  * - two applicable tables of the same scope stop it too.
  * Batch 13 (P5 F2): a current stage that can't be read stops it when any saved table names stages, since which of
  * them applies can't be known. It used to read as "every table applies". With no staged table the stage can't matter.
+ * Batch 14: a stage plan that is stored but damaged is a stage that can't be read, not the default stage.
  */
 import { catalogRecords, type BimElement, type CatalogEntryType } from "@permitzip/bim-kernel";
-import { currentStageIdOf } from "@permitzip/bim-kernel/lifecycle";
+import { currentStageIdOf, readStagePlan, STAGE_PLAN_ID, STAGE_PLAN_KIND } from "@permitzip/bim-kernel/lifecycle";
 
 type Elements = Readonly<Record<string, BimElement>>;
 export type TableScope = "project" | "firm";
@@ -72,6 +73,13 @@ type StageRead = { readonly s: "ok"; readonly id: string | null } | { readonly s
 
 /** The current stage id (null when the model has no stages, so every table applies), or that it can't be read. */
 function stageOf(elements: Elements): StageRead {
+  // Batch 14 (Dot's batch 13 check, F2): a stage plan that is stored but doesn't read can't be read. The kernel's reader
+  // takes a damaged plan for no plan, so the default list's first stage, and a table scoped to that stage applied.
+  const stored: unknown = elements[STAGE_PLAN_ID];
+  if (stored !== undefined) {
+    const plan = typeof stored === "object" && stored !== null ? (stored as { kind?: unknown; plan?: unknown }) : null;
+    if (plan === null || plan.kind !== STAGE_PLAN_KIND || readStagePlan(plan.plan) === null) return { s: "unreadable" };
+  }
   try {
     return { s: "ok", id: currentStageIdOf(elements) };
   } catch {

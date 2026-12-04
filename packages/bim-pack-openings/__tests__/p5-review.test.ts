@@ -114,7 +114,7 @@ describe("F1: a finding's id changes when its claim does, so an old acceptance c
       ]);
     const a = build("HW-1");
     const b = build("HW-2");
-    const SET_RULES = [CLOSER, LATCHING, "openings.rated_door_hold_open", "openings.hardware_operation_mismatch", "openings.egress_blocked", LOCK_KEY];
+    const SET_RULES = [CLOSER, LATCHING, "openings.rated_door_hold_open", "openings.pair_hardware_missing", "openings.egress_blocked", LOCK_KEY];
     for (const [m, id] of [[a, "HW-1"], [b, "HW-2"]] as const) {
       const found = lint(m).filter((f) => SET_RULES.includes(f.rule));
       expect(found.map((f) => f.rule).sort()).toStrictEqual([...SET_RULES].sort());
@@ -229,7 +229,7 @@ describe("F4: a door operation that isn't text, or isn't one the add-on knows, i
   });
 
   it("no operation is still a single swing, and a known one still checks", () => {
-    expect(rules(coordinated(undefined))).toStrictEqual(["openings.hardware_operation_mismatch"]);
+    expect(rules(coordinated(undefined))).toStrictEqual(["openings.pair_hardware_on_single_leaf"]);
     expect(rules(coordinated("DOUBLE_DOOR_SINGLE_SWING"))).toStrictEqual([]);
   });
 

@@ -49,7 +49,7 @@ export const GATE_DOORS: readonly GateDoor[] = [
   // D-F4's set HW-F4 is saved but not assigned.
   { id: "D-F4", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.hardwareSetMissing, fix: [setValues(["D-F4"], { "openings.hardware_set": "HW-F4" })] },
   { id: "D-F5", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "positive_latch", "none", "none", "RH"), expect: RULE_IDS.handingMismatch, fix: [saveSet("HW-F5", { ...STD, handed: "LH" }, "HW-F5")] },
-  { id: "D-F6", wallHours: null, rating: null, operation: "DOUBLE_DOOR_SINGLE_SWING", handing: null, pair: true, set: STD, expect: RULE_IDS.operationMismatch, fix: [saveSet("HW-F6", { ...STD, pairHardware: "coordinator" }, "HW-F6")] },
+  { id: "D-F6", wallHours: null, rating: null, operation: "DOUBLE_DOOR_SINGLE_SWING", handing: null, pair: true, set: STD, expect: RULE_IDS.pairHardwareMissing, fix: [saveSet("HW-F6", { ...STD, pairHardware: "coordinator" }, "HW-F6")] },
   { id: "D-F7", wallHours: null, rating: "45-minute", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.doorRatingUnreadable, fix: [setValues(["D-F7"], { "arch.fire_rating": "45 min" })] },
   { id: "D-F8", wallHours: 3, rating: "90 min", operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: STD, expect: RULE_IDS.ratingNotChecked, fix: [setValues(["W-F8"], { "arch.fire_resistance": 2 })] },
 
@@ -165,6 +165,8 @@ export const GATE_DOORS: readonly GateDoor[] = [
     fix: [saveSet("HW-F18", { ...STD, mechanicalLock: "one_operation" }, "HW-F18")],
   },
   { id: "D-F19", wallHours: null, rating: null, operation: "USERDEFINED", handing: "LH", pair: false, set: STD, expect: RULE_IDS.operationNotChecked, fix: [setValues(["D-F19"], { "architecture.door_operation": "SINGLE_SWING_LEFT" })] },
+  // Batch 14: the pair check split one claim per rule (Dot's batch 13 check, F1); D-F6 is the pair without pair hardware.
+  { id: "D-F20", wallHours: null, rating: null, operation: "SINGLE_SWING_LEFT", handing: "LH", pair: false, set: S("closer", "positive_latch", "none", "coordinator", "non_handed"), expect: RULE_IDS.pairHardwareOnSingle, fix: [saveSet("HW-F20", { ...STD }, "HW-F20")] },
 ];
 
 export const wallOf = (doorId: string) => doorId.replace(/^D-/, "W-");
