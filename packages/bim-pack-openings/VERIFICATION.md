@@ -1,4 +1,4 @@
-# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 13)
+# Verification: bim-pack-openings (slice 1, the OP-7 exit-door rules, the review fixes, OP-6 and batches 7 to 14)
 
 Every claim is labelled **ran** (a command ran and its output is quoted), **read** (code read at upstream main
 `43d4e911`) or **design** (a choice the builder made, and it can be reversed). Timings are from the integrator Mac,
@@ -6,12 +6,14 @@ a fanless laptop, with one heavy job at a time.
 
 ## What ran
 
-- **ran**: jest on this package (41 suites, 596 tests pass and 1 is skipped), with the private clean-room term list
-  enabled (batch 13 with the twin addition; batch 12 was 38 suites and 534). The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
+- **ran**: jest on this package (43 suites, 640 tests pass and 1 is skipped), with the private clean-room term list
+  enabled (batch 14; batch 13 with the twin addition was 41 suites and 596). The full suite ran with
+  `MUTINYBIM_PERF_BUDGETS=relative`, as CI sets it; the timing file also ran alone in the default mode (see "Lint cost
+  per edit"). The skipped test, and the four held as expected failures, are listed under "The review" and "Batch 10"
   below.
   `node node_modules/jest/bin/jest.js --ci --runInBand packages/bim-pack-openings`
 - **ran**: a narrow typecheck of this package's src and tests (exit 0), and the repo's `npm run -s typecheck`
-  (exit 0, 32 s).
+  (exit 0, 44 s at batch 14).
 - **ran**: ESLint on the package (exit 0). See the gaps below: the repo's rules barely touch this package.
 - **ran**: the licence check, `node eslint/plugins/mutinybim-oss-boundary-licenses.mjs`:
   "38 packages, all Apache-2.0; 0 chat packages, no refused dependencies".
@@ -19,10 +21,10 @@ a fanless laptop, with one heavy job at a time.
   ratchet, image packages, pack isolation, the civil pack, the core tool budget, and no add-on cycle in lint.
 - **ran**: `npm run -s docs:check` (exit 0).
 - **ran**: footprint. Against `43d4e911`, the branch changes only `packages/bim-pack-openings/**` and the two
-  workspace entries in `package-lock.json` (batches 11 to 13 change only the package entry's version, now 0.4.0). No file
+  workspace entries in `package-lock.json` (batches 11 to 14 change only the package entry's version, now 0.5.0). No file
   under bim-kernel, bim-lint or bim-first-party changes.
 - **ran**: the miswire demo, `node node_modules/tsx/dist/cli.mjs packages/bim-pack-openings/examples/run-demo.ts`.
-  It ends "19 of 19 mistakes were each caught by exactly one check." `__tests__/demo.test.ts` runs the same
+  It ends "20 of 20 mistakes were each caught by exactly one check." (batch 14) `__tests__/demo.test.ts` runs the same
   mistakes in jest.
 
 ### The review (ran)
@@ -44,15 +46,15 @@ commits and objections are in the review notes kept beside this work.
 
 ### The gate (`__tests__/gate.test.ts`, ran)
 
-- Eleven clean doors raise no openings finding. Nineteen miswired doors raise exactly one each, and together they
-  cover all nineteen rule ids (batch 13; the list below is from earlier batches and still applies). Batch 10: a door missing from the model counts as a failure, never as a clean door,
+- Eleven clean doors raise no openings finding. Twenty miswired doors raise exactly one each, and together they
+  cover all twenty rule ids (batch 14; the list below is from earlier batches and still applies). Batch 10: a door missing from the model counts as a failure, never as a clean door,
   and with every fix applied every door is still there (D-F10, replaced to widen it, is 1000 mm with its set).
 - Each miswired door's fix clears it without touching any other door. With every fix applied, the facility has no
   openings findings.
 - Mutation proof: one named single change per rule on a clean door raises exactly that rule on that door, and
-  nothing on any other door (all nineteen rules).
-- Wider matrix, each clean door against each rule (209 combinations at batch 13), trying every listed single change
-  per cell: 129 pass with one change, and 80 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
+  nothing on any other door (all twenty rules).
+- Wider matrix, each clean door against each rule (220 combinations at batch 14), trying every listed single change
+  per cell: 140 pass with one change, and 80 are logged N/A. The N/A cells are pinned, so a cell that passed can't quietly turn
   into an N/A. Each needs two changes:
   - the door is unrated and stands in an unrated wall, so the rated-door rules need two changes;
   - the door's set already lacks a closer or latching;
@@ -314,6 +316,43 @@ Reviewer tests touched (each with a merge note where its text changed):
 - `astra-followup-display.test.ts`: the set's record.
 - `review-b7-9-*.test.ts`: the three closing rules.
 
+### Batch 14: Dot's independent check of batch 13 (`__tests__/batch-13-independent.test.ts`, `__tests__/batch-14.test.ts`, ran)
+
+Dot wrote 23 tests against `89e46dcd` from the README and the code, on a separate Linux machine (fork branch
+`dot/openings-b13-verify`, `2dcb51fe`). Their test file is cherry-picked here unchanged as its own commit, with Dot's
+authorship and sign-off. Their notes file was not brought over. All 23 passed here before any change: Dot wrote the
+residual tests to pin what was still open, so they passed while the bug was there (log `b14-dot-baseline.log`).
+
+In a second commit, the six residual tests now assert the fix, each with a note where its text changed. Against
+batch 13's source, 6 of the 23 fail (log `b14-dot-red.log`); with this batch's source, all 23 pass (`b14-dot-green.log`).
+One of the six, "F1 keeps a hardware finding visible after switching to a different set record", fails there only
+because the rule it names was renamed.
+
+| Finding | Dot's verdict | What changed | Now |
+| --- | --- | --- | --- |
+| F1 (high): an old acceptance hides a new defect | Partly fixed | **The pair check is two rules.** `hardware_operation_mismatch` is retired for `pair_hardware_missing` and `pair_hardware_on_single_leaf` (each version 1), so editing one set in place from "no pair hardware on a pair" to "pair hardware on a single leaf" gives a new id. | **Fixed** for the leaf case: "F1 an in-place hardware record edit no longer shares acceptance across opposite leaf defects". **Still open** for a changed number under the same claim, door and record: "F1 a stage switch with the same edited table record still shares acceptance" passes as Dot wrote it. That needs an evidence fingerprint in the host (`OPENINGS-S1/ENGINE-ASK-ACCEPTANCE-FINGERPRINT.md`). |
+| F2: a damaged stage plan reads as the default stage | Partly fixed | **A stored plan that doesn't read can't be read.** The table pick checks the stage plan record with the kernel's own reader (`readStagePlan`) first. A plan of the wrong kind, with no stage list, with a non-text or blank current stage, or that isn't an object, gives "the current stage can't be read" when a table names stages. With no staged table it can't matter, and the check runs. | **Fixed**: "F2 a malformed stored stage plan stops both scoped checks as an unreadable stage"; four damage cases and two controls in `batch-14.test.ts`. |
+| F4: a made-up `DOUBLE_DOOR_` name gets a pair verdict | Partly fixed | **Pairs by name.** The seven IFC 4.3 `DOUBLE_DOOR_*` operations (bim-ifc `schema-ifc4x3.ts:311`, read) are pairs. Any other name gets `door_operation_not_checked` (now version 2). `rated_door_leaf_closing` moves to version 2 too, because it uses the same test. | **Fixed**: "F4 an unrecognized operation with a pair prefix reports skipped leaf checks"; each of the seven names, and lower case, in `batch-14.test.ts`. |
+| F8: table checks wait for a door | Partly fixed | **Required columns at save; rating rows agree everywhere.** Both schemas refuse a table missing a required column. A table stored past that is still diagnosed when read. Rating rows for any one wall rating must agree within the tolerance anywhere in the table. If they don't, the rating check stops for every door and names the smallest such wall rating, in hours. Conflicts aren't refused at save: a door's own rows weren't either (F3), and the exit table's conflict check is also a read check. | **Fixed**: "F8 a conflicting unused rating group stops the check before any wall matches it" and "F8 required columns are refused at save and diagnosed in stored tables". Plus a minutes column, rows within tolerance, and the smallest wall named, in `batch-14.test.ts`. |
+| F3, F5, F6, F7, twin replay | Fixed | none | Dot's tests pass unchanged. |
+
+Two reviewer tests that saved a table missing a column now check the refusal and the stored read instead
+(`rating-rule.test.ts`, `exit-rules.test.ts`). Tests naming the old pair rule now name the half they exercise.
+
+Rule versions after this batch:
+- new, each version 1: `pair_hardware_missing`, `pair_hardware_on_single_leaf`;
+- retired: `hardware_operation_mismatch` (in `RETIRED_RULE_IDS` beside `rated_door_closing_latching`);
+- version 2: `rated_door_leaf_closing`, `door_operation_not_checked`;
+- version 3: `rating_not_checked`, `door_rating_mismatch`, `exit_swing_direction`, `exit_clear_width`,
+  `exit_not_checked` (a damaged stage plan now stops them; the rating pair also stop on a conflict anywhere);
+- the rest as after batch 13.
+
+The pack is 0.5.0: rules were added and retired, and saved tables are refused differently. The version is the same in
+the manifest, `package.json` and the lockfile entry. The gate is 31 doors. The new miswired door D-F20 is a single leaf
+with pair hardware, and D-F6 now expects `pair_hardware_missing`. Each new rule has a named mutation. The N/A list is
+unchanged at 80 cells, so every clean door takes each pair rule with one change. The demo has 20 mistakes, each caught
+by exactly one check.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -323,7 +362,7 @@ cycle through:
 - its hardware set's closing device (a saved record replaced);
 - its host wall's rating.
 
-The pack set holds all nineteen rules, the exit and egress rules included. Every block's status is "ok", and 14 of the 21
+The pack set holds all twenty rules, the exit and egress rules included. Every block's status is "ok", and 14 of the 21
 timed edits raise or resolve an openings finding.
 
 | Model | With openings (min / median / p95 / max) | Without openings, median | Pack's own median cost |
@@ -344,6 +383,27 @@ The log names the machine (platform, CPU and Node). Run to run, the medians move
 numbers above are from the file run alone (batch 13). In a full suite on parallel jest workers, the gate median rose to
 about 5 ms and the p95 to about 18 ms, so the full suite runs `--runInBand`, as the command above does. A run straight after the full suite, with other work on the Mac (load
 average near 4), gave a 1.71 ms median and a 4.72 ms p95 on the gate facility, still under both budgets.
+
+**Batch 14 (ran).** The file ran alone in the default mode, with the budgets asserted, and passed. The load average was
+4.4, with a browser's GPU process at 100 %. Gate facility (31 doors): 0.56 / 3.06 / 9.76 / 9.88 ms, against 0.06 ms
+without openings. XS full model: 0.42 / 2.68 / 3.44 / 3.49 ms, against 0.08 ms.
+
+To tell the change from the load, batch 13's source and this batch's ran back to back, twice each, on the same tests.
+- Gate medians: 4.57 and 2.70 ms on batch 13's source; 2.49 and 2.72 ms on this batch's.
+- Gate p95: 11.80 and 7.89 ms on batch 13's; 7.54 and 8.02 ms on this batch's.
+
+Batch 13's own source missed the p95 target once in that run. So batch 14 adds no measurable cost, and on this laptop
+the default-mode gate depends on what else is running.
+
+Dot's Linux run (read, from their notes) missed the median target: 7.24 ms against 5 ms, and 6.24 and 5.06 ms in a
+second run. In relative mode, everything passed there. This laptop's unloaded gate median is 1.8 to 3 ms. A 7 ms median
+is a slower or shared machine, not a pack regression; the A/B above shows the batch 13 code costs the same.
+
+**The target isn't too tight.** It is the repo's own per-edit target (`lint.advance.50`), meant for a quiet developer
+machine. A shared or cloud machine should run the suite with `MUTINYBIM_PERF_BUDGETS=relative`, as the repo's CI does.
+
+**Design, not done:** if default-mode runs on loaded laptops keep failing on p95, the test could assert the target only
+when asked to, and otherwise report it. Loosening the repo target would be the wrong fix.
 
 ### Clean room (`__tests__/clean-room.test.ts`, ran)
 
@@ -392,12 +452,12 @@ The review's fixes are listed under "The review" above. These three are the buil
   - A negative rating doesn't read; only zero is unrated.
   - A hardware-set id is matched exactly as stored, spaces included. Batch 10: letter case too (it was folded until
     then, against this claim); see the batch 10 section.
-  - Every `DOUBLE_DOOR_*` operation is a pair. A pair whose leaves swing opposite ways gets "not checked" on an exit
+  - The seven IFC `DOUBLE_DOOR_*` operations are pairs (batch 14: by name, not by prefix). A pair whose leaves swing opposite ways gets "not checked" on an exit
     door that must swing with egress.
 
 - **design**: the door field is the add-on's own `openings.hardware_set`, not the library's `arch.hardware_set`
   (the README says why).
-- **design**: there are nineteen rules with one claim per finding (batch 13 split closing three ways and the lock rule two ways). `rating_not_checked` and `exit_not_checked` (info)
+- **design**: there are twenty rules with one claim per finding (batch 13 split closing three ways and the lock rule two ways; batch 14 split the pair check two ways). `rating_not_checked` and `exit_not_checked` (info)
   and `door_rating_unreadable` (warning) say why a check couldn't run. They are still rules, each with its own
   miswired door and mutation in the gate.
 - **design**: closing, latching and hold-open apply when the door is rated or its host wall is rated. On a pair, a set
