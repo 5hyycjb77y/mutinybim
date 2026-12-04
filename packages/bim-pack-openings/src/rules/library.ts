@@ -56,12 +56,18 @@ function checkOf(door: Door): OpeningCheck {
   return c;
 }
 
+/**
+ * Gates whose decision changed after they first shipped. A host keys an accepted finding by its id and rule version,
+ * so a new reason to fire needs a new version. Batch 19: not_assignable also holds a SUSPENDED weathering lifecycle.
+ */
+const VERSIONS: Partial<Record<GateKey, number>> = { not_assignable: 2 };
+
 function libraryRule(key: GateKey): RuleDef {
   const gate = GATES[key];
   const id = LIBRARY_RULE_IDS[key];
   return {
     id,
-    version: 1,
+    version: VERSIONS[key] ?? 1,
     pack: PACK_ID,
     severity: SEVERITY[gate.level],
     title: `${gate.title} (opening library)`,

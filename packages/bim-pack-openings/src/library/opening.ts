@@ -176,7 +176,9 @@ function factsOf(input: OpeningInput): Facts {
     [sel.door?.code, sel.door?.status ?? ""],
     [sel.frame?.code, sel.frame?.status ?? ""],
     [sel.security?.code, sel.security?.status ?? ""],
-    [sel.weathering?.code, `${sel.weathering?.assignment ?? ""} | ${sel.weathering?.procurement ?? ""}`],
+    // Batch 19 (policy, 4 Dec): a SUSPENDED weathering lifecycle holds by itself, whatever assignment and procurement
+    // say. Only that lifecycle word: LEGACY and PROJECT SPECIFIC don't hold.
+    [sel.weathering?.code, `${isSuspended(sel.weathering?.lifecycle) ? "SUSPENDED | " : ""}${sel.weathering?.assignment ?? ""} | ${sel.weathering?.procurement ?? ""}`],
   ];
   const held = statusOf.filter(([code, status]) => code !== undefined && isHeld(status)).map(([code]) => code!);
   // A blocked component line counts too, unless its owner is already held.
@@ -192,6 +194,9 @@ function factsOf(input: OpeningInput): Facts {
   const electric = actuator || lines.some((l) => ELECTRIC.test(l.component.description));
   return { given, sel, req, fireRating: typeof input.fireRating === "string" ? input.fireRating.trim() : "", lines, held, conflicts, notOrderable, actuator, electric };
 }
+
+/** A weathering lifecycle that is the word SUSPENDED, in any case and spacing. */
+const isSuspended = (lifecycle: string | undefined): boolean => (lifecycle ?? "").trim().replace(/\s+/g, " ").toUpperCase() === "SUSPENDED";
 
 interface Gate {
   /** The workbook's rule number, for tracing. */

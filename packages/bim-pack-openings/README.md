@@ -320,7 +320,7 @@ electrified lock, lock model, transfer and cables, boxes, conduit, wiring, servi
 - `openings.lib_model_conflict` (error, workbook B41-020): a model the selection names is marked as a conflict in the workbook's model register. It is never corrected silently.
 - `openings.lib_model_not_orderable` (error, workbook B41-021): a model the selection names is a basis in the register, not an orderable model.
 - `openings.lib_legacy_closer` (warning, workbook B41-022): a legacy 4041 or 4041LP closer is kept; no 4040XP replacement is established.
-- `openings.lib_not_assignable` (error, workbook B41-023): a selected record's own status holds it: blocked, suspended, non-assignable (the rated evidence parents and the ballistic placeholders) or non-procurement.
+- `openings.lib_not_assignable` (error, workbook B41-023): a selected record's own status holds it: blocked, suspended, non-assignable (the rated evidence parents and the ballistic placeholders) or non-procurement. A weathering set whose lifecycle is SUSPENDED is held too, whatever its assignment and procurement say (version 2, batch 19).
 - `openings.lib_weathering_state_unrecorded` (info, workbook B41-023): a selected weathering set whose assignment or procurement state is lost, because its workbook row runs past the last column (see the library notes), so assignability isn't checked.
 - `openings.lib_transfer_ep10c` (error, workbook B41-024): an EP10C transfer stays unresolved, never rewritten as EPT10C.
 - `openings.lib_scramble_stop` (error, workbook B41-025): SEC-G-SCRAMBLE or ABLOY 8810100000 is on STOP.

@@ -716,9 +716,25 @@ values only.
   code shifted all four. All 14 real late rows are corroborated, and the regenerated `src/library/data.ts` is
   byte-identical to the committed one, so no weathering value changes (lost values stay blank).
 
-**Not changed here.** Whether a suspended weathering lifecycle should hold the selection is a hardware policy
-question, left open. A host still has no route to load the package (Known gaps). The absolute lint budget miss in the
+**Not changed here.** Whether a suspended weathering lifecycle should hold the selection was a hardware policy
+question; batch 19 answers it. A host still has no route to load the package (Known gaps). The absolute lint budget miss in the
 review ran on a shared cloud worker; CI runs relative mode (see Lint cost per edit).
+
+### Batch 19: a suspended weathering set holds (`__tests__/batch-19-suspended.test.ts`, ran)
+
+**Policy (the owner's call, 4 Dec).** A weathering set whose lifecycle is SUSPENDED holds the selection by itself, like
+a BLOCKED assignment, whatever its assignment and procurement say. LEGACY and PROJECT SPECIFIC don't hold. Before, the
+hold path read only a weathering set's assignment and procurement, so a suspended set with permissive states came back
+REVIEW.
+
+**Change.** `not_assignable` (B41-023) also reads the weathering lifecycle, matched as the word SUSPENDED in any case
+and spacing. Its rule version goes to 2, since a host keys an accepted finding by id and rule version and the rule
+now has a new reason to fire. No other gate changes.
+
+**Checks (ran).** Three made-up weathering sets, assignable and ready, added for the test file only: the SUSPENDED one
+is held (`not_assignable`, status HOLD, and the lint error on a door that selects it); the LEGACY and PROJECT
+SPECIFIC ones aren't. The test failed on the batch 18 code (3 of 5: no hold, no lint finding, version 1) and passes
+now. No weathering set in the library is suspended, so no current result changes.
 
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
