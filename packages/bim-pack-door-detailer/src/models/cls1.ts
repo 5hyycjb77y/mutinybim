@@ -2,7 +2,7 @@
  * CLS-1 as a `Spec`: a literal port of formal/parts/CLS1Opening.tla and the parts it instantiates (Supply, Panel,
  * PowerTransfer with its conductor never open, ElectrifiedMortise). A classroom lockdown door: an EU (fail-secure)
  * mortise, an inside lockdown button that holds the outside lever locked until an authorised reset, the inside lever
- * free, and a request-to-exit switch (RX) that only monitors. A synthetic generic opening: hardware classes only.
+ * free, and an inside exit switch (RX) that only monitors. A synthetic generic opening: hardware classes only.
  *
  * Each definition below names the TLA+ definition it ports. Until TLC's graphs for CLS-1 are committed, the port is
  * held to the complete-graph sizes in formal/openings/CLS-1/cases.json only; the byte-for-byte gate against TLC is

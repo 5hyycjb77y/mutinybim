@@ -2,7 +2,7 @@
 (* An electrified mortise lock: a generic electrified mortise lock class, not
    a specific product. EU (electrically unlocked, fail-secure) unlocks the
    outside lever with power; EL (electrically locked, fail-safe) locks it with
-   power. A request-to-exit switch (RX) senses inside lever use. Functions
+   power. An inside exit switch (RX) senses inside lever use. Functions
    that control both levers electrically prevent ordinary egress.
    STATED: select a single-side electrically controlled, no-deadbolt function.
    INFERRED: logical settled lock state follows coil without modeled latency;

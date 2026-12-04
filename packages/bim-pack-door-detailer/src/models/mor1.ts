@@ -1,7 +1,7 @@
 /**
  * MOR-1 as a `Spec`: a literal port of formal/parts/MOR1Opening.tla and the parts it instantiates (Supply, Panel,
  * PowerTransfer, ElectrifiedMortise). An EU (fail-secure) mortise whose outside lever the controller unlocks, lock
- * power through a power transfer (EPT), the inside lever free, and its request-to-exit switch (RX) on the
+ * power through a power transfer (EPT), the inside lever free, and its inside exit switch (RX) on the
  * controller's exit-request input. A synthetic generic opening: hardware classes only.
  *
  * Each definition below names the TLA+ definition it ports. Until TLC's graphs for MOR-1 are committed, the port is

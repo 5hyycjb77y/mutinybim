@@ -13,7 +13,7 @@ installation, and no file describes a real door, building or product.
     (REX) input, with timers in ticks of 0.5 s.
   - `PowerTransfer.tla`: a power transfer (EPT) carrying lock power from frame to leaf. Its conductor can open.
   - `ElectrifiedMortise.tla`: an electrified mortise lock, EU (fail-secure) or EL (fail-safe), whose function controls
-    the outside lever only or both levers, with a request-to-exit switch (RX) on the inside lever.
+    the outside lever only or both levers, with an inside exit switch (RX) on the inside lever.
   - `STR1Opening.tla`: STR-1, the wiring. It has a fail-secure strike, mechanical egress from inside, and the REX
     input on the controller. It also states seven invariants and one action property.
   - `MOR1Opening.tla`: MOR-1, an EU mortise powered through an EPT, with the inside lever free and its RX on the
