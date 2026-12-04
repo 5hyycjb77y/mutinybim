@@ -1,4 +1,5 @@
 import type { Vec3Tuple } from "@permitzip/bim-geometry";
+import { vecAdd as add, vecCross as cross, vecDot as dot, vecLen as len, vecScale as scale, vecSub as sub } from "./resolve-common";
 
 /**
  * Closed-form solvers for the two loops a part closure can solve (part model
@@ -47,13 +48,6 @@ const NOT_SQUARE = 1e-6;
 const ALONG_AXIS = 1e-6;
 
 const finite = (v: number): boolean => Number.isFinite(v);
-
-const sub = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const scale = (a: Vec3Tuple, k: number): Vec3Tuple => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a: Vec3Tuple, b: Vec3Tuple): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const len = (a: Vec3Tuple): number => Math.hypot(a[0], a[1], a[2]);
 
 /** The part of `v` square to unit axis `k`. */
 const square = (v: Vec3Tuple, k: Vec3Tuple): Vec3Tuple => sub(v, scale(k, dot(v, k)));
