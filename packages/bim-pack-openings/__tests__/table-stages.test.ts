@@ -70,11 +70,10 @@ describe("rating tables by stage", () => {
   });
 });
 
-// Batch 10 (review, host gap): creating the FIRST stage plan raises the new findings but resolves none of the old
-// ones, while replacing an existing plan (above) resolves them. The same lint-engine gap as the catalog-create reds
-// in astra-catalog-edits.test.ts: the pre-edit pass doesn't see the record the edit creates. No host edit here; when
-// the engine is fixed this passes and `it.failing` reports it: then make it a plain `it`.
-it.failing("RED (host gap): creating the first stage plan must resolve the door's previous not-checked finding", () => {
+// Batch 10 (review, host gap): creating the FIRST stage plan raised the new findings but resolved none of the old
+// ones, the same lint-engine gap as the catalog-create tests in astra-catalog-edits.test.ts. Held red (it.failing)
+// until upstream #460 fixed it; since the batch 21 merge of main this is a plain regression test.
+it("fixed upstream (#460): creating the first stage plan must resolve the door's previous not-checked finding", () => {
   const before = ratedDoor(saveTable({ ...TEST_RATING_TABLE, stages: ["occupancy"] }));
   const previous = onDoor(before);
   expect(previous.map((f) => f.rule)).toEqual([RULE_IDS.ratingNotChecked]);

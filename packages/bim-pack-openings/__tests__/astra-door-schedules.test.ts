@@ -22,13 +22,11 @@ function scheduleRows(m: typeof model) {
   return result.instance.rows();
 }
 
-// Kept red on purpose: a host gap, not an add-on bug. The editor's KernelCellPlanner opens the schedule over the
-// built-in field registry, outside the model's add-ons (bim-editor schedules/schedule-planner.ts:78). The model
-// server's evaluator falls back to the provider registry inside the model's packs (bim-sync
-// schedules/kernel-evaluator.ts:108-116). So every provider-field cell the server marks editable is refused in the
-// editor. The control test below shows that the add-on's side of the edit works. When the editor is fixed upstream,
-// this test passes and `it.failing` reports it: then make it a plain `it`.
-it.failing("RED on ec7950a4: the grid must be able to save the hardware-set cell the subscription marks editable", () => {
+// Held red (it.failing) until upstream fixed it: the editor's KernelCellPlanner opened the schedule over the built-in
+// field registry, outside the model's add-ons, so every provider-field cell the server marked editable was refused in
+// the editor. Upstream #461 ("save editable add-on fields in the grid") fixed it; since the batch 21 merge of main this
+// is a plain regression test.
+it("fixed upstream (#461): the grid must be able to save the hardware-set cell the subscription marks editable", () => {
   const rows = scheduleRows(model);
   const index = rows.elementIds.indexOf("D");
   expect(index).toBeGreaterThanOrEqual(0);

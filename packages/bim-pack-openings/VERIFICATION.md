@@ -759,6 +759,21 @@ checked by zod and refusals in words. No host file changes.
 The test failed before the reads existed (17 of 18; the control, a pack set without the add-on, passed) and passes
 now. A sealed-runner run through the #447 branch is that branch's proof, not this package's.
 
+### Batch 21: merge of upstream main (ran)
+
+Upstream main `92e7dfcf` merged into the branch (merge `0a6eaeec`; 64 upstream commits since the merge base
+`43d4e911`). No conflicts; `package-lock.json` merged on its own, and outside this package the merged tree equals main
+except this package's own lockfile entries.
+- Four `it.failing` tests began to pass, because main carries the upstream fixes they were waiting for: #461 (the
+  editor grid saves an editable add-on field) and #460 (lint re-runs catalog readers on both sides of an edit). They
+  are plain tests now. The `it.skip` in `astra-door-schedules.test.ts` stays: it records an objection to its own
+  expectation, not an upstream gap. The `it.failing` for acceptances across library sets stays red, as before.
+- Openings behaviour from main's other opening work (read): #364 lets IFC import read a door's operation from the
+  standard IFC enum (`readAttribute`) with the same field key and choices, so an imported door may now arrive with an
+  operation where it used to be blank; the rules read it as any stored operation. #443 (import receipts) and #470 (a
+  bim-ifc test) don't reach this package.
+- After the merge: 59 suites, 909 passed, 1 skipped; typecheck and eslint clean.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits
@@ -925,13 +940,10 @@ The review's fixes are listed under "The review" above. These three are the buil
 - A set may record panic or fire exit hardware next to a lock that needs a key. That isn't refused as
   contradictory.
 - The timed edits don't include a lock edit either. The per-edit egress tests are functional, not timed.
-- Gaps outside this package, each held red by an `it.failing` test:
-  - the editor's schedule cell planner opens a schedule over the built-in fields, outside the model's add-ons
-    (bim-editor schedules/schedule-planner.ts);
-  - the lint engine's pre-edit pass can't tell the kind of a record the edit creates (bim-lint engine.ts and
-    block.ts), so the per-edit new and resolved lists are wrong when a catalog record is created. Batch 10: the
-    first stage plan is such a record, so creating it raises the new findings and resolves none of the old ones
-    (`__tests__/table-stages.test.ts`).
+- Gaps outside this package that were held red by `it.failing` tests are fixed upstream, and since the batch 21
+  merge of main their tests are plain regression tests: the editor's schedule cell planner now opens a schedule inside
+  the model's add-ons (#461), and the lint engine's pre-edit pass now sees the kind of a catalog record an edit creates
+  (#460), including the first stage plan (`__tests__/table-stages.test.ts`).
 - Batch 10 residuals from the review, answered in the batch 10 section: a current stage that can't be read makes
   every table apply; the swing side is read from the Architecture provider's display words; a pair's width is its
   whole nominal opening.

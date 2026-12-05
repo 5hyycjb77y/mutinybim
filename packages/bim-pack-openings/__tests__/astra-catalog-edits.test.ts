@@ -25,13 +25,11 @@ function saveAndLint(before: ModelState, raw: unknown) {
   }));
 }
 
-// Both tests are kept red on purpose: a lint engine gap, not an add-on bug. On the pre-edit pass the engine can't
-// tell the kind of a record the edit creates (bim-lint engine.ts:236-246: an id missing from the before-model is
-// "newly created", so its kind is unknown and no `reads` rule re-runs there). Rules that read `service_catalog`
-// are re-run after the save but not before it, so the edit's new and resolved lists are wrong for every add-on that
-// reads catalog records, not only this one. Full checks are right. When the engine passes the created record's
-// kind to the pre-edit pass, these pass and `it.failing` reports it: then make them plain `it`.
-it.failing("RED on ec7950a4: the first saved rating table must resolve the door's previous not-checked finding", () => {
+// Both were held red (it.failing) until upstream fixed the lint engine gap: on the pre-edit pass the engine couldn't
+// tell the kind of a record the edit creates, so rules that read `service_catalog` re-ran after the save but not
+// before it, and the edit's new and resolved lists were wrong. Upstream #460 ("schedule catalog readers on both sides
+// of an edit") fixed it; since the batch 21 merge of main these are plain regression tests.
+it("fixed upstream (#460): the first saved rating table must resolve the door's previous not-checked finding", () => {
   const before = apply(set, emptyModel("review-first-table"), [
     level, wall("W", 0, wallValues), door("D", "W", { "arch.fire_rating": "45 min" }),
   ]);
@@ -42,7 +40,7 @@ it.failing("RED on ec7950a4: the first saved rating table must resolve the door'
   expect(block.resolved).toContain(previous[0]!.id);
 });
 
-it.failing("RED on ec7950a4: adding an unused set must not reannounce an existing rating mismatch as new", () => {
+it("fixed upstream (#460): adding an unused set must not reannounce an existing rating mismatch as new", () => {
   const before = apply(set, emptyModel("review-second-set"), [
     level, wall("W", 0, wallValues),
     door("D", "W", { "arch.fire_rating": "20 min", [HARDWARE_SET_KEY]: "HW-1" }),
