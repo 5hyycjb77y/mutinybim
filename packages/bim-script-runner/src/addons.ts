@@ -7,51 +7,59 @@
  * kernel decides each edit as the model server will.
  *
  * It carries the first-party trades (`@permitzip/bim-first-party`) plus the
- * opt-in add-ons the build lists (`opt-in.ts`, #447).
+ * opt-in add-ons the build lists (`opt-in.ts`, #447). An opt-in add-on's code
+ * loads only when a run pins it.
  */
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { PackSet, firstPartyPackName, installFirstPartyPacks, isFirstPartyPackId, type Pack } from "@permitzip/bim-kernel/packs";
 import type { ScriptAddOn } from "@permitzip/bim-script";
-import { OPT_IN_PACKS } from "./opt-in-packs";
-
-/** The first-party add-ons plus the build's opt-in ones; throws when an opt-in entry isn't an add-on, is first-party, or repeats an id. */
-export function carriedAddOns(firstParty: readonly Pack[], optIn: readonly Pack[]): readonly Pack[] {
-  const problems: string[] = [];
-  const ids = new Set(firstParty.map((p) => p.manifest.id));
-  optIn.forEach((pack, i) => {
-    const id = (pack as Pack | undefined)?.manifest?.id;
-    if (typeof id !== "string") problems.push(`entry ${i + 1} isn't an add-on (its package needs an addOnPack export)`);
-    else if (pack.manifest.firstParty === true) problems.push(`${id} is first-party, and the runner already carries it`);
-    else if (ids.has(id)) problems.push(`${id} is listed twice`);
-    else ids.add(id);
-  });
-  if (problems.length > 0) throw new Error(`The script machine's opt-in add-on list is wrong: ${problems.join("; ")}.`);
-  return [...firstParty, ...optIn];
-}
-
-export const RUNNER_ADDONS: readonly Pack[] = carriedAddOns(FIRST_PARTY_ADDONS, OPT_IN_PACKS);
+import { OPT_IN_ADDONS, type CarriedOptInAddOn } from "./opt-in-packs";
 
 function words(addOn: ScriptAddOn): string {
   const name = isFirstPartyPackId(addOn.id) ? firstPartyPackName(addOn.id) : null;
   return name ? `${name} (${addOn.id}) ${addOn.version}` : `${addOn.id} ${addOn.version}`;
 }
 
+function errorWords(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Loads one pinned opt-in add-on; a problem in words when it throws or isn't the add-on the build read. */
+async function loadOptIn(addOn: ScriptAddOn, entry: CarriedOptInAddOn): Promise<Pack | string> {
+  let pack: unknown;
+  try {
+    pack = await entry.load();
+  } catch (err: unknown) {
+    return `${words(addOn)} (its package ${entry.package} failed to load: ${errorWords(err)})`;
+  }
+  const manifest = (pack as Partial<Pack> | undefined)?.manifest;
+  if (manifest?.id !== entry.id || manifest.version !== entry.version || manifest.firstParty === true) return `${words(addOn)} (its package ${entry.package} no longer exports that add-on as addOnPack)`;
+  return pack as Pack;
+}
+
 /**
  * Installs the run's first-party add-ons in this process and returns the
- * run's own set (its other add-ons). Throws, naming each one, when the slice
- * names an add-on or a version this child doesn't carry: a run never goes
- * ahead with an add-on silently left out.
+ * run's own set (its other add-ons, each loaded now). Throws, naming each
+ * one, when the slice names an add-on or a version this child doesn't carry,
+ * or one that fails to load: a run never goes ahead with an add-on silently
+ * left out. Opt-in add-ons the slice doesn't name are never loaded.
  */
-export function installRunAddOns(addOns: readonly ScriptAddOn[], carried: readonly Pack[] = RUNNER_ADDONS): PackSet {
+export async function installRunAddOns(addOns: readonly ScriptAddOn[], firstPartyCarried: readonly Pack[] = FIRST_PARTY_ADDONS, optInCarried: readonly CarriedOptInAddOn[] = OPT_IN_ADDONS): Promise<PackSet> {
   const problems: string[] = [];
   const firstParty: Pack[] = [];
   const own: Pack[] = [];
   for (const addOn of addOns) {
-    const pack = carried.find((p) => p.manifest.id === addOn.id);
-    if (!pack) problems.push(`${words(addOn)} (this script machine doesn't carry it)`);
-    else if (pack.manifest.version !== addOn.version) problems.push(`${words(addOn)} (this script machine carries ${pack.manifest.version}; it needs the current development image)`);
-    else if (pack.manifest.firstParty === true) firstParty.push(pack);
-    else if (!own.includes(pack)) own.push(pack);
+    const first = firstPartyCarried.find((p) => p.manifest.id === addOn.id);
+    const optIn = first ? undefined : optInCarried.find((a) => a.id === addOn.id);
+    const version = first?.manifest.version ?? optIn?.version;
+    if (version === undefined) problems.push(`${words(addOn)} (this script machine doesn't carry it)`);
+    else if (version !== addOn.version) problems.push(`${words(addOn)} (this script machine carries ${version}; it needs the current development image)`);
+    else if (first) firstParty.push(first);
+    else if (optIn) {
+      const loaded = await loadOptIn(addOn, optIn);
+      if (typeof loaded === "string") problems.push(loaded);
+      else if (!own.includes(loaded)) own.push(loaded);
+    }
   }
   if (problems.length > 0) throw new Error(`This model uses add-ons the script machine can't load, so the script wasn't run: ${problems.join("; ")}.`);
   installFirstPartyPacks(firstParty);

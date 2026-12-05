@@ -98,16 +98,34 @@ Each listed package exports its pack as `addOnPack`; the tutorial does:
 export const addOnPack = PLANTER_PACK;
 ```
 
-So far only the script runner reads the list, when it is built: the first
-time a local host (`npm run mcp`, `npm run web`) runs a script, or when a
-sealed image is built. Set it in that host's environment:
+So far only the script runner reads the list, when it is built. The build
+loads each listed package once to check its `addOnPack`, and a bad list
+(a package that won't load, no `addOnPack`, a first-party id, an id listed
+twice) stops the build with the reason. Where the runner is built decides
+where you set the list:
 
-```sh
-MUTINYBIM_OPT_IN_ADDONS=@permitzip/bim-pack-tutorial npm run mcp
-```
+- **Your own computer.** A local host builds the runner the first time it
+  runs a script, so set the list in that host's environment:
+
+  ```sh
+  MUTINYBIM_OPT_IN_ADDONS=@permitzip/bim-pack-tutorial npm run mcp
+  ```
+
+  The web host reads it only in local mode, which is for one person's own
+  computer: `MUTINYBIM_WEB_SCRIPTS=local MUTINYBIM_OPT_IN_ADDONS=@permitzip/bim-pack-tutorial npm run web`.
+  Its default is the sealed script box, and that box runs the runner built
+  into its image, not one built from this variable.
+- **The supplied image.** `apps/mutinybim-web/Dockerfile` builds the runner
+  with no opt-in list, so it carries no opt-in add-ons. Setting the variable
+  when the container runs changes nothing: the runner was already built.
+- **Your own image.** Set `MUTINYBIM_OPT_IN_ADDONS` on the step that runs
+  `packages/bim-script-runner/src/build.ts`, with those packages installed.
+  The build writes `opt-in-addons.json` (package, id, version) beside the
+  runner's two files.
 
 Scripts there can then use the pack on a model that pins it. Carrying a
-pack doesn't switch it on: a model that doesn't pin it doesn't get it.
+pack doesn't switch it on: a model that doesn't pin it doesn't get it, and
+its code doesn't even load.
 
 The editor and the demo server don't read the list yet. For this local
 exercise, explicitly make the pack available on **both** of them. These are
