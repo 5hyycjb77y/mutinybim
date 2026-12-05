@@ -62,6 +62,15 @@ lengths through `@permitzip/bim-units` (a peer dependency now), and adds
 `openings.lib_weathering_state_unrecorded`, version 1. No existing rule reads the moved values differently: the
 lost states held text that no gate read as a hold, so no rule's `version` moves.
 
+0.8.0 (batches 18 to 20) collects the changes since 0.7.0:
+- A weathering set whose lifecycle is SUSPENDED holds the selection by itself (batch 19), so
+  `openings.lib_not_assignable` moves to version 2.
+- The Showcase's example tables go in once per model, under fixed ids, and `openingsShowcaseCommands` needs the
+  model's `elements` (or `tables: "never"`) (batch 18).
+- The script entry points return detached values, and the clear-width sentence never shows numbers that contradict it
+  (batch 18; wording only).
+- The entry points are add-on reads, and the package exports `addOnPack` (batch 20).
+
 ## Loading it in a host (opt-in)
 
 The add-on stays a private, opt-in workspace package: no host installs it by default. A host that chooses to load it
