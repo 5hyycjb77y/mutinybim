@@ -2,7 +2,95 @@
 
 # Example scripts
 
-Whole scripts that each build something complete. Copy the closest one and change it.
+Copy and adapt a script to build, export or check a model.
+
+## Quantity handoff with PDF reference evidence
+
+A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.
+
+Run it: `npm run example -- quantity-handoff`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/quantity-handoff.ts`](../../packages/bim-script/examples/quantity-handoff.ts).
+
+```ts
+/**
+ * Quantity handoff: a wall, the takeoff schedule and three separate drawing
+ * measurements. The drawing id and digest below belong to a synthetic
+ * example, not a way for a script to read or verify a host's PDF.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const sourceDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    ctx.label("Quantity handoff: measure a synthetic PDF separately from the wall takeoff");
+    ctx.note({ publicNote: "Worked example for verifying and reviewing quantities taken from a reference page." });
+    building.walls(ctx, { level: levelId, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(5000), y: units.mm(0) }], thickness: units.mm(200), height: units.mm(3000) });
+    ctx.edit({
+      type: "place_underlay", underlayId, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic quantity plan", page: 1, sourceDigest },
+    });
+    ctx.edit({
+      type: "calibrate_underlay", underlayId, expectedDigest: sourceDigest,
+      calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 },
+    });
+    const evidence = { underlayId, expectedDigest: sourceDigest, expectedMmPerUnit: 50, pageSize: { x: 250, y: 150 } };
+    const length = documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "length", label: "Reference wall length", points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    });
+    documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "count", label: "Reference fixture count", points: [{ x: 40, y: 40 }, { x: 60, y: 40 }],
+    });
+    documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "area", label: "Reference floor area", points: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 80 }, { x: 20, y: 80 }],
+    });
+    documents.reviewReferenceMeasurement(ctx, { underlayId, measurementId: length, review: "accepted", observedDigest: sourceDigest, note: "The synthetic fixture's page and scale are known." });
+    documents.takeoffSchedule(ctx, { name: "Quantity handoff example" });
+  },
+});
+```
+
+## Bulk group review
+
+Draws three walls in different groups and previews the one eligible group assignment without applying it. One wall is locked, one is already in the target group, and the level is incompatible.
+
+Run it: `npm run example -- bulk-group-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/bulk-group-review.ts`](../../packages/bim-script/examples/bulk-group-review.ts).
+
+```ts
+/** Preview one group change for a mixed selection, leaving its phases alone. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review a group change for eligible selected walls");
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = (id: string, y: number) => building.wall(ctx, { id, level, from: at(0, y), to: at(4000, y), thickness: units.mm(150), height: units.mm(3000) });
+    const eligible = wall("review-eligible", 0);
+    const locked = wall("review-locked", 1800);
+    const already = wall("review-already", 3600);
+    ctx.edit({ type: "create_group", groupId: "review-target", name: "Review target" });
+    ctx.edit({ type: "create_group", groupId: "review-held", name: "Review held" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "review-held", ids: [locked] });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "review-target", ids: [already] });
+    ctx.edit({ type: "set_element_phases", ids: [eligible], phaseCreated: "phase-existing" });
+    ctx.edit({ type: "lock_group", groupId: "review-held", locked: true });
+
+    const review = building.groupAssignmentReview(ctx, { group: "review-target", ids: [eligible, locked, already, level] });
+    if (!review.ok || review.command?.ids.length !== 1 || review.command.ids[0] !== eligible || review.locked !== 1 || review.unchanged !== 1 || review.unavailable !== 1) {
+      throw new Error("The review should allow one of four: one is locked, one is already there, and a level does not take a group.");
+    }
+    ctx.report("Group assignment, not applied", review);
+  },
+});
+```
 
 ## Small office
 
@@ -85,6 +173,49 @@ export default defineScript({
 
     // What the script made, for the agent: it comes back as `report` beside the preview.
     ctx.report("Levels and rooms", made);
+  },
+});
+```
+
+## Door schedule handing
+
+A synthetic door and editable Architecture handing field on A-103. Reads the field before and after a door hinge edit, or verifies D102 on the Showcase Door Schedule.
+
+Run it: `npm run example -- door-schedule-handing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-schedule-handing.ts`](../../packages/bim-script/examples/door-schedule-handing.ts).
+
+```ts
+/**
+ * Read a door's editable Architecture add-on field from the same schedule the
+ * grid opens. Flip the door using the kit, then check the new published value.
+ * Run on an empty model, or set `showcase` to true for A-103's Door Schedule.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Use the Showcase Door Schedule", default: false } },
+  run(ctx, { showcase }) {
+    const mark = showcase ? "D102" : "DEMO-1";
+    let schedule = "Door Schedule";
+    if (!showcase) {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(14), y: units.ft(0) }],
+        thickness: units.in(6), height: units.ft(9) });
+      building.door(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(36), mark, handing: "LHR" });
+      schedule = documents.schedule(ctx, { name: "Door Schedule", classes: ["arch.door"], columns: ["mark",
+        { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" }], sort: ["mark"] });
+      const sheet = documents.sheet(ctx, { number: "A-103", name: "Door schedule demo" });
+      documents.place(ctx, sheet, schedule, { x: units.mm(225), y: units.mm(175) });
+    }
+    const before = documents.scheduleRows(ctx, schedule).rows.find((row) => row.cells.mark === mark);
+    if (!before || typeof before.cells.handing !== "string") throw new Error(`Door ${mark} has no handing in ${schedule}.`);
+    building.flipDoor(ctx, before.element, "hinge");
+    const after = documents.scheduleRows(ctx, schedule).rows.find((row) => row.key === before.key);
+    if (!after || after.cells.handing === before.cells.handing) throw new Error(`The schedule did not show the new handing for ${mark}.`);
+    if (showcase) ctx.note({ publicNote: "Demonstrate the revised hinge hand on the synthetic A-103 Door Schedule." });
+    ctx.label(`Flip ${mark} and verify the Door Schedule handing`);
+    ctx.report("Door handing", { mark, before: before.cells.handing, after: after.cells.handing });
   },
 });
 ```
@@ -2033,6 +2164,255 @@ export default defineScript({
       publicNote: "Built AHU-1 in the mechanical room and exported fine-detail GLB and OBJ files for external 3D coordination.",
     });
     ctx.label("Built AHU-1 and queued fine-detail GLB and OBJ exports");
+  },
+});
+```
+
+## Sheet table graphics (keynotes, schedules & legends)
+
+A mechanical sheet M-101 demonstrating unified SheetTableGraphics across Plan Reference Notes (hex key badges, column headers, groups, zebra striping), an equipment schedule, and a live model legend.
+
+Run it: `npm run example -- sheet-table-graphics`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-table-graphics.ts`](../../packages/bim-script/examples/sheet-table-graphics.ts).
+
+```ts
+/**
+ * Sheet table graphics: a single mechanical sheet combining styled Plan
+ * Reference Notes (hex key badges, column headers, box border, light header
+ * fill, zebra striping), a styled equipment schedule, and a styled live
+ * model legend using the shared `SheetTableGraphics` contract.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- sheet-table-graphics`.
+ */
+import { defineScript, units, building, equipment, routes, documents } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // Simple 36 ft x 24 ft studio suite
+    building.walls(ctx, {
+      level,
+      points: [at(0, 0), at(36, 0), at(36, 24), at(0, 24)],
+      closed: true,
+      thickness: units.in(8),
+      height: ft(12),
+    });
+    building.spaceInWalls(ctx, { level, inside: at(18, 12), number: "101", name: "Studio" });
+
+    // Equipment, air terminals, and a main supply duct so plan, schedule, keynotes, and legend all populate live
+    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@1", at: at(6, 12), height: ft(0), mark: "RTU-1" });
+    const sd1 = equipment.place(ctx, { level, type: "builtin:supply-diffuser-24@1", at: at(16, 12), height: ft(9), mark: "SD-1" });
+    const sd2 = equipment.place(ctx, { level, type: "builtin:supply-diffuser-24@1", at: at(28, 12), height: ft(9), mark: "SD-2" });
+    routes.along(ctx, {
+      level,
+      domain: "duct",
+      size: routes.rect(units.in(18), units.in(10)),
+      system: { id: "sa-1", kind: "supply_air", name: "Supply Air" },
+      height: ft(10),
+      points: [at(10, 12), at(28, 12)],
+    });
+
+    const plan = documents.planView(ctx, {
+      level,
+      name: "Level 1 - Mechanical Plan",
+      scale: 48,
+      cutHeight: ft(11),
+      discipline: "mechanical",
+    });
+
+    // Assign plan reference note keys and place keynote callout tags
+    documents.keynoteTag(ctx, { view: plan, element: rtu.id, key: "M1", at: at(6, 18) });
+    documents.keynoteTag(ctx, { view: plan, element: sd1.id, key: "M2", at: at(16, 18) });
+    documents.keynote(ctx, [sd2.id], "M2");
+
+    const sheet = documents.sheet(ctx, {
+      number: "M-101",
+      name: "Mechanical Plan & Styled Tables",
+      discipline: "mechanical",
+    });
+    documents.place(ctx, sheet, plan, { x: mm(230), y: mm(190) });
+
+    // 1. Styled Plan Reference Notes with hex badges, column headers, light header tint, and zebra striping
+    documents.keynoteList(
+      ctx,
+      sheet,
+      { x: mm(45), y: mm(360) },
+      {
+        title: "PLAN REFERENCE NOTES (KEYNOTES)",
+        keyBadge: "hex",
+        showGroups: true,
+        showColumnHeaders: true,
+        graphics: {
+          border: "box",
+          rowDivider: "hairline",
+          columnDivider: "hairline",
+          headerFill: "light",
+          zebraStripe: true,
+          titleAlign: "left",
+          maxWidthMm: 165,
+        },
+        keynotes: [
+          {
+            key: "M1",
+            text: "Mount packaged unit on 14 in. insulated roof curb; coordinate structural framing and condensate trap.",
+            group: "Equipment",
+          },
+          {
+            key: "M2",
+            text: "Provide manual balancing damper at branch takeoff; balance supply diffuser to scheduled CFM.",
+            group: "Air Distribution",
+          },
+        ],
+      },
+    );
+
+    // 2. Styled Equipment Schedule using the same shared SheetTableGraphics contract
+    const equipmentSchedule = documents.schedule(ctx, {
+      name: "Mechanical Equipment Schedule",
+      category: "mechanical_equipment",
+      columns: ["mark", "type_name", "level"],
+      graphics: {
+        border: "box",
+        headerFill: "light",
+        zebraStripe: true,
+        titleAlign: "left",
+      },
+    });
+    documents.place(ctx, sheet, equipmentSchedule, { x: mm(560), y: mm(150) });
+
+    // 3. Styled Live Model Legend using the same shared SheetTableGraphics contract
+    documents.placeLegend(
+      ctx,
+      sheet,
+      { x: mm(420), y: mm(360) },
+      {
+        discipline: "mechanical",
+        title: "MECHANICAL LEGEND",
+        graphics: {
+          border: "box",
+          rowDivider: "hairline",
+          headerFill: "light",
+        },
+      },
+    );
+
+    ctx.label("M-101 with styled hex-badge keynotes, zebra-striped equipment schedule, and live legend");
+  },
+});
+```
+
+## Wall-to-roof junctions
+
+Demonstrates detecting an uncovered roof span on an explicitly roof-bound wall with checks.clashReport({ types: ["junctions"] }), then repairing and verifying 0 findings.
+
+Run it: `npm run example -- wall-junctions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-junctions.ts`](../../packages/bim-script/examples/wall-junctions.ts).
+
+```ts
+/**
+ * Demonstrates explicit wall-to-roof junction checks:
+ * 1. Builds a 20 ft wall explicitly bound to a roof that stops 8 ft short in plan.
+ * 2. Runs `checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" })`
+ *    and reports the uncovered 8'-0" span.
+ * 3. Extends the roof footprint to cover the full wall and re-checks to confirm 0 findings.
+ *
+ * Run locally with `npm run example -- wall-junctions`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const ftMm = (n: number) => n * 304.8;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "architecture.roof"] },
+  parameters: {},
+  run(ctx) {
+    const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    const l2 =
+      ctx.model.levels().find((l) => l.name === "Level 2")?.id ??
+      building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(12) });
+
+    // 1. Place a roof that stops 8 ft short of the wall's west end, and bind the wall's top to it.
+    const roofId = "roof-1";
+    const wallId = "wall-1";
+    ctx.edit({
+      type: "create_element",
+      kind: "architecture.roof",
+      elementId: roofId,
+      levelId: l2,
+      placement: {
+        kind: "area",
+        outline: [
+          { x: ftMm(8), y: ftMm(-2) },
+          { x: ftMm(22), y: ftMm(-2) },
+          { x: ftMm(22), y: ftMm(4) },
+          { x: ftMm(8), y: ftMm(4) },
+        ],
+      },
+      size: { thicknessMm: 254 },
+      values: { "architecture.roof_form": "flat" },
+    });
+    ctx.edit({
+      type: "create_element",
+      kind: "wall",
+      elementId: wallId,
+      levelId: l1,
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: ftMm(20), y: 0 } },
+      size: { thicknessMm: 203.2 },
+      topSurface: { to: "roof", elementId: roofId },
+    });
+
+    // 2. Check bound wall-to-roof junctions: reports the 8'-0" uncovered span.
+    const before = checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" });
+    ctx.report("Before roof extension", before);
+
+    // 3. Place a full-coverage roof, rebind the wall top to it, remove the short roof, and re-check (0 findings).
+    const fullRoofId = "roof-full";
+    ctx.edit({
+      type: "create_element",
+      kind: "architecture.roof",
+      elementId: fullRoofId,
+      levelId: l2,
+      placement: {
+        kind: "area",
+        outline: [
+          { x: ftMm(-2), y: ftMm(-2) },
+          { x: ftMm(22), y: ftMm(-2) },
+          { x: ftMm(22), y: ftMm(4) },
+          { x: ftMm(-2), y: ftMm(4) },
+        ],
+      },
+      size: { thicknessMm: 254 },
+      values: { "architecture.roof_form": "flat" },
+    });
+    ctx.edit({
+      type: "set_element_placement",
+      elementId: wallId,
+      placement: {
+        kind: "line",
+        levelId: l1,
+        start: { x: 0, y: 0 },
+        end: { x: ftMm(20), y: 0 },
+        startOffsetMm: 0,
+        endOffsetMm: 0,
+        lateral: "center",
+        vertical: "bottom",
+        topSurface: { to: "roof", elementId: fullRoofId },
+      },
+    });
+    ctx.edit({ type: "delete_elements", ids: [roofId], policy: "disconnect" });
+
+    const after = checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" });
+    ctx.report("After roof extension", after);
+    ctx.label("Wall-to-roof junction check and repair");
   },
 });
 ```
