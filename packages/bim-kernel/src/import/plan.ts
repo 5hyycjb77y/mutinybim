@@ -463,6 +463,10 @@ function mappedValues(registry: Registry, classId: string, p: ImportProduct, not
       const si = p.lengths?.[f.ifc.pset]?.[f.ifc.property];
       const unit = f.storedUnit ?? f.unit;
       if (si !== undefined && unit) out[f.key] = Number(fromSI(si, unit).toPrecision(12));
+    } else if (f.valueType === "quantity" && f.kind === "dimensionless") {
+      const ratio = p.ratios?.[f.ifc.pset]?.[f.ifc.property];
+      const unit = f.storedUnit ?? f.unit;
+      if (ratio !== undefined && unit) out[f.key] = Number(fromSI(ratio, unit).toPrecision(12));
     } else if (f.valueType === "text" && typeof v === "string") out[f.key] = v.slice(0, 400);
     else if (f.valueType === "boolean" && typeof v === "boolean") out[f.key] = v;
     // A choice as the file spells it, when it is one of the field's choices but for letter case.

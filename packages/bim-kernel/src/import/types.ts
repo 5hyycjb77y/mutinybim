@@ -193,6 +193,8 @@ export interface ImportProduct {
   readonly enumAttributes?: Readonly<Record<string, { readonly value: string; readonly userDefined?: string }>>;
   /** Length properties whose units the reader settled, by set and property name. */
   readonly lengths?: Readonly<Record<string, Readonly<Record<string, Quantity<"length">>>>>;
+  /** Unitless ratios the reader could establish, by set and property name. */
+  readonly ratios?: Readonly<Record<string, Readonly<Record<string, Quantity<"dimensionless">>>>>;
   /**
    * The values on its type object that the file names a parameter for, kept apart from its own (`properties` merges
    * the two). Every product of one type carries the same. Absent or null: it has no type, or the type has no sets.

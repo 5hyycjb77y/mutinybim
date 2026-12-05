@@ -3,6 +3,7 @@ import { fromCanonical, fromSI, isUnitCode, toSI, unitAllowed, type Quantity, ty
 import { generalEntitiesOf } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
 import { fittingMakeOf } from "../fitting-params";
+import { GLAZING_PSET, LEGACY_GLAZING_PSET, SHGC_PROPERTY, glazingEntity, shgcFraction } from "../glazing-pset";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
 import { UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
 import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
@@ -421,9 +422,12 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     joined.set(b, [...(joined.get(b) ?? []), a]);
   }
 
-  const properties =(id: number, type: ReadEntity | undefined): Record<string, Record<string, ParamValue>> => {
+  type PropertyRatios = Record<string, Record<string, Quantity<"dimensionless">>>;
+  const properties = (id: number, type: ReadEntity | undefined, ratios?: PropertyRatios): Record<string, Record<string, ParamValue>> => {
     const out: Record<string, Record<string, ParamValue>> = {};
     const read = (psetIds: readonly number[]) => {
+      let standardShgc: number | null | undefined;
+      let legacyShgc: number | null | undefined;
       for (const p of psetIds) {
         const set = file.entities.get(p);
         if (set?.type !== "IFCPROPERTYSET") continue;
@@ -434,8 +438,31 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           const prop = file.entities.get(propId);
           if (prop?.type !== "IFCPROPERTYSINGLEVALUE") continue;
           const key = str(prop.args[0]);
-          const v = value(prop.args[2]);
+          const nominal = prop.args[2];
+          const v = value(nominal);
+          if (ratios && key === SHGC_PROPERTY && (name === GLAZING_PSET || name === LEGACY_GLAZING_PSET)) {
+            if (v === null) continue;
+            const unitless = !prop.args[3] || prop.args[3].kind === "null";
+            if (name === GLAZING_PSET) {
+              standardShgc = unitless && nominal?.kind === "typed" && isRatioMeasure(nominal.type) ? shgcFraction(v) : null;
+            } else {
+              legacyShgc = unitless ? shgcFraction(v) : null;
+            }
+            continue;
+          }
           if (key && v !== null) into[key] = v;
+        }
+      }
+      const shgc = standardShgc === undefined ? legacyShgc : standardShgc;
+      if (shgc !== undefined) {
+        // Both external homes map to the existing native registry field.
+        const glazing = out[LEGACY_GLAZING_PSET] ??= {};
+        if (shgc === null) {
+          delete glazing[SHGC_PROPERTY];
+          if (ratios) delete ratios[LEGACY_GLAZING_PSET];
+        } else {
+          glazing[SHGC_PROPERTY] = shgc;
+          if (ratios) ratios[LEGACY_GLAZING_PSET] = { [SHGC_PROPERTY]: fromCanonical("dimensionless", shgc) };
         }
       }
     };
@@ -836,9 +863,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const openings = openingsIn.get(e.id) ?? 0;
     const typeSets = type ? typeValues(type) : null;
     const ownSets = valueSets(psetsOf.get(e.id) ?? []);
-    const sets = properties(e.id, type);
-    const enumAttributes = entity === "IfcDoor" || entity === "IfcWindow" ? openingEnum(entity, e, type, legacyOpenings) : undefined;
-    const section = entity === "IfcBeam" || general.includes("IfcBeam")
+    const ratios: PropertyRatios | undefined = glazingEntity(entity) ? {} : undefined;
+    const sets = properties(e.id, type, ratios);
+    const enumAttributes = entity === "IfcDoor" || entity === "IfcWindow" ? openingEnum(entity, e, type, legacyOpenings) : undefined;    const section = entity === "IfcBeam" || general.includes("IfcBeam")
       ? sets[ELEMENT_SET]?.SectionName ?? sets.MutinyBIM_Structural?.Section
       : undefined;
     const sectionName = typeof section === "string" && section.trim() ? section.trim() : undefined;
@@ -880,7 +907,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(statedClassId ? { statedClassId } : {}),
       properties: sets,
       ...(enumAttributes ? { enumAttributes } : {}),
-      ...(lengths ? { lengths } : {}),
+      ...(ratios && Object.keys(ratios).length > 0 ? { ratios } : {}),      ...(lengths ? { lengths } : {}),
       ...(typeSets ? { typeValues: typeSets } : {}),
       ...(ownSets ? { ownValues: ownSets } : {}),
       ...(fittingMake ? { fittingMake } : {}),
