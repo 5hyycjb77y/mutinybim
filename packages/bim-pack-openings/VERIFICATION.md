@@ -736,6 +736,29 @@ is held (`not_assignable`, status HOLD, and the lint error on a door that select
 SPECIFIC ones aren't. The test failed on the batch 18 code (3 of 5: no hold, no lint finding, version 1) and passes
 now. No weathering set in the library is suspended, so no current result changes.
 
+### Batch 20: add-on reads and `addOnPack` (`__tests__/batch-20-reads.test.ts`, ran)
+
+For #447's opt-in list, whose script runner loads a listed package through its `addOnPack` export. The five script
+entry points are contributed as add-on reads (`PACK_READ_POINT`), each a thin wrapper over `openings`, with inputs
+checked by zod and refusals in words. No host file changes.
+
+**Checks (ran).** Each read runs as `ctx.read` runs it: found in the model's pack set and given the model.
+- `addOnPack` is `OPENINGS_PACK`, and the pack contributes exactly the five reads; a pack set without the add-on has
+  none of them.
+- Each read returns what its entry point returns (the Showcase model, made-up doors), and each has a refusal case: a
+  misspelt or wrongly typed field, a missing or blank id, a part string or code that isn't text, a bad `tables` or
+  `origin`.
+- `check_door`: `check` null with `why` for a wall and for a door with no library field. An id the model lacks is
+  refused with both causes, the script's reads (`reads.kinds`, `reads.ids`) or no such element, never just "doesn't
+  exist" (the slice trap). `showcase_commands` does the same for a level.
+- `showcase_commands` keeps batch 18's rule: on the Showcase model it adds no table; on a model with records but no
+  tables it adds both once; when it can see no catalog record at all, it refuses, naming `reads.kinds` and
+  `tables: "add"`; "add" and "never" don't read records.
+- A read's result is the caller's own copy.
+
+The test failed before the reads existed (17 of 18; the control, a pack set without the add-on, passed) and passes
+now. A sealed-runner run through the #447 branch is that branch's proof, not this package's.
+
 ### Lint cost per edit (`__tests__/lint-budget.test.ts`, ran)
 
 This is the per-edit API (`lintEdit`) on one warm engine: 3 untimed warm-ups, then 21 timed real edits. The edits

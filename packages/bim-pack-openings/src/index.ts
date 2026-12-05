@@ -1,6 +1,10 @@
 /** `bim-pack-openings`: an unofficial, opt-in MutinyBIM add-on for door hardware, built on the add-on contract. */
 export * from "./ids";
 export { OPENINGS_PACK, OPENINGS_CONTRIBUTIONS } from "./pack";
+import { OPENINGS_PACK } from "./pack";
+/** The add-on, under the name a host's opt-in list loads it by (`MUTINYBIM_OPT_IN_ADDONS`, #447). */
+export const addOnPack = OPENINGS_PACK;
+export { OPENINGS_READS, OPENINGS_READ_IDS, type OpeningsReadId } from "./reads";
 export { RATING_TABLE_ROWS, RATING_TABLE_ROW, RATING_TABLE_SCHEMA, minDoorRating, type RatingTableEntry, type TableLookup } from "./rating-table";
 export { RATING_RULES } from "./rules/rating";
 export { CLOSING_RULES } from "./rules/closing";

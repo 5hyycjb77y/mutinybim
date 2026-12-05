@@ -86,7 +86,41 @@ The add-on stays a private, opt-in workspace package: no host installs it by def
 | `openings.showcaseCommands(options)` | the Showcase sheet's commands (step 2) |
 
 Each entry has a summary, a signature and a worked example; a test runs every example. All are read only.
-No host does steps 1 to 3 yet: they need changes in the host packages, which this package doesn't make.
+
+### Add-on reads and `addOnPack` (batch 20, #447)
+
+The package exports its pack as `addOnPack`, the name a host's opt-in list (`MUTINYBIM_OPT_IN_ADDONS`) loads an add-on
+package by. The pack contributes the entry points above as add-on reads (`PACK_READ_POINT`), so a sealed script calls
+them with `ctx.read(id, input)` on a model that pins the add-on. Carrying the add-on doesn't switch it on: on a model
+that doesn't pin it, `ctx.reads()` doesn't list them. Each read wraps the matching entry point and returns the same
+detached values.
+
+| Read | Input | Returns |
+| --- | --- | --- |
+| `openings.check` | the selection: `doorType`, `frameType`, `hardwareSet`, `securityType`, `weatheringSet`, `finishSet`, `fireRating` (text) and `fire`, `egress`, `accessible`, `electrified`, `securityDevices`, `weathering` (yes/no text or true/false) | the check |
+| `openings.check_door` | `{ elementId }` | `{ elementId, check }`; `check` is null, with `why`, for an element that isn't a door or a door that fills no library field |
+| `openings.read_part` | `{ text }` | the part reading |
+| `openings.records` | `{ code }` | `[{ table, record }]` |
+| `openings.showcase_commands` | `{ levelId, idPrefix?, origin?, tables? }` | `{ commands }`, for `ctx.editSteps` or `ctx.edit` |
+
+```ts
+// reads: { kinds: ["opening"] }
+const door = ctx.read("openings.check_door", { elementId: "op-door-3" });
+ctx.report("op-door-3", door);
+```
+
+- A bad input (a misspelt field, a value of the wrong type, a blank id) is refused in words, which fails the run with
+  them.
+- A read sees only what the script's reads bring. An element outside them is absent from the model the read gets, and
+  a read can't tell that from an element that doesn't exist, so `check_door` refuses an absent id naming both: add
+  "opening" to `reads.kinds` (or the id to `reads.ids`), or there's no such element. `showcase_commands` does the same
+  for a level (`reads.levels`).
+- `showcase_commands` keeps the once-per-model rule for the example tables, which reads the model's catalog records.
+  When it can see none (the script's reads leave out "service_catalog", or the model has none), it refuses rather
+  than guess. `tables: "add"` says the model has no rating or exit table, and adds both; `tables: "never"` adds none.
+
+No host does steps 1 to 3 yet. The host side is #447: a host that lists this package in its opt-in list carries
+`addOnPack`; the editor and model server lists are still host changes, which this package doesn't make.
 
 ## Basis and review
 
