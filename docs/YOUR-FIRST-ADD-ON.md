@@ -90,9 +90,28 @@ correct, that a host installed the pack, or that its rendered result is useful.
 ## 5. Load it in the local demo
 
 Code packs run as application code. The demo does not discover arbitrary
-packages from disk. For this local exercise, explicitly make the pack
-available on **both** sides. These are temporary checkout edits, not changes
-to ship in a production host.
+packages from disk. A host loads only the add-on packages named in its
+opt-in list, `MUTINYBIM_OPT_IN_ADDONS` (package names, separated by commas).
+Each listed package exports its pack as `addOnPack`; the tutorial does:
+
+```ts
+export const addOnPack = PLANTER_PACK;
+```
+
+So far only the script runner reads the list, when it is built: the first
+time a local host (`npm run mcp`, `npm run web`) runs a script, or when a
+sealed image is built. Set it in that host's environment:
+
+```sh
+MUTINYBIM_OPT_IN_ADDONS=@permitzip/bim-pack-tutorial npm run mcp
+```
+
+Scripts there can then use the pack on a model that pins it. Carrying a
+pack doesn't switch it on: a model that doesn't pin it doesn't get it.
+
+The editor and the demo server don't read the list yet. For this local
+exercise, explicitly make the pack available on **both** of them. These are
+temporary checkout edits, not changes to ship in a production host.
 
 In `packages/bim-editor/src/contracts/building-model/installed-packs.ts`,
 add this import:
@@ -148,8 +167,8 @@ Lavender and a soil volume equivalent to 0.12 m3 in the model's display units.
 Create a project tag style from **Planter mark and type**, then tag P1. It
 should print two lines: `P1` and `600 mm square`.
 
-If the class, template or type is missing, check both host lists, the model's
-pack pin and the restart before changing the pack. A type can be stored in a
+If the class, template or type is missing, check both host lists, the
+opt-in list, the model's pack pin and the restart before changing the pack. A type can be stored in a
 model while its pack's class or fields are unavailable.
 
 Stop the demo and revert the two local host edits after the exercise. Keep

@@ -6,15 +6,30 @@
  * (`ModelSlice.addOns`, the model's set as the host resolved it) and the
  * kernel decides each edit as the model server will.
  *
- * Same list as the hosts: the first-party trades (`@permitzip/bim-first-party`)
- * plus the add-ons a model may switch on (`INSTALLED_PACKS` in
- * `services/bim-authority/src/packs.ts` and `lib/building-model/installed-packs.ts`).
+ * It carries the first-party trades (`@permitzip/bim-first-party`) plus the
+ * opt-in add-ons the build lists (`opt-in.ts`, #447).
  */
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { PackSet, firstPartyPackName, installFirstPartyPacks, isFirstPartyPackId, type Pack } from "@permitzip/bim-kernel/packs";
 import type { ScriptAddOn } from "@permitzip/bim-script";
+import { OPT_IN_PACKS } from "./opt-in-packs";
 
-export const RUNNER_ADDONS: readonly Pack[] = [...FIRST_PARTY_ADDONS];
+/** The first-party add-ons plus the build's opt-in ones; throws when an opt-in entry isn't an add-on, is first-party, or repeats an id. */
+export function carriedAddOns(firstParty: readonly Pack[], optIn: readonly Pack[]): readonly Pack[] {
+  const problems: string[] = [];
+  const ids = new Set(firstParty.map((p) => p.manifest.id));
+  optIn.forEach((pack, i) => {
+    const id = (pack as Pack | undefined)?.manifest?.id;
+    if (typeof id !== "string") problems.push(`entry ${i + 1} isn't an add-on (its package needs an addOnPack export)`);
+    else if (pack.manifest.firstParty === true) problems.push(`${id} is first-party, and the runner already carries it`);
+    else if (ids.has(id)) problems.push(`${id} is listed twice`);
+    else ids.add(id);
+  });
+  if (problems.length > 0) throw new Error(`The script machine's opt-in add-on list is wrong: ${problems.join("; ")}.`);
+  return [...firstParty, ...optIn];
+}
+
+export const RUNNER_ADDONS: readonly Pack[] = carriedAddOns(FIRST_PARTY_ADDONS, OPT_IN_PACKS);
 
 function words(addOn: ScriptAddOn): string {
   const name = isFirstPartyPackId(addOn.id) ? firstPartyPackName(addOn.id) : null;
