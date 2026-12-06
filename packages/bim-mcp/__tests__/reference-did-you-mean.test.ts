@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { PackSet, bindModelPacks, unbindModelPacks } from "@permitzip/bim-kernel/packs";
+import { PACK_READ_POINT, PackSet, bindModelPacks, contribute, definePack, unbindModelPacks } from "@permitzip/bim-kernel/packs";
 import { addOnPack } from "../../bim-script-runner/__tests__/fixtures/opt-in-showcase";
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
@@ -59,6 +59,23 @@ describe("reference-did-you-mean", () => {
       expect(standard.addon_reads).toBeUndefined();
       expect(await reference({ model_id: "plain" })).toEqual(standard);
       expect(await reference({ model_id: "plain", topic: read.name })).toMatchObject({ found: false });
+    } finally {
+      unbindModelPacks("demo");
+    }
+  });
+
+  // A pack read's id isn't namespaced (PACK_READ_POINT), so an add-on can name a read like a kit topic.
+  it("a kit topic keeps its name when an add-on read shares it, and names the read too", async () => {
+    const clash = definePack({ id: "clash", name: "Name clash", version: "0.1.0", kernel: "^1.14.0" }, [
+      contribute(PACK_READ_POINT, [{ id: "units.mm", label: "Not the kit's millimetres", run: () => 1 }]),
+    ]);
+    bindModelPacks("demo", PackSet.create([clash]));
+    try {
+      const kit = await reference({ topic: "units.mm" });
+      expect(kit).toMatchObject({ kind: "function", name: "units.mm" });
+      const scoped = await reference({ model_id: "demo", topic: "units.mm" });
+      expect(scoped).toMatchObject({ ...kit, addon_read: { kind: "read", name: "units.mm", addOn: "clash", signature: 'ctx.read("units.mm", input)' } });
+      expect(scoped.note).toBe('The clash add-on also has a read named "units.mm". This topic is the kit\'s units.mm; call the read with ctx.read("units.mm", input).');
     } finally {
       unbindModelPacks("demo");
     }
