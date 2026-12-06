@@ -98,9 +98,9 @@ Each listed package exports its pack as `addOnPack`; the tutorial does:
 export const addOnPack = PLANTER_PACK;
 ```
 
-Two hosts read the list, with the same reader and the same checks: the
-script runner when it is built, and the model server
-(`services/bim-authority`) when it starts. Each loads every listed package
+The script runner reads the list at build time. The local MCP tool server
+and the model server (`services/bim-authority`) read it at startup.
+All three use the same reader and checks. Each loads every listed package
 once to check its `addOnPack`, and a bad list (a package that won't load,
 no `addOnPack`, a first-party id, an id listed twice) stops the build or
 the start with the reason. Where the runner is built decides where you set
@@ -126,8 +126,37 @@ the list:
   runner's two files.
 
 Scripts there can then use the pack on a model that pins it. Carrying a
-pack doesn't switch it on: a model that doesn't pin it doesn't get it, and
-its code doesn't even load.
+pack makes it available to the host. Only a script whose model pins the
+pack loads its code in the runner child.
+
+**Find a read.** Call `bim_script_reference({ model_id: "showcase-demo" })`
+on the local tool server. For a hosted project, also pass its `project_id`.
+The index lists the model's opt-in reads under `addon_reads`, with each
+read's label, pack id, version and call signature. Use the same model id
+with `search` to find a read, or with `topic` set to its id to see how to
+call it. The tutorial pack currently contributes library data. A pack
+publishes a script read by contributing it to `PACK_READ_POINT`.
+
+**Offer a Showcase sheet.** Contribute an optional read named
+`<packId>.showcase_commands`. It receives the model and `{ levelId }`
+and returns `{ commands: [...] }` or `{ refused: "what to change" }`.
+The seed passes `L1`. Choose the placement and sheet number in the add-on.
+To seed a Showcase with the packages you selected, pass their exported
+pack objects to the existing seed function:
+
+```ts
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { addOnPack } from "@permitzip/bim-pack-tutorial";
+
+const model = createShowcaseDemoModel("showcase-demo", { optIn: [addOnPack] });
+```
+
+The seed pins each selected version, then applies each pack's own Showcase
+commands if it offers them. Calling the seed with just the model id builds
+the standard Showcase. To inspect the edits proposed for a pinned model,
+open the read's reference topic for a script that calls `ctx.read` and
+reports the command types in order. Set its level id and declare the model
+data the read needs before running it.
 
 **The model server.** Set the same list where it starts:
 
@@ -160,7 +189,7 @@ add this import:
 import { PLANTER_PACK } from '@permitzip/bim-pack-tutorial'
 ```
 
-Append it to the existing `INSTALLED_PACKS` array, keeping `CIVIL_PACK`.
+Append it to the existing `INSTALLED_PACKS` array.
 This makes it available in the browser's model settings. Availability alone
 does not switch it on in a model.
 

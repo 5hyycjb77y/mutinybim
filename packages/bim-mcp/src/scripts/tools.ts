@@ -4,6 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, surfaceBoundPlacement, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import {
   CLASH_DETAIL_LEVELS,
   CLASH_SCOPES,
@@ -31,6 +32,8 @@ import {
   partTypeItemsFromRun,
   readsWarnings,
   runFailureWords,
+  scriptAddOnReadTopic,
+  scriptAddOnReads,
   searchReference,
   sliceAsModel,
   sliceModel,
@@ -800,6 +803,8 @@ const SENDING_WORDS = ["script id", "script_id", "replace", "replacement", "patc
 /** One function, recipe or tool topic by its exact name (any case), whole; null when there is none. */
 function referenceTopic(name: string) {
   const key = name.trim().toLowerCase();
+  const read = scriptAddOnReadTopic(key);
+  if (read) return read;
   if (key === SENDING_SCRIPTS.name.toLowerCase()) return SENDING_SCRIPTS;
   const endTypes = connectorEndTypesRecipe();
   const recipe = [...KIT_RECIPES, endTypes].find((r) => r.name.toLowerCase() === key || r.task.toLowerCase() === key);
@@ -828,8 +833,78 @@ function searchHits(query: string) {
   return [...sending, ...found];
 }
 
+/** Detailed answers run synchronously inside the model's pack scope. */
+function referenceDetail(args: { example?: string | undefined; command?: string | undefined; topic?: string | undefined; search?: string | undefined }): ToolResult | null {
+  if (args.example) {
+    const x = kitExample(args.example);
+    if (!x) {
+      const examples = KIT_EXAMPLES.map((e) => e.name);
+      return json({
+        found: false,
+        example: args.example,
+        message: `No example "${args.example}". Examples: ${examples.join(", ")}.`,
+        examples,
+      });
+    }
+    return json({ example: x.name, title: x.title, builds: x.builds, run: "Send source as script.source to bim_run_script with the reads it declares; check, then apply.", source: x.source });
+  }
+  if (args.command) {
+    const found = commandFields(commandNamed(args.command) ?? args.command);
+    if (!found) {
+      const query = args.command.replace(/_/g, " ");
+      const nearCommands = [...nearCommandNames(args.command, 6)];
+      const nearTopics = searchReference(query, 6)
+        .filter((h) => h.kind === "function" || h.kind === "recipe")
+        .slice(0, 4)
+        .map((h) => h.name);
+      const hints = [
+        nearCommands.length ? `Did you mean ${nearCommands.join(", ")}?` : "",
+        nearTopics.length ? `Related kit functions/recipes: ${nearTopics.join(", ")}.` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return json({
+        found: false,
+        command: args.command,
+        message: `ctx.edit has no command "${args.command}".${hints ? ` ${hints}` : ""} Search with bim_script_reference({ search }).`,
+        ...(nearCommands.length ? { did_you_mean: nearCommands, near_commands: nearCommands } : {}),
+        ...(nearTopics.length ? { near_topics: nearTopics } : {}),
+      });
+    }
+    return json(commandAnswer(found));
+  }
+  if (args.topic) {
+    const found = referenceTopic(args.topic);
+    // A command's own name sent as a topic (`lock_elements`) is that command: answer it, not its near spellings.
+    const asCommand = found ? null : commandFields(commandNamed(args.topic) ?? "");
+    if (asCommand) {
+      return json({ topic: args.topic, message: `"${args.topic}" is a ctx.edit command, not a kit function. Its fields follow.`, ...commandAnswer(asCommand) });
+    }
+    if (!found) {
+      const near = searchReference(args.topic, 5).map((h) => h.name);
+      const meant = nearTopicNames(args.topic, 5);
+      // A snake_case guess (`rotate_part`) is a command name sent as a topic: name the commands it meant first.
+      const commands = args.topic.includes("_") ? nearCommandNames(args.topic, 3) : [];
+      const didYouMean = [...new Set([...commands, ...meant])].slice(0, 6);
+      return json({
+        found: false,
+        topic: args.topic,
+        message: `No function or recipe named "${args.topic}".${didYouMean.length ? ` Did you mean ${didYouMean.join(", ")}?` : ""}${near.length ? ` Near: ${near.join(", ")}.` : ""} Search with bim_script_reference({ search }).`,
+        ...(didYouMean.length ? { did_you_mean: didYouMean } : {}),
+        ...(near.length ? { near } : {}),
+      });
+    }
+    return json(found);
+  }
+  if (args.search) {
+    const hits = searchHits(args.search);
+    return json({ search: args.search, hits, ...(hits.length === 0 ? { message: "Nothing on that topic. Try a shorter word (wall, run, part, sheet) or ask for the index (no arguments)." } : {}) });
+  }
+  return null;
+}
+
 /** The index an agent reads once per thread: short, with where each longer answer is. `keepsScripts`: this host names scripts by id. */
-const referenceIndex = (keepsScripts: boolean) => ({
+const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
   start_here: 'Read this once. Start from bim_script_reference({ example: "<name>" }).',
   examples: KIT_EXAMPLES.map((x) => ({ name: x.name, title: x.title })),
   workflow: "Find a recipe → write → bim_check_output → bim_run_script (preview only) → show the preview → send apply_with unchanged for approval.",
@@ -840,6 +915,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
   prefer: "Use one script per layout: one preview, one approval, one Undo.",
   module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
   kit: kitByNamespace(),
+  ...(reads.length ? { addon_reads: reads } : {}),
   /** The jobs an engineer names, each with a worked example: read one with topic (topic: "Schedules") for its steps and script. */
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
@@ -896,6 +972,8 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
       description:
         'Start here before writing a MutinyBIM script; read the index once per thread. No arguments: whether scripts can run here, the example scripts, the workflow, the kit\'s functions by name. search: a topic ("rooftop unit", "drain slope", "sheet per level"). topic: one function or recipe by name, whole. example: one whole example script ("rooftop-unit", "small-office", "plumbing-riser", "electrical-room"). command: one ctx.edit command\'s fields. library: list or read saved scripts.',
       inputSchema: {
+        project_id: target.project_id.optional(),
+        model_id: target.model_id.optional().describe("List this model's pinned add-on reads in the index, search and topics."),
         example: z.string().min(1).max(80).optional(),
         search: z.string().min(1).max(200).optional(),
         topic: z.string().min(1).max(120).optional(),
@@ -907,74 +985,14 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
     },
     async (args, extra) => {
       try {
-        if (args.example) {
-          const x = kitExample(args.example);
-          if (!x) {
-            const examples = KIT_EXAMPLES.map((e) => e.name);
-            return json({
-              found: false,
-              example: args.example,
-              message: `No example "${args.example}". Examples: ${examples.join(", ")}.`,
-              examples,
-            });
-          }
-          return json({ example: x.name, title: x.title, builds: x.builds, run: "Send source as script.source to bim_run_script with the reads it declares; check, then apply.", source: x.source });
-        }
-        if (args.command) {
-          const found = commandFields(commandNamed(args.command) ?? args.command);
-          if (!found) {
-            const query = args.command.replace(/_/g, " ");
-            const nearCommands = [...nearCommandNames(args.command, 6)];
-            const nearTopics = searchReference(query, 6)
-              .filter((h) => h.kind === "function" || h.kind === "recipe")
-              .slice(0, 4)
-              .map((h) => h.name);
-            const hints = [
-              nearCommands.length ? `Did you mean ${nearCommands.join(", ")}?` : "",
-              nearTopics.length ? `Related kit functions/recipes: ${nearTopics.join(", ")}.` : "",
-            ]
-              .filter(Boolean)
-              .join(" ");
-            return json({
-              found: false,
-              command: args.command,
-              message: `ctx.edit has no command "${args.command}".${hints ? ` ${hints}` : ""} Search with bim_script_reference({ search }).`,
-              ...(nearCommands.length ? { did_you_mean: nearCommands, near_commands: nearCommands } : {}),
-              ...(nearTopics.length ? { near_topics: nearTopics } : {}),
-            });
-          }
-          return json(commandAnswer(found));
-        }
-        if (args.topic) {
-          const found = referenceTopic(args.topic);
-          // A command's own name sent as a topic (`lock_elements`) is that command: answer it, not its near spellings.
-          const asCommand = found ? null : commandFields(commandNamed(args.topic) ?? "");
-          if (asCommand) {
-            return json({ topic: args.topic, message: `"${args.topic}" is a ctx.edit command, not a kit function. Its fields follow.`, ...commandAnswer(asCommand) });
-          }
-          if (!found) {
-            const near = searchReference(args.topic, 5).map((h) => h.name);
-            const meant = nearTopicNames(args.topic, 5);
-            // A snake_case guess (`rotate_part`) is a command name sent as a topic: name the commands it meant first.
-            const commands = args.topic.includes("_") ? nearCommandNames(args.topic, 3) : [];
-            const didYouMean = [...new Set([...commands, ...meant])].slice(0, 6);
-            return json({
-              found: false,
-              topic: args.topic,
-              message: `No function or recipe named "${args.topic}".${didYouMean.length ? ` Did you mean ${didYouMean.join(", ")}?` : ""}${near.length ? ` Near: ${near.join(", ")}.` : ""} Search with bim_script_reference({ search }).`,
-              ...(didYouMean.length ? { did_you_mean: didYouMean } : {}),
-              ...(near.length ? { near } : {}),
-            });
-          }
-          return json(found);
-        }
-        if (args.search) {
-          const hits = searchHits(args.search);
-          return json({ search: args.search, hits, ...(hits.length === 0 ? { message: "Nothing on that topic. Try a shorter word (wall, run, part, sheet) or ask for the index (no arguments)." } : {}) });
-        }
-        if (args.library) return await libraryAnswer(helpers, extra, args.library, args.key, args.version);
-        const blocked = await machineWords(helpers, extra);
-        return json({ script_machine: blocked ? { ready: false, message: blocked } : { ready: true }, ...referenceIndex(helpers.previews !== undefined) });
+        const detail = args.example || args.command || args.topic || args.search;
+        if (!detail && args.library) return await libraryAnswer(helpers, extra, args.library, args.key, args.version);
+        const blocked = detail ? null : await machineWords(helpers, extra);
+        const answer = () => referenceDetail(args) ?? json({ script_machine: blocked ? { ready: false, message: blocked } : { ready: true }, ...referenceIndex(helpers.previews !== undefined) });
+        if (!args.model_id) return answer();
+        const project = target.project_id.safeParse(args.project_id);
+        if (!project.success) return failure("To read a model's add-on reference, supply its project_id and model_id.");
+        return await helpers.withModel(extra, { project_id: project.data, model_id: args.model_id }, async (session) => withModelStatePacks(session.model(), answer));
       } catch (err) {
         console.error("[mcp:bim_script_reference] failed", err);
         return failure(`The script reference couldn't be read: ${err instanceof Error ? err.message : String(err)}`);
