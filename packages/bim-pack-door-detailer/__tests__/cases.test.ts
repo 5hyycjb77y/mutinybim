@@ -5,6 +5,10 @@
  * default; no case cfg turns it off), stopping at the first violation. Every expected verdict is the exact property
  * cases.json names, with a counterexample of TLC's length.
  *
+ * DLY-1's design.cfg and no-nuisance.cfg also ask TLC for a liveness property (EventuallyReleased under WF(Tick)).
+ * The explorer has no fairness, so it checks every safety check of those cfgs and leaves the liveness property out;
+ * cases.json records TLC's verdict for it, and graph.test.ts holds that record to the graph TLC checked it on.
+ *
  * Every opening's TLC receipt is required (STR-1's from the P8 round; MOR-1's, STA-1's and CLS-1's from the step 2 run:
  * TLC 2.19, Colab CPU, 4 Dec 2026; MAG-1's from the step 3 run, 6 Dec 2026), and its counterexamples and counts must be
  * the explorer's, state for state. An opening still waiting on its run (graph/PENDING-TLC.md) lists its receipt checks
@@ -55,30 +59,55 @@ const EXPECTED: Readonly<Record<ModelId, readonly (readonly [string, string, str
     ["sensor-fail-secure", "invariant", "SensorLossRelease"],
     ["unequal-timers", "pass", null],
   ],
+  "DLY-1": [
+    ["design", "pass", null],
+    ["no-nuisance", "pass", null],
+    ["timer-30-instead-15", "invariant", "ReleaseByDeadline"],
+    ["nuisance-dip-inverted", "invariant", "NuisanceBound"],
+    ["cancel-after-commit", "invariant", "Irrevocable"],
+    ["fire-bypassed", "invariant", "FireRelease"],
+    ["immediate-egress", "invariant", "FreeEgress"],
+    ["restart-retention", "invariant", "ManualResetRequired"],
+  ],
 };
+
+/** The cases that are qualifications (cases.json category), not wiring or setting faults: DLY-1's two. */
+const QUALIFICATIONS: Readonly<Partial<Record<ModelId, readonly string[]>>> = { "DLY-1": ["immediate-egress", "restart-retention"] };
 
 /** Pass cases other than design, and the constants each may change from design.cfg (MAG-1 names its timers apart). */
 const SUPPORTING: Readonly<Record<string, readonly string[]>> = {
   "unequal-timers": ["StrikeTime", "EntryWindow", "ExitUnlock"],
   "egress-with-ept-fault": ["AllowEPTBreak"],
   "MAG-1/unequal-timers": ["GrantTicks", "RexTicks", "PushTicks"],
+  "DLY-1/no-nuisance": ["NuisanceTicks"],
 };
 const supporting = (id: ModelId, short: string) => SUPPORTING[`${id}/${short}`] ?? SUPPORTING[short];
 
 const OPENINGS = MODEL_IDS.map((id) => ({ id, model: OPENING_MODELS[id], dir: openingDir(id), cases: loadCases(openingDir(id)) }));
 
 describe.each(OPENINGS)("$id cases, checked as TLC checks them", ({ id, model, dir, cases }) => {
+  const liveness: readonly string[] = model.livenessProperties ?? [];
+  /** The cfg's properties the explorer can check: all but the liveness ones, which are TLC's alone. */
+  const safety = (cfg: CaseRow["cfg"]) => cfg.properties.filter((p) => !liveness.includes(p));
   const checkLikeTlc = (cfg: CaseRow["cfg"]) =>
-    explore(model.spec(cfg.constants, { invariants: cfg.invariants, properties: cfg.properties }), { stopAtFirstViolation: true, checkDeadlock: true });
+    explore(model.spec(cfg.constants, { invariants: cfg.invariants, properties: safety(cfg) }), { stopAtFirstViolation: true, checkDeadlock: true });
   const design = cases.find((c) => c.short === "design")!.cfg;
 
   it("cases.json lists the expected verdicts", () => {
     expect(cases.map((c) => [c.short, c.expected.kind, c.expected.name ?? null])).toEqual(EXPECTED[id]);
   });
 
-  it("design.cfg's constants and checks are the ones the port and the rules use", () => {
+  it("design.cfg's constants and checks are the ones the port and the rules use; its liveness properties are the model's TLC-only list", () => {
     expect(design.constants).toEqual(model.design);
-    expect([design.invariants, design.properties]).toEqual([[...model.designInvariants], [...model.designProperties]]);
+    expect([design.invariants, safety(design)]).toEqual([[...model.designInvariants], [...model.designProperties]]);
+    expect(design.properties.filter((p) => liveness.includes(p))).toEqual([...liveness]);
+  });
+
+  it("the cases.json category is design, fault or qualification where it is given, and every qualification is listed", () => {
+    const rows = cases;
+    const given = rows.filter((c) => c.category !== undefined);
+    expect(given.every((c) => (c.category === "design") === (c.expected.kind === "pass") && ["design", "fault", "qualification"].includes(c.category!))).toBe(true);
+    expect(rows.filter((c) => c.category === "qualification").map((c) => c.short)).toEqual([...(QUALIFICATIONS[id] ?? [])]);
   });
 
   it.each(cases.filter((c) => c.expected.kind === "pass").map((c) => [c.short, c] as const))("%s passes: the whole graph explored, every check holds, no deadlock", (_, c) => {
@@ -97,10 +126,17 @@ describe.each(OPENINGS)("$id cases, checked as TLC checks them", ({ id, model, d
     expect(x.violations.map((v) => [v.kind, v.property, v.trace.length])).toEqual([[c.expected.kind, c.expected.name, c.expected.witnessStates]]);
   });
 
-  it("each fault breaks only its own switch; each supporting pass case changes only what it names, and checks a subset of design's", () => {
+  it("each fault breaks only its own switch or setting; a qualification changes nothing and checks what design doesn't; each supporting pass case changes only what it names, and checks a subset of design's", () => {
     const changed = (c: CaseRow) => Object.keys(design.constants).filter((k) => design.constants[k] !== c.cfg.constants[k]);
-    for (const c of cases.filter((k) => k.expected.kind !== "pass")) {
-      expect([c.short, changed(c).length, model.switches.includes(changed(c)[0]!)]).toEqual([c.short, 1, true]);
+    const qualifications = QUALIFICATIONS[id] ?? [];
+    for (const c of cases.filter((k) => k.expected.kind !== "pass" && !qualifications.includes(k.short))) {
+      // A switch, or (DLY-1) one of the controller's two settings: its nuisance or total delay.
+      const settings = id === "DLY-1" ? ["NuisanceTicks", "ReleaseTicks"] : [];
+      expect([c.short, changed(c).length, [...model.switches, ...settings].includes(changed(c)[0]!)]).toEqual([c.short, 1, true]);
+    }
+    for (const c of cases.filter((k) => qualifications.includes(k.short))) {
+      expect([c.short, changed(c), c.cfg.invariants.filter((n) => !design.invariants.includes(n))]).toEqual([c.short, [], [c.expected.name]]);
+      expect([c.short, (model.qualificationInvariants ?? []).includes(c.expected.name!)]).toEqual([c.short, true]);
     }
     for (const c of cases.filter((k) => k.expected.kind === "pass" && k.short !== "design")) {
       expect([c.short, changed(c)]).toEqual([c.short, supporting(id, c.short)]);

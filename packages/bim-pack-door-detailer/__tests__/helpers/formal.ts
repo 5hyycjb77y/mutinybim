@@ -15,6 +15,10 @@ export interface CaseRow {
   readonly config: string;
   readonly expected: { readonly kind: "pass" | "invariant" | "action"; readonly name?: string; readonly witnessStates?: number };
   readonly completeGraph: { readonly generated: number; readonly states: number; readonly edges: number };
+  /** DLY-1: design, fault or qualification (a check the category or an unestablished behaviour fails). */
+  readonly category?: "design" | "fault" | "qualification";
+  /** DLY-1: TLC's verdict on a liveness property the explorer can't check, bound to the graph TLC checked it on. */
+  readonly liveness?: { readonly property: string; readonly fairness: string; readonly verdict: "holds"; readonly checkedBy: string; readonly graphSha256: string };
   readonly description: string;
   readonly cfg: TlcConfig;
 }
@@ -49,6 +53,8 @@ export interface TlcReceipt {
     readonly distinct: number | null;
     readonly traceStates: number;
     readonly trace: readonly { readonly action: string | null; readonly state: Readonly<Record<string, boolean | number | string>> }[];
+    /** Written since step 4 for a case with a liveness record: TLC's temporal check over the whole state space. */
+    readonly liveness?: { readonly property: string; readonly temporalStates: number | null; readonly checked: boolean };
   }[];
   /**
    * One per case. `file` is null when the graph is over GRAPH_FILE_LIMIT_BYTES and pinned by `sha256` only. `bytes` and

@@ -8,8 +8,9 @@
  * - from the Openings set: the lock's fail state (`electrifiedLock`) and whether the egress side is held when locked
  *   (`egressSide`: for a mortise, a function that controls both levers; the mag lock of MAG-1 always holds both sides);
  * - from this record: the modelled opening, where the inside exit switch lands, the outside plate (STR-1 only), the
- *   power transfer (mortise openings), the fire relay's wiring (STA-1, MAG-1), the lockdown settings (CLS-1), the exit
- *   button's wiring and the exit sensor's relay mode (MAG-1), and the timers.
+ *   power transfer (mortise openings), the fire relay's wiring (STA-1, MAG-1, DLY-1), the lockdown settings (CLS-1), the
+ *   exit button's wiring and the exit sensor's relay mode (MAG-1), where the bar's initiating contact lands and the
+ *   delayed-egress controller's two delays (DLY-1), and the timers.
  *
  * A field the chosen opening doesn't read is refused by the rules (model_not_checked names it), never ignored.
  */
@@ -27,6 +28,9 @@ import { DETAILING_PREFIX, DETAILING_TYPE, OPENING_IDS } from "./ids";
  *   STA-1 models the exit-request input only.
  * - lock_power: in the lock's own power circuit, so the switch releases the lock directly. Right for MAG-1's PIR exit
  *   sensor; the other openings don't model it.
+ * DLY-1's inside switch is the bar's initiating contact, and it must land on the delayed-egress controller's
+ * initiating input: other_input. An exit-request input or lock power would free the door at once, past the delay,
+ * which DLY-1 doesn't model.
  */
 export const EXIT_SWITCH_INPUTS = ["exit_request_input", "other_input", "lock_power"] as const;
 /** What an outside push plate is wired to, if there is one (STR-1 only; the mortise openings have no plate). */
@@ -46,6 +50,12 @@ export const FIRE_RELAY_CUTS = ["lock_power", "controller_input", "main_supply_o
 export const PUSH_BUTTON_CUTS = ["lock_power", "controller_input"] as const;
 /** MAG-1: whether the PIR exit sensor's relay releases (`fail_safe`) or holds (`fail_secure`) when the sensor loses power. */
 export const SENSOR_RELAY_MODES = ["fail_safe", "fail_secure"] as const;
+/**
+ * DLY-1: what the bar's initiating contact reaches on the delayed-egress controller. `initiate_only` starts the delay;
+ * `initiate_and_reset` also reaches the reset or control input, so letting go of the bar after the nuisance delay
+ * cancels a committed countdown (the fault).
+ */
+export const INITIATING_CONTACTS = ["initiate_only", "initiate_and_reset"] as const;
 /** CLS-1: whether an ordinary card is granted while a lockdown is active. */
 export const CARD_DURING_LOCKDOWN = ["refused", "granted"] as const;
 /** CLS-1: whether a lockdown survives the controller's power coming back. */
@@ -60,6 +70,14 @@ export const MAG1_DEFAULT_TIMERS = { strikeTimeTicks: 2, sensorHoldTicks: 2, pus
 /** MAG-1's own timer bounds: up to 2 s of sensor hold and up to 30 s of button hold (the state count grows with each). */
 export const MAX_SENSOR_HOLD_TICKS = 4;
 export const MAX_PUSH_BUTTON_HOLD_TICKS = 60;
+/**
+ * DLY-1's controller settings when absent (its design.cfg): a 2 s nuisance delay inside a 15 s total. The schema takes
+ * any whole number of ticks in the ranges below; the rules check only the settings the model covers (a nuisance delay
+ * of 0, 2, 4 or 6 ticks, a total of 30 or 60) and refuse others as model_not_checked, with the reason.
+ */
+export const DLY1_DEFAULT_TIMERS = { nuisanceDelayTicks: 4, egressDelayTicks: 30 } as const;
+export const MAX_NUISANCE_DELAY_TICKS = 20;
+export const MAX_EGRESS_DELAY_TICKS = 120;
 /** What an absent optional field means: the opening's design.cfg. */
 export const DETAILING_DEFAULTS = {
   powerTransfer: "ept",
@@ -68,9 +86,10 @@ export const DETAILING_DEFAULTS = {
   lockdownAfterRestart: "kept",
   pushButtonCuts: "lock_power",
   sensorRelayMode: "fail_safe",
+  initiatingContact: "initiate_only",
 } as const;
 /** The optional timer fields. Like the fields above, one an opening doesn't read is refused, never ignored. */
-export const TIMER_FIELDS = ["strikeTimeTicks", "entryWindowTicks", "exitUnlockTicks", "sensorHoldTicks", "pushButtonHoldTicks"] as const;
+export const TIMER_FIELDS = ["strikeTimeTicks", "entryWindowTicks", "exitUnlockTicks", "sensorHoldTicks", "pushButtonHoldTicks", "nuisanceDelayTicks", "egressDelayTicks"] as const;
 
 const ticks = z.number().int().min(MIN_TICKS).max(MAX_TICKS);
 
@@ -85,7 +104,7 @@ export const DETAILING_SCHEMA = z
     outsidePlate: z.enum(OUTSIDE_PLATES),
     /** Mortise openings (MOR-1, STA-1, CLS-1). Absent: an EPT. */
     powerTransfer: z.enum(POWER_TRANSFERS).optional(),
-    /** STA-1 only. Absent: the relay cuts the lock's final feed. */
+    /** STA-1, MAG-1 and DLY-1. Absent: the relay cuts the lock's final feed. */
     fireRelayCuts: z.enum(FIRE_RELAY_CUTS).optional(),
     /** CLS-1 only. Absent: cards are refused during lockdown. */
     cardDuringLockdown: z.enum(CARD_DURING_LOCKDOWN).optional(),
@@ -95,6 +114,8 @@ export const DETAILING_SCHEMA = z
     pushButtonCuts: z.enum(PUSH_BUTTON_CUTS).optional(),
     /** MAG-1 only. Absent: the exit sensor's relay releases on loss of its power. */
     sensorRelayMode: z.enum(SENSOR_RELAY_MODES).optional(),
+    /** DLY-1 only. Absent: the bar's initiating contact only starts the delay. */
+    initiatingContact: z.enum(INITIATING_CONTACTS).optional(),
     /** Lock relay time on a card grant. Absent: 4 ticks (2 s); MAG-1: 2 ticks (1 s), and at most 4. */
     strikeTimeTicks: ticks.optional(),
     /** Entry permit window on a card grant (not MAG-1). Absent: 2 ticks (1 s). */
@@ -105,6 +126,10 @@ export const DETAILING_SCHEMA = z
     sensorHoldTicks: z.number().int().min(MIN_TICKS).max(MAX_SENSOR_HOLD_TICKS).optional(),
     /** MAG-1 only: how long the exit button keeps lock power off after a press. Absent: 60 ticks (30 s). */
     pushButtonHoldTicks: z.number().int().min(MIN_TICKS).max(MAX_PUSH_BUTTON_HOLD_TICKS).optional(),
+    /** DLY-1 only: the controller's nuisance delay, during which letting go cancels. Absent: 4 ticks (2 s). */
+    nuisanceDelayTicks: z.number().int().min(0).max(MAX_NUISANCE_DELAY_TICKS).optional(),
+    /** DLY-1 only: the controller's total delay, nuisance delay included. Absent: 30 ticks (15 s). */
+    egressDelayTicks: z.number().int().min(MIN_TICKS).max(MAX_EGRESS_DELAY_TICKS).optional(),
   })
   .strict();
 

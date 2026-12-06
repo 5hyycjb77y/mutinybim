@@ -3,7 +3,7 @@ import { PackSet } from "@permitzip/bim-pack";
 import { OPENINGS_PACK, PACK_VERSION as OPENINGS_VERSION } from "bim-pack-openings";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_RULE_IDS, DOOR_DETAILER_PACK, DOOR_DETAILER_RULES, explore, MAG1_DESIGN, MODEL_IDS, modelVerdict, OPENING_MODELS, PACK_ID, PACK_VERSION } from "../src";
+import { ALL_RULE_IDS, DLY1_DESIGN, DOOR_DETAILER_PACK, DOOR_DETAILER_RULES, explore, MAG1_DESIGN, MODEL_IDS, modelVerdict, OPENING_MODELS, PACK_ID, PACK_VERSION } from "../src";
 
 describe("the Door detailer pack", () => {
   it("declares that it needs Openings ^0.2.0, and the Openings in this repo satisfies it", () => {
@@ -26,7 +26,7 @@ describe("the Door detailer pack", () => {
     );
   });
 
-  it.each(MODEL_IDS.filter((id) => id !== "MAG-1"))("a verdict costs little: %s at its largest timers stays far under the explorer's budget", (id) => {
+  it.each(MODEL_IDS.filter((id) => id !== "MAG-1" && id !== "DLY-1"))("a verdict costs little: %s at its largest timers stays far under the explorer's budget", (id) => {
     const { design, timerLimits } = OPENING_MODELS[id];
     expect(timerLimits).toEqual({ StrikeTime: 20, EntryWindow: 20, ExitUnlock: 20 });
     const big = modelVerdict(id, { ...design, ...timerLimits });
@@ -56,5 +56,14 @@ describe("the Door detailer pack", () => {
     const big = modelVerdict("MAG-1", { ...m.design, ...m.timerLimits });
     expect([big.distinct, big.violations]).toEqual([79_104, []]);
     expect(fastest(() => explore(m.spec({ ...m.design, ...m.timerLimits }), { maxStates: m.maxStates }))).toBeLessThan(2_000);
+  });
+
+  it("DLY-1 as designed: 276 states, every design check made, well inside one edit's lint budget; its largest settings (nuisance 6, total 60) give 508 states", () => {
+    const m = OPENING_MODELS["DLY-1"];
+    expect([m.design, m.timerLimits, m.maxStates]).toEqual([DLY1_DESIGN, { NuisanceTicks: 6, ReleaseTicks: 60, RequiredTicks: 30, AllowedNuisanceTicks: 4 }, 10_000]);
+    const x = explore(m.spec(m.design), { maxStates: m.maxStates });
+    expect([x.complete, x.distinct, x.violations]).toEqual([true, 276, []]);
+    expect(fastest(() => explore(m.spec(m.design), { maxStates: m.maxStates }))).toBeLessThan(50);
+    expect(modelVerdict("DLY-1", { ...m.design, ...m.timerLimits }).distinct).toBe(508);
   });
 });

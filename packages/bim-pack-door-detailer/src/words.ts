@@ -57,6 +57,21 @@ export const PROPERTY_MEANINGS: Readonly<Record<OpeningId, Readonly<Record<strin
     ButtonRelease: "exit button pressed but the mag lock stays powered",
     SecureAtRest: "mag lock released at rest",
   },
+  "DLY-1": {
+    TypeOK: COMMON.TypeOK,
+    // Short: a DLY-1 finding carries long step lists and must fit one message.
+    FreeEgress: "the delay holds the door at rest",
+    FireRelease: "mag lock stays powered in a fire alarm",
+    PowerLossRelease: "mag lock holds with power off",
+    SecureAtRest: "mag lock released at rest",
+    Irrevocable: "committed exit cancelled",
+    ReleaseByDeadline: "not released by the required delay",
+    NoEarlyTimedRelease: "released before the required delay has run",
+    AlarmUntilReset: "remote alarm off before the reset",
+    NuisanceAlarm: "local alarm not pulsing during the nuisance delay",
+    NuisanceBound: "nuisance delay longer than permitted",
+    ManualResetRequired: "relocks after a release without a manual reset",
+  },
 };
 
 export function meaningOf(opening: OpeningId, property: string): string {
@@ -94,6 +109,9 @@ export const STEP_WORDS: Readonly<Record<string, string>> = {
   SensorLoss: "exit sensor power off",
   SensorReturn: "exit sensor power back",
   FireReset: "fire relay reset",
+  Press: "bar pushed",
+  LetGo: "bar let go",
+  ManualReset: "manual reset",
 };
 
 const STEP_OVERRIDES: Readonly<Partial<Record<OpeningId, Readonly<Record<string, string>>>>> = {
@@ -102,6 +120,8 @@ const STEP_OVERRIDES: Readonly<Partial<Record<OpeningId, Readonly<Record<string,
   "CLS-1": { HonourExit: "controller unlocks" },
   // MAG-1's fire relay latches: the alarm clearing doesn't reset it (FireReset does).
   "MAG-1": { FireOff: "alarm clears" },
+  // DLY-1's counterexamples run tick by tick (a 15 s delay is 30 ticks), so a tick is written short.
+  "DLY-1": { FireOff: "alarm clears", Tick: "0.5 s" },
 };
 
 export function stepWords(action: string, opening: OpeningId = "STR-1"): string {

@@ -8,13 +8,13 @@ Every example and test uses made-up openings. The output is design intent only, 
 
 - It needs the Openings add-on (`requires: openings ^0.2.0`). It reads the Openings door field
   `openings.hardware_set` and the hardware-set record, and never edits either.
-- It is built only through the add-on contract: one catalog record type and three lint rules.
+- It is built only through the add-on contract: one catalog record type and four lint rules.
 
 ## Licence and provenance
 
 Apache-2.0 (see LICENSE).
 
-- The TLA+ modules in `formal/parts/`, the original configs of STR-1, MOR-1, STA-1, CLS-1 and MAG-1 (every cfg except
+- The TLA+ modules in `formal/parts/`, the original configs of STR-1, MOR-1, STA-1, CLS-1, MAG-1 and DLY-1 (every cfg except
   `unequal-timers.cfg`) and the expected verdicts in their `cases.json` files are ported from the author's private door
   detailer, an earlier project. Its owner owns that code and its TLA+ parts, and on 3 Dec 2026 stated that they license
   them under Apache-2.0. Every commit that adds them carries a Developer Certificate of Origin (DCO) `Signed-off-by`
@@ -23,7 +23,7 @@ Apache-2.0 (see LICENSE).
   every non-comment TLA+ line and every config value are unchanged. Nothing else came from that project: no
   bibliography, receipt, bill of materials, generated sequence or graph. `formal/README.md` has the detail.
 - Everything else was written or produced in this package: the `unequal-timers.cfg` files, the witness lengths, graph
-  sizes and unequal-timer rows added to the `cases.json` files, the TypeScript explorer and ports, the rules, the check
+  sizes, unequal-timer rows and DLY-1's liveness records added to the `cases.json` files, the TypeScript explorer and ports, the rules, the check
   script, the tests, and TLC's receipts, graphs and logs from this package's own runs.
 
 ## Step 1: STR-1
@@ -138,6 +138,55 @@ MAG-1 is the largest opening so far: 35,184 states as designed (about 0.3 s to e
 most 79,104 at the largest timers the mapping passes. A verdict is computed once per set of constants and cached, but
 the first one can take longer than one edit's lint budget; the kernel then skips that lint block, never the save.
 
+## Step 4: DLY-1
+
+DLY-1 is a delayed-egress opening, a category of its own. A fail-safe mag lock is fed through a delayed-egress
+controller (`DelayedEgress`) and a latching fire relay. Pushing the bar starts a nuisance delay, and letting go within
+it cancels. After the nuisance delay the countdown is committed: letting go no longer stops it. At the end of the total
+delay (nuisance delay included) the controller releases the lock and stays released until a manual reset with the door
+closed and the bar free. Loss of power or a fire alarm releases the lock; power coming back arms the controller again.
+
+| DLY-1 constant | Comes from |
+| --- | --- |
+| (the lock itself) | Openings set `electrifiedLock: fail_safe` and `egressSide: held_when_locked` (anything else: model_not_checked) |
+| (the bar's initiating contact) | detailing `exitSwitchInput: other_input`, the delayed-egress controller's input (anything else: model_not_checked) |
+| `CancelAfterCommit` | new detailing `initiatingContact` (`initiate_and_reset`, also on the reset or control input, is the fault; absent: `initiate_only`) |
+| `FireBypassed` | detailing `fireRelayCuts` (`controller_input` leaves lock power on: the fault; absent: `lock_power`; `main_supply_only`: model_not_checked) |
+| `NuisanceTicks` | new detailing `nuisanceDelayTicks` (0, 2, 4 or 6 ticks: 0 to 3 s; absent: 4; other values model_not_checked) |
+| `ReleaseTicks` | new detailing `egressDelayTicks` (30 or 60 ticks: 15 or 30 s; absent: 30; other values model_not_checked) |
+| `RequiredTicks`, `AllowedNuisanceTicks` | fixed at design.cfg's 30 (a 15 s required release) and 4 (a 2 s permitted nuisance delay): requirements, not settings |
+
+The record takes a nuisance delay of 0 to 20 ticks and a total of 1 to 120; the rule checks only the values above and
+refuses the rest as model_not_checked, with the reason (`DLY-1 checks a total delay of 30 or 60 ticks (15 or 30 s);
+the detailing's egressDelayTicks is 20`). It also refuses an operator, a lock needing more than one operation, an
+outside plate and the other openings' fields, and the other openings refuse DLY-1's three new fields.
+
+Three kinds of finding, kept apart as the earlier project kept them:
+
+- **Setting faults** (`door_detailer.egress_model`, an error): a 30 s total where 15 s is required (`ReleaseByDeadline`),
+  a 3 s nuisance delay where 2 s is permitted (`NuisanceBound`), the initiating contact also on reset (`Irrevocable`:
+  letting go after commitment cancels the exit), and the fire relay leaving lock power on (`FireRelease`). For example
+  `D-1: DLY-1 model fails Irrevocable (committed exit cancelled) in 6 steps: bar pushed, 0.5 s, 0.5 s, 0.5 s, 0.5 s,
+  bar let go; set HW-1 (+1 more).`
+- **Qualification findings** (new rule `door_detailer.qualification`, a warning): checks no setting can fix. A
+  delayed-egress door gives no immediate free exit from inside (`FreeEgress` fails in the starting state), and the
+  controller's behaviour on power return isn't established, so a released door can relock over a power cycle without
+  a manual reset (`ManualResetRequired`, in 34 states). Every checked DLY-1 door carries it: `D-1: DLY-1 qualification
+  finding, not a setting fault: fails FreeEgress (the delay holds the door at rest) in its starting state; set HW-1
+  (+1 more).` Whether delayed egress is acceptable on a door is for whoever approves it.
+- **Liveness** (`EventuallyReleased`: every committed exit is eventually released, with time progressing) is TLC's
+  alone. TLC checks it under weak fairness of `Tick` on `design.cfg` and `no-nuisance.cfg`. The explorer has no
+  fairness and checks only safety, including the model's elapsed-time observer (`owed`, `age`, `releaseRecorded`,
+  which give `ReleaseByDeadline`, `NoEarlyTimedRelease` and `AlarmUntilReset`). `cases.json` records TLC's liveness
+  verdict beside the hash of the graph it is checked on; the test holds that hash to the explorer's graph and, once
+  TLC's receipt lands, to TLC's graph and to the receipt's record that TLC ran its temporal check over every state.
+
+On an exit door, Openings' `openings.egress_held_fail_safe` warning stays, and DLY-1 confirms its premise as a
+qualification, not a wiring error. DLY-1 is small: 276 states as designed, 508 at its largest settings.
+
+**The TLC graph gate for DLY-1 is pending** until its receipt is committed (`formal/openings/DLY-1/graph/PENDING-TLC.md`).
+Until then its byte-for-byte gate, its receipt checks and its liveness receipt check are todos.
+
 ## Why the lint result can be trusted, and how far
 
 1. The TLA+ model in `formal/` is the authority. TLC checks it (see `formal/README.md`).
@@ -146,7 +195,8 @@ the first one can take longer than one edit's lint budget; the kernel then skips
    come from the P8 round. MOR-1's, STA-1's and CLS-1's 17 come from the step 2 run: TLC 2.19 (the pinned v1.7.4 jar)
    on a Colab CPU runtime, 4 Dec 2026. A graph over 512 KiB is pinned in the receipt by the SHA-256 of TLC's canonical
    JSON and its repeated-edge list instead of being committed (MAG-1's are 1.3 to 6.4 MB). MAG-1's 6 come from the
-   step 3 run: the same jar on a Colab CPU runtime, 6 Dec 2026, every graph pinned by hash.
+   step 3 run: the same jar on a Colab CPU runtime, 6 Dec 2026, every graph pinned by hash. DLY-1's 8 wait on the
+   step 4 run.
 3. `src/models/` holds a literal port of each model, and `src/explore.ts` explores it breadth-first.
 4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for every configuration of
    every opening. It also requires each fault to reproduce TLC's exact property and counterexample, state for state.

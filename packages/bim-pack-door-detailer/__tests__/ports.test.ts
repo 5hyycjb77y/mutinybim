@@ -1,12 +1,12 @@
 /**
  * @jest-environment node
  *
- * The step 2 and step 3 ports (MOR-1, STA-1, CLS-1, MAG-1) on single steps the whole-graph tests can't name: what one
- * action does to the whole state, the ASSUMEs TLC enforces, MOR-1's supporting positive (an open power transfer loses
- * electrical entry while mechanical egress survives), and MAG-1's release paths and its repeated successors.
- * Synthetic generic openings only.
+ * The step 2 to step 4 ports (MOR-1, STA-1, CLS-1, MAG-1, DLY-1) on single steps the whole-graph tests can't name: what
+ * one action does to the whole state, the ASSUMEs TLC enforces, MOR-1's supporting positive (an open power transfer
+ * loses electrical entry while mechanical egress survives), MAG-1's release paths and its repeated successors, and
+ * DLY-1's delayed-egress controller and its elapsed-time observer. Synthetic generic openings only.
  */
-import { canonicalFromExploration, CLS1_DESIGN, cls1Spec, explore, MAG1_DESIGN, mag1Spec, MOR1_DESIGN, mor1Spec, MODEL_IDS, OPENING_MODELS, STA1_DESIGN, sta1Spec, type Mag1State, type Spec, type State } from "../src";
+import { canonicalFromExploration, CLS1_DESIGN, cls1Spec, DLY1_DESIGN, dly1Spec, explore, type Dly1State, MAG1_DESIGN, mag1Spec, MOR1_DESIGN, mor1Spec, MODEL_IDS, OPENING_MODELS, STA1_DESIGN, sta1Spec, type Mag1State, type Spec, type State } from "../src";
 
 const run = <S extends State>(spec: Spec<S>, names: readonly string[]): S => {
   let s = spec.init[0]!;
@@ -28,9 +28,17 @@ describe("ASSUME: positive whole-number timers and Boolean switches, for every o
     for (const bad of [1, "TRUE", null]) expect(() => m.spec({ ...m.design, [k]: bad } as never)).toThrow(`${id} ASSUME fails: ${k} must be Boolean`);
   });
 
-  it.each(MODEL_IDS.flatMap((id) => Object.keys(OPENING_MODELS[id].timerLimits).map((k) => [id, k] as const)))("%s refuses a %s of 0 or 1.5 ticks", (id, k) => {
+  // DLY-1's NuisanceTicks may be 0 (no nuisance delay): its own ASSUME is tested below.
+  const timers = MODEL_IDS.flatMap((id) => Object.keys(OPENING_MODELS[id].timerLimits).filter((k) => !(id === "DLY-1" && k === "NuisanceTicks")).map((k) => [id, k] as const));
+  it.each(timers)("%s refuses a %s of 0 or 1.5 ticks", (id, k) => {
     const m = OPENING_MODELS[id];
     for (const bad of [0, 1.5]) expect(() => m.spec({ ...m.design, [k]: bad })).toThrow(`${id} ASSUME fails: ${k} must be a whole number of ticks above 0`);
+  });
+
+  it("DLY-1: NuisanceTicks is one of 0, 2, 4 or 6 (the controller's choices) and below ReleaseTicks, as DelayedEgress's ASSUME says", () => {
+    for (const ok of [0, 2, 4, 6]) expect(() => dly1Spec({ ...DLY1_DESIGN, NuisanceTicks: ok })).not.toThrow();
+    for (const bad of [1, 3, 8, 1.5, -2]) expect(() => dly1Spec({ ...DLY1_DESIGN, NuisanceTicks: bad })).toThrow("DLY-1 ASSUME fails: NuisanceTicks must be 0, 2, 4 or 6");
+    expect(() => dly1Spec({ ...DLY1_DESIGN, ReleaseTicks: 4 })).toThrow("DLY-1 ASSUME fails: NuisanceTicks must be less than ReleaseTicks");
   });
 
   it("each opening's timer limits name exactly its timer constants (every design constant that isn't a switch)", () => {
@@ -45,7 +53,7 @@ describe("ASSUME: positive whole-number timers and Boolean switches, for every o
 // only TLC's graph caught it. This catches it in one step, without the graph.
 describe("the fire event names keep their transitions, for every opening", () => {
   // MAG-1's fire relay latches: FireOn also trips the latch, FireOff leaves it, and only FireReset clears it.
-  const LATCHED: Readonly<Partial<Record<string, Readonly<Record<string, boolean>>>>> = { "MAG-1": { fireLatch: true } };
+  const LATCHED: Readonly<Partial<Record<string, Readonly<Record<string, boolean>>>>> = { "MAG-1": { fireLatch: true }, "DLY-1": { fireLatch: true } };
   it.each([...MODEL_IDS])("%s: FireOn sets only the alarm (and a latch), and FireOff puts the state back (but a latch)", (id) => {
     const model = OPENING_MODELS[id];
     const spec = model.spec(model.design);
@@ -218,5 +226,92 @@ describe("MAG-1: fail-safe mag lock with a PIR exit sensor, a timed exit button 
     const spec = mag1Spec({ ...MAG1_DESIGN, RexFailSafe: false });
     const lost = run(spec, ["SensorLoss"]);
     expect([released(lost, spec), holds(spec, lost, "SensorLossRelease"), released(run(design, ["SensorLoss"]))]).toEqual([false, false, true]);
+  });
+});
+
+describe("DLY-1: a fail-safe mag lock under a delayed-egress controller, with its elapsed-time observer", () => {
+  const design = dly1Spec(DLY1_DESIGN, { invariants: [], properties: [] });
+  const released = (s: Dly1State, spec: Spec<Dly1State> = design) => isEnabled(spec, s, "ManualOpen") || !s.doorClosed;
+  const ticks = (n: number) => Array.from({ length: n }, () => "Tick");
+
+  it("at rest the lock holds, the bar is free and nothing is owed", () => {
+    const init = design.init[0]!;
+    expect([released(init), init.phase, init.owed, init.age, init.releaseRecorded]).toEqual([false, "armed", false, 0, false]);
+  });
+
+  it("pushing the bar starts the nuisance delay; letting go within it cancels, with the age back at 0", () => {
+    const pressed = run(design, ["Press"]);
+    expect([pressed.phase, pressed.elapsed, pressed.owed, released(pressed)]).toEqual(["nuisance", 0, false, false]);
+    const cancelled = run(design, ["Press", "Tick", "LetGo"]);
+    expect([cancelled.phase, cancelled.elapsed, cancelled.age, cancelled.owed]).toEqual(["armed", 0, 0, false]);
+  });
+
+  it("after the nuisance delay the countdown is committed: letting go no longer cancels it, and a release is owed", () => {
+    const committed = run(design, ["Press", ...ticks(4)]);
+    expect([committed.phase, committed.elapsed, committed.owed, committed.age, released(committed)]).toEqual(["countdown", 4, true, 4, false]);
+    const letGo = run(design, ["Press", ...ticks(4), "LetGo"]);
+    expect([letGo.phase, letGo.owed, letGo.pressure]).toEqual(["countdown", true, false]);
+  });
+
+  it("at the 15 s total the controller releases and stays released; only a manual reset (door closed, bar free) relocks it", () => {
+    const at = run(design, ["Press", ...ticks(29)]);
+    expect([at.phase, released(at)]).toEqual(["countdown", false]);
+    const free = run(design, ["Press", ...ticks(30)]);
+    expect([free.phase, free.elapsed, free.age, free.releaseRecorded, released(free)]).toEqual(["released", 30, 30, true, true]);
+    // Still pushed: no reset. Let go, then reset.
+    expect(isEnabled(design, free, "ManualReset")).toBe(false);
+    const reset = run(design, ["Press", ...ticks(30), "LetGo", "ManualReset"]);
+    expect(reset).toEqual(design.init[0]);
+  });
+
+  it("the observer's age stops at RequiredTicks; time stands still for it once released", () => {
+    const later = run(design, ["Press", ...ticks(35)]);
+    expect([later.phase, later.elapsed, later.age]).toEqual(["released", 30, 30]);
+  });
+
+  it("no nuisance delay: one push commits at once", () => {
+    const spec = dly1Spec({ ...DLY1_DESIGN, NuisanceTicks: 0 }, { invariants: [], properties: [] });
+    const pressed = run(spec, ["Press"]);
+    expect([pressed.phase, pressed.owed]).toEqual(["countdown", true]);
+  });
+
+  it("with the initiating contact also on reset, letting go after commitment cancels the countdown: Irrevocable fails", () => {
+    const spec = dly1Spec({ ...DLY1_DESIGN, CancelAfterCommit: true }, { invariants: ["Irrevocable"], properties: [] });
+    const cancelled = run(spec, ["Press", ...ticks(4), "LetGo"]);
+    expect([cancelled.phase, cancelled.owed, holds(spec, cancelled, "Irrevocable")]).toEqual(["armed", true, false]);
+  });
+
+  it("loss of power releases; power back arms the controller again, so a released door relocks with no manual reset (the restart qualification)", () => {
+    expect(released(run(design, ["PowerLoss"]))).toBe(true);
+    const relocked = run(design, ["Press", ...ticks(30), "PowerLoss", "PowerReturn"]);
+    expect([relocked.phase, relocked.releaseRecorded, relocked.owed, released(relocked)]).toEqual(["armed", true, false, false]);
+    const spec = dly1Spec(DLY1_DESIGN, { invariants: ["ManualResetRequired"], properties: [] });
+    expect(holds(spec, relocked, "ManualResetRequired")).toBe(false);
+  });
+
+  it("a fire alarm releases until the latching relay is reset; with the relay bypassed the lock stays powered", () => {
+    expect([released(run(design, ["FireOn"])), released(run(design, ["FireOn", "FireOff"])), released(run(design, ["FireOn", "FireOff", "FireReset"]))]).toEqual([true, true, false]);
+    const spec = dly1Spec({ ...DLY1_DESIGN, FireBypassed: true }, { invariants: ["FireRelease"], properties: [] });
+    const fire = run(spec, ["FireOn"]);
+    expect([released(fire, spec), holds(spec, fire, "FireRelease")]).toEqual([false, false]);
+  });
+
+  it("a fire alarm during the countdown cancels it and clears what is owed (the lock is released by the fire relay instead)", () => {
+    const fire = run(design, ["Press", ...ticks(6), "FireOn"]);
+    expect([fire.phase, fire.elapsed, fire.owed, fire.age, released(fire)]).toEqual(["armed", 0, false, 0, true]);
+  });
+
+  it("FreeEgress fails in the starting state for the category itself: the closed door can't be opened at once", () => {
+    const spec = dly1Spec(DLY1_DESIGN, { invariants: ["FreeEgress"], properties: [] });
+    expect([isEnabled(spec, spec.init[0]!, "ManualOpen"), holds(spec, spec.init[0]!, "FreeEgress")]).toEqual([false, false]);
+  });
+
+  it("every action gives at most one successor (no guard TLC would branch on), and Tick is always enabled (no deadlock)", () => {
+    const x = explore(design);
+    for (const s of x.states) {
+      for (const a of design.actions) expect([a.name, a.next(s).length <= 1]).toEqual([a.name, true]);
+      expect(isEnabled(design, s, "Tick")).toBe(true);
+    }
+    expect([x.distinct, canonicalFromExploration(x).repeated]).toEqual([276, []]);
   });
 });

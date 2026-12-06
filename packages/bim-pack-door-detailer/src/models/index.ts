@@ -7,6 +7,7 @@ import type { Spec, State } from "../explore";
 import { OPENING_IDS, type OpeningId } from "../ids";
 import { CLS1_DESIGN, CLS1_DESIGN_INVARIANTS, CLS1_DESIGN_PROPERTIES, CLS1_SWITCHES, CLS1_VARIABLES, cls1Spec } from "./cls1";
 import type { ModelOptions } from "./common";
+import { DLY1_DESIGN, DLY1_DESIGN_INVARIANTS, DLY1_DESIGN_PROPERTIES, DLY1_LIVENESS_PROPERTIES, DLY1_QUALIFICATION_INVARIANTS, DLY1_SWITCHES, DLY1_VARIABLES, dly1Spec } from "./dly1";
 import { MAG1_DESIGN, MAG1_DESIGN_INVARIANTS, MAG1_DESIGN_PROPERTIES, MAG1_SWITCHES, MAG1_VARIABLES, mag1Spec } from "./mag1";
 import { MOR1_DESIGN, MOR1_DESIGN_INVARIANTS, MOR1_DESIGN_PROPERTIES, MOR1_SWITCHES, MOR1_VARIABLES, mor1Spec } from "./mor1";
 import { STA1_DESIGN, STA1_DESIGN_INVARIANTS, STA1_DESIGN_PROPERTIES, STA1_SWITCHES, STA1_VARIABLES, sta1Spec } from "./sta1";
@@ -29,6 +30,13 @@ export interface OpeningModel {
   /** design.cfg's checks, in its order. */
   readonly designInvariants: readonly string[];
   readonly designProperties: readonly string[];
+  /**
+   * design.cfg's temporal (liveness) properties, which only TLC checks: the explorer has no fairness. The tests leave
+   * them out of what the explorer checks and hold cases.json's record of TLC's verdict to the graph instead. DLY-1 only.
+   */
+  readonly livenessProperties?: readonly string[];
+  /** Invariants the category or an unestablished product behaviour fails whatever the settings (qualification findings). DLY-1 only. */
+  readonly qualificationInvariants?: readonly string[];
   readonly spec: (c: ModelConstants, options?: ModelOptions) => Spec<State>;
   /** Each timer constant and the largest value the rules pass for it (the budget tests explore at these). */
   readonly timerLimits: Readonly<Record<string, number>>;
@@ -66,5 +74,13 @@ export const OPENING_MODELS: Readonly<Record<ModelId, OpeningModel>> = {
     id: "MAG-1", module: "MAG1Opening", variables: MAG1_VARIABLES, design: constants(MAG1_DESIGN), switches: MAG1_SWITCHES,
     designInvariants: MAG1_DESIGN_INVARIANTS, designProperties: MAG1_DESIGN_PROPERTIES, spec: erase(mag1Spec),
     timerLimits: { GrantTicks: 4, RexTicks: 4, PushTicks: 60 }, maxStates: 100_000,
+  },
+  // design.cfg has 276 states. The rules pass the controller's nuisance delay (0, 2, 4 or 6 ticks) and total delay
+  // (30 or 60 ticks); the design's required release (30) and permitted nuisance (4) are fixed. At the largest (6 and 60): 508 states.
+  "DLY-1": {
+    id: "DLY-1", module: "DLY1Opening", variables: DLY1_VARIABLES, design: constants(DLY1_DESIGN), switches: DLY1_SWITCHES,
+    designInvariants: DLY1_DESIGN_INVARIANTS, designProperties: DLY1_DESIGN_PROPERTIES, livenessProperties: DLY1_LIVENESS_PROPERTIES,
+    qualificationInvariants: DLY1_QUALIFICATION_INVARIANTS, spec: erase(dly1Spec),
+    timerLimits: { NuisanceTicks: 6, ReleaseTicks: 60, RequiredTicks: 30, AllowedNuisanceTicks: 4 }, maxStates: 10_000,
   },
 };

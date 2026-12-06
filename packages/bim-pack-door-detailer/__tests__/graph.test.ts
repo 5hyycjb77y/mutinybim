@@ -16,6 +16,10 @@
  * compared are the same bytes. A graph under the limit must be committed as a file. Where the receipt pins TLC's
  * repeated-edge list (receipts since step 3), the explorer's list must hash the same too.
  *
+ * DLY-1's liveness property (EventuallyReleased under WF(Tick)) is TLC's alone. cases.json records TLC's verdict
+ * beside the hash of the graph it was checked on; this file holds that hash to the explorer's graph now and, once the
+ * receipt lands, to TLC's graph and to the receipt's record that TLC ran its temporal check over every state.
+ *
  * Counts alone are not evidence: the last blocks show wrong ports whose counts all match and which only the graph
  * comparison rejects.
  */
@@ -26,8 +30,8 @@ import { GRAPH_FILE_LIMIT_BYTES as JS_GRAPH_FILE_LIMIT_BYTES } from "../scripts/
 import { canonicalFromExploration, explore, GRAPH_FILE_LIMIT_BYTES, MODEL_IDS, OPENING_MODELS, serializeGraph, type ModelConstants, type ModelId, type OpeningModel, type Spec, type State } from "../src";
 import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, moduleClosure, openingDir, pendingFile, type CaseRow } from "./helpers/formal";
 
-/** The openings allowed to wait on TLC: none now. STR-1 never is. */
-const MAY_BE_PENDING: readonly ModelId[] = [];
+/** The openings allowed to wait on TLC: DLY-1 until its step 4 run lands. STR-1 never is. */
+const MAY_BE_PENDING: readonly ModelId[] = ["DLY-1"];
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
@@ -154,6 +158,45 @@ describe.each(GATED)("$id complete graphs: TLC's committed graphs (mandatory gat
       expect([c.short, g?.depth, g?.generated, g?.states, g?.edges]).toEqual([c.short, x.depth, x.generated, x.distinct, canonicalFromExploration(x).graph.edges.length]);
     }
   });
+});
+
+describe.each(OPENINGS)("$id liveness: TLC's verdict, recorded in cases.json, bound to the current graph", (o) => {
+  const liveness: readonly string[] = o.model.livenessProperties ?? [];
+  const rows = o.cases.filter((c) => c.cfg.properties.some((p) => liveness.includes(p)));
+
+  it("a case carries a liveness record exactly when its cfg asks TLC for a liveness property, and only on a pass case", () => {
+    expect(o.cases.filter((c) => c.liveness !== undefined).map((c) => c.short)).toEqual(rows.map((c) => c.short));
+    for (const c of rows) {
+      expect([c.short, c.liveness?.property, c.liveness?.verdict, c.liveness?.fairness, c.expected.kind]).toEqual([c.short, c.cfg.properties.find((p) => liveness.includes(p)), "holds", "WF_vars(Tick)", "pass"]);
+    }
+  });
+
+  if (rows.length === 0) return;
+
+  it("the module states the property as a leads-to under weak fairness of Tick, as the record says", () => {
+    const text = readFileSync(join(FORMAL, "parts", `${o.model.module}.tla`), "utf8");
+    expect(text).toMatch(/^Spec == Init \/\\ \[\]\[Next\]_vars \/\\ WF_vars\(Tick\)$/m);
+    for (const p of liveness) expect(text).toMatch(new RegExp(`^${p} == .+ ~> .+$`, "m"));
+  });
+
+  it.each(rows.map((c) => [c.short, c] as const))("%s: the record's graph hash is the explorer's graph for this cfg (a stale record fails)", (_, c) => {
+    expect(c.liveness!.graphSha256).toBe(graphSha(o.model.spec(constantsOf(o, c), { invariants: [], properties: [] })));
+  });
+
+  if (o.pending) {
+    it.todo(`${o.id}: TLC's receipt shows the liveness verdict on the same graph, its temporal check over every state (waits on the TLC run)`);
+    return;
+  }
+
+  it.each(rows.map((c) => [c.short, c] as const))("%s: TLC's receipt matched the pass, logged its temporal check over every state, and its graph has the record's hash", (_, c) => {
+    const r = loadReceipt(o.dir)!.cases.find((k) => k.id === c.short)!;
+    expect([r.matched, r.actual.kind, r.liveness]).toEqual([true, "pass", { property: c.liveness!.property, temporalStates: r.distinct, checked: true }]);
+    expect(tlcSha(o, c.short)).toBe(c.liveness!.graphSha256);
+  });
+});
+
+it("DLY-1's receipt reads Supply, the fire relay, the delayed-egress controller, the mag lock and its own wiring", () => {
+  expect(moduleClosure("DLY1Opening")).toEqual(["DLY1Opening.tla", "DelayedEgress.tla", "FireAlarmRelay.tla", "MagLock.tla", "Supply.tla"]);
 });
 
 it("STR-1's receipt reads exactly the four STR-1 modules", () => {

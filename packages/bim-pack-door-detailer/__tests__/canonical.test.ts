@@ -84,6 +84,7 @@ describe("TLC text parsers", () => {
 
   it.each(ALL)("parses %s: SPECIFICATION Spec, the opening's constants, TypeOK first", (name, id, c) => {
     expect([name, c.cfg.specification, Object.keys(c.cfg.constants).sort(), c.cfg.invariants[0]]).toEqual([name, "Spec", Object.keys(OPENING_MODELS[id].design).sort(), "TypeOK"]);
-    if (c.short === "design") expect(c.cfg.properties).toEqual([...OPENING_MODELS[id].designProperties]);
+    // DLY-1's design.cfg also names its liveness property, which only TLC checks.
+    if (c.short === "design") expect(c.cfg.properties).toEqual([...OPENING_MODELS[id].designProperties, ...(OPENING_MODELS[id].livenessProperties ?? [])]);
   });
 });

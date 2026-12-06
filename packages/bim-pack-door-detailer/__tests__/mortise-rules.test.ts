@@ -26,7 +26,7 @@ interface Build {
 }
 
 /** Each opening's design wiring: the Openings set and the detailing that make design.cfg's constants. */
-const DESIGN: Readonly<Record<Exclude<ModelId, "STR-1" | "MAG-1">, { readonly set: Record<string, string>; readonly detailing: Fields }>> = {
+const DESIGN: Readonly<Record<Exclude<ModelId, "STR-1" | "MAG-1" | "DLY-1">, { readonly set: Record<string, string>; readonly detailing: Fields }>> = {
   // EU mortise (fail-secure), inside lever free, RX on the exit-request input, through an EPT.
   "MOR-1": { set: {}, detailing: { opening: "MOR-1" } },
   // EL mortise (fail-safe) on a stair door; the fire relay cuts the lock's final feed.
@@ -167,9 +167,9 @@ describe("what each opening reads, and nothing else", () => {
 });
 
 describe("the words a finding prints", () => {
-  it.each([...MODEL_IDS])("%s: every design check has a meaning, and no meaning is for a check the opening lacks", (id) => {
+  it.each([...MODEL_IDS])("%s: every design check (and qualification check) has a meaning, and no meaning is for a check the opening lacks", (id) => {
     const m = OPENING_MODELS[id];
-    expect(Object.keys(PROPERTY_MEANINGS[id]).sort()).toEqual([...m.designInvariants, ...m.designProperties].sort());
+    expect(Object.keys(PROPERTY_MEANINGS[id]).sort()).toEqual([...m.designInvariants, ...m.designProperties, ...(m.qualificationInvariants ?? [])].sort());
   });
 
   it.each([...MODEL_IDS])("%s: every action has step words", (id) => {

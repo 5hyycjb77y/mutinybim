@@ -3,7 +3,7 @@
  */
 
 export const PACK_ID = "door_detailer";
-export const PACK_VERSION = "0.3.0";
+export const PACK_VERSION = "0.4.0";
 
 /** The Openings add-on this one reads (its hardware sets), and the version range it was built against. */
 export const OPENINGS_PACK_ID = "openings";
@@ -27,11 +27,17 @@ export const RULE_IDS = {
    * onto the floor. Its own claim, apart from egress_model: re-entry is a different duty from free egress.
    */
   fireReentry: "door_detailer.fire_reentry",
+  /**
+   * DLY-1 only: a check the category itself fails (no immediate free exit while the delay holds the door), or one the
+   * controller's unestablished behaviour fails (relocking over a power cycle without a manual reset), whatever the
+   * settings. A qualification finding, not a setting fault, so its own claim apart from egress_model.
+   */
+  qualification: "door_detailer.qualification",
 } as const;
 
 export type DoorDetailerRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
 export const ALL_RULE_IDS: readonly DoorDetailerRuleId[] = Object.values(RULE_IDS);
 
 /** The modelled openings this version can check. */
-export const OPENING_IDS = ["STR-1", "MOR-1", "STA-1", "CLS-1", "MAG-1"] as const;
+export const OPENING_IDS = ["STR-1", "MOR-1", "STA-1", "CLS-1", "MAG-1", "DLY-1"] as const;
 export type OpeningId = (typeof OPENING_IDS)[number];
