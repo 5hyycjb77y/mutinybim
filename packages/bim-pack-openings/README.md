@@ -402,7 +402,7 @@ library's hardware sets by ANSI/BHMA function.
 
 Every rule also has a tier, kept in one table (`src/tiers.ts`): life safety, code, coordination or cosmetic. The tier
 says what goes wrong in the building if the finding is real and ignored. **The tiers are proposed until the add-on's
-practitioner confirms them;** a correction is an edit to that table.
+practitioner confirms them;** a correction is an edit to that table, and to the test that freezes every tier.
 - A tier changes no severity, finding id, rule version, pass or fail. The engine and the editor still order and count
   findings by severity.
 - A "not checked" rule (every info rule, plus `openings.door_rating_unreadable` and `openings.hardware_set_missing`)

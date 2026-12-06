@@ -67,6 +67,74 @@ const STANDS_FOR: Readonly<Record<string, readonly string[]>> = {
   "openings.lib_fire_rating_missing": [],
 };
 
+// Batch 24 (S1 fixes, mutant M6): every rule's tier, frozen here as data. The inheritance test holds a tier only when
+// it is the sole worst entry of some list, so a decided rule could drop a tier unseen; now a tier correction in
+// src/tiers.ts must also edit this table. Each id appears once.
+const TIER_FROZEN: Readonly<Record<Tier, readonly string[]>> = {
+  life_safety: [
+    "rating_not_checked",
+    "door_rating_mismatch",
+    "door_rating_unreadable",
+    "rated_door_closer",
+    "rated_door_latching",
+    "rated_door_leaf_closing",
+    "rated_door_hold_open",
+    "hardware_set_missing",
+    "exit_swing_direction",
+    "exit_clear_width",
+    "exit_not_checked",
+    "egress_blocked",
+    "egress_lock_operation",
+    "egress_lock_key",
+    "egress_held_fail_safe",
+    "egress_single_motion",
+    "door_operation_not_checked",
+    "lib_door_type_missing",
+    "lib_requirement_unknown",
+    "lib_fire_door_not_rated",
+    "lib_fire_assembly_review",
+    "lib_fire_closer_unknown",
+    "lib_fire_smoke_review",
+    "lib_egress_review",
+    "lib_fire_rating_missing",
+  ],
+  code: ["lib_accessible_review"],
+  coordination: [
+    "hardware_handing_mismatch",
+    "pair_hardware_missing",
+    "pair_hardware_on_single_leaf",
+    "lib_set_unknown",
+    "lib_door_type_unknown",
+    "lib_frame_type_missing",
+    "lib_frame_type_unknown",
+    "lib_security_type_missing",
+    "lib_security_type_unknown",
+    "lib_weathering_set_unknown",
+    "lib_set_unmapped",
+    "lib_quantity_unknown",
+    "lib_component_overlap",
+    "lib_product_open",
+    "lib_f15_conflict",
+    "lib_model_conflict",
+    "lib_model_not_orderable",
+    "lib_legacy_closer",
+    "lib_not_assignable",
+    "lib_weathering_state_unrecorded",
+    "lib_transfer_ep10c",
+    "lib_scramble_stop",
+    "lib_electrified_contradiction",
+    "lib_electrified_no_actuator",
+    "lib_security_devices_none",
+    "lib_set_not_default",
+    "lib_electrified_review",
+    "lib_weathering_set_missing",
+    "lib_weathering_review",
+    "lib_conditional_review",
+    "lib_compatibility_review",
+  ],
+  cosmetic: ["lib_finish_set_unknown"],
+};
+
 describe("every rule has a tier and a citation slot", () => {
   it("every rule id in src/ids.ts, and every rule the add-on contributes, has one entry; no other id does", () => {
     const ids = [...ID_RULES].sort();
@@ -113,6 +181,12 @@ describe("every rule has a tier and a citation slot", () => {
     );
     const frozen = Object.fromEntries(Object.entries(STANDS_FOR).map(([id, s]): [string, string[]] => [id, sorted(s.map((x) => `openings.${x}`))]));
     expect(actual).toStrictEqual(frozen);
+  });
+
+  it("each rule has exactly the tier frozen in this test, so a tier correction is a visible test edit", () => {
+    const pairs = Object.entries(TIER_FROZEN).flatMap(([t, ids]) => ids.map((id): [string, string] => [`openings.${id}`, t]));
+    expect(pairs.length).toBe(ID_RULES.length);
+    expect(Object.fromEntries(ID_RULES.map((id) => [id, tierOf(id)]))).toStrictEqual(Object.fromEntries(pairs));
   });
 });
 

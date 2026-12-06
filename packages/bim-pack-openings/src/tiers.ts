@@ -10,8 +10,8 @@
  *
  * A tier changes no severity, finding id, rule version, pass or fail: the engine still sorts and counts by severity.
  * A rule that reports a check it couldn't decide (a "not checked") keeps its severity and carries the worst tier of
- * the checks it stands for (`notChecked.standsFor`; a test holds the two together, and freezes each list). An empty
- * list is a declared tier: the check it stands for has no rule of its own.
+ * the checks it stands for (`notChecked.standsFor`; a test holds the two together, and freezes each list and every
+ * rule's tier). An empty list is a declared tier: the check it stands for has no rule of its own.
  *
  * Known hole: when the model holds no hardware-set records, hardware_set_missing is unavailable (rules/hardware.ts), so
  * no life-safety "not checked" appears and the closing and egress-lock rules return without a finding.
