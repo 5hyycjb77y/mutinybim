@@ -62,6 +62,7 @@ export interface OptInProbe {
 export function optInProbeModule(specifiers: readonly string[]): string {
   const loaders = specifiers.map((s) => `  [${JSON.stringify(s)}, () => import(${JSON.stringify(s)})],`);
   return [
+    'import { writeFileSync } from "node:fs";',
     'import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";',
     "const listed: [string, () => Promise<Record<string, unknown>>][] = [",
     ...loaders,
@@ -78,7 +79,8 @@ export function optInProbeModule(specifiers: readonly string[]): string {
     "      entries.push({ package: name, loadError: err instanceof Error ? err.message : String(err) });",
     "    }",
     "  }",
-    "  process.stdout.write(JSON.stringify({ firstPartyIds: FIRST_PARTY_ADDONS.map((p) => p.manifest.id), entries }));",
+    "  // To the file the build names, not stdout: a listed module may print while it loads.",
+    "  writeFileSync(process.argv[2] as string, JSON.stringify({ firstPartyIds: FIRST_PARTY_ADDONS.map((p) => p.manifest.id), entries }));",
     "}",
     "void probe();",
     "",

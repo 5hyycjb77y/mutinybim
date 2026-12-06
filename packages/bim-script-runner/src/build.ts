@@ -11,7 +11,7 @@
  */
 import { build, type Plugin } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { OPT_IN_INVENTORY_FILE, checkOptInProbe, optInAddOnNames, optInPacksModule, optInProbeModule, type OptInAddOn, type OptInProbe } from "./opt-in";
@@ -62,14 +62,15 @@ async function probeOptInAddOns(specifiers: readonly string[], common: Common, r
     } catch (err: unknown) {
       throw new Error(`The script machine's opt-in add-on list is wrong: a listed module can't be bundled (${err instanceof Error ? err.message : String(err)}).`);
     }
-    let printed: string;
+    // The probe writes its result to a file: what a listed module prints at load goes to stdout and stays out of it.
+    const result = join(dir, "probe.json");
     try {
-      printed = execFileSync(process.execPath, [probe], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      execFileSync(process.execPath, [probe, result], { encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
     } catch (err: unknown) {
       const stderr = (err as { stderr?: unknown }).stderr;
       throw new Error(`The script machine's opt-in add-on list couldn't be checked: loading the listed modules stopped (${typeof stderr === "string" && stderr.trim() ? stderr.trim() : String(err)}).`);
     }
-    return checkOptInProbe(JSON.parse(printed) as OptInProbe);
+    return checkOptInProbe(JSON.parse(readFileSync(result, "utf8")) as OptInProbe);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
