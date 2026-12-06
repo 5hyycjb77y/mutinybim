@@ -1,0 +1,116 @@
+[
+  {
+    "id": "DLY-1/design",
+    "module": "DLY1Opening",
+    "config": "design.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "design",
+    "completeGraph": { "generated": 1282, "states": 276, "edges": 1281 },
+    "liveness": {
+      "property": "EventuallyReleased",
+      "fairness": "WF_vars(Tick)",
+      "verdict": "holds",
+      "checkedBy": "TLC only: the TypeScript explorer checks no liveness",
+      "graphSha256": "cfe1541f43423139f2e9ff1bd45783a2d2be7581dbd9bd15179b95978088a2b1"
+    },
+    "description": "2 s nuisance delay within a 15 s total; can't be withdrawn after the nuisance delay; with Tick weakly fair, every committed exit is eventually released."
+  },
+  {
+    "id": "DLY-1/no-nuisance",
+    "module": "DLY1Opening",
+    "config": "no-nuisance.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "design",
+    "completeGraph": { "generated": 1354, "states": 292, "edges": 1353 },
+    "liveness": {
+      "property": "EventuallyReleased",
+      "fairness": "WF_vars(Tick)",
+      "verdict": "holds",
+      "checkedBy": "TLC only: the TypeScript explorer checks no liveness",
+      "graphSha256": "14cf685f1b5ced76d140082acace9bd332a858d5eb8980b5dfdc1bdf96a87b77"
+    },
+    "description": "No nuisance delay; the same 15 s total delayed-egress contract."
+  },
+  {
+    "id": "DLY-1/timer-30-instead-15",
+    "module": "DLY1Opening",
+    "config": "timer-30-instead-15.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "ReleaseByDeadline",
+      "witnessStates": 32
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 2362, "states": 516, "edges": 2361 },
+    "description": "The controller is set to a 30 s total when the design requires 15 s."
+  },
+  {
+    "id": "DLY-1/nuisance-dip-inverted",
+    "module": "DLY1Opening",
+    "config": "nuisance-dip-inverted.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NuisanceBound",
+      "witnessStates": 6
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 1246, "states": 268, "edges": 1245 },
+    "description": "The nuisance setting selects 3 s when the design permits 2 s."
+  },
+  {
+    "id": "DLY-1/cancel-after-commit",
+    "module": "DLY1Opening",
+    "config": "cancel-after-commit.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "Irrevocable",
+      "witnessStates": 7
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 1372, "states": 296, "edges": 1371 },
+    "description": "Letting go of the bar wrongly resets a countdown that was already committed."
+  },
+  {
+    "id": "DLY-1/fire-bypassed",
+    "module": "DLY1Opening",
+    "config": "fire-bypassed.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "FireRelease",
+      "witnessStates": 2
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 7676, "states": 1584, "edges": 7675 },
+    "description": "The fire signal leaves the delayed-egress controller and the lock powered."
+  },
+  {
+    "id": "DLY-1/immediate-egress",
+    "module": "DLY1Opening",
+    "config": "immediate-egress.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "FreeEgress",
+      "witnessStates": 1
+    },
+    "category": "qualification",
+    "completeGraph": { "generated": 1282, "states": 276, "edges": 1281 },
+    "description": "A universal immediate free-egress requirement is incompatible with this category at armed rest: a qualification finding, not a setting fault."
+  },
+  {
+    "id": "DLY-1/restart-retention",
+    "module": "DLY1Opening",
+    "config": "restart-retention.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "ManualResetRequired",
+      "witnessStates": 34
+    },
+    "category": "qualification",
+    "completeGraph": { "generated": 1282, "states": 276, "edges": 1281 },
+    "description": "Power-return behaviour is not established and is modelled as arming: a power cycle can relock without a manual reset. A qualification finding, not a setting fault."
+  }
+]

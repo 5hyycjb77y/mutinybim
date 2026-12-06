@@ -5,7 +5,8 @@
 //
 // A pass case passes only when TLC exits 0 having finished the search with no error. A fault case passes only when
 // TLC reports its EXACT named property, exits with the invariant (12) or action-property (13) code, and gives a
-// counterexample of the expected length. Parser errors, incomplete searches, deadlocks and a missing or unpinned jar
+// counterexample of the expected length. A pass case with a liveness record in cases.json (DLY-1) passes only when
+// TLC also logged its temporal check over the whole state space it found. Parser errors, incomplete searches, deadlocks and a missing or unpinned jar
 // are errors. Every result is evidence about a bounded design model, never an installation approval.
 //
 // Writes, per opening: results.json, proof/<case>.txt (TLC's log with staging paths replaced), and
@@ -58,6 +59,7 @@ function loadCases() {
       if (!existsSync(join(dir, raw.config))) throw new Error(`missing config ${raw.config}`);
       if (!["pass", "invariant", "action"].includes(raw.expected.kind)) throw new Error("unknown expected verdict kind");
       if (raw.expected.kind !== "pass" && !raw.expected.name) throw new Error("a fault case needs a property name");
+      if (raw.liveness && (raw.expected.kind !== "pass" || !/^[A-Za-z0-9_]+$/.test(raw.liveness.property ?? ""))) throw new Error(`a liveness record needs a pass case and a property name (${opening})`);
       cases.push({ ...raw, id, opening, dir });
     }
     const cfgs = readdirSync(dir).filter((n) => n.endsWith(".cfg")).sort();
@@ -90,6 +92,12 @@ const counts = (log) => {
 const depthOf = (log) => {
   const m = /The depth of the complete state graph search is (\d+)/.exec(log);
   return m ? Number(m[1]) : null;
+};
+
+/** TLC's temporal-property pass over the complete state space, when it ran one. */
+const temporalOf = (log) => {
+  const m = /Checking temporal properties for the complete state space with ([\d,]+) total distinct states/.exec(log);
+  return m ? { states: Number(m[1].replace(/,/g, "")), finished: /Finished checking temporal properties in /.test(log) } : null;
 };
 
 /** The graph configuration: the case's constants, no checks, deadlock allowed, as the graph exporter needs. */
@@ -128,15 +136,20 @@ try {
     const trace = actual.kind === "pass" || actual.kind === "execution-error" ? [] : parseTlcTrace(run.log);
     const n = counts(run.log);
     const wantExit = c.expected.kind === "pass" ? 0 : c.expected.kind === "invariant" ? 12 : 13;
-    const matched = !run.error && run.status === wantExit && actual.kind === c.expected.kind &&
+    // A liveness property (cases.json "liveness") is TLC's alone: its pass counts only if TLC really checked the
+    // temporal properties over the complete state space it reports.
+    const temporal = temporalOf(run.log);
+    const livenessChecked = !c.liveness || (cfg.properties.includes(c.liveness.property) && temporal !== null && n !== null && temporal.states === n.distinct && temporal.finished);
+    const matched = !run.error && run.status === wantExit && actual.kind === c.expected.kind && livenessChecked &&
       (c.expected.kind === "pass" ? n !== null && n.left === 0 : actual.name === c.expected.name && trace.length > 0 &&
         (c.expected.witnessStates === undefined || trace.length === c.expected.witnessStates));
     const record = { id: c.id, config: c.config, configSha256: sha(cfgText), expected: c.expected, actual, exit: run.status, matched,
-      generated: n?.generated ?? null, distinct: n?.distinct ?? null, depth: depthOf(run.log), traceStates: trace.length, trace };
+      generated: n?.generated ?? null, distinct: n?.distinct ?? null, depth: depthOf(run.log), traceStates: trace.length, trace,
+      ...(c.liveness ? { liveness: { property: c.liveness.property, temporalStates: temporal?.states ?? null, checked: livenessChecked } } : {}) };
     const proof = join(c.dir, "proof");
     mkdirSync(proof, { recursive: true });
     writeFileSync(join(proof, `${c.id}.txt`), normalize(run.log));
-    console.log(`${matched ? "OK" : "UNEXPECTED"} ${c.opening}/${c.id}: ${actual.name || actual.kind}; exit ${run.status}; ${record.generated ?? "-"}/${record.distinct ?? "-"} states; witness ${trace.length}`);
+    console.log(`${matched ? "OK" : "UNEXPECTED"} ${c.opening}/${c.id}: ${actual.name || actual.kind}; exit ${run.status}; ${record.generated ?? "-"}/${record.distinct ?? "-"} states; witness ${trace.length}${c.liveness ? `; liveness ${c.liveness.property} ${livenessChecked ? `checked over ${temporal.states} states` : "NOT CHECKED"}` : ""}`);
     if (!matched) {
       failed = true;
       console.error(normalize(run.log).slice(-3000));
