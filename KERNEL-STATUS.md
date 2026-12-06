@@ -1,6 +1,15 @@
 # Parametric kernel loop
 
-K0 passed the batch-2 content check. K1 is in progress. K2, K3, K4 and K5 have not started. The loop has used 2 of 10 agent sessions.
+K0 and K1 are complete. K2 is in progress. The loop has used **3 of 10 agent sessions**.
+
+| Job | Status | Result |
+|---|---|---|
+| K0 | Done | Batch-2 content verified. The full provenance report is private. |
+| K1 | Done | [Fork proposal](https://github.com/5hyycjb77y/mutinybim/tree/dot/kernel-pr1-main) · [Merge and test report](https://github.com/5hyycjb77y/mutinybim/blob/715c9b7be50a7e0f78c09c71cf1b92720f6a7c87/KERNEL-K1.md) |
+| K2 | In progress | Next stack slice under way. |
+| K3 | Held | Pending. |
+| K4 | Held | Pending. |
+| K5 | Held | Pending. |
 
 ## Evidence
 
@@ -10,7 +19,21 @@ K0 passed the batch-2 content check. K1 is in progress. K2, K3, K4 and K5 have n
 
 **Read.** The open draft conflicts with pinned upstream main. At this checkpoint it has zero conversation comments, review comments and reviews. In the previously inspected CI run, `docs-current` was the only failing test. [Upstream PR #439](https://github.com/permitzip/mutinybim/pull/439)
 
-**Design.** K0 establishes content and provenance. Build, test and merge readiness remain open. Batches 3 and 4 remain frozen.
+**Ran (K1).** On merge `2140428025a57c0064552ddf4e77e5fe7b1f0daa`, 562 suites and 3,841 tests passed across kernel, lint, sync, plugin and authority. Twelve suites and 33 tests were skipped, with one existing kernel todo. The historical `docs-current` test, docs checks, package and authority typechecks, ESLint and import-layer checks passed. The proposal tip adds only the verification report to the tested merge.
+
+**Read (K1).** The only conflict was in `packages/bim-sync/src/protocol-version.ts`. Both client and server retained the union of the parents’ advertisements, including `parts:formula_inverse_trig_1`, `routing:profile_paths` and `underlays:cad_3d_placement` exactly once each. Both retained protocol version 2.
+
+**Design.** K1 is a fork proposal. The loop has taken no upstream action on #439. Batches 3 and 4 remain frozen.
+
+## Proposed tips
+
+| Slice | Fork branch | Proposed tip | Upstream base |
+|---|---|---|---|
+| PR1 | `dot/kernel-pr1-main` | `715c9b7be50a7e0f78c09c71cf1b92720f6a7c87` | `855ebce397775d66f6c820b6ba0e45a7b7c21d86` |
+| PR2 | Pending | Pending | — |
+| PR3 | Pending | Pending | — |
+| PR4 | Pending | Pending | — |
+| PR5 | Pending | Pending | — |
 
 ## Pinned tips
 
