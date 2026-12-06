@@ -1,0 +1,1567 @@
+{
+  "schema": "door-detailer-tlc-results/v1",
+  "opening": "DLY-1",
+  "tool": "2.19 of 08 August 2024 (rev: 5a47802)",
+  "jarSha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "jarUrl": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
+  "workers": 1,
+  "seed": 1,
+  "tickSeconds": 0.5,
+  "java": "openjdk version \"21.0.13.1\" 2026-11-17",
+  "node": "v22.23.4",
+  "command": "TLA2TOOLS=/abs/path/tla2tools.jar node scripts/check.mjs",
+  "moduleSha256": {
+    "CLS1Opening.tla": "6a54ea43d2bb1addf72e10bc6cc2085dcfa2d273c7b8e6e56dad8d073bfbb197",
+    "DLY1Opening.tla": "174996663e6b54deafc7b8a39fe7914ab7313da74af06f060ac77df317792dd5",
+    "DelayedEgress.tla": "62ea294d9c2da99c1cf57e40c8b77170188bfd3aa8cf6c58c5aa32c995a04016",
+    "ElectrifiedMortise.tla": "ce158ae68a861de828d7fdfc8fb9b76da8a1c3e44089071c15728ab9d673b7df",
+    "FireAlarmRelay.tla": "1af54cbbb981fb5808b2ebb22c775159021e01e710e4dc06afab1c229062faf9",
+    "MAG1Opening.tla": "93be19ad6cc47ce16256695a7b76dff7eb47d1c6f2c1b64955ae2d949251482b",
+    "MOR1Opening.tla": "2f69c02a6dec0cb72d3c2db9b7d964f58c19151d7667dcf1e99e35ad2c88619b",
+    "MagLock.tla": "c0e2a71515f8851b2f4df01918ae578411a60b1fc00fa730ff1d42dc65ddd847",
+    "Panel.tla": "39d5b41b4606456152b8d049472fa03f0b571b0c01a9b13c788cecafb78706a6",
+    "PowerTransfer.tla": "fbe51e30fa7ce8aac330fe07c364a98cab2d2886fba7c58a0e0ade7cac2ce2b9",
+    "RexSensor.tla": "62e46b76eef567dcb6619f435d09071d92bdb89ada90d5c277e51158f87b86bc",
+    "STA1Opening.tla": "e3b67f8688a31efc60556bb000fc770ae67d1cf4a59f73a17766cb199b5736c9",
+    "STR1Opening.tla": "0788fa2cf8a59fe8e18e38a29b296d62cd21baf2c786a3ae42f7c60d70330a6e",
+    "Strike.tla": "fe33aa950a5ed85040d316b3cd9d04b24c4b74ab30028341f5598a8e852b9f6e",
+    "Supply.tla": "9d3769c92f58432014452f1285075b4cb658b64f2e735343856c59778c54cff5",
+    "TimedExitButton.tla": "eb3a532f1e719b0fcbbec92470c6c484a45021cd8459e7678399775fb71a4a78"
+  },
+  "casesSha256": "59abf160a4831f1d90c0e892806768717246b3626b8d741b9f97c6e7f7ca9435",
+  "allExpectedResultsMatched": true,
+  "allGraphsAgree": true,
+  "cases": [
+    {
+      "id": "design",
+      "config": "design.cfg",
+      "configSha256": "2ce67988ce4912485a862abcd976e8f8374130858ff08705ee878b935fd0aa1f",
+      "expected": {
+        "kind": "pass"
+      },
+      "actual": {
+        "kind": "pass"
+      },
+      "exit": 0,
+      "matched": true,
+      "generated": 1282,
+      "distinct": 276,
+      "depth": 67,
+      "traceStates": 0,
+      "trace": [],
+      "liveness": {
+        "property": "EventuallyReleased",
+        "temporalStates": 276,
+        "checked": true
+      }
+    },
+    {
+      "id": "no-nuisance",
+      "config": "no-nuisance.cfg",
+      "configSha256": "0ecaba75059cba0c5446890d1bfd0e38fc4685284ae7cd2b7f15301b3f9d047b",
+      "expected": {
+        "kind": "pass"
+      },
+      "actual": {
+        "kind": "pass"
+      },
+      "exit": 0,
+      "matched": true,
+      "generated": 1354,
+      "distinct": 292,
+      "depth": 67,
+      "traceStates": 0,
+      "trace": [],
+      "liveness": {
+        "property": "EventuallyReleased",
+        "temporalStates": 292,
+        "checked": true
+      }
+    },
+    {
+      "id": "timer-30-instead-15",
+      "config": "timer-30-instead-15.cfg",
+      "configSha256": "9e1cfcbbcf227b23056a0ba4b4cd1fa56f98ac14a87387fa3d7d5dccc192d7e2",
+      "expected": {
+        "kind": "invariant",
+        "name": "ReleaseByDeadline",
+        "witnessStates": 32
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "ReleaseByDeadline"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 582,
+      "distinct": 130,
+      "depth": 32,
+      "traceStates": 32,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": false,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "Press",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 1,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 1
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 2,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 2
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 3,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 3
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 4,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 4
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 5,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 5
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 6,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 6
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 7,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 7
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 8,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 8
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 9,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 9
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 10,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 10
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 11,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 11
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 12,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 12
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 13,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 13
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 14,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 14
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 15,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 15
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 16,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 16
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 17,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 17
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 18,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 18
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 19,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 19
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 20,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 20
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 21,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 21
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 22,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 22
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 23,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 23
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 24,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 24
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 25,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 25
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 26,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 26
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 27,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 27
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 28,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 28
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 29,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 29
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 30,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": "nuisance-dip-inverted",
+      "config": "nuisance-dip-inverted.cfg",
+      "configSha256": "ab3c43c41974e4f2e9a6819caf4196fe577db5d0b7198ea8ed7a87e402945f35",
+      "expected": {
+        "kind": "invariant",
+        "name": "NuisanceBound",
+        "witnessStates": 6
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "NuisanceBound"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 131,
+      "distinct": 30,
+      "depth": 6,
+      "traceStates": 6,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": false,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "Press",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 1,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 1
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 2,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 2
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 3,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 3
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 4,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel-after-commit",
+      "config": "cancel-after-commit.cfg",
+      "configSha256": "4932420c1ed517bec72872a4912e343432d248bf33350be58678f0c4ee7bb9f0",
+      "expected": {
+        "kind": "invariant",
+        "name": "Irrevocable",
+        "witnessStates": 7
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "Irrevocable"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 149,
+      "distinct": 32,
+      "depth": 7,
+      "traceStates": 7,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": false,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "Press",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 1,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 1
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 2,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 2
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 3,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 3
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 4,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 4
+          }
+        },
+        {
+          "action": "LetGo",
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": false,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "fire-bypassed",
+      "config": "fire-bypassed.cfg",
+      "configSha256": "c8638551831dff54e80f58dfdc4f25cb68b593d84a9195399e4ec8624dec48fa",
+      "expected": {
+        "kind": "invariant",
+        "name": "FireRelease",
+        "witnessStates": 2
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "FireRelease"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 4,
+      "distinct": 4,
+      "depth": 2,
+      "traceStates": 2,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": false,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "FireOn",
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": false,
+            "fireLatch": true,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": true,
+            "owed": false,
+            "age": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "immediate-egress",
+      "config": "immediate-egress.cfg",
+      "configSha256": "ff5b2ae57f4d777cf62244e668e75a761c8ea8d509546131d17a26bea03e02e0",
+      "expected": {
+        "kind": "invariant",
+        "name": "FreeEgress",
+        "witnessStates": 1
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "FreeEgress"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": null,
+      "distinct": null,
+      "depth": null,
+      "traceStates": 1,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": false,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "restart-retention",
+      "config": "restart-retention.cfg",
+      "configSha256": "3a389d3918447e1f9ccc9163a9dfcc9ba70002bfc8680fd5d2f9429429b0eb45",
+      "expected": {
+        "kind": "invariant",
+        "name": "ManualResetRequired",
+        "witnessStates": 34
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "ManualResetRequired"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 625,
+      "distinct": 144,
+      "depth": 34,
+      "traceStates": 34,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": false,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "Press",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 1,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 1
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 2,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 2
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "nuisance",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 3,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 3
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 4,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 4
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 5,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 5
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 6,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 6
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 7,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 7
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 8,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 8
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 9,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 9
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 10,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 10
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 11,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 11
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 12,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 12
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 13,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 13
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 14,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 14
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 15,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 15
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 16,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 16
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 17,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 17
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 18,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 18
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 19,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 19
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 20,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 20
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 21,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 21
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 22,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 22
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 23,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 23
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 24,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 24
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 25,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 25
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 26,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 26
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 27,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 27
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 28,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 28
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "countdown",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": false,
+            "elapsed": 29,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 29
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "phase": "released",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": true,
+            "elapsed": 30,
+            "supplyOn": true,
+            "fire": false,
+            "owed": true,
+            "age": 30
+          }
+        },
+        {
+          "action": "PowerLoss",
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": true,
+            "elapsed": 0,
+            "supplyOn": false,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        },
+        {
+          "action": "PowerReturn",
+          "state": {
+            "phase": "armed",
+            "doorClosed": true,
+            "pressure": true,
+            "fireLatch": false,
+            "releaseRecorded": true,
+            "elapsed": 0,
+            "supplyOn": true,
+            "fire": false,
+            "owed": false,
+            "age": 0
+          }
+        }
+      ]
+    }
+  ],
+  "graphs": [
+    {
+      "id": "design",
+      "file": "graph/design.graph.json",
+      "bytes": 21126,
+      "sha256": "cfe1541f43423139f2e9ff1bd45783a2d2be7581dbd9bd15179b95978088a2b1",
+      "graphConfigSha256": "f24c7f552f07cea2150bbee294f106441291b9370d5dc5aa4935b2f974ab1d39",
+      "generated": 1282,
+      "states": 276,
+      "edges": 1281,
+      "occurrences": 1281,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 67,
+      "agreesWithCases": true
+    },
+    {
+      "id": "no-nuisance",
+      "file": "graph/no-nuisance.graph.json",
+      "bytes": 22343,
+      "sha256": "14cf685f1b5ced76d140082acace9bd332a858d5eb8980b5dfdc1bdf96a87b77",
+      "graphConfigSha256": "3223155ccf20b7e78784256d5062375af094a86521f24c06f9c644db6abc0ad0",
+      "generated": 1354,
+      "states": 292,
+      "edges": 1353,
+      "occurrences": 1353,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 67,
+      "agreesWithCases": true
+    },
+    {
+      "id": "timer-30-instead-15",
+      "file": "graph/timer-30-instead-15.graph.json",
+      "bytes": 39576,
+      "sha256": "94982fccf24677f868b9a0fa7b14237c15e84730f2749c86a88869830114d492",
+      "graphConfigSha256": "33047e37dde5f38e1158d5bbeb88f99b9c0b9fc06218f25f5623c611abccae71",
+      "generated": 2362,
+      "states": 516,
+      "edges": 2361,
+      "occurrences": 2361,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 127,
+      "agreesWithCases": true
+    },
+    {
+      "id": "nuisance-dip-inverted",
+      "file": "graph/nuisance-dip-inverted.graph.json",
+      "bytes": 20502,
+      "sha256": "6336c8d318aa2a1b2c9d74ba89d7bb00790a46eae59d4625dc2e477f2ca50de6",
+      "graphConfigSha256": "9e975ed0f956dd2a9d8199a4f22ada8aba2cdb71b009e3e2e3be5bd60d084294",
+      "generated": 1246,
+      "states": 268,
+      "edges": 1245,
+      "occurrences": 1245,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 67,
+      "agreesWithCases": true
+    },
+    {
+      "id": "cancel-after-commit",
+      "file": "graph/cancel-after-commit.graph.json",
+      "bytes": 22468,
+      "sha256": "50065a0d10d9cc1819b080e81841870db0f2010c9a4e19f7d3324ddbea811757",
+      "graphConfigSha256": "e371fc17020120a3323de3e3666abecce2e02f48d58e40eecdc749e68a2770ac",
+      "generated": 1372,
+      "states": 296,
+      "edges": 1371,
+      "occurrences": 1371,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 67,
+      "agreesWithCases": true
+    },
+    {
+      "id": "fire-bypassed",
+      "file": "graph/fire-bypassed.graph.json",
+      "bytes": 132345,
+      "sha256": "3dcec566f5b19cd7dc5d4af66bcb9dc9970a695852a1857457e937352c8832c7",
+      "graphConfigSha256": "ac64e08d86ffce7f530ea9e7ce60e50e65036f3957ae5712bcc0f0d246c709fc",
+      "generated": 7676,
+      "states": 1584,
+      "edges": 7675,
+      "occurrences": 7675,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 72,
+      "agreesWithCases": true
+    },
+    {
+      "id": "immediate-egress",
+      "file": "graph/immediate-egress.graph.json",
+      "bytes": 21126,
+      "sha256": "cfe1541f43423139f2e9ff1bd45783a2d2be7581dbd9bd15179b95978088a2b1",
+      "graphConfigSha256": "f24c7f552f07cea2150bbee294f106441291b9370d5dc5aa4935b2f974ab1d39",
+      "generated": 1282,
+      "states": 276,
+      "edges": 1281,
+      "occurrences": 1281,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 67,
+      "agreesWithCases": true
+    },
+    {
+      "id": "restart-retention",
+      "file": "graph/restart-retention.graph.json",
+      "bytes": 21126,
+      "sha256": "cfe1541f43423139f2e9ff1bd45783a2d2be7581dbd9bd15179b95978088a2b1",
+      "graphConfigSha256": "f24c7f552f07cea2150bbee294f106441291b9370d5dc5aa4935b2f974ab1d39",
+      "generated": 1282,
+      "states": 276,
+      "edges": 1281,
+      "occurrences": 1281,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 67,
+      "agreesWithCases": true
+    }
+  ],
+  "note": "A reproduced counterexample is a successful regression check, never a safe-design verdict. Design intent only."
+}

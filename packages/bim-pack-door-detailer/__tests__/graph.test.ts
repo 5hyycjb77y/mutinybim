@@ -7,7 +7,8 @@
  *
  * The gate is mandatory for every opening: without TLC's graphs this file fails. STR-1's graphs come from the P8 round;
  * MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configurations); MAG-1's
- * from the step 3 run (TLC 2.19, Colab CPU, 6 Dec 2026, 6 configurations). An opening added later may wait on its TLC run
+ * from the step 3 run (TLC 2.19, Colab CPU, 6 Dec 2026, 6 configurations); DLY-1's from the step 4 run (TLC 2.19,
+ * Colab CPU, 6 Dec 2026, 8 configurations). An opening added later may wait on its TLC run
  * only while MAY_BE_PENDING names it: then graph/PENDING-TLC.md stands alone in its folder, its byte-for-byte gate is
  * NOT checked, and the output lists it as a todo. Remove the id in the change that commits its graphs.
  *
@@ -17,8 +18,8 @@
  * repeated-edge list (receipts since step 3), the explorer's list must hash the same too.
  *
  * DLY-1's liveness property (EventuallyReleased under WF(Tick)) is TLC's alone. cases.json records TLC's verdict
- * beside the hash of the graph it was checked on; this file holds that hash to the explorer's graph now and, once the
- * receipt lands, to TLC's graph and to the receipt's record that TLC ran its temporal check over every state.
+ * beside the hash of the graph it was checked on; this file holds that hash to the explorer's graph, to TLC's graph and
+ * to the receipt's record that TLC ran its temporal check over every state.
  *
  * Counts alone are not evidence: the last blocks show wrong ports whose counts all match and which only the graph
  * comparison rejects.
@@ -30,8 +31,8 @@ import { GRAPH_FILE_LIMIT_BYTES as JS_GRAPH_FILE_LIMIT_BYTES } from "../scripts/
 import { canonicalFromExploration, explore, GRAPH_FILE_LIMIT_BYTES, MODEL_IDS, OPENING_MODELS, serializeGraph, type ModelConstants, type ModelId, type OpeningModel, type Spec, type State } from "../src";
 import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, moduleClosure, openingDir, pendingFile, type CaseRow } from "./helpers/formal";
 
-/** The openings allowed to wait on TLC: DLY-1 until its step 4 run lands. STR-1 never is. */
-const MAY_BE_PENDING: readonly ModelId[] = ["DLY-1"];
+/** The openings allowed to wait on TLC: none since DLY-1's step 4 run landed. STR-1 never is. */
+const MAY_BE_PENDING: readonly ModelId[] = [];
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 

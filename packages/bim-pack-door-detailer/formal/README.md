@@ -57,8 +57,9 @@ installation, and no file describes a real door, building or product.
     logs for every opening, and a graph file exactly where the receipt names one. STR-1's come from the P8
     round; MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configs); MAG-1's
     from the step 3 run (TLC 2.19, Colab CPU, 6 Dec 2026, 6 configs, every graph pinned by hash, so it has no
-    `graph/` folder). An opening added later may carry `graph/PENDING-TLC.md` until its TLC run lands, only while the
-    graph test lists it as allowed to wait. DLY-1 does, until its step 4 run lands.
+    `graph/` folder); DLY-1's from the step 4 run (TLC 2.19, Colab CPU, 6 Dec 2026, 8 configs, every graph a file).
+    An opening added later may carry `graph/PENDING-TLC.md` until its TLC run lands, only while the graph test lists it
+    as allowed to wait. None does now.
   - A canonical graph over 512 KiB (`GRAPH_FILE_LIMIT_BYTES`) is not written as a file. The receipt pins it by the
     SHA-256 of TLC's canonical JSON (with `file: null` and its size), and the explorer's canonical JSON must hash the
     same. Every receipt written since step 3 also pins each graph's repeated-edge list: the edges TLC produced more

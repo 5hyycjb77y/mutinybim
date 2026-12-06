@@ -191,8 +191,9 @@ Three kinds of finding, kept apart as the earlier project kept them:
 On an exit door, Openings' `openings.egress_held_fail_safe` warning stays, and DLY-1 confirms its premise as a
 qualification, not a wiring error. DLY-1 is small: 276 states as designed, 508 at its largest settings.
 
-**The TLC graph gate for DLY-1 is pending** until its receipt is committed (`formal/openings/DLY-1/graph/PENDING-TLC.md`).
-Until then its byte-for-byte gate, its receipt checks and its liveness receipt check are todos.
+TLC's receipt for DLY-1 comes from the step 4 run (TLC 2.19, Colab CPU, 6 Dec 2026): all 8 cases matched, all 8
+graphs (21 to 132 KB, committed as files) are byte-identical to the explorer's, and TLC checked `EventuallyReleased`
+over all 276 (design) and 292 (no-nuisance) states.
 
 ## Why the lint result can be trusted, and how far
 
