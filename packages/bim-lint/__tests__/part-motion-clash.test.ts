@@ -341,8 +341,10 @@ describe("part-motion-clash", () => {
     const [hit] = of(findings, "clash-motion");
     expect(hit?.motion?.missedMm).toBeNull();
     expect(of(findings, "clash-motion-untested")[0]?.message).toMatch(/^FP-1's folding travel can't be vouched for between its tested states: "Pivot"'s angle/);
-    // The swept clearance it keeps is the tested box, and the clearance check says that too.
-    expect(of(findings, "clearance-intrusion").find((f) => f.severity === "warning" && f.elementIds.length === 1)?.message).toMatch(/^FP-1's folding travel is checked only where its tested states put it: "Pivot"'s angle/);
+    // The swept clearance checks the travel's proven reach, and each clearance finding on it says the travel is uncertified.
+    const clearance = of(findings, "clearance-intrusion").filter((f) => f.elementIds.includes("leaves-1"));
+    expect(clearance.length).toBeGreaterThan(0);
+    for (const f of clearance) expect(f.message).toMatch(/\(uncertified travel\)|^Incomplete clearance coverage/);
   });
 
   it("a move or room a person is told to give rounds up at the figure shown", () => {
