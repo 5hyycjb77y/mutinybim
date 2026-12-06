@@ -87,6 +87,11 @@ export interface ScriptReadEntry {
   readonly signature: string;
 }
 
+/** Code-point order: the same on every machine (a locale's collation puts "_", ":" and "." first, in its own order). */
+function codePointOrder(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function scriptAddOnReads(): readonly ScriptReadEntry[] {
   const set = activePackSet();
   const own = new Map(set.packs.filter((p) => !p.manifest.firstParty && !isFirstPartyPackId(p.manifest.id)).map((p) => [p.manifest.id, p.manifest]));
@@ -96,8 +101,7 @@ export function scriptAddOnReads(): readonly ScriptReadEntry[] {
     return pack ? rows.map(({ id, label }): ScriptReadEntry => ({
       kind: "read", name: id, label, addOn: packId, version: pack.version, signature: `ctx.read(${JSON.stringify(id)}, input)`,
     })) : [];
-  // Code-point order: the same on every machine (a locale's collation would put "_", ":" and "." first, in its own order).
-  }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }).sort((a, b) => codePointOrder(a.name, b.name));
 }
 
 /** One opt-in read's topic; the optional Showcase read (`<addOn>.showcase_commands`) comes with its worked script, examples/opt-in/showcase.ts. */
@@ -956,6 +960,18 @@ function score(query: readonly string[], phrase: string, fields: readonly { read
   return total;
 }
 
+/**
+ * Two hits with the same score: the kit's own (recipes, examples, functions,
+ * commands) by name as before, then a model's add-on reads in code-point
+ * order, so their order is the same on every machine. Keeping the two groups
+ * apart keeps the order total and leaves the kit's own order unchanged.
+ */
+function tiedHitOrder(a: ReferenceHit, b: ReferenceHit): number {
+  const aRead = a.kind === "read";
+  if (aRead !== (b.kind === "read")) return aRead ? 1 : -1;
+  return aRead ? codePointOrder(a.name, b.name) : a.name.localeCompare(b.name);
+}
+
 /** What the reference has on a topic ("how do I make a rooftop unit"), best first: recipes, kit functions and commands. */
 export function searchReference(query: string, limit = 8): readonly ReferenceHit[] {
   const q = words(query);
@@ -1007,7 +1023,7 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
   }
   const effectiveLimit = nsPrefix && nsMatches > limit ? nsMatches : limit;
   return hits
-    .sort((a, b) => b.score - a.score || a.hit.name.localeCompare(b.hit.name))
+    .sort((a, b) => b.score - a.score || tiedHitOrder(a.hit, b.hit))
     .slice(0, effectiveLimit)
     .map((h) => h.hit);
 }

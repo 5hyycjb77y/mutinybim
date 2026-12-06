@@ -122,15 +122,19 @@ describe("reference-did-you-mean", () => {
   });
 
   // Registry ids hold a-z, 0-9, "_", "." and ":"; a locale's collation puts the punctuation first, code points don't.
-  it("lists a model's add-on reads in code-point order, whatever the machine's locale", async () => {
-    const ids = ["mixed.beta", "mixed.alpha_2", "mixed.alpha:x", "mixed.alpha2", "mixed.alpha.x"];
+  // The s ids part ways by locale too: Estonian collation puts z before t, Lithuanian y before k.
+  it("lists and searches a model's add-on reads in code-point order, whatever the machine's locale", async () => {
+    const order = ["mixed.alpha.x", "mixed.alpha2", "mixed.alpha:x", "mixed.alpha_2", "mixed.beta", "mixed.s_t", "mixed.s_z", "mixed.si", "mixed.sk", "mixed.st", "mixed.sy", "mixed.sz"];
     const mixed = definePack({ id: "mixed", name: "Mixed punctuation", version: "0.1.0", kernel: "^1.14.0" }, [
-      contribute(PACK_READ_POINT, ids.map((id) => ({ id, label: id, run: () => null }))),
+      contribute(PACK_READ_POINT, [...order].reverse().map((id) => ({ id, label: id, run: () => null }))),
     ]);
     bindModelPacks("demo", PackSet.create([mixed]));
     try {
       const listed = ((await reference({ model_id: "demo" })).addon_reads as { name: string }[]).map((r) => r.name);
-      expect(listed).toEqual(["mixed.alpha.x", "mixed.alpha2", "mixed.alpha:x", "mixed.alpha_2", "mixed.beta"]);
+      expect(listed).toEqual(order);
+      // Every read here scores the same for this search, so the tie-break alone sets their order.
+      const searched = ((await reference({ model_id: "demo", search: "mixed.*" })).hits as { kind: string; name: string }[]).filter((h) => h.kind === "read").map((h) => h.name);
+      expect(searched).toEqual(order);
     } finally {
       unbindModelPacks("demo");
     }
