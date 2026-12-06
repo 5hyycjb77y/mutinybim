@@ -1,0 +1,161 @@
+[
+  {
+    "id": "LE-1/design",
+    "module": "LE1LibraryOpening",
+    "config": "design.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "design",
+    "completeGraph": { "generated": 20019, "states": 4299, "edges": 20018 },
+    "description": "Design settings: the released contact in series on ACTUATE, the release wait, and the inherited conditional properties."
+  },
+  {
+    "id": "LE-1/ungated-actuate",
+    "module": "LE1LibraryOpening",
+    "config": "ungated-actuate.cfg",
+    "expected": {
+      "kind": "action",
+      "name": "NoMotorStartWhileLocked",
+      "witnessStates": 6
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 20019, "states": 4299, "edges": 20018 },
+    "description": "ACTUATE's series released contact bypassed; the unconditional start property catches the supply-fault path the inherited exemption hides."
+  },
+  {
+    "id": "LE-1/short-entry-hold",
+    "module": "LE1LibraryOpening",
+    "config": "short-entry-hold.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstLockedStrike",
+      "witnessStates": 13
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 34395, "states": 6876, "edges": 34394 },
+    "description": "The strike's card hold (5 s) expires before a late entry clears the latch."
+  },
+  {
+    "id": "LE-1/short-exit-hold",
+    "module": "LE1LibraryOpening",
+    "config": "short-exit-hold.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstLockedStrike",
+      "witnessStates": 5
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 20235, "states": 4344, "edges": 20234 },
+    "description": "The exit hold (1 s) is too short to clear the latch."
+  },
+  {
+    "id": "LE-1/outside-to-rex",
+    "module": "LE1LibraryOpening",
+    "config": "outside-to-rex.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoReleaseFromOutsideWithoutCard",
+      "witnessStates": 3
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 31635, "states": 6454, "edges": 31454 },
+    "description": "Outside plate wired to the controller's exit-request input."
+  },
+  {
+    "id": "LE-1/fire-to-sequencer",
+    "module": "LE1LibraryOpening",
+    "config": "fire-to-sequencer.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoPoweredOpenDuringFire",
+      "witnessStates": 3
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 30681, "states": 6602, "edges": 30468 },
+    "description": "Fire on the sequencer's fire input commands motion instead of inhibiting the operator."
+  },
+  {
+    "id": "LE-1/dropped-fresh-rex",
+    "module": "LE1LibraryOpening",
+    "config": "dropped-fresh-rex.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstLockedStrike",
+      "witnessStates": 15
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 21857, "states": 4509, "edges": 21808 },
+    "description": "A powered controller loses a new exit request while an old release is still running."
+  },
+  {
+    "id": "LE-1/mid-cycle-power-loss",
+    "module": "LE1LibraryOpening",
+    "config": "mid-cycle-power-loss.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstHeldLatchAcrossPowerStates",
+      "witnessStates": 6
+    },
+    "category": "qualification",
+    "completeGraph": { "generated": 20019, "states": 4299, "edges": 20018 },
+    "description": "The inherited exemption for a security-supply fault, removed in a stronger property: the power-loss collision shows."
+  },
+  {
+    "id": "LE-1/all-power-exit",
+    "module": "LE1LibraryOpening",
+    "config": "all-power-exit.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "qualification",
+    "completeGraph": { "generated": 20019, "states": 4299, "edges": 20018 },
+    "description": "The stronger manual-open requirement: with both supplies lost and the leaf closed, it opens by hand."
+  },
+  {
+    "id": "LE-1/edge-wait",
+    "module": "LE1LibraryOpening",
+    "config": "edge-wait.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "design",
+    "completeGraph": { "generated": 20563, "states": 4405, "edges": 20562 },
+    "description": "Added here (not an earlier-project case): the edge wait, where the inside wait watches the released contact for a rising edge after the press."
+  },
+  {
+    "id": "LE-1/timer-or-confirm",
+    "module": "LE1LibraryOpening",
+    "config": "timer-or-confirm.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "design",
+    "completeGraph": { "generated": 17948, "states": 3898, "edges": 17947 },
+    "description": "Added here (not an earlier-project case): the sequencer starts after its delay or an early release, with ACTUATE still gated."
+  },
+  {
+    "id": "LE-1/native-gate",
+    "module": "LE1LibraryOpening",
+    "config": "native-gate.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstLockedStrike",
+      "witnessStates": 14
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 46327, "states": 9405, "edges": 46083 },
+    "description": "Added here (not an earlier-project case): the sequencer's own gate replaces the release wait; an inside hold enables a late outside push and the strike relocks as the operator starts."
+  },
+  {
+    "id": "LE-1/ack-wait",
+    "module": "LE1LibraryOpening",
+    "config": "ack-wait.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "design",
+    "completeGraph": { "generated": 20855, "states": 4468, "edges": 20854 },
+    "description": "Added here (not an earlier-project case): a per-request acknowledgement from the controller before the operator starts."
+  }
+]
