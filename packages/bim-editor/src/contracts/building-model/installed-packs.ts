@@ -17,19 +17,21 @@ export const PREVIEW_PACK_IDS: ReadonlySet<string> = new Set(INSTALLED_PACKS.map
 
 let installed: readonly Pack[] = INSTALLED_PACKS
 
-/** The host's add-ons now: `INSTALLED_PACKS`, unless a test installed others. */
+/** The host's add-ons now, including any its local startup configured. */
 export function installedPacks(): readonly Pack[] {
   return installed
 }
 
-/** Test seam: act as a host that has `packs` installed, until the returned undo runs. */
-export function installPacksForTest(packs: readonly Pack[]): () => void {
+/** Use this host's startup list until the returned undo runs. */
+export function installHostPacks(packs: readonly Pack[]): () => void {
   const before = installed
   installed = packs
   return () => {
     installed = before
   }
 }
+
+export const installPacksForTest = installHostPacks
 
 let firstPartyInstalled = false
 

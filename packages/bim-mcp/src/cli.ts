@@ -1,6 +1,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bim-kernel";
 import { createLocalHost, LOCAL_RUNS_WHERE, type LocalHost } from "./local/host";
+import { installLocalOptInAddOns } from "./local/opt-in";
 import { remoteModelServer, startInMemoryModelServer, type LocalModelServer } from "./local/model-server";
 import { LOCAL_SCHEMAS } from "./schemas";
 import { createBimToolServer, familySlug, TOOL_FAMILIES, type BimToolPack } from "./server";
@@ -123,6 +124,20 @@ export interface GivenModelServer {
 }
 
 export async function startCli(options: CliOptions, repoRoot: string, packsFor?: LocalPacksFactory, given?: GivenModelServer): Promise<Started> {
+  const undo = await installLocalOptInAddOns();
+  try {
+    const started = await serveLocal(options, repoRoot, packsFor, given);
+    if (!undo) return started;
+    return { ...started, async close() {
+      try { await started.close(); } finally { undo(); }
+    } };
+  } catch (err) {
+    undo?.();
+    throw err;
+  }
+}
+
+async function serveLocal(options: CliOptions, repoRoot: string, packsFor?: LocalPacksFactory, given?: GivenModelServer): Promise<Started> {
   // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is decided.
   installFirstPartyAddOns();
   const server = given ? given.server : options.modelServer ? remoteModelServer(options.modelServer, options.models) : startInMemoryModelServer();
