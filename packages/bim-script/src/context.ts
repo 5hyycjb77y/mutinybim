@@ -310,6 +310,21 @@ function missingTradesWords(slice: ModelSlice): string {
 }
 
 /**
+ * Why a read named for an add-on the model pins isn't here: the server
+ * running the script doesn't have that version, so the model runs without it
+ * (the binder leaves a pin its host lacks out). Null when the model pins no
+ * add-on by the read's prefix, or has that version loaded: "on this model" is
+ * then the true answer.
+ */
+function pinnedReadMissingWords(readId: string, slice: ModelSlice, loaded: PackSet): string | null {
+  const dot = readId.indexOf(".");
+  if (dot <= 0) return null;
+  const pin = slice.settings.packs?.find((p) => p.id === readId.slice(0, dot));
+  if (!pin || loaded.packs.some((p) => p.manifest.id === pin.id && p.manifest.version === pin.version)) return null;
+  return `No add-on read "${readId}" here: this model pins ${pin.id} ${pin.version}, which this server doesn't have, so the model runs without it. Add it to the server first (opt-in add-ons go in MUTINYBIM_OPT_IN_ADDONS). ctx.reads() lists this run's reads`;
+}
+
+/**
  * A script can't switch an add-on on. Where no host add-on list is registered
  * (the runner child), the kernel can only say the add-on "isn't installed on
  * this server". That isn't so when the model already uses that version (the
@@ -771,7 +786,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     read<T>(id: string, readInput?: unknown): T {
       const def = withPackSet(input.packs, () => activePackSet().items(PACK_READ_POINT).find((r) => r.id === id));
-      if (!def) throw new ScriptRunError(`No add-on read "${id}" on this model. ctx.reads() lists them${missingTradesWords(input.slice)}.`);
+      if (!def) {
+        const words = withPackSet(input.packs, () => pinnedReadMissingWords(id, input.slice, activePackSet())) ?? `No add-on read "${id}" on this model. ctx.reads() lists them`;
+        throw new ScriptRunError(`${words}${missingTradesWords(input.slice)}.`);
+      }
       const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}));
       if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`);
       return out as T;

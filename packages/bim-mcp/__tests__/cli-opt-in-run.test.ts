@@ -132,9 +132,24 @@ describe("an opt-in add-on through bim_run_script", () => {
     expect(body.message).not.toContain("a script can't switch");
   }, 120_000);
 
-  it.each(["unpinned", "other-version"])("the %s model is refused in the existing words", async (modelId) => {
-    const body = await run(modelId);
+  it("the unpinned model is refused in the existing words", async () => {
+    const body = await run("unpinned");
     expect(body).toMatchObject({ code: "script_error" });
     expect(body.message).toContain('No add-on read "optintest.answer" on this model. ctx.reads() lists them.');
+  }, 120_000);
+
+  // A model that pins a version this server doesn't have runs without it: the words say the server lacks it, not the model.
+  it("a model pinning a version the server doesn't have is told the server lacks it", async () => {
+    const body = await run("other-version");
+    expect(body).toMatchObject({ code: "script_error" });
+    expect(body.message).toContain('No add-on read "optintest.answer" here: this model pins optintest 0.2.0, which this server doesn\'t have, so the model runs without it.');
+    expect(body.message).not.toContain("on this model");
+  }, 120_000);
+
+  it("a model pinning an add-on the server has nowhere is told the same", async () => {
+    await models.seed(level("elsewhere-pinned", [{ id: "elsewhere", version: "1.0.0" }]));
+    const body = await run("elsewhere-pinned", READ_SCRIPT.replace(/optintest\./g, "elsewhere."));
+    expect(body).toMatchObject({ code: "script_error" });
+    expect(body.message).toContain('No add-on read "elsewhere.answer" here: this model pins elsewhere 1.0.0, which this server doesn\'t have');
   }, 120_000);
 });
