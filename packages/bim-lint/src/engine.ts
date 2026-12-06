@@ -3,6 +3,7 @@ import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/conv
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
 import { activeLintRules } from "./rules";
+import { checkObstacleEditSweeps } from "./rules/packs/spatial";
 import { elementName, elementShape } from "./shapes";
 import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
 
@@ -51,6 +52,8 @@ export interface LintScope {
   readonly changed: readonly string[];
   /** Known kinds of the changed elements across both sides of a committed edit. Used only to schedule readers. */
   readonly changedKinds?: ReadonlySet<string>;
+  /** Native obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
+  readonly obstacleEditBoxes?: readonly Aabb[];
   /** Run every system and document rule on everything (a full check). */
   readonly all?: boolean;
   /**
@@ -154,7 +157,7 @@ export class LintEngine {
   }
 
   /** Boxes `ids` have in `model` (before the engine reads it): the scope of an edit on both sides. */
-  boxesIn(model: ModelState, ids: readonly string[]): Aabb[] {
+  boxesIn(model: ModelState, ids: readonly string[], obstacles?: Aabb[]): Aabb[] {
     const out: Aabb[] = [];
     const levelElevation = (name: string) => this.state?.elevationOfLevel(name) ?? null;
     for (const id of ids) {
@@ -170,7 +173,10 @@ export class LintEngine {
         continue;
       }
       const s = elementShape(model.elements, el, levelElevation);
-      if (s) out.push(s.box);
+      if (s) {
+        out.push(s.box);
+        if (el.kind !== "slab" && el.kind !== "room") obstacles?.push(s.box);
+      }
     }
     return out;
   }
@@ -244,6 +250,19 @@ export class LintEngine {
       tick();
     }
     if (inScope.size > 0) tick();
+
+    // Travel can cross an edit even when its owner's parked body is outside
+    // the physical scope. Run only its swept checks for changed obstacles.
+    const obstacleBoxes = scope.obstacleEditBoxes;
+    if (obstacleBoxes?.length && state.sweptPartIds.size && elementRules.some((r) => r.id === "clearance-intrusion")) {
+      for (const id of state.sweptPartIds) {
+        if (inScope.has(id)) continue;
+        tick();
+        const part = model.elements[id];
+        if (part?.kind === "part") checkObstacleEditSweeps(ctx, part, obstacleBoxes);
+      }
+      tick();
+    }
 
     // Rules that read other kinds (`reads`): when the edit changed one of those kinds, re-run them on every element they lint, wherever it is.
     const readers = scope.all ? [] : elementRules.filter((r) => (r.reads?.length ?? 0) > 0);

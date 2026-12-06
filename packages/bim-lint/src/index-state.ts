@@ -159,6 +159,8 @@ export function pointInPolygon(x: number, y: number, poly: ReadonlyArray<{ reado
 export class IndexState {
   readonly grid = new UniformGrid();
   readonly surfaceGrid = new UniformGrid(3048);
+  /** Placed owners with stored sweeps, including those without a parked body or a proven reach. */
+  readonly sweptPartIds = new Set<string>();
   // Per slot.
   private keyOf: Array<string | null> = [];
   private kindOf = new Uint8Array(1024);
@@ -506,6 +508,12 @@ export class IndexState {
 
   private put(el: BimElement): void {
     const id = el.id as string;
+    const type = el.kind === "part" && el.planned === undefined ? this.elements[el.typeId] : undefined;
+    if (type?.kind === "part_type" && type.definition.positions?.some((p) => p.role === "travel" && p.sweep)) {
+      this.sweptPartIds.add(id);
+    } else if (this.sweptPartIds.size > 0) {
+      this.sweptPartIds.delete(id);
+    }
     this.trackSystem(el);
     this.putSurface(el);
     if (el.kind === "component" && el.category === "ceiling") this.ceilings.add(id);
@@ -532,6 +540,7 @@ export class IndexState {
   }
 
   private drop(id: string): void {
+    this.sweptPartIds.delete(id);
     this.dropBody(id);
     this.dropSurface(id);
     this.ceilings.delete(id);

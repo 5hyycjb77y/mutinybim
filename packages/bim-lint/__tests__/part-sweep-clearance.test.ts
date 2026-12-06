@@ -3,7 +3,8 @@ import { MeshCache } from "@permitzip/bim-geometry";
 import { exampleFoldingLeaves, partClearances, partMesh, partSweep, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Dim, type PartJoint, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { rect, resolved } from "../../bim-kernel/__tests__/part-mechanism-fixtures";
-import { FT, Model, rulesFired, SUPPLY } from "./fixtures";
+import { blockFinding, LintEngine, lintEdit } from "../src";
+import { config, FT, Model, rulesFired, SUPPLY } from "./fixtures";
 
 const origin = { x: 0, y: 0, z: 0 };
 const sweep = { param: "q", from: 0, to: 1, steps: 1 };
@@ -193,4 +194,102 @@ describe.each([false, true])("swept clearance (provider %s)", (provider) => {
     expect(clearance(probe(mounted(), -420, [-200, 100]))).toEqual([expect.stringMatching(/possible contact/i)]);
     expect(clearance(probe(mounted(), 900, [-200, 100]))).toEqual([]);
   });
+});
+
+
+const distantSlide = (value: Dim) => ({ ...slide(value), limits: { min: 0, max: 4000 } });
+const distantProbe = (m: Model, y: number) => m.duct("distant", SUPPLY, [[-100 / FT, y / FT], [200 / FT, y / FT]], 50 / FT, { shape: "rect", width: 30, height: 30 });
+const editClearances = (m: Model, engine: LintEngine, apply: () => string[]) => {
+  const before = m.head;
+  const changedIds = apply();
+  expect(changedIds).not.toContain("b");
+  const block = lintEdit(engine, { before, after: m.head, changedIds, options: { config: config() } });
+  expect(block.status).toBe("ok");
+  return { ...block, new: block.new.filter((f) => f.rule === "clearance-intrusion"), resolved: block.resolved.filter((id) => id.startsWith("clearance-intrusion:")) };
+};
+const fullClearances = (engine: LintEngine) => engine.check({ config: config() }).filter((f) => f.rule === "clearance-intrusion");
+
+describe.each([false, true])("distant obstacle edits (provider %s)", (provider) => {
+  beforeEach(async () => { if (provider) await meshHost(); });
+
+  it.each([
+    ["certified", { param: "q", scale: 4000 }, /tested pose q = 1.*1 3\/16" into B's block travel/i],
+    ["nonlinear", { formula: "16000 * q * (1 - q)" }, /possible contact during uncertified travel/i],
+  ] as const)("adds a distant obstacle the %s sweep reaches", (motion, value, expectedMessage) => {
+    const def = moving(distantSlide(value));
+    const m = placed(def, 0);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const added = editClearances(m, engine, () => distantProbe(m, 4020));
+    const full = fullClearances(engine);
+    expect(full.map((f) => f.message)).toEqual([expect.stringMatching(expectedMessage)]);
+    expect(added.new).toEqual(full.map(blockFinding));
+
+    if (motion === "nonlinear") {
+      const midpoint = placed(def, 0.5);
+      distantProbe(midpoint, 4020);
+      const atMidpoint = new LintEngine();
+      atMidpoint.build(midpoint.head);
+      expect(atMidpoint.check({ config: config() }).some((f) => f.rule === "clash-hard" && f.elementIds.includes("b"))).toBe(true);
+    }
+  });
+
+  it("finds and resolves the same swept contact when a distant obstacle moves or is deleted", () => {
+    const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+    const [duct] = distantProbe(m, 9000).filter((id) => m.head.elements[id]?.kind === "run_segment");
+    if (!duct) throw Error("expected a duct segment");
+    const engine = new LintEngine();
+    engine.build(m.head);
+    expect(fullClearances(engine)).toEqual([]);
+    const move = (dy: number) => editClearances(m, engine, () => m.ok({ type: "move_elements", ids: [duct], delta: { x: 0, y: dy } }));
+    const movedIn = move(-4980);
+    const hit = fullClearances(engine);
+    expect(hit).toHaveLength(1);
+    expect(movedIn.new).toEqual(hit.map(blockFinding));
+    const movedOut = move(4980);
+    expect(movedOut.new).toEqual([]);
+    expect(movedOut.resolved).toEqual(hit.map((f) => f.id));
+    expect(fullClearances(engine)).toEqual([]);
+    expect(move(-4980).new).toEqual(hit.map(blockFinding));
+    const deleted = editClearances(m, engine, () => m.ok({ type: "delete_elements", ids: [duct], policy: "refuse" }));
+    expect(deleted.resolved).toEqual(hit.map((f) => f.id));
+    expect(fullClearances(engine)).toEqual([]);
+  });
+
+  it("stays clear beyond proven reach", () => {
+    const m = placed(moving(distantSlide({ formula: "16000 * q * (1 - q)" })), 0);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const control = editClearances(m, engine, () => distantProbe(m, 9000));
+    expect(fullClearances(engine)).toEqual([]);
+    expect(control.new).toEqual([]);
+    expect(control.reason).toBeUndefined();
+  });
+
+  it("reports incomplete coverage when no proven reach can exclude a distant obstacle", () => {
+    const joint = distantSlide({ formula: "16000 * q * (1 - q)" });
+    const m = placed(moving({ ...joint, axis: { ...joint.axis, at: { ...origin, x: { param: "q" } } } }), 0);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const [coverage] = fullClearances(engine);
+    expect(coverage?.message).toMatch(/Incomplete clearance coverage.*No proven travel reach/);
+    const added = editClearances(m, engine, () => distantProbe(m, 9000));
+    expect(added.new).toEqual([]);
+    expect(added.resolved).toEqual([]);
+    expect(added.reason).toBe(coverage?.message);
+  });
+});
+
+it("keeps the existing authored static-clearance finding in the edit delta", () => {
+  const m = placed({
+    ...part({ joints: [] }), positions: [],
+    clearances: [{ id: "service", name: "Service access", purpose: "service_access", face: "left", depth: 200 }],
+  }, 0);
+  const engine = new LintEngine();
+  engine.build(m.head);
+  const added = editClearances(m, engine, () => distantProbe(m, 100));
+  const full = fullClearances(engine);
+  expect(full.map((f) => f.message)).toEqual([expect.stringMatching(/into B's service access/i)]);
+  expect(added.new).toEqual(full.map(blockFinding));
+  expect(added.reason).toBeUndefined();
 });
