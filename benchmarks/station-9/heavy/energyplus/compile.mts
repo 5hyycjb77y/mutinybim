@@ -22,10 +22,11 @@ if (!outDir) {
   console.error("usage: compile.mts <out-dir> [model.json(.gz)]");
   process.exit(3);
 }
-const modelPath = process.argv[3] ?? join(HERE, "..", "..", "model", "station9-c44-public.json.gz");
+const answers = JSON.parse(readFileSync(join(HERE, "..", "..", "answers.json"), "utf8"));
+// By default the export the answer key is written for (answers.json -> export.file).
+const modelPath = process.argv[3] ?? join(HERE, "..", "..", answers.export.file);
 const raw = readFileSync(modelPath);
 const model = JSON.parse((modelPath.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8")) as ModelState;
-const answers = JSON.parse(readFileSync(join(HERE, "..", "..", "answers.json"), "utf8"));
 
 const t0 = performance.now();
 const c = compileModelToEpJson(model) as any;

@@ -1,4 +1,4 @@
-# The public chain steps, in order (28 of the chain's 30; see README.md for the two left out).
+# The public chain steps, in order (29 of the chain's 31; see README.md for the two left out). Step 31, the site, is candidate 45.
 steps/01-station9b.ts
 steps/02-opening-hosts-b.ts
 steps/03-structure.ts
@@ -27,3 +27,4 @@ steps/27-controls-points-b.ts
 steps/28-plan-details-b.ts
 steps/29-bay-elevations-b.ts
 steps/30-bay-door-b.ts
+steps/31-site-location-b.ts

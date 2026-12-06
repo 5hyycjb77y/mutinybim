@@ -102,7 +102,9 @@ for (const c of expected.engineChanges?.byPullRequest ?? [])
 const seen = new Set<string>();
 try {
   const { gunzipSync } = await import("node:zlib");
-  const pub = JSON.parse(gunzipSync(readFileSync(join(HERE, "..", "..", "model", "station9-c44-public.json.gz"))).toString("utf8"));
+  // The export the answer key is written for (answers.json -> export.file), so a new candidate changes one file.
+  const exportFile = JSON.parse(readFileSync(join(HERE, "..", "..", "answers.json"), "utf8")).export.file;
+  const pub = JSON.parse(gunzipSync(readFileSync(join(HERE, "..", "..", exportFile))).toString("utf8"));
   const allowed: Record<string, Record<string, string>> = expected.leftOutWrites?.byKind ?? {};
   // refForm: a step that builds a reference at run time keeps the part it appends ("[internal ref]#A101-r02c01"),
   // where the export replaced file and fragment together. Both compare as "[internal ref]".

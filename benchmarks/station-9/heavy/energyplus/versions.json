@@ -9,5 +9,5 @@
   },
   "node": "22",
   "python": "3.8 or newer, standard library only (check.py)",
-  "model": "../../model/station9-c44-public.json.gz (sha256 pinned in ../../answers.json)"
+  "model": "../../model/station9-c45-public.json.gz (sha256 pinned in ../../answers.json)"
 }

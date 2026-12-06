@@ -4,7 +4,7 @@ The data in this folder is licensed under the Creative Commons Attribution 4.0
 International licence (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
 
 Covered:
-  - model/station9-c44-public.json.gz (the public model export)
+  - model/station9-c45-public.json.gz (the public model export)
   - answers.json (the answer key: values, sources and checks)
   - model/SHA256SUMS and tender-SHA256SUMS.txt (the checksum files)
 

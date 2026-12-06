@@ -11,15 +11,15 @@ It writes `chain-model.json` and `chain-steps.json` to the output folder. Exit c
 
 ## What runs today
 
-**28 of the chain's 30 steps**, from the levels and walls to the bay doors: 6,413 elements on today's engine. The export has 6,417; the chain matched it exactly on `43d4e911`, and two engine changes since then (listed below) build 29 elements differently. A full rebuild takes about 25 s on a laptop.
+**29 of the chain's 31 steps**, from the levels and walls to the bay doors and the site: 6,414 elements on today's engine. The export has 6,418: candidate 44's, which the chain matched exactly on `43d4e911`, plus the site. Two engine changes since then (listed below) build 29 elements differently. A full rebuild takes about 25 s on a laptop. Step 31 is candidate 45's one change: it puts the outdoor design conditions the tender's mechanical schedules print on the model's site (`31-site-location-b.ts` says which, and what it leaves out); the site element it builds is identical to the export's.
 
 | Check | Proves | Expected | Label |
 |---|---|---|---|
-| elements | The steps build the model | 6,413 | ran (Mac, 6 Dec 2026, `e2fb6211` plus this change) |
+| elements | The steps build the model | 6,414 | ran (Mac, 6 Dec 2026, `e2fb6211` plus the d01 fix, the re-pin and candidate 45) |
 | kinds | The mix, kind by kind | as in `expected.json` | ran |
 | second pass | Each step is idempotent on its own output | 0 edits, 0 refused | ran |
-| matches export | Every element built is in `../../model/` and every exported element is built; each one is identical, or differs only in the form of an internal reference, or only in fields a left-out step writes, or only as a listed engine change says | 6,112 identical, 278 reference form, 0 left-out fields, 29 listed engine changes, 0 not built, 0 unexplained | ran |
-| model sha256 | The rebuild is deterministic, byte for byte | `d9424585…` | ran |
+| matches export | Every element built is in `../../model/` and every exported element is built; each one is identical, or differs only in the form of an internal reference, or only in fields a left-out step writes, or only as a listed engine change says | 6,113 identical, 278 reference form, 0 left-out fields, 29 listed engine changes, 0 not built, 0 unexplained | ran |
+| model sha256 | The rebuild is deterministic, byte for byte | `7ee5949a…` | ran twice, the same sha |
 
 **The two steps left out of the public form**, with the reason, are listed in `expected.json` (`leftOut`): the door hardware and security step and the Division 08 rulings. Neither leaves a trace in the export. The door fire-rating review is in, without its two door hardware group citations (the export drops them too).
 

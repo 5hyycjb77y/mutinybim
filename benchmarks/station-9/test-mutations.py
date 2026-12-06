@@ -29,12 +29,14 @@ with TemporaryDirectory() as tmp:
     tmp = Path(tmp)
     base_answers = json.loads((SRC / "answers.json").read_text())
 
-    def run(args, answers=None, output=None, keep_answers=False):
+    def run(args, answers=None, output=None, keep_answers=False, files=None):
         work = Path(tmp) / "w"
         if work.exists():
             shutil.rmtree(work)
         work.mkdir()
         shutil.copy(SRC / "run.mts", work)
+        for name, data in (files or {}).items():
+            (work / name).write_bytes(data)
         (work / "model").symlink_to(SRC / "model", target_is_directory=True)
         (work / "node_modules").symlink_to(ROOT / "node_modules", target_is_directory=True)
         text_in = answers if isinstance(answers, str) else json.dumps(answers or base_answers)
@@ -55,9 +57,9 @@ with TemporaryDirectory() as tmp:
     bay_no = base_answers["answers"]["bay.space"]["value"]["number"]
     bay_i = next(i for i, s in enumerate(ENV["boundaries"]["spaces"]) if str(s["spaceNumber"]) == bay_no)
 
-    def case(name, want_rc, want=None, args=(), answers=None, output=None, absent=None, keep_answers=False, has=None):
+    def case(name, want_rc, want=None, args=(), answers=None, output=None, absent=None, keep_answers=False, has=None, files=None):
         global failures
-        rc, rows, text = run(list(args), answers, output, keep_answers)
+        rc, rows, text = run(list(args), answers, output, keep_answers, files)
         if keep_answers and "ANSWERS-OVERWRITTEN" in text:
             absent = "ANSWERS-OVERWRITTEN"
         bad = []
@@ -169,6 +171,30 @@ with TemporaryDirectory() as tmp:
     case("[T21] one door in the envelope but five deducted", 1, {"bay.net-wall-area": "FAIL"}, has="does not deduct", output=out(net_five))
     case("[T24] ERV op refuses its inputs (latent 150 %)", 1, {"m7.erv-leaving-air": "FAIL"}, has="op failed",
          answers=ans(lambda A: A["erv.ERV-1"]["value"].update(latentPct=150)))
+
+    # The site step (candidate 45): the check reads the site through the kit and compares it with the tender reads.
+    case("site: winter design dry bulb 0.1 C off the tender", 1, {"site.design-conditions": "FAIL"},
+         answers=ans(lambda A: A["site.design-conditions"]["value"][0].update(dryBulbC=A["site.design-conditions"]["value"][0]["dryBulbC"] + 0.1)))
+    case("site: a summer wet bulb answered but not authored", 1, {"site.design-conditions": "FAIL"}, has="not authored",
+         answers=ans(lambda A: A["site.design-conditions"]["value"][1].update(wetBulbC=20)))
+
+    def model_case(name, edit, want, has=None):
+        # An edited copy of the export, with the manifest in answers.json updated to it, so only the site can differ.
+        import hashlib
+        from collections import Counter
+        m = deepcopy(MODEL)
+        edit(m["elements"])
+        gz = gzip.compress(json.dumps(m, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(), mtime=0)
+        a = deepcopy(base_answers)
+        a["export"].update(file="mut.json.gz", sha256=hashlib.sha256(gz).hexdigest(), elements=len(m["elements"]),
+                           kinds=dict(sorted(Counter(e["kind"] for e in m["elements"].values()).items())))
+        case(name, 1, {"export.integrity": "PASS", **want}, answers=a, files={"mut.json.gz": gz}, has=has)
+    model_case("site: the candidate 44 state, no site in the export", lambda E: E.pop("site"), {"site.design-conditions": "FAIL"}, has="missing")
+    model_case("site: an unprinted wet bulb authored", lambda E: E["site"]["designConditions"][1].update(wetBulbC=20), {"site.design-conditions": "FAIL"}, has="not printed")
+    model_case("site: a latitude authored while it is an open read", lambda E: E["site"].update(location={"latitudeDeg": 1, "longitudeDeg": 2}),
+               {"site.design-conditions": "FAIL"}, has="location latitudeDeg")
+    model_case("site: a design condition the tender doesn't print", lambda E: E["site"]["designConditions"].append(
+        {"id": "extra", "label": "extra", "season": "summer", "dryBulbC": 35}), {"site.design-conditions": "FAIL"}, has="is not a tender condition")
 
     def checks_edit(edit):
         a = deepcopy(base_answers)

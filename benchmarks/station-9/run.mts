@@ -93,7 +93,8 @@ const REGISTRY: Record<string, { tier: "fast" | "heavy"; status?: "planned" | "r
   "export.integrity": { tier: "fast" }, "cross.spaces": { tier: "fast" }, "cross.floors": { tier: "fast" },
   "cross.openings": { tier: "fast" }, "cross.issues": { tier: "fast" }, "bay.watertight": { tier: "fast" },
   "bay.door-sizes": { tier: "fast" }, "bay.doors-in-envelope": { tier: "fast" }, "bay.net-wall-area": { tier: "fast" },
-  "m7.erv-airflow": { tier: "fast" }, "m7.erv-leaving-air": { tier: "fast" }, "m7.load-table": { tier: "fast", status: "planned" },
+  "m7.erv-airflow": { tier: "fast" }, "m7.erv-leaving-air": { tier: "fast" }, "site.design-conditions": { tier: "fast" },
+  "m7.load-table": { tier: "fast", status: "planned" },
   "heavy.chain-rebuild": { tier: "heavy", status: "runnable" }, "heavy.five-door-energyplus": { tier: "heavy", status: "runnable" },
 };
 // A known gap is accepted only with its recorded symptom (for the bay checks, the doors found in the envelope, by
@@ -155,6 +156,8 @@ async function runEngine() {
     run(ctx) {
       got.boundaries = building.spaceBoundaries(ctx);
       got.audit = building.envelopeAudit(ctx);
+      // The site as a script sees it: the slice always carries the model's site element.
+      got.site = building.siteLocation(ctx);
       ctx.report("spaces", (got.boundaries?.spaces ?? []).length);
       for (const p of ervParts) {
         // Only once the answers carry the schedule's effectiveness and temperatures (pending a read of M7.1).
@@ -183,6 +186,7 @@ async function runEngine() {
   return {
     envelope: { kinds, boundaries: got.boundaries, audit: got.audit },
     erv: Object.fromEntries(ervParts.map((p) => [p.mark, got[`erv:${p.mark}`]])),
+    site: got.site,
   };
 }
 
@@ -279,7 +283,12 @@ function bayDoorIdsInExterior(env: any): Map<string, string> {
   return found;
 }
 
-function makeChecks(env: any, erv: any): Record<string, () => Verdict> {
+// Every numeric field a site design condition can carry. A field the answers don't give must not be authored, so a
+// value the tender doesn't print can't slip into the model as if it were read.
+const CONDITION_FIELDS = ["dryBulbC", "wetBulbC", "dewPointC", "enthalpyKJPerKg", "relativeHumidity", "dailyRangeC", "month", "day",
+  "windSpeedMPerS", "windDirectionDeg", "skyClearness"] as const;
+
+function makeChecks(env: any, erv: any, site: any): Record<string, () => Verdict> {
   const spaces: any[] = env.boundaries?.spaces ?? [];
   return {
     "export.integrity": () => {
@@ -377,6 +386,32 @@ function makeChecks(env: any, erv: any): Record<string, () => Verdict> {
       });
       return [parts.every((p) => p.ok), parts.map((p) => `${p.mark} ${typeof p.t === "number" ? p.t.toFixed(2) : "none"} C (M7.1 ${p.want} C)${p.ran ? "" : ", op failed"}${p.warnings ? `, ${p.warnings} warning` : ""}`).join("; ")];
     },
+    "site.design-conditions": () => {
+      if (!site) return [false, "no site reading from the engine"];
+      const want: any[] = Array.isArray(A["site.design-conditions"]?.value) ? A["site.design-conditions"].value : [];
+      const where = A["site.location"]?.value;
+      if (!want.length || !where) return [false, "answers.json has no site.design-conditions or site.location", true];
+      const got: any[] = site.designConditions ?? [];
+      const bad: string[] = [];
+      for (const w of want) {
+        const mine = got.filter((c) => c.id === w.id);
+        if (mine.length !== 1) { bad.push(`${w.id} ${mine.length ? "repeated" : "missing"}`); continue; }
+        const c = mine[0];
+        if (c.season !== w.season || c.basis !== w.basis) bad.push(`${w.id} season or basis differs`);
+        for (const f of CONDITION_FIELDS) {
+          if (c[f] === undefined && w[f] === undefined) continue;
+          if (typeof c[f] !== "number" || typeof w[f] !== "number" || !near(c[f], w[f], tol.siteC)) bad.push(`${w.id} ${f} ${c[f] ?? "not authored"} (tender ${w[f] ?? "not printed"})`);
+        }
+      }
+      for (const c of got) if (!want.some((w) => w.id === c.id)) bad.push(`${c.id} is not a tender condition`);
+      // Latitude and longitude: absent while the answers hold them as open reads (null), equal once they are read.
+      for (const f of ["latitudeDeg", "longitudeDeg"] as const) {
+        const m = site.location?.[f], w = where[f];
+        if (w === null ? m !== undefined : typeof m !== "number" || !near(m, w, tol.siteDeg)) bad.push(`location ${f} ${m ?? "not authored"} (tender ${w ?? "not printed"})`);
+      }
+      const ok = got.filter((c) => want.some((w) => w.id === c.id)).map((c) => `${c.id} ${c.dryBulbC} C`).join(", ");
+      return [bad.length === 0, bad.length ? bad.join("; ") : `${want.length} of ${want.length} design conditions at the tender's values (${ok}); location ${site.location ? "at the tender's values" : "not authored (latitude and longitude are open reads)"}`];
+    },
   };
 }
 
@@ -385,6 +420,7 @@ async function main() {
   const wanted = checks.filter((c) => tier === "all" || c.tier === tier || (outputFile && c.tier === "fast"));
   let env: any;
   let erv: any;
+  let site: any;
   const tE = performance.now();
   if (outputFile) {
     try {
@@ -399,19 +435,19 @@ async function main() {
     }
   } else if (wanted.some((c) => c.tier === "fast")) {
     try {
-      ({ envelope: env, erv } = await runEngine());
+      ({ envelope: env, erv, site } = await runEngine());
       if (writeOutput) writeFileSync(writeOutput, JSON.stringify(env) + "\n");
     } catch (e) {
       fail(`engine threw: ${(e as Error).stack ?? e}`);
     }
   }
   const engineMs = Math.round(performance.now() - tE);
-  const impl = env ? makeChecks(env, erv) : {};
+  const impl = env ? makeChecks(env, erv, site) : {};
   const results: Result[] = [];
   for (const c of wanted) {
     if (c.status === "planned") { results.push({ id: c.id, outcome: "TODO", detail: c.note ?? "planned" }); continue; }
     if (c.tier === "heavy" || c.status === "documented") { results.push({ id: c.id, outcome: "SKIP", detail: `heavy tier, not run here${c.path ? `; run ${c.path}` : ""}. ${c.note ?? ""}`.trim() }); continue; }
-    if (outputFile && c.id === "m7.erv-leaving-air") { results.push({ id: c.id, outcome: "SKIP", detail: "needs the engine; --output checks a file" }); continue; }
+    if (outputFile && (c.id === "m7.erv-leaving-air" || c.id === "site.design-conditions")) { results.push({ id: c.id, outcome: "SKIP", detail: "needs the engine; --output checks a file" }); continue; }
     const fn = (impl as any)[c.id];
     if (!fn) { results.push({ id: c.id, outcome: "FAIL", detail: "no implementation for this check id" }); continue; }
     const s = performance.now();

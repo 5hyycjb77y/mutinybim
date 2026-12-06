@@ -9,10 +9,10 @@
     "note": "The sheets are linked, never rehosted. Model values were read from the sheets by people and agents; each answer cites where."
   },
   "export": {
-    "file": "model/station9-c44-public.json.gz",
-    "sha256": "52aeeba5097acfb22135ae50e7b125a05cd3912a2061cbd833e7b753f31f9b87",
-    "candidate": "44",
-    "elements": 6417,
+    "file": "model/station9-c45-public.json.gz",
+    "sha256": "29ff124a3e08c049b3b6fcab0ab126e3f314e84fde7b00a3c001a8418a0fd368",
+    "candidate": "45",
+    "elements": 6418,
     "kinds": {
       "architecture.railing": 37,
       "architecture.roof": 26,
@@ -33,12 +33,13 @@
       "run_fitting": 462,
       "run_segment": 1082,
       "service_link": 208,
+      "site": 1,
       "slab": 109,
       "space": 55,
       "view": 1,
       "wall": 182
     },
-    "sanitized": "Public export: planned access devices dropped (13 parts, 2 types, 1 question); our Division 08 rulings and hardware groups removed; internal file references replaced. Plan keynotes are kept. End-of-line security devices would become 'device out of scope' plates; candidate 44 has none."
+    "sanitized": "Public export: planned access devices dropped (13 parts, 2 types, 1 question); our Division 08 rulings and hardware groups removed; internal file references replaced. Plan keynotes are kept. End-of-line security devices would become 'device out of scope' plates; candidate 45 has none. Candidate 45 is candidate 44 plus one step, the site: the outdoor design conditions M7.1 prints."
   },
   "answers": {
     "bay.space": {
@@ -143,12 +144,415 @@
       "basis": "read",
       "note": "M7.3 prints 900 cfm for the same unit; M7.1's 950 is used.",
       "readNote": "Header read 3 Dec 2026 from the sheet's text layer, columns matched by word position under each header; the sheet file matches the City's drawing zip in tender-SHA256SUMS.txt."
+    },
+    "hp.HP-1": {
+      "value": {
+        "roomsServed": "TRAINING",
+        "minHeatingBtuh": 30200,
+        "minHeatingKw": 9,
+        "coolingTotalBtuh": 50400,
+        "coolingKw": 15,
+        "supplyCfm": 2000
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-1",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-2": {
+      "value": {
+        "roomsServed": "FLOOR WATCH, LOBBY",
+        "minHeatingBtuh": 4800,
+        "minHeatingKw": 1,
+        "coolingTotalBtuh": 6900,
+        "coolingKw": 2,
+        "supplyCfm": 315
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-2",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-3": {
+      "value": {
+        "roomsServed": "IT ROOM",
+        "minHeatingBtuh": 2500,
+        "minHeatingKw": 1,
+        "coolingTotalBtuh": 24000,
+        "coolingKw": 7,
+        "supplyCfm": 850
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-3",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-4": {
+      "value": {
+        "roomsServed": "CAPT & LEUT, SLEEP QTRS",
+        "minHeatingBtuh": 3900,
+        "minHeatingKw": 1,
+        "coolingTotalBtuh": 3400,
+        "coolingKw": 1,
+        "supplyCfm": 300,
+        "ductHeaters": [
+          {
+            "mark": "DH-1",
+            "heatInputW": 1000
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-4",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-5": {
+      "value": {
+        "roomsServed": "INVST OFFICE, SLEEP QTRS, CORRIDOR",
+        "minHeatingBtuh": 3900,
+        "minHeatingKw": 1,
+        "coolingTotalBtuh": 5800,
+        "coolingKw": 2,
+        "supplyCfm": 300,
+        "ductHeaters": [
+          {
+            "mark": "DH-2",
+            "heatInputW": 1500
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-5",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-6A": {
+      "value": {
+        "roomsServed": "FITNESS",
+        "minHeatingBtuh": 11100,
+        "minHeatingKw": 3,
+        "coolingTotalBtuh": 10400,
+        "coolingKw": 3,
+        "supplyCfm": 600,
+        "ductHeaters": [
+          {
+            "mark": "DH-3",
+            "heatInputW": 1500
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-6A",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-6B": {
+      "value": {
+        "roomsServed": "FITNESS",
+        "minHeatingBtuh": 14800,
+        "minHeatingKw": 4,
+        "coolingTotalBtuh": 13900,
+        "coolingKw": 4,
+        "supplyCfm": 800,
+        "ductHeaters": [
+          {
+            "mark": "DH-4",
+            "heatInputW": 1500
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-6B",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-7A": {
+      "value": {
+        "roomsServed": "KITCHEN",
+        "minHeatingBtuh": 14800,
+        "minHeatingKw": 4,
+        "coolingTotalBtuh": 17000,
+        "coolingKw": 5,
+        "supplyCfm": 800,
+        "ductHeaters": [
+          {
+            "mark": "DH-5",
+            "heatInputW": 2000
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-7A",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-7B": {
+      "value": {
+        "roomsServed": "KITCHEN",
+        "minHeatingBtuh": 11100,
+        "minHeatingKw": 3,
+        "coolingTotalBtuh": 12800,
+        "coolingKw": 4,
+        "supplyCfm": 600
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-7B",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-8A": {
+      "value": {
+        "roomsServed": "DAY ROOM",
+        "minHeatingBtuh": 11500,
+        "minHeatingKw": 3,
+        "coolingTotalBtuh": 7300,
+        "coolingKw": 2,
+        "supplyCfm": 600
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-8A",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-8B": {
+      "value": {
+        "roomsServed": "DAY ROOM",
+        "minHeatingBtuh": 11500,
+        "minHeatingKw": 3,
+        "coolingTotalBtuh": 7300,
+        "coolingKw": 2,
+        "supplyCfm": 600
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-8B",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-9": {
+      "value": {
+        "roomsServed": "SLEEP QTRS",
+        "minHeatingBtuh": 3900,
+        "minHeatingKw": 1,
+        "coolingTotalBtuh": 3500,
+        "coolingKw": 1,
+        "supplyCfm": 300,
+        "ductHeaters": [
+          {
+            "mark": "DH-7",
+            "heatInputW": 2000
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-9",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-10": {
+      "value": {
+        "roomsServed": "SLEEP QTRS",
+        "minHeatingBtuh": 3900,
+        "minHeatingKw": 1,
+        "coolingTotalBtuh": 4000,
+        "coolingKw": 1,
+        "supplyCfm": 300,
+        "ductHeaters": [
+          {
+            "mark": "DH-8",
+            "heatInputW": 2500
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-10",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-11": {
+      "value": {
+        "roomsServed": "SLEEP QTRS",
+        "minHeatingBtuh": 3900,
+        "minHeatingKw": 1,
+        "coolingTotalBtuh": 5200,
+        "coolingKw": 2,
+        "supplyCfm": 300,
+        "ductHeaters": [
+          {
+            "mark": "DH-9",
+            "heatInputW": 2500
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-11",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-12": {
+      "value": {
+        "roomsServed": "OFFICE/STUDY",
+        "minHeatingBtuh": 9800,
+        "minHeatingKw": 3,
+        "coolingTotalBtuh": 11700,
+        "coolingKw": 3,
+        "supplyCfm": 500,
+        "ductHeaters": [
+          {
+            "mark": "DH-10",
+            "heatInputW": 2500
+          }
+        ]
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-12",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)",
+        "also": "M7.1-R0 duct-mounted electric heater schedule: mark, zone served, heat input (W)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "hp.HP-13": {
+      "value": {
+        "roomsServed": "APPARATUS BAYS",
+        "minHeatingBtuh": 121100,
+        "minHeatingKw": 35,
+        "coolingTotalBtuh": 132400,
+        "coolingKw": 39,
+        "supplyCfm": 6000
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "HP-13",
+        "table": "Heat pump schedule - water to air",
+        "columns": "Rooms served; supply airflow (CFM); min heating capacity (BTUH, KW); cooling capacity total (BTUH, KW)"
+      },
+      "basis": "read",
+      "readNote": "Read 5 Dec 2026 from the sheet's text layer (pdftotext -layout), columns matched under each header; the sheet file is the one in the City's drawing zip listed in tender-SHA256SUMS.txt (zip 33a19569...; sheet sha256 2e31ec92...). Each row agrees with the model's own copy of the schedule."
+    },
+    "site.location": {
+      "value": {
+        "address": "1083 Autumnwood Drive, Winnipeg, Manitoba",
+        "latitudeDeg": null,
+        "longitudeDeg": null,
+        "timeZoneOffsetHours": null,
+        "mainFloorElevationM": 232.1
+      },
+      "source": {
+        "sheet": "A000-R0 cover sheet (project title); tender document B1.1, PDF p4 (contract title); C001-R0 and C002-R0 (FFE = 232.100); A401-R0 (100 000 / 232.100)",
+        "mark": "site address; main floor finished elevation"
+      },
+      "basis": "read",
+      "openReads": [
+        "latitude and longitude: the tender prints neither",
+        "time zone: not printed",
+        "the vertical datum of the 232.100 floor elevation: the civil sheets label their benchmark geodetic but don't name a datum"
+      ],
+      "note": "Not authored in the model: the kit's site location record needs a latitude and a longitude, so the address and the floor elevation wait for them. Until they are read, site.design-conditions checks that the model carries no latitude or longitude."
+    },
+    "site.design-conditions": {
+      "value": [
+        {
+          "id": "winter-m71-erv",
+          "season": "winter",
+          "basis": "heating_dry_bulb",
+          "dryBulbC": -40,
+          "printed": "-40 F, -40 C"
+        },
+        {
+          "id": "summer-m71-mua1",
+          "season": "summer",
+          "basis": "cooling_dry_bulb",
+          "dryBulbC": 30.56,
+          "printed": "87 F (30.56 C)"
+        }
+      ],
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "ERV-1 and ERV-2: heat/energy recovery ventilation unit schedule, recovery core winter performance, entering air temp. MUA-1: make-up air unit schedule, note 1 (packaged DX cooling, 87F EAT, 72F LAT)",
+        "also": "Specification 23 72 00 Air-to-Air Heat Exchangers, 2.1 .8: no frost protection 'down to -40 degrees C' (Addendum 2 reissue of Divisions 21 to 28, PDF p250); 23 83 00 Heating Cables and Mats, 1.3 .1: freeze protection with outside temperature at -40 C (same file, PDF p420). Both make-up air units print a 110 F (61 C) temperature rise, which takes -40 F to 70 F (derived)."
+      },
+      "basis": "read",
+      "use": "design: the tender prints no outdoor design temperature for loads and names no climate table. These are the outdoor-air temperatures its mechanical schedules are rated at, used as the model's design days. A make-up air unit takes outdoor air only, so MUA-1's entering air is outdoor air.",
+      "notPrinted": "A coincident summer wet bulb, daily ranges, dates, wind and sky clearness: not authored, so the thermal compiler's defaults stand for them.",
+      "openReads": [
+        "a code design climate: the tender requires the Manitoba Building Code, which it names as NBC 2010 with Manitoba amendments (project manual 543-2022B_NMS_Format_Specifications.pdf, Section 01 41 00 Regulatory Requirements, 1.3 .1, PDF p50; also Section 01 35 13, 1.3 .1, PDF p35), and the National Energy Code for Buildings (Addendum 2 reissue of Divisions 21 to 28, Section 23 63 14, 1.1, PDF p241). Those codes' climatic data would give Winnipeg's design temperatures. The tender prints none of them and none is read here: whether they replace the rating temperatures above is the project owner's call."
+      ],
+      "readNote": "Read 6 Dec 2026 from the sheets' text layer (pdftotext -layout); the files match tender-SHA256SUMS.txt (M7.1-R0 as a member of the drawing zip)."
     }
   },
   "tolerances": {
     "areaM2": 0.05,
     "closureFluxM2": 1e-06,
-    "ervLeavingC": 0.5
+    "ervLeavingC": 0.5,
+    "siteC": 0.01,
+    "siteDeg": 1e-06
   },
   "checks": [
     {
@@ -238,12 +642,41 @@
       "note": "Inputs from M7.1: outdoor -40 C, sensible 85 %, latent 70 %, outdoor airflow. The exhaust state (21 C, 30 % RH) is the runner's design input; the schedule does not print it. With it, a sensible-only estimate gives -40 + 0.85 x 61 = 11.85 C against the scheduled 12 C, so this check tests the op against the schedule under that assumption, not the schedule's own exhaust condition."
     },
     {
+      "id": "site.design-conditions",
+      "tier": "fast",
+      "title": "The model's site carries the outdoor design conditions the tender prints, and no location it doesn't print",
+      "basis": "ran",
+      "answers": [
+        "site.design-conditions",
+        "site.location"
+      ],
+      "note": "Reads the site through the script kit (building.siteLocation). Every design condition must be an answered one, with the same season, basis and dry bulb (within tolerances.siteC); a field the tender doesn't print (wet bulb, range, date, wind) must not be authored; no other design condition may be present. While latitude and longitude are open reads, the model must carry no location; once they are read, it must carry them (within tolerances.siteDeg). Candidate 44 has no site, so it fails."
+    },
+    {
       "id": "m7.load-table",
       "tier": "fast",
       "title": "The load and heat-pump table against the M7.1 heat-pump schedule (HP-1 to HP-13)",
       "basis": "design",
       "status": "planned",
-      "note": "Not built yet; no result is claimed. Design read of the export (3 Dec): 16 heat pumps carry the M7.1 schedule text or a serves value, but no element links a space to its heat pump. Matching the serves names to space names links 5 units (HP-1, HP-13, HP-6A/B, HP-7A/B, HP-8A/B) to one space each; HP-2 and HP-12 match 3 spaces each, the five sleeping-quarters units match 11 to 13 spaces each, and HP-3 matches none. Those need a read of the mechanical plans (thermostat and duct zoning). Paired units (6A/6B and so on) also need a rule for splitting the zone load."
+      "note": "Not built yet; no ratio is recorded. The M7.1 rows it needs are read (hp.HP-1 to hp.HP-13: 16 heat pumps, and the 9 of the 11 duct heaters that serve them; DH-6 serves ERV-2 and DH-11 the soffit). Four zone-mapping reads stay open: HP-11 (one of its terminals is in corridor 204), HP-9 (one terminal in 205 Support Services, where M7.1 says SLEEP QTRS), HP-2 (lobby 101 or 106) and the bay's other heat (MUA-2, UH-4 and UH-5 besides HP-13). The comparison needs the EnergyPlus sizing run, so the check moves to the heavy tier when it is built.",
+      "answers": [
+        "hp.HP-1",
+        "hp.HP-2",
+        "hp.HP-3",
+        "hp.HP-4",
+        "hp.HP-5",
+        "hp.HP-6A",
+        "hp.HP-6B",
+        "hp.HP-7A",
+        "hp.HP-7B",
+        "hp.HP-8A",
+        "hp.HP-8B",
+        "hp.HP-9",
+        "hp.HP-10",
+        "hp.HP-11",
+        "hp.HP-12",
+        "hp.HP-13"
+      ]
     },
     {
       "id": "heavy.chain-rebuild",
@@ -251,7 +684,7 @@
       "title": "Rebuild Station 9 from its public chain steps, run each step twice, compare with the public export",
       "basis": "ran",
       "status": "runnable",
-      "note": "28 of the 30 steps are public (2 left out: security, Division 08 rulings; neither leaves a trace in the export). Ran on the Mac at e2fb6211 with the d01 fix, 6 Dec: 6,413 elements; second pass 0 edits; against the export 6,112 identical, 278 differ only in reference form (sheet-cell fragments), 29 are listed engine changes (#505 branch fit 27, #537 question askers 2), 0 unexplained; about 25 s. On 43d4e911 (3 Dec) it matched the export exactly: 6,417 elements.",
+      "note": "29 of the 31 steps are public (2 left out: security, Division 08 rulings; neither leaves a trace in the export); step 31 is the site (candidate 45). Ran on the Mac at e2fb6211 with the d01 fix, 6 Dec, twice with the same sha: 6,414 elements; second pass 0 edits; against the export 6,113 identical (the site among them), 278 differ only in reference form (sheet-cell fragments), 29 are listed engine changes (#505 branch fit 27, #537 question askers 2), 0 unexplained; about 25 s. The export is candidate 44's, which the chain matched exactly on 43d4e911, plus the site.",
       "path": "heavy/chain/"
     },
     {
@@ -260,7 +693,7 @@
       "title": "Compile the envelope to epJSON, count the bay doors and run EnergyPlus 26.1 -D",
       "basis": "ran",
       "status": "runnable",
-      "note": "Compile and checks ran on the Mac at 1aaf6e0a (main after #435), 3 Dec (dry run: 4 pass, 5 of 5 bay doors in the epJSON). The EnergyPlus values in heavy/energyplus/expected.json ran on Colab with the #435 fix before it merged (5 of 5 doors, 1 severe: a 10 mm sliver wall in room 107); the values from before the fix (1 of 5) are kept there under beforeFix. The full job needs Linux x86_64; heavy/energyplus/colab-first-run.ipynb runs it on Colab and returns a results JSON.",
+      "note": "Compile and checks ran on the Mac at 1aaf6e0a (main after #435), 3 Dec (dry run: 4 pass, 5 of 5 bay doors in the epJSON). The EnergyPlus values in heavy/energyplus/expected.json ran on Colab with the #435 fix before it merged (5 of 5 doors, 1 severe: a 10 mm sliver wall in room 107); the values from before the fix (1 of 5) are kept there under beforeFix. The full job needs Linux x86_64; heavy/energyplus/colab-first-run.ipynb runs it on Colab and returns a results JSON. Candidate 45 authors the design days (M7.1-R0: -40 C winter, 30.56 C summer); its compile ran on the Mac (dry run, 4 pass). The EnergyPlus values recorded in heavy/energyplus/expected.json ran on candidate 44 under the compiler's default design days; candidate 45's are recorded from its first full run.",
       "path": "heavy/energyplus/"
     }
   ],
