@@ -7,8 +7,9 @@
  * - states are sorted by their JSON tuple, comparing UTF-16 code units (no locale, so every Node gives one order);
  * - each column is a dictionary of the values that occur, and states store dictionary indexes;
  * - every labelled transition is kept, self-loops included, as [from, action, to], sorted; a transition produced more
- *   than once is kept once and only the total of occurrences is kept, so "generated" can still be checked (which
- *   transitions repeated is not kept; no STR-1 action produces the same transition twice).
+ *   than once is kept once in the graph. Beside the graph (not in its JSON, so the graph format is unchanged), the
+ *   total of occurrences lets "generated" be checked, and `repeated` lists each edge produced more than once with its
+ *   count. Only MAG-1 has such edges: TLC follows each true disjunct of a guard as its own branch (src/models/mag1.ts).
  *
  * scripts/tlc-graph.mjs is the plain-JavaScript twin used where TLC runs; a test holds the two to the same output.
  */
@@ -30,7 +31,15 @@ export interface Canonicalized {
   readonly graph: CanonicalGraph;
   /** Every transition produced, repeats included. TLC's "states generated" is this plus the initial states. */
   readonly occurrences: number;
+  /** Each edge produced more than once, as [index into graph.edges, times produced], by index. */
+  readonly repeated: readonly (readonly [number, number])[];
 }
+
+/**
+ * A canonical graph bigger than this is pinned by its SHA-256 in TLC's receipt instead of being committed as a file
+ * (scripts/tlc-graph.mjs holds the same number, and check.mjs uses that one).
+ */
+export const GRAPH_FILE_LIMIT_BYTES = 512 * 1024;
 
 const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -57,7 +66,7 @@ export function canonicalize(records: ReadonlyMap<string, State>, transitions: r
   const dictionaries = columns.map((col) => new Map(col.map((v, i) => [JSON.stringify(v), i])));
   const actions = [...new Set(transitions.map((t) => t[1]))].sort(byCodeUnits);
   const actionIndex = new Map(actions.map((a, i) => [a, i]));
-  const seen = new Set<string>();
+  const times = new Map<string, number>();
   const edges: [number, number, number][] = [];
   for (const [from, label, to] of transitions) {
     const a = order.get(from);
@@ -65,11 +74,15 @@ export function canonicalize(records: ReadonlyMap<string, State>, transitions: r
     if (a === undefined || b === undefined) fail(`transition ${from} -> ${to} names an unknown state`);
     const edge: [number, number, number] = [a, actionIndex.get(label)!, b];
     const key = edge.join(",");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    edges.push(edge);
+    const n = times.get(key);
+    times.set(key, (n ?? 0) + 1);
+    if (n === undefined) edges.push(edge);
   }
   edges.sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
+  const repeated = edges.flatMap((e, i): [number, number][] => {
+    const n = times.get(e.join(","))!;
+    return n > 1 ? [[i, n]] : [];
+  });
   const init = order.get(initial[0]!);
   if (init === undefined) fail("the initial state is not a state");
   return {
@@ -83,6 +96,7 @@ export function canonicalize(records: ReadonlyMap<string, State>, transitions: r
       edges,
     },
     occurrences: transitions.length,
+    repeated,
   };
 }
 

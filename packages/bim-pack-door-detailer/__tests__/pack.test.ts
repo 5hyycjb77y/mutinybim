@@ -3,7 +3,7 @@ import { PackSet } from "@permitzip/bim-pack";
 import { OPENINGS_PACK, PACK_VERSION as OPENINGS_VERSION } from "bim-pack-openings";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_RULE_IDS, DOOR_DETAILER_PACK, DOOR_DETAILER_RULES, MODEL_IDS, modelVerdict, OPENING_MODELS, PACK_ID, PACK_VERSION } from "../src";
+import { ALL_RULE_IDS, DOOR_DETAILER_PACK, DOOR_DETAILER_RULES, explore, MAG1_DESIGN, MODEL_IDS, modelVerdict, OPENING_MODELS, PACK_ID, PACK_VERSION } from "../src";
 
 describe("the Door detailer pack", () => {
   it("declares that it needs Openings ^0.2.0, and the Openings in this repo satisfies it", () => {
@@ -26,12 +26,35 @@ describe("the Door detailer pack", () => {
     );
   });
 
-  it.each([...MODEL_IDS])("a verdict costs little: %s at its largest timers stays far under the explorer's budget", (id) => {
-    const design = OPENING_MODELS[id].design;
-    const big = modelVerdict(id, { ...design, StrikeTime: 20, EntryWindow: 20, ExitUnlock: 20 });
+  it.each(MODEL_IDS.filter((id) => id !== "MAG-1"))("a verdict costs little: %s at its largest timers stays far under the explorer's budget", (id) => {
+    const { design, timerLimits } = OPENING_MODELS[id];
+    expect(timerLimits).toEqual({ StrikeTime: 20, EntryWindow: 20, ExitUnlock: 20 });
+    const big = modelVerdict(id, { ...design, ...timerLimits });
     expect(big.distinct).toBeLessThan(10_000);
     const t0 = performance.now();
     modelVerdict(id, { ...design, StrikeTime: 19, EntryWindow: 17, ExitUnlock: 13 });
     expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  /** The fastest of three runs, in ms: one slow run on a busy machine is load, not the model's cost. */
+  const fastest = (f: () => void) => Math.min(...[0, 1, 2].map(() => {
+    const t0 = performance.now();
+    f();
+    return performance.now() - t0;
+  }));
+
+  it("MAG-1 as designed: all 35,184 states explored and every design check made in under 1 s (the inventory's target)", () => {
+    const m = OPENING_MODELS["MAG-1"];
+    const x = explore(m.spec(m.design), { maxStates: m.maxStates });
+    expect([m.design, x.complete, x.distinct, x.violations]).toEqual([MAG1_DESIGN, true, 35_184, []]);
+    expect(fastest(() => explore(m.spec(m.design), { maxStates: m.maxStates }))).toBeLessThan(1_000);
+  });
+
+  it("MAG-1 at the largest timers the mapping passes (grant 4, sensor 4, button 60): 79,104 states, under its 100,000 budget and 2 s", () => {
+    const m = OPENING_MODELS["MAG-1"];
+    expect([m.timerLimits, m.maxStates]).toEqual([{ GrantTicks: 4, RexTicks: 4, PushTicks: 60 }, 100_000]);
+    const big = modelVerdict("MAG-1", { ...m.design, ...m.timerLimits });
+    expect([big.distinct, big.violations]).toEqual([79_104, []]);
+    expect(fastest(() => explore(m.spec({ ...m.design, ...m.timerLimits }), { maxStates: m.maxStates }))).toBeLessThan(2_000);
   });
 });

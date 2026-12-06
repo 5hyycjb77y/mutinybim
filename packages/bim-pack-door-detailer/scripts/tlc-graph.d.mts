@@ -3,6 +3,7 @@ import type { CanonicalGraph, Canonicalized } from "../src/canonical-graph";
 import type { State, Value } from "../src/explore";
 
 export declare const GRAPH_FORMAT: "door-detailer-graph-v1";
+export declare const GRAPH_FILE_LIMIT_BYTES: number;
 export declare function parseTlcValue(text: string): Value;
 export declare function parseTlcState(label: string): State;
 export declare function canonicalize(records: ReadonlyMap<string, State>, transitions: readonly (readonly [string, string, string])[], initial: readonly string[]): Canonicalized;
