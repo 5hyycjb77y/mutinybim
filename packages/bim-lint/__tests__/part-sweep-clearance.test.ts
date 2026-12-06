@@ -496,3 +496,314 @@ it("uses the same severity override for remote swept-owner checks", () => {
   expect(edit.new).toEqual(full.map(blockFinding));
   expect(edit.open_errors).toBe(0);
 });
+
+// P11 C1, through the public command: update_level reports the elements it moves, so the edit is scheduled.
+it("update_level lowers an obstacle level into a part's travel", () => {
+  const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+  m.ok({ type: "create_level", levelId: "lvl-obs", name: "Obstacle level", elevationMm: 100_000 });
+  m.duct("distant", SUPPLY, [[-100 / FT, 4020 / FT], [200 / FT, 4020 / FT]], 50 / FT, { shape: "rect", width: 30, height: 30 }, "lvl-obs");
+  const engine = new LintEngine();
+  engine.build(m.head);
+  expect(fullClearances(engine)).toEqual([]);
+  const edit = editDelta(m, engine, () => m.ok({ type: "update_level", levelId: "lvl-obs", elevationMm: 0 }));
+  const full = coldClearances(m.head);
+  expect(full).toHaveLength(1);
+  expect(edit.new).toEqual(full.map(blockFinding));
+});
+
+// Known limits from the P11 audit, kept as skipped probes so a later fix can turn them on. Each is outside what an
+// incremental edit can see today, or not reachable through one public command. C3 passes and runs.
+
+// Known limit: C1 at the engine boundary. A hand-built changeset names only the level; the public update_level
+// command also reports the elements it moves (the test above).
+it.skip("reports a clearance introduced by an obstacle level elevation edit", () => {
+  const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+  const [ductId] = distantProbe(m, 4020).filter(
+    id => m.head.elements[id]?.kind === "run_segment");
+  if (!ductId) throw Error("expected a duct");
+  const level = m.head.elements["lvl-1"];
+  const duct = m.head.elements[ductId];
+  if (level?.kind !== "level" || duct?.kind !== "run_segment") throw Error("fixture");
+  const raised = { ...level, id: "obstacle-level" as typeof level.id,
+    name: "Obstacle level", elevationMm: level.elevationMm + 100000 };
+  const before = { ...m.head, elements: { ...m.head.elements,
+    [raised.id]: raised, [ductId]: { ...duct, levelId: raised.id } } };
+  const after = { ...before, revision: (before.revision + 1) as typeof before.revision,
+    elements: { ...before.elements,
+      [raised.id]: { ...raised, elevationMm: level.elevationMm } } };
+  const engine = new LintEngine(); engine.build(before);
+  expect(fullClearances(engine)).toEqual([]);
+  const edit = lintEdit(engine, { before, after, changedIds: [raised.id],
+    options: { config: config() }, budgetMs: 10_000 });
+  const cold = new LintEngine(); cold.build(after);
+  const full = fullClearances(cold);
+  expect(full).toHaveLength(1);
+  // Today: edit.new is [] with no reason.
+  expect(edit.reason || edit.new.filter(f => f.rule === "clearance-intrusion"))
+    .toEqual(edit.reason || full.map(blockFinding));
+});
+
+// Known limit: C2 at the engine boundary. A beam takes its height from its level, but the index re-reads only
+// runs, parts and partition-level kinds on a level edit; the record is hand-built.
+it.skip("reindexes beam obstacles after their level elevation changes", () => {
+  const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+  const level = m.head.elements["lvl-1"];
+  if (level?.kind !== "level") throw Error("fixture level");
+  const upper = { ...level, id: "beam-level" as typeof level.id,
+    name: "Beam level", elevationMm: level.elevationMm + 100000 };
+  const beam = {
+    id: "beam", kind: "beam", start: { x: -100, y: 4020 },
+    end: { x: 200, y: 4020 }, partition: { level: "Beam level" },
+    placement: { kind: "line", levelId: upper.id,
+      startOffsetMm: 100, endOffsetMm: 100, vertical: "top" },
+  } as unknown as (typeof m.head.elements)[string];
+  const before = { ...m.head, elements: { ...m.head.elements,
+    [upper.id]: upper, beam } };
+  const after = { ...before, revision: (before.revision + 1) as typeof before.revision,
+    elements: { ...before.elements,
+      [upper.id]: { ...upper, elevationMm: level.elevationMm } } };
+  const warm = new LintEngine(); warm.build(before);
+  expect(fullClearances(warm)).toEqual([]);
+  warm.advance(after, [upper.id]);
+  const cold = new LintEngine(); cold.build(after);
+  expect(fullClearances(cold)).toHaveLength(1);
+  // Today the warm grid still holds the beam at z=9700..10100; cold, it is at z=-300..100, in the travel.
+  expect(fullClearances(warm)).toEqual(fullClearances(cold));
+});
+
+type LimitSnapshot = ReturnType<typeof placed>["head"];
+const limitCfg = { ...config(), tolerance_in: 0, scope_radius_ft: 10 };
+const limitEngine = () => new LintEngine([clearanceRules[0]!]);
+const limitSnapshot = (
+  base: LimitSnapshot, writes: Record<string, unknown>, revision = base.revision,
+): LimitSnapshot => ({
+  ...base, revision, elements: { ...base.elements, ...writes },
+}) as unknown as LimitSnapshot;
+const limitFull = (engine: LintEngine) => {
+  if (!engine.model) throw Error("expected built engine");
+  const cold = limitEngine(); cold.build(engine.model);
+  return cold.check({ config: limitCfg });
+};
+const limitDelta = (before: ReturnType<typeof limitFull>, after: ReturnType<typeof limitFull>) => {
+  const had = new Set(before.map(f => f.id));
+  const has = new Set(after.map(f => f.id));
+  return {
+    new: after.filter(f => !had.has(f.id)).map(blockFinding),
+    resolved: before.filter(f => !has.has(f.id)).map(f => f.id).sort(),
+  };
+};
+
+// P11 C3, at the engine boundary (a hand-built wall record): a wall that auto-shifts a zone into an unchanged duct.
+// The wall meets the owner's reach box, which is widened by the zone's shift range, so the owner reruns.
+it("a distant wall auto-shifts a zone into an unchanged duct", () => {
+  const m = placed({
+    ...part({ joints: [] }), positions: [],
+    clearances: [{
+      id: "service", name: "Service access", purpose: "service_access",
+      face: "left", depth: 5000, width: 1000,
+    }],
+  }, 0);
+  const [duct] = m.duct("unchanged", SUPPLY,
+    [[575 / FT, 100 / FT], [875 / FT, 100 / FT]], 50 / FT,
+    { shape: "rect", width: 30, height: 30 })
+    .filter(id => m.head.elements[id]?.kind === "run_segment");
+  if (!duct) throw Error("expected duct");
+  const b = m.head.elements.b;
+  const level = m.head.elements["lvl-1"];
+  if (b?.kind !== "part" || level?.kind !== "level") throw Error("expected fixture");
+
+  // Copy common fields; surplus part fields are intentional in this snapshot
+  // adapter, not evidence that the resulting wall passes its absent schema.
+  const wall = {
+    ...b, id: "w", kind: "wall", partition: { ...b.partition, level: level.name },
+    start: { x: -600, y: 4000 }, end: { x: -600, y: 4100 },
+    thickness: 100, height: 3000,
+  };
+  const before = limitSnapshot(m.head, { w: wall });
+  const after = limitSnapshot(before, { w: {
+    ...wall, start: { x: -400, y: 4000 }, end: { x: -400, y: 4100 },
+  } }, (before.revision + 1) as typeof before.revision);
+  const engine = limitEngine(); engine.build(before);
+  const beforeFull = limitFull(engine);
+  expect(beforeFull).toEqual([]);
+  const edit = lintEdit(engine, {
+    before, after, changedIds: ["w"], options: { config: limitCfg }, budgetMs: 10_000,
+  });
+  const afterFull = limitFull(engine);
+  expect(afterFull).toHaveLength(1);
+  expect(afterFull[0]?.elementIds).toEqual(["b", duct].sort());
+  expect(afterFull[0]?.message).toMatch(/into B's service access/i);
+  const expected = limitDelta(beforeFull, afterFull);
+  expect(edit.reason).toBeUndefined();
+  expect(edit.status).toBe("ok");
+  expect(edit.new).toEqual(expected.new);
+  expect(edit.resolved).toEqual(expected.resolved);
+});
+
+// Known limit: C4 at the engine boundary. A bodyless host raises a floor-relative zone; hand-built host record.
+it.skip.each(["grid", "component"] as const)(
+  "changing bodyless %s host raises its part's floor-relative zone", hostKind => {
+    const m = placed({
+      ...part({ joints: [] }), positions: [],
+      clearances: [{
+        id: "service", name: "Floor service", purpose: "service_access",
+        face: "left", depth: 200, fromFloor: true,
+      }],
+    }, 0);
+    m.duct("unchanged", SUPPLY,
+      [[-100 / FT, 100 / FT], [200 / FT, 100 / FT]], 50 / FT,
+      { shape: "rect", width: 30, height: 30 });
+    const b = m.head.elements.b;
+    if (b?.kind !== "part") throw Error("expected part");
+    const host = {
+      ...b, id: "h", kind: hostKind,
+      placement: {
+        kind: "line", levelId: "lvl-1",
+        start: { x: 0, y: 0 }, end: { x: 100, y: 0 },
+        startOffsetMm: 0, endOffsetMm: 0,
+      },
+    };
+    const hosted = { ...b, host: { kind: "element", elementId: "h", stationMm: 50 } };
+    const before = limitSnapshot(m.head, { b: hosted, h: host });
+    const after = limitSnapshot(before, { h: {
+      ...host, placement: { ...host.placement, startOffsetMm: 1000, endOffsetMm: 1000 },
+    } }, (before.revision + 1) as typeof before.revision);
+    const engine = limitEngine(); engine.build(before);
+    const beforeFull = limitFull(engine);
+    expect(beforeFull).toHaveLength(1);
+    const edit = lintEdit(engine, {
+      before, after, changedIds: ["h"], options: { config: limitCfg }, budgetMs: 10_000,
+    });
+    const afterFull = limitFull(engine);
+    expect(afterFull).toEqual([]);
+    const expected = limitDelta(beforeFull, afterFull);
+    if (edit.reason) return; // Explicit incomplete coverage would also be acceptable.
+    expect(edit.status).toBe("ok");
+    expect(edit.new).toEqual(expected.new);
+    expect(edit.resolved).toEqual(expected.resolved);
+  },
+);
+
+// Known limit: M1, not reproduced. With the provider on, the ring part already raises a service-access finding
+// before the switch, so the probe's own setup fails.
+it.skip("invalidates cached obstacle solids when the mesh provider changes", async () => {
+  await meshHost();
+  const owner = {
+    ...part({ joints: [] }), positions: [],
+    clearances: [{
+      id: "service", name: "Service access", purpose: "service_access" as const,
+      face: "left" as const, depth: 60,
+    }],
+  };
+  const m = placed(owner, 0);
+  m.ok({ type: "move_elements", ids: ["b"], delta: { x: 100, y: 100 } });
+  const ring = {
+    ...part({
+      joints: [],
+      sketches: [
+        rect("outer", "base", 0, 0, 300, 300),
+        rect("hole", "base", 25, 25, 275, 275),
+      ],
+      profiles: [
+        { id: "outline", name: "Outer", sketch: "outer", outer: { edges: ["outer_rect"] } },
+        { id: "hole_profile", name: "Hole", sketch: "hole", outer: { edges: ["hole_rect"] } },
+      ],
+      features: [block(), { ...block(), id: "cut", profile: "hole_profile", operation: "cut" }],
+      bodies: [{ id: "block", name: "Ring", features: ["solid", "cut"] }],
+    }),
+    positions: [], clearances: [], familyName: "Ring", typeName: "Through hole",
+  };
+  expect(partTypeIssues(ring)).toEqual([]);
+  withUpgradePolicy(() => true, () => m.ok({
+    type: "place_part", partId: "ring", typeId: "ring_type", levelId: "lvl-1",
+    partType: ring, position: { x: 0, y: 0 }, mark: "Ring", values: { q: 0 },
+  }));
+  const warm = new LintEngine();
+  warm.build(m.head);
+  const beforeFull = fullClearances(warm); // also fills ring's pieceCache
+  expect(beforeFull).toEqual([]);
+
+  setPartMeshProvider(null);
+  const before = m.head;
+  const changedIds = m.ok({ type: "move_elements", ids: ["b"], delta: { x: 1, y: 0 } });
+  const edit = lintEdit(warm, {
+    before, after: m.head, changedIds,
+    options: { config: config() }, budgetMs: 10_000,
+  });
+  const cold = new LintEngine();
+  cold.build(m.head);
+  const afterFull = fullClearances(cold);
+  expect(afterFull).toHaveLength(1);
+  // Desired: either the representation transition's new finding or explicit invalidation reason.
+  if (!edit.reason) {
+    expect(edit.new.filter(f => f.rule === "clearance-intrusion"))
+      .toEqual(afterFull.map(blockFinding));
+  }
+});
+
+// Known limit: M2, API level. Replacing the linked models is not an edit and has no changeset to report.
+it.skip("needs an explicit delta or reason for linked-obstacle refresh", () => {
+  const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+  const engine = new LintEngine();
+  engine.build(m.head, []);
+  const beforeFull = fullClearances(engine);
+  expect(beforeFull).toEqual([]);
+  engine.setLinked([{
+    modelId: "link-model", label: "Linked duct", discipline: "mep", storeys: [],
+    elements: [{ globalId: "duct", name: "Linked duct", ifcClass: "IfcDuctSegment",
+      kind: "mep", storey: null, box: [-100, 4005, 35, 200, 4035, 65] }],
+  }]);
+  const afterFull = fullClearances(engine);
+  expect(afterFull).toHaveLength(1); // possible contact; linked boxes aren't witnesses
+  const edit = lintEdit(engine, {
+    before: m.head, after: m.head, changedIds: [],
+    options: { config: config() }, budgetMs: 10_000,
+  });
+  // Desired API-level outcome: external invalidation is explicitly represented.
+  expect(edit.reason).toBeDefined();
+  // Today: new and resolved are empty with no reason; no changed body of ours schedules the owner.
+});
+
+// Known limit: M3, API level. A lint setting change has no before-configuration to compare against.
+it.skip("does not silently clear a tolerance-change clearance delta", () => {
+  const m = placed({ ...part({ joints: [] }), positions: [],
+    clearances: [{ id: "service", name: "Service access",
+      purpose: "service_access", face: "left", depth: 200 }] }, 0);
+  distantProbe(m, 100);
+  const engine = new LintEngine(); engine.build(m.head);
+  const broadTolerance = { ...config(), tolerance_in: 12 };
+  const strictTolerance = { ...config(), tolerance_in: 0 };
+  const clearancesAt = (cfg: typeof strictTolerance) => engine.check({ config: cfg })
+    .filter(f => f.rule === "clearance-intrusion");
+  expect(clearancesAt(broadTolerance)).toEqual([]); // zoneSolid is empty.
+  const full = clearancesAt(strictTolerance);
+  expect(full).toHaveLength(1);
+  const edit = lintEdit(engine, { before: m.head, after: m.head, changedIds: [],
+    options: { config: strictTolerance }, budgetMs: 10_000 });
+  expect(edit.reason || edit.new.filter(f => f.rule === "clearance-intrusion"))
+    .toEqual(edit.reason || full.map(blockFinding));
+});
+
+// Known limit: L2, budget wording. Time spent after the rules ran (the block's own assembly) is not counted.
+it.skip("does not report ok after postprocessing overruns the budget", () => {
+  const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+  const engine = new LintEngine();
+  engine.build(m.head);
+  const before = m.head;
+  const changedIds = distantProbe(m, 4020);
+  let clock = 0;
+  const time = jest.spyOn(performance, "now").mockImplementation(() => clock);
+  const nearImpl = engine.near.bind(engine);
+  const near = jest.spyOn(engine, "near").mockImplementation((...args) => {
+    const result = nearImpl(...args);
+    clock = 2;
+    return result;
+  });
+  try {
+    const edit = lintEdit(engine, {
+      before, after: m.head, changedIds, options: { config: config() }, budgetMs: 1,
+    });
+    expect(edit.status).toBe("deferred"); // Today: "ok" at 2 ms.
+    expect(edit.reason).toMatch(/budget/i);
+  } finally { near.mockRestore(); time.mockRestore(); }
+});
