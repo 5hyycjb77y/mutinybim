@@ -10,8 +10,11 @@
  *
  * A tier changes no severity, finding id, rule version, pass or fail: the engine still sorts and counts by severity.
  * A rule that reports a check it couldn't decide (a "not checked") keeps its severity and carries the worst tier of
- * the checks it stands for (`notChecked.standsFor`; a test holds the two together). An empty list is a declared
- * tier: the check it stands for has no rule of its own.
+ * the checks it stands for (`notChecked.standsFor`; a test holds the two together, and freezes each list). An empty
+ * list is a declared tier: the check it stands for has no rule of its own.
+ *
+ * Known hole: when the model holds no hardware-set records, hardware_set_missing is unavailable (rules/hardware.ts), so
+ * no life-safety "not checked" appears and the closing and egress-lock rules return without a finding.
  *
  * A citation's code, edition and clause stay null until the practitioner adds them; the note names only the kind of
  * clause, never code text.
@@ -53,7 +56,12 @@ const ELECTRIFIED = "Owner requirement against the electrified hardware schedule
 /** One row per rule. The compiler refuses a missing or unknown rule id. */
 export const RULE_BASIS: { readonly [K in AnyOpeningsRuleId]: RuleBasis } = {
   // Door rules (ids.ts RULE_IDS).
-  "openings.rating_not_checked": { tier: "life_safety", citation: slot("Same clause as openings.door_rating_mismatch"), notChecked: { standsFor: ["openings.door_rating_mismatch"] } },
+  "openings.rating_not_checked": {
+    tier: "life_safety",
+    citation: slot("Same clause as openings.door_rating_mismatch"),
+    // With no rating kind loaded the closing rules skip every door; with a wall rating that doesn't read, a door not rated itself.
+    notChecked: { standsFor: ["openings.door_rating_mismatch", "openings.rated_door_closer", "openings.rated_door_latching", "openings.rated_door_leaf_closing", "openings.rated_door_hold_open"] },
+  },
   "openings.door_rating_mismatch": { tier: "life_safety", citation: slot("Closure fire-protection rating by fire-separation rating (the closure rating table)") },
   "openings.door_rating_unreadable": {
     tier: "life_safety",
@@ -155,11 +163,16 @@ export const RULE_BASIS: { readonly [K in AnyOpeningsRuleId]: RuleBasis } = {
   "openings.lib_electrified_review": { tier: "coordination", citation: slot("Electrified hardware interface (power, fail state, fire-alarm tie-in)") },
   "openings.lib_fire_door_not_rated": { tier: "life_safety", citation: slot("Closure rating; labelled fire-door construction") },
   "openings.lib_fire_assembly_review": { tier: "life_safety", citation: slot("Listed and labelled fire-door assembly") },
-  "openings.lib_fire_closer_unknown": { tier: "life_safety", citation: slot(SELF_CLOSING), notChecked: { standsFor: [] } },
+  "openings.lib_fire_closer_unknown": { tier: "life_safety", citation: slot(SELF_CLOSING), notChecked: { standsFor: ["openings.rated_door_closer"] } },
   "openings.lib_fire_smoke_review": { tier: "life_safety", citation: slot("Smoke-control doors (seals, leakage) in smoke separations and corridors") },
   "openings.lib_egress_review": { tier: "life_safety", citation: slot("Exit-door hardware operation (one operation, no key, electrified release)") },
   "openings.lib_accessible_review": { tier: "code", citation: slot("Accessible door hardware (operable parts, opening force, clearances, thresholds)") },
-  "openings.lib_weathering_set_missing": { tier: "coordination", citation: slot(WEATHERING), notChecked: { standsFor: ["openings.lib_weathering_review"] } },
+  // Not lib_weathering_review: it still fires when weathering is needed. What goes unchecked is the set's own record.
+  "openings.lib_weathering_set_missing": {
+    tier: "coordination",
+    citation: slot(WEATHERING),
+    notChecked: { standsFor: ["openings.lib_weathering_set_unknown", "openings.lib_weathering_state_unrecorded", "openings.lib_not_assignable"] },
+  },
   "openings.lib_weathering_review": { tier: "coordination", citation: slot(`${WEATHERING}; an energy-code air-leakage clause if it is called code`) },
   "openings.lib_conditional_review": { tier: "coordination", citation: slot("No code clause: hardware schedule allowances") },
   "openings.lib_compatibility_review": { tier: "coordination", citation: slot("No code clause: manufacturer preparation and compatibility") },

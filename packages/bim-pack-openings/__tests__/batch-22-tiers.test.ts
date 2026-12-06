@@ -20,6 +20,53 @@ const finding = (rule: string, severity: Finding["severity"]): Finding => ({ id:
 const undecidedLifeSafety = (f: { readonly rule: string }) => isNotChecked(f.rule) && tierOf(f.rule) === "life_safety";
 const decidedWarning = (f: Finding) => f.severity === "warning" && !isNotChecked(f.rule);
 
+// Batch 23 (S1 review, mutant M9): every "not checked" rule and the rules it stands for, frozen here as data. The
+// inheritance test only holds a row to its own list, so trimming a list could lower a tier unseen; now a list edit in
+// src/tiers.ts must also edit this table. An empty list is a declared tier.
+const STANDS_FOR: Readonly<Record<string, readonly string[]>> = {
+  "openings.rating_not_checked": ["door_rating_mismatch", "rated_door_closer", "rated_door_latching", "rated_door_leaf_closing", "rated_door_hold_open"],
+  "openings.door_rating_unreadable": ["door_rating_mismatch", "rated_door_closer", "rated_door_latching", "rated_door_leaf_closing", "rated_door_hold_open"],
+  "openings.hardware_set_missing": [
+    "rated_door_closer",
+    "rated_door_latching",
+    "rated_door_leaf_closing",
+    "rated_door_hold_open",
+    "pair_hardware_missing",
+    "pair_hardware_on_single_leaf",
+    "hardware_handing_mismatch",
+    "egress_blocked",
+    "egress_held_fail_safe",
+    "egress_lock_operation",
+    "egress_lock_key",
+    "egress_single_motion",
+  ],
+  "openings.exit_not_checked": ["exit_clear_width", "exit_swing_direction"],
+  "openings.door_operation_not_checked": ["rated_door_leaf_closing", "pair_hardware_missing", "pair_hardware_on_single_leaf"],
+  "openings.lib_door_type_missing": ["lib_fire_door_not_rated", "lib_compatibility_review"],
+  "openings.lib_frame_type_missing": ["lib_compatibility_review"],
+  "openings.lib_security_type_missing": ["lib_security_devices_none", "lib_set_not_default", "lib_electrified_contradiction", "lib_electrified_review", "lib_transfer_ep10c", "lib_scramble_stop"],
+  "openings.lib_requirement_unknown": [
+    "lib_electrified_contradiction",
+    "lib_electrified_no_actuator",
+    "lib_security_devices_none",
+    "lib_electrified_review",
+    "lib_fire_door_not_rated",
+    "lib_fire_assembly_review",
+    "lib_fire_closer_unknown",
+    "lib_fire_smoke_review",
+    "lib_egress_review",
+    "lib_accessible_review",
+    "lib_weathering_set_missing",
+    "lib_weathering_review",
+    "lib_fire_rating_missing",
+  ],
+  "openings.lib_weathering_state_unrecorded": ["lib_not_assignable"],
+  "openings.lib_electrified_no_actuator": [],
+  "openings.lib_fire_closer_unknown": ["rated_door_closer"],
+  "openings.lib_weathering_set_missing": ["lib_weathering_set_unknown", "lib_weathering_state_unrecorded", "lib_not_assignable"],
+  "openings.lib_fire_rating_missing": [],
+};
+
 describe("every rule has a tier and a citation slot", () => {
   it("every rule id in src/ids.ts, and every rule the add-on contributes, has one entry; no other id does", () => {
     const ids = [...ID_RULES].sort();
@@ -54,6 +101,18 @@ describe("every rule has a tier and a citation slot", () => {
       if (stands.length) expect([r.id, b.tier]).toStrictEqual([r.id, worst(stands.map((s) => basis(s).tier))]);
       expect([r.id, tierOf(r.id)]).toStrictEqual([r.id, b.tier]);
     }
+  });
+
+  it("each not-checked rule stands for exactly the rules frozen in this test, so a list edit is a visible test edit", () => {
+    const sorted = (xs: readonly string[]) => [...xs].sort();
+    const actual = Object.fromEntries(
+      ID_RULES.flatMap((id): [string, string[]][] => {
+        const nc = basis(id).notChecked;
+        return nc ? [[id, sorted(nc.standsFor)]] : [];
+      }),
+    );
+    const frozen = Object.fromEntries(Object.entries(STANDS_FOR).map(([id, s]): [string, string[]] => [id, sorted(s.map((x) => `openings.${x}`))]));
+    expect(actual).toStrictEqual(frozen);
   });
 });
 
@@ -121,7 +180,8 @@ describe("tiers change no finding, severity or verdict on the gate fixture", () 
     const found = runPackLint(base, set).filter((f) => f.rule.startsWith("openings."));
     const lines = found.map((f) => `${f.elementIds.join("+")} ${f.rule} ${f.severity} v${f.ruleVersion ?? "1"} ${f.id}`).sort();
     const count = (s: Finding["severity"]) => found.filter((f) => f.severity === s).length;
-    // open_errors counts errors only (bim-lint block.ts), so the verdict is the error count.
+    // Counted from the findings, not the engine: its only verdict, open_errors (bim-lint block.ts), is scoped to one
+    // edit and counts every add-on's errors. It counts errors only, so here too an error fails.
     const verdict = { error: count("error"), warning: count("warning"), info: count("info"), passes: count("error") === 0 };
     expect(lines).toStrictEqual(BEFORE);
     expect(verdict).toStrictEqual(BEFORE_VERDICT);
