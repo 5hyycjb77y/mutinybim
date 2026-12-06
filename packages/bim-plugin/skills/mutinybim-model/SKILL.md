@@ -37,8 +37,10 @@ for the architect's model, a plain message, a `fix` tool and hint),
 `resolved` finding ids, `near` (level, room, the surface under it, things
 within the scope radius), `open_errors` around the edit, and `truncated`.
 `status: "deferred"` means it ran past its time; call `bim_lint_check` for
-that area. A refused edit carries `lint.blocking`: the open issues on what it
-blames.
+that area. `reason` says why it deferred, or, on an `ok` block, names a part
+travel whose clearance coverage stayed incomplete after the edit (no proven
+reach): check that travel yourself. A refused edit carries `lint.blocking`:
+the open issues on what it blames.
 
 1. **Configure once.** Call `bim_lint_configure` at the start of a modeling
    session (ruleset, tolerance; `snapshot: "auto_if_vision"` adds a small
