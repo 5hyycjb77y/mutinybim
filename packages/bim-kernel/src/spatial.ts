@@ -785,7 +785,7 @@ function autoShiftClearanceForWalls(
  * its travel below its insertion point). A sweep the part can't be posed
  * through gives no box here; the part type's own issues say why. One whose
  * sampling bound can't be shown gives its tested box, marked `uncertified`,
- * and the clearance check says so.
+ * with a separate reach when proved.
  */
 function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }): ResolvedEnvelope[] {
   const out: ResolvedEnvelope[] = [];
@@ -821,7 +821,12 @@ function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: {
       ["bottom", box.min[2] - swept.min[2]],
     ];
     const face = reach.reduce((best, r) => (r[1] > best[1] ? r : best))[0];
-    out.push({ id: `${p.id}.swept`, name: p.name, purpose: p.sweep.purpose ?? "keep_out", face, fromFloor: false, min: swept.min, max: swept.max, overridden: false, position: { id: p.id, name: p.name, role: p.role }, ...(result.uncertified ? { uncertified: result.uncertified } : {}) });
+    out.push({
+      id: `${p.id}.swept`, name: p.name, purpose: p.sweep.purpose ?? "keep_out", face, fromFloor: false, min: swept.min, max: swept.max,
+      overridden: false, position: { id: p.id, name: p.name, role: p.role },
+      ...(result.uncertified ? { uncertified: result.uncertified } : {}),
+      ...(result.reach ? { reach: mounted(result.reach.min, result.reach.max) } : {}),
+    });
   }
   return out;
 }

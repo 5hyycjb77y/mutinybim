@@ -700,9 +700,8 @@ export interface PartSweepResult {
   readonly states: readonly SweepState[];
   readonly bounds: SweptBounds;
   /**
-   * Set when what the part does between two tested states can't be bounded by the allowlist in `sweepTravel`
-   * or the coordinates exceed the supported precision. The states are real, but `bounds.missedMm` and the
-   * box grown by it hold only at them. Whoever reads the sweep says so, never that the travel between them is clear.
+   * Why the tested states could not certify the travel between them. In this case `bounds` encloses
+   * the tested states with sampling padding. Use `reach`, when present, for the whole travel.
    */
   readonly uncertified?: string;
   /**
@@ -753,7 +752,9 @@ function uncertifiedReach(def: PartTypeDefinition, model: PartModel3, driver: st
       max[a] = Math.max(max[a] ?? -Infinity, base[a] + reach);
     }
   }
-  const pad = 2 * float32Ulp(Math.max(drawnMagnitude, ...min.map(Math.abs), ...max.map(Math.abs)));
+  const magnitude = Math.max(drawnMagnitude, ...min.map(Math.abs), ...max.map(Math.abs));
+  if (!Number.isFinite(Math.fround(magnitude))) return null;
+  const pad = 2 * float32Ulp(magnitude);
   return { min: [min[0]! - pad, min[1]! - pad, min[2]! - pad], max: [max[0]! + pad, max[1]! + pad, max[2]! + pad] };
 }
 
@@ -908,8 +909,8 @@ export function partValuesIssue(def: PartTypeDefinition, values: Readonly<Record
  * A part that moves by joints, posed at every tested value of a sweep (the
  * part's other values as given): where each body is at each state, and the
  * box the bodies pass through, with the bound on what the sampling could
- * miss (`part-model/motion.ts`). Resolving only: no solid is built, so it is
- * the same on a host with no geometry engine. Kept per type, detail level
+ * miss (`part-model/motion.ts`). A host with a geometry engine also checks
+ * the rest mesh bounds of fixed shapes. Kept per type, detail level
  * (one for all levels when the model draws the same at each) and values, so
  * every placed part of a type in the same state shares one run, whichever
  * caller asks; a refusal is kept per units too. A sweep the part can't be taken through (no bodies and joints, a
@@ -972,7 +973,8 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
   else {
     const travel = sweepTravel(def, model, sweep.param, states[0], states.at(-1));
     let large = largePoseCoordinates(states);
-    let uncertified = travel ?? turnPastMillion(model, states) ?? large;
+    const shapeChange = shapeFixed ? null : `${sweep.param} changes a body's drawn shape between the tested states`;
+    let uncertified = shapeChange ?? travel ?? turnPastMillion(model, states) ?? large;
     let represented;
     let meshFailed = false;
     const first = states[0];
@@ -990,8 +992,8 @@ export function partSweep(def: PartTypeDefinition, values: Readonly<Record<strin
     else {
       if ([...swept.min, ...swept.max].some((v) => !(Math.abs(v) <= MAX_SWEEP_COORDINATE_MM))) large ??= LARGE_SWEEP_BOUNDS;
       uncertified ??= large;
-      const bounds = !large && first ? encloseSweptMeshes(swept, first, represented) : swept;
-      const reach = uncertified && !large && !meshFailed && first ? uncertifiedReach(def, model, sweep.param, values, first, bounds, represented) : null;
+      const bounds = !large && shapeFixed && first ? encloseSweptMeshes(swept, first, represented) : swept;
+      const reach = uncertified && shapeFixed && !large && !meshFailed && first ? uncertifiedReach(def, model, sweep.param, values, first, bounds, represented) : null;
       out = { states, bounds, ...(uncertified ? { uncertified } : {}), ...(reach ? { reach } : {}) };
     }
   }

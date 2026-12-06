@@ -412,16 +412,25 @@ export function resolveSolidFeatures(model: SolidProgramModel, num: (d: Dim, fie
             if (L < 1e-6) continue;
             const t = unit(sub(seg.b, seg.a));
             const along = dot(frame.normal, t) > 0;
-            if (visible) steps.push({ id, operation: f.operation, op: { kind: "extrude", frame, loops, start: along ? 0 : -L, end: along ? L : 0 } });
+            const start = along ? 0 : -L;
+            const end = along ? L : 0;
+            if (visible) steps.push({ id, operation: f.operation, op: { kind: "extrude", frame, loops, start, end } });
+            // The emitted extrusion follows the profile normal. The path tangent only advances the next frame.
+            for (const [u, v] of p.outer) pts.push(inFrame(frame, u, v, along ? end : start));
             frame = moved(frame, (v) => v, add(frame.origin, scale(t, L)));
           } else {
             const c = seg.center as Vec3Tuple;
             const k = seg.axis as Vec3Tuple;
             const deg = seg.angleDeg ?? 0;
             const rel = sub(c, frame.origin);
-            arcScale = Math.max(arcScale, len(c) + len(frame.origin));
-            if (visible) steps.push({ id, operation: f.operation, op: { kind: "revolve", frame, loops, axisPoint: [dot(rel, frame.uAxis), dot(rel, frame.vAxis)], axisDirection: [dot(k, frame.uAxis), dot(k, frame.vAxis)], startDeg: 0, endDeg: deg } });
-            for (const [u, v] of p.outer) arcExtrema(pts, inFrame(frame, u, v, 0), c, k, 0, deg);
+            const axisPoint = [dot(rel, frame.uAxis), dot(rel, frame.vAxis)] as const;
+            const axisDirection = [dot(k, frame.uAxis), dot(k, frame.vAxis)] as const;
+            if (visible) steps.push({ id, operation: f.operation, op: { kind: "revolve", frame, loops, axisPoint, axisDirection, startDeg: 0, endDeg: deg } });
+            // The revolve uses the axis projected into the profile plane.
+            const center = inFrame(frame, ...axisPoint, 0);
+            const axis = unit(add(scale(frame.uAxis, axisDirection[0]), scale(frame.vAxis, axisDirection[1])));
+            arcScale = Math.max(arcScale, len(center) + len(frame.origin));
+            for (const [u, v] of p.outer) arcExtrema(pts, inFrame(frame, u, v, 0), center, axis, 0, deg);
             const rad = (deg * Math.PI) / 180;
             frame = moved(frame, (v) => rotate(v, k, rad), add(c, rotate(sub(frame.origin, c), k, rad)));
           }
