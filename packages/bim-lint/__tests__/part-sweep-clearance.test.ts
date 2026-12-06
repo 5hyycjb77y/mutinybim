@@ -513,8 +513,8 @@ it("update_level lowers an obstacle level into a part's travel", () => {
   expect(edit.new).toEqual(full.map(blockFinding));
 });
 
-// The second-seat review's cases: a zone rule other than clearance-intrusion on a remote owner. Each compares the
-// block with the delta of two cold full checks, for the named rules.
+// The second-seat review's cases: a zone rule other than clearance-intrusion on a remote owner, and an edited type's
+// instance as a clash source. Each compares the block with the delta of two cold full checks, for the named rules.
 const fullDelta = (m: Model, engine: LintEngine, apply: () => string[], cfg: LintConfig, rules: readonly string[]) => {
   const full = (head: Model["head"]) => {
     const cold = new LintEngine();
@@ -580,6 +580,25 @@ describe.each([false, true])("dedicated space on a remote owner (provider %s)", 
     expect(r.fullAfter.map((f) => f.rule)).toEqual(["dedicated-space-intrusion"]);
     expect(r.edit.status).toBe("ok");
     expect(r.edit.reason).toBeUndefined();
+    expect(r.actual).toEqual(r.expected);
+  });
+});
+
+// An edited type's instances are clash sources (block.ts `pairsFrom`), not only clearance obstacles.
+describe.each([false, true])("type edit instances as clash sources (provider %s)", (provider) => {
+  beforeEach(async () => { if (provider) await meshHost(); });
+
+  it("a part type edit stretches a part into a standing duct", () => {
+    const cfg = config({ ruleset: "issue" });
+    const m = new Model();
+    m.duct("sa", SUPPLY, [[0, 30], [20, 30]], (8 * FT + 50) / FT, { shape: "rect", width: 30, height: 30 });
+    placeFan(m);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const r = fullDelta(m, engine, () => saveType(m, "u", longFan(-45 * FT)), cfg, ["clash-hard", "clash-soft", "clash-structure"]);
+    expect(r.changedIds).toEqual(["u"]);
+    expect(r.expected.new.length).toBeGreaterThan(0);
+    expect(r.edit.status).toBe("ok");
     expect(r.actual).toEqual(r.expected);
   });
 });
@@ -711,6 +730,42 @@ it("a distant wall auto-shifts a zone into an unchanged duct", () => {
   expect(edit.status).toBe("ok");
   expect(edit.new).toEqual(expected.new);
   expect(edit.resolved).toEqual(expected.resolved);
+});
+
+// Two steps the C3 case doesn't need: a wall edit shifts a zone without refiling its owner, then a duct moves into
+// the strip the zone shifted onto, far from the owner. The owner's reach box covers the zone's whole shift range.
+it("a wall shifts a zone, then a duct moves into the shifted strip far from the owner", () => {
+  const m = placed({
+    ...part({ joints: [] }), positions: [],
+    clearances: [{ id: "service", name: "Service access", purpose: "service_access", face: "left", depth: 5000, width: 1000 }],
+  }, 0);
+  const [duct] = m.duct("d", SUPPLY, [[575 / FT, 9000 / FT], [875 / FT, 9000 / FT]], 50 / FT, { shape: "rect", width: 30, height: 30 })
+    .filter(id => m.head.elements[id]?.kind === "run_segment");
+  if (!duct) throw Error("expected duct");
+  const b = m.head.elements.b;
+  const level = m.head.elements["lvl-1"];
+  if (b?.kind !== "part" || level?.kind !== "level") throw Error("expected fixture");
+  // A hand-built wall record, as in the C3 case.
+  const wall = { ...b, id: "w", kind: "wall", partition: { ...b.partition, level: level.name }, start: { x: -600, y: 4000 }, end: { x: -600, y: 4100 }, thickness: 100, height: 3000 };
+  const s0 = limitSnapshot(m.head, { w: wall });
+  const s1 = limitSnapshot(s0, { w: { ...wall, start: { x: -400, y: 4000 }, end: { x: -400, y: 4100 } } }, (s0.revision + 1) as typeof s0.revision);
+  // The duct's moved records, from the public command on a copy.
+  const moved = new Model();
+  moved.head = m.head;
+  const movedIds = moved.ok({ type: "move_elements", ids: [duct], delta: { x: 0, y: -4980 } });
+  const writes: Record<string, unknown> = {};
+  for (const id of movedIds) writes[id] = moved.head.elements[id];
+  const s2 = limitSnapshot(s1, writes, (s1.revision + 1) as typeof s1.revision);
+
+  const engine = limitEngine(); engine.build(s0);
+  const e1 = lintEdit(engine, { before: s0, after: s1, changedIds: ["w"], options: { config: limitCfg }, budgetMs: 10_000 });
+  expect(e1.new).toEqual([]);
+  expect(limitFull(engine)).toEqual([]);
+  const e2 = lintEdit(engine, { before: s1, after: s2, changedIds: movedIds, options: { config: limitCfg }, budgetMs: 10_000 });
+  const full = limitFull(engine);
+  expect(full.map(f => f.elementIds)).toEqual([["b", duct].sort()]);
+  expect(e2.reason).toBeUndefined();
+  expect(e2.new).toEqual(full.map(blockFinding));
 });
 
 // Known limit: C4 at the engine boundary. A bodyless host raises a floor-relative zone; hand-built host record.
