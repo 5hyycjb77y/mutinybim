@@ -110,6 +110,16 @@ describe("an opt-in add-on through bim_run_script", () => {
     expect((await run("unpinned", example, declaredReads(example ?? ""))).report ?? []).toEqual([]);
   }, 120_000);
 
+  // The runner child has no host add-on list: the kernel's "isn't installed on this server" wasn't true here.
+  it("a script that switches the add-on on is refused in the child, in words that are true", async () => {
+    const source = READ_SCRIPT.replace(/run\(ctx\) \{[\s\S]*\n  \},/, 'run(ctx) {\n    ctx.edit({ type: "set_model_addon", packId: "optintest", version: "0.1.0", on: true });\n  },');
+    expect(source).toContain("set_model_addon");
+    const unpinned = await run("unpinned", source);
+    expect(unpinned.message).toContain("a script can't switch an add-on on, and optintest 0.1.0 isn't one of this model's add-ons");
+    expect(unpinned.message).not.toContain("isn't installed on this server");
+    expect((await run("pinned", source)).message).toContain("optintest 0.1.0 is already one of this model's add-ons, and a script can't switch add-ons on");
+  }, 120_000);
+
   it.each(["unpinned", "other-version"])("the %s model is refused in the existing words", async (modelId) => {
     const body = await run(modelId);
     expect(body).toMatchObject({ code: "script_error" });

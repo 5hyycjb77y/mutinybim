@@ -14,6 +14,7 @@ import {
   executeCommand,
   isEditBatchCommand,
   linkedDetailImpacts,
+  modelSetupHostPacks,
   proposersFor,
   runProposer,
   storybookIndex,
@@ -291,6 +292,22 @@ function missingTradesWords(slice: ModelSlice): string {
   const missing = FIRST_PARTY_PACK_IDS.filter((id) => !slice.addOns?.some((a) => a.id === id)).map((id) => firstPartyPackName(id) ?? id);
   if (missing.length === 0) return "";
   return `. This model's add-ons don't include ${missing.join(", ")}`;
+}
+
+/**
+ * A script can't switch an add-on on. Where no host add-on list is registered
+ * (the runner child), the kernel can only say the add-on "isn't installed on
+ * this server", which isn't so when the host carries it. These words say what
+ * is: whether the model already uses it, and that the switch belongs outside
+ * the script. Null for any other refusal, and wherever a host list decided it.
+ */
+function addOnSwitchWords(slice: ModelSlice, step: Command, error: CommandError): string | null {
+  if (step.type !== "set_model_addon" || !step.on || error.code !== "invalid_value" || modelSetupHostPacks() !== null) return null;
+  if (!error.message.includes("isn't installed on this server")) return null;
+  const used = slice.addOns?.some((a) => a.id === step.packId && a.version === step.version);
+  return used
+    ? `${step.packId} ${step.version} is already one of this model's add-ons, and a script can't switch add-ons on, so leave this step out`
+    : `a script can't switch an add-on on, and ${step.packId} ${step.version} isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. Switch it on for the model outside the script (Settings › MutinyBIM library › Add-ons), then run the script again`;
 }
 
 /**
@@ -733,6 +750,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (!result.ok) {
         const outside = result.error.code === "element_not_found" ? outsideSliceWords(input.slice, working, result.error) : null;
         if (outside) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${outside}`), result.error);
+        const switchWords = addOnSwitchWords(input.slice, step, result.error);
+        if (switchWords) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${switchWords}`), result.error);
         throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`), result.error);
       }
       for (const key of calcKeys.values()) key.advance(working, result);
