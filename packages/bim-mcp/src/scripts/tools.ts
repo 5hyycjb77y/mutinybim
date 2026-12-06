@@ -877,7 +877,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
     levels: "Use level IDs (`building.level`, `ctx.model.levels()`, `reads.levels: true`).",
-    parts: 'Part scripts: `parts.part` → bodies → `connector` → `ctx.parts.define`. Layout scripts use `reads.partTypes` + `equipment.place`.',
+    parts: 'Part: parts.part → bodies → connector → ctx.parts.define. Layout: reads.partTypes + equipment.place.',
     reads: 'Declare reads (`wall` for `spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` for routes).',
     provenance: '`strictProvenance`: pass `ctx.note`/`ctx.decisions.record`; clear `blocking_decisions` via `ctx.decisions.supersede`.',
     see_values: "Use `ctx.report(label, value)` (50 reports, 16 KB/run); await async calls.",
