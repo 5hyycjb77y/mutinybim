@@ -2,7 +2,7 @@ import { z } from "zod";
 import { COMMAND_POINT, SERVICE_LINE_CODE_POINT, activeServiceRegistry, commandSchema, connectorEndTypeTable, type ConnectorEndTypeItem } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, activePackSet, isFirstPartyPackId } from "@permitzip/bim-kernel/packs";
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
-import { OPT_IN_SHOWCASE_SOURCE } from "./examples.generated";
+import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { stepRefusal } from "./output";
 import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
@@ -99,11 +99,12 @@ export function scriptAddOnReads(): readonly ScriptReadEntry[] {
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** One opt-in read's topic, with a worked script for the optional Showcase convention. */
+/** One opt-in read's topic; the optional Showcase read (`<addOn>.showcase_commands`) comes with its worked script, examples/opt-in/showcase.ts. */
 export function scriptAddOnReadTopic(name: string) {
   const key = name.trim().toLowerCase();
   const read = scriptAddOnReads().find((r) => r.name.toLowerCase() === key);
-  return read && read.name === `${read.addOn}.showcase_commands` ? { ...read, example: OPT_IN_SHOWCASE_SOURCE } : read;
+  const example = read && read.name === `${read.addOn}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined;
+  return read && example ? { ...read, example } : read;
 }
 
 /** A JSON Schema as a TypeScript type. `$ref` (recursive shapes) read as unknown. */
