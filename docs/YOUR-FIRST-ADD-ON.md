@@ -127,7 +127,9 @@ the list:
 
 Scripts there can then use the pack on a model that pins it. Carrying a
 pack makes it available to the host. Only a script whose model pins the
-pack loads its code in the runner child.
+pack loads its code in the runner child. The list adds no MCP tool: a
+listed pack's agent tools stay off the tool list, with `--packs` or
+without, and scripts reach its reads with `ctx.read`.
 
 **Find a read.** Call `bim_script_reference({ model_id: "showcase-demo" })`
 on the local tool server. For a hosted project, also pass its `project_id`.
