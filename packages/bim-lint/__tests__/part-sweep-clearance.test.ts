@@ -1,9 +1,11 @@
 /** @jest-environment node */
 import { MeshCache } from "@permitzip/bim-geometry";
-import { exampleFoldingLeaves, partClearances, partMesh, partSweep, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Dim, type PartJoint, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { builtinPartType, exampleFoldingLeaves, partClearances, partMesh, partSweep, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Dim, type PartJoint, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { necEdition } from "@permitzip/bim-calc";
+import { dedicatedSpaceZone } from "@permitzip/bim-pack-electrical";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { rect, resolved } from "../../bim-kernel/__tests__/part-mechanism-fixtures";
-import { blockFinding, LintEngine, lintEdit } from "../src";
+import { blockFinding, LintEngine, lintEdit, type LintConfig } from "../src";
 import { clearanceRules } from "../src/rules/packs/spatial";
 import { config, FT, Model, rulesFired, SUPPLY } from "./fixtures";
 
@@ -509,6 +511,77 @@ it("update_level lowers an obstacle level into a part's travel", () => {
   const full = coldClearances(m.head);
   expect(full).toHaveLength(1);
   expect(edit.new).toEqual(full.map(blockFinding));
+});
+
+// The second-seat review's cases: a zone rule other than clearance-intrusion on a remote owner. Each compares the
+// block with the delta of two cold full checks, for the named rules.
+const fullDelta = (m: Model, engine: LintEngine, apply: () => string[], cfg: LintConfig, rules: readonly string[]) => {
+  const full = (head: Model["head"]) => {
+    const cold = new LintEngine();
+    cold.build(head);
+    return cold.check({ config: cfg }).filter((f) => rules.includes(f.rule));
+  };
+  const before = m.head;
+  const fullBefore = full(before);
+  const changedIds = apply();
+  const edit = lintEdit(engine, { before, after: m.head, changedIds, options: { config: cfg }, budgetMs: 10_000 });
+  const fullAfter = full(m.head);
+  const had = new Set(fullBefore.map((f) => f.id));
+  const has = new Set(fullAfter.map((f) => f.id));
+  return {
+    changedIds, edit, fullBefore, fullAfter,
+    expected: { new: fullAfter.filter((f) => !had.has(f.id)).map(blockFinding), resolved: fullBefore.filter((f) => !has.has(f.id)).map((f) => f.id).sort() },
+    actual: { new: edit.new.filter((f) => rules.includes(f.rule)), resolved: edit.resolved.filter((id) => rules.some((r) => id.startsWith(`${r}:`))) },
+  };
+};
+const PANEL = builtinPartType("builtin:panelboard-225@1");
+function panelWithDedicatedSpace(m: Model) {
+  if (!PANEL) throw new Error("the starter library has no panelboard");
+  m.ok({ type: "place_part", partId: "mdp-1", typeId: PANEL.id, partType: PANEL.definition, levelId: "lvl-1", position: { x: 10 * FT, y: 10 * FT }, offsetMm: 0, mark: "MDP-1", values: { panel_name: "MDP-1" } });
+  const z = dedicatedSpaceZone(necEdition("2023"));
+  m.ok({ type: "set_part_clearances", id: "mdp-1", scope: "instance", overrides: { [z.id]: { name: z.name, purpose: z.purpose, face: z.face, depth: z.depth as number, excludes: "foreign_systems", toStructure: true, endsAtSuspendedCeiling: true, cite: z.cite } } });
+}
+/** A mechanical part 8 ft up whose type reaches `minY` mm south of its insertion point. */
+const longFan = (minY: number): PartTypeDefinition => ({
+  ...part({ joints: [], sketches: [rect("foot", "base", -2000, minY, 2000, 40)] }),
+  positions: [], clearances: [], familyName: "Fan", typeName: "Long fan", category: "mechanical_equipment",
+});
+const placeFan = (m: Model) => withUpgradePolicy(() => true, () => m.ok({ type: "place_part", partId: "c", typeId: "u", levelId: "lvl-1", partType: longFan(0), position: { x: 10 * FT, y: 50 * FT }, offsetMm: 8 * FT, mark: "C", values: { q: 0 } }));
+
+describe.each([false, true])("dedicated space on a remote owner (provider %s)", (provider) => {
+  beforeEach(async () => { if (provider) await meshHost(); });
+  const RULES = ["dedicated-space-intrusion", "clearance-intrusion"];
+
+  it("a part type edit stretches a mechanical part over a panel's dedicated space", () => {
+    const cfg = config({ ruleset: "issue" });
+    const m = new Model();
+    panelWithDedicatedSpace(m);
+    placeFan(m);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const r = fullDelta(m, engine, () => saveType(m, "u", longFan(-45 * FT)), cfg, RULES);
+    expect(r.changedIds).toEqual(["u"]);
+    expect(r.fullBefore).toEqual([]);
+    expect(r.fullAfter.map((f) => [f.rule, f.elementIds])).toEqual([["dedicated-space-intrusion", ["c", "mdp-1"]]]);
+    expect(r.edit.status).toBe("ok");
+    expect(r.edit.reason).toBeUndefined();
+    expect(r.actual).toEqual(r.expected);
+  });
+
+  it("a duct moved into a panel's dedicated space at a 1 ft scope radius", () => {
+    const cfg = config({ ruleset: "issue", scope_radius_ft: 1 });
+    const m = new Model();
+    panelWithDedicatedSpace(m);
+    const [duct] = m.duct("sa", SUPPLY, [[0, 40], [30, 40]], 9).filter((id) => m.head.elements[id]?.kind === "run_segment");
+    if (!duct) throw Error("expected a duct");
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const r = fullDelta(m, engine, () => m.ok({ type: "move_elements", ids: [duct], delta: { x: 0, y: -30 * FT } }), cfg, RULES);
+    expect(r.fullAfter.map((f) => f.rule)).toEqual(["dedicated-space-intrusion"]);
+    expect(r.edit.status).toBe("ok");
+    expect(r.edit.reason).toBeUndefined();
+    expect(r.actual).toEqual(r.expected);
+  });
 });
 
 // Known limits from the P11 audit, kept as skipped probes so a later fix can turn them on. Each is outside what an

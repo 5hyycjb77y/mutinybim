@@ -1,4 +1,5 @@
 import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
@@ -250,17 +251,18 @@ export class LintEngine {
     }
     if (inScope.size > 0) tick();
 
-    // A clearance zone can reach far past its owner's parked body (a deep service zone, a travel's sweep), so a
-    // changed obstacle outside the scope box can still enter or leave it. Owners whose zones can reach a changed
-    // obstacle's box, before or after the edit, rerun the clearance rule as configured, exactly as a full check runs
-    // it; so do owners whose travel has no proven reach, which the rule warns about on every run.
+    // A clearance zone can reach far past its owner's parked body (a deep service zone, a dedicated space, a
+    // travel's sweep), so a changed obstacle outside the scope box can still enter or leave it. Owners whose zones can
+    // reach a changed obstacle's box, before or after the edit, rerun every rule that tests those zones, as
+    // configured, exactly as a full check runs them; so do owners whose travel has no proven reach, which the
+    // clearance rule warns about on every run.
     const obstacleBoxes = scope.obstacleEditBoxes;
-    const clearance = obstacleBoxes?.length ? elementRules.find((r) => r.id === "clearance-intrusion") : undefined;
-    if (clearance && obstacleBoxes) {
+    const zoneRules = obstacleBoxes?.length ? elementRules.filter((r) => REACH_ZONE_RULES.has(r.id)) : [];
+    if (zoneRules.length > 0 && obstacleBoxes) {
       for (const id of state.clearanceOwnersReaching(obstacleBoxes)) {
         if (inScope.has(id)) continue;
         const part = model.elements[id];
-        if (part?.kind === "part") clearance.run(ctx, part);
+        if (part?.kind === "part") for (const r of zoneRules) r.run(ctx, part);
         tick();
       }
     }

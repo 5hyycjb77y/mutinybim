@@ -23,6 +23,13 @@ export function sweptEnclosure(zone: PlacedClearance | undefined, part: PartInst
   return zone?.reach ? placeClearance({ ...zone, ...zone.reach }, part, baseMm, baseMm) : zone;
 }
 
+/**
+ * The element rules that test a part's clearance zones (rules/packs/spatial.ts): the engine reruns them on every
+ * owner whose filed reach meets an edited obstacle. dedicated-space-intrusion reads the zones that
+ * clearance-intrusion skips (`excludes: "foreign_systems"`); both come from partClearances, so one box covers both.
+ */
+export const REACH_ZONE_RULES: ReadonlySet<string> = new Set(["clearance-intrusion", "dedicated-space-intrusion"]);
+
 export interface ClearanceReach {
   /** Plan box holding every zone the clearance rule tests for the part, with height left open. Null: none to file. */
   readonly box: Aabb | null;
