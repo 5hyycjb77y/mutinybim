@@ -1249,8 +1249,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         "Read once before writing a script. No args: index. stage: recipes. namespace(+search)/search/topic/example/command: lookup. library: saved scripts. script_id: inspect.",
       inputSchema: {
-        project_id: target.project_id.optional(),
-        model_id: target.model_id.optional().describe("List this model's pinned add-on reads in the index, search and topics."),
+        // Plain strings keep the core schema under its cap; the handler checks both with target.
+        project_id: z.string().optional(),
+        model_id: z.string().optional(),
         example: z.string().min(1).max(80).optional(),
         namespace: z.string().min(1).max(60).optional(),
         search: z.string().min(1).max(200).optional(),
@@ -1300,8 +1301,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const answer = () => referenceDetail(args) ?? json({ script_machine: blocked ? { ready: false, message: blocked } : { ready: true }, ...referenceIndex(helpers.previews !== undefined) });
         if (!args.model_id) return answer();
         const project = target.project_id.safeParse(args.project_id);
-        if (!project.success) return failure("To read a model's add-on reference, supply its project_id and model_id.");
-        return await helpers.withModel(extra, { project_id: project.data, model_id: args.model_id }, async (session) => withModelStatePacks(session.model(), answer));
+        const model = target.model_id.safeParse(args.model_id);
+        if (!project.success || !model.success) return failure("To read a model's add-on reference, supply its project_id and model_id.");
+        return await helpers.withModel(extra, { project_id: project.data, model_id: model.data }, async (session) => withModelStatePacks(session.model(), answer));
       } catch (err) {
         console.error("[mcp:bim_script_reference] failed", err);
         return failure(`The script reference couldn't be read: ${err instanceof Error ? err.message : String(err)}`);
