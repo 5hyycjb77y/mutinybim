@@ -787,7 +787,7 @@ function autoShiftClearanceForWalls(
  * its travel below its insertion point). A sweep the part can't be posed
  * through gives no box here; the part type's own issues say why. One whose
  * sampling bound can't be shown gives its tested box, marked `uncertified`,
- * and the clearance check says so.
+ * with a separate reach when proved.
  */
 function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }): ResolvedEnvelope[] {
   const out: ResolvedEnvelope[] = [];
@@ -810,13 +810,18 @@ function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: {
       ["bottom", box.min[2] - swept.min[2]],
     ];
     const face = reach.reduce((best, r) => (r[1] > best[1] ? r : best))[0];
-    out.push({ id: `${p.id}.swept`, name: p.name, purpose: p.sweep.purpose ?? "keep_out", face, fromFloor: false, min: swept.min, max: swept.max, overridden: false, position: { id: p.id, name: p.name, role: p.role }, ...(result.uncertified ? { uncertified: result.uncertified } : {}) });
+    out.push({
+      id: `${p.id}.swept`, name: p.name, purpose: p.sweep.purpose ?? "keep_out", face, fromFloor: false, min: swept.min, max: swept.max,
+      overridden: false, position: { id: p.id, name: p.name, role: p.role },
+      ...(result.uncertified ? { uncertified: result.uncertified } : {}),
+      ...(result.reach ? { reach: mounted(result.reach.min, result.reach.max) } : {}),
+    });
   }
   return out;
 }
 
-/** A placed part's clearance zones in the world (type zones with its overrides, then the envelopes of its current and travel positions, drawn or swept). Empty when its type has none. */
-export function partClearances(model: ModelState, part: PartInstance): PlacedClearance[] {
+/** A placed part's clearance zones in the world. Obstacle-only lint can request just the swept envelopes. */
+export function partClearances(model: ModelState, part: PartInstance, scope: "all" | "swept" = "all"): PlacedClearance[] {
   if (part.planned !== undefined) return [];
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type") return [];
@@ -824,14 +829,14 @@ export function partClearances(model: ModelState, part: PartInstance): PlacedCle
   if (!def.clearances?.length && !part.clearances && !def.positions?.length) return [];
   const box = localBounds(resolveGeometry(def, part.values));
   const dim = (d: Dim) => resolveDim(def, part.values, d);
-  const zones = [
+  const zones = scope === "swept" ? sweptEnvelopes(def, part, box) : [
     ...resolveClearances(def.clearances, part.clearances, box, dim).map((z) => autoShiftClearanceForWalls(model, part, box, z)),
     ...resolvePositionEnvelopes(def.positions, part.positionId, box, dim, (name) => paramValue(def, part.values, name)),
     ...sweptEnvelopes(def, part, box),
   ];
   if (zones.length === 0) return [];
   const base = partBaseMm(model, part);
-  const floor = partFloorMm(model, part);
+  const floor = scope === "swept" ? base : partFloorMm(model, part);
   return zones.map((z) => placeClearance(z, part, base, floor));
 }
 

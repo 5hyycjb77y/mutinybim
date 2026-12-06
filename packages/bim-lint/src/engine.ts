@@ -64,6 +64,8 @@ export interface LintScope {
   readonly changed: readonly string[];
   /** Known kinds of the changed elements across both sides of a committed edit. Used only to schedule readers. */
   readonly changedKinds?: ReadonlySet<string>;
+  /** Native obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
+  readonly obstacleEditBoxes?: readonly Aabb[];
   /** Run every system and document rule on everything (a full check). */
   readonly all?: boolean;
   /**
@@ -167,7 +169,7 @@ export class LintEngine {
   }
 
   /** Boxes `ids` have in `model` (before the engine reads it): the scope of an edit on both sides. */
-  boxesIn(model: ModelState, ids: readonly string[]): Aabb[] {
+  boxesIn(model: ModelState, ids: readonly string[], obstacles?: Aabb[]): Aabb[] {
     const out: Aabb[] = [];
     const levelElevation = (name: string) => this.state?.elevationOfLevel(name) ?? null;
     for (const id of ids) {
@@ -183,7 +185,10 @@ export class LintEngine {
         continue;
       }
       const s = elementShape(model.elements, el, levelElevation);
-      if (s) out.push(s.box);
+      if (s) {
+        out.push(s.box);
+        if (el.kind !== "slab" && el.kind !== "room") obstacles?.push(s.box);
+      }
     }
     return out;
   }
@@ -279,6 +284,21 @@ export class LintEngine {
           r.run(ctx, el);
           tick();
         }
+      }
+    }
+
+    // A clearance zone can reach far past its owner's parked body (a deep service zone, a travel's sweep), so a
+    // changed obstacle outside the scope box can still enter or leave it. Owners whose zones can reach a changed
+    // obstacle's box, before or after the edit, rerun the clearance rule as configured, exactly as a full check runs
+    // it; so do owners whose travel has no proven reach, which the rule warns about on every run.
+    const obstacleBoxes = scope.obstacleEditBoxes;
+    const clearance = obstacleBoxes?.length ? elementRules.find((r) => r.id === "clearance-intrusion") : undefined;
+    if (clearance && obstacleBoxes) {
+      for (const id of state.clearanceOwnersReaching(obstacleBoxes)) {
+        if (inScope.has(id)) continue;
+        const part = model.elements[id];
+        if (part?.kind === "part") clearance.run(ctx, part);
+        tick();
       }
     }
 

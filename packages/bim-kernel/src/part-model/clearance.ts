@@ -230,11 +230,14 @@ export interface ResolvedClearance {
   readonly overridden: boolean;
   /** A travel's swept space whose box holds only at the sweep's tested states, and why (`PartSweepResult.uncertified`). */
   readonly uncertified?: string;
+  /** Proven enclosure of an uncertified travel, in the same mounted local frame as min and max. */
+  readonly reach?: PartBox;
 }
 
 /** A zone's name as a drawing labels it: a swept space whose box holds only at its tested states says so. */
-export function clearanceLabel(zone: Pick<ResolvedClearance, "name" | "uncertified">): string {
-  return zone.uncertified ? `${zone.name} (uncertified)` : zone.name;
+export function clearanceLabel(zone: Pick<ResolvedClearance, "name" | "uncertified" | "reach">): string {
+  if (!zone.uncertified) return zone.name;
+  return `${zone.name} (${zone.reach ? "uncertified" : "uncertified, no proven reach"})`;
 }
 
 interface PartBox {
