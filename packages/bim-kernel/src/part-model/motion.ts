@@ -2,7 +2,7 @@ import type { TriangleMesh, Vec3Tuple } from "@permitzip/bim-geometry";
 import type { PartSweep } from "./clearance";
 import { partMeshProvider } from "./mesh-provider";
 import { apply, boxCorners } from "./resolve-2";
-import { float32Ulp, type ResolvedBody, type ResolvedJoint } from "./resolve-common";
+import { float32Ulp, inFrame, type ResolvedBody, type ResolvedJoint } from "./resolve-common";
 
 type Box = TriangleMesh["bounds"];
 export type RestBounds = ReadonlyMap<string, readonly Box[]>;
@@ -67,6 +67,28 @@ export interface SweepState {
   /** The fixed piece (`ground`) first, then the model's bodies in order. */
   readonly bodies: readonly ResolvedBody[];
   readonly joints: readonly ResolvedJoint[];
+}
+
+/** @internal Exact witness geometry for simple rectangular extrusions, in the posed part frame. */
+export function sweepWitnessPrisms(state: SweepState): Array<readonly [Vec3Tuple[], Vec3Tuple[]]> {
+  const prisms: Array<readonly [Vec3Tuple[], Vec3Tuple[]]> = [];
+  for (const body of state.bodies) {
+    const [step] = body.program.steps;
+    if (body.program.steps.length !== 1 || step?.operation !== "join" || step.transform || step.op.kind !== "extrude") continue;
+    const { frame, loops, start, end } = step.op;
+    const [ring] = loops;
+    if (loops.length !== 1 || ring?.length !== 4) continue;
+    // Four non-zero edges, alternating between the U and V axes, form a rectangle.
+    if (!ring.every(([u, v], i) => {
+      const [x, y] = ring[(i + 1) % ring.length]!;
+      const [nextX, nextY] = ring[(i + 2) % ring.length]!;
+      return (u === x && v !== y && nextX !== x && nextY === y) ||
+        (v === y && u !== x && nextY !== y && nextX === x);
+    })) continue;
+    const at = (h: number) => ring.map(([u, v]) => apply(body.transform, inFrame(frame, u, v, h)));
+    prisms.push([at(start), at(end)]);
+  }
+  return prisms;
 }
 
 /** The box a part's bodies pass through over a sweep, in the part's own frame (millimetres). */
