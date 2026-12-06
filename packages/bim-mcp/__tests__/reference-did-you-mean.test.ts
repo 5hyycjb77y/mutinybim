@@ -11,6 +11,8 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { PackSet, bindModelPacks, unbindModelPacks } from "@permitzip/bim-kernel/packs";
+import { addOnPack } from "../../bim-script-runner/__tests__/fixtures/opt-in-showcase";
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { KIT_RECIPES, RECIPE_STAGES, recipesForStage } from "@permitzip/bim-script";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
@@ -82,6 +84,24 @@ describe("reference-did-you-mean", () => {
       expect.objectContaining({ name: "CAD link", capability: expect.objectContaining({ status: "script_unavailable", reason: expect.stringContaining("Synthetic runner not installed") }) }),
     ]));
     expect(await models.head("demo")).toEqual(before);
+  });
+
+  it("lists, searches and describes reads in the requested model's pack set", async () => {
+    bindModelPacks("demo", PackSet.create([addOnPack]));
+    try {
+      const read = { kind: "read", name: "optintest.answer", label: "Opt-in answer", addOn: "optintest", version: "0.1.0", signature: 'ctx.read("optintest.answer", input)' };
+      const scoped = { model_id: "demo" };
+      expect((await reference(scoped)).addon_reads).toEqual([read, expect.objectContaining({ name: "optintest.showcase_commands" })]);
+      expect((await reference({ ...scoped, search: "optintest.*" })).hits).toEqual(expect.arrayContaining([read]));
+      expect(await reference({ ...scoped, topic: read.name })).toEqual(read);
+      expect(await reference({ ...scoped, topic: "optintest.showcase_commands" })).toMatchObject({ example: expect.stringContaining("Proposed Showcase edits") });
+      const standard = await reference({});
+      expect(standard.addon_reads).toBeUndefined();
+      expect(await reference({ model_id: "plain" })).toEqual(standard);
+      expect(await reference({ model_id: "plain", topic: read.name })).toMatchObject({ found: false });
+    } finally {
+      unbindModelPacks("demo");
+    }
   });
 
   it.each([

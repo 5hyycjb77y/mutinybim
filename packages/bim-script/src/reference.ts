@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { COMMAND_POINT, SERVICE_LINE_CODE_POINT, activeServiceRegistry, commandSchema, connectorEndTypeTable, type ConnectorEndTypeItem } from "@permitzip/bim-kernel";
-import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { PACK_READ_POINT, activePackSet, isFirstPartyPackId } from "@permitzip/bim-kernel/packs";
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
+import { OPT_IN_SHOWCASE_SOURCE } from "./examples.generated";
 import { stepRefusal } from "./output";
 import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
@@ -74,6 +75,35 @@ function jsonSchemaOf(schema: z.ZodType): Json {
   const out = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
   const { $schema: _drop, ...rest } = out as Json;
   return rest;
+}
+
+/** A model-specific read as an agent can call it. Only selected opt-in packs advertise reads here. */
+export interface ScriptReadEntry {
+  readonly kind: "read";
+  readonly name: string;
+  readonly label: string;
+  readonly addOn: string;
+  readonly version: string;
+  readonly signature: string;
+}
+
+export function scriptAddOnReads(): readonly ScriptReadEntry[] {
+  const set = activePackSet();
+  const own = new Map(set.packs.filter((p) => !p.manifest.firstParty && !isFirstPartyPackId(p.manifest.id)).map((p) => [p.manifest.id, p.manifest]));
+  if (!own.size) return [];
+  return set.rowsByPack(PACK_READ_POINT).flatMap(({ packId, rows }) => {
+    const pack = own.get(packId);
+    return pack ? rows.map(({ id, label }): ScriptReadEntry => ({
+      kind: "read", name: id, label, addOn: packId, version: pack.version, signature: `ctx.read(${JSON.stringify(id)}, input)`,
+    })) : [];
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One opt-in read's topic, with a worked script for the optional Showcase convention. */
+export function scriptAddOnReadTopic(name: string) {
+  const key = name.trim().toLowerCase();
+  const read = scriptAddOnReads().find((r) => r.name.toLowerCase() === key);
+  return read && read.name === `${read.addOn}.showcase_commands` ? { ...read, example: OPT_IN_SHOWCASE_SOURCE } : read;
 }
 
 /** A JSON Schema as a TypeScript type. `$ref` (recursive shapes) read as unknown. */
@@ -167,6 +197,7 @@ function brief(j: unknown, depth = 0): string {
 
 /** `options`: the option or field names the search words matched (`capEnd` for "cap"), when it was those that matched. */
 export type ReferenceHit =
+  | ScriptReadEntry
   | { readonly kind: "function"; readonly name: string; readonly summary: string; readonly signature: string; readonly example: string; readonly options?: readonly string[] }
   | { readonly kind: "recipe"; readonly name: string; readonly task: string; readonly summary: string; readonly steps: readonly string[]; readonly uses: readonly string[]; readonly example: string }
   | { readonly kind: "command"; readonly name: string; readonly from: string; readonly summary: string; readonly options?: readonly string[] }
@@ -948,6 +979,12 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
     if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s });
+  }
+  for (const read of scriptAddOnReads()) {
+    const inNs = nsPrefix !== null && read.name.toLowerCase().startsWith(nsPrefix);
+    if (inNs) nsMatches += 1;
+    const s = score(q, phrase, [{ text: read.name, weight: 4 }, { text: read.label, weight: 3 }, { text: read.addOn, weight: 2 }]);
+    if (s || inNs) hits.push({ hit: read, score: s + (inNs ? 25 : 0) });
   }
   for (const c of scriptCommands()) {
     const fields = commandOptions(c);
