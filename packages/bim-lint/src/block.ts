@@ -1,4 +1,4 @@
-import { partLabelOf, routingIssues, runLabel, type ModelState, type RunIssue } from "@permitzip/bim-kernel";
+import { elementsOfKind, partLabelOf, routingIssues, runLabel, type ModelState, type RunIssue } from "@permitzip/bim-kernel";
 import type { Aabb } from "./geometry/convex";
 import { INCOMPLETE_TRAVEL_COVERAGE } from "./rules/packs/spatial";
 import { LintDeadline, type LintEngine, type LintRunOptions } from "./engine";
@@ -81,6 +81,23 @@ export interface LintEditInput {
 }
 
 /**
+ * Parts of a part type the edit changed. A changeset names only the type, but
+ * each instance's body and clearance zones follow it, so the lint treats them
+ * as changed too: as owners, as obstacles and as clash sources.
+ */
+function typeInstances(before: ModelState, after: ModelState, changedIds: readonly string[]): string[] {
+  const types = new Set<string>();
+  for (const id of changedIds) if (before.elements[id]?.kind === "part_type" || after.elements[id]?.kind === "part_type") types.add(id);
+  if (types.size === 0) return [];
+  const changed = new Set(changedIds);
+  const out = new Set<string>();
+  for (const side of [before, after]) {
+    for (const el of elementsOfKind(side.elements, "part")) if (types.has(el.typeId) && !changed.has(el.id)) out.add(el.id);
+  }
+  return [...out].sort();
+}
+
+/**
  * Lints one saved edit: the engine must hold `before` (callers build it
  * cold when it doesn't); it ends holding `after` either way.
  */
@@ -95,11 +112,19 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   const obstacleEditBoxes: Aabb[] = [];
   const beforeBoxes = engine.boxesIn(before, changedIds, obstacleEditBoxes);
   const afterBoxes = engine.boxesIn(after, changedIds, obstacleEditBoxes);
+  // A retyped instance is checked where it stands and against owners whose zones reach it; it doesn't widen the
+  // scope box, which would span every instance of a widely used type.
+  const instances = typeInstances(before, after, changedIds);
+  if (instances.length > 0) {
+    engine.boxesIn(before, instances, obstacleEditBoxes);
+    engine.boxesIn(after, instances, obstacleEditBoxes);
+  }
+  const edited = instances.length > 0 ? [...changedIds, ...instances] : changedIds;
   const docKinds = new Set(["view", "sheet", "viewport", "drawing_item"]);
   const base = engine.scopeFor(changedIds, beforeBoxes, afterBoxes, radius);
   const documents: string[] = [];
   const changedKinds = new Set<string>();
-  for (const id of changedIds) {
+  for (const id of edited) {
     const was = before.elements[id]?.kind;
     const now = after.elements[id]?.kind;
     if (was !== undefined) changedKinds.add(was);
@@ -107,7 +132,7 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
     if ((was !== undefined && docKinds.has(was)) || (now !== undefined && docKinds.has(now))) documents.push(id);
   }
   // Both comparisons must schedule the same readers, even if a changed record exists on only one side.
-  const scope = { ...base, documents, pairsFrom: changedIds, changedKinds, obstacleEditBoxes };
+  const scope = { ...base, changed: edited, documents, pairsFrom: edited, changedKinds, obstacleEditBoxes };
   const deferred = (reason: string): LintBlock => ({
     status: "deferred",
     ruleset: config.ruleset,

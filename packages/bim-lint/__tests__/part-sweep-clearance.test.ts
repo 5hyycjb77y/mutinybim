@@ -293,3 +293,123 @@ it("keeps the existing authored static-clearance finding in the edit delta", () 
   expect(added.new).toEqual(full.map(blockFinding));
   expect(added.reason).toBeUndefined();
 });
+
+// Incremental lint must give the same clearance findings as full lint for each edit below, or say in `reason` that
+// coverage is incomplete. These are the review rounds' red cases (the type-edit probe and the P11 audit's H1, H2a,
+// H2b and L1), with their controls. None of these fixtures has a travel without proven reach, so `reason` stays empty.
+const coldClearances = (head: Model["head"]) => {
+  const cold = new LintEngine();
+  cold.build(head);
+  return fullClearances(cold);
+};
+const editDelta = (m: Model, engine: LintEngine, apply: () => string[]) => {
+  const before = m.head;
+  const changedIds = apply();
+  const edit = lintEdit(engine, { before, after: m.head, changedIds, options: { config: config() }, budgetMs: 10_000 });
+  expect(edit.status).toBe("ok");
+  return { ...edit, new: edit.new.filter((f) => f.rule === "clearance-intrusion"), resolved: edit.resolved.filter((id) => id.startsWith("clearance-intrusion:")) };
+};
+const saveType = (m: Model, typeId: string, definition: PartTypeDefinition) =>
+  withUpgradePolicy(() => true, () => m.ok({ type: "save_part_types", types: [{ typeId, definition }] }));
+
+describe.each([false, true])("part type edits (provider %s)", (provider) => {
+  beforeEach(async () => { if (provider) await meshHost(); });
+  const travel = (scale: number) => moving(distantSlide({ param: "q", scale }));
+
+  it("a type edit that lengthens travel into a standing distant obstacle", () => {
+    const m = placed(travel(2000), 0);
+    distantProbe(m, 4020);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    expect(fullClearances(engine)).toEqual([]);
+    const edit = editDelta(m, engine, () => saveType(m, "t", travel(4000)));
+    const full = coldClearances(m.head);
+    expect(full.map((f) => f.message)).toEqual([expect.stringMatching(/tested pose q = 1.*1 3\/16" into B's block travel/i)]);
+    expect(edit.reason).toBeUndefined();
+    expect(edit.new).toEqual(full.map(blockFinding));
+    expect(edit.resolved).toEqual([]);
+  });
+
+  it("a type edit that leaves travel unchanged stays quiet", () => {
+    const m = placed(travel(4000), 0);
+    distantProbe(m, 4020);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const standing = fullClearances(engine);
+    expect(standing).toHaveLength(1);
+    const edit = editDelta(m, engine, () => saveType(m, "t", { ...travel(4000), typeName: "100 x 40 renamed" }));
+    expect(coldClearances(m.head).map((f) => f.id)).toEqual(standing.map((f) => f.id));
+    expect(edit.new).toEqual([]);
+    expect(edit.resolved).toEqual([]);
+    expect(edit.reason).toBeUndefined();
+  });
+
+  it("a type edit that shortens travel away from an obstacle resolves its finding", () => {
+    const m = placed(travel(4000), 0);
+    distantProbe(m, 4020);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const standing = fullClearances(engine);
+    expect(standing).toHaveLength(1);
+    const edit = editDelta(m, engine, () => saveType(m, "t", travel(2000)));
+    expect(coldClearances(m.head)).toEqual([]);
+    expect(edit.new).toEqual([]);
+    expect(edit.resolved).toEqual(standing.map((f) => f.id));
+    expect(edit.reason).toBeUndefined();
+  });
+});
+
+const longStatic = (depth = 5000): PartTypeDefinition => ({
+  ...part({ joints: [] }), positions: [],
+  clearances: [{ id: "service", name: "Service access", purpose: "service_access", face: "left", depth }],
+});
+
+// P11 H2a: a type edit grows or shrinks a static zone over a standing obstacle.
+describe.each([false, true])("static zone type edits (provider %s)", (provider) => {
+  beforeEach(async () => { if (provider) await meshHost(); });
+
+  it.each([true, false])("static type zone grows=%s", (grow) => {
+    const m = placed(longStatic(grow ? 200 : 5000), 0);
+    distantProbe(m, 4020);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const beforeFull = coldClearances(m.head);
+    expect(beforeFull).toHaveLength(grow ? 0 : 1);
+    const edit = editDelta(m, engine, () => saveType(m, "t", longStatic(grow ? 5000 : 200)));
+    const afterFull = coldClearances(m.head);
+    expect(afterFull).toHaveLength(grow ? 1 : 0);
+    expect(edit.reason).toBeUndefined();
+    expect(edit.new).toEqual(grow ? afterFull.map(blockFinding) : []);
+    expect(edit.resolved).toEqual(grow ? [] : beforeFull.map((f) => f.id).sort());
+  });
+});
+
+// P11 H2b: the edited type is the obstacle's; its body moves into another part's travel.
+describe.each([false, true])("obstacle type edits (provider %s)", (provider) => {
+  beforeEach(async () => { if (provider) await meshHost(); });
+
+  it("type geometry can intrude into an unrelated part's travel", () => {
+    const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+    const obstacleType = (minY: number): PartTypeDefinition => ({
+      ...part({ joints: [], sketches: [rect("foot", "base", 0, minY, 100, 40)] }),
+      positions: [], clearances: [], familyName: "Obstacle", typeName: "Probe",
+    });
+    expect(partTypeIssues(obstacleType(0))).toEqual([]);
+    expect(partTypeIssues(obstacleType(-5000))).toEqual([]);
+    withUpgradePolicy(() => true, () => m.ok({ type: "place_part", partId: "c", typeId: "u", levelId: "lvl-1", partType: obstacleType(0), position: { x: 0, y: 9000 }, mark: "C", values: { q: 0 } }));
+    const engine = new LintEngine();
+    engine.build(m.head);
+    expect(coldClearances(m.head)).toEqual([]);
+    const edit = editDelta(m, engine, () => {
+      const ids = saveType(m, "u", obstacleType(-5000));
+      expect(ids).toEqual(["u"]);
+      return ids;
+    });
+    const full = coldClearances(m.head);
+    expect(full).toHaveLength(1);
+    expect(full[0]?.elementIds).toEqual(["b", "c"]);
+    expect(full[0]?.message).toMatch(/possible contact during travel/i);
+    expect(edit.reason).toBeUndefined();
+    expect(edit.new).toEqual(full.map(blockFinding));
+  });
+});
