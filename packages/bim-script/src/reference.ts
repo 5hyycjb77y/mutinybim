@@ -96,7 +96,8 @@ export function scriptAddOnReads(): readonly ScriptReadEntry[] {
     return pack ? rows.map(({ id, label }): ScriptReadEntry => ({
       kind: "read", name: id, label, addOn: packId, version: pack.version, signature: `ctx.read(${JSON.stringify(id)}, input)`,
     })) : [];
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  // Code-point order: the same on every machine (a locale's collation would put "_", ":" and "." first, in its own order).
+  }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 /** One opt-in read's topic; the optional Showcase read (`<addOn>.showcase_commands`) comes with its worked script, examples/opt-in/showcase.ts. */
