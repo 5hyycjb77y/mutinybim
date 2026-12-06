@@ -79,6 +79,14 @@ describe("building with a bad list", () => {
   }, 120_000);
 });
 
+describe("building with a module that prints while it loads", () => {
+  it("still reads its add-on: what a listed module prints can't reach the probe's result", async () => {
+    const dir = join(realpathSync(mkdtempSync(join(tmpdir(), "mutinybim-opt-in-build-"))), "lib");
+    const built = await buildScriptRunner(dir, REPO_ROOT, { optInAddOns: [`${FIXTURES}/opt-in-addon-logs.ts`] });
+    expect(built.optInAddOns.map((a) => a.id)).toEqual(["optinlogs"]);
+  }, 120_000);
+});
+
 const script = [
   'import { defineScript } from "@permitzip/bim-script";',
   "export default defineScript({",
