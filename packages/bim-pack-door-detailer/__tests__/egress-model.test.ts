@@ -116,7 +116,7 @@ describe("the detailing record", () => {
   it("refuses unknown fields, unknown openings and timers outside 1..20 ticks", () => {
     const m = model();
     expect(refusal(set, m, saveDetailing("HW-2", { extra: true }))).not.toBeNull();
-    expect(refusal(set, m, saveDetailing("HW-2", { opening: "LE-1" }))).not.toBeNull();
+    expect(refusal(set, m, saveDetailing("HW-2", { opening: "INT-1" }))).not.toBeNull();
     expect(refusal(set, m, saveDetailing("HW-2", { strikeTimeTicks: 0 }))).not.toBeNull();
     expect(refusal(set, m, saveDetailing("HW-2", { exitUnlockTicks: 21 }))).not.toBeNull();
     expect(refusal(set, m, saveDetailing("HW-2", { entryWindowTicks: 20 }))).toBeNull();

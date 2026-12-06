@@ -8,6 +8,9 @@ import { OPENING_IDS, type OpeningId } from "../ids";
 import { CLS1_DESIGN, CLS1_DESIGN_INVARIANTS, CLS1_DESIGN_PROPERTIES, CLS1_SWITCHES, CLS1_VARIABLES, cls1Spec } from "./cls1";
 import type { ModelOptions } from "./common";
 import { DLY1_DESIGN, DLY1_DESIGN_INVARIANTS, DLY1_DESIGN_PROPERTIES, DLY1_LIVENESS_PROPERTIES, DLY1_QUALIFICATION_INVARIANTS, DLY1_SWITCHES, DLY1_VARIABLES, dly1Spec } from "./dly1";
+import { ELR1_DESIGN, ELR1_DESIGN_INVARIANTS, ELR1_DESIGN_PROPERTIES, ELR1_SWITCHES, ELR1_VARIABLES, elr1Spec } from "./elr1";
+import { ELR2_DESIGN, ELR2_DESIGN_INVARIANTS, ELR2_DESIGN_PROPERTIES, ELR2_SWITCHES, ELR2_VARIABLES, elr2Spec } from "./elr2";
+import { LE1_DESIGN, LE1_DESIGN_INVARIANTS, LE1_DESIGN_PROPERTIES, LE1_QUALIFICATION_INVARIANTS, LE1_SWITCHES, LE1_VARIABLES, le1Spec } from "./le1";
 import { MAG1_DESIGN, MAG1_DESIGN_INVARIANTS, MAG1_DESIGN_PROPERTIES, MAG1_SWITCHES, MAG1_VARIABLES, mag1Spec } from "./mag1";
 import { MOR1_DESIGN, MOR1_DESIGN_INVARIANTS, MOR1_DESIGN_PROPERTIES, MOR1_SWITCHES, MOR1_VARIABLES, mor1Spec } from "./mor1";
 import { STA1_DESIGN, STA1_DESIGN_INVARIANTS, STA1_DESIGN_PROPERTIES, STA1_SWITCHES, STA1_VARIABLES, sta1Spec } from "./sta1";
@@ -35,7 +38,7 @@ export interface OpeningModel {
    * them out of what the explorer checks and hold cases.json's record of TLC's verdict to the graph instead. DLY-1 only.
    */
   readonly livenessProperties?: readonly string[];
-  /** Invariants the category or an unestablished product behaviour fails whatever the settings (qualification findings). DLY-1 only. */
+  /** Invariants the category or an unestablished product behaviour fails whatever the settings (qualification findings). DLY-1 and LE-1. */
   readonly qualificationInvariants?: readonly string[];
   readonly spec: (c: ModelConstants, options?: ModelOptions) => Spec<State>;
   /** Each timer constant and the largest value the rules pass for it (the budget tests explore at these). */
@@ -82,5 +85,29 @@ export const OPENING_MODELS: Readonly<Record<ModelId, OpeningModel>> = {
     designInvariants: DLY1_DESIGN_INVARIANTS, designProperties: DLY1_DESIGN_PROPERTIES, livenessProperties: DLY1_LIVENESS_PROPERTIES,
     qualificationInvariants: DLY1_QUALIFICATION_INVARIANTS, spec: erase(dly1Spec),
     timerLimits: { NuisanceTicks: 6, ReleaseTicks: 60, RequiredTicks: 30, AllowedNuisanceTicks: 4 }, maxStates: 10_000,
+  },
+  // design.cfg has 158 states. The rules pass the controller's three timers (1 to 20 ticks) and the exit device's
+  // retraction stroke (1 to 4 ticks); the service bound is the design's. At the largest, with every switch the mapping
+  // can set: at most 22,696 states.
+  "ELR-2": {
+    id: "ELR-2", module: "ELR2Opening", variables: ELR2_VARIABLES, design: constants(ELR2_DESIGN), switches: ELR2_SWITCHES,
+    designInvariants: ELR2_DESIGN_INVARIANTS, designProperties: ELR2_DESIGN_PROPERTIES, spec: erase(elr2Spec),
+    timerLimits: { ...PANEL_TIMERS, RetractionTicks: 4, ServiceBound: 4 }, maxStates: 50_000,
+  },
+  // design.cfg has 4,299 states. The rules pass the entry window and the exit hold (1 to 20 ticks), and the card hold up
+  // to 20 ticks or the design's 30 (15 s) when absent; the sequencer and operator settings are the design's. At the
+  // largest, in every wait mode and with every switch the mapping can set: at most 41,306 states.
+  "LE-1": {
+    id: "LE-1", module: "LE1LibraryOpening", variables: LE1_VARIABLES, design: constants(LE1_DESIGN), switches: LE1_SWITCHES,
+    designInvariants: LE1_DESIGN_INVARIANTS, designProperties: LE1_DESIGN_PROPERTIES, qualificationInvariants: LE1_QUALIFICATION_INVARIANTS, spec: erase(le1Spec),
+    timerLimits: { StrikeTime: 30, EntryWindow: 20, ExitUnlock: 20, OpDelay: 1, WaitLimit: 4, CXHold: 8, LatchClear: 2, FullOpen: 6, HoldOpen: 10 }, maxStates: 100_000,
+  },
+  // design.cfg has 4,652 states. The rules pass the controller's three timers (1 to 20 ticks) and the retraction stroke
+  // (1 to 4 ticks); the sequencer, operator and service-bound settings are the design's. At the largest, with every
+  // switch and wait mode the mapping can set: at most 49,655 states (about 1 s on a laptop, then cached).
+  "ELR-1": {
+    id: "ELR-1", module: "ELR1Opening", variables: ELR1_VARIABLES, design: constants(ELR1_DESIGN), switches: ELR1_SWITCHES,
+    designInvariants: ELR1_DESIGN_INVARIANTS, designProperties: ELR1_DESIGN_PROPERTIES, spec: erase(elr1Spec),
+    timerLimits: { ...PANEL_TIMERS, OpDelay: 1, WaitLimit: 6, CXHold: 8, FullOpen: 3, HoldOpen: 1, LatchClear: 1, RetractionTicks: 4, ServiceBound: 8 }, maxStates: 100_000,
   },
 };

@@ -7,10 +7,12 @@
  * What comes from where:
  * - from the Openings set: the lock's fail state (`electrifiedLock`) and whether the egress side is held when locked
  *   (`egressSide`: for a mortise, a function that controls both levers; the mag lock of MAG-1 always holds both sides);
- * - from this record: the modelled opening, where the inside exit switch lands, the outside plate (STR-1 only), the
- *   power transfer (mortise openings), the fire relay's wiring (STA-1, MAG-1, DLY-1), the lockdown settings (CLS-1), the
- *   exit button's wiring and the exit sensor's relay mode (MAG-1), where the bar's initiating contact lands and the
- *   delayed-egress controller's two delays (DLY-1), and the timers.
+ * - from this record: the modelled opening, where the inside exit switch lands, the outside plate (STR-1, LE-1, ELR-1,
+ *   ELR-2), the power transfer (mortise and ELR openings), the fire relay's wiring (STA-1, MAG-1, DLY-1, ELR-1, ELR-2), the
+ *   lockdown settings (CLS-1), the exit button's wiring and the exit sensor's relay mode (MAG-1), where the bar's
+ *   initiating contact lands and the delayed-egress controller's two delays (DLY-1), the exit device's retraction stroke,
+ *   latch monitor and dogging (ELR-1, ELR-2), the sequencer's wait, the ACTUATE gate and where fire is wired (ELR-1,
+ *   LE-1), and the timers.
  *
  * A field the chosen opening doesn't read is refused by the rules (model_not_checked names it), never ignored.
  */
@@ -30,17 +32,28 @@ import { DETAILING_PREFIX, DETAILING_TYPE, OPENING_IDS } from "./ids";
  *   sensor; the other openings don't model it.
  * DLY-1's inside switch is the bar's initiating contact, and it must land on the delayed-egress controller's
  * initiating input: other_input. An exit-request input or lock power would free the door at once, past the delay,
- * which DLY-1 doesn't model.
+ * which DLY-1 doesn't model. ELR-2's is the exit device's own signal switch, on a monitoring input (other_input): the
+ * push bar opens the door mechanically. The inside plate of LE-1 and ELR-1 closes the sequencer's inside input and,
+ * isolated, the controller's exit-request input: exit_request_input.
  */
 export const EXIT_SWITCH_INPUTS = ["exit_request_input", "other_input", "lock_power"] as const;
-/** What an outside push plate is wired to, if there is one (STR-1 only; the mortise openings have no plate). */
-export const OUTSIDE_PLATES = ["none", "exit_request_input"] as const;
-/** How lock power reaches a mortise in the leaf: through a power transfer (EPT), or not at all. */
+/**
+ * What an outside push plate is wired to, if there is one (the mortise, mag-lock and delayed-egress openings have no
+ * plate).
+ * - exit_request_input: the controller's exit-request input, which releases the lock without a card. STR-1's fault, and
+ *   ELR-2's (an outside contact on the request input); on LE-1 the miswired plate also reaches the sequencer.
+ * - entry_permit: the sequencer's outside input, in series with the controller's entry-permit relay, so the plate
+ *   starts the operator only inside a card's entry window. Right for LE-1 and ELR-1, the openings with a sequencer.
+ */
+export const OUTSIDE_PLATES = ["none", "exit_request_input", "entry_permit"] as const;
+/** How lock power reaches a mortise or an exit device in the leaf: through a power transfer (EPT), or not at all. */
 export const POWER_TRANSFERS = ["ept", "none"] as const;
 /**
- * STA-1 and MAG-1: what the fire alarm relay interrupts. `lock_power` cuts the lock's final DC feed (main and standby).
- * `controller_input` leaves that feed live (STA-1's fault; MAG-1 doesn't model it). `main_supply_only` cuts the main
- * supply before the standby join, so the battery keeps feeding the lock (MAG-1's fault; STA-1 doesn't model it).
+ * STA-1, MAG-1, DLY-1, ELR-1 and ELR-2: what the fire alarm relay interrupts. `lock_power` cuts the lock's final DC feed
+ * (main and standby; for an ELR exit device, its retraction feed, and on ELR-1 the operator's inhibit too).
+ * `controller_input` leaves that feed live (the fault on STA-1, DLY-1, ELR-1 and ELR-2; MAG-1 doesn't model it).
+ * `main_supply_only` cuts the main supply before the standby join, so the battery keeps feeding the lock (MAG-1's fault;
+ * the others model one supply for the lock and don't model it).
  */
 export const FIRE_RELAY_CUTS = ["lock_power", "controller_input", "main_supply_only"] as const;
 /**
@@ -56,6 +69,28 @@ export const SENSOR_RELAY_MODES = ["fail_safe", "fail_secure"] as const;
  * cancels a committed countdown (the fault).
  */
 export const INITIATING_CONTACTS = ["initiate_only", "initiate_and_reset"] as const;
+/**
+ * ELR-1 and LE-1: what the door-operator sequencer waits for before it commands the operator. These are competing
+ * designs, each a constant of the model:
+ * - release_signal: the release level (ELR-1: the exit device's latch monitor; LE-1: the strike's released contact),
+ *   giving up after its wait limit. The design.
+ * - timer_or_release: its delay or an early release level, whichever comes first.
+ * - own_gate: no release wait; the sequencer's own lock relay enables the outside input.
+ * - edge (LE-1 only): the inside wait watches the released contact for a rising edge after the press.
+ * - acknowledged (LE-1 only): a per-request acknowledgement from the controller.
+ */
+export const SEQUENCER_WAITS = ["release_signal", "timer_or_release", "own_gate", "edge", "acknowledged"] as const;
+/** ELR-1 and LE-1: whether the release level is also in series on the operator's ACTUATE line (the design) or bypassed. */
+export const ACTUATE_GATES = ["release_in_series", "bypassed"] as const;
+/** ELR-1: when the exit device's latch monitor signals: at full retraction (the design) or at coil energization (the fault). */
+export const RETRACTION_MONITORS = ["full_retraction", "early_signal"] as const;
+/** ELR-2: whether the exit device can be dogged mechanically (by key), which keeps it unlatched in a fire. */
+export const MECHANICAL_DOGGING = ["none", "key_dogging"] as const;
+/**
+ * LE-1: where the fire alarm signal lands: on the operator's own fire input, which inhibits it (the design), or on the
+ * sequencer's fire input, which holds the operator command (the fault: the door opens in a fire).
+ */
+export const FIRE_INPUTS = ["operator", "sequencer"] as const;
 /** CLS-1: whether an ordinary card is granted while a lockdown is active. */
 export const CARD_DURING_LOCKDOWN = ["refused", "granted"] as const;
 /** CLS-1: whether a lockdown survives the controller's power coming back. */
@@ -78,6 +113,17 @@ export const MAX_PUSH_BUTTON_HOLD_TICKS = 60;
 export const DLY1_DEFAULT_TIMERS = { nuisanceDelayTicks: 4, egressDelayTicks: 30 } as const;
 export const MAX_NUISANCE_DELAY_TICKS = 20;
 export const MAX_EGRESS_DELAY_TICKS = 120;
+/** The controller's timers when absent, for the step 5 openings: each one's design.cfg. */
+export const ELR2_DEFAULT_TIMERS = { strikeTimeTicks: 8, entryWindowTicks: 4, exitUnlockTicks: 8 } as const;
+export const ELR1_DEFAULT_TIMERS = { strikeTimeTicks: 14, entryWindowTicks: 6, exitUnlockTicks: 14 } as const;
+/** LE-1's card hold as designed is 30 ticks (15 s), past the field's 20; absent means 30. */
+export const LE1_DEFAULT_TIMERS = { strikeTimeTicks: 30, entryWindowTicks: 20, exitUnlockTicks: 8 } as const;
+/**
+ * ELR-1 and ELR-2: the exit device's retraction stroke, in ticks (a finite model bound, not a coil rating). Absent: 2
+ * ticks (1 s), both openings' design.cfg; at most 4 (2 s).
+ */
+export const DEFAULT_RETRACTION_TICKS = 2;
+export const MAX_RETRACTION_TICKS = 4;
 /** What an absent optional field means: the opening's design.cfg. */
 export const DETAILING_DEFAULTS = {
   powerTransfer: "ept",
@@ -87,9 +133,14 @@ export const DETAILING_DEFAULTS = {
   pushButtonCuts: "lock_power",
   sensorRelayMode: "fail_safe",
   initiatingContact: "initiate_only",
+  sequencerWait: "release_signal",
+  actuateGate: "release_in_series",
+  retractionMonitor: "full_retraction",
+  mechanicalDogging: "none",
+  fireInputTo: "operator",
 } as const;
 /** The optional timer fields. Like the fields above, one an opening doesn't read is refused, never ignored. */
-export const TIMER_FIELDS = ["strikeTimeTicks", "entryWindowTicks", "exitUnlockTicks", "sensorHoldTicks", "pushButtonHoldTicks", "nuisanceDelayTicks", "egressDelayTicks"] as const;
+export const TIMER_FIELDS = ["strikeTimeTicks", "entryWindowTicks", "exitUnlockTicks", "sensorHoldTicks", "pushButtonHoldTicks", "nuisanceDelayTicks", "egressDelayTicks", "retractionTicks"] as const;
 
 const ticks = z.number().int().min(MIN_TICKS).max(MAX_TICKS);
 
@@ -102,9 +153,9 @@ export const DETAILING_SCHEMA = z
     opening: z.enum(OPENING_IDS),
     exitSwitchInput: z.enum(EXIT_SWITCH_INPUTS),
     outsidePlate: z.enum(OUTSIDE_PLATES),
-    /** Mortise openings (MOR-1, STA-1, CLS-1). Absent: an EPT. */
+    /** Mortise and ELR openings (MOR-1, STA-1, CLS-1, ELR-1, ELR-2). Absent: an EPT. */
     powerTransfer: z.enum(POWER_TRANSFERS).optional(),
-    /** STA-1, MAG-1 and DLY-1. Absent: the relay cuts the lock's final feed. */
+    /** STA-1, MAG-1, DLY-1, ELR-1 and ELR-2. Absent: the relay cuts the lock's final feed. */
     fireRelayCuts: z.enum(FIRE_RELAY_CUTS).optional(),
     /** CLS-1 only. Absent: cards are refused during lockdown. */
     cardDuringLockdown: z.enum(CARD_DURING_LOCKDOWN).optional(),
@@ -116,11 +167,24 @@ export const DETAILING_SCHEMA = z
     sensorRelayMode: z.enum(SENSOR_RELAY_MODES).optional(),
     /** DLY-1 only. Absent: the bar's initiating contact only starts the delay. */
     initiatingContact: z.enum(INITIATING_CONTACTS).optional(),
-    /** Lock relay time on a card grant. Absent: 4 ticks (2 s); MAG-1: 2 ticks (1 s), and at most 4. */
+    /** ELR-1 and LE-1. Absent: the sequencer waits for the release level. */
+    sequencerWait: z.enum(SEQUENCER_WAITS).optional(),
+    /** ELR-1 and LE-1. Absent: the release level is in series on ACTUATE. */
+    actuateGate: z.enum(ACTUATE_GATES).optional(),
+    /** ELR-1 only. Absent: the latch monitor signals at full retraction. */
+    retractionMonitor: z.enum(RETRACTION_MONITORS).optional(),
+    /** ELR-2 only. Absent: no mechanical dogging. */
+    mechanicalDogging: z.enum(MECHANICAL_DOGGING).optional(),
+    /** LE-1 only. Absent: fire on the operator's own input. */
+    fireInputTo: z.enum(FIRE_INPUTS).optional(),
+    /**
+     * Lock relay time on a card grant. Absent: 4 ticks (2 s); MAG-1: 2 ticks (1 s), and at most 4; ELR-2 8, ELR-1 14 and
+     * LE-1 30 (each one's design.cfg).
+     */
     strikeTimeTicks: ticks.optional(),
-    /** Entry permit window on a card grant (not MAG-1). Absent: 2 ticks (1 s). */
+    /** Entry permit window on a card grant (not MAG-1). Absent: 2 ticks (1 s); ELR-2 4, ELR-1 6, LE-1 20. */
     entryWindowTicks: ticks.optional(),
-    /** Lock relay time when the controller honours an exit request (not MAG-1). Absent: 4 ticks (2 s). */
+    /** Lock relay time when the controller honours an exit request (not MAG-1). Absent: 4 ticks (2 s); ELR-2 8, ELR-1 14, LE-1 8. */
     exitUnlockTicks: ticks.optional(),
     /** MAG-1 only: the exit sensor's relay hold after a detection. Absent: 2 ticks (1 s). */
     sensorHoldTicks: z.number().int().min(MIN_TICKS).max(MAX_SENSOR_HOLD_TICKS).optional(),
@@ -130,6 +194,8 @@ export const DETAILING_SCHEMA = z
     nuisanceDelayTicks: z.number().int().min(0).max(MAX_NUISANCE_DELAY_TICKS).optional(),
     /** DLY-1 only: the controller's total delay, nuisance delay included. Absent: 30 ticks (15 s). */
     egressDelayTicks: z.number().int().min(MIN_TICKS).max(MAX_EGRESS_DELAY_TICKS).optional(),
+    /** ELR-1 and ELR-2: the exit device's retraction stroke. Absent: 2 ticks (1 s). */
+    retractionTicks: z.number().int().min(MIN_TICKS).max(MAX_RETRACTION_TICKS).optional(),
   })
   .strict();
 

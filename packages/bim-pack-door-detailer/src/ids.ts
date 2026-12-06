@@ -3,7 +3,7 @@
  */
 
 export const PACK_ID = "door_detailer";
-export const PACK_VERSION = "0.4.0";
+export const PACK_VERSION = "0.5.0";
 
 /** The Openings add-on this one reads (its hardware sets), and the version range it was built against. */
 export const OPENINGS_PACK_ID = "openings";
@@ -28,16 +28,23 @@ export const RULE_IDS = {
    */
   fireReentry: "door_detailer.fire_reentry",
   /**
-   * DLY-1 only: a check the category itself fails (no immediate free exit while the delay holds the door), or one the
-   * controller's unestablished behaviour fails (relocking over a power cycle without a manual reset), whatever the
-   * settings. A qualification finding, not a setting fault, so its own claim apart from egress_model.
+   * DLY-1 and LE-1: a check the category itself fails (DLY-1: no immediate free exit while the delay holds the door), or
+   * one an unestablished behaviour fails (DLY-1: relocking over a power cycle without a manual reset; LE-1: a
+   * security-supply loss mid-cycle relocks the strike under a moving operator), whatever the settings. A qualification
+   * finding, not a setting fault, so its own claim apart from egress_model.
    */
   qualification: "door_detailer.qualification",
+  /**
+   * ELR-1 and LE-1 (the sets with a powered operator): the operator starts, or drives the leaf, while the latch is still
+   * held by the strike or the exit device. Its own claim, apart from egress_model: a collision between the motor and a
+   * held latch is a different hazard from a lost exit.
+   */
+  operatorAgainstLatch: "door_detailer.operator_against_latch",
 } as const;
 
 export type DoorDetailerRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
 export const ALL_RULE_IDS: readonly DoorDetailerRuleId[] = Object.values(RULE_IDS);
 
 /** The modelled openings this version can check. */
-export const OPENING_IDS = ["STR-1", "MOR-1", "STA-1", "CLS-1", "MAG-1", "DLY-1"] as const;
+export const OPENING_IDS = ["STR-1", "MOR-1", "STA-1", "CLS-1", "MAG-1", "DLY-1", "ELR-2", "LE-1", "ELR-1"] as const;
 export type OpeningId = (typeof OPENING_IDS)[number];

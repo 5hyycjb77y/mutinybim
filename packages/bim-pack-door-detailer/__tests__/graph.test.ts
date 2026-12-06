@@ -9,7 +9,8 @@
  * MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configurations); MAG-1's
  * from the step 3 run (TLC 2.19, Colab CPU, 6 Dec 2026, 6 configurations). An opening added later may wait on its TLC run
  * only while MAY_BE_PENDING names it: then graph/PENDING-TLC.md stands alone in its folder, its byte-for-byte gate is
- * NOT checked, and the output lists it as a todo. Remove the id in the change that commits its graphs.
+ * NOT checked, and the output lists it as a todo. Remove the id in the change that commits its graphs. DLY-1 (step 4)
+ * and ELR-2, LE-1 and ELR-1 (step 5) wait on their runs.
  *
  * A TLC graph over GRAPH_FILE_LIMIT_BYTES is not committed as a file (MAG-1's are 1.3 to 6.4 MB): the receipt pins
  * it by the SHA-256 of TLC's canonical JSON, and the explorer's canonical JSON must hash the same, so the bytes
@@ -30,8 +31,8 @@ import { GRAPH_FILE_LIMIT_BYTES as JS_GRAPH_FILE_LIMIT_BYTES } from "../scripts/
 import { canonicalFromExploration, explore, GRAPH_FILE_LIMIT_BYTES, MODEL_IDS, OPENING_MODELS, serializeGraph, type ModelConstants, type ModelId, type OpeningModel, type Spec, type State } from "../src";
 import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, moduleClosure, openingDir, pendingFile, type CaseRow } from "./helpers/formal";
 
-/** The openings allowed to wait on TLC: DLY-1 until its step 4 run lands. STR-1 never is. */
-const MAY_BE_PENDING: readonly ModelId[] = ["DLY-1"];
+/** The openings allowed to wait on TLC: DLY-1 until its step 4 run lands, the step 5 three until theirs. STR-1 never is. */
+const MAY_BE_PENDING: readonly ModelId[] = ["DLY-1", "ELR-2", "LE-1", "ELR-1"];
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
@@ -197,6 +198,12 @@ describe.each(OPENINGS)("$id liveness: TLC's verdict, recorded in cases.json, bo
 
 it("DLY-1's receipt reads Supply, the fire relay, the delayed-egress controller, the mag lock and its own wiring", () => {
   expect(moduleClosure("DLY1Opening")).toEqual(["DLY1Opening.tla", "DelayedEgress.tla", "FireAlarmRelay.tla", "MagLock.tla", "Supply.tla"]);
+});
+
+it("the step 5 receipts read the three new parts as each opening wires them: ELR-2 the exit device, LE-1 the sequencer and operator through LE1Opening, ELR-1 all three", () => {
+  expect(moduleClosure("ELR2Opening")).toEqual(["ELR2Opening.tla", "ExitDeviceELR.tla", "Panel.tla", "PowerTransfer.tla", "Supply.tla"]);
+  expect(moduleClosure("LE1LibraryOpening")).toEqual(["LE1LibraryOpening.tla", "LE1Opening.tla", "LowEnergyOperator.tla", "Panel.tla", "Sequencer.tla", "Strike.tla", "Supply.tla"]);
+  expect(moduleClosure("ELR1Opening")).toEqual(["ELR1Opening.tla", "ExitDeviceELR.tla", "LowEnergyOperator.tla", "Panel.tla", "PowerTransfer.tla", "Sequencer.tla", "Supply.tla"]);
 });
 
 it("STR-1's receipt reads exactly the four STR-1 modules", () => {

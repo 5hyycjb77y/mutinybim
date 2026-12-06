@@ -21,6 +21,9 @@ function asTlcDot(x: Exploration<State>, repeatFirstEdge = false): string {
   return lines.join("\n");
 }
 
+/** LE-1's cases with repeated edges: FireOnCX's inside plate, NativeGate's and the miswire's outside plate, the dropped request. */
+const LE1_REPEATS: readonly string[] = ["outside-to-rex", "fire-to-sequencer", "dropped-fresh-rex", "native-gate"];
+
 /** Every case of every opening, as [opening/case, opening id, case]. */
 const ALL = MODEL_IDS.flatMap((id) => loadCases(openingDir(id)).map((c) => [`${id}/${c.short}`, id, c] as const));
 const graphOf = (c: typeof STR1_DESIGN) => explore(str1Spec(c, { invariants: [], properties: [] }));
@@ -36,8 +39,9 @@ describe("canonical graphs: TypeScript and JavaScript twins agree", () => {
     expect(serializeGraph(ts.graph)).toBe(fromExplorer);
     expect(js.serializeGraph(plain.graph)).toBe(fromExplorer);
     expect([ts.occurrences, ts.repeated, plain.occurrences, plain.repeated]).toEqual([ours.occurrences, ours.repeated, ours.occurrences, ours.repeated]);
-    // Only MAG-1 has repeated edges (its Card and Motion, once per live supply).
-    expect([id, ours.repeated.length > 0]).toEqual([id, id === "MAG-1"]);
+    // Only MAG-1 (its Card and Motion, once per live supply) and four LE-1 cases (a plate or a dropped request that
+    // reaches two true disjuncts) have repeated edges.
+    expect([`${id}/${c.short}`, ours.repeated.length > 0]).toEqual([`${id}/${c.short}`, id === "MAG-1" || (id === "LE-1" && LE1_REPEATS.includes(c.short))]);
   });
 
   it("a transition TLC writes twice is kept once, counted twice, and listed as repeated", () => {
@@ -82,8 +86,10 @@ describe("TLC text parsers", () => {
     expect(js.parseTlcTrace(log)).toEqual([{ action: null, state: { cause: "none", exitReq: "none", power: false } }]);
   });
 
-  it.each(ALL)("parses %s: SPECIFICATION Spec, the opening's constants, TypeOK first", (name, id, c) => {
-    expect([name, c.cfg.specification, Object.keys(c.cfg.constants).sort(), c.cfg.invariants[0]]).toEqual([name, "Spec", Object.keys(OPENING_MODELS[id].design).sort(), "TypeOK"]);
+  // LE1Opening defines no TypeOK, so LE-1's cfgs (the earlier project's, and the four added ones that copy design's checks) check none.
+  it.each(ALL)("parses %s: SPECIFICATION Spec, the opening's constants, TypeOK first (LE-1: none)", (name, id, c) => {
+    const typeOk = id === "LE-1" ? !c.cfg.invariants.includes("TypeOK") : c.cfg.invariants[0] === "TypeOK";
+    expect([name, c.cfg.specification, Object.keys(c.cfg.constants).sort(), typeOk]).toEqual([name, "Spec", Object.keys(OPENING_MODELS[id].design).sort(), true]);
     // DLY-1's design.cfg also names its liveness property, which only TLC checks.
     if (c.short === "design") expect(c.cfg.properties).toEqual([...OPENING_MODELS[id].designProperties, ...(OPENING_MODELS[id].livenessProperties ?? [])]);
   });

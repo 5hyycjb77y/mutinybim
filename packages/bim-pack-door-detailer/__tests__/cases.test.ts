@@ -11,8 +11,8 @@
  *
  * Every opening's TLC receipt is required (STR-1's from the P8 round; MOR-1's, STA-1's and CLS-1's from the step 2 run:
  * TLC 2.19, Colab CPU, 4 Dec 2026; MAG-1's from the step 3 run, 6 Dec 2026), and its counterexamples and counts must be
- * the explorer's, state for state. An opening still waiting on its run (graph/PENDING-TLC.md) lists its receipt checks
- * as todos.
+ * the explorer's, state for state. An opening still waiting on its run (graph/PENDING-TLC.md: DLY-1, and the step 5
+ * openings ELR-2, LE-1 and ELR-1) lists its receipt checks as todos.
  */
 import { existsSync } from "node:fs";
 import { explore, MODEL_IDS, OPENING_MODELS, type ModelId } from "../src";
@@ -69,10 +69,53 @@ const EXPECTED: Readonly<Record<ModelId, readonly (readonly [string, string, str
     ["immediate-egress", "invariant", "FreeEgress"],
     ["restart-retention", "invariant", "ManualResetRequired"],
   ],
+  "ELR-2": [
+    ["design", "pass", null],
+    ["ept-open", "invariant", "RequestServedByBound"],
+    ["fire-bypass", "invariant", "FireRelatches"],
+    ["mechanically-dogged", "invariant", "FireRelatches"],
+    ["outside-wired-to-rex", "invariant", "NoUnauthorizedRetraction"],
+    ["retraction-exceeds-grant", "invariant", "RequestServedByBound"],
+    ["stroke-restart", "pass", null],
+  ],
+  "LE-1": [
+    ["design", "pass", null],
+    ["ungated-actuate", "action", "NoMotorStartWhileLocked"],
+    ["short-entry-hold", "invariant", "NoMotorAgainstLockedStrike"],
+    ["short-exit-hold", "invariant", "NoMotorAgainstLockedStrike"],
+    ["outside-to-rex", "invariant", "NoReleaseFromOutsideWithoutCard"],
+    ["fire-to-sequencer", "invariant", "NoPoweredOpenDuringFire"],
+    ["dropped-fresh-rex", "invariant", "NoMotorAgainstLockedStrike"],
+    ["mid-cycle-power-loss", "invariant", "NoMotorAgainstHeldLatchAcrossPowerStates"],
+    ["all-power-exit", "pass", null],
+    // Added here, one per competing wait mode (the earlier project's LE-1 had the nine above).
+    ["edge-wait", "pass", null],
+    ["timer-or-confirm", "pass", null],
+    ["native-gate", "invariant", "NoMotorAgainstLockedStrike"],
+    ["ack-wait", "pass", null],
+  ],
+  "ELR-1": [
+    ["design", "pass", null],
+    ["early-monitor", "invariant", "NoMotorAgainstHeldLatch"],
+    ["timer-before-retraction", "invariant", "NoMotorAgainstHeldLatch"],
+    ["ept-open-at-start", "invariant", "RequestServedByBound"],
+    ["ept-opens-during-motion", "invariant", "NoMotorAgainstHeldLatch"],
+    ["lock-power-loss-in-motion", "invariant", "NoMotorAgainstHeldLatch"],
+    ["fire-bypassed", "invariant", "FireCancelsRetraction"],
+    ["hold-shorter-than-clearance", "invariant", "NoMotorAgainstHeldLatch"],
+    ["extra-deadbolt", "invariant", "FreeEgress"],
+    ["stroke-restart", "pass", null],
+  ],
 };
 
-/** The cases that are qualifications (cases.json category), not wiring or setting faults: DLY-1's two. */
-const QUALIFICATIONS: Readonly<Partial<Record<ModelId, readonly string[]>>> = { "DLY-1": ["immediate-egress", "restart-retention"] };
+/**
+ * The cases that are qualifications (cases.json category), not wiring or setting faults: DLY-1's two, and LE-1's two
+ * (one fails, one holds), as the earlier project filed them.
+ */
+const QUALIFICATIONS: Readonly<Partial<Record<ModelId, readonly string[]>>> = {
+  "DLY-1": ["immediate-egress", "restart-retention"],
+  "LE-1": ["mid-cycle-power-loss", "all-power-exit"],
+};
 
 /** Pass cases other than design, and the constants each may change from design.cfg (MAG-1 names its timers apart). */
 const SUPPORTING: Readonly<Record<string, readonly string[]>> = {
@@ -80,8 +123,26 @@ const SUPPORTING: Readonly<Record<string, readonly string[]>> = {
   "egress-with-ept-fault": ["AllowEPTBreak"],
   "MAG-1/unequal-timers": ["GrantTicks", "RexTicks", "PushTicks"],
   "DLY-1/no-nuisance": ["NuisanceTicks"],
+  // The ELR openings' regression for NewStrokeStartsAtZero: design's constants, fewer checks.
+  "stroke-restart": [],
+  "LE-1/edge-wait": ["EdgeWait"],
+  "LE-1/timer-or-confirm": ["TimerOrConfirm"],
+  "LE-1/ack-wait": ["AckWait"],
 };
 const supporting = (id: ModelId, short: string) => SUPPORTING[`${id}/${short}`] ?? SUPPORTING[short];
+
+/**
+ * Faults that change more than one switch, or a setting, as the earlier project's configs do: a short timer, or a fault
+ * that only shows with a longer stroke or a second fault beside it.
+ */
+const FAULT_CHANGES: Readonly<Record<string, readonly string[]>> = {
+  "ELR-2/retraction-exceeds-grant": ["StrikeTime"],
+  "ELR-1/early-monitor": ["EarlyMonitor", "RetractionTicks"],
+  "ELR-1/timer-before-retraction": ["BypassGate", "TimerOrConfirm"],
+  "ELR-1/hold-shorter-than-clearance": ["EntryWindow", "ExitUnlock", "StrikeTime"],
+  "LE-1/short-entry-hold": ["StrikeTime"],
+  "LE-1/short-exit-hold": ["ExitUnlock"],
+};
 
 const OPENINGS = MODEL_IDS.map((id) => ({ id, model: OPENING_MODELS[id], dir: openingDir(id), cases: loadCases(openingDir(id)) }));
 
@@ -103,10 +164,10 @@ describe.each(OPENINGS)("$id cases, checked as TLC checks them", ({ id, model, d
     expect(design.properties.filter((p) => liveness.includes(p))).toEqual([...liveness]);
   });
 
-  it("the cases.json category is design, fault or qualification where it is given, and every qualification is listed", () => {
+  it("the cases.json category is design, fault or qualification where it is given (a qualification may pass), and every qualification is listed", () => {
     const rows = cases;
     const given = rows.filter((c) => c.category !== undefined);
-    expect(given.every((c) => (c.category === "design") === (c.expected.kind === "pass") && ["design", "fault", "qualification"].includes(c.category!))).toBe(true);
+    expect(given.every((c) => ["design", "fault", "qualification"].includes(c.category!) && (c.category === "qualification" || (c.category === "design") === (c.expected.kind === "pass")))).toBe(true);
     expect(rows.filter((c) => c.category === "qualification").map((c) => c.short)).toEqual([...(QUALIFICATIONS[id] ?? [])]);
   });
 
@@ -130,15 +191,22 @@ describe.each(OPENINGS)("$id cases, checked as TLC checks them", ({ id, model, d
     const changed = (c: CaseRow) => Object.keys(design.constants).filter((k) => design.constants[k] !== c.cfg.constants[k]);
     const qualifications = QUALIFICATIONS[id] ?? [];
     for (const c of cases.filter((k) => k.expected.kind !== "pass" && !qualifications.includes(k.short))) {
+      const named = FAULT_CHANGES[`${id}/${c.short}`];
+      if (named) {
+        expect([c.short, [...changed(c)].sort()]).toEqual([c.short, named]);
+        continue;
+      }
       // A switch, or (DLY-1) one of the controller's two settings: its nuisance or total delay.
       const settings = id === "DLY-1" ? ["NuisanceTicks", "ReleaseTicks"] : [];
       expect([c.short, changed(c).length, [...model.switches, ...settings].includes(changed(c)[0]!)]).toEqual([c.short, 1, true]);
     }
     for (const c of cases.filter((k) => qualifications.includes(k.short))) {
-      expect([c.short, changed(c), c.cfg.invariants.filter((n) => !design.invariants.includes(n))]).toEqual([c.short, [], [c.expected.name]]);
-      expect([c.short, (model.qualificationInvariants ?? []).includes(c.expected.name!)]).toEqual([c.short, true]);
+      const added = c.cfg.invariants.filter((n) => !design.invariants.includes(n));
+      // A failing qualification adds exactly the check it fails; a passing one (LE-1's all-power-exit) adds what it holds.
+      expect([c.short, changed(c), c.expected.kind === "pass" ? added.length > 0 : added]).toEqual([c.short, [], c.expected.kind === "pass" ? true : [c.expected.name]]);
+      expect([c.short, added.every((n) => (model.qualificationInvariants ?? []).includes(n))]).toEqual([c.short, true]);
     }
-    for (const c of cases.filter((k) => k.expected.kind === "pass" && k.short !== "design")) {
+    for (const c of cases.filter((k) => k.expected.kind === "pass" && k.short !== "design" && !qualifications.includes(k.short))) {
       expect([c.short, changed(c)]).toEqual([c.short, supporting(id, c.short)]);
       expect(c.cfg.invariants.every((n) => design.invariants.includes(n)) && c.cfg.properties.every((n) => design.properties.includes(n))).toBe(true);
     }

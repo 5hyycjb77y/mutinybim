@@ -1,7 +1,8 @@
 /**
- * What the two model rules (egress_model and fire_reentry) share: which rule owns a broken property, and the one
- * message shape both print. Each rule reports only the properties it owns, so one door can carry both findings when
- * its wiring breaks free egress and fire re-entry at once. Design intent only, never an approval.
+ * What the three model rules (egress_model, fire_reentry and operator_against_latch) share: which rule owns a broken
+ * property, and the one message shape they print. Each rule reports only the properties it owns, so one door can carry
+ * two findings when its wiring breaks, say, free egress and fire re-entry at once. Design intent only, never an
+ * approval.
  */
 import type { RuleContext } from "@permitzip/bim-pack/runtime";
 import { clip, doorName, quoted, type Door } from "bim-pack-openings";
@@ -14,6 +15,14 @@ import { meaningOf, stepWords } from "../words";
 export const FIRE_REENTRY_PROPERTIES: readonly string[] = ["FireReentry", "PowerLossReentry"];
 
 export const isFireReentry = (v: Violation<State>): boolean => FIRE_REENTRY_PROPERTIES.includes(v.property);
+
+/** A powered operator against a held latch (ELR-1, LE-1): door_detailer.operator_against_latch's claim. */
+export const OPERATOR_AGAINST_LATCH_PROPERTIES: readonly string[] = ["NoMotorStartWhileLocked", "NoMotorAgainstHeldLatch", "NoMotorAgainstLockedStrike"];
+
+export const isOperatorAgainstLatch = (v: Violation<State>): boolean => OPERATOR_AGAINST_LATCH_PROPERTIES.includes(v.property);
+
+/** egress_model's share: every broken property no other model rule owns. */
+export const isEgressModel = (v: Violation<State>): boolean => !isFireReentry(v) && !isOperatorAgainstLatch(v);
 
 export const at = (ctx: RuleContext, el: Door) => ({ level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 });
 
