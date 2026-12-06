@@ -1,12 +1,16 @@
 /**
  * @jest-environment node
  *
- * The step 2 to step 4 ports (MOR-1, STA-1, CLS-1, MAG-1, DLY-1) on single steps the whole-graph tests can't name: what
- * one action does to the whole state, the ASSUMEs TLC enforces, MOR-1's supporting positive (an open power transfer
- * loses electrical entry while mechanical egress survives), MAG-1's release paths and its repeated successors, and
- * DLY-1's delayed-egress controller and its elapsed-time observer. Synthetic generic openings only.
+ * The step 2 to step 5 ports (MOR-1, STA-1, CLS-1, MAG-1, DLY-1, ELR-2, ELR-1, LE-1) on single steps the whole-graph
+ * tests can't name: what one action does to the whole state, the ASSUMEs TLC enforces, MOR-1's supporting positive (an
+ * open power transfer loses electrical entry while mechanical egress survives), MAG-1's release paths and its repeated
+ * successors, DLY-1's delayed-egress controller and its elapsed-time observer, the ELR exit device's stroke
+ * (NewStrokeStartsAtZero) and LE-1's repeated successors. Synthetic generic openings only.
  */
-import { canonicalFromExploration, CLS1_DESIGN, cls1Spec, DLY1_DESIGN, dly1Spec, explore, type Dly1State, MAG1_DESIGN, mag1Spec, MOR1_DESIGN, mor1Spec, MODEL_IDS, OPENING_MODELS, STA1_DESIGN, sta1Spec, type Mag1State, type Spec, type State } from "../src";
+import {
+  canonicalFromExploration, CLS1_DESIGN, cls1Spec, DLY1_DESIGN, dly1Spec, ELR1_DESIGN, elr1Spec, ELR2_DESIGN, elr2Spec, explore, type Dly1State, type Elr2State, LE1_DESIGN, le1Spec,
+  MAG1_DESIGN, mag1Spec, MOR1_DESIGN, mor1Spec, MODEL_IDS, OPENING_MODELS, STA1_DESIGN, sta1Spec, type Mag1State, type Spec, type State,
+} from "../src";
 
 const run = <S extends State>(spec: Spec<S>, names: readonly string[]): S => {
   let s = spec.init[0]!;
@@ -28,8 +32,10 @@ describe("ASSUME: positive whole-number timers and Boolean switches, for every o
     for (const bad of [1, "TRUE", null]) expect(() => m.spec({ ...m.design, [k]: bad } as never)).toThrow(`${id} ASSUME fails: ${k} must be Boolean`);
   });
 
-  // DLY-1's NuisanceTicks may be 0 (no nuisance delay): its own ASSUME is tested below.
-  const timers = MODEL_IDS.flatMap((id) => Object.keys(OPENING_MODELS[id].timerLimits).filter((k) => !(id === "DLY-1" && k === "NuisanceTicks")).map((k) => [id, k] as const));
+  // Timers a module lets be 0: DLY-1's NuisanceTicks (no nuisance delay; its own ASSUME is tested below), and the
+  // sequencer's delay and the operator's hold-open time on ELR-1 and LE-1 (tested in the step 5 block).
+  const ZERO_ALLOWED: Readonly<Partial<Record<string, readonly string[]>>> = { "DLY-1": ["NuisanceTicks"], "ELR-1": ["OpDelay", "HoldOpen"], "LE-1": ["OpDelay", "HoldOpen"] };
+  const timers = MODEL_IDS.flatMap((id) => Object.keys(OPENING_MODELS[id].timerLimits).filter((k) => !(ZERO_ALLOWED[id] ?? []).includes(k)).map((k) => [id, k] as const));
   it.each(timers)("%s refuses a %s of 0 or 1.5 ticks", (id, k) => {
     const m = OPENING_MODELS[id];
     for (const bad of [0, 1.5]) expect(() => m.spec({ ...m.design, [k]: bad })).toThrow(`${id} ASSUME fails: ${k} must be a whole number of ticks above 0`);
@@ -313,5 +319,116 @@ describe("DLY-1: a fail-safe mag lock under a delayed-egress controller, with it
       expect(isEnabled(design, s, "Tick")).toBe(true);
     }
     expect([x.distinct, canonicalFromExploration(x).repeated]).toEqual([276, []]);
+  });
+});
+
+describe("ELR-1 and LE-1: the sequencer's delay and the operator's hold may be 0, as their ASSUMEs say; the wait modes compete", () => {
+  it.each([["ELR-1", ELR1_DESIGN, elr1Spec], ["LE-1", LE1_DESIGN, le1Spec]] as const)("%s: OpDelay and HoldOpen of 0 are taken, 1.5 or -1 refused; LatchClear may not pass FullOpen", (id, design, spec) => {
+    const make = spec as unknown as (c: Record<string, unknown>) => unknown;
+    for (const k of ["OpDelay", "HoldOpen"]) {
+      expect(() => make({ ...design, [k]: 0 })).not.toThrow();
+      for (const bad of [1.5, -1]) expect(() => make({ ...design, [k]: bad })).toThrow(`${id} ASSUME fails: ${k} must be a whole number of ticks`);
+    }
+    expect(() => make({ ...design, LatchClear: design.FullOpen + 1 })).toThrow(`${id} ASSUME fails: LatchClear must be at most FullOpen`);
+  });
+
+  it("LE-1: at most one of the four wait modes may be on", () => {
+    expect(() => le1Spec({ ...LE1_DESIGN, NativeGate: true, EdgeWait: true })).toThrow("LE-1 ASSUME fails: NativeGate, TimerOrConfirm, EdgeWait and AckWait are competing wait modes; at most one may be on");
+    for (const k of ["NativeGate", "TimerOrConfirm", "EdgeWait", "AckWait"]) expect(() => le1Spec({ ...LE1_DESIGN, [k]: true })).not.toThrow();
+  });
+});
+
+describe("ELR-2 and ELR-1: the ELR exit device's stroke", () => {
+  const e2 = elr2Spec(ELR2_DESIGN, { invariants: [], properties: [] });
+  const stroke = elr2Spec(ELR2_DESIGN, { invariants: [], properties: ["NewStrokeStartsAtZero"] });
+
+  it("ELR-2: a card starts the stroke at 0; it advances one step a tick while the coil stays energized, up to RetractionTicks", () => {
+    const card = run(e2, ["Card"]);
+    expect([card.cause, card.strikeLeft, card.age, card.awaiting]).toEqual(["card", 8, 0, true]);
+    expect([1, 2, 3].map((n) => run(e2, ["Card", ...Array.from({ length: n }, () => "Tick")]).age)).toEqual([1, 2, 2]);
+  });
+
+  it("ELR-2: power lost mid-stroke resets the stroke and drops the grant; after power back, a new card starts a new stroke from 0", () => {
+    const lost = run(e2, ["Card", "Tick", "PowerLoss"]);
+    expect([lost.age, lost.strikeLeft, lost.awaiting]).toEqual([0, 0, false]);
+    expect(run(e2, ["Card", "Tick", "PowerLoss", "PowerReturn"]).age).toBe(0);
+    expect(run(e2, ["Card", "Tick", "PowerLoss", "PowerReturn", "Card"]).age).toBe(0);
+    expect(run(e2, ["Card", "Tick", "PowerLoss", "PowerReturn", "Card", "Tick"]).age).toBe(1);
+  });
+
+  it("NewStrokeStartsAtZero (regression): it rejects a rising coil with a stroke already under way, and holds on every step of ELR-2 and ELR-1, at the design's stroke and the longest", () => {
+    const property = stroke.actionProperties.find((p) => p.name === "NewStrokeStartsAtZero")!;
+    const init = stroke.init[0]!;
+    const card = run(stroke, ["Card"]);
+    expect([property.holds(init, card), property.holds(init, { ...card, age: 1 } as Elr2State)]).toEqual([true, false]);
+    for (const spec of [
+      stroke,
+      elr2Spec({ ...ELR2_DESIGN, RetractionTicks: 4 }, { invariants: [], properties: ["NewStrokeStartsAtZero"] }),
+      elr1Spec(ELR1_DESIGN, { invariants: [], properties: ["NewStrokeStartsAtZero"] }),
+      elr1Spec({ ...ELR1_DESIGN, RetractionTicks: 4 }, { invariants: [], properties: ["NewStrokeStartsAtZero"] }),
+    ] as Spec<State>[]) {
+      const x = explore(spec);
+      expect([x.complete, x.violations]).toEqual([true, []]);
+    }
+  });
+
+  it("ELR-1: with a card and the outside plate, the sequencer waits for full retraction, then the operator opens", () => {
+    const e1 = elr1Spec(ELR1_DESIGN, { invariants: [], properties: [] });
+    const ticks = (n: number) => ["Card", "OutsidePlate", ...Array.from({ length: n }, () => "Tick")];
+    const at = (n: number) => {
+      const s = run(e1, ticks(n));
+      return [s.cx, s.age, s.motor];
+    };
+    expect([at(0), at(2), at(3), at(4)]).toEqual([["waiting", 0, "off"], ["waiting", 2, "off"], ["delaying", 2, "off"], ["idle", 2, "opening"]]);
+  });
+
+  it.each([["ELR-2", ELR2_DESIGN, elr2Spec, 158], ["ELR-1", ELR1_DESIGN, elr1Spec, 4652]] as const)("%s: every action gives at most one successor, so its graph has no repeated edge", (_, design, spec, distinct) => {
+    const s = (spec as (c: unknown, o: unknown) => Spec<State>)(design, { invariants: [], properties: [] });
+    const x = explore(s);
+    for (const st of x.states) for (const a of s.actions) expect([a.name, a.next(st).length <= 1]).toEqual([a.name, true]);
+    expect([x.distinct, canonicalFromExploration(x).repeated]).toEqual([distinct, []]);
+  });
+});
+
+describe("LE-1: the plates and the dropped request give TLC's repeated successors", () => {
+  const spec = (c: Partial<typeof LE1_DESIGN> = {}) => le1Spec({ ...LE1_DESIGN, ...c }, { invariants: [], properties: [] });
+  const count = (sp: ReturnType<typeof spec>, names: readonly string[], action: string) => sp.actions.find((a) => a.name === action)!.next(run(sp, names)).length;
+
+  it("as designed, the inside plate is heard once at rest and not at all in a fire alarm; the outside plate needs a card", () => {
+    const d = spec();
+    expect([count(d, [], "InsidePlate"), count(d, ["FireOn"], "InsidePlate"), count(d, [], "OutsidePlate"), count(d, ["Card"], "OutsidePlate")]).toEqual([1, 0, 0, 1]);
+  });
+
+  it("with the fire input on the sequencer, the inside plate is heard twice at rest (two true disjuncts) and once in a fire alarm", () => {
+    const f = spec({ FireOnCX: true });
+    expect([count(f, [], "InsidePlate"), count(f, ["FireOn"], "InsidePlate")]).toEqual([2, 1]);
+  });
+
+  it("with the outside plate miswired to the exit-request input, it reaches the controller without a card, and twice with one", () => {
+    const m = spec({ MiswireOutsideToExit: true });
+    expect([count(m, [], "OutsidePlate"), count(m, ["Card"], "OutsidePlate")]).toEqual([1, 2]);
+  });
+
+  it("under the sequencer's own gate, the outside plate needs the operator's supply and a card (or the gate's hold)", () => {
+    const n = spec({ NativeGate: true });
+    expect([count(n, [], "OutsidePlate"), count(n, ["Card"], "OutsidePlate"), count(n, ["AccPowerLoss", "Card"], "OutsidePlate")]).toEqual([0, 1, 0]);
+  });
+
+  it.each([
+    ["the design", {}, 4299, [], []],
+    ["FireOnCX", { FireOnCX: true }, 6602, ["InsidePlate", "OutsidePlate"], [2]],
+    ["MiswireOutsideToExit", { MiswireOutsideToExit: true }, 6454, ["OutsidePlate"], [2]],
+    ["NativeGate", { NativeGate: true }, 9405, ["OutsidePlate"], [2]],
+    ["DropExitRequests", { DropExitRequests: true }, 4509, ["DropExit"], [2]],
+  ] as const)("%s: in the complete graph only the named actions repeat, each exactly twice", (_, c, distinct, actions, times) => {
+    const x = explore(spec(c));
+    const { graph, repeated, occurrences } = canonicalFromExploration(x);
+    const named = new Set(repeated.map(([i]) => graph.actions[graph.edges[i]![1]]));
+    expect([x.distinct, [...named].sort(), [...new Set(repeated.map(([, k]) => k))], occurrences - graph.edges.length]).toEqual([distinct, [...actions], [...times], repeated.length]);
+  });
+
+  it("an exit request holds the clock until the controller honours it (Tick waits), and a lock-supply loss clears it", () => {
+    const d = spec();
+    expect([count(d, ["InsidePlate"], "Tick"), count(d, ["InsidePlate"], "HonourExit"), count(d, ["InsidePlate", "SecPowerLoss"], "Tick")]).toEqual([0, 1, 1]);
   });
 });

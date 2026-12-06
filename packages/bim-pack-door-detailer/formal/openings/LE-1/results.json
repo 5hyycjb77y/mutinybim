@@ -1,0 +1,1872 @@
+{
+  "schema": "door-detailer-tlc-results/v1",
+  "opening": "LE-1",
+  "tool": "2.19 of 08 August 2024 (rev: 5a47802)",
+  "jarSha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "jarUrl": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
+  "workers": 1,
+  "seed": 1,
+  "tickSeconds": 0.5,
+  "java": "openjdk version \"21.0.13.1\" 2026-11-17",
+  "node": "v22.23.4",
+  "command": "TLA2TOOLS=/abs/path/tla2tools.jar node scripts/check.mjs",
+  "moduleSha256": {
+    "CLS1Opening.tla": "6a54ea43d2bb1addf72e10bc6cc2085dcfa2d273c7b8e6e56dad8d073bfbb197",
+    "DLY1Opening.tla": "174996663e6b54deafc7b8a39fe7914ab7313da74af06f060ac77df317792dd5",
+    "DelayedEgress.tla": "62ea294d9c2da99c1cf57e40c8b77170188bfd3aa8cf6c58c5aa32c995a04016",
+    "ELR1Opening.tla": "e8b0b184f9b114d5bf59d80d53151df410a3c38d894cb4a8c4895e3ee72c4566",
+    "ELR2Opening.tla": "d90a076f03e539b09eb0c8ebfc18142ccdc5f9a75840674971a24f84808300e1",
+    "ElectrifiedMortise.tla": "ce158ae68a861de828d7fdfc8fb9b76da8a1c3e44089071c15728ab9d673b7df",
+    "ExitDeviceELR.tla": "457ac260682c271ff30169cfd338e1b8b917208d011a4ce9b5690de1e148c682",
+    "FireAlarmRelay.tla": "1af54cbbb981fb5808b2ebb22c775159021e01e710e4dc06afab1c229062faf9",
+    "LE1LibraryOpening.tla": "cf58df53f6bf9421e22acf018c80a67f4ddb3ff4689f691ec7f07b46dcc6b38f",
+    "LE1Opening.tla": "1996c3a44a6afe165c695a6b78f044a73adb3e81ef40e20c0a8a196590884dfb",
+    "LowEnergyOperator.tla": "c68350dc5bc9e21575119eee9b564f149553bea7f934e8422d4e4e95637c3383",
+    "MAG1Opening.tla": "93be19ad6cc47ce16256695a7b76dff7eb47d1c6f2c1b64955ae2d949251482b",
+    "MOR1Opening.tla": "2f69c02a6dec0cb72d3c2db9b7d964f58c19151d7667dcf1e99e35ad2c88619b",
+    "MagLock.tla": "c0e2a71515f8851b2f4df01918ae578411a60b1fc00fa730ff1d42dc65ddd847",
+    "Panel.tla": "39d5b41b4606456152b8d049472fa03f0b571b0c01a9b13c788cecafb78706a6",
+    "PowerTransfer.tla": "fbe51e30fa7ce8aac330fe07c364a98cab2d2886fba7c58a0e0ade7cac2ce2b9",
+    "RexSensor.tla": "62e46b76eef567dcb6619f435d09071d92bdb89ada90d5c277e51158f87b86bc",
+    "STA1Opening.tla": "e3b67f8688a31efc60556bb000fc770ae67d1cf4a59f73a17766cb199b5736c9",
+    "STR1Opening.tla": "0788fa2cf8a59fe8e18e38a29b296d62cd21baf2c786a3ae42f7c60d70330a6e",
+    "Sequencer.tla": "bb89720274c89d6fe22fb369de54367bbb6e74cfe2894f2e3ea41110cdfc94b5",
+    "Strike.tla": "fe33aa950a5ed85040d316b3cd9d04b24c4b74ab30028341f5598a8e852b9f6e",
+    "Supply.tla": "9d3769c92f58432014452f1285075b4cb658b64f2e735343856c59778c54cff5",
+    "TimedExitButton.tla": "eb3a532f1e719b0fcbbec92470c6c484a45021cd8459e7678399775fb71a4a78"
+  },
+  "casesSha256": "0a04927caff945390ef740ee5b85f9f93eede5260495f9cb1d694d2a2c57a9bd",
+  "allExpectedResultsMatched": true,
+  "allGraphsAgree": true,
+  "cases": [
+    {
+      "id": "design",
+      "config": "design.cfg",
+      "configSha256": "ae51b3a23a7fbc5e58fece2fb7c7534a51bbbc8aa9a7b3a77d9b8c4b263d7ac7",
+      "expected": {
+        "kind": "pass"
+      },
+      "actual": {
+        "kind": "pass"
+      },
+      "exit": 0,
+      "matched": true,
+      "generated": 20019,
+      "distinct": 4299,
+      "depth": 35,
+      "traceStates": 0,
+      "trace": []
+    },
+    {
+      "id": "ungated-actuate",
+      "config": "ungated-actuate.cfg",
+      "configSha256": "f4bbfae70bd29c970a917ec455048719a0523c255013502111567bf1187722f8",
+      "expected": {
+        "kind": "action",
+        "name": "NoMotorStartWhileLocked",
+        "witnessStates": 6
+      },
+      "actual": {
+        "kind": "action",
+        "name": "NoMotorStartWhileLocked"
+      },
+      "exit": 13,
+      "matched": true,
+      "generated": 562,
+      "distinct": 193,
+      "depth": 6,
+      "traceStates": 6,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Card",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 30,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 20,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "OutsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 30,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 20,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 29,
+            "cx": "delaying",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 19,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "SecPowerLoss",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "delaying",
+            "faulted": true,
+            "secPower": false,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": true,
+            "secPower": false,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "short-entry-hold",
+      "config": "short-entry-hold.cfg",
+      "configSha256": "2258a4f6d65a32e6c4f06542438abbe9f5e589b196cdab3bb53f945401ccef6d",
+      "expected": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstLockedStrike",
+        "witnessStates": 13
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstLockedStrike"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 6647,
+      "distinct": 1564,
+      "depth": 13,
+      "traceStates": 13,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Card",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 10,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 20,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 9,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 19,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 8,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 18,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 7,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 17,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 6,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 16,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 5,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 15,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 4,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 14,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 3,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 13,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "OutsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 3,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 13,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 2,
+            "cx": "delaying",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 12,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 1,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 11,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 1,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 10,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "short-exit-hold",
+      "config": "short-exit-hold.cfg",
+      "configSha256": "2b952a2ff8aa1421347b16033a1c46ff4885fdf11162e900a6ccf95a24bd2b78",
+      "expected": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstLockedStrike",
+        "witnessStates": 5
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstLockedStrike"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 356,
+      "distinct": 144,
+      "depth": 5,
+      "traceStates": 5,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "InsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "inside",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "HonourExit",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 2,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 1,
+            "cx": "delaying",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "outside-to-rex",
+      "config": "outside-to-rex.cfg",
+      "configSha256": "1501112472f65c5c58dff51c7cd10e088b470b224a0ee5c9b0b3fedd32688af2",
+      "expected": {
+        "kind": "invariant",
+        "name": "NoReleaseFromOutsideWithoutCard",
+        "witnessStates": 3
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "NoReleaseFromOutsideWithoutCard"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 33,
+      "distinct": 26,
+      "depth": 3,
+      "traceStates": 3,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "OutsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "outside",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "HonourExit",
+          "state": {
+            "motor": "off",
+            "cause": "outside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 8,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fire-to-sequencer",
+      "config": "fire-to-sequencer.cfg",
+      "configSha256": "879bf31b8124005411565fd2dd87945d16d92d75810626b5c03491ab296218e9",
+      "expected": {
+        "kind": "invariant",
+        "name": "NoPoweredOpenDuringFire",
+        "witnessStates": 3
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "NoPoweredOpenDuringFire"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 18,
+      "distinct": 13,
+      "depth": 3,
+      "traceStates": 3,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Card",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 30,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 20,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "FireOn",
+          "state": {
+            "motor": "opening",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 30,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": true,
+            "entryLeft": 20,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "dropped-fresh-rex",
+      "config": "dropped-fresh-rex.cfg",
+      "configSha256": "ccf4af6d250d4b81dea38bcf467439834c8a7cedc8901e8dcd7ce4303f43bef0",
+      "expected": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstLockedStrike",
+        "witnessStates": 15
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstLockedStrike"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 8487,
+      "distinct": 1829,
+      "depth": 15,
+      "traceStates": 15,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "InsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "inside",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "HonourExit",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 8,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "AccPowerLoss",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": false,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 8,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "AccPowerReturn",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 8,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 7,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 6,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 5,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 4,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 3,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "InsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "inside",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 3,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "DropExit",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 3,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 2,
+            "cx": "delaying",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 1,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 1,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "mid-cycle-power-loss",
+      "config": "mid-cycle-power-loss.cfg",
+      "configSha256": "ce0ca2f8db62ab59809cc5ee83eeac01b1aef15a12972c9b6801ca0391f81d0f",
+      "expected": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstHeldLatchAcrossPowerStates",
+        "witnessStates": 6
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstHeldLatchAcrossPowerStates"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 563,
+      "distinct": 193,
+      "depth": 6,
+      "traceStates": 6,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Card",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 30,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 20,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "OutsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 30,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 20,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 29,
+            "cx": "delaying",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 19,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 28,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 18,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "SecPowerLoss",
+          "state": {
+            "motor": "opening",
+            "cause": "card",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": true,
+            "secPower": false,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "all-power-exit",
+      "config": "all-power-exit.cfg",
+      "configSha256": "078123ecbb17ac9c25f169add4759df8c3af37b2ad610f654b53677d5ff396d0",
+      "expected": {
+        "kind": "pass"
+      },
+      "actual": {
+        "kind": "pass"
+      },
+      "exit": 0,
+      "matched": true,
+      "generated": 20019,
+      "distinct": 4299,
+      "depth": 35,
+      "traceStates": 0,
+      "trace": []
+    },
+    {
+      "id": "edge-wait",
+      "config": "edge-wait.cfg",
+      "configSha256": "9d5e802cf0675dd6c3b21f3d1bf9f0a552be3fc3811eed4821258f1dbc12b7ce",
+      "expected": {
+        "kind": "pass"
+      },
+      "actual": {
+        "kind": "pass"
+      },
+      "exit": 0,
+      "matched": true,
+      "generated": 20563,
+      "distinct": 4405,
+      "depth": 36,
+      "traceStates": 0,
+      "trace": []
+    },
+    {
+      "id": "timer-or-confirm",
+      "config": "timer-or-confirm.cfg",
+      "configSha256": "89d680e59ae74a16b597752de3059ba49252ca2e31dfdbe9d96d020ee2ce122b",
+      "expected": {
+        "kind": "pass"
+      },
+      "actual": {
+        "kind": "pass"
+      },
+      "exit": 0,
+      "matched": true,
+      "generated": 17948,
+      "distinct": 3898,
+      "depth": 35,
+      "traceStates": 0,
+      "trace": []
+    },
+    {
+      "id": "native-gate",
+      "config": "native-gate.cfg",
+      "configSha256": "2ca9ca79ac0bbcd27841b8cc5874e1bd855540d2b8af6db22bb1d23b561c90ad",
+      "expected": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstLockedStrike",
+        "witnessStates": 14
+      },
+      "actual": {
+        "kind": "invariant",
+        "name": "NoMotorAgainstLockedStrike"
+      },
+      "exit": 12,
+      "matched": true,
+      "generated": 19056,
+      "distinct": 4317,
+      "depth": 14,
+      "traceStates": 14,
+      "trace": [
+        {
+          "action": null,
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "InsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "none",
+            "accPower": true,
+            "exitReq": "inside",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 0,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 8,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "HonourExit",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 8,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 8,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "ManualOpen",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": true,
+            "pos": 0,
+            "strikeLeft": 8,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 8,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": true,
+            "pos": 0,
+            "strikeLeft": 7,
+            "cx": "delaying",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 7,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "inside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": true,
+            "pos": 0,
+            "strikeLeft": 6,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 6,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "ManualClose",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 6,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 6,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 5,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 5,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 4,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 4,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 3,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 3,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "OutsidePlate",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 3,
+            "cx": "waiting",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 3,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "off",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 2,
+            "cx": "delaying",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 2,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "outside"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 0,
+            "strikeLeft": 1,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 1,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        },
+        {
+          "action": "Tick",
+          "state": {
+            "motor": "opening",
+            "cause": "inside",
+            "accPower": true,
+            "exitReq": "none",
+            "manual": false,
+            "pos": 1,
+            "strikeLeft": 0,
+            "cx": "idle",
+            "faulted": false,
+            "secPower": true,
+            "fire": false,
+            "entryLeft": 0,
+            "cxLockLeft": 0,
+            "held": 0,
+            "cxCount": 0,
+            "pressedBy": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ack-wait",
+      "config": "ack-wait.cfg",
+      "configSha256": "487fcbd0d4070863796d84a3a42f90e72bf2a09f16f5b97aa3827862a3eda8f7",
+      "expected": {
+        "kind": "pass"
+      },
+      "actual": {
+        "kind": "pass"
+      },
+      "exit": 0,
+      "matched": true,
+      "generated": 20855,
+      "distinct": 4468,
+      "depth": 36,
+      "traceStates": 0,
+      "trace": []
+    }
+  ],
+  "graphs": [
+    {
+      "id": "design",
+      "file": "graph/design.graph.json",
+      "bytes": 428287,
+      "sha256": "d3f25f93631ac0a72eaf0c17b9c1b68befd1f7327138441f2be68021bc224187",
+      "graphConfigSha256": "74c3452abffd920057f6af6fd5b377803a77a113a5e97519ffe02cae387ac874",
+      "generated": 20019,
+      "states": 4299,
+      "edges": 20018,
+      "occurrences": 20018,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 35,
+      "agreesWithCases": true
+    },
+    {
+      "id": "ungated-actuate",
+      "file": "graph/ungated-actuate.graph.json",
+      "bytes": 428287,
+      "sha256": "4f83fdcdf6fbc7a21ccc3d40d7d3c35a36c0c1c4b1671ecc8972d3fcb5726824",
+      "graphConfigSha256": "3bc11ceaeba6f6507f657a9c445731e868c30ad801efa0e18b49047c1085321d",
+      "generated": 20019,
+      "states": 4299,
+      "edges": 20018,
+      "occurrences": 20018,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 35,
+      "agreesWithCases": true
+    },
+    {
+      "id": "short-entry-hold",
+      "file": null,
+      "bytes": 718367,
+      "sha256": "19b4e97d94c0d6d9d6973fe2c1d70538960dba09fd1c8b6d85f673e926874a5f",
+      "graphConfigSha256": "ca036948b5053d406e229cd9064682bb13284777864f57bb5f8068696eb211c2",
+      "generated": 34395,
+      "states": 6876,
+      "edges": 34394,
+      "occurrences": 34394,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 30,
+      "agreesWithCases": true
+    },
+    {
+      "id": "short-exit-hold",
+      "file": "graph/short-exit-hold.graph.json",
+      "bytes": 432918,
+      "sha256": "b654e5271f40c68fd8ed34c5610535a485dc0e5c3b856e64675ea8d415002ccc",
+      "graphConfigSha256": "37a60b1a9d60fd7523188ba780cdd83230c58fb6c02ed09399a5223daabd37c0",
+      "generated": 20235,
+      "states": 4344,
+      "edges": 20234,
+      "occurrences": 20234,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 35,
+      "agreesWithCases": true
+    },
+    {
+      "id": "outside-to-rex",
+      "file": null,
+      "bytes": 666222,
+      "sha256": "ec94c2e744b82c7ab8159771738673ee0dbb477ea65ad087455e45fd6cef9748",
+      "graphConfigSha256": "0fce4a5820cf1c7c11695614734edc40036aa602c35bc397fbe093ad6ed51229",
+      "generated": 31635,
+      "states": 6454,
+      "edges": 31454,
+      "occurrences": 31634,
+      "repeatedEdges": 180,
+      "repeatedSha256": "be92b948ca7dc2b0069aa3f49c376f10b4a552f4feb1391a54f4873c01497d32",
+      "depth": 35,
+      "agreesWithCases": true
+    },
+    {
+      "id": "fire-to-sequencer",
+      "file": null,
+      "bytes": 658571,
+      "sha256": "9ed614182a980bbd0b480a927aeddc0d73311593c97e631ced2d44ddfe492030",
+      "graphConfigSha256": "1993edc7107e87e122e60220d01b30cef3659e959e05c8f94e9e5f115e0109b1",
+      "generated": 30681,
+      "states": 6602,
+      "edges": 30468,
+      "occurrences": 30680,
+      "repeatedEdges": 212,
+      "repeatedSha256": "ac50f8f94d6fcf40264614b903dafd8e6abdc29f4b85f256fdbeb5713a729303",
+      "depth": 37,
+      "agreesWithCases": true
+    },
+    {
+      "id": "dropped-fresh-rex",
+      "file": "graph/dropped-fresh-rex.graph.json",
+      "bytes": 460478,
+      "sha256": "5200fe924285d2b512f733a10fb69634d820cd18f1d86e11ff2b2989c378913c",
+      "graphConfigSha256": "0e407ca60c95e9d4c9e14b0c6a793018ae7d792b8afb7b6d1abef0bda74fed0d",
+      "generated": 21857,
+      "states": 4509,
+      "edges": 21808,
+      "occurrences": 21856,
+      "repeatedEdges": 48,
+      "repeatedSha256": "c248d9add422c378b18badcec349ef7e7462ec7206b4c75477c59831208e9823",
+      "depth": 35,
+      "agreesWithCases": true
+    },
+    {
+      "id": "mid-cycle-power-loss",
+      "file": "graph/mid-cycle-power-loss.graph.json",
+      "bytes": 428287,
+      "sha256": "d3f25f93631ac0a72eaf0c17b9c1b68befd1f7327138441f2be68021bc224187",
+      "graphConfigSha256": "74c3452abffd920057f6af6fd5b377803a77a113a5e97519ffe02cae387ac874",
+      "generated": 20019,
+      "states": 4299,
+      "edges": 20018,
+      "occurrences": 20018,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 35,
+      "agreesWithCases": true
+    },
+    {
+      "id": "all-power-exit",
+      "file": "graph/all-power-exit.graph.json",
+      "bytes": 428287,
+      "sha256": "d3f25f93631ac0a72eaf0c17b9c1b68befd1f7327138441f2be68021bc224187",
+      "graphConfigSha256": "74c3452abffd920057f6af6fd5b377803a77a113a5e97519ffe02cae387ac874",
+      "generated": 20019,
+      "states": 4299,
+      "edges": 20018,
+      "occurrences": 20018,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 35,
+      "agreesWithCases": true
+    },
+    {
+      "id": "edge-wait",
+      "file": "graph/edge-wait.graph.json",
+      "bytes": 439856,
+      "sha256": "262c611951291317f46a8765c4252b67ea751685d2ec212575673a6f5baa0906",
+      "graphConfigSha256": "7f3f003ae87d86af89502d57b988edc01021a47eb1acfd36dc62edb32fdb87d5",
+      "generated": 20563,
+      "states": 4405,
+      "edges": 20562,
+      "occurrences": 20562,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 36,
+      "agreesWithCases": true
+    },
+    {
+      "id": "timer-or-confirm",
+      "file": "graph/timer-or-confirm.graph.json",
+      "bytes": 384634,
+      "sha256": "3d68c171d7f47ada9d98f43261fc59de27f82edfc8276e04998ac5528a20e345",
+      "graphConfigSha256": "4264fa3cf35e1b34fa5df5a6d412cf7d0b5c60428e8f1d5074d36e6ba32731fe",
+      "generated": 17948,
+      "states": 3898,
+      "edges": 17947,
+      "occurrences": 17947,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 35,
+      "agreesWithCases": true
+    },
+    {
+      "id": "native-gate",
+      "file": null,
+      "bytes": 978847,
+      "sha256": "c77aa9f1efcf07658e3572a1523cbe6e0850ab28ee7c72ed723bc3412653fd9b",
+      "graphConfigSha256": "bf31ab1d7e254ca1c99b60744d9be68f8ea927338d724d1abc12ce50e54c4fa3",
+      "generated": 46327,
+      "states": 9405,
+      "edges": 46083,
+      "occurrences": 46326,
+      "repeatedEdges": 243,
+      "repeatedSha256": "fbbdb743c3ae8139b45b1d72926759170c9197f8c568ad0b43ca315a67f27c40",
+      "depth": 36,
+      "agreesWithCases": true
+    },
+    {
+      "id": "ack-wait",
+      "file": "graph/ack-wait.graph.json",
+      "bytes": 448122,
+      "sha256": "13cb189c0438e0661e8f5388f8ae8fe3208c9219ae3267c8834aed65273125eb",
+      "graphConfigSha256": "654f2cc695ad83ed87a2cd89f9d5293f764a5aed7d5674469c871cf7c0c6d748",
+      "generated": 20855,
+      "states": 4468,
+      "edges": 20854,
+      "occurrences": 20854,
+      "repeatedEdges": 0,
+      "repeatedSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "depth": 36,
+      "agreesWithCases": true
+    }
+  ],
+  "note": "A reproduced counterexample is a successful regression check, never a safe-design verdict. Design intent only."
+}

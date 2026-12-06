@@ -1,7 +1,8 @@
 /**
  * door_detailer.qualification: a checked door's modelled opening fails a qualification check (src/qualification.ts),
- * which no setting can fix. DLY-1 only: a delayed-egress door gives no immediate free exit from inside, and its
- * controller's power-return behaviour isn't established. The finding says so in those words, "qualification finding,
+ * which no setting can fix. DLY-1: a delayed-egress door gives no immediate free exit from inside, and its
+ * controller's power-return behaviour isn't established. LE-1: a security-supply loss in the middle of a door cycle
+ * relocks the strike under a moving operator (the design exempts that fault from NoMotorAgainstLockedStrike). The finding says so in those words, "qualification finding,
  * not a setting fault", so it is never read as a wiring error, and it names the property and the shortest behaviour
  * that breaks it. A warning: the category may still be the right one, subject to whoever approves delayed egress.
  * Design intent only, never an approval.

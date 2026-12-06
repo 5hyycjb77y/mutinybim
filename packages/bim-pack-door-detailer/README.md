@@ -8,22 +8,25 @@ Every example and test uses made-up openings. The output is design intent only, 
 
 - It needs the Openings add-on (`requires: openings ^0.2.0`). It reads the Openings door field
   `openings.hardware_set` and the hardware-set record, and never edits either.
-- It is built only through the add-on contract: one catalog record type and four lint rules.
+- It is built only through the add-on contract: one catalog record type and five lint rules.
 
 ## Licence and provenance
 
 Apache-2.0 (see LICENSE).
 
-- The TLA+ modules in `formal/parts/`, the original configs of STR-1, MOR-1, STA-1, CLS-1, MAG-1 and DLY-1 (every cfg except
-  `unequal-timers.cfg`) and the expected verdicts in their `cases.json` files are ported from the author's private door
+- The TLA+ modules in `formal/parts/`, the original configs of STR-1, MOR-1, STA-1, CLS-1, MAG-1, DLY-1, ELR-2, ELR-1 and
+  LE-1 (every cfg except `unequal-timers.cfg` and LE-1's four wait-mode cfgs) and the expected verdicts in their
+  `cases.json` files are ported from the author's private door
   detailer, an earlier project. Its owner owns that code and its TLA+ parts, and on 3 Dec 2026 stated that they license
   them under Apache-2.0. Every commit that adds them carries a Developer Certificate of Origin (DCO) `Signed-off-by`
   line.
 - Porting replaced maker names, model numbers, document ids and bench references with generic role words. The behaviour,
-  every non-comment TLA+ line and every config value are unchanged. Nothing else came from that project: no
+  every non-comment TLA+ line and every config value are unchanged, except four identifiers renamed to role words in
+  step 5 (an exit device's instance name and three sequencer contact names; `formal/README.md` lists them). Nothing else came from that project: no
   bibliography, receipt, bill of materials, generated sequence or graph. `formal/README.md` has the detail.
-- Everything else was written or produced in this package: the `unequal-timers.cfg` files, the witness lengths, graph
-  sizes, unequal-timer rows and DLY-1's liveness records added to the `cases.json` files, the TypeScript explorer and ports, the rules, the check
+- Everything else was written or produced in this package: the `unequal-timers.cfg` files, LE-1's four wait-mode cfgs
+  (`edge-wait`, `timer-or-confirm`, `native-gate`, `ack-wait`), the witness lengths, graph sizes, unequal-timer rows,
+  categories and DLY-1's liveness records added to the `cases.json` files, the TypeScript explorer and ports, the rules, the check
   script, the tests, and TLC's receipts, graphs and logs from this package's own runs.
 
 ## Step 1: STR-1
@@ -195,6 +198,81 @@ TLC's receipt for DLY-1 comes from the step 4 run (TLC 2.19, Colab CPU, 6 Dec 20
 graphs (21 to 132 KB, committed as files) are byte-identical to the explorer's, and TLC checked `EventuallyReleased`
 over all 276 (design) and 292 (no-nuisance) states.
 
+## Step 5: ELR-2, ELR-1 and LE-1
+
+Three openings from three new parts: an exit device with electric latch retraction (`ExitDeviceELR`), a door-operator
+sequencer (`Sequencer`) and a low-energy swing operator (`LowEnergyOperator`).
+
+- ELR-2: a manual opening. Panic or fire exit hardware with electric latch retraction (fail-secure: the latch relatches
+  with power off), powered through a power transfer. A card retracts the latch for the grant time, an electrical
+  dogging schedule holds it retracted, and the push bar always opens the door from inside. The device's own switch only
+  signals (`exitSwitchInput: other_input`).
+- ELR-1: a low-energy operator on the same exit device, with the lock and the operator on separate supplies. The inside
+  plate reaches the controller's exit-request input and the sequencer; the outside plate reaches the sequencer through
+  the controller's entry permit. The device's latch monitor feeds the sequencer's wait and, in series, the operator's
+  ACTUATE line, so the motor starts only once the latch is retracted.
+- LE-1: a low-energy operator and a fail-secure strike, each side on its own supply, with the plates wired as ELR-1's.
+  The strike's release feeds the sequencer's wait and, in series, ACTUATE. Its competing wait designs (the release
+  level, the sequencer's own gate, timer or release, an edge, an acknowledged release) are constants, and the detailing
+  picks one.
+
+| Constant | Comes from |
+| --- | --- |
+| (the lock, ELR-2 and ELR-1) | Openings set `electrifiedLock: fail_secure`, `latching` panic or fire exit hardware, a free egress side, no separate one-operation lock (anything else: model_not_checked) |
+| (the lock, LE-1) | Openings set `electrifiedLock: fail_secure`, a latch, a free egress side, no other lock (anything else: model_not_checked) |
+| (the operator) | Openings set `closingDevice: operator` for ELR-1 and LE-1; ELR-2 refuses one |
+| `StrikeTime`, `EntryWindow`, `ExitUnlock` | the three timers (1 to 20 ticks; absent: ELR-2 8, 4, 8; ELR-1 14, 6, 14; LE-1 30, 20, 8, design.cfg's) |
+| `RetractionTicks` (ELR-2, ELR-1) | new detailing `retractionTicks` (1 to 4 ticks; absent: 2) |
+| `FireBypass` (ELR-2, ELR-1) | detailing `fireRelayCuts` (`controller_input` is the fault; `main_supply_only`: model_not_checked) |
+| `MechanicalDogAllowed` (ELR-2) | new detailing `mechanicalDogging` (`key_dogging` is the fault; absent: `none`) |
+| `WrongRexInput` (ELR-2) | detailing `outsidePlate` (`exit_request_input`; `entry_permit`: model_not_checked) |
+| `ExtraDeadbolt` (ELR-2, ELR-1) | Openings set `mechanicalLock` (`several_operations` or `key_tool_or_knowledge`) |
+| `NativeGate`, `TimerOrConfirm` (ELR-1, LE-1), `EdgeWait`, `AckWait` (LE-1) | new detailing `sequencerWait` (`own_gate`, `timer_or_release`, `edge`, `acknowledged`; absent: `release_signal`; ELR-1 refuses `edge` and `acknowledged`) |
+| `BypassGate` (ELR-1), `ActuateGated` (LE-1) | new detailing `actuateGate` (`bypassed` is the fault; absent: `release_in_series`) |
+| `EarlyMonitor` (ELR-1) | new detailing `retractionMonitor` (`early_signal` is the fault; absent: `full_retraction`) |
+| `FireOnCX` (LE-1) | new detailing `fireInputTo` (`sequencer`; absent: `operator`) |
+| `MiswireOutsideToExit` (LE-1) | detailing `outsidePlate` (`exit_request_input`; `entry_permit` is the design; `none`: model_not_checked) |
+| `OpDelay`, `WaitLimit`, `CXHold`, `FullOpen`, `HoldOpen`, `LatchClear`, `ServiceBound` | fixed at design.cfg's: the sequencer's and the operator's own settings, and the service requirement |
+| `InitialEPTBroken`, `AllowEPTFault`, `AllowMidCyclePowerLoss`, `DropExitRequests` | always FALSE in the rules (see below) |
+
+Each opening reads only its own fields, and the earlier openings refuse the new ones (STR-1, for example: `STR-1 has no
+sequencer for an entry-permit plate`).
+
+Rules for these openings:
+
+- New `door_detailer.operator_against_latch` (error), ELR-1 and LE-1: the operator starts, or drives the leaf, while
+  the latch is still held (`NoMotorStartWhileLocked`, `NoMotorAgainstHeldLatch`, `NoMotorAgainstLockedStrike`). It is
+  its own claim because a motor against a held latch is a different hazard from a lost exit. For example `D-1: ELR-1
+  model fails NoMotorAgainstHeldLatch (operator opens against a held latch) in 3 steps: card, outside plate, 0.5 s;
+  set HW-1.`
+- `door_detailer.egress_model` (error) reports the rest, for example `D-1: LE-1 model fails NoPoweredOpenDuringFire
+  (operator opens during a fire alarm) in 2 steps: card, fire alarm; set HW-1.`
+- `door_detailer.qualification` (warning), LE-1: a lock-supply loss in the middle of a door cycle relocks the strike
+  under the moving operator (`NoMotorAgainstHeldLatchAcrossPowerStates`, the earlier project's mid-cycle-power-loss
+  qualification). The design exempts that fault from `NoMotorAgainstLockedStrike`, so every checked LE-1 door carries
+  the warning whatever its settings.
+
+The rules explore with the power transfer intact, ELR-1's lock supply lost at rest only, and LE-1's controller keeping
+every exit request. An open transfer conductor, a supply dropping mid-cycle and a controller that loses requests are
+hardware failures, not settings; their cases are TLC-checked in `formal/openings/`.
+
+Two things the mapping shows:
+
+- LE-1's strike must outlast the operator's cycle. With the design's other settings, a card hold of 23 ticks or more
+  passes and 22 or fewer fails `NoMotorAgainstLockedStrike`. The record takes 1 to 20 ticks, so only the absent default
+  (design.cfg's 30) passes.
+- ELR-1's early latch monitor shows only when the stroke outlasts the sequencer's delay. At the default 2-tick stroke
+  the latch is fully retracted by the time the motor starts, so it passes; at 3 or 4 ticks it fails, and TLC's
+  `early-monitor` case uses 4.
+
+ELR-2 is small (158 states as designed, at most 22,696 at its largest settings); LE-1 has 4,299 (at most 41,306) and
+ELR-1 4,652 (at most 49,655, about 1 s on a laptop).
+
+**The TLC graph gate for ELR-2, ELR-1 and LE-1 is closed** by the step 5 run (TLC 2.19, the pinned v1.7.4 jar, Colab
+CPU, 6 Dec 2026): 30 configurations, each graph byte-identical to the explorer's; 22 are committed as files and 8 over
+512 KiB are pinned by hash. LE-1 has 13 cases: the earlier project's nine, plus one per competing wait mode, so every wait-mode branch of
+the port is under the gate.
+
 ## Why the lint result can be trusted, and how far
 
 1. The TLA+ model in `formal/` is the authority. TLC checks it (see `formal/README.md`).
@@ -204,7 +282,8 @@ over all 276 (design) and 292 (no-nuisance) states.
    on a Colab CPU runtime, 4 Dec 2026. A graph over 512 KiB is pinned in the receipt by the SHA-256 of TLC's canonical
    JSON and its repeated-edge list instead of being committed (MAG-1's are 1.3 to 6.4 MB). MAG-1's 6 come from the
    step 3 run: the same jar on a Colab CPU runtime, 6 Dec 2026, every graph pinned by hash. DLY-1's 8 wait on the
-   step 4 run.
+   step 4 run. ELR-2's 7, ELR-1's 10 and LE-1's 13 come from the step 5 run: the same jar on a Colab CPU runtime,
+   6 Dec 2026, 8 of them pinned by hash.
 3. `src/models/` holds a literal port of each model, and `src/explore.ts` explores it breadth-first.
 4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for every configuration of
    every opening. It also requires each fault to reproduce TLC's exact property and counterexample, state for state.

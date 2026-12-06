@@ -7,16 +7,33 @@
  * 35,184 states as designed (about 0.3 s on a laptop) and at most 79,104 at the largest timers the mapping passes, so
  * its first verdict for a set of constants can take longer than one edit's lint budget; the kernel then skips that
  * lint block (never the save), and the cached verdict answers the next call. DLY-1 is small (276 states as designed,
- * 508 at its largest settings).
+ * 508 at its largest settings). The step 5 openings sit between: ELR-2 158 states as designed (at most 22,696), LE-1
+ * 4,299 (at most 41,306) and ELR-1 4,652 (at most 49,655, about 1 s).
  *
- * The rules always explore with the power transfer intact (AllowEPTBreak FALSE). What an open transfer conductor does
- * is fixed by the hardware, not by a setting: MOR-1 loses electrical entry and STA-1's stair side unlocks, while
- * egress survives. Those are cases TLC checked in formal/openings/ (ept-open on both, and MOR-1's
- * egress-with-ept-fault), with their graphs committed; they are not per-door findings.
+ * The rules always explore with the power transfer intact (AllowEPTBreak FALSE; on ELR-1 and ELR-2 InitialEPTBroken and
+ * AllowEPTFault FALSE). What an open transfer conductor does is fixed by the hardware, not by a setting: MOR-1 loses
+ * electrical entry and STA-1's stair side unlocks, while egress survives. Those are cases TLC checked in
+ * formal/openings/ (ept-open on both, and MOR-1's egress-with-ept-fault; ELR-1's and ELR-2's EPT cases), not per-door
+ * findings. In the same way ELR-1 is explored with its lock supply lost at rest only (AllowMidCyclePowerLoss FALSE) and
+ * LE-1 with a controller that keeps every exit request (DropExitRequests FALSE): a supply that drops mid-cycle and a
+ * controller that loses requests are hardware failures with their own committed cases, not settings. LE-1's mid-cycle
+ * supply loss is reported anyway, as its qualification check (src/qualification.ts).
  */
 import { catalogEntryOf, elementTypeValue, type BimElement } from "@permitzip/bim-kernel";
 import { doorOf, doorOperation, HARDWARE_SET_TYPE, OPERATION_KEY, quoted, resolveSet, type HardwareSetEntry } from "bim-pack-openings";
-import { DEFAULT_TIMERS, DETAILING_DEFAULTS, DETAILING_SCHEMA, DLY1_DEFAULT_TIMERS, MAG1_DEFAULT_TIMERS, TIMER_FIELDS, type DetailingEntry } from "./detailing";
+import {
+  DEFAULT_RETRACTION_TICKS,
+  DEFAULT_TIMERS,
+  DETAILING_DEFAULTS,
+  DETAILING_SCHEMA,
+  DLY1_DEFAULT_TIMERS,
+  ELR1_DEFAULT_TIMERS,
+  ELR2_DEFAULT_TIMERS,
+  LE1_DEFAULT_TIMERS,
+  MAG1_DEFAULT_TIMERS,
+  TIMER_FIELDS,
+  type DetailingEntry,
+} from "./detailing";
 import { explore, StateBudgetExceeded, type State, type Violation } from "./explore";
 import { DETAILING_TYPE, type OpeningId } from "./ids";
 import { OPENING_MODELS, type ModelConstants } from "./models";
@@ -52,12 +69,15 @@ const OPENING_FIELDS: Readonly<Record<OpeningId, readonly OptionalField[]>> = {
   "CLS-1": ["powerTransfer", "cardDuringLockdown", "lockdownAfterRestart", ...PANEL_TIMER_FIELDS],
   "MAG-1": ["fireRelayCuts", "pushButtonCuts", "sensorRelayMode", "strikeTimeTicks", "sensorHoldTicks", "pushButtonHoldTicks"],
   "DLY-1": ["fireRelayCuts", "initiatingContact", "nuisanceDelayTicks", "egressDelayTicks"],
+  "ELR-2": ["powerTransfer", "fireRelayCuts", "mechanicalDogging", "retractionTicks", ...PANEL_TIMER_FIELDS],
+  "LE-1": ["sequencerWait", "actuateGate", "fireInputTo", ...PANEL_TIMER_FIELDS],
+  "ELR-1": ["powerTransfer", "fireRelayCuts", "sequencerWait", "actuateGate", "retractionMonitor", "retractionTicks", ...PANEL_TIMER_FIELDS],
 };
 
-const timersOf = (d: DetailingEntry) => ({
-  StrikeTime: d.strikeTimeTicks ?? DEFAULT_TIMERS.strikeTimeTicks,
-  EntryWindow: d.entryWindowTicks ?? DEFAULT_TIMERS.entryWindowTicks,
-  ExitUnlock: d.exitUnlockTicks ?? DEFAULT_TIMERS.exitUnlockTicks,
+const timersOf = (d: DetailingEntry, defaults: { readonly strikeTimeTicks: number; readonly entryWindowTicks: number; readonly exitUnlockTicks: number } = DEFAULT_TIMERS) => ({
+  StrikeTime: d.strikeTimeTicks ?? defaults.strikeTimeTicks,
+  EntryWindow: d.entryWindowTicks ?? defaults.entryWindowTicks,
+  ExitUnlock: d.exitUnlockTicks ?? defaults.exitUnlockTicks,
 });
 
 /** STR-1's constants for a hardware set and its detailing, or why the set can't be read as STR-1. */
@@ -66,6 +86,7 @@ export function str1ConstantsFor(set: HardwareSetEntry, detailing: DetailingEntr
   if (set.latching === "none") return "the set has no latch for the strike to hold";
   if (set.closingDevice === "operator") return "a powered operator isn't part of STR-1";
   if (set.mechanicalLock === "several_operations" || set.mechanicalLock === "key_tool_or_knowledge") return "STR-1 assumes a free inside lever; the set's lock isn't";
+  if (detailing.outsidePlate === "entry_permit") return "STR-1 has no sequencer for an entry-permit plate";
   return {
     ...timersOf(detailing),
     StrikeFailSecure: set.electrifiedLock === "fail_secure",
@@ -76,7 +97,7 @@ export function str1ConstantsFor(set: HardwareSetEntry, detailing: DetailingEntr
 }
 
 /** A mortise opening's constants (MOR-1, STA-1, CLS-1), or why the set and detailing can't be read as it. */
-function mortiseConstantsFor(id: Exclude<OpeningId, "STR-1" | "MAG-1" | "DLY-1">, set: HardwareSetEntry, d: DetailingEntry): ModelConstants | string {
+function mortiseConstantsFor(id: Exclude<OpeningId, "STR-1" | "MAG-1" | "DLY-1" | "ELR-2" | "LE-1" | "ELR-1">, set: HardwareSetEntry, d: DetailingEntry): ModelConstants | string {
   if (set.electrifiedLock === undefined || set.electrifiedLock === "none") return "the set has no electrified lock for the mortise";
   if (set.latching === "none") return "the set has no latch for the mortise to hold";
   if (set.closingDevice === "operator") return `a powered operator isn't part of ${id}`;
@@ -177,6 +198,135 @@ function dly1ConstantsFor(set: HardwareSetEntry, d: DetailingEntry): ModelConsta
   };
 }
 
+/** An ELR exit device (ELR-1, ELR-2): the set's lock is the device's latch retraction, so the set must describe one. */
+function exitDeviceRefusal(id: "ELR-1" | "ELR-2", set: HardwareSetEntry): string | null {
+  if (set.electrifiedLock === undefined || set.electrifiedLock === "none") return "the set has no electrified lock for the exit device's latch retraction";
+  if (set.electrifiedLock !== "fail_secure") return `${id} models electric latch retraction, which relatches with power off (fail-secure); the set's lock is fail-safe`;
+  if (set.latching !== "panic_hardware" && set.latching !== "fire_exit_hardware") return `${id} models an exit device; the set's latching isn't panic or fire exit hardware`;
+  if (set.egressSide === "held_when_locked") return "the push bar always opens the door from inside; the set says its egress side is held";
+  // P13 F1, as for MAG-1: neither ELR opening has a variable for a separate one-operation lock.
+  if (set.mechanicalLock === "one_operation") return `${id} doesn't model the set's separate mechanical lock`;
+  return null;
+}
+
+/** ELR-1's and ELR-2's shared wiring: the power transfer and the fire relay. */
+function exitDeviceWiring(id: "ELR-1" | "ELR-2", d: DetailingEntry): { readonly FireBypass: boolean } | string {
+  if ((d.powerTransfer ?? DETAILING_DEFAULTS.powerTransfer) === "none") return "an exit device in the leaf needs a power transfer, and the detailing has none";
+  const fire = d.fireRelayCuts ?? DETAILING_DEFAULTS.fireRelayCuts;
+  if (fire === "main_supply_only") return `${id} models one supply for the exit device, so its fire relay can't cut the main supply only`;
+  return { FireBypass: fire === "controller_input" };
+}
+
+/** A set lock that keeps the push bar from opening the door: an added independent lock (ExtraDeadbolt). */
+const extraLock = (set: HardwareSetEntry) => set.mechanicalLock === "several_operations" || set.mechanicalLock === "key_tool_or_knowledge";
+
+/**
+ * ELR-2's constants, or why the set and detailing can't be read as it: an exit device with electric latch retraction
+ * through a power transfer, momentary retraction on a card, electrical dogging on a schedule, no operator. The push bar
+ * is the exit; the device's own switch only signals (other_input).
+ */
+function elr2ConstantsFor(set: HardwareSetEntry, d: DetailingEntry): ModelConstants | string {
+  const refused = exitDeviceRefusal("ELR-2", set);
+  if (refused !== null) return refused;
+  if (set.closingDevice === "operator") return "a powered operator isn't part of ELR-2";
+  if (d.exitSwitchInput !== "other_input") return "ELR-2 models the exit device's own switch on a monitoring input (other_input) only";
+  if (d.outsidePlate === "entry_permit") return "ELR-2 has no sequencer for an entry-permit plate";
+  const wiring = exitDeviceWiring("ELR-2", d);
+  if (typeof wiring === "string") return wiring;
+  return {
+    ...timersOf(d, ELR2_DEFAULT_TIMERS),
+    RetractionTicks: d.retractionTicks ?? DEFAULT_RETRACTION_TICKS,
+    ServiceBound: OPENING_MODELS["ELR-2"].design.ServiceBound!,
+    InitialEPTBroken: false,
+    FireBypass: wiring.FireBypass,
+    MechanicalDogAllowed: (d.mechanicalDogging ?? DETAILING_DEFAULTS.mechanicalDogging) === "key_dogging",
+    WrongRexInput: d.outsidePlate === "exit_request_input",
+    ExtraDeadbolt: extraLock(set),
+  };
+}
+
+/** The sequencer's wait as the model's mode constants, or why the opening doesn't model it. */
+function waitModes(id: "ELR-1" | "LE-1", d: DetailingEntry): { NativeGate: boolean; TimerOrConfirm: boolean; EdgeWait: boolean; AckWait: boolean } | string {
+  const wait = d.sequencerWait ?? DETAILING_DEFAULTS.sequencerWait;
+  if (id === "ELR-1" && (wait === "edge" || wait === "acknowledged")) return "ELR-1's sequencer waits for the latch monitor, a timer or its own gate, not an edge or acknowledgement";
+  return { NativeGate: wait === "own_gate", TimerOrConfirm: wait === "timer_or_release", EdgeWait: wait === "edge", AckWait: wait === "acknowledged" };
+}
+
+/**
+ * ELR-1's constants, or why the set and detailing can't be read as it: a low-energy operator on an ELR exit device. The
+ * inside plate reaches the controller's exit-request input and the sequencer; the outside plate reaches the sequencer
+ * through the entry permit; the latch monitor feeds the sequencer's wait and, in series, ACTUATE. The sequencer's and
+ * operator's own settings, and the service bound, are the design's.
+ */
+function elr1ConstantsFor(set: HardwareSetEntry, d: DetailingEntry): ModelConstants | string {
+  const refused = exitDeviceRefusal("ELR-1", set);
+  if (refused !== null) return refused;
+  if (set.closingDevice !== "operator") return "ELR-1 models a low-energy operator on the exit device; the set has no operator";
+  if (d.exitSwitchInput !== "exit_request_input") return "ELR-1 models the inside plate on the controller's exit-request input (and the sequencer) only";
+  if (d.outsidePlate !== "entry_permit") return "ELR-1 models the outside plate through the controller's entry permit to the sequencer only";
+  const wiring = exitDeviceWiring("ELR-1", d);
+  if (typeof wiring === "string") return wiring;
+  const modes = waitModes("ELR-1", d);
+  if (typeof modes === "string") return modes;
+  const design = OPENING_MODELS["ELR-1"].design;
+  return {
+    ...timersOf(d, ELR1_DEFAULT_TIMERS),
+    OpDelay: design.OpDelay!,
+    WaitLimit: design.WaitLimit!,
+    CXHold: design.CXHold!,
+    NativeGate: modes.NativeGate,
+    TimerOrConfirm: modes.TimerOrConfirm,
+    FullOpen: design.FullOpen!,
+    HoldOpen: design.HoldOpen!,
+    LatchClear: design.LatchClear!,
+    RetractionTicks: d.retractionTicks ?? DEFAULT_RETRACTION_TICKS,
+    ServiceBound: design.ServiceBound!,
+    EarlyMonitor: (d.retractionMonitor ?? DETAILING_DEFAULTS.retractionMonitor) === "early_signal",
+    BypassGate: (d.actuateGate ?? DETAILING_DEFAULTS.actuateGate) === "bypassed",
+    InitialEPTBroken: false,
+    AllowEPTFault: false,
+    AllowMidCyclePowerLoss: false,
+    FireBypass: wiring.FireBypass,
+    ExtraDeadbolt: extraLock(set),
+  };
+}
+
+/**
+ * LE-1's constants, or why the set and detailing can't be read as it: a low-energy operator and a fail-secure strike,
+ * each side on its own supply. The inside plate reaches the controller's exit-request input and the sequencer; the
+ * outside plate reaches the sequencer through the entry permit (or, miswired, the exit-request input too). The
+ * sequencer's and operator's own settings are the design's.
+ */
+function le1ConstantsFor(set: HardwareSetEntry, d: DetailingEntry): ModelConstants | string {
+  if (set.electrifiedLock === undefined || set.electrifiedLock === "none") return "the set has no electrified lock for the strike";
+  if (set.electrifiedLock !== "fail_secure") return "LE-1 models a fail-secure strike; the set's lock is fail-safe";
+  if (set.latching === "none") return "the set has no latch for the strike to hold";
+  if (set.egressSide === "held_when_locked") return "LE-1 assumes a free exit by hand (the strike holds the outside only); the set says its egress side is held";
+  if (set.closingDevice !== "operator") return "LE-1 models a low-energy operator; the set has no operator";
+  if (extraLock(set)) return "LE-1 assumes a free exit by hand; the set's lock isn't";
+  // P13 F1, as for MAG-1: LE-1 has no variable for a separate one-operation lock.
+  if (set.mechanicalLock === "one_operation") return "LE-1 doesn't model the set's separate mechanical lock";
+  if (d.exitSwitchInput !== "exit_request_input") return "LE-1 models the inside plate on the controller's exit-request input (and the sequencer) only";
+  if (d.outsidePlate === "none") return "LE-1 models an outside plate, through the entry permit (or miswired to the exit-request input)";
+  const modes = waitModes("LE-1", d);
+  if (typeof modes === "string") return modes;
+  const design = OPENING_MODELS["LE-1"].design;
+  return {
+    ...timersOf(d, LE1_DEFAULT_TIMERS),
+    OpDelay: design.OpDelay!,
+    WaitLimit: design.WaitLimit!,
+    CXHold: design.CXHold!,
+    ...modes,
+    LatchClear: design.LatchClear!,
+    FullOpen: design.FullOpen!,
+    HoldOpen: design.HoldOpen!,
+    ActuateGated: (d.actuateGate ?? DETAILING_DEFAULTS.actuateGate) === "release_in_series",
+    FireOnCX: (d.fireInputTo ?? DETAILING_DEFAULTS.fireInputTo) === "sequencer",
+    MiswireOutsideToExit: d.outsidePlate === "exit_request_input",
+    DropExitRequests: false,
+  };
+}
+
 /** The detailing's opening and its constants for a hardware set, or why the pair can't be read as that opening. */
 export function constantsFor(set: HardwareSetEntry, detailing: DetailingEntry): { readonly opening: OpeningId; readonly constants: ModelConstants } | string {
   const id = detailing.opening;
@@ -185,7 +335,19 @@ export function constantsFor(set: HardwareSetEntry, detailing: DetailingEntry): 
   }
   if (id !== "MAG-1" && detailing.exitSwitchInput === "lock_power") return `${id} models the inside switch on a controller input, not in the lock's power`;
   const c =
-    id === "STR-1" ? str1ConstantsFor(set, detailing) : id === "MAG-1" ? mag1ConstantsFor(set, detailing) : id === "DLY-1" ? dly1ConstantsFor(set, detailing) : mortiseConstantsFor(id, set, detailing);
+    id === "STR-1"
+      ? str1ConstantsFor(set, detailing)
+      : id === "MAG-1"
+        ? mag1ConstantsFor(set, detailing)
+        : id === "DLY-1"
+          ? dly1ConstantsFor(set, detailing)
+          : id === "ELR-2"
+            ? elr2ConstantsFor(set, detailing)
+            : id === "ELR-1"
+              ? elr1ConstantsFor(set, detailing)
+              : id === "LE-1"
+                ? le1ConstantsFor(set, detailing)
+                : mortiseConstantsFor(id, set, detailing);
   return typeof c === "string" ? c : { opening: id, constants: c as unknown as ModelConstants };
 }
 

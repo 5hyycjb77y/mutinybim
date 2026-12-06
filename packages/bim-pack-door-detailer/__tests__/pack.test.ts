@@ -3,7 +3,7 @@ import { PackSet } from "@permitzip/bim-pack";
 import { OPENINGS_PACK, PACK_VERSION as OPENINGS_VERSION } from "bim-pack-openings";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_RULE_IDS, DLY1_DESIGN, DOOR_DETAILER_PACK, DOOR_DETAILER_RULES, explore, MAG1_DESIGN, MODEL_IDS, modelVerdict, OPENING_MODELS, PACK_ID, PACK_VERSION, RULE_IDS } from "../src";
+import { ALL_RULE_IDS, DLY1_DESIGN, DOOR_DETAILER_PACK, DOOR_DETAILER_RULES, ELR1_DESIGN, ELR2_DESIGN, explore, LE1_DESIGN, MAG1_DESIGN, modelVerdict, OPENING_MODELS, PACK_ID, PACK_VERSION, RULE_IDS, type ModelId } from "../src";
 
 describe("the Door detailer pack", () => {
   it("declares that it needs Openings ^0.2.0, and the Openings in this repo satisfies it", () => {
@@ -27,7 +27,7 @@ describe("the Door detailer pack", () => {
     );
   });
 
-  it.each(MODEL_IDS.filter((id) => id !== "MAG-1" && id !== "DLY-1"))("a verdict costs little: %s at its largest timers stays far under the explorer's budget", (id) => {
+  it.each(["STR-1", "MOR-1", "STA-1", "CLS-1"] as const)("a verdict costs little: %s at its largest timers stays far under the explorer's budget", (id) => {
     const { design, timerLimits } = OPENING_MODELS[id];
     expect(timerLimits).toEqual({ StrikeTime: 20, EntryWindow: 20, ExitUnlock: 20 });
     const big = modelVerdict(id, { ...design, ...timerLimits });
@@ -66,5 +66,26 @@ describe("the Door detailer pack", () => {
     expect([x.complete, x.distinct, x.violations]).toEqual([true, 276, []]);
     expect(fastest(() => explore(m.spec(m.design), { maxStates: m.maxStates }))).toBeLessThan(50);
     expect(modelVerdict("DLY-1", { ...m.design, ...m.timerLimits }).distinct).toBe(508);
+  });
+
+  // The step 5 openings at the largest settings the mapping passes, in the switch and wait-mode combination with the
+  // most states (worked out by sweeping every combination the mapping can produce): each under its budget.
+  const BIG: readonly (readonly [ModelId, object, Readonly<Record<string, boolean>>, number, number])[] = [
+    ["ELR-2", ELR2_DESIGN, { MechanicalDogAllowed: true, WrongRexInput: true }, 22_696, 50_000],
+    ["LE-1", LE1_DESIGN, { NativeGate: true, ActuateGated: false, FireOnCX: true, MiswireOutsideToExit: true }, 41_306, 100_000],
+    ["ELR-1", ELR1_DESIGN, { NativeGate: true, BypassGate: true }, 49_655, 100_000],
+  ];
+  it.each(BIG)("%s at its largest timers and its biggest switch setting: the state count is under its budget", (id, design, switches, distinct, budget) => {
+    const m = OPENING_MODELS[id];
+    expect([m.design, m.maxStates]).toEqual([design, budget]);
+    const x = explore(m.spec({ ...m.design, ...m.timerLimits, ...switches }, { invariants: [], properties: [] }), { maxStates: m.maxStates });
+    expect([x.complete, x.distinct]).toEqual([true, distinct]);
+  });
+
+  it.each([["ELR-2", 158], ["LE-1", 4_299], ["ELR-1", 4_652]] as const)("%s as designed: %i states, every design check holding, inside one edit's lint budget", (id, distinct) => {
+    const m = OPENING_MODELS[id];
+    const x = explore(m.spec(m.design), { maxStates: m.maxStates });
+    expect([x.complete, x.distinct, x.violations]).toEqual([true, distinct, []]);
+    expect(fastest(() => explore(m.spec(m.design), { maxStates: m.maxStates }))).toBeLessThan(1_000);
   });
 });

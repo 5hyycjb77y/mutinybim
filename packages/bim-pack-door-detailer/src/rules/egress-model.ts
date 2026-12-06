@@ -1,7 +1,8 @@
 /**
  * The modelled-opening rules. One claim each:
  * - egress_model: a door's hardware set, wired as its detailing says, breaks a property of the modelled opening other
- *   than STA-1's fire re-entry (that is fire_reentry's claim). The finding names the property and the shortest
+ *   than STA-1's fire re-entry (fire_reentry's claim) and a powered operator against a held latch (ELR-1's and LE-1's,
+ *   operator_against_latch's claim). The finding names the property and the shortest
  *   behaviour that breaks it, as the explorer found it from the TypeScript port. For the configs committed in
  *   formal/openings/, a mandatory test holds the port's graph to TLC's, so there the steps are steps TLC reaches; for
  *   other timer settings the port is a literal transcription that TLC hasn't checked.
@@ -17,7 +18,7 @@ import type { RuleDef } from "@permitzip/bim-pack/runtime";
 import { clip, doorName, doorOf, quoted } from "bim-pack-openings";
 import { checkDoor, orphanedDetailingId } from "../check-door";
 import { PACK_ID, RULE_IDS } from "../ids";
-import { at, isFireReentry, modelMessage } from "./finding";
+import { at, isEgressModel, modelMessage } from "./finding";
 
 
 const egressModel: RuleDef = {
@@ -34,7 +35,7 @@ const egressModel: RuleDef = {
     if (!door) return;
     const check = checkDoor(ctx.model.elements, el);
     if (check.s !== "checked") return;
-    const message = modelMessage(ctx, door, check.setId, check.verdict, check.verdict.violations.filter((v) => !isFireReentry(v)));
+    const message = modelMessage(ctx, door, check.setId, check.verdict, check.verdict.violations.filter(isEgressModel));
     if (message === null) return;
     ctx.emit({ rule: RULE_IDS.egressModel, severity: "error", elementIds: [door.id], at: at(ctx, door), message });
   },

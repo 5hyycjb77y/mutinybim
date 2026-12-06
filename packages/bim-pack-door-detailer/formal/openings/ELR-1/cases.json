@@ -1,0 +1,128 @@
+[
+  {
+    "id": "ELR-1/design",
+    "module": "ELR1Opening",
+    "config": "design.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "design",
+    "completeGraph": { "generated": 22827, "states": 4652, "edges": 22826 },
+    "description": "Latch monitor in series on ACTUATE; separate lock and operator supplies lost at rest; every normal sequence and push-bar egress."
+  },
+  {
+    "id": "ELR-1/early-monitor",
+    "module": "ELR1Opening",
+    "config": "early-monitor.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstHeldLatch",
+      "witnessStates": 5
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 30275, "states": 6089, "edges": 30274 },
+    "description": "The latch monitor signals full clearance at coil energization, with a 2 s retraction stroke."
+  },
+  {
+    "id": "ELR-1/timer-before-retraction",
+    "module": "ELR1Opening",
+    "config": "timer-before-retraction.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstHeldLatch",
+      "witnessStates": 4
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 22781, "states": 4593, "edges": 22780 },
+    "description": "A timer fallback and a bypassed release gate start the motor before the latch retracts."
+  },
+  {
+    "id": "ELR-1/ept-open-at-start",
+    "module": "ELR1Opening",
+    "config": "ept-open-at-start.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "RequestServedByBound",
+      "witnessStates": 11
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 33615, "states": 6692, "edges": 33614 },
+    "description": "Power transfer open from the start: no automatic access, and the latch gate prevents a collision."
+  },
+  {
+    "id": "ELR-1/ept-opens-during-motion",
+    "module": "ELR1Opening",
+    "config": "ept-opens-during-motion.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstHeldLatch",
+      "witnessStates": 8
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 44110, "states": 7828, "edges": 44109 },
+    "description": "The power transfer opens mid-cycle while the operator's own supply stays on."
+  },
+  {
+    "id": "ELR-1/lock-power-loss-in-motion",
+    "module": "ELR1Opening",
+    "config": "lock-power-loss-in-motion.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstHeldLatch",
+      "witnessStates": 8
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 27277, "states": 4796, "edges": 27276 },
+    "description": "The lock supply drops before latch clearance with operator power still on."
+  },
+  {
+    "id": "ELR-1/fire-bypassed",
+    "module": "ELR1Opening",
+    "config": "fire-bypassed.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "FireCancelsRetraction",
+      "witnessStates": 3
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 16326, "states": 3353, "edges": 16325 },
+    "description": "The fire input misses both the retraction feed and the operator inhibit."
+  },
+  {
+    "id": "ELR-1/hold-shorter-than-clearance",
+    "module": "ELR1Opening",
+    "config": "hold-shorter-than-clearance.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "NoMotorAgainstHeldLatch",
+      "witnessStates": 8
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 6571, "states": 1300, "edges": 6570 },
+    "description": "Retraction current (1.5 s timers) expires at the operator start or before the leaf clears the latch."
+  },
+  {
+    "id": "ELR-1/extra-deadbolt",
+    "module": "ELR1Opening",
+    "config": "extra-deadbolt.cfg",
+    "expected": {
+      "kind": "invariant",
+      "name": "FreeEgress",
+      "witnessStates": 1
+    },
+    "category": "fault",
+    "completeGraph": { "generated": 8192, "states": 2060, "edges": 8191 },
+    "description": "An added independent lock defeats the push bar's mechanical egress."
+  },
+  {
+    "id": "ELR-1/stroke-restart",
+    "module": "ELR1Opening",
+    "config": "stroke-restart.cfg",
+    "expected": {
+      "kind": "pass"
+    },
+    "category": "design",
+    "completeGraph": { "generated": 22827, "states": 4652, "edges": 22826 },
+    "description": "Every new delivered-power edge starts a fresh retraction stroke at zero, including expiry and regrant, without a tick between."
+  }
+]

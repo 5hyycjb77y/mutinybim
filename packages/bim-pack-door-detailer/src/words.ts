@@ -72,6 +72,39 @@ export const PROPERTY_MEANINGS: Readonly<Record<OpeningId, Readonly<Record<strin
     NuisanceBound: "nuisance delay longer than permitted",
     ManualResetRequired: "relocks after a release without a manual reset",
   },
+  "ELR-2": {
+    TypeOK: COMMON.TypeOK,
+    FreeEgress: "the push bar doesn't open the door from inside",
+    FireRelatches: "latch stays retracted in a fire alarm",
+    NoUnauthorizedRetraction: "latch retracted without a card or the schedule",
+    SecureAtRest: "latch retracted at rest",
+    PowerLossRelatches: "latch stays retracted with power off",
+    RequestServedByBound: "a card doesn't retract the latch in time",
+    NewStrokeStartsAtZero: "a new retraction stroke doesn't start from zero",
+  },
+  "LE-1": {
+    NoMotorAgainstLockedStrike: "operator opens against a locked strike",
+    NoReleaseFromOutsideWithoutCard: "strike released from outside without a card",
+    AllowedReleaseCauseWhileAccessibilityOff: "strike released without a card or exit while the operator is off",
+    NoPoweredOpenDuringFire: "operator opens during a fire alarm",
+    NoCommandedReleaseWithoutSecurityPower: "strike released with its supply off",
+    ManualUseActionEnabledAtRest: "the door can't be opened by hand at rest",
+    NoMotorStartWhileLocked: "operator starts while the strike is locked",
+    AccessibilityLossDoesNotCreateOrExtendRelease: "operator power loss starts or extends a release",
+    // Short: the property's name is long and the qualification message must still reach the steps.
+    NoMotorAgainstHeldLatchAcrossPowerStates: "strike relocks under the operator",
+    AllPowerExit: "with all power off, the door can't be opened by hand",
+  },
+  "ELR-1": {
+    TypeOK: COMMON.TypeOK,
+    FreeEgress: "the push bar doesn't open the door from inside",
+    NoMotorAgainstHeldLatch: "operator opens against a held latch",
+    FireStopsOperator: "operator opens during a fire alarm",
+    FireCancelsRetraction: "latch retraction stays on in a fire alarm",
+    SecureAtRest: "latch retracted at rest",
+    RequestServedByBound: "a plate press doesn't open the door in time",
+    NewStrokeStartsAtZero: "a new retraction stroke doesn't start from zero",
+  },
 };
 
 export function meaningOf(opening: OpeningId, property: string): string {
@@ -112,6 +145,31 @@ export const STEP_WORDS: Readonly<Record<string, string>> = {
   Press: "bar pushed",
   LetGo: "bar let go",
   ManualReset: "manual reset",
+  StartSchedule: "dogging schedule starts",
+  EndSchedule: "dogging schedule ends",
+  Egress: "push bar used",
+  ReleaseBar: "bar let go",
+  OutsideRequest: "outside contact closes",
+  Honour: "controller retracts latch",
+  Drop: "exit request lost",
+  Dog: "dogged by key",
+  Undog: "undogged",
+  OutsidePlate: "outside plate",
+  InsidePlate: "inside plate",
+  SecurityLoss: "lock supply off",
+  SecurityReturn: "lock supply back",
+  AccessLoss: "operator supply off",
+  AccessReturn: "operator supply back",
+  OpenEPT: "transfer conductor opens",
+  RepairEPT: "transfer repaired",
+  SecPowerLoss: "lock supply off",
+  SecPowerReturn: "lock supply back",
+  AccPowerLoss: "operator supply off",
+  AccPowerReturn: "operator supply back",
+  ManualClose: "door let close",
+  AckHonourBeforeRelease: "controller acknowledges the request",
+  AckPanelRelease: "controller releases strike after acknowledging",
+  AckDry3: "acknowledged release reaches the sequencer",
 };
 
 const STEP_OVERRIDES: Readonly<Partial<Record<OpeningId, Readonly<Record<string, string>>>>> = {
@@ -122,6 +180,10 @@ const STEP_OVERRIDES: Readonly<Partial<Record<OpeningId, Readonly<Record<string,
   "MAG-1": { FireOff: "alarm clears" },
   // DLY-1's counterexamples run tick by tick (a 15 s delay is 30 ticks), so a tick is written short.
   "DLY-1": { FireOff: "alarm clears", Tick: "0.5 s" },
+  // ELR-1's honoured exit request retracts the exit device's latch; LE-1's leaf is opened by hand when not powered.
+  // Both run an operator cycle tick by tick, so a tick is written short, as DLY-1's is.
+  "ELR-1": { HonourExit: "controller retracts latch", Tick: "0.5 s" },
+  "LE-1": { ManualOpen: "door opened by hand", Tick: "0.5 s" },
 };
 
 export function stepWords(action: string, opening: OpeningId = "STR-1"): string {
