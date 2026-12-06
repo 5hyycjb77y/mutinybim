@@ -63,7 +63,7 @@ import {
 } from "./output";
 import type { WorkNotes } from "./provenance";
 import { markScriptRefusal } from "./refusal";
-import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceReader, type ModelSlice, type SliceReader } from "./slice";
+import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
 import { bindWorking } from "./working";
 
 /** A calculation a script can run (`ctx.calcs()`). */
@@ -284,6 +284,15 @@ export interface RunScriptInput {
    * Absent: whatever is in force in this process.
    */
   readonly packs?: PackSet;
+  /**
+   * The opt-in add-ons this script machine carries, by id and version: the
+   * runner child passes the list it was built with (on the local tool server,
+   * the host's own opt-in list). Only the words of a refused add-on switch
+   * read it: for one of these, switching it on for the model outside the
+   * script is open, so the words say so. Absent: none known, and the kernel's
+   * words stand.
+   */
+  readonly carriedAddOns?: readonly ScriptAddOn[];
 }
 
 /** Words for the first-party trades a slice's add-ons leave out ("" when it names them all, or names none). */
@@ -297,17 +306,19 @@ function missingTradesWords(slice: ModelSlice): string {
 /**
  * A script can't switch an add-on on. Where no host add-on list is registered
  * (the runner child), the kernel can only say the add-on "isn't installed on
- * this server", which isn't so when the host carries it. These words say what
- * is: whether the model already uses it, and that the switch belongs outside
- * the script. Null for any other refusal, and wherever a host list decided it.
+ * this server". That isn't so when the model already uses that version (the
+ * slice names it) or the script machine carries it (`carried`, the host's
+ * opt-in list), and these words say what is. Null otherwise, so the kernel's
+ * words stand where they are true: for any other refusal, wherever a host list
+ * decided it, and for an add-on nothing says the host has.
  */
-function addOnSwitchWords(slice: ModelSlice, step: Command, error: CommandError): string | null {
+function addOnSwitchWords(slice: ModelSlice, carried: readonly ScriptAddOn[] | undefined, step: Command, error: CommandError): string | null {
   if (step.type !== "set_model_addon" || !step.on || error.code !== "invalid_value" || modelSetupHostPacks() !== null) return null;
   if (!error.message.includes("isn't installed on this server")) return null;
-  const used = slice.addOns?.some((a) => a.id === step.packId && a.version === step.version);
-  return used
-    ? `${step.packId} ${step.version} is already one of this model's add-ons, and a script can't switch add-ons on, so leave this step out`
-    : `a script can't switch an add-on on, and ${step.packId} ${step.version} isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. Switch it on for the model outside the script (Settings › MutinyBIM library › Add-ons), then run the script again`;
+  const names = (list: readonly ScriptAddOn[] | undefined) => list?.some((a) => a.id === step.packId && a.version === step.version) === true;
+  if (names(slice.addOns)) return `${step.packId} ${step.version} is already one of this model's add-ons, and a script can't switch add-ons on, so leave this step out`;
+  if (!names(carried)) return null;
+  return `a script can't switch an add-on on, and ${step.packId} ${step.version} isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. Switch it on for the model outside the script (Settings › MutinyBIM library › Add-ons), then run the script again`;
 }
 
 /**
@@ -750,7 +761,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (!result.ok) {
         const outside = result.error.code === "element_not_found" ? outsideSliceWords(input.slice, working, result.error) : null;
         if (outside) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${outside}`), result.error);
-        const switchWords = addOnSwitchWords(input.slice, step, result.error);
+        const switchWords = addOnSwitchWords(input.slice, input.carriedAddOns, step, result.error);
         if (switchWords) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${switchWords}`), result.error);
         throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`), result.error);
       }
