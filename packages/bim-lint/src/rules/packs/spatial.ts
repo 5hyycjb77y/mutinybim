@@ -1,5 +1,6 @@
-import { DEDICATED_SPACE_RULE, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, lengthText, partBaseMm, partClearances, partSweep, placeClearance, unitSystemOf, type BimElement, type Discipline, type PartInstance, type PlacedClearance, type PartPosition, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { aabbOverlap, measurePair, prismConvex, type Aabb, type Convex } from "../../geometry/convex";
+import { DEDICATED_SPACE_RULE, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, lengthText, partBaseMm, partClearances, partSweep, unitSystemOf, type BimElement, type Discipline, type PartInstance, type PlacedClearance, type PartPosition, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { sweepHasReach, sweptEnclosure } from "../../clearance-reach";
+import { measurePair, prismConvex, type Aabb, type Convex } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
 import { sweepWitnessPieces } from "../../shapes";
 import type { LinkedKind } from "../../types";
@@ -44,11 +45,8 @@ function depthOf(z: PlacedClearance): number {
   return z.face === "front" || z.face === "back" ? z.max[0] - z.min[0] : z.face === "left" || z.face === "right" ? z.max[1] - z.min[1] : z.max[2] - z.min[2];
 }
 
-function intruders(ctx: RuleContext, part: PartInstance, box: Aabb, changedOnly = false): BodyRecord[] {
-  const candidates = changedOnly
-    ? [...ctx.changed].map((id) => ctx.body(id)).filter((b): b is BodyRecord => b !== undefined && aabbOverlap(box, b.box))
-    : ctx.bodiesNear(box);
-  return candidates.filter((b) => {
+function intruders(ctx: RuleContext, part: PartInstance, box: Aabb): BodyRecord[] {
+  return ctx.bodiesNear(box).filter((b) => {
     if (b.elementId === part.id) return false;
     if (b.linked) return ctx.config.include_linked && !(b.linkedKind && NOT_SOLID.has(b.linkedKind));
     if (b.elementId === null) return false;
@@ -59,7 +57,7 @@ function intruders(ctx: RuleContext, part: PartInstance, box: Aabb, changedOnly 
 }
 
 /** Swept boxes select candidates. A tested pair of solids can witness a hit. */
-function checkSweptClearance(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition, position: PartPosition, zone: PlacedClearance | undefined, tol: number, obstacleBoxes?: readonly Aabb[]): void {
+function checkSweptClearance(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition, position: PartPosition, zone: PlacedClearance | undefined, tol: number): void {
   const sweep = position.sweep;
   if (!sweep) return;
   const units = unitSystemOf(ctx.model);
@@ -68,10 +66,9 @@ function checkSweptClearance(ctx: RuleContext, part: PartInstance, def: PartType
   const name = position.name.toLowerCase();
   const base = partBaseMm(ctx.model, part);
   const owner = ctx.name(part.id);
-  const enclosure = zone?.reach ? placeClearance({ ...zone, ...zone.reach }, part, base, base) : zone;
+  const enclosure = sweptEnclosure(zone, part, base);
   const solid = enclosure && zoneSolid(enclosure, 0);
-  const hasReach = !("refusedAt" in result) && (!result.uncertified || result.reach !== undefined);
-  if (obstacleBoxes && hasReach && solid && !obstacleBoxes.some((box) => aabbOverlap(solid.box, box))) return;
+  const hasReach = sweepHasReach(result);
 
   const at = { level: ctx.levelNameOf(part), x_ft: feet(part.position.x), y_ft: feet(part.position.y), z_ft: feet(base) };
   if (!hasReach || !solid) {
@@ -83,7 +80,7 @@ function checkSweptClearance(ctx: RuleContext, part: PartInstance, def: PartType
   }
   if ("refusedAt" in result || !zone || !solid) return;
   const samples: Convex[][] = [];
-  for (const body of intruders(ctx, part, solid.box, obstacleBoxes !== undefined)) {
+  for (const body of intruders(ctx, part, solid.box)) {
     const obstacle = body.elementId ? ctx.model.elements[body.elementId] : undefined;
     // A rectangular straight run is its solid prism. Fallback boxes and hulls cannot witness contact.
     const exact = obstacle?.kind === "run_segment" && obstacle.size.shape === "rect" ? body.pieces() : [];
@@ -111,19 +108,6 @@ function checkSweptClearance(ctx: RuleContext, part: PartInstance, def: PartType
       ...(body.linked ? { linked: [body.linked] } : {}),
       message: clip(message),
     });
-  }
-}
-
-/** Obstacle edits also reach swept parts outside the usual parked-body scope. */
-export function checkObstacleEditSweeps(ctx: RuleContext, part: PartInstance, obstacleBoxes: readonly Aabb[]): void {
-  const type = ctx.model.elements[part.typeId];
-  if (type?.kind !== "part_type") return;
-  const zones = partClearances(ctx.model, part, "swept");
-  const tol = ctx.config.tolerance_in * MM_PER_IN;
-  for (const position of type.definition.positions ?? []) {
-    if (position.role !== "travel" || !position.sweep) continue;
-    const zone = zones.find((z) => z.id === `${position.id}.swept`);
-    checkSweptClearance(ctx, part, type.definition, position, zone, tol, obstacleBoxes);
   }
 }
 

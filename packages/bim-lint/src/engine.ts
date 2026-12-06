@@ -3,7 +3,6 @@ import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/conv
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
 import { activeLintRules } from "./rules";
-import { checkObstacleEditSweeps } from "./rules/packs/spatial";
 import { elementName, elementShape } from "./shapes";
 import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
 
@@ -251,17 +250,19 @@ export class LintEngine {
     }
     if (inScope.size > 0) tick();
 
-    // Travel can cross an edit even when its owner's parked body is outside
-    // the physical scope. Run only its swept checks for changed obstacles.
+    // A clearance zone can reach far past its owner's parked body (a deep service zone, a travel's sweep), so a
+    // changed obstacle outside the scope box can still enter or leave it. Owners whose zones can reach a changed
+    // obstacle's box, before or after the edit, rerun the clearance rule as configured, exactly as a full check runs
+    // it; so do owners whose travel has no proven reach, which the rule warns about on every run.
     const obstacleBoxes = scope.obstacleEditBoxes;
-    if (obstacleBoxes?.length && state.sweptPartIds.size && elementRules.some((r) => r.id === "clearance-intrusion")) {
-      for (const id of state.sweptPartIds) {
+    const clearance = obstacleBoxes?.length ? elementRules.find((r) => r.id === "clearance-intrusion") : undefined;
+    if (clearance && obstacleBoxes) {
+      for (const id of state.clearanceOwnersReaching(obstacleBoxes)) {
         if (inScope.has(id)) continue;
-        tick();
         const part = model.elements[id];
-        if (part?.kind === "part") checkObstacleEditSweeps(ctx, part, obstacleBoxes);
+        if (part?.kind === "part") clearance.run(ctx, part);
+        tick();
       }
-      tick();
     }
 
     // Rules that read other kinds (`reads`): when the edit changed one of those kinds, re-run them on every element they lint, wherever it is.

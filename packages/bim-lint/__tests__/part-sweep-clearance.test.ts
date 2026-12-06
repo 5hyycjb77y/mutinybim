@@ -4,6 +4,7 @@ import { exampleFoldingLeaves, partClearances, partMesh, partSweep, partTypeIssu
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { rect, resolved } from "../../bim-kernel/__tests__/part-mechanism-fixtures";
 import { blockFinding, LintEngine, lintEdit } from "../src";
+import { clearanceRules } from "../src/rules/packs/spatial";
 import { config, FT, Model, rulesFired, SUPPLY } from "./fixtures";
 
 const origin = { x: 0, y: 0, z: 0 };
@@ -364,6 +365,69 @@ const longStatic = (depth = 5000): PartTypeDefinition => ({
   clearances: [{ id: "service", name: "Service access", purpose: "service_access", face: "left", depth }],
 });
 
+// P11 H1: an obstacle added to, moved into or out of, or deleted from a static or authored zone far from its owner.
+describe.each([false, true])("distant static clearances (provider %s)", (provider) => {
+  beforeEach(async () => { if (provider) await meshHost(); });
+
+  it("reports an added obstacle in a distant static zone", () => {
+    const m = placed(longStatic(), 0);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    expect(coldClearances(m.head)).toEqual([]);
+    const edit = editDelta(m, engine, () => distantProbe(m, 4020));
+    const full = coldClearances(m.head);
+    expect(full.map((f) => f.message)).toEqual([expect.stringMatching(/into B's service access/i)]);
+    expect(edit.reason).toBeUndefined();
+    expect(edit.new).toEqual(full.map(blockFinding));
+  });
+
+  it.each(["in", "out", "delete"] as const)("reports the %s delta", (action) => {
+    const m = placed(longStatic(), 0);
+    const [duct] = distantProbe(m, action === "in" ? 9000 : 4020).filter((id) => m.head.elements[id]?.kind === "run_segment");
+    if (!duct) throw Error("expected a duct segment");
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const beforeFull = coldClearances(m.head);
+    expect(beforeFull).toHaveLength(action === "in" ? 0 : 1);
+    const edit = editDelta(m, engine, () => action === "delete"
+      ? m.ok({ type: "delete_elements", ids: [duct], policy: "refuse" })
+      : m.ok({ type: "move_elements", ids: [duct], delta: { x: 0, y: action === "in" ? -4980 : 4980 } }));
+    const afterFull = coldClearances(m.head);
+    expect(afterFull).toHaveLength(action === "in" ? 1 : 0);
+    expect(edit.reason).toBeUndefined();
+    expect(edit.new).toEqual(action === "in" ? afterFull.map(blockFinding) : []);
+    expect(edit.resolved).toEqual(action === "in" ? [] : beforeFull.map((f) => f.id).sort());
+  });
+
+  it("also checks an authored travel envelope without an analytic sweep", () => {
+    const def: PartTypeDefinition = {
+      ...part({ joints: [] }), clearances: [],
+      positions: [
+        { id: "parked", name: "Parked", role: "closed", envelopes: [] },
+        { id: "travel", name: "Authored travel", role: "travel", envelopes: [{ id: "service", name: "Authored envelope", purpose: "keep_out", face: "left", depth: 5000 }] },
+      ],
+    };
+    const m = placed(def, 0);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const edit = editDelta(m, engine, () => distantProbe(m, 4020));
+    const full = coldClearances(m.head);
+    expect(full.map((f) => f.message)).toEqual([expect.stringMatching(/into B's authored envelope/i)]);
+    expect(edit.reason).toBeUndefined();
+    expect(edit.new).toEqual(full.map(blockFinding));
+  });
+
+  it("stays quiet for an obstacle beyond the zone", () => {
+    const m = placed(longStatic(), 0);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    const edit = editDelta(m, engine, () => distantProbe(m, 9000));
+    expect(coldClearances(m.head)).toEqual([]);
+    expect(edit.new).toEqual([]);
+    expect(edit.reason).toBeUndefined();
+  });
+});
+
 // P11 H2a: a type edit grows or shrinks a static zone over a standing obstacle.
 describe.each([false, true])("static zone type edits (provider %s)", (provider) => {
   beforeEach(async () => { if (provider) await meshHost(); });
@@ -412,4 +476,23 @@ describe.each([false, true])("obstacle type edits (provider %s)", (provider) => 
     expect(edit.reason).toBeUndefined();
     expect(edit.new).toEqual(full.map(blockFinding));
   });
+});
+
+// P11 L1: a remote owner's finding carries the same severity override as in full lint.
+it("uses the same severity override for remote swept-owner checks", () => {
+  const original = moving(distantSlide({ param: "q", scale: 4000 }));
+  const def = { ...original, positions: original.positions?.map((p) => p.sweep ? { ...p, sweep: { ...p.sweep, purpose: "combustible" as const } } : p) };
+  const cfg = { ...config(), rule_overrides: { "clearance-intrusion": { severity: "warning" as const } } };
+  const engine = new LintEngine([clearanceRules[0]!]);
+  const m = placed(def, 0);
+  engine.build(m.head);
+  expect(engine.check({ config: cfg })).toEqual([]);
+  const before = m.head;
+  const changedIds = distantProbe(m, 4020);
+  const edit = lintEdit(engine, { before, after: m.head, changedIds, options: { config: cfg }, budgetMs: 10_000 });
+  const full = engine.check({ config: cfg });
+  expect(full).toHaveLength(1);
+  expect(full[0]?.severity).toBe("warning");
+  expect(edit.new).toEqual(full.map(blockFinding));
+  expect(edit.open_errors).toBe(0);
 });
