@@ -334,7 +334,8 @@ dropped, letters in upper case.
 
 Each gate of the workbook's rules is one rule here, at one of three levels:
 - hold (error): a contradiction, a code the library doesn't have, or a record whose status holds it;
-- unknown (info): something the check needs isn't known, so it doesn't decide (a "not checked");
+- unknown (info): something the check needs isn't known, so it doesn't decide (a "not checked"). It stays info, so
+  pass and fail don't change, and it carries the tier of the checks it can't decide (see "Tiers");
 - review (warning): the library can't approve it; a person must, and can accept the finding.
 
 There is no pass. A rated or tested parent (the fire-rated door and frame evidence parents, the stainless acoustic
@@ -396,6 +397,20 @@ lock-function and finish columns, its model register and its product-coverage no
 explain is named as unread, never guessed: across the library that is 06, CON, LDW and NRP. Where two sheets
 disagree (the P suffix: left open by the coverage notes, a conventional cylinder by the F07 storeroom set), both are said. `setsByFunction` groups the
 library's hardware sets by ANSI/BHMA function.
+
+### Tiers (proposed, batch 22)
+
+Every rule also has a tier, kept in one table (`src/tiers.ts`): life safety, code, coordination or cosmetic. The tier
+says what goes wrong in the building if the finding is real and ignored. **The tiers are proposed until the add-on's
+practitioner confirms them;** a correction is an edit to that table.
+- A tier changes no severity, finding id, rule version, pass or fail. The engine and the editor still order and count
+  findings by severity.
+- A "not checked" rule (every info rule, plus `openings.door_rating_unreadable` and `openings.hardware_set_missing`)
+  keeps its severity and carries the worst tier of the checks it stands for. A test keeps the two together.
+- `compareFindings` and `sortFindings` order findings worst tier first, then errors, then "not checked", then
+  warnings, so an undecided life-safety finding comes before every warning.
+- Each rule has a citation slot: code, edition and clause, empty until the practitioner adds them, and a note that
+  names only the kind of clause. The add-on ships no code text.
 
 These checks are a drafting aid. Each needs licensed review before permit, bid or construction use: a design
 professional decides what the project's rules are and saves the table that encodes them.
