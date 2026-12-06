@@ -157,6 +157,19 @@ while True:
         sys.exit(code if code >= 0 else 128 - code)
 ```
 
+### Full discovery and timing
+
+The unfiltered rerun at `3a41635c3d59ae0ea1910536881e87ab2063941b` completed all 1,231 files with both Cloud runner adjustments. The process-cleanup suite and both prior memory failures passed. The only failure was an unchanged electrical photometrics benchmark measuring 313.47 ms against a 300 ms limit. It had passed in the preceding full run. An isolated repeat of the electrical file passed all 18 tests. The unfiltered run reported 1,208 suites passed, 22 skipped, 8,322 tests passed, 65 skipped, one todo and nine matching snapshots.
+
+The final full gate uses four disjoint Jest shards on the same report tree. Each shard must exit successfully. The union of their JSON test-file lists is compared against the complete `jest --listTests --json` discovery of 1,231 files, and duplicate paths are rejected. This keeps every original threshold in force and records a separate exit status for each part of the run.
+
+```sh
+node_modules/.bin/jest --listTests --json --maxWorkers=2 > /tmp/k2-audit/full-test-files.json
+for shard in 1 2 3 4; do
+  python /tmp/k2-audit/reap.py npm test -- --shard="$shard/4" --maxWorkers=2 --workerIdleMemoryLimit=1536MB --json --outputFile="/tmp/k2-audit/pr5/shard-$shard.json" || exit 1
+done
+```
+
 ## Untested surfaces
 
 The Jest gate uses the shared-runner relative setting. The table lists the skipped and todo cases reported across the unfiltered root run. Earlier tips exercised those directories and the focused docs test. The unfiltered root Jest run is the additional PR5 gate. Live deployed mixed-version peers, external PostgreSQL recovery, browser or hosted end-to-end sessions and calibrated absolute and million-element benchmarks require separate environments.
