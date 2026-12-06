@@ -16,7 +16,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bim-kernel";
 import { OPT_IN_ADDONS_ENV } from "@permitzip/bim-kernel/packs";
+import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { parseArgs, startCli, type CliOptions, type Started } from "../src/cli";
+import { declaredReads } from "../src/examples";
 import { startInMemoryModelServer, type LocalModelServer } from "../src/local/model-server";
 import * as transports from "../src/transports";
 
@@ -84,8 +86,8 @@ describe("an opt-in add-on through bim_run_script", () => {
     else process.env[OPT_IN_ADDONS_ENV] = listBefore;
   });
 
-  async function run(modelId: string, source = READ_SCRIPT): Promise<RunBody> {
-    const result = (await client.callTool({ name: "bim_run_script", arguments: { model_id: modelId, script: { reads: { levels: true }, source } } })) as { content: { text: string }[] };
+  async function run(modelId: string, source = READ_SCRIPT, reads: unknown = { levels: true }): Promise<RunBody> {
+    const result = (await client.callTool({ name: "bim_run_script", arguments: { model_id: modelId, script: { reads, source } } })) as { content: { text: string }[] };
     const text = result.content[0]?.text ?? "";
     return text.trimStart().startsWith("{") ? (JSON.parse(text) as RunBody) : { message: text };
   }
@@ -96,6 +98,16 @@ describe("an opt-in add-on through bim_run_script", () => {
       { label: "reads", value: ["optintest.answer", "optintest.showcase_commands"] },
       { label: "answer", value: { name: "Opt-in level", elements: 1 } },
     ]);
+  }, 120_000);
+
+  it("the example the reference serves for the add-on's Showcase read runs on the pinned model", async () => {
+    const topic = (await client.callTool({ name: "bim_script_reference", arguments: { model_id: "pinned", topic: "optintest.showcase_commands" } })) as { content: { text: string }[] };
+    const { example } = JSON.parse(topic.content[0]?.text ?? "{}") as { example?: string };
+    expect(example).toBe(OPT_IN_EXAMPLE_SOURCES.showcase);
+    const body = await run("pinned", example, declaredReads(example ?? ""));
+    expect(body.report).toEqual([{ label: "Proposed Showcase edits", value: { read: "optintest.showcase_commands", commands: ["create_sheet"] } }]);
+    // Without the pin there is no such read, so the example proposes nothing.
+    expect((await run("unpinned", example, declaredReads(example ?? ""))).report ?? []).toEqual([]);
   }, 120_000);
 
   it.each(["unpinned", "other-version"])("the %s model is refused in the existing words", async (modelId) => {
