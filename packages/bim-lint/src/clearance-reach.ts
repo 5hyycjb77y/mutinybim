@@ -1,4 +1,4 @@
-import { partClearances, partSweep, placeClearance, type ModelState, type PartInstance, type PlacedClearance } from "@permitzip/bim-kernel";
+import { localBounds, paramValue, partClearances, partSweep, placeClearance, resolveClearances, resolveDim, resolveGeometry, resolvePositionEnvelopes, type Dim, type ModelState, type PartInstance, type PlacedClearance } from "@permitzip/bim-kernel";
 import type { Aabb } from "./geometry/convex";
 
 /**
@@ -8,7 +8,13 @@ import type { Aabb } from "./geometry/convex";
  * so the zone the rule tests and the box the index files never drift apart.
  */
 
-/** Zone heights follow the owner's level, host and floor, which can change without the part: the index leaves height open. */
+/**
+ * Zone heights follow the owner's level, host and floor, which can change without the part: the index leaves height
+ * open, so a stale height can't hide an owner (P11 C1, C2).
+ */
+// Known cost: owners stacked at one plan spot all rerun for an edit that meets any of their zones (12 storeys: 12
+// owners rerun for one duct edit, in both runs of the block). A real z range would need refiling hosted parts when
+// their host's top changes.
 const OPEN_Z = 1e12;
 
 type SweepRun = ReturnType<typeof partSweep>;
@@ -56,9 +62,10 @@ function union(a: Aabb | null, b: Aabb): Aabb {
 
 /**
  * A side zone without a set offset slides along the face to clear nearby walls
- * (kernel `autoShiftClearanceForWalls`), by less than its own width. Widen its
- * box by that width along the face, so a wall edit that doesn't re-file the
- * part can't move the zone out of its box.
+ * (kernel `autoShiftClearanceForWalls`), by less than its own width. The index
+ * files the zone unshifted, widened by that width along the face: it covers
+ * every shift any wall can cause, so filing reads no wall, and a wall edit
+ * that doesn't refile the part can't move the zone out of its box.
  */
 function wallShiftGrowth(z: PlacedClearance, part: PartInstance): { x: number; y: number } {
   if (part.clearances?.[z.id]?.offset !== undefined) return { x: 0, y: 0 };
@@ -74,10 +81,30 @@ function degenerate(z: PlacedClearance): boolean {
   return Math.hypot(c1.x - c0.x, c1.y - c0.y) <= 0 || Math.hypot(c3.x - c0.x, c3.y - c0.y) <= 0 || z.topMm <= z.bottomMm;
 }
 
+/**
+ * The zones partClearances places, before any wall shift, at height zero (the index leaves height open): the
+ * clearance zones, which a wall can shift, apart from the position envelopes and travel sweeps, which never shift.
+ */
+function unshiftedZones(model: ModelState, part: PartInstance, sweeps: boolean): { readonly clearances: PlacedClearance[]; readonly fixed: PlacedClearance[] } {
+  const type = model.elements[part.typeId];
+  if (type?.kind !== "part_type") return { clearances: [], fixed: [] };
+  const def = type.definition;
+  const box = localBounds(resolveGeometry(def, part.values));
+  const dim = (d: Dim) => resolveDim(def, part.values, d);
+  const place = (z: Parameters<typeof placeClearance>[0]) => placeClearance(z, part, 0, 0);
+  return {
+    clearances: resolveClearances(def.clearances, part.clearances, box, dim).map(place),
+    fixed: [
+      ...resolvePositionEnvelopes(def.positions, part.positionId, box, dim, (name) => paramValue(def, part.values, name)).map(place),
+      ...(sweeps ? partClearances(model, part, "swept") : []),
+    ],
+  };
+}
+
 /** Null when the part has no clearance zone and no travel (most parts): the rule has nothing to test far from its body. */
 export function clearanceReach(elements: ModelState["elements"], part: PartInstance): ClearanceReach | null {
   if (part.planned !== undefined) return null;
-  // Zones and sweeps read only the records; the units only word a sweep's refusal (kernel partSweep).
+  // Zones and sweeps read only the part, its type and its level; the units only word a sweep's refusal (kernel partSweep).
   const model = { elements } as ModelState;
   const type = elements[part.typeId];
   if (type?.kind !== "part_type") return null;
@@ -85,9 +112,9 @@ export function clearanceReach(elements: ModelState["elements"], part: PartInsta
   const positions = def.positions ?? [];
   const travels = positions.filter((p) => p.role === "travel" && p.sweep);
   if (!def.clearances?.length && !part.clearances && travels.length === 0 && !positions.some((p) => p.envelopes?.length)) return null;
-  let zones: PlacedClearance[];
+  let zones: ReturnType<typeof unshiftedZones>;
   try {
-    zones = partClearances(model, part);
+    zones = unshiftedZones(model, part, travels.length > 0);
   } catch {
     // A part whose zones can't be worked out here is rechecked on every obstacle edit, as the rule decides.
     return { box: null, unbounded: true };
@@ -99,14 +126,14 @@ export function clearanceReach(elements: ModelState["elements"], part: PartInsta
     if (!position.sweep) continue;
     const id = `${position.id}.swept`;
     swept.add(id);
-    const enclosure = sweptEnclosure(zones.find((z) => z.id === id), part, 0);
+    const enclosure = sweptEnclosure(zones.fixed.find((z) => z.id === id), part, 0);
     if (!sweepHasReach(partSweep(def, part.values, position.sweep, "fine")) || !enclosure || degenerate(enclosure)) unbounded = true;
     if (enclosure) box = union(box, planBox(enclosure));
   }
-  for (const zone of zones) {
-    if (swept.has(zone.id)) continue;
+  for (const zone of zones.clearances) {
     const grow = wallShiftGrowth(zone, part);
     box = union(box, planBox(zone, grow.x, grow.y));
   }
+  for (const zone of zones.fixed) if (!swept.has(zone.id)) box = union(box, planBox(zone));
   return box || unbounded ? { box, unbounded } : null;
 }
