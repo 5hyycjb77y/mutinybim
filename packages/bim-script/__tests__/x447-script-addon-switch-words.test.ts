@@ -8,17 +8,22 @@
  * say what is so. Where a host registered its list, the kernel's words stand.
  */
 import { DEFAULT_SETTINGS, ORGANIZATION_SETUP_FEATURE, executeCommand, installModelSetupHost, modelSetupHostPacks, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
-import { defineScript, runScript, scriptRefusalOf, sliceModel, type ModelSlice } from "@permitzip/bim-script";
+import { defineScript, runScript, scriptRefusalOf, sliceModel, type ModelSlice, type ScriptAddOn } from "@permitzip/bim-script";
 
 const PIN = { id: "optintest", version: "0.1.0" };
-const switchOn = defineScript({
-  kind: "layout",
-  reads: { levels: true },
-  parameters: {},
-  run(ctx) {
-    ctx.edit({ type: "set_model_addon", packId: PIN.id, version: PIN.version, on: true });
-  },
-});
+const BUILT_IN = { id: "electrical", version: "1.0.0" };
+
+/** A script whose one step switches `addOn` on. */
+function switching(addOn: ScriptAddOn) {
+  return defineScript({
+    kind: "layout",
+    reads: { levels: true },
+    parameters: {},
+    run(ctx) {
+      ctx.edit({ type: "set_model_addon", packId: addOn.id, version: addOn.version, on: true });
+    },
+  });
+}
 
 function oneLevel(): ModelState {
   const empty: ModelState = { modelId: "switch-words", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -27,15 +32,15 @@ function oneLevel(): ModelState {
   return made.model;
 }
 
-/** The slice a host sends; `pinned` adds the add-on to the ones the model uses, as the host's slice does when the model pins it. */
-function slice(pinned: boolean): ModelSlice {
+/** The slice a host sends; `uses` joins the add-ons the model uses, as the host's slice does when the model pins them. */
+function slice(uses: readonly ScriptAddOn[]): ModelSlice {
   const base = sliceModel(oneLevel(), { levels: true }, [], [ORGANIZATION_SETUP_FEATURE]);
-  return pinned ? { ...base, addOns: [...(base.addOns ?? []), PIN] } : base;
+  return uses.length > 0 ? { ...base, addOns: [...(base.addOns ?? []), ...uses] } : base;
 }
 
-async function refusal(pinned: boolean): Promise<{ message: string; code?: string }> {
+async function refusal(pinned: boolean, addOn: ScriptAddOn = PIN): Promise<{ message: string; code?: string }> {
   try {
-    await withUpgradePolicy(() => true, () => runScript(switchOn, { slice: slice(pinned), values: {}, scriptHash: "sha256:switch-words" }));
+    await withUpgradePolicy(() => true, () => runScript(switching(addOn), { slice: slice(pinned ? [addOn] : []), values: {}, scriptHash: "sha256:switch-words" }));
   } catch (err) {
     return { message: (err as Error).message, ...(scriptRefusalOf(err) ? { code: scriptRefusalOf(err)?.kernel_code } : {}) };
   }
@@ -58,6 +63,14 @@ describe("a script that switches an add-on on, with no host add-on list", () => 
     expect(await refusal(true)).toEqual({
       code: "invalid_value",
       message: "Step 1 (set_model_addon) was refused: optintest 0.1.0 is already one of this model's add-ons, and a script can't switch add-ons on, so leave this step out",
+    });
+  });
+
+  // Only the kernel's "isn't installed on this server" gets these words: its other refusals keep their own, even for an add-on the slice names.
+  it("keeps the kernel's words for its other refusals of a switch", async () => {
+    expect(await refusal(true, BUILT_IN)).toEqual({
+      code: "invalid_value",
+      message: "Step 1 (set_model_addon) was refused: Electrical is built in: every model has it, so it can't be switched per model",
     });
   });
 
