@@ -10,9 +10,9 @@
  * cases.json records TLC's verdict for it, and graph.test.ts holds that record to the graph TLC checked it on.
  *
  * Every opening's TLC receipt is required (STR-1's from the P8 round; MOR-1's, STA-1's and CLS-1's from the step 2 run:
- * TLC 2.19, Colab CPU, 4 Dec 2026; MAG-1's from the step 3 run, 6 Dec 2026), and its counterexamples and counts must be
- * the explorer's, state for state. An opening still waiting on its run (graph/PENDING-TLC.md: DLY-1, and the step 5
- * openings ELR-2, LE-1 and ELR-1) lists its receipt checks as todos.
+ * TLC 2.19, Colab CPU, 4 Dec 2026; MAG-1's from the step 3 run, 6 Dec 2026; ELR-2's, ELR-1's and LE-1's from the
+ * step 5 run, 6 Dec 2026), and its counterexamples and counts must be the explorer's, state for state. An opening still
+ * waiting on its run (graph/PENDING-TLC.md: DLY-1 on this branch) lists its receipt checks as todos.
  */
 import { existsSync } from "node:fs";
 import { explore, MODEL_IDS, OPENING_MODELS, type ModelId } from "../src";

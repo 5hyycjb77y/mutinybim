@@ -267,8 +267,9 @@ Two things the mapping shows:
 ELR-2 is small (158 states as designed, at most 22,696 at its largest settings); LE-1 has 4,299 (at most 41,306) and
 ELR-1 4,652 (at most 49,655, about 1 s on a laptop).
 
-**The TLC graph gate for ELR-2, ELR-1 and LE-1 is pending** until their receipts are committed (`graph/PENDING-TLC.md`
-in each). LE-1 has 13 cases: the earlier project's nine, plus one per competing wait mode, so every wait-mode branch of
+**The TLC graph gate for ELR-2, ELR-1 and LE-1 is closed** by the step 5 run (TLC 2.19, the pinned v1.7.4 jar, Colab
+CPU, 6 Dec 2026): 30 configurations, each graph byte-identical to the explorer's; 22 are committed as files and 8 over
+512 KiB are pinned by hash. LE-1 has 13 cases: the earlier project's nine, plus one per competing wait mode, so every wait-mode branch of
 the port is under the gate.
 
 ## Why the lint result can be trusted, and how far
@@ -280,7 +281,8 @@ the port is under the gate.
    on a Colab CPU runtime, 4 Dec 2026. A graph over 512 KiB is pinned in the receipt by the SHA-256 of TLC's canonical
    JSON and its repeated-edge list instead of being committed (MAG-1's are 1.3 to 6.4 MB). MAG-1's 6 come from the
    step 3 run: the same jar on a Colab CPU runtime, 6 Dec 2026, every graph pinned by hash. DLY-1's 8 wait on the
-   step 4 run, and ELR-2's 7, ELR-1's 10 and LE-1's 13 on the step 5 run.
+   step 4 run. ELR-2's 7, ELR-1's 10 and LE-1's 13 come from the step 5 run: the same jar on a Colab CPU runtime,
+   6 Dec 2026, 8 of them pinned by hash.
 3. `src/models/` holds a literal port of each model, and `src/explore.ts` explores it breadth-first.
 4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for every configuration of
    every opening. It also requires each fault to reproduce TLC's exact property and counterexample, state for state.
