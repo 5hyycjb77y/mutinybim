@@ -50,7 +50,10 @@ Rules:
   strike; set HW-1.`
 - `door_detailer.model_not_checked` (warning): the set has a detailing, but STR-1 can't be applied, so nothing was
   checked. The reasons are: no electrified lock, no latch, a powered operator, a lock that needs more than the lever,
-  a pair, an operation STR-1 doesn't model, or an unreadable detailing.
+  a pair, an operation STR-1 doesn't model, an unreadable stored operation, an unreadable detailing, or a detailing
+  saved under another spelling of the set's id (`hw-1` for `HW-1`: reported with both ids, never attached). It also
+  flags a detailing record whose id names no saved set: renaming a set moves its doors but not its detailing, so the
+  finding sits on the orphaned record until it is saved under the set's new id.
 
 `checkDoor` returns the full verdict, including every broken property and its states step by step, for a later viewer
 that replays the counterexample on the leaf.
@@ -108,7 +111,7 @@ and loss of both supplies releases the lock. A card releases it through the cont
 
 | MAG-1 constant | Comes from |
 | --- | --- |
-| (the lock itself) | Openings set `electrifiedLock: fail_safe` and `egressSide: held_when_locked` (anything else: model_not_checked) |
+| (the lock itself) | Openings set `electrifiedLock: fail_safe` and `egressSide: held_when_locked`, and no separate mechanical lock (anything else: model_not_checked) |
 | `RexWrongInput` | detailing `exitSwitchInput` (`lock_power` is the design; `other_input`, an indication input, is the fault) |
 | `ButtonBypassed` | detailing `pushButtonCuts` (`controller_input`; absent: `lock_power`) |
 | `FireWrongSide` | detailing `fireRelayCuts` (`main_supply_only`: cut before the standby join; absent: `lock_power`) |
@@ -127,12 +130,16 @@ is refused by the other openings, and `fireRelayCuts: main_supply_only` by STA-1
 lock stays powered in a fire alarm) in 1 step: fire alarm; set HW-1.`
 
 **Openings' `openings.egress_held_fail_safe` warning.** Openings warns on an exit door whose fail-safe lock holds the
-egress side, "until release paths are modelled". MAG-1 models them. As designed, it clears the warning's premise: in
-every one of the 35,184 reachable states a closed door either has its lock released or is one detection away from it,
-and the button frees the door from inside in every state. With the exit button wired only to a controller input, it
-confirms the warning as an error (`FreeEgress` fails in the starting state). With the sensor on an indication input, a
-detection no longer frees the door, but the button still does. Openings' rule is unchanged: the warning still shows on
-the door, and the detailer's silence or error beside it is the answer. Design intent only, not an approval.
+egress side, "until release paths are modelled". MAG-1 models them, and the warning stays. With the design constants,
+MAG-1 verifies the stated electrical release paths under ideal contact, supply, sensor-event and leaf-motion
+assumptions. Every modelled closed state admits the composite button-release and opening action; when the sensor is
+powered, an accepted detection cuts coil power; and the modelled fire latch and the specified power-loss events produce
+the stated electrical release. This is conditional design evidence beside the Openings warning. It does not establish
+detection reliability, one-operation physical egress, release latency, or that the button's hold survives total power
+loss (a legal trace with no Tick relocks the coil when power returns). With the exit button wired only to a controller
+input, it confirms the warning as an error (`FreeEgress` fails in the starting state). With the sensor on an indication
+input, a detection no longer frees the door, but the button still does. Openings' rule is unchanged: the warning still
+shows on the door, and the detailer's silence or error beside it is the answer. Design intent only, not an approval.
 
 MAG-1 is the largest opening so far: 35,184 states as designed (about 0.3 s to explore and check on a laptop), and at
 most 79,104 at the largest timers the mapping passes. A verdict is computed once per set of constants and cached, but
@@ -148,7 +155,7 @@ closed and the bar free. Loss of power or a fire alarm releases the lock; power 
 
 | DLY-1 constant | Comes from |
 | --- | --- |
-| (the lock itself) | Openings set `electrifiedLock: fail_safe` and `egressSide: held_when_locked` (anything else: model_not_checked) |
+| (the lock itself) | Openings set `electrifiedLock: fail_safe` and `egressSide: held_when_locked`, and no separate mechanical lock (anything else: model_not_checked) |
 | (the bar's initiating contact) | detailing `exitSwitchInput: other_input`, the delayed-egress controller's input (anything else: model_not_checked) |
 | `CancelAfterCommit` | new detailing `initiatingContact` (`initiate_and_reset`, also on the reset or control input, is the fault; absent: `initiate_only`) |
 | `FireBypassed` | detailing `fireRelayCuts` (`controller_input` leaves lock power on: the fault; absent: `lock_power`; `main_supply_only`: model_not_checked) |

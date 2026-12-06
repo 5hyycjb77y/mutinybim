@@ -3,7 +3,7 @@ import { PackSet } from "@permitzip/bim-pack";
 import { OPENINGS_PACK, PACK_VERSION as OPENINGS_VERSION } from "bim-pack-openings";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_RULE_IDS, DLY1_DESIGN, DOOR_DETAILER_PACK, DOOR_DETAILER_RULES, explore, MAG1_DESIGN, MODEL_IDS, modelVerdict, OPENING_MODELS, PACK_ID, PACK_VERSION } from "../src";
+import { ALL_RULE_IDS, DLY1_DESIGN, DOOR_DETAILER_PACK, DOOR_DETAILER_RULES, explore, MAG1_DESIGN, MODEL_IDS, modelVerdict, OPENING_MODELS, PACK_ID, PACK_VERSION, RULE_IDS } from "../src";
 
 describe("the Door detailer pack", () => {
   it("declares that it needs Openings ^0.2.0, and the Openings in this repo satisfies it", () => {
@@ -21,8 +21,9 @@ describe("the Door detailer pack", () => {
   });
 
   it("every rule is the pack's, element-scoped on openings, and reads the catalog", () => {
+    // model_not_checked also lints the detailing records themselves, for a detailing that names no saved set (P13 F2).
     expect(DOOR_DETAILER_RULES.map((r) => [r.id, r.pack, r.scope, r.kinds, r.reads])).toEqual(
-      ALL_RULE_IDS.map((id) => [id, PACK_ID, "element", ["opening"], ["element_type", "service_catalog"]]),
+      ALL_RULE_IDS.map((id) => [id, PACK_ID, "element", id === RULE_IDS.modelNotChecked ? ["opening", "service_catalog"] : ["opening"], ["element_type", "service_catalog"]]),
     );
   });
 

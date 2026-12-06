@@ -14,8 +14,8 @@
  * egress survives. Those are cases TLC checked in formal/openings/ (ept-open on both, and MOR-1's
  * egress-with-ept-fault), with their graphs committed; they are not per-door findings.
  */
-import { catalogEntryOf, type BimElement } from "@permitzip/bim-kernel";
-import { doorOf, doorOperation, resolveSet, type HardwareSetEntry } from "bim-pack-openings";
+import { catalogEntryOf, elementTypeValue, type BimElement } from "@permitzip/bim-kernel";
+import { doorOf, doorOperation, HARDWARE_SET_TYPE, OPERATION_KEY, quoted, resolveSet, type HardwareSetEntry } from "bim-pack-openings";
 import { DEFAULT_TIMERS, DETAILING_DEFAULTS, DETAILING_SCHEMA, DLY1_DEFAULT_TIMERS, MAG1_DEFAULT_TIMERS, TIMER_FIELDS, type DetailingEntry } from "./detailing";
 import { explore, StateBudgetExceeded, type State, type Violation } from "./explore";
 import { DETAILING_TYPE, type OpeningId } from "./ids";
@@ -124,6 +124,8 @@ function mag1ConstantsFor(set: HardwareSetEntry, d: DetailingEntry): ModelConsta
   if (set.egressSide !== "held_when_locked") return "the mag lock holds the leaf on both sides; the set says its egress side is free";
   if (set.closingDevice === "operator") return "a powered operator isn't part of MAG-1";
   if (set.mechanicalLock === "several_operations" || set.mechanicalLock === "key_tool_or_knowledge") return "MAG-1 assumes no other lock holds the egress side; the set's lock does";
+  // P13 F1: MAG-1 has no variable for a second, mechanical lock, so a one-operation lock in the set would be erased.
+  if (set.mechanicalLock === "one_operation") return "MAG-1 doesn't model the set's separate mechanical lock";
   if (d.outsidePlate !== "none") return "MAG-1 has no outside plate";
   if (d.exitSwitchInput === "exit_request_input") return "MAG-1 models the exit sensor in lock power or on an indication input only";
   const fire = d.fireRelayCuts ?? DETAILING_DEFAULTS.fireRelayCuts;
@@ -154,6 +156,8 @@ function dly1ConstantsFor(set: HardwareSetEntry, d: DetailingEntry): ModelConsta
   if (set.egressSide !== "held_when_locked") return "the delayed-egress mag lock holds the leaf on both sides; the set says its egress side is free";
   if (set.closingDevice === "operator") return "a powered operator isn't part of DLY-1";
   if (set.mechanicalLock === "several_operations" || set.mechanicalLock === "key_tool_or_knowledge") return "DLY-1 assumes no other lock holds the egress side; the set's lock does";
+  // P13 F1, as for MAG-1: DLY-1 has no variable for a second, mechanical lock.
+  if (set.mechanicalLock === "one_operation") return "DLY-1 doesn't model the set's separate mechanical lock";
   if (d.outsidePlate !== "none") return "DLY-1 has no outside plate";
   if (d.exitSwitchInput !== "other_input") return "DLY-1 models the bar's initiating contact on the delayed-egress controller's input (other_input) only";
   const fire = d.fireRelayCuts ?? DETAILING_DEFAULTS.fireRelayCuts;
@@ -208,15 +212,38 @@ export function str1Verdict(c: Str1Constants): ModelVerdict {
   return modelVerdict("STR-1", c as unknown as ModelConstants);
 }
 
-/** The detailing saved for a set id, as stored; "unreadable" when a record is there but doesn't parse. */
-export function detailingOf(elements: Elements, setId: string): DetailingEntry | "none" | "unreadable" {
+/** A detailing filed under the set's key but spelled another way ("hw-1" for set "HW-1"): present, never attached. */
+export interface SpellingConflict {
+  readonly s: "spelling_conflict";
+  readonly storedId: string;
+}
+
+/**
+ * The detailing saved for a set id, as stored; "unreadable" when a record is there but doesn't parse. The kernel files
+ * "hw-1" and "HW-1" under one key; a detailing applies only to the set whose id it spells exactly, and one spelled
+ * another way is a conflict to report (P13 F3), not silence and not a match.
+ */
+export function detailingOf(elements: Elements, setId: string): DetailingEntry | SpellingConflict | "none" | "unreadable" {
   const stored = catalogEntryOf(elements, DETAILING_TYPE, setId);
   if (!stored) return "none";
-  // The kernel files "hw-1" and "HW-1" under one key; a detailing applies only to the set whose id it spells exactly.
   const storedId = Reflect.get(stored, "id");
-  if (typeof storedId === "string" && storedId !== setId) return "none";
+  if (typeof storedId === "string" && storedId !== setId) return { s: "spelling_conflict", storedId };
   const parsed = DETAILING_SCHEMA.safeParse(stored);
   return parsed.success ? parsed.data : "unreadable";
+}
+
+/**
+ * P13 F2: a detailing whose id names no saved hardware set. The kernel renames a set by moving its record and the
+ * doors that name it; the detailing is a record of this add-on that nothing renames, so after a rename (or a delete)
+ * it is orphaned and its doors read as not detailed. Null when a set is saved under the detailing's key.
+ */
+export function orphanedDetailingId(elements: Elements, el: BimElement): string | null {
+  if (el.kind !== "service_catalog") return null;
+  const entry = Reflect.get(el, "entry");
+  if (typeof entry !== "object" || entry === null || Reflect.get(entry, "type") !== DETAILING_TYPE) return null;
+  const id = Reflect.get(entry, "id");
+  if (typeof id !== "string") return null;
+  return catalogEntryOf(elements, HARDWARE_SET_TYPE, id) ? null : id;
 }
 
 export function checkDoor(elements: Elements, el: BimElement): DoorCheck {
@@ -227,7 +254,11 @@ export function checkDoor(elements: Elements, el: BimElement): DoorCheck {
   const detailing = detailingOf(elements, set.id);
   if (detailing === "none") return { s: "not_detailed" };
   if (detailing === "unreadable") return { s: "not_checked", setId: set.id, reason: "its detailing record can't be read" };
+  if ("s" in detailing) return { s: "not_checked", setId: set.id, reason: `its detailing is saved as ${quoted(detailing.storedId, 24)}, not the set's id ${quoted(set.id, 24)}` };
   const id = detailing.opening;
+  // P13 F4: a stored operation that isn't text is unreadable, not the absent operation's single swing.
+  const op = elementTypeValue(elements, door, OPERATION_KEY);
+  if (op !== undefined && op !== null && typeof op !== "string") return { s: "not_checked", setId: set.id, reason: "the door's stored operation can't be read" };
   const leaves = doorOperation(elements, door).leaves;
   if (leaves === "pair") return { s: "not_checked", setId: set.id, reason: `the door is a pair; ${id} models one leaf` };
   if (leaves === "not_checked") return { s: "not_checked", setId: set.id, reason: `the door's operation isn't one ${id} models` };

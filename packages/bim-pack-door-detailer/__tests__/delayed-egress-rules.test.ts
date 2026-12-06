@@ -149,6 +149,7 @@ describe("DLY-1: a set, detailing or setting it doesn't model is model_not_check
     ["a free egress side", { set: { egressSide: "free" } }, "the delayed-egress mag lock holds the leaf on both sides; the set says its egress side is free"],
     ["a powered operator", { set: { closingDevice: "operator" } }, "a powered operator isn't part of DLY-1"],
     ["a lock needing several operations", { set: { mechanicalLock: "several_operations" } }, "DLY-1 assumes no other lock holds the egress side; the set's lock does"],
+    ["a separate one-operation lock (P13 F1)", { set: { mechanicalLock: "one_operation" } }, "DLY-1 doesn't model the set's separate mechanical lock"],
     ["an outside plate", { detailing: { outsidePlate: "exit_request_input" } }, "DLY-1 has no outside plate"],
     ["the bar on the exit-request input", { detailing: { exitSwitchInput: "exit_request_input" } }, "DLY-1 models the bar's initiating contact on the delayed-egress controller's input (other_input) only"],
     ["the bar in lock power", { detailing: { exitSwitchInput: "lock_power" } }, "DLY-1 models the inside switch on a controller input, not in the lock's power"],
