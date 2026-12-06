@@ -1025,16 +1025,27 @@ const SENDING_SCRIPTS = {
 
 const SENDING_WORDS = ["script id", "script_id", "replace", "replacement", "patch", "resend", "send a script", "sending", "fix a script", "apply by id", "inspect script", "read script", "script lines", "script grep"];
 
-/** One function, recipe or tool topic by its exact name (any case), whole; null when there is none. */
-function referenceTopic(name: string) {
-  const key = name.trim().toLowerCase();
-  const read = scriptAddOnReadTopic(key);
-  if (read) return read;
+/** One kit function, recipe or tool topic by its exact name (any case), whole; null when there is none. */
+function kitTopic(key: string) {
   if (key === SENDING_SCRIPTS.name.toLowerCase()) return SENDING_SCRIPTS;
   const recipe = allKitRecipes().find((r) => r.name.toLowerCase() === key || r.task.toLowerCase() === key);
   if (recipe) return { kind: "recipe", name: recipe.name, task: recipe.task, summary: recipe.summary, steps: recipe.steps, uses: recipe.uses, example: recipe.example };
   const entry = KIT_ENTRIES.find((e) => e.name.toLowerCase() === key);
   return entry ? { kind: "function", name: entry.name, summary: entry.summary, signature: entry.signature, example: entry.example } : null;
+}
+
+/**
+ * A kit topic, else an add-on read of the model in scope, by its exact name.
+ * A read's id is its add-on's choice (pack reads aren't namespaced), so it can
+ * share a kit topic's name: the kit keeps the name and the answer names the
+ * read too, so neither is hidden.
+ */
+function referenceTopic(name: string) {
+  const key = name.trim().toLowerCase();
+  const kit = kitTopic(key);
+  const read = scriptAddOnReadTopic(key);
+  if (kit && read) return { ...kit, addon_read: read, note: `The ${read.addOn} add-on also has a read named "${read.name}". This topic is the kit's ${kit.name}; call the read with ${read.signature}.` };
+  return kit ?? read ?? null;
 }
 
 /**
