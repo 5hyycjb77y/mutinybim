@@ -123,12 +123,47 @@ To carry this correction from its earliest affected slice through the stack, PR3
 
 PR5 already contained the correction. Its signed-off merge `1a82e9cf792eac8022f0ef4725f0712922c9ea04` used `git merge --no-ff --no-commit 45b80307c0f034ed4864d75c045482ac084f51f9`. Its tree is identical to its first parent. A byte comparison of `git diff --full-index` confirmed that the corrected PR4-to-PR3 delta exactly reproduces all four original PR4 path changes. The corrected PR5-to-PR4 delta exactly reproduces the two original PR5 commits when excluding this report. During five-directory runs at corrected PR4 and intermediate PR5, `packages/bim-sync/__tests__/parts-older-page-protocol.test.ts` observed two store-head reads where its epoch-reset case expected one. The original PR5 replay passed the same case. One isolated run at corrected PR4 and three consecutive isolated runs at corrected PR5 passed all 19 tests each without changes. The fixture counts calls on the general store head. The sequencer also reads that head through its 30 ms deferred point-index builder, so the count is timing-sensitive. Both the test case and the background read existed at the original PR2 branch point. The corrected PR4 five-directory gate was rerun in full. The full K1 gates and root Jest run are repeated on the final report commit, including that case. The final report update is documentation only. Publication requires both typechecks, docs/generators, lint, the focused tests and the full root Jest suite to pass. The session handoff records the final tested commit, pre-push discussion check, remote confirmation and full-suite counts.
 
+## Full-suite Cloud runner verification
+
+At `19aa425d2bf0e0f46c623ca6721a34770fc35401`, the first completed unfiltered root run discovered 1,231 suites. It passed 1,206, skipped 22 and failed three. All nine snapshots passed. Four process-cleanup assertions observed a still-visible exited child. The Cloud init process is `tail`, and `ps` showed defunct Node children parented to PID 1. A temporary Linux subreaper gave the tests normal orphan cleanup. The complete process suite then passed all four assertions. The other two suite failures were worker crashes at the V8 heap ceiling in the plumbing slope-tag and kernel Q7 performance suites. Jest's idle-memory setting recycles large workers between files. A focused run of the process and plumbing suites under a subreaper passed all six tests. The five-directory gate already exercised Q7 successfully at the initial replay.
+
+The verification commands below retain the project's suite discovery, assertions, worker count and relative performance setting. The wrapper and logs live outside the checkout.
+
+```sh
+export MUTINYBIM_PERF_BUDGETS=relative
+python /tmp/k2-audit/reap.py npm test -- --maxWorkers=2 --workerIdleMemoryLimit=1536MB --json --outputFile=/tmp/k2-audit/pr5/full.json
+python /tmp/k2-audit/reap.py npm test -- --maxWorkers=2 --workerIdleMemoryLimit=1536MB --json --outputFile=/tmp/k2-audit/pr5/suites.json 'packages/(bim-kernel|bim-lint|bim-sync|bim-plugin)/|services/bim-authority/'
+```
+
+The wrapper launches the command and reaps orphan children until it can return the command's own exit status. Its complete contents follow.
+
+```python
+"""Run one test command with normal Linux reaping for its orphaned children."""
+import ctypes
+import os
+import sys
+
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+    err = ctypes.get_errno()
+    raise OSError(err, os.strerror(err))
+child = os.fork()
+if child == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    pid, status = os.waitpid(-1, 0)
+    if pid == child:
+        code = os.waitstatus_to_exitcode(status)
+        sys.exit(code if code >= 0 else 128 - code)
+```
+
 ## Untested surfaces
 
-The Jest gate uses the shared-runner relative setting. The individual opt-in and todo cases below come from the requested kernel/lint/sync/plugin/authority suites. Earlier tips exercised those directories and the focused docs test. The unfiltered root Jest run is the additional PR5 gate. Live deployed mixed-version peers, external PostgreSQL recovery, browser or hosted end-to-end sessions and calibrated absolute and million-element benchmarks require separate environments.
+The Jest gate uses the shared-runner relative setting. The table lists the skipped and todo cases reported across the unfiltered root run. Earlier tips exercised those directories and the focused docs test. The unfiltered root Jest run is the additional PR5 gate. Live deployed mixed-version peers, external PostgreSQL recovery, browser or hosted end-to-end sessions and calibrated absolute and million-element benchmarks require separate environments.
 
 | File | Skipped or todo tests |
 | --- | --- |
+| `apps/mutinybim-web/__tests__/script-sandbox.test.ts` | 2 pending |
 | `packages/bim-kernel/__tests__/a9-perf.test.ts` | 3 pending |
 | `packages/bim-kernel/__tests__/c10-perf.test.ts` | 2 pending |
 | `packages/bim-kernel/__tests__/f11-perf.test.ts` | 1 pending |
@@ -143,7 +178,18 @@ The Jest gate uses the shared-runner relative setting. The individual opt-in and
 | `packages/bim-kernel/__tests__/s9-chain-verifies-signatures.test.ts` | 1 pending |
 | `packages/bim-kernel/__tests__/s9-verify-vector.test.ts` | 1 pending |
 | `packages/bim-kernel/__tests__/t8-tap-hosting-perf.test.ts` | 8 pending |
+| `packages/bim-pack-electrical/__tests__/e12-perf.test.ts` | 1 pending |
+| `packages/bim-pack-plumbing/__tests__/p12-perf.test.ts` | 1 pending |
+| `packages/bim-pack/__tests__/a11-perf.test.ts` | 1 pending |
+| `packages/bim-pack/__tests__/k8-switch-perf.test.ts` | 1 pending |
+| `packages/bim-pack/__tests__/k9-perf.test.ts` | 1 pending |
+| `packages/bim-script-runner/__tests__/container-sealed.test.ts` | 5 pending |
 | `packages/bim-sync/__tests__/w11-perf.test.ts` | 1 pending |
+| `scripts/perf/mutinybim/__tests__/c11-zones-clash-perf.test.ts` | 2 pending |
+| `scripts/perf/mutinybim/__tests__/c5s-scale-perf.test.ts` | 10 pending |
+| `scripts/perf/mutinybim/__tests__/g11-perf.test.ts` | 3 pending |
+| `scripts/perf/mutinybim/__tests__/p9-speed-1m.test.ts` | 4 pending |
+| `scripts/perf/mutinybim/__tests__/q12-reopen-first-edit.test.ts` | 1 pending |
 
 ## Original and proposal tree comparison
 
