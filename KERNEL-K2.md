@@ -94,7 +94,7 @@ The first PR3 Jest run had one failure among 4,066 tests. The cold 10,000-row sc
 | PR2 suites | 568 | 12 | 3974 | 33 | 1 | 6 |
 | PR3 suites | 570 | 12 | 4032 | 33 | 1 | 6 |
 | PR4 suites | 570 | 12 | 4035 | 33 | 1 | 6 |
-| PR5 suites | 570 | 12 | 4035 | 33 | 1 | 6 |
+| PR5 initial replay suites | 570 | 12 | 4035 | 33 | 1 | 6 |
 
 ## Publication and scope
 
@@ -108,12 +108,20 @@ git ls-remote origin "refs/heads/dot/kernel-pr$n-main"
 | Branch | Verified remote SHA | #439 pre-push check (UTC) |
 | --- | --- | --- |
 | `dot/kernel-pr2-main` | `573e0d36b5f049ce1ea68eee1d1981ec91497c24` | 2026-12-06T08:24:57.199567+00:00, zero comments and reviews |
-| `dot/kernel-pr3-main` | `f30641ad4f378094587ac6a180f208c2e6186634` | 2026-12-06T08:41:30.924134+00:00, zero comments and reviews |
-| `dot/kernel-pr4-main` | `15642e0b3b1b89aa42a1b917350741d89db02cd2` | 2026-12-06T08:52:34.839916+00:00, zero comments and reviews |
+| `dot/kernel-pr3-main` (initial) | `f30641ad4f378094587ac6a180f208c2e6186634` | 2026-12-06T08:41:30.924134+00:00, zero comments and reviews |
+| `dot/kernel-pr3-main` (final) | `e07d9f10c471a3cc722353ff47e09d6594e1390e` | 2026-12-06T09:40:46.798761+00:00, zero comments and reviews |
+| `dot/kernel-pr4-main` (initial) | `15642e0b3b1b89aa42a1b917350741d89db02cd2` | 2026-12-06T08:52:34.839916+00:00, zero comments and reviews |
+| `dot/kernel-pr4-main` (final) | `45b80307c0f034ed4864d75c045482ac084f51f9` | 2026-12-06T10:00:37.928058+00:00, zero comments and reviews |
 
-The initial report at `1278d74918ac3e6488f93f719c060b8618ff4574` followed the last frozen replay at `2347eb7794d8b522c6371c67215a092b1e262fde`. The first unfiltered run on that report commit found a deterministic failure outside the five-directory gate. With the combined example and kit lists, the default MCP reference index serialized to 10,021 characters against a strict limit below 10,000. After confirming the correction separately, that run was stopped and superseded.
+The initial report at `1278d74918ac3e6488f93f719c060b8618ff4574` followed the final frozen replay at `2347eb7794d8b522c6371c67215a092b1e262fde`. Its unfiltered run found a deterministic failure outside the five-directory gate. With the combined example and kit lists, the default MCP reference index serialized to 10,021 characters against a strict limit below 10,000. After confirming a correction in an isolated checkout, that run was stopped and superseded.
 
-Commit `86785ea3ba8c31df53cf8dcd372aee44c2911ddd` shortens only the part/layout instruction in the index by 29 characters. All examples, response fields, function names, namespace listings, instructions and the existing test limit are retained. The resulting response is 9,992 characters for that fixture. In an isolated checkout, `npm test -- --runInBand --runTestsByPath packages/bim-mcp/__tests__/script-sent-once.test.ts` passed all 11 tests with the correction. A targeted check on the three earlier published tips used `npm test -- --runInBand --runTestsByPath packages/bim-mcp/__tests__/script-sent-once.test.ts -t "the reference index is short"`. PR2 passed. PR3 and PR4 each measured 10,021 in this additional MCP check, outside their assigned K1 suite. Their published SHAs retain that limitation. PR5 carries the correction. The final report update follows that source commit. Publication requires the generators, docs check, both typechecks, ESLint and license checks, the focused Jest gates, and the unfiltered root Jest suite to pass on the report commit itself. The final handoff records its SHA, the publication-time #439 check, remote confirmation and exact full-suite counts. The PR5 five-directory gate is also repeated on the final commit.
+### Reference index correction
+
+The additional check used `npm test -- --runInBand --runTestsByPath packages/bim-mcp/__tests__/script-sent-once.test.ts -t "the reference index is short"`. The original PR2 proposal passed. The initial PR3 and PR4 proposals each measured 10,021. Commit `86785ea3ba8c31df53cf8dcd372aee44c2911ddd` shortens the part/layout instruction in the compact index by 29 characters, yielding 9,992 for this fixture. The response fields, example titles, namespace listings, API names and test limit are preserved. The complete affected suite passed all 11 tests on the corrected tree.
+
+To carry this correction from its earliest affected slice through the stack, PR3 used `git cherry-pick -x -s 86785ea3ba8c31df53cf8dcd372aee44c2911ddd`, yielding `e07d9f10c471a3cc722353ff47e09d6594e1390e`. PR4 used `git merge --no-ff --no-commit e07d9f10c471a3cc722353ff47e09d6594e1390e`, followed by a signed-off merge commit, `45b80307c0f034ed4864d75c045482ac084f51f9`. This adds exactly the same one-line wording change to the original proposal. Both previously published refs advanced by fast-forward. Each corrected tip passed the complete 11-test MCP suite and all assigned K1 gates before publication.
+
+PR5 already contained the correction. Its signed-off merge `1a82e9cf792eac8022f0ef4725f0712922c9ea04` used `git merge --no-ff --no-commit 45b80307c0f034ed4864d75c045482ac084f51f9`. Its tree is identical to its first parent. A byte comparison of `git diff --full-index` confirmed that the corrected PR4-to-PR3 delta exactly reproduces all four original PR4 path changes. The corrected PR5-to-PR4 delta exactly reproduces the two original PR5 commits when excluding this report. During five-directory runs at corrected PR4 and intermediate PR5, `packages/bim-sync/__tests__/parts-older-page-protocol.test.ts` observed two store-head reads where its epoch-reset case expected one. The original PR5 replay passed the same case. One isolated run at corrected PR4 and three consecutive isolated runs at corrected PR5 passed all 19 tests each without changes. The fixture counts calls on the general store head. The sequencer also reads that head through its 30 ms deferred point-index builder, so the count is timing-sensitive. Both the test case and the background read existed at the original PR2 branch point. The corrected PR4 five-directory gate was rerun in full. The full K1 gates and root Jest run are repeated on the final report commit, including that case. The final report update is documentation only. Publication requires both typechecks, docs/generators, lint, the focused tests and the full root Jest suite to pass. The session handoff records the final tested commit, pre-push discussion check, remote confirmation and full-suite counts.
 
 ## Untested surfaces
 
@@ -145,10 +153,10 @@ Every row compares a path's Git mode and object ID at the matching frozen and pr
 | --- | --- |
 | U | Inherited upstream change. The proposed blob or absence matches both pinned upstream main and K1 exactly. The original slice retained its older version. |
 | K | Inherited K1 content. The frozen slice did not touch this path. K1 already combined fork changes with upstream changes. In the part editor this includes connector-service validation, in the sync hub it includes fresh-copy handling, and in PR2's embedded skills it includes both sources' existing guidance. |
-| A | Independent edits to the same path in the original slice and in the new parent. A separate three-way comparison (`git merge-file -p K1_FILE ORIGINAL_BASE_FILE FROZEN_TIP_FILE`) reproduced the proposed blob byte-for-byte. All 13 such paths on PR2 and all 22 on PR3 and PR4 and all 21 on the final PR5 matched. |
+| A | Independent edits to the same path in the original slice and in the new parent. A separate three-way comparison (`git merge-file -p K1_FILE ORIGINAL_BASE_FILE FROZEN_TIP_FILE`) reproduced the proposed blob byte-for-byte. All 13 such paths on PR2 and all 21 on each subsequent tip matched. |
 | C | Combined upstream and frozen changes through a mechanical content resolution. The conflict table identifies the changes that were retained. |
 | G | Generated file affected by both histories. The repo's examples, plugin or docs generator reproduced the proposed content. |
-| M | The original and upstream changes merged automatically. The PR5 size-gate correction also shortens the part/layout instruction in the reference index. |
+| M | The original and upstream changes merged automatically. The size-gate correction at PR3 and its descendants also shortens the part/layout instruction in the reference index. |
 | R1 | K1's merge and test report, inherited at all four tips. |
 | R2 | This K2 report, added after the final source replay. |
 | · | Identical or absent in both trees. |
@@ -666,7 +674,7 @@ There are 712 differing paths at each of PR2, PR3 and PR4. The PR5 report makes 
 | `packages/bim-mcp/src/scripts/export-files.ts` | U | U | U | U |
 | `packages/bim-mcp/src/scripts/previews.ts` | U | U | U | U |
 | `packages/bim-mcp/src/scripts/source-inspect.ts` | U | U | U | U |
-| `packages/bim-mcp/src/scripts/tools.ts` | U | A | A | M |
+| `packages/bim-mcp/src/scripts/tools.ts` | U | M | M | M |
 | `packages/bim-mcp/src/server.ts` | U | U | U | U |
 | `packages/bim-pack-architecture/src/kinds.ts` | U | U | U | U |
 | `packages/bim-pack-architecture/src/materials.ts` | U | U | U | U |
