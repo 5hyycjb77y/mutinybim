@@ -16,9 +16,8 @@
  * distinct states in design.cfg, and 4, 10 and 11 generated on the way to three of its counterexamples) are only
  * reached this way.
  *
- * Until TLC's MAG-1 graphs land (see formal/openings/MAG-1/graph/PENDING-TLC.md), the graph gate for MAG-1 is not
- * checked: the port stands on its transcription, the cases' verdicts, witness lengths and counts, and a scratch
- * comparison with the earlier project's TLC graphs that is not committed.
+ * TLC's own MAG-1 graphs (the step 3 run, TLC 2.19, Colab CPU, 6 Dec 2026, 6 configurations) are pinned by hash in
+ * formal/openings/MAG-1/results.json, and the graph gate holds this port to them, repeated edges included.
  */
 import { enabled, type Action, type Spec } from "../explore";
 import { pickChecks, type ModelOptions } from "./common";

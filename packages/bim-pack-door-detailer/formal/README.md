@@ -42,10 +42,12 @@ installation, and no file describes a real door, building or product.
   other MAG-1 graph). MAG-1's fault cfgs are named as in the earlier project with hyphens for underscores. MOR-1's `egress-with-ept-fault.cfg` lets the EPT conductor open and
   checks that free egress, fire egress and fail-secure on power loss still hold.
   - TLC's output is committed beside them: `results.json` (the receipt), `proof/` (TLC's logs) and `graph/` (one
-    canonical complete graph per config). The tests require all three for every opening. STR-1's come from the P8
-    round; MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configs). An opening
-    added later may carry `graph/PENDING-TLC.md` until its TLC run lands, only while the graph test lists it as allowed
-    to wait. MAG-1 (step 3) waits now.
+    canonical complete graph per config, for each graph under the file limit). The tests require the receipt and the
+    logs for every opening, and a graph file exactly where the receipt names one. STR-1's come from the P8
+    round; MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configs); MAG-1's
+    from the step 3 run (TLC 2.19, Colab CPU, 6 Dec 2026, 6 configs, every graph pinned by hash, so it has no
+    `graph/` folder). An opening added later may carry `graph/PENDING-TLC.md` until its TLC run lands, only while the
+    graph test lists it as allowed to wait.
   - A canonical graph over 512 KiB (`GRAPH_FILE_LIMIT_BYTES`) is not written as a file. The receipt pins it by the
     SHA-256 of TLC's canonical JSON (with `file: null` and its size), and the explorer's canonical JSON must hash the
     same. Every receipt written since step 3 also pins each graph's repeated-edge list: the edges TLC produced more
@@ -96,7 +98,7 @@ during the run, the run fails. `allGraphsAgree` is true only with one agreeing g
 The lint rule runs a TypeScript port of each opening (`src/models/`) through a breadth-first explorer
 (`src/explore.ts`). The port is trusted only because `__tests__/graph.test.ts` proves that its complete graph is
 byte-identical to TLC's for every config here. That test is mandatory for every opening: without TLC's graphs and
-receipt it fails (MAG-1, while its run is pending, shows as a todo instead). If the TLA+ or the port changes, the graphs no longer match and the test fails until TLC is rerun.
+receipt it fails. If the TLA+ or the port changes, the graphs no longer match and the test fails until TLC is rerun.
 
 The proof covers the constants in these configs only. For other timer settings the port is a literal transcription
 that TLC hasn't checked. To widen coverage, add a cfg and its `cases.json` row and rerun TLC.

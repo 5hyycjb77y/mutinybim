@@ -6,9 +6,9 @@
  * cases.json names, with a counterexample of TLC's length.
  *
  * Every opening's TLC receipt is required (STR-1's from the P8 round; MOR-1's, STA-1's and CLS-1's from the step 2 run:
- * TLC 2.19, Colab CPU, 4 Dec 2026), and its counterexamples and counts must be the explorer's, state for state. MAG-1
- * waits on its TLC run (graph/PENDING-TLC.md): its receipt checks are listed as todos, and its witness lengths come
- * from the earlier project's TLC receipts, not from a run here.
+ * TLC 2.19, Colab CPU, 4 Dec 2026; MAG-1's from the step 3 run, 6 Dec 2026), and its counterexamples and counts must be
+ * the explorer's, state for state. An opening still waiting on its run (graph/PENDING-TLC.md) lists its receipt checks
+ * as todos.
  */
 import { existsSync } from "node:fs";
 import { explore, MODEL_IDS, OPENING_MODELS, type ModelId } from "../src";

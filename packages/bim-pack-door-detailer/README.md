@@ -145,9 +145,8 @@ the first one can take longer than one edit's lint budget; the kernel then skips
    canonical form with TLC's receipt and logs. STR-1's six (the design, the four faults, and an unequal-timer case)
    come from the P8 round. MOR-1's, STA-1's and CLS-1's 17 come from the step 2 run: TLC 2.19 (the pinned v1.7.4 jar)
    on a Colab CPU runtime, 4 Dec 2026. A graph over 512 KiB is pinned in the receipt by the SHA-256 of TLC's canonical
-   JSON and its repeated-edge list instead of being committed (MAG-1's are 1.3 to 6.4 MB). **MAG-1's TLC run is
-   pending** (`formal/openings/MAG-1/graph/PENDING-TLC.md`): until it lands, its gate is a todo in the test output and
-   MAG-1 stands on its port, its cases' verdicts, witness lengths and counts.
+   JSON and its repeated-edge list instead of being committed (MAG-1's are 1.3 to 6.4 MB). MAG-1's 6 come from the
+   step 3 run: the same jar on a Colab CPU runtime, 6 Dec 2026, every graph pinned by hash.
 3. `src/models/` holds a literal port of each model, and `src/explore.ts` explores it breadth-first.
 4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for every configuration of
    every opening. It also requires each fault to reproduce TLC's exact property and counterexample, state for state.
