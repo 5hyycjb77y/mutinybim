@@ -22,7 +22,8 @@ const decidedWarning = (f: Finding) => f.severity === "warning" && !isNotChecked
 
 // Batch 23 (S1 review, mutant M9): every "not checked" rule and the rules it stands for, frozen here as data. The
 // inheritance test only holds a row to its own list, so trimming a list could lower a tier unseen; now a list edit in
-// src/tiers.ts must also edit this table. An empty list is a declared tier.
+// src/tiers.ts must also edit this table. An empty list is a declared tier. Batch 25: a list names rules that go silent
+// where its rule fires, never one that still runs; the four record-missing lists share one rule (src/tiers.ts).
 const STANDS_FOR: Readonly<Record<string, readonly string[]>> = {
   "openings.rating_not_checked": ["door_rating_mismatch", "rated_door_closer", "rated_door_latching", "rated_door_leaf_closing", "rated_door_hold_open"],
   "openings.door_rating_unreadable": ["door_rating_mismatch", "rated_door_closer", "rated_door_latching", "rated_door_leaf_closing", "rated_door_hold_open"],
@@ -40,11 +41,22 @@ const STANDS_FOR: Readonly<Record<string, readonly string[]>> = {
     "egress_lock_key",
     "egress_single_motion",
   ],
-  "openings.exit_not_checked": ["exit_clear_width", "exit_swing_direction"],
+  "openings.exit_not_checked": ["exit_clear_width", "exit_swing_direction", "egress_blocked", "egress_held_fail_safe", "egress_lock_operation", "egress_lock_key", "egress_single_motion"],
   "openings.door_operation_not_checked": ["rated_door_leaf_closing", "pair_hardware_missing", "pair_hardware_on_single_leaf"],
-  "openings.lib_door_type_missing": ["lib_fire_door_not_rated", "lib_compatibility_review"],
-  "openings.lib_frame_type_missing": ["lib_compatibility_review"],
-  "openings.lib_security_type_missing": ["lib_security_devices_none", "lib_set_not_default", "lib_electrified_contradiction", "lib_electrified_review", "lib_transfer_ep10c", "lib_scramble_stop"],
+  "openings.lib_door_type_missing": ["lib_fire_door_not_rated", "lib_compatibility_review", "lib_not_assignable", "lib_product_open", "lib_conditional_review"],
+  "openings.lib_frame_type_missing": ["lib_compatibility_review", "lib_not_assignable", "lib_product_open", "lib_conditional_review"],
+  "openings.lib_security_type_missing": [
+    "lib_security_devices_none",
+    "lib_set_not_default",
+    "lib_electrified_contradiction",
+    "lib_electrified_review",
+    "lib_transfer_ep10c",
+    "lib_scramble_stop",
+    "lib_not_assignable",
+    "lib_model_conflict",
+    "lib_product_open",
+    "lib_conditional_review",
+  ],
   "openings.lib_requirement_unknown": [
     "lib_electrified_contradiction",
     "lib_electrified_no_actuator",
@@ -62,8 +74,8 @@ const STANDS_FOR: Readonly<Record<string, readonly string[]>> = {
   ],
   "openings.lib_weathering_state_unrecorded": ["lib_not_assignable"],
   "openings.lib_electrified_no_actuator": [],
-  "openings.lib_fire_closer_unknown": ["rated_door_closer"],
-  "openings.lib_weathering_set_missing": ["lib_weathering_set_unknown", "lib_weathering_state_unrecorded", "lib_not_assignable"],
+  "openings.lib_fire_closer_unknown": [],
+  "openings.lib_weathering_set_missing": ["lib_weathering_state_unrecorded", "lib_not_assignable", "lib_product_open", "lib_conditional_review"],
   "openings.lib_fire_rating_missing": [],
 };
 
@@ -185,6 +197,9 @@ describe("every rule has a tier and a citation slot", () => {
 
   it("each rule has exactly the tier frozen in this test, so a tier correction is a visible test edit", () => {
     const pairs = Object.entries(TIER_FROZEN).flatMap(([t, ids]) => ids.map((id): [string, string] => [`openings.${id}`, t]));
+    // Batch 25: a duplicate fails by name first; the count alone would only say 59 against 58.
+    const listed = pairs.map(([id]) => id);
+    expect(listed.filter((id, i) => listed.indexOf(id) !== i)).toStrictEqual([]);
     expect(pairs.length).toBe(ID_RULES.length);
     expect(Object.fromEntries(ID_RULES.map((id) => [id, tierOf(id)]))).toStrictEqual(Object.fromEntries(pairs));
   });

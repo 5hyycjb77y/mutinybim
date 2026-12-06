@@ -11,7 +11,9 @@
  * A tier changes no severity, finding id, rule version, pass or fail: the engine still sorts and counts by severity.
  * A rule that reports a check it couldn't decide (a "not checked") keeps its severity and carries the worst tier of
  * the checks it stands for (`notChecked.standsFor`; a test holds the two together, and freezes each list and every
- * rule's tier). An empty list is a declared tier: the check it stands for has no rule of its own.
+ * rule's tier). A list names rules that go silent where the "not checked" fires, as a run shows, never a rule that
+ * still runs: a rule on the same requirement for another record shares the citation note, not the list. An empty
+ * list is a declared tier: the check it stands for has no rule of its own.
  *
  * Known hole: when the model holds no hardware-set records, hardware_set_missing is unavailable (rules/hardware.ts), so
  * no life-safety "not checked" appears and the closing and egress-lock rules return without a finding.
@@ -59,7 +61,8 @@ export const RULE_BASIS: { readonly [K in AnyOpeningsRuleId]: RuleBasis } = {
   "openings.rating_not_checked": {
     tier: "life_safety",
     citation: slot("Same clause as openings.door_rating_mismatch"),
-    // With no rating kind loaded the closing rules skip every door; with a wall rating that doesn't read, a door not rated itself.
+    // With no rating kind loaded the closing rules skip every door; with the host missing, or a wall rating that
+    // doesn't read or reads as implausible, a door not rated itself.
     notChecked: { standsFor: ["openings.door_rating_mismatch", "openings.rated_door_closer", "openings.rated_door_latching", "openings.rated_door_leaf_closing", "openings.rated_door_hold_open"] },
   },
   "openings.door_rating_mismatch": { tier: "life_safety", citation: slot("Closure fire-protection rating by fire-separation rating (the closure rating table)") },
@@ -97,7 +100,23 @@ export const RULE_BASIS: { readonly [K in AnyOpeningsRuleId]: RuleBasis } = {
   "openings.pair_hardware_on_single_leaf": { tier: "coordination", citation: slot("No code clause: project hardware specification") },
   "openings.exit_swing_direction": { tier: "life_safety", citation: slot("Exit-door swing in the direction of travel above an occupant-load threshold") },
   "openings.exit_clear_width": { tier: "life_safety", citation: slot("Minimum clear width of exit doors by occupant load (egress capacity)") },
-  "openings.exit_not_checked": { tier: "life_safety", citation: slot("Same clauses as openings.exit_clear_width and openings.exit_swing_direction"), notChecked: { standsFor: ["openings.exit_clear_width", "openings.exit_swing_direction"] } },
+  "openings.exit_not_checked": {
+    tier: "life_safety",
+    citation: slot("Same clauses as openings.exit_clear_width and openings.exit_swing_direction; for a door marked No, the exit-hardware clauses too"),
+    // Marked No with an occupant load, the door isn't an exit door (exit.ts isExitDoor), so the five egress-lock rules
+    // return too (rules/egress.ts). Every other branch leaves width or swing unchecked, nothing more.
+    notChecked: {
+      standsFor: [
+        "openings.exit_clear_width",
+        "openings.exit_swing_direction",
+        "openings.egress_blocked",
+        "openings.egress_held_fail_safe",
+        "openings.egress_lock_operation",
+        "openings.egress_lock_key",
+        "openings.egress_single_motion",
+      ],
+    },
+  },
   "openings.egress_blocked": { tier: "life_safety", citation: slot("Electrified locking on exit doors: free egress on power loss and fire alarm") },
   "openings.egress_lock_operation": { tier: "life_safety", citation: slot(ONE_OPERATION) },
   "openings.egress_lock_key": { tier: "life_safety", citation: slot("Exit doors openable from the egress side without a key, tool or special knowledge") },
@@ -110,15 +129,41 @@ export const RULE_BASIS: { readonly [K in AnyOpeningsRuleId]: RuleBasis } = {
   },
 
   // Opening-library rules (ids.ts LIBRARY_RULE_IDS, one per gate).
+  // The four "record missing" rules (no door type, frame type, security type or weathering set) share one rule: each
+  // stands for every gate that stops firing when a library record of its kind is taken away (its code made blank),
+  // with the records as the library holds them: gates on the record's fields, lib_not_assignable (its status) and
+  // gates on its component lines. Not the field's lib_*_unknown hold: a code not in the library brings no record
+  // either, so blank and unknown are two states of one field, each its own rule. A library data edit can change a list.
   "openings.lib_set_unknown": { tier: "coordination", citation: slot("No code clause: hardware schedule completeness") },
-  "openings.lib_door_type_missing": { tier: "life_safety", citation: slot("Same clause as openings.lib_fire_door_not_rated"), notChecked: { standsFor: ["openings.lib_fire_door_not_rated", "openings.lib_compatibility_review"] } },
+  "openings.lib_door_type_missing": {
+    tier: "life_safety",
+    citation: slot("Same clause as openings.lib_fire_door_not_rated"),
+    notChecked: { standsFor: ["openings.lib_fire_door_not_rated", "openings.lib_compatibility_review", "openings.lib_not_assignable", "openings.lib_product_open", "openings.lib_conditional_review"] },
+  },
   "openings.lib_door_type_unknown": { tier: "coordination", citation: slot("No code clause: project door-type library") },
-  "openings.lib_frame_type_missing": { tier: "coordination", citation: slot("No code clause: frame schedule"), notChecked: { standsFor: ["openings.lib_compatibility_review"] } },
+  "openings.lib_frame_type_missing": {
+    tier: "coordination",
+    citation: slot("No code clause: frame schedule"),
+    notChecked: { standsFor: ["openings.lib_compatibility_review", "openings.lib_not_assignable", "openings.lib_product_open", "openings.lib_conditional_review"] },
+  },
   "openings.lib_frame_type_unknown": { tier: "coordination", citation: slot("No code clause: project frame-type library") },
   "openings.lib_security_type_missing": {
     tier: "coordination",
     citation: slot(OWNER_SECURITY),
-    notChecked: { standsFor: ["openings.lib_security_devices_none", "openings.lib_set_not_default", "openings.lib_electrified_contradiction", "openings.lib_electrified_review", "openings.lib_transfer_ep10c", "openings.lib_scramble_stop"] },
+    notChecked: {
+      standsFor: [
+        "openings.lib_security_devices_none",
+        "openings.lib_set_not_default",
+        "openings.lib_electrified_contradiction",
+        "openings.lib_electrified_review",
+        "openings.lib_transfer_ep10c",
+        "openings.lib_scramble_stop",
+        "openings.lib_not_assignable",
+        "openings.lib_model_conflict",
+        "openings.lib_product_open",
+        "openings.lib_conditional_review",
+      ],
+    },
   },
   "openings.lib_security_type_unknown": { tier: "coordination", citation: slot(OWNER_SECURITY) },
   "openings.lib_weathering_set_unknown": { tier: "coordination", citation: slot(WEATHERING) },
@@ -163,7 +208,9 @@ export const RULE_BASIS: { readonly [K in AnyOpeningsRuleId]: RuleBasis } = {
   "openings.lib_electrified_review": { tier: "coordination", citation: slot("Electrified hardware interface (power, fail state, fire-alarm tie-in)") },
   "openings.lib_fire_door_not_rated": { tier: "life_safety", citation: slot("Closure rating; labelled fire-door construction") },
   "openings.lib_fire_assembly_review": { tier: "life_safety", citation: slot("Listed and labelled fire-door assembly") },
-  "openings.lib_fire_closer_unknown": { tier: "life_safety", citation: slot(SELF_CLOSING), notChecked: { standsFor: ["openings.rated_door_closer"] } },
+  // Declared: a library set whose closer goes undeclared silences no other gate. rated_door_closer still runs on the
+  // door's own set and can fire beside it, so it isn't listed; the shared SELF_CLOSING note keeps the requirement link.
+  "openings.lib_fire_closer_unknown": { tier: "life_safety", citation: slot(SELF_CLOSING), notChecked: { standsFor: [] } },
   "openings.lib_fire_smoke_review": { tier: "life_safety", citation: slot("Smoke-control doors (seals, leakage) in smoke separations and corridors") },
   "openings.lib_egress_review": { tier: "life_safety", citation: slot("Exit-door hardware operation (one operation, no key, electrified release)") },
   "openings.lib_accessible_review": { tier: "code", citation: slot("Accessible door hardware (operable parts, opening force, clearances, thresholds)") },
@@ -171,7 +218,7 @@ export const RULE_BASIS: { readonly [K in AnyOpeningsRuleId]: RuleBasis } = {
   "openings.lib_weathering_set_missing": {
     tier: "coordination",
     citation: slot(WEATHERING),
-    notChecked: { standsFor: ["openings.lib_weathering_set_unknown", "openings.lib_weathering_state_unrecorded", "openings.lib_not_assignable"] },
+    notChecked: { standsFor: ["openings.lib_weathering_state_unrecorded", "openings.lib_not_assignable", "openings.lib_product_open", "openings.lib_conditional_review"] },
   },
   "openings.lib_weathering_review": { tier: "coordination", citation: slot(`${WEATHERING}; an energy-code air-leakage clause if it is called code`) },
   "openings.lib_conditional_review": { tier: "coordination", citation: slot("No code clause: hardware schedule allowances") },

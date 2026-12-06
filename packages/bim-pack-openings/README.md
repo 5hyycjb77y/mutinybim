@@ -406,7 +406,8 @@ practitioner confirms them;** a correction is an edit to that table, and to the 
 - A tier changes no severity, finding id, rule version, pass or fail. The engine and the editor still order and count
   findings by severity.
 - A "not checked" rule (every info rule, plus `openings.door_rating_unreadable` and `openings.hardware_set_missing`)
-  keeps its severity and carries the worst tier of the checks it stands for. A test keeps the two together.
+  keeps its severity and carries the worst tier of the checks it stands for: the rules that go silent where it fires.
+  A test keeps the two together.
 - Known hole: when the model holds no hardware-set records, `openings.hardware_set_missing` is unavailable, so no
   life-safety "not checked" appears and the closing and egress-lock rules return without a finding.
 - `compareFindings` and `sortFindings` order findings worst tier first, then errors, then "not checked", then
