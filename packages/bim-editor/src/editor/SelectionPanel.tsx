@@ -1,7 +1,7 @@
 'use client'
 
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { elementClass, fieldProviderRegistry, headlineKindValue, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment } from '@permitzip/bim-kernel'
 import { formatter, PROFILE_US_FEET_INCHES, qty } from '@permitzip/bim-units'
 import { Button } from '../ui/button'
@@ -21,6 +21,7 @@ import { componentContributions } from './contributions/registry'
 import { PART_SECTION } from './contributions/slots'
 import type { PartSectionProps } from './contributions/types'
 import { PartProperties, type SaveLabel } from './PartProperties'
+import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { PartSpaceProperties } from './PartSpaceProperties'
 import { ElementLinkedDetails } from './LinkedDetailsSection'
 import { PipeLoadRow } from './schedules/PipeLoadRow'
@@ -73,6 +74,7 @@ function describe(el: BimElement): { title: string; rows: [string, string][] } {
  */
 export function SelectionPanel({
   projectId,
+  travelViewOpen,
   equipmentParameters,
   selection,
   session,
@@ -88,6 +90,7 @@ export function SelectionPanel({
   onOpenView,
 }: {
   projectId: string
+  travelViewOpen: boolean
   /** Library fields the part Inspector shows (baseline, firm, project). */
   equipmentParameters: readonly EquipmentParameter[]
   selection: Exclude<Selection, { kind: 'group' }>
@@ -106,6 +109,14 @@ export function SelectionPanel({
   onOpenView?: (viewId: string) => void
 }) {
   const view = useInspectorModel(viewStore)
+  const partId = selection.kind === 'authored' && selection.element.kind === 'part' ? selection.element.id : null
+  const previewPosition = useCallback((preview: PartPositionPreview | null) => {
+    return partId ? session?.previewPartPosition(partId, preview) ?? null : null
+  }, [session, partId])
+  const showTravel = useCallback((enabled: boolean) => {
+    if (!session?.viewer || !partId) return enabled ? 'Open a live model view to see the travel.' : null
+    return session.viewer.setTravelGhost(partId, enabled)
+  }, [session, partId])
   if (selection.kind === 'reference') {
     return (
       <LinkedElementProperties
@@ -173,6 +184,8 @@ export function SelectionPanel({
         levelName={level?.kind === 'level' ? level.name : 'No level'}
         canEdit={canEdit}
         saving={saveLabel}
+        onPositionPreview={previewPosition}
+        onShowTravel={travelViewOpen ? showTravel : undefined}
         saveMessage={saveMessage}
         formatValue={(def, value) => session.formatValue(def, value)}
         partsOfType={() => session.partsOfType(el.typeId)}

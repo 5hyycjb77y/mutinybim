@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, elementEntries, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, elementEntries, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { liveDisplayOf, liveViewRangeExcludes, type CategoryView } from "./live-display";
 import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan-graphics";
 import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-underlays";
@@ -16,7 +16,7 @@ import { SceneLightingController, type SceneLightEmitter, type SceneLightingPres
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { ifcPlacementToScene, kernelToScene, MM, sceneToKernel, toColumnMajor, type Mat4Rows, type Vec3Tuple } from "./coords";
 import { robustCore } from "./framing";
-import { DEFAULT_ELEVATIONS, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralMaterialMaps } from "./procedural-textures";
 import { materialOf, parseHexColor, type MaterialPattern } from "@permitzip/bim-kernel";
@@ -336,6 +336,12 @@ export class ModelViewer3D {
   private readonly nativeRoot = new THREE.Group();
   /** Placement / move preview: drawn over the model, never picked. */
   private readonly ghostRoot = new THREE.Group();
+  private readonly positionPreviewRoot = new THREE.Group();
+  /** Full travel bounds for the selected part, visible only in this viewer. */
+  private readonly travelGhostRoot = new THREE.Group();
+  private travelGhostMaterial: THREE.MeshBasicMaterial | null = null;
+  private travelGhostSelection: { readonly partId: ElementId; readonly typeId: ElementId } | null = null;
+  private positionPreview: { part: PartInstance; pose: { values: Record<string, ParamValue>; positionId?: string }; restore: Array<() => void> } | null = null;
   private readonly redlineBeforeRoot = new THREE.Group();
   private readonly redlineAfterRoot = new THREE.Group();
   /** Hover pre-highlight and group selection, over the model; never picked. */
@@ -563,7 +569,7 @@ export class ModelViewer3D {
     groundShadow.name = "architectural-ground-shadow";
     this.groundShadowPlane = groundShadow;
     this.scene.add(groundShadow);
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -953,6 +959,11 @@ export class ModelViewer3D {
    * provisional style.
    */
   setAuthored(accepted: ModelState, view: ModelState = accepted, levels: ReadonlySet<string> | null = this.authoredLevels) {
+    const preview = this.positionPreview;
+    const previousView = this.lastAuthored?.view;
+    const travelGhostSelection = this.travelGhostSelection;
+    this.clearTravelGhost();
+    this.clearPositionPreview();
     this.lastAuthored = { accepted, view };
     for (const entry of this.nativeEntries) {
       this.nativeRoot.remove(entry.object);
@@ -1012,10 +1023,22 @@ export class ModelViewer3D {
         this.drawSolid(s, selected ? this.palette.selected : provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed");
       }
     }
+    if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
+      this.setPositionPreview(preview.part.id, preview.pose);
+    }
     this.keepInPlanCut(this.authoredBox());
     this.drawPlanSymbols();
     this.drawCadUnderlays();
     this.invalidateShadows();
+    if (travelGhostSelection) {
+      const travelPart = view.elements[travelGhostSelection.partId];
+      const travelType = travelPart?.kind === "part" ? view.elements[travelPart.typeId] : undefined;
+      if (travelPart?.kind !== "part" || travelPart.typeId !== travelGhostSelection.typeId || travelType?.kind !== "part_type") {
+        this.travelGhostSelection = null;
+      } else {
+        this.refreshTravelGhost(view);
+      }
+    }
     // Previews (a drag, a route being drawn) leave the orbit point alone; it follows the model once the edit lands.
     if (view === accepted) void this.refreshOrbitFallback();
   }
@@ -1119,6 +1142,186 @@ export class ModelViewer3D {
     }
     this.keepInPlanCut(new THREE.Box3().setFromObject(this.ghostRoot));
   }
+
+  /** Show every declared travel as its complete kernel-proven envelope. */
+  setTravelGhost(partId: string, enabled: boolean): string | null {
+    this.clearTravelGhost();
+    if (!enabled) {
+      this.travelGhostSelection = null;
+      return null;
+    }
+    this.travelGhostSelection = null;
+    const model = this.lastAuthored?.view;
+    const part = model?.elements[partId];
+    if (!model || part?.kind !== "part" || part.planned !== undefined) return "Select a placed part to show its travel.";
+    const type = model.elements[part.typeId];
+    if (type?.kind !== "part_type") return "This part has no loaded type definition for its travel.";
+    this.travelGhostSelection = { partId: part.id, typeId: type.id };
+    const refusal = this.drawTravelGhost(model, part, type, false);
+    if (refusal) this.travelGhostSelection = null;
+    return refusal;
+  }
+
+  private drawTravelGhost(model: ModelState, part: PartInstance, type: PartTypeElement, keepHidden: boolean): string | null {
+    const partSolids = this.solidsById.get(part.id) ?? [];
+    const hidden = this.hiddenElements.has(part.id) ||
+      Boolean(this.authoredLevels && !this.authoredLevels.has(part.partition?.level ?? "L1")) ||
+      partSolids.length === 0 || partSolids.every((solid) => this.hiddenGroups.has(solid.group));
+    if (hidden) return keepHidden ? null : "This part is hidden in the current view.";
+    const travels = type.definition.positions?.filter((position) => position.role === "travel" && position.sweep) ?? [];
+    if (travels.length === 0) return "This part type has no named travel to show.";
+
+    const envelopes = partClearances(model, part);
+    const staged: THREE.Mesh[] = [];
+    try {
+      for (const travel of travels) {
+        const sweep = travel.sweep!;
+        const result = partSweep(type.definition, part.values, sweep);
+        if ("refusedAt" in result) {
+          const why = result.unloaded ? "the part geometry is not loaded" : result.why;
+          throw new Error(`${travel.name} cannot be shown across its full travel because ${why}.`);
+        }
+        if (result.uncertified && !result.reach) throw new Error(`${travel.name} has no guaranteed full-travel envelope because ${result.uncertified}.`);
+        const envelope = envelopes.find((candidate) => candidate.id === `${travel.id}.swept`);
+        if (!envelope) throw new Error(`${travel.name} has no full-travel envelope in the current model.`);
+        const placed = envelope.uncertified
+          ? placeClearance(
+              { ...envelope, min: envelope.reach!.min, max: envelope.reach!.max },
+              part,
+              partBaseMm(model, part),
+              partFloorMm(model, part),
+            )
+          : envelope;
+        const geometry = travelEnvelopeGeometry(placed);
+        const mesh = new THREE.Mesh(geometry, this.travelMaterial());
+        mesh.renderOrder = 11;
+        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 1), this.palette.edge));
+        staged.push(mesh);
+      }
+      for (const mesh of staged) this.travelGhostRoot.add(mesh);
+      return null;
+    } catch (error) {
+      for (const mesh of staged) disposeObject(mesh);
+      return error instanceof Error ? error.message : "The part's full-travel envelope could not be shown.";
+    }
+  }
+
+  /** True while the viewer has an active local travel-envelope request. */
+  hasTravelGhost(): boolean {
+    return this.travelGhostSelection !== null;
+  }
+
+  private refreshTravelGhost(model: ModelState): void {
+    const selection = this.travelGhostSelection;
+    if (!selection) return;
+    const part = model.elements[selection.partId];
+    const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
+    if (part?.kind !== "part" || part.typeId !== selection.typeId || type?.kind !== "part_type") {
+      this.travelGhostSelection = null;
+      return;
+    }
+    const refusal = this.drawTravelGhost(model, part, type, true);
+    if (refusal) this.travelGhostSelection = null;
+  }
+
+  private travelMaterial(): THREE.MeshBasicMaterial {
+    if (!this.travelGhostMaterial) {
+      this.travelGhostMaterial = new THREE.MeshBasicMaterial({
+        color: this.palette.hover.color,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+    }
+    this.travelGhostMaterial.color.copy(this.palette.hover.color);
+    return this.travelGhostMaterial;
+  }
+
+  private clearTravelGhost(): void {
+    for (const child of [...this.travelGhostRoot.children]) {
+      this.travelGhostRoot.remove(child);
+      disposeObject(child);
+    }
+  }
+
+  /** Display a private pose of the selected part. Only Set submits a model command. */
+  setPositionPreview(partId: string, pose: { values: Record<string, ParamValue>; positionId?: string } | null): string | null {
+    if (!pose) {
+      if (this.positionPreview?.part.id === partId) this.clearPositionPreview();
+      return null;
+    }
+    const view = this.lastAuthored?.view;
+    const part = view?.elements[partId];
+    if (!view || part?.kind !== "part") return null;
+    try {
+      const posed = { ...part, ...pose, values: { ...part.values, ...pose.values } };
+      const solids = elementSolids(posed, this.elevations, view);
+      if (!this.positionPreview || this.positionPreview.part !== part) {
+        this.clearPositionPreview();
+        this.positionPreview = { part, pose, restore: this.hidePartForPreview(part.id) };
+      }
+      this.positionPreview.pose = pose;
+      this.clearPoseMeshes();
+      // Without a visible original (hidden group, level or phase) there is nothing to replace.
+      if (!this.positionPreview.restore.length) return null;
+      for (const solid of solids) {
+        if (this.hiddenGroups.has(solid.group)) continue;
+        const geometry = solidGeometry(solid);
+        const mesh = new THREE.Mesh(geometry, this.palette.selected);
+        placeSolid(mesh, solid);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.selectedEdge));
+        this.positionPreviewRoot.add(mesh);
+      }
+      this.invalidateShadows();
+      return null;
+    } catch (error) {
+      this.clearPositionPreview();
+      return error instanceof Error ? error.message : "This position could not be drawn.";
+    }
+  }
+
+  /** Find the saved objects once per scrub, including every primitive in a shared instance batch. */
+  private hidePartForPreview(id: ElementId): Array<() => void> {
+    const restore: Array<() => void> = [];
+    for (const { object, elementId, batch } of this.nativeEntries) {
+      if (!object.visible || batch) continue;
+      if (object instanceof THREE.InstancedMesh) {
+        const ids = this.instanceLookup.get(object);
+        ids?.forEach((owner, index) => {
+          if (owner !== id) return;
+          const matrix = new THREE.Matrix4();
+          object.getMatrixAt(index, matrix);
+          object.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
+          object.instanceMatrix.needsUpdate = true;
+          restore.push(() => {
+            object.setMatrixAt(index, matrix);
+            object.instanceMatrix.needsUpdate = true;
+          });
+        });
+      } else if (elementId === id) {
+        object.visible = false;
+        restore.push(() => { object.visible = true; });
+      }
+    }
+    return restore;
+  }
+
+  private clearPoseMeshes(): void {
+    disposeObject(this.positionPreviewRoot);
+    this.positionPreviewRoot.clear();
+  }
+
+  private clearPositionPreview(): void {
+    if (!this.positionPreview) return;
+    for (const restore of this.positionPreview.restore) restore();
+    this.positionPreview = null;
+    this.clearPoseMeshes();
+    this.invalidateShadows();
+  }
+
 
   /** Draw historical outlines & translucent ghosts outside live batches, picking, extents and placement previews. */
   setRedlineComparison(sides: { readonly before: readonly Solid[]; readonly after: readonly Solid[] } | null): void {
@@ -1333,6 +1536,11 @@ export class ModelViewer3D {
   setGroupVisible(group: RenderGroup, visible: boolean) {
     if (visible) this.hiddenGroups.delete(group);
     else this.hiddenGroups.add(group);
+    const model = this.lastAuthored?.view;
+    if (model && this.travelGhostSelection) {
+      this.clearTravelGhost();
+      this.refreshTravelGhost(model);
+    }
   }
 
   /** One material per group, system colour, and registered material id (so instancing & wall batching still share materials). */
@@ -3140,6 +3348,10 @@ export class ModelViewer3D {
     this.controls.dispose();
     for (const entry of this.nativeEntries) disposeObject(entry.object);
     disposeObject(this.ghostRoot);
+    this.clearPositionPreview();
+    this.clearTravelGhost();
+    this.travelGhostMaterial?.dispose();
+    this.travelGhostMaterial = null;
     disposeObject(this.redlineBeforeRoot);
     disposeObject(this.redlineAfterRoot);
     disposeObject(this.joinRoot);
@@ -3220,6 +3432,23 @@ function disposeObject(object: THREE.Object3D) {
   object.traverse((child) => {
     if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) child.geometry.dispose();
   });
+}
+
+function travelEnvelopeGeometry(envelope: PlacedClearance): THREE.BufferGeometry {
+  const lower = envelope.corners.map((point) => kernelToScene(point.x, point.y, envelope.bottomMm));
+  const upper = envelope.corners.map((point) => kernelToScene(point.x, point.y, envelope.topMm));
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([...lower, ...upper].flatMap((point) => [...point]), 3));
+  geometry.setIndex([
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 1, 5, 0, 5, 4,
+    1, 2, 6, 1, 6, 5,
+    2, 3, 7, 2, 7, 6,
+    3, 0, 4, 3, 4, 7,
+  ]);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 async function storeyItems(model: FragmentsModel): Promise<{ name: string; localIds: number[] }[]> {
