@@ -5,6 +5,13 @@
  * takeoff on a trunk piece and Main deletes that piece, or changes it but keeps
  * its id. Every test asserts today's behaviour, not what we'd like.
  *
+ * Rerun on upstream main 00bc2a0e (field-level three-way merge). What changed
+ * from 4e1f8fff: a conflict now carries its `kind` (A); and when Main moved,
+ * rebuilt or split the host piece (B1-B3), threeWayMerge no longer conflicts:
+ * Main changed the piece's geometry, the branch changed its `branches` list,
+ * the fields are disjoint and `branches` is not a graph-coupling key, so the
+ * host is auto-merged and written. Only the landing (checkEdit) refuses it.
+ *
  * All records come from real commands (route_run, delete_elements, drag_run,
  * split_run); none is built by hand. A takeoff is not a model `Connection`: it
  * is the tap's `host` plus the trunk piece's `branches` list, so the branch
@@ -107,7 +114,11 @@ const MAIN_SPLIT: Command[] = [{ type: "split_run", idPrefix: "sp", segmentId: "
 /** Main rebuilds the trunk without its first stub, reusing the idPrefix: trunk-s2 now names the old trunk-s3 (as d03-s2 after #505). */
 const mainRebuild = (base: ModelState): Command[] => [{ type: "delete_elements", ids: trunkIds(base), policy: "cascade" }, trunk(L3.slice(1))];
 
-const BOTH_CHANGED = "Main and this branch both changed run segment trunk-s2, differently. Make the branch match Main or redo the change on the branch, then propose again.";
+/** The host record threeWayMerge writes to Main (00bc2a0e auto-merges it). */
+function writtenHost(merged: ReturnType<typeof threeWayMerge>) {
+  const rec = merged.writes.find((w) => w.elementId === "trunk-s2")?.record;
+  return rec?.kind === "run_segment" ? { start: rec.start, end: rec.end, branches: rec.branches } : undefined;
+}
 
 describe("merge probe: a branch's duct takeoff when Main changed or deleted the host trunk piece (today's behaviour)", () => {
   it("the branch, today: a side takeoff from route_run edits the host piece's branches list and makes no model Connection", () => {
@@ -127,8 +138,9 @@ describe("merge probe: a branch's duct takeoff when Main changed or deleted the 
     expect([...main.changed].sort()).toEqual(["trunk-f1", "trunk-f1-cap-b", "trunk-f2", "trunk-f2-cap-a", "trunk-s2"]);
     expect(validateModel(main.head)).toEqual([]);
 
+    // 00bc2a0e: the conflict now carries its kind.
     expect(merged.conflicts).toEqual([
-      { elementId: "trunk-s2", words: "run segment trunk-s2 was removed on Main after this branch started, but this branch changed it. Remove it on the branch too, or put it back on Main, then propose again." },
+      { elementId: "trunk-s2", kind: "deleted_on_main", words: "run segment trunk-s2 was removed on Main after this branch started, but this branch changed it. Remove it on the branch too, or put it back on Main, then propose again." },
     ]);
     expect(merged.writes.map((w) => w.elementId)).toEqual(["br-s1", "br-f1"]);
     expect(merged.alreadyOnMain).toEqual([]);
@@ -138,21 +150,24 @@ describe("merge probe: a branch's duct takeoff when Main changed or deleted the 
     expect(refusal(landed)).toEqual({ code: "disconnected", message: "Conical tap isn't on a trunk" });
   });
 
-  it("case B1 (real drag_run: the leg moved 2 ft, id kept), today: threeWayMerge conflicts on the host record; landing the other writes is refused: the branch duct is 24\" from its re-derived tap", () => {
+  it("case B1 (real drag_run: the leg moved 2 ft, id kept), today (00bc2a0e): threeWayMerge auto-merges the host record, no conflict; landing is refused: the branch duct is 24\" from its re-derived tap", () => {
     const { base, main, merged, landed } = mergeProbe(() => MAIN_DRAG);
     expect(seg(base, "trunk-s2")).toMatchObject({ start: { x: 6096, y: 0 }, end: { x: 6096, y: 6096 } });
     expect(seg(main.head, "trunk-s2")).toMatchObject({ start: { x: 6705.6, y: 0 }, end: { x: 6705.6, y: 6096 }, branches: [] });
     expect([...main.changed].sort()).toEqual(["trunk-f1", "trunk-f2", "trunk-s1", "trunk-s2", "trunk-s3"]);
     expect(validateModel(main.head)).toEqual([]);
 
-    expect(merged.conflicts).toEqual([{ elementId: "trunk-s2", words: BOTH_CHANGED }]);
-    expect(merged.writes.map((w) => w.elementId)).toEqual(["br-s1", "br-f1"]);
+    // 4e1f8fff: a "both changed" conflict on trunk-s2. 00bc2a0e: auto-merged, Main's geometry plus the branch's branches list.
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.autoMerged).toEqual(["trunk-s2"]);
+    expect(merged.writes.map((w) => w.elementId)).toEqual(["br-s1", "br-f1", "trunk-s2"]);
+    expect(writtenHost(merged)).toMatchObject({ start: { x: 6705.6, y: 0 }, end: { x: 6705.6, y: 6096 }, branches: ["br-f1"] });
     expect(merged.addConnections).toEqual([]);
 
     expect(refusal(landed)).toEqual({ code: "disconnected", message: "8\"Ø supply air duct is 24\" away from what it connects to" });
   });
 
-  it("case B2 (real delete + route_run with the same idPrefix: trunk-s2 is now the next leg along, as d03-s2), today: threeWayMerge conflicts on the host record; landing the other writes is refused: the branch duct is 159.806\" from its re-derived tap", () => {
+  it("case B2 (real delete + route_run with the same idPrefix: trunk-s2 is now the next leg along, as d03-s2), today (00bc2a0e): threeWayMerge auto-merges the host record, no conflict; landing is refused: the branch duct is 159.806\" from its re-derived tap", () => {
     const { main, merged, landed } = mergeProbe(mainRebuild);
     expect(seg(main.head, "trunk-s1")).toMatchObject({ start: { x: 6096, y: 0 }, end: { x: 6096, y: 6096 } });
     expect(seg(main.head, "trunk-s2")).toMatchObject({ start: { x: 6096, y: 6096 }, end: { x: 12192, y: 6096 }, branches: [] });
@@ -160,25 +175,32 @@ describe("merge probe: a branch's duct takeoff when Main changed or deleted the 
     expect([...main.changed].sort()).toEqual(["trunk-f1", "trunk-f2", "trunk-s1", "trunk-s2", "trunk-s3"]);
     expect(validateModel(main.head)).toEqual([]);
 
-    expect(merged.conflicts).toEqual([{ elementId: "trunk-s2", words: BOTH_CHANGED }]);
-    expect(merged.writes.map((w) => w.elementId)).toEqual(["br-s1", "br-f1"]);
+    // 4e1f8fff: a "both changed" conflict. 00bc2a0e: the branch's tap is listed on a different leg, with no conflict.
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.autoMerged).toEqual(["trunk-s2"]);
+    expect(merged.writes.map((w) => w.elementId)).toEqual(["br-s1", "br-f1", "trunk-s2"]);
+    expect(writtenHost(merged)).toMatchObject({ start: { x: 6096, y: 6096 }, end: { x: 12192, y: 6096 }, branches: ["br-f1"] });
     expect(merged.addConnections).toEqual([]);
 
     expect(refusal(landed)).toEqual({ code: "disconnected", message: "8\"Ø supply air duct is 159.806\" away from what it connects to" });
   });
 
-  it("case B3 (real split_run at 2000 mm: id kept on the shorter head, the tap's spot is now on the new tail sp-s1), today: threeWayMerge conflicts on the host record; landing the other writes is refused: the tap isn't on a trunk", () => {
+  it("case B3 (real split_run at 2000 mm: id kept on the shorter head, the tap's spot is now on the new tail sp-s1), today (00bc2a0e): threeWayMerge auto-merges the host record, no conflict; landing is refused: the tap is past the end of the shortened head", () => {
     const { main, merged, landed } = mergeProbe(() => MAIN_SPLIT);
     expect(seg(main.head, "trunk-s2")).toMatchObject({ start: { x: 6096, y: 0 }, end: { x: 6096, y: 2000 }, branches: [] });
     expect(seg(main.head, "sp-s1")).toMatchObject({ start: { x: 6096, y: 2000 }, end: { x: 6096, y: 6096 }, branches: [] });
     expect([...main.changed].sort()).toEqual(["sp-s1", "trunk-f2", "trunk-s2"]);
     expect(validateModel(main.head)).toEqual([]);
 
-    expect(merged.conflicts).toEqual([{ elementId: "trunk-s2", words: BOTH_CHANGED }]);
-    expect(merged.writes.map((w) => w.elementId)).toEqual(["br-s1", "br-f1"]);
+    // 4e1f8fff: a "both changed" conflict, then "isn't on a trunk" at landing. 00bc2a0e: auto-merged; the landing refusal changes
+    // because the written host now lists the tap, so the tap is checked against the 2000 mm head instead.
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.autoMerged).toEqual(["trunk-s2"]);
+    expect(merged.writes.map((w) => w.elementId)).toEqual(["br-s1", "br-f1", "trunk-s2"]);
+    expect(writtenHost(merged)).toMatchObject({ start: { x: 6096, y: 0 }, end: { x: 6096, y: 2000 }, branches: ["br-f1"] });
     expect(merged.addConnections).toEqual([]);
 
-    expect(refusal(landed)).toEqual({ code: "disconnected", message: "Conical tap isn't on a trunk" });
+    expect(refusal(landed)).toEqual({ code: "outside_host", message: "Conical tap (8\"Ø) would be within 0'-11 13/16\" of the end of 14\"x10\" supply air duct" });
   });
 
   it("case C (re-found by position), today: the branch point sits on a different piece than its id after a rebuild or split, and on none after a drag; replaying the branch by id is refused after a rebuild or split but follows the dragged leg", () => {
