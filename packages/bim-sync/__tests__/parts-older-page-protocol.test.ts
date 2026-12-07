@@ -485,6 +485,49 @@ describe("a part type an older page can't read", () => {
     expect(messages).toContainEqual(expect.objectContaining({ type: "state_at_result", requestId: "after-flush", revision: 3, elements: { "held-level": expect.objectContaining({ kind: "level" }) } }));
   });
 
+  it("holds a history read that names this copy, and reads another copy past this copy's held edit", async () => {
+    const initial = modelWith(drain, "state-at-copies");
+    const log = new GatedLog(initial);
+    const store = new GroupCommitMemoryStore(log);
+    const sequencer = await Sequencer.start(store, { windowMs: 0 });
+    const registry = new InMemoryBranchRegistry();
+    const other = await registry.create({ baseModelId: initial.modelId, name: "Other copy", baseRevision: initial.revision, createdBy: avery.id });
+    // Another copy, at revision 5: its revisions are not this hub's to hold back.
+    const otherStore = new InMemoryCommitStore({ ...modelWith(drain, other.modelId), revision: 5 as ModelState["revision"] });
+    const branches = new BranchService({
+      modelId: initial.modelId,
+      registry,
+      history: storeHistory(store),
+      historyOfBranch: async (branchId) => (branchId === other.branchId ? { history: storeHistory(otherStore), branch: other } : null),
+    });
+    const hub = new SyncHub(sequencer, { branches });
+    const messages: unknown[] = [];
+    const conn = { id: "copies-page", send: (data: string) => messages.push(JSON.parse(data)) };
+    hub.join(conn, { actorId: avery.id, canWrite: true });
+    await hub.handle(conn, JSON.stringify({ type: "hello", actor: avery, lastRevision: -1 }));
+    const read = (requestId: string, revision: "head" | number, model: "main" | { readonly branchId: string }) =>
+      hub.handle(conn, JSON.stringify({ type: "state_at", requestId, ids: ["held-level", "p-1"], revision, model }));
+    const flush = log.hold();
+    const edit = createLevel(sequencer, initial.revision, "held-level");
+    try {
+      await settle();
+      expect((await store.head()).revision).toBe(3);
+      expect(store.durableRevision()).toBe(2);
+      // On Main, "main" names this copy.
+      await read("main-head", "head", "main");
+      await read("main-held-revision", 3, "main");
+      await read("other-head", "head", { branchId: other.branchId });
+      await read("other-at-5", 5, { branchId: other.branchId });
+    } finally {
+      flush();
+      await edit;
+    }
+    expect(messages).toContainEqual(expect.objectContaining({ type: "state_at_result", requestId: "main-head", revision: 2, elements: expect.objectContaining({ "held-level": null }) }));
+    expect(messages).toContainEqual(expect.objectContaining({ type: "request_refused", requestId: "main-held-revision", reason: expect.stringMatching(/saved/) }));
+    expect(messages).toContainEqual(expect.objectContaining({ type: "state_at_result", requestId: "other-head", revision: 5, elements: expect.objectContaining({ "p-1": expect.objectContaining({ kind: "part" }) }) }));
+    expect(messages).toContainEqual(expect.objectContaining({ type: "state_at_result", requestId: "other-at-5", revision: 5 }));
+  });
+
   it("does not catch up across an own edit held while history was being read", async () => {
     const log = new GatedLog(modelWith(drain, "catch-up-durability"));
     const store = new GroupCommitMemoryStore(log);

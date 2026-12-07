@@ -37,13 +37,15 @@ import { isLineageClientMessage, LINEAGE_OLDER_SERVER_WORDS, LINEAGES_ROLES_FEAT
 import type { LineageService } from "./lineages/service";
 import { readOnlyWords } from "./lineages/rights";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
-import { HISTORY_EDIT_PENDING, type BranchService } from "./branches/service";
+import { HISTORY_EDIT_PENDING, stateAtReadsThisCopy, type BranchService } from "./branches/service";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
 
 export interface HubConnection {
   readonly id: string;
   send(data: string): void;
+  /** Optional file-backed host acknowledgement of this connection's precise committed revision. */
+  readonly confirmSavedSnapshot?: (revision: number) => Promise<boolean>;
 }
 
 export interface HubMetrics {
@@ -82,6 +84,8 @@ const RECOVERY_RETRY_MAX_MS = 5_000;
 export interface ConnectionPrincipal {
   readonly actorId: string;
   readonly canWrite: boolean;
+  /** Only a host that verified this person's account may establish private-note origin. */
+  readonly verifiedNoteAccountId?: string;
   /** Tell the editor its effective write permission for this copy. */
   readonly reportWriteAccess?: boolean;
   /** Round 11 (W11): what the person holds on the copy this hub serves and every copy above it. Absent: a host that decides per model only. */
@@ -288,6 +292,10 @@ export class SyncHub {
     return peerProtocol(this.peers.get(connectionId));
   }
 
+  private wantsSavedSnapshot(conn: HubConnection): boolean {
+    return conn.confirmSavedSnapshot !== undefined && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.savedSnapshotReceipts);
+  }
+
   /** This server and every signed-in connection advertise `feature` (none connected: only this server). */
   everyoneReads(feature: string): boolean {
     if (!peerHas(this.protocol, feature)) return false;
@@ -394,7 +402,7 @@ export class SyncHub {
     if (isBranchClientMessage(msg)) {
       const branches = this.options.branches;
       const reply = branches ? await branches.handle(msg, principal, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
-      if (msg.type === "state_at" && msg.model !== "main" && reply.type === "state_at_result" && this.visibleRevision(conn.id, reply.revision) < reply.revision) {
+      if (branches && msg.type === "state_at" && stateAtReadsThisCopy(msg.model, branches.current()) && reply.type === "state_at_result" && this.visibleRevision(conn.id, reply.revision) < reply.revision) {
         this.sendTo(conn, { type: "request_refused", requestId: msg.requestId, reason: HISTORY_EDIT_PENDING });
         return;
       }
@@ -427,7 +435,7 @@ export class SyncHub {
         // Interest is set before reading the head, so every later commit is filtered the new way.
         if (msg.interest) this.interests.set(conn.id, msg.interest);
         else this.interests.delete(conn.id);
-        await this.sendWelcome(conn, authorizeStarted);
+        await this.sendWelcome(conn, authorizeStarted, { join: true });
         for (const [id, p] of this.presence) this.sendTo(conn, { type: "presence", presence: p, connectionId: id });
         for (const hold of this.holds.current(Date.now())) if (hold.connectionId !== conn.id) this.sendTo(conn, hold);
         return;
@@ -477,7 +485,7 @@ export class SyncHub {
         try {
           outcome = readOnlyReason
             ? await this.sequencer.submit(msg.request, { readOnlyReason })
-            : await this.sequencer.submit(msg.request);
+            : await this.sequencer.submit(msg.request, principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : undefined);
         } catch (err) {
           if (this.origin.get(key) === conn.id) this.origin.delete(key);
           // Not decided, not saved: say so plainly and let the client retry with the same key.
@@ -497,7 +505,17 @@ export class SyncHub {
         this.metrics.commitMs.push(performance.now() - started);
         if (outcome.status === "committed") this.metrics.commits += 1;
         else this.metrics.rejections += 1;
-        this.sendTo(conn, { type: "outcome", idempotencyKey: msg.request.idempotencyKey, outcome });
+        let savedSnapshot = false;
+        if (outcome.status === "committed" && this.wantsSavedSnapshot(conn)) {
+          try { savedSnapshot = await conn.confirmSavedSnapshot?.(outcome.revision) ?? false; }
+          catch { console.warn("[bim-sync] the host could not confirm a saved snapshot", { revision: outcome.revision }); }
+          if (!savedSnapshot) {
+            this.metrics.unsaved += 1;
+            this.sendTo(conn, { type: "unsaved", idempotencyKey: key, reason: "storage_unavailable", message: "The authority has not confirmed the saved snapshot for this edit. Check the model before trying again." });
+            return;
+          }
+        }
+        this.sendTo(conn, { type: "outcome", idempotencyKey: msg.request.idempotencyKey, outcome, ...(savedSnapshot ? { savedSnapshot: true } : {}) });
         return;
       }
       case "heartbeat": {
@@ -612,8 +630,11 @@ export class SyncHub {
     return null;
   }
 
-  /** The model sliced to the connection's areas, with this server's protocol. */
-  private async sendWelcome(conn: HubConnection, authorizeStarted: number, recovery = false): Promise<void> {
+  /**
+   * The model sliced to the connection's areas, with this server's protocol. `join`: the page's first copy, sent on hello.
+   * `recovery`: a fresh copy the page was owed (see `recovering`).
+   */
+  private async sendWelcome(conn: HubConnection, authorizeStarted: number, { join = false, recovery = false } = {}): Promise<void> {
     const headStarted = performance.now();
     let head: ModelState | undefined;
     try {
@@ -636,8 +657,10 @@ export class SyncHub {
           this.headEpoch = snapshot.epoch;
         }
         const latest = Math.max(snapshot.model.revision, this.observedHead);
-        // A welcome replaces the whole view, so everything in it must be durable, other people's edits included.
-        if (this.visibleRevision(conn.id, latest) < latest || this.sequencer.durableRevision(latest) < latest) {
+        // A fresh copy replaces a view the page already has, so everything in it must be durable, other people's edits
+        // included. A page's first copy is the model as it stands, edits still being saved included: its durableRevision
+        // says what is saved, and its author is answered only once it is.
+        if (!join && (this.visibleRevision(conn.id, latest) < latest || this.sequencer.durableRevision(latest) < latest)) {
           this.recovering.add(conn.id);
           return;
         }
@@ -671,7 +694,9 @@ export class SyncHub {
     const durableRevision = Math.min(this.sequencer.durableRevision(head.revision), head.revision);
     const branch = this.options.branches?.current() ?? null;
     const principal = this.principals.get(conn.id);
-    const data = JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol: this.protocol,
+    const protocol = this.wantsSavedSnapshot(conn)
+      ? { ...this.protocol, features: [...this.protocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : this.protocol;
+    const data = JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
       ...(principal?.reportWriteAccess && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.modelWriteAccess) ? { canWrite: principal.canWrite } : {}),
       ...(branch ? { branch } : {}) } satisfies ServerMessage);
     const sent = performance.now();
@@ -783,7 +808,7 @@ export class SyncHub {
       const conn = this.connections.get(id);
       if (!conn) continue;
       this.recoveryReads.add(id);
-      void this.sendWelcome(conn, performance.now(), true)
+      void this.sendWelcome(conn, performance.now(), { recovery: true })
         .catch((err: unknown) => {
           console.error("[bim-sync] fresh copy after held changes failed", { id, err });
           if (this.connections.has(id)) this.scheduleRecoveryRetry(id);

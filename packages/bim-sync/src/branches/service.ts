@@ -1,4 +1,14 @@
-import { ForkHistoryError, branchModelId, forkSteps, parseBranchModelId, type BranchRef, type ModelState } from "@permitzip/bim-kernel";
+import {
+  ForkHistoryError,
+  HISTORY_MAIN_LINEAGE_ID,
+  branchModelId,
+  forkSteps,
+  parseBranchModelId,
+  summarizeChangeset,
+  type BranchRef,
+  type HistoryCommitSummary,
+  type ModelState,
+} from "@permitzip/bim-kernel";
 import { lineageChain, lineageLookup, lineageModelId } from "@permitzip/bim-kernel/lineages";
 import { answerCoverage, COVERAGE_WORDS, CoverageRefusal } from "./coverage";
 import { BRANCH_EDIT_REQUIRED, type BranchClientMessage, type BranchServerMessage } from "./protocol";
@@ -26,6 +36,8 @@ export interface BranchServiceOptions {
   readonly history: HistoryReader;
   /** On a branch: Main's history, for "compare with Main". */
   readonly main?: HistoryReader;
+  /** Optional sibling/child copy history lookup for visual branch-to-branch compare (Main vs branch or branch A vs branch B). */
+  readonly historyOfBranch?: (branchId: string) => Promise<{ readonly history: HistoryReader; readonly branch: BranchRef } | null>;
   /** On a branch: its record as loaded. */
   readonly branch?: BranchRef | null;
   /** The model as it stands (round 9 `coverage_check` reads classes, systems and sheets from it). Absent: coverage isn't served. */
@@ -38,6 +50,16 @@ export const NOT_ON_A_BRANCH = "This session is on Main, so there is no Main to 
 export const HISTORY_EDIT_PENDING = "This revision includes an edit of yours that is still being saved. Try again when it is saved.";
 const REQUEST_FAILED = "The model server couldn't do that just now; see its log. Try again.";
 const NO_SUCH_COPY = "That copy no longer exists. Pick another from the list.";
+
+/**
+ * Whether a `state_at` read names the copy this service serves (no model; "main" while on Main; this copy's own id). Only
+ * that history holds the caller's edits still being saved, so only that read is held back until they are.
+ */
+export function stateAtReadsThisCopy(model: "main" | { readonly branchId: string } | undefined, current: BranchRef | null): boolean {
+  if (model === undefined) return true;
+  if (model === "main") return current === null;
+  return current !== null && model.branchId === current.branchId;
+}
 
 function isLineageStore(registry: BranchRegistry): registry is BranchRegistry & LineageStore {
   return typeof Reflect.get(registry, "rows") === "function" && typeof Reflect.get(registry, "createCopy") === "function";
@@ -140,8 +162,16 @@ export class BranchService {
         return { type: "version_deleted", requestId, versionId: msg.versionId };
       }
       case "state_at": {
-        const history = msg.model === "main" ? this.mainHistory() : this.opts.history;
-        const visible = msg.model === "main" ? undefined : visibleRevision;
+        let history = this.opts.history;
+        if (msg.model === "main") {
+          history = this.branch ? this.mainHistory() : this.opts.history;
+        } else if (msg.model && typeof msg.model === "object") {
+          history = (await this.branchHistoryOf(msg.model.branchId, who)).history;
+        } else {
+          history = this.opts.history;
+        }
+        // Only a read of this copy can show the caller's own edit that is still being saved; Main and other copies keep their own.
+        const visible = stateAtReadsThisCopy(msg.model, this.branch) ? visibleRevision : undefined;
         let at = msg.revision;
         if (at === "head") {
           const head = await history.headRevision();
@@ -151,14 +181,122 @@ export class BranchService {
         return { type: "state_at_result", requestId, revision: at, elements: await history.elementsAt(at, msg.ids) };
       }
       case "changed_between": {
+        // Symmetric branch/model endpoint comparison (supports `Main <-> Branch`, `Branch A <-> Branch B`, or `revA <-> revB`).
+        if (typeof msg.to === "object" && msg.to !== null) {
+          type Hist = typeof this.opts.history;
+          const resolveEndpoint = async (
+            ep: number | "head" | { readonly model: "main"; readonly revision: number | "head" } | { readonly branchId: string; readonly revision: number | "head" },
+          ): Promise<{ readonly kind: "main"; readonly history: Hist; readonly rev: number } | { readonly kind: "branch"; readonly branch: BranchRef; readonly history: Hist; readonly rev: number }> => {
+            if (typeof ep === "number" || ep === "head") {
+              const rev = ep === "head" ? await this.opts.history.headRevision() : ep;
+              return this.branch
+                ? { kind: "branch", branch: this.branch, history: this.opts.history, rev }
+                : { kind: "main", history: this.opts.history, rev };
+            }
+            if ("model" in ep) {
+              const main = this.branch ? this.mainHistory() : this.opts.history;
+              const rev = ep.revision === "head" ? await main.headRevision() : ep.revision;
+              return { kind: "main", history: main, rev };
+            }
+            const b = await this.branchHistoryOf(ep.branchId, who);
+            const rev = ep.revision === "head" ? await b.history.headRevision() : ep.revision;
+            return { kind: "branch", branch: b.branch, history: b.history, rev };
+          };
+
+          const left = await resolveEndpoint(msg.from);
+          const right = await resolveEndpoint(msg.to);
+          const ids = new Set<string>();
+          if (left.kind === "main" && right.kind === "main") {
+            const lo = Math.min(left.rev, right.rev);
+            const hi = Math.max(left.rev, right.rev);
+            for (const id of await idsChangedBetween(left.history, lo, hi)) ids.add(id);
+          } else if (left.kind === "main" && right.kind === "branch") {
+            for (const id of await idsChangedMainVsBranch(right.branch, right.history, left.history, left.rev)) ids.add(id);
+          } else if (left.kind === "branch" && right.kind === "main") {
+            for (const id of await idsChangedMainVsBranch(left.branch, left.history, right.history, right.rev)) ids.add(id);
+          } else if (left.kind === "branch" && right.kind === "branch") {
+            if (left.branch.branchId === right.branch.branchId) {
+              const lo = Math.min(left.rev, right.rev);
+              const hi = Math.max(left.rev, right.rev);
+              for (const id of await idsChangedBetween(left.history, lo, hi)) ids.add(id);
+            } else {
+              const main = this.branch ? this.mainHistory() : this.opts.history;
+              const mainHead = await main.headRevision();
+              for (const id of await idsChangedBetween(left.history, left.branch.baseRevision, left.rev)) ids.add(id);
+              for (const id of await idsChangedBetween(right.history, right.branch.baseRevision, right.rev)) ids.add(id);
+              if (left.branch.baseRevision !== right.branch.baseRevision) {
+                const minBase = Math.min(left.branch.baseRevision, right.branch.baseRevision);
+                const maxBase = Math.min(mainHead, Math.max(left.branch.baseRevision, right.branch.baseRevision));
+                for (const id of await idsChangedBetween(main, minBase, maxBase)) ids.add(id);
+              }
+            }
+          }
+          return { type: "changed_between_result", requestId, ids: [...ids].sort(), truncated: false };
+        }
+
         const to = msg.to === "head" ? await this.opts.history.headRevision() : msg.to;
         if (typeof msg.from === "number") return { type: "changed_between_result", requestId, ids: await idsChangedBetween(this.opts.history, msg.from, to), truncated: false };
+        if ("branchId" in msg.from) {
+          const other = await this.branchHistoryOf(msg.from.branchId, who);
+          const otherRev = msg.from.revision === "head" ? await other.history.headRevision() : msg.from.revision;
+          const ids = new Set<string>();
+          if (!this.branch) {
+            for (const id of await idsChangedMainVsBranch(other.branch, other.history, this.opts.history, to)) ids.add(id);
+          } else if (other.branch.branchId === this.branch.branchId) {
+            for (const id of await idsChangedBetween(this.opts.history, otherRev, to)) ids.add(id);
+          } else {
+            const main = this.mainHistory();
+            const mainHead = await main.headRevision();
+            const minBase = Math.min(this.branch.baseRevision, other.branch.baseRevision);
+            for (const id of await idsChangedBetween(this.opts.history, this.branch.baseRevision, to)) ids.add(id);
+            for (const id of await idsChangedBetween(other.history, other.branch.baseRevision, otherRev)) ids.add(id);
+            if (this.branch.baseRevision !== other.branch.baseRevision) {
+              const maxBase = Math.min(mainHead, Math.max(this.branch.baseRevision, other.branch.baseRevision));
+              for (const id of await idsChangedBetween(main, minBase, maxBase)) ids.add(id);
+            }
+          }
+          return { type: "changed_between_result", requestId, ids: [...ids].sort(), truncated: false };
+        }
         const branch = this.branch;
         if (!branch) throw new BranchRefusal(NOT_ON_A_BRANCH);
         const main = this.mainHistory();
         const mainRevision = msg.from.revision === "head" ? await main.headRevision() : msg.from.revision;
         const ids = await idsChangedMainVsBranch(branch, this.opts.history, main, mainRevision);
         return { type: "changed_between_result", requestId, ids, truncated: false };
+      }
+      case "history_log": {
+        const limit = Math.min(200, Math.max(1, msg.limit ?? 60));
+        const includeBranches = msg.includeBranches ?? true;
+        const main = this.branch ? this.mainHistory() : this.opts.history;
+        const mainHead = await main.headRevision();
+        const mainFrom = Math.max(0, mainHead - limit);
+        const rawMain = await main.changesBetween(mainFrom, mainHead);
+        const mainCommits = rawMain.slice(-limit).map((cs) => summarizeChangeset(cs, HISTORY_MAIN_LINEAGE_ID));
+        const branchCommits: Record<string, readonly HistoryCommitSummary[]> = {};
+        if (includeBranches && this.opts.historyOfBranch) {
+          const visible = who.lineage && isLineageStore(registry)
+            ? await this.readableBranches(registry, who.lineage)
+            : await registry.list(this.baseModelId);
+          for (const b of visible) {
+            try {
+              const opened = await this.branchHistoryOf(b.branchId, who);
+              const bHead = await opened.history.headRevision();
+              if (bHead > b.baseRevision) {
+                const from = Math.max(b.baseRevision, bHead - limit);
+                const rawB = await opened.history.changesBetween(from, bHead);
+                branchCommits[b.branchId] = rawB
+                  .filter((cs) => Number(cs.revision) > b.baseRevision)
+                  .slice(-limit)
+                  .map((cs) => summarizeChangeset(cs, b.branchId));
+              } else {
+                branchCommits[b.branchId] = [];
+              }
+            } catch {
+              branchCommits[b.branchId] = [];
+            }
+          }
+        }
+        return { type: "history_log_result", requestId, mainHead, mainCommits, branchCommits };
       }
       case "coverage_check": {
         const head = this.opts.head;
@@ -192,6 +330,20 @@ export class BranchService {
     if (!byId.has(lineageId)) throw new BranchRefusal(NO_SUCH_COPY);
     const chain: LineageRow[] = lineageChain(lineageLookup(rows.map((r) => r.lineage)), lineageId).flatMap((l) => byId.get(l.lineage.id) ?? []);
     if (!rightsOn(lineage.rightsOf(chain), lineageId).has("edit")) throw new BranchRefusal(LINEAGE_RIGHTS_WORDS.noEdit);
+  }
+
+  private async branchHistoryOf(branchId: string, who: BranchCaller): Promise<{ readonly history: HistoryReader; readonly branch: BranchRef }> {
+    if (!this.opts.historyOfBranch) throw new BranchRefusal("This model server can compare with Main only.");
+    if (who.lineage && isLineageStore(this.opts.registry)) {
+      const rows = await this.opts.registry.rows(this.baseModelId);
+      const byId = new Map(rows.map((r) => [r.lineage.id, r]));
+      if (!byId.has(branchId)) throw new BranchRefusal(NO_SUCH_COPY);
+      const chain: LineageRow[] = lineageChain(lineageLookup(rows.map((r) => r.lineage)), branchId).flatMap((l) => byId.get(l.lineage.id) ?? []);
+      if (!rightsOn(who.lineage.rightsOf(chain), branchId).has("read")) throw new BranchRefusal(LINEAGE_RIGHTS_WORDS.noRead);
+    }
+    const found = await this.opts.historyOfBranch(branchId);
+    if (!found) throw new BranchRefusal(NO_SUCH_COPY);
+    return found;
   }
 
   private mainHistory(): HistoryReader {
