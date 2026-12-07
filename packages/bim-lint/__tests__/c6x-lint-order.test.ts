@@ -72,8 +72,8 @@ const ADDED_ENVELOPE = [
   "envelope-missing-thermal-zone",
 ];
 
-/** Named wall-to-roof bindings (#416) run immediately after the envelope rules. */
-const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage"];
+/** Named wall surface bindings (#416, #561) run immediately after the envelope rules. */
+const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target"];
 
 /** Motion pack (BD-02): swept moving-part clash, near-miss and self-clash rules (rank 150, after coordination). */
 const ADDED_MOTION = ["clash-motion", "clash-motion-near", "clash-motion-self", "clash-motion-untested"];
