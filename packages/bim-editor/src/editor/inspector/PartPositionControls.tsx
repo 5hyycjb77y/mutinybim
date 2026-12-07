@@ -16,11 +16,12 @@ interface Props {
   type: PartTypeDefinition
   canEdit: boolean
   onPreview: (preview: PartPositionPreview | null) => string | null
+  onShowTravel?: (enabled: boolean) => string | null
   onCommand: (command: Command) => string | null
 }
 
 /** The Inspector remounts this control when the selected instance or its type changes. */
-export function PartPositionControls({ part, type, canEdit, onPreview, onCommand }: Props) {
+export function PartPositionControls({ part, type, canEdit, onPreview, onShowTravel, onCommand }: Props) {
   const [preview, setPreview] = useState<PartPositionPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const showingPreview = useRef(false)
@@ -86,9 +87,28 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onCommand
       })}
       <div className="flex items-center gap-2">
         <Button type="button" size="sm" data-testid="part-position-set" disabled={!canEdit || !preview} onClick={save}>Set</Button>
+        {onShowTravel && !part.planned && positions.some((p) => p.role === 'travel' && p.sweep) && (
+          <ShowTravelButton onShowTravel={onShowTravel} onError={setError} />
+        )}
         {preview && <span role="status" className="text-xs text-muted-foreground" data-testid="part-position-preview-tell">Preview · Only you</span>}
       </div>
       {error && <p role="alert" className="text-sm text-danger-600">{error}</p>}
     </section>
+  )
+}
+
+function ShowTravelButton({ onShowTravel, onError }: {
+  onShowTravel: (enabled: boolean) => string | null
+  onError: (error: string | null) => void
+}) {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => () => { onShowTravel(false) }, [onShowTravel])
+  return (
+    <Button type="button" size="sm" variant={visible ? 'secondary' : 'outline'} aria-pressed={visible}
+      data-testid="part-show-travel" onClick={() => {
+        const refusal = onShowTravel(!visible)
+        onError(refusal)
+        setVisible(!visible && !refusal)
+      }}>Show travel</Button>
   )
 }

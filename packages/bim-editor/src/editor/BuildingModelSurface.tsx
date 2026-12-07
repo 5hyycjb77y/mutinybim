@@ -1110,10 +1110,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       }
       const view = item.kind === 'view' ? index?.views.find((v) => v.id === item.id) : undefined
       displayChosenRef.current = display !== undefined
-      setViewDisplay(display ?? (view ? viewDisplayPrefs.displayFor(view) : 'model'))
+      const nextDisplay = display ?? (view ? viewDisplayPrefs.displayFor(view) : 'model')
+      setViewDisplay(nextDisplay)
       setVerticalViewTool(null)
       // Equipment picked on a live diagram stays picked in the plan or 3D (and the other way): the diagram is the model.
-      if (!view?.props?.diagram && !from?.props?.diagram) setSelection(null)
+      // Keep the selected part and its travel overlay when switching between live model cameras.
+      const travelView = item.kind === 'model' || (nextDisplay === 'model' && (view?.viewType === 'floor_plan' || view?.viewType === 'ceiling_plan' || view?.viewType === 'three_d'))
+      const keepTravel = travelView && sessionRef.current?.viewer?.hasTravelGhost()
+      if (!keepTravel && !view?.props?.diagram && !from?.props?.diagram) setSelection(null)
       setPlaceLevel(null)
       setReturnSheet(null)
     },
@@ -4865,6 +4869,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   ) : (
                   <SelectionPanel
                     projectId={projectId}
+                    travelViewOpen={livePlanOpen || (live3dOpen && !scheduleGridOpen)}
                     equipmentParameters={equipmentLibrary.parameters}
                     selection={selection}
                     session={live}
