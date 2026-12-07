@@ -135,6 +135,7 @@ import {
 import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
+import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 
 /**
  * MutinyBIM flagship default showcase model:
@@ -5851,5 +5852,6 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  m = runCmds(m, showcaseInverseTrigAngleSheet());
   return m;
 }
