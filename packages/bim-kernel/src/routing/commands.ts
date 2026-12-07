@@ -270,7 +270,8 @@ class RouteBuilder {
           return { kind: "run_branch", ref: null, position: at.branch, outward: at.outward, size: null, label: name, branch: { host, s, side: 1, dir }, ...(host.partition ? { zone: host.partition.zone } : {}) };
         }
         const pitched = host.domain === "pipe" && isPitchedOrLevel(host);
-        if (Math.abs(host.start.z - host.end.z) > this.tol && !pitched) refuse("unsupported_geometry", `Branches leave level runs only; ${name} is vertical`, [host.id]);
+        const levelRun = Math.abs(host.start.z - host.end.z) <= this.tol;
+        if (!levelRun && !pitched) refuse("unsupported_geometry", `Branches leave level runs only; ${name} is vertical`, [host.id]);
         const s = Math.round((((onTrunk.x - host.start.x) * axis.x + (onTrunk.y - host.start.y) * axis.y) / (planAxis * planAxis)) * 1000) / 1000;
         if (ep.face) {
           const word = ep.face === "top" ? "top" : "bottom";
@@ -298,6 +299,10 @@ class RouteBuilder {
         }
         if (!next) refuse("invalid_value", "A branch needs a point on the trunk and at least one point beyond it");
         const left = { x: -axis.y, y: axis.x };
+        const across = ((onTrunk.x - host.start.x) * left.x + (onTrunk.y - host.start.y) * left.y) / planAxis;
+        if (levelRun && Math.abs(across) > hostHalfWidth(host.size) + this.tol) {
+          refuse("unsupported_geometry", `The side branch point is outside ${name}. Place the branch point on the trunk.`, [host.id]);
+        }
         const along = (next.x - onTrunk.x) * left.x + (next.y - onTrunk.y) * left.y;
         if (Math.abs(along) < this.tol) refuse("unsupported_geometry", `The branch has to leave ${name} from its side`, [host.id]);
         const side: 1 | -1 = along > 0 ? 1 : -1;
