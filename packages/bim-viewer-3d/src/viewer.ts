@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, elementEntries, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, elementEntries, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { liveDisplayOf, liveViewRangeExcludes, type CategoryView } from "./live-display";
 import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan-graphics";
 import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-underlays";
@@ -16,7 +16,7 @@ import { SceneLightingController, type SceneLightEmitter, type SceneLightingPres
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { ifcPlacementToScene, kernelToScene, MM, sceneToKernel, toColumnMajor, type Mat4Rows, type Vec3Tuple } from "./coords";
 import { robustCore } from "./framing";
-import { DEFAULT_ELEVATIONS, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralMaterialMaps } from "./procedural-textures";
 import { materialOf, parseHexColor, type MaterialPattern } from "@permitzip/bim-kernel";
@@ -336,6 +336,8 @@ export class ModelViewer3D {
   private readonly nativeRoot = new THREE.Group();
   /** Placement / move preview: drawn over the model, never picked. */
   private readonly ghostRoot = new THREE.Group();
+  private readonly positionPreviewRoot = new THREE.Group();
+  private positionPreview: { part: PartInstance; pose: { values: Record<string, ParamValue>; positionId?: string }; restore: Array<() => void> } | null = null;
   private readonly redlineBeforeRoot = new THREE.Group();
   private readonly redlineAfterRoot = new THREE.Group();
   /** Hover pre-highlight and group selection, over the model; never picked. */
@@ -563,7 +565,7 @@ export class ModelViewer3D {
     groundShadow.name = "architectural-ground-shadow";
     this.groundShadowPlane = groundShadow;
     this.scene.add(groundShadow);
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -953,6 +955,9 @@ export class ModelViewer3D {
    * provisional style.
    */
   setAuthored(accepted: ModelState, view: ModelState = accepted, levels: ReadonlySet<string> | null = this.authoredLevels) {
+    const preview = this.positionPreview;
+    const previousView = this.lastAuthored?.view;
+    this.clearPositionPreview();
     this.lastAuthored = { accepted, view };
     for (const entry of this.nativeEntries) {
       this.nativeRoot.remove(entry.object);
@@ -1011,6 +1016,9 @@ export class ModelViewer3D {
         const selected = this.selected?.source === "native" && this.selected.elementId === s.elementId;
         this.drawSolid(s, selected ? this.palette.selected : provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed");
       }
+    }
+    if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
+      this.setPositionPreview(preview.part.id, preview.pose);
     }
     this.keepInPlanCut(this.authoredBox());
     this.drawPlanSymbols();
@@ -1119,6 +1127,84 @@ export class ModelViewer3D {
     }
     this.keepInPlanCut(new THREE.Box3().setFromObject(this.ghostRoot));
   }
+
+  /** Display a private pose of the selected part. Only Set submits a model command. */
+  setPositionPreview(partId: string, pose: { values: Record<string, ParamValue>; positionId?: string } | null): string | null {
+    if (!pose) {
+      if (this.positionPreview?.part.id === partId) this.clearPositionPreview();
+      return null;
+    }
+    const view = this.lastAuthored?.view;
+    const part = view?.elements[partId];
+    if (!view || part?.kind !== "part") return null;
+    try {
+      const posed = { ...part, ...pose, values: { ...part.values, ...pose.values } };
+      const solids = elementSolids(posed, this.elevations, view);
+      if (!this.positionPreview || this.positionPreview.part !== part) {
+        this.clearPositionPreview();
+        this.positionPreview = { part, pose, restore: this.hidePartForPreview(part.id) };
+      }
+      this.positionPreview.pose = pose;
+      this.clearPoseMeshes();
+      // Without a visible original (hidden group, level or phase) there is nothing to replace.
+      if (!this.positionPreview.restore.length) return null;
+      for (const solid of solids) {
+        if (this.hiddenGroups.has(solid.group)) continue;
+        const geometry = solidGeometry(solid);
+        const mesh = new THREE.Mesh(geometry, this.palette.selected);
+        placeSolid(mesh, solid);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.selectedEdge));
+        this.positionPreviewRoot.add(mesh);
+      }
+      this.invalidateShadows();
+      return null;
+    } catch (error) {
+      this.clearPositionPreview();
+      return error instanceof Error ? error.message : "This position could not be drawn.";
+    }
+  }
+
+  /** Find the saved objects once per scrub, including every primitive in a shared instance batch. */
+  private hidePartForPreview(id: ElementId): Array<() => void> {
+    const restore: Array<() => void> = [];
+    for (const { object, elementId, batch } of this.nativeEntries) {
+      if (!object.visible || batch) continue;
+      if (object instanceof THREE.InstancedMesh) {
+        const ids = this.instanceLookup.get(object);
+        ids?.forEach((owner, index) => {
+          if (owner !== id) return;
+          const matrix = new THREE.Matrix4();
+          object.getMatrixAt(index, matrix);
+          object.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
+          object.instanceMatrix.needsUpdate = true;
+          restore.push(() => {
+            object.setMatrixAt(index, matrix);
+            object.instanceMatrix.needsUpdate = true;
+          });
+        });
+      } else if (elementId === id) {
+        object.visible = false;
+        restore.push(() => { object.visible = true; });
+      }
+    }
+    return restore;
+  }
+
+  private clearPoseMeshes(): void {
+    disposeObject(this.positionPreviewRoot);
+    this.positionPreviewRoot.clear();
+  }
+
+  private clearPositionPreview(): void {
+    if (!this.positionPreview) return;
+    for (const restore of this.positionPreview.restore) restore();
+    this.positionPreview = null;
+    this.clearPoseMeshes();
+    this.invalidateShadows();
+  }
+
 
   /** Draw historical outlines & translucent ghosts outside live batches, picking, extents and placement previews. */
   setRedlineComparison(sides: { readonly before: readonly Solid[]; readonly after: readonly Solid[] } | null): void {
@@ -3140,6 +3226,7 @@ export class ModelViewer3D {
     this.controls.dispose();
     for (const entry of this.nativeEntries) disposeObject(entry.object);
     disposeObject(this.ghostRoot);
+    this.clearPositionPreview();
     disposeObject(this.redlineBeforeRoot);
     disposeObject(this.redlineAfterRoot);
     disposeObject(this.joinRoot);
