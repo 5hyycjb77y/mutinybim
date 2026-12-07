@@ -5,6 +5,7 @@ import { workingSpaceZone } from '@permitzip/bim-pack-electrical/host'
 import {
   CLEARANCE_FACES,
   CLEARANCE_PURPOSE_LABELS,
+  clearanceLabel,
   hostState,
   localBounds,
   partClearances,
@@ -185,7 +186,7 @@ function ClearanceList({
             <Item key={z.id} size="xs" data-testid={`clearance-${z.id}`}>
               <ItemContent>
                 <ItemTitle className="text-xs font-normal">
-                  {z.name}
+                  {clearanceLabel(z)}
                   {z.overridden ? ' (this part)' : ''}
                 </ItemTitle>
                 <ItemDescription className="text-xs">

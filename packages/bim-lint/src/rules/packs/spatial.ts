@@ -1,6 +1,7 @@
-import { DEDICATED_SPACE_RULE, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, lengthText, partClearances, unitSystemOf, type BimElement, type Discipline, type PartInstance, type PlacedClearance } from "@permitzip/bim-kernel";
+import { DEDICATED_SPACE_RULE, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, lengthText, partBaseMm, partClearances, partSweep, placeClearance, unitSystemOf, type BimElement, type Discipline, type PartInstance, type PlacedClearance, type PartPosition, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { measurePair, prismConvex, type Aabb, type Convex } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
+import { sweepWitnessPieces } from "../../shapes";
 import type { LinkedKind } from "../../types";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -53,6 +54,61 @@ function intruders(ctx: RuleContext, part: PartInstance, box: Aabb): BodyRecord[
   });
 }
 
+/** Swept boxes select candidates. A tested pair of solids can witness a hit. */
+function checkSweptClearance(ctx: RuleContext, part: PartInstance, def: PartTypeDefinition, position: PartPosition, zone: PlacedClearance | undefined, tol: number): void {
+  const sweep = position.sweep;
+  if (!sweep) return;
+  const units = unitSystemOf(ctx.model);
+  const result = partSweep(def, part.values, sweep, "fine", units);
+  const subject = `${part.id}/${position.id}.swept`;
+  const name = position.name.toLowerCase();
+  const base = partBaseMm(ctx.model, part);
+  const owner = ctx.name(part.id);
+  const at = { level: ctx.levelNameOf(part), x_ft: feet(part.position.x), y_ft: feet(part.position.y), z_ft: feet(base) };
+  if ("refusedAt" in result || (result.uncertified && !result.reach)) {
+    const why = "refusedAt" in result ? result.why : result.uncertified;
+    ctx.emit({
+      rule: "clearance-intrusion", severity: "warning", elementIds: [part.id], subject, at,
+      message: clip(`Incomplete clearance coverage for ${owner}'s ${name}. No proven travel reach. ${why}`),
+    });
+  }
+  if ("refusedAt" in result || !zone) return;
+
+  const enclosure = zone.reach ? placeClearance({ ...zone, ...zone.reach }, part, base, base) : zone;
+  const solid = zoneSolid(enclosure, 0);
+  if (!solid) return;
+  const samples: Convex[][] = [];
+  for (const body of intruders(ctx, part, solid.box)) {
+    const obstacle = body.elementId ? ctx.model.elements[body.elementId] : undefined;
+    // A rectangular straight run is its solid prism. Fallback boxes and hulls cannot witness contact.
+    const exact = obstacle?.kind === "run_segment" && obstacle.size.shape === "rect" ? body.pieces() : [];
+    if (exact.length && measurePair([solid.convex], exact, 0).kind !== "overlap") continue;
+    let witness: { value: number; depth: number } | undefined;
+    if (exact.length) {
+      for (const [i, state] of result.states.entries()) {
+        const pieces = samples[i] ??= sweepWitnessPieces(state, part, base);
+        const hit = measurePair(pieces, exact, 0);
+        if (hit.kind === "overlap" && hit.depthMm > tol + 1e-6) {
+          witness = { value: state.value, depth: hit.depthMm };
+          break;
+        }
+      }
+    }
+    const other = body.linked ? `${body.linked.name} (linked)` : ctx.name(body.elementId ?? "");
+    const motion = result.uncertified ? "uncertified travel" : "travel";
+    const message = witness
+      ? `Tested pose ${sweep.param} = ${Math.round(witness.value * 1e6) / 1e6} (${motion}): ${other} is ${lengthText(witness.depth, units)} into ${owner}'s ${name}`
+      : `Possible contact during ${motion} in ${owner}'s ${name} with ${other}. Contact remains unverified.`;
+    ctx.emit({
+      rule: "clearance-intrusion",
+      severity: witness && clearancePurpose(zone.purpose)?.severity === "error" ? "error" : "warning",
+      elementIds: body.elementId ? [part.id, body.elementId] : [part.id], subject, at,
+      ...(body.linked ? { linked: [body.linked] } : {}),
+      message: clip(message),
+    });
+  }
+}
+
 export const clearanceRules: readonly RuleDef[] = [
   {
     id: "clearance-intrusion",
@@ -69,12 +125,24 @@ export const clearanceRules: readonly RuleDef[] = [
       return "No part in this model has clearance zones yet (part editor › Clearances, Properties › Clearances, or bim_set_clearances)";
     },
     run: (ctx, el) => {
-      if (el.kind !== "part") return;
+      if (el.kind !== "part" || el.planned !== undefined) return;
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const owner = ctx.name(el.id);
       const units = unitSystemOf(ctx.model);
       const reported = new Set<string>();
-      for (const zone of partClearances(ctx.model, el)) {
+      const zones = partClearances(ctx.model, el);
+      const type = ctx.model.elements[el.typeId];
+      const sweeps = new Set<string>();
+      if (type?.kind === "part_type") {
+        for (const position of type.definition.positions ?? []) {
+          if (position.role !== "travel" || !position.sweep) continue;
+          const id = `${position.id}.swept`;
+          sweeps.add(id);
+          checkSweptClearance(ctx, el, type.definition, position, zones.find((zone) => zone.id === id), tol);
+        }
+      }
+      for (const zone of zones) {
+        if (sweeps.has(zone.id)) continue;
         // Dedicated zones keep out only foreign systems: dedicated-space-intrusion reports them.
         if (zone.excludes === "foreign_systems") continue;
         const solid = zoneSolid(zone, tol);
