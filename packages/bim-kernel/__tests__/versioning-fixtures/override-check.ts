@@ -4,8 +4,8 @@
  * it lists (a stale entry), so the list can't quietly outgrow what it explains.
  *
  * Origin: Station 9's heavy chain at c4b03d6c, where each element an engine change rebuilds differently is listed with
- * the fields that may differ (benchmarks/station-9/heavy/chain/expected.json:43-93), and run-chain.mts:91-101 fails on
- * an unlisted difference or a listed element that builds as before.
+ * the fields that may differ (benchmarks/station-9/heavy/chain/expected.json:43-93). run-chain.mts reads the list at
+ * :91-101 and fails on an unlisted difference (:143-148) or a listed element that builds as before (:156).
  *
  * Fitted to the maintainer's rebase: `checkRebase` compares what the commands did on the base (`base` ->
  * `originalAfter`) with what they did on the new head (`head` -> `rebasedAfter`). A `rebased` result whose outcome
