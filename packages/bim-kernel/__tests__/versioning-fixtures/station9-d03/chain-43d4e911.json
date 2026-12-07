@@ -1,0 +1,852 @@
+{
+ "checkout": "43d4e9113112a7a07e3f3240b96ffe8e5db1281e",
+ "chain": {
+  "steps": [
+   "01-station9b.ts",
+   "02-opening-hosts-b.ts",
+   "03-structure.ts",
+   "04-electrical.ts",
+   "05-neon-mep-stageb.ts",
+   "06-civil-b.ts",
+   "07-sprinklers-b.ts",
+   "08-plumbing-b.ts",
+   "09-mep-systems-b.ts"
+  ],
+  "elementsAfter08": 1779,
+  "elementsAfter09": 3144,
+  "step09Commands": 1404,
+  "firstCommandIndex": {
+   "d15": 521,
+   "d03": 1226,
+   "d01": 1238
+  },
+  "step09HeldNamingD01": []
+ },
+ "commands": {
+  "d15": [
+   {
+    "type": "route_run",
+    "idPrefix": "s9mx-duct-m31-v1-d15",
+    "levelId": "station9b-level-MECH-frame-103353",
+    "domain": "duct",
+    "size": {
+     "shape": "rect",
+     "width": 450,
+     "height": 550
+    },
+    "elevationMm": 2400,
+    "system": {
+     "id": "s9mx-sys-mech-supply-air",
+     "kind": "supply_air",
+     "name": "Station 9 B MECH supply air ductwork (salvage)"
+    },
+    "points": [
+     {
+      "x": 40400,
+      "y": 6320
+     },
+     {
+      "x": 41658,
+      "y": 6320
+     }
+    ]
+   },
+   {
+    "type": "set_element_values",
+    "elementIds": [
+     "s9mx-duct-m31-v1-d15-s1"
+    ],
+    "values": {
+     "station9.source": "M3.1-R0 high-level view duct 450X550 at 1681.9, 831.8 pt; drawn 23.3 pt wide; centreline 1543.3,870.3 -> 1614.6,870.3 pt",
+     "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+     "station9.stage": "B"
+    }
+   }
+  ],
+  "d03": [
+   {
+    "type": "route_run",
+    "idPrefix": "s9mx-duct-m31-v1-d03",
+    "levelId": "station9b-level-MECH-frame-103353",
+    "domain": "duct",
+    "size": {
+     "shape": "rect",
+     "width": 450,
+     "height": 450
+    },
+    "elevationMm": 2400,
+    "system": {
+     "id": "s9mx-sys-mech-supply-air",
+     "kind": "supply_air",
+     "name": "Station 9 B MECH supply air ductwork (salvage)"
+    },
+    "points": [
+     {
+      "x": 40790,
+      "y": 6320
+     },
+     {
+      "x": 40790,
+      "y": 11564
+     },
+     {
+      "x": 37569,
+      "y": 11564
+     }
+    ],
+    "from": {
+     "kind": "run_branch",
+     "segmentId": "s9mx-duct-m31-v1-d15-s1"
+    }
+   },
+   {
+    "type": "set_element_values",
+    "elementIds": [
+     "s9mx-duct-m31-v1-d03-s1",
+     "s9mx-duct-m31-v1-d03-s2",
+     "s9mx-duct-m31-v1-d03-s3"
+    ],
+    "values": {
+     "station9.source": "M3.1-R0 high-level view duct 450X450, 450X450 at 1498.1, 573.1 pt; drawn 25.9 pt wide; centreline 1382.9,573.2 -> 1565.4,573.2 -> 1565.4,858.7 pt; tees into s9mx-duct-m31-v1-d15 (end within 206 mm of its side); branch off s9mx-duct-m31-v1-d15-s1",
+     "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+     "station9.stage": "B"
+    }
+   }
+  ],
+  "d01": [
+   {
+    "type": "route_run",
+    "idPrefix": "s9mx-duct-m31-v1-d01",
+    "levelId": "station9b-level-MECH-frame-103353",
+    "domain": "duct",
+    "size": {
+     "shape": "rect",
+     "width": 450,
+     "height": 350
+    },
+    "elevationMm": 2400,
+    "system": {
+     "id": "s9mx-sys-mech-supply-air",
+     "kind": "supply_air",
+     "name": "Station 9 B MECH supply air ductwork (salvage)"
+    },
+    "points": [
+     {
+      "x": 40790,
+      "y": 10188
+     },
+     {
+      "x": 38867,
+      "y": 10188
+     }
+    ],
+    "from": {
+     "kind": "run_branch",
+     "segmentId": "s9mx-duct-m31-v1-d03-s2"
+    }
+   },
+   {
+    "type": "set_element_values",
+    "elementIds": [
+     "s9mx-duct-m31-v1-d01-s1",
+     "s9mx-duct-m31-v1-d01-s2"
+    ],
+    "values": {
+     "station9.source": "M3.1-R0 high-level view duct 450X350 at 1514.7, 651.1 pt; drawn 25.7 pt wide; centreline 1456.4,651.2 -> 1551.4,651.2 pt; tees into s9mx-duct-m31-v1-d03 (end within 248 mm of its side); branch off s9mx-duct-m31-v1-d03-s2",
+     "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+     "station9.stage": "B"
+    }
+   }
+  ]
+ },
+ "branchOnMinimal": {
+  "ok": true,
+  "tap": {
+   "id": "s9mx-duct-m31-v1-d01-f2",
+   "host": {
+    "segmentId": "s9mx-duct-m31-v1-d03-s2",
+    "s": 3493,
+    "side": 1
+   },
+   "position": {
+    "x": 40790,
+    "y": 10188,
+    "z": 2400
+   }
+  }
+ },
+ "chainAfter09": {
+  "s9mx-duct-m31-v1-d01-f1": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d01-f1",
+   "kind": "run_fitting",
+   "fittingType": "transition",
+   "label": "Transition",
+   "position": {
+    "x": 40415,
+    "y": 10188,
+    "z": 2400
+   },
+   "ports": [
+    {
+     "id": "a",
+     "position": {
+      "x": 40415,
+      "y": 10188,
+      "z": 2400
+     },
+     "direction": {
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     "size": {
+      "shape": "rect",
+      "width": 431.79999999999995,
+      "height": 350
+     },
+     "link": {
+      "elementId": "s9mx-duct-m31-v1-d01-s1",
+      "port": "end"
+     }
+    },
+    {
+     "id": "b",
+     "position": {
+      "x": 40415,
+      "y": 10188,
+      "z": 2400
+     },
+     "direction": {
+      "x": -1,
+      "y": 0,
+      "z": 0
+     },
+     "size": {
+      "shape": "rect",
+      "width": 450,
+      "height": 350
+     },
+     "link": {
+      "elementId": "s9mx-duct-m31-v1-d01-s2",
+      "port": "start"
+     }
+    }
+   ],
+   "family": "duct.transition.concentric",
+   "params": {
+    "wall_angle_deg": 30
+   }
+  },
+  "s9mx-duct-m31-v1-d01-f2": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d01-f2",
+   "kind": "run_fitting",
+   "fittingType": "tap",
+   "label": "Straight tap",
+   "position": {
+    "x": 40790,
+    "y": 10188,
+    "z": 2400
+   },
+   "ports": [
+    {
+     "id": "branch",
+     "position": {
+      "x": 40565,
+      "y": 10188,
+      "z": 2400
+     },
+     "direction": {
+      "x": -1,
+      "y": 0,
+      "z": 0
+     },
+     "size": {
+      "shape": "rect",
+      "width": 431.79999999999995,
+      "height": 350
+     },
+     "link": {
+      "elementId": "s9mx-duct-m31-v1-d01-s1",
+      "port": "start"
+     }
+    }
+   ],
+   "host": {
+    "segmentId": "s9mx-duct-m31-v1-d03-s2",
+    "s": 3493,
+    "side": 1
+   },
+   "family": "duct.tap.straight",
+   "params": {
+    "collar_mm": 50.8
+   }
+  },
+  "s9mx-duct-m31-v1-d01-s1": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d01-s1",
+   "kind": "run_segment",
+   "start": {
+    "x": 40565,
+    "y": 10188,
+    "z": 2400
+   },
+   "end": {
+    "x": 40415,
+    "y": 10188,
+    "z": 2400
+   },
+   "size": {
+    "shape": "rect",
+    "width": 431.79999999999995,
+    "height": 350
+   },
+   "links": {
+    "end": {
+     "elementId": "s9mx-duct-m31-v1-d01-f1",
+     "port": "a"
+    },
+    "start": {
+     "elementId": "s9mx-duct-m31-v1-d01-f2",
+     "port": "branch"
+    }
+   },
+   "branches": [],
+   "flow": 0,
+   "values": {
+    "station9.source": "M3.1-R0 high-level view duct 450X350 at 1514.7, 651.1 pt; drawn 25.7 pt wide; centreline 1456.4,651.2 -> 1551.4,651.2 pt; tees into s9mx-duct-m31-v1-d03 (end within 248 mm of its side); branch off s9mx-duct-m31-v1-d03-s2",
+    "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+    "station9.stage": "B"
+   }
+  },
+  "s9mx-duct-m31-v1-d01-s2": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d01-s2",
+   "kind": "run_segment",
+   "start": {
+    "x": 40415,
+    "y": 10188,
+    "z": 2400
+   },
+   "end": {
+    "x": 38867,
+    "y": 10188,
+    "z": 2400
+   },
+   "size": {
+    "shape": "rect",
+    "width": 450,
+    "height": 350
+   },
+   "links": {
+    "start": {
+     "elementId": "s9mx-duct-m31-v1-d01-f1",
+     "port": "b"
+    }
+   },
+   "branches": [],
+   "flow": 0,
+   "values": {
+    "station9.source": "M3.1-R0 high-level view duct 450X350 at 1514.7, 651.1 pt; drawn 25.7 pt wide; centreline 1456.4,651.2 -> 1551.4,651.2 pt; tees into s9mx-duct-m31-v1-d03 (end within 248 mm of its side); branch off s9mx-duct-m31-v1-d03-s2",
+    "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+    "station9.stage": "B"
+   }
+  },
+  "s9mx-duct-m31-v1-d03-f1": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d03-f1",
+   "kind": "run_fitting",
+   "fittingType": "transition",
+   "label": "Transition",
+   "position": {
+    "x": 40790,
+    "y": 6695,
+    "z": 2400
+   },
+   "ports": [
+    {
+     "id": "a",
+     "position": {
+      "x": 40790,
+      "y": 6695,
+      "z": 2400
+     },
+     "direction": {
+      "x": 0,
+      "y": -1,
+      "z": 0
+     },
+     "size": {
+      "shape": "rect",
+      "width": 431.79999999999995,
+      "height": 450
+     },
+     "link": {
+      "elementId": "s9mx-duct-m31-v1-d03-s1",
+      "port": "end"
+     }
+    },
+    {
+     "id": "b",
+     "position": {
+      "x": 40790,
+      "y": 6695,
+      "z": 2400
+     },
+     "direction": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+     },
+     "size": {
+      "shape": "rect",
+      "width": 450,
+      "height": 450
+     },
+     "link": {
+      "elementId": "s9mx-duct-m31-v1-d03-s2",
+      "port": "start"
+     }
+    }
+   ],
+   "family": "duct.transition.concentric",
+   "params": {
+    "wall_angle_deg": 30
+   }
+  },
+  "s9mx-duct-m31-v1-d03-f2": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d03-f2",
+   "kind": "run_fitting",
+   "fittingType": "elbow",
+   "label": "90° elbow",
+   "position": {
+    "x": 40790,
+    "y": 11564,
+    "z": 2400
+   },
+   "angleDeg": 90,
+   "ports": [
+    {
+     "id": "a",
+     "position": {
+      "x": 40790,
+      "y": 11564,
+      "z": 2400
+     },
+     "direction": {
+      "x": 0,
+      "y": -1,
+      "z": 0
+     },
+     "size": {
+      "shape": "rect",
+      "width": 450,
+      "height": 450
+     },
+     "link": {
+      "elementId": "s9mx-duct-m31-v1-d03-s2",
+      "port": "end"
+     }
+    },
+    {
+     "id": "b",
+     "position": {
+      "x": 40790,
+      "y": 11564,
+      "z": 2400
+     },
+     "direction": {
+      "x": -1,
+      "y": 0,
+      "z": 0
+     },
+     "size": {
+      "shape": "rect",
+      "width": 450,
+      "height": 450
+     },
+     "link": {
+      "elementId": "s9mx-duct-m31-v1-d03-s3",
+      "port": "start"
+     }
+    }
+   ],
+   "family": "duct.elbow.radius",
+   "params": {
+    "r_over_w": 1
+   }
+  },
+  "s9mx-duct-m31-v1-d03-f3": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d03-f3",
+   "kind": "run_fitting",
+   "fittingType": "tap",
+   "label": "Straight tap",
+   "position": {
+    "x": 40790,
+    "y": 6320,
+    "z": 2400
+   },
+   "ports": [
+    {
+     "id": "branch",
+     "position": {
+      "x": 40790,
+      "y": 6545,
+      "z": 2400
+     },
+     "direction": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+     },
+     "size": {
+      "shape": "rect",
+      "width": 431.79999999999995,
+      "height": 450
+     },
+     "link": {
+      "elementId": "s9mx-duct-m31-v1-d03-s1",
+      "port": "start"
+     }
+    }
+   ],
+   "host": {
+    "segmentId": "s9mx-duct-m31-v1-d15-s1",
+    "s": 390,
+    "side": 1
+   },
+   "family": "duct.tap.straight",
+   "params": {
+    "collar_mm": 50.8
+   }
+  },
+  "s9mx-duct-m31-v1-d03-s1": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d03-s1",
+   "kind": "run_segment",
+   "start": {
+    "x": 40790,
+    "y": 6545,
+    "z": 2400
+   },
+   "end": {
+    "x": 40790,
+    "y": 6695,
+    "z": 2400
+   },
+   "size": {
+    "shape": "rect",
+    "width": 431.79999999999995,
+    "height": 450
+   },
+   "links": {
+    "end": {
+     "elementId": "s9mx-duct-m31-v1-d03-f1",
+     "port": "a"
+    },
+    "start": {
+     "elementId": "s9mx-duct-m31-v1-d03-f3",
+     "port": "branch"
+    }
+   },
+   "branches": [],
+   "flow": 0,
+   "values": {
+    "station9.source": "M3.1-R0 high-level view duct 450X450, 450X450 at 1498.1, 573.1 pt; drawn 25.9 pt wide; centreline 1382.9,573.2 -> 1565.4,573.2 -> 1565.4,858.7 pt; tees into s9mx-duct-m31-v1-d15 (end within 206 mm of its side); branch off s9mx-duct-m31-v1-d15-s1",
+    "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+    "station9.stage": "B"
+   }
+  },
+  "s9mx-duct-m31-v1-d03-s2": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d03-s2",
+   "kind": "run_segment",
+   "start": {
+    "x": 40790,
+    "y": 6695,
+    "z": 2400
+   },
+   "end": {
+    "x": 40790,
+    "y": 11564,
+    "z": 2400
+   },
+   "size": {
+    "shape": "rect",
+    "width": 450,
+    "height": 450
+   },
+   "links": {
+    "start": {
+     "elementId": "s9mx-duct-m31-v1-d03-f1",
+     "port": "b"
+    },
+    "end": {
+     "elementId": "s9mx-duct-m31-v1-d03-f2",
+     "port": "a"
+    }
+   },
+   "branches": [
+    "s9mx-duct-m31-v1-d01-f2"
+   ],
+   "flow": 0,
+   "values": {
+    "station9.source": "M3.1-R0 high-level view duct 450X450, 450X450 at 1498.1, 573.1 pt; drawn 25.9 pt wide; centreline 1382.9,573.2 -> 1565.4,573.2 -> 1565.4,858.7 pt; tees into s9mx-duct-m31-v1-d15 (end within 206 mm of its side); branch off s9mx-duct-m31-v1-d15-s1",
+    "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+    "station9.stage": "B"
+   }
+  },
+  "s9mx-duct-m31-v1-d03-s3": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d03-s3",
+   "kind": "run_segment",
+   "start": {
+    "x": 40790,
+    "y": 11564,
+    "z": 2400
+   },
+   "end": {
+    "x": 37569,
+    "y": 11564,
+    "z": 2400
+   },
+   "size": {
+    "shape": "rect",
+    "width": 450,
+    "height": 450
+   },
+   "links": {
+    "start": {
+     "elementId": "s9mx-duct-m31-v1-d03-f2",
+     "port": "b"
+    }
+   },
+   "branches": [],
+   "flow": 0,
+   "values": {
+    "station9.source": "M3.1-R0 high-level view duct 450X450, 450X450 at 1498.1, 573.1 pt; drawn 25.9 pt wide; centreline 1382.9,573.2 -> 1565.4,573.2 -> 1565.4,858.7 pt; tees into s9mx-duct-m31-v1-d15 (end within 206 mm of its side); branch off s9mx-duct-m31-v1-d15-s1",
+    "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+    "station9.stage": "B"
+   }
+  },
+  "s9mx-duct-m31-v1-d15-s1": {
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "Second floor",
+    "zone": "Z1",
+    "discipline": "mechanical"
+   },
+   "domain": "duct",
+   "systemId": "s9mx-sys-mech-supply-air",
+   "levelId": "station9b-level-MECH-frame-103353",
+   "id": "s9mx-duct-m31-v1-d15-s1",
+   "kind": "run_segment",
+   "start": {
+    "x": 40400,
+    "y": 6320,
+    "z": 2400
+   },
+   "end": {
+    "x": 41658,
+    "y": 6320,
+    "z": 2400
+   },
+   "size": {
+    "shape": "rect",
+    "width": 450,
+    "height": 550
+   },
+   "links": {},
+   "branches": [
+    "s9mx-duct-m31-v1-d03-f3"
+   ],
+   "flow": 0,
+   "values": {
+    "station9.source": "M3.1-R0 high-level view duct 450X550 at 1681.9, 831.8 pt; drawn 23.3 pt wide; centreline 1543.3,870.3 -> 1614.6,870.3 pt",
+    "station9.evidence": "MutinyBIM: route and printed size OBSERVED on the drawing (pair of strokes matched to the label); system ASSUMED supply (no terminal tag within 4 m); height ASSUMED (2400 mm above level). Building: REPORTED (tender 543-2022B design, not as-built)",
+    "station9.stage": "B"
+   }
+  },
+  "s9mx-sys-mech-supply-air": {
+   "id": "s9mx-sys-mech-supply-air",
+   "kind": "mep_system",
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "*",
+    "zone": "*",
+    "discipline": "architecture"
+   },
+   "name": "Station 9 B MECH supply air ductwork (salvage)",
+   "systemKind": "supply_air",
+   "domain": "duct",
+   "entryId": "s9mx-duct-m31-v0-d02-s1",
+   "values": {
+    "station9.source": "Station 9 B MECH supply air ductwork (salvage): salvage step mep-systems-b, sheets in each segment",
+    "station9.evidence": "MutinyBIM: system grouping INFERRED. Building: REPORTED (tender 543-2022B design, not as-built)",
+    "station9.stage": "B"
+   }
+  },
+  "s9s-level-R-frame-107734": {
+   "id": "s9s-level-R-frame-107734",
+   "kind": "level",
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "*",
+    "zone": "*",
+    "discipline": "architecture"
+   },
+   "name": "Roof (T/O steel)",
+   "elevationMm": 7734
+  },
+  "station9b-level-L1-frame-100000": {
+   "id": "station9b-level-L1-frame-100000",
+   "kind": "level",
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "*",
+    "zone": "*",
+    "discipline": "architecture"
+   },
+   "name": "Main floor",
+   "elevationMm": 0
+  },
+  "station9b-level-L2-frame-103962": {
+   "id": "station9b-level-L2-frame-103962",
+   "kind": "level",
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "*",
+    "zone": "*",
+    "discipline": "architecture"
+   },
+   "name": "Second floor",
+   "elevationMm": 3962
+  },
+  "station9b-level-MECH-frame-103353": {
+   "id": "station9b-level-MECH-frame-103353",
+   "kind": "level",
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "*",
+    "zone": "*",
+    "discipline": "architecture"
+   },
+   "name": "Hose wash mech floor",
+   "elevationMm": 3353,
+   "buildingStory": false
+  },
+  "station9b-level-MEZZ-frame-106720": {
+   "id": "station9b-level-MEZZ-frame-106720",
+   "kind": "level",
+   "version": 0,
+   "authoredRev": {},
+   "partition": {
+    "level": "*",
+    "zone": "*",
+    "discipline": "architecture"
+   },
+   "name": "Hose wash mezzanine",
+   "elevationMm": 6720,
+   "buildingStory": false
+  }
+ }
+}

@@ -1,0 +1,33 @@
+[
+ {
+  "type": "route_run",
+  "idPrefix": "s9mx-duct-m31-v1-d01",
+  "levelId": "station9b-level-MECH-frame-103353",
+  "domain": "duct",
+  "size": {
+   "shape": "rect",
+   "width": 450,
+   "height": 350
+  },
+  "elevationMm": 2400,
+  "system": {
+   "id": "s9mx-sys-mech-supply-air",
+   "kind": "supply_air",
+   "name": "Station 9 B MECH supply air ductwork (salvage)"
+  },
+  "points": [
+   {
+    "x": 40790,
+    "y": 10188
+   },
+   {
+    "x": 38867,
+    "y": 10188
+   }
+  ],
+  "from": {
+   "kind": "run_branch",
+   "segmentId": "s9mx-duct-m31-v1-d03-s2"
+  }
+ }
+]

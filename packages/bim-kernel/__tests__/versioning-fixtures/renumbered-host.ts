@@ -68,10 +68,10 @@ export const tapOf = (m: ModelState | null | undefined): RunFitting | undefined 
 
 export const refusal = (r: ExecuteResult) => (r.ok ? null : { code: r.error.code, message: r.error.message });
 
-/** Station 9's `pieceUnder` rule over every run segment of the trunk's system: the piece whose plan line holds P, within 5 mm. */
-export function pieceUnder(m: ModelState, p: P): string | undefined {
+/** Station 9's `pieceUnder` rule over every run segment of a system: the piece whose plan line holds P, within 5 mm. */
+export function pieceUnder(m: ModelState, p: P, systemId: string = SA.id): string | undefined {
   return Object.values(m.elements).find((g) => {
-    if (g.kind !== "run_segment" || g.systemId !== SA.id) return false;
+    if (g.kind !== "run_segment" || g.systemId !== systemId) return false;
     const dx = g.end.x - g.start.x;
     const dy = g.end.y - g.start.y;
     const L2 = dx * dx + dy * dy;
