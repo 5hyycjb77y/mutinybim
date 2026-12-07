@@ -435,7 +435,7 @@ export class SyncHub {
         // Interest is set before reading the head, so every later commit is filtered the new way.
         if (msg.interest) this.interests.set(conn.id, msg.interest);
         else this.interests.delete(conn.id);
-        await this.sendWelcome(conn, authorizeStarted);
+        await this.sendWelcome(conn, authorizeStarted, { join: true });
         for (const [id, p] of this.presence) this.sendTo(conn, { type: "presence", presence: p, connectionId: id });
         for (const hold of this.holds.current(Date.now())) if (hold.connectionId !== conn.id) this.sendTo(conn, hold);
         return;
@@ -630,8 +630,11 @@ export class SyncHub {
     return null;
   }
 
-  /** The model sliced to the connection's areas, with this server's protocol. */
-  private async sendWelcome(conn: HubConnection, authorizeStarted: number, recovery = false): Promise<void> {
+  /**
+   * The model sliced to the connection's areas, with this server's protocol. `join`: the page's first copy, sent on hello.
+   * `recovery`: a fresh copy the page was owed (see `recovering`).
+   */
+  private async sendWelcome(conn: HubConnection, authorizeStarted: number, { join = false, recovery = false } = {}): Promise<void> {
     const headStarted = performance.now();
     let head: ModelState | undefined;
     try {
@@ -654,8 +657,10 @@ export class SyncHub {
           this.headEpoch = snapshot.epoch;
         }
         const latest = Math.max(snapshot.model.revision, this.observedHead);
-        // A welcome replaces the whole view, so everything in it must be durable, other people's edits included.
-        if (this.visibleRevision(conn.id, latest) < latest || this.sequencer.durableRevision(latest) < latest) {
+        // A fresh copy replaces a view the page already has, so everything in it must be durable, other people's edits
+        // included. A page's first copy is the model as it stands, edits still being saved included: its durableRevision
+        // says what is saved, and its author is answered only once it is.
+        if (!join && (this.visibleRevision(conn.id, latest) < latest || this.sequencer.durableRevision(latest) < latest)) {
           this.recovering.add(conn.id);
           return;
         }
@@ -803,7 +808,7 @@ export class SyncHub {
       const conn = this.connections.get(id);
       if (!conn) continue;
       this.recoveryReads.add(id);
-      void this.sendWelcome(conn, performance.now(), true)
+      void this.sendWelcome(conn, performance.now(), { recovery: true })
         .catch((err: unknown) => {
           console.error("[bim-sync] fresh copy after held changes failed", { id, err });
           if (this.connections.has(id)) this.scheduleRecoveryRetry(id);
