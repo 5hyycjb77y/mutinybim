@@ -114,12 +114,12 @@ describe("versioning fixture A: the result we'd want (fails today; flip to it() 
   it.failing("rebuild: the drawn point is on trunk-s1 now, so the rebase re-finds the host there and says rebased", () => {
     const f = fixture(CASES.rebuild);
     expect(f.rebase.status).toBe("rebased");
-    expect(tapOf(f.rebase.rebasedAfter)?.host.segmentId).toBe("trunk-s1");
+    expect(tapOf(f.rebase.rebasedAfter)?.host?.segmentId).toBe("trunk-s1");
   });
 
   it.failing("split: the drawn point is on the new tail sp-s1, so the rebase re-finds the host there and says rebased", () => {
     const f = fixture(CASES.split);
     expect(f.rebase.status).toBe("rebased");
-    expect(tapOf(f.rebase.rebasedAfter)?.host.segmentId).toBe("sp-s1");
+    expect(tapOf(f.rebase.rebasedAfter)?.host?.segmentId).toBe("sp-s1");
   });
 });
