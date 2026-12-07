@@ -926,7 +926,8 @@ export class SyncHub {
 
   /** The newest revision this connection may be told about (its own unsaved edit holds it back). */
   private visibleRevision(connectionId: string, head: number): number {
-    const actor = this.principals.get(connectionId)?.actorId;
+    const principal = this.principals.get(connectionId);
+    const actor = principal?.canonicalActor?.id ?? principal?.actorId;
     const own = actor === undefined || actor === "*" ? undefined : this.pendingByActor.get(actor)?.values().next().value;
     const sent = this.pendingBySender.get(connectionId)?.values().next().value;
     return Math.min(head, (own ?? Infinity) - 1, (sent ?? Infinity) - 1);
