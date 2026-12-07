@@ -94,13 +94,14 @@ export const OPENING_MODELS: Readonly<Record<ModelId, OpeningModel>> = {
     designInvariants: ELR2_DESIGN_INVARIANTS, designProperties: ELR2_DESIGN_PROPERTIES, spec: erase(elr2Spec),
     timerLimits: { ...PANEL_TIMERS, RetractionTicks: 4, ServiceBound: 4 }, maxStates: 50_000,
   },
-  // design.cfg has 4,299 states. The rules pass the entry window and the exit hold (1 to 20 ticks), and the card hold up
-  // to 20 ticks or the design's 30 (15 s) when absent; the sequencer and operator settings are the design's. At the
-  // largest, in every wait mode and with every switch the mapping can set: at most 41,306 states.
+  // design.cfg has 4,299 states. The rules pass the entry window and the exit hold (1 to 20 ticks), and the card hold
+  // (1 to 40 ticks; absent: the design's 30); the sequencer and operator settings are the design's. With entry window and
+  // exit hold at 20, in every wait mode and with every switch the mapping can set, the count is largest at a card hold of
+  // 20 or less (70,886 states) and falls as the hold grows past the exit hold: 66,952 at 21, 41,306 at 30, 32,616 at 40.
   "LE-1": {
     id: "LE-1", module: "LE1LibraryOpening", variables: LE1_VARIABLES, design: constants(LE1_DESIGN), switches: LE1_SWITCHES,
     designInvariants: LE1_DESIGN_INVARIANTS, designProperties: LE1_DESIGN_PROPERTIES, qualificationInvariants: LE1_QUALIFICATION_INVARIANTS, spec: erase(le1Spec),
-    timerLimits: { StrikeTime: 30, EntryWindow: 20, ExitUnlock: 20, OpDelay: 1, WaitLimit: 4, CXHold: 8, LatchClear: 2, FullOpen: 6, HoldOpen: 10 }, maxStates: 100_000,
+    timerLimits: { StrikeTime: 40, EntryWindow: 20, ExitUnlock: 20, OpDelay: 1, WaitLimit: 4, CXHold: 8, LatchClear: 2, FullOpen: 6, HoldOpen: 10 }, maxStates: 100_000,
   },
   // design.cfg has 4,652 states. The rules pass the controller's three timers (1 to 20 ticks) and the retraction stroke
   // (1 to 4 ticks); the sequencer, operator and service-bound settings are the design's. At the largest, with every

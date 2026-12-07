@@ -221,7 +221,7 @@ sequencer (`Sequencer`) and a low-energy swing operator (`LowEnergyOperator`).
 | (the lock, ELR-2 and ELR-1) | Openings set `electrifiedLock: fail_secure`, `latching` panic or fire exit hardware, a free egress side, no separate one-operation lock (anything else: model_not_checked) |
 | (the lock, LE-1) | Openings set `electrifiedLock: fail_secure`, a latch, a free egress side, no other lock (anything else: model_not_checked) |
 | (the operator) | Openings set `closingDevice: operator` for ELR-1 and LE-1; ELR-2 refuses one |
-| `StrikeTime`, `EntryWindow`, `ExitUnlock` | the three timers (1 to 20 ticks; absent: ELR-2 8, 4, 8; ELR-1 14, 6, 14; LE-1 30, 20, 8, design.cfg's) |
+| `StrikeTime`, `EntryWindow`, `ExitUnlock` | the three timers (1 to 20 ticks, but LE-1's strike hold 1 to 40; absent: ELR-2 8, 4, 8; ELR-1 14, 6, 14; LE-1 30, 20, 8, design.cfg's) |
 | `RetractionTicks` (ELR-2, ELR-1) | new detailing `retractionTicks` (1 to 4 ticks; absent: 2) |
 | `FireBypass` (ELR-2, ELR-1) | detailing `fireRelayCuts` (`controller_input` is the fault; `main_supply_only`: model_not_checked) |
 | `MechanicalDogAllowed` (ELR-2) | new detailing `mechanicalDogging` (`key_dogging` is the fault; absent: `none`) |
@@ -258,15 +258,15 @@ hardware failures, not settings; their cases are TLC-checked in `formal/openings
 
 Two things the mapping shows:
 
-- LE-1's strike must outlast the operator's cycle. With the design's other settings, a card hold of 23 ticks or more
-  passes and 22 or fewer fails `NoMotorAgainstLockedStrike`. The record takes 1 to 20 ticks, so only the absent default
-  (design.cfg's 30) passes.
+- LE-1's strike must outlast the operator's cycle. With the design's other settings, a card hold of 23 to 40 ticks
+  passes and 22 or fewer fails `NoMotorAgainstLockedStrike`. So LE-1's strike hold alone takes 1 to 40 ticks (every
+  other timer, and every other opening's strike time, 1 to 20); absent, it is design.cfg's 30.
 - ELR-1's early latch monitor shows only when the stroke outlasts the sequencer's delay. At the default 2-tick stroke
   the latch is fully retracted by the time the motor starts, so it passes; at 3 or 4 ticks it fails, and TLC's
   `early-monitor` case uses 4.
 
-ELR-2 is small (158 states as designed, at most 22,696 at its largest settings); LE-1 has 4,299 (at most 41,306) and
-ELR-1 4,652 (at most 49,655, about 1 s on a laptop).
+ELR-2 is small (158 states as designed, at most 22,696 at its largest settings); LE-1 has 4,299 (at most 70,886, at a
+card hold of 20 ticks or less) and ELR-1 4,652 (at most 49,655, about 1 s on a laptop).
 
 **The TLC graph gate for ELR-2, ELR-1 and LE-1 is closed** by the step 5 run (TLC 2.19, the pinned v1.7.4 jar, Colab
 CPU, 6 Dec 2026): 30 configurations, each graph byte-identical to the explorer's; 22 are committed as files and 8 over

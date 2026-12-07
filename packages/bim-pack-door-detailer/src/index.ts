@@ -34,6 +34,7 @@ export {
   TIMER_FIELDS,
   MIN_TICKS,
   MAX_TICKS,
+  MAX_LE1_STRIKE_TICKS,
   type DetailingEntry,
 } from "./detailing";
 export { checkDoor, constantsFor, detailingOf, modelVerdict, str1ConstantsFor, str1Verdict, type DoorCheck, type ModelVerdict } from "./check-door";

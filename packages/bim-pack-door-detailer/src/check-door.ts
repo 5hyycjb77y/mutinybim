@@ -8,7 +8,7 @@
  * its first verdict for a set of constants can take longer than one edit's lint budget; the kernel then skips that
  * lint block (never the save), and the cached verdict answers the next call. DLY-1 is small (276 states as designed,
  * 508 at its largest settings). The step 5 openings sit between: ELR-2 158 states as designed (at most 22,696), LE-1
- * 4,299 (at most 41,306) and ELR-1 4,652 (at most 49,655, about 1 s).
+ * 4,299 (at most 70,886) and ELR-1 4,652 (at most 49,655, about 1 s).
  *
  * The rules always explore with the power transfer intact (AllowEPTBreak FALSE; on ELR-1 and ELR-2 InitialEPTBroken and
  * AllowEPTFault FALSE). What an open transfer conductor does is fixed by the hardware, not by a setting: MOR-1 loses

@@ -17,7 +17,7 @@
  */
 import { runPackLint, withPackSet } from "@permitzip/bim-pack";
 import type { ModelState } from "@permitzip/bim-kernel";
-import { checkDoor, ELR1_DESIGN, ELR2_DESIGN, LE1_DESIGN, qualificationViolations, RULE_IDS, type ModelConstants } from "../src";
+import { checkDoor, DETAILING_SCHEMA, ELR1_DESIGN, ELR2_DESIGN, LE1_DESIGN, MAX_LE1_STRIKE_TICKS, MAX_TICKS, OPENING_IDS, qualificationViolations, RULE_IDS, type ModelConstants } from "../src";
 import { loadCases, openingDir } from "./helpers/formal";
 import { apply, detailerSet, door, emptyModel, level, refusal, saveDetailing, saveSet, setValues, wall, withElement } from "./helpers/model";
 
@@ -254,12 +254,34 @@ describe("LE-1 through the rules", () => {
     }
   });
 
-  it("the strike must outlast the operator's cycle: every card hold the record takes (up to 20 ticks) fails, and only the default 30-tick hold passes, which the record can't spell", () => {
-    const m = model("LE-1", { detailing: { strikeTimeTicks: 20 } });
-    const v = verdictOf(m);
-    expect(v.violations.map((k) => [k.property, k.trace.length])).toEqual([["NoMotorAgainstLockedStrike", 23]]);
-    expect(findings(m).map(([r]) => r)).toEqual([O, Q]);
-    expect(refusal(set, model("LE-1"), saveDetailing("HW-2", { ...DESIGN["LE-1"].detailing, strikeTimeTicks: 30 }))).not.toBeNull();
+  it("the strike must outlast the operator's cycle: an explicit 30-tick hold (the design's) passes, as do 23 and 40; 22 still fails, a true operator_against_latch error", () => {
+    for (const hold of [23, 30, 40]) {
+      const m = model("LE-1", { detailing: { strikeTimeTicks: hold } });
+      expect([hold, verdictOf(m).violations]).toEqual([hold, []]);
+      expect(findings(m)).toEqual([[Q, LE1_QUALIFICATION]]);
+    }
+    const short = model("LE-1", { detailing: { strikeTimeTicks: 22 } });
+    expect(verdictOf(short).violations.map((k) => [k.property, k.trace.length])).toEqual([["NoMotorAgainstLockedStrike", 25]]);
+    expect(ours(short).map((f) => [f.rule, f.severity])).toEqual([[O, "error"], [Q, "warning"]]);
+  });
+
+  it("the record takes LE-1's strike hold up to 40 ticks; 41 is refused by the schema, and so is 21 on every other timer and every other opening's strike time", () => {
+    const le1 = { type: "door_detailer.detailing", id: "HW-2", ...DESIGN["LE-1"].detailing };
+    expect(DETAILING_SCHEMA.safeParse({ ...le1, strikeTimeTicks: MAX_LE1_STRIKE_TICKS }).success).toBe(true);
+    const over = DETAILING_SCHEMA.safeParse({ ...le1, strikeTimeTicks: MAX_LE1_STRIKE_TICKS + 1 });
+    expect([MAX_LE1_STRIKE_TICKS, over.success, over.error?.issues.map((i) => i.path.join("."))]).toEqual([40, false, ["strikeTimeTicks"]]);
+    expect(refusal(set, model("LE-1"), saveDetailing("HW-2", { ...DESIGN["LE-1"].detailing, strikeTimeTicks: 41 }))).not.toBeNull();
+    expect(refusal(set, model("LE-1"), saveDetailing("HW-2", { ...DESIGN["LE-1"].detailing, strikeTimeTicks: 30 }))).toBeNull();
+    for (const f of ["entryWindowTicks", "exitUnlockTicks"]) {
+      expect([f, DETAILING_SCHEMA.safeParse({ ...le1, [f]: MAX_TICKS }).success, DETAILING_SCHEMA.safeParse({ ...le1, [f]: MAX_TICKS + 1 }).success]).toEqual([f, true, false]);
+    }
+    for (const opening of OPENING_IDS.filter((id) => id !== "LE-1")) {
+      const entry = { type: "door_detailer.detailing", id: "HW-2", opening, exitSwitchInput: "exit_request_input", outsidePlate: "none" };
+      expect([opening, DETAILING_SCHEMA.safeParse({ ...entry, strikeTimeTicks: MAX_TICKS }).success]).toEqual([opening, true]);
+      const at21 = DETAILING_SCHEMA.safeParse({ ...entry, strikeTimeTicks: MAX_TICKS + 1 });
+      expect([opening, at21.success, at21.error?.issues.map((i) => [i.path.join("."), i.message])]).toEqual([opening, false, [["strikeTimeTicks", `${opening} takes a strikeTimeTicks of 1 to 20; only LE-1's goes to 40`]]]);
+    }
+    expect(refusal(set, model("ELR-1"), saveDetailing("HW-2", { ...DESIGN["ELR-1"].detailing, strikeTimeTicks: 21 }))).not.toBeNull();
   });
 });
 

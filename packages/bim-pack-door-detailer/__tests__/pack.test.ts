@@ -72,7 +72,7 @@ describe("the Door detailer pack", () => {
   // most states (worked out by sweeping every combination the mapping can produce): each under its budget.
   const BIG: readonly (readonly [ModelId, object, Readonly<Record<string, boolean>>, number, number])[] = [
     ["ELR-2", ELR2_DESIGN, { MechanicalDogAllowed: true, WrongRexInput: true }, 22_696, 50_000],
-    ["LE-1", LE1_DESIGN, { NativeGate: true, ActuateGated: false, FireOnCX: true, MiswireOutsideToExit: true }, 41_306, 100_000],
+    ["LE-1", LE1_DESIGN, { NativeGate: true, ActuateGated: false, FireOnCX: true, MiswireOutsideToExit: true }, 32_616, 100_000],
     ["ELR-1", ELR1_DESIGN, { NativeGate: true, BypassGate: true }, 49_655, 100_000],
   ];
   it.each(BIG)("%s at its largest timers and its biggest switch setting: the state count is under its budget", (id, design, switches, distinct, budget) => {
@@ -80,6 +80,17 @@ describe("the Door detailer pack", () => {
     expect([m.design, m.maxStates]).toEqual([design, budget]);
     const x = explore(m.spec({ ...m.design, ...m.timerLimits, ...switches }, { invariants: [], properties: [] }), { maxStates: m.maxStates });
     expect([x.complete, x.distinct]).toEqual([true, distinct]);
+  });
+
+  // LE-1's card hold goes to 40 ticks, but its state count falls as the hold grows past the exit hold (a sweep of every
+  // hold from 1 to 40 at those switches: 70,886 at each hold up to 20, 66,952 at 21, 32,616 at 40). The worst case is
+  // a hold of 20 or less, which the record took before; it stays under the budget.
+  it("LE-1's worst case is a card hold of 20 ticks or less, not its largest (40): 70,886 states at 20, 66,952 at 21, under its budget", () => {
+    const m = OPENING_MODELS["LE-1"];
+    expect(m.timerLimits.StrikeTime).toBe(40);
+    const big = { NativeGate: true, ActuateGated: false, FireOnCX: true, MiswireOutsideToExit: true };
+    const at = (hold: number) => explore(m.spec({ ...m.design, ...m.timerLimits, ...big, StrikeTime: hold }, { invariants: [], properties: [] }), { maxStates: m.maxStates });
+    expect([20, 21].map((hold) => at(hold)).map((x) => [x.complete, x.distinct])).toEqual([[true, 70_886], [true, 66_952]]);
   });
 
   it.each([["ELR-2", 158], ["LE-1", 4_299], ["ELR-1", 4_652]] as const)("%s as designed: %i states, every design check holding, inside one edit's lint budget", (id, distinct) => {

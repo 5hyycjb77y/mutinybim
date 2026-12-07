@@ -99,6 +99,12 @@ export const LOCKDOWN_AFTER_RESTART = ["kept", "cleared"] as const;
 /** Timer bounds, in ticks of 0.5 s: 1 tick to 10 seconds. */
 export const MIN_TICKS = 1;
 export const MAX_TICKS = 20;
+/**
+ * LE-1's strike hold (its `strikeTimeTicks`) alone may go to 40 ticks (20 s): the strike must outlast the operator's
+ * open, hold and close, so with the design's other settings 23 ticks or more passes and 22 or fewer fails. Every other
+ * timer, and every other opening's strike time, keeps MAX_TICKS.
+ */
+export const MAX_LE1_STRIKE_TICKS = 40;
 export const DEFAULT_TIMERS = { strikeTimeTicks: 4, entryWindowTicks: 2, exitUnlockTicks: 4 } as const;
 /** MAG-1's timers when absent (its design.cfg): a 1 s card grant, a 1 s sensor hold and a 30 s button hold. */
 export const MAG1_DEFAULT_TIMERS = { strikeTimeTicks: 2, sensorHoldTicks: 2, pushButtonHoldTicks: 60 } as const;
@@ -116,7 +122,7 @@ export const MAX_EGRESS_DELAY_TICKS = 120;
 /** The controller's timers when absent, for the step 5 openings: each one's design.cfg. */
 export const ELR2_DEFAULT_TIMERS = { strikeTimeTicks: 8, entryWindowTicks: 4, exitUnlockTicks: 8 } as const;
 export const ELR1_DEFAULT_TIMERS = { strikeTimeTicks: 14, entryWindowTicks: 6, exitUnlockTicks: 14 } as const;
-/** LE-1's card hold as designed is 30 ticks (15 s), past the field's 20; absent means 30. */
+/** LE-1's card hold as designed is 30 ticks (15 s); absent means 30, and the record takes 1 to MAX_LE1_STRIKE_TICKS. */
 export const LE1_DEFAULT_TIMERS = { strikeTimeTicks: 30, entryWindowTicks: 20, exitUnlockTicks: 8 } as const;
 /**
  * ELR-1 and ELR-2: the exit device's retraction stroke, in ticks (a finite model bound, not a coil rating). Absent: 2
@@ -178,10 +184,10 @@ export const DETAILING_SCHEMA = z
     /** LE-1 only. Absent: fire on the operator's own input. */
     fireInputTo: z.enum(FIRE_INPUTS).optional(),
     /**
-     * Lock relay time on a card grant. Absent: 4 ticks (2 s); MAG-1: 2 ticks (1 s), and at most 4; ELR-2 8, ELR-1 14 and
-     * LE-1 30 (each one's design.cfg).
+     * Lock relay time on a card grant: 1 to 20 ticks, or to 40 on LE-1 (checked below). Absent: 4 ticks (2 s); MAG-1: 2
+     * ticks (1 s), and at most 4; ELR-2 8, ELR-1 14 and LE-1 30 (each one's design.cfg).
      */
-    strikeTimeTicks: ticks.optional(),
+    strikeTimeTicks: z.number().int().min(MIN_TICKS).max(MAX_LE1_STRIKE_TICKS).optional(),
     /** Entry permit window on a card grant (not MAG-1). Absent: 2 ticks (1 s); ELR-2 4, ELR-1 6, LE-1 20. */
     entryWindowTicks: ticks.optional(),
     /** Lock relay time when the controller honours an exit request (not MAG-1). Absent: 4 ticks (2 s); ELR-2 8, ELR-1 14, LE-1 8. */
@@ -197,7 +203,12 @@ export const DETAILING_SCHEMA = z
     /** ELR-1 and ELR-2: the exit device's retraction stroke. Absent: 2 ticks (1 s). */
     retractionTicks: z.number().int().min(MIN_TICKS).max(MAX_RETRACTION_TICKS).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((d, ctx) => {
+    if (d.opening !== "LE-1" && d.strikeTimeTicks !== undefined && d.strikeTimeTicks > MAX_TICKS) {
+      ctx.addIssue({ code: "custom", path: ["strikeTimeTicks"], message: `${d.opening} takes a strikeTimeTicks of 1 to ${MAX_TICKS}; only LE-1's goes to ${MAX_LE1_STRIKE_TICKS}` });
+    }
+  });
 
 export type DetailingEntry = z.infer<typeof DETAILING_SCHEMA>;
 
