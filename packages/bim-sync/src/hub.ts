@@ -39,6 +39,7 @@ import type { LineageService } from "./lineages/service";
 import { readOnlyWords } from "./lineages/rights";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { HISTORY_EDIT_PENDING, stateAtReadsThisCopy, type BranchService } from "./branches/service";
+import { commandPartDefinitions } from "./part-command-definitions";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
 
@@ -168,29 +169,6 @@ export const STORAGE_UNAVAILABLE = "The server can't reach the database right no
  * Transport-agnostic server side of the protocol. The dev server and the
  * Postgres authority wire it to WebSockets; tests drive it directly.
  */
-const definitionsOf = new WeakMap<object, readonly PartTypeDefinition[]>();
-
-/**
- * The part type definitions a command carries (a placement's `partType`, a save's or a proposal's `definition`), batch
- * steps included: a page that is sent the changeset is sent these too. Walked once per command.
- */
-function commandDefinitions(command: unknown): readonly PartTypeDefinition[] {
-  if (typeof command !== "object" || command === null) return [];
-  const known = definitionsOf.get(command);
-  if (known) return known;
-  const out: PartTypeDefinition[] = [];
-  const walk = (v: unknown, key: string): void => {
-    if (Array.isArray(v)) for (const x of v) walk(x, "");
-    else if (typeof v === "object" && v !== null) {
-      if ((key === "partType" || key === "definition") && typeof Reflect.get(v, "typeName") === "string") out.push(v as PartTypeDefinition);
-      else for (const [k, x] of Object.entries(v)) walk(x, k);
-    }
-  };
-  walk(command, "");
-  definitionsOf.set(command, out);
-  return out;
-}
-
 export class SyncHub {
   private readonly connections = new Map<string, HubConnection>();
   private readonly principals = new Map<string, ConnectionPrincipal>();
@@ -717,10 +695,11 @@ export class SyncHub {
           this.headEpoch = snapshot.epoch;
         }
         const latest = Math.max(snapshot.model.revision, this.observedHead);
-        // A fresh copy replaces a view the page already has, so everything in it must be durable, other people's edits
-        // included. A page's first copy is the model as it stands, edits still being saved included: its durableRevision
-        // says what is saved, and its author is answered only once it is.
-        if (!join && (this.visibleRevision(conn.id, latest) < latest || this.sequencer.durableRevision(latest) < latest)) {
+        // Every welcome obeys the same visibility limit as a heartbeat. Otherwise a second session can see its
+        // own pending edit in a welcome, then mistake the heartbeat's lower revision for a reset.
+        // A replacement copy also waits for other people's edits to be durable. A new session without a held edit
+        // can still see their work in progress, with durableRevision saying what has been saved.
+        if (this.visibleRevision(conn.id, latest) < latest || (!join && this.sequencer.durableRevision(latest) < latest)) {
           this.recovering.add(conn.id);
           return;
         }
@@ -728,6 +707,13 @@ export class SyncHub {
         head = snapshot.model;
         break;
       }
+    } catch (err) {
+      // A transient initial read can fail before the client has a welcomed revision to check.
+      if (join && !(err instanceof StaleLeaseError) && this.connections.has(conn.id)) {
+        this.recovering.add(conn.id);
+        this.scheduleRecoveryRetry(conn.id);
+      }
+      throw err;
     } finally {
       if (recovery) this.recoveryReads.delete(conn.id);
     }
@@ -942,7 +928,9 @@ export class SyncHub {
   /** Why this connection can't be sent this changeset as it would get it, records and before-images both, or null. */
   private unreadableOutgoing(connectionId: string, cs: Changeset, out: Changeset | null = this.outgoing(connectionId, cs)): string | null {
     if (!out) return null;
-    return this.unreadablePartType(connectionId, [...out.elements, ...Object.values(out.before ?? {}).filter((el): el is BimElement => el !== null)], commandDefinitions(out.command));
+    const definitions = commandPartDefinitions(out.command);
+    if (definitions === null) return "This change carries an unreadable part definition. Reload the page to open the current model.";
+    return this.unreadablePartType(connectionId, [...out.elements, ...Object.values(out.before ?? {}).filter((el): el is BimElement => el !== null)], definitions);
   }
 
   /**
