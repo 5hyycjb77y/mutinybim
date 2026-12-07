@@ -9,6 +9,7 @@ export { MAX_RESOLVED_STEPS, turningBoxBounds, modelDims2, resolvePartModel2 } f
 export { mechanismDims, modelDims3, resolvePartModel3 } from "./resolve-3";
 export { float32Ulp } from "./resolve-common";
 export * from "./commands";
+export { previewPartReloadImpact, type PartReloadImpact } from "./reload-impact";
 export * from "./types-table";
 export { connectorPlacementWarnings, partConnectorWarnings, type PlacedConnectorFrame, type PlacementBox } from "./connector-placement";
 export { exampleFloorDrain, exampleFoldingLeaves, exampleRooftopUnit, rectangleOnPlanes } from "./examples";

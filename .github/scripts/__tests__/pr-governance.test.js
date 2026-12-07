@@ -306,6 +306,38 @@ describe("pr-governance config and rules", () => {
       expect(state).toBe("CHANGES_REQUESTED");
     });
 
+    it("gates ready-to-merge label on green CI", () => {
+      expect(
+        gov.computeStatusLabelPatch({
+          isDraft: false,
+          overWipLimit: false,
+          currentLabels: ["needs-review"],
+          reviewState: "APPROVED",
+          ciState: "failure",
+        }),
+      ).toEqual({ add: [], remove: ["needs-review"] });
+
+      expect(
+        gov.computeStatusLabelPatch({
+          isDraft: false,
+          overWipLimit: false,
+          currentLabels: ["ready-to-merge"],
+          reviewState: "APPROVED",
+          ciState: "failure",
+        }),
+      ).toEqual({ add: [], remove: ["ready-to-merge"] });
+
+      expect(
+        gov.computeStatusLabelPatch({
+          isDraft: false,
+          overWipLimit: false,
+          currentLabels: [],
+          reviewState: "APPROVED",
+          ciState: "success",
+        }),
+      ).toEqual({ add: ["ready-to-merge"], remove: [] });
+    });
+
     it("clears review status labels on drafts", () => {
       expect(
         gov.computeStatusLabelPatch({
@@ -348,6 +380,61 @@ describe("pr-governance config and rules", () => {
       expect(
         gov.evaluateStalePr({ pr, nowMs: now, lastActivityMs: fifteenDaysAgo, lastNudgeMs: eightDaysNudge, config }).action,
       ).toBe("close");
+    });
+
+    it("ignores bot stale-nudge comments when computing lastActivityMs so nudged PRs close on schedule", () => {
+      const pr = {
+        draft: true,
+        created_at: "2026-12-01T14:00:00Z",
+        updated_at: "2026-12-10T14:00:00Z", // bumped by the bot's own stale nudge
+        user: { login: "ReverseZoom2151" },
+        labels: [{ name: "stale" }],
+      };
+      const comments = [
+        {
+          created_at: "2026-12-10T14:00:00Z",
+          user: { login: "github-actions[bot]", type: "Bot" },
+          body: `${gov.STALE_MARKER}\n@ReverseZoom2151 this draft has had no activity...`,
+        },
+      ];
+      const { lastActivityMs, lastNudgeMs } = gov.computePrActivityTimestamps({
+        pr,
+        comments,
+        reviews: [],
+        lastCommitMs: Date.parse("2026-12-02T14:00:00Z"),
+      });
+      expect(lastActivityMs).toBe(Date.parse("2026-12-02T14:00:00Z"));
+      expect(lastNudgeMs).toBe(Date.parse("2026-12-10T14:00:00Z"));
+
+      // On Dec 18 (8 days after Dec 10 nudge), draft should close rather than re-nudge
+      const dec18 = Date.parse("2026-12-18T14:00:00Z");
+      expect(
+        gov.evaluateStalePr({ pr, nowMs: dec18, lastActivityMs, lastNudgeMs, config }).action,
+      ).toBe("close");
+
+      // If a human comments on Dec 15, the timer resets cleanly
+      const withHumanReply = gov.computePrActivityTimestamps({
+        pr,
+        comments: [
+          ...comments,
+          {
+            created_at: "2026-12-15T14:00:00Z",
+            user: { login: "ReverseZoom2151", type: "User" },
+            body: "Still working on this one!",
+          },
+        ],
+        reviews: [],
+        lastCommitMs: Date.parse("2026-12-02T14:00:00Z"),
+      });
+      expect(
+        gov.evaluateStalePr({
+          pr,
+          nowMs: dec18,
+          lastActivityMs: withHumanReply.lastActivityMs,
+          lastNudgeMs: withHumanReply.lastNudgeMs,
+          config,
+        }).action,
+      ).toBe("none");
     });
 
     it("never touches exempt labels or maintainers", () => {
@@ -454,10 +541,21 @@ describe("pr-governance config and rules", () => {
       expect(md).toContain("@5hyycjb77y");
       expect(md).toContain("**@ReverseZoom2151**: 2 drafts (oldest 4d)");
 
-      const discord = gov.formatDigestDiscord(digest, { dateIso: "2026-12-06" });
+      const discord = gov.formatDigestDiscord(digest, {
+        dateIso: "2026-12-06",
+        discordUserIds: { jay23606: "123456789012345678" },
+        readyToMergeMentions: ["<@987654321098765432>"],
+        needsReviewMentions: ["<@&111222333444555666>"],
+      });
       expect(discord.length).toBeLessThanOrEqual(2000);
-      expect(discord).toContain("**1. Ready to merge (1)**");
-      expect(discord).toContain("@ReverseZoom2151: 2");
+      expect(discord).toContain("**1. Ready to merge (1)** <@987654321098765432>");
+      expect(discord).toContain("**2. Needs review (1)** <@&111222333444555666>");
+      expect(discord).toContain("<@123456789012345678>");
+      expect(discord).toContain("(`sc-frederick`)");
+      expect(discord).toContain("[area: scripting]");
+      expect(discord).toContain("`ReverseZoom2151`: 2");
+      expect(discord).not.toContain("@ReverseZoom2151");
+      expect(discord).toContain("• [#520]");
     });
   });
 });

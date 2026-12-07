@@ -8,10 +8,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`checks.clashes`](#checksclashes): Configurable coordination and clash findings for the current script model.
 - [`checks.clashReport`](#checksclashreport): Structured clash and clearance report with severity and rule totals.
+- [`checks.mergeBranches`](#checksmergebranches): Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically.
+- [`checks.rebaseCommands`](#checksrebasecommands): Replay a command batch authored against an earlier `base` snapshot onto the live model head (or an explicit `head` snapshot): auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`).
+- [`checks.historyGraph`](#checkshistorygraph): Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main and branch commits.
 
 ## checks.clashes
 
-Configurable coordination and clash findings for the current script model. Filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions, motion), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports missing named roofs and uncovered wall spans. Motion findings carry the tested interval, body, depth, gap and any proven sampling bound. Coverage rides on the array as `not_checked` regardless of severity. Direct serialization, `.slice()`, `.map()` and `.filter()` preserve it. Use `checks.clashReport` when spreading findings into a new array or forwarding coverage and counts. Move things with ctx.edit.
+Configurable coordination and clash findings for the current script model. Filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions, motion), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports missing named roofs, missing wall-base targets, and uncovered wall-top spans. Motion findings carry the tested interval, body, depth, gap and any proven sampling bound. Coverage rides on the array as `not_checked` regardless of severity. Direct serialization, `.slice()`, `.map()` and `.filter()` preserve it. Use `checks.clashReport` when spreading findings into a new array or forwarding coverage and counts. Move things with ctx.edit.
 
 ```ts
 clashes(ctx: ScriptContext, spec?: { ruleset?: "default" | "coordination" | "documents" | "issue"; types?: readonly ClashType[]; minSeverity?: "error" | "warning" | "info"; scope?: "touched" | "level" | "all"; level?: string; ids?: readonly string[]; tolerance?: Measure; softClearance?: Measure; structureClearance?: Measure; maxFindings?: number; skipRules?: readonly string[] }): readonly Finding[] & { readonly not_checked?: readonly ClashNotChecked[] }
@@ -78,6 +81,91 @@ export default defineScript({
     const door = equipment.place(ctx, { level: "L1", type: "example.folding-door", at: { x: units.mm(0), y: units.mm(0) } });
     const report = checks.clashReport(ctx, { types: ["motion"], ids: [door.id], detail: "full" });
     ctx.report("Door travel", report);
+  },
+});
+```
+
+</details>
+
+## checks.mergeBranches
+
+Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically. When calling this helper with a partial read, supply the complete `ours` snapshot explicitly.
+
+```ts
+mergeBranches(ctx: ScriptContext, spec: { base: Record<string, unknown>; ours?: Record<string, unknown>; theirs: Record<string, unknown>; resolutions?: readonly { elementId: string; field?: string; choose: "ours" | "theirs" | "custom"; value?: unknown }[] }): { clean: boolean; autoMerged?: readonly string[]; writes: readonly { elementId: string; record: unknown }[]; alreadyOnMain: readonly string[]; conflicts: readonly { elementId: string; words: string; kind?: string; fields?: readonly { path: string; base: unknown; ours: unknown; theirs: unknown }[] }[] }
+```
+
+Topics: merge, branch merge, merge conflicts, three-way merge, resolve conflict, rebase
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const base = {};
+    const ours = {};
+    const theirs = {};
+    const report = checks.mergeBranches(ctx, { base, ours, theirs });
+    ctx.report("merge", { clean: report.clean, autoMerged: report.autoMerged, conflicts: report.conflicts });
+  },
+});
+```
+
+</details>
+
+## checks.rebaseCommands
+
+Replay a command batch authored against an earlier `base` snapshot onto the live model head (or an explicit `head` snapshot): auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`). When calling this helper with a partial read, supply the complete `head` snapshot explicitly.
+
+```ts
+rebaseCommands(ctx: ScriptContext, spec: { base: Record<string, unknown>; head?: Record<string, unknown>; commands: readonly Record<string, unknown>[]; overrideDeterminationIds?: readonly string[] }): { status: "clean" | "rebased" | "conflict"; baseRevision: number; headRevision: number; conflicts: readonly { stepIndex: number; commandType: string; code: string; message: string; elementIds: readonly string[]; blockingDeterminationIds: readonly string[]; canResolveWithOverride: boolean }[]; canAutoRebaseWithOverrides: boolean; allBlockingDeterminationIds: readonly string[] }
+```
+
+Topics: rebase, proposal rebase, stale proposal, model moved, conflict, overrideDeterminationIds
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const base = { rev: 1, elements: {} };
+    const res = checks.rebaseCommands(ctx, { base, head: base, commands: [] });
+    ctx.report("rebase", { status: res.status, conflicts: res.conflicts });
+  },
+});
+```
+
+</details>
+
+## checks.historyGraph
+
+Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main and branch commits.
+
+```ts
+historyGraph(ctx: ScriptContext, spec: { mainModelId: string; mainHead: number; mainCommits: readonly Record<string, unknown>[]; branches: readonly Record<string, unknown>[]; branchCommits: Record<string, readonly Record<string, unknown>[]>; versions: readonly Record<string, unknown>[]; activeLineageId?: string }): { lanes: readonly Record<string, unknown>[]; nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; mainHead: number; totalCommits: number }
+```
+
+Topics: history graph, branch graph, commit graph, git graph, versions
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const graph = checks.historyGraph(ctx, { mainModelId: "showcase-demo", mainHead: 1920, mainCommits: [], branches: [], branchCommits: {}, versions: [] });
+    ctx.report("graph", { lanes: graph.lanes.length, nodes: graph.nodes.length });
   },
 });
 ```
