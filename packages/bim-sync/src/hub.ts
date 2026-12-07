@@ -37,7 +37,7 @@ import { isLineageClientMessage, LINEAGE_OLDER_SERVER_WORDS, LINEAGES_ROLES_FEAT
 import type { LineageService } from "./lineages/service";
 import { readOnlyWords } from "./lineages/rights";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
-import { HISTORY_EDIT_PENDING, type BranchService } from "./branches/service";
+import { HISTORY_EDIT_PENDING, stateAtReadsThisCopy, type BranchService } from "./branches/service";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
 
@@ -402,7 +402,7 @@ export class SyncHub {
     if (isBranchClientMessage(msg)) {
       const branches = this.options.branches;
       const reply = branches ? await branches.handle(msg, principal, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
-      if (msg.type === "state_at" && msg.model !== "main" && reply.type === "state_at_result" && this.visibleRevision(conn.id, reply.revision) < reply.revision) {
+      if (branches && msg.type === "state_at" && stateAtReadsThisCopy(msg.model, branches.current()) && reply.type === "state_at_result" && this.visibleRevision(conn.id, reply.revision) < reply.revision) {
         this.sendTo(conn, { type: "request_refused", requestId: msg.requestId, reason: HISTORY_EDIT_PENDING });
         return;
       }
