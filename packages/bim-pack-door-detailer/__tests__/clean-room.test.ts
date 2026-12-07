@@ -1,16 +1,18 @@
 /**
  * @jest-environment node
  *
- * Clean room for the door detailer port: no maker name, model number or document id anywhere in the package (checked
- * by digest, so this test names none), no sources bibliography, receipts from another project, bills of materials or
- * home paths, and src imports only the add-on contract, Openings and zod. An optional private term list (env
- * DOOR_DETAILER_PRIVATE_TERMS, a file outside the repo) is reported by file, line and list line, never by term.
+ * Clean room for the door detailer port: no document id, and no term whose role is still unsorted, anywhere in the
+ * package (checked by digest, so this test names none), no sources bibliography, receipts from another project, bills of
+ * materials or home paths, and src imports only the add-on contract, Openings and zod. Vendor and model strings are
+ * allowed (the project owner, 3 Dec 2026): maker names, product families and model numbers pass. An optional private
+ * term list (env DOOR_DETAILER_PRIVATE_TERMS, a file outside the repo) is reported by file, line and list line, never by
+ * term.
  */
 import ts from "typescript";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { OTHER_PROJECT_DIGESTS, VENDOR_DIGESTS } from "./helpers/vendor-digests";
+import { ALLOWED_VENDOR_DIGESTS, GUARDED_DIGESTS, OTHER_PROJECT_DIGESTS } from "./helpers/vendor-digests";
 
 const ROOT = join(__dirname, "..");
 const SRC = join(ROOT, "src");
@@ -29,9 +31,9 @@ const tokens = (s: string) => s.normalize("NFKC").toLowerCase().split(/[^\p{L}\p
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** Lines where a run of one to three adjacent tokens, joined without separators, digests to a listed term. */
-function digestHits(digests: ReadonlySet<string>): string[] {
+function digestHits(digests: ReadonlySet<string>, files: readonly { path: string; text: string }[] = FILES): string[] {
   const hits: string[] = [];
-  for (const f of FILES) {
+  for (const f of files) {
     f.text.split("\n").forEach((line, i) => {
       const t = tokens(line);
       for (let k = 0; k < t.length; k++) {
@@ -49,18 +51,25 @@ function digestHits(digests: ReadonlySet<string>): string[] {
 }
 
 describe("clean room", () => {
-  it("the digest guard works: a made-up maker name written three ways is found, by line only", () => {
+  it("the digest guard works: a made-up term written three ways is found, by line only", () => {
     const fake = new Set([digest("acmedoorworks")]);
     const probe = ["Acme Doorworks strike", "acme-doorworks", "ACMEDOORWORKS"].map((line) => tokens(line));
     for (const t of probe) {
       const runs = t.flatMap((_, k) => [t[k]!, t[k]! + (t[k + 1] ?? ""), t[k]! + (t[k + 1] ?? "") + (t[k + 2] ?? "")]);
       expect(runs.some((r) => fake.has(digest(r)))).toBe(true);
     }
-    expect(VENDOR_DIGESTS.size).toBeGreaterThan(50);
+    expect(GUARDED_DIGESTS.size).toBeGreaterThan(50);
   });
 
-  it("no file in the package names a listed maker, model number or document id", () => {
-    expect(digestHits(VENDOR_DIGESTS)).toEqual([]);
+  it("no file in the package names a listed document id or a term whose role is still unsorted", () => {
+    expect(digestHits(GUARDED_DIGESTS)).toEqual([]);
+  });
+
+  it("vendor and model strings are allowed (the project owner, 3 Dec 2026): none of the 29 maker, product-family and model digests is guarded, and a vendor string passes", () => {
+    expect([ALLOWED_VENDOR_DIGESTS.size, [...ALLOWED_VENDOR_DIGESTS].filter((d) => GUARDED_DIGESTS.has(d))]).toEqual([29, []]);
+    const vendorLine = { path: "probe", text: "Acme Doorworks Zephyrine ZX-417Q electric strike, ZX417Q installation sheet" };
+    expect(digestHits(GUARDED_DIGESTS, [vendorLine])).toEqual([]);
+    expect(digestHits(new Set([...GUARDED_DIGESTS, digest("acmedoorworks")]), [vendorLine])).toEqual(["probe:1"]);
   });
 
   it("the optional private term list finds nothing (skipped with a note when DOOR_DETAILER_PRIVATE_TERMS is unset)", () => {
