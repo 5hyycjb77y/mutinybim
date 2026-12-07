@@ -47,7 +47,14 @@ export type CoordinationState =
       readonly availableRuleCount: number
       readonly modelId: string
       readonly revision: number
+      readonly model: ModelState
     }
+
+export type TravelCheckState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'running' }
+  | { readonly status: 'ready'; readonly findings: readonly Finding[]; readonly model: ModelState; readonly scope: string; readonly unavailable: readonly { readonly title: string; readonly reason: string }[] }
+  | { readonly status: 'error'; readonly message: string }
 
 /** A rule's title, else its id. Read when shown: the add-ons' rules (pressurization, …) join the built-ins once the host installs them. */
 export function ruleTitle(rule: string): string {
@@ -68,13 +75,37 @@ async function readJson<T>(res: EditorDataAnswer, what: string): Promise<T> {
 
 const COORDINATION = 'Coordination (lint settings, accepted findings and linked models)'
 
-export function useCoordinationFrom(port: EditorDataHost['coordination'], projectId: string, modelId: string, model: ModelState | null) {
+/** Check every mover against the saved model and its links using the coordination motion rules. */
+export function runTravelLint(model: ModelState, linked: readonly LinkedModelIndex[], config: LintConfig, accepted: ReadonlySet<string>, projectName: string | null): { readonly findings: Finding[]; readonly unavailable: readonly { readonly title: string; readonly reason: string }[] } {
+  return requireAddOns().host.withPinnedPacks(model, () => {
+    const engine = new LintEngine(activeLintRules().filter((rule) => rule.pack === 'motion'))
+    engine.build(model, linked)
+    return {
+      findings: engine.check({ config, accepted, includeAccepted: true, projectName }),
+      unavailable: engine.availability(config).filter((rule) => !rule.available).map(({ title, reason }) => ({ title, reason: reason ?? 'Unavailable' })),
+    }
+  })
+}
+
+export function useCoordinationFrom(port: EditorDataHost['coordination'], projectId: string, modelId: string, model: ModelState | null, travelModel: ModelState | null = model) {
   const capabilities = useOptionalEditorHost()?.capabilities ?? null
   const [server, setServer] = useState<ServerState | null>(null)
   const [state, setState] = useState<CoordinationState>({ status: 'loading', message: 'Loading coordination settings and linked models (the first time a linked model is read takes a few seconds)…' })
   const [config, setConfig] = useState<LintConfig | null>(null)
   const engineRef = useRef<{ engine: LintEngine; linked: readonly LinkedModelIndex[] } | null>(null)
   const [reload, setReload] = useState(0)
+  const [travelCheck, setTravelCheck] = useState<TravelCheckState>({ status: 'idle' })
+  const travelRun = useRef(0)
+
+  useEffect(() => {
+    setServer(null)
+    setConfig(null)
+  }, [port, projectId, modelId])
+
+  useEffect(() => {
+    travelRun.current += 1
+    setTravelCheck({ status: 'idle' })
+  }, [model, travelModel, modelId, port, config, server])
 
   useEffect(() => {
     if (!port) return
@@ -136,6 +167,7 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
           availableRuleCount: availability.filter((r) => r.available).length,
           modelId: model.modelId,
           revision: model.revision,
+          model,
         })
       } catch (err) {
         console.error('[coordination] the check failed', err)
@@ -186,6 +218,28 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
     setReload((n) => n + 1)
   }, [])
 
+  const checkTravel = useCallback(async () => {
+    if (!travelModel) return
+    if (port && !server) {
+      setTravelCheck({ status: 'error', message: 'Travel check needs coordination settings. Reload coordination settings, then try again.' })
+      return
+    }
+    const run = ++travelRun.current
+    const checkedModel = travelModel
+    const settings = port ? server : null
+    const checkConfig: LintConfig = { ...(config ?? settings?.settings ?? DEFAULT_LINT_CONFIG), ruleset: 'coordination' }
+    setTravelCheck({ status: 'running' })
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    if (travelRun.current !== run) return
+    try {
+      const result = runTravelLint(checkedModel, settings?.linked ?? [], checkConfig, new Set(settings?.acceptances.map((acceptance) => acceptance.findingId) ?? []), settings?.projectName ?? null)
+      const scope = !settings ? 'Local model only · linked models unavailable' : !checkConfig.include_linked ? 'Linked models excluded by settings' : settings.linkedNote ? `${settings.linked.length} linked models loaded · ${settings.linkedNote}` : `${settings.linked.length} linked models included`
+      if (travelRun.current === run) setTravelCheck({ status: 'ready', ...result, model: checkedModel, scope })
+    } catch (err) {
+      if (travelRun.current === run) setTravelCheck({ status: 'error', message: err instanceof Error ? err.message : 'The travel check failed' })
+    }
+  }, [config, port, server, travelModel])
+
   const shown: CoordinationState = port ? state : { status: 'error', message: unavailableWords(COORDINATION, capabilities) }
-  return { state: shown, config: config ?? DEFAULT_LINT_CONFIG, setConfig, accept, retract, saveSettings, retry }
+  return { state: shown, config: config ?? DEFAULT_LINT_CONFIG, setConfig, accept, retract, saveSettings, retry, travelCheck, checkTravel }
 }

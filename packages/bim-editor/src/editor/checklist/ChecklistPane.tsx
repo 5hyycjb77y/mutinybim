@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { disciplineLabel, requirementsOf, type Command, type ModelState, type Requirement } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import { CoordinationPane } from '../coordination/CoordinationPane'
+import type { Finding } from '@permitzip/bim-lint'
+import { selectModel, type ModelStore } from '../model-store'
+import { useModelSelector } from '../use-model-selector'
 import type { QuestionsListProps } from '../questions/QuestionsList'
 import type { SubmittalsPanelProps } from '../submittals/SubmittalsPanel'
 import { useEditorHost } from '@permitzip/bim-editor/host'
@@ -26,6 +29,8 @@ export interface ChecklistPaneProps {
   readonly projectId: string
   readonly modelId: string
   readonly model: ModelState
+  readonly savedStore: ModelStore
+  readonly onShowMotion: (finding: Finding, checked: ModelState) => void
   readonly canEdit: boolean
   readonly blockedReason: string
   readonly actorName: string
@@ -70,15 +75,19 @@ export function useCanVerify(projectId: string): boolean | null {
   return canVerify
 }
 
-export function ChecklistPane({ projectId, modelId, model, canEdit, blockedReason, actorName, submit, onSelect, onClose, questions, submittals, branchChannel = null }: ChecklistPaneProps) {
+export function ChecklistPane({ projectId, modelId, model, savedStore, onShowMotion, canEdit, blockedReason, actorName, submit, onSelect, onClose, questions, submittals, branchChannel = null }: ChecklistPaneProps) {
+  const savedModel = useModelSelector(savedStore, selectModel)
   const [attempt, setAttempt] = useState(0)
   const { requirements, problem } = useModelRequirements(model, attempt)
   const canVerify = useCanVerify(projectId)
   return (
     <CoordinationPane
+      key={JSON.stringify([projectId, modelId])}
       projectId={projectId}
       modelId={modelId}
       model={model}
+      travelModel={savedModel}
+      onShowMotion={onShowMotion}
       acceptBlocked={canEdit ? null : blockedReason}
       onSelect={onSelect}
       onClose={onClose}

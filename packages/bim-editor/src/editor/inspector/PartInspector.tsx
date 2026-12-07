@@ -20,6 +20,7 @@ import { builtinEquipmentParameters, declareOnType, type EquipmentParameter } fr
 import { displayText, inspectorSections, planParameterEdit, storedValue, type InspectorParameter, type InspectorSection } from './parameter-model'
 import { partTypeEditBlockedReason } from '../parts-list/part-edit'
 import { PartPositionControls, type PartPositionPreview } from './PartPositionControls'
+import type { MotionContactPreview } from '../model-session'
 
 export type SaveLabel = 'saved' | 'saving' | 'not_saved'
 
@@ -56,6 +57,8 @@ export interface PartInspectorProps {
   /** Any model command: declares a library field on the part's type before its first value. Absent: such fields are read-only, with the reason. */
   onCommand?: (command: Command) => string | null
   onPositionPreview?: (preview: PartPositionPreview | null) => string | null
+  motionContact?: MotionContactPreview | null
+  onClearContact?: () => void
   onShowTravel?: (enabled: boolean) => string | null
   /** The unit profile values are shown in. Absent: each value in the unit the part stores it (lengths in feet). */
   profile?: DisplayProfile
@@ -294,7 +297,8 @@ export function PartInspector(props: PartInspectorProps) {
         </span>
       </div>
       {type?.positions?.some((position) => position.role !== 'travel' || position.sweep) && props.onPositionPreview && props.onCommand && (
-        <PartPositionControls part={part} type={type} canEdit={canEdit} onPreview={props.onPositionPreview} onShowTravel={props.onShowTravel} onCommand={props.onCommand} />
+        <PartPositionControls part={part} type={type} canEdit={canEdit} onPreview={props.onPositionPreview} onShowTravel={props.onShowTravel}
+          motionContact={props.motionContact} onClearContact={props.onClearContact} onCommand={props.onCommand} />
       )}
       <form onSubmit={apply} className="flex flex-col gap-3">
         <FieldSet data-testid="inspector-section-this-part">

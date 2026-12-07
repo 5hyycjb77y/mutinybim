@@ -3,7 +3,7 @@ import { aabbOfPoints, aabbOverlap, growAabb, hullConvex, measureMotionPair, mea
 import type { BodyRecord } from "../../index-state";
 import { hasPlacedIntakes, levelElevation, partIntakePieces, partPointsInModel } from "../../shapes";
 import { UniformGrid } from "../../spatial/grid";
-import type { FindingMotion, MotionInterval } from "../../types";
+import type { Finding, FindingMotion, MotionContactResult, MotionInterval } from "../../types";
 import { clip, feet, fineInches, inches } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 import { boxGap, clashReachMm, obstaclesFor, otherName } from "./coordination";
@@ -75,6 +75,138 @@ interface RestBody {
   readonly roundoff: number;
   /** Ground with its mounted intake geometry, already in model coordinates. */
   readonly placedGround?: { readonly box: Aabb; readonly pieces: Convex[] };
+}
+
+export interface RefineMotionContactOptions {
+  /** Maximum width of the final parameter bracket. Defaults to 0.00001. */
+  readonly driverTolerance?: number;
+}
+
+/** Resolve the first sampled contact for a reported single-mover motion clash. */
+export function refineMotionContactInContext(ctx: RuleContext, finding: Finding, options: RefineMotionContactOptions = {}): MotionContactResult {
+  const motion = finding.motion;
+  if (!motion || !finding.rule.startsWith("clash-motion") || motion.clashes.length === 0) {
+    return { status: "unresolved", reason: "This finding has no measured motion clash to resolve." };
+  }
+  if (motion.missedMm === null) {
+    return { status: "unresolved", reason: "The travel between tested states is uncertified, so its first contact cannot be established." };
+  }
+  const toleranceDriver = options.driverTolerance ?? 0.00001;
+  if (!Number.isFinite(toleranceDriver) || toleranceDriver <= 0) {
+    return { status: "unresolved", reason: "The contact refinement tolerance must be a positive finite parameter value." };
+  }
+  const mover = ctx.model.elements[motion.moverElementId];
+  if (!mover || mover.kind !== "part" || mover.planned !== undefined) {
+    return { status: "unresolved", reason: "The moving part is unavailable in the saved model." };
+  }
+  const found = partOf(ctx, mover);
+  if (!found) return { status: "unresolved", reason: "The moving part type is unavailable." };
+  const position = found.def.positions?.find((p) => p.id === motion.position && p.role === "travel" && p.sweep);
+  if (!position?.sweep || position.sweep.param !== motion.param) {
+    return { status: "unresolved", reason: "The reported travel no longer matches the saved part type." };
+  }
+  if (position.sweep.from !== motion.from || position.sweep.to !== motion.to) {
+    return { status: "unresolved", reason: "The reported travel range no longer matches the saved part type." };
+  }
+  const otherElementId = finding.elementIds.find((id) => id !== mover.id);
+  const selfPair: readonly [string, string] | undefined = finding.rule === "clash-motion-self" && motion.otherBodyId
+    ? [motion.bodyId, motion.otherBodyId]
+    : undefined;
+  if (finding.rule === "clash-motion-self" && !selfPair) return { status: "unresolved", reason: "The self-clash finding does not identify its second body." };
+  const targetBody = otherElementId ? ctx.body(otherElementId) : undefined;
+  if (!selfPair && !targetBody) return { status: "unresolved", reason: "The clash obstacle geometry is unavailable in the saved model." };
+  const sampleSweep = position.sweep;
+  const sampled = partSweep(found.def, mover.values, sampleSweep, "medium");
+  if ("refusedAt" in sampled) return { status: "unresolved", reason: `The travel could not be evaluated: ${sampled.why}` };
+  if (sampled.states.length !== motion.states) return { status: "unresolved", reason: "The saved travel's sampling no longer matches the finding." };
+  let rest;
+  try {
+    rest = partBodyPieces(found.def, { ...mover.values, [position.sweep.param]: position.sweep.from }, "medium");
+  } catch (error) {
+    return { status: "unresolved", reason: error instanceof Error ? error.message : String(error) };
+  }
+  if (rest.length === 0) return { status: "unresolved", reason: "The moving part has no represented medium-detail bodies." };
+  const restById = new Map(rest.map((partBody) => [partBody.id, partBody.pieces.pieces.map((piece) => hullConvex(flatToP3(piece.positions), piece.indices))]));
+  if (!restById.has(motion.bodyId)) return { status: "unresolved", reason: "The body named by the finding is unavailable at medium detail." };
+  const world = partWorldMatrix(ctx.model.elements, mover);
+  let targetPieces: readonly Convex[] | undefined;
+  try {
+    targetPieces = targetBody?.pieces();
+  } catch (error) {
+    return { status: "unresolved", reason: `The obstacle geometry could not be read: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const firstState = sampled.states[0];
+  if (!firstState) return { status: "unresolved", reason: "The travel has no sampled poses." };
+  const movingBodies = new Set<string>();
+  for (const state of sampled.states.slice(1)) {
+    for (const body of state.bodies) {
+      const first = firstState.bodies.find((candidate) => candidate.id === body.id);
+      if (first && !sameMat4(first.transform, body.transform)) movingBodies.add(body.id);
+    }
+  }
+  if (!selfPair && !movingBodies.size) return { status: "unresolved", reason: "The selected part has no represented body that moves through this travel." };
+  const signedFor = (state: SweepState): { signed: number; bodyId: string } | null => {
+    const posed = new Map<string, readonly Convex[]>();
+    for (const body of state.bodies) {
+      if (selfPair ? !selfPair.includes(body.id) : !movingBodies.has(body.id)) continue;
+      const convexes = restById.get(body.id);
+      if (convexes) posed.set(body.id, convexes.map((convex) => moveConvex(mulRigid(world, body.transform), convex, body.transform, world)));
+    }
+    if (selfPair) {
+      const first = posed.get(selfPair[0]);
+      const second = posed.get(selfPair[1]);
+      if (!first || !second) return null;
+      const measured = measurePair(first, second, Infinity, true);
+      return { signed: measured.kind === "overlap" ? measured.depthMm : -measured.gapMm, bodyId: selfPair[0] };
+    }
+    if (!targetPieces) return null;
+    let best: { signed: number; bodyId: string } | null = null;
+    for (const [bodyId, pieces] of posed) {
+      const measured = measurePair(pieces, targetPieces, Infinity, true);
+      const signed = measured.kind === "overlap" ? measured.depthMm : -measured.gapMm;
+      if (!best || signed > best.signed) best = { signed, bodyId };
+    }
+    return best;
+  };
+  const samples = sampled.states.map((state) => ({ value: state.value, measurement: signedFor(state) }));
+  if (samples.some((sample) => sample.measurement === null)) return { status: "unresolved", reason: "A saved body pair could not be measured through the travel." };
+  if ((samples[0]?.measurement?.signed ?? 0) >= 0) return { status: "unresolved", reason: "The mover starts in contact or overlap, so there is no first contact along this travel." };
+  const firstContact = samples.findIndex((sample) => (sample.measurement?.signed ?? -Infinity) > 0);
+  if (firstContact <= 0) return { status: "unresolved", reason: "The reported clash was not bracketed by sampled clear and overlapping poses." };
+  const outside = samples[firstContact - 1]!;
+  const inside = samples[firstContact]!;
+  let before = outside.value;
+  let after = inside.value;
+  let beforeSigned = outside.measurement!.signed;
+  let afterMeasure = inside.measurement!;
+  while (Math.abs(after - before) > toleranceDriver) {
+    const middle = (before + after) / 2;
+    if (middle === before || middle === after) break;
+    const half = partSweep(found.def, mover.values, { ...sampleSweep, from: before, to: middle, steps: 1 }, "medium");
+    if ("refusedAt" in half) return { status: "unresolved", reason: `The contact midpoint could not be evaluated: ${half.why}` };
+    const state = half.states.at(-1);
+    if (!state) return { status: "unresolved", reason: "The contact midpoint could not be evaluated." };
+    const measured = signedFor(state);
+    if (!measured) return { status: "unresolved", reason: "The contact midpoint body pair could not be measured." };
+    if (measured.signed > 0) {
+      after = middle;
+      afterMeasure = measured;
+    } else {
+      beforeSigned = measured.signed;
+      before = middle;
+    }
+  }
+  if (beforeSigned > 0 || afterMeasure.signed <= 0) return { status: "unresolved", reason: "The final bracket does not straddle measured contact." };
+  const reportValue = position.sweep.reportAs ? paramValue(found.def, { ...mover.values, [position.sweep.param]: before }, position.sweep.reportAs) : undefined;
+  return {
+    status: "resolved", moverElementId: mover.id, ...(otherElementId ? { otherElementId } : {}),
+    positionId: position.id, param: position.sweep.param, value: before,
+    ...(position.sweep.reportAs ? { reportAs: position.sweep.reportAs } : {}),
+    ...(typeof reportValue === "number" ? { reportValue } : {}), bracket: { before, after }, toleranceDriver,
+    coarseStepDriver: Math.abs(position.sweep.to - position.sweep.from) / Math.max(1, motion.states - 1),
+    geometryDetail: "medium",
+    bodyId: afterMeasure.bodyId, ...(motion.otherBodyId ? { otherBodyId: motion.otherBodyId } : {}),
+  };
 }
 
 const cache = new WeakMap<RuleContext, Map<string, SweepRun[]>>();

@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { linkedSupplyOf, syncLuminaireEmergencyEdits } from './electrical/linked-supply'
 import type { EquipmentParameter } from './equipment-list/parameters'
 import { LinkedElementProperties } from './LinkedElementProperties'
-import type { ModelSession, Selection } from './model-session'
+import type { ModelSession, MotionContactPreview, Selection } from './model-session'
 import type { ModelStore } from './model-store'
 import { MountingPlaneProperties } from './MountingPlaneDialog'
 import { AddonComponent, useContributionsVersion } from './contributions/AddonComponent'
@@ -75,6 +75,7 @@ function describe(el: BimElement): { title: string; rows: [string, string][] } {
 export function SelectionPanel({
   projectId,
   travelViewOpen,
+  motionContact,
   equipmentParameters,
   selection,
   session,
@@ -91,6 +92,7 @@ export function SelectionPanel({
 }: {
   projectId: string
   travelViewOpen: boolean
+  motionContact: MotionContactPreview | null
   /** Library fields the part Inspector shows (baseline, firm, project). */
   equipmentParameters: readonly EquipmentParameter[]
   selection: Exclude<Selection, { kind: 'group' }>
@@ -112,6 +114,9 @@ export function SelectionPanel({
   const partId = selection.kind === 'authored' && selection.element.kind === 'part' ? selection.element.id : null
   const previewPosition = useCallback((preview: PartPositionPreview | null) => {
     return partId ? session?.previewPartPosition(partId, preview) ?? null : null
+  }, [session, partId])
+  const clearContact = useCallback(() => {
+    if (partId) session?.clearMotionContact(partId)
   }, [session, partId])
   const showTravel = useCallback((enabled: boolean) => {
     if (!session?.viewer || !partId) return enabled ? 'Open a live model view to see the travel.' : null
@@ -185,6 +190,8 @@ export function SelectionPanel({
         canEdit={canEdit}
         saving={saveLabel}
         onPositionPreview={previewPosition}
+        motionContact={motionContact?.partId === el.id ? motionContact : null}
+        onClearContact={clearContact}
         onShowTravel={travelViewOpen ? showTravel : undefined}
         saveMessage={saveMessage}
         formatValue={(def, value) => session.formatValue(def, value)}

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { DEFAULT_LINT_CONFIG } from '@permitzip/bim-lint'
+import type { ModelState } from '@permitzip/bim-kernel'
 import { CoordinationCoverage } from '../src/editor/coordination/CoordinationCoverage'
 import { coordinationCoverage, coordinationEvidence } from '../src/editor/coordination/review-evidence'
 import type { CoordinationState } from '../src/editor/coordination/use-coordination'
@@ -8,6 +9,7 @@ const ready: Extract<CoordinationState, { readonly status: 'ready' }> = {
   status: 'ready',
   modelId: 'sample',
   revision: 12,
+  model: { modelId: 'sample', revision: 12, elements: {}, connections: [], settings: {} } as unknown as ModelState,
   open: [{ id: 'check-1', rule: 'test.rule', severity: 'warning', elementIds: ['sample-wall'], at: { level: 'Level 1', x_ft: 0, y_ft: 0, z_ft: 0 }, message: 'A warning to review' }],
   accepted: [],
   unmatched: [],

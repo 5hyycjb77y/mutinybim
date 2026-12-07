@@ -97,3 +97,24 @@ it('keeps Show travel off when the viewer cannot draw the sweep', () => {
   expect(button('Show travel')).toHaveAttribute('aria-pressed', 'false')
   expect(screen.getByRole('alert')).toHaveTextContent('Travel is unavailable.')
 })
+
+it('reports a private contact instead of the previous scrub and returns to the saved pose without a command', () => {
+  const onCommand = jest.fn()
+  const onPreview = jest.fn()
+  const onClearContact = jest.fn()
+  const props = { part, type, canEdit: true, onCommand, onPreview, onClearContact }
+  const ui = render(<PartPositionControls {...props} />)
+  change('0.8')
+  expect(button('Set')).toBeEnabled()
+  const contact = { partId: part.id, param: 'fold_q', phase: 'contact' as const, value: 0.4 }
+  ui.rerender(<PartPositionControls {...props} motionContact={contact} />)
+  expect(slider()).toHaveAttribute('aria-valuetext', '28°')
+  expect(screen.getByTestId('part-travel-contact')).toHaveTextContent('Stopped at contact')
+  expect(button('Set')).toBeDisabled()
+  fireEvent.click(button('Return to saved position'))
+  expect(onClearContact).toHaveBeenCalledTimes(1)
+  ui.rerender(<PartPositionControls {...props} />)
+  expect(slider()).toHaveValue('0')
+  expect(button('Set')).toBeDisabled()
+  expect(onCommand).not.toHaveBeenCalled()
+})

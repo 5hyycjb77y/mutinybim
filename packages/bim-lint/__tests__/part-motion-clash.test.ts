@@ -9,9 +9,9 @@
  */
 import { MeshCache } from "@permitzip/bim-geometry";
 import { ImportedBodyStore, partSweep, setImportedBodySource } from "@permitzip/bim-kernel";
-import { exampleFoldingLeaves, isPartModel3, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { exampleFoldingLeaves, isPartModel3, partDefinition, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
-import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintDeadline, LintEngine, lintEdit, measurePair, type Finding, type RuleDef } from "../src";
+import { blockFinding, BLOCK_MOTION_INTERVALS, boxConvex, fineInches, LintDeadline, LintEngine, lintEdit, measurePair, refineMotionContact, type Finding, type RuleDef } from "../src";
 import { p3 } from "../src/geometry/convex";
 import { elementShape } from "../src/shapes";
 import { config, engineFor, FT, IN, Model, ROOF_ELEVATION, SUPPLY } from "./fixtures";
@@ -32,6 +32,21 @@ function withLeaves(foldQ: number, ductOffMm: number | null = 600, def: PartType
   withUpgradePolicy(reads, () => m.ok({ type: "place_part", partId: "leaves-1", typeId: "folding-leaves", partType: def, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FP-1", values: { fold_q: foldQ }, ...(mount ? { mount } : {}) }));
   if (ductOffMm !== null) m.duct("sa", SUPPLY, [[20 - 1, 20 + ductOffMm / FT], [20 + 9, 20 + ductOffMm / FT]], 3, small, "lvl-1");
   return m;
+}
+
+function showcaseDoorStop(): Model {
+  const model = new Model();
+  const folding = exampleFoldingLeaves();
+  const door = { ...folding, typeName: "900 x 2100", typeValues: { ...folding.typeValues, leaf_width: 900 } };
+  withUpgradePolicy(reads, () => model.ok({ type: "place_part", partId: "fd-1", typeId: "showcase-door", partType: door, levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, mark: "FD-1" }));
+  const cabinet = partDefinition("Parked cabinet", {
+    typeName: "250 x 200 x 1000", category: "generic", typeParams: [], typeValues: {}, instanceParams: [],
+    connectors: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "showcase-1" },
+    symbol: [{ kind: "rect", center: [0, 0], size: [250, 200] }],
+    geometry: [{ kind: "box", center: [0, 0, 500], size: [250, 200, 1000] }],
+  });
+  model.ok({ type: "place_part", partId: "fd-stop", typeId: "showcase-door-stop", partType: cabinet, levelId: "lvl-1", position: { x: 20 * FT + 450, y: 20 * FT + 450 }, mark: "FD-STOP" });
+  return model;
 }
 
 function check(model: ModelState, ruleset: "coordination" | "default" | "issue" = "coordination"): Finding[] {
@@ -223,6 +238,35 @@ describe("part-motion-clash", () => {
     expect(m.depthMm).toBeGreaterThan(25);
     expect(m.depthAt).not.toBeNull();
     expect(m.missedMm).toBeGreaterThan(0);
+  });
+
+  it("refines the first sampled clear-to-overlap bracket to a physical contact pose", () => {
+    const model = withLeaves(0).head;
+    const hit = of(check(model), "clash-motion")[0];
+    if (!hit) throw new Error("no motion finding");
+    const contact = refineMotionContact(model, hit);
+    if (contact.status !== "resolved") throw new Error(contact.reason);
+    const firstReportedClash = hit.motion?.clashes[0]?.reportFrom;
+    expect(contact.reportValue).toBeDefined();
+    expect(firstReportedClash).toBeDefined();
+    expect(contact.reportValue).toBeLessThan(firstReportedClash!);
+    expect(firstReportedClash! - contact.reportValue!).toBeLessThan(3);
+    expect(contact.bracket.after - contact.bracket.before).toBeLessThanOrEqual(contact.toleranceDriver);
+    expect(contact.geometryDetail).toBe("medium");
+    expect(contact.coarseStepDriver).toBeCloseTo(1 / 180, 8);
+  });
+
+  it("resolves FD-1's first contact with the Showcase FD-STOP", () => {
+    const model = showcaseDoorStop().head;
+    const hit = of(check(model), "clash-motion").find((finding) => finding.elementIds.includes("fd-stop"));
+    if (!hit) throw new Error("FD-1 travel did not report FD-STOP");
+    const contact = refineMotionContact(model, hit);
+    if (contact.status !== "resolved") throw new Error(contact.reason);
+    expect(contact.moverElementId).toBe("fd-1");
+    expect(contact.otherElementId).toBe("fd-stop");
+    expect(contact.reportValue).toBeCloseTo(27.922027, 3);
+    expect(contact.value).toBe(contact.bracket.before);
+    expect(contact.bracket.after - contact.bracket.before).toBeLessThanOrEqual(contact.toleranceDriver);
   });
 
   it("the one call finds exactly the states that stepping the part and checking each would", () => {

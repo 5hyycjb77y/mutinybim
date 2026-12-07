@@ -46,13 +46,26 @@ const RULESET_LABEL: Readonly<Record<(typeof RULESETS)[number], string>> = {
 
 const SEVERITY_VARIANT = { error: 'destructive', warning: 'secondary', info: 'outline' } as const
 
+export function ShowMotionButton({ finding, checkedModel, onShowMotion }: { finding: Finding; checkedModel: ModelState | null; onShowMotion?: (finding: Finding, checked: ModelState) => void }) {
+  const motion = finding.motion
+  const replayableRule = finding.rule === 'clash-motion' || finding.rule === 'clash-motion-self'
+  const localObstacles = finding.elementIds.filter((id) => id !== motion?.moverElementId)
+  const hasLocalObstacles = finding.rule === 'clash-motion-self' || (localObstacles.length > 0 && localObstacles.every((id) => checkedModel?.elements[id] !== undefined) && !finding.linked?.length)
+  if (!motion || !checkedModel || !onShowMotion || !replayableRule || !hasLocalObstacles || motion.clashes.length === 0 || motion.depthMm <= 0 || !finding.elementIds.includes(motion.moverElementId) || checkedModel.elements[motion.moverElementId]?.kind !== 'part') return null
+  return <Button size="sm" variant="outline" data-testid="coordination-show-motion" onClick={() => onShowMotion(finding, checkedModel)}>Show me</Button>
+}
+
 interface Props {
   readonly projectId: string
   readonly modelId: string
   readonly model: ModelState | null
+  /** The saved model snapshot used for Check travel. Defaults to `model`. */
+  readonly travelModel?: ModelState | null
   /** Null when the person can accept findings; else why not. */
   readonly acceptBlocked: string | null
   readonly onSelect: (ids: readonly string[]) => void
+  /** Preview a motion finding at its measured contact in the model view. */
+  readonly onShowMotion?: (finding: Finding, checked: ModelState) => void
   readonly onClose: () => void
   /** Questions and assumptions pinned to the model, listed above the findings. */
   readonly questions?: QuestionsListProps
@@ -78,7 +91,7 @@ function scopeText(c: LintConfig, linkedCount: number): string {
   return `${c.tolerance_in} in. tolerance, ${linked}`
 }
 
-function FindingRow({ finding, onSelect, acceptBlocked, onAccept }: { finding: Finding; onSelect: (ids: readonly string[]) => void; acceptBlocked: string | null; onAccept: (reason: string) => Promise<void> }) {
+function FindingRow({ finding, onSelect, acceptBlocked, onAccept, onShowMotion, checkedModel }: { finding: Finding; onSelect: (ids: readonly string[]) => void; acceptBlocked: string | null; onAccept: (reason: string) => Promise<void>; onShowMotion?: (finding: Finding, checked: ModelState) => void; checkedModel: ModelState | null }) {
   const [accepting, setAccepting] = useState(false)
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
@@ -94,6 +107,7 @@ function FindingRow({ finding, onSelect, acceptBlocked, onAccept }: { finding: F
           <Button size="sm" variant="outline" data-testid="coordination-select" onClick={() => onSelect(finding.elementIds)} disabled={finding.elementIds.length === 0} title={finding.elementIds.length === 0 ? 'It names only linked-model elements, which you can’t select' : 'Select what it names'}>
             Select
           </Button>
+          <ShowMotionButton finding={finding} checkedModel={checkedModel} onShowMotion={onShowMotion} />
           {!accepting && (
             <Button size="sm" variant="ghost" data-testid="coordination-accept" disabled={acceptBlocked !== null} title={acceptBlocked ?? 'Accept it with a reason'} onClick={() => setAccepting(true)}>
               Accept…
@@ -146,12 +160,12 @@ function FindingRow({ finding, onSelect, acceptBlocked, onAccept }: { finding: F
 }
 
 /** Findings about one element under one rule: a header with the count and Select all, the findings under it (folded when there are several). */
-function ClusterBlock({ cluster, onSelect, acceptBlocked, onAccept }: { cluster: ElementCluster; onSelect: (ids: readonly string[]) => void; acceptBlocked: string | null; onAccept: (finding: Finding, reason: string) => Promise<void> }) {
+function ClusterBlock({ cluster, onSelect, acceptBlocked, onAccept, onShowMotion, checkedModel }: { cluster: ElementCluster; onSelect: (ids: readonly string[]) => void; acceptBlocked: string | null; onAccept: (finding: Finding, reason: string) => Promise<void>; onShowMotion?: (finding: Finding, checked: ModelState) => void; checkedModel: ModelState | null }) {
   const [open, setOpen] = useState(cluster.findings.length <= 2)
   const rows = (
     <ItemGroup className="gap-2">
       {cluster.findings.map((f) => (
-        <FindingRow key={f.id} finding={f} onSelect={onSelect} acceptBlocked={acceptBlocked} onAccept={(reason) => onAccept(f, reason)} />
+        <FindingRow key={f.id} finding={f} onSelect={onSelect} acceptBlocked={acceptBlocked} onAccept={(reason) => onAccept(f, reason)} onShowMotion={onShowMotion} checkedModel={checkedModel} />
       ))}
     </ItemGroup>
   )
@@ -272,8 +286,9 @@ function UnmatchedRow({ acceptance, blocked, onRetract }: { acceptance: Acceptan
 /** Estimated height of one finding cluster in the list, px. */
 const FINDING_ROW_PX = 96
 
-export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onSelect, onClose, questions, submittals, title = 'Coordination', needs, submit, onToggleStrictProvenance }: Props) {
-  const { state, config, setConfig, accept, retract, saveSettings, retry } = useCoordinationFrom(useEditorHost().data.coordination, projectId, modelId, model)
+export function CoordinationPane({ projectId, modelId, model, travelModel = model, acceptBlocked, onSelect, onShowMotion, onClose, questions, submittals, title = 'Coordination', needs, submit, onToggleStrictProvenance }: Props) {
+  const coordinationPort = useEditorHost().data.coordination
+  const { state, config, setConfig, accept, retract, saveSettings, retry, travelCheck, checkTravel } = useCoordinationFrom(coordinationPort, projectId, modelId, model, travelModel)
   const [view, setView] = useState<PaneView>('needs')
   const [rulesExpanded, setRulesExpanded] = useState(false)
   const [storybookExpanded, setStorybookExpanded] = useState(false)
@@ -300,6 +315,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
 
   const errors = state.status === 'ready' ? state.open.filter((f) => f.severity === 'error').length : 0
   const warnings = state.status === 'ready' ? state.open.length - errors : 0
+  const standardCheckedModel = state.status === 'ready' && travelModel && state.model.modelId === travelModel.modelId && state.model.revision === travelModel.revision && state.model.elements === travelModel.elements ? state.model : null
 
   return (
     <Card className="pointer-events-auto absolute top-3 left-3 z-30 flex max-h-[calc(100%-1.5rem)] w-[26rem] max-w-[calc(100%-1.5rem)] min-w-0 flex-col gap-3 overflow-hidden py-4 shadow-lg" data-testid="coordination-panel" role="region" aria-label={title}>
@@ -402,7 +418,18 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
           <Button
             variant="outline"
             size="sm"
+            data-testid="coordination-check-travel"
+            disabled={!travelModel || travelCheck.status === 'running' || (Boolean(coordinationPort) && state.status !== 'ready')}
+            onClick={() => void checkTravel()}
+          >
+            {travelCheck.status === 'running' ? <Spinner /> : null}
+            Check travel
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             title="Save this check and tolerance as your default on this model"
+            disabled={!coordinationPort}
             onClick={() =>
               saveSettings(config)
                 .then(() => toast.success('Saved as your default for this model'))
@@ -462,7 +489,10 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
             <Spinner /> {state.message}
           </div>
         )}
-        {showChecks && state.status === 'error' && (
+        {showChecks && !coordinationPort && travelCheck.status === 'idle' && (
+          <p className="text-sm text-muted-foreground">Check travel uses the saved local model. Linked models and saved coordination settings are unavailable here.</p>
+        )}
+        {showChecks && coordinationPort && state.status === 'error' && (
           <Alert variant="destructive" data-testid="coordination-error">
             <TriangleAlert />
             <AlertTitle>Coordination couldn&apos;t run</AlertTitle>
@@ -473,6 +503,17 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
               </Button>
             </AlertDescription>
           </Alert>
+        )}
+        {showChecks && travelCheck.status === 'error' && <Alert variant="destructive" data-testid="coordination-travel-error"><TriangleAlert /><AlertTitle>Travel check couldn&apos;t run</AlertTitle><AlertDescription>{travelCheck.message}</AlertDescription></Alert>}
+        {showChecks && travelCheck.status === 'ready' && (
+          <section className="flex flex-col gap-2" data-testid="coordination-travel-results" aria-label="Travel check findings">
+            <h3 className="text-sm font-medium">Travel findings <Badge variant="outline">{travelCheck.findings.length}</Badge></h3>
+            <p className="text-xs text-muted-foreground" data-testid="coordination-travel-scope">{travelCheck.scope}</p>
+            {travelCheck.findings.length === 0 && travelCheck.unavailable.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="coordination-travel-clear">No motion findings.</p> : null}
+            {travelCheck.findings.length === 0 && travelCheck.unavailable.some((rule) => rule.reason.includes('no part type in the model has a travel')) ? <p className="text-sm text-muted-foreground" data-testid="coordination-travel-no-parts">No moving parts with a travel range to check.</p> : null}
+            {travelCheck.unavailable.length > 0 && !travelCheck.unavailable.some((rule) => rule.reason.includes('no part type in the model has a travel')) ? <Alert variant="destructive" data-testid="coordination-travel-unavailable"><TriangleAlert /><AlertTitle>Some travel checks are unavailable</AlertTitle><AlertDescription><ul>{travelCheck.unavailable.map((rule) => <li key={rule.title}>{rule.title}: {rule.reason}</li>)}</ul></AlertDescription></Alert> : null}
+            {travelCheck.findings.length > 0 && <ItemGroup className="gap-2">{travelCheck.findings.map((finding) => <FindingRow key={finding.id} finding={finding} onSelect={onSelect} acceptBlocked={acceptBlocked ?? (!coordinationPort ? 'Accepting findings requires a coordination service.' : null)} onAccept={(reason) => accept(finding, reason)} onShowMotion={onShowMotion} checkedModel={travelCheck.model} />)}</ItemGroup>}
+          </section>
         )}
         {showChecks && state.status === 'ready' && state.open.length === 0 && state.accepted.length === 0 && state.unmatched.length === 0 && (
           <CoordinationCoverage state={state} current={model} />
@@ -508,7 +549,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
                           </Badge>
                         </h3>
                       ) : (
-                        <ClusterBlock cluster={item.c} onSelect={onSelect} acceptBlocked={acceptBlocked} onAccept={accept} />
+                        <ClusterBlock cluster={item.c} onSelect={onSelect} acceptBlocked={acceptBlocked} onAccept={accept} onShowMotion={onShowMotion} checkedModel={standardCheckedModel} />
                       )}
                     </div>
                   ))}
@@ -525,7 +566,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
                     </Badge>
                   </h3>
                   {g.clusters.map((c) => (
-                    <ClusterBlock key={c.key} cluster={c} onSelect={onSelect} acceptBlocked={acceptBlocked} onAccept={accept} />
+                    <ClusterBlock key={c.key} cluster={c} onSelect={onSelect} acceptBlocked={acceptBlocked} onAccept={accept} onShowMotion={onShowMotion} checkedModel={standardCheckedModel} />
                   ))}
                 </section>
               ))}

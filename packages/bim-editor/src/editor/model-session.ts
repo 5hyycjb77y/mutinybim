@@ -9,6 +9,7 @@
 import { FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, elementEntries, elementsOfKind, hostName, legalRunAngles, planOrthogonalLRoute, type BranchRef, type LegalRunAngles, type PartHost } from '@permitzip/bim-kernel'
 import type { Actor, BimElement, Command, CommandRequest, Connection, DisplayContext, DuctInsulation, ElementId, FittingChoice, FittingSlot, IntakeChoice, Level, ModelState, ParamDef, ParamValue, PartInstance, PartMount, PartTypeDefinition, PartTypeElement, RouteEndpoint, RouteJoin, RunFitting, RunPoint, RunSegment, RunSize, SelectionScopeKind, SystemKind, Vec2, WorkFrame, ReferenceSnapCandidates } from '@permitzip/bim-kernel'
 import type { DesignLimitSources } from '@permitzip/bim-kernel/policy'
+import { refineMotionContact, type Finding } from '@permitzip/bim-lint'
 import type { CommitOutcome, ConnectionStatus, Presence, SaveState, ScheduleClientPort, ServerMessage, SyncClient } from '@permitzip/bim-sync'
 import type { CategoryView, LoadedReference, ModelViewer3D, Pick, ReferenceItemProperties, ViewerColors, ViewerStats } from '@permitzip/bim-viewer-3d'
 import type { EditorHostCapabilities, EditorReferencesPort } from '@permitzip/bim-editor-host'
@@ -97,6 +98,8 @@ export interface SessionEvents {
   /** Why live editing isn't connected (null once it is, or while it's still trying inside the timeout). */
   onProblem(problem: ConnectionProblem | null): void
   onSelection(selection: Selection | null): void
+  /** A private motion replay; emitted only when playback starts, reaches contact, or is cancelled. */
+  onMotionContact?(contact: MotionContactPreview | null): void
   onStats(stats: ViewerStats): void
   /** A reference's unplaced-device symbols started loading, loaded, or failed. */
   onUnplaced?(referenceId: string, state: UnplacedState): void
@@ -114,6 +117,14 @@ export interface SessionEvents {
   onRouteChecks?(checks: readonly RouteCheck[]): void
   /** The 3D WebGL viewer could not start (e.g. GPU process reset or WebGL unavailable); 2D plans, sheets and schedules stay live. */
   onViewerError?(message: string | null): void
+}
+
+/** Readout state for the private U3 playback overlay. */
+export interface MotionContactPreview {
+  readonly phase: 'playing' | 'contact'
+  readonly partId: string
+  readonly param: string
+  readonly value: number
 }
 
 /** One place the route being drawn meets a rule: the Route tool's line for it and where its tick goes on plan. */
@@ -521,6 +532,9 @@ export class ModelSession {
   private preview: ModelState | null = null
   private readonly people = new Map<string, Presence>()
   private disposed = false
+  private motionContact: { readonly token: number; readonly partId: string; readonly revision: ModelState['revision']; readonly elements: ModelState['elements']; frame: number | null; startedAt: number; lastDrawAt: number } | null = null
+  private motionContactToken = 0
+  private motionContactPendingPartId: string | null = null
   private kernel: KernelModule | null = null
   /** The add-on that says which parts a power pick can land on; loaded with the kernel. */
   private powerPack: PowerPackModule | null = null
@@ -1256,6 +1270,7 @@ export class ModelSession {
 
   private redraw() {
     if (!this.accepted || !this.view) return
+    if (this.motionContact && (this.view.revision !== this.motionContact.revision || this.view.elements !== this.motionContact.elements || this.preview !== null)) this.clearMotionContact()
     const shown = this.preview ?? this.view
     this.viewer?.setAuthored(this.accepted, shown)
     this.events.onModel(this.accepted, shown, this.changedSinceLastModel(shown))
@@ -1373,7 +1388,130 @@ export class ModelSession {
   }
 
   previewPartPosition(partId: string, preview: { values: Record<string, ParamValue>; positionId?: string } | null): string | null {
+    if (preview) this.clearMotionContact()
+    else this.clearMotionContact(partId)
     return this.viewer?.setPositionPreview(partId, preview) ?? null
+  }
+
+  /** Play a private mover-only preview to the first geometric contact in a saved-model motion finding. */
+  async showMotionContact(finding: Finding, checked: ModelState): Promise<string | null> {
+    this.clearMotionContact()
+    if (!this.viewer || !this.view || !this.accepted ||
+      this.view.modelId !== checked.modelId || this.accepted.modelId !== checked.modelId ||
+      this.view.revision !== checked.revision || this.accepted.revision !== checked.revision ||
+      this.view.elements !== checked.elements || this.accepted.elements !== checked.elements) {
+      return "The model changed after this travel check. Run Check travel again."
+    }
+    const contact = refineMotionContact(checked, finding)
+    if (contact.status !== 'resolved') return contact.reason
+    const part = checked.elements[contact.moverElementId]
+    if (part?.kind !== 'part') return "The moving part is unavailable in the checked model."
+    const from = finding.motion?.from
+    if (typeof from !== 'number' || !Number.isFinite(from) || !Number.isFinite(contact.value)) {
+      return "The motion finding has no usable travel direction."
+    }
+    const selecting = this.selectElement(part.id)
+    const selectionRequest = this.motionContactToken
+    this.motionContactPendingPartId = part.id
+    await selecting
+    if (this.disposed || this.motionContactToken !== selectionRequest || this.view?.revision !== checked.revision || this.view.elements !== checked.elements || this.accepted?.elements !== checked.elements || this.selectedId !== part.id) {
+      if (this.motionContactToken === selectionRequest && this.motionContactPendingPartId === part.id) this.clearMotionContact(part.id)
+      return "The selection or model changed before the contact preview started."
+    }
+    const token = ++this.motionContactToken
+    const otherId = contact.otherElementId
+    const state = {
+      token,
+      partId: part.id,
+      revision: checked.revision,
+      elements: checked.elements,
+      frame: null as number | null,
+      startedAt: 0,
+      lastDrawAt: 0,
+    }
+    this.motionContact = state
+    this.motionContactPendingPartId = null
+    try {
+      await this.viewer.frameElements(otherId ? [part.id, otherId] : [part.id], true)
+    } catch (error) {
+      if (this.motionContact?.token === token) this.clearMotionContact(part.id)
+      return error instanceof Error ? error.message : "The model couldn't frame the contact preview."
+    }
+    if (token !== this.motionContactToken) return "The selection or model changed before the contact preview started."
+    if (this.disposed || this.view?.revision !== checked.revision || this.view.elements !== checked.elements || this.accepted?.elements !== checked.elements || this.selectedId !== part.id) {
+      if (this.motionContact?.token === token) this.clearMotionContact(part.id)
+      return "The selection or model changed before the contact preview started."
+    }
+
+    const draw = (value: number): string | null => {
+      if (!this.viewer) return "The model viewer is unavailable."
+      return this.viewer.setPositionPreview(part.id, {
+        values: { ...part.values, [contact.param]: value },
+        positionId: contact.positionId,
+      })
+    }
+    const startError = draw(from)
+    if (startError) {
+      this.clearMotionContact()
+      return startError
+    }
+    this.events.onMotionContact?.({ phase: 'playing', partId: part.id, param: contact.param, value: from })
+
+    const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reducedMotion || from === contact.value) {
+      const error = draw(contact.value)
+      if (error) {
+        this.clearMotionContact()
+        return error
+      }
+      this.events.onMotionContact?.({ phase: 'contact', partId: part.id, param: contact.param, value: contact.value })
+      return null
+    }
+
+    const duration = 900
+    const schedule = (callback: FrameRequestCallback) => window.requestAnimationFrame(callback)
+    const tick: FrameRequestCallback = (now) => {
+      if (token !== this.motionContactToken || !this.motionContact || this.motionContact.token !== token) return
+      if (this.disposed || this.view?.revision !== checked.revision || this.view.elements !== checked.elements || this.accepted?.elements !== checked.elements || this.selectedId !== part.id) {
+        this.clearMotionContact(part.id)
+        return
+      }
+      const elapsed = Math.max(0, now - state.startedAt)
+      const progress = Math.min(1, elapsed / duration)
+      if (progress === 1 || now - state.lastDrawAt >= 1000 / 30) {
+        state.lastDrawAt = now
+        const error = draw(from + (contact.value - from) * progress)
+        if (error) {
+          this.clearMotionContact(part.id)
+          this.events.onActivity(`Show me couldn't draw this contact pose: ${error}`)
+          return
+        }
+      }
+      if (progress >= 1) {
+        state.frame = null
+        this.events.onMotionContact?.({ phase: 'contact', partId: part.id, param: contact.param, value: contact.value })
+        return
+      }
+      state.frame = schedule(tick)
+    }
+    state.startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    state.lastDrawAt = state.startedAt
+    state.frame = schedule(tick)
+    return null
+  }
+
+  /** Clear this session's private contact preview. Supplying another part id leaves it alone. */
+  clearMotionContact(partId?: string): void {
+    const active = this.motionContact
+    if (active && partId && active.partId !== partId) return
+    if (!active && partId && this.motionContactPendingPartId && this.motionContactPendingPartId !== partId) return
+    this.motionContactToken++
+    this.motionContactPendingPartId = null
+    if (!active) return
+    this.motionContact = null
+    if (active.frame !== null && typeof window !== 'undefined') window.cancelAnimationFrame(active.frame)
+    this.viewer?.setPositionPreview(active.partId, null)
+    this.events.onMotionContact?.(null)
   }
 
   /** Draw the model as the open view sets it: its phase, phase filter and which groups show. */
@@ -1395,6 +1533,7 @@ export class ModelSession {
   // ------------------------------------------------------------ selection
 
   async selectAt(clientX: number, clientY: number): Promise<Pick | null> {
+    this.clearMotionContact()
     this.flushNudge()
     if (!this.viewer) return null
     if (this.interceptClick()) return null
@@ -1465,6 +1604,7 @@ export class ModelSession {
   }
 
   async clearSelection(): Promise<void> {
+    this.clearMotionContact()
     this.flushNudge()
     this.selectionToken += 1
     this.selectedId = null
@@ -1482,6 +1622,7 @@ export class ModelSession {
 
   /** Select a set of elements as one group (a run, branch or system, or a box selection). */
   async selectGroup(scope: SelectionScopeKind | 'box', ids: readonly string[], anchorId: string | null): Promise<void> {
+    this.clearMotionContact()
     this.flushNudge()
     this.selectionToken += 1
     this.selectedId = null
@@ -1626,6 +1767,7 @@ export class ModelSession {
 
   /** Select by id (a click in a drawing). A widened pre-highlight that covers it selects its whole scope, as a click in 3D does. */
   async selectElement(id: string | null): Promise<void> {
+    this.clearMotionContact()
     this.flushNudge()
     const scope = currentScope(this.preHighlight)
     // A drawing click hovers the element first; a select from a list or finding (pointer elsewhere) is never taken.
@@ -4854,6 +4996,7 @@ export class ModelSession {
 
   dispose() {
     if (this.disposed) return
+    this.clearMotionContact()
     this.disposed = true
     this.clickHandler = null
     this.container.classList.remove(CLICK_TAKEN_CLASS)

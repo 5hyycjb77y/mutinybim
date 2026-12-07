@@ -5,6 +5,7 @@ import { currentPosition, formatParam, paramNamed, paramValue, positionValuesMat
 import { Button } from '../../ui/button'
 import { Field, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
+import type { MotionContactPreview } from '../model-session'
 
 export interface PartPositionPreview {
   values: Record<string, ParamValue>
@@ -17,14 +18,24 @@ interface Props {
   canEdit: boolean
   onPreview: (preview: PartPositionPreview | null) => string | null
   onShowTravel?: (enabled: boolean) => string | null
+  motionContact?: MotionContactPreview | null
+  onClearContact?: () => void
   onCommand: (command: Command) => string | null
 }
 
 /** The Inspector remounts this control when the selected instance or its type changes. */
-export function PartPositionControls({ part, type, canEdit, onPreview, onShowTravel, onCommand }: Props) {
+export function PartPositionControls({ part, type, canEdit, onPreview, onShowTravel, motionContact, onClearContact, onCommand }: Props) {
   const [preview, setPreview] = useState<PartPositionPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const showingPreview = useRef(false)
+  useEffect(() => {
+    if (motionContact) {
+      showingPreview.current = false
+      setPreview(null)
+      setError(null)
+    }
+  }, [motionContact])
+  useEffect(() => () => onClearContact?.(), [onClearContact])
   useEffect(() => () => {
     if (showingPreview.current) onPreview(null)
   }, [onPreview])
@@ -32,8 +43,8 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
   const positions = type.positions ?? []
   const savedValue = (name: string) => paramValue(type, part.values, name)
   const savedPosition = currentPosition(positions, part.positionId, savedValue)
-  const values = preview ? { ...part.values, ...preview.values } : part.values
-  const shown = currentPosition(positions, preview?.positionId ?? part.positionId, (name) => paramValue(type, values, name))
+  const values = motionContact ? { ...part.values, [motionContact.param]: motionContact.value } : preview ? { ...part.values, ...preview.values } : part.values
+  const shown = currentPosition(positions, motionContact ? undefined : preview?.positionId ?? part.positionId, (name) => paramValue(type, values, name))
 
   const show = (next: PartPositionPreview | null) => {
     if (next && (!next.positionId || next.positionId === savedPosition?.id) && positionValuesMatch(next.values, savedValue)) next = null
@@ -42,7 +53,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
     setError(onPreview(next) ?? null)
   }
   const save = () => {
-    if (!preview || !canEdit) return
+    if (!preview || !canEdit || motionContact) return
     const refusal = onCommand(preview.positionId
       ? { type: 'set_part_position', ids: [part.id], position: preview.positionId }
       : { type: 'set_parameters', id: part.id, scope: 'instance', values: preview.values })
@@ -86,12 +97,21 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
         )
       })}
       <div className="flex items-center gap-2">
-        <Button type="button" size="sm" data-testid="part-position-set" disabled={!canEdit || !preview} onClick={save}>Set</Button>
+        <Button type="button" size="sm" data-testid="part-position-set" disabled={!canEdit || !preview || !!motionContact} onClick={save}>Set</Button>
         {onShowTravel && !part.planned && positions.some((p) => p.role === 'travel' && p.sweep) && (
           <ShowTravelButton onShowTravel={onShowTravel} onError={setError} />
         )}
-        {preview && <span role="status" className="text-xs text-muted-foreground" data-testid="part-position-preview-tell">Preview · Only you</span>}
+        {preview && !motionContact && <span role="status" className="text-xs text-muted-foreground" data-testid="part-position-preview-tell">Preview · Only you</span>}
       </div>
+      {motionContact && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status" className="text-xs text-muted-foreground" data-testid="part-travel-contact"
+            data-phase={motionContact.phase} data-param={motionContact.param} data-value={motionContact.value}>
+            {motionContact.phase === 'contact' ? 'Stopped at contact · Only you' : 'Replaying travel…'}
+          </span>
+          <Button size="sm" type="button" variant="outline" data-testid="part-clear-contact" onClick={onClearContact}>Return to saved position</Button>
+        </div>
+      )}
       {error && <p role="alert" className="text-sm text-danger-600">{error}</p>}
     </section>
   )

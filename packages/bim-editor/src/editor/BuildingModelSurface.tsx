@@ -45,6 +45,7 @@ import { RunEndMeasurement, type RunEndPins } from './RunEndMeasurement'
 import { createModelForIdsSelector, createSurfaceChromeSelector } from './surface-selectors-chrome'
 import { createCatalogSelector, createSystemsSelector, sameCounts, selectAddons, selectModelLevelNames, selectPlannedCounts, selectSite } from './state/surface-selectors'
 import { useModelSelector } from './use-model-selector'
+import type { Finding } from '@permitzip/bim-lint'
 import { ModelFromStore } from './state/model-from-store'
 import { useDocumentIndex, useDocumentsModel } from './state/use-canvas-model'
 import { useStableHandlers } from './stable-props'
@@ -150,7 +151,7 @@ import { getSelectionLocks, setSelectionLocks } from './selection-locks'
 import { readLastOpenItem, readOpenTabs, writeLastOpenItem, writeOpenTabs } from './views-sheets/last-open-view'
 import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
-import type { ClickHandler, InheritPick } from './model-session'
+import type { ClickHandler, InheritPick, MotionContactPreview } from './model-session'
 import type { DrawingTool } from './views-sheets/DrawingCanvas'
 import { useDraftController } from './views-sheets/draft/useDraftController'
 import { printSheetPdf } from './views-sheets/print-sheet'
@@ -412,6 +413,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [freeDisplay, setFreeDisplay] = useState<DisplayContext>({ phaseFilterId: 'pf-complete' })
   const [organizationDialog, setOrganizationDialog] = useState<'groups' | 'phases' | 'filters' | 'stages' | 'addons' | 'codes' | 'message-units' | null>(null)
   const [coordinationOpen, setCoordinationOpen] = useState(false)
+  const [motionContact, setMotionContact] = useState<MotionContactPreview | null>(null)
+  const replayAfterCamera = useRef<(() => void) | null>(null)
   /** Tag styles open: on which style, previewed on which element. */
   const [tagStylesOpen, setTagStylesOpen] = useState<{ readonly styleId: string | null; readonly sampleElementId: string | null } | null>(null)
   const [textStylesOpen, setTextStylesOpen] = useState(false)
@@ -659,6 +662,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         sessionChromeStore.notify()
       },
       onSelection: setSelection,
+      onMotionContact: setMotionContact,
       onStats: statsFeed.publish,
       onUnplaced: (referenceId, state) => setUnplaced((prev) => new Map(prev).set(referenceId, state)),
       onUndoState: setUndoState,
@@ -903,7 +907,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       }
     }
     const placementToken = cameraPlacing.current.start()
-    void run().catch((err: unknown) => {
+    void run().then(() => {
+      if (cancelled || cameraKey !== 'model:3d') return
+      const replay = replayAfterCamera.current
+      replayAfterCamera.current = null
+      replay?.()
+    }).catch((err: unknown) => {
+      if (!cancelled) replayAfterCamera.current = null
       console.error('[BuildingModelSurface] opening the view in the canvas failed', { cameraKey, err })
       toast.error("The view couldn't be shown in the canvas. Its printed drawing is still available.")
     }).finally(() => {
@@ -1096,6 +1106,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
   const openItem = useCallback(
     (item: OpenItem, display?: ViewDisplay, remember = true) => {
+      replayAfterCamera.current = null
+      sessionRef.current?.clearMotionContact()
       const from = requested.kind === 'view' ? index?.views.find((v) => v.id === requested.id) : undefined
       shownRef.current = item
       setOpen(item)
@@ -1270,6 +1282,28 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [openItem],
   )
+
+  const showMotion = (finding: Finding, checked: ModelState) => {
+    const session = sessionRef.current
+    if (!session?.viewer) {
+      toast.error('Open the live model to see this contact.')
+      return
+    }
+    const replay = () => {
+      if (sessionRef.current !== session) return
+      void session.showMotionContact(finding, checked)
+        .then((reason) => { if (reason) toast.error(reason) })
+        .catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'The contact preview could not be shown.'))
+    }
+    setCoordinationOpen(false)
+    const placed = shownCamera.current
+    if (open.kind === 'model' && open.mode === '3d' && placed?.key === 'model:3d' && placed.viewer === session.viewer && !cameraPlacing.current.inFlight) {
+      replay()
+      return
+    }
+    if (open.kind !== 'model' || open.mode !== '3d') openItem({ kind: 'model', mode: '3d' })
+    replayAfterCamera.current = replay
+  }
 
   const crop3d = useCrop3d({
     viewer,
@@ -4869,6 +4903,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   ) : (
                   <SelectionPanel
                     projectId={projectId}
+                    motionContact={motionContact}
                     travelViewOpen={livePlanOpen || (live3dOpen && !scheduleGridOpen)}
                     equipmentParameters={equipmentLibrary.parameters}
                     selection={selection}
@@ -4955,6 +4990,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 shown && (
                   <ChecklistPane
                     projectId={projectId}
+                    savedStore={measureStore}
+                    onShowMotion={showMotion}
                     branchChannel={syncChannel}
                     modelId={config?.authority?.modelId ?? shown.modelId}
                     model={shown}

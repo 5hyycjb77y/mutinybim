@@ -82,6 +82,27 @@ export interface FindingMotion {
   readonly missedMm: number | null;
 }
 
+/** A resolved first contact on one mover's saved-model travel. */
+export type MotionContactResult =
+  | {
+      readonly status: "resolved";
+      readonly moverElementId: string;
+      readonly otherElementId?: string;
+      readonly positionId: string;
+      readonly param: string;
+      readonly value: number;
+      readonly reportAs?: string;
+      readonly reportValue?: number;
+      readonly bracket: { readonly before: number; readonly after: number };
+      readonly toleranceDriver: number;
+      /** Coarse spacing used to establish the first sampled clear-to-overlap bracket. */
+      readonly coarseStepDriver: number;
+      readonly geometryDetail: "medium";
+      readonly bodyId: string;
+      readonly otherBodyId?: string;
+    }
+  | { readonly status: "unresolved"; readonly reason: string };
+
 export interface Finding {
   /** Stable: the rule, the sorted element ids and linked GlobalIds, then the subject when there is one. Acceptances suppress by it. */
   readonly id: string;

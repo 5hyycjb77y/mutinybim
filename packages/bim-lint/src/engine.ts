@@ -5,7 +5,8 @@ import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./ind
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
 import { activeLintRules } from "./rules";
 import { elementName, elementShape } from "./shapes";
-import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
+import { DEFAULT_LINT_CONFIG, type Finding, type LintConfig, type LinkedModelIndex, type LinkedRef, type MotionContactResult } from "./types";
+import { refineMotionContactInContext, type RefineMotionContactOptions } from "./rules/packs/motion";
 
 /**
  * The lint engine: a derived read over one model revision. It never edits
@@ -390,6 +391,15 @@ export class LintEngine {
     });
   }
 
+  /** Resolve first measured contact for one motion finding against this engine's current model. */
+  refineMotionContact(finding: Finding, options?: RefineMotionContactOptions): MotionContactResult {
+    const model = this.current;
+    const state = this.state;
+    if (!model || !state) return { status: "unresolved", reason: "The lint engine has not read a model yet." };
+    const context = this.context(model, state, { config: DEFAULT_LINT_CONFIG }, new Map(), new Set(), null);
+    return refineMotionContactInContext(context, finding, options);
+  }
+
   /** "What's here": the level, room and surface under the first changed element, and the nearest named things. */
   near(ids: readonly string[], radiusMm: number, limit = 6): { level: string | null; room: string | null; host: string | null; within: Array<{ name: string; distanceFt: number; direction: string }> } {
     const state = this.state;
@@ -630,6 +640,13 @@ export class LintEngine {
   static touches(scope: LintScope, box: Aabb): boolean {
     return scope.box !== null && aabbOverlap(scope.box, box);
   }
+}
+
+/** Resolve first measured contact by building a local lint index for the supplied saved model. */
+export function refineMotionContact(model: ModelState, finding: Finding, options?: RefineMotionContactOptions): MotionContactResult {
+  const engine = new LintEngine();
+  engine.build(model);
+  return engine.refineMotionContact(finding, options);
 }
 
 function rank(el: BimElement | undefined): number {
