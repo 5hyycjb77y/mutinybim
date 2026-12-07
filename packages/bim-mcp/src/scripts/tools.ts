@@ -941,7 +941,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
     ? { send_once: `Reuse script_id: script: { id } or { id, replace: [{ old, new }] }. Topic: "${SENDING_SCRIPTS.name}".` }
     : {}),
   read_more: "stage | search | topic | command | example",
-  module: 'import { defineScript } from "@permitzip/bim-script"; export default defineScript({ kind: "part"|"layout"|"route", reads, parameters, run(ctx, values) {} }). Add namespaces from kit to the import. No other imports/IO.',
+  module: 'Import only from "@permitzip/bim-script". export default defineScript({ kind, reads, parameters, run(ctx, values) {} }); kind: part | layout | route. No I/O.',
   kit: kitByNamespace(),
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
