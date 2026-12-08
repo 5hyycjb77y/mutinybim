@@ -101,7 +101,7 @@ describe("an opt-in add-on through bim_run_script", () => {
   }, 120_000);
 
   it("the example the reference serves for the add-on's Showcase read runs on the pinned model", async () => {
-    const topic = (await client.callTool({ name: "bim_script_reference", arguments: { model_id: "pinned", topic: "optintest.showcase_commands" } })) as { content: { text: string }[] };
+    const topic = (await client.callTool({ name: "bim_script_reference", arguments: { target_add_ons: ["optintest"], topic: "optintest.showcase_commands" } })) as { content: { text: string }[] };
     const { example } = JSON.parse(topic.content[0]?.text ?? "{}") as { example?: string };
     expect(example).toBe(OPT_IN_EXAMPLE_SOURCES.showcase);
     const body = await run("pinned", example, declaredReads(example ?? ""));

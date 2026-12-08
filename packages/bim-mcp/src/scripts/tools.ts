@@ -2,9 +2,9 @@ import { stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DEFAULT_SETTINGS, assistantSelectionContextSchema, branchAcceptsEdits, canonicalJson, checkAssistantSelection, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchRef, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, assistantSelectionContextSchema, branchAcceptsEdits, modelSetupHostPacks, canonicalJson, checkAssistantSelection, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchRef, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
-import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import {
   CLASH_DETAIL_LEVELS,
   CLASH_SCOPES,
@@ -1154,6 +1154,22 @@ function referenceDetail(args: { example?: string | undefined; command?: string 
   return null;
 }
 
+/**
+ * The set a model that pins `names` opens with on this server: the first-party trades, plus each named opt-in add-on
+ * from the host's own list (#447). Listing reads this way switches nothing on; a script still needs a model that pins
+ * the add-on, and an unpinned model refuses its reads when the script runs.
+ */
+function targetAddOnSet(names: readonly string[]): { readonly set: PackSet } | { readonly refused: string } {
+  const host = modelSetupHostPacks() ?? [];
+  const firstParty = (name: string) => RECIPE_PACKS.some((known) => known === name);
+  const unknown = names.filter((name) => !firstParty(name) && !host.some((p) => p.manifest.id === name));
+  if (unknown.length > 0 || new Set(names).size !== names.length) {
+    const has = host.map((p) => p.manifest.id);
+    return { refused: `This server has no opt-in add-on ${unknown.map((n) => `"${n}"`).join(", ") || "listed twice"}. ${has.length ? `It has: ${has.join(", ")}.` : "It lists no opt-in add-ons."} List each at most once.` };
+  }
+  return { set: PackSet.create(host.filter((p) => names.includes(p.manifest.id))) };
+}
+
 /** The index an agent reads once per thread: short, with where each longer answer is. `keepsScripts`: this host names scripts by id. */
 function stageAnswer(stage: RecipeStage, search: string | undefined, targetPacks: readonly string[] | undefined, blocked: string | null) {
   const words = search?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
@@ -1183,6 +1199,12 @@ function stageAnswer(stage: RecipeStage, search: string | undefined, targetPacks
   };
 }
 
+/** On a server that lists opt-in add-ons, how to see their reads (only a model that pins one runs them). */
+function optInHint(): { readonly opt_in_add_ons?: string } {
+  const listed = (modelSetupHostPacks() ?? []).map((p) => p.manifest.id).filter((id) => !RECIPE_PACKS.some((known) => known === id));
+  return listed.length ? { opt_in_add_ons: `${listed.join(", ")}: target_add_ons:[id] lists its reads; a model must pin it to run them` } : {};
+}
+
 const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
   start_here: 'bim_script_reference({example:"<name>"})',
   // Keep the lookup name and omit the title only when it repeats the name.
@@ -1192,7 +1214,7 @@ const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
   read_more: "stage|namespace(+search)|search|topic|command|example",
   module: '@permitzip/bim-script: export default defineScript({kind,reads,parameters,run})',
   kit: kitIndexLines(),
-  ...(reads.length ? { addon_reads: reads } : {}),
+  ...(reads.length ? { addon_reads: reads } : optInHint()),
   tasks: Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name])),
   rules: {
     levels: "Level IDs: ctx.model.levels()",
@@ -1249,9 +1271,6 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         "Read once before writing a script. No args: index. stage: recipes. namespace(+search)/search/topic/example/command: lookup. library: saved scripts. script_id: inspect.",
       inputSchema: {
-        // Plain strings keep the core schema under its cap; the handler checks both with target.
-        project_id: z.string().optional(),
-        model_id: z.string().optional(),
         example: z.string().min(1).max(80).optional(),
         namespace: z.string().min(1).max(60).optional(),
         search: z.string().min(1).max(200).optional(),
@@ -1270,8 +1289,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     },
     async (args, extra) => {
       try {
-          if (args.stage || args.target_add_ons) {
-            if (!args.stage || args.example || args.namespace || args.command || args.topic || args.library || args.key || args.version || args.script_id || args.lines || args.grep || args.context !== undefined) {
+          if (args.stage) {
+            if (args.example || args.namespace || args.command || args.topic || args.library || args.key || args.version || args.script_id || args.lines || args.grep || args.context !== undefined) {
               return failure("Use a stage with optional search and target_add_ons, without other reference selectors.");
             }
             const packs = args.target_add_ons;
@@ -1283,6 +1302,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }
         if (args.script_id && args.library) {
           return failure("Pass either script_id or library, not both.");
+        }
+        if (args.target_add_ons && (args.script_id || args.library)) {
+          return failure("target_add_ons lists add-on reads in the index and lookups; saved scripts don't take it.");
         }
         if (args.lines && args.lines.end !== undefined && args.lines.end < args.lines.start) {
           return failure("lines.end must be greater than or equal to lines.start.");
@@ -1299,11 +1321,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         }
         const blocked = detail ? null : await machineWords(helpers, extra);
         const answer = () => referenceDetail(args) ?? json({ script_machine: blocked ? { ready: false, message: blocked } : { ready: true }, ...referenceIndex(helpers.previews !== undefined) });
-        if (!args.model_id) return answer();
-        const project = target.project_id.safeParse(args.project_id);
-        const model = target.model_id.safeParse(args.model_id);
-        if (!project.success || !model.success) return failure("To read a model's add-on reference, supply its project_id and model_id.");
-        return await helpers.withModel(extra, { project_id: project.data, model_id: model.data }, async (session) => withModelStatePacks(session.model(), answer));
+        if (!args.target_add_ons) return answer();
+        const scope = targetAddOnSet(args.target_add_ons);
+        return "refused" in scope ? failure(scope.refused) : withPackSet(scope.set, answer);
       } catch (err) {
         console.error("[mcp:bim_script_reference] failed", err);
         return failure(`The script reference couldn't be read: ${err instanceof Error ? err.message : String(err)}`);

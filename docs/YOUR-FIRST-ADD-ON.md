@@ -131,12 +131,13 @@ pack loads its code in the runner child. The list adds no MCP tool: a
 listed pack's agent tools stay off the tool list, with `--packs` or
 without, and scripts reach its reads with `ctx.read`.
 
-**Find a read.** Call `bim_script_reference({ model_id: "showcase-demo" })`
-on the local tool server. For a hosted project, also pass its `project_id`.
-The index lists the model's opt-in reads under `addon_reads`, with each
-read's label, pack id, version and call signature. Use the same model id
-with `search` to find a read, or with `topic` set to its id to see how to
-call it. The tutorial pack currently contributes library data. A pack
+**Find a read.** Call `bim_script_reference({ target_add_ons: ["<packId>"] })`
+on a tool server that lists the pack. The index lists the pack's reads
+under `addon_reads`, with each read's label, pack id, version and call
+signature; without `target_add_ons`, the index names the listed packs
+under `opt_in_add_ons`. Add `search` to find a read, or `topic` set to its
+id to see how to call it. Listing reads switches nothing on: a script
+still needs a model that pins the pack. The tutorial pack currently contributes library data. A pack
 publishes a script read by contributing it to `PACK_READ_POINT`.
 
 **Offer a Showcase sheet.** Contribute an optional read named
