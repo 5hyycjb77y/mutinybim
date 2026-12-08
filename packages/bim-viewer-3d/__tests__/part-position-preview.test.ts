@@ -64,6 +64,9 @@ function viewerStub() {
     positionPreviewRoot: previewRoot,
     positionPreview: null,
     nativeEntries: [...savedObjects.map(object => ({ object, elementId: part.id })), { object: other, elementId: "other" }],
+    nativeEntriesByElement: new Map([[part.id, savedObjects.map(object => ({ object, elementId: part.id }))]]),
+    instanceSlotsByElement: new Map(),
+    instanceLookup: new Map(),
     hiddenGroups: new Set(),
     elevations: DEFAULT_ELEVATIONS,
     palette: { selected: new THREE.MeshBasicMaterial(), selectedEdge: new THREE.LineBasicMaterial() },
@@ -77,6 +80,132 @@ function previewVertices(root: THREE.Group): number[][] {
     const positions = (mesh as THREE.Mesh).geometry.getAttribute("position");
     return Array.from(positions.array as ArrayLike<number>);
   });
+}
+
+function rayViewerStub() {
+  const viewer = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
+  const nativeRoot = new THREE.Group();
+  const previewRoot = new THREE.Group();
+  const normal = new THREE.MeshBasicMaterial({ color: 0x555555 });
+  const selected = new THREE.MeshBasicMaterial({ color: 0x3366ff });
+  const selectedEdge = new THREE.LineBasicMaterial({ color: 0x2244aa });
+  const originalSolids = elementSolids(part, DEFAULT_ELEVATIONS, model);
+  const savedObjects = originalSolids.map((solid) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(solid.mesh?.positions ?? new Float32Array(), 3));
+    if (solid.mesh) geometry.setIndex(new THREE.BufferAttribute(solid.mesh.indices, 1));
+    const object = new THREE.Mesh(geometry, normal);
+    object.position.set(...solid.center);
+    object.rotation.y = solid.yaw;
+    object.userData.elementId = part.id;
+    nativeRoot.add(object);
+    return object;
+  });
+  const camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 100);
+  camera.position.set(0, 20, 0);
+  camera.up.set(0, 0, -1);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  const solidById = new Map<string, ReturnType<typeof elementSolids>[number][]>();
+  solidById.set(part.id, originalSolids);
+  Object.assign(viewer, {
+    lastAuthored: { accepted: model, view: model },
+    positionPreviewRoot: previewRoot,
+    nativePickRoots: [nativeRoot, previewRoot],
+    positionPreview: null,
+    nativeRoot,
+    nativeEntries: [
+      ...savedObjects.map((object) => ({ object, elementId: part.id })),
+    ],
+    nativeEntriesByElement: new Map([[part.id, savedObjects.map((object) => ({ object, elementId: part.id }))]]),
+    instanceSlotsByElement: new Map(),
+    instanceLookup: new Map(),
+    hiddenGroups: new Set(),
+    hiddenElements: new Set(),
+    solidsById: solidById,
+    elevations: DEFAULT_ELEVATIONS,
+    palette: { selected, selectedEdge, edge: new THREE.LineBasicMaterial(), groupSelected: selected, provisional: selected },
+    renderer: { domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }) }, clippingPlanes: [] },
+    raycaster: new THREE.Raycaster(),
+    mode: "3d",
+    projection: "orthographic",
+    orthoView: camera,
+    ortho: camera,
+    pickPlanNearMiss: jest.fn(() => null),
+    invalidateShadows: jest.fn(),
+  });
+  return { viewer, savedObjects, previewRoot, camera, selected };
+}
+
+function screenAt(camera: THREE.Camera, xMm: number, yMm: number) {
+  const p = new THREE.Vector3(xMm / 1000, 1.8, -yMm / 1000).project(camera);
+  return { x: ((p.x + 1) / 2) * 1000, y: ((1 - p.y) / 2) * 1000 };
+}
+
+function savedAndInstancedLookupViewer() {
+  const { viewer } = viewerStub();
+  const instance = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 3);
+  const matrices = [
+    new THREE.Matrix4().makeTranslation(3, 1, 0),
+    new THREE.Matrix4().makeTranslation(0, 1, 0),
+    new THREE.Matrix4().makeTranslation(-3, 1, 0),
+  ];
+  matrices.forEach((matrix, index) => instance.setMatrixAt(index, matrix));
+  instance.instanceMatrix.needsUpdate = true;
+  const slots = [{ object: instance, index: 1 }];
+  const owners = ["unrelated-a", part.id, "unrelated-b"] as string[] & { forEach: (callback: (value: string, index: number) => void) => void };
+  owners.forEach = () => { throw new Error("unrelated instance slots were scanned"); };
+  Object.assign(viewer, {
+    nativeEntries: [{ object: instance, elementId: part.id }],
+    instanceLookup: new Map([[instance, owners]]),
+    nativeEntriesByElement: new Map([[part.id, [{ object: instance, elementId: part.id }]]]),
+    instanceSlotsByElement: new Map([[part.id, slots]]),
+  });
+  return { viewer, instance, matrices };
+}
+
+function authoredViewerStub() {
+  const viewer = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
+  const normal = new THREE.MeshBasicMaterial({ color: 0x555555 });
+  const selected = new THREE.MeshBasicMaterial({ color: 0x3366ff });
+  Object.assign(viewer, {
+    lastAuthored: null,
+    positionPreviewRoot: new THREE.Group(),
+    positionPreview: null,
+    nativeRoot: new THREE.Group(),
+    nativeEntries: [],
+    nativeEntriesByElement: new Map(),
+    instanceSlotsByElement: new Map(),
+    instanceLookup: new Map(),
+    hiddenGroups: new Set(),
+    hiddenElements: new Set(),
+    elevations: DEFAULT_ELEVATIONS,
+    palette: { normal, selected, selectedEdge: new THREE.LineBasicMaterial(), edge: new THREE.LineBasicMaterial(), groupSelected: selected, provisional: selected },
+    groupRoot: new THREE.Group(),
+    highlightRoot: new THREE.Group(),
+    selectedRoot: new THREE.Group(),
+    groupIds: null,
+    highlightIds: null,
+    selected: null,
+    selectedOverlayShown: false,
+    groundShadowPlane: null,
+    planFootprintsStale: true,
+    planFootprintsIdle: null,
+    displayContext: null,
+    categoryView: null,
+    mode: "3d",
+    drawHighlight: jest.fn(),
+    drawOverlay: jest.fn(),
+    resolveDisplay: () => new Map(),
+    material: () => normal,
+    authoredBox: () => new THREE.Box3(),
+    keepInPlanCut: jest.fn(),
+    drawPlanSymbols: jest.fn(),
+    drawCadUnderlays: jest.fn(),
+    invalidateShadows: jest.fn(),
+    refreshOrbitFallback: jest.fn(),
+  });
+  return viewer;
 }
 
 it("moves the real FD-1 modeled leaves through private poses and restores the saved geometry on clear", () => {
@@ -105,4 +234,100 @@ it("moves the real FD-1 modeled leaves through private poses and restores the sa
   expect(savedObjects.every((object) => object.visible)).toBe(true);
   expect(other.visible).toBe(true);
   expect(previewRoot.children).toHaveLength(0);
+});
+
+it.each(["3d", "plan"] as const)("ray-picks the actual posed leaf in %s and skips its saved-only footprint", (mode) => {
+  const { viewer, savedObjects, previewRoot, camera, selected } = rayViewerStub();
+  (viewer as unknown as { mode: "3d" | "plan" }).mode = mode;
+
+  let savedLeafPoint: { x: number; y: number } | null = null;
+  for (let xMm = 0; xMm <= 2400 && !savedLeafPoint; xMm += 40) {
+    for (let yMm = -80; yMm <= 80 && !savedLeafPoint; yMm += 10) {
+      const point = screenAt(camera, xMm, yMm);
+      if (viewer.pickNative(point.x, point.y)?.elementId === part.id) savedLeafPoint = point;
+    }
+  }
+  expect(savedLeafPoint).not.toBeNull();
+
+  expect(viewer.setPositionPreview(part.id, { values: { fold_q: 2 / 3 } })).toBeNull();
+  expect(savedObjects.every((object) => !object.visible)).toBe(true);
+  expect(previewRoot.children).toHaveLength(1);
+  expect(previewRoot.children[0]?.visible).toBe(true);
+  expect((previewRoot.children[0] as THREE.Mesh).material).toBe(selected);
+
+  // This point is inside the 60° first leaf, but 400 mm north of the saved flat footprint.
+  const posedLeaf = screenAt(camera, 208, 400);
+  expect(viewer.pickNative(posedLeaf.x, posedLeaf.y)?.elementId).toBe(part.id);
+
+  // A ray that hit a saved leaf before scrubbing must not hit the hidden original now.
+  const posedObjects = [...previewRoot.children];
+  previewRoot.clear();
+  expect(viewer.pickNative(savedLeafPoint!.x, savedLeafPoint!.y)).toBeNull();
+  previewRoot.add(...posedObjects);
+
+  viewer.setPositionPreview(part.id, null);
+  expect(savedObjects.every((object) => object.visible)).toBe(true);
+  expect(previewRoot.children).toHaveLength(0);
+});
+
+it("hides the selected mesh using its id index without scanning unrelated native entries", () => {
+  const { viewer, savedObjects, previewRoot } = rayViewerStub();
+  const entries = savedObjects.map((object) => ({ object, elementId: part.id }));
+  Object.assign(viewer, { nativeEntriesByElement: new Map([[part.id, entries]]) });
+  (viewer as unknown as { nativeEntries: Iterable<unknown> }).nativeEntries = {
+    [Symbol.iterator]() { throw new Error("unrelated native entries were scanned"); },
+  };
+
+  expect(viewer.setPositionPreview(part.id, { values: { fold_q: 0.5 } })).toBeNull();
+  expect(savedObjects.every((object) => !object.visible)).toBe(true);
+  expect(previewRoot.children).toHaveLength(1);
+  viewer.setPositionPreview(part.id, null);
+  expect(savedObjects.every((object) => object.visible)).toBe(true);
+});
+
+it("hides the selected instance slot without scanning unrelated instance owners", () => {
+  const { viewer, instance, matrices } = savedAndInstancedLookupViewer();
+  const before = new THREE.Matrix4();
+  instance.getMatrixAt(1, before);
+
+  expect(viewer.setPositionPreview(part.id, { values: { fold_q: 0.5 } })).toBeNull();
+  const hidden = new THREE.Matrix4();
+  instance.getMatrixAt(1, hidden);
+  expect(hidden.elements).not.toEqual(matrices[1]?.elements);
+  const unrelated = [new THREE.Matrix4(), new THREE.Matrix4()];
+  instance.getMatrixAt(0, unrelated[0]!);
+  instance.getMatrixAt(2, unrelated[1]!);
+  expect(unrelated.map((matrix) => matrix.elements)).toEqual([matrices[0]?.elements, matrices[2]?.elements]);
+
+  viewer.setPositionPreview(part.id, null);
+  const restored = new THREE.Matrix4();
+  instance.getMatrixAt(1, restored);
+  expect(restored.elements).toEqual(before.elements);
+});
+
+it("rebuilds the selected-id preview index when authored solids redraw", () => {
+  const viewer = authoredViewerStub();
+  const nativeRoot = (viewer as unknown as { nativeRoot: THREE.Group }).nativeRoot;
+  const previewRoot = (viewer as unknown as { positionPreviewRoot: THREE.Group }).positionPreviewRoot;
+  viewer.setAuthored(model, model);
+  const firstSaved = [...nativeRoot.children];
+  expect(firstSaved.length).toBeGreaterThan(0);
+
+  const nextPart = { ...part, version: part.version + 1 };
+  const nextModel: ModelState = {
+    ...model,
+    revision: (Number(model.revision) + 1) as ModelState["revision"],
+    elements: { ...model.elements, [part.id]: nextPart },
+  };
+  viewer.setAuthored(nextModel, nextModel);
+  const redrawnSaved = [...nativeRoot.children];
+  expect(redrawnSaved.length).toBeGreaterThan(0);
+  expect(redrawnSaved.every((object) => !firstSaved.includes(object))).toBe(true);
+
+  (viewer as unknown as { nativeEntries: Iterable<unknown> }).nativeEntries = {
+    [Symbol.iterator]() { throw new Error("redrawn native entries were scanned instead of the rebuilt id index"); },
+  };
+  expect(viewer.setPositionPreview(part.id, { values: { fold_q: 0.5 } })).toBeNull();
+  expect(redrawnSaved.every((object) => !object.visible)).toBe(true);
+  expect(previewRoot.children).toHaveLength(1);
 });

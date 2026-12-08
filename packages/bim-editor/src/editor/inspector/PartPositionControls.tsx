@@ -2,9 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { currentPosition, formatParam, paramNamed, paramValue, positionValuesMatch, type Command, type ParamValue, type PartInstance, type PartTypeDefinition } from '@permitzip/bim-kernel'
-import { Button } from '../../ui/button'
-import { Field, FieldLabel } from '../../ui/field'
-import { Input } from '../../ui/input'
+import { Alert, AlertDescription, Button, Field, Input, Label } from '@permitzip/bim-ui'
 
 export interface PartPositionPreview {
   values: Record<string, ParamValue>
@@ -50,7 +48,13 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onCommand
   }
 
   return (
-    <section className="flex flex-col gap-2" aria-label="Position" data-testid="part-position-controls">
+    <section className="flex flex-col gap-2" aria-label="Position" data-testid="part-position-controls"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !preview) return
+        event.preventDefault()
+        event.stopPropagation()
+        show(null)
+      }}>
       <span className="text-sm font-medium">Position</span>
       <div className="flex flex-wrap gap-2">
         {positions.filter((position) => position.role !== 'travel').map((position) => (
@@ -73,7 +77,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onCommand
         return (
           <Field key={id}>
             <div className="flex items-baseline justify-between gap-2">
-              <FieldLabel htmlFor={inputId}>{def?.label ?? name}</FieldLabel>
+              <Label htmlFor={inputId}>{def?.label ?? name}</Label>
               <output htmlFor={inputId} data-testid={`part-travel-value-${id}`}>{reading}</output>
             </div>
             <Input id={inputId} type="range" data-testid={`part-travel-slider-${id}`}
@@ -86,9 +90,9 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onCommand
       })}
       <div className="flex items-center gap-2">
         <Button type="button" size="sm" data-testid="part-position-set" disabled={!canEdit || !preview} onClick={save}>Set</Button>
-        {preview && <span role="status" className="text-xs text-muted-foreground" data-testid="part-position-preview-tell">Preview · Only you</span>}
+        {preview && <span role="status" className="text-xs text-(--mutiny-muted)" data-testid="part-position-preview-tell">Preview · Only you</span>}
       </div>
-      {error && <p role="alert" className="text-sm text-danger-600">{error}</p>}
+      {error && <Alert variant="destructive" data-testid="part-position-error"><AlertDescription>{error}</AlertDescription></Alert>}
     </section>
   )
 }
