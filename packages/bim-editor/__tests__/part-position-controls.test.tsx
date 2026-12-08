@@ -19,6 +19,10 @@ function mount(canEdit = true, refusal: string | null = null) {
 it('scrubs a private pose, reads the reported formula and submits only the driver once', () => {
   const { onCommand, onPreview } = mount()
   expect(button('Closed')).toHaveAttribute('aria-pressed', 'true')
+  expect(button('Closed')).toHaveAttribute('data-slot', 'button')
+  expect(slider()).toHaveAttribute('data-slot', 'input')
+  expect(screen.getByTestId('part-travel-slider-travel').closest('[data-slot="field"]')).toBeInTheDocument()
+  expect(screen.getByText("First leaf's angle from flat").closest('label')).toHaveAttribute('data-slot', 'label')
   change('0.2')
   change('0.6')
   expect(onPreview).toHaveBeenLastCalledWith({ values: { fold_q: 0.6 } })
@@ -53,6 +57,7 @@ it('keeps a refused edit in preview and clears the local pose when the inspector
   change('0.8')
   fireEvent.click(button('Set'))
   expect(screen.getByRole('alert')).toHaveTextContent('Travel is limited on this part.')
+  expect(screen.getByTestId('part-position-error')).toHaveAttribute('data-slot', 'alert')
   expect(slider()).toHaveValue('0.8')
   ui.unmount()
   expect(onPreview).toHaveBeenLastCalledWith(null)
@@ -64,6 +69,18 @@ it('clears a scrub back to the saved default without a write', () => {
   change('0')
   expect(button('Set')).toBeDisabled()
   expect(onCommand).not.toHaveBeenCalled()
+})
+
+it('cancels a local preview with Escape without saving', () => {
+  const { onCommand, onPreview } = mount()
+  change('0.6')
+  fireEvent.keyDown(slider(), { key: 'Escape' })
+  expect(slider()).toHaveValue('0')
+  expect(screen.getByTestId('part-travel-value-travel')).toHaveTextContent('0°')
+  expect(button('Set')).toBeDisabled()
+  expect(screen.queryByTestId('part-position-preview-tell')).toBeNull()
+  expect(onCommand).not.toHaveBeenCalled()
+  expect(onPreview).toHaveBeenLastCalledWith(null)
 })
 
 it('respects a view-only session', () => {

@@ -224,6 +224,11 @@ interface NativeEntry {
   readonly batch?: { readonly owners: MeshBatch["owners"]; readonly triangleOwner: MeshBatch["triangleOwner"] };
 }
 
+interface NativeInstanceSlot {
+  readonly object: THREE.InstancedMesh;
+  readonly index: number;
+}
+
 /** A drawing view's visual style, as the live model shows it. */
 export type ViewerVisualStyle = "wireframe" | "hidden_line" | "shaded" | "shaded_edges";
 
@@ -337,6 +342,7 @@ export class ModelViewer3D {
   /** Placement / move preview: drawn over the model, never picked. */
   private readonly ghostRoot = new THREE.Group();
   private readonly positionPreviewRoot = new THREE.Group();
+  private readonly nativePickRoots = [this.nativeRoot, this.positionPreviewRoot];
   private positionPreview: { part: PartInstance; pose: { values: Record<string, ParamValue>; positionId?: string }; restore: Array<() => void> } | null = null;
   private readonly redlineBeforeRoot = new THREE.Group();
   private readonly redlineAfterRoot = new THREE.Group();
@@ -387,7 +393,11 @@ export class ModelViewer3D {
   private authoredLevels: ReadonlySet<string> | null = null;
   private lastAuthored: { readonly accepted: ModelState; readonly view: ModelState } | null = null;
   private nativeEntries: NativeEntry[] = [];
+  /** Native objects owned by each id, rebuilt with `nativeEntries` on every authored draw. */
+  private readonly nativeEntriesByElement = new Map<ElementId, NativeEntry[]>();
   private readonly instanceLookup = new Map<THREE.InstancedMesh, ElementId[]>();
+  /** Instance matrices for one id, so private previews never walk unrelated slots. */
+  private readonly instanceSlotsByElement = new Map<ElementId, NativeInstanceSlot[]>();
   private readonly materials = new Map<string, { group: RenderGroup; tint?: number; material: THREE.MeshStandardMaterial }>();
   private readonly hiddenGroups = new Set<RenderGroup>();
   /** Phase, phase filter and group settings of what is open (null: everything shows). */
@@ -964,7 +974,9 @@ export class ModelViewer3D {
       disposeObject(entry.object);
     }
     this.nativeEntries = [];
+    this.nativeEntriesByElement.clear();
     this.instanceLookup.clear();
+    this.instanceSlotsByElement.clear();
     this.batchedIds = new Set();
     // The selected element is drawn alone below (never batched), so its batch overlay goes.
     if (this.selectedOverlayShown) {
@@ -1153,6 +1165,8 @@ export class ModelViewer3D {
         const geometry = solidGeometry(solid);
         const mesh = new THREE.Mesh(geometry, this.palette.selected);
         placeSolid(mesh, solid);
+        mesh.userData.elementId = part.id;
+        mesh.userData.positionPreview = true;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.selectedEdge));
@@ -1169,25 +1183,21 @@ export class ModelViewer3D {
   /** Find the saved objects once per scrub, including every primitive in a shared instance batch. */
   private hidePartForPreview(id: ElementId): Array<() => void> {
     const restore: Array<() => void> = [];
-    for (const { object, elementId, batch } of this.nativeEntries) {
-      if (!object.visible || batch) continue;
-      if (object instanceof THREE.InstancedMesh) {
-        const ids = this.instanceLookup.get(object);
-        ids?.forEach((owner, index) => {
-          if (owner !== id) return;
-          const matrix = new THREE.Matrix4();
-          object.getMatrixAt(index, matrix);
-          object.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
-          object.instanceMatrix.needsUpdate = true;
-          restore.push(() => {
-            object.setMatrixAt(index, matrix);
-            object.instanceMatrix.needsUpdate = true;
-          });
-        });
-      } else if (elementId === id) {
-        object.visible = false;
-        restore.push(() => { object.visible = true; });
-      }
+    for (const { object, batch } of this.nativeEntriesByElement.get(id) ?? []) {
+      if (!object.visible || batch || object instanceof THREE.InstancedMesh) continue;
+      object.visible = false;
+      restore.push(() => { object.visible = true; });
+    }
+    for (const { object, index } of this.instanceSlotsByElement.get(id) ?? []) {
+      if (!object.visible) continue;
+      const matrix = new THREE.Matrix4();
+      object.getMatrixAt(index, matrix);
+      object.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
+      object.instanceMatrix.needsUpdate = true;
+      restore.push(() => {
+        object.setMatrixAt(index, matrix);
+        object.instanceMatrix.needsUpdate = true;
+      });
     }
     return restore;
   }
@@ -1553,7 +1563,15 @@ export class ModelViewer3D {
       mesh.add(edges);
     } else if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), material === this.palette.selected ? this.palette.selectedEdge : this.palette.edge));
     this.nativeRoot.add(mesh);
-    this.nativeEntries.push({ object: mesh, elementId: s.elementId });
+    const entry = { object: mesh, elementId: s.elementId };
+    this.nativeEntries.push(entry);
+    this.indexNativeEntry(s.elementId, entry);
+  }
+
+  private indexNativeEntry(elementId: ElementId, entry: NativeEntry): void {
+    const entries = this.nativeEntriesByElement.get(elementId);
+    if (entries) entries.push(entry);
+    else this.nativeEntriesByElement.set(elementId, [entry]);
   }
 
   /** Many elements' meshes as one draw (walls on one level), with one outline. */
@@ -1577,6 +1595,10 @@ export class ModelViewer3D {
   /** The element a native hit belongs to: an instance's, a batch triangle's owner, or the mesh's own. */
   private hitElementId(h: THREE.Intersection): string | null {
     if (h.object instanceof THREE.InstancedMesh) return this.instanceLookup.get(h.object)?.[h.instanceId ?? -1] ?? null;
+    if (h.object.userData.positionPreview === true) {
+      const previewId: unknown = h.object.userData.elementId;
+      return typeof previewId === "string" ? previewId : null;
+    }
     const batch = this.batchOf(h.object);
     if (batch) return batchOwnerAt(batch, h.faceIndex);
     const id: unknown = h.object.userData.elementId;
@@ -1610,9 +1632,17 @@ export class ModelViewer3D {
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
-      this.instanceLookup.set(mesh, list.map((s) => s.elementId));
+      const owners = list.map((s) => s.elementId);
+      this.instanceLookup.set(mesh, owners);
       this.nativeRoot.add(mesh);
-      this.nativeEntries.push({ object: mesh, elementId: list[0]!.elementId });
+      const entry = { object: mesh, elementId: list[0]!.elementId };
+      this.nativeEntries.push(entry);
+      list.forEach((solid, index) => {
+        const slots = this.instanceSlotsByElement.get(solid.elementId);
+        const slot = { object: mesh, index };
+        if (slots) slots.push(slot);
+        else this.instanceSlotsByElement.set(solid.elementId, [slot]);
+      });
     }
   }
 
@@ -2881,11 +2911,15 @@ export class ModelViewer3D {
     this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera());
     const planes = this.renderer.clippingPlanes;
     const hits: { readonly pick: Pick & { source: "native"; distance: number }; readonly seeThrough: boolean }[] = [];
-    for (const h of this.raycaster.intersectObjects(this.nativeRoot.children, true)) {
+    const previewPartId = this.positionPreview?.part.id ?? null;
+    for (const h of this.raycaster.intersectObjects(this.nativePickRoots, true)) {
       if (!keptByPlanes(planes, h.point)) continue;
       if (!(h.object instanceof THREE.Mesh || h.object instanceof THREE.InstancedMesh)) continue;
       const id = this.hitElementId(h);
       if (typeof id !== "string" || (accept && !accept(id))) continue;
+      // The saved meshes keep their id while a private pose is drawn. Only the
+      // replacement's own ray hits are valid for that id until the preview clears.
+      if (id === previewPartId && h.object.userData.positionPreview !== true) continue;
       const seeThrough = this.isSeeThroughPick(id);
       hits.push({ pick: { source: "native", elementId: asElementId(id), point: h.point, distance: h.distance }, seeThrough });
       if (!seeThrough) break;

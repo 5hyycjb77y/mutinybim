@@ -87,6 +87,7 @@ export function SelectionPanel({
   onEditDefinition,
   onRouteLike,
   onOpenView,
+  onPartPositionPreview,
 }: {
   projectId: string
   /** Library fields the part Inspector shows (baseline, firm, project). */
@@ -105,12 +106,15 @@ export function SelectionPanel({
   onRouteLike: (el: RunSegment | RunFitting) => void
   /** Jump straight to a detail view linked to the selected element. */
   onOpenView?: (viewId: string) => void
+  onPartPositionPreview?: (partId: string, preview: PartPositionPreview | null) => void
 }) {
   const view = useInspectorModel(viewStore)
   const partId = selection.kind === 'authored' && selection.element.kind === 'part' ? selection.element.id : null
   const previewPosition = useCallback((preview: PartPositionPreview | null) => {
-    return partId ? session?.previewPartPosition(partId, preview) ?? null : null
-  }, [session, partId])
+    const refusal = partId ? session?.previewPartPosition(partId, preview) ?? null : null
+    if (!refusal && partId) onPartPositionPreview?.(partId, preview)
+    return refusal
+  }, [session, partId, onPartPositionPreview])
   if (selection.kind === 'reference') {
     return (
       <LinkedElementProperties
