@@ -2622,8 +2622,8 @@ export default defineScript({
   },
   {
     name: "documents.autoTag",
-    summary: "Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.",
-    signature: "autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: \"always\" | \"never\" | \"when_away\"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string }[] }",
+    summary: "Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags. The new tags make room for each other: one left without a spot may push one or two of them to another clear spot. `skipped` says why each was left out and what crowds it; `crossing` lists any tag that had to sit across a grid line or section cut, with their ids.",
+    signature: "autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: \"always\" | \"never\" | \"when_away\"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }",
     example: route(`${DUCTS}\n    const done = documents.autoTag(ctx, { view: plan, categories: ["duct"] });\n    ctx.label(\`\${done.tagged} duct tags\`);`),
     topics: ["auto tag", "tag all", "tag every duct", "tags", "annotate"],
   },

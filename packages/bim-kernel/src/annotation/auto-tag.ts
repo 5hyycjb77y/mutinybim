@@ -6,6 +6,7 @@ import { spacesOnLevel } from "../spaces/space-index";
 import { elementsOfKind } from "../store";
 import { elementSolid } from "../drawing/solids";
 import { addOnRun, addOnTagCategory } from "./addon-kinds";
+import { planReferenceViews, sectionMarkEndpoints } from "./callouts";
 import type { DrawingItem } from "../documents";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { anchorInView, defaultTagStyleFor, dimensionLabels, dimensionPoints, isGasRun, isPointInsideHostArea, paperTextWidth, tagHeadBox, tagItemBox, tagLines, tagRotationDeg, tagShape, tagTextSizeMm, type AnnotationBox, type TagSpec, type TagTemplate } from "./annotations";
@@ -14,8 +15,10 @@ import { anchorInView, defaultTagStyleFor, dimensionLabels, dimensionPoints, isG
  * Tag everything of some categories in a view, deterministically: elements in
  * a fixed order (top to bottom, left to right on paper), each tried at a fixed
  * list of candidate positions around it, the first that overlaps no linework
- * and no annotation (existing or just placed) wins. Existing tags never move.
- * No randomness, no global optimisation (internal design note).
+ * and no annotation (existing or just placed) wins. Then a bounded repair
+ * pass: a tag left without a spot may take one held by up to two tags of the
+ * same run, when each of those has another clear spot of its own (#718).
+ * Existing tags never move. No randomness, no global optimisation.
  */
 
 export const AUTO_TAG_CATEGORIES = ["duct", "pipe", "air_terminal", "equipment", "fixture", "part", "room", "space", "opening"] as const;
@@ -50,7 +53,8 @@ export interface AutoTagOptions {
 const isSizeTemplate = (t: TagTemplate) => t === "duct_size" || t === "duct_size_insulation" || t === "pipe_size" || t === "pipe_size_insulation";
 
 export interface AutoTagPlan {
-  readonly items: ReadonlyArray<{ readonly itemId: string; readonly elementId: string; readonly text: string; readonly at: Vec2; readonly tag: TagSpec }>;
+  /** `crosses`: the grid lines or section cuts (ids) a tag had to sit across because no spot clear of them was free; absent when clear. */
+  readonly items: ReadonlyArray<{ readonly itemId: string; readonly elementId: string; readonly text: string; readonly at: Vec2; readonly tag: TagSpec; readonly crosses?: readonly string[] }>;
   readonly skipped: ReadonlyArray<{ readonly elementId: string; readonly reason: string }>;
   readonly alreadyTagged: number;
 }
@@ -83,7 +87,7 @@ const TEMPLATE_FOR: Record<AutoTagCategory, TagTemplate> = { duct: "duct_size", 
 
 /** Paper boxes and segments a candidate must stay clear of. Bucketed on a grid so each check reads a few cells. */
 class Obstacles {
-  private readonly cells = new Map<string, Array<AnnotationBox | { a: Vec2; b: Vec2; half: number }>>();
+  private readonly cells = new Map<string, Array<AnnotationBox | Seg>>();
   constructor(private readonly cell = 10) {}
   private keys(min: Vec2, max: Vec2): string[] {
     const out: string[] = [];
@@ -91,7 +95,7 @@ class Obstacles {
       for (let y = Math.floor(min.y / this.cell); y <= Math.floor(max.y / this.cell); y++) out.push(`${x},${y}`);
     return out;
   }
-  private put(min: Vec2, max: Vec2, o: AnnotationBox | { a: Vec2; b: Vec2; half: number }): void {
+  private put(min: Vec2, max: Vec2, o: AnnotationBox | Seg): void {
     for (const k of this.keys(min, max)) {
       const list = this.cells.get(k);
       if (list) list.push(o);
@@ -101,29 +105,56 @@ class Obstacles {
   addBox(box: AnnotationBox): void {
     this.put(box.min, box.max, box);
   }
-  addSegment(a: Vec2, b: Vec2, half: number): void {
+  /** `soft`: a grid line or section cut, which a tag may cross as a last resort (never a wall or run). */
+  addSegment(a: Vec2, b: Vec2, half: number, id: string, soft = false): void {
     // Long runs would touch many cells; split them so each piece stays local.
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (this.cell * 4)));
     for (let i = 0; i < steps; i++) {
       const p = { x: a.x + ((b.x - a.x) * i) / steps, y: a.y + ((b.y - a.y) * i) / steps };
       const q = { x: a.x + ((b.x - a.x) * (i + 1)) / steps, y: a.y + ((b.y - a.y) * (i + 1)) / steps };
-      this.put({ x: Math.min(p.x, q.x) - half, y: Math.min(p.y, q.y) - half }, { x: Math.max(p.x, q.x) + half, y: Math.max(p.y, q.y) + half }, { a: p, b: q, half });
+      this.put({ x: Math.min(p.x, q.x) - half, y: Math.min(p.y, q.y) - half }, { x: Math.max(p.x, q.x) + half, y: Math.max(p.y, q.y) + half }, { a: p, b: q, half, id, soft });
     }
   }
-  hits(box: AnnotationBox, ignore?: { a: Vec2; b: Vec2 }): boolean {
+  hits(box: AnnotationBox, ignore?: { a: Vec2; b: Vec2 }, hardOnly = false): boolean {
     for (const k of this.keys(box.min, box.max)) {
       for (const o of this.cells.get(k) ?? []) {
         if ("itemId" in o) {
           if (o.min.x < box.max.x && o.max.x > box.min.x && o.min.y < box.max.y && o.max.y > box.min.y) return true;
         } else {
-          if (ignore && sameSeg(o, ignore)) continue;
+          if ((hardOnly && o.soft) || (ignore && sameSeg(o, ignore))) continue;
           if (segmentHitsBox(o.a, o.b, { min: { x: box.min.x - o.half, y: box.min.y - o.half }, max: { x: box.max.x + o.half, y: box.max.y + o.half } })) return true;
         }
       }
     }
     return false;
   }
+  /** What a box runs into: the ids of the annotations, footprints and lines (walls, runs, grids, section cuts) under it. */
+  blockers(box: AnnotationBox, ignore?: { a: Vec2; b: Vec2 }): string[] {
+    const ids = new Set<string>();
+    for (const k of this.keys(box.min, box.max)) {
+      for (const o of this.cells.get(k) ?? []) {
+        if ("itemId" in o) {
+          if (o.min.x < box.max.x && o.max.x > box.min.x && o.min.y < box.max.y && o.max.y > box.min.y) ids.add(o.itemId);
+        } else if (!ids.has(o.id) && !(ignore && sameSeg(o, ignore))) {
+          if (segmentHitsBox(o.a, o.b, { min: { x: box.min.x - o.half, y: box.min.y - o.half }, max: { x: box.max.x + o.half, y: box.max.y + o.half } })) ids.add(o.id);
+        }
+      }
+    }
+    return [...ids].sort();
+  }
+  /** The grid lines and section cuts a box crosses. */
+  softCrossed(box: AnnotationBox): string[] {
+    const ids = new Set<string>();
+    for (const k of this.keys(box.min, box.max))
+      for (const o of this.cells.get(k) ?? []) {
+        if ("itemId" in o || !o.soft || ids.has(o.id)) continue;
+        if (segmentHitsBox(o.a, o.b, { min: { x: box.min.x - o.half, y: box.min.y - o.half }, max: { x: box.max.x + o.half, y: box.max.y + o.half } })) ids.add(o.id);
+      }
+    return [...ids].sort();
+  }
 }
+
+type Seg = { a: Vec2; b: Vec2; half: number; id: string; soft: boolean };
 
 function sameSeg(a: { a: Vec2; b: Vec2 }, b: { a: Vec2; b: Vec2 }): boolean {
   // A piece of the element's own centreline: lies on the same line within a hair.
@@ -170,9 +201,9 @@ function segmentHitsBox(a: Vec2, b: Vec2, r: { min: Vec2; max: Vec2 }): boolean 
 }
 
 /** Candidate centres around a point (fixed order: right, above, left, below, then the diagonals, nearer first). */
-function pointCandidates(at: Vec2, w: number, h: number): Vec2[] {
+function pointCandidates(at: Vec2, w: number, h: number, radii: readonly number[] = [3, 6, 10]): Vec2[] {
   const out: Vec2[] = [];
-  for (const r of [3, 6, 10]) {
+  for (const r of radii) {
     const dx = w / 2 + r;
     const dy = h / 2 + r;
     out.push({ x: at.x + dx, y: at.y }, { x: at.x, y: at.y - dy }, { x: at.x - dx, y: at.y }, { x: at.x, y: at.y + dy }, { x: at.x + dx, y: at.y - dy }, { x: at.x - dx, y: at.y - dy }, { x: at.x - dx, y: at.y + dy }, { x: at.x + dx, y: at.y + dy });
@@ -254,6 +285,13 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
   const obstacles = new Obstacles();
   for (const box of annotationBoxes(model, view, items, toPaper)) if (!opts.ignoreItemIds?.has(box.itemId)) obstacles.addBox(box);
 
+  // Section cuts drawn on this plan: a label must not sit on the cut line (#718).
+  for (const ref of planReferenceViews(model, view)) {
+    if (ref.viewType === "elevation") continue;
+    const ends = sectionMarkEndpoints(ref.props?.section);
+    if (ends) obstacles.addSegment(toPaper(ends.start), toPaper(ends.end), 0.5, ref.id, true);
+  }
+
   type Candidate = { el: BimElement; category: AutoTagCategory; anchor: Vec2; seg: { a: Vec2; b: Vec2; half: number } | null };
   const footprints = new Map<string, AnnotationBox>();
   const candidates: Candidate[] = [];
@@ -275,21 +313,26 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
   const allEls: BimElement[] = extraSpaces.length > 0 ? [...levelEls, ...extraSpaces.filter((s) => !seen.has(s.id))] : levelEls;
   for (const el of allEls) {
     if ("deleted" in el && el.deleted) continue;
+    // Another view's annotations don't print here; this view's own are obstacles above, at their real boxes.
+    if (el.kind === "drawing_item" && el.ownerId !== view.id) continue;
+    // A floor plan's cut is below the ceiling, which draws in a ceiling plan only.
+    if (el.kind === "ceiling" && view.viewType === "floor_plan") continue;
     const category = categoryOf(model, el);
     // Linework of everything that draws is an obstacle, tagged or not.
     const mid = anchorInView(model, view, { elementId: el.id, anchor: "mid" });
     if (!mid) continue;
     const addOn = addOnRun(el);
-    const straight = el.kind === "run_segment" || el.kind === "wall" || addOn !== null;
+    // Grid lines print across the plan: they block a tag along their length, not only at their middle.
+    const straight = el.kind === "run_segment" || el.kind === "wall" || el.kind === "grid" || addOn !== null;
     if (!nearCrop(mid) && !straight) continue;
     let seg: Candidate["seg"] = null;
     if (straight) {
       const a = anchorInView(model, view, { elementId: el.id, anchor: "start" });
       const b = anchorInView(model, view, { elementId: el.id, anchor: "end" });
       if (a && b) {
-        const width = el.kind === "wall" ? el.thickness : el.kind === "run_segment" ? ("width" in el.size ? el.size.width : "diameter" in el.size ? el.size.diameter : 0) : (addOn?.widthMm ?? 0);
+        const width = el.kind === "grid" ? 0 : el.kind === "wall" ? el.thickness : el.kind === "run_segment" ? ("width" in el.size ? el.size.width : "diameter" in el.size ? el.size.diameter : 0) : (addOn?.widthMm ?? 0);
         seg = { a: toPaper(a), b: toPaper(b), half: Math.max(0.3, width / 2 / paperMapping(view).scale) };
-        obstacles.addSegment(seg.a, seg.b, seg.half);
+        obstacles.addSegment(seg.a, seg.b, seg.half, el.id, el.kind === "grid");
       }
     } else if (el.kind !== "room" && el.kind !== "space") {
       // A part or unit blocks its whole footprint on a plan; elsewhere, a small box at its point.
@@ -309,8 +352,7 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
   // Top to bottom, then left to right, on paper; ids break ties.
   candidates.sort((a, b) => a.anchor.y - b.anchor.y || a.anchor.x - b.anchor.x || (a.el.id < b.el.id ? -1 : a.el.id > b.el.id ? 1 : 0));
 
-  const placed: Array<AutoTagPlan["items"][number]> = [];
-  const skipped: Array<AutoTagPlan["skipped"][number]> = [];
+  const skipped: Array<{ order: number; elementId: string; reason: string }> = [];
   let alreadyTagged = 0;
   const sizeTagged: Array<{ label: string; seg: { a: Vec2; b: Vec2 } }> = [];
   // Existing size tags count too: a run tagged by hand isn't tagged again on its next piece.
@@ -322,14 +364,26 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
   }
   const size = opts.textSizeMm ?? 2.4;
   const minRun = opts.minRunPaperMm ?? 12;
-  for (const c of candidates) {
-    if (opts.limit !== undefined && placed.length >= opts.limit) break;
+  // One entry per tag this run tries to place: its spots in preference order and the box each would print.
+  type Slot = { order: number; c: Candidate; itemId: string; lines: string[]; spec: TagSpec; given: TagSpec | null; isArea: boolean; spots: Vec2[]; boxes: AnnotationBox[]; clear: boolean[]; crosses?: string[] };
+  const slots: Slot[] = [];
+  // Tags placed in this run, and only those: the repair pass may move them, never a tag already in the view.
+  const ours = new RunTags();
+  const at = new Map<number, number>();
+  let placedCount = 0;
+  const place = (s: Slot, index: number) => {
+    at.set(s.order, index);
+    ours.add(s.order, s.boxes[index]!);
+    placedCount += 1;
+  };
+  for (const [order, c] of candidates.entries()) {
+    if (opts.limit !== undefined && placedCount >= opts.limit) break;
     if ((opts.skipTagged ?? true) && tagged.has(c.el.id)) {
       alreadyTagged += 1;
       continue;
     }
     if (c.seg && Math.hypot(c.seg.b.x - c.seg.a.x, c.seg.b.y - c.seg.a.y) < minRun) {
-      skipped.push({ elementId: c.el.id, reason: "too short on paper to label at this scale" });
+      skipped.push({ order, elementId: c.el.id, reason: "too short on paper to label at this scale" });
       continue;
     }
     // Gas pipe: every piece gets its size and length (the fuel gas tables size by length), so none is skipped as "same as beside it".
@@ -339,10 +393,11 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
     const styleId = given ? given.styleId : (opts.styleId ?? defaultTagStyleFor(model, c.el));
     const spec: TagSpec = given ?? { elementId: c.el.id, template, leader: false, ...(opts.textSizeMm ? { textSizeMm: opts.textSizeMm } : {}), ...(styleId ? { styleId } : {}) };
     const lines = tagLines(model, spec) ?? ["?"];
-    // A style can turn the words along the run and draw an outline: candidates are checked with the box it really prints.
+    // A style can turn the words along the run and draw an outline: candidates are checked with the box it really prints, at the size it prints.
     const rotation = tagRotationDeg(model, view, spec, toPaper);
     const shape = tagShape(model, spec);
-    const probe = tagHeadBox("probe", lines, { x: 0, y: 0 }, styleId ? tagTextSizeMm(model, spec) : size, rotation, shape);
+    const textMm = given || styleId ? tagTextSizeMm(model, spec) : size;
+    const probe = tagHeadBox("probe", lines, { x: 0, y: 0 }, textMm, rotation, shape);
     const w = probe.max.x - probe.min.x;
     const h = probe.max.y - probe.min.y;
     // One size tag per straight stretch of one size: a collinear piece of the same size already tagged covers this one.
@@ -351,7 +406,7 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
       const seg = c.seg;
       const covered = sizeTagged.find((t) => t.label === label && collinearTouching(t.seg, seg));
       if (covered) {
-        skipped.push({ elementId: c.el.id, reason: `same size as the run beside it, already tagged (${label})` });
+        skipped.push({ order, elementId: c.el.id, reason: `same size as the run beside it, already tagged (${label})` });
         continue;
       }
     }
@@ -365,30 +420,179 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
           { x: c.anchor.x - w * 0.55, y: c.anchor.y },
           { x: c.anchor.x + w * 0.55, y: c.anchor.y },
           ...pointCandidates(c.anchor, w, h),
+          // A long room name in a crowded room: a wider ring, last, so it only matters when nothing nearer is clear.
+          ...pointCandidates(c.anchor, w, h, AREA_FAR_RADII),
         ]
       : null;
     const spots = areaCandidates ?? (c.seg ? runCandidates(c.seg.a, c.seg.b, c.seg.half, w, h) : foot ? footprintCandidates(foot, w, h) : pointCandidates(c.anchor, w, h));
     const itemId = `${opts.idPrefix}-${c.el.id}`.slice(0, 200);
-    let chosen: { at: Vec2; index: number } | null = null;
-    for (const [index, at] of spots.entries()) {
-      const box = tagHeadBox(itemId, lines, at, size, rotation, shape);
-      if (!obstacles.hits(box, c.seg ?? undefined)) {
-        chosen = { at, index };
-        break;
-      }
+    const boxes = spots.map((p) => tagHeadBox(itemId, lines, p, textMm, rotation, shape));
+    const slot: Slot = { order, c, itemId, lines, spec, given, isArea, spots, boxes, clear: boxes.map((b) => !obstacles.hits(b, c.seg ?? undefined)) };
+    slots.push(slot);
+    // First pass, as always: the first spot clear of the view and of the tags placed so far.
+    const index = boxes.findIndex((b, i) => slot.clear[i] && ours.hits(b).length === 0);
+    if (index < 0) continue;
+    place(slot, index);
+    if (c.seg && isSizeTemplate(spec.template)) sizeTagged.push({ label: lines.join(" "), seg: c.seg });
+  }
+
+  // Repair pass: tags left without a spot may push one or two of this run's tags aside (#718).
+  const bySlot = new Map(slots.map((s) => [s.order, s]));
+  placedCount += repairRun(slots, at, ours, () => opts.limit === undefined || placedCount < opts.limit);
+
+  // Last resort: a tag still without a spot may sit across grid lines or section
+  // cuts (never a wall, run, footprint or other annotation): the spot crossing
+  // the fewest, first in order on a tie. The plan names what it crosses.
+  for (const u of slots) {
+    if (at.has(u.order)) continue;
+    if (opts.limit !== undefined && placedCount >= opts.limit) break;
+    let best: { index: number; crosses: string[] } | null = null;
+    for (const [i, box] of u.boxes.entries()) {
+      if (obstacles.hits(box, u.c.seg ?? undefined, true) || ours.hits(box).length > 0) continue;
+      const crosses = obstacles.softCrossed(box);
+      if (!best || crosses.length < best.crosses.length) best = { index: i, crosses };
     }
-    if (!chosen) {
-      skipped.push({ elementId: c.el.id, reason: "no clear spot nearby; tag it by hand or crop the view less tightly" });
+    if (!best) continue;
+    u.crosses = best.crosses;
+    place(u, best.index);
+  }
+
+  const placed: Array<{ order: number; item: AutoTagPlan["items"][number] }> = [];
+  for (const s of slots) {
+    const index = at.get(s.order);
+    if (index === undefined) {
+      skipped.push({ order: s.order, elementId: s.c.el.id, reason: noSpotReason(s, ours, bySlot, obstacles) });
       continue;
     }
-    obstacles.addBox(tagHeadBox(itemId, lines, chosen.at, size, rotation, shape));
-    if (c.seg && isSizeTemplate(spec.template)) sizeTagged.push({ label: lines.join(" "), seg: c.seg });
-    const placedModel = toModel(chosen.at);
-    const away = isArea ? isPointInsideHostArea(model, c.el.id, placedModel, view) === false : c.seg ? chosen.index >= 2 : chosen.index >= 8;
+    const placedModel = toModel(s.spots[index]!);
+    const away = s.isArea ? isPointInsideHostArea(model, s.c.el.id, placedModel, view) === false : s.c.seg ? index >= 2 : index >= 8;
     const leader = opts.leader === "always" || (opts.leader !== "never" && away);
-    placed.push({ itemId, elementId: c.el.id, text: lines.join(" "), at: placedModel, tag: given ?? { ...spec, leader, ...(leader ? { elbow: "auto" as const } : {}) } });
+    placed.push({ order: s.order, item: { itemId: s.itemId, elementId: s.c.el.id, text: s.lines.join(" "), at: placedModel, tag: s.given ?? { ...s.spec, leader, ...(leader ? { elbow: "auto" as const } : {}) }, ...(s.crosses?.length ? { crosses: s.crosses } : {}) } });
   }
-  return { items: placed, skipped, alreadyTagged };
+  const byOrder = <T extends { order: number }>(a: T, b: T) => a.order - b.order;
+  return { items: placed.sort(byOrder).map((p) => p.item), skipped: skipped.sort(byOrder).map(({ elementId, reason }) => ({ elementId, reason })), alreadyTagged };
+}
+
+/** The wider ring room and space names try after the usual one (paper mm beyond the label's half size). */
+const AREA_FAR_RADII = [16, 24] as const;
+
+/** How many tags of the run one tag may push aside to make its own room. */
+const MAX_MOVED = 2;
+
+/** The boxes of the tags placed in one run, by their order in it; bucketed like the obstacles. */
+export class RunTags {
+  private readonly cells = new Map<string, Set<number>>();
+  private readonly boxes = new Map<number, AnnotationBox>();
+  constructor(private readonly cell = 10) {}
+  private keys(box: AnnotationBox): string[] {
+    const out: string[] = [];
+    for (let x = Math.floor(box.min.x / this.cell); x <= Math.floor(box.max.x / this.cell); x++)
+      for (let y = Math.floor(box.min.y / this.cell); y <= Math.floor(box.max.y / this.cell); y++) out.push(`${x},${y}`);
+    return out;
+  }
+  add(order: number, box: AnnotationBox): void {
+    this.boxes.set(order, box);
+    for (const k of this.keys(box)) {
+      const set = this.cells.get(k);
+      if (set) set.add(order);
+      else this.cells.set(k, new Set([order]));
+    }
+  }
+  remove(order: number): void {
+    const box = this.boxes.get(order);
+    if (!box) return;
+    for (const k of this.keys(box)) this.cells.get(k)?.delete(order);
+    this.boxes.delete(order);
+  }
+  /** Placed tags whose box overlaps this one, in run order. */
+  hits(box: AnnotationBox, except?: ReadonlySet<number>): number[] {
+    const out = new Set<number>();
+    for (const k of this.keys(box))
+      for (const order of this.cells.get(k) ?? []) {
+        if (except?.has(order)) continue;
+        const o = this.boxes.get(order)!;
+        if (boxesOverlap(o, box)) out.add(order);
+      }
+    return [...out].sort((a, b) => a - b);
+  }
+}
+
+function boxesOverlap(a: AnnotationBox, b: AnnotationBox): boolean {
+  return a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y;
+}
+
+/** One tag of a run as the joint placement sees it: its spots' paper boxes in preference order, and which are clear of the view. */
+export interface RunSlot {
+  readonly order: number;
+  readonly boxes: readonly AnnotationBox[];
+  readonly clear: readonly boolean[];
+}
+
+/**
+ * The repair pass of one auto-tag run. Each slot without a spot (`at` has no
+ * entry), in run order, tries its clear spots in order; a spot held by at most
+ * MAX_MOVED placed tags of the run is taken when each of those moves to its own
+ * first other clear spot that overlaps nothing placed. Tags already in the view
+ * never take part: they are obstacles, folded into `clear`. Updates `at` and
+ * `ours`; returns how many slots it placed. At most spots × MAX_MOVED × spots
+ * box checks per slot, no randomness: the same input gives the same plan.
+ */
+export function repairRun(slots: readonly RunSlot[], at: Map<number, number>, ours: RunTags, room: () => boolean = () => true): number {
+  const bySlot = new Map(slots.map((s) => [s.order, s]));
+  let placed = 0;
+  for (const u of slots) {
+    if (at.has(u.order)) continue;
+    if (!room()) break;
+    for (const [i, box] of u.boxes.entries()) {
+      if (!u.clear[i]) continue;
+      const blocking = ours.hits(box);
+      if (blocking.length > MAX_MOVED) continue;
+      const moves = relocate(blocking.map((o) => bySlot.get(o)!), box, at, ours);
+      if (!moves) continue;
+      for (const [order, index] of moves) {
+        ours.remove(order);
+        at.set(order, index);
+        ours.add(order, bySlot.get(order)!.boxes[index]!);
+      }
+      at.set(u.order, i);
+      ours.add(u.order, box);
+      placed += 1;
+      break;
+    }
+  }
+  return placed;
+}
+
+/**
+ * New spots for the tags in the way of `wanted`: each moves to its first other
+ * clear spot that overlaps neither `wanted`, the run's other tags, nor the
+ * movers placed before it. Null when any of them has nowhere to go.
+ */
+function relocate(movers: readonly RunSlot[], wanted: AnnotationBox, at: ReadonlyMap<number, number>, ours: RunTags): Map<number, number> | null {
+  const moving = new Set(movers.map((m) => m.order));
+  const taken: AnnotationBox[] = [wanted];
+  const out = new Map<number, number>();
+  for (const m of movers) {
+    const now = at.get(m.order);
+    const index = m.boxes.findIndex((b, i) => i !== now && m.clear[i] && !taken.some((t) => boxesOverlap(t, b)) && ours.hits(b, moving).length === 0);
+    if (index < 0) return null;
+    out.set(m.order, index);
+    taken.push(m.boxes[index]!);
+  }
+  return out;
+}
+
+/** The refusal, naming what fills the spots: the run's own tags first (by element), then other annotations and footprints. */
+function noSpotReason(s: RunSlot & { c: { el: BimElement; seg: { a: Vec2; b: Vec2 } | null } }, ours: RunTags, bySlot: ReadonlyMap<number, RunSlot & { c: { el: BimElement } }>, obstacles: Obstacles): string {
+  // Count how many of its spots each neighbour blocks: the most in the way first, ids break ties.
+  const count = new Map<string, number>();
+  const bump = (name: string) => count.set(name, (count.get(name) ?? 0) + 1);
+  for (const [i, box] of s.boxes.entries()) {
+    for (const o of ours.hits(box)) bump(`the tag on ${bySlot.get(o)!.c.el.id}`);
+    if (!s.clear[i]) for (const id of obstacles.blockers(box, s.c.seg ?? undefined)) if (id !== s.c.el.id) bump(id);
+  }
+  const list = [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 4).map(([name]) => name);
+  return `no clear spot nearby${list.length > 0 ? ` (crowded by ${list.join(", ")})` : ""}; tag it by hand or crop the view less tightly`;
 }
 
 /**
