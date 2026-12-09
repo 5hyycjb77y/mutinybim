@@ -2014,6 +2014,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       placement = geo.placement(frameOf(bounds.levelId), geo.axis({ x: 0, y: 0, z: 0 }));
       const bottom = bounds.bottom ?? 0;
       if (bounds.top !== undefined) body = geo.prism(bounds.outline, bottom, bounds.top - bottom);
+      else warn(`${z.id}: zone ${z.name} has no top height set, so it is written without a body. Set its top, then export again.`);
     } else if (bounds.kind === "derived") {
       const host = els[bounds.hostId];
       levelId = host ? levelOf(host) : null;
