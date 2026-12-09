@@ -5747,7 +5747,15 @@ function buildShowcase(modelId: string): ModelState {
   // Synthetic review only. The original author PDF is checked separately by the local plot receipt command.
   m = runCmds(m, [
     { type: "create_sheet", sheetId: "sheet-g024-plot", number: "G-024", name: "EXTERNAL PLOT RECEIPT",
-      discipline: "general", group: "Coordination", sortOrder: 810, titleBlock: "ansi_b_mutinybim" },
+      discipline: "general", group: "Coordination", sortOrder: 810, titleBlock: "ansi_b_mutinybim",
+      // #716: six title fields and three issues on ANSI B. The rows close up so all six print; on paper too short even
+      // for that, the block says "+n FIELDS NOT SHOWN" and the title-field-not-printing check names them.
+      fields: { client: "Synthetic Client Ltd", address: "1 Example Street", drawn_by: "AB", checked_by: "CD", date: "2026-12-09", status: "FOR REVIEW" },
+      revisions: [
+        { number: "1", date: "2026-11-02", description: "Plot receipt draft" },
+        { number: "2", date: "2026-11-16", description: "Scale check added" },
+        { number: "3", date: "2026-12-01", description: "Metadata checklist" },
+      ] },
     { type: "add_drawing_item", itemId: "g024-frame", ownerId: "sheet-g024-plot", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
     { type: "add_drawing_item", itemId: "g024-hdr-rule", ownerId: "sheet-g024-plot", shape: "line", points: [{ x: 20, y: 40 }, { x: 336, y: 40 }] },
     { type: "create_text_note", itemId: "note-g024-plot", ownerId: "sheet-g024-plot", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
