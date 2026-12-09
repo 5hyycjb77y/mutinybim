@@ -1,12 +1,15 @@
 import {
   builtinFormTemplate,
   builtinPartType,
+  commandIssueMessage,
+  commandSchema,
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
   elementValues,
   exampleFoldingLeaves,
   END_INVERT_KEY,
   executeCommand,
+  installModelSetupHost,
   HANDOFF_FROM_SYSTEM_KEY,
   HANDOFF_TARGET_ID_KEY,
   HANDOFF_TO_SYSTEM_KEY,
@@ -24,6 +27,7 @@ import {
   type Vec2,
   type ViewElement,
 } from "@permitzip/bim-kernel";
+import { PACK_READ_POINT, PackSet, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
@@ -463,12 +467,44 @@ const copper = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches 
 const blackSteel = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * IN, material: "black_steel" as const });
 const castIron = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * IN, material: "cast_iron" as const });
 
-export function createShowcaseDemoModel(modelId = "showcase-demo"): ModelState {
+export function createShowcaseDemoModel(modelId = "showcase-demo", options: { optIn?: readonly Pack[] } = {}): ModelState {
   installFirstPartyAddOns();
   return withUpgradePolicy(
     () => true,
-    () => buildShowcase(modelId),
+    () => {
+      const model = buildShowcase(modelId);
+      return options.optIn?.length ? addShowcasePacks(model, options.optIn) : model;
+    },
   );
+}
+
+function addShowcasePacks(model: ModelState, packs: readonly Pack[]): ModelState {
+  const set = PackSet.create(packs);
+  let current: ModelState = { ...model, settings: { ...model.settings, packs: set.pins() } };
+  const restore = installModelSetupHost(() => packs, { resolveSettingsPins: true });
+  try {
+    return withModelStatePacks(current, () => {
+      for (const { packId, rows } of set.rowsByPack(PACK_READ_POINT)) {
+        if (!packs.some((p) => p.manifest.id === packId)) continue;
+        const hook = rows.find((r) => r.id === `${packId}.showcase_commands`);
+        if (!hook) continue;
+        const answer = hook.run(current, { levelId: "L1" });
+        if (isPackRefusal(answer)) throw new Error(`${hook.id}: ${answer.refused}`);
+        if (!answer || typeof answer !== "object" || !("commands" in answer) || !Array.isArray(answer.commands)) {
+          throw new Error(`${hook.id}: return { commands } with an array of edits for the Showcase.`);
+        }
+        const commands = answer.commands.map((raw: unknown, index: number) => {
+          const result = commandSchema.safeParse(raw);
+          if (!result.success) throw new Error(`${hook.id}, command ${index + 1}: ${commandIssueMessage(result.error, raw)}`);
+          return result.data;
+        });
+        current = runCmds(current, commands);
+      }
+      return current;
+    });
+  } finally {
+    restore();
+  }
 }
 
 function buildShowcase(modelId: string): ModelState {
