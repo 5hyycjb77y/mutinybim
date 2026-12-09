@@ -1,6 +1,6 @@
 'use client'
 
-import { BOUNDARY_QUANTITY_KEYS, boundingElementWords, measuredValue, spaceBoundaryFacts, type BoundaryFact, type ElementId, type ModelState } from '@permitzip/bim-kernel'
+import { areaText, BOUNDARY_QUANTITY_KEYS, boundingElementWords, lengthText, measuredValue, spaceBoundaryFacts, unitSystemOf, type BoundaryFact, type ElementId, type ModelState, type UnitSystem } from '@permitzip/bim-kernel'
 import { isPackRefusal } from '@permitzip/bim-kernel/packs'
 import { Button } from '../../ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
@@ -9,17 +9,19 @@ import { Table, TableBody, TableCaption, TableCell, TableRow } from '../../ui/ta
 const FT_PER_M = 3.28084
 const FT2_PER_M2 = 10.7639104
 
-const ft = (m: number) => `${Math.round(m * FT_PER_M).toLocaleString('en-US')} ft`
-const ft2 = (m2: number) => `${Math.round(m2 * FT2_PER_M2).toLocaleString('en-US')} sq ft`
+/** A length given in m: whole feet, or millimetres in a metric model. */
+export const boundaryLengthText = (m: number, units: UnitSystem = 'imperial'): string => (units === 'metric' ? lengthText(m * 1000, units) : `${Math.round(m * FT_PER_M).toLocaleString('en-US')} ft`)
+/** An area given in m²: whole square feet, or m² in a metric model. */
+export const boundaryAreaText = (m2: number, units: UnitSystem = 'imperial'): string => (units === 'metric' ? areaText(m2 * 1e6, units) : `${Math.round(m2 * FT2_PER_M2).toLocaleString('en-US')} sq ft`)
 
 /** The boundary quantities in the order a person reads them, with their units. */
-const QUANTITIES: ReadonlyArray<{ readonly key: string; readonly label: string; readonly show: (v: number) => string }> = [
-  { key: BOUNDARY_QUANTITY_KEYS.exteriorLength, label: 'Exterior wall length', show: ft },
-  { key: BOUNDARY_QUANTITY_KEYS.exteriorWallArea, label: 'Exterior wall area (less doors and windows)', show: ft2 },
-  { key: BOUNDARY_QUANTITY_KEYS.interiorWallArea, label: 'Interior wall area (less doors)', show: ft2 },
-  { key: BOUNDARY_QUANTITY_KEYS.windowArea, label: 'Window area', show: ft2 },
-  { key: BOUNDARY_QUANTITY_KEYS.doorCount, label: 'Doors', show: (v) => String(Math.round(v)) },
-  { key: BOUNDARY_QUANTITY_KEYS.ratedLength, label: 'Rated wall length', show: ft },
+const QUANTITIES: ReadonlyArray<{ readonly key: string; readonly label: string; readonly show: (v: number, units: UnitSystem) => string }> = [
+  { key: BOUNDARY_QUANTITY_KEYS.exteriorLength, label: 'Exterior wall length', show: boundaryLengthText },
+  { key: BOUNDARY_QUANTITY_KEYS.exteriorWallArea, label: 'Exterior wall area (less doors and windows)', show: boundaryAreaText },
+  { key: BOUNDARY_QUANTITY_KEYS.interiorWallArea, label: 'Interior wall area (less doors)', show: boundaryAreaText },
+  { key: BOUNDARY_QUANTITY_KEYS.windowArea, label: 'Window area', show: boundaryAreaText },
+  { key: BOUNDARY_QUANTITY_KEYS.doorCount, label: 'Doors', show: (v: number) => String(Math.round(v)) },
+  { key: BOUNDARY_QUANTITY_KEYS.ratedLength, label: 'Rated wall length', show: boundaryLengthText },
 ]
 
 function beyondWords(model: ModelState, f: BoundaryFact): string {
@@ -46,6 +48,7 @@ export function SpaceBoundaryProperties({ model, spaceId, onSelectElement }: { r
       </p>
     )
   }
+  const units = unitSystemOf(model)
   const facts = spaceBoundaryFacts(model, spaceId)
   const list = isPackRefusal(facts) ? [] : facts
   return (
@@ -57,7 +60,7 @@ export function SpaceBoundaryProperties({ model, spaceId, onSelectElement }: { r
             <ItemContent>
               <ItemTitle>{f.virtual ? `Separation line ${f.elementId}` : boundingElementWords(model.elements, f.elementId)}</ItemTitle>
               <ItemDescription>
-                {ft(f.lengthMm / 1000)} · beyond: {beyondWords(model, f)}
+                {boundaryLengthText(f.lengthMm / 1000, units)} · beyond: {beyondWords(model, f)}
                 {f.openings.length > 0 ? ` · ${f.openings.map((o) => o.label.toLowerCase()).join(', ')}` : ''}
               </ItemDescription>
             </ItemContent>
@@ -79,7 +82,7 @@ export function SpaceBoundaryProperties({ model, spaceId, onSelectElement }: { r
             return (
               <TableRow key={q.key}>
                 <TableCell className="text-xs">{q.label}</TableCell>
-                <TableCell className="text-right text-xs tabular-nums">{v === null ? '—' : q.show(v)}</TableCell>
+                <TableCell className="text-right text-xs tabular-nums">{v === null ? '—' : q.show(v, units)}</TableCell>
               </TableRow>
             )
           })}

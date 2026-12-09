@@ -1,4 +1,4 @@
-import { formatter, PROFILE_METRIC_MM, PROFILE_US_FEET_INCHES, type Formatter } from "@permitzip/bim-units";
+import { formatter, parseToSI, PROFILE_METRIC_MM, PROFILE_US_FEET_INCHES, UnitError, type DisplayProfile, type Formatter } from "@permitzip/bim-units";
 import type { ModelSettings } from "./types";
 
 /**
@@ -26,6 +26,12 @@ export function unitSystemOf(source: { readonly settings?: Partial<ModelSettings
 }
 
 const SI_PER_MM = 1e-3;
+
+/** The display profile a model is shown in: millimetres for a metric model, feet and inches otherwise. Takes a unit system, a model or its settings. */
+export function displayProfileFor(source: UnitSystem | Parameters<typeof unitSystemOf>[0]): DisplayProfile {
+  const units = source === "metric" || source === "imperial" ? source : unitSystemOf(source);
+  return units === "metric" ? PROFILE_METRIC_MM : PROFILE_US_FEET_INCHES;
+}
 
 const LENGTH: Record<UnitSystem, Formatter> = {
   // Feet and inches to 1/16", as a dimension prints it: 6'-0", 0'-1 15/16".
@@ -94,4 +100,30 @@ const METRIC_NUMBER = formatter("length", PROFILE_METRIC_MM, { label: "none" });
 export function paperSizeText(xMm: number, yMm: number, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
   if (units === "metric") return `${METRIC_NUMBER(xMm * SI_PER_MM)} x ${paperLengthText(yMm, units)}`;
   return `${paperLengthText(xMm, units)} x ${paperLengthText(yMm, units)}`;
+}
+
+const MM2_PER_FT2 = 304.8 * 304.8;
+const METRIC_AREA = formatter("area", PROFILE_METRIC_MM, { precision: { kind: "decimals", digits: 2 } });
+
+/** An area in mm² as a panel prints it: `1,250 sq ft` (whole square feet) or `116.13 m²`. */
+export function areaText(mm2: number, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
+  if (units === "metric") return METRIC_AREA(mm2 * SI_PER_MM * SI_PER_MM);
+  return `${Math.round(mm2 / MM2_PER_FT2).toLocaleString("en-US")} sq ft`;
+}
+
+/**
+ * A length as a person types it, in mm; null when it doesn't read as one.
+ * A bare number is in the model's units: millimetres in a metric model, feet
+ * otherwise. A written unit always wins (`2.4 m`, `60 cm`, `600 mm`,
+ * `2'6"`, `30"`), so either reader takes the other's lengths. Reads what
+ * `lengthText` prints, digit-group spaces included (`1 829 mm`).
+ */
+export function parseLengthText(text: string, units: UnitSystem = DEFAULT_UNIT_SYSTEM): number | null {
+  const typed = units === "metric" ? text.replace(/(\d)[ \u00a0\u2009\u202f](?=\d{3}(?![\d/]))/g, "$1") : text;
+  try {
+    return parseToSI(typed, "length", displayProfileFor(units)) / SI_PER_MM;
+  } catch (err) {
+    if (err instanceof UnitError) return null;
+    throw err;
+  }
 }
