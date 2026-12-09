@@ -111,4 +111,43 @@ describe("auto-tag repair pass", () => {
     const { at, ours } = greedy([window, fixture]);
     expect(repairRun([window, fixture], at, ours, () => false)).toBe(0);
   });
+  it.each([false, true])("checks remaining capacity after each placement (last resort: %s)", (hardOnly) => {
+    const existing: RunSlot = { order: 0, boxes: [box(0)], clear: [true] };
+    const a: RunSlot = { order: 1, boxes: [box(20)], clear: [!hardOnly] };
+    const b: RunSlot = { order: 2, boxes: [box(40)], clear: [!hardOnly] };
+    const { at, ours } = greedy([existing]);
+    const opts = hardOnly ? { spotsOf: () => [0], moveTo: () => [true] } : {};
+    expect(repairRun([existing, a, b], at, ours, (placedThisPass = 0) => placedThisPass < 1, opts)).toBe(1);
+    expect([...at]).toEqual([[0, 0], [1, 0]]);
+  });
+
+  it("does not walk every unplaced size candidate for each blocked candidate", () => {
+    const slots = Array.from({ length: 1024 }, (_, order): RunSlot => {
+      const x = order * 20;
+      return { order, boxes: [box(x)], clear: [false], sizeKey: { label: '10"x8"', seg: { a: { x, y: 0 }, b: { x: x + 10, y: 0 } } } };
+    });
+    const at = new Map<number, number>();
+    const has = jest.spyOn(at, "has");
+    expect(repairRun(slots, at, new RunTags())).toBe(0);
+    expect(has.mock.calls.length).toBeLessThanOrEqual(slots.length * 2);
+  });
+
+  it("indexes a newly placed run across a cell edge without rounding away the touch tolerance", () => {
+    const slot = (order: number, start: number, end: number, y: number): RunSlot => ({
+      order,
+      boxes: [box(order * 50)],
+      clear: [true],
+      sizeKey: { label: '10"x8"', seg: { a: { x: start, y }, b: { x: end, y } } },
+    });
+    const at = new Map<number, number>();
+    const items = [
+      slot(0, 0, 9.9, 0),
+      slot(1, 10.2, 20, 0.3), // adjacent cells; 0.3 mm along and 0.3 mm off
+      slot(2, 10.6, 20, 0), // beyond along-axis tolerance
+      slot(3, 1, 2, 0.6), // beyond off-axis tolerance
+    ];
+    expect(repairRun(items, at, new RunTags())).toBe(3);
+    expect([...at.keys()]).toEqual([0, 2, 3]);
+  });
+
 });
