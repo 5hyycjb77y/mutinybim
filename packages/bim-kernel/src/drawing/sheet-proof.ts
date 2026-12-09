@@ -1,0 +1,509 @@
+/**
+ * Print Proof: a printed sheet checked against the model that printed it.
+ *
+ * MutinyBIM draws its own sheets, so the answer key is free. `sheetProof`
+ * redraws each viewport of a sheet exactly as the sheet prints it, works out
+ * which model element or drawing item printed each piece of text, and reports
+ * where the paper says something the model does not:
+ *
+ * - `overlap`: two printed labels (tags, marks, space labels, dimension text,
+ *   notes) land on top of each other (#718). Text boxes are estimated from
+ *   the kernel's glyph widths, not measured from a font, so a near miss can
+ *   read as a hit and the other way round.
+ * - `label_off_host`: a space's or room's label prints outside its own
+ *   outline (#746), unless a leadered tag points back to it.
+ * - `value_mismatch`: a printed value disagrees with the model: an authored
+ *   tag's text vs its host's mark, a tag printing "?" because its host has no
+ *   value, a list-schedule cell the evaluated schedule holds but the paper
+ *   doesn't print. Title-block fields set but not printed are the
+ *   `title-field-not-printing` lint rule's job (bim-lint), not repeated here.
+ * - `unit_leak`: on a metric model, printed text still says feet, inches,
+ *   square feet or linear feet (#659).
+ *
+ * Pure: it builds scenes and reads the model, and changes nothing.
+ */
+import { drawTag, tagHasLeader } from "../annotation/annotations";
+import { documentIndex } from "../commands/views";
+import { resolveViewElement } from "../documents";
+import { unitSystemOf } from "../display-units";
+import { viewModelLevel } from "../levels";
+import { scheduleV2Paper } from "../schedules/paper";
+import { scheduleTable, type EvaluatedSchedule } from "../schedules/schedule";
+import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
+import { spacesOnLevel } from "../spaces/space-index";
+import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
+import { pointInPolygon } from "./polygon-clip";
+import type { Primitive } from "./sheet";
+import { estimateTextWidthMm } from "./table-blocks";
+import { buildSheetSceneFor, drawView, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, type SheetDrawOptions, type ViewFrame } from "./views";
+
+export type SheetProofKind = "overlap" | "label_off_host" | "value_mismatch" | "unit_leak";
+
+export interface SheetProofFinding {
+  readonly kind: SheetProofKind;
+  /** The elements, drawing items or views involved (a view id when the text has no model owner). */
+  readonly ids: readonly string[];
+  /** Paper mm on the sheet. */
+  readonly at: Vec2;
+  readonly message: string;
+}
+
+export interface SheetProofResult {
+  readonly sheetId: string;
+  readonly sheetNumber: string;
+  readonly findings: readonly SheetProofFinding[];
+  readonly counts: Readonly<Record<SheetProofKind, number>>;
+}
+
+export interface SheetProofOptions extends Partial<Pick<SheetDrawOptions, "projectName" | "projectNumber" | "firmName" | "backgrounds">> {
+  /** Boxes must overlap by more than this, paper mm (default 0.3). */
+  readonly overlapToleranceMm?: number;
+}
+
+type TextPrim = Extract<Primitive, { kind: "text" }>;
+
+type OwnerKind = "tag" | "space_label" | "part_mark" | "dimension" | "note" | "grid" | "element_tag" | "view";
+
+interface PrintedText {
+  readonly text: string;
+  readonly poly: readonly Vec2[];
+  readonly center: Vec2;
+  readonly box: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+  /** Element or drawing item that printed it; null: the view itself (marks, level heads, unattributed). */
+  readonly owner: string | null;
+  readonly ownerKind: OwnerKind;
+  readonly viewId: string | null;
+  /** Viewport index on the sheet; -1 for sheet-level text. */
+  readonly vp: number;
+  /** A schedule cell's row: the elements it lists. */
+  readonly rowIds?: readonly string[];
+}
+
+const DEFAULT_TOLERANCE_MM = 0.3;
+/** `estimateTextWidthMm` carries a 6 % safety margin for wrapping; overlap uses the plain estimate. */
+const WIDTH_MARGIN = 1.06;
+
+const key = (text: string, at: Vec2) => `${text}|${at.x.toFixed(2)}|${at.y.toFixed(2)}`;
+
+function bboxOf(poly: readonly Vec2[]) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of poly) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/** Estimated paper box of a text primitive: glyph-width estimate by cap height, turned with the text. */
+export function estimatedTextBox(t: Pick<TextPrim, "text" | "at" | "size" | "anchor" | "bold" | "rotate" | "vAlign">): Vec2[] {
+  const w = estimateTextWidthMm(t.text, t.size, t.bold === true) / WIDTH_MARGIN;
+  const x0 = t.anchor === "start" ? 0 : t.anchor === "middle" ? -w / 2 : -w;
+  const y0 = t.vAlign === "middle" ? -t.size / 2 : -t.size;
+  const local: Vec2[] = [
+    { x: x0, y: y0 },
+    { x: x0 + w, y: y0 },
+    { x: x0 + w, y: y0 + t.size },
+    { x: x0, y: y0 + t.size },
+  ];
+  const rad = ((t.rotate ?? 0) * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return local.map((p) => ({ x: t.at.x + p.x * c - p.y * s, y: t.at.y + p.x * s + p.y * c }));
+}
+
+function centerOf(poly: readonly Vec2[]): Vec2 {
+  let x = 0;
+  let y = 0;
+  for (const p of poly) {
+    x += p.x;
+    y += p.y;
+  }
+  return { x: x / poly.length, y: y / poly.length };
+}
+
+/** Penetration depth of two convex polygons by separating axes (<= 0: apart). */
+function penetration(a: readonly Vec2[], b: readonly Vec2[]): number {
+  let least = Infinity;
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]!;
+      const q = poly[(i + 1) % poly.length]!;
+      const len = Math.hypot(q.x - p.x, q.y - p.y);
+      if (len < 1e-9) continue;
+      const nx = -(q.y - p.y) / len;
+      const ny = (q.x - p.x) / len;
+      let aMin = Infinity;
+      let aMax = -Infinity;
+      let bMin = Infinity;
+      let bMax = -Infinity;
+      for (const v of a) {
+        const d = v.x * nx + v.y * ny;
+        if (d < aMin) aMin = d;
+        if (d > aMax) aMax = d;
+      }
+      for (const v of b) {
+        const d = v.x * nx + v.y * ny;
+        if (d < bMin) bMin = d;
+        if (d > bMax) bMax = d;
+      }
+      const over = Math.min(aMax, bMax) - Math.max(aMin, bMin);
+      if (over < least) least = over;
+      if (least <= 0) return least;
+    }
+  }
+  return least;
+}
+
+function printed(t: TextPrim, owner: string | null, ownerKind: OwnerKind, viewId: string | null, vp: number): PrintedText {
+  const poly = estimatedTextBox(t);
+  return { text: t.text, poly, center: centerOf(poly), box: bboxOf(poly), owner, ownerKind, viewId, vp };
+}
+
+function noteBox(origin: Vec2, w: number, h: number, rotation: number): Vec2[] {
+  const rad = (rotation * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return [
+    { x: 0, y: 0 },
+    { x: w, y: 0 },
+    { x: w, y: h },
+    { x: 0, y: h },
+  ].map((p) => ({ x: origin.x + p.x * c - p.y * s, y: origin.y + p.x * s + p.y * c }));
+}
+
+const isPlan = (v: ViewElement) => v.viewType === "floor_plan" || v.viewType === "ceiling_plan";
+
+/** Imperial units in printed text, by family. */
+const IMPERIAL: ReadonlyArray<{ readonly family: string; readonly re: RegExp }> = [
+  { family: "ft-in", re: /\d\s*['′]\s*-?\s*\d+(?:\s+\d+\/\d+)?\s*["″]/ },
+  { family: "sq ft", re: /\d\s*(?:SF|SQ\.?\s*FT|ft²|ft2|sq\.?\s*ft)(?![A-Za-z0-9])/i },
+  { family: "LF", re: /\d\s*LF\b/ },
+  { family: "feet", re: /\d\s*['′](?![\w'])|\d\s*(?:FT|ft|feet|FEET)\b/ },
+  // "in. w.g." / "in. w.c." is a pressure, not a length (rate and pressure units are their own family, #659 leaves them out).
+  { family: "inches", re: /\d\s*["″]|\d\s*(?:in\.|IN\.|inch(?:es)?|INCH(?:ES)?)(?!\s*w\.?\s*[gc])/i },
+];
+
+/** The imperial unit family a printed string uses, or null. */
+export function imperialUnitIn(text: string): string | null {
+  for (const { family, re } of IMPERIAL) if (re.test(text)) return family;
+  return null;
+}
+
+function elementOf(model: ModelState, id: string | null): BimElement | undefined {
+  if (!id) return undefined;
+  const el = model.elements[id];
+  return el && !("deleted" in el && el.deleted) ? el : undefined;
+}
+
+function hostOutlines(model: ModelState, el: BimElement | undefined): Array<readonly Vec2[]> {
+  if (!el) return [];
+  if (el.kind === "space") return spaceOutlines(model.elements, el);
+  if (el.kind === "room") return el.outline.length >= 3 ? [el.outline] : [];
+  return [];
+}
+
+function describe(t: PrintedText): string {
+  const where = t.owner ? `${t.ownerKind.replace("_", " ")} ${t.owner}` : t.rowIds?.length ? `schedule ${t.viewId} row ${t.rowIds[0]}` : t.viewId ? `view ${t.viewId}` : "sheet";
+  return `"${t.text}" (${where})`;
+}
+
+/**
+ * Check one printed sheet against the model: overlapping labels, labels off
+ * their space, printed values that disagree with the model, and imperial
+ * units on a metric model. Each finding names the sheet's items and where on
+ * the paper (mm) to look.
+ */
+export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofOptions = {}): SheetProofResult {
+  const sheet = model.elements[sheetId];
+  if (!sheet || sheet.kind !== "sheet" || sheet.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
+  const tol = opts.overlapToleranceMm ?? DEFAULT_TOLERANCE_MM;
+  const drawOpts: SheetDrawOptions = { projectName: opts.projectName ?? "", ...(opts.projectNumber ? { projectNumber: opts.projectNumber } : {}), ...(opts.firmName ? { firmName: opts.firmName } : {}), ...(opts.backgrounds ? { backgrounds: opts.backgrounds } : {}) };
+  const findings: SheetProofFinding[] = [];
+  const labels: PrintedText[] = [];
+  const allTexts: PrintedText[] = [];
+  const viewTextKeys = new Set<string>();
+  const index = documentIndex(model);
+
+  let vpIndex = 0;
+  for (const { viewport, view: rawView } of sheetViewports(model, sheet)) {
+    const vp = vpIndex++;
+    const view = resolveViewElement(model.elements, rawView);
+    const frame = frameForViewport(model, viewport, rawView);
+    const prims: Primitive[] = [];
+    const tags: Parameters<typeof drawView>[1] = [];
+    const blocks: NonNullable<Parameters<typeof drawView>[6]> = [];
+    drawView(prims, tags, model, rawView, frame, opts.backgrounds?.[rawView.id] ?? [], blocks);
+    const texts = prims.filter((p): p is TextPrim => p.kind === "text");
+    for (const t of texts) viewTextKeys.add(key(t.text, t.at));
+
+    if (view.viewType === "schedule") {
+      const rows = scheduleProof(model, view, frame, texts, findings);
+      texts.forEach((t, i) => allTexts.push({ ...printed(t, null, "view", view.id, vp), ...(rows[i] ? { rowIds: rows[i]! } : {}) }));
+      continue;
+    }
+
+    const owners = attribute(model, view, rawView, frame, texts, tags, index.itemsByOwner.get(view.id) ?? []);
+    texts.forEach((t, i) => {
+      const o = owners[i]!;
+      const pt = printed(t, o.owner, o.kind, view.id, vp);
+      allTexts.push(pt);
+      labels.push(pt);
+    });
+    // Notes in the view: one box each (their own lines are laid out together).
+    for (const b of blocks) {
+      const poly = noteBox(b.origin, b.layout.width, b.layout.height, b.rotation);
+      labels.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: view.id, vp });
+    }
+
+    if (isPlan(view)) labelOffHost(model, frame, labels.filter((l) => l.vp === vp), findings);
+    tagValueProof(model, view, labels.filter((l) => l.vp === vp), tags, findings);
+  }
+
+  // The whole printed sheet (titles, title block, sheet tables) for units; sheet notes join the overlap check as boxes.
+  const scene = buildSheetSceneFor(model, sheetId, drawOpts);
+  for (const p of scene.primitives) {
+    if (p.kind !== "text" || viewTextKeys.has(key(p.text, p.at))) continue;
+    allTexts.push(printed(p, null, "view", null, -1));
+  }
+  const viewNoteIds = new Set(labels.filter((l) => l.ownerKind === "note").map((l) => l.owner));
+  for (const b of scene.textBlocks ?? []) {
+    if (viewNoteIds.has(b.itemId)) continue;
+    const poly = noteBox(b.origin, b.layout.width, b.layout.height, b.rotation);
+    labels.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: null, vp: -1 });
+  }
+
+  overlaps(labels, tol, findings);
+  if (unitSystemOf(model) === "metric") {
+    for (const t of allTexts) {
+      const family = imperialUnitIn(t.text);
+      if (!family) continue;
+      const ids = t.rowIds && t.rowIds.length > 0 ? [...t.rowIds.slice(0, 3), t.viewId ?? sheetId] : [t.owner ?? t.viewId ?? sheetId];
+      findings.push({ kind: "unit_leak", ids, at: round(t.center), message: `metric model prints ${family}: ${describe(t)}` });
+    }
+  }
+
+  const counts: Record<SheetProofKind, number> = { overlap: 0, label_off_host: 0, value_mismatch: 0, unit_leak: 0 };
+  for (const f of findings) counts[f.kind] += 1;
+  return { sheetId, sheetNumber: sheet.number, findings, counts };
+}
+
+const round = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
+
+/** Which element or drawing item printed each text of one view. */
+function attribute(
+  model: ModelState,
+  view: ViewElement,
+  rawView: ViewElement,
+  frame: ViewFrame,
+  texts: readonly TextPrim[],
+  tags: readonly { readonly elementId: string; readonly text: string; readonly at: Vec2 }[],
+  items: readonly BimElement[],
+): Array<{ owner: string | null; kind: OwnerKind }> {
+  const toPaper = (p: Vec2) => modelToPaper(frame, p);
+  const byKey = new Map<string, { owner: string; kind: OwnerKind }>();
+  // Drawing-item tags: replay each one alone and remember what it printed.
+  for (const item of items) {
+    if (item.kind !== "drawing_item" || item.shape !== "tag" || !item.tag) continue;
+    const prims: Primitive[] = [];
+    try {
+      drawTag({ model, view, toPaper, scale: frame.scale, prims }, item);
+    } catch {
+      continue;
+    }
+    for (const p of prims) if (p.kind === "text") byKey.set(key(p.text, p.at), { owner: item.id, kind: "tag" });
+  }
+  for (const t of tags) if (!byKey.has(key(t.text, t.at))) byKey.set(key(t.text, t.at), { owner: t.elementId, kind: "element_tag" });
+
+  // Default space labels: name then number, stacked at the middle of the largest outline.
+  const spaceAt: Array<{ id: string; at: Vec2; words: Set<string> }> = [];
+  if (isPlan(view)) {
+    const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
+    if (level) {
+      for (const space of spacesOnLevel(model.elements, level.id)) {
+        let best: readonly Vec2[] | null = null;
+        let area = -1;
+        for (const o of spaceOutlines(model.elements, space)) {
+          const a = outlineAreaMm2(o);
+          if (a > area) {
+            best = o;
+            area = a;
+          }
+        }
+        if (!best || best.length < 3) continue;
+        const mid = best.reduce((acc, q) => ({ x: acc.x + q.x / best!.length, y: acc.y + q.y / best!.length }), { x: 0, y: 0 });
+        spaceAt.push({ id: space.id, at: toPaper(mid), words: new Set([space.name.trim().toUpperCase(), space.number.trim().toUpperCase()].filter(Boolean)) });
+      }
+    }
+  }
+  const marks = isPlan(view) ? safeMarks(model, rawView, frame) : [];
+  const grids = new Map<string, string>();
+  for (const el of Object.values(model.elements)) if (el.kind === "grid") grids.set(el.label, el.id);
+
+  return texts.map((t) => {
+    if (t.noteId) return { owner: t.noteId, kind: "dimension" as const };
+    const hit = byKey.get(key(t.text, t.at));
+    if (hit) return hit;
+    const up = t.text.trim().toUpperCase();
+    const space = spaceAt.find((s) => s.words.has(up) && Math.abs(s.at.x - t.at.x) < 0.05 && Math.abs(s.at.y - t.at.y) < 12);
+    if (space) return { owner: space.id, kind: "space_label" as const };
+    const c = centerOf(estimatedTextBox(t));
+    const mark = marks.find((m) => m.text === t.text && c.x >= m.box.min.x - 1 && c.x <= m.box.max.x + 1 && c.y >= m.box.min.y - 1 && c.y <= m.box.max.y + 1);
+    if (mark) return { owner: mark.partId, kind: "part_mark" as const };
+    const near = tags.find((g) => g.text === t.text && Math.hypot(g.at.x - t.at.x, g.at.y - t.at.y) < 6);
+    if (near) return { owner: near.elementId, kind: "element_tag" as const };
+    const grid = grids.get(t.text);
+    if (grid && t.bold) return { owner: grid, kind: "grid" as const };
+    return { owner: null, kind: "view" as const };
+  });
+}
+
+function safeMarks(model: ModelState, view: ViewElement, frame: ViewFrame) {
+  try {
+    return planAutoPartMarks(model, view, frame);
+  } catch {
+    return [];
+  }
+}
+
+/** Text boxes that cross by more than the tolerance; a label's own lines and a note's own text never count. */
+function overlaps(labels: readonly PrintedText[], tol: number, findings: SheetProofFinding[]): void {
+  const sorted = [...labels].sort((a, b) => a.box.minX - b.box.minX);
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i]!;
+    for (let j = i + 1; j < sorted.length; j++) {
+      const b = sorted[j]!;
+      if (b.box.minX > a.box.maxX - tol) break;
+      if (b.box.minY > a.box.maxY - tol || a.box.minY > b.box.maxY - tol) continue;
+      if (a.owner !== null && a.owner === b.owner) continue;
+      // The same words printed twice in place (a mask pass under the ink) are one label.
+      if (a.text === b.text && Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) < 0.05) continue;
+      // A note box is checked against labels, not against text it holds itself.
+      if (a.ownerKind === "note" && b.ownerKind === "note" && a.vp === b.vp && a.vp === -1) continue;
+      const depth = penetration(a.poly, b.poly);
+      if (depth <= tol) continue;
+      const ids = [...new Set([a.owner ?? a.viewId ?? "sheet", b.owner ?? b.viewId ?? "sheet"])];
+      findings.push({
+        kind: "overlap",
+        ids,
+        at: round({ x: (a.center.x + b.center.x) / 2, y: (a.center.y + b.center.y) / 2 }),
+        message: `estimated boxes of ${describe(a)} and ${describe(b)} overlap by ${depth.toFixed(1)} mm`,
+      });
+    }
+  }
+}
+
+/** A space or room label printed outside its own outline (a leadered tag may sit outside on purpose). */
+function labelOffHost(model: ModelState, frame: ViewFrame, labels: readonly PrintedText[], findings: SheetProofFinding[]): void {
+  const byOwner = new Map<string, PrintedText[]>();
+  for (const l of labels) {
+    if (!l.owner || (l.ownerKind !== "space_label" && l.ownerKind !== "tag" && l.ownerKind !== "part_mark")) continue;
+    const list = byOwner.get(l.owner) ?? [];
+    list.push(l);
+    byOwner.set(l.owner, list);
+  }
+  for (const [owner, list] of byOwner) {
+    const own = elementOf(model, owner);
+    let host = own;
+    if (own?.kind === "drawing_item") {
+      if (!own.tag || tagHasLeader(model, own.tag)) continue;
+      host = elementOf(model, own.tag.elementId);
+    }
+    const outlines = hostOutlines(model, host);
+    if (outlines.length === 0 || !host) continue;
+    const c = centerOf(list.map((l) => l.center));
+    const m = paperToModel(frame, c);
+    if (outlines.some((o) => pointInPolygon(m, o, 1))) continue;
+    const name = "name" in host && typeof host.name === "string" ? host.name : host.id;
+    findings.push({
+      kind: "label_off_host",
+      ids: [...new Set([owner, host.id])],
+      at: round(c),
+      message: `label of ${host.kind} ${name} (${list.map((l) => `"${l.text}"`).join(", ")}) prints outside its outline`,
+    });
+  }
+}
+
+/** Authored tag text against its host, and tags that print "?" for a value the host lacks. */
+function tagValueProof(model: ModelState, view: ViewElement, labels: readonly PrintedText[], tags: readonly { readonly elementId: string; readonly text: string; readonly at: Vec2 }[], findings: SheetProofFinding[]): void {
+  for (const l of labels) {
+    if (l.ownerKind !== "tag" || l.text.trim() !== "?") continue;
+    const item = elementOf(model, l.owner);
+    const hostId = item?.kind === "drawing_item" ? item.tag?.elementId : undefined;
+    findings.push({ kind: "value_mismatch", ids: [l.owner!, ...(hostId ? [hostId] : [])], at: round(l.center), message: `tag prints "?" in view ${view.id}: its host has no value for the field the tag names` });
+  }
+  const tagEls = Object.values(model.elements).filter((e): e is Extract<BimElement, { kind: "tag" }> => e.kind === "tag");
+  if (tagEls.length === 0) return;
+  for (const t of tags) {
+    const authored = tagEls.find((e) => e.targetId === t.elementId && e.text === t.text);
+    if (!authored) continue;
+    const host = elementOf(model, authored.targetId);
+    const mark = host && "mark" in host && typeof host.mark === "string" ? host.mark.trim() : "";
+    const at = round(t.at);
+    if (!host) findings.push({ kind: "value_mismatch", ids: [authored.id, authored.targetId], at, message: `tag "${t.text}" prints for ${authored.targetId}, which is gone` });
+    else if (mark && !t.text.toUpperCase().includes(mark.toUpperCase())) findings.push({ kind: "value_mismatch", ids: [authored.id, host.id], at, message: `tag prints "${t.text}" but its host's mark is "${mark}"` });
+  }
+}
+
+/** What a link cell prints: a Markdown link or `label|url` prints its label (the URL rides along as the href). */
+function linkLabel(cell: string): string {
+  const md = cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+  const bar = md.indexOf("|");
+  const label = bar >= 0 ? md.slice(0, bar) : md;
+  return label.split(/\s+/).filter((w) => w && !w.includes("://")).join(" ").trim();
+}
+
+/** A list schedule's rows as evaluated from the model (v1 or v2); null for form schedules. */
+function evaluatedRows(model: ModelState, view: ViewElement): EvaluatedSchedule | null {
+  try {
+    if (view.props?.schedule) return scheduleTable(model, view.props.schedule).evaluated;
+    if (view.props?.scheduleV2) {
+      const paper = scheduleV2Paper(model, view.props.scheduleV2);
+      return paper.kind === "list" ? paper.table.evaluated : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Every value a list schedule holds prints on the paper (word for word, any
+ * case), and each printed cell is traced to its row's elements. Cells print
+ * row by row in order, so the walk only moves forward.
+ */
+function scheduleProof(model: ModelState, view: ViewElement, frame: ViewFrame, texts: readonly TextPrim[], findings: SheetProofFinding[]): Array<readonly string[] | null> {
+  const owners: Array<readonly string[] | null> = texts.map(() => null);
+  const ev = evaluatedRows(model, view);
+  if (!ev) return owners;
+  const cells: Array<{ r: number; c: number; up: string }> = [];
+  ev.rows.forEach((row, r) => row.forEach((cell, c) => {
+    const shown = linkLabel(cell);
+    if (shown) cells.push({ r, c, up: shown.toUpperCase() });
+  }));
+  let next = 0;
+  texts.forEach((t, i) => {
+    const up = t.text.trim().toUpperCase();
+    if (!up) return;
+    for (let k = next; k < Math.min(cells.length, next + 40); k++) {
+      if (!cells[k]!.up.includes(up)) continue;
+      owners[i] = ev.elementIds[cells[k]!.r] ?? [];
+      next = k;
+      return;
+    }
+  });
+  const words = new Set<string>();
+  for (const t of texts) for (const w of t.text.toUpperCase().split(/\s+/)) if (w) words.add(w);
+  const at = round({ x: frame.center.x - frame.size.x / 2, y: frame.center.y - frame.size.y / 2 });
+  for (const { r, c, up } of cells) {
+    const missing = up.split(/\s+/).filter((w) => w && !words.has(w));
+    if (missing.length === 0) continue;
+    const ids = (ev.elementIds[r] ?? []).slice(0, 3);
+    findings.push({ kind: "value_mismatch", ids: [view.id, ...ids], at, message: `schedule ${ev.title} column ${ev.headings[c] ?? c}: model value "${ev.rows[r]?.[c] ?? ""}" doesn't print (missing ${missing.slice(0, 3).join(" ")})` });
+  }
+  return owners;
+}
