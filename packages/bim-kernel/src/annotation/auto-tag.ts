@@ -6,7 +6,7 @@ import { spacesOnLevel } from "../spaces/space-index";
 import { elementsOfKind } from "../store";
 import { elementSolid } from "../drawing/solids";
 import { addOnRun, addOnTagCategory } from "./addon-kinds";
-import { planReferenceViews, planReferenceClipBounds, sectionMarkLinework } from "./callouts";
+import { planReferenceViews, planReferenceClip, sectionMarkLinework } from "./callouts";
 import type { DrawingItem } from "../documents";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { anchorInView, defaultTagStyleFor, dimensionLabels, dimensionPoints, isGasRun, isPointInsideHostArea, paperTextWidth, tagHeadBox, tagItemBox, tagLines, tagRotationDeg, tagShape, tagTextSizeMm, type AnnotationBox, type TagSpec, type TagTemplate } from "./annotations";
@@ -342,10 +342,10 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
 
   // Section cuts drawn on this plan: a label must not sit on the cut line (#718).
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
-    const clip = planReferenceClipBounds(view, crop, scale);
+    const { bounds } = planReferenceClip(view, crop, scale);
     for (const ref of planReferenceViews(model, view)) {
       if (ref.viewType === "elevation") continue;
-      const linework = sectionMarkLinework(ref.props?.section, toPaper, clip);
+      const linework = sectionMarkLinework(ref.props?.section, toPaper, bounds);
       for (const { a, b } of linework?.segments ?? []) obstacles.addSegment(a, b, 0.5, ref.id, true);
     }
   }

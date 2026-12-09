@@ -1,7 +1,7 @@
 import { categoryOverridesWritable } from "../categories/feature";
 import { BUILDING_VIEW_DISCIPLINE } from "../categories/registry";
 import { documentIndex, type ViewCommand } from "../commands/views";
-import { viewportTitleShows, type CalloutSpec, type DrawingItem, type ViewProps, type ViewportTitle } from "../documents";
+import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, viewportTitleShows, type CalloutSpec, type DrawingItem, type ViewProps, type ViewportTitle } from "../documents";
 import { cleanPolygon, isAxisAlignedRectPolygon, polygonBounds } from "../drawing/polygon-clip";
 import type { Primitive } from "../drawing/sheet";
 import { normalizeLevelName, viewLevelNames } from "../levels";
@@ -366,11 +366,15 @@ export interface ModelClipBounds {
   readonly max: Vec2;
 }
 
-/** Section cut marks may extend past the model crop by the annotation margin. */
-export function planReferenceClipBounds(view: ViewElement, window: ModelClipBounds, scale: number): ModelClipBounds | undefined {
-  if (view.props?.cropView === false) return undefined;
-  const pad = (view.props?.annotationCropOffsetMm ?? 24) * scale;
-  return { min: { x: window.min.x - pad, y: window.min.y - pad }, max: { x: window.max.x + pad, y: window.max.y + pad } };
+/** Section cut marks may extend past the model crop only when the annotation crop is active. */
+export function planReferenceClip(view: ViewElement, window: ModelClipBounds, scale: number): { bounds: ModelClipBounds | undefined; annotationPad: number } {
+  const annotationPad = view.props?.annotationCrop
+    ? (view.props.annotationCropOffsetMm ?? DEFAULT_ANNOTATION_CROP_OFFSET_MM) * scale
+    : 0;
+  const bounds = view.props?.cropView !== false
+    ? { min: { x: window.min.x - annotationPad, y: window.min.y - annotationPad }, max: { x: window.max.x + annotationPad, y: window.max.y + annotationPad } }
+    : undefined;
+  return { bounds, annotationPad };
 }
 
 function pointInRect(p: Vec2, r: ModelClipBounds, eps = 1e-3): boolean {
