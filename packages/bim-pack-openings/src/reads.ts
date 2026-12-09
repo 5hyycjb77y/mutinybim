@@ -57,6 +57,11 @@ const SHOWCASE_INPUT = z.strictObject({
   tables: z.enum(["if_missing", "never", "add"]).optional(),
 });
 
+/** What the host says the model handed to a read holds (`PackReadScope`, #771); absent on older hosts. */
+interface ReadScope {
+  holdsAll?(kind: string): boolean;
+}
+
 /** Why an element that should be in the model isn't: outside the script's reads, or not there at all. */
 const absent = (noun: string, elementId: string, reads: string) =>
   `${noun[0]!.toUpperCase()}${noun.slice(1)} ${elementId} isn't in what this script reads (${reads}), or there's no ${noun} ${elementId} in the model.`;
@@ -104,7 +109,7 @@ export const OPENINGS_READS: readonly PackReadDef[] = [
   {
     id: "openings.showcase_commands",
     label: "Openings: the commands that add the Showcase sheet on a level",
-    run(model, input) {
+    run(model, input, scope?: ReadScope) {
       const p = parsed(SHOWCASE_INPUT, input, "openings.showcase_commands");
       if (isRefusal(p)) return p;
       const lvl = model.elements[p.levelId];
@@ -115,8 +120,14 @@ export const OPENINGS_READS: readonly PackReadDef[] = [
       if (mode === "never") return { commands: openings.showcaseCommands({ ...opts, tables: "never" }) };
       // "add": the caller says the model has no rating or exit table; the example ones go in.
       if (mode === "add") return { commands: openings.showcaseCommands({ ...opts, elements: {} }) };
-      // Batch 18's once-per-model rule reads the model's records. With none in sight, the read can't tell a model
-      // with no tables from a script whose reads left the records out, so it says so rather than add a second pair.
+      // Batch 18's once-per-model rule reads the model's records, so it needs all of them. A host that says what the
+      // model holds (#771) is trusted: a script whose reads leave some catalog records out (one pulled in by id) is
+      // refused, since replaying its tables could add a second pair or overwrite saved ones. With no scope (an older
+      // host), the read can still tell when it sees no records at all.
+      if (scope?.holdsAll && !scope.holdsAll("service_catalog"))
+        return refuse(
+          'This script\'s reads don\'t hold every catalog record, so the read can\'t tell whether the model already has rating or exit tables. Add "service_catalog" to reads.kinds; if the model really has none, pass tables: "add" (or "never" to add no table).',
+        );
       if (!hasCatalog(model))
         return refuse(
           'The read can\'t see the model\'s catalog records, so it can\'t tell whether the model already has rating or exit tables. Add "service_catalog" to reads.kinds; if the model really has none, pass tables: "add" (or "never" to add no table).',

@@ -15,11 +15,11 @@ const model: ModelState = apply(set, base, openingsShowcaseCommands({ levelId: "
 const STAIR = { doorType: "DT-HM-FR-60-SYS", frameType: "FT-HM-FR-60-SYS", hardwareSet: "HW-AC-STC46-98-9975-PANIC", securityType: "SEC-NONE", fire: "yes", fireRating: "60 min", egress: "yes" };
 
 /** What ctx.read does: find the read in the pack set and run it on the model. */
-function read(id: string, input: unknown, m: ModelState = model, packs: PackSet = set): unknown {
+function read(id: string, input: unknown, m: ModelState = model, packs: PackSet = set, scope?: { holdsAll(kind: string): boolean }): unknown {
   return withPackSet(packs, () => {
-    const def = activePackSet().items(PACK_READ_POINT).find((r) => r.id === id);
+    const def = activePackSet().items(PACK_READ_POINT).find((r) => r.id === id) as { run(m: ModelState, i: unknown, s?: unknown): unknown } | undefined;
     if (!def) throw new Error(`no read ${id}`);
-    return def.run(m, input);
+    return def.run(m, input, scope);
   });
 }
 const refusal = (out: unknown): string => {
@@ -121,6 +121,19 @@ describe("the add-on reads", () => {
       expect(tables((read("openings.showcase_commands", { levelId: "L1", tables: "add" }, bare) as { commands: Record<string, unknown>[] }).commands)).toEqual([OPENINGS_SHOWCASE_TABLE_IDS.rating, OPENINGS_SHOWCASE_TABLE_IDS.exit]);
       expect(tables((read("openings.showcase_commands", { levelId: "L1", tables: "never" }, bare) as { commands: Record<string, unknown>[] }).commands)).toEqual([]);
     });
+    it("trusts the host's scope: a slice that doesn't hold every catalog record is refused, even when it sees one (#771)", () => {
+      // A script that pulled in one catalog record by id sees a record but not all of them: replaying the tables could
+      // add a second pair or overwrite saved ones, so the read refuses and says how to fix the script.
+      const partial = { holdsAll: (kind: string) => kind !== "service_catalog" };
+      const words = refusal(read("openings.showcase_commands", { levelId: "L1" }, model, set, partial));
+      expect(words).toMatch(/reads\.kinds/);
+      expect(words).toMatch(/service_catalog/);
+      // Asked plainly, the same script still gets its commands.
+      expect(isPackRefusal(read("openings.showcase_commands", { levelId: "L1", tables: "never" }, model, set, partial))).toBe(false);
+      // A whole-model scope answers as before.
+      expect(isPackRefusal(read("openings.showcase_commands", { levelId: "L1" }, model, set, { holdsAll: () => true }))).toBe(false);
+    });
+
     it("refuses a level it can't see, with both causes, and a bad input", () => {
       const words = refusal(read("openings.showcase_commands", { levelId: "L1" }, sliced((el) => el.kind !== "level")));
       expect(words).toMatch(/Level L1 isn't in what this script reads/);
