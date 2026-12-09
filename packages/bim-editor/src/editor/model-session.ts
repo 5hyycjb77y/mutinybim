@@ -212,7 +212,7 @@ export interface CatalogEntry {
 
 export type DeletePlan =
   | { readonly kind: 'clear' }
-  | { readonly kind: 'dependents'; readonly dependents: readonly { readonly id: string; readonly label: string }[]; readonly connections: number; readonly message: string }
+  | { readonly kind: 'dependents'; readonly dependents: readonly { readonly id: string; readonly label: string }[]; readonly connections: number; readonly message: string; /** Kept, but stop naming it (a zone it serves or that holds it). */ readonly unlinked?: readonly { readonly id: string; readonly label: string }[] }
   | { readonly kind: 'refused'; readonly message: string }
 
 interface UndoEntry {
@@ -4638,7 +4638,7 @@ export class ModelSession {
       return n + (el ? kernel.linksOf(el).filter(([, link]) => !ids.includes(link.elementId)).length : 0)
     }, 0)
     const connections = runLinks + ids.reduce((n, id) => n + view.connections.filter((c) => c.a.elementId === id || c.b.elementId === id).length, 0)
-    return { kind: 'dependents', dependents: cut.ok ? [] : dependents, connections, message: res.error.message }
+    return { kind: 'dependents', dependents: cut.ok ? [] : dependents, connections, message: res.error.message, ...(cut.ok && dependents.length > 0 ? { unlinked: dependents } : {}) }
   }
 
   deleteElements(ids: readonly string[], policy: 'refuse' | 'disconnect' | 'cascade'): string | null {
