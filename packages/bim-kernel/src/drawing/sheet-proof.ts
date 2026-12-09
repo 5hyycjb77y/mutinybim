@@ -6,10 +6,13 @@
  * which model element or drawing item printed each piece of text, and reports
  * where the paper says something the model does not:
  *
- * - `overlap`: two printed labels (tags, marks, space labels, dimension text,
- *   notes) land on top of each other (#718). Text boxes are estimated from
- *   the kernel's glyph widths, not measured from a font, so a near miss can
- *   read as a hit and the other way round.
+ * - `collision`: two printed labels (tags, marks, space labels, dimension
+ *   text, notes) land on top of each other (#718): their boxes cross by at
+ *   least 1 mm both ways, or one is at least half covered. `tight`: they
+ *   cross by 0.3 to 1 mm, touching rather than illegible. Text boxes are
+ *   estimated from the kernel's glyph widths, not measured from a font, so a
+ *   near miss can read as a hit and the other way round. A view where so
+ *   many labels collide that its scale can't hold them is `dense`.
  * - `label_off_host`: a space's or room's label prints outside its own
  *   outline (#746), unless a leadered tag points back to it.
  * - `value_mismatch`: a printed value disagrees with the model: an authored
@@ -18,7 +21,9 @@
  *   doesn't print. Title-block fields set but not printed are the
  *   `title-field-not-printing` lint rule's job (bim-lint), not repeated here.
  * - `unit_leak`: on a metric model, printed text still says feet, inches,
- *   square feet or linear feet (#659).
+ *   square feet or linear feet (#659), each tagged by source: `generated`
+ *   (the kernel formatted a model value), `typed` (words a person entered) or
+ *   `nominal` (a trade size such as 4" PVC, a name in metric markets too).
  *
  * Pure: it builds scenes and reads the model, and changes nothing.
  */
@@ -37,7 +42,10 @@ import type { Primitive } from "./sheet";
 import { estimateTextWidthMm } from "./table-blocks";
 import { buildSheetSceneFor, drawView, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, type SheetDrawOptions, type ViewFrame } from "./views";
 
-export type SheetProofKind = "overlap" | "label_off_host" | "value_mismatch" | "unit_leak";
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak";
+
+/** Where an imperial string on a metric sheet came from. */
+export type UnitLeakSource = "generated" | "typed" | "nominal";
 
 export interface SheetProofFinding {
   readonly kind: SheetProofKind;
@@ -46,6 +54,21 @@ export interface SheetProofFinding {
   /** Paper mm on the sheet. */
   readonly at: Vec2;
   readonly message: string;
+  /** Unit leaks: who wrote the imperial text. */
+  readonly source?: UnitLeakSource;
+  /** Collisions and tight pairs: the view both labels print in (absent: across views or sheet notes). */
+  readonly viewId?: string;
+  /** Collisions and tight pairs inside a dense view (see `SheetProofView.dense`). */
+  readonly dense?: boolean;
+}
+
+/** One viewport's labels: how many print, how many sit in a collision, and whether it is too dense for its scale. */
+export interface SheetProofView {
+  readonly viewId: string;
+  readonly labels: number;
+  readonly crowded: number;
+  /** At least DENSE_VIEW_MIN_LABELS labels and DENSE_VIEW_CROWDED_SHARE of them in a collision: the scale can't hold them. */
+  readonly dense: boolean;
 }
 
 export interface SheetProofResult {
@@ -53,11 +76,16 @@ export interface SheetProofResult {
   readonly sheetNumber: string;
   readonly findings: readonly SheetProofFinding[];
   readonly counts: Readonly<Record<SheetProofKind, number>>;
+  /** Distinct labels in at least one collision. */
+  readonly crowdedLabels: number;
+  readonly views: readonly SheetProofView[];
 }
 
 export interface SheetProofOptions extends Partial<Pick<SheetDrawOptions, "projectName" | "projectNumber" | "firmName" | "backgrounds">> {
-  /** Boxes must overlap by more than this, paper mm (default 0.3). */
+  /** Boxes must overlap by more than this to count at all, paper mm (default 0.3). */
   readonly overlapToleranceMm?: number;
+  /** Only the label checks (collision, tight): skips schedules, values, hosts and units. */
+  readonly labelsOnly?: boolean;
 }
 
 type TextPrim = Extract<Primitive, { kind: "text" }>;
@@ -80,6 +108,14 @@ interface PrintedText {
 }
 
 const DEFAULT_TOLERANCE_MM = 0.3;
+/** Boxes crossing this far both ways (paper mm) collide. */
+export const COLLISION_DEPTH_MM = 1.0;
+/** A label this much covered by another collides, however shallow the crossing. */
+export const COLLISION_COVERED_SHARE = 0.5;
+/** A view is dense when it prints at least this many labels... */
+export const DENSE_VIEW_MIN_LABELS = 40;
+/** ...and at least this share of them collide. */
+export const DENSE_VIEW_CROWDED_SHARE = 0.3;
 /** `estimateTextWidthMm` carries a 6 % safety margin for wrapping; overlap uses the plain estimate. */
 const WIDTH_MARGIN = 1.06;
 
@@ -229,6 +265,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   const viewTextKeys = new Set<string>();
   const index = documentIndex(model);
 
+  const viewIds: string[] = [];
   let vpIndex = 0;
   for (const { viewport, view: rawView } of sheetViewports(model, sheet)) {
     const vp = vpIndex++;
@@ -242,6 +279,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     for (const t of texts) viewTextKeys.add(key(t.text, t.at));
 
     if (view.viewType === "schedule") {
+      if (opts.labelsOnly) continue;
       const rows = scheduleProof(model, view, frame, texts, findings);
       texts.forEach((t, i) => allTexts.push({ ...printed(t, null, "view", view.id, vp), ...(rows[i] ? { rowIds: rows[i]! } : {}) }));
       continue;
@@ -260,6 +298,8 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
       labels.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: view.id, vp });
     }
 
+    viewIds[vp] = view.id;
+    if (opts.labelsOnly) continue;
     if (isPlan(view)) labelOffHost(model, frame, labels.filter((l) => l.vp === vp), findings);
     tagValueProof(model, view, labels.filter((l) => l.vp === vp), tags, findings);
   }
@@ -277,19 +317,33 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     labels.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: null, vp: -1 });
   }
 
-  overlaps(labels, tol, findings);
-  if (unitSystemOf(model) === "metric") {
+  const crowded = overlaps(labels, tol, findings);
+  const views: SheetProofView[] = [];
+  viewIds.forEach((viewId, vp) => {
+    if (!viewId) return;
+    const mine = labels.filter((l) => l.vp === vp && l.ownerKind !== "note");
+    const hit = mine.filter((l) => crowded.has(l)).length;
+    views.push({ viewId, labels: mine.length, crowded: hit, dense: mine.length >= DENSE_VIEW_MIN_LABELS && hit >= DENSE_VIEW_CROWDED_SHARE * mine.length });
+  });
+  const denseIds = new Set(views.filter((v) => v.dense).map((v) => v.viewId));
+  for (let i = 0; i < findings.length; i++) {
+    const f = findings[i]!;
+    if ((f.kind === "collision" || f.kind === "tight") && f.viewId && denseIds.has(f.viewId)) findings[i] = { ...f, dense: true };
+  }
+  if (!opts.labelsOnly && unitSystemOf(model) === "metric") {
+    const authored = authoredTagTexts(model);
     for (const t of allTexts) {
       const family = imperialUnitIn(t.text);
       if (!family) continue;
       const ids = t.rowIds && t.rowIds.length > 0 ? [...t.rowIds.slice(0, 3), t.viewId ?? sheetId] : [t.owner ?? t.viewId ?? sheetId];
-      findings.push({ kind: "unit_leak", ids, at: round(t.center), message: `metric model prints ${family}: ${describe(t)}` });
+      const source = leakSource(t, authored);
+      findings.push({ kind: "unit_leak", ids, at: round(t.center), message: `metric model prints ${family} (${source}): ${describe(t)}`, source });
     }
   }
 
-  const counts: Record<SheetProofKind, number> = { overlap: 0, label_off_host: 0, value_mismatch: 0, unit_leak: 0 };
+  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, unit_leak: 0 };
   for (const f of findings) counts[f.kind] += 1;
-  return { sheetId, sheetNumber: sheet.number, findings, counts };
+  return { sheetId, sheetNumber: sheet.number, findings, counts, crowdedLabels: crowded.size, views };
 }
 
 const round = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
@@ -370,8 +424,9 @@ function safeMarks(model: ModelState, view: ViewElement, frame: ViewFrame) {
   }
 }
 
-/** Text boxes that cross by more than the tolerance; a label's own lines and a note's own text never count. */
-function overlaps(labels: readonly PrintedText[], tol: number, findings: SheetProofFinding[]): void {
+/** Text boxes that cross by more than the tolerance, as collisions or tight pairs; returns the labels in a collision. A label's own lines and a note's own text never count. */
+function overlaps(labels: readonly PrintedText[], tol: number, findings: SheetProofFinding[]): Set<PrintedText> {
+  const crowded = new Set<PrintedText>();
   const sorted = [...labels].sort((a, b) => a.box.minX - b.box.minX);
   for (let i = 0; i < sorted.length; i++) {
     const a = sorted[i]!;
@@ -386,15 +441,95 @@ function overlaps(labels: readonly PrintedText[], tol: number, findings: SheetPr
       if (a.ownerKind === "note" && b.ownerKind === "note" && a.vp === b.vp && a.vp === -1) continue;
       const depth = penetration(a.poly, b.poly);
       if (depth <= tol) continue;
+      const covered = intersectionArea(a.poly, b.poly) / Math.max(1e-9, Math.min(polyArea(a.poly), polyArea(b.poly)));
+      const collides = depth >= COLLISION_DEPTH_MM || covered >= COLLISION_COVERED_SHARE;
+      if (collides) {
+        crowded.add(a);
+        crowded.add(b);
+      }
       const ids = [...new Set([a.owner ?? a.viewId ?? "sheet", b.owner ?? b.viewId ?? "sheet"])];
       findings.push({
-        kind: "overlap",
+        kind: collides ? "collision" : "tight",
         ids,
         at: round({ x: (a.center.x + b.center.x) / 2, y: (a.center.y + b.center.y) / 2 }),
-        message: `estimated boxes of ${describe(a)} and ${describe(b)} overlap by ${depth.toFixed(1)} mm`,
+        message: `estimated boxes of ${describe(a)} and ${describe(b)} ${collides ? "collide" : "touch"}: ${depth.toFixed(1)} mm deep, ${Math.round(covered * 100)} % covered`,
+        ...(a.vp === b.vp && a.viewId ? { viewId: a.viewId } : {}),
       });
     }
   }
+  return crowded;
+}
+
+function polyArea(poly: readonly Vec2[]): number {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    a += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(a) / 2;
+}
+
+/** Area shared by two convex polygons (Sutherland-Hodgman clip of one by the other). */
+function intersectionArea(subject: readonly Vec2[], clip: readonly Vec2[]): number {
+  const sign = Math.sign(clip.reduce((acc, p, i) => {
+    const q = clip[(i + 1) % clip.length]!;
+    return acc + p.x * q.y - q.x * p.y;
+  }, 0)) || 1;
+  let out: Vec2[] = [...subject];
+  for (let i = 0; i < clip.length && out.length > 0; i++) {
+    const a = clip[i]!;
+    const b = clip[(i + 1) % clip.length]!;
+    const side = (p: Vec2) => sign * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
+    const input = out;
+    out = [];
+    for (let j = 0; j < input.length; j++) {
+      const p = input[j]!;
+      const q = input[(j + 1) % input.length]!;
+      const sp = side(p);
+      const sq = side(q);
+      if (sp >= 0) out.push(p);
+      if ((sp >= 0) !== (sq >= 0)) {
+        const t = sp / (sp - sq);
+        out.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+      }
+    }
+  }
+  return out.length >= 3 ? polyArea(out) : 0;
+}
+
+/**
+ * Trade sizes that stay imperial names in metric markets: conduit and pipe
+ * sizes with their material (4" PVC, 3/4" EMT, 2" CU), nominal lumber (2x4).
+ */
+const NOMINAL = /\d(?:[\d\s/.-]*\d)?\s*["″]\s*(?:Ø\s*)?(?:PVC|EMT|RMC|IMC|ENT|FMC|LFMC|CPVC|PEX|HDPE|DIP|DI|CI|CU|COPPER|STEEL|GALV|SCH\.?\s*\d+|NPS|CONDUIT|C)\b|\b[1-9]x(?:[2-9]|1[02])\b/i;
+
+/** The imperial text is a trade size's name, not a length. */
+export function isNominalSize(text: string): boolean {
+  return NOMINAL.test(text);
+}
+
+/** Texts printed by authored `tag` elements (words a person typed), by host. */
+function authoredTagTexts(model: ModelState): Set<string> {
+  const out = new Set<string>();
+  for (const el of Object.values(model.elements)) if (el.kind === "tag") out.add(`${el.targetId}|${el.text}`);
+  return out;
+}
+
+/**
+ * Who wrote a leaked imperial string. Kernel-drawn dimension text, tags,
+ * marks, scale labels and short measurement cells are generated; space names,
+ * authored tag text and prose are typed. Untraced text counts as generated
+ * when the measurement is nearly all it says (at most 8 other letters).
+ */
+function leakSource(t: PrintedText, authored: ReadonlySet<string>): UnitLeakSource {
+  if (isNominalSize(t.text)) return "nominal";
+  if (t.ownerKind === "space_label" || t.ownerKind === "note") return "typed";
+  if (t.ownerKind === "element_tag" && authored.has(`${t.owner}|${t.text}`)) return "typed";
+  if (t.ownerKind === "dimension" || t.ownerKind === "part_mark" || t.ownerKind === "tag" || t.ownerKind === "element_tag" || t.ownerKind === "grid") return "generated";
+  if (/^\s*SCALE:/i.test(t.text)) return "generated";
+  const rest = t.text.replace(/\d[\d\s'′"″/.,+×x-]*(?:ft²|ft2|sq\.?\s*ft|SF|LF|FT|ft|feet|in\.?|inch(?:es)?)?/gi, " ").replace(/[^A-Za-z]/g, "");
+  return rest.length <= 8 ? "generated" : "typed";
 }
 
 /** A space or room label printed outside its own outline (a leadered tag may sit outside on purpose). */

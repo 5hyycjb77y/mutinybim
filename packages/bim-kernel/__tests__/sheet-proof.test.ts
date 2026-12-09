@@ -7,7 +7,7 @@
  * good-first fix: this only detects it), a tag that agrees with its host, and
  * a metric model whose dimension still prints feet and inches (#659).
  */
-import { DEFAULT_SETTINGS, commandSchema, estimatedTextBox, executeCommand, exampleFloorDrain, imperialUnitIn, sheetProof, type ModelState } from "../src";
+import { DEFAULT_SETTINGS, commandSchema, estimatedTextBox, executeCommand, exampleFloorDrain, imperialUnitIn, isNominalSize, sheetProof, type ModelState } from "../src";
 
 const FT = 304.8;
 
@@ -45,21 +45,30 @@ describe("sheetProof", () => {
     expect(imperialUnitIn("126 ft²")).toBe("sq ft");
     expect(imperialUnitIn("3200 mm")).toBeNull();
     expect(imperialUnitIn("REQ ESP 0.26 in. w.g.")).toBeNull();
+    expect(isNominalSize(`4" PVC`)).toBe(true);
+    expect(isNominalSize(`3/4" EMT`)).toBe(true);
+    expect(isNominalSize(`16"x12"`)).toBe(false);
   });
 
-  it("flags two tags printed on top of each other, naming both tags and the paper spot", () => {
+  it("flags two tags printed on top of each other as a collision, naming both tags and the paper spot", () => {
     let m = withDrains(sheetWithPlan());
     // Both heads 100 mm apart in the model: 2 mm on paper at 1:48, so the estimated boxes cross.
     m = run(m, { type: "add_drawing_item", itemId: "tag-1", ownerId: "v-plan", shape: "tag", points: [{ x: 10 * FT, y: 14 * FT }], tag: { elementId: "fd-1", template: "mark", leader: false } });
     m = run(m, { type: "add_drawing_item", itemId: "tag-2", ownerId: "v-plan", shape: "tag", points: [{ x: 10 * FT + 100, y: 14 * FT }], tag: { elementId: "fd-2", template: "mark", leader: false } });
-    const hits = kinds(m, "overlap").filter((f) => f.ids.includes("tag-1") && f.ids.includes("tag-2"));
+    const hits = kinds(m, "collision").filter((f) => f.ids.includes("tag-1") && f.ids.includes("tag-2"));
     expect(hits).toHaveLength(1);
+    expect(hits[0]!.viewId).toBe("v-plan");
+    expect(sheetProof(m, "s-1").crowdedLabels).toBe(2);
     expect(hits[0]!.message).toMatch(/estimated boxes of "FD-1" \(tag tag-1\) and "FD-2" \(tag tag-2\)|estimated boxes of "FD-2" \(tag tag-2\) and "FD-1" \(tag tag-1\)/);
     expect(hits[0]!.at.x).toBeGreaterThan(0);
     expect(hits[0]!.at.y).toBeGreaterThan(0);
+    // 7.25 mm apart on paper the boxes only touch (0.5 mm): tight, not a collision.
+    m = run(m, { type: "update_drawing_item", itemId: "tag-2", points: [{ x: 10 * FT + 7.25 * 48, y: 14 * FT }] });
+    expect(kinds(m, "collision").filter((f) => f.ids.includes("tag-2"))).toEqual([]);
+    expect(kinds(m, "tight").filter((f) => f.ids.includes("tag-1") && f.ids.includes("tag-2"))).toHaveLength(1);
     // Pulled 3 ft apart (18 mm on paper) they print clear.
     m = run(m, { type: "update_drawing_item", itemId: "tag-2", points: [{ x: 13 * FT + 100, y: 14 * FT }] });
-    expect(kinds(m, "overlap").filter((f) => f.ids.includes("tag-1") && f.ids.includes("tag-2"))).toEqual([]);
+    expect(sheetProof(m, "s-1").findings.filter((f) => f.ids.includes("tag-2"))).toEqual([]);
   });
 
   it("flags an L-shaped space whose default label prints outside it (#746), not the rectangle beside it", () => {
@@ -72,7 +81,7 @@ describe("sheetProof", () => {
     expect(off.map((f) => f.ids)).toEqual([["sp-hall"]]);
     expect(off[0]!.message).toMatch(/space Hall \("HALL", "100"\) prints outside its outline/);
     // The two labels share the same spot: the overlap check sees it too.
-    expect(kinds(m, "overlap").some((f) => f.ids.includes("sp-hall") && f.ids.includes("sp-closet"))).toBe(true);
+    expect(kinds(m, "collision").some((f) => f.ids.includes("sp-hall") && f.ids.includes("sp-closet"))).toBe(true);
   });
 
   it("passes a tag whose text is its host's mark, and flags one that prints '?' for a host with no mark", () => {
@@ -93,6 +102,7 @@ describe("sheetProof", () => {
     const metric = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
     const leaks = kinds(metric, "unit_leak").filter((f) => f.ids.includes("dim-1"));
     expect(leaks).toHaveLength(1);
-    expect(leaks[0]!.message).toMatch(/metric model prints ft-in: "20'-0"" \(dimension dim-1\)/);
+    expect(leaks[0]!.source).toBe("generated");
+    expect(leaks[0]!.message).toMatch(/metric model prints ft-in \(generated\): "20'-0"" \(dimension dim-1\)/);
   });
 });
