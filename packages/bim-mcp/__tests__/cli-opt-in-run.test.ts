@@ -14,7 +14,7 @@
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { OPT_IN_ADDONS_ENV } from "@permitzip/bim-kernel/packs";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { parseArgs, startCli, type CliOptions, type Started } from "../src/cli";
@@ -144,6 +144,18 @@ describe("an opt-in add-on through bim_run_script", () => {
     expect(body).toMatchObject({ code: "script_error" });
     expect(body.message).toContain('No add-on read "optintest.answer" here: this model pins optintest 0.2.0, which this server doesn\'t have, so the model runs without it.');
     expect(body.message).not.toContain("on this model");
+  }, 120_000);
+
+  // A settings pin stays when the model switches the add-on off: there the server has it, and the words say it's switched off.
+  it("a model that pins the add-on but switched it off is told it's switched off, not missing", async () => {
+    const pinned = level("switched-off", [PIN]);
+    const off = withUpgradePolicy(() => true, () => executeCommand(pinned, { type: "set_model_addon", packId: PIN.id, version: PIN.version, on: false }));
+    if (!off.ok) throw new Error(off.error.message);
+    await models.seed({ ...off.model, revision: 0 as ModelState["revision"] });
+    const body = await run("switched-off");
+    expect(body).toMatchObject({ code: "script_error" });
+    expect(body.message).toContain('No add-on read "optintest.answer" here: optintest 0.1.0 is on this server but switched off for this model');
+    expect(body.message).not.toContain("doesn't have");
   }, 120_000);
 
   it("a model pinning an add-on the server has nowhere is told the same", async () => {

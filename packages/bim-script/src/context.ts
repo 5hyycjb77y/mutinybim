@@ -310,17 +310,23 @@ function missingTradesWords(slice: ModelSlice): string {
 }
 
 /**
- * Why a read named for an add-on the model pins isn't here: the server
- * running the script doesn't have that version, so the model runs without it
- * (the binder leaves a pin its host lacks out). Null when the model pins no
- * add-on by the read's prefix, or has that version loaded: "on this model" is
- * then the true answer.
+ * Why a read named for an add-on the model pins isn't here. A settings pin
+ * stays when the add-on is switched off for the model, so absence from the
+ * run isn't proof the server lacks it: when the script machine carries that
+ * exact version (`carried`, the host's opt-in list), the model has it switched
+ * off. Otherwise the server doesn't have that version, so the model runs
+ * without it (the binder leaves a pin its host lacks out). Null when the model
+ * pins no add-on by the read's prefix, or has that version loaded: "on this
+ * model" is then the true answer.
  */
-function pinnedReadMissingWords(readId: string, slice: ModelSlice, loaded: PackSet): string | null {
+function pinnedReadMissingWords(readId: string, slice: ModelSlice, loaded: PackSet, carried: readonly ScriptAddOn[] | undefined): string | null {
   const dot = readId.indexOf(".");
   if (dot <= 0) return null;
   const pin = slice.settings.packs?.find((p) => p.id === readId.slice(0, dot));
   if (!pin || loaded.packs.some((p) => p.manifest.id === pin.id && p.manifest.version === pin.version)) return null;
+  if (carried?.some((a) => a.id === pin.id && a.version === pin.version)) {
+    return `No add-on read "${readId}" here: ${pin.id} ${pin.version} is on this server but switched off for this model, so the run doesn't load it. A script can't switch add-ons on: switch it back on for the model outside the script, then run it again. ctx.reads() lists this run's reads`;
+  }
   return `No add-on read "${readId}" here: this model pins ${pin.id} ${pin.version}, which this server doesn't have, so the model runs without it. Add it to the server first (opt-in add-ons go in MUTINYBIM_OPT_IN_ADDONS). ctx.reads() lists this run's reads`;
 }
 
@@ -339,7 +345,7 @@ function addOnSwitchWords(slice: ModelSlice, carried: readonly ScriptAddOn[] | u
   const names = (list: readonly ScriptAddOn[] | undefined) => list?.some((a) => a.id === step.packId && a.version === step.version) === true;
   if (names(slice.addOns)) return `${step.packId} ${step.version} is already one of this model's add-ons, and a script can't switch add-ons on, so leave this step out`;
   if (!names(carried)) return null;
-  return `a script can't switch an add-on on, and ${step.packId} ${step.version} isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. Switch it on for the model outside the script (Settings › MutinyBIM library › Add-ons), then run the script again`;
+  return `a script can't switch an add-on on, and ${step.packId} ${step.version} isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. ${step.packId} is an opt-in add-on on this server, which the Add-ons switches don't list: pin that version in the model's settings (settings.packs), then run the script again`;
 }
 
 /**
@@ -787,7 +793,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     read<T>(id: string, readInput?: unknown): T {
       const def = withPackSet(input.packs, () => activePackSet().items(PACK_READ_POINT).find((r) => r.id === id));
       if (!def) {
-        const words = withPackSet(input.packs, () => pinnedReadMissingWords(id, input.slice, activePackSet())) ?? `No add-on read "${id}" on this model. ctx.reads() lists them`;
+        const words = withPackSet(input.packs, () => pinnedReadMissingWords(id, input.slice, activePackSet(), input.carriedAddOns)) ?? `No add-on read "${id}" on this model. ctx.reads() lists them`;
         throw new ScriptRunError(`${words}${missingTradesWords(input.slice)}.`);
       }
       const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}));
