@@ -19,6 +19,14 @@ export interface Vec3 {
 /** A swept profile's section: a rectangle (width, height) or a circle (diameter), mm. */
 export type Section = { readonly width: number; readonly height: number } | { readonly diameter: number };
 
+/** A symmetric wide-flange I-section profile (`IfcIShapeProfileDef`), mm. */
+export interface IShapeSection {
+  readonly overallWidth: number;
+  readonly overallDepth: number;
+  readonly webThickness: number;
+  readonly flangeThickness: number;
+}
+
 /**
  * One upright block of a body, as the kernel's solids state it: a plan outline from `z0` to `z1`.
  * A tilted end is a sloped plane through that height (a pitched roof); absent: level.
@@ -209,6 +217,21 @@ export class GeometryWriter {
     return this.g.add("IFCRECTANGLEPROFILEDEF", [en("AREA"), $, pos, real(w), real(h)]);
   }
 
+  /** An IFC4 `IfcIShapeProfileDef` centred at the origin; null if any WHERE rule fails. */
+  private iShape(section: IShapeSection): StepRef | null {
+    const { overallWidth: w, overallDepth: d, webThickness: tw, flangeThickness: tf } = section;
+    if (!(w > EPS && d > EPS && tw > EPS && tf > EPS && tw < w - EPS && 2 * tf < d - EPS)) return null;
+    const pos = this.g.add("IFCAXIS2PLACEMENT2D", [this.point2({ x: 0, y: 0 }), $]);
+    return this.g.add("IFCISHAPEPROFILEDEF", [en("AREA"), $, pos, real(w), real(d), real(tw), real(tf), $, $, $]);
+  }
+
+  /** A wide-flange I-section extruded straight up along local +z from `z` by `depth`. */
+  extrudeIShape(section: IShapeSection, depth: number, z = 0): StepRef | null {
+    if (!(depth > EPS)) return null;
+    const profile = this.iShape(section);
+    return profile ? this.shape(this.extrude(profile, this.axis({ x: 0, y: 0, z }), depth)) : null;
+  }
+
   /** An axis-aligned box in the element's own frame, from its lowest corner up. Null when any side is not positive. */
   box(min: Vec3, max: Vec3): StepRef | null {
     const sx = max.x - min.x;
@@ -337,6 +360,16 @@ export class GeometryWriter {
     return this.shape(this.extrude(this.rectangle(length, thickness, { x: length / 2, y: 0 }), this.axis({ x: 0, y: 0, z: 0 }), height));
   }
 
+  private sweepFrame(start: Vec3, end: Vec3, across?: Vec3): { readonly d: Vec3; readonly ref: Vec3; readonly length: number } | null {
+    const d = unit({ x: end.x - start.x, y: end.y - start.y, z: end.z - start.z });
+    const length = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
+    if (!d || !(length > EPS)) return null;
+    const steep = Math.abs(d.z) > 0.9;
+    const up = steep ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
+    const ref = (steep && across ? squareTo(across, d) : null) ?? unit({ x: up.y * d.z - up.z * d.y, y: up.z * d.x - up.x * d.z, z: up.x * d.y - up.y * d.x });
+    return ref ? { d, ref, length } : null;
+  }
+
   /**
    * One profile swept from `start` to `end`, as a solid. Null when it has no length or its section has no size.
    * The profile's own x (a rectangle's width) is level and to the left of travel seen from above. A sweep too steep
@@ -344,13 +377,8 @@ export class GeometryWriter {
    * with none given it takes a fixed direction, which suits a circle and nothing that has a width of its own.
    */
   private sweptSolid(start: Vec3, end: Vec3, section: Section, across?: Vec3, wall?: number): StepRef | null {
-    const d = unit({ x: end.x - start.x, y: end.y - start.y, z: end.z - start.z });
-    const length = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
-    if (!d || !(length > EPS)) return null;
-    const steep = Math.abs(d.z) > 0.9;
-    const up = steep ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
-    const ref = (steep && across ? squareTo(across, d) : null) ?? unit({ x: up.y * d.z - up.z * d.y, y: up.z * d.x - up.x * d.z, z: up.x * d.y - up.y * d.x });
-    if (!ref) return null;
+    const frame = this.sweepFrame(start, end, across);
+    if (!frame) return null;
     let profile: StepRef;
     if ("diameter" in section) {
       if (!(section.diameter > EPS)) return null;
@@ -367,7 +395,15 @@ export class GeometryWriter {
         profile = this.g.add("IFCRECTANGLEHOLLOWPROFILEDEF", [en("AREA"), $, pos, real(section.width), real(section.height), real(wall), $, $]);
       }
     }
-    return this.extrude(profile, this.axis(start, d, ref), length);
+    return this.extrude(profile, this.axis(start, frame.d, frame.ref), frame.length);
+  }
+
+  /** A wide-flange I-section swept from `start` to `end`, flanges horizontal (local x) and depth vertical (local y). */
+  sweepIShape(start: Vec3, end: Vec3, section: IShapeSection, across?: Vec3): StepRef | null {
+    const frame = this.sweepFrame(start, end, across);
+    if (!frame) return null;
+    const profile = this.iShape(section);
+    return profile ? this.shape(this.extrude(profile, this.axis(start, frame.d, frame.ref), frame.length)) : null;
   }
 
   /**

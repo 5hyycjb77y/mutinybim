@@ -85,7 +85,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { elementTypeOf, elementTypeValue } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
-import { GeometryWriter, type Section, type Vec3 } from "./geometry";
+import { GeometryWriter, type Block, type IShapeSection, type Section, type Vec3 } from "./geometry";
 import { sortGridAxes } from "./grid-axes";
 import { derivedIfcGuid, isIfcGuid, isUuid, projectNamespace, relationshipIfcGuid, uuidToIfcGuid } from "./guid";
 import { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
@@ -603,6 +603,83 @@ interface Product {
   readonly placement: StepRef | null;
   /** The class it was counted under as missing from the registry, when it was. */
   readonly missingClass: string | null;
+}
+
+const SECTION_EPS = 1e-2;
+
+function collectPrismBlocks(parts: ReturnType<typeof classSolidsOf>): readonly Block[] {
+  if (!parts || parts.length === 0) return [];
+  const out: Block[] = [];
+  for (const part of parts) {
+    if (part.shape.form === "prisms") out.push(...part.shape.blocks);
+    else if (part.shape.form === "prism") out.push(part.shape);
+  }
+  return out;
+}
+
+/** Recognise a symmetric 3-block wide-flange I-section along a beam's normal `(nx, ny)` from `start`. */
+function beamIShapeFromBlocks(blocks: readonly Block[], start: { readonly x: number; readonly y: number }, nx: number, ny: number): IShapeSection | null {
+  if (blocks.length !== 3) return null;
+  const spans = blocks.map((b) => {
+    let wMin = Infinity;
+    let wMax = -Infinity;
+    for (const q of b.outline) {
+      const proj = (q.x - start.x) * nx + (q.y - start.y) * ny;
+      wMin = Math.min(wMin, proj);
+      wMax = Math.max(wMax, proj);
+    }
+    return { w: wMax - wMin, wMid: (wMin + wMax) / 2, z0: b.z0, z1: b.z1, h: b.z1 - b.z0, zMid: (b.z0 + b.z1) / 2 };
+  });
+  spans.sort((a, b) => a.zMid - b.zMid);
+  const [bot, web, top] = spans as [typeof spans[0], typeof spans[0], typeof spans[0]];
+  if (!(bot.h > SECTION_EPS && top.h > SECTION_EPS && web.h > SECTION_EPS)) return null;
+  if (Math.abs(bot.h - top.h) > SECTION_EPS || Math.abs(bot.w - top.w) > SECTION_EPS) return null;
+  if (Math.abs(bot.wMid) > SECTION_EPS || Math.abs(web.wMid) > SECTION_EPS || Math.abs(top.wMid) > SECTION_EPS) return null;
+  if (Math.abs(web.z0 - bot.z1) > SECTION_EPS || Math.abs(top.z0 - web.z1) > SECTION_EPS) return null;
+  const overallWidth = (bot.w + top.w) / 2;
+  const overallDepth = top.z1 - bot.z0;
+  const webThickness = web.w;
+  const flangeThickness = (bot.h + top.h) / 2;
+  if (!(webThickness > SECTION_EPS && webThickness < overallWidth - SECTION_EPS && 2 * flangeThickness < overallDepth - SECTION_EPS)) return null;
+  return { overallWidth, overallDepth, webThickness, flangeThickness };
+}
+
+/** Recognise a symmetric 3-block wide-flange H/I-section in a column's local frame (centred at `center`, turned `rotationDeg`). */
+function columnIShapeFromBlocks(blocks: readonly Block[], center: { readonly x: number; readonly y: number }, rotationDeg: number): IShapeSection | null {
+  if (blocks.length !== 3) return null;
+  const rad = (-rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const spans = blocks.map((b) => {
+    let xMin = Infinity;
+    let xMax = -Infinity;
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    for (const q of b.outline) {
+      const dx = q.x - center.x;
+      const dy = q.y - center.y;
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      xMin = Math.min(xMin, lx);
+      xMax = Math.max(xMax, lx);
+      yMin = Math.min(yMin, ly);
+      yMax = Math.max(yMax, ly);
+    }
+    return { w: xMax - xMin, xMid: (xMin + xMax) / 2, yMin, yMax, d: yMax - yMin, yMid: (yMin + yMax) / 2 };
+  });
+  spans.sort((a, b) => a.yMid - b.yMid);
+  const [bot, web, top] = spans as [typeof spans[0], typeof spans[0], typeof spans[0]];
+  if (!(bot.d > SECTION_EPS && top.d > SECTION_EPS && web.d > SECTION_EPS)) return null;
+  if (Math.abs(bot.d - top.d) > SECTION_EPS || Math.abs(bot.w - top.w) > SECTION_EPS) return null;
+  if (Math.abs(bot.xMid) > SECTION_EPS || Math.abs(web.xMid) > SECTION_EPS || Math.abs(top.xMid) > SECTION_EPS) return null;
+  if (Math.abs(web.yMin - bot.yMax) > SECTION_EPS || Math.abs(top.yMin - web.yMax) > SECTION_EPS) return null;
+  if (Math.abs((bot.yMin + top.yMax) / 2) > SECTION_EPS) return null;
+  const overallWidth = (bot.w + top.w) / 2;
+  const overallDepth = top.yMax - bot.yMin;
+  const webThickness = web.w;
+  const flangeThickness = (bot.d + top.d) / 2;
+  if (!(webThickness > SECTION_EPS && webThickness < overallWidth - SECTION_EPS && 2 * flangeThickness < overallDepth - SECTION_EPS)) return null;
+  return { overallWidth, overallDepth, webThickness, flangeThickness };
 }
 
 /** #61: the display-only height of a room or space with no stated ceiling height and no level above (9 ft). */
@@ -1345,7 +1422,13 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       if (topStorey) bag.set("MutinyBIM_Placement", { kind: "text", name: "TopStorey", value: topStorey.guid });
       const rotation = el.placement?.kind === "point" && el.placement.rotationDeg ? el.placement.rotationDeg : 0;
       const placement = geo.placement(frame, geo.turned({ x: el.position.x, y: el.position.y, z: span.baseZMm - floorMm }, rotation));
-      const body = el.size.x > 0 && el.size.y > 0 && span.heightMm > 0 ? geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: 0 }, { x: el.size.x / 2, y: el.size.y / 2, z: span.heightMm }) : null;
+      const colBlocks = collectPrismBlocks(classSolidsOf(el, { elements: els, floorMm }, activeClassRegistry()));
+      const colIShape = span.heightMm > 0 ? columnIShapeFromBlocks(colBlocks, el.position, rotation) : null;
+      const body = colIShape
+        ? geo.extrudeIShape(colIShape, span.heightMm)
+        : el.size.x > 0 && el.size.y > 0 && span.heightMm > 0
+          ? geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: 0 }, { x: el.size.x / 2, y: el.size.y / 2, z: span.heightMm })
+          : null;
       const mark = stringField(el, "mark") ?? (typeof el.values?.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       const name = mark ?? (typeof el.values?.["struct.section"] === "string" ? el.values["struct.section"] : null) ?? el.material;
       product = writeElement(el, cls, name, mark, placement, body);
@@ -1356,17 +1439,22 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const p = el.placement?.kind === "line" ? el.placement : null;
       let depth = 400;
       let width = 180;
+      let beamIShape: IShapeSection | null = null;
       const classParts = classSolidsOf(el, { elements: els, floorMm: 0 }, activeClassRegistry());
-      if (classParts && classParts.length > 0 && len > 1e-3) {
+      const beamBlocks = collectPrismBlocks(classParts);
+      if (beamBlocks.length > 0 && len > 1e-3) {
         const nx = -dy / len;
         const ny = dx / len;
-        let minZ = Infinity;
-        let maxZ = -Infinity;
-        let minW = Infinity;
-        let maxW = -Infinity;
-        for (const part of classParts) {
-          const blocks = part.shape.form === "prisms" ? part.shape.blocks : part.shape.form === "prism" ? [part.shape] : [];
-          for (const b of blocks) {
+        beamIShape = beamIShapeFromBlocks(beamBlocks, el.start, nx, ny);
+        if (beamIShape) {
+          width = beamIShape.overallWidth;
+          depth = beamIShape.overallDepth;
+        } else {
+          let minZ = Infinity;
+          let maxZ = -Infinity;
+          let minW = Infinity;
+          let maxW = -Infinity;
+          for (const b of beamBlocks) {
             minZ = Math.min(minZ, b.z0);
             maxZ = Math.max(maxZ, b.z1);
             for (const q of b.outline) {
@@ -1375,9 +1463,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
               maxW = Math.max(maxW, proj);
             }
           }
+          if (Number.isFinite(minZ) && Number.isFinite(maxZ) && maxZ - minZ > 1) depth = maxZ - minZ;
+          if (Number.isFinite(minW) && Number.isFinite(maxW) && maxW - minW > 1) width = maxW - minW;
         }
-        if (Number.isFinite(minZ) && Number.isFinite(maxZ) && maxZ - minZ > 1) depth = maxZ - minZ;
-        if (Number.isFinite(minW) && Number.isFinite(maxW) && maxW - minW > 1) width = maxW - minW;
       }
       const startOff = p?.startOffsetMm ?? 0;
       const endOff = p?.endOffsetMm ?? 0;
@@ -1390,13 +1478,21 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const body =
         len > 0
           ? isSloped
-            ? geo.sweep(
-                { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },
-                { x: el.end.x, y: el.end.y, z: endOff + zShift - depth / 2 },
-                { width, height: depth },
-              )
+            ? beamIShape
+              ? geo.sweepIShape(
+                  { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },
+                  { x: el.end.x, y: el.end.y, z: endOff + zShift - depth / 2 },
+                  beamIShape,
+                )
+              : geo.sweep(
+                  { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },
+                  { x: el.end.x, y: el.end.y, z: endOff + zShift - depth / 2 },
+                  { width, height: depth },
+                )
             : // Its section swept along its axis (local x), as a beam is: an importer reads the sweep as the beam's line.
-              geo.sweep({ x: 0, y: 0, z: depth / 2 }, { x: len, y: 0, z: depth / 2 }, { width, height: depth })
+              beamIShape
+              ? geo.sweepIShape({ x: 0, y: 0, z: depth / 2 }, { x: len, y: 0, z: depth / 2 }, beamIShape)
+              : geo.sweep({ x: 0, y: 0, z: depth / 2 }, { x: len, y: 0, z: depth / 2 }, { width, height: depth })
           : null;
       const mark = stringField(el, "mark") ?? (typeof el.values?.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       const field = elementTypeValue(els, el, "struct.section");

@@ -61,9 +61,9 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
       const solid = extrusionOf(file, product);
       // Pushed as far as the beam is long.
       expect(num(solid, 3)).toBeCloseTo(Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y), 3);
-      // Its section: a rectangle narrower than it is deep (a W16x26 is 7 in wide and 16 in deep), not the plan outline.
+      // Its section: a wide-flange I-section narrower than it is deep (a W16x26 is 7 in wide and 16 in deep), not the plan outline.
       const profile = file.entities.get(ref(solid, 0)) as ReadEntity;
-      expect(profile.type).toBe("IFCRECTANGLEPROFILEDEF");
+      expect(profile.type).toBe("IFCISHAPEPROFILEDEF");
       expect(num(profile, 3)).toBeLessThan(num(profile, 4) ?? 0);
     }
   });
