@@ -3735,6 +3735,34 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   return hits;
 }
 
+/** Row pitch of the built-in title block's extra fields, mm: the roomy pitch, and the tightest that still keeps a value clear of the next row's rule. */
+const TITLE_FIELD_PITCH_MM = 15;
+const TITLE_FIELD_MIN_PITCH_MM = 11;
+
+/**
+ * Where the built-in title block puts its extra fields (#716): at the roomy pitch when they fit above the revision
+ * table, closer together (down to 11 mm) when that makes them fit, and otherwise as many as fit, with the last row
+ * kept for a "+n fields not shown" mark. `firstY`/`lastY` bound the rows' baselines.
+ */
+export function titleFieldLayout(keys: readonly string[], firstY: number, lastY: number): { readonly placed: readonly { readonly key: string; readonly y: number }[]; readonly omitted: readonly string[]; readonly markY: number | null } {
+  if (keys.length === 0) return { placed: [], omitted: [], markY: null };
+  const span = lastY - firstY;
+  if (span < 0) return { placed: [], omitted: [...keys], markY: null };
+  const rows = (pitch: number) => Math.floor(span / pitch) + 1;
+  if (rows(TITLE_FIELD_PITCH_MM) >= keys.length) return { placed: keys.map((key, i) => ({ key, y: firstY + i * TITLE_FIELD_PITCH_MM })), omitted: [], markY: null };
+  if (rows(TITLE_FIELD_MIN_PITCH_MM) >= keys.length) {
+    const pitch = keys.length > 1 ? Math.min(TITLE_FIELD_PITCH_MM, span / (keys.length - 1)) : TITLE_FIELD_PITCH_MM;
+    return { placed: keys.map((key, i) => ({ key, y: firstY + i * pitch })), omitted: [], markY: null };
+  }
+  // Not all fit even close together: fill all but the last row, which carries the mark.
+  const fit = Math.max(0, rows(TITLE_FIELD_MIN_PITCH_MM) - 1);
+  return {
+    placed: keys.slice(0, fit).map((key, i) => ({ key, y: firstY + i * TITLE_FIELD_MIN_PITCH_MM })),
+    omitted: keys.slice(fit),
+    markY: firstY + fit * TITLE_FIELD_MIN_PITCH_MM - 3,
+  };
+}
+
 function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: SheetDrawOptions): void {
   const small = paper.x < 600;
   const w = small ? 70 : 100;
@@ -3758,12 +3786,13 @@ function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: 
   const extra = Object.keys(fields).filter((k) => !FIXED_FIELDS.has(k));
   const keys = [...FIELD_ORDER.filter((k) => fields[k]), ...extra.filter((k) => !(FIELD_ORDER as readonly string[]).includes(k)).sort()];
   const revisionsTop = drawRevisionTable(prims, sheet.props?.revisions ?? [], x, w, bottom - 70, small);
-  let y = top + 80;
-  for (const key of keys) {
-    const value = fields[key];
-    if (!value || y > revisionsTop - 8) continue;
-    field(y, FIELD_LABEL[key] ?? key.replace(/_/g, " ").toUpperCase(), value, 2.5);
-    y += 15;
+  const layout = titleFieldLayout(keys.filter((k) => fields[k]), top + 80, revisionsTop - 8);
+  for (const { key, y } of layout.placed) field(y, FIELD_LABEL[key] ?? key.replace(/_/g, " ").toUpperCase(), fields[key] ?? "", 2.5);
+  // #716: a field that doesn't fit is never dropped silently. The block says how many are left out, and the
+  // `title-field-not-printing` lint names them.
+  if (layout.omitted.length > 0 && layout.markY !== null) {
+    const n = layout.omitted.length;
+    prims.push({ kind: "text", at: { x: x + 3, y: layout.markY }, text: `+${n} FIELD${n === 1 ? "" : "S"} NOT SHOWN`, size: 1.8, anchor: "start", bold: true });
   }
   // The sheet's own issue revision (the last row of its revision table), not the model's save counter: a sheet is "Rev 3" because it was issued three times.
   const issued = sheet.props?.revisions?.at(-1);
