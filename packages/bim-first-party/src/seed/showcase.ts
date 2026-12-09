@@ -27,7 +27,7 @@ import {
   type Vec2,
   type ViewElement,
 } from "@permitzip/bim-kernel";
-import { PACK_READ_POINT, PackSet, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
+import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
@@ -488,7 +488,7 @@ function addShowcasePacks(model: ModelState, packs: readonly Pack[]): ModelState
         if (!packs.some((p) => p.manifest.id === packId)) continue;
         const hook = rows.find((r) => r.id === `${packId}.showcase_commands`);
         if (!hook) continue;
-        const answer = hook.run(current, { levelId: "L1" });
+        const answer = hook.run(current, { levelId: "L1" }, WHOLE_MODEL_READ_SCOPE);
         if (isPackRefusal(answer)) throw new Error(`${hook.id}: ${answer.refused}`);
         if (!answer || typeof answer !== "object" || !("commands" in answer) || !Array.isArray(answer.commands)) {
           throw new Error(`${hook.id}: return { commands } with an array of edits for the Showcase.`);
