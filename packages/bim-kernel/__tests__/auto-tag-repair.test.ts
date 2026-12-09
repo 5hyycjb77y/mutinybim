@@ -67,6 +67,44 @@ describe("auto-tag repair pass", () => {
     expect(runOnce()).toEqual(runOnce());
   });
 
+  it("never puts a second size tag on a straight run another piece's tag already covers", () => {
+    // The first pass: the mark takes the near piece's only spot, so it goes untagged and the far
+    // piece (same size, end to end) is tagged. Freeing that spot must not tag the near piece too.
+    const key = (x0: number) => ({ label: '10"x8"', seg: { a: { x: x0, y: 0 }, b: { x: x0 + 10, y: 0 } } });
+    const mark: RunSlot = { order: 0, boxes: [box(0, 10), box(0, 30)], clear: [true, true] };
+    const near: RunSlot = { order: 1, boxes: [box(2, 10)], clear: [true], sizeKey: key(0) };
+    const far: RunSlot = { order: 2, boxes: [box(40, 10)], clear: [true], sizeKey: key(10) };
+    const { at, ours } = greedy([mark, near, far]);
+    expect([...at]).toEqual([[0, 0], [2, 0]]);
+    expect(repairRun([mark, near, far], at, ours)).toBe(0);
+    expect([...at]).toEqual([[0, 0], [2, 0]]);
+    // A piece of another size, or off the line, is its own stretch: it is tagged.
+    const other: RunSlot = { ...near, sizeKey: { ...key(0), label: '12"x8"' } };
+    const second = greedy([mark, other, far]);
+    expect(repairRun([mark, other, far], second.at, second.ours)).toBe(1);
+  });
+
+  it("moves a chain of two: the one in the way moves onto a spot whose tag moves on", () => {
+    // fixture's only spot is under window; window's other spot is under riser; riser has a free one.
+    const window: RunSlot = { order: 0, boxes: [box(0), box(20)], clear: [true, true] };
+    const riser: RunSlot = { order: 1, boxes: [box(20), box(40)], clear: [true, true] };
+    const fixture: RunSlot = { order: 2, boxes: [box(2)], clear: [true] };
+    const { at, ours } = greedy([window, riser, fixture]);
+    expect(repairRun([window, riser, fixture], at, ours)).toBe(1);
+    expect([...at].sort()).toEqual([[0, 1], [1, 1], [2, 0]]);
+  });
+
+  it("takes the spots a last-resort pass offers, in its order, and lets the one pushed aside use them too", () => {
+    // Nothing is fully clear for the late tag; spot 1 crosses a grid line and is offered first.
+    const window: RunSlot = { order: 0, boxes: [box(0), box(20)], clear: [true, false] };
+    const late: RunSlot = { order: 1, boxes: [box(60), box(2)], clear: [false, false] };
+    const { at, ours } = greedy([window, late]);
+    expect(repairRun([window, late], at, ours)).toBe(0);
+    const placed = repairRun([window, late], at, ours, () => true, { spotsOf: () => [1], moveTo: () => [true, true] });
+    expect(placed).toBe(1);
+    expect([...at].sort()).toEqual([[0, 1], [1, 1]]);
+  });
+
   it("stops when the run's limit is reached", () => {
     const window: RunSlot = { order: 0, boxes: [box(0), box(20)], clear: [true, true] };
     const fixture: RunSlot = { order: 1, boxes: [box(5)], clear: [true] };

@@ -365,7 +365,7 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
   const size = opts.textSizeMm ?? 2.4;
   const minRun = opts.minRunPaperMm ?? 12;
   // One entry per tag this run tries to place: its spots in preference order and the box each would print.
-  type Slot = { order: number; c: Candidate; itemId: string; lines: string[]; spec: TagSpec; given: TagSpec | null; isArea: boolean; spots: Vec2[]; boxes: AnnotationBox[]; clear: boolean[]; crosses?: string[] };
+  type Slot = { order: number; c: Candidate; itemId: string; lines: string[]; spec: TagSpec; given: TagSpec | null; isArea: boolean; spots: Vec2[]; boxes: AnnotationBox[]; clear: boolean[]; sizeKey: { label: string; seg: { a: Vec2; b: Vec2 } } | null };
   const slots: Slot[] = [];
   // Tags placed in this run, and only those: the repair pass may move them, never a tag already in the view.
   const ours = new RunTags();
@@ -427,7 +427,8 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
     const spots = areaCandidates ?? (c.seg ? runCandidates(c.seg.a, c.seg.b, c.seg.half, w, h) : foot ? footprintCandidates(foot, w, h) : pointCandidates(c.anchor, w, h));
     const itemId = `${opts.idPrefix}-${c.el.id}`.slice(0, 200);
     const boxes = spots.map((p) => tagHeadBox(itemId, lines, p, textMm, rotation, shape));
-    const slot: Slot = { order, c, itemId, lines, spec, given, isArea, spots, boxes, clear: boxes.map((b) => !obstacles.hits(b, c.seg ?? undefined)) };
+    const sizeKey = c.seg && isSizeTemplate(spec.template) && !given ? { label: lines.join(" "), seg: c.seg } : null;
+    const slot: Slot = { order, c, itemId, lines, spec, given, isArea, spots, boxes, clear: boxes.map((b) => !obstacles.hits(b, c.seg ?? undefined)), sizeKey };
     slots.push(slot);
     // First pass, as always: the first spot clear of the view and of the tags placed so far.
     const index = boxes.findIndex((b, i) => slot.clear[i] && ours.hits(b).length === 0);
@@ -436,38 +437,51 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
     if (c.seg && isSizeTemplate(spec.template)) sizeTagged.push({ label: lines.join(" "), seg: c.seg });
   }
 
-  // Repair pass: tags left without a spot may push one or two of this run's tags aside (#718).
+  // A size tag placed late (repair or last resort) obeys the first pass's rule: `repairRun` skips one a placed piece covers.
   const bySlot = new Map(slots.map((s) => [s.order, s]));
-  placedCount += repairRun(slots, at, ours, () => opts.limit === undefined || placedCount < opts.limit);
-
-  // Last resort: a tag still without a spot may sit across grid lines or section
-  // cuts (never a wall, run, footprint or other annotation): the spot crossing
-  // the fewest, first in order on a tie. The plan names what it crosses.
-  for (const u of slots) {
-    if (at.has(u.order)) continue;
-    if (opts.limit !== undefined && placedCount >= opts.limit) break;
-    let best: { index: number; crosses: string[] } | null = null;
-    for (const [i, box] of u.boxes.entries()) {
-      if (obstacles.hits(box, u.c.seg ?? undefined, true) || ours.hits(box).length > 0) continue;
-      const crosses = obstacles.softCrossed(box);
-      if (!best || crosses.length < best.crosses.length) best = { index: i, crosses };
+  const room = () => opts.limit === undefined || placedCount < opts.limit;
+  // Repair pass: tags left without a spot may push one or two of this run's tags aside (#718).
+  placedCount += repairRun(slots, at, ours, room);
+  // Last resort, only for tags still without a spot: a spot that crosses grid lines or
+  // section cuts (never a wall, run, footprint or other annotation), fewest first, with
+  // the same push-aside as the repair pass; a tag pushed aside here may also cross one,
+  // so a line that was never an obstacle before #718 can't cost a tag its place.
+  const hardClear = new Map<number, boolean[]>();
+  const hardOf = (u: RunSlot): boolean[] => {
+    let got = hardClear.get(u.order);
+    if (!got) {
+      const seg = (u as Slot).c.seg ?? undefined;
+      got = u.boxes.map((box) => !obstacles.hits(box, seg, true));
+      hardClear.set(u.order, got);
     }
-    if (!best) continue;
-    u.crosses = best.crosses;
-    place(u, best.index);
-  }
+    return got;
+  };
+  placedCount += repairRun(slots, at, ours, room, {
+    moveTo: hardOf,
+    spotsOf: (u) => {
+      const hard = hardOf(u);
+      return u.boxes
+        .map((box, i) => ({ i, crosses: hard[i] ? obstacles.softCrossed(box).length : -1 }))
+        .filter((x) => x.crosses >= 0)
+        .sort((a, b) => a.crosses - b.crosses || a.i - b.i)
+        .map((x) => x.i);
+    },
+  });
 
   const placed: Array<{ order: number; item: AutoTagPlan["items"][number] }> = [];
   for (const s of slots) {
     const index = at.get(s.order);
     if (index === undefined) {
-      skipped.push({ order: s.order, elementId: s.c.el.id, reason: noSpotReason(s, ours, bySlot, obstacles) });
+      const reason = s.sizeKey && sizeCovered(s, slots, at) ? `same size as the run beside it, already tagged (${s.sizeKey.label})` : noSpotReason(s, ours, bySlot, obstacles);
+      skipped.push({ order: s.order, elementId: s.c.el.id, reason });
       continue;
     }
+    // Only a last-resort spot crosses anything: a fully clear spot crosses no grid line or cut.
+    const crosses = s.clear[index] ? [] : obstacles.softCrossed(s.boxes[index]!);
     const placedModel = toModel(s.spots[index]!);
     const away = s.isArea ? isPointInsideHostArea(model, s.c.el.id, placedModel, view) === false : s.c.seg ? index >= 2 : index >= 8;
     const leader = opts.leader === "always" || (opts.leader !== "never" && away);
-    placed.push({ order: s.order, item: { itemId: s.itemId, elementId: s.c.el.id, text: s.lines.join(" "), at: placedModel, tag: s.given ?? { ...s.spec, leader, ...(leader ? { elbow: "auto" as const } : {}) }, ...(s.crosses?.length ? { crosses: s.crosses } : {}) } });
+    placed.push({ order: s.order, item: { itemId: s.itemId, elementId: s.c.el.id, text: s.lines.join(" "), at: placedModel, tag: s.given ?? { ...s.spec, leader, ...(leader ? { elbow: "auto" as const } : {}) }, ...(crosses.length > 0 ? { crosses } : {}) } });
   }
   const byOrder = <T extends { order: number }>(a: T, b: T) => a.order - b.order;
   return { items: placed.sort(byOrder).map((p) => p.item), skipped: skipped.sort(byOrder).map(({ elementId, reason }) => ({ elementId, reason })), alreadyTagged };
@@ -526,6 +540,22 @@ export interface RunSlot {
   readonly order: number;
   readonly boxes: readonly AnnotationBox[];
   readonly clear: readonly boolean[];
+  /** A size tag's words and its run piece on paper: one size tag per straight stretch of one size. */
+  readonly sizeKey?: { readonly label: string; readonly seg: { readonly a: Vec2; readonly b: Vec2 } } | null;
+}
+
+/** Whether a placed size tag of the run, on a collinear touching piece with the same words, already covers this one (the first pass's rule). */
+export function sizeCovered(u: RunSlot, slots: readonly RunSlot[], at: ReadonlyMap<number, number>): boolean {
+  const key = u.sizeKey;
+  if (!key) return false;
+  return slots.some((o) => o !== u && at.has(o.order) && o.sizeKey?.label === key.label && collinearTouching(o.sizeKey.seg, key.seg));
+}
+
+/** How a repair pass picks: slots it leaves alone, and which of a slot's spots it tries, in order (default: its clear spots). */
+export interface RepairOptions {
+  readonly spotsOf?: (slot: RunSlot) => readonly number[];
+  /** Which spots a tag pushed aside may move to (default: its clear spots). */
+  readonly moveTo?: (slot: RunSlot) => readonly boolean[];
 }
 
 /**
@@ -533,21 +563,25 @@ export interface RunSlot {
  * entry), in run order, tries its clear spots in order; a spot held by at most
  * MAX_MOVED placed tags of the run is taken when each of those moves to its own
  * first other clear spot that overlaps nothing placed. Tags already in the view
- * never take part: they are obstacles, folded into `clear`. Updates `at` and
+ * never take part: they are obstacles, folded into `clear`. A size tag a placed
+ * collinear piece of the same size already covers is left out, as the first
+ * pass leaves it out. Updates `at` and
  * `ours`; returns how many slots it placed. At most spots × MAX_MOVED × spots
  * box checks per slot, no randomness: the same input gives the same plan.
  */
-export function repairRun(slots: readonly RunSlot[], at: Map<number, number>, ours: RunTags, room: () => boolean = () => true): number {
+export function repairRun(slots: readonly RunSlot[], at: Map<number, number>, ours: RunTags, room: () => boolean = () => true, opts: RepairOptions = {}): number {
   const bySlot = new Map(slots.map((s) => [s.order, s]));
   let placed = 0;
   for (const u of slots) {
     if (at.has(u.order)) continue;
     if (!room()) break;
-    for (const [i, box] of u.boxes.entries()) {
-      if (!u.clear[i]) continue;
+    if (sizeCovered(u, slots, at)) continue;
+    const tries = opts.spotsOf ? opts.spotsOf(u) : u.boxes.flatMap((_, i) => (u.clear[i] ? [i] : []));
+    for (const i of tries) {
+      const box = u.boxes[i]!;
       const blocking = ours.hits(box);
       if (blocking.length > MAX_MOVED) continue;
-      const moves = relocate(blocking.map((o) => bySlot.get(o)!), box, at, ours);
+      const moves = relocate(blocking.map((o) => bySlot.get(o)!), box, at, ours, opts.moveTo, bySlot);
       if (!moves) continue;
       for (const [order, index] of moves) {
         ours.remove(order);
@@ -564,22 +598,38 @@ export function repairRun(slots: readonly RunSlot[], at: Map<number, number>, ou
 }
 
 /**
- * New spots for the tags in the way of `wanted`: each moves to its first other
- * clear spot that overlaps neither `wanted`, the run's other tags, nor the
- * movers placed before it. Null when any of them has nowhere to go.
+ * New spots for the tags in the way of `wanted`. Each mover tries its other
+ * allowed spots in order; a spot may sit on further placed tags of the run as
+ * long as no more than MAX_MOVED tags move in all, and those move too (a
+ * chain: one tag moves onto another's spot, and that one moves on).
+ * Depth-first in spot order with backtracking, so the first workable set wins.
+ * Null when there is none.
  */
-function relocate(movers: readonly RunSlot[], wanted: AnnotationBox, at: ReadonlyMap<number, number>, ours: RunTags): Map<number, number> | null {
+function relocate(movers: readonly RunSlot[], wanted: AnnotationBox, at: ReadonlyMap<number, number>, ours: RunTags, moveTo?: (slot: RunSlot) => readonly boolean[], bySlot?: ReadonlyMap<number, RunSlot>): Map<number, number> | null {
+  const out = new Map<number, number>();
   const moving = new Set(movers.map((m) => m.order));
   const taken: AnnotationBox[] = [wanted];
-  const out = new Map<number, number>();
-  for (const m of movers) {
+  const step = (queue: readonly RunSlot[]): boolean => {
+    const [m, ...rest] = queue;
+    if (!m) return true;
     const now = at.get(m.order);
-    const index = m.boxes.findIndex((b, i) => i !== now && m.clear[i] && !taken.some((t) => boxesOverlap(t, b)) && ours.hits(b, moving).length === 0);
-    if (index < 0) return null;
-    out.set(m.order, index);
-    taken.push(m.boxes[index]!);
-  }
-  return out;
+    const ok = moveTo ? moveTo(m) : m.clear;
+    for (const [i, b] of m.boxes.entries()) {
+      if (i === now || !ok[i] || taken.some((t) => boxesOverlap(t, b))) continue;
+      const extra = ours.hits(b, moving);
+      if (extra.length > 0 && (!bySlot || moving.size + extra.length > MAX_MOVED)) continue;
+      const pushed = extra.map((o) => bySlot!.get(o)!);
+      for (const o of extra) moving.add(o);
+      taken.push(b);
+      out.set(m.order, i);
+      if (step([...rest, ...pushed])) return true;
+      out.delete(m.order);
+      taken.pop();
+      for (const o of extra) moving.delete(o);
+    }
+    return false;
+  };
+  return step(movers) ? out : null;
 }
 
 /** The refusal, naming what fills the spots: the run's own tags first (by element), then other annotations and footprints. */
