@@ -5,11 +5,28 @@
  * detects bodiless zones, boxed steel beams, and broken multi-pole circuits,
  * while separating structural containers from physical products.
  */
-import { asElementId, type BimElement } from "@permitzip/bim-kernel";
+import { asElementId, type BimElement, type Column, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { scoreIfcExport } from "../src";
 import { PROJECT_ID, TIME_STAMP, syntheticModel } from "./c5i-model";
 
 const outline = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }];
+
+const base = { version: 1, authoredRev: {}, levelId: asElementId("lvl-1") };
+const opts = { project: { id: PROJECT_ID, name: "Score attribution controls" }, timeStamp: TIME_STAMP };
+const ductSize = { shape: "rect", width: 400, height: 300 } as const;
+const fittingPoint = { x: 4000, y: 0, z: 2500 };
+const concrete: Column = {
+  ...base, id: asElementId("concrete"), kind: "column", material: "concrete",
+  position: { x: 0, y: 0 }, size: { x: 400, y: 400 }, height: 3000,
+};
+const fitting: RunFitting = {
+  ...base, id: asElementId("fit:10"), kind: "run_fitting", fittingType: "elbow", label: "Elbow",
+  domain: "duct", systemId: asElementId("sys-sa"), position: fittingPoint,
+  ports: [
+    { id: "a", position: { ...fittingPoint, x: 3800 }, direction: { x: -1, y: 0, z: 0 }, size: ductSize },
+    { id: "b", position: { ...fittingPoint, y: 200 }, direction: { x: 0, y: 1, z: 0 }, size: ductSize },
+  ],
+};
 
 describe("Clean Export P0: scoreIfcExport negative controls", () => {
   it("flags an outlined zone with no top as bodiless_silent, and clears it when top is given", () => {
@@ -43,6 +60,48 @@ describe("Clean Export P0: scoreIfcExport negative controls", () => {
     const score = scoreIfcExport(syntheticModel([beam]), { project: { id: PROJECT_ID, name: "Neg beam" }, timeStamp: TIME_STAMP });
     expect(score.counts.boxedSteel).toBe(1);
     expect(score.findings.some((f) => f.kind === "boxed_steel_member" && f.elementId === "bm-1")).toBe(true);
+  });
+
+  it("does not report valid concrete and unprofiled steel rectangles as boxed profiles", () => {
+    const score = scoreIfcExport(syntheticModel([
+      concrete,
+      { ...concrete, id: asElementId("rectangular-steel"), material: "steel" },
+      { ...concrete, id: asElementId("wide-flange-column"), material: "steel", classId: "struct.column_steel" },
+    ]), opts);
+    expect(score.exportReport.byEntity.IfcColumn).toBe(3);
+    expect(score.counts.boxedSteel).toBe(1);
+    expect(score.findings.filter((f) => f.kind === "boxed_steel_member").map((f) => f.elementId)).toEqual(["wide-flange-column"]);
+  });
+
+  it("attributes a no-body fitting warning to its exact ID, not a shorter ID in the warning", () => {
+    const noBody: RunFitting = { ...fitting, ports: [] };
+    const silent: Column = { ...concrete, id: asElementId("fit:1"), size: { x: 0, y: 400 } };
+    const score = scoreIfcExport(syntheticModel([silent, noBody]), opts);
+
+    expect(score.exportReport.warnings).toContain("fit:10: its fitting has no library body and no ports with length, so it has no body in the file");
+    expect(score.findings).toContainEqual(expect.objectContaining({ kind: "bodiless_warned", elementId: "fit:10" }));
+    expect(score.findings).toContainEqual(expect.objectContaining({ kind: "bodiless_silent", elementId: "fit:1" }));
+  });
+
+  it.each([false, true])("uses the run's own missing-shape warning with fitting insulation present: %s", (withFitting) => {
+    const run: RunSegment = {
+      ...base, id: asElementId("thick-liner"), kind: "run_segment", domain: "duct", systemId: asElementId("sys-sa"),
+      start: { x: 0, y: 0, z: 2500 }, end: fittingPoint, size: ductSize, flow: 0, links: {}, branches: [],
+      insulation: { kind: "liner", thicknessMm: 200 },
+    };
+    const clean: RunSegment = {
+      ...run, id: asElementId("sound-liner"), start: { ...run.start, y: 600 }, end: { ...run.end, y: 600 },
+      insulation: { kind: "liner", thicknessMm: 25 },
+    };
+    const insulatedFitting: RunFitting = { ...fitting, insulation: { kind: "wrap", thicknessMm: 25 } };
+    const score = scoreIfcExport(syntheticModel([run, clean, ...(withFitting ? [insulatedFitting] : [])]), opts);
+
+    expect(score.exportReport.warnings).toContainEqual(expect.stringContaining("thick-liner: its insulation is in the file with its thickness but no shape"));
+    expect(score.exportReport.warnings.some((w) => w.startsWith("Insulation on "))).toBe(withFitting);
+    const coverings = score.findings.filter((f) => f.entity === "IfcCovering");
+    expect(coverings).toHaveLength(withFitting ? 2 : 1);
+    expect(coverings).toContainEqual(expect.objectContaining({ kind: "bodiless_warned", elementId: run.id }));
+    if (withFitting) expect(coverings).toContainEqual(expect.objectContaining({ kind: "bodiless_warned", elementId: insulatedFitting.id }));
   });
 
   it("does not count spatial containers (site, building, storey) as bodiless products", () => {

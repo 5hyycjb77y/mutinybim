@@ -1,4 +1,4 @@
-import { asRevision, landImport, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, landImport, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, type IfcExportOptions, type IfcExportReport } from "./export";
 import { importIfc, schemaEntity } from "./import";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "./read";
@@ -108,8 +108,8 @@ function activeCountsByKind(model: ModelState): Record<string, number> {
   return counts;
 }
 
-/** True when every extruded solid in the product's Body representation uses an IfcRectangleProfileDef. */
-function isBoxedSteelBody(step: StepFile, product: ReadEntity): boolean {
+/** True for a Body made of one literal rectangular extrusion, not an assembled profile. */
+function isSingleRectangularBody(step: StepFile, product: ReadEntity): boolean {
   const repId = product.args[6]?.kind === "ref" ? product.args[6].id : null;
   if (repId === null) return false;
   const pds = step.entities.get(repId);
@@ -123,24 +123,57 @@ function isBoxedSteelBody(step: StepFile, product: ReadEntity): boolean {
       if (!item || item.type !== "IFCEXTRUDEDAREASOLID") return false;
       const profId = item.args[0]?.kind === "ref" ? item.args[0].id : null;
       const prof = profId !== null ? step.entities.get(profId) : undefined;
-      if (!prof || prof.type !== "IFCRECTANGLEPROFILEDEF") return false;
+      if (sawExtrusion || !prof || prof.type !== "IFCRECTANGLEPROFILEDEF") return false;
       sawExtrusion = true;
     }
   }
   return sawExtrusion;
 }
 
-function isWarnedBodiless(
-  entity: string,
-  stepEntity: ReadEntity,
-  elementId: string | undefined,
-  warnings: readonly string[],
-): boolean {
-  if (entity === "IfcCovering" && enumOf(stepEntity.args[8]) === "INSULATION") {
-    return warnings.some((w) => w.startsWith("Insulation on ") && w.includes("no shape"));
+/** The Structural pack's two class IDs explicitly call for wide-flange geometry, including the default section. */
+function expectsWideFlange(el: BimElement | undefined): boolean {
+  return (el?.kind === "beam" && el.classId === "struct.beam_steel") ||
+    (el?.kind === "column" && el.classId === "struct.column_steel");
+}
+
+function warningsBySource(report: IfcExportReport) {
+  const body = new Set<string>();
+  const runInsulation = new Set<string>();
+  let fittingInsulation = false;
+  for (const warning of report.warnings) {
+    if (/^Insulation on \d+ fittings? is in the file with its thickness and material but no shape:/.test(warning)) {
+      fittingInsulation = true;
+      continue;
+    }
+    // Use the longest exact exported record ID before a diagnostic delimiter. IDs may
+    // themselves include colons, and a mention elsewhere in the message is not attribution.
+    let sourceId: string | undefined;
+    let reason = "";
+    for (let at = warning.indexOf(": "); at !== -1; at = warning.indexOf(": ", at + 2)) {
+      const candidate = warning.slice(0, at);
+      if (!Object.hasOwn(report.globalIds, candidate)) continue;
+      sourceId = candidate;
+      reason = warning.slice(at + 2);
+    }
+    if (!sourceId) continue;
+    if (reason.startsWith("its insulation is in the file with its thickness but no shape:")) {
+      runInsulation.add(sourceId);
+    } else if (/\b(?:has no body in the file|written without a shape|written without a body)\b/.test(reason)) {
+      body.add(sourceId);
+    }
   }
-  if (!elementId) return false;
-  return warnings.some((w) => w.includes(elementId) && /(no shape|without a body)/i.test(w));
+  return { body, runInsulation, fittingInsulation };
+}
+
+function coveringHosts(step: StepFile, elementIds: ReadonlyMap<string, string>): ReadonlyMap<number, string> {
+  const hostByCovering = new Map<number, string>();
+  for (const rel of step.entities.values()) {
+    if (rel.type !== "IFCRELCOVERSBLDGELEMENTS" || rel.args[4]?.kind !== "ref") continue;
+    const hostGuid = str(step.entities.get(rel.args[4].id)?.args[0]);
+    const hostId = hostGuid ? elementIds.get(hostGuid) : undefined;
+    if (hostId) for (const covering of refIds(rel.args[5])) hostByCovering.set(covering, hostId);
+  }
+  return hostByCovering;
 }
 
 /** Export `model` to IFC, audit STEP products and round-trip it through MutinyBIM's importer. */
@@ -156,6 +189,8 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
     guidToElementId.set(globalId, elementId);
   }
 
+  const warnings = warningsBySource(exported.report);
+  const hostByCovering = coveringHosts(step, guidToElementId);
   const findings: IfcScoreFinding[] = [];
   const bodilessSilentByEntity: Record<string, number> = {};
   let bodilessSilent = 0;
@@ -168,7 +203,8 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
     if (NON_BODY_CONTAINERS.has(entity)) continue;
     if (entity !== "IfcSpace" && (entity.endsWith("Type") || !isInstantiableEntity(entity))) continue;
     const globalId = str(e.args[0]) ?? undefined;
-    const elementId = globalId ? guidToElementId.get(globalId) : undefined;
+    const insulation = entity === "IfcCovering" && enumOf(e.args[8]) === "INSULATION";
+    const elementId = insulation ? hostByCovering.get(e.id) : globalId ? guidToElementId.get(globalId) : undefined;
     const srcEl = elementId ? model.elements[elementId] : undefined;
     // A planned (unplaced-by-design) part intentionally has no placement or body yet.
     if (srcEl?.kind === "part" && srcEl.planned) continue;
@@ -186,7 +222,11 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
     }
 
     if (e.args[6]?.kind !== "ref") {
-      if (isWarnedBodiless(entity, e, elementId, exported.report.warnings)) {
+      const warned = elementId !== undefined && (insulation
+        ? (srcEl?.kind === "run_segment" && warnings.runInsulation.has(elementId)) ||
+          (srcEl?.kind === "run_fitting" && warnings.fittingInsulation)
+        : warnings.body.has(elementId));
+      if (warned) {
         bodilessWarned++;
         findings.push({
           kind: "bodiless_warned",
@@ -211,7 +251,7 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
       continue;
     }
 
-    if ((entity === "IfcBeam" || entity === "IfcColumn") && isBoxedSteelBody(step, e)) {
+    if ((entity === "IfcBeam" || entity === "IfcColumn") && expectsWideFlange(srcEl) && isSingleRectangularBody(step, e)) {
       boxedSteel++;
       findings.push({
         kind: "boxed_steel_member",
