@@ -6,7 +6,7 @@ import { spacesOnLevel } from "../spaces/space-index";
 import { elementsOfKind } from "../store";
 import { elementSolid } from "../drawing/solids";
 import { addOnRun, addOnTagCategory } from "./addon-kinds";
-import { planReferenceViews, planReferenceClip, sectionMarkLinework } from "./callouts";
+import { HEAD_RADIUS_MM, planReferenceViews, planReferenceClip, sectionMarkLinework } from "./callouts";
 import type { DrawingItem } from "../documents";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { anchorInView, defaultTagStyleFor, dimensionLabels, dimensionPoints, isGasRun, isPointInsideHostArea, paperTextWidth, tagHeadBox, tagItemBox, tagLines, tagRotationDeg, tagShape, tagTextSizeMm, type AnnotationBox, type TagSpec, type TagTemplate } from "./annotations";
@@ -348,6 +348,12 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
       if (ref.viewType === "elevation") continue;
       const linework = sectionMarkLinework(ref.props?.section, toPaper, bounds);
       for (const { a, b } of linework?.segments ?? []) obstacles.addSegment(a, b, 0.5, ref.id, true);
+      // The head bubble and its pointer print over whatever is under them: a tag may never sit there.
+      if (linework?.showHead) {
+        const head = { x: linework.p0.x - linework.ax.x * HEAD_RADIUS_MM, y: linework.p0.y - linework.ax.y * HEAD_RADIUS_MM };
+        const reach = HEAD_RADIUS_MM * Math.SQRT2;
+        obstacles.addBox({ itemId: ref.id, min: { x: head.x - reach, y: head.y - reach }, max: { x: head.x + reach, y: head.y + reach } });
+      }
     }
   }
 
