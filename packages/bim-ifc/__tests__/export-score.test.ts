@@ -6,8 +6,11 @@
  * while separating structural containers from physical products.
  */
 import { asElementId, type BimElement, type Column, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { scoreIfcExport } from "../src";
 import { PROJECT_ID, TIME_STAMP, syntheticModel } from "./c5i-model";
+
+beforeAll(() => installFirstPartyAddOns());
 
 const outline = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }];
 

@@ -1,4 +1,4 @@
-import { asRevision, landImport, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { activeClassRegistry, asRevision, classSolidsOf, hasClassSolids, landImport, listDisciplines, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, type IfcExportOptions, type IfcExportReport } from "./export";
 import { importIfc, schemaEntity } from "./import";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "./read";
@@ -61,16 +61,10 @@ export interface ScoreIfcExportOptions {
   readonly disciplines?: readonly string[];
 }
 
-const DEFAULT_DISCIPLINES = [
-  "architecture",
-  "structural",
-  "mechanical",
-  "electrical",
-  "plumbing",
-  "fire_protection",
-  "civil",
-  "site",
-] as const;
+/** All disciplines registered in the active kernel pack set (built-in plus any installed add-on). */
+function defaultDisciplines(): readonly string[] {
+  return listDisciplines().map((d) => d.id);
+}
 
 /** Structural/logical IFC products that legitimately carry no body of their own. */
 const NON_BODY_CONTAINERS: ReadonlySet<string> = new Set([
@@ -130,10 +124,29 @@ function isSingleRectangularBody(step: StepFile, product: ReadEntity): boolean {
   return sawExtrusion;
 }
 
-/** The Structural pack's two class IDs explicitly call for wide-flange geometry, including the default section. */
-function expectsWideFlange(el: BimElement | undefined): boolean {
-  return (el?.kind === "beam" && el.classId === "struct.beam_steel") ||
-    (el?.kind === "column" && el.classId === "struct.column_steel");
+function floorMmOf(model: ModelState, el: BimElement): number {
+  const levelId = "levelId" in el && typeof el.levelId === "string" ? el.levelId : undefined;
+  const lvl = levelId ? model.elements[levelId] : undefined;
+  return lvl?.kind === "level" ? lvl.elevationMm : 0;
+}
+
+/**
+ * True when an active pack's `kernel.class_solids` provider gives `el` an
+ * assembled multi-block or mesh solid (for example a 3-block wide-flange steel
+ * beam or column, or any add-on's multi-piece member profile), so exporting a
+ * single `IfcRectangleProfileDef` box drops that geometry.
+ */
+function expectsAssembledSolid(model: ModelState, el: BimElement | undefined): boolean {
+  if (!el || !hasClassSolids()) return false;
+  const parts = classSolidsOf(el, { elements: model.elements, floorMm: floorMmOf(model, el) }, activeClassRegistry());
+  if (!parts) return false;
+  let blocks = 0;
+  for (const part of parts) {
+    if (part.shape.form === "mesh") return true;
+    blocks += part.shape.form === "prisms" ? part.shape.blocks.length : 1;
+    if (blocks > 1) return true;
+  }
+  return false;
 }
 
 function warningsBySource(report: IfcExportReport) {
@@ -251,7 +264,7 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
       continue;
     }
 
-    if ((entity === "IfcBeam" || entity === "IfcColumn") && expectsWideFlange(srcEl) && isSingleRectangularBody(step, e)) {
+    if ((entity === "IfcBeam" || entity === "IfcColumn") && expectsAssembledSolid(model, srcEl) && isSingleRectangularBody(step, e)) {
       boxedSteel++;
       findings.push({
         kind: "boxed_steel_member",
@@ -278,7 +291,7 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
       sourceKey: "score-rt",
       sourceId: "score-rt",
       label: "Score Round-Trip",
-      disciplines: opts.disciplines ?? DEFAULT_DISCIPLINES,
+      disciplines: opts.disciplines ?? defaultDisciplines(),
     });
     return { plan: p, landed: landImport(empty, p.records) };
   });
