@@ -60,6 +60,17 @@ describe("openings.door_swing_plan_overlap", () => {
     expect(hits(model(door({ "architecture.door_operation": "USERDEFINED" }), [front]))).toStrictEqual([]);
   });
 
+  it.each(["SLIDING_TO_LEFT", "SLIDING_TO_RIGHT", "DOUBLE_DOOR_SLIDING", "FOLDING_TO_LEFT", "FOLDING_TO_RIGHT", "DOUBLE_DOOR_FOLDING", "REVOLVING", "ROLLINGUP"])(
+    "gives a door with no leaf swing (%s) no plan-overlap warning, even with casework across its whole front",
+    (op) => {
+      // Pocket doors (#394): the operation list has no pocket value today, and a pocket door is drawn as a sliding one.
+      // A cabinet filling the space a swing would take must stay quiet for every operation that doesn't swing.
+      const front = [piece("C-L", 1200, 500), piece("C-R", 1800, 500), piece("C-B", 1500, -500)];
+      expect(hits(model(door({ "architecture.door_operation": "SINGLE_SWING_LEFT" }), front))).toStrictEqual(["C-L", "C-R"]);
+      expect(hits(model(door({ "architecture.door_operation": op }), front))).toStrictEqual([]);
+    },
+  );
+
   it("counts furniture and casework on the door's level only", () => {
     const l2 = { type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 3000 };
     const m = model(door({ "architecture.door_operation": "SINGLE_SWING_LEFT" }), [piece("F-1", 1300, 500, 200, "furniture"), piece("CL-1", 1700, 500, 200, "ceiling"), piece("C-UP", 1500, 600, 600, "casework", "L2")], [l2]);
