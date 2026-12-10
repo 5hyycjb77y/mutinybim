@@ -38,6 +38,26 @@ describe("A-105 automatic tags (#718)", () => {
     }
   });
 
+  it("needs the repair pass: planning the served sheet again pushes a mark aside to place LAV-101, and lands where the seed did", () => {
+    const specs = new Map(generated.map((i) => [i.tag!.elementId, i.tag!]));
+    const plan = planAutoTags(showcase, VIEW, {
+      categories: AUTO_TAG_CATEGORIES,
+      idPrefix: "tag-a105-auto",
+      skipTagged: false,
+      ignoreItemIds: new Set(generated.map((i) => i.id)),
+      onlyElementIds: new Set(HOSTS),
+      specFor: (id) => specs.get(id) ?? null,
+    });
+    expect(plan.skipped).toEqual([]);
+    expect(plan.items.filter((i) => i.placedBy === "repair").map((i) => i.elementId)).toEqual(["lav-101"]);
+    const served = new Map<string, { x: number; y: number } | undefined>(generated.map((i) => [i.id, i.points?.[0]]));
+    // The command stores points to the 0.001 mm; the same spot is well inside 1 mm.
+    for (const item of plan.items) {
+      const at = served.get(item.itemId);
+      expect({ id: item.itemId, same: !!at && Math.hypot(at.x - item.at.x, at.y - item.at.y) < 1 }).toEqual({ id: item.itemId, same: true });
+    }
+  });
+
   it("does not put duplicate labels on those same hosts on another Tag all", () => {
     const plan = planAutoTags(showcase, VIEW, { categories: AUTO_TAG_CATEGORIES, idPrefix: "repeat", onlyElementIds: new Set(HOSTS) });
     expect(plan).toEqual({ items: [], skipped: [], alreadyTagged: 13 });

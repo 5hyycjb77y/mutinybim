@@ -486,8 +486,11 @@ function addOverviewTags(model: ModelState): ModelState {
   // The sheet chooses which hosts and tag styles to present, not their positions.
   const overview = "view-plan-l1-overview";
   const overviewTags = new Map<string, TagSpec>();
-  for (const elementId of ["win-101", "win-102", "wc-101", "wc-102", "lav-101", "lav-102", "wh-2", "ks-101"])
+  for (const elementId of ["win-101", "win-102", "wc-101", "wc-102", "lav-102", "wh-2", "ks-101"])
     overviewTags.set(elementId, { elementId, template: "mark", styleId: "tst-mark-clean", leader: false });
+  // LAV-101's mark prints larger, so the wet core is crowded: no spot is clear for it until the
+  // planner's repair pass moves a neighbouring mark aside (#718). The sheet shows that live.
+  overviewTags.set("lav-101", { elementId: "lav-101", template: "mark", textSizeMm: 3.5, leader: false });
   for (const [elementId, textSizeMm] of [["sp-101", 2.5], ["sp-102", 2.2], ["sp-103", 1.9], ["sp-104", 2.5], ["sp-105", 1.9]] as const)
     overviewTags.set(elementId, { elementId, template: "name_number", textSizeMm, leader: false });
   const overviewPlan = planAutoTags(model, overview, {

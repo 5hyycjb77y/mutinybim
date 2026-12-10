@@ -54,7 +54,8 @@ const isSizeTemplate = (t: TagTemplate) => t === "duct_size" || t === "duct_size
 
 export interface AutoTagPlan {
   /** `crosses`: the grid lines or section cuts (ids) a tag had to sit across because no spot clear of them was free; absent when clear. */
-  readonly items: ReadonlyArray<{ readonly itemId: string; readonly elementId: string; readonly text: string; readonly at: Vec2; readonly tag: TagSpec; readonly crosses?: readonly string[] }>;
+  /** `placedBy`: the pass that found the tag its spot when that wasn't the first pass: "repair" (it pushed this run's tags aside) or "last_resort" (it crosses a grid line or section cut); absent for the first pass. */
+  readonly items: ReadonlyArray<{ readonly itemId: string; readonly elementId: string; readonly text: string; readonly at: Vec2; readonly tag: TagSpec; readonly crosses?: readonly string[]; readonly placedBy?: "repair" | "last_resort" }>;
   readonly skipped: ReadonlyArray<{ readonly elementId: string; readonly reason: string }>;
   readonly alreadyTagged: number;
 }
@@ -372,7 +373,8 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
   for (const el of allEls) {
     if ("deleted" in el && el.deleted) continue;
     // Another view's annotations don't print here; this view's own are obstacles above, at their real boxes.
-    if (el.kind === "drawing_item" && el.ownerId !== view.id) continue;
+    // A tag being moved (`ignoreItemIds`) is no obstacle at all, not even a small box at its point.
+    if (el.kind === "drawing_item" && (el.ownerId !== view.id || opts.ignoreItemIds?.has(el.id))) continue;
     // A floor plan's cut is below the ceiling, which draws in a ceiling plan only.
     if (el.kind === "ceiling" && view.viewType === "floor_plan") continue;
     const category = categoryOf(model, el);
@@ -494,7 +496,9 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
   const bySlot = new Map(slots.map((s) => [s.order, s]));
   const room = (placedInPass: number) => opts.limit === undefined || placedCount + placedInPass < opts.limit;
   // Repair pass: tags left without a spot may push one or two of this run's tags aside (#718).
+  const firstPass = new Set(at.keys());
   placedCount += repairIndexed(slots, at, ours, room, {}, bySlot, sizeTagged);
+  const repaired = new Set([...at.keys()].filter((order) => !firstPass.has(order)));
   // Last resort, only for tags still without a spot: a spot that crosses grid lines or
   // section cuts (never a wall, run, footprint or other annotation), fewest first, with
   // the same push-aside as the repair pass; a tag pushed aside here may also cross one,
@@ -534,7 +538,8 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
     const placedModel = toModel(s.spots[index]!);
     const away = s.isArea ? isPointInsideHostArea(model, s.c.el.id, placedModel, view) === false : s.c.seg ? index >= 2 : index >= 8;
     const leader = opts.leader === "always" || (opts.leader !== "never" && away);
-    placed.push({ order: s.order, item: { itemId: s.itemId, elementId: s.c.el.id, text: s.lines.join(" "), at: placedModel, tag: s.given ?? { ...s.spec, leader, ...(leader ? { elbow: "auto" as const } : {}) }, ...(crosses.length > 0 ? { crosses } : {}) } });
+    const placedBy = firstPass.has(s.order) ? undefined : repaired.has(s.order) ? ("repair" as const) : ("last_resort" as const);
+    placed.push({ order: s.order, item: { itemId: s.itemId, elementId: s.c.el.id, text: s.lines.join(" "), at: placedModel, tag: s.given ?? { ...s.spec, leader, ...(leader ? { elbow: "auto" as const } : {}) }, ...(crosses.length > 0 ? { crosses } : {}), ...(placedBy ? { placedBy } : {}) } });
   }
   const byOrder = <T extends { order: number }>(a: T, b: T) => a.order - b.order;
   return { items: placed.sort(byOrder).map((p) => p.item), skipped: skipped.sort(byOrder).map(({ elementId, reason }) => ({ elementId, reason })), alreadyTagged };
