@@ -486,12 +486,11 @@ function addOverviewTags(model: ModelState): ModelState {
   // The sheet chooses which hosts and tag styles to present, not their positions.
   const overview = "view-plan-l1-overview";
   const overviewTags = new Map<string, TagSpec>();
-  for (const elementId of ["win-101", "win-102", "wc-101", "wc-102", "lav-102", "wh-2", "ks-101"])
+  // The wet core is crowded: WC-102's mark has no clear spot until the repair pass moves a
+  // neighbouring mark aside (#718), so the sheet shows that pass live.
+  for (const elementId of ["win-101", "win-102", "wc-101", "wc-102", "lav-101", "lav-102", "wh-2", "ks-101"])
     overviewTags.set(elementId, { elementId, template: "mark", styleId: "tst-mark-clean", leader: false });
-  // LAV-101's mark prints larger, so the wet core is crowded: no spot is clear for it until the
-  // planner's repair pass moves a neighbouring mark aside (#718). The sheet shows that live.
-  overviewTags.set("lav-101", { elementId: "lav-101", template: "mark", textSizeMm: 3.5, leader: false });
-  for (const [elementId, textSizeMm] of [["sp-101", 2.5], ["sp-102", 2.2], ["sp-103", 1.9], ["sp-104", 2.5], ["sp-105", 1.9]] as const)
+  for (const [elementId, textSizeMm] of [["sp-101", 2.5], ["sp-103", 1.9], ["sp-104", 2.5]] as const)
     overviewTags.set(elementId, { elementId, template: "name_number", textSizeMm, leader: false });
   const overviewPlan = planAutoTags(model, overview, {
     categories: AUTO_TAG_CATEGORIES,
@@ -2965,6 +2964,16 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-plan-l1-overview", name: "Level 1 — 1:100 overview", viewType: "floor_plan",
       crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) },
       props: { level: "Level 1", scale: 100, viewTemplateId: "vt-arch-plan" } },
+    // Restroom 102 and Print Room 105 are too small at 1:100 for the planner to find their names a
+    // spot inside the room, so A-105 keeps those two by hand; the planner places the rest around them.
+    ...([
+      ["sp-102", 10.4, 26.4, 2.2],
+      ["sp-105", 51.5, 25.5, 1.9],
+    ] as const).map(([elementId, xFt, yFt, textSizeMm]): Command => ({
+      type: "add_drawing_item", itemId: `tag-a105-${elementId}`, ownerId: "view-plan-l1-overview",
+      shape: "tag", points: [pt(xFt * FT, yFt * FT)],
+      tag: { elementId, template: "name_number", textSizeMm, leader: false, mask: false },
+    })),
     { type: "create_sheet", sheetId: "sheet-a105", number: "A-105", name: "LEVEL 1 OVERVIEW", discipline: "architecture",
       group: "Architectural", sortOrder: 105, titleBlock: "iso_a3_mutinybim" },
     { type: "place_viewport", viewportId: "vp-plan-l1-overview", sheetId: "sheet-a105", viewId: "view-plan-l1-overview", center: { x: 175, y: 140 }, titleOffsetMm: { x: 0, y: 16 } },
