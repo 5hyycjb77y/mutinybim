@@ -125,6 +125,16 @@ describe("sheetProof", () => {
     expect(sheetProof(m, "s-1").findings).toEqual([]);
   });
 
+  it("flags two different notes with the same words at the exact same spot; one such note alone prints clear", () => {
+    let m = sheetWithPlan();
+    m = run(m, { type: "add_drawing_item", itemId: "note-a", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "VERIFY IN FIELD", textSize: 2.5 });
+    expect(sheetProof(m, "s-1").findings).toEqual([]);
+    m = run(m, { type: "add_drawing_item", itemId: "note-b", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "VERIFY IN FIELD", textSize: 2.5 });
+    const hits = kinds(m, "collision");
+    expect(hits.map((f) => [...f.ids].sort())).toEqual([["note-a", "note-b"]]);
+    expect(sheetProof(m, "s-1", { labelsOnly: true }).counts.collision).toBe(1);
+  });
+
   it("on a metric model, reads the words inside notes: feet and inches a person typed into a sheet note or a view note are typed leaks, never generated ones", () => {
     let m = sheetWithPlan();
     m = run(m, { type: "add_drawing_item", itemId: "note-sheet", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "Length 10 ft", textSize: 2.5 });

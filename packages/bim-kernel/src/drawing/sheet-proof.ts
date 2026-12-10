@@ -480,8 +480,8 @@ function overlaps(labels: readonly PrintedText[], tol: number, findings: SheetPr
       if (b.box.minX > a.box.maxX - tol) break;
       if (b.box.minY > a.box.maxY - tol || a.box.minY > b.box.maxY - tol) continue;
       if (a.owner !== null && a.owner === b.owner) continue;
-      // The same words printed twice in place (a mask pass under the ink) are one label.
-      if (a.text === b.text && Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) < 0.05) continue;
+      // The same words printed twice in place (a mask pass under the ink) are one label, unless two different owners print them.
+      if (a.text === b.text && (a.owner === null || b.owner === null) && Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) < 0.05) continue;
       const depth = penetration(a.poly, b.poly);
       if (depth <= tol) continue;
       const covered = intersectionArea(a.poly, b.poly) / Math.max(1e-9, Math.min(polyArea(a.poly), polyArea(b.poly)));
