@@ -343,6 +343,20 @@ describe("documents", () => {
     expect(fired(placed(24).head, "labels-collide-on-sheet", [])).toEqual([]);
   });
 
+  it("labels-collide-on-sheet: two notes on top of each other on the sheet itself; near miss: the same notes apart", () => {
+    const placed = (y: number) => {
+      const m = new Model();
+      m.put(sheet("s-1"));
+      m.ok({ type: "add_drawing_item", itemId: "note-a", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "VERIFY IN FIELD" } as Command);
+      m.ok({ type: "add_drawing_item", itemId: "note-b", ownerId: "s-1", shape: "text", points: [{ x: 64, y }], text: "SEE STRUCTURAL" } as Command);
+      return m;
+    };
+    const hits = fired(placed(61).head, "labels-collide-on-sheet", []);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatch(/^Sheet M-101: 2 labels in 1 collisions \(estimated text boxes\); "note" \(note note-[ab]\) and "note" \(note note-[ab]\) at /);
+    expect(fired(placed(80).head, "labels-collide-on-sheet", [])).toEqual([]);
+  });
+
   it("viewport-off-sheet: a viewport hanging off the paper, and two overlapping; near miss: two side by side", () => {
     const m = new Model();
     m.put(view("v-a"), view("v-b"), view("v-c"), sheet("s-1"), viewport("vp-a", "s-1", "v-a", { x: 900, y: 300 }), viewport("vp-b", "s-1", "v-b", { x: 200, y: 200 }), viewport("vp-c", "s-1", "v-c", { x: 300, y: 250 }));

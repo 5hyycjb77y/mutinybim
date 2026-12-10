@@ -4,10 +4,14 @@
  * Print Proof: a printed sheet checked against the model that printed it.
  * Tiny models, one lie each: two tags printed on top of each other (#718),
  * an L-shaped space whose default label lands outside it (#746, left for its
- * good-first fix: this only detects it), a tag that agrees with its host, and
- * a metric model whose dimension still prints feet and inches (#659).
+ * good-first fix: this only detects it), a tag that agrees with its host, a
+ * metric model whose dimension still prints feet and inches (#659), notes on
+ * top of each other on the sheet, feet typed into a note or printed by a live
+ * diagram, and a schedule cell that prints a link's label.
  */
-import { DEFAULT_SETTINGS, commandSchema, estimatedTextBox, executeCommand, exampleFloorDrain, imperialUnitIn, isNominalSize, sheetProof, type ModelState } from "../src";
+import { DEFAULT_SETTINGS, commandSchema, estimatedTextBox, evaluateSchedule, executeCommand, exampleFloorDrain, imperialUnitIn, isNominalSize, sheetProof, type ModelState, type ScheduleDefinition } from "../src";
+
+import { referenceBuilding } from "./fixtures/electrical-building";
 
 const FT = 304.8;
 
@@ -104,5 +108,92 @@ describe("sheetProof", () => {
     expect(leaks).toHaveLength(1);
     expect(leaks[0]!.source).toBe("generated");
     expect(leaks[0]!.message).toMatch(/metric model prints ft-in \(generated\): "20'-0"" \(dimension dim-1\)/);
+  });
+
+  it("flags two different notes placed on top of each other on the sheet itself; one note alone, or the two apart, print clear", () => {
+    let m = sheetWithPlan();
+    m = run(m, { type: "add_drawing_item", itemId: "note-a", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "VERIFY IN FIELD", textSize: 2.5 });
+    // A note is never in collision with the words it holds itself.
+    expect(sheetProof(m, "s-1").findings).toEqual([]);
+    m = run(m, { type: "add_drawing_item", itemId: "note-b", ownerId: "s-1", shape: "text", points: [{ x: 64, y: 61 }], text: "SEE STRUCTURAL", textSize: 2.5 });
+    const hits = kinds(m, "collision");
+    expect(hits.map((f) => [...f.ids].sort())).toEqual([["note-a", "note-b"]]);
+    expect(hits[0]!.viewId).toBeUndefined();
+    // The lint rule's pass (labels only) sees the same pair.
+    expect(sheetProof(m, "s-1", { labelsOnly: true }).counts.collision).toBe(1);
+    m = run(m, { type: "update_drawing_item", itemId: "note-b", points: [{ x: 64, y: 80 }] });
+    expect(sheetProof(m, "s-1").findings).toEqual([]);
+  });
+
+  it("on a metric model, reads the words inside notes: feet and inches a person typed into a sheet note or a view note are typed leaks, never generated ones", () => {
+    let m = sheetWithPlan();
+    m = run(m, { type: "add_drawing_item", itemId: "note-sheet", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "Length 10 ft", textSize: 2.5 });
+    m = run(m, { type: "add_drawing_item", itemId: "note-view", ownerId: "v-plan", shape: "text", points: [{ x: 5 * FT, y: 20 * FT }], text: "MOUNT AT 48 in. AFF", textSize: 2.5 });
+    m = run(m, { type: "add_drawing_item", itemId: "note-size", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 80 }], text: `ROUTE IN 4" PVC`, textSize: 2.5 });
+    m = run(m, { type: "add_drawing_item", itemId: "note-metric", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 100 }], text: "Length 3000 mm", textSize: 2.5 });
+    expect(kinds(m, "unit_leak")).toEqual([]);
+    const metric = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    // The view's own scale label (1/4" = 1'-0") leaks too; that one the kernel wrote.
+    const leaks = kinds(metric, "unit_leak").filter((f) => f.ids.some((id) => id.startsWith("note-")));
+    expect(leaks.map((f) => `${f.ids.join(",")} ${f.source}`).sort()).toEqual(["note-sheet typed", "note-size nominal", "note-view typed"]);
+    expect(kinds(metric, "unit_leak").filter((f) => f.source === "generated").map((f) => f.ids)).toEqual([["s-1"]]);
+    expect(leaks.find((f) => f.ids.includes("note-sheet"))!.message).toBe(`metric model prints feet (typed): "Length 10 ft" (note note-sheet)`);
+    expect(leaks.find((f) => f.ids.includes("note-view"))!.message).toBe(`metric model prints inches (typed): "MOUNT AT 48 in. AFF" (note note-view)`);
+    // Where on the paper: inside the note, not the sheet's corner.
+    expect(leaks.find((f) => f.ids.includes("note-sheet"))!.at.x).toBeGreaterThan(60);
+    // The label pass skips units altogether.
+    expect(sheetProof(metric, "s-1", { labelsOnly: true }).counts.unit_leak).toBe(0);
+  });
+
+  it("on a metric model, reads each printed line of a wrapped rich note once, without its list number", () => {
+    let m = sheetWithPlan();
+    m = run(m, { type: "create_text_note", itemId: "note-rich", ownerId: "s-1", at: { x: 60, y: 60 }, width: 60, paragraphs: [{ runs: [{ text: "KEEP " }, { text: "3 ft", bold: true }, { text: " CLEAR IN FRONT OF THE PANEL AT ALL TIMES" }], list: { kind: "numbered", level: 0 } }, { runs: [{ text: "SEAL ALL JOINTS" }], list: { kind: "numbered", level: 0 } }] });
+    const metric = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    const leaks = kinds(metric, "unit_leak").filter((f) => f.ids.includes("note-rich"));
+    expect(leaks.map((f) => [f.ids, f.source])).toEqual([[["note-rich"], "typed"]]);
+    expect(leaks[0]!.message).toMatch(/^metric model prints feet \(typed\): "KEEP 3 ft CLEAR/);
+  });
+
+  it("on a metric model, reads a note the sheet prints as a table once, as the table's cells, not also as the words it was typed in", () => {
+    let m = sheetWithPlan();
+    m = run(m, { type: "create_view", viewId: "v-detail", name: "Hose detail", viewType: "detail", props: { scale: 1 } });
+    m = run(m, { type: "place_viewport", viewportId: "vp-detail", sheetId: "s-1", viewId: "v-detail", center: { x: 650, y: 400 } });
+    m = run(m, { type: "create_text_note", itemId: "note-table", ownerId: "v-detail", at: { x: 10, y: 60 }, width: 80, paragraphs: [{ runs: [{ text: "ITEM | LENGTH" }] }, { runs: [{ text: "HOSE | 10 ft" }] }] });
+    const metric = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    // The paper prints the cell "10 ft"; the line "HOSE | 10 ft" it was typed as prints nowhere.
+    const hits = kinds(metric, "unit_leak").filter((f) => f.message.includes("10 ft"));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.message).toContain(`: "10 ft" (`);
+  });
+
+  it("on a metric model, counts a live diagram's labels as generated: the kernel writes them from the model, no person typed them", () => {
+    const b = referenceBuilding();
+    b.ok({ type: "create_view", viewId: "v-one-line", name: "One-line diagram", viewType: "detail", props: { diagram: { kind: "one_line", hints: { lengthMode: "shortest" } } } });
+    b.ok({ type: "create_sheet", sheetId: "s-e601", number: "E-601", name: "Electrical one-line diagram" });
+    b.ok({ type: "place_viewport", viewportId: "vp-one-line", sheetId: "s-e601", viewId: "v-one-line", center: { x: 300, y: 250 } });
+    expect(sheetProof(b.head, "s-e601").counts.unit_leak).toBe(0);
+    b.ok({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    // The feeder lengths are laid out in text boxes like notes, but they are not stored notes: they belong to the view.
+    const leaks = sheetProof(b.head, "s-e601").findings.filter((f) => f.kind === "unit_leak");
+    expect(leaks.map((f) => [f.ids, f.source, f.message])).toEqual(
+      ["L = 2'", "L = 4'", "L = 2'"].map((text) => [["v-one-line"], "generated", `metric model prints feet (generated): "${text}" (view v-one-line)`]),
+    );
+  });
+
+  it("expects a schedule's link cell the way the paper prints it: a document reference prints its label, which is no mismatch", () => {
+    let m = sheetWithPlan();
+    const drain = exampleFloorDrain();
+    const withCutSheet = { ...drain, instanceParams: [...drain.instanceParams, { name: "cut_sheet", label: "Cut sheet", kind: "text" }] };
+    m = run(m, { type: "place_part", partId: "fd-1", typeId: "test.drain", partType: withCutSheet, levelId: "L1", discipline: "plumbing", position: { x: 10 * FT, y: 10 * FT }, mark: "FD-1", values: { cut_sheet: "doc:part-1" } });
+    m = run(m, { type: "place_part", partId: "fd-2", typeId: "test.drain", levelId: "L1", discipline: "plumbing", position: { x: 20 * FT, y: 10 * FT }, mark: "FD-2", values: { cut_sheet: "[3 ft lead](doc:part-2)" } });
+    const def: ScheduleDefinition = { category: "plumbing_fixture", columns: [{ field: "mark" }, { field: "cut_sheet", heading: "CUT SHEET" }] };
+    m = run(m, { type: "create_view", viewId: "v-sched", name: "Fixtures", viewType: "schedule", props: { schedule: def } });
+    m = run(m, { type: "place_viewport", viewportId: "vp-2", sheetId: "s-1", viewId: "v-sched", center: { x: 650, y: 200 } });
+    // The schedule holds the references; the paper prints "Cut Sheet" and "3 ft lead".
+    expect(evaluateSchedule(m, def).rows).toEqual([["FD-1", "doc:part-1"], ["FD-2", "[3 ft lead](doc:part-2)"]]);
+    expect(kinds(m, "value_mismatch")).toEqual([]);
+    // Each printed cell is traced to its row: the label's feet are reported on the part that carries them.
+    const metric = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    expect(kinds(metric, "unit_leak").filter((f) => f.ids.includes("v-sched")).map((f) => f.ids)).toEqual([["fd-2", "v-sched"]]);
   });
 });

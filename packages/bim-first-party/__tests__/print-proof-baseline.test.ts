@@ -61,9 +61,12 @@ function headline(model: ModelState): Headline {
  * Ceilings, recorded 2026-12-09 on upstream/main ebf5f29f. Only ever lower these.
  * valueMismatches is 1 on purpose: sheet G-024 shows a title block with a
  * field it has no room to print (#716).
+ * generatedUnitLeaks is 946 in drawn text plus 71 sizes and lengths the live
+ * diagrams lay out in text boxes (air schematic, one-line, plumbing risers
+ * and isometric). Feet and inches a person typed into a note are not in it.
  */
 const IMPERIAL: Headline = { collisions: 1783, collisionsOutsideDenseViews: 131, crowdedLabels: 1304, crowdedLabelsOutsideDenseViews: 234, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 0 };
-const METRIC: Headline = { collisions: 1857, collisionsOutsideDenseViews: 133, crowdedLabels: 1319, crowdedLabelsOutsideDenseViews: 237, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 946 };
+const METRIC: Headline = { collisions: 1857, collisionsOutsideDenseViews: 133, crowdedLabels: 1319, crowdedLabelsOutsideDenseViews: 237, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 1017 };
 
 /** Every number over its ceiling, as "name: got > ceiling". Empty when the sheets print no new lie. */
 function over(got: Headline, ceiling: Headline): string[] {

@@ -24,15 +24,19 @@
  *   square feet or linear feet (#659), each tagged by source: `generated`
  *   (the kernel formatted a model value), `typed` (words a person entered) or
  *   `nominal` (a trade size such as 4" PVC, a name in metric markets too).
+ *   The words inside text boxes are read too: a note's are typed, a live
+ *   diagram's labels and a field block's lines are the kernel's.
  *
  * Pure: it builds scenes and reads the model, and changes nothing.
  */
 import { drawTag, tagHasLeader } from "../annotation/annotations";
+import { boxToPaper, type TextBlock } from "../annotation/text-note";
 import { documentIndex } from "../commands/views";
 import { resolveViewElement } from "../documents";
 import { unitSystemOf } from "../display-units";
 import { viewModelLevel } from "../levels";
 import { elementsOfKind } from "../store";
+import { formatScheduleCell } from "../schedules/cell-links";
 import { scheduleV2Paper } from "../schedules/paper";
 import { scheduleTable, type EvaluatedSchedule } from "../schedules/schedule";
 import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
@@ -201,6 +205,32 @@ function printed(t: TextPrim, owner: string | null, ownerKind: OwnerKind, viewId
   return { text: t.text, poly, center: centerOf(poly), box: bboxOf(poly), owner, ownerKind, viewId, vp };
 }
 
+/**
+ * What a text box prints, line by line. Its words are laid out in the box
+ * rather than drawn as text primitives, so the unit check reads them here.
+ * Only a stored note holds words a person typed. A field block's filled-in
+ * template and a live diagram's labels are laid out by the kernel from the
+ * model, so they are traced like the rest of its untraced text.
+ * A list number or bullet is not part of the words.
+ */
+function blockLines(model: ModelState, block: TextBlock, viewId: string | null, vp: number): PrintedText[] {
+  const item = elementOf(model, block.itemId);
+  const note = item?.kind === "drawing_item" && item.shape === "text";
+  const out: PrintedText[] = [];
+  for (const line of block.layout.lines) {
+    const text = line.pieces.filter((p) => !p.marker).map((p) => p.text).join("").trim();
+    if (!text) continue;
+    const poly = [
+      { x: line.left, y: line.top },
+      { x: line.right, y: line.top },
+      { x: line.right, y: line.top + line.height },
+      { x: line.left, y: line.top + line.height },
+    ].map((p) => boxToPaper(block, p));
+    out.push({ text, poly, center: centerOf(poly), box: bboxOf(poly), owner: note ? block.itemId : null, ownerKind: note ? "note" : "view", viewId, vp });
+  }
+  return out;
+}
+
 function noteBox(origin: Vec2, w: number, h: number, rotation: number): Vec2[] {
   const rad = (rotation * Math.PI) / 180;
   const c = Math.cos(rad);
@@ -266,6 +296,8 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   const viewTextKeys = new Set<string>();
   const index = documentIndex(model);
 
+  // Grid labels are the same for every view on the sheet: read them once, on the first view that needs them.
+  let grids: ReadonlyMap<string, string> | undefined;
   const viewIds: string[] = [];
   let vpIndex = 0;
   for (const { viewport, view: rawView } of sheetViewports(model, sheet)) {
@@ -286,7 +318,8 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
       continue;
     }
 
-    const owners = attribute(model, view, rawView, frame, texts, tags, index.itemsByOwner.get(view.id) ?? []);
+    grids ??= gridIdsByLabel(model);
+    const owners = attribute(model, view, rawView, frame, texts, tags, index.itemsByOwner.get(view.id) ?? [], grids);
     texts.forEach((t, i) => {
       const o = owners[i]!;
       const pt = printed(t, o.owner, o.kind, view.id, vp);
@@ -311,11 +344,16 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     if (p.kind !== "text" || viewTextKeys.has(key(p.text, p.at))) continue;
     allTexts.push(printed(p, null, "view", null, -1));
   }
-  const viewNoteIds = new Set(labels.filter((l) => l.ownerKind === "note").map((l) => l.owner));
+  const viewNotes = new Map<string | null, PrintedText>();
+  for (const l of labels) if (l.ownerKind === "note") viewNotes.set(l.owner, l);
   for (const b of scene.textBlocks ?? []) {
-    if (viewNoteIds.has(b.itemId)) continue;
-    const poly = noteBox(b.origin, b.layout.width, b.layout.height, b.rotation);
-    labels.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: null, vp: -1 });
+    const inView = viewNotes.get(b.itemId);
+    if (!inView) {
+      const poly = noteBox(b.origin, b.layout.width, b.layout.height, b.rotation);
+      labels.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: null, vp: -1 });
+    }
+    // Units read every text box the finished sheet prints, a view's and the sheet's own. A note the sheet turned into a table is not among them: its cells are text primitives, read above.
+    if (!opts.labelsOnly) allTexts.push(...blockLines(model, b, inView?.viewId ?? null, inView?.vp ?? -1));
   }
 
   const crowded = overlaps(labels, tol, findings);
@@ -349,6 +387,13 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
 
 const round = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
 
+/** Each grid's id by the label its bubble prints, from the kind index. */
+function gridIdsByLabel(model: ModelState): Map<string, string> {
+  const grids = new Map<string, string>();
+  for (const el of elementsOfKind(model.elements, "grid")) grids.set(el.label, el.id);
+  return grids;
+}
+
 /** Which element or drawing item printed each text of one view. */
 function attribute(
   model: ModelState,
@@ -358,6 +403,7 @@ function attribute(
   texts: readonly TextPrim[],
   tags: readonly { readonly elementId: string; readonly text: string; readonly at: Vec2 }[],
   items: readonly BimElement[],
+  grids: ReadonlyMap<string, string>,
 ): Array<{ owner: string | null; kind: OwnerKind }> {
   const toPaper = (p: Vec2) => modelToPaper(frame, p);
   const byKey = new Map<string, { owner: string; kind: OwnerKind }>();
@@ -396,8 +442,6 @@ function attribute(
     }
   }
   const marks = isPlan(view) ? safeMarks(model, rawView, frame) : [];
-  const grids = new Map<string, string>();
-  for (const el of elementsOfKind(model.elements, "grid")) grids.set(el.label, el.id);
 
   return texts.map((t) => {
     if (t.noteId) return { owner: t.noteId, kind: "dimension" as const };
@@ -438,8 +482,6 @@ function overlaps(labels: readonly PrintedText[], tol: number, findings: SheetPr
       if (a.owner !== null && a.owner === b.owner) continue;
       // The same words printed twice in place (a mask pass under the ink) are one label.
       if (a.text === b.text && Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) < 0.05) continue;
-      // A note box is checked against labels, not against text it holds itself.
-      if (a.ownerKind === "note" && b.ownerKind === "note" && a.vp === b.vp && a.vp === -1) continue;
       const depth = penetration(a.poly, b.poly);
       if (depth <= tol) continue;
       const covered = intersectionArea(a.poly, b.poly) / Math.max(1e-9, Math.min(polyArea(a.poly), polyArea(b.poly)));
@@ -520,7 +562,8 @@ function authoredTagTexts(model: ModelState): Set<string> {
 /**
  * Who wrote a leaked imperial string. Kernel-drawn dimension text, tags,
  * marks, scale labels and short measurement cells are generated; space names,
- * authored tag text and prose are typed. Untraced text counts as generated
+ * a note's words, authored tag text and prose are typed. Untraced text (a
+ * live diagram's labels and a field block's lines included) counts as generated
  * when the measurement is nearly all it says (at most 8 other letters).
  */
 function leakSource(t: PrintedText, authored: ReadonlySet<string>): UnitLeakSource {
@@ -585,14 +628,6 @@ function tagValueProof(model: ModelState, view: ViewElement, labels: readonly Pr
   }
 }
 
-/** What a link cell prints: a Markdown link or `label|url` prints its label (the URL rides along as the href). */
-function linkLabel(cell: string): string {
-  const md = cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-  const bar = md.indexOf("|");
-  const label = bar >= 0 ? md.slice(0, bar) : md;
-  return label.split(/\s+/).filter((w) => w && !w.includes("://")).join(" ").trim();
-}
-
 /** A list schedule's rows as evaluated from the model (v1 or v2); null for form schedules. */
 function evaluatedRows(model: ModelState, view: ViewElement): EvaluatedSchedule | null {
   try {
@@ -617,10 +652,14 @@ function scheduleProof(model: ModelState, view: ViewElement, frame: ViewFrame, t
   const ev = evaluatedRows(model, view);
   if (!ev) return owners;
   const cells: Array<{ r: number; c: number; up: string }> = [];
-  ev.rows.forEach((row, r) => row.forEach((cell, c) => {
-    const shown = linkLabel(cell);
-    if (shown) cells.push({ r, c, up: shown.toUpperCase() });
-  }));
+  ev.rows.forEach((row, r) => {
+    // A group row prints as written; every other cell prints what the schedule's own formatter makes of it (a link prints its label).
+    const groupRow = ev.rowStyles?.[r] === "group";
+    row.forEach((cell, c) => {
+      const shown = (groupRow ? cell : formatScheduleCell(cell, { columnKey: ev.columnKeys?.[c], heading: ev.headings[c] }).text).trim();
+      if (shown) cells.push({ r, c, up: shown.toUpperCase() });
+    });
+  });
   let next = 0;
   texts.forEach((t, i) => {
     const up = t.text.trim().toUpperCase();
