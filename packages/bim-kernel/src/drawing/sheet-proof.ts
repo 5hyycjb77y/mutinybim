@@ -32,6 +32,7 @@ import { documentIndex } from "../commands/views";
 import { resolveViewElement } from "../documents";
 import { unitSystemOf } from "../display-units";
 import { viewModelLevel } from "../levels";
+import { elementsOfKind } from "../store";
 import { scheduleV2Paper } from "../schedules/paper";
 import { scheduleTable, type EvaluatedSchedule } from "../schedules/schedule";
 import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
@@ -396,7 +397,7 @@ function attribute(
   }
   const marks = isPlan(view) ? safeMarks(model, rawView, frame) : [];
   const grids = new Map<string, string>();
-  for (const el of Object.values(model.elements)) if (el.kind === "grid") grids.set(el.label, el.id);
+  for (const el of elementsOfKind(model.elements, "grid")) grids.set(el.label, el.id);
 
   return texts.map((t) => {
     if (t.noteId) return { owner: t.noteId, kind: "dimension" as const };
@@ -452,7 +453,7 @@ function overlaps(labels: readonly PrintedText[], tol: number, findings: SheetPr
         kind: collides ? "collision" : "tight",
         ids,
         at: round({ x: (a.center.x + b.center.x) / 2, y: (a.center.y + b.center.y) / 2 }),
-        message: `estimated boxes of ${describe(a)} and ${describe(b)} ${collides ? "collide" : "touch"}: ${depth.toFixed(1)} mm deep, ${Math.round(covered * 100)} % covered`,
+        message: `estimated boxes of ${describe(a)} and ${describe(b)} ${collides ? "collide" : "touch"}: ${Math.round(covered * 100)} % covered`,
         ...(a.vp === b.vp && a.viewId ? { viewId: a.viewId } : {}),
       });
     }
@@ -499,10 +500,10 @@ function intersectionArea(subject: readonly Vec2[], clip: readonly Vec2[]): numb
 }
 
 /**
- * Trade sizes that stay imperial names in metric markets: conduit and pipe
- * sizes with their material (4" PVC, 3/4" EMT, 2" CU), nominal lumber (2x4).
+ * Trade sizes that stay imperial names in metric markets: a size with its
+ * material code (4" PVC, 3/4" EMT, 2" CU), nominal lumber (2x4).
  */
-const NOMINAL = /\d(?:[\d\s/.-]*\d)?\s*["″]\s*(?:Ø\s*)?(?:PVC|EMT|RMC|IMC|ENT|FMC|LFMC|CPVC|PEX|HDPE|DIP|DI|CI|CU|COPPER|STEEL|GALV|SCH\.?\s*\d+|NPS|CONDUIT|C)\b|\b[1-9]x(?:[2-9]|1[02])\b/i;
+const NOMINAL = /\d(?:[\d\s/.-]*\d)?\s*["″]\s*(?:Ø\s*)?(?:PVC|EMT|RMC|ENT|FMC|LFMC|CPVC|PEX|HDPE|DIP|DI|CI|CU|COPPER|STEEL|GALV|SCH\.?\s*\d+|NPS|C)\b|\b[1-9]x(?:[2-9]|1[02])\b/i;
 
 /** The imperial text is a trade size's name, not a length. */
 export function isNominalSize(text: string): boolean {
@@ -512,7 +513,7 @@ export function isNominalSize(text: string): boolean {
 /** Texts printed by authored `tag` elements (words a person typed), by host. */
 function authoredTagTexts(model: ModelState): Set<string> {
   const out = new Set<string>();
-  for (const el of Object.values(model.elements)) if (el.kind === "tag") out.add(`${el.targetId}|${el.text}`);
+  for (const el of elementsOfKind(model.elements, "tag")) out.add(`${el.targetId}|${el.text}`);
   return out;
 }
 
@@ -571,7 +572,7 @@ function tagValueProof(model: ModelState, view: ViewElement, labels: readonly Pr
     const hostId = item?.kind === "drawing_item" ? item.tag?.elementId : undefined;
     findings.push({ kind: "value_mismatch", ids: [l.owner!, ...(hostId ? [hostId] : [])], at: round(l.center), message: `tag prints "?" in view ${view.id}: its host has no value for the field the tag names` });
   }
-  const tagEls = Object.values(model.elements).filter((e): e is Extract<BimElement, { kind: "tag" }> => e.kind === "tag");
+  const tagEls = elementsOfKind(model.elements, "tag");
   if (tagEls.length === 0) return;
   for (const t of tags) {
     const authored = tagEls.find((e) => e.targetId === t.elementId && e.text === t.text);
