@@ -49,7 +49,10 @@ Rules:
   strike; set HW-1.`
 - `door_detailer.model_not_checked` (warning): the set has a detailing, but STR-1 can't be applied, so nothing was
   checked. The reasons are: no electrified lock, no latch, a powered operator, a lock that needs more than the lever,
-  a pair, an operation STR-1 doesn't model, or an unreadable detailing.
+  a pair, an operation STR-1 doesn't model, an unreadable stored operation, an unreadable detailing, or a detailing
+  saved under another spelling of the set's id (`hw-1` for `HW-1`: reported with both ids, never attached). It also
+  flags a detailing record whose id names no saved set: renaming a set moves its doors but not its detailing, so the
+  finding sits on the orphaned record until it is saved under the set's new id.
 
 `checkDoor` returns the full verdict, including every broken property and its states step by step, for a later viewer
 that replays the counterexample on the leaf.

@@ -122,9 +122,9 @@ describe("the detailing record", () => {
     expect(refusal(set, m, saveDetailing("HW-2", { entryWindowTicks: 20 }))).toBeNull();
   });
 
-  it("applies only to the set whose id it spells exactly", () => {
+  it("applies only to the set whose id it spells exactly; another spelling is reported, not attached", () => {
     const m = apply(set, model({ detailing: null }), [saveDetailing("hw-1", { outsidePlate: "exit_request_input" })]);
-    expect(withPackSet(set, () => checkDoor(m.elements, m.elements["D-1"]!).s)).toBe("not_detailed");
+    expect(withPackSet(set, () => checkDoor(m.elements, m.elements["D-1"]!))).toEqual({ s: "not_checked", setId: "HW-1", reason: "its detailing is saved as hw-1, not the set's id HW-1" });
   });
 
   it("the rules are read-only: linting leaves the model untouched", () => {

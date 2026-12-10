@@ -5,8 +5,8 @@
  * The verdict depends only on the constants, so it is computed once per distinct set of constants and reused
  * (STR-1 has at most a few thousand states even at its largest timers).
  */
-import { catalogEntryOf, type BimElement } from "@permitzip/bim-kernel";
-import { doorOf, doorOperation, resolveSet, type HardwareSetEntry } from "bim-pack-openings";
+import { catalogEntryOf, elementTypeValue, type BimElement } from "@permitzip/bim-kernel";
+import { doorOf, doorOperation, HARDWARE_SET_TYPE, OPERATION_KEY, quoted, resolveSet, type HardwareSetEntry } from "bim-pack-openings";
 import { DEFAULT_TIMERS, DETAILING_SCHEMA, type DetailingEntry } from "./detailing";
 import { explore, StateBudgetExceeded, type Violation } from "./explore";
 import { DETAILING_TYPE, type OpeningId } from "./ids";
@@ -63,15 +63,38 @@ export function str1Verdict(c: Str1Constants): ModelVerdict {
   return verdict;
 }
 
-/** The detailing saved for a set id, as stored; "unreadable" when a record is there but doesn't parse. */
-export function detailingOf(elements: Elements, setId: string): DetailingEntry | "none" | "unreadable" {
+/** A detailing filed under the set's key but spelled another way ("hw-1" for set "HW-1"): present, never attached. */
+export interface SpellingConflict {
+  readonly s: "spelling_conflict";
+  readonly storedId: string;
+}
+
+/**
+ * The detailing saved for a set id, as stored; "unreadable" when a record is there but doesn't parse. The kernel files
+ * "hw-1" and "HW-1" under one key; a detailing applies only to the set whose id it spells exactly, and one spelled
+ * another way is a conflict to report, not silence and not a match.
+ */
+export function detailingOf(elements: Elements, setId: string): DetailingEntry | SpellingConflict | "none" | "unreadable" {
   const stored = catalogEntryOf(elements, DETAILING_TYPE, setId);
   if (!stored) return "none";
-  // The kernel files "hw-1" and "HW-1" under one key; a detailing applies only to the set whose id it spells exactly.
   const storedId = Reflect.get(stored, "id");
-  if (typeof storedId === "string" && storedId !== setId) return "none";
+  if (typeof storedId === "string" && storedId !== setId) return { s: "spelling_conflict", storedId };
   const parsed = DETAILING_SCHEMA.safeParse(stored);
   return parsed.success ? parsed.data : "unreadable";
+}
+
+/**
+ * A detailing whose id names no saved hardware set. The kernel renames a set by moving its record and the doors that
+ * name it; the detailing is a record of this add-on that nothing renames, so after a rename (or a delete) it is
+ * orphaned and its doors read as not detailed. Null when a set is saved under the detailing's key.
+ */
+export function orphanedDetailingId(elements: Elements, el: BimElement): string | null {
+  if (el.kind !== "service_catalog") return null;
+  const entry = Reflect.get(el, "entry");
+  if (typeof entry !== "object" || entry === null || Reflect.get(entry, "type") !== DETAILING_TYPE) return null;
+  const id = Reflect.get(entry, "id");
+  if (typeof id !== "string") return null;
+  return catalogEntryOf(elements, HARDWARE_SET_TYPE, id) ? null : id;
 }
 
 export function checkDoor(elements: Elements, el: BimElement): DoorCheck {
@@ -82,6 +105,10 @@ export function checkDoor(elements: Elements, el: BimElement): DoorCheck {
   const detailing = detailingOf(elements, set.id);
   if (detailing === "none") return { s: "not_detailed" };
   if (detailing === "unreadable") return { s: "not_checked", setId: set.id, reason: "its detailing record can't be read" };
+  if ("s" in detailing) return { s: "not_checked", setId: set.id, reason: `its detailing is saved as ${quoted(detailing.storedId, 24)}, not the set's id ${quoted(set.id, 24)}` };
+  // A stored operation that isn't text is unreadable, not the absent operation's single swing.
+  const op = elementTypeValue(elements, door, OPERATION_KEY);
+  if (op !== undefined && op !== null && typeof op !== "string") return { s: "not_checked", setId: set.id, reason: "the door's stored operation can't be read" };
   const leaves = doorOperation(elements, door).leaves;
   if (leaves === "pair") return { s: "not_checked", setId: set.id, reason: "the door is a pair; STR-1 models one leaf" };
   if (leaves === "not_checked") return { s: "not_checked", setId: set.id, reason: "the door's operation isn't one STR-1 models" };
