@@ -6,10 +6,13 @@
  * cases.json names, with a counterexample of TLC's length.
  *
  * Every opening's TLC receipt is required (STR-1's from the P8 round; MOR-1's, STA-1's and CLS-1's from the step 2 run:
- * TLC 2.19, Colab CPU, 4 Dec 2026), and its counterexamples and counts must be the explorer's, state for state.
+ * TLC 2.19, Colab CPU, 4 Dec 2026; MAG-1's from the step 3 run, 6 Dec 2026), and its counterexamples and counts must be
+ * the explorer's, state for state. An opening still waiting on its run (graph/PENDING-TLC.md) lists its receipt checks
+ * as todos.
  */
+import { existsSync } from "node:fs";
 import { explore, MODEL_IDS, OPENING_MODELS, type ModelId } from "../src";
-import { loadCases, loadReceipt, openingDir, type CaseRow } from "./helpers/formal";
+import { loadCases, loadReceipt, openingDir, pendingFile, type CaseRow } from "./helpers/formal";
 
 /** cases.json, opening by opening: [case, expected kind, property]. */
 const EXPECTED: Readonly<Record<ModelId, readonly (readonly [string, string, string | null])[]>> = {
@@ -44,13 +47,23 @@ const EXPECTED: Readonly<Record<ModelId, readonly (readonly [string, string, str
     ["restart-clears-lockdown", "invariant", "LockCommandRetained"],
     ["both-levers-controlled", "invariant", "FreeEgress"],
   ],
+  "MAG-1": [
+    ["design", "pass", null],
+    ["rex-wrong-input", "invariant", "PIRRelease"],
+    ["button-bypassed", "invariant", "FreeEgress"],
+    ["fire-wrong-side", "invariant", "FireRelease"],
+    ["sensor-fail-secure", "invariant", "SensorLossRelease"],
+    ["unequal-timers", "pass", null],
+  ],
 };
 
-/** Pass cases other than design, and the constants each may change from design.cfg. */
+/** Pass cases other than design, and the constants each may change from design.cfg (MAG-1 names its timers apart). */
 const SUPPORTING: Readonly<Record<string, readonly string[]>> = {
   "unequal-timers": ["StrikeTime", "EntryWindow", "ExitUnlock"],
   "egress-with-ept-fault": ["AllowEPTBreak"],
+  "MAG-1/unequal-timers": ["GrantTicks", "RexTicks", "PushTicks"],
 };
+const supporting = (id: ModelId, short: string) => SUPPORTING[`${id}/${short}`] ?? SUPPORTING[short];
 
 const OPENINGS = MODEL_IDS.map((id) => ({ id, model: OPENING_MODELS[id], dir: openingDir(id), cases: loadCases(openingDir(id)) }));
 
@@ -90,10 +103,15 @@ describe.each(OPENINGS)("$id cases, checked as TLC checks them", ({ id, model, d
       expect([c.short, changed(c).length, model.switches.includes(changed(c)[0]!)]).toEqual([c.short, 1, true]);
     }
     for (const c of cases.filter((k) => k.expected.kind === "pass" && k.short !== "design")) {
-      expect([c.short, changed(c)]).toEqual([c.short, SUPPORTING[c.short]]);
+      expect([c.short, changed(c)]).toEqual([c.short, supporting(id, c.short)]);
       expect(c.cfg.invariants.every((n) => design.invariants.includes(n)) && c.cfg.properties.every((n) => design.properties.includes(n))).toBe(true);
     }
   });
+
+  if (existsSync(pendingFile(dir))) {
+    it.todo(`${id}: TLC's receipt, its counterexamples state for state and its counts (waits on the TLC run)`);
+    return;
+  }
 
   const receipt = loadReceipt(dir);
 

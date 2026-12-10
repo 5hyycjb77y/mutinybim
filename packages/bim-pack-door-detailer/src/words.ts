@@ -47,6 +47,16 @@ export const PROPERTY_MEANINGS: Readonly<Record<OpeningId, Readonly<Record<strin
     PowerLossSecure: "outside lever unlocked with power off",
     FireDoesNotUnlock: "a fire alarm changes the outside lever",
   },
+  "MAG-1": {
+    TypeOK: COMMON.TypeOK,
+    FreeEgress: "the exit button doesn't free the door from inside",
+    FireRelease: "mag lock stays powered in a fire alarm",
+    AllPowerLossRelease: "mag lock holds with all power off",
+    SensorLossRelease: "mag lock holds when the exit sensor loses power",
+    PIRRelease: "exit sensor detects but the mag lock stays powered",
+    ButtonRelease: "exit button pressed but the mag lock stays powered",
+    SecureAtRest: "mag lock released at rest",
+  },
 };
 
 export function meaningOf(opening: OpeningId, property: string): string {
@@ -72,12 +82,26 @@ export const STEP_WORDS: Readonly<Record<string, string>> = {
   EPTRepair: "transfer repaired",
   InsideLock: "lockdown",
   AuthReset: "authorised reset",
+  Motion: "exit sensor detects",
+  PressExit: "exit button pressed",
+  ReleaseExit: "exit button let go",
+  ExitByButton: "exit by the button",
+  ManualOpen: "door opened",
+  MainLoss: "main supply off",
+  MainReturn: "main supply back",
+  BatteryLoss: "standby battery off",
+  BatteryReturn: "standby battery back",
+  SensorLoss: "exit sensor power off",
+  SensorReturn: "exit sensor power back",
+  FireReset: "fire relay reset",
 };
 
 const STEP_OVERRIDES: Readonly<Partial<Record<OpeningId, Readonly<Record<string, string>>>>> = {
   "MOR-1": { HonourExit: "controller unlocks" },
   "STA-1": { HonourExit: "controller unlocks stair side" },
   "CLS-1": { HonourExit: "controller unlocks" },
+  // MAG-1's fire relay latches: the alarm clearing doesn't reset it (FireReset does).
+  "MAG-1": { FireOff: "alarm clears" },
 };
 
 export function stepWords(action: string, opening: OpeningId = "STR-1"): string {

@@ -9,15 +9,17 @@
 // are errors. Every result is evidence about a bounded design model, never an installation approval.
 //
 // Writes, per opening: results.json, proof/<case>.txt (TLC's log with staging paths replaced), and
-// graph/<case>.graph.json (canonical complete graph, scripts/tlc-graph.mjs). The jar is never committed: it is
-// fetched separately and pinned here by SHA-256.
+// graph/<case>.graph.json (canonical complete graph, scripts/tlc-graph.mjs). A graph bigger than
+// GRAPH_FILE_LIMIT_BYTES is not written: the receipt pins it by the SHA-256 of its canonical JSON (file null), as it
+// pins every graph. Each graph entry also pins the repeated-edge list (edges TLC produced more than once, with their
+// counts). The jar is never committed: it is fetched separately and pinned here by SHA-256.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { canonicalFromDot, parseConfig, parseTlcTrace, serializeGraph } from "./tlc-graph.mjs";
+import { canonicalFromDot, GRAPH_FILE_LIMIT_BYTES, parseConfig, parseTlcTrace, serializeGraph } from "./tlc-graph.mjs";
 
 // TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802), the tla2tools.jar of the tlaplus v1.7.4 release (MIT).
 const TLA2TOOLS_URL = "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar";
@@ -156,19 +158,21 @@ try {
       console.error(`GRAPH FAILED ${c.opening}/${c.id}\n${normalize(g.log).slice(-3000)}`);
       continue;
     }
-    const { graph, occurrences } = canonicalFromDot(readFileSync(dotFile, "utf8"));
+    const { graph, occurrences, repeated } = canonicalFromDot(readFileSync(dotFile, "utf8"));
     const text = serializeGraph(graph);
+    const bytes = Buffer.byteLength(text);
+    const repeatedText = JSON.stringify(repeated);
     const want = c.completeGraph;
     const agrees = graph.states.length === gn.distinct && occurrences + 1 === gn.generated &&
       (!want || (want.generated === gn.generated && want.states === gn.distinct && want.edges === graph.edges.length));
     if (!agrees) failed = true;
     mkdirSync(join(c.dir, "graph"), { recursive: true });
-    const graphFile = `graph/${c.id}.graph.json`;
-    writeFileSync(join(c.dir, graphFile), text);
+    const graphFile = bytes <= GRAPH_FILE_LIMIT_BYTES ? `graph/${c.id}.graph.json` : null;
+    if (graphFile) writeFileSync(join(c.dir, graphFile), text);
     writeFileSync(join(proof, `${c.id}.graph.txt`), normalize(g.log));
-    entry.graphs.push({ id: c.id, file: graphFile, sha256: sha(text), graphConfigSha256: sha(gcfg), generated: gn.generated, states: graph.states.length,
-      edges: graph.edges.length, occurrences, depth: depthOf(g.log), agreesWithCases: agrees });
-    console.log(`${agrees ? "GRAPH" : "GRAPH MISMATCH"} ${c.opening}/${c.id}: ${gn.generated} generated, ${graph.states.length} states, ${graph.edges.length} labelled edges, sha256 ${sha(text).slice(0, 16)}`);
+    entry.graphs.push({ id: c.id, file: graphFile, bytes, sha256: sha(text), graphConfigSha256: sha(gcfg), generated: gn.generated, states: graph.states.length,
+      edges: graph.edges.length, occurrences, repeatedEdges: repeated.length, repeatedSha256: sha(repeatedText), depth: depthOf(g.log), agreesWithCases: agrees });
+    console.log(`${agrees ? "GRAPH" : "GRAPH MISMATCH"} ${c.opening}/${c.id}: ${gn.generated} generated, ${graph.states.length} states, ${graph.edges.length} labelled edges, ${repeated.length} repeated, sha256 ${sha(text).slice(0, 16)}${graphFile ? "" : ` (${bytes} bytes: pinned by hash, no file)`}`);
   }
   // Evidence must not bind a source that changed while TLC ran.
   for (const [name, pin] of Object.entries(moduleSha256)) {

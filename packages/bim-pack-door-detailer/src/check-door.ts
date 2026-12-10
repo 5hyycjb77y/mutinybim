@@ -2,8 +2,11 @@
  * From a door to a verdict: the door's Openings hardware set, that set's detailing, the modelled opening's constants,
  * and the exploration of every reachable state. Read-only: nothing here writes the model.
  *
- * The verdict depends only on the opening and its constants, so it is computed once per distinct pair and reused
- * (every opening here stays under a few thousand states even at its largest timers).
+ * The verdict depends only on the opening and its constants, so it is computed once per distinct pair and reused.
+ * STR-1, MOR-1, STA-1 and CLS-1 stay under a few thousand states even at their largest timers. MAG-1 is bigger:
+ * 35,184 states as designed (about 0.3 s on a laptop) and at most 79,104 at the largest timers the mapping passes, so
+ * its first verdict for a set of constants can take longer than one edit's lint budget; the kernel then skips that
+ * lint block (never the save), and the cached verdict answers the next call.
  *
  * The rules always explore with the power transfer intact (AllowEPTBreak FALSE). What an open transfer conductor does
  * is fixed by the hardware, not by a setting: MOR-1 loses electrical entry and STA-1's stair side unlocks, while
@@ -12,7 +15,7 @@
  */
 import { catalogEntryOf, elementTypeValue, type BimElement } from "@permitzip/bim-kernel";
 import { doorOf, doorOperation, HARDWARE_SET_TYPE, OPERATION_KEY, quoted, resolveSet, type HardwareSetEntry } from "bim-pack-openings";
-import { DEFAULT_TIMERS, DETAILING_DEFAULTS, DETAILING_SCHEMA, type DetailingEntry } from "./detailing";
+import { DEFAULT_TIMERS, DETAILING_DEFAULTS, DETAILING_SCHEMA, MAG1_DEFAULT_TIMERS, TIMER_FIELDS, type DetailingEntry } from "./detailing";
 import { explore, StateBudgetExceeded, type State, type Violation } from "./explore";
 import { DETAILING_TYPE, type OpeningId } from "./ids";
 import { OPENING_MODELS, type ModelConstants } from "./models";
@@ -35,12 +38,17 @@ export type DoorCheck =
   | { readonly s: "not_checked"; readonly setId: string; readonly reason: string }
   | { readonly s: "checked"; readonly setId: string; readonly detailing: DetailingEntry; readonly verdict: ModelVerdict };
 
-/** The detailing fields each opening reads beyond the exit switch, the outside plate and the timers. */
-const OPENING_FIELDS: Readonly<Record<OpeningId, readonly (keyof typeof DETAILING_DEFAULTS)[]>> = {
-  "STR-1": [],
-  "MOR-1": ["powerTransfer"],
-  "STA-1": ["powerTransfer", "fireRelayCuts"],
-  "CLS-1": ["powerTransfer", "cardDuringLockdown", "lockdownAfterRestart"],
+type OptionalField = keyof typeof DETAILING_DEFAULTS | (typeof TIMER_FIELDS)[number];
+const OPTIONAL_FIELDS: readonly OptionalField[] = [...(Object.keys(DETAILING_DEFAULTS) as (keyof typeof DETAILING_DEFAULTS)[]), ...TIMER_FIELDS];
+const PANEL_TIMER_FIELDS = ["strikeTimeTicks", "entryWindowTicks", "exitUnlockTicks"] as const;
+
+/** The optional detailing fields each opening reads (beyond the exit switch and the outside plate, which all have). */
+const OPENING_FIELDS: Readonly<Record<OpeningId, readonly OptionalField[]>> = {
+  "STR-1": [...PANEL_TIMER_FIELDS],
+  "MOR-1": ["powerTransfer", ...PANEL_TIMER_FIELDS],
+  "STA-1": ["powerTransfer", "fireRelayCuts", ...PANEL_TIMER_FIELDS],
+  "CLS-1": ["powerTransfer", "cardDuringLockdown", "lockdownAfterRestart", ...PANEL_TIMER_FIELDS],
+  "MAG-1": ["fireRelayCuts", "pushButtonCuts", "sensorRelayMode", "strikeTimeTicks", "sensorHoldTicks", "pushButtonHoldTicks"],
 };
 
 const timersOf = (d: DetailingEntry) => ({
@@ -65,7 +73,7 @@ export function str1ConstantsFor(set: HardwareSetEntry, detailing: DetailingEntr
 }
 
 /** A mortise opening's constants (MOR-1, STA-1, CLS-1), or why the set and detailing can't be read as it. */
-function mortiseConstantsFor(id: Exclude<OpeningId, "STR-1">, set: HardwareSetEntry, d: DetailingEntry): ModelConstants | string {
+function mortiseConstantsFor(id: Exclude<OpeningId, "STR-1" | "MAG-1">, set: HardwareSetEntry, d: DetailingEntry): ModelConstants | string {
   if (set.electrifiedLock === undefined || set.electrifiedLock === "none") return "the set has no electrified lock for the mortise";
   if (set.latching === "none") return "the set has no latch for the mortise to hold";
   if (set.closingDevice === "operator") return `a powered operator isn't part of ${id}`;
@@ -78,15 +86,18 @@ function mortiseConstantsFor(id: Exclude<OpeningId, "STR-1">, set: HardwareSetEn
     case "MOR-1":
       if (set.electrifiedLock !== "fail_secure") return "MOR-1 models an EU (fail-secure) mortise; the set's lock is fail-safe";
       return { ...timersOf(d), WrongRexInput: d.exitSwitchInput === "other_input", BothLevers, AllowEPTBreak: false };
-    case "STA-1":
+    case "STA-1": {
       if (d.exitSwitchInput !== "exit_request_input") return "STA-1 models the inside switch on the exit-request input only";
+      const fire = d.fireRelayCuts ?? DETAILING_DEFAULTS.fireRelayCuts;
+      if (fire === "main_supply_only") return "STA-1 models one final DC bus, so its fire relay can't cut the main supply only";
       return {
         ...timersOf(d),
-        FireWrongSide: (d.fireRelayCuts ?? DETAILING_DEFAULTS.fireRelayCuts) === "controller_input",
+        FireWrongSide: fire === "controller_input",
         WrongFailSecure: set.electrifiedLock === "fail_secure",
         BothLevers,
         AllowEPTBreak: false,
       };
+    }
     case "CLS-1":
       if (set.electrifiedLock !== "fail_secure") return "CLS-1 models an EU (fail-secure) mortise; the set's lock is fail-safe";
       return {
@@ -99,13 +110,44 @@ function mortiseConstantsFor(id: Exclude<OpeningId, "STR-1">, set: HardwareSetEn
   }
 }
 
+/**
+ * MAG-1's constants, or why the set and detailing can't be read as it. A fail-safe mag lock on the frame holds the
+ * leaf on both sides, so the set must say its fail-safe lock holds the egress side; the release paths (the exit
+ * sensor, the exit button, the fire relay, loss of power) come from the detailing.
+ */
+function mag1ConstantsFor(set: HardwareSetEntry, d: DetailingEntry): ModelConstants | string {
+  if (set.electrifiedLock === undefined || set.electrifiedLock === "none") return "the set has no electrified lock for the mag lock";
+  if (set.electrifiedLock !== "fail_safe") return "MAG-1 models a fail-safe mag lock; the set's lock is fail-secure";
+  if (set.egressSide !== "held_when_locked") return "the mag lock holds the leaf on both sides; the set says its egress side is free";
+  if (set.closingDevice === "operator") return "a powered operator isn't part of MAG-1";
+  if (set.mechanicalLock === "several_operations" || set.mechanicalLock === "key_tool_or_knowledge") return "MAG-1 assumes no other lock holds the egress side; the set's lock does";
+  if (set.mechanicalLock === "one_operation") return "MAG-1 doesn't model the set's separate mechanical lock";
+  if (d.outsidePlate !== "none") return "MAG-1 has no outside plate";
+  if (d.exitSwitchInput === "exit_request_input") return "MAG-1 models the exit sensor in lock power or on an indication input only";
+  const fire = d.fireRelayCuts ?? DETAILING_DEFAULTS.fireRelayCuts;
+  if (fire === "controller_input") return "MAG-1 models the fire relay cutting lock power or the main supply only";
+  const grant = d.strikeTimeTicks ?? MAG1_DEFAULT_TIMERS.strikeTimeTicks;
+  const maxGrant = OPENING_MODELS["MAG-1"].timerLimits.GrantTicks!;
+  if (grant > maxGrant) return `MAG-1 checks a card grant of at most ${maxGrant} ticks; the detailing's strikeTimeTicks is ${grant}`;
+  return {
+    GrantTicks: grant,
+    RexTicks: d.sensorHoldTicks ?? MAG1_DEFAULT_TIMERS.sensorHoldTicks,
+    PushTicks: d.pushButtonHoldTicks ?? MAG1_DEFAULT_TIMERS.pushButtonHoldTicks,
+    RexWrongInput: d.exitSwitchInput === "other_input",
+    ButtonBypassed: (d.pushButtonCuts ?? DETAILING_DEFAULTS.pushButtonCuts) === "controller_input",
+    FireWrongSide: fire === "main_supply_only",
+    RexFailSafe: (d.sensorRelayMode ?? DETAILING_DEFAULTS.sensorRelayMode) === "fail_safe",
+  };
+}
+
 /** The detailing's opening and its constants for a hardware set, or why the pair can't be read as that opening. */
 export function constantsFor(set: HardwareSetEntry, detailing: DetailingEntry): { readonly opening: OpeningId; readonly constants: ModelConstants } | string {
   const id = detailing.opening;
-  for (const f of Object.keys(DETAILING_DEFAULTS) as (keyof typeof DETAILING_DEFAULTS)[]) {
+  for (const f of OPTIONAL_FIELDS) {
     if (detailing[f] !== undefined && !OPENING_FIELDS[id].includes(f)) return `the detailing's ${f} doesn't apply to ${id}`;
   }
-  const c = id === "STR-1" ? str1ConstantsFor(set, detailing) : mortiseConstantsFor(id, set, detailing);
+  if (id !== "MAG-1" && detailing.exitSwitchInput === "lock_power") return `${id} models the inside switch on a controller input, not in the lock's power`;
+  const c = id === "STR-1" ? str1ConstantsFor(set, detailing) : id === "MAG-1" ? mag1ConstantsFor(set, detailing) : mortiseConstantsFor(id, set, detailing);
   return typeof c === "string" ? c : { opening: id, constants: c as unknown as ModelConstants };
 }
 
@@ -119,7 +161,7 @@ export function modelVerdict(opening: OpeningId, c: ModelConstants): ModelVerdic
   if (hit) return hit;
   const model = OPENING_MODELS[opening];
   const order: readonly string[] = [...model.designInvariants, ...model.designProperties];
-  const x = explore(model.spec(c), { maxStates: 50_000 });
+  const x = explore(model.spec(c), { maxStates: model.maxStates });
   const violations = [...x.violations].sort((a, b) => a.trace.length - b.trace.length || order.indexOf(a.property) - order.indexOf(b.property));
   const verdict: ModelVerdict = { opening, constants: c, generated: x.generated, distinct: x.distinct, violations };
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);

@@ -9,15 +9,21 @@ Every example and test uses made-up openings. The output is design intent only, 
 - It needs the Openings add-on (`requires: openings ^0.8.0`). It reads the Openings door field
   `openings.hardware_set` and the hardware-set record, and never edits either.
 - It is built only through the add-on contract: one catalog record type, three lint rules and one read
-  (`door_detailer.showcase_commands`: five made-up doors a Showcase host adds when the add-on is opted in: DD-1 breaks
-  `AuthorizedRelease`, DD-3 raises a false forced-door alarm, DD-2 is the same opening wired as designed; DD-4 is a
-  CLS-1 classroom door whose card still unlocks it in lockdown, DD-5 the same door with the card refused).
+  (`door_detailer.showcase_commands`). The opt-in Showcase uses seven synthetic doors.
+
+| Opening | Detailer rules | Showcase findings and clean controls |
+| --- | --- | --- |
+| STR-1 | `egress_model`, `model_not_checked` | DD-1 fails `AuthorizedRelease`, DD-3 fails `NoFalseForcedDoorAlarm`, DD-2 is clean. |
+| MOR-1 | `egress_model`, `model_not_checked` | Covered by package fixtures. |
+| STA-1 | `egress_model`, `fire_reentry`, `model_not_checked` | Covered by package fixtures. |
+| CLS-1 | `egress_model`, `model_not_checked` | DD-4 fails `LockdownBlocksElectricalEntry`, DD-5 is clean. |
+| MAG-1 | `egress_model`, `model_not_checked` | DD-6 fails `FireRelease`, DD-7 is clean. |
 
 ## Licence and provenance
 
 Apache-2.0 (see LICENSE).
 
-- The TLA+ modules in `formal/parts/`, the original configs of STR-1, MOR-1, STA-1 and CLS-1 (every cfg except
+- The TLA+ modules in `formal/parts/`, the original configs of STR-1, MOR-1, STA-1, CLS-1 and MAG-1 (every cfg except
   `unequal-timers.cfg`) and the expected verdicts in their `cases.json` files are ported from the author's private door
   detailer, an earlier project. Its owner owns that code and its TLA+ parts, and on 3 Dec 2026 stated that they license
   them under Apache-2.0. Every commit that adds them carries a Developer Certificate of Origin (DCO) `Signed-off-by`
@@ -103,13 +109,39 @@ Rules for these openings:
   power off (`PowerLossReentry`). It is its own claim because re-entry is a different duty from free egress, and one
   stair door can carry both findings.
 
+## Step 3: MAG-1
+
+MAG-1 checks a synthetic single-leaf magnetic-lock opening. Its detailing record provides the model inputs.
+The Openings hardware set must describe a fail-safe lock holding the egress side. A separate mechanical lock,
+including a one-operation lock, lies outside this model. The door then receives a `model_not_checked` warning.
+
+| MAG-1 input | Detailing field | Bounds or default |
+| --- | --- | --- |
+| Sensor input | `exitSwitchInput` | Required |
+| Fire, button and sensor relay assumptions | `fireRelayCuts`, `pushButtonCuts`, `sensorRelayMode` | Defaults from `DETAILING_DEFAULTS` |
+| Card grant | `strikeTimeTicks` | 1–4 ticks, default 2 |
+| Sensor hold | `sensorHoldTicks` | 1–4 ticks, default 2 |
+| Button hold | `pushButtonHoldTicks` | 1–60 ticks, default 60 |
+
+Each tick represents 0.5 s. Unsupported hardware and inapplicable detailing fields produce a warning with the
+reason. In the Showcase, DD-6 receives one `door_detailer.egress_model` error for `FireRelease`. DD-7 differs
+only in its fire relay setting and passes all model properties.
+
+The design has 35,184 reachable states. Its verdict covers electrical release under the model's ideal contact,
+supply, sensor-event and leaf-motion assumptions. Detection reliability, one-operation physical egress, release
+latency and persistence of the timed hold across total power loss are outside that claim. Openings retains its own
+`openings.egress_held_fail_safe` warning where applicable. The Detailer reads the saved Openings data through the
+existing contract. It caches each verdict by model and constants. The largest supported timers reach 79,104 states.
+
 ## Why the lint result can be trusted, and how far
 
 1. The TLA+ model in `formal/` is the authority. TLC checks it (see `formal/README.md`).
 2. TLC dumps the complete state graph for every configuration of an opening, and the graphs are committed in
    canonical form with TLC's receipt and logs. STR-1's six (the design, the four faults, and an unequal-timer case)
    come from the P8 round. MOR-1's, STA-1's and CLS-1's 17 come from the step 2 run: TLC 2.19 (the pinned v1.7.4 jar)
-   on a Colab CPU runtime, 4 Dec 2026.
+   on a Colab CPU runtime, 4 Dec 2026. A graph over 512 KiB is pinned in the receipt by the SHA-256 of TLC's canonical
+   JSON and its repeated-edge list instead of being committed (MAG-1's are 1.3 to 6.4 MB). MAG-1's 6 come from the
+   step 3 run: the same jar on a Colab CPU runtime, 6 Dec 2026, every graph pinned by hash.
 3. `src/models/` holds a literal port of each model, and `src/explore.ts` explores it breadth-first.
 4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for every configuration of
    every opening. It also requires each fault to reproduce TLC's exact property and counterexample, state for state.

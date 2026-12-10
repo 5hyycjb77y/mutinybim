@@ -167,7 +167,6 @@ export function explore<S extends State>(spec: Spec<S>, options: ExploreOptions 
 
   search: for (let head = 0; !stopped && head < states.length; head++) {
     const from = states[head]!;
-    const fromKey = stateKey(vars, from);
     let successors = 0;
     for (let a = 0; a < spec.actions.length; a++) {
       for (const to of spec.actions[a]!.next(from)) {
@@ -179,7 +178,8 @@ export function explore<S extends State>(spec: Spec<S>, options: ExploreOptions 
           stopped = true;
           break search;
         }
-        if (stateKey(vars, to) === fromKey) continue;
+        // The state index already identifies the full variable tuple, including stuttering steps.
+        if (i === head) continue;
         for (const prop of spec.actionProperties) {
           if (broken.has(prop.name) || prop.holds(from, to)) continue;
           broken.add(prop.name);

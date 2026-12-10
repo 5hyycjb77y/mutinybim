@@ -50,7 +50,22 @@ export interface TlcReceipt {
     readonly traceStates: number;
     readonly trace: readonly { readonly action: string | null; readonly state: Readonly<Record<string, boolean | number | string>> }[];
   }[];
-  readonly graphs: readonly { readonly id: string; readonly file: string; readonly sha256: string; readonly generated: number; readonly states: number; readonly edges: number; readonly depth: number | null }[];
+  /**
+   * One per case. `file` is null when the graph is over GRAPH_FILE_LIMIT_BYTES and pinned by `sha256` only. `bytes` and
+   * the repeated-edge pin (`repeatedEdges`, `repeatedSha256`) are in receipts written since step 3, not in earlier ones.
+   */
+  readonly graphs: readonly {
+    readonly id: string;
+    readonly file: string | null;
+    readonly bytes?: number;
+    readonly sha256: string;
+    readonly generated: number;
+    readonly states: number;
+    readonly edges: number;
+    readonly repeatedEdges?: number;
+    readonly repeatedSha256?: string;
+    readonly depth: number | null;
+  }[];
 }
 
 /** Standard modules TLC ships; a receipt doesn't bind them. */

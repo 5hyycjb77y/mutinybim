@@ -22,16 +22,27 @@ installation, and no file describes a real door, building or product.
     unlocks it for re-entry; the inside lever stays free. Five invariants.
   - `CLS1Opening.tla`: CLS-1, a classroom lockdown door. An EU mortise, an inside lockdown button that holds the lock
     until an authorised reset, and an RX that only monitors. Six invariants and one action property.
+  - `MAG1Opening.tla` composes the four MAG-1 parts (`FireAlarmRelay.tla`, `MagLock.tla`, `RexSensor.tla`
+    and `TimedExitButton.tla`) and checks eight invariants. Two disjuncts can generate the same labelled
+    successor. The TypeScript port preserves its multiplicity when comparing against TLC.
 - `openings/<ID>/`: `design.cfg` (the nominal settings and every check), one `.cfg` per injected fault or supporting
   check, and `cases.json`, the expected verdict for each config: the property TLC must name, the counterexample length,
   and the size of the complete graph. STR-1, MOR-1 and STA-1 also have `unequal-timers.cfg` (the design wiring with
-  strike 8, entry window 3 and exit unlock 6 ticks). MOR-1's `egress-with-ept-fault.cfg` lets the EPT conductor open and
+  strike 8, entry window 3 and exit unlock 6 ticks), and MAG-1 has one with card grant 4, sensor hold 3 and button
+  hold 6 ticks (its design.cfg gives the grant and the sensor the same 2, so a port that swapped them would pass every
+  other MAG-1 graph). MAG-1's fault cfgs are named as in the earlier project with hyphens for underscores. MOR-1's `egress-with-ept-fault.cfg` lets the EPT conductor open and
   checks that free egress, fire egress and fail-secure on power loss still hold.
   - TLC's output is committed beside them: `results.json` (the receipt), `proof/` (TLC's logs) and `graph/` (one
-    canonical complete graph per config). The tests require all three for every opening. STR-1's come from the P8
-    round; MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configs). An opening
-    added later may carry `graph/PENDING-TLC.md` until its TLC run lands, only while the graph test lists it as allowed
-    to wait.
+    canonical complete graph per config, for each graph under the file limit). The tests require the receipt and the
+    logs for every opening, and a graph file exactly where the receipt names one. STR-1's come from the P8
+    round; MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configs); MAG-1's
+    from the step 3 run (TLC 2.19, Colab CPU, 6 Dec 2026, 6 configs, every graph pinned by hash, so it has no
+    `graph/` folder). An opening added later may carry `graph/PENDING-TLC.md` until its TLC run lands, only while the
+    graph test lists it as allowed to wait.
+  - A canonical graph over 512 KiB (`GRAPH_FILE_LIMIT_BYTES`) is not written as a file. The receipt pins it by the
+    SHA-256 of TLC's canonical JSON (with `file: null` and its size), and the explorer's canonical JSON must hash the
+    same. Every receipt written since step 3 also pins each graph's repeated-edge list: the edges TLC produced more
+    than once, identified by their index in the canonical graph and their multiplicity.
 
 ## Labels
 
@@ -41,8 +52,8 @@ instantly. TO MEASURE means an unknown that needs a bench, such as keeper releas
 
 ## Where these files came from
 
-The parts, the four opening wirings, the original configs of STR-1, MOR-1, STA-1 and CLS-1 and the expected verdicts in
-their `cases.json` files are ported from the author's private door detailer. Its owner owns that code and its TLA+
+The parts, the five opening wirings, the original configs of STR-1, MOR-1, STA-1, CLS-1 and MAG-1 and the expected
+verdicts in their `cases.json` files are ported from the author's private door detailer. Its owner owns that code and its TLA+
 parts, and on 3 Dec 2026 stated that they license them under Apache-2.0 (the package LICENSE). Every commit that adds
 them carries a Developer Certificate of Origin (DCO) `Signed-off-by` line. The `unequal-timers.cfg` files were written
 here, and so were the witness lengths, graph sizes and unequal-timer rows in the `cases.json` files. In porting, every

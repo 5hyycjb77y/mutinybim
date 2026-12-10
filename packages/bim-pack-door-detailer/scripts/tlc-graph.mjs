@@ -3,6 +3,9 @@
 // process access, so it can be imported anywhere.
 
 export const GRAPH_FORMAT = "door-detailer-graph-v1";
+// A canonical graph bigger than this is pinned by its SHA-256 in the receipt instead of being written as a file
+// (src/canonical-graph.ts holds the same number; a test holds the two equal).
+export const GRAPH_FILE_LIMIT_BYTES = 512 * 1024;
 
 const byCodeUnits = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const fail = (message) => {
@@ -48,7 +51,7 @@ export function canonicalize(records, transitions, initial) {
   const dictionaries = columns.map((col) => new Map(col.map((v, i) => [JSON.stringify(v), i])));
   const actions = [...new Set(transitions.map((t) => t[1]))].sort(byCodeUnits);
   const actionIndex = new Map(actions.map((a, i) => [a, i]));
-  const seen = new Set();
+  const times = new Map();
   const edges = [];
   for (const [from, label, to] of transitions) {
     const a = order.get(from);
@@ -56,11 +59,16 @@ export function canonicalize(records, transitions, initial) {
     if (a === undefined || b === undefined) fail(`transition ${from} -> ${to} names an unknown state`);
     const edge = [a, actionIndex.get(label), b];
     const key = edge.join(",");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    edges.push(edge);
+    const n = times.get(key);
+    times.set(key, (n ?? 0) + 1);
+    if (n === undefined) edges.push(edge);
   }
   edges.sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
+  // Each edge produced more than once, as [index into edges, times produced]: kept beside the graph, not in it.
+  const repeated = edges.flatMap((e, i) => {
+    const n = times.get(e.join(","));
+    return n > 1 ? [[i, n]] : [];
+  });
   const init = order.get(initial[0]);
   if (init === undefined) fail("the initial state is not a state");
   return {
@@ -74,6 +82,7 @@ export function canonicalize(records, transitions, initial) {
       edges,
     },
     occurrences: transitions.length,
+    repeated,
   };
 }
 

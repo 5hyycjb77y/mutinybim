@@ -6,10 +6,15 @@
  * committed graphs and a receipt bound to the current bytes of the TLA+ modules that opening reads.
  *
  * The gate is mandatory for every opening: without TLC's graphs this file fails. STR-1's graphs come from the P8 round;
- * MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configurations). An opening
- * added later may wait on its TLC run only while MAY_BE_PENDING names it: then graph/PENDING-TLC.md stands alone in
- * its folder, its byte-for-byte gate is NOT checked, and the output lists it as a todo. Remove the id in the change
- * that commits its graphs.
+ * MOR-1's, STA-1's and CLS-1's from the step 2 run (TLC 2.19, Colab CPU, 4 Dec 2026, 17 configurations); MAG-1's
+ * from the step 3 run (TLC 2.19, Colab CPU, 6 Dec 2026, 6 configurations). An opening added later may wait on its TLC run
+ * only while MAY_BE_PENDING names it: then graph/PENDING-TLC.md stands alone in its folder, its byte-for-byte gate is
+ * NOT checked, and the output lists it as a todo. Remove the id in the change that commits its graphs.
+ *
+ * A TLC graph over GRAPH_FILE_LIMIT_BYTES is not committed as a file (MAG-1's are 1.3 to 6.4 MB): the receipt pins
+ * it by the SHA-256 of TLC's canonical JSON, and the explorer's canonical JSON must hash the same, so the bytes
+ * compared are the same bytes. A graph under the limit must be committed as a file. Where the receipt pins TLC's
+ * repeated-edge list (receipts since step 3), the explorer's list must hash the same too.
  *
  * Counts alone are not evidence: the last blocks show wrong ports whose counts all match and which only the graph
  * comparison rejects.
@@ -17,10 +22,11 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { canonicalFromExploration, explore, MODEL_IDS, OPENING_MODELS, serializeGraph, type ModelConstants, type ModelId, type OpeningModel, type Spec, type State } from "../src";
+import { GRAPH_FILE_LIMIT_BYTES as JS_GRAPH_FILE_LIMIT_BYTES } from "../scripts/tlc-graph.mjs";
+import { canonicalFromExploration, explore, GRAPH_FILE_LIMIT_BYTES, MODEL_IDS, OPENING_MODELS, serializeGraph, type ModelConstants, type ModelId, type OpeningModel, type Spec, type State } from "../src";
 import { FORMAL, graphFile, graphFilesPresent, loadCases, loadReceipt, moduleClosure, openingDir, pendingFile, type CaseRow } from "./helpers/formal";
 
-/** The openings allowed to wait on TLC: none since the step 2 run. STR-1 never is. */
+/** The openings allowed to wait on TLC: none now. STR-1 never is. */
 const MAY_BE_PENDING: readonly ModelId[] = [];
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
@@ -45,8 +51,14 @@ function constantsOf(o: Opening, c: CaseRow): ModelConstants {
 
 /** The complete graph, no checks: what TLC dumps with INIT Init / NEXT Next. */
 const completeGraph = (o: Opening, k: ModelConstants) => explore(o.model.spec(k, { invariants: [], properties: [] }));
-const tlcGraph = (o: Opening, short: string) => readFileSync(graphFile(short, o.dir));
 const graphSha = (spec: Spec<State>) => sha(serializeGraph(canonicalFromExploration(explore(spec)).graph));
+/** TLC's graph for a case as its receipt pins it (the receipt test holds a committed file to the same hash). */
+const tlcEntry = (o: Opening, short: string) => {
+  const g = loadReceipt(o.dir)?.graphs.find((k) => k.id === short);
+  if (!g) throw new Error(`${o.id}/${short}: no graph in TLC's receipt`);
+  return g;
+};
+const tlcSha = (o: Opening, short: string) => tlcEntry(o, short).sha256;
 
 describe("every opening in formal/openings/ is ported, and every port has its folder", () => {
   it("the folders and the models table name the same openings", () => {
@@ -57,6 +69,10 @@ describe("every opening in formal/openings/ is ported, and every port has its fo
   it("only listed openings wait on TLC, and every listed one still does (STR-1 never)", () => {
     expect(OPENINGS.filter((o) => o.pending).map((o) => o.id)).toEqual([...MAY_BE_PENDING]);
     expect(MAY_BE_PENDING).not.toContain("STR-1");
+  });
+
+  it("the graph file limit is one number in both canonical-graph twins", () => {
+    expect([GRAPH_FILE_LIMIT_BYTES, JS_GRAPH_FILE_LIMIT_BYTES]).toEqual([512 * 1024, 512 * 1024]);
   });
 });
 
@@ -94,13 +110,22 @@ describe.each(GATED)("$id complete graphs: TLC's committed graphs (mandatory gat
     expect([existsSync(pendingFile(o.dir)), loadReceipt(o.dir) !== null]).toEqual([false, true]);
   });
 
-  it("there is one TLC graph per case, and no other", () => {
-    expect(present).toEqual(o.cases.map((c) => `${c.short}.graph.json`).sort());
+  it("each case's graph is a committed file exactly when the receipt names one, and no other file is there", () => {
+    const named = o.cases.filter((c) => tlcEntry(o, c.short).file !== null);
+    expect(present).toEqual(named.map((c) => `${c.short}.graph.json`).sort());
+    for (const c of named) expect([c.short, tlcEntry(o, c.short).file]).toEqual([c.short, `graph/${c.short}.graph.json`]);
   });
 
-  it.each(o.cases.map((c) => [c.short, c] as const))("%s: the explorer's canonical graph is byte-identical to TLC's", (_, c) => {
-    const ours = serializeGraph(canonicalFromExploration(completeGraph(o, constantsOf(o, c))).graph);
-    expect(sha(ours)).toBe(sha(tlcGraph(o, c.short)));
+  it.each(o.cases.map((c) => [c.short, c] as const))("%s: the explorer's canonical graph is byte-identical to TLC's (file, or pinned hash over the limit)", (_, c) => {
+    const { graph, repeated } = canonicalFromExploration(completeGraph(o, constantsOf(o, c)));
+    const ours = serializeGraph(graph);
+    const tlc = tlcEntry(o, c.short);
+    if (tlc.file !== null) expect(sha(ours)).toBe(sha(readFileSync(graphFile(c.short, o.dir))));
+    // A graph under the limit can't hide behind its hash: it must be a file.
+    else expect([Buffer.byteLength(ours) > GRAPH_FILE_LIMIT_BYTES, tlc.bytes]).toEqual([true, Buffer.byteLength(ours)]);
+    expect(sha(ours)).toBe(tlc.sha256);
+    if (tlc.repeatedSha256 !== undefined) expect([tlc.repeatedEdges, tlc.repeatedSha256]).toEqual([repeated.length, sha(JSON.stringify(repeated))]);
+    else expect(repeated).toEqual([]);
   });
 
   it("the receipt is TLC 2.19 from the pinned jar, bound to today's bytes of the modules this opening reads, its cases and configs, every result matched", () => {
@@ -118,7 +143,7 @@ describe.each(GATED)("$id complete graphs: TLC's committed graphs (mandatory gat
     expect(r!.cases.map((k) => k.id)).toEqual(o.cases.map((c) => c.short));
     for (const c of o.cases) expect([c.short, r!.cases.find((k) => k.id === c.short)?.configSha256]).toEqual([c.short, sha(readFileSync(join(o.dir, c.config)))]);
     expect([r!.allExpectedResultsMatched, r!.allGraphsAgree, r!.graphs.length]).toEqual([true, true, o.cases.length]);
-    for (const g of r!.graphs) expect([g.id, g.sha256]).toEqual([g.id, sha(readFileSync(join(o.dir, g.file)))]);
+    for (const g of r!.graphs) if (g.file !== null) expect([g.id, g.sha256]).toEqual([g.id, sha(readFileSync(join(o.dir, g.file)))]);
   });
 
   it("TLC's depth and counts for every graph equal the explorer's", () => {
@@ -133,6 +158,10 @@ describe.each(GATED)("$id complete graphs: TLC's committed graphs (mandatory gat
 
 it("STR-1's receipt reads exactly the four STR-1 modules", () => {
   expect(moduleClosure("STR1Opening")).toEqual(["Panel.tla", "STR1Opening.tla", "Strike.tla", "Supply.tla"]);
+});
+
+it("MAG-1's receipt reads Supply, Panel, the four step 3 parts and its own wiring", () => {
+  expect(moduleClosure("MAG1Opening")).toEqual(["FireAlarmRelay.tla", "MAG1Opening.tla", "MagLock.tla", "Panel.tla", "RexSensor.tla", "Supply.tla", "TimedExitButton.tla"]);
 });
 
 it("each step 2 opening reads Supply, Panel, PowerTransfer, ElectrifiedMortise and its own wiring", () => {
@@ -161,7 +190,7 @@ describe.each(GATED)("$id: the gate rejects wrong ports whose counts all match",
       ...c.completeGraph,
       depth: completeGraph(o, k).depth,
     });
-    expect(graphSha(wrong)).not.toBe(sha(tlcGraph(o, c.short)));
+    expect(graphSha(wrong)).not.toBe(tlcSha(o, c.short));
   });
 });
 
@@ -170,7 +199,7 @@ describe("a HonourExit that drops a longer strike timer: only an unequal-timer c
   // graphs pin it for all three.
   it.each([["STR-1", 1545, 296], ["MOR-1", 1545, 296], ["STA-1", 1641, 312]] as const)("%s: every 4/2/4 graph passes it; only TLC's unequal-timer graph rejects it (%i/%i)", (id, generated, distinct) => {
     const o = OPENINGS.find((k) => k.id === id)!;
-    const rejectedBy = o.cases.filter((c) => graphSha(dropsLongerTimer(o, constantsOf(o, c))) !== sha(tlcGraph(o, c.short))).map((c) => c.short);
+    const rejectedBy = o.cases.filter((c) => graphSha(dropsLongerTimer(o, constantsOf(o, c))) !== tlcSha(o, c.short)).map((c) => c.short);
     expect(rejectedBy).toEqual(["unequal-timers"]);
     const x = explore(dropsLongerTimer(o, constantsOf(o, o.cases.find((c) => c.short === "unequal-timers")!)));
     expect([x.generated, x.distinct]).toEqual([generated, distinct]);
@@ -178,6 +207,6 @@ describe("a HonourExit that drops a longer strike timer: only an unequal-timer c
 
   it("CLS-1: no committed graph rejects it (its design sends no exit request, and its fault cases run 4/2/4)", () => {
     const o = OPENINGS.find((k) => k.id === "CLS-1")!;
-    expect(o.cases.filter((c) => graphSha(dropsLongerTimer(o, constantsOf(o, c))) !== sha(tlcGraph(o, c.short)))).toEqual([]);
+    expect(o.cases.filter((c) => graphSha(dropsLongerTimer(o, constantsOf(o, c))) !== tlcSha(o, c.short))).toEqual([]);
   });
 });

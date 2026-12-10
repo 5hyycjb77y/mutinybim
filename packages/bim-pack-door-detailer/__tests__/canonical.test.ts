@@ -26,20 +26,28 @@ const ALL = MODEL_IDS.flatMap((id) => loadCases(openingDir(id)).map((c) => [`${i
 const graphOf = (c: typeof STR1_DESIGN) => explore(str1Spec(c, { invariants: [], properties: [] }));
 
 describe("canonical graphs: TypeScript and JavaScript twins agree", () => {
-  it.each(ALL)("%s: TS from DOT == JS from DOT == TS from the explorer, byte for byte", (_, id, c) => {
+  it.each(ALL)("%s: TS from DOT == JS from DOT == TS from the explorer, byte for byte, with the same repeated edges", (_, id, c) => {
     const x = explore(OPENING_MODELS[id].spec(c.cfg.constants, { invariants: [], properties: [] }));
     const dot = asTlcDot(x);
-    const fromExplorer = serializeGraph(canonicalFromExploration(x).graph);
-    expect(serializeGraph(canonicalFromDot(dot).graph)).toBe(fromExplorer);
-    expect(js.serializeGraph(js.canonicalFromDot(dot).graph)).toBe(fromExplorer);
+    const ours = canonicalFromExploration(x);
+    const fromExplorer = serializeGraph(ours.graph);
+    const ts = canonicalFromDot(dot);
+    const plain = js.canonicalFromDot(dot);
+    expect(serializeGraph(ts.graph)).toBe(fromExplorer);
+    expect(js.serializeGraph(plain.graph)).toBe(fromExplorer);
+    expect([ts.occurrences, ts.repeated, plain.occurrences, plain.repeated]).toEqual([ours.occurrences, ours.repeated, ours.occurrences, ours.repeated]);
+    // Only MAG-1 has repeated edges (its Card and Motion, once per live supply).
+    expect([id, ours.repeated.length > 0]).toEqual([id, id === "MAG-1"]);
   });
 
-  it("a transition TLC writes twice is kept once and counted twice", () => {
+  it("a transition TLC writes twice is kept once, counted twice, and listed as repeated", () => {
     const x = graphOf(STR1_DESIGN);
     const once = canonicalFromDot(asTlcDot(x));
     const twice = canonicalFromDot(asTlcDot(x, true));
     expect([twice.occurrences - once.occurrences, serializeGraph(twice.graph) === serializeGraph(once.graph)]).toEqual([1, true]);
-    expect(js.canonicalFromDot(asTlcDot(x, true)).occurrences).toBe(twice.occurrences);
+    expect([once.repeated.length, twice.repeated.length, twice.repeated[0]![1]]).toEqual([0, 1, 2]);
+    const plain = js.canonicalFromDot(asTlcDot(x, true));
+    expect([plain.occurrences, plain.repeated]).toEqual([twice.occurrences, twice.repeated]);
   });
 
   it("refuses what it can't read: a tooltip that differs, an unknown record, two initial states, an unsupported value", () => {
