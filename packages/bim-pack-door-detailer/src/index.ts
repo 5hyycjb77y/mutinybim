@@ -11,4 +11,5 @@ export { explore, enabled, stateKey, StateBudgetExceeded, type Spec, type State,
 export { canonicalize, canonicalFromDot, canonicalFromExploration, serializeGraph, decodeState, parseTlcState, parseTlcValue, GRAPH_FORMAT, type CanonicalGraph, type Canonicalized } from "./canonical-graph";
 export { str1Spec, checkStr1Constants, STR1_DESIGN, STR1_VARIABLES, STR1_DESIGN_INVARIANTS, STR1_DESIGN_PROPERTIES, type Str1Constants, type Str1State, type Str1Property, type Str1Options } from "./models/str1";
 export { PROPERTY_MEANING, STEP_WORDS, stepWords } from "./words";
-
+export { DOOR_DETAILER_READS } from "./reads";
+export { doorDetailerShowcaseCommands, DETAILER_SHOWCASE_DOORS, type DetailerShowcaseOptions } from "./showcase";

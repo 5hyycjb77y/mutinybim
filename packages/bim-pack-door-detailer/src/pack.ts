@@ -3,14 +3,16 @@
  * reachable state of it. It reads the Openings add-on's hardware sets and never edits them. Its TLA+ models live in
  * formal/, checked by TLC; the rules run a TypeScript port whose state graph a test holds equal to TLC's.
  */
-import { CATALOG_ENTRY_POINT, LINT_RULE_POINT, contribute, definePack, type ErasedContribution, type Pack } from "@permitzip/bim-pack/runtime";
+import { CATALOG_ENTRY_POINT, LINT_RULE_POINT, PACK_READ_POINT, contribute, definePack, type ErasedContribution, type Pack } from "@permitzip/bim-pack/runtime";
 import { DETAILING_ROW } from "./detailing";
 import { OPENINGS_PACK_ID, OPENINGS_RANGE, PACK_ID, PACK_VERSION } from "./ids";
+import { DOOR_DETAILER_READS } from "./reads";
 import { EGRESS_MODEL_RULES } from "./rules/egress-model";
 
 export const DOOR_DETAILER_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CATALOG_ENTRY_POINT, [DETAILING_ROW]),
   contribute(LINT_RULE_POINT, [...EGRESS_MODEL_RULES]),
+  contribute(PACK_READ_POINT, DOOR_DETAILER_READS),
 ];
 
 export const DOOR_DETAILER_PACK: Pack = definePack(
