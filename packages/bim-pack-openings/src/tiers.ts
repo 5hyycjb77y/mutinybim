@@ -22,12 +22,12 @@
  * clause, never code text.
  */
 import type { Finding } from "@permitzip/bim-pack/runtime";
-import type { LibraryRuleId, OpeningsRuleId } from "./ids";
+import type { LayoutRuleId, LibraryRuleId, OpeningsRuleId } from "./ids";
 
 /** Worst first. */
 export const TIERS = ["life_safety", "code", "coordination", "cosmetic"] as const;
 export type Tier = (typeof TIERS)[number];
-export type AnyOpeningsRuleId = OpeningsRuleId | LibraryRuleId;
+export type AnyOpeningsRuleId = OpeningsRuleId | LibraryRuleId | LayoutRuleId;
 
 export interface Citation {
   readonly code: string | null;
@@ -127,6 +127,9 @@ export const RULE_BASIS: { readonly [K in AnyOpeningsRuleId]: RuleBasis } = {
     citation: slot("Same clause as openings.rated_door_leaf_closing"),
     notChecked: { standsFor: ["openings.rated_door_leaf_closing", "openings.pair_hardware_missing", "openings.pair_hardware_on_single_leaf"] },
   },
+
+  // Layout rules (ids.ts LAYOUT_RULE_IDS). A leaf that can't open narrows the way out through the door.
+  "openings.door_swing_plan_overlap": { tier: "coordination", citation: slot("Clear width and maneuvering clearance at doors; plan overlap only, height not checked") },
 
   // Opening-library rules (ids.ts LIBRARY_RULE_IDS, one per gate).
   // The four "record missing" rules (no door type, frame type, security type or weathering set) share one rule: each

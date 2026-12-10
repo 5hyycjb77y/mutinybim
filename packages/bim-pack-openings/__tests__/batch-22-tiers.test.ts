@@ -5,13 +5,13 @@
 // block pins the gate fixture's findings as they were at cb9d7e5d, before tiers existed. All values are made up.
 import { runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { LINT_RULE_POINT, type Finding, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { ALL_LIBRARY_RULE_IDS, ALL_RULE_IDS, PACK_ID, RETIRED_RULE_IDS, RULE_BASIS, TIERS, compareFindings, isNotChecked, sortFindings, tierOf, type AnyOpeningsRuleId, type Tier } from "../src";
+import { ALL_LAYOUT_RULE_IDS, ALL_LIBRARY_RULE_IDS, ALL_RULE_IDS, PACK_ID, RETIRED_RULE_IDS, RULE_BASIS, TIERS, compareFindings, isNotChecked, sortFindings, tierOf, type AnyOpeningsRuleId, type Tier } from "../src";
 import { buildGateModel } from "./fixtures/made-up-openings";
 import { openingsSet } from "./helpers/model";
 
 const set = openingsSet();
 const base = buildGateModel(set);
-const ID_RULES: readonly string[] = [...ALL_RULE_IDS, ...ALL_LIBRARY_RULE_IDS];
+const ID_RULES: readonly string[] = [...ALL_RULE_IDS, ...ALL_LIBRARY_RULE_IDS, ...ALL_LAYOUT_RULE_IDS];
 const packRules = (): RuleDef[] => withPackSet(set, () => set.items(LINT_RULE_POINT)).filter((r) => r.pack === PACK_ID);
 const basis = (id: string) => RULE_BASIS[id as AnyOpeningsRuleId];
 /** TIERS runs worst first. */
@@ -112,6 +112,7 @@ const TIER_FROZEN: Readonly<Record<Tier, readonly string[]>> = {
   ],
   code: ["lib_accessible_review"],
   coordination: [
+    "door_swing_plan_overlap",
     "hardware_handing_mismatch",
     "pair_hardware_missing",
     "pair_hardware_on_single_leaf",
