@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs every modelled-opening case through TLC and dumps each configuration's complete state graph.
 //
-//   TLA2TOOLS=/abs/path/tla2tools.jar [JAVA=java] node scripts/check.mjs [--only STR-1] [--list] [--no-graphs]
+//   TLA2TOOLS=/abs/path/tla2tools.jar [JAVA=java] node scripts/check.mjs [--only MOR-1,STA-1] [--list] [--no-graphs]
 //
 // A pass case passes only when TLC exits 0 having finished the search with no error. A fault case passes only when
 // TLC reports its EXACT named property, exits with the invariant (12) or action-property (13) code, and gives a
@@ -33,16 +33,16 @@ const timeout = Number(process.env.TLC_TIMEOUT_MS || 240000);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const shaFile = (file) => sha(readFileSync(file));
 const onlyAt = argv.indexOf("--only");
-const only = onlyAt < 0 ? null : argv[onlyAt + 1];
-if (onlyAt >= 0 && !only) throw new Error("--only needs an opening id");
+const only = onlyAt < 0 ? null : (argv[onlyAt + 1] || "").split(",").filter(Boolean);
+if (only && only.length === 0) throw new Error("--only needs one or more opening ids, comma-separated");
 
 function loadCases() {
   const modules = readdirSync(parts).filter((f) => f.endsWith(".tla")).sort();
   const ids = readdirSync(openings).filter((n) => existsSync(join(openings, n, "cases.json"))).sort();
-  if (only && !ids.includes(only)) throw new Error(`unknown opening: ${only}`);
+  for (const o of only ?? []) if (!ids.includes(o)) throw new Error(`unknown opening: ${o}`);
   const cases = [];
   for (const opening of ids) {
-    if (only && opening !== only) continue;
+    if (only && !only.includes(opening)) continue;
     const dir = join(openings, opening);
     const rows = JSON.parse(readFileSync(join(dir, "cases.json"), "utf8"));
     const seen = new Set();

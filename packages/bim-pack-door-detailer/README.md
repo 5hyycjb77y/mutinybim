@@ -8,7 +8,7 @@ Every example and test uses made-up openings. The output is design intent only, 
 
 - It needs the Openings add-on (`requires: openings ^0.8.0`). It reads the Openings door field
   `openings.hardware_set` and the hardware-set record, and never edits either.
-- It is built only through the add-on contract: one catalog record type, two lint rules and one read
+- It is built only through the add-on contract: one catalog record type, three lint rules and one read
   (`door_detailer.showcase_commands`: three made-up doors a Showcase host adds when the add-on is opted in: DD-1 breaks
   `AuthorizedRelease`, DD-3 raises a false forced-door alarm, DD-2 is the same opening wired as designed).
 
@@ -16,16 +16,17 @@ Every example and test uses made-up openings. The output is design intent only, 
 
 Apache-2.0 (see LICENSE).
 
-- The four TLA+ modules in `formal/parts/`, the five original STR-1 configs (`design.cfg` and the four fault configs)
-  and the expected verdicts in `cases.json` are ported from the author's private door detailer, an earlier project. Its
-  owner owns that code and its TLA+ parts, and on 3 Dec 2026 stated that they license them under Apache-2.0. Every
-  commit that adds them carries a Developer Certificate of Origin (DCO) `Signed-off-by` line.
+- The TLA+ modules in `formal/parts/`, the original configs of STR-1, MOR-1, STA-1 and CLS-1 (every cfg except
+  `unequal-timers.cfg`) and the expected verdicts in their `cases.json` files are ported from the author's private door
+  detailer, an earlier project. Its owner owns that code and its TLA+ parts, and on 3 Dec 2026 stated that they license
+  them under Apache-2.0. Every commit that adds them carries a Developer Certificate of Origin (DCO) `Signed-off-by`
+  line.
 - Porting replaced maker names, model numbers, document ids and bench references with generic role words. The behaviour,
   every non-comment TLA+ line and every config value are unchanged. Nothing else came from that project: no
   bibliography, receipt, bill of materials, generated sequence or graph. `formal/README.md` has the detail.
-- Everything else was written or produced in this package: `unequal-timers.cfg`, the witness lengths, graph sizes and
-  unequal-timer row added to `cases.json`, the TypeScript explorer and port, the rules, the check script, the tests, and
-  TLC's receipt, graphs and logs from this package's own run.
+- Everything else was written or produced in this package: the `unequal-timers.cfg` files, the witness lengths, graph
+  sizes and unequal-timer rows added to the `cases.json` files, the TypeScript explorer and ports, the rules, the check
+  script, the tests, and TLC's receipts, graphs and logs from this package's own runs.
 
 ## Step 1: STR-1
 
@@ -59,27 +60,73 @@ Rules:
 `checkDoor` returns the full verdict, including every broken property and its states step by step, for a later viewer
 that replays the counterexample on the leaf.
 
+## Step 2: MOR-1, STA-1 and CLS-1
+
+Three openings with an electrified mortise in the leaf, powered through a power transfer (EPT):
+
+- MOR-1: a fail-secure (EU) mortise. The outside lever unlocks on a card or an honoured exit; the inside lever is free.
+- STA-1: a fail-safe (EL) mortise on a stair door. A fire alarm or a power loss unlocks the stair side, so people in
+  the stair can get back onto the floor (re-entry).
+- CLS-1: a fail-secure mortise with an inside lockdown button. A lockdown holds the outside lever locked against cards
+  and exit switches, survives a power cycle, and ends only on an authorised reset.
+
+The detailing's `opening` field picks the model. Each opening reads only its own fields; a field it doesn't read makes
+the door `model_not_checked`, never a silent pass.
+
+| Constant | Comes from |
+| --- | --- |
+| `BothLevers` (all three) | Openings set `egressSide` (`held_when_locked`: a function that controls the inside lever too) |
+| `WrongRexInput` (MOR-1) | detailing `exitSwitchInput` (`other_input`) |
+| `WrongFailSecure` (STA-1) | Openings set `electrifiedLock` (`fail_secure` on a stair door) |
+| `FireWrongSide` (STA-1) | detailing `fireRelayCuts` (`controller_input`; absent: `lock_power`) |
+| `RexUnlocks` (CLS-1) | detailing `exitSwitchInput` (`exit_request_input`: on CLS-1 the right input is a monitor-only one) |
+| `IgnoreLockdown` (CLS-1) | detailing `cardDuringLockdown` (`granted`; absent: `refused`) |
+| `RestartClearsLockdown` (CLS-1) | detailing `lockdownAfterRestart` (`cleared`; absent: `kept`) |
+| `AllowEPTBreak` (MOR-1, STA-1) | always FALSE in the rules (see below) |
+| the three timers | as for STR-1 |
+
+A mortise opening is not checked when the set has no electrified lock or no latch, has a powered operator or a lock
+that needs more than the lever, or when the detailing has an outside plate or `powerTransfer: none`. MOR-1 and CLS-1
+also need a fail-secure lock, and STA-1 models the inside switch on the exit-request input only.
+
+An open EPT conductor is a hardware fault, not a wiring choice, so the rules never explore it. Its cases are checked in
+`formal/openings/`: on MOR-1 it leaves the outside lever locked after a card (`ept-open`), and the supporting
+`egress-with-ept-fault` case shows that free egress, fire egress and fail-secure power loss all survive it. On STA-1 an
+open conductor unlocks the stair side at rest.
+
+Rules for these openings:
+
+- `door_detailer.egress_model` (error) reports every broken property except STA-1's re-entry, for example `D-1: CLS-1
+  model fails LockdownBlocksElectricalEntry (outside lever unlocked in lockdown) in 2 steps: lockdown, card; set HW-1.`
+- `door_detailer.fire_reentry` (error), STA-1 only: the stair side stays locked in a fire alarm (`FireReentry`) or with
+  power off (`PowerLossReentry`). It is its own claim because re-entry is a different duty from free egress, and one
+  stair door can carry both findings.
+
 ## Why the lint result can be trusted, and how far
 
 1. The TLA+ model in `formal/` is the authority. TLC checks it (see `formal/README.md`).
-2. TLC dumps the complete state graph for every configuration in `formal/openings/STR-1/`: the design, the four
-   faults, and an unequal-timer case. The graphs are committed in canonical form, with TLC's receipt and logs.
-3. `src/models/str1.ts` is a literal port of that model, and `src/explore.ts` explores it breadth-first.
-4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for all six configurations. It
-   also requires each fault to reproduce TLC's exact property and counterexample, state for state. Without TLC's
-   graphs and receipt the tests fail; there is no counts-only fallback.
+2. TLC dumps the complete state graph for every configuration of an opening, and the graphs are committed in
+   canonical form with TLC's receipt and logs. STR-1's six (the design, the four faults, and an unequal-timer case)
+   come from the P8 round. MOR-1's, STA-1's and CLS-1's 17 come from the step 2 run: TLC 2.19 (the pinned v1.7.4 jar)
+   on a Colab CPU runtime, 4 Dec 2026.
+3. `src/models/` holds a literal port of each model, and `src/explore.ts` explores it breadth-first.
+4. A mandatory test requires the port's complete graph to be byte-identical to TLC's for every configuration of
+   every opening. It also requires each fault to reproduce TLC's exact property and counterexample, state for state.
+   Without TLC's graphs and receipt the tests fail; there is no counts-only fallback.
 5. The rule runs the port. It never runs Java, and a stale port fails the test.
 
 The limits:
 
-- The evidence covers those six settings of the constants. The rule accepts any timers from 1 to 20 ticks, and for
-  other combinations the port is a literal transcription that TLC hasn't checked. The unequal-timer case (strike 8,
-  entry window 3, exit unlock 6) exists because the 4/2/4 settings never reach the step where an exit request arrives
-  while a longer strike timer is running.
+- The evidence covers the committed settings of the constants, six for STR-1. The rule accepts any timers from 1 to
+  20 ticks, and for other combinations the port is a literal transcription that TLC hasn't checked. The unequal-timer
+  case (strike 8, entry window 3, exit unlock 6), added here for STR-1, MOR-1 and STA-1, exists because the 4/2/4
+  settings never reach the step where an exit request arrives while a longer strike timer is running. CLS-1 has none:
+  in its design the inside switch only monitors, so no exit request ever reaches the controller.
 - Counts alone are not evidence. A test keeps two wrong ports whose counts all match and which only the graph
   comparison rejects: FireOn and FireOff named the other way round, and an exit that drops a longer strike timer.
-- The explorer checks deadlock only when asked. The case tests ask, as TLC does by default, and no STR-1
-  configuration has a state without a successor.
+  The first is now also caught in one step by a test of each fire event's transition (the P9 review's F1).
+- The explorer checks deadlock only when asked. The case tests ask, as TLC does by default, and no configuration of
+  any opening has a state without a successor.
 
 ## Scope guard
 

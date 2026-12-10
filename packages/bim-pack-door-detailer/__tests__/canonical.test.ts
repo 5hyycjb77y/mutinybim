@@ -6,8 +6,8 @@
  * and the explorer's own graph must canonicalize to the same bytes. The TLC parsers are checked on TLC-shaped text.
  */
 import * as js from "../scripts/tlc-graph.mjs";
-import { canonicalFromDot, canonicalFromExploration, explore, serializeGraph, STR1_DESIGN, str1Spec, type Exploration, type State, type Str1Constants } from "../src";
-import { loadCases } from "./helpers/formal";
+import { canonicalFromDot, canonicalFromExploration, explore, MODEL_IDS, OPENING_MODELS, serializeGraph, STR1_DESIGN, str1Spec, type Exploration, type State } from "../src";
+import { loadCases, openingDir } from "./helpers/formal";
 
 /** The exploration written the way TLC 2.19's `-dump dot,actionlabels` writes a graph, with made-up fingerprint ids. */
 function asTlcDot(x: Exploration<State>, repeatFirstEdge = false): string {
@@ -21,12 +21,13 @@ function asTlcDot(x: Exploration<State>, repeatFirstEdge = false): string {
   return lines.join("\n");
 }
 
-const CASES = loadCases();
-const graphOf = (c: Str1Constants) => explore(str1Spec(c, { invariants: [], properties: [] }));
+/** Every case of every opening, as [opening/case, opening id, case]. */
+const ALL = MODEL_IDS.flatMap((id) => loadCases(openingDir(id)).map((c) => [`${id}/${c.short}`, id, c] as const));
+const graphOf = (c: typeof STR1_DESIGN) => explore(str1Spec(c, { invariants: [], properties: [] }));
 
 describe("canonical graphs: TypeScript and JavaScript twins agree", () => {
-  it.each(CASES.map((c) => [c.short, c] as const))("%s: TS from DOT == JS from DOT == TS from the explorer, byte for byte", (_, c) => {
-    const x = graphOf(c.cfg.constants as unknown as Str1Constants);
+  it.each(ALL)("%s: TS from DOT == JS from DOT == TS from the explorer, byte for byte", (_, id, c) => {
+    const x = explore(OPENING_MODELS[id].spec(c.cfg.constants, { invariants: [], properties: [] }));
     const dot = asTlcDot(x);
     const fromExplorer = serializeGraph(canonicalFromExploration(x).graph);
     expect(serializeGraph(canonicalFromDot(dot).graph)).toBe(fromExplorer);
@@ -73,10 +74,8 @@ describe("TLC text parsers", () => {
     expect(js.parseTlcTrace(log)).toEqual([{ action: null, state: { cause: "none", exitReq: "none", power: false } }]);
   });
 
-  it("parses every committed cfg: SPECIFICATION Spec, seven constants, its invariants and properties", () => {
-    for (const c of CASES) {
-      expect([c.short, c.cfg.specification, Object.keys(c.cfg.constants).length, c.cfg.invariants[0]]).toEqual([c.short, "Spec", 7, "TypeOK"]);
-    }
-    expect(CASES.find((c) => c.short === "design")!.cfg.properties).toEqual(["FireDoesNotUnlock"]);
+  it.each(ALL)("parses %s: SPECIFICATION Spec, the opening's constants, TypeOK first", (name, id, c) => {
+    expect([name, c.cfg.specification, Object.keys(c.cfg.constants).sort(), c.cfg.invariants[0]]).toEqual([name, "Spec", Object.keys(OPENING_MODELS[id].design).sort(), "TypeOK"]);
+    if (c.short === "design") expect(c.cfg.properties).toEqual([...OPENING_MODELS[id].designProperties]);
   });
 });

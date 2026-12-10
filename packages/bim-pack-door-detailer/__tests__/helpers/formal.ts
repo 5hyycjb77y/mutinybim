@@ -6,6 +6,7 @@ import { parseConfig, type TlcConfig } from "../../scripts/tlc-graph.mjs";
 export const ROOT = join(__dirname, "..", "..");
 export const FORMAL = join(ROOT, "formal");
 export const STR1_DIR = join(FORMAL, "openings", "STR-1");
+export const openingDir = (id: string) => join(FORMAL, "openings", id);
 
 export interface CaseRow {
   readonly id: string;
@@ -50,6 +51,26 @@ export interface TlcReceipt {
     readonly trace: readonly { readonly action: string | null; readonly state: Readonly<Record<string, boolean | number | string>> }[];
   }[];
   readonly graphs: readonly { readonly id: string; readonly file: string; readonly sha256: string; readonly generated: number; readonly states: number; readonly edges: number; readonly depth: number | null }[];
+}
+
+/** Standard modules TLC ships; a receipt doesn't bind them. */
+const STANDARD_MODULES = new Set(["Naturals", "Integers", "Reals", "Sequences", "FiniteSets", "Bags", "TLC", "TLCExt"]);
+
+/**
+ * The files a TLC run of `module` reads from formal/parts: the module and every module it EXTENDS or INSTANCEs, at any
+ * depth, sorted. A receipt is bound to these bytes; adding an unrelated module to formal/parts doesn't touch it.
+ */
+export function moduleClosure(module: string): string[] {
+  const seen = new Set<string>();
+  const visit = (name: string): void => {
+    if (STANDARD_MODULES.has(name) || seen.has(name)) return;
+    seen.add(name);
+    const text = readFileSync(join(FORMAL, "parts", `${name}.tla`), "utf8").replace(/\(\*[\s\S]*?\*\)/g, "").replace(/\\\*.*$/gm, "");
+    for (const m of /^EXTENDS\s+(.+)$/m.exec(text)?.[1]?.split(",") ?? []) visit(m.trim());
+    for (const [, m] of text.matchAll(/\bINSTANCE\s+(\w+)/g)) visit(m!);
+  };
+  visit(module);
+  return [...seen].map((m) => `${m}.tla`).sort();
 }
 
 export function loadReceipt(dir = STR1_DIR): TlcReceipt | null {

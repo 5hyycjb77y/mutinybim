@@ -104,3 +104,39 @@ describe("silent passes become model_not_checked", () => {
   );
 });
 
+
+describe("refusal and fault paths stay explicit on the mortise openings", () => {
+  it.each(["MOR-1", "CLS-1"])("%s refuses a fail-safe lock", (opening) => {
+    expectNotChecked(model({
+      hardware: { electrifiedLock: "fail_safe" },
+      detailing: {
+        opening,
+        powerTransfer: "ept",
+        exitSwitchInput: opening === "CLS-1" ? "other_input" : "exit_request_input",
+      },
+    }), /fail-safe/i);
+  });
+
+  it("an explicitly absent power transfer is refused", () => {
+    expectNotChecked(model({
+      detailing: { opening: "MOR-1", powerTransfer: "none" },
+    }), /power transfer/i);
+  });
+
+  it("a known field for another opening is refused", () => {
+    expectNotChecked(model({
+      detailing: { opening: "MOR-1", powerTransfer: "ept", fireRelayCuts: "controller_input" },
+    }), /fireRelayCuts doesn't apply to MOR-1/);
+  });
+
+  it("an unknown field in stored detailing is unreadable, not stripped", () => {
+    const before = model({ detailing: { opening: "STA-1", powerTransfer: "ept" } });
+    const [, catalog] = Object.entries(before.elements).find(([, e]) =>
+      (e as unknown as { entry?: { type?: string } }).entry?.type === "door_detailer.detailing")!;
+    const malformed = withElement(before, {
+      ...catalog,
+      entry: { ...(catalog as unknown as { entry: object }).entry, unsupportedField: true },
+    } as unknown as typeof catalog);
+    expectNotChecked(malformed, /record can't be read/i);
+  });
+});

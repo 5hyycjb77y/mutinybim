@@ -1,7 +1,8 @@
-/** Plain words for STR-1's properties and actions, as findings print them. Design intent only, not an approval. */
+/** Plain words for each opening's properties and actions, as findings print them. Design intent only, not an approval. */
+import type { OpeningId } from "./ids";
 import type { Str1Property } from "./models/str1";
 
-/** What breaking each property means at the door, in a few words. */
+/** What breaking each STR-1 property means at the door, in a few words. */
 export const PROPERTY_MEANING: Readonly<Record<Str1Property, string>> = {
   TypeOK: "a value left its range",
   FreeEgress: "no free exit from inside",
@@ -13,7 +14,46 @@ export const PROPERTY_MEANING: Readonly<Record<Str1Property, string>> = {
   FireDoesNotUnlock: "a fire alarm changes the strike",
 };
 
-/** Each STR-1 action as one step of a counterexample. */
+const COMMON = {
+  TypeOK: "a value left its range",
+  FreeEgress: "no free exit from inside",
+  FireEgress: "no free exit during a fire alarm",
+} as const;
+
+/** What breaking each property means, opening by opening (one name can mean different hardware in two openings). */
+export const PROPERTY_MEANINGS: Readonly<Record<OpeningId, Readonly<Record<string, string>>>> = {
+  "STR-1": PROPERTY_MEANING,
+  "MOR-1": {
+    ...COMMON,
+    SecureAtRest: "outside lever unlocked at rest",
+    EntryCommandDelivered: "a card or exit leaves the outside lever locked",
+    NoFalseForcedDoorAlarm: "forced-door alarm on a normal exit",
+    FailSecureOnPowerLoss: "outside lever unlocked with power off",
+    FireDoesNotUnlock: "a fire alarm changes the outside lever",
+  },
+  "STA-1": {
+    TypeOK: COMMON.TypeOK,
+    FreeEgress: COMMON.FreeEgress,
+    FireReentry: "stair side stays locked in a fire alarm",
+    PowerLossReentry: "stair side stays locked with power off",
+    SecureAtRest: "stair side unlocked at rest",
+    NoFireLatchRetraction: "latch retracted in a fire alarm with no lever held",
+  },
+  "CLS-1": {
+    ...COMMON,
+    LockdownBlocksElectricalEntry: "outside lever unlocked in lockdown",
+    LockCommandRetained: "lockdown lost before an authorised reset",
+    SecureAtRest: "outside lever unlocked at rest",
+    PowerLossSecure: "outside lever unlocked with power off",
+    FireDoesNotUnlock: "a fire alarm changes the outside lever",
+  },
+};
+
+export function meaningOf(opening: OpeningId, property: string): string {
+  return PROPERTY_MEANINGS[opening][property] ?? property;
+}
+
+/** Each action as one step of a counterexample (STR-1's words; other openings override a few below). */
 export const STEP_WORDS: Readonly<Record<string, string>> = {
   Card: "card",
   InsideOpen: "inside exit",
@@ -27,8 +67,19 @@ export const STEP_WORDS: Readonly<Record<string, string>> = {
   FireOn: "fire alarm",
   FireOff: "alarm reset",
   Tick: "0.5 s passes",
+  StairSideOpen: "opened from stair side",
+  EPTBreak: "transfer conductor opens",
+  EPTRepair: "transfer repaired",
+  InsideLock: "lockdown",
+  AuthReset: "authorised reset",
 };
 
-export function stepWords(action: string): string {
-  return STEP_WORDS[action] ?? action;
+const STEP_OVERRIDES: Readonly<Partial<Record<OpeningId, Readonly<Record<string, string>>>>> = {
+  "MOR-1": { HonourExit: "controller unlocks" },
+  "STA-1": { HonourExit: "controller unlocks stair side" },
+  "CLS-1": { HonourExit: "controller unlocks" },
+};
+
+export function stepWords(action: string, opening: OpeningId = "STR-1"): string {
+  return STEP_OVERRIDES[opening]?.[action] ?? STEP_WORDS[action] ?? action;
 }

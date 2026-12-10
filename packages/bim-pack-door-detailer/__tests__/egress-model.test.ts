@@ -105,7 +105,7 @@ describe("door_detailer.model_not_checked", () => {
     expect(ours(broken).map((f) => f.message)).toEqual(["D-1: modelled opening not checked: its detailing record can't be read (set HW-1)."]);
   });
 
-  it("exactly one of the two rules can speak for a door", () => {
+  it("exactly one rule can speak for an STR-1 door (fire_reentry is STA-1's alone)", () => {
     for (const build of [{}, { detailing: { outsidePlate: "exit_request_input" } }, { set: { latching: "none" } }, { detailing: null }] as Build[]) {
       expect(ours(model(build)).length).toBeLessThanOrEqual(1);
     }

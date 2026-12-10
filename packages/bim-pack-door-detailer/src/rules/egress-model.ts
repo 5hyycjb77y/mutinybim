@@ -1,10 +1,10 @@
 /**
  * The modelled-opening rules. One claim each:
- * - egress_model: a door's hardware set, wired as its detailing says, breaks a property of the modelled opening.
- *   The finding names the property and the shortest behaviour that breaks it, as the explorer found it from the
- *   TypeScript port. For the configurations committed in formal/openings/ a mandatory test holds the port's graph to
- *   TLC's, so there the steps are steps TLC reaches; for other timer settings the port is a literal transcription
- *   that TLC hasn't checked.
+ * - egress_model: a door's hardware set, wired as its detailing says, breaks a property of the modelled opening other
+ *   than STA-1's fire re-entry (that is fire_reentry's claim). The finding names the property and the shortest
+ *   behaviour that breaks it, as the explorer found it from the TypeScript port. For the configs committed in
+ *   formal/openings/, a mandatory test holds the port's graph to TLC's, so there the steps are steps TLC reaches; for
+ *   other timer settings the port is a literal transcription that TLC hasn't checked.
  * - model_not_checked: a door's set has a detailing, but the set can't be read as that opening, so nothing was checked
  *   (silence there would read as a pass). It also flags a detailing whose id names no saved hardware set: a set rename
  *   moves the set's record and its doors but not this add-on's detailing, so the doors fall silent; the finding sits on
@@ -13,22 +13,11 @@
  * A door with no readable hardware set is the Openings add-on's claim (hardware_set_missing), and a set with no
  * detailing isn't this add-on's door. Design intent only, never an approval.
  */
-import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
-import { clip, doorName, doorOf, quoted, type Door } from "bim-pack-openings";
+import type { RuleDef } from "@permitzip/bim-pack/runtime";
+import { clip, doorName, doorOf, quoted } from "bim-pack-openings";
 import { checkDoor, orphanedDetailingId } from "../check-door";
-import type { Violation } from "../explore";
 import { PACK_ID, RULE_IDS } from "../ids";
-import type { Str1Property, Str1State } from "../models/str1";
-import { PROPERTY_MEANING, stepWords } from "../words";
-
-const at = (ctx: RuleContext, el: Door) => ({ level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 });
-
-/** "in its starting state" or "in 2 steps: outside plate, controller releases strike". */
-export function whereText(v: Violation<Str1State>): string {
-  const steps = v.trace.slice(1).map((s) => stepWords(s.action ?? ""));
-  if (steps.length === 0) return "in its starting state";
-  return `in ${steps.length} step${steps.length === 1 ? "" : "s"}: ${steps.join(", ")}`;
-}
+import { at, isFireReentry, modelMessage } from "./finding";
 
 const egressModel: RuleDef = {
   id: RULE_IDS.egressModel,
@@ -44,18 +33,9 @@ const egressModel: RuleDef = {
     if (!door) return;
     const check = checkDoor(ctx.model.elements, el);
     if (check.s !== "checked") return;
-    const [first, ...rest] = check.verdict.violations;
-    if (!first) return;
-    const meaning = PROPERTY_MEANING[first.property as Str1Property] ?? first.property;
-    const more = rest.length > 0 ? ` (+${rest.length} more)` : "";
-    ctx.emit({
-      rule: RULE_IDS.egressModel,
-      severity: "error",
-      elementIds: [door.id],
-      at: at(ctx, door),
-      // The outcome comes first, so a long mark or set id can only cut the explanation.
-      message: clip(`${doorName(ctx, door)}: ${check.verdict.opening} model fails ${first.property} (${meaning}) ${whereText(first)}; set ${quoted(check.setId, 24)}${more}.`),
-    });
+    const message = modelMessage(ctx, door, check.setId, check.verdict, check.verdict.violations.filter((v) => !isFireReentry(v)));
+    if (message === null) return;
+    ctx.emit({ rule: RULE_IDS.egressModel, severity: "error", elementIds: [door.id], at: at(ctx, door), message });
   },
 };
 

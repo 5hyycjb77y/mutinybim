@@ -3,7 +3,7 @@
  */
 
 export const PACK_ID = "door_detailer";
-export const PACK_VERSION = "0.1.0";
+export const PACK_VERSION = "0.2.0";
 
 /** The Openings add-on this one reads (its hardware sets), and the version range it was built against. */
 export const OPENINGS_PACK_ID = "openings";
@@ -22,11 +22,16 @@ export const RULE_IDS = {
   egressModel: "door_detailer.egress_model",
   /** A detailing names a modelled opening the door's hardware set can't be mapped to, so nothing was checked. */
   modelNotChecked: "door_detailer.model_not_checked",
+  /**
+   * STA-1 only: the stair side stays locked in a fire alarm or with power off, so someone in the stair can't get back
+   * onto the floor. Its own claim, apart from egress_model: re-entry is a different duty from free egress.
+   */
+  fireReentry: "door_detailer.fire_reentry",
 } as const;
 
 export type DoorDetailerRuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
 export const ALL_RULE_IDS: readonly DoorDetailerRuleId[] = Object.values(RULE_IDS);
 
 /** The modelled openings this version can check. */
-export const OPENING_IDS = ["STR-1"] as const;
+export const OPENING_IDS = ["STR-1", "MOR-1", "STA-1", "CLS-1"] as const;
 export type OpeningId = (typeof OPENING_IDS)[number];

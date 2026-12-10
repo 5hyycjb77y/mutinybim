@@ -78,7 +78,7 @@ describe("clean room", () => {
 
   it("ports no bibliography, receipts from another project, bills of materials, renders or CAD", () => {
     const formal = FILES.map((f) => f.path).filter((p) => p.startsWith("formal/"));
-    const allowed = /^formal\/(README\.md|parts\/\w+\.tla|openings\/[A-Z0-9-]+\/(\w[\w-]*\.cfg|cases\.json|results\.json|graph\/[\w-]+\.graph\.json|proof\/[\w-]+(\.graph)?\.txt))$/;
+    const allowed = /^formal\/(README\.md|parts\/\w+\.tla|openings\/[A-Z0-9-]+\/(\w[\w-]*\.cfg|cases\.json|results\.json|graph\/([\w-]+\.graph\.json|PENDING-TLC\.md)|proof\/[\w-]+(\.graph)?\.txt))$/;
     expect(formal.filter((p) => !allowed.test(p))).toEqual([]);
     expect(FILES.map((f) => f.path).filter((p) => /sources\.md|bom\.md|baseline|equivalence|\.dot$|\.gz$|\.png$|\.jpe?g$|cad\//i.test(p))).toEqual([]);
   });
