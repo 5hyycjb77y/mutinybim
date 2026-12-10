@@ -71,6 +71,9 @@ lost states held text that no gate read as a hold, so no rule's `version` moves.
   (batch 18; wording only).
 - The entry points are add-on reads, and the package exports `addOnPack` (batch 20).
 
+0.9.0 adds `openings.door_swing_plan_overlap`, version 1. The new rule reads furniture and casework, which no existing
+rule reads, so no existing rule's `version` moves.
+
 ## Loading it in a host (opt-in)
 
 The add-on stays a private, opt-in workspace package: no host installs it by default, and no host file names it. It
@@ -310,6 +313,23 @@ kept: a restraint is only a label and how it opens.
   `openings.egress_lock_key`'s claim, so the door gets one finding. The finding names the door and the set's record, so its id changes when the
   door names another set or the set is renamed: an acceptance of one set never covers another. An edit inside the
   same set that still needs more than one operation keeps the id (see "Accepting a finding").
+
+### A door swing that overlaps furniture in plan
+
+- `openings.door_swing_plan_overlap` (warning): flags a door whose leaf swing overlaps furniture or casework on its
+  level, in plan. Height is not checked, and the finding says so. The
+  swing checked is the one the plan draws: the leaf is hinged at the jamb on the side the door opens to, as wide as the
+  clear opening, and turns a quarter turn; both sides for a double-acting door, half leaves for a pair, the active
+  leaf of a swing-and-fixed door. A piece that only touches the leaf's open position isn't flagged. The finding names
+  the door and the piece.
+- Height not checked: a component keeps no height or base offset, so a wall-hung cabinet above the door head is
+  flagged just like a floor cabinet in the leaf's way (a test pins this). It stays a plan-overlap warning until the
+  model can say how high a piece sits.
+- Not assessed: doors that slide, fold, lift, roll or revolve; a pair whose leaves swing opposite ways (which leaf
+  goes which way isn't stored); and an operation that doesn't read or doesn't say how the door moves. Runs, parts and
+  walls in the swing are left to the clash rules.
+- It reads the plan around a door, not the door's data, so it is listed apart from the door rules
+  (`LAYOUT_RULE_IDS`).
 
 ### The opening library (batch 15)
 
