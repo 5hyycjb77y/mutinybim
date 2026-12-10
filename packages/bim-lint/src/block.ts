@@ -1,7 +1,7 @@
 import { partLabelOf, routingIssues, runLabel, type ModelState, type RunIssue } from "@permitzip/bim-kernel";
 import type { Aabb } from "./geometry/convex";
 import { INCOMPLETE_TRAVEL_COVERAGE } from "./rules/packs/spatial";
-import { LintDeadline, withPlacedParts, type LintEngine, type LintRunOptions } from "./engine";
+import { LintDeadline, type LintEngine, type LintRunOptions } from "./engine";
 import type { Finding, LintConfig } from "./types";
 
 /**
@@ -92,8 +92,8 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   const deadline = t0 + budget;
   const radius = config.scope_radius_ft * MM_PER_FT;
   if (engine.revision !== before.revision) engine.build(before);
-  // A changed type moves its placed parts as both clearance owners and obstacles.
-  const moved = withPlacedParts(changedIds, before, after);
+  // A changed part_type or element_type moves/resizes its indexed instances as both clearance owners and obstacles.
+  const moved = engine.withTypedInstances(changedIds, before, after);
   const obstacleEditBoxes: Aabb[] = [];
   const beforeBoxes = engine.boxesIn(before, moved, obstacleEditBoxes);
   const afterBoxes = engine.boxesIn(after, moved, obstacleEditBoxes);

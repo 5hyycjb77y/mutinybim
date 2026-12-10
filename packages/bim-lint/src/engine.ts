@@ -1,4 +1,4 @@
-import { documentIndex, elementsOfKind, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
@@ -22,19 +22,6 @@ const MM_PER_FT = 304.8;
 const SEVERITY_RANK = { error: 0, warning: 1, info: 2 } as const;
 /** How far below a body "what's here" looks first for the surface it stands on (two storeys). */
 const HOST_WINDOW_MM = 2 * 14 * MM_PER_FT;
-
-/**
- * `ids`, and every part placed from a part type among them, in any of
- * `models`. A part type has no body: the parts placed from it are what an
- * edit of it moves, so they set a scoped check's box and its pairs.
- */
-export function withPlacedParts(ids: readonly string[], ...models: readonly ModelState[]): readonly string[] {
-  const types = new Set(ids.filter((id) => models.some((m) => m.elements[id]?.kind === "part_type")));
-  if (types.size === 0) return ids;
-  const out = new Set(ids);
-  for (const model of models) for (const el of elementsOfKind(model.elements, "part")) if (types.has(el.typeId)) out.add(el.id);
-  return [...out];
-}
 
 export class LintDeadline extends Error {
   constructor() {
@@ -167,6 +154,24 @@ export class LintEngine {
     }
     this.state.apply(model.elements, changedIds);
     this.current = model;
+  }
+
+  /**
+   * `ids`, plus every indexed instance of any `part_type` or `element_type`
+   * among them. Type records have no body: their placed instances are what an
+   * edit to the type moves or resizes, in O(instances of that type).
+   */
+  withTypedInstances(ids: readonly string[], before: ModelState, after: ModelState): readonly string[] {
+    const types = ids.filter((id) => {
+      const k = before.elements[id]?.kind ?? after.elements[id]?.kind;
+      return k === "part_type" || k === "element_type";
+    });
+    if (types.length === 0 || !this.state) return ids;
+    const out = new Set(ids);
+    for (const typeId of types) {
+      for (const instId of this.state.instancesOfType(typeId)) out.add(instId);
+    }
+    return [...out];
   }
 
   /** Boxes `ids` have in `model` (before the engine reads it): the scope of an edit on both sides. */
