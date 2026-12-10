@@ -18,8 +18,9 @@ const EXPECTED: Record<string, unknown> = {
   "openings.readPart":
     "L9 = the Schlage L Series, the office standard's Grade 1 mortise lock; 080 = the storeroom function, ANSI/BHMA F07 (storage, electrical, telecom, mechanical, custodial, records, service); P = a cylinder suffix; 06A = ?",
   "openings.records": ["WEATHERING_SETS: Normal exterior hollow-metal complete weathering parent"],
-  // The model already holds the example tables, so the commands add none: the sets, doors, view, sheet and viewport.
-  "openings.showcaseCommands": ["create_element", "save_catalog_entry", "save_catalog_entry", "save_catalog_entry", "create_hosted", "create_hosted", "create_hosted", "create_view", "create_sheet", "place_viewport"],
+  // The model already holds the example tables, so the commands add none: the sets, doors, the plan-overlap demo (a
+  // wall, its door and two cabinets), view, sheet and viewport.
+  "openings.showcaseCommands": ["create_element", "save_catalog_entry", "save_catalog_entry", "save_catalog_entry", "create_hosted", "create_hosted", "create_hosted", "create_element", "create_hosted", "create_element", "create_element", "create_view", "create_sheet", "place_viewport"],
 };
 
 /** The batch 16 check, kept here to show what it let through. */

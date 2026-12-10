@@ -85,7 +85,9 @@ reaches a host through the opt-in add-on list from #447 (see `docs/YOUR-FIRST-AD
 2. for a Showcase, pass the pack to the seed, `createShowcaseDemoModel(id, { optIn: [addOnPack] })`. The seed pins it
    and runs the add-on's `openings.showcase_commands` read on level L1. The commands add one 1-hour wall with three
    made-up doors (`OPENINGS_SHOWCASE_DOORS`: a stair exit, an electrified office door and an exterior door whose
-   weathering states are lost), their hardware sets, and sheet OP-101 with the door hardware schedule. Called
+   weathering states are lost), their hardware sets, and sheet OP-101 with the door hardware schedule. 0.9.0 adds
+   OP-4 on a short wall 14 m south of the first: a base cabinet in its leaf swing raises the plan-overlap warning,
+   and a second cabinet just past its hinge stays clear. Called
    directly, `openingsShowcaseCommands({ levelId, elements })` takes `origin` and `idPrefix` to keep them clear of
    the host's own content. Batch 18: the example rating and exit tables go in once per model, under fixed ids, and
    only for a table type the model has no table of at all. A second Showcase reuses the first one's tables, and a
