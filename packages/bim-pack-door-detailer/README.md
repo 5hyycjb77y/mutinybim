@@ -9,8 +9,9 @@ Every example and test uses made-up openings. The output is design intent only, 
 - It needs the Openings add-on (`requires: openings ^0.8.0`). It reads the Openings door field
   `openings.hardware_set` and the hardware-set record, and never edits either.
 - It is built only through the add-on contract: one catalog record type, three lint rules and one read
-  (`door_detailer.showcase_commands`: three made-up doors a Showcase host adds when the add-on is opted in: DD-1 breaks
-  `AuthorizedRelease`, DD-3 raises a false forced-door alarm, DD-2 is the same opening wired as designed).
+  (`door_detailer.showcase_commands`: five made-up doors a Showcase host adds when the add-on is opted in: DD-1 breaks
+  `AuthorizedRelease`, DD-3 raises a false forced-door alarm, DD-2 is the same opening wired as designed; DD-4 is a
+  CLS-1 classroom door whose card still unlocks it in lockdown, DD-5 the same door with the card refused).
 
 ## Licence and provenance
 

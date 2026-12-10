@@ -3,20 +3,23 @@
  * with its own command schema in a pack set holding Openings, this add-on and Architecture. Nothing here runs unless a
  * host asks for it.
  *
- * Three made-up STR-1 doors in one wall, each with its own Openings hardware set and detailing record:
+ * Five made-up doors, each with its own Openings hardware set and detailing record. Three STR-1 doors in one wall:
  * - DD-1: the outside plate wired to the controller's exit-request input, so the strike releases without a card or an
  *   inside exit (egress_model: AuthorizedRelease).
  * - DD-2: the same hardware wired as designed: no finding (the near miss).
  * - DD-3: the inside exit switch on the wrong input, so a normal exit raises a forced-door alarm
  *   (egress_model: NoFalseForcedDoorAlarm).
+ * And two CLS-1 classroom doors (#333) in a second wall, 3 m further south:
+ * - DD-4: an ordinary card still unlocks the door during lockdown (egress_model: LockdownBlocksElectricalEntry).
+ * - DD-5: the same door with the card refused in lockdown: no finding (the near miss).
  * Every value is made up. Design intent only, never an approval.
  */
 import { DETAILING_TYPE } from "./ids";
 
 export interface DetailerShowcaseOptions {
-  /** The level the wall and doors go on. The host's own level; the commands don't create one. */
+  /** The level the walls and doors go on. The host's own level; the commands don't create one. */
   readonly levelId: string;
-  /** The wall's start point, in millimetres. Default 0, -4000 (clear of the Openings sheet's wall at 0, 0). */
+  /** The first wall's start point, in millimetres; the second starts 3 m south of it. Default 0, -4000 (clear of the Openings sheet's wall at 0, 0). */
   readonly origin?: { readonly x: number; readonly y: number };
   /** Prefix for every id the commands create. Default "dd". */
   readonly idPrefix?: string;
@@ -27,6 +30,8 @@ export const DETAILER_SHOWCASE_DOORS = {
   "DD-1": "an outside plate on the exit-request input: the strike releases without a card (egress_model)",
   "DD-2": "the same opening wired as designed: no finding",
   "DD-3": "the inside exit switch on the wrong input: a forced-door alarm on a normal exit (egress_model)",
+  "DD-4": "a classroom door whose card still unlocks it in lockdown (egress_model)",
+  "DD-5": "the same classroom door with the card refused in lockdown: no finding",
 } as const;
 
 /** The commands that add the doors. Every call returns new objects. */
@@ -42,10 +47,17 @@ export function doorDetailerShowcaseCommands(options: DetailerShowcaseOptions): 
     2: { exitSwitchInput: "exit_request_input", outsidePlate: "none" },
     3: { exitSwitchInput: "other_input", outsidePlate: "none" },
   };
+  const classroom = { opening: "CLS-1", exitSwitchInput: "other_input", outsidePlate: "none", powerTransfer: "ept", lockdownAfterRestart: "kept" };
+  const detailing: Record<number, Record<string, string>> = {
+    ...Object.fromEntries([1, 2, 3].map((n) => [n, { opening: "STR-1", ...wiring[n] }])),
+    4: { ...classroom, cardDuringLockdown: "granted" },
+    5: { ...classroom, cardDuringLockdown: "refused" },
+  };
   const commands: Record<string, unknown>[] = [
     { type: "create_element", elementId: wall, kind: "wall", levelId, size: { thicknessMm: 200, heightMm: 3000 }, placement: { kind: "line", start: { x, y }, end: { x: x + 7500, y } } },
+    { type: "create_element", elementId: `${p}-wall-2`, kind: "wall", levelId, size: { thicknessMm: 200, heightMm: 3000 }, placement: { kind: "line", start: { x, y: y - 3000 }, end: { x: x + 5000, y: y - 3000 } } },
   ];
-  for (const n of [1, 2, 3]) {
+  for (const n of [1, 2, 3, 4, 5]) {
     commands.push({
       type: "save_catalog_entry",
       entry: {
@@ -53,10 +65,10 @@ export function doorDetailerShowcaseCommands(options: DetailerShowcaseOptions): 
         holdOpen: "none", pairHardware: "none", handed: "RH", electrifiedLock: "fail_secure", egressSide: "free",
       },
     });
-    commands.push({ type: "save_catalog_entry", entry: { type: DETAILING_TYPE, id: setId(n), opening: "STR-1", ...wiring[n] } });
+    commands.push({ type: "save_catalog_entry", entry: { type: DETAILING_TYPE, id: setId(n), ...detailing[n] } });
     commands.push({
-      type: "create_hosted", elementId: `${p}-door-${n}`, kind: "opening", openingType: "door", mark: mark(n), hostId: wall,
-      s: 1500 + (n - 1) * 2500, side: 1, size: { widthMm: 900, heightMm: 2100 },
+      type: "create_hosted", elementId: `${p}-door-${n}`, kind: "opening", openingType: "door", mark: mark(n), hostId: n <= 3 ? wall : `${p}-wall-2`,
+      s: 1500 + ((n - 1) % 3) * 2500, side: 1, size: { widthMm: 900, heightMm: 2100 },
       values: { "architecture.door_operation": "SINGLE_SWING_RIGHT", "architecture.door_handing": "RH", "openings.hardware_set": setId(n) },
     });
   }
