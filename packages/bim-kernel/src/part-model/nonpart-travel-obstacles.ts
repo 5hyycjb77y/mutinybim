@@ -10,7 +10,8 @@ import { fittingBody, fittingMesh } from "../routing/fittings/geometry";
 import { levelElevationOf } from "../routing/levels-across";
 import { sizeWidth, sizeHeight } from "../routing/rules";
 import type { Vec3 } from "../parts";
-import type { BimElement, ModelState, Vec2 } from "../types";
+import { elementValues } from "../store";
+import type { BimElement, ModelState, Profile, Vec2 } from "../types";
 import type { RigidContactObstacle } from "./rigid-contact";
 
 type Bounds = { min: Vec3; max: Vec3 };
@@ -27,24 +28,21 @@ function wholeSolids(id: string, shape: KindSolidShape) {
 // can exclude them without assuming a particular ceiling or storey height.
 function planEnvelope(el: BimElement): { points: readonly Vec2[]; pad: number } | undefined {
   switch (el.kind) {
-    case "equipment":
     case "component": return { points: [el.position], pad: Math.hypot(el.size.x, el.size.y) / 2 };
-    case "terminal": return { points: [el.position], pad: 300 };
-    case "riser_segment":
-    case "tap":
-    case "elbow":
-    case "duct_segment": {
-      const p = el.profile;
-      const size = p.shape === "rect" ? Math.max(p.width, p.height) : p.diameter;
-      return { points: el.kind === "duct_segment" ? [el.start, el.end] : [el.position], pad: size };
-    }
     case "mounting_plane": return { points: [el.min, el.max], pad: 0 };
     case "slab": return { points: el.outline, pad: 0 };
     case "ceiling": return { points: asCeiling(el)?.outline ?? [], pad: 75 };
     case "beam": return { points: [el.start, el.end], pad: 400 };
     case "wall": return { points: [el.start, el.end], pad: Math.max(55, el.thickness / 2) };
   }
-  return undefined;
+  // A pack's physical kind: read its plan extent from the fields it stores, never from its name.
+  if (kindRowOf(el.kind)?.nature !== "physical") return undefined;
+  const f = el as unknown as { position?: Vec2; start?: Vec2; end?: Vec2; size?: { x?: unknown; y?: unknown }; profile?: Profile };
+  const at = f.start && f.end ? [f.start, f.end] : f.position ? [f.position] : undefined;
+  if (!at) return undefined;
+  if (f.profile) return { points: at, pad: f.profile.shape === "rect" ? Math.max(f.profile.width, f.profile.height) : f.profile.diameter };
+  if (typeof f.size?.x === "number" && typeof f.size.y === "number") return { points: at, pad: Math.hypot(f.size.x, f.size.y) / 2 };
+  return { points: at, pad: 300 };
 }
 
 /** Candidate native solids. A rectangular column provides a contact witness.
@@ -52,7 +50,7 @@ function planEnvelope(el: BimElement): { points: readonly Vec2[]; pad: number } 
  * a multi-mesh class solid. IFC references are outside this native query. */
 export function nonpartTravelObstacles(model: ModelState, reach: Bounds): RigidContactObstacle[] {
   const out: RigidContactObstacle[] = [];
-  for (const el of Object.values(model.elements)) {
+  for (const el of elementValues(model.elements)) {
     if (el.kind === "part" || ("deleted" in el && el.deleted)) continue;
     const floor = levelOf(model.elements, el)?.elevationMm ?? 0;
     const plan = planEnvelope(el);

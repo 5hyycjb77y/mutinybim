@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { isPartModel3, partTravelContact, type ModelState, type PartTypeElement } from "@permitzip/bim-kernel";
+import { asElementId, isPartModel3, partTravelContact, type BimElement, type ModelState, type PartTypeElement } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 
 const model = createShowcaseDemoModel();
@@ -50,4 +50,16 @@ it("maps a prismatic joint and its stationary obstacle through the placed query"
     expect(hit.clearValue).toBeLessThan(210 / 400);
     expect(hit.contactValue).toBeGreaterThan(210 / 400);
   }
+});
+
+it("treats a pack's physical kind in the swing as an obstacle, read by its fields and not its name", () => {
+  const hit = partTravelContact(model, door, sweep, 1);
+  if (hit.kind !== "contact-bracket") throw new Error(JSON.stringify(hit));
+  // A synthetic mechanical unit standing where the stop is: the kernel knows it only as a physical pack kind.
+  const inSwing = {
+    id: asElementId("unit-in-swing"), kind: "equipment", version: 0, authoredRev: {}, levelId: stop.levelId,
+    position: { x: stop.position.x, y: stop.position.y }, size: { x: 600, y: 600 }, height: 1200,
+  } as unknown as BimElement;
+  const changed = { ...model, elements: { ...model.elements, [inSwing.id]: inSwing } };
+  expect(partTravelContact(changed, door, sweep, hit.clearValue).kind).not.toBe("clear");
 });
