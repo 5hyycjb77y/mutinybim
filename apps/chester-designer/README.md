@@ -24,6 +24,7 @@ A photorealistic, plain-language design tool for the interior designer who owns 
 - **Options A / B / C.** Keep up to three versions. **Side by side** shows their plans and what each still has to look at. **Open** one to keep working on it.
 - **Undo, Redo, Start over.**
 - **Save to file, Open file.**
+- **Tell Mike.** A note plus her design as it stands, in one dated file she emails or texts. Built with `--feedback <url>`, it goes straight to Mike's Worker instead (`FEEDBACK.md`).
 
 Every change is checked before it lands. A move, a turn or a new piece that makes a new clash or squeezes a clearance is refused, and the refusal comes back in plain words: "That doesn't fit · The sofa sits 1 9/16 in into the trestle top." She can still **Do it anyway**. Problems the house already had are listed under **Worth a look**.
 
@@ -44,6 +45,8 @@ No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "
 | `src/price.ts` | The beam's ballpark price through the kernel's cost kit. |
 | `src/chester.ts` | What the app knows that the model doesn't: the bedroom's old wall. |
 | `src/store.ts` | IndexedDB, Save and Open file. |
+| `src/feedback.ts` | Tell Mike: the note box, the dated file, the optional POST. |
+| `scripts/fix-model.mts` | F1: puts the sofa back on its photo spot and reports Mutiny's check before and after. |
 | `scripts/build.mjs` | Bake, strip, attach GLBs, bundle, privacy check. |
 | `scripts/privacy.mjs` | The check. It can also run alone on any `dist/`. |
 | `scripts/serve.mjs` | A plain static server for testing. |
@@ -72,8 +75,9 @@ The baked house carries no town, coordinates, owner names, listing links or phot
 - **Render this view** (lane 4) has no button yet. The natural hook is `viewer.exportGlb()` plus the camera and the sun from the Light tab.
 - The build takes `chester-dressed` when present (roof, 11 ceilings, per-room floors), else `chester-base`.
 
-## Model notes for lane 1
+## Model notes (F1, 11 Dec)
 
-- The sofa sits 4 ½ in into a wall in the 8 Dec house; it shows under **Worth a look**.
-- The sofa, chair, coffee table and dining table sit in the space named "Family / kitchen"; "Living / dining" holds only the trestle. Names may be swapped.
+- **Fixed by `scripts/fix-model.mts`.** The 8 Dec house had the sofa dragged 4 ft 5 in west, through the walk-in closet's 4 ½ in south wall and into the closet (that was the "4 ½ in into a wall"). The script puts it back on its photo spot (`chester-family.ts`, x 23 ft on the cedar wall), 12 mm off the wall, and stops if anything else sits in a closet. Mutiny's check went from 3 things worth a look to 1.
+- **The room names are right.** "Family / kitchen" is the north room with the hearth, the kitchen U and the pocket door from the entry; the sofa, chair, coffee table and dining table are its furniture in the 7 Dec photos. "Living / dining" (the south bay) holds only the trestle because nobody has furnished it yet.
+- **Left for her:** the wall is 3 ⅛ in into the dining table's chair pull-out. That is the table where the photos have it, so it is a design call, not a model fault.
 - A walk spawned between the coffee table and the tub chair fell through to y −2.3 m (no floor collider there). The app avoids furniture now, but the gap may be worth a look in the viewer.

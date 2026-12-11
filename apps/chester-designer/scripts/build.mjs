@@ -1,5 +1,5 @@
 // Build the designer's app into apps/chester-designer/dist/: a static site, no server, no npm.
-//   ~/tools/node-v22.23.5-darwin-arm64/bin/node apps/chester-designer/scripts/build.mjs [--model <model.json>] [--assets <dir>] [--ask <worker url>]
+//   ~/tools/node-v22.23.5-darwin-arm64/bin/node apps/chester-designer/scripts/build.mjs [--model <model.json>] [--assets <dir>] [--ask <worker url>] [--feedback <worker url>]
 // It bakes the newest Chester model (lane 1's chester-dressed if it exists, else chester-base) with the town,
 // coordinates and any links or photos stripped, copies the furniture GLBs, bundles the app with the repo's own esbuild,
 // and fails if the privacy check finds anything left. Run from anywhere.
@@ -87,7 +87,7 @@ await esbuild.build({
   bundle: true, splitting: true, format: "esm", platform: "browser", target: "es2022",
   outdir: dist, entryNames: "app", chunkNames: "chunk-[hash]", minify: true, sourcemap: false, legalComments: "external",
   external: ["node:*"], logLevel: "warning",
-  define: { "process.env.NODE_ENV": '"production"', __ASK_URL__: JSON.stringify(arg("ask") ?? ""), __BUILT__: JSON.stringify(new Date().toISOString().slice(0, 16).replace("T", " ")) },
+  define: { "process.env.NODE_ENV": '"production"', __ASK_URL__: JSON.stringify(arg("ask") ?? ""), __FEEDBACK_URL__: JSON.stringify(arg("feedback") ?? ""), __BUILT__: JSON.stringify(new Date().toISOString().slice(0, 16).replace("T", " ")) },
   loader: { ".wasm": "file" },
 });
 

@@ -95,6 +95,9 @@
   .tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11.5px; font-weight:700; background:#56663a1f; color:var(--good); }
   .tag.warn { background:#b07a1c22; color:var(--warn); }
   #ask textarea { width:100%; min-height:64px; border:1px solid var(--line); border-radius:10px; padding:8px; font:inherit; resize:vertical; }
+  #tell { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); width:min(440px,calc(100vw - 36px)); z-index:8; padding:14px 16px; border-radius:16px; }
+  #tell .k { font:600 18px/1.2 var(--serif); margin-bottom:4px; }
+  #tell textarea { width:100%; min-height:96px; margin-top:10px; border:1px solid var(--line); border-radius:10px; padding:8px; font:inherit; resize:vertical; }
   @media (max-width: 760px) { #panel { width:auto; right:18px; top:auto; bottom:84px; max-height:45vh; } nav button { padding:6px 8px; } #say { width:auto; left:18px; top:auto; bottom:calc(45vh + 96px); } }
 </style>
 </head>
