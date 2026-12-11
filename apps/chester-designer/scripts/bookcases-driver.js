@@ -10,8 +10,14 @@
     A: "Option A · biparting shallow 8½ in leaves",
     B: "Option B · two hidden-pivot bookcase doors",
     C: "Option C · fixed built-ins + light panels sliding on the hall side",
+    A2: "Option A v2 · maxed-out shallow leaves on the taped walls · TV dead centre",
   };
-  const NAMES = { "BC-PLUG": "the plug in the low receptacle", "BC-B-BACK": "the other pivot leaf", "BC-B-FRONT": "the other pivot leaf" };
+  // Cameras per option: [eye, target] in model mm (x, y, z). Proof v2 re-centres the opening, so its cameras follow.
+  const CAMS = {
+    inside: { _: [[12900, 10150, 1600], [8290, 9230, 1150]], A2: [[12900, 9650, 1600], [8290, 8803, 1150]] },
+    plan: { _: [[8450, 9300, 9500], [8450, 9327, 0]], A2: [[8500, 8790, 12500], [8500, 8803, 0]] },
+  };
+  const NAMES = { "BC-A2-BOOK": "the parked book leaf", "BC-A2-TV": "the parked TV leaf", "BC-PLUG": "the plug in the low receptacle", "BC-B-BACK": "the other pivot leaf", "BC-B-FRONT": "the other pivot leaf" };
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
   async function run(key, view, opts = {}) {
@@ -28,8 +34,9 @@
     // Aimed again on every frame: the app's own opening fly-in can still be running and would carry the camera off.
     const aim = () => {
       v.perspective.fov = view === "plan" ? 30 : 58; v.perspective.updateProjectionMatrix();
-      if (view === "plan") v.lookFrom(S(8450, 9300, 9500), S(8450, 9327, 0), false);
-      else v.lookFrom(S(12900, 10150, 1600), S(8290, 9230, 1150), false);
+      const [eye, at] = CAMS[view][key] ?? CAMS[view]._;
+      v.controls.setFocalOffset?.(0, 0, 0, false); // a pinned orbit point leaves a focal offset that would aim this at the sky (DESIGNER-ASKS P3-07)
+      v.lookFrom(S(...eye), S(...at), false);
     };
     aim();
     for (let i = 0; i < 4; i++) { await wait(100); v.renderDirty = true; v.tick(); } // ticks by hand: a hidden pane gets no animation frames
@@ -43,7 +50,7 @@
       v.setAuthored(strip(r.state)); aim();
       v.scene.traverse(o => { if (o.isMesh && hideIds.has(o.userData?.elementId)) o.visible = false; });
       v.renderDirty = true;
-      v.tick(); await wait(opts.settle ?? 200); v.renderDirty = true; v.tick();
+      v.tick(); await wait(opts.settle ?? 200); aim(); v.renderDirty = true; v.tick();
       g.drawImage(v.renderer.domElement, 0, 0, W, H); // same task as the render: the drawing buffer is still there
       const contacts = [...f.contacts, ...statics];
       caption(g, W, H, key, view, f, contacts, r.state);

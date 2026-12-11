@@ -6,7 +6,7 @@
 export const IN = 25.4;
 export const mm = (inches: number) => Math.round(inches * IN * 100) / 100;
 
-export type Source = "model" | "photo" | "design" | "tape";
+export type Source = "model" | "photo" | "design" | "tape" | "taped";
 export interface Dim { name: string; inches: number; source: Source; note: string }
 
 /** The room around the opening. The opening's width and height are read from the model (door LIV); the photos suggest it
@@ -41,6 +41,9 @@ export interface LeafSpec {
   bumper?: 1 | -1; // which end (local ±y) carries the meeting-edge bumper
   ply: { lbPerSqft34: number; lbPerSqftBack: number }; // ¾ in birch ply, ½ in back
   hardwareLb: number; // wheels, base frame, pins, lock
+  dividers?: number; // vertical dividers splitting a wide leaf into bays (a 4 ft shelf sags without one)
+  wheelsPerRail?: number; // default 2 (four wheels); a long leaf carries 3 per rail
+  tvOffset?: number; // TV centre along the leaf from the leaf centre (local +y), inches
 }
 
 /** ¾ in birch ply ~2.3 lb/ft², ½ in ~1.6 lb/ft² (design averages; MDF is ~40 % heavier). */
@@ -76,6 +79,7 @@ export function leafMass(s: LeafSpec, books: "low" | "high" | "empty" = "high"):
   const tall = s.height - s.bottom;
   items.push({ name: "sides", lb: 2 * sq(s.depth, tall) * s.ply.lbPerSqft34, x: s.depth / 2, z: s.bottom + tall / 2 });
   items.push({ name: "back", lb: sq(s.width - 2 * t, tall) * s.ply.lbPerSqftBack, x: 0.25, z: s.bottom + tall / 2 });
+  if (s.dividers) items.push({ name: "dividers", lb: s.dividers * sq(s.depth - 0.5, tall) * s.ply.lbPerSqft34, x: s.depth / 2 + 0.25, z: s.bottom + tall / 2 });
   for (const z of s.panels) items.push({ name: "panels", lb: sq(s.depth - 0.5, s.width - 2 * t) * s.ply.lbPerSqft34, x: s.depth / 2 + 0.25, z: z + t / 2 });
   items.push({ name: "hardware", lb: s.hardwareLb, x: s.depth / 2, z: 1.5 });
   if (s.tv) {
@@ -84,7 +88,7 @@ export function leafMass(s: LeafSpec, books: "low" | "high" | "empty" = "high"):
     items.push({ name: "TV", lb: s.tv.lb, x: s.depth + s.tv.plate.thick + 1 + s.tv.depth / 2, z: s.tv.base + s.tv.height / 2 });
   }
   if (books !== "empty") {
-    const perFt = books === "low" ? s.booksPerFt[0] : s.booksPerFt[1], run = (s.width - 2 * t) / 12;
+    const perFt = books === "low" ? s.booksPerFt[0] : s.booksPerFt[1], run = (s.width - 2 * t - (s.dividers ?? 0) * t) / 12;
     for (const z of s.shelves) items.push({ name: "books", lb: perFt * run, x: Math.min(s.depth, 9) / 2 + 0.5, z: z + 4.5 });
   }
   const lb = items.reduce((a, i) => a + i.lb, 0);
@@ -94,7 +98,7 @@ export function leafMass(s: LeafSpec, books: "low" | "high" | "empty" = "high"):
     parts: [...grouped].map(([name, v]) => ({ name, lb: round1(v) })),
   };
 }
-export const bookFeet = (s: LeafSpec) => round2(s.shelves.length * (s.width - 1.5) / 12);
+export const bookFeet = (s: LeafSpec) => round2(s.shelves.length * (s.width - 1.5 - (s.dividers ?? 0) * 0.75) / 12);
 
 // ---------- tip-over ----------
 export interface TipLoad { name: string; pullLb: number; pullAt: number; hangLb: number; hangAt: number }
@@ -163,9 +167,13 @@ export function leafPartType(s: LeafSpec, opts: { floorZ: number; carcass?: stri
   box(b, 0, -w / 2 + t / 2, f + s.bottom, d, t, tall, mat);
   box(b, x0 + 0.25, 0, f + s.bottom, 0.5, w - 2 * t, tall, mat);
   for (const z of s.panels) box(b, 0.25, 0, f + z, d - 0.5, w - 2 * t, t, mat);
+  // Bays: dividers split the inside width evenly; each bay gets its own row of books.
+  const nb = (s.dividers ?? 0) + 1, inner = w - 2 * t, bay = (inner - (nb - 1) * t) / nb;
+  for (let k = 1; k < nb; k++) box(b, 0.25, -inner / 2 + k * bay + (k - 0.5) * t, f + s.bottom, d - 0.5, t, tall, mat);
   s.shelves.forEach((z, i) => {
     const above = Math.min(...s.panels.filter(p => p > z - 0.01), s.height) - z; // room up to the next panel
-    box(b, x0 + 0.5 + Math.min(d - 1.5, 9) / 2, 0, f + z, Math.min(d - 1.5, 9), w - 2 * t - 1, Math.min(9, above - 0.75), BOOKS[i % BOOKS.length]);
+    for (let k = 0; k < nb; k++)
+      box(b, x0 + 0.5 + Math.min(d - 1.5, 9) / 2, -inner / 2 + k * (bay + t) + bay / 2, f + z, Math.min(d - 1.5, 9), bay - 1, Math.min(9, above - 0.75), BOOKS[(i + 3 * k) % BOOKS.length]);
   });
   // Wheels: four fixed 3 in polyurethane wheels in the plinth, rolling along y; they ride 0.5 mm over the rail (Moves
   // has no "rides on": a touching wheel would read as a contact). Drawn as 3 × 3 × 1¼ in blocks.
@@ -174,8 +182,9 @@ export function leafPartType(s: LeafSpec, opts: { floorZ: number; carcass?: stri
     // A pivot leaf: a floor pivot plate just inside the pivot corner (the part turns about that corner), nothing rolling.
     box(b, opts.pivot.x - 1.25, opts.pivot.y + (opts.pivot.y < 0 ? 1.25 : -1.25), f + 0.05, 2, 2, s.bottom - 0.1, "architecture.brushed_stainless");
   } else if (!opts.fixed) {
-    for (const sx of [-1, 1]) for (const sy of [-1, 1])
-      box(b, sx * wx, sy * wy, rail + 0.02, s.wheels.wide, s.wheels.dia, s.wheels.dia, "architecture.charcoal_metal"); // a block, not a round: Moves reads a cylinder as an outer hull
+    const nw = s.wheelsPerRail ?? 2, ys = [...Array(nw)].map((_, k) => -wy + (2 * wy * k) / (nw - 1));
+    for (const sx of [-1, 1]) for (const sy of ys)
+      box(b, sx * wx, sy, rail + 0.02, s.wheels.wide, s.wheels.dia, s.wheels.dia, "architecture.charcoal_metal"); // a block, not a round: Moves reads a cylinder as an outer hull
     // Guide pins up into the top channel.
     for (const sy of [-1, 1]) box(b, 0, sy * (w / 2 - s.pins.fromEnd), f + s.height, s.pins.size, s.pins.size, s.pins.tall, "architecture.brushed_stainless");
     // A foot-operated floor lock on the front of the plinth.
@@ -183,9 +192,10 @@ export function leafPartType(s: LeafSpec, opts: { floorZ: number; carcass?: stri
   }
   if (s.bumper) box(b, 0, s.bumper * (w / 2 + 3 / 32), f + s.bottom + 1, d - 1, 3 / 16, tall - 2, "architecture.charcoal_metal");
   if (s.tv) {
+    const ty = s.tvOffset ?? 0;
     box(b, d / 2 + s.tv.plate.thick / 2, 0, f + s.tv.base - 1, s.tv.plate.thick, s.tv.plate.width, s.tv.plate.height + 2, "architecture.painted_steel");
-    box(b, d / 2 + s.tv.plate.thick + 0.5, 0, f + s.tv.base + 4, 1, 8, 12, "architecture.charcoal_metal"); // VESA arm
-    box(b, d / 2 + s.tv.plate.thick + 1 + s.tv.depth / 2, 0, f + s.tv.base, s.tv.depth, s.tv.width, s.tv.height, "architecture.charcoal_metal");
+    box(b, d / 2 + s.tv.plate.thick + 0.5, ty, f + s.tv.base + 4, 1, 8, 12, "architecture.charcoal_metal"); // VESA arm
+    box(b, d / 2 + s.tv.plate.thick + 1 + s.tv.depth / 2, ty, f + s.tv.base, s.tv.depth, s.tv.width, s.tv.height, "architecture.charcoal_metal");
   }
   ox = oy = 0;
   return typeOf(opts.pivot ? "Pivot bookcase leaf" : opts.fixed ? "Built-in bookcase" : "Sliding bookcase leaf", `${s.label} ${s.width}×${s.depth}×${s.height} in`, b);
@@ -201,4 +211,46 @@ export function boxPartType(name: string, lx: number, wy: number, hz: number, ma
 export function boxesPartType(name: string, boxes: [number, number, number, number, number, number, string][]) {
   const b: B = []; for (const [x, y, z, lx, wy, hz, m] of boxes) box(b, x, y, z, lx, wy, hz, m);
   return typeOf(name, name, b);
+}
+
+// ---------- proof v2 (11 Dec): option A maxed out on Mike's taped walls ----------
+/** What Mike taped on 11 Dec (four photos, reference only, never copied). Inches. */
+export const TAPED: Record<string, Dim> = {
+  wallToCasing: { name: "Inside corner to the casing, along the wall", inches: 53.25, source: "taped", note: "two photos, one each side of the opening (mirror views, same tape): ~53 to the wall/casing line" },
+  cornerToJamb: { name: "Inside corner to the casing's opening edge", inches: 56, source: "taped", note: "56 at the floor corner of the casing (photo 2); 55¾–56 in photos 1 and 3" },
+  casingWidth: { name: "Casing face width", inches: 2.75, source: "taped", note: "56 − 53¼; the photos read 2½–3" },
+};
+export interface V2Layout {
+  openingWidth: number; tvLeaf: LeafSpec; bookLeaf: LeafSpec;
+  // Positions along the wall, inches from the opening centreline (+ = family-room side), of each leaf's centre.
+  tvParked: number; tvClosed: number; bookParked: number; bookClosed: number; corner: number; meetGap: number;
+}
+/** Option A v2: two maxed-out shallow leaves, one per wall. The TV leaf alone closes the whole opening and stops centred
+ * on it, so the TV is dead centre; the book leaf can also slide across (TV leaf parked) to close the opening the other
+ * way or to reach the receptacle behind it. Each leaf parks ½ in back from its jamb (the opening stays clear; the leaf
+ * covers the casing, which stands ¾ in proud against a 1 in stand-off) and 1 in short of its inside corner. */
+export function optionAv2(opts: { openingWidth?: number; cornerToJamb?: number; height?: number; depth?: number; booksPerFt?: [number, number] } = {}): V2Layout {
+  const ow = opts.openingWidth ?? ROOM.openingWidth.inches, c2j = opts.cornerToJamb ?? TAPED.cornerToJamb.inches;
+  const jamb = ow / 2, corner = jamb + c2j, endGap = 1, back = 0.5, meetGap = 0.5; // ½ in between carcasses: two 3/16 bumpers + ⅛
+  const floorToTop = opts.height ?? 92.5, depth = opts.depth ?? 8.5, booksPerFt = opts.booksPerFt ?? [14, 18];
+  const q = (v: number) => Math.floor(v * 4) / 4;
+  const tvW = q(corner - endGap - (jamb + back));
+  const bookInner = tvW / 2 + meetGap, bookW = q(corner - endGap - bookInner);
+  const panels = [3.5, 15.75, 28.5, 41.25, 54, 66.75, 79.5, floorToTop - 0.75];
+  const shelves = panels.slice(0, 7).map(z => z + 0.75);
+  const mk = (id: string, label: string, width: number, tv: boolean): LeafSpec => {
+    const t: LeafSpec["tv"] = tv ? { diag: 43, width: 37.6, height: 21.9, depth: 2.5, lb: 25, base: 35.5, plate: { width: 40, height: 18, thick: 0.1875 } } : undefined;
+    return {
+      id, label, width, depth, height: floorToTop, bottom: 0.75, panels, booksPerFt, tv: t,
+      shelves: tv ? shelves.filter(z => z < t!.base - 6 || z > t!.base + t!.height) : shelves,
+      wheels: { dia: 3, wide: 1.25, inset: 1 }, pins: { size: 0.5, tall: 1.5, fromEnd: 3 }, ply: PLY,
+      hardwareLb: tv ? 40 : 34, dividers: 1, wheelsPerRail: 3, tvOffset: 0,
+    };
+  };
+  const tvLeaf = mk("A2-F", "TV leaf (closes the opening)", tvW, true), bookLeaf = mk("A2-B", "book leaf", bookW, false);
+  return {
+    openingWidth: ow, tvLeaf, bookLeaf, corner, meetGap,
+    tvParked: -(jamb + back + tvW / 2), tvClosed: 0,
+    bookParked: bookInner + bookW / 2, bookClosed: -(jamb + back) + meetGap + bookW / 2, // stops against the parked TV leaf
+  };
 }

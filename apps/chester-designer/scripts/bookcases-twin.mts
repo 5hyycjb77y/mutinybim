@@ -22,15 +22,35 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { boot, House } from "../src/house";
-import { IN, mm, ROOM, option1Leaf, leafMass, tipCheck, TIP_LOADS, stopLiftG, pivotHeadLb, bookFeet, leafPartType, boxPartType, boxesPartType, type LeafSpec } from "../src/bookcases";
+import { IN, mm, ROOM, TAPED, optionAv2, option1Leaf, leafMass, tipCheck, TIP_LOADS, stopLiftG, pivotHeadLb, bookFeet, leafPartType, boxPartType, boxesPartType, type LeafSpec } from "../src/bookcases";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shared = path.resolve(here, "../../../..", "CHESTER-REAL", "model");
 const args = process.argv.slice(2).filter(a => !a.startsWith("--"));
 const inFile = args[0] ?? path.join(shared, "floors", "chester-floors.model.json");
 const outDir = args[1] ?? path.join(shared, "bookcases");
-const base = JSON.parse(fs.readFileSync(inFile, "utf8"));
+let base = JSON.parse(fs.readFileSync(inFile, "utf8"));
 await boot();
+
+// ── Proof v2 (--v2, 11 Dec): Mike taped the walls each side of the opening and picked option A. The tape (≈56 in from
+// each inside corner to the casing's opening edge) doesn't fit the model's opening position (78.6 in street side, 37.4 in
+// family-room side). The run between the corners is 164 in in the model; with the opening still 48 in (model: its width
+// isn't taped) the opening is re-centred in that run, which leaves 58 in each side, 2 in more than the tape. The leaves are
+// sized off the TAPE (56), so the model's 2 in sit at the corners. Only the bookcase copy moves the opening. ──
+const V2 = process.argv.includes("--v2");
+if (V2) {
+  const d0 = (Object.values(base.elements) as any[]).find(e => e.kind === "opening" && e.mark === "LIV"), w0 = base.elements[d0.hostId];
+  const face = w0.start.x + w0.thickness / 2;
+  const across = (Object.values(base.elements) as any[]).filter(e => e.kind === "wall" && Math.abs(e.start.y - e.end.y) < 1 && Math.min(e.start.x, e.end.x) < face && Math.max(e.start.x, e.end.x) > face);
+  const front = Math.max(...across.filter(e => e.start.y < d0.position.y).map(e => e.start.y + e.thickness / 2));
+  const back = Math.min(...across.filter(e => e.start.y > d0.position.y).map(e => e.start.y - e.thickness / 2));
+  const h0 = new House(structuredClone(base));
+  const dy = (front + back) / 2 - d0.position.y;
+  const r = h0.apply([{ type: "move_elements", ids: [d0.id], delta: { x: 0, y: dy } }], "bookcases v2: centre the opening between the taped walls", [d0.id], {});
+  if (!r.ok) throw new Error(`moving LIV: ${r.error}`);
+  console.log(`v2: living-room run ${((back - front) / IN).toFixed(2)} in between the corners; LIV moved ${(dy / IN).toFixed(2)} in (now ${((front + back) / 2).toFixed(1)})`);
+  base = JSON.parse(JSON.stringify(h0.raw));
+}
 
 // ── Where things are, read from the model ──
 const els0 = Object.values(base.elements) as any[];
@@ -44,7 +64,7 @@ const OPEN_Y = door.position.y, HALF = door.width / 2, JAMB_F = OPEN_Y - HALF, J
 const OAK = living.placement?.offsetMm ?? living.thickness; // finished floor top
 const RAIL = OAK + mm(0.25);
 const OPEN_H = door.height;
-const CAS = mm(ROOM.casingWidth.inches), CAS_T = mm(ROOM.casingProud.inches);
+const CAS = mm(V2 ? TAPED.casingWidth.inches : ROOM.casingWidth.inches), CAS_T = mm(ROOM.casingProud.inches);
 const cornerB = els0.filter(e => e.kind === "wall" && Math.abs(e.start.y - e.end.y) < 1 && Math.min(e.start.x, e.end.x) < WALL_X && Math.max(e.start.x, e.end.x) > WALL_X && e.start.y > JAMB_B)
   .map(e => e.start.y - e.thickness / 2).sort((a, b) => a - b)[0];
 console.log(`opening LIV: ${Math.round(door.width)} × ${Math.round(OPEN_H)} mm (${(door.width / IN).toFixed(1)} × ${(OPEN_H / IN).toFixed(1)} in), living face x=${WALL_X}, jambs y=${JAMB_F.toFixed(1)}/${JAMB_B.toFixed(1)}, oak top ${OAK} mm, family-room wall face y=${cornerB?.toFixed(1)}`);
@@ -55,8 +75,8 @@ const vals = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v
 // ── The room's own bits near the opening (stand-ins, sized from photos/typical; tape list) ──
 function context(opts: { hallCasing?: boolean; plug?: boolean; recessed?: boolean } = {}): Placed[] {
   const out: Placed[] = [];
-  const leg = boxPartType("Door casing leg (dark stain)", ROOM.casingProud.inches, ROOM.casingWidth.inches, ROOM.openingHeight.inches - OAK / IN, "architecture.walnut_wood", OAK / IN);
-  const head = boxPartType("Door casing head (dark stain)", ROOM.casingProud.inches, door.width / IN + 2 * ROOM.casingWidth.inches, ROOM.casingWidth.inches, "architecture.walnut_wood", ROOM.openingHeight.inches);
+  const leg = boxPartType("Door casing leg (dark stain)", ROOM.casingProud.inches, CAS / IN, ROOM.openingHeight.inches - OAK / IN, "architecture.walnut_wood", OAK / IN);
+  const head = boxPartType("Door casing head (dark stain)", ROOM.casingProud.inches, door.width / IN + 2 * CAS / IN, CAS / IN, "architecture.walnut_wood", ROOM.openingHeight.inches);
   const sides: [number, string][] = [[WALL_X + CAS_T / 2, "LIV"], ...(opts.hallCasing ? [[HALL_X - CAS_T / 2, "HALL"] as [number, string]] : [])];
   for (const [x, side] of sides) {
     out.push({ id: `part-bc-casing-${side.toLowerCase()}-f`, mark: `BC-CASING-${side}-F`, name: "casing leg", type: leg, at: { x, y: JAMB_F - CAS / 2 }, values: vals({ standin: "casing: 3.5 in face from photos, 0.75 in proud (tape)" }) });
@@ -84,17 +104,23 @@ function context(opts: { hallCasing?: boolean; plug?: boolean; recessed?: boolea
 
 // ── Sliding hardware: ledger + valance on the wall/header, a top channel with stops, two floor rails ──
 const STANDOFF = 1; // in, leaf back off the wall face
-function slideHardware(id: string, x0: number, sign: 1 | -1, depth: number, from: number, to: number, stops: number[], side: string): Placed[] {
+function slideHardware(id: string, x0: number, sign: 1 | -1, depth: number, from: number, to: number, stops: number[], side: string, o: { top?: number; ledgerT?: number; standoff?: number; step?: { y: number; dx: number } } = {}): Placed[] {
+  const top = o.top ?? 88, STANDOFF = o.standoff ?? 1, lt = o.ledgerT ?? 1.5, lz = lt === 1.5 ? top + 0.5 : top - 3, lh = lt === 1.5 ? 5.5 : 5.75;
   // x0: the wall face; sign: +1 into the living room, −1 into the hall; depth: carcass depth; from/to: y span of the track.
   const len = (to - from) / IN, cy = (from + to) / 2, pinX = STANDOFF + depth / 2, wheelX = depth / 2 - 1 - 0.625;
   const t = (lx: number) => lx; // readability
   const boxes: [number, number, number, number, number, number, string][] = [
-    [sign * 0.75, 0, 88.5 + OAK / IN, t(1.5), len, 5.5, "architecture.wood_oak"], // ledger, lagged to studs and the header
-    [sign * (STANDOFF + depth + 0.5) / 2, 0, 90 + OAK / IN, STANDOFF + depth + 0.5, len, 0.75, "architecture.powder_coat_white"], // valance / soffit
-    [sign * (pinX - 0.4375), 0, 88.5 + OAK / IN, 0.125, len, 1.5, "architecture.brushed_stainless"], // channel flanges (slot 0.75 in)
-    [sign * (pinX + 0.4375), 0, 88.5 + OAK / IN, 0.125, len, 1.5, "architecture.brushed_stainless"],
+    ...(o.step && o.step.y > from && o.step.y < to
+      // The wall steps proud below step.y by about the ledger's thickness: there the channel's brackets fix straight to
+      // the stepped face (no ledger), and the ledger runs from the step on.
+      ? [[sign * lt / 2, (o.step.y + to) / 2 / IN - cy / IN, lz + OAK / IN, lt, (to - o.step.y) / IN, lh, "architecture.wood_oak"]] as [number, number, number, number, number, number, string][]
+      : [[sign * lt / 2, 0, lz + OAK / IN, t(lt), len, lh, "architecture.wood_oak"] as [number, number, number, number, number, number, string]]), // ledger, lagged to studs and the header
+    ...(o.step ? [[sign * (0.8 + STANDOFF + depth + 0.5) / 2, 0, top + 2 + OAK / IN, STANDOFF + depth + 0.5 - 0.8, len, 0.75, "architecture.powder_coat_white"]] as [number, number, number, number, number, number, string][] // valance off the stepped wall; a scribe strip closes the gap
+      : [[sign * (STANDOFF + depth + 0.5) / 2, 0, top + 2 + OAK / IN, STANDOFF + depth + 0.5, len, 0.75, "architecture.powder_coat_white"]] as [number, number, number, number, number, number, string][]), // valance / soffit
+    [sign * (pinX - 0.4375), 0, top + 0.5 + OAK / IN, 0.125, len, 1.5, "architecture.brushed_stainless"], // channel flanges (slot 0.75 in)
+    [sign * (pinX + 0.4375), 0, top + 0.5 + OAK / IN, 0.125, len, 1.5, "architecture.brushed_stainless"],
   ];
-  for (const sy of stops) boxes.push([sign * pinX, (sy - cy) / IN, 88.5 + OAK / IN, 0.75, 0.75, 1.5, "architecture.charcoal_metal"]); // hard stops, rubber faced
+  for (const sy of stops) boxes.push([sign * pinX, (sy - cy) / IN, top + 0.5 + OAK / IN, 0.75, 0.75, 1.5, "architecture.charcoal_metal"]); // hard stops, rubber faced
   const track = boxesPartType(`Top guide track ${Math.round(len)} in (${side})`, boxes);
   const rails = boxesPartType(`Floor rails ${Math.round(len)} in, ¼ in, ramped (${side})`, [-1, 1].map(s => [sign * (STANDOFF + depth / 2 + s * wheelX), 0, OAK / IN, 1.5, len, 0.25, "architecture.brushed_stainless"] as [number, number, number, number, number, number, string]));
   return [
@@ -106,8 +132,47 @@ function slideHardware(id: string, x0: number, sign: 1 | -1, depth: number, from
   ];
 }
 
+// ── Proof v2: option A maxed out on the taped walls (see the --v2 note at the top) ──
+const V2_STANDOFF = 1.5; // in: the model's ¾ in step (exterior wall segment) + its ½ in baseboard sit behind the parked TV leaf
+const stepWall = els0.find(e => e.kind === "wall" && Math.abs(e.start.x - e.end.x) < 1 && Math.abs(e.start.x - wall.start.x) < 1 && Math.max(e.start.y, e.end.y) <= wall.start.y + 1 && e.id !== wall.id);
+const STEP = stepWall ? { y: Math.max(stepWall.start.y, stepWall.end.y), dx: stepWall.start.x + stepWall.thickness / 2 - WALL_X + 0.5 } : undefined;
+function stepBaseboard(): Placed[] {
+  // The wall from the front corner to the step (wall-…-14 in the floors model) stands ¾ in proud of the partition.
+  const seg = els0.find(e => e.kind === "wall" && Math.abs(e.start.x - e.end.x) < 1 && Math.abs(e.start.x - wall.start.x) < 1 && Math.max(e.start.y, e.end.y) <= wall.start.y + 1 && e.id !== wall.id);
+  if (!seg) return [];
+  const face = seg.start.x + seg.thickness / 2, y0 = Math.min(seg.start.y, seg.end.y) + 76.2, y1 = Math.max(seg.start.y, seg.end.y), len = y1 - y0;
+  return [{ id: "part-bc-base-step", mark: "BC-BASE-STEP", name: "baseboard on the stepped wall", type: boxPartType(`Baseboard ${Math.round(len / IN)} in`, ROOM.baseProud.inches, len / IN, ROOM.baseHeight.inches, "architecture.powder_coat_white", OAK / IN),
+    at: { x: face + mm(ROOM.baseProud.inches) / 2, y: (y0 + y1) / 2 }, values: vals({ note: `the model's wall steps ${((face - WALL_X) / IN).toFixed(2)} in proud here; the photos show no step: check on site` }) }];
+}
+function v2Option(): Option {
+  const L = optionAv2({ openingWidth: door.width / IN });
+  const tv = { ...L.tvLeaf, bumper: 1 as const }, bk = { ...L.bookLeaf, bumper: -1 as const };
+  const depth = tv.depth, x = WALL_X + mm(V2_STANDOFF + depth / 2), Y = (v: number) => OPEN_Y + mm(v);
+  const pin = mm(tv.pins.fromEnd - tv.pins.size / 2), half = mm(0.375);
+  const stops = [Y(L.tvParked) - mm(tv.width / 2) + pin - 3 - half, Y(L.bookParked) + mm(bk.width / 2) - pin + 3 + half]; // end stops only: the leaves stop on each other
+  const from = Y(-L.corner + 0.5), to = Y(L.corner - 0.5);
+  const leafVals = (s: LeafSpec) => vals({ option: "A v2", leaf: s.label, width_in: s.width, depth_in: s.depth, height_in: s.height, wheels: "6 fixed polyurethane 3 × 1.25 in, on the rails", lock: "foot floor lock", bumper: "rubber at the leading edge", standoff_in: V2_STANDOFF });
+  return {
+    key: "A2", file: "chester-bookcases-A-v2.model.json",
+    title: `Option A v2: maxed-out ${tv.width} in + ${bk.width} in shallow leaves on the taped walls; the TV leaf closes the opening, TV dead centre`,
+    parts: [
+      ...slideHardware("a2", WALL_X, 1, depth, from, to, stops, "option A v2", { top: tv.height, ledgerT: 0.75, standoff: V2_STANDOFF, step: STEP }),
+      { id: "part-bc-a2-front", mark: "BC-A2-TV", name: tv.label, type: leafPartType(tv, { floorZ: OAK, railTop: RAIL }), at: { x, y: Y(L.tvParked) }, values: leafVals(tv) },
+      { id: "part-bc-a2-back", mark: "BC-A2-BOOK", name: bk.label, type: leafPartType(bk, { floorZ: OAK, railTop: RAIL }), at: { x, y: Y(L.bookParked) }, values: leafVals(bk) },
+    ],
+    movers: [
+      { partId: "part-bc-a2-front", mark: "BC-A2-TV", kind: "slide", axis: [0, 1, 0], travelMm: mm(L.tvClosed - L.tvParked), label: "TV leaf, parked → closed (centred on the opening)", alone: true },
+      { partId: "part-bc-a2-back", mark: "BC-A2-BOOK", kind: "slide", axis: [0, -1, 0], travelMm: mm(L.bookParked - L.bookClosed), label: "book leaf, parked → across the opening (TV leaf parked): the other way to close, and to reach the receptacle", alone: true, animate: false },
+    ],
+    leaves: [{ spec: tv, partId: "part-bc-a2-front" }, { spec: bk, partId: "part-bc-a2-back" }],
+    context: [...context({ recessed: true }), ...stepBaseboard()],
+    notes: [`layout (in from the opening centreline, + family-room side): corner ±${L.corner}; TV leaf ${tv.width} wide parks at ${L.tvParked}, closes at ${L.tvClosed}; book leaf ${bk.width} parks at ${L.bookParked}, slides to ${L.bookClosed}`,
+      `taped: ${Object.values(TAPED).map(d => `${d.name} ${d.inches}`).join("; ")}`],
+  };
+}
+
 // ── The options ──
-interface Mover { partId: string; mark: string; kind: "slide" | "swing"; axis: [number, number, number]; travelMm: number; label: string }
+interface Mover { partId: string; mark: string; kind: "slide" | "swing"; axis: [number, number, number]; travelMm: number; label: string; alone?: boolean; animate?: boolean }
 interface Option { key: string; file: string; title: string; parts: Placed[]; movers: Mover[]; leaves: { spec: LeafSpec; partId: string; pivot?: { offsetIn: number; spanIn: number } }[]; context: Placed[]; notes: string[] }
 
 function slidingOption(key: string, title: string, depth: number, booksPerFt: [number, number] | undefined, file: string): Option {
@@ -212,7 +277,7 @@ function fixedOption(): Option {
   };
 }
 
-const OPTIONS: Option[] = [
+const OPTIONS: Option[] = V2 ? [v2Option()] : [
   slidingOption("1", "Option 1 (Mike's): biparting 12 in leaves on wheels, top track for tip only", 12, undefined, "chester-bookcases.model.json"),
   slidingOption("A", "Option A: biparting shallow 8½ in leaves", 8.5, [14, 18], "chester-bookcases-A.model.json"),
   pivotOption(),
@@ -220,7 +285,7 @@ const OPTIONS: Option[] = [
 ];
 
 fs.mkdirSync(outDir, { recursive: true });
-const report: any = { input: path.basename(inFile), room: { openingMm: [door.width, OPEN_H], wallFaceX: WALL_X, hallFaceX: HALL_X, jambs: [JAMB_F, JAMB_B], oakTopMm: OAK, familyWallFaceY: cornerB }, dims: ROOM, options: [] };
+const report: any = { input: path.basename(inFile), room: { openingMm: [door.width, OPEN_H], wallFaceX: WALL_X, hallFaceX: HALL_X, jambs: [JAMB_F, JAMB_B], oakTopMm: OAK, familyWallFaceY: cornerB, reachMm: V2 ? 2200 : 1000, openingMoved: V2 }, dims: ROOM, options: [] };
 const ids = (h: House) => new Set(Object.keys(h.raw.elements));
 
 for (const opt of OPTIONS) {
@@ -249,8 +314,8 @@ for (const opt of OPTIONS) {
     return {
       partId: l.partId, label: l.spec.label, sizeIn: [l.spec.width, l.spec.depth, l.spec.height], bookFt: bookFeet(l.spec), booksPerFt: l.spec.booksPerFt,
       weightLb: { low: low.lb, high: books.lb, empty: empty.lb }, comIn: { fromBack: books.x, up: books.z }, breakdown: books.parts,
-      perWheelLb: opt.key === "1" || opt.key === "A" ? Math.round(books.lb / 4) : undefined,
-      stopLiftG: opt.key === "1" || opt.key === "A" ? stopLiftG(l.spec, books) : undefined,
+      perWheelLb: ["1", "A", "A2"].includes(opt.key) ? Math.round(books.lb / (2 * (l.spec.wheelsPerRail ?? 2))) : undefined,
+      stopLiftG: ["1", "A", "A2"].includes(opt.key) ? stopLiftG(l.spec, books) : undefined,
       pivotHeadLb: l.pivot ? pivotHeadLb(books, l.pivot.offsetIn, l.pivot.spanIn) : undefined,
       tips,
     };
@@ -259,7 +324,8 @@ for (const opt of OPTIONS) {
   fs.writeFileSync(out, JSON.stringify({ ...h.raw, revision: 0 }));
   // Fix variants for the move check: the receptacle with nothing plugged in, and a recessed receptacle.
   const variants: Record<string, string> = {};
-  if (opt.key === "1" || opt.key === "A") for (const [tag, ctx] of [["noplug", context({ plug: false })], ["recessed", context({ recessed: true })]] as const) {
+  const fixes: [string, Placed[]][] = opt.key === "A2" ? [["plug", [...context(), ...stepBaseboard()]]] : opt.key === "1" || opt.key === "A" ? [["noplug", context({ plug: false })], ["recessed", context({ recessed: true })]] : [];
+  for (const [tag, ctx] of fixes) {
     const hv = new House(structuredClone(base));
     for (const p of [...ctx, ...opt.parts]) hv.apply([{ type: "place_part", partId: p.id, typeId: `chester.bookcases.${p.id.replace(/^part-bc-/, "")}`, partType: p.type, levelId: level, position: p.at, rotationDeg: p.turn ?? 0, mark: p.mark }], "variant", [p.id], { force: true });
     const f = path.join(outDir, "variants", opt.file.replace(".model.json", `.${tag}.model.json`));
@@ -271,5 +337,6 @@ for (const opt of OPTIONS) {
   for (const l of leaves) console.log(`   ${l.label}: ${l.weightLb.empty}–${l.weightLb.high} lb, ${l.bookFt} ft of shelf; max top-track reaction ${Math.max(0, ...l.tips.map(t => t.trackReactionLb))} lb${l.pivotHeadLb ? `; head pivot ${l.pivotHeadLb} lb` : ""}`);
   for (const r of refused) console.log("   REFUSED", r);
 }
-fs.writeFileSync(path.join(outDir, "bookcases-twin.report.json"), JSON.stringify(report, null, 2));
-console.log(`\nwrote ${path.join(outDir, "bookcases-twin.report.json")}`);
+const reportFile = path.join(outDir, V2 ? "bookcases-v2.report.json" : "bookcases-twin.report.json");
+fs.writeFileSync(reportFile, JSON.stringify(report, null, 2));
+console.log(`\nwrote ${reportFile}`);

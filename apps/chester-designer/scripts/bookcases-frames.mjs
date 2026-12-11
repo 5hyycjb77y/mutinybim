@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.resolve(here, "../dist");
-const [port = "5317", houses, out] = process.argv.slice(2);
-const travel = path.resolve(here, "../../../..", "CHESTER-REAL", "model", "bookcases", "bookcases-travel.json");
+const [port = "5317", houses, out, travelName] = process.argv.slice(2); // travelName: bookcases-v2-travel.json for proof v2
+const travel = path.resolve(here, "../../../..", "CHESTER-REAL", "model", "bookcases", travelName ?? "bookcases-travel.json");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".json": "application/json", ".wasm": "application/wasm", ".glb": "model/gltf-binary", ".css": "text/css" };
 let pick = "1";
 fs.mkdirSync(out, { recursive: true });

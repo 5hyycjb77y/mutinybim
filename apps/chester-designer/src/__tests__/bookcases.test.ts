@@ -1,5 +1,5 @@
 // Bookcases: leaf weight and centre of mass, the tip-over arithmetic (top-track reaction), and the leaf part type.
-import { leafMass, leafPartType, option1Leaf, pivotHeadLb, stopLiftG, tipCheck, TIP_LOADS, bookFeet, mm } from "../bookcases";
+import { leafMass, leafPartType, option1Leaf, optionAv2, pivotHeadLb, stopLiftG, tipCheck, TIP_LOADS, bookFeet, mm } from "../bookcases";
 
 const leaf = option1Leaf("T", {});
 const load = (pullLb: number, pullAt: number, hangLb = 0, hangAt = 0) => ({ name: "t", pullLb, pullAt, hangLb, hangAt });
@@ -67,5 +67,31 @@ describe("leaf part type", () => {
     const xs = t.geometry.flatMap((g: any) => [g.center[0] - g.size[0] / 2, g.center[0] + g.size[0] / 2]);
     const ys = t.geometry.flatMap((g: any) => [g.center[1] - g.size[1] / 2, g.center[1] + g.size[1] / 2]);
     expect(Math.max(...xs)).toBeCloseTo(0, 0); expect(Math.min(...ys)).toBeCloseTo(0, 0);
+  });
+  describe("proof v2 (option A maxed out on the taped walls)", () => {
+    const L = optionAv2({ openingWidth: 48, cornerToJamb: 56 });
+    it("sizes each leaf to its wall: ½ in back from the jamb, 1 in short of the corner", () => {
+      expect(L.corner).toBe(80);
+      expect(L.tvLeaf.width).toBe(54.5); // 80 − 1 − 24.5
+      expect(L.tvParked - L.tvLeaf.width / 2).toBe(-79);
+      expect(L.tvParked + L.tvLeaf.width / 2).toBe(-24.5);
+      expect(L.bookLeaf.width).toBe(51.25); // 79 − (27.25 + ½)
+    });
+    it("closes with the TV leaf centred on the opening, so the TV is dead centre, and it laps both casings", () => {
+      expect(L.tvClosed).toBe(0);
+      expect(L.tvLeaf.tvOffset).toBe(0);
+      expect(L.tvClosed - L.tvLeaf.width / 2).toBeLessThan(-24 - 2.75); // covers the street-side casing
+      expect(L.bookParked - L.bookLeaf.width / 2 - (L.tvClosed + L.tvLeaf.width / 2)).toBeCloseTo(0.5, 5); // meeting gap
+    });
+    it("the book leaf slides across to stop ½ in off the parked TV leaf", () => {
+      expect(L.bookClosed - L.bookLeaf.width / 2 - (L.tvParked + L.tvLeaf.width / 2)).toBeCloseTo(0.5, 5);
+    });
+    it("a divider and six wheels on the long leaves; the divider comes off the book run", () => {
+      const t = leafPartType(L.bookLeaf, { floorZ: 0 }) as any;
+      const wheels = t.geometry.filter((g: any) => g.material === "architecture.charcoal_metal" && Math.abs(g.size[2] - mm(3)) < 0.01 && Math.abs(g.size[1] - mm(3)) < 0.01);
+      expect(wheels.length).toBe(6);
+      expect(bookFeet(L.bookLeaf)).toBeCloseTo(7 * (51.25 - 1.5 - 0.75) / 12, 2);
+      expect(leafMass(L.bookLeaf, "high").parts.find(p => p.name === "dividers")!.lb).toBeGreaterThan(0);
+    });
   });
 });

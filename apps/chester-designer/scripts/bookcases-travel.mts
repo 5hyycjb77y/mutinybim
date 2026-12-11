@@ -23,7 +23,8 @@ const kernel = await imp("packages/bim-kernel/src/index.ts");
 (await imp("packages/bim-first-party/src/index.ts")).installFirstPartyAddOns();
 const sha = (() => { try { return execFileSync("git", ["-C", moves, "log", "-1", "--format=%h %s"], { encoding: "utf8" }).trim(); } catch { return ""; } })();
 
-const plan = JSON.parse(fs.readFileSync(path.join(dir, "bookcases-twin.report.json"), "utf8"));
+const V2 = process.argv.includes("--v2");
+const plan = JSON.parse(fs.readFileSync(path.join(dir, V2 ? "bookcases-v2.report.json" : "bookcases-twin.report.json"), "utf8"));
 const leftOut: Record<string, { mark: string; awayMm: number }[]> = {};
 const load = (f: string) => { const s = sliceNear(JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))); leftOut[f] = s.left; return s.model; };
 const run = (m: any, cmds: object[]) => { let s = m; for (const c of cmds) { const r = kernel.executeCommand(s, c); if (!r.ok) throw new Error(r.error.message); s = r.model; } return s; };
@@ -48,7 +49,7 @@ const tally = (cov: { grade: string }[]) => cov.reduce((t: Record<string, number
 const SLICE_MM = 600;
 function sliceNear(m: any) {
   // The neighbourhood: both faces of the wall, from the parked leaves' far ends (± 1 m of wall each side), plus SLICE_MM.
-  const r = plan.room, box = { minX: r.hallFaceX - 400 - SLICE_MM, maxX: r.wallFaceX + 400 - 0 + SLICE_MM, minY: r.jambs[0] - 1000 - SLICE_MM, maxY: r.jambs[1] + 1000 + SLICE_MM };
+  const r = plan.room, box = { minX: r.hallFaceX - 400 - SLICE_MM, maxX: r.wallFaceX + 400 - 0 + SLICE_MM, minY: r.jambs[0] - (r.reachMm ?? 1000) - SLICE_MM, maxY: r.jambs[1] + (r.reachMm ?? 1000) + SLICE_MM };
   const out = { ...m, elements: { ...m.elements } }, left: { mark: string; awayMm: number }[] = [];
   for (const e of Object.values(m.elements) as any[]) {
     if (e.kind !== "part" || e.id.startsWith("part-bc-")) continue;
@@ -75,7 +76,7 @@ for (const opt of plan.options) {
     const r: any = { mark: mv.mark, label: mv.label, travelMm: r1(mv.travelMm), travelIn: r1(mv.travelMm / 25.4), world: world(m, mv.partId, mv.axis) };
     r.parkedToClosed = check(m, mv.partId, mv.axis, mv.travelMm);
     r.overTravel = check(m, mv.partId, mv.axis, mv.travelMm + 60);
-    if (other) {
+    if (other && !mv.alone) {
       const w = world(m, other.partId, other.axis);
       const closedOther = run(m, [{ type: "move_elements", ids: [other.partId], delta: { x: w.x * other.travelMm, y: w.y * other.travelMm } }]);
       r.meetingEdge = check(closedOther, mv.partId, mv.axis, mv.travelMm + 60, mv.travelMm - 1);
@@ -116,15 +117,16 @@ out.frames = out.options.map((o: any) => {
   return {
     key: o.key, file: opt.file, frames: seq.map((s, i) => ({
       i, s: Math.round(s * 1000) / 1000,
-      moves: opt.movers.map((mv: any) => mv.kind === "slide"
+      moves: opt.movers.filter((mv: any) => mv.animate !== false).map((mv: any) => mv.kind === "slide"
         ? { partId: mv.partId, dx: r1(world(m, mv.partId, mv.axis).x * s * mv.travelMm), dy: r1(world(m, mv.partId, mv.axis).y * s * mv.travelMm) }
         : { partId: mv.partId, turn: Math.round(s * mv.travelMm * mv.axis[2] * 10) / 10 }),
-      contacts: o.movers.flatMap((r: any) => r.parkedToClosed
+      contacts: o.movers.filter((r: any) => opt.movers.find((mv: any) => mv.mark === r.mark)?.animate !== false).flatMap((r: any) => r.parkedToClosed
         ? r.parkedToClosed.contacts.filter((c: any) => s * r.travelMm >= c.enterMm - 0.01 && s * r.travelMm <= c.exitMm + 0.01).map((c: any) => ({ leaf: r.mark, obstacle: c.obstacle, obstacleId: c.obstacleId }))
         : (r.poses ?? []).filter((p: any) => p.contacts.length && Math.abs(p.deg - s * 90) < 5).flatMap((p: any) => p.contacts.map((ob: string) => ({ leaf: r.mark, obstacle: ob })))),
     })),
   };
 });
 out.slice = { rule: `parts more than ${SLICE_MM} mm (plan) beyond the leaves' neighbourhood (wall faces ± 400 mm, opening ± 1 m) left out, each with its distance; Moves V1 can't read part-builder parts`, leftOut: leftOut[plan.options[0].file] };
-fs.writeFileSync(path.join(dir, "bookcases-travel.json"), JSON.stringify(out, null, 2));
-console.log(`wrote ${path.join(dir, "bookcases-travel.json")}`);
+const outFile = path.join(dir, V2 ? "bookcases-v2-travel.json" : "bookcases-travel.json");
+fs.writeFileSync(outFile, JSON.stringify(out, null, 2));
+console.log(`wrote ${outFile}`);
