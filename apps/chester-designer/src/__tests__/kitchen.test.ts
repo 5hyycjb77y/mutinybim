@@ -183,10 +183,17 @@ describe("building on the measured kitchen", () => {
   test("onto the 3 in line, the sink base stays centred over the drain and the odd widths go to fillers", () => {
     const f = toLine(twinN, "inch");
     expect(f.ok).toBe(true);
-    expect(widths(f.items)).toEqual(["filler0.24", "base18", "sink48", "filler7.8"]);
+    // The 7.8 in at the NE end is too wide for a filler: a 6 in pull-out base and a 1.8 in filler against the corner.
+    expect(widths(f.items)).toEqual(["filler0.24", "base18", "sink48", "base6", "filler1.8"]);
     expect(startOf(f.items, "sink") + 24).toBeCloseTo(42.24, 6);
     expect(total(f.items)).toBeCloseTo(74.04, 6);
-    expect(f.why).toMatch(/gap is left/);
+    expect(f.why).toBeUndefined();
+    expect(f.items.filter(i => i.kind === "filler").every(i => i.w <= 3)).toBe(true);
+  });
+  test("a gap too wide for a filler and too narrow for a 9 in base gets a 6 in pull-out", () => {
+    const r = reflow({ ...twinN, items: [] }, [{ kind: "base", w: 18 }, { kind: "sink", w: 48 }], "inch");
+    expect(widths(r.items)).toEqual(["filler0.24", "base18", "sink48", "base6", "filler1.8"]);
+    expect(r.changed).toContain("A 6 in pull-out base fills the gap.");
   });
   test("flat-pack: a smaller sink base, still centred over the drain; the dishwasher stays in its bay", () => {
     const n = toLine(twinN, "flat"), p = toLine(twinP, "flat");

@@ -51,9 +51,11 @@ export const MAX_FILLER = 3;
 // ---------- the catalogue ----------
 const steps = (from: number, to: number, by = 3) => Array.from({ length: Math.floor((to - from) / by) + 1 }, (_, i) => from + i * by);
 const cmIn = (cms: number[]) => cms.map(c => Math.round((c / 2.54) * 100) / 100);
-/** Widths each cabinet comes in. The 3 in line is the usual US face-frame line; the flat-pack line is metric frames. */
+/** Widths each cabinet comes in. The 3 in line is the usual US face-frame line (its 6 in base is the narrow pull-out
+ * that closes a gap too wide for a filler: the sink wall's 7 ¾ in at the NE corner becomes a 6 in pull-out and a 1 ¾ in
+ * filler against the corner); the flat-pack line is metric frames. */
 export const SIZES: Record<Line, Partial<Record<Kind | "wall", number[]>>> = {
-  inch: { base: steps(9, 48), sink: steps(24, 48), drawers: steps(12, 36), blind: steps(36, 48), wall: steps(9, 36) },
+  inch: { base: steps(6, 48), sink: steps(24, 48), drawers: steps(12, 36), blind: steps(36, 48), wall: steps(9, 36) },
   flat: { base: cmIn([15, 20, 30, 40, 60, 80]), sink: cmIn([60, 80, 90, 100, 120]), drawers: cmIn([30, 40, 60, 80]), blind: cmIn([90, 100, 120]), wall: cmIn([15, 20, 30, 40, 60, 80]) },
 };
 export const LINE_NAME: Record<Line, string> = { inch: "Oak face-frame, 3 in steps", flat: "Flat-pack, metric frames" };
@@ -157,7 +159,8 @@ function flow(run: Run, items: Item[], line: Line, keep = -1): Reflow {
   const changed = out.flatMap(it => {
     const was = before.get(it);
     if (it.kind === "filler" || it === keptItem || (was !== undefined && near(was, it.w))) return [];
-    return [was !== undefined ? `The ${inch(was)} ${WORDS[it.kind]} becomes ${inch(it.w)}.` : `${/^(8|11|18)\b/.test(inch(it.w)) ? "An" : "A"} ${inch(it.w)} ${WORDS[it.kind]} fills the gap.`];
+    const what = it.kind === "base" && it.w < 9 ? "pull-out base" : WORDS[it.kind];
+    return [was !== undefined ? `The ${inch(was)} ${WORDS[it.kind]} becomes ${inch(it.w)}.` : `${/^(8|11|18)\b/.test(inch(it.w)) ? "An" : "A"} ${inch(it.w)} ${what} fills the gap.`];
   });
   const why = gap > MAX_FILLER ? `A ${inch(gap)} gap is left: a filler panel or a narrow pull-out.` : undefined;
   return { ok: true, items: out, changed, why };
