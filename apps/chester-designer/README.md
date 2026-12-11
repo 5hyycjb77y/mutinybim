@@ -109,3 +109,28 @@ The baked house carries no town, coordinates, owner names, listing links or phot
 - **The room names are right.** "Family / kitchen" is the north room with the hearth, the kitchen U and the pocket door from the entry; the sofa, chair, coffee table and dining table are its furniture in the 7 Dec photos. "Living / dining" (the south bay) holds only the trestle because nobody has furnished it yet.
 - **Left for her:** the wall is 3 ⅛ in into the dining table's chair pull-out. That is the table where the photos have it, so it is a design call, not a model fault.
 - A walk spawned between the coffee table and the tub chair fell through to y −2.3 m (no floor collider there). The app avoids furniture now, but the gap may be worth a look in the viewer.
+
+### Apply dated Tape readings locally
+
+Use the Tape tab's version 1 JSON export and a native model export with the same model ID.
+Keep the tape, model, and bindings private. Preview first, then save to a **new** file:
+
+```sh
+node --import tsx apps/chester-designer/scripts/apply-tape.mts tape.json model.json --dry-run
+node --import tsx apps/chester-designer/scripts/apply-tape.mts tape.json model.json measured.model.json
+```
+
+The report shows before, tape and after in mm. The latest reading for each measurement wins;
+conflicting latest readings, stale captured dimensions, unknown targets and edits that don't fit
+are refused with reasons. Nothing overwrites the input or an existing output. The checks are
+for the model edit, not an installation, survey or code approval.
+
+The Tape tab's opening readings bind to the named openings. Other spans (such as the kitchen
+sink run or the wall from casing to corner) are **not** automatically full walls or room widths.
+When the endpoints really do match, supply `--map bindings.json`, an object keyed by measurement ID.
+For example, a synthetic full wall reading might bind as
+`{"wall-span":{"elementId":"example-wall","dimension":"wall.length","anchor":"start"}}`.
+Wall lengths keep the named end fixed. `space.x` / `space.y` apply only to manually drawn rectangular
+Spaces and require `anchor: "min"` or `"max"`; `space.ceiling` changes a Space's declared height;
+`ceiling.height` changes a flat ceiling's modeled height above its level. These last two are distinct.
+`opening.width` and `opening.height` can bind a native opening by exact ID.
