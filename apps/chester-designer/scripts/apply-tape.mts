@@ -17,7 +17,7 @@ type Result = {
 };
 const FEATURES = Object.values(PROTOCOL_FEATURES) as string[];
 const FEATURE_SET = new Set(FEATURES);
-const READS = { levels: true, kinds: ["opening", "wall", "element_type", "space", "ceiling"] } as const;
+const READS = { levels: true, kinds: ["opening", "wall", "element_type", "space", "ceiling"] };
 const GARAGE_OPENING = "door-002a22dcd0377ff4"; // Same authored handle used by the Tape tab.
 const DIRECT_OPENINGS: Readonly<Record<string, TargetMode>> = {
   "bookcase.opening-width": "opening.width", "bookcase.opening-height": "opening.height",
@@ -75,7 +75,7 @@ function roomExtent(model: ModelState, target: Target) {
   if (outline.length !== 4 || xs.length !== 2 || ys.length !== 2 || new Set(outline.map(p => p.x + "," + p.y)).size !== 4) {
     throw new Error("The Space is not an axis-aligned rectangle; this tape reading does not identify the edge to move.");
   }
-  const axis = target.dimension === "space.x" ? "x" : "y";
+  const axis: "x" | "y" = target.dimension === "space.x" ? "x" : "y";
   const [min, max] = (axis === "x" ? xs : ys) as [number, number];
   return { outline, axis, min, max };
 }
@@ -115,8 +115,9 @@ function emit(ctx: ScriptContext, model: ModelState, target: Target, measuredMm:
       const host = ctx.model.get(el.hostId);
       if (host.kind !== "wall") throw new Error("The opening does not have a native wall host.");
       if (host.bodyProfile) throw new Error("This wall has a varying top or base. Check the opening against that profile in the editor.");
-      const oldType = el.typeId ? ctx.model.find(el.typeId) : undefined;
-      if (el.typeId && oldType?.kind !== "element_type") throw new Error("The opening's existing type cannot be copied safely.");
+      const found = el.typeId ? ctx.model.find(el.typeId) : undefined;
+      if (el.typeId && found?.kind !== "element_type") throw new Error("The opening's existing type cannot be copied safely.");
+      const oldType = found?.kind === "element_type" ? found : undefined;
       if (oldType?.classification?.length) throw new Error("The opening type has classifications that this resize cannot copy. Retype it in the editor.");
       const width = target.dimension === "opening.width" ? rounded(measuredMm) : el.width;
       const height = target.dimension === "opening.height" ? rounded(measuredMm) : el.height;

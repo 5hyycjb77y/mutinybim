@@ -648,7 +648,7 @@ async function renderThisView(beforeAfter = false) {
     if (beforeAfter && opened) {
       const key = `${where}-${stamp.slice(11, 19).replace(/:/g, "")}`;
       const after = await captureJob(`${where}-after`, house.raw, { key, side: "after" });
-      viewer.setAuthored(shown(opened.before)); await settle();
+      viewer.setAuthored(chesterViewModel(opened.before, roofOn || viewer.gameWalking() || xray.active)); await settle();
       let before;
       try { before = await captureJob(`${where}-before`, opened.before, { key, side: "before" }); }
       finally { redraw(); }
