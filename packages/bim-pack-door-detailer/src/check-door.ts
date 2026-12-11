@@ -57,12 +57,17 @@ const timersOf = (d: DetailingEntry) => ({
   ExitUnlock: d.exitUnlockTicks ?? DEFAULT_TIMERS.exitUnlockTicks,
 });
 
+/** A restraint released separately (a surface bolt, a second lock) is one more exit operation no model has (#877). */
+const separateRestraint = (set: HardwareSetEntry): string | undefined => (set.egressRestraints ?? []).find((r) => r.release === "separate")?.label;
+
 /** STR-1's constants for a hardware set and its detailing, or why the set can't be read as STR-1. */
 export function str1ConstantsFor(set: HardwareSetEntry, detailing: DetailingEntry): Str1Constants | string {
   if (set.electrifiedLock === undefined || set.electrifiedLock === "none") return "the set has no electrified lock for the strike";
   if (set.latching === "none") return "the set has no latch for the strike to hold";
   if (set.closingDevice === "operator") return "a powered operator isn't part of STR-1";
   if (set.mechanicalLock === "several_operations" || set.mechanicalLock === "key_tool_or_knowledge") return "STR-1 assumes a free inside lever; the set's lock isn't";
+  const sepStr = separateRestraint(set);
+  if (sepStr !== undefined) return `STR-1 doesn't model the set's separately released restraint "${sepStr}"`;
   return {
     ...timersOf(detailing),
     StrikeFailSecure: set.electrifiedLock === "fail_secure",
@@ -78,6 +83,8 @@ function mortiseConstantsFor(id: Exclude<OpeningId, "STR-1" | "MAG-1">, set: Har
   if (set.latching === "none") return "the set has no latch for the mortise to hold";
   if (set.closingDevice === "operator") return `a powered operator isn't part of ${id}`;
   if (set.mechanicalLock === "several_operations" || set.mechanicalLock === "key_tool_or_knowledge") return `${id} assumes a free inside lever; the set's lock isn't`;
+  const sepMor = separateRestraint(set);
+  if (sepMor !== undefined) return `${id} doesn't model the set's separately released restraint "${sepMor}"`;
   if (d.outsidePlate !== "none") return `${id} has no outside plate`;
   if ((d.powerTransfer ?? DETAILING_DEFAULTS.powerTransfer) === "none") return "a mortise in the leaf needs a power transfer, and the detailing has none";
   // An electrified function that controls the inside lever too: the egress side is held when locked.
@@ -122,6 +129,8 @@ function mag1ConstantsFor(set: HardwareSetEntry, d: DetailingEntry): ModelConsta
   if (set.closingDevice === "operator") return "a powered operator isn't part of MAG-1";
   if (set.mechanicalLock === "several_operations" || set.mechanicalLock === "key_tool_or_knowledge") return "MAG-1 assumes no other lock holds the egress side; the set's lock does";
   if (set.mechanicalLock === "one_operation") return "MAG-1 doesn't model the set's separate mechanical lock";
+  const sepMag = separateRestraint(set);
+  if (sepMag !== undefined) return `MAG-1 doesn't model the set's separately released restraint "${sepMag}"`;
   if (d.outsidePlate !== "none") return "MAG-1 has no outside plate";
   if (d.exitSwitchInput === "exit_request_input") return "MAG-1 models the exit sensor in lock power or on an indication input only";
   const fire = d.fireRelayCuts ?? DETAILING_DEFAULTS.fireRelayCuts;

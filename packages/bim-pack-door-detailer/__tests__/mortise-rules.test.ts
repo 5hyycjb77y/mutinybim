@@ -73,6 +73,7 @@ describe.each(Object.keys(DESIGN) as (keyof typeof DESIGN)[])("%s through the ru
     ["no latch", { set: { latching: "none" } }, "the set has no latch for the mortise to hold"],
     ["a powered operator", { set: { closingDevice: "operator" } }, `a powered operator isn't part of ${id}`],
     ["a lock needing a key", { set: { mechanicalLock: "key_tool_or_knowledge" } }, `${id} assumes a free inside lever; the set's lock isn't`],
+    ["a separately released bolt", { set: { egressRestraints: [{ label: "bolt", release: "separate" }] } }, `${id} doesn't model the set's separately released restraint "bolt"`],
     ["an outside plate", { detailing: { outsidePlate: "exit_request_input" } }, `${id} has no outside plate`],
     ["no power transfer", { detailing: { powerTransfer: "none" } }, "a mortise in the leaf needs a power transfer, and the detailing has none"],
   ] as const)("%s: a warning that names why, never a silent pass", (_, build, reason) => {

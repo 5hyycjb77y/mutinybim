@@ -91,6 +91,7 @@ describe("door_detailer.model_not_checked", () => {
     ["no latch", { set: { latching: "none" } }, "the set has no latch for the strike to hold"],
     ["a powered operator", { set: { closingDevice: "operator" } }, "a powered operator isn't part of STR-1"],
     ["a lock needing a key", { set: { mechanicalLock: "key_tool_or_knowledge" } }, "STR-1 assumes a free inside lever; the set's lock isn't"],
+    ["a separately released bolt", { set: { egressRestraints: [{ label: "bolt", release: "separate" }] } }, `STR-1 doesn't model the set's separately released restraint "bolt"`],
     ["a pair", { values: { "architecture.door_operation": "DOUBLE_DOOR_DOUBLE_SWING" } }, "the door is a pair; STR-1 models one leaf"],
   ] as const)("%s: a warning that names why, never a silent pass", (_, build, reason) => {
     const out = ours(model(build as Build));

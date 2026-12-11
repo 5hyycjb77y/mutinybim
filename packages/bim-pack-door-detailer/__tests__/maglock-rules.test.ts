@@ -82,6 +82,7 @@ describe("MAG-1 through the rules", () => {
     ["a free egress side", { set: { egressSide: "free" } }, "the mag lock holds the leaf on both sides; the set says its egress side is free"],
     ["a powered operator", { set: { closingDevice: "operator" } }, "a powered operator isn't part of MAG-1"],
     ["a lock needing a key", { set: { mechanicalLock: "key_tool_or_knowledge" } }, "MAG-1 assumes no other lock holds the egress side; the set's lock does"],
+    ["a separately released bolt", { set: { egressRestraints: [{ label: "bolt", release: "separate" }] } }, `MAG-1 doesn't model the set's separately released restraint "bolt"`],
     ["an outside plate", { detailing: { outsidePlate: "exit_request_input" } }, "MAG-1 has no outside plate"],
     ["the sensor on the exit-request input", { detailing: { exitSwitchInput: "exit_request_input" } }, "MAG-1 models the exit sensor in lock power or on an indication input only"],
     ["a fire relay on a controller input", { detailing: { fireRelayCuts: "controller_input" } }, "MAG-1 models the fire relay cutting lock power or the main supply only"],
