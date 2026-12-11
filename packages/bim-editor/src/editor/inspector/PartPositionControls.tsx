@@ -27,7 +27,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
   const [checking, setChecking] = useState(false)
   const checkedTravel = checking && getTravelModel !== undefined
   const [status, setStatus] = useState('')
-  const request = useRef<{ id: string; target: number } | null>(null)
+  const request = useRef<{ id: string; target: number; revision: number } | null>(null)
   const fullTravel = useRef<{ model: ModelState; sweep: PartSweep; end: number; result: PartTravelContact } | null>(null)
   useEffect(() => () => { onShowTravel?.(false) }, [onShowTravel])
   useEffect(() => () => {
@@ -99,7 +99,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
     const value = result.kind === 'clear' ? target : result.clearValue
     const next = { values: { [sweep.param]: value } }
     if (!show(next)) return null
-    request.current = { id, target }
+    request.current = { id, target, revision: model.revision }
     setStatus(result.kind === 'clear' ? 'Clear over the requested travel' : 'Stopped before contact · ' + result.obstacleId)
     return next
   }
@@ -116,9 +116,13 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
       }
       verified = next
     }
-    const refusal = onCommand(verified.positionId
+    const step: Extract<Command, { type: 'batch_edits' }>['commands'][number] = verified.positionId
       ? { type: 'set_part_position', ids: [part.id], position: verified.positionId }
-      : { type: 'set_parameters', id: part.id, scope: 'instance', values: verified.values })
+      : { type: 'set_parameters', id: part.id, scope: 'instance', values: verified.values }
+    // A stop checked for contact holds only on the model it was checked on: the
+    // server refuses it if any edit lands first, and the stop is checked again.
+    const checkedOn = request.current?.revision
+    const refusal = onCommand(checkedOn === undefined ? step : { type: 'batch_edits', label: 'Set position', commands: [step], expectedHeadRevision: checkedOn })
     if (refusal) setError(refusal)
     else show(null)
   }
