@@ -1228,6 +1228,13 @@ export default defineScript({
     topics: ["door", "flip", "swing", "hinge", "handing", "architecture"],
   },
   {
+    name: "building.wallOpening",
+    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight run that passes through it is listed as a `penetration`, not a `clash-hard`. Needs `width` and `height`; returns its id.",
+    signature: "wallOpening(ctx: ScriptContext, spec: OpeningSpec): string",
+    example: layout(`${WALLS}\n    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(4), height: units.in(4), sill: units.ft(3), mark: "SL-1" });`),
+    topics: ["opening", "sleeve", "penetration", "wall opening", "pipe through wall", "duct through wall", "architecture", "coordination"],
+  },
+  {
     name: "building.window",
     summary: "A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`\"double_hung\"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; returns its id.",
     signature: "window(ctx: ScriptContext, spec: WindowSpec): string",

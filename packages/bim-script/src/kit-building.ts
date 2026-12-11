@@ -738,6 +738,11 @@ const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({
   typeId: true, mark: true, material: true, frameDepth: true, external: true,
   values: true, id: true, partitioning: true,
 });
+const WALL_OPENING_OPTIONS = knownOptionKeys<OpeningSpec>({
+  wall: true, along: true, width: true, height: true, sill: true, side: true,
+  typeId: true, mark: true, material: true, frameDepth: true, external: true,
+  values: true, id: true,
+});
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, at: true, height: true, rotationDeg: true, mark: true,
   values: true, onSlab: true, onWall: true, zone: true, id: true,
@@ -1440,6 +1445,15 @@ export const building = {
       }
     }
     ctx.edit({ type: "set_element_values", elementIds: [doorId], values: patch });
+  },
+  /**
+   * A plain opening in a wall that nothing fills: a sleeve or framed hole a pipe or duct is meant to pass through.
+   * A straight run through it is listed as a penetration, not a clash. Give `width`, `height` and `sill`; returns its id.
+   */
+  wallOpening(ctx: ScriptContext, spec: OpeningSpec): string {
+    assertKnownOptions(spec, WALL_OPENING_OPTIONS, "wallOpening");
+    if (spec.width === undefined || spec.height === undefined) throw new Error("A wall opening needs a width and a height.");
+    return opening(ctx, "opening", spec);
   },
   /** A window in a wall with optional sill height, partitioning, frame depth, and external flag; returns its id. */
   window(ctx: ScriptContext, spec: WindowSpec): string {
