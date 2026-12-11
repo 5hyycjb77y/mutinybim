@@ -61,8 +61,9 @@ The baked house carries no town, coordinates, owner names, listing links or phot
 - **Render this view** (lane 4) has no button yet. The natural hook is `viewer.exportGlb()` plus the camera and the sun from the Light tab.
 - The build takes `chester-dressed` when present (roof, 11 ceilings, per-room floors), else `chester-base`.
 
-## Model notes for lane 1
+## Model notes (F1, 11 Dec)
 
-- The sofa sits 4 ½ in into a wall in the 8 Dec house; it shows under **Worth a look**.
-- The sofa, chair, coffee table and dining table sit in the space named "Family / kitchen"; "Living / dining" holds only the trestle. Names may be swapped.
+- **Fixed by `scripts/fix-model.mts`.** The 8 Dec house had the sofa dragged 4 ft 5 in west, through the walk-in closet's 4 ½ in south wall and into the closet (that was the "4 ½ in into a wall"). The script puts it back on its photo spot (`chester-family.ts`, x 23 ft on the cedar wall), 12 mm off the wall, and stops if anything else sits in a closet. Mutiny's check went from 3 things worth a look to 1.
+- **The room names are right.** "Family / kitchen" is the north room with the hearth, the kitchen U and the pocket door from the entry; the sofa, chair, coffee table and dining table are its furniture in the 7 Dec photos. "Living / dining" (the south bay) holds only the trestle because nobody has furnished it yet.
+- **Left for her:** the wall is 3 ⅛ in into the dining table's chair pull-out. That is the table where the photos have it, so it is a design call, not a model fault.
 - A walk spawned between the coffee table and the tub chair fell through to y −2.3 m (no floor collider there). The app avoids furniture now, but the gap may be worth a look in the viewer.
