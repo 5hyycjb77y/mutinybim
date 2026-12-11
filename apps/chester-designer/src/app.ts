@@ -21,6 +21,8 @@ import { load, save, forget, download, saveBlob, parseFile, type Saved } from ".
 import { packJob, moodsFor, jobFileName, sceneToModelMm, slug, QUALITY, type RenderJob } from "./render-job";
 import { openTellMike, FEEDBACK_URL } from "./feedback";
 import { APPLIANCES, GUIDE, LINE_NAME, WORDS, checkKitchen, elevationSvg, inch, sizesFor, swap, toLine, type Finding, type Line, type Reflow, type Run } from "./kitchen";
+import { renderCircuits, circuitsMap, setCircuitsMap } from "./circuits-ui";
+import { parseMap } from "./circuits";
 import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
 
 declare const __ASK_URL__: string;
@@ -28,7 +30,7 @@ const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "walls" | "kitchen" | "pieces" | "finishes" | "light" | "options" | "ask";
+type Tab = "rooms" | "walls" | "kitchen" | "circuits" | "pieces" | "finishes" | "light" | "options" | "ask";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -219,7 +221,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["kitchen", "Kitchen"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["kitchen", "Kitchen"], ["circuits", "Circuits"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -233,6 +235,7 @@ const rooms = () => house.rooms().filter(r => r.area > 1).sort((a, b) => b.area 
 function renderPanel() {
   const P = $("panel"); const problems = house.check();
   P.classList.toggle("wide", tab === "ask" && askState.tried.length > 0);
+  P.classList.toggle("tall", tab === "circuits");
   if (tab === "rooms") {
     P.innerHTML = `<h2>The house</h2><p class="lede">${rooms().length} rooms. Pick one to look at it, or walk in.</p>
       <div class="list">${rooms().map(r => `<div class="row${r.id === roomId ? " on" : ""}" data-room="${r.id}"><span class="name">${esc(r.name)}</span><span class="meta">${area(r.area)}</span><button class="go" data-walk="${r.id}">Walk in</button></div>`).join("")}</div>
@@ -241,6 +244,7 @@ function renderPanel() {
     P.querySelectorAll<HTMLElement>("[data-walk]").forEach(el => el.onclick = e => { e.stopPropagation(); walkInto(el.dataset.walk!); });
   } else if (tab === "walls") renderWalls(P);
   else if (tab === "kitchen") renderKitchen(P);
+  else if (tab === "circuits") renderCircuits(P, { house, say, tellMike: prefill => tellMike(prefill) });
   else if (tab === "pieces") renderPieces(P);
   else if (tab === "finishes") renderFinishes(P);
   else if (tab === "light") renderLight(P);
@@ -712,6 +716,14 @@ function keepIt(i: number) {
 }
 
 // ---------- the bar ----------
+/** What Save to file and Tell Mike carry: the house, her options, and the circuit map. */
+const designFile = (): Saved => ({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options, circuits: circuitsMap(house) });
+function tellMike(prefill = "") {
+  openTellMike(designFile,
+    () => ({ room: house.rooms().find(r => r.id === roomId)?.name, looking: tab === "circuits" ? "mapping circuits" : viewer.gameWalking() ? "walking through" : "looking around" }),
+    how => say("ok", how === "sent" ? "Sent to Mike" : "Saved for Mike", how === "sent" ? "<div>Your note and your design are with him.</div>" : `<div>Email or text the file to Mike.${FEEDBACK_URL ? " (Couldn't reach him just now, so it saved instead.)" : ""}</div>`),
+    prefill);
+}
 function renderBar() {
   const walking = viewer.gameWalking();
   $("bar").innerHTML = `<button class="btn${walking ? "" : " on"}" id="b-look">Look around</button><button class="btn${walking ? " on" : ""}" id="b-walk">Walk through</button>${hasRoof() && !walking ? `<button class="btn${roofOn ? " on" : ""}" id="b-roof">${roofOn ? "Roof on" : "Roof off"}</button>` : ""}<span class="sep"></span>
@@ -722,17 +734,16 @@ function renderBar() {
   $("b-render").onclick = () => void renderThisView();
   document.getElementById("b-roof")?.addEventListener("click", () => { roofOn = !roofOn; redraw(); renderBar(); });
   $("b-undo").onclick = () => house.undo(); $("b-redo").onclick = () => house.redo();
-  $("b-save").onclick = () => download({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options });
-  $("b-tell").onclick = () => openTellMike(
-    () => ({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options }),
-    () => ({ room: house.rooms().find(r => r.id === roomId)?.name, looking: viewer.gameWalking() ? "walking through" : "looking around" }),
-    how => say("ok", how === "sent" ? "Sent to Mike" : "Saved for Mike", how === "sent" ? "<div>Your note and your design are with him.</div>" : `<div>Email or text the file to Mike.${FEEDBACK_URL ? " (Couldn't reach him just now, so it saved instead.)" : ""}</div>`));
+  $("b-save").onclick = () => download(designFile());
+  $("b-tell").onclick = () => tellMike();
   $("b-open").onclick = () => ($("file") as HTMLInputElement).click();
   $("b-reset").onclick = () => say("warn", "Start over?", `<div>Back to the house as it is today. Your options A, B and C stay.</div>`, [["Start over", () => { house.adopt(clone(original), "start over"); say("ok", "Fresh start", "<div>The house is as it is today. Undo won't bring your changes back, but your options still can.</div>"); }]]);
 }
 ($("file") as HTMLInputElement).onchange = async () => {
   const f = ($("file") as HTMLInputElement).files?.[0]; if (!f) return;
-  try { const w = parseFile(await f.text()); new House(w.current); house.adopt(clone(w.current), "open file"); options = { ...options, ...(w.options ?? {}) }; void persist(); renderPanel(); say("ok", "Opened", `<div>${esc(f.name)}</div>`); }
+  const text = await f.text();
+  try { const c = parseMap(text); if (!(JSON.parse(text)?.current)) { setCircuitsMap(c); tab = "circuits"; renderTabs(); renderPanel(); say("ok", "Circuit map opened", `<div>${esc(f.name)}</div>`); ($("file") as HTMLInputElement).value = ""; return; } setCircuitsMap(c); } catch { /* not a circuit map, or a design without one */ }
+  try { const w = parseFile(text); new House(w.current); house.adopt(clone(w.current), "open file"); options = { ...options, ...(w.options ?? {}) }; void persist(); renderPanel(); say("ok", "Opened", `<div>${esc(f.name)}</div>`); }
   catch (e) { say("no", "Couldn't open that", `<div>${esc((e as Error).message)}</div>`); }
   ($("file") as HTMLInputElement).value = "";
 };
