@@ -20,6 +20,13 @@ A photorealistic, plain-language design tool for the interior designer who owns 
   - **How it works** (`src/kitchen.ts`, design guidance, not a code check): the work triangle (each leg 4–9 ft, 13–26 ft in all), landing space (sink 24 + 18 in, range 15 + 12, fridge 15 on the handle side), aisles (42 in, 48 for two cooks), the walk past the peninsula (36 in), the dishwasher within 36 in of the sink, and door, drawer and appliance swings that hit each other.
   - **Elevations** draw themselves from the model: each run as she'd stand in front of it, with the window, the uppers and hood, and the widths. Pieces the checks flag are outlined.
   - **A rough price** through the cost kit (`priceKitchen`, ballpark rates held in her browser): cabinets, counter, appliances.
+- **Circuits.** Mapping the house's existing electrical on a phone, then asking what it can take (`CHESTER-CIRCUITS-README.md` beside `CHESTER-REAL/`). Every answer is a "design check — your electrician decides".
+  - **Panel:** the breakers as the door labels them (number, amps, 1- or 2-pole, GFCI/AFCI/tandem), spaces used and free.
+  - **Flip a breaker:** pick one, then tap everything on the plan that went dead; tap an empty spot to add what the plan lacks (kind, height, room).
+  - **Circuits:** per breaker, the rooms, devices, load, % of the breaker and the watts left under 80 %, with plain check items (counter receptacles, GFCI, AFCI, shared neutrals, dedicated loads sharing).
+  - **House load:** CEC Rule 8-200(1)(a) against the 125 A service, line by line, with its assumptions editable.
+  - **What if:** a fixture or appliance in a room (laundry buttons for heat-pump and electric dryers, a laundry receptacle, a washer circuit): which circuit could take it, or the new circuit it needs, the panel spaces and the service after.
+  - Kept on the phone; Save map / Open a map; Send the map to Mike; Save to file and Tell Mike carry it too. `scripts/circuits-bake.mts` folds a map into a model copy as Mutiny electrical elements.
 - **Pieces.** Drag any piece in the view to move it. Turn it a quarter, take it out, or **Find it a better spot**.
 - **Does it fit?** Pick a piece (sofa, beds, tables, sideboard, U-desk, or any size you type in cm). Pick the room it needs in front and the room it goes in. The house tries every spot on a 20 cm grid at every quarter turn. Each try runs Mutiny's full check for that piece: walls, doors, other furniture, everyone's clearances and its own. The answer is a plan with every spot that works and the best one marked: back to a wall, or in the middle for a table. **Put it there** places it as a real Mutiny part. About 2 s for a big room.
 - **Finishes.** Swatches on the architecture add-on's real PBR materials, each a single kernel command:
@@ -50,6 +57,10 @@ No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "
 | `src/walls.ts` | Which walls carry load: a design-level call per wall from the plan. Pure, tested. |
 | `src/kitchen.ts` | The kitchen: the catalogue, re-flowing a run on its sizes, the checks, the elevations. Pure, tested. |
 | `src/kitchen-model.ts` | Chester's three runs, a Mutiny part per piece, the kitchen read back out of the model, its price. |
+| `src/circuits.ts` | Circuits: the map, per-circuit loads and flags, the CEC 8-200 house load, what-ifs, Chester's seed. Pure, tested. |
+| `src/circuits-ui.ts` | The Circuits tab. |
+| `src/circuits-model.ts` | A map as Mutiny commands: the panel, device parts, a service link per breaker. |
+| `scripts/circuits-bake.mts` | Fold an exported map into a copy of the house and run Mutiny's electrical check on it. |
 | `src/beam.ts` | The beam over an opening, sized with `simpleBeam`. Pure, tested. |
 | `src/price.ts` | The beam's ballpark price through the kernel's cost kit. |
 | `src/chester.ts` | What the app knows that the model doesn't: the bedroom's old wall. |

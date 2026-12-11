@@ -2,7 +2,7 @@
 // current house and her options; Open file reads one back. No server ever sees them.
 import type { ModelState } from "@permitzip/bim-kernel";
 
-export interface Saved { app: "519-chester-designer"; version: 1; savedAt: string; current: ModelState; options: Partial<Record<"A" | "B" | "C", { state: ModelState; note: string; savedAt: string }>> }
+export interface Saved { app: "519-chester-designer"; version: 1; savedAt: string; current: ModelState; options: Partial<Record<"A" | "B" | "C", { state: ModelState; note: string; savedAt: string }>>; /** The Circuits tab's map (src/circuits.ts), when there is one. */ circuits?: unknown }
 
 const DB = "chester-designer", STORE = "kv", KEY = "work";
 function db(): Promise<IDBDatabase> {

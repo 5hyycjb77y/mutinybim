@@ -34,7 +34,7 @@ export async function sendNote(n: Note): Promise<"sent" | "saved"> {
  * The little window: a box for her words and one button. `design()` is the same thing Save to file writes; `where()`
  * says which room she's in, so Mike knows what she was looking at. `done(how)` tells her what happened.
  */
-export function openTellMike(design: () => Saved, where: () => { room?: string; looking?: string }, done: (how: "sent" | "saved") => void) {
+export function openTellMike(design: () => Saved, where: () => { room?: string; looking?: string }, done: (how: "sent" | "saved") => void, prefill = "") {
   document.getElementById("tell")?.remove();
   const box = document.createElement("div"); box.id = "tell"; box.className = "glass";
   const how = FEEDBACK_URL ? "It goes straight to Mike, with your design as it is right now." : "It saves one file with your note and your design as it is right now. Email or text it to Mike.";
@@ -43,7 +43,7 @@ export function openTellMike(design: () => Saved, where: () => { room?: string; 
     <textarea id="tell-q" placeholder="The sofa feels too far from the fire. Can I try the dining table by the window?"></textarea>
     <div class="btns"><button class="btn primary" id="tell-go">${FEEDBACK_URL ? "Send to Mike" : "Save for Mike"}</button><button class="btn" id="tell-x">Not now</button></div>`;
   document.body.appendChild(box);
-  const q = box.querySelector("#tell-q") as HTMLTextAreaElement; q.focus();
+  const q = box.querySelector("#tell-q") as HTMLTextAreaElement; q.value = prefill; q.focus();
   (box.querySelector("#tell-x") as HTMLButtonElement).onclick = () => box.remove();
   (box.querySelector("#tell-go") as HTMLButtonElement).onclick = async () => {
     const text = q.value.trim();
