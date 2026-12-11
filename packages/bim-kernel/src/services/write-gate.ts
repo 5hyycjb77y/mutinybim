@@ -1,7 +1,8 @@
+import { PARTS_SAVED_SLIDER_FEATURE, storedSliderParentRef } from "../straight-slider";
 import { refuse, registerEditHook } from "../command-core";
 import { stepAllowed, type SchemaStep } from "../schema-version/registry";
 import { legacyLinkShape, type ServiceLink } from "../connections/types";
-import { storedFormulas, type PartConnector } from "../parts";
+import { PARTS_DATUM_FRAMES_FEATURE, storedFormulas, type PartConnector } from "../parts";
 import type { BimElement, ElementId, PartTypeElement } from "../types";
 import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "../part-model/formula";
 import { activeServiceRegistry, connectorDomainIds, isKnownLoadService, isKnownSystemKind, loadServiceIds, serviceLabel, serviceWriteFeature, systemKindIds, type ServiceRegistry } from "./registry";
@@ -240,6 +241,12 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
 /** Part type capabilities written only when every connected peer advertises the corresponding protocol feature. */
 function checkPartTypeFeatures(next: PartTypeElement, prior: BimElement | undefined): void {
   const def = next.definition;
+  // Also guard removal: an old part editor's whole replacement must not
+  // strip a newer datum simply because it could not read that field.
+  const priorFrames = prior?.kind === "part_type" ? prior.definition.datumFrames ?? [] : [];
+  if (!sameJson(def.datumFrames ?? [], priorFrames) && !peerReadsServiceFeature(PARTS_DATUM_FRAMES_FEATURE)) {
+    refuse("invalid_value", `${recordName(next)}'s named datum frames can't be changed from this older model version. Update the server and connected peers before editing datum frames`, [next.id]);
+  }
   for (const gate of PART_FEATURE_GATES) {
     if (!gate.needed(def)) continue;
     if (prior?.kind === "part_type" && gate.unchanged(def, prior.definition)) continue;
@@ -262,12 +269,29 @@ function checkTouched(base: Readonly<Record<string, BimElement>>, working: Recor
   if (decidingUndo()) return;
   const before = new Map<string, View>();
   const after = new Map<string, View>();
+  // Deleting an occupied guide requires an explicit detach (or deletion
+  // of its child in the same step). Never leave a parent ID available for
+  // silent reassociation after an ordinary edit. No scan on ordinary inserts.
+  const removedParts = new Set(touchedIds.filter(id => base[id]?.kind === "part" && working[id]?.kind !== "part"));
+  if (removedParts.size > 0) for (const child of Object.values(working)) {
+    if (child.kind !== "part") continue;
+    const ref = storedSliderParentRef(child)?.partId;
+    if (typeof ref === "string" && removedParts.has(ref as ElementId)) {
+      refuse("has_dependents",`Detach "${child.id}"'s saved slider before deleting its parent "${ref}".`,[ref as ElementId,child.id]);
+    }
+  }
   for (const id of touchedIds) {
     const next = working[id];
     if (!next) continue;
     if (next.kind === "part_type") {
       checkConnectors(working, next, base[id]);
       checkPartTypeFeatures(next, base[id]);
+    }
+    if (next.kind === "part") {
+      const prior = base[id];
+      if (!sameJson(next.straightSlider,prior?.kind === "part" ? prior.straightSlider : undefined) && !peerReads(PARTS_SAVED_SLIDER_FEATURE)) {
+        refuse("invalid_value",`${recordName(next)}'s named slider can't be changed by this older model version.`,[next.id]);
+      }
     }
     if (next.kind === "part" && next.connectorDispositions !== undefined) {
       const prior = base[id];
