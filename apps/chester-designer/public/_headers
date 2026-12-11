@@ -1,0 +1,23 @@
+# Cloudflare Pages headers for the 519 Chester designer app (see ../DEPLOY.md).
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+
+/*.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=86400
+
+/*.mjs
+  Content-Type: text/javascript; charset=utf-8
+
+/chester/furniture/*.glb
+  Content-Type: model/gltf-binary
+  Cache-Control: public, max-age=604800
+
+/*.hdr
+  Content-Type: image/vnd.radiance
+  Cache-Control: public, max-age=604800
+
+/house.json
+  Cache-Control: no-cache

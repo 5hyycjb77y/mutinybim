@@ -1,0 +1,68 @@
+# 519 Chester: the designer's app
+
+A photorealistic, plain-language design tool for the interior designer who owns 519 Chester. She designs in pictures and words: rooms, pieces, finishes, light. MutinyBIM keeps the room true underneath: sizes, clearances and clashes.
+
+- It runs on main's realistic viewer (#882): PBR materials, physical sky, cascaded sun shadows, first-person walk, GLB furniture.
+- The kernel and its checks run in her browser.
+- It is a static site. To build and deploy it, see `DEPLOY.md`.
+
+## What she gets
+
+- **Rooms.** Every room with its size. Pick one to look at it, or **Walk in** to stand in it: W A S D to walk, drag or click to look, Esc to stop. She spawns on an open spot at least 45 cm from any piece, facing the longest view; if the walker drops below the floor it tries the next spot. **Look around** goes back to the orbit view, and **Roof off / on** lifts the roof and ceilings in that view (they are always on while walking).
+- **Pieces.** Drag any piece in the view to move it. Turn it a quarter, take it out, or **Find it a better spot**.
+- **Does it fit?** Pick a piece (sofa, beds, tables, sideboard, U-desk, or any size you type in cm). Pick the room it needs in front and the room it goes in. The house tries every spot on a 20 cm grid at every quarter turn. Each try runs Mutiny's full check for that piece: walls, doors, other furniture, everyone's clearances and its own. The answer is a plan with every spot that works and the best one marked: back to a wall, or in the middle for a table. **Put it there** places it as a real Mutiny part. About 2 s for a big room.
+- **Finishes.** Swatches on the architecture add-on's real PBR materials, each a single kernel command:
+  - the walls of the chosen room: the face that looks into that room;
+  - the room's floor (per room in the dressed model; if the room shares one big slab, the panel says the floor is shared with other rooms);
+  - any selected piece.
+- **Light.** A time-of-day and time-of-year scrub. The sun moves through the realistic sky and shadows.
+- **Options A / B / C.** Keep up to three versions. **Side by side** shows their plans and what each still has to look at. **Open** one to keep working on it.
+- **Undo, Redo, Start over.**
+- **Save to file, Open file.**
+
+Every change is checked before it lands. A move, a turn or a new piece that makes a new clash or squeezes a clearance is refused, and the refusal comes back in plain words: "That doesn't fit · The sofa sits 1 9/16 in into the trestle top." She can still **Do it anyway**. Problems the house already had are listed under **Worth a look**.
+
+No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "the wall" and "4 ½ in" (`src/words.ts`).
+
+## How it's built
+
+| File | What it does |
+|---|---|
+| `src/house.ts` | The kernel in the browser. It ports the import-mutiny kit to main: `apply()` runs commands on a copy, checks with `evaluateClashReport`, and lands them only if nothing new touches what moved. It also holds undo and redo, and the piece builder. |
+| `src/fit.ts` | Does it fit? The sweep checks one piece only (`ids: [piece]`), which is fast. |
+| `src/finishes.ts` | Swatches; which face of each wall looks into a room (the viewer's own side rule); the slab under a room. |
+| `src/sun.ts` | Sun position from a 5° latitude band in sun time. Realistic mode takes its sun from a named preset, so the scrub sets that preset's angles. |
+| `src/words.ts` | Plain words. |
+| `src/plan.ts` | The small drawn plans. |
+| `src/store.ts` | IndexedDB, Save and Open file. |
+| `scripts/build.mjs` | Bake, strip, attach GLBs, bundle, privacy check. |
+| `scripts/privacy.mjs` | The check. It can also run alone on any `dist/`. |
+| `scripts/serve.mjs` | A plain static server for testing. |
+| `scripts/smoke.mts` | The kit end to end in Node: `node --import tsx apps/chester-designer/scripts/smoke.mts <model.json>`. |
+
+## Privacy
+
+The baked house carries no town, coordinates, owner names, listing links or photos.
+
+- `build.mjs` deletes the site's location record. It also deletes any string holding a link, an embedded image, or any part of the site's place name or coordinates. It reads those values from the source model, so they are never written into this repo.
+- For the sun, the app gets only the latitude rounded to 5°, which says nothing about where the house is.
+- `privacy.mjs` then scans every file in `dist/`, including the GLBs' JSON, and fails the build if any of those values, a coordinate field, a link or embedded image in the house, or any image file remains.
+- "519 Chester" is the only name it shows.
+
+## Gaps found in #882 (engine-shaped; candidates for the upstream shortlist)
+
+1. **Walk mode and teleport.** `ModelViewer3D.teleportCamera` called while walking calls `gameWalk.stop()`. Its exit hook runs `finishGameWalk()`, so walk mode switches off, and then the walker restarts half on (`active` true while `gameWalkOn` is false). Called while orbiting, it flies there, and a walk started mid-flight starts in the wrong place, even below the floor. The app works around it (`walkInto` in `src/app.ts`).
+2. **No free sun in realistic mode.** The realistic pipeline reads its sun from `SCENE_LIGHTING_PRESETS[preset]`, and `setSun()` only moves the legacy light, which CSM zeroes. The app sets the active preset's angles at runtime. A `setSunAngles(az, el)` would be cleaner.
+3. **Draco decoder from a CDN** (lane 2 also found a Draco worker bug: esbuild `keepNames` wraps three's `DRACOWorker` in `__name`, so the editor's minified build can't decode; this app is bundled without `keepNames`). `VisualAssetManager.configureDecoders` defaults to gstatic. The viewer has no option to pass a path, so the app patches the prototype to use its own `/draco/`.
+
+## Not done yet
+
+- **Ask the house** is behind a build flag and off. What a Worker needs is in `ASK-THE-HOUSE.md`.
+- **Render this view** (lane 4) has no button yet. The natural hook is `viewer.exportGlb()` plus the camera and the sun from the Light tab.
+- The build takes `chester-dressed` when present (roof, 11 ceilings, per-room floors), else `chester-base`.
+
+## Model notes for lane 1
+
+- The sofa sits 4 ½ in into a wall in the 8 Dec house; it shows under **Worth a look**.
+- The sofa, chair, coffee table and dining table sit in the space named "Family / kitchen"; "Living / dining" holds only the trestle. Names may be swapped.
+- A walk spawned between the coffee table and the tub chair fell through to y −2.3 m (no floor collider there). The app avoids furniture now, but the gap may be worth a look in the viewer.

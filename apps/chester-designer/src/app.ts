@@ -1,0 +1,412 @@
+// 519 Chester: the designer's own app. Pictures and plain words on top; MutinyBIM's kernel underneath keeps the room
+// true (sizes, clearances, clashes). Runs on main's realistic viewer (#882) with the kernel in the browser; a static
+// site, no server. See ../README.md.
+import * as THREE from "three";
+import { ModelViewer3D, VisualAssetManager, kernelToScene } from "@permitzip/bim-viewer-3d";
+import type { ElementId, ModelState } from "@permitzip/bim-kernel";
+import { boot, House, inside, partTypeFor, type Problem, type Result } from "./house";
+import { fitPiece, type FitResult } from "./fit";
+import { plain, nameFurniture, cm, ftin, area } from "./words";
+import { WALLS, FLOORS, PIECES, roomWallFaces, roomSlab, type Swatch } from "./finishes";
+import { sunAt, daylight, applySun, says, clock, type SunSite } from "./sun";
+import { planSvg } from "./plan";
+import { load, save, forget, download, parseFile, type Saved } from "./store";
+
+declare const __ASK_URL__: string;
+const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+type Tab = "rooms" | "pieces" | "finishes" | "light" | "options";
+type Slot = "A" | "B" | "C";
+
+// The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
+// own copy at /draco/ (scripts/build.mjs), so nothing is fetched from a third party.
+const configure = VisualAssetManager.prototype.configureDecoders;
+VisualAssetManager.prototype.configureDecoders = function (renderer, config) { return configure.call(this, renderer, { dracoDecoderPath: new URL("./draco/", location.href).href, ...config }); };
+
+// ---------- open the house ----------
+const data = await (await fetch("./house.json", { cache: "no-cache" })).json() as { model: ModelState; sun: SunSite };
+await boot();
+const original = data.model, site = data.sun;
+const saved = await load();
+const house = new House(clone(saved?.current ?? original));
+let options: Saved["options"] = saved?.options ?? {};
+nameFurniture(house);
+
+const viewer = new ModelViewer3D($("stage"), { workerUrl: "./fragments-worker.mjs" });
+viewer.setAuthored(Object.values(house.raw.elements).some(e => ["architecture.roof", "roof", "ceiling"].includes((e as any).kind)) ? { ...house.raw, elements: Object.fromEntries(Object.entries(house.raw.elements).filter(([, e]) => !["architecture.roof", "roof", "ceiling"].includes((e as any).kind))) } as ModelState : house.raw);
+viewer.setVisualStyle("realistic");
+viewer.setOriginGizmo([0, 0, 0], false);
+await viewer.frame(undefined, false);
+Object.assign(window, { chester: { house, viewer } });
+
+let tab: Tab = "rooms";
+let selected: string | null = null;
+let roomId: string = house.rooms().find(r => /living/i.test(r.name))?.id ?? house.rooms()[0]?.id ?? "";
+let light = { month: 12, day: 21, hour: 11 };
+let fitState: { running: boolean; done: number; of: number; result?: FitResult; def?: any; fp?: [number, number]; moving?: string } = { running: false, done: 0, of: 0 };
+
+// ---------- saying things ----------
+function say(kind: "ok" | "no" | "warn", head: string, body = "", actions: [string, () => void][] = []) {
+  const el = document.createElement("div"); el.className = `note glass ${kind}`;
+  el.innerHTML = `<div class="k">${esc(head)}</div>${body}`;
+  if (actions.length) { const b = document.createElement("div"); b.className = "btns"; for (const [label, fn] of actions) { const x = document.createElement("button"); x.className = "btn"; x.textContent = label; x.onclick = () => { el.remove(); fn(); }; b.appendChild(x); } el.appendChild(b); }
+  const box = $("say"); box.prepend(el); while (box.children.length > 3) box.lastElementChild!.remove();
+  setTimeout(() => el.remove(), actions.length ? 14000 : 6000);
+}
+const list = (lines: string[]) => `<ul>${lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul>`;
+
+/** Every change goes through here: Mutiny checks it first, and a refusal comes back in plain words. */
+function land(r: Result, done: string, retry?: () => Result) {
+  if (r.ok) {
+    if (r.problems?.length) say("warn", "Done, but worth a look", list(r.problems.map(p => plain(house, p.message))));
+    else if (done) say("ok", "Done", `<div>${esc(done)}</div>`);
+    return true;
+  }
+  if (r.problems?.length) say("no", "That doesn't fit", list(r.problems.map(p => plain(house, p.message))), retry ? [["Do it anyway", () => land(retry(), done)]] : []);
+  else say("no", "The house said no", `<div>${esc(plain(house, r.error ?? "That change can't be made."))}</div>`);
+  return false;
+}
+
+// ---------- drawing ----------
+let drawQueued = false;
+// From above she needs to see in: the roof and ceilings lift off while she looks around, and are there when she walks.
+let roofOn = false;
+const OVERHEAD = new Set(["architecture.roof", "roof", "ceiling"]);
+function shown(state: ModelState): ModelState {
+  if (roofOn || viewer.gameWalking()) return state;
+  const elements = Object.fromEntries(Object.entries(state.elements).filter(([, e]) => !OVERHEAD.has((e as any).kind)));
+  return { ...state, elements } as ModelState;
+}
+const hasRoof = () => Object.values(house.raw.elements).some(e => OVERHEAD.has((e as any).kind));
+function redraw(state: ModelState = house.raw) {
+  viewer.setAuthored(shown(state));
+  if (selected && state.elements[selected]) void viewer.selectElement(selected as ElementId); else void viewer.selectElement(null);
+}
+let saveTimer = 0;
+house.on(why => {
+  nameFurniture(house);
+  if (selected && !house.el(selected)) selected = null;
+  redraw(); renderPanel(); renderBar();
+  clearTimeout(saveTimer); saveTimer = window.setTimeout(persist, 300);
+  void why;
+});
+async function persist() {
+  const ok = await save({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options });
+  const s = document.querySelector("#saved"); if (s) s.textContent = ok ? `Kept in this browser · ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Couldn't keep it in this browser: use Save to file";
+}
+
+// ---------- camera ----------
+function roomBox(id: string): THREE.Box3 {
+  const r = house.rooms().find(x => x.id === id)!; const box = new THREE.Box3();
+  for (const p of r.outline) for (const z of [0, 2600]) box.expandByPoint(new THREE.Vector3(...kernelToScene(p.x * 1000, p.y * 1000, z)));
+  return box;
+}
+function lookAtRoom(id: string) { roomId = id; void viewer.frame(roomBox(id)); renderPanel(); }
+/** Spots to stand in a room, best first: deep inside it (an L-shaped room's middle can be outside it) and clear of
+ * every piece, each with the heading that runs furthest across the room. */
+function standSpots(id: string): { at: { x: number; y: number }; yaw: number }[] {
+  const r = house.rooms().find(x => x.id === id)!, ring = r.outline, pieces = house.furniture().map(p => p.footprint).filter(f => f.length > 2);
+  const seg = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); };
+  const edge = (p: { x: number; y: number }, poly: { x: number; y: number }[]) => Math.min(...poly.map((a, i) => seg(p, a, poly[(i + 1) % poly.length])));
+  const xs = ring.map(p => p.x), ys = ring.map(p => p.y), spots: { at: { x: number; y: number }; d: number }[] = [];
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.2) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 0.2) {
+    const p = { x, y }; if (!inside(p, ring)) continue;
+    if (pieces.some(f => inside(p, f) || edge(p, f) < 0.45)) continue;
+    spots.push({ at: p, d: edge(p, ring) });
+  }
+  if (!spots.length) spots.push({ at: r.centre, d: 0 });
+  return spots.sort((a, b) => b.d - a.d).slice(0, 4).map(({ at }) => {
+    // Look the longest clear way: eight headings, keep the one that runs furthest before leaving the room.
+    let yaw = 0, far = -1;
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; let t = 0; while (t < 30 && inside({ x: at.x + Math.cos(a) * t, y: at.y + Math.sin(a) * t }, ring)) t += 0.1; if (t > far) { far = t; yaw = k * 45 - 90; } }
+    return { at, yaw };
+  });
+}
+function walkInto(id: string, attempt = 0) {
+  roomId = id; const spots = standSpots(id), s = spots[Math.min(attempt, spots.length - 1)];
+  // #882's teleportCamera, called while walking, stops the walker and its exit hook switches walk mode off (then the
+  // walker restarts half on); called while orbiting, it flies there, and a walk started mid-flight starts in the wrong
+  // place. So: leave walk mode, put the camera there at once (no flight), and step into walk mode on the next frame.
+  viewer.setGameWalk(false);
+  const walker = (viewer as any).gameWalk; if (walker?.active) walker.stop();
+  const [x, y, z] = kernelToScene(s.at.x * 1000, s.at.y * 1000, 1600), yaw = (s.yaw * Math.PI) / 180, pitch = (-4 * Math.PI) / 180;
+  const dx = -Math.sin(yaw) * Math.cos(pitch), dy = Math.sin(pitch), dz = -Math.cos(yaw) * Math.cos(pitch);
+  const controls = (viewer as any).controls, cam = (viewer as any).perspective as THREE.Camera;
+  void Promise.resolve(controls.setLookAt(x, y, z, x + dx * 4, y + dy * 4, z + dz * 4, false)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+    viewer.setGameWalk(true); renderBar();
+    // If the walker found no floor under that spot and dropped through, try the next spot.
+    setTimeout(() => { if (viewer.gameWalking() && cam.position.y < 0.5 && attempt < spots.length - 1) walkInto(id, attempt + 1); }, 700);
+  })));
+}
+viewer.onGameWalkChange(on => { document.body.classList.toggle("walking", on); if (!roofOn && hasRoof()) redraw(); renderBar(); });
+
+// ---------- dragging a piece ----------
+const stage = $("stage");
+let drag: { id: string; release: () => void; grab: { x: number; y: number }; moved: boolean; preview?: ModelState; x: number; y: number } | null = null;
+stage.addEventListener("pointerdown", e => {
+  if (e.button !== 0 || viewer.gameWalking()) return;
+  const hit = viewer.pickNative(e.clientX, e.clientY, id => house.el(id)?.kind === "part");
+  if (!hit) return;
+  const id = (hit as any).elementId as string, part = house.el(id), at = viewer.planPointAt(e.clientX, e.clientY, 0);
+  if (!at) return;
+  selected = id; void viewer.selectElement(id as ElementId); renderPanel();
+  drag = { id, release: viewer.claimPointer("chester-drag"), grab: { x: at.x - part.position.x, y: at.y - part.position.y }, moved: false, x: e.clientX, y: e.clientY };
+  stage.setPointerCapture(e.pointerId);
+  e.stopPropagation();
+}, { capture: true });
+stage.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+  drag.moved = true;
+  const at = viewer.planPointAt(e.clientX, e.clientY, 0); if (!at) return;
+  const to = { x: (at.x - drag.grab.x) / 1000, y: (at.y - drag.grab.y) / 1000 };
+  const r = house.run(house.moveCommands(drag.id, to)); if ("error" in r) return;
+  drag.preview = r.state;
+  if (!drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; if (drag?.preview) redraw(drag.preview); }); }
+});
+const endDrag = () => {
+  if (!drag) return; const d = drag; drag = null; d.release();
+  if (!d.moved || !d.preview) return;
+  const to = d.preview.elements[d.id] as any;
+  const move = (force = false) => house.apply(house.moveCommands(d.id, { x: to.position.x / 1000, y: to.position.y / 1000 }), `move ${house.nameOf(d.id)}`, [d.id], { force });
+  const r = move();
+  if (!r.ok) redraw();
+  land(r, "", () => move(true));
+};
+stage.addEventListener("pointerup", endDrag); stage.addEventListener("pointercancel", endDrag);
+addEventListener("keydown", e => {
+  if ((e.target as HTMLElement)?.closest("input,textarea,select")) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? house.redo() : house.undo(); }
+  else if (selected && (e.key === "Delete" || e.key === "Backspace")) removeSelected();
+  else if (selected && e.key.toLowerCase() === "r" && !viewer.gameWalking()) turnSelected();
+});
+function turnSelected() {
+  if (!selected) return; const id = selected, p = house.find(id)!;
+  const turn = (force = false) => house.apply(house.moveCommands(id, { turn: (p.turn + 90) % 360 }), `turn ${p.name}`, [id], { force });
+  land(turn(), "", () => turn(true));
+}
+function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
+
+// ---------- panels ----------
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"]];
+function renderTabs() {
+  $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
+  $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
+}
+const issuesHtml = (problems: Problem[]) => problems.length
+  ? `<ul class="issues">${problems.map(p => `<li class="${p.severity}"><b>${p.severity === "error" ? "Clash" : "Tight"}</b> · ${esc(plain(house, p.message))}</li>`).join("")}</ul>`
+  : `<p class="muted small">Nothing. Every piece has its room.</p>`;
+function roomOf(id: string) { const p = house.find(id); return p ? house.roomAt(p.at)?.name ?? "Outside" : ""; }
+const rooms = () => house.rooms().filter(r => r.area > 1).sort((a, b) => b.area - a.area);
+
+function renderPanel() {
+  const P = $("panel"); const problems = house.check();
+  if (tab === "rooms") {
+    P.innerHTML = `<h2>The house</h2><p class="lede">${rooms().length} rooms. Pick one to look at it, or walk in.</p>
+      <div class="list">${rooms().map(r => `<div class="row${r.id === roomId ? " on" : ""}" data-room="${r.id}"><span class="name">${esc(r.name)}</span><span class="meta">${area(r.area)}</span><button class="go" data-walk="${r.id}">Walk in</button></div>`).join("")}</div>
+      <h3>Worth a look</h3>${issuesHtml(problems)}<p class="small muted" id="saved"></p>`;
+    P.querySelectorAll<HTMLElement>("[data-room]").forEach(el => el.onclick = () => lookAtRoom(el.dataset.room!));
+    P.querySelectorAll<HTMLElement>("[data-walk]").forEach(el => el.onclick = e => { e.stopPropagation(); walkInto(el.dataset.walk!); });
+  } else if (tab === "pieces") renderPieces(P);
+  else if (tab === "finishes") renderFinishes(P);
+  else if (tab === "light") renderLight(P);
+  else renderOptions(P);
+  if (ASK_URL) renderAsk(P);
+}
+
+// ----- pieces + Does it fit? -----
+const PRESETS: Record<string, { shape: "box" | "round" | "L" | "U"; across: number; deep: number; height: number; front: number; sitAround?: boolean; prefer: "wall" | "middle" }> = {
+  "Sofa": { shape: "box", across: 2.13, deep: 0.97, height: 0.86, front: 0.6, prefer: "wall" },
+  "Loveseat": { shape: "box", across: 1.6, deep: 0.9, height: 0.85, front: 0.6, prefer: "wall" },
+  "Armchair": { shape: "box", across: 0.85, deep: 0.85, height: 0.8, front: 0.6, prefer: "wall" },
+  "Sectional (L)": { shape: "L", across: 2.8, deep: 2.0, height: 0.85, front: 0.6, prefer: "wall" },
+  "Queen bed": { shape: "box", across: 1.52, deep: 2.03, height: 0.6, front: 0.9, prefer: "wall" },
+  "King bed": { shape: "box", across: 1.93, deep: 2.03, height: 0.6, front: 0.9, prefer: "wall" },
+  "Round dining table": { shape: "round", across: 1.2, deep: 1.2, height: 0.75, front: 0.6, sitAround: true, prefer: "middle" },
+  "Dining table": { shape: "box", across: 1.8, deep: 0.9, height: 0.75, front: 0.6, prefer: "middle" },
+  "Sideboard": { shape: "box", across: 1.83, deep: 0.46, height: 0.8, front: 0.9, prefer: "wall" },
+  "U-desk": { shape: "U", across: 1.8, deep: 1.5, height: 0.76, front: 0.9, prefer: "wall" },
+  "Bookcase": { shape: "box", across: 0.9, deep: 0.35, height: 2.0, front: 0.6, prefer: "wall" },
+};
+let fitForm = { preset: "Sofa", ...PRESETS["Sofa"], room: "" };
+
+function renderPieces(P: HTMLElement) {
+  const pieces = house.furniture(), byRoom = new Map<string, typeof pieces>();
+  for (const p of pieces) { const r = house.roomAt(p.at)?.name ?? "Outside"; byRoom.set(r, [...(byRoom.get(r) ?? []), p]); }
+  const sel = selected ? house.find(selected) : undefined;
+  const size = (p: NonNullable<typeof sel>) => { const xs = p.footprint.map(q => q.x), ys = p.footprint.map(q => q.y); const a = Math.max(...xs) - Math.min(...xs), b = Math.max(...ys) - Math.min(...ys); return `${cm(Math.max(a, b))} × ${cm(Math.min(a, b))}`; };
+  if (!fitForm.room) fitForm.room = house.rooms().find(r => r.id === roomId)?.name ?? rooms()[0].name;
+  P.innerHTML = `<h2>Pieces</h2><p class="lede">Drag a piece in the view to move it. The house checks every move.</p>
+    ${sel ? `<div class="card"><div class="t">The ${esc(sel.name)}</div><div class="muted small">${esc(sel.type)} · ${size(sel)} · in the ${esc(roomOf(sel.id).toLowerCase())}</div>
+      <div class="btns"><button class="btn" id="turn">Turn a quarter</button><button class="btn" id="spot">Find it a better spot</button><button class="btn" id="rm">Take it out</button></div></div>` : ""}
+    <div class="list">${[...byRoom].map(([r, ps]) => `<div class="group">${esc(r)}</div>` + ps.map(p => `<button class="row${p.id === selected ? " on" : ""}" data-piece="${p.id}"><span class="name">${esc(p.name[0].toUpperCase() + p.name.slice(1))}</span><span class="meta">${esc(p.type).slice(0, 28)}</span></button>`).join("")).join("")}</div>
+    <h3>Does it fit?</h3>
+    <div class="field"><label>A piece</label><select id="f-preset">${Object.keys(PRESETS).map(k => `<option${k === fitForm.preset ? " selected" : ""}>${k}</option>`).join("")}</select></div>
+    <div class="field"><label>Size (cm)</label><div class="sizes"><div><input id="f-w" type="number" min="20" max="600" value="${Math.round(fitForm.across * 100)}"><small>wide ${ftin(fitForm.across)}</small></div><div><input id="f-d" type="number" min="20" max="600" value="${Math.round(fitForm.deep * 100)}" ${fitForm.shape === "round" ? "disabled" : ""}><small>deep ${ftin(fitForm.deep)}</small></div><div><input id="f-h" type="number" min="10" max="300" value="${Math.round(fitForm.height * 100)}"><small>tall ${ftin(fitForm.height)}</small></div></div></div>
+    <div class="field"><label>Room in front</label><select id="f-front"><option value="0"${fitForm.front === 0 ? " selected" : ""}>none</option><option value="0.6"${fitForm.front === 0.6 ? " selected" : ""}>to sit (60 cm)</option><option value="0.9"${fitForm.front === 0.9 ? " selected" : ""}>to walk in (90 cm)</option></select></div>
+    <div class="field"><label>In the</label><select id="f-room">${rooms().map(r => `<option${r.name === fitForm.room ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
+    <div class="btns"><button class="btn primary" id="f-go" ${fitState.running ? "disabled" : ""}>Try every spot</button></div>
+    <div id="fit-out">${fitOut()}</div>`;
+  P.querySelectorAll<HTMLElement>("[data-piece]").forEach(el => el.onclick = () => { selected = el.dataset.piece!; void viewer.selectElement(selected as ElementId); void viewer.frameElements([selected as ElementId]); renderPanel(); });
+  if (sel) { $("turn").onclick = turnSelected; $("rm").onclick = removeSelected; $("spot").onclick = () => findSpotFor(sel.id); }
+  const read = () => { fitForm.across = Number(($("f-w") as HTMLInputElement).value) / 100; fitForm.deep = fitForm.shape === "round" ? fitForm.across : Number(($("f-d") as HTMLInputElement).value) / 100; fitForm.height = Number(($("f-h") as HTMLInputElement).value) / 100; fitForm.front = Number(($("f-front") as HTMLSelectElement).value); fitForm.room = ($("f-room") as HTMLSelectElement).value; };
+  $("f-preset").onchange = () => { const k = ($("f-preset") as HTMLSelectElement).value; fitForm = { ...fitForm, preset: k, ...PRESETS[k] }; renderPanel(); };
+  for (const id of ["f-w", "f-d", "f-h", "f-front", "f-room"]) $(id).onchange = () => { read(); renderPanel(); };
+  $("f-go").onclick = () => { read(); const pr = PRESETS[fitForm.preset]; runFit(partTypeFor(fitForm.preset, fitForm.shape, fitForm.across, fitForm.deep, fitForm.height, fitForm.front, pr?.sitAround), [fitForm.deep, fitForm.across], fitForm.room, pr?.prefer ?? "wall"); };
+  const put = document.getElementById("f-put"); if (put) put.onclick = placeFit;
+}
+function fitOut(): string {
+  if (fitState.running) return `<div class="meter"><i style="width:${(100 * fitState.done / Math.max(1, fitState.of)).toFixed(0)}%"></i></div><p class="small muted">Trying every spot and every quarter turn, with the full check at each…</p>`;
+  const r = fitState.result; if (!r) return `<p class="small muted">Pick a piece and a room. The house tries it everywhere, at every turn, against the walls, the doors and everyone's elbow room.</p>`;
+  const what = fitState.moving ? `the ${house.nameOf(fitState.moving)}` : fitForm.preset.toLowerCase();
+  if (!r.best) return `<div class="card"><div class="t">No spot in the ${esc(r.room.toLowerCase())}</div><p class="small muted">${r.tried.toLocaleString()} tries, none clear. Try it smaller, with less room in front, or another room.</p></div>`;
+  const pct = Math.round(100 * r.fits.length / r.tried);
+  return `<div class="card"><div class="t">It fits: ${r.fits.length.toLocaleString()} ways</div><p class="small muted">${r.tried.toLocaleString()} tries in the ${esc(r.room.toLowerCase())} (${pct}% clear), in ${(r.ms / 1000).toFixed(1)} s. The dot is the best: ${fitState.moving ? "its" : "the"} back nearest a wall.</p>
+    ${planSvg(house, { room: r.room, dots: [...r.fits.map(f => ({ at: f.at })), { at: r.best.at, best: true }], highlight: fitState.moving })}
+    <div class="btns"><button class="btn accent" id="f-put">${fitState.moving ? `Move ${esc(what)} there` : `Put a ${esc(what)} there`}</button></div></div>`;
+}
+async function runFit(def: any, fp: [number, number], room: string, prefer: "wall" | "middle", moving?: string) {
+  fitState = { running: true, done: 0, of: 1, def, fp, moving };
+  renderPanel();
+  try {
+    const r = await fitPiece(house, def, room, fp, { prefer, without: moving, onProgress: (done, of) => { fitState.done = done; fitState.of = of; const o = document.getElementById("fit-out"); if (o) o.innerHTML = fitOut(); } });
+    fitState = { ...fitState, running: false, result: r };
+  } catch (e) { fitState = { running: false, done: 0, of: 0 }; say("no", "Couldn't try it", `<div>${esc(plain(house, String((e as Error).message)))}</div>`); }
+  renderPanel();
+}
+function placeFit() {
+  const r = fitState.result; if (!r?.best) return;
+  const { at, turn } = r.best;
+  if (fitState.moving) { const id = fitState.moving; land(house.apply(house.moveCommands(id, { x: at.x, y: at.y, turn }), `move ${house.nameOf(id)}`, [id]), `Moved the ${house.nameOf(id)}.`); }
+  else { const res = house.place(fitState.def, at, turn); if (land(res, `Put a ${fitForm.preset.toLowerCase()} in the ${r.room.toLowerCase()}. Drag it to fine-tune.`) && res.id) { selected = res.id; redraw(); } }
+  fitState = { running: false, done: 0, of: 0 };
+  renderPanel();
+}
+function findSpotFor(id: string) {
+  const part = house.el(id), type = house.el(part.typeId), p = house.find(id)!;
+  // Its own size, from the footprint at no turn: the part's frame has its front on +x.
+  const rot = -(p.turn * Math.PI) / 180, c = Math.cos(rot), s = Math.sin(rot);
+  const local = p.footprint.map(q => ({ x: (q.x - p.at.x) * c - (q.y - p.at.y) * s, y: (q.x - p.at.x) * s + (q.y - p.at.y) * c }));
+  const d = Math.max(...local.map(q => q.x)) - Math.min(...local.map(q => q.x)), w = Math.max(...local.map(q => q.y)) - Math.min(...local.map(q => q.y));
+  const room = house.roomAt(p.at)?.name ?? rooms()[0].name;
+  void runFit(type.definition, [d, w], room, /table/i.test(p.name) ? "middle" : "wall", id);
+}
+
+// ----- finishes -----
+const chosen = (key: string, ids: string[]) => { const v = ids.map(id => house.el(id)?.values?.[key]); return v.length && v.every(x => x === v[0]) ? v[0] : undefined; };
+function swatchesHtml(list: Swatch[], on: string | undefined, kind: string) {
+  return `<div class="swatches">${list.map(s => `<button class="swatch${s.id === on ? " on" : ""}" data-kind="${kind}" data-mat="${s.id}"><i style="background:${s.color}"></i>${esc(s.name)}</button>`).join("")}</div>`;
+}
+function renderFinishes(P: HTMLElement) {
+  const room = house.rooms().find(r => r.id === roomId) ?? rooms()[0]; roomId = room.id;
+  const faces = roomWallFaces(house, room.id), under = roomSlab(house, room.id), slab = under?.id;
+  const wallOn = chosen("material.interior_id", faces.filter(f => f.key === "material.interior_id").map(f => f.id));
+  const floorOn = slab ? house.el(slab)?.values?.["material.top_id"] : undefined;
+  const sel = selected ? house.find(selected) : undefined;
+  P.innerHTML = `<h2>Finishes</h2><p class="lede">Real materials: they catch the light the way the real thing does.</p>
+    <div class="field"><label>Room</label><select id="fin-room">${rooms().map(r => `<option value="${r.id}"${r.id === room.id ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
+    <h3>Walls in the ${esc(room.name.toLowerCase())}</h3>${swatchesHtml(WALLS(), wallOn, "wall")}
+    <h3>Floor${under?.shared ? ` <span class="muted" style="text-transform:none;letter-spacing:0">(shared with other rooms)</span>` : ` in the ${esc(room.name.toLowerCase())}`}</h3>${slab ? swatchesHtml(FLOORS(), floorOn, "floor") : `<p class="small muted">No floor under this room.</p>`}
+    <h3>${sel ? `The ${esc(sel.name)}` : "A piece"}</h3>${sel ? swatchesHtml(PIECES(), house.el(sel.id)?.values?.["material.id"], "piece") : `<p class="small muted">Click a piece in the view to change what it's made of.</p>`}`;
+  $("fin-room").onchange = () => { lookAtRoom(($("fin-room") as HTMLSelectElement).value); };
+  P.querySelectorAll<HTMLElement>("[data-mat]").forEach(el => el.onclick = () => {
+    const mat = el.dataset.mat!, name = el.textContent!.trim().toLowerCase();
+    if (el.dataset.kind === "wall") {
+      const groups = new Map<string, string[]>(); for (const f of faces) groups.set(f.key, [...(groups.get(f.key) ?? []), f.id]);
+      land(house.apply([...groups].map(([key, ids]) => ({ type: "set_element_values", elementIds: ids, values: { [key]: mat } })), `walls ${name}`, faces.map(f => f.id), { allowNew: true }), `The ${room.name.toLowerCase()} walls are ${name} now.`);
+    } else if (el.dataset.kind === "floor" && slab) land(house.setValues([slab], { "material.top_id": mat }, `floor ${name}`), `The floor is ${name} now.`);
+    else if (el.dataset.kind === "piece" && sel) land(house.setValues([sel.id], { "material.id": mat }, `${sel.name} ${name}`), `The ${sel.name} is ${name} now.`);
+  });
+}
+
+// ----- light -----
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function showSun() {
+  const s = sunAt(site, light.month, light.day, light.hour);
+  applySun(viewer, site, s, light.hour);
+  const o = document.getElementById("sun-says"); if (o) o.innerHTML = `${MONTHS[light.month - 1].slice(0, 3)} ${light.day}, ${clock(light.hour)}<div class="small muted">The sun is ${says(s)}.</div>`;
+}
+function renderLight(P: HTMLElement) {
+  const [rise, set] = daylight(site, light.month, light.day);
+  light.hour = Math.min(set, Math.max(rise, light.hour));
+  P.innerHTML = `<h2>Light</h2><p class="lede">Scrub the sun through the day and the year and watch it move across the rooms. Times are sun time: noon is the sun at its highest.</p>
+    <div class="readout" id="sun-says"></div>
+    <h3>Time of day</h3><input id="sun-h" type="range" min="${rise.toFixed(2)}" max="${set.toFixed(2)}" step="0.05" value="${light.hour}">
+    <div class="small muted" style="display:flex;justify-content:space-between"><span>Sunrise ${clock(rise)}</span><span>Sunset ${clock(set)}</span></div>
+    <h3>Time of year</h3><input id="sun-m" type="range" min="1" max="12" step="1" value="${light.month}">
+    <div class="small muted" style="display:flex;justify-content:space-between"><span>Jan</span><span>Jun</span><span>Dec</span></div>
+    <div class="btns"><button class="btn" data-at="6,21,9">June morning</button><button class="btn" data-at="12,21,12">Winter noon</button><button class="btn" data-at="9,21,17.5">Autumn evening</button></div>`;
+  $("sun-h").oninput = () => { light.hour = Number(($("sun-h") as HTMLInputElement).value); showSun(); };
+  $("sun-m").oninput = () => { light.month = Number(($("sun-m") as HTMLInputElement).value); renderLight(P); showSun(); };
+  P.querySelectorAll<HTMLElement>("[data-at]").forEach(b => b.onclick = () => { const [m, d, h] = b.dataset.at!.split(",").map(Number); light = { month: m, day: d, hour: h }; renderLight(P); showSun(); });
+  showSun();
+}
+
+// ----- options A / B / C -----
+function optionCard(slot: Slot, big = false) {
+  const o = options[slot];
+  if (!o) return `<div class="card"><div class="t">Option ${slot}</div><p class="small muted">Empty. Keep what you have now as ${slot}, then try something else.</p><div class="field"><label>A few words</label><input data-note="${slot}" placeholder="Sofa under the window"></div><div class="btns"><button class="btn" data-keep="${slot}">Keep this as ${slot}</button></div></div>`;
+  const h = new House(o.state); nameFurniture(h); const n = h.check().length;
+  return `<div class="card"><div class="t">Option ${slot} <span class="tag${n ? " warn" : ""}">${n ? `${n} to look at` : "all clear"}</span></div><div class="small muted">${esc(o.note)} · ${new Date(o.savedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</div>
+    ${planSvg(h, { labels: big })}${big && n ? `<ul class="issues">${h.check().map(p => `<li>${esc(plain(h, p.message))}</li>`).join("")}</ul>` : ""}
+    <div class="btns"><button class="btn primary" data-open="${slot}">Open ${slot}</button>${big ? "" : `<button class="btn" data-keep="${slot}">Replace with now</button><button class="btn" data-drop="${slot}">Clear</button>`}</div></div>`;
+}
+function wireOptions(root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>("[data-keep]").forEach(b => b.onclick = () => {
+    const slot = b.dataset.keep as Slot, note = (root.querySelector<HTMLInputElement>(`[data-note="${slot}"]`)?.value.trim() || options[slot]?.note) ?? "";
+    options[slot] = { state: clone(house.raw), note: note || `Option ${slot}`, savedAt: new Date().toISOString() }; void persist(); renderPanel(); say("ok", "Kept", `<div>What you have now is option ${slot}.</div>`);
+  });
+  root.querySelectorAll<HTMLElement>("[data-open]").forEach(b => b.onclick = () => { const slot = b.dataset.open as Slot; house.adopt(clone(options[slot]!.state), `option ${slot}`); $("compare").classList.remove("on"); say("ok", `Option ${slot}`, `<div>You're working on option ${slot}. Keep it again when you like it.</div>`); });
+  root.querySelectorAll<HTMLElement>("[data-drop]").forEach(b => b.onclick = () => { delete options[b.dataset.drop as Slot]; void persist(); renderPanel(); });
+}
+function renderOptions(P: HTMLElement) {
+  P.innerHTML = `<h2>Options</h2><p class="lede">Keep up to three versions of the house and set them side by side.</p>
+    <div class="btns"><button class="btn primary" id="compare-go" ${Object.keys(options).length < 2 ? "disabled" : ""}>Side by side</button></div>
+    <div class="options">${(["A", "B", "C"] as Slot[]).map(s => optionCard(s)).join("")}</div>`;
+  wireOptions(P);
+  $("compare-go").onclick = () => {
+    const C = $("compare"); C.innerHTML = `<button class="btn close">Close</button><h2>Options side by side</h2><div class="cols">${(["A", "B", "C"] as Slot[]).map(s => optionCard(s, true)).join("")}</div>`;
+    C.classList.add("on"); (C.querySelector(".close") as HTMLElement).onclick = () => C.classList.remove("on"); wireOptions(C);
+  };
+}
+
+// ----- ask the house (only when Mike turns the Worker on: see ASK-THE-HOUSE.md) -----
+function renderAsk(P: HTMLElement) {
+  const box = document.createElement("div"); box.id = "ask";
+  box.innerHTML = `<h3>Ask the house</h3><textarea id="ask-q" placeholder="Will a 7 ft sofa fit under the front window?"></textarea><div class="btns"><button class="btn" id="ask-go">Ask</button></div><div id="ask-a" class="small"></div>`;
+  P.appendChild(box);
+  $("ask-go").onclick = async () => {
+    const q = ($("ask-q") as HTMLTextAreaElement).value.trim(); if (!q) return; $("ask-a").textContent = "Thinking…";
+    const summary = { rooms: house.rooms().map(r => ({ name: r.name, sqft: Math.round(r.area * 10.76) })), pieces: house.furniture().map(p => ({ name: p.name, room: house.roomAt(p.at)?.name, at: p.at, turn: p.turn })), problems: house.check().map(p => plain(house, p.message)) };
+    try { const r = await fetch(ASK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, house: summary }) }); const j = await r.json(); $("ask-a").textContent = j.answer ?? j.error ?? "No answer."; }
+    catch { $("ask-a").textContent = "The house couldn't be reached just now."; }
+  };
+}
+
+// ---------- the bar ----------
+function renderBar() {
+  const walking = viewer.gameWalking();
+  $("bar").innerHTML = `<button class="btn${walking ? "" : " on"}" id="b-look">Look around</button><button class="btn${walking ? " on" : ""}" id="b-walk">Walk through</button>${hasRoof() && !walking ? `<button class="btn${roofOn ? " on" : ""}" id="b-roof">${roofOn ? "Roof on" : "Roof off"}</button>` : ""}<span class="sep"></span>
+    <button class="btn" id="b-undo" ${house.canUndo() ? "" : "disabled"}>Undo</button><button class="btn" id="b-redo" ${house.canRedo() ? "" : "disabled"}>Redo</button><span class="sep"></span>
+    <button class="btn" id="b-save">Save to file</button><button class="btn" id="b-open">Open file</button><button class="btn" id="b-reset">Start over</button>`;
+  $("b-look").onclick = () => { viewer.setGameWalk(false); void viewer.frame(); };
+  $("b-walk").onclick = () => walkInto(roomId);
+  document.getElementById("b-roof")?.addEventListener("click", () => { roofOn = !roofOn; redraw(); renderBar(); });
+  $("b-undo").onclick = () => house.undo(); $("b-redo").onclick = () => house.redo();
+  $("b-save").onclick = () => download({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options });
+  $("b-open").onclick = () => ($("file") as HTMLInputElement).click();
+  $("b-reset").onclick = () => say("warn", "Start over?", `<div>Back to the house as it is today. Your options A, B and C stay.</div>`, [["Start over", () => { house.adopt(clone(original), "start over"); say("ok", "Fresh start", "<div>The house is as it is today. Undo won't bring your changes back, but your options still can.</div>"); }]]);
+}
+($("file") as HTMLInputElement).onchange = async () => {
+  const f = ($("file") as HTMLInputElement).files?.[0]; if (!f) return;
+  try { const w = parseFile(await f.text()); new House(w.current); house.adopt(clone(w.current), "open file"); options = { ...options, ...(w.options ?? {}) }; void persist(); renderPanel(); say("ok", "Opened", `<div>${esc(f.name)}</div>`); }
+  catch (e) { say("no", "Couldn't open that", `<div>${esc((e as Error).message)}</div>`); }
+  ($("file") as HTMLInputElement).value = "";
+};
+
+renderTabs(); renderPanel(); renderBar();
+if (saved) say("ok", "Welcome back", "<div>Your changes are here, just as you left them.</div>");
+void forget; // kept for a future "forget this browser's copy"
+$("loading").style.opacity = "0"; setTimeout(() => $("loading").remove(), 600);
