@@ -22,13 +22,14 @@ import { packJob, moodsFor, jobFileName, sceneToModelMm, slug, QUALITY, type Ren
 import { openTellMike, FEEDBACK_URL } from "./feedback";
 import { APPLIANCES, GUIDE, LINE_NAME, WORDS, checkKitchen, elevationSvg, inch, sizesFor, swap, toLine, type Finding, type Line, type Reflow, type Run } from "./kitchen";
 import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
+import { mountShower } from "./shower-tab";
 
 declare const __ASK_URL__: string;
 const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "walls" | "kitchen" | "pieces" | "finishes" | "light" | "options" | "ask";
+type Tab = "rooms" | "walls" | "kitchen" | "pieces" | "finishes" | "light" | "options" | "ask" | "shower";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -219,7 +220,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["kitchen", "Kitchen"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -245,6 +246,7 @@ function renderPanel() {
   else if (tab === "finishes") renderFinishes(P);
   else if (tab === "light") renderLight(P);
   else if (tab === "ask") renderAsk(P);
+  else if (tab === "shower") shower.render(P);
   else renderOptions(P);
 }
 
@@ -736,6 +738,9 @@ function renderBar() {
   catch (e) { say("no", "Couldn't open that", `<div>${esc((e as Error).message)}</div>`); }
   ($("file") as HTMLInputElement).value = "";
 };
+
+// ----- the shower (src/shower-tab.ts) -----
+const shower = mountShower({ house, viewer, say, land, redraw: () => redraw(), renderPanel, isOn: () => tab === "shower", walkInto: id => walkInto(id), framing: () => framing });
 
 renderTabs(); renderPanel(); renderBar();
 if (saved) say("ok", "Welcome back", "<div>Your changes are here, just as you left them.</div>");
