@@ -31,7 +31,7 @@ import { currentSchemaVersion } from "../schema-version/registry";
 import { draftElements } from "../store";
 import { strictCommands } from "../strict-commands";
 import { GLOBAL_PARTITION } from "../partition";
-import { OPENING_SILL_KEY, hostLineOf, openingSillMm, openingSillProblem } from "../hosting/rows";
+import { OPENING_SILL_KEY, hostLineOf, openingSillMm, openingWallFit } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { asElementId, KNOWN_LOCK_STATES, type BimElement, type ElementId, type ElementTypeElement, type ElementTypeSize, type ModelState, type Opening, type ParamValue, type PartInstance, type Vec2 } from "../types";
 import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCoreWritable, elementName, peerReads, isClassifiedElement, isCoreElement, type ClassifiedElement, type CoreElement, type ElementCoreKind } from "./feature";
@@ -442,12 +442,10 @@ function checkResizedOpening(opening: Opening, nextWidth: number, nextHeight: nu
   if (opening.offset - nextWidth / 2 < 0 || opening.offset + nextWidth / 2 > len) {
     refuse("invalid_value", `The ${what} would be ${lengthText(nextWidth, units)} wide and wouldn't fit on its wall (${lengthText(len, units)} long). Move it along the wall or pick a narrower type`, [opening.id, host.id]);
   }
-  const sillVal = opening.values?.[OPENING_SILL_KEY];
-  if (typeof sillVal === "number" && host.kind === "wall") {
-    const why = openingSillProblem(what, sillVal, nextHeight, `wall ${host.id}`, host.height, units);
-    if (why) refuse("invalid_value", why, [opening.id, host.id]);
-  }
-  const newLo = openingSillMm(opening, working);
+  const { sillMm: newLo, problem } = openingWallFit(opening, working, {
+    what, heightMm: nextHeight, hostName: `wall ${host.id}`, hostHeightMm: host.kind === "wall" ? host.height : null, units,
+  });
+  if (host.kind === "wall" && problem) refuse("invalid_value", problem, [opening.id, host.id]);
   const newHi = newLo + nextHeight;
   for (const siblingId of hostedIds(working, host.id)) {
     if (siblingId === opening.id) continue;
@@ -873,13 +871,21 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             if (v === null) delete values[k];
             else values[k] = v;
           }
-          // A door or window's sill has to leave it inside its wall.
+          // Clearing an override also moves the opening if it reveals a type or default sill.
           const sill = effValues[OPENING_SILL_KEY];
-          if (base.kind === "opening" && sill !== undefined && sill !== null) {
+          if (base.kind === "opening" && sill !== undefined) {
             const host = reader.find(asElementId(base.hostId));
+            if (sill === null && base.typeId !== undefined) reader.find(base.typeId);
             const what = `${base.openingType.replace(/_/g, " ")}${base.mark ? ` ${base.mark}` : ""}`;
-            const why = typeof sill === "number" ? openingSillProblem(what, sill, base.height, host && (isCoreElement(host) || isClassifiedElement(host)) ? elementName(host) : "its wall", host?.kind === "wall" ? host.height : null, unitSystemOf(model)) : `The ${what}'s sill height is a length in mm`;
-            if (why) refuse("invalid_value", why, [base.id]);
+            const { problem } = openingWallFit({ ...base, values }, working, {
+              what,
+              heightMm: base.height,
+              hostName: host && (isCoreElement(host) || isClassifiedElement(host)) ? elementName(host) : "its wall",
+              hostHeightMm: host?.kind === "wall" ? host.height : null,
+              units: unitSystemOf(model),
+              rejectNonLengthSill: true,
+            });
+            if (problem) refuse("invalid_value", problem, [base.id]);
           }
           write(el, Object.keys(values).length === 0 ? without(base, "values") : { ...base, values });
         }
