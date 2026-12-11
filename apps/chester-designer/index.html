@@ -27,6 +27,15 @@
   #panel h2 { font:600 21px/1.2 var(--serif); margin:0 0 4px; }
   #panel h3 { font:600 12px/1 var(--sans); letter-spacing:.09em; text-transform:uppercase; color:var(--dim); margin:20px 0 8px; }
   #panel p.lede { color:var(--dim); margin:0 0 12px; }
+  /* Chester uses no Tailwind pipeline. Render the shared components' data slots with Mutiny tokens. */
+  #panel .bookcases-card { color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
+  #panel .bookcases-card [data-slot="card"] { display:grid; gap:0.75rem; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .bookcases-card h2, #panel .bookcases-card h3 { color:var(--mutiny-text); font-family:var(--mutiny-font-heading); }
+  #panel .bookcases-card [data-slot="card-description"], #panel .bookcases-card small { color:var(--mutiny-muted); }
+  #panel .bookcases-card [data-slot="card-content"], #panel .bookcases-card [data-slot="field"] { display:grid; gap:0.5rem; }
+  #panel .bookcases-card [data-slot="input"], #panel .bookcases-card [data-slot="native-select"] { width:100%; min-height:2.5rem; min-width:0; padding:0.25rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .bookcases-card :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+
   .list { display:flex; flex-direction:column; gap:2px; }
   .row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; cursor:pointer; border:0; background:none; text-align:left; width:100%; }
   .row:hover { background:#00000008; } .row.on { background:#b4532a14; box-shadow:inset 3px 0 var(--accent); }

@@ -229,13 +229,13 @@ export interface V2Layout {
  * on it, so the TV is dead centre; the book leaf can also slide across (TV leaf parked) to close the opening the other
  * way or to reach the receptacle behind it. Each leaf parks ½ in back from its jamb (the opening stays clear; the leaf
  * covers the casing, which stands ¾ in proud against a 1 in stand-off) and 1 in short of its inside corner. */
-export function optionAv2(opts: { openingWidth?: number; cornerToJamb?: number; height?: number; depth?: number; booksPerFt?: [number, number] } = {}): V2Layout {
+export function optionAv2(opts: { openingWidth?: number; cornerToJamb?: number; frontWall?: number; backWall?: number; height?: number; depth?: number; booksPerFt?: [number, number] } = {}): V2Layout {
   const ow = opts.openingWidth ?? ROOM.openingWidth.inches, c2j = opts.cornerToJamb ?? TAPED.cornerToJamb.inches;
-  const jamb = ow / 2, corner = jamb + c2j, endGap = 1, back = 0.5, meetGap = 0.5; // ½ in between carcasses: two 3/16 bumpers + ⅛
+  const jamb = ow / 2, corner = jamb + c2j, frontCorner = jamb + (opts.frontWall ?? c2j), backCorner = jamb + (opts.backWall ?? c2j), endGap = 1, back = 0.5, meetGap = 0.5; // ½ in between carcasses: two 3/16 bumpers + ⅛
   const floorToTop = opts.height ?? 92.5, depth = opts.depth ?? 8.5, booksPerFt = opts.booksPerFt ?? [14, 18];
   const q = (v: number) => Math.floor(v * 4) / 4;
-  const tvW = q(corner - endGap - (jamb + back));
-  const bookInner = tvW / 2 + meetGap, bookW = q(corner - endGap - bookInner);
+  const tvW = q(frontCorner - endGap - (jamb + back));
+  const bookInner = tvW / 2 + meetGap, bookW = q(backCorner - endGap - bookInner);
   const panels = [3.5, 15.75, 28.5, 41.25, 54, 66.75, 79.5, floorToTop - 0.75];
   const shelves = panels.slice(0, 7).map(z => z + 0.75);
   const mk = (id: string, label: string, width: number, tv: boolean): LeafSpec => {

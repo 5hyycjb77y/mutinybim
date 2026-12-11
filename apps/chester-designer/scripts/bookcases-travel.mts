@@ -12,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { TAPED } from "../src/bookcases.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
@@ -67,6 +68,19 @@ function sliceNear(m: any) {
 }
 
 const out: any = { moves: { checkout: moves, head: sha || "(see git -C <checkout> log -1)" }, ran: new Date().toISOString(), options: [] };
+// Attach the checked design dimensions, not the model or its coordinates. The local card does not assert that
+// a saved receipt applies to a changed layout (or to the current house).
+const a2 = plan.options.find((option: any) => option.key === "A2");
+const tvSize = a2?.leaves.find((leaf: any) => leaf.partId === "part-bc-a2-front")?.sizeIn;
+const bookSize = a2?.leaves.find((leaf: any) => leaf.partId === "part-bc-a2-back")?.sizeIn;
+if (V2 && tvSize && bookSize && tvSize[1] === bookSize[1] && tvSize[2] === bookSize[2]) {
+  out.bookcaseCardBasis = {
+    version: 1, openingMm: plan.room.openingMm[0],
+    frontWallIn: TAPED.cornerToJamb.inches, backWallIn: TAPED.cornerToJamb.inches,
+    depthIn: tvSize[1], tvWidthIn: tvSize[0], bookWidthIn: bookSize[0], heightIn: tvSize[2],
+  };
+}
+
 for (const opt of plan.options) {
   const m = load(opt.file);
   const res: any = { key: opt.key, title: opt.title, movers: [], static: [] };
