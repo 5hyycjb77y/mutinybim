@@ -302,6 +302,7 @@ try {
   await frame(observer);
   report.final = await reading(observer);
 } finally {
+  server.kill();
   await writeFile(join(out, "replay.json"), JSON.stringify(report, null, 2));
   await browser.close();
 }
