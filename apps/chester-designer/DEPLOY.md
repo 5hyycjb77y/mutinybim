@@ -25,6 +25,7 @@ Options:
 - `--model <file>`: bake a particular model.
 - `--assets <dir>`: take the GLBs from another folder.
 - `--ask <url>`: turn on Ask the house (see `ASK-THE-HOUSE.md`). It is off unless you pass this.
+- `--feedback <url>`: Tell Mike posts to your Worker instead of saving a file (see `FEEDBACK.md`). Off unless you pass this.
 
 ## 2. Try it on this Mac first
 
@@ -74,6 +75,7 @@ The site must be served from the **root** of its domain (`https://<project>.page
 - She opens the link.
 - Her changes are kept in that browser (IndexedDB) on every edit.
 - **Save to file** downloads `519-chester-design-<date>.json`, holding the current house and her options A/B/C. She emails or texts it to you.
+- **Tell Mike** downloads `519-chester-note-for-mike-<date>.json`: her note plus the same design. Open file reads it too.
 - **Open file** reads one back: yours, or hers on another computer.
 - The file is a plain Mutiny model plus her options. `current` opens in the full editor or the `mutiny` CLI as it is.
 

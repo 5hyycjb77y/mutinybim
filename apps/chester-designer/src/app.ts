@@ -11,6 +11,7 @@ import { WALLS, FLOORS, PIECES, roomWallFaces, roomSlab, type Swatch } from "./f
 import { sunAt, daylight, applySun, says, clock, type SunSite } from "./sun";
 import { planSvg } from "./plan";
 import { load, save, forget, download, parseFile, type Saved } from "./store";
+import { openTellMike, FEEDBACK_URL } from "./feedback";
 
 declare const __ASK_URL__: string;
 const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
@@ -390,12 +391,16 @@ function renderBar() {
   const walking = viewer.gameWalking();
   $("bar").innerHTML = `<button class="btn${walking ? "" : " on"}" id="b-look">Look around</button><button class="btn${walking ? " on" : ""}" id="b-walk">Walk through</button>${hasRoof() && !walking ? `<button class="btn${roofOn ? " on" : ""}" id="b-roof">${roofOn ? "Roof on" : "Roof off"}</button>` : ""}<span class="sep"></span>
     <button class="btn" id="b-undo" ${house.canUndo() ? "" : "disabled"}>Undo</button><button class="btn" id="b-redo" ${house.canRedo() ? "" : "disabled"}>Redo</button><span class="sep"></span>
-    <button class="btn" id="b-save">Save to file</button><button class="btn" id="b-open">Open file</button><button class="btn" id="b-reset">Start over</button>`;
+    <button class="btn" id="b-save">Save to file</button><button class="btn" id="b-open">Open file</button><button class="btn" id="b-reset">Start over</button><span class="sep"></span><button class="btn accent" id="b-tell">Tell Mike</button>`;
   $("b-look").onclick = () => { viewer.setGameWalk(false); void viewer.frame(); };
   $("b-walk").onclick = () => walkInto(roomId);
   document.getElementById("b-roof")?.addEventListener("click", () => { roofOn = !roofOn; redraw(); renderBar(); });
   $("b-undo").onclick = () => house.undo(); $("b-redo").onclick = () => house.redo();
   $("b-save").onclick = () => download({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options });
+  $("b-tell").onclick = () => openTellMike(
+    () => ({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options }),
+    () => ({ room: house.rooms().find(r => r.id === roomId)?.name, looking: viewer.gameWalking() ? "walking through" : "looking around" }),
+    how => say("ok", how === "sent" ? "Sent to Mike" : "Saved for Mike", how === "sent" ? "<div>Your note and your design are with him.</div>" : `<div>Email or text the file to Mike.${FEEDBACK_URL ? " (Couldn't reach him just now, so it saved instead.)" : ""}</div>`));
   $("b-open").onclick = () => ($("file") as HTMLInputElement).click();
   $("b-reset").onclick = () => say("warn", "Start over?", `<div>Back to the house as it is today. Your options A, B and C stay.</div>`, [["Start over", () => { house.adopt(clone(original), "start over"); say("ok", "Fresh start", "<div>The house is as it is today. Undo won't bring your changes back, but your options still can.</div>"); }]]);
 }

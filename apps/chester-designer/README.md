@@ -19,6 +19,7 @@ A photorealistic, plain-language design tool for the interior designer who owns 
 - **Options A / B / C.** Keep up to three versions. **Side by side** shows their plans and what each still has to look at. **Open** one to keep working on it.
 - **Undo, Redo, Start over.**
 - **Save to file, Open file.**
+- **Tell Mike.** A note plus her design as it stands, in one dated file she emails or texts. Built with `--feedback <url>`, it goes straight to Mike's Worker instead (`FEEDBACK.md`).
 
 Every change is checked before it lands. A move, a turn or a new piece that makes a new clash or squeezes a clearance is refused, and the refusal comes back in plain words: "That doesn't fit · The sofa sits 1 9/16 in into the trestle top." She can still **Do it anyway**. Problems the house already had are listed under **Worth a look**.
 
@@ -35,6 +36,8 @@ No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "
 | `src/words.ts` | Plain words. |
 | `src/plan.ts` | The small drawn plans. |
 | `src/store.ts` | IndexedDB, Save and Open file. |
+| `src/feedback.ts` | Tell Mike: the note box, the dated file, the optional POST. |
+| `scripts/fix-model.mts` | F1: puts the sofa back on its photo spot and reports Mutiny's check before and after. |
 | `scripts/build.mjs` | Bake, strip, attach GLBs, bundle, privacy check. |
 | `scripts/privacy.mjs` | The check. It can also run alone on any `dist/`. |
 | `scripts/serve.mjs` | A plain static server for testing. |
