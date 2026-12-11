@@ -34,7 +34,6 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle }
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Table, TableBody, TableCaption, TableCell, TableRow } from '../../ui/table'
 
-const FT_PER_M = 1 / 0.3048
 const FT2_PER_M2 = 10.7639104
 const AUTO_OVERRIDE = 'auto' as const
 
@@ -87,8 +86,8 @@ export function buildEdgeBoundaryOverrideCommand(
   }
 }
 
-/** A length given in m: whole feet, or millimetres in a metric model. */
-export const boundaryLengthText = (m: number, units: UnitSystem = 'imperial'): string => (units === 'metric' ? lengthText(m * 1000, units) : `${Math.round(m * FT_PER_M).toLocaleString('en-US')} ft`)
+/** A length given in m, in the model's units: feet and inches, or millimetres in a metric model. */
+export const boundaryLengthText = (m: number, units: UnitSystem = 'imperial'): string => lengthText(m * 1000, units)
 /** An area given in m²: whole square feet, or m² in a metric model. */
 export const boundaryAreaText = (m2: number, units: UnitSystem = 'imperial'): string => (units === 'metric' ? areaText(m2 * 1e6, units) : `${Math.round(m2 * FT2_PER_M2).toLocaleString('en-US')} sq ft`)
 

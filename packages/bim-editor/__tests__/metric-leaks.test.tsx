@@ -164,7 +164,7 @@ describe('property surfaces that follow the model (#659)', () => {
   it('space boundary lengths and areas', () => {
     expectMetric(boundaryLengthText(6, units))
     expectMetric(boundaryAreaText(12.5, units))
-    expect(boundaryLengthText(6)).toBe('20 ft')
+    expect(boundaryLengthText(6.096)).toBe(`20'-0"`)
     expect(boundaryAreaText(12.5)).toBe('135 sq ft')
   })
   // Selection panel rows, duct size and computed fields.
