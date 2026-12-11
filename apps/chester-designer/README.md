@@ -9,6 +9,11 @@ A photorealistic, plain-language design tool for the interior designer who owns 
 ## What she gets
 
 - **Rooms.** Every room with its size. Pick one to look at it, or **Walk in** to stand in it: W A S D to walk, drag or click to look, Esc to stop. She spawns on an open spot at least 45 cm from any piece, facing the longest view; if the walker drops below the floor it tries the next spot. **Look around** goes back to the orbit view, and **Roof off / on** lifts the roof and ceilings in that view (they are always on while walking).
+- **Walls.** Which walls hold the house up, and what opening one up would take. The plan colours every wall: likely holds up the ceiling, might carry some, holds nothing up, and the bedroom's wall that came out once (dashed). Click one, in the plan or the view, for its card: why, in one line, and the beam it would take.
+  - **Which walls carry load** (`src/walls.ts`, design-level, unverified): ceiling joists span the short way between the outside walls (a garage counts as outdoors) and a hip roof sits on the outside walls. An inside wall across the joists, where without it they'd span past a 2×6's reach (about 16 ft), is likely bearing. A **The roof** switch flips to trusses, which make inside walls carry little or nothing.
+  - **The beam** (`src/beam.ts`): the structural pack's `simpleBeam` over the opening, with the strip of ceiling and roof resting on the wall (half the joist span each side) and a snow + dead load she can see and change (40 + 25 lb/sq ft to start). It picks the cheapest common beam (doubled 2×8s up to triple LVLs) that passes bending, shear, L/240 sag and L/360 under snow, and says what each end puts on its post.
+  - **Take it out:** the wall and its doors go through `house.ts apply()`, the rooms it joined become one under one ceiling, and a bearing wall gets its beam as a part, just above the ceiling (up in the attic, so the ceiling stays flat). The card shows before and after plans, the loads, the beam, and a price through the kernel's cost kit (`src/price.ts`, a ballpark rate list held only in her browser). **Walk the room** stands her back from the opening. Every card says "Needs an engineer's stamp and a permit before anyone cuts."
+  - **Put it back:** the bedroom's old wall goes back and the room splits in two.
 - **Pieces.** Drag any piece in the view to move it. Turn it a quarter, take it out, or **Find it a better spot**.
 - **Does it fit?** Pick a piece (sofa, beds, tables, sideboard, U-desk, or any size you type in cm). Pick the room it needs in front and the room it goes in. The house tries every spot on a 20 cm grid at every quarter turn. Each try runs Mutiny's full check for that piece: walls, doors, other furniture, everyone's clearances and its own. The answer is a plan with every spot that works and the best one marked: back to a wall, or in the middle for a table. **Put it there** places it as a real Mutiny part. About 2 s for a big room.
 - **Finishes.** Swatches on the architecture add-on's real PBR materials, each a single kernel command:
@@ -34,10 +39,16 @@ No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "
 | `src/sun.ts` | Sun position from a 5° latitude band in sun time. Realistic mode takes its sun from a named preset, so the scrub sets that preset's angles. |
 | `src/words.ts` | Plain words. |
 | `src/plan.ts` | The small drawn plans. |
+| `src/walls.ts` | Which walls carry load: a design-level call per wall from the plan. Pure, tested. |
+| `src/beam.ts` | The beam over an opening, sized with `simpleBeam`. Pure, tested. |
+| `src/price.ts` | The beam's ballpark price through the kernel's cost kit. |
+| `src/chester.ts` | What the app knows that the model doesn't: the bedroom's old wall. |
 | `src/store.ts` | IndexedDB, Save and Open file. |
 | `scripts/build.mjs` | Bake, strip, attach GLBs, bundle, privacy check. |
 | `scripts/privacy.mjs` | The check. It can also run alone on any `dist/`. |
 | `scripts/serve.mjs` | A plain static server for testing. |
+| `scripts/walls-report.mts` | Every wall's call and the beams, in the terminal. |
+| `scripts/walls-smoke.mts` | Take the demo walls out in Node. |
 | `scripts/smoke.mts` | The kit end to end in Node: `node --import tsx apps/chester-designer/scripts/smoke.mts <model.json>`. |
 
 ## Privacy

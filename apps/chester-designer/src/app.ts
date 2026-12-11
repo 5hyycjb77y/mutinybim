@@ -4,9 +4,13 @@
 import * as THREE from "three";
 import { ModelViewer3D, VisualAssetManager, kernelToScene } from "@permitzip/bim-viewer-3d";
 import type { ElementId, ModelState } from "@permitzip/bim-kernel";
-import { boot, House, inside, partTypeFor, type Problem, type Result } from "./house";
+import { boot, House, inside, partTypeFor, beamTypeFor, type Problem, type Result } from "./house";
+import { callWalls, wallName, type Framing, type WallCall } from "./walls";
+import { sizeBeam, DEFAULT_LOADS, type BeamResult, type Loads } from "./beam";
+import { priceBeam, PRICE_NOTE } from "./price";
+import { OLD_WALLS } from "./chester";
 import { fitPiece, type FitResult } from "./fit";
-import { plain, nameFurniture, cm, ftin, area } from "./words";
+import { plain, nameFurniture, cm, ftin, area, VERDICT_WORDS, DESIGN_LEVEL, STAMP, money, pounds, feet, pct } from "./words";
 import { WALLS, FLOORS, PIECES, roomWallFaces, roomSlab, type Swatch } from "./finishes";
 import { sunAt, daylight, applySun, says, clock, type SunSite } from "./sun";
 import { planSvg } from "./plan";
@@ -17,7 +21,7 @@ const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "pieces" | "finishes" | "light" | "options";
+type Tab = "rooms" | "walls" | "pieces" | "finishes" | "light" | "options";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -124,8 +128,8 @@ function standSpots(id: string): { at: { x: number; y: number }; yaw: number }[]
     return { at, yaw };
   });
 }
-function walkInto(id: string, attempt = 0) {
-  roomId = id; const spots = standSpots(id), s = spots[Math.min(attempt, spots.length - 1)];
+function walkInto(id: string, attempt = 0, chosen?: { at: { x: number; y: number }; yaw: number }[]) {
+  roomId = id; const spots = chosen ?? standSpots(id), s = spots[Math.min(attempt, spots.length - 1)];
   // #882's teleportCamera, called while walking, stops the walker and its exit hook switches walk mode off (then the
   // walker restarts half on); called while orbiting, it flies there, and a walk started mid-flight starts in the wrong
   // place. So: leave walk mode, put the camera there at once (no flight), and step into walk mode on the next frame.
@@ -137,7 +141,7 @@ function walkInto(id: string, attempt = 0) {
   void Promise.resolve(controls.setLookAt(x, y, z, x + dx * 4, y + dy * 4, z + dz * 4, false)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
     viewer.setGameWalk(true); renderBar();
     // If the walker found no floor under that spot and dropped through, try the next spot.
-    setTimeout(() => { if (viewer.gameWalking() && cam.position.y < 0.5 && attempt < spots.length - 1) walkInto(id, attempt + 1); }, 700);
+    setTimeout(() => { if (viewer.gameWalking() && cam.position.y < 0.5 && attempt < spots.length - 1) walkInto(id, attempt + 1, chosen); }, 700);
   })));
 }
 viewer.onGameWalkChange(on => { document.body.classList.toggle("walking", on); if (!roofOn && hasRoof()) redraw(); renderBar(); });
@@ -147,6 +151,11 @@ const stage = $("stage");
 let drag: { id: string; release: () => void; grab: { x: number; y: number }; moved: boolean; preview?: ModelState; x: number; y: number } | null = null;
 stage.addEventListener("pointerdown", e => {
   if (e.button !== 0 || viewer.gameWalking()) return;
+  if (tab === "walls") {
+    const w = viewer.pickNative(e.clientX, e.clientY, id => house.el(id)?.kind === "wall");
+    if (w) { pickWall((w as any).elementId as string); e.stopPropagation(); }
+    return;
+  }
   const hit = viewer.pickNative(e.clientX, e.clientY, id => house.el(id)?.kind === "part");
   if (!hit) return;
   const id = (hit as any).elementId as string, part = house.el(id), at = viewer.planPointAt(e.clientX, e.clientY, 0);
@@ -190,7 +199,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"]];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"]];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -209,11 +218,117 @@ function renderPanel() {
       <h3>Worth a look</h3>${issuesHtml(problems)}<p class="small muted" id="saved"></p>`;
     P.querySelectorAll<HTMLElement>("[data-room]").forEach(el => el.onclick = () => lookAtRoom(el.dataset.room!));
     P.querySelectorAll<HTMLElement>("[data-walk]").forEach(el => el.onclick = e => { e.stopPropagation(); walkInto(el.dataset.walk!); });
-  } else if (tab === "pieces") renderPieces(P);
+  } else if (tab === "walls") renderWalls(P);
+  else if (tab === "pieces") renderPieces(P);
   else if (tab === "finishes") renderFinishes(P);
   else if (tab === "light") renderLight(P);
   else renderOptions(P);
   if (ASK_URL) renderAsk(P);
+}
+
+// ----- walls: which hold the house up, and taking one out -----
+let framing: Framing = "joists";
+let loads: Loads = { ...DEFAULT_LOADS };
+let wallSel: string | null = null;
+/** The last wall she took out: the before plan, the beam and its numbers, to show after. */
+let opened: { name: string; before: ModelState; beamId?: string; beam?: BeamResult; price?: number | null; room?: string; wallId: string } | null = null;
+const calls = () => callWalls(house.walls(), house.rooms(), framing, OLD_WALLS.map(o => o.wall));
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+function pickWall(id: string) { wallSel = id; opened = null; void viewer.selectElement(house.el(id) ? id as ElementId : null); renderPanel(); }
+/** A beam as a Mutiny part: as long as the wall, as wide and deep as the picked section. */
+function beamFor(c: WallCall, b: BeamResult) { const s = b.pick!.section; return { def: beamTypeFor(`Beam ${s.short}`, c.length, (s.plies * s.b * 0.0254), s.d * 0.0254), name: `Beam ${s.short}` }; }
+function beamHtml(c: WallCall, b: BeamResult, price?: number | null, after = false, title?: string) {
+  const p = b.pick;
+  const rows = [
+    `Opening ${feet(c.length)} · the strip of ceiling and roof resting on it is ${feet(c.tributary!)} wide (half the joist span each side)`,
+    `Snow ${b.loads.snowPsf} lb per sq ft + roof and ceiling weight ${b.loads.deadPsf} lb per sq ft = ${pounds(b.plf)} on every foot of beam`,
+  ];
+  if (!p) return `<div class="card beam"><div class="t">No common beam reaches that far</div><p class="small muted">${rows.map(esc).join("<br>")}</p><p class="small">An engineer would look at a steel beam or a post in the middle.</p></div>`;
+  return `<div class="card beam"><div class="t">${title ?? (after ? "The beam in its place" : "The beam it would take")}: ${esc(p.section.name)}</div>
+    <p class="small">Up in the attic, with the ceiling joists hung from it, so the ceiling stays flat. ${feet(c.length)} long.</p>
+    ${after ? "" : `<div class="field"><label>Snow (lb/sq ft)</label><input id="ld-snow" type="number" min="0" max="200" step="5" value="${loads.snowPsf}"></div>
+    <div class="field"><label>Roof + ceiling weight</label><input id="ld-dead" type="number" min="5" max="80" step="5" value="${loads.deadPsf}"></div>`}
+    <ul class="issues">${rows.map(r => `<li>${esc(r)}</li>`).join("")}
+      <li>Bending: ${pct(p.moment)} of what it can take · sag ${p.deflectionIn.toFixed(2)} in (allowed ${(b.spanFt * 12 / 240).toFixed(2)} in)</li>
+      <li>Each end puts about ${pounds(b.endLb)} onto a post, and the post onto the floor: the slab may need a footing under each one.</li>
+      ${price != null ? `<li><b>About ${money(price)}</b> · ${esc(PRICE_NOTE)}</li>` : ""}</ul>
+    <p class="stamp">${esc(STAMP)}</p><p class="small muted">${esc(DESIGN_LEVEL)} Sized from the house plan with the structural kit's simple-beam check; never an approved size.</p></div>`;
+}
+function wireLoads(P: HTMLElement) {
+  for (const [id, key] of [["ld-snow", "snowPsf"], ["ld-dead", "deadPsf"]] as const) {
+    const el = P.querySelector<HTMLInputElement>(`#${id}`); if (el) el.onchange = () => { loads = { ...loads, [key]: Math.max(0, Number(el.value) || 0) }; renderPanel(); };
+  }
+}
+function renderWalls(P: HTMLElement) {
+  const all = calls(), byId = new Map(all.map(c => [c.id, c])), sel = wallSel ? byId.get(wallSel) : undefined;
+  const old = OLD_WALLS.filter(o => !house.walls().some(w => w.id.startsWith("wall-back-") && Math.hypot(w.from.y - o.wall.from.y, w.from.x - o.wall.from.x) < 0.05));
+  const ghosts = old.map(o => ({ id: o.wall.id, from: o.wall.from, to: o.wall.to, cls: byId.get(o.wall.id)?.verdict }));
+  const plan = planSvg(house, { labels: true, walls: true, wallClass: id => byId.get(id)?.verdict ?? "", ghosts, highlight: wallSel ?? undefined });
+  const group = (v: WallCall["verdict"]) => all.filter(c => c.verdict === v && !c.id.startsWith("old-"));
+  let card = "";
+  if (opened) {
+    card = `<div class="card"><div class="t">Opened up: ${esc(opened.name)}</div>
+      ${(() => { const focus = house.rooms().find(r => r.id === opened!.room)?.outline; return `<div class="pair"><div><div class="small muted">Before</div>${planSvg(opened.before, { highlight: opened.wallId, focus })}</div><div><div class="small muted">After: one room, the beam in red</div>${planSvg(house, { focus, room: house.rooms().find(r => r.id === opened!.room)?.name })}</div></div>`; })()}
+      ${opened.beam && opened.beamId ? beamHtml(byIdOld(opened), opened.beam, opened.price, true) : `<p class="small">Nothing above needed it, so no beam. ${esc(DESIGN_LEVEL)}</p>`}
+      <div class="btns">${opened.room ? `<button class="btn primary" id="w-walk">Walk the room</button>` : ""}<button class="btn" id="w-undo">Put it back</button></div></div>`;
+  } else if (sel) {
+    const o = OLD_WALLS.find(x => x.wall.id === sel.id), v = VERDICT_WORDS[sel.verdict];
+    const b = sel.tributary && (sel.verdict === "likely" || sel.verdict === "maybe") ? sizeBeam(sel.length, sel.tributary, loads) : undefined;
+    const name = o ? "where the old wall stood" : wallName(sel.rooms);
+    card = `<div class="card"><div class="t">${esc(cap(name))}</div><div class="small muted">${feet(sel.length)} long · the joists run ${sel.joists} here</div>
+      <p><span class="tag ${sel.verdict}">${esc(v.tag)}</span></p><p>${esc(o ? o.story : v.head + ".")} ${esc(o ? sel.why.replace(/they likely rest on it\./, "they likely rested on it.") : sel.why)}</p><p class="small muted">${esc(DESIGN_LEVEL)}${framing === "joists" ? " If the roof turns out to be trusses, the inside walls carry little or nothing: one look in the attic settles it." : ""}</p>
+      ${o ? (sel.verdict === "likely" ? `<p class="small"><b>Look up where it stood.</b> If it held up the ceiling, a beam should be there now: a ridge in the ceiling, or a big timber in the attic. If there isn't one, have it looked at.</p>` : "") : ""}
+      ${b ? (sel.verdict === "maybe" ? `<p class="small">If it does carry some, this would do:</p>` : "") + beamHtml(sel, b, b.ballpark, false, o ? "The beam that should be up there" : undefined) : ""}
+      <div class="btns">${sel.verdict === "outside" ? `<span class="small muted">The roof sits on it and it keeps the weather out: not one to take out here.</span>` : o ? `<button class="btn" id="w-back">Put it back</button>` : `<button class="btn accent" id="w-out">${b?.pick && sel.verdict === "likely" ? "Take it out, beam in" : "Take it out"}</button>`}</div></div>`;
+  }
+  P.innerHTML = `<h2>Walls</h2><p class="lede">Which walls hold the house up, and what opening one up would take. Click a wall in the plan or the view.</p>
+    <div class="field"><label>The roof</label><select id="w-frame"><option value="joists"${framing === "joists" ? " selected" : ""}>Rafters and ceiling joists (assumed)</option><option value="trusses"${framing === "trusses" ? " selected" : ""}>Trusses</option></select></div>
+    ${plan}<div class="legend small"><i class="likely"></i>likely holds up the ceiling <i class="maybe"></i>might carry some <i class="unlikely"></i>holds nothing up <i class="gone"></i>a wall that came out</div>
+    ${card}
+    <h3>${VERDICT_WORDS.likely.tag}</h3>${listWalls(group("likely"))}
+    <h3>${VERDICT_WORDS.maybe.tag}</h3>${listWalls(group("maybe"))}
+    ${old.length ? `<h3>Came out once</h3>${old.map(o => `<button class="row${o.wall.id === wallSel ? " on" : ""}" data-w="${o.wall.id}"><span class="name">${esc(o.story)}</span></button>`).join("")}` : ""}
+    <h3>${VERDICT_WORDS.unlikely.tag}</h3>${listWalls(group("unlikely"))}
+    <p class="small muted">${esc(DESIGN_LEVEL)} Read from the plan: ceiling joists spanning the short way between the outside walls, a hip roof on the outside walls, and joists that reach about 16 ft on their own.</p>`;
+  P.querySelectorAll<HTMLElement>("[data-w]").forEach(el => el.onclick = () => pickWall(el.dataset.w!));
+  P.querySelectorAll<SVGElement>("[data-wall]").forEach(el => el.addEventListener("click", () => pickWall(el.dataset.wall!)));
+  $("w-frame").onchange = () => { framing = ($("w-frame") as HTMLSelectElement).value as Framing; renderPanel(); };
+  wireLoads(P);
+  document.getElementById("w-out")?.addEventListener("click", () => takeOut(sel!));
+  document.getElementById("w-back")?.addEventListener("click", () => { const o = OLD_WALLS.find(x => x.wall.id === sel!.id)!; if (land(house.putWallBack(o.wall.from, o.wall.to, o.wall.thickness, o.wall.height, ["Bedroom", "Bedroom (north)"]), "The wall is back: two rooms again.")) { wallSel = null; renderPanel(); } });
+  document.getElementById("w-walk")?.addEventListener("click", () => { if (opened?.room) walkInto(opened.room, 0, lookThrough(opened)); });
+  document.getElementById("w-undo")?.addEventListener("click", () => { house.undo(); opened = null; renderPanel(); });
+}
+/** Where to stand to see an opening: a few metres back from where the wall stood, either side, clear of furniture,
+ * looking at the middle of the opening (the beam overhead). Then the room's usual spots. */
+function lookThrough(o: NonNullable<typeof opened>) {
+  const w = new House(o.before).walls().find(x => x.id === o.wallId)!, room = house.rooms().find(r => r.id === o.room)!;
+  const m = { x: (w.from.x + w.to.x) / 2, y: (w.from.y + w.to.y) / 2 }, L = Math.hypot(w.to.x - w.from.x, w.to.y - w.from.y) || 1;
+  const n = { x: -(w.to.y - w.from.y) / L, y: (w.to.x - w.from.x) / L }, along = { x: (w.to.x - w.from.x) / L, y: (w.to.y - w.from.y) / L };
+  const pieces = house.furniture().map(p => p.footprint).filter(f => f.length > 2), spots: { at: { x: number; y: number }; yaw: number }[] = [];
+  for (const d of [3.2, 2.6, 2.0, 1.5]) for (const side of [1, -1]) for (const slide of [0.3, -0.3, 0]) {
+    const at = { x: m.x + n.x * d * side + along.x * slide * d, y: m.y + n.y * d * side + along.y * slide * d };
+    if (!inside(at, room.outline) || clearOf(at, room.outline) < 0.6 || pieces.some(f => inside(at, f) || clearOf(at, f) < 0.45)) continue;
+    spots.push({ at, yaw: (Math.atan2(m.y - at.y, m.x - at.x) * 180) / Math.PI - 90 });
+  }
+  return [...spots, ...standSpots(room.id)];
+}
+function clearOf(p: { x: number; y: number }, ring: { x: number; y: number }[]) {
+  return Math.min(...ring.map((a, i) => { const b = ring[(i + 1) % ring.length], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); }));
+}
+function byIdOld(o: NonNullable<typeof opened>): WallCall { return callWalls(new House(o.before).walls(), new House(o.before).rooms(), framing).find(c => c.id === o.wallId)!; }
+function listWalls(list: WallCall[]) {
+  return list.length ? `<div class="list">${list.map(c => `<button class="row${c.id === wallSel ? " on" : ""}" data-w="${c.id}"><span class="name">${esc(cap(wallName(c.rooms)))}</span><span class="meta">${feet(c.length)}</span></button>`).join("")}</div>` : `<p class="small muted">None.</p>`;
+}
+function takeOut(c: WallCall) {
+  const before = house.raw, name = wallName(c.rooms);
+  const b = c.verdict === "likely" && c.tributary ? sizeBeam(c.length, c.tributary, loads) : undefined;
+  if (c.verdict === "likely" && !b?.pick) { say("no", "Not without an engineer", `<div>No common beam reaches that far. ${esc(STAMP)}</div>`); return; }
+  const r = house.takeOutWall(c.id, b?.pick ? beamFor(c, b) : undefined);
+  if (!land(r, `Took out ${name}.${b ? " The beam is in, up in the attic." : ""}`)) return;
+  const room = house.rooms().filter(x => c.rooms.some(n => x.name.toLowerCase().includes(n.toLowerCase()))).sort((p, q) => q.area - p.area)[0];
+  opened = { name, before, wallId: c.id, beamId: r.id, beam: b, price: r.id && b ? priceBeam(house.raw, r.id, b) : null, room: room?.id };
+  wallSel = null; roomId = room?.id ?? roomId; renderPanel();
 }
 
 // ----- pieces + Does it fit? -----

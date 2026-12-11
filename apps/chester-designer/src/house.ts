@@ -1,7 +1,7 @@
 // The house underneath: MutinyBIM's kernel running in her browser. Every edit is a real kernel command, every edit is
 // checked with Mutiny's own clash report before it lands, and the app only ever speaks metres, degrees and plain words.
 // Ported from the import-mutiny kit (apps/import-mutiny/src/mutiny.ts) onto main.
-import { executeCommand as kernelExecute, partClearances, partFootprint, partGeometryReady, setPartMeshProvider, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { executeCommand as kernelExecute, partClearances, partFootprint, partGeometryReady, previewRoomFromWalls, setPartMeshProvider, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { loadManifoldEngine, MeshCache } from "@permitzip/bim-geometry";
 import { evaluateClashReport, parts, units } from "@permitzip/bim-script";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -148,6 +148,65 @@ export class House {
 
   remove(id: string): Result { return this.apply([{ type: "delete_elements", ids: [id] }], `remove ${this.nameOf(id)}`); }
 
+  /**
+   * Take a wall out: its doors and windows go with it, every room the opening joins becomes one (the biggest keeps its
+   * name and its ceiling, stretched over the lot), and a beam, if given, goes in over the opening. All as kernel
+   * commands, landed through apply() so Mutiny checks the result.
+   */
+  takeOutCommands(wallId: string, beam?: { def: any; name: string }, from: ModelState = this.state): { commands: object[]; merged: string[]; keep?: string; beamId?: string } | { error: string } {
+    const wall = (from.elements as any)[wallId]; if (!wall || wall.kind !== "wall") return { error: "That wall isn't in the house." };
+    const hosted = Object.values(from.elements).filter((e: any) => e.kind === "opening" && e.hostId === wallId).map((e: any) => e.id);
+    const first: object[] = [{ type: "delete_elements", ids: [wallId, ...hosted] }];
+    const gone = this.run(first, from); if ("error" in gone) return gone;
+    // Which rooms the opening joins: flood from the biggest room touching the wall, then every room whose inside lies in it.
+    const level = wall.placement?.levelId ?? wall.levelId ?? (Object.values(from.elements) as any[]).find(e => e.kind === "level")?.id, before = new House(from).rooms(), w = { from: pt(wall.start), to: pt(wall.end) };
+    const touching = before.filter(r => [0.3, -0.3].some(o => { const L = Math.hypot(w.to.x - w.from.x, w.to.y - w.from.y) || 1, m = { x: (w.from.x + w.to.x) / 2, y: (w.from.y + w.to.y) / 2 }; return inside({ x: m.x - ((w.to.y - w.from.y) / L) * o, y: m.y + ((w.to.x - w.from.x) / L) * o }, r.outline); }));
+    const keep = touching.sort((a, b) => b.area - a.area)[0];
+    if (!keep) return { commands: first, merged: [] };
+    const seed = innerPoint(keep.outline), found = previewRoomFromWalls(gone.state.elements, level, { x: seed.x * 1000, y: seed.y * 1000 }) as any;
+    if (!found.ok) return { commands: first, merged: [] };
+    const outline = found.outline.map(pt);
+    const merged = before.filter(r => inside(innerPoint(r.outline), outline)).map(r => r.id);
+    const ceilings = Object.values(from.elements).filter((e: any) => e.kind === "ceiling" && merged.includes(e.spaceId)) as any[];
+    const keepCeiling = ceilings.find(c => c.spaceId === keep.id) ?? ceilings[0];
+    const commands: object[] = [
+      ...first,
+      ...ceilings.map(c => ({ type: "edit_ceiling", ceilingId: c.id, spaceId: null })),
+      ...(ceilings.length > 1 ? [{ type: "delete_ceilings", ceilingIds: ceilings.filter(c => c !== keepCeiling).map(c => c.id) }] : []),
+      { type: "delete_spaces", spaceIds: merged },
+      { type: "place_space_in_walls", spaceId: keep.id, levelId: level, seed: { x: seed.x * 1000, y: seed.y * 1000 }, name: [keep.name, ...before.filter(r => merged.includes(r.id) && r.id !== keep.id && !r.name.toLowerCase().startsWith(keep.name.toLowerCase())).sort((a, b) => b.area - a.area).map(r => r.name.toLowerCase())].join(" + ").slice(0, 80) },
+      ...(keepCeiling ? [{ type: "edit_ceiling", ceilingId: keepCeiling.id, spaceId: keep.id, outline: found.outline }] : []),
+    ];
+    let beamId: string | undefined;
+    if (beam) {
+      let n = 1; do beamId = `part-beam-${n++}`; while ((from.elements as any)[beamId]);
+      const angle = (Math.atan2(wall.end.y - wall.start.y, wall.end.x - wall.start.x) * 180) / Math.PI;
+      commands.push({ type: "place_part", partId: beamId, typeId: `type-${beamId.slice(5)}`, partType: beam.def, levelId: level, position: { x: (wall.start.x + wall.end.x) / 2, y: (wall.start.y + wall.end.y) / 2 }, rotationDeg: angle, offsetMm: wall.height + 25, mark: beam.name }); // just above the ceiling board: up in the attic
+    }
+    return { commands, merged, keep: keep.id, beamId };
+  }
+  takeOutWall(wallId: string, beam?: { def: any; name: string }): Result {
+    const plan = this.takeOutCommands(wallId, beam); if ("error" in plan) return { ok: false, error: plan.error };
+    const r = this.apply(plan.commands, "take out a wall", plan.beamId ? [plan.beamId] : [], { allowNew: true });
+    return r.ok ? { ...r, id: plan.beamId } : r;
+  }
+
+  /** Put a wall back where one used to be, and split the room it crosses into the two it was. Metres. */
+  putWallBack(from: Point, to: Point, thickness: number, height: number, names: [string, string]): Result {
+    const level = this.els().find(e => e.kind === "level"); if (!level) return { ok: false, error: "This house has no floor." };
+    const m = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, room = this.roomAt(m);
+    let n = 1, id: string; do id = `wall-back-${n++}`; while (this.state.elements[`${id}-1`]);
+    const commands: object[] = [{ type: "create_elements", idPrefix: id, levelId: level.id, points: [from, to].map(p => ({ x: p.x * 1000, y: p.y * 1000 })), kind: "wall", size: { thicknessMm: thickness * 1000, heightMm: height * 1000 } }];
+    if (room) {
+      const L = Math.hypot(to.x - from.x, to.y - from.y) || 1, nx = -(to.y - from.y) / L, ny = (to.x - from.x) / L, off = thickness / 2 + 0.4;
+      const ceilings = this.els().filter(e => e.kind === "ceiling" && e.spaceId === room.id);
+      commands.push(...ceilings.map(c => ({ type: "edit_ceiling", ceilingId: c.id, spaceId: null })), { type: "delete_spaces", spaceIds: [room.id] });
+      [1, -1].forEach((s, k) => commands.push({ type: "place_space_in_walls", spaceId: k ? `${room.id}-b` : room.id, levelId: level.id, seed: { x: (m.x + nx * off * s) * 1000, y: (m.y + ny * off * s) * 1000 }, name: names[k] }));
+      if (ceilings[0]) commands.push({ type: "edit_ceiling", ceilingId: ceilings[0].id, spaceId: room.id });
+    }
+    return this.apply(commands, "put a wall back", [`${id}-1`], { allowNew: true });
+  }
+
   /** Set element values (finishes): one kernel command, checked like any other change. */
   setValues(ids: string[], values: Record<string, unknown>, why: string): Result {
     return this.apply([{ type: "set_element_values", elementIds: ids, values }], why, ids, { allowNew: true });
@@ -165,6 +224,28 @@ export class House {
 
   private commit(next: ModelState, why: string) { this.past.push(this.state); if (this.past.length > 80) this.past.shift(); this.future = []; this.state = next; this.emit(why); }
   private emit(why: string) { for (const fn of this.listeners) fn(why); }
+}
+
+/** A point well inside a room (an L-shaped room's average corner can sit outside it): its middle if that's in, else the
+ * grid point furthest from its edges. */
+export function innerPoint(ring: Point[]): Point {
+  const c = centre(ring); if (inside(c, ring) && edgeDistance(c, ring) > 0.3) return c;
+  const xs = ring.map(p => p.x), ys = ring.map(p => p.y); let best = c, far = -1;
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.2) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 0.2) {
+    const p = { x, y }; if (!inside(p, ring)) continue; const d = edgeDistance(p, ring); if (d > far) { far = d; best = p; }
+  }
+  return best;
+}
+function edgeDistance(p: Point, ring: Point[]): number {
+  return Math.min(...ring.map((a, i) => { const b = ring[(i + 1) % ring.length], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); }));
+}
+
+/** A flush beam: one box as long as the opening, its width and depth in metres, sat on top of the ceiling. */
+export function beamTypeFor(name: string, length: number, width: number, depth: number): any {
+  const mm = (v: number) => units.mm(Math.round(v * 1000));
+  const b = parts.part(name, { type: "Beam", category: "generic", description: "flush beam over a wall that came out (design-level)" } as any);
+  b.box({ length: mm(length), width: mm(width), height: mm(depth) }, { id: "body_1" } as any);
+  return b.build();
 }
 
 /** A made-up piece's Mutiny part type: a box, a round, an L or a U, with room kept clear in front. Metres. */

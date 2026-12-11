@@ -47,3 +47,18 @@ export function nameFurniture(house: House) {
     house.names.set(p.id, n > 1 ? `${base} (${n})` : base);
   }
 }
+
+// ---- walls and beams: what she reads on the wall card ----
+export const VERDICT_WORDS: Record<"outside" | "likely" | "maybe" | "unlikely", { tag: string; head: string }> = {
+  likely: { tag: "Likely holds up the ceiling", head: "This wall likely holds up the ceiling and roof" },
+  maybe: { tag: "Might carry some", head: "This wall might carry some of the ceiling" },
+  unlikely: { tag: "Holds nothing up", head: "This wall likely holds nothing up" },
+  outside: { tag: "Outside wall", head: "An outside wall" },
+};
+export const DESIGN_LEVEL = "Design-level, unverified: confirm the framing on site.";
+export const STAMP = "Needs an engineer's stamp and a permit before anyone cuts.";
+export const money = (d: number) => `$${Math.round(d).toLocaleString("en-US")}`;
+export const pounds = (lb: number) => `${(Math.round(lb / 10) * 10).toLocaleString("en-US")} lb`;
+/** Feet and inches to the nearest inch: 10 ft 5 in. */
+export const feet = (m: number) => { const t = Math.round(m / 0.0254), f = Math.floor(t / 12), i = t % 12; return `${f} ft${i ? ` ${i} in` : ""}`; };
+export const pct = (r: number) => `${Math.round(r * 100)}%`;
