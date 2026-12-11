@@ -19,10 +19,14 @@ export async function save(w: Saved): Promise<boolean> { try { await tx("readwri
 export async function forget(): Promise<void> { try { await tx("readwrite", s => s.delete(KEY)); } catch { /* nothing kept */ } }
 
 export function download(w: Saved) {
-  const blob = new Blob([JSON.stringify(w)], { type: "application/json" });
+  saveBlob(new Blob([JSON.stringify(w)], { type: "application/json" }), `519-chester-design-${w.savedAt.slice(0, 16).replace(/[T:]/g, "-")}.json`);
+}
+
+/** Save to file's one path out of the browser: a download, nothing uploaded. Render this view saves through it too. */
+export function saveBlob(blob: Blob, name: string) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `519-chester-design-${w.savedAt.slice(0, 16).replace(/[T:]/g, "-")}.json`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
 /** A design file she (or Mike) saved, or a bare Mutiny model file. */
