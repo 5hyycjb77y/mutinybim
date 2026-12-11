@@ -54,7 +54,7 @@ const cmIn = (cms: number[]) => cms.map(c => Math.round((c / 2.54) * 100) / 100)
 /** Widths each cabinet comes in. The 3 in line is the usual US face-frame line; the flat-pack line is metric frames. */
 export const SIZES: Record<Line, Partial<Record<Kind | "wall", number[]>>> = {
   inch: { base: steps(9, 48), sink: steps(24, 48), drawers: steps(12, 36), blind: steps(36, 48), wall: steps(9, 36) },
-  flat: { base: cmIn([15, 20, 30, 40, 60, 80]), sink: cmIn([60, 80]), drawers: cmIn([30, 40, 60, 80]), blind: cmIn([90, 100, 120]), wall: cmIn([15, 20, 30, 40, 60, 80]) },
+  flat: { base: cmIn([15, 20, 30, 40, 60, 80]), sink: cmIn([60, 80, 90, 100, 120]), drawers: cmIn([30, 40, 60, 80]), blind: cmIn([90, 100, 120]), wall: cmIn([15, 20, 30, 40, 60, 80]) },
 };
 export const LINE_NAME: Record<Line, string> = { inch: "Oak face-frame, 3 in steps", flat: "Flat-pack, metric frames" };
 /** Ballpark dollars per inch of width, by line: rough Dec 2026 numbers written into the app, not a quote. */
@@ -83,8 +83,22 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const sum = (items: Item[]) => items.reduce((a, i) => a + i.w, 0);
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
-/** The widths a kind comes in on a line; appliances and fixed pieces only come as they are. */
-export function sizesFor(kind: Kind, line: Line): number[] | undefined { return SIZES[line][kind as keyof (typeof SIZES)["inch"]]; }
+/** The widths a kind comes in on a line; appliances and fixed pieces only come as they are. With a run, a sink base
+ * only comes as wide as its sink needs (sinkBaseMin). */
+export function sizesFor(kind: Kind, line: Line, run?: Run): number[] | undefined {
+  const s = SIZES[line][kind as keyof (typeof SIZES)["inch"]], min = kind === "sink" && run ? sinkBaseMin(run) : undefined;
+  return s && min ? s.filter(w => w >= min - 1e-6) : s;
+}
+
+/** A drop-in sink's rim stands this far past its counter cut-out on each side. */
+export const SINK_RIM = 0.75;
+/** A sink base is at least this much wider than its sink: the cabinet sides, and room to set the sink in. */
+export const SINK_BASE_EXTRA = 3;
+/** How wide the run's sink is (from its counter cut-out), and so the narrowest sink base that takes it. */
+export function sinkWidth(run: Run): number | undefined { return run.sinkCut ? run.sinkCut.to - run.sinkCut.from + 2 * SINK_RIM : undefined; }
+export function sinkBaseMin(run: Run): number | undefined { const w = sinkWidth(run); return w === undefined ? undefined : w + SINK_BASE_EXTRA; }
+const sinkTooNarrow = (run: Run, w: number) => { const min = sinkBaseMin(run); return min !== undefined && w < min - 1e-6 ? min : undefined; };
+const sinkWhy = (run: Run, w: number, min: number) => `The ${inch(sinkWidth(run)!)} sink needs a sink base at least ${inch(min)} wide; ${inch(w)} is too narrow.`;
 
 // ---------- re-flowing a run ----------
 export interface Reflow { ok: boolean; items: Item[]; changed: string[]; why?: string }
@@ -151,15 +165,24 @@ function flow(run: Run, items: Item[], line: Line, keep = -1): Reflow {
 
 /** Swap one item for another (an appliance by model, or a cabinet by width) and re-flow the run around it. */
 export function swap(run: Run, line: Line, index: number, to: Item): Reflow {
+  const min = to.kind === "sink" ? sinkTooNarrow(run, to.w) : undefined;
+  if (min !== undefined) return { ok: false, items: run.items, changed: [], why: sinkWhy(run, to.w, min) };
   const items = run.items.map((it, j) => (j === index ? { ...to } : { ...it }));
   return reflow(run, items, line, index);
 }
 
 /** Every cabinet to its line's nearest size at or under its width (or its smallest), then re-flowed. */
 export function toLine(run: Run, line: Line): Reflow {
+  // A sink base comes only as wide as its sink needs: the nearest size at or under its width that still takes the sink,
+  // else the narrowest that does; a line with none wide enough says so.
+  const sink = run.items.find(i => i.kind === "sink"), min = sinkBaseMin(run);
+  if (sink && min !== undefined && !sizesFor("sink", line, run)!.length) {
+    const widest = Math.max(...sizesFor("sink", line)!);
+    return { ok: false, items: run.items, changed: [], why: `${LINE_NAME[line]}: the widest sink base is ${inch(widest)}, and the ${inch(sinkWidth(run)!)} sink needs at least ${inch(min)}. Keep the other line, or pick a smaller sink.` };
+  }
   // A plain cabinet narrower than anything the line makes comes out, and the re-flow fills its gap.
   const items = run.items.filter(i => i.kind !== "filler").flatMap(i => {
-    const s = sizesFor(i.kind, line); if (!s) return [{ ...i }];
+    const s = sizesFor(i.kind, line, run); if (!s) return [{ ...i }];
     const fit = s.filter(x => x <= i.w + 1e-6).pop();
     return fit === undefined && i.kind === "base" ? [] : [{ ...i, w: fit ?? s[0] }];
   });

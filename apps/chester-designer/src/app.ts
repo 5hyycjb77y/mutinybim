@@ -414,7 +414,7 @@ function renderKitchen(P: HTMLElement) {
   let card = "";
   if (sel && k.built) {
     const { r, it } = sel, name = it.model ? APPLIANCES[it.model]?.name ?? WORDS[it.kind] : `${inch(it.w)} ${WORDS[it.kind]}`;
-    const sizes = it.model ? undefined : sizesFor(it.kind, k.line);
+    const sizes = it.model ? undefined : sizesFor(it.kind, k.line, r);
     const models = it.model ? Object.values(APPLIANCES).filter(a => a.kind === it.kind) : [];
     card = `<div class="card"><div class="t">${esc(cap(name))}</div><div class="small muted">${esc(r.name)} · ${it.model ? `model ${esc(it.model)}, ` : ""}${inch(it.w)} wide</div>
       ${sizes ? `<div class="field"><label>Width</label><select id="k-w">${sizes.map(w => `<option value="${w}"${Math.abs(w - it.w) < 1e-6 ? " selected" : ""}>${inch(w)}</option>`).join("")}</select></div><p class="small muted">The cabinets beside it shift or resize to suit, on the line's own sizes.</p>` : ""}

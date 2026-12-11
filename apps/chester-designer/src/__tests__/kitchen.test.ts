@@ -1,6 +1,6 @@
 // The kitchen rules (design guidance, not code): re-flowing a run on 3 in steps, the work triangle, landing space,
 // aisles, walkways and swings, and the elevation; and building on the measured kitchen. Made-up runs and a made-up house.
-import { reflow, swap, toLine, workTriangle, landingSpace, aisles, walkway, swingClashes, overlaps, dishwasherToSink, uppers, counters, elevationSvg, sizesFor, SIZES, IN, type Run, type Item } from "../kitchen";
+import { reflow, swap, toLine, workTriangle, landingSpace, aisles, walkway, swingClashes, overlaps, dishwasherToSink, uppers, counters, elevationSvg, sizesFor, sinkBaseMin, sinkWidth, SIZES, IN, type Run, type Item } from "../kitchen";
 import { apart, cabinetBoxes, cutHoles, holesFor, outside, sawFor, type Box, type Seg, type V3 } from "../casework";
 import { TWIN_TAG, kitchenCommands, packFrame, readKitchen, unpackFrame } from "../kitchen-model";
 
@@ -195,6 +195,28 @@ describe("building on the measured kitchen", () => {
     expect(total(n.items)).toBeCloseTo(74.04, 6);
     expect(startOf(p.items, "dw")).toBeCloseTo(24, 6);
     for (const it of [...n.items, ...p.items]) if (sizesFor(it.kind, "flat") && it.kind !== "filler") expect(sizesFor(it.kind, "flat")).toContain(it.w);
+  });
+  test("flat-pack picks a sink base wide enough for the sink: 33 in sink, at least 36 in base", () => {
+    expect(sinkWidth(twinN)).toBeCloseTo(33, 6);
+    expect(sinkBaseMin(twinN)).toBeCloseTo(36, 6);
+    // 80 cm (31 ½ in) and 90 cm (35 ⅜ in) are too narrow; of the frames that take the sink, the nearest at or under the
+    // 48 in base that's there (which holds the drain, the trap arm and its wye) is 120 cm.
+    expect(sizesFor("sink", "flat", twinN)).toEqual([39.37, 47.24]);
+    const sink = toLine(twinN, "flat").items.find(i => i.kind === "sink")!;
+    expect(sink.w).toBeCloseTo(47.24, 2);
+    // A narrower sink base on the line: the narrowest frame that takes the sink, never one under it.
+    expect(toLine({ ...twinN, items: twinN.items.map(i => (i.kind === "sink" ? { ...i, w: 36 } : i)) }, "flat").items.find(i => i.kind === "sink")!.w).toBeCloseTo(39.37, 2);
+    expect(sizesFor("sink", "inch", twinN)![0]).toBe(36);
+  });
+  test("a sink base too narrow for the sink is refused, in plain words", () => {
+    const s = swap(twinN, "inch", 1, { kind: "sink", w: 33 });
+    expect(s.ok).toBe(false);
+    expect(s.why).toMatch(/33 in sink needs a sink base at least 36 in wide/);
+    // A sink wider than any flat-pack sink base: the switch says so rather than squeezing it.
+    const wide = { ...twinN, sinkCut: { ...twinN.sinkCut!, to: twinN.sinkCut!.from + 45 } }, f = toLine(wide, "flat");
+    expect(f.ok).toBe(false);
+    expect(f.why).toMatch(/widest sink base is 47 ¼ in/);
+    expect(toLine(wide, "inch").why).toMatch(/widest sink base is 48 in/); // the 3 in line tops out too
   });
   test("the 36 in range on the measured range wall: the drawer base gives, the blind corner doesn't", () => {
     const e = { ...twinE, items: toLine(twinE, "inch").items };
