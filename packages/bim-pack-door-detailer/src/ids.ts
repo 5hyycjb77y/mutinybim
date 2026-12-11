@@ -7,7 +7,7 @@ export const PACK_VERSION = "0.3.0";
 
 /** The Openings add-on this one reads (its hardware sets), and the version range it was built against. */
 export const OPENINGS_PACK_ID = "openings";
-export const OPENINGS_RANGE = "^0.8.0";
+export const OPENINGS_RANGE = ">=0.8.0 <1.0.0";
 
 /**
  * The detailing record: how one Openings hardware set is wired into a modelled opening. Its id is the hardware set's
