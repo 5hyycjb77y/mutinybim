@@ -8,7 +8,7 @@
 // Everything here is a planning aid: "design check — your electrician decides". It never says anything complies.
 import type { Point } from "./house";
 
-export const DESIGN_CHECK = "Design check — your electrician decides.";
+export const DESIGN_CHECK = "Design check, not an inspection. Your electrician decides.";
 
 export type Kind = "receptacle" | "counter" | "light" | "switch" | "box" | "smoke" | "fan" | "baseboard" | "radiant" | "range" | "dryer" | "dryer-hp-240" | "dryer-hp-120"
   | "washer" | "dishwasher" | "fridge" | "freezer" | "microwave" | "hood" | "water-heater" | "heat-pump" | "air-handler" | "ev-charger" | "opener" | "other";
@@ -69,7 +69,7 @@ export interface Device {
   /** For a heat pump: the maker's maximum overcurrent protection (the biggest breaker it may have), amps. */
   mocp?: number;
   label?: string;
-  /** The breaker that kills it; null: not mapped yet. */
+  /** Saved assumption or legacy grouping, not dated field evidence. */
   breaker: string | null;
   /** GFCI at the device itself (a GFCI receptacle, or downstream of one). */
   gfci?: boolean;
@@ -91,7 +91,28 @@ export interface HouseInputs {
   /** The heat pump and the baseboards are interlocked so they never run together (Rule 8-106): count the larger. */
   heatPumpInterlocked: boolean;
 }
-export interface CircuitMap { app: "519-chester-circuits"; version: 1; savedAt: string; panel: Panel; breakers: Breaker[]; devices: Device[]; house: HouseInputs }
+export type DeviceReading = "dead" | "live";
+export interface BreakerObservation { deviceId: string; breakerId: string; reading: DeviceReading; observedAt: string }
+export interface CircuitMap { app: "519-chester-circuits"; version: 1; savedAt: string; panel: Panel; breakers: Breaker[]; devices: Device[]; house: HouseInputs; observations?: BreakerObservation[] }
+
+export function recordObservation(map: CircuitMap, deviceId: string, breakerId: string, reading: DeviceReading | null, observedAt = new Date().toISOString()): void {
+  if (!map.devices.some(d => d.id === deviceId) || !map.breakers.some(b => b.id === breakerId)) return;
+  const rest = (map.observations ?? []).filter(o => o.deviceId !== deviceId || o.breakerId !== breakerId);
+  map.observations = reading ? [...rest, { deviceId, breakerId, reading, observedAt }] : rest;
+}
+
+export function circuitGrouping(map: CircuitMap, device: Device) {
+  const exists = (id: string | null) => map.breakers.some(b => b.id === id);
+  const guessed = exists(device.breaker) ? device.breaker : null;
+  const observations = (map.observations ?? []).filter(o => o.deviceId === device.id && exists(o.breakerId));
+  const dead = new Set(observations.filter(o => o.reading === "dead").map(o => o.breakerId));
+  const live = new Set(observations.filter(o => o.reading === "live").map(o => o.breakerId));
+  const candidate = [...dead][0];
+  if (dead.size > 1 || (candidate && live.has(candidate))) return { guessed, breaker: null, basis: "conflict" } as const;
+  if (candidate) return { guessed, breaker: candidate, basis: "observed" } as const;
+  if (guessed && !live.has(guessed)) return { guessed, breaker: guessed, basis: "assumed" } as const;
+  return { guessed, breaker: null, basis: "unknown" } as const;
+}
 
 export const wattsOf = (d: Device) => d.off ? 0 : d.kind === "heat-pump" && d.mca ? d.mca * 240 : d.watts ?? KINDS[d.kind].watts;
 const r0 = (n: number) => Math.round(n), r1 = (n: number) => Math.round(n * 10) / 10;
@@ -110,7 +131,7 @@ const WET = /bath|ensuite|laundry|garage|outside|outdoor|exterior/i, BED = /bed/
 
 export function circuitReport(map: CircuitMap, breakerId: string): CircuitReport | null {
   const b = map.breakers.find(x => x.id === breakerId); if (!b) return null;
-  const devices = map.devices.filter(d => d.breaker === b.id);
+  const devices = map.devices.filter(d => circuitGrouping(map, d).breaker === b.id);
   const live = devices.filter(d => !d.off);
   const w120 = live.filter(d => KINDS[d.kind].volts === 120).reduce((a, d) => a + wattsOf(d), 0);
   const w240 = live.filter(d => KINDS[d.kind].volts === 240).reduce((a, d) => a + wattsOf(d), 0);
@@ -122,6 +143,8 @@ export function circuitReport(map: CircuitMap, breakerId: string): CircuitReport
   const pct = b.amps ? amps / b.amps : 0;
   const marginW = Math.max(0, 0.8 * b.amps - amps) * (b.poles === 1 ? 120 : 240);
   const flags: Flag[] = [];
+  const usingObservations = devices.some(d => circuitGrouping(map, d).basis === "observed");
+  if (usingObservations) flags.push({ level: "note", words: "Reported loss of power establishes a planning association only. It does not identify wiring, protection, or safe isolation." });
   const named = (ds: Device[]) => ds.map(d => d.label ?? KINDS[d.kind].label.toLowerCase()).slice(0, 3).join(", ") + (ds.length > 3 ? ` and ${ds.length - 3} more` : "");
   if (amps > b.amps) flags.push({ level: "over", words: `Over its breaker: about ${r1(amps)} A on a ${b.amps} A breaker if everything runs at once.` });
   else if (pct > 0.8) flags.push({ level: "check", words: `Above 80 % of the breaker (${r0(pct * 100)} %): little room to add anything.` });
@@ -129,12 +152,16 @@ export function circuitReport(map: CircuitMap, breakerId: string): CircuitReport
   const v240on1 = live.filter(d => KINDS[d.kind].volts === 240 && b.poles === 1);
   if (v240on1.length) flags.push({ level: "check", words: `${cap(named(v240on1))} is a 240 V load on a single-pole breaker: re-check which breakers kill it (it should be a 2-pole).` });
   const counters = live.filter(d => d.kind === "counter");
-  if (counters.length && b.poles === 1 && b.amps < 20 && !counters.every(d => d.tslot)) flags.push({ level: "check", words: "Kitchen counter receptacles on a single 15 A breaker: today's rule wants 20 A T-slot receptacles, or split receptacles on a 15 A multi-wire (2-pole) circuit. Check what's there." });
+  if (counters.length && b.poles === 1 && b.amps < 20 && !counters.every(d => d.tslot)) flags.push({ level: "check", words: usingObservations
+    ? "Counter receptacle configuration is not verified; confirm the receptacle and circuit arrangement with an electrician."
+    : "Kitchen counter receptacles on a single 15 A breaker: today's rule wants 20 A T-slot receptacles, or split receptacles on a 15 A multi-wire (2-pole) circuit. Check what's there." });
   const needGfci = live.filter(d => (d.kind === "receptacle" || d.kind === "counter") && (WET.test(d.room) || d.kind === "counter") && !d.gfci);
-  if (needGfci.length && b.kind !== "gfci" && b.kind !== "dual") flags.push({ level: "check", words: `No GFCI found for ${named(needGfci)} (${[...new Set(needGfci.map(d => d.room))].join(", ")}). Near a sink, in a bathroom, laundry, garage or outdoors, check for GFCI protection.` });
+  if (needGfci.length && b.kind !== "gfci" && b.kind !== "dual") flags.push({ level: "check", words: `${usingObservations ? "GFCI protection not verified" : "No GFCI found"} for ${named(needGfci)} (${[...new Set(needGfci.map(d => d.room))].join(", ")}). Near a sink, in a bathroom, laundry, garage or outdoors, check for GFCI protection.` });
   const bed = live.filter(d => BED.test(d.room) && ["receptacle", "light"].includes(d.kind));
   if (bed.length && b.kind !== "afci" && b.kind !== "dual") flags.push({ level: "check", words: "Bedroom outlets without an AFCI breaker (the 1983 panel has none). Not required to add on old wiring, but new work in a bedroom will want it; today's code asks for AFCI on most dwelling outlets." });
-  if (b.poles === 2 && w120 > 0) flags.push({ level: "check", words: "120 V outlets on a 2-pole breaker: a multi-wire circuit with a shared neutral. Both halves must be off to work on it." });
+  if (b.poles === 2 && w120 > 0) flags.push({ level: "check", words: usingObservations
+    ? "120 V devices reported on a 2-pole breaker. The wiring arrangement is not verified."
+    : "120 V outlets on a 2-pole breaker: a multi-wire circuit with a shared neutral. Both halves must be off to work on it." });
   if (b.sharesNeutralWith) flags.push({ level: "check", words: `Shares a neutral with breaker ${map.breakers.find(x => x.id === b.sharesNeutralWith)?.slot ?? "?"}: the two need a handle tie (or a 2-pole) so both go off together, and must sit on opposite legs.` });
   const ownWanted = live.filter(d => KINDS[d.kind].own && live.length > 1);
   if (ownWanted.length) flags.push({ level: "check", words: `${cap(named(ownWanted))} usually has a circuit of its own; this breaker also feeds ${live.length - 1} other thing${live.length > 2 ? "s" : ""}.` });
@@ -213,7 +240,7 @@ export function whatIf(map: CircuitMap, p: Proposal): WhatIf {
   const candidates: Candidate[] = [];
   if (!own) {
     for (const b of map.breakers) {
-      if (b.poles !== 1 && info.volts === 120 && !map.devices.some(d => d.breaker === b.id && KINDS[d.kind].volts === 120)) continue;
+      if (b.poles !== 1 && info.volts === 120 && !map.devices.some(d => circuitGrouping(map, d).breaker === b.id && KINDS[d.kind].volts === 120)) continue;
       if (info.volts === 240 && b.poles === 1) continue;
       const r = circuitReport(map, b.id)!; if (!r.count) continue;
       const addA = info.volts === 240 || b.poles === 1 ? watts / (b.poles === 1 ? 120 : 240) : watts / 120 / 2;
@@ -224,8 +251,9 @@ export function whatIf(map: CircuitMap, p: Proposal): WhatIf {
     candidates.sort((a, b) => Number(b.ok) - Number(a.ok) || Number(b.sameRoom) - Number(a.sameRoom) || a.pctAfter - b.pctAfter);
   }
   let reuse: WhatIf["reuse"];
-  if (old?.breaker) {
-    const b = map.breakers.find(x => x.id === old.breaker)!;
+  const oldGrouping = old && circuitGrouping(map, old);
+  if (old && oldGrouping?.breaker) {
+    const b = map.breakers.find(x => x.id === oldGrouping.breaker)!;
     const fits = info.own ? b.poles === info.own.poles : true;
     const slots = `${b.slot}${b.poles === 2 ? `/${b.slot + 2}` : ""}`, what = old.label ?? KINDS[old.kind].label;
     reuse = { breaker: b, ok: fits, words: fits
@@ -262,6 +290,11 @@ export function parseMap(text: string): CircuitMap {
   const j = JSON.parse(text);
   const m = j?.app === "519-chester-circuits" ? j : j?.circuits?.app === "519-chester-circuits" ? j.circuits : null;
   if (!m || !Array.isArray(m.breakers) || !Array.isArray(m.devices) || !m.panel) throw new Error("That file isn't a 519 Chester circuit map.");
+  if (m.observations !== undefined && (!Array.isArray(m.observations) || m.observations.some((o: Partial<BreakerObservation> | null) =>
+    !o || typeof o.deviceId !== "string" || typeof o.breakerId !== "string" || (o.reading !== "dead" && o.reading !== "live")
+    || typeof o.observedAt !== "string" || !Number.isFinite(Date.parse(o.observedAt))))) {
+    throw new Error("The circuit observation records are invalid.");
+  }
   return m as CircuitMap;
 }
 export const stampMap = (m: CircuitMap): CircuitMap => ({ ...m, savedAt: new Date().toISOString() });

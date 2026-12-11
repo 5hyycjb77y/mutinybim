@@ -1,10 +1,13 @@
 // The Circuits tab: Mike in the house with his phone, mapping the existing electrical one breaker at a time, then
 // asking what it can take. The sums live in ./circuits.ts (pure, tested); this file draws and listens.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server.browser";
+import { Button, themeStyleSheet } from "@permitzip/bim-ui";
 import type { House, Point } from "./house";
 import { planSvg } from "./plan";
 import { saveBlob } from "./store";
 import {
-  DESIGN_CHECK, KINDS, STORAGE_KEY, circuitReport, findLaundry, houseLoad, kw, newId, parseMap, seedMap, spacesFree, spacesUsed, stampMap, whatIf,
+  DESIGN_CHECK, KINDS, STORAGE_KEY, circuitGrouping, circuitReport, recordObservation, findLaundry, houseLoad, kw, newId, parseMap, seedMap, spacesFree, spacesUsed, stampMap, whatIf,
   type Breaker, type BreakerKind, type CircuitMap, type Device, type Kind, type WhatIf,
 } from "./circuits";
 
@@ -39,14 +42,15 @@ const overlaps = (m: CircuitMap) => { const seen = new Map<number, Breaker>(), c
 
 export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
   const m = circuitsMap(host.house), h = host.house;
-  const tabs: [View, string][] = [["panel", "Panel"], ["flip", "Flip a breaker"], ["results", "Circuits"], ["whatif", "What if"], ["load", "House load"]];
+  const tabs: [View, string][] = [["panel", "Panel"], ["flip", "Map breakers"], ["results", "Circuits"], ["whatif", "What if"], ["load", "House load"]];
+  const lastObservation = P.ownerDocument.activeElement?.getAttribute("data-observation-key");
   let body = "";
   if (view === "panel") body = panelView(m);
   else if (view === "flip") body = flipView(m, h);
   else if (view === "results") body = resultsView(m);
   else if (view === "whatif") body = whatIfView(m, h);
   else body = loadView(m);
-  const mapped = m.devices.filter(d => d.breaker).length;
+  const mapped = m.devices.filter(d => circuitGrouping(m, d).basis === "observed").length;
   P.innerHTML = `<h2>Circuits</h2><p class="lede">${m.breakers.length} breakers · ${mapped} of ${m.devices.length} things mapped. <b>${esc(DESIGN_CHECK)}</b></p>
     <div class="btns" id="c-tabs">${tabs.map(([v, l]) => `<button class="chip${v === view ? " on" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     ${body}
@@ -56,7 +60,7 @@ export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
   const redraw = () => renderCircuits(P, host);
   const q = <T extends HTMLElement = HTMLElement>(sel: string) => P.querySelector(sel) as T | null;
   const all = <T extends HTMLElement = HTMLElement>(sel: string) => [...P.querySelectorAll<T>(sel)];
-  const change = (fn: () => void) => { fn(); keep(); redraw(); };
+  const change = (fn: () => void) => { fn(); if (wi) delete wi.result; keep(); redraw(); };
   all("#c-tabs [data-v]").forEach(b => b.onclick = () => { view = b.dataset.v as View; adding = null; redraw(); });
 
   // ---- panel ----
@@ -67,15 +71,25 @@ export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
     m.breakers.push(b); m.breakers.sort((a, c) => a.slot - c.slot);
     const clash = overlaps(m); if (clash.length) host.say("warn", "Two breakers in one space?", `<div>${esc(clash.join("; "))}. A 2-pole takes its number and the one two below it (1 and 3). Tandems: tick both.</div>`);
   }));
-  all("[data-del-b]").forEach(x => x.onclick = () => change(() => { const id = x.dataset.delB!; m.breakers = m.breakers.filter(b => b.id !== id); for (const d of m.devices) if (d.breaker === id) d.breaker = null; }));
+  all("[data-del-b]").forEach(x => x.onclick = () => change(() => { const id = x.dataset.delB!; m.breakers = m.breakers.filter(b => b.id !== id); for (const d of m.devices) if (d.breaker === id) d.breaker = null; m.observations = m.observations?.filter(o => o.breakerId !== id); }));
   all("[data-flip]").forEach(x => x.onclick = () => { flipping = x.dataset.flip!; view = "flip"; redraw(); });
   all("[data-bf]").forEach(i => i.onchange = () => change(() => { const b = m.breakers.find(x => x.id === i.dataset.b)!, f = i.dataset.bf!, el = i as HTMLInputElement; (b as any)[f] = f === "label" || f === "kind" ? el.value : f === "tandem" ? el.checked : Number(el.value); if (f === "poles") b.poles = Number(el.value) === 2 ? 2 : 1; }));
 
   // ---- flip ----
   q<HTMLSelectElement>("#c-flip-pick")?.addEventListener("change", e => { flipping = (e.target as HTMLSelectElement).value || null; adding = null; redraw(); });
   q<HTMLSelectElement>("#c-zoom")?.addEventListener("change", e => { zoom = (e.target as HTMLSelectElement).value; redraw(); });
-  const toggle = (id: string) => change(() => { const d = m.devices.find(x => x.id === id)!; d.breaker = d.breaker === flipping ? null : flipping; });
-  all("[data-dev]").forEach(el => el.addEventListener("click", e => { e.stopPropagation(); if (flipping) toggle(el.dataset.dev!); }));
+  all("[data-observation-key]").forEach(el => {
+    el.onclick = () => {
+      const status = el.dataset.reading === "dead" ? "dead" : el.dataset.reading === "live" ? "live" : null;
+      const breaker = flipping; if (!breaker) return;
+      change(() => recordObservation(m, el.dataset.observationDevice!, breaker, status));
+    };
+    if (el.dataset.observationKey === lastObservation) el.focus({ preventScroll: true });
+  });
+  all("[data-dev]").forEach(el => el.addEventListener("click", e => {
+    e.stopPropagation();
+    all("[data-device-row]").find(row => row.dataset.deviceRow === el.dataset.dev)?.scrollIntoView({ block: "nearest" });
+  }));
   const svg = P.querySelector<SVGSVGElement>("#c-plan svg");
   if (svg && flipping) svg.addEventListener("click", e => {
     if ((e.target as Element).closest("[data-dev]")) return;
@@ -87,7 +101,7 @@ export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
   });
   q("#c-add-d")?.addEventListener("click", () => change(() => {
     const v = (id: string) => (q<HTMLInputElement>(`#${id}`)!).value;
-    const d: Device = { id: newId("d"), kind: v("nd-kind") as Kind, room: v("nd-room"), at: adding!.at, heightIn: Number(v("nd-h")) || undefined, breaker: flipping, from: "field", ...(v("nd-label").trim() ? { label: v("nd-label").trim() } : {}), ...(q<HTMLInputElement>("#nd-gfci")?.checked ? { gfci: true } : {}) };
+    const d: Device = { id: newId("d"), kind: v("nd-kind") as Kind, room: v("nd-room"), at: adding!.at, heightIn: Number(v("nd-h")) || undefined, breaker: null, from: "field", ...(v("nd-label").trim() ? { label: v("nd-label").trim() } : {}), ...(q<HTMLInputElement>("#nd-gfci")?.checked ? { gfci: true } : {}) };
     m.devices.push(d); adding = null;
   }));
   q("#c-add-x")?.addEventListener("click", () => { adding = null; redraw(); });
@@ -103,7 +117,7 @@ export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
     else (d as any)[f] = el.value;
   }));
   all("[data-unmap]").forEach(x => x.onclick = () => change(() => { m.devices.find(d => d.id === x.dataset.unmap)!.breaker = null; }));
-  all("[data-del-d]").forEach(x => x.onclick = () => change(() => { m.devices = m.devices.filter(d => d.id !== x.dataset.delD); }));
+  all("[data-del-d]").forEach(x => x.onclick = () => change(() => { m.devices = m.devices.filter(d => d.id !== x.dataset.delD); m.observations = m.observations?.filter(o => o.deviceId !== x.dataset.delD); }));
 
   // ---- what if ----
   const readWi = () => { wi = { kind: (q<HTMLSelectElement>("#w-kind")!.value as Kind), room: q<HTMLSelectElement>("#w-room")!.value, ...(q<HTMLInputElement>("#w-watts")!.value ? { watts: Number(q<HTMLInputElement>("#w-watts")!.value) } : {}), ...(q<HTMLSelectElement>("#w-rep")!.value ? { replaces: q<HTMLSelectElement>("#w-rep")!.value } : {}) }; };
@@ -125,7 +139,7 @@ export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
     try { setCircuitsMap(parseMap(await f.text())); host.say("ok", "Map opened", `<div>${esc(f.name)}</div>`); redraw(); }
     catch (e) { host.say("no", "Couldn't open that", `<div>${esc((e as Error).message)}</div>`); }
   };
-  q("#c-tell")!.onclick = () => { keep(); const lm = houseLoad(map!); host.tellMike(`Circuit map: ${map!.breakers.length} breakers, ${map!.devices.filter(d => d.breaker).length} of ${map!.devices.length} things mapped. House load about ${lm.amps} A of ${lm.serviceA} A (design estimate).`); };
+  q("#c-tell")!.onclick = () => { keep(); const lm = houseLoad(map!); host.tellMike(`Circuit map: ${map!.breakers.length} breakers, ${map!.devices.filter(d => circuitGrouping(map!, d).basis === "observed").length} of ${map!.devices.length} things mapped. House load about ${lm.amps} A of ${lm.serviceA} A (design estimate).`); };
   q("#c-reset")!.onclick = () => { if (confirm("Start the circuit map over? Save it to a file first if you want to keep it.")) { map = seedMap(h.rooms(), livingArea(h)); keep(); flipping = null; redraw(); } };
 }
 
@@ -144,7 +158,7 @@ function panelView(m: CircuitMap): string {
       <div class="field"><label>Door label</label><input data-b="${b.id}" data-bf="label" value="${esc(b.label)}"></div>
       <div class="sizes"><div><input type="number" inputmode="numeric" data-b="${b.id}" data-bf="slot" value="${b.slot}"><small>number</small></div><div><select data-b="${b.id}" data-bf="amps">${[15, 20, 25, 30, 40, 50, 60].map(a => `<option${a === b.amps ? " selected" : ""}>${a}</option>`).join("")}</select><small>amps</small></div><div><select data-b="${b.id}" data-bf="poles"><option value="1"${b.poles === 1 ? " selected" : ""}>120 V</option><option value="2"${b.poles === 2 ? " selected" : ""}>240 V</option></select><small>poles</small></div></div>
       <div class="btns"><select data-b="${b.id}" data-bf="kind" class="chip">${(["standard", "gfci", "afci", "dual"] as BreakerKind[]).map(k => `<option value="${k}"${k === b.kind ? " selected" : ""}>${k === "standard" ? "plain breaker" : k === "dual" ? "AFCI + GFCI" : k.toUpperCase()}</option>`).join("")}</select>
-      <button class="btn primary" data-flip="${b.id}">Flip it</button><button class="chip" data-del-b="${b.id}">Remove</button></div></div>`; }).join("")}</div>` : `<p class="small muted">None yet. Open the panel door and add them top to bottom: left column odd (1, 3, 5…), right column even.</p>`}
+      <button class="btn primary" data-flip="${b.id}">Map breaker</button><button class="chip" data-del-b="${b.id}">Remove</button></div></div>`; }).join("")}</div>` : `<p class="small muted">None yet. Open the panel door and add them top to bottom: left column odd (1, 3, 5…), right column even.</p>`}
     <h3>Add a breaker</h3>
     <div class="sizes"><div><input id="nb-slot" type="number" inputmode="numeric" value="${next}"><small>number</small></div><div><select id="nb-amps">${[15, 20, 25, 30, 40, 50, 60].map(a => `<option>${a}</option>`).join("")}</select><small>amps</small></div><div><select id="nb-poles"><option value="1">120 V</option><option value="2">240 V</option></select><small>1 or 2 pole</small></div></div>
     <div class="field"><label>Door label</label><input id="nb-label" placeholder="as written, e.g. KIT PLUGS"></div>
@@ -157,9 +171,10 @@ function devicesSvg(m: CircuitMap, h: House): string {
   return planSvg(h, {
     labels: !zoom, ...(zoom ? { room: zoom } : {}),
     overlay: (X, Y) => m.devices.filter(d => d.at).map(d => {
-      const mine = flipping && d.breaker === flipping, other = d.breaker && !mine, r = zoom ? 0.2 : 0.26;
+      const group = circuitGrouping(m, d);
+      const mine = flipping && group.breaker === flipping, other = group.breaker && !mine, r = zoom ? 0.2 : 0.26;
       const fill = mine ? "var(--accent)" : other ? "#9b8d78" : "#fffdf8", stroke = mine ? "#fff" : other ? "#fffdf8" : "var(--ink)";
-      return `<g data-dev="${d.id}" style="cursor:pointer"><circle cx="${X(d.at!.x)}" cy="${Y(d.at!.y)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${r / 4}" opacity="${d.off ? 0.4 : 1}"/><circle cx="${X(d.at!.x)}" cy="${Y(d.at!.y)}" r="${r * 2.2}" fill="transparent"/><title>${esc(nameOf(d))}${d.breaker ? ` · breaker ${m.breakers.find(b => b.id === d.breaker)?.slot ?? "?"}` : " · not mapped"}</title></g>`;
+      return `<g data-dev="${d.id}" style="cursor:pointer"><circle cx="${X(d.at!.x)}" cy="${Y(d.at!.y)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${r / 4}" opacity="${d.off ? 0.4 : 1}"/><circle cx="${X(d.at!.x)}" cy="${Y(d.at!.y)}" r="${r * 2.2}" fill="transparent"/><title>${esc(nameOf(d))}${group.breaker ? ` · breaker ${m.breakers.find(b => b.id === group.breaker)?.slot ?? "?"}` : " · not mapped"}</title></g>`;
     }).join("") + (adding ? `<circle cx="${X(adding.at.x)}" cy="${Y(adding.at.y)}" r="0.22" fill="none" stroke="var(--accent)" stroke-width="0.08" stroke-dasharray="0.1 0.06"/>` : ""),
   });
 }
@@ -168,13 +183,12 @@ function flipView(m: CircuitMap, h: House): string {
   if (!m.breakers.length) return `<p class="small">Add the panel's breakers first (Panel).</p>`;
   const b = m.breakers.find(x => x.id === flipping);
   const rooms = h.rooms().filter(r => r.area > 1).map(r => r.name);
-  const pick = `<div class="field"><label>Breaker off</label><select id="c-flip-pick"><option value="">pick one…</option>${m.breakers.map(x => `<option value="${x.id}"${x.id === flipping ? " selected" : ""}>${esc(bName(x))}</option>`).join("")}</select></div>`;
-  if (!b) return `${pick}<p class="small">How: switch one breaker off, then walk the house with a plug-in tester (or a lamp) and tap everything that's dead. Two people: one at the panel, one walking, with phones or radios.</p>`;
+  const pick = `<div class="field"><label for="c-flip-pick">Breaker being mapped</label><select id="c-flip-pick"><option value="">pick one…</option>${m.breakers.map(x => `<option value="${x.id}"${x.id === flipping ? " selected" : ""}>${esc(bName(x))}</option>`).join("")}</select></div>`;
+  if (!b) return `${pick}<p class="small">Pick the breaker for the electrician's observations. Blank means not checked.</p>`;
   const r = circuitReport(m, b.id)!;
-  const loose = m.devices.filter(d => !d.at);
+  const visible = m.devices.filter(d => !zoom || d.room === zoom);
   return `${pick}
-    <div class="card" style="border-color:var(--accent)"><b>Breaker ${esc(bName(b))} is off.</b> Tap everything on the plan that went dead; tap again to take it back. Tap an empty spot to add something the plan doesn't have.
-      <div class="small muted" style="margin-top:4px"><span style="color:var(--accent)">●</span> dead on this breaker · <span style="color:#9b8d78">●</span> on another · ○ not mapped yet</div></div>
+    <p><b>Recording observations for ${esc(bName(b))}.</b> Record only a confirmed change or a device observed still powered. Do not use this map to verify safe isolation. ${esc(DESIGN_CHECK)}</p>
     <div class="field"><label>Look at</label><select id="c-zoom"><option value="">the whole house</option>${rooms.map(n => `<option${n === zoom ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
     <div id="c-plan">${devicesSvg(m, h)}</div>
     ${adding ? `<div class="card" id="c-adding"><div class="t">Add something here</div>
@@ -183,10 +197,42 @@ function flipView(m: CircuitMap, h: House): string {
       <div class="field"><label>Height, in</label><input id="nd-h" type="number" inputmode="numeric" placeholder="16 for a plug, 44 at a counter"></div>
       <div class="field"><label>Label</label><input id="nd-label" placeholder="optional"></div>
       <label class="small"><input type="checkbox" id="nd-gfci"> has GFCI (test/reset buttons)</label>
-      <div class="btns"><button class="btn primary" id="c-add-d">Add, dead on this breaker</button><button class="btn" id="c-add-x">Cancel</button></div></div>` : ""}
-    ${loose.length ? `<h3>Not on the plan</h3><div class="list">${loose.map(d => `<button class="row${d.breaker === flipping ? " on" : ""}" data-dev="${d.id}"><span class="name">${esc(nameOf(d))}</span><span class="meta">${d.breaker === flipping ? "dead" : d.breaker ? "other breaker" : "tap if dead"}</span></button>`).join("")}</div>` : ""}
+      <div class="btns"><button class="btn primary" id="c-add-d">Add device</button><button class="btn" id="c-add-x">Cancel</button></div></div>` : ""}
+    <h3>Device observations</h3>
+    <div class="c-observations" data-mutiny-scheme="system">
+      <style>${themeStyleSheet({ selector: ".c-observations" })}
+        .c-observations [data-slot=button] {
+          padding: 0 0.55rem; font-family: var(--mutiny-font-body);
+          color: var(--mutiny-text); background: var(--mutiny-panel);
+          border: 1px solid var(--mutiny-border); border-radius: var(--mutiny-radius);
+        }
+        .c-observations [aria-pressed=true] {
+          color: var(--mutiny-accent-foreground); background: var(--mutiny-accent);
+        }
+        .c-observations [data-slot=button]:focus-visible { outline: 2px solid var(--mutiny-focus-ring); }
+      </style>
+      <ul aria-label="Device observations">${visible.map(d => observationRow(m, b.id, d)).join("")}</ul>
+    </div>
     <p class="small">${r.count} on this breaker: ${r.rooms.map(esc).join(", ") || "nothing yet"} · ${kw(r.watts)} ${r.count ? pctTag(r.pct) : ""}</p>
-    <div class="btns"><button class="btn primary" id="c-flip-done">Done: breaker back on</button></div>`;
+    <div class="btns"><button class="btn primary" id="c-flip-done">Done recording</button></div>`;
+}
+
+function observationRow(m: CircuitMap, breakerId: string, d: Device): string {
+  const group = circuitGrouping(m, d);
+  const readings = (m.observations ?? []).filter(o => o.deviceId === d.id && o.breakerId === breakerId);
+  const observation = readings.at(-1);
+  const slot = (id: string | null) => id ? String(m.breakers.find(b => b.id === id)?.slot ?? "unknown") : "none";
+  const controls = (["dead", "live", "unset"] as const).map(reading => renderToStaticMarkup(createElement(Button, {
+    type: "button", variant: "outline",
+    style: { minHeight: 44, minWidth: 60 },
+    "aria-label": `${nameOf(d)}: ${reading === "dead" ? "lost power" : reading === "live" ? "still powered" : "not checked"}`,
+    "aria-pressed": (observation?.reading ?? "unset") === reading,
+    ...{ "data-reading": reading, "data-observation-device": d.id, "data-observation-key": `${d.id}:${reading}` },
+  }, reading === "dead" ? "Lost power" : reading === "live" ? "Still powered" : "Not checked"))).join("");
+  return `<li data-device-row="${esc(d.id)}"><b>${esc(nameOf(d))}</b> · ${esc(d.room)}
+    <div>Assumed: ${slot(group.guessed)} · Observed: ${group.basis === "conflict" ? "conflict, recheck" : group.basis === "observed" ? slot(group.breaker) : "not assigned"}</div>
+    <div class="btns">${controls}</div>
+    ${observation ? `<div class="small" aria-live="polite">${observation.reading === "dead" ? "Lost power" : "Still powered"} · ${esc(observation.observedAt)}</div>` : ""}</li>`;
 }
 
 function deviceRow(d: Device): string {
@@ -194,21 +240,21 @@ function deviceRow(d: Device): string {
   return `<li><b>${esc(nameOf(d))}</b> <span class="muted">· ${esc(d.room)}${d.off ? " · off" : ""}</span>${d.note ? `<div class="small muted">${esc(d.note)}</div>` : ""}
     <div class="sizes" style="grid-template-columns:1fr 1fr;margin-top:4px"><div><input type="number" inputmode="numeric" data-d="${d.id}" data-df="watts" value="${d.watts ?? ""}" placeholder="${KINDS[d.kind].watts} typ."><small>watts (nameplate)</small></div>${heat ? `<div><input type="number" inputmode="numeric" data-d="${d.id}" data-df="mca" value="${d.mca ?? ""}" placeholder="read it"><small>nameplate MCA, A</small></div>` : `<div><select data-d="${d.id}" data-df="kind">${kindOptions(d.kind)}</select><small>what it is</small></div>`}</div>
     <div class="btns" style="margin:4px 0">${outlet ? `<label class="small"><input type="checkbox" data-d="${d.id}" data-df="gfci"${d.gfci ? " checked" : ""}> GFCI</label>` : ""}${counter ? `<label class="small"><input type="checkbox" data-d="${d.id}" data-df="tslot"${d.tslot ? " checked" : ""}> 20 A T-slot</label>` : ""}<label class="small"><input type="checkbox" data-d="${d.id}" data-df="off"${d.off ? " checked" : ""}> not in use</label>
-    ${d.breaker ? `<button class="chip" data-unmap="${d.id}">Unmap</button>` : ""}${d.from === "field" ? `<button class="chip" data-del-d="${d.id}">Delete</button>` : ""}</div></li>`;
+    ${d.breaker ? `<button class="chip" data-unmap="${d.id}">Clear assumption</button>` : ""}${d.from === "field" ? `<button class="chip" data-del-d="${d.id}">Delete</button>` : ""}</div></li>`;
 }
 
 function resultsView(m: CircuitMap): string {
-  const unmapped = m.devices.filter(d => !d.breaker);
+  const unmapped = m.devices.filter(d => !circuitGrouping(m, d).breaker);
   const cards = m.breakers.map(b => {
     const r = circuitReport(m, b.id)!, open = openCircuit === b.id;
     return `<div class="card"><div class="runhead"><span class="t">${esc(bName(b))}</span>${r.count ? pctTag(r.pct) : ""}</div>
       ${r.count ? `${meter(r.pct)}<div class="small">${r.count} thing${r.count === 1 ? "" : "s"} · ${esc(r.rooms.join(", "))} · ${kw(r.watts)} · ${r.amps} A of ${b.amps} A · ${r.marginW} W left under 80 %</div>` : ""}
       ${r.flags.length ? `<ul class="issues">${r.flags.map(f => `<li class="${f.level === "over" ? "error" : ""}"><b>${f.level === "over" ? "Over" : f.level === "check" ? "Check" : "Note"}</b> · ${esc(f.words)}</li>`).join("")}</ul>` : ""}
-      ${r.count ? `<div class="btns"><button class="chip" data-open="${b.id}">${open ? "Hide" : "What's on it"}</button><button class="chip" data-flip="${b.id}">Flip again</button></div>` : `<div class="btns"><button class="chip" data-flip="${b.id}">Flip it</button></div>`}
+      ${r.count ? `<div class="btns"><button class="chip" data-open="${b.id}">${open ? "Hide" : "What's on it"}</button><button class="chip" data-flip="${b.id}">Map again</button></div>` : `<div class="btns"><button class="chip" data-flip="${b.id}">Map breaker</button></div>`}
       ${open ? `<ul class="issues">${r.devices.map(deviceRow).join("")}</ul>` : ""}</div>`;
   }).join("");
   return `${cards || `<p class="small muted">No breakers yet.</p>`}
-    <p class="small muted">Load per thing: the nameplate if you type it, else a typical figure. % is of the breaker if everything ran at once; 80 % is the planning line. ${esc(DESIGN_CHECK)}</p>
+    <p class="small muted">Loads use observed assignments where unambiguous. Assumed assignments are provisional; conflicts are excluded from circuit totals. Load per thing: the nameplate if you type it, else a typical figure. % is of the breaker if everything ran at once; 80 % is the planning line. ${esc(DESIGN_CHECK)}</p>
     <h3>Not mapped yet (${unmapped.length})</h3><ul class="issues">${unmapped.map(deviceRow).join("")}</ul>`;
 }
 
@@ -221,7 +267,8 @@ function whatIfView(m: CircuitMap, h: House): string {
   const inRoom = m.devices.filter(d => d.room === w.room && !d.off);
   const res = wi?.result;
   return `<p class="small">${esc(laundry.words)} New laundry electrical went in with the Oct 2026 heat-pump job: map those breakers first.</p>
-    <h3>The laundry</h3><div class="btns">${QUICK.map(([k, l]) => `<button class="chip" data-quick="${k}|${esc(laundry.room ?? "Laundry")}|${k.startsWith("dryer") ? "dryer" : ""}">${esc(l)}</button>`).join("")}</div>
+    <h3>The laundry</h3>
+    <p class="small">Breaker observations do not establish suitable wiring, available panel positions, or service capacity. Treat the figures below as planning estimates and bring the nameplate and panel details to your electrician.</p><div class="btns">${QUICK.map(([k, l]) => `<button class="chip" data-quick="${k}|${esc(laundry.room ?? "Laundry")}|${k.startsWith("dryer") ? "dryer" : ""}">${esc(l)}</button>`).join("")}</div>
     <h3>Anything, anywhere</h3>
     <div class="field"><label>Add</label><select id="w-kind">${kindOptions(w.kind, WI_KINDS)}</select></div>
     <div class="field"><label>In</label><select id="w-room">${rooms.map(n => `<option${n === w.room ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
@@ -230,19 +277,31 @@ function whatIfView(m: CircuitMap, h: House): string {
     <div class="btns"><button class="btn primary" id="w-go">What would it take?</button></div>
     ${res ? `<div class="card"><div class="t">${esc(KINDS[res.kind].label)} in ${esc(wi!.room)}${wi!.replaces ? `<div class="small muted">replacing: ${esc(nameOf(m.devices.find(d => d.id === wi!.replaces)!))}</div>` : ""}</div>
       <div class="small muted">${kw(res.watts)} at ${KINDS[res.kind].volts} V</div>
-      <ul class="issues">${res.words.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
-      ${res.candidates.length > 1 ? `<h4>Other circuits</h4><ul class="issues">${res.candidates.slice(1, 4).map(c => `<li>Breaker ${c.breaker.slot} (${esc(c.breaker.label || "no label")}): ${Math.round(c.pctAfter * 100)} % after${c.ok ? "" : ", too full"}</li>`).join("")}</ul>` : ""}
+      <ul class="issues">${planningWords(m, res).map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+      ${!m.observations?.length && res.candidates.length > 1 ? `<h4>Other circuits</h4><ul class="issues">${res.candidates.slice(1, 4).map(c => `<li>Breaker ${c.breaker.slot} (${esc(c.breaker.label || "no label")}): ${Math.round(c.pctAfter * 100)} % after${c.ok ? "" : ", too full"}</li>`).join("")}</ul>` : ""}
       <h4>Service</h4>${meter(res.service.afterA / m.panel.serviceA)}<div class="small">${res.service.afterA} A of ${m.panel.serviceA} A after</div>
       <p class="stamp" style="color:var(--warn)">${esc(DESIGN_CHECK)}</p></div>` : ""}`;
+}
+
+function planningWords(m: CircuitMap, result: WhatIf): string[] {
+  if (!m.observations?.length) return result.words;
+  const { circuit, reuse, spaces } = result;
+  return [
+    ...(circuit ? [`Typical equipment input: ${circuit.poles === 2 ? "240 V" : "120 V"}${circuit.amps ? `, ${circuit.amps} A assumption` : ""}; verify the nameplate and installation requirements.`] : []),
+    ...(reuse ? [`Breaker ${reuse.breaker.slot} is the current estimate's association. Reuse is not verified.`] : []),
+    `Panel entries suggest ${spaces.free} unlisted spaces. Actual availability and branch-circuit suitability are not assessed.`,
+    `Dwelling design estimate: ${result.service.beforeA} A before, ${result.service.afterA} A after. Available capacity is not assessed.`,
+  ];
 }
 
 function loadView(m: CircuitMap): string {
   const l = houseLoad(m), hp = m.devices.find(d => d.kind === "heat-pump");
   return `<div class="card"><div class="readout">About ${l.amps} A of ${l.serviceA} A</div>${meter(l.amps / l.serviceA)}
-    <div class="small">${(l.watts / 1000).toFixed(1)} kW calculated load · ${l.headroomA >= 0 ? `${l.headroomA} A to spare` : `${-l.headroomA} A over`} · CEC Rule 8-200(1)(a), single dwelling</div>
+    <div class="small">${(l.watts / 1000).toFixed(1)} kW calculated load · ${m.observations?.length ? "capacity not assessed" : l.headroomA >= 0 ? `${l.headroomA} A to spare` : `${-l.headroomA} A over`} · CEC Rule 8-200(1)(a), single dwelling</div>
     <ul class="issues">${l.lines.map(x => `<li><b style="color:var(--ink)">${esc(x.label)}: ${kw(x.watts)}</b><div class="small muted">${esc(x.how)}</div></li>`).join("")}</ul>
     ${l.note.map(n => `<p class="small" style="color:var(--warn)">${esc(n)}</p>`).join("")}
     <p class="stamp" style="color:var(--warn)">Design estimate. ${esc(DESIGN_CHECK)}</p></div>
+    <p class="small">Breaker observations regroup the circuit estimates. They do not remove known devices from the dwelling estimate or establish spare service capacity.</p>
     <h3>What it assumes</h3>
     <div class="field"><label>Living area, m²</label><input type="number" inputmode="decimal" data-hf="livingM2" value="${m.house.livingM2}"></div>
     <div class="field"><label>Heat, W/m²</label><input type="number" inputmode="numeric" data-hf="heatWPerM2" value="${m.house.heatWPerM2}"></div>
