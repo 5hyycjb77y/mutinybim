@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server.browser";
 import { Button, themeStyleSheet } from "@permitzip/bim-ui";
 import type { House, Point } from "./house";
 import { planSvg } from "./plan";
+import { LaundryCard } from "./laundry-card";
+import { LAUNDRY_DEFAULTS, type LaundryInputs } from "./laundry-planner";
 import { saveBlob } from "./store";
 import {
   DESIGN_CHECK, KINDS, STORAGE_KEY, circuitGrouping, circuitReport, recordObservation, findLaundry, houseLoad, kw, newId, parseMap, seedMap, spacesFree, spacesUsed, stampMap, whatIf,
@@ -12,7 +14,8 @@ import {
 } from "./circuits";
 
 const esc = (s: string) => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
-type View = "panel" | "flip" | "results" | "whatif" | "load";
+type View = "panel" | "flip" | "results" | "whatif" | "load" | "laundry";
+let laundry: LaundryInputs = { ...LAUNDRY_DEFAULTS };
 export interface CircuitsHost { house: House; say: (kind: "ok" | "no" | "warn", head: string, body?: string) => void; tellMike: (prefill: string) => void }
 
 let map: CircuitMap | null = null;
@@ -42,13 +45,23 @@ const overlaps = (m: CircuitMap) => { const seen = new Map<number, Breaker>(), c
 
 export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
   const m = circuitsMap(host.house), h = host.house;
-  const tabs: [View, string][] = [["panel", "Panel"], ["flip", "Map breakers"], ["results", "Circuits"], ["whatif", "What if"], ["load", "House load"]];
+  const tabs: [View, string][] = [["panel", "Panel"], ["flip", "Map breakers"], ["results", "Circuits"], ["whatif", "What if"], ["laundry", "Laundry"], ["load", "House load"]];
+  const lastLaundryField = P.ownerDocument.activeElement?.getAttribute("data-laundry");
   const lastObservation = P.ownerDocument.activeElement?.getAttribute("data-observation-key");
   let body = "";
   if (view === "panel") body = panelView(m);
   else if (view === "flip") body = flipView(m, h);
   else if (view === "results") body = resultsView(m);
   else if (view === "whatif") body = whatIfView(m, h);
+  else if (view === "laundry") body = `<div class="laundry-planner" data-mutiny-scheme="system">
+    <style>${themeStyleSheet({ selector: ".laundry-planner" })}
+      .laundry-planner { color: var(--mutiny-text); font-family: var(--mutiny-font-body); }
+      .laundry-planner [data-slot=card] { padding: 0.75rem; border: 1px solid var(--mutiny-border); border-radius: var(--mutiny-radius); background: var(--mutiny-panel); }
+      .laundry-planner h3, .laundry-planner [data-slot=card-title] { color: var(--mutiny-text); font-family: var(--mutiny-font-heading); }
+      .laundry-planner [data-slot=field] { display: grid; gap: 0.2rem; }
+      .laundry-planner [data-slot=input], .laundry-planner [data-slot=native-select] { font: inherit; color: var(--mutiny-text); background: var(--mutiny-field); border: 1px solid var(--mutiny-border); border-radius: var(--mutiny-radius); }
+      .laundry-planner :focus-visible { outline: 2px solid var(--mutiny-focus-ring); }
+    </style>${renderToStaticMarkup(createElement(LaundryCard, { map: m, room: findLaundry(h.rooms()).room, input: laundry }))}</div>`;
   else body = loadView(m);
   const mapped = m.devices.filter(d => circuitGrouping(m, d).basis === "observed").length;
   P.innerHTML = `<h2>Circuits</h2><p class="lede">${m.breakers.length} breakers · ${mapped} of ${m.devices.length} things mapped. <b>${esc(DESIGN_CHECK)}</b></p>
@@ -62,6 +75,16 @@ export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
   const all = <T extends HTMLElement = HTMLElement>(sel: string) => [...P.querySelectorAll<T>(sel)];
   const change = (fn: () => void) => { fn(); if (wi) delete wi.result; keep(); redraw(); };
   all("#c-tabs [data-v]").forEach(b => b.onclick = () => { view = b.dataset.v as View; adding = null; redraw(); });
+
+  all<HTMLInputElement | HTMLSelectElement>("[data-laundry]").forEach(field => {
+    if (lastLaundryField === field.dataset.laundry) field.focus({ preventScroll: true });
+    field.onchange = () => {
+      const key = field.dataset.laundry as keyof LaundryInputs;
+      const number = key === "straightFt" || key === "elbows90" || key === "penaltyFt" || key === "maximumFt";
+      laundry = { ...laundry, [key]: number ? (field as HTMLInputElement).valueAsNumber : field.value };
+      redraw();
+    };
+  });
 
   // ---- panel ----
   all("[data-pf]").forEach(i => i.onchange = () => change(() => { (m.panel as any)[i.dataset.pf!] = i.dataset.num ? Number((i as HTMLInputElement).value) : (i as HTMLInputElement).value; }));
