@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, MutinyThemeProvider } from "@permitzip/bim-ui";
+import { panelScheme } from "./panel-scheme";
 import { inch } from "./kitchen";
 import { compareSavedKitchens, KITCHEN_COMPARE_PRICE_NOTE, KITCHEN_SLOTS, type KitchenComparison } from "./kitchen-compare";
 import type { Saved } from "./store";
@@ -65,7 +66,7 @@ let open = false;
 export function mountKitchenCompare(host: HTMLElement, panel: HTMLElement, options: Saved["options"]) {
   root = createRoot(host);
   panel.classList.toggle("kitchen-comparing", open && KITCHEN_SLOTS.some(slot => !!options[slot]));
-  root.render(<MutinyThemeProvider className="kitchen-compare">
+  root.render(<MutinyThemeProvider className="kitchen-compare" colorScheme={panelScheme(panel)}>
     <KitchenCompareCard options={options} initialOpen={open} onOpen={value => {
       open = value;
       panel.classList.toggle("kitchen-comparing", value);

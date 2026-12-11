@@ -1,4 +1,4 @@
-import { partGeometryReady, type ModelState } from "@permitzip/bim-kernel";
+import { localBounds, partGeometryReady, resolveGeometry, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashes } from "@permitzip/bim-script";
 import { House } from "./house";
 import { inch, isAppliance, place, sinkBaseMin } from "./kitchen";
@@ -26,6 +26,26 @@ export const KITCHEN_COMPARE_PRICE_NOTE = KITCHEN_PRICE_NOTE;
 const unknown = (why: string): Check => ({ state: "unknown", words: why });
 const noClash = (): Check => ({ state: "ok", words: "No modeled clash found" });
 const isCabinet = (kind: Parameters<typeof isAppliance>[0]) => kind !== "filler" && !isAppliance(kind);
+
+/** Plan cut height: parts that start above it (hood, soffit, ceiling light, uppers) are left out of the thumbnail. */
+const PLAN_CUT_MM = 1200;
+function startsAboveCut(model: ModelState, id: string): boolean {
+  const part = model.elements[id];
+  if (part?.kind !== "part") return false;
+  const type = model.elements[part.typeId];
+  if (type?.kind !== "part_type") return false;
+  try {
+    const shapes = resolveGeometry(type.definition, part.values);
+    return shapes.length > 0 && localBounds(shapes).min[2] > PLAN_CUT_MM;
+  } catch { return false; }
+}
+/** The real house has roof rings, gutters, soffits and fences as parts; drawn whole they bury the kitchen crop.
+ * The thumbnail keeps rooms and walls, and only the kitchen's own parts below the plan cut, plus the wye. */
+function thumbnailModel(model: ModelState, keep: ReadonlySet<string>): ModelState {
+  const elements = Object.fromEntries(Object.entries(model.elements).filter(([id, e]) =>
+    e.kind !== "part" || ((keep.has(id) || /^K-/.test(e.mark ?? "") || e.mark === "P-WYE") && !startsAboveCut(model, id))));
+  return { ...model, elements } as ModelState;
+}
 
 function readSummary(model: ModelState): KitchenSummary {
   const house = new House(model);
@@ -60,7 +80,7 @@ function readSummary(model: ModelState): KitchenSummary {
   const focus = crop.length ? crop : room?.outline;
   nameKitchen(house);
   return {
-    thumbnail: focus?.length ? planSvg(house, { focus }) : undefined,
+    thumbnail: focus?.length ? planSvg(thumbnailModel(model, new Set(Object.values(kitchen.partIds).flat())), { focus }) : undefined,
     cabinetCount,
     runs: runs.map(r => ({ id: r.id, name: r.name, length: r.length })),
     sinkBase: sink ? kitchen.line === "flat" ? `${Math.round(sink.item.w * 2.54)} cm` : inch(sink.item.w) : undefined,
