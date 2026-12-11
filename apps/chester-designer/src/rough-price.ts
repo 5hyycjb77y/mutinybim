@@ -7,6 +7,7 @@ import type { House } from "./house";
 import type { Action } from "./ask";
 import { roomWallFaces, roomSlab } from "./finishes";
 import { PRESETS } from "./presets";
+import { priceKitchen } from "./kitchen-model";
 
 export interface Rough { low: number; high: number; lines: string[] }
 
@@ -30,6 +31,12 @@ const REFINISH: [number, number] = [300, 1500];
 const SQFT = 10.7639;
 const money = (n: number) => `$${(Math.round(n / 50) * 50).toLocaleString("en-US")}`;
 export const roughWords = (r: Rough) => r.high === 0 ? "No cost but an afternoon" : `${money(r.low)}–${money(r.high)}`;
+
+/** The saved kitchen's material/appliance estimate, not the installed room-change prices below. */
+export function roughKitchenWords(house: House): string | undefined {
+  const price = priceKitchen(house.raw);
+  return price ? `About ${money(price.total)} USD` : undefined;
+}
 
 /** Pieces by part type, counted by Mutiny's takeoff. */
 const counts = (h: House) => {

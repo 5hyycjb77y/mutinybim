@@ -69,6 +69,25 @@
   #panel .tape-tab [data-slot="input"], #panel .tape-tab [data-slot="native-select"] { width:100%; min-height:2.5rem; min-width:0; padding:0.25rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
   #panel .tape-tab :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
   #panel .tape-tab [data-slot="badge"] { display:inline-block; padding:0 0.4rem; color:var(--mutiny-accent-foreground); background:var(--mutiny-accent); border-radius:var(--mutiny-radius); }
+  @media (min-width: 761px) { #panel.kitchen-comparing { width:min(860px, calc(100vw - 36px)); } }
+  #panel .kitchen-compare { margin:0.75rem 0; color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
+  #panel .kitchen-compare [data-slot="card"] { display:grid; align-content:start; gap:0.6rem; min-width:0; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .kitchen-compare h2, #panel .kitchen-compare h3 { margin:0; color:var(--mutiny-text); font-family:var(--mutiny-font-heading); }
+  #panel .kitchen-compare [data-slot="card-description"], #panel .kitchen-compare small { color:var(--mutiny-muted); }
+  #panel .kitchen-compare [data-slot="button"], #panel .kitchen-compare [data-slot="badge"] { color:var(--mutiny-text); background:var(--mutiny-subtle); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .kitchen-compare [data-slot="button"] { min-height:2.5rem; padding:0.3rem 0.6rem; cursor:pointer; }
+  #panel .kitchen-compare [data-slot="badge"] { display:inline-block; padding:0 0.3rem; }
+  #panel .kitchen-compare [data-compare-status="clash"] [data-slot="badge"] { color:var(--mutiny-danger-foreground); background:var(--mutiny-danger); }
+  #panel .kitchen-compare :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  .kitchen-compare-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap:0.5rem; margin-top:0.5rem; overflow-wrap:anywhere; }
+  .kitchen-compare dt { font-weight:600; margin:0.5rem 0 0; }
+  .kitchen-compare dd { margin:0; }
+  .kitchen-compare ul { margin:0; padding-inline-start:1rem; }
+  .kitchen-compare .plan { background:var(--mutiny-subtle); border-radius:var(--mutiny-radius); }
+  .kitchen-compare .plan .room { fill:var(--mutiny-panel); }
+  .kitchen-compare .plan .wall { stroke:var(--mutiny-muted); }
+  .kitchen-compare .plan .piece { fill:var(--mutiny-accent); stroke:var(--mutiny-panel); }
+  .kitchen-compare .plan .piece.beam { fill:var(--mutiny-muted); }
 
   .list { display:flex; flex-direction:column; gap:2px; }
   .row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; cursor:pointer; border:0; background:none; text-align:left; width:100%; }

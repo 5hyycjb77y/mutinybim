@@ -34,6 +34,7 @@ import { tapeMeasurements } from "./tape-measurements";
 import { renderTape, unmountTape } from "./tape-tab";
 import { mountXray } from "./xray";
 import { chesterViewModel, OVERHEAD } from "./xray-model";
+import { mountKitchenCompare, unmountKitchenCompare } from "./kitchen-compare-card";
 
 declare const __ASK_URL__: string;
 const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
@@ -244,6 +245,7 @@ const rooms = () => house.rooms().filter(r => r.area > 1).sort((a, b) => b.area 
 
 function renderPanel() {
   const P = $("panel"); const problems = house.check();
+  unmountKitchenCompare(P);
   P.classList.toggle("wide", tab === "ask" && askState.tried.length > 0);
   P.classList.toggle("tall", tab === "circuits" || tab === "bookcases" || tab === "tape" || tab === "light");
   if (tab !== "bookcases") unmountBookcases();
@@ -445,6 +447,7 @@ function renderKitchen(P: HTMLElement) {
     : k.twin ? "The kitchen as it stands, measured from the photos: the sink under the window, the range and fridge on the east wall, the peninsula with the new dishwasher in its bay, and the plumbing under it all."
     : "The kitchen as it is today: a U, the sink under the window, the range and fridge on the east wall, a peninsula to the family room. The sizes are standard guesses from the photo.";
   P.innerHTML = `<h2>Kitchen</h2><p class="lede">${lede}</p>
+    <div id="k-compare"></div>
     ${k.built ? "" : `<div class="btns"><button class="btn primary" id="k-build">Make it real cabinets</button></div><p class="small muted">Puts each cabinet and appliance in as a real piece, on 3 in steps. The house checks every one.${k.twin ? " The sink, the dishwasher and every pipe stay where they are: cabinets get holes where the pipes pass through, and new wall cabinets take the old ones' place." : ""}</p>`}
     <div class="field"><label>Cabinets</label><select id="k-line">${(Object.keys(LINE_NAME) as Line[]).map(l => `<option value="${l}"${l === k.line ? " selected" : ""}>${esc(LINE_NAME[l])}</option>`).join("")}</select></div>
     ${range ? `<div class="btns">${Object.values(APPLIANCES).filter(a => a.kind === "range").map(a => `<button class="btn${a.model === range.it.model ? " on" : " accent"}" data-range="${a.model}" ${a.model === range.it.model ? "disabled" : ""}>${a.model === range.it.model ? `The ${a.w} in range is in` : `Swap to a ${a.w} in range`}</button>`).join("")}<button class="btn" id="k-look">Look at it</button></div>` : ""}
@@ -454,6 +457,7 @@ function renderKitchen(P: HTMLElement) {
     <h3>How it works</h3><ul class="issues checks">${findings.map(f => `<li class="${f.verdict}"><b>${VERDICT[f.verdict]}</b> · ${esc(f.words)}</li>`).join("")}</ul>
     <p class="small muted">${esc(GUIDE)} ${k.twin || k.runs.some(r => r.anchors?.length) ? "Sizes are read off photos against the house's walls: tape them before ordering." : "Sizes are standard guesses until someone tapes the room."}</p>
     ${price ? `<p class="price"><b>About ${money(price.total)}</b> <span class="tag warn">rough</span><br><span class="small muted">${price.lines.map(l => `${l.what} ${money(l.amount)}`).join(" · ")}. ${esc(KITCHEN_PRICE_NOTE)}</span></p>` : ""}`;
+  mountKitchenCompare($("k-compare"), P, options);
   document.getElementById("k-build")?.addEventListener("click", () => {
     // Onto the 3 in line first: a measured kitchen's odd widths become the nearest cabinets, the rest goes to fillers.
     const out = k.runs.map(r => ({ r, f: toLine(r, "inch") })), bad = out.find(x => !x.f.ok);

@@ -203,9 +203,14 @@ export function readKitchen(state: ModelState): KitchenNow {
     const twin = parts_.map(e => ({ e, t: tagOf<TwinTag>(els, e.typeId, TWIN_TAG) })).filter(x => x.t) as { e: any; t: TwinTag }[];
     const frames = new Map<string, Frame>(); for (const { t } of twin) if (t.run && t.item) frames.set(t.run[0], unpackFrame(t.run));
     if (frames.size) {
-      const runs: Run[] = [...frames.values()].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).map(f => ({ ...f, items: twin.filter(x => x.t.run?.[0] === f.id && x.t.item).map(x => x.t.item!).sort((a, b) => a.from - b.from).map(({ from: _f, ...it }) => it) }));
+      const partIds: Record<string, string[]> = {};
+      const runs: Run[] = [...frames.values()].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).map(f => {
+        const parts = twin.filter(x => x.t.run?.[0] === f.id && x.t.item).sort((a, b) => a.t.item!.from - b.t.item!.from);
+        partIds[f.id] = parts.map(x => x.e.id);
+        return { ...f, items: parts.map(({ t: { item } }) => { const { from: _f, ...it } = item!; return it; }) };
+      });
       const ups: Record<string, Upper[]> = Object.fromEntries(runs.map(r => [r.id, twin.filter(x => x.t.upper?.run === r.id).map(x => { const { run: _r, ...u } = x.t.upper!; return u; }).sort((a, b) => a.from - b.from)]));
-      return { runs, line: "inch", ups, built: false, twin: true, partIds: {} };
+      return { runs, line: "inch", ups, built: false, twin: true, partIds };
     }
     const base = chesterRuns();
     return { runs: base, line: "inch", ups: Object.fromEntries(base.map(r => [r.id, uppers(r, "inch")])), built: false, twin: false, partIds: {} };
