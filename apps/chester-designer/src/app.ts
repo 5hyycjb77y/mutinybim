@@ -367,13 +367,15 @@ let kLast: { head: string; lines: string[] } | null = null;
 const VERDICT: Record<Finding["verdict"], string> = { clash: "Hits", tight: "Tight", ok: "Good" };
 function kitchenRoom() { const k = readKitchen(house.raw), p = k.runs[0].start; return house.roomAt({ x: p.x + 0.5, y: p.y - 0.5 }); }
 function lookAtKitchen() {
-  // From the family room side, up high, looking into the U: viewer.frame() of the kitchen's box puts the camera
-  // outside the north wall, where the wall hides it.
+  // From the family room (west, over the peninsula), at about eye height, looking into the U: viewer.frame() of the kitchen's box puts the camera
+  // outside the north wall, where the wall hides it, and up high the exterior twin's roof and ceiling hide it.
   viewer.setGameWalk(false);
   const k = readKitchen(house.raw), pts = k.runs.flatMap(r => [r.start, { x: r.start.x + r.dir.x * r.length * 0.0254, y: r.start.y + r.dir.y * r.length * 0.0254 }]);
   const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
-  const [ex, ey, ez] = kernelToScene((cx - 3.2) * 1000, (cy - 4.6) * 1000, 4300), [tx, ty, tz] = kernelToScene((cx + 0.3) * 1000, (cy + 0.1) * 1000, 600);
-  void (viewer as any).controls.setLookAt(ex, ey, ez, tx, ty, tz, true);
+  // setCamera3d, not the raw controls: after a change lands, a pinned orbit point can leave a focal offset that
+  // setLookAt keeps, and the view then aims at the sky.
+  const fovDeg = (viewer as any).perspective?.fov ?? 50;
+  void viewer.setCamera3d({ eye: { x: (cx - 3.8) * 1000, y: (cy - 1.6) * 1000, z: 2000 }, target: { x: (cx + 0.3) * 1000, y: (cy + 0.1) * 1000, z: 600 }, fovDeg, orthoHeightMm: 6000 } as any, true);
 }
 function pickKitchenPart(id: string) {
   const k = readKitchen(house.raw);
@@ -431,7 +433,7 @@ function renderKitchen(P: HTMLElement) {
     // Onto the 3 in line first: a measured kitchen's odd widths become the nearest cabinets, the rest goes to fillers.
     const out = k.runs.map(r => ({ r, f: toLine(r, "inch") })), bad = out.find(x => !x.f.ok);
     if (bad) { say("no", "That doesn't fit", `<div>${esc(bad.r.name)}: ${esc(bad.f.why ?? "")}</div>`); return; }
-    if (landKitchen(out.map(x => ({ ...x.r, items: x.f.items })), "inch", "build the kitchen", "The kitchen is real cabinets now.", out.flatMap(x => [...x.f.changed.slice(0, 3), ...(x.f.why ? [`${x.r.name}: ${x.f.why}`] : [])]))) lookAtKitchen();
+    if (landKitchen(out.map(x => ({ ...x.r, items: x.f.items })), "inch", "build the kitchen", "The kitchen is real cabinets now.", out.flatMap(x => [...x.f.changed.slice(0, 3), ...(x.f.why ? [`${x.r.name}: ${x.f.why}`] : [])]))) setTimeout(lookAtKitchen, 400); // after the redraw settles
   });
   document.getElementById("k-look")?.addEventListener("click", lookAtKitchen);
   $("k-line").onchange = () => {

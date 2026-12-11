@@ -24,6 +24,7 @@ say(`build (${c.ids.length} parts, ${(performance.now() - t).toFixed(0)} ms)`, h
 console.log(`  holes sawn (${c.sawn.length}):`, c.sawn.map(x => `${x.mark} ${x.panel} ${x.saw} (${x.pipe})`).join("; "));
 k = readKitchen(h.raw);
 console.log("  read back:", k.built, k.line, k.runs.map(r => `${r.id}: ${r.items.map(i => i.model ?? `${i.kind}${i.w}`).join(" ")}`).join(" | "));
+console.log("  frames:", k.runs.map(r => `${r.id} ${r.start.x.toFixed(3)},${r.start.y.toFixed(3)} ${r.dir.x},${r.dir.y} ${r.length}`).join(" | "));
 console.log("  price:", JSON.stringify(priceKitchen(h.raw)));
 checks("as built");
 

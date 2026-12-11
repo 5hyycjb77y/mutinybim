@@ -1,7 +1,7 @@
 // Build the designer's app into apps/chester-designer/dist/: a static site, no server, no npm.
 //   ~/tools/node-v22.23.5-darwin-arm64/bin/node apps/chester-designer/scripts/build.mjs [--model <model.json>] [--assets <dir>] [--ask <worker url>] [--feedback <worker url>]
-// It bakes the most finished Chester model (the exterior twin, which carries the measured kitchen twin; else the kitchen
-// twin; else lane 1's chester-dressed; else chester-base) with the town,
+// It bakes the most finished Chester model (the floors twin, on the exterior twin, on the measured kitchen twin; else
+// the next one down the chain; else lane 1's chester-dressed; else chester-base) with the town,
 // coordinates and any links or photos stripped, copies the furniture GLBs, bundles the app with the repo's own esbuild,
 // and fails if the privacy check finds anything left. Run from anywhere.
 import fs from "node:fs";
@@ -18,7 +18,7 @@ const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 
 const shared = path.resolve(repo, "..", "CHESTER-REAL");
 
 // ---- 1. the model: the first that exists, most finished first (each twin is built on the one after it) ----
-const candidates = arg("model") ? [arg("model")] : ["exterior/chester-exterior.model.json", "kitchen/chester-kitchen.model.json", "chester-dressed.model.json", "chester-base.model.json"].map(f => path.join(shared, "model", f));
+const candidates = arg("model") ? [arg("model")] : ["floors/chester-floors.model.json", "exterior/chester-exterior.model.json", "kitchen/chester-kitchen.model.json", "chester-dressed.model.json", "chester-base.model.json"].map(f => path.join(shared, "model", f));
 const source = candidates.find(f => fs.existsSync(f));
 if (!source) throw new Error(`No Chester model found (looked for ${candidates.join(", ")}).`);
 const model = JSON.parse(fs.readFileSync(source, "utf8"));
