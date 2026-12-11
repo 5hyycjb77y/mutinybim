@@ -1,7 +1,8 @@
-import { elementsOfKind, fineLengthText, lengthText, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, fineLengthText, hostVoidsOf, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, measurePair, sharedCentre, type PairMeasure } from "../../geometry/convex";
 import { measureSlabPair } from "../../geometry/slab-overlap";
 import type { BodyRecord } from "../../index-state";
+import { levelElevation } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 
@@ -16,8 +17,13 @@ import type { RuleContext, RuleDef } from "../registry";
  *   structure and architecture), or overlapping within the tolerance.
  *
  * Elements that meet by design (a link, or both joined to the same fitting
- * or segment) are never a clash. A riser through a slab, and equipment on
- * a slab or roof, belong to the placement rules, not here.
+ * or segment) are never a clash. Equipment on a slab or roof belongs to the
+ * placement rules, not here.
+ *
+ * - penetration: a straight run passes through a wall inside an opening that
+ *   nothing fills (a wall opening, not a door or window), or a riser passes
+ *   through a floor slab. Listed, not a clash: someone has to sleeve and seal
+ *   it (#847). A crossing outside such an opening stays clash-hard.
  */
 
 const MM_PER_IN = 25.4;
@@ -120,7 +126,7 @@ function otherSideSpeaks(ctx: RuleContext, el: BimElement, p: PairResult): boole
   return p.other.elementId !== null && INITIATORS.has(p.other.kind) && ctx.changed.has(p.other.elementId) && !ctx.changed.has(el.id);
 }
 
-function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning", el: BimElement, p: PairResult, message: string, fixHint: string, fixTool: string): void {
+function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" | "info", el: BimElement, p: PairResult, message: string, fixHint: string, fixTool: string): void {
   const body = ctx.body(el.id);
   if (!body) return;
   const c = sharedCentre(body.box, p.other.box);
@@ -149,13 +155,60 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
     if (p.measure.kind !== "overlap" || !isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p)) continue;
     const same = mySystem !== null && p.other.elementId !== null && systemOf(ctx.model.elements[p.other.elementId]) === mySystem;
     if (same !== wantSelf) continue;
+    if (!wantSelf && isPenetration(ctx, el, p)) continue;
     const depth = p.measure.depthMm < MM_PER_IN ? fineLengthText(p.measure.depthMm, units) : lengthText(p.measure.depthMm, units);
     const a = ctx.name(el.id);
     const b = otherName(ctx, p.other);
     const rule = wantSelf ? "clash-self" : "clash-hard";
     const message = wantSelf ? `${a} crosses its own system's ${b}, ${depth} deep` : `${a} passes ${depth} into ${b}`;
-    emitPair(ctx, rule, "error", el, p, message, `move or reroute ${a} by at least ${lengthText(p.measure.depthMm + tol, units, { round: "up" })}`, moveTool(el));
+    const by = lengthText(p.measure.depthMm + tol, units, { round: "up" });
+    // A straight run into a wall may be meant to pass: say how to mark that (#847), first, so the clip keeps it.
+    const throughWall = !wantSelf && el.kind === "run_segment" && p.other.elementId !== null && ctx.model.elements[p.other.elementId]?.kind === "wall";
+    const hint = throughWall ? `if it is meant to pass, add a wall opening there (building.wallOpening); else move it at least ${by}` : `move or reroute ${a} by at least ${by}`;
+    emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
   }
+}
+
+
+type OpenVoid = ReturnType<typeof hostVoidsOf>[number];
+
+/** Where a straight run crosses a wall, and the open void in that wall the whole section passes through, if any. */
+export function openVoidCrossing(model: ModelState, run: BimElement, wall: BimElement, wallBaseZ: number): { readonly void: OpenVoid; readonly at: { x: number; y: number; z: number } } | null {
+  if (run.kind !== "run_segment" || wall.kind !== "wall") return null;
+  const lx = wall.end.x - wall.start.x;
+  const ly = wall.end.y - wall.start.y;
+  const len = Math.hypot(lx, ly);
+  if (len < 1e-6) return null;
+  const u = { x: lx / len, y: ly / len };
+  const n = { x: -u.y, y: u.x };
+  const z0 = levelElevation(model.elements, run.levelId);
+  const a = { x: run.start.x, y: run.start.y, z: run.start.z + z0 };
+  const b = { x: run.end.x, y: run.end.y, z: run.end.z + z0 };
+  const da = (a.x - wall.start.x) * n.x + (a.y - wall.start.y) * n.y;
+  const db = (b.x - wall.start.x) * n.x + (b.y - wall.start.y) * n.y;
+  // A run that doesn't cross the wall's centre line (one running along inside it) is no penetration.
+  if (da === db || Math.sign(da) === Math.sign(db)) return null;
+  const t = da / (da - db);
+  const at = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y), z: a.z + t * (b.z - a.z) };
+  const along = (at.x - wall.start.x) * u.x + (at.y - wall.start.y) * u.y;
+  const up = at.z - wallBaseZ;
+  const dl = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  // An oblique run cuts a longer hole: grow its half-section by how far off square it crosses.
+  const square = Math.max(0.2, Math.abs(((b.x - a.x) * n.x + (b.y - a.y) * n.y) / dl));
+  const r = Math.max(sizeWidth(run.size), sizeHeight(run.size)) / 2 / square;
+  for (const v of hostVoidsOf(model.elements, wall.id)) {
+    if (v.role !== "open") continue;
+    const xs = v.profile.map((p) => p.x);
+    const ys = v.profile.map((p) => p.y);
+    if (along - r >= Math.min(...xs) && along + r <= Math.max(...xs) && up - r >= Math.min(...ys) && up + r <= Math.max(...ys)) return { void: v, at };
+  }
+  return null;
+}
+
+/** A wall crossing that is a penetration through an open void, so it is listed and not a clash. */
+function isPenetration(ctx: RuleContext, el: BimElement, p: PairResult): ReturnType<typeof openVoidCrossing> {
+  const wall = p.other.elementId ? ctx.model.elements[p.other.elementId] : undefined;
+  return wall?.kind === "wall" ? openVoidCrossing(ctx.model, el, wall, p.other.box.min.z) : null;
 }
 
 const plannedCounts = new WeakMap<object, number>();
@@ -205,6 +258,36 @@ export const coordinationRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment"],
     run: (ctx, el) => hardOrSelf(ctx, el, false),
+  },
+  {
+    id: "penetration",
+    version: 1,
+    pack: "coordination",
+    severity: "info",
+    title: "A run passes through a wall opening or a floor slab: it needs a sleeve and a seal",
+    scope: "element",
+    kinds: ["run_segment"],
+    run: (ctx, el) => {
+      if (el.kind !== "run_segment") return;
+      const a = ctx.name(el.id);
+      for (const p of pairsOf(ctx, el)) {
+        if (p.measure.kind !== "overlap" || otherSideSpeaks(ctx, el, p)) continue;
+        const crossing = isPenetration(ctx, el, p);
+        if (!crossing) continue;
+        const opening = ctx.name(crossing.void.elementId);
+        emitPair(ctx, "penetration", "info", el, p, `${a} passes through ${otherName(ctx, p.other)} at ${opening}`, `sleeve and seal ${a} where it passes ${opening}`, "bim_set_element_values");
+      }
+      // Risers: the clash pairs leave plumb runs and slabs alone, so every floor they pass is listed here.
+      const body = ctx.body(el.id);
+      if (!body?.plumb) return;
+      for (const other of ctx.obstaclesNear(body.box)) {
+        if (!other.elementId || ctx.model.elements[other.elementId]?.kind !== "slab") continue;
+        if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
+        if (measureNeighbor(ctx, body, other, 1).kind !== "overlap") continue;
+        const p: PairResult = { other, measure: { kind: "gap", gapMm: 0 }, clearanceMm: 0, isStructure: true };
+        emitPair(ctx, "penetration", "info", el, p, `${a} passes through floor ${otherName(ctx, other)}`, `sleeve and seal ${a} where it passes ${otherName(ctx, other)}, or model a shaft`, "bim_set_element_values");
+      }
+    },
   },
   {
     id: "clash-self",
