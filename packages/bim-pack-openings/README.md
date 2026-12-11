@@ -102,6 +102,8 @@ reaches a host through the opt-in add-on list from #447 (see `docs/YOUR-FIRST-AD
 | `openings.checkDoor(model, doorId)` | the same check on a door of the model, from its library fields; null otherwise |
 | `openings.readPart(text)` | a part number or model string, read segment by segment |
 | `openings.records(code)` | every library record with a code, in any table |
+| `openings.ruleTiers(rules?)` | each rule's tier (life safety first), its "not checked" list and citation slot |
+| `openings.sortFindings(findings)` | findings in the safety-first order, each with its tier |
 | `openings.showcaseCommands(options)` | the Showcase sheet's commands (step 2) |
 
 Each entry has a summary, a signature and a worked example; a test runs every example. All are read only.
@@ -120,6 +122,8 @@ detached values.
 | `openings.check_door` | `{ elementId }` | `{ elementId, check }`; `check` is null, with `why`, for an element that isn't a door or a door that fills no library field |
 | `openings.read_part` | `{ text }` | the part reading |
 | `openings.records` | `{ code }` | `[{ table, record }]` |
+| `openings.rule_tiers` | `{ rules? }` | `{ tiers, rules: [{ rule, tier, notCheckedFor, citation }] }` |
+| `openings.sort_findings` | `{ findings }` (as `checks.clashes` gives them) | `{ findings }`, sorted, each with `tier` |
 | `openings.showcase_commands` | `{ levelId, idPrefix?, origin?, tables? }` | `{ commands }`, for `ctx.editSteps` or `ctx.edit` |
 
 ```ts

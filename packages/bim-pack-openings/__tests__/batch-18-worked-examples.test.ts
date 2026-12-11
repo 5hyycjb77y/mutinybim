@@ -17,6 +17,8 @@ const EXPECTED: Record<string, unknown> = {
   "openings.checkDoor": ["WT-HM-EXT-NORMAL: the workbook row runs past its last column, so its assignment and procurement state is lost and assignability isn't checked"],
   "openings.readPart":
     "L9 = the Schlage L Series, the office standard's Grade 1 mortise lock; 080 = the storeroom function, ANSI/BHMA F07 (storage, electrical, telecom, mechanical, custodial, records, service); P = a cylinder suffix; 06A = ?",
+  "openings.ruleTiers": ["openings.door_rating_mismatch: life_safety", "openings.lib_model_conflict: coordination"],
+  "openings.sortFindings": ["b life_safety", "a coordination"],
   "openings.records": ["WEATHERING_SETS: Normal exterior hollow-metal complete weathering parent"],
   // The model already holds the example tables, so the commands add none: the sets, doors, the plan-overlap demo (a
   // wall, its door and two cabinets), view, sheet and viewport.
