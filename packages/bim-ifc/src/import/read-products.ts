@@ -1016,6 +1016,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       meshPrisms: column || slab || entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
       meshPrismsAlong: entity === "IfcBeam" || entity === "IfcBeamStandardCase" || general.includes("IfcBeam"),
       slottedPrisms: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
+      footprints: entity === "IfcSpace",
     };
     const shape = geo.readShape(e.args[6], frame, readOpts);
     if (shape.extrusions.length === 0 && shape.points.length === 0 && type) {
