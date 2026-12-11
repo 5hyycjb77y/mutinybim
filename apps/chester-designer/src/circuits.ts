@@ -114,6 +114,16 @@ export function circuitGrouping(map: CircuitMap, device: Device) {
   return { guessed, breaker: null, basis: "unknown" } as const;
 }
 
+/** Count breaker records with at least one unambiguous observed association, not the devices or readings. */
+export function breakerMappingCoverage(map: CircuitMap): { mapped: number; listed: number } {
+  const observed = new Set<string>();
+  for (const device of map.devices) {
+    const group = circuitGrouping(map, device);
+    if (group.basis === "observed") observed.add(group.breaker);
+  }
+  return { mapped: observed.size, listed: new Set(map.breakers.map(b => b.id)).size };
+}
+
 export const wattsOf = (d: Device) => d.off ? 0 : d.kind === "heat-pump" && d.mca ? d.mca * 240 : d.watts ?? KINDS[d.kind].watts;
 const r0 = (n: number) => Math.round(n), r1 = (n: number) => Math.round(n * 10) / 10;
 export const kw = (w: number) => `${(w / 1000).toFixed(w % 1000 ? 1 : 0)} kW`;

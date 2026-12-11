@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Label, MutinyThemeProvider, NativeSelect } from "@permitzip/bim-ui";
+import { panelScheme } from "./panel-scheme";
 import { bookcasePreview, DEFAULT_CARD_INPUTS, storedTravelStatus, type CardInputs, type LeafKey, type Receptacle } from "./bookcases-card-model";
 
 const labels: Record<keyof CardInputs, string> = {
@@ -111,11 +112,12 @@ export function BookcasesCard() {
 
 let root: Root | undefined;
 export function renderBookcases(host: HTMLElement) {
-  if (root) return;
-  const mount = document.createElement("div");
-  host.replaceChildren(mount);
-  root = createRoot(mount);
-  root.render(<MutinyThemeProvider className="bookcases-card"><BookcasesCard /></MutinyThemeProvider>);
+  if (!root) {
+    const mount = host.ownerDocument.createElement("div");
+    host.replaceChildren(mount);
+    root = createRoot(mount);
+  }
+  root.render(<MutinyThemeProvider className="bookcases-card" colorScheme={panelScheme(host)}><BookcasesCard /></MutinyThemeProvider>);
 }
 export function unmountBookcases() {
   root?.unmount();

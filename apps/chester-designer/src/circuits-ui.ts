@@ -8,8 +8,9 @@ import { planSvg } from "./plan";
 import { LaundryCard } from "./laundry-card";
 import { LAUNDRY_DEFAULTS, type LaundryInputs } from "./laundry-planner";
 import { saveBlob } from "./store";
+import { panelScheme } from "./panel-scheme";
 import {
-  DESIGN_CHECK, KINDS, STORAGE_KEY, circuitGrouping, circuitReport, recordObservation, findLaundry, houseLoad, kw, newId, parseMap, seedMap, spacesFree, spacesUsed, stampMap, whatIf,
+  DESIGN_CHECK, KINDS, STORAGE_KEY, breakerMappingCoverage, circuitGrouping, circuitReport, recordObservation, findLaundry, houseLoad, kw, newId, parseMap, seedMap, spacesFree, spacesUsed, stampMap, whatIf,
   type Breaker, type BreakerKind, type CircuitMap, type Device, type Kind, type WhatIf,
 } from "./circuits";
 
@@ -46,6 +47,10 @@ function keep() {
   mapListeners.forEach(fn => fn());
 }
 
+const shortLocalDate = (iso: string) => {
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date) : "Date unavailable";
+};
 const nameOf = (d: Device) => d.label ?? KINDS[d.kind].label;
 const bName = (b: Breaker) => `${b.slot}${b.poles === 2 ? `/${b.slot + 2}` : ""} · ${b.amps} A${b.poles === 2 ? " 2-pole" : ""}${b.label ? ` · ${b.label}` : ""}`;
 const pctTag = (p: number) => `<span class="tag ${p > 1 ? "no" : p > 0.8 ? "warn" : ""}">${Math.round(p * 100)} %</span>`;
@@ -54,16 +59,16 @@ const kindOptions = (sel?: Kind, only?: Kind[]) => (only ?? Object.keys(KINDS) a
 const overlaps = (m: CircuitMap) => { const seen = new Map<number, Breaker>(), clash: string[] = []; for (const b of m.breakers) for (const s of b.poles === 2 ? [b.slot, b.slot + 2] : [b.slot]) { const o = seen.get(s); if (o && !(o.tandem && b.tandem)) clash.push(`${o.slot} and ${b.slot} both use space ${s}`); seen.set(s, b); } return clash; };
 
 export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
-  const m = circuitsMap(host.house), h = host.house;
+  const m = circuitsMap(host.house), h = host.house, scheme = panelScheme(P);
   const tabs: [View, string][] = [["panel", "Panel"], ["flip", "Map breakers"], ["results", "Circuits"], ["whatif", "What if"], ["laundry", "Laundry"], ["load", "House load"]];
   const lastLaundryField = P.ownerDocument.activeElement?.getAttribute("data-laundry");
   const lastObservation = P.ownerDocument.activeElement?.getAttribute("data-observation-key");
   let body = "";
   if (view === "panel") body = panelView(m);
-  else if (view === "flip") body = flipView(m, h);
+  else if (view === "flip") body = flipView(m, h, scheme);
   else if (view === "results") body = resultsView(m);
   else if (view === "whatif") body = whatIfView(m, h);
-  else if (view === "laundry") body = `<div class="laundry-planner" data-mutiny-scheme="system">
+  else if (view === "laundry") body = `<div class="laundry-planner" data-mutiny-scheme="${scheme}">
     <style>${themeStyleSheet({ selector: ".laundry-planner" })}
       .laundry-planner { color: var(--mutiny-text); font-family: var(--mutiny-font-body); }
       .laundry-planner [data-slot=card] { padding: 0.75rem; border: 1px solid var(--mutiny-border); border-radius: var(--mutiny-radius); background: var(--mutiny-panel); }
@@ -115,14 +120,29 @@ export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
     el.onclick = () => {
       const status = el.dataset.reading === "dead" ? "dead" : el.dataset.reading === "live" ? "live" : null;
       const breaker = flipping; if (!breaker) return;
-      change(() => recordObservation(m, el.dataset.observationDevice!, breaker, status));
+      const deviceId = el.dataset.observationDevice!;
+      const fromPlan = el.hasAttribute("data-map-from-plan");
+      change(() => recordObservation(m, deviceId, breaker, status));
+      if (fromPlan) all("[data-observation-key]").find(button => button.dataset.observationKey === `${deviceId}:dead`)?.focus({ preventScroll: true });
     };
-    if (el.dataset.observationKey === lastObservation) el.focus({ preventScroll: true });
+    if (!el.hidden && el.dataset.observationKey === lastObservation) el.focus({ preventScroll: true });
   });
-  all("[data-dev]").forEach(el => el.addEventListener("click", e => {
-    e.stopPropagation();
-    all("[data-device-row]").find(row => row.dataset.deviceRow === el.dataset.dev)?.scrollIntoView({ block: "nearest" });
-  }));
+  all("[data-dev]").forEach(el => {
+    const reveal = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const row = all("[data-device-row]").find(item => item.dataset.deviceRow === el.dataset.dev);
+      const action = row?.querySelector<HTMLButtonElement>("[data-map-from-plan]");
+      if (!action) return;
+      for (const button of all<HTMLButtonElement>("[data-map-from-plan]")) button.hidden = button !== action;
+      row?.scrollIntoView({ block: "nearest" });
+      action.focus({ preventScroll: true });
+    };
+    el.addEventListener("click", reveal);
+    el.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") reveal(event);
+    });
+  });
   const svg = P.querySelector<SVGSVGElement>("#c-plan svg");
   if (svg && flipping) svg.addEventListener("click", e => {
     if ((e.target as Element).closest("[data-dev]")) return;
@@ -207,12 +227,12 @@ function devicesSvg(m: CircuitMap, h: House): string {
       const group = circuitGrouping(m, d);
       const mine = flipping && group.breaker === flipping, other = group.breaker && !mine, r = zoom ? 0.2 : 0.26;
       const fill = mine ? "var(--accent)" : other ? "#9b8d78" : "#fffdf8", stroke = mine ? "#fff" : other ? "#fffdf8" : "var(--ink)";
-      return `<g data-dev="${d.id}" style="cursor:pointer"><circle cx="${X(d.at!.x)}" cy="${Y(d.at!.y)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${r / 4}" opacity="${d.off ? 0.4 : 1}"/><circle cx="${X(d.at!.x)}" cy="${Y(d.at!.y)}" r="${r * 2.2}" fill="transparent"/><title>${esc(nameOf(d))}${group.breaker ? ` · breaker ${m.breakers.find(b => b.id === group.breaker)?.slot ?? "?"}` : " · not mapped"}</title></g>`;
+      return `<g data-dev="${esc(d.id)}" role="button" tabindex="0" aria-label="Find ${esc(nameOf(d))} in device observations" style="cursor:pointer"><circle cx="${X(d.at!.x)}" cy="${Y(d.at!.y)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${r / 4}" opacity="${d.off ? 0.4 : 1}"/><circle cx="${X(d.at!.x)}" cy="${Y(d.at!.y)}" r="${r * 2.2}" fill="transparent"/><title>${esc(nameOf(d))}${group.breaker ? ` · breaker ${m.breakers.find(b => b.id === group.breaker)?.slot ?? "?"}` : " · not mapped"}</title></g>`;
     }).join("") + (adding ? `<circle cx="${X(adding.at.x)}" cy="${Y(adding.at.y)}" r="0.22" fill="none" stroke="var(--accent)" stroke-width="0.08" stroke-dasharray="0.1 0.06"/>` : ""),
   });
 }
 
-function flipView(m: CircuitMap, h: House): string {
+function flipView(m: CircuitMap, h: House, scheme: ReturnType<typeof panelScheme>): string {
   if (!m.breakers.length) return `<p class="small">Add the panel's breakers first (Panel).</p>`;
   const b = m.breakers.find(x => x.id === flipping);
   const rooms = h.rooms().filter(r => r.area > 1).map(r => r.name);
@@ -232,7 +252,7 @@ function flipView(m: CircuitMap, h: House): string {
       <label class="small"><input type="checkbox" id="nd-gfci"> has GFCI (test/reset buttons)</label>
       <div class="btns"><button class="btn primary" id="c-add-d">Add device</button><button class="btn" id="c-add-x">Cancel</button></div></div>` : ""}
     <h3>Device observations</h3>
-    <div class="c-observations" data-mutiny-scheme="system">
+    <div class="c-observations" data-mutiny-scheme="${scheme}">
       <style>${themeStyleSheet({ selector: ".c-observations" })}
         .c-observations [data-slot=button] {
           padding: 0 0.55rem; font-family: var(--mutiny-font-body);
@@ -242,6 +262,7 @@ function flipView(m: CircuitMap, h: House): string {
         .c-observations [aria-pressed=true] {
           color: var(--mutiny-accent-foreground); background: var(--mutiny-accent);
         }
+        .c-observations [data-map-from-plan][hidden] { display: none; }
         .c-observations [data-slot=button]:focus-visible { outline: 2px solid var(--mutiny-focus-ring); }
       </style>
       <ul aria-label="Device observations">${visible.map(d => observationRow(m, b.id, d)).join("")}</ul>
@@ -262,10 +283,14 @@ function observationRow(m: CircuitMap, breakerId: string, d: Device): string {
     "aria-pressed": (observation?.reading ?? "unset") === reading,
     ...{ "data-reading": reading, "data-observation-device": d.id, "data-observation-key": `${d.id}:${reading}` },
   }, reading === "dead" ? "Lost power" : reading === "live" ? "Still powered" : "Not checked"))).join("");
+  const fromPlan = renderToStaticMarkup(createElement(Button, {
+    type: "button", variant: "outline", hidden: true, style: { minHeight: 44 },
+    ...{ "data-map-from-plan": "", "data-reading": "dead", "data-observation-device": d.id, "data-observation-key": `${d.id}:map-from-plan` },
+  }, "Map to the breaker that's off"));
   return `<li data-device-row="${esc(d.id)}"><b>${esc(nameOf(d))}</b> · ${esc(d.room)}
     <div>Assumed: ${slot(group.guessed)} · Observed: ${group.basis === "conflict" ? "conflict, recheck" : group.basis === "observed" ? slot(group.breaker) : "not assigned"}</div>
-    <div class="btns">${controls}</div>
-    ${observation ? `<div class="small" aria-live="polite">${observation.reading === "dead" ? "Lost power" : "Still powered"} · ${esc(observation.observedAt)}</div>` : ""}</li>`;
+    <div class="btns">${controls}${fromPlan}</div>
+    ${observation ? `<div class="small" aria-live="polite">${observation.reading === "dead" ? "Lost power" : "Still powered"} · <time datetime="${esc(observation.observedAt)}">${esc(shortLocalDate(observation.observedAt))}</time></div>` : ""}</li>`;
 }
 
 function deviceRow(d: Device): string {
@@ -329,8 +354,13 @@ function planningWords(m: CircuitMap, result: WhatIf): string[] {
 
 function loadView(m: CircuitMap): string {
   const l = houseLoad(m), hp = m.devices.find(d => d.kind === "heat-pump");
+  const { mapped, listed } = breakerMappingCoverage(m);
+  const allMapped = listed > 0 && mapped === listed;
+  const margin = l.headroomA >= 0 ? `${l.headroomA} A to spare` : `${-l.headroomA} A over`;
   return `<div class="card"><div class="readout">About ${l.amps} A of ${l.serviceA} A</div>${meter(l.amps / l.serviceA)}
-    <div class="small">${(l.watts / 1000).toFixed(1)} kW calculated load · ${m.observations?.length ? "capacity not assessed" : l.headroomA >= 0 ? `${l.headroomA} A to spare` : `${-l.headroomA} A over`} · CEC Rule 8-200(1)(a), single dwelling</div>
+    <div class="small">${(l.watts / 1000).toFixed(1)} kW calculated load · CEC Rule 8-200(1)(a), single dwelling</div>
+    <div class="small" data-load-margin>About ${margin} ${allMapped ? "in the design estimate" : "in the design estimate, from assumptions"}</div>
+    <div class="small" data-breaker-coverage>${mapped} of ${listed} breakers mapped${allMapped ? " · All listed breakers mapped; load still estimated" : ""}</div>
     <ul class="issues">${l.lines.map(x => `<li><b style="color:var(--ink)">${esc(x.label)}: ${kw(x.watts)}</b><div class="small muted">${esc(x.how)}</div></li>`).join("")}</ul>
     ${l.note.map(n => `<p class="small" style="color:var(--warn)">${esc(n)}</p>`).join("")}
     <p class="stamp" style="color:var(--warn)">Design estimate. ${esc(DESIGN_CHECK)}</p></div>
