@@ -748,11 +748,11 @@ export function showcaseDataHall(): readonly Command[] {
       props: { discipline: "general", scheduleV2: takeoffScheduleDefinition("Campus Quantity Takeoff (QTO by Cost Code & Stage)") },
     },
 
-    // Architectural Data Center Exterior Wall Types (Fluted Precast, Natural Cedar, Weathered Corten, Charcoal Metal)
-    { type: "create_element_type", typeId: "type-wall-dc-precast", name: "Exterior Wall — Fluted Architectural Precast Concrete", forKinds: ["wall"], values: { "material.id": "architecture.fluted_precast", "architecture.is_external": true } },
-    { type: "create_element_type", typeId: "type-wall-dc-cedar", name: "Exterior Wall — Warm Natural Cedar Architectural Cladding", forKinds: ["wall"], values: { "material.id": "architecture.cedar_siding", "architecture.is_external": true } },
-    { type: "create_element_type", typeId: "type-wall-dc-corten", name: "Exterior Wall — Weathered Corten Architectural Steel", forKinds: ["wall"], values: { "material.id": "architecture.corten_steel", "architecture.is_external": true } },
-    { type: "create_element_type", typeId: "type-wall-dc-charcoal", name: "Exterior Wall — Charcoal Matte Metal Portal Cladding", forKinds: ["wall"], values: { "material.id": "architecture.charcoal_metal", "architecture.is_external": true } },
+    // Architectural Data Center Exterior Wall Types (Fluted Precast, Natural Cedar, Weathered Corten, Charcoal Metal — ASHRAE 90.1 CZ4A insulated thermal-mass assemblies)
+    { type: "create_element_type", typeId: "type-wall-dc-precast", name: "Exterior Wall — Fluted Architectural Precast Concrete", forKinds: ["wall"], values: { "material.id": "architecture.fluted_precast", "architecture.is_external": true, "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.22, "architecture.r_value": 4.38 } },
+    { type: "create_element_type", typeId: "type-wall-dc-cedar", name: "Exterior Wall — Warm Natural Cedar Architectural Cladding", forKinds: ["wall"], values: { "material.id": "architecture.cedar_siding", "architecture.is_external": true, "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.23, "architecture.r_value": 4.18 } },
+    { type: "create_element_type", typeId: "type-wall-dc-corten", name: "Exterior Wall — Weathered Corten Architectural Steel", forKinds: ["wall"], values: { "material.id": "architecture.corten_steel", "architecture.is_external": true, "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.23, "architecture.r_value": 4.18 } },
+    { type: "create_element_type", typeId: "type-wall-dc-charcoal", name: "Exterior Wall — Charcoal Matte Metal Portal Cladding", forKinds: ["wall"], values: { "material.id": "architecture.charcoal_metal", "architecture.is_external": true, "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.23, "architecture.r_value": 4.18 } },
     { type: "create_element_type", typeId: "type-slab-dc-canopy", name: "Architectural Entry Canopy — Dark Bronze Metal", forKinds: ["slab"], values: { "material.id": "architecture.bronze_mullion" } },
 
     // Building B Slabs, Honed Limestone Entry Plaza, Cantilevered Dark-Bronze Entry Canopy & Outdoor Yard Pad
@@ -1195,6 +1195,7 @@ export function assignDataHallMepStageCommands(model: ModelState): readonly Comm
       !nonModelKinds.has(el.kind) &&
       (el.id.startsWith("w-dh-") ||
         el.id.startsWith("slab-dh-") ||
+        el.id === "deck-dh-roof" ||
         el.id.startsWith("roof-dh-") ||
         el.id.startsWith("col-dh-") ||
         el.id.startsWith("bm-dh-") ||
@@ -1218,6 +1219,9 @@ export function assignDataHallMepStageCommands(model: ModelState): readonly Comm
     { type: "update_group", groupId: "grp-demolition", name: "Building B — Data Hall", description: "Phase 2 Tier III Data Center, 2N power yard and liquid cooling." },
     ...(buildingBPhaseIds.length > 0 ? [{ type: "assign_elements_to_group" as const, ids: buildingBPhaseIds, groupId: "grp-demolition" }] : []),
     ...(buildingBPhaseIds.length > 0 ? [{ type: "set_element_phases" as const, ids: buildingBPhaseIds, phaseCreated: "phase-2-data-center" }] : []),
+    ...(["view-3d-hero", "view-3d-realistic-exterior", "view-3d-walkthrough-reception", "view-3d-walkthrough-studio", "view-3d-walkthrough-conference", "view-3d-data-center"]
+      .filter((vid) => Boolean(model.elements[vid]))
+      .map((viewId) => ({ type: "set_view_properties" as const, viewId, props: { phaseId: "phase-2-data-center", phaseFilterId: "pf-complete" } }))),
     ...(mepStageIds.length > 0 ? [{ type: "set_construction_stage" as const, elementIds: mepStageIds, stageId: "stage-campus-b-mep" }] : []),
     // CSI MasterFormat 2018 (AACE Class 1/2 Detailed Estimating & Contractor Bids)
     ...classify("firm:csi_2018", "03 30 00", concreteIds),

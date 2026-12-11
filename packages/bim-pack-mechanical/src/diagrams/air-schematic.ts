@@ -235,7 +235,6 @@ const COMBUSTION_CONNECTOR_RE = /(?:^|[_-])(flue|combustion|combustion_air|air_i
  * on plumbing/fuel-gas schematics rather than rendering as "! NO UNIT" HVAC alarms.
  */
 function isCombustionVentComponent(_elements: Elements, w: Walk): boolean {
-  if (w.root.includes("#")) return false;
   let sawPartConnector = false;
   for (const n of w.nodes) {
     const hash = n.indexOf("#");
