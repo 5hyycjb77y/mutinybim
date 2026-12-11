@@ -22,7 +22,7 @@ import { isStale, keepCopy, UPDATE_WORDS } from "./fresh";
 import { packJob, moodsFor, jobFileName, sceneToModelMm, slug, QUALITY, type RenderJob } from "./render-job";
 import { openTellMike, FEEDBACK_URL } from "./feedback";
 import { APPLIANCES, GUIDE, LINE_NAME, WORDS, checkKitchen, elevationSvg, inch, sizesFor, swap, toLine, type Finding, type Line, type Reflow, type Run } from "./kitchen";
-import { renderCircuits, circuitsMap, setCircuitsMap } from "./circuits-ui";
+import { renderCircuits, circuitsMap, setCircuitsMap, onCircuitMapChange } from "./circuits-ui";
 import { parseMap } from "./circuits";
 import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
 import { mountShower } from "./shower-tab";
@@ -32,6 +32,8 @@ import { mountRoomDaylight, unmountRoomDaylight } from "./room-daylight-card";
 import { renderBookcases, unmountBookcases } from "./bookcases-card";
 import { tapeMeasurements } from "./tape-measurements";
 import { renderTape, unmountTape } from "./tape-tab";
+import { mountXray } from "./xray";
+import { chesterViewModel, OVERHEAD } from "./xray-model";
 
 declare const __ASK_URL__: string;
 const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
@@ -98,17 +100,13 @@ function land(r: Result, done: string, retry?: () => Result) {
 let drawQueued = false;
 // From above she needs to see in: the roof and ceilings lift off while she looks around, and are there when she walks.
 let roofOn = false;
-const OVERHEAD = new Set(["architecture.roof", "roof", "ceiling"]);
-function shown(state: ModelState): ModelState {
-  if (roofOn || viewer.gameWalking()) return state;
-  const elements = Object.fromEntries(Object.entries(state.elements).filter(([, e]) => !OVERHEAD.has((e as any).kind)));
-  return { ...state, elements } as ModelState;
-}
-const hasRoof = () => Object.values(house.raw.elements).some(e => OVERHEAD.has((e as any).kind));
+const hasRoof = () => Object.values(house.raw.elements).some(e => OVERHEAD.has(e.kind));
 function redraw(state: ModelState = house.raw) {
-  viewer.setAuthored(shown(state));
+  viewer.setAuthored(chesterViewModel(state, roofOn || viewer.gameWalking() || xray.active));
   if (selected && state.elements[selected]) void viewer.selectElement(selected as ElementId); else void viewer.selectElement(null);
+  if (xray.active) xray.draw(state, house.rooms().find(room => /\bgarage\b/i.test(room.name))?.centre);
 }
+const xray = mountXray($("chester-xray"), viewer, () => circuitsMap(house), () => redraw(), onCircuitMapChange, renderBar);
 let saveTimer = 0;
 house.on(why => {
   nameFurniture(house); nameKitchen(house);
@@ -774,7 +772,7 @@ function tellMike(prefill = "") {
 }
 function renderBar() {
   const walking = viewer.gameWalking();
-  $("bar").innerHTML = `<button class="btn${walking ? "" : " on"}" id="b-look">Look around</button><button class="btn${walking ? " on" : ""}" id="b-walk">Walk through</button>${hasRoof() && !walking ? `<button class="btn${roofOn ? " on" : ""}" id="b-roof">${roofOn ? "Roof on" : "Roof off"}</button>` : ""}<span class="sep"></span>
+  $("bar").innerHTML = `<button class="btn${walking ? "" : " on"}" id="b-look">Look around</button><button class="btn${walking ? " on" : ""}" id="b-walk">Walk through</button>${hasRoof() && !walking && !xray.active ? `<button class="btn${roofOn ? " on" : ""}" id="b-roof">${roofOn ? "Roof on" : "Roof off"}</button>` : ""}<span class="sep"></span>
     <button class="btn" id="b-undo" ${house.canUndo() ? "" : "disabled"}>Undo</button><button class="btn" id="b-redo" ${house.canRedo() ? "" : "disabled"}>Redo</button><span class="sep"></span>
     <button class="btn" id="b-save">Save to file</button><button class="btn" id="b-open">Open file</button><button class="btn" id="b-reset">Start over</button><span class="sep"></span><button class="btn" id="b-render" ${rendering ? "disabled" : ""} title="A finished picture of exactly this view">${rendering ? "Getting it ready…" : "Render this view"}</button><button class="btn accent" id="b-tell">Tell Mike</button>`;
   $("b-look").onclick = () => { viewer.setGameWalk(false); void viewer.frame(); };

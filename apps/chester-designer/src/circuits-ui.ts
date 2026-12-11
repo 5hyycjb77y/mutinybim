@@ -34,7 +34,17 @@ export function circuitsMap(h: House): CircuitMap {
   return map;
 }
 export function setCircuitsMap(m: CircuitMap) { map = m; keep(); }
-function keep() { if (!map) return; map = stampMap(map); try { localStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch { /* full or private: export instead */ } }
+const mapListeners = new Set<() => void>();
+export function onCircuitMapChange(fn: () => void) {
+  mapListeners.add(fn);
+  return () => { mapListeners.delete(fn); };
+}
+function keep() {
+  if (!map) return;
+  map = stampMap(map);
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch { /* full or private: export instead */ }
+  mapListeners.forEach(fn => fn());
+}
 
 const nameOf = (d: Device) => d.label ?? KINDS[d.kind].label;
 const bName = (b: Breaker) => `${b.slot}${b.poles === 2 ? `/${b.slot + 2}` : ""} · ${b.amps} A${b.poles === 2 ? " 2-pole" : ""}${b.label ? ` · ${b.label}` : ""}`;

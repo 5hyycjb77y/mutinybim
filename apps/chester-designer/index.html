@@ -13,6 +13,20 @@
   button,input,select { font:inherit; color:inherit; }
   #stage { position:fixed; inset:0; }
   #stage canvas { display:block; }
+  #chester-xray { position:fixed; right:12px; top:68px; z-index:5; display:grid; justify-items:end; gap:6px;
+    width:min(19rem, calc(100vw - 24px)); pointer-events:none;
+    color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
+  #chester-xray .xray-button, #chester-xray .xray-legend { pointer-events:auto; background:var(--mutiny-panel);
+    color:var(--mutiny-text); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #chester-xray .xray-button { min-height:44px; padding:0.4rem 0.8rem; cursor:pointer; font-weight:600; }
+  #chester-xray .xray-button[aria-pressed="true"] { background:var(--mutiny-accent-subtle); border-color:var(--mutiny-selection); }
+  #chester-xray .xray-button:focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  #chester-xray .xray-legend { width:100%; max-height:min(17rem, 35dvh); overflow:auto; padding:0.7rem; }
+  #chester-xray [data-slot="card-title"] { font-weight:700; }
+  #chester-xray [data-slot="card-description"], #chester-xray small { color:var(--mutiny-muted); }
+  #chester-xray ul { list-style:none; padding:0; }
+  #chester-xray li { display:grid; grid-template-columns:auto 1fr; gap:0.5rem; overflow-wrap:anywhere; }
+  #chester-xray small { display:block; }
   .glass { background:var(--card); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); border:1px solid #ffffff99; box-shadow:0 10px 30px #3b2f1f1f; border-radius:16px; }
 
   header { position:fixed; left:18px; top:16px; display:flex; align-items:center; gap:18px; padding:10px 14px 10px 18px; z-index:5; }
@@ -160,6 +174,7 @@
 <header class="glass"><div class="brand"><em>519</em> Chester</div><nav id="tabs"></nav></header>
 <aside id="panel" class="glass"></aside>
 <div id="bar" class="glass"></div>
+<div id="chester-xray"></div>
 <div id="say"></div>
 <div id="walkhint" class="glass">Click the view to look around · W A S D to walk · Esc to stop</div>
 <div id="compare"></div>
