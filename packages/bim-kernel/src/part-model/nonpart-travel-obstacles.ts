@@ -1,15 +1,27 @@
 import { asCeiling } from "../ceilings/read";
-import { elementSolid, solidOfShape } from "../drawing/solids";
+import { elementSolid, kindHasBody, solidOfShape } from "../drawing/solids";
 import { flatSlabTopOffsetMm } from "../placement/slab-top";
 import { levelOf } from "../fields/providers/level-room";
 import { classSolidsOf, hasClassSolids } from "../kinds/class-solids-point";
+import { kindRowOf } from "../kinds/rows";
+import type { KindSolidShape } from "../registry/kind-row-faces";
 import { activeClassRegistry } from "../registry";
+import { fittingBody, fittingMesh } from "../routing/fittings/geometry";
+import { levelElevationOf } from "../routing/levels-across";
 import { sizeWidth, sizeHeight } from "../routing/rules";
 import type { Vec3 } from "../parts";
 import type { BimElement, ModelState, Vec2 } from "../types";
 import type { RigidContactObstacle } from "./rigid-contact";
 
 type Bounds = { min: Vec3; max: Vec3 };
+
+// The blocks are a union. A single enclosing box around all the pieces of
+// a sloped surface would fill empty air between different elevations.
+function wholeSolids(id: string, shape: KindSolidShape) {
+  return shape.form === "prisms"
+    ? shape.blocks.map(block => solidOfShape(id, { ...shape, blocks: [block] }))
+    : [solidOfShape(id, shape)];
+}
 
 // Some legacy bodies get their height from view rules. Their plan extents
 // can exclude them without assuming a particular ceiling or storey height.
@@ -55,12 +67,19 @@ export function nonpartTravelObstacles(model: ModelState, reach: Bounds): RigidC
       })) out.push({ id: el.id });
       // A class can add geometry beyond the default body.
     }
-    const cls = hasClassSolids() && classSolidsOf(el, { elements: model.elements, floorMm: floor }, activeClassRegistry());
-    if (!cls && plan) continue;
-    const solids = cls ? cls.map(p => solidOfShape(el.id, p.shape)) : [elementSolid(model, el, floor)];
+    const context = { elements: model.elements, floorMm: floor, whole: true };
+    const cls = hasClassSolids() && classSolidsOf(el, context, activeClassRegistry());
+    // A plan envelope can only reject kinds whose registered body is known to
+    // stay inside that envelope. Row solids are checked through elementSolid.
+    if (!cls && plan && !kindHasBody(el.kind)) continue;
+    const face = kindRowOf(el.kind)?.solid;
+    const shape = !cls && face ? face(el, context) : null;
+    const solids = cls ? cls.flatMap(p => wholeSolids(el.id, p.shape))
+      : shape ? wholeSolids(el.id, shape)
+      : [face ? null : elementSolid(model, el, floor)];
     for (const solid of solids) {
       if (!solid) {
-        if (cls || el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "column") out.push({ id: el.id });
+        if (cls || kindHasBody(el.kind) || el.kind === "column") out.push({ id: el.id });
         continue;
       }
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -78,6 +97,16 @@ export function nonpartTravelObstacles(model: ModelState, reach: Bounds): RigidC
         const sizes = el.kind === "run_segment" ? [el.size] : el.ports.map(p => p.size);
         for (const size of sizes) pad = Math.max(pad, sizeWidth(size), sizeHeight(size));
         pad += el.insulation?.thicknessMm ?? 0;
+        // Drawing sections only carry the tubes. The live fitting can also
+        // have turning vanes, cap discs and plugs outside those rings.
+        if (el.kind === "run_fitting" && el.family) {
+          const body = fittingBody(model.elements, el);
+          if (body.plates.length) {
+            const points = fittingMesh(body).positions;
+            const z = levelElevationOf(model.elements, el.levelId);
+            for (let i = 0; i < points.length; i += 3) grow(points[i]!, points[i + 1]!, points[i + 2]! + z);
+          }
+        }
       }
       if (lo.every(Number.isFinite) && hi.every(Number.isFinite) && [0, 1, 2].some(k =>
         hi[k]! + pad < reach.min[k]! - 0.001 || lo[k]! - pad > reach.max[k]! + 0.001)) continue;
