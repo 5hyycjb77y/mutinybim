@@ -26,6 +26,9 @@ import { renderCircuits, circuitsMap, setCircuitsMap } from "./circuits-ui";
 import { parseMap } from "./circuits";
 import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
 import { mountShower } from "./shower-tab";
+import { daylightModel } from "./daylight-model";
+import { estimateRoomSun, type RoomSunEstimate } from "./room-daylight";
+import { mountRoomDaylight, unmountRoomDaylight } from "./room-daylight-card";
 import { renderBookcases, unmountBookcases } from "./bookcases-card";
 import { tapeMeasurements } from "./tape-measurements";
 import { renderTape, unmountTape } from "./tape-tab";
@@ -244,9 +247,10 @@ const rooms = () => house.rooms().filter(r => r.area > 1).sort((a, b) => b.area 
 function renderPanel() {
   const P = $("panel"); const problems = house.check();
   P.classList.toggle("wide", tab === "ask" && askState.tried.length > 0);
-  P.classList.toggle("tall", tab === "circuits" || tab === "bookcases" || tab === "tape");
+  P.classList.toggle("tall", tab === "circuits" || tab === "bookcases" || tab === "tape" || tab === "light");
   if (tab !== "bookcases") unmountBookcases();
   if (tab !== "tape") unmountTape();
+  if (tab !== "light") unmountRoomDaylight();
   if (tab === "rooms") {
     P.innerHTML = `<h2>The house</h2><p class="lede">${rooms().length} rooms. Pick one to look at it, or walk in.</p>
       <div class="list">${rooms().map(r => `<div class="row${r.id === roomId ? " on" : ""}" data-room="${r.id}"><span class="name">${esc(r.name)}</span><span class="meta">${area(r.area)}</span><button class="go" data-walk="${r.id}">Walk in</button></div>`).join("")}</div>
@@ -580,7 +584,9 @@ function showSun() {
   applySun(viewer, site, s, light.hour);
   const o = document.getElementById("sun-says"); if (o) o.innerHTML = `${MONTHS[light.month - 1].slice(0, 3)} ${light.day}, ${clock(light.hour)}<div class="small muted">The sun is ${says(s)}.</div>`;
 }
+let daylightCache: { model: ModelState; rows: RoomSunEstimate[] } | undefined;
 function renderLight(P: HTMLElement) {
+  unmountRoomDaylight();
   const [rise, set] = daylight(site, light.month, light.day);
   light.hour = Math.min(set, Math.max(rise, light.hour));
   P.innerHTML = `<h2>Light</h2><p class="lede">Scrub the sun through the day and the year and watch it move across the rooms. Times are sun time: noon is the sun at its highest.</p>
@@ -589,11 +595,15 @@ function renderLight(P: HTMLElement) {
     <div class="small muted" style="display:flex;justify-content:space-between"><span>Sunrise ${clock(rise)}</span><span>Sunset ${clock(set)}</span></div>
     <h3>Time of year</h3><input id="sun-m" type="range" min="1" max="12" step="1" value="${light.month}">
     <div class="small muted" style="display:flex;justify-content:space-between"><span>Jan</span><span>Jun</span><span>Dec</span></div>
-    <div class="btns"><button class="btn" data-at="6,21,9">June morning</button><button class="btn" data-at="12,21,12">Winter noon</button><button class="btn" data-at="9,21,17.5">Autumn evening</button></div>`;
+    <div class="btns"><button class="btn" data-at="6,21,9">June morning</button><button class="btn" data-at="12,21,12">Winter noon</button><button class="btn" data-at="9,21,17.5">Autumn evening</button></div><div id="room-daylight-card"></div>`;
   $("sun-h").oninput = () => { light.hour = Number(($("sun-h") as HTMLInputElement).value); showSun(); };
   $("sun-m").oninput = () => { light.month = Number(($("sun-m") as HTMLInputElement).value); renderLight(P); showSun(); };
   P.querySelectorAll<HTMLElement>("[data-at]").forEach(b => b.onclick = () => { const [m, d, h] = b.dataset.at!.split(",").map(Number); light = { month: m, day: d, hour: h }; renderLight(P); showSun(); });
   showSun();
+  if (!daylightCache || daylightCache.model !== house.raw) {
+    daylightCache = { model: house.raw, rows: estimateRoomSun(site, daylightModel(house)) };
+  }
+  mountRoomDaylight($("room-daylight-card"), daylightCache.rows);
 }
 
 // ----- render this view -----

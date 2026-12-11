@@ -27,6 +27,17 @@
   #panel h2 { font:600 21px/1.2 var(--serif); margin:0 0 4px; }
   #panel h3 { font:600 12px/1 var(--sans); letter-spacing:.09em; text-transform:uppercase; color:var(--dim); margin:20px 0 8px; }
   #panel p.lede { color:var(--dim); margin:0 0 12px; }
+  #panel .room-daylight { margin-top:0.75rem; color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
+  #panel .room-daylight [data-slot="card"] { display:grid; gap:0.75rem; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .room-daylight h2, #panel .room-daylight h3 { color:var(--mutiny-text); font-family:var(--mutiny-font-heading); overflow-wrap:anywhere; }
+  #panel .room-daylight [data-slot="card-description"], #panel .room-daylight small { color:var(--mutiny-muted); }
+  #panel .room-daylight [data-slot="card-content"], #panel .room-daylight [data-slot="field"] { display:grid; gap:0.5rem; }
+  #panel .room-daylight [data-slot="native-select"] { max-width:100%; min-height:2.5rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .room-daylight :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  #panel .daylight-bar-row { display:grid; grid-template-columns:max-content minmax(0, 1fr) max-content; align-items:center; gap:0.5rem; }
+  #panel .daylight-bar-track { height:0.5rem; background:var(--mutiny-subtle); border-radius:var(--mutiny-radius); }
+  #panel .daylight-bar-fill { height:100%; background:var(--mutiny-accent); border-radius:var(--mutiny-radius); }
+
   /* Chester uses no Tailwind pipeline. Render the shared components' data slots with Mutiny tokens. */
   #panel .bookcases-card { color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
   #panel .bookcases-card [data-slot="card"] { display:grid; gap:0.75rem; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
