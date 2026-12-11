@@ -50,7 +50,17 @@ if (V2) {
   if (!r.ok) throw new Error(`moving LIV: ${r.error}`);
   console.log(`v2: living-room run ${((back - front) / IN).toFixed(2)} in between the corners; LIV moved ${(dy / IN).toFixed(2)} in (now ${((front + back) / 2).toFixed(1)})`);
   base = JSON.parse(JSON.stringify(h0.raw));
+  // --opening=<in>: the opening's clear width. Mike, 11 Dec: the corner tape is "bang on", so 56 + 56 on the model's 163.95 in
+  // run leaves 51.95: proof v2b uses 52, centred. The kernel has no command that resizes an opening, so the width is set
+  // on the bookcase copy directly (centre kept) and Mutiny's checks run on the result as always.
+  const ow = Number(process.argv.find(a => a.startsWith("--opening="))?.slice(10));
+  if (ow > 0) {
+    const d1 = base.elements[d0.id];
+    d1.width = mm(ow); d1.offset = d1.offset; // offset is the centre along the host: unchanged
+    console.log(`v2: opening width set to ${ow} in (${d1.width} mm), centred; model run − 2 × 56 = ${((back - front) / IN - 112).toFixed(2)} in`);
+  }
 }
+const TAG = process.argv.some(a => a.startsWith("--opening=")) ? "v2b" : "v2";
 
 // ── Where things are, read from the model ──
 const els0 = Object.values(base.elements) as any[];
@@ -153,7 +163,7 @@ function v2Option(): Option {
   const from = Y(-L.corner + 0.5), to = Y(L.corner - 0.5);
   const leafVals = (s: LeafSpec) => vals({ option: "A v2", leaf: s.label, width_in: s.width, depth_in: s.depth, height_in: s.height, wheels: "6 fixed polyurethane 3 × 1.25 in, on the rails", lock: "foot floor lock", bumper: "rubber at the leading edge", standoff_in: V2_STANDOFF });
   return {
-    key: "A2", file: "chester-bookcases-A-v2.model.json",
+    key: "A2", file: `chester-bookcases-A-${TAG}.model.json`,
     title: `Option A v2: maxed-out ${tv.width} in + ${bk.width} in shallow leaves on the taped walls; the TV leaf closes the opening, TV dead centre`,
     parts: [
       ...slideHardware("a2", WALL_X, 1, depth, from, to, stops, "option A v2", { top: tv.height, ledgerT: 0.75, standoff: V2_STANDOFF, step: STEP }),
@@ -337,6 +347,6 @@ for (const opt of OPTIONS) {
   for (const l of leaves) console.log(`   ${l.label}: ${l.weightLb.empty}–${l.weightLb.high} lb, ${l.bookFt} ft of shelf; max top-track reaction ${Math.max(0, ...l.tips.map(t => t.trackReactionLb))} lb${l.pivotHeadLb ? `; head pivot ${l.pivotHeadLb} lb` : ""}`);
   for (const r of refused) console.log("   REFUSED", r);
 }
-const reportFile = path.join(outDir, V2 ? "bookcases-v2.report.json" : "bookcases-twin.report.json");
+const reportFile = path.join(outDir, V2 ? `bookcases-${TAG}.report.json` : "bookcases-twin.report.json");
 fs.writeFileSync(reportFile, JSON.stringify(report, null, 2));
 console.log(`\nwrote ${reportFile}`);

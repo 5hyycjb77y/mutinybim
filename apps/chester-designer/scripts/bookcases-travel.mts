@@ -23,8 +23,8 @@ const kernel = await imp("packages/bim-kernel/src/index.ts");
 (await imp("packages/bim-first-party/src/index.ts")).installFirstPartyAddOns();
 const sha = (() => { try { return execFileSync("git", ["-C", moves, "log", "-1", "--format=%h %s"], { encoding: "utf8" }).trim(); } catch { return ""; } })();
 
-const V2 = process.argv.includes("--v2");
-const plan = JSON.parse(fs.readFileSync(path.join(dir, V2 ? "bookcases-v2.report.json" : "bookcases-twin.report.json"), "utf8"));
+const V2 = process.argv.includes("--v2") ? "v2" : process.argv.includes("--v2b") ? "v2b" : "";
+const plan = JSON.parse(fs.readFileSync(path.join(dir, V2 ? `bookcases-${V2}.report.json` : "bookcases-twin.report.json"), "utf8"));
 const leftOut: Record<string, { mark: string; awayMm: number }[]> = {};
 const load = (f: string) => { const s = sliceNear(JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))); leftOut[f] = s.left; return s.model; };
 const run = (m: any, cmds: object[]) => { let s = m; for (const c of cmds) { const r = kernel.executeCommand(s, c); if (!r.ok) throw new Error(r.error.message); s = r.model; } return s; };
@@ -127,6 +127,6 @@ out.frames = out.options.map((o: any) => {
   };
 });
 out.slice = { rule: `parts more than ${SLICE_MM} mm (plan) beyond the leaves' neighbourhood (wall faces ± 400 mm, opening ± 1 m) left out, each with its distance; Moves V1 can't read part-builder parts`, leftOut: leftOut[plan.options[0].file] };
-const outFile = path.join(dir, V2 ? "bookcases-v2-travel.json" : "bookcases-travel.json");
+const outFile = path.join(dir, V2 ? `bookcases-${V2}-travel.json` : "bookcases-travel.json");
 fs.writeFileSync(outFile, JSON.stringify(out, null, 2));
 console.log(`wrote ${outFile}`);

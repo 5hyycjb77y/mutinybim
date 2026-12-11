@@ -83,6 +83,14 @@ describe("leaf part type", () => {
       expect(L.tvClosed - L.tvLeaf.width / 2).toBeLessThan(-24 - 2.75); // covers the street-side casing
       expect(L.bookParked - L.bookLeaf.width / 2 - (L.tvClosed + L.tvLeaf.width / 2)).toBeCloseTo(0.5, 5); // meeting gap
     });
+    it("v2b, on the 52 in opening: the TV leaf stays 54½ and still closes the opening centred; the book leaf grows", () => {
+      const B = optionAv2({ openingWidth: 52, cornerToJamb: 56 });
+      expect(B.corner).toBe(82);
+      expect(B.tvLeaf.width).toBe(54.5);
+      expect(B.bookLeaf.width).toBe(53.25);
+      expect(B.tvClosed - B.tvLeaf.width / 2).toBeLessThan(-26); // past the jamb, onto the casing
+      expect(B.tvClosed - B.tvParked).toBe(53.75);
+    });
     it("the book leaf slides across to stop ½ in off the parked TV leaf", () => {
       expect(L.bookClosed - L.bookLeaf.width / 2 - (L.tvParked + L.tvLeaf.width / 2)).toBeCloseTo(0.5, 5);
     });
