@@ -248,7 +248,8 @@ function loadView(m: CircuitMap): string {
     <div class="field"><label>Heat, W/m²</label><input type="number" inputmode="numeric" data-hf="heatWPerM2" value="${m.house.heatWPerM2}"></div>
     <label class="small"><input type="checkbox" data-hf="heatAllMapped"${m.house.heatAllMapped ? " checked" : ""}> every baseboard is mapped with its watts (stop estimating)</label><br>
     <label class="small"><input type="checkbox" data-hf="heatPumpInterlocked"${m.house.heatPumpInterlocked ? " checked" : ""}> heat pump and baseboards can't run together (interlocked)</label>
-    ${hp ? `<div class="field"><label>Heat pump MCA</label><input type="number" inputmode="numeric" data-d="${hp.id}" data-df="mca" value="${hp.mca ?? ""}" placeholder="off the outdoor unit's plate"></div>` : ""}
+    <p class="small muted">With heat: the heat pump counts on top of the baseboards (both), unless an interlock keeps them from running together; only then does the larger alone count.</p>
+    ${hp ? `<div class="field"><label>Heat pump MCA</label><input type="number" inputmode="decimal" data-d="${hp.id}" data-df="mca" value="${hp.mca ?? ""}" placeholder="off the outdoor unit's plate"></div>${hp.mocp ? `<p class="small muted">Breaker: ${hp.mocp} A max per maker; confirm the breaker on site. The ducted indoor units are fed from the outdoor unit: no circuit of their own.</p>` : ""}` : ""}
     <p class="small muted">Living area is the rooms' inside area, garage left out; the code measures outside walls, a little more, which changes nothing here until 180 m². The Aztec radiant panels were disconnected in Oct 2026 and count nothing.</p>`;
 }
 

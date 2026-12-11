@@ -64,8 +64,10 @@ export interface Device {
   heightIn?: number;
   /** Nameplate or measured watts; absent: the kind's typical watts. */
   watts?: number;
-  /** For a heat pump: the nameplate's minimum circuit ampacity, read off the unit. */
+  /** For a heat pump: the nameplate's minimum circuit ampacity, read off the unit (or the maker's submittal). */
   mca?: number;
+  /** For a heat pump: the maker's maximum overcurrent protection (the biggest breaker it may have), amps. */
+  mocp?: number;
   label?: string;
   /** The breaker that kills it; null: not mapped yet. */
   breaker: string | null;
@@ -137,6 +139,7 @@ export function circuitReport(map: CircuitMap, breakerId: string): CircuitReport
   const ownWanted = live.filter(d => KINDS[d.kind].own && live.length > 1);
   if (ownWanted.length) flags.push({ level: "check", words: `${cap(named(ownWanted))} usually has a circuit of its own; this breaker also feeds ${live.length - 1} other thing${live.length > 2 ? "s" : ""}.` });
   const radiant = devices.filter(d => d.kind === "radiant");
+  for (const hp of live.filter(d => d.kind === "heat-pump" && d.mocp && b.amps > d.mocp!)) flags.push({ level: "over", words: `${cap(named([hp]))}: a ${b.amps} A breaker is over the maker's ${hp.mocp} A maximum (MOCP).` });
   if (radiant.length) flags.push({ level: "note", words: "Aztec radiant ceiling panels: disconnected in the Oct 2026 heat-pump job (they were under a provincial disconnect order). Confirm this breaker is off or removed." });
   if (!devices.length) flags.push({ level: "note", words: "Nothing mapped to it yet." });
   return { breaker: b, devices, rooms: [...new Set(devices.map(d => d.room))], count: devices.length, watts: w120 + w240, amps: r1(amps), pct, continuousAmps: r1(continuousAmps), marginW: r0(marginW), flags };
@@ -168,7 +171,7 @@ export function houseLoad(map: CircuitMap, extra: Device[] = [], without: string
   const pump = by("heat").filter(d => d.kind === "heat-pump" || d.kind === "air-handler").reduce((a, d) => a + wattsOf(d), 0);
   const heatW = h.heatPumpInterlocked ? Math.max(baseboards, pump) : baseboards + pump;
   const pumpKnown = by("heat").some(d => d.kind === "heat-pump" && d.mca);
-  lines.push({ label: "Electric heat", watts: r0(heatDemand(heatW)), how: `${h.heatAllMapped ? `${kw(boards)} of mapped baseboards` : boards >= estimate ? `${kw(boards)} of mapped baseboards (more than the area estimate)` : `baseboards ${kw(estimate)} estimated at ${h.heatWPerM2} W/m² until they're all mapped (${kw(boards)} mapped so far)`}${pumpKnown ? ` ${h.heatPumpInterlocked ? "or" : "+"} heat pump ${kw(pump)} (nameplate MCA × 240 V)` : " + heat pump: not in yet, read its nameplate MCA"}; first 10 kW at 100 %, the rest at 75 % (Rules 8-200(1)(a)(iii), 62-118).` });
+  lines.push({ label: "Electric heat", watts: r0(heatDemand(heatW)), how: `${h.heatAllMapped ? `${kw(boards)} of mapped baseboards` : boards >= estimate ? `${kw(boards)} of mapped baseboards (more than the area estimate)` : `baseboards ${kw(estimate)} estimated at ${h.heatWPerM2} W/m² until they're all mapped (${kw(boards)} mapped so far)`}${pumpKnown ? ` ${h.heatPumpInterlocked ? "or" : "+"} heat pump ${kw(pump)} (MCA × 240 V)` : " + heat pump: not in yet, read its nameplate MCA"}; first 10 kW at 100 %, the rest at 75 % (Rules 8-200(1)(a)(iii), 62-118).${pumpKnown ? ` ${h.heatPumpInterlocked ? "Interlocked, so they never run together: only the larger of the two counts (Rule 8-106)." : "Both count: without an interlock the heat pump and the baseboards can run together. Only an interlock lets the larger alone count (Rule 8-106)."}` : ""}` });
   if (!pumpKnown) note.push("The heat pump (Oct 2026) isn't in the total yet: read the outdoor unit's nameplate MCA. Each 10 A of MCA adds 2.4 kW of heat, about 7.5 A at the service once heat is over 10 kW.");
   const ranges = by("range").map(wattsOf).sort((a, b) => b - a);
   const range = ranges.length ? 6000 + 0.4 * Math.max(0, ranges[0] - 12000) : 0;
@@ -243,7 +246,7 @@ export function whatIf(map: CircuitMap, p: Proposal): WhatIf {
     ? `Service: about ${service.afterA} A of ${map.panel.serviceA} A after (was ${service.beforeA} A), ${service.headroomA} A to spare.${service.headroomA < 10 ? " That's tight." : ""}`
     : `Service: about ${service.afterA} A against ${map.panel.serviceA} A: over. It needs load management (an EVEMS for a charger), a load taken off, or a bigger service.`);
   if (/laundry/i.test(p.room)) words.push("The laundry got new electrical in the Oct 2026 heat-pump job (\"additional electrical & dryer vent\"): map the laundry breakers first; this answer only knows what's mapped.");
-  if (p.kind === "ev-charger" || p.kind === "heat-pump") words.push("The heat pump isn't in the service total until its nameplate MCA is read; read it before deciding on anything big.");
+  if ((p.kind === "ev-charger" || p.kind === "heat-pump") && !map.devices.some(d => d.kind === "heat-pump" && d.mca)) words.push("The heat pump isn't in the service total until its nameplate MCA is read; read it before deciding on anything big.");
   return { kind: p.kind, watts, ownCircuit: own, ...(needsNew ? { circuit: info.own! } : {}), candidates, ...(reuse ? { reuse } : {}), spaces, service, words };
 }
 
@@ -298,7 +301,9 @@ export function seedMap(rooms: { name: string; centre: Point }[], livingM2: numb
     d("e-light-2", "light", "Entry / hall", at("Entry / hall", 0.4, 0), "report", { label: "Entry ceiling light", note: "Not working at inspection" }),
     d("ld-floorheat", "baseboard", "Living / dining", at("Living / dining", 0, -1.5), "report", { label: "Floor-register heater", note: "Not working at inspection" }),
     // The Oct 2026 heat-pump job.
-    d("hp-outdoor", "heat-pump", "Outside", undefined, "hvac", { label: "Heat pump outdoor unit MXHSA3652AV1", note: "3 ton multi-zone, Oct 2026, wired to the garage panel through an outdoor disconnect and surge protector. Read the nameplate MCA / MOP; nobody has yet." }),
+    // Moovair submittal / install manual (CHESTER-HEATPUMP-SPECS.md): 208–230 V 1-phase, MCA 30.5 A, MOCP 35 A. The two
+    // ducted indoor units take their power from the outdoor unit, so they get no circuit of their own.
+    d("hp-outdoor", "heat-pump", "Outside", undefined, "hvac", { label: "Heat pump outdoor unit MXHSA3652AV1", mca: 30.5, mocp: 35, note: "3 ton multi-zone, Oct 2026, wired to the garage panel through an outdoor disconnect and surge protector. 208–230 V 1-phase; MCA 30.5 A, MOCP 35 A (Moovair submittal / install manual). Breaker not yet seen on site: 35 A max per maker; confirm breaker. The two ducted indoor units are fed from this unit: no separate circuit." }),
     d("hp-radiant", "radiant", K, at(K, 1.2, -1.2), "report", { label: "Aztec radiant ceiling panels", off: true, note: "Disconnected Oct 2026 in the heat-pump job: confirm the breakers are off or removed." }),
   ];
   return {

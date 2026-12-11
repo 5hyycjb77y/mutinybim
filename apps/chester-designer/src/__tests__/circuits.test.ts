@@ -143,14 +143,36 @@ describe("Chester's seed and keeping the map", () => {
     expect(m.devices.every(d => d.breaker === null)).toBe(true);
     expect(m.devices.filter(d => d.from === "model").length).toBe(9);
     expect(m.devices.find(d => d.kind === "radiant")!.off).toBe(true);
-    expect(m.devices.find(d => d.kind === "heat-pump")!.mca).toBeUndefined();
+    // The maker's numbers (Moovair submittal / install manual); the breaker itself not yet seen on site.
+    const hp = m.devices.find(d => d.kind === "heat-pump")!;
+    expect(hp).toMatchObject({ mca: 30.5, mocp: 35, breaker: null });
+    expect(hp.note).toMatch(/35 A max per maker; confirm breaker/);
+    expect(hp.note).toMatch(/fed from this unit: no separate circuit/);
+    expect(m.devices.filter(d => d.kind === "air-handler")).toHaveLength(0);
     expect(findLaundry(ROOMS).room).toBe("Laundry");
     expect(findLaundry([{ name: "Garage" }]).room).toBeNull();
   });
-  test("Chester's design estimate today: 6 kW basic, 13.35 kW heat, range, dryer + tank", () => {
-    const h = houseLoad(seedMap(ROOMS, 133.5));
-    expect(h.watts).toBe(6000 + 12513 + 6000 + 2000);
-    expect(h.amps).toBe(110.5);
+  test("Chester's design estimate today: 6 kW basic, 13.35 kW baseboards + the 7.32 kW heat pump, range, dryer + tank", () => {
+    const m = seedMap(ROOMS, 133.5), h = houseLoad(m);
+    // Not interlocked: both count. 13,350 + 30.5 A × 240 V = 20,670 W of heat; 10 kW at 100 %, the rest at 75 %.
+    expect(h.lines.find(l => l.label === "Electric heat")!.watts).toBe(18003);
+    expect(h.watts).toBe(6000 + 18003 + 6000 + 2000);
+    expect(h.amps).toBe(133.3);
+    expect(h.headroomA).toBeLessThan(0);
+    expect(h.lines.find(l => l.label === "Electric heat")!.how).toMatch(/Both count: without an interlock/);
+    expect(h.note.join(" ")).not.toMatch(/isn't in the total yet/);
+    // Interlocked: only the larger (the baseboards' 13.35 kW) counts.
+    m.house.heatPumpInterlocked = true;
+    expect(houseLoad(m).amps).toBe(110.5);
+    expect(houseLoad(m).lines.find(l => l.label === "Electric heat")!.how).toMatch(/only the larger of the two counts/);
+  });
+  test("a heat-pump breaker over the maker's maximum is flagged", () => {
+    const m = seedMap(ROOMS, 133.5);
+    m.breakers.push({ id: "hp40", slot: 9, poles: 2, amps: 40, label: "Heat pump", kind: "standard" }, { id: "hp35", slot: 11, poles: 2, amps: 35, label: "Heat pump", kind: "standard" });
+    m.devices.find(d => d.kind === "heat-pump")!.breaker = "hp40";
+    expect(circuitReport(m, "hp40")!.flags.map(f => f.words).join(" ")).toMatch(/40 A breaker is over the maker's 35 A maximum/);
+    m.devices.find(d => d.kind === "heat-pump")!.breaker = "hp35";
+    expect(circuitReport(m, "hp35")!.flags.some(f => /MOCP/.test(f.words))).toBe(false);
   });
   test("round trip: JSON out, JSON in, also from inside a note for Mike", () => {
     const m = stampMap(seedMap(ROOMS, 133.5)); m.breakers.push({ id: "b1", slot: 1, poles: 1, amps: 15, label: "Kitchen", kind: "standard" }); m.devices[0].breaker = "b1";
