@@ -7,6 +7,7 @@ import type { BimElement, ElementId, PartTypeElement } from "../types";
 import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "../part-model/formula";
 import { activeServiceRegistry, connectorDomainIds, isKnownLoadService, isKnownSystemKind, loadServiceIds, serviceLabel, serviceWriteFeature, systemKindIds, type ServiceRegistry } from "./registry";
 import { peerReads } from "../elements/feature";
+import { elementsOfKind } from "../store";
 import { CONNECTOR_END_TYPES_FEATURE, CONNECTOR_ROLE_FEATURE, LINKS_DESIGN_FEATURE, PARTS_CONNECTOR_DISPOSITIONS_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE } from "./types";
 import { BUILTIN_CONNECTOR_IDS, BUILTIN_SERVICES, BUILTIN_SYSTEM_KIND_IDS } from "./builtin";
 import { BUILTIN_LIBRARY_VERSION } from "../library/builtin";
@@ -23,8 +24,8 @@ import { PARTS_POSITION_VALUES_FEATURE } from "../part-model/clearance";
  * policy gated record steps use (`schema-version/registry.ts`). Ids a record
  * already carried pass untouched, so a newer peer's kind round-trips.
  *
- * Undo restores stored records exactly and is decided with no upgrades; the
- * gate stands aside for it too.
+ * Undo restores stored records exactly and is decided with no upgrades.
+ * Capability checks stand aside, but undo cannot strand a saved slider.
  */
 
 /** Probe the upgrade policy for one feature through its public step check. A null feature answers "not inside undo". */
@@ -266,20 +267,33 @@ function linkForPeer(working: Record<string, BimElement>, next: ServiceLink, pri
 }
 
 function checkTouched(base: Readonly<Record<string, BimElement>>, working: Record<string, BimElement>, touchedIds: readonly ElementId[]): void {
-  if (decidingUndo()) return;
-  const before = new Map<string, View>();
-  const after = new Map<string, View>();
-  // Deleting an occupied guide requires an explicit detach (or deletion
-  // of its child in the same step). Never leave a parent ID available for
-  // silent reassociation after an ordinary edit. No scan on ordinary inserts.
+  const undo = decidingUndo();
+  // Check the edited draft: paired removal and explicit detach are allowed.
+  // A newer child may reference a part an earlier undo would remove.
   const removedParts = new Set(touchedIds.filter(id => base[id]?.kind === "part" && working[id]?.kind !== "part"));
-  if (removedParts.size > 0) for (const child of Object.values(working)) {
-    if (child.kind !== "part") continue;
+  if (removedParts.size > 0) for (const child of elementsOfKind(working, "part")) {
     const ref = storedSliderParentRef(child)?.partId;
     if (typeof ref === "string" && removedParts.has(ref as ElementId)) {
-      refuse("has_dependents",`Detach "${child.id}"'s saved slider before deleting its parent "${ref}".`,[ref as ElementId,child.id]);
+      refuse(undo ? "undo_refused" : "has_dependents", `Detach "${child.id}"'s saved slider before deleting its parent "${ref}".`, [ref as ElementId, child.id]);
     }
   }
+  if (undo) {
+    // An inverse can restore a child's attachment without removing any guide.
+    // Refuse a new reference to an absent guide, but leave unchanged historic
+    // references alone and restore records exactly when the guide is present.
+    for (const id of touchedIds) {
+      const restored = working[id];
+      if (restored?.kind !== "part") continue;
+      const ref = storedSliderParentRef(restored)?.partId;
+      if (typeof ref !== "string" || working[ref]?.kind === "part") continue;
+      const prior = base[id];
+      if (prior?.kind === "part" && storedSliderParentRef(prior)?.partId === ref) continue;
+      refuse("undo_refused", `Can't restore "${id}"'s saved slider because its guide "${ref}" is missing. Restore the guide first.`, [ref as ElementId, id]);
+    }
+    return;
+  }
+  const before = new Map<string, View>();
+  const after = new Map<string, View>();
   for (const id of touchedIds) {
     const next = working[id];
     if (!next) continue;

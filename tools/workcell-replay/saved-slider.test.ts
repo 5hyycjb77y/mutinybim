@@ -1,7 +1,8 @@
 /** @jest-environment node */
 import { asRevision, DEFAULT_SETTINGS, ELEMENTS_CREATE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE,
-  PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE, type ModelState, type PartInstance, type StraightSliderAttachment } from "@permitzip/bim-kernel";
+  PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE, type Command, type ModelState, type PartInstance, type StraightSliderAttachment } from "@permitzip/bim-kernel";
 import { defineScript, isSliderCheckCurrent, runScript, sliceModel, workcells, type SavedSliderRead } from "@permitzip/bim-script";
+import { InMemoryCommitStore, Sequencer } from "@permitzip/bim-sync";
 import { modelFileText, parseModelFile } from "../../packages/bim-cli/src/model-file";
 import { Log } from "../../packages/bim-kernel/__tests__/a13a-fixtures";
 import fixture, { transfer } from "./workcell";
@@ -37,7 +38,10 @@ const proof = (r:SavedSliderRead) => {
   return c;
 };
 function part(m:Log,id="shuttle"):PartInstance {
-  const p=m.head.elements[id];
+  return savedPart(m.head,id);
+}
+function savedPart(model:ModelState,id="shuttle"):PartInstance {
+  const p=model.elements[id];
   if(p?.kind!=="part")throw Error("Expected part");
   return p;
 }
@@ -179,4 +183,158 @@ it("saved frame yaw edit changes the world slide axis, and never auto-moves its 
   expect(b.resolution.to.frameOriginMm[0]).toBeCloseTo(1800,8);
   expect(b.answer.state).toBe("clear");
   expect(isSliderCheckCurrent(proof(a),b)).toBe(false);
+});
+
+it("slider removal: checks the edited draft without enumerating the whole element table", async () => {
+  const m = await author();
+  direct(m);
+  const values = Object.values;
+  let wholeTableReads = 0;
+  const spy = jest.spyOn(Object, "values").mockImplementation((record: object) => {
+    // This is the post-removal model draft, not the command's input or undo log.
+    if (Object.hasOwn(record, "deck") && Object.hasOwn(record, "shuttle") && !Object.hasOwn(record, "guide")) {
+      wholeTableReads += 1;
+    }
+    return values(record);
+  });
+  let refused: string;
+  try {
+    refused = m.refused({type:"delete_elements",ids:["guide"],policy:"cascade"});
+  } finally {
+    spy.mockRestore();
+  }
+  expect(refused).toContain('Detach "shuttle"');
+  expect(wholeTableReads).toBe(0);
+});
+
+/** The actual authority supplies the no-upgrades scope during undo. */
+async function sliderAuthority(start: ModelState) {
+  const store = new InMemoryCommitStore(start);
+  const authority = await Sequencer.start(store);
+  authority.setUpgradePolicy(() => true);
+  let key = 0;
+  const submit = async (command: Command) => authority.submit({
+    idempotencyKey: `slider-authority-${++key}`,
+    actor: {id:"slider-author",name:"Slider author",kind:"human"},
+    baseRevision: (await store.head()).revision, command,
+  });
+  return {
+    authority, store, submit,
+    commit: async (command: Command): Promise<number> => {
+      const outcome = await submit(command);
+      if (outcome.status !== "committed") throw Error(`${command.type}: ${outcome.error.message}`);
+      return outcome.revision;
+    },
+  };
+}
+
+it("slider removal: undo of guide creation cannot strand a later attachment", async () => {
+  const { store, submit, commit } = await sliderAuthority((await author()).head);
+  const create = await commit({type:"copy_elements",ids:["guide"],newIds:["late-guide"],delta:{x:0,y:0}});
+  const saved = {...attachment,parent:{...attachment.parent,partId:"late-guide"}};
+  const attach = await commit({type:"set_straight_slider",childId:"shuttle",attachment:saved});
+  const before = await store.head();
+  const attempt = await submit({type:"undo",revision:create});
+  const decided = await store.head();
+  expect({
+    attempt, guideRemains: decided.elements["late-guide"]?.kind === "part",
+    relationRemains: savedPart(decided).straightSlider?.parent.partId,
+  }).toMatchObject({
+    attempt:{status:"rejected", error:{code:"undo_refused", message:expect.stringContaining('Detach "shuttle"')}},
+    guideRemains:true, relationRemains:"late-guide",
+  });
+  expect(decided).toBe(before);
+  expect(savedPart(before).straightSlider).toEqual(saved);
+
+  await commit({type:"undo",revision:attach});
+  await commit({type:"undo",revision:create});
+  const after = await store.head();
+  expect(after.elements["late-guide"]).toBeUndefined();
+  expect(savedPart(after).straightSlider).toBeUndefined();
+});
+
+it.each(["delete pair","detach then delete"] as const)("slider removal: %s remains undoable without feature-gating the historic records", async (mode) => {
+  const { authority, store, commit } = await sliderAuthority((await author()).head);
+  await commit({type:"set_straight_slider",childId:"shuttle",attachment});
+  const before = await store.head();
+  const remove = mode === "delete pair"
+    ? await commit({type:"delete_elements",ids:["guide","shuttle"],policy:"cascade"})
+    : await commit({type:"batch_edits",commands:[
+      {type:"set_straight_slider",childId:"shuttle",attachment:null},
+      {type:"delete_elements",ids:["guide"],policy:"cascade"},
+    ]});
+  const deleted = await store.head();
+  expect(deleted.elements.guide).toBeUndefined();
+  if (mode === "delete pair") expect(deleted.elements.shuttle).toBeUndefined();
+  else expect(savedPart(deleted).straightSlider).toBeUndefined();
+
+  authority.setUpgradePolicy((f) => f !== PARTS_SAVED_SLIDER_FEATURE);
+  const undo = await commit({type:"undo",revision:remove});
+  const restored = await store.head();
+  // Revision/authorship metadata advances; the original relationship and the
+  // geometry/placement records are restored unchanged.
+  const values = ({version:_version,authoredRev:_authoredRev,...rest}:PartInstance)=>rest;
+  for (const id of ["guide","shuttle"]) expect(values(savedPart(restored,id))).toEqual(values(savedPart(before,id)));
+
+  // The inverse again removes the guide and either removes or detaches the
+  // rider in the same draft. The guard must look at that draft, not its base.
+  await commit({type:"undo",revision:undo});
+  const redone = await store.head();
+  expect(redone.elements.guide).toBeUndefined();
+  if (mode === "delete pair") expect(redone.elements.shuttle).toBeUndefined();
+  else expect(savedPart(redone).straightSlider).toBeUndefined();
+});
+
+it("slider restoration: undo cannot restore a detached relation after the guide is deleted", async () => {
+  const { store, submit, commit } = await sliderAuthority((await author()).head);
+  await commit({type:"set_straight_slider",childId:"shuttle",attachment});
+  await commit({type:"park_straight_slider",childId:"shuttle",at:"Transfer"});
+  const attached = savedPart(await store.head()).straightSlider;
+  expect(attached?.parked).toBe("Transfer");
+  const detach = await commit({type:"set_straight_slider",childId:"shuttle",attachment:null});
+  const remove = await commit({type:"delete_elements",ids:["guide"],policy:"cascade"});
+  const detached = await store.head();
+  expect(detached.elements.guide).toBeUndefined();
+  expect(savedPart(detached).straightSlider).toBeUndefined();
+
+  expect(await submit({type:"undo",revision:detach})).toMatchObject({
+    status:"rejected", error:{code:"undo_refused",elementIds:["guide","shuttle"]},
+  });
+  expect(await store.head()).toBe(detached);
+  expect(await store.changesSince(detached.revision)).toEqual([]);
+
+  await commit({type:"undo",revision:remove});
+  await commit({type:"undo",revision:detach});
+  expect(savedPart(await store.head()).straightSlider).toEqual(attached);
+});
+
+it("slider restoration: undo restores the exact attachment if the guide is still present", async () => {
+  const { authority, store, commit } = await sliderAuthority((await author()).head);
+  await commit({type:"set_straight_slider",childId:"shuttle",attachment});
+  await commit({type:"park_straight_slider",childId:"shuttle",at:"Transfer"});
+  const before = await store.head();
+  const detach = await commit({type:"set_straight_slider",childId:"shuttle",attachment:null});
+  expect(savedPart(await store.head()).straightSlider).toBeUndefined();
+
+  authority.setUpgradePolicy((f) => f !== PARTS_SAVED_SLIDER_FEATURE);
+  await commit({type:"undo",revision:detach});
+  const restored = await store.head();
+  const values = ({version:_version,authoredRev:_authoredRev,...rest}:PartInstance)=>rest;
+  expect(values(savedPart(restored))).toEqual(values(savedPart(before)));
+  expect(restored.elements.guide).toEqual(before.elements.guide);
+});
+
+it("slider restoration: undo of an unrelated pose edit leaves an unchanged historic reference alone", async () => {
+  const model = await author();
+  direct(model);
+  const elements = {...model.head.elements};
+  delete elements.guide; // Historic/imported input, not a new reference made by undo.
+  const { store, commit } = await sliderAuthority({...model.head,elements});
+  const original = savedPart(await store.head());
+  const move = await commit({type:"move_elements",ids:["shuttle"],delta:{x:0,y:60}});
+  await commit({type:"undo",revision:move});
+  const restored = await store.head();
+  expect(restored.elements.guide).toBeUndefined();
+  expect(savedPart(restored).straightSlider).toEqual(original.straightSlider);
+  expect(savedPart(restored).position).toEqual(original.position);
 });
