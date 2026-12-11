@@ -142,7 +142,7 @@ it('discards the private scrub when the live view changes while keeping full tra
 })
 
 it('clamps a travel scrub to the proved clear side and saves that value only after Set', () => {
-  const model = { elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
   mockedTravelContact.mockReturnValue({ kind: 'contact-bracket', clearValue: 0.4, contactValue: 0.5, obstacleId: 'bollard' })
   const onCommand = jest.fn()
   const onPreview = jest.fn()
@@ -155,13 +155,15 @@ it('clamps a travel scrub to the proved clear side and saves that value only aft
   expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Stopped before contact')
   expect(onCommand).not.toHaveBeenCalled()
   fireEvent.click(button('Set'))
-  expect(onCommand).toHaveBeenCalledWith({ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.4 } })
+  // The checked stop holds only on Rev 7: the server refuses it if anything lands first.
+  expect(onCommand).toHaveBeenCalledWith({ type: 'batch_edits', label: 'Set position', expectedHeadRevision: 7,
+    commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.4 } }] })
 })
 
 it('rechecks at Set and requires a second Set after the current model moves an obstacle', () => {
-  const model = { elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
   const bollard = { ...part, id: 'bollard' as PartInstance['id'], position: { x: 250, y: 0 } }
-  const updated: ModelState = { ...model, elements: { ...model.elements, bollard } }
+  const updated: ModelState = { ...model, revision: 8 as ModelState['revision'], elements: { ...model.elements, bollard } }
   let live = model
   const getTravelModel = jest.fn(() => live)
   mockedTravelContact.mockImplementation(snapshot => snapshot === updated
@@ -178,11 +180,12 @@ it('rechecks at Set and requires a second Set after the current model moves an o
   expect(onCommand).not.toHaveBeenCalled()
   expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Review the updated stop')
   fireEvent.click(button('Set'))
-  expect(onCommand).toHaveBeenCalledWith({ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.2 } })
+  expect(onCommand).toHaveBeenCalledWith({ type: 'batch_edits', label: 'Set position', expectedHeadRevision: 8,
+    commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.2 } }] })
 })
 
 it('does not preview or save unsupported travel', () => {
-  const model = { elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
   mockedTravelContact.mockReturnValue({ kind: 'not-checked', reason: 'hinge geometry unsupported' })
   const onCommand = jest.fn()
   const onPreview = jest.fn()
