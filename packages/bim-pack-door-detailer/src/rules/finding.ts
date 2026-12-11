@@ -32,3 +32,13 @@ export function modelMessage(ctx: RuleContext, door: Door, setId: string, verdic
   // The outcome comes first, so a long mark or set id can only cut the explanation.
   return clip(`${doorName(ctx, door)}: ${verdict.opening} model fails ${first.property} (${meaningOf(verdict.opening, first.property)}) ${whereText(first, verdict.opening)}; set ${quoted(setId, 24)}${more}.`);
 }
+
+/**
+ * The finding's subject: the set, the opening model and the broken properties this rule owns, sorted. It is part of
+ * the finding id, so accepting one failure never covers a different one on the same door: rewiring that breaks
+ * another property reopens the finding.
+ */
+export function modelSubject(setId: string, verdict: ModelVerdict, own: readonly Violation<State>[]): string {
+  const properties = [...new Set(own.map((v) => v.property))].sort();
+  return `${setId}/${verdict.opening}:${properties.join(",")}`;
+}

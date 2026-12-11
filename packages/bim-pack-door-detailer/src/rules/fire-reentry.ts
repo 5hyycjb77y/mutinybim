@@ -10,7 +10,7 @@ import type { RuleDef } from "@permitzip/bim-pack/runtime";
 import { doorOf } from "bim-pack-openings";
 import { checkDoor } from "../check-door";
 import { PACK_ID, RULE_IDS } from "../ids";
-import { at, isFireReentry, modelMessage } from "./finding";
+import { at, isFireReentry, modelMessage, modelSubject } from "./finding";
 
 const fireReentry: RuleDef = {
   id: RULE_IDS.fireReentry,
@@ -26,9 +26,10 @@ const fireReentry: RuleDef = {
     if (!door) return;
     const check = checkDoor(ctx.model.elements, el);
     if (check.s !== "checked") return;
-    const message = modelMessage(ctx, door, check.setId, check.verdict, check.verdict.violations.filter(isFireReentry));
+    const own = check.verdict.violations.filter(isFireReentry);
+    const message = modelMessage(ctx, door, check.setId, check.verdict, own);
     if (message === null) return;
-    ctx.emit({ rule: RULE_IDS.fireReentry, severity: "error", elementIds: [door.id], at: at(ctx, door), message });
+    ctx.emit({ rule: RULE_IDS.fireReentry, severity: "error", elementIds: [door.id], subject: modelSubject(check.setId, check.verdict, own), at: at(ctx, door), message });
   },
 };
 
