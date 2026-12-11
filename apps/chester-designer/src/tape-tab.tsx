@@ -87,7 +87,7 @@ export function renderTape(host: HTMLElement, modelId: string, revision: number,
     host.replaceChildren(mount);
     root = createRoot(mount);
   }
-  root.render(<MutinyThemeProvider><TapePanel key={modelId} modelId={modelId} revision={revision} rows={rows} /></MutinyThemeProvider>);
+  root.render(<MutinyThemeProvider className="tape-tab"><TapePanel key={modelId} modelId={modelId} revision={revision} rows={rows} /></MutinyThemeProvider>);
 }
 
 export function unmountTape() {

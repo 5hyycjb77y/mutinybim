@@ -46,6 +46,15 @@
   #panel .bookcases-card [data-slot="card-content"], #panel .bookcases-card [data-slot="field"] { display:grid; gap:0.5rem; }
   #panel .bookcases-card [data-slot="input"], #panel .bookcases-card [data-slot="native-select"] { width:100%; min-height:2.5rem; min-width:0; padding:0.25rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
   #panel .bookcases-card :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  /* The Tape tab uses the same shared components: same tokens, so its text follows the card in dark mode. */
+  #panel .tape-tab { color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
+  #panel .tape-tab [data-slot="card"] { display:grid; gap:0.75rem; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .tape-tab h2, #panel .tape-tab h3 { color:var(--mutiny-text); font-family:var(--mutiny-font-heading); }
+  #panel .tape-tab [data-slot="card-description"], #panel .tape-tab small { color:var(--mutiny-muted); }
+  #panel .tape-tab [data-slot="card-content"], #panel .tape-tab [data-slot="field"] { display:grid; gap:0.5rem; }
+  #panel .tape-tab [data-slot="input"], #panel .tape-tab [data-slot="native-select"] { width:100%; min-height:2.5rem; min-width:0; padding:0.25rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .tape-tab :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  #panel .tape-tab [data-slot="badge"] { display:inline-block; padding:0 0.4rem; color:var(--mutiny-accent-foreground); background:var(--mutiny-accent); border-radius:var(--mutiny-radius); }
 
   .list { display:flex; flex-direction:column; gap:2px; }
   .row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; cursor:pointer; border:0; background:none; text-align:left; width:100%; }
