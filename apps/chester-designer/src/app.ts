@@ -17,7 +17,8 @@ import { planSvg } from "./plan";
 import { PRESETS } from "./presets";
 import { ask, summarize, tryOption, type Tried } from "./ask";
 import { roughWords } from "./rough-price";
-import { load, save, forget, download, parseFile, type Saved } from "./store";
+import { load, save, forget, download, saveBlob, parseFile, type Saved } from "./store";
+import { packJob, moodsFor, jobFileName, sceneToModelMm, slug, QUALITY, type RenderJob } from "./render-job";
 import { openTellMike, FEEDBACK_URL } from "./feedback";
 import { APPLIANCES, GUIDE, LINE_NAME, WORDS, checkKitchen, elevationSvg, inch, sizesFor, swap, toLine, type Finding, type Line, type Reflow, type Run } from "./kitchen";
 import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
@@ -291,7 +292,7 @@ function renderWalls(P: HTMLElement) {
     card = `<div class="card"><div class="t">Opened up: ${esc(opened.name)}</div>
       ${(() => { const focus = house.rooms().find(r => r.id === opened!.room)?.outline; return `<div class="pair"><div><div class="small muted">Before</div>${planSvg(opened.before, { highlight: opened.wallId, focus })}</div><div><div class="small muted">After: one room, the beam in red</div>${planSvg(house, { focus, room: house.rooms().find(r => r.id === opened!.room)?.name })}</div></div>`; })()}
       ${opened.beam && opened.beamId ? beamHtml(byIdOld(opened), opened.beam, opened.price, true) : `<p class="small">Nothing above needed it, so no beam. ${esc(DESIGN_LEVEL)}</p>`}
-      <div class="btns">${opened.room ? `<button class="btn primary" id="w-walk">Walk the room</button>` : ""}<button class="btn" id="w-undo">Put it back</button></div></div>`;
+      <div class="btns">${opened.room ? `<button class="btn primary" id="w-walk">Walk the room</button>` : ""}<button class="btn" id="w-render" title="Two pictures from where you're looking: the wall in, and the wall out">Render before and after</button><button class="btn" id="w-undo">Put it back</button></div></div>`;
   } else if (sel) {
     const o = OLD_WALLS.find(x => x.wall.id === sel.id), v = VERDICT_WORDS[sel.verdict];
     const b = sel.tributary && (sel.verdict === "likely" || sel.verdict === "maybe") ? sizeBeam(sel.length, sel.tributary, loads) : undefined;
@@ -319,6 +320,7 @@ function renderWalls(P: HTMLElement) {
   document.getElementById("w-back")?.addEventListener("click", () => { const o = OLD_WALLS.find(x => x.wall.id === sel!.id)!; if (land(house.putWallBack(o.wall.from, o.wall.to, o.wall.thickness, o.wall.height, ["Bedroom", "Bedroom (north)"]), "The wall is back: two rooms again.")) { wallSel = null; renderPanel(); } });
   document.getElementById("w-walk")?.addEventListener("click", () => { if (opened?.room) walkInto(opened.room, 0, lookThrough(opened)); });
   document.getElementById("w-undo")?.addEventListener("click", () => { house.undo(); opened = null; renderPanel(); });
+  document.getElementById("w-render")?.addEventListener("click", () => void renderThisView(true));
 }
 /** Where to stand to see an opening: a few metres back from where the wall stood, either side, clear of furniture,
  * looking at the middle of the opening (the beam overhead). Then the room's usual spots. */
@@ -552,6 +554,62 @@ function renderLight(P: HTMLElement) {
   showSun();
 }
 
+// ----- render this view -----
+// One file per view: the viewer's own GLB of what she sees (finishes, furniture, a wall taken out and its beam) with the
+// camera, the Light tab's sun and the rooms written into it. It saves like Save to file; Mike's render notebook
+// (scripts/render/) turns it into a draft in seconds and a final in minutes, by day, at dusk and with the lights on.
+let rendering = false;
+/** Wait for the scene to stop changing (furniture mounts after a redraw), up to about 4 s. */
+async function settle() {
+  let last = -1;
+  for (let i = 0; i < 28; i++) { await new Promise(r => setTimeout(r, 150)); let n = 0; viewer.scene.traverse(() => { n++; }); if (n === last && i > 2) return; last = n; }
+}
+async function captureJob(label: string, state: ModelState, pair?: RenderJob["pair"]): Promise<{ job: RenderJob; bytes: Uint8Array }> {
+  const cam = (viewer as any).perspective as THREE.PerspectiveCamera;
+  cam.updateMatrixWorld();
+  const dir = cam.getWorldDirection(new THREE.Vector3()), eye = cam.position.clone(), target = eye.clone().addScaledVector(dir, 4);
+  const sun = sunAt(site, light.month, light.day, light.hour), [, sunset] = daylight(site, light.month, light.day);
+  const ceilings = Object.values(state.elements).filter((e: any) => e.kind === "ceiling") as any[];
+  const view = new House(state);
+  const job: RenderJob = {
+    version: 1, app: "519-chester-designer", createdAt: new Date().toISOString(), label, pair,
+    camera: { eyeMm: sceneToModelMm(eye), targetMm: sceneToModelMm(target), fovDegVertical: cam.fov, aspect: cam.aspect, walking: viewer.gameWalking() },
+    sun: { month: light.month, day: light.day, hourSunTime: light.hour, azimuthDeg: sun.azimuthDeg, elevationDeg: sun.elevationDeg, trueNorthDeg: site.trueNorthDeg },
+    moods: moodsFor(site, light, sunAt, sunset, sun),
+    rooms: view.rooms().map(r => ({ name: r.name, outline: r.outline, areaM2: r.area, ceilingM: (ceilings.find(c => c.spaceId === r.id)?.heightMm ?? 2438.4) / 1000 })),
+    design: { elements: Object.keys(state.elements).length, roofShown: roofOn || viewer.gameWalking(), opened: opened && state === house.raw ? { wall: opened.name, beam: opened.beam?.pick?.section.name } : undefined },
+    quality: QUALITY,
+  };
+  const keep = selected; void viewer.selectElement(null);
+  try { return { job, bytes: packJob(await viewer.exportGlb(), job) }; }
+  finally { if (keep && house.el(keep)) void viewer.selectElement(keep as ElementId); }
+}
+const roomHere = () => house.roomAt(sceneToKernelXY())?.name ?? house.rooms().find(r => r.id === roomId)?.name ?? "house";
+function sceneToKernelXY() { const p = ((viewer as any).perspective as THREE.Camera).position; return { x: p.x, y: -p.z }; }
+async function renderThisView(beforeAfter = false) {
+  if (rendering) return; rendering = true; renderBar();
+  say("ok", "Getting this view ready", `<div>${beforeAfter ? "Before and after, from right here." : "Exactly what you see, with the sun where you set it."} A few seconds…</div>`);
+  try {
+    const where = slug(roomHere()), stamp = new Date().toISOString();
+    if (beforeAfter && opened) {
+      const key = `${where}-${stamp.slice(11, 19).replace(/:/g, "")}`;
+      const after = await captureJob(`${where}-after`, house.raw, { key, side: "after" });
+      viewer.setAuthored(shown(opened.before)); await settle();
+      let before;
+      try { before = await captureJob(`${where}-before`, opened.before, { key, side: "before" }); }
+      finally { redraw(); }
+      saveBlob(new Blob([before.bytes as BlobPart], { type: "model/gltf-binary" }), jobFileName(before.job));
+      saveBlob(new Blob([after.bytes as BlobPart], { type: "model/gltf-binary" }), jobFileName(after.job));
+    } else {
+      const { job, bytes } = await captureJob(where + (opened ? "-after" : ""), house.raw);
+      saveBlob(new Blob([bytes as BlobPart], { type: "model/gltf-binary" }), jobFileName(job));
+    }
+    say("ok", beforeAfter ? "Saved: before and after" : "Saved for rendering", `<div>Send ${beforeAfter ? "both files" : "the file"} to Mike. On the render computer a rough look comes back in seconds and the finished picture in a few minutes: by day, at dusk and with the lights on.</div>`);
+  } catch (e) {
+    say("no", "Couldn't get this view ready", `<div>${esc((e as Error).message || "Something went wrong.")} Try again, or use Tell Mike.</div>`);
+  } finally { rendering = false; renderBar(); }
+}
+
 // ----- options A / B / C -----
 function optionCard(slot: Slot, big = false) {
   const o = options[slot];
@@ -658,9 +716,10 @@ function renderBar() {
   const walking = viewer.gameWalking();
   $("bar").innerHTML = `<button class="btn${walking ? "" : " on"}" id="b-look">Look around</button><button class="btn${walking ? " on" : ""}" id="b-walk">Walk through</button>${hasRoof() && !walking ? `<button class="btn${roofOn ? " on" : ""}" id="b-roof">${roofOn ? "Roof on" : "Roof off"}</button>` : ""}<span class="sep"></span>
     <button class="btn" id="b-undo" ${house.canUndo() ? "" : "disabled"}>Undo</button><button class="btn" id="b-redo" ${house.canRedo() ? "" : "disabled"}>Redo</button><span class="sep"></span>
-    <button class="btn" id="b-save">Save to file</button><button class="btn" id="b-open">Open file</button><button class="btn" id="b-reset">Start over</button><span class="sep"></span><button class="btn accent" id="b-tell">Tell Mike</button>`;
+    <button class="btn" id="b-save">Save to file</button><button class="btn" id="b-open">Open file</button><button class="btn" id="b-reset">Start over</button><span class="sep"></span><button class="btn" id="b-render" ${rendering ? "disabled" : ""} title="A finished picture of exactly this view">${rendering ? "Getting it ready…" : "Render this view"}</button><button class="btn accent" id="b-tell">Tell Mike</button>`;
   $("b-look").onclick = () => { viewer.setGameWalk(false); void viewer.frame(); };
   $("b-walk").onclick = () => walkInto(roomId);
+  $("b-render").onclick = () => void renderThisView();
   document.getElementById("b-roof")?.addEventListener("click", () => { roofOn = !roofOn; redraw(); renderBar(); });
   $("b-undo").onclick = () => house.undo(); $("b-redo").onclick = () => house.redo();
   $("b-save").onclick = () => download({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options });

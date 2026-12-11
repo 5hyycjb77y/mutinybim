@@ -30,6 +30,7 @@ A photorealistic, plain-language design tool for the interior designer who owns 
 - **Options A / B / C.** Keep up to three versions. **Side by side** shows their plans and what each still has to look at. **Open** one to keep working on it.
 - **Undo, Redo, Start over.**
 - **Save to file, Open file.**
+- **Render this view.** One file of exactly what she sees, with the camera and the Light tab's sun inside, for a path-traced still on Colab: a draft in seconds, the final in minutes, by day, at dusk and with the lights on. After a wall comes out, **Render before and after** saves both from the same camera. See `RENDER.md`.
 - **Tell Mike.** A note plus her design as it stands, in one dated file she emails or texts. Built with `--feedback <url>`, it goes straight to Mike's Worker instead (`FEEDBACK.md`).
 
 Every change is checked before it lands. A move, a turn or a new piece that makes a new clash or squeezes a clearance is refused, and the refusal comes back in plain words: "That doesn't fit · The sofa sits 1 9/16 in into the trestle top." She can still **Do it anyway**. Problems the house already had are listed under **Worth a look**.
@@ -53,6 +54,8 @@ No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "
 | `src/price.ts` | The beam's ballpark price through the kernel's cost kit. |
 | `src/chester.ts` | What the app knows that the model doesn't: the bedroom's old wall. |
 | `src/store.ts` | IndexedDB, Save and Open file. |
+| `src/render-job.ts` | Render this view: packs the job (camera, sun, moods, rooms) into the viewer's GLB. Pure, tested. |
+| `scripts/render/` | The Colab runner and its Blender script (`RENDER.md`). |
 | `src/feedback.ts` | Tell Mike: the note box, the dated file, the optional POST. |
 | `scripts/fix-model.mts` | F1: puts the sofa back on its photo spot and reports Mutiny's check before and after. |
 | `src/ask.ts` | Ask the house: the summary that goes to the Worker (with the privacy scrub), reading its answer, and trying each option on a copy through `apply()`. |
@@ -87,7 +90,6 @@ The baked house carries no town, coordinates, owner names, listing links or phot
 ## Not done yet
 
 - **Ask the house** is behind a build flag and off in the hosted build. `--ask mock` gives practice answers with no key; the Worker (`worker/`, not deployed) and its deploy steps are in `ASK-THE-HOUSE.md`.
-- **Render this view** (lane 4) has no button yet. The natural hook is `viewer.exportGlb()` plus the camera and the sun from the Light tab.
 - The build takes `chester-dressed` when present (roof, 11 ceilings, per-room floors), else `chester-base`.
 
 ## Model notes (F1, 11 Dec)
