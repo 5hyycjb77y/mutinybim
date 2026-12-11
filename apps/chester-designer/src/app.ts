@@ -3,7 +3,7 @@
 // site, no server. See ../README.md.
 import * as THREE from "three";
 import { ModelViewer3D, VisualAssetManager, kernelToScene } from "@permitzip/bim-viewer-3d";
-import type { ElementId, ModelState } from "@permitzip/bim-kernel";
+import { partFootprint, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import { boot, House, inside, partTypeFor, beamTypeFor, type Problem, type Result } from "./house";
 import { callWalls, wallName, type Framing, type WallCall } from "./walls";
 import { sizeBeam, DEFAULT_LOADS, type BeamResult, type Loads } from "./beam";
@@ -27,13 +27,15 @@ import { parseMap } from "./circuits";
 import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
 import { mountShower } from "./shower-tab";
 import { renderBookcases, unmountBookcases } from "./bookcases-card";
+import { tapeMeasurements } from "./tape-measurements";
+import { renderTape, unmountTape } from "./tape-tab";
 
 declare const __ASK_URL__: string;
 const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "walls" | "kitchen" | "shower" | "circuits" | "bookcases" | "pieces" | "finishes" | "light" | "options" | "ask";
+type Tab = "rooms" | "walls" | "kitchen" | "shower" | "circuits" | "bookcases" | "tape" | "pieces" | "finishes" | "light" | "options" | "ask";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -228,7 +230,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["tape", "Tape"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -242,8 +244,9 @@ const rooms = () => house.rooms().filter(r => r.area > 1).sort((a, b) => b.area 
 function renderPanel() {
   const P = $("panel"); const problems = house.check();
   P.classList.toggle("wide", tab === "ask" && askState.tried.length > 0);
-  P.classList.toggle("tall", tab === "circuits" || tab === "bookcases");
+  P.classList.toggle("tall", tab === "circuits" || tab === "bookcases" || tab === "tape");
   if (tab !== "bookcases") unmountBookcases();
+  if (tab !== "tape") unmountTape();
   if (tab === "rooms") {
     P.innerHTML = `<h2>The house</h2><p class="lede">${rooms().length} rooms. Pick one to look at it, or walk in.</p>
       <div class="list">${rooms().map(r => `<div class="row${r.id === roomId ? " on" : ""}" data-room="${r.id}"><span class="name">${esc(r.name)}</span><span class="meta">${area(r.area)}</span><button class="go" data-walk="${r.id}">Walk in</button></div>`).join("")}</div>
@@ -254,6 +257,14 @@ function renderPanel() {
   else if (tab === "kitchen") renderKitchen(P);
   else if (tab === "circuits") renderCircuits(P, { house, say, tellMike: prefill => tellMike(prefill) });
   else if (tab === "bookcases") renderBookcases(P);
+  else if (tab === "tape") {
+    const model = house.raw;
+    const pads = Object.values(model.elements).filter(e => e.kind === "part" && e.mark === "X-HP-PAD");
+    const pad = pads.length === 1 && pads[0]?.kind === "part" ? pads[0] : undefined;
+    const padType = pad && model.elements[pad.typeId];
+    const footprint = pad && padType?.kind === "part_type" ? partFootprint(padType, pad) : [];
+    renderTape(P, model.modelId, model.revision, tapeMeasurements(model.elements, readKitchen(model), footprint));
+  }
   else if (tab === "pieces") renderPieces(P);
   else if (tab === "finishes") renderFinishes(P);
   else if (tab === "light") renderLight(P);
