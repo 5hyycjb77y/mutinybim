@@ -72,7 +72,12 @@ interface Props {
 }
 
 /** Properties of a run, branch, system or box selection: its totals, and Move / Resize / Delete for all of it at once. */
-export function GroupProperties({ scope, count, totals, canEdit, onMove, onResize, onDelete, units = 'imperial' }: Props) {
+export function GroupProperties(props: Props) {
+  // Move inputs hold bare numbers in the model's current units; re-keying resets drafts on a unit switch.
+  return <GroupPropertiesFields key={props.units ?? 'imperial'} {...props} />
+}
+
+function GroupPropertiesFields({ scope, count, totals, canEdit, onMove, onResize, onDelete, units = 'imperial' }: Props) {
   const moveUnit = units === 'metric' ? 'mm' : 'ft'
   const [dx, setDx] = useState('0')
   const [dy, setDy] = useState('0')

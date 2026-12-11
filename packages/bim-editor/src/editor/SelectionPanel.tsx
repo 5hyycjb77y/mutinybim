@@ -269,7 +269,7 @@ export function SelectionPanel({
       ) : null}
       {selection.element.kind === 'tap' && <p className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">Drag it in the view to slide the branch along the trunk.</p>}
       {selection.element.kind === 'duct_segment' && selection.element.profile.shape === 'rect' && (
-        <ResizeForm key={selection.element.id + selection.element.version} element={selection.element} units={units} onResize={onResize} canEdit={canEdit} />
+        <ResizeForm key={`${selection.element.id}:${selection.element.version}:${units}`} element={selection.element} units={units} onResize={onResize} canEdit={canEdit} />
       )}
     </>
   )

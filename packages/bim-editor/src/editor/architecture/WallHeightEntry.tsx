@@ -25,8 +25,15 @@ type Props = {
  * it and the tool stays in hand.
  */
 export function WallHeightEntry({ currentMm, units = 'imperial', onSet, onClose, className }: Props): ReactNode {
-  const [text, setText] = useState(feetInches(currentMm, units))
+  const shown = feetInches(currentMm, units)
+  const [text, setText] = useState(shown)
+  const [synced, setSynced] = useState(shown)
   const [why, setWhy] = useState<string | null>(null)
+  if (synced !== shown) {
+    setSynced(shown)
+    setText(shown)
+    setWhy(null)
+  }
   const commit = () => {
     const parsed = parseWallHeight(text, units)
     if ('why' in parsed) return setWhy(parsed.why)

@@ -184,6 +184,12 @@ const NOT_ON_TYPE = 'Not on this part’s type yet; it is added the first time y
  * its first value is saved. Type values stay read-only behind Edit type.
  */
 export function PartInspector(props: PartInspectorProps) {
+  // The form (including Edit type) holds bare text in the current display profile.
+  // A profile switch discards unsaved drafts instead of reinterpreting them.
+  return <PartInspectorFields key={props.profile?.id ?? ''} {...props} />
+}
+
+function PartInspectorFields(props: PartInspectorProps) {
   const { part, type, levelName, canEdit, saving, saveMessage, formatValue } = props
   const units = unitsOfProfile(props.profile)
   const library = useMemo(() => props.library ?? builtinEquipmentParameters(), [props.library])

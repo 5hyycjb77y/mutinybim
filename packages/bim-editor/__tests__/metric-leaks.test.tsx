@@ -10,7 +10,7 @@
  * `describeModelDelta`), so adding that parameter is the fix. Every converted
  * surface also has an imperial case: its text there is what it printed before.
  */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import {
   areaText,
   asElementId,
@@ -220,6 +220,31 @@ describe('property surfaces that follow the model (#659)', () => {
     metric.unmount()
     render(<OpeningSillField {...props} model={withWall('imperial')} />)
     expect(screen.getByTestId('architecture-opening-sill-words').textContent).toMatch(/head is at \d+'-[\d.]+"\./)
+  })
+  it('reinitializes numeric drafts when switching display units in place', () => {
+    const part = { ...meta, id: id('p1'), kind: 'part', typeId: id('pt'), levelId: level.id, mark: 'P-1', offsetMm: 3048, values: {}, position: { x: 0, y: 0 } } as never
+    const saved: unknown[] = []
+    const partProps = { part, type: null, typeId: 'pt', levelName: 'Level 1', canEdit: true, saving: 'saved' as const, saveMessage: null, formatValue: () => '', partsOfType: () => 1, onInstance: (patch: unknown) => { saved.push(patch); return null }, onType: noop, onRotate: noop, onDelete: () => {} }
+    const partView = render(<TooltipProvider><PartInspector {...partProps} /></TooltipProvider>)
+    expect(screen.getByLabelText('Height above level (ft)')).toHaveValue('10')
+    partView.rerender(<TooltipProvider><PartInspector {...partProps} profile={displayProfileOf(units)} /></TooltipProvider>)
+    expect(screen.getByLabelText('Height above level (mm)')).toHaveValue('3048')
+    expect(saved).toEqual([])
+    partView.unmount()
+
+    const wallEntry = render(<WallHeightEntry currentMm={3048} units="imperial" onSet={() => {}} onClose={() => {}} />)
+    expect(screen.getByRole('textbox')).toHaveValue(`10'-0"`)
+    wallEntry.rerender(<WallHeightEntry currentMm={3048} units="metric" onSet={() => {}} onClose={() => {}} />)
+    expect(screen.getByRole('textbox')).toHaveValue('3 048 mm')
+    wallEntry.unmount()
+
+    const totals = { summary: { segments: 2, fittings: 1, parts: 0, lengthMm: 1829, flowEntering: null, domain: 'duct' }, pressure: [] } as never
+    const groupProps = { scope: 'run', count: 3, totals, canEdit: true, onMove: noop, onResize: noop, onDelete: () => {} }
+    const groupView = render(<GroupProperties {...groupProps} units="imperial" />)
+    fireEvent.change(screen.getByLabelText('East (ft)'), { target: { value: '10' } })
+    expect(screen.getByLabelText('East (ft)')).toHaveValue('10')
+    groupView.rerender(<GroupProperties {...groupProps} units="metric" />)
+    expect(screen.getByLabelText('East (mm)')).toHaveValue('0')
   })
 })
 
