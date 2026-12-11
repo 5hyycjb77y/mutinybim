@@ -30,6 +30,14 @@ export interface Run {
   window?: { from: number; to: number; sill: number; head: number };
   /** Counter past the back (a peninsula's overhang to the room behind). */
   overhangBack?: number;
+  /** How deep its cabinets are, if not the usual 24 in (a peninsula with an end panel behind it). */
+  depth?: number;
+  /** Pieces that stay put, centred where their plumbing is (`at`, inches along): the sink over its drain, the dishwasher in its bay. */
+  anchors?: { kind: Kind; at: number }[];
+  /** A sink that stays in the counter: the counter's cut-out for it, inches along and out from the back. */
+  sinkCut?: { from: number; to: number; out0: number; out1: number };
+  /** What its length runs between, in her words ("peninsula to the corner"). */
+  between?: string;
   items: Item[];
 }
 
@@ -54,13 +62,15 @@ export const PER_INCH: Record<Line, Partial<Record<Kind | "wall" | "counter", nu
   inch: { base: 16, sink: 14, drawers: 22, blind: 14, corner: 8, wall: 12, counter: 3.5, filler: 6 },
   flat: { base: 7, sink: 6, drawers: 10, blind: 7, corner: 4, wall: 6, counter: 3.5, filler: 3 },
 };
-export interface Appliance { model: string; kind: "range" | "fridge" | "dw"; name: string; w: number; d: number; h: number; door: number; price: number }
+export interface Appliance { model: string; kind: "range" | "fridge" | "dw"; name: string; w: number; d: number; h: number; door: number; price: number; body?: number; toe?: number }
 /** Sample models, by model number (made up for the app, not a product listing). `w` is the space it takes. */
 export const APPLIANCES: Record<string, Appliance> = {
   "RNG-30-SI": { model: "RNG-30-SI", kind: "range", name: "30 in slide-in electric range", w: 30, d: 26, h: 36, door: 21, price: 1400 },
   "RNG-36-GS": { model: "RNG-36-GS", kind: "range", name: "36 in gas range, 5 burners", w: 36, d: 27, h: 36, door: 22, price: 3200 },
   "REF-30-TF": { model: "REF-30-TF", kind: "fridge", name: "Top-freezer fridge, 30 in (29 ½ × 30 × 67 in)", w: 30, d: 30, h: 67, door: 29.5, price: 1100 },
-  "DW-24-BI": { model: "DW-24-BI", kind: "dw", name: "24 in built-in dishwasher", w: 24, d: 24, h: 34.5, door: 27, price: 800 },
+  // The dishwasher's body sits flush at the front and stops short of the back, with its feet in a 4 ½ in space under
+  // the tub: the supply, the drain hose and the cable run behind and under it (the 519 Chester rough-in does).
+  "DW-24-BI": { model: "DW-24-BI", kind: "dw", name: "24 in built-in dishwasher", w: 24, d: 24, h: 34.5, door: 27, price: 800, body: 20.75, toe: 4.5 },
 };
 export const HOOD_PRICE = 250;
 
@@ -85,6 +95,26 @@ export interface Reflow { ok: boolean; items: Item[]; changed: string[]; why?: s
  * the steps can't take up goes into a filler strip; a gap wider than a filler gets a cabinet if one fits.
  */
 export function reflow(run: Run, items: Item[], line: Line, keep = -1): Reflow {
+  // Anchored pieces stay centred where their plumbing is; the stretches between them re-flow on their own.
+  const anchors = (run.anchors ?? []).map(a => ({ a, i: items.findIndex(it => it.kind === a.kind) })).filter(x => x.i >= 0).sort((p, q) => p.i - q.i);
+  if (!anchors.length) return flow(run, items, line, keep);
+  const out: Item[] = [], changed: string[] = [], whys: string[] = [];
+  let start = 0, edge = 0;
+  for (let s = 0; s <= anchors.length; s++) {
+    const x = anchors[s], end = x ? x.i : items.length, to = x ? x.a.at - items[x.i].w / 2 : run.length, len = to - edge;
+    if (len < -1e-6) return { ok: false, items, changed: [], why: `The ${WORDS[(x ?? anchors[s - 1]).a.kind]} stays centred over its plumbing, and there isn't room for that beside it.` };
+    const part = items.slice(start, end);
+    if (part.length || len > 1e-6) {
+      const sub: Run = { ...run, length: Math.max(0, len), anchors: undefined, fillerAt: s === 0 ? "start" : s === anchors.length ? "end" : run.fillerAt };
+      const r = flow(sub, part, line, keep >= start && keep < end ? keep - start : -1);
+      if (!r.ok) return { ...r, items };
+      out.push(...r.items); changed.push(...r.changed); if (r.why) whys.push(r.why);
+    }
+    if (x) { out.push({ ...items[x.i] }); edge = x.a.at + items[x.i].w / 2; start = x.i + 1; }
+  }
+  return { ok: true, items: out, changed, why: whys.join(" ") || undefined };
+}
+function flow(run: Run, items: Item[], line: Line, keep = -1): Reflow {
   const out = items.filter(i => i.kind !== "filler").map(i => ({ ...i }));
   const k = keep >= 0 && items[keep]?.kind !== "filler" ? items.slice(0, keep).filter(i => i.kind !== "filler").length : -1;
   const keptItem = k >= 0 ? out[k] : undefined;
@@ -127,9 +157,11 @@ export function swap(run: Run, line: Line, index: number, to: Item): Reflow {
 
 /** Every cabinet to its line's nearest size at or under its width (or its smallest), then re-flowed. */
 export function toLine(run: Run, line: Line): Reflow {
-  const items = run.items.filter(i => i.kind !== "filler").map(i => {
-    const s = sizesFor(i.kind, line); if (!s) return { ...i };
-    return { ...i, w: s.filter(x => x <= i.w + 1e-6).pop() ?? s[0] };
+  // A plain cabinet narrower than anything the line makes comes out, and the re-flow fills its gap.
+  const items = run.items.filter(i => i.kind !== "filler").flatMap(i => {
+    const s = sizesFor(i.kind, line); if (!s) return [{ ...i }];
+    const fit = s.filter(x => x <= i.w + 1e-6).pop();
+    return fit === undefined && i.kind === "base" ? [] : [{ ...i, w: fit ?? s[0] }];
   });
   return reflow(run, items, line);
 }
@@ -137,12 +169,13 @@ export function toLine(run: Run, line: Line): Reflow {
 // ---------- where things are ----------
 export interface Placed { run: Run; item: Item; index: number; from: number; to: number; depth: number; height: number; footprint: Pt[]; frontMid: Pt }
 const at = (r: Run, along: number, out: number): Pt => ({ x: r.start.x + (r.dir.x * along + r.front.x * out) * IN, y: r.start.y + (r.dir.y * along + r.front.y * out) * IN });
-export const depthOf = (it: Item) => (it.model ? APPLIANCES[it.model]?.d ?? BASE_DEPTH : BASE_DEPTH);
+/** How deep a piece stands: an appliance by its model (a built-in dishwasher is flush with the run), a cabinet by its run. */
+export const depthOf = (it: Item, r?: Run) => { const run = r?.depth ?? BASE_DEPTH, a = it.model ? APPLIANCES[it.model] : undefined; return a ? (a.kind === "dw" ? run : a.d) : run; };
 export const heightOf = (it: Item) => (it.model ? APPLIANCES[it.model]?.h ?? BASE_H : BASE_H);
 export function place(r: Run): Placed[] {
   let o = 0;
   return r.items.map((item, index) => {
-    const from = o, to = o + item.w, d = depthOf(item); o = to;
+    const from = o, to = o + item.w, d = depthOf(item, r); o = to;
     return { run: r, item, index, from, to, depth: d, height: heightOf(item), footprint: [at(r, from, 0), at(r, to, 0), at(r, to, d), at(r, from, d)], frontMid: at(r, (from + to) / 2, d) };
   });
 }

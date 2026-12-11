@@ -251,7 +251,9 @@ function renderPanel() {
 }
 
 // ----- walls: which hold the house up, and taking one out -----
-let framing: Framing = "joists";
+// The inspection report (Sept 2026) saw trusses in the attic (not over the garage): trusses are the default, the old
+// rafters-and-ceiling-joists reading stays as the switch.
+let framing: Framing = "trusses";
 let loads: Loads = { ...DEFAULT_LOADS };
 let wallSel: string | null = null;
 /** The last wall she took out: the before plan, the beam and its numbers, to show after. */
@@ -300,20 +302,20 @@ function renderWalls(P: HTMLElement) {
     const b = sel.tributary && (sel.verdict === "likely" || sel.verdict === "maybe") ? sizeBeam(sel.length, sel.tributary, loads) : undefined;
     const name = o ? "where the old wall stood" : wallName(sel.rooms);
     card = `<div class="card"><div class="t">${esc(cap(name))}</div><div class="small muted">${feet(sel.length)} long · the joists run ${sel.joists} here</div>
-      <p><span class="tag ${sel.verdict}">${esc(v.tag)}</span></p><p>${esc(o ? o.story : v.head + ".")} ${esc(o ? sel.why.replace(/they likely rest on it\./, "they likely rested on it.") : sel.why)}</p><p class="small muted">${esc(DESIGN_LEVEL)}${framing === "joists" ? " If the roof turns out to be trusses, the inside walls carry little or nothing: one look in the attic settles it." : ""}</p>
+      <p><span class="tag ${sel.verdict}">${esc(v.tag)}</span></p><p>${esc(o ? o.story : v.head + ".")} ${esc(o ? sel.why.replace(/they likely rest on it\./, "they likely rested on it.") : sel.why)}</p><p class="small muted">${esc(DESIGN_LEVEL)}${framing === "joists" ? " The inspection report (Sept 2026) saw trusses in the attic: with trusses, the inside walls carry little or nothing." : " Trusses, per the inspection report (Sept 2026): they span outside wall to outside wall, so this wall likely carries little or nothing. Confirm on site, and with an engineer before taking it out; the attic over the garage wasn't seen."}</p>
       ${o ? (sel.verdict === "likely" ? `<p class="small"><b>Look up where it stood.</b> If it held up the ceiling, a beam should be there now: a ridge in the ceiling, or a big timber in the attic. If there isn't one, have it looked at.</p>` : "") : ""}
       ${b ? (sel.verdict === "maybe" ? `<p class="small">If it does carry some, this would do:</p>` : "") + beamHtml(sel, b, b.ballpark, false, o ? "The beam that should be up there" : undefined) : ""}
       <div class="btns">${sel.verdict === "outside" ? `<span class="small muted">The roof sits on it and it keeps the weather out: not one to take out here.</span>` : o ? `<button class="btn" id="w-back">Put it back</button>` : `<button class="btn accent" id="w-out">${b?.pick && sel.verdict === "likely" ? "Take it out, beam in" : "Take it out"}</button>`}</div></div>`;
   }
   P.innerHTML = `<h2>Walls</h2><p class="lede">Which walls hold the house up, and what opening one up would take. Click a wall in the plan or the view.</p>
-    <div class="field"><label>The roof</label><select id="w-frame"><option value="joists"${framing === "joists" ? " selected" : ""}>Rafters and ceiling joists (assumed)</option><option value="trusses"${framing === "trusses" ? " selected" : ""}>Trusses</option></select></div>
+    <div class="field"><label>The roof</label><select id="w-frame"><option value="trusses"${framing === "trusses" ? " selected" : ""}>Trusses (inspection report, Sept 2026)</option><option value="joists"${framing === "joists" ? " selected" : ""}>Rafters and ceiling joists</option></select></div>
     ${plan}<div class="legend small"><i class="likely"></i>likely holds up the ceiling <i class="maybe"></i>might carry some <i class="unlikely"></i>holds nothing up <i class="gone"></i>a wall that came out</div>
     ${card}
     <h3>${VERDICT_WORDS.likely.tag}</h3>${listWalls(group("likely"))}
     <h3>${VERDICT_WORDS.maybe.tag}</h3>${listWalls(group("maybe"))}
     ${old.length ? `<h3>Came out once</h3>${old.map(o => `<button class="row${o.wall.id === wallSel ? " on" : ""}" data-w="${o.wall.id}"><span class="name">${esc(o.story)}</span></button>`).join("")}` : ""}
     <h3>${VERDICT_WORDS.unlikely.tag}</h3>${listWalls(group("unlikely"))}
-    <p class="small muted">${esc(DESIGN_LEVEL)} Read from the plan: ceiling joists spanning the short way between the outside walls, a hip roof on the outside walls, and joists that reach about 16 ft on their own.</p>`;
+    <p class="small muted">${esc(DESIGN_LEVEL)} ${framing === "trusses" ? "Trusses, as the inspection report (Sept 2026) found in the attic: they span outside wall to outside wall, so the inside walls likely carry little or nothing. Still confirm on site, and with an engineer, before a wall comes out." : "Read from the plan: ceiling joists spanning the short way between the outside walls, a hip roof on the outside walls, and joists that reach about 16 ft on their own."}</p>`;
   P.querySelectorAll<HTMLElement>("[data-w]").forEach(el => el.onclick = () => pickWall(el.dataset.w!));
   P.querySelectorAll<SVGElement>("[data-wall]").forEach(el => el.addEventListener("click", () => pickWall(el.dataset.wall!)));
   $("w-frame").onchange = () => { framing = ($("w-frame") as HTMLSelectElement).value as Framing; renderPanel(); };
@@ -380,8 +382,11 @@ function pickKitchenPart(id: string) {
 }
 /** Put a whole kitchen in through house.apply(): Mutiny checks it, a refusal comes back in plain words. */
 function landKitchen(runs: Run[], line: Line, why: string, done: string, lines: string[] = []) {
-  const go = (force = false) => { const c = kitchenCommands(house.raw, runs, line); return house.apply(c.commands, `kitchen: ${why}`, c.ids, { force }); };
-  if (land(go(), done, () => go(true))) { kLast = { head: done, lines }; renderPanel(); return true; }
+  const c = kitchenCommands(house.raw, runs, line), go = (force = false) => house.apply(c.commands, `kitchen: ${why}`, c.ids, { force });
+  // Where a pipe passes through a cabinet, the cabinet gets a hole sawn for it: say how many, and which saws.
+  const saws = [...new Set(c.sawn.map(x => x.saw))];
+  const holes = c.sawn.length ? [`${c.sawn.length} hole${c.sawn.length === 1 ? "" : "s"} sawn where the pipes pass through the cabinets (${saws.join(", ")} saws). The pipes stay where they are.`] : [];
+  if (land(go(), done, () => go(true))) { kLast = { head: done, lines: [...lines, ...holes] }; renderPanel(); return true; }
   return false;
 }
 function reflowed(k: ReturnType<typeof readKitchen>, runId: string, r: Reflow, what: string) {
@@ -405,19 +410,29 @@ function renderKitchen(P: HTMLElement) {
       ${models.length > 1 ? `<div class="field"><label>Model</label><select id="k-m">${models.map(a => `<option value="${a.model}"${a.model === it.model ? " selected" : ""}>${esc(a.model)} · ${esc(a.name)}</option>`).join("")}</select></div>` : ""}
       ${it.kind === "filler" ? `<p class="small">A filler strip takes up what the cabinets' sizes can't.</p>` : ""}</div>`;
   }
-  const runHtml = (r: Run) => `<div class="runhead"><h3 style="margin:0">${esc(r.name)}</h3><span class="small">${esc(inch(r.length).replace(/ in$/, ""))} in wall to ${r.overhangBack ? "end" : "wall"}</span></div>
+  // What a run's length runs between, in her words; past a corner cabinet, how far it is to the wall too.
+  const span = (r: Run) => `${inch(r.length)} ${r.between ?? (r.overhangBack ? "wall to end" : "wall to wall")}${r.cornerAdd?.end && !r.overhangBack ? ` (${inch(r.length + r.cornerAdd.end)} to the wall)` : ""}`;
+  const runHtml = (r: Run) => `<div class="runhead"><h3 style="margin:0">${esc(r.name)}</h3><span class="small">${esc(span(r))}</span></div>
     ${elevationSvg(r, k.ups[r.id] ?? [], { highlight: sel?.r.id === r.id ? sel.i : undefined }).replace(/<g class="item ([a-z]+)( on)?" data-i="(\d+)"/g, (_m, kind, on, i) => `<g class="item ${kind}${on ?? ""}${flagged.has(`${r.id}${i}`) ? " flag" : ""}" data-run="${r.id}" data-i="${i}"`)}`;
-  P.innerHTML = `<h2>Kitchen</h2><p class="lede">${k.built ? "Real cabinets and appliances, checked by the house. Click any piece in a drawing or the view to change it." : "The kitchen as it is today: a U, the sink under the window, the range and fridge on the east wall, a peninsula to the family room. The sizes are standard guesses from the photo."}</p>
-    ${k.built ? "" : `<div class="btns"><button class="btn primary" id="k-build">Make it real cabinets</button></div><p class="small muted">Puts each cabinet and appliance in as a real piece, on 3 in steps. The house checks every one.</p>`}
+  const lede = k.built ? "Real cabinets and appliances, checked by the house. Click any piece in a drawing or the view to change it."
+    : k.twin ? "The kitchen as it stands, measured from the photos: the sink under the window, the range and fridge on the east wall, the peninsula with the new dishwasher in its bay, and the plumbing under it all."
+    : "The kitchen as it is today: a U, the sink under the window, the range and fridge on the east wall, a peninsula to the family room. The sizes are standard guesses from the photo.";
+  P.innerHTML = `<h2>Kitchen</h2><p class="lede">${lede}</p>
+    ${k.built ? "" : `<div class="btns"><button class="btn primary" id="k-build">Make it real cabinets</button></div><p class="small muted">Puts each cabinet and appliance in as a real piece, on 3 in steps. The house checks every one.${k.twin ? " The sink, the dishwasher and every pipe stay where they are: cabinets get holes where the pipes pass through, and new wall cabinets take the old ones' place." : ""}</p>`}
     <div class="field"><label>Cabinets</label><select id="k-line">${(Object.keys(LINE_NAME) as Line[]).map(l => `<option value="${l}"${l === k.line ? " selected" : ""}>${esc(LINE_NAME[l])}</option>`).join("")}</select></div>
     ${range ? `<div class="btns">${Object.values(APPLIANCES).filter(a => a.kind === "range").map(a => `<button class="btn${a.model === range.it.model ? " on" : " accent"}" data-range="${a.model}" ${a.model === range.it.model ? "disabled" : ""}>${a.model === range.it.model ? `The ${a.w} in range is in` : `Swap to a ${a.w} in range`}</button>`).join("")}<button class="btn" id="k-look">Look at it</button></div>` : ""}
     ${kLast ? `<div class="card"><div class="t">${esc(kLast.head)}</div>${kLast.lines.length ? `<ul class="issues">${kLast.lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}</div>` : ""}
     ${card}
     ${k.runs.map(runHtml).join("")}
     <h3>How it works</h3><ul class="issues checks">${findings.map(f => `<li class="${f.verdict}"><b>${VERDICT[f.verdict]}</b> · ${esc(f.words)}</li>`).join("")}</ul>
-    <p class="small muted">${esc(GUIDE)} Sizes are standard guesses until someone tapes the room.</p>
+    <p class="small muted">${esc(GUIDE)} ${k.twin || k.runs.some(r => r.anchors?.length) ? "Sizes are read off photos against the house's walls: tape them before ordering." : "Sizes are standard guesses until someone tapes the room."}</p>
     ${price ? `<p class="price"><b>About ${money(price.total)}</b> <span class="tag warn">rough</span><br><span class="small muted">${price.lines.map(l => `${l.what} ${money(l.amount)}`).join(" · ")}. ${esc(KITCHEN_PRICE_NOTE)}</span></p>` : ""}`;
-  document.getElementById("k-build")?.addEventListener("click", () => { if (landKitchen(k.runs, "inch", "build the kitchen", "The kitchen is real cabinets now.")) lookAtKitchen(); });
+  document.getElementById("k-build")?.addEventListener("click", () => {
+    // Onto the 3 in line first: a measured kitchen's odd widths become the nearest cabinets, the rest goes to fillers.
+    const out = k.runs.map(r => ({ r, f: toLine(r, "inch") })), bad = out.find(x => !x.f.ok);
+    if (bad) { say("no", "That doesn't fit", `<div>${esc(bad.r.name)}: ${esc(bad.f.why ?? "")}</div>`); return; }
+    if (landKitchen(out.map(x => ({ ...x.r, items: x.f.items })), "inch", "build the kitchen", "The kitchen is real cabinets now.", out.flatMap(x => [...x.f.changed.slice(0, 3), ...(x.f.why ? [`${x.r.name}: ${x.f.why}`] : [])]))) lookAtKitchen();
+  });
   document.getElementById("k-look")?.addEventListener("click", lookAtKitchen);
   $("k-line").onchange = () => {
     const line = ($("k-line") as HTMLSelectElement).value as Line, out = k.runs.map(r => ({ r, f: toLine(r, line) })), bad = out.find(x => !x.f.ok);

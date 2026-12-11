@@ -1,6 +1,8 @@
 // The kitchen rules (design guidance, not code): re-flowing a run on 3 in steps, the work triangle, landing space,
-// aisles, walkways and swings, and the elevation. Pure module, made-up runs.
+// aisles, walkways and swings, and the elevation; and building on the measured kitchen. Made-up runs and a made-up house.
 import { reflow, swap, toLine, workTriangle, landingSpace, aisles, walkway, swingClashes, overlaps, dishwasherToSink, uppers, counters, elevationSvg, sizesFor, SIZES, IN, type Run, type Item } from "../kitchen";
+import { apart, cabinetBoxes, cutHoles, holesFor, outside, sawFor, type Box, type Seg, type V3 } from "../casework";
+import { TWIN_TAG, kitchenCommands, packFrame, readKitchen, unpackFrame } from "../kitchen-model";
 
 // A galley: a 120 in range wall facing a 120 in sink wall across a 42 in aisle (front to front). Metres for the plan.
 const galley = (aisle = 42, rangeItems?: Item[], sinkItems?: Item[]): Run[] => [
@@ -161,5 +163,128 @@ describe("uppers, counters and the elevation", () => {
     // Facing the range wall (front +y, so she faces −y), her right is −x: the run, going +x, draws mirrored.
     const first = /<g class="item base" data-i="0">.*?<rect x="([\d.]+)"/.exec(svg)!;
     expect(Number(first[1])).toBeGreaterThan(90);
+  });
+});
+
+// ---------- building on the measured kitchen (the twin) ----------
+// The twin's runs as scripts/kitchen-twin.mts first tagged them (traced walls, before the 11 Dec tape): the sink run's 74.04 in (98.04 to the east wall, less the
+// range wall's 24 in corner), the sink anchored over its drain, the dishwasher anchored in the peninsula bay.
+const FT = 0.3048, N_FT = 54.45, PK_FT = 37.48, BACKP_FT = 35.48 + 0.75 / 12;
+const twinN: Run = { id: "N", name: "Sink wall", start: { x: PK_FT * FT, y: N_FT * FT }, dir: { x: 1, y: 0 }, front: { x: 0, y: -1 }, length: 74.04, cornerAdd: { start: 24, end: 24 }, fillerAt: "start", uppers: true,
+  window: { from: 18.24, to: 66.24, sill: 36, head: 84 }, anchors: [{ kind: "sink", at: 42.24 }], sinkCut: { from: 26.49, to: 57.99, out0: 2.25, out1: 22.75 },
+  items: [{ kind: "base", w: 18.24 }, { kind: "sink", w: 48 }, { kind: "base", w: 7.8 }] };
+const twinE: Run = { id: "E", name: "Range wall", start: { x: 45.65 * FT, y: N_FT * FT }, dir: { x: 0, y: -1 }, front: { x: -1, y: 0 }, length: 115.95, fillerAt: "end", uppers: true,
+  items: [{ kind: "blind", w: 31.95 }, { kind: "range", w: 30, model: "RNG-30-SI" }, { kind: "drawers", w: 24 }, { kind: "fridge", w: 30, model: "REF-30-TF" }] };
+const twinP: Run = { id: "P", name: "Peninsula", start: { x: BACKP_FT * FT, y: N_FT * FT }, dir: { x: 0, y: -1 }, front: { x: 1, y: 0 }, length: 72, depth: 23.25, fillerAt: "end", uppers: false, overhangBack: 10.75,
+  anchors: [{ kind: "dw", at: 36 }], items: [{ kind: "corner", w: 24 }, { kind: "dw", w: 24, model: "DW-24-BI" }, { kind: "base", w: 24 }] };
+const startOf = (items: Item[], kind: string) => { let o = 0; for (const i of items) { if (i.kind === kind) return o; o += i.w; } return NaN; };
+
+describe("building on the measured kitchen", () => {
+  test("onto the 3 in line, the sink base stays centred over the drain and the odd widths go to fillers", () => {
+    const f = toLine(twinN, "inch");
+    expect(f.ok).toBe(true);
+    expect(widths(f.items)).toEqual(["filler0.24", "base18", "sink48", "filler7.8"]);
+    expect(startOf(f.items, "sink") + 24).toBeCloseTo(42.24, 6);
+    expect(total(f.items)).toBeCloseTo(74.04, 6);
+    expect(f.why).toMatch(/gap is left/);
+  });
+  test("flat-pack: a smaller sink base, still centred over the drain; the dishwasher stays in its bay", () => {
+    const n = toLine(twinN, "flat"), p = toLine(twinP, "flat");
+    const sink = n.items.find(i => i.kind === "sink")!;
+    expect(startOf(n.items, "sink") + sink.w / 2).toBeCloseTo(42.24, 6);
+    expect(total(n.items)).toBeCloseTo(74.04, 6);
+    expect(startOf(p.items, "dw")).toBeCloseTo(24, 6);
+    for (const it of [...n.items, ...p.items]) if (sizesFor(it.kind, "flat") && it.kind !== "filler") expect(sizesFor(it.kind, "flat")).toContain(it.w);
+  });
+  test("the 36 in range on the measured range wall: the drawer base gives, the blind corner doesn't", () => {
+    const e = { ...twinE, items: toLine(twinE, "inch").items };
+    const s = swap(e, "inch", 1, { kind: "range", w: 36, model: "RNG-36-GS" });
+    expect(s.ok).toBe(true);
+    expect(widths(s.items)).toEqual(["blind36", "RNG-36-GS", "drawers12", "REF-30-TF", "filler1.95"]);
+  });
+  test("an anchored piece with no room beside it: refused, in plain words", () => {
+    const r = reflow({ ...twinN, anchors: [{ kind: "sink", at: 10 }] }, twinN.items, "inch");
+    expect(r.ok).toBe(false);
+    expect(r.why).toMatch(/stays centred over its plumbing/);
+  });
+  test("a frame packs small enough for a part type's description, and comes back the same", () => {
+    const { items: _i, name: _n, ...f } = twinN, back = unpackFrame(packFrame(twinN));
+    expect(JSON.stringify(packFrame(twinN)).length).toBeLessThan(250);
+    expect(back).toMatchObject(f);
+    expect(back.name).toBe("Sink wall");
+  });
+});
+
+describe("cabinets as panels, holes where the pipes pass", () => {
+  const supply: Seg = { p: [-10, 1.25, 9.5], q: [40, 1.25, 9.5], hole: sawFor(outside(0.375, "copper")), name: "DW supply" };
+  const inside = (b: Box, [a, bb, z]: V3, r: number) => a > b.a0 && a < b.a1 && bb + r > b.b0 && bb - r < b.b1 && z + r > b.z0 && z - r < b.z1;
+  test("a pipe along the wall goes through both sides of a base cabinet: two holes, and no panel left in its way", () => {
+    const raw = cabinetBoxes("base", 18, 24, { finish: "oak" }), holes = holesFor(raw, [supply]);
+    expect(holes.map(h => h.panel)).toEqual(["left side", "right side"]);
+    expect(sawFor(outside(0.375, "copper"))).toBe(0.75);
+    const cut = apart(cutHoles(raw, holes));
+    for (const a of [0.375, 17.625]) expect(cut.some(b => inside(b, [a, 1.25, 9.5], 0.25))).toBe(false);
+    // and the sides are still there round the hole
+    expect(cut.filter(b => /left side/.test(b.name)).length).toBeGreaterThan(2);
+  });
+  test("a riser through the floor gets a hole in the floor; a drain at a quarter inch per foot still gets its hole", () => {
+    const raw = cabinetBoxes("sink", 48, 24, { finish: "oak" });
+    const riser: Seg = { p: [12, 0.6, 11.5], q: [12, 0.6, 1.5], hole: 1, name: "riser" };
+    const arm: Seg = { p: [-6, 10, 16.25], q: [6, 10, 16], hole: 2.25, name: "trap arm" };
+    const holes = holesFor(raw, [riser, arm]);
+    expect(holes.map(h => `${h.pipe}:${h.panel}`)).toEqual(["riser:floor", "trap arm:left side"]);
+    expect(holes[1].v).toBeCloseTo(16.25 - 0.25 * (6.375 / 12), 2);
+  });
+  test("panels never touch, so clash sees a hollow cabinet; a closed corner is open on its wall side and has no face", () => {
+    const b = apart(cabinetBoxes("base", 24, 24, { finish: "oak" }));
+    for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
+      const x = b[i], y = b[j], touch = x.a0 <= y.a1 && y.a0 <= x.a1 && x.b0 <= y.b1 && y.b0 <= x.b1 && x.z0 <= y.z1 && y.z0 <= x.z1;
+      expect(touch).toBe(false);
+    }
+    const c = cabinetBoxes("corner", 24, 23.25, { finish: "oak", cornerAt: "start" });
+    expect(c.some(x => /left side/.test(x.name))).toBe(false);
+    expect(c.some(x => /door|front|kick/.test(x.name))).toBe(false);
+  });
+});
+
+describe("the tab on a house with the twin in it", () => {
+  // A tiny house: a level, the twin's pieces (tagged as scripts/kitchen-twin.mts tags them), its sink (kept, untagged)
+  // and one pipe along the north wall. Commands only: the full loop through Mutiny is scripts/kitchen-smoke.mts.
+  const tag = (o: object) => TWIN_TAG + JSON.stringify(o);
+  const els: Record<string, any> = { "level-1": { id: "level-1", kind: "level" } };
+  const piece = (mark: string, desc?: string) => { els[`t-${mark}`] = { id: `t-${mark}`, kind: "part_type", definition: { familyName: mark, description: desc ?? "" } }; els[`p-${mark}`] = { id: `p-${mark}`, kind: "part", typeId: `t-${mark}`, mark, position: { x: 0, y: 0 } }; };
+  twinN.items.reduce((from, it, i) => { piece(`K-N${i}`, tag({ replace: true, run: packFrame(twinN), item: { ...it, from } })); return from + it.w; }, 0);
+  twinP.items.reduce((from, it, i) => { piece(`K-P${i}`, tag({ replace: true, run: packFrame(twinP), item: { ...it, from } })); return from + it.w; }, 0);
+  piece("U-NW", tag({ replace: true, upper: { run: "N", kind: "wall", from: 0, to: 30, bottom: 54, top: 84, depth: 12 } }));
+  piece("K-TOP-N", tag({ replace: true }));
+  piece("K-SINK");
+  const mm = (ft: number) => ft * 304.8;
+  els["seg-1"] = { id: "seg-1", kind: "run_segment", domain: "pipe", systemId: "sys-1", start: { x: mm(40), y: mm(N_FT) - 1.25 * 25.4, z: 9.5 * 25.4 }, end: { x: mm(36), y: mm(N_FT) - 1.25 * 25.4, z: 9.5 * 25.4 }, size: { nominalMm: 9.525, material: "copper" } };
+  els["sys-1"] = { id: "sys-1", kind: "mep_system", name: "NEW DW supply" };
+  const state = { elements: els, connections: [] } as any;
+
+  test("it opens on the twin: the measured runs and the wall cabinets, not the photo guess", () => {
+    const k = readKitchen(state);
+    expect(k.twin).toBe(true); expect(k.built).toBe(false);
+    expect(k.runs.map(r => r.id)).toEqual(["N", "P"]);
+    expect(widths(k.runs[0].items)).toEqual(["base18.24", "sink48", "base7.8"]);
+    expect(k.runs[0].between).toMatch(/corner cabinet/);
+    expect(k.ups.N).toHaveLength(1);
+  });
+  test("make it real: the twin's cabinets, counters and uppers go, the sink stays, and the pipe gets its holes", () => {
+    const k = readKitchen(state), runs = k.runs.map(r => ({ ...r, items: toLine(r, "inch").items }));
+    const c = kitchenCommands(state, runs, "inch") as any;
+    const del = c.commands.find((x: any) => x.type === "delete_elements" && x.ids.some((i: string) => i.startsWith("p-")));
+    expect(del.ids.sort()).toEqual(["p-K-N0", "p-K-N1", "p-K-N2", "p-K-P0", "p-K-P1", "p-K-P2", "p-K-TOP-N", "p-U-NW"]);
+    expect(del.ids).not.toContain("p-K-SINK");
+    expect(c.sawn.length).toBeGreaterThan(0);
+    expect(c.sawn.every((s: any) => s.saw === "¾ in" && /supply/.test(s.pipe))).toBe(true);
+    const placed = c.commands.filter((x: any) => x.type === "place_part");
+    expect(placed.map((x: any) => x.mark)).toContain("K-P02");
+    expect(placed.find((x: any) => x.mark === "K-P02").typeId).toMatch(/^kit\.app\.DW-24-BI\.P\.d2325/);
+    // Every new type says what it is, within a description's 400 characters.
+    for (const x of placed) if (x.partType) expect(String(x.partType.description).length).toBeLessThanOrEqual(400);
+    // the counter over the sink has its cut-out
+    expect(placed.some((x: any) => /^kit\.counter\.inch\.N\..*\.c/.test(x.typeId))).toBe(true);
   });
 });

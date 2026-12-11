@@ -15,8 +15,13 @@ const checks = (what: string) => { const k = readKitchen(h.raw); console.log(`  
 
 console.log("kitchen problems before:", h.check().filter(p => p.ids.some(id => /^part-/.test(id))).length, "of", h.check().length);
 let k = readKitchen(h.raw), t = performance.now();
-let c = kitchenCommands(h.raw, k.runs, "inch");
+console.log(`as it is (${k.twin ? "the measured twin" : "the photo guess"}):`, k.runs.map(r => `${r.id} ${r.length.toFixed(2)} in: ${r.items.map(i => i.model ?? `${i.kind}${+i.w.toFixed(2)}`).join(" ")}`).join(" | "));
+console.log("  uppers:", Object.entries(k.ups).map(([id, u]) => `${id} ${u.length}`).join(", "));
+// "Make it real cabinets": every run onto the 3 in line, exactly as the tab does it.
+const real = k.runs.map(r => { const f = toLine(r, "inch"); console.log(`  to the 3 in line ${r.id}:`, f.ok, f.why ?? "", f.changed.join(" ")); return { ...r, items: f.items }; });
+let c = kitchenCommands(h.raw, real, "inch");
 say(`build (${c.ids.length} parts, ${(performance.now() - t).toFixed(0)} ms)`, h.apply(c.commands, "build the kitchen", c.ids));
+console.log(`  holes sawn (${c.sawn.length}):`, c.sawn.map(x => `${x.mark} ${x.panel} ${x.saw} (${x.pipe})`).join("; "));
 k = readKitchen(h.raw);
 console.log("  read back:", k.built, k.line, k.runs.map(r => `${r.id}: ${r.items.map(i => i.model ?? `${i.kind}${i.w}`).join(" ")}`).join(" | "));
 console.log("  price:", JSON.stringify(priceKitchen(h.raw)));
@@ -28,11 +33,15 @@ console.log("swap to 36:", s.ok, s.changed, s.why ?? "", s.items.map(i => i.mode
 const runs2 = k.runs.map(r => (r.id === "E" ? { ...r, items: s.items } : r));
 c = kitchenCommands(h.raw, runs2, k.line);
 say("swap lands", h.apply(c.commands, "swap the range", c.ids));
+console.log(`  holes sawn (${c.sawn.length})`);
 console.log("  price:", JSON.stringify(priceKitchen(h.raw)));
 checks("36 in range");
 
 const flat = readKitchen(h.raw).runs.map(r => { const f = toLine(r, "flat"); console.log(`flat ${r.id}:`, f.ok, f.why ?? "", f.items.map(i => i.model ?? `${i.kind}${i.w}`).join(" ")); return f.ok ? { ...r, items: f.items } : r; });
 c = kitchenCommands(h.raw, flat, "flat");
 say("flat-pack lands", h.apply(c.commands, "flat-pack", c.ids));
+console.log("  read back:", readKitchen(h.raw).runs.map(r => `${r.id}: ${r.items.map(i => i.model ?? `${i.kind}${+i.w.toFixed(2)}`).join(" ")}`).join(" | "));
+console.log(`  holes sawn (${c.sawn.length})`);
+const left = h.check(); console.log("problems after:", left.length, left.map(p => plain(h, p.message)));
 console.log("  price:", JSON.stringify(priceKitchen(h.raw)));
 console.log("undo:", h.undo(), readKitchen(h.raw).line);

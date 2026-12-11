@@ -76,7 +76,7 @@ export const DIM_ROWS: Row[] = [
   // Brick knee wall
   { key: "brickH", value: 24, unit: "in", src: "model", note: "brick knee wall height (the bay's knee walls are 24)" },
   { key: "brickT", value: 4, unit: "in", src: "std", note: "brick veneer thickness" },
-  { key: "ventW", value: 8, unit: "in", src: "photo", note: "black crawlspace vents in the brick" },
+  { key: "ventW", value: 8, unit: "in", src: "photo", note: "black vents in the brick (decorative or old: the house is slab-on-grade per the inspection report, Sept 2026)" },
   { key: "ventH", value: 5, unit: "in", src: "photo", note: "" },
   { key: "ventZ", value: 9, unit: "in", src: "photo", note: "vent bottom" },
   // Service (photo 4, garage east wall)
@@ -90,13 +90,17 @@ export const DIM_ROWS: Row[] = [
   { key: "mastDia", value: 2, unit: "in", src: "std", note: "rigid mast" },
   // Heat pump + bump-out (photo 5, east side yard)
   { key: "hpY0", value: 30.3, unit: "ft", src: "photo", note: "heat-pump unit, south end (under the east window at 30)" },
-  { key: "hpW", value: 32, unit: "in", src: "std", note: "outdoor unit width (typical mini-split)" },
+  { key: "hpW", value: 32, unit: "in", src: "std", note: "outdoor unit width (typical; take the MXHSA3652AV1's from its install manual)" },
   { key: "hpD", value: 12.6, unit: "in", src: "std", note: "outdoor unit depth" },
   { key: "hpH", value: 27.6, unit: "in", src: "std", note: "outdoor unit height" },
-  { key: "hpStand", value: 6, unit: "in", src: "photo", note: "unit on a ground stand" },
+  { key: "hpStand", value: 6, unit: "in", src: "photo", note: "unit on a poly/concrete pad (Oct 2026 install); pad height a photo estimate" },
+  { key: "hpPadOver", value: 2, unit: "in", src: "design", note: "pad past the unit's footprint, each side" },
+  { key: "hpDiscW", value: 8, unit: "in", src: "std", note: "outdoor safety disconnect, width (typical; not read off the unit)" },
+  { key: "hpDiscH", value: 12, unit: "in", src: "std", note: "outdoor safety disconnect, height" },
+  { key: "hpDiscZ", value: 36, unit: "in", src: "design", note: "disconnect bottom, on the wall beside the unit (south side; spot not seen)" },
   { key: "hpGap", value: 4, unit: "in", src: "photo", note: "unit back off the wall" },
-  { key: "hpClearFront", value: 24, unit: "in", src: "std", note: "airflow keep-clear in front of the fan (check the unit's manual)" },
-  { key: "hpClearService", value: 12, unit: "in", src: "std", note: "service side (line-set side, north) keep-clear (check the manual)" },
+  { key: "hpClearFront", value: 24, unit: "in", src: "std", note: "airflow keep-clear in front of the fan (typical; NOT from the MXHSA3652AV1 install manual: check it)" },
+  { key: "hpClearService", value: 12, unit: "in", src: "std", note: "service side (line-set side, north) keep-clear (typical; check the MXHSA3652AV1 install manual before calling the bump-out clash)" },
   { key: "hpClearSide", value: 4, unit: "in", src: "std", note: "other side and back" },
   { key: "linesetW", value: 3.5, unit: "in", src: "photo", note: "white line-set cover" },
   { key: "bumpY0", value: 33.5, unit: "ft", src: "photo", note: "bump-out south face" },
@@ -295,7 +299,7 @@ function design(m: ModelState) {
   const vent = (x: number, yf: number) => bx(x - ft(D("ventW") / 2), x + ft(D("ventW") / 2), yf - ft(0.6), yf - ft(0.05), D("ventZ"), D("ventZ") + D("ventH"), MAT.black);
   const bayFace = 19.9 - ft(2); // bay knee wall centreline 19.9, 4 in thick
   add({ mark: "X-BRICK", name: "Brick knee wall veneer", type: "Red brick veneer, 24 in, under the front windows", category: "generic", boxes: brick });
-  add({ mark: "X-VENTS", name: "Crawlspace vents (?)", type: "Black vents in the brick knee wall", category: "generic",
+  add({ mark: "X-VENTS", name: "Brick vents", type: "Black vents in the brick knee wall (decorative or old; slab-on-grade, no crawlspace)", category: "generic",
     boxes: [vent(29.6, vf), vent(37.3, bayFace), vent(44.4, vf)] });
 
   // ── Service on the garage east wall: meter, grey box, conduit and mast ──
@@ -314,15 +318,21 @@ function design(m: ModelState) {
   // ── East side: heat-pump outdoor unit, line-set cover, bump-out, cedar band ──
   const wx = 47.3 + WALL_T; // east wall outside face
   const hpx0 = wx + ft(D("hpGap")), hpx1 = hpx0 + ft(D("hpD")), hpy0 = D("hpY0"), hpy1 = hpy0 + ft(D("hpW")), hz0 = D("hpStand");
-  add({ mark: "X-HP", name: "Heat pump outdoor unit", type: `Mini-split outdoor unit ${D("hpW")}x${D("hpD")}x${D("hpH")} in on a ground stand`, category: "mechanical_equipment",
+  // The Oct 2026 install: a Moovair Myriad 3-ton multi-zone, outdoor unit MXHSA3652AV1, on a poly/concrete pad with an
+  // outdoor disconnect beside it. Its box size and clearances here are typical stand-ins until read off its install manual.
+  add({ mark: "X-HP", name: "Heat pump outdoor unit (MXHSA3652AV1)", type: `Moovair Myriad 3-ton multi-zone outdoor unit MXHSA3652AV1 (Oct 2026); modelled ${D("hpW")}x${D("hpD")}x${D("hpH")} in (typical size, not from the manual)`, category: "mechanical_equipment",
     boxes: [bx(hpx0, hpx1, hpy0, hpy1, hz0, hz0 + D("hpH"), MAT.white),
-      bx(hpx1, hpx1 + ft(0.6), hpy0 + ft(2), hpy0 + ft(20), hz0 + 4, hz0 + D("hpH") - 4, MAT.black), // fan grille, east face
-      bx(hpx0 + ft(1), hpx1 - ft(1), hpy0 + ft(2), hpy0 + ft(4), 0, hz0 - 0.05, MAT.black), bx(hpx0 + ft(1), hpx1 - ft(1), hpy1 - ft(4), hpy1 - ft(2), 0, hz0 - 0.05, MAT.black)],
+      bx(hpx1, hpx1 + ft(0.6), hpy0 + ft(2), hpy0 + ft(20), hz0 + 4, hz0 + D("hpH") - 4, MAT.black)], // fan grille, east face
     clear: [
       { id: "airflow", name: "Fan discharge, keep clear", purpose: "keep_out", face: "front", depthIn: D("hpClearFront") },
       { id: "service", name: "Service valves (line-set side)", purpose: "service_access", face: "left", depthIn: D("hpClearService") },
       { id: "side", name: "Coil side", purpose: "keep_out", face: "right", depthIn: D("hpClearSide") },
     ] });
+  const po = ft(D("hpPadOver"));
+  add({ mark: "X-HP-PAD", name: "Heat pump pad", type: "Poly/concrete equipment pad under the outdoor unit", category: "generic",
+    boxes: [bx(Math.max(wx + 0.003, hpx0 - po), hpx1 + po, hpy0 - po, hpy1 + po, 0, hz0 - 0.05, MAT.grey)] });
+  add({ mark: "X-HP-DISC", name: "Heat pump disconnect", type: "Outdoor safety disconnect for the heat pump (spot and size are stand-ins)", category: "electrical_equipment",
+    boxes: [bx(wx + 0.003, wx + ft(4), hpy0 - ft(6) - ft(D("hpDiscW")), hpy0 - ft(6), D("hpDiscZ"), D("hpDiscZ") + D("hpDiscH"), MAT.grey)] });
   const lsw = ft(D("linesetW")), lsy0 = hpy1 + ft(1.5), lsy1 = lsy0 + lsw;
   derived.serviceSideGapIn = Math.round((D("bumpY0") - hpy1) * 12 * 10) / 10;
   add({ mark: "X-LINESET", name: "Line-set cover", type: "White line-set cover, unit to the eave", category: "mechanical_equipment",

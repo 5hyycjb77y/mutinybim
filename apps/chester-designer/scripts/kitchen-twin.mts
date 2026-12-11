@@ -20,20 +20,32 @@ import { loadManifoldEngine, MeshCache } from "@permitzip/bim-geometry";
 import { checks, defineScript, evaluateClashReport, parts, routes, runScript, sliceModel, units } from "@permitzip/bim-script";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
+import { TWIN_TAG, packFrame, type Frame, type TwinTag } from "../src/kitchen-model";
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // DIMENSIONS. src: "model" = read from the traced house; "photo" = estimated from the 11 Dec photos (tape it);
-// "std" = a standard size assumed (tape it); "design" = a choice for the new work (change freely).
+// "std" = a standard size assumed (tape it); "design" = a choice for the new work (change freely); "taped" = Mike's
+// tape in the kitchen, 11 Dec (these beat the photos and the traced walls).
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-type Src = "model" | "photo" | "std" | "design" | "derived";
+type Src = "model" | "photo" | "std" | "design" | "derived" | "taped";
+// Mike's tape, 11 Dec. Along the north (sink) wall, from the east wall going west: 89 in to the peninsula counter's
+// kitchen edge, 116 in to its family-room edge (a 27 in top), 131 in to the end of the breakfast bar. The east (range)
+// wall: 121 in end to end. Read from the west end instead, 89 in would land past the window's centre, so the east
+// reading is the one that fits.
+const TAPE = { toCounter: 89, toCounterFar: 116, toBarEnd: 131, rangeWall: 121 };
+const NORTH_FACE = 54.45, EAST_FACE = 45.65, OLD_SOUTH_FACE = 44.7875, COUNTER_LIP = 1.5;
 interface Row { key: string; value: number; unit: "ft" | "in"; src: Src; note: string }
 export const DIM_ROWS: Row[] = [
   // Frame (from the house model)
-  { key: "northFace", value: 54.45, unit: "ft", src: "model", note: "inside face of the north (window) wall" },
-  { key: "eastFace", value: 45.65, unit: "ft", src: "model", note: "inside face of the east wall" },
-  { key: "southFace", value: 44.7875, unit: "ft", src: "model", note: "inside face of the kitchen's south wall (4.5 in partition on y 44.6)" },
+  { key: "tapeToCounter", value: TAPE.toCounter, unit: "in", src: "taped", note: "north wall, east wall to the peninsula counter's kitchen edge" },
+  { key: "tapeToCounterFar", value: TAPE.toCounterFar, unit: "in", src: "taped", note: "north wall, east wall to the peninsula counter's family-room edge (27 in top)" },
+  { key: "tapeToBarEnd", value: TAPE.toBarEnd, unit: "in", src: "taped", note: "north wall, east wall to the end of the breakfast bar (15 in past the top; modelled flush, height not taped)" },
+  { key: "tapeRangeWall", value: TAPE.rangeWall, unit: "in", src: "taped", note: "east (range) wall, end to end (the traced walls gave 115.95)" },
+  { key: "northFace", value: NORTH_FACE, unit: "ft", src: "model", note: "inside face of the north (window) wall" },
+  { key: "eastFace", value: EAST_FACE, unit: "ft", src: "model", note: "inside face of the east wall" },
+  { key: "southFace", value: NORTH_FACE - TAPE.rangeWall / 12, unit: "ft", src: "taped", note: "inside face of the kitchen's south partition: moved 5.05 in south from the traced 44.79 ft so the range wall is the taped 121 in" },
   { key: "windowCentre", value: 41.0, unit: "ft", src: "model", note: "north window centre (re-read from the model each run)" },
-  { key: "peninsulaKitchenFace", value: 37.48, unit: "ft", src: "model", note: "peninsula's kitchen (east) face, from the old K-PENINSULA box" },
+  { key: "peninsulaKitchenFace", value: EAST_FACE - (TAPE.toCounter + COUNTER_LIP) / 12, unit: "ft", src: "taped", note: "peninsula's kitchen (east) cabinet face: the taped counter edge less the 1.5 in lip (the old K-PENINSULA box had 37.48, 7.5 in further west)" },
   { key: "ceiling", value: 96, unit: "in", src: "model", note: "ceiling height (8 ft)" },
   // Base cabinets
   { key: "baseBox", value: 34.5, unit: "in", src: "std", note: "base cabinet box height" },
@@ -68,7 +80,7 @@ export const DIM_ROWS: Row[] = [
   { key: "dwBayW", value: 24, unit: "in", src: "photo", note: "dishwasher bay clear width" },
   { key: "dwBayH", value: 34.5, unit: "in", src: "photo", note: "dishwasher bay clear height (no cabinet floor)" },
   { key: "endPanel", value: 0.75, unit: "in", src: "photo", note: "oak veneer end panel on ply (the bay's back)" },
-  { key: "overhangWest", value: 10, unit: "in", src: "photo", note: "counter overhang on the family-room side" },
+  { key: "overhangWest", value: TAPE.toBarEnd - TAPE.toCounter - COUNTER_LIP - 24, unit: "in", src: "taped", note: "top past the end panel to the family room: the 27 in top's 1.5 in plus the 15 in breakfast bar" },
   { key: "overhangSouth", value: 1.5, unit: "in", src: "photo", note: "counter past the cabinets at the south end" },
   { key: "endRadius", value: 12, unit: "in", src: "photo", note: "curved south-west corner of the peninsula top" },
   { key: "corbelDeep", value: 8, unit: "in", src: "photo", note: "corbel projection under the overhang" },
@@ -263,9 +275,9 @@ function upperCab(f: CabFrame, o: UpperOpts): WBox[] {
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // The kitchen
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-interface Piece { mark: string; name: string; type: string; category: "generic" | "plumbing_fixture" | "electrical_device" | "lighting_fixture" | "pipe_accessory" | "mechanical_equipment"; boxes: WBox[]; extrude?: { pts: [number, number][]; z0: number; z1: number; mat: string }; clear?: { id: string; name: string; face: "front" | "back" | "left" | "right"; depthIn: number }[] }
+interface Piece { tag?: TwinTag; mark: string; name: string; type: string; category: "generic" | "plumbing_fixture" | "electrical_device" | "lighting_fixture" | "pipe_accessory" | "mechanical_equipment"; boxes: WBox[]; extrude?: { pts: [number, number][]; z0: number; z1: number; mat: string }; clear?: { id: string; name: string; face: "front" | "back" | "left" | "right"; depthIn: number }[] }
 
-function design(windowCentre: number) {
+function design(windowCentre: number, win: { sill: number; head: number; width: number }) {
   const N = D("northFace"), E = D("eastFace"), S = D("southFace"), PK = D("peninsulaKitchenFace");
   const bd = ft(D("baseDepth")), p = D("panel"), H = D("baseBox"), top = H + D("counterT");
   const ep = ft(D("endPanel"));
@@ -423,7 +435,7 @@ function design(windowCentre: number) {
   add({ mark: "E-BOX-NW", name: "Box, no cover plate", type: "Device box, NO COVER PLATE (open wiring: make safe)", category: "electrical_device",
     boxes: [{ x0: D("nwBoxX") - ft(1), x1: D("nwBoxX") + ft(1), y0: N - ft(0.25), y1: N, z0: D("nwBoxZ") - 1.5, z1: D("nwBoxZ") + 1.5, mat: MAT.steel, name: "box, no plate" }] });
   add({ mark: "E-SW-POCKET", name: "Switch box, no plate", type: "Switch box by the pocket door, NO COVER PLATE", category: "electrical_device",
-    boxes: [{ x0: 35.5 - ft(2.25) - ft(0.25), x1: 35.5 - ft(2.25), y0: 44.35 - ft(1), y1: 44.35 + ft(1), z0: D("switchZ") - 1.5, z1: D("switchZ") + 1.5, mat: MAT.steel, name: "box, no plate" }] });
+    boxes: [{ x0: 35.5 - ft(2.25) - ft(0.25), x1: 35.5 - ft(2.25), y0: 44.35 + (S - OLD_SOUTH_FACE) - ft(1), y1: 44.35 + (S - OLD_SOUTH_FACE) + ft(1), z0: D("switchZ") - 1.5, z1: D("switchZ") + 1.5, mat: MAT.steel, name: "box, no plate" }] });
   add({ mark: "E-JB-DW", name: "DW junction box", type: "Metal octagon JB, red-jacketed cable (gauge unread), DW hardwire point (existing)", category: "electrical_device",
     boxes: [{ x0: backP, x1: backP + ft(1), y0: D("jbY") - ft(2), y1: D("jbY") + ft(2), z0: D("jbZ") - 2, z1: D("jbZ") + 2, mat: MAT.steel, name: "octagon box" }] });
 
@@ -477,6 +489,45 @@ function design(windowCentre: number) {
   add({ mark: "P-STUB", name: "Existing stub elbow", type: "Brass compression elbow on the existing 3/8 stub (live unknown)", category: "pipe_accessory",
     boxes: [{ x0: stubX - ft(0.4), x1: stubX + ft(0.9), y0: D("stubY") - ft(0.4), y1: D("stubY") + ft(0.4), z0: D("stubZ"), z1: D("stubZ") + 1.0, mat: MAT.brass, name: "elbow" }] });
 
+  // ── The Kitchen tab's view of the twin ──────────────────────────────────────────────────────────────────────────────
+  // Each run as the tab draws it (start in metres, lengths in inches along it, out from its wall), and where each piece
+  // it may replace stands in it. The pieces it keeps (the sink and its plumbing, the end panel, the corbels, the
+  // soffit, the light, the boxes) carry no tag. The north run's 74 in is the peninsula's kitchen face to the east leg's
+  // front: the walls give 98 in to the east wall, and the east leg's blind corner takes the last 24 in.
+  const m = (f: number) => Math.round(f * 304.8) / 1000, i2 = (v: number) => Math.round(v * 100) / 100;
+  const frames: Record<string, Frame> = {
+    N: { id: "N", name: "Sink wall", start: { x: m(PK), y: m(N) }, dir: { x: 1, y: 0 }, front: { x: 0, y: -1 }, length: i2((E - bd - PK) * 12), cornerAdd: { start: D("baseDepth"), end: D("baseDepth") }, fillerAt: "start", uppers: true,
+      window: { from: i2((windowCentre - ft(win.width / 2) - PK) * 12), to: i2((windowCentre + ft(win.width / 2) - PK) * 12), sill: win.sill, head: win.head },
+      anchors: [{ kind: "sink", at: i2((windowCentre - PK) * 12) }],
+      sinkCut: { from: i2((cut.x0 - PK) * 12), to: i2((cut.x1 - PK) * 12), out0: i2((N - cut.y1) * 12), out1: i2((N - cut.y0) * 12) } },
+    E: { id: "E", name: "Range wall", start: { x: m(E), y: m(N) }, dir: { x: 0, y: -1 }, front: { x: -1, y: 0 }, length: i2((N - S) * 12), fillerAt: "end", uppers: true },
+    P: { id: "P", name: "Peninsula", start: { x: m(backP), y: m(N) }, dir: { x: 0, y: -1 }, front: { x: 1, y: 0 }, length: D("peninsulaLen"), depth: D("baseDepth") - D("endPanel"), fillerAt: "end", uppers: false,
+      overhangBack: D("overhangWest") + D("endPanel"), anchors: [{ kind: "dw", at: D("penCorner") + D("dwBayW") / 2 }] },
+  };
+  const along = (run: "N" | "E" | "P", worldFt: number) => i2(run === "N" ? (worldFt - PK) * 12 : (N - worldFt) * 12);
+  const item = (mark: string, run: "N" | "E" | "P", kind: NonNullable<TwinTag["item"]>["kind"], from: number, w: number, model?: string) => { const pc = pieces.find(p => p.mark === mark)!; pc.tag = { replace: true, run: packFrame(frames[run]), item: { kind, from: i2(from), w: i2(w), ...(model ? { model } : {}) } }; };
+  const upper = (mark: string, run: "N" | "E", kind: "wall" | "hood", a: number, b: number, bottom: number, top: number, depth: number) => { const pc = pieces.find(p => p.mark === mark)!; pc.tag = { replace: true, upper: { run, kind, from: Math.min(a, b), to: Math.max(a, b), bottom, top, depth } }; };
+  const gone = (mark: string) => { const pc = pieces.find(p => p.mark === mark); if (pc) pc.tag = { replace: true }; };
+  item("K-WESTBAY", "N", "base", 0, derived.westEndBay);
+  item("K-SINKBASE", "N", "sink", derived.westEndBay, D("sinkBaseW"));
+  item("K-NEOPEN", "N", "base", derived.westEndBay + D("sinkBaseW"), derived.neRegion - D("baseDepth"));
+  item("K-EBLIND", "E", "blind", 0, blindW);
+  item("K-RANGE", "E", "range", along("E", rg1), D("rangeW"), "RNG-30-SI");
+  item("K-DRAWERS", "E", "drawers", along("E", dr1), D("drawerW"));
+  item("K-FRIDGE", "E", "fridge", along("E", dr0), (dr0 - S) * 12, "REF-30-TF");
+  item("K-PENCORNER", "P", "corner", 0, D("penCorner"));
+  item("DW-1", "P", "dw", D("penCorner"), D("dwBayW"), "DW-24-BI");
+  item("K-PENBASE", "P", "base", D("penCorner") + D("dwBayW"), derived.penBaseW);
+  upper("U-NW", "N", "wall", along("N", nwX0), along("N", nwX1), D("upperBottom"), D("upperTop"), D("upperDepth"));
+  upper("U-NE", "N", "wall", along("N", neX0), along("N", neX1), D("upperBottom"), D("upperTop"), D("upperDepth"));
+  upper("U-CORNER", "E", "wall", 0, 12, D("upperBottom"), D("upperTop"), D("upperDepth"));
+  upper("U-E18", "E", "wall", along("E", e18Top), along("E", e18Bot), D("upperBottom"), D("upperTop"), D("upperDepth"));
+  upper("U-HOOD", "E", "wall", along("E", rg1), along("E", rg0), D("overHoodBottom"), D("upperTop"), D("upperDepth"));
+  upper("K-HOOD", "E", "hood", along("E", rg1), along("E", rg0), D("overHoodBottom") - D("hoodH"), D("overHoodBottom"), D("hoodD"));
+  upper("U-PLATES", "E", "wall", along("E", dr1), along("E", dr0), D("upperBottom"), D("upperTop"), D("upperDepth"));
+  upper("U-FRIDGE", "E", "wall", along("E", dr0), along("E", dr0) + derived.overFridgeW, D("overFridgeBottom"), D("upperTop"), D("upperDepth"));
+  for (const mk of ["U-VALANCE", "U-FILLER", "K-TOP-N", "K-TOP-E", "K-TOP-P"]) gone(mk);
+
   return { pieces, runs, derived, bay: { x0: backP, x1: PK, y0: bay0, y1: bay1 }, sink: { ldX, rdX, dY } };
 }
 
@@ -484,7 +535,7 @@ function design(windowCentre: number) {
 // The script: delete the old K-* boxes, save types, place parts, route pipes, run Mutiny's clash report.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const OLD = ["K-SINK", "K-BLIND", "K-RANGE", "K-DRAWERS", "K-FRIDGE", "K-PENINSULA"];
-function makeScript(windowCentre: number, out: { pens: Penetration[]; runs: Run[]; derived: Record<string, number>; report?: unknown }) {
+function makeScript(windowCentre: number, win: { sill: number; head: number; width: number }, out: { pens: Penetration[]; runs: Run[]; derived: Record<string, number>; report?: unknown; moved?: string[] }) {
   return defineScript({
     kind: "layout",
     reads: { all: true },
@@ -498,7 +549,17 @@ function makeScript(windowCentre: number, out: { pens: Penetration[]; runs: Run[
       const deadTypes = oldTypes.filter(t => !stillUsed.has(t));
       if (deadTypes.length) ctx.edit({ type: "delete_elements", ids: deadTypes, policy: "refuse" } as any);
 
-      const { pieces, runs, derived } = design(windowCentre);
+      // The tape says the range wall is 121 in: the kitchen's south partition moves south to suit (never an outside wall).
+      const dy = (D("southFace") - OLD_SOUTH_FACE) * 304.8;
+      const part = (ctx.model.ofKind("wall") as any[]).find(w => Math.abs(w.start.y - 44.6 * 304.8) < 5 && Math.abs(w.end.y - 44.6 * 304.8) < 5 && Math.min(w.start.x, w.end.x) < 36 * 304.8 && Math.max(w.start.x, w.end.x) > 45 * 304.8);
+      if (part && Math.abs(dy) > 0.5) {
+        // The pocket door in the wall it tees into slides south with it, or it would run past that wall's new end.
+        const pocket = (ctx.model.ofKind("opening") as any[]).find(o => o.mark === "DIN-POCKET");
+        if (pocket) ctx.edit({ type: "move_elements", ids: [pocket.id], delta: { x: 0, y: dy } } as any);
+        ctx.edit({ type: "move_elements", ids: [part.id], delta: { x: 0, y: dy } } as any);
+        out.moved = [`wall ${part.id} (the kitchen/dining partition): ${(dy / 25.4).toFixed(2)} in (south)`, ...(pocket ? [`DIN-POCKET (the pocket door in the wall it tees into): ${(dy / 25.4).toFixed(2)} in (south)`] : [])];
+      }
+      const { pieces, runs, derived } = design(windowCentre, win);
       const panels = pieces.flatMap(pc => pc.boxes.map(box => ({ piece: pc.mark, box })));
       const found = holesFor(runs, panels);
       // --no-holes: the same model with the cabinet sides left whole, to prove the clash report sees the pipes in them.
@@ -514,7 +575,8 @@ function makeScript(windowCentre: number, out: { pens: Penetration[]; runs: Run[
         const env = boxes[0] ?? (pc.extrude ? { x0: Math.min(...pc.extrude.pts.map(p => p[0])), x1: Math.max(...pc.extrude.pts.map(p => p[0])), y0: Math.min(...pc.extrude.pts.map(p => p[1])), y1: Math.max(...pc.extrude.pts.map(p => p[1])), z0: pc.extrude.z0, z1: pc.extrude.z1 } : null);
         if (!env) continue;
         const ox = (env.x0 + env.x1) / 2, oy = (env.y0 + env.y1) / 2;
-        const b = parts.part(pc.name, { type: pc.type, category: pc.category });
+        // A piece the Kitchen tab may replace says where it stands in its run (src/kitchen-model.ts reads it back).
+        const b = parts.part(pc.name, { type: pc.type, category: pc.category, ...(pc.tag ? { description: TWIN_TAG + JSON.stringify(pc.tag) } : {}) } as any);
         for (const bx of boxes) {
           b.box({ length: units.in((bx.x1 - bx.x0) * 12), width: units.in((bx.y1 - bx.y0) * 12), height: units.in(bx.z1 - bx.z0) },
             { x: units.in(((bx.x0 + bx.x1) / 2 - ox) * 12), y: units.in(((bx.y0 + bx.y1) / 2 - oy) * 12), base: units.in(bx.z0), ...(bx.mat ? { material: bx.mat } : {}) });
@@ -581,6 +643,7 @@ const before: ModelState = JSON.parse(fs.readFileSync(inFile, "utf8"));
 const win = Object.values(before.elements).find((e: any) => e.kind === "opening" && e.openingType === "window" && Math.abs(e.position.y / 304.8 - 54.7) < 0.3 && e.position.x / 304.8 > 37 && e.position.x / 304.8 < 45.6) as any;
 if (!win) throw new Error("No north kitchen window found in the model.");
 const windowCentre = win.position.x / 304.8;
+const winSize = { sill: Math.round((win.values?.["opening.sill_mm"] ?? 914.4) / 25.4 * 100) / 100, head: Math.round(((win.values?.["opening.sill_mm"] ?? 914.4) + (win.height ?? 1219.2)) / 25.4 * 100) / 100, width: Math.round((win.width ?? 1219.2) / 25.4 * 100) / 100 };
 
 const CHECK = { types: ["hard", "clearance", "placement", "dedicated_space"], detail: "full", maxFindings: 100 } as const;
 const KITCHEN = { x0: 34.0, x1: 46.0, y0: 44.5, y1: 55.0 };
@@ -597,8 +660,8 @@ const summarise = (m: ModelState) => {
 const b4 = summarise(before);
 
 const features = Object.values(PROTOCOL_FEATURES) as string[];
-const captured: { pens: Penetration[]; runs: Run[]; derived: Record<string, number>; report?: unknown } = { pens: [], runs: [], derived: {} };
-const script = makeScript(windowCentre, captured);
+const captured: { pens: Penetration[]; runs: Run[]; derived: Record<string, number>; report?: unknown; moved?: string[] } = { pens: [], runs: [], derived: {} };
+const script = makeScript(windowCentre, winSize, captured);
 const outp = await runScript(script, { slice: sliceModel(before, script.manifest.reads, [], features), values: {}, scriptHash: "chester:kitchen-twin" });
 if (outp.kind !== "edits") throw new Error(`kitchen-twin returned ${outp.kind}: ${JSON.stringify(outp).slice(0, 2000)}`);
 let m = before;
@@ -616,7 +679,7 @@ fs.writeFileSync(outFile, JSON.stringify({ ...m, revision: 0 })); // revision 0,
 const words = (f: any) => `${f.severity} ${f.rule}: ${f.message}`;
 const lengths = captured.runs.map(r => ({ id: r.id, name: r.name, status: r.status, lengthIn: Math.round(runLength(r) * 10) / 10, lengthFt: Math.round(runLength(r) / 12 * 100) / 100 }));
 const report = {
-  input: path.basename(inFile), output: outFile, windowCentreFt: windowCentre,
+  input: path.basename(inFile), output: outFile, windowCentreFt: windowCentre, moved: captured.moved ?? [],
   derived: Object.fromEntries(Object.entries(captured.derived).map(([k, v]) => [k, Math.round(v * 100) / 100])),
   dims: DIM_ROWS, lengths,
   penetrations: captured.pens.map(p => ({ ...p, x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 })),
@@ -624,6 +687,7 @@ const report = {
 };
 fs.writeFileSync(path.join(path.dirname(outFile), "kitchen-twin.report.json"), JSON.stringify(report, null, 2));
 console.log(`window centre x ${windowCentre.toFixed(3)} ft`);
+console.log("moved:", captured.moved ?? []);
 console.log("derived:", report.derived);
 for (const l of lengths) console.log(`  ${l.status.padEnd(9)} ${l.name}: ${l.lengthIn} in (${l.lengthFt} ft)`);
 console.log(`penetrations (${captured.pens.length}):`);
