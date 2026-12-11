@@ -14,6 +14,12 @@ A photorealistic, plain-language design tool for the interior designer who owns 
   - **The beam** (`src/beam.ts`): the structural pack's `simpleBeam` over the opening, with the strip of ceiling and roof resting on the wall (half the joist span each side) and a snow + dead load she can see and change (40 + 25 lb/sq ft to start). It picks the cheapest common beam (doubled 2×8s up to triple LVLs) that passes bending, shear, L/240 sag and L/360 under snow, and says what each end puts on its post.
   - **Take it out:** the wall and its doors go through `house.ts apply()`, the rooms it joined become one under one ceiling, and a bearing wall gets its beam as a part, just above the ceiling (up in the attic, so the ceiling stays flat). The card shows before and after plans, the loads, the beam, and a price through the kernel's cost kit (`src/price.ts`, a ballpark rate list held only in her browser). **Walk the room** stands her back from the opening. Every card says "Needs an engineer's stamp and a permit before anyone cuts."
   - **Put it back:** the bedroom's old wall goes back and the room splits in two.
+- **Kitchen.** The U as built (sink under the north window, range and fridge on the east wall, a peninsula to the family room), then **Make it real cabinets**: every cabinet, appliance, counter and wall cabinet goes in as a real Mutiny part through `house.apply()`, so Mutiny checks it (on the first try it caught the sink run 0.9 in too long, so the run re-flows before it lands).
+  - **Cabinets** on 3 in steps (oak face-frame) or a flat-pack line on metric frame sizes. Appliances by (sample) model number: `RNG-30-SI`, `RNG-36-GS`, `REF-30-TF`, `DW-24-BI`.
+  - **Swap to a 36 in range** re-flows the run: the nearest cabinet steps down on its own sizes (the 18 in drawer base becomes 12 in), a filler strip takes what the steps can't, and Mutiny checks the result. Click any piece in a drawing or the view to change its width or model.
+  - **How it works** (`src/kitchen.ts`, design guidance, not a code check): the work triangle (each leg 4–9 ft, 13–26 ft in all), landing space (sink 24 + 18 in, range 15 + 12, fridge 15 on the handle side), aisles (42 in, 48 for two cooks), the walk past the peninsula (36 in), the dishwasher within 36 in of the sink, and door, drawer and appliance swings that hit each other.
+  - **Elevations** draw themselves from the model: each run as she'd stand in front of it, with the window, the uppers and hood, and the widths. Pieces the checks flag are outlined.
+  - **A rough price** through the cost kit (`priceKitchen`, ballpark rates held in her browser): cabinets, counter, appliances.
 - **Pieces.** Drag any piece in the view to move it. Turn it a quarter, take it out, or **Find it a better spot**.
 - **Does it fit?** Pick a piece (sofa, beds, tables, sideboard, U-desk, or any size you type in cm). Pick the room it needs in front and the room it goes in. The house tries every spot on a 20 cm grid at every quarter turn. Each try runs Mutiny's full check for that piece: walls, doors, other furniture, everyone's clearances and its own. The answer is a plan with every spot that works and the best one marked: back to a wall, or in the middle for a table. **Put it there** places it as a real Mutiny part. About 2 s for a big room.
 - **Finishes.** Swatches on the architecture add-on's real PBR materials, each a single kernel command:
@@ -41,6 +47,8 @@ No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "
 | `src/words.ts` | Plain words. |
 | `src/plan.ts` | The small drawn plans. |
 | `src/walls.ts` | Which walls carry load: a design-level call per wall from the plan. Pure, tested. |
+| `src/kitchen.ts` | The kitchen: the catalogue, re-flowing a run on its sizes, the checks, the elevations. Pure, tested. |
+| `src/kitchen-model.ts` | Chester's three runs, a Mutiny part per piece, the kitchen read back out of the model, its price. |
 | `src/beam.ts` | The beam over an opening, sized with `simpleBeam`. Pure, tested. |
 | `src/price.ts` | The beam's ballpark price through the kernel's cost kit. |
 | `src/chester.ts` | What the app knows that the model doesn't: the bedroom's old wall. |
@@ -57,6 +65,7 @@ No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "
 | `scripts/privacy.mjs` | The check. It can also run alone on any `dist/`. |
 | `scripts/serve.mjs` | A plain static server for testing. |
 | `scripts/walls-report.mts` | Every wall's call and the beams, in the terminal. |
+| `scripts/kitchen-smoke.mts` | Build the kitchen, swap the range, switch to flat-pack, all through `apply()` in Node. |
 | `scripts/walls-smoke.mts` | Take the demo walls out in Node. |
 | `scripts/smoke.mts` | The kit end to end in Node: `node --import tsx apps/chester-designer/scripts/smoke.mts <model.json>`. |
 

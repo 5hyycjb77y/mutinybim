@@ -19,13 +19,15 @@ import { ask, summarize, tryOption, type Tried } from "./ask";
 import { roughWords } from "./rough-price";
 import { load, save, forget, download, parseFile, type Saved } from "./store";
 import { openTellMike, FEEDBACK_URL } from "./feedback";
+import { APPLIANCES, GUIDE, LINE_NAME, WORDS, checkKitchen, elevationSvg, inch, sizesFor, swap, toLine, type Finding, type Line, type Reflow, type Run } from "./kitchen";
+import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
 
 declare const __ASK_URL__: string;
 const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "walls" | "pieces" | "finishes" | "light" | "options" | "ask";
+type Tab = "rooms" | "walls" | "kitchen" | "pieces" | "finishes" | "light" | "options" | "ask";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -40,7 +42,7 @@ const original = data.model, site = data.sun;
 const saved = await load();
 const house = new House(clone(saved?.current ?? original));
 let options: Saved["options"] = saved?.options ?? {};
-nameFurniture(house);
+nameFurniture(house); nameKitchen(house);
 
 const viewer = new ModelViewer3D($("stage"), { workerUrl: "./fragments-worker.mjs" });
 viewer.setAuthored(Object.values(house.raw.elements).some(e => ["architecture.roof", "roof", "ceiling"].includes((e as any).kind)) ? { ...house.raw, elements: Object.fromEntries(Object.entries(house.raw.elements).filter(([, e]) => !["architecture.roof", "roof", "ceiling"].includes((e as any).kind))) } as ModelState : house.raw);
@@ -94,9 +96,11 @@ function redraw(state: ModelState = house.raw) {
 }
 let saveTimer = 0;
 house.on(why => {
-  nameFurniture(house);
+  nameFurniture(house); nameKitchen(house);
   // Any other change after Try it builds on the option: it's her design from there, so "Back to mine" goes.
   if (askState.trying && !why.startsWith("try option")) askState.trying = undefined;
+  // The kitchen card says what the last kitchen change did; after anything else it would be stale.
+  if (!why.startsWith("kitchen: ")) { kLast = null; kSel = null; }
   if (selected && !house.el(selected)) selected = null;
   redraw(); renderPanel(); renderBar();
   clearTimeout(saveTimer); saveTimer = window.setTimeout(persist, 300);
@@ -160,6 +164,12 @@ const stage = $("stage");
 let drag: { id: string; release: () => void; grab: { x: number; y: number }; moved: boolean; preview?: ModelState; x: number; y: number } | null = null;
 stage.addEventListener("pointerdown", e => {
   if (e.button !== 0 || viewer.gameWalking()) return;
+  if (tab === "kitchen") {
+    // In the kitchen, a click picks a cabinet or an appliance (they move as a run, never one by one).
+    const hit = viewer.pickNative(e.clientX, e.clientY, id => /^K-[A-Z]\d+$/.test(house.el(id)?.mark ?? ""));
+    if (hit) { pickKitchenPart((hit as any).elementId as string); e.stopPropagation(); }
+    return;
+  }
   if (tab === "walls") {
     const w = viewer.pickNative(e.clientX, e.clientY, id => house.el(id)?.kind === "wall");
     if (w) { pickWall((w as any).elementId as string); e.stopPropagation(); }
@@ -208,7 +218,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["kitchen", "Kitchen"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -229,6 +239,7 @@ function renderPanel() {
     P.querySelectorAll<HTMLElement>("[data-room]").forEach(el => el.onclick = () => lookAtRoom(el.dataset.room!));
     P.querySelectorAll<HTMLElement>("[data-walk]").forEach(el => el.onclick = e => { e.stopPropagation(); walkInto(el.dataset.walk!); });
   } else if (tab === "walls") renderWalls(P);
+  else if (tab === "kitchen") renderKitchen(P);
   else if (tab === "pieces") renderPieces(P);
   else if (tab === "finishes") renderFinishes(P);
   else if (tab === "light") renderLight(P);
@@ -339,6 +350,91 @@ function takeOut(c: WallCall) {
   const room = house.rooms().filter(x => c.rooms.some(n => x.name.toLowerCase().includes(n.toLowerCase()))).sort((p, q) => q.area - p.area)[0];
   opened = { name, before, wallId: c.id, beamId: r.id, beam: b, price: r.id && b ? priceBeam(house.raw, r.id, b) : null, room: room?.id };
   wallSel = null; roomId = room?.id ?? roomId; renderPanel();
+}
+
+// ----- kitchen: real cabinet runs, appliances by model, the checks, the elevations, a rough price -----
+// The kitchen is read back out of the model every time (src/kitchen-model.ts), so what she sees is what's there. A
+// change re-flows a run on its line's steps (src/kitchen.ts), then the whole kitchen goes back in through house.apply(),
+// so Mutiny checks it. The checks are design guidance, never code compliance.
+let kSel: { run: string; index: number } | null = null;
+let kLast: { head: string; lines: string[] } | null = null;
+const VERDICT: Record<Finding["verdict"], string> = { clash: "Hits", tight: "Tight", ok: "Good" };
+function kitchenRoom() { const k = readKitchen(house.raw), p = k.runs[0].start; return house.roomAt({ x: p.x + 0.5, y: p.y - 0.5 }); }
+function lookAtKitchen() {
+  // From the family room side, up high, looking into the U: viewer.frame() of the kitchen's box puts the camera
+  // outside the north wall, where the wall hides it.
+  viewer.setGameWalk(false);
+  const k = readKitchen(house.raw), pts = k.runs.flatMap(r => [r.start, { x: r.start.x + r.dir.x * r.length * 0.0254, y: r.start.y + r.dir.y * r.length * 0.0254 }]);
+  const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+  const [ex, ey, ez] = kernelToScene((cx - 3.2) * 1000, (cy - 4.6) * 1000, 4300), [tx, ty, tz] = kernelToScene((cx + 0.3) * 1000, (cy + 0.1) * 1000, 600);
+  void (viewer as any).controls.setLookAt(ex, ey, ez, tx, ty, tz, true);
+}
+function pickKitchenPart(id: string) {
+  const k = readKitchen(house.raw);
+  for (const r of k.runs) { const i = (k.partIds[r.id] ?? []).indexOf(id); if (i >= 0) { kSel = { run: r.id, index: i }; break; } }
+  void viewer.selectElement(id as ElementId); renderPanel();
+}
+/** Put a whole kitchen in through house.apply(): Mutiny checks it, a refusal comes back in plain words. */
+function landKitchen(runs: Run[], line: Line, why: string, done: string, lines: string[] = []) {
+  const go = (force = false) => { const c = kitchenCommands(house.raw, runs, line); return house.apply(c.commands, `kitchen: ${why}`, c.ids, { force }); };
+  if (land(go(), done, () => go(true))) { kLast = { head: done, lines }; renderPanel(); return true; }
+  return false;
+}
+function reflowed(k: ReturnType<typeof readKitchen>, runId: string, r: Reflow, what: string) {
+  if (!r.ok) { say("no", "That doesn't fit", `<div>${esc(r.why ?? "")}</div>`); return; }
+  const runs = k.runs.map(x => (x.id === runId ? { ...x, items: r.items } : x));
+  landKitchen(runs, k.line, what, `${what}. The house checked the run.`, [...r.changed, ...(r.why ? [r.why] : [])]);
+}
+function renderKitchen(P: HTMLElement) {
+  const k = readKitchen(house.raw), room = kitchenRoom(), findings = checkKitchen(k.runs, room?.outline);
+  const flagged = new Set(findings.filter(f => f.verdict !== "ok").flatMap(f => f.ids ?? []));
+  const range = k.runs.flatMap(r => r.items.map((it, i) => ({ r, it, i }))).find(x => x.it.kind === "range");
+  const price = k.built ? priceKitchen(house.raw) : null;
+  const sel = kSel ? (() => { const r = k.runs.find(x => x.id === kSel!.run), it = r?.items[kSel!.index]; return r && it ? { r, it, i: kSel!.index } : null; })() : null;
+  let card = "";
+  if (sel && k.built) {
+    const { r, it } = sel, name = it.model ? APPLIANCES[it.model]?.name ?? WORDS[it.kind] : `${inch(it.w)} ${WORDS[it.kind]}`;
+    const sizes = it.model ? undefined : sizesFor(it.kind, k.line);
+    const models = it.model ? Object.values(APPLIANCES).filter(a => a.kind === it.kind) : [];
+    card = `<div class="card"><div class="t">${esc(cap(name))}</div><div class="small muted">${esc(r.name)} · ${it.model ? `model ${esc(it.model)}, ` : ""}${inch(it.w)} wide</div>
+      ${sizes ? `<div class="field"><label>Width</label><select id="k-w">${sizes.map(w => `<option value="${w}"${Math.abs(w - it.w) < 1e-6 ? " selected" : ""}>${inch(w)}</option>`).join("")}</select></div><p class="small muted">The cabinets beside it shift or resize to suit, on the line's own sizes.</p>` : ""}
+      ${models.length > 1 ? `<div class="field"><label>Model</label><select id="k-m">${models.map(a => `<option value="${a.model}"${a.model === it.model ? " selected" : ""}>${esc(a.model)} · ${esc(a.name)}</option>`).join("")}</select></div>` : ""}
+      ${it.kind === "filler" ? `<p class="small">A filler strip takes up what the cabinets' sizes can't.</p>` : ""}</div>`;
+  }
+  const runHtml = (r: Run) => `<div class="runhead"><h3 style="margin:0">${esc(r.name)}</h3><span class="small">${esc(inch(r.length).replace(/ in$/, ""))} in wall to ${r.overhangBack ? "end" : "wall"}</span></div>
+    ${elevationSvg(r, k.ups[r.id] ?? [], { highlight: sel?.r.id === r.id ? sel.i : undefined }).replace(/<g class="item ([a-z]+)( on)?" data-i="(\d+)"/g, (_m, kind, on, i) => `<g class="item ${kind}${on ?? ""}${flagged.has(`${r.id}${i}`) ? " flag" : ""}" data-run="${r.id}" data-i="${i}"`)}`;
+  P.innerHTML = `<h2>Kitchen</h2><p class="lede">${k.built ? "Real cabinets and appliances, checked by the house. Click any piece in a drawing or the view to change it." : "The kitchen as it is today: a U, the sink under the window, the range and fridge on the east wall, a peninsula to the family room. The sizes are standard guesses from the photo."}</p>
+    ${k.built ? "" : `<div class="btns"><button class="btn primary" id="k-build">Make it real cabinets</button></div><p class="small muted">Puts each cabinet and appliance in as a real piece, on 3 in steps. The house checks every one.</p>`}
+    <div class="field"><label>Cabinets</label><select id="k-line">${(Object.keys(LINE_NAME) as Line[]).map(l => `<option value="${l}"${l === k.line ? " selected" : ""}>${esc(LINE_NAME[l])}</option>`).join("")}</select></div>
+    ${range ? `<div class="btns">${Object.values(APPLIANCES).filter(a => a.kind === "range").map(a => `<button class="btn${a.model === range.it.model ? " on" : " accent"}" data-range="${a.model}" ${a.model === range.it.model ? "disabled" : ""}>${a.model === range.it.model ? `The ${a.w} in range is in` : `Swap to a ${a.w} in range`}</button>`).join("")}<button class="btn" id="k-look">Look at it</button></div>` : ""}
+    ${kLast ? `<div class="card"><div class="t">${esc(kLast.head)}</div>${kLast.lines.length ? `<ul class="issues">${kLast.lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}</div>` : ""}
+    ${card}
+    ${k.runs.map(runHtml).join("")}
+    <h3>How it works</h3><ul class="issues checks">${findings.map(f => `<li class="${f.verdict}"><b>${VERDICT[f.verdict]}</b> · ${esc(f.words)}</li>`).join("")}</ul>
+    <p class="small muted">${esc(GUIDE)} Sizes are standard guesses until someone tapes the room.</p>
+    ${price ? `<p class="price"><b>About ${money(price.total)}</b> <span class="tag warn">rough</span><br><span class="small muted">${price.lines.map(l => `${l.what} ${money(l.amount)}`).join(" · ")}. ${esc(KITCHEN_PRICE_NOTE)}</span></p>` : ""}`;
+  document.getElementById("k-build")?.addEventListener("click", () => { if (landKitchen(k.runs, "inch", "build the kitchen", "The kitchen is real cabinets now.")) lookAtKitchen(); });
+  document.getElementById("k-look")?.addEventListener("click", lookAtKitchen);
+  $("k-line").onchange = () => {
+    const line = ($("k-line") as HTMLSelectElement).value as Line, out = k.runs.map(r => ({ r, f: toLine(r, line) })), bad = out.find(x => !x.f.ok);
+    if (bad) { say("no", "That doesn't fit", `<div>${esc(bad.r.name)}: ${esc(bad.f.why ?? "")}</div>`); renderPanel(); return; }
+    landKitchen(out.map(x => ({ ...x.r, items: x.f.items })), line, `cabinets: ${LINE_NAME[line]}`, `Cabinets: ${LINE_NAME[line].toLowerCase()}.`, out.flatMap(x => [...x.f.changed.slice(0, 3), ...(x.f.why ? [`${x.r.name}: ${x.f.why}`] : [])]));
+  };
+  P.querySelectorAll<HTMLElement>("[data-range]").forEach(b => b.onclick = () => {
+    if (!range) return; const a = APPLIANCES[b.dataset.range!];
+    if (!k.built) { say("warn", "Make it real first", "<div>Put the cabinets in, then swap the range.</div>"); return; }
+    kSel = { run: range.r.id, index: range.i };
+    reflowed(k, range.r.id, swap(range.r, k.line, range.i, { kind: "range", w: a.w, model: a.model }), `Swapped to the ${a.w} in range`);
+  });
+  P.querySelectorAll<SVGElement>(".elev [data-i]").forEach(g => g.addEventListener("click", () => {
+    const run = (g as any).dataset.run as string, i = Number((g as any).dataset.i); kSel = { run, index: i };
+    const id = k.partIds[run]?.[i]; if (id) void viewer.selectElement(id as ElementId);
+    renderPanel();
+  }));
+  if (sel) {
+    document.getElementById("k-w")?.addEventListener("change", () => { const w = Number(($("k-w") as HTMLSelectElement).value); reflowed(k, sel.r.id, swap(sel.r, k.line, sel.i, { kind: sel.it.kind, w }), `The ${WORDS[sel.it.kind]} is ${inch(w)} now`); });
+    document.getElementById("k-m")?.addEventListener("change", () => { const a = APPLIANCES[($("k-m") as HTMLSelectElement).value]; reflowed(k, sel.r.id, swap(sel.r, k.line, sel.i, { kind: a.kind, w: a.w, model: a.model }), `Swapped to the ${a.name.toLowerCase()}`); });
+  }
 }
 
 // ----- pieces + Does it fit? -----

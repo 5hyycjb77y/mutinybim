@@ -102,6 +102,18 @@
   .card h4 { font:600 11px/1 var(--sans); letter-spacing:.09em; text-transform:uppercase; color:var(--dim); margin:12px 0 4px; }
   .card .plan { margin-top:8px; } .price { margin:10px 0 0; font-size:13.5px; }
   .tag.no { background:#a8342a1f; color:var(--bad); }
+  /* kitchen */
+  .elev { width:100%; height:auto; max-height:230px; display:block; background:#fbf8f2; border-radius:10px; margin:6px 0 2px; }
+  .elev .wallface { fill:#f3ede2; stroke:none; } .elev .win { fill:#cfe0e8; stroke:#8a8172; stroke-width:.6; } .elev .mull, .elev .trim { stroke:#8a8172; stroke-width:.6; fill:#e9e1d2; }
+  .elev .carcass { fill:#d9b98a; stroke:#7d6446; stroke-width:.35; } .elev .toe { fill:#4a443c; } .elev .blindpanel { fill:#cfae7e; stroke:#7d6446; stroke-width:.35; }
+  .elev .split { stroke:#7d6446; stroke-width:.35; } .elev .counter { fill:#ece8e1; stroke:#9c958a; stroke-width:.3; }
+  .elev .upper { fill:#dcbf93; stroke:#7d6446; stroke-width:.35; } .elev .hood { fill:#c9cdd0; stroke:#6c7278; stroke-width:.35; }
+  .elev .appliance { fill:#d4d8db; stroke:#6c7278; stroke-width:.4; } .elev .oven { fill:#b9bec2; } .elev .glass { fill:#3b4146; } .elev .knobs, .elev .seam, .elev .pull { stroke:#6c7278; stroke-width:.6; }
+  .elev .dim { stroke:#8a8172; stroke-width:.3; } .elev .dimt { font:3.6px var(--sans); fill:#6c6355; text-anchor:middle; }
+  .elev .item { cursor:pointer; } .elev .item:hover > rect:not(.toe) { filter:brightness(1.06); } .elev .item.on > rect:not(.toe):not(.glass) { stroke:var(--accent); stroke-width:1; }
+  .elev .item.flag > rect:not(.toe):not(.glass):not(.oven) { stroke:var(--bad); stroke-width:.9; }
+  .checks li { margin:4px 0; } .checks .clash b { color:var(--bad); } .checks .tight b { color:var(--warn); } .checks .ok b { color:var(--good); }
+  .runhead { display:flex; justify-content:space-between; align-items:baseline; margin-top:12px; } .runhead .small { color:var(--dim); }
   #ask textarea { width:100%; min-height:64px; border:1px solid var(--line); border-radius:10px; padding:8px; font:inherit; resize:vertical; }
   #tell { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); width:min(440px,calc(100vw - 36px)); z-index:8; padding:14px 16px; border-radius:16px; }
   #tell .k { font:600 18px/1.2 var(--serif); margin-bottom:4px; }
