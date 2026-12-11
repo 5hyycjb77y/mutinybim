@@ -299,7 +299,7 @@ export function seedMap(rooms: { name: string; centre: Point }[], livingM2: numb
     d("g-light", "light", G, at(G, 0.8, 0), "report", { label: "Garage ceiling light", note: "Not working at inspection" }),
     d("e-light-1", "light", "Entry / hall", at("Entry / hall", -0.4, 0), "report", { label: "Entry ceiling light", note: "Not working at inspection" }),
     d("e-light-2", "light", "Entry / hall", at("Entry / hall", 0.4, 0), "report", { label: "Entry ceiling light", note: "Not working at inspection" }),
-    d("ld-floorheat", "baseboard", "Living / dining", at("Living / dining", 0, -1.5), "report", { label: "Floor-register heater", note: "Not working at inspection" }),
+    d("ld-floorheat", "baseboard", "Living / dining", at("Living / dining", 0, -1.5), "report", { label: "Floor-register heater", off: true, note: "Not working at inspection (Sept 2026); no baseboard or electric resistance heat left (Mike, Dec 2026)" }),
     // The Oct 2026 heat-pump job.
     // Moovair submittal / install manual (CHESTER-HEATPUMP-SPECS.md): 208–230 V 1-phase, MCA 30.5 A, MOCP 35 A. The two
     // ducted indoor units take their power from the outdoor unit, so they get no circuit of their own.
@@ -310,6 +310,7 @@ export function seedMap(rooms: { name: string; centre: Point }[], livingM2: numb
     app: "519-chester-circuits", version: 1, savedAt: new Date().toISOString(),
     panel: { make: "Federal Pioneer Stab-Lok", location: "Garage, inside wall", mainA: 125, serviceA: 125, spaces: 24, system: "120/240 V single-phase, overhead", note: "Service size estimated from the main breaker (inspection, Sept 2026); the report recommends an electrician evaluate it, likely replace. Count the spaces. A grey box by the meter outside is still unidentified." },
     breakers: [], devices,
-    house: { livingM2: r1(livingM2), heatWPerM2: 100, heatAllMapped: false, heatPumpInterlocked: false },
+    // Mike, 11 Dec 2026: no baseboard heating left in the house. Heat is the heat pump (and the wood stove).
+    house: { livingM2: r1(livingM2), heatWPerM2: 0, heatAllMapped: true, heatPumpInterlocked: false },
   };
 }

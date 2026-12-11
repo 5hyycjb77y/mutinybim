@@ -152,19 +152,17 @@ describe("Chester's seed and keeping the map", () => {
     expect(findLaundry(ROOMS).room).toBe("Laundry");
     expect(findLaundry([{ name: "Garage" }]).room).toBeNull();
   });
-  test("Chester's design estimate today: 6 kW basic, 13.35 kW baseboards + the 7.32 kW heat pump, range, dryer + tank", () => {
+  test("Chester's design estimate today: no baseboards left, so heat is the 7.32 kW heat pump alone", () => {
     const m = seedMap(ROOMS, 133.5), h = houseLoad(m);
-    // Not interlocked: both count. 13,350 + 30.5 A × 240 V = 20,670 W of heat; 10 kW at 100 %, the rest at 75 %.
-    expect(h.lines.find(l => l.label === "Electric heat")!.watts).toBe(18003);
-    expect(h.watts).toBe(6000 + 18003 + 6000 + 2000);
-    expect(h.amps).toBe(133.3);
-    expect(h.headroomA).toBeLessThan(0);
-    expect(h.lines.find(l => l.label === "Electric heat")!.how).toMatch(/Both count: without an interlock/);
+    // 30.5 A MCA x 240 V = 7,320 W of heat, under 10 kW so all at 100 %.
+    expect(h.lines.find(l => l.label === "Electric heat")!.watts).toBe(7320);
+    expect(h.watts).toBe(6000 + 7320 + 6000 + 2000);
+    expect(h.amps).toBe(88.8);
+    expect(h.headroomA).toBeGreaterThan(30);
     expect(h.note.join(" ")).not.toMatch(/isn't in the total yet/);
-    // Interlocked: only the larger (the baseboards' 13.35 kW) counts.
-    m.house.heatPumpInterlocked = true;
-    expect(houseLoad(m).amps).toBe(110.5);
-    expect(houseLoad(m).lines.find(l => l.label === "Electric heat")!.how).toMatch(/only the larger of the two counts/);
+    // Adding baseboards back (say 13.35 kW, unmapped estimate) would put it over without an interlock.
+    m.house.heatAllMapped = false; m.house.heatWPerM2 = 100;
+    expect(houseLoad(m).amps).toBe(133.3);
   });
   test("a heat-pump breaker over the maker's maximum is flagged", () => {
     const m = seedMap(ROOMS, 133.5);
