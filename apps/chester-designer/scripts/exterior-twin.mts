@@ -25,9 +25,11 @@ import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // DIMENSIONS. src: "model" = read from the traced house; "photo" = estimated from the 11 Dec photos (tape it);
-// "look" = a photo reading Mike should confirm by eye; "std" = a standard size assumed; "design" = a modelling choice.
+// "look" = a photo reading Mike should confirm by eye; "std" = a standard size assumed; "design" = a modelling choice;
+// "maker" = read from the maker's published document (the heat pump: Moovair submittal / install manual, see
+// CHESTER-HEATPUMP-SPECS.md beside CHESTER-REAL/), not measured on site.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-type Src = "model" | "photo" | "look" | "std" | "design";
+type Src = "model" | "photo" | "look" | "std" | "design" | "maker";
 interface Row { key: string; value: number; unit: "ft" | "in" | "/12" | "count"; src: Src; note: string }
 export const DIM_ROWS: Row[] = [
   // Roofs
@@ -89,19 +91,23 @@ export const DIM_ROWS: Row[] = [
   { key: "mastTop", value: 168, unit: "in", src: "photo", note: "service mast top (photo 4: ~6 ft above the roof)" },
   { key: "mastDia", value: 2, unit: "in", src: "std", note: "rigid mast" },
   // Heat pump + bump-out (photo 5, east side yard)
-  { key: "hpY0", value: 30.3, unit: "ft", src: "photo", note: "heat-pump unit, south end (under the east window at 30)" },
-  { key: "hpW", value: 32, unit: "in", src: "std", note: "outdoor unit width (typical; take the MXHSA3652AV1's from its install manual)" },
-  { key: "hpD", value: 12.6, unit: "in", src: "std", note: "outdoor unit depth" },
-  { key: "hpH", value: 27.6, unit: "in", src: "std", note: "outdoor unit height" },
-  { key: "hpStand", value: 6, unit: "in", src: "photo", note: "unit on a poly/concrete pad (Oct 2026 install); pad height a photo estimate" },
+  { key: "hpY1", value: 32.97, unit: "ft", src: "photo", note: "heat-pump unit, north end (the valve end): 6.4 in short of the bump-out, as the photo spaces unit, line-set cover and bump-out; the south end follows the maker's width" },
+  { key: "hpW", value: 37.24, unit: "in", src: "maker", note: "outdoor unit body width, 946 mm (Moovair submittal / install manual); 40 3/4 in overall with the valve cover" },
+  { key: "hpD", value: 16.14, unit: "in", src: "maker", note: "outdoor unit body depth, 410 mm (Moovair submittal / install manual)" },
+  { key: "hpH", value: 31.89, unit: "in", src: "maker", note: "outdoor unit body height, 810 mm (Moovair submittal / install manual)" },
+  { key: "hpFeet", value: 0.625, unit: "in", src: "maker", note: "mounting feet under the body, 15 mm (Moovair submittal drawing)" },
+  { key: "hpLb", value: 168.9, unit: "count", src: "maker", note: "outdoor unit net weight, lb (76.6 kg; Moovair submittal)" },
+  { key: "hpStand", value: 6, unit: "in", src: "photo", note: "the unit's pad top above grade (poly/concrete pad, Oct 2026 install; a photo estimate). The maker asks 12-24 in above grade in heating use, for snow and defrost runoff" },
   { key: "hpPadOver", value: 2, unit: "in", src: "design", note: "pad past the unit's footprint, each side" },
   { key: "hpDiscW", value: 8, unit: "in", src: "std", note: "outdoor safety disconnect, width (typical; not read off the unit)" },
   { key: "hpDiscH", value: 12, unit: "in", src: "std", note: "outdoor safety disconnect, height" },
   { key: "hpDiscZ", value: 36, unit: "in", src: "design", note: "disconnect bottom, on the wall beside the unit (south side; spot not seen)" },
   { key: "hpGap", value: 4, unit: "in", src: "photo", note: "unit back off the wall" },
-  { key: "hpClearFront", value: 24, unit: "in", src: "std", note: "airflow keep-clear in front of the fan (typical; NOT from the MXHSA3652AV1 install manual: check it)" },
-  { key: "hpClearService", value: 12, unit: "in", src: "std", note: "service side (line-set side, north) keep-clear (typical; check the MXHSA3652AV1 install manual before calling the bump-out clash)" },
-  { key: "hpClearSide", value: 4, unit: "in", src: "std", note: "other side and back" },
+  { key: "hpClearFront", value: 20, unit: "in", src: "maker", note: "front (fan discharge) minimum clearance, 50 cm (Moovair submittal / install manual)" },
+  { key: "hpClearService", value: 14, unit: "in", src: "maker", note: "maker's right side (valves + electrical cover: the service side) minimum, 35 cm; on this unit the north end, toward the bump-out (Moovair submittal / install manual)" },
+  { key: "hpClearSide", value: 4, unit: "in", src: "maker", note: "maker's left side (no valves) minimum, 10 cm; the south end (Moovair submittal / install manual)" },
+  { key: "hpClearBack", value: 4, unit: "in", src: "maker", note: "back (to the wall) minimum, 10 cm (Moovair submittal / install manual)" },
+  { key: "hpClearTop", value: 20, unit: "in", src: "maker", note: "top minimum, 50 cm (Moovair submittal / install manual)" },
   { key: "linesetW", value: 3.5, unit: "in", src: "photo", note: "white line-set cover" },
   { key: "bumpY0", value: 33.5, unit: "ft", src: "photo", note: "bump-out south face" },
   { key: "bumpW", value: 36, unit: "in", src: "photo", note: "bump-out width (north-south)" },
@@ -162,7 +168,7 @@ interface WExt { on: "plan" | "side" | "front"; pts: [number, number][]; from: n
 interface WCyl { axis: "z"; x: number; y: number; z0: number; z1: number; dia: number; mat?: string }
 type Cat = "generic" | "electrical_equipment" | "electrical_device" | "lighting_fixture" | "mechanical_equipment";
 interface Piece { mark: string; name: string; type: string; category: Cat; boxes?: WBox[]; exts?: WExt[]; cyls?: WCyl[];
-  clear?: { id: string; name: string; purpose: string; face: "front" | "back" | "left" | "right"; depthIn: number }[] }
+  clear?: { id: string; name: string; purpose: string; face: "front" | "back" | "left" | "right" | "top"; depthIn: number }[] }
 
 const EPS = 0.02; // in: every box stands this clear of its neighbours (Mutiny hulls touching solids per clash cell)
 const shrink = (b: WBox): WBox => ({ ...b, x0: b.x0 + ft(EPS), x1: b.x1 - ft(EPS), y0: b.y0 + ft(EPS), y1: b.y1 - ft(EPS), z0: b.z0 + EPS, z1: b.z1 - EPS });
@@ -317,20 +323,24 @@ function design(m: ModelState) {
 
   // ── East side: heat-pump outdoor unit, line-set cover, bump-out, cedar band ──
   const wx = 47.3 + WALL_T; // east wall outside face
-  const hpx0 = wx + ft(D("hpGap")), hpx1 = hpx0 + ft(D("hpD")), hpy0 = D("hpY0"), hpy1 = hpy0 + ft(D("hpW")), hz0 = D("hpStand");
+  const hpx0 = wx + ft(D("hpGap")), hpx1 = hpx0 + ft(D("hpD")), hpy1 = D("hpY1"), hpy0 = hpy1 - ft(D("hpW")), hz0 = D("hpStand") + D("hpFeet");
   // The Oct 2026 install: a Moovair Myriad 3-ton multi-zone, outdoor unit MXHSA3652AV1, on a poly/concrete pad with an
-  // outdoor disconnect beside it. Its box size and clearances here are typical stand-ins until read off its install manual.
-  add({ mark: "X-HP", name: "Heat pump outdoor unit (MXHSA3652AV1)", type: `Moovair Myriad 3-ton multi-zone outdoor unit MXHSA3652AV1 (Oct 2026); modelled ${D("hpW")}x${D("hpD")}x${D("hpH")} in (typical size, not from the manual)`, category: "mechanical_equipment",
-    boxes: [bx(hpx0, hpx1, hpy0, hpy1, hz0, hz0 + D("hpH"), MAT.white),
+  // outdoor disconnect beside it. Body and clearances from the maker (Moovair submittal / install manual). The fan faces
+  // east (the part's front); the maker's right side (valves, electrical cover) is the north end, toward the bump-out (the
+  // part's +y, so its "left" face); the maker's left side is the south end (the part's "right").
+  add({ mark: "X-HP", name: "Heat pump outdoor unit (MXHSA3652AV1)", type: `Moovair Myriad MXHSA3652AV1 outdoor unit (Oct 2026), ${D("hpW")} W x ${D("hpH")} H x ${D("hpD")} D in, ${D("hpLb")} lb, on its pad (Moovair submittal / install manual)`, category: "mechanical_equipment",
+    boxes: [bx(hpx0, hpx1, hpy0, hpy1, hz0, hz0 + D("hpH"), MAT.white), bx(hpx0 + ft(1), hpx1 - ft(1), hpy0 + ft(3), hpy1 - ft(3), D("hpStand"), hz0 - 0.02, MAT.black), // its feet
       bx(hpx1, hpx1 + ft(0.6), hpy0 + ft(2), hpy0 + ft(20), hz0 + 4, hz0 + D("hpH") - 4, MAT.black)], // fan grille, east face
     clear: [
-      { id: "airflow", name: "Fan discharge, keep clear", purpose: "keep_out", face: "front", depthIn: D("hpClearFront") },
-      { id: "service", name: "Service valves (line-set side)", purpose: "service_access", face: "left", depthIn: D("hpClearService") },
-      { id: "side", name: "Coil side", purpose: "keep_out", face: "right", depthIn: D("hpClearSide") },
+      { id: "airflow", name: "Front, fan discharge: 20 in (maker)", purpose: "keep_out", face: "front", depthIn: D("hpClearFront") },
+      { id: "service", name: "Valve side, service: 14 in (maker)", purpose: "service_access", face: "left", depthIn: D("hpClearService") },
+      { id: "side", name: "Left side: 4 in (maker)", purpose: "keep_out", face: "right", depthIn: D("hpClearSide") },
+      { id: "back", name: "Back, to the wall: 4 in (maker)", purpose: "keep_out", face: "back", depthIn: D("hpClearBack") },
+      { id: "top", name: "Top: 20 in (maker)", purpose: "keep_out", face: "top", depthIn: D("hpClearTop") },
     ] });
   const po = ft(D("hpPadOver"));
   add({ mark: "X-HP-PAD", name: "Heat pump pad", type: "Poly/concrete equipment pad under the outdoor unit", category: "generic",
-    boxes: [bx(Math.max(wx + 0.003, hpx0 - po), hpx1 + po, hpy0 - po, hpy1 + po, 0, hz0 - 0.05, MAT.grey)] });
+    boxes: [bx(Math.max(wx + 0.003, hpx0 - po), hpx1 + po, hpy0 - po, hpy1 + po, 0, D("hpStand") - 0.05, MAT.grey)] });
   add({ mark: "X-HP-DISC", name: "Heat pump disconnect", type: "Outdoor safety disconnect for the heat pump (spot and size are stand-ins)", category: "electrical_equipment",
     boxes: [bx(wx + 0.003, wx + ft(4), hpy0 - ft(6) - ft(D("hpDiscW")), hpy0 - ft(6), D("hpDiscZ"), D("hpDiscZ") + D("hpDiscH"), MAT.grey)] });
   const lsw = ft(D("linesetW")), lsy0 = hpy1 + ft(1.5), lsy1 = lsy0 + lsw;
