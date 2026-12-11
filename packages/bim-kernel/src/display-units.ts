@@ -126,7 +126,7 @@ export function quantityText(
 const MM2_PER_FT2 = 304.8 * 304.8;
 const METRIC_AREA = formatter("area", PROFILE_METRIC_MM, { precision: { kind: "decimals", digits: 2 } });
 
-/** An area in mm² as a panel prints it: `1,250 sq ft` (whole square feet) or `116.13 m²`. */
+/** An area in mm² as a property field prints it: `1,250 sq ft` (whole square feet) or `116.13 m²`. */
 export function areaText(mm2: number, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
   if (units === "metric") return METRIC_AREA(mm2 * SI_PER_MM * SI_PER_MM);
   return `${Math.round(mm2 / MM2_PER_FT2).toLocaleString("en-US")} sq ft`;
