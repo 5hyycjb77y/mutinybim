@@ -1,4 +1,5 @@
 import { paramValue, resolveConnectors, type ConnectorRole, type PartConnector } from "../parts";
+import { sectionFlowConnectedConnectors } from "../part-model/sections";
 import type { BimElement, ElementId, PartInstance } from "../types";
 import { partConnectionTypeLoad } from "../load-points/model";
 import { runEndOf } from "../requirements/anchor";
@@ -208,17 +209,30 @@ export function rederiveHosted(elements: Readonly<Elements>, f: RunFitting): Run
 }
 
 /**
- * An inline accessory part (meter, backflow preventer, regulator, interceptor):
- * its inlet and outlet on the same system are one path, so the pipe on either
- * side stays one system. Parts still never join two systems.
+ * Flow-through connectors on a part:
+ * 1. Any part declaring `sectionLinks` passes flow to same-`systemKind` external
+ *    connectors reachable through internal flow/return/bypass links (regardless
+ *    of category).
+ * 2. Legacy inline accessories (`pipe_accessory`) without `sectionLinks` pair
+ *    opposite `flowDirection` connectors on the same `systemKind`.
+ * Parts still never join two distinct systems together.
  */
 function inlineThrough(elements: Readonly<Elements>, part: PartInstance, connectorId: string): string[] {
   const type = elements[part.typeId];
   if (type?.kind !== "part_type") return [];
-  // Which way flow goes through a connector doesn't depend on parameters: read the definition.
   const connectors = type.definition.connectors;
   const me = connectors.find((c) => c.id === connectorId);
-  if (!me?.flowDirection || me.flowDirection === "bidirectional") return [];
+  if (!me) return [];
+  if (type.definition.sectionLinks && type.definition.sectionLinks.length > 0) {
+    const reachable = new Set(sectionFlowConnectedConnectors(type.definition.sectionLinks, connectorId));
+    if (reachable.size > 0) {
+      return connectors
+        .filter((c) => c.id !== me.id && reachable.has(c.id) && c.systemKind === me.systemKind)
+        .map((c) => c.id);
+    }
+  }
+  // Which way flow goes through a connector doesn't depend on parameters: read the definition.
+  if (!me.flowDirection || me.flowDirection === "bidirectional") return [];
   const cat = type.definition.category;
   const isInlineAccessory = cat === "pipe_accessory" || cat.endsWith("_accessory");
   const explicitPass = me.role === "passthrough";
@@ -468,7 +482,7 @@ function flowComponent(elements: Elements, start: Node, visited: Set<Node>, capt
     let own = points.own.get(n) ?? 0;
     if (hash >= 0) {
       const part = elements[n.slice(0, hash)];
-      if (n !== root && part?.kind === "part" && !points.attachedParts.has(part.id)) own += loadOf(elements, part, n.slice(hash + 1));
+      if (n !== root && part?.kind === "part" && !points.attachedParts.has(part.id) && !points.own.has(n)) own += loadOf(elements, part, n.slice(hash + 1));
       if (capture && part?.kind === "part" && isCouplerPart(elements, part)) coupled = true;
     }
     if (ownOf) ownOf.set(n, own);
