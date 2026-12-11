@@ -10,7 +10,7 @@
  * opposite ways (which leaf goes which way isn't stored), and an operation that doesn't read or doesn't say how the
  * door moves. Only furniture and casework count: a run, a part or a wall in the sweep is the clash rules' business.
  */
-import { elementsOfKind, hostLineOf, type BimElement, type Component, type Vec2 } from "@permitzip/bim-kernel";
+import { hostLineOf, type BimElement, type Component, type Vec2 } from "@permitzip/bim-kernel";
 import type { RuleDef } from "@permitzip/bim-pack/runtime";
 import { doorHanding, doorName, doorOf, doorOperation, type Door } from "../door-facts";
 import { doorSwing } from "../exit";
@@ -38,10 +38,16 @@ const mul = (a: Vec2, k: number): Vec2 => ({ x: a.x * k, y: a.y * k });
 const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
 
 /** The leaves' sweeps the plan draws for the door, or null when the door doesn't swing or its swing can't be read. */
-export function doorSweeps(elements: Readonly<Record<string, BimElement>>, door: Door): readonly Sweep[] | null {
+export function doorSweeps(elements: Readonly<Record<string, BimElement>>, door: Door, only?: Component): readonly Sweep[] | null {
   const host = elements[door.hostId];
   const line = host ? hostLineOf(host, elements) : null;
   if (!line) return null;
+  if (only) {
+    // On a component-only edit, even a double-acting pair fits this loose plan
+    // reach: half the opening to its jamb, half the host to its face, then a leaf.
+    const far = door.width / 2 + Math.abs(line.widthMm) / 2 + Math.max(100, door.width) + Math.hypot(only.size.x, only.size.y) / 2;
+    if (Math.abs(only.position.x - door.position.x) > far || Math.abs(only.position.y - door.position.y) > far) return null;
+  }
   const len = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
   if (len === 0 || !(door.width > 0)) return null;
   const swing = doorSwing(elements, door);
@@ -127,12 +133,23 @@ const doorSwingPlanOverlap: RuleDef = {
   run(ctx, el) {
     const door = doorOf(el);
     if (!door) return;
-    const sweeps = doorSweeps(ctx.model.elements, door);
+    // Each finding belongs to a door/piece pair. On a one-piece edit, only
+    // pairs with that piece can be new or cleared, even when it is added/deleted.
+    let candidate: Component | undefined;
+    if (ctx.pairsFrom !== null && ctx.changed.size === 1 && ctx.changedKinds?.size === 1 && ctx.changedKinds.has("component")) {
+      const [id] = ctx.changed;
+      const edited = id === undefined ? undefined : ctx.model.elements[id];
+      if (edited?.kind !== "component" || !BLOCKING_CATEGORIES.has(edited.category)) return;
+      candidate = edited;
+    }
+    const sweeps = doorSweeps(ctx.model.elements, door, candidate);
     if (!sweeps || sweeps.length === 0) return;
     const level = ctx.levelNameOf(door);
     const reach = Math.max(...sweeps.map((sw) => Math.hypot(sw.hinge.x - door.position.x, sw.hinge.y - door.position.y) + sw.r));
     const hits = new Map<string, Component>();
-    for (const c of elementsOfKind(ctx.model.elements, "component")) {
+    const min = { x: door.position.x - reach, y: door.position.y - reach };
+    const max = { x: door.position.x + reach, y: door.position.y + reach };
+    for (const c of candidate ? [candidate] : ctx.componentsNear(min, max)) {
       if (!BLOCKING_CATEGORIES.has(c.category)) continue;
       // A leaf reaches no farther from the door's centre than its hinge's distance plus its length; skip pieces beyond.
       if (Math.hypot(c.position.x - door.position.x, c.position.y - door.position.y) > reach + Math.hypot(c.size.x, c.size.y) / 2) continue;

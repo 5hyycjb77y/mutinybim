@@ -2,8 +2,10 @@
 // openings.door_swing_plan_overlap (Gauntlet m24): furniture or casework overlapping, in plan, the swing drawn for a door.
 import { runPackLint } from "@permitzip/bim-pack";
 import type { ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { LAYOUT_RULE_IDS } from "../src";
-import { apply, emptyModel, level, openingsSet, wall } from "./helpers/model";
+import { SWING_RULES } from "../src/rules/swing";
+import { apply, emptyModel, level, openingsSet, wall, withElement } from "./helpers/model";
 
 const set = openingsSet();
 const RULE = LAYOUT_RULE_IDS.swingPlanOverlap;
@@ -82,6 +84,40 @@ describe("openings.door_swing_plan_overlap", () => {
     expect(hits(model(door({ "architecture.door_operation": "SINGLE_SWING_LEFT" }), [piece("C-1", 795, 500)]))).toStrictEqual([]);
     // Past the leaf's tip, beyond its reach.
     expect(hits(model(door({ "architecture.door_operation": "SINGLE_SWING_LEFT" }), [piece("C-2", 1500, 1300)]))).toStrictEqual([]);
+  });
+
+  it("finds and clears a moved cabinet like a full check without rereading a distant cabinet", () => {
+    const initial = model(door({ "architecture.door_operation": "SINGLE_SWING_LEFT" }), [
+      piece("C-MOVE", 1500, 4000),
+      piece("C-FAR", 1500, 80_000),
+    ]);
+    const far = initial.elements["C-FAR"];
+    if (far?.kind !== "component") throw new Error("Missing far cabinet");
+    const readFarSize = jest.fn(() => far.size);
+    const before = withElement(initial, { ...far, get size() { return readFarSize(); } });
+    const placement = (y: number) => ({
+      type: "set_element_placement", elementId: "C-MOVE",
+      placement: { kind: "point", levelId: "L1", position: { x: 1500, y }, offsetMm: 0, rotationDeg: 35 },
+    });
+    const near = apply(set, before, [placement(600)]);
+    const againFar = apply(set, near, [placement(4000)]);
+    const config = DEFAULT_LINT_CONFIG;
+    const engine = new LintEngine(SWING_RULES);
+    engine.build(before);
+    expect(engine.check({ config })).toEqual([]);
+    readFarSize.mockClear();
+    const gained = lintEdit(engine, { before, after: near, changedIds: ["C-MOVE"], options: { config }, budgetMs: 1000 });
+    const warmNear = engine.check({ config });
+    const resolved = lintEdit(engine, { before: near, after: againFar, changedIds: ["C-MOVE"], options: { config }, budgetMs: 1000 });
+    expect(gained.status).toBe("ok");
+    expect(resolved.status).toBe("ok");
+    expect(readFarSize).not.toHaveBeenCalled();
+    const found = runPackLint(near, set).filter((f) => f.rule === RULE);
+    expect(warmNear).toEqual(found);
+    expect(hits(near)).toEqual(["C-MOVE"]);
+    expect(hits(againFar)).toEqual([]);
+    expect(gained.new.map((f) => [f.rule, f.ids])).toEqual(found.map((f) => [f.rule, f.elementIds]));
+    expect(resolved.resolved).toEqual(found.map((f) => f.id));
   });
 
   it("still flags a wall-hung cabinet above the door head: height is not checked, and the message says so", () => {
