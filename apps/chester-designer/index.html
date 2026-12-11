@@ -82,6 +82,8 @@
   .note.no { border-left-color:var(--bad); } .note.warn { border-left-color:var(--warn); }
   .note .k { font:600 11px/1 var(--sans); letter-spacing:.09em; text-transform:uppercase; color:var(--dim); margin-bottom:5px; }
   .note ul { margin:4px 0 0; padding-left:18px; } .note .btns { margin:8px 0 0; }
+  #update { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); width:min(560px,calc(100vw - 36px)); z-index:7; padding:14px 16px; border-left:4px solid var(--warn); animation:in .25s ease-out; }
+  #update .k { font:600 11px/1 var(--sans); letter-spacing:.09em; text-transform:uppercase; color:var(--dim); margin-bottom:6px; } #update .btns { margin:10px 0 0; display:flex; flex-wrap:wrap; gap:6px; }
   @keyframes in { from { opacity:0; transform:translateY(-6px); } }
   #walkhint { position:fixed; left:50%; top:22px; transform:translateX(-50%); padding:9px 16px; z-index:6; display:none; font-weight:600; }
   body.walking #walkhint { display:block; } body.walking #panel, body.walking header, body.walking #say { opacity:0; pointer-events:none; transition:opacity .3s; }

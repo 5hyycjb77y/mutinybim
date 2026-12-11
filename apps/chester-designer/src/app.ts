@@ -18,6 +18,7 @@ import { PRESETS } from "./presets";
 import { ask, summarize, tryOption, type Tried } from "./ask";
 import { roughWords } from "./rough-price";
 import { load, save, forget, download, saveBlob, parseFile, type Saved } from "./store";
+import { isStale, keepCopy, UPDATE_WORDS } from "./fresh";
 import { packJob, moodsFor, jobFileName, sceneToModelMm, slug, QUALITY, type RenderJob } from "./render-job";
 import { openTellMike, FEEDBACK_URL } from "./feedback";
 import { APPLIANCES, GUIDE, LINE_NAME, WORDS, checkKitchen, elevationSvg, inch, sizesFor, swap, toLine, type Finding, type Line, type Reflow, type Run } from "./kitchen";
@@ -40,10 +41,14 @@ const configure = VisualAssetManager.prototype.configureDecoders;
 VisualAssetManager.prototype.configureDecoders = function (renderer, config) { return configure.call(this, renderer, { dracoDecoderPath: new URL("./draco/", location.href).href, ...config }); };
 
 // ---------- open the house ----------
-const data = await (await fetch("./house.json", { cache: "no-cache" })).json() as { model: ModelState; sun: SunSite };
+const data = await (await fetch("./house.json", { cache: "no-cache" })).json() as { model: ModelState; sun: SunSite; baked?: string };
 await boot();
 const original = data.model, site = data.sun;
 const saved = await load();
+// A copy kept from an older baked house: she keeps working on hers until she chooses (the banner at the bottom).
+const stale = isStale(saved, data.baked);
+/** The stamp of the baked house her work is built on: kept with every save, so a newer site can tell. */
+let workBaked = saved ? saved.baked : data.baked;
 const house = new House(clone(saved?.current ?? original));
 let options: Saved["options"] = saved?.options ?? {};
 nameFurniture(house); nameKitchen(house);
@@ -111,7 +116,7 @@ house.on(why => {
   void why;
 });
 async function persist() {
-  const ok = await save({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options });
+  const ok = await save({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options, baked: workBaked });
   const s = document.querySelector("#saved"); if (s) s.textContent = ok ? `Kept in this browser · ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Couldn't keep it in this browser: use Save to file";
 }
 
@@ -736,7 +741,7 @@ function keepIt(i: number) {
 
 // ---------- the bar ----------
 /** What Save to file and Tell Mike carry: the house, her options, and the circuit map. */
-const designFile = (): Saved => ({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options, circuits: circuitsMap(house) });
+const designFile = (): Saved => ({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options, circuits: circuitsMap(house), baked: workBaked });
 function tellMike(prefill = "") {
   openTellMike(designFile,
     () => ({ room: house.rooms().find(r => r.id === roomId)?.name, looking: tab === "circuits" ? "mapping circuits" : viewer.gameWalking() ? "walking through" : "looking around" }),
@@ -756,13 +761,13 @@ function renderBar() {
   $("b-save").onclick = () => download(designFile());
   $("b-tell").onclick = () => tellMike();
   $("b-open").onclick = () => ($("file") as HTMLInputElement).click();
-  $("b-reset").onclick = () => say("warn", "Start over?", `<div>Back to the house as it is today. Your options A, B and C stay.</div>`, [["Start over", () => { house.adopt(clone(original), "start over"); say("ok", "Fresh start", "<div>The house is as it is today. Undo won't bring your changes back, but your options still can.</div>"); }]]);
+  $("b-reset").onclick = () => say("warn", "Start over?", `<div>Back to the house as it is today. Your options A, B and C stay.</div>`, [["Start over", () => { workBaked = data.baked; hideUpdate(); house.adopt(clone(original), "start over"); say("ok", "Fresh start", "<div>The house is as it is today. Undo won't bring your changes back, but your options still can.</div>"); }]]);
 }
 ($("file") as HTMLInputElement).onchange = async () => {
   const f = ($("file") as HTMLInputElement).files?.[0]; if (!f) return;
   const text = await f.text();
   try { const c = parseMap(text); if (!(JSON.parse(text)?.current)) { setCircuitsMap(c); tab = "circuits"; renderTabs(); renderPanel(); say("ok", "Circuit map opened", `<div>${esc(f.name)}</div>`); ($("file") as HTMLInputElement).value = ""; return; } setCircuitsMap(c); } catch { /* not a circuit map, or a design without one */ }
-  try { const w = parseFile(text); new House(w.current); house.adopt(clone(w.current), "open file"); options = { ...options, ...(w.options ?? {}) }; void persist(); renderPanel(); say("ok", "Opened", `<div>${esc(f.name)}</div>`); }
+  try { const w = parseFile(text); new House(w.current); workBaked = w.baked; house.adopt(clone(w.current), "open file"); options = { ...options, ...(w.options ?? {}) }; void persist(); renderPanel(); say("ok", "Opened", `<div>${esc(f.name)}</div>`); }
   catch (e) { say("no", "Couldn't open that", `<div>${esc((e as Error).message)}</div>`); }
   ($("file") as HTMLInputElement).value = "";
 };
@@ -771,6 +776,28 @@ function renderBar() {
 const shower = mountShower({ house, viewer, say, land, redraw: () => redraw(), renderPanel, isOn: () => tab === "shower", walkInto: id => walkInto(id), framing: () => framing });
 
 renderTabs(); renderPanel(); renderBar();
-if (saved) say("ok", "Welcome back", "<div>Your changes are here, just as you left them.</div>");
+// ----- a newer house (src/fresh.ts) -----
+function hideUpdate() { document.getElementById("update")?.remove(); }
+function loadNewHouse(done: string) {
+  workBaked = data.baked; hideUpdate();
+  house.adopt(clone(original), "load the new house");
+  void persist(); renderPanel();
+  say("ok", "The new house is here", `<div>${esc(done)}</div>`);
+}
+function showUpdate() {
+  const el = document.createElement("div"); el.id = "update"; el.className = "glass"; el.setAttribute("role", "alert");
+  el.innerHTML = `<div class="k">${esc(UPDATE_WORDS.head)}</div><div>${esc(UPDATE_WORDS.body)} Load the new house?</div><div class="btns"><button class="btn accent" id="u-keep">${esc(UPDATE_WORDS.keep)}</button><button class="btn" id="u-discard">${esc(UPDATE_WORDS.discard)}</button><button class="btn" id="u-later">${esc(UPDATE_WORDS.later)}</button></div>`;
+  document.body.appendChild(el);
+  $("u-keep").onclick = () => {
+    // Her house goes to a file first, and into a free option if there is one, so she can open it again either way.
+    download(designFile());
+    const k = keepCopy(options, clone(house.raw)); options = k.options;
+    loadNewHouse(k.slot ? `Your changes are saved to a file, and kept as option ${k.slot}.` : "Your changes are saved to a file (options A, B and C were full). Open file brings them back.");
+  };
+  $("u-discard").onclick = () => say("warn", "Discard your changes?", "<div>The new house replaces yours, and Undo won't bring your changes back. Your options A, B and C stay.</div>", [["Discard and load", () => loadNewHouse("Your changes are gone; your options stay.")], ["Keep a copy first", () => $("u-keep")?.click()]]);
+  $("u-later").onclick = () => { hideUpdate(); say("ok", "Still yours", "<div>You're working on your copy. The new house will be offered next time, or use Start over.</div>"); };
+}
+if (stale) showUpdate();
+else if (saved) say("ok", "Welcome back", "<div>Your changes are here, just as you left them.</div>");
 void forget; // kept for a future "forget this browser's copy"
 $("loading").style.opacity = "0"; setTimeout(() => $("loading").remove(), 600);

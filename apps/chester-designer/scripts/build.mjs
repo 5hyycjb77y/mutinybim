@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { privacyCheck } from "./privacy.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +68,10 @@ if (site) { if (site.location) stripped.push("site.location"); delete site.locat
 fs.rmSync(dist, { recursive: true, force: true });
 const furnDir = path.join(dist, FURNITURE);
 fs.mkdirSync(furnDir, { recursive: true });
-fs.writeFileSync(path.join(dist, "house.json"), JSON.stringify({ model, sun }));
+// The baked house's stamp: a returning visitor's saved copy carries the stamp it was made from, and the app offers the
+// new house when the two differ (src/fresh.ts). A hash of what ships, so rebuilding the same model keeps the stamp.
+const baked = createHash("sha256").update(JSON.stringify(model)).digest("hex").slice(0, 16);
+fs.writeFileSync(path.join(dist, "house.json"), JSON.stringify({ model, sun, baked }));
 let copied = 0;
 for (const [base, from] of glbs) { if (fs.existsSync(from)) { fs.copyFileSync(from, path.join(furnDir, base)); copied++; } else console.warn(`  missing GLB: ${base} (the box shows instead)`); }
 for (const f of fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : []) if (/LICENSES?\.md$/i.test(f)) fs.copyFileSync(path.join(assetsDir, f), path.join(furnDir, f));
@@ -95,7 +99,7 @@ await esbuild.build({
 // ---- 5. privacy check: fail the build if anything is left ----
 const found = privacyCheck(dist, secrets);
 const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((a, e) => a + (e.isDirectory() ? size(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0);
-console.log(`model   ${path.relative(repo + "/..", source)} (${Object.keys(model.elements).length} elements; stripped ${stripped.length}: ${stripped.slice(0, 6).join(", ")}${stripped.length > 6 ? ", …" : ""})`);
+console.log(`model   ${path.relative(repo + "/..", source)} (${Object.keys(model.elements).length} elements; stamp ${baked}; stripped ${stripped.length}: ${stripped.slice(0, 6).join(", ")}${stripped.length > 6 ? ", …" : ""})`);
 console.log(`assets  ${copied} GLB${copied === 1 ? "" : "s"} from ${path.relative(repo + "/..", assetsDir)} (${attached} attached at bake time) → ${FURNITURE}`);
 console.log(`bundle  ${((Date.now() - t0) / 1000).toFixed(1)} s; dist ${(size(dist) / 1e6).toFixed(1)} MB`);
 if (found.length) { console.error(`privacy check FAILED: ${found.length} finding(s)`); for (const f of found.slice(0, 20)) console.error(`  ${f}`); process.exit(1); }
