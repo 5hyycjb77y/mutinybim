@@ -1,5 +1,5 @@
 import { partBaseMm } from "../spatial";
-import { localBounds, partToWorld, resolveDim, type ResolvedPrimitive, type Vec3 } from "../parts";
+import { localBounds, partToWorld, resolveDim, resolveGeometry, type ResolvedPrimitive, type Vec3 } from "../parts";
 import { placedGeometry } from "../part-placed";
 import type { ModelState, PartInstance } from "../types";
 import { elementsOfKind } from "../store";
@@ -53,7 +53,8 @@ export function travelObstacles(model: ModelState, mover: PartInstance, reach: B
     const primitives = placedGeometry(type, part);
     for (const p of primitives) consider(p, !def.model && !part.mount);
     if (part.curbMm) {
-      const b = localBounds(primitives);
+      // The drawing kernel builds curbs from the type's unmounted footprint.
+      const b = localBounds(resolveGeometry(def, part.values));
       consider({
         kind: "box", center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, b.min[2] - part.curbMm / 2],
         size: [b.max[0] - b.min[0], b.max[1] - b.min[1], part.curbMm]
