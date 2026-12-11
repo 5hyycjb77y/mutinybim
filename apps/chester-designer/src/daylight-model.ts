@@ -1,4 +1,4 @@
-import { openingSillMm, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { openingSillMm, type BimElement } from "@permitzip/bim-kernel";
 import { asRoof, roofFaceAt, ROOF_KIND } from "@permitzip/bim-pack-architecture";
 import type { House } from "./house";
 import { roomContains, type DaylightContext, type LightRoom, type PlanPoint, type SunWall } from "./room-daylight";
@@ -59,7 +59,7 @@ export function daylightModel(house: Pick<House, "raw" | "rooms">): DaylightCont
       } };
       context.walls.push(wall);
       wallRecords.set(e.id, { wall, thickness: e.thickness / 1000, level });
-    } else if (e.kind === ROOF_KIND || (e.kind as string) === "roof") {
+    } else if ((e.kind as string) === ROOF_KIND || (e.kind as string) === "roof") {
       const roof = asRoof(e);
       if (!roof || roof.outline.length < 3 || !roof.outline.every(finitePoint) || !(roof.thicknessMm > 0)
         || roofFaceAt(roof, elements, roof.outline[0]) === null) {

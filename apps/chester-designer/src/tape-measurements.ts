@@ -28,7 +28,7 @@ function bookcaseSpans(elements: Elements, opening: Opening | undefined): [numbe
   const lo = opening.position.y - opening.width / 2, hi = opening.position.y + opening.width / 2;
   let front = -Infinity, back = Infinity;
   for (const w of Object.values(elements)) {
-    if (w.kind !== "wall" || w.id === host.id || w.partition.level !== host.partition.level ||
+    if (w.kind !== "wall" || w.id === host.id || w.partition?.level !== host.partition?.level ||
         Math.abs(w.start.y - w.end.y) >= 1 || Math.min(w.start.x, w.end.x) > faceX || Math.max(w.start.x, w.end.x) <= faceX) continue;
     if (w.start.y < lo) front = Math.max(front, w.start.y + w.thickness / 2);
     if (w.start.y > hi) back = Math.min(back, w.start.y - w.thickness / 2);
