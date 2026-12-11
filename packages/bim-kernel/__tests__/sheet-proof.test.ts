@@ -9,7 +9,7 @@
  * top of each other on the sheet, feet typed into a note or printed by a live
  * diagram, and a schedule cell that prints a link's label.
  */
-import { DEFAULT_SETTINGS, commandSchema, estimatedTextBox, evaluateSchedule, executeCommand, exampleFloorDrain, imperialUnitIn, isNominalSize, sheetProof, type ModelState, type ScheduleDefinition } from "../src";
+import { DEFAULT_SETTINGS, asElementId, commandSchema, estimatedTextBox, evaluateSchedule, executeCommand, exampleFloorDrain, imperialUnitIn, isNominalSize, sheetProof, type ModelState, type ScheduleDefinition, type Tag } from "../src";
 
 import { referenceBuilding } from "./fixtures/electrical-building";
 
@@ -205,5 +205,58 @@ describe("sheetProof", () => {
     // Each printed cell is traced to its row: the label's feet are reported on the part that carries them.
     const metric = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
     expect(kinds(metric, "unit_leak").filter((f) => f.ids.includes("v-sched")).map((f) => f.ids)).toEqual([["fd-2", "v-sched"]]);
+  });
+
+  it("attributes space labels in a rotated viewport so off-host labels are still caught", () => {
+    let m: ModelState = { modelId: "proof-rot", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = run(m, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    m = run(m, {
+      type: "create_view", viewId: "v-plan", name: "Level 1 (30 deg)", viewType: "floor_plan",
+      props: { level: "Level 1", scale: 48, orientation: "working_angle", workingAngleDeg: 30 },
+      crop: { min: { x: -5 * FT, y: -5 * FT }, max: { x: 35 * FT, y: 25 * FT } },
+    });
+    m = run(m, { type: "create_sheet", sheetId: "s-1", number: "A-101", name: "Plan" });
+    m = run(m, { type: "place_viewport", viewportId: "vp-1", sheetId: "s-1", viewId: "v-plan", center: { x: 300, y: 250 } });
+    const hall = [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }, { x: 20 * FT, y: 4 * FT }, { x: 4 * FT, y: 4 * FT }, { x: 4 * FT, y: 20 * FT }, { x: 0, y: 20 * FT }];
+    m = run(m, { type: "create_space", spaces: [{ spaceId: "sp-hall", levelId: "L1", number: "100", name: "Hall", outline: hall }] });
+    expect(kinds(m, "label_off_host").map((f) => f.ids)).toEqual([["sp-hall"]]);
+  });
+
+  it("flags two distinct tags printing identical text at the exact same position as a collision", () => {
+    let m = withDrains(sheetWithPlan());
+    m = run(m, { type: "add_drawing_item", itemId: "tag-a", ownerId: "v-plan", shape: "tag", points: [{ x: 10 * FT, y: 14 * FT }], tag: { elementId: "fd-1", template: "mark", leader: false } });
+    m = run(m, { type: "add_drawing_item", itemId: "tag-b", ownerId: "v-plan", shape: "tag", points: [{ x: 10 * FT, y: 14 * FT }], tag: { elementId: "fd-1", template: "mark", leader: false } });
+    const hits = kinds(m, "collision").filter((f) => f.ids.includes("tag-a") && f.ids.includes("tag-b"));
+    expect(hits).toHaveLength(1);
+  });
+
+  it("catches imperial units split across a soft-wrapped paragraph in a rich note", () => {
+    let m = sheetWithPlan();
+    m = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    m = run(m, {
+      type: "create_text_note", itemId: "note-wrap", ownerId: "s-1", at: { x: 80, y: 80 }, width: 15.5, textSize: 2.5,
+      paragraphs: [{ runs: [{ text: "Length 10 ft" }] }],
+    });
+    const hits = kinds(m, "unit_leak").filter((f) => f.ids.includes("note-wrap"));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.source).toBe("typed");
+  });
+
+  it("compares complete identifier tokens when validating authored tag text (FD-10 does not match FD-1)", () => {
+    const base = withDrains(sheetWithPlan());
+    const partition = base.elements["fd-1"]!.partition;
+    const staleTag: Tag = {
+      id: asElementId("t-stale"), kind: "tag", version: 1, authoredRev: {}, partition,
+      targetId: asElementId("fd-1"), offset: { x: 0, y: 2 * FT }, text: "FD-10", position: { x: 10 * FT, y: 12 * FT },
+    };
+    const proseTag: Tag = {
+      id: asElementId("t-prose"), kind: "tag", version: 1, authoredRev: {}, partition,
+      targetId: asElementId("fd-1"), offset: { x: 0, y: 6 * FT }, text: "DRAIN FD-1 (NORTH)", position: { x: 10 * FT, y: 16 * FT },
+    };
+    const m: ModelState = { ...base, elements: { ...base.elements, "t-stale": staleTag, "t-prose": proseTag } };
+    const mismatches = kinds(m, "value_mismatch").filter((f) => f.ids.includes("t-stale"));
+    expect(mismatches).toHaveLength(1);
+    expect(mismatches[0]!.message).toContain('"FD-10"');
+    expect(kinds(m, "value_mismatch").filter((f) => f.ids.includes("t-prose"))).toEqual([]);
   });
 });

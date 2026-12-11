@@ -45,7 +45,7 @@ import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { pointInPolygon } from "./polygon-clip";
 import type { Primitive } from "./sheet";
 import { estimateTextWidthMm } from "./table-blocks";
-import { buildSheetSceneFor, drawView, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, type SheetDrawOptions, type ViewFrame } from "./views";
+import { buildSheetSceneFor, drawView, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
 
 export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak";
 
@@ -206,27 +206,41 @@ function printed(t: TextPrim, owner: string | null, ownerKind: OwnerKind, viewId
 }
 
 /**
- * What a text box prints, line by line. Its words are laid out in the box
- * rather than drawn as text primitives, so the unit check reads them here.
- * Only a stored note holds words a person typed. A field block's filled-in
- * template and a live diagram's labels are laid out by the kernel from the
- * model, so they are traced like the rest of its untraced text.
+ * What a text box prints, grouped by paragraph so soft-wrapped lines (e.g.
+ * "Length 10" followed by "ft") stay joined for unit-leak checks. Its words are
+ * laid out in the box rather than drawn as text primitives, so the unit check
+ * reads them here. Only a stored note holds words a person typed. A field
+ * block's filled-in template and a live diagram's labels are laid out by the
+ * kernel from the model, so they are traced like the rest of its untraced text.
  * A list number or bullet is not part of the words.
  */
 function blockLines(model: ModelState, block: TextBlock, viewId: string | null, vp: number): PrintedText[] {
   const item = elementOf(model, block.itemId);
   const note = item?.kind === "drawing_item" && item.shape === "text";
-  const out: PrintedText[] = [];
+  const byParagraph = new Map<number, { parts: string[]; minX: number; minY: number; maxX: number; maxY: number }>();
   for (const line of block.layout.lines) {
     const text = line.pieces.filter((p) => !p.marker).map((p) => p.text).join("").trim();
     if (!text) continue;
+    const entry = byParagraph.get(line.paragraph);
+    if (entry) {
+      entry.parts.push(text);
+      entry.minX = Math.min(entry.minX, line.left);
+      entry.minY = Math.min(entry.minY, line.top);
+      entry.maxX = Math.max(entry.maxX, line.right);
+      entry.maxY = Math.max(entry.maxY, line.top + line.height);
+    } else {
+      byParagraph.set(line.paragraph, { parts: [text], minX: line.left, minY: line.top, maxX: line.right, maxY: line.top + line.height });
+    }
+  }
+  const out: PrintedText[] = [];
+  for (const p of byParagraph.values()) {
     const poly = [
-      { x: line.left, y: line.top },
-      { x: line.right, y: line.top },
-      { x: line.right, y: line.top + line.height },
-      { x: line.left, y: line.top + line.height },
-    ].map((p) => boxToPaper(block, p));
-    out.push({ text, poly, center: centerOf(poly), box: bboxOf(poly), owner: note ? block.itemId : null, ownerKind: note ? "note" : "view", viewId, vp });
+      { x: p.minX, y: p.minY },
+      { x: p.maxX, y: p.minY },
+      { x: p.maxX, y: p.maxY },
+      { x: p.minX, y: p.maxY },
+    ].map((pt) => boxToPaper(block, pt));
+    out.push({ text: p.parts.join(" "), poly, center: centerOf(poly), box: bboxOf(poly), owner: note ? block.itemId : null, ownerKind: note ? "note" : "view", viewId, vp });
   }
   return out;
 }
@@ -406,8 +420,13 @@ function attribute(
   grids: ReadonlyMap<string, string>,
 ): Array<{ owner: string | null; kind: OwnerKind }> {
   const toPaper = (p: Vec2) => modelToPaper(frame, p);
-  const byKey = new Map<string, { owner: string; kind: OwnerKind }>();
-  // Drawing-item tags: replay each one alone and remember what it printed.
+  const byKey = new Map<string, Array<{ owner: string; kind: OwnerKind }>>();
+  const pushKey = (k: string, entry: { owner: string; kind: OwnerKind }) => {
+    const list = byKey.get(k);
+    if (list) list.push(entry);
+    else byKey.set(k, [entry]);
+  };
+  // Drawing-item tags: replay each one alone and remember every occurrence in order so coincident tags keep distinct owners.
   for (const item of items) {
     if (item.kind !== "drawing_item" || item.shape !== "tag" || !item.tag) continue;
     const prims: Primitive[] = [];
@@ -416,12 +435,15 @@ function attribute(
     } catch {
       continue;
     }
-    for (const p of prims) if (p.kind === "text") byKey.set(key(p.text, p.at), { owner: item.id, kind: "tag" });
+    for (const p of prims) if (p.kind === "text") pushKey(key(p.text, p.at), { owner: item.id, kind: "tag" });
   }
-  for (const t of tags) if (!byKey.has(key(t.text, t.at))) byKey.set(key(t.text, t.at), { owner: t.elementId, kind: "element_tag" });
+  for (const t of tags) {
+    const k = key(t.text, t.at);
+    if (!byKey.has(k)) pushKey(k, { owner: t.elementId, kind: "element_tag" });
+  }
 
-  // Default space labels: name then number, stacked at the middle of the largest outline.
-  const spaceAt: Array<{ id: string; at: Vec2; words: Set<string> }> = [];
+  // Default space labels: shared layout primitive transformed through the viewport's exact frame (rotation-aware).
+  const spaceAt: Array<{ id: string; lines: ReadonlyArray<{ readonly up: string; readonly at: Vec2 }> }> = [];
   if (isPlan(view)) {
     const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
     if (level) {
@@ -437,7 +459,8 @@ function attribute(
         }
         if (!best || best.length < 3) continue;
         const mid = best.reduce((acc, q) => ({ x: acc.x + q.x / best!.length, y: acc.y + q.y / best!.length }), { x: 0, y: 0 });
-        spaceAt.push({ id: space.id, at: toPaper(mid), words: new Set([space.name.trim().toUpperCase(), space.number.trim().toUpperCase()].filter(Boolean)) });
+        const lines = spaceLabelLines(model, space, mid, frame.scale).map((l) => ({ up: l.text.trim().toUpperCase(), at: toPaper(l.at) }));
+        if (lines.length > 0) spaceAt.push({ id: space.id, lines });
       }
     }
   }
@@ -445,10 +468,10 @@ function attribute(
 
   return texts.map((t) => {
     if (t.noteId) return { owner: t.noteId, kind: "dimension" as const };
-    const hit = byKey.get(key(t.text, t.at));
-    if (hit) return hit;
+    const hits = byKey.get(key(t.text, t.at));
+    if (hits && hits.length > 0) return hits.length > 1 ? hits.shift()! : hits[0]!;
     const up = t.text.trim().toUpperCase();
-    const space = spaceAt.find((s) => s.words.has(up) && Math.abs(s.at.x - t.at.x) < 0.05 && Math.abs(s.at.y - t.at.y) < 12);
+    const space = spaceAt.find((s) => s.lines.some((l) => l.up === up && Math.hypot(l.at.x - t.at.x, l.at.y - t.at.y) < 0.05));
     if (space) return { owner: space.id, kind: "space_label" as const };
     const c = centerOf(estimatedTextBox(t));
     const mark = marks.find((m) => m.text === t.text && c.x >= m.box.min.x - 1 && c.x <= m.box.max.x + 1 && c.y >= m.box.min.y - 1 && c.y <= m.box.max.y + 1);
@@ -607,6 +630,12 @@ function labelOffHost(model: ModelState, frame: ViewFrame, labels: readonly Prin
   }
 }
 
+/** Match `mark` as a complete identifier token (allowing surrounding prose, rejecting prefix matches like FD-1 in FD-10). */
+function containsIdentifierToken(text: string, mark: string): boolean {
+  const escaped = mark.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "i").test(text);
+}
+
 /** Authored tag text against its host, and tags that print "?" for a value the host lacks. */
 function tagValueProof(model: ModelState, view: ViewElement, labels: readonly PrintedText[], tags: readonly { readonly elementId: string; readonly text: string; readonly at: Vec2 }[], findings: SheetProofFinding[]): void {
   for (const l of labels) {
@@ -624,7 +653,7 @@ function tagValueProof(model: ModelState, view: ViewElement, labels: readonly Pr
     const mark = host && "mark" in host && typeof host.mark === "string" ? host.mark.trim() : "";
     const at = round(t.at);
     if (!host) findings.push({ kind: "value_mismatch", ids: [authored.id, authored.targetId], at, message: `tag "${t.text}" prints for ${authored.targetId}, which is gone` });
-    else if (mark && !t.text.toUpperCase().includes(mark.toUpperCase())) findings.push({ kind: "value_mismatch", ids: [authored.id, host.id], at, message: `tag prints "${t.text}" but its host's mark is "${mark}"` });
+    else if (mark && !containsIdentifierToken(t.text, mark)) findings.push({ kind: "value_mismatch", ids: [authored.id, host.id], at, message: `tag prints "${t.text}" but its host's mark is "${mark}"` });
   }
 }
 
