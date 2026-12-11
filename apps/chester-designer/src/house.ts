@@ -218,6 +218,8 @@ export class House {
   canRedo() { return this.future.length > 0; }
   /** Take a whole other house (an option, a file, Start over). Clears undo. */
   adopt(state: ModelState, why: string) { this.state = state; this.past = []; this.future = []; this.emit(why); }
+  /** Land a whole house that was already checked elsewhere (an Ask the house option) as one step Undo can take back. */
+  take(state: ModelState, why: string) { if (state !== this.state) this.commit(state, why); }
 
   on(fn: (why: string) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   toJSON(): ModelState { return this.state; }

@@ -1,0 +1,17 @@
+# Ask the house Worker. Not deployed: see ../ASK-THE-HOUSE.md. No key here, ever: the key is a secret.
+name = "chester-ask-the-house"
+main = "ask-the-house.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ORIGIN = "https://REPLACE-with-the-pages-origin"
+MODEL = "claude-sonnet-5-5"
+MAX_TOKENS = "4000"
+# Caps: Mike sets these. 0 refuses every ask, so nothing is spent until he does.
+DAILY_REQUESTS = "0"
+DAILY_TOKENS = "0"
+FALLBACKS = "default"
+
+[[kv_namespaces]]
+binding = "ASK_USAGE"
+id = "REPLACE-with-the-id-from-wrangler-kv-namespace-create"

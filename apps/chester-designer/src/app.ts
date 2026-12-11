@@ -14,6 +14,9 @@ import { plain, nameFurniture, cm, ftin, area, VERDICT_WORDS, DESIGN_LEVEL, STAM
 import { WALLS, FLOORS, PIECES, roomWallFaces, roomSlab, type Swatch } from "./finishes";
 import { sunAt, daylight, applySun, says, clock, type SunSite } from "./sun";
 import { planSvg } from "./plan";
+import { PRESETS } from "./presets";
+import { ask, summarize, tryOption, type Tried } from "./ask";
+import { roughWords } from "./rough-price";
 import { load, save, forget, download, parseFile, type Saved } from "./store";
 import { openTellMike, FEEDBACK_URL } from "./feedback";
 
@@ -22,7 +25,7 @@ const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "walls" | "pieces" | "finishes" | "light" | "options";
+type Tab = "rooms" | "walls" | "pieces" | "finishes" | "light" | "options" | "ask";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -92,6 +95,8 @@ function redraw(state: ModelState = house.raw) {
 let saveTimer = 0;
 house.on(why => {
   nameFurniture(house);
+  // Any other change after Try it builds on the option: it's her design from there, so "Back to mine" goes.
+  if (askState.trying && !why.startsWith("try option")) askState.trying = undefined;
   if (selected && !house.el(selected)) selected = null;
   redraw(); renderPanel(); renderBar();
   clearTimeout(saveTimer); saveTimer = window.setTimeout(persist, 300);
@@ -129,8 +134,11 @@ function standSpots(id: string): { at: { x: number; y: number }; yaw: number }[]
     return { at, yaw };
   });
 }
-function walkInto(id: string, attempt = 0, chosen?: { at: { x: number; y: number }; yaw: number }[]) {
-  roomId = id; const spots = chosen ?? standSpots(id), s = spots[Math.min(attempt, spots.length - 1)];
+function walkInto(id: string, attempt = 0, how?: { x: number; y: number } | { at: { x: number; y: number }; yaw: number }[]) {
+  // `how`: stand at these spots (the walls tab looks through an opening), or the usual spots facing a point (Ask the house faces what changed).
+  const chosen = Array.isArray(how) ? how : undefined, face = Array.isArray(how) ? undefined : how;
+  roomId = id; const spots = chosen ?? standSpots(id), s = { ...spots[Math.min(attempt, spots.length - 1)] };
+  if (face) s.yaw = Math.atan2(face.y - s.at.y, face.x - s.at.x) * 180 / Math.PI - 90;
   // #882's teleportCamera, called while walking, stops the walker and its exit hook switches walk mode off (then the
   // walker restarts half on); called while orbiting, it flies there, and a walk started mid-flight starts in the wrong
   // place. So: leave walk mode, put the camera there at once (no flight), and step into walk mode on the next frame.
@@ -142,7 +150,7 @@ function walkInto(id: string, attempt = 0, chosen?: { at: { x: number; y: number
   void Promise.resolve(controls.setLookAt(x, y, z, x + dx * 4, y + dy * 4, z + dz * 4, false)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
     viewer.setGameWalk(true); renderBar();
     // If the walker found no floor under that spot and dropped through, try the next spot.
-    setTimeout(() => { if (viewer.gameWalking() && cam.position.y < 0.5 && attempt < spots.length - 1) walkInto(id, attempt + 1, chosen); }, 700);
+    setTimeout(() => { if (viewer.gameWalking() && cam.position.y < 0.5 && attempt < spots.length - 1) walkInto(id, attempt + 1, how); }, 700);
   })));
 }
 viewer.onGameWalkChange(on => { document.body.classList.toggle("walking", on); if (!roofOn && hasRoof()) redraw(); renderBar(); });
@@ -200,7 +208,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"]];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -213,6 +221,7 @@ const rooms = () => house.rooms().filter(r => r.area > 1).sort((a, b) => b.area 
 
 function renderPanel() {
   const P = $("panel"); const problems = house.check();
+  P.classList.toggle("wide", tab === "ask" && askState.tried.length > 0);
   if (tab === "rooms") {
     P.innerHTML = `<h2>The house</h2><p class="lede">${rooms().length} rooms. Pick one to look at it, or walk in.</p>
       <div class="list">${rooms().map(r => `<div class="row${r.id === roomId ? " on" : ""}" data-room="${r.id}"><span class="name">${esc(r.name)}</span><span class="meta">${area(r.area)}</span><button class="go" data-walk="${r.id}">Walk in</button></div>`).join("")}</div>
@@ -223,8 +232,8 @@ function renderPanel() {
   else if (tab === "pieces") renderPieces(P);
   else if (tab === "finishes") renderFinishes(P);
   else if (tab === "light") renderLight(P);
+  else if (tab === "ask") renderAsk(P);
   else renderOptions(P);
-  if (ASK_URL) renderAsk(P);
 }
 
 // ----- walls: which hold the house up, and taking one out -----
@@ -333,19 +342,6 @@ function takeOut(c: WallCall) {
 }
 
 // ----- pieces + Does it fit? -----
-const PRESETS: Record<string, { shape: "box" | "round" | "L" | "U"; across: number; deep: number; height: number; front: number; sitAround?: boolean; prefer: "wall" | "middle" }> = {
-  "Sofa": { shape: "box", across: 2.13, deep: 0.97, height: 0.86, front: 0.6, prefer: "wall" },
-  "Loveseat": { shape: "box", across: 1.6, deep: 0.9, height: 0.85, front: 0.6, prefer: "wall" },
-  "Armchair": { shape: "box", across: 0.85, deep: 0.85, height: 0.8, front: 0.6, prefer: "wall" },
-  "Sectional (L)": { shape: "L", across: 2.8, deep: 2.0, height: 0.85, front: 0.6, prefer: "wall" },
-  "Queen bed": { shape: "box", across: 1.52, deep: 2.03, height: 0.6, front: 0.9, prefer: "wall" },
-  "King bed": { shape: "box", across: 1.93, deep: 2.03, height: 0.6, front: 0.9, prefer: "wall" },
-  "Round dining table": { shape: "round", across: 1.2, deep: 1.2, height: 0.75, front: 0.6, sitAround: true, prefer: "middle" },
-  "Dining table": { shape: "box", across: 1.8, deep: 0.9, height: 0.75, front: 0.6, prefer: "middle" },
-  "Sideboard": { shape: "box", across: 1.83, deep: 0.46, height: 0.8, front: 0.9, prefer: "wall" },
-  "U-desk": { shape: "U", across: 1.8, deep: 1.5, height: 0.76, front: 0.9, prefer: "wall" },
-  "Bookcase": { shape: "box", across: 0.9, deep: 0.35, height: 2.0, front: 0.6, prefer: "wall" },
-};
 let fitForm = { preset: "Sofa", ...PRESETS["Sofa"], room: "" };
 
 function renderPieces(P: HTMLElement) {
@@ -488,17 +484,77 @@ function renderOptions(P: HTMLElement) {
   };
 }
 
-// ----- ask the house (only when Mike turns the Worker on: see ASK-THE-HOUSE.md) -----
+// ----- ask the house (only when built with --ask <url> or --ask mock: see ASK-THE-HOUSE.md) -----
+// Her words and a summary go to the Worker; options come back as the app's own steps. Each runs on a copy of her house
+// through house.apply() (src/ask.ts), so every card she sees has been checked by Mutiny. Try it puts the option in an
+// A/B/C slot and walks her into it, as one Undo step; Keep makes it her design.
+const SUGGEST = ["Warm it up and give me somewhere to read", "Open up the family room", "Make the dining feel bigger"];
+let askState: { busy: boolean; step: string; request: string; reply?: string; tried: Tried[]; trying?: { idx: number; slot: Slot }; kept?: number } = { busy: false, step: "", request: "", tried: [] };
+function askCard(t: Tried, i: number) {
+  const on = askState.trying?.idx === i, kept = askState.kept === i;
+  if (!t.ok) return `<div class="card refused"><div class="t">${esc(t.option.pitch)}</div><div class="small"><span class="tag no">The house said no</span></div><p class="small">${esc(t.refused ?? "")}</p>${t.changed.length ? `<p class="small muted">It got as far as: ${esc(t.changed.join(" "))}</p>` : ""}</div>`;
+  const h = new House(t.state!); nameFurniture(h);
+  return `<div class="card option${on ? " on" : ""}"><div class="t">${esc(t.option.pitch)}</div>
+    <div class="small"><span class="tag${t.problems.length ? " warn" : ""}">${t.problems.length ? `Checked · ${t.problems.length} to look at` : "Checked · all clear"}</span>${on ? ` <span class="tag">In option ${askState.trying!.slot}</span>` : ""}${kept ? ` <span class="tag">Yours now</span>` : ""}</div>
+    ${planSvg(h, { labels: true })}
+    <h4>What changes</h4><ul class="issues">${t.changed.map(c => `<li>${esc(c)}</li>`).join("")}</ul>
+    <h4>Still worth a look</h4>${t.problems.length ? `<ul class="issues">${t.problems.map(p => `<li class="warning"><b>Tight</b> · ${esc(p)}</li>`).join("")}</ul>` : `<p class="small muted">Nothing new. Every piece keeps its room.</p>`}
+    ${t.price ? `<p class="price"><b>${esc(roughWords(t.price))}</b> <span class="tag warn">rough</span><br><span class="small muted">${esc(t.price.lines.join(" · ") || "Moves and turns only")}. Sample prices, installed, not a quote.</span></p>` : ""}
+    <div class="btns">${on ? `<button class="btn" data-back="${i}">Back to mine</button><button class="btn" data-walkopt="${i}">Walk in again</button>` : `<button class="btn primary" data-try="${i}">Try it</button>`}${kept ? "" : `<button class="btn accent" data-keepopt="${i}">Keep</button>`}</div></div>`;
+}
 function renderAsk(P: HTMLElement) {
-  const box = document.createElement("div"); box.id = "ask";
-  box.innerHTML = `<h3>Ask the house</h3><textarea id="ask-q" placeholder="Will a 7 ft sofa fit under the front window?"></textarea><div class="btns"><button class="btn" id="ask-go">Ask</button></div><div id="ask-a" class="small"></div>`;
-  P.appendChild(box);
-  $("ask-go").onclick = async () => {
-    const q = ($("ask-q") as HTMLTextAreaElement).value.trim(); if (!q) return; $("ask-a").textContent = "Thinking…";
-    const summary = { rooms: house.rooms().map(r => ({ name: r.name, sqft: Math.round(r.area * 10.76) })), pieces: house.furniture().map(p => ({ name: p.name, room: house.roomAt(p.at)?.name, at: p.at, turn: p.turn })), problems: house.check().map(p => plain(house, p.message)) };
-    try { const r = await fetch(ASK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, house: summary }) }); const j = await r.json(); $("ask-a").textContent = j.answer ?? j.error ?? "No answer."; }
-    catch { $("ask-a").textContent = "The house couldn't be reached just now."; }
-  };
+  const a = askState;
+  P.innerHTML = `<h2>Ask the house</h2><p class="lede">Say what you'd like. The house comes back with options, and checks every one before you see it.</p>
+    <div id="ask"><textarea id="ask-q" placeholder="Open the kitchen to the family room, keep the breakfast light">${esc(a.request)}</textarea>
+    <div class="btns">${SUGGEST.map(q => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+    <div class="btns"><button class="btn primary" id="ask-go" ${a.busy ? "disabled" : ""}>Ask</button>${ASK_URL === "mock" ? `<span class="small muted">Practice answers: no Worker in this build.</span>` : ""}</div></div>
+    ${a.busy ? `<div class="meter"><i style="width:${a.tried.length ? 33 + 22 * a.tried.length : 15}%"></i></div><p class="small muted">${esc(a.step)}</p>` : ""}
+    ${a.reply ? `<p class="small">${esc(a.reply)}</p>` : ""}
+    <div class="options">${a.tried.map(askCard).join("")}</div>`;
+  $("ask-q").oninput = () => { a.request = ($("ask-q") as HTMLTextAreaElement).value; };
+  P.querySelectorAll<HTMLElement>("[data-q]").forEach(b => b.onclick = () => { a.request = b.dataset.q!; ($("ask-q") as HTMLTextAreaElement).value = a.request; });
+  $("ask-go").onclick = () => void askNow();
+  P.querySelectorAll<HTMLElement>("[data-try]").forEach(b => b.onclick = () => tryIt(Number(b.dataset.try)));
+  P.querySelectorAll<HTMLElement>("[data-walkopt]").forEach(b => b.onclick = () => walkOption(a.tried[Number(b.dataset.walkopt)]));
+  P.querySelectorAll<HTMLElement>("[data-back]").forEach(b => b.onclick = backToMine);
+  P.querySelectorAll<HTMLElement>("[data-keepopt]").forEach(b => b.onclick = () => keepIt(Number(b.dataset.keepopt)));
+}
+const askPanel = () => { if (tab === "ask") renderPanel(); };
+async function askNow() {
+  const a = askState, q = a.request.trim(); if (!q || a.busy) return;
+  if (a.trying) backToMine();
+  Object.assign(a, { busy: true, step: "Asking the house…", reply: undefined, tried: [], kept: undefined }); askPanel();
+  try {
+    const answer = await ask(ASK_URL, q, summarize(house));
+    a.reply = answer.reply;
+    for (const [i, o] of answer.options.entries()) {
+      a.step = `Checking option ${i + 1} of ${answer.options.length} against the walls, the doors and everyone's elbow room…`; askPanel();
+      await new Promise(r => setTimeout(r, 0));
+      a.tried.push(await tryOption(house, o, answer.shapeErrors.get(i)));
+    }
+    if (!answer.options.length) say("warn", "No options", `<div>${esc(answer.reply ?? "The house had nothing to suggest for that.")}</div>`);
+  } catch (e) { say("no", "The house couldn't answer", `<div>${esc((e as Error).message)}</div>`); }
+  a.busy = false; askPanel();
+}
+function walkOption(t: Tried) { const r = house.rooms().find(x => x.name === t.room) ?? house.rooms().find(x => x.id === roomId); if (r) walkInto(r.id, 0, t.focus); }
+function tryIt(i: number) {
+  const a = askState, t = a.tried[i]; if (!t?.ok || !t.state) return;
+  if (a.trying) house.undo();
+  const free = (["A", "B", "C"] as Slot[]).find(s => !options[s]) ?? (["A", "B", "C"] as Slot[]).sort((x, y) => options[x]!.savedAt.localeCompare(options[y]!.savedAt))[0];
+  options[free] = { state: clone(t.state), note: t.option.pitch.slice(0, 60), savedAt: new Date().toISOString() };
+  a.trying = { idx: i, slot: free };
+  house.take(clone(t.state), `try option ${free}`);
+  void persist();
+  say("ok", `Option ${free}`, `<div>You're in it now: ${esc(t.option.pitch)} <b>Keep</b> makes it yours; <b>Back to mine</b> undoes it.</div>`);
+  // The viewer rebuilds the house after take(); a walk started in the same frame starts outside it. Let it settle.
+  setTimeout(() => walkOption(t), 700);
+}
+function backToMine() { if (!askState.trying) return; askState.trying = undefined; house.undo(); viewer.setGameWalk(false); askPanel(); }
+function keepIt(i: number) {
+  const a = askState, t = a.tried[i]; if (!t?.ok || !t.state) return;
+  if (a.trying?.idx !== i) { if (a.trying) house.undo(); house.take(clone(t.state), "keep option"); }
+  a.trying = undefined; a.kept = i; askPanel();
+  say("ok", "It's your design now", `<div>${esc(t.option.pitch)} Undo takes it back.</div>`);
 }
 
 // ---------- the bar ----------

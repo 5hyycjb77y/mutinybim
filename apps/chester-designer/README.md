@@ -47,6 +47,12 @@ No BIM words reach her. Marks, kernel names and `0'-4 1/2"` become "the sofa", "
 | `src/store.ts` | IndexedDB, Save and Open file. |
 | `src/feedback.ts` | Tell Mike: the note box, the dated file, the optional POST. |
 | `scripts/fix-model.mts` | F1: puts the sofa back on its photo spot and reports Mutiny's check before and after. |
+| `src/ask.ts` | Ask the house: the summary that goes to the Worker (with the privacy scrub), reading its answer, and trying each option on a copy through `apply()`. |
+| `src/ask-mock.ts` | The practice answers for `--ask mock`. |
+| `src/rough-price.ts` | A rough price for an option: Mutiny's takeoff and geometry, a sample price book. |
+| `src/presets.ts` | The kinds of piece she can name (Does it fit? and Ask the house). |
+| `worker/` | The Ask the house Cloudflare Worker and its `wrangler.toml` (not deployed). |
+| `scripts/test-ask.mts` | Ask the house end to end in Node: privacy, the mock options through Mutiny, the Worker's caps. |
 | `scripts/build.mjs` | Bake, strip, attach GLBs, bundle, privacy check. |
 | `scripts/privacy.mjs` | The check. It can also run alone on any `dist/`. |
 | `scripts/serve.mjs` | A plain static server for testing. |
@@ -71,7 +77,7 @@ The baked house carries no town, coordinates, owner names, listing links or phot
 
 ## Not done yet
 
-- **Ask the house** is behind a build flag and off. What a Worker needs is in `ASK-THE-HOUSE.md`.
+- **Ask the house** is behind a build flag and off in the hosted build. `--ask mock` gives practice answers with no key; the Worker (`worker/`, not deployed) and its deploy steps are in `ASK-THE-HOUSE.md`.
 - **Render this view** (lane 4) has no button yet. The natural hook is `viewer.exportGlb()` plus the camera and the sun from the Light tab.
 - The build takes `chester-dressed` when present (roof, 11 ceilings, per-room floors), else `chester-base`.
 
