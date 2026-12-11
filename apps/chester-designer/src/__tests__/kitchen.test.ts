@@ -153,6 +153,20 @@ describe("uppers, counters and the elevation", () => {
     expect(ua.find(u => u.kind === "wall" && u.from === 90 && u.to === 120)!.bottom).toBe(72); // over the fridge
     expect(ub.some(u => u.to > 36 && u.from < 84)).toBe(false);
   });
+  test("a wall cabinet past the end of the base run stays inside the drawing (the measured U-NE)", () => {
+    // The sink wall as measured: 66.5 in of bases, the NE wall cabinet 60.45–78.5 in (on to the corner cabinet).
+    const n: Run = { id: "N", name: "Sink wall", start: { x: 0, y: 0 }, dir: { x: 1, y: 0 }, front: { x: 0, y: -1 }, length: 66.5, fillerAt: "start", uppers: true, items: [{ kind: "sink", w: 48 }, { kind: "base", w: 18.5 }] };
+    const ups = [{ kind: "wall" as const, from: -20.55, to: 9.45, bottom: 54, top: 84, depth: 12 }, { kind: "wall" as const, from: 60.45, to: 78.5, bottom: 54, top: 84, depth: 12 }];
+    const svg = elevationSvg(n, ups), W = Number(/viewBox="0 0 ([\d.]+)/.exec(svg)![1]);
+    expect(W).toBeCloseTo(78.5 + 20.55 + 12, 1);
+    for (const m of svg.matchAll(/<rect x="([-\d.]+)" y="[-\d.]+" width="([\d.]+)"/g)) {
+      expect(Number(m[1])).toBeGreaterThanOrEqual(0);
+      expect(Number(m[1]) + Number(m[2])).toBeLessThanOrEqual(W + 1e-6);
+    }
+    expect((svg.match(/class="runend"/g) ?? []).length).toBe(2); // where the bases end, both sides
+    // The kit's own uppers never run past the run.
+    for (const u of uppers(n, "inch")) { expect(u.from).toBeGreaterThanOrEqual(0); expect(u.to).toBeLessThanOrEqual(66.5); }
+  });
   test("the counter breaks at the range and the fridge", () => {
     expect(counters(galley()[0])).toEqual([{ from: 0, to: 24 }, { from: 54, to: 90 }]);
   });

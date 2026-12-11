@@ -394,17 +394,21 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 /**
  * One run as she'd see it standing in front of it: floor to ceiling, bases with their toe kick, doors and drawers,
  * the counter, the window, the uppers and the hood, and the widths along the bottom. Drawn from what's in the model.
+ * A wall cabinet that runs on past the base run (the measured U-NE runs to the corner cabinet, over the range wall's
+ * blind corner) widens the drawing to take it, with the wall behind it and a dashed line where the bases end.
  */
 export function elevationSvg(r: Run, ups: Upper[], opts: { highlight?: number; width?: number } = {}): string {
   // Facing the run, her right is the facing direction turned clockwise. If that's against the run, draw it mirrored.
   const facing = { x: -r.front.x, y: -r.front.y }, right = { x: facing.y, y: -facing.x }, flip = right.x * r.dir.x + right.y * r.dir.y < 0;
-  const L = r.length, pad = 6, W = L + pad * 2, H = CEILING + 16;
-  const X = (v: number) => (pad + (flip ? L - v : v)).toFixed(2), Y = (h: number) => (CEILING + 2 - h).toFixed(2);
+  const L = r.length, pad = 6, H = CEILING + 16;
+  const lo = Math.min(0, ...ups.map(u => u.from)), hi = Math.max(L, ...ups.map(u => u.to)), W = hi - lo + pad * 2;
+  const X = (v: number) => (pad + (flip ? hi - v : v - lo)).toFixed(2), Y = (h: number) => (CEILING + 2 - h).toFixed(2);
   const box = (a: number, b: number, lo: number, hi: number, cls: string, extra = "") => { const x0 = Math.min(Number(X(a)), Number(X(b))), w = Math.abs(b - a); return `<rect x="${x0.toFixed(2)}" y="${Y(hi)}" width="${w.toFixed(2)}" height="${(hi - lo).toFixed(2)}" class="${cls}"${extra}/>`; };
   const hline = (a: number, b: number, h: number, cls: string) => `<line x1="${X(a)}" y1="${Y(h)}" x2="${X(b)}" y2="${Y(h)}" class="${cls}"/>`;
   const vline = (v: number, lo: number, hi: number, cls: string) => `<line x1="${X(v)}" y1="${Y(lo)}" x2="${X(v)}" y2="${Y(hi)}" class="${cls}"/>`;
   let s = `<svg viewBox="0 0 ${W.toFixed(1)} ${H}" xmlns="http://www.w3.org/2000/svg" class="elev"${opts.width ? ` width="${opts.width}"` : ""}>`;
-  if (!r.overhangBack) s += box(0, L, 0, CEILING, "wallface"); // a peninsula has no wall behind it
+  if (!r.overhangBack) s += box(lo, hi, 0, CEILING, "wallface"); // a peninsula has no wall behind it
+  for (const end of [lo < -1e-6 ? 0 : undefined, hi > L + 1e-6 ? L : undefined]) if (end !== undefined) s += `<line x1="${X(end)}" y1="${Y(0)}" x2="${X(end)}" y2="${Y(CEILING)}" class="runend" stroke="#8a8172" stroke-width=".35" stroke-dasharray="2 1.5"/>`;
   if (r.window) s += box(r.window.from, r.window.to, r.window.sill, r.window.head, "win") + vline((r.window.from + r.window.to) / 2, r.window.sill, r.window.head, "mull");
   for (const c of counters(r)) s += box(c.from, c.to, BASE_H, BASE_H + COUNTER_T, "counter");
   for (const p of place(r)) {
