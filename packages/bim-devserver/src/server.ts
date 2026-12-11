@@ -34,19 +34,15 @@ import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definit
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/bim-sheets";
 import { InMemoryBranchHost, kernelScheduleEvaluator, type SyncHub } from "@permitzip/bim-sync";
+import { showcaseBase } from "./showcase-bases";
 import { seedShowcaseCopies } from "./showcase-copies";
 import { DevProposalQueue, seedShowcaseProposals, type EnqueueProposalInput } from "./showcase-proposals";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { installOptInPacks } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
 import { loadLocalOptInAddOns } from "../../bim-mcp/src/local/opt-in";
 import { AnalyticalDesignDaySolver, compileModelToEpJson, extractThermalEnvelopeAndAssumptions, HttpThermalSolver, validateEpJsonDocument } from "../../bim-pack-thermal/src";
 import { buildSampleMarketGas } from "../../bim-kernel/__tests__/fixtures/sample-market-gas";
 import { createEditorDemo, type EditorDemo } from "../../bim-editor/demo/server";
-import { createElectricalDemoModel } from "./electrical-demo";
-import { createArchOverhaulDemoModel } from "./arch-overhaul-demo";
-import { enlargedPlansDemoModel } from "./enlarged-plans-demo";
-import { createMechanicalDetailsDemoModel } from "./mechanical-details-demo";
 import type { LocalFirmParts } from "./firm-parts";
 import type { localDrawingSets } from "./drawing-sets";
 
@@ -103,26 +99,19 @@ function firmPartsDemo(id: "firm-parts-a" | "firm-parts-b"): ModelState {
 const optInAddOns = await loadLocalOptInAddOns();
 if (optInAddOns.length) installOptInPacks(optInAddOns);
 
-const startingModel =
-  process.env.BIM_DEV_MODEL === "showcase"
-    ? createShowcaseDemoModel("showcase-demo", { optIn: optInAddOns })
-    : process.env.BIM_DEV_MODEL === "arch-overhaul"
-      ? createArchOverhaulDemoModel("arch-overhaul-demo")
-      : process.env.BIM_DEV_MODEL === "electrical-plan"
-        ? createElectricalDemoModel("electrical-plan-demo")
-        : process.env.BIM_DEV_MODEL === "mechanical-details"
-          ? await createMechanicalDetailsDemoModel("mechanical-details-demo")
-          : process.env.BIM_DEV_MODEL === "site-7301"
-            ? createPlacedDemoModel("site-7301", SITE_7301_ORIGIN)
-            : process.env.BIM_DEV_MODEL === "open-issue"
-              ? openIssueModel()
-              : process.env.BIM_DEV_MODEL === "sample-market-gas"
-                ? sampleMarketGasModel()
-                : process.env.BIM_DEV_MODEL === "enlarged-plans"
-                  ? enlargedPlansDemoModel()
-                  : process.env.BIM_DEV_MODEL === "firm-parts-a" || process.env.BIM_DEV_MODEL === "firm-parts-b"
-                    ? firmPartsDemo(process.env.BIM_DEV_MODEL)
-                    : createDemoModel("f-a-demo");
+// A showcase base (`showcase-bases.ts`) by its id, else one of the test models below, else the F-a demo.
+const base = showcaseBase(process.env.BIM_DEV_MODEL);
+const startingModel = base
+  ? await base.build({ optIn: optInAddOns })
+  : process.env.BIM_DEV_MODEL === "site-7301"
+    ? createPlacedDemoModel("site-7301", SITE_7301_ORIGIN)
+    : process.env.BIM_DEV_MODEL === "open-issue"
+      ? openIssueModel()
+      : process.env.BIM_DEV_MODEL === "sample-market-gas"
+        ? sampleMarketGasModel()
+        : process.env.BIM_DEV_MODEL === "firm-parts-a" || process.env.BIM_DEV_MODEL === "firm-parts-b"
+          ? firmPartsDemo(process.env.BIM_DEV_MODEL)
+          : createDemoModel("f-a-demo");
 // Main plus branches, versions and copies, all in memory (bim-sync's in-memory branch host).
 const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator() });
 // The Showcase Campus opens with working copies (a private MEP option, a contractor coordination copy, an owner review copy).
