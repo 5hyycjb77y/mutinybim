@@ -253,7 +253,7 @@ export function SpaceBoundaryProperties({
                   ) : null}
                 </div>
                 <ItemDescription>
-                  {boundaryLengthText(f.lengthMm / 1000, units)} · beyond: {beyondWords(model, f)}
+                  {lengthText(f.lengthMm, units)} · beyond: {beyondWords(model, f)}
                   {f.openings.length > 0 ? ` · ${f.openings.map((o) => o.label.toLowerCase()).join(', ')}` : ''}
                 </ItemDescription>
                 {onDispatch ? (
