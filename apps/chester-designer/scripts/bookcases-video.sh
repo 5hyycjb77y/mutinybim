@@ -4,15 +4,16 @@
 # Per option: <key>-inside/ and <key>-plan/ side by side, 12 fps (H.264, yuv420p, ~5.4 s) + a 640-wide GIF of the inside
 # view; plus a reel of all four options (inside view, every other frame, ~13 s).
 set -e
+bcname() { case $1 in A2) print A-v2;; V3A) print A-v3a;; V3B) print A-v3b;; *) print $1;; esac }
 F=${1:?frames dir}; O=${2:?out dir}; FF=/opt/homebrew/bin/ffmpeg
 mkdir -p $O
 for k in ${=BC_KEYS:-1 A B C}; do  # BC_KEYS=A2 for proof v2 (files named bookcases-option-A-v2*)
   [[ -d $F/$k-inside && -d $F/$k-plan ]] || { echo "skip $k (no frames)"; continue; }
   $FF -loglevel error -y -framerate 12 -i $F/$k-inside/f%03d.jpg -framerate 12 -i $F/$k-plan/f%03d.jpg \
-    -filter_complex "[0][1]hstack=inputs=2,scale=1920:-2:out_range=tv,format=yuv420p" -c:v libx264 -pix_fmt yuv420p -crf 20 -movflags +faststart $O/bookcases-option-${k/A2/A-v2}.mp4
+    -filter_complex "[0][1]hstack=inputs=2,scale=1920:-2:out_range=tv,format=yuv420p" -c:v libx264 -pix_fmt yuv420p -crf 20 -movflags +faststart $O/bookcases-option-$(bcname $k).mp4
   $FF -loglevel error -y -framerate 10 -i $F/$k-inside/f%03d.jpg \
-    -vf "scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" -loop 0 $O/bookcases-option-${k/A2/A-v2}.gif
-  echo "$O/bookcases-option-${k/A2/A-v2}.mp4 + .gif"
+    -vf "scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" -loop 0 $O/bookcases-option-$(bcname $k).gif
+  echo "$O/bookcases-option-$(bcname $k).mp4 + .gif"
 done
 # The reel: every other inside frame of each option, in order 1, A, B, C (skipped when BC_KEYS is set).
 [[ -n $BC_KEYS ]] && exit 0

@@ -24,7 +24,7 @@ const kernel = await imp("packages/bim-kernel/src/index.ts");
 (await imp("packages/bim-first-party/src/index.ts")).installFirstPartyAddOns();
 const sha = (() => { try { return execFileSync("git", ["-C", moves, "log", "-1", "--format=%h %s"], { encoding: "utf8" }).trim(); } catch { return ""; } })();
 
-const V2 = process.argv.includes("--v2") ? "v2" : process.argv.includes("--v2b") ? "v2b" : "";
+const V2 = process.argv.includes("--v2") ? "v2" : process.argv.includes("--v2b") ? "v2b" : process.argv.includes("--v3") ? "v3" : "";
 const plan = JSON.parse(fs.readFileSync(path.join(dir, V2 ? `bookcases-${V2}.report.json` : "bookcases-twin.report.json"), "utf8"));
 const leftOut: Record<string, { mark: string; awayMm: number }[]> = {};
 const load = (f: string) => { const s = sliceNear(JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))); leftOut[f] = s.left; return s.model; };
