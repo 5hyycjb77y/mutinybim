@@ -1,4 +1,5 @@
-import { sunAt, type SunSite } from "./sun-position";
+import type { SunSite } from "./sun-position";
+import { positionAt, sunDirection, validBand } from "./light-time";
 
 export const DAYLIGHT_DATES = [
   { month: 12, day: 21, label: "21 Dec" },
@@ -53,7 +54,6 @@ const minus = (a: PlanPoint, b: PlanPoint) => ({ x: a.x - b.x, y: a.y - b.y });
 const pointAt = (start: Point3, dir: Point3, t: number) => ({
   x: start.x + dir.x * t, y: start.y + dir.y * t, z: start.z + dir.z * t,
 });
-const RADIANS = Math.PI / 180;
 const STEP_H = 0.25;
 const SAMPLE = [-0.3, 0, 0.3];
 
@@ -119,19 +119,12 @@ function windowGetsSun(w: SunWindow, dir: Point3, context: DaylightContext) {
 
 export function estimateRoomSun(site: SunSite, context: DaylightContext): RoomSunEstimate[] {
   // Reject, rather than store or forward finer latitudes. The calculation is local.
-  if (!Number.isFinite(site.latBandDeg) || Math.abs(site.latBandDeg) > 90 || site.latBandDeg % 5
-    || !Number.isFinite(site.trueNorthDeg) || context.incomplete) {
+  if (!validBand(site) || context.incomplete) {
     return context.rooms.map(room => ({ id: room.id, name: room.name, hasWindows: room.windows.length > 0, dates: null }));
   }
   const directions = DAYLIGHT_DATES.map(({ month, day }) => Array.from({ length: 24 / STEP_H }, (_, i) => {
-    const hour = (i + 0.5) * STEP_H, sun = sunAt(site, month, day, hour);
-    if (!sun.up) return undefined;
-    const heading = (sun.azimuthDeg - site.trueNorthDeg) * RADIANS, elevation = sun.elevationDeg * RADIANS;
-    return { hour, dir: {
-      x: Math.sin(heading) * Math.cos(elevation),
-      y: Math.cos(heading) * Math.cos(elevation),
-      z: Math.sin(elevation),
-    } };
+    const hour = (i + 0.5) * STEP_H, sun = positionAt(site, { month, day, hour });
+    if (sun?.up) return { hour, dir: sunDirection(site, sun).plan };
   }));
   return context.rooms.map(room => ({
     id: room.id, name: room.name, hasWindows: room.windows.length > 0,
