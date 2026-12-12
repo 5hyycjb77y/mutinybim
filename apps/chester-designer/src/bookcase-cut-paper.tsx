@@ -9,14 +9,14 @@ const pct = (n: number) => n.toFixed(1) + "%";
 
 function SheetMap({ sheet, label }: { sheet: NestedSheet; label: string }) {
   return <svg role="img" aria-label={label} viewBox="0 0 48 96" width="100%" style={{ maxWidth: "16rem" }}>
-    <title>{label} · 48 × 96 in · grain down · alternate only</title>
+    <title>{label + " · 48 × 96 in · grain down · alternate only"}</title>
     <rect x={0.05} y={0.05} width={47.9} height={95.9} stroke="currentColor" fill="none" strokeWidth={0.1} />
     {sheet.placements.map(p => {
       const x = inches(p.x), y = inches(p.y), w = inches(p.width), h = inches(p.height);
       // Rotate the identifier down the grain on narrow strips. The adjacent
       // keyed schedule carries full dimensions even for hairline edge caps.
       return <g key={p.id} transform={"translate(" + x + " " + y + ")"}>
-        <title>{p.id} · x {x}, y {y} in · {w} × {h} in on sheet</title>
+        <title>{p.id + " · x " + x + ", y " + y + " in · " + w + " × " + h + " in on sheet"}</title>
         <rect width={w} height={h} fill="currentColor" fillOpacity={0.08} stroke="currentColor" strokeWidth={0.08} />
         <text transform={"translate(" + w / 2 + " " + h / 2 + ") rotate(90)"}
           fontSize={Math.min(2.4, 0.75 * w, h / 3)} textAnchor="middle" dominantBaseline="middle" fill="currentColor">{p.id}</text>
