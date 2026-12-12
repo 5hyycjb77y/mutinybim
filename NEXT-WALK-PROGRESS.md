@@ -72,3 +72,11 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Replayed all 15 doors against 19 native mesh buffers produced by the viewer’s elementSolids. In a Three scene without rasterization, the closed envelope differed by less than 0.001 mm, each door moved, frames stayed fixed, and all native meshes were restored without model changes.
 - Next — Opus can integrate the branch. The optional window.chester.walk view adapter has no dependency on the other tracks.
 - Needs a human — hardware frame rate, touch comfort and rendered contrast remain not proven. Test both appearance settings on phone and tablet. Follow W8 for live timing. Furniture avoidance, overlapping storeys and physical door travel certification are outside this walk preview.
+
+## W11 · Leave and reopen a saved view
+
+- Done after local `815bd76b` / fork `f30105b8`. A pending notice could try to redraw a closed walk panel in the simulated browser. Schedule and cancel with the same window. Ignore callbacks after disposal and after a newer notice replaces them.
+- Ran the new test against the old panel and reproduced an unmounted React root. All three panel tests then passed, as did the private build and privacy check. The W10 app suite passed 340 tests including the reviewer cases.
+- In a separate interface test with a simulated viewer, Walk preserved the saved camera position and target across four scheme selections. The gallery restored the view after exit. This exercises the public interfaces while keeping the branches independent.
+- Next — see the return logs for the final full app replay. Opus integrates.
+- Needs a human — repeat save, switch design, exit and reopen with touch on a real device. Frame rate and visual transitions still need device evidence.
