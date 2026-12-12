@@ -33,3 +33,11 @@ Each entry identifies the previous checkpoint. Run `git log --oneline 69ed537d..
 - Next — Prepare high-resolution snapshots with a private caption and an explicit Share action.
 - Needs a human — Check real luminaires and finishes on the device. The browser renderer still needs verification.
 - Previous checkpoint — local `37897947e4`, fork `ebe1333eba`.
+
+## 5 · Render a captioned picture without exporting model metadata
+
+- Done — The picture helper draws the active camera to a larger buffer, restores it synchronously and exports a PNG. Only starter names and known palette names can appear in captions. Custom names remain local and are shown as Custom scheme in exports.
+- Ran — Focused Jest in band, 3 passed for captions, sizing and restoration after render failure.
+- Next — Wire the controls, current scheme and native share sheet into the app.
+- Needs a human — Confirm image quality and Web Share on the target device. The PNG uses the live geometry without the viewer post-processing pass.
+- Previous checkpoint — local `2f454712a8`, fork `666b55cd89`.
