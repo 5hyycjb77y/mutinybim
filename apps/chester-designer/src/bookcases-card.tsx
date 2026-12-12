@@ -176,7 +176,7 @@ export function BookcasesCard({ retain = false, stage }: { retain?: boolean; sta
             <p>{format(est.spec.width)} × {format(est.spec.depth)} × {format(est.spec.height)} in;
               {" "}{format(est.emptyLb)} lb empty / {format(est.fullLb)} lb loaded.
               {" "}Average {format(est.averageWheelLb)} lb per wheel; not a peak or rating.
-              {" "}Top track: {format(est.trackReactionLb)} lb minimum at wheel lift, not a design load. A full pull, a grab at the cap or a shake can put well over that on the track (roughly 1.75× or more). Never stand a leaf on its rail without the top track captured: an unrestrained leaf tips under a modest pull at the top shelf.</p>
+              {" "}Top track: {format(est.trackReactionLb)} lb is only the minimum force at the moment the rear wheels lift, not a design load. A full pull, a grab at the cap or a shake can put well over that on the track (roughly 1.75× or more). Never stand a leaf on its rail without the top track captured: an unrestrained leaf tips under a modest pull at the top shelf.</p>
             <small>{estimateLabel}. Verify clearances and have the track, wheels and supporting structure reviewed before building.</small>
           </section>;
         })}
