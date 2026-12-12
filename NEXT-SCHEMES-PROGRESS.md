@@ -41,3 +41,12 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - Reran the two reviewer failures, their positive control and all eight scheme tests in band. All eleven passed. The supplied house still resolves. Reviewer tests remain on the independent review branch.
 - Next up is replaying the complete edit list on the baseline.
 - Needs a human if an opening genuinely leads to two rooms. This selector deliberately refuses that ambiguity.
+
+## S6 · Atomic replay on the real house
+
+- Prior geometry fix `763bd10` local, `61177f2` on the fork.
+- Staged finishes, fitted kitchen island, checked two-room wall removal, native bookcase leaves, furniture and laundry on a separate House. The breaker note stays a design choice. The original opening stays intact even when the measured study differs. Furniture uses an optional event with the staged house and has a local size proxy.
+- Ran ten focused Jest suites in band. All twenty-three tests passed. Replayed each private starter, confirmed the intended divider and kitchen, evaluated all six badges and verified exact undo. The separate furnishing adapter also placed each starter arrangement.
+- In each case the service estimate passed and clearances failed. Ceiling height, designated exits, bookcase travel and a complete thermal estimate were not proven. Measured opening 56½ × 80 in differs from modelled 48 × 84 in.
+- Next up are a gallery, local persistence, crossfade and app integration.
+- Needs a human to reconcile the opening, modelled clearances and physical supports. Sizing is a study, including the top track minimum at wheel lift, not a design load.
