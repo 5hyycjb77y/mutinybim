@@ -120,3 +120,35 @@ it("accepts complete stacked, disjoint and exposed faces", () => {
     expect(r.rooms.find(x => x.id === "L1-first")?.groups.ceiling).toBeCloseTo(96);
   }
 });
+
+it("counts the complete modeled ceiling if an upper footprint only touches its outline", () => {
+  const b = builder();
+  b.ok({ type: "create_level", levelId: "L0", name: "L0", elevationMm: 0 });
+  b.ok({ type: "create_level", levelId: "L1", name: "L1", elevationMm: 3000 });
+  box(b, "L0", 0, 4200);
+  // The lower clear face ends at x=4100, the upper clear face begins there.
+  // Their 3 m shared outline edge is not an area of conditioned adjacency.
+  box(b, "L1", 4000, 8200);
+  const r = estimateHeatLoss(b.head, design);
+  expect(r.gaps).toEqual([]);
+  expect(r.rooms.find(x => x.id === "L0-first")?.groups.ceiling).toBeCloseTo(96);
+  expect(r.rooms.find(x => x.id === "L1-first")?.groups.ceiling).toBeCloseTo(96);
+  expect(r.totalW).toBeCloseTo(1152);
+});
+
+it("withholds complete totals where two upper spaces share one lower ceiling instead of choosing either footprint", () => {
+  const b = builder();
+  b.ok({ type: "create_level", levelId: "L0", name: "L0", elevationMm: 0 });
+  b.ok({ type: "create_level", levelId: "L1", name: "L1", elevationMm: 3000 });
+  box(b, "L0", 0, 8400);
+  box(b, "L1", 0, 8400, true);
+  const rated = add(b.head,
+    { id: "T", kind: "part_type", definition: { typeValues: { heating_capacity_w: 2200, heating_indoor_c: 19, heating_outdoor_c: -5 } } },
+    { id: "P", kind: "part", mark: "X-HP", typeId: "T", position: { x: 0, y: 0 }, levelId: "L0", values: {} });
+  const r = estimateHeatLoss(rated, design);
+  expect(r.totalW).toBeNull();
+  expect(r.gaps).toEqual([expect.stringContaining("L0 first: Ceiling coverage unclear")]);
+  expect(r.rooms.map(x => x.id)).toEqual(["L1-first", "L1-second"]);
+  expect(r.rooms.map(x => x.groups.ceiling)).toEqual([96, 96]);
+  expect(comparePump(rated, design, r.totalW)).toEqual({ reason: "Whole-house estimate incomplete." });
+});
