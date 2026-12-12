@@ -38,3 +38,32 @@ it("metric and imperial round trips retain SI values", () => {
   expect(toDisplay("outdoor", -10, true)).toBeCloseTo(14);
   expect(toDisplay("wall", 2, true)).toBeCloseTo(11.36, 2);
 });
+
+it("withholds totals for incomplete shells, openings, unmatched levels or invalid assumptions", () => {
+  const m = box(), first = m.elements["space-0-0-0"];
+  if (first.kind !== "space") throw Error("fixture");
+  for (const incomplete of [
+    add(m, { ...first, levelId: "missing" }),
+    add(m, { ...first, bounds: { kind: "none" } }),
+    add(m, { ...first, bounds: { ...first.bounds, open: { kind: "open" } } }),
+    add(m, opening("OVERLAP", 1300)), add(m, opening("EDGE", 20)),
+    add(m, { ...opening("BAD"), height: 0 }), add(m, { ...opening("LOST"), hostId: "missing" }),
+    add(m, { id: "V0-0-0", kind: "note" }), add(m, { kind: "room", id: "legacy" }),
+  ]) {
+    const result = estimateHeatLoss(incomplete, design);
+    expect(result.totalW).toBeNull();
+    expect(result.gaps.length).toBeGreaterThan(0);
+  }
+  for (const bad of [{ wall: 0 }, { air: NaN }, { ach: -1 }, { outdoor: 21 }, { door: Infinity }]) {
+    expect(estimateHeatLoss(m, { ...design, ...bad }).totalW).toBeNull();
+  }
+  expect(estimateHeatLoss(m, { ...design, ach: 0 }).totalW).toBeCloseTo(795);
+});
+
+it("recomputes after a hosted edit without changing the source or inflating wall area", () => {
+  const m = box(), before = JSON.stringify(m);
+  const after = add(m, { ...opening(), width: 1500 });
+  expect(estimateHeatLoss(after, design).totalW).toBeCloseTo(997.5);
+  expect(estimateHeatLoss(m, design).totalW).toBeCloseTo(975);
+  expect(JSON.stringify(m)).toBe(before);
+});
