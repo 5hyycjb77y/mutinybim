@@ -41,7 +41,7 @@ function ShareAction({ capture }: { capture: Capture }) {
         <a href={result.url} target="_blank" rel="noopener noreferrer">Preview snapshot</a>
       </>}
       {result?.type === "file" && <>
-        <p>Too large for a link. Send this JSON instead. In the app choose Share → Open a snapshot.</p>
+        <p>Too large for a link. Send this JSON instead. In the app choose Share → Open a snapshot file.</p>
         <Button type="button" onClick={() => saveBlob(new Blob([result.json], { type: "application/json" }), "chester-snapshot.json")}>Download snapshot</Button>
       </>}
       <div role="status">{message}</div>

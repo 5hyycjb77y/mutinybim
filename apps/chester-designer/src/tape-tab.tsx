@@ -110,7 +110,7 @@ export function TapePanel({ modelId, revision, rows }: { modelId: string; revisi
         {next && <div role="status">
           <strong>Tape this next: {next.row.label}</strong>
           <div>{next.doubtMm !== null ? "Largest difference from model: " + Number(next.doubtMm.toFixed(3)) + " mm."
-            : next.retape ? "These readings disagree." : "No readings yet."}</div>
+            : next.retape ? "These readings disagree." : "No reading for this one yet."}</div>
         </div>}
         <Button type="button" variant="outline" style={touch} disabled={!last} onClick={() => change({ kind: "undo" })}>Undo last tape change</Button>
         <Button type="button" variant="outline" style={touch} disabled={!history.observations.length && !storageWarning} onClick={() => {
