@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
 import { elementsOfKind, organizationOf, partGroupName, type ModelState } from '@permitzip/bim-kernel'
-import { exchangeTreatment, reflectionPaths, treatmentTakeoff, TREATMENT_GROUP } from '@permitzip/bim-pack-architecture'
+import { roomResponse, exchangeTreatment, reflectionPaths, treatmentTakeoff, TREATMENT_GROUP } from '@permitzip/bim-pack-architecture'
 import { measure, measureIn, type Measure } from '@permitzip/bim-units'
 import { Button, Label, NativeSelect } from '@permitzip/bim-ui'
 import { ArrowLeftRight, X } from 'lucide-react'
+import { RoomResponse } from './RoomResponse'
 import type { WorkflowServices } from '../contributions/types'
 
 type Viewer = NonNullable<WorkflowServices['view3d']>
@@ -15,14 +16,14 @@ const metres = (x: Measure) => measureIn(x, 'm').toFixed(3) + ' m'
 
 // Capture IDs once at open. A moved or deleted member cannot silently become a different seat.
 function scopes(model: ModelState) {
-  const groups = new Map<string, { name: string; seats: string[]; panels: string[] }>()
+  const groups = new Map<string, { id: string; name: string; seats: string[]; panels: string[] }>()
   const org = organizationOf(model)
   for (const p of elementsOfKind(model.elements, 'part')) {
     if (!p.groupId || p.planned) continue
     const type = model.elements[p.typeId]
     const name = org.groupById.get(p.groupId)?.entry.name
     if (!name || type?.kind !== 'part_type') continue
-    const group = groups.get(p.groupId) ?? { name, seats: [], panels: [] }
+    const group = groups.get(p.groupId) ?? { id: p.groupId, name, seats: [], panels: [] }
     if (partGroupName(type.definition) === TREATMENT_GROUP) group.panels.push(p.id)
     else if (!p.host && !p.planeId) group.seats.push(p.id)
     groups.set(p.groupId, group)
@@ -79,9 +80,20 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
   const [pair, setPair] = useState<string[] | null>(null)
   const [reference, setReference] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const paths = useMemo(() => reflectionPaths(model, {
+  const [listen, setListen] = useState<boolean | null>(null)
+  const study = useMemo(() => ({
     speakerId: from, listenerId: to, height: measure('length', 1200, 'mm'), panelIds: ids.panels,
-  }), [model, ids, from, to])
+  }), [ids, from, to])
+  const paths = useMemo(() => {
+    const live = scopes(model).find((g) => g.id === group.id)
+    const selected = new Set(ids.panels)
+    if (!live || !live.seats.includes(from) || !live.seats.includes(to) ||
+        live.panels.length !== selected.size || live.panels.some((id) => !selected.has(id))) {
+      return { status: 'Not proven' as const, reason: 'Group membership changed. Reopen Reflection paths.' }
+    }
+    return reflectionPaths(model, study)
+  }, [model, study, group.id, ids, from, to])
+  const response = useMemo(() => listen === null || paths.status === 'Not proven' ? null : roomResponse(model, study), [model, study, paths, listen])
   const choose = (label: string, options: string[], value: string, set: (id: string) => void, except?: string) => (
     <Label className="flex min-w-0 flex-col items-stretch gap-1 text-xs">{label}
       <NativeSelect aria-label={label} value={value} onChange={(e) => { set(e.target.value); setError('') }}>
@@ -118,7 +130,9 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
   const controls = <>
     {seats}
     <p className="text-muted-foreground">Assumed height 1,200 mm above each seat origin</p>
-    <div className="space-y-2 border-y py-2" aria-live="polite">
+    <Button size="sm" variant="outline" aria-expanded={!!listen} onClick={() => setListen(!listen)}>{listen ? 'Back to lengths' : 'Room response'}</Button>
+    {response && <RoomResponse result={response} revision={model.revision} active={!!listen} />}
+    {!listen && <div className="space-y-2 border-y py-2" aria-live="polite">
       <div className="flex justify-between font-medium"><span>Direct</span><span>{paths.direct.blockedBy.length ? 'Panel in path' : metres(paths.direct.length)}</span></div>
       {paths.reflections.map((r) => <div key={r.panelId}>
         <div className="flex justify-between gap-2 font-medium"><span>{r.mark || r.panelId} · {r.product}</span><span>{r.blockedBy.length ? 'Blocked' : metres(r.length)}</span></div>
@@ -126,7 +140,7 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
         <div>{r.blockedBy.length ? 'Obstructed by ' + r.blockedBy.map((id) => mark(model, id)).join(', ') : '+' + metres(r.extra) + ' over direct'}</div>
       </div>)}
       {!paths.reflections.length && <p>No first reflection on these panels.</p>}
-    </div>
+    </div>}
     <div className="flex justify-between font-medium"><span>{stock.rows.length} panels</span><span>{measureIn(stock.faceArea, 'm2').toFixed(2)} m² stock</span></div>
     {reference && <strong role="status">{reference === order ? 'Cut list unchanged' : 'Cut list changed'}</strong>}
     <div className="text-muted-foreground">{stock.cuts.map((c) => c.count + ' × ' + c.product).join(' · ')}</div>
@@ -150,7 +164,7 @@ export function ReflectionOverlay(props: Props) {
   const [groups] = useState(() => scopes(props.model))
   const [index, setIndex] = useState(0)
   const group = groups[index]
-  const frame = (children: ReactNode) => <aside className="absolute top-3 left-3 z-10 flex max-h-[92%] w-60 max-w-[90%] flex-col gap-2 overflow-auto rounded-lg border bg-background p-3 text-xs shadow-md" data-testid="reflection-study">
+  const frame = (children: ReactNode) => <aside className="absolute top-3 left-3 z-10 flex max-h-[92%] w-80 max-w-[90%] flex-col gap-2 overflow-auto rounded-lg border bg-background p-3 text-xs shadow-md" data-testid="reflection-study">
     <div className="flex items-center justify-between"><strong className="text-sm">Reflection paths</strong>
       <Button size="sm" variant="ghost" aria-label="Close reflection paths" onClick={props.close}><X /></Button>
     </div>

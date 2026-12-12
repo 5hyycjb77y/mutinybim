@@ -1778,6 +1778,13 @@ export type ReflectionResult = { status: "Not proven"; reason: string } | {
   direct: { length: Measure; blockedBy: string[] };
   reflections: { panelId: string; mark: string; role: string; product: string; evidence: string; hitMm: ReflectionPointMm; length: Measure; extra: Measure; blockedBy: string[] }[];
 };
+export type RoomResponse = { status: "Not proven"; reason: string } | {
+  status: "Simulation"; setup: string; speedMps: number; directMs: number; bandsHz: readonly number[];
+  positions: { speakerId: string; listenerId: string; speakerMm: ReflectionPointMm; listenerMm: ReflectionPointMm };
+  arrivals: { panelId: string; mark: string; basis: string; delayMs: number; gains: (number | null)[] | null }[];
+};
+export type OctaveDecay = { bandHz: number; edtSeconds: number | null; t20Seconds: number | null; t30Seconds: number | null };
+export type EarlyTrace = { directSample: number; rateHz: number; binMs: number; peaks: (number | null)[] };
 export type AcousticCut = { widthMm: number; lengthMm: number; thicknessMm: number };
 export type AcousticTakeoff = {
   rows: { id: string; mark: string; typeId: string; product: string; role: string; cut: AcousticCut; mountId: string | null; gapMm: number | null; backing: string | null; basis: string; bands: AcousticBands | null; reports: AcousticReport[] }[];

@@ -1,0 +1,195 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { payloadDigest } from '@permitzip/bim-kernel'
+import {
+  earlyTrace, MAX_WAVE_BYTES, octaveDecay, previewImpulse, readMonoWave, roomResponse,
+  type MonoWave, type ResponsePreview,
+} from '@permitzip/bim-pack-architecture'
+import { Button, Input, Label, NativeSelect } from '@permitzip/bim-ui'
+import { renderListeningClip, testSound } from './response-audio'
+
+type Trace = ReturnType<typeof earlyTrace>
+type Capture = {
+  summary: {
+    simulation: ResponsePreview
+    revision: number
+    fileDigest: string
+    source: string
+    air: string
+    notes: string
+    trace?: Trace
+    decay?: ReturnType<typeof octaveDecay>
+  }
+  wave?: MonoWave
+}
+
+function Timeline({ trace, response }: { trace: Trace; response: ResponsePreview }) {
+  const peak = Math.max(...trace.peaks.map((x) => x ?? 0))
+  const ms = trace.peaks.filter((x) => x !== null).length * trace.binMs
+  return <>
+    <svg viewBox="0 0 400 76" className="w-full border-b" role="img" aria-label="Impulse peaks and modeled arrival markers">
+      {trace.peaks.map((x, i) => x !== null && <path key={i} className="stroke-info-500" strokeWidth={2} d={`M${2 * i + 1},76 v-${70 * x / peak}`} />)}
+      {response.arrivals.map((r) => r.delayMs < ms && <path key={r.panelId} className="stroke-warning-500" strokeWidth={2} strokeDasharray="5 4" d={`M${8 * r.delayMs},0v76`} />)}
+    </svg>
+    <div className="flex justify-between text-muted-foreground"><span>Direct · 0 ms</span><span>50 ms</span></div>
+    <p>Blue · relative peaks through {ms} ms. Gold · modeled returns. Coincident peaks cannot identify a surface.</p>
+  </>
+}
+
+const simulate = (p: ResponsePreview) => {
+  const samples = previewImpulse(p, 24000)
+  return samples && { samples, rateHz: 24000 }
+}
+const message = (e: unknown) => e instanceof Error ? e.message : 'Unable to read or play this file.'
+
+export function RoomResponse({ result, revision, active }: { active: boolean; result: ReturnType<typeof roomResponse>; revision: number }) {
+  const [dry, setDry] = useState(testSound)
+  const [voice, setVoice] = useState('')
+  const [pinned, pin] = useState<ResponsePreview>()
+  const [capture, setCapture] = useState<Capture>()
+  const [source, setSource] = useState('')
+  const [air, setAir] = useState('')
+  const [notes, setNotes] = useState('')
+  const [direct, setDirect] = useState('')
+  const [error, setError] = useState('')
+  const [playing, setPlaying] = useState('')
+  const [reading, setReading] = useState(false)
+  const engine = useRef<AudioContext | null>(null)
+  const ticket = useRef(0)
+  const setup = result.status === 'Simulation' ? result.setup : ''
+  const current = useMemo(() => result.status === 'Simulation' && simulate(result), [result])
+  const baseline = useMemo(() => pinned && simulate(pinned), [pinned])
+  const stop = useCallback(() => {
+    const previous = engine.current
+    engine.current = null
+    if (previous) void previous.close()
+    setPlaying('')
+  }, [])
+  useEffect(() => {
+    setError('')
+    setReading(false)
+    return () => { ++ticket.current; stop() }
+  }, [setup, stop, active])
+  if (result.status === 'Not proven') return <p role="alert">Not proven · {result.reason}</p>
+  const response = result
+  const summary = capture?.summary
+  const matches = summary?.simulation.setup === setup
+  const sameSeats = JSON.stringify(pinned?.positions) === JSON.stringify(response.positions)
+  const previous = sameSeats && baseline
+
+  async function play(wave: MonoWave, label: string) {
+    stop()
+    setError('')
+    let context: AudioContext | undefined
+    try {
+      context = new AudioContext()
+      engine.current = context
+      setPlaying(label)
+      await context.resume()
+      const buffer = await renderListeningClip(dry, wave)
+      if (engine.current !== context) return
+      const node = context.createBufferSource()
+      node.buffer = buffer
+      node.connect(context.destination)
+      node.onended = () => { if (engine.current === context) stop() }
+      node.start()
+    } catch (e) { if (!context || engine.current === context) { stop(); setError(message(e)) } }
+  }
+
+  async function load(e: ChangeEvent<HTMLInputElement>, dryClip: boolean) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    stop()
+    setError('')
+    const request = ++ticket.current
+    setReading(true)
+    try {
+      const csv = !dryClip && /\.csv$/i.test(file.name)
+      if (file.size > (csv ? 4096 : MAX_WAVE_BYTES)) throw new Error('Maximum size is 4 KiB for CSV or 16 MiB for WAV.')
+      const buffer = await file.arrayBuffer()
+      if (ticket.current !== request) return
+      if (dryClip) {
+        setDry(readMonoWave(buffer))
+        setVoice(file.name)
+        return
+      }
+      const record = { simulation: response, revision, source, air, notes, status: 'Unverified operator association', fileDigest: payloadDigest(new Uint8Array(buffer)) }
+      if (csv) {
+        const decay = octaveDecay(new TextDecoder().decode(buffer))
+        setCapture({ summary: { ...record, decay } })
+      } else {
+        const wave = readMonoWave(buffer)
+        if (!/^\d+$/.test(direct)) throw new Error('Enter the direct sample from your analyzer first. The peak may come later.')
+        const trace = earlyTrace(wave.samples, wave.rateHz, Number(direct))
+        setCapture({ summary: { ...record, trace }, wave: { ...wave, samples: wave.samples.subarray(trace.directSample) } })
+      }
+      setDirect('')
+      setNotes('')
+    } catch (e) { if (ticket.current === request) setError(message(e) + ' Previous files unchanged.') }
+    finally { if (ticket.current === request) setReading(false) }
+  }
+
+  return <div hidden={!active} className="space-y-2 border-y py-2" data-testid="room-response">
+    <strong>Simulation · first returns</strong>
+    <p>Direct at {response.directMs.toFixed(2)} ms · assumed {response.speedMps} m/s</p>
+    {response.arrivals.map((a) => <div key={a.panelId}>
+      <div className="flex justify-between font-medium"><span>{a.mark || a.panelId} · {a.basis}</span><span>+{a.delayMs.toFixed(2)} ms</span></div>
+      {a.gains && <div className="grid grid-cols-6 gap-1 text-center tabular-nums" aria-label="Pressure relative to direct">
+        {a.gains.map((g, i) => <div key={i}><div className="text-muted-foreground">{response.bandsHz[i]}</div>{g?.toFixed(2) ?? '—'}</div>)}
+      </div>}
+    </div>)}
+    <p className="text-muted-foreground">{response.arrivals.length ? 'Top row in Hz. Below, 1.00 equals direct pressure. Assumes mirror reflections with no late tail.' : 'Direct only. No selected panel returned a path.'}</p>
+    {!current && <p>Not proven · check bands and timing. Preview needs all six coefficients in 0–1 and returns inside 100 ms.</p>}
+    <div className="flex flex-wrap gap-1">
+      <Button size="sm" disabled={!current || reading} onClick={() => current && play(current, 'current')}>Play current</Button>
+      {previous && <Button size="sm" variant="outline" onClick={() => play(previous, 'A')}>Play A</Button>}
+      <Button size="sm" variant="outline" disabled={!current} onClick={() => pin(response)}>{pinned ? 'Replace A' : 'Pin A'}</Button>
+      {playing && <Button size="sm" variant="outline" onClick={stop}>Stop</Button>}
+    </div>
+    <p role="status" className="break-words">{playing ? 'Playing ' + playing : voice || 'Built-in test bursts'} · {pinned ? sameSeats ? pinned.setup === setup ? 'A pinned. Exchange panels below.' : 'Compare A with current.' : 'A needs the original seats.' : 'Pin A before exchanging panels.'}</p>
+    <Label className="flex flex-col items-stretch gap-1 text-xs">Optional dry voice · mono WAV
+      <Input type="file" accept=".wav" className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, true)} />
+    </Label>
+    <details className="space-y-2">
+      <summary className="cursor-pointer font-medium">Import a room reading</summary>
+      <p>Local session only. Load one reading per setup. Save its summary before replacing it or closing.</p>
+      <div className="grid grid-cols-2 gap-1">
+        <NativeSelect aria-label="Test source" value={source} onChange={(e) => setSource(e.target.value)}>
+          <option value="">Test source</option>{['Dodecahedron', 'Other', 'Synthetic'].map((s) => <option key={s}>{s}</option>)}
+        </NativeSelect>
+        <NativeSelect aria-label="Ventilation" value={air} onChange={(e) => setAir(e.target.value)}>
+          <option value="">Ventilation</option>{['Air on', 'Air off', 'Unknown'].map((s) => <option key={s}>{s}</option>)}
+        </NativeSelect>
+      </div>
+      <Input aria-label="Setup notes" placeholder="Run, mic, gain and air setting" value={notes} maxLength={240} onChange={(e) => setNotes(e.target.value)} />
+      <Label className="flex flex-col items-stretch gap-1 text-xs">WAV direct sample · count from 0
+        <Input inputMode="numeric" placeholder="From analyzer, not peak" value={direct} onChange={(e) => setDirect(e.target.value)} />
+      </Label>
+      <Label className="flex flex-col items-stretch gap-1 text-xs">Mono impulse WAV or octave CSV
+        <Input type="file" accept=".wav,.csv" className="h-7 text-xs" disabled={reading || !source || !air} onChange={(e) => load(e, false)} />
+      </Label>
+      <p>Use a deconvolved impulse. CSV header <code>band_hz,edt_s,t20_s,t30_s</code>. Blank cells mean unknown.</p>
+      {summary && <>
+        <strong>{summary.source} · {summary.air} · rev {summary.revision}</strong>
+        {summary.notes && <p className="break-words">{summary.notes}</p>}
+        {matches ? <>
+          <p>Operator association · unverified. Calibrated level and isolation unknown.</p>
+          {summary.air === 'Unknown' && <p>Not proven · ventilation setting missing.</p>}
+          {summary.trace && capture?.wave && <>
+            <Timeline trace={summary.trace} response={response} />
+            <Button size="sm" variant="outline" onClick={() => play(capture.wave!, 'imported impulse')}>Play through import</Button>
+          </>}
+          {summary.decay && <table className="w-full text-right tabular-nums">
+            <caption>Imported decay · seconds</caption>
+            <thead><tr><th>Hz</th><th>EDT</th><th>T20</th><th>T30</th></tr></thead>
+            <tbody>{summary.decay.map((r) => <tr key={r.bandHz}><td>{r.bandHz}</td><td>{r.edtSeconds ?? '—'}</td><td>{r.t20Seconds ?? '—'}</td><td>{r.t30Seconds ?? '—'}</td></tr>)}</tbody>
+          </table>}
+        </> : <p role="alert">Not proven · setup changed. Restore the original setup or import another reading.</p>}
+        <Button asChild size="sm" variant="outline"><a download="room-reading.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(summary, null, 2))}>Save original summary</a></Button>
+      </>}
+    </details>
+    {error && <p role="alert">{error}</p>}
+  </div>
+}

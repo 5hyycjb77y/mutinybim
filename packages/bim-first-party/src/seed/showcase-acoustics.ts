@@ -13,13 +13,17 @@ export function showcaseAcoustics(): Command[] {
   const levelId = "L2";
   const size = { width: measure("length", 600, "mm"), length: measure("length", 1200, "mm"), thickness: measure("length", 50, "mm") };
   const fabric = { product: "Fabric 50", mount: "wall", role: "absorber" } as const;
+  const oak = { product: "Oak face", mount: "wall", role: "reflector" } as const;
   const commands: Command[] = [
     { type: "save_part_types", label: "Conference treatment", types: [
       { typeId: "demo.ac.fabric", definition: acousticPanel({ ...size, ...fabric, reports: [
         { ...fabric, thicknessMm: 50, backing: "Board", gapMm: 25, source: "Synthetic example", revision: "A", basis: "assumed",
           bands: [0.15, 0.45, 0.72, 0.81, 0.86, 0.75] },
       ] }) },
-      { typeId: "demo.ac.oak", definition: acousticPanel({ ...size, product: "Oak face", mount: "wall", role: "reflector" }) },
+      { typeId: "demo.ac.oak", definition: acousticPanel({ ...size, ...oak, reports: [
+        { ...oak, thicknessMm: 50, backing: "Board", gapMm: 25, source: "Synthetic listening example", revision: "B", basis: "assumed",
+          bands: [0.18, 0.12, 0.09, 0.07, 0.08, 0.10] },
+      ] }) },
       { typeId: "demo.ac.cloud", definition: acousticPanel({ ...size, product: "Cloud 50", mount: "cloud", role: "absorber" }) },
     ] },
     { type: "create_mounting_plane", planeId, name: "Cloud backing 201", levelId, heightMm: 2743,
@@ -92,7 +96,7 @@ export function showcaseAcoustics(): Command[] {
         { runs: [{ text: "Compare W01 and W05. Changing the air gap moves the face while preserving the cut size." }] },
         { runs: [{ text: "W marks locate wall panels. C marks locate overhead panels below the backing plane." }] },
         { runs: [{ text: "LISTENING POSITIONS   /   S1–S6", bold: true }] },
-        { runs: [{ text: "Open the Reflection paths 3D view. Choose Reflection paths on the Architecture tab. Compare S1 to S4 before and after exchanging W03 and W04." }] },
+        { runs: [{ text: "Open Reflection paths in 3D and on the Architecture tab. In Room response, compare S1 to S4 before and after exchanging W03 and W04. Import a mono impulse WAV or octave decay CSV." }] },
         { runs: [{ text: "Synthetic absorption data only. Verify mounts, fire performance and air paths separately." }] },
       ] },
   );

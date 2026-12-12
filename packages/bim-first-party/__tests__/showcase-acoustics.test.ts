@@ -5,7 +5,7 @@ import {
   type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
-import { acousticPanel, exchangeTreatment, reflectionPaths, ADDON_UI, treatmentTakeoff, TREATMENT_SCHEDULE, type AcousticReport } from "@permitzip/bim-pack-architecture";
+import { acousticPanel, roomResponse, previewImpulse, exchangeTreatment, reflectionPaths, ADDON_UI, treatmentTakeoff, TREATMENT_SCHEDULE, type AcousticReport } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel } from "../src/seed";
 
 const model = createShowcaseDemoModel("showcase-acoustics");
@@ -41,7 +41,7 @@ it("offers a native Architecture template in New schedule and lists only treatme
 it("changes one mounted face and the printed schedule, preserving the shell, stock, neighbour and prior packet", () => {
   const before = stock(model);
   const page = sheet(model);
-  expect(page.match(/Assumed/g)).toHaveLength(2);
+  expect(page.match(/Assumed/g)).toHaveLength(4);
   expect(before.faceArea).toEqual(measure("area", 5.04, "m2"));
   expect(body(model, first)).toMatchObject({ center: [0, 50, 600], size: [600, 50, 1200] });
   const moved = edit({ type: "set_parameters", id: first, scope: "instance", values: { ac_gap: 75 } });
@@ -50,7 +50,7 @@ it("changes one mounted face and the printed schedule, preserving the shell, sto
   expect(stock(moved).cuts).toEqual(before.cuts);
   expect(stock(moved).rows[0]).toMatchObject({ basis: "Not proven / no match", bands: null, mountId: "w-l2-wet" });
   expect(stock(moved).rows.slice(1)).toEqual(before.rows.slice(1));
-  expect(sheet(moved).match(/Assumed/g)).toHaveLength(1);
+  expect(sheet(moved).match(/Assumed/g)).toHaveLength(3);
   expect(sheet(model)).toBe(page);
   expect(stock(JSON.parse(JSON.stringify(moved)))).toEqual(stock(moved));
   expect(stock(edit({ type: "set_parameters", id: first, scope: "instance", values: { ac_gap: 25 } }, moved))).toEqual(before);
@@ -129,7 +129,7 @@ it("matches the image point by hand, keeps the cloud seam open and changes only 
   expect(measureIn(hit.length, "mm")).toBeCloseTo(Math.hypot(1660, dy), 6);
   const swap = edit({ type: "batch_edits", commands: exchangeTreatment(model, ids[2]!, ids[3]!), label: "Swap" });
   const replay = trace(JSON.parse(JSON.stringify(swap)));
-  expect(replay.reflections[0]).toEqual({ ...hit, role: "reflector", product: "Oak face", evidence: "Not proven / no match" });
+  expect(replay.reflections[0]).toEqual({ ...hit, role: "reflector", product: "Oak face", evidence: "Assumed" });
   expect(stock(swap).cuts).toEqual(stock(model).cuts);
   expect(swap.elements["w-l2-wet"]).toEqual(model.elements["w-l2-wet"]);
   expect(trace(model)).toEqual(start);
@@ -201,4 +201,57 @@ it("keeps the same lengths after a quarter turn and rejects a stale mounting fra
   expect(turned.reflections[0]!.length.value).toBeCloseTo(hit.length.value, 8);
   expect(turned.reflections[0]!.hitMm.x).toBeCloseTo(-hit.hitMm.y, 6);
   expect(turned.reflections[0]!.hitMm.y).toBeCloseTo(hit.hitMm.x, 6);
+});
+
+function listening(m: ModelState, panelIds: string[] = ids) {
+  const result = roomResponse(m, { ...study, panelIds });
+  if (result.status !== "Simulation") throw new Error(result.reason);
+  return result;
+}
+
+it("holds travel time and stock fixed while the simulated six-band pressure changes", () => {
+  const a = listening(model);
+  const swapped = edit({ type: "batch_edits", commands: exchangeTreatment(model, ids[2]!, ids[3]!), label: "Swap" });
+  const b = listening(swapped);
+  expect(b.setup).not.toBe(a.setup);
+  expect(stock(swapped).cuts).toEqual(stock(model).cuts);
+  const direct = Math.hypot(1660, 2100), path = Math.hypot(1660, 6353);
+  expect(a.directMs).toBeCloseTo(direct / 343, 8);
+  for (const [result, absorption] of [[a, 0.81], [b, 0.07]] as const) {
+    expect(result.arrivals).toHaveLength(1);
+    const hit = result.arrivals[0]!;
+    expect(hit.delayMs).toBeCloseTo((path - direct) / 343, 8);
+    expect(hit.gains?.[3]).toBeCloseTo(direct / path * Math.sqrt(1 - absorption), 8);
+    const ir = previewImpulse(result, 24000)!;
+    expect(ir[0]).toBe(0.5);
+    expect(ir.indexOf(Math.max(...ir.subarray(1)))).toBe(272);
+    expect(ir.reduce((a, b) => a + b, 0)).toBeCloseTo(0.5 * (1 + hit.gains![0]!), 6);
+  }
+  expect(listening(edit({ type: "batch_edits", label: "Restore", commands: exchangeTreatment(swapped, ids[2]!, ids[3]!) }, swapped))).toEqual(a);
+});
+
+it("ties file associations to the selected positions and installed scope, including non-hit panels", () => {
+  const a = listening(model);
+  expect(listening(JSON.parse(JSON.stringify(model)), [...ids].reverse())).toEqual(a);
+  expect(listening({ ...model, modelId: "another model" }).setup).not.toBe(a.setup);
+  expect(listening(edit({ type: "set_parameters", id: first, scope: "instance", values: { ac_gap: 75 } })).setup).not.toBe(a.setup);
+  expect(listening(edit({ type: "move_elements", ids: [listener], delta: { x: 300, y: 0 } })).setup).not.toBe(a.setup);
+  expect(listening(edit({ type: "move_elements", ids: ["seat-201-S2"], delta: { x: 30, y: 0 } }))).toEqual(a);
+  expect(listening(model, ids.slice(1)).setup).not.toBe(a.setup);
+  expect(roomResponse(model, { ...study, listenerId: "gone" }).status).toBe("Not proven");
+});
+
+it("never fills an unknown, conflicted or above-one coefficient, and refuses a blocked direct path", () => {
+  for (const input of [[], [lab], [lab, { ...lab, bands: [0, 0, 0, 0, 0, 0] }]] as AcousticReport[][]) {
+    const result = listening(withSources(input));
+    expect(previewImpulse(result, 24000)).toBeNull();
+    if (input.length === 1) {
+      expect(result.arrivals[0]?.gains?.[4]).toBeNull();
+      expect(result.arrivals[0]?.gains?.[5]).toBe(0);
+    }
+  }
+  const obstructed = edit({ type: "move_elements", ids: ["seat-201-S6"], delta: { x: 0, y: 2500 } });
+  expect(roomResponse(obstructed, { ...study, listenerId: "seat-201-S6" }).status).toBe("Not proven");
+  const blocked = edit({ type: "set_parameters", id: "ac-201-W02", scope: "instance", values: { ac_gap: 3000 } });
+  expect(listening(blocked).arrivals.some((r) => r.mark === "W03")).toBe(false);
 });

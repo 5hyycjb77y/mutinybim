@@ -27,3 +27,5 @@ export { ARCHITECTURE_LAYER_SETS } from "./layer-sets";
 export { acousticPanel, TREATMENT_GROUP, treatmentTakeoff, type AcousticPanelSpec, type AcousticReport } from "./acoustic-treatment";
 export { TREATMENT_SCHEDULE } from "./schedules";
 export { reflectionPaths, exchangeTreatment, type ReflectionStudy } from "./reflection-paths";
+export { roomResponse, previewImpulse, type ResponsePreview } from "./room-response";
+export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } from "./response-import";

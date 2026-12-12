@@ -29,6 +29,7 @@ export default defineScript({
     ctx.edit({ type: "create_group", groupId: "path.group", name: "Panel study" });
     ctx.edit({ type: "assign_elements_to_group", groupId: "path.group", ids: [...seats, ...panelIds] });
     const study = { speakerId: seats[0]!, listenerId: seats[1]!, height: mm(1200), panelIds };
+    const baseline = acoustics.response(ctx, study);
     const before = acoustics.paths(ctx, study);
     const cuts = () => acoustics.takeoff(ctx, panelIds).cuts.sort((a, b) => a.product.localeCompare(b.product));
     const order = cuts();
@@ -37,6 +38,12 @@ export default defineScript({
     if (before.status !== "Geometry only" || after.status !== "Geometry only" ||
       before.reflections[0]?.role !== "absorber" || after.reflections[0]?.role !== "reflector" ||
       JSON.stringify(cuts()) !== JSON.stringify(order)) throw new Error("Check the hit panel and stock order.");
+    const changed = acoustics.response(ctx, study);
+    if (baseline.status !== "Simulation" || changed.status !== "Simulation" || baseline.setup === changed.setup ||
+      changed.arrivals[0]?.gains !== null) throw new Error("Missing coefficients must stay unknown.");
+    const decay = acoustics.decay("band_hz,edt_s,t20_s,t30_s\n500,0.36,0.39,");
+    const trace = acoustics.trace([0, 0.5, 0, -0.7], 8000, 1);
+    ctx.report("Synthetic samples only", { baseline, changed, decay, firstBins: trace.peaks.slice(0, 3) });
     ctx.report("Same stock, different surface", { before, after, order });
   },
 });

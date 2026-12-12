@@ -1,0 +1,40 @@
+# Same stock, different sound
+
+Open **Reflection paths • Conference 201** in Showcase. Choose **Disciplines → Architecture → Reflection paths → Room response**. Start with S1 speaking to S4. The tagged plan and panel schedule are on A-107.
+
+1. Choose **Play current** to hear short test bursts, or select a dry mono speech WAV. Keep this clip and the device volume fixed.
+2. **Pin A** with fabric at W03. Exchange W03 and W04 below the player. **Play A** recalls the pinned simulation, and **Play current** uses the oak face. Check the cut list, the path and the delay. One Undo restores both panels.
+3. Change the listener. Only compare a pin with the same two positions. A missing coefficient, conflicted report, impossible direct path or unsupported delay withholds the affected preview.
+
+## What the model is doing
+
+A first return travels 6.566 m via W03 against 2.677 m direct. Its extra 3.889 m at an assumed 343 m/s gives **11.34 ms**. For each of six octave bands, the pressure ratio is approximated by `(direct distance / reflected distance) × sqrt(1 − α)`. We assume an omnidirectional source, spherical spreading and that all unabsorbed energy reflects specularly in phase. Apparent absorption from a report cannot establish the specular coefficient. A value above one remains in the schedule and cannot drive this calculation.
+
+Both Showcase products have **synthetic** coefficients for the 25 mm gap on board. At 1 kHz, fabric uses α = 0.81 and oak uses α = 0.07. Their single-return ratios are 0.178 and 0.393. These are neither loudness ratios for the complete room nor a prediction of intelligibility. The cloud and the 75 mm gap have no matching evidence.
+
+Playback uses a half-scale direct impulse and complementary windowed-sinc filters with crossovers between octave centres. It extends the outer bands, rounds arrival to the closest sample and includes only selected panel returns inside 100 ms. A finite filter spreads a pulse around that arrival. A preview with no selected hit is direct only. Only selected panels obstruct paths. There is no simulated diffuse tail, source directivity, diffraction, room mode, ventilation sound or isolation calculation.
+
+## Bring a reading
+
+The [dodecahedron](https://www.nti-audio.com/en/applications/room-building-acoustics/reverberation-time) supplies excitation. Use the analyzer or measurement software for the files. In **Import a room reading**, select the actual source and air state. Identify the run, mic, gain, air setting and any export processing in setup notes. These answers describe the next file. Choose **Synthetic** for practice files.
+
+- **Impulse** · In [Room EQ Wizard](https://www.roomeqwizard.com/help/help_en-GB/html/file.html), use **File → Export → Export impulse response as WAV**. Choose the measured, deconvolved impulse, mono and native sample rate. For comparisons keep gain and processing fixed. Leave normalization, EQ, windowing and minimum-phase conversion off. Enter the direct arrival in the *exported* file, counting samples from zero. Neither its start nor its peak necessarily marks direct sound. A raw sweep, ordinary speech or interrupted noise is unsuitable. The WAV reader cannot tell which signal you chose.
+- **Decay** · For interrupted-noise results copy one position into the CSV format below. Enter the instrument's EDT, T20 and T30 results in seconds, with decimal points. Leave missing cells blank. Supply one row per available octave, 63–8000 Hz. The editor displays the table without generating a waveform. A proprietary analyzer project or arbitrary RT60 text export needs conversion first.
+
+```csv
+band_hz,edt_s,t20_s,t30_s
+500,0.36,0.39,
+1000,0.31,0.34,0.36
+```
+
+The table above is synthetic. WAV accepts signed PCM 16/24/32 or float32 RIFF, 8–192 kHz, up to 16 MiB and 30 seconds. Rendering is limited to four million frames at the IR rate and browser-supported rates. The convolver does not normalize. Both input and rendering share fixed playback settings. Clipping prevents playback. Recheck acquisition scale before any level comparison.
+
+The trace shows quarter-millisecond absolute peaks for up to 50 ms after the marked sample. Display height is scaled to the trace peak. Playback begins at the marked sample and includes the rest of the impulse. A timing overlap does not identify a reflecting surface. The file carries no verified association with a particular seat, calibration or ventilation condition.
+
+**Save original summary** before replacing the reading or closing the tool. Audio stays in this browser session. The JSON carries the original model revision, seat positions, setup digest, file digest, operator notes, simulation and trace or decay rows. It excludes audio. Keep the original files privately. The digest covers the selected positions and mounted panel scope, including missed panels. Changing the layout or either endpoint makes the old association **Not proven**. Exact restoration can recover it. Review other changes to walls, furniture, operating conditions or instruments separately.
+
+## At full size
+
+Fix mic and source positions and heights, seating, table, occupancy, ventilation setting, playback level and recorder gain. Record calibration and the test order. Repeat A and B in a counterbalanced order. Capture a response per position, an air-on background reading with the source silent and a separate matched speech clip. Ask each listener whether they hear the far seat without leaning in or asking for more volume. Retain failures and missing runs. Report room decay, mechanical background and any separately tested isolation independently. This demonstration provides no field measurements or acceptance decision.
+
+For scripts, see [acoustics.response, acoustics.decay and acoustics.trace](reference/script-kit/acoustics.md) and the runnable `reflection-paths` example. Never embed private audio in a shared script.

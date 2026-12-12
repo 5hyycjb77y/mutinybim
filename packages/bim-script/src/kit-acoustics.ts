@@ -1,4 +1,4 @@
-import { exchangeTreatment, reflectionPaths, type ReflectionStudy, acousticPanel, TREATMENT_SCHEDULE, treatmentTakeoff, type AcousticPanelSpec } from "@permitzip/bim-pack-architecture";
+import { roomResponse, octaveDecay, earlyTrace, exchangeTreatment, reflectionPaths, type ReflectionStudy, acousticPanel, TREATMENT_SCHEDULE, treatmentTakeoff, type AcousticPanelSpec } from "@permitzip/bim-pack-architecture";
 import type { ScriptContext } from "./context";
 import { onWorking } from "./working";
 
@@ -15,6 +15,15 @@ export const acoustics = {
   },
   paths(ctx: ScriptContext, study: ReflectionStudy) {
     return onWorking(ctx, "acoustics.paths", (model) => reflectionPaths(model, study));
+  },
+  response(ctx: ScriptContext, study: ReflectionStudy) {
+    return onWorking(ctx, "acoustics.response", (model) => roomResponse(model, study));
+  },
+  decay(csv: string) {
+    return octaveDecay(csv);
+  },
+  trace(samples: readonly number[], rateHz: number, directSample: number) {
+    return earlyTrace(samples, rateHz, directSample);
   },
   exchange(ctx: ScriptContext, first: string, second: string): void {
     const edits = onWorking(ctx, "acoustics.exchange", (model) => exchangeTreatment(model, first, second));

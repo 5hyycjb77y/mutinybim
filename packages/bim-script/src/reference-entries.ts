@@ -884,6 +884,27 @@ export default defineScript({
     topics: ["acoustics", "reflection paths", "image source", "first reflection", "direct path", "speaker", "listener", "ceiling cloud", "listening position"],
   },
   {
+    name: "acoustics.response",
+    summary: "Simulate selected first returns using the same reads as acoustics.paths. Delay from direct assumes 343 m/s. The six relative pressure gains assume all unabsorbed energy reflects specularly. Null means no usable band. Compare setup hashes before reusing a file association. No late tail, SPL or performance claim.",
+    signature: "response(ctx: ScriptContext, study: ReflectionStudy): RoomResponse",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["acoustics", "room response", "first reflections", "auralization", "listening", "simulation"],
+  },
+  {
+    name: "acoustics.decay",
+    summary: "Read one position of octave decay CSV in seconds. Header band_hz,edt_s,t20_s,t30_s. Use unique octave rows from 63 to 8000 Hz and leave unknown cells blank. Use a separate file per setup. Table only, no audio or approval.",
+    signature: "decay(csv: string): OctaveDecay[]",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["acoustics", "decay", "CSV", "reverberation", "RT60", "dodecahedron", "T20", "EDT"],
+  },
+  {
+    name: "acoustics.trace",
+    summary: "Inspect linear peaks in the first 50 ms of a mono impulse response in quarter-ms bins, with null after the record ends. Supply the operator-marked zero-based direct arrival sample. Use a short sample excerpt here or import a local WAV in the editor. Peaks do not identify panels.",
+    signature: "trace(samples: readonly number[], rateHz: number, directSample: number): EarlyTrace",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["acoustics", "impulse response", "REW", "WAV", "direct arrival", "measurement"],
+  },
+  {
     name: "acoustics.exchange",
     summary: "Swap two compatible treatment types in one script application. Keeps both instance marks, gaps and backing values. Requires different types, identical cut dimensions and matching mount kinds.",
     signature: "exchange(ctx: ScriptContext, first: string, second: string): void",
