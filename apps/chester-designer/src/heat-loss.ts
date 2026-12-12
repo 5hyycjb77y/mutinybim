@@ -86,6 +86,49 @@ function roomLoss(room: SpaceAnalyticalBoundaries, input: Inputs): HeatRoom {
     groups, watts, largest, pieces, perimeter };
 }
 
+type Face = SpaceAnalyticalBoundaries["surfaces"][number];
+
+function faceBounds({ verticesMm }: Face) {
+  const x = verticesMm.map(v => v[0]), y = verticesMm.map(v => v[1]);
+  return { x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y) };
+}
+
+// Native floor and ceiling loops have opposite outward winding. Require the
+// same edges, not merely equal areas, boxes, or agreement at a few points.
+function sameInterface(top: Face, floor: Face): boolean {
+  const a = top.verticesMm, b = floor.verticesMm;
+  return a.length >= 3 && a.length === b.length && b.some((_, start) =>
+    a.every(([x, y, z], i) => {
+      const p = b[(start - i + b.length) % b.length];
+      return x === p[0] && y === p[1] && z === p[2];
+    }));
+}
+
+function indexedFloors(rooms: Iterable<SpaceAnalyticalBoundaries>) {
+  return Array.from(rooms).flatMap(r => r.surfaces
+    .filter(f => f.category.startsWith("floor_"))
+    .map(face => ({ id: r.spaceId, base: r.verticalBounds.baseElevationMm, face, ...faceBounds(face) })));
+}
+
+// The kernel assigns an entire top facet from one interior probe. For this
+// scenario, accept only a disjoint exposed roof or one reciprocal whole
+// interface. Bounds reject clear separation; they never prove coverage.
+function ceilingKnown(room: SpaceAnalyticalBoundaries, floors: ReturnType<typeof indexedFloors>): boolean {
+  const tops = room.surfaces.filter(f => f.category === "roof" || f.category === "ceiling");
+  return tops.length > 0 && tops.every(top => {
+    const b = faceBounds(top);
+    const highest = Math.max(...top.verticesMm.map(v => v[2]));
+    const candidates = floors.filter(f =>
+      f.base > room.verticalBounds.baseElevationMm && f.base <= highest &&
+      f.x0 < b.x1 && b.x0 < f.x1 && f.y0 < b.y1 && b.y0 < f.y1);
+    if (top.category === "roof") return top.adjacency.kind === "outside" && !candidates.length;
+    if (top.adjacency.kind !== "surface" || candidates.length !== 1) return false;
+    const { id, face } = candidates[0];
+    return id === top.adjacency.adjacentSpaceId && face.adjacency.kind === "surface" &&
+      face.adjacency.adjacentSpaceId === room.spaceId && sameInterface(top, face);
+  });
+}
+
 export function estimateHeatLoss(model: ModelState, input: Inputs): Estimate {
   const rooms: HeatRoom[] = [], gaps: string[] = [];
   const blocked = (why: string) => ({ rooms, gaps: [...gaps, why], totalW: null, subtotalW: 0 });
@@ -99,6 +142,7 @@ export function estimateHeatLoss(model: ModelState, input: Inputs): Estimate {
   const hosted = new Set<string>();
   try {
     const shell = extractModelAnalyticalBoundaries(model);
+    const floors = indexedFloors(shell.bySpaceId.values());
     for (const space of spaces) {
       const room = shell.bySpaceId.get(space.id);
       const reject = (reason: string) => gaps.push((space.name || space.id) + ": " + reason);
@@ -136,6 +180,10 @@ export function estimateHeatLoss(model: ModelState, input: Inputs): Estimate {
         if (Math.abs(covered - face.grossAreaM2) > 1e-6) problem = "Opening areas do not balance.";
       }
       if (problem) { reject(problem); continue; }
+      if (room.exteriorWallGrossAreaM2 > 0 && !ceilingKnown(room, floors)) {
+        reject("Ceiling coverage unclear. Check the upper floor against the whole room.");
+        continue;
+      }
       const row = roomLoss(room, input);
       if (!Number.isFinite(row.watts)) { reject("Heat loss is out of range."); continue; }
       rooms.push(row);
