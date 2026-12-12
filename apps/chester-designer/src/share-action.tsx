@@ -23,7 +23,7 @@ function ShareAction({ capture }: { capture: Capture }) {
   return <Card>
     <CardHeader>
       <CardTitle>Share a snapshot</CardTitle>
-      <CardDescription>Current room layout, finishes, kitchen, bookcase preview and Tape readings saved on this device. No model file, other options, reports or photos.</CardDescription>
+      <CardDescription>Current room layout, finishes, kitchen, bookcase preview and Tape readings saved on this device. Includes active scheme choices. Custom names stay local. No model file, other options, reports or photos.</CardDescription>
     </CardHeader>
     <CardContent>
       <p>View only, not private. Anyone with the link or file can read the data. Check notes for personal details before including them.</p>
