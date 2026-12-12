@@ -140,6 +140,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["walls", "room from walls", "wall gap", "repair preview", "architecture"],
   },
   {
+    name: "messy-room-outline",
+    title: "Normalize a messy room outline",
+    builds: "Normalizes a synthetic room boundary with a zero-width slit and reports the resulting outer ring, holes, or a warning to preserve the raw walk for review.",
+    topics: ["geometry", "outline", "polygon", "room", "slit", "repair"],
+  },
+  {
     name: "wall-type-swap",
     title: "Change a wall's type",
     builds: "Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.",

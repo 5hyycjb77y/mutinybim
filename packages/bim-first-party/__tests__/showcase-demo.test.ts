@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetProof, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
@@ -165,6 +165,16 @@ describe("createShowcaseDemoModel", () => {
     expect(svgOf("sheet-a101")).toContain("STAIR 1");
     expect(svgOf("sheet-a106")).toContain("ROOF MECHANICAL");
     expect(documentIndex(model).viewportByView.get("view-plan-roof")?.sheetId).toBe("sheet-a106");
+  });
+
+  it("shows the synthetic zero-width slit and its normalized outer ring on A-108", () => {
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-a108", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("ROOM OUTLINE REPAIR");
+    expect(model.elements["view-outline-repair-review"]).toMatchObject({ kind: "view" });
+    expect(documentIndex(model).viewportByView.get("view-outline-repair-review")?.sheetId).toBe("sheet-a108");
+    expect(model.elements["outline-raw-slit"]).toMatchObject({ kind: "drawing_item", closed: true });
+    expect(model.elements["outline-normalized-slit"]).toMatchObject({ kind: "drawing_item", closed: true });
+    expect(sheetProof(model, "sheet-a108").findings).toEqual([]);
   });
 
   it("shows a partition retyped to the 8 in CMU on sheet A-103, drawn at the CMU's 7 5/8 in", () => {

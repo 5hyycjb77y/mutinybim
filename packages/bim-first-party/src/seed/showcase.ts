@@ -16,6 +16,7 @@ import {
   HANDOFF_TO_SYSTEM_KEY,
   planAutoTags,
   querySurfaceElevation,
+  normalizeOutline,
   START_INVERT_KEY,
   tagStylePreset,
   takeoffScheduleDefinition,
@@ -2880,6 +2881,37 @@ function buildShowcase(modelId: string): ModelState {
     })(),
 
     // ---- Architectural Views & Sheets (A-101 .. A-302) ----
+    {
+      type: "create_view",
+      viewId: "view-outline-repair-review",
+      name: "Room outline repair",
+      viewType: "floor_plan",
+      crop: { min: pt(103000, 108000), max: pt(118000, 122000) },
+      props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan" },
+    },
+    ...(() => {
+      const raw = [
+        pt(106549, 110999), pt(109789, 110999), pt(110763, 111974),
+        pt(110763, 110999), pt(106549, 110999),
+      ];
+      const repaired = normalizeOutline(raw, 1);
+      const overlay = repaired?.outer ?? raw;
+      const shift = (points: readonly Vec2[], x: number) => points.map((p) => pt(p.x + x, p.y + 6000));
+      return [
+        { type: "add_drawing_item", itemId: "outline-raw-slit", ownerId: "view-outline-repair-review", shape: "polyline", points: raw, closed: true, lineStyle: { weight: "medium" } } satisfies Command,
+        { type: "add_drawing_item", itemId: "outline-normalized-slit", ownerId: "view-outline-repair-review", shape: "polyline", points: shift(overlay, 6000), closed: true, lineStyle: { weight: "medium" } } satisfies Command,
+      ];
+    })(),
+    { type: "create_sheet", sheetId: "sheet-a108", number: "A-108", name: "ROOM OUTLINE REPAIR", discipline: "architecture", group: "Architectural", sortOrder: 108 },
+    { type: "place_viewport", viewportId: "vp-outline-repair", sheetId: "sheet-a108", viewId: "view-outline-repair-review", center: { x: 410, y: 300 } },
+    {
+      type: "create_text_note", itemId: "note-outline-repair-review", ownerId: "sheet-a108",
+      at: { x: 25, y: 520 }, width: 180, textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "ROOM OUTLINE REPAIR", bold: true }] },
+        { runs: [{ text: "Left: synthetic raw walk with a zero-width slit. Right: normalized outer ring from the same walk. Coordinates are model millimetres." }] },
+      ],
+    },
     { type: "create_view", viewId: "view-plan-l1", name: "Level 1 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },
     { type: "create_view", viewId: "view-bulk-group-review", name: "Group assignment review", viewType: "floor_plan", crop: { min: pt(3100, 24800), max: pt(9100, 30000) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan" } },
     { type: "create_view", viewId: "view-type-swap", name: "Type swap: partition to 8 in CMU", viewType: "floor_plan", crop: { min: pt(-22600, 16900), max: pt(-17400, 19600) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },

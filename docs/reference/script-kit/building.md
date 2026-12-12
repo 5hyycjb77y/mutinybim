@@ -36,6 +36,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.window`](#buildingwindow): A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`"double_hung"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; returns its id.
 - [`building.spaceUses`](#buildingspaceuses): Lists the built-in and add-on space uses (`office_space`, `conference_meeting`, `restaurant_dining`, `toilet_public`, …) with default occupant density per 1,000 ft² where defined.
 - [`building.space`](#buildingspace): A space (room) with its number, name, optional `use` (catalog id like `"office_space"` / `"conference_meeting"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level; returns its id.
+- [`building.normalizeOutline`](#buildingnormalizeoutline): Repairs a plan walk into one outer ring and any enclosed holes.
 - [`building.editSpace`](#buildingeditspace): Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
 - [`building.level`](#buildinglevel): A level at an elevation; returns its id.
 - [`building.groupAssignmentReview`](#buildinggroupassignmentreview): Preview assigning eligible selected elements to an existing group.
@@ -880,6 +881,33 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     building.space(ctx, { level: "L1", number: "101", name: "Conference", use: "conference_meeting", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }, { x: units.ft(18), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], ceilingHeight: units.ft(9) });
+  },
+});
+```
+
+</details>
+
+## building.normalizeOutline
+
+Repairs a plan walk into one outer ring and any enclosed holes. Inputs and the optional tolerance are lengths; returned coordinates are explicitly in millimetres. A failed repair includes a warning to retain and review the original walk.
+
+```ts
+normalizeOutline(walk: readonly PlanPoint[], epsilon?: Measure): { ok: true; units: "mm"; outer: readonly { x: number; y: number }[]; holes: readonly (readonly { x: number; y: number }[])[]; warning: null } | { ok: false; warning: string }
+```
+
+Topics: outline, geometry, polygon, room boundary, slab, ceiling
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const result = building.normalizeOutline([{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(2500) }, { x: units.mm(0), y: units.mm(2500) }], units.mm(1));
+    ctx.report("Outline in millimetres", result);
   },
 });
 ```

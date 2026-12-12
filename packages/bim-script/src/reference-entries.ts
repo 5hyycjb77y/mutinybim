@@ -1267,6 +1267,13 @@ export default defineScript({
     topics: ["room", "space", "number", "occupancy", "occupants", "space use"],
   },
   {
+    name: "building.normalizeOutline",
+    summary: "Repairs a plan walk into one outer ring and any enclosed holes. Inputs and the optional tolerance are lengths; returned coordinates are explicitly in millimetres. A failed repair includes a warning to retain and review the original walk.",
+    signature: "normalizeOutline(walk: readonly PlanPoint[], epsilon?: Measure): { ok: true; units: \"mm\"; outer: readonly { x: number; y: number }[]; holes: readonly (readonly { x: number; y: number }[])[]; warning: null } | { ok: false; warning: string }",
+    example: layout('    const result = building.normalizeOutline([{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(2500) }, { x: units.mm(0), y: units.mm(2500) }], units.mm(1));\n    ctx.report("Outline in millimetres", result);', "{}"),
+    topics: ["outline", "geometry", "polygon", "room boundary", "slab", "ceiling"],
+  },
+  {
     name: "building.editSpace",
     summary: "Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.",
     signature: "editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void",

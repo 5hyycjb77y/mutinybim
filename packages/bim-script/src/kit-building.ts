@@ -34,6 +34,7 @@ import {
   modelSpaceLocator,
   nearestLockableCategory,
   nearestWallFace,
+  normalizeOutline as normalizePolygonOutline,
   organizationOf,
   parseThermalTextValue,
   planLevelSync,
@@ -755,6 +756,18 @@ const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
 });
 
 export const building = {
+  /** Repairs a 2D plan walk into one outer ring and any enclosed holes. Input points and epsilon are converted to millimetres. `null` means the walk could not be normalized and should be reviewed or retained raw. */
+  normalizeOutline(walk: readonly PlanPoint[], epsilon: Measure = measure("length", 1, "mm")) {
+    const normalized = normalizePolygonOutline(walk.map((point, index) => planMm(point, `Outline point ${index + 1}`)), mm(epsilon, "Outline tolerance"));
+    if (!normalized) return { ok: false as const, warning: "The outline could not be normalized within the supplied tolerance. Keep the raw walk and review it before deriving surfaces." };
+    return {
+      ok: true as const,
+      units: "mm" as const,
+      outer: normalized.outer,
+      holes: normalized.holes,
+      warning: null,
+    };
+  },
   /** Sets the model's display unit system (`"imperial"` or `"metric"`). No-op when the model already uses `unitSystem`; otherwise emits `set_model_unit_system`. */
   setUnitSystem(ctx: ScriptContext, unitSystem: "imperial" | "metric"): void {
     if (unitSystem !== "imperial" && unitSystem !== "metric") {
