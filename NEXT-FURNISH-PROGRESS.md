@@ -5,10 +5,11 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Each line gives the previous ch
 ## Done and verified
 
 1. From base, built 42 adjustable designs from native-ready box and cylinder descriptions. Node geometry sweep passed on all pieces. Focused Jest passed both catalogue tests.
+4. From fork `6c2ea935`, added wall-face snapping, a rotated rug grid and screen twist conversion. Five focused Jest tests passed including slits, both wall faces and rotation.
 
 ## Next
 
-Snap in local wall and rug frames, check movement envelopes, place and adjust parts in the viewer, measure and print. Run the app checks and the private bake.
+Add guidance envelopes and travel checks, then native placement, measurements, schedule and browser verification.
 
 ## Needs a human
 
