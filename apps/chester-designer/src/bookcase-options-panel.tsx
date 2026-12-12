@@ -49,7 +49,7 @@ export function LiftWarning({ name, report }: { name: string; report: LeafReport
 
 function LeafTable({ name, report }: { name: string; report: LeafReport }) {
   const { empty, full, fullLiftG, oneBayLiftG, worstLiftG } = report;
-  return <div>
+  return <div className="leaf-loads">
     <LiftWarning name={name} report={report}/>
     <table>
       <caption>{name} · {track}</caption>
@@ -109,6 +109,6 @@ export function BookcaseOptionsPanel({ renderCutList }: { renderCutList?: (optio
       {" "}Shelf and cap: 50 lb pull. Hanging case: 120 lb at front plus 25 lb pull.
       {" "}Without lateral rail restraint the guide may carry the entire pull. Keep the top track captured.
       {" "}No hardware or site check. Verify with a qualified reviewer.</small>
-    {version !== "v2b" && renderCutList?.(option)}
+    {version !== "v2b" && renderCutList && <div key={version + basis}>{renderCutList(option)}</div>}
   </section>;
 }

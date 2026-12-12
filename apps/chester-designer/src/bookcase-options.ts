@@ -21,7 +21,7 @@ export function bookcaseOption(version: BookcaseVersion, basis: WidthBasis) {
     };
   }
   return {
-    version, basis, tv: spec("tv"), book: spec("book"), data,
+    version, basis, tv: spec("tv"), book: spec("book"), data: structuredClone(data),
     clearIn: data.opening + Math.min(0, data.tvGap) + Math.min(0, data.bookGap),
   } as const;
 }
