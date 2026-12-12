@@ -29,3 +29,10 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Ran 19 tests across four suites. All passed. The app typecheck is queued with the other tracks.
 - Next — address the reviewer’s stairwell and viewpoint cases.
 - Needs a human — confirm assumed door handing where the model falls back to the architecture default. These are presentation motions only.
+
+## W5 · Independent review fixes
+
+- Done after local `f66cc5c8` / fork `15d8cc82` — subtract inner floor rings and refuse a write when the existing viewpoints cannot be read. A lower support surface may still carry a walk through a finish-layer cutout.
+- Ran 23 tests including the four reviewer cases, all passed. The three cases that previously failed are green. The review branch owns these tests.
+- Next — bind the controls and route through the viewer.
+- Needs a human — try switching tabs while storage is limited on the target device.

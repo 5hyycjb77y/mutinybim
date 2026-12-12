@@ -6,6 +6,7 @@ import { walkMap, type XY } from "./walk-map";
  * has one storey. Do not collapse overlapping storeys onto a single walkable plane. */
 export function houseWalkMap(house: Pick<House, "walls" | "openings" | "slabs" | "el">) {
   const floors: WalkFloor[] = [];
+  const metres = (p: XY) => ({ x: p.x / 1000, y: p.y / 1000 });
   const levels = new Set<string>();
   for (const slab of house.slabs()) {
     if (!Array.isArray(slab.outline)) continue;
@@ -13,7 +14,8 @@ export function houseWalkMap(house: Pick<House, "walls" | "openings" | "slabs" |
     if (levelId) levels.add(levelId);
     const elevation = levelId ? house.el(levelId)?.elevationMm ?? 0 : 0;
     const top = elevation + offsetMm + (vertical === "bottom" ? slab.thickness : vertical === "center" ? slab.thickness / 2 : 0);
-    floors.push({ outline: slab.outline.map((p: XY) => ({ x: p.x / 1000, y: p.y / 1000 })), top: top / 1000 });
+    const holes = (slab.placement?.holes ?? []).map((ring: XY[]) => ring.map(metres));
+    floors.push({ outline: slab.outline.map(metres), holes, top: top / 1000 });
   }
   const doors = house.openings().flatMap(o => {
     const opening = house.el(o.id);
