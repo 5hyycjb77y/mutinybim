@@ -40,27 +40,33 @@ function geometryApproximation(element: BimElement | undefined) {
   return provenance && "geometryApproximation" in provenance ? provenance.geometryApproximation : undefined;
 }
 
-it("retains imported geometry approximation through a saved model file", () => {
+it.each([
+  { kind: "component", source: IFC, reason: "The imported component body is represented by a plan bounding rectangle." },
+  {
+    kind: "wall",
+    source: IFC.replace("IFCRECTANGLEPROFILEDEF(.AREA.,$,#11,1200.,800.)", "IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,$,#11,4000.,150.,12.,$,$)")
+      .replace("IFCFURNISHINGELEMENT", "IFCWALL").replace(".NOTDEFINED.", ".STANDARD."),
+    reason: "Only the outer bound of the section was imported as a solid.",
+  },
+] as const)("retains the imported $kind approximation through a saved model file", ({ kind, source, reason }) => {
   const host: ModelState = {
     modelId: "approximation-host", revision: asRevision(0),
     elements: { [asElementId("ground")]: { id: asElementId("ground"), kind: "level", version: 1, authoredRev: {}, name: "Level 1", elevationMm: 0 } },
     connections: [], settings: DEFAULT_SETTINGS,
   };
-  const plan = importIfc(IFC, {
+  const plan = importIfc(source, {
     model: host, referenceId: "synthetic-reference", sourceKey: "approx", sourceId: "synthetic-version",
     label: "Synthetic IFC", disciplines: ["architecture"],
   });
-  const imported = plan.records.find((record) => record.kind === "component");
+  const imported = plan.records.find((record) => record.kind === kind);
   if (!imported) throw new Error(JSON.stringify(plan.report));
-  expect(imported?.provenance?.geometryApproximation?.reasons).toContain(
-    "The imported component body is represented by a plan bounding rectangle.",
-  );
+  expect(geometryApproximation(imported)).toMatchObject({ reasons: expect.arrayContaining([reason]) });
 
   const adopted = landImport(host, plan.records).model;
   const reopened = parseModelFile(modelFileText(adopted), "approximation.model.json");
-  expect(geometryApproximation(reopened.elements[imported.id])?.reasons).toEqual(
-    geometryApproximation(imported)?.reasons,
-  );
+  const saved = reopened.elements[imported.id];
+  expect(saved?.kind).toBe(kind);
+  expect(geometryApproximation(saved)).toEqual(geometryApproximation(imported));
 
   const authored = reopened.elements.ground;
   expect(geometryApproximation(authored)).toBeUndefined();
