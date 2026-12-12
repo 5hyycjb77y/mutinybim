@@ -84,6 +84,19 @@
   #panel .bookcases-card [data-slot="button"] { min-height:2.75rem; padding:0.5rem 0.75rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
   #panel .bookcases-card [data-slot="button"]:disabled { color:var(--mutiny-muted); cursor:not-allowed; }
   #panel .bookcases-card :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  #panel .bookcases-card :is([data-slot="card"],[data-slot="card-content"],[data-slot="field"]) { min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+  #panel .bookcase-options { display:grid; grid-template-columns:minmax(0,1fr); gap:0.75rem; border-bottom:1px solid var(--mutiny-border); padding-bottom:1rem; }
+  #panel .bookcase-options :is(p,h3) { margin:0; }
+  #panel .bookcase-options > [role="group"] { display:flex; flex-wrap:wrap; gap:0.375rem; }
+  #panel .bookcase-options > [role="group"] button { flex:1 1 auto; min-width:0; max-width:100%; min-height:44px; white-space:normal; }
+  #panel .bookcase-options button[data-archive="true"] { color:var(--mutiny-muted); }
+  #panel .bookcase-options button[aria-pressed="true"] { box-shadow:inset 0 0 0 2px var(--mutiny-selection); background:var(--mutiny-accent-subtle); font-weight:700; }
+  #panel .bookcase-options svg { display:block; max-width:100%; }
+  #panel .bookcase-options .leaf-warning { padding:0.5rem; margin-top:0.5rem; border-left:3px solid var(--mutiny-text); background:var(--mutiny-accent-subtle); }
+  #panel .bookcase-options table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:right; font-size:0.875rem; font-variant-numeric:tabular-nums; }
+  #panel .bookcase-options caption { text-align:left; font-weight:600; margin-top:0.5rem; }
+  #panel .bookcase-options :is(th,td) { padding:0.25rem 0; border-bottom:1px solid var(--mutiny-border); }
+  #panel .bookcase-options th:first-child { width:46%; text-align:left; font-weight:400; }
   /* The Tape tab uses the same shared components: same tokens, so its text follows the card in dark mode. */
   #panel .tape-tab { color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
   #panel .tape-tab [data-slot="card"] { display:grid; gap:0.75rem; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
