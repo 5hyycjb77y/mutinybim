@@ -46,6 +46,30 @@ describe("a13b merge back", () => {
     expect(content(rest)).toBe(before);
   });
 
+  it.each(["retrace", "crossing"])("repairs or flags a legacy %s on the restored parent", (shape) => {
+    const m = officeWithLoads(ID);
+    m.ok({ type: "split_space", spaceId: "s-101", line: LINE, typedLoadsTo: "101A" });
+    const parent = m.head.elements["s-101"];
+    if (parent?.kind !== "space" || parent.bounds.kind !== "bounded") throw new Error("Expected a split bounded room");
+    const ring = parent.bounds.outline;
+    const raw = shape === "retrace"
+      ? [ring[0]!, ring[1]!, ring[0]!, ...ring.slice(1)]
+      : [ring[0]!, ring[2]!, ring[1]!, ring[3]!];
+    const legacy = new Log({ ...m.head, elements: { ...m.head.elements, [parent.id]: { ...parent, bounds: { ...parent.bounds, outline: raw } } } });
+    legacy.ok({ type: "merge_space_children", spaceId: parent.id });
+    const restored = legacy.head.elements[parent.id];
+    if (restored?.kind !== "space" || restored.bounds.kind !== "bounded") throw new Error("Expected the merged parent");
+    expect(restored.bounds.boundary).toEqual(parent.bounds.boundary);
+    if (shape === "retrace") {
+      expect(restored.bounds.outline).toHaveLength(ring.length);
+      expect(restored.bounds.outline).toEqual(expect.arrayContaining(ring));
+      expect(restored.bounds.outlineWarning).toBeUndefined();
+    } else {
+      expect(restored.bounds.outline).toEqual(raw);
+      expect(restored.bounds.outlineWarning).toMatch(/retained/);
+    }
+  });
+
   it("undo of the split restores the room and its loads exactly", () => {
     const m = officeWithLoads(ID);
     const before = content(m.head.elements);

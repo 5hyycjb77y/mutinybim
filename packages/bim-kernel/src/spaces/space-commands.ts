@@ -862,6 +862,16 @@ function mergeSpaceChildren(model: ModelState, command: Extract<SpaceDesignComma
   }
   for (const k of kids) drop(e, k.id);
   for (const l of lines) drop(e, l.id);
+  // A split keeps its parent. Old projects can therefore restore a walk
+  // captured before bounded spaces were normalized on placement or retrace.
+  if (parent.bounds.kind === "bounded") {
+    const { outline: prior, outlineWarning: priorWarning, ...bounds } = parent.bounds;
+    const { outline, warning } = normalizeBoundedOutline(prior);
+    const same = prior.length === outline.length && prior.every((p, i) => p.x === outline[i]?.x && p.y === outline[i]?.y);
+    if (!same || priorWarning !== warning) {
+      put(e, { ...parent, bounds: { ...bounds, outline, ...(warning ? { outlineWarning: warning } : {}) } });
+    }
+  }
   e.summary.push(`Merged ${kids.map(shortWords).join(" and ")} back into ${room}; their loads are on ${room} again`);
   return done(e);
 }
