@@ -35,6 +35,8 @@ export function attachTools(tools: Tools, scheme: "light" | "dark", data: Return
   const update = (message: string, checks: Halo[] = []) => notify({
     mode: arm ? "place" : measuring ? "measure" : "inspect", message, checks,
   });
+  // A pointer that is already gone makes setPointerCapture throw. Never let that strand the viewer's pointer claim.
+  function capture(target: Element, id: number) { try { target.setPointerCapture?.(id); } catch { /* drag still ends on window pointerup */ } }
   function reset() {
     if (frame) cancelAnimationFrame(frame);
     frame = 0; pending = undefined;
@@ -89,8 +91,8 @@ export function attachTools(tools: Tools, scheme: "light" | "dark", data: Return
   }
   function begin(e: PointerEvent, d: Drag) {
     const target = e.currentTarget instanceof HTMLElement ? e.currentTarget : stage;
-    target.setPointerCapture?.(e.pointerId);
     drag = d;
+    capture(target, e.pointerId);
     e.stopImmediatePropagation();
     e.preventDefault();
   }
@@ -103,7 +105,7 @@ export function attachTools(tools: Tools, scheme: "light" | "dark", data: Return
       drag.pointers.set(e.pointerId, cursor);
       drag.startTurn = drag.pose.turn;
       drag.twistStart = [...drag.pointers.values()];
-      stage.setPointerCapture?.(e.pointerId);
+      capture(stage, e.pointerId);
       return;
     }
     if (measuring) { e.stopImmediatePropagation(); e.preventDefault(); record(e); return; }
