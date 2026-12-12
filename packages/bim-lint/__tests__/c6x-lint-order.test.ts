@@ -95,7 +95,9 @@ describe("c6x-lint-order", () => {
     const now = activeLintRules()
       .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && !ADDED_PRINT_PROOF.includes(r.id) && r.id !== OPEN_RUN_END && r.id !== OPEN_PART_CONNECTOR && r.id !== ORPHANED_FITTING && !ADDED_ENVELOPE.includes(r.id) && !ADDED_JUNCTIONS.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
-    expect(now).toEqual(BATCH_5C);
+    // Fixed opening keep-outs extend the existing part clearance rule.
+    expect(now).toEqual(BATCH_5C.map(row => row[0] === "clearance-intrusion"
+      ? [...row.slice(0, 5), "Something inside a part's clearance or an opening's fixed keep-out zone"] : row));
   });
 
   it("runs the rules added after 5c together, after the typicals' group", () => {
