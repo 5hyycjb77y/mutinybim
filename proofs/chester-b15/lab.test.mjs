@@ -139,3 +139,38 @@ test('controlled worker: offline shell, edit, update, sign-out across tabs, no r
   assert.equal((await b.send('edit')).ok, false);
   b.checkClean();
 });
+
+test('readout: offline banner, local edit, version prompt and immediate cross-tab lock', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const b = fakeBrowser();
+  await b.send('start', '');
+  const html = await (await b.navigate()).text();
+  const script = html.match(/<script type="module">([\s\S]+)<\/script>/)[1];
+  const fields = { state: {}, network: {} };
+  const window = {}, ui = {};
+  const active = { async postMessage(action, [port]) { port.postMessage(await b.send(action)); } };
+  const navigator = { onLine: false, serviceWorker: {
+    ready: Promise.resolve({ active }),
+    addEventListener(type, fn) { ui[type] = fn; },
+  } };
+  const document = {
+    getElementById: id => fields[id],
+    addEventListener(type, fn) { ui[type] = fn; },
+  };
+  await runInNewContext(script, {
+    document, navigator, window, addEventListener: () => {}, MessageChannel,
+    setTimeout: (...args) => setTimeout(...args).unref(), clearTimeout,
+  });
+  assert.match(fields.network.textContent, /Offline/);
+  assert.match(fields.state.textContent, /600 mm/);
+  await window.demo.edit();
+  assert.match(fields.state.textContent, /610 mm/);
+  await window.demo.offer();
+  assert.match(fields.state.textContent, /Update available/);
+  await b.send('stop', '');
+  ui.message({ data: b.notifications.at(-1)[1] });
+  assert.equal(fields.state.textContent, 'Locked');
+  await ui.visibilitychange();
+  assert.equal(fields.state.textContent, 'Locked');
+  b.checkClean();
+});
