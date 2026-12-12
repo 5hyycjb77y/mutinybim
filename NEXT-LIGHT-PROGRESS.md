@@ -57,3 +57,11 @@ Each entry identifies the previous checkpoint. Run `git log --oneline 69ed537d..
 - Next — Final app typecheck, fixture regression and device budget review.
 - Needs a human — Verify on phone and iPad. No hardware FPS or browser pixels were measured.
 - Previous checkpoint — local `5bfab84c04`, fork `6e1fc93ab6`.
+
+## 8 · Keep selected finishes visible and reduce phone scrub work
+
+- Done — The viewer highlight no longer covers a replacement finish. Small screens use larger touch targets and a smaller sun grid. Rise and set estimates are cached by day. Camera movement alone does not trace window rays.
+- Ran — Focused Jest in band, 6 passed. Private probe assigned and undid a furniture mesh finish and a counter finish independently, with no sibling changes. Measured 64 standard solar geometry steps at project zero in this CPU environment, median 13.98 ms and p95 31.91 ms. This excludes drawing, presentation and GPU time.
+- Next — Final app checks and the independent reviewer replay. See the return logs for results and the final fork SHA.
+- Needs a human — Measure frame cadence on iPad hardware. Confirm seasonal colours, share and portrait layout in a real browser. System time may differ from solar time.
+- Previous checkpoint — local `e91f414331`, fork `dc76a39206`.

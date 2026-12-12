@@ -13,6 +13,10 @@ const sun = { x: 0, y: -Math.SQRT1_2, z: Math.SQRT1_2 };
 
 it("projects window corners onto the actual floor at the incoming angle", () => {
   const patch = sunPatches(room, model, sun, 0.02).flat();
+  const compact = sunPatches(room, model, sun, 0.02, true).flat();
+  expect(compact.length).toBeLessThan(patch.length);
+  expect(Math.min(...compact.map(p => p.y))).toBeCloseTo(0.98);
+  expect(Math.max(...compact.map(p => p.y))).toBeCloseTo(1.98);
   expect(Math.min(...patch.map(p => p.y))).toBeCloseTo(0.98);
   expect(Math.max(...patch.map(p => p.y))).toBeCloseTo(1.98);
   expect(Math.min(...patch.map(p => p.x))).toBe(-1);

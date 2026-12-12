@@ -117,7 +117,7 @@ let roofOn = false;
 const hasRoof = () => Object.values(house.raw.elements).some(e => OVERHEAD.has(e.kind));
 function redraw(state: ModelState = house.raw) {
   viewer.setAuthored(chesterViewModel(state, roofOn || viewer.gameWalking() || xray.active));
-  if (selected && state.elements[selected]) void viewer.selectElement(selected as ElementId); else void viewer.selectElement(null);
+  if (tab !== "finishes" && selected && state.elements[selected]) void viewer.selectElement(selected as ElementId); else void viewer.selectElement(null);
   if (xray.active) xray.draw(state, house.rooms().find(room => /\bgarage\b/i.test(room.name))?.centre);
 }
 const xray = mountXray($("chester-xray"), viewer, () => circuitsMap(house), () => redraw(), onCircuitMapChange, renderBar);
@@ -260,11 +260,15 @@ function currentSnapshot(includeNotes: boolean) {
   const rooms = house.rooms(), walls = WALLS(), floors = FLOORS(), pieces = PIECES();
   const swatch = (list: Swatch[], id: string, key: string) =>
     list.find(m => m.id === house.el(id)?.values?.[key])?.name;
+  const pieceSwatch = (id: string) => {
+    const finish = pieceFinish(house.raw, id);
+    return pieces.find(s => s.id === finish)?.name;
+  };
   return captureDesign({
     rooms, walls: house.walls(), selectedId: roomId,
     pieces: house.furniture().map(p => ({
       name: p.name, footprint: p.footprint, roomId: rooms.find(r => inside(p.at, r.outline))?.id,
-      finish: pieces.find(s => s.id === pieceFinish(house.raw, p.id))?.name,
+      finish: pieceSwatch(p.id),
     })),
     finishes(id) {
       const result = new Set<string>();
@@ -631,7 +635,12 @@ function renderFinishes(P: HTMLElement) {
     const mat = el.dataset.mat!, name = el.textContent!.trim().toLowerCase();
     if (el.dataset.kind === "wall" || el.dataset.kind === "floor") {
       land(changeSurface(house, room.id, el.dataset.kind, mat), `The ${el.dataset.kind} finish is ${name} now.`);
-    } else if (sel) land(setPieceFinish(house, sel.id, mat), `The piece is ${name} now.`);
+    } else if (sel) {
+      // Keep the swatch target, but remove the viewer highlight before
+      // rebuilding so it cannot mask the newly assigned surface.
+      void viewer.selectElement(null);
+      land(setPieceFinish(house, sel.id, mat), `The piece is ${name} now.`);
+    }
   });
 }
 

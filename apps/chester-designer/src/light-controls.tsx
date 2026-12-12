@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Label, MutinyThemeProvider, NativeSelect } from "@permitzip/bim-ui";
 import { panelScheme } from "./panel-scheme";
@@ -70,7 +70,8 @@ export function LightControls({ source, walking = false }: { source: LightContro
   const [note, setNote] = useState("");
   const [open, setOpen] = useState(!walking);
   const sun = positionAt(source.site, now);
-  const [rise, set] = sun ? daylight(source.site, now.month, now.day) : [0, 0];
+  const [rise, set] = useMemo(() => sun ? daylight(source.site, now.month, now.day) : [0, 0],
+    [source.site, now.month, now.day, !!sun]);
   function change(edit: Partial<Study>) {
     const next = { ...now, ...edit };
     next.day = Math.min(next.day, daysIn(next.month));
