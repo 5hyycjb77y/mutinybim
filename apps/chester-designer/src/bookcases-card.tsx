@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from "react";
+import type { BookcaseChoice } from "./share-format";
+import { useEffect, useId, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Label, MutinyThemeProvider, NativeSelect } from "@permitzip/bim-ui";
 import { panelScheme } from "./panel-scheme";
@@ -19,11 +20,22 @@ const lineColor = "var(--mutiny-muted)";
 const fillColor = "var(--mutiny-panel)";
 const accentColor = "var(--mutiny-focus-ring)";
 
-export function BookcasesCard() {
+// Retain the designer's preview only in this session across panel switches.
+// Reports and derived travel results are never part of a shared design.
+let choice: BookcaseChoice = { ...DEFAULT_CARD_INPUTS, tv: 0, book: 0, receptacle: "recessed" };
+export function shareBookcases(): BookcaseChoice { return { ...choice }; }
+
+export function BookcasesCard({ retain = false }: { retain?: boolean } = {}) {
   const id = useId();
-  const [input, setInput] = useState<CardInputs>(DEFAULT_CARD_INPUTS);
-  const [slide, setSlide] = useState<Record<LeafKey, number>>({ tv: 0, book: 0 });
-  const [receptacle, setReceptacle] = useState<Receptacle>("recessed");
+  const [input, setInput] = useState<CardInputs>(() => {
+    const { openingWidth, frontWall, backWall, depth, books } = retain ? choice : DEFAULT_CARD_INPUTS;
+    return { openingWidth, frontWall, backWall, depth, books };
+  });
+  const [slide, setSlide] = useState<Record<LeafKey, number>>(retain ? { tv: choice.tv, book: choice.book } : { tv: 0, book: 0 });
+  const [receptacle, setReceptacle] = useState<Receptacle>(retain ? choice.receptacle : "recessed");
+  useEffect(() => {
+    if (retain) choice = { ...input, ...slide, receptacle };
+  }, [retain, input, slide, receptacle]);
   const [report, setReport] = useState<unknown>();
   const [uploadError, setUploadError] = useState(false);
   const fileRead = useRef(0);
@@ -117,7 +129,7 @@ export function renderBookcases(host: HTMLElement) {
     host.replaceChildren(mount);
     root = createRoot(mount);
   }
-  root.render(<MutinyThemeProvider className="bookcases-card" colorScheme={panelScheme(host)}><BookcasesCard /></MutinyThemeProvider>);
+  root.render(<MutinyThemeProvider className="bookcases-card" colorScheme={panelScheme(host)}><BookcasesCard retain /></MutinyThemeProvider>);
 }
 export function unmountBookcases() {
   root?.unmount();
