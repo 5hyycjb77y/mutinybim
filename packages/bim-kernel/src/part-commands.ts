@@ -337,11 +337,11 @@ function elementReferencesLevel(el: BimElement, levelIds: ReadonlySet<string>): 
 }
 
 /** Everything held by a level, type or system: parts, runs, and any level-placed or level-tied elements. One pass over the model. */
-function membersOf(model: ModelState, ids: ReadonlySet<string>): ElementId[] {
+function membersOf(model: ModelState, ids: ReadonlySet<string>, owners = model.elements): ElementId[] {
   const all = elementValues(model.elements);
   const levelIds = new Set<string>();
   for (const id of ids) {
-    if (model.elements[id]?.kind === "level") levelIds.add(id);
+    if (owners[id]?.kind === "level") levelIds.add(id);
   }
   const seen = new Set<ElementId>();
   for (const p of partsReferencing(model, ids)) seen.add(p.id);
@@ -1299,11 +1299,13 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   }));
   if (holders.size > 0) {
     // Test the restored model: a part may stop using the type as part of this undo.
-    const users = membersOf({ ...model, elements: working }, holders);
+    // Read holder kinds before removal, but count only users left after restoration.
+    const users = membersOf({ ...model, elements: working }, holders, model.elements);
     if (users.length > 0) {
-      const parts = users.filter((id) => model.elements[id]?.kind === "part").length;
-      const runs = users.length - parts;
-      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : ""].filter(Boolean).join(" and ");
+      const parts = users.filter((id) => working[id]?.kind === "part").length;
+      const runs = users.filter((id) => working[id]?.kind === "run_segment" || working[id]?.kind === "run_fitting").length;
+      const others = users.length - parts - runs;
+      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : "", others > 0 ? plural(others, "other element") : ""].filter(Boolean).join(" and ");
       refuse("undo_refused", `${who} now ${users.length === 1 ? "uses" : "use"} what this change added; undo would leave them without it`, users);
     }
   }
