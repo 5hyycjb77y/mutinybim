@@ -22,3 +22,10 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Ran 16 tests across three suites. Also routed between all 11 room seeds on the private model, both directions. All 110 routes passed their swept checks. This probes walls and floors only. Loose furnishings are outside the camera constraint.
 - Next — animate model door operations on approach, bind touch and keyboard input to the viewer.
 - Needs a human — verify the camera feel on hardware. The provided model has one level and no stairs.
+
+## W4 · Door operation previews
+
+- Done after local `69879131` / fork `ebd51cce` — split the existing Architecture door body into its original glazing, frame and leaf prisms for walking. Animate around the resolved hinge and host side, slide pockets, fold paired panels or lift the rolling door on approach. Restore authored meshes on exit.
+- Ran 19 tests across four suites. All passed. The app typecheck is queued with the other tracks.
+- Next — address the reviewer’s stairwell and viewpoint cases.
+- Needs a human — confirm assumed door handing where the model falls back to the architecture default. These are presentation motions only.
