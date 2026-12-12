@@ -17,6 +17,7 @@ import { WALLS, FLOORS, PIECES, roomWallFaces, roomSlab, type Swatch } from "./f
 import { sunAt, daylight, applySun, says, clock, type SunSite } from "./sun";
 import { planSvg } from "./plan";
 import { PRESETS } from "./presets";
+import { connectFurniture, mountFurniture, unmountFurniture } from "./furnish-card";
 import { ask, summarize, tryOption, type Tried } from "./ask";
 import { roughWords } from "./rough-price";
 import { load, save, forget, download, saveBlob, parseFile, type Saved } from "./store";
@@ -194,9 +195,10 @@ viewer.onGameWalkChange(on => { document.body.classList.toggle("walking", on); i
 
 // ---------- dragging a piece ----------
 const stage = $("stage");
+connectFurniture(house);
 let drag: { id: string; release: () => void; grab: { x: number; y: number }; moved: boolean; preview?: ModelState; x: number; y: number } | null = null;
 stage.addEventListener("pointerdown", e => {
-  if (e.button !== 0 || viewer.gameWalking()) return;
+  if (e.button !== 0 || viewer.gameWalking() || tab === "pieces") return;
   if (tab === "kitchen") {
     // In the kitchen, a click picks a cabinet or an appliance (they move as a run, never one by one).
     const hit = viewer.pickNative(e.clientX, e.clientY, id => /^K-[A-Z]\d+$/.test(house.el(id)?.mark ?? ""));
@@ -292,6 +294,8 @@ function currentSnapshot(includeNotes: boolean) {
 function renderPanel() {
   const P = $("panel"); const problems = house.check();
   unmountKitchenCompare(P);
+  unmountFurniture();
+  if (tab !== "pieces" && viewer.getMode() === "plan") viewer.setMode("3d");
   P.classList.toggle("wide", tab === "ask" && askState.tried.length > 0);
   P.classList.toggle("tall", tab === "share" || tab === "circuits" || tab === "bookcases" || tab === "tape" || tab === "changes" || tab === "light");
   if (tab !== "changes") unmountChanges();
@@ -560,19 +564,23 @@ function renderPieces(P: HTMLElement) {
   for (const p of pieces) { const r = house.roomAt(p.at)?.name ?? "Outside"; byRoom.set(r, [...(byRoom.get(r) ?? []), p]); }
   const sel = selected ? house.find(selected) : undefined;
   const size = (p: NonNullable<typeof sel>) => { const xs = p.footprint.map(q => q.x), ys = p.footprint.map(q => q.y); const a = Math.max(...xs) - Math.min(...xs), b = Math.max(...ys) - Math.min(...ys); return `${cm(Math.max(a, b))} × ${cm(Math.min(a, b))}`; };
-  if (!fitForm.room) fitForm.room = house.rooms().find(r => r.id === roomId)?.name ?? rooms()[0].name;
-  P.innerHTML = `<h2>Pieces</h2><p class="lede">Drag a piece in the view to move it. The house checks every move.</p>
+  if (!fitForm.room) fitForm.room = house.rooms().find(r => r.id === roomId)?.name ?? rooms()[0]?.name ?? "";
+  P.innerHTML = `<h2>Pieces</h2><p class="lede">Modelled sizes and quantities. The house checks every move.</p>
     ${sel ? `<div class="card"><div class="t">The ${esc(sel.name)}</div><div class="muted small">${esc(sel.type)} · ${size(sel)} · in the ${esc(roomOf(sel.id).toLowerCase())}</div>
       <div class="btns"><button class="btn" id="turn">Turn a quarter</button><button class="btn" id="spot">Find it a better spot</button><button class="btn" id="rm">Take it out</button></div></div>` : ""}
     <div class="list">${[...byRoom].map(([r, ps]) => `<div class="group">${esc(r)}</div>` + ps.map(p => `<button class="row${p.id === selected ? " on" : ""}" data-piece="${p.id}"><span class="name">${esc(p.name[0].toUpperCase() + p.name.slice(1))}</span><span class="meta">${esc(p.type).slice(0, 28)}</span></button>`).join("")).join("")}</div>
     <h3>Does it fit?</h3>
     <div class="field"><label>A piece</label><select id="f-preset">${Object.keys(PRESETS).map(k => `<option${k === fitForm.preset ? " selected" : ""}>${k}</option>`).join("")}</select></div>
-    <div class="field"><label>Size (cm)</label><div class="sizes"><div><input id="f-w" type="number" min="20" max="600" value="${Math.round(fitForm.across * 100)}"><small>wide ${ftin(fitForm.across)}</small></div><div><input id="f-d" type="number" min="20" max="600" value="${Math.round(fitForm.deep * 100)}" ${fitForm.shape === "round" ? "disabled" : ""}><small>deep ${ftin(fitForm.deep)}</small></div><div><input id="f-h" type="number" min="10" max="300" value="${Math.round(fitForm.height * 100)}"><small>tall ${ftin(fitForm.height)}</small></div></div></div>
-    <div class="field"><label>Room in front</label><select id="f-front"><option value="0"${fitForm.front === 0 ? " selected" : ""}>none</option><option value="0.6"${fitForm.front === 0.6 ? " selected" : ""}>to sit (60 cm)</option><option value="0.9"${fitForm.front === 0.9 ? " selected" : ""}>to walk in (90 cm)</option></select></div>
+    <div class="field"><label>Assumed size (cm)</label><div class="sizes"><div><input id="f-w" type="number" min="20" max="600" value="${Math.round(fitForm.across * 100)}"><small>wide ${ftin(fitForm.across)}</small></div><div><input id="f-d" type="number" min="20" max="600" value="${Math.round(fitForm.deep * 100)}" ${fitForm.shape === "round" ? "disabled" : ""}><small>deep ${ftin(fitForm.deep)}</small></div><div><input id="f-h" type="number" min="10" max="300" value="${Math.round(fitForm.height * 100)}"><small>tall ${ftin(fitForm.height)}</small></div></div></div>
+    <div class="field"><label>Assumed room in front</label><select id="f-front"><option value="0"${fitForm.front === 0 ? " selected" : ""}>none</option><option value="0.6"${fitForm.front === 0.6 ? " selected" : ""}>to sit (60 cm)</option><option value="0.9"${fitForm.front === 0.9 ? " selected" : ""}>to walk in (90 cm)</option></select></div>
     <div class="field"><label>In the</label><select id="f-room">${rooms().map(r => `<option${r.name === fitForm.room ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
     <div class="btns"><button class="btn primary" id="f-go" ${fitState.running ? "disabled" : ""}>Try every spot</button></div>
     <div id="fit-out">${fitOut()}</div>`;
   P.querySelectorAll<HTMLElement>("[data-piece]").forEach(el => el.onclick = () => { selected = el.dataset.piece!; void viewer.selectElement(selected as ElementId); void viewer.frameElements([selected as ElementId]); renderPanel(); });
+  mountFurniture(P, {
+    stage, viewer, house, land, active: () => tab === "pieces",
+    select(id) { selected = id; void viewer.selectElement(id as ElementId); renderPanel(); },
+  }, selected);
   if (sel) { $("turn").onclick = turnSelected; $("rm").onclick = removeSelected; $("spot").onclick = () => findSpotFor(sel.id); }
   const read = () => { fitForm.across = Number(($("f-w") as HTMLInputElement).value) / 100; fitForm.deep = fitForm.shape === "round" ? fitForm.across : Number(($("f-d") as HTMLInputElement).value) / 100; fitForm.height = Number(($("f-h") as HTMLInputElement).value) / 100; fitForm.front = Number(($("f-front") as HTMLSelectElement).value); fitForm.room = ($("f-room") as HTMLSelectElement).value; };
   $("f-preset").onchange = () => { const k = ($("f-preset") as HTMLSelectElement).value; fitForm = { ...fitForm, preset: k, ...PRESETS[k] }; renderPanel(); };
@@ -613,7 +621,7 @@ function findSpotFor(id: string) {
   const rot = -(p.turn * Math.PI) / 180, c = Math.cos(rot), s = Math.sin(rot);
   const local = p.footprint.map(q => ({ x: (q.x - p.at.x) * c - (q.y - p.at.y) * s, y: (q.x - p.at.x) * s + (q.y - p.at.y) * c }));
   const d = Math.max(...local.map(q => q.x)) - Math.min(...local.map(q => q.x)), w = Math.max(...local.map(q => q.y)) - Math.min(...local.map(q => q.y));
-  const room = house.roomAt(p.at)?.name ?? rooms()[0].name;
+  const room = house.roomAt(p.at)?.name ?? rooms()[0]?.name ?? "";
   void runFit(type.definition, [d, w], room, /table/i.test(p.name) ? "middle" : "wall", id);
 }
 
