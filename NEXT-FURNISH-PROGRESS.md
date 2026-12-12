@@ -7,10 +7,11 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Each line gives the previous ch
 1. From base, built 42 adjustable designs from native-ready box and cylinder descriptions. Node geometry sweep passed on all pieces. Focused Jest passed both catalogue tests.
 4. From fork `6c2ea935`, added wall-face snapping, a rotated rug grid and screen twist conversion. Five focused Jest tests passed including slits, both wall faces and rotation.
 5. From fork `b829132c`, added independent plan checks for footprint, assumed aisle, chair pull-back, kitchen work zones, door swings and swept leaf bounds. Nine Jest tests passed, including a synthetic saved bookcase stroke and missing-evidence controls.
+6. From fork `bda88c7f`, added model-backed parts, dimensions and schedule totals. All 42 designs placed in the synthetic room. Fixed empty outlines, uncertain swings, duplicated leaves and rug-edge snapping exposed by review. All 17 focused Jest cases including the four review regressions passed. The private house accepted six trial placements and undo round trips, including the TV after increasing its assumed wall stand-off to 38 mm.
 
 ## Next
 
-Bind checks to the current house, then add native placement, schedule, measurement and the touch interface.
+Connect live room checks, placement gestures, tap measurements and print. App typecheck queued.
 
 ## Needs a human
 

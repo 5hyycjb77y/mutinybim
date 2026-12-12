@@ -6,7 +6,7 @@ import { readSlide } from "./bookcase-playback";
 
 export type Verdict = "pass" | "fail" | "not proven";
 export interface Obstacle { name: string; ring: Point[]; rug?: boolean }
-export interface Zone { name: string; ring: Point[]; uncertain?: boolean }
+export interface Zone { name: string; ring: Point[]; uncertain?: boolean; leaf?: "tv" | "book" }
 export interface Halo { name: string; verdict: Verdict; reason: string; rings: Point[][] }
 export type Access = "chair" | "walk" | "rug" | "wall";
 export interface Context {
@@ -50,7 +50,7 @@ export function travelZones(anchorMm: Point | undefined, input: CardInputs, repo
     const y = anchorMm.y + mm(tv ? l.tvParked : l.bookParked);
     return [{
       name: tv ? "TV leaf travel" : "Book leaf travel",
-      uncertain: slide.state !== "clear",
+      leaf, uncertain: slide.state !== "clear",
       ring: rectangle({
         at: { x: (x + (x0 + x1) / 2) / 1000, y: (y + (y0 + y1 + stroke) / 2) / 1000 },
         turn: 0, depth: (x1 - x0) / 1000, width: (y1 - y0 + Math.abs(stroke)) / 1000,
@@ -69,7 +69,12 @@ export function halos(p: Pose, access: Access, context: Context): Halo[] {
   const result: Halo[] = [], body = rectangle(p);
   const missing = (name: string, reason: string) => result.push({ name, reason, verdict: "not proven", rings: [] });
   const test = (name: string, ring: Point[], zones: Zone[], why: string, unknown: boolean) => {
-    const hits = zones.filter(z => overlaps(ring, z.ring));
+    const usable = zones.filter(z => z.ring.length >= 3 && Math.abs(z.ring.reduce((sum, point, i, points) => {
+      const next = points[(i + 1) % points.length];
+      return sum + point.x * next.y - point.y * next.x;
+    }, 0)) > 1e-10);
+    unknown ||= usable.length !== zones.length || usable.some(z => z.uncertain);
+    const hits = usable.filter(z => overlaps(ring, z.ring));
     result.push({
       name,
       verdict: hits.length ? "fail" : unknown ? "not proven" : "pass",
@@ -99,6 +104,6 @@ export function halos(p: Pose, access: Access, context: Context): Halo[] {
   test("Door swing", body, context.swings, "No usable swing or incomplete door data",
     !context.swings.length || context.missing.includes("swings"));
   test("Bookcase travel", body, context.travel, "Load matching travel in Bookcases. Both saved strokes are needed.",
-    context.travel.length !== 2 || context.travel.some(z => z.uncertain));
+    context.travel.length !== 2 || !context.travel.some(z => z.leaf === "tv") || !context.travel.some(z => z.leaf === "book"));
   return result;
 }

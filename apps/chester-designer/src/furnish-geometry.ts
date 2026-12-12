@@ -44,9 +44,12 @@ export function snap(p: Pose, walls: Surface[], rugs: Pose[]): Snap {
   if (target) return { at: target, guide: "wall" };
   for (const rug of rugs) {
     const local = offset({ x: 0, y: 0 }, p.at.x - rug.at.x, p.at.y - rug.at.y, -rug.turn);
-    if (Math.abs(local.x) > rug.depth / 2 || Math.abs(local.y) > rug.width / 2) continue;
-    const toGrid = (v: number) => Math.round(v / rugPitch) * rugPitch;
-    return { at: offset(rug.at, toGrid(local.x), toGrid(local.y), rug.turn), guide: "rug grid" };
+    if (Math.abs(local.x) > rug.depth / 2 + 1e-10 || Math.abs(local.y) > rug.width / 2 + 1e-10) continue;
+    const toGrid = (v: number, size: number) => {
+      const last = Math.floor((size / 2 + 1e-10) / rugPitch);
+      return Math.max(-last, Math.min(last, Math.round(v / rugPitch))) * rugPitch;
+    };
+    return { at: offset(rug.at, toGrid(local.x, rug.depth), toGrid(local.y, rug.width), rug.turn), guide: "rug grid" };
   }
   return { at: p.at, guide: "free" };
 }
