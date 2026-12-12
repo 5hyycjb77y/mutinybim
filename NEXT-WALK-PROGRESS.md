@@ -36,3 +36,10 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Ran 23 tests including the four reviewer cases, all passed. The three cases that previously failed are green. The review branch owns these tests.
 - Next — bind the controls and route through the viewer.
 - Needs a human — try switching tabs while storage is limited on the target device.
+
+## W6 · Independent movement and look
+
+- Done after local `0e432693` / fork `0c27310c` — bind separate captured pointers to the movement stick and look surface. Release on cancellation, blur and exit. Ignore movement shortcuts in text fields.
+- Ran 22 track tests across five suites. All passed, including concurrent thumb gestures in a synthetic 375 px host and keyboard release. This is listener coverage, not a rendered layout check.
+- Next — connect camera motion, named views and the walking panel.
+- Needs a human — try simultaneous gestures on an iPad.
