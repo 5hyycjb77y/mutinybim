@@ -72,7 +72,7 @@ export function lightFloors(house: House, model: DaylightContext, compact: boole
     mesh.raycast = () => {};
     group.add(mesh);
     updates.push(dir => {
-      const panes = sunPatches(entry, model, dir, floor);
+      const panes = sunPatches(entry, model, dir, floor, compact);
       mesh.visible = compact || panes.length > 0;
       if (!mesh.visible) return;
       ctx.resetTransform();

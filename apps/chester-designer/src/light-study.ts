@@ -65,7 +65,11 @@ export function installLightStudy(viewer: ModelViewer3D, house: House, site: Sun
   refresh();
   const showWalk = walkLight(panel, source);
   viewer.onGameWalkChange(on => { showWalk(on); refresh(); });
-  house.on(() => { refresh(); source.change({ ...current }); });
+  house.on(() => {
+    refresh();
+    current = { ...current };
+    listeners.forEach(fn => fn());
+  });
   let last: House["raw"] | undefined, rows: RoomSunEstimate[] = [];
   return {
     read: source.read,

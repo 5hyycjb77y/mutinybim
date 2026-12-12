@@ -125,11 +125,11 @@ function windowGetsSun(w: SunWindow, dir: Point3, context: DaylightContext) {
 /** Project small panes onto a finished floor, retaining only samples with a
  * path to the sun and back to the floor. The renderer clips to the room ring.
  * An estimate, with the same opaque walls and sampled eaves as the card. */
-export function sunPatches(room: LightRoom, context: DaylightContext, dir: Point3, floor: number) {
+export function sunPatches(room: LightRoom, context: DaylightContext, dir: Point3, floor: number, compact = false) {
   const panes: PlanPoint[][] = [];
   if (context.incomplete || !(dir.z > 1e-4) || !Number.isFinite(floor)) return panes;
   const down = { x: -dir.x, y: -dir.y, z: -dir.z };
-  const steps = 5;
+  const steps = compact ? 3 : 5;
   for (const w of room.windows) {
     if (dir.x * w.outward.x + dir.y * w.outward.y <= 1e-6) continue;
     const atFloor = (x: number, z: number) => {

@@ -66,6 +66,8 @@
   .sun-controls .sun-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.45rem; }
   .sun-controls :is(button,input,select) { box-sizing:border-box; min-width:0; width:100%; min-height:44px; padding:.45rem; cursor:pointer; white-space:normal;
     color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .room-daylight .sun-controls [data-slot="native-select"] { min-height:44px; }
+  body.walking #walkhint:not(:has(*)) { top:58px; max-width:calc(100vw - 24px); }
   .sun-controls button[aria-pressed="true"], .sun-controls .sun-photo button:first-child { background:var(--mutiny-accent); color:var(--mutiny-accent-foreground); }
   .sun-controls input[type="range"] { accent-color:var(--mutiny-accent); padding:0; touch-action:pan-y; }
   .sun-controls :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
