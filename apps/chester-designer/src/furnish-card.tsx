@@ -2,11 +2,11 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, MutinyThemeProvider, NativeSelect } from "@permitzip/bim-ui";
-import { catalogue, round, sized, typical, type Design, type Size } from "./furnish-catalogue";
+import { catalogue, round, sized, solids, typical, type Design, type Size } from "./furnish-catalogue";
 import { prepare, schemeRequest, type Request } from "./furnish-context";
 import { attachTools, type Readout, type Tools } from "./furnish-gestures";
 import { guidance, summarize } from "./furnish-halos";
-import { schedule, type Item } from "./furnish-model";
+import { schedule } from "./furnish-model";
 import { panelScheme } from "./panel-scheme";
 
 const styles = `
@@ -27,7 +27,10 @@ const styles = `
 #panel .furnish [data-verdict="fail"] { border-color:var(--mutiny-warning); font-weight:bold }
 #panel .furnish [data-verdict="fail"] [data-slot=badge] { background:var(--mutiny-danger); color:var(--mutiny-danger-foreground); border-radius:var(--mutiny-radius); padding:.1rem .3rem }
 #panel .furnish .f-finding { padding:.55rem .15rem; border-bottom:1px solid var(--mutiny-border) }
-#panel .furnish .f-preview { width:100%; height:68px; color:var(--mutiny-selection); background:var(--mutiny-subtle); border-radius:var(--mutiny-radius) }
+#panel .furnish .f-sample { display:grid; gap:.5rem; grid-template-columns:4.25rem minmax(0,1fr); align-items:center }
+#panel .furnish .f-live[data-verdict="not proven"] { background:var(--mutiny-subtle); border-color:var(--mutiny-muted) }
+#panel .furnish .f-live[data-verdict="fail"] { background:var(--mutiny-field); border-color:var(--mutiny-warning) }
+#panel .furnish .f-preview { width:100%; height:64px; color:var(--mutiny-selection); background:var(--mutiny-subtle); border-radius:var(--mutiny-radius) }
 .f-schedule { display:none }
 @media print {
   html:has(.f-schedule),body:has(>.f-schedule) { height:auto; overflow:visible; color:black; background:white }
@@ -39,8 +42,36 @@ const styles = `
 }
 `;
 
-function PrintSchedule({ items, name }: { items: Item[]; name: string }) {
-  const list = schedule(items);
+// Project the same solids as the model. No downloaded pictures or hidden renderer.
+function Sample({ design }: { design: Design }) {
+  const shapes = solids(design);
+  const scale = 54 / Math.max(design.width + .54 * design.depth, design.height + .4 * design.depth);
+  const origin = Math.min(...shapes.map(p => p.base)) + design.height / 2;
+  const xy = (x: number, y: number, z: number) => [32 + (y - x * .54) * scale, 32 + (origin - z + x * .4) * scale].join(",");
+  return <svg viewBox="0 0 64 64" className="f-preview" role="img" aria-label={design.label + " · modelled preview"}
+    stroke="var(--mutiny-text)" strokeLinejoin="round" strokeWidth=".65">
+    {shapes.sort((a, b) => a.base - b.base || a.x - b.x).map((p, i) => {
+      const a = p.x - p.depth / 2, b = p.x + p.depth / 2;
+      const left = p.y - p.width / 2, right = p.y + p.width / 2;
+      const top = p.base + p.height;
+      const ring = (z: number) => Array.from({ length: p.shape === "box" ? 4 : 24 }, (_, k) => {
+        if (p.shape === "box") return xy(k < 2 ? a : b, k === 0 || k === 3 ? left : right, z);
+        const t = k * Math.PI / 12;
+        return xy(p.x + Math.sin(t) * p.depth / 2, p.y + Math.cos(t) * p.width / 2, z);
+      });
+      const hi = ring(top), lo = ring(p.base);
+      return <g key={i}>
+        {p.shape === "box" ? <>
+          <polygon points={[hi[1], hi[2], lo[2], lo[1]].join(" ")} fill="currentColor"/>
+          <polygon points={[hi[2], hi[3], lo[3], lo[2]].join(" ")} fill="var(--mutiny-accent-subtle)"/>
+        </> : <polygon points={[...hi.slice(12), hi[0], ...lo.slice(0, 13)].join(" ")} fill="var(--mutiny-accent-subtle)"/>}
+        <polygon points={hi.join(" ")} fill="var(--mutiny-field)"/>
+      </g>;
+    })}
+  </svg>;
+}
+
+function PrintSchedule({ list, name }: { list: ReturnType<typeof schedule>; name: string }) {
   return createPortal(<article className="f-schedule">
     <h1>519 Chester · {name}</h1>
     <p>Modelled furniture schedule · {list.total} pieces. Sizes in millimetres, across × deep × high.
@@ -82,7 +113,7 @@ export function FurnitureCard({ tools, selected, scheme }: Props) {
     return () => { a.dispose(); actions.current = undefined; };
   }, [tools, selected, data, scheme]);
   const design = sized(draft.key, draft);
-  const list = schedule(data.items);
+  const list = useMemo(() => schedule(data.items), [data]);
   const verdict = summarize(status.checks);
   const conflict = status.checks.find(h => h.verdict === "fail");
   function change(d: Design) {
@@ -130,11 +161,14 @@ export function FurnitureCard({ tools, selected, scheme }: Props) {
             <optgroup key={group} label={group}>{catalogue.filter(d => d.group === group).map(d =>
               <option key={d.key} value={d.key}>{d.label}</option>)}</optgroup>)}
         </NativeSelect>
-        <Button className="f-main" disabled={!design} onPointerDown={e => {
+        <div className="f-sample">
+          {design ? <Sample design={design}/> : <small>Size needed</small>}
+          <Button className="f-main" disabled={!design} onPointerDown={e => {
           if (design) actions.current?.dragIn(e.nativeEvent, design, turn);
         }} onClick={e => { if (!e.detail && design) arm(design); }}>
-          Drag or tap · {draft.label}
-        </Button>
+            Drag or tap · {draft.label}
+          </Button>
+        </div>
         <div className="f-row">
           <Button onClick={() => { rotation = (turn + 90) % 360; setTurn(rotation); actions.current?.cancel(); }}>
             Turn · {turn}°</Button>
@@ -156,7 +190,7 @@ export function FurnitureCard({ tools, selected, scheme }: Props) {
         <small>{guidance}. Snap to a wall or an assumed 100 mm grid on a rug.</small>
       </CardContent>
     </Card>
-    <PrintSchedule items={data.items} name={schemeName} />
+    <PrintSchedule list={list} name={schemeName} />
   </MutinyThemeProvider>;
 }
 let root: Root | undefined;

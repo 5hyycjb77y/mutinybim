@@ -49,6 +49,7 @@ it.each(["light", "dark"] as const)("shows an accessible %s catalogue, measureme
   const { viewer, container, pointer, unmount } = run(scheme, true);
   expect(container.querySelector(".furnish")).toHaveAttribute("data-mutiny-scheme", scheme);
   expect(screen.getAllByRole("option")).toHaveLength(42);
+  expect(screen.getByRole("img", { name: /modelled preview/ })).toBeVisible();
   expect(document.querySelector(".f-schedule")).toHaveTextContent("0 pieces");
   fireEvent.click(screen.getByRole("button", { name: "Plan view" }));
   expect(viewer.setMode).toHaveBeenCalledWith("plan");

@@ -1,9 +1,9 @@
 import type { ModelViewer3D } from "@permitzip/bim-viewer-3d";
 import type { House, Point, Result } from "./house";
 import { prepare } from "./furnish-context";
-import { offset, snap, twist, type Pose } from "./furnish-geometry";
+import { snap, twist, type Pose } from "./furnish-geometry";
 import { halos, type Halo } from "./furnish-halos";
-import { accessFor, placeDesign, tvPose, type Item } from "./furnish-model";
+import { accessFor, placeDesign, reposition, tvPose, type Item } from "./furnish-model";
 import type { Design } from "./furnish-catalogue";
 import { measure, previewLayer, type Hit } from "./furnish-scene";
 
@@ -140,11 +140,7 @@ export function attachTools(tools: Tools, scheme: "light" | "dark", data: Return
     const apply = (force: boolean) => {
       if (house.raw !== before) return { ok: false, error: "The house changed. Place the piece again." };
       if (!source) return placeDesign(house, d.design!, pose.at, pose.turn, force);
-      const origin = house.el(source.id).position;
-      const centre = offset({ x: 0, y: 0 }, source.at.x - origin.x / 1000, source.at.y - origin.y / 1000, pose.turn - source.turn);
-      const commands = house.moveCommands(source.id, { x: pose.at.x - centre.x, y: pose.at.y - centre.y, turn: pose.turn });
-      const r = house.apply(commands, "move " + source.name, [source.id], { force });
-      return { ...r, id: source.id };
+      return reposition(house, source, pose, force);
     };
     const result: Result = apply(false);
     if (tools.land(result, "", () => apply(true)) && result.id) tools.select(result.id);
