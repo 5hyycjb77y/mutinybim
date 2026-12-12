@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Label, MutinyThemeProvider, NativeSelect } from "@permitzip/bim-ui";
 import { BookcaseOptionsPanel } from "./bookcase-options-panel";
+import { BookcaseCutList } from "./bookcase-cut-list";
 import { readSlide, sampleSlide } from "./bookcase-playback";
 import { mountLeafStudy, type BookcaseStage } from "./bookcase-stage";
 import { panelScheme } from "./panel-scheme";
@@ -86,7 +87,7 @@ export function BookcasesCard({ retain = false, stage }: { retain?: boolean; sta
       <CardDescription>{estimateLabel}. Compare layouts without editing the model. Only the separate A2 study below is included in Share.</CardDescription>
     </CardHeader>
     <CardContent>
-      <BookcaseOptionsPanel />
+      <BookcaseOptionsPanel renderCutList={option => <BookcaseCutList option={option} />} />
       <h3>Separate A2 study · editable</h3>
       <small>These controls, Share and saved playback use A2 only. Explore one leaf with the other parked.</small>
       <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))" }}>
