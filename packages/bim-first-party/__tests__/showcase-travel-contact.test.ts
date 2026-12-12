@@ -23,6 +23,19 @@ it("certifies the single Showcase leaf against the model and rechecks a relocate
   if (next.kind === "contact-bracket") expect(next.contactValue).toBeLessThan(hit.clearValue);
 });
 
+it("does not certify a path when a virtual copy can put the stop in the swing", () => {
+  const group = model.elements["bulk-review-target"];
+  if (group?.kind !== "organization" || group.entry.type !== "group") throw new Error("Missing review group");
+  const moved = { ...stop, groupId: group.id, position: { ...stop.position, x: stop.position.x + 10000 } };
+  const elements = { ...model.elements, [stop.id]: moved };
+  expect(partTravelContact({ ...model, elements }, door, sweep, 1).kind).toBe("clear");
+  const typical = { label: "Bay", mark: "001", basePoint: { x: 0, y: 0 },
+    copies: [{ id: "bay-2", mark: "002", offset: { x: -10000, y: 0 }, rotationDeg: 0 }] };
+  const copied = { ...group, entry: { ...group.entry, typical } };
+  const result = partTravelContact({ ...model, elements: { ...elements, [group.id]: copied } }, door, sweep, 1);
+  expect(result).toMatchObject({ kind: "not-checked", reason: expect.stringContaining("virtual copies") });
+});
+
 it("maps a prismatic joint and its stationary obstacle through the placed query", () => {
   const mechanism = type.definition.model;
   if (!mechanism || !isPartModel3(mechanism)) throw new Error("Expected a rigid mechanism");

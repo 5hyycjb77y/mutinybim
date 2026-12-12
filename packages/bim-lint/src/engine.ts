@@ -32,6 +32,8 @@ export class LintDeadline extends Error {
 
 export interface LintRunOptions {
   readonly config: LintConfig;
+  /** A scoped caller can flag dependencies it could not load for a subject. */
+  readonly readIssue?: (element: BimElement) => string | undefined;
   /** The model before the edit, for edit-scope rules (crop jumps, a person's view changed). */
   readonly previous?: ModelState | null;
   readonly editedByAgent?: boolean;
@@ -98,6 +100,16 @@ function neighbours(el: BimElement | undefined): string[] {
     default:
       return [];
   }
+}
+
+/** Include the levels a cross-storey junction depends on as well as its marker's level. */
+export function findingOnLevel(f: Finding, model: ModelState, level: string): boolean {
+  const key = level.trim().toLowerCase();
+  if (f.at.level.toLowerCase() === key) return true;
+  return f.dependencyIds?.some(id => {
+    const el = model.elements[id];
+    return el?.kind === "level" && (id.toLowerCase() === key || el.name.toLowerCase() === key);
+  }) ?? false;
 }
 
 export class LintEngine {
@@ -250,7 +262,7 @@ export class LintEngine {
     const avail = { model, linked: this.linkedModels, hasNativeCeilings: state.hasNativeCeilings() };
     const rules = rulesFor(this.rules, opts.config).filter((r) => !r.available || r.available(avail) === null);
     const found = new Map<string, Finding>();
-    const ctx = this.context(model, state, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null);
+    const ctx = this.context(model, state, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
     const tick = () => {
       if (opts.deadline !== undefined && performance.now() > opts.deadline) throw new LintDeadline();
     };
@@ -392,8 +404,8 @@ export class LintEngine {
     }
     const all = this.run({ box: null, documents: [], changed: [], all: true }, opts);
     if (!opts.level) return all;
-    const want = opts.level.toLowerCase();
-    return all.filter((f) => f.at.level.toLowerCase() === want);
+    const level = opts.level;
+    return all.filter((f) => findingOnLevel(f, model, level));
   }
 
   /** Which rules this configuration runs, and which can't run on this model yet (and why). */
@@ -548,7 +560,7 @@ export class LintEngine {
     return [...targets].sort();
   }
 
-  private context(model: ModelState, state: IndexState, opts: LintRunOptions, found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null): RuleContext {
+  private context(model: ModelState, state: IndexState, opts: LintRunOptions, found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null, changedKinds?: ReadonlySet<string>): RuleContext {
     const elements: Elements = model.elements;
     const neighbourCache = new Map<string, Set<string>>();
     const near = (id: string): Set<string> => {
@@ -579,9 +591,11 @@ export class LintEngine {
     return {
       model,
       config: opts.config,
+      readIssue: opts.readIssue,
       linked: this.linkedModels,
       previous: opts.previous ?? null,
       changed,
+      ...(changedKinds ? { changedKinds } : {}),
       pairsFrom,
       editedByAgent: opts.editedByAgent ?? false,
       projectName: opts.projectName ?? null,
@@ -590,6 +604,7 @@ export class LintEngine {
         return slot === undefined ? undefined : recordAt(slot);
       },
       bodiesNear,
+      componentsNear: (min, max) => state.componentsNear(min, max),
       obstaclesNear: (box) => recordsAt(state.obstacleSlotsNear(box)),
       surfacesAt: (x, y) => this.surfacesAt(state, x, y),
       surfacesNear: (box) => {

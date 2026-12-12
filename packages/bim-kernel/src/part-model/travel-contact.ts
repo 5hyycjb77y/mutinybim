@@ -1,3 +1,5 @@
+import { organizationOf } from "../organization/model";
+import { partsOfTypical } from "../organization/typical-copies";
 import { withModelStatePacks } from "../packs/scope";
 import { mountPoint } from "../part-mount";
 import { placedIntakePrimitives } from "../part-placed";
@@ -20,6 +22,13 @@ export type PartTravelContact =
 /** Check from the saved driver to the requested value against the current native solids. */
 export function partTravelContact(model: ModelState, part: PartInstance, sweep: PartSweep, target: number): PartTravelContact {
   const unknown = (reason: string) => ({ kind: "not-checked", reason } as const);
+  // Virtual instances have no element records in the obstacle inventory. A clear path
+  // for their originals cannot certify the translated, rotated or mirrored placements.
+  for (const group of organizationOf(model).groups) {
+    if (group.entry.typical?.copies.length && partsOfTypical(model.elements, group.id).length) {
+      return unknown("Travel cannot be verified while the model contains virtual copies of placed parts.");
+    }
+  }
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type" || part.planned || model.elements[part.id] !== part) return unknown("The placed part is unavailable or has changed.");
   const def = type.definition;

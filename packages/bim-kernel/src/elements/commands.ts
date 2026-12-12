@@ -10,6 +10,7 @@ import { kindRowOf } from "../kinds/rows";
 import { withPackParameters } from "../fields/pack-parameters";
 import { PACK_PARAMETER_KEY, PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_PACK_VALUES_FEATURE } from "../parts";
 import { KEYNOTE_FIELD } from "../annotation/keynotes";
+import { isKernelMaterialValueKey, validateKernelMaterialValue } from "../materials";
 import { applyTextReplaces, textReplaceOpsSchema } from "../annotation/text-patch";
 import "../part-model/unit-gate";
 import "./discipline-gate";
@@ -275,6 +276,9 @@ function packPartValueRefusal(model: ModelState, part: PartInstance, key: string
     if (typeof value !== "string") return "Keynote must be text";
     return value.length <= 24 ? null : "Keynote must be at most 24 characters";
   }
+  if (isKernelMaterialValueKey(key)) {
+    return validateKernelMaterialValue(key, value);
+  }
   if (!PACK_PARAMETER_KEY.test(key)) return `${key} is a parameter of ${elementName(part)}'s type; set it with set_parameters`;
   const registry = withPackParameters(builtinRegistry());
   const classes = part.classId !== undefined ? [part.classId] : registry.listClasses().filter((c) => recognizes(c, part, model.elements)).map((c) => c.id);
@@ -484,7 +488,19 @@ function applyElementType(
       return { next: { ...typed, thickness: t }, resized: t !== typed.thickness };
     }
     case "beam": {
-      return { next: label === null ? typed : { ...typed, sectionName: label }, resized: false };
+      const named = label === null ? typed : { ...typed, sectionName: label };
+      if (sameType || (size?.widthMm === undefined && size?.depthMm === undefined)) return { next: named, resized: false };
+      const widthMm = size.widthMm !== undefined ? roundDim(size.widthMm) : named.widthMm;
+      const depthMm = size.depthMm !== undefined ? roundDim(size.depthMm) : named.depthMm;
+      const resized = widthMm !== named.widthMm || depthMm !== named.depthMm;
+      return {
+        next: {
+          ...named,
+          ...(widthMm !== undefined ? { widthMm } : {}),
+          ...(depthMm !== undefined ? { depthMm } : {}),
+        },
+        resized,
+      };
     }
     case "component": {
       const named = label === null ? typed : { ...typed, typeName: label };

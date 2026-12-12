@@ -2,7 +2,8 @@
 
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useState } from 'react'
-import { elementClass, fieldProviderRegistry, headlineKindValue, quantityText, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment } from '@permitzip/bim-kernel'
+import { toast } from 'sonner'
+import { elementClass, fieldProviderRegistry, quantityText, displayProfileOf, unitSystemOf, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment, type UnitSystem } from '@permitzip/bim-kernel'
 import { Button } from '../ui/button'
 import { Field, FieldGroup, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
@@ -13,6 +14,7 @@ import { linkedSupplyOf, syncLuminaireEmergencyEdits } from './electrical/linked
 import type { EquipmentParameter } from './equipment-list/parameters'
 import { confirmedExportSource } from './export-3d/saved-export-source'
 import { LinkedElementProperties } from './LinkedElementProperties'
+import { selectionRows } from './selection-rows'
 import type { ModelSession, Selection } from './model-session'
 import type { ModelStore } from './model-store'
 import { MountingPlaneProperties } from './MountingPlaneDialog'
@@ -28,6 +30,7 @@ import { PipeLoadRow } from './schedules/PipeLoadRow'
 import { useInspectorModel } from './state/use-inspector-model'
 
 const ClassificationSection = dynamic(() => import('./construction/ClassificationSection').then((m) => m.ClassificationSection), { ssr: false })
+const MaterialFinishPanel = dynamic(() => import('./architecture/MaterialFinishPanel').then((m) => m.MaterialFinishPanel), { ssr: false })
 const WhySection = dynamic(() => import('./graph/WhySection').then((m) => m.WhySection), { ssr: false })
 const SpaceBoundaryProperties = dynamic(() => import('./spaces/SpaceBoundaryProperties').then((m) => m.SpaceBoundaryProperties), { ssr: false })
 // Only when a run is selected: its sizing and hydraulics stay out of the page's first load.
@@ -37,34 +40,35 @@ const PartUpdateReview = dynamic(() => import('./part-editor/PartUpdateReview').
 
 const INSPECTOR_BLOCKED = "Live editing isn't connected, so changes can't be saved"
 
+const NON_SURFACE_KINDS: ReadonlySet<string> = new Set([
+  'room',
+  'space',
+  'zone',
+  'level',
+  'grid',
+  'view',
+  'sheet',
+  'tag',
+  'dimension',
+  'viewport',
+  'drawing_item',
+  'site',
+  'organization',
+  'mep_system',
+  'load_point',
+  'service_link',
+  'reference_plane',
+  'element_type',
+  'part_type',
+  'determination',
+])
+
+function notifyMaterial(msg: string, kind?: 'error' | 'info') {
+  if (kind === 'error') toast.error(msg)
+  else toast.info(msg)
+}
+
 const MM_PER_INCH = 25.4
-
-/** The kind's headline value with the label and unit its add-on gives it; `prefix` for a root kind's total. */
-function headlineRow(el: BimElement, prefix = ''): [string, string] {
-  const h = headlineKindValue(el)
-  const label = h ? h.spec.label : 'Value'
-  return [prefix ? `${prefix}${label.toLowerCase()}` : label, h ? `${Math.round(h.value)} ${h.spec.unit}` : '—']
-}
-
-function describe(el: BimElement): { title: string; rows: [string, string][] } {
-  switch (el.kind) {
-    case 'duct_segment': {
-      const size = el.profile.shape === 'rect' ? `${Math.round(el.profile.width / MM_PER_INCH)}" × ${Math.round(el.profile.height / MM_PER_INCH)}"` : `${Math.round(el.profile.diameter / MM_PER_INCH)}" round`
-      const length = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) / 304.8
-      return { title: 'Supply duct', rows: [['Size', size], ['Length', `${length.toFixed(1)} ft`], headlineRow(el), ['Element', el.id]] }
-    }
-    case 'tap':
-      return { title: 'Branch takeoff', rows: [['Position on trunk', `${(el.s / 304.8).toFixed(1)} ft from start`], ['Element', el.id]] }
-    case 'elbow':
-      return { title: 'Elbow', rows: [['Element', el.id]] }
-    case 'terminal':
-      return { title: `Diffuser ${el.mark}`, rows: [['Type', el.typeName], headlineRow(el), ['Element', el.id]] }
-    case 'equipment':
-      return { title: `${el.mark} — ${el.typeName}`, rows: [headlineRow(el, 'Total '), ['Element', el.id]] }
-    default:
-      return { title: el.kind, rows: [['Element', el.id]] }
-  }
-}
 
 /**
  * The Inspector for one selected element. Reads the session's committed view
@@ -111,6 +115,7 @@ export function SelectionPanel({
   onPartPositionPreview?: (partId: string, preview: PartPositionPreview | null) => void
 }) {
   const view = useInspectorModel(viewStore)
+  const units = unitSystemOf(view)
   const partId = selection.kind === 'authored' && selection.element.kind === 'part' ? selection.element.id : null
   const previewPosition = useCallback((preview: PartPositionPreview | null) => {
     const refusal = partId ? session?.previewPartPosition(partId, preview) ?? null : null
@@ -139,6 +144,15 @@ export function SelectionPanel({
         <>
           <RunProperties key={`${el.id}:${el.version}`} element={el} model={view} canEdit={canEdit} onResize={(id, size) => session.resizeGroup([id], size)} onDelete={onDelete} onCommand={(c) => session.submitCommand(c)} actorName={session.actorName()} onRouteLike={() => onRouteLike(el)} projectId={projectId} onOpenView={onOpenView} />
           <PipeLoadRow key={`pipe-load-row:${el.id}:${el.version}`} model={view} element={el} canEdit={canEdit} onCommand={(c) => session.submitCommand(c)} />
+          <Separator />
+          <MaterialFinishPanel
+            model={view}
+            el={el}
+            what={el.domain}
+            submit={(c, label) => session.submitCommand(c, label)}
+            editBlocked={canEdit ? null : INSPECTOR_BLOCKED}
+            notify={notifyMaterial}
+          />
           <WhySection model={view} elementId={el.id} canEdit={canEdit} blockedReason={INSPECTOR_BLOCKED} actorName={session.actorName()} submit={(c) => session.submitCommand(c)} />
         </>
       )
@@ -186,6 +200,7 @@ export function SelectionPanel({
         typeId={el.typeId}
         elements={view?.elements}
         levelName={level?.kind === 'level' ? level.name : 'No level'}
+        {...(units === 'metric' ? { profile: displayProfileOf(units) } : {})}
         canEdit={canEdit}
         saving={saveLabel}
         onPositionPreview={previewPosition}
@@ -227,6 +242,14 @@ export function SelectionPanel({
                 />
               )}
               <PartSpaceProperties projectId={projectId} model={view} part={el} type={definition} canEdit={canEdit} onCommand={(c) => session.submitCommand(c)} />
+              <MaterialFinishPanel
+                model={view}
+                el={el}
+                what={el.mark || definition?.typeName || 'part'}
+                submit={(c, label) => session.submitCommand(c, label)}
+                editBlocked={canEdit ? null : INSPECTOR_BLOCKED}
+                notify={notifyMaterial}
+              />
               <ElementLinkedDetails model={view} elementId={el.id} onOpenView={onOpenView} />
               <WhySection model={view} elementId={el.id} canEdit={canEdit} blockedReason={INSPECTOR_BLOCKED} actorName={session.actorName()} submit={(c) => session.submitCommand(c)} />
             </>
@@ -251,7 +274,7 @@ export function SelectionPanel({
       />
     )
   }
-  const info = describe(selection.element)
+  const info = selectionRows(selection.element, units)
   return (
     <>
       <span className="min-w-0 break-words whitespace-normal text-sm font-medium">{info.title}</span>
@@ -267,6 +290,19 @@ export function SelectionPanel({
       </ItemGroup>
       {view && <ElementLinkedDetails model={view} elementId={el.id} onOpenView={onOpenView} />}
       {view && <ComputedFieldsSection model={view} element={el} />}
+      {view && session && !NON_SURFACE_KINDS.has(el.kind) && (
+        <>
+          <Separator />
+          <MaterialFinishPanel
+            model={view}
+            el={el}
+            what={el.kind.replace(/_/g, ' ')}
+            submit={(c, label) => session.submitCommand(c, label)}
+            editBlocked={canEdit ? null : INSPECTOR_BLOCKED}
+            notify={notifyMaterial}
+          />
+        </>
+      )}
       {view && session && (
         <ClassificationSection
           key={`classification:${el.id}:${el.version}`}
@@ -278,10 +314,19 @@ export function SelectionPanel({
         />
       )}
       {view && session && <WhySection model={view} elementId={el.id} canEdit={canEdit} blockedReason={INSPECTOR_BLOCKED} actorName={session.actorName()} submit={(c) => session.submitCommand(c)} />}
-      {view && el.kind === 'space' ? <SpaceBoundaryProperties model={view} spaceId={el.id} onSelectElement={session ? (id) => void session.selectElement(id).catch((err: unknown) => console.error('[SelectionPanel] selecting a wall of the space failed', { id, err })) : undefined} /> : null}
+      {view && el.kind === 'space' ? (
+        <SpaceBoundaryProperties
+          model={view}
+          spaceId={el.id}
+          canEdit={canEdit}
+          blockedReason={INSPECTOR_BLOCKED}
+          onDispatch={session ? (c) => session.submitCommand(c) : undefined}
+          onSelectElement={session ? (id) => void session.selectElement(id).catch((err: unknown) => console.error('[SelectionPanel] selecting a wall of the space failed', { id, err })) : undefined}
+        />
+      ) : null}
       {selection.element.kind === 'tap' && <p className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">Drag it in the view to slide the branch along the trunk.</p>}
       {selection.element.kind === 'duct_segment' && selection.element.profile.shape === 'rect' && (
-        <ResizeForm key={selection.element.id + selection.element.version} element={selection.element} onResize={onResize} canEdit={canEdit} />
+        <ResizeForm key={`${selection.element.id}:${selection.element.version}:${units}`} element={selection.element} units={units} onResize={onResize} canEdit={canEdit} />
       )}
     </>
   )
@@ -336,26 +381,31 @@ function ComputedFieldsSection({ model, element }: { readonly model: ModelState;
 
 function ResizeForm({
   element,
+  units,
   onResize,
   canEdit,
 }: {
   element: Extract<BimElement, { kind: 'duct_segment' }>
+  /** The model's units: whole inches, or millimetres in a metric model. */
+  units: UnitSystem
   onResize: (segmentId: string, widthMm: number, heightMm: number) => string | null
   canEdit: boolean
 }) {
   const profile = element.profile.shape === 'rect' ? element.profile : null
-  const [width, setWidth] = useState(profile ? String(Math.round(profile.width / MM_PER_INCH)) : '')
-  const [height, setHeight] = useState(profile ? String(Math.round(profile.height / MM_PER_INCH)) : '')
+  const mmPerUnit = units === 'metric' ? 1 : MM_PER_INCH
+  const unitWord = units === 'metric' ? 'mm' : 'in'
+  const [width, setWidth] = useState(profile ? String(Math.round(profile.width / mmPerUnit)) : '')
+  const [height, setHeight] = useState(profile ? String(Math.round(profile.height / mmPerUnit)) : '')
   const [error, setError] = useState<string | null>(null)
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const w = Number(width)
     const h = Number(height)
     if (!(w > 0 && h > 0)) {
-      setError('Enter a width and height in inches.')
+      setError(`Enter a width and height in ${units === 'metric' ? 'millimetres' : 'inches'}.`)
       return
     }
-    const refusal = onResize(element.id, w * MM_PER_INCH, h * MM_PER_INCH)
+    const refusal = onResize(element.id, w * mmPerUnit, h * mmPerUnit)
     setError(refusal)
   }
   return (
@@ -363,11 +413,11 @@ function ResizeForm({
       <Separator />
       <FieldGroup className="grid grid-cols-2 gap-2">
         <Field>
-          <FieldLabel htmlFor="bm-w">Width (in)</FieldLabel>
+          <FieldLabel htmlFor="bm-w">Width ({unitWord})</FieldLabel>
           <Input id="bm-w" inputMode="numeric" value={width} onChange={(e) => setWidth(e.target.value)} disabled={!canEdit} />
         </Field>
         <Field>
-          <FieldLabel htmlFor="bm-h">Height (in)</FieldLabel>
+          <FieldLabel htmlFor="bm-h">Height ({unitWord})</FieldLabel>
           <Input id="bm-h" inputMode="numeric" value={height} onChange={(e) => setHeight(e.target.value)} disabled={!canEdit} />
         </Field>
       </FieldGroup>
