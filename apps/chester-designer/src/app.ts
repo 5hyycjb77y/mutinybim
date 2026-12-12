@@ -2,7 +2,9 @@
 // true (sizes, clearances, clashes). Runs on main's realistic viewer (#882) with the kernel in the browser; a static
 // site, no server. See ../README.md.
 import * as THREE from "three";
-import { ModelViewer3D, VisualAssetManager, kernelToScene } from "@permitzip/bim-viewer-3d";
+import { ChesterViewer as ModelViewer3D } from "./walk-viewer";
+import { installWalk } from "./walk";
+import { VisualAssetManager, kernelToScene } from "@permitzip/bim-viewer-3d";
 import { partFootprint, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import { boot, House, inside, partTypeFor, beamTypeFor, type Problem, type Result } from "./house";
 import { callWalls, wallName, type Framing, type WallCall } from "./walls";
@@ -166,24 +168,21 @@ function standSpots(id: string): { at: { x: number; y: number }; yaw: number }[]
     return { at, yaw };
   });
 }
-function walkInto(id: string, attempt = 0, how?: { x: number; y: number } | { at: { x: number; y: number }; yaw: number }[]) {
-  // `how`: stand at these spots (the walls tab looks through an opening), or the usual spots facing a point (Ask the house faces what changed).
-  const chosen = Array.isArray(how) ? how : undefined, face = Array.isArray(how) ? undefined : how;
-  roomId = id; const spots = chosen ?? standSpots(id), s = { ...spots[Math.min(attempt, spots.length - 1)] };
-  if (face) s.yaw = Math.atan2(face.y - s.at.y, face.x - s.at.x) * 180 / Math.PI - 90;
-  // #882's teleportCamera, called while walking, stops the walker and its exit hook switches walk mode off (then the
-  // walker restarts half on); called while orbiting, it flies there, and a walk started mid-flight starts in the wrong
-  // place. So: leave walk mode, put the camera there at once (no flight), and step into walk mode on the next frame.
-  viewer.setGameWalk(false);
-  const walker = (viewer as any).gameWalk; if (walker?.active) walker.stop();
-  const [x, y, z] = kernelToScene(s.at.x * 1000, s.at.y * 1000, 1600), yaw = (s.yaw * Math.PI) / 180, pitch = (-4 * Math.PI) / 180;
-  const dx = -Math.sin(yaw) * Math.cos(pitch), dy = Math.sin(pitch), dz = -Math.cos(yaw) * Math.cos(pitch);
-  const controls = (viewer as any).controls, cam = (viewer as any).perspective as THREE.Camera;
-  void Promise.resolve(controls.setLookAt(x, y, z, x + dx * 4, y + dy * 4, z + dz * 4, false)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
-    viewer.setGameWalk(true); renderBar();
-    // If the walker found no floor under that spot and dropped through, try the next spot.
-    setTimeout(() => { if (viewer.gameWalking() && cam.position.y < 0.5 && attempt < spots.length - 1) walkInto(id, attempt + 1, how); }, 700);
-  })));
+const walk = installWalk({
+  house, viewer, host: $("walkhint"), choose: id => walkInto(id),
+  warn: message => say("warn", message),
+});
+Object.assign((window as Window & { chester?: object }).chester!, { walk: walk.views });
+function walkInto(id: string, _attempt = 0, how?: { x: number; y: number } | { at: { x: number; y: number }; yaw: number }[]): boolean {
+  const room = house.rooms().find(r => r.id === id);
+  if (!room) { say("warn", "Choose a modelled room before walking."); return false; }
+  const face = Array.isArray(how) ? undefined : how;
+  const spots = Array.isArray(how) ? how : standSpots(id);
+  const entered = walk.visit(spots.map(s => face
+    ? { at: s.at, yaw: Math.atan2(face.y - s.at.y, face.x - s.at.x) * 180 / Math.PI - 90 }
+    : s));
+  if (entered) roomId = id;
+  return entered;
 }
 viewer.onGameWalkChange(on => { document.body.classList.toggle("walking", on); if (!roofOn && hasRoof()) redraw(); renderBar(); });
 

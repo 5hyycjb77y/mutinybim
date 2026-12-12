@@ -210,7 +210,30 @@
   #update { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); width:min(560px,calc(100vw - 36px)); z-index:7; padding:14px 16px; border-left:4px solid var(--warn); animation:in .25s ease-out; }
   #update .k { font:600 11px/1 var(--sans); letter-spacing:.09em; text-transform:uppercase; color:var(--dim); margin-bottom:6px; } #update .btns { margin:10px 0 0; display:flex; flex-wrap:wrap; gap:6px; }
   @keyframes in { from { opacity:0; transform:translateY(-6px); } }
-  #walkhint { position:fixed; left:50%; top:22px; transform:translateX(-50%); padding:9px 16px; z-index:6; display:none; font-weight:600; }
+  #walkhint { display:none; }
+  .walk-controls { color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
+  .walk-look { position:fixed; inset:0; z-index:3; touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; }
+  .walk-look:active { cursor:grabbing; }
+  .walk-menu { position:fixed; top:max(12px,env(safe-area-inset-top)); left:12px; z-index:8; }
+  .walk-row { display:flex; gap:5px; }
+  .walk-controls [data-slot="button"], .walk-controls [data-slot="input"], .walk-notice, .walk-tip, .walk-tray {
+    background:var(--mutiny-panel); color:var(--mutiny-text); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); padding:8px 10px; }
+  .walk-controls [data-slot="button"], .walk-controls [data-slot="input"] { min-height:44px; min-width:0; cursor:pointer; font-weight:600; }
+  .walk-controls :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  .walk-controls [data-slot="button"]:is(:hover,[aria-expanded="true"]) { background:var(--mutiny-accent-subtle); }
+  .walk-controls [data-slot="input"] { background:var(--mutiny-field); cursor:text; font-size:16px; }
+  .walk-tray, .walk-tray form { display:grid; gap:6px; }
+  .walk-tray { margin-top:8px; max-height:calc(100dvh - 164px); width:min(284px,calc(100vw - 24px)); overflow:auto; overflow-wrap:anywhere; }
+  .walk-tray [data-slot="button"] { text-align:left; white-space:normal; overflow-wrap:anywhere; }
+  .walk-tray small { color:var(--mutiny-muted); }
+  .walk-notice { position:fixed; bottom:88px; right:12px; max-width:min(300px,calc(100vw - 156px)); }
+  .walk-controls .walk-stick[data-slot="button"] { position:fixed; z-index:6; left:max(20px,env(safe-area-inset-left)); bottom:max(96px,calc(env(safe-area-inset-bottom) + 80px));
+    width:108px; height:108px; border-radius:50%; display:grid; place-items:center; touch-action:none; opacity:0.87; user-select:none; -webkit-user-select:none; }
+  .walk-stick span { display:block; width:39px; height:39px; border-radius:50%; background:var(--mutiny-accent); pointer-events:none; }
+  .walk-tip { position:fixed; z-index:5; right:16px; bottom:96px; font-size:12px; pointer-events:none; text-align:right; }
+  .walk-menu:has(.walk-notice) ~ .walk-tip { display:none; }
+  @media (max-width: 600px) { .walk-row [data-slot="button"] { font-size:13px; padding-inline:7px; } }
+  body.walking #chester-xray { display:none; }
   body.walking #walkhint { display:block; } body.walking #panel, body.walking header, body.walking #say { opacity:0; pointer-events:none; transition:opacity .3s; }
   #loading { position:fixed; inset:0; display:grid; place-items:center; background:var(--paper); z-index:20; font:600 26px var(--serif); transition:opacity .5s; }
   #loading small { display:block; font:13px var(--sans); color:var(--dim); text-align:center; margin-top:8px; }
@@ -273,7 +296,7 @@
 <div id="bar" class="glass"></div>
 <div id="chester-xray"></div>
 <div id="say"></div>
-<div id="walkhint" class="glass">Click the view to look around · W A S D to walk · Esc to stop</div>
+<div id="walkhint"></div>
 <div id="compare"></div>
 <input id="file" type="file" accept=".json,application/json" hidden>
 <div id="loading"><div>Opening 519 Chester…<small>The house checks itself as you design.</small></div></div>
