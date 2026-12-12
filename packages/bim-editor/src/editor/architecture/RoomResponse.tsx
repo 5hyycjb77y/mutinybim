@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { payloadDigest } from '@permitzip/bim-kernel'
 import {
   earlyTrace, MAX_WAVE_BYTES, samePositions, octaveDecay, previewImpulse, readMonoWave, roomResponse,
+  checkReadingFile, compareDecay, readFieldSummary, reviewReading, type FieldReading,
   type MonoWave, type ResponsePreview,
 } from '@permitzip/bim-pack-architecture'
 import { Button, Input, Label, NativeSelect } from '@permitzip/bim-ui'
@@ -11,19 +12,7 @@ import { ListeningMap, type SeatMapProps } from './ListeningMap'
 import { listeningLoop, renderListeningClip, testSound } from './response-audio'
 
 type Trace = ReturnType<typeof earlyTrace>
-type Capture = {
-  summary: {
-    simulation: ResponsePreview
-    revision: number
-    fileDigest: string
-    source: string
-    air: string
-    notes: string
-    trace?: Trace
-    decay?: ReturnType<typeof octaveDecay>
-  }
-  wave?: MonoWave
-}
+type Capture = { summary: FieldReading; checked: boolean; wave?: MonoWave }
 
 function Timeline({ trace, response }: { trace: Trace; response: ResponsePreview }) {
   const peak = Math.max(...trace.peaks.map((x) => x ?? 0))
@@ -51,6 +40,10 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
   const [loop, setLoop] = useState<{ flip: boolean; blind: boolean; index: 0 | 1; heardBoth: boolean; switchTo: (i: 0 | 1) => void }>()
   const [vote, setVote] = useState('')
   const [capture, setCapture] = useState<Capture>()
+  const [pinnedDecay, setPinnedDecay] = useState<FieldReading>()
+  const [controls, setControls] = useState('')
+  const [panel, setPanel] = useState('')
+  const [arrival, setArrival] = useState('')
   const [source, setSource] = useState('')
   const [air, setAir] = useState('')
   const [notes, setNotes] = useState('')
@@ -84,12 +77,16 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
   useEffect(() => {
     setError('')
     setReading(false)
+    setArrival('')
+    setDirect('')
+    setPanel('')
     return () => { ++ticket.current; stop() }
   }, [setup, stop, active])
   if (result.status === 'Not proven') return <p role="alert">Not proven · {result.reason}</p>
   const response = result
   const summary = capture?.summary
-  const matches = summary?.simulation.setup === setup
+  const review = summary && reviewReading(response, summary)
+  const comparison = pinnedDecay && summary?.decay && compareDecay(pinnedDecay, summary)
   async function startLoop(blind: boolean) {
     if (!previous || !current) return
     stop()
@@ -128,7 +125,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
     } catch (e) { if (!context || engine.current === context) { stop(); setError(message(e)) } }
   }
 
-  async function load(e: ChangeEvent<HTMLInputElement>, dryClip: boolean) {
+  async function load(e: ChangeEvent<HTMLInputElement>, purpose: 'dry' | 'import' | 'summary' | 'check') {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
@@ -137,26 +134,45 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
     const request = ++ticket.current
     setReading(true)
     try {
-      const csv = !dryClip && /\.csv$/i.test(file.name)
+      const csv = purpose === 'check' ? !!summary?.decay : purpose === 'import' && /\.csv$/i.test(file.name)
+      if (purpose === 'summary' && file.size > 65536) throw new Error('Choose a summary up to 64 KiB.')
       if (file.size > (csv ? 4096 : MAX_WAVE_BYTES)) throw new Error('Maximum size is 4 KiB for CSV or 16 MiB for WAV.')
       const buffer = await file.arrayBuffer()
       if (ticket.current !== request) return
-      if (dryClip) {
+      if (purpose === 'summary') {
+        const reopened = readFieldSummary(new TextDecoder().decode(buffer))
+        setCapture({ summary: reopened, checked: false })
+        return
+      }
+      if (purpose === 'check') {
+        if (!summary) return
+        const wave = checkReadingFile(summary, buffer)
+        setCapture({ summary, checked: true, wave })
+        return
+      }
+      if (purpose === 'dry') {
         setDry(readMonoWave(buffer))
         setVoice(file.name)
         return
       }
-      const record = { simulation: response, revision, source, air, notes, status: 'Unverified operator association', fileDigest: payloadDigest(new Uint8Array(buffer)) }
+      const record = { version: 1, simulation: response, revision, source, air, notes, controls: controls.trim() || undefined, status: 'Unverified operator association', fileDigest: payloadDigest(new Uint8Array(buffer)) }
       if (csv) {
         const decay = octaveDecay(new TextDecoder().decode(buffer))
-        setCapture({ summary: { ...record, decay } })
+        setCapture({ summary: readFieldSummary(JSON.stringify({ ...record, decay })), checked: true })
       } else {
         const wave = readMonoWave(buffer)
         if (!/^\d+$/.test(direct)) throw new Error('Enter the direct sample from your analyzer first. The peak may come later.')
         const trace = earlyTrace(wave.samples, wave.rateHz, Number(direct))
-        setCapture({ summary: { ...record, trace }, wave: { ...wave, samples: wave.samples.subarray(trace.directSample) } })
+        if ((panel || arrival) && (!panel || !/^\d+$/.test(arrival) || !wave.samples[Number(arrival)])) {
+          throw new Error('Choose both a candidate and a nonzero return sample, or leave both blank.')
+        }
+        const mark = panel ? { panelId: panel, returnSample: Number(arrival), sampleCount: wave.samples.length } : undefined
+        const saved = readFieldSummary(JSON.stringify({ ...record, trace, mark }))
+        setCapture({ summary: saved, checked: true, wave: { ...wave, samples: wave.samples.subarray(trace.directSample) } })
       }
       setDirect('')
+      setArrival('')
+      setPanel('')
       setNotes('')
     } catch (e) { if (ticket.current === request) setError(message(e) + ' Previous files unchanged.') }
     finally { if (ticket.current === request) setReading(false) }
@@ -201,11 +217,14 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
     </>}
     <p role="status" className="break-words">{playing ? 'Playing ' + playing : voice || 'Built-in test bursts'} · {pinned ? previous ? baseline?.setup === setup ? 'A pinned. Exchange panels below.' : 'A is pinned. B is current.' : 'No matching preview for A.' : 'Pin A before exchanging panels.'}</p>
     <Label className="flex flex-col items-stretch gap-1 text-xs">Optional dry voice · mono WAV
-      <Input type="file" accept=".wav" className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, true)} />
+      <Input type="file" accept=".wav" className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, 'dry')} />
     </Label>
     <details className="space-y-2">
       <summary className="cursor-pointer font-medium">Import a room reading</summary>
       <p>Local session only. Load one reading per setup. Save its summary before replacing it or closing.</p>
+      <Label className="flex flex-col items-stretch gap-1 text-xs">Reopen summary · JSON
+        <Input type="file" accept=".json" className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, 'summary')} />
+      </Label>
       <div className="grid grid-cols-2 gap-1">
         <NativeSelect aria-label="Test source" value={source} onChange={(e) => setSource(e.target.value)}>
           <option value="">Test source</option>{['Dodecahedron', 'Other', 'Synthetic'].map((s) => <option key={s}>{s}</option>)}
@@ -214,20 +233,41 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
           <option value="">Ventilation</option>{['Air on', 'Air off', 'Unknown'].map((s) => <option key={s}>{s}</option>)}
         </NativeSelect>
       </div>
+      <Input aria-label="Acquisition controls" placeholder="Control ID for matched decay runs" maxLength={120} value={controls} onChange={(e) => setControls(e.target.value)} />
+      <p>Use the same control ID only for matching mic, gain, method, occupancy and air setting.</p>
       <Input aria-label="Setup notes" placeholder="Run, mic, gain and air setting" value={notes} maxLength={240} onChange={(e) => setNotes(e.target.value)} />
       <Label className="flex flex-col items-stretch gap-1 text-xs">WAV direct sample · count from 0
         <Input inputMode="numeric" placeholder="From analyzer, not peak" value={direct} onChange={(e) => setDirect(e.target.value)} />
       </Label>
+      <div className="grid grid-cols-2 gap-1">
+        <NativeSelect aria-label="Candidate return" value={panel} onChange={(e) => setPanel(e.target.value)}>
+          <option value="">No marker</option>
+          {response.arrivals.filter((a) => a.delayMs < 50).map((a) => <option key={a.panelId} value={a.panelId}>{a.mark || a.panelId}</option>)}
+        </NativeSelect>
+        <Input aria-label="Return sample" placeholder="Return index" inputMode="numeric" value={arrival} onChange={(e) => setArrival(e.target.value)} />
+      </div>
+      <p>Optional · mark a return in the first 50 ms. Both indices count from the start of the WAV.</p>
       <Label className="flex flex-col items-stretch gap-1 text-xs">Mono impulse WAV or octave CSV
-        <Input type="file" accept=".wav,.csv" className="h-7 text-xs" disabled={reading || !source || !air} onChange={(e) => load(e, false)} />
+        <Input type="file" accept=".wav,.csv" className="h-7 text-xs" disabled={reading || !source || !air} onChange={(e) => load(e, 'import')} />
       </Label>
       <p>Use a deconvolved impulse. CSV header <code>band_hz,edt_s,t20_s,t30_s</code>. Blank cells mean unknown.</p>
       {summary && <>
         <strong>{summary.source} · {summary.air} · rev {summary.revision}</strong>
         {summary.notes && <p className="break-words">{summary.notes}</p>}
-        {matches ? <>
+        {summary.controls && <p>Control ID · {summary.controls}</p>}
+        {capture?.checked ? <p>Original file loaded</p> : <Label className="flex flex-col items-stretch gap-1 text-xs">Summary only · check original {summary.trace ? 'WAV' : 'CSV'}
+          <Input type="file" accept={summary.trace ? '.wav' : '.csv'} className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, 'check')} />
+        </Label>}
+        {review && review.status !== 'Not proven' ? <>
           <p>Operator association · unverified. Calibrated level and isolation unknown.</p>
           {summary.air === 'Unknown' && <p>Not proven · ventilation setting missing.</p>}
+          {review.status === 'Timing only' && capture?.checked && <div className="space-y-1 rounded-md border p-2 tabular-nums" data-testid="return-residual">
+            <strong>{response.arrivals.find((a) => a.panelId === review.panelId)?.mark || review.panelId} · timing only</strong>
+            <p>Marked +{review.markedMs.toFixed(3)} ms · model +{review.predictedMs.toFixed(3)} ms</p>
+            <p>Difference {review.differenceMs >= 0 ? '+' : ''}{review.differenceMs.toFixed(3)} ms · {review.sampleMs.toFixed(3)} ms per sample</p>
+            {review.shared && <p>Multiple predicted arrivals within one sample.</p>}
+            <p>The mark does not identify a surface.</p>
+          </div>}
           {summary.trace && capture?.wave && <>
             <Timeline trace={summary.trace} response={response} />
             <Button size="sm" variant="outline" onClick={() => play(capture.wave!, 'imported impulse')}>Play through import</Button>
@@ -237,7 +277,18 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
             <thead><tr><th>Hz</th><th>EDT</th><th>T20</th><th>T30</th></tr></thead>
             <tbody>{summary.decay.map((r) => <tr key={r.bandHz}><td>{r.bandHz}</td><td>{r.edtSeconds ?? '—'}</td><td>{r.t20Seconds ?? '—'}</td><td>{r.t30Seconds ?? '—'}</td></tr>)}</tbody>
           </table>}
-        </> : <p role="alert">Not proven · setup changed. Restore the original setup or import another reading.</p>}
+          {summary.decay && capture?.checked && <>
+            <Button size="sm" variant="outline" onClick={() => setPinnedDecay(summary)}>{pinnedDecay ? 'Replace decay A' : 'Pin decay A'}</Button>
+            {comparison?.status === 'Not proven' && <p>Not proven · {comparison.reason}</p>}
+            {comparison?.status === 'Reported B minus A' && <table className="w-full text-right tabular-nums">
+              <caption>Reported B minus A · seconds</caption>
+              <thead><tr><th>Hz</th><th>EDT</th><th>T20</th><th>T30</th></tr></thead>
+              <tbody>{comparison.changes.map((r) => <tr key={r.bandHz}><td>{r.bandHz}</td>
+                {[r.edtSeconds, r.t20Seconds, r.t30Seconds].map((v, i) => <td key={i}>{v?.toFixed(3) ?? '—'}</td>)}
+              </tr>)}</tbody>
+            </table>}
+          </>}
+        </> : <p role="alert">Not proven · {review?.reason}</p>}
         <Button asChild size="sm" variant="outline"><a download="room-reading.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(summary, null, 2))}>Save original summary</a></Button>
       </>}
     </details>

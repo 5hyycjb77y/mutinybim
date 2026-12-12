@@ -46,3 +46,13 @@ Pin A before exchanging panel types. **Seat map** compares the current layout wi
 **Loop A/B** starts two clips on one audio clock. Switch while the same phrase plays. **Blind X/Y** conceals a randomized assignment until you try both and choose a preference or no difference. Stop clears the trial. The operator can still see the underlying model. This is an informal listening aid with no score, file upload or retained vote.
 
 A changed setup can produce the same impulse. For the W03/W04 exchange, S1 to S4 changes, S1 to S2 stays the same and S1 to S5 lacks a cloud report. Identical means equal synthetic samples at 24 kHz. It says nothing about perceptual thresholds. In scripts, capture `acoustics.listeningMap` before and after the edit and report `acoustics.compareMaps`.
+
+## Bring the reading back
+
+A summary records an operator association. **Reopen summary** takes the earlier unversioned JSON or version 1. Choose **Check original** and supply the same source file. Mutiny checks its SHA-256 digest and recomputes the trace or table. The original file never needs to enter the shared model. The summary includes coordinates, operator notes and identifiers, so treat that file as project data too. Rechecking bytes cannot authenticate calibration or operator statements.
+
+For an impulse, record the analyzer's direct arrival sample. Optionally choose a predicted return and mark a second nonzero sample in the first 50 ms after direct. Count both samples from zero in the original WAV. The editor reports the marked delay minus the predicted delay and the sampling interval. Positive means later. It does not pick the largest peak, identify the cause, infer a new material coefficient or update a source report. Check time reference, geometry, equipment and other possible reflectors independently. A model edit invalidates the association whenever the modeled setup or prediction differs. Restore exactly or start a new record.
+
+For paired decay runs, enter a control ID tied to your acquisition log. Pin the first loaded table as **decay A**, edit the layout, and import B. Mutiny reports B minus A in seconds only for matching frequencies and metrics. Repeated bytes, different source or seat positions, absent or mismatched control IDs and unknown or different air states withhold the comparison. A common ID is the operator's declaration of matching conditions. A dash means missing data. Record calibrated ventilation noise with the source silent separately.
+
+Use `acoustics.reviewReading(ctx, study, json)` for model agreement and `acoustics.compareDecay(aJson, bJson)` for a table difference. Both accept exported JSON strings. Scripts only see summaries and cannot check the raw file. Keep private data out of shared scripts.

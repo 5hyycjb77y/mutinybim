@@ -898,6 +898,20 @@ export default defineScript({
     topics: ["blind listening", "A/B listening", "compare layouts", "same BOM", "acoustics", "compare seat maps", "blind X/Y"],
   },
   {
+    name: "acoustics.reviewReading",
+    summary: "Check an exported room summary against the live seat pair, panel assignment and prediction. A marked return gives a timing residual (marked minus predicted in ms) only. The script reads unverified JSON, up to 64 KiB. Recheck the original WAV or CSV locally in the editor. Use only shareable data in scripts.",
+    signature: "reviewReading(ctx: ScriptContext, study: ReflectionStudy, json: string): ReadingReview",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["field reading", "return sample", "timing residual", "room summary", "setup changed", "acoustics"],
+  },
+  {
+    name: "acoustics.compareDecay",
+    summary: "Compare two exported octave decay summaries. Requires the same ordered positions, source, known ventilation state, explicit matching control ID and distinct file digests. Returns B minus A in seconds per metric and octave. Missing cells stay null. Files and conditions are operator declarations.",
+    signature: "compareDecay(firstJson: string, secondJson: string): DecayDifference",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["decay comparison", "compare decay", "octave differences", "matched decay runs", "acoustics", "reverberation change"],
+  },
+  {
     name: "acoustics.response",
     summary: "Simulate selected first returns using the same reads as acoustics.paths. Delay from direct assumes 343 m/s. The six relative pressure gains assume all unabsorbed energy reflects specularly. Null means no usable band. Compare setup hashes before reusing a file association. No late tail, SPL or performance claim.",
     signature: "response(ctx: ScriptContext, study: ReflectionStudy): RoomResponse",

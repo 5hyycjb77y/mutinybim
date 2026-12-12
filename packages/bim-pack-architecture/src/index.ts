@@ -30,3 +30,4 @@ export { reflectionPaths, exchangeTreatment, type ReflectionStudy } from "./refl
 export { roomResponse, previewImpulse, type ResponsePreview } from "./room-response";
 export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } from "./response-import";
 export { listeningMap, compareListeningMaps, samePositions, type ListeningMap, type ListeningStudy, type ListeningChange } from "./listening-map";
+export { readFieldSummary, checkReadingFile, reviewReading, compareDecay, type FieldReading } from "./field-review";

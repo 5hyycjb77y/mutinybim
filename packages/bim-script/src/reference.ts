@@ -1791,6 +1791,15 @@ export type ListeningComparison = { status: "Not proven"; reason: string } | {
   status: "Compared"; directions: { changed: number; same: number; seatChanged: number; unknown: number };
   pairs: { from: string; to: string; change: "Not proven" | "Seat changed" | "Same" | "Changed" }[];
 };
+export type ReadingReview = { status: "Not proven"; reason: string } | {
+  status: "Same setup"; revision: number; source: string; air: string;
+} | {
+  status: "Timing only"; revision: number; source: string; air: string; panelId: string;
+  markedMs: number; predictedMs: number; differenceMs: number; sampleMs: number; shared: boolean;
+};
+export type DecayDifference = { status: "Not proven"; reason: string } | {
+  status: "Reported B minus A"; source: string; air: string; changes: OctaveDecay[];
+};
 export type OctaveDecay = { bandHz: number; edtSeconds: number | null; t20Seconds: number | null; t30Seconds: number | null };
 export type EarlyTrace = { directSample: number; rateHz: number; binMs: number; peaks: (number | null)[] };
 export type AcousticCut = { widthMm: number; lengthMm: number; thicknessMm: number };

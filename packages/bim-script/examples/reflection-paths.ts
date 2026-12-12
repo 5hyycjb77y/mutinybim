@@ -48,6 +48,20 @@ export default defineScript({
       changed.arrivals[0]?.gains !== null) throw new Error("Missing coefficients must stay unknown.");
     const decay = acoustics.decay("band_hz,edt_s,t20_s,t30_s\n500,0.36,0.39,");
     const trace = acoustics.trace([0, 0.5, 0, -0.7], 8000, 1);
+    // Simulated summary records with explicit dummy digests. Never put a private export in a shared script.
+    const run = (simulation: typeof baseline, rows: typeof decay, token: string) => JSON.stringify({
+      version: 1, simulation, decay: rows, revision: 1, fileDigest: "sha256:" + token.repeat(64),
+      source: "Synthetic", air: "Air on", controls: "demo", notes: "", status: "Unverified operator association",
+    });
+    const a = run(baseline, decay, "a");
+    const b = run(changed, acoustics.decay("band_hz,edt_s,t20_s,t30_s\n500,0.34,0.35,"), "b");
+    const stale = acoustics.reviewReading(ctx, study, a);
+    const current = acoustics.reviewReading(ctx, study, b);
+    const difference = acoustics.compareDecay(a, b);
+    if (stale.status !== "Not proven" || current.status !== "Same setup" || difference.status !== "Reported B minus A") {
+      throw new Error("Check panel association and acquisition settings.");
+    }
+    ctx.report("Synthetic field exercise", { stale, current, difference });
     ctx.report("Synthetic samples only", { baseline, changed, decay, firstBins: trace.peaks.slice(0, 3) });
     ctx.report("Same stock, different surface", { before, after, order });
   },

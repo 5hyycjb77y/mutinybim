@@ -1,4 +1,4 @@
-import { listeningMap, compareListeningMaps, type ListeningMap, type ListeningStudy, roomResponse, octaveDecay, earlyTrace, exchangeTreatment, reflectionPaths, type ReflectionStudy, acousticPanel, TREATMENT_SCHEDULE, treatmentTakeoff, type AcousticPanelSpec } from "@permitzip/bim-pack-architecture";
+import { readFieldSummary, reviewReading, compareDecay, listeningMap, compareListeningMaps, type ListeningMap, type ListeningStudy, roomResponse, octaveDecay, earlyTrace, exchangeTreatment, reflectionPaths, type ReflectionStudy, acousticPanel, TREATMENT_SCHEDULE, treatmentTakeoff, type AcousticPanelSpec } from "@permitzip/bim-pack-architecture";
 import type { ScriptContext } from "./context";
 import { onWorking } from "./working";
 
@@ -21,6 +21,13 @@ export const acoustics = {
   },
   compareMaps(a: ListeningMap, b: ListeningMap) {
     return compareListeningMaps(a, b);
+  },
+  reviewReading(ctx: ScriptContext, study: ReflectionStudy, json: string) {
+    const original = readFieldSummary(json);
+    return onWorking(ctx, "acoustics.reviewReading", (model) => reviewReading(roomResponse(model, study), original));
+  },
+  compareDecay(firstJson: string, secondJson: string) {
+    return compareDecay(readFieldSummary(firstJson), readFieldSummary(secondJson));
   },
   response(ctx: ScriptContext, study: ReflectionStudy) {
     return onWorking(ctx, "acoustics.response", (model) => roomResponse(model, study));

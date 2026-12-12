@@ -1,11 +1,11 @@
 /** @jest-environment node */
 import { measure, measureIn } from "@permitzip/bim-units";
 import {
-  buildSheetSceneFor, evaluateScheduleV2, executeCommand, fieldProviderRegistry, libraryRowsOf, resolveGeometry, sceneToSvg, withUpgradePolicy,
+  payloadDigest, buildSheetSceneFor, evaluateScheduleV2, executeCommand, fieldProviderRegistry, libraryRowsOf, resolveGeometry, sceneToSvg, withUpgradePolicy,
   type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
-import { acousticPanel, listeningMap, compareListeningMaps, roomResponse, previewImpulse, exchangeTreatment, reflectionPaths, ADDON_UI, treatmentTakeoff, TREATMENT_SCHEDULE, type AcousticReport } from "@permitzip/bim-pack-architecture";
+import { checkReadingFile, compareDecay, earlyTrace, octaveDecay, readFieldSummary, reviewReading, acousticPanel, listeningMap, compareListeningMaps, roomResponse, previewImpulse, exchangeTreatment, reflectionPaths, ADDON_UI, treatmentTakeoff, TREATMENT_SCHEDULE, type AcousticReport } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel } from "../src/seed";
 
 const model = createShowcaseDemoModel("showcase-acoustics");
@@ -287,4 +287,84 @@ it("only retires directions involving a moved seat and refuses an invalid seat s
   }
   const missing = listeningMap(model, { ...seating, seatIds: [listener, "missing"] });
   expect(compareListeningMaps(mapA, missing)).toMatchObject({ directions: { unknown: 2 } });
+});
+
+const record = { version: 1, simulation: listening(model), revision: 1, source: "Synthetic", air: "Air on", controls: "same test rig",
+  notes: "Fixture", status: "Unverified operator association", fileDigest: "sha256:" + "0".repeat(64) };
+const parse = (values: object) => readFieldSummary(JSON.stringify({ ...record, ...values }));
+
+it("reviews only an explicitly marked time, replays source bytes and expires even a same-stock setup", () => {
+  const samples = new Float32Array(1200);
+  samples[10] = 0.5;
+  samples[312] = 0.2;
+  const trace = earlyTrace(samples, 24000, 10);
+  const mark = { returnSample: 312, sampleCount: samples.length, panelId: "ac-201-W03" };
+  const reading = parse({ trace, mark });
+  const current = reviewReading(listening(model), reading);
+  if (current.status !== "Timing only") throw new Error(current.status);
+  expect(current.markedMs).toBeCloseTo(302 / 24, 8);
+  expect(current.differenceMs).toBeCloseTo(1.2438885, 6);
+  expect(current.sampleMs).toBeCloseTo(1 / 24, 8);
+  expect(reviewReading(listening(model), parse({ trace, version: undefined, controls: undefined }))).toMatchObject({ status: "Same setup" });
+  const b = edit({ type: "batch_edits", commands: exchangeTreatment(model, ids[2]!, ids[3]!), label: "Swap" });
+  expect(reviewReading(listening(b), reading).status).toBe("Not proven");
+  expect(reviewReading(listening(model), parse({ trace, simulation: { ...record.simulation, directMs: 42 } })).status).toBe("Not proven");
+  for (const mutation of [{ returnSample: 10 }, { returnSample: 100 }, { returnSample: 1200 },
+    { panelId: "unknown" }, { sampleCount: 312 }]) expect(() => parse({ trace, mark: { ...mark, ...mutation } })).toThrow();
+  for (const mutation of [{ version: 9 }, { fileDigest: "invalid" }, { extra: 3 }, { trace: { ...trace, peaks: [1] } }]) {
+    expect(() => parse({ trace, ...mutation })).toThrow();
+  }
+  expect(() => readFieldSummary("x".repeat(65537))).toThrow();
+});
+
+it("checks a re-opened waveform against the actual direct sample, return and complete trace", () => {
+  const wav = Buffer.alloc(44 + 2 * 320);
+  wav.write("RIFF");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(24000, 24);
+  wav.writeUInt32LE(48000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(640, 40);
+  wav.writeInt16LE(16384, 44 + 2 * 4);
+  wav.writeInt16LE(8192, 44 + 2 * 306);
+  const signal = new Float32Array(320);
+  signal[4] = 0.5;
+  signal[306] = 0.25;
+  const trace = earlyTrace(signal, 24000, 4);
+  const mark = { returnSample: 306, sampleCount: 320, panelId: "ac-201-W03" };
+  const fileDigest = payloadDigest(wav);
+  const bytes = wav.buffer as ArrayBuffer;
+  expect(checkReadingFile(parse({ fileDigest, trace, mark }), bytes)?.samples[302]).toBe(0.25);
+  expect(() => checkReadingFile(parse({ fileDigest, trace, mark: { ...mark, returnSample: 307 } }), bytes)).toThrow();
+  const peaks = [...trace.peaks];
+  peaks[0] = 0.4;
+  expect(() => checkReadingFile(parse({ fileDigest, trace: { ...trace, peaks } }), bytes)).toThrow();
+  wav[45] = 12;
+  expect(() => checkReadingFile(parse({ fileDigest, trace }), bytes)).toThrow();
+});
+
+it("keeps unmatched octaves and missing cells unknown and refuses comparisons with unmatched controls", () => {
+  const csv = "band_hz,edt_s,t20_s,t30_s\n500,.25,.39,\n125,,.6,";
+  const bytes = Buffer.alloc(csv.length);
+  bytes.write(csv);
+  const a = parse({ decay: octaveDecay(csv), fileDigest: payloadDigest(bytes) });
+  const b = parse({ decay: octaveDecay("band_hz,edt_s,t20_s,t30_s\n500,.27,.35,.30\n1000,.33,,") });
+  expect(checkReadingFile(a, bytes.buffer as ArrayBuffer)).toBeUndefined();
+  expect(() => checkReadingFile({ ...a, decay: b.decay }, bytes.buffer as ArrayBuffer)).toThrow();
+  const result = compareDecay(a, b);
+  if (result.status !== "Reported B minus A") throw new Error(result.reason);
+  expect(result.changes.map((x) => x.bandHz)).toEqual([125, 500, 1000]);
+  expect(result.changes.map((x) => x.t30Seconds)).toEqual([null, null, null]);
+  expect(result.changes[1]?.t20Seconds).toBeCloseTo(-0.04, 7);
+  const swapped = { ...b.simulation.positions, speakerId: listener, listenerId: study.speakerId };
+  for (const input of [{ air: "Unknown" }, { air: "Air off" }, { controls: undefined }, { source: "Other" },
+    { controls: "different" }, { fileDigest: a.fileDigest }, { simulation: { ...b.simulation, positions: swapped } },
+    { decay: b.decay!.slice(1) }]) expect(compareDecay(a, parse({ ...b, ...input })).status).toBe("Not proven");
+  expect(() => parse({ decay: [...a.decay!, ...a.decay!] })).toThrow();
 });
