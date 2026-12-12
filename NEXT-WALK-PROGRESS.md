@@ -15,3 +15,10 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Ran 12 tests across two suites. All passed, including reload, malformed data and denied storage.
 - Next — find walkable routes to floor taps and room names.
 - Needs a human — confirm the preferred names for frequently used views.
+
+## W3 · Floor and room routing
+
+- Done after local `adb4db68` / fork `9b5f2c37` — bounded grid search and swept shortcuts find paths to taps. Steps follow the highest finish layer on the modelled storey. Extra overlapping storeys disable this single-level map.
+- Ran 16 tests across three suites. Also routed between all 11 room seeds on the private model, both directions. All 110 routes passed their swept checks. This probes walls and floors only. Loose furnishings are outside the camera constraint.
+- Next — animate model door operations on approach, bind touch and keyboard input to the viewer.
+- Needs a human — verify the camera feel on hardware. The provided model has one level and no stairs.
