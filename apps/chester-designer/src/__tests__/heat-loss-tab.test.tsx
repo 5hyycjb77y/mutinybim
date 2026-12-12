@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { mutinyDarkTheme, mutinyDefaultTheme } from "@permitzip/bim-ui";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { mountHeatLoss, unmountHeatLoss } from "../heat-loss-tab";
 import { add, grid, opening } from "./heat-loss-fixture";
@@ -48,4 +49,22 @@ it("does not retain a stale answer for a blank, invalid or incomplete scenario",
   expect(screen.getByText(/opening not matched/)).toBeInTheDocument();
   expect(screen.queryByText(/Whole house:/)).toBeNull();
   expect(screen.getByText(/comparison unavailable/)).toBeInTheDocument();
+});
+
+it.each(["light", "dark"])("uses the scoped %s theme at a 320 px host (DOM, not a layout measurement)", scheme => {
+  const previous = window.matchMedia;
+  host.style.width = "320px";
+  const dark = scheme === "dark";
+  try {
+    window.matchMedia = (query: string) => ({ ...previous(query), matches: dark });
+    start();
+    const wrapper = host.querySelector(".heat-loss")!;
+    expect(wrapper).toHaveAttribute("data-mutiny-scheme", scheme);
+    expect(getComputedStyle(wrapper).getPropertyValue("--mutiny-panel")).toBe((dark ? mutinyDarkTheme : mutinyDefaultTheme).colors.panel);
+    expect(wrapper.querySelectorAll("input")).toHaveLength(8);
+    expect(screen.getByText(/Whole house:/)).toBeVisible();
+  } finally {
+    window.matchMedia = previous;
+    host.style.width = "";
+  }
 });
