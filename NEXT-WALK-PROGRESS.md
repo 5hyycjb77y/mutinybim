@@ -57,3 +57,10 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Ran 29 tests in seven focused suites. All passed. The W7 private jsdom replay booted 11 rooms and opened 14 tabs. Walk in → Stand here → save → visit another room → recall returned to the exact pose. WebGL and canvas were stubbed. The replay verifies event flow only.
 - Next — final typecheck, private bake and review of the suite run.
 - Needs a human — on the iPad use Walk in → Go to → Measure frame rate and keep moving for more than three seconds. Read the measured scene render rate in the lower right. The test compares to 30 fps on this device only. Stationary, hidden, stalled or missing draws return to not proven. No hardware result has been inferred.
+
+## W9 · Concave room destinations
+
+- Done after local `1c9a3e06` / fork `7c5a4270` — a private replay of the app’s actual walk entry points exposed a pre-existing fallback. One crowded, concave room placed its camera outside its outline when no point met the furniture preference. Use the app’s interior-point routine instead of averaging the corners.
+- Ran the entry-point replay twice. Inside the intended room improved from 10 of 11 to 11 of 11. All 110 directed trips passed across 25,371 simulated motion steps. This counts geometry steps, not rendered frames.
+- Next — verify the final app build and hand off the independent walk branch.
+- Needs a human — check views near furnishings in tight rooms. The floor and wall checks do not prevent crossing furniture.
