@@ -25,3 +25,11 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - Ran Share and scheme Jest suites in band. All eight suites and eighteen tests passed. The S2 app typecheck emitted no diagnostics.
 - Next up are stored results and kernel replay, then connecting the active scheme to Share.
 - Needs a human to check the intended recipient before sharing. Existing opt-in tape notes may contain personal text.
+
+## S4 · Stored scheme checks
+
+- Prior Share commit `95f2bdc` local, `e5cbbf8` on the fork.
+- Reused house load, ceiling and clearance checks. Added Openings exit and hardware rules for designated doors. Heat loss compares estimates under identical assumed conditions. Missing inputs and a missing Moves receipt stay “not proven”.
+- Ran the four focused scheme suites in band. All eight tests passed, including an empty model and a missing-result control.
+- Next up are atomic kitchen, wall, furniture, laundry, bookcase and finish replay.
+- Needs a human to confirm design conditions, exit assignments and mechanical travel. No whole-route egress verdict.
