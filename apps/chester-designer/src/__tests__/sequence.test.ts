@@ -55,8 +55,8 @@ test("removed wall before ceiling; missing or id-less entries don't become selec
   expect(house.apply([{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
     { type: "create_element", elementId: "old-wall", kind: "wall", levelId: "L1",
       placement: { kind: "line", start: {x:0,y:0}, end: {x:3000,y:0} } },
-    { type: "create_element", elementId: "lid", kind: "ceiling", levelId: "L1",
-      placement: { kind: "area", outline: [{x:0,y:0},{x:3000,y:0},{x:3000,y:3000},{x:0,y:3000}] } },
+    { type: "create_ceiling", ceilings: [{ ceilingId: "lid", levelId: "L1", heightMm: 2500,
+      outline: [{x:0,y:0},{x:3000,y:0},{x:3000,y:3000},{x:0,y:3000}] }] },
   ], "setup").ok).toBe(true);
   const base = house.raw, map = originalMap(base);
   const after = new House(blankKitchen());
