@@ -17,3 +17,11 @@ Each entry identifies the previous checkpoint. Run `git log --oneline 69ed537d..
 - Next — Connect modelled fixture bodies and directional shadows to the native viewer.
 - Needs a human — Confirm furnishings, blinds and tree shade in person. The patches estimate wall and roof shade only.
 - Previous checkpoint — local `5a18f59570`, fork `77ac021cc8`.
+
+## 3 · Drive native shadows and modelled luminaires from the solar solver
+
+- Done — A single directional key follows the solar vector in orbit and walk. Dusk activates real fixture bodies with assumed optical properties and switchable tint. Draft quality disables real-time shadows. The scene adapter is ready for the controls.
+- Ran — Focused Jest in band, 14 passed. The first app typecheck found two implicit return paths. Both are explicit now and the repeat is running.
+- Next — Apply the finish palette to the renderer, including counters and delayed furniture meshes.
+- Needs a human — Confirm fixture colour and brightness visually. Preview output cannot establish illumination levels.
+- Previous checkpoint — local `58c16ebf59`, fork `866735dd8c`.

@@ -159,6 +159,7 @@ export function estimateRoomSun(site: SunSite, context: DaylightContext): RoomSu
   const directions = DAYLIGHT_DATES.map(({ month, day }) => Array.from({ length: 24 / STEP_H }, (_, i) => {
     const hour = (i + 0.5) * STEP_H, sun = positionAt(site, { month, day, hour });
     if (sun?.up) return { hour, dir: sunDirection(site, sun).plan };
+    return undefined;
   }));
   return context.rooms.map(room => ({
     id: room.id, name: room.name, hasWindows: room.windows.length > 0,
