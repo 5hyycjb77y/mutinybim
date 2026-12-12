@@ -30,7 +30,10 @@ import { daylightModel } from "./daylight-model";
 import { estimateRoomSun, type RoomSunEstimate } from "./room-daylight";
 import { mountRoomDaylight, unmountRoomDaylight } from "./room-daylight-card";
 import { renderChanges, unmountChanges } from "./changes-card";
-import { renderBookcases, unmountBookcases } from "./bookcases-card";
+import { renderShare, unmountShare } from "./share-action";
+import { captureDesign } from "./share-capture";
+import { loadTape } from "./tape";
+import { renderBookcases, unmountBookcases, shareBookcases } from "./bookcases-card";
 import { tapeMeasurements } from "./tape-measurements";
 import { renderTape, unmountTape } from "./tape-tab";
 import { mountXray } from "./xray";
@@ -42,7 +45,7 @@ const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "walls" | "kitchen" | "shower" | "circuits" | "bookcases" | "tape" | "pieces" | "finishes" | "light" | "options" | "changes" | "ask";
+type Tab = "rooms" | "share" | "walls" | "kitchen" | "shower" | "circuits" | "bookcases" | "tape" | "pieces" | "finishes" | "light" | "options" | "changes" | "ask";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -234,7 +237,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["tape", "Tape"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ["changes", "Changes"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["share", "Share"], ["walls", "Walls"], ["tape", "Tape"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ["changes", "Changes"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -245,12 +248,38 @@ const issuesHtml = (problems: Problem[]) => problems.length
 function roomOf(id: string) { const p = house.find(id); return p ? house.roomAt(p.at)?.name ?? "Outside" : ""; }
 const rooms = () => house.rooms().filter(r => r.area > 1).sort((a, b) => b.area - a.area);
 
+function currentSnapshot(includeNotes: boolean) {
+  const rooms = house.rooms(), walls = WALLS(), floors = FLOORS(), pieces = PIECES();
+  const swatch = (list: Swatch[], id: string, key: string) =>
+    list.find(m => m.id === house.el(id)?.values?.[key])?.name;
+  return captureDesign({
+    rooms, walls: house.walls(), selectedId: roomId,
+    pieces: house.furniture().map(p => ({
+      name: p.name, footprint: p.footprint, roomId: rooms.find(r => inside(p.at, r.outline))?.id,
+      finish: swatch(pieces, p.id, "material.id"),
+    })),
+    finishes(id) {
+      const result = new Set<string>();
+      const slab = roomSlab(house, id), floor = slab && swatch(floors, slab.id, "material.top_id");
+      if (floor) result.add("Floor: " + floor);
+      for (const face of roomWallFaces(house, id)) {
+        const finish = swatch(walls, face.id, face.key);
+        if (finish) result.add("Wall: " + finish);
+      }
+      return [...result];
+    },
+    kitchen: readKitchen(house.raw), bookcases: shareBookcases(),
+    observations: loadTape(house.raw.modelId, window.localStorage),
+  }, includeNotes);
+}
+
 function renderPanel() {
   const P = $("panel"); const problems = house.check();
   unmountKitchenCompare(P);
   P.classList.toggle("wide", tab === "ask" && askState.tried.length > 0);
-  P.classList.toggle("tall", tab === "circuits" || tab === "bookcases" || tab === "tape" || tab === "changes" || tab === "light");
+  P.classList.toggle("tall", tab === "share" || tab === "circuits" || tab === "bookcases" || tab === "tape" || tab === "changes" || tab === "light");
   if (tab !== "changes") unmountChanges();
+  if (tab !== "share") unmountShare();
   if (tab !== "bookcases") unmountBookcases();
   if (tab !== "tape") unmountTape();
   if (tab !== "light") unmountRoomDaylight();
@@ -266,6 +295,7 @@ function renderPanel() {
   else if (tab === "changes") renderChanges(P, {
     base: original, now: house.raw, map: circuitsMap(house), tape: appliedTape, differentBase: workBaked !== data.baked,
   });
+  else if (tab === "share") renderShare(P, currentSnapshot);
   else if (tab === "bookcases") renderBookcases(P);
   else if (tab === "tape") {
     const model = house.raw;
