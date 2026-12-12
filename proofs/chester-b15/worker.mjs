@@ -23,7 +23,7 @@ export function wire(scope) {
     const launch = event.source?.url === root;
     const lab = event.source?.url === root + 'shell';
     if (!reply || !(launch || lab)) return;
-    if (event.data === 'start' && !launch) { reply.postMessage({ ok: false }); return; }
+    if (event.data === 'start' && (!launch || !scope.navigator.onLine)) { reply.postMessage({ ok: false }); return; }
     event.waitUntil((async () => {
       try {
         const state = await proof.run(event.data);
