@@ -7,9 +7,11 @@ import type { AppliedTape } from "./applied-tape";
 import { changeChecks, checkNames, type Results } from "./change-checks";
 import type { CircuitMap } from "./circuits";
 import { designChanges, groups, originalMap, type Change } from "./design-changes";
+import { WorkSequence, type SequenceViewer } from "./sequence-card";
 import { panelScheme } from "./panel-scheme";
 
 interface Inputs {
+  viewer?: SequenceViewer;
   base: ModelState; now: ModelState; map: CircuitMap; tape?: readonly AppliedTape[]; differentBase: boolean;
 }
 interface Review { rows: Change[]; before: Results; after: Results }
@@ -64,6 +66,8 @@ function ChangesCard({ input }: { input: Inputs }) {
     </CardHeader>
     <CardContent>
       <Button type="button" onClick={() => window.print()}>Print one-page summary</Button>
+      <WorkSequence key={JSON.stringify([input.now.modelId, input.now.revision, report.rows])}
+        rows={report.rows} base={input.base} now={input.now} viewer={input.viewer}/>
       <h3>Before → Now</h3>
       {checkNames.map(k => <div key={k} className="change-line">
         <strong>{k}</strong>

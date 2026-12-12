@@ -71,6 +71,13 @@ nameFurniture(house); nameKitchen(house);
 
 const viewer = new ModelViewer3D($("stage"), { workerUrl: "./fragments-worker.mjs" });
 viewer.setAuthored(Object.values(house.raw.elements).some(e => ["architecture.roof", "roof", "ceiling"].includes((e as any).kind)) ? { ...house.raw, elements: Object.fromEntries(Object.entries(house.raw.elements).filter(([, e]) => !["architecture.roof", "roof", "ceiling"].includes((e as any).kind))) } as ModelState : house.raw);
+const sequenceViewer = {
+  frameElements: viewer.frameElements.bind(viewer),
+  setGroupSelection(ids: ReadonlySet<string> | null) {
+    viewer.setGroupSelection(ids);
+    Object.assign(viewer, { renderDirty: true }); // Wake the idle renderer even when only clearing.
+  },
+};
 viewer.setVisualStyle("realistic");
 viewer.setOriginGizmo([0, 0, 0], false);
 await viewer.frame(undefined, false);
@@ -297,6 +304,7 @@ function renderPanel() {
   else if (tab === "kitchen") renderKitchen(P);
   else if (tab === "circuits") renderCircuits(P, { house, say, tellMike: prefill => tellMike(prefill) });
   else if (tab === "changes") renderChanges(P, {
+    viewer: sequenceViewer,
     base: original, now: house.raw, map: circuitsMap(house), tape: appliedTape, differentBase: workBaked !== data.baked,
   });
   else if (tab === "share") renderShare(P, currentSnapshot);
