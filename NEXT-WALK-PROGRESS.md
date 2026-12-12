@@ -64,3 +64,11 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Ran the entry-point replay twice. Inside the intended room improved from 10 of 11 to 11 of 11. All 110 directed trips passed across 25,371 simulated motion steps. This counts geometry steps, not rendered frames.
 - Next — verify the final app build and hand off the independent walk branch.
 - Needs a human — check views near furnishings in tight rooms. The floor and wall checks do not prevent crossing furniture.
+
+## W10 · Verification and phone layout
+
+- Done after local `1cd8429d` / fork `4d4c8a96` — stack the two walk buttons at 480 px and below to leave room for other view controls. Parsing the CSS gives a 124 px right edge at 375 px. This is a layout calculation, not a screenshot.
+- The app typecheck passed at W9. The private build passed its privacy gate, and jsdom with the WebGL viewer and canvas stubbed opened all 14 tabs and exercised enter, save, glide and recall. The full Chester suite at W7 passed 331 tests in 53 suites. W8 focused coverage passed 29 tests including the meter. The repository-wide suite was not run.
+- Replayed all 15 doors against 19 native mesh buffers produced by the viewer’s elementSolids. In a Three scene without rasterization, the closed envelope differed by less than 0.001 mm, each door moved, frames stayed fixed, and all native meshes were restored without model changes.
+- Next — Opus can integrate the branch. The optional window.chester.walk view adapter has no dependency on the other tracks.
+- Needs a human — hardware frame rate, touch comfort and rendered contrast remain not proven. Test both appearance settings on phone and tablet. Follow W8 for live timing. Furniture avoidance, overlapping storeys and physical door travel certification are outside this walk preview.

@@ -234,6 +234,10 @@
   .walk-tip { max-width:calc(100vw - 166px); position:fixed; z-index:5; right:16px; bottom:96px; font-size:12px; pointer-events:none; text-align:right; }
   .walk-menu:has(.walk-notice) ~ .walk-tip { display:none; }
   @media (max-width: 600px) { .walk-row [data-slot="button"] { font-size:13px; padding-inline:7px; } }
+  @media (max-width: 480px) {
+    .walk-row { width:112px; display:grid; }
+    .walk-tray { max-height:calc(100dvh - 208px); }
+  }
   body.walking #chester-xray { display:none; }
   body.walking #walkhint { display:block; } body.walking #panel, body.walking header, body.walking #say { opacity:0; pointer-events:none; transition:opacity .3s; }
   #loading { position:fixed; inset:0; display:grid; place-items:center; background:var(--paper); z-index:20; font:600 26px var(--serif); transition:opacity .5s; }
