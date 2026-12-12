@@ -4,6 +4,7 @@ import {
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type LinkedReferenceModel, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, boxConvex, p3, slideContactInterval, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { sweepTurn } from "./geometry/turn";
 import { moveCeilingEnvelope, moveClassEnvelope, moveStairOuter, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
 import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
@@ -12,6 +13,11 @@ import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFlo
 /** Complete native model, one placed body; displacements from its parked pose in its own frame. */
 export interface StraightMove {
   partId: string; kind: "slide" | "unsupported"; localAxis: Vec3; fromMm: number; toMm: number;
+}
+/** One rigid part. Positive angles follow the right hand around the as-drawn
+ * local axis through localPivotMm (default insertion point), relative to parked. */
+export interface TurnMove {
+  partId: string; kind: "turn"; localAxis: Vec3; localPivotMm?: Vec3; fromDeg: number; toDeg: number;
 }
 /** Trusted host evidence only. A world-mm outer bound can exclude, never witness a contact.
  * Every known attachment must have a row, including an unloaded one with no bound. */
@@ -83,7 +89,21 @@ export interface MoveAnswer {
   coverage: { id: string; grade: "exact" | "outer" | "unknown" | "reference"; reason: string }[];
   basis: { modelId: string; revision: number; moveKey: string; geometryKey: string; contact: "closed"; toleranceMm: 0 };
 }
-export function isMoveAnswerCurrent(a: MoveAnswer, b: MoveAnswer): boolean {
+export interface TurnBracket {
+  loDeg: number; hiDeg: number; widthDeg: number;
+}
+/** Angles are signed poses. Only travelDeg is unsigned progress from the start. */
+export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
+  kind: "turn";
+  contacts: (TurnBracket & { partId: string; obstacleId: string; atDeg: number; overlapMm: number })[];
+  firstContactDeg: TurnBracket | null;
+  unresolvedEvidence: { obstacleId: string; reason: string; travelDeg: number }[];
+  prefix: { travelDeg: number; includesLimit: boolean; limits: MovePrefix["limits"] };
+  /** Certified floor across all pieces and best measured upper bound on exact
+   * bodies. A scene containing only outer bounds has no measured minimum. */
+  minimumClearance: { lowerMm: number; upperMm: number | null; atDeg: number | null; obstacleId: string | null } | null;
+}
+export function isMoveAnswerCurrent(a: Pick<MoveAnswer, "basis">, b: Pick<MoveAnswer, "basis">): boolean {
   return a.basis.modelId === b.basis.modelId && a.basis.revision === b.basis.revision &&
     a.basis.moveKey === b.basis.moveKey && a.basis.geometryKey === b.basis.geometryKey;
 }
@@ -263,9 +283,9 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
   return checkTravel(model, spec, links, model.elements[spec.partId]);
 }
 
-/** Only the moving instance is projected. All stationary copies and indexes
- * continue to use the saved model, including when parked at the other end. */
-function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
+/** One census for both paths. Only the moving instance may be projected.
+ * Stationary typical copies always come from the saved model. */
+function moveScene(model: ModelState, spec: StraightMove | TurnMove, links: readonly MoveLink[], movers: BimElement | undefined) {
   const obstacleBodies: [string, Body][]=[];
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Multiple levels can share a display name. Never choose one by insertion order.
@@ -305,6 +325,11 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const massing=native.filter(e=>e.kind==="site" && e.visualContext?.surroundingMassing?.length)
     .map(e=>({id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}));
   const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
+  return { moving, obstacleBodies, basis, note, massing, coverage };
+}
+
+function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
+  const { moving, obstacleBodies, basis, note, massing, coverage } = moveScene(model, spec, links, movers);
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
     prefix:{distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:spec.partId}]},firstContactMm:null,clearBeforeMm:0,
@@ -369,6 +394,89 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     firstContactMm:first!==undefined && first<=uncertainty?first:null,clearBeforeMm:distanceMm,coverage:[...coverage,...massing],basis};
 }
 
+
+/** One hypothetical revolute joint for a placed part. A nearby envelope may
+ * limit the proven prefix but cannot establish a hit or a measured gap. */
+export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly MoveLink[]): TurnMoveAnswer {
+  const part = model.elements[spec.partId];
+  const { moving, obstacleBodies, basis, coverage, note, massing } = moveScene(model, spec, links, part);
+  const contacts: TurnMoveAnswer["contacts"] = [];
+  const unresolvedEvidence: TurnMoveAnswer["unresolvedEvidence"] = [];
+  const progress = (deg: number) => Math.abs(deg-spec.fromDeg);
+  const startOf = (b: Pick<TurnBracket, "loDeg" | "hiDeg">) => Math.min(progress(b.loDeg), progress(b.hiDeg));
+  const uncertainty = (obstacleId: string, reason: string, travelDeg = 0) => {
+    unresolvedEvidence.push({ obstacleId, reason, travelDeg });
+  };
+  const local = spec.localPivotMm ?? [0, 0, 0];
+  const axis = part?.kind === "part" && spec.localAxis?.length === 3 ? axisOf(part, spec.localAxis) : null;
+  const [x, y, z] = mountPoint(part?.kind === "part" ? part.mount : undefined, local);
+  const xy = part?.kind === "part" ? partToWorld(part, { x, y }) : null;
+  const pivot = xy && part?.kind === "part" ? p3(xy.x, xy.y, z + partBaseMm(model, part)) : null;
+  // Identical parked solids can have different insertion points and hence
+  // different paths. Bind the resolved frame as well as the authored request.
+  basis.geometryKey = sha256HexOf(canonicalJson([basis.geometryKey, pivot, axis]));
+  const validPath = spec.kind === "turn" && axis && finite(axis) && pivot && finite(pivot) && local.length === 3 &&
+    Math.max(Math.abs(spec.fromDeg), Math.abs(spec.toDeg)) <= 360_000;
+  if (moving.grade === "unknown" || !validPath) uncertainty(spec.partId, moving.grade === "unknown" ? moving.reason : "invalid-turn-axis-or-angle");
+  let lowerMm = Infinity;
+  let best: { upperMm: number; atDeg: number; obstacleId: string } | undefined;
+  // A sphere about the joint encloses every orientation. Distant pairs
+  // cannot improve an already measured minimum, even on a full revolution.
+  const distanceFromPivot = (p: P3) => pivot ? Math.hypot(p.x-pivot.x, p.y-pivot.y, p.z-pivot.z) : Infinity;
+  let radius = 0;
+  for (const a of moving.pieces) for (const p of a.points) radius = Math.max(radius, distanceFromPivot(p));
+  const hasUnknown = obstacleBodies.some(([, o]) => o.grade === "unknown");
+  for (const [id, obstacle] of obstacleBodies) {
+    coverage.push({ id, grade: obstacle.grade, reason: note(id, obstacle.reason) });
+    if (obstacle.grade === "reference") continue;
+    if (obstacle.grade === "unknown") { uncertainty(id, obstacle.reason); continue; }
+    if (!validPath || !pivot || !axis) continue;
+    const exact = moving.grade === "exact" && obstacle.grade === "exact";
+    for (const b of obstacle.pieces) {
+      const { min, max } = aabbOfPoints(b.points);
+      const separation = Math.max(min.x-pivot.x, pivot.x-max.x, min.y-pivot.y, pivot.y-max.y, min.z-pivot.z, pivot.z-max.z);
+      const bound = hasUnknown || contacts.length || unresolvedEvidence.length ? 0 : best?.upperMm ?? Infinity;
+      if (separation > radius + bound + 1024*Number.EPSILON*Math.max(1, separation, distanceFromPivot(min), distanceFromPivot(max))) continue;
+      for (const a of moving.pieces) {
+        const result = sweepTurn(a, b, pivot, axis, spec.fromDeg, spec.toDeg);
+        if (result.state === "clear") {
+          lowerMm = Math.min(lowerMm, result.lowerMm);
+          if (exact && (!best || result.upperMm < best.upperMm)) best = { upperMm: result.upperMm, atDeg: result.atDeg, obstacleId: id };
+        } else if (result.state === "not-proven") {
+          uncertainty(id, result.reason, result.travelDeg);
+        } else if (!exact) {
+          uncertainty(id, obstacle.grade !== "exact" ? obstacle.reason : "moving-body-is-outer", startOf(result));
+        } else {
+          const { loDeg, hiDeg, atDeg, overlapMm } = result;
+          contacts.push({ partId: spec.partId, obstacleId: id, atDeg, overlapMm, loDeg, hiDeg, widthDeg: hiDeg-loDeg });
+        }
+      }
+    }
+  }
+  contacts.sort((a, b) => progress(a.atDeg)-progress(b.atDeg) || byCodePoint(a.obstacleId,b.obstacleId));
+  unresolvedEvidence.sort((a, b) => a.travelDeg-b.travelDeg || byCodePoint(a.obstacleId,b.obstacleId));
+  const unresolved = [...new Set(unresolvedEvidence.map(e => e.obstacleId))].sort(byCodePoint);
+  const first = contacts[0], unknownAt = unresolvedEvidence[0]?.travelDeg ?? Infinity;
+  // Different pieces can have overlapping brackets. Use the earliest proven
+  // prefix across them all, and the earliest witnessed pose as the other end.
+  const start = contacts.reduce((d, c) => Math.min(d, startOf(c)), Infinity);
+  const travelDeg = Math.min(start, unknownAt, progress(spec.toDeg) || 0);
+  const limits: MovePrefix["limits"] = [
+    ...[...new Set(contacts.filter(c => startOf(c) === travelDeg).map(c => c.obstacleId))].map(obstacleId => ({kind:"witness" as const, obstacleId})),
+    ...[...new Set(unresolvedEvidence.filter(e => e.travelDeg === travelDeg).map(e => e.obstacleId))].map(obstacleId => ({kind:"uncertainty" as const, obstacleId})),
+  ];
+  let firstContactDeg: TurnBracket | null = null;
+  if (first && progress(first.atDeg) <= unknownAt) {
+    const bound = spec.fromDeg + (spec.toDeg < spec.fromDeg ? -start : start);
+    const loDeg = Math.min(bound, first.atDeg), hiDeg = Math.max(bound, first.atDeg);
+    firstContactDeg = { loDeg, hiDeg, widthDeg: hiDeg-loDeg };
+  }
+  const state = first ? "blocked" : unresolved.length ? "not-proven" : "clear";
+  return { kind: "turn", state, contacts, firstContactDeg, unresolved, unresolvedEvidence,
+    prefix: { travelDeg, includesLimit: limits.length === 0, limits }, coverage: [...coverage, ...massing], basis,
+    minimumClearance: state === "clear" && Number.isFinite(lowerMm)
+      ? { lowerMm, upperMm: best?.upperMm ?? null, atDeg: best?.atDeg ?? null, obstacleId: best?.obstacleId ?? null } : null };
+}
 
 /** Same hypothetical named trajectory for the editor and script, no writes.
  * Callers must supply the linked coverage facts, including the unknown row

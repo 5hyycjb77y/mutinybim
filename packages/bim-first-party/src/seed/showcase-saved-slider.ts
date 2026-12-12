@@ -61,6 +61,7 @@ export function showcaseSavedSliderSheet(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "SYNTHETIC TRANSFER CELL", bold: true }] },
         { runs: [{ text: "Open the plan viewport and select SHUTTLE-1. Check travel in the Inspector. Move POST-1 450 mm toward the guide, then recheck. The saved slide does not authorize physical motion." }] },
+        { runs: [{ text: "Before moving POST-1, try a separate swing in checks.move. Turn showcase-slider-shuttle clockwise 180° about a vertical pivot 700 mm to its right. The shuttle meets the post mid-turn. Its saved slide stays unchanged." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g440-saved-slider", sheetId, viewId, center: { x: 175, y: 130 }, scale: 20, title: "none" },

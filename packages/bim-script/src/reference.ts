@@ -2407,6 +2407,15 @@ export interface MoveAnswer {
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
+export interface TurnBracket { loDeg:number; hiDeg:number; widthDeg:number }
+export interface TurnMoveAnswer {
+  kind:"turn"; state:"clear"|"blocked"|"not-proven"; firstContactDeg:TurnBracket|null;
+  contacts:(TurnBracket & {partId:string;obstacleId:string;atDeg:number;overlapMm:number})[];
+  unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travelDeg:number}[];
+  prefix:{travelDeg:number;includesLimit:boolean;limits:MoveAnswer["prefix"]["limits"]};
+  minimumClearance:{lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null}|null;
+  coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"];
+}
 export interface ClashReport {
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";

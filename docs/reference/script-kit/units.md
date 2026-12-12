@@ -6,6 +6,7 @@ Typed lengths and other measures. Every length a kit function takes is a `units.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`units.deg`](#unitsdeg): Make an angle in degrees for a hinge turn or another angular quantity.
 - [`units.mm`](#unitsmm): A length in millimetres.
 - [`units.m`](#unitsm): A length in metres.
 - [`units.in`](#unitsin): A length in inches.
@@ -17,6 +18,32 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`units.of`](#unitsof): A quantity of any kind in any unit the unit library knows (an airflow, a load, a pressure).
 - [`units.parse`](#unitsparse): Read a displayed quantity as a measure.
 - [`units.in_`](#unitsin_): A measure's value in a unit (`units.in_(width, "in")` is 24 for a 24 in width).
+
+## units.deg
+
+Make an angle in degrees for a hinge turn or another angular quantity.
+
+```ts
+deg(value: number): Measure
+```
+
+Topics: angle, degrees, rotation
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Quarter turn in radians", units.in_(units.deg(90), "rad"));
+  },
+});
+```
+
+</details>
 
 ## units.mm
 

@@ -1,6 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { checkStraightMove, type StraightMove, type MoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { checkStraightMove, checkTurnMove, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
@@ -426,7 +426,27 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
   return { scope, total: visible.length, runEnds, partConnectors, intentionalCount, byDomain, summary };
 }
 
-export type MoveCheckSpec = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
+type SlideCheck = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
+type TurnCheck = Omit<SlideCheck, "kind"> & { kind: "turn"; localPivot?: readonly [Measure, Measure, Measure] };
+export type MoveCheckSpec = SlideCheck | TurnCheck;
+
+/** Inclusive contact over authored solids. Visual assets are presentation only. */
+function move(ctx: ScriptContext, spec: SlideCheck): MoveAnswer;
+function move(ctx: ScriptContext, spec: TurnCheck): TurnMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer {
+  return onCompleteWorking(ctx, "checks.move", model => {
+    const links = moveLinks(ctx, "checks.move");
+    const { partId, kind, localAxis, from, to } = spec;
+    if (kind === "turn") {
+      const p = spec.localPivot;
+      return checkTurnMove(model, { partId, kind, localAxis,
+        localPivotMm: p ? [measureIn(p[0], "mm"), measureIn(p[1], "mm"), measureIn(p[2], "mm")] : [0, 0, 0],
+        fromDeg: measureIn(from, "deg"), toDeg: measureIn(to, "deg") }, links);
+    }
+    return checkStraightMove(model, { partId, kind, localAxis, fromMm: measureIn(from, "mm"), toMm: measureIn(to, "mm") }, links);
+  });
+}
 export const checks = {
   /**
    * Segments and fittings that reach no equipment: by default no part joined
@@ -438,14 +458,7 @@ export const checks = {
   orphanRuns(ctx: ScriptContext, options: OrphanRunsOptions = {}): OrphanRunsReport {
     return onWorking(ctx, "checks.orphanRuns", (model) => orphanRuns(model, options));
   },
-  /** Inclusive contact check over modeled solids. A 3D-only render asset is
-   * not a physical body. The check neither edits nor certifies its pixels. */
-  move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer {
-    return onCompleteWorking(ctx, "checks.move", model => {
-      return checkStraightMove(model,{partId:spec.partId, kind:spec.kind,localAxis:spec.localAxis,
-        fromMm:measureIn(spec.from,"mm"),toMm:measureIn(spec.to,"mm")},moveLinks(ctx,"checks.move"));
-    });
-  },
+  move,
   /** Check one upper stair connection, including unbound and unmeasurable cases that a finding count cannot distinguish. */
   stairArrival(ctx: ScriptContext, stairId: string, spec: { readonly tolerance?: Measure } = {}): StairArrivalCheck {
     return onWorking(ctx, "checks.stairArrival", model => {

@@ -14,6 +14,7 @@ import type { WorkNotes } from "./provenance";
 
 /** Quantities in the units people write: `units.ft(12)`, `units.ftUS(100)`, `units.in(18)`. */
 export const units = {
+  deg: (v: number): Measure => measure("angle", v, "deg"),
   mm: (v: number): Measure => measure("length", v, "mm"),
   m: (v: number): Measure => measure("length", v, "m"),
   in: (v: number): Measure => measure("length", v, "in"),

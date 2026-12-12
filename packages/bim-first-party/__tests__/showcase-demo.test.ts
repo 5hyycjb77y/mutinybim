@@ -15,7 +15,7 @@
 import { savedSliderStatus, executeCommand, buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
-import { checkResolvedSliderTravel, activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { checkResolvedSliderTravel, checkTurnMove, activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
@@ -78,6 +78,13 @@ describe("createShowcaseDemoModel", () => {
     if (aligned.state !== "aligned") throw new Error("Showcase shuttle is not aligned");
     const links = [{ id: "$linked-inventory" }];
     expect(checkResolvedSliderTravel(model, aligned.resolution, links)).toMatchObject({ state: "not-proven", contacts: [] });
+
+    // A separate hypothetical turn of the very same shuttle. Unknown
+    // inventory withholds global first contact but cannot erase a witness.
+    const turn = checkTurnMove(model, { kind: "turn", partId: shuttleId, localAxis: [0, 0, 1],
+      localPivotMm: [700, 0, 0], fromDeg: 0, toDeg: -180 }, links);
+    expect(turn).toMatchObject({ state: "blocked", firstContactDeg: null, contacts: [{ obstacleId: postId }] });
+    expect(savedSliderStatus(model, shuttleId)).toEqual(aligned);
 
     const moved = executeCommand(model, { type: "move_elements", ids: [postId], delta: { x: 0, y: -450 } });
     if (!moved.ok) throw new Error(moved.error.message);

@@ -492,6 +492,13 @@ export default defineScript({
     topics: ["refused", "refusal", "error", "catch", "code", "already exists", "element ids", "branch"],
   },
   {
+    name: "units.deg",
+    summary: "Make an angle in degrees for a hinge turn or another angular quantity.",
+    signature: "deg(value: number): Measure",
+    example: layout(`    ctx.report("Quarter turn in radians", units.in_(units.deg(90), "rad"));`),
+    topics: ["angle", "degrees", "rotation"],
+  },
+  {
     name: "units.mm",
     summary: "A length in millimetres.",
     signature: "mm(value: number): Measure",
@@ -2527,12 +2534,17 @@ export default defineScript({
   },
   {
     name: "checks.move",
-    summary: "Check the whole straight translation of one placed box part in its local axes. Contact includes touching, with no clearance margin: any positive gap, however small, reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.",
-    signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): MoveAnswer",
+    summary: "Check one placed rigid part over a straight slide (lengths) or hinge turn (units.deg). Give the axis and optional pivot in the as-drawn part frame. Angles are right-handed offsets from parked, in travel order. Touch counts with zero margin. A turn reports a first-contact bracket and witnessed overlap, or clearance bounds and the best measured angle. An earlier unknown withholds first contact. Unresolved grazing, missing inventory or a possible hit on an outer bound cannot prove Clear. Only exact bodies witness hits. Use reads.all and the hinged-door-travel example. Saved sliders remain straight.",
+    signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): MoveAnswer; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): TurnMoveAnswer",
     example: layout(`    const answer = checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000)});\n    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
       firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
-      unresolvedCount: answer.unresolved.length });`, "{ all: true }"),
-    topics: ["move", "translation", "stroke", "service pull-out"],
+      unresolvedCount: answer.unresolved.length });
+    // Showcase G-440. A separate swing leaves the saved slide unchanged.
+    const arc = checks.move(ctx, { kind:"turn", partId:"showcase-slider-shuttle", localAxis:[0,0,1],
+      localPivot:[units.mm(700), units.mm(0), units.mm(0)], from:units.deg(0), to:units.deg(-180) });
+    ctx.report("swing", { state:arc.state, first:arc.firstContactDeg, witness:arc.contacts[0] ?? null,
+      minimumClearance:arc.minimumClearance, unresolved:arc.unresolvedEvidence.slice(0,3) });`, "{ all: true }"),
+    topics: ["move", "translation", "stroke", "service pull-out", "door swing", "hinge", "turn", "rotation", "revolute joint", "swing clearance", "first contact", "door hits bed", "turning travel"],
   },
   {
     name: "checks.stairArrival",
