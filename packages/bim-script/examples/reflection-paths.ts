@@ -29,6 +29,8 @@ export default defineScript({
     ctx.edit({ type: "create_group", groupId: "path.group", name: "Panel study" });
     ctx.edit({ type: "assign_elements_to_group", groupId: "path.group", ids: [...seats, ...panelIds] });
     const study = { speakerId: seats[0]!, listenerId: seats[1]!, height: mm(1200), panelIds };
+    const seating = { seatIds: seats, height: mm(1200), panelIds };
+    const pinned = acoustics.listeningMap(ctx, seating);
     const baseline = acoustics.response(ctx, study);
     const before = acoustics.paths(ctx, study);
     const cuts = () => acoustics.takeoff(ctx, panelIds).cuts.sort((a, b) => a.product.localeCompare(b.product));
@@ -38,6 +40,9 @@ export default defineScript({
     if (before.status !== "Geometry only" || after.status !== "Geometry only" ||
       before.reflections[0]?.role !== "absorber" || after.reflections[0]?.role !== "reflector" ||
       JSON.stringify(cuts()) !== JSON.stringify(order)) throw new Error("Check the hit panel and stock order.");
+    const comparison = acoustics.compareMaps(pinned, acoustics.listeningMap(ctx, seating));
+    if (comparison.status !== "Compared" || comparison.directions.unknown !== 2) throw new Error("No absorption reports.");
+    ctx.report("Seat map", comparison);
     const changed = acoustics.response(ctx, study);
     if (baseline.status !== "Simulation" || changed.status !== "Simulation" || baseline.setup === changed.setup ||
       changed.arrivals[0]?.gains !== null) throw new Error("Missing coefficients must stay unknown.");

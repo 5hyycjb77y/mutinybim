@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
 import { elementsOfKind, organizationOf, partGroupName, type ModelState } from '@permitzip/bim-kernel'
-import { roomResponse, exchangeTreatment, reflectionPaths, treatmentTakeoff, TREATMENT_GROUP } from '@permitzip/bim-pack-architecture'
+import { listeningMap, roomResponse, exchangeTreatment, reflectionPaths, treatmentTakeoff, TREATMENT_GROUP } from '@permitzip/bim-pack-architecture'
 import { measure, measureIn, type Measure } from '@permitzip/bim-units'
 import { Button, Label, NativeSelect } from '@permitzip/bim-ui'
 import { ArrowLeftRight, X } from 'lucide-react'
@@ -93,6 +93,9 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
     }
     return reflectionPaths(model, study)
   }, [model, study, group.id, ids, from, to])
+  const map = useMemo(() => listen ? listeningMap(model, {
+    seatIds: ids.seats, panelIds: ids.panels, height: measure('length', 1200, 'mm'),
+  }) : null, [model, ids, listen])
   const response = useMemo(() => listen === null || paths.status === 'Not proven' ? null : roomResponse(model, study), [model, study, paths, listen])
   const choose = (label: string, options: string[], value: string, set: (id: string) => void, except?: string) => (
     <Label className="flex min-w-0 flex-col items-stretch gap-1 text-xs">{label}
@@ -131,7 +134,10 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
     {seats}
     <p className="text-muted-foreground">Assumed height 1,200 mm above each seat origin</p>
     <Button size="sm" variant="outline" aria-expanded={!!listen} onClick={() => setListen(!listen)}>{listen ? 'Back to lengths' : 'Room response'}</Button>
-    {response && <RoomResponse result={response} revision={model.revision} active={!!listen} />}
+    {response && <RoomResponse
+      seatMap={map && { map, seats: ids.seats.map((id) => ({ id, label: mark(model, id) })),
+        select: (a, b) => { setFrom(a); setTo(b); setError('') } }}
+      result={response} revision={model.revision} active={!!listen} />}
     {!listen && <div className="space-y-2 border-y py-2" aria-live="polite">
       <div className="flex justify-between font-medium"><span>Direct</span><span>{paths.direct.blockedBy.length ? 'Panel in path' : metres(paths.direct.length)}</span></div>
       {paths.reflections.map((r) => <div key={r.panelId}>

@@ -884,6 +884,20 @@ export default defineScript({
     topics: ["acoustics", "reflection paths", "image source", "first reflection", "direct path", "speaker", "listener", "ceiling cloud", "listening position"],
   },
   {
+    name: "acoustics.listeningMap",
+    summary: "Pin a listening map for 2 to 8 distinct seat IDs and up to 64 panels. Read seats, panels, types, hosts and levels as for acoustics.paths. Reciprocal first returns use one entry per unordered pair. Keep the map for acoustics.compareMaps and report the compact comparison.",
+    signature: "listeningMap(ctx: ScriptContext, study: ListeningStudy): ListeningMap",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["seat map", "listening map", "seat pairs", "acoustics", "room listening", "seat comparison"],
+  },
+  {
+    name: "acoustics.compareMaps",
+    summary: "Compare two listening maps by seat ID and position. Totals cover both directions for the second map. Same means identical 24 kHz synthetic impulse samples, independent of file association or stock. Missing evidence stays Not proven. In the editor, use Loop A/B or Blind X/Y to listen.",
+    signature: "compareMaps(a: ListeningMap, b: ListeningMap): ListeningComparison",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["blind listening", "A/B listening", "compare layouts", "same BOM", "acoustics", "compare seat maps", "blind X/Y"],
+  },
+  {
     name: "acoustics.response",
     summary: "Simulate selected first returns using the same reads as acoustics.paths. Delay from direct assumes 343 m/s. The six relative pressure gains assume all unabsorbed energy reflects specularly. Null means no usable band. Compare setup hashes before reusing a file association. No late tail, SPL or performance claim.",
     signature: "response(ctx: ScriptContext, study: ReflectionStudy): RoomResponse",

@@ -1783,6 +1783,14 @@ export type RoomResponse = { status: "Not proven"; reason: string } | {
   positions: { speakerId: string; listenerId: string; speakerMm: ReflectionPointMm; listenerMm: ReflectionPointMm };
   arrivals: { panelId: string; mark: string; basis: string; delayMs: number; gains: (number | null)[] | null }[];
 };
+export type ListeningStudy = { seatIds: readonly string[]; panelIds: readonly string[]; height: Measure };
+export type ListeningMap = { status: "Not proven"; reason: string } | {
+  status: "Listening map"; pairs: { from: string; to: string; response: RoomResponse }[];
+};
+export type ListeningComparison = { status: "Not proven"; reason: string } | {
+  status: "Compared"; directions: { changed: number; same: number; seatChanged: number; unknown: number };
+  pairs: { from: string; to: string; change: "Not proven" | "Seat changed" | "Same" | "Changed" }[];
+};
 export type OctaveDecay = { bandHz: number; edtSeconds: number | null; t20Seconds: number | null; t30Seconds: number | null };
 export type EarlyTrace = { directSample: number; rateHz: number; binMs: number; peaks: (number | null)[] };
 export type AcousticCut = { widthMm: number; lengthMm: number; thicknessMm: number };

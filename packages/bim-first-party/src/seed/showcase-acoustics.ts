@@ -96,7 +96,7 @@ export function showcaseAcoustics(): Command[] {
         { runs: [{ text: "Compare W01 and W05. Changing the air gap moves the face while preserving the cut size." }] },
         { runs: [{ text: "W marks locate wall panels. C marks locate overhead panels below the backing plane." }] },
         { runs: [{ text: "LISTENING POSITIONS   /   S1–S6", bold: true }] },
-        { runs: [{ text: "Open Reflection paths in 3D and on the Architecture tab. In Room response, compare S1 to S4 before and after exchanging W03 and W04. Import a mono impulse WAV or octave decay CSV." }] },
+        { runs: [{ text: "Open Reflection paths in 3D and on the Architecture tab. In Room response, pin A and swap W03 with W04. Try Blind X/Y at S1 to S4 and inspect the seat map. Import a mono impulse WAV or decay CSV." }] },
         { runs: [{ text: "Synthetic absorption data only. Verify mounts, fire performance and air paths separately." }] },
       ] },
   );

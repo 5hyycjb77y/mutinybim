@@ -5,7 +5,7 @@ import {
   type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
-import { acousticPanel, roomResponse, previewImpulse, exchangeTreatment, reflectionPaths, ADDON_UI, treatmentTakeoff, TREATMENT_SCHEDULE, type AcousticReport } from "@permitzip/bim-pack-architecture";
+import { acousticPanel, listeningMap, compareListeningMaps, roomResponse, previewImpulse, exchangeTreatment, reflectionPaths, ADDON_UI, treatmentTakeoff, TREATMENT_SCHEDULE, type AcousticReport } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel } from "../src/seed";
 
 const model = createShowcaseDemoModel("showcase-acoustics");
@@ -254,4 +254,37 @@ it("never fills an unknown, conflicted or above-one coefficient, and refuses a b
   expect(roomResponse(obstructed, { ...study, listenerId: "seat-201-S6" }).status).toBe("Not proven");
   const blocked = edit({ type: "set_parameters", id: "ac-201-W02", scope: "instance", values: { ac_gap: 3000 } });
   expect(listening(blocked).arrivals.some((r) => r.mark === "W03")).toBe(false);
+});
+
+const positions = Array.from({ length: 6 }, (_, i) => "seat-201-S" + (i + 1));
+const seating = { seatIds: positions, panelIds: ids, height: study.height };
+const mapA = listeningMap(model, seating);
+it("checks each physical pair once, distinguishes the playback control from expired evidence, and preserves unknowns", () => {
+  const swapped = edit({ type: "batch_edits", commands: exchangeTreatment(model, ids[2]!, ids[3]!), label: "Swap" });
+  const mapB = listeningMap(swapped, { ...seating, seatIds: [...positions].reverse() });
+  const result = compareListeningMaps(mapA, mapB);
+  if (result.status !== "Compared") throw new Error(result.reason);
+  expect(result.pairs).toHaveLength(15);
+  expect(result.directions).toEqual({ changed: 16, same: 6, unknown: 8, seatChanged: 0 });
+  for (const pair of result.pairs) {
+    for (const [speakerId, listenerId] of [[pair.from, pair.to], [pair.to, pair.from]] as const) {
+      const clips = [model, swapped].map((m) => {
+        const r = roomResponse(m, { ...study, speakerId, listenerId });
+        return r.status === "Simulation" ? previewImpulse(r, 24000) : null;
+      });
+      const [a, b] = clips;
+      expect(pair.change).toBe(!a || !b ? "Not proven" : a.every((v, i) => v === b[i]) ? "Same" : "Changed");
+    }
+  }
+  expect(compareListeningMaps(mapA, mapA)).toMatchObject({ directions: { same: 22, changed: 0, unknown: 8 } });
+});
+it("only retires directions involving a moved seat and refuses an invalid seat set", () => {
+  const moved = edit({ type: "move_elements", ids: [listener], delta: { x: 300, y: 0 } });
+  expect(compareListeningMaps(mapA, listeningMap(moved, seating))).toMatchObject({ directions: { seatChanged: 10, changed: 0 } });
+  for (const seatIds of [[], [listener], [listener, listener], Array.from({ length: 9 }, (_, i) => String(i))]) {
+    const invalid = listeningMap(model, { ...seating, seatIds });
+    expect(compareListeningMaps(invalid, mapA).status).toBe("Not proven");
+  }
+  const missing = listeningMap(model, { ...seating, seatIds: [listener, "missing"] });
+  expect(compareListeningMaps(mapA, missing)).toMatchObject({ directions: { unknown: 2 } });
 });

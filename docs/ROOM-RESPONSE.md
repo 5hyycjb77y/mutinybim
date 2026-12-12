@@ -38,3 +38,11 @@ The trace shows quarter-millisecond absolute peaks for up to 50 ms after the mar
 Fix mic and source positions and heights, seating, table, occupancy, ventilation setting, playback level and recorder gain. Record calibration and the test order. Repeat A and B in a counterbalanced order. Capture a response per position, an air-on background reading with the source silent and a separate matched speech clip. Ask each listener whether they hear the far seat without leaning in or asking for more volume. Retain failures and missing runs. Report room decay, mechanical background and any separately tested isolation independently. This demonstration provides no field measurements or acceptance decision.
 
 For scripts, see [acoustics.response, acoustics.decay and acoustics.trace](reference/script-kit/acoustics.md) and the runnable `reflection-paths` example. Never embed private audio in a shared script.
+
+## Listen across the table
+
+Pin A before exchanging panel types. **Seat map** compares the current layout with the pin, once per physical pair for two to eight seats. Rows speak and columns listen. The reciprocal model shares results between directions. Choose a cell to move the overlay and player together. Larger groups can still compare a single fixed pair.
+
+**Loop A/B** starts two clips on one audio clock. Switch while the same phrase plays. **Blind X/Y** conceals a randomized assignment until you try both and choose a preference or no difference. Stop clears the trial. The operator can still see the underlying model. This is an informal listening aid with no score, file upload or retained vote.
+
+A changed setup can produce the same impulse. For the W03/W04 exchange, S1 to S4 changes, S1 to S2 stays the same and S1 to S5 lacks a cloud report. Identical means equal synthetic samples at 24 kHz. It says nothing about perceptual thresholds. In scripts, capture `acoustics.listeningMap` before and after the edit and report `acoustics.compareMaps`.

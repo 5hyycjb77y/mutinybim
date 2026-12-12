@@ -40,3 +40,34 @@ export async function renderListeningClip(dry: MonoWave, ir: MonoWave) {
   }
   return clip
 }
+
+// Start on one clock and crossfade with complementary linear weights. This keeps
+// the level constant for the control case where both impulses are identical.
+export async function listeningLoop(context: AudioContext, dry: MonoWave, a: MonoWave, b: MonoWave, first: 0 | 1) {
+  const clips = await Promise.all([renderListeningClip(dry, a), renderListeningClip(dry, b)])
+  if (context.state === 'closed') return
+  if (clips[0].length !== clips[1].length || clips[0].sampleRate !== clips[1].sampleRate) throw new Error('Use matched impulse lengths and rates.')
+  const channels = clips.map((clip, i) => {
+    const source = context.createBufferSource()
+    source.loop = true
+    source.buffer = clip
+    const gain = context.createGain()
+    gain.gain.value = i === first ? 1 : 0
+    source.connect(gain).connect(context.destination)
+    return { source, gain: gain.gain }
+  })
+  const start = context.currentTime + 0.025
+  for (const { source } of channels) source.start(start)
+  let from = Number(first), to = Number(first), at = start
+  return (index: 0 | 1) => {
+    const now = context.currentTime
+    from += (to - from) * Math.min(1, Math.max(0, (now - at) / 0.02))
+    to = index
+    at = now
+    channels.forEach(({ gain }, i) => {
+      gain.cancelScheduledValues(now)
+      gain.setValueAtTime(i === 1 ? from : 1 - from, now)
+      gain.linearRampToValueAtTime(i === to ? 1 : 0, now + 0.02)
+    })
+  }
+}

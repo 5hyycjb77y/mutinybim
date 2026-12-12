@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { payloadDigest } from '@permitzip/bim-kernel'
 import {
-  earlyTrace, MAX_WAVE_BYTES, octaveDecay, previewImpulse, readMonoWave, roomResponse,
+  earlyTrace, MAX_WAVE_BYTES, samePositions, octaveDecay, previewImpulse, readMonoWave, roomResponse,
   type MonoWave, type ResponsePreview,
 } from '@permitzip/bim-pack-architecture'
 import { Button, Input, Label, NativeSelect } from '@permitzip/bim-ui'
-import { renderListeningClip, testSound } from './response-audio'
+import { ListeningMap, type SeatMapProps } from './ListeningMap'
+import { listeningLoop, renderListeningClip, testSound } from './response-audio'
 
 type Trace = ReturnType<typeof earlyTrace>
 type Capture = {
@@ -43,10 +44,12 @@ const simulate = (p: ResponsePreview) => {
 }
 const message = (e: unknown) => e instanceof Error ? e.message : 'Unable to read or play this file.'
 
-export function RoomResponse({ result, revision, active }: { active: boolean; result: ReturnType<typeof roomResponse>; revision: number }) {
+export function RoomResponse({ result, revision, active, seatMap }: { seatMap: SeatMapProps | null; active: boolean; result: ReturnType<typeof roomResponse>; revision: number }) {
   const [dry, setDry] = useState(testSound)
   const [voice, setVoice] = useState('')
-  const [pinned, pin] = useState<ResponsePreview>()
+  const [pinned, pin] = useState<{ pair: ResponsePreview; map?: SeatMapProps['map'] }>()
+  const [loop, setLoop] = useState<{ flip: boolean; blind: boolean; index: 0 | 1; heardBoth: boolean; switchTo: (i: 0 | 1) => void }>()
+  const [vote, setVote] = useState('')
   const [capture, setCapture] = useState<Capture>()
   const [source, setSource] = useState('')
   const [air, setAir] = useState('')
@@ -59,12 +62,24 @@ export function RoomResponse({ result, revision, active }: { active: boolean; re
   const ticket = useRef(0)
   const setup = result.status === 'Simulation' ? result.setup : ''
   const current = useMemo(() => result.status === 'Simulation' && simulate(result), [result])
-  const baseline = useMemo(() => pinned && simulate(pinned), [pinned])
+  const baseline = useMemo(() => {
+    if (result.status !== 'Simulation' || !pinned) return
+    if (samePositions(pinned.pair, result)) return pinned.pair
+    const { speakerId: a, listenerId: b } = result.positions
+    const find = (map?: SeatMapProps['map']) => map?.status === 'Listening map'
+      ? map.pairs.find((p) => (p.from === a && p.to === b) || (p.from === b && p.to === a))?.response : undefined
+    const src = find(pinned.map), dst = find(seatMap?.map)
+    if (src?.status === 'Simulation' && dst?.status === 'Simulation' && samePositions(src, dst)) return src
+    return undefined
+  }, [pinned, result, seatMap?.map])
+  const previous = useMemo(() => baseline && simulate(baseline), [baseline])
   const stop = useCallback(() => {
     const previous = engine.current
     engine.current = null
     if (previous) void previous.close()
     setPlaying('')
+    setLoop(undefined)
+    setVote('')
   }, [])
   useEffect(() => {
     setError('')
@@ -75,8 +90,24 @@ export function RoomResponse({ result, revision, active }: { active: boolean; re
   const response = result
   const summary = capture?.summary
   const matches = summary?.simulation.setup === setup
-  const sameSeats = JSON.stringify(pinned?.positions) === JSON.stringify(response.positions)
-  const previous = sameSeats && baseline
+  async function startLoop(blind: boolean) {
+    if (!previous || !current) return
+    stop()
+    setError('')
+    let context: AudioContext | undefined
+    try {
+      context = new AudioContext()
+      engine.current = context
+      setPlaying('preparing loop')
+      const flip = blind && Math.random() < 0.5
+      await context.resume()
+      if (engine.current !== context) return
+      const switchTo = await listeningLoop(context, dry, previous, current, flip ? 1 : 0)
+      if (!switchTo || engine.current !== context) return
+      setLoop({ switchTo, flip, blind, index: 0, heardBoth: false })
+      setPlaying(blind ? 'X' : 'A')
+    } catch (e) { if (!context || engine.current === context) { stop(); setError(message(e)) } }
+  }
 
   async function play(wave: MonoWave, label: string) {
     stop()
@@ -132,6 +163,7 @@ export function RoomResponse({ result, revision, active }: { active: boolean; re
   }
 
   return <div hidden={!active} className="space-y-2 border-y py-2" data-testid="room-response">
+    {pinned?.map && seatMap && <ListeningMap {...seatMap} baseline={pinned.map} speaker={response.positions.speakerId} listener={response.positions.listenerId} />}
     <strong>Simulation · first returns</strong>
     <p>Direct at {response.directMs.toFixed(2)} ms · assumed {response.speedMps} m/s</p>
     {response.arrivals.map((a) => <div key={a.panelId}>
@@ -145,10 +177,29 @@ export function RoomResponse({ result, revision, active }: { active: boolean; re
     <div className="flex flex-wrap gap-1">
       <Button size="sm" disabled={!current || reading} onClick={() => current && play(current, 'current')}>Play current</Button>
       {previous && <Button size="sm" variant="outline" onClick={() => play(previous, 'A')}>Play A</Button>}
-      <Button size="sm" variant="outline" disabled={!current} onClick={() => pin(response)}>{pinned ? 'Replace A' : 'Pin A'}</Button>
+      <Button size="sm" variant="outline" disabled={!current || reading} onClick={() => { stop(); pin({ pair: response, map: seatMap?.map }) }}>{pinned ? 'Replace A' : 'Pin A'}</Button>
       {playing && <Button size="sm" variant="outline" onClick={stop}>Stop</Button>}
     </div>
-    <p role="status" className="break-words">{playing ? 'Playing ' + playing : voice || 'Built-in test bursts'} · {pinned ? sameSeats ? pinned.setup === setup ? 'A pinned. Exchange panels below.' : 'Compare A with current.' : 'A needs the original seats.' : 'Pin A before exchanging panels.'}</p>
+    {current && previous && !loop && <div className="flex gap-1">
+      <Button size="sm" disabled={reading} onClick={() => startLoop(false)}>Loop A/B</Button>
+      <Button size="sm" variant="outline" disabled={reading} onClick={() => startLoop(true)}>Blind X/Y</Button>
+    </div>}
+    {loop && <>
+      <div className="flex gap-1">{(loop.blind ? ['X', 'Y'] : ['A', 'B']).map((label, i) =>
+        <Button size="sm" key={label} aria-pressed={loop.index === i} variant={loop.index === i ? 'default' : 'outline'} onClick={() => {
+          const index = i === 0 ? 0 : 1
+          loop.switchTo(loop.flip ? (index ? 0 : 1) : index)
+          setLoop({ ...loop, index, heardBoth: loop.heardBoth || index !== loop.index })
+          setPlaying(label)
+        }}>{label}</Button>)}</div>
+      {loop.blind && !vote && <>
+        <p>Which would you rather listen to? Try both before revealing.</p>
+        <div className="flex flex-wrap gap-1">{['Prefer X', 'Prefer Y', 'No difference'].map((v) =>
+          <Button key={v} size="sm" disabled={!loop.heardBoth} variant="outline" onClick={() => setVote(v)}>{v}</Button>)}</div>
+      </>}
+      {vote && <p role="status">{vote} · X = {loop.flip ? 'current' : 'A'}, Y = {loop.flip ? 'A' : 'current'}. Personal preference only.</p>}
+    </>}
+    <p role="status" className="break-words">{playing ? 'Playing ' + playing : voice || 'Built-in test bursts'} · {pinned ? previous ? baseline?.setup === setup ? 'A pinned. Exchange panels below.' : 'A is pinned. B is current.' : 'No matching preview for A.' : 'Pin A before exchanging panels.'}</p>
     <Label className="flex flex-col items-stretch gap-1 text-xs">Optional dry voice · mono WAV
       <Input type="file" accept=".wav" className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, true)} />
     </Label>

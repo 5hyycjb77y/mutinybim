@@ -29,3 +29,4 @@ export { TREATMENT_SCHEDULE } from "./schedules";
 export { reflectionPaths, exchangeTreatment, type ReflectionStudy } from "./reflection-paths";
 export { roomResponse, previewImpulse, type ResponsePreview } from "./room-response";
 export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } from "./response-import";
+export { listeningMap, compareListeningMaps, samePositions, type ListeningMap, type ListeningStudy, type ListeningChange } from "./listening-map";
