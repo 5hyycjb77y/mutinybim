@@ -41,3 +41,11 @@ Each entry identifies the previous checkpoint. Run `git log --oneline 69ed537d..
 - Next — Wire the controls, current scheme and native share sheet into the app.
 - Needs a human — Confirm image quality and Web Share on the target device. The PNG uses the live geometry without the viewer post-processing pass.
 - Previous checkpoint — local `2f454712a8`, fork `666b55cd89`.
+
+## 6 · Add a touch light study and walk drawer with explicit image sharing
+
+- Done — A shared control surface handles date, seasonal presets, full-day solar scrub, dusk colour, walk finish changes and image preparation. A second gesture opens native Share for the preview or saves a PNG locally.
+- Ran — Focused Jest in band, 3 passed including 375 px DOM hosts in both themes, missing geometry, day clamp, dusk, failed capture and walk interactions. DOM width is a test input, not a measured browser layout.
+- Next — Mount controls in the editor and exercise private model edits.
+- Needs a human — Confirm touch reach and native file sharing on hardware.
+- Previous checkpoint — local `2902a12911`, fork `a377cb64c7`.
