@@ -834,6 +834,7 @@ export class IndexState {
 
   /** Replace every linked body and surface with these models' (read-only) elements. */
   setLinked(models: readonly LinkedModelIndex[]): void {
+    if (this.linkedModels === models) return;
     this.bulkLoad(() => {
       const slots = this.keyOf.length;
       for (let slot = 0; slot < slots; slot++) if ((this.linkedModelOf[slot] ?? -1) >= 0) this.releaseSlot(slot);

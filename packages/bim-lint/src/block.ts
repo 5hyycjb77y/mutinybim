@@ -1,4 +1,5 @@
 import { partLabelOf, routingIssues, runLabel, type ModelState, type RunIssue } from "@permitzip/bim-kernel";
+import { linkedEditBoxes } from "./linked-edit";
 import type { Aabb } from "./geometry/convex";
 import { INCOMPLETE_TRAVEL_COVERAGE } from "./rules/packs/spatial";
 import { LintDeadline, type LintEngine, type LintRunOptions } from "./engine";
@@ -94,7 +95,9 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   if (engine.revision !== before.revision) engine.build(before);
   // A changed part_type or element_type moves/resizes its indexed instances as both clearance owners and obstacles.
   const moved = engine.withTypedInstances(changedIds, before, after);
-  const obstacleEditBoxes: Aabb[] = [];
+  const prior = config.include_linked ? engine.previousLinked : engine.linked;
+  const linkedBoxes = prior && linkedEditBoxes(prior, engine.linked);
+  const obstacleEditBoxes: Aabb[] = linkedBoxes ? [...linkedBoxes] : [];
   const beforeBoxes = engine.boxesIn(before, moved, obstacleEditBoxes);
   const afterBoxes = engine.boxesIn(after, moved, obstacleEditBoxes);
   // When an obstacle that doesn't emit pair clashes itself (e.g. a beam, column, wall, slab, or its
@@ -110,8 +113,9 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
     : nonSpeakerIds.length > 0
       ? [...engine.boxesIn(before, nonSpeakerIds), ...engine.boxesIn(after, nonSpeakerIds)]
       : [];
-  const pairsFrom = nonSpeakerBoxes.length > 0
-    ? [...new Set([...moved, ...engine.nearbyPairSpeakers(nonSpeakerBoxes, pairPadMm)])]
+  const linkedNeighbours = linkedBoxes?.length ? engine.nearbyPairSpeakers(linkedBoxes, pairPadMm) : [];
+  const pairsFrom = nonSpeakerBoxes.length || linkedNeighbours.length
+    ? [...new Set([...moved, ...linkedNeighbours, ...engine.nearbyPairSpeakers(nonSpeakerBoxes, pairPadMm)])]
     : moved;
   const docKinds = new Set(["view", "sheet", "viewport", "drawing_item"]);
   const base = engine.scopeFor(moved, beforeBoxes, afterBoxes, radius);
@@ -125,7 +129,7 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
     if ((was !== undefined && docKinds.has(was)) || (now !== undefined && docKinds.has(now))) documents.push(id);
   }
   // Both comparisons must schedule the same readers, even if a changed record exists on only one side.
-  const scope = { ...base, documents, pairsFrom, changedKinds, obstacleEditBoxes };
+  const scope = { ...base, documents, pairsFrom, changedKinds, obstacleEditBoxes, linkedNeighbours };
   const deferred = (reason: string): LintBlock => ({
     status: "deferred",
     ruleset: config.ruleset,
@@ -138,9 +142,14 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
     truncated: false,
     reason,
   });
+  if (!prior || !linkedBoxes) {
+    // Advance native edits, but keep the last comparable link inventory.
+    if (changedIds.length || before !== after) engine.advance(after, changedIds);
+    return deferred("Incomplete or ambiguous linked geometry. No resolutions inferred; restore coverage and recheck.");
+  }
   let beforeFindings: Finding[];
   try {
-    beforeFindings = engine.run(scope, { ...options, deadline, previous: null, editedByAgent: false });
+    beforeFindings = engine.run(scope, { ...options, deadline, previous: null, editedByAgent: false }, prior);
   } catch (err) {
     engine.advance(after, changedIds);
     if (err instanceof LintDeadline) return deferred(`Over the ${budget} ms lint budget; call bim_lint_check for this area`);
@@ -178,6 +187,7 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
     ...(coverage ? { reason: coverage.message } : {}),
   };
   const capped = capBlock(block);
+  if (config.include_linked) engine.finishLinkedComparison();
   return { ...capped, ms: Math.round((performance.now() - t0) * 10) / 10 };
 }
 

@@ -52,7 +52,9 @@ export interface LintScope {
   readonly changed: readonly string[];
   /** Known kinds of the changed elements across both sides of a committed edit. Used only to schedule readers. */
   readonly changedKinds?: ReadonlySet<string>;
-  /** Native obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
+  /** Native pair speakers reached by linked bodies, not native edits. */
+  readonly linkedNeighbours?: readonly string[];
+  /** Native or linked obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
   readonly obstacleEditBoxes?: readonly Aabb[];
   /** Run every system and document rule on everything (a full check). */
   readonly all?: boolean;
@@ -104,6 +106,8 @@ export class LintEngine {
   private state: IndexState | null = null;
   private current: ModelState | null = null;
   private linkedModels: readonly LinkedModelIndex[] = [];
+  private linkBaseline = this.linkedModels;
+  private incompleteLinks = false;
 
   /** `rules`: a fixed list (tests, a panel). Absent: the built-in rules plus the pack set in force's, read on every run. */
   constructor(private readonly fixedRules: readonly RuleDef[] | null = null) {}
@@ -125,22 +129,30 @@ export class LintEngine {
     return this.linkedModels;
   }
 
+  /** Last complete snapshot to compare on the next lintEdit. Reads do not consume a refresh. */
+  get previousLinked(): readonly LinkedModelIndex[] | null {
+    return this.incompleteLinks ? null : this.linkBaseline;
+  }
+
   /** Index every element (cold). */
   build(model: ModelState, linked: readonly LinkedModelIndex[] = this.linkedModels): void {
     this.current = model;
     const state = new IndexState(model.elements);
     this.state = state;
-    this.linkedModels = linked;
+    if (linked !== this.linkedModels) this.incompleteLinks = false;
+    this.linkedModels = this.linkBaseline = linked;
     state.bulkLoad(() => {
       state.buildAll();
       state.setLinked(linked);
     });
   }
 
-  /** Replace the linked models' read-only elements. */
-  setLinked(linked: readonly LinkedModelIndex[]): void {
+  /** Replace the immutable link inventory. Readers omitting unreadable bodies must flag incomplete
+   * coverage: a missing representation is not evidence that an obstacle was removed. Install the
+   * grid lazily so lintEdit can run the old side first without rebuilding the links three times. */
+  setLinked(linked: readonly LinkedModelIndex[], options?: { readonly coverage: "complete" | "incomplete" }): void {
     this.linkedModels = linked;
-    this.state?.setLinked(linked);
+    this.incompleteLinks = options?.coverage === "incomplete";
   }
 
   /**
@@ -154,6 +166,12 @@ export class LintEngine {
     }
     this.state.apply(model.elements, changedIds);
     this.current = model;
+  }
+
+  /** The native head can advance during a deferral. Only consume a link
+   * replacement after lintEdit successfully compared both inventories. */
+  finishLinkedComparison(): void {
+    if (!this.incompleteLinks) this.linkBaseline = this.linkedModels;
   }
 
   /**
@@ -243,14 +261,15 @@ export class LintEngine {
   }
 
   /** Findings for one scope, at the revision the engine holds. Sorted: errors first, then by id. */
-  run(scope: LintScope, opts: LintRunOptions): Finding[] {
+  run(scope: LintScope, opts: LintRunOptions, linked = this.linkedModels): Finding[] {
     const state = this.state;
     const model = this.current;
     if (!state || !model) throw new Error("The lint engine has not read a model yet");
-    const avail = { model, linked: this.linkedModels, hasNativeCeilings: state.hasNativeCeilings() };
+    state.setLinked(linked);
+    const avail = { model, linked, hasNativeCeilings: state.hasNativeCeilings() };
     const rules = rulesFor(this.rules, opts.config).filter((r) => !r.available || r.available(avail) === null);
     const found = new Map<string, Finding>();
-    const ctx = this.context(model, state, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
+    const ctx = this.context(model, state, linked, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
     const tick = () => {
       if (opts.deadline !== undefined && performance.now() > opts.deadline) throw new LintDeadline();
     };
@@ -288,6 +307,10 @@ export class LintEngine {
           if (!id || kind === null || (rulesHere(id, kind).length === 0 && !opensSystem(kind))) continue;
           inScope.set(id, model.elements[id] as BimElement);
         }
+      }
+      for (const id of scope.linkedNeighbours ?? []) {
+        const el = model.elements[id];
+        if (el) inScope.set(id, el);
       }
       for (const id of scope.changed) {
         const el = model.elements[id];
@@ -410,6 +433,7 @@ export class LintEngine {
     const state = this.state;
     const model = this.current;
     if (!state || !model) return { level: null, room: null, host: null, within: [] };
+    state.setLinked(this.linkedModels);
     const ordered = [...ids].sort((a, b) => rank(model.elements[a]) - rank(model.elements[b]));
     const primaryId = ordered.find((id) => state.hasBody(id));
     if (!primaryId) {
@@ -548,7 +572,7 @@ export class LintEngine {
     return [...targets].sort();
   }
 
-  private context(model: ModelState, state: IndexState, opts: LintRunOptions, found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null, changedKinds?: ReadonlySet<string>): RuleContext {
+  private context(model: ModelState, state: IndexState, linked: readonly LinkedModelIndex[], opts: LintRunOptions, found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null, changedKinds?: ReadonlySet<string>): RuleContext {
     const elements: Elements = model.elements;
     const neighbourCache = new Map<string, Set<string>>();
     const near = (id: string): Set<string> => {
@@ -579,7 +603,7 @@ export class LintEngine {
     return {
       model,
       config: opts.config,
-      linked: this.linkedModels,
+      linked,
       previous: opts.previous ?? null,
       changed,
       ...(changedKinds ? { changedKinds } : {}),
