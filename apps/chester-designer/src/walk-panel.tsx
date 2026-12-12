@@ -65,12 +65,21 @@ export function walkPanel(host: HTMLElement, actions: PanelActions) {
   </MutinyThemeProvider>);
   render("");
   let timer = 0;
+  let disposed = false;
   return {
     notice(text: string) {
-      clearTimeout(timer);
+      if (disposed) return;
+      window.clearTimeout(timer);
       render(text);
-      timer = window.setTimeout(() => render(""), 3200);
+      const pending = window.setTimeout(() => {
+        if (!disposed && timer === pending) render("");
+      }, 3200);
+      timer = pending;
     },
-    dispose() { clearTimeout(timer); root.unmount(); },
+    dispose() {
+      disposed = true;
+      window.clearTimeout(timer);
+      root.unmount();
+    },
   };
 }
