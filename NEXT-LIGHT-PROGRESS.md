@@ -25,3 +25,11 @@ Each entry identifies the previous checkpoint. Run `git log --oneline 69ed537d..
 - Next — Apply the finish palette to the renderer, including counters and delayed furniture meshes.
 - Needs a human — Confirm fixture colour and brightness visually. Preview output cannot establish illumination levels.
 - Previous checkpoint — local `58c16ebf59`, fork `866735dd8c`.
+
+## 4 · Correct offset lenses and keep finish edits on individual pieces
+
+- Done — The independent review caught lens placement at the mesh insertion. The new bounds calculation follows elevated and rotated lenses. The finish adapter adds an instance material parameter to generic pieces via kernel commands, preserves siblings and binds PBR maps to native counters and delayed furniture. Existing wall, wood and tile maps use the registered palette.
+- Ran — Focused Jest in band, 8 passed across the corrected scene and finish tests plus all three reviewer tests. Reproduced the pre-existing material.id command refusal before changing to a declared instance parameter. No reviewer test files copied into this branch.
+- Next — Prepare high-resolution snapshots with a private caption and an explicit Share action.
+- Needs a human — Check real luminaires and finishes on the device. The browser renderer still needs verification.
+- Previous checkpoint — local `37897947e4`, fork `ebe1333eba`.

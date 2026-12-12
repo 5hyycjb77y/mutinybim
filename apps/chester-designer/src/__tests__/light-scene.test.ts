@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { SCENE_LIGHTING_PRESETS } from "@permitzip/bim-viewer-3d";
-import { emitters } from "../light-fixtures";
+import { emitters, lensBounds } from "../light-fixtures";
 import { presetFor, setSolarKey } from "../light-scene";
 import { sunDirection, positionAt, SEASONS } from "../light-time";
 
@@ -30,4 +30,15 @@ it("uses real diffuser bodies, keeps the tint local and does not populate empty 
   expect(outside.diffuserPlane).toBe("vertical_double_face");
   expect(warm.colorHex).not.toBe(emitters([panel], "cool")[0].colorHex);
   expect(emitters([], "warm")).toEqual([]);
+});
+
+it("resolves an offset diffuser above the insertion plane, rotated into world axes", () => {
+  const body = lensBounds({
+    shape: "mesh", group: "electrical", elementId: "fixture" as never, version: 1,
+    yaw: Math.PI / 2, center: [1, 0.4, -3], size: [0.2, 0.1, 1],
+    mesh: { positions: new Float32Array([0.2, 2, 0, 0.4, 2.1, 1]), indices: new Uint32Array() },
+  });
+  expect(body.center[0]).toBeCloseTo(1.5);
+  expect(body.center[1]).toBeCloseTo(2.45);
+  expect(body.center[2]).toBeCloseTo(-3.3);
 });
