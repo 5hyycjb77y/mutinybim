@@ -18,3 +18,11 @@
 - **ran** — WS2 corpus commit `e7652bc8` adds the first seeded outline checks. The room-derived ceiling regression and that corpus passed in the implementation checkout. Raw fallback and production callers remain under review.
 - **ran** — The WS3 high-lift test measured a 70 mm track-to-duct gap and a 200 mm headroom intrusion. Two further red tests found that moving the level under a slab or a canopy missed the incremental finding. After repairing the level dependency path, six relevant lint suites passed (109 tests, eight existing skips).
 - **design** — WS4 traces approximation from simplified IFC geometry through native adoption and the cross-site coordination grade. The remaining priority gates are round-trip, live script application, scoped compilation and independent patch replay.
+
+## Live and production-path checkpoint
+
+- **ran** — The loopback Showcase MCP served the measured example, checked its script, saved the preview and returned a 1066.8 mm opening and the same observed width. It exposed ten core tools. The independent WS2 example returned the three-point pocket. A separate edit used those coordinates to create a slab and read it back.
+- **ran** — WS2 commits `29a48b63`, `cf3f1c1d` and `b29c593b` cover the script surface, native production paths and the Showcase sheet inventory. The 256 seeded X plans use command-created walls. Production checks include room detection through ceiling creation, slab holes and split/merge. The expanded sheet suite passed 25/25.
+- **ran** — WS3 commits `5a51faf3`, `e0719461` and `2c9262fc` cover zone findings, the actual sectional class track and an independent host-level move. Accepting one zone leaves another finding visible for the same door and obstacle.
+- **design** — The independent fifth branch is the field guide. Its runnable examples use WS1. Remaining work includes the unrepairable derived-walk path, report fidelity on missing input, scoped final gates and branch receipts.
+- **not run** — Cross-branch integration and full repository gates. Each fork workstream remains independently based on the recorded upstream SHA.
