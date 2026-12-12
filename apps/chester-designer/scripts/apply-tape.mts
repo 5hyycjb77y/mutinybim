@@ -8,8 +8,7 @@ import { building, checkScriptOutput, defineScript, runScript, sliceModel, units
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import type { TapeObservation } from "../src/tape";
 
-type TargetMode = "opening.width" | "opening.height" | "wall.length" | "space.x" | "space.y" | "space.ceiling" | "ceiling.height";
-type Target = { elementId: string; dimension: TargetMode; anchor?: string };
+import { valueAt, roomExtent, type Target, type TargetMode, type AppliedTape } from "../src/applied-tape";
 type Row = TapeObservation;
 type Result = {
   measurement: string; observedAt: string; beforeMm: number | null; tapedMm: number | null; afterMm: number | null;
@@ -61,49 +60,6 @@ function targetFor(model: ModelState, key: string, bindings: Record<string, unkn
     return { elementId: matches[0]!.id, dimension };
   }
   throw new Error("This span does not identify one model dimension. Use --map only if the taped endpoints match the model dimension.");
-}
-
-/** Read a simple explicit room outline, not an auto-traced room, L-shape, or bounding box of multiple rooms. */
-function roomExtent(model: ModelState, target: Target) {
-  const el = model.elements[target.elementId];
-  if (el?.kind !== "space" || el.bounds.kind !== "outline" || el.origin.kind !== "drawn") {
-    throw new Error("Room dimensions require a manually drawn Space outline. Do not replace a wall-derived room boundary.");
-  }
-  const { outline } = el.bounds;
-  const xs = [...new Set(outline.map(p => p.x))].sort((a, b) => a - b);
-  const ys = [...new Set(outline.map(p => p.y))].sort((a, b) => a - b);
-  if (outline.length !== 4 || xs.length !== 2 || ys.length !== 2 || new Set(outline.map(p => p.x + "," + p.y)).size !== 4) {
-    throw new Error("The Space is not an axis-aligned rectangle; this tape reading does not identify the edge to move.");
-  }
-  const axis: "x" | "y" = target.dimension === "space.x" ? "x" : "y";
-  const [min, max] = (axis === "x" ? xs : ys) as [number, number];
-  return { outline, axis, min, max };
-}
-
-function valueAt(model: ModelState, target: Target): number | null {
-  const el = model.elements[target.elementId];
-  switch (target.dimension) {
-    case "opening.width":
-    case "opening.height":
-      if (el?.kind !== "opening" || model.elements[el.hostId]?.kind !== "wall") throw new Error("The target is not an opening hosted by a native wall.");
-      return target.dimension === "opening.width" ? el.width : el.height;
-    case "wall.length":
-      if (el?.kind !== "wall") throw new Error("Wall length requires a straight native wall measured along its axis.");
-      return Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
-    case "space.x":
-    case "space.y": {
-      const { min, max } = roomExtent(model, target);
-      return max - min;
-    }
-    case "space.ceiling":
-      if (el?.kind !== "space") throw new Error("The target is not a Space with a ceiling-height parameter.");
-      return el.ceilingHeightMm ?? null;
-    case "ceiling.height":
-      if (el?.kind !== "ceiling" || el.form !== "flat" || el.slope !== undefined) {
-        throw new Error("A single height cannot set a sloped or non-flat ceiling.");
-      }
-      return el.heightMm;
-  }
 }
 
 function emit(ctx: ScriptContext, model: ModelState, target: Target, measuredMm: number) {
@@ -201,9 +157,9 @@ async function applyOne(model: ModelState, target: Target, measuredMm: number): 
   return { ...applied.model, revision: (Number(model.revision) + 1) as Revision };
 }
 
-const usage = "Usage: node --import tsx apps/chester-designer/scripts/apply-tape.mts observations.json model.json [new-model.json] [--map bindings.json] [--dry-run]";
+const usage = "Usage: node --import tsx apps/chester-designer/scripts/apply-tape.mts observations.json model.json [new-model.json] [--map bindings.json] [--dry-run] [--design]";
 const { positionals, values } = parseArgs({
-  allowPositionals: true, options: { "dry-run": { type: "boolean" }, map: { type: "string" }, help: { type: "boolean" } },
+  allowPositionals: true, options: { design: { type: "boolean" }, "dry-run": { type: "boolean" }, map: { type: "string" }, help: { type: "boolean" } },
 });
 
 async function main() {
@@ -242,6 +198,7 @@ async function main() {
   }
 
   const results: Result[] = [];
+  const appliedTape: AppliedTape[] = [];
   let count = 0;
   for (const [index, row] of parsed.entries()) {
     const raw = tape.observations[index];
@@ -267,6 +224,10 @@ async function main() {
       model = await applyOne(model, target, row.measuredMm);
       result.afterMm = valueAt(model, target);
       result.status = dryRun ? "would apply" : "applied";
+      if (!dryRun && result.afterMm !== null) appliedTape.push({
+        modelId: model.modelId, ...target, beforeMm: result.beforeMm, afterMm: result.afterMm,
+        observedAt: row.observedAt, revision: Number(model.revision),
+      });
       count++;
     } catch (err) {
       result.reason = explain(err);
@@ -278,7 +239,10 @@ async function main() {
     console.log(dryRun ? "Dry run: no file written." : "No model dimension changed; no file written.");
     return;
   }
-  writeFileSync(outputPath!, JSON.stringify(model) + "\n", { flag: "wx", mode: 0o600 });
+  const output = values.design ? {
+    app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: model, options: {}, appliedTape,
+  } : model;
+  writeFileSync(outputPath!, JSON.stringify(output) + "\n", { flag: "wx", mode: 0o600 });
   console.table(results);
   console.log(`Wrote a new model with ${count} checked observation(s). Input files were not changed.`);
 }

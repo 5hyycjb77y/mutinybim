@@ -56,8 +56,8 @@ const row = (measurementId = "bookcase.opening-width", measuredMm = NEW, modelMm
   measurementId, measuredMm, modelMmAtCapture, observedAt, modelRevision: 0,
 });
 type Obs = ReturnType<typeof row>;
-function run(t: TestContext, observations: Obs[], { dry = false, modelId = MODEL, map, preexistingOutput = false }: {
-  dry?: boolean; modelId?: string; map?: Record<string, unknown>; preexistingOutput?: boolean;
+function run(t: TestContext, observations: Obs[], { design = false, dry = false, modelId = MODEL, map, preexistingOutput = false }: {
+  design?: boolean; dry?: boolean; modelId?: string; map?: Record<string, unknown>; preexistingOutput?: boolean;
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tape-fixture-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -67,6 +67,7 @@ function run(t: TestContext, observations: Obs[], { dry = false, modelId = MODEL
   writeFileSync(tape, JSON.stringify(tapeExport(modelId, observations)));
   if (preexistingOutput) writeFileSync(output, "untouched");
   const args = ["--import", "tsx", SCRIPT, tape, model, output, ...(dry ? ["--dry-run"] : [])];
+  if (design) args.push("--design");
   if (map) { const p = join(dir, "bindings.json"); writeFileSync(p, JSON.stringify(map)); args.push("--map", p); }
   const replay = spawnSync(process.execPath, args, { encoding: "utf8", timeout: 45000 });
   assert.ifError(replay.error);
@@ -184,4 +185,15 @@ test("mismatched model refuses before preview and existing destination is never 
   assert.equal(overwrite.status, 1);
   assert.match(overwrite.stderr, /EEXIST/);
   assert.equal(readFileSync(overwrite.output, "utf8"), "untouched");
+});
+
+test("design carries only successful applied readings, rechecked on Open", t => {
+  const replay = run(t, [row(), row("unknown")], { design: true });
+  assert.equal(replay.status, 0, replay.stderr);
+  const file = JSON.parse(readFileSync(replay.output, "utf8"));
+  assert.equal(file.app, "519-chester-designer");
+  assert.equal(file.appliedTape.length, 1);
+  assert.equal(file.appliedTape[0].elementId, "door-tape");
+  assert.equal(file.appliedTape[0].dimension, "opening.width");
+  assert.equal(file.appliedTape[0].afterMm, file.current.elements["door-tape"].width);
 });
