@@ -10,6 +10,7 @@ import { systemRules } from "./packs/systems";
 import { wallEndJunctionRule } from "./packs/wall-end-junction";
 import { wallFloorJunctionRules } from "./packs/wall-floor-junctions";
 import { wallJunctionRules } from "./packs/wall-junctions";
+import { measuredDimensionRules } from "./packs/measured-dimensions";
 import { typicalRules } from "./packs/typicals";
 import { activePackSet, defineExtensionPoint } from "@permitzip/bim-kernel/packs";
 import type { RuleDef } from "./registry";
@@ -33,6 +34,7 @@ const BUILTIN_GROUPS: readonly (readonly [readonly RuleDef[], number])[] = [
   [wallJunctionRules, 1270],
   [wallFloorJunctionRules, 1280],
   [[wallEndJunctionRule], 1290],
+  [measuredDimensionRules, 1295],
 ];
 
 /** Every built-in rule, v1, in the order they run. */

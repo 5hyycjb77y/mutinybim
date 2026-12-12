@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { convert, isUnitCode, kindsOfUnit, type UnitCode } from "@permitzip/bim-units";
 import { canonicalJson } from "../canonical";
 import { directTouchedIdsOf, finish, guard, refuse, withReportingSettings, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
@@ -22,7 +23,7 @@ import {
   type PartyPrivateNote,
   type RecordLink,
 } from "./record-bedrock";
-import { determinationEvidenceWritable, determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, ruleRecordProblems, rulesWritable } from "./records";
+import { determinationEvidenceWritable, determinationsWritable, isDeterminationRecord, isObservationRecord, observationsWritable, readRuleRecord, requirementStatesWritable, ruleRecordProblems, rulesWritable } from "./records";
 import { LOCAL_SOURCE_ID, localRuleElementId } from "./sources/local";
 import {
   KNOWN_DETERMINATION_CONFIDENCES,
@@ -32,6 +33,7 @@ import {
   KNOWN_RULE_VERIFICATIONS,
   type DeterminationBody,
   type DeterminationElement,
+  type ObservationElement,
   type RequirementStateBody,
   type RequirementStateElement,
   type RuleElement,
@@ -74,6 +76,10 @@ const LOCAL_RULE_SHAPE =
   "optional too: tables, relaxes, acceptedValues, appliesAt, ruleVersion }";
 const unitCode = z.string().trim().min(1).max(40);
 const isoDate = z.string().trim().min(4).max(40);
+const calendarDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}, "Give a valid calendar date in YYYY-MM-DD format");
 
 const inputRef = z
   .object({
@@ -139,6 +145,33 @@ export const graphCommandSchemas = [
       status: z.enum(["draft", "recorded"]).optional(),
     })
     .strict(),
+  z.object({
+    type: z.literal("record_measured_observation"),
+    observationId: id,
+    geometry: z.object({
+      kind: z.enum(["wall_run", "opening_width", "opening_height", "room_dimension", "level_height"]),
+      elementId: id,
+      fromEndpoint: z.enum(["start", "end"]).optional(),
+      toEndpoint: z.enum(["start", "end"]).optional(),
+      axis: z.enum(["x", "y"]).optional(),
+      transectAtMm: z.number().finite().optional(),
+      referenceDatumId: id.optional(),
+      fromBoundary: z.object({ elementId: id, face: z.enum(["left", "right"]) }).strict().optional(),
+      toBoundary: z.object({ elementId: id, face: z.enum(["left", "right"]) }).strict().optional(),
+      basis: words(80).optional(),
+    }).strict(),
+    valueMm: z.number().finite().positive(),
+    sourceValue: z.number().finite().positive().optional(),
+    sourceUnit: z.string().trim().min(1).max(24).optional(),
+    toleranceMm: z.number().finite().nonnegative(),
+    method: words(120),
+    measuredAt: calendarDate,
+    source: words(240),
+    measuredBy: words(120),
+    recordedBy: words(120),
+    supersedes: id.optional(),
+    supersessionReason: words(500).optional(),
+  }).strict(),
   z
     .object({
       type: z.literal("supersede_determination"),
@@ -337,6 +370,63 @@ function determinationRecord(rid: ElementId, body: DeterminationBody): Determina
 
 function gateDeterminations(): void {
   if (!determinationsWritable()) refuse("invalid_value", `Decisions can't be recorded yet: ${SERVER_OLD}`);
+}
+
+function recordMeasuredObservation(model: ModelState, c: Extract<GraphCommand, { type: "record_measured_observation" }>): ExecuteResult {
+  if (!observationsWritable()) refuse("invalid_value", `Measured observations can't be recorded yet: ${SERVER_OLD}`);
+  const e = begin(model);
+  const rid = asElementId(c.observationId);
+  if (existing(e, rid)) refuse("already_exists", `${c.observationId} already exists; choose a new observation id`, [rid]);
+  const target = existing(e, asElementId(c.geometry.elementId));
+  if (!target) refuse("element_not_found", `There is no geometry element ${c.geometry.elementId}`, [asElementId(c.geometry.elementId)]);
+  const targetKindMatches = c.geometry.kind === "wall_run" ? target.kind === "wall"
+    : c.geometry.kind === "opening_width" || c.geometry.kind === "opening_height" ? target.kind === "opening"
+      : c.geometry.kind === "room_dimension" ? target.kind === "space"
+        : target.kind === "level";
+  if (!targetKindMatches) refuse("wrong_kind", `${c.geometry.elementId} is a ${target.kind.replace(/_/g, " ")}, not geometry for ${c.geometry.kind.replace(/_/g, " ")}`, [target.id]);
+  if (c.supersedes) {
+    const previous = existing(e, asElementId(c.supersedes));
+    if (!previous || !isObservationRecord(previous)) refuse("wrong_kind", `${c.supersedes} is not an existing observation`, [asElementId(c.supersedes)]);
+    if (!c.supersessionReason) refuse("invalid_value", "Give a reason when correcting a prior measured observation", [asElementId(c.supersedes)]);
+  } else if (c.supersessionReason) {
+    refuse("invalid_value", "A supersession reason needs the observation it corrects");
+  }
+  const sourceValue = c.sourceValue ?? c.valueMm;
+  const sourceUnit = c.sourceUnit ?? "mm";
+  if (!isUnitCode(sourceUnit) || !kindsOfUnit(sourceUnit).includes("length")) refuse("invalid_value", `"${sourceUnit}" is not a length unit for this observation`);
+  let convertedMm: number;
+  try {
+    convertedMm = convert(sourceValue, sourceUnit as UnitCode, "mm");
+  } catch {
+    refuse("invalid_value", `The source value cannot be converted from ${sourceUnit} to millimetres`);
+  }
+  if (Math.abs(convertedMm - c.valueMm) > 1e-6) refuse("invalid_value", "The canonical millimetre value does not match the original value and unit");
+  const body = {
+    modelId: model.modelId,
+    capturedRevision: model.revision,
+    geometryBindingFingerprint: canonicalJson(c.geometry),
+    subject: { kind: "element" as const, id: target.id },
+    observedBy: c.measuredBy,
+    at: c.measuredAt,
+    result: "not_observed" as const,
+    note: "",
+    attachments: [],
+    geometry: c.geometry,
+    valueMm: c.valueMm,
+    sourceValue,
+    sourceUnit,
+    toleranceMm: c.toleranceMm,
+    method: c.method,
+    measuredAt: c.measuredAt,
+    source: c.source,
+    measuredBy: c.measuredBy,
+    recordedBy: c.recordedBy,
+    ...(c.supersedes ? { supersedes: c.supersedes, supersessionReason: c.supersessionReason } : {}),
+  };
+  const el: ObservationElement = { id: rid, kind: "observation", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, observation: body, schemaVersion: 2 };
+  put(e, el, "observation");
+  e.summary.push(`Recorded ${c.geometry.kind.replace(/_/g, " ")} measurement for ${nameOf(target, target.id)}`);
+  return done(e);
 }
 
 function recordDetermination(model: ModelState, c: Extract<GraphCommand, { type: "record_determination" }>): ExecuteResult {
@@ -810,6 +900,8 @@ export function executeGraphCommand(model: ModelState, command: GraphCommand): E
     switch (command.type) {
       case "record_determination":
         return recordDetermination(model, command);
+      case "record_measured_observation":
+        return recordMeasuredObservation(model, command);
       case "supersede_determination":
         return supersedeDetermination(model, command);
       case "set_requirement_state":

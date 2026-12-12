@@ -35,7 +35,7 @@ export const GRAPH_DETERMINATIONS_FEATURE = "graph:determinations";
 export const GRAPH_RULES_FEATURE = "graph:rules";
 /** Peers read and store `requirement_state` records. */
 export const GRAPH_REQUIREMENT_STATES_FEATURE = "graph:requirement_states";
-/** Reserved: `observation` records. Readers keep them; no peer of this release advertises it, so nothing writes one. */
+/** Dated measured-dimension observations attached to model geometry. */
 export const GRAPH_OBSERVATIONS_FEATURE = "graph:observations";
 
 // ── Nodes and edges ────────────────────────────────────────────────────────
@@ -468,9 +468,32 @@ export interface RequirementEffectApplied {
   readonly cause: string;
 }
 
-// ── Observations (reserved, record kind `observation`) ─────────────────────
+// ── Observations (record kind `observation`) ───────────────────────────────
+
+export const MEASURED_GEOMETRY_KINDS = ["wall_run", "opening_width", "opening_height", "room_dimension", "level_height"] as const;
+export type MeasuredGeometryKind = (typeof MEASURED_GEOMETRY_KINDS)[number];
+
+export interface MeasuredGeometryRef {
+  readonly kind: MeasuredGeometryKind;
+  readonly elementId: string;
+  /** Named wall endpoints delimit a wall-run measurement. */
+  readonly fromEndpoint?: "start" | "end";
+  readonly toEndpoint?: "start" | "end";
+  /** Direction of the measurement between the two named room faces. */
+  readonly axis?: "x" | "y";
+  /** Coordinate of the transect on the axis perpendicular to `axis`, in model millimetres. */
+  readonly transectAtMm?: number;
+  /** Upper level datum for a level-to-level height measurement. */
+  readonly referenceDatumId?: string;
+  /** Named wall-face endpoints for a room transect. */
+  readonly fromBoundary?: { readonly elementId: string; readonly face: "left" | "right" };
+  readonly toBoundary?: { readonly elementId: string; readonly face: "left" | "right" };
+  /** The physical basis read by the tape, kept explicit for display and review. */
+  readonly basis?: "finished_face" | "rough_opening" | "wall_face" | "centerline" | "elevation" | (string & {});
+}
 
 export interface ObservationBody {
+  readonly modelId?: string;
   readonly subject: DeterminationSubject;
   readonly requirementKey?: string;
   readonly observedBy: string;
@@ -478,6 +501,25 @@ export interface ObservationBody {
   readonly result: "meets" | "does_not_meet" | "not_observed" | (string & {});
   readonly note: string;
   readonly attachments: readonly { readonly provider: string; readonly ref: string }[];
+  /** A dated tape measurement associated with an existing geometric quantity. */
+  readonly geometry?: MeasuredGeometryRef;
+  readonly valueMm?: number;
+  readonly toleranceMm?: number;
+  readonly method?: string;
+  readonly measuredAt?: string;
+  readonly source?: string;
+  readonly measuredBy?: string;
+  /** Original typed value and unit, before conversion to canonical millimetres. */
+  readonly sourceValue?: number;
+  readonly sourceUnit?: string;
+  /** Revision whose geometry was resolved at capture time. */
+  readonly capturedRevision?: number;
+  /** Canonical serialization of the named anchor roles resolved at capture. */
+  readonly geometryBindingFingerprint?: string;
+  /** Person or agent who transcribed the tape reading into the model. */
+  readonly recordedBy?: string;
+  readonly supersedes?: string;
+  readonly supersessionReason?: string;
 }
 
 export interface ObservationElement extends ModelElementBase {

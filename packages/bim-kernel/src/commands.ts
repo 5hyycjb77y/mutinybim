@@ -574,6 +574,7 @@ function executeCommandInternal(
     command.type === "merge_branch_part" ||
     command.type === "import_elements" ||
     command.type === "record_determination" ||
+    command.type === "record_measured_observation" ||
     command.type === "supersede_determination" ||
     command.type === "set_requirement_state" ||
     command.type === "link_records" ||

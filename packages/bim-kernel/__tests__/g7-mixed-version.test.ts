@@ -1,10 +1,8 @@
 /**
  * @jest-environment node
  *
- * Round 7 lane G: mixed versions. Every peer of this release advertises
- * `graph:determinations`, `graph:rules` and `graph:requirement_states`
- * (they join `gatedRecordFeatures()`); `graph:observations` stays reserved,
- * so nothing writes an observation. A writer whose server is older refuses
+ * Mixed versions. Every peer of this release advertises the graph record
+ * features through `gatedRecordFeatures()`, including measured observations. A writer whose server is older refuses
  * in plain words and changes nothing. A round-6-shaped peer (no graph
  * features) keeps every graph record it receives, byte for byte, including
  * fields, statuses and kinds of record this release doesn't know, and the
@@ -14,6 +12,7 @@
  * record readers and gated writers didn't exist.
  */
 import {
+  DEFAULT_SETTINGS,
   executeCommand,
   gatedRecordFeatures,
   observationsWritable,
@@ -27,7 +26,7 @@ import {
 } from "../src";
 import { floor, STUDY_RULES } from "./g7-fixtures";
 
-const GRAPH = ["graph:determinations", "graph:rules", "graph:requirement_states"];
+const GRAPH = ["graph:determinations", "graph:rules", "graph:requirement_states", "graph:observations"];
 const OLDER_SERVER = (feature: string) => !feature.startsWith("graph:");
 const ROUND_6_PEER = () => false;
 const OLD = "the model server this model is open on is an older version that doesn't store them. Try again once the server is updated";
@@ -49,11 +48,11 @@ function newerPeersRecords(): BimElement[] {
 }
 
 describe("g7 mixed versions", () => {
-  it("advertises the three graph record features and never the reserved observation feature", () => {
+  it("advertises every graph record feature and gates observation writes", () => {
     const features = gatedRecordFeatures();
     for (const f of GRAPH) expect(features).toContain(f);
-    expect(features).not.toContain("graph:observations");
-    expect(observationsWritable()).toBe(false);
+    expect(withUpgradePolicy(() => true, () => observationsWritable())).toBe(true);
+    expect(withUpgradePolicy(OLDER_SERVER, () => observationsWritable())).toBe(false);
   });
 
   it("a writer whose server is older refuses each graph write in words, and nothing changes", () => {
@@ -66,6 +65,23 @@ describe("g7 mixed versions", () => {
     expect(state).toMatchObject({ ok: false, error: { message: `Requirement checks can't be saved yet: ${OLD}` } });
     const rule = attempt(m, { type: "delete_local_rules", ruleIds: ["x"] }, OLDER_SERVER);
     expect(rule).toMatchObject({ ok: false, error: { message: `Code-study rules can't be saved in the model yet: ${OLD}` } });
+    const observation = attempt(m, {
+      type: "record_measured_observation", observationId: "measure-old-server",
+      geometry: { kind: "wall_run", elementId: "W-14", fromEndpoint: "start", toEndpoint: "end", basis: "centerline" },
+      valueMm: 4000, toleranceMm: 10, method: "steel tape", measuredAt: "2026-12-12", source: "synthetic", measuredBy: "Surveyor", recordedBy: "Transcriber",
+    }, OLDER_SERVER);
+    expect(observation).toMatchObject({ ok: false, error: { message: `Measured observations can't be recorded yet: ${OLD}` } });
+  });
+
+  it("an offline empty model refuses a measured record when its peer lacks the observation feature", () => {
+    const empty: ModelState = { modelId: "g7-empty-offline", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const denied = attempt(empty, {
+      type: "record_measured_observation", observationId: "measure-offline",
+      geometry: { kind: "wall_run", elementId: "wall-1", fromEndpoint: "start", toEndpoint: "end", basis: "centerline" },
+      valueMm: 1000, toleranceMm: 10, method: "tape", measuredAt: "2026-12-12", source: "synthetic", measuredBy: "Surveyor", recordedBy: "Transcriber",
+    }, ROUND_6_PEER);
+    expect(denied).toMatchObject({ ok: false, error: { message: `Measured observations can't be recorded yet: ${OLD}` } });
+    expect(empty.elements).toEqual({});
   });
 
   it("a round-6-shaped peer keeps graph records it can't write, untouched by its own edits", () => {

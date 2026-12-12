@@ -4,6 +4,7 @@ import type { BimElement } from "../types";
 import { filterPrivateNotesFor } from "./record-bedrock";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
+  GRAPH_OBSERVATIONS_FEATURE,
   GRAPH_REQUIREMENT_STATES_FEATURE,
   GRAPH_RULES_FEATURE,
   type Applicability,
@@ -28,25 +29,23 @@ import {
  * Readers are tolerant: a field, kind, status or key this release doesn't
  * know is kept (the stored record is returned as it was, never rewritten
  * here), and a record that isn't one at all is refused with the reason.
- * Writers are strict: `determination`, `rule` and `requirement_state` records
- * are stored only when the peers advertise `graph:determinations`,
- * `graph:rules` and `graph:requirement_states`. Each feature is a gated
- * record step on its kind, so it joins `gatedRecordFeatures()` and every
- * client and server of this release advertises it. `graph:observations` has
- * no step: no peer of this release advertises it, so nothing writes one.
+ * Each writer requires peers to advertise its record feature. Registering
+ * a step here includes the feature in `gatedRecordFeatures()` on both the
+ * client and server, including `graph:observations` for field measurements.
  *
  * The steps have no per-record upgrade (records are never rewritten in bulk),
  * and every stored graph record already reads at the step's version.
  */
 
-const step = (kind: "determination" | "rule" | "requirement_state", feature: string): SchemaStep => ({ kind, from: 1, to: 2, name: `graph-${kind}`, feature, detect: () => false });
+const step = (kind: "determination" | "rule" | "requirement_state" | "observation", feature: string): SchemaStep => ({ kind, from: 1, to: 2, name: `graph-${kind}`, feature, detect: () => false });
 
 export const DETERMINATION_RECORD_STEP = step("determination", GRAPH_DETERMINATIONS_FEATURE);
 export const DETERMINATION_EVIDENCE_STEP: SchemaStep = { kind: "determination", from: 2, to: 3, name: "determination-document-evidence", feature: "graph:document_evidence", detect: () => false };
 export const RULE_RECORD_STEP = step("rule", GRAPH_RULES_FEATURE);
 export const REQUIREMENT_STATE_RECORD_STEP = step("requirement_state", GRAPH_REQUIREMENT_STATES_FEATURE);
+export const OBSERVATION_RECORD_STEP = step("observation", GRAPH_OBSERVATIONS_FEATURE);
 
-for (const s of [DETERMINATION_RECORD_STEP, DETERMINATION_EVIDENCE_STEP, RULE_RECORD_STEP, REQUIREMENT_STATE_RECORD_STEP]) {
+for (const s of [DETERMINATION_RECORD_STEP, DETERMINATION_EVIDENCE_STEP, RULE_RECORD_STEP, REQUIREMENT_STATE_RECORD_STEP, OBSERVATION_RECORD_STEP]) {
   if (!schemaSteps(s.kind).some((x) => x.name === s.name)) registerSchemaStep(s);
 }
 
@@ -80,6 +79,11 @@ function isRecord(v: unknown): v is Raw {
 }
 
 const isText = (v: unknown): v is string => typeof v === "string";
+const isCalendarDate = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
 const isScalar = (v: unknown): v is number | string | boolean => typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v));
 const texts = (v: unknown): v is readonly string[] => Array.isArray(v) && Array.from(v).every(isText);
 
@@ -150,9 +154,7 @@ export function isRequirementStateRecord(el: { readonly kind: string } | undefin
 }
 
 /**
- * A stored observation body (reserved, `graph:observations`), checked; unknown
- * fields kept. Reader only: no peer of this release advertises the feature, so
- * no command of this release writes one; a newer peer's observations survive.
+ * A stored observation body (`graph:observations`), checked; unknown fields kept.
  */
 export function readObservationBody(raw: unknown): ReadResult<ObservationBody> {
   if (!isRecord(raw)) return bad("an observation must be an object");
@@ -162,6 +164,30 @@ export function readObservationBody(raw: unknown): ReadResult<ObservationBody> {
   if (!isText(raw.result)) return bad("an observation needs a result");
   if (raw.note !== undefined && !isText(raw.note)) return bad("an observation's note must be text");
   if (raw.attachments !== undefined && !Array.isArray(raw.attachments)) return bad("an observation's attachments must be a list");
+  if (raw.geometry !== undefined) {
+    if (!isRecord(raw.geometry) || !["wall_run", "opening_width", "opening_height", "room_dimension", "level_height"].includes(String(raw.geometry.kind)) || !isText(raw.geometry.elementId)) return bad("a measured observation needs a supported geometry reference");
+    if (raw.valueMm === undefined || typeof raw.valueMm !== "number" || !Number.isFinite(raw.valueMm) || raw.valueMm <= 0) return bad("a measured observation needs a positive millimetre value");
+    if (raw.toleranceMm === undefined || typeof raw.toleranceMm !== "number" || !Number.isFinite(raw.toleranceMm) || raw.toleranceMm < 0) return bad("a measured observation needs a non-negative tolerance");
+    if (!isText(raw.method) || !isText(raw.measuredAt) || !isCalendarDate(raw.measuredAt) || !isText(raw.source) || !isText(raw.measuredBy)) return bad("a measured observation needs its method, a valid date, source and observer");
+    if (raw.recordedBy !== undefined && !isText(raw.recordedBy)) return bad("a measured observation's recorder must be text");
+    if (raw.sourceValue !== undefined && (typeof raw.sourceValue !== "number" || !Number.isFinite(raw.sourceValue) || raw.sourceValue <= 0)) return bad("a measured observation's original value must be positive and finite");
+    if (raw.sourceUnit !== undefined && !isText(raw.sourceUnit)) return bad("a measured observation's original unit must be text");
+    if (raw.capturedRevision !== undefined && (typeof raw.capturedRevision !== "number" || !Number.isSafeInteger(raw.capturedRevision) || raw.capturedRevision < 0)) return bad("a measured observation's capture revision must be a non-negative integer");
+    if (raw.modelId !== undefined && !isText(raw.modelId)) return bad("a measured observation's model id must be text");
+    if (raw.geometryBindingFingerprint !== undefined && !isText(raw.geometryBindingFingerprint)) return bad("a measured observation's geometry binding fingerprint must be text");
+    if (raw.supersedes !== undefined && !isText(raw.supersedes)) return bad("a measured observation's superseded id must be text");
+    if (raw.supersessionReason !== undefined && !isText(raw.supersessionReason)) return bad("a measured observation's supersession reason must be text");
+    if (raw.geometry.axis !== undefined && raw.geometry.axis !== "x" && raw.geometry.axis !== "y") return bad("a measured observation's axis must be x or y");
+    if (raw.geometry.fromEndpoint !== undefined && raw.geometry.fromEndpoint !== "start" && raw.geometry.fromEndpoint !== "end") return bad("a measured observation's start endpoint is invalid");
+    if (raw.geometry.toEndpoint !== undefined && raw.geometry.toEndpoint !== "start" && raw.geometry.toEndpoint !== "end") return bad("a measured observation's end endpoint is invalid");
+    if (raw.geometry.transectAtMm !== undefined && (typeof raw.geometry.transectAtMm !== "number" || !Number.isFinite(raw.geometry.transectAtMm))) return bad("a measured observation's room transect station must be finite");
+    if (raw.geometry.referenceDatumId !== undefined && !isText(raw.geometry.referenceDatumId)) return bad("a measured observation's reference datum must be text");
+    if (raw.geometry.basis !== undefined && !isText(raw.geometry.basis)) return bad("a measured observation's geometry basis must be text");
+    for (const key of ["fromBoundary", "toBoundary"] as const) {
+      const boundary = raw.geometry[key];
+      if (boundary !== undefined && (!isRecord(boundary) || !isText(boundary.elementId) || (boundary.face !== "left" && boundary.face !== "right"))) return bad(`a measured observation's ${key} must name a left or right face`);
+    }
+  }
   return { ok: true, value: { note: "", attachments: [], ...raw } as unknown as ObservationBody };
 }
 
@@ -169,9 +195,9 @@ export function isObservationRecord(el: { readonly kind: string } | undefined): 
   return el !== undefined && el.kind === "observation" && readObservationBody((el as Raw).observation).ok;
 }
 
-/** Whether the command being decided may store an observation: never in this release (the feature is reserved). */
+/** Whether every participating peer can store an observation. */
 export function observationsWritable(): boolean {
-  return false;
+  return stepAllowed(OBSERVATION_RECORD_STEP);
 }
 
 export function isRuleRecordElement(el: { readonly kind: string } | undefined): el is RuleElement {

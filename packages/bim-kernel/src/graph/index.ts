@@ -41,6 +41,7 @@ export {
   isObservationRecord,
   isRequirementStateRecord,
   observationsWritable,
+  OBSERVATION_RECORD_STEP,
   readObservationBody,
   isRuleRecordElement,
   publicDeterminationElement,
@@ -72,6 +73,8 @@ export {
   type RuleLibraryItemBody,
 } from "./sources/local";
 export { executeGraphCommand, graphCommandSchema, graphCommandSchemas, isGraphCommand, requirementStateElementId, strictProvenanceRefusal, type GraphCommand, type StrictProvenanceOptions } from "./commands";
+export { compareMeasuredObservation, measuredGeometryValue, measuredObservation, measuredObservationDrift, type MeasuredObservationComparison, type MeasuredObservationDrift } from "./measured";
+export type { MeasuredGeometryKind, MeasuredGeometryRef, ObservationBody, ObservationElement } from "./types";
 export * from "./document-evidence";
 export {
   coordinationImpactsFor,
