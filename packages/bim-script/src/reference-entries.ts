@@ -877,6 +877,20 @@ export default defineScript({
     topics: ["acoustic treatment", "absorption", "panel schedule", "mounting"],
   },
   {
+    name: "acoustics.paths",
+    summary: "Trace a direct line and single specular reflections on 1 to 64 selected rectangular wall panels or clouds. Supply two placed seat IDs and an assumed height above their insertion points. Include the panels, types, hosts and levels in reads. Only the selected panel boxes are tested for obstructions. Points are world mm. Paths are geometric candidates only, with no sound levels or audibility prediction.",
+    signature: "paths(ctx: ScriptContext, study: ReflectionStudy): ReflectionResult",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["acoustics", "reflection paths", "image source", "first reflection", "direct path", "speaker", "listener", "ceiling cloud", "listening position"],
+  },
+  {
+    name: "acoustics.exchange",
+    summary: "Swap two compatible treatment types in one script application. Keeps both instance marks, gaps and backing values. Requires different types, identical cut dimensions and matching mount kinds.",
+    signature: "exchange(ctx: ScriptContext, first: string, second: string): void",
+    example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
+    topics: ["acoustics", "reflection paths", "swap panels", "same BOM", "panel exchange", "cut list"],
+  },
+  {
     name: "acoustics.takeoff",
     summary: "Read selected panel IDs once each. Return a cut list by type, nominal single-face area, mount IDs, reports and applicability. No room prediction, isolation or noise rating.",
     signature: "takeoff(ctx: ScriptContext, ids: readonly string[]): AcousticTakeoff",

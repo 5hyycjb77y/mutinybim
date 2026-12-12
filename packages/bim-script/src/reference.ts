@@ -1771,6 +1771,13 @@ export type AcousticConfiguration = { product: string; role: "absorber" | "refle
 export type AcousticBands = [number | null, number | null, number | null, number | null, number | null, number | null];
 export type AcousticReport = AcousticConfiguration & { source: string; revision: string; basis: "catalog" | "lab" | "assumed"; backing: string; gapMm: number; bands: AcousticBands };
 export type AcousticPanelSpec = Omit<AcousticConfiguration, "thicknessMm"> & { width: Measure; length: Measure; thickness: Measure; reports?: AcousticReport[] };
+export type ReflectionStudy = { speakerId: string; listenerId: string; height: Measure; panelIds: readonly string[] };
+export type ReflectionPointMm = { x: number; y: number; z: number };
+export type ReflectionResult = { status: "Not proven"; reason: string } | {
+  status: "Geometry only"; scope: "Selected panels only"; speakerMm: ReflectionPointMm; listenerMm: ReflectionPointMm;
+  direct: { length: Measure; blockedBy: string[] };
+  reflections: { panelId: string; mark: string; role: string; product: string; evidence: string; hitMm: ReflectionPointMm; length: Measure; extra: Measure; blockedBy: string[] }[];
+};
 export type AcousticCut = { widthMm: number; lengthMm: number; thicknessMm: number };
 export type AcousticTakeoff = {
   rows: { id: string; mark: string; typeId: string; product: string; role: string; cut: AcousticCut; mountId: string | null; gapMm: number | null; backing: string | null; basis: string; bands: AcousticBands | null; reports: AcousticReport[] }[];

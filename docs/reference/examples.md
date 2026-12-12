@@ -166,6 +166,57 @@ export default defineScript({
 });
 ```
 
+## First reflections between seats
+
+Trace a direct path and a first reflection. Exchange two panel types while keeping the same stock order.
+
+Run it: `npm run example -- reflection-paths`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reflection-paths.ts`](../../packages/bim-script/examples/reflection-paths.ts).
+
+```ts
+/** Two seat origins, two finite faces. Only selected panel bodies are checked for obstructions. */
+import { acoustics, building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "part_type", "part"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare two equal-size panels on the same mounts." });
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const wall = building.walls(ctx, { level, points: [{ x: mm(0), y: mm(0) }, { x: mm(3600), y: mm(0) }],
+      thickness: mm(100), height: mm(2700) }).element(1);
+    const seat = parts.part("Listening position", { type: "Seat", category: "generic" });
+    seat.box({ length: mm(400), width: mm(400), height: mm(450) });
+    const stock = { width: mm(600), length: mm(1200), thickness: mm(50), mount: "wall" } as const;
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "sample.seat", definition: seat.build() },
+      { typeId: "sample.soft", definition: acoustics.panel({ ...stock, product: "Fabric", role: "absorber" }) },
+      { typeId: "sample.hard", definition: acoustics.panel({ ...stock, product: "Wood", role: "reflector" }) },
+    ] });
+    const seats = [700, 1700].map((x, i) => equipment.place(ctx, {
+      level, type: "sample.seat", at: { x: mm(x), y: mm(1625) }, mark: "S" + (i + 1),
+    }).id);
+    const panelIds = ["sample.soft", "sample.hard"].map((type, i) => equipment.place(ctx, {
+      level, type, mark: "W" + (i + 1), height: mm(800), onWall: { wall, along: mm(1200 + 1000 * i), side: 1 },
+      values: { ac_gap: 25, ac_backing: "Board" },
+    }).id);
+    ctx.edit({ type: "create_group", groupId: "path.group", name: "Panel study" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "path.group", ids: [...seats, ...panelIds] });
+    const study = { speakerId: seats[0]!, listenerId: seats[1]!, height: mm(1200), panelIds };
+    const before = acoustics.paths(ctx, study);
+    const cuts = () => acoustics.takeoff(ctx, panelIds).cuts.sort((a, b) => a.product.localeCompare(b.product));
+    const order = cuts();
+    acoustics.exchange(ctx, panelIds[0]!, panelIds[1]!);
+    const after = acoustics.paths(ctx, study);
+    if (before.status !== "Geometry only" || after.status !== "Geometry only" ||
+      before.reflections[0]?.role !== "absorber" || after.reflections[0]?.role !== "reflector" ||
+      JSON.stringify(cuts()) !== JSON.stringify(order)) throw new Error("Check the hit panel and stock order.");
+    ctx.report("Same stock, different surface", { before, after, order });
+  },
+});
+```
+
 ## Inverse trig part formulas
 
 Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.

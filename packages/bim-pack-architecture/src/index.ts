@@ -24,5 +24,6 @@ export { ARCHITECTURE_SCHEDULE_TEMPLATES, DOOR_SCHEDULE, WINDOW_SCHEDULE, WALL_T
 export { ARCHITECTURE_STARTER_TYPES } from "./starter-types";
 export { ARCHITECTURE_MATERIALS } from "./materials";
 export { ARCHITECTURE_LAYER_SETS } from "./layer-sets";
-export { acousticPanel, treatmentTakeoff, type AcousticPanelSpec, type AcousticReport } from "./acoustic-treatment";
+export { acousticPanel, TREATMENT_GROUP, treatmentTakeoff, type AcousticPanelSpec, type AcousticReport } from "./acoustic-treatment";
 export { TREATMENT_SCHEDULE } from "./schedules";
+export { reflectionPaths, exchangeTreatment, type ReflectionStudy } from "./reflection-paths";

@@ -1,6 +1,6 @@
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
-import { partDefinition, partGroupName, type BimElement, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { partDefinition, partGroupName, type BimElement, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 export const TREATMENT_GROUP = "Acoustic treatment";
 const label = z.string().trim().min(1).max(120);
@@ -83,6 +83,16 @@ function compare(sources: AcousticReport[], mountValid: boolean, complete: boole
   return "Source match";
 }
 
+/** Shared attachment precondition for source matching and installed geometry. */
+export function treatmentMounted(el: PartInstance, def: PartTypeDefinition, elements: Elements) {
+  const face = el.host?.kind === "wall_face" ? el.host : undefined;
+  const plane = el.planeId ? elements[el.planeId] : undefined;
+  const wall = def.hosting === "wall_face";
+  return !el.planned && !el.mount && (wall
+    ? !!face && !el.planeId && (face.faceOffsetMm ?? 0) === 0 && elements[face.elementId]?.kind === "wall"
+    : def.hosting === "ceiling" && !el.host && plane?.kind === "mounting_plane" && plane.levelId === el.levelId && plane.heightMm === el.offsetMm);
+}
+
 /** Read the actual placement every time. Matching a source says nothing about room performance. */
 export function treatmentRow(el: BimElement, elements: Elements) {
   if (el.kind !== "part") return null;
@@ -92,11 +102,8 @@ export function treatmentRow(el: BimElement, elements: Elements) {
   const { ac_width: widthMm, ac_length: lengthMm, ac_thickness: thicknessMm, ac_role: treatment } = def.typeValues;
   const { ac_gap: gap, ac_backing: backing } = el.values;
   const face = el.host?.kind === "wall_face" ? el.host : undefined;
-  const plane = el.planeId ? elements[el.planeId] : undefined;
   const wall = def.hosting === "wall_face";
-  const mounted = !el.planned && !el.mount && (wall
-    ? !!face && !el.planeId && (face.faceOffsetMm ?? 0) === 0 && elements[face.elementId]?.kind === "wall"
-    : def.hosting === "ceiling" && !el.host && plane?.kind === "mounting_plane" && plane.levelId === el.levelId && plane.heightMm === el.offsetMm);
+  const mounted = treatmentMounted(el, def, elements);
   const sources = readReports(def.typeValues.ac_reports);
   const matching = (sources ?? []).filter((s) =>
     s.product === def.typeName && s.role === treatment && s.mount === (wall ? "wall" : "cloud")

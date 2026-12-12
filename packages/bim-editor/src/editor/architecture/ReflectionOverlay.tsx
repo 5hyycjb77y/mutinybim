@@ -1,0 +1,163 @@
+'use client'
+
+import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
+import { elementsOfKind, organizationOf, partGroupName, type ModelState } from '@permitzip/bim-kernel'
+import { exchangeTreatment, reflectionPaths, treatmentTakeoff, TREATMENT_GROUP } from '@permitzip/bim-pack-architecture'
+import { measure, measureIn, type Measure } from '@permitzip/bim-units'
+import { Button, Label, NativeSelect } from '@permitzip/bim-ui'
+import { ArrowLeftRight, X } from 'lucide-react'
+import type { WorkflowServices } from '../contributions/types'
+
+type Viewer = NonNullable<WorkflowServices['view3d']>
+type Paths = Extract<ReturnType<typeof reflectionPaths>, { status: 'Geometry only' }>
+type Props = { model: ModelState; viewer: Viewer; services: WorkflowServices; close: () => void }
+const metres = (x: Measure) => measureIn(x, 'm').toFixed(3) + ' m'
+
+// Capture IDs once at open. A moved or deleted member cannot silently become a different seat.
+function scopes(model: ModelState) {
+  const groups = new Map<string, { name: string; seats: string[]; panels: string[] }>()
+  const org = organizationOf(model)
+  for (const p of elementsOfKind(model.elements, 'part')) {
+    if (!p.groupId || p.planned) continue
+    const type = model.elements[p.typeId]
+    const name = org.groupById.get(p.groupId)?.entry.name
+    if (!name || type?.kind !== 'part_type') continue
+    const group = groups.get(p.groupId) ?? { name, seats: [], panels: [] }
+    if (partGroupName(type.definition) === TREATMENT_GROUP) group.panels.push(p.id)
+    else if (!p.host && !p.planeId) group.seats.push(p.id)
+    groups.set(p.groupId, group)
+  }
+  return [...groups.values()].filter((g) => g.seats.length >= 2 && g.panels.length)
+}
+
+function mark(model: ModelState, id: string) {
+  const el = model.elements[id]
+  return el?.kind === 'part' ? el.mark || id : id
+}
+
+function Rays({ paths, viewer, from, to }: { paths: Paths; viewer: Viewer; from: string; to: string }) {
+  const [, repaint] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => viewer.onCameraChange(repaint), [viewer])
+  const project = (q: Paths['speakerMm']) => viewer.canvasPointOf(q.x, q.y, q.z)
+  const a = project(paths.speakerMm), b = project(paths.listenerMm)
+  if (!a || !b) return null
+  function node(p: { x: number; y: number }, text: string, fill: string) {
+    return <g transform={`translate(${p.x},${p.y})`}>
+      <circle r={6} className={fill + ' stroke-background'} strokeWidth={2} />
+      <text y={-13} textAnchor="middle" paintOrder="stroke" strokeWidth={4} className="fill-foreground stroke-background text-xs font-semibold">{text}</text>
+    </g>
+  }
+  function ray(points: string, color: string, dashed: boolean) {
+    return <g fill="none" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={dashed ? '9 6' : undefined}>
+      <polyline points={points} className="stroke-background" strokeWidth={5} />
+      <polyline points={points} className={color} strokeWidth={3} />
+    </g>
+  }
+  return <svg className="pointer-events-none absolute inset-0 size-full overflow-hidden" data-testid="reflection-rays" aria-hidden>
+    {paths.reflections.map((r) => {
+      const p = project(r.hitMm)
+      if (!p || r.blockedBy.length) return null
+      const soft = r.role === 'absorber'
+      return <g key={r.panelId} data-panel={r.panelId} data-role={r.role}>
+        {ray(`${a.x},${a.y} ${p.x},${p.y} ${b.x},${b.y}`, soft ? 'stroke-info-500' : 'stroke-warning-500', soft)}
+        {node(p, (r.mark || r.panelId) + ' · ' + r.role, soft ? 'fill-info-500' : 'fill-warning-500')}
+      </g>
+    })}
+    {!paths.direct.blockedBy.length && ray(`${a.x},${a.y} ${b.x},${b.y}`, 'stroke-success-500', false)}
+    {node(a, from + ' · Talk', 'fill-success-500')}
+    {node(b, to + ' · Listen', 'fill-success-500')}
+  </svg>
+}
+
+function Study({ model, viewer, services, group, frame }: Props & { frame: (children: ReactNode) => ReactNode; group: ReturnType<typeof scopes>[number] }) {
+  const [ids] = useState(() => {
+    const order = (a: string, b: string) => mark(model, a).localeCompare(mark(model, b))
+    return { seats: [...group.seats].sort(order), panels: [...group.panels].sort(order) }
+  })
+  const [from, setFrom] = useState(ids.seats[0]!)
+  const [to, setTo] = useState(ids.seats[Math.ceil(ids.seats.length / 2)]!)
+  const [pair, setPair] = useState<string[] | null>(null)
+  const [reference, setReference] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const paths = useMemo(() => reflectionPaths(model, {
+    speakerId: from, listenerId: to, height: measure('length', 1200, 'mm'), panelIds: ids.panels,
+  }), [model, ids, from, to])
+  const choose = (label: string, options: string[], value: string, set: (id: string) => void, except?: string) => (
+    <Label className="flex min-w-0 flex-col items-stretch gap-1 text-xs">{label}
+      <NativeSelect aria-label={label} value={value} onChange={(e) => { set(e.target.value); setError('') }}>
+        {options.map((id) => <option key={id} value={id} disabled={except === id}>{mark(model, id)}</option>)}
+      </NativeSelect>
+    </Label>
+  )
+  const seats = <div className="grid grid-cols-2 gap-2">
+    {choose('Speaker', ids.seats, from, setFrom, to)}
+    {choose('Listener', ids.seats, to, setTo, from)}
+  </div>
+  if (paths.status === 'Not proven') return frame(<>{seats}<p role="alert">Not proven · {paths.reason}</p></>)
+  const stock = treatmentTakeoff(model.elements, ids.panels)
+  const order = JSON.stringify(stock.cuts.sort((a, b) => a.typeId.localeCompare(b.typeId)))
+  const hits = paths.reflections.filter((r) => !r.blockedBy.length)
+  const first = pair?.[0] ?? hits[0]?.panelId ?? ids.panels[0]!
+  const next = ids.panels.indexOf(first) + 1
+  const second = pair?.[1] ?? [...ids.panels.slice(next), ...ids.panels.slice(0, next)].find((id) => {
+    const a = model.elements[first], b = model.elements[id]
+    return a?.kind === 'part' && b?.kind === 'part' && a.typeId !== b.typeId && a.host?.kind === b.host?.kind
+  }) ?? ids.panels[next % ids.panels.length]!
+  const swap = () => {
+    try {
+      const commands = exchangeTreatment(model, first, second)
+      const label = 'Exchange ' + mark(model, first) + ' and ' + mark(model, second)
+      const refusal = services.submit({ type: 'batch_edits', label, commands }, label)
+      setError(refusal ?? '')
+      if (!refusal) {
+        setPair([first, second])
+        setReference(order)
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Check both mounts.') }
+  }
+  const controls = <>
+    {seats}
+    <p className="text-muted-foreground">Assumed height 1,200 mm above each seat origin</p>
+    <div className="space-y-2 border-y py-2" aria-live="polite">
+      <div className="flex justify-between font-medium"><span>Direct</span><span>{paths.direct.blockedBy.length ? 'Panel in path' : metres(paths.direct.length)}</span></div>
+      {paths.reflections.map((r) => <div key={r.panelId}>
+        <div className="flex justify-between gap-2 font-medium"><span>{r.mark || r.panelId} · {r.product}</span><span>{r.blockedBy.length ? 'Blocked' : metres(r.length)}</span></div>
+        <div className="text-muted-foreground">{r.role} · {r.evidence}</div>
+        <div>{r.blockedBy.length ? 'Obstructed by ' + r.blockedBy.map((id) => mark(model, id)).join(', ') : '+' + metres(r.extra) + ' over direct'}</div>
+      </div>)}
+      {!paths.reflections.length && <p>No first reflection on these panels.</p>}
+    </div>
+    <div className="flex justify-between font-medium"><span>{stock.rows.length} panels</span><span>{measureIn(stock.faceArea, 'm2').toFixed(2)} m² stock</span></div>
+    {reference && <strong role="status">{reference === order ? 'Cut list unchanged' : 'Cut list changed'}</strong>}
+    <div className="text-muted-foreground">{stock.cuts.map((c) => c.count + ' × ' + c.product).join(' · ')}</div>
+    {ids.panels.length > 1 && <>
+      <div className="grid grid-cols-2 gap-2">
+        {choose('Panel A', ids.panels, first, (id) => setPair([id, second]), second)}
+        {choose('Panel B', ids.panels, second, (id) => setPair([first, id]), first)}
+      </div>
+      <Button size="sm" onClick={swap} disabled={!!services.editBlocked}><ArrowLeftRight />Exchange types</Button>
+      {(error || services.editBlocked) && <p role="alert">{error || services.editBlocked}</p>}
+    </>}
+    <p className="text-muted-foreground">X-ray geometry · Only the chosen panels are checked for obstructions. Sound levels are unknown.</p>
+  </>
+  return <>
+    <Rays paths={paths} viewer={viewer} from={mark(model, from)} to={mark(model, to)} />
+    {frame(controls)}
+  </>
+}
+
+export function ReflectionOverlay(props: Props) {
+  const [groups] = useState(() => scopes(props.model))
+  const [index, setIndex] = useState(0)
+  const group = groups[index]
+  const frame = (children: ReactNode) => <aside className="absolute top-3 left-3 z-10 flex max-h-[92%] w-60 max-w-[90%] flex-col gap-2 overflow-auto rounded-lg border bg-background p-3 text-xs shadow-md" data-testid="reflection-study">
+    <div className="flex items-center justify-between"><strong className="text-sm">Reflection paths</strong>
+      <Button size="sm" variant="ghost" aria-label="Close reflection paths" onClick={props.close}><X /></Button>
+    </div>
+    {groups.length > 1 && <NativeSelect aria-label="Study group" value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+      {groups.map((g, i) => <option value={i} key={g.name}>{g.name}</option>)}
+    </NativeSelect>}
+    {children}
+  </aside>
+  return group ? <Study {...props} key={index} group={group} frame={frame} /> : frame(<p>Group the treatment panels with at least two freestanding seat parts, then reopen this tool.</p>)
+}

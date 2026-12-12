@@ -8,6 +8,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`acoustics.panel`](#acousticspanel): Build a rectangular wall absorber, reflector or ceiling cloud for save_part_types.
 - [`acoustics.schedule`](#acousticsschedule): Create a native model-wide treatment schedule with editable backing and air gap.
+- [`acoustics.paths`](#acousticspaths): Trace a direct line and single specular reflections on 1 to 64 selected rectangular wall panels or clouds.
+- [`acoustics.exchange`](#acousticsexchange): Swap two compatible treatment types in one script application.
 - [`acoustics.takeoff`](#acousticstakeoff): Read selected panel IDs once each.
 
 ## acoustics.panel
@@ -134,6 +136,124 @@ export default defineScript({
     if (!final.rows.every((p) => rows.some((r) => r.element === p.id && r.cells.treatment_basis === p.basis)))
       throw new Error("The treatment schedule disagrees with the edited panels.");
     ctx.report("Acoustic treatment", { before: before.cuts, remount: moved.rows[0], afterSwap: final });
+  },
+});
+```
+
+</details>
+
+## acoustics.paths
+
+Trace a direct line and single specular reflections on 1 to 64 selected rectangular wall panels or clouds. Supply two placed seat IDs and an assumed height above their insertion points. Include the panels, types, hosts and levels in reads. Only the selected panel boxes are tested for obstructions. Points are world mm. Paths are geometric candidates only, with no sound levels or audibility prediction.
+
+```ts
+paths(ctx: ScriptContext, study: ReflectionStudy): ReflectionResult
+```
+
+Topics: acoustics, reflection paths, image source, first reflection, direct path, speaker, listener, ceiling cloud, listening position
+
+<details><summary>Example script</summary>
+
+```ts
+/** Two seat origins, two finite faces. Only selected panel bodies are checked for obstructions. */
+import { acoustics, building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "part_type", "part"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare two equal-size panels on the same mounts." });
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const wall = building.walls(ctx, { level, points: [{ x: mm(0), y: mm(0) }, { x: mm(3600), y: mm(0) }],
+      thickness: mm(100), height: mm(2700) }).element(1);
+    const seat = parts.part("Listening position", { type: "Seat", category: "generic" });
+    seat.box({ length: mm(400), width: mm(400), height: mm(450) });
+    const stock = { width: mm(600), length: mm(1200), thickness: mm(50), mount: "wall" } as const;
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "sample.seat", definition: seat.build() },
+      { typeId: "sample.soft", definition: acoustics.panel({ ...stock, product: "Fabric", role: "absorber" }) },
+      { typeId: "sample.hard", definition: acoustics.panel({ ...stock, product: "Wood", role: "reflector" }) },
+    ] });
+    const seats = [700, 1700].map((x, i) => equipment.place(ctx, {
+      level, type: "sample.seat", at: { x: mm(x), y: mm(1625) }, mark: "S" + (i + 1),
+    }).id);
+    const panelIds = ["sample.soft", "sample.hard"].map((type, i) => equipment.place(ctx, {
+      level, type, mark: "W" + (i + 1), height: mm(800), onWall: { wall, along: mm(1200 + 1000 * i), side: 1 },
+      values: { ac_gap: 25, ac_backing: "Board" },
+    }).id);
+    ctx.edit({ type: "create_group", groupId: "path.group", name: "Panel study" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "path.group", ids: [...seats, ...panelIds] });
+    const study = { speakerId: seats[0]!, listenerId: seats[1]!, height: mm(1200), panelIds };
+    const before = acoustics.paths(ctx, study);
+    const cuts = () => acoustics.takeoff(ctx, panelIds).cuts.sort((a, b) => a.product.localeCompare(b.product));
+    const order = cuts();
+    acoustics.exchange(ctx, panelIds[0]!, panelIds[1]!);
+    const after = acoustics.paths(ctx, study);
+    if (before.status !== "Geometry only" || after.status !== "Geometry only" ||
+      before.reflections[0]?.role !== "absorber" || after.reflections[0]?.role !== "reflector" ||
+      JSON.stringify(cuts()) !== JSON.stringify(order)) throw new Error("Check the hit panel and stock order.");
+    ctx.report("Same stock, different surface", { before, after, order });
+  },
+});
+```
+
+</details>
+
+## acoustics.exchange
+
+Swap two compatible treatment types in one script application. Keeps both instance marks, gaps and backing values. Requires different types, identical cut dimensions and matching mount kinds.
+
+```ts
+exchange(ctx: ScriptContext, first: string, second: string): void
+```
+
+Topics: acoustics, reflection paths, swap panels, same BOM, panel exchange, cut list
+
+<details><summary>Example script</summary>
+
+```ts
+/** Two seat origins, two finite faces. Only selected panel bodies are checked for obstructions. */
+import { acoustics, building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "part_type", "part"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare two equal-size panels on the same mounts." });
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const wall = building.walls(ctx, { level, points: [{ x: mm(0), y: mm(0) }, { x: mm(3600), y: mm(0) }],
+      thickness: mm(100), height: mm(2700) }).element(1);
+    const seat = parts.part("Listening position", { type: "Seat", category: "generic" });
+    seat.box({ length: mm(400), width: mm(400), height: mm(450) });
+    const stock = { width: mm(600), length: mm(1200), thickness: mm(50), mount: "wall" } as const;
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "sample.seat", definition: seat.build() },
+      { typeId: "sample.soft", definition: acoustics.panel({ ...stock, product: "Fabric", role: "absorber" }) },
+      { typeId: "sample.hard", definition: acoustics.panel({ ...stock, product: "Wood", role: "reflector" }) },
+    ] });
+    const seats = [700, 1700].map((x, i) => equipment.place(ctx, {
+      level, type: "sample.seat", at: { x: mm(x), y: mm(1625) }, mark: "S" + (i + 1),
+    }).id);
+    const panelIds = ["sample.soft", "sample.hard"].map((type, i) => equipment.place(ctx, {
+      level, type, mark: "W" + (i + 1), height: mm(800), onWall: { wall, along: mm(1200 + 1000 * i), side: 1 },
+      values: { ac_gap: 25, ac_backing: "Board" },
+    }).id);
+    ctx.edit({ type: "create_group", groupId: "path.group", name: "Panel study" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "path.group", ids: [...seats, ...panelIds] });
+    const study = { speakerId: seats[0]!, listenerId: seats[1]!, height: mm(1200), panelIds };
+    const before = acoustics.paths(ctx, study);
+    const cuts = () => acoustics.takeoff(ctx, panelIds).cuts.sort((a, b) => a.product.localeCompare(b.product));
+    const order = cuts();
+    acoustics.exchange(ctx, panelIds[0]!, panelIds[1]!);
+    const after = acoustics.paths(ctx, study);
+    if (before.status !== "Geometry only" || after.status !== "Geometry only" ||
+      before.reflections[0]?.role !== "absorber" || after.reflections[0]?.role !== "reflector" ||
+      JSON.stringify(cuts()) !== JSON.stringify(order)) throw new Error("Check the hit panel and stock order.");
+    ctx.report("Same stock, different surface", { before, after, order });
   },
 });
 ```
