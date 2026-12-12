@@ -22,10 +22,10 @@ export default defineScript({
     };
     // The group alone cannot distinguish a literal PL|2210 from PL sized 2210.
     const row = { group: "code:firm:cost_codes:PL|2210", measure: "qto.length", delta: 40, unit: "ft" };
-    const priced = cost.priceDelta([
+    const priced = cost.priceDelta(ctx, [
       { ...row, classification, label: "PL size 2210" },
       { ...row, label: "Legacy PL|2210" },
-    ], undefined, book.id, book.party.id, [book]);
+    ], book.id, book.party.id, { sources: [book] });
     ctx.report("Change order", { coverage: priced.coverage, total: priced.total, unpriced: priced.noRate });
   },
 });

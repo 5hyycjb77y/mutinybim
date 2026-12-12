@@ -14,7 +14,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.convertCurrency`](#costconvertcurrency): Preserve an approved native amount beside a pinned currency view.
 - [`cost.fromPricedTakeoff`](#costfrompricedtakeoff): Bridge a live PricedTakeoff (computed in-memory by cost.price() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile().
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
-- [`cost.priceDelta`](#costpricedelta): Price changes privately.
+- [`cost.priceDelta`](#costpricedelta): Price a change order's quantity lines (`+184 ft of 26 25 00`) with one party's private CostSourceDef, in memory.
 - [`cost.takeoff`](#costtakeoff): Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC).
 - [`cost.reconcile`](#costreconcile): Compare exact approved budget and detailed estimate snapshots with the same scope and currency.
 - [`cost.reportDigest`](#costreportdigest): Pin a retained structured cost report's canonical JSON on the source side.
@@ -354,46 +354,50 @@ export default defineScript({
 
 ## cost.priceDelta
 
-Price changes privately. Supply classification separately from size. Rows without it need an exact group match or appear in noRate. Pass undefined for the pack set to use only the supplied books.
+Price a change order's quantity lines (`+184 ft of 26 25 00`) with one party's private CostSourceDef, in memory. A line the book has no general rate for is listed in noRate, never priced at $0; coverage.status says complete, partial or unpriced. The change order itself carries quantities only. Supply classification separately from size; without it, only the full group and measure can match.
 
 ```ts
-priceDelta(deltas: readonly QuantityDelta[], set: PackSet | undefined, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta
+priceDelta(ctx: ScriptContext, deltas: readonly QuantityDelta[], sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedDelta
 ```
 
-Topics: cost, change order, delta, quantity delta, 5d, classification, size
+Topics: cost, change order, delta, quantity delta, price book, no price, 5d, classification, size
 
 <details><summary>Example script</summary>
 
 ```ts
-// SPDX-License-Identifier: Apache-2.0
-// npm run example -- sized-delta-pricing
-import { cost, defineScript, type CostSourceDef } from "@permitzip/bim-script";
-
+import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: {},
   parameters: {},
   run(ctx) {
-    const classification = { system: "firm:cost_codes", code: "PL" };
-    const book: CostSourceDef = {
-      id: "estimate",
-      party: { kind: "gc", id: "gc-1", label: "Sample GC" },
+    const ownerParty = { kind: "owner", id: "owner-1", label: "Campus Owner" };
+    const book = {
+      id: "owner-csi",
+      party: ownerParty,
       basis: "estimate",
+      basisLevel: "detailed_line",
       currency: "USD",
       effectiveDate: "2026-12-01",
-      visibility: { kind: "party_only" },
-      rates: () => [{
-        classification, measure: "qto.length", per: "ft", unitRate: { minor: 1500, currency: "USD" },
-        provenance: { ownedBy: { party: "gc-1" }, source: "Sample rates", date: "2026-12-01" },
-      }],
+      visibility: { kind: "party_only" as const },
+      rates: () => [
+        {
+          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          unitRate: { minor: 28500, currency: "USD" },
+          breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
+          measure: "qto.length",
+          per: "ft",
+          provenance: { ownedBy: { party: "owner-1" }, source: "Owner CSI Book", date: "2026-12-01" },
+        },
+      ],
     };
-    // The group alone cannot distinguish a literal PL|2210 from PL sized 2210.
-    const row = { group: "code:firm:cost_codes:PL|2210", measure: "qto.length", delta: 40, unit: "ft" };
-    const priced = cost.priceDelta([
-      { ...row, classification, label: "PL size 2210" },
-      { ...row, label: "Legacy PL|2210" },
-    ], undefined, book.id, book.party.id, [book]);
-    ctx.report("Change order", { coverage: priced.coverage, total: priced.total, unpriced: priced.noRate });
+    // A change order's shared lines: quantities only, never a rate.
+    const deltas = [
+      { group: "code:firm:csi_2018:26 25 00", measure: "qto.length", unit: "ft", delta: 184, label: "+184 ft of 26 25 00" },
+      { group: "code:firm:csi_2018:23 21 13", measure: "qto.length", unit: "ft", delta: 140, label: "+140 ft of 23 21 13" },
+    ];
+    const priced = cost.priceDelta(ctx, deltas, "owner-csi", "owner-1", { sources: [book] });
+    ctx.report("Change order priced", { coverage: priced.coverage.status, total: priced.total, noPrice: priced.noRate.map((l) => l.label) });
   },
 });
 ```
