@@ -1,0 +1,388 @@
+{
+  "revision": "a09cdf16b99654ea980d42e5e21612bd71cb2b76",
+  "leafDefaults": {
+    "tv": {
+      "id": "A2-F",
+      "label": "TV leaf (closes the opening)",
+      "width": 54.5,
+      "depth": 8.5,
+      "height": 92.5,
+      "bottom": 0.75,
+      "panels": [
+        3.5,
+        15.75,
+        28.5,
+        41.25,
+        54,
+        66.75,
+        79.5,
+        91.75
+      ],
+      "booksPerFt": [
+        14,
+        18
+      ],
+      "tv": {
+        "diag": 43,
+        "width": 37.6,
+        "height": 21.9,
+        "depth": 2.5,
+        "lb": 25,
+        "base": 35.5,
+        "plate": {
+          "width": 40,
+          "height": 18,
+          "thick": 0.1875
+        }
+      },
+      "shelves": [
+        4.25,
+        16.5,
+        29.25,
+        67.5,
+        80.25
+      ],
+      "wheels": {
+        "dia": 3,
+        "wide": 1.25,
+        "inset": 1
+      },
+      "pins": {
+        "size": 0.5,
+        "tall": 1.5,
+        "fromEnd": 3
+      },
+      "ply": {
+        "lbPerSqft34": 2.3,
+        "lbPerSqftBack": 1.6
+      },
+      "hardwareLb": 40,
+      "dividers": 1,
+      "wheelsPerRail": 3,
+      "tvOffset": 0
+    },
+    "book": {
+      "id": "A2-B",
+      "label": "book leaf",
+      "width": 53.25,
+      "depth": 8.5,
+      "height": 92.5,
+      "bottom": 0.75,
+      "panels": [
+        3.5,
+        15.75,
+        28.5,
+        41.25,
+        54,
+        66.75,
+        79.5,
+        91.75
+      ],
+      "booksPerFt": [
+        14,
+        18
+      ],
+      "shelves": [
+        4.25,
+        16.5,
+        29.25,
+        42,
+        54.75,
+        67.5,
+        80.25
+      ],
+      "wheels": {
+        "dia": 3,
+        "wide": 1.25,
+        "inset": 1
+      },
+      "pins": {
+        "size": 0.5,
+        "tall": 1.5,
+        "fromEnd": 3
+      },
+      "ply": {
+        "lbPerSqft34": 2.3,
+        "lbPerSqftBack": 1.6
+      },
+      "hardwareLb": 34,
+      "dividers": 1,
+      "wheelsPerRail": 3,
+      "tvOffset": 0
+    }
+  },
+  "v2b": {
+    "opening": 52,
+    "run": 164,
+    "tv": {
+      "width": 54.5,
+      "tvOffset": 0,
+      "shelfFt": 21.77,
+      "empty": {
+        "lb": 248.13061805555554,
+        "restoreInLb": 517.4974348958332,
+        "shelfMinLb": 37.479920269213586,
+        "capMinLb": 44.04828488047364,
+        "childMinLb": 18.056327775916
+      },
+      "full": {
+        "lb": 640.0056180555555,
+        "restoreInLb": 1350.2318098958328,
+        "shelfMinLb": 28.549792923369083,
+        "capMinLb": 35.118157534629134,
+        "childMinLb": 9.126200430071497
+      },
+      "fullLiftG": 0.38982087022661316,
+      "oneBayLiftG": 0.25431099302381854,
+      "worstLiftG": 0.2524998057381505,
+      "targetG": 0.2
+    },
+    "book": {
+      "width": 53.25,
+      "tvOffset": 0,
+      "shelfFt": 29.75,
+      "empty": {
+        "lb": 176.29253472222223,
+        "restoreInLb": 657.6370008680556,
+        "shelfMinLb": 35.97708310061066,
+        "capMinLb": 42.545447711870715,
+        "childMinLb": 16.553490607313076
+      },
+      "full": {
+        "lb": 711.7925347222222,
+        "restoreInLb": 1795.574500868055,
+        "shelfMinLb": 23.7739999906911,
+        "capMinLb": 30.34236460195115,
+        "childMinLb": 4.350407497393511
+      },
+      "fullLiftG": 0.3611682732281495,
+      "oneBayLiftG": 0.18865902500882167,
+      "worstLiftG": 0.1860117697868961,
+      "targetG": 0.2
+    },
+    "tvGap": 0.5,
+    "bookGap": 1.75,
+    "tvTravel": 53.75,
+    "bookTravel": 0
+  },
+  "model": {
+    "v3a": {
+      "opening": 56.5,
+      "run": 163.95,
+      "tv": {
+        "width": 52,
+        "tvOffset": 2.75,
+        "shelfFt": 20.73,
+        "empty": {
+          "lb": 243.02645138888892,
+          "restoreInLb": 494.543441840278,
+          "shelfMinLb": 37.72607569072088,
+          "capMinLb": 44.29444030198093,
+          "childMinLb": 18.302483197423292
+        },
+        "full": {
+          "lb": 616.151451388889,
+          "restoreInLb": 1287.4340668402783,
+          "shelfMinLb": 29.223227165251707,
+          "capMinLb": 35.79159177651176,
+          "childMinLb": 9.79963467195412
+        },
+        "fullLiftG": 0.36426642690867467,
+        "oneBayLiftG": 0.23398319841448437,
+        "worstLiftG": 0.23226075240084482,
+        "targetG": 0.2
+      },
+      "book": {
+        "width": 52,
+        "tvOffset": 0,
+        "shelfFt": 29.02,
+        "empty": {
+          "lb": 173.7404513888889,
+          "restoreInLb": 646.160004340278,
+          "shelfMinLb": 36.10016081136431,
+          "capMinLb": 42.66852542262437,
+          "childMinLb": 16.676568318066725
+        },
+        "full": {
+          "lb": 696.1154513888889,
+          "restoreInLb": 1756.2068793402775,
+          "shelfMinLb": 24.19617287570748,
+          "capMinLb": 30.76453748696753,
+          "childMinLb": 4.772580382409893
+        },
+        "fullLiftG": 0.3521964562994707,
+        "oneBayLiftG": 0.18442420787173786,
+        "worstLiftG": 0.1819189278496773,
+        "targetG": 0.2
+      },
+      "tvGap": 0.5,
+      "bookGap": 0.5,
+      "tvTravel": 52,
+      "bookTravel": 5
+    },
+    "v3b": {
+      "opening": 56.5,
+      "run": 163.95,
+      "tv": {
+        "width": 58,
+        "tvOffset": 0,
+        "shelfFt": 23.23,
+        "empty": {
+          "lb": 255.27645138888886,
+          "restoreInLb": 549.6330251736109,
+          "shelfMinLb": 37.13530267910337,
+          "capMinLb": 43.70366729036342,
+          "childMinLb": 17.71171018580578
+        },
+        "full": {
+          "lb": 673.4014513888889,
+          "restoreInLb": 1438.148650173611,
+          "shelfMinLb": 27.606984984733398,
+          "capMinLb": 34.17534959599345,
+          "childMinLb": 8.183392491435807
+        },
+        "fullLiftG": 0.41620329430666286,
+        "oneBayLiftG": 0.2689634314864213,
+        "worstLiftG": 0.2667621890655979,
+        "targetG": 0.2
+      },
+      "book": {
+        "width": 51.25,
+        "tvOffset": 0,
+        "shelfFt": 28.58,
+        "empty": {
+          "lb": 172.20920138888886,
+          "restoreInLb": 639.273806423611,
+          "shelfMinLb": 36.174007437816506,
+          "capMinLb": 42.74237204907656,
+          "childMinLb": 16.750414944518916
+        },
+        "full": {
+          "lb": 686.7092013888889,
+          "restoreInLb": 1732.5863064236112,
+          "shelfMinLb": 24.449476606717308,
+          "capMinLb": 31.017841217977363,
+          "childMinLb": 5.025884113419719
+        },
+        "fullLiftG": 0.3468122581279603,
+        "oneBayLiftG": 0.18188028162895936,
+        "worstLiftG": 0.1794599462659125,
+        "targetG": 0.2
+      },
+      "tvGap": -5.275000000000006,
+      "bookGap": 1.25,
+      "tvTravel": 51.974999999999994,
+      "bookTravel": 0
+    }
+  },
+  "tape": {
+    "v3a": {
+      "opening": 56.5,
+      "run": 168.5,
+      "tv": {
+        "width": 54.5,
+        "tvOffset": 1.5,
+        "shelfFt": 21.77,
+        "empty": {
+          "lb": 248.13061805555554,
+          "restoreInLb": 517.4974348958332,
+          "shelfMinLb": 37.479920269213586,
+          "capMinLb": 44.04828488047364,
+          "childMinLb": 18.056327775916
+        },
+        "full": {
+          "lb": 640.0056180555555,
+          "restoreInLb": 1350.2318098958328,
+          "shelfMinLb": 28.549792923369083,
+          "capMinLb": 35.118157534629134,
+          "childMinLb": 9.126200430071497
+        },
+        "fullLiftG": 0.3863166107046259,
+        "oneBayLiftG": 0.24916817479521236,
+        "worstLiftG": 0.24725964501135667,
+        "targetG": 0.2
+      },
+      "book": {
+        "width": 54.5,
+        "tvOffset": 0,
+        "shelfFt": 30.48,
+        "empty": {
+          "lb": 178.84461805555554,
+          "restoreInLb": 669.1139973958332,
+          "shelfMinLb": 35.854005389857015,
+          "capMinLb": 42.422370001117066,
+          "childMinLb": 16.43041289655943
+        },
+        "full": {
+          "lb": 727.4696180555555,
+          "restoreInLb": 1834.9421223958334,
+          "shelfMinLb": 23.351827105674708,
+          "capMinLb": 29.920191716934763,
+          "childMinLb": 3.9282346123771217
+        },
+        "fullLiftG": 0.37013791726647705,
+        "oneBayLiftG": 0.1928878739804594,
+        "worstLiftG": 0.19009817015217462,
+        "targetG": 0.2
+      },
+      "tvGap": 0.5,
+      "bookGap": 0.5,
+      "tvTravel": 54.5,
+      "bookTravel": 2.5
+    },
+    "v3b": {
+      "opening": 56.5,
+      "run": 168.5,
+      "tv": {
+        "width": 58,
+        "tvOffset": 0,
+        "shelfFt": 23.23,
+        "empty": {
+          "lb": 255.27645138888886,
+          "restoreInLb": 549.6330251736109,
+          "shelfMinLb": 37.13530267910337,
+          "capMinLb": 43.70366729036342,
+          "childMinLb": 17.71171018580578
+        },
+        "full": {
+          "lb": 673.4014513888889,
+          "restoreInLb": 1438.148650173611,
+          "shelfMinLb": 27.606984984733398,
+          "capMinLb": 34.17534959599345,
+          "childMinLb": 8.183392491435807
+        },
+        "fullLiftG": 0.41620329430666286,
+        "oneBayLiftG": 0.2689634314864213,
+        "worstLiftG": 0.2667621890655979,
+        "targetG": 0.2
+      },
+      "book": {
+        "width": 53.75,
+        "tvOffset": 0,
+        "shelfFt": 30.04,
+        "empty": {
+          "lb": 177.31336805555554,
+          "restoreInLb": 662.2277994791666,
+          "shelfMinLb": 35.9278520163092,
+          "capMinLb": 42.49621662756926,
+          "childMinLb": 16.50425952301162
+        },
+        "full": {
+          "lb": 718.0633680555555,
+          "restoreInLb": 1811.3215494791668,
+          "shelfMinLb": 23.60513083668454,
+          "capMinLb": 30.173495447944592,
+          "childMinLb": 4.181538343386951
+        },
+        "fullLiftG": 0.36475638323730025,
+        "oneBayLiftG": 0.1903512587389963,
+        "worstLiftG": 0.1876470791791599,
+        "targetG": 0.2
+      },
+      "tvGap": -3,
+      "bookGap": 1.25,
+      "tvTravel": 54.25,
+      "bookTravel": 0
+    }
+  }
+}
