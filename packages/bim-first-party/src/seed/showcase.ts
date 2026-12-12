@@ -4425,7 +4425,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Undo exercise wall",
       viewType: "floor_plan",
       crop: { min: pt(3500, 28300), max: pt(8600, 29700) },
-      props: { discipline: "architecture", level: "Level 1", scale: 48, phaseId: "phase-new", phaseFilterId: "pf-all" },
+      props: { discipline: "architecture", level: "Level 1", scale: 50, phaseId: "phase-new", phaseFilterId: "pf-all" },
     },
     { type: "place_viewport", viewportId: "vp-undo-phase-review", sheetId: "sheet-e001", viewId: "view-undo-phase-review", center: { x: 150, y: 450 } },
     {
