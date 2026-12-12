@@ -46,25 +46,30 @@ export interface SheetNest {
   readonly yieldPct: number;
 }
 
-// Integer micrometres keep the last cut exact. Bound each sheet so its area
-// fits in a safe integer. Never round a near miss into a fit.
-function microns(m: Measure, label: string, zero = false): number {
+// A quarter-micron tick represents both 1/32 inch and metric microns.
+// Accept only floating-point noise at the grid; never round a cut to fit.
+const ticksPerMetre = 4_000_000;
+function ticks(m: Measure, label: string, zero = false): number {
   if (m?.kind !== "length" || !Number.isFinite(m.value)) throw new Error(`${label} must be a finite length`);
-  const scaled = m.value * 1e6;
+  const scaled = m.value * ticksPerMetre;
   const n = Math.round(scaled);
-  if (n < (zero ? 0 : 1) || n > 50_000_000 || (n === 0 && scaled !== 0) ||
+  if (n < (zero ? 0 : 1) || n > 50 * ticksPerMetre || (n === 0 && scaled !== 0) ||
       Math.abs(n - scaled) > 4 * Number.EPSILON * Math.abs(scaled)) {
-    throw new Error(`${label} must be ${zero ? "nonnegative" : "positive"}, at most 50 m, on the 0.001 mm grid`);
+    throw new Error(`${label} must be ${zero ? "nonnegative" : "positive"}, at most 50 m, on the 0.00025 mm grid`);
   }
   return n;
 }
 
-const length = (um: number) => measure("length", um / 1e6, "m");
-const area = (um2: number) => measure("area", um2 / 1e12, "m2");
+// Dimensions fit in safe integers, but 50 m squared exceeds 2^53 ticks².
+// Keep products, ordering, and totals exact until returning SI measures and percentages.
+const product = (w: number, h: number) => BigInt(w) * BigInt(h);
+const length = (n: number) => measure("length", n / ticksPerMetre, "m");
+const area = (n: bigint) => measure("area", Number(n) / ticksPerMetre ** 2, "m2");
+const percentage = (used: bigint, total: bigint) => total === 0n ? 0 : Number(used) / Number(total) * 100;
 const validGrain = (axis: SheetGrain) => axis === "width" || axis === "height" || axis === "none";
 
 interface Rect { x: number; y: number; w: number; h: number }
-interface Blank { stock: string; total: number; free: Rect[]; placements: NestPlacement[]; used: number; kerf: number }
+interface Blank { stock: string; total: bigint; free: Rect[]; placements: NestPlacement[]; used: bigint; kerf: bigint }
 interface Size { w: number; h: number; rotated: boolean }
 
 function dimensions(row: NestStock, kind: string, seen: Set<string>) {
@@ -72,7 +77,7 @@ function dimensions(row: NestStock, kind: string, seen: Set<string>) {
   if (typeof id !== "string" || !id.trim()) throw new Error(`Missing ${kind} id`);
   if (seen.has(id)) throw new Error(`Duplicate ${kind} id: ${id}`);
   seen.add(id);
-  return { w: microns(row.width, `${id} width`), h: microns(row.height, `${id} height`) };
+  return { w: ticks(row.width, `${id} width`), h: ticks(row.height, `${id} height`) };
 }
 
 function orientations(part: NestPart, w: number, h: number, grain: SheetGrain, sheet: Rect): Size[] {
@@ -98,8 +103,8 @@ function place(sheet: Blank, slot: number, id: string, size: Size, kerf: number)
   const below = h - size.h - dy, right = w - size.w - dx;
   if (right) sheet.free.push({ x: x + size.w + dx, y, w: right, h: size.h });
   if (below) sheet.free.push({ x, y: y + size.h + dy, w, h: below });
-  sheet.kerf += w * dy + size.h * dx;
-  sheet.used += size.w * size.h;
+  sheet.kerf += product(w, dy) + product(size.h, dx);
+  sheet.used += product(size.w, size.h);
   sheet.placements.push({ id, x: length(x), y: length(y), width: length(size.w), height: length(size.h), rotated: size.rotated });
 }
 
@@ -112,7 +117,7 @@ export function nestSheets(parts: readonly NestPart[], stock: readonly NestStock
   if (!Array.isArray(parts) || !Array.isArray(stock) || !stock.length || parts.length > 1000 || stock.length > 1000) {
     throw new Error("Expected up to 1000 parts and 1–1000 stock definitions");
   }
-  const kerf = microns(options?.kerf, "kerf", true);
+  const kerf = ticks(options?.kerf, "kerf", true);
   if (!validGrain(options.grain)) throw new Error("Expected grain: width, height or none");
   const catalog = new Map<string, Rect>();
   const seen = new Set<string>();
@@ -125,9 +130,12 @@ export function nestSheets(parts: readonly NestPart[], stock: readonly NestStock
     const { w, h } = dimensions(part, "part", seen);
     const sheet = catalog.get(part.stock);
     if (!sheet) throw new Error(`${part.id}: unknown stock ${part.stock}`);
-    return { part, sheet, area: w * h, sizes: orientations(part, w, h, options.grain, sheet) };
+    return { part, sheet, area: product(w, h), sizes: orientations(part, w, h, options.grain, sheet) };
   });
-  jobs.sort((a, b) => b.area - a.area || (a.part.id < b.part.id ? -1 : 1));
+  jobs.sort((a, b) => {
+    if (a.area !== b.area) return a.area > b.area ? -1 : 1;
+    return a.part.id === b.part.id ? 0 : a.part.id < b.part.id ? -1 : 1;
+  });
   const blanks: Blank[] = [];
   for (const { part, sheet, sizes } of jobs) {
     const placed = blanks.some(blank => {
@@ -142,19 +150,19 @@ export function nestSheets(parts: readonly NestPart[], stock: readonly NestStock
       return false;
     });
     if (!placed) {
-      const blank: Blank = { stock: part.stock, total: sheet.w * sheet.h, free: [sheet], placements: [], used: 0, kerf: 0 };
+      const blank: Blank = { stock: part.stock, total: product(sheet.w, sheet.h), free: [sheet], placements: [], used: 0n, kerf: 0n };
       place(blank, 0, part.id, sizes[0]!, kerf);
       blanks.push(blank);
     }
   }
-  let used = 0, total = 0;
+  let used = 0n, total = 0n;
   const sheets = blanks.map(b => {
     used += b.used;
     total += b.total;
     return {
       stock: b.stock, placements: b.placements, usedArea: area(b.used), kerfArea: area(b.kerf),
-      offcutArea: area(b.free.reduce((sum, r) => sum + r.w * r.h, 0)), yieldPct: b.used / b.total * 100,
+      offcutArea: area(b.free.reduce((sum, r) => sum + product(r.w, r.h), 0n)), yieldPct: percentage(b.used, b.total),
     };
   });
-  return { sheets, yieldPct: total ? used / total * 100 : 0 };
+  return { sheets, yieldPct: percentage(used, total) };
 }
