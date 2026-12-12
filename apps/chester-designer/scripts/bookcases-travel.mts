@@ -35,8 +35,9 @@ const world = (m: any, partId: string, axis: number[]) => { const a = (m.element
 function check(m: any, partId: string, axis: number[], toMm: number, fromMm = 0) {
   const a = lint.checkStraightMove(m, { partId, kind: "slide", localAxis: axis, fromMm, toMm });
   return {
-    state: a.state as string, firstContactMm: a.firstContactMm === null ? null : r1(a.firstContactMm), clearBeforeMm: r1(a.clearBeforeMm),
-    contacts: a.contacts.map((c: any) => ({ obstacle: mark(m, c.obstacleId), obstacleId: c.obstacleId, enterMm: r1(c.enterMm), exitMm: r1(c.exitMm) })),
+    // Keep the proof coordinates at solver precision. Only the video and display values are rounded.
+    state: a.state as string, firstContactMm: a.firstContactMm, clearBeforeMm: a.clearBeforeMm,
+    contacts: a.contacts.map((c: any) => ({ obstacle: mark(m, c.obstacleId), obstacleId: c.obstacleId, enterMm: c.enterMm, exitMm: c.exitMm })),
     unresolved: a.unresolved as string[], coverage: tally(a.coverage),
   };
 }
@@ -75,7 +76,7 @@ const tvSize = a2?.leaves.find((leaf: any) => leaf.partId === "part-bc-a2-front"
 const bookSize = a2?.leaves.find((leaf: any) => leaf.partId === "part-bc-a2-back")?.sizeIn;
 if (V2 && tvSize && bookSize && tvSize[1] === bookSize[1] && tvSize[2] === bookSize[2]) {
   out.bookcaseCardBasis = {
-    version: 1, openingMm: plan.room.openingMm[0],
+    version: 2, openingMm: plan.room.openingMm[0],
     frontWallIn: TAPED.cornerToJamb.inches, backWallIn: TAPED.cornerToJamb.inches,
     depthIn: tvSize[1], tvWidthIn: tvSize[0], bookWidthIn: bookSize[0], heightIn: tvSize[2],
   };
@@ -87,7 +88,7 @@ for (const opt of plan.options) {
   const sliders = opt.movers.filter((v: any) => v.kind === "slide");
   for (const mv of sliders) {
     const other = sliders.find((v: any) => v !== mv);
-    const r: any = { mark: mv.mark, label: mv.label, travelMm: r1(mv.travelMm), travelIn: r1(mv.travelMm / 25.4), world: world(m, mv.partId, mv.axis) };
+    const r: any = { mark: mv.mark, label: mv.label, travelMm: mv.travelMm, travelIn: r1(mv.travelMm / 25.4), world: world(m, mv.partId, mv.axis) };
     r.parkedToClosed = check(m, mv.partId, mv.axis, mv.travelMm);
     r.overTravel = check(m, mv.partId, mv.axis, mv.travelMm + 60);
     if (other && !mv.alone) {

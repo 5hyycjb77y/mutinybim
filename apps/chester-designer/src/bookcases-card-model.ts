@@ -44,7 +44,7 @@ function records(v: unknown) { return Array.isArray(v) ? v.map(row).filter((r): 
 export function storedMover(report: unknown, input: CardInputs, leaf: LeafKey) {
   // Stored receipts apply to one checked layout, not speculative edits or the current house.
   const reportRow = row(report), basis = row(reportRow?.bookcaseCardBasis), preview = bookcasePreview(input);
-  if (!basis || basis.version !== 1 || !preview) return undefined;
+  if (!basis || (basis.version !== 1 && basis.version !== 2) || !preview) return undefined;
   if (basis.openingMm !== mm(input.openingWidth) || basis.frontWallIn !== input.frontWall
     || basis.backWallIn !== input.backWall || basis.depthIn !== input.depth) return undefined;
   if (basis.tvWidthIn !== preview.tv.spec.width || basis.bookWidthIn !== preview.book.spec.width
@@ -54,12 +54,15 @@ export function storedMover(report: unknown, input: CardInputs, leaf: LeafKey) {
   if (movers.length !== 1) return undefined;
   const { layout } = preview;
   const travel = leaf === "tv" ? layout.tvClosed - layout.tvParked : layout.bookParked - layout.bookClosed;
-  if (movers[0].travelMm !== Math.round(mm(travel) * 10) / 10) return undefined;
-  return movers[0];
+  // The native A2 builder writes its displacement in hundredths. Never move a
+  // leaf extra distance just because the old report rounded the stroke upward.
+  const travelMm = mm(travel), legacy = basis.version === 1;
+  if (movers[0].travelMm !== (legacy ? Math.round(travelMm * 10) / 10 : travelMm)) return undefined;
+  return { record: movers[0], travelMm, legacy };
 }
 
 export function storedTravelStatus(report: unknown, input: CardInputs, leaf: LeafKey, receptacle: Receptacle): Status {
   const mover = storedMover(report, input, leaf);
-  const result = row(mover?.[receptacle === "recessed" ? "parkedToClosed" : "fix_plug"]);
+  const result = row(mover?.record[receptacle === "recessed" ? "parkedToClosed" : "fix_plug"]);
   return result?.state === "blocked" || result?.state === "clear" ? result.state : "not-proven";
 }

@@ -121,7 +121,7 @@ export function BookcasesCard({ retain = false, stage }: { retain?: boolean; sta
           }
         }} />
         <small>Read only in this tab. Checks cover the saved model slice and full stroke, not this plan preview or the current house.</small>
-        <small>{stage ? "Play or scrub a matching A2 report to preview one leaf in 3D at the current opening." : "Plan only: 3D opening or floor unavailable."} Unchecked gaps are not proven.</small>
+        <small>{stage ? "Play or scrub a matching A2 report to preview one leaf in 3D at the current opening." : "Plan only: 3D opening or floor unavailable."} Gaps and uncertain edges in rounded reports are not proven.</small>
         {report !== undefined && (!slides.tv || !slides.book) && <small role="status">Play needs a matching saved stroke for each leaf. Check the dimensions and receptacle.</small>}
         {uploadError && <small role="status">Could not read the report. Travel is not proven.</small>}
       </Field>

@@ -6,16 +6,20 @@ import { savedSlides } from "./bookcase-report";
 const getTV = (report: unknown) => readSlide(report, input, "tv", "recessed");
 it("interpolates opposite signed A2 strokes independently of the over-travel run", () => {
   const report = savedSlides();
-  expect(sampleSlide(getTV(report), 0.25)).toEqual({ dyMm: 341.325, status: "clear" });
-  expect(sampleSlide(readSlide(report, input, "book", "recessed"), 1)).toEqual({ dyMm: -1365.3, status: "clear" });
-  expect(sampleSlide(getTV(report), 1).dyMm).toBe(1365.3);
+  expect(sampleSlide(getTV(report), 0.25)).toEqual({ dyMm: 341.3125, status: "clear" });
+  expect(sampleSlide(readSlide(report, input, "book", "recessed"), 1)).toEqual({ dyMm: -1365.25, status: "clear" });
+  expect(sampleSlide(getTV(report), 1).dyMm).toBe(1365.25);
 });
 
 it("uses the selected receptacle's saved prefix and inclusive contacts, never an inferred clear gap", () => {
-  const report = savedSlides(), slider = readSlide(report, input, "tv", "plug");
-  expect([0, 500, 600, 650, 700, 750, 1365.3].map(mm => sampleSlide(slider, mm / 1365.3).status))
+  const report = savedSlides();
+  report.bookcaseCardBasis.version = 2;
+  report.options[0].movers[0].travelMm = 1365.25;
+  report.options[0].movers[0].parkedToClosed.clearBeforeMm = 1365.25;
+  const slider = readSlide(report, input, "tv", "plug");
+  expect([0, 500, 600, 650, 700, 750, 1365.25].map(mm => sampleSlide(slider, mm / 1365.25).status))
     .toEqual(["clear", "not-proven", "blocked", "blocked", "blocked", "not-proven", "not-proven"]);
-  expect(sampleSlide(getTV(report), 650 / 1365.3).status).toBe("clear");
+  expect(sampleSlide(getTV(report), 650 / 1365.25).status).toBe("clear");
 });
 
 it("rejects missing, stale, duplicate, invalid or sampled data", () => {
@@ -42,4 +46,17 @@ it("rejects contradictory clear evidence, a bare summary and malformed intervals
   }
   m.fix_plug.contacts[0].exitMm = 100;
   expect(sampleSlide(readSlide(report, input, "tv", "plug"), 0).status).toBe("not-proven");
+});
+
+it("bounds legacy travel as well as the prefix and both ends of contact", () => {
+  const report = savedSlides();
+  const slider = readSlide(report, input, "tv", "plug")!;
+  expect(slider.travelMm).toBe(1365.25);
+  expect(slider.state).toBe("blocked");
+  expect([499, 499.94, 600, 600.1, 650, 699.89, 699.9, 700].map(mm => sampleSlide(slider, mm / slider.travelMm).status))
+    .toEqual(["clear", "not-proven", "not-proven", "blocked", "blocked", "blocked", "not-proven", "not-proven"]);
+  report.bookcaseCardBasis.version = 2;
+  expect(readSlide(report, input, "tv", "plug")).toBeUndefined(); // v2 cannot use the rounded stroke
+  report.bookcaseCardBasis.version = 3;
+  expect(getTV(report)).toBeUndefined();
 });
