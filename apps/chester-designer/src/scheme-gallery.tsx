@@ -35,7 +35,7 @@ function Fork({ session, close }: { session: SchemeSession; close(): void }) {
         {choices[edit.kind].map(value => <option key={value}>{value}</option>)}
       </NativeSelect>
     </Label>)}
-    <small>Modelled alternatives. Every copy starts from the baked house. Later manual adjustments stay with the working copy.</small>
+    <small>Modelled alternatives. Every copy starts from the baked house. Manual adjustments are stored on this device.</small>
     {error && <div role="alert">{error}</div>}
     <div className="sc-actions"><Button type="submit">Save copy</Button>
       <Button type="button" onClick={close}>Cancel</Button></div>
@@ -220,7 +220,7 @@ export function mountSchemes(session: SchemeSession, viewer: ModelViewer3D) {
     scheduled = true;
     window.setTimeout(() => {
       scheduled = false;
-      const target = [session.current, ...session.list].find(s => !session.get(s)?.evidence && !session.problem(s));
+      const target = [session.current, ...session.list.slice(0, 4)].find(s => !session.get(s)?.evidence && !session.problem(s));
       if (!target) return;
       if (document.hidden || viewer.gameWalking() || !card.isConnected) return;
       session.prepare(target);

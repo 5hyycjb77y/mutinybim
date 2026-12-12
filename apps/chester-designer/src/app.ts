@@ -867,7 +867,7 @@ function renderBar() {
 const shower = mountShower({ house, viewer, say, land, redraw: () => redraw(), renderPanel, isOn: () => tab === "shower", walkInto: id => walkInto(id), framing: () => framing });
 
 const comparison = new SchemeSession({
-  house, base: original, prior: saved?.comparison, circuits: () => circuitsMap(house),
+  house, base: original, prior: stale ? undefined : saved?.comparison, circuits: () => circuitsMap(house),
   storage: () => window.localStorage, tape: () => appliedTape, setTape: value => { appliedTape = value; },
   furnish: detail => { window.dispatchEvent(new CustomEvent("chester:furnish", { detail })); },
 });

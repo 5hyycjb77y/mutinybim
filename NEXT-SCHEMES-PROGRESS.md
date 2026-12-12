@@ -75,3 +75,11 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - Ran seventeen in-band suites. All 105 tests passed. The prior private build passed its privacy check. Private jsdom smoke exercised all fourteen tabs, four designs, undo, a named fork, Share and the return to the original working copy. WebGL and canvas were stubbed, so this did not measure layout or frame rate.
 - Next up is final validation, including the connected cards.
 - Needs a human to inspect the cutaways and crossfade on hardware, and review the outstanding findings.
+
+## S10 · Reload and check freshness
+
+- Prior card commit `61424c4` local, `e93b251` on the fork.
+- Persist manual edits to non-current designs alongside local working data, separate from Share. Recheck restored edits via a detached furniture view and discard old checks. Unchanged designs rebuild from recipes. Skip cold background work for unused personal copies.
+- Ran seventeen targeted suites and 106 tests in band, including rehydration and a negative furniture result. The S9 private build passed privacy and the fourteen-tab jsdom replay confirmed the island, stacked laundry, breaker note and version selection.
+- Next up is integration by the receiving team. The Walk interface uses named poses. Furniture receives place and check events. Light receives the public design label.
+- Needs a human to test touch, dark mode, the GPU budget and the fade with all four tracks integrated. No iPad measurement or real WebGL screenshot from this run.
