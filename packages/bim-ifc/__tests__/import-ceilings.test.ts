@@ -213,6 +213,19 @@ describe("importIfc: ceilings (#59)", () => {
     t.product("Level 1", "IFCCOLUMN", "C1", [1000, 1000, 0], t.body([t.extrude(hollow, 3000)]), ".COLUMN.");
     const plan = read(t, ["architecture", "structure"]);
     expect(ofKind(plan.records, "column")).toHaveLength(1);
+    expect(ofKind(plan.records, "column")[0]?.provenance?.geometryApproximation?.reasons).toContain("Only the outer bound of the section was imported as a solid.");
+  });
+
+  it("distinguishes a hollow section filled to a solid wall from an exact rectangular wall", () => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const hollow = t.add("IFCRECTANGLEHOLLOWPROFILEDEF", `.AREA.,$,#${t.axis2([0, 0])},4000.,150.,12.,$,$`);
+    t.product("Level 1", "IFCWALL", "C1", [1000, 1000, 0], t.body([t.extrude(hollow, 3000)]), ".STANDARD.");
+    t.product("Level 1", "IFCWALL", "C2", [1000, 4000, 0], t.body([t.extrude(t.rect(4000, 150), 3000)]), ".STANDARD.");
+    const walls = ofKind(read(t).records, "wall");
+    expect(walls).toHaveLength(2);
+    expect(walls[0]?.provenance?.geometryApproximation?.reasons).toContain("Only the outer bound of the section was imported as a solid.");
+    expect(walls[1]?.provenance?.geometryApproximation).toBeUndefined();
   });
 
   it.each([

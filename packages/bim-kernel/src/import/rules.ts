@@ -71,7 +71,11 @@ function importedMark(ctx: ImportRuleContext, p: ImportProduct): string {
 
 function base(ctx: ImportRuleContext, p: ImportProduct, level: Level, suffix?: string, additionalApproximationReasons: readonly string[] = []) {
   const values = ctx.values(p);
-  const approximationReasons = [...(p.geometry.approximationReasons ?? []), ...additionalApproximationReasons];
+  const approximationReasons = [
+    ...(p.geometry.approximationReasons ?? []),
+    ...(p.geometry.extrusions.some((shape) => shape.outerBound) ? ["Only the outer bound of the section was imported as a solid."] : []),
+    ...additionalApproximationReasons,
+  ];
   return {
     id: ctx.idFor(p.sourceId, suffix),
     version: 0,
