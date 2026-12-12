@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-lint";
+import { linkedMoveBounds, checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-lint";
 import { checks, defineScript, runScript, sliceModel, units } from "../src";
 installFirstPartyAddOns();
 const request:StraightMove={partId:"carriage",kind:"slide",localAxis:[1,0,0],fromMm:0,toMm:2000};
@@ -172,4 +172,20 @@ it.each([0,37])("stair at %i degrees: a rail-only probe is not proven; moving aw
     earliestPossibleMm:0,possibleSpanMm:null});
   const legacy={...stairs,values:{"architecture.stair_form":"future-form"}} as BimElement;
   expect((await run(model(4000,legacy),true,200)).unresolvedEvidence[0]?.possibleSpanMm).toBeNull();
+});
+
+it("keeps an unreadable linked box unknown even when the inventory is complete", () => {
+  const outside = [10_000, 10_000, 0, 10_100, 10_100, 400] as const;
+  const source = (box: typeof outside, version: string) => ({
+    modelId: "link", version, elements: [{ globalId: "post", name: "Post", ifcClass: "IfcColumn", box }],
+  });
+  const check = (box: unknown, version = "v1") =>
+    checkStraightMove(bay(400), request, linkedMoveBounds([source(box as typeof outside, version)], true));
+  // Restored data can be missing, truncated, non-finite or longer than a host-frame box.
+  for (const box of [null, undefined, [1, 2, 3], [...outside, 1], [...outside.slice(0, 5), NaN]]) {
+    expect(check(box)).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["link/post"] });
+  }
+  const a = check(outside);
+  expect(a.state).toBe("clear");
+  expect(isMoveAnswerCurrent(a, check(outside, "v2"))).toBe(false);
 });
