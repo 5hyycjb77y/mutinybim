@@ -9,12 +9,14 @@ export type PanelActions = WalkViews & {
   bind: Bind;
   rooms(): Pick[];
   save(name: string): boolean;
+  measure(report?: (text: string) => void): void;
   exit(): void;
 };
 
 export function WalkPanel({ actions, message }: { actions: PanelActions; message: string }) {
   const surface = useRef<HTMLDivElement>(null), stick = useRef<HTMLButtonElement>(null), knob = useRef<HTMLSpanElement>(null);
   const [panel, setPanel] = useState<"destinations" | "save" | null>(null);
+  const [rate, setRate] = useState("");
   const [name, setName] = useState("");
   useLayoutEffect(() => actions.bind(surface.current!, stick.current!, knob.current!), [actions]);
   const views = actions.saved();
@@ -39,6 +41,11 @@ export function WalkPanel({ actions, message }: { actions: PanelActions; message
           <strong>Walk to a room</strong>
           {actions.rooms().map(({ name, go }, index) => <Button key={index} onClick={() => { if (go()) setPanel(null); }}>{name}</Button>)}
         </>}
+        <Button aria-pressed={!!rate} onClick={() => {
+          if (rate) { actions.measure(); setRate(""); }
+          else actions.measure(setRate);
+          setPanel(null);
+        }}>{rate ? "Stop measuring" : "Measure frame rate"}</Button>
         <small>Assumed eye height 1.6 m. Door travel is estimated. Missing hinges use the model default. Furniture can be crossed.</small>
         <Button onClick={actions.exit}>End walk</Button>
       </Card>}
@@ -47,7 +54,7 @@ export function WalkPanel({ actions, message }: { actions: PanelActions; message
     <Button ref={stick} className="walk-stick" aria-label="Drag to walk or use WASD">
       <span ref={knob} />
     </Button>
-    <div className="walk-tip">Drag to look · Tap a floor to go<br/>WASD to move · Esc to stop</div>
+    <div className="walk-tip">{rate || <>Drag to look · Tap a floor to go<br/>WASD to move · Esc to stop</>}</div>
   </>;
 }
 

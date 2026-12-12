@@ -294,8 +294,8 @@ function renderPanel() {
   if (tab !== "heat") unmountHeatLoss();
   else P.classList.add("tall");
   if (tab === "rooms") {
-    P.innerHTML = `<h2>The house</h2><p class="lede">${rooms().length} rooms. Pick one to look at it, or walk in.</p>
-      <div class="list">${rooms().map(r => `<div class="row${r.id === roomId ? " on" : ""}" data-room="${r.id}"><span class="name">${esc(r.name)}</span><span class="meta">${area(r.area)}</span><button class="go" data-walk="${r.id}">Walk in</button></div>`).join("")}</div>
+    P.innerHTML = `<h2>The house</h2><p class="lede">${rooms().length} modelled rooms. Pick a room to look at it, or walk in.</p>
+      <div class="list">${rooms().map(r => `<div class="row${r.id === roomId ? " on" : ""}" data-room="${r.id}"><span class="name">${esc(r.name)}</span><span class="meta">Modelled<br/>${area(r.area)}</span><button class="go" data-walk="${r.id}">Walk in</button></div>`).join("")}</div>
       <h3>Worth a look</h3>${issuesHtml(problems)}<p class="small muted" id="saved"></p>`;
     P.querySelectorAll<HTMLElement>("[data-room]").forEach(el => el.onclick = () => lookAtRoom(el.dataset.room!));
     P.querySelectorAll<HTMLElement>("[data-walk]").forEach(el => el.onclick = e => { e.stopPropagation(); walkInto(el.dataset.walk!); });
