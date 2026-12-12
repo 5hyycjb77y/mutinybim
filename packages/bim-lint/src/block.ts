@@ -87,12 +87,13 @@ export interface LintEditInput {
  */
 export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   const t0 = performance.now();
-  const { before, after, changedIds, options } = input;
+  const { after, options } = input;
   const config = options.config;
   const budget = input.budgetMs ?? LINT_BUDGET_MS;
   const deadline = t0 + budget;
   const radius = config.scope_radius_ft * MM_PER_FT;
-  if (engine.revision !== before.revision) engine.build(before);
+  const { before, changedIds } = engine.prepareEdit(input.before, input.changedIds, config.include_linked);
+
   // A changed part_type or element_type moves/resizes its indexed instances as both clearance owners and obstacles.
   const moved = engine.withTypedInstances(changedIds, before, after);
   const prior = config.include_linked ? engine.previousLinked : engine.linked;
@@ -128,20 +129,28 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
     if (now !== undefined) changedKinds.add(now);
     if ((was !== undefined && docKinds.has(was)) || (now !== undefined && docKinds.has(now))) documents.push(id);
   }
+  // Only spatial edits need replay against a restored link. Replaying old sheet
+  // edits here would emit unrelated title-block findings on an IFC refresh.
+  const deferLinks = () => engine.deferLinkedEdit(before, changedIds.filter(id =>
+    !docKinds.has(before.elements[id]?.kind ?? after.elements[id]?.kind ?? "")));
+  if (!config.include_linked) deferLinks();
   // Both comparisons must schedule the same readers, even if a changed record exists on only one side.
   const scope = { ...base, documents, pairsFrom, changedKinds, obstacleEditBoxes, linkedNeighbours };
-  const deferred = (reason: string): LintBlock => ({
-    status: "deferred",
-    ruleset: config.ruleset,
-    rev: after.revision,
-    ms: Math.round(performance.now() - t0),
-    new: [],
-    resolved: [],
-    near: { level: null, room: null, host: null, radius_ft: config.scope_radius_ft, within: [] },
-    open_errors: 0,
-    truncated: false,
-    reason,
-  });
+  const deferred = (reason: string): LintBlock => {
+    deferLinks();
+    return {
+      status: "deferred",
+      ruleset: config.ruleset,
+      rev: after.revision,
+      ms: Math.round(performance.now() - t0),
+      new: [],
+      resolved: [],
+      near: { level: null, room: null, host: null, radius_ft: config.scope_radius_ft, within: [] },
+      open_errors: 0,
+      truncated: false,
+      reason,
+    };
+  };
   if (!prior || !linkedBoxes) {
     // Advance native edits, but keep the last comparable link inventory.
     if (changedIds.length || before !== after) engine.advance(after, changedIds);

@@ -108,6 +108,8 @@ export class LintEngine {
   private linkedModels: readonly LinkedModelIndex[] = [];
   private linkBaseline = this.linkedModels;
   private incompleteLinks = false;
+  // Keep one immutable native snapshot and only the edited ids across a coverage gap.
+  private deferredEdit: { before: ModelState; ids: Set<string> } | null = null;
 
   /** `rules`: a fixed list (tests, a panel). Absent: the built-in rules plus the pack set in force's, read on every run. */
   constructor(private readonly fixedRules: readonly RuleDef[] | null = null) {}
@@ -136,15 +138,37 @@ export class LintEngine {
 
   /** Index every element (cold). */
   build(model: ModelState, linked: readonly LinkedModelIndex[] = this.linkedModels): void {
+    if (linked !== this.linkedModels) this.incompleteLinks = false;
+    this.linkedModels = this.linkBaseline = linked;
+    this.deferredEdit = null;
+    this.indexNative(model);
+  }
+
+  private indexNative(model: ModelState): void {
     this.current = model;
     const state = new IndexState(model.elements);
     this.state = state;
-    if (linked !== this.linkedModels) this.incompleteLinks = false;
-    this.linkedModels = this.linkBaseline = linked;
     state.bulkLoad(() => {
       state.buildAll();
-      state.setLinked(linked);
+      state.setLinked(this.linkedModels);
     });
+  }
+
+  /** Catch up the native index without accepting an outstanding link replacement.
+   * On recovery, replay the edits missed during the gap as one before/after pair. */
+  prepareEdit(before: ModelState, changedIds: readonly string[], compareLinks: boolean) {
+    if (this.current?.modelId !== before.modelId) this.build(before);
+    else if (this.revision !== before.revision) this.indexNative(before);
+    const pending = this.deferredEdit;
+    if (!pending || !compareLinks || this.incompleteLinks) return { before, changedIds };
+    this.advance(pending.before, pending.ids);
+    return { before: pending.before, changedIds: [...new Set([...pending.ids, ...changedIds])] };
+  }
+
+  deferLinkedEdit(before: ModelState, ids: readonly string[]): void {
+    if (!ids.length || (!this.deferredEdit && this.previousLinked === this.linkedModels)) return;
+    this.deferredEdit ??= { before, ids: new Set() };
+    for (const id of ids) this.deferredEdit.ids.add(id);
   }
 
   /** Replace the immutable link inventory. Readers omitting unreadable bodies must flag incomplete
@@ -171,7 +195,10 @@ export class LintEngine {
   /** The native head can advance during a deferral. Only consume a link
    * replacement after lintEdit successfully compared both inventories. */
   finishLinkedComparison(): void {
-    if (!this.incompleteLinks) this.linkBaseline = this.linkedModels;
+    if (!this.incompleteLinks) {
+      this.linkBaseline = this.linkedModels;
+      this.deferredEdit = null;
+    }
   }
 
   /**

@@ -123,3 +123,59 @@ it("does not revive a checked B across missing → byte-identical B without an i
       identicalReadCurrent:isSliderCheckCurrent(fresh,unchanged)},null,2));
   }
 });
+
+describe("linked comparison recovery", () => {
+  const options = {config: DEFAULT_LINT_CONFIG};
+  function cold(model: ModelState, row: ReturnType<typeof readPost>) {
+    const e = new LintEngine();
+    e.build(model, [row.index]);
+    return e.check(options).filter(f => f.rule === "clearance-intrusion").map(blockFinding);
+  }
+  it("reports a new intrusion introduced by a native edit during a gap in linked coverage", async () => {
+    const log = new Log(parseModelFile(await author(), "cell.model.json"));
+    const before = log.head;
+    const prior = readPost(A, 1), lost = readPost(missing, 2), restored = readPost(A, 3);
+    const engine = new LintEngine();
+    engine.build(before, [prior.index]);
+    expect(cold(before, prior)).toEqual([]);
+    engine.setLinked([lost.index], {coverage:"incomplete"});
+    log.ok({type:"move_elements", ids:["shuttle"], delta:{x:0,y:700}, disjoin:true});
+    const after = log.head;
+    expect(lintEdit(engine, {before,after,changedIds:["shuttle"],options,budgetMs:10_000}))
+      .toMatchObject({status:"deferred",new:[],resolved:[]});
+    const expected = cold(after, restored);
+    expect(expected).toHaveLength(1);
+    engine.setLinked([restored.index], {coverage:"complete"});
+    const delta = lintEdit(engine, {before:after,after,changedIds:[],options,budgetMs:10_000});
+    expect(delta).toMatchObject({status:"ok",new:expected,resolved:[]});
+    expect(lintEdit(engine, {before:after,after,changedIds:[],options,budgetMs:10_000}))
+      .toMatchObject({status:"ok",new:[],resolved:[]});
+    // Reverse the native edit during another gap. A timeout must not retire the baseline.
+    const oldHit = engine.check(options).find(f => f.rule === "clearance-intrusion")!;
+    expect(oldHit).toBeDefined();
+    engine.setLinked([lost.index], {coverage:"incomplete"});
+    log.ok({type:"move_elements", ids:["shuttle"], delta:{x:0,y:-700}, disjoin:true});
+    expect(lintEdit(engine, {before:after,after:log.head,changedIds:["shuttle"],options,budgetMs:10_000}))
+      .toMatchObject({status:"deferred",new:[],resolved:[]});
+    engine.setLinked([readPost(A, 5).index], {coverage:"complete"});
+    const retry = {before:log.head,after:log.head,changedIds:[],options};
+    expect(lintEdit(engine, {...retry,budgetMs:-1}).status).toBe("deferred");
+    expect(cold(log.head, restored)).toEqual([]);
+    expect(lintEdit(engine, {...retry,budgetMs:10_000})).toMatchObject({status:"ok",new:[],resolved:[oldHit.id]});
+    expect(engine.model).toBe(log.head);
+  });
+  it("does not drop a pending IFC replacement when lintEdit catches up an unrelated revision", async () => {
+    const log = new Log(parseModelFile(await author(), "cell.model.json"));
+    const prior = readPost(A, 1), changed = readPost(B, 2);
+    const engine = new LintEngine();
+    engine.build(log.head, [prior.index]);
+    log.ok({type:"create_sheet",sheetId:"coord",number:"CO-1",name:"Coordination"});
+    const model = log.head;
+    expect(cold(model, prior)).toEqual([]);
+    const expected = cold(model, changed);
+    expect(expected).toHaveLength(1);
+    engine.setLinked([changed.index], {coverage:"complete"});
+    const delta = lintEdit(engine, {before:model,after:model,changedIds:[],options,budgetMs:10_000});
+    expect(delta).toMatchObject({status:"ok",new:expected,resolved:[]});
+  });
+});
