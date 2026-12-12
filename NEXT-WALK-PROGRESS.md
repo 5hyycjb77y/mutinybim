@@ -43,3 +43,10 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Ran 22 track tests across five suites. All passed, including concurrent thumb gestures in a synthetic 375 px host and keyboard release. This is listener coverage, not a rendered layout check.
 - Next — connect camera motion, named views and the walking panel.
 - Needs a human — try simultaneous gestures on an iPad.
+
+## W7 · Walk in the existing viewer
+
+- Done after local `aff19d73` / fork `4d57ed91` — use exclusive viewer camera motion at 1.6 m above the modelled finish. Enter with Walk through or Walk in. Use the left stick and drag elsewhere to look, or WASD and mouse drag. Tap a visible floor or Go to for a room. Stand here names a local viewpoint. The optional window.chester.walk adapter exposes capture, saved and restore. A blocked restore refuses the move.
+- Ran 24 focused tests in six suites. The private build passed its privacy check with 13 mesh files. All 15 door groups animated over 4,500 simulated approaches with synthetic native mesh holders and the actual model. Original meshes recovered and the model stayed byte-identical. The earlier queued app typecheck passed. DOM harness still needs canvas support.
+- Next — phone quality, frustum culling and live frame measurement.
+- Needs a human — verify gestures, dark mode and true rendered speed on the target device.
