@@ -1,0 +1,8 @@
+{
+  "id": "./",
+  "scope": "./",
+  "name": "Synthetic offline lab",
+  "short_name": "B15 lab",
+  "start_url": "./shell",
+  "display": "standalone"
+}

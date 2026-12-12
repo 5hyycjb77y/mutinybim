@@ -68,7 +68,7 @@ async function client(version) {
   window.demo = { stop: () => request('stop') };
   if (!version) {
     window.demo.start = () => request('start');
-    return close('Signed out · ready for demo.start()');
+    return close('Ready for demo.start()');
   }
   for (const name of ['edit', 'offer', 'update']) window.demo[name] = () => request(name);
   addEventListener('pageshow', () => request('open'));
