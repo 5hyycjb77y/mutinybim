@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, asRevision, landImport, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, asRevision, landImport, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { importIfc } from "@permitzip/bim-ifc";
 import { modelFileText, parseModelFile } from "../src/model-file";
 
@@ -35,10 +35,15 @@ ENDSEC;
 END-ISO-10303-21;
 `;
 
+function geometryApproximation(element: BimElement | undefined) {
+  const provenance = element && "provenance" in element ? element.provenance : undefined;
+  return provenance && "geometryApproximation" in provenance ? provenance.geometryApproximation : undefined;
+}
+
 it("retains imported geometry approximation through a saved model file", () => {
   const host: ModelState = {
     modelId: "approximation-host", revision: asRevision(0),
-    elements: { ground: { id: "ground", kind: "level", version: 1, authoredRev: {}, name: "Level 1", elevationMm: 0 } },
+    elements: { [asElementId("ground")]: { id: asElementId("ground"), kind: "level", version: 1, authoredRev: {}, name: "Level 1", elevationMm: 0 } },
     connections: [], settings: DEFAULT_SETTINGS,
   };
   const plan = importIfc(IFC, {
@@ -53,10 +58,10 @@ it("retains imported geometry approximation through a saved model file", () => {
 
   const adopted = landImport(host, plan.records).model;
   const reopened = parseModelFile(modelFileText(adopted), "approximation.model.json");
-  expect(reopened.elements[imported!.id]?.provenance?.geometryApproximation?.reasons).toEqual(
-    imported!.provenance?.geometryApproximation?.reasons,
+  expect(geometryApproximation(reopened.elements[imported.id])?.reasons).toEqual(
+    geometryApproximation(imported)?.reasons,
   );
 
   const authored = reopened.elements.ground;
-  expect(authored?.provenance?.geometryApproximation).toBeUndefined();
+  expect(geometryApproximation(authored)).toBeUndefined();
 });
