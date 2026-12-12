@@ -91,6 +91,10 @@
   #panel .tape-tab [data-slot="input"], #panel .tape-tab [data-slot="native-select"] { width:100%; min-height:2.5rem; min-width:0; padding:0.25rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
   #panel .tape-tab :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
   #panel .tape-tab [data-slot="badge"] { display:inline-block; padding:0 0.4rem; color:var(--mutiny-accent-foreground); background:var(--mutiny-accent); border-radius:var(--mutiny-radius); }
+  #panel .tape-tab [data-slot="card"], #panel .tape-tab [data-slot="field"], #panel .tape-tab [data-slot="card-content"] { min-width:0; overflow-wrap:anywhere; }
+  #panel .tape-tab [data-slot="button"] { min-width:0; white-space:normal; cursor:pointer; padding:0.3rem; color:var(--mutiny-text); background:var(--mutiny-subtle); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .tape-tab [data-slot="button"][data-variant="default"] { color:var(--mutiny-accent-foreground); background:var(--mutiny-accent); }
+  #panel .tape-tab [data-slot="button"]:disabled { color:var(--mutiny-muted); cursor:default; }
   @media (min-width: 761px) { #panel.kitchen-comparing { width:min(860px, calc(100vw - 36px)); } }
   #panel .kitchen-compare { margin:0.75rem 0; color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
   #panel .kitchen-compare [data-slot="card"] { display:grid; align-content:start; gap:0.6rem; min-width:0; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
