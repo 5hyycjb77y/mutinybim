@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, measuredObservationDrift, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
@@ -177,6 +177,39 @@ describe("createShowcaseDemoModel", () => {
     expect(documentIndex(model).viewportByView.get("view-type-swap")?.sheetId).toBe("sheet-a103");
     const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-a103", { projectName: "Showcase" })).replace(/ /g, " ");
     expect(svg).toContain("TYPE SWAP: PARTITION TO 8&quot; CMU");
+  });
+
+  it("shows the D103 field measurement with the opening on A-107", () => {
+    const observation = model.elements["measured-opening-d103"];
+    expect(observation).toMatchObject({
+      kind: "observation",
+      observation: {
+        geometry: { kind: "opening_width", elementId: "d-103", basis: "rough_opening" },
+        valueMm: 965,
+        sourceValue: 965,
+        sourceUnit: "mm",
+        toleranceMm: 10,
+        method: "steel tape",
+        measuredAt: "2026-12-12",
+        source: "synthetic field observation",
+        recordedBy: "Showcase seed",
+      },
+    });
+    expect(measuredObservationDrift(model, "measured-opening-d103")).toMatchObject({
+      modelValueMm: 914,
+      measuredValueMm: 965,
+      differenceMm: -51,
+      toleranceMm: 10,
+      withinTolerance: false,
+    });
+    expect(model.elements["d-103"]).toMatchObject({ kind: "opening", width: 914 });
+    expect(documentIndex(model).viewportByView.get("view-measured-opening")?.sheetId).toBe("sheet-a107");
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-a107", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("D103 OPENING WIDTH");
+    expect(svg).toContain("Model 914 mm");
+    expect(svg).toContain("field tape 965 mm");
+    expect(svg).toContain("difference 51 mm");
+    expect(svg).toContain("tolerance ±10 mm");
   });
 
   it("preserves the specified southwest corner of Print / Plotter 105 on sheet A-101", () => {
@@ -487,6 +520,7 @@ describe("createShowcaseDemoModel", () => {
       "A-104",
       "A-105",
       "A-106",
+      "A-107",
       "A-151",
       "A-201",
       "A-301",
@@ -573,6 +607,9 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("atan2(1, -1) = 135°");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+      } else if (sh.number === "A-107") {
+        // Field review: one cropped opening view and its measurement note.
         expect(scene.primitives.length).toBeGreaterThan(100);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);

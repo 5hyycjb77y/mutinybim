@@ -934,6 +934,7 @@ function buildShowcase(modelId: string): ModelState {
     ...opening("d-101", "L1", "w-l1-s-west", "door", 9 * FT, 6 * FT, 7.5 * FT, "D101", { "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING", "host.side": -1, "architecture.thermal_transmittance": 2.95, "architecture.shgc": 0.34 }),
       ...opening("d-102", "L1", "w-l1-core", "door", 6 * FT, 3 * FT, 7 * FT, "D102", { "architecture.door_operation": "SINGLE_SWING_LEFT", "architecture.door_handing": "LHR", "host.side": -1 }),
     ...opening("d-103", "L1", "w-l1-core", "door", 25 * FT, 3 * FT, 7 * FT, "D103", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": -1 }),
+    { type: "record_measured_observation", observationId: "measured-opening-d103", geometry: { kind: "opening_width", elementId: "d-103", basis: "rough_opening" }, valueMm: 965, sourceValue: 965, sourceUnit: "mm", toleranceMm: 10, method: "steel tape", measuredAt: "2026-12-12", source: "synthetic field observation", measuredBy: "Showcase field survey", recordedBy: "Showcase seed" },
     ...opening("d-104", "L1", "w-l1-studio-div", "door", 10.5 * FT, 3.5 * FT, 8 * FT, "D104", { "architecture.door_operation": "SINGLE_SWING_RIGHT", "host.side": -1 }),
     ...opening("d-105", "L1", "w-l1-n-main", "door", 1.8 * FT, 3.0 * FT, 8 * FT, "D105", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": 1, "architecture.thermal_transmittance": 1.98 }),
     ...opening("d-106", "L1", "w-l1-print-s", "door", 4.5 * FT, 3 * FT, 7 * FT, "D106", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": 1 }),
@@ -2881,6 +2882,7 @@ function buildShowcase(modelId: string): ModelState {
 
     // ---- Architectural Views & Sheets (A-101 .. A-302) ----
     { type: "create_view", viewId: "view-plan-l1", name: "Level 1 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },
+    { type: "create_view", viewId: "view-measured-opening", name: "Measured opening at D103", viewType: "floor_plan", crop: { min: pt(W_WEST - 4 * FT, 23 * FT), max: pt(W_WEST + 4 * FT, 28 * FT) }, props: { level: "Level 1", scale: 12, viewTemplateId: "vt-arch-plan" } },
     { type: "create_view", viewId: "view-bulk-group-review", name: "Group assignment review", viewType: "floor_plan", crop: { min: pt(3100, 24800), max: pt(9100, 30000) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan" } },
     { type: "create_view", viewId: "view-type-swap", name: "Type swap: partition to 8 in CMU", viewType: "floor_plan", crop: { min: pt(-22600, 16900), max: pt(-17400, 19600) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },
     { type: "create_view", viewId: "view-wall-gap", name: "Wall gap review", viewType: "floor_plan", crop: { min: pt(-1500, 15500), max: pt(7500, 22500) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan" } },
@@ -3082,6 +3084,22 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-plan-roof", name: "Roof — Plan", viewType: "floor_plan", crop: { min: pt(-6 * FT, -6 * FT), max: pt(W_ALL + 6 * FT, D_ALL + 6 * FT) }, props: { level: "Roof", scale: 48, viewTemplateId: "vt-arch-plan" } },
     { type: "create_sheet", sheetId: "sheet-a106", number: "A-106", name: "ROOF PLAN", discipline: "architecture", group: "Architectural", sortOrder: 106 },
     { type: "place_viewport", viewportId: "vp-plan-roof", sheetId: "sheet-a106", viewId: "view-plan-roof", center: { x: 410, y: 305 } },
+
+    { type: "create_sheet", sheetId: "sheet-a107", number: "A-107", name: "FIELD DIMENSION REVIEW", discipline: "architecture", group: "Architectural", sortOrder: 107 },
+    { type: "place_viewport", viewportId: "vp-measured-opening", sheetId: "sheet-a107", viewId: "view-measured-opening", center: { x: 220, y: 300 } },
+    {
+      type: "create_text_note",
+      itemId: "note-a107-measured-opening",
+      ownerId: "sheet-a107",
+      at: { x: 420, y: 330 },
+      width: 165,
+      textSize: 3,
+      paragraphs: [
+        { runs: [{ text: "D103 OPENING WIDTH — SYNTHETIC FIELD CHECK", bold: true }] },
+        { runs: [{ text: "Model 914 mm · field tape 965 mm · difference 51 mm · tolerance ±10 mm" }] },
+        { runs: [{ text: "Steel tape · 2026-12-12 · synthetic fixture observation" }] },
+      ],
+    },
 
     { type: "create_sheet", sheetId: "sheet-a201", number: "A-201", name: "BUILDING SECTIONS", discipline: "architecture", group: "Architectural", sortOrder: 201 },
     { type: "place_viewport", viewportId: "vp-sec-ew", sheetId: "sheet-a201", viewId: "view-sec-ew", center: { x: 390, y: 185 } },
