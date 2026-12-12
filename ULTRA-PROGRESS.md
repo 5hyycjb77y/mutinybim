@@ -8,3 +8,11 @@
 - **ran** — The fork's published branch names and local references did not yield the Task 13 proposal. The attached brief supplies the observation requirements. The separate effective-sill change is absent at this base.
 - **design** — WS1 covers persisted field observations, drift, lint and safe application. WS2 covers weak polygon walks on the geometry paths available on this base. Each uses synthetic geometry. Review evidence and branch tips follow as slices land.
 - **not run** — Full Jest and the repository-wide TypeScript build are reserved for the larger machine.
+
+## First implementation review
+
+- **ran** — Initial checkpoint `8f2ea076`. Recovered the original Task 13 design from its DCO patch return for commit `7d2889b48a71b09c5710240a9eb7f4fe93b2975b`. The original document SHA-256 is `781595662b1cd26bdd8b470dd9642d4f2881e40d610dc3d598efd5da148832ac`. The return records that this branch had never been pushed.
+- **ran** — The WS1 Showcase exercises one synthetic 914 mm door against a 965 mm reading. Review exposed risks around retyping with inherited parameters, recording the observer, and keeping comparison datums stable.
+- **ran** — WS2 corpus commit `e7652bc8` adds the first seeded outline checks. The room-derived ceiling regression and that corpus passed in the implementation checkout. Raw fallback and production callers remain under review.
+- **ran** — The WS3 high-lift test measured a 70 mm track-to-duct gap and a 200 mm headroom intrusion. Two further red tests found that moving the level under a slab or a canopy missed the incremental finding. After repairing the level dependency path, six relevant lint suites passed (109 tests, eight existing skips).
+- **design** — WS4 traces approximation from simplified IFC geometry through native adoption and the cross-site coordination grade. The remaining priority gates are round-trip, live script application, scoped compilation and independent patch replay.
