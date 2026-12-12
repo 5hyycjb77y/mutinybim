@@ -212,6 +212,21 @@
   #c-plan .plan { touch-action:manipulation; }
   @media (max-width: 760px) { header { right:12px; left:12px; gap:10px; padding:8px 10px; } .brand { font-size:18px; } nav { overflow-x:auto; min-width:0; scrollbar-width:none; } nav button { white-space:nowrap; } #panel.tall { max-height:72vh; top:auto; } #bar { max-width:calc(100vw - 24px); overflow-x:auto; } }
   @media (max-width: 760px) { #panel { width:auto; right:18px; top:auto; bottom:84px; max-height:45vh; } nav button { padding:6px 8px; } #say { width:auto; left:18px; top:auto; bottom:calc(45vh + 96px); } }
+  .design-share { color:var(--mutiny-text); font-family:var(--mutiny-font-body); overflow-wrap:anywhere; }
+  .design-share [data-slot="card"] { display:grid; gap:0.75rem; padding:1rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); min-width:0; }
+  .design-share [data-slot="card-content"] { display:grid; gap:0.75rem; min-width:0; }
+  .design-share [data-slot="card-description"], .design-share small { color:var(--mutiny-muted); }
+  .design-share [data-slot="card-title"] { margin:0; font-family:var(--mutiny-font-heading); color:var(--mutiny-text); }
+  .design-share [data-slot="input"]:not([type="checkbox"]), .design-share [data-slot="button"] { min-height:44px; min-width:0; width:100%; padding:0.5rem; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  .design-share [data-slot="button"], .design-share summary { cursor:pointer; font-weight:600; background:var(--mutiny-accent-subtle); }
+  .design-share :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  .design-share a { color:var(--mutiny-text); }
+  .design-share p { margin:0; }
+  .share-reader { position:fixed; inset:0; overflow:auto; background:var(--mutiny-subtle); }
+  .share-reader main { display:grid; gap:0.85rem; max-width:40rem; padding:0 0.9rem 2rem; margin:auto; }
+  .share-reader [role="banner"] { position:sticky; top:0; background:var(--mutiny-panel); padding:1rem; border-bottom:2px solid var(--mutiny-accent); font-weight:600; }
+  .share-reader svg { display:block; width:100%; max-height:55vh; }
+  .share-reader li { padding:0.2rem 0; }
 </style>
 </head>
 <body>

@@ -88,7 +88,7 @@ fs.copyFileSync(path.join(path.dirname(require.resolve("@thatopen/fragments")), 
 const t0 = Date.now();
 await esbuild.build({
   absWorkingDir: repo,
-  entryPoints: [path.join(app, "src/app.ts")],
+  entryPoints: [path.join(app, "src/start.ts")],
   bundle: true, splitting: true, format: "esm", platform: "browser", target: "es2022",
   outdir: dist, entryNames: "app", chunkNames: "chunk-[hash]", minify: true, sourcemap: false, legalComments: "external",
   external: ["node:*"], logLevel: "warning",
