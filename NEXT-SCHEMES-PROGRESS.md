@@ -58,3 +58,12 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - Ran six focused suites and thirteen tests in band. Verified return to the working copy and back via Undo and Redo, refusal of an empty model and a quota failure.
 - Next up are the gallery, cutaways, comparison controls and native app hooks.
 - Needs a human to confirm comfortable touch targets on the designer’s devices.
+
+## S8 · Home gallery and same-spot comparison
+
+- Prior session commit `02fe849` local, `e0d1f4f` on the fork.
+- Mounted a touch-first gallery on Rooms with axonometric model cutaways, a labelled check summary, evidence details, a fork editor and a return to My house. Walking gets a compact scheme switcher. A temporary frame fades out over the same camera without creating another WebGL context. Reduced motion skips the fade.
+- Saved viewpoints and furnishing use optional adapters. Share carries the active recipe without custom names. Local saves remember the previous house during comparison.
+- Ran twelve focused suites and twenty-seven tests in band, including editing a copy in both themes. Native app smoke, build and final typecheck pending.
+- Next up is private interaction validation, performance and integration review.
+- Needs a human to verify the actual fade, touch comfort and GPU frame rate on an iPad.

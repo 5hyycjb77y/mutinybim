@@ -33,6 +33,9 @@ import { mountRoomDaylight, unmountRoomDaylight } from "./room-daylight-card";
 import { renderChanges, unmountChanges } from "./changes-card";
 import { renderShare, unmountShare } from "./share-action";
 import { captureDesign } from "./share-capture";
+import { shareScheme } from "./share-format";
+import { SchemeSession } from "./scheme-session";
+import { mountSchemes } from "./scheme-gallery";
 import { loadTape } from "./tape";
 import { bookcaseAnchor } from "./bookcase-stage";
 import { renderBookcases, unmountBookcases, shareBookcases } from "./bookcases-card";
@@ -124,6 +127,9 @@ function redraw(state: ModelState = house.raw) {
 const xray = mountXray($("chester-xray"), viewer, () => circuitsMap(house), () => redraw(), onCircuitMapChange, renderBar);
 let saveTimer = 0;
 house.on(why => {
+  comparison.changed(why);
+  if (!house.el(roomId)) roomId = house.rooms().find(r => /living/i.test(r.name))?.id ?? house.rooms()[0]?.id ?? "";
+  if (why === "compare scheme") { opened = null; wallSel = null; selected = null; }
   nameFurniture(house); nameKitchen(house);
   // Any other change after Try it builds on the option: it's her design from there, so "Back to mine" goes.
   if (askState.trying && !why.startsWith("try option")) askState.trying = undefined;
@@ -132,10 +138,10 @@ house.on(why => {
   if (selected && !house.el(selected)) selected = null;
   redraw(); renderPanel(); renderBar();
   clearTimeout(saveTimer); saveTimer = window.setTimeout(persist, 300);
-  void why;
+  gallery.publish();
 });
 async function persist() {
-  const ok = await save({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, appliedTape, options, baked: workBaked });
+  const ok = await save({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, appliedTape, options, baked: workBaked, comparison: comparison.saved });
   const s = document.querySelector("#saved"); if (s) s.textContent = ok ? `Kept in this browser · ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Couldn't keep it in this browser: use Save to file";
 }
 
@@ -261,7 +267,7 @@ function currentSnapshot(includeNotes: boolean) {
   const rooms = house.rooms(), walls = WALLS(), floors = FLOORS(), pieces = PIECES();
   const swatch = (list: Swatch[], id: string, key: string) =>
     list.find(m => m.id === house.el(id)?.values?.[key])?.name;
-  return captureDesign({
+  const snapshot = captureDesign({
     rooms, walls: house.walls(), selectedId: roomId,
     pieces: house.furniture().map(p => ({
       name: p.name, footprint: p.footprint, roomId: rooms.find(r => inside(p.at, r.outline))?.id,
@@ -280,6 +286,8 @@ function currentSnapshot(includeNotes: boolean) {
     kitchen: readKitchen(house.raw), bookcases: shareBookcases(),
     observations: loadTape(house.raw.modelId, window.localStorage),
   }, includeNotes);
+  if (comparison.active) snapshot.scheme = shareScheme(comparison.active);
+  return snapshot;
 }
 
 function renderPanel() {
@@ -332,6 +340,7 @@ function renderPanel() {
   else if (tab === "ask") renderAsk(P);
   else if (tab === "shower") shower.render(P);
   else renderOptions(P);
+  if (tab === "rooms") gallery.show(P);
 }
 
 // ----- walls: which hold the house up, and taking one out -----
@@ -858,7 +867,14 @@ function renderBar() {
 // ----- the shower (src/shower-tab.ts) -----
 const shower = mountShower({ house, viewer, say, land, redraw: () => redraw(), renderPanel, isOn: () => tab === "shower", walkInto: id => walkInto(id), framing: () => framing });
 
-onCircuitMapChange(() => { if (tab === "changes") renderPanel(); });
+const comparison = new SchemeSession({
+  house, base: original, prior: saved?.comparison, circuits: () => circuitsMap(house),
+  storage: () => window.localStorage, tape: () => appliedTape, setTape: value => { appliedTape = value; },
+  furnish: detail => { window.dispatchEvent(new CustomEvent("chester:furnish", { detail })); },
+});
+const gallery = mountSchemes(comparison, viewer);
+gallery.publish();
+onCircuitMapChange(() => { comparison.invalidateCircuits(); if (tab === "changes") renderPanel(); });
 renderTabs(); renderPanel(); renderBar();
 // ----- a newer house (src/fresh.ts) -----
 function hideUpdate() { document.getElementById("update")?.remove(); }
