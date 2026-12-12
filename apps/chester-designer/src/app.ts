@@ -6,7 +6,7 @@ import { ChesterViewer as ModelViewer3D } from "./walk-viewer";
 import { installWalk } from "./walk";
 import { VisualAssetManager, kernelToScene } from "@permitzip/bim-viewer-3d";
 import { partFootprint, type ElementId, type ModelState } from "@permitzip/bim-kernel";
-import { boot, House, inside, partTypeFor, beamTypeFor, type Problem, type Result } from "./house";
+import { boot, House, inside, innerPoint, partTypeFor, beamTypeFor, type Problem, type Result } from "./house";
 import { callWalls, wallName, type Framing, type WallCall } from "./walls";
 import { sizeBeam, DEFAULT_LOADS, type BeamResult, type Loads } from "./beam";
 import { priceBeam, PRICE_NOTE } from "./price";
@@ -160,7 +160,7 @@ function standSpots(id: string): { at: { x: number; y: number }; yaw: number }[]
     if (pieces.some(f => inside(p, f) || edge(p, f) < 0.45)) continue;
     spots.push({ at: p, d: edge(p, ring) });
   }
-  if (!spots.length) spots.push({ at: r.centre, d: 0 });
+  if (!spots.length) spots.push({ at: innerPoint(ring), d: 0 });
   return spots.sort((a, b) => b.d - a.d).slice(0, 4).map(({ at }) => {
     // Look the longest clear way: eight headings, keep the one that runs furthest before leaving the room.
     let yaw = 0, far = -1;
