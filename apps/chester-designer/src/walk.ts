@@ -4,6 +4,7 @@ import { walkingDoors } from "./walk-doors";
 import { houseWalkMap } from "./walk-house";
 import { lookAround, walkInput, walkStep } from "./walk-input";
 import { eyeHeight, type XY } from "./walk-map";
+import { walkQuality, watchFrames } from "./walk-performance";
 import { walkPanel } from "./walk-panel";
 import { glide, walkRoute } from "./walk-route";
 import { copyPose, validPose, viewpoints, type WalkPose, type WalkViews } from "./walk-views";
@@ -25,6 +26,7 @@ export function installWalk({ viewer, house, host, choose, warn }: WalkHost) {
   let motion: ReturnType<typeof viewer.beginCameraMotion> = null;
   let panel: ReturnType<typeof walkPanel> | undefined, controls: ReturnType<typeof walkInput> | undefined;
   let doors: ReturnType<typeof walkingDoors> | undefined;
+  let quality: ReturnType<typeof walkQuality> | undefined, meter: ReturnType<typeof watchFrames> | undefined;
   let frame = 0, last = 0;
   function notice(message: string) {
     if (panel) panel.notice(message);
@@ -34,6 +36,10 @@ export function installWalk({ viewer, house, host, choose, warn }: WalkHost) {
   function stop() {
     if (!motion) return;
     cancelAnimationFrame(frame);
+    meter?.dispose();
+    meter = undefined;
+    quality?.dispose();
+    quality = undefined;
     motion.release();
     motion = null;
     pose = facing = null;
@@ -59,6 +65,7 @@ export function installWalk({ viewer, house, host, choose, warn }: WalkHost) {
     if (!pose) return;
     doors?.dispose();
     doors = walkingDoors(viewer.scene, house);
+    quality?.cull();
     if (lastModel !== house.raw) {
       lastModel = house.raw;
       map = houseWalkMap(house);
@@ -70,6 +77,7 @@ export function installWalk({ viewer, house, host, choose, warn }: WalkHost) {
   }
   function tick(now: number) {
     if (!pose || !motion) return;
+    meter?.tick(now);
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     const stick = controls?.axis();
@@ -119,10 +127,15 @@ export function installWalk({ viewer, house, host, choose, warn }: WalkHost) {
       if (!motion) return notice("Finish the current edit before walking.");
       pose = copyPose(target);
       viewer.visiting(stop);
+      quality = walkQuality(viewer);
       viewer.afterDraw = refresh;
       refresh();
       panel = walkPanel(host, {
         ...views, exit: stop,
+        measure(report) {
+          meter?.dispose();
+          meter = report ? watchFrames(viewer.scene, report) : undefined;
+        },
         rooms: () => house.rooms().map(r => ({ name: r.name, go: () => choose(r.id) })),
         save(name) {
           if (!pose || !map.open(pose) || !store.save(name, pose)) return notice("Couldn’t save this view. Check the spot and browser storage.");

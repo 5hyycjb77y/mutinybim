@@ -7,7 +7,7 @@ it.each(["light", "dark"] as const)("offers room navigation and named viewpoints
   const pose = { x: 4, y: 2, yaw: -1, pitch: 0 };
   const go = jest.fn(() => true), restore = jest.fn(() => true), save = jest.fn(() => true);
   const release = jest.fn(), bind = jest.fn(() => release);
-  const actions = { rooms: () => [{ name: "Living room", go }], restore, saved: () => [{ name: "Sink", pose }],
+  const actions = { measure: jest.fn(), rooms: () => [{ name: "Living room", go }], restore, saved: () => [{ name: "Sink", pose }],
     save, capture: () => pose, bind, exit: jest.fn() };
   const ui = render(<div style={{ width: "375px" }}><MutinyThemeProvider colorScheme={scheme}>
     <WalkPanel actions={actions} message="" />

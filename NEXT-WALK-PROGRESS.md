@@ -50,3 +50,10 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Checkpoints list the previous S
 - Ran 24 focused tests in six suites. The private build passed its privacy check with 13 mesh files. All 15 door groups animated over 4,500 simulated approaches with synthetic native mesh holders and the actual model. Original meshes recovered and the model stayed byte-identical. The earlier queued app typecheck passed. DOM harness still needs canvas support.
 - Next — phone quality, frustum culling and live frame measurement.
 - Needs a human — verify gestures, dark mode and true rendered speed on the target device.
+
+## W8 · Phone rendering and a frame meter
+
+- Done after local `39e4fbb6` / fork `e22762b1` — request draft quality in compact walk viewports, prepare authored mesh bounds for frustum culling and return to the prior quality on exit. Label room counts and floor areas as modelled. Walking entry buttons have taller touch targets.
+- Ran 29 tests in seven focused suites. All passed. The W7 private jsdom replay booted 11 rooms and opened 14 tabs. Walk in → Stand here → save → visit another room → recall returned to the exact pose. WebGL and canvas were stubbed. The replay verifies event flow only.
+- Next — final typecheck, private bake and review of the suite run.
+- Needs a human — on the iPad use Walk in → Go to → Measure frame rate and keep moving for more than three seconds. Read the measured scene render rate in the lower right. The test compares to 30 fps on this device only. Stationary, hidden, stalled or missing draws return to not proven. No hardware result has been inferred.
