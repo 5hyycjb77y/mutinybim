@@ -157,7 +157,10 @@ function lookAtRoom(id: string) { roomId = id; void viewer.frame(roomBox(id)); r
 /** Spots to stand in a room, best first: deep inside it (an L-shaped room's middle can be outside it) and clear of
  * every piece, each with the heading that runs furthest across the room. */
 function standSpots(id: string): { at: { x: number; y: number }; yaw: number }[] {
-  const r = house.rooms().find(x => x.id === id)!, ring = r.outline, pieces = house.furniture().map(p => p.footprint).filter(f => f.length > 2);
+  const r = house.rooms().find(x => x.id === id)!, ring = r.outline;
+  // Multi-body exterior parts (gutters, downspouts) carry one footprint around the whole house: not a piece to avoid.
+  const shoelace = (f: { x: number; y: number }[]) => Math.abs(f.reduce((a, p, i) => { const q = f[(i + 1) % f.length]; return a + p.x * q.y - q.x * p.y; }, 0) / 2);
+  const pieces = house.furniture().map(p => p.footprint).filter(f => f.length > 2 && shoelace(f) <= r.area);
   const seg = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); };
   const edge = (p: { x: number; y: number }, poly: { x: number; y: number }[]) => Math.min(...poly.map((a, i) => seg(p, a, poly[(i + 1) % poly.length])));
   const xs = ring.map(p => p.x), ys = ring.map(p => p.y), spots: { at: { x: number; y: number }; d: number }[] = [];
@@ -168,9 +171,10 @@ function standSpots(id: string): { at: { x: number; y: number }; yaw: number }[]
   }
   if (!spots.length) spots.push({ at: innerPoint(ring), d: 0 });
   return spots.sort((a, b) => b.d - a.d).slice(0, 4).map(({ at }) => {
-    // Look the longest clear way: eight headings, keep the one that runs furthest before leaving the room.
+    // Look the longest clear way: eight headings, keep the one that runs furthest before leaving the room or meeting a piece.
+    const clear = (q: { x: number; y: number }) => inside(q, ring) && !pieces.some(f => inside(q, f));
     let yaw = 0, far = -1;
-    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; let t = 0; while (t < 30 && inside({ x: at.x + Math.cos(a) * t, y: at.y + Math.sin(a) * t }, ring)) t += 0.1; if (t > far) { far = t; yaw = k * 45 - 90; } }
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; let t = 0; while (t < 30 && clear({ x: at.x + Math.cos(a) * t, y: at.y + Math.sin(a) * t })) t += 0.1; if (t > far) { far = t; yaw = k * 45 - 90; } }
     return { at, yaw };
   });
 }
