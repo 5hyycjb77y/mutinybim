@@ -91,7 +91,9 @@ The script report keeps lengths as typed measures and its JSON form expresses
 them in metres. For example, `0.914` is 914 mm and `-0.1528` is a model
 shortfall of 152.8 mm.
 
-Recording adds an observation and leaves geometry unchanged. Re-run
+Once the preview matches your field note, approve and save the recording
+with `bim_apply_output`. Confirm the observation ID is present before running
+the second script. This first save leaves the opening unchanged. Re-run
 `measured.drift` after later model edits because it compares against the
 current geometry. Out-of-tolerance readings are also reported by the
 `measured-drift-exceeds-tolerance` lint rule. A reading inside tolerance is
