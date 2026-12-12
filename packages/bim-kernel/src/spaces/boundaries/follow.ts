@@ -1,6 +1,6 @@
 import { registerEditHook } from "../../command-core";
 import type { BimElement, ElementId, ModelState, Vec2 } from "../../types";
-import { boxOf, type Box } from "../space-geometry";
+import { boxOf, normalizeBoundedOutline, type Box } from "../space-geometry";
 import { separatorsInside } from "../separators";
 import { boundedSpacesMeeting, levelsWithBoundedSpaces } from "../space-index";
 import type { BoundedOpen, Space } from "../types";
@@ -70,10 +70,12 @@ function retraced(space: Space & { readonly bounds: Extract<Space["bounds"], { k
   const b = space.bounds;
   const found = roomAt(working, b.levelId, b.seed, separatorsInside(working, space.id));
   if (found.ok) {
+    const normalized = normalizeBoundedOutline(found.outline);
+    const { outline, warning: outlineWarning } = normalized;
     const sameBoundary = found.boundary.length === b.boundary.length && found.boundary.every((r, i) => r.elementId === b.boundary[i]?.elementId);
-    if (!b.open && sameBoundary && samePoints(found.outline, b.outline)) return null;
-    const { open: _closed, ...kept } = b;
-    return { ...space, bounds: { ...kept, outline: found.outline, boundary: found.boundary } };
+    if (!b.open && b.outlineWarning === outlineWarning && sameBoundary && samePoints(outline, b.outline)) return null;
+    const { open: _closed, outlineWarning: _priorWarning, ...kept } = b;
+    return { ...space, bounds: { ...kept, outline, boundary: found.boundary, ...(outlineWarning ? { outlineWarning } : {}) } };
   }
   if (b.open) return null;
   const culprit = changed.find((id) => b.boundary.some((r) => r.elementId === id)) ?? changed[0];

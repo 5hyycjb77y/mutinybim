@@ -39,7 +39,7 @@ export type SpaceBounds =
    * around `seed` (where the person clicked). `outline` and `boundary` are
    * derived and stored, so a bare or older reader still shows the area.
    */
-  | { readonly kind: "bounded"; readonly levelId: ElementId; readonly seed: Vec2; readonly outline: readonly Vec2[]; readonly boundary: readonly BoundaryRef[]; readonly open?: BoundedOpen };
+  | { readonly kind: "bounded"; readonly levelId: ElementId; readonly seed: Vec2; readonly outline: readonly Vec2[]; readonly boundary: readonly BoundaryRef[]; readonly open?: BoundedOpen; /** Present when the traced walk was retained because it could not be stored as one normalized ring. */ readonly outlineWarning?: string };
 
 /**
  * Set when an edit left the seed in no closed region: the space keeps its

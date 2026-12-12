@@ -12,6 +12,8 @@ import {
   calibrateTwoPoints,
   cleanOutline,
   isCalibrated,
+  normalizeOutline,
+  normalizeBoundedOutline,
   outlineAreaMm2,
   outlineProblem,
   parseDrawingScale,
@@ -22,6 +24,7 @@ import {
   MM2_PER_M2,
 } from "./space-geometry";
 import { addCeilings, beginCeilingEdit, finishCeilingEdit } from "../ceilings/commands";
+import { checkCeilingHole, checkCeilingOutline } from "../ceilings/outline";
 import { peerReadsServiceFeature } from "../services/write-gate";
 import { pinnedSpaceUseSchema, SPACES_PARAMETER_RATES_FEATURE } from "./space-use";
 import { ALLOCATION_POLICY_LABELS } from "../requirements/policy";
@@ -667,8 +670,9 @@ function placeSpaceInWalls(model: ModelState, command: Extract<SpaceDesignComman
   const levelId = requireLevel(e, command.levelId);
   const found = previewRoomFromWalls(model.elements, levelId, command.seed);
   if (!found.ok) refuse("invalid_value", found.message, found.gap ? [found.gap.elementId] : []);
+  const normalized = normalizeBoundedOutline(found.outline);
   for (const ref of found.boundary) e.reader.find(ref.elementId);
-  const area = outlineAreaMm2(found.outline);
+  const area = outlineAreaMm2(normalized.outline);
   const there = spaceAt(model.elements, levelId, command.seed);
   if (there) {
     const thereArea = spaceOutlines(model.elements, there).reduce((sum, o) => sum + outlineAreaMm2(o), 0);
@@ -683,7 +687,7 @@ function placeSpaceInWalls(model: ModelState, command: Extract<SpaceDesignComman
     number: command.number ?? "",
     name: command.name ?? "",
     levelId,
-    bounds: { kind: "bounded", levelId, seed: { x: command.seed.x, y: command.seed.y }, outline: found.outline, boundary: found.boundary },
+    bounds: { kind: "bounded", levelId, seed: { x: command.seed.x, y: command.seed.y }, outline: normalized.outline, boundary: found.boundary, ...(normalized.warning ? { outlineWarning: normalized.warning } : {}) },
     origin: { kind: "drawn" },
     ...(command.use ? { use: command.use } : {}),
   };
@@ -767,6 +771,7 @@ function splitSpace(model: ModelState, command: Extract<SpaceDesignCommand, { ty
     const letter = SUB_ROOM_LETTERS[i] as string;
     const childId = asElementId(command.childIds?.[i] ?? `${parent.id}-${letter}`);
     if (e.working[childId] ?? e.reader.find(childId)) refuse("already_exists", `${childId} already exists; choose other ids for the sub-rooms`, [childId]);
+    const normalized = normalizeBoundedOutline(t.outline);
     return {
       id: childId,
       kind: "space",
@@ -776,7 +781,7 @@ function splitSpace(model: ModelState, command: Extract<SpaceDesignCommand, { ty
       number: `${parent.number}${letter}`,
       name: parent.name,
       levelId: b.levelId,
-      bounds: { kind: "bounded", levelId: b.levelId, seed: { x: Math.round(r.inside.x * 1000) / 1000, y: Math.round(r.inside.y * 1000) / 1000 }, outline: t.outline, boundary: t.boundary },
+      bounds: { kind: "bounded", levelId: b.levelId, seed: { x: Math.round(r.inside.x * 1000) / 1000, y: Math.round(r.inside.y * 1000) / 1000 }, outline: normalized.outline, boundary: t.boundary, ...(normalized.warning ? { outlineWarning: normalized.warning } : {}) },
       origin: { kind: "drawn" },
       parentId: parent.id,
       ...(use ? { use } : {}),
@@ -1312,19 +1317,31 @@ function makeCeilingFromSpaceHeight(model: ModelState, command: Extract<SpaceDes
   const heightMm = space.ceilingHeightMm;
   const levelId = space.levelId;
   if (heightMm === undefined || !levelId) refuse("invalid_value", `${spaceLabel(space)} has no height or level`, [space.id]);
-  const outlines = spaceOutlines(model.elements, space).filter((o) => o.length >= 3);
-  addCeilings(
-    e,
-    outlines.map((o, i) => ({
+  const sourceOutlines = spaceOutlines(model.elements, space).filter((o) => o.length >= 3);
+  const warning = "The derived ceiling retained its raw outline because normalization failed. Review the boundary before using its area or placing hosted elements.";
+  const warnings: (string | undefined)[] = [];
+  const ceilings = sourceOutlines.map((walk, i) => {
+    const repaired = normalizeOutline(walk, 0.5);
+    // A simple recovered hole can still fail the ceiling's minimum area.
+    // Keep the source walk intact in that case, including the return path.
+    const valid = repaired && !checkCeilingOutline(repaired.outer).fault &&
+      repaired.holes.every((hole) => !checkCeilingHole(hole, repaired.outer).fault);
+    warnings.push(valid ? undefined : warning);
+    return {
       ceilingId: command.ceilingId && i === 0 ? command.ceilingId : command.ceilingId ? `${command.ceilingId}:${i + 1}` : ceilingIdForSpace(space.id, i + 1),
       levelId,
       spaceId: space.id,
-      outline: o.map((p) => ({ x: p.x, y: p.y })),
+      outline: valid ? repaired.outer : [...walk],
+      ...(valid && repaired.holes.length ? { holes: repaired.holes } : {}),
       form: "flat" as const,
       heightMm,
-    })),
-  );
-  e.summary.push(`Made from ${spaceLabel(space)}'s stated ceiling height; the space keeps its height, and the ceiling now answers for it`);
+    };
+  });
+  if (ceilings.length > 0) {
+    addCeilings(e, ceilings, warnings);
+    e.summary.push(`Made from ${spaceLabel(space)}'s stated ceiling height; the space keeps its height, and the ceiling now answers for it`);
+  }
+  if (warnings.some(Boolean)) e.summary.push("Warning: one or more derived ceiling outlines were retained as drawn because normalization failed; review before using them");
   return finishCeilingEdit(e);
 }
 

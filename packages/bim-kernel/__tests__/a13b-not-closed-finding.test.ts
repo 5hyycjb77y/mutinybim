@@ -90,4 +90,15 @@ describe("a13b not closed finding", () => {
     m.ok({ type: "undo", revision: cs.revision });
     expect(content(m.head.elements)).toBe(before);
   });
+
+  it("deleting a bounding wall preserves the last room outline and records it as open", () => {
+    const m = office();
+    const previousOutline = canonicalJson(space(m).outline);
+    const result = m.ok({ type: "delete_elements", ids: ["W-12"], policy: "disconnect" });
+    expect(result.removedIds).toEqual(["W-12"]);
+    expect(result.elements.map((element) => element.id)).toEqual(["s-101"]);
+    expect(canonicalJson(space(m).outline)).toBe(previousOutline);
+    expect(space(m).open?.elementId).toBe("W-12");
+    expect(result.elements.some((element) => element.kind === "ceiling")).toBe(false);
+  });
 });

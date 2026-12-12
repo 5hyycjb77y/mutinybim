@@ -114,7 +114,7 @@ function assertProductionGeometry(model: ModelState, expectedRooms: number): voi
   }
 }
 
-function makeCeilingFromProposal(model: Log, proposal: ReturnType<typeof detectRoomsFromWalls>[number], spaceId: string): Vec2[] {
+function makeCeilingFromProposal(model: Log, proposal: ReturnType<typeof detectRoomsFromWalls>[number], spaceId: string): readonly Vec2[] {
   model.ok({ type: "place_space_in_walls", spaceId, levelId: "L1", seed: proposal.seed, number: "101", name: "Office" });
   model.ok({ type: "edit_space", spaceId, ceilingHeightMm: 2700 });
   model.ok({ type: "make_ceiling_from_space_height", spaceId });
@@ -128,7 +128,7 @@ describe("outline normalization on native geometry outputs", () => {
     const model = modelWithWalls("l", [[{ x: 0, y: 6000 }, { x: 6000, y: 6000 }, { x: 6000, y: 12_000 }]]);
     const corner = lineJoinsOf(model.head.elements, "l-partition-1-1");
     expect(corner?.cleanups.map((end) => end.style)).toEqual(["tee", "miter"]);
-    const proposals = detectRoomsFromWalls(model.head.elements, "L1");
+    const proposals = detectRoomsFromWalls(model.head.elements, asElementId("L1"));
     assertProductionGeometry(model.head, 2);
     const concave = proposals.find((proposal) => proposal.outline.length > 4);
     if (!concave) throw new Error("L partition did not produce its concave derived room outline");
@@ -180,15 +180,17 @@ describe("outline normalization on native geometry outputs", () => {
       { x: 6549, y: 10_999 }, { x: 0, y: 10_999 },
     ];
     const model = modelWithBoundary("slit-room-seed-1", points);
-    const rooms = detectRoomsFromWalls(model.head.elements, "L1");
+    const rooms = detectRoomsFromWalls(model.head.elements, asElementId("L1"));
     if (rooms.length === 0) throw new Error("slit-room-seed-1: wall commands produced no room detector output");
     for (const room of rooms) {
       const normalized = normalizeOutline(room.outline, EPS_MM);
       if (!normalized) throw new Error(`slit-room-seed-1: derived room outline failed to normalize: ${JSON.stringify(room.outline)}`);
       expectSimple(normalized);
     }
-    const ceilingOutline = normalizeOutline(makeCeilingFromProposal(model, rooms[0]!, "slit-room"), EPS_MM);
-    if (!ceilingOutline) throw new Error(`slit-room-seed-1: derived ceiling outline failed to normalize: ${JSON.stringify(ceiling.outline)}`);
+    const storedOutline = makeCeilingFromProposal(model, rooms[0]!, "slit-room");
+    const ceilingOutline = normalizeOutline(storedOutline, EPS_MM);
+    if (!ceilingOutline) throw new Error(`slit-room-seed-1: derived ceiling outline failed to normalize: ${JSON.stringify(storedOutline)}`);
+    expect(ceilingOutline.outer).toEqual(storedOutline);
     expectSimple(ceilingOutline);
   });
 

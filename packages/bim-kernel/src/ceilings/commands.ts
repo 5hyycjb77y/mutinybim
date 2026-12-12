@@ -256,12 +256,12 @@ function describe(c: Ceiling, units: UnitSystem): string {
 }
 
 /** The ceiling a create input makes (shared with "Make a ceiling from this height"). */
-export function newCeiling(e: Edit, input: CeilingInput): Ceiling {
+export function newCeiling(e: Edit, input: CeilingInput, outlineWarning?: string): Ceiling {
   const cid = asElementId(input.ceilingId);
   if (e.working[cid] ?? e.reader.find(cid)) refuse("already_exists", `${input.ceilingId} already exists; choose a new id for the ceiling`, [cid]);
   const level = requireLevel(e, input.levelId);
   const spaceId = input.spaceId !== undefined ? requireSpaceOn(e, input.spaceId, level.id) : undefined;
-  const o = cleanedOutline(input.outline, "ceiling");
+  const o = outlineWarning ? input.outline.map((point) => ({ ...point })) : cleanedOutline(input.outline, "ceiling");
   const holes = cleanedHoles(input.holes, o);
   const s = input.slope ?? null;
   const f: CeilingForm = input.form ?? (s ? "sloped" : "flat");
@@ -278,6 +278,7 @@ export function newCeiling(e: Edit, input: CeilingInput): Ceiling {
     levelId: level.id,
     ...(spaceId ? { spaceId } : {}),
     outline: o,
+    ...(outlineWarning ? { outlineWarning } : {}),
     ...(holes.length > 0 ? { holes } : {}),
     form: f,
     heightMm: input.heightMm,
@@ -297,10 +298,10 @@ function spaceWords(e: Edit, spaceId: ElementId | undefined): string {
 }
 
 /** Create ceilings in an edit that is already open (the space command "Make a ceiling from this height" uses it too). */
-export function addCeilings(e: Edit, inputs: readonly CeilingInput[]): Ceiling[] {
+export function addCeilings(e: Edit, inputs: readonly CeilingInput[], outlineWarnings: readonly (string | undefined)[] = []): Ceiling[] {
   requireWritable();
-  const made = inputs.map((input) => {
-    const c = newCeiling(e, input);
+  const made = inputs.map((input, index) => {
+    const c = newCeiling(e, input, outlineWarnings[index]);
     put(e, c);
     return c;
   });
@@ -339,11 +340,12 @@ function editCeiling(model: ModelState, command: Extract<CeilingCommand, { type:
   const reference = keep(command.reference, c.reference);
   const typeId = command.typeId === null ? undefined : command.typeId !== undefined ? requireType(e, command.typeId) : c.typeId;
   const nextGrid: CeilingGrid | undefined = keep(command.grid, c.grid);
-  const { spaceId: _s, holes: _h, slope: _sl, role: _r, reference: _ref, typeId: _t, grid: _g, classSource: priorClassSource, ...base } = c;
+  const { spaceId: _s, holes: _h, outlineWarning, slope: _sl, role: _r, reference: _ref, typeId: _t, grid: _g, classSource: priorClassSource, ...base } = c;
   // A class set by hand is the person's own, no longer the recognised one.
   const classSource = command.classId !== undefined ? undefined : priorClassSource;
   const next: Ceiling = {
     ...base,
+    ...(outlineWarning && !command.outline ? { outlineWarning } : {}),
     ...(level ? { levelId: level.id, partition: partitionOn(level) } : {}),
     ...(command.classId !== undefined ? { classId: requireClass(command.classId) } : {}),
     ...(classSource ? { classSource } : {}),

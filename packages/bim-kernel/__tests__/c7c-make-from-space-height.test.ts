@@ -28,6 +28,85 @@ describe("c7c make a ceiling from a space's stated height", () => {
     ]);
   });
 
+  it("repairs a zero-width slit in a derived ceiling outline without refusing the edit", () => {
+    const base = officeModel();
+    const prior = base.elements.s101 as Space;
+    const slit = [
+      { x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 10_000 },
+      { x: 7_000, y: 10_000 }, { x: 9_000, y: 12_000 }, { x: 10_000, y: 10_000 },
+      { x: 7_000, y: 10_000 }, { x: 0, y: 10_000 },
+    ];
+    const model = { ...base, elements: { ...base.elements, s101: { ...prior, bounds: { kind: "outline" as const, outline: slit } } } };
+    const made = commit(model, { type: "make_ceiling_from_space_height", spaceId: "s101" });
+    const ceiling = made.elements[ceilingIdForSpace("s101")];
+    if (!isCeiling(ceiling)) throw new Error("no ceiling made");
+    expect(ceiling.outline).toEqual([
+      { x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 10_000 },
+      { x: 9_000, y: 12_000 }, { x: 7_000, y: 10_000 }, { x: 0, y: 10_000 },
+    ]);
+    expect(made.elements.s101?.kind).toBe("space");
+  });
+
+  it("keeps a courtyard hole when normalizing a derived ceiling outline", () => {
+    const base = officeModel();
+    const prior = base.elements.s101 as Space;
+    const courtyard = [
+      { x: 0, y: 0 }, { x: 9_000, y: 0 }, { x: 9_000, y: 9_000 }, { x: 0, y: 9_000 },
+      { x: 3_000, y: 9_000 }, { x: 3_000, y: 6_000 }, { x: 6_000, y: 6_000 },
+      { x: 6_000, y: 3_000 }, { x: 3_000, y: 3_000 }, { x: 3_000, y: 6_000 },
+      { x: 3_000, y: 9_000 }, { x: 0, y: 9_000 },
+    ];
+    const model = { ...base, elements: { ...base.elements, s101: { ...prior, bounds: { kind: "outline" as const, outline: courtyard } } } };
+    const made = commit(model, { type: "make_ceiling_from_space_height", spaceId: "s101" });
+    const ceiling = made.elements[ceilingIdForSpace("s101")];
+    if (!isCeiling(ceiling)) throw new Error("no ceiling made");
+    expect(ceiling.holes).toEqual([[{ x: 3_000, y: 6_000 }, { x: 6_000, y: 6_000 }, { x: 6_000, y: 3_000 }, { x: 3_000, y: 3_000 }]]);
+  });
+
+  it("keeps an unrecoverable raw outline with a persistent warning instead of refusing", () => {
+    const base = officeModel();
+    const prior = base.elements.s101 as Space;
+    const crossed = [
+      { x: 0, y: 0 }, { x: 6_000, y: 6_000 }, { x: 0, y: 6_000 }, { x: 6_000, y: 0 },
+    ];
+    const model = { ...base, elements: { ...base.elements, s101: { ...prior, bounds: { kind: "outline" as const, outline: crossed } } } };
+    const made = commit(model, { type: "make_ceiling_from_space_height", spaceId: "s101" });
+    const ceiling = made.elements[ceilingIdForSpace("s101")];
+    if (!isCeiling(ceiling)) throw new Error("raw ceiling was not retained");
+    expect(ceiling.outline).toEqual(crossed);
+    expect(ceiling.outlineWarning).toContain("retained its raw outline");
+    expect(made.elements.s101).toEqual(model.elements.s101);
+    expect(summaryOf(model, { type: "make_ceiling_from_space_height", spaceId: "s101" })).toContain(
+      "Warning: one or more derived ceiling outlines were retained as drawn because normalization failed; review before using them",
+    );
+  });
+
+  it("keeps the raw walk if a recovered service hole is smaller than a drawn ceiling permits", () => {
+    const base = officeModel();
+    const prior = base.elements.s101 as Space;
+    const walk = [
+      { x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }, { x: 3000, y: 9000 },
+      { x: 3000, y: 6000 }, { x: 3100, y: 6000 }, { x: 3100, y: 5900 }, { x: 3000, y: 5900 },
+      { x: 3000, y: 6000 }, { x: 3000, y: 9000 }, { x: 0, y: 9000 },
+    ];
+    const model = { ...base, elements: { ...base.elements, s101: { ...prior, bounds: { kind: "outline" as const, outline: walk } } } };
+    const made = commit(model, { type: "make_ceiling_from_space_height", spaceId: "s101" });
+    expect(made.elements[ceilingIdForSpace("s101")]).toMatchObject({ outline: walk, outlineWarning: expect.stringContaining("retained its raw outline") });
+  });
+
+  it("keeps a raw-walk warning on a height edit and clears it after an explicit outline repair", () => {
+    const base = officeModel();
+    const prior = base.elements.s101 as Space;
+    const walk = [OFFICE[0]!, OFFICE[2]!, OFFICE[3]!, OFFICE[1]!];
+    const model = { ...base, elements: { ...base.elements, s101: { ...prior, bounds: { kind: "outline" as const, outline: walk } } } };
+    const made = commit(model, { type: "make_ceiling_from_space_height", spaceId: "s101" });
+    const ceilingId = ceilingIdForSpace("s101");
+    const raised = commit(made, { type: "edit_ceiling", ceilingId, heightMm: 10 * FT });
+    expect(raised.elements[ceilingId]).toHaveProperty("outlineWarning");
+    const repaired = commit(raised, { type: "edit_ceiling", ceilingId, outline: OFFICE });
+    expect(repaired.elements[ceilingId]).not.toHaveProperty("outlineWarning");
+  });
+
   it("twice, or by two people at once, is refused rather than doubled", () => {
     const m = commit(officeModel(), { type: "make_ceiling_from_space_height", spaceId: "s101" });
     const r = tryCommit(m, { type: "make_ceiling_from_space_height", spaceId: "s101" });

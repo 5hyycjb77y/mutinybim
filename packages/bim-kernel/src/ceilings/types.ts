@@ -53,6 +53,8 @@ export interface Ceiling extends ModelElementBase, ElementCore {
   readonly outline: readonly Vec2[];
   /** Openings in it (an atrium, a skylight well), mm. */
   readonly holes?: readonly (readonly Vec2[])[];
+  /** Set when a ceiling derived from a space had to keep its raw outline for review. */
+  readonly outlineWarning?: string;
   readonly form: CeilingForm;
   /** Height above the level at `reference` (or anywhere, when flat), mm. */
   readonly heightMm: number;
