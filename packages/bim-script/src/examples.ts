@@ -23,6 +23,13 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",
+    topics: ["pipe", "branch", "takeoff", "short gap", "open end"] },
+  { name: "pipe-plan-offset", title: "Pipe plan offset",
+    builds: "Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.",
+    topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
+  { name: "door-schedule-category", title: "Door schedule category", builds: "Create a door schedule with the mark and fire rating fields. An optional control refuses the unsupported door category without staging an edit.",
+    topics: ["door schedule", "schedule category", "fire rating", "classes", "refusal"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
@@ -119,6 +126,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "milestone", "source receipt"],
   },
   {
+    name: "sized-delta-pricing",
+    title: "Price a sized change order line",
+    builds: "Prices a 40 ft change using its explicit code and reports an ambiguous legacy row as unpriced.",
+    topics: ["cost", "change order", "quantity delta", "classification", "size"],
+  },
+  {
     name: "budget-reconciliation",
     title: "Budget and estimate reconciliation",
     builds: "Compares exact approved budget and detailed estimate snapshots, separating missing lines, explicit rounding tolerance, and material differences without editing the model.",
@@ -175,8 +188,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "door-schedule-handing",
     title: "Door schedule handing",
-    builds: "A synthetic door and editable Architecture handing field on A-103. Reads the field before and after a door hinge edit, or verifies D102 on the Showcase Door Schedule.",
-    topics: ["architecture", "door schedule", "handing", "add-on field", "sheets"],
+    builds: "A glazed swing door and its editable handing and glazing fields on A-103. Flips the hinge and checks the pane stays on the door, or verifies D102 on the Showcase Door Schedule.",
+    topics: ["architecture", "door schedule", "handing", "glazed leaf", "glass door", "add-on field", "sheets"],
   },
   {
     name: "rooftop-unit",
