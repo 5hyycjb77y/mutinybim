@@ -22,20 +22,23 @@ export function copyPose({ x, y, yaw, pitch }: WalkPose): WalkPose {
 
 const clean = (name: unknown) => typeof name === "string" ? name.trim().replace(/\s+/g, " ").slice(0, 72) : "";
 export function viewpoints(storage: () => Pick<Storage, "getItem" | "setItem"> = () => window.localStorage) {
-  function saved(): Standpoint[] {
+  function read(): Standpoint[] | null {
     try {
       const data = JSON.parse(storage().getItem(key) ?? "[]");
-      if (!Array.isArray(data)) return [];
+      if (!Array.isArray(data)) return null;
       return data.filter(item => clean(item?.name) && validPose(item.pose))
         .map(item => ({ name: clean(item.name), pose: copyPose(item.pose) }));
     } catch {
-      return [];
+      return null;
     }
   }
+  function saved() { return read() ?? []; }
   function save(name: string, pose: WalkPose) {
     const title = clean(name);
     if (!title || !validPose(pose)) return false;
-    const views = saved().filter(item => item.name.toLowerCase() !== title.toLowerCase());
+    const prior = read();
+    if (!prior) return false;
+    const views = prior.filter(item => item.name.toLowerCase() !== title.toLowerCase());
     try {
       storage().setItem(key, JSON.stringify([{ name: title, pose: copyPose(pose) }, ...views]));
       return true;
