@@ -37,24 +37,29 @@ export function bookcasePreview(input: CardInputs) {
   return { layout, tv: estimate(layout.tvLeaf), book: estimate(layout.bookLeaf) };
 }
 
-type Status = "clear" | "blocked" | "not-proven";
+export type Status = "clear" | "blocked" | "not-proven";
 const row = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
 function records(v: unknown) { return Array.isArray(v) ? v.map(row).filter((r): r is Record<string, unknown> => r !== undefined) : []; }
 
-export function storedTravelStatus(report: unknown, input: CardInputs, leaf: LeafKey, receptacle: Receptacle): Status {
+export function storedMover(report: unknown, input: CardInputs, leaf: LeafKey) {
   // Stored receipts apply to one checked layout, not speculative edits or the current house.
   const reportRow = row(report), basis = row(reportRow?.bookcaseCardBasis), preview = bookcasePreview(input);
-  if (!basis || basis.version !== 1 || !preview) return "not-proven";
+  if (!basis || basis.version !== 1 || !preview) return undefined;
   if (basis.openingMm !== mm(input.openingWidth) || basis.frontWallIn !== input.frontWall
-    || basis.backWallIn !== input.backWall || basis.depthIn !== input.depth) return "not-proven";
+    || basis.backWallIn !== input.backWall || basis.depthIn !== input.depth) return undefined;
   if (basis.tvWidthIn !== preview.tv.spec.width || basis.bookWidthIn !== preview.book.spec.width
-    || basis.heightIn !== preview.tv.spec.height) return "not-proven";
+    || basis.heightIn !== preview.tv.spec.height) return undefined;
   const option = records(reportRow?.options).filter(o => o.key === "A2");
   const movers = records(option.length === 1 ? option[0].movers : undefined).filter(m => m.mark === LEAF_MARK[leaf]);
-  if (movers.length !== 1) return "not-proven";
+  if (movers.length !== 1) return undefined;
   const { layout } = preview;
   const travel = leaf === "tv" ? layout.tvClosed - layout.tvParked : layout.bookParked - layout.bookClosed;
-  if (movers[0].travelMm !== Math.round(mm(travel) * 10) / 10) return "not-proven";
-  const result = row(movers[0][receptacle === "recessed" ? "parkedToClosed" : "fix_plug"]);
+  if (movers[0].travelMm !== Math.round(mm(travel) * 10) / 10) return undefined;
+  return movers[0];
+}
+
+export function storedTravelStatus(report: unknown, input: CardInputs, leaf: LeafKey, receptacle: Receptacle): Status {
+  const mover = storedMover(report, input, leaf);
+  const result = row(mover?.[receptacle === "recessed" ? "parkedToClosed" : "fix_plug"]);
   return result?.state === "blocked" || result?.state === "clear" ? result.state : "not-proven";
 }
