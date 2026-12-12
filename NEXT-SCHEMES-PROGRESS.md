@@ -9,3 +9,11 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - The family room and kitchen are one space here. Open plan targets the door-bearing divider to Living / dining. The Living / dining to Entry / hall opening is a separate bookcase target.
 - Next up are the ordered recipes, stored checks, kernel replay, Share, gallery and viewpoint switch.
 - Needs a human to confirm the intended partition before any real work. No structural assessment is implied.
+
+## S2 · Ordered recipes and named forks
+
+- Prior selector commit `c4751ed` local, `476e45a` on the fork.
+- Done with four starters, a strict ordered list of semantic choices, independent editable copies and validated local storage. Free text is limited to the local name.
+- Ran focused Jest in band. Both suites passed, four tests. App typecheck started.
+- Next up are scheme-specific evidence, staging, Share and comparison.
+- Needs a human to review design assumptions, including appliance selection and the breaker notes.
