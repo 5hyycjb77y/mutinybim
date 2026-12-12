@@ -48,11 +48,13 @@ export function packFrame(f: Frame): Packed {
   const r6 = (v: number) => Math.round(v * 1e6) / 1e6; // the start in metres, to the thousandth of a millimetre
   return [f.id, [r6(f.start.x), r6(f.start.y)], [f.dir.x, f.dir.y], [f.front.x, f.front.y], r3(f.length), f.fillerAt === "start" ? 0 : 1, f.uppers ? 1 : 0,
     f.cornerAdd ? [f.cornerAdd.start ?? 0, f.cornerAdd.end ?? 0] : 0, f.window ? [f.window.from, f.window.to, f.window.sill, f.window.head].map(r3) : 0,
-    f.overhangBack ?? 0, f.depth ?? 0, f.anchors?.length ? f.anchors.map(a => [a.kind, r3(a.at)]) : 0, f.sinkCut ? [f.sinkCut.from, f.sinkCut.to, f.sinkCut.out0, f.sinkCut.out1].map(r3) : 0];
+    f.overhangBack ?? 0, f.depth ?? 0, f.anchors?.length ? f.anchors.map(a => [a.kind, r3(a.at)]) : 0, f.sinkCut ? [f.sinkCut.from, f.sinkCut.to, f.sinkCut.out0, f.sinkCut.out1].map(r3) : 0,
+    ...(f.id === "P" && f.name === "Island" ? ["island"] : [])];
 }
 export function unpackFrame(p: Packed): Frame {
-  const [id, s, d, fr, length, fa, up, ca, w, ob, dp, an, sc] = p;
-  return { id, name: RUN_NAME[id] ?? id, between: BETWEEN[id], start: { x: s[0], y: s[1] }, dir: { x: d[0], y: d[1] }, front: { x: fr[0], y: fr[1] }, length, fillerAt: fa ? "end" : "start", uppers: !!up,
+  const [id, s, d, fr, length, fa, up, ca, w, ob, dp, an, sc, layout] = p;
+  const island = id === "P" && layout === "island";
+  return { id, name: island ? "Island" : RUN_NAME[id] ?? id, between: island ? "between the two open ends" : BETWEEN[id], start: { x: s[0], y: s[1] }, dir: { x: d[0], y: d[1] }, front: { x: fr[0], y: fr[1] }, length, fillerAt: fa ? "end" : "start", uppers: !!up,
     ...(ca ? { cornerAdd: { start: ca[0], end: ca[1] } } : {}), ...(w ? { window: { from: w[0], to: w[1], sill: w[2], head: w[3] } } : {}), ...(ob ? { overhangBack: ob } : {}), ...(dp ? { depth: dp } : {}),
     ...(an ? { anchors: an.map((a: [Kind, number]) => ({ kind: a[0], at: a[1] })) } : {}), ...(sc ? { sinkCut: { from: sc[0], to: sc[1], out0: sc[2], out1: sc[3] } } : {}) };
 }
@@ -231,6 +233,8 @@ export function readKitchen(state: ModelState): KitchenNow {
       return [{ kind: u.kind, from: mid - w / 2, to: mid + w / 2, bottom: u.bottom, top: u.top, depth: u.depth }];
     }).sort((a, b) => a.from - b.from);
   }
+  const sink = runs.find(r => r.id === "N");
+  if (sink && runs.some(r => r.name === "Island")) sink.between = "to the corner cabinet";
   return { runs, line, ups, built: true, twin: false, partIds };
 }
 

@@ -32,7 +32,7 @@ export function shareBookcases(): BookcaseChoice { return { ...choice }; }
 const results = { clear: "Clear", blocked: "Blocked", "not-proven": "Not proven" };
 type Position = { leaf: LeafKey; pct: number };
 
-export function BookcasesCard({ retain = false, stage }: { retain?: boolean; stage?: BookcaseStage } = {}) {
+export function BookcasesCard({ retain = false, stage, initialVersion }: { retain?: boolean; stage?: BookcaseStage; initialVersion?: "v3a" | "v3b" } = {}) {
   const id = useId();
   const [input, setInput] = useState<CardInputs>(() => {
     const { openingWidth, frontWall, backWall, depth, books } = retain ? choice : DEFAULT_CARD_INPUTS;
@@ -84,12 +84,12 @@ export function BookcasesCard({ retain = false, stage }: { retain?: boolean; sta
   return <Card>
     <CardHeader>
       <CardTitle>Sliding bookcases</CardTitle>
-      <CardDescription>{estimateLabel}. Compare layouts without editing the model. Only the separate A2 study below is included in Share.</CardDescription>
+      <CardDescription>{estimateLabel}. Compare layouts without editing the model. Share keeps the separate A2 study and the whole-house scheme choice. Comparison buttons here leave both unchanged.</CardDescription>
     </CardHeader>
     <CardContent>
-      <BookcaseOptionsPanel renderCutList={option => <BookcaseCutList option={option} />} />
+      <BookcaseOptionsPanel key={initialVersion} initialVersion={initialVersion} renderCutList={option => <BookcaseCutList option={option} />} />
       <h3>Separate A2 study · editable</h3>
-      <small>These controls, Share and saved playback use A2 only. Explore one leaf with the other parked.</small>
+      <small>These controls and saved playback use A2 only. Explore one leaf with the other parked.</small>
       <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))" }}>
         {(Object.keys(labels) as (keyof CardInputs)[]).map(key => <Field key={key}>
           <Label htmlFor={id + key}>{labels[key]}</Label>
@@ -185,13 +185,13 @@ export function BookcasesCard({ retain = false, stage }: { retain?: boolean; sta
 }
 
 let root: Root | undefined;
-export function renderBookcases(host: HTMLElement, stage?: BookcaseStage) {
+export function renderBookcases(host: HTMLElement, stage?: BookcaseStage, initialVersion?: "v3a" | "v3b") {
   if (!root) {
     const mount = host.ownerDocument.createElement("div");
     host.replaceChildren(mount);
     root = createRoot(mount);
   }
-  root.render(<MutinyThemeProvider className="bookcases-card" colorScheme={panelScheme(host)}><BookcasesCard retain stage={stage} /></MutinyThemeProvider>);
+  root.render(<MutinyThemeProvider className="bookcases-card" colorScheme={panelScheme(host)}><BookcasesCard retain stage={stage} initialVersion={initialVersion} /></MutinyThemeProvider>);
 }
 export function unmountBookcases() {
   root?.unmount();

@@ -67,8 +67,8 @@ function LeafTable({ name, report }: { name: string; report: LeafReport }) {
   </div>;
 }
 
-export function BookcaseOptionsPanel({ renderCutList }: { renderCutList?: (option: BookcaseOption) => ReactNode }) {
-  const [version, select] = useState<BookcaseVersion>("v3a");
+export function BookcaseOptionsPanel({ renderCutList, initialVersion }: { initialVersion?: BookcaseVersion; renderCutList?: (option: BookcaseOption) => ReactNode }) {
+  const [version, select] = useState<BookcaseVersion>(initialVersion ?? "v3a");
   const [basis, size] = useState<WidthBasis>("model");
   const option = bookcaseOption(version, basis);
   const { data, tv, book } = option;

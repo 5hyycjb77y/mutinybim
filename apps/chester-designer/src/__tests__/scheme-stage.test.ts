@@ -2,7 +2,7 @@
 // @mutinybim-bare-kernel: exercise the same boot path as the designer application
 import { boot, House } from "../house";
 import { blankKitchen, demoKitchenOptions } from "./kitchen-compare-fixture";
-import { readKitchen } from "../kitchen-model";
+import { readKitchen, packFrame, unpackFrame } from "../kitchen-model";
 import { islandRuns, stageScheme } from "../scheme-stage";
 import { starterSchemes } from "../schemes";
 
@@ -67,6 +67,8 @@ test("island keeps the tagged dishwasher and follows the fitted run direction", 
   const runs = readKitchen(demoKitchenOptions().A!.state).runs;
   const before = runs.find(r => r.id === "P")!;
   const after = islandRuns(runs).find(r => r.id === "P")!;
+  expect(unpackFrame(packFrame(before)).name).toBe("Peninsula");
+  expect(unpackFrame(packFrame(after)).name).toBe("Island");
   expect(after.start).not.toEqual(before.start);
   expect(after.items[1]).toEqual(before.items.find(item => item.kind === "dw"));
   expect(after.items.map(i => i.kind)).toEqual(["drawers", "dw", "drawers"]);

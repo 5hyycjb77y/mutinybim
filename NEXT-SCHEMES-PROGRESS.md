@@ -67,3 +67,11 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - Ran twelve focused suites and twenty-seven tests in band, including editing a copy in both themes. Native app smoke, build and final typecheck pending.
 - Next up is private interaction validation, performance and integration review.
 - Needs a human to verify the actual fade, touch comfort and GPU frame rate on an iPad.
+
+## S9 · Existing cards and controls
+
+- Prior gallery commit `d78e69b` local, `8ac1f63` on the fork.
+- Carried the island label through cabinet readback, the selected leaf version into Bookcases and the laundry layout and breaker note into Circuits. Kept the manual breaker map unchanged. Separated optional furniture guidance from native clash counts.
+- Ran seventeen in-band suites. All 105 tests passed. The prior private build passed its privacy check. Private jsdom smoke exercised all fourteen tabs, four designs, undo, a named fork, Share and the return to the original working copy. WebGL and canvas were stubbed, so this did not measure layout or frame rate.
+- Next up is final validation, including the connected cards.
+- Needs a human to inspect the cutaways and crossfade on hardware, and review the outstanding findings.

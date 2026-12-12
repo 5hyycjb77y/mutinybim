@@ -309,7 +309,7 @@ function renderPanel() {
     P.querySelectorAll<HTMLElement>("[data-walk]").forEach(el => el.onclick = e => { e.stopPropagation(); walkInto(el.dataset.walk!); });
   } else if (tab === "walls") renderWalls(P);
   else if (tab === "kitchen") renderKitchen(P);
-  else if (tab === "circuits") renderCircuits(P, { house, say, tellMike: prefill => tellMike(prefill) });
+  else if (tab === "circuits") renderCircuits(P, { house, design: comparison.active, say, tellMike: prefill => tellMike(prefill) });
   else if (tab === "changes") renderChanges(P, {
     viewer: sequenceViewer,
     base: original, now: house.raw, map: circuitsMap(house), tape: appliedTape, differentBase: workBaked !== data.baked,
@@ -322,7 +322,7 @@ function renderPanel() {
       frame: box => { void viewer.frame(box, false); },
       // As in Shower, a scene helper doesn't change the model or wake the idle renderer.
       invalidate: () => { Object.assign(viewer, { renderDirty: true }); },
-    } : undefined);
+    } : undefined, comparison.active?.edits[4].value);
   }
   else if (tab === "tape") {
     const model = house.raw;
