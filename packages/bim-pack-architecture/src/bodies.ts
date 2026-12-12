@@ -1,6 +1,7 @@
 import { hostLineOf, hostVoidRow, wallBaseAtMm, type BimElement, type ClassSolidPart, type ClassSolidsRow, type KindSolidContext, type Vec2 } from "@permitzip/bim-kernel";
 import { resolveDoorOperation, resolveDoorSide, WINDOW_PARTITIONING_KEY } from "./graphics";
 import { railingClassParts } from "./railing";
+import { SECTIONAL_DOOR_BODY } from "./sectional-door";
 import { valueOf } from "./values";
 
 /**
@@ -241,4 +242,4 @@ export const RAILING_BODY: ClassSolidsRow = {
   },
 };
 
-export const ARCHITECTURE_BODIES: readonly ClassSolidsRow[] = [DOOR_BODY, WINDOW_BODY, RAILING_BODY];
+export const ARCHITECTURE_BODIES: readonly ClassSolidsRow[] = [DOOR_BODY, WINDOW_BODY, RAILING_BODY, SECTIONAL_DOOR_BODY];
