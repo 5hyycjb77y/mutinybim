@@ -2,6 +2,7 @@ import type { BookcaseChoice } from "./share-format";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Label, MutinyThemeProvider, NativeSelect } from "@permitzip/bim-ui";
+import { BookcaseOptionsPanel } from "./bookcase-options-panel";
 import { readSlide, sampleSlide } from "./bookcase-playback";
 import { mountLeafStudy, type BookcaseStage } from "./bookcase-stage";
 import { panelScheme } from "./panel-scheme";
@@ -82,9 +83,12 @@ export function BookcasesCard({ retain = false, stage }: { retain?: boolean; sta
   return <Card>
     <CardHeader>
       <CardTitle>Sliding bookcases</CardTitle>
-      <CardDescription>{estimateLabel}. Explore one leaf at a time with the other parked. This preview does not edit the model.</CardDescription>
+      <CardDescription>{estimateLabel}. Compare layouts without editing the model. Only the separate A2 study below is included in Share.</CardDescription>
     </CardHeader>
     <CardContent>
+      <BookcaseOptionsPanel />
+      <h3>Separate A2 study · editable</h3>
+      <small>These controls, Share and saved playback use A2 only. Explore one leaf with the other parked.</small>
       <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))" }}>
         {(Object.keys(labels) as (keyof CardInputs)[]).map(key => <Field key={key}>
           <Label htmlFor={id + key}>{labels[key]}</Label>
@@ -171,7 +175,7 @@ export function BookcasesCard({ retain = false, stage }: { retain?: boolean; sta
             <p>{format(est.spec.width)} × {format(est.spec.depth)} × {format(est.spec.height)} in;
               {" "}{format(est.emptyLb)} lb empty / {format(est.fullLb)} lb loaded.
               {" "}Average {format(est.averageWheelLb)} lb per wheel; not a peak or rating.
-              {" "}Top track: {format(est.trackReactionLb)} lb is only the force at the moment the rear wheels lift, not a design load. A full pull, a grab at the cap or a shake can put well over that on the track (roughly 1.75× or more). Never stand a leaf on its rail without the top track captured: an unrestrained leaf tips under a modest pull at the top shelf.</p>
+              {" "}Top track: {format(est.trackReactionLb)} lb minimum at wheel lift, not a design load. A full pull, a grab at the cap or a shake can put well over that on the track (roughly 1.75× or more). Never stand a leaf on its rail without the top track captured: an unrestrained leaf tips under a modest pull at the top shelf.</p>
             <small>{estimateLabel}. Verify clearances and have the track, wheels and supporting structure reviewed before building.</small>
           </section>;
         })}
