@@ -50,3 +50,11 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - In each case the service estimate passed and clearances failed. Ceiling height, designated exits, bookcase travel and a complete thermal estimate were not proven. Measured opening 56½ × 80 in differs from modelled 48 × 84 in.
 - Next up are a gallery, local persistence, crossfade and app integration.
 - Needs a human to reconcile the opening, modelled clearances and physical supports. Sizing is a study, including the top track minimum at wheel lift, not a design load.
+
+## S7 · Session, restore and invalidation
+
+- Prior native replay commit `4fd4141` local, `12077bc` on the fork.
+- Added a comparison session that remembers the original working copy and its applied tape while browsing. Cached checks are bound to actual staged states. Edits, reloads and circuit changes invalidate the affected evidence.
+- Ran six focused suites and thirteen tests in band. Verified return to the working copy and back via Undo and Redo, refusal of an empty model and a quota failure.
+- Next up are the gallery, cutaways, comparison controls and native app hooks.
+- Needs a human to confirm comfortable touch targets on the designer’s devices.
