@@ -1,5 +1,6 @@
 // @mutinybim-bare-kernel: public sheet nester, no add-ons required.
 import { measureIn } from "@permitzip/bim-units";
+import { bookcaseOption } from "../bookcase-options";
 import { optionAv2 } from "../bookcases";
 import { planBookcaseAlternate } from "../bookcase-cuts";
 
@@ -33,8 +34,14 @@ it("takes physical panel levels (including the shelves behind the TV), not book 
   expect(JSON.stringify(option)).toBe(before);
 });
 
-it("conserves stock, separates thicknesses, allows blade clearance, respects grain and places every blank once", () => {
-  const { parts, nest } = planBookcaseAlternate(option);
+it.each([
+  ["v3a", "model"], ["v3b", "model"], ["v3a", "tape"], ["v3b", "tape"],
+] as const)("conserves area, stock, kerf, grain and unique placements: %s %s", (version, basis) => {
+  const selected = bookcaseOption(version, basis);
+  const { parts, nest } = planBookcaseAlternate(selected);
+  expect(parts).toHaveLength(42);
+  expect(parts.filter(p => p.kind === "Back").map(p => p.widthIn))
+    .toEqual([selected.tv, selected.book].flatMap(s => Array(2).fill((s.width - 1.5) / 2)));
   const unused = new Map(parts.map(p => [p.id, p]));
   const stockArea = 48 * 96 * 0.0254 ** 2;
   for (const s of nest.sheets) {
@@ -62,7 +69,7 @@ it("conserves stock, separates thicknesses, allows blade clearance, respects gra
   }
   expect(unused.size).toBe(0);
   expect(nest.yieldPct).toBeCloseTo(100 * parts.reduce((sum, p) => sum + p.widthIn * p.heightIn, 0) / (nest.sheets.length * 48 * 96));
-  expect(planBookcaseAlternate(option)).toEqual({ parts, nest });
+  expect(planBookcaseAlternate(selected)).toEqual({ parts, nest });
 });
 
 it("refuses unsupported layouts and oversized stock, without a partial list", () => {

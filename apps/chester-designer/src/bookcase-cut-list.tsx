@@ -27,7 +27,7 @@ function Alternate({ option }: { option: BookcaseOption }) {
               name + "-" + (i + 1) + ".svg");
           }}>Save SVG {i + 1}</Button>)}
         </div>
-        <div ref={paper}><CutPaper label={label} plan={plan} /></div>
+        <div ref={paper}><CutPaper label={label} plan={plan} option={option} /></div>
       </>;
     } catch (error) {
       return <p role="status">Incomplete cut list: {error instanceof Error ? error.message : "check leaf specifications."}</p>;

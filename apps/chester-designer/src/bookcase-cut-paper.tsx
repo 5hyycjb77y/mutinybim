@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { NestedSheet } from "@permitzip/bim-kernel";
-import type { planBookcaseAlternate } from "./bookcase-cuts";
+import type { BookcasePair, planBookcaseAlternate } from "./bookcase-cuts";
 
 type Plan = ReturnType<typeof planBookcaseAlternate>;
 const inches = (x: Measure) => Number(measureIn(x, "in").toFixed(6));
@@ -25,7 +25,7 @@ function SheetMap({ sheet, label }: { sheet: NestedSheet; label: string }) {
   </svg>;
 }
 
-export function CutPaper({ label, plan }: { label: string; plan: Plan }) {
+export function CutPaper({ label, plan, option }: { label: string; plan: Plan; option: BookcasePair }) {
   const { parts, nest } = plan, lookup = new Map(parts.map(p => [p.id, p]));
   const thick = nest.sheets.filter(s => s.stock === "¾ in").length;
   return <section aria-label="Proposed cut list" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
@@ -36,7 +36,8 @@ export function CutPaper({ label, plan }: { label: string; plan: Plan }) {
     <p><strong>Not a fabrication release.</strong> Proposed ¼ in backs replace the study’s ½ in backs, split behind the
       centre divider. Do not use the study’s loads or travel as approval. Confirm stiffness, joints, wheel and lock
       cutouts, and pin clearances. Kick fills the lower gap; cap replaces the front ¾ in of the top. Both are proposals.</p>
-    <p>T = TV leaf, B = book leaf. Dimensions are raw width × height in inches before banding. W/H is the grain axis
+    <p>TV leaf {option.tv.width} in wide · Book leaf {option.book.width} in wide.
+      T = TV leaf, B = book leaf. Dimensions are raw width × height in inches before banding. W/H is the grain axis
       before rotation. Sheet origins are upper left, x right, y down. Locations are in inches, not machine instructions.</p>
     {nest.sheets.map((sheet, i) => {
       const heading = "Sheet " + (i + 1) + " · " + sheet.stock + " · " + pct(sheet.yieldPct);
@@ -47,7 +48,7 @@ export function CutPaper({ label, plan }: { label: string; plan: Plan }) {
           {sheet.placements.map(p => {
             const part = lookup.get(p.id)!;
             return <li key={p.id} style={{ marginBottom: "0.5rem", breakInside: "avoid" }}>
-              <strong>{part.id} · {part.kind}</strong> · {part.widthIn} × {part.heightIn}
+              <strong>{part.id} · {part.kind}{part.kind === "Cap" || part.kind === "Kick" ? " (proposed)" : ""}</strong> · {part.widthIn} × {part.heightIn}
               <br />Grain {part.grain === "width" ? "W" : "H"} · band {part.band} · x {inches(p.x)}, y {inches(p.y)}
               {p.rotated ? " · turn 90°" : ""}
             </li>;
@@ -68,6 +69,6 @@ export function printableCutList(paper: HTMLElement) {
 body{font:11pt/1.35 sans-serif;margin:1rem;color:black;background:white}
 article{break-before:page}h4{break-after:avoid}
 svg{display:block;width:auto;max-height:7in}
-@media print,(min-width:680px){svg{float:left;width:34%;margin-right:4%}ul{overflow:hidden}article{display:flow-root}}
+@media print,(min-width:680px){svg{float:left;width:34%;margin-right:4%}ul{margin-left:39%}article{display:flow-root}}
 </style><body>`, paper.outerHTML, "</body></html>"], { type: "text/html;charset=utf-8" });
 }
