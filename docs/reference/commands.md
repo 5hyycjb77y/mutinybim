@@ -2,7 +2,7 @@
 
 # Edit commands (ctx.edit)
 
-Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 235 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
+Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 236 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
 
 | Command | From |
 | --- | --- |
@@ -136,6 +136,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`record_divergence`](#record_divergence) | kernel |
 | [`record_finding_disposition`](#record_finding_disposition) | kernel |
 | [`record_issued_artifact`](#record_issued_artifact) | kernel |
+| [`record_measured_observation`](#record_measured_observation) | kernel |
 | [`record_reference_measurement`](#record_reference_measurement) | kernel |
 | [`remove_link_members`](#remove_link_members) | kernel |
 | [`remove_viewport`](#remove_viewport) | kernel |
@@ -1299,6 +1300,22 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - artifactId: string
 - artifact: { artifactType: "drawing_set"|"calculation"|"engineering_report"; title: string; issueNumber: string; lineageId: string; revision: number; contentDigest: string; sealedBy: string; licenceRef?: string; sealedAt: string; discipline?: string; sheetIds?: string[]; elementIds?: string[]; publicNote?: string; privateNotes?: { partyId: string; text: string; updatedBy?: string; updatedAt?: string }[]; links?: { target: {…}; relation: string; note?: string; createdBy?: string; createdAt?: string }[]; evidence?: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: {…} | {…} | {…} }[] }
+
+## record_measured_observation
+
+- observationId: string
+- geometry: { kind: "wall_run"|"opening_width"|"opening_height"|"room_dimension"|"level_height"; elementId: string; fromEndpoint?: "start"|"end"; toEndpoint?: "start"|"end"; axis?: "x"|"y"; transectAtMm?: number; referenceDatumId?: string; fromBoundary?: { elementId: string; face: "left"|"right" }; toBoundary?: { elementId: string; face: "left"|"right" }; basis?: string }
+- valueMm: number
+- sourceValue?: number
+- sourceUnit?: string
+- toleranceMm: number
+- method: string
+- measuredAt: string
+- source: string
+- measuredBy: string
+- recordedBy: string
+- supersedes?: string
+- supersessionReason?: string
 
 ## record_reference_measurement
 

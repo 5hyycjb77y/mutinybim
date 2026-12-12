@@ -4,6 +4,61 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Record and apply measured dimensions
+
+A synthetic opening recorded at 36 in, with a dated 42 in tape observation, a drift report, and an applied resize through the kernel's opening fit checks.
+
+Run it: `npm run example -- measured-dimensions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/measured-dimensions.ts`](../../packages/bim-script/examples/measured-dimensions.ts).
+
+```ts
+/** A synthetic wall opening with a dated tape measurement, drift report, and applied width. */
+import { building, defineScript, measured, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "wall"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const wall = building.wall(ctx, {
+      id: "measured-wall",
+      level,
+      from: { x: units.ft(0), y: units.ft(0) },
+      to: { x: units.ft(20), y: units.ft(0) },
+      thickness: units.in(6),
+      height: units.ft(9),
+    });
+    const opening = building.door(ctx, {
+      id: "measured-door",
+      wall,
+      along: units.ft(10),
+      width: units.in(36),
+      height: units.ft(7),
+      mark: "D-1",
+    });
+    const observation = measured.record(ctx, {
+      id: "measurement-door-width",
+      geometry: { kind: "opening_width", elementId: opening, basis: "rough_opening" },
+      value: units.in(42),
+      sourceValue: 42,
+      sourceUnit: "in",
+      tolerance: units.in(0.25),
+      method: "Tape across rough jamb-to-jamb opening",
+      measuredAt: "2026-12-12",
+      source: "Synthetic field sheet M-1",
+      measuredBy: "Field measurer",
+      recordedBy: "Drafting agent",
+    });
+
+    ctx.report("Measured opening before apply", measured.drift(ctx, observation));
+    ctx.report("Applied measurement", measured.apply(ctx, observation, ctx.model.revision));
+    ctx.report("Measured opening after apply", measured.drift(ctx, observation));
+    ctx.label("Record and apply a field measured opening width");
+    ctx.note({ publicNote: "Synthetic demonstration of recording and applying a dated tape observation on one opening." });
+  },
+});
+```
+
 ## Inverse trig part formulas
 
 Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.

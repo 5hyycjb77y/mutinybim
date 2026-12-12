@@ -1627,6 +1627,16 @@ export interface TechnicalRoomFitSpec { readonly equipmentId: string; readonly d
 export interface TechnicalRoomFitReport { readonly basisId: string; readonly review: "geometry_only"; readonly basis: object; readonly variants: readonly object[]; readonly notChecked: readonly string[]; }
 /** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
+export interface RecordMeasuredObservationSpec {
+  readonly id?: string;
+  readonly geometry: { readonly kind: "wall_run" | "opening_width" | "opening_height" | "room_dimension" | "level_height"; readonly elementId: string; readonly fromEndpoint?: "start" | "end"; readonly toEndpoint?: "start" | "end"; readonly axis?: "x" | "y"; readonly transectAtMm?: number; readonly referenceDatumId?: string; readonly fromBoundary?: { readonly elementId: string; readonly face: "left" | "right" }; readonly toBoundary?: { readonly elementId: string; readonly face: "left" | "right" }; readonly basis?: string };
+  readonly value: Measure; readonly sourceValue?: number; readonly sourceUnit?: string; readonly tolerance: Measure; readonly method: string; readonly measuredAt: string; readonly source: string; readonly measuredBy: string; readonly recordedBy: string;
+}
+export interface MeasuredObservationDrift {
+  readonly observationId: string; readonly elementId: string; readonly geometryKind: string; readonly modelValue: Measure | null; readonly measuredValue: Measure; readonly difference: Measure | null; readonly tolerance: Measure; readonly withinTolerance: boolean | null; readonly reason?: string;
+  readonly measuredAt: string; readonly method: string; readonly source: string; readonly measuredBy: string; readonly recordedBy: string; readonly sourceValue: number; readonly sourceUnit: string; readonly capturedRevision: number; readonly currentRevision: number;
+}
+export interface MeasuredObservationApplyResult { readonly status: "applied" | "refused"; readonly observationId: string; readonly expectedRevision: number; readonly currentRevision: number; readonly reason?: string; readonly before?: Measure; readonly after?: Measure }
 export interface IssueVariantViewSelection { readonly viewportId: string; readonly title: string; readonly wallIds: readonly string[] }
 export interface IssueVariantSheetSelection {
   readonly sheetId: string; readonly title: string; readonly number: string;

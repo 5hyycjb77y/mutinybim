@@ -6,7 +6,7 @@ This grows out of the 519 Chester follow-up (BC-14 and AC-12, as identified in t
 
 ## 1. Capture the observation and its datum
 
-Keep one versioned, model-scoped observation record per reading. This is a proposed new record and API, not a field the current kernel accepts.
+The original proposal called for one versioned, model-scoped record per reading. The implementation section below describes the fields supported on this branch.
 
 | Field | What to store |
 | --- | --- |
@@ -59,16 +59,18 @@ model-file save and reload. A geometry mesh hash is unchanged when an
 observation is recorded, since recording evidence does not change the body
 geometry.
 
-Wall runs compare their stored length. Opening width and height compare the
-current opening. A room dimension needs a bounded space and two named wall
-boundary faces. A level height needs an explicit second level datum. If either
+Wall runs compare two named endpoints on the centerline. Opening width and
+height compare the current rough opening. A room dimension needs a closed
+bounded space, two named wall faces, an axis and a station crossing both
+faces. A level height needs an explicit second level datum. If either
 reference is absent or no longer resolves, the comparison returns a reason
 instead of substituting a bounding-box dimension or adjacent level.
 
 The script kit exposes `measured.record`, `measured.drift` and
 `measured.apply`. Drift reports typed length values for the model, measurement,
 signed difference and tolerance. The difference is model minus measured.
-`measured.apply` currently changes only an opening width or height. It creates
+`measured.apply(ctx, observationId, expectedRevision)` changes an opening
+width or height at the revision reviewed by the caller. It creates
 a dedicated opening type and assigns it to the selected opening, then returns
 before and after values. The regular opening host-fit and effective sill
 checks apply. Other geometry kinds return an explicit refusal reason. The
@@ -83,7 +85,7 @@ with 1 passing test. The baseline replay used upstream `68e60e4f` plus the same
 test file copied into a temporary source tree. **Ran**, expected red: the
 baseline has no `measured-opening-d103` observation. The test file SHA-256 was
 `af6e990630976fed863ddc3895a4a7422d88c948909481603205d312e25326f7` for both
-copies. Logs are retained under `/tmp/mutiny-ultra-proof/live/`.
+copies. The measured workstream archive includes the baseline and passing logs.
 
 **Ran** the full Showcase and generic sheet render paths with 4 suites and 60
 tests passing: `showcase-demo.test.ts`, `views-sheets.test.ts`,
@@ -97,22 +99,19 @@ server: the served example reference exposed the measured functions,
 `bim_check_output` returned `ok`, `bim_run_script` returned a preview,
 `bim_apply_output` saved it, and `bim_query_elements` plus a read-only script
 read back the opening and observation at matching 1066.8 mm widths. The MCP
-exposed 10 core tools. Full response evidence is in
-`/tmp/mutiny-ultra-proof/live/measured-http-final.json`.
+exposed 10 core tools. The measured workstream archive includes the live result.
 
-This first implementation is narrower than the proposal above. It does not
-yet store an anchor fingerprint, evidence bytes, a supersession chain, or the
-proposal's per-value evidence basis and apply receipt. Wall-run observations
-identify the wall but do not choose which endpoint to move. Room and level
-observations can compare only when the named face or level datum is supplied.
-Apply does not yet move a wall endpoint or edit a room or level.
+The native record stores a fingerprint of the named geometry reference. A
+corrected record can name an earlier observation and give a correction reason.
+The proposal's per-value evidence attachment and durable apply receipt remain
+design work. Wall, room and level observations support comparison. Moving a
+wall endpoint or editing a level requires an independent design decision.
 
 ### Reconciliation design
 
-**Design, not implemented.** The current observation record identifies a
-geometry kind and element, but it does not yet identify which endpoint or face
-participates in a network constraint. Reconciliation first needs explicit
-anchor references and a stable datum. With those in place, define unknown
+**Design.** The current records can name endpoints, faces and a reference
+level. Network reconciliation additionally needs a shared coordinate model
+and a fixed datum for the connected measurements. Define unknown
 coordinates for the named endpoints and linearize each measured length around
 the current model. Solve weighted least squares with a fixed datum to remove
 rigid translation. Use each stated tolerance as its uncertainty scale, then

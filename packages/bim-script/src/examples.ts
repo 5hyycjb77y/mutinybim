@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "measured-dimensions", title: "Record and apply measured dimensions",
+    builds: "A synthetic opening recorded at 36 in, with a dated 42 in tape observation, a drift report, and an applied resize through the kernel's opening fit checks.",
+    topics: ["measurement", "measured dimensions", "field measurement", "drift", "opening"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },

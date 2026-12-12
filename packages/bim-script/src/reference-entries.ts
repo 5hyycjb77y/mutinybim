@@ -36,7 +36,7 @@ export interface KitRecipe {
   readonly needsModelContent?: boolean;
 }
 
-const KIT = 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";';
+const KIT = 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches, measured } from "@permitzip/bim-script";';
 
 const layout = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "layout",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
@@ -139,6 +139,33 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
     };`;
 
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
+  {
+    name: "measured.record",
+    summary: "Record a dated measurement and tolerance against a wall run, opening width or height, room dimension, or level height.",
+    signature: "record(ctx: ScriptContext, spec: RecordMeasuredObservationSpec): string",
+    example: layout(`    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }], thickness: units.in(6), height: units.ft(9) });
+    measured.record(ctx, { geometry: { kind: "wall_run", elementId: walls.element(1), fromEndpoint: "start", toEndpoint: "end", basis: "centerline" }, value: units.ft(20), sourceValue: 20, sourceUnit: "ft", tolerance: units.in(0.25), method: "tape", measuredAt: "2026-12-12", source: "Synthetic field sheet M-1", measuredBy: "Field measurer", recordedBy: "Drafting agent" });`),
+    topics: ["measured", "measurement", "tape", "field measurement", "tolerance", "drift"],
+  },
+  {
+    name: "measured.drift",
+    summary: "Compare a stored measurement with the current model value and report the signed difference and tolerance result.",
+    signature: "drift(ctx: ScriptContext, observationId: string): MeasuredObservationDrift",
+    example: layout(`    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }], thickness: units.in(6), height: units.ft(9) });
+    const observation = measured.record(ctx, { geometry: { kind: "wall_run", elementId: walls.element(1), fromEndpoint: "start", toEndpoint: "end", basis: "centerline" }, value: units.ft(19.9), sourceValue: 19.9, sourceUnit: "ft", tolerance: units.in(0.25), method: "tape", measuredAt: "2026-12-12", source: "Synthetic field sheet M-1", measuredBy: "Field measurer", recordedBy: "Drafting agent" });
+    ctx.report("Measured drift", measured.drift(ctx, observation));`, '{ levels: true, kinds: ["observation", "wall", "opening", "space", "level"] }'),
+    topics: ["measured", "drift", "tolerance", "model versus measured"],
+  },
+  {
+    name: "measured.apply",
+    summary: "Apply a measured opening width or height through element typing and the kernel's host-fit checks. Other geometry kinds return an explicit refusal reason.",
+    signature: "apply(ctx: ScriptContext, observationId: string, expectedRevision: number): MeasuredObservationApplyResult",
+    example: layout(`    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }], thickness: units.in(6), height: units.ft(9) });
+    const opening = building.door(ctx, { wall: walls.element(1), along: units.ft(10), width: units.in(36), height: units.ft(7), id: "door-1" });
+    const observation = measured.record(ctx, { geometry: { kind: "opening_width", elementId: opening, basis: "rough_opening" }, value: units.in(42), sourceValue: 42, sourceUnit: "in", tolerance: units.in(0.25), method: "tape", measuredAt: "2026-12-12", source: "Synthetic field sheet M-1", measuredBy: "Field measurer", recordedBy: "Drafting agent" });
+    ctx.report("Opening resize", measured.apply(ctx, observation, ctx.model.revision));`, '{ levels: true, kinds: ["observation", "opening", "element_type"] }'),
+    topics: ["measured", "apply", "opening width", "opening height", "resize", "tolerance"],
+  },
   {
     name: "cost.auditIntegrity",
     summary: "Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
