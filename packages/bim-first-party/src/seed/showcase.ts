@@ -1,3 +1,4 @@
+import { roundBore } from "@permitzip/bim-kernel";
 import {
   AUTO_TAG_CATEGORIES,
   builtinFormTemplate,
@@ -729,7 +730,7 @@ function buildShowcase(modelId: string): ModelState {
       kind: "slab",
       classId: "struct.floor_deck",
       typeId: "type-slab-oak",
-      placement: { kind: "area", outline: [pt(0, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(0, D_ALL)], holes: [stairwellHole], spanDirectionDeg: 90 },
+      placement: { kind: "area", outline: [pt(0, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(0, D_ALL)], holes: [stairwellHole, roundBore(pt(5.6 * FT, 19.6 * FT), 4 * IN), roundBore(pt(15.6 * FT, 19.3 * FT), 4 * IN)], spanDirectionDeg: 90 },
       size: { thicknessMm: Math.round(8 * IN) },
       values: { "struct.occupancy": "office_space" },
     },
@@ -1859,6 +1860,15 @@ function buildShowcase(modelId: string): ModelState {
       ],
       to: { kind: "part", partId: "lav-201", connectorId: "cw" },
     },
+
+    // Core the wet chase at the four actual cold-water closet takeoffs.
+    ...["w-l1-wet", "w-l2-wet"].flatMap((hostId, floor) =>
+      [4, 7.5].map((x, i) => ({
+        type: "create_hosted" as const, elementId: `wc-core-${floor + 1}-${i + 1}`, hostId,
+        kind: "opening" as const, openingType: "opening", side: 1 as const,
+        s: Math.round(x * FT) - 120, size: { widthMm: 76, heightMm: 76 },
+        values: { "opening.shape": "round", "opening.sill_mm": 520 - 38 },
+      }))),
 
     // ---- DOMESTIC HOT WATER (WH-1 → Straight L1 & L2 Wet Chase Headers at 700 mm, staggered 7" above DCW 520 mm & horizontally offset for clean pipe tags!) ----
     {
