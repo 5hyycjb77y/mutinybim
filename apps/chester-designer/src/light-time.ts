@@ -26,6 +26,7 @@ export function positionAt(site: SunSite, time: SolarTime): Sun | undefined {
     || day > daysIn(month) || !Number.isFinite(hour) || hour < 0 || hour >= 24) return;
   const sun = sunAt(site, month, day, hour);
   if (Number.isFinite(sun.elevationDeg) && Number.isFinite(sun.azimuthDeg)) return sun;
+  return undefined;
 }
 
 /** Unit vector pointing *to* the sun. In plan, y is north. Three uses -z for north. */
