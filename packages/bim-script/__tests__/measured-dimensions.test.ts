@@ -78,8 +78,21 @@ describe("measured dimension kit", () => {
     expect(reports?.find((entry) => entry.label === "Sibling type")?.value).toBe("shared-door");
     expect(reports?.find((entry) => entry.label === "Casing comparison")?.value).toMatchObject({ withinTolerance: null, reason: expect.stringContaining("basis") });
     expect(reports?.find((entry) => entry.label === "Casing apply")?.value).toMatchObject({ status: "refused", reason: expect.stringContaining("basis") });
-    const checked = withUpgradePolicy(() => true, () => checkScriptOutput(seededModel, output, { features: [...SERVER_FEATURES, GRAPH_OBSERVATIONS_FEATURE], pictures: false }));
+    let saved: ModelState | undefined;
+    const checked = withUpgradePolicy(() => true, () => checkScriptOutput(seededModel, output, {
+      features: [...SERVER_FEATURES, GRAPH_OBSERVATIONS_FEATURE], pictures: false,
+      onAfterEdits(model) { saved = model; },
+    }));
     expect(checked.ok).toBe(true);
+    if (!saved) throw new Error("Missing checked opening edits");
+    const door = saved.elements["door-a"];
+    if (door?.kind !== "opening" || !door.typeId) throw new Error("Measured opening did not receive a type");
+    expect(door.width).toBe(1000);
+    expect(door.typeId).not.toBe("shared-door");
+    expect(saved.elements[door.typeId]).toMatchObject({ values: { "test.preserved": "kept" }, size: { widthMm: 1000, heightMm: 2100 } });
+    expect(saved.elements["door-b"]).toMatchObject({ width: 900, typeId: "shared-door" });
+    expect(saved.elements["shared-door"]).toMatchObject({ size: { widthMm: 900, heightMm: 2100 } });
+    expect(output.batches.flatMap((batch) => batch.commands).filter((step) => step.type === "create_element_type")).toHaveLength(1);
   });
 
   it("returns a refusal and stages no type when the effective sill leaves no room for the measured height", async () => {
