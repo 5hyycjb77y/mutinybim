@@ -41,6 +41,16 @@
   #panel h2 { font:600 21px/1.2 var(--serif); margin:0 0 4px; }
   #panel h3 { font:600 12px/1 var(--sans); letter-spacing:.09em; text-transform:uppercase; color:var(--dim); margin:20px 0 8px; }
   #panel p.lede { color:var(--dim); margin:0 0 12px; }
+  #panel .heat-loss { color:var(--mutiny-text); font-family:var(--mutiny-font-body); overflow-wrap:anywhere; }
+  #panel .heat-loss [data-slot="card"] { padding:0.75rem; border-radius:var(--mutiny-radius); background:var(--mutiny-panel); border:1px solid var(--mutiny-border); }
+  #panel .heat-loss [data-slot="card"], #panel .heat-loss [data-slot="card-content"], #panel .heat-loss [data-slot="field"] { display:grid; grid-template-columns:minmax(0,1fr); gap:0.5rem; }
+  #panel .heat-loss h2, #panel .heat-loss h3 { color:var(--mutiny-text); font-family:var(--mutiny-font-heading); }
+  #panel .heat-loss [data-slot="card-description"], #panel .heat-loss small { color:var(--mutiny-muted); }
+  #panel .heat-loss summary { cursor:pointer; padding:0.6rem 0; min-height:44px; border-top:1px solid var(--mutiny-border); }
+  #panel .heat-loss [data-slot="field"] { margin-bottom:0.75rem; }
+  #panel .heat-loss :is(input, select, button) { min-width:0; width:100%; min-height:44px; padding:0.4rem; font-size:1rem; background:var(--mutiny-field); color:var(--mutiny-text); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .heat-loss button { background:var(--mutiny-accent); color:var(--mutiny-accent-foreground); cursor:pointer; white-space:normal; }
+  #panel .heat-loss :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
   #panel .room-daylight { margin-top:0.75rem; color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
   #panel .room-daylight [data-slot="card"] { display:grid; gap:0.75rem; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
   #panel .room-daylight h2, #panel .room-daylight h3 { color:var(--mutiny-text); font-family:var(--mutiny-font-heading); overflow-wrap:anywhere; }

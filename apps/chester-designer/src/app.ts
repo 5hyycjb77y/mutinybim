@@ -26,6 +26,7 @@ import { renderCircuits, circuitsMap, setCircuitsMap, onCircuitMapChange } from 
 import { parseMap } from "./circuits";
 import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
 import { mountShower } from "./shower-tab";
+import { mountHeatLoss, unmountHeatLoss } from "./heat-loss-tab";
 import { daylightModel } from "./daylight-model";
 import { estimateRoomSun, type RoomSunEstimate } from "./room-daylight";
 import { mountRoomDaylight, unmountRoomDaylight } from "./room-daylight-card";
@@ -46,7 +47,7 @@ const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "share" | "walls" | "kitchen" | "shower" | "circuits" | "bookcases" | "tape" | "pieces" | "finishes" | "light" | "options" | "changes" | "ask";
+type Tab = "rooms" | "share" | "walls" | "kitchen" | "shower" | "circuits" | "bookcases" | "tape" | "pieces" | "finishes" | "heat" | "light" | "options" | "changes" | "ask";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -238,7 +239,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["share", "Share"], ["walls", "Walls"], ["tape", "Tape"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ["changes", "Changes"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["share", "Share"], ["walls", "Walls"], ["tape", "Tape"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["heat", "Heat loss"], ["light", "Light"], ["options", "Options"], ["changes", "Changes"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -284,6 +285,8 @@ function renderPanel() {
   if (tab !== "bookcases") unmountBookcases();
   if (tab !== "tape") unmountTape();
   if (tab !== "light") unmountRoomDaylight();
+  if (tab !== "heat") unmountHeatLoss();
+  else P.classList.add("tall");
   if (tab === "rooms") {
     P.innerHTML = `<h2>The house</h2><p class="lede">${rooms().length} rooms. Pick one to look at it, or walk in.</p>
       <div class="list">${rooms().map(r => `<div class="row${r.id === roomId ? " on" : ""}" data-room="${r.id}"><span class="name">${esc(r.name)}</span><span class="meta">${area(r.area)}</span><button class="go" data-walk="${r.id}">Walk in</button></div>`).join("")}</div>
@@ -316,6 +319,7 @@ function renderPanel() {
   }
   else if (tab === "pieces") renderPieces(P);
   else if (tab === "finishes") renderFinishes(P);
+  else if (tab === "heat") mountHeatLoss(P, house.raw);
   else if (tab === "light") renderLight(P);
   else if (tab === "ask") renderAsk(P);
   else if (tab === "shower") shower.render(P);
