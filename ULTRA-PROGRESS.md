@@ -26,3 +26,18 @@
 - **ran** — WS3 commits `5a51faf3`, `e0719461` and `2c9262fc` cover zone findings, the actual sectional class track and an independent host-level move. Accepting one zone leaves another finding visible for the same door and obstacle.
 - **design** — The independent fifth branch is the field guide. Its runnable examples use WS1. Remaining work includes the unrepairable derived-walk path, report fidelity on missing input, scoped final gates and branch receipts.
 - **not run** — Cross-branch integration and full repository gates. Each fork workstream remains independently based on the recorded upstream SHA.
+
+## Shutdown checkpoint
+
+- **ran** — Work stopped on request before the five task-branch pushes. Fork main had already been verified at `68e60e4f51c8918bdae3a6bd4a96de2c40743311`. The local worktrees retain their source, and each shutdown archive captures its complete diff including uncommitted edits.
+- **ran** — WS1 D103 Showcase commit `2cfb32d2` and live checkpoint `b2a5ab46`. WS2 native-path fuzz commit `cf3f1c1d` and Showcase inventory `b29c593b`. WS3 raised-door lint commit `2c9262fc`. The WS3 live example reported exactly one headroom finding. WS4 code `ebbae7c5`, persistence test `25683254`, typing follow-up `fd88fc4c`. WS5 guide `92d247eb`.
+- **design** — Resume WS1 inherited/default sill and partial-host coverage, WS2 derived-outline raw fallback and retrace warnings, WS3 declaration verification, and WS4 persistence-test TypeScript narrowing. RESUME.md and the per-branch receipts hold the working-tree hashes and red/green evidence.
+- **not run** — Final five-branch publication and full integration gates. The public DCO identity question was pending at shutdown.
+
+## Resumed review
+
+- **ran** — Verified the shutdown checksums and worktree receipts. The operator confirmed the configured fork identity. GitHub reported Actions disabled on the fork. All five lanes retain the same upstream base.
+- **ran** — WS1 `0ae60bd1` and `18c66a74` passed 68 focused tests. The live save and subsequent read returned 1,066.8 mm for both opening and observation. WS2 `a2fca3b4` passed 92 tests. Its live saved slab retained the three repaired corners, 150 mm thickness and no holes.
+- **ran** — WS3 passed 129 tests including the seeded headroom fixture. WS4 review found missing markers when hollow profiles became solid walls or columns. Both regression tests failed before the change and passed after it. WS5 `842b4f19` names the two actual refusal fields. The guide harness exercised four cases on WS1.
+- **design** — Complete the hollow-wall file round trip, record final signed commits, then verify all five fork refs and replay each patch against the recorded base.
+- **not run** — Combined integration, full TypeScript and full Jest remain with Opus.
