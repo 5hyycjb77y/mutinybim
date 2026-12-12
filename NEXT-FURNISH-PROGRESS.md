@@ -9,10 +9,11 @@ Base `69ed537df38af78335fc1ba93cc614bd654e9756`. Each line gives the previous ch
 5. From fork `b829132c`, added independent plan checks for footprint, assumed aisle, chair pull-back, kitchen work zones, door swings and swept leaf bounds. Nine Jest tests passed, including a synthetic saved bookcase stroke and missing-evidence controls.
 6. From fork `bda88c7f`, added model-backed parts, dimensions and schedule totals. All 42 designs placed in the synthetic room. Fixed empty outlines, uncertain swings, duplicated leaves and rug-edge snapping exposed by review. All 17 focused Jest cases including the four review regressions passed. The private house accepted six trial placements and undo round trips, including the TV after increasing its assumed wall stand-off to 38 mm.
 7. From fork `75e8aaa7`, read door arcs from the architecture pack, retained session-only travel from Bookcases and used authored kitchen fronts. Passed 24 focused tests including the original Bookcases controls. A private cross-check staged all four starter schemes through the furniture interface. All four have plan guidance failures, including baseline items.
+8. From fork `0d8ac4e6`, added a reusable Three preview, warning overlays and a millimetre-to-imperial surface ruler. Three additional tests passed for sloped distances, theme paths and resource disposal.
 
 ## Next
 
-Bring previews, measurement, placement, print and edit controls into Pieces. Finish typecheck and browser trials.
+Connect the viewer controls, printable schedule and gesture lifecycle. Check the real house and both themes.
 
 ## Needs a human
 
