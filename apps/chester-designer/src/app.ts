@@ -29,6 +29,7 @@ import { mountShower } from "./shower-tab";
 import { daylightModel } from "./daylight-model";
 import { estimateRoomSun, type RoomSunEstimate } from "./room-daylight";
 import { mountRoomDaylight, unmountRoomDaylight } from "./room-daylight-card";
+import { renderChanges, unmountChanges } from "./changes-card";
 import { renderBookcases, unmountBookcases } from "./bookcases-card";
 import { tapeMeasurements } from "./tape-measurements";
 import { renderTape, unmountTape } from "./tape-tab";
@@ -41,7 +42,7 @@ const ASK_URL = typeof __ASK_URL__ === "string" ? __ASK_URL__ : "";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-type Tab = "rooms" | "walls" | "kitchen" | "shower" | "circuits" | "bookcases" | "tape" | "pieces" | "finishes" | "light" | "options" | "ask";
+type Tab = "rooms" | "walls" | "kitchen" | "shower" | "circuits" | "bookcases" | "tape" | "pieces" | "finishes" | "light" | "options" | "changes" | "ask";
 type Slot = "A" | "B" | "C";
 
 // The furniture GLBs are Draco-compressed. The viewer asks for the decoder from a CDN by default; this site ships its
@@ -59,6 +60,7 @@ const stale = isStale(saved, data.baked);
 /** The stamp of the baked house her work is built on: kept with every save, so a newer site can tell. */
 let workBaked = saved ? saved.baked : data.baked;
 const house = new House(clone(saved?.current ?? original));
+let appliedTape: Saved["appliedTape"] = saved?.appliedTape;
 let options: Saved["options"] = saved?.options ?? {};
 nameFurniture(house); nameKitchen(house);
 
@@ -121,7 +123,7 @@ house.on(why => {
   void why;
 });
 async function persist() {
-  const ok = await save({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options, baked: workBaked });
+  const ok = await save({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, appliedTape, options, baked: workBaked });
   const s = document.querySelector("#saved"); if (s) s.textContent = ok ? `Kept in this browser · ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Couldn't keep it in this browser: use Save to file";
 }
 
@@ -232,7 +234,7 @@ function turnSelected() {
 function removeSelected() { if (!selected) return; const name = house.nameOf(selected); land(house.remove(selected), `Took the ${name} out. Undo brings it back.`); selected = null; renderPanel(); }
 
 // ---------- panels ----------
-const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["tape", "Tape"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
+const TABS: [Tab, string][] = [["rooms", "Rooms"], ["walls", "Walls"], ["tape", "Tape"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["light", "Light"], ["options", "Options"], ["changes", "Changes"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
   $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
@@ -247,7 +249,8 @@ function renderPanel() {
   const P = $("panel"); const problems = house.check();
   unmountKitchenCompare(P);
   P.classList.toggle("wide", tab === "ask" && askState.tried.length > 0);
-  P.classList.toggle("tall", tab === "circuits" || tab === "bookcases" || tab === "tape" || tab === "light");
+  P.classList.toggle("tall", tab === "circuits" || tab === "bookcases" || tab === "tape" || tab === "changes" || tab === "light");
+  if (tab !== "changes") unmountChanges();
   if (tab !== "bookcases") unmountBookcases();
   if (tab !== "tape") unmountTape();
   if (tab !== "light") unmountRoomDaylight();
@@ -260,6 +263,9 @@ function renderPanel() {
   } else if (tab === "walls") renderWalls(P);
   else if (tab === "kitchen") renderKitchen(P);
   else if (tab === "circuits") renderCircuits(P, { house, say, tellMike: prefill => tellMike(prefill) });
+  else if (tab === "changes") renderChanges(P, {
+    base: original, now: house.raw, map: circuitsMap(house), tape: appliedTape, differentBase: workBaked !== data.baked,
+  });
   else if (tab === "bookcases") renderBookcases(P);
   else if (tab === "tape") {
     const model = house.raw;
@@ -676,9 +682,9 @@ function optionCard(slot: Slot, big = false) {
 function wireOptions(root: HTMLElement) {
   root.querySelectorAll<HTMLElement>("[data-keep]").forEach(b => b.onclick = () => {
     const slot = b.dataset.keep as Slot, note = (root.querySelector<HTMLInputElement>(`[data-note="${slot}"]`)?.value.trim() || options[slot]?.note) ?? "";
-    options[slot] = { state: clone(house.raw), note: note || `Option ${slot}`, savedAt: new Date().toISOString() }; void persist(); renderPanel(); say("ok", "Kept", `<div>What you have now is option ${slot}.</div>`);
+    options[slot] = { state: clone(house.raw), appliedTape, note: note || `Option ${slot}`, savedAt: new Date().toISOString() }; void persist(); renderPanel(); say("ok", "Kept", `<div>What you have now is option ${slot}.</div>`);
   });
-  root.querySelectorAll<HTMLElement>("[data-open]").forEach(b => b.onclick = () => { const slot = b.dataset.open as Slot; house.adopt(clone(options[slot]!.state), `option ${slot}`); $("compare").classList.remove("on"); say("ok", `Option ${slot}`, `<div>You're working on option ${slot}. Keep it again when you like it.</div>`); });
+  root.querySelectorAll<HTMLElement>("[data-open]").forEach(b => b.onclick = () => { const slot = b.dataset.open as Slot; appliedTape = options[slot]!.appliedTape; house.adopt(clone(options[slot]!.state), `option ${slot}`); $("compare").classList.remove("on"); say("ok", `Option ${slot}`, `<div>You're working on option ${slot}. Keep it again when you like it.</div>`); });
   root.querySelectorAll<HTMLElement>("[data-drop]").forEach(b => b.onclick = () => { delete options[b.dataset.drop as Slot]; void persist(); renderPanel(); });
 }
 function renderOptions(P: HTMLElement) {
@@ -749,7 +755,7 @@ function tryIt(i: number) {
   const a = askState, t = a.tried[i]; if (!t?.ok || !t.state) return;
   if (a.trying) house.undo();
   const free = (["A", "B", "C"] as Slot[]).find(s => !options[s]) ?? (["A", "B", "C"] as Slot[]).sort((x, y) => options[x]!.savedAt.localeCompare(options[y]!.savedAt))[0];
-  options[free] = { state: clone(t.state), note: t.option.pitch.slice(0, 60), savedAt: new Date().toISOString() };
+  options[free] = { state: clone(t.state), appliedTape, note: t.option.pitch.slice(0, 60), savedAt: new Date().toISOString() };
   a.trying = { idx: i, slot: free };
   house.take(clone(t.state), `try option ${free}`);
   void persist();
@@ -767,7 +773,7 @@ function keepIt(i: number) {
 
 // ---------- the bar ----------
 /** What Save to file and Tell Mike carry: the house, her options, and the circuit map. */
-const designFile = (): Saved => ({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, options, circuits: circuitsMap(house), baked: workBaked });
+const designFile = (): Saved => ({ app: "519-chester-designer", version: 1, savedAt: new Date().toISOString(), current: house.raw, appliedTape, options, circuits: circuitsMap(house), baked: workBaked });
 function tellMike(prefill = "") {
   openTellMike(designFile,
     () => ({ room: house.rooms().find(r => r.id === roomId)?.name, looking: tab === "circuits" ? "mapping circuits" : viewer.gameWalking() ? "walking through" : "looking around" }),
@@ -787,13 +793,13 @@ function renderBar() {
   $("b-save").onclick = () => download(designFile());
   $("b-tell").onclick = () => tellMike();
   $("b-open").onclick = () => ($("file") as HTMLInputElement).click();
-  $("b-reset").onclick = () => say("warn", "Start over?", `<div>Back to the house as it is today. Your options A, B and C stay.</div>`, [["Start over", () => { workBaked = data.baked; hideUpdate(); house.adopt(clone(original), "start over"); say("ok", "Fresh start", "<div>The house is as it is today. Undo won't bring your changes back, but your options still can.</div>"); }]]);
+  $("b-reset").onclick = () => say("warn", "Start over?", `<div>Back to the house as it is today. Your options A, B and C stay.</div>`, [["Start over", () => { workBaked = data.baked; appliedTape = undefined; hideUpdate(); house.adopt(clone(original), "start over"); say("ok", "Fresh start", "<div>The house is as it is today. Undo won't bring your changes back, but your options still can.</div>"); }]]);
 }
 ($("file") as HTMLInputElement).onchange = async () => {
   const f = ($("file") as HTMLInputElement).files?.[0]; if (!f) return;
   const text = await f.text();
   try { const c = parseMap(text); if (!(JSON.parse(text)?.current)) { setCircuitsMap(c); tab = "circuits"; renderTabs(); renderPanel(); say("ok", "Circuit map opened", `<div>${esc(f.name)}</div>`); ($("file") as HTMLInputElement).value = ""; return; } setCircuitsMap(c); } catch { /* not a circuit map, or a design without one */ }
-  try { const w = parseFile(text); new House(w.current); workBaked = w.baked; house.adopt(clone(w.current), "open file"); options = { ...options, ...(w.options ?? {}) }; void persist(); renderPanel(); say("ok", "Opened", `<div>${esc(f.name)}</div>`); }
+  try { const w = parseFile(text); new House(w.current); workBaked = w.baked; appliedTape = w.appliedTape; house.adopt(clone(w.current), "open file"); options = { ...options, ...(w.options ?? {}) }; void persist(); renderPanel(); say("ok", "Opened", `<div>${esc(f.name)}</div>`); }
   catch (e) { say("no", "Couldn't open that", `<div>${esc((e as Error).message)}</div>`); }
   ($("file") as HTMLInputElement).value = "";
 };
@@ -801,11 +807,12 @@ function renderBar() {
 // ----- the shower (src/shower-tab.ts) -----
 const shower = mountShower({ house, viewer, say, land, redraw: () => redraw(), renderPanel, isOn: () => tab === "shower", walkInto: id => walkInto(id), framing: () => framing });
 
+onCircuitMapChange(() => { if (tab === "changes") renderPanel(); });
 renderTabs(); renderPanel(); renderBar();
 // ----- a newer house (src/fresh.ts) -----
 function hideUpdate() { document.getElementById("update")?.remove(); }
 function loadNewHouse(done: string) {
-  workBaked = data.baked; hideUpdate();
+  workBaked = data.baked; appliedTape = undefined; hideUpdate();
   house.adopt(clone(original), "load the new house");
   void persist(); renderPanel();
   say("ok", "The new house is here", `<div>${esc(done)}</div>`);
@@ -818,6 +825,7 @@ function showUpdate() {
     // Her house goes to a file first, and into a free option if there is one, so she can open it again either way.
     download(designFile());
     const k = keepCopy(options, clone(house.raw)); options = k.options;
+    if (k.slot) options[k.slot]!.appliedTape = appliedTape;
     loadNewHouse(k.slot ? `Your changes are saved to a file, and kept as option ${k.slot}.` : "Your changes are saved to a file (options A, B and C were full). Open file brings them back.");
   };
   $("u-discard").onclick = () => say("warn", "Discard your changes?", "<div>The new house replaces yours, and Undo won't bring your changes back. Your options A, B and C stay.</div>", [["Discard and load", () => loadNewHouse("Your changes are gone; your options stay.")], ["Keep a copy first", () => $("u-keep")?.click()]]);

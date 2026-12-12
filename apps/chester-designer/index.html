@@ -53,6 +53,28 @@
   #panel .daylight-bar-fill { height:100%; background:var(--mutiny-accent); border-radius:var(--mutiny-radius); }
 
   /* Chester uses no Tailwind pipeline. Render the shared components' data slots with Mutiny tokens. */
+  #panel .changes-card { color:var(--mutiny-text); font-family:var(--mutiny-font-body); overflow-wrap:anywhere; }
+  #panel .changes-card [data-slot="card"] { padding:0.8rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .changes-card [data-slot="card-title"] { font:bold 1.3rem var(--mutiny-font-heading); }
+  #panel .changes-card [data-slot="card-description"], #panel .changes-card small { color:var(--mutiny-muted); display:block; }
+  #panel .changes-card h3, #panel .changes-card button { color:var(--mutiny-text); }
+  #panel .changes-card button { margin-top:1rem; background:var(--mutiny-field); padding:0.65rem; min-height:44px; border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); cursor:pointer; }
+  #panel .changes-card .change-line { display:grid; gap:0.2rem; padding:0.6rem 0; border-top:1px solid var(--mutiny-border); }
+  #panel .changes-card summary { font-weight:bold; padding:0.65rem 0; cursor:pointer; }
+  #panel .changes-card :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  .changes-paper { display:none; }
+  @media (min-width:761px) { header { max-width:calc(100vw - 36px); } nav { min-width:0; overflow-x:auto; } nav button { white-space:nowrap; } }
+  @media print {
+    html:has(.changes-paper), body:has(>.changes-paper) { height:auto; overflow:visible; background:white; color:black; }
+    body:has(>.changes-paper)>:not(.changes-paper) { display:none!important; }
+    .changes-paper { display:block; font:10pt/1.28 sans-serif; overflow-wrap:anywhere; }
+    .changes-paper h1 { font-size:19pt; }
+    .changes-paper h2 { font-size:13pt; }
+    .changes-paper p { margin:7pt 0; }
+    .changes-paper table { width:100%; border-collapse:collapse; table-layout:fixed; }
+    .changes-paper th, .changes-paper td { text-align:left; vertical-align:top; border-bottom:1px solid; padding:5pt 0; }
+    .changes-paper tr>:first-child { width:22%; }
+  }
   #panel .bookcases-card { color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
   #panel .bookcases-card [data-slot="card"] { display:grid; gap:0.75rem; padding:0.75rem; background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
   #panel .bookcases-card h2, #panel .bookcases-card h3 { color:var(--mutiny-text); font-family:var(--mutiny-font-heading); }

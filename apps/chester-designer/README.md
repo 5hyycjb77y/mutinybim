@@ -134,3 +134,27 @@ Wall lengths keep the named end fixed. `space.x` / `space.y` apply only to manua
 Spaces and require `anchor: "min"` or `"max"`; `space.ceiling` changes a Space's declared height;
 `ceiling.height` changes a flat ceiling's modeled height above its level. These last two are distinct.
 `opening.width` and `opening.height` can bind a native opening by exact ID.
+
+### Changes
+
+Open **Changes** to compare the saved or working design with the house served today and its
+initial Circuits map. Expand a group for the full list. The before/now checks compare the
+two designs as a whole; they do not isolate one edit. A named finding gets **flagged here**.
+A displayed estimate uses the Circuits inputs: adding furniture does not wire it to a panel.
+Ceiling checks look at modeled outline validity and height limits, not structural adequacy.
+Clearances are the local hard, clearance and dedicated-space findings, not proof of motion.
+**Print one-page summary** opens the browser print dialog, including Save as PDF where available.
+The page shows counts plus one example per group, not a truncated list pretending to be complete.
+
+To carry applied Tape readings, use the same input files and bindings as above with an output
+design file and the optional flag:
+
+```sh
+node --import tsx apps/chester-designer/scripts/apply-tape.mts observations.json model.json new-design.json --design
+```
+
+Use **Open file** on the new design. Without the flag the default is still a bare model.
+The optional design receipts contain only target, dimension, observation date, revision,
+model ID and the old/new values. Only matching baseline and current dimensions count.
+Earlier bare files do not establish Tape provenance. Entering readings and previewing
+a bookcase are not edits. A single edit may appear in both its geometry and Tape groups.
