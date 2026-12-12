@@ -14,7 +14,7 @@ import { OLD_WALLS } from "./chester";
 import { fitPiece, type FitResult } from "./fit";
 import { plain, nameFurniture, cm, ftin, area, VERDICT_WORDS, DESIGN_LEVEL, STAMP, money, pounds, feet, pct } from "./words";
 import { WALLS, FLOORS, PIECES, roomWallFaces, roomSlab, type Swatch } from "./finishes";
-import { sunAt, daylight, applySun, says, clock, type SunSite } from "./sun";
+import { sunAt, daylight, type SunSite } from "./sun";
 import { planSvg } from "./plan";
 import { PRESETS } from "./presets";
 import { connectFurniture, mountFurniture, unmountFurniture } from "./furnish-card";
@@ -30,9 +30,9 @@ import { parseMap } from "./circuits";
 import { KITCHEN_PRICE_NOTE, kitchenCommands, nameKitchen, priceKitchen, readKitchen } from "./kitchen-model";
 import { mountShower } from "./shower-tab";
 import { mountHeatLoss, unmountHeatLoss } from "./heat-loss-tab";
-import { daylightModel } from "./daylight-model";
-import { estimateRoomSun, type RoomSunEstimate } from "./room-daylight";
-import { mountRoomDaylight, unmountRoomDaylight } from "./room-daylight-card";
+import { installLightStudy, changeSurface } from "./light-study";
+import { pieceFinish, setPieceFinish } from "./light-finishes";
+import { unmountLightPanel } from "./light-controls";
 import { renderChanges, unmountChanges } from "./changes-card";
 import { renderShare, unmountShare } from "./share-action";
 import { captureDesign } from "./share-capture";
@@ -92,7 +92,6 @@ Object.assign(window, { chester: { house, viewer } });
 let tab: Tab = "rooms";
 let selected: string | null = null;
 let roomId: string = house.rooms().find(r => /living/i.test(r.name))?.id ?? house.rooms()[0]?.id ?? "";
-let light = { month: 12, day: 21, hour: 11 };
 let fitState: { running: boolean; done: number; of: number; result?: FitResult; def?: any; fp?: [number, number]; moving?: string } = { running: false, done: 0, of: 0 };
 
 // ---------- saying things ----------
@@ -256,7 +255,7 @@ function removeSelected() { if (!selected) return; const name = house.nameOf(sel
 const TABS: [Tab, string][] = [["rooms", "Rooms"], ["share", "Share"], ["walls", "Walls"], ["tape", "Tape"], ["kitchen", "Kitchen"], ["shower", "Shower"], ["circuits", "Circuits"], ["bookcases", "Bookcases"], ["pieces", "Pieces"], ["finishes", "Finishes"], ["heat", "Heat loss"], ["light", "Light"], ["options", "Options"], ["changes", "Changes"], ...(ASK_URL ? [["ask", "Ask the house"]] as [Tab, string][] : [])];
 function renderTabs() {
   $("tabs").innerHTML = TABS.map(([t, label]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${label}</button>`).join("");
-  $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); if (tab === "light") showSun(); });
+  $("tabs").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => { tab = b.dataset.tab as Tab; renderTabs(); renderPanel(); });
 }
 const issuesHtml = (problems: Problem[]) => problems.length
   ? `<ul class="issues">${problems.map(p => `<li class="${p.severity}"><b>${p.severity === "error" ? "Clash" : "Tight"}</b> · ${esc(plain(house, p.message))}</li>`).join("")}</ul>`
@@ -272,7 +271,7 @@ function currentSnapshot(includeNotes: boolean) {
     rooms, walls: house.walls(), selectedId: roomId,
     pieces: house.furniture().map(p => ({
       name: p.name, footprint: p.footprint, roomId: rooms.find(r => inside(p.at, r.outline))?.id,
-      finish: swatch(pieces, p.id, "material.id"),
+      finish: pieces.find(s => s.id === pieceFinish(house.raw, p.id))?.name,
     })),
     finishes(id) {
       const result = new Set<string>();
@@ -302,7 +301,7 @@ function renderPanel() {
   if (tab !== "share") unmountShare();
   if (tab !== "bookcases") unmountBookcases();
   if (tab !== "tape") unmountTape();
-  if (tab !== "light") unmountRoomDaylight();
+  if (tab !== "light") unmountLightPanel();
   if (tab !== "heat") unmountHeatLoss();
   else P.classList.add("tall");
   if (tab === "rooms") {
@@ -339,7 +338,7 @@ function renderPanel() {
   else if (tab === "pieces") renderPieces(P);
   else if (tab === "finishes") renderFinishes(P);
   else if (tab === "heat") mountHeatLoss(P, house.raw);
-  else if (tab === "light") renderLight(P);
+  else if (tab === "light") study.render(P);
   else if (tab === "ask") renderAsk(P);
   else if (tab === "shower") shower.render(P);
   else renderOptions(P);
@@ -631,55 +630,29 @@ function swatchesHtml(list: Swatch[], on: string | undefined, kind: string) {
   return `<div class="swatches">${list.map(s => `<button class="swatch${s.id === on ? " on" : ""}" data-kind="${kind}" data-mat="${s.id}"><i style="background:${s.color}"></i>${esc(s.name)}</button>`).join("")}</div>`;
 }
 function renderFinishes(P: HTMLElement) {
-  const room = house.rooms().find(r => r.id === roomId) ?? rooms()[0]; roomId = room.id;
+  const room = house.rooms().find(r => r.id === roomId) ?? rooms()[0];
+  if (!room) { P.textContent = "No modelled room to finish."; return; }
+  roomId = room.id;
   const faces = roomWallFaces(house, room.id), under = roomSlab(house, room.id), slab = under?.id;
   const wallOn = chosen("material.interior_id", faces.filter(f => f.key === "material.interior_id").map(f => f.id));
-  const floorOn = slab ? house.el(slab)?.values?.["material.top_id"] : undefined;
+  const floorOn = slab ? house.el(slab)?.values?.["material.top_id"] ?? house.el(slab)?.values?.["material.id"] : undefined;
   const sel = selected ? house.find(selected) : undefined;
-  P.innerHTML = `<h2>Finishes</h2><p class="lede">Real materials: they catch the light the way the real thing does.</p>
+  P.innerHTML = `<h2>Finishes</h2><p class="lede">Modelled finishes with estimated grain, gloss and colour.</p>
     <div class="field"><label>Room</label><select id="fin-room">${rooms().map(r => `<option value="${r.id}"${r.id === room.id ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
     <h3>Walls in the ${esc(room.name.toLowerCase())}</h3>${swatchesHtml(WALLS(), wallOn, "wall")}
     <h3>Floor${under?.shared ? ` <span class="muted" style="text-transform:none;letter-spacing:0">(shared with other rooms)</span>` : ` in the ${esc(room.name.toLowerCase())}`}</h3>${slab ? swatchesHtml(FLOORS(), floorOn, "floor") : `<p class="small muted">No floor under this room.</p>`}
-    <h3>${sel ? `The ${esc(sel.name)}` : "A piece"}</h3>${sel ? swatchesHtml(PIECES(), house.el(sel.id)?.values?.["material.id"], "piece") : `<p class="small muted">Click a piece in the view to change what it's made of.</p>`}`;
+    <h3>${sel ? `The ${esc(sel.name)}` : "A piece"}</h3>${sel ? swatchesHtml(PIECES(), pieceFinish(house.raw, sel.id), "piece") : `<p class="small muted">Click a piece in the view to change what it's made of.</p>`}`;
   $("fin-room").onchange = () => { lookAtRoom(($("fin-room") as HTMLSelectElement).value); };
   P.querySelectorAll<HTMLElement>("[data-mat]").forEach(el => el.onclick = () => {
     const mat = el.dataset.mat!, name = el.textContent!.trim().toLowerCase();
-    if (el.dataset.kind === "wall") {
-      const groups = new Map<string, string[]>(); for (const f of faces) groups.set(f.key, [...(groups.get(f.key) ?? []), f.id]);
-      land(house.apply([...groups].map(([key, ids]) => ({ type: "set_element_values", elementIds: ids, values: { [key]: mat } })), `walls ${name}`, faces.map(f => f.id), { allowNew: true }), `The ${room.name.toLowerCase()} walls are ${name} now.`);
-    } else if (el.dataset.kind === "floor" && slab) land(house.setValues([slab], { "material.top_id": mat }, `floor ${name}`), `The floor is ${name} now.`);
-    else if (el.dataset.kind === "piece" && sel) land(house.setValues([sel.id], { "material.id": mat }, `${sel.name} ${name}`), `The ${sel.name} is ${name} now.`);
+    if (el.dataset.kind === "wall" || el.dataset.kind === "floor") {
+      land(changeSurface(house, room.id, el.dataset.kind, mat), `The ${el.dataset.kind} finish is ${name} now.`);
+    } else if (sel) land(setPieceFinish(house, sel.id, mat), `The piece is ${name} now.`);
   });
 }
 
 // ----- light -----
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-function showSun() {
-  const s = sunAt(site, light.month, light.day, light.hour);
-  applySun(viewer, site, s, light.hour);
-  const o = document.getElementById("sun-says"); if (o) o.innerHTML = `${MONTHS[light.month - 1].slice(0, 3)} ${light.day}, ${clock(light.hour)}<div class="small muted">The sun is ${says(s)}.</div>`;
-}
-let daylightCache: { model: ModelState; rows: RoomSunEstimate[] } | undefined;
-function renderLight(P: HTMLElement) {
-  unmountRoomDaylight();
-  const [rise, set] = daylight(site, light.month, light.day);
-  light.hour = Math.min(set, Math.max(rise, light.hour));
-  P.innerHTML = `<h2>Light</h2><p class="lede">Scrub the sun through the day and the year and watch it move across the rooms. Times are sun time: noon is the sun at its highest.</p>
-    <div class="readout" id="sun-says"></div>
-    <h3>Time of day</h3><input id="sun-h" type="range" min="${rise.toFixed(2)}" max="${set.toFixed(2)}" step="0.05" value="${light.hour}">
-    <div class="small muted" style="display:flex;justify-content:space-between"><span>Sunrise ${clock(rise)}</span><span>Sunset ${clock(set)}</span></div>
-    <h3>Time of year</h3><input id="sun-m" type="range" min="1" max="12" step="1" value="${light.month}">
-    <div class="small muted" style="display:flex;justify-content:space-between"><span>Jan</span><span>Jun</span><span>Dec</span></div>
-    <div class="btns"><button class="btn" data-at="6,21,9">June morning</button><button class="btn" data-at="12,21,12">Winter noon</button><button class="btn" data-at="9,21,17.5">Autumn evening</button></div><div id="room-daylight-card"></div>`;
-  $("sun-h").oninput = () => { light.hour = Number(($("sun-h") as HTMLInputElement).value); showSun(); };
-  $("sun-m").oninput = () => { light.month = Number(($("sun-m") as HTMLInputElement).value); renderLight(P); showSun(); };
-  P.querySelectorAll<HTMLElement>("[data-at]").forEach(b => b.onclick = () => { const [m, d, h] = b.dataset.at!.split(",").map(Number); light = { month: m, day: d, hour: h }; renderLight(P); showSun(); });
-  showSun();
-  if (!daylightCache || daylightCache.model !== house.raw) {
-    daylightCache = { model: house.raw, rows: estimateRoomSun(site, daylightModel(house)) };
-  }
-  mountRoomDaylight($("room-daylight-card"), daylightCache.rows);
-}
+const study = installLightStudy(viewer, house, site, $("panel"), () => roomId, () => selected);
 
 // ----- render this view -----
 // One file per view: the viewer's own GLB of what she sees (finishes, furniture, a wall taken out and its beam) with the
@@ -695,6 +668,7 @@ async function captureJob(label: string, state: ModelState, pair?: RenderJob["pa
   const cam = (viewer as any).perspective as THREE.PerspectiveCamera;
   cam.updateMatrixWorld();
   const dir = cam.getWorldDirection(new THREE.Vector3()), eye = cam.position.clone(), target = eye.clone().addScaledVector(dir, 4);
+  const light = study.read();
   const sun = sunAt(site, light.month, light.day, light.hour), [, sunset] = daylight(site, light.month, light.day);
   const ceilings = Object.values(state.elements).filter((e: any) => e.kind === "ceiling") as any[];
   const view = new House(state);

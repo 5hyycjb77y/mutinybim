@@ -49,3 +49,11 @@ Each entry identifies the previous checkpoint. Run `git log --oneline 69ed537d..
 - Next — Mount controls in the editor and exercise private model edits.
 - Needs a human — Confirm touch reach and native file sharing on hardware.
 - Previous checkpoint — local `2902a12911`, fork `a377cb64c7`.
+
+## 7 · Connect the light study to the house, walk mode and native finish edits
+
+- Done — The study now follows the editor and model changes, supplies solar time to Render this view, and uses the active scheme name when available. Walking exposes a compact drawer with wall and floor swaps at the camera. Shared presets are never mutated.
+- Ran — Real house build, 364 model elements, 13 meshes, privacy check passed. Private jsdom smoke passed all 14 tabs. Seven room layers, two receiving simulated morning sun. Solar movement, four elevated fixtures, tint, restored image buffer and native finish undo passed. WebGL, canvas and sharing were simulated. The in-flight typecheck flagged a feature test already corrected before checkpoint 6.
+- Next — Final app typecheck, fixture regression and device budget review.
+- Needs a human — Verify on phone and iPad. No hardware FPS or browser pixels were measured.
+- Previous checkpoint — local `5bfab84c04`, fork `6e1fc93ab6`.
