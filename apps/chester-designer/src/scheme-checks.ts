@@ -66,8 +66,11 @@ export function referenceHeat(base: ModelState) {
 
 export function checkScheme(model: ModelState, circuits: CircuitMap, baseline: number | null, halos?: Status): Evidence {
   const results = fromResults(changeChecks(model, circuits));
-  if (halos && halos !== "pass" && results.Clearances?.status !== "fail") {
-    results.Clearances = { status: halos, reason: "Furniture guidance · " + halos };
+  if (halos && halos !== "pass") {
+    results.Clearances = {
+      status: results.Clearances?.status === "fail" ? "fail" : halos,
+      reason: results.Clearances?.reason + " · Furniture plan guidance " + halos + ". See Pieces for details.",
+    };
   }
   // P5 stores sizing and wheel lift estimates. A2 stroke files cannot prove a V3 leaf's actual travel.
   results["Bookcase Moves"] = unknown("No matching stored travel result for these leaves and obstacles.");

@@ -17,7 +17,10 @@ import {
 const esc = (s: string) => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 type View = "panel" | "flip" | "results" | "whatif" | "load" | "laundry";
 let laundry: LaundryInputs = { ...LAUNDRY_DEFAULTS };
-export interface CircuitsHost { house: House; say: (kind: "ok" | "no" | "warn", head: string, body?: string) => void; tellMike: (prefill: string) => void }
+// Keep manual planner assumptions separate in each design. No breaker mapping is inferred from a note.
+const laundryChoices = new Map<string, LaundryInputs>();
+let laundryKey = "";
+export interface CircuitsHost { design?: import("./schemes").Scheme; house: House; say: (kind: "ok" | "no" | "warn", head: string, body?: string) => void; tellMike: (prefill: string) => void }
 
 let map: CircuitMap | null = null;
 let view: View = "panel";
@@ -60,6 +63,14 @@ const overlaps = (m: CircuitMap) => { const seen = new Map<number, Breaker>(), c
 
 export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
   const m = circuitsMap(host.house), h = host.house, scheme = panelScheme(P);
+  const key = host.design?.name ?? "";
+  if (key !== laundryKey) {
+    laundryChoices.set(laundryKey, laundry);
+    laundryKey = key;
+    laundry = laundryChoices.get(key) ?? {
+      ...LAUNDRY_DEFAULTS, layout: host.design?.edits[6].value === "Stacked" ? "stacked" : "side-by-side",
+    };
+  }
   const tabs: [View, string][] = [["panel", "Panel"], ["flip", "Map breakers"], ["results", "Circuits"], ["whatif", "What if"], ["laundry", "Laundry"], ["load", "House load"]];
   const lastLaundryField = P.ownerDocument.activeElement?.getAttribute("data-laundry");
   const lastObservation = P.ownerDocument.activeElement?.getAttribute("data-observation-key");
@@ -80,6 +91,7 @@ export function renderCircuits(P: HTMLElement, host: CircuitsHost) {
   else body = loadView(m);
   const mapped = m.devices.filter(d => circuitGrouping(m, d).basis === "observed").length;
   P.innerHTML = `<h2>Circuits</h2><p class="lede">${m.breakers.length} breakers · ${mapped} of ${m.devices.length} things mapped. <b>${esc(DESIGN_CHECK)}</b></p>
+    ${host.design ? '<p class="small"><b>Design note</b> · ' + esc(host.design.edits[7].value) + '. Breaker assignment not proven.</p>' : ""}
     <div class="btns" id="c-tabs">${tabs.map(([v, l]) => `<button class="chip${v === view ? " on" : ""}" data-v="${v}">${l}</button>`).join("")}</div>
     ${body}
     <h3>Keep the map</h3><div class="btns"><button class="btn" id="c-export">Save map to file</button><button class="btn" id="c-import">Open a map</button><button class="btn accent" id="c-tell">Send the map to Mike</button></div>

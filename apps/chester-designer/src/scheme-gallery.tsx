@@ -178,6 +178,7 @@ export function mountSchemes(session: SchemeSession, viewer: ModelViewer3D) {
     .sc-gallery :focus-visible { outline:2px solid var(--mutiny-focus-ring); outline-offset:1px; }
     #scheme-compare { display:none; position:fixed; z-index:7; top:max(10px,env(safe-area-inset-top)); right:10px; width:min(12rem,32vw); }
     body.walking #scheme-compare { display:block; }
+    body.walking:not(:has(.walk-controls)) #walkhint { top:64px; }
     .sc-fade { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
     @media (max-width:760px) {
       .sc-gallery .sc-picture svg { height:6rem; }
