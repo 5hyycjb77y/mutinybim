@@ -67,3 +67,17 @@ it("recomputes after a hosted edit without changing the source or inflating wall
   expect(estimateHeatLoss(m, design).totalW).toBeCloseTo(975);
   expect(JSON.stringify(m)).toBe(before);
 });
+
+it("does not count a door twice where two conditioned spaces meet", () => {
+  const m = grid(2);
+  const door = { ...opening("SHARED", 1400, "door"), hostId: "V0-1-0", position: { x: 4200, y: 1400 } };
+  const shared = estimateHeatLoss(add(m, door), design);
+  expect(shared.gaps).toEqual([]);
+  expect(shared.rooms.map(r => r.groups.door)).toEqual([0, 0]);
+  expect(shared.totalW).toBeCloseTo(estimateHeatLoss(m, design).totalW!);
+});
+
+it("does not silently count the same bounded room twice", () => {
+  const m = grid(), space = m.elements["space-0-0-0"];
+  expect(estimateHeatLoss(add(m, { ...space, id: "duplicate" }), design).totalW).toBeNull();
+});

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, extractModelAnalyticalBoundaries, type ModelState, type SpaceAnalyticalBoundaries } from "@permitzip/bim-kernel";
+import { elementsOfKind, extractModelAnalyticalBoundaries, spaceAt, type ModelState, type SpaceAnalyticalBoundaries } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
 
 /** Scenario placeholders, not climate records, measured values or code minima. */
@@ -43,6 +43,7 @@ export function invalidInput(input: Inputs): string | undefined {
     if (k !== "ach" && !temperature(k) && n <= 0) return labels[k] + ": use a positive value.";
   }
   if (input.indoor <= input.outdoor) return "The outdoor design temperature must be below the indoor setpoint.";
+  return undefined;
 }
 
 type Skin = "wall" | "window" | "door" | "ceiling";
@@ -105,6 +106,12 @@ export function estimateHeatLoss(model: ModelState, input: Inputs): Estimate {
           || !room.levelId || els[room.levelId]?.kind !== "level" || space.parentId
           || (space.bounds.kind === "bounded" && (space.bounds.open || space.bounds.levelId !== room.levelId))) {
         reject("Check level, height and a closed, non-nested room outline.");
+        continue;
+      }
+      // Two saved records can point to the same room. A bounded seed
+      // must still resolve to its own space in the kernel level index.
+      if (space.bounds.kind === "bounded" && spaceAt(els, room.levelId, space.bounds.seed)?.id !== space.id) {
+        reject("Ambiguous or stale room seed. Check for duplicate spaces.");
         continue;
       }
       let problem: string | undefined;
