@@ -74,9 +74,9 @@ function edgeHit(start: Point3, dir: Point3, a: PlanPoint, b: PlanPoint) {
   return t > 0 && u >= 0 && u <= 1 ? { t, u } : undefined;
 }
 
-function wallBlocks(start: Point3, dir: Point3, wall: SunWall) {
+function wallBlocks(start: Point3, dir: Point3, wall: SunWall, until = Infinity) {
   const hit = edgeHit(start, dir, wall.a, wall.b);
-  if (!hit) return false;
+  if (!hit || hit.t >= until) return false;
   const z = start.z + hit.t * dir.z, [low, high] = wall.spanAt(hit.u);
   return z >= low && z <= high;
 }
@@ -104,17 +104,51 @@ function eaveBlocks(start: Point3, dir: Point3, roof: SunEave) {
   return false;
 }
 
+function admits(w: SunWindow, dir: Point3, context: DaylightContext, start: Point3) {
+  return !context.walls.some(wall => wall.id !== w.hostId && wallBlocks(start, dir, wall))
+    && !context.eaves.some(roof => eaveBlocks(start, dir, roof));
+}
+
+function onGlass(w: SunWindow, x: number, z: number) {
+  return {
+    x: w.centre.x + w.along.x * w.width * x,
+    y: w.centre.y + w.along.y * w.width * x,
+    z: w.centre.z + z * w.height,
+  };
+}
+
 function windowGetsSun(w: SunWindow, dir: Point3, context: DaylightContext) {
   if (dir.x * w.outward.x + dir.y * w.outward.y <= 1e-6) return false;
-  return SAMPLE.some(x => SAMPLE.some(z => {
-    const start = {
-      x: w.centre.x + w.along.x * w.width * x,
-      y: w.centre.y + w.along.y * w.width * x,
-      z: w.centre.z + z * w.height,
+  return SAMPLE.some(x => SAMPLE.some(z => admits(w, dir, context, onGlass(w, x, z))));
+}
+
+/** Project small panes onto a finished floor, retaining only samples with a
+ * path to the sun and back to the floor. The renderer clips to the room ring.
+ * An estimate, with the same opaque walls and sampled eaves as the card. */
+export function sunPatches(room: LightRoom, context: DaylightContext, dir: Point3, floor: number) {
+  const panes: PlanPoint[][] = [];
+  if (context.incomplete || !(dir.z > 1e-4) || !Number.isFinite(floor)) return panes;
+  const down = { x: -dir.x, y: -dir.y, z: -dir.z };
+  const steps = 5;
+  for (const w of room.windows) {
+    if (dir.x * w.outward.x + dir.y * w.outward.y <= 1e-6) continue;
+    const atFloor = (x: number, z: number) => {
+      const p = onGlass(w, x, z);
+      return pointAt(p, down, Math.max(0, (p.z - floor) / dir.z));
     };
-    return !context.walls.some(wall => wall.id !== w.hostId && wallBlocks(start, dir, wall))
-      && !context.eaves.some(roof => eaveBlocks(start, dir, roof));
-  }));
+    for (let i = 0; i < steps; i++) {
+      const left = i / steps - 0.5, right = (i + 1) / steps - 0.5;
+      for (let j = 0; j < steps; j++) {
+        const low = j / steps - 0.5, high = (j + 1) / steps - 0.5;
+        const start = onGlass(w, (left + right) / 2, (low + high) / 2);
+        const t = (start.z - floor) / dir.z;
+        if (t <= 0 || context.walls.some(wall => wall.id !== w.hostId && wallBlocks(start, down, wall, t))
+          || !admits(w, dir, context, start)) continue;
+        panes.push([atFloor(left, low), atFloor(right, low), atFloor(right, high), atFloor(left, high)]);
+      }
+    }
+  }
+  return panes;
 }
 
 export function estimateRoomSun(site: SunSite, context: DaylightContext): RoomSunEstimate[] {
