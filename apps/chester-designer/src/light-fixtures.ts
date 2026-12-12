@@ -8,6 +8,25 @@ export interface Lamp {
   floorMm: number;
 }
 
+/** Mesh positions are relative to the insertion point. A ceiling panel can
+ * be modelled well above it, including an eccentricity in either plan axis. */
+export function lensBounds(solid: Solid): Lamp["body"] {
+  const { center, yaw, size } = solid;
+  if (solid.shape === "cylinder" && solid.vertical) return { center, yaw, size: [size[1], size[0], size[2]] };
+  if (!solid.mesh) return { center, yaw, size };
+  const pos = solid.mesh.positions;
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.length; i++) {
+    const axis = i % 3;
+    low[axis] = Math.min(low[axis], pos[i]);
+    high[axis] = Math.max(high[axis], pos[i]);
+  }
+  const [x, y, z] = low.map((v, i) => (v + high[i]) / 2);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return { center: [center[0] + c * x + s * z, center[1] + y, center[2] - s * x + c * z],
+    size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]], yaw };
+}
+
 export function modelLamps(model: ModelState) {
   const lamps: Lamp[] = [];
   for (const part of elementsOfKind(model.elements, "part")) {
@@ -16,8 +35,10 @@ export function modelLamps(model: ModelState) {
     const level = levelOf(model.elements, part);
     if (!level) continue;
     const solids = elementSolids(part, undefined, model);
-    const body = solids.find(s => /glass|glazing|diffuser/.test(s.materialId ?? "")) ?? solids[0];
-    if (!body || !body.center.every(Number.isFinite) || !body.size.every(v => v > 0 && Number.isFinite(v))) continue;
+    const lens = solids.find(s => /glass|glazing|diffuser/.test(s.materialId ?? "")) ?? solids[0];
+    if (!lens) continue;
+    const body = lensBounds(lens);
+    if (!body.center.every(Number.isFinite) || !body.size.every(v => v > 0 && Number.isFinite(v))) continue;
     lamps.push({ id: part.id, body, floorMm: level.elevationMm });
   }
   return lamps;
