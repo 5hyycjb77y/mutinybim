@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { CircuitMap } from "./circuits";
-import type { House } from "./house";
+import { House } from "./house";
 import { checkScheme, referenceHeat, type Evidence } from "./scheme-checks";
 import { stageScheme, type FurnishBridge, type StagedScheme } from "./scheme-stage";
 import { SelectorError } from "./scheme-selectors";
@@ -11,7 +11,8 @@ import type { Saved } from "./store";
 type Tape = Saved["appliedTape"];
 type Prepared = StagedScheme & { evidence?: Evidence; changed?: boolean };
 type Original = { state: ModelState; tape?: Tape };
-export type SavedComparison = { active: Scheme; home: Original; changed: boolean };
+type Edited = Original & { design: Scheme };
+export type SavedComparison = { active?: Scheme; home?: Original; changed: boolean; edits?: Edited[] };
 type Context = {
   house: House;
   base: ModelState;
@@ -24,8 +25,8 @@ type Context = {
 };
 
 /** Precompute only on demand and between frames. No kernel checks or view changes in render().
- * Entries are scoped to one baseline. Edited states are kept in this tab and only the current
- * working copy goes through the normal Save mechanism. */
+ * Entries are scoped to one baseline. Only manual adjustments need extra local model
+ * copies. Rebuild untouched alternatives from their recipes and discard old evidence. */
 export class SchemeSession {
   private readonly context: Context;
   private readonly prepared = new Map<string, Prepared>();
@@ -45,6 +46,14 @@ export class SchemeSession {
     this.home = { state: house.raw, tape: context.tape() };
     try { this.custom = readGallery(context.storage().getItem(galleryKey)); }
     catch { this.notice = "Saved choices could not be read. The starter designs are available."; }
+    for (const row of prior?.edits ?? []) {
+      const valid = localScheme.safeParse(row.design);
+      if (!valid.success || !row.state?.elements || !Array.isArray(row.state.connections)) continue;
+      const scheme = this.list.find(s => s.name === valid.data.name && JSON.stringify(s.edits) === JSON.stringify(valid.data.edits));
+      if (!scheme) continue;
+      this.prepared.set(scheme.name, { state: row.state, cautions: ["Restored edits. Verify fit, structure and services."], changed: true });
+      this.revisions.set(row.state, { scheme, tape: row.tape, changed: true });
+    }
     const restored = localScheme.safeParse(prior?.active);
     if (prior?.home?.state?.elements && Array.isArray(prior.home.state.connections) && restored.success) {
       const found = this.list.find(s => s.name === restored.data.name && JSON.stringify(s.edits) === JSON.stringify(restored.data.edits));
@@ -62,8 +71,15 @@ export class SchemeSession {
   get list() { return [...starterSchemes, ...this.custom]; }
   get current() { return this.list[this.cursor]; }
   get saved(): SavedComparison | undefined {
-    if (this.active) return { active: this.active, home: this.home, changed: !!this.get(this.active)?.changed };
-    return undefined;
+    const edits: Edited[] = [];
+    for (const design of this.list) {
+      const item = this.get(design);
+      if (item?.changed && design !== this.active) {
+        edits.push({ design, state: item.state, tape: this.revisions.get(item.state)?.tape });
+      }
+    }
+    if (this.active) return { active: this.active, home: this.home, changed: !!this.get(this.active)?.changed, edits };
+    return edits.length ? { changed: false, edits } : undefined;
   }
   get(scheme: Scheme) { return this.prepared.get(scheme.name); }
   problem(scheme: Scheme) { return this.failed.get(scheme.name); }
@@ -100,6 +116,12 @@ export class SchemeSession {
       }
     }
     if (!p.evidence) {
+      if (furnish && !p.halos) {
+        // The furniture adapter only accepts detached houses, including after edits or reload.
+        const check = { action: "checks" as const, house: new House(p.state), result: undefined as StagedScheme["halos"] };
+        furnish(check);
+        p.halos = check.result;
+      }
       if (this.reference === undefined) this.reference = referenceHeat(base);
       try { p.evidence = checkScheme(p.state, circuits(), this.reference, p.halos); }
       catch { p.evidence = {}; }
@@ -122,8 +144,9 @@ export class SchemeSession {
 
   /** Call before the app redraws. Object identity distinguishes two branches at the same numerical revision. */
   changed(reason: string) {
-    const { house, tape, setTape, furnish } = this.context;
+    const { house, tape, setTape } = this.context;
     const state = house.raw, known = this.revisions.get(state);
+    if (reason === "start over" || reason === "load the new house" || reason === "open file") this.prepared.clear();
     if (known) {
       this.active = known.scheme;
       setTape(known.tape);
@@ -135,15 +158,13 @@ export class SchemeSession {
     } else {
       const entry = this.get(this.active);
       if (!entry || entry.state !== state) {
-        const check = { action: "checks" as const, house, result: undefined as StagedScheme["halos"] };
-        furnish?.(check);
         this.prepared.set(this.active.name, {
-          state, cautions: entry?.cautions ?? [], changed: known?.changed ?? true, halos: check.result,
+          state, cautions: entry?.cautions ?? [], changed: known?.changed ?? true,
         });
       }
       this.cursor = this.list.indexOf(this.active);
     }
-    this.revisions.set(state, { scheme: this.active, changed: this.saved?.changed ?? false, tape: tape() });
+    this.revisions.set(state, { scheme: this.active, changed: !!this.active && !!this.get(this.active)?.changed, tape: tape() });
     this.refresh();
   }
 

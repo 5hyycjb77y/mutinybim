@@ -17,10 +17,11 @@ test("a saved comparison restores the design and returns the previous working co
   expect(s.get(active)?.evidence).toBeUndefined();
   expect(s.select()).toBe(true);
   expect(house.raw).toBe(base);
-  expect(s.saved).toBeUndefined();
+  expect(s.saved?.active).toBeUndefined();
+  expect(s.saved?.edits?.[0].state).toBe(restored);
   house.undo();
   expect(house.raw).toBe(restored);
-  expect(s.saved?.active.name).toEqual(active.name);
+  expect(s.saved?.active?.name).toEqual(active.name);
   expect(s.saved?.changed).toBe(true);
   house.redo();
   expect(s.active).toBeUndefined();
@@ -38,4 +39,28 @@ test("no partial switch on an unresolved house and no fake save on quota error",
   expect(s.get(s.current)).toBeUndefined();
   expect(() => s.fork(s.current, "A copy")).toThrow("Full");
   expect(s.list).toHaveLength(4);
+});
+
+test("edited alternatives survive a reload with fresh detached furniture checks", () => {
+  const base = blankKitchen(), house = new House(base);
+  const edited = { ...base, revision: 5 as typeof base.revision };
+  const design = starterSchemes[2];
+  const furnished: House[] = [];
+  const session = new SchemeSession({
+    house, base, tape: () => undefined, setTape: jest.fn(), circuits: () => originalMap(base),
+    storage: () => ({ getItem: () => null, setItem: jest.fn() }),
+    prior: { edits: [{ design, state: edited }], changed: false },
+    furnish: q => { if (q.action === "checks") { furnished.push(q.house); q.result = "fail"; } },
+  });
+  house.on(why => session.changed(why));
+  expect(session.get(design)?.evidence).toBeUndefined();
+  expect(session.select(design)).toBe(true);
+  expect(house.raw).toBe(edited);
+  expect(furnished[0]).not.toBe(house);
+  expect(furnished[0].raw).toBe(edited);
+  expect(session.get(design)?.evidence?.Clearances?.status).toBe("fail");
+  session.invalidateCircuits();
+  expect(session.get(design)?.evidence).toBeUndefined();
+  house.adopt(base, "start over");
+  expect(session.get(design)).toBeUndefined();
 });
