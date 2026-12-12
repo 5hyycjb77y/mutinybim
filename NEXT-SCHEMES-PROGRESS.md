@@ -33,3 +33,11 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - Ran the four focused scheme suites in band. All eight tests passed, including an empty model and a missing-result control.
 - Next up are atomic kitchen, wall, furniture, laundry, bookcase and finish replay.
 - Needs a human to confirm design conditions, exit assignments and mechanical travel. No whole-route egress verdict.
+
+## S5 · Reviewer controls
+
+- Prior evidence commit `cc00807` local, `9b81c31` on the fork.
+- The reviewer found two false positives. Sampling just the centre could skip a slit or miss a second destination. Split each opening at every room edge on the two face lines and check ownership throughout its width. Clarified the modelled kitchen label in Share.
+- Reran the two reviewer failures, their positive control and all eight scheme tests in band. All eleven passed. The supplied house still resolves. Reviewer tests remain on the independent review branch.
+- Next up is replaying the complete edit list on the baseline.
+- Needs a human if an opening genuinely leads to two rooms. This selector deliberately refuses that ambiguity.

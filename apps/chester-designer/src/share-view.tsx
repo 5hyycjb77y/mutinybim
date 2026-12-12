@@ -7,7 +7,7 @@ import { FILE_VIEW, MAX_FILE, parseShareFile, parseShareLink, tapeLabels, type S
 import { formatTapeMm } from "./tape";
 
 const runNames = { N: "Sink wall", E: "Range wall", P: "Peninsula" };
-const kitchenSource = { kit: "Design", twin: "Measured layout", reference: "Reference layout only" };
+const kitchenSource = { kit: "Design", twin: "House twin", reference: "Reference layout only" };
 const inch = (n: number) => Number(n.toFixed(2)) + "″";
 
 function Snapshot({ design }: { design: SharedDesign }) {
