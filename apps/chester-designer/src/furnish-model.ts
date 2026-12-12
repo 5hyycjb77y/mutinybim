@@ -74,17 +74,44 @@ export function tvPose(house: House, d: Design): Pose | undefined {
   };
 }
 
-export function placeDesign(house: House, d: Design, at: Point, turn: number, force = false): Result {
-  if (![at.x, at.y, turn].every(Number.isFinite)) return { ok: false, error: "Pick a point on the floor." };
+function floorAt(house: House, d: Design, at: Point, turn: number): { levelId: string; offsetMm: number } | { error: string } {
   const room = house.roomAt(at);
-  if (!room) return { ok: false, error: "Choose a point inside a room." };
+  if (!room) return { error: "Choose a point inside a room." };
   const floors = house.slabs().filter(s => Array.isArray(s.outline) && inside({ x: at.x * 1000, y: at.y * 1000 }, s.outline));
   const levelId = house.el(room.id)?.levelId ?? house.el(room.id)?.placement?.levelId ?? floors[0]?.placement?.levelId;
-  if (!levelId) return { ok: false, error: "This room has no floor level." };
+  if (!levelId) return { error: "This room has no floor level." };
   const top = Math.max(0, ...floors.filter(s => s.placement?.levelId === levelId).map(s => s.placement.offsetMm ?? 0));
   const footprint = rectangle({ at, turn, width: d.width / 1000, depth: d.depth / 1000 });
   const offsetMm = d.form === "rug" || d.form === "tv" ? top :
     Math.max(top, ...inventory(house).filter(p => p.access === "rug" && overlaps(footprint, rectangle(p))).map(p => (p.bottom + p.height) * 1000));
+  return { levelId, offsetMm };
+}
+
+export function reposition(house: House, source: Item, pose: Pose, force = false): Result {
+  const part = house.el(source.id);
+  if (!part) return { ok: false, error: "That piece is no longer in the room." };
+  const origin = part.position;
+  const centre = offset({ x: 0, y: 0 }, source.at.x - origin.x / 1000, source.at.y - origin.y / 1000, pose.turn - source.turn);
+  const at = { x: pose.at.x - centre.x, y: pose.at.y - centre.y };
+  const commands = house.moveCommands(source.id, { ...at, turn: pose.turn });
+  const d = stored(house.el(part.typeId)?.definition?.description);
+  // Existing assets keep their authored elevation. Library pieces follow the destination finish.
+  if (d) {
+    const support = floorAt(house, d, at, pose.turn);
+    if ("error" in support) return { ok: false, error: support.error };
+    if (support.levelId !== part.levelId) return { ok: false, error: "Choose a room on this level." };
+    const dzMm = support.offsetMm - (part.offsetMm ?? 0);
+    if (Math.abs(dzMm) > .001) commands.push({ type: "move_elements", ids: [source.id], delta: { x: 0, y: 0 }, dzMm });
+  }
+  const result = house.apply(commands, "move " + source.name, [source.id], { force });
+  return result.ok ? { ...result, id: source.id } : result;
+}
+
+export function placeDesign(house: House, d: Design, at: Point, turn: number, force = false): Result {
+  if (![at.x, at.y, turn].every(Number.isFinite)) return { ok: false, error: "Pick a point on the floor." };
+  const support = floorAt(house, d, at, turn);
+  if ("error" in support) return { ok: false, error: support.error };
+  const { levelId, offsetMm } = support;
   // A deleted instance can leave a type behind. Never attach a new size to that stale type.
   let n = 1;
   while (house.el("part-furnish-" + n) || house.el("type-furnish-" + n)) n++;

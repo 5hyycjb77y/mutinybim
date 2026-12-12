@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
 import { House } from "../house";
 import { catalogue, sized } from "../furnish-catalogue";
-import { inventory, placeDesign, schedule, tvPose } from "../furnish-model";
+import { inventory, placeDesign, reposition, schedule, tvPose } from "../furnish-model";
 
 function synthetic() {
   const house = new House({ modelId: "synthetic", revision: 0, settings: DEFAULT_SETTINGS, connections: [], elements: {} } as ModelState);
@@ -53,4 +53,19 @@ it("refuses unanchored and off-plan placements", () => {
   const h = synthetic();
   expect(tvPose(h, sized("media-tv")!)).toBeUndefined();
   expect(placeDesign(h, sized("sofa")!, { x: -1, y: -1 }, 0).ok).toBe(false);
+});
+
+it("moves a library piece onto and off a rug in undoable steps", () => {
+  const house = synthetic();
+  const rug = { x: 5, y: 5 };
+  expect(placeDesign(house, sized("rug")!, rug, 0).ok).toBe(true);
+  expect(placeDesign(house, sized("bar-stool")!, { x: 2, y: 2 }, 0).ok).toBe(true);
+  const stool = () => inventory(house).find(p => p.name === "Bar stool")!;
+  const original = stool();
+  expect(reposition(house, original, { ...original, at: rug }).ok).toBe(true);
+  expect(stool().bottom).toBeCloseTo(.008);
+  expect(reposition(house, stool(), original).ok).toBe(true);
+  expect(stool().bottom).toBe(0);
+  house.undo();
+  expect(stool().bottom).toBeCloseTo(.008);
 });
