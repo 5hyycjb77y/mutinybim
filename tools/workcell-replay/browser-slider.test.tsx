@@ -177,3 +177,24 @@ it('a renamed child frame is unresolved, not aligned to the origin and not parka
   expect(pane.queryByRole('button',{name:'Realign parked pose'})).not.toBeInTheDocument()
   expect(h.submit).not.toHaveBeenCalled()
 })
+
+it('expires the displayed check across identical link reloads without a host edit or an interim check', async () => {
+  const { setLinkedReferenceModels, clearLinkedReference } = await import('../../packages/bim-editor/src/editor/linked-reference/linked-reference-store')
+  const log = await makeSaved()
+  const saved = log.head
+  const h = mount(log)
+  const pane = await readCard()
+  const link = { modelId:'structural', version:'B', label:'Structure', elements:[{
+    globalId:'p1', name:'Post', ifcClass:'IfcColumn', box:[3340,2260,300,3460,2340,500] as const,
+  }] }
+  try {
+    act(() => setLinkedReferenceModels([link], undefined, saved.modelId))
+    fireEvent.click(pane.getByRole('button',{name:'Check travel'}))
+    expect(pane.getByRole('status')).toHaveTextContent('Not proven')
+    expect(pane.getByText(/Possible overlap with linked bound structural\/p1: 1,140 mm to 1,660 mm/)).toBeInTheDocument()
+    act(() => { clearLinkedReference(); setLinkedReferenceModels([link], undefined, saved.modelId) })
+    expect(pane.getByRole('status')).toHaveTextContent('Not checked')
+    expect(h.submit).not.toHaveBeenCalled()
+    expect(log.head).toBe(saved)
+  } finally { act(() => clearLinkedReference()) }
+})

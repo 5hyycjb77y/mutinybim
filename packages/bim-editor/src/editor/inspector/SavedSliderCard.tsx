@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react'
 import { savedSliderStatus, straightSliderAttachmentSchema, type ModelState, type PartInstance, type SavedSliderProblem } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
-import { checkResolvedSliderTravel, type MoveAnswer } from '@permitzip/bim-lint'
+import { useLinkedReferenceState } from '../linked-reference/use-linked-reference'
+import { checkResolvedSliderTravel, linkedMoveBounds, type MoveAnswer } from '@permitzip/bim-lint'
 import { Button } from '../../ui/button'
 
 const distance = new Intl.NumberFormat('en', { maximumFractionDigits: 3 })
@@ -41,6 +42,9 @@ export function SavedSliderProof({ answer, name }: { answer: MoveAnswer; name: (
       <p>{prefix.distanceMm === 0 && !prefix.includesLimit
         ? 'No clear prefix established.'
         : prefix.includesLimit ? `Clear through ${mm(prefix.distanceMm)}.` : `Clear before ${mm(prefix.distanceMm)} (limit not included).`}</p>
+      {answer.unresolvedEvidence.filter(item => item.reason === 'host-world-outer-bound' && item.possibleSpanMm).slice(0, 3).map(item => (
+        <p key={item.obstacleId}>Possible overlap with linked bound {item.obstacleId}: {mm(item.possibleSpanMm![0])} to {mm(item.possibleSpanMm![1])}. Contact not proven.</p>
+      ))}
       {unknownLinks && <p>Linked model inventory is not verified.</p>}
       {unresolved.length > 0 && <p>Not resolved: {unresolved.slice(0, 3).map(name).join(', ')}{unresolved.length > 3 ? ` (+${unresolved.length - 3} more)` : ''}.</p>}
     </div>
@@ -57,11 +61,12 @@ interface Props {
 export function SavedSliderCard({ model, part, onPark }: Props) {
   const declaration = straightSliderAttachmentSchema.safeParse(part.straightSlider)
   const status = useMemo(() => model ? savedSliderStatus(model, part.id) : null, [model, part.id])
-  const [receipt, setReceipt] = useState<{ model: ModelState; childId: string; answer: MoveAnswer | null } | null>(null)
+  const links = useLinkedReferenceState()
+  const [receipt, setReceipt] = useState<{ links: typeof links; model: ModelState; childId: string; answer: MoveAnswer | null } | null>(null)
   const [parkAttempt, setParkAttempt] = useState<{ model: ModelState; childId: string; refusal: string | null } | null>(null)
   // Compare the exact object and child, not just a revision number (branches
   // and a snapshot replacement can share one). Old results never flash green.
-  const fresh = receipt?.model === model && receipt.childId === part.id ? receipt : null
+  const fresh = receipt?.model === model && receipt.childId === part.id && receipt.links === links ? receipt : null
   const park = parkAttempt?.model === model && parkAttempt.childId === part.id ? parkAttempt : null
   const name = (id: string) => {
     const item = model?.elements[id]
@@ -74,10 +79,12 @@ export function SavedSliderCard({ model, part, onPark }: Props) {
     // The stock browser has no authoritative linked inventory, even if it
     // visibly loads none. A check never sends a command or writes a model.
     try {
-      const answer = withModelStatePacks(model, () => checkResolvedSliderTravel(model, status.resolution, [{ id: '$linked-inventory' }]))
-      setReceipt({ model, childId: part.id, answer })
+      const sources = links.status === 'ready' && links.hostId === model.modelId ? links.models : []
+      const bounds = linkedMoveBounds(sources.map(source => ({ ...source, revision: source.version })))
+      const answer = withModelStatePacks(model, () => checkResolvedSliderTravel(model, status.resolution, bounds))
+      setReceipt({ links, model, childId: part.id, answer })
     } catch {
-      setReceipt({ model, childId: part.id, answer: null })
+      setReceipt({ links, model, childId: part.id, answer: null })
     }
   }
 

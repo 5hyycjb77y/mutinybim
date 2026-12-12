@@ -1,6 +1,6 @@
 import {
   activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountPoint,
-  partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
+  partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type LinkedReferenceModel, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
 import { boxConvex, p3, slideContactInterval, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { moveCeilingEnvelope, moveClassEnvelope, moveStairOuter, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
@@ -15,6 +15,29 @@ export interface StraightMove {
 /** Trusted host evidence only. A world-mm outer bound can exclude, never witness a contact.
  * Every known attachment must have a row, including an unloaded one with no bound. */
 export interface MoveLink { id: string; revision?: string; geometryKey?: string; bound?: Aabb }
+/** Use the full host-frame inventory, not the categories eligible for snapping.
+ * A file generation belongs in revision even when its bytes match a previous one.
+ * Only an authoritative reader may attest that no bodies were omitted. */
+export function linkedMoveBounds(
+  sources: readonly (Pick<LinkedReferenceModel, "modelId" | "elements"> & { readonly revision?: string })[],
+  complete = false,
+): MoveLink[] {
+  const rows: MoveLink[] = [];
+  for (const source of sources) for (const item of source.elements) {
+    const b = item.box;
+    const row = { id: source.modelId + "/" + item.globalId, revision: source.revision };
+    rows.push(b.every(Number.isFinite)
+      ? { ...row, bound: { min: p3(b[0], b[1], b[2]), max: p3(b[3], b[4], b[5]) } }
+      : row);
+  }
+  if (!complete) {
+    // Empty indexes (unloaded/unreadable) have no object row to carry their
+    // generation. Do not let two different unknown states share one basis.
+    const empty = sources.filter(s => s.elements.length === 0).map(s => [s.modelId, s.revision ?? null]);
+    rows.push({ id: "$linked-inventory", ...(empty.length ? { revision: sha256HexOf(canonicalJson(empty)) } : {}) });
+  }
+  return rows;
+}
 export interface MoveUncertainty {
   readonly obstacleId: string;
   readonly reason: string;
