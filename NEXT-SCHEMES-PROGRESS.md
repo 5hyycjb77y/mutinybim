@@ -17,3 +17,11 @@ Pinned baseline `69ed537df38af78335fc1ba93cc614bd654e9756`. Each entry records t
 - Ran focused Jest in band. Both suites passed, four tests. App typecheck started.
 - Next up are scheme-specific evidence, staging, Share and comparison.
 - Needs a human to review design assumptions, including appliance selection and the breaker notes.
+
+## S3 · Share compatibility
+
+- Prior recipe commit `a076ef2` local, `8288195` on the fork.
+- Added optional, strictly validated choices to the existing view-only format. Legacy files and links remain readable. Personal fork names are replaced with “Custom design”.
+- Ran Share and scheme Jest suites in band. All eight suites and eighteen tests passed. The S2 app typecheck emitted no diagnostics.
+- Next up are stored results and kernel replay, then connecting the active scheme to Share.
+- Needs a human to check the intended recipient before sharing. Existing opt-in tape notes may contain personal text.

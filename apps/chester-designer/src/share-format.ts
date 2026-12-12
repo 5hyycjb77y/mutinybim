@@ -1,5 +1,6 @@
 // A view, not a Saved file. No model records, commands, element IDs, georeference or assets.
 import { z } from "zod";
+import { editList, starters, type Scheme } from "./schemes";
 import { APPLIANCES, WORDS } from "./kitchen";
 import { tapeMeasurements } from "./tape-measurements";
 
@@ -19,7 +20,14 @@ const receipt = z.strictObject({
   measuredMm: positive, modelMmAtCapture: positive.nullable(), modelRevision: z.int().nonnegative(),
   note: z.string().max(1000).optional(),
 });
+// No arbitrary scheme names, model references, stored results or comments in this view-only export.
+const sharedScheme = z.strictObject({ name: z.enum([...starters, "Custom design"]), edits: editList });
+export function shareScheme(scheme: Scheme): z.infer<typeof sharedScheme> {
+  return sharedScheme.parse({ name: starters.find(n => n === scheme.name) ?? "Custom design", edits: scheme.edits });
+}
+
 const snapshot = z.strictObject({
+  scheme: sharedScheme.optional(),
   kind: z.literal("chester-view"), version: z.literal(1), selected: roomIndex,
   rooms: z.array(z.strictObject({ name: short, shape: ring, finishes: z.array(short).max(100) })).max(256),
   walls: z.array(z.array(pixel).length(4)).max(4096),

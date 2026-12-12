@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { targets } from "./schemes";
 import { createRoot } from "react-dom/client";
 import { Card, CardContent, CardHeader, CardTitle, Input, Label, MutinyThemeProvider } from "@permitzip/bim-ui";
 import { LINE_NAME, WORDS, type Kind } from "./kitchen";
@@ -12,6 +13,14 @@ const inch = (n: number) => Number(n.toFixed(2)) + "″";
 function Snapshot({ design }: { design: SharedDesign }) {
   const { rooms, pieces, selected, kitchen, bookcases: b, tape } = design;
   return <>
+    {design.scheme && <Card>
+      <CardHeader><CardTitle>{design.scheme.name}</CardTitle></CardHeader>
+      <CardContent>
+        <small>Modelled design choices. Checks and travel are not proven in a shared view.</small>
+        <ol>{design.scheme.edits.map(edit =>
+          <li key={edit.kind}>{targets[edit.kind]} · {edit.value}</li>)}</ol>
+      </CardContent>
+    </Card>}
     <Card>
       <CardHeader><CardTitle>Room choices</CardTitle></CardHeader>
       <CardContent>
@@ -27,10 +36,10 @@ function Snapshot({ design }: { design: SharedDesign }) {
               fontSize={28} textAnchor="middle" stroke="var(--mutiny-panel)" strokeWidth={5} paintOrder="stroke" fill="var(--mutiny-text)">{i + 1}</text>;
           })}
         </svg>
-        <small>Layout preview only. Custom names use numbers.</small>
+        <small>Modelled layout. Custom names use numbers.</small>
         <ol>{rooms.map((r, i) => <li key={i}><strong>{r.name}{i === selected ? " · selected" : ""}</strong>
           {r.finishes.length > 0 && <div>{r.finishes.join(" · ")}</div>}</li>)}</ol>
-        {pieces.length > 0 && <details><summary>{pieces.length} pieces</summary>
+        {pieces.length > 0 && <details><summary>{pieces.length} modelled pieces</summary>
           <ul>{pieces.map((p, i) => <li key={i}>{p.name}{p.finish && " · " + p.finish}{p.room !== null && " · room " + (p.room + 1)}</li>)}</ul>
         </details>}
       </CardContent>
@@ -38,16 +47,16 @@ function Snapshot({ design }: { design: SharedDesign }) {
     <Card>
       <CardHeader><CardTitle>Kitchen</CardTitle></CardHeader>
       <CardContent>
-        <p>{kitchenSource[kitchen.source]} · {LINE_NAME[kitchen.line]}</p>
-        {kitchen.runs.map((r, i) => <div key={i}><strong>{runNames[r.id]}</strong>
+        <p>Modelled · {kitchenSource[kitchen.source]} · {LINE_NAME[kitchen.line]}</p>
+        {kitchen.runs.map((r, i) => <div key={i}><strong>{r.id === "P" && design.scheme?.edits[2].value === "Island" ? "Island" : runNames[r.id]}</strong>
           <div>{r.items.map(item => [inch(item.w), WORDS[item.kind as Kind], item.model].filter(Boolean).join(" ")).join(" · ")}</div>
         </div>)}
       </CardContent>
     </Card>
     <Card>
-      <CardHeader><CardTitle>Bookcases</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Separate bookcase preview</CardTitle></CardHeader>
       <CardContent>
-        <div>Opening {inch(b.openingWidth)} · depth {inch(b.depth)} · {b.books} lb/ft of books · {b.receptacle === "plug" ? "protruding plug" : "recessed receptacle"}</div>
+        <div>Assumed · Opening {inch(b.openingWidth)} · depth {inch(b.depth)} · {b.books} lb/ft of books · {b.receptacle === "plug" ? "protruding plug" : "recessed receptacle"}</div>
         <div>TV wall {inch(b.frontWall)} · leaf at {b.tv}%<br />Book wall {inch(b.backWall)} · leaf at {b.book}%</div>
         <small>Separate previews, not verified travel or construction drawings.</small>
       </CardContent>
@@ -57,8 +66,8 @@ function Snapshot({ design }: { design: SharedDesign }) {
       <CardContent>
         {!tape.length && "No readings."}
         {tape.map((row, i) => <div key={i}>
-          <strong>{tapeLabels.get(row.measurementId)}</strong> · {formatTapeMm(row.measuredMm)}
-          <div><small>{row.observedAt} · r{row.modelRevision} · {row.modelMmAtCapture === null ? "No model reading" : "Model: " + formatTapeMm(row.modelMmAtCapture)}</small></div>
+          <strong>{tapeLabels.get(row.measurementId)}</strong> · Measured {formatTapeMm(row.measuredMm)}
+          <div><small>{row.observedAt} · modelled revision {row.modelRevision} · {row.modelMmAtCapture === null ? "No model reading" : "Modelled " + formatTapeMm(row.modelMmAtCapture)}</small></div>
           {row.note && <p>{row.note}</p>}
         </div>)}
       </CardContent>
