@@ -11,13 +11,15 @@
     B: "Option B · two hidden-pivot bookcase doors",
     C: "Option C · fixed built-ins + light panels sliding on the hall side",
     A2: "Option A v2 · maxed-out shallow leaves on the taped walls · TV dead centre",
+    V3A: "Option A v3a · 56½ in opening · unequal biparting, both park clear · TV dead centre",
+    V3B: "Option A v3b · 56½ in opening · one push: a 58 in TV leaf closes it · TV dead centre",
   };
   // Cameras per option: [eye, target] in model mm (x, y, z). Proof v2 re-centres the opening, so its cameras follow.
   const CAMS = {
-    inside: { _: [[12900, 10150, 1600], [8290, 9230, 1150]], A2: [[12900, 9650, 1600], [8290, 8803, 1150]] },
-    plan: { _: [[8450, 9300, 9500], [8450, 9327, 0]], A2: [[8500, 8790, 12500], [8500, 8803, 0]] },
+    inside: { _: [[12900, 10150, 1600], [8290, 9230, 1150]], A2: [[12900, 9650, 1600], [8290, 8803, 1150]], V3A: [[12900, 9650, 1600], [8290, 8803, 1150]], V3B: [[12900, 9650, 1600], [8290, 8803, 1150]] },
+    plan: { _: [[8450, 9300, 9500], [8450, 9327, 0]], A2: [[8500, 8790, 12500], [8500, 8803, 0]], V3A: [[8500, 8790, 12500], [8500, 8803, 0]], V3B: [[8500, 8790, 12500], [8500, 8803, 0]] },
   };
-  const NAMES = { "BC-A2-BOOK": "the parked book leaf", "BC-A2-TV": "the parked TV leaf", "BC-PLUG": "the plug in the low receptacle", "BC-B-BACK": "the other pivot leaf", "BC-B-FRONT": "the other pivot leaf" };
+  const NAMES = { "BC-V3A-BOOK": "the book leaf", "BC-V3A-TV": "the TV leaf", "BC-V3B-BOOK": "the parked book leaf", "BC-V3B-TV": "the parked TV leaf", "BC-A2-BOOK": "the parked book leaf", "BC-A2-TV": "the parked TV leaf", "BC-PLUG": "the plug in the low receptacle", "BC-B-BACK": "the other pivot leaf", "BC-B-FRONT": "the other pivot leaf" };
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
   async function run(key, view, opts = {}) {

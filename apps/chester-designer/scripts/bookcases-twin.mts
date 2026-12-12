@@ -22,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { boot, House } from "../src/house";
+import { mechanics } from "./bookcases-mechanics.mts";
 import { IN, mm, ROOM, TAPED, optionAv2, option1Leaf, leafMass, tipCheck, TIP_LOADS, stopLiftG, pivotHeadLb, bookFeet, leafPartType, boxPartType, boxesPartType, type LeafSpec } from "../src/bookcases";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -37,7 +38,13 @@ await boot();
 // family-room side). The run between the corners is 164 in in the model; with the opening still 48 in (model: its width
 // isn't taped) the opening is re-centred in that run, which leaves 58 in each side, 2 in more than the tape. The leaves are
 // sized off the TAPE (56), so the model's 2 in sit at the corners. Only the bookcase copy moves the opening. ──
-const V2 = process.argv.includes("--v2");
+// --v3 (12 Dec): Mike taped the opening: 56½ in wide × 80 in high (run with --opening=56.5 --height=80). With 56 in from
+// each corner, the tape adds up to 168.5 in, but the model's run between the corners is 163.95: 4.55 in short. The model
+// stays as it is (the room isn't re-taped), the opening is centred in it, and the leaves are sized to the MODEL's
+// 53.7 in corner-to-jamb, the tighter of the two: if the tape is right, each leaf can grow 2¼ in.
+const V3 = process.argv.includes("--v3");
+const V2 = process.argv.includes("--v2") || V3;
+let RUN_IN = 0;
 if (V2) {
   const d0 = (Object.values(base.elements) as any[]).find(e => e.kind === "opening" && e.mark === "LIV"), w0 = base.elements[d0.hostId];
   const face = w0.start.x + w0.thickness / 2;
@@ -50,6 +57,7 @@ if (V2) {
   if (!r.ok) throw new Error(`moving LIV: ${r.error}`);
   console.log(`v2: living-room run ${((back - front) / IN).toFixed(2)} in between the corners; LIV moved ${(dy / IN).toFixed(2)} in (now ${((front + back) / 2).toFixed(1)})`);
   base = JSON.parse(JSON.stringify(h0.raw));
+  RUN_IN = (back - front) / IN;
   // --opening=<in>: the opening's clear width. Mike, 11 Dec: the corner tape is "bang on", so 56 + 56 on the model's 163.95 in
   // run leaves 51.95: proof v2b uses 52, centred. The kernel has no command that resizes an opening, so the width is set
   // on the bookcase copy directly (centre kept) and Mutiny's checks run on the result as always.
@@ -59,8 +67,11 @@ if (V2) {
     d1.width = mm(ow); d1.offset = d1.offset; // offset is the centre along the host: unchanged
     console.log(`v2: opening width set to ${ow} in (${d1.width} mm), centred; model run − 2 × 56 = ${((back - front) / IN - 112).toFixed(2)} in`);
   }
+  const oh = Number(process.argv.find(a => a.startsWith("--height="))?.slice(9));
+  if (oh > 0) { base.elements[d0.id].height = mm(oh); console.log(`v3: opening height set to ${oh} in`); }
 }
-const TAG = process.argv.some(a => a.startsWith("--opening=")) ? "v2b" : "v2";
+const TAG = V3 ? "v3" : process.argv.some(a => a.startsWith("--opening=")) ? "v2b" : "v2";
+const RECEPT_IN = V3 ? 30 : ROOM.receptacleFromJamb.inches; // v3: Mike's tape, "30 in from the opening": ASSUMED from the jamb
 
 // ── Where things are, read from the model ──
 const els0 = Object.values(base.elements) as any[];
@@ -85,8 +96,8 @@ const vals = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v
 // ── The room's own bits near the opening (stand-ins, sized from photos/typical; tape list) ──
 function context(opts: { hallCasing?: boolean; plug?: boolean; recessed?: boolean } = {}): Placed[] {
   const out: Placed[] = [];
-  const leg = boxPartType("Door casing leg (dark stain)", ROOM.casingProud.inches, CAS / IN, ROOM.openingHeight.inches - OAK / IN, "architecture.walnut_wood", OAK / IN);
-  const head = boxPartType("Door casing head (dark stain)", ROOM.casingProud.inches, door.width / IN + 2 * CAS / IN, CAS / IN, "architecture.walnut_wood", ROOM.openingHeight.inches);
+  const leg = boxPartType("Door casing leg (dark stain)", ROOM.casingProud.inches, CAS / IN, OPEN_H / IN - OAK / IN, "architecture.walnut_wood", OAK / IN);
+  const head = boxPartType("Door casing head (dark stain)", ROOM.casingProud.inches, door.width / IN + 2 * CAS / IN, CAS / IN, "architecture.walnut_wood", OPEN_H / IN);
   const sides: [number, string][] = [[WALL_X + CAS_T / 2, "LIV"], ...(opts.hallCasing ? [[HALL_X - CAS_T / 2, "HALL"] as [number, string]] : [])];
   for (const [x, side] of sides) {
     out.push({ id: `part-bc-casing-${side.toLowerCase()}-f`, mark: `BC-CASING-${side}-F`, name: "casing leg", type: leg, at: { x, y: JAMB_F - CAS / 2 }, values: vals({ standin: "casing: 3.5 in face from photos, 0.75 in proud (tape)" }) });
@@ -97,7 +108,7 @@ function context(opts: { hallCasing?: boolean; plug?: boolean; recessed?: boolea
   const fStart = wall.start.y + 76.2, fLen = JAMB_F - CAS - fStart, bEnd = (cornerB ?? JAMB_B + 900), bLen = bEnd - (JAMB_B + CAS);
   out.push({ id: "part-bc-base-f", mark: "BC-BASE-F", name: "baseboard", type: bb(fLen), at: { x: WALL_X + mm(ROOM.baseProud.inches) / 2, y: fStart + fLen / 2 } });
   out.push({ id: "part-bc-base-b", mark: "BC-BASE-B", name: "baseboard", type: bb(bLen), at: { x: WALL_X + mm(ROOM.baseProud.inches) / 2, y: JAMB_B + CAS + bLen / 2 } });
-  const ry = JAMB_B + mm(ROOM.receptacleFromJamb.inches), rz = ROOM.receptacleHeight.inches + OAK / IN;
+  const ry = JAMB_B + mm(RECEPT_IN), rz = ROOM.receptacleHeight.inches + OAK / IN;
   if (opts.recessed) {
     out.push({ id: "part-bc-receptacle", mark: "BC-RECEPT", name: "recessed receptacle", type: boxPartType("Recessed receptacle (plug sits inside the wall)", 0.05, 6.5, 6.5, "architecture.powder_coat_white", rz - 3.25),
       at: { x: WALL_X + mm(0.025), y: ry }, values: vals({ fix: "recessed (clock-style / TV-box) receptacle: the plug sits behind the wall face" }) });
@@ -181,9 +192,76 @@ function v2Option(): Option {
   };
 }
 
+// ── Proof v3 (12 Dec): the taped 56½ in opening. No leaf that parks clear on ~52 in of wall can close 56½ in alone, so:
+//   V3A: unequal biparting, both leaves park clear of the opening. The TV leaf closes until its trailing edge laps ½ in past
+//        the street jamb, on its own channel stop; the book leaf closes about 5 in, on its own stop, to meet it. The TV sits
+//        about 2¾ in off its leaf's centre so it lands dead centre on the opening.
+//   V3B: one push. The TV leaf is 58 in (the opening + ¾ in laps) and closes alone, centred, TV centred on the leaf; parked,
+//        it stands 5¼ in into the opening (51¼ in clear when open). The book leaf parks clear on the other wall.
+interface V3Layout { key: string; title: string; tv: LeafSpec; bk: LeafSpec; tvParked: number; tvClosed: number; bkParked: number; bkClosed: number; bkAnimate: boolean; ownStops: boolean; corner: number; notes: string[] }
+function v3Layouts(run = RUN_IN): V3Layout[] {
+  const ow = door.width / IN, jamb = ow / 2, cj = (run - ow) / 2, corner = jamb + cj, q = (v: number) => Math.floor(v * 4) / 4;
+  const base = optionAv2({ openingWidth: ow, cornerToJamb: cj });
+  const lap = 0.5, meet = 0.5;
+  // V3A
+  const wA = q(corner - 1 - (jamb + 0.5));
+  const tvA = { ...base.tvLeaf, width: wA, label: "TV leaf" }, bkA = { ...base.bookLeaf, width: wA, label: "book leaf" };
+  const tvAClosedTrail = -(jamb + lap), tvAClosed = tvAClosedTrail + wA / 2, tvAParked = -(jamb + 0.5 + wA / 2);
+  tvA.tvOffset = -tvAClosed; // the TV lands on the opening's centreline when the leaf is closed
+  const bkAParked = jamb + 0.5 + wA / 2, bkAClosed = tvAClosedTrail + wA + meet + wA / 2;
+  // V3B
+  const wTvB = Math.ceil((ow + 1.5) * 4) / 4; // the opening + ¾ in lap each side
+  const tvB = { ...base.tvLeaf, width: wTvB, label: "TV leaf (closes the opening)", tvOffset: 0 };
+  const tvBParked = -(corner - 1 - wTvB / 2), bkBInner = wTvB / 2 + meet, wBkB = q(corner - 1 - bkBInner);
+  const bkB = { ...base.bookLeaf, width: wBkB, label: "book leaf" };
+  const intrude = (tvBParked + wTvB / 2) + jamb;
+  return [
+    { key: "V3A", title: `Option A v3a: unequal biparting, ${wA} in leaves park clear; the TV leaf closes ${(tvAClosed - tvAParked).toFixed(2)} in, the book leaf ${(bkAParked - bkAClosed).toFixed(2)} in; TV dead centre`,
+      tv: tvA, bk: bkA, tvParked: tvAParked, tvClosed: tvAClosed, bkParked: bkAParked, bkClosed: bkAClosed, bkAnimate: true, ownStops: true, corner,
+      notes: [`TV ${(-tvAClosed).toFixed(2)} in off its leaf's centre (toward the leading edge)`, `meeting line ${(tvAClosedTrail + wA).toFixed(2)} in from the centreline (family-room side), ${meet} in gap`] },
+    { key: "V3B", title: `Option A v3b: one push, a ${wTvB} in TV leaf closes the opening alone, TV dead centre; parked it stands ${intrude.toFixed(2)} in into the opening`,
+      tv: tvB, bk: bkB, tvParked: tvBParked, tvClosed: 0, bkParked: bkBInner + wBkB / 2, bkClosed: tvBParked + wTvB / 2 + meet + wBkB / 2, bkAnimate: false, ownStops: false, corner,
+      notes: [`open clear width ${(ow - intrude).toFixed(2)} in (the parked TV leaf covers ${intrude.toFixed(2)} in of the ${ow} in opening)`] },
+  ];
+}
+function v3Option(L: V3Layout): Option {
+  const k = L.key.toLowerCase(), tv = { ...L.tv, bumper: 1 as const }, bk = { ...L.bk, bumper: -1 as const };
+  const depth = tv.depth, x = WALL_X + mm(V2_STANDOFF + depth / 2), Y = (v: number) => OPEN_Y + mm(v);
+  const pin = mm(tv.pins.fromEnd - tv.pins.size / 2), half = mm(0.375);
+  const stops = [Y(L.tvParked) - mm(tv.width / 2) + pin - 3 - half, Y(L.bkParked) + mm(bk.width / 2) - pin + 3 + half];
+  // V3A: each leaf has its own closed stop in the channel (the TV leaf's leading pin never reaches the book leaf's stop, and back).
+  if (L.ownStops) stops.push(Y(L.tvClosed) + mm(tv.width / 2) - pin + 3 + half, Y(L.bkClosed) - mm(bk.width / 2) + pin - 3 - half);
+  const from = Y(-L.corner + 0.5), to = Y(L.corner - 0.5);
+  const leafVals = (s: LeafSpec) => vals({ option: L.key, leaf: s.label, width_in: s.width, depth_in: s.depth, height_in: s.height, tv_offset_in: s.tv ? s.tvOffset : undefined, standoff_in: V2_STANDOFF });
+  // The same layout if the tape is right (56 + 56½ + 56 = 168½ in corner to corner, 4.55 in more than the model): design
+  // numbers only. The kernel can't stretch the room (moving the family-room wall refuses: DIN-POCKET no longer fits), so
+  // Moves checks the model-fit leaves.
+  const T = v3Layouts(door.width / IN + 2 * TAPED.cornerToJamb.inches).find(t => t.key === L.key)!;
+  const tapeFit = { runIn: door.width / IN + 2 * TAPED.cornerToJamb.inches, corner: T.corner, tvParked: T.tvParked, tvClosed: T.tvClosed, bkParked: T.bkParked, bkClosed: T.bkClosed, notes: T.notes,
+    leaves: [T.tv, T.bk].map(s => ({ label: s.label, sizeIn: [s.width, s.depth, s.height], tvOffsetIn: s.tv ? s.tvOffset : undefined, bookFt: bookFeet(s), mechanics: mechanics(s) })) };
+  return {
+    tapeFit,
+    key: L.key, file: `chester-bookcases-A-${L.key.toLowerCase()}.model.json`, title: L.title,
+    parts: [
+      ...slideHardware(k, WALL_X, 1, depth, from, to, stops, `option ${L.key}`, { top: tv.height, ledgerT: 0.75, standoff: V2_STANDOFF, step: STEP }),
+      { id: `part-bc-${k}-front`, mark: `BC-${L.key}-TV`, name: tv.label, type: leafPartType(tv, { floorZ: OAK, railTop: RAIL }), at: { x, y: Y(L.tvParked) }, values: leafVals(tv) },
+      { id: `part-bc-${k}-back`, mark: `BC-${L.key}-BOOK`, name: bk.label, type: leafPartType(bk, { floorZ: OAK, railTop: RAIL }), at: { x, y: Y(L.bkParked) }, values: leafVals(bk) },
+    ],
+    movers: [
+      { partId: `part-bc-${k}-front`, mark: `BC-${L.key}-TV`, kind: "slide", axis: [0, 1, 0], travelMm: mm(L.tvClosed - L.tvParked), label: "TV leaf, parked → closed (TV on the centreline)", alone: !L.ownStops },
+      { partId: `part-bc-${k}-back`, mark: `BC-${L.key}-BOOK`, kind: "slide", axis: [0, -1, 0], travelMm: mm(L.bkParked - L.bkClosed), label: L.ownStops ? "book leaf, parked → closed (meets the TV leaf)" : "book leaf, parked → across the opening (TV leaf parked)", alone: !L.ownStops, animate: L.bkAnimate },
+    ],
+    leaves: [{ spec: tv, partId: `part-bc-${k}-front` }, { spec: bk, partId: `part-bc-${k}-back` }],
+    context: [...context({ recessed: true }), ...stepBaseboard()],
+    notes: [`layout (in from the opening centreline, + family-room side): corners ±${L.corner.toFixed(3)}; TV leaf ${tv.width} parks at ${L.tvParked.toFixed(3)}, closes at ${L.tvClosed.toFixed(3)}; book leaf ${bk.width} parks at ${L.bkParked.toFixed(3)}, closes at ${L.bkClosed.toFixed(3)}`,
+      `opening ${(door.width / IN).toFixed(2)} × ${(OPEN_H / IN).toFixed(2)} in (taped 12 Dec); receptacle ${RECEPT_IN} in from the family-room jamb (assumed from the jamb), ${ROOM.receptacleHeight.inches} in up`,
+      `model run between the corners ${RUN_IN.toFixed(2)} in; taped corner-to-jamb 56 each side would need ${(door.width / IN + 112).toFixed(2)}: leaves sized to the model's ${((RUN_IN - door.width / IN) / 2).toFixed(3)}`, ...L.notes],
+  };
+}
+
 // ── The options ──
 interface Mover { partId: string; mark: string; kind: "slide" | "swing"; axis: [number, number, number]; travelMm: number; label: string; alone?: boolean; animate?: boolean }
-interface Option { key: string; file: string; title: string; parts: Placed[]; movers: Mover[]; leaves: { spec: LeafSpec; partId: string; pivot?: { offsetIn: number; spanIn: number } }[]; context: Placed[]; notes: string[] }
+interface Option { tapeFit?: Record<string, unknown>; key: string; file: string; title: string; parts: Placed[]; movers: Mover[]; leaves: { spec: LeafSpec; partId: string; pivot?: { offsetIn: number; spanIn: number } }[]; context: Placed[]; notes: string[] }
 
 function slidingOption(key: string, title: string, depth: number, booksPerFt: [number, number] | undefined, file: string): Option {
   const front = { ...option1Leaf(`${key}-F`, { tv: true, depth, booksPerFt }), bumper: 1 as const };
@@ -287,7 +365,7 @@ function fixedOption(): Option {
   };
 }
 
-const OPTIONS: Option[] = V2 ? [v2Option()] : [
+const OPTIONS: Option[] = V3 ? v3Layouts().map(v3Option) : V2 ? [v2Option()] : [
   slidingOption("1", "Option 1 (Mike's): biparting 12 in leaves on wheels, top track for tip only", 12, undefined, "chester-bookcases.model.json"),
   slidingOption("A", "Option A: biparting shallow 8½ in leaves", 8.5, [14, 18], "chester-bookcases-A.model.json"),
   pivotOption(),
@@ -324,27 +402,28 @@ for (const opt of OPTIONS) {
     return {
       partId: l.partId, label: l.spec.label, sizeIn: [l.spec.width, l.spec.depth, l.spec.height], bookFt: bookFeet(l.spec), booksPerFt: l.spec.booksPerFt,
       weightLb: { low: low.lb, high: books.lb, empty: empty.lb }, comIn: { fromBack: books.x, up: books.z }, breakdown: books.parts,
-      perWheelLb: ["1", "A", "A2"].includes(opt.key) ? Math.round(books.lb / (2 * (l.spec.wheelsPerRail ?? 2))) : undefined,
+      perWheelLb: ["1", "A", "A2", "V3A", "V3B"].includes(opt.key) ? Math.round(books.lb / (2 * (l.spec.wheelsPerRail ?? 2))) : undefined,
       stopLiftG: ["1", "A", "A2"].includes(opt.key) ? stopLiftG(l.spec, books) : undefined,
       pivotHeadLb: l.pivot ? pivotHeadLb(books, l.pivot.offsetIn, l.pivot.spanIn) : undefined,
       tips,
+      mechanics: V3 ? mechanics(l.spec) : undefined,
     };
   });
   const out = path.join(outDir, opt.file);
   fs.writeFileSync(out, JSON.stringify({ ...h.raw, revision: 0 }));
   // Fix variants for the move check: the receptacle with nothing plugged in, and a recessed receptacle.
   const variants: Record<string, string> = {};
-  const fixes: [string, Placed[]][] = opt.key === "A2" ? [["plug", [...context(), ...stepBaseboard()]]] : opt.key === "1" || opt.key === "A" ? [["noplug", context({ plug: false })], ["recessed", context({ recessed: true })]] : [];
+  const fixes: [string, Placed[]][] = opt.key === "A2" || opt.key.startsWith("V3") ? [["plug", [...context(), ...stepBaseboard()]]] : opt.key === "1" || opt.key === "A" ? [["noplug", context({ plug: false })], ["recessed", context({ recessed: true })]] : [];
   for (const [tag, ctx] of fixes) {
     const hv = new House(structuredClone(base));
     for (const p of [...ctx, ...opt.parts]) hv.apply([{ type: "place_part", partId: p.id, typeId: `chester.bookcases.${p.id.replace(/^part-bc-/, "")}`, partType: p.type, levelId: level, position: p.at, rotationDeg: p.turn ?? 0, mark: p.mark }], "variant", [p.id], { force: true });
     const f = path.join(outDir, "variants", opt.file.replace(".model.json", `.${tag}.model.json`));
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ ...hv.raw, revision: 0 })); variants[tag] = path.relative(outDir, f);
   }
-  report.options.push({ key: opt.key, title: opt.title, file: opt.file, variants, partNotes: Object.fromEntries(all.filter(p => p.values).map(p => [p.mark, Object.fromEntries(Object.entries(p.values!).map(([k, v]) => [k.replace("chester.bookcases.", ""), v]))])), notes: opt.notes, log, refused, newProblems: after.map(p => ({ severity: p.severity, message: p.message, ids: p.ids })), swing, movers: opt.movers, leaves });
+  report.options.push({ key: opt.key, tapeFit: opt.tapeFit, title: opt.title, file: opt.file, variants, partNotes: Object.fromEntries(all.filter(p => p.values).map(p => [p.mark, Object.fromEntries(Object.entries(p.values!).map(([k, v]) => [k.replace("chester.bookcases.", ""), v]))])), notes: opt.notes, log, refused, newProblems: after.map(p => ({ severity: p.severity, message: p.message, ids: p.ids })), swing, movers: opt.movers, leaves });
   console.log(`\n${opt.title}\n  wrote ${out}  (${all.length} parts, ${refused.length} refused, ${after.length} new problems)`);
   for (const p of after) console.log(`   ! ${p.severity}: ${p.message}`);
-  for (const l of leaves) console.log(`   ${l.label}: ${l.weightLb.empty}–${l.weightLb.high} lb, ${l.bookFt} ft of shelf; max top-track reaction ${Math.max(0, ...l.tips.map(t => t.trackReactionLb))} lb${l.pivotHeadLb ? `; head pivot ${l.pivotHeadLb} lb` : ""}`);
+  for (const l of leaves) console.log(`   ${l.label}: ${l.weightLb.empty}–${l.weightLb.high} lb, ${l.bookFt} ft of shelf; ${l.mechanics ? `min guide at wheel lift (NOT a design load) ${l.mechanics.guide.full.minGuide50AtTopShelfLb.toFixed(1)}/${l.mechanics.guide.empty.minGuide50AtTopShelfLb.toFixed(1)} lb full/empty (cap ${l.mechanics.guide.empty.minGuide50AtCapLb.toFixed(1)}); unrestrained tip at ${l.mechanics.guide.empty.unrestrainedTipPullLb.toFixed(1)} lb; stop g global ${l.mechanics.stops.uniform.full.global.toFixed(3)}, first row ${l.mechanics.stops.uniform.full.firstRow.toFixed(3)}, worst fill ${l.mechanics.stops.worst.firstRow.toFixed(3)}` : `max top-track reaction ${Math.max(0, ...l.tips.map(t => t.trackReactionLb))} lb`}${l.pivotHeadLb ? `; head pivot ${l.pivotHeadLb} lb` : ""}`);
   for (const r of refused) console.log("   REFUSED", r);
 }
 const reportFile = path.join(outDir, V2 ? `bookcases-${TAG}.report.json` : "bookcases-twin.report.json");
