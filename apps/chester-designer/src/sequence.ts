@@ -46,3 +46,70 @@ export function liveIds(rows: readonly Change[], now: ModelState): string[] {
   return [...new Set(rows.flatMap(({ id }) => id && Object.hasOwn(now.elements, id)
     && now.elements[id]?.id === id ? [id] : []))].sort();
 }
+
+/** Use the card’s rows verbatim. Classify by model identity and typed geometry,
+ * not copy such as “Removed”, and never manufacture ids for circuit notes.
+ * Wall, ceiling and kitchen scope prompts a check with each rough-in trade,
+ * not a prediction that every trade will be needed. */
+export function draftSteps(rows: Change[], base: ModelState, now: ModelState): Step[] {
+  const review: Change[] = [], walls: Change[] = [], ceiling: Change[] = [], demo: Change[] = [];
+  const close: Change[] = [], finish: Change[] = [], books: Change[] = [];
+  const electrical: Change[] = [], plumbing: Change[] = [], hvac: Change[] = [];
+  for (const row of rows) {
+    const old = row.id ? base.elements[row.id] : undefined;
+    const current = row.id ? now.elements[row.id] : undefined;
+    const element = current ?? old;
+    if (row.group === "Applied tape") { review.push(row); continue; }
+    if (row.group === "Breakers") { electrical.push(row); continue; }
+    if (row.id && !element) { review.push(row); continue; }
+    const wall = row.group === "Walls";
+    const lid = element?.kind === "ceiling";
+    if (old && (!current || wall || lid)) {
+      (wall ? walls : lid ? ceiling : demo).push(row);
+      if (!current && !wall && !lid) continue;
+    }
+    if (row.group === "Bookcases") { books.push(row); continue; }
+    if (wall || lid || row.group === "Kitchen") {
+      electrical.push(row); plumbing.push(row); hvac.push(row);
+      close.push(row); finish.push(row);
+      continue;
+    }
+    const type = current?.kind === "part" ? now.elements[current.typeId] : undefined;
+    const domain = current?.kind === "run_segment" || current?.kind === "run_fitting"
+      ? current.domain : type?.kind === "part_type" ? type.definition.category : "";
+    switch (domain) {
+      case "electrical_equipment": case "electrical_device": case "lighting_fixture": case "conduit":
+        electrical.push(row); break;
+      case "plumbing_fixture": case "pipe_accessory": case "pipe":
+        plumbing.push(row); break;
+      case "duct_accessory": case "mechanical_equipment": case "air_terminal": case "duct":
+        hvac.push(row); break;
+      default:
+        if (row.group === "Other geometry") { review.push(row); continue; }
+    }
+    finish.push(row);
+  }
+
+  const steps: Step[] = [];
+  // Omit empty stages and bridge across them, preserving parallel rough-ins.
+  let prior: string[] = [];
+  function stage(...items: [string, string, string, Change[]][]) {
+    const next: string[] = [];
+    for (const [id, title, trade, changes] of items) {
+      if (!changes.length) continue;
+      steps.push({ id, title, trade, changes, after: prior, days: 1 });
+      next.push(id);
+    }
+    if (next.length) prior = next;
+  }
+  stage(["review", "Verify scope", "Site lead", review]);
+  stage(["walls", "Demo · walls", "Demolition", walls], ["demo", "Demo · removals", "Demolition", demo]);
+  stage(["ceiling", "Demo · ceiling", "Demolition", ceiling]);
+  stage(["electrical", "Rough-in · power", "Electrician", electrical],
+    ["plumbing", "Rough-in · water", "Plumber", plumbing], ["hvac", "Rough-in · HVAC", "HVAC", hvac]);
+  stage(["inspect", "Inspections (placeholder)", "Site lead + inspectors", [...new Set([...electrical, ...plumbing, ...hvac])]]);
+  stage(["close", "Close-up · drywall", "Drywall crew", close]);
+  stage(["finish", "Finish", "Finish trades", finish]);
+  stage(["bookcases", "Bookcases", "Cabinetmaker", books]);
+  return steps;
+}
