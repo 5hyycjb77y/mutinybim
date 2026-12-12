@@ -29,6 +29,13 @@ const accentColor = "var(--mutiny-focus-ring)";
 let choice: BookcaseChoice = { ...DEFAULT_CARD_INPUTS, tv: 0, book: 0, receptacle: "recessed" };
 export function shareBookcases(): BookcaseChoice { return { ...choice }; }
 
+// Session-only study for the Pieces tab. Never insert the raw receipt in Share or a saved model.
+let localReport: unknown;
+export function openingStudy() {
+  const { tv: _tv, book: _book, receptacle, ...input } = choice;
+  return { input, report: localReport, receptacle };
+}
+
 const results = { clear: "Clear", blocked: "Blocked", "not-proven": "Not proven" };
 type Position = { leaf: LeafKey; pct: number };
 
@@ -43,7 +50,8 @@ export function BookcasesCard({ retain = false, stage }: { retain?: boolean; sta
   useEffect(() => {
     if (retain) choice = { ...input, ...slide, receptacle };
   }, [retain, input, slide, receptacle]);
-  const [report, setReport] = useState<unknown>();
+  const [report, setReport] = useState<unknown>(() => retain ? localReport : undefined);
+  useEffect(() => { if (retain) localReport = report; }, [retain, report]);
   const [uploadError, setUploadError] = useState(false);
   const fileRead = useRef(0);
   const preview = useMemo(() => bookcasePreview(input), [input]);
