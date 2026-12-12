@@ -144,11 +144,12 @@ make a measured height impossible even when the number itself is plausible.
 - If the target ID is missing from the script's read slice, include the
   opening, wall, and element type in `reads.kinds`, then inspect the target
   again.
-- If the observation reports **Can't compare**, resolve the named geometry or
-  remeasure on the model's supported datum. Do not choose a nearby wall,
+- If the observation has `withinTolerance: null` or a `reason`, resolve the named
+  geometry or remeasure on the model's supported datum. Do not choose a nearby wall,
   room face, or level as a substitute.
-- If `measured.apply` says that geometry kind is unsupported, keep the
-  reading and comparison. The current kit does not move wall endpoints or
+- If `measured.apply` returns `status: "refused"`, read its reason and keep
+  the observation. Unsupported geometry can still be compared when its named
+  anchors resolve. The current kit does not move wall endpoints or
   edit room and level geometry from those readings.
 - If a host-fit check refuses an opening change, keep the measurement. Review
   the wall, sill, overlap, and opening constraints before making a separate
