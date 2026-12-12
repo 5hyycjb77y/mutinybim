@@ -33,6 +33,7 @@ import { renderChanges, unmountChanges } from "./changes-card";
 import { renderShare, unmountShare } from "./share-action";
 import { captureDesign } from "./share-capture";
 import { loadTape } from "./tape";
+import { bookcaseAnchor } from "./bookcase-stage";
 import { renderBookcases, unmountBookcases, shareBookcases } from "./bookcases-card";
 import { tapeMeasurements } from "./tape-measurements";
 import { renderTape, unmountTape } from "./tape-tab";
@@ -296,7 +297,15 @@ function renderPanel() {
     base: original, now: house.raw, map: circuitsMap(house), tape: appliedTape, differentBase: workBaked !== data.baked,
   });
   else if (tab === "share") renderShare(P, currentSnapshot);
-  else if (tab === "bookcases") renderBookcases(P);
+  else if (tab === "bookcases") {
+    const anchor = bookcaseAnchor(house.raw.elements);
+    renderBookcases(P, anchor ? {
+      scene: viewer.scene, anchor,
+      frame: box => { void viewer.frame(box, false); },
+      // As in Shower, a scene helper doesn't change the model or wake the idle renderer.
+      invalidate: () => { Object.assign(viewer, { renderDirty: true }); },
+    } : undefined);
+  }
   else if (tab === "tape") {
     const model = house.raw;
     const pads = Object.values(model.elements).filter(e => e.kind === "part" && e.mark === "X-HP-PAD");

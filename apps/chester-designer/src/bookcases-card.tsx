@@ -1,9 +1,11 @@
 import type { BookcaseChoice } from "./share-format";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Label, MutinyThemeProvider, NativeSelect } from "@permitzip/bim-ui";
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Label, MutinyThemeProvider, NativeSelect } from "@permitzip/bim-ui";
+import { readSlide, sampleSlide } from "./bookcase-playback";
+import { mountLeafStudy, type BookcaseStage } from "./bookcase-stage";
 import { panelScheme } from "./panel-scheme";
-import { bookcasePreview, DEFAULT_CARD_INPUTS, storedTravelStatus, type CardInputs, type LeafKey, type Receptacle } from "./bookcases-card-model";
+import { bookcasePreview, DEFAULT_CARD_INPUTS, type CardInputs, type LeafKey, type Receptacle } from "./bookcases-card-model";
 
 const labels: Record<keyof CardInputs, string> = {
   openingWidth: "Opening width (in)",
@@ -25,7 +27,10 @@ const accentColor = "var(--mutiny-focus-ring)";
 let choice: BookcaseChoice = { ...DEFAULT_CARD_INPUTS, tv: 0, book: 0, receptacle: "recessed" };
 export function shareBookcases(): BookcaseChoice { return { ...choice }; }
 
-export function BookcasesCard({ retain = false }: { retain?: boolean } = {}) {
+const results = { clear: "Clear", blocked: "Blocked", "not-proven": "Not proven" };
+type Position = { leaf: LeafKey; pct: number };
+
+export function BookcasesCard({ retain = false, stage }: { retain?: boolean; stage?: BookcaseStage } = {}) {
   const id = useId();
   const [input, setInput] = useState<CardInputs>(() => {
     const { openingWidth, frontWall, backWall, depth, books } = retain ? choice : DEFAULT_CARD_INPUTS;
@@ -39,7 +44,40 @@ export function BookcasesCard({ retain = false }: { retain?: boolean } = {}) {
   const [report, setReport] = useState<unknown>();
   const [uploadError, setUploadError] = useState(false);
   const fileRead = useRef(0);
-  const preview = bookcasePreview(input);
+  const preview = useMemo(() => bookcasePreview(input), [input]);
+  const slides = useMemo(() => ({
+    tv: readSlide(report, input, "tv", receptacle),
+    book: readSlide(report, input, "book", receptacle),
+  }), [report, input, receptacle]);
+  // Playback is ephemeral. Neither the loaded evidence nor its animation writes to the house.
+  const [pose, setPose] = useState<Position>();
+  const [play, setPlay] = useState<Position>();
+  const study = useRef<ReturnType<typeof mountLeafStudy> | undefined>(undefined);
+  const showing = !!pose && !!slides[pose.leaf];
+
+  function stop() { setPlay(undefined); setPose(undefined); }
+  useEffect(() => {
+    if (!play) return;
+    let start: number | undefined;
+    const tick = (time: number) => {
+      start ??= time;
+      const pct = Math.min(100, play.pct + (time - start) / 30);
+      setPose({ leaf: play.leaf, pct });
+      if (pct < 100) handle = requestAnimationFrame(tick);
+      else setPlay(undefined);
+    };
+    let handle = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(handle);
+  }, [play]);
+
+  useEffect(() => {
+    if (!stage || !preview || !showing) return;
+    study.current = mountLeafStudy(stage, preview.layout);
+    return () => { study.current?.dispose(); study.current = undefined; };
+  }, [stage, preview, showing]);
+  useEffect(() => {
+    if (pose) study.current?.pose(pose.leaf, sampleSlide(slides[pose.leaf], pose.pct / 100).dyMm);
+  }, [pose, slides, stage, preview]);
 
   return <Card>
     <CardHeader>
@@ -52,13 +90,13 @@ export function BookcasesCard({ retain = false }: { retain?: boolean } = {}) {
           <Label htmlFor={id + key}>{labels[key]}</Label>
           <Input id={id + key} type="number" min={key === "books" ? 0 : 0.25} step="any"
             value={Number.isFinite(input[key]) ? input[key] : ""}
-            onChange={event => setInput({ ...input, [key]: event.currentTarget.valueAsNumber })} />
+            onChange={event => { stop(); setInput({ ...input, [key]: event.currentTarget.valueAsNumber }); }} />
         </Field>)}
       </div>
       <Field>
         <Label htmlFor={id + "socket"}>Receptacle</Label>
         <NativeSelect id={id + "socket"} value={receptacle}
-          onChange={event => setReceptacle(event.currentTarget.value === "plug" ? "plug" : "recessed")}>
+          onChange={event => { stop(); setReceptacle(event.currentTarget.value === "plug" ? "plug" : "recessed"); }}>
           <option value="recessed">Recessed</option>
           <option value="plug">Plain with plug</option>
         </NativeSelect>
@@ -70,6 +108,7 @@ export function BookcasesCard({ retain = false }: { retain?: boolean } = {}) {
         <Label htmlFor={id + "proof"}>Load saved travel report (optional)</Label>
         <Input id={id + "proof"} type="file" accept=".json,application/json" onChange={async event => {
           const file = event.currentTarget.files?.[0], ticket = ++fileRead.current;
+          stop();
           setReport(undefined);
           setUploadError(false);
           if (!file) return;
@@ -82,25 +121,43 @@ export function BookcasesCard({ retain = false }: { retain?: boolean } = {}) {
           }
         }} />
         <small>Read only in this tab. Checks cover the saved model slice and full stroke, not this plan preview or the current house.</small>
+        <small>{stage ? "Play or scrub a matching A2 report to preview one leaf in 3D at the current opening." : "Plan only: 3D opening or floor unavailable."} Unchecked gaps are not proven.</small>
+        {report !== undefined && (!slides.tv || !slides.book) && <small role="status">Play needs a matching saved stroke for each leaf. Check the dimensions and receptacle.</small>}
         {uploadError && <small role="status">Could not read the report. Travel is not proven.</small>}
       </Field>
       {!preview ? <p role="status">No estimate: enter valid dimensions with enough wall for both leaves and the TV mount.</p>
         : (["tv", "book"] as const).map(leaf => {
-          const l = preview.layout, travel = slide[leaf] / 100;
+          const pct = pose?.leaf === leaf ? pose.pct : slide[leaf];
+          const l = preview.layout, travel = pct / 100;
+          const playing = play?.leaf === leaf;
           const parked = leaf === "tv" ? l.tvParked : l.bookParked, closed = leaf === "tv" ? l.tvClosed : l.bookClosed;
           const tv = leaf === "tv" ? parked + (closed - parked) * travel : l.tvParked;
           const book = leaf === "book" ? parked + (closed - parked) * travel : l.bookParked;
           const left = -input.openingWidth / 2 - input.frontWall - 3, right = input.openingWidth / 2 + input.backWall + 3;
-          const state = storedTravelStatus(report, input, leaf, receptacle);
+          const saved = slides[leaf], sample = sampleSlide(saved, travel);
           const est = preview[leaf];
           const body = (x: number, w: number, active: boolean) => <rect x={x - w / 2} y="6" width={w} height={input.depth}
             stroke={active ? accentColor : lineColor} fill={fillColor} strokeWidth="1.25" />;
           return <section key={leaf} aria-label={names[leaf]}>
             <h3>{names[leaf]}</h3>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+              <Button type="button" disabled={!saved} onClick={() => {
+                if (playing) { setPlay(undefined); return; }
+                const start = { leaf, pct: pct === 100 ? 0 : pct };
+                setPose(start);
+                setPlay(start);
+              }}>{playing ? "Pause" : "Play"} {names[leaf]}</Button>
+              <span>Saved at this position: {results[sample.status]}</span>
+            </div>
             <Label htmlFor={id + leaf}>Travel: {format(Math.abs(closed - parked) * travel)} in of {format(Math.abs(closed - parked))} in</Label>
-            <Input id={id + leaf} type="range" min="0" max="100" step="1" value={slide[leaf]}
-              aria-valuetext={slide[leaf] === 0 ? "Parked" : slide[leaf] === 100 ? "Closed" : slide[leaf] + "% of travel"}
-              onChange={event => setSlide({ ...slide, [leaf]: event.currentTarget.valueAsNumber })}
+            <Input id={id + leaf} type="range" min="0" max="100" step="any" value={pct}
+              aria-valuetext={pct === 0 ? "Parked" : pct === 100 ? "Closed" : format(pct) + "% of travel"}
+              onChange={event => {
+                const value = event.currentTarget.valueAsNumber;
+                setPlay(undefined);
+                setPose(saved ? { leaf, pct: value } : undefined);
+                setSlide({ ...slide, [leaf]: value });
+              }}
               style={{ accentColor }} />
             <svg role="img" aria-label={names[leaf] + " in plan, the other leaf is parked"} viewBox={`${left} -3 ${right - left} ${input.depth + 23}`}
               width="100%" height="85" stroke={lineColor}>
@@ -110,7 +167,7 @@ export function BookcasesCard({ retain = false }: { retain?: boolean } = {}) {
               {body(book, l.bookLeaf.width, leaf === "book")}
               <text x="0" textAnchor="middle" y={input.depth + 15} stroke="none" fill={numberColor} fontSize="5">Opening</text>
             </svg>
-            <p role="status"><Badge>Stored full-stroke result: {state === "clear" ? "Clear" : state === "blocked" ? "Blocked" : "Not proven"}</Badge></p>
+            <p role="status"><Badge>Stored full-stroke result: {results[saved?.state ?? "not-proven"]}</Badge></p>
             <p>{format(est.spec.width)} × {format(est.spec.depth)} × {format(est.spec.height)} in;
               {" "}{format(est.emptyLb)} lb empty / {format(est.fullLb)} lb loaded.
               {" "}Average {format(est.averageWheelLb)} lb per wheel; not a peak or rating.
@@ -123,13 +180,13 @@ export function BookcasesCard({ retain = false }: { retain?: boolean } = {}) {
 }
 
 let root: Root | undefined;
-export function renderBookcases(host: HTMLElement) {
+export function renderBookcases(host: HTMLElement, stage?: BookcaseStage) {
   if (!root) {
     const mount = host.ownerDocument.createElement("div");
     host.replaceChildren(mount);
     root = createRoot(mount);
   }
-  root.render(<MutinyThemeProvider className="bookcases-card" colorScheme={panelScheme(host)}><BookcasesCard retain /></MutinyThemeProvider>);
+  root.render(<MutinyThemeProvider className="bookcases-card" colorScheme={panelScheme(host)}><BookcasesCard retain stage={stage} /></MutinyThemeProvider>);
 }
 export function unmountBookcases() {
   root?.unmount();

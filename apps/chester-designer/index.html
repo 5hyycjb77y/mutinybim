@@ -81,6 +81,8 @@
   #panel .bookcases-card [data-slot="card-description"], #panel .bookcases-card small { color:var(--mutiny-muted); }
   #panel .bookcases-card [data-slot="card-content"], #panel .bookcases-card [data-slot="field"] { display:grid; gap:0.5rem; }
   #panel .bookcases-card [data-slot="input"], #panel .bookcases-card [data-slot="native-select"] { width:100%; min-height:2.5rem; min-width:0; padding:0.25rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .bookcases-card [data-slot="button"] { min-height:2.75rem; padding:0.5rem 0.75rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  #panel .bookcases-card [data-slot="button"]:disabled { color:var(--mutiny-muted); cursor:not-allowed; }
   #panel .bookcases-card :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
   /* The Tape tab uses the same shared components: same tokens, so its text follows the card in dark mode. */
   #panel .tape-tab { color:var(--mutiny-text); font-family:var(--mutiny-font-body); }
