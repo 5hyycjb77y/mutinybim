@@ -14,11 +14,9 @@ interface Props {
   viewer?: SequenceViewer;
 }
 
-function chart(steps: Step[]) {
-  try {
-    const plan = schedule(steps);
-    const span = Math.max(...plan.map(s => s.end));
-    return <figure>
+function chart(plan: (Step & { start: number; end: number })[]) {
+  const span = Math.max(...plan.map(s => s.end));
+  return <figure>
       <figcaption>Day 1 to {span} · placeholder</figcaption>
       <svg role="img" aria-label="Work by day, numbered below" width="100%" viewBox={"0 0 200 " + (plan.length * 18)}>
         {plan.map((s, i) => <g key={s.id} transform={"translate(0 " + (i * 18) + ")"}>
@@ -28,10 +26,7 @@ function chart(steps: Step[]) {
           <rect data-step={s.id} x={20 + 180 * s.start / span} y={4} width={180 * s.days / span} height={10}/>
         </g>)}
       </svg>
-    </figure>;
-  } catch (e) {
-    return <p role="alert">{e instanceof Error ? e.message : "Draft unavailable."}</p>;
-  }
+  </figure>;
 }
 
 /** Embedded inside Changes. No pricing, edits to the model, or stored dates. */
@@ -70,6 +65,8 @@ export function WorkSequence({ rows, base, now, viewer }: Props) {
   const steps = schedule(draftSteps(rows, base, now)).map(step => ({
     ...step, days: Number(durations[step.id] ?? step.days),
   }));
+  const invalid = (step: Step) => !Number.isInteger(step.days) || step.days < 1 || step.days > 365;
+  const plan = steps.some(invalid) ? null : schedule(steps);
   const number = (id: string) => steps.findIndex(s => s.id === id) + 1;
   return <details className="work-sequence" onToggle={e => {
     if (!e.currentTarget.open) { clear(); setNotice(""); }
@@ -77,23 +74,26 @@ export function WorkSequence({ rows, base, now, viewer }: Props) {
     <summary>Draft work sequence</summary>
     <small>Discussion only, not a construction schedule or sign-off. Confirm scope, order and inspections with the trades.
       Wall, ceiling and kitchen changes prompt all three rough-in checks.</small>
-    {chart(steps)}
+    {plan ? chart(plan) : <p role="alert">Use 1–365 whole days for each step to see the chart.</p>}
     <small>Adjust placeholder days here. Leaving Changes or changing the design resets this draft.</small>
     <p role="status">{notice}</p>
     {steps.map((step, i) => {
       const ids = liveIds(step.changes, now);
+      const timing = plan?.[i];
       const label = step.title + " · placeholder days";
       return <div key={step.id} className="sequence-row">
         <Button type="button" disabled={!viewer || !ids.length} onClick={() => void show(step.changes)}>
           {i + 1}. {step.title}{ids.length ? " · Show in 3D" : " · No live IDs"}
         </Button>
         <div>{step.trade} · {step.after.length ? "After " + step.after.map(number).join(", ") : "Start"}</div>
+        {timing && <small>{timing.days === 1 ? "Day " + timing.end : "Days " + (timing.start + 1) + "–" + timing.end}</small>}
         <Label>Placeholder days
           <Input type="number" aria-label={label} min={1} max={365} step={1}
             value={durations[step.id] ?? "1"}
-            aria-invalid={!Number.isInteger(step.days) || step.days < 1 || step.days > 365}
+            aria-invalid={invalid(step)}
             onChange={e => setDurations({ ...durations, [step.id]: e.currentTarget.value })}/>
         </Label>
+        {invalid(step) && <small>Enter 1–365 whole days.</small>}
         <details>
           <summary>Related changes ({step.changes.length})</summary>
           {step.changes.map((row, j) => liveIds([row], now).length && viewer

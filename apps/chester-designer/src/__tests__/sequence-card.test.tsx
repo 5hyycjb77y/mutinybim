@@ -34,7 +34,7 @@ test.each(["light","dark"])("320px host · Changes → edit placeholder → nati
   const query = within(host);
   fireEvent.click(query.getByText("Draft work sequence"));
   const region = host.querySelector<HTMLElement>(".work-sequence")!;
-  expect(region.closest(".changes-card")).not.toBeNull();
+  expect(region.closest(".changes-card")).toHaveAttribute("data-mutiny-scheme",scheme);
   expect(region.querySelector("svg")).toHaveAttribute("width","100%");
   expect(region.textContent).not.toContain("$");
   const power = within(region).getByLabelText(/Rough-in · power.*placeholder/i);
@@ -60,4 +60,22 @@ test.each(["light","dark"])("320px host · Changes → edit placeholder → nati
   act(() => renderChanges(host, { base, now: base, map, differentBase: false, viewer }));
   expect(groupRoot.children).toHaveLength(0);
   expect(query.queryByText("Draft work sequence")).toBeNull();
+});
+
+test("a pending camera frame cannot resurrect an obsolete highlight", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const { A, B } = demoKitchenOptions();
+  const base = A!.state, now = B!.state;
+  let finish!: (ok: boolean) => void;
+  const viewer = {
+    frameElements: () => new Promise<boolean>(resolve => { finish = resolve; }),
+    setGroupSelection: jest.fn(),
+  };
+  act(() => renderChanges(host, { base, now, map: originalMap(base), differentBase: false, viewer }));
+  fireEvent.click(within(host).getByText("Draft work sequence"));
+  fireEvent.click(within(host).getByRole("button", { name: /Rough-in · power/ }));
+  act(() => unmountChanges());
+  await act(async () => { finish(true); });
+  expect(viewer.setGroupSelection).not.toHaveBeenCalled();
 });

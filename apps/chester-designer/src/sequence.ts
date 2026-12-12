@@ -64,9 +64,10 @@ export function draftSteps(rows: Change[], base: ModelState, now: ModelState): S
     if (row.id && !element) { review.push(row); continue; }
     const wall = row.group === "Walls";
     const lid = element?.kind === "ceiling";
-    if (old && (!current || wall || lid)) {
+    // A changed finish or dimension is not evidence of demolition.
+    if (old && !current) {
       (wall ? walls : lid ? ceiling : demo).push(row);
-      if (!current && !wall && !lid) continue;
+      if (!wall && !lid) continue;
     }
     if (row.group === "Bookcases") { books.push(row); continue; }
     if (wall || lid || row.group === "Kitchen") {
