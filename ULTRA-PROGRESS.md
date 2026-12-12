@@ -11,6 +11,8 @@
 
 ## First implementation review
 
+- **ran** — With the operator's confirmation, fork main fast-forwarded from `3b8bb6d758721871a418d67a218d51169dd36b33` to `68e60e4f51c8918bdae3a6bd4a96de2c40743311`. A fresh Git transport read on the fork returned the same full SHA. Repository Actions remained disabled immediately before the push.
+
 - **ran** — Initial checkpoint `8f2ea076`. Recovered the original Task 13 design from its DCO patch return for commit `7d2889b48a71b09c5710240a9eb7f4fe93b2975b`. The original document SHA-256 is `781595662b1cd26bdd8b470dd9642d4f2881e40d610dc3d598efd5da148832ac`. The return records that this branch had never been pushed.
 - **ran** — The WS1 Showcase exercises one synthetic 914 mm door against a 965 mm reading. Review exposed risks around retyping with inherited parameters, recording the observer, and keeping comparison datums stable.
 - **ran** — WS2 corpus commit `e7652bc8` adds the first seeded outline checks. The room-derived ceiling regression and that corpus passed in the implementation checkout. Raw fallback and production callers remain under review.
