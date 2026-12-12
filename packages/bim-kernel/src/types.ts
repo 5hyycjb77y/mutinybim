@@ -184,6 +184,8 @@ export interface ClassifiedCore {
     readonly ifcGlobalId?: string;
     readonly source?: string;
     readonly basis?: ValueBasis;
+    /** The imported body is a geometric approximation; each reason names a specific simplification. */
+    readonly geometryApproximation?: { readonly reasons: readonly string[] };
     /** Copied from a linked model's element and kept in step with it (`reference-geometry/linked-copies.ts`). */
     readonly linkedCopy?: LinkedCopyStamp;
   };

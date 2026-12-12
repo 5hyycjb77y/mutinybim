@@ -6583,5 +6583,43 @@ function buildShowcase(modelId: string): ModelState {
       position: pt(foldingDoorAt.x + 330, foldingDoorAt.y + 550), mark: "FD-1 Bollard", discipline: "architecture" },
   ]);
 
+  const approximationSampleId = "showcase-approximate-import-wall";
+  m = runCmds(m, [
+    wall(approximationSampleId, "L1", -40_000, -40_000, -32_000, -40_000, 200, 3000, "architecture.type.interior_partition"),
+    { type: "create_view", viewId: "view-a110-approximation", name: "Synthetic imported wall approximation", viewType: "floor_plan",
+      crop: { min: pt(-43_000, -43_000), max: pt(-29_000, -37_000) },
+      props: { level: "Level 1", scale: 50, discipline: "architecture" } },
+    { type: "create_sheet", sheetId: "sheet-a110", number: "A-110", name: "IMPORTED GEOMETRY FIDELITY", discipline: "architecture",
+      group: "Architectural", sortOrder: 110, titleBlock: "iso_a3_mutinybim" },
+    { type: "place_viewport", viewportId: "vp-a110-approximation", sheetId: "sheet-a110", viewId: "view-a110-approximation", center: { x: 210, y: 142 } },
+    { type: "create_text_note", itemId: "note-a110-approximation", ownerId: "sheet-a110", at: { x: 25, y: 255 }, width: 360, textSize: 3,
+      paragraphs: [
+        { runs: [{ text: "SYNTHETIC IFC IMPORT • BODY APPROXIMATION", bold: true }] },
+        { runs: [{ text: "An IFC wall with thin horizontal slots was reduced to its surrounding prism. The model keeps the reason on the imported wall." }] },
+        { runs: [{ text: "This body follows the simplified prism and does not establish whether the source faces match the design surface." }] },
+        { runs: [{ text: "Cross-model checks use bounds for this wall, then report possible proximity for a person to review." }] },
+        { runs: [{ text: "Run geometry-approximation-review with the imported element id to read its stored marker." }] },
+      ],
+    },
+  ]);
+  const approximationSample = m.elements[approximationSampleId];
+  if (approximationSample?.kind !== "wall") throw new Error("showcase: the geometry approximation wall was not created");
+  m = {
+    ...m,
+    elements: {
+      ...m.elements,
+      [approximationSampleId]: {
+        ...approximationSample,
+        provenance: {
+          ifcGlobalId: "synthetic-slot-wall",
+          source: "synthetic-ifc-v1",
+          geometryApproximation: {
+            reasons: ["Thin horizontal slots up to 20 mm high were filled to the surrounding wall prism."],
+          },
+        },
+      },
+    },
+  };
+
   return m;
 }

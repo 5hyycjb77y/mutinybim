@@ -2318,6 +2318,13 @@ export default defineScript({
     topics: ["site", "crs", "datum", "read site", "benchmark", "civil"],
   },
   {
+    name: "building.geometryApproximation",
+    summary: "Reads whether one imported element carries a geometry-approximation marker, with its stored reasons. An absent marker means no importer simplification was recorded.",
+    signature: "geometryApproximation(ctx: ScriptContext, elementId: string): { elementId: string; kind: string; approximate: boolean; reasons: readonly string[] }",
+    example: layout(`    ctx.report("Imported body fidelity", building.geometryApproximation(ctx, "imported-wall"));`, '{ kinds: ["wall"] }'),
+    topics: ["geometry provenance", "approximate geometry", "imported body", "faceted", "bounding box"],
+  },
+  {
     name: "building.surfaceElevation",
     summary: "Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).",
     signature: "surfaceElevation(ctx: ScriptContext, spec: SurfaceElevationSpec): SurfaceSample | null",

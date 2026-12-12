@@ -69,14 +69,18 @@ function importedMark(ctx: ImportRuleContext, p: ImportProduct): string {
   return source.slice(0, MARK_MAX_LENGTH);
 }
 
-function base(ctx: ImportRuleContext, p: ImportProduct, level: Level, suffix?: string) {
+function base(ctx: ImportRuleContext, p: ImportProduct, level: Level, suffix?: string, additionalApproximationReasons: readonly string[] = []) {
   const values = ctx.values(p);
+  const approximationReasons = [...(p.geometry.approximationReasons ?? []), ...additionalApproximationReasons];
   return {
     id: ctx.idFor(p.sourceId, suffix),
     version: 0,
     authoredRev: {},
     partition: ctx.partition(level),
-    provenance: ctx.provenance(p),
+    provenance: {
+      ...ctx.provenance(p),
+      ...(approximationReasons.length > 0 ? { geometryApproximation: { reasons: approximationReasons } } : {}),
+    },
     ...(ctx.cls.source === "builtin" ? {} : { classId: ctx.cls.id }),
     ...(Object.keys(values).length > 0 ? { values } : {}),
   };
@@ -1573,7 +1577,10 @@ const part: ImportRuleDef = {
     if (parameters.note) ctx.note(`${typeName}: ${parameters.note}`);
     rememberPartPorts(ctx.joinedTo, p.sourceId, ports.byPort);
     const record: PartInstance = {
-      ...base(ctx, p, level),
+      ...base(ctx, p, level, undefined, [
+        "The imported part body is represented by its bounding box.",
+        ...(seat.why ? [seat.why] : []),
+      ]),
       kind: "part",
       typeId: type.id,
       levelId: level.id,
@@ -1605,7 +1612,7 @@ const component: ImportRuleDef = {
     const turn = (prism && rectangularTurn(p, prism.outline)) ?? uprightTurn(p);
     const z = footing ? b.max.z : turn ? p.placement?.origin.z : undefined;
     const record: Component = {
-      ...(footing ? memberBase(ctx, p, level) : base(ctx, p, level)),
+      ...(footing ? memberBase(ctx, p, level) : base(ctx, p, level, undefined, ["The imported component body is represented by a plan bounding rectangle."])),
       kind: "component",
       category,
       typeName: typeNameOf(p, nameOf(p)),

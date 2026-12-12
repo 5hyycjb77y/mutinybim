@@ -34,6 +34,8 @@ export interface ReadShapeOptions {
    * prism without them (see `slottedPrism`). For walls: ArchiCAD writes some with 3 mm slots cut into them.
    */
   readonly slottedPrisms?: boolean;
+  /** Keep faceted slab reconstruction visible as approximate provenance, even when it matches every input face. */
+  readonly facetedSlabs?: boolean;
 }
 
 /** A footprint corner may stand this far outside its bounding box, mm. */
@@ -91,6 +93,7 @@ export interface ShapeReading {
   unread: string | null;
   /** An outline with holes was read, holes and all. Only that: `unread` says anything else that wasn't read. */
   holed?: boolean;
+  approximationReasons?: string[];
 }
 
 function numberList(token: StepToken | undefined, dimensions: 2 | 3): token is { readonly kind: "list"; readonly items: readonly Extract<StepToken, { kind: "number" }>[] } {
@@ -373,8 +376,17 @@ export class GeometryReader {
       case "IFCFACETEDBREP": {
         // ArchiCAD writes many walls as a brep (its "elements with junctions" export): one that is a straight upright prism reads as one.
         let prism = opts.meshPrisms ? this.meshPrism(e.args[0], frame) : opts.meshPrismsAlong ? this.meshPrismAlong(e.args[0], frame) : null;
-        if (typeof prism === "string" && opts.slottedPrisms) prism = this.slottedPrism(e.args[0], frame) ?? prism;
+        if (typeof prism === "string" && opts.slottedPrisms) {
+          const simplified = this.slottedPrism(e.args[0], frame);
+          if (simplified) {
+            prism = simplified;
+            (out.approximationReasons ??= []).push("Thin horizontal slots up to 20 mm high were filled to the surrounding wall prism.");
+          }
+        }
         if (prism && typeof prism !== "string") {
+          if (opts.facetedSlabs) {
+            (out.approximationReasons ??= []).push("The slab body was reconstructed as a prism from faceted IFC faces. It follows those faces, but does not establish whether their faceting matches the original design surface.");
+          }
           out.extrusions.push(prism);
           if (prism.holes) out.holed = true;
           for (const p of prism.base) out.points.push(p, add(p, prism.along));

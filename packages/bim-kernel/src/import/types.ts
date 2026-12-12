@@ -46,6 +46,8 @@ export const OUTLINE_WITH_HOLES = "an outline with holes";
 /** What the reader understood of a product's shape. */
 export interface ImportGeometry {
   readonly extrusions: readonly ImportExtrusion[];
+  /** Specific ways the reader reduced this product's body before its native element was created. */
+  readonly approximationReasons?: readonly string[];
   /** World box of everything it read (extrusions, boxes, mapped shapes). Null: no shape it could read. */
   readonly bounds: { readonly min: ImportPoint; readonly max: ImportPoint } | null;
   /** Why the shape couldn't be read exactly ("a curved surface", "a boolean cut"), when it couldn't. */

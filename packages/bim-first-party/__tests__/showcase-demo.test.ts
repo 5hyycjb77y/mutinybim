@@ -487,6 +487,7 @@ describe("createShowcaseDemoModel", () => {
       "A-104",
       "A-105",
       "A-106",
+      "A-110",
       "A-151",
       "A-201",
       "A-301",
@@ -574,7 +575,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
-      } else if (sh.number !== "Q-211") {
+      } else if (sh.number !== "Q-211" && sh.number !== "A-110") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
       const svg = sceneToSvg(scene);

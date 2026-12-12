@@ -121,6 +121,14 @@ export interface PlanPoint {
   readonly y: Measure;
 }
 
+/** Whether a stored imported body carries a reason for geometric approximation. */
+export interface GeometryApproximationReview {
+  readonly elementId: string;
+  readonly kind: string;
+  readonly approximate: boolean;
+  readonly reasons: readonly string[];
+}
+
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
@@ -795,6 +803,19 @@ export const building = {
   /** Reads the project site's projected CRS, datum, grid scale factor, and benchmarks (`null` if unset). */
   siteCrs(ctx: ScriptContext): SiteCrs | null {
     return onWorking(ctx, "building.siteCrs", (model) => siteOf(model).crs ?? null);
+  },
+  /** Reads the geometry-fidelity marker and reasons stored on one element imported from another model. */
+  geometryApproximation(ctx: ScriptContext, elementId: string): GeometryApproximationReview {
+    return onWorking(ctx, "building.geometryApproximation", (model) => {
+      const element = model.elements[elementId];
+      if (!element) throw new ScriptRunError(`No readable model element has id "${elementId}".`);
+      const provenance = "provenance" in element ? element.provenance : undefined;
+      const approximation = provenance && "geometryApproximation" in provenance
+        ? (provenance as { geometryApproximation?: { reasons?: readonly string[] } }).geometryApproximation
+        : undefined;
+      const reasons = approximation?.reasons ?? [];
+      return { elementId, kind: element.kind, approximate: reasons.length > 0, reasons };
+    });
   },
   /** Samples elevation and slope at `(x, y)` on registered terrain/grading surfaces (`null` outside coverage). */
   surfaceElevation(ctx: ScriptContext, spec: SurfaceElevationSpec): SurfaceSample | null {

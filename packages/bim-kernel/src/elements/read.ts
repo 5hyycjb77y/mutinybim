@@ -56,7 +56,11 @@ const core = {
   classId: registryId.optional(),
   typeId: z.string().min(1).optional(),
   values: z.record(z.string(), scalar).optional(),
-  provenance: z.looseObject({ ifcGlobalId: z.string().optional(), source: z.string().optional() }).optional(),
+  provenance: z.looseObject({
+    ifcGlobalId: z.string().optional(),
+    source: z.string().optional(),
+    geometryApproximation: z.object({ reasons: z.array(z.string().min(1)).min(1) }).strict().optional(),
+  }).optional(),
   placement: placementSchema.optional(),
   locked: lockSchema.optional(),
 };

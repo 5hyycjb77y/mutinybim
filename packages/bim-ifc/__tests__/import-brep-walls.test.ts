@@ -68,6 +68,7 @@ describe("a wall drawn as a faceted brep", () => {
     const plan = importIfc(f.text(), opts);
     expect(linkedReasons(plan)).toEqual([]);
     expect(plan.records.find((r) => r.kind === "wall")).toMatchObject({ start: { x: 0, y: 0 }, end: { x: 8000, y: 0 }, thickness: 200, height: 3000 });
+    expect(plan.records.find((r) => r.kind === "wall")?.provenance?.geometryApproximation).toBeUndefined();
     expect(plan.records.find((r) => r.kind === "opening")).toMatchObject({ offset: 3000 });
   });
 
@@ -146,6 +147,9 @@ describe("a wall drawn as a faceted brep", () => {
     brepWall(f, "Notch", [0, 2000, 0], brep(f, notched));
     const plan = importIfc(f.text(), opts);
     expect(linkedReasons(plan)).toEqual([]);
+    expect(plan.records.find((r) => r.kind === "wall")?.provenance?.geometryApproximation?.reasons).toContain(
+      "Thin horizontal slots up to 20 mm high were filled to the surrounding wall prism.",
+    );
     expect(plan.records.filter((r) => r.kind === "wall")).toMatchObject([
       { start: { x: 0, y: 0 }, end: { x: 4000, y: 0 }, thickness: 200, height: 3000 },
       { start: { x: 0, y: 2000 }, end: { x: 4000, y: 2000 }, thickness: 200, height: 3000 },

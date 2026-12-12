@@ -4,6 +4,46 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Review imported geometry fidelity
+
+Reads the stored approximation reason for an imported body; --showcase demonstrates the synthetic 20 mm slot fill, and an empty model gives a clear prompt for an imported element id.
+
+Run it: `npm run example -- geometry-approximation-review --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/geometry-approximation-review.ts`](../../packages/bim-script/examples/geometry-approximation-review.ts).
+
+```ts
+/**
+ * Reads the fidelity marker on one imported element. A marker describes what
+ * the importer simplified and the reason it did so. Authored or exact-read
+ * geometry has no approximation marker.
+ *
+ * Run locally with `npm run example -- geometry-approximation-review`.
+ */
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["wall", "slab", "column", "beam", "part", "component"] },
+  parameters: { element_id: { type: "text", label: "Imported element id", default: "showcase-approximate-import-wall" } },
+  run(ctx, values) {
+    const element = [
+      ...ctx.model.ofKind("wall"), ...ctx.model.ofKind("slab"), ...ctx.model.ofKind("column"),
+      ...ctx.model.ofKind("beam"), ...ctx.model.ofKind("part"), ...ctx.model.ofKind("component"),
+    ]
+      .find((candidate) => candidate.id === values.element_id);
+    if (!element) {
+      ctx.report("Imported body fidelity", {
+        elementId: values.element_id,
+        status: "missing",
+        reasons: [],
+        note: "No element with this id is available. Run with --showcase or provide an imported element id.",
+      });
+      return;
+    }
+    ctx.report("Imported body fidelity", building.geometryApproximation(ctx, values.element_id));
+  },
+});
+```
+
 ## Inverse trig part formulas
 
 Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.

@@ -175,6 +175,7 @@ describe("importIfc reads a part's placement from any file (#65)", () => {
       placed(t, "SD-1", [5000, 4000, 2700], t.body([t.extrude(t.rect(600, 400, [300, 200]), 300)]), { x: [COS30, 0.5, 0] });
     });
     const got = part("SD-1");
+    expect(got.provenance?.geometryApproximation?.reasons).toContain("The imported part body is represented by its bounding box.");
     expect(got).toMatchObject({ position: { x: 5000, y: 4000 }, offsetMm: 2700, rotationDeg: 30 });
     const [type] = ofKind(plan.records, "part_type");
     expect(type?.definition.geometry).toEqual([{ kind: "box", center: [300, 200, 150], size: [600, 400, 300] }]);

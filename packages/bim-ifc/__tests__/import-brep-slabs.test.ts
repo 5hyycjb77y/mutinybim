@@ -81,6 +81,9 @@ describe("a slab drawn as a faceted brep", () => {
     const slab = slabOf(plan);
     expect(slab).toMatchObject({ thickness: 250, placement: { kind: "area", offsetMm: 3000, vertical: "top" } });
     expect(corners(slab.outline)).toEqual(corners([{ x: 1000, y: 2000 }, { x: 7000, y: 2000 }, { x: 7000, y: 6000 }, { x: 1000, y: 6000 }]));
+    expect(slab.provenance?.geometryApproximation?.reasons).toContain(
+      "The slab body was reconstructed as a prism from faceted IFC faces. It follows those faces, but does not establish whether their faceting matches the original design surface.",
+    );
   });
 
   it("holes cut right through it come with it, as the slab's holes", () => {

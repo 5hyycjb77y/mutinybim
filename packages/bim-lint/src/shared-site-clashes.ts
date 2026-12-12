@@ -9,6 +9,7 @@ interface Coverage {
   readonly kind: string | null;
   readonly precision: Precision;
   readonly reason?: "not_in_snapshot" | "no_supported_body" | "unreadable_body" | "approximate_shape";
+  readonly approximationReasons?: readonly string[];
   readonly boundsMm?: Aabb;
 }
 interface Body {
@@ -59,6 +60,14 @@ function aabbGap(a: Aabb, b: Aabb): number {
   return Math.hypot(gap("x"), gap("y"), gap("z"));
 }
 
+function approximationReasons(el: BimElement): readonly string[] {
+  const provenance = "provenance" in el ? el.provenance : undefined;
+  const approximation = provenance && "geometryApproximation" in provenance
+    ? (provenance as { geometryApproximation?: { reasons?: readonly string[] } }).geometryApproximation
+    : undefined;
+  return approximation?.reasons ?? [];
+}
+
 function bodies(model: ModelState, ids: readonly string[], transform: ReturnType<typeof frameTransform>): Body[] {
   const levelNames = new Map<string, number | null>();
   for (const level of elementsOfKind(model.elements, "level")) {
@@ -82,7 +91,8 @@ function bodies(model: ModelState, ids: readonly string[], transform: ReturnType
     try {
       const shape = elementShape(model.elements, el, (name) => levelNames.get(name) ?? null);
       if (!shape) return unavailable("no_supported_body");
-      if (shape.layer === undefined && exact(el)) {
+      const reasons = approximationReasons(el);
+      if (shape.layer === undefined && exact(el) && reasons.length === 0) {
         const pieces = shape.pieces().map((piece) => ({
           points: piece.points.map(transform.point), edges: piece.edges.map(transform.dir), normals: piece.normals.map(transform.dir),
         }));
@@ -95,7 +105,17 @@ function bodies(model: ModelState, ids: readonly string[], transform: ReturnType
       const bounds = corners(shape.box).map(transform.point);
       if (bounds.every(finite)) {
         const box = aabbOfPoints(bounds);
-        return { coverage: { ...payload, precision: "bounds_only", reason: "approximate_shape", boundsMm: box }, bounds: box, pieces: [] };
+        return {
+          coverage: {
+            ...payload,
+            precision: "bounds_only",
+            reason: "approximate_shape",
+            ...(reasons.length > 0 ? { approximationReasons: reasons } : {}),
+            boundsMm: box,
+          },
+          bounds: box,
+          pieces: [],
+        };
       }
     } catch {
       // Geometry the provider could not read is never a measured result.
