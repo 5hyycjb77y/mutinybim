@@ -72,7 +72,11 @@ export function prepare(house: House, items = inventory(house)) {
 
   const { input, report, receptacle } = openingStudy();
   const travel = travelZones(bookcaseAnchor(elements), input, report, receptacle);
-  const obstacles = items.filter(p => p.bottom <= 2 && p.height + p.bottom > .04 && p.access !== "rug")
+  // A multi-body exterior part (gutters, downspouts) has one bounding box around the whole house. Its box is not a
+  // solid: skip any piece whose plan box is bigger than the room its centre falls in.
+  const roomArea = new Map(house.rooms().map(r => [r.name, r.area]));
+  const envelope = (p: Item) => p.width * p.depth > (roomArea.get(p.room) ?? Infinity);
+  const obstacles = items.filter(p => p.bottom <= 2 && p.height + p.bottom > .04 && p.access !== "rug" && !envelope(p))
     .map(p => ({ id: p.id, name: p.name, ring: rectangle(p) }));
   const context = (except?: string): Context => ({
     obstacles: [...fixed, ...obstacles.filter(o => o.id !== except)], swings, kitchen, travel, missing,
