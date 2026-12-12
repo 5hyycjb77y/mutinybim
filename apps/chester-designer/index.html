@@ -58,6 +58,22 @@
   #panel .room-daylight [data-slot="card-content"], #panel .room-daylight [data-slot="field"] { display:grid; gap:0.5rem; }
   #panel .room-daylight [data-slot="native-select"] { max-width:100%; min-height:2.5rem; font:inherit; color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
   #panel .room-daylight :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  .sun-controls { display:grid; gap:.5rem; color:var(--mutiny-text); font-family:var(--mutiny-font-body); margin-bottom:.75rem; overflow-wrap:anywhere; }
+  .sun-controls [data-slot="card"] { background:var(--mutiny-panel); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); padding:.75rem; }
+  .sun-controls [data-slot="card-title"] { font:600 1.15rem var(--mutiny-font-heading); }
+  .sun-controls [data-slot="card-description"], .sun-controls small { color:var(--mutiny-muted); }
+  .sun-controls :is([data-slot="card"], [data-slot="field"], [data-slot="card-content"], .sun-photo) { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; }
+  .sun-controls .sun-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.45rem; }
+  .sun-controls :is(button,input,select) { box-sizing:border-box; min-width:0; width:100%; min-height:44px; padding:.45rem; cursor:pointer; white-space:normal;
+    color:var(--mutiny-text); background:var(--mutiny-field); border:1px solid var(--mutiny-border); border-radius:var(--mutiny-radius); }
+  .sun-controls button[aria-pressed="true"], .sun-controls .sun-photo button:first-child { background:var(--mutiny-accent); color:var(--mutiny-accent-foreground); }
+  .sun-controls input[type="range"] { accent-color:var(--mutiny-accent); padding:0; touch-action:pan-y; }
+  .sun-controls :focus-visible { outline:2px solid var(--mutiny-focus-ring); }
+  .sun-controls img { display:block; width:100%; max-height:25dvh; object-fit:contain; }
+  #walk-light { position:fixed; top:8px; left:50%; transform:translateX(-50%); width:min(21rem,calc(100vw - 24px)); z-index:8; pointer-events:none; }
+  #walk-light .sun-controls > button { width:76px; justify-self:center; pointer-events:auto; background:var(--mutiny-panel); }
+  #walk-light [data-slot="card"] { max-height:50dvh; overflow:auto; pointer-events:auto; overscroll-behavior:contain; }
+  @media (max-width:760px) { #panel.tall:has(.sun-controls) { max-height:43dvh; } }
   #panel .daylight-bar-row { display:grid; grid-template-columns:max-content minmax(0, 1fr) max-content; align-items:center; gap:0.5rem; }
   #panel .daylight-bar-track { height:0.5rem; background:var(--mutiny-subtle); border-radius:var(--mutiny-radius); }
   #panel .daylight-bar-fill { height:100%; background:var(--mutiny-accent); border-radius:var(--mutiny-radius); }
