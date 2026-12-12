@@ -56,3 +56,19 @@ test("parked native pieces move into a clash and back out", () => {
   expect(move(3).ok).toBe(true);
   expect(check().status).toBe("No flags");
 });
+
+// R5 found that mapped baseboards could silently mask a negative estimate.
+test.each([-100, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NaN])(
+  "reject invalid heat density %s only while the estimate uses it", density => {
+    const m = seedMap([], 100);
+    m.panel.serviceA = 400;
+    const status = () => changeChecks(blankKitchen(), m)["House load"].status;
+    const mapped = status();
+    m.house.heatWPerM2 = density;
+    expect(status()).toBe(mapped);
+    m.house.heatAllMapped = false;
+    expect(status()).toBe("Not checked");
+    m.house.heatWPerM2 = 0;
+    expect(status()).toBe("Within estimate");
+  },
+);

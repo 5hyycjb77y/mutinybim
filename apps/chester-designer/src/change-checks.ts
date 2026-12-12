@@ -21,6 +21,9 @@ function demand(m: CircuitMap): Check {
     m.devices.some(d => !d.off && [d.watts, d.mca].some(n => n != null && (!Number.isFinite(n) || n < 0)))) {
     return unknown("Check the floor area and equipment inputs");
   }
+  if (!m.house.heatAllMapped && (!Number.isFinite(m.house.heatWPerM2) || m.house.heatWPerM2 < 0)) {
+    return unknown("Check Heat in Circuits: enter zero or more W/m²");
+  }
   const { watts, amps, serviceA, minimumA, note } = houseLoad(m);
   if (![watts, serviceA].every(n => Number.isFinite(n) && n > 0)) return unknown("Missing service or demand");
   const over = watts > serviceA * 240 || minimumA > serviceA;
