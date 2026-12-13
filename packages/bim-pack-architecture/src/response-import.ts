@@ -25,6 +25,15 @@ export function readMonoWave(buffer: ArrayBuffer): MonoWave {
       format = u16(body);
       rateHz = u32(body + 4);
       width = u16(body + 14) / 8;
+      // WAVE_FORMAT_EXTENSIBLE. Measurement tools write it even for mono. The real codec is
+      // the sub-format GUID; valid bits may be fewer than the container, left-justified.
+      if (format === 0xfffe) {
+        const tail = [0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71];
+        const valid = length >= 40 && u16(body + 16) >= 22 ? u16(body + 18) : 0;
+        format = length >= 40 && tail.every((x, k) => data.getUint8(body + 28 + k) === x) ? u32(body + 24) : 0;
+        if (!valid || valid > width * 8 || (format === 3 && valid !== 32)) format = 0;
+        if (format !== 1 && format !== 3) throw new Error("Use mono PCM 16/24/32 or float32 WAV, 8 to 192 kHz.");
+      }
       if (u16(body + 2) !== 1 || !((format === 1 && [2, 3, 4].includes(width)) || (format === 3 && width === 4))
           || rateHz < 8000 || rateHz > 192000 || u16(body + 12) !== width || u32(body + 8) !== rateHz * width) {
         throw new Error("Use mono PCM 16/24/32 or float32 WAV, 8 to 192 kHz.");

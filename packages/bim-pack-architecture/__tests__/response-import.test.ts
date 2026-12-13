@@ -34,6 +34,47 @@ it.each([[16, false], [24, false], [32, false], [32, true]] as const)("reads %i 
   expect([...wave.samples]).toEqual([-0.25, 0.5]);
 });
 
+// Same two samples as wav(), behind a 40-byte WAVE_FORMAT_EXTENSIBLE fmt chunk.
+function extensible(bits: number, floating = false, valid = bits) {
+  const plain = wav(bits, floating);
+  const fmt = Buffer.alloc(48);
+  plain.copy(fmt, 0, 12, 36);
+  fmt.writeUInt32LE(40, 4);
+  fmt.writeUInt16LE(0xfffe, 8);
+  fmt.writeUInt16LE(22, 24);
+  fmt.writeUInt16LE(valid, 26);
+  fmt.writeUInt32LE(4, 28); // front centre
+  fmt.writeUInt32LE(floating ? 3 : 1, 32);
+  Buffer.from("000010008000 00aa00389b71".replace(" ", ""), "hex").copy(fmt, 36);
+  const joined = Buffer.concat([plain.subarray(0, 12), fmt, plain.subarray(36)]);
+  const b = Buffer.alloc(joined.length); // own ArrayBuffer, not Node's shared pool
+  joined.copy(b);
+  b.writeUInt32LE(b.length - 8, 4);
+  return b;
+}
+
+it.each([[16, false, 16], [24, false, 24], [24, false, 20], [32, true, 32]] as const)("reads extensible %i-bit containers (float %s, %i valid bits)", (bits, floating, valid) => {
+  const wave = readMonoWave(extensible(bits, floating, valid).buffer as ArrayBuffer);
+  expect(wave.rateHz).toBe(44100);
+  expect([...wave.samples]).toEqual([-0.25, 0.5]);
+});
+
+it("refuses extensible headers with an unknown sub-format, short extension or impossible valid bits", () => {
+  for (const mutate of [
+    (b: Buffer) => b.writeUInt32LE(2, 44), // ADPCM
+    (b: Buffer) => b.writeUInt8(0x72, 59), // wrong GUID tail
+    (b: Buffer) => b.writeUInt16LE(0, 36), // cbSize
+    (b: Buffer) => b.writeUInt16LE(0, 38), // no valid bits
+    (b: Buffer) => b.writeUInt16LE(33, 38),
+    (b: Buffer) => b.writeUInt16LE(2, 22), // stereo
+  ]) {
+    const b = extensible(32, true);
+    mutate(b);
+    expect(() => readMonoWave(b.buffer as ArrayBuffer)).toThrow();
+  }
+  expect(() => readMonoWave(extensible(32, true, 24).buffer as ArrayBuffer)).toThrow();
+});
+
 it("refuses ambiguous channels, invalid rates, broken frames, silence, non-finite samples and incomplete containers", () => {
   for (const mutate of [
     (b: Buffer) => b.writeUInt16LE(2, 22),
