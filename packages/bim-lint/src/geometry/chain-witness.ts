@@ -48,7 +48,7 @@ export interface CheckerChain {
     | { readonly id: string; readonly kind: "R"; readonly a: string; readonly b: string; readonly at: { readonly a: P2; readonly b: P2 }; readonly stops?: { readonly min?: number; readonly max?: number } }
     | { readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number; readonly stops?: Stops }
     | { readonly id: string; readonly kind: "C"; readonly a: string; readonly b: string; readonly path: readonly CPiece[]; readonly point: P2; readonly closed?: boolean;
-      readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly play?: number; readonly stops?: Stops }
+      readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly play?: CRatio; readonly stops?: Stops }
   )[];
   readonly driver: string;
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string } }[];
@@ -207,7 +207,7 @@ interface Dv { readonly v: CIv; readonly d: readonly CIv[] }
 
 interface Shape {
   readonly n: number; readonly index: ReadonlyMap<string, number>; readonly rDriver: boolean; readonly corners: ReadonlyMap<string, readonly P2[]>;
-  readonly paths: ReadonlyMap<string, { readonly path: CPath; readonly slot: number }>;
+  readonly paths: ReadonlyMap<string, { readonly path: CPath; readonly slot: number; readonly e: CIv }>;
 }
 
 /** A ratio or offset: a number, or an interval [lo, hi] (tolerance, stretch). */
@@ -228,16 +228,20 @@ function shape(ch: CheckerChain): Shape | null {
   const pathJoints = ch.joints.filter((j) => j.kind === "C");
   const n = 3 * moving.length + pathJoints.length;
   if (!driver || index.size !== moving.length || 2 * ch.joints.length + 1 + couplings.length !== n) return null;
-  const paths = new Map<string, { path: CPath; slot: number }>();
+  const paths = new Map<string, { path: CPath; slot: number; e: CIv }>();
   for (const [k, j] of pathJoints.entries()) {
     // Only a captured roller or a grooved cam is a joint; a spring or gravity can let go.
     if (j.kind !== "C" || j.closure !== "form" || ![...j.point].every(Number.isFinite)) return null;
     if (j.pressure && !(j.pressure.maxDeg > 0 && j.pressure.maxDeg < 90 && Math.hypot(j.pressure.along[0], j.pressure.along[1]) > 0)) return null;
     const path = cPath(j.path, j.closed === true);
     if (!path) return null;
-    // Play must stay inside every arc: (1 − e·κ) > 0 keeps the offset curve smooth.
-    if (j.play !== undefined) { const k = path.curvature([0, path.total[1]]); if (!(Number.isFinite(j.play) && j.play >= 0 && j.play * Math.max(Math.abs(k[0]), Math.abs(k[1])) < 1)) return null; }
-    paths.set(j.id, { path, slot: 3 * moving.length + k });
+    // Play: a number p is the band [−p, p] (p ≥ 0), a pair [lo, hi] needs lo ≤ hi. Every offset must
+    // stay inside every arc: |e|·|κ| < 1 keeps (1 − e·κ) > 0 and the offset curve smooth.
+    const pl = j.play, e: CIv | null = pl === undefined ? Z0 : typeof pl === "number" ? (Number.isFinite(pl) && pl >= 0 ? [-pl, pl] : null)
+      : Array.isArray(pl) && pl.length === 2 && Number.isFinite(pl[0]) && Number.isFinite(pl[1]) && pl[0] <= pl[1] ? [pl[0], pl[1]] : null;
+    const kap = path.curvature([0, path.total[1]]);
+    if (!e || !(Math.max(Math.abs(e[0]), Math.abs(e[1])) * Math.max(Math.abs(kap[0]), Math.abs(kap[1])) < 1)) return null;
+    paths.set(j.id, { path, slot: 3 * moving.length + k, e });
   }
   const isLeg = (id: string) => legs.some((l) => l.id === id);
   for (const l of legs) if (!known(l.a) || !known(l.b) || ch.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return null;
@@ -294,9 +298,9 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
   for (const j of ch.joints) {
     const rel = dS(angle(j.b), angle(j.a)), drives = j.id === ch.driver;
     if (j.kind === "C") {
-      const { path, slot } = s.paths.get(j.id)!, sv = unit(slot), [px, py] = path.at(sv.v), [tx, ty] = path.tangent(sv.v);
-      // Play e ∈ [−play, play] along the normal (−t_y, t_x); the s-derivative scales by 1 − e·κ.
-      const pl = j.play ?? 0, e: CIv = [-pl, pl], f = sub(pt(1), mul(e, path.curvature(sv.v)));
+      const { path, slot, e } = s.paths.get(j.id)!, sv = unit(slot), [px, py] = path.at(sv.v), [tx, ty] = path.tangent(sv.v);
+      // Play e ∈ [lo, hi] along the normal (−t_y, t_x); the s-derivative scales by 1 − e·κ.
+      const f = sub(pt(1), mul(e, path.curvature(sv.v)));
       const gx = sub(px, mul(e, ty)), gy = add(py, mul(e, tx)), fx = mul(tx, f), fy = mul(ty, f);
       const [ax, ay] = worldD(j.a, { v: gx, d: sv.d.map((x) => mul(x, fx)) }, { v: gy, d: sv.d.map((x) => mul(x, fy)) }), [bx, by] = world(j.b, j.point);
       out.push(dS(ax, bx), dS(ay, by));
