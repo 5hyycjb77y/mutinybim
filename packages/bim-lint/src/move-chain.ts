@@ -25,7 +25,15 @@
  * obstacle. Separated counts toward Clear and lists the limits it rests on; an overlap is
  * re-certified in halves, then Not proven (flex-envelope-overlap:<template>), never Blocked.
  *
- * Links never test against one another (self-contact is out of scope, as in the roadmap).
+ * Self-contact (leaf against leaf) is opt-in: `selfContact` names pairs of mapped links whose
+ * parts must not meet (default every pair). Links that share a joint touch at it by design, so
+ * they are skipped unless `adjacent` is set; a skip is listed as an assumption. Each pair is
+ * tested in a relative frame: one link held at its drawn pose (its authored solid, exact), the
+ * other at its relative pose R(−φa)(pb − pa), φb − φa, mapped onto that drawn pose in outward-
+ * rounded intervals, so one side carries no pose slop at all. Both orders are tried for a clear;
+ * the rest is the obstacle logic above: sub-ranges, a look-ahead witness for Blocked (exact
+ * bodies only), Not proven (self-contact-unresolved) otherwise. The contact names both links.
+ *
  * The basis covers the whole spec and every moving body, so the U3 guard counts it.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
@@ -33,6 +41,7 @@ import { aabbOfPoints, loftConvex, p3, penetration, type Aabb, type Convex, type
 import { flexAssumptions, flexLimitProblem, flexLinks, flexOutlines, type FlexPart } from "./geometry/flex";
 import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
+import { relativePose } from "./geometry/chain-self";
 import { passFold } from "./geometry/chain-fold";
 import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer } from "./geometry/moves-answer";
 import { chainMoveScene, type MoveAnswer, type MoveBody, type MoveLink, type MovePrefix } from "./moves";
@@ -54,9 +63,14 @@ export interface ChainMove {
   /** Solver steps, in driver units. A finer minStep (with a larger budget) brackets a bind
    * tighter: the default stops about 0.25 % of the run short of a fold; 1e-6 mm gets within a micron. */
   steps?: { maxStep?: number; minStep?: number; budget?: number };
+  /** Opt-in leaf-against-leaf check between mapped links. `pairs` defaults to every pair of
+   * mapped links; pairs that share a joint are skipped unless `adjacent` is true. */
+  selfContact?: { pairs?: readonly (readonly [string, string])[]; adjacent?: boolean };
 }
 export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
   kind: "chain";
+  /** The self-contact pairs, when the spec asks for the check; null otherwise. */
+  selfContact: ChainSelfPairs | null;
   /** Witnessed contacts (exact bodies, a certified overlapping pose). At most the first one found. */
   contacts: ChainContact[];
   /** The first-contact bracket; null when an unresolved obstacle could come earlier. */
@@ -70,7 +84,17 @@ export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" |
   fold: { via: string; kind: "peak" | "trough"; limit: [number, number]; viaAt: [number, number] } | null;
 }
 
-export interface ChainContact { at: readonly [number, number]; linkId: string; partId: string; obstacleId: string; overlapMm: number }
+/** `withLinkId` is set for a self-contact: `obstacleId` is then that link's part. */
+export interface ChainContact { at: readonly [number, number]; linkId: string; partId: string; obstacleId: string; overlapMm: number; withLinkId?: string }
+
+/** Self-contact pairs that were checked and skipped (adjacent, by design). */
+export interface ChainSelfPairs { checked: [string, string][]; skipped: { pair: [string, string]; reason: "adjacent" }[] }
+
+/** Listed when a self-contact check skipped a pair that shares a joint. */
+export const ADJACENT_MAY_TOUCH: Assumption = {
+  id: "adjacent-links-touch-by-design",
+  statement: "Links that share a joint may touch at it by design; their contact with one another is not checked.",
+};
 
 export const DRAWN_AT_FROM: Assumption = {
   id: "parts-drawn-at-from",
@@ -94,7 +118,13 @@ function planeMap(frame: ChainMove["frame"]): PlaneMap {
 }
 
 /** A link's solid in its own frame at `from`: plane points (lx, ly) and a w range. */
-interface LinkSolid { readonly linkId: string; readonly partId: string; readonly pieces: readonly { local: [number, number][]; w: I; convex: Convex; phi0: number }[]; readonly body: MoveBody; readonly reach: number }
+interface LinkSolid {
+  readonly linkId: string; readonly partId: string; readonly body: MoveBody; readonly reach: number;
+  /** The pose the part is drawn at (the start guess), plane mm and degrees. */
+  readonly p0: Pose;
+  /** Each piece: plane points in the link frame, its w range, the authored solid, its plane box as drawn. */
+  readonly pieces: readonly { local: [number, number][]; w: I; convex: Convex; phi0: number; box: { u: I; v: I; w: I } }[];
+}
 const RAD = Math.PI / 180;
 
 function linkSolid(map: PlaneMap, linkId: string, partId: string, body: MoveBody, p0: Pose): LinkSolid {
@@ -109,9 +139,9 @@ function linkSolid(map: PlaneMap, linkId: string, partId: string, body: MoveBody
       reach = Math.max(reach, Math.hypot(lx, ly));
       return [lx, ly] as [number, number];
     });
-    return { local, w: [wlo, whi] as I, convex, phi0: p0.deg * RAD };
+    return { local, w: [wlo, whi] as I, convex, phi0: p0.deg * RAD, box: planeBoxOf(map, aabbOfPoints(convex.points)) };
   });
-  return { linkId, partId, pieces, body, reach };
+  return { linkId, partId, pieces, body, reach, p0 };
 }
 
 /** Outward slack for the float steps that put a world point in its link frame. */
@@ -199,6 +229,26 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     if (body.grade === "unknown") { unresolvedEvidence.push({ obstacleId: partIds[k]!, reason: body.reason, travel: 0 }); continue; }
     solids.push(linkSolid(map, linkId, partIds[k]!, body, spec.start[linkId] ?? { x: 0, y: 0, deg: 0 }));
   }
+  // Self-contact pairs: every pair of mapped links unless named; a pair sharing a joint is skipped
+  // (it touches at the joint by design) unless `adjacent`, and the skip becomes an assumption.
+  const selfContact: ChainSelfPairs | null = spec.selfContact ? { checked: [], skipped: [] } : null;
+  const selfPairs: [LinkSolid, LinkSolid][] = [];
+  if (spec.selfContact && selfContact) {
+    const named = spec.selfContact.pairs ?? linkIds.flatMap((a, i) => linkIds.slice(i + 1).map((b) => [a, b] as const));
+    const shares = (a: string, b: string) => spec.chain.joints.some((j) => (j.a === a && j.b === b) || (j.a === b && j.b === a));
+    const seen = new Set<string>();
+    for (const [a, b] of named) {
+      const key = [a, b].sort().join("\u0000");
+      if (a === b || seen.has(key)) continue;
+      seen.add(key);
+      if (!spec.links[a] || !spec.links[b]) { unresolvedEvidence.push({ obstacleId: spec.links[a] ?? a, reason: `self-pair-link-not-mapped:${a}/${b}`, travel: 0 }); continue; }
+      if (!spec.selfContact.adjacent && shares(a, b)) { selfContact.skipped.push({ pair: [a, b], reason: "adjacent" }); continue; }
+      selfContact.checked.push([a, b]);
+      const sa = solids.find((x) => x.linkId === a), sb = solids.find((x) => x.linkId === b);
+      if (sa && sb) selfPairs.push([sa, sb]); // An unknown body is already unresolved above.
+    }
+    if (selfContact.skipped.length) assumed.push(ADJACENT_MAY_TOUCH);
+  }
   if (badMap) unresolvedEvidence.push({ obstacleId: spec.links[badMap] ?? badMap, reason: "link-not-in-chain-or-no-start-pose", travel: 0 });
   // Only pieces that meet some link's swept box over the whole certified travel can matter.
   const reachBoxes = solids.flatMap((s) => s.pieces.map((piece) => {
@@ -223,8 +273,17 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   let firstContact: ChainContact | null = null;
   const dir = Math.sign(spec.to - spec.from);
   const provenTo = chainProof.state === "certified" ? spec.to : chainProof.certifiedTo;
+  /** b's pose in the frame where a sits at its drawn pose p0 (geometry/chain-self.ts). */
+  const relPose = (seg: ChainSegment, a: LinkSolid, b: LinkSolid) => relativePose(seg, a.linkId, b.linkId, a.p0);
+  /** A moving piece at a relative pose enclosure is clear of a held piece (as drawn): box gap, or a SAT gap past its reach. */
+  const relClear = (piece: LinkSolid["pieces"][number], reach: number, pose: { x: I; y: I; phi: I }, held: LinkSolid["pieces"][number]) => {
+    if (gapPositive(sweptBox(piece, pose, reach), held.box)) return true;
+    const moveMm = Math.hypot((pose.x[1] - pose.x[0]) / 2, (pose.y[1] - pose.y[0]) / 2) + ((pose.phi[1] - pose.phi[0]) / 2) * (reach + slack(reach)) + slack(reach);
+    return -penetration(posed(map, piece, pose), held.convex) > moveMm * (1 + 1e-9) + 1e-9;
+  };
   /** Up to four leaf widths past seg.from in half-leaf steps, then doubling, within the certified travel. */
-  const lookAhead = (seg: ChainSegment, s: LinkSolid, piece: LinkSolid["pieces"][number], obstacle: Convex) => {
+  const lookAhead = (seg: ChainSegment, s: LinkSolid, piece: LinkSolid["pieces"][number], obstacle: Convex,
+    poseAt: (sg: ChainSegment) => { x: I; y: I; phi: I } | null = (sg) => poseOf(sg, s.linkId)) => {
     const w = Math.abs(seg.to - seg.from);
     // Eight half-widths first (tight brackets); then doubling, for poses that are bands
     // (a rope's stretch, a ratio tolerance), whose witness needs overlap deeper than the band.
@@ -234,7 +293,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
       const guess = Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
       const at = certifyChain(spec.chain, { from: t, to: t + dir * tiny, start: guess });
       const sg = at.state === "certified" ? at.segments[0] : undefined;
-      const pose = sg && poseOf(sg, s.linkId);
+      const pose = sg && poseAt(sg);
       if (!pose) continue;
       const moveMm = Math.hypot((pose.x[1] - pose.x[0]) / 2, (pose.y[1] - pose.y[0]) / 2) + ((pose.phi[1] - pose.phi[0]) / 2) * (s.reach + slack(s.reach)) + slack(s.reach);
       const depthMm = penetration(posed(map, piece, pose), obstacle);
@@ -280,6 +339,34 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
         }
       }
     }
+    for (const [a, b] of selfPairs) {
+      const ra = relPose(seg, a, b), rb = relPose(seg, b, a);
+      if (!ra || !rb) { unresolvedEvidence.push({ obstacleId: a.partId, reason: "link-pose-missing", travel: progress(seg.from) }); return true; }
+      for (const pa of a.pieces) for (const pb of b.pieces) {
+        // Clear when either order clears: b moving against a held at its drawn pose, or a against b.
+        if (relClear(pb, b.reach, ra, pa) || relClear(pa, a.reach, rb, pb)) continue;
+        const split = depth < SUBDIVIDE ? splitScan(seg, depth) : null;
+        if (split !== null) return split;
+        const witness = a.body.grade === "exact" && b.body.grade === "exact"
+          ? lookAhead(seg, b, pb, pa.convex, (sg) => relPose(sg, a, b)) ?? lookAhead(seg, a, pa, pb.convex, (sg) => relPose(sg, b, a))
+          : null;
+        if (witness) {
+          firstContact = { at: [Math.min(seg.from, witness.at), Math.max(seg.from, witness.at)], linkId: b.linkId, partId: b.partId, obstacleId: a.partId, overlapMm: witness.depthMm, withLinkId: a.linkId };
+        } else {
+          unresolvedEvidence.push({ obstacleId: a.partId, reason: a.body.grade !== "exact" || b.body.grade !== "exact" ? `self-body-is-outer:${a.linkId}/${b.linkId}` : `self-contact-unresolved:${a.linkId}/${b.linkId}`, travel: progress(seg.from) });
+        }
+        return true;
+      }
+    }
+    return false;
+  };
+  /** Re-certify a segment in halves and scan them; null when a half won't certify. */
+  const splitScan = (seg: ChainSegment, depth: number): boolean | null => {
+    const mid = (seg.from + seg.to) / 2;
+    const guess = Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
+    const halves = [certifyChain(spec.chain, { from: seg.from, to: mid, start: guess }), certifyChain(spec.chain, { from: mid, to: seg.to, start: guess })];
+    if (!halves.every((h) => h.state === "certified")) return null;
+    for (const h of halves) for (const sub of h.segments) if (scan(sub, depth + 1)) return true;
     return false;
   };
   /** First flex event in [seg.from, seg.to]: an envelope that can't be cleared, or none. */
@@ -326,6 +413,6 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     : unresolvedEvidence.filter((e) => e.travel === travel).map((e) => ({ kind: "uncertainty" as const, obstacleId: e.obstacleId }));
   const proof = proofOf(contact ? { grade: "exact", withId: contact.obstacleId, at: contact.at[0] }
     : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined);
-  return { kind: "chain", fold, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
+  return { kind: "chain", fold, selfContact, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
     prefix: { travel, includesLimit: limits.length === 0 && state === "clear", limits }, coverage: [...coverage, ...massing], basis, proof };
 }
