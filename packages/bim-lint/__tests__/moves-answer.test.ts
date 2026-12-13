@@ -130,10 +130,13 @@ describe("witness: digest and the independent fold checker", () => {
     expect(checkWitness(reseal({ ...c, params: door(-0.02) }))).toMatchObject({ status: "rejected" });
   });
 
-  it("a chain witness is reported unchecked, never ok, until it has its own checker", () => {
+  it("a chain witness re-checks ok through the solver-free chain checker; a resealed overclaim does not", () => {
     const t = fourBar({ ground: 4, crank: 1, coupler: 4, rocker: 3 }), run = { from: 0, to: 90 };
     const w = composeAnswer({ travel: chainTravel(t.chain, run, certifyChain(t.chain, { ...run, start: t.start })) }).witness;
-    expect(checkWitness(w)).toEqual({ status: "unchecked", reason: "no-independent-checker", kind: "chain" });
+    expect(checkWitness(w)).toEqual({ status: "ok", certifiedTo: 90 });
+    const { digest: _d, ...body } = w;
+    expect(checkWitness(reseal({ ...body, driver: { ...body.driver, to: 120 }, certifiedTo: 120 }))).toMatchObject({ status: "rejected" });
+    expect(checkWitness(reseal({ ...body, segments: body.segments.slice(0, -1) }))).toEqual({ status: "rejected", reason: "range" });
   });
 
   it("refuses to seal a non-finite witness", () => {

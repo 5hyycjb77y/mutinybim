@@ -14,12 +14,13 @@
  *
  * The witness is `mutiny.witness/1`: kind, params, driver, the stored segments, the
  * state the solver reached, assumptions and the arithmetic caveat, and a digest of its
- * canonical JSON. A witness is re-checked by a checker that does not import the solver;
- * a kind with no checker yet reports "unchecked", never "ok".
+ * canonical JSON. A witness is re-checked by a checker that does not import the solver
+ * (fold-witness.ts, chain-witness.ts); a kind with no checker reports "unchecked", never "ok".
  */
 import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
 import type { ChainHalt, ChainProof, PlanarChain } from "./chain";
 import type { FoldLeaves, FoldProof } from "./fold";
+import { checkChainWitness, type ChainFault, type CheckerChain, type CheckerSegment } from "./chain-witness";
 import { checkFoldWitness, type WitnessFault } from "./fold-witness";
 import type { I } from "./interval";
 
@@ -182,7 +183,7 @@ function reached(t: Travel, at: number): boolean {
 
 export type WitnessCheck =
   | { readonly status: "ok"; readonly certifiedTo: number }
-  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault; readonly segment?: number }
+  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault | ChainFault; readonly segment?: number }
   | { readonly status: "unchecked"; readonly reason: "no-independent-checker"; readonly kind: string };
 
 /** Re-check a stored witness: digest first, then the kind's own solver-free checker. */
@@ -192,11 +193,18 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
   let again: string;
   try { again = witnessDigest(body); } catch { return { status: "rejected", reason: "digest" }; }
   if (again !== digest) return { status: "rejected", reason: "digest" };
-  if (w.kind !== "fold") return { status: "unchecked", reason: "no-independent-checker", kind: w.kind };
-  const segments = w.segments as Parameters<typeof checkFoldWitness>[1];
-  const v = checkFoldWitness(w.params as FoldLeaves, segments);
-  if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
-  // The checker proves the branch up to v.toDeg; the claim must not reach past it.
-  if (v.toDeg !== w.certifiedTo || (w.state === "certified" && v.toDeg !== w.driver.to)) return { status: "rejected", reason: "range" };
-  return { status: "ok", certifiedTo: v.toDeg };
+  let to: number;
+  if (w.kind === "fold") {
+    if (w.driver.from !== 0) return { status: "rejected", reason: "range" };
+    const v = checkFoldWitness(w.params as FoldLeaves, w.segments as Parameters<typeof checkFoldWitness>[1]);
+    if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
+    to = v.toDeg;
+  } else if (w.kind === "chain") {
+    const v = checkChainWitness(w.params as CheckerChain, w.driver, w.segments as readonly CheckerSegment[]);
+    if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
+    to = v.to;
+  } else return { status: "unchecked", reason: "no-independent-checker", kind: String((w as { kind: unknown }).kind) };
+  // The checker proves the branch up to `to`; the claim must not reach past it.
+  if (to !== w.certifiedTo || (w.state === "certified" && to !== w.driver.to)) return { status: "rejected", reason: "range" };
+  return { status: "ok", certifiedTo: to };
 }
