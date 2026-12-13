@@ -31,3 +31,41 @@ it.each([true,false])("real script runner: native seed authority or unattested f
     expect((await m.head("bay"))?.revision).toBe(0);
   } finally {await c.close(); await s.close(); h.dispose(); await m.close();}
 },120000);
+
+it("only honors a complete verified-empty inventory, even when a supplied provider replaces the local native default", async () => {
+  const m = startInMemoryModelServer({ nativeOnlySeedSet: true });
+  await m.seed({ modelId: "bay", revision: 0 as ModelState["revision"], elements: Object.fromEntries(pieces.map(p => [p.id, p])), connections: [], settings: DEFAULT_SETTINGS });
+  const unloaded = { modelId: "arch", label: "Architecture", revision: "v7", elements: [] };
+  const empty = { ...unloaded, verifiedEmpty: true as const };
+  const unknown = "$linked-inventory";
+  const cases = [
+    { sources: [], complete: false, unresolved: [unknown] },
+    { sources: [unloaded], complete: true, unresolved: ["arch/$unloaded"] },
+    { sources: [empty], complete: false, unresolved: [unknown] },
+    { sources: [empty], complete: true, unresolved: [] },
+    { sources: [empty], complete: true, note: "Some attachments unavailable", unresolved: [unknown] },
+    { sources: Array.from({ length: 33 }, (_, i) => ({ ...empty, modelId: "arch-" + i })), complete: true, unresolved: [unknown] },
+  ];
+  let inventory = cases[0]!;
+  const h = createLocalHost({
+    server: m, repoRoot: process.cwd(),
+    linkedSurfaces: async () => ({ sources: inventory.sources, note: inventory.note ?? null,
+      ...(inventory.complete ? { moveLinkInventoryComplete: true as const } : {}) }),
+  });
+  const s = createBimToolServer({ host: h, schemas: LOCAL_SCHEMAS });
+  const c = new Client({ name: "moves-inventory", version: "1" });
+  try {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([s.connect(a), c.connect(b)]);
+    for (inventory of cases) {
+      const response = await c.callTool({ name: "bim_run_script", arguments: { model_id: "bay", script: { source, reads: { all: true } } } });
+      const [first] = response.content as { text: string }[];
+      expect(JSON.parse(first!.text)).toMatchObject({
+        status: "reported", nothing_changed: true, report: [{ label: "proof", value: {
+          state: inventory.unresolved.length ? "not-proven" : "clear", unresolved: inventory.unresolved,
+        } }],
+      });
+      expect((await m.head("bay"))?.revision).toBe(0);
+    }
+  } finally { await c.close(); await s.close(); h.dispose(); await m.close(); }
+}, 120000);

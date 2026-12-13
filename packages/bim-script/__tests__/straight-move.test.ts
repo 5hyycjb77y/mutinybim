@@ -235,6 +235,14 @@ it("certifies resolved PartBuilder boxes and refuses a curved feature on the sam
   expect(check()).toMatchObject({state:"not-proven",contacts:[]});
 });
 
+it.each(["first contact", "straight slide", "moving part", "swept path"])("surfaces travel checks for %s", query => {
+  expect(searchReference(query).slice(0, 3).map(hit => hit.name)).toContain("workcells.checkSavedSlide");
+});
+
+it("keeps the civil vehicle path discoverable beside part travel", () => {
+  expect(searchReference("swept path").slice(0, 3).map(hit => hit.name)).toContain("civil.sweptPath");
+});
+
 it.each(["rail and shoe", "part collision", "check travel"])("finds the saved slider for %s", query => {
   expect(searchReference(query).slice(0, 10).map(hit => hit.name)).toContain("workcells.checkSavedSlide");
 });
