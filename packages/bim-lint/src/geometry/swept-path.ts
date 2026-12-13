@@ -21,7 +21,14 @@
  * Less than the required clearance stays Clear on travel and gives a "short" requirement row.
  * The path itself can fail: a radius tighter than the steering lock allows, or poses that drift.
  * What this does not cover fails closed or is listed: rolling steering changes (clothoids), slip,
- * trailers and tandem axles, folding mirrors. Obstacle boxes are axis-aligned in the world.
+ * trailers, folding mirrors. A rear tandem is declared, not modelled: its midpoint stands in for one
+ * axle (TANDEM_MIDPOINT, an assumption the caller lists).
+ *
+ * Obstacle boxes are axis-aligned in the world, or turned about the vertical by rotDeg about their
+ * plan centre. A turned box is checked exactly, in its own frame: turning the whole plane by −rotDeg
+ * about that centre is a rigid motion, so the box becomes axis-aligned there, the vehicle's moves stay
+ * straights and arcs, and every distance and witness is the same. The turned pose is an outward-
+ * rounded interval like any other, so nothing is lost but a few ulps.
  */
 import { DEG_TO_RAD, add, cosI, mul, neg, out, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
@@ -31,6 +38,9 @@ export interface Vehicle {
   readonly wheelbase: number;
   /** mm, wheel centre to wheel centre (reported, not swept). */
   readonly track: number;
+  /** A rear tandem: two axles `spread` mm apart, centre to centre. The body frame origin and the
+   * wheelbase are then measured to the tandem's midpoint, the effective rear axle (an assumption). */
+  readonly tandem?: { readonly spread: number };
   readonly maxSteerDeg: number;
   /** Plan rectangles in the body frame (origin at the rear-axle midpoint, x forward, y left), each with a height band. */
   readonly layers: readonly VehicleLayer[];
@@ -40,7 +50,8 @@ export type PathSegment =
   | { readonly kind: "straight"; readonly length: number }
   | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number };
 export type PathObstacle =
-  | { readonly id: string; readonly kind: "box"; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number]; readonly clearance?: number; readonly grade?: "exact" | "outer" }
+  /** x and y are the box's spans before it is turned rotDeg (ccw, about the vertical) about their centre. */
+  | { readonly id: string; readonly kind: "box"; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number]; readonly rotDeg?: number; readonly clearance?: number; readonly grade?: "exact" | "outer" }
   | { readonly id: string; readonly kind: "post"; readonly at: readonly [number, number]; readonly radius: number; readonly z: readonly [number, number]; readonly clearance?: number; readonly grade?: "exact" | "outer" };
 export interface VehiclePath {
   readonly vehicle: Vehicle;
@@ -242,8 +253,39 @@ function motion(p: PathPose, seg: PathSegment) {
   };
 }
 
+/** The mean corner of a convex polygon clipped to a rectangle (Sutherland–Hodgman), or null if empty. */
+function clipMean(poly: { x: number; y: number }[], r: Rect): V | null {
+  let ps = poly;
+  for (const [axis, bound, keepBelow] of [["x", r.x0, false], ["x", r.x1, true], ["y", r.y0, false], ["y", r.y1, true]] as const) {
+    const inside = (p: { x: number; y: number }) => (keepBelow ? p[axis] <= bound : p[axis] >= bound), next: typeof ps = [];
+    ps.forEach((p, i) => {
+      const q = ps[(i + 1) % ps.length]!;
+      if (inside(p)) next.push(p);
+      if (inside(p) !== inside(q)) { const t = (bound - p[axis]) / (q[axis] - p[axis]); next.push({ x: p.x + t * (q.x - p.x), y: p.y + t * (q.y - p.y) }); }
+    });
+    ps = next;
+    if (!ps.length) return null;
+  }
+  return P(ps.reduce((s, p) => s + p.x, 0) / ps.length, ps.reduce((s, p) => s + p.y, 0) / ps.length);
+}
+
+type BoxObstacle = Extract<PathObstacle, { kind: "box" }>;
+/** The obstacle's own frame: the plane turned by −rotDeg about the box's plan centre, where the box is
+ * axis-aligned. Identity for an unturned box; null (fail closed) for a rotation that is not finite. */
+function boxFrame(o: BoxObstacle): ((p: PathPose) => PathPose) | null {
+  const deg = o.rotDeg ?? 0;
+  if (!Number.isFinite(deg)) return null;
+  if (deg === 0) return (p) => p;
+  const t = mul(pt(deg), DEG_TO_RAD), c = cosI(t), s = sinI(t);
+  const kx = pt((o.x[0] + o.x[1]) / 2), ky = pt((o.y[0] + o.y[1]) / 2);
+  return (p) => {
+    const dx = sub(p.x, kx), dy = sub(p.y, ky);
+    return headed(add(kx, add(mul(c, dx), mul(s, dy))), add(ky, sub(mul(c, dy), mul(s, dx))), sub(p.h, t));
+  };
+}
+
 /** Is a box obstacle surely apart from a layer at a pose? (separating axes: world x, y; body x, y) */
-function apartAt(p: PathPose, l: VehicleLayer, o: Extract<PathObstacle, { kind: "box" }>): boolean {
+function apartAt(p: PathPose, l: VehicleLayer, o: BoxObstacle): boolean {
   const lr = layerRect(l), orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
   const wc = corners(lr).map((b) => toWorld(p, b)), bc = corners(orr).map((w) => toBody(p, w));
   const sep = (vals: I[], lo: number, hi: number) => vals.every((v) => v[1] < lo) || vals.every((v) => v[0] > hi);
@@ -264,23 +306,36 @@ export function checkSweptPath(path: VehiclePath): PathResult {
     best.set(id, { lower: Math.min(b.lower, lower), upper: Math.min(b.upper, upper), at: upper < b.upper ? uAt : b.at });
   };
   const total = path.segments.reduce((s, g) => s + (g.kind === "straight" ? Math.abs(g.length) : g.radius * Math.abs(g.deg) * Math.PI / 180), 0);
+  const frames = new Map<string, (p: PathPose) => PathPose>();
+  for (const o of path.obstacles) if (o.kind === "box") {
+    const f = boxFrame(o);
+    if (f) frames.set(o.id, f);
+    else for (const l of veh.layers) if (zMeets(l.z, o.z)) touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
+  }
   const bad = (g: PathSegment) => g.kind === "straight" ? !Number.isFinite(g.length) : !(g.radius > 0 && Number.isFinite(g.radius) && Number.isFinite(g.deg));
+  const tandemBad = veh.tandem !== undefined && !(veh.tandem.spread > 0 && veh.tandem.spread < veh.wheelbase);
   // A path that starts overlapping something is blocked (or unresolved) before it moves.
   for (const o of path.obstacles) for (const l of veh.layers) {
-    if (o.kind !== "box" || !zMeets(l.z, o.z) || apartAt(pose, l, o)) continue;
+    const frame = o.kind === "box" ? frames.get(o.id) : undefined;
+    if (o.kind !== "box" || !frame || !zMeets(l.z, o.z)) continue;
+    const pose = frame(startPose(path.start));
+    if (apartAt(pose, l, o)) continue;
     const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
     const lr = layerRect(l), wc = corners(lr).map((b) => toWorld(pose, b));
     const bx: Rect = { x0: Math.max(orr.x0, Math.min(...wc.map((q) => q.x[0]))), x1: Math.min(orr.x1, Math.max(...wc.map((q) => q.x[1]))), y0: Math.max(orr.y0, Math.min(...wc.map((q) => q.y[0]))), y1: Math.min(orr.y1, Math.max(...wc.map((q) => q.y[1]))) };
     // Witnesses: a corner of one surely inside the other, or (two bars crossing) the centre of the
-    // overlap of the layer's world box with the obstacle, surely inside both.
-    const centre = P((bx.x0 + bx.x1) / 2, (bx.y0 + bx.y1) / 2);
+    // overlap of the layer's world box with the obstacle, surely inside both, or the mean of the
+    // overlap polygon's corners (clipped in floats: only a candidate, tested in intervals).
+    const centre = P((bx.x0 + bx.x1) / 2, (bx.y0 + bx.y1) / 2), mean = clipMean(wc.map((q) => ({ x: mid(q.x), y: mid(q.y) })), orr);
     const sure = wc.some((q) => surelyIn(q, orr)) || corners(orr).some((w) => surelyIn(toBody(pose, w), lr)) ||
-      (bx.x0 < bx.x1 && bx.y0 < bx.y1 && surelyIn(centre, orr) && surelyIn(toBody(pose, centre), lr));
+      (bx.x0 < bx.x1 && bx.y0 < bx.y1 && surelyIn(centre, orr) && surelyIn(toBody(pose, centre), lr)) ||
+      (mean !== null && surelyIn(mean, orr) && surelyIn(toBody(pose, mean), lr));
     tally(o.id, 0, sure ? 0 : Infinity, 0);
     if (sure) contacts.push({ obstacle: o.id, layer: l.id, at: 0, grade: o.grade ?? "exact" });
     else touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
   }
-  for (const [i, seg] of path.segments.entries()) {
+  if (tandemBad) { halt = { reason: "path-invalid", segment: 0, detail: "tandem spread must be > 0 and < wheelbase" }; validTo = 0; }
+  else for (const [i, seg] of path.segments.entries()) {
     if (bad(seg)) { halt = { reason: "path-invalid", segment: i }; validTo = at; break; }
     if (seg.kind === "arc") {
       const R = pt(seg.radius);
@@ -288,26 +343,32 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       if (R[0] < Rmin[1]) { halt = { reason: "steer-lock-unresolved", segment: i }; validTo = at; break; }
     }
     const m = motion(pose, seg), pairs: PairResult[] = [];
-    for (const o of path.obstacles) for (const l of veh.layers) {
-      if (!zMeets(l.z, o.z)) continue;
-      const lr = layerRect(l), traces: Trace[] = [];
-      if (o.kind === "post") traces.push(m.body(toBody(pose, P(o.at[0], o.at[1])), lr, o.radius));
-      else {
-        const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
-        for (const w of corners(orr)) traces.push(m.body(toBody(pose, w), lr, 0));
-        for (const b of corners(lr)) traces.push(m.world(toWorld(pose, b), orr, 0));
+    for (const o of path.obstacles) {
+      const frame = o.kind === "box" ? frames.get(o.id) : (p: PathPose) => p;
+      if (!frame) continue; // a box with no finite frame: already touch-possible
+      // In the obstacle's frame (identity unless it is turned) the box is axis-aligned.
+      const fp = frame(pose), fm = fp === pose ? m : motion(fp, seg);
+      for (const l of veh.layers) {
+        if (!zMeets(l.z, o.z)) continue;
+        const lr = layerRect(l), traces: Trace[] = [];
+        if (o.kind === "post") traces.push(fm.body(toBody(fp, P(o.at[0], o.at[1])), lr, o.radius));
+        else {
+          const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
+          for (const w of corners(orr)) traces.push(fm.body(toBody(fp, w), lr, 0));
+          for (const b of corners(lr)) traces.push(fm.world(toWorld(fp, b), orr, 0));
+        }
+        let lower = Infinity, upper = Infinity, upperAt = at, cF: number | null = null;
+        for (const t of traces) {
+          lower = Math.min(lower, t.lower);
+          if (t.upper < upper) { upper = t.upper; upperAt = at + t.upperF * m.length; }
+          if (t.contactF !== null && (cF === null || t.contactF < cF)) cF = t.contactF;
+        }
+        const contactAtLen = cF === null ? null : at + cF * m.length;
+        pairs.push({ layer: l.id, obstacle: o.id, lower, upper, upperAt, contactAt: contactAtLen });
+        if (contactAtLen !== null) contacts.push({ obstacle: o.id, layer: l.id, at: contactAtLen, grade: o.grade ?? "exact" });
+        else if (lower <= 0) touchPossible.push({ obstacle: o.id, layer: l.id, segment: i, from: at });
+        tally(o.id, lower, upper, upperAt);
       }
-      let lower = Infinity, upper = Infinity, upperAt = at, cF: number | null = null;
-      for (const t of traces) {
-        lower = Math.min(lower, t.lower);
-        if (t.upper < upper) { upper = t.upper; upperAt = at + t.upperF * m.length; }
-        if (t.contactF !== null && (cF === null || t.contactF < cF)) cF = t.contactF;
-      }
-      const contactAtLen = cF === null ? null : at + cF * m.length;
-      pairs.push({ layer: l.id, obstacle: o.id, lower, upper, upperAt, contactAt: contactAtLen });
-      if (contactAtLen !== null) contacts.push({ obstacle: o.id, layer: l.id, at: contactAtLen, grade: o.grade ?? "exact" });
-      else if (lower <= 0) touchPossible.push({ obstacle: o.id, layer: l.id, segment: i, from: at });
-      tally(o.id, lower, upper, upperAt);
     }
     let offtracking: SegmentResult["offtracking"];
     if (seg.kind === "arc") {
