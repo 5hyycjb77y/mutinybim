@@ -75,14 +75,24 @@ type PathJoint = Extract<ChainJoint, { kind: "C" }>;
  * Σ ratioₖ · value(jointₖ) = offset, values in degrees (R) or length units (P).
  * External spur pair z1, z2 on hinges g1, g2: [{g1, z1}, {g2, z2}]; rack x and pinion θ of
  * pitch radius r: [{rack, 1}, {pinion, −r·π/180}]; screw of lead L: [{nut, 1}, {screw, −L/360}].
- * Ratios and offset are exact points: tolerance and backlash are not modelled (v1).
+ * A ratio or the offset may be an interval [lo, hi]: a tolerance (sheave or pitch radius) or a
+ * band (rope stretch, backlash as a band on the offset). Every enclosure then holds the pose for
+ * every admissible value, so a Blocked needs contact at all of them.
+ * A coupling that is a rope (a term is a leg, or it is a reeving row between slides) names `taut`:
+ * the hanging body that keeps it taut, on a slide with a stop. Reaching that stop means slack.
  */
+export type Ratio = number | readonly [number, number];
+const asI = (x: Ratio): I => (typeof x === "number" ? pt(x) : [x[0], x[1]]);
+const ratioOk = (x: Ratio, nonzero: boolean) => {
+  const [lo, hi] = asI(x);
+  return Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi && (!nonzero || lo > 0 || hi < 0);
+};
 export interface ChainCoupling {
   readonly id: string;
   /** Each term names a joint or a leg. */
-  readonly terms: readonly { readonly joint: string; readonly ratio: number }[];
-  readonly offset?: number;
-  /** Required when a term is a leg: the P joint a hanging body slides on, with a stop. */
+  readonly terms: readonly { readonly joint: string; readonly ratio: Ratio }[];
+  readonly offset?: Ratio;
+  /** Required when a term is a leg, optional otherwise (then the row is a rope): the P joint a hanging body slides on, with a stop. */
   readonly taut?: { readonly hangsOn: string };
 }
 /** A measured length between a point on a and a point on b: one straight leg of a rope. */
@@ -185,9 +195,9 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   const couplings = chain.couplings ?? [];
   const hanging = new Set<string>();
   for (const c of couplings) {
-    if (!c.terms.length || !c.terms.every((t) => Number.isFinite(t.ratio) && t.ratio !== 0 && (chain.joints.some((j) => j.id === t.joint) || isLeg(t.joint))) ||
-      new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !Number.isFinite(c.offset ?? 0)) return bad(`coupling ${c.id} needs distinct known joints or legs with finite nonzero ratios`);
-    if (!c.terms.some((t) => isLeg(t.joint))) continue;
+    if (!c.terms.length || !c.terms.every((t) => ratioOk(t.ratio, true) && (chain.joints.some((j) => j.id === t.joint) || isLeg(t.joint))) ||
+      new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !ratioOk(c.offset ?? 0, false)) return bad(`coupling ${c.id} needs distinct known joints or legs with finite nonzero ratios`);
+    if (!c.terms.some((t) => isLeg(t.joint)) && !c.taut) continue;
     const hang = chain.joints.find((j) => j.id === c.taut?.hangsOn);
     if (!hang || hang.kind !== "P" || (hang.stops?.min === undefined && hang.stops?.max === undefined))
       return bad(`rope ${c.id} names no hanging body on a slide with a stop to keep it taut`, "wrap-tension-undeclared");
@@ -262,8 +272,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       values.set(l.id, { v: len, d: sq.d.map((x) => mul(half, x)) });
     }
     for (const c of couplings) {
-      let row = dConst(pt(-(c.offset ?? 0)), n);
-      for (const t of c.terms) row = dAdd(row, dScale(values.get(t.joint)!, t.ratio));
+      let row = dConst(neg(asI(c.offset ?? 0)), n);
+      for (const t of c.terms) row = dAdd(row, dScaleI(values.get(t.joint)!, asI(t.ratio)));
       eqs.push(row);
     }
     return eqs;
@@ -383,7 +393,8 @@ function pointRoot(c: Compiled, t: number, guess: readonly number[], within: rea
   const Y = inverse(floatJ(c, m, driverF(c, t)).J);
   if (!Y) return null;
   const theta = driverI(c, t, t);
-  for (let r = 1e-12; r < 1e-3; r *= 4) {
+  // Up to the segment box itself: with an interval ratio or offset the end root is a band.
+  for (let r = 1e-12; r < 0.5; r *= 4) {
     const X = box(m, r, c.scale);
     if (!X.every((x, i) => inside(x, within[i]!))) return null;
     const K = krawczyk(c, theta, m, X, Y);

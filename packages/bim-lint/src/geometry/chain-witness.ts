@@ -51,7 +51,7 @@ export interface CheckerChain {
       readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly stops?: Stops }
   )[];
   readonly driver: string;
-  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: number }[]; readonly offset?: number; readonly taut?: { readonly hangsOn: string } }[];
+  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string } }[];
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2 }[];
 }
 export interface CheckerSegment {
@@ -209,6 +209,15 @@ interface Shape {
   readonly paths: ReadonlyMap<string, { readonly path: CPath; readonly slot: number }>;
 }
 
+/** A ratio or offset: a number, or an interval [lo, hi] (tolerance, stretch). */
+export type CRatio = number | readonly [number, number];
+const ivOf = (x: CRatio): CIv => (typeof x === "number" ? [x, x] : [x[0], x[1]]);
+const ratioFine = (x: CRatio, nonzero: boolean) => {
+  if (!(typeof x === "number" || (Array.isArray(x) && x.length === 2))) return false;
+  const [lo, hi] = ivOf(x);
+  return Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi && (!nonzero || lo > 0 || hi < 0);
+};
+
 function shape(ch: CheckerChain): Shape | null {
   const moving = ch.links.map((l) => l.id).filter((id) => id !== ch.ground);
   const index = new Map(moving.map((id, k) => [id, k]));
@@ -230,9 +239,9 @@ function shape(ch: CheckerChain): Shape | null {
   const isLeg = (id: string) => legs.some((l) => l.id === id);
   for (const l of legs) if (!known(l.a) || !known(l.b) || ch.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return null;
   for (const c of couplings) {
-    if (!Array.isArray(c.terms) || !c.terms.length || !Number.isFinite(c.offset ?? 0) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
-      !c.terms.every((t) => Number.isFinite(t.ratio) && t.ratio !== 0 && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
-    if (!c.terms.some((t) => isLeg(t.joint))) continue;
+    if (!Array.isArray(c.terms) || !c.terms.length || !ratioFine(c.offset ?? 0, false) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
+      !c.terms.every((t) => ratioFine(t.ratio, true) && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
+    if (!c.terms.some((t) => isLeg(t.joint)) && !c.taut) continue;
     // A rope holds only while taut: it must name a hanging body on a slide with a stop.
     const hang = ch.joints.find((j) => j.id === c.taut?.hangsOn);
     if (!hang || hang.kind !== "P" || (hang.stops?.min === undefined && hang.stops?.max === undefined)) return null;
@@ -255,6 +264,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
   const dS = (a: Dv, b: Dv): Dv => ({ v: sub(a.v, b.v), d: a.d.map((x, i) => sub(x, b.d[i]!)) });
   const dM = (a: Dv, b: Dv): Dv => ({ v: mul(a.v, b.v), d: a.d.map((x, i) => add(mul(a.v, b.d[i]!), mul(b.v, x))) });
   const dK = (a: Dv, c: number): Dv => ({ v: mul(pt(c), a.v), d: a.d.map((x) => mul(pt(c), x)) });
+  const dKI = (a: Dv, c: CIv): Dv => ({ v: mul(c, a.v), d: a.d.map((x) => mul(c, x)) });
   const unit = (i: number): Dv => ({ v: u[i]!, d: Array.from({ length: n }, (_, k) => (k === i ? pt(1) : Z0)) });
   const frame = (id: string) => {
     const k = s.index.get(id);
@@ -313,8 +323,9 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
     values.set(l.id, { v: len, d: sq.d.map((x) => mul(half, x)) });
   }
   for (const c of ch.couplings ?? []) {
-    let row = k0(pt(-(c.offset ?? 0)));
-    for (const t of c.terms) row = dA(row, dK(values.get(t.joint)!, t.ratio));
+    const off = ivOf(c.offset ?? 0);
+    let row = k0([-off[1], -off[0]]);
+    for (const t of c.terms) row = dA(row, dKI(values.get(t.joint)!, ivOf(t.ratio)));
     out.push(row);
   }
   return out;

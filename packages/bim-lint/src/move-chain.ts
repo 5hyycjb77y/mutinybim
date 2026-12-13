@@ -212,11 +212,13 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   let firstContact: ChainContact | null = null;
   const dir = Math.sign(spec.to - spec.from);
   const provenTo = chainProof.state === "certified" ? spec.to : chainProof.certifiedTo;
-  /** Up to four leaf widths past seg.from, in half-leaf steps, within the certified travel. */
+  /** Up to four leaf widths past seg.from in half-leaf steps, then doubling, within the certified travel. */
   const lookAhead = (seg: ChainSegment, s: LinkSolid, piece: LinkSolid["pieces"][number], obstacle: Convex) => {
     const w = Math.abs(seg.to - seg.from);
-    for (let k = 1; k <= 8; k++) {
-      const t = seg.from + dir * k * w / 2, tiny = w * 1e-6;
+    // Eight half-widths first (tight brackets); then doubling, for poses that are bands
+    // (a rope's stretch, a ratio tolerance), whose witness needs overlap deeper than the band.
+    for (let k = 1; k <= 8 + 30; k++) {
+      const t = seg.from + dir * (k <= 8 ? k / 2 : 4 * 2 ** (k - 8)) * w, tiny = w * 1e-6;
       if ((t - provenTo) * dir > 0) return null;
       const guess = Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
       const at = certifyChain(spec.chain, { from: t, to: t + dir * tiny, start: guess });
