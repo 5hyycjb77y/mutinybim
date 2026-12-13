@@ -2416,6 +2416,18 @@ export interface TurnMoveAnswer {
   minimumClearance:{lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null}|null;
   coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"];
 }
+/** A planar chain move. proof is the shared Moves answer with its mutiny.witness/1 proof. */
+export interface ChainMoveAnswer {
+  kind:"chain"; state:"clear"|"blocked"|"not-proven";
+  firstContact:{at:readonly [number,number];linkId:string;partId:string;obstacleId:string;overlapMm:number}|null;
+  unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
+  prefix:{travel:number;includesLimit:boolean;limits:MoveAnswer["prefix"]["limits"]};
+  coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"];
+  proof:{ verdict:"clear"|"blocked"|"not_proven"; reasons:readonly {reason:string;detail?:string}[];
+    assumes:readonly {id:string;statement:string;source?:string}[];
+    requirements:readonly {id:string;requirement:string;unit:string;required:number;achieved:readonly [number,number];status:"met"|"short"|"not_proven"}[];
+    witness:{schema:"mutiny.witness/1";kind:"fold"|"chain";state:"certified"|"halted";certifiedTo:number;digest:string;[k:string]:unknown} };
+}
 export interface ClashReport {
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";

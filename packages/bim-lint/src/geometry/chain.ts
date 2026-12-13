@@ -96,6 +96,8 @@ interface Compiled {
   /** F(u; θ) with gradient in u. θ is radians for an R driver. */
   readonly eval: (u: readonly I[], theta: I) => readonly D[];
   readonly corners: ReadonlyMap<string, readonly P2[]>;
+  /** Box radius per unknown for a unit r: the chain's length scale for x and y, 1 for φ. */
+  readonly scale: readonly number[];
 }
 
 function compile(chain: PlanarChain): Compiled | string {
@@ -151,7 +153,15 @@ function compile(chain: PlanarChain): Compiled | string {
     }
     return eqs;
   };
-  return { n, moving, index, driver, eval: evaluate, corners };
+  // Boxes grow in r for φ (radians) and r·L for x and y, so a chain drawn in mm certifies
+  // with the same steps as one drawn in m. L is the largest joint coordinate in the chain.
+  let L = 0;
+  for (const j of chain.joints) {
+    for (const p of j.kind === "R" ? [j.at.a, j.at.b] : [j.line.at, j.point]) L = Math.max(L, Math.abs(p[0]), Math.abs(p[1]));
+  }
+  const len = Math.max(1, L);
+  const scale = Array.from({ length: n }, (_, i) => (i % 3 === 2 ? 1 : len));
+  return { n, moving, index, driver, eval: evaluate, corners, scale };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
@@ -228,7 +238,7 @@ function krawczyk(c: Compiled, theta: I, m: readonly number[], X: readonly I[], 
   return K;
 }
 
-const box = (m: readonly number[], r: number): I[] => m.map((x) => [x - r, x + r]);
+const box = (m: readonly number[], r: number, scale: readonly number[]): I[] => m.map((x, i) => [x - r * scale[i]!, x + r * scale[i]!]);
 
 /** The root at one driver value, in a tiny box strictly inside `within`. */
 function pointRoot(c: Compiled, t: number, guess: readonly number[], within: readonly I[]): I[] | null {
@@ -238,7 +248,7 @@ function pointRoot(c: Compiled, t: number, guess: readonly number[], within: rea
   if (!Y) return null;
   const theta = driverI(c, t, t);
   for (let r = 1e-12; r < 1e-3; r *= 4) {
-    const X = box(m, r);
+    const X = box(m, r, c.scale);
     if (!X.every((x, i) => inside(x, within[i]!))) return null;
     const K = krawczyk(c, theta, m, X, Y);
     if (K) return K;
@@ -252,7 +262,7 @@ function certifySegment(c: Compiled, lo: number, hi: number, endAt: number, m: r
   if (!Y) return null;
   let unjoined = false;
   for (let r = 1e-9; r < 0.5; r *= 4) {
-    const X = box(m, r);
+    const X = box(m, r, c.scale);
     const K = krawczyk(c, theta, m, X, Y);
     if (!K) continue;
     // Same branch: the previous root at the shared value must lie in this box, where the root is unique.

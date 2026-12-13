@@ -1,6 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { checkStraightMove, checkTurnMove, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { checkChainMove, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
@@ -428,15 +428,26 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
 
 type SlideCheck = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 type TurnCheck = Omit<SlideCheck, "kind"> & { kind: "turn"; localPivot?: readonly [Measure, Measure, Measure] };
-export type MoveCheckSpec = SlideCheck | TurnCheck;
+/** A planar chain of hinges and slides in mm, driven by one joint: from/to in units.deg for a
+ * hinge driver, a length for a slide. Each part in `links` is drawn at the chain's pose at `from`. */
+type ChainCheck = Omit<ChainMove, "from" | "to"> & { from: Measure; to: Measure };
+export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck;
 
 /** Inclusive contact over authored solids. Visual assets are presentation only. */
 function move(ctx: ScriptContext, spec: SlideCheck): MoveAnswer;
 function move(ctx: ScriptContext, spec: TurnCheck): TurnMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer {
+function move(ctx: ScriptContext, spec: ChainCheck): ChainMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer {
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = moveLinks(ctx, "checks.move");
+    if (spec.kind === "chain") {
+      const driver = spec.chain.joints.find(j => j.id === spec.chain.driver);
+      const unit = driver?.kind === "P" ? "mm" : "deg";
+      const answer = checkChainMove(model, { ...spec, from: measureIn(spec.from, unit), to: measureIn(spec.to, unit) }, links);
+      recordMoveCheck(ctx, answer.basis);
+      return answer;
+    }
     const { partId, kind, localAxis, from, to } = spec;
     let answer: MoveAnswer | TurnMoveAnswer;
     if (kind === "turn") {

@@ -285,7 +285,8 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
 
 /** One census for both paths. Only the moving instance may be projected.
  * Stationary typical copies always come from the saved model. */
-function moveScene(model: ModelState, spec: StraightMove | TurnMove, links: readonly MoveLink[], movers: BimElement | undefined) {
+function moveScene(model: ModelState, spec: StraightMove | TurnMove | { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined, alsoMoving: readonly string[] = []) {
+  const movingIds = new Set([spec.partId, ...alsoMoving]);
   const obstacleBodies: [string, Body][]=[];
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Multiple levels can share a display name. Never choose one by insertion order.
@@ -295,12 +296,16 @@ function moveScene(model: ModelState, spec: StraightMove | TurnMove, links: read
   const byName = (name: string) => elevations.get(name) ?? null;
   const read = (e:BimElement, obstacle:boolean):Body => { try { return body(model,e,byName,obstacle,levels); } catch { return unknown("geometry-unavailable"); } };
   const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
+  const others: [string, Body][] = alsoMoving.map(id => {
+    const e = model.elements[id];
+    return [id, e?.kind === "part" ? read(e, false) : unknown("missing-moving-part")];
+  });
   for (const e of native) {
     if (nonphysical.has(e.kind)) continue;
     const typical = typicalOf(model.elements, e);
-    if (e.id === spec.partId && !typical?.spec.copies.length) continue;
+    if (movingIds.has(e.id) && !typical?.spec.copies.length) continue;
     const original = read(e, true);
-    if (e.id !== spec.partId) obstacleBodies.push([e.id, original]);
+    if (!movingIds.has(e.id)) obstacleBodies.push([e.id, original]);
     if (!typical) continue;
     for (const copy of typical.spec.copies) {
       const id = virtualCopyId(typical.groupId, { mark: copy.mark, copy }, e.id);
@@ -315,7 +320,7 @@ function moveScene(model: ModelState, spec: StraightMove | TurnMove, links: read
   }
   const hash=(v:unknown)=>sha256HexOf(canonicalJson(v));
   const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:hash(spec),
-    geometryKey:hash([moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
+    geometryKey:hash(others.length ? [moving,others,obstacleBodies,links] : [moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
   // Receipt notes for what is drawn but never swept. Coverage only: they are not geometry, so
   // they stay out of geometryKey (a render asset must not expire a travel answer).
   const note=(id:string,reason:string)=>{
@@ -324,9 +329,20 @@ function moveScene(model: ModelState, spec: StraightMove | TurnMove, links: read
   };
   const massing=native.filter(e=>e.kind==="site" && e.visualContext?.surroundingMassing?.length)
     .map(e=>({id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}));
-  const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
-  return { moving, obstacleBodies, basis, note, massing, coverage };
+  const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)},
+    ...others.map(([id,b])=>({id,grade:b.grade,reason:note(id,b.reason)}))];
+  return { moving, others, obstacleBodies, basis, note, massing, coverage };
 }
+
+/** The same census for a move of several rigid parts at once (a chain): every listed part
+ * moves and none is an obstacle. Not for host callers: chain checks go through move-chain.ts. */
+export function chainMoveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], partIds: readonly string[]) {
+  const [first, ...rest] = partIds;
+  const s = moveScene(model, { ...spec, partId: first ?? spec.partId }, links, first === undefined ? undefined : model.elements[first], rest);
+  const bodies = new Map<string, Body>([[first ?? spec.partId, s.moving], ...s.others]);
+  return { bodies, obstacleBodies: s.obstacleBodies, basis: s.basis, note: s.note, massing: s.massing, coverage: s.coverage };
+}
+export type { Body as MoveBody };
 
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
   const { moving, obstacleBodies, basis, note, massing, coverage } = moveScene(model, spec, links, movers);
