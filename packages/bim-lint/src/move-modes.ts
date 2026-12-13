@@ -2,14 +2,24 @@
 /**
  * checks.move kind "modal": a mode graph (geometry/mode-graph.ts) whose moving modes are chain
  * moves. Each reachable mode is checked as an ordinary chain move; the graph composes them.
+ *
+ * Contact switches (guard kind "contact"): the source and target are two chains over the same
+ * bodies, one per contact set. The hand-over is certified here (geometry/mode-handover.ts): both
+ * modes in one plane frame, the same parts on the same link ids, and every body's two poses at
+ * the switch within the declared tolMm, using each body's reach from its authored solid. A mode
+ * entered through a contact switch runs from the switch pose, but its parts are still drawn
+ * where its source's parts are drawn (followed back from the initial mode).
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { Assumption } from "./geometry/moves-answer";
-import { composeModes, modeAssumptions, reachModes, type ModalState, type ModeGraph, type ModeReach, type ModeTransition } from "./geometry/mode-graph";
+import { composeModes, modeAssumptions, reachModes, type HandoverEvidence, type ModalState, type ModeGraph, type ModeReach, type ModeTransition } from "./geometry/mode-graph";
+import { certifyHandover } from "./geometry/mode-handover";
+import type { Pose } from "./geometry/chain";
 import { checkChainMove, type ChainMove, type ChainMoveAnswer } from "./move-chain";
-import type { MoveLink } from "./moves";
+import { chainMoveScene, type MoveLink } from "./moves";
 
 export * from "./geometry/mode-graph";
+export { certifyHandover, poseAtEnd, type Handover, type HandoverSide } from "./geometry/mode-handover";
 /** checks.move kind "modal": a mode graph whose moving modes are chain moves. */
 export interface ModalMove {
   readonly kind: "modal";
@@ -23,16 +33,75 @@ export interface ModalMoveAnswer {
   readonly modes: readonly { readonly id: string; readonly reachable: boolean; readonly answer: ChainMoveAnswer | null }[];
   readonly transitions: ModeReach["transitions"];
   readonly reasons: ModeReach["reasons"];
-  /** Every assumption the answer rests on: each mode's, then the assumed guards. */
+  /** Every assumption the answer rests on: each mode's, then the assumed guards and proven contact switches. */
   readonly assumes: readonly Assumption[];
 }
+
+type Mode = ModalMove["modes"][number];
+const sameFrame = (a: ChainMove["frame"], b: ChainMove["frame"]) => a.plane === b.plane && a.originMm.every((v, i) => v === b.originMm[i]);
+const sameLinks = (a: ChainMove["links"], b: ChainMove["links"]) => {
+  const ka = Object.keys(a).sort(), kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k]);
+};
+
+/** Each mapped body's reach from its link origin as drawn (mm): the largest in-plane distance of its solid's points. */
+function reaches(model: ModelState, move: ChainMove, drawn: Readonly<Record<string, Pose>>, links: readonly MoveLink[]): Record<string, number> {
+  const ids = Object.keys(move.links).sort(), partIds = ids.map((id) => move.links[id]!);
+  const { bodies } = chainMoveScene(model, { partId: partIds[0] ?? "" }, links, partIds);
+  const [ox, oy, oz] = move.frame.originMm;
+  const toPlane = (p: { x: number; y: number; z: number }): [number, number] =>
+    move.frame.plane === "xz" ? [p.x - ox, p.z - oz] : move.frame.plane === "yz" ? [p.y - oy, p.z - oz] : [p.x - ox, p.y - oy];
+  const out: Record<string, number> = {};
+  ids.forEach((id, k) => {
+    const body = bodies.get(partIds[k]!), p0 = drawn[id];
+    // An unresolved body has no reach: Infinity fails the hand-over closed.
+    if (!body || body.grade === "unknown" || !body.pieces.length || !p0) { out[id] = Infinity; return; }
+    let r = 0;
+    for (const c of body.pieces) for (const q of c.points) { const [u, v] = toPlane(q); r = Math.max(r, Math.hypot(u - p0.x, v - p0.y)); }
+    out[id] = r * (1 + 1e-12) + 1e-9;
+  });
+  return out;
+}
+
 export function checkModalMove(model: ModelState, spec: ModalMove, links: readonly MoveLink[]): ModalMoveAnswer {
+  const byId = new Map(spec.modes.map((m) => [m.id, m]));
+  // Where each mode's parts are drawn: its own start, unless it is entered through a contact switch
+  // (first in breadth-first order from the initial mode), when it is its source's.
+  const drawn = new Map<string, Readonly<Record<string, Pose>>>();
+  const init = byId.get(spec.initial);
+  if (init?.move) drawn.set(init.id, init.move.drawn ?? init.move.start);
+  for (const queue = [spec.initial], seen = new Set(queue); queue.length;) {
+    const at = queue.shift()!;
+    for (const t of spec.transitions.filter((x) => x.from === at)) {
+      const to = byId.get(t.to);
+      if (!to || seen.has(to.id)) continue;
+      seen.add(to.id); queue.push(to.id);
+      const src = drawn.get(at);
+      if (to.move) drawn.set(to.id, t.guard.kind === "contact" && src ? src : to.move.drawn ?? to.move.start);
+    }
+  }
+  const moveOf = (m: Mode): ChainMove | undefined => m.move && { ...m.move, ...(drawn.has(m.id) ? { drawn: drawn.get(m.id)! } : {}) };
+
+  const handovers = new Map<string, HandoverEvidence>();
+  for (const t of spec.transitions) {
+    if (t.guard.kind !== "contact") continue;
+    const a = byId.get(t.from)?.move, b = byId.get(t.to)?.move, g = t.guard, name = `${t.from}->${t.to}`;
+    if (!a || !b) { handovers.set(name, { ok: false, gapMm: Infinity, tolMm: g.tolMm ?? null, detail: "a contact switch joins two moving modes" }); continue; }
+    if (!sameFrame(a.frame, b.frame) || !sameLinks(a.links, b.links)) {
+      handovers.set(name, { ok: false, gapMm: Infinity, tolMm: g.tolMm ?? null, detail: "both modes must share one plane frame and map the same parts to the same link ids" });
+      continue;
+    }
+    const run = (m: ChainMove) => ({ from: m.from, to: m.to, start: m.start, ...m.steps });
+    handovers.set(name, certifyHandover({ chain: a.chain, run: run(a), at: g.at }, { chain: b.chain, run: run(b), at: g.enter ?? b.from },
+      reaches(model, a, drawn.get(t.from) ?? a.start, links), g.tolMm));
+  }
+
   const graph: ModeGraph = {
     initial: spec.initial, transitions: spec.transitions,
-    modes: spec.modes.map((m) => ({ id: m.id, free: m.free, ...(m.move ? { start: { joint: m.move.chain.driver, value: m.move.from } } : {}) })),
+    modes: spec.modes.map((m) => ({ id: m.id, free: m.free, ...(m.move ? { start: { joint: m.move.chain.driver, value: m.move.from }, end: { joint: m.move.chain.driver, value: m.move.to } } : {}) })),
   };
-  const reach = reachModes(graph), reachable = new Set(reach.reachable);
-  const modes = spec.modes.map((m) => ({ id: m.id, reachable: reachable.has(m.id), answer: m.move && reachable.has(m.id) ? checkChainMove(model, m.move, links) : null }));
+  const reach = reachModes(graph, handovers), reachable = new Set(reach.reachable);
+  const modes = spec.modes.map((m) => { const mv = moveOf(m); return { id: m.id, reachable: reachable.has(m.id), answer: mv && reachable.has(m.id) ? checkChainMove(model, mv, links) : null }; });
   const states = new Map(modes.filter((m) => m.answer).map((m) => [m.id, m.answer!.state] as const));
   const seen = new Set<string>(), assumes: Assumption[] = [];
   for (const a of [...modes.flatMap((m) => m.answer?.proof.assumes ?? []), ...modeAssumptions(reach)]) if (!seen.has(a.id)) { seen.add(a.id); assumes.push(a); }

@@ -70,6 +70,9 @@ export interface ChainMove {
   to: number;
   /** A guess at each moving link's pose at `from`, in plane mm and degrees: picks the branch. */
   start: Readonly<Record<string, Pose>>;
+  /** The pose each mapped part is drawn at, when it isn't `start`: a mode entered through a contact
+   * switch (move-modes.ts) runs from the switch pose, while its parts stay drawn where the first mode started. */
+  drawn?: Readonly<Record<string, Pose>>;
   /** Flexible parts carried by the chain, checked as outer envelopes from declared limits. */
   flex?: readonly FlexPart[];
   /** Solver steps, in driver units. A finer minStep (with a larger budget) brackets a bind
@@ -257,7 +260,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   for (const [k, linkId] of linkIds.entries()) {
     const body = bodies.get(partIds[k]!)!;
     if (body.grade === "unknown") { unresolvedEvidence.push({ obstacleId: partIds[k]!, reason: body.reason, travel: 0 }); continue; }
-    solids.push(linkSolid(map, linkId, partIds[k]!, body, spec.start[linkId] ?? { x: 0, y: 0, deg: 0 }));
+    solids.push(linkSolid(map, linkId, partIds[k]!, body, spec.drawn?.[linkId] ?? spec.start[linkId] ?? { x: 0, y: 0, deg: 0 }));
   }
   // Self-contact pairs: every pair of mapped links unless named; a pair sharing a joint is skipped
   // (it touches at the joint by design) unless `adjacent`, and the skip becomes an assumption.
