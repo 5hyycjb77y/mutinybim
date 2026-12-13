@@ -72,6 +72,7 @@ import { walkKeyOf } from "./walk-keys";
 import { NORMAL_REFERENCE_TONE, PICK_HIGHLIGHT_ID, baseMaterials, overlayMaterial, referenceMayWinPick, sameReferenceTone, toneMaterial, type ReferenceTone } from "./reference-tone";
 import { NO_INSETS, planFit, type FrameInsets } from "./plan-fit";
 import { CropBoxOutline, cropBoxScenePlanes, faceDragOffsetMm, gripsOnScreen, keptByPlanes, type GripOnScreen } from "./crop-box";
+import { CropCaps } from "./crop-caps";
 import { facingRay, SurfacePicker, toSurfaceHit, type SceneSurfaceHit, type SurfaceHit, type SurfaceQuery } from "./surface-pick";
 import { solidRotation } from "./solid-pose";
 import { nativeHiddenByLinked } from "./hover-occlusion";
@@ -245,6 +246,7 @@ function planTextTexture(text: string, color: string): { texture: THREE.CanvasTe
 
 interface NativeEntry {
   readonly object: THREE.Object3D;
+  readonly solids: readonly Solid[];
   readonly elementId: ElementId;
   /** One mesh for many elements (walls per level): `elementId` is only its first; picks read the triangle's owner. */
   readonly batch?: { readonly owners: MeshBatch["owners"]; readonly triangleOwner: MeshBatch["triangleOwner"] };
@@ -505,6 +507,8 @@ export class ModelViewer3D {
   /** The open 3D view's crop box (kernel mm), its planes while cropping, and its outline (drawn unclipped, over the model). */
   private cropBox: CropBox3d | null = null;
   private cropBoxPlanes: THREE.Plane[] = [];
+  private cropCaps: CropCaps | null = null;
+  private assetCapsDirty = false;
   private readonly overlayScene = new THREE.Scene();
   private readonly cropOutline: CropBoxOutline;
   private readonly cameraListeners = new Set<() => void>();
@@ -797,6 +801,9 @@ export class ModelViewer3D {
 
   private tick() {
     if (this.disposed || this.paused || this.contextLost) return;
+    // Cached assets can replace many fallback bodies between frames. Refresh
+    // once before either render backend sees the newly visible assets.
+    if (this.assetCapsDirty) this.syncCropCaps();
     const delta = this.nextFrameDelta();
     if (this.gameWalkOn) {
       if (this.gameWalk.step(delta)) this.renderDirty = true;
@@ -1117,7 +1124,7 @@ export class ModelViewer3D {
     const previousView = this.lastAuthored?.view;
     const travelGhostSelection = this.travelGhostSelection;
     this.clearTravelGhost();
-    this.clearPositionPreview();
+    this.clearPositionPreview(false);
     this.lastAuthored = { accepted, view };
     for (const entry of this.nativeEntries) {
       this.nativeRoot.remove(entry.object);
@@ -1239,6 +1246,7 @@ export class ModelViewer3D {
     this.drawPlanSymbols();
     this.drawCadUnderlays();
     this.applyTerrainVisibility();
+    this.syncCropCaps();
     if (this.planarReflectionController) {
       this.planarReflectionController.syncFromRoot(this.nativeRoot);
     }
@@ -1473,8 +1481,9 @@ export class ModelViewer3D {
       const posed = { ...part, ...pose, values: { ...part.values, ...pose.values } };
       const solids = elementSolids(posed, this.elevations, view);
       if (!this.positionPreview || this.positionPreview.part !== part) {
-        this.clearPositionPreview();
+        this.clearPositionPreview(false);
         this.positionPreview = { part, pose, restore: this.hidePartForPreview(part.id) };
+        this.syncCropCaps();
       }
       this.positionPreview.pose = pose;
       this.clearPoseMeshes();
@@ -1527,11 +1536,12 @@ export class ModelViewer3D {
     this.positionPreviewRoot.clear();
   }
 
-  private clearPositionPreview(): void {
+  private clearPositionPreview(refreshCaps = true): void {
     if (!this.positionPreview) return;
     for (const restore of this.positionPreview.restore) restore();
     this.positionPreview = null;
     this.clearPoseMeshes();
+    if (refreshCaps) this.syncCropCaps();
     this.invalidateShadows();
   }
 
@@ -1644,6 +1654,7 @@ export class ModelViewer3D {
     if (!next) {
       restoreAll();
       this.palette.edge.visible = this.visualStyle === "hidden_line" || this.visualStyle === "shaded_edges";
+      this.syncCropCaps();
       return;
     }
     for (const entry of this.materials.values()) dimMat(entry.material);
@@ -1655,6 +1666,7 @@ export class ModelViewer3D {
       }
     });
     this.palette.edge.visible = true;
+    this.syncCropCaps();
     this.setGroupSelection(next);
   }
 
@@ -1851,7 +1863,7 @@ export class ModelViewer3D {
     this.renderDirty = true;
     if (wasRealistic !== nowRealistic && this.lastAuthored) {
       this.setAuthored(this.lastAuthored.accepted, this.lastAuthored.view);
-    }
+    } else this.syncCropCaps();
     this.syncRealisticPipeline();
   }
 
@@ -2367,7 +2379,7 @@ export class ModelViewer3D {
       mesh.add(edges);
     } else if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), material === this.palette.selected ? this.palette.selectedEdge : this.palette.edge));
     this.nativeRoot.add(mesh);
-    const entry = { object: mesh, elementId: s.elementId };
+    const entry = { object: mesh, elementId: s.elementId, solids: [s] };
     this.nativeEntries.push(entry);
     this.indexNativeEntry(s.elementId, entry);
 
@@ -2400,6 +2412,7 @@ export class ModelViewer3D {
               if (allEntries) {
                 const tracked = this.visualFallbackMeshes.get(s.elementId) ?? [];
                 for (const ne of allEntries) {
+                  if (this.cropCaps && ne.object.visible) this.assetCapsDirty = true;
                   ne.object.visible = false;
                   if (!tracked.includes(ne.object)) tracked.push(ne.object);
                 }
@@ -2437,7 +2450,7 @@ export class ModelViewer3D {
     if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
     this.nativeRoot.add(mesh);
     const first = b.owners[0];
-    if (first !== undefined) this.nativeEntries.push({ object: mesh, elementId: first, batch: b });
+    if (first !== undefined) this.nativeEntries.push({ object: mesh, elementId: first, batch: b, solids: b.solids });
     for (const id of b.owners) this.batchedIds.add(id);
   }
 
@@ -2485,7 +2498,7 @@ export class ModelViewer3D {
       const owners = list.map((s) => s.elementId);
       this.instanceLookup.set(mesh, owners);
       this.nativeRoot.add(mesh);
-      const entry = { object: mesh, elementId: list[0]!.elementId };
+      const entry = { object: mesh, elementId: list[0]!.elementId, solids: list };
       this.nativeEntries.push(entry);
       list.forEach((solid, index) => {
         const slots = this.instanceSlotsByElement.get(solid.elementId);
@@ -2574,6 +2587,7 @@ export class ModelViewer3D {
       void this.refreshOrbitFallback();
     }
     this.applyClipping();
+    this.syncCropCaps();
     this.placeMarkers();
     this.drawPlanSymbols();
     this.drawCadUnderlays();
@@ -3570,6 +3584,23 @@ export class ModelViewer3D {
     void this.fragments.update(true);
   }
 
+  /** Draw the cut in the same lit scene, outside the authored and pickable roots. */
+  private syncCropCaps() {
+    this.assetCapsDirty = false;
+    if (this.disposed || this.mode !== "3d" || !this.cropBoxPlanes?.length || this.visualStyle === "wireframe" || !this.nativeEntries.length) {
+      this.cropCaps?.dispose();
+      this.cropCaps = null;
+      return;
+    }
+    if (this.cropCaps?.draws !== this.nativeEntries) {
+      this.cropCaps?.dispose();
+      this.cropCaps = new CropCaps(this.nativeEntries);
+      this.scene.add(this.cropCaps.root);
+    }
+    this.cropCaps.update(this.cropBoxPlanes);
+    this.renderDirty = true;
+  }
+
   /**
    * The 3D crop box (kernel mm): `crop` clips everything outside it (linked
    * models, authored work, previews; picking skips what is clipped away),
@@ -3579,9 +3610,12 @@ export class ModelViewer3D {
   setCropBox(box: CropBox3d | null, opts: { readonly crop: boolean; readonly show: boolean } = { crop: true, show: true }) {
     this.cropBox = box;
     // 3 mm outward render epsilon prevents GPU clipping-plane z-shredding on model faces lying flush on the crop box boundary.
-    this.cropBoxPlanes = box && opts.crop ? cropBoxScenePlanes(box, 3) : [];
+    const planes = box && opts.crop ? cropBoxScenePlanes(box, 3) : [];
+    const changed = planes.length !== this.cropBoxPlanes.length || planes.some((plane, i) => !plane.equals(this.cropBoxPlanes[i]!));
+    this.cropBoxPlanes = planes;
     this.cropOutline.set(box && opts.show ? box : null);
     this.applyClipping();
+    if (changed) this.syncCropCaps();
     for (const listener of this.cameraListeners) listener();
   }
 
@@ -4390,6 +4424,7 @@ export class ModelViewer3D {
       this.selectedOverlayShown = nextSelectedId !== null;
     }
     if (this.highlightIds) this.drawHighlight();
+    this.syncCropCaps();
     this.renderDirty = true;
     // Selecting does not move the orbit point: a completed click (setOrbitPoint) or a wheel zoom sets it.
     await this.fragments.update(true);
@@ -4477,6 +4512,9 @@ export class ModelViewer3D {
       this.planFootprintsIdle = null;
     }
     this.disposed = true;
+    this.assetCapsDirty = false;
+    this.cropCaps?.dispose();
+    this.cropCaps = null;
     this.releaseCameraMode();
     this.cameraModeListeners.clear();
     this.stopWalkOnBlur();

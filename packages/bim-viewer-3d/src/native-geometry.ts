@@ -117,7 +117,13 @@ export interface Solid {
   /** Shape "mesh": the plan rectangle of a thin body (a sloped beam), about `center`, so the plan pick finds it between pick rays. Half sizes in scene metres; `yaw` as on a box. */
   readonly planFootprint?: { readonly halfLength: number; readonly halfWidth: number; readonly yaw: number };
   /** Shape "mesh": triangles in scene metres, relative to `center` (sheet-metal fittings, terrain TINs). */
-  readonly mesh?: { readonly positions: Float32Array; readonly indices: Uint32Array; readonly uvs?: Float32Array };
+  readonly mesh?: {
+    readonly positions: Float32Array;
+    readonly indices: Uint32Array;
+    readonly uvs?: Float32Array;
+    /** Exclusive index limits of closed prisms. Arbitrary meshes (terrain, sheet metal) may be open. */
+    readonly prismEnds?: readonly number[];
+  };
   /** 0xRRGGBB: the run's system colour, over the group's (pipe and duct runs on a system). */
   readonly tint?: number;
   /** Registered `kernel.material` id for PBR color, roughness, metalness and procedural texture. */
