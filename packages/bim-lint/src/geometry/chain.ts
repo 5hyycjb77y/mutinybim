@@ -158,6 +158,8 @@ interface Compiled {
   readonly driver: ChainJoint;
   /** F(u; θ) with gradient in u. θ is radians for an R driver. */
   readonly eval: (u: readonly I[], theta: I) => readonly D[];
+  /** The same, with every joint's value (degrees for R) and the driver's row. */
+  readonly full: (u: readonly I[], theta: I) => { readonly eqs: readonly D[]; readonly values: ReadonlyMap<string, D>; readonly driverRow: number };
   readonly corners: ReadonlyMap<string, readonly P2[]>;
   /** Box radius per unknown for a unit r: the chain's length scale for x and y, 1 for φ. */
   readonly scale: readonly number[];
@@ -238,6 +240,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     };
     const eqs: D[] = [];
     const values = new Map<string, D>();
+    let driverRow = -1;
     for (const j of chain.joints) {
       const rel = dSub(angle(j.b), angle(j.a));
       if (j.kind === "C") {
@@ -246,12 +249,12 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
         const [ax, ay] = worldD(j.a, { v: gx, d: s.d.map((x) => mul(x, tx)) }, { v: gy, d: s.d.map((x) => mul(x, ty)) });
         const [bx, by] = world(j.b, j.point);
         eqs.push(dSub(ax, bx), dSub(ay, by));
-        if (j === driver) eqs.push(dSub(s, dConst(theta, n)));
+        if (j === driver) driverRow = eqs.length, eqs.push(dSub(s, dConst(theta, n)));
         values.set(j.id, s);
       } else if (j.kind === "R") {
         const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
         eqs.push(dSub(ax, bx), dSub(ay, by));
-        if (j === driver) eqs.push(dSub(rel, dConst(theta, n)));
+        if (j === driver) driverRow = eqs.length, eqs.push(dSub(rel, dConst(theta, n)));
         values.set(j.id, dScaleI(rel, RAD_TO_DEG));
       } else {
         const len = Math.hypot(j.line.dir[0], j.line.dir[1]);
@@ -261,7 +264,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
         eqs.push(dSub(dMul(dx, vy), dMul(dy, vx)));
         eqs.push(dSub(rel, dConst(mul(pt(j.angleDeg ?? 0), DEG_TO_RAD), n)));
         const travel = dAdd(dMul(dx, vx), dMul(dy, vy));
-        if (j === driver) eqs.push(dSub(travel, dConst(theta, n)));
+        if (j === driver) driverRow = eqs.length, eqs.push(dSub(travel, dConst(theta, n)));
         values.set(j.id, travel);
       }
     }
@@ -276,8 +279,11 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       for (const t of c.terms) row = dAdd(row, dScaleI(values.get(t.joint)!, asI(t.ratio)));
       eqs.push(row);
     }
+    last = { values, driverRow };
     return eqs;
   };
+  let last: { values: ReadonlyMap<string, D>; driverRow: number } = { values: new Map(), driverRow: -1 };
+  const full = (u: readonly I[], theta: I) => { const eqs = evaluate(u, theta); return { eqs, ...last }; };
   // Boxes grow in r for φ (radians) and r·L for x and y, so a chain drawn in mm certifies
   // with the same steps as one drawn in m. L is the largest joint coordinate in the chain,
   // or, for a slide driver, the largest driver value the run reaches (a slide on a line
@@ -289,7 +295,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   }
   const len = Math.max(1, L);
   const scale = Array.from({ length: n }, (_, i) => (i < 3 * moving.length && i % 3 === 2 ? 1 : len));
-  return { n, moving, index, driver, eval: evaluate, corners, scale, hanging, paths };
+  return { n, moving, index, driver, eval: evaluate, full, corners, scale, hanging, paths };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
@@ -553,3 +559,50 @@ export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
   return { state: "certified", segments };
 }
 
+
+const mag = (x: I) => Math.max(Math.abs(x[0]), Math.abs(x[1]));
+/**
+ * The rate d(value of `output`)/d(driver) over a certified segment, in output units per
+ * driver unit (degrees for R), enclosed for every driver value in it. With u on the curve,
+ * J·u' = e·k (the driver row reads value − θ, k = π/180 for an R driver), so u' = Y·e·k +
+ * (I − Y·J)·u' over the segment's K. When ‖I − Y·J‖ < 1 (a weighted ∞-norm) that fixed point
+ * is enclosed in a box of weighted radius ‖Y·e·k‖/(1 − ‖I − Y·J‖) and tightened by a few passes. A sign that holds
+ * over the segment proves the output monotone there; a sign change between segments
+ * brackets a fold of the output (a toggle's dead centre). Null if it can't be enclosed.
+ */
+export function chainSlope(chain: PlanarChain, seg: ChainSegment, output: string): I | null {
+  const c = compile(chain, Math.max(Math.abs(seg.from), Math.abs(seg.to)));
+  if ("halt" in c) return null;
+  const theta = driverI(c, Math.min(seg.from, seg.to), Math.max(seg.from, seg.to));
+  const { eqs, values, driverRow } = c.full(seg.u, theta);
+  const outD = values.get(output);
+  if (!outD || driverRow < 0 || eqs.length !== c.n) return null;
+  const n = c.n, A = eqs.map((e) => e.d);
+  const Y = inverse(A.map((row) => row.map(mid)));
+  if (!Y) return null;
+  const k = c.driver.kind === "R" ? DEG_TO_RAD : pt(1);
+  const z = Y.map((row) => mul(pt(row[driverRow]!), k));
+  const E = Y.map((row, i) => Array.from({ length: n }, (_, j) => {
+    let acc: I = pt(i === j ? 1 : 0);
+    for (let l = 0; l < n; l++) acc = sub(acc, mul(pt(row[l]!), A[l]![j]!));
+    return acc;
+  }));
+  // Weighted ∞-norm (weights: the chain's length scale for x, y; 1 for angles), so mm and radians
+  // don't swamp each other: ‖E‖ = max_i Σ_j |E_ij|·w_j / w_i.
+  const w = c.scale;
+  const rho = Math.max(...E.map((row, i) => row.reduce((t, x, j) => t + (mag(x) * w[j]!) / w[i]!, 0))) * (1 + 1e-12) + 1e-300;
+  if (!(rho < 1)) return null;
+  const R = (Math.max(...z.map((x, i) => mag(x) / w[i]!)) / (1 - rho)) * (1 + 1e-9) + 1e-300;
+  let V: I[] = Array.from({ length: n }, (_, i) => [-R * w[i]!, R * w[i]!] as I);
+  for (let pass = 0; pass < 6; pass++) {
+    V = V.map((v, i) => {
+      let acc = z[i]!;
+      for (let j = 0; j < n; j++) acc = add(acc, mul(E[i]![j]!, V[j]!));
+      return [Math.max(v[0], acc[0]), Math.min(v[1], acc[1])] as I;
+    });
+    if (V.some((v) => !(v[0] <= v[1]))) return null;
+  }
+  let slope: I = pt(0);
+  for (let j = 0; j < n; j++) slope = add(slope, mul(outD.d[j]!, V[j]!));
+  return slope;
+}

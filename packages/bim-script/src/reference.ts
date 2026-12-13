@@ -2441,6 +2441,12 @@ export interface VehicleMoveAnswer {
   unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
   coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"]; proof:ChainMoveAnswer["proof"];
 }
+/** An over-centre latch's answer: the chain move's answer, plus where the dead centre is and how far past it the stop sits. */
+export interface LatchMoveAnswer extends Omit<ChainMoveAnswer, "kind"> {
+  kind:"latch";
+  latch:{ state:"over-centre"|"short-of-centre"|"not-proven"; reason?:string; deadCentre:readonly [number,number]|null;
+    overCentre:readonly [number,number]; snap:readonly [number,number]|null; stopAtTo:boolean };
+}
 /** A mode graph's answer: each reachable moving mode's chain answer, and the composed state. */
 export interface ModalMoveAnswer {
   kind:"modal"; state:"clear"|"blocked"|"not-proven";

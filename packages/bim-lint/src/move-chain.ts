@@ -162,7 +162,8 @@ function rotDir(map: PlaneMap, d: P3, phi: number, piece: { phi0: number }): P3 
   return p3(q.x - o.x, q.y - o.y, q.z - o.z);
 }
 
-export function checkChainMove(model: ModelState, spec: ChainMove, links: readonly MoveLink[]): ChainMoveAnswer {
+export function checkChainMove(model: ModelState, spec: ChainMove, links: readonly MoveLink[],
+  extra: { requirements?: Parameters<typeof composeAnswer>[0]["requirements"]; assumes?: readonly Assumption[] } = {}): ChainMoveAnswer {
   const linkIds = Object.keys(spec.links).sort();
   const partIds = linkIds.map((id) => spec.links[id]!);
   const { bodies, obstacleBodies, basis, note, massing, coverage } = chainMoveScene(model, { ...spec, partId: partIds[0] ?? "" }, links, partIds);
@@ -170,7 +171,8 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const map = planeMap(spec.frame);
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"]) =>
-    composeAnswer({ travel: chainTravel(spec.chain, run, chainProof), declared: assumed, needs: assumed.map((a) => a.id), ...(contact ? { contact } : {}) });
+    composeAnswer({ travel: chainTravel(spec.chain, run, chainProof), declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
+      ...(contact ? { contact } : {}), ...(extra.requirements ? { requirements: extra.requirements } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   const flexProblem = (f: FlexPart) => flexLimitProblem(f) ??
     ((f.template === "BAND" ? [f.a.link, f.b.link] : [f.axis.link]).every(knownLink) ? null : "flex-link-unknown");

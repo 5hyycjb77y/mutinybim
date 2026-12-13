@@ -1,6 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { checkChainMove, checkModalMove, checkVehicleMove, type ModalMove, type ModalMoveAnswer, type VehicleMove, type VehicleMoveAnswer, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { checkChainMove, checkLatchMove, type LatchMove, type LatchMoveAnswer, checkModalMove, checkVehicleMove, type ModalMove, type ModalMoveAnswer, type VehicleMove, type VehicleMoveAnswer, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
@@ -435,7 +435,9 @@ type ChainCheck = Omit<ChainMove, "from" | "to"> & { from: Measure; to: Measure 
 type ModalCheck = Omit<ModalMove, "modes"> & { modes: { id: string; free: string[]; move?: ChainCheck }[] };
 /** A vehicle on a stop-to-steer path, all in mm and degrees (geometry/swept-path.ts). */
 type VehicleCheck = VehicleMove;
-export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck | ModalCheck | VehicleCheck;
+/** An over-centre latch or toggle clamp: a chain check closing onto the handle's stop, with the output the load pushes. */
+type LatchCheck = Omit<LatchMove, "from" | "to"> & { from: Measure; to: Measure };
+export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck | ModalCheck | VehicleCheck | LatchCheck;
 
 /** Inclusive contact over authored solids. Visual assets are presentation only. */
 function move(ctx: ScriptContext, spec: SlideCheck): MoveAnswer;
@@ -443,8 +445,9 @@ function move(ctx: ScriptContext, spec: TurnCheck): TurnMoveAnswer;
 function move(ctx: ScriptContext, spec: ChainCheck): ChainMoveAnswer;
 function move(ctx: ScriptContext, spec: ModalCheck): ModalMoveAnswer;
 function move(ctx: ScriptContext, spec: VehicleCheck): VehicleMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | VehicleMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | VehicleMoveAnswer {
+function move(ctx: ScriptContext, spec: LatchCheck): LatchMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer {
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = moveLinks(ctx, "checks.move");
     const chainIn = (c: ChainCheck) => {
@@ -452,6 +455,13 @@ function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAns
       const unit = driver?.kind === "R" ? "deg" : "mm";
       return { ...c, from: measureIn(c.from, unit), to: measureIn(c.to, unit) };
     };
+    if (spec.kind === "latch") {
+      const driver = spec.chain.joints.find(j => j.id === spec.chain.driver);
+      const unit = driver?.kind === "R" ? "deg" : "mm";
+      const answer = checkLatchMove(model, { ...spec, from: measureIn(spec.from, unit), to: measureIn(spec.to, unit) }, links);
+      recordMoveCheck(ctx, answer.basis);
+      return answer;
+    }
     if (spec.kind === "vehicle") {
       const answer = checkVehicleMove(model, spec, links);
       recordMoveCheck(ctx, answer.basis);
