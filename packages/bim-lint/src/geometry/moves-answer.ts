@@ -28,7 +28,7 @@ export const WITNESS_SCHEMA = "mutiny.witness/1";
 export const ARITHMETIC = "Rump outward rounding for + − × ÷; Math.cos/sin widened by ulps, not ECMA-262 bounded";
 
 export type MoveVerdict = "clear" | "blocked" | "not_proven";
-export type MoveKind = "fold" | "chain";
+export type MoveKind = "fold" | "chain" | "path";
 
 /** One reason vocabulary for every kind (the critic found three spellings of a bind). */
 export type MoveReason =
@@ -42,6 +42,10 @@ export type MoveReason =
   | "track-kink"
   | "force-closed-contact"
   | "pressure-angle"
+  | "steer-lock-exceeded"
+  | "steer-lock-unresolved"
+  | "pose-drift"
+  | "path-invalid"
   | "segment-budget"
   | "start-not-assembled"
   | "not-square"

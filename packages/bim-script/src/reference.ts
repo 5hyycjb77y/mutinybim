@@ -2427,7 +2427,19 @@ export interface ChainMoveAnswer {
   proof:{ verdict:"clear"|"blocked"|"not_proven"; reasons:readonly {reason:string;detail?:string}[];
     assumes:readonly {id:string;statement:string;source?:string}[];
     requirements:readonly {id:string;requirement:string;unit:string;required:number;achieved:readonly [number,number];status:"met"|"short"|"not_proven"}[];
-    witness:{schema:"mutiny.witness/1";kind:"fold"|"chain";state:"certified"|"halted";certifiedTo:number;digest:string;[k:string]:unknown} };
+    witness:{schema:"mutiny.witness/1";kind:"fold"|"chain"|"path";state:"certified"|"halted";certifiedTo:number;digest:string;[k:string]:unknown} };
+}
+/** A vehicle swept path's answer. path holds per-segment pair clearances and offtracking (mm). */
+export interface VehicleMoveAnswer {
+  kind:"vehicle"; state:"clear"|"blocked"|"not-proven";
+  path:{ state:"clear"|"blocked"|"not-proven"; length:number; validTo:number; halt?:{reason:string;segment:number;detail?:string};
+    firstContact:{obstacle:string;layer:string;at:number;grade:"exact"|"outer"}|null;
+    clearance:readonly {obstacle:string;lower:number;upper:number;at:number;required:number}[];
+    segments:readonly {index:number;from:number;to:number;pairs:readonly {layer:string;obstacle:string;lower:number;upper:number;upperAt:number;contactAt:number|null}[];
+      offtracking?:{radius:number;frontAxle:number;offtrack:number;inner:number;outer:number;sweptWidth:number}}[];
+    [k:string]:unknown };
+  unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
+  coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"]; proof:ChainMoveAnswer["proof"];
 }
 /** A mode graph's answer: each reachable moving mode's chain answer, and the composed state. */
 export interface ModalMoveAnswer {
