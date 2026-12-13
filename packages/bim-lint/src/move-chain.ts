@@ -63,6 +63,12 @@ export const DRAWN_AT_FROM: Assumption = {
   statement: "Each mapped part is drawn at the chain's pose at the start of the range.",
 };
 
+/** D1: a rope's Clear rests on its hanging body (proven clear of its stops) and this. */
+export const ROPE_TAUT: Assumption = {
+  id: "rope-taut-hanging-body",
+  statement: "Each rope's hanging body accelerates at less than g, so while it hangs clear of its stops the rope stays taut.",
+};
+
 const SUBDIVIDE = 10;
 
 interface PlaneMap { toPlane(p: P3): [number, number, number]; toWorld(u: number, v: number, w: number): P3 }
@@ -153,7 +159,8 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const map = planeMap(spec.frame);
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"]) =>
-    composeAnswer({ travel: chainTravel(spec.chain, run, chainProof), declared: [DRAWN_AT_FROM], needs: [DRAWN_AT_FROM.id], ...(contact ? { contact } : {}) });
+    composeAnswer({ travel: chainTravel(spec.chain, run, chainProof), declared: assumed, needs: assumed.map((a) => a.id), ...(contact ? { contact } : {}) });
+  const assumed = spec.chain.couplings?.some((c) => c.taut) ? [DRAWN_AT_FROM, ROPE_TAUT] : [DRAWN_AT_FROM];
   const chainProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start });
   const progress = (t: number) => Math.abs(t - spec.from);
 

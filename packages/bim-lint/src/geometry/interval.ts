@@ -25,6 +25,13 @@ export function sqr(x: I): I {
   const [lo, hi] = x[0] >= 0 ? [x[0] * x[0], x[1] * x[1]] : x[1] <= 0 ? [x[1] * x[1], x[0] * x[0]] : [0, Math.max(x[0] * x[0], x[1] * x[1])];
   return out(lo, hi);
 }
+/** √x over x ∩ [0, ∞). Math.sqrt is correctly rounded (IEEE 754), and `out` steps outward. */
+export const sqrtI = (x: I): I => out(Math.sqrt(Math.max(0, x[0])), Math.sqrt(Math.max(0, x[1])));
+/** 1/y for y clear of zero; otherwise the whole line. */
+export function recip(y: I): I {
+  if (!(y[0] > 0 || y[1] < 0)) return [-Infinity, Infinity];
+  return out(1 / y[1], 1 / y[0]);
+}
 /** Strictly inside: a ⊂ int b. */
 export const inside = (a: I, b: I) => a[0] > b[0] && a[1] < b[1];
 

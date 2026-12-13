@@ -9,7 +9,9 @@
  *   R, point pa on a and pb on b:   Wa(pa) − Wb(pb) = 0
  *   P, line (q, d) on a, point p on b:   d̂a × (Wb(p) − Wa(q)) = 0,   φb − φa = α
  * and one for the driver:  R  φb − φa = θ;   P  d̂a · (Wb(p) − Wa(q)) = s.
- * Per coupling, one:  Σ ratioₖ · value(jointₖ) − offset = 0, value in degrees (R) or length (P).
+ * Per coupling, one:  Σ ratioₖ · value(jointₖ) − offset = 0, value in degrees (R) or length (P),
+ * or a leg's length |Wb(to) − Wa(at)| (a rope). A rope must name a hanging body on a slide
+ * with a stop; the stops are checked like any other.
  *
  * For each stored segment, over its whole driver interval Θ:
  *  1. Krawczyk with the checker's own m = mid X and Y = J(m, mid Θ)⁻¹: K(X) ⊂ int X.
@@ -42,7 +44,8 @@ export interface CheckerChain {
     | { readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number; readonly stops?: { readonly min?: number; readonly max?: number } }
   )[];
   readonly driver: string;
-  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: number }[]; readonly offset?: number }[];
+  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: number }[]; readonly offset?: number; readonly taut?: { readonly hangsOn: string } }[];
+  readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2 }[];
 }
 export interface CheckerSegment {
   readonly from: number;
@@ -75,6 +78,9 @@ function mul(x: CIv, y: CIv): CIv {
   return iv(Math.min(...p), Math.max(...p));
 }
 const inside = (x: CIv, y: CIv) => x[0] > y[0] && x[1] < y[1];
+/** √ and 1/y are correctly rounded in IEEE 754, so one float outward each way holds them. */
+const sqrtC = (x: CIv): CIv => iv(Math.sqrt(Math.max(0, x[0])), Math.sqrt(Math.max(0, x[1])));
+const recipC = (y: CIv): CIv => (y[0] > 0 || y[1] < 0 ? iv(1 / y[1], 1 / y[0]) : [-Infinity, Infinity]);
 export const SLACK = 2 ** -40;
 const loose = (y: CIv): CIv => [y[0] - SLACK * Math.max(1, Math.abs(y[0])), y[1] + SLACK * Math.max(1, Math.abs(y[1]))];
 /** x ⊆ y up to SLACK: for stored enclosures only. */
@@ -131,11 +137,17 @@ function shape(ch: CheckerChain): Shape | null {
   const index = new Map(moving.map((id, k) => [id, k]));
   const driver = ch.joints.find((j) => j.id === ch.driver);
   const known = (id: string) => id === ch.ground || index.has(id);
-  const couplings = ch.couplings ?? [];
+  const couplings = ch.couplings ?? [], legs = ch.legs ?? [];
   if (!driver || index.size !== moving.length || 2 * ch.joints.length + 1 + couplings.length !== 3 * moving.length) return null;
+  const isLeg = (id: string) => legs.some((l) => l.id === id);
+  for (const l of legs) if (!known(l.a) || !known(l.b) || ch.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return null;
   for (const c of couplings) {
     if (!Array.isArray(c.terms) || !c.terms.length || !Number.isFinite(c.offset ?? 0) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
-      !c.terms.every((t) => Number.isFinite(t.ratio) && t.ratio !== 0 && ch.joints.some((j) => j.id === t.joint))) return null;
+      !c.terms.every((t) => Number.isFinite(t.ratio) && t.ratio !== 0 && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
+    if (!c.terms.some((t) => isLeg(t.joint))) continue;
+    // A rope holds only while taut: it must name a hanging body on a slide with a stop.
+    const hang = ch.joints.find((j) => j.id === c.taut?.hangsOn);
+    if (!hang || hang.kind !== "P" || (hang.stops?.min === undefined && hang.stops?.max === undefined)) return null;
   }
   const corners = new Map<string, P2[]>();
   for (const j of ch.joints) {
@@ -192,6 +204,12 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
     const travel = dA(dM(dx, vx), dM(dy, vy));
     if (drives) out.push(dS(travel, k0(theta)));
     values.set(j.id, travel);
+  }
+  for (const l of ch.legs ?? []) {
+    const [ax, ay] = world(l.a, l.at), [bx, by] = world(l.b, l.to);
+    const dx = dS(bx, ax), dy = dS(by, ay), sq = dA(dM(dx, dx), dM(dy, dy));
+    const len = sqrtC(sq.v), half = mul(pt(0.5), recipC(len));
+    values.set(l.id, { v: len, d: sq.d.map((x) => mul(half, x)) });
   }
   for (const c of ch.couplings ?? []) {
     let row = k0(pt(-(c.offset ?? 0)));

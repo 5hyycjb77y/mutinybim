@@ -36,6 +36,8 @@ export type MoveReason =
   | "bind-or-unresolved"
   | "branch-not-joined"
   | "end-stop"
+  | "wrap-slack-at-stop"
+  | "wrap-tension-undeclared"
   | "segment-budget"
   | "start-not-assembled"
   | "not-square"

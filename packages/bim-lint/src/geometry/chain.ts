@@ -14,9 +14,15 @@
  *   coupling:  Σ ratioₖ · value(jointₖ) = offset                             (1)
  *
  * A coupling ties joint values with fixed ratios: a gear pair, a rack and pinion, a
- * screw, a rope over a fixed sheave (taut by declaration). value is in degrees for R
- * and length units for P, as stops are. The rows are affine, so their Jacobian rows are
- * constant and Krawczyk needs nothing new. Each coupling needs one more unknown (link).
+ * screw. value is in degrees for R and length units for P, as stops are. Those rows are
+ * affine, so their Jacobian rows are constant. Each coupling needs one more unknown (link).
+ *
+ * A leg is a measured length |Wb(to) − Wa(at)|, a straight run of rope. A coupling over
+ * legs is a rope of fixed length, Σ legs = length, which holds only while it is taut: a
+ * rope only pulls. So a rope must name its tension witness, a body hanging on it that
+ * slides on a P joint between stops. While that body is clear of its stops it hangs, and
+ * (with acceleration below g, a declared assumption) the rope is taut. Where it may reach
+ * a stop the rope may go slack: the run halts there with wrap-slack-at-stop, never past.
  *
  * Over each driver interval Θ the n-dimensional parametric Krawczyk test
  *
@@ -31,7 +37,7 @@
  * stop, a budget limit or a branch that won't join, the run halts as not-proven and
  * never steps past.
  */
-import { DEG_TO_RAD, RAD_TO_DEG, ZERO, add, cosI, inside, mid, mul, neg, pt, sinI, sub, type I } from "./interval";
+import { DEG_TO_RAD, RAD_TO_DEG, ZERO, add, cosI, inside, mid, mul, neg, pt, recip, sinI, sqrtI, sub, type I } from "./interval";
 
 export type P2 = readonly [number, number];
 export interface ChainLink {
@@ -58,15 +64,22 @@ export type ChainJoint =
  */
 export interface ChainCoupling {
   readonly id: string;
+  /** Each term names a joint or a leg. */
   readonly terms: readonly { readonly joint: string; readonly ratio: number }[];
   readonly offset?: number;
+  /** Required when a term is a leg: the P joint a hanging body slides on, with a stop. */
+  readonly taut?: { readonly hangsOn: string };
 }
+/** A measured length between a point on a and a point on b: one straight leg of a rope. */
+export interface ChainLeg { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2 }
 export interface PlanarChain {
   readonly ground: string;
   readonly links: readonly ChainLink[];
   readonly joints: readonly ChainJoint[];
-  /** Fixed-ratio rows between joint values (gears, racks, screws). Default none. */
+  /** Fixed-ratio rows between joint values (gears, racks, screws) or legs (ropes). Default none. */
   readonly couplings?: readonly ChainCoupling[];
+  /** Measured lengths, for ropes. Default none. */
+  readonly legs?: readonly ChainLeg[];
   /** The joint whose value is driven. Its range is in degrees (R) or length units (P). */
   readonly driver: string;
 }
@@ -88,11 +101,14 @@ export interface ChainSegment {
   readonly u: readonly I[];
   readonly poses: Readonly<Record<string, LinkPoseBox>>;
   readonly joints: Readonly<Record<string, I>>;
+  /** Leg lengths, when the chain has legs. */
+  readonly legs?: Readonly<Record<string, I>>;
   /** The box X where the root is unique, and the re-certified root at `to`. */
   readonly box: readonly I[];
   readonly end: readonly I[];
 }
-export type ChainHalt = "bind-or-unresolved" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square";
+export type ChainHalt = "bind-or-unresolved" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[] };
@@ -118,23 +134,37 @@ interface Compiled {
   readonly corners: ReadonlyMap<string, readonly P2[]>;
   /** Box radius per unknown for a unit r: the chain's length scale for x and y, 1 for φ. */
   readonly scale: readonly number[];
+  /** P joints that hold a rope taut: reaching their stops means slack. */
+  readonly hanging: ReadonlySet<string>;
 }
 
-function compile(chain: PlanarChain): Compiled | string {
+function compile(chain: PlanarChain): Compiled | { readonly halt: ChainHalt; readonly detail: string } {
+  const bad = (detail: string, halt: ChainHalt = "not-square") => ({ halt, detail });
   const moving = chain.links.map((l) => l.id).filter((id) => id !== chain.ground);
   const index = new Map(moving.map((id, k) => [id, k]));
   const n = 3 * moving.length;
   const driver = chain.joints.find((j) => j.id === chain.driver);
-  if (!driver) return `no driver joint "${chain.driver}"`;
+  if (!driver) return bad(`no driver joint "${chain.driver}"`);
   const known = (id: string) => id === chain.ground || index.has(id);
-  for (const j of chain.joints) if (!known(j.a) || !known(j.b) || j.a === j.b) return `joint ${j.id} names an unknown or repeated link`;
+  for (const j of chain.joints) if (!known(j.a) || !known(j.b) || j.a === j.b) return bad(`joint ${j.id} names an unknown or repeated link`);
+  const legs = chain.legs ?? [];
+  for (const l of legs) {
+    if (!known(l.a) || !known(l.b) || chain.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return bad(`leg ${l.id} names an unknown link or reuses a joint id`);
+  }
+  const isLeg = (id: string) => legs.some((l) => l.id === id);
   const couplings = chain.couplings ?? [];
+  const hanging = new Set<string>();
   for (const c of couplings) {
-    if (!c.terms.length || !c.terms.every((t) => Number.isFinite(t.ratio) && t.ratio !== 0 && chain.joints.some((j) => j.id === t.joint)) ||
-      new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !Number.isFinite(c.offset ?? 0)) return `coupling ${c.id} needs distinct known joints with finite nonzero ratios`;
+    if (!c.terms.length || !c.terms.every((t) => Number.isFinite(t.ratio) && t.ratio !== 0 && (chain.joints.some((j) => j.id === t.joint) || isLeg(t.joint))) ||
+      new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !Number.isFinite(c.offset ?? 0)) return bad(`coupling ${c.id} needs distinct known joints or legs with finite nonzero ratios`);
+    if (!c.terms.some((t) => isLeg(t.joint))) continue;
+    const hang = chain.joints.find((j) => j.id === c.taut?.hangsOn);
+    if (!hang || hang.kind !== "P" || (hang.stops?.min === undefined && hang.stops?.max === undefined))
+      return bad(`rope ${c.id} names no hanging body on a slide with a stop to keep it taut`, "wrap-tension-undeclared");
+    hanging.add(hang.id);
   }
   const rows = 2 * chain.joints.length + 1 + couplings.length;
-  if (rows !== n) return `${n} unknowns but ${rows} equations: not a one-input chain`;
+  if (rows !== n) return bad(`${n} unknowns but ${rows} equations: not a one-input chain`);
   const corners = new Map<string, P2[]>();
   const note = (id: string, p: P2) => { if (id !== chain.ground) corners.set(id, [...(corners.get(id) ?? []), p]); };
   for (const j of chain.joints) {
@@ -181,6 +211,12 @@ function compile(chain: PlanarChain): Compiled | string {
         values.set(j.id, travel);
       }
     }
+    for (const l of legs) {
+      const [ax, ay] = world(l.a, l.at), [bx, by] = world(l.b, l.to);
+      const dx = dSub(bx, ax), dy = dSub(by, ay), sq = dAdd(dMul(dx, dx), dMul(dy, dy));
+      const len = sqrtI(sq.v), half = mul(pt(0.5), recip(len));
+      values.set(l.id, { v: len, d: sq.d.map((x) => mul(half, x)) });
+    }
     for (const c of couplings) {
       let row = dConst(pt(-(c.offset ?? 0)), n);
       for (const t of c.terms) row = dAdd(row, dScale(values.get(t.joint)!, t.ratio));
@@ -196,7 +232,7 @@ function compile(chain: PlanarChain): Compiled | string {
   }
   const len = Math.max(1, L);
   const scale = Array.from({ length: n }, (_, i) => (i % 3 === 2 ? 1 : len));
-  return { n, moving, index, driver, eval: evaluate, corners, scale };
+  return { n, moving, index, driver, eval: evaluate, corners, scale, hanging };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
@@ -326,6 +362,16 @@ function readSegment(chain: PlanarChain, c: Compiled, from: number, to: number, 
     poses[id] = { x: p.x, y: p.y, deg: mul(p.phi, RAD_TO_DEG), box: { x: bx!, y: by! } };
   }
   const joints: Record<string, I> = {};
+  const legs: Record<string, I> = {};
+  for (const l of chain.legs ?? []) {
+    const a = pose(l.a), b = pose(l.b);
+    const w = (p: typeof a, q: P2): [I, I] => {
+      const cs = cosI(p.phi), sn = sinI(p.phi);
+      return [add(p.x, sub(mul(cs, pt(q[0])), mul(sn, pt(q[1])))), add(p.y, add(mul(sn, pt(q[0])), mul(cs, pt(q[1]))))];
+    };
+    const [ax, ay] = w(a, l.at), [bx, by] = w(b, l.to), dx = sub(bx, ax), dy = sub(by, ay);
+    legs[l.id] = sqrtI(add(mul(dx, dx), mul(dy, dy)));
+  }
   for (const j of chain.joints) {
     const a = pose(j.a), b = pose(j.b);
     if (j.kind === "R") { joints[j.id] = mul(sub(b.phi, a.phi), RAD_TO_DEG); continue; }
@@ -339,14 +385,17 @@ function readSegment(chain: PlanarChain, c: Compiled, from: number, to: number, 
     const [px, py] = w(b, j.point), [qx, qy] = w(a, j.line.at);
     joints[j.id] = add(mul(dx, sub(px, qx)), mul(dy, sub(py, qy)));
   }
-  return { from, to, u: K, poses, joints, box: X, end };
+  return { from, to, u: K, poses, joints, ...(chain.legs?.length ? { legs } : {}), box: X, end };
 }
 
-function stopHit(chain: PlanarChain, seg: ChainSegment): string | null {
+function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt, string] | null {
   for (const j of chain.joints) {
     const v = seg.joints[j.id]!, s = j.stops;
-    if (s?.min !== undefined && !(v[0] >= s.min)) return `${j.id} may reach its min stop ${s.min}`;
-    if (s?.max !== undefined && !(v[1] <= s.max)) return `${j.id} may reach its max stop ${s.max}`;
+    const why = (end: string, at: number): [ChainHalt, string] => c.hanging.has(j.id)
+      ? ["wrap-slack-at-stop", `${j.id}'s hanging body may land on its ${end} stop ${at}: the rope may go slack`]
+      : ["end-stop", `${j.id} may reach its ${end} stop ${at}`];
+    if (s?.min !== undefined && !(v[0] >= s.min)) return why("min", s.min);
+    if (s?.max !== undefined && !(v[1] <= s.max)) return why("max", s.max);
   }
   return null;
 }
@@ -356,7 +405,7 @@ export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
   const segments: ChainSegment[] = [];
   const halt = (reason: ChainHalt, detail: string, at: number): ChainProof => ({ state: "not-proven", reason, detail, certifiedTo: at, segments });
   const c = compile(chain);
-  if (typeof c === "string") return halt("not-square", c, run.from);
+  if ("halt" in c) return halt(c.halt, c.detail, run.from);
   const guess = c.moving.flatMap((id) => {
     const p = run.start[id];
     return p ? [p.x, p.y, (p.deg * Math.PI) / 180] : [NaN, NaN, NaN];
@@ -377,8 +426,8 @@ export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
     else if (!m || !got) failure = ["bind-or-unresolved", "no Krawczyk box closed the loop with J nonsingular"];
     else {
       seg = readSegment(chain, c, at, next, got.K, got.X, got.end);
-      const stop = stopHit(chain, seg);
-      if (stop) { failure = ["end-stop", stop]; seg = null; }
+      const stop = stopHit(chain, c, seg);
+      if (stop) { failure = stop; seg = null; }
     }
     if (!seg) {
       if (step / 2 < minStep) return halt(failure[0], failure[1] || "unresolved", at);
