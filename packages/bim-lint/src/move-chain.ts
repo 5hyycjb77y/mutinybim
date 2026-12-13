@@ -30,7 +30,7 @@
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
-import { flexAssumptions, flexLimitProblem, flexOutline, type FlexPart } from "./geometry/flex";
+import { flexAssumptions, flexLimitProblem, flexLinks, flexOutlines, type FlexPart } from "./geometry/flex";
 import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { passFold } from "./geometry/chain-fold";
@@ -178,7 +178,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
       ...(contact ? { contact } : {}), ...(extra.requirements ? { requirements: extra.requirements } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   const flexProblem = (f: FlexPart) => flexLimitProblem(f) ??
-    ((f.template === "BAND" ? [f.a.link, f.b.link] : [f.axis.link]).every(knownLink) ? null : "flex-link-unknown");
+    (flexLinks(f).every(knownLink) ? null : "flex-link-unknown");
   const flexParts = (spec.flex ?? []).filter((f) => !flexProblem(f));
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []), ...flexParts.flatMap(flexAssumptions)];
   const rawProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
@@ -285,14 +285,16 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   /** First flex event in [seg.from, seg.to]: an envelope that can't be cleared, or none. */
   const scanFlex = (seg: ChainSegment, depth: number): boolean => {
     for (const f of flexParts) {
-      const ring = flexOutline(f, (link) => poseOf(seg, link), seg.joints);
-      const env = loftConvex(ring.map(([u, v]) => map.toWorld(u, v, f.w[0])), ring.map(([u, v]) => map.toWorld(u, v, f.w[1])));
-      const box = { u: [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))] as I, v: [Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[1]))] as I, w: [f.w[0], f.w[1]] as I };
-      const scale = Math.max(1, box.u[1] - box.u[0], box.v[1] - box.v[0]);
+      // Each outline holds the whole part (a BLOB may declare two), so clearing any one clears it.
+      const envs = flexOutlines(f, (link) => poseOf(seg, link), seg.joints).map((ring) => {
+        const box = { u: [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))] as I, v: [Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[1]))] as I, w: [f.w[0], f.w[1]] as I };
+        return { box, scale: Math.max(1, box.u[1] - box.u[0], box.v[1] - box.v[0]),
+          env: loftConvex(ring.map(([u, v]) => map.toWorld(u, v, f.w[0])), ring.map(([u, v]) => map.toWorld(u, v, f.w[1]))) };
+      });
       for (const o of solidObstacles) {
-        if (f.carriedBy?.includes(o.id) || gapPositive(box, o.box)) continue;
+        if (f.carriedBy?.includes(o.id)) continue;
         // A SAT gap is a lower bound on distance; ties and near-ties fail closed.
-        if (-penetration(env, o.piece) > 1e-6 * scale) continue;
+        if (envs.some((e) => gapPositive(e.box, o.box) || -penetration(e.env, o.piece) > 1e-6 * e.scale)) continue;
         if (depth < SUBDIVIDE) {
           const mid = (seg.from + seg.to) / 2;
           const guess = Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));

@@ -11,15 +11,27 @@
  *  - COIL (a roll on a drum): cross-section area is conserved, so the roll fits in a disc of
  *    R = √(coreR² + L·t(1+g)/π) + t(1+g) about the axis (one layer added for the leading
  *    edge). L is the wound length: `woundMax`, or less where a joint says how much is out.
+ *  - STACK (pleats, slats or folds gathered on a rail or a bar): the bundle is a box from the
+ *    rail point along `dir`, `depth` either side of that line. Pleats fold one at a time (a
+ *    listed assumption), so with r of fabric gathered k = min(n, ⌊r/s⌋) pleats are folded,
+ *    each at most p(1+g) deep in the stack, and while k < n one more pleat is folding, at most
+ *    max(s, p(1+g)) long: h(r) = k·p(1+g) + (k < n ? max(s, p(1+g)) : 0). h drops when the last
+ *    pleat lies flat, so an interval of r takes its worst value, not its end. r comes from a
+ *    joint (`stacked`) or, without one, is any value in [0, n·s].
+ *  - BLOB (an inflated bag or seal): either a declared box (`halfW`, `halfH`, in the carrier's
+ *    frame, holding the bag at every pressure up to relief), or a membrane bound: a loop of
+ *    perimeter P through the carrier point, stretched at most ε, lies within P(1+ε)/2 of that
+ *    point along the loop, so within a disc of P(1+ε)/2 + t/2. The second needs no pressure.
+ *    With both declared, each is an alternative region: separation from either one clears.
  *
  * Discs are written as circumscribed octagons. Every step is in outward-rounded intervals.
  * An envelope can clear (it is graded "outer") but never witnesses a contact.
  */
-import { add, mul, pt, sqrtI, sub, cosI, sinI, type I } from "./interval";
+import { add, mul, pt, recip, sqrtI, sub, cosI, sinI, type I } from "./interval";
 
 type P2 = readonly [number, number];
 /** A declared limit: a finite non-negative value, its unit and where it comes from. */
-export interface FlexLimit { readonly value: number; readonly unit: "mm" | "ratio"; readonly source: string }
+export interface FlexLimit { readonly value: number; readonly unit: "mm" | "ratio" | "count"; readonly source: string }
 interface FlexBase {
   readonly id: string;
   /** The part's extent across the chain's plane (plane w, mm). */
@@ -40,22 +52,70 @@ export interface FlexCoil extends FlexBase {
   /** Wound length = base + ratio · value(joint), capped by woundMax: what a slide pays out. */
   readonly wound?: { readonly joint: string; readonly base: number; readonly ratio: number };
 }
-export type FlexPart = FlexBand | FlexCoil;
+export interface FlexStack extends FlexBase {
+  readonly template: "STACK";
+  /** Where the bundle starts (a rail's face, a bar's top) and the way it grows, in that link's frame. */
+  readonly rail: { readonly link: string; readonly at: P2; readonly dir: P2 };
+  /** count n pleats; pitch p = stacked depth of one folded pleat (its layers of material);
+   *  loose g; fold s = fabric length per pleat; depth = how far any pleat, folded or folding,
+   *  reaches either side of the rail line (material included). count and fold are the shade's
+   *  own dimensions, not upper limits: a longer fold means fewer pleats gathered for the same r. */
+  readonly limits: { readonly count?: FlexLimit; readonly pitch?: FlexLimit; readonly loose?: FlexLimit; readonly fold?: FlexLimit; readonly depth?: FlexLimit };
+  /** Gathered length r = base + ratio · value(joint), clamped to [0, n·s]: what a lift has taken up. */
+  readonly stacked?: { readonly joint: string; readonly base: number; readonly ratio: number };
+}
+export interface FlexBlob extends FlexBase {
+  readonly template: "BLOB";
+  /** The box's centre (box limits), or a point the membrane loop passes through (membrane limits), in the carrier link's frame. */
+  readonly carrier: { readonly link: string; readonly at: P2 };
+  readonly limits: { readonly halfW?: FlexLimit; readonly halfH?: FlexLimit; readonly perimeter?: FlexLimit; readonly stretch?: FlexLimit; readonly thick?: FlexLimit };
+}
+export type FlexPart = FlexBand | FlexCoil | FlexStack | FlexBlob;
 
 export const FLEX_REQUIRED: Record<FlexPart["template"], readonly string[]> = {
   BAND: ["dev", "thick"],
   COIL: ["coreR", "thick", "loose", "woundMax"],
+  STACK: ["count", "pitch", "loose", "fold", "depth"],
+  BLOB: [], // one of BLOB_BOX or BLOB_MEMBRANE, complete
 };
+const BLOB_BOX = ["halfW", "halfH"] as const, BLOB_MEMBRANE = ["perimeter", "stretch", "thick"] as const;
+
+/** The limit keys this part's envelope uses. A BLOB uses each set it declares any key of (the box when it declares none). */
+export function flexRequired(part: FlexPart): readonly string[] {
+  if (part.template !== "BLOB") return FLEX_REQUIRED[part.template];
+  const has = (k: string) => (part.limits as Record<string, unknown>)[k] !== undefined;
+  const box = BLOB_BOX.some(has), membrane = BLOB_MEMBRANE.some(has);
+  return [...(box || !membrane ? BLOB_BOX : []), ...(membrane ? BLOB_MEMBRANE : [])];
+}
+/** The links the envelope hangs on. */
+export function flexLinks(part: FlexPart): string[] {
+  switch (part.template) {
+    case "BAND": return [part.a.link, part.b.link];
+    case "COIL": return [part.axis.link];
+    case "STACK": return [part.rail.link];
+    case "BLOB": return [part.carrier.link];
+  }
+}
 
 /** The first missing or invalid limit, as a reason; null when every required limit is good. */
 export function flexLimitProblem(part: FlexPart): string | null {
   const limits = part.limits as Record<string, FlexLimit | undefined>;
-  for (const key of FLEX_REQUIRED[part.template]) {
+  const keys = flexRequired(part);
+  for (const key of keys) {
     const l = limits[key];
     if (!l || typeof l.source !== "string" || !l.source.trim()) return `flex-limit-undeclared:${key}`;
     if (!Number.isFinite(l.value) || l.value < 0) return `flex-limit-invalid:${key}`;
   }
-  if (!(limits.thick!.value > 0)) return "flex-limit-invalid:thick";
+  if (keys.includes("thick") && !(limits.thick!.value > 0)) return "flex-limit-invalid:thick";
+  if (part.template === "STACK") {
+    const { count, pitch, fold } = part.limits;
+    if (!Number.isInteger(count!.value) || count!.value < 1) return "flex-limit-invalid:count";
+    if (!(pitch!.value > 0)) return "flex-limit-invalid:pitch";
+    if (!(fold!.value > 0)) return "flex-limit-invalid:fold";
+    const d = part.rail.dir;
+    if (d.length !== 2 || !d.every(Number.isFinite) || Math.hypot(d[0], d[1]) === 0) return "flex-limit-invalid:dir";
+    if (part.stacked && ![part.stacked.base, part.stacked.ratio].every(Number.isFinite)) return "flex-limit-invalid:stacked";
+  }
   if (part.w.length !== 2 || !part.w.every(Number.isFinite) || !(part.w[1] > part.w[0])) return "flex-limit-invalid:w";
   return null;
 }
@@ -99,8 +159,69 @@ export function coilRadius(part: FlexCoil, wound: I): number {
   return add(sqrtI(add(mul(pt(coreR!.value), pt(coreR!.value)), mul(mul(L, layer), ONE_OVER_PI))), layer)[1];
 }
 
-/** The envelope's outline in plane (u, v) over one segment. `joints` gives joint value enclosures. */
+/** The stack's height along `dir` (upper bound) over a gathered-length interval. h is not
+ *  monotone (the last pleat folding flat shortens the stack), so the fully gathered height is
+ *  used only when every r in the interval is certainly the whole length. */
+export function stackHeight(part: FlexStack, gathered: I): number {
+  const { count, pitch, loose, fold } = part.limits;
+  const n = count!.value, s = fold!.value;
+  const per = mul(pt(pitch!.value), add(pt(1), pt(loose!.value)))[1];
+  if (Math.max(0, gathered[0]) >= mul(pt(n), pt(s))[1]) return mul(pt(n), pt(per))[1];
+  // At most n − 1 pleats folded, ⌊r/s⌋ from the upper bound of r/s (an exact multiple is never
+  // undercounted), plus the one still folding, no longer than a fold or a stacked pleat.
+  const k = Math.min(n - 1, Math.floor(mul(pt(Math.max(0, gathered[1])), recip(pt(s)))[1]));
+  return add(mul(pt(k), pt(per)), pt(Math.max(s, per)))[1];
+}
+/** The gathered length a STACK's joint gives over a segment, or every value when it has none. */
+const gatheredOf = (part: FlexStack, joints: Readonly<Record<string, I>>): I => {
+  const v = part.stacked ? joints[part.stacked.joint] : undefined;
+  return part.stacked && v ? add(pt(part.stacked.base), mul(pt(part.stacked.ratio), v)) : [0, Infinity];
+};
+/** Corners (a, b) in a link's frame, each as a world point box over the pose box, then nudged out and hulled. */
+function hullOfLocal(pose: PoseBox | null, corners: readonly P2[]): [number, number][] {
+  const pts: [number, number][] = [];
+  for (const c of corners) {
+    const [x, y] = pointBox(pose, c);
+    for (const cx of [x[0] - 1e-9 * Math.max(1, Math.abs(x[0])), x[1] + 1e-9 * Math.max(1, Math.abs(x[1]))])
+      for (const cy of [y[0] - 1e-9 * Math.max(1, Math.abs(y[0])), y[1] + 1e-9 * Math.max(1, Math.abs(y[1]))]) pts.push([cx, cy]);
+  }
+  return hull2(pts);
+}
+/** The membrane disc radius of a BLOB (upper bound). */
+export function blobMembraneRadius(part: FlexBlob): number {
+  const { perimeter, stretch, thick } = part.limits;
+  return add(mul(mul(pt(perimeter!.value), add(pt(1), pt(stretch!.value))), pt(0.5)), mul(pt(thick!.value), pt(0.5)))[1];
+}
+const area = (ring: readonly [number, number][]) => ring.reduce((a, p, i) => { const q = ring[(i + 1) % ring.length]!; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+
+/** Every outline that holds the part over one segment: one per template, two for a BLOB that
+ *  declares both a box and a membrane. The part lies in all of them, so clearing any one clears it. */
+export function flexOutlines(part: FlexPart, poseOf: (link: string) => PoseBox | null, joints: Readonly<Record<string, I>>): [number, number][][] {
+  if (part.template !== "BLOB") return [flexOutline(part, poseOf, joints)];
+  const keys = flexRequired(part), pose = poseOf(part.carrier.link), [ax, ay] = part.carrier.at;
+  const rings: [number, number][][] = [];
+  if (keys.includes("halfW")) {
+    const hw = part.limits.halfW!.value * (1 + 1e-12) + 1e-9, hh = part.limits.halfH!.value * (1 + 1e-12) + 1e-9;
+    rings.push(hullOfLocal(pose, [[ax - hw, ay - hh], [ax + hw, ay - hh], [ax + hw, ay + hh], [ax - hw, ay + hh]]));
+  }
+  if (keys.includes("perimeter")) rings.push(hull2(grown(pointBox(pose, part.carrier.at), blobMembraneRadius(part))));
+  return rings;
+}
+
+/** The envelope's outline in plane (u, v) over one segment (for a BLOB with two, the smaller). `joints` gives joint value enclosures. */
 export function flexOutline(part: FlexPart, poseOf: (link: string) => PoseBox | null, joints: Readonly<Record<string, I>>): [number, number][] {
+  if (part.template === "STACK") {
+    const h = stackHeight(part, gatheredOf(part, joints)), d = part.limits.depth!.value;
+    // A box in the rail link's frame: unit u along dir, v across; the corners are rounded outward.
+    const [dx, dy] = part.rail.dir, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+    const grow = (x: number) => x * (1 + 1e-12) + 1e-9;
+    const H = grow(h), D = grow(d), back = grow(0), [ax, ay] = part.rail.at;
+    const corners: P2[] = [];
+    for (const a of [-back, H]) for (const b of [-D, D]) corners.push([ax + a * ux - b * uy, ay + a * uy + b * ux]);
+    // Float error in the corners (ux, uy are near-unit) is far below the growth above.
+    return hullOfLocal(poseOf(part.rail.link), corners);
+  }
+  if (part.template === "BLOB") return flexOutlines(part, poseOf, joints).reduce((best, r) => (area(r) < area(best) ? r : best));
   if (part.template === "BAND") {
     const r = part.limits.dev!.value + part.limits.thick!.value / 2;
     return hull2([...grown(pointBox(poseOf(part.a.link), part.a.at), r), ...grown(pointBox(poseOf(part.b.link), part.b.at), r)]);
@@ -113,10 +234,14 @@ export function flexOutline(part: FlexPart, poseOf: (link: string) => PoseBox | 
 /** Declared limits as plain statements, for the answer's assumes list (D1). */
 export function flexAssumptions(part: FlexPart): { id: string; statement: string; source: string }[] {
   const limits = part.limits as Record<string, FlexLimit | undefined>;
-  const rows = FLEX_REQUIRED[part.template].map((key) => {
+  const rows = flexRequired(part).map((key) => {
     const l = limits[key]!;
-    return { id: `flex:${part.id}:${key}`, statement: `${part.id} (${part.template}) ${key} ≤ ${l.value}${l.unit === "mm" ? " mm" : ""}.`, source: l.source };
+    const rel = part.template === "STACK" && (key === "count" || key === "fold") ? "=" : "≤";
+    return { id: `flex:${part.id}:${key}`, statement: `${part.id} (${part.template}) ${key} ${rel} ${l.value}${l.unit === "mm" ? " mm" : ""}.`, source: l.source };
   });
+  if (part.template === "STACK") rows.push({ id: `flex:${part.id}:folds-in-order`, statement: `${part.id} gathers one pleat at a time from its rail; a pleat still folding spans at most one fold length, and no pleat reaches past depth either side.`, source: "STACK template (flex.ts)" });
+  if (part.template === "BLOB" && flexRequired(part).includes("halfW")) rows.push({ id: `flex:${part.id}:relief-holds`, statement: `${part.id}'s declared box holds it at every pressure up to relief, and the relief works.`, source: "BLOB template (flex.ts)" });
+  if (part.template === "BLOB" && flexRequired(part).includes("perimeter")) rows.push({ id: `flex:${part.id}:membrane-intact`, statement: `${part.id}'s membrane is intact and passes through its carrier point; it stretches no more than declared.`, source: "BLOB template (flex.ts)" });
   for (const o of part.carriedBy ?? []) rows.push({ id: `flex:${part.id}:carried-by:${o}`, statement: `${part.id} is carried by ${o}; touching it is expected and not checked.`, source: "declared on the move" });
   return rows;
 }
