@@ -55,7 +55,7 @@ import { add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
 import { passFold } from "./geometry/chain-fold";
-import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer } from "./geometry/moves-answer";
+import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type Travel } from "./geometry/moves-answer";
 import { chainMoveScene, type MoveAnswer, type MoveBody, type MoveLink, type MovePrefix } from "./moves";
 
 export type ChainPlane = "xy" | "xz" | "yz";
@@ -229,7 +229,9 @@ function rotDir(map: PlaneMap, d: P3, phi: number, piece: { phi0: number }): P3 
 }
 
 export function checkChainMove(model: ModelState, spec: ChainMove, links: readonly MoveLink[],
-  extra: { requirements?: Parameters<typeof composeAnswer>[0]["requirements"]; assumes?: readonly Assumption[] } = {}): ChainMoveAnswer {
+  extra: { requirements?: Parameters<typeof composeAnswer>[0]["requirements"]; assumes?: readonly Assumption[];
+    /** A kind built on a chain move (a latch) names its own witness kind, params and claims. */
+    witness?: { kind: Travel["kind"]; params: unknown; claims: unknown } } = {}): ChainMoveAnswer {
   const linkIds = Object.keys(spec.links).sort();
   const partIds = linkIds.map((id) => spec.links[id]!);
   const { bodies, obstacleBodies, basis, note, massing, coverage } = chainMoveScene(model, { ...spec, partId: partIds[0] ?? "" }, links, partIds);
@@ -237,7 +239,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const map = planeMap(spec.frame);
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"]) =>
-    composeAnswer({ travel: chainTravel(spec.chain, run, chainProof), declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
+    composeAnswer({ travel: { ...chainTravel(spec.chain, run, chainProof), ...extra.witness }, declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
       ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs()] } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   const flexProblem = (f: FlexPart) => flexLimitProblem(f) ??

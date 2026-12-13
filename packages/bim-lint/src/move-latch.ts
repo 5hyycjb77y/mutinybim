@@ -17,12 +17,14 @@
  *
  * The motion itself is a chain move (contacts, flex, stops), with the driver's stop at `to`
  * read as the destination. Rests on rigid links with no joint play: play or stretch eats the
- * over-centre margin. The slope enclosures come from the solver's module; the independent
- * chain checker re-reads the motion's segments, not the slopes.
+ * over-centre margin. The slope enclosures come from the solver's module; the witness (kind
+ * "latch") carries the slope pieces and the claims, and geometry/latch-witness.ts re-derives the
+ * rates, the dead-centre bracket, the over-centre margin and the snap in the chain checker's own
+ * arithmetic, after re-checking the motion's segments.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { Assumption } from "./geometry/moves-answer";
-import { proveLatch, type LatchFinding } from "./geometry/latch";
+import { latchClaims, proveLatch, type LatchFinding } from "./geometry/latch";
 import { checkChainMove, type ChainMove, type ChainMoveAnswer } from "./move-chain";
 import type { MoveLink } from "./moves";
 
@@ -48,7 +50,7 @@ export const LATCH_RIGID: Assumption = {
 };
 
 export function checkLatchMove(model: ModelState, spec: LatchMove, links: readonly MoveLink[]): LatchMoveAnswer {
-  const { latch, chain } = proveLatch(spec);
+  const { latch, chain, scan } = proveLatch(spec);
   const unit = spec.chain.joints.find((j) => j.id === spec.chain.driver)?.kind === "R" ? "deg" : "mm";
   const outUnit = spec.chain.joints.find((j) => j.id === spec.output)?.kind === "R" ? "deg" : "mm";
   const requirements = [
@@ -56,6 +58,9 @@ export function checkLatchMove(model: ModelState, spec: LatchMove, links: readon
     ...(latch.snap ? [{ id: "latch:snap", requirement: "output travel against the load to open", unit: outUnit, required: spec.minSnap ?? 0, achieved: latch.snap }] : []),
   ];
   const { kind: _kind, output: _o, load: _l, minOverCentre: _m, minSnap: _s, ...rest } = spec;
-  const motion = checkChainMove(model, { ...rest, kind: "chain", chain }, links, { requirements, assumes: [LATCH_RIGID] });
+  const motion = checkChainMove(model, { ...rest, kind: "chain", chain }, links, { requirements, assumes: [LATCH_RIGID],
+    // The witness names the chain as declared (stop and all), the output and the load, and the claims:
+    // geometry/latch-witness.ts lifts the stop itself and re-derives the rates, bracket and margins.
+    witness: { kind: "latch", params: { chain: spec.chain, output: spec.output, load: spec.load }, claims: latchClaims(latch, scan) } });
   return { ...motion, kind: "latch", latch };
 }
