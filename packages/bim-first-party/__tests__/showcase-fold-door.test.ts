@@ -60,13 +60,18 @@ describe("G-450 four-fold door bays, on the bays alone", () => {
     expect(r.proof.verdict).toBe("blocked");
   });
 
-  it("bay C is Not proven past the bind near 78.89° and never Blocked", () => {
+  it("bay C is Not proven past the bind near 78.89° and never Blocked: the bind is a proven turn-back of the leaf", () => {
     expect(bindC).toBeCloseTo(78.888, 3);
     const r = checkChainMove(alone, fold(bayC), []);
     expect(r.state).toBe("not-proven");
     expect(r.prefix.travel).toBeLessThan(bindC);
     expect(r.prefix.travel).toBeGreaterThan(bindC - 0.01);
-    expect(r.proof.reasons[0]!.reason).toBe("bind-or-unresolved");
+    expect(r.proof.reasons[0]!.reason).toBe("driver-turns-back");
+    // Driving another joint through the bind pins the leaf's furthest angle from both sides.
+    expect(r.fold).toMatchObject({ kind: "peak" });
+    expect(r.fold!.limit[0]).toBeLessThanOrEqual(bindC + 1e-3);
+    expect(r.fold!.limit[1]).toBeGreaterThanOrEqual(bindC - 1e-3);
+    expect(r.fold!.limit[1] - r.fold!.limit[0]).toBeLessThan(1e-3);
     expect(checkWitness(r.proof.witness)).toMatchObject({ status: "ok" });
   });
 });

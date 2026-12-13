@@ -134,7 +134,8 @@ export interface ChainSegment {
   readonly box: readonly I[];
   readonly end: readonly I[];
 }
-export type ChainHalt = "bind-or-unresolved" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
+/** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
+export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
   | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }

@@ -34,6 +34,7 @@ export type MoveKind = "fold" | "chain" | "path";
 export type MoveReason =
   | "certified"
   | "bind-or-unresolved"
+  | "driver-turns-back"
   | "branch-not-joined"
   | "end-stop"
   | "wrap-slack-at-stop"

@@ -33,6 +33,7 @@ import { aabbOfPoints, loftConvex, p3, penetration, type Aabb, type Convex, type
 import { flexAssumptions, flexLimitProblem, flexOutline, type FlexPart } from "./geometry/flex";
 import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
+import { passFold } from "./geometry/chain-fold";
 import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer } from "./geometry/moves-answer";
 import { chainMoveScene, type MoveAnswer, type MoveBody, type MoveLink, type MovePrefix } from "./moves";
 
@@ -65,6 +66,8 @@ export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" |
   prefix: { travel: number; includesLimit: boolean; limits: MovePrefix["limits"] };
   /** The shared Moves answer: verdict, reasons, assumptions and the mutiny.witness/1 proof. */
   proof: ProofAnswer;
+  /** When the run stopped at a fold of its driver: the joint that drove through it, and the driver's proven extreme there. */
+  fold: { via: string; kind: "peak" | "trough"; limit: [number, number]; viaAt: [number, number] } | null;
 }
 
 export interface ChainContact { at: readonly [number, number]; linkId: string; partId: string; obstacleId: string; overlapMm: number }
@@ -178,7 +181,13 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     ((f.template === "BAND" ? [f.a.link, f.b.link] : [f.axis.link]).every(knownLink) ? null : "flex-link-unknown");
   const flexParts = (spec.flex ?? []).filter((f) => !flexProblem(f));
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []), ...flexParts.flatMap(flexAssumptions)];
-  const chainProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
+  const rawProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
+  // A bind may be a fold of the driver: drive through it by another joint and prove the turn-back.
+  const pass = passFold(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps }, rawProof);
+  const fold: ChainMoveAnswer["fold"] = pass ? { via: pass.via, kind: pass.kind, limit: [pass.limit[0], pass.limit[1]], viaAt: [pass.viaAt[0], pass.viaAt[1]] } : null;
+  const chainProof: typeof rawProof = pass && rawProof.state === "not-proven"
+    ? { ...rawProof, reason: "driver-turns-back", detail: `${spec.chain.driver} turns back at ${pass.kind === "peak" ? "most" : "least"} [${pass.limit[0]}, ${pass.limit[1]}] (driven through by ${pass.via})` }
+    : rawProof;
   const progress = (t: number) => Math.abs(t - spec.from);
 
   const badMap = linkIds.find((id) => id === spec.chain.ground || !spec.chain.links.some((l) => l.id === id) || !spec.start[id]);
@@ -315,6 +324,6 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     : unresolvedEvidence.filter((e) => e.travel === travel).map((e) => ({ kind: "uncertainty" as const, obstacleId: e.obstacleId }));
   const proof = proofOf(contact ? { grade: "exact", withId: contact.obstacleId, at: contact.at[0] }
     : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined);
-  return { kind: "chain", state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
+  return { kind: "chain", fold, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
     prefix: { travel, includesLimit: limits.length === 0 && state === "clear", limits }, coverage: [...coverage, ...massing], basis, proof };
 }

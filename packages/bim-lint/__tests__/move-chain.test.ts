@@ -116,7 +116,14 @@ it("a solver halt caps the travel: a four-bar that cannot turn fully is Not prov
   const a = checkChainMove(model({}), { ...spec(180), chain: b.chain, start: b.start }, []);
   expect(a.state).toBe("not-proven");
   expect(a.prefix.travel).toBeLessThan(180);
-  expect(["bind-or-unresolved", "branch-not-joined"]).toContain(a.proof.reasons[0]!.reason);
+  // The dead centre is a fold of the crank: driven through by another joint, its furthest angle is
+  // proven where crank and coupler line up with the rocker, |O4 − A| = coupler + rocker.
+  expect(a.proof.reasons[0]!.reason).toBe("driver-turns-back");
+  const reach = (Math.acos((400 ** 2 + 200 ** 2 - 550 ** 2) / (2 * 400 * 200)) * 180) / Math.PI; // 129.83°
+  expect(a.fold).toMatchObject({ kind: "peak" });
+  expect(a.fold!.limit[0]).toBeLessThanOrEqual(reach + 1e-9);
+  expect(a.fold!.limit[1]).toBeGreaterThanOrEqual(reach - 1e-9);
+  expect(a.fold!.limit[1] - a.fold!.limit[0]).toBeLessThan(1e-4);
 });
 
 it("the basis moves with the obstacles and the spec", () => {

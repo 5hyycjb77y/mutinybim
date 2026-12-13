@@ -88,3 +88,53 @@ export function scanFolds(chain: PlanarChain, run: ChainRun, output: string, opt
     ? { state: "certified", pieces, folds, open }
     : { state: "not-proven", reason: proof.reason, pieces, folds, open };
 }
+
+/** A fold passed by swapping the driver: where the original driver turns back, proven from both sides. */
+export interface FoldPass {
+  /** The joint the solver drove through the fold instead of the original driver. */
+  readonly via: string;
+  /** "peak": the original driver can go no higher; "trough": no lower. */
+  readonly kind: "peak" | "trough";
+  /** Encloses the original driver's extreme: the furthest it can go on this branch. */
+  readonly limit: I;
+  /** Values of `via` bracketing the turning point. */
+  readonly viaAt: readonly [number, number];
+  /** The chain with `via` as its driver, and its run through the fold and out the other side. */
+  readonly chain: PlanarChain;
+  readonly through: FoldScan;
+}
+
+const val = (seg: ChainSegment, id: string) => { const v = seg.joints[id]; return v ? mid(v) : NaN; };
+
+/**
+ * When a run halts at a bind, try to drive through it by another joint. Near a fold of the
+ * driver, some other joint still moves steadily; with that joint as the driver the chain passes
+ * the fold, and the fold scan (output = the original driver) proves the original driver rises to
+ * a peak there and falls after (or the reverse). That turns "bind or unresolved" into a proven
+ * reach limit with an enclosure. Candidates are tried in order of how fast they move per unit of
+ * the original driver at the halt. Null when the run did not halt at a bind, or no swap proves a fold.
+ */
+export function passFold(chain: PlanarChain, run: ChainRun, proof = certifyChain(chain, run), opts: { candidates?: number } = {}): FoldPass | null {
+  if (proof.state === "certified" || proof.reason !== "bind-or-unresolved" || proof.segments.length < 2) return null;
+  const segs = proof.segments, last = segs.at(-1)!, back = segs[Math.max(0, segs.length - 3)]!;
+  const d = Math.sign(run.to - run.from) || 1, wanted = d > 0 ? "peak" : "trough";
+  const ranked = chain.joints
+    .filter((j) => j.id !== chain.driver && (j.kind === "R" || j.kind === "P") && Number.isFinite(val(last, j.id)))
+    .map((j) => ({ id: j.id, dv: val(last, j.id) - val(back, j.id) }))
+    .filter((c) => c.dv !== 0)
+    .sort((a, b) => Math.abs(b.dv) / Math.max(1, Math.abs(val(last, b.id))) - Math.abs(a.dv) / Math.max(1, Math.abs(val(last, a.id))))
+    .slice(0, opts.candidates ?? 4);
+  const start = Object.fromEntries(Object.entries(back.poses).map(([id, q]) => [id, { x: mid(q.x), y: mid(q.y), deg: mid(q.deg) }]));
+  for (const c of ranked) {
+    const swapped: PlanarChain = { ...chain, driver: c.id };
+    const v0 = val(back, c.id), dir = Math.sign(c.dv);
+    // Reach past the halt by a few times the via travel seen over the last segments, doubling.
+    for (let ext = 4 * Math.abs(c.dv); ext <= 64 * Math.abs(c.dv); ext *= 2) {
+      const through = scanFolds(swapped, { from: v0, to: v0 + dir * ext, start }, chain.driver);
+      const fold = through.folds.find((f) => f.kind === wanted);
+      if (fold) return { via: c.id, kind: fold.kind, limit: fold.out, viaAt: fold.at, chain: swapped, through };
+      if (through.state !== "certified") break;
+    }
+  }
+  return null;
+}
