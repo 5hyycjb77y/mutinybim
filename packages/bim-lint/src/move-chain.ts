@@ -50,6 +50,9 @@ export interface ChainMove {
   start: Readonly<Record<string, Pose>>;
   /** Flexible parts carried by the chain, checked as outer envelopes from declared limits. */
   flex?: readonly FlexPart[];
+  /** Solver steps, in driver units. A finer minStep (with a larger budget) brackets a bind
+   * tighter: the default stops about 0.25 % of the run short of a fold; 1e-6 mm gets within a micron. */
+  steps?: { maxStep?: number; minStep?: number; budget?: number };
 }
 export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
   kind: "chain";
@@ -173,7 +176,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     ((f.template === "BAND" ? [f.a.link, f.b.link] : [f.axis.link]).every(knownLink) ? null : "flex-link-unknown");
   const flexParts = (spec.flex ?? []).filter((f) => !flexProblem(f));
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []), ...flexParts.flatMap(flexAssumptions)];
-  const chainProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start });
+  const chainProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
   const progress = (t: number) => Math.abs(t - spec.from);
 
   const badMap = linkIds.find((id) => id === spec.chain.ground || !spec.chain.links.some((l) => l.id === id) || !spec.start[id]);

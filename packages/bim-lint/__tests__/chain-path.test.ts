@@ -68,6 +68,18 @@ describe("path joints: rollers in tracks, followers on cams", () => {
     expect(p.certifiedTo).toBeGreaterThan(L - 10);
   });
 
+  it("A3 tight: a finer step floor brackets the same bind within 0.005 mm, and the checker agrees", () => {
+    const half: PathPiece[] = [{ kind: "line", from: [0, 0], to: [0, L] }, { kind: "arc", center: [250, L], radius: 250, startDeg: 180, sweepDeg: -180 }];
+    const ch: PlanarChain = { ...panel(half), joints: panel(half).joints.map((j) => (j.id === "upper" ? { ...j, point: [0, 500] as const } : j)) };
+    // Start 0.01 mm before the bind to keep the run short (the default floor stopped 5 mm short).
+    const from = L - 0.01, p = certifyChain(ch, { from, to: 2100, start: { panel: { x: 0, y: from, deg: -89 } }, maxStep: 0.5, minStep: 1e-5 });
+    expect(p).toMatchObject({ state: "not-proven", reason: "bind-or-unresolved" });
+    if (p.state !== "not-proven") throw new Error();
+    expect(p.certifiedTo).toBeLessThan(L);
+    expect(p.certifiedTo).toBeGreaterThan(L - 0.005);
+    expect(checkChainWitness(ch, { from, to: p.certifiedTo }, p.segments)).toMatchObject({ ok: true });
+  });
+
   it("A4: driven too far, the upper roller would run off the end: off-track, before total − chord", () => {
     const p = certifyChain(panel(doorTrack), { from: 1000, to: TOTAL - 200, start: doorStart });
     expect(p).toMatchObject({ state: "not-proven", reason: "off-track" });

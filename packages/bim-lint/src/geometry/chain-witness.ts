@@ -442,7 +442,21 @@ function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFau
   // The stored end root is what the next segment joins on and what a consumer reads as
   // the pose at `to`: the checker's own end root must lie inside it.
   const te = toSolver(seg.to, seg.to);
-  const end = contract(ch, s, seg.box, te, midOf(te), 40);
+  let end = contract(ch, s, seg.box, te, midOf(te), 40);
+  if (end.every((x, i) => held(x, seg.end[i]!))) return end;
+  // Near a fold, shrinking from the whole box converges too slowly to reach a thin stored end.
+  // So also prove the stored end directly: grown by its own width (at least SLACK) and kept in the
+  // box, if Krawczyk maps it into its interior the root at `to` is in it, and it is the branch root
+  // (unique in the box). Both results hold that root, so their intersection does.
+  const g = seg.end.map((e, i) => {
+    const w = Math.max(e[1] - e[0], SLACK * Math.max(1, Math.abs(e[0]), Math.abs(e[1])));
+    return meet([e[0] - w, e[1] + w], seg.box[i]!);
+  });
+  const Kg = g.every((x) => x[0] <= x[1]) ? krawczyk(ch, s, g, te, midOf(te)) : null;
+  if (Kg && Kg.every((k, i) => inside(k, g[i]!))) {
+    const viaEnd = contract(ch, s, Kg.map((k, i) => meet(k, g[i]!)), te, midOf(te), 40);
+    end = end.map((x, i) => meet(x, viaEnd[i]!));
+  }
   return end.every((x, i) => held(x, seg.end[i]!)) ? end : "end";
 }
 

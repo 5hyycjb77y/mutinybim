@@ -392,6 +392,12 @@ function pointRoot(c: Compiled, t: number, guess: readonly number[], within: rea
   return null;
 }
 
+const MARGIN = 2 ** -36;
+const publish = (u: readonly I[], X: readonly I[]): I[] => u.map((x, i) => {
+  const w = MARGIN * Math.max(1, Math.abs(x[0]), Math.abs(x[1])), b = X[i]!;
+  return [Math.max(b[0], x[0] - w), Math.min(b[1], x[1] + w)] as I;
+});
+
 function certifySegment(c: Compiled, lo: number, hi: number, endAt: number, m: readonly number[], joinAt: readonly I[] | undefined) {
   const theta = driverI(c, lo, hi);
   const Y = inverse(floatJ(c, m, driverF(c, (lo + hi) / 2)).J);
@@ -404,7 +410,9 @@ function certifySegment(c: Compiled, lo: number, hi: number, endAt: number, m: r
     // Same branch: the previous root at the shared value must lie in this box, where the root is unique.
     if (joinAt && !joinAt.every((e, i) => inside(e, X[i]!))) { unjoined = true; continue; }
     const end = pointRoot(c, endAt, m, X);
-    if (end) return { K: tighten(c, theta, K, X, Y), X, end };
+    // Publish with a margin: widening an enclosure is always sound, and near a fold the checker's
+    // own contraction settles a hair (≈2^-39) from ours; 2^-36 relative keeps it inside.
+    if (end) return { K: publish(tighten(c, theta, K, X, Y), X), X, end: publish(end, X) };
   }
   return unjoined ? "unjoined" as const : null;
 }
