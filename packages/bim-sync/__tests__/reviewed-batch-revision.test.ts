@@ -53,6 +53,51 @@ it.each(["pending", "confirmed"] as const)("keeps queued work when the obstacle 
   }
 });
 
+it("accepts Set once at the reviewed head when it commits before the obstacle", async () => {
+  const host = await startHost({ modelId: "reviewed-pose", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS });
+  const editor = attach(host.main.hub, avery, "editor");
+  const observer = attach(host.main.hub, jordan, "observer");
+  const agreesAt = (rev: number) => [editor, observer].every(({ client }) => client.confirmedRevision() === rev);
+  // Wait for the state transition, yielding to the in-process protocol, not to a millisecond timer.
+  const until = async (description: string, ready: () => boolean) => {
+    for (let i = 0; i < 100; i++) {
+      if (ready()) return;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    throw new Error(`Timed out waiting for ${description}`);
+  };
+  try {
+    await until("initial welcomes", () => agreesAt(0) && !!editor.client.confirmedModel() && !!observer.client.confirmedModel());
+    expect(editor.client.submit({ type: "create_level", levelId: "ground", name: "Ground", elevationMm: 0 }).ok).toBe(true);
+    await until("both clients know ground", () => agreesAt(1));
+    expect(editor.client.submit({ type: "place_part", partId: "door", typeId: "folding", partType: exampleFoldingLeaves(),
+      levelId: "ground", position: { x: 0, y: 0 }, values: { fold_q: 0 } }).ok).toBe(true);
+    await until("both clients know the reviewed pose", () => agreesAt(2) && editor.client.pendingCount() === 0);
+    const reviewed = editor.client.confirmedRevision();
+    const pose = reviewedPose(reviewed, 0.8);
+    const obstacle: Command = { type: "create_element", elementId: "obstacle", kind: "wall", levelId: "ground",
+      placement: { kind: "line", start: { x: 500, y: 0 }, end: { x: 500, y: 2000 } }, size: { thicknessMm: 150, heightMm: 3000 } };
+    const firstOutcome = editor.outcomes.length;
+    expect(editor.client.submit(pose).ok).toBe(true);
+    await until("Set committed and observed at revision 3", () => agreesAt(reviewed + 1) && editor.client.pendingCount() === 0 && editor.outcomes.length > firstOutcome);
+    expect(editor.outcomes.slice(firstOutcome)).toEqual([{ status: "committed", revision: reviewed + 1, rebased: false }]);
+    expect((await host.main.store.changesSince(reviewed)).map((cs) => cs.command)).toEqual([pose]);
+    const obstacleOutcome = observer.outcomes.length;
+    expect(observer.client.submit(obstacle).ok).toBe(true);
+    await until("obstacle committed and observed at revision 4", () => agreesAt(reviewed + 2) && observer.client.pendingCount() === 0 && observer.outcomes.length > obstacleOutcome);
+    expect(observer.outcomes.slice(obstacleOutcome)).toEqual([{ status: "committed", revision: reviewed + 2, rebased: false }]);
+    expect(editor.outcomes.slice(firstOutcome)).toHaveLength(1);
+    expect((await host.main.store.changesSince(reviewed)).map((cs) => cs.command)).toEqual([pose, obstacle]);
+    for (const { client } of [editor, observer]) {
+      expect(client.confirmedModel()?.elements).toMatchObject({ door: { values: { fold_q: 0.8 } }, obstacle: { kind: "wall" } });
+      expect(client.pendingCount()).toBe(0);
+    }
+  } finally {
+    editor.client.dispose();
+    observer.client.dispose();
+  }
+});
+
 // Standalone client protocol contract. A guarded refusal can arrive before the new head.
 it("checks the head immediately after a guarded refusal and requests the missing changes", () => {
   const sent: ClientMessage[] = [];
