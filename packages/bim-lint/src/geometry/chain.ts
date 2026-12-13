@@ -72,11 +72,22 @@ export type ChainJoint =
      * Clearance of the roller in its track (length units): the roller's centre may sit anywhere
      * within ±play of the path, along its normal. The joint becomes a band; every enclosure holds
      * every admissible position, so a Blocked needs contact wherever the roller sits.
+     * An interval [lo, hi] (lo ≤ hi) is an asymmetric band: the centre sits at e ∈ [lo, hi] along
+     * the path's left normal (−t_y, t_x). A number p means [−p, p]. Splitting a band into pieces
+     * and proving each (geometry/chain-split.ts) tightens what a box proof can claim.
      */
-    readonly play?: number;
+    readonly play?: Ratio;
     readonly stops?: JointStops;
   };
 type PathJoint = Extract<ChainJoint, { kind: "C" }>;
+/** A path joint's play as the band [lo, hi] of normal offsets; [0, 0] without play; null if malformed. */
+export function playBand(play: Ratio | undefined): I | null {
+  if (play === undefined) return [0, 0];
+  if (typeof play === "number") return Number.isFinite(play) && play >= 0 ? [-play, play] : null;
+  if (!Array.isArray(play) || play.length !== 2) return null;
+  const [lo, hi] = play;
+  return Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi ? [lo, hi] : null;
+}
 /**
  * Σ ratioₖ · value(jointₖ) = offset, values in degrees (R) or length units (P).
  * External spur pair z1, z2 on hinges g1, g2: [{g1, z1}, {g2, z2}]; rack x and pinion θ of
@@ -175,7 +186,7 @@ interface Compiled {
   /** Some path joint has play: its roots are bands, so boxes are grown per unknown (see grow). */
   readonly band: boolean;
   /** Path joints: the compiled path and the slot of s in u. */
-  readonly paths: ReadonlyMap<string, { readonly path: CompiledPath; readonly slot: number }>;
+  readonly paths: ReadonlyMap<string, { readonly path: CompiledPath; readonly slot: number; readonly e: I }>;
 }
 
 function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: ChainHalt; readonly detail: string } {
@@ -188,7 +199,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   if (!driver) return bad(`no driver joint "${chain.driver}"`);
   const known = (id: string) => id === chain.ground || index.has(id);
   for (const j of chain.joints) if (!known(j.a) || !known(j.b) || j.a === j.b) return bad(`joint ${j.id} names an unknown or repeated link`);
-  const paths = new Map<string, { path: CompiledPath; slot: number }>();
+  const paths = new Map<string, { path: CompiledPath; slot: number; e: I }>();
   for (const [k, j] of pathJoints.entries()) {
     if (j.closure !== "form") return bad(`${j.id} is held by a spring, gravity or one rail: lift-off is not modelled`, "force-closed-contact");
     const kink = pathKink(j.path, j.closed);
@@ -196,8 +207,10 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     const path = compilePath(j.path, j.closed);
     if (!path || ![...j.point].every(Number.isFinite)) return bad(`${j.id} has a malformed path piece or point`);
     if (j.pressure && !(j.pressure.maxDeg > 0 && j.pressure.maxDeg < 90 && Math.hypot(j.pressure.along[0], j.pressure.along[1]) > 0)) return bad(`${j.id}'s pressure limit needs 0 < maxDeg < 90 and a direction`);
-    if (j.play !== undefined && !(Number.isFinite(j.play) && j.play >= 0 && j.play * Math.max(Math.abs(path.curvature([0, path.total[1]])[0]), Math.abs(path.curvature([0, path.total[1]])[1])) < 1)) return bad(`${j.id}'s play must be at least 0 and less than every arc's radius`);
-    paths.set(j.id, { path, slot: 3 * moving.length + k });
+    // Every offset in the band must stay inside every arc: |e|·|κ| < 1 keeps the offset curve smooth.
+    const e = playBand(j.play), kap = path.curvature([0, path.total[1]]);
+    if (!e || !(Math.max(Math.abs(e[0]), Math.abs(e[1])) * Math.max(Math.abs(kap[0]), Math.abs(kap[1])) < 1)) return bad(`${j.id}'s play must be at least 0, or a band lo ≤ hi, and less than every arc's radius`);
+    paths.set(j.id, { path, slot: 3 * moving.length + k, e });
   }
   const legs = chain.legs ?? [];
   for (const l of legs) {
@@ -254,11 +267,11 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     for (const j of chain.joints) {
       const rel = dSub(angle(j.b), angle(j.a));
       if (j.kind === "C") {
-        const { path, slot } = paths.get(j.id)!;
+        const { path, slot, e } = paths.get(j.id)!;
         const s = v(slot), [px, py] = path.at(s.v), [tx, ty] = path.tangent(s.v);
-        // With play e ∈ [−play, play]: Γ(s) + e·n(s), whose s-derivative is (1 − e·κ)·Γ′(s).
-        const e: I = [-(j.play ?? 0), j.play ?? 0], f = j.play ? sub(pt(1), mul(e, path.curvature(s.v))) : pt(1);
-        const gx = j.play ? add(px, mul(e, neg(ty))) : px, gy = j.play ? add(py, mul(e, tx)) : py, fx = mul(tx, f), fy = mul(ty, f);
+        // With play e ∈ [lo, hi]: Γ(s) + e·n(s), whose s-derivative is (1 − e·κ)·Γ′(s).
+        const off = e[0] !== 0 || e[1] !== 0, f = off ? sub(pt(1), mul(e, path.curvature(s.v))) : pt(1);
+        const gx = off ? add(px, mul(e, neg(ty))) : px, gy = off ? add(py, mul(e, tx)) : py, fx = mul(tx, f), fy = mul(ty, f);
         const [ax, ay] = worldD(j.a, { v: gx, d: s.d.map((x) => mul(x, fx)) }, { v: gy, d: s.d.map((x) => mul(x, fy)) });
         const [bx, by] = world(j.b, j.point);
         eqs.push(dSub(ax, bx), dSub(ay, by));
@@ -308,7 +321,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   }
   const len = Math.max(1, L);
   const scale = Array.from({ length: n }, (_, i) => (i < 3 * moving.length && i % 3 === 2 ? 1 : len));
-  return { n, moving, index, driver, eval: evaluate, full, corners, scale, hanging, paths, band: pathJoints.some((j) => (j.play ?? 0) > 0) };
+  return { n, moving, index, driver, eval: evaluate, full, corners, scale, hanging, paths, band: [...paths.values()].some((q) => q.e[0] < q.e[1]) };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
