@@ -11,6 +11,12 @@
  *   R joint, point pa on a and pb on b:   Wa(pa) − Wb(pb) = 0                (2)
  *   P joint, line (q, d) on a, point p on b:  d̂a × (Wb(p) − Wa(q)) = 0,  φb − φa = α  (2)
  *   driver R:  φb − φa = θ        driver P:  d̂a · (Wb(p) − Wa(q)) = s       (1)
+ *   coupling:  Σ ratioₖ · value(jointₖ) = offset                             (1)
+ *
+ * A coupling ties joint values with fixed ratios: a gear pair, a rack and pinion, a
+ * screw, a rope over a fixed sheave (taut by declaration). value is in degrees for R
+ * and length units for P, as stops are. The rows are affine, so their Jacobian rows are
+ * constant and Krawczyk needs nothing new. Each coupling needs one more unknown (link).
  *
  * Over each driver interval Θ the n-dimensional parametric Krawczyk test
  *
@@ -44,10 +50,23 @@ export type ChainJoint =
     /** φb − φa, held by the slide. Default 0. */
     readonly angleDeg?: number; readonly stops?: JointStops;
   };
+/**
+ * Σ ratioₖ · value(jointₖ) = offset, values in degrees (R) or length units (P).
+ * External spur pair z1, z2 on hinges g1, g2: [{g1, z1}, {g2, z2}]; rack x and pinion θ of
+ * pitch radius r: [{rack, 1}, {pinion, −r·π/180}]; screw of lead L: [{nut, 1}, {screw, −L/360}].
+ * Ratios and offset are exact points: tolerance and backlash are not modelled (v1).
+ */
+export interface ChainCoupling {
+  readonly id: string;
+  readonly terms: readonly { readonly joint: string; readonly ratio: number }[];
+  readonly offset?: number;
+}
 export interface PlanarChain {
   readonly ground: string;
   readonly links: readonly ChainLink[];
   readonly joints: readonly ChainJoint[];
+  /** Fixed-ratio rows between joint values (gears, racks, screws). Default none. */
+  readonly couplings?: readonly ChainCoupling[];
   /** The joint whose value is driven. Its range is in degrees (R) or length units (P). */
   readonly driver: string;
 }
@@ -85,6 +104,7 @@ const dAdd = (a: D, b: D): D => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x,
 const dSub = (a: D, b: D): D => ({ v: sub(a.v, b.v), d: a.d.map((x, i) => sub(x, b.d[i]!)) });
 const dMul = (a: D, b: D): D => ({ v: mul(a.v, b.v), d: a.d.map((x, i) => add(mul(a.v, b.d[i]!), mul(b.v, x))) });
 const dScale = (a: D, k: number): D => ({ v: mul(pt(k), a.v), d: a.d.map((x) => mul(pt(k), x)) });
+const dScaleI = (a: D, k: I): D => ({ v: mul(k, a.v), d: a.d.map((x) => mul(k, x)) });
 const dCos = (a: D): D => { const s = neg(sinI(a.v)); return { v: cosI(a.v), d: a.d.map((x) => mul(s, x)) }; };
 const dSin = (a: D): D => { const c = cosI(a.v); return { v: sinI(a.v), d: a.d.map((x) => mul(c, x)) }; };
 
@@ -108,7 +128,13 @@ function compile(chain: PlanarChain): Compiled | string {
   if (!driver) return `no driver joint "${chain.driver}"`;
   const known = (id: string) => id === chain.ground || index.has(id);
   for (const j of chain.joints) if (!known(j.a) || !known(j.b) || j.a === j.b) return `joint ${j.id} names an unknown or repeated link`;
-  if (2 * chain.joints.length + 1 !== n) return `${n} unknowns but ${2 * chain.joints.length + 1} equations: not a one-input chain`;
+  const couplings = chain.couplings ?? [];
+  for (const c of couplings) {
+    if (!c.terms.length || !c.terms.every((t) => Number.isFinite(t.ratio) && t.ratio !== 0 && chain.joints.some((j) => j.id === t.joint)) ||
+      new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !Number.isFinite(c.offset ?? 0)) return `coupling ${c.id} needs distinct known joints with finite nonzero ratios`;
+  }
+  const rows = 2 * chain.joints.length + 1 + couplings.length;
+  if (rows !== n) return `${n} unknowns but ${rows} equations: not a one-input chain`;
   const corners = new Map<string, P2[]>();
   const note = (id: string, p: P2) => { if (id !== chain.ground) corners.set(id, [...(corners.get(id) ?? []), p]); };
   for (const j of chain.joints) {
@@ -135,12 +161,14 @@ function compile(chain: PlanarChain): Compiled | string {
       return [dSub(dScale(f.c, d[0]), dScale(f.s, d[1])), dAdd(dScale(f.s, d[0]), dScale(f.c, d[1]))];
     };
     const eqs: D[] = [];
+    const values = new Map<string, D>();
     for (const j of chain.joints) {
       const rel = dSub(angle(j.b), angle(j.a));
       if (j.kind === "R") {
         const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
         eqs.push(dSub(ax, bx), dSub(ay, by));
         if (j === driver) eqs.push(dSub(rel, dConst(theta, n)));
+        values.set(j.id, dScaleI(rel, RAD_TO_DEG));
       } else {
         const len = Math.hypot(j.line.dir[0], j.line.dir[1]);
         const [dx, dy] = dirOf(j.a, [j.line.dir[0] / len, j.line.dir[1] / len]);
@@ -148,8 +176,15 @@ function compile(chain: PlanarChain): Compiled | string {
         const vx = dSub(px, qx), vy = dSub(py, qy);
         eqs.push(dSub(dMul(dx, vy), dMul(dy, vx)));
         eqs.push(dSub(rel, dConst(mul(pt(j.angleDeg ?? 0), DEG_TO_RAD), n)));
-        if (j === driver) eqs.push(dSub(dAdd(dMul(dx, vx), dMul(dy, vy)), dConst(theta, n)));
+        const travel = dAdd(dMul(dx, vx), dMul(dy, vy));
+        if (j === driver) eqs.push(dSub(travel, dConst(theta, n)));
+        values.set(j.id, travel);
       }
+    }
+    for (const c of couplings) {
+      let row = dConst(pt(-(c.offset ?? 0)), n);
+      for (const t of c.terms) row = dAdd(row, dScale(values.get(t.joint)!, t.ratio));
+      eqs.push(row);
     }
     return eqs;
   };

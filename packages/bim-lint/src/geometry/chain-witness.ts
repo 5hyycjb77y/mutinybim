@@ -9,6 +9,7 @@
  *   R, point pa on a and pb on b:   Wa(pa) − Wb(pb) = 0
  *   P, line (q, d) on a, point p on b:   d̂a × (Wb(p) − Wa(q)) = 0,   φb − φa = α
  * and one for the driver:  R  φb − φa = θ;   P  d̂a · (Wb(p) − Wa(q)) = s.
+ * Per coupling, one:  Σ ratioₖ · value(jointₖ) − offset = 0, value in degrees (R) or length (P).
  *
  * For each stored segment, over its whole driver interval Θ:
  *  1. Krawczyk with the checker's own m = mid X and Y = J(m, mid Θ)⁻¹: K(X) ⊂ int X.
@@ -21,9 +22,12 @@
  *     ground), and its rounding can sit a few ulps inside this checker's, so the stored
  *     u, joints and boxes are confirmed within SLACK (2^-40 relative, at least 2^-40
  *     absolute: about a picometre at metre scale). Existence, uniqueness, the joins and
- *     the stops are checked exactly, with no slack.
- *  3. Its own root enclosure at the segment's end, which must lie strictly inside the
- *     next segment's X, where the root is unique: the proof is one branch.
+ *     the stops are checked exactly, with no slack. Link boxes and slide travel derive
+ *     from the poses, so they get the poses' slack carried through the link's reach:
+ *     after several turns φ is large, and its slack moves a long arm's tip further.
+ *  3. Its own root enclosure at the segment's end, which must lie inside the stored end
+ *     (within SLACK) and strictly inside the next segment's X, where the root is unique:
+ *     the proof is one branch, and the pose it reports at each join is backed.
  * The first segment starts at the claimed `from`; each starts where the last stopped;
  * every segment moves toward `to` and none passes it.
  */
@@ -38,6 +42,7 @@ export interface CheckerChain {
     | { readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number; readonly stops?: { readonly min?: number; readonly max?: number } }
   )[];
   readonly driver: string;
+  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: number }[]; readonly offset?: number }[];
 }
 export interface CheckerSegment {
   readonly from: number;
@@ -48,7 +53,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "join";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -74,6 +79,19 @@ export const SLACK = 2 ** -40;
 const loose = (y: CIv): CIv => [y[0] - SLACK * Math.max(1, Math.abs(y[0])), y[1] + SLACK * Math.max(1, Math.abs(y[1]))];
 /** x ⊆ y up to SLACK: for stored enclosures only. */
 const held = (x: CIv, y: CIv) => within(x, loose(y));
+/** x ⊆ y up to SLACK plus `extra`: a value derived from stored poses, whose own SLACK it carries. */
+const heldBy = (x: CIv, y: CIv, extra: number) => { const l = loose(y); return within(x, [l[0] - extra, l[1] + extra]); };
+const mag = (x: CIv) => Math.max(1, Math.abs(x[0]), Math.abs(x[1]));
+/** How far SLACK on the stored poses can move a point `reach` from a link's origin. After
+ * several turns φ is large, and its slack swings a long arm further than the point's own. */
+function poseSlack(s: Shape, u: readonly CIv[], reach: number): number {
+  let pos = 0, phi = 0;
+  for (const k of s.index.values()) {
+    pos = Math.max(pos, mag(u[3 * k]!), mag(u[3 * k + 1]!));
+    phi = Math.max(phi, mag(u[3 * k + 2]!));
+  }
+  return 2 * SLACK * (pos + reach * phi);
+}
 const within = (x: CIv, y: CIv) => x[0] >= y[0] && x[1] <= y[1];
 const meet = (x: CIv, y: CIv): CIv => [Math.max(x[0], y[0]), Math.min(x[1], y[1])];
 const midOf = (x: CIv) => x[0] / 2 + x[1] / 2;
@@ -113,7 +131,12 @@ function shape(ch: CheckerChain): Shape | null {
   const index = new Map(moving.map((id, k) => [id, k]));
   const driver = ch.joints.find((j) => j.id === ch.driver);
   const known = (id: string) => id === ch.ground || index.has(id);
-  if (!driver || index.size !== moving.length || 2 * ch.joints.length + 1 !== 3 * moving.length) return null;
+  const couplings = ch.couplings ?? [];
+  if (!driver || index.size !== moving.length || 2 * ch.joints.length + 1 + couplings.length !== 3 * moving.length) return null;
+  for (const c of couplings) {
+    if (!Array.isArray(c.terms) || !c.terms.length || !Number.isFinite(c.offset ?? 0) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
+      !c.terms.every((t) => Number.isFinite(t.ratio) && t.ratio !== 0 && ch.joints.some((j) => j.id === t.joint))) return null;
+  }
   const corners = new Map<string, P2[]>();
   for (const j of ch.joints) {
     if (!known(j.a) || !known(j.b) || j.a === j.b) return null;
@@ -149,12 +172,14 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
   };
   const angle = (id: string) => frame(id)?.phi ?? k0(Z0);
   const out: Dv[] = [];
+  const values = new Map<string, Dv>();
   for (const j of ch.joints) {
     const rel = dS(angle(j.b), angle(j.a)), drives = j.id === ch.driver;
     if (j.kind === "R") {
       const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
       out.push(dS(ax, bx), dS(ay, by));
       if (drives) out.push(dS(rel, k0(theta)));
+      values.set(j.id, { v: mul(DEG, rel.v), d: rel.d.map((x) => mul(DEG, x)) });
       continue;
     }
     const len = Math.hypot(j.line.dir[0], j.line.dir[1]), d: P2 = [j.line.dir[0] / len, j.line.dir[1] / len];
@@ -164,7 +189,14 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
     const vx = dS(px, qx), vy = dS(py, qy);
     out.push(dS(dM(dx, vy), dM(dy, vx)));
     out.push(dS(rel, k0(mul(pt(j.angleDeg ?? 0), RAD))));
-    if (drives) out.push(dS(dA(dM(dx, vx), dM(dy, vy)), k0(theta)));
+    const travel = dA(dM(dx, vx), dM(dy, vy));
+    if (drives) out.push(dS(travel, k0(theta)));
+    values.set(j.id, travel);
+  }
+  for (const c of ch.couplings ?? []) {
+    let row = k0(pt(-(c.offset ?? 0)));
+    for (const t of c.terms) row = dA(row, dK(values.get(t.joint)!, t.ratio));
+    out.push(row);
   }
   return out;
 }
@@ -242,13 +274,14 @@ function jointValues(ch: CheckerChain, s: Shape, z: readonly CIv[]): Map<string,
 
 function poseBoxesHold(s: Shape, z: readonly CIv[], seg: CheckerSegment): boolean {
   for (const [id, k] of s.index) {
+    const extra = poseSlack(s, seg.u, Math.max(0, ...(s.corners.get(id) ?? [[0, 0] as P2]).map((q) => Math.hypot(q[0], q[1]))));
     const stored = seg.poses[id]?.box;
     if (!stored) return false;
     const x = z[3 * k]!, y = z[3 * k + 1]!, phi = z[3 * k + 2]!, c = cosI(phi), sn = sinI(phi);
     for (const q of s.corners.get(id) ?? [[0, 0] as P2]) {
       const wx = add(x, sub(mul(c, pt(q[0])), mul(sn, pt(q[1]))));
       const wy = add(y, add(mul(sn, pt(q[0])), mul(c, pt(q[1]))));
-      if (!held(wx, stored.x) || !held(wy, stored.y)) return false;
+      if (!heldBy(wx, stored.x, extra) || !heldBy(wy, stored.y, extra)) return false;
     }
   }
   return true;
@@ -264,12 +297,16 @@ function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFau
   if (!z.every((x, i) => held(x, seg.u[i]!))) return "enclosure";
   for (const [id, v] of jointValues(ch, s, z)) {
     const stored = seg.joints[id], j = ch.joints.find((x) => x.id === id)!;
-    if (!stored || !held(v, stored)) return "joint";
+    const reach = j.kind === "R" ? 0 : Math.hypot(...j.point) + Math.hypot(...j.line.at);
+    if (!stored || !heldBy(v, stored, j.kind === "R" ? 0 : poseSlack(s, seg.u, reach))) return "joint";
     if ((j.stops?.min !== undefined && !(v[0] >= j.stops.min)) || (j.stops?.max !== undefined && !(v[1] <= j.stops.max))) return "stop";
   }
   if (!poseBoxesHold(s, z, seg)) return "pose";
+  // The stored end root is what the next segment joins on and what a consumer reads as
+  // the pose at `to`: the checker's own end root must lie inside it.
   const te = toSolver(seg.to, seg.to);
-  return contract(ch, s, seg.box, te, midOf(te), 6);
+  const end = contract(ch, s, seg.box, te, midOf(te), 40);
+  return end.every((x, i) => held(x, seg.end[i]!)) ? end : "end";
 }
 
 const finiteIv = (x: unknown): x is CIv => Array.isArray(x) && x.length === 2 && x.every(Number.isFinite) && x[0] <= x[1];
