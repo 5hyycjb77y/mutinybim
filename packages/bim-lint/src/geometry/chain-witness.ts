@@ -296,8 +296,9 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
     if (j.kind === "C") {
       const { path, slot } = s.paths.get(j.id)!, sv = unit(slot), [px, py] = path.at(sv.v), [tx, ty] = path.tangent(sv.v);
       // Play e ∈ [−play, play] along the normal (−t_y, t_x); the s-derivative scales by 1 − e·κ.
-      const pl = j.play ?? 0, e: CIv = [-pl, pl], f = sub(pt(1), mul(e, path.curvature(sv.v)));
-      const gx = sub(px, mul(e, ty)), gy = add(py, mul(e, tx)), fx = mul(tx, f), fy = mul(ty, f);
+      // No play: the plain path (0 × an unbounded curvature hull would be NaN on a wide S).
+      const pl = j.play ?? 0, e: CIv = [-pl, pl], f = pl > 0 ? sub(pt(1), mul(e, path.curvature(sv.v))) : pt(1);
+      const gx = pl > 0 ? sub(px, mul(e, ty)) : px, gy = pl > 0 ? add(py, mul(e, tx)) : py, fx = mul(tx, f), fy = mul(ty, f);
       const [ax, ay] = worldD(j.a, { v: gx, d: sv.d.map((x) => mul(x, fx)) }, { v: gy, d: sv.d.map((x) => mul(x, fy)) }), [bx, by] = world(j.b, j.point);
       out.push(dS(ax, bx), dS(ay, by));
       if (drives) out.push(dS(sv, k0(theta)));
