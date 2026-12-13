@@ -570,8 +570,12 @@ const mag = (x: I) => Math.max(Math.abs(x[0]), Math.abs(x[1]));
  * over the segment proves the output monotone there; a sign change between segments
  * brackets a fold of the output (a toggle's dead centre). Null if it can't be enclosed.
  */
+const compiledFor = new WeakMap<PlanarChain, ReturnType<typeof compile>>();
 export function chainSlope(chain: PlanarChain, seg: ChainSegment, output: string): I | null {
-  const c = compile(chain, Math.max(Math.abs(seg.from), Math.abs(seg.to)));
+  // Compiled once per chain object. The weights it carries only shape the norm; any positive
+  // weights give a sound enclosure.
+  let c = compiledFor.get(chain);
+  if (!c) { c = compile(chain); compiledFor.set(chain, c); }
   if ("halt" in c) return null;
   const theta = driverI(c, Math.min(seg.from, seg.to), Math.max(seg.from, seg.to));
   const { eqs, values, driverRow } = c.full(seg.u, theta);
