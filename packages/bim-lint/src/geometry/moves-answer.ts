@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * One answer shape for every Moves kind (fold, chain, and later gear, cam, roll, flex),
+ * fixed by Mike's three roadmap calls of 13 Dec 2026 (WORKSHOP-DESIGN/00-ROADMAP.md):
+ *
+ *  D1  A Clear may rest on declared assumptions; every one is listed in `assumes`.
+ *      An assumption the kind needs that nobody declared fails closed: Not proven.
+ *  D2  A roller captured in a track is a plain P or R joint (nothing here to decide).
+ *  D3  Blocked means contact only. Clearing with less than the required margin stays
+ *      Clear on travel and adds a requirement row whose status is "short".
+ *
+ * Blocked also needs an exact-graded contact witness: an outer (over-approximate) body
+ * can show only that contact is possible, which is Not proven.
+ *
+ * The witness is `mutiny.witness/1`: kind, params, driver, the stored segments, the
+ * state the solver reached, assumptions and the arithmetic caveat, and a digest of its
+ * canonical JSON. A witness is re-checked by a checker that does not import the solver;
+ * a kind with no checker yet reports "unchecked", never "ok".
+ */
+import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+import type { ChainHalt, ChainProof, PlanarChain } from "./chain";
+import type { FoldLeaves, FoldProof } from "./fold";
+import { checkFoldWitness, type WitnessFault } from "./fold-witness";
+import type { I } from "./interval";
+
+export const WITNESS_SCHEMA = "mutiny.witness/1";
+export const ARITHMETIC = "Rump outward rounding for + − × ÷; Math.cos/sin widened by ulps, not ECMA-262 bounded";
+
+export type MoveVerdict = "clear" | "blocked" | "not_proven";
+export type MoveKind = "fold" | "chain";
+
+/** One reason vocabulary for every kind (the critic found three spellings of a bind). */
+export type MoveReason =
+  | "certified"
+  | "bind-or-unresolved"
+  | "branch-not-joined"
+  | "end-stop"
+  | "segment-budget"
+  | "start-not-assembled"
+  | "not-square"
+  | "contact"
+  | "contact-possible"
+  | "assumption-undeclared";
+
+export interface Assumption {
+  /** Stable id a kind can require, e.g. "fold-symmetry", "rope-tension-margin". */
+  readonly id: string;
+  readonly statement: string;
+  readonly source?: string;
+}
+
+export type RequirementStatus = "met" | "short" | "not_proven";
+export interface RequirementRow {
+  readonly id: string;
+  readonly requirement: string;
+  readonly unit: string;
+  readonly required: number;
+  /** Enclosure of the achieved value: the least clearance over the certified travel. */
+  readonly achieved: I;
+  readonly status: RequirementStatus;
+}
+
+export interface Contact {
+  /** "exact": a witnessed contact on exact geometry. "outer": only an over-approximation overlaps. */
+  readonly grade: "exact" | "outer";
+  readonly withId: string;
+  /** Driver value where contact is witnessed (exact) or first possible (outer). */
+  readonly at: number;
+}
+
+export interface MoveDriver { readonly joint: string; readonly unit: "deg" | "len"; readonly from: number; readonly to: number }
+
+export interface MoveWitness {
+  readonly schema: typeof WITNESS_SCHEMA;
+  readonly kind: MoveKind;
+  readonly params: unknown;
+  readonly driver: MoveDriver;
+  readonly state: "certified" | "halted";
+  /** Where the certified travel stops; equals driver.to when certified. */
+  readonly certifiedTo: number;
+  readonly halt?: { readonly reason: MoveReason; readonly detail?: string };
+  readonly segments: readonly unknown[];
+  readonly assumes: readonly Assumption[];
+  readonly arithmetic: string;
+  /** "sha256:" + hex of the canonical JSON of every other field. */
+  readonly digest: string;
+}
+
+export interface MoveAnswer {
+  readonly verdict: MoveVerdict;
+  readonly reasons: readonly { readonly reason: MoveReason; readonly detail?: string }[];
+  readonly assumes: readonly Assumption[];
+  readonly requirements: readonly RequirementRow[];
+  readonly witness: MoveWitness;
+}
+
+/** The solver's outcome, normalised across kinds. */
+export interface Travel {
+  readonly kind: MoveKind;
+  readonly params: unknown;
+  readonly driver: MoveDriver;
+  readonly certified: boolean;
+  readonly certifiedTo: number;
+  readonly halt?: { readonly reason: MoveReason; readonly detail?: string };
+  readonly segments: readonly unknown[];
+}
+
+export function foldTravel(k: FoldLeaves, toDeg: number, proof: FoldProof): Travel {
+  const base = { kind: "fold" as const, params: { a: k.a, b: k.b, e: k.e }, driver: { joint: "jamb", unit: "deg" as const, from: 0, to: toDeg }, segments: proof.segments };
+  return proof.state === "certified"
+    ? { ...base, certified: true, certifiedTo: toDeg }
+    : { ...base, certified: false, certifiedTo: proof.certifiedToDeg, halt: { reason: proof.reason } };
+}
+
+export function chainTravel(chain: PlanarChain, run: { readonly from: number; readonly to: number }, proof: ChainProof): Travel {
+  const d = chain.joints.find((j) => j.id === chain.driver);
+  const base = { kind: "chain" as const, params: chain, driver: { joint: chain.driver, unit: d?.kind === "P" ? "len" as const : "deg" as const, from: run.from, to: run.to }, segments: proof.segments };
+  if (proof.state === "certified") return { ...base, certified: true, certifiedTo: run.to };
+  const reason: MoveReason = proof.reason satisfies ChainHalt;
+  return { ...base, certified: false, certifiedTo: proof.certifiedTo, halt: { reason, detail: proof.detail } };
+}
+
+function finite(v: unknown, path = "witness"): void {
+  if (typeof v === "number") { if (!Number.isFinite(v)) throw new Error(`${path} is not finite`); return; }
+  if (Array.isArray(v)) { v.forEach((x, i) => finite(x, `${path}[${i}]`)); return; }
+  if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) finite(x, `${path}.${k}`);
+}
+
+export function witnessDigest(w: Omit<MoveWitness, "digest">): string {
+  finite(w);
+  return `sha256:${sha256HexOf(canonicalJson(w))}`;
+}
+
+export interface ComposeInput {
+  readonly travel: Travel;
+  /** Assumption ids this kind cannot certify without (D1). */
+  readonly needs?: readonly string[];
+  readonly declared?: readonly Assumption[];
+  readonly contact?: Contact;
+  readonly requirements?: readonly { readonly id: string; readonly requirement: string; readonly unit: string; readonly required: number; readonly achieved: I }[];
+}
+
+const statusOf = (required: number, achieved: I): RequirementStatus =>
+  achieved[0] >= required ? "met" : achieved[1] < required ? "short" : "not_proven";
+
+/** Fold a travel proof, a contact finding, assumptions and margins into one answer. */
+export function composeAnswer(input: ComposeInput): MoveAnswer {
+  const { travel } = input;
+  const declared = input.declared ?? [];
+  const reasons: { reason: MoveReason; detail?: string }[] = [];
+  const missing = (input.needs ?? []).filter((id) => !declared.some((a) => a.id === id));
+  let verdict: MoveVerdict;
+  // Contact before the solver's halt is the answer; contact after it lies past what was proven.
+  const contact = input.contact && (travel.certified || reached(travel, input.contact.at)) ? input.contact : undefined;
+  if (contact?.grade === "exact") {
+    verdict = "blocked";
+    reasons.push({ reason: "contact", detail: `${contact.withId} at ${contact.at}` });
+  } else if (contact) {
+    verdict = "not_proven";
+    reasons.push({ reason: "contact-possible", detail: `${contact.withId} from ${contact.at}` });
+  } else if (!travel.certified) {
+    verdict = "not_proven";
+    reasons.push(travel.halt ?? { reason: "bind-or-unresolved" });
+  } else verdict = "clear";
+  // An undeclared assumption undercuts a Clear; a Blocked rests on the witnessed contact.
+  if (missing.length && verdict === "clear") verdict = "not_proven";
+  for (const id of missing) reasons.push({ reason: "assumption-undeclared", detail: id });
+  if (verdict === "clear") reasons.unshift({ reason: "certified" });
+  const requirements = (input.requirements ?? []).map((r) => ({ ...r, status: verdict === "clear" ? statusOf(r.required, r.achieved) : "not_proven" as const }));
+  const body: Omit<MoveWitness, "digest"> = {
+    schema: WITNESS_SCHEMA, kind: travel.kind, params: travel.params, driver: travel.driver,
+    state: travel.certified ? "certified" : "halted", certifiedTo: travel.certifiedTo,
+    ...(travel.halt ? { halt: travel.halt } : {}), segments: travel.segments, assumes: declared, arithmetic: ARITHMETIC,
+  };
+  return { verdict, reasons, assumes: declared, requirements, witness: { ...body, digest: witnessDigest(body) } };
+}
+
+function reached(t: Travel, at: number): boolean {
+  const { from } = t.driver;
+  return Math.abs(at - from) <= Math.abs(t.certifiedTo - from);
+}
+
+export type WitnessCheck =
+  | { readonly status: "ok"; readonly certifiedTo: number }
+  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault; readonly segment?: number }
+  | { readonly status: "unchecked"; readonly reason: "no-independent-checker"; readonly kind: string };
+
+/** Re-check a stored witness: digest first, then the kind's own solver-free checker. */
+export function checkWitness(w: MoveWitness): WitnessCheck {
+  if (w?.schema !== WITNESS_SCHEMA) return { status: "rejected", reason: "schema" };
+  const { digest, ...body } = w;
+  let again: string;
+  try { again = witnessDigest(body); } catch { return { status: "rejected", reason: "digest" }; }
+  if (again !== digest) return { status: "rejected", reason: "digest" };
+  if (w.kind !== "fold") return { status: "unchecked", reason: "no-independent-checker", kind: w.kind };
+  const segments = w.segments as Parameters<typeof checkFoldWitness>[1];
+  const v = checkFoldWitness(w.params as FoldLeaves, segments);
+  if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
+  // The checker proves the branch up to v.toDeg; the claim must not reach past it.
+  if (v.toDeg !== w.certifiedTo || (w.state === "certified" && v.toDeg !== w.driver.to)) return { status: "rejected", reason: "range" };
+  return { status: "ok", certifiedTo: v.toDeg };
+}
