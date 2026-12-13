@@ -34,6 +34,17 @@
  * the rest is the obstacle logic above: sub-ranges, a look-ahead witness for Blocked (exact
  * bodies only), Not proven (self-contact-unresolved) otherwise. The contact names both links.
  *
+ * Least clearance is opt-in: `minClearance` (mm) asks for a requirement row per obstacle that comes
+ * within reach, and per checked self-contact pair (geometry/chain-margin.ts). On a Clear run each
+ * row encloses the least distance over the whole run: a lower bound from separating-axis gaps
+ * taken over each segment's whole pose enclosure (the turn bounded through its cosine, so to
+ * second order), an upper bound from a GJK point pair at a witness pose certified at the
+ * segment's middle (exact bodies only; else +∞). Segments that could still undercut are
+ * re-certified in halves until the two agree to a micron (at most 200 splits a row). D3: a
+ * shortfall is status "short" and the verdict stays Clear; Blocked means contact only. An
+ * obstacle whose box stays the required distance from every swept box is met by that alone
+ * and gets no row unless named. Flex envelopes get no rows. Off a Clear run rows are [0, +∞).
+ *
  * The basis covers the whole spec and every moving body, so the U3 guard counts it.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
@@ -42,6 +53,7 @@ import { flexAssumptions, flexLimitProblem, flexLinks, flexOutlines, type FlexPa
 import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { relativePose } from "./geometry/chain-self";
+import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
 import { passFold } from "./geometry/chain-fold";
 import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer } from "./geometry/moves-answer";
 import { chainMoveScene, type MoveAnswer, type MoveBody, type MoveLink, type MovePrefix } from "./moves";
@@ -66,6 +78,10 @@ export interface ChainMove {
   /** Opt-in leaf-against-leaf check between mapped links. `pairs` defaults to every pair of
    * mapped links; pairs that share a joint are skipped unless `adjacent` is true. */
   selfContact?: { pairs?: readonly (readonly [string, string])[]; adjacent?: boolean };
+  /** Opt-in least clearance, mm (D3: a shortfall stays Clear, with a "short" row). A number holds
+   * for every obstacle and every checked self-contact pair; `by` overrides it per obstacle id or
+   * per pair ("linkA/linkB"), and with no `mm` only the named ones get rows. */
+  minClearance?: number | { mm?: number; by?: Readonly<Record<string, number>> };
 }
 export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
   kind: "chain";
@@ -82,6 +98,16 @@ export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" |
   proof: ProofAnswer;
   /** When the run stopped at a fold of its driver: the joint that drove through it, and the driver's proven extreme there. */
   fold: { via: string; kind: "peak" | "trough"; limit: [number, number]; viaAt: [number, number] } | null;
+  /** Least-clearance rows, when the spec asks (`minClearance`); null otherwise. Mirrors the
+   * requirement rows in proof.requirements, with the driver range where the upper bound was found. */
+  clearance: ChainClearance[] | null;
+}
+
+/** The least distance from the moving links to one obstacle (or between two links), over the run.
+ * `achieved` is [lo, hi] in mm; hi is Infinity when no exact witness pose bounds it (null in JSON). */
+export interface ChainClearance {
+  id: string; obstacleId: string; links?: [string, string]; required: number;
+  achieved: [number, number]; at: [number, number] | null;
 }
 
 /** `withLinkId` is set for a self-contact: `obstacleId` is then that link's part. */
@@ -169,6 +195,10 @@ function planeBoxOf(map: PlaneMap, b: Aabb): { u: I; v: I; w: I } {
   return { u: span(0), v: span(1), w: span(2) };
 }
 
+/** How far any point of a piece within `reach` of its link origin can be from where the mid pose puts it. */
+const strayOf = (pose: { x: I; y: I; phi: I }, reach: number) =>
+  Math.hypot((pose.x[1] - pose.x[0]) / 2, (pose.y[1] - pose.y[0]) / 2) + ((pose.phi[1] - pose.phi[0]) / 2) * (reach + slack(reach)) + slack(reach);
+
 /** Pose enclosure of a link in a segment, in radians. */
 function poseOf(seg: ChainSegment, linkId: string): { x: I; y: I; phi: I } | null {
   const p = seg.poses[linkId];
@@ -205,7 +235,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"]) =>
     composeAnswer({ travel: chainTravel(spec.chain, run, chainProof), declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
-      ...(contact ? { contact } : {}), ...(extra.requirements ? { requirements: extra.requirements } : {}) });
+      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs()] } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   const flexProblem = (f: FlexPart) => flexLimitProblem(f) ??
     (flexLinks(f).every(knownLink) ? null : "flex-link-unknown");
@@ -401,6 +431,94 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   // any Clear, but cannot erase a witnessed contact (as checkTurnMove).
   for (const seg of chainProof.segments) if (scan(seg, 0) || scanFlex(seg, 0)) break;
 
+  /** Least-clearance rows (opt-in): only computed on a Clear run, else [0, +∞) for each. */
+  function clearanceRows(clear: boolean): ChainClearance[] {
+    const want = spec.minClearance;
+    if (want === undefined) return [];
+    const by = typeof want === "number" ? undefined : want.by;
+    const fallback = typeof want === "number" ? want : want.mm;
+    const guessOf = (seg: ChainSegment) => Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
+    const halves = (seg: ChainSegment): ChainSegment[] | null => {
+      const mid = (seg.from + seg.to) / 2, start = guessOf(seg);
+      const hs = [certifyChain(spec.chain, { from: seg.from, to: mid, start }), certifyChain(spec.chain, { from: mid, to: seg.to, start })];
+      return hs.every((h) => h.state === "certified") ? hs.flatMap((h) => [...h.segments]) : null;
+    };
+    /** The chain certified over a tiny range at the segment's middle: a witness pose with almost no slop. */
+    const witnessSeg = (seg: ChainSegment): ChainSegment | null => {
+      const t = (seg.from + seg.to) / 2, w = Math.abs(seg.to - seg.from) * 1e-6;
+      if (!(w > 0)) return null;
+      const at = certifyChain(spec.chain, { from: t, to: t + dir * w, start: guessOf(seg) });
+      return at.state === "certified" ? at.segments[0] ?? null : null;
+    };
+    const toPlaneDir = (d: P3) => { const o = map.toPlane(p3(0, 0, 0)), q = map.toPlane(d); return [q[0] - o[0], q[1] - o[1], q[2] - o[2]] as const; };
+    const moving = (s: LinkSolid, piece: LinkSolid["pieces"][number]) => ({ local: piece.local, w: piece.w, slack: slack(s.reach) });
+    const heldOf = new Map<Convex, ReturnType<typeof heldPlane>>();
+    const held = (c: Convex) => heldOf.get(c) ?? heldOf.set(c, heldPlane(c.points.map((q) => map.toPlane(q)))).get(c)!;
+    const run = (bounds: (seg: ChainSegment, cutoff: number) => { lo: number; hi: number }, required: number) => {
+      const r = leastClearance(chainProof.segments, bounds, halves, { enough: required });
+      return { achieved: [r.lo, r.hi] as [number, number], at: r.at ? [r.at[0], r.at[1]] as [number, number] : null };
+    };
+    const rows: ChainClearance[] = [];
+    for (const id of [...new Set(solidObstacles.map((o) => o.id))].sort()) {
+      const required = by?.[id] ?? fallback;
+      if (required === undefined) continue;
+      const pieces = solidObstacles.filter((o) => o.id === id);
+      // Every swept box at least `required` from every piece's box: met by boxes alone, no row.
+      const reachLo = reachBoxes.reduce((m, r) => Math.min(m, ...pieces.map((o) => boxGapLo(r, o.box))), Infinity);
+      if (reachLo >= required && by?.[id] === undefined) continue;
+      const row = { id: `chain:clearance:${id}`, obstacleId: id, required };
+      if (!clear) { rows.push({ ...row, achieved: [0, Infinity], at: null }); continue; }
+      rows.push({ ...row, ...run((seg, cutoff) => {
+        let lo = Infinity, hi = Infinity, wseg: ChainSegment | null | undefined;
+        for (const s of solids) {
+          const pose = poseOf(seg, s.linkId);
+          if (!pose) return { lo: 0, hi: Infinity };
+          for (const piece of s.pieces) {
+            const swept = sweptBox(piece, pose, s.reach);
+            const witness = () => {
+              const wp = (wseg === undefined ? (wseg = witnessSeg(seg)) : wseg) && poseOf(wseg!, s.linkId);
+              return wp ? { posed: posed(map, piece, wp), stray: strayOf(wp, s.reach) } : null;
+            };
+            for (const o of pieces) {
+              const b = pairBounds({ moving: moving(s, piece), enclosure: pose, swept, held: o.piece, heldPlane: held(o.piece), heldBox: o.box,
+                witness, toPlaneDir, exact: s.body.grade === "exact" && o.grade === "exact" }, Math.min(cutoff, hi));
+              lo = Math.min(lo, b.lo); hi = Math.min(hi, b.hi);
+            }
+          }
+        }
+        return { lo: lo === Infinity ? 0 : lo, hi };
+      }, required) });
+    }
+    for (const [a, b] of selfPairs) {
+      const required = by?.[`${a.linkId}/${b.linkId}`] ?? by?.[`${b.linkId}/${a.linkId}`] ?? fallback;
+      if (required === undefined) continue;
+      const row = { id: `chain:clearance:${a.linkId}/${b.linkId}`, obstacleId: b.partId, links: [a.linkId, b.linkId] as [string, string], required };
+      if (!clear) { rows.push({ ...row, achieved: [0, Infinity], at: null }); continue; }
+      const exact = a.body.grade === "exact" && b.body.grade === "exact";
+      rows.push({ ...row, ...run((seg, cutoff) => {
+        // Both orders bound the same distance (a rigid motion keeps it): take the better of each.
+        const ra = relPose(seg, a, b), rb = relPose(seg, b, a);
+        if (!ra || !rb) return { lo: 0, hi: Infinity };
+        let lo = Infinity, hi = Infinity, wseg: ChainSegment | null | undefined;
+        const wpose = (m: LinkSolid, h: LinkSolid) => (wseg === undefined ? (wseg = witnessSeg(seg)) : wseg) ? relPose(wseg!, h, m) : null;
+        for (const pa of a.pieces) for (const pb of b.pieces) {
+          const side = (m: LinkSolid, pm: typeof pa, rel: NonNullable<typeof ra>, h: LinkSolid, ph: typeof pa) => pairBounds({
+            moving: moving(m, pm), enclosure: rel, swept: sweptBox(pm, rel, m.reach), held: ph.convex, heldPlane: held(ph.convex), heldBox: ph.box,
+            witness: () => { const wp = wpose(m, h); return wp ? { posed: posed(map, pm, wp), stray: strayOf(wp, m.reach) } : null; },
+            toPlaneDir, exact }, Math.min(cutoff, hi));
+          const one = side(b, pb, ra, a, pa), two = side(a, pa, rb, b, pb);
+          lo = Math.min(lo, Math.max(one.lo, two.lo)); hi = Math.min(hi, one.hi, two.hi);
+        }
+        return { lo: lo === Infinity ? 0 : lo, hi };
+      }, required) });
+    }
+    return rows;
+  }
+  function clearanceReqs() {
+    return (clearance ?? []).map((c) => ({ id: c.id, requirement: c.links ? `least clearance between links ${c.links[0]} and ${c.links[1]} over the run` : `least clearance to ${c.obstacleId} over the run`,
+      unit: "mm", required: c.required, achieved: c.achieved as I }));
+  }
+
   const contact = firstContact as ChainContact | null;
   const unknownAt = unresolvedEvidence.reduce((t, e) => Math.min(t, e.travel), Infinity);
   const contactAt = contact ? Math.min(progress(contact.at[0]), progress(contact.at[1])) : Infinity;
@@ -411,8 +529,9 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const bracket = contact && contactAt <= unknownAt ? contact : null;
   const limits: MovePrefix["limits"] = bracket ? [{ kind: "witness", obstacleId: bracket.obstacleId }]
     : unresolvedEvidence.filter((e) => e.travel === travel).map((e) => ({ kind: "uncertainty" as const, obstacleId: e.obstacleId }));
+  const clearance = spec.minClearance === undefined ? null : clearanceRows(state === "clear");
   const proof = proofOf(contact ? { grade: "exact", withId: contact.obstacleId, at: contact.at[0] }
     : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined);
-  return { kind: "chain", fold, selfContact, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
+  return { kind: "chain", fold, selfContact, clearance, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
     prefix: { travel, includesLimit: limits.length === 0 && state === "clear", limits }, coverage: [...coverage, ...massing], basis, proof };
 }
