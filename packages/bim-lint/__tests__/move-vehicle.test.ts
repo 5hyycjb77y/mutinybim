@@ -121,15 +121,16 @@ describe("the bay exit (ROLL.md §3): turn too early, cut the jamb; a little lat
   });
 });
 
-// A bay in the model: two jamb parts, one exact box and one turned 30° (its bounding box is outer).
+// A bay in the model: two jamb parts, the left one an axis-aligned box, a box turned 30° (exact, in
+// its own frame), or a round column (a cylinder: its bounding box is outer).
 const row = (id: string, kind: string, data: object) => ({ id, kind, version: 1, authoredRev: {}, ...data } as BimElement);
-function bay(turned = false): ModelState {
+function bay(left: "box" | "turned" | "round" = "box"): ModelState {
   const elements: BimElement[] = [row("floor", "level", { name: "Floor", elevationMm: 0 })];
-  const part = (id: string, c: [number, number], size: [number, number, number], rot = 0) => elements.push(
+  const part = (id: string, c: [number, number], size: [number, number, number], rot = 0, round = false) => elements.push(
     row(id + "-type", "part_type", { definition: { familyName: "Box", typeName: id, category: "generic", typeParams: [], typeValues: {}, instanceParams: [],
-      geometry: [{ kind: "box", center: [0, 0, size[2] / 2], size }], symbol: [], connectors: [], tagFields: [], source: { kind: "builtin", libraryVersion: "1" } } }),
+      geometry: [round ? { kind: "cylinder", center: [0, 0, size[2] / 2], radius: size[0] / 2, height: size[2], axis: "z" } : { kind: "box", center: [0, 0, size[2] / 2], size }], symbol: [], connectors: [], tagFields: [], source: { kind: "builtin", libraryVersion: "1" } } }),
     row(id, "part", { typeId: id + "-type", levelId: "floor", position: { x: c[0], y: c[1] }, offsetMm: 0, rotationDeg: rot, values: {}, mark: id }));
-  part("jambL", [6150, 2100], [300, 600, 4000], turned ? 30 : 0);
+  part("jambL", [6150, 2100], [300, 600, 4000], left === "turned" ? 30 : 0, left === "round");
   part("jambR", [6150, -2100], [300, 600, 4000]);
   return { modelId: "station", revision: 1 as ModelState["revision"], connections: [], settings: DEFAULT_SETTINGS, elements: Object.fromEntries(elements.map((e) => [e.id, e])) };
 }
@@ -144,9 +145,14 @@ describe("checks.move kind vehicle against the model", () => {
     expect(row.status).toBe("short");
     expect(a.proof.witness.kind).toBe("path");
   });
-  it("Blocked at L = 10 m by the exact jamb; a turned jamb's bounding box can only say Not proven", () => {
+  it("Blocked at L = 10 m by the exact jamb, and by a turned jamb read as an exact turned box", () => {
     expect(checkVehicleMove(bay(), spec(10000), []).state).toBe("blocked");
-    const a = checkVehicleMove(bay(true), spec(10000), []);
+    const a = checkVehicleMove(bay("turned"), spec(10000), []);
+    expect(a.state).toBe("blocked");
+    expect(a.path.firstContact).toMatchObject({ obstacle: "jambL", grade: "exact" });
+  });
+  it("a round column's bounding box can only say Not proven", () => {
+    const a = checkVehicleMove(bay("round"), spec(10000), []);
     expect(a.state).toBe("not-proven");
     expect(a.unresolved).toContain("jambL");
   });

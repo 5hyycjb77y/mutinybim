@@ -2,11 +2,13 @@
 /**
  * checks.move kind "vehicle": a stated vehicle drives a stated stop-to-steer path past the model
  * (geometry/swept-path.ts). The model's solids become plan boxes with height bands. A solid that
- * is exactly an axis-aligned box is exact; any other is its bounding box, an outer body: its
- * clearance is still a sound lower bound, but a contact with it is only possible (Not proven).
- * Declared obstacles (bollards as posts, a gate line) can be added in the spec.
+ * is exactly a box, axis-aligned or turned about the vertical (a diagonal bollard row, an angled
+ * kerb), is exact; any other is its bounding box, an outer body: its clearance is still a sound
+ * lower bound, but a contact with it is only possible (Not proven).
+ * Declared obstacles (bollards as posts, a gate line, turned boxes) can be added in the spec.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
+import type { P3 } from "./geometry/convex";
 import { aabbOfPoints } from "./geometry/convex";
 import { composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type MoveReason, type Travel } from "./geometry/moves-answer";
 import { checkSweptPath, type PathObstacle, type PathResult, type PathSegment, type Vehicle } from "./geometry/swept-path";
@@ -36,6 +38,44 @@ export const VEHICLE_MODEL: Assumption = {
   statement: "The vehicle drives the stated path as a low-speed single-track model, steering only while stopped: no tyre slip, no rolling steering changes, no driver error. This certifies the stated path for the stated vehicle, not the truck on the day.",
 };
 
+export const TANDEM_MIDPOINT: Assumption = {
+  id: "vehicle-tandem-midpoint",
+  statement: "A rear tandem steers as one effective axle at its midpoint: the body frame and wheelbase are measured to it. The tandem's own scrub, which in practice pulls the path a little wider than this, is not modelled.",
+};
+
+/** A piece that is a box turned about the vertical: 8 points on two heights, over the same 4 plan
+ * corners, which form a rectangle. Returns its spans in its own frame (about the plan centre) and
+ * the turn, with the half-sizes rounded out by the tolerance so the stated box holds every point.
+ * The tolerance is relative, of the same order as the axis-aligned test's. */
+export function turnedBox(points: readonly P3[], eps = 1e-9) {
+  if (points.length !== 8) return null;
+  const zs = points.map((p) => p.z), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  let mag = 1;
+  for (const p of points) mag = Math.max(mag, Math.abs(p.x), Math.abs(p.y), Math.abs(p.z));
+  const tol = eps * mag, near = (a: number, b: number) => Math.abs(a - b) <= tol;
+  if (!(z1 - z0 > tol) || !points.every((p) => near(p.z, z0) || near(p.z, z1))) return null;
+  const plan: { x: number; y: number; lo: number; hi: number }[] = [];
+  for (const p of points) {
+    let q = plan.find((c) => near(c.x, p.x) && near(c.y, p.y));
+    if (!q) plan.push((q = { x: p.x, y: p.y, lo: 0, hi: 0 }));
+    if (near(p.z, z0)) q.lo++; else q.hi++;
+  }
+  if (plan.length !== 4 || !plan.every((c) => c.lo === 1 && c.hi === 1)) return null;
+  const kx = plan.reduce((s, c) => s + c.x, 0) / 4, ky = plan.reduce((s, c) => s + c.y, 0) / 4;
+  plan.sort((a, b) => Math.atan2(a.y - ky, a.x - kx) - Math.atan2(b.y - ky, b.x - kx));
+  const e = plan.map((c, i) => ({ x: plan[(i + 1) % 4]!.x - c.x, y: plan[(i + 1) % 4]!.y - c.y }));
+  const len = e.map((v) => Math.hypot(v.x, v.y));
+  if (len.some((l) => !(l > tol))) return null;
+  // A rectangle: each corner square, opposite sides equal.
+  for (let i = 0; i < 4; i++) if (Math.abs(e[i]!.x * e[(i + 1) % 4]!.x + e[i]!.y * e[(i + 1) % 4]!.y) > tol * (len[i]! + len[(i + 1) % 4]!)) return null;
+  if (!near(len[0]!, len[2]!) || !near(len[1]!, len[3]!)) return null;
+  const t = Math.atan2(e[0]!.y, e[0]!.x), c = Math.cos(t), s = Math.sin(t);
+  let a = 0, b = 0;
+  for (const p of plan) { a = Math.max(a, Math.abs(c * (p.x - kx) + s * (p.y - ky))); b = Math.max(b, Math.abs(-s * (p.x - kx) + c * (p.y - ky))); }
+  a += tol; b += tol;
+  return { x: [kx - a, kx + a] as const, y: [ky - b, ky + b] as const, z: [z0, z1] as const, rotDeg: t * 180 / Math.PI };
+}
+
 export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: readonly MoveLink[]): VehicleMoveAnswer {
   const { obstacleBodies, basis, note, massing, coverage } = chainMoveScene(model, { partId: "" }, links, []);
   const unresolvedEvidence: VehicleMoveAnswer["unresolvedEvidence"] = [];
@@ -49,7 +89,9 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
       const { min, max } = aabbOfPoints(piece.points);
       const on = (v: number, lo: number, hi: number) => Math.abs(v - lo) <= eps * Math.max(1, Math.abs(lo)) || Math.abs(v - hi) <= eps * Math.max(1, Math.abs(hi));
       const boxLike = piece.points.length === 8 && piece.points.every((p) => on(p.x, min.x, max.x) && on(p.y, min.y, max.y) && on(p.z, min.z, max.z));
-      obstacles.push({ id: b.pieces.length > 1 ? `${id}#${k}` : id, kind: "box", x: [min.x, max.x], y: [min.y, max.y], z: [min.z, max.z],
+      const pid = b.pieces.length > 1 ? `${id}#${k}` : id, turned = !boxLike && b.grade === "exact" ? turnedBox(piece.points, eps) : null;
+      if (turned) obstacles.push({ id: pid, kind: "box", ...turned, clearance: spec.clearance ?? 0, grade: "exact" });
+      else obstacles.push({ id: pid, kind: "box", x: [min.x, max.x], y: [min.y, max.y], z: [min.z, max.z],
         clearance: spec.clearance ?? 0, grade: b.grade === "exact" && boxLike ? "exact" : "outer" });
     }
   }
@@ -61,12 +103,13 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
     segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs })),
   };
+  const assumed = spec.vehicle.tandem ? [VEHICLE_MODEL, TANDEM_MIDPOINT] : [VEHICLE_MODEL];
   const touch = path.touchPossible[0];
   const contact = path.firstContact
     ? { grade: path.firstContact.grade, withId: path.firstContact.obstacle, at: path.firstContact.at }
     : touch ? { grade: "outer" as const, withId: touch.obstacle, at: touch.from } : undefined;
   const proof = composeAnswer({
-    travel, declared: [VEHICLE_MODEL], needs: [VEHICLE_MODEL.id], ...(contact ? { contact } : {}),
+    travel, declared: assumed, needs: assumed.map((a) => a.id), ...(contact ? { contact } : {}),
     requirements: path.clearance.filter((c) => c.required > 0).map((c) => ({ id: `clearance:${c.obstacle}`, requirement: `clearance to ${c.obstacle}`, unit: "mm", required: c.required, achieved: [c.lower, c.upper] as const })),
   });
   for (const t of path.touchPossible) unresolvedEvidence.push({ obstacleId: t.obstacle, reason: "contact-possible", travel: t.from });
