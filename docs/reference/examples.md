@@ -166,7 +166,7 @@ export default defineScript({
 });
 ```
 
-## First reflections between seats
+## First panel reflections between seats
 
 Compare a room response before and after exchanging panels. Read synthetic impulse and octave decay data.
 

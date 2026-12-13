@@ -180,7 +180,8 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
 
   return <div hidden={!active} className="space-y-2 border-y py-2" data-testid="room-response">
     {pinned?.map && seatMap && <ListeningMap {...seatMap} baseline={pinned.map} speaker={response.positions.speakerId} listener={response.positions.listenerId} />}
-    <strong>Simulation · first returns</strong>
+    <strong>Simulation · selected panel returns</strong>
+    <p className="text-muted-foreground">Only the selected panels reflect. The floor, ceiling, table and untreated walls are not included, and in a real room they can arrive first.</p>
     <p>Direct at {response.directMs.toFixed(2)} ms · assumed {response.speedMps} m/s</p>
     {response.arrivals.map((a) => <div key={a.panelId}>
       <div className="flex justify-between font-medium"><span>{a.mark || a.panelId} · {a.basis}</span><span>+{a.delayMs.toFixed(2)} ms</span></div>

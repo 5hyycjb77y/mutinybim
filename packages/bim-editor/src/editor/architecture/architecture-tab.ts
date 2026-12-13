@@ -78,7 +78,7 @@ function architectureTab(r: ArchitectureRibbon, select: RibbonGroup): RibbonTab 
   const analyze: RibbonGroup = {
     id: 'architecture.analyze', label: 'Analyze',
     commands: [{ id: 'architecture.reflections', label: 'Reflection paths', icon: AudioLines, testId: 'architecture-reflections',
-      description: 'Follow a direct path and first reflections between two seats in a treatment group.',
+      description: 'Follow a direct path and first reflections off the selected treatment panels between two seats.',
       disabledReason: r.reflections ? r.reflections.blocked : r.blocked,
       ...(r.reflections ? { pressed: r.reflections.pressed, run: r.reflections.toggle } : {}) }],
   }

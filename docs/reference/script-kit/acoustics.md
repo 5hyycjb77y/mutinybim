@@ -13,7 +13,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`acoustics.compareMaps`](#acousticscomparemaps): Compare two listening maps by seat ID and position.
 - [`acoustics.reviewReading`](#acousticsreviewreading): Check an exported room summary against the live seat pair, panel assignment and prediction.
 - [`acoustics.compareDecay`](#acousticscomparedecay): Compare two exported octave decay summaries.
-- [`acoustics.response`](#acousticsresponse): Simulate selected first returns using the same reads as acoustics.paths.
+- [`acoustics.response`](#acousticsresponse): Simulate first returns off the selected panels only, using the same reads as acoustics.paths.
 - [`acoustics.decay`](#acousticsdecay): Read one position of octave decay CSV in seconds.
 - [`acoustics.trace`](#acousticstrace): Inspect linear peaks in the first 50 ms of a mono impulse response in quarter-ms bins, with null after the record ends.
 - [`acoustics.exchange`](#acousticsexchange): Swap two compatible treatment types in one script application.
@@ -236,7 +236,7 @@ export default defineScript({
 
 ## acoustics.listeningMap
 
-Pin a listening map for 2 to 8 distinct seat IDs and up to 64 panels. Read seats, panels, types, hosts and levels as for acoustics.paths. Reciprocal first returns use one entry per unordered pair. Keep the map for acoustics.compareMaps and report the compact comparison.
+Pin a listening map for 2 to 8 distinct seat IDs and up to 64 panels. Read seats, panels, types, hosts and levels as for acoustics.paths. Reciprocal panel returns use one entry per unordered pair. Keep the map for acoustics.compareMaps and report the compact comparison.
 
 ```ts
 listeningMap(ctx: ScriptContext, study: ListeningStudy): ListeningMap
@@ -576,7 +576,7 @@ export default defineScript({
 
 ## acoustics.response
 
-Simulate selected first returns using the same reads as acoustics.paths. Delay from direct assumes 343 m/s. The six relative pressure gains assume all unabsorbed energy reflects specularly. Null means no usable band. Compare setup hashes before reusing a file association. No late tail, SPL or performance claim.
+Simulate first returns off the selected panels only, using the same reads as acoustics.paths. Floor, ceiling, furniture and untreated walls are not modeled. Delay from direct assumes 343 m/s. The six relative pressure gains assume all unabsorbed energy reflects specularly. Null means no usable band. Compare setup hashes before reusing a file association. No late tail, SPL or performance claim.
 
 ```ts
 response(ctx: ScriptContext, study: ReflectionStudy): RoomResponse

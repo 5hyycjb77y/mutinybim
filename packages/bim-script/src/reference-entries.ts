@@ -885,7 +885,7 @@ export default defineScript({
   },
   {
     name: "acoustics.listeningMap",
-    summary: "Pin a listening map for 2 to 8 distinct seat IDs and up to 64 panels. Read seats, panels, types, hosts and levels as for acoustics.paths. Reciprocal first returns use one entry per unordered pair. Keep the map for acoustics.compareMaps and report the compact comparison.",
+    summary: "Pin a listening map for 2 to 8 distinct seat IDs and up to 64 panels. Read seats, panels, types, hosts and levels as for acoustics.paths. Reciprocal panel returns use one entry per unordered pair. Keep the map for acoustics.compareMaps and report the compact comparison.",
     signature: "listeningMap(ctx: ScriptContext, study: ListeningStudy): ListeningMap",
     example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
     topics: ["seat map", "listening map", "seat pairs", "acoustics", "room listening", "seat comparison"],
@@ -913,7 +913,7 @@ export default defineScript({
   },
   {
     name: "acoustics.response",
-    summary: "Simulate selected first returns using the same reads as acoustics.paths. Delay from direct assumes 343 m/s. The six relative pressure gains assume all unabsorbed energy reflects specularly. Null means no usable band. Compare setup hashes before reusing a file association. No late tail, SPL or performance claim.",
+    summary: "Simulate first returns off the selected panels only, using the same reads as acoustics.paths. Floor, ceiling, furniture and untreated walls are not modeled. Delay from direct assumes 343 m/s. The six relative pressure gains assume all unabsorbed energy reflects specularly. Null means no usable band. Compare setup hashes before reusing a file association. No late tail, SPL or performance claim.",
     signature: "response(ctx: ScriptContext, study: ReflectionStudy): RoomResponse",
     example: KIT_EXAMPLE_SOURCES["reflection-paths"]!,
     topics: ["acoustics", "room response", "first reflections", "auralization", "listening", "simulation"],

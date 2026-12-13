@@ -145,7 +145,7 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
         <div className="text-muted-foreground">{r.role} · {r.evidence}</div>
         <div>{r.blockedBy.length ? 'Obstructed by ' + r.blockedBy.map((id) => mark(model, id)).join(', ') : '+' + metres(r.extra) + ' over direct'}</div>
       </div>)}
-      {!paths.reflections.length && <p>No first reflection on these panels.</p>}
+      {!paths.reflections.length && <p>No reflection off the selected panels.</p>}
     </div>}
     <div className="flex justify-between font-medium"><span>{stock.rows.length} panels</span><span>{measureIn(stock.faceArea, 'm2').toFixed(2)} m² stock</span></div>
     {reference && <strong role="status">{reference === order ? 'Cut list unchanged' : 'Cut list changed'}</strong>}

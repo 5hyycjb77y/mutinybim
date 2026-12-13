@@ -33,7 +33,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "acoustic-treatment", title: "Acoustic treatment and panel cut list",
     builds: "Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.",
     topics: ["acoustics", "acoustic treatment", "absorber", "reflector", "ceiling cloud", "mounting", "cut list"] },
-  { name: "reflection-paths", title: "First reflections between seats",
+  { name: "reflection-paths", title: "First panel reflections between seats",
     builds: "Compare a room response before and after exchanging panels. Read synthetic impulse and octave decay data.",
     topics: ["acoustics", "reflection paths", "image source", "listening position", "same BOM", "seat map", "blind listening", "room response", "field reading", "decay comparison", "impulse response", "octave decay"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",

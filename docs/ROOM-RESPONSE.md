@@ -8,11 +8,11 @@ Open **Reflection paths • Conference 201** in Showcase. Choose **Disciplines �
 
 ## What the model is doing
 
-A first return travels 6.566 m via W03 against 2.677 m direct. Its extra 3.889 m at an assumed 343 m/s gives **11.34 ms**. For each of six octave bands, the pressure ratio is approximated by `(direct distance / reflected distance) × sqrt(1 − α)`. We assume an omnidirectional source, spherical spreading and that all unabsorbed energy reflects specularly in phase. Apparent absorption from a report cannot establish the specular coefficient. A value above one remains in the schedule and cannot drive this calculation.
+The first *panel* return travels 6.566 m via W03 against 2.677 m direct. Its extra 3.889 m at an assumed 343 m/s gives **11.34 ms**. For each of six octave bands, the pressure ratio is approximated by `(direct distance / reflected distance) × sqrt(1 − α)`. We assume an omnidirectional source, spherical spreading and that all unabsorbed energy reflects specularly in phase. Apparent absorption from a report cannot establish the specular coefficient. A value above one remains in the schedule and cannot drive this calculation.
 
 Both Showcase products have **synthetic** coefficients for the 25 mm gap on board. At 1 kHz, fabric uses α = 0.81 and oak uses α = 0.07. Their single-return ratios are 0.178 and 0.393. These are neither loudness ratios for the complete room nor a prediction of intelligibility. The cloud and the 75 mm gap have no matching evidence.
 
-Playback uses a half-scale direct impulse and complementary windowed-sinc filters with crossovers between octave centres. It extends the outer bands, rounds arrival to the closest sample and includes only selected panel returns inside 100 ms. A finite filter spreads a pulse around that arrival. A preview with no selected hit is direct only. Only selected panels obstruct paths. There is no simulated diffuse tail, source directivity, diffraction, room mode, ventilation sound or isolation calculation.
+Playback uses a half-scale direct impulse and complementary windowed-sinc filters with crossovers between octave centres. It extends the outer bands, rounds arrival to the closest sample and includes only selected panel returns inside 100 ms. A finite filter spreads a pulse around that arrival. A preview with no selected hit is direct only. Only selected panels reflect or obstruct paths. The floor, ceiling, table and untreated walls are not modeled, and in a real room their reflections can arrive before any panel return. There is no simulated diffuse tail, source directivity, diffraction, room mode, ventilation sound or isolation calculation.
 
 ## Bring a reading
 
