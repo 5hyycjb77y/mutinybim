@@ -396,6 +396,7 @@ function stairDisplaySupplement(el: BimElement, ctx: KindSolidContext): KindSoli
         outline: [at(f.runMm - capMm, 1), at(f.runMm, 1), at(f.runMm, -1), at(f.runMm - capMm, -1)],
         z0: Math.max(f.z0, f.z1 - 215),
         z1: f.z1,
+        finishRole: "body",
       });
     }
     for (const side of [-1, 1] as const) {
