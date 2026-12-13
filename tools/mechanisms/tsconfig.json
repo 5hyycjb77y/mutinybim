@@ -1,0 +1,6 @@
+{
+  "//": "Type checking for the mechanism catalog only (tsc -p tools/mechanisms). It is not part of `npm run typecheck`.",
+  "extends": "../../packages/tsconfig.bim.json",
+  "compilerOptions": { "baseUrl": "../../packages", "resolveJsonModule": true },
+  "include": ["*.ts", "__tests__/*.ts"]
+}
