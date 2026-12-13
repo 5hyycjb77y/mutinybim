@@ -16,28 +16,9 @@
  * continuous branch. Arithmetic is outward-rounded (Rump's fixed-rounding enclosure:
  * widen each round-to-nearest result by u(1+2u)|c| + η). Math.cos and Math.sin are
  * also widened by 4 ulps each way. That hardens them, but ECMA-262 bounds neither.
+ * The helpers live in interval.ts; chain.ts generalises this certifier to n unknowns.
  */
-type I = readonly [number, number];
-const U = 2 ** -53, ETA = 2 ** -1074, PHI = U * (1 + 2 * U);
-const out = (lo: number, hi: number): I => [lo - (PHI * Math.abs(lo) + ETA), hi + (PHI * Math.abs(hi) + ETA)];
-const pt = (x: number): I => [x, x];
-const add = (x: I, y: I) => out(x[0] + y[0], x[1] + y[1]);
-const sub = (x: I, y: I) => out(x[0] - y[1], x[1] - y[0]);
-function mul(x: I, y: I): I {
-  const p = [x[0] * y[0], x[0] * y[1], x[1] * y[0], x[1] * y[1]];
-  return out(Math.min(...p), Math.max(...p));
-}
-function sqr(x: I): I {
-  const [lo, hi] = x[0] >= 0 ? [x[0] * x[0], x[1] * x[1]] : x[1] <= 0 ? [x[1] * x[1], x[0] * x[0]] : [0, Math.max(x[0] * x[0], x[1] * x[1])];
-  return out(lo, hi);
-}
-const trig = (f: (t: number) => number, t: number): I => {
-  const v = f(t), w = 4 * (Math.abs(v) * Number.EPSILON + ETA) + 2 * U * 2 ** -40;
-  return [v - w, v + w];
-};
-/** Driver angles in radians, restricted to [0, π/2], where cos falls and sin rises. */
-function cosI(t: I): I { return [trig(Math.cos, t[1])[0], trig(Math.cos, t[0])[1]]; }
-function sinI(t: I): I { return [trig(Math.sin, t[0])[0], trig(Math.sin, t[1])[1]]; }
+import { add, cosI, mul, pt, sinI, sqr, sub, type I } from "./interval";
 
 export interface FoldLeaves { a: number; b: number; e: number }
 export interface FoldSegment { fromDeg: number; toDeg: number; far: I; box: I; end: I }

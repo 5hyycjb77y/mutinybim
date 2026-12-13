@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A planar closed chain of hinges (R) and slides (P), certified over a driver range.
+ *
+ * Unknowns are the poses (x, y, φ) of every link but the ground: maximal coordinates.
+ * Each joint adds two loop-closure equations and the driver one more, so F(u; θ) = 0
+ * is square for a one-input mechanism with any number of loops, and no spanning tree
+ * or cut joint has to be chosen. Joint values (φb − φa for R, travel for P) are read
+ * back from the pose enclosure.
+ *
+ *   R joint, point pa on a and pb on b:   Wa(pa) − Wb(pb) = 0                (2)
+ *   P joint, line (q, d) on a, point p on b:  d̂a × (Wb(p) − Wa(q)) = 0,  φb − φa = α  (2)
+ *   driver R:  φb − φa = θ        driver P:  d̂a · (Wb(p) − Wa(q)) = s       (1)
+ *
+ * Over each driver interval Θ the n-dimensional parametric Krawczyk test
+ *
+ *   K = m − Y·F(m, Θ) + (I − Y·J(X, Θ))(X − m) ⊂ int X
+ *
+ * proves for every θ in Θ that the chain closes at exactly one pose in X and that J is
+ * nonsingular there, so it does not bind (Martin et al. 2013; fold.ts in one unknown).
+ * m and Y = J(m, θm)⁻¹ come from untrusted float Newton; only the interval test is
+ * trusted. J(X, Θ) comes from interval forward-mode differentiation of the same
+ * equations. Segments join as in fold.ts: the root at the shared driver value is
+ * re-certified in a tiny box inside X, and the next X must hold that box. At a bind, a
+ * stop, a budget limit or a branch that won't join, the run halts as not-proven and
+ * never steps past.
+ */
+import { DEG_TO_RAD, RAD_TO_DEG, ZERO, add, cosI, inside, mid, mul, neg, pt, sinI, sub, type I } from "./interval";
+
+export type P2 = readonly [number, number];
+export interface ChainLink {
+  readonly id: string;
+  /** Outline points in the link's own frame, for pose boxes. Default: its joint points. */
+  readonly corners?: readonly P2[];
+}
+/** Inclusive limits on a joint's value: degrees for R, length units for P. */
+export interface JointStops { readonly min?: number; readonly max?: number }
+export type ChainJoint =
+  | { readonly id: string; readonly kind: "R"; readonly a: string; readonly b: string; readonly at: { readonly a: P2; readonly b: P2 }; readonly stops?: JointStops }
+  | {
+    readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string;
+    /** The slide line, fixed on a. Its value is the travel of `point` (on b) along `dir` from `at`. */
+    readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2;
+    /** φb − φa, held by the slide. Default 0. */
+    readonly angleDeg?: number; readonly stops?: JointStops;
+  };
+export interface PlanarChain {
+  readonly ground: string;
+  readonly links: readonly ChainLink[];
+  readonly joints: readonly ChainJoint[];
+  /** The joint whose value is driven. Its range is in degrees (R) or length units (P). */
+  readonly driver: string;
+}
+/** A guess at each moving link's pose at the start: it picks the assembly branch. */
+export interface Pose { readonly x: number; readonly y: number; readonly deg: number }
+export interface ChainRun {
+  readonly from: number;
+  readonly to: number;
+  readonly start: Readonly<Record<string, Pose>>;
+  /** Smallest driver step tried before halting. Default 1e-5 of the range. */
+  readonly minStep?: number;
+  readonly budget?: number;
+}
+export interface LinkPoseBox { readonly x: I; readonly y: I; readonly deg: I; readonly box: { readonly x: I; readonly y: I } }
+export interface ChainSegment {
+  readonly from: number;
+  readonly to: number;
+  /** The enclosure K of u = (x, y, φ rad) per moving link, in link order. */
+  readonly u: readonly I[];
+  readonly poses: Readonly<Record<string, LinkPoseBox>>;
+  readonly joints: Readonly<Record<string, I>>;
+  /** The box X where the root is unique, and the re-certified root at `to`. */
+  readonly box: readonly I[];
+  readonly end: readonly I[];
+}
+export type ChainHalt = "bind-or-unresolved" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square";
+export type ChainProof =
+  | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
+  | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[] };
+
+/** Interval forward-mode: a value and its gradient over the n unknowns. */
+interface D { readonly v: I; readonly d: readonly I[] }
+const dConst = (v: I, n: number): D => ({ v, d: Array<I>(n).fill(ZERO) });
+const dAdd = (a: D, b: D): D => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x, b.d[i]!)) });
+const dSub = (a: D, b: D): D => ({ v: sub(a.v, b.v), d: a.d.map((x, i) => sub(x, b.d[i]!)) });
+const dMul = (a: D, b: D): D => ({ v: mul(a.v, b.v), d: a.d.map((x, i) => add(mul(a.v, b.d[i]!), mul(b.v, x))) });
+const dScale = (a: D, k: number): D => ({ v: mul(pt(k), a.v), d: a.d.map((x) => mul(pt(k), x)) });
+const dCos = (a: D): D => { const s = neg(sinI(a.v)); return { v: cosI(a.v), d: a.d.map((x) => mul(s, x)) }; };
+const dSin = (a: D): D => { const c = cosI(a.v); return { v: sinI(a.v), d: a.d.map((x) => mul(c, x)) }; };
+
+interface Compiled {
+  readonly n: number;
+  readonly moving: readonly string[];
+  readonly index: ReadonlyMap<string, number>;
+  readonly driver: ChainJoint;
+  /** F(u; θ) with gradient in u. θ is radians for an R driver. */
+  readonly eval: (u: readonly I[], theta: I) => readonly D[];
+  readonly corners: ReadonlyMap<string, readonly P2[]>;
+}
+
+function compile(chain: PlanarChain): Compiled | string {
+  const moving = chain.links.map((l) => l.id).filter((id) => id !== chain.ground);
+  const index = new Map(moving.map((id, k) => [id, k]));
+  const n = 3 * moving.length;
+  const driver = chain.joints.find((j) => j.id === chain.driver);
+  if (!driver) return `no driver joint "${chain.driver}"`;
+  const known = (id: string) => id === chain.ground || index.has(id);
+  for (const j of chain.joints) if (!known(j.a) || !known(j.b) || j.a === j.b) return `joint ${j.id} names an unknown or repeated link`;
+  if (2 * chain.joints.length + 1 !== n) return `${n} unknowns but ${2 * chain.joints.length + 1} equations: not a one-input chain`;
+  const corners = new Map<string, P2[]>();
+  const note = (id: string, p: P2) => { if (id !== chain.ground) corners.set(id, [...(corners.get(id) ?? []), p]); };
+  for (const j of chain.joints) {
+    if (j.kind === "R") { note(j.a, j.at.a); note(j.b, j.at.b); } else { note(j.a, j.line.at); note(j.b, j.point); }
+  }
+  for (const l of chain.links) if (l.corners?.length && l.id !== chain.ground) corners.set(l.id, [...l.corners]);
+  const evaluate = (u: readonly I[], theta: I): D[] => {
+    const v = (i: number): D => ({ v: u[i]!, d: Array.from({ length: n }, (_, k) => (k === i ? pt(1) : ZERO)) });
+    const frames = new Map<string, { x: D; y: D; phi: D; c: D; s: D }>();
+    for (const [id, k] of index) {
+      const phi = v(3 * k + 2);
+      frames.set(id, { x: v(3 * k), y: v(3 * k + 1), phi, c: dCos(phi), s: dSin(phi) });
+    }
+    const c0 = (x: number) => dConst(pt(x), n);
+    const world = (id: string, p: P2): [D, D] => {
+      const f = frames.get(id);
+      if (!f) return [c0(p[0]), c0(p[1])];
+      return [dAdd(f.x, dSub(dScale(f.c, p[0]), dScale(f.s, p[1]))), dAdd(f.y, dAdd(dScale(f.s, p[0]), dScale(f.c, p[1])))];
+    };
+    const angle = (id: string) => frames.get(id)?.phi ?? c0(0);
+    const dirOf = (id: string, d: P2): [D, D] => {
+      const f = frames.get(id);
+      if (!f) return [c0(d[0]), c0(d[1])];
+      return [dSub(dScale(f.c, d[0]), dScale(f.s, d[1])), dAdd(dScale(f.s, d[0]), dScale(f.c, d[1]))];
+    };
+    const eqs: D[] = [];
+    for (const j of chain.joints) {
+      const rel = dSub(angle(j.b), angle(j.a));
+      if (j.kind === "R") {
+        const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
+        eqs.push(dSub(ax, bx), dSub(ay, by));
+        if (j === driver) eqs.push(dSub(rel, dConst(theta, n)));
+      } else {
+        const len = Math.hypot(j.line.dir[0], j.line.dir[1]);
+        const [dx, dy] = dirOf(j.a, [j.line.dir[0] / len, j.line.dir[1] / len]);
+        const [qx, qy] = world(j.a, j.line.at), [px, py] = world(j.b, j.point);
+        const vx = dSub(px, qx), vy = dSub(py, qy);
+        eqs.push(dSub(dMul(dx, vy), dMul(dy, vx)));
+        eqs.push(dSub(rel, dConst(mul(pt(j.angleDeg ?? 0), DEG_TO_RAD), n)));
+        if (j === driver) eqs.push(dSub(dAdd(dMul(dx, vx), dMul(dy, vy)), dConst(theta, n)));
+      }
+    }
+    return eqs;
+  };
+  return { n, moving, index, driver, eval: evaluate, corners };
+}
+
+/** Driver values (degrees for R) as an interval in solver units. */
+const driverI = (c: Compiled, lo: number, hi: number): I => (c.driver.kind === "R" ? mul([lo, hi], DEG_TO_RAD) : [lo, hi]);
+const driverF = (c: Compiled, t: number) => (c.driver.kind === "R" ? (t * Math.PI) / 180 : t);
+
+function solve(A: number[][], b: number[]): number[] | null {
+  const n = b.length, M = A.map((row, i) => [...row, b[i]!]);
+  for (let col = 0; col < n; col++) {
+    let p = col;
+    for (let r = col + 1; r < n; r++) if (Math.abs(M[r]![col]!) > Math.abs(M[p]![col]!)) p = r;
+    if (!(Math.abs(M[p]![col]!) > 1e-300)) return null;
+    [M[col], M[p]] = [M[p]!, M[col]!];
+    for (let r = col + 1; r < n; r++) {
+      const f = M[r]![col]! / M[col]![col]!;
+      for (let k = col; k <= n; k++) M[r]![k]! -= f * M[col]![k]!;
+    }
+  }
+  const x = Array<number>(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) {
+    let s = M[r]![n]!;
+    for (let k = r + 1; k < n; k++) s -= M[r]![k]! * x[k]!;
+    x[r] = s / M[r]![r]!;
+  }
+  return x.every(Number.isFinite) ? x : null;
+}
+
+function floatJ(c: Compiled, u: readonly number[], theta: number) {
+  const eqs = c.eval(u.map(pt), pt(theta));
+  return { F: eqs.map((e) => mid(e.v)), J: eqs.map((e) => e.d.map(mid)) };
+}
+
+/** Untrusted float Newton, warm-started on the branch. */
+function newton(c: Compiled, theta: number, u0: readonly number[]): number[] | null {
+  let u = [...u0];
+  for (let it = 0; it < 60; it++) {
+    const { F, J } = floatJ(c, u, theta);
+    const step = solve(J, F);
+    if (!step) return null;
+    u = u.map((x, i) => x - step[i]!);
+    if (Math.max(...step.map(Math.abs)) < 1e-15 * Math.max(1, ...u.map(Math.abs))) break;
+  }
+  const { F } = floatJ(c, u, theta);
+  return u.every(Number.isFinite) && Math.max(...F.map(Math.abs)) < 1e-9 ? u : null;
+}
+
+function inverse(A: number[][]): number[][] | null {
+  const n = A.length, cols: number[][] = [];
+  for (let k = 0; k < n; k++) {
+    const x = solve(A, Array.from({ length: n }, (_, i) => (i === k ? 1 : 0)));
+    if (!x) return null;
+    cols.push(x);
+  }
+  return Array.from({ length: n }, (_, i) => cols.map((col) => col[i]!));
+}
+
+/** K(X, Θ) when K ⊂ int X, else null. */
+function krawczyk(c: Compiled, theta: I, m: readonly number[], X: readonly I[], Y: readonly (readonly number[])[]): I[] | null {
+  const Fm = c.eval(m.map(pt), theta).map((e) => e.v);
+  const JX = c.eval(X, theta).map((e) => e.d);
+  const n = c.n, K: I[] = [];
+  for (let i = 0; i < n; i++) {
+    let yf: I = ZERO;
+    for (let k = 0; k < n; k++) yf = add(yf, mul(pt(Y[i]![k]!), Fm[k]!));
+    let acc: I = sub(pt(m[i]!), yf);
+    for (let j = 0; j < n; j++) {
+      let cij: I = pt(i === j ? 1 : 0);
+      for (let k = 0; k < n; k++) cij = sub(cij, mul(pt(Y[i]![k]!), JX[k]![j]!));
+      acc = add(acc, mul(cij, sub(X[j]!, pt(m[j]!))));
+    }
+    if (!inside(acc, X[i]!)) return null;
+    K.push(acc);
+  }
+  return K;
+}
+
+const box = (m: readonly number[], r: number): I[] => m.map((x) => [x - r, x + r]);
+
+/** The root at one driver value, in a tiny box strictly inside `within`. */
+function pointRoot(c: Compiled, t: number, guess: readonly number[], within: readonly I[]): I[] | null {
+  const m = newton(c, driverF(c, t), guess);
+  if (!m) return null;
+  const Y = inverse(floatJ(c, m, driverF(c, t)).J);
+  if (!Y) return null;
+  const theta = driverI(c, t, t);
+  for (let r = 1e-12; r < 1e-3; r *= 4) {
+    const X = box(m, r);
+    if (!X.every((x, i) => inside(x, within[i]!))) return null;
+    const K = krawczyk(c, theta, m, X, Y);
+    if (K) return K;
+  }
+  return null;
+}
+
+function certifySegment(c: Compiled, lo: number, hi: number, endAt: number, m: readonly number[], joinAt: readonly I[] | undefined) {
+  const theta = driverI(c, lo, hi);
+  const Y = inverse(floatJ(c, m, driverF(c, (lo + hi) / 2)).J);
+  if (!Y) return null;
+  let unjoined = false;
+  for (let r = 1e-9; r < 0.5; r *= 4) {
+    const X = box(m, r);
+    const K = krawczyk(c, theta, m, X, Y);
+    if (!K) continue;
+    // Same branch: the previous root at the shared value must lie in this box, where the root is unique.
+    if (joinAt && !joinAt.every((e, i) => inside(e, X[i]!))) { unjoined = true; continue; }
+    const end = pointRoot(c, endAt, m, X);
+    if (end) return { K, X, end };
+  }
+  return unjoined ? "unjoined" as const : null;
+}
+
+function readSegment(chain: PlanarChain, c: Compiled, from: number, to: number, K: I[], X: I[], end: I[]): ChainSegment {
+  const pose = (id: string) => {
+    const k = c.index.get(id);
+    return k === undefined ? { x: ZERO, y: ZERO, phi: ZERO } : { x: K[3 * k]!, y: K[3 * k + 1]!, phi: K[3 * k + 2]! };
+  };
+  const poses: Record<string, LinkPoseBox> = {};
+  for (const id of c.moving) {
+    const p = pose(id), cs = cosI(p.phi), sn = sinI(p.phi);
+    let bx: I | null = null, by: I | null = null;
+    for (const q of c.corners.get(id) ?? [[0, 0] as P2]) {
+      const wx = add(p.x, sub(mul(cs, pt(q[0])), mul(sn, pt(q[1]))));
+      const wy = add(p.y, add(mul(sn, pt(q[0])), mul(cs, pt(q[1]))));
+      bx = bx ? [Math.min(bx[0], wx[0]), Math.max(bx[1], wx[1])] : wx;
+      by = by ? [Math.min(by[0], wy[0]), Math.max(by[1], wy[1])] : wy;
+    }
+    poses[id] = { x: p.x, y: p.y, deg: mul(p.phi, RAD_TO_DEG), box: { x: bx!, y: by! } };
+  }
+  const joints: Record<string, I> = {};
+  for (const j of chain.joints) {
+    const a = pose(j.a), b = pose(j.b);
+    if (j.kind === "R") { joints[j.id] = mul(sub(b.phi, a.phi), RAD_TO_DEG); continue; }
+    const len = Math.hypot(j.line.dir[0], j.line.dir[1]), d: P2 = [j.line.dir[0] / len, j.line.dir[1] / len];
+    const w = (p: typeof a, q: P2): [I, I] => {
+      const cs = cosI(p.phi), sn = sinI(p.phi);
+      return [add(p.x, sub(mul(cs, pt(q[0])), mul(sn, pt(q[1])))), add(p.y, add(mul(sn, pt(q[0])), mul(cs, pt(q[1]))))];
+    };
+    const ca = cosI(a.phi), sa = sinI(a.phi);
+    const dx = sub(mul(ca, pt(d[0])), mul(sa, pt(d[1]))), dy = add(mul(sa, pt(d[0])), mul(ca, pt(d[1])));
+    const [px, py] = w(b, j.point), [qx, qy] = w(a, j.line.at);
+    joints[j.id] = add(mul(dx, sub(px, qx)), mul(dy, sub(py, qy)));
+  }
+  return { from, to, u: K, poses, joints, box: X, end };
+}
+
+function stopHit(chain: PlanarChain, seg: ChainSegment): string | null {
+  for (const j of chain.joints) {
+    const v = seg.joints[j.id]!, s = j.stops;
+    if (s?.min !== undefined && !(v[0] >= s.min)) return `${j.id} may reach its min stop ${s.min}`;
+    if (s?.max !== undefined && !(v[1] <= s.max)) return `${j.id} may reach its max stop ${s.max}`;
+  }
+  return null;
+}
+
+/** Certify the branch that starts at `run.start` from `run.from` to `run.to` (either direction). */
+export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
+  const segments: ChainSegment[] = [];
+  const halt = (reason: ChainHalt, detail: string, at: number): ChainProof => ({ state: "not-proven", reason, detail, certifiedTo: at, segments });
+  const c = compile(chain);
+  if (typeof c === "string") return halt("not-square", c, run.from);
+  const guess = c.moving.flatMap((id) => {
+    const p = run.start[id];
+    return p ? [p.x, p.y, (p.deg * Math.PI) / 180] : [NaN, NaN, NaN];
+  });
+  let u = guess.every(Number.isFinite) ? newton(c, driverF(c, run.from), guess) : null;
+  if (!u) return halt("start-not-assembled", "float Newton found no closed pose near the start guess", run.from);
+  const span = Math.abs(run.to - run.from), dir = Math.sign(run.to - run.from);
+  const minStep = run.minStep ?? span * 1e-5, budget = run.budget ?? 4096;
+  let at = run.from, step = span, failure: [ChainHalt, string] = ["bind-or-unresolved", ""];
+  while (dir !== 0 && at !== run.to) {
+    if (segments.length >= budget) return halt("segment-budget", `${budget} segments`, at);
+    const next = dir > 0 ? Math.min(run.to, at + step) : Math.max(run.to, at - step);
+    const m = newton(c, driverF(c, (at + next) / 2), u);
+    const prev = segments.at(-1);
+    const got = m && certifySegment(c, Math.min(at, next), Math.max(at, next), next, m, prev?.end);
+    let seg: ChainSegment | null = null;
+    if (got === "unjoined") failure = ["branch-not-joined", "a box closed the loop but did not hold the previous segment's end"];
+    else if (!m || !got) failure = ["bind-or-unresolved", "no Krawczyk box closed the loop with J nonsingular"];
+    else {
+      seg = readSegment(chain, c, at, next, got.K, got.X, got.end);
+      const stop = stopHit(chain, seg);
+      if (stop) { failure = ["end-stop", stop]; seg = null; }
+    }
+    if (!seg) {
+      if (step / 2 < minStep) return halt(failure[0], failure[1] || "unresolved", at);
+      step /= 2;
+      continue;
+    }
+    segments.push(seg);
+    u = seg.end.map(mid);
+    at = next;
+    step *= 2;
+  }
+  return { state: "certified", segments };
+}
+
