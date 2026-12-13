@@ -314,7 +314,10 @@ export function checkSweptPath(path: VehiclePath): PathResult {
   }
   const bad = (g: PathSegment) => g.kind === "straight" ? !Number.isFinite(g.length) : !(g.radius > 0 && Number.isFinite(g.radius) && Number.isFinite(g.deg));
   const tandemBad = veh.tandem !== undefined && !(veh.tandem.spread > 0 && veh.tandem.spread < veh.wheelbase);
-  // A path that starts overlapping something is blocked (or unresolved) before it moves.
+  // A path that starts overlapping something is blocked (or unresolved) before it moves. The traces
+  // below assume the shapes start apart, so segment 0's pair carries the start's finding too: its
+  // stored lower bound must not claim a clearance the start pose already lacks (path-witness.ts).
+  const startHit = new Map<string, "sure" | "possible">();
   for (const o of path.obstacles) for (const l of veh.layers) {
     const frame = o.kind === "box" ? frames.get(o.id) : undefined;
     if (o.kind !== "box" || !frame || !zMeets(l.z, o.z)) continue;
@@ -331,6 +334,7 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       (bx.x0 < bx.x1 && bx.y0 < bx.y1 && surelyIn(centre, orr) && surelyIn(toBody(pose, centre), lr)) ||
       (mean !== null && surelyIn(mean, orr) && surelyIn(toBody(pose, mean), lr));
     tally(o.id, 0, sure ? 0 : Infinity, 0);
+    startHit.set(`${o.id}\u0000${l.id}`, sure ? "sure" : "possible");
     if (sure) contacts.push({ obstacle: o.id, layer: l.id, at: 0, grade: o.grade ?? "exact" });
     else touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
   }
@@ -363,10 +367,14 @@ export function checkSweptPath(path: VehiclePath): PathResult {
           if (t.upper < upper) { upper = t.upper; upperAt = at + t.upperF * m.length; }
           if (t.contactF !== null && (cF === null || t.contactF < cF)) cF = t.contactF;
         }
-        const contactAtLen = cF === null ? null : at + cF * m.length;
+        const hit = i === 0 ? startHit.get(`${o.id}\u0000${l.id}`) : undefined;
+        if (hit) lower = Math.min(lower, 0);
+        if (hit === "sure") { upper = 0; upperAt = at; }
+        const contactAtLen = hit === "sure" ? at : cF === null ? null : at + cF * m.length;
         pairs.push({ layer: l.id, obstacle: o.id, lower, upper, upperAt, contactAt: contactAtLen });
-        if (contactAtLen !== null) contacts.push({ obstacle: o.id, layer: l.id, at: contactAtLen, grade: o.grade ?? "exact" });
-        else if (lower <= 0) touchPossible.push({ obstacle: o.id, layer: l.id, segment: i, from: at });
+        if (hit === "sure") { /* recorded by the start check */ }
+        else if (contactAtLen !== null) contacts.push({ obstacle: o.id, layer: l.id, at: contactAtLen, grade: o.grade ?? "exact" });
+        else if (lower <= 0 && !hit) touchPossible.push({ obstacle: o.id, layer: l.id, segment: i, from: at });
         tally(o.id, lower, upper, upperAt);
       }
     }

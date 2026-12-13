@@ -38,6 +38,28 @@ export function latchChain(spec: LatchSpec): { chain: PlanarChain; stopAtTo: boo
   return { chain, stopAtTo };
 }
 
+/** What a latch witness claims (geometry/latch-witness.ts re-checks it): the finding, with an
+ * unbounded end as null, and the slope pieces that matter, as driver intervals and signs only. Over
+ * centre: from the signed piece just before the dead-centre bracket to `to`. Short: the last piece. */
+export interface LatchClaims {
+  readonly state: LatchFinding["state"];
+  readonly deadCentre: readonly [number, number] | null;
+  readonly overCentre: readonly [number | null, number | null];
+  readonly snap: readonly [number, number] | null;
+  readonly pieces: readonly { readonly from: number; readonly to: number; readonly sign: 1 | -1 | 0 }[];
+}
+export function latchClaims(latch: LatchFinding, scan: FoldScan | null): LatchClaims {
+  const fin = (x: number) => (Number.isFinite(x) ? x : null);
+  const all = scan?.pieces ?? [];
+  const k = latch.state === "over-centre" && latch.deadCentre ? all.findIndex((p) => p.to === latch.deadCentre![0]) : -1;
+  const pieces = latch.state === "over-centre" ? (k >= 0 ? all.slice(k) : []) : latch.state === "short-of-centre" ? all.slice(-1) : [];
+  return {
+    state: latch.state, deadCentre: latch.deadCentre ? [latch.deadCentre[0], latch.deadCentre[1]] : null,
+    overCentre: [fin(latch.overCentre[0]), fin(latch.overCentre[1])], snap: latch.snap ? [latch.snap[0], latch.snap[1]] : null,
+    pieces: pieces.map((p) => ({ from: p.from, to: p.to, sign: p.sign })),
+  };
+}
+
 /** Scan and judge: the latch finding and the scan it rests on. */
 export function proveLatch(spec: LatchSpec): { latch: LatchFinding; scan: FoldScan | null; chain: PlanarChain } {
   const d = Math.sign(spec.to - spec.from) || 1, span = Math.abs(spec.to - spec.from);

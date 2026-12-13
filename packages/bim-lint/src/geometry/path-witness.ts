@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Independent checker for vehicle swept-path witnesses (checks.move kind "vehicle", witness kind
+ * "path"; the solver is swept-path.ts). It imports nothing, and it does not retrace the solver's
+ * method. The solver finds each pair's least clearance in closed form, from candidate points on
+ * each corner's trace; this checker bisects the motion instead and bounds the distance over each
+ * piece from interval poses, in its own arithmetic (each result rounded to nearest, then one float
+ * outward; cos and sin widened by 8 ulps, since ECMA-262 bounds neither).
+ *
+ * The witness carries params { vehicle, start, segments, obstacles } (layer heights already on the
+ * floor) and, per path segment, { index, from, to, pairs }, each pair { layer, obstacle, lower,
+ * upper, upperAt, contactAt } as the solver found them. Re-derived here:
+ *
+ *  1. The path: the tandem rule, each segment finite, each arc's radius against the steering lock
+ *     (wheelbase / tan lock, in intervals: exceeded or unresolved halts it), the poses in closed form
+ *     (rear-axle midpoint on a circle about the ICR at (0, ±R) in the body frame), and the 1 µm drift
+ *     halt. The witness must list exactly the segments the path runs (with the solver's route-length
+ *     bookkeeping, in floats) and, in each, exactly one pair for every layer and obstacle whose height
+ *     bands meet (a box whose turn is not finite is never cleared: it has no pair, as in the solver).
+ *  2. A claimed lower > 0: over the whole segment the distance is > 0, at least lower − TOL_MM, and
+ *     at least the obstacle's required clearance when the claim meets it. Proved by bisecting the
+ *     segment: over a piece the pose is an interval box; if a separating axis (the obstacle's own two,
+ *     the body's two) parts the shapes for every pose in it, the distance is the least of the vertex
+ *     distances both ways (true for disjoint convex polygons), each bounded below. A post is a disc:
+ *     its centre's distance to the layer, less its radius. A piece that can't be bounded well enough
+ *     is halved, to depth 48 and 200,000 pieces a pair; past that it refuses (fail closed: a true
+ *     least clearance exactly at a threshold is refused).
+ *  3. A claimed upper: at the pose at upperAt the distance is at most upper (+ a hair for the
+ *     reported route length): the reached value a short requirement row rests on.
+ *  4. A claimed contactAt: at that pose the contact is witnessed: a vertex of one surely inside the
+ *     other (a post: its centre surely nearer than its radius).
+ * Turned boxes (rotDeg) are turned here directly: their corners turned about their plan centre into
+ * the world, and the layer's corners turned back into the box's frame.
+ * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
+ */
+
+type Iv = readonly [number, number];
+type P2 = readonly [number, number];
+export interface PathWitnessLayer { readonly id: string; readonly x: P2; readonly y: P2; readonly z: P2 }
+export interface PathWitnessParams {
+  readonly vehicle: { readonly wheelbase: number; readonly maxSteerDeg: number; readonly tandem?: { readonly spread: number }; readonly layers: readonly PathWitnessLayer[] };
+  readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
+  readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number })[];
+  readonly obstacles: readonly (
+    | { readonly id: string; readonly kind: "box"; readonly x: P2; readonly y: P2; readonly z: P2; readonly rotDeg?: number; readonly clearance?: number }
+    | { readonly id: string; readonly kind: "post"; readonly at: P2; readonly radius: number; readonly z: P2; readonly clearance?: number })[];
+}
+export interface PathWitnessPair { readonly layer: string; readonly obstacle: string; readonly lower: number; readonly upper: number; readonly upperAt: number; readonly contactAt: number | null }
+export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[] }
+export type PathFault = "bad-input" | "length" | "segments" | "route" | "pairs" | "lower" | "upper" | "contact";
+export type PathVerdict = { ok: true; to: number } | { ok: false; segment: number; reason: PathFault };
+
+/** How far below a claimed lower the checker still accepts it, mm. Thresholds (0, the required
+ * clearance) are proved exactly; this only bounds how far a claim may overstate the rest. */
+export const TOL_MM = 1;
+const DRIFT = 1e-3, MAX_DEPTH = 48, MAX_PIECES = 200_000;
+
+// ---------------------------------------------------------------- own interval arithmetic
+const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
+function nextUp(x: number): number {
+  if (Number.isNaN(x) || x === Infinity) return x;
+  if (x === 0) return Number.MIN_VALUE;
+  f64[0] = x;
+  u64[0] = u64[0]! + (x > 0 ? 1n : -1n);
+  return f64[0]!;
+}
+const nextDown = (x: number) => -nextUp(-x);
+const iv = (lo: number, hi: number): Iv => [nextDown(lo), nextUp(hi)];
+const pt = (x: number): Iv => [x, x];
+const add = (a: Iv, b: Iv) => iv(a[0] + b[0], a[1] + b[1]);
+const sub = (a: Iv, b: Iv) => iv(a[0] - b[1], a[1] - b[0]);
+function mul(a: Iv, b: Iv): Iv {
+  const p = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
+  return iv(Math.min(...p), Math.max(...p));
+}
+const sq = (a: Iv): Iv => (a[0] >= 0 ? iv(a[0] * a[0], a[1] * a[1]) : a[1] <= 0 ? iv(a[1] * a[1], a[0] * a[0]) : [0, nextUp(Math.max(a[0] * a[0], a[1] * a[1]))]);
+const sqrtI = (a: Iv): Iv => [Math.max(0, nextDown(Math.sqrt(Math.max(0, a[0])))), nextUp(Math.sqrt(Math.max(0, a[1])))];
+function widen(v: number, n = 8): Iv {
+  let lo = v, hi = v;
+  for (let i = 0; i < n; i++) { lo = nextDown(lo); hi = nextUp(hi); }
+  return [lo, hi];
+}
+function trig(f: (x: number) => number, peak: number, t: Iv): Iv {
+  if (!(t[1] - t[0] < 6)) return [-1, 1];
+  const a = widen(f(t[0])), b = widen(f(t[1]));
+  let lo = Math.min(a[0], b[0]), hi = Math.max(a[1], b[1]);
+  const slack = 1e-9 * Math.max(1, Math.abs(t[0]), Math.abs(t[1]));
+  const hits = (off: number) => { const k = Math.ceil((t[0] - slack - off) / (2 * Math.PI)); return off + 2 * k * Math.PI <= t[1] + slack; };
+  if (hits(peak)) hi = 1;
+  if (hits(peak + Math.PI)) lo = -1;
+  return [Math.max(-1, lo), Math.min(1, hi)];
+}
+const cosI = (t: Iv) => trig(Math.cos, 0, t);
+const sinI = (t: Iv) => trig(Math.sin, Math.PI / 2, t);
+const RAD: Iv = [nextDown(Math.PI / 180), nextUp(Math.PI / 180)];
+/** Distance from every point of the box (x, y) to the rectangle, enclosed (0 inside). */
+function distRect(x: Iv, y: Iv, r: { x: P2; y: P2 }): Iv {
+  const gap = (v: Iv, lo: number, hi: number): Iv => {
+    const below = sub(pt(lo), v), above = sub(v, pt(hi));
+    return [Math.max(0, below[0], above[0]), Math.max(0, below[1], above[1])];
+  };
+  return sqrtI(add(sq(gap(x, r.x[0], r.x[1])), sq(gap(y, r.y[0], r.y[1]))));
+}
+
+// ---------------------------------------------------------------- poses
+interface Pose { readonly x: Iv; readonly y: Iv; readonly h: Iv }
+type Seg = PathWitnessParams["segments"][number];
+/** The pose over the fraction F ⊆ [0, 1] of a segment started at p. */
+function poseAt(p: Pose, g: Seg, F: Iv): Pose {
+  if (g.kind === "straight") {
+    const L = mul(pt(g.length), F);
+    return { x: add(p.x, mul(L, cosI(p.h))), y: add(p.y, mul(L, sinI(p.h))), h: p.h };
+  }
+  const side = g.side === "left" ? 1 : -1, dir = side * Math.sign(g.deg);
+  const turn = mul(mul(pt(dir * Math.abs(g.deg)), RAD), F), h = add(p.h, turn), sR = pt(side * g.radius);
+  // About the ICR c = p + side·R·(−sin h0, cos h0): p(h) = p + side·R·(sin h − sin h0, cos h0 − cos h).
+  return { x: add(p.x, mul(sR, sub(sinI(h), sinI(p.h)))), y: add(p.y, mul(sR, sub(cosI(p.h), cosI(h)))), h };
+}
+const lengthOf = (g: Seg) => (g.kind === "straight" ? Math.abs(g.length) : g.radius * Math.abs(g.deg) * Math.PI / 180);
+
+// ---------------------------------------------------------------- distance over a pose box
+type Obs = PathWitnessParams["obstacles"][number];
+interface Frame { readonly c: Iv; readonly s: Iv; readonly kx: number; readonly ky: number }
+const cornersOf = (r: { x: P2; y: P2 }): P2[] => [[r.x[0], r.y[0]], [r.x[1], r.y[0]], [r.x[1], r.y[1]], [r.x[0], r.y[1]]];
+
+/** The layer's corners in the box's own frame and the box's corners in the body frame, over a pose box.
+ * World → own is a turn by −rot about the box's plan centre (identity when unturned). */
+function cornersBoth(p: Pose, l: PathWitnessLayer, o: { x: P2; y: P2 }, fr: Frame | null) {
+  const ch = cosI(p.h), sh = sinI(p.h);
+  const toBody = (wx: Iv, wy: Iv): [Iv, Iv] => { const dx = sub(wx, p.x), dy = sub(wy, p.y); return [add(mul(ch, dx), mul(sh, dy)), sub(mul(ch, dy), mul(sh, dx))]; };
+  const toOwn = (wx: Iv, wy: Iv): [Iv, Iv] => {
+    if (!fr) return [wx, wy];
+    const dx = sub(wx, pt(fr.kx)), dy = sub(wy, pt(fr.ky));
+    return [add(pt(fr.kx), add(mul(fr.c, dx), mul(fr.s, dy))), add(pt(fr.ky), sub(mul(fr.c, dy), mul(fr.s, dx)))];
+  };
+  const fromOwn = (q: P2): [Iv, Iv] => {
+    if (!fr) return [pt(q[0]), pt(q[1])];
+    const ex = sub(pt(q[0]), pt(fr.kx)), ey = sub(pt(q[1]), pt(fr.ky));
+    return [add(pt(fr.kx), sub(mul(fr.c, ex), mul(fr.s, ey))), add(pt(fr.ky), add(mul(fr.s, ex), mul(fr.c, ey)))];
+  };
+  const layerOwn = cornersOf(l).map((b) => toOwn(add(p.x, sub(mul(ch, pt(b[0])), mul(sh, pt(b[1])))), add(p.y, add(mul(sh, pt(b[0])), mul(ch, pt(b[1]))))));
+  const obsBody = cornersOf(o).map((q) => { const [wx, wy] = fromOwn(q); return toBody(wx, wy); });
+  return { layerOwn, obsBody, toBody, fromOwn };
+}
+
+/** Lower bound on the distance between the layer and the obstacle for every pose in the box, or null
+ * when no separating axis parts them over the whole box (posts: always a bound, maybe ≤ 0). */
+function lowerOver(p: Pose, l: PathWitnessLayer, o: Obs, fr: Frame | null): number | null {
+  if (o.kind === "post") {
+    const [bx, by] = cornersBoth(p, l, { x: [0, 0], y: [0, 0] }, null).toBody(pt(o.at[0]), pt(o.at[1]));
+    return sub(distRect(bx, by, l), pt(o.radius))[0];
+  }
+  const { layerOwn, obsBody } = cornersBoth(p, l, o, fr);
+  const parts = (vs: Iv[], lo: number, hi: number) => vs.every((v) => v[1] < lo) || vs.every((v) => v[0] > hi);
+  const apart = parts(layerOwn.map((q) => q[0]), o.x[0], o.x[1]) || parts(layerOwn.map((q) => q[1]), o.y[0], o.y[1])
+    || parts(obsBody.map((q) => q[0]), l.x[0], l.x[1]) || parts(obsBody.map((q) => q[1]), l.y[0], l.y[1]);
+  if (!apart) return null;
+  let lb = Infinity;
+  for (const [x, y] of layerOwn) lb = Math.min(lb, distRect(x, y, o)[0]);
+  for (const [x, y] of obsBody) lb = Math.min(lb, distRect(x, y, l)[0]);
+  return lb;
+}
+
+/** At one pose: an upper bound on the distance, and whether contact is witnessed. */
+function atPose(p: Pose, l: PathWitnessLayer, o: Obs, fr: Frame | null): { upper: number; contact: boolean } {
+  const surelyIn = (x: Iv, y: Iv, r: { x: P2; y: P2 }) => x[0] > r.x[0] && x[1] < r.x[1] && y[0] > r.y[0] && y[1] < r.y[1];
+  if (o.kind === "post") {
+    const [bx, by] = cornersBoth(p, l, { x: [0, 0], y: [0, 0] }, null).toBody(pt(o.at[0]), pt(o.at[1])), d = distRect(bx, by, l);
+    return { upper: sub(d, pt(o.radius))[1], contact: o.radius > 0 ? d[1] < o.radius : surelyIn(bx, by, l) };
+  }
+  const { layerOwn, obsBody, toBody, fromOwn } = cornersBoth(p, l, o, fr);
+  // Disjoint: the distance is the least vertex distance. Overlapping: it is 0, below any of them.
+  let upper = Infinity;
+  for (const [x, y] of layerOwn) upper = Math.min(upper, distRect(x, y, o)[1]);
+  for (const [x, y] of obsBody) upper = Math.min(upper, distRect(x, y, l)[1]);
+  // A vertex of one surely inside the other; or, two bars crossing with no vertex inside, a point
+  // surely inside both: the centre of the overlap of the layer's box (own frame) with the obstacle, or
+  // the mean of the overlap polygon's corners (both found in floats: candidates, tested in intervals).
+  const inBoth = (c: P2) => {
+    if (!(c[0] > o.x[0] && c[0] < o.x[1] && c[1] > o.y[0] && c[1] < o.y[1])) return false;
+    const [wx, wy] = fromOwn(c), [bx, by] = toBody(wx, wy);
+    return surelyIn(bx, by, l);
+  };
+  const quad = layerOwn.map(([x, y]) => [x[0] / 2 + x[1] / 2, y[0] / 2 + y[1] / 2] as P2);
+  const bx0 = Math.max(o.x[0], Math.min(...quad.map((q) => q[0]))), bx1 = Math.min(o.x[1], Math.max(...quad.map((q) => q[0])));
+  const by0 = Math.max(o.y[0], Math.min(...quad.map((q) => q[1]))), by1 = Math.min(o.y[1], Math.max(...quad.map((q) => q[1])));
+  const mean = clipMean(quad, o);
+  const contact = layerOwn.some(([x, y]) => surelyIn(x, y, o)) || obsBody.some(([x, y]) => surelyIn(x, y, l))
+    || (bx0 < bx1 && by0 < by1 && inBoth([bx0 / 2 + bx1 / 2, by0 / 2 + by1 / 2])) || (mean !== null && inBoth(mean));
+  return { upper: contact ? Math.min(upper, 0) : upper, contact };
+}
+
+/** The mean corner of a convex polygon clipped to a rectangle (Sutherland–Hodgman), or null if empty. */
+function clipMean(poly: readonly P2[], r: { x: P2; y: P2 }): P2 | null {
+  let ps = [...poly];
+  for (const [axis, bound, below] of [[0, r.x[0], false], [0, r.x[1], true], [1, r.y[0], false], [1, r.y[1], true]] as const) {
+    const keep = (p: P2) => (below ? p[axis] <= bound : p[axis] >= bound), next: P2[] = [];
+    ps.forEach((p, i) => {
+      const q = ps[(i + 1) % ps.length]!;
+      if (keep(p)) next.push(p);
+      if (keep(p) !== keep(q)) { const t = (bound - p[axis]) / (q[axis] - p[axis]); next.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
+    });
+    ps = next;
+    if (!ps.length) return null;
+  }
+  return [ps.reduce((a, p) => a + p[0], 0) / ps.length, ps.reduce((a, p) => a + p[1], 0) / ps.length];
+}
+
+/** Prove the distance over the whole segment is > 0 and ≥ target, by halving where needed. */
+function proveLower(p0: Pose, g: Seg, l: PathWitnessLayer, o: Obs, fr: Frame | null, target: number): boolean {
+  const stack: [number, number, number][] = [[0, 1, 0]];
+  let pieces = 0;
+  while (stack.length) {
+    const [f0, f1, depth] = stack.pop()!;
+    if (++pieces > MAX_PIECES) return false;
+    const lb = lowerOver(poseAt(p0, g, [f0, f1]), l, o, fr);
+    if (lb !== null && lb > 0 && lb >= target) continue;
+    if (depth >= MAX_DEPTH) return false;
+    const m = f0 / 2 + f1 / 2;
+    if (!(m > f0 && m < f1)) return false;
+    stack.push([f0, m, depth + 1], [m, f1, depth + 1]);
+  }
+  return true;
+}
+
+const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const span = (x: unknown): x is P2 => Array.isArray(x) && x.length === 2 && num(x[0]) && num(x[1]) && x[0] <= x[1];
+
+/** Re-verify a path witness; `to` is the route length up to which the path itself is valid. */
+export function checkPathWitness(params: PathWitnessParams, driver: { readonly from: number; readonly to: number }, segments: readonly PathWitnessSegment[]): PathVerdict {
+  const bad = (segment = -1, reason: PathFault = "bad-input"): PathVerdict => ({ ok: false, segment, reason });
+  const v = params?.vehicle;
+  if (!v || !num(v.wheelbase) || !num(v.maxSteerDeg) || !Array.isArray(v.layers) || !v.layers.every((l) => l && typeof l.id === "string" && span(l.x) && span(l.y) && span(l.z))) return bad();
+  if (!params.start || !num(params.start.x) || !num(params.start.y) || !num(params.start.headingDeg) || !Array.isArray(params.segments) || !Array.isArray(params.obstacles)) return bad();
+  for (const o of params.obstacles) {
+    if (!o || typeof o.id !== "string" || !span(o.z) || (o.clearance !== undefined && !num(o.clearance))) return bad();
+    const fine = o.kind === "box" ? span(o.x) && span(o.y) && (o.rotDeg === undefined || typeof o.rotDeg === "number")
+      : o.kind === "post" && Array.isArray(o.at) && num(o.at[0]) && num(o.at[1]) && num(o.radius) && o.radius >= 0;
+    if (!fine) return bad();
+  }
+  if (!Array.isArray(segments) || driver.from !== 0) return bad();
+  const total = params.segments.reduce((s, g) => s + (g?.kind === "straight" ? Math.abs(g.length) : g ? g.radius * Math.abs(g.deg) * Math.PI / 180 : NaN), 0);
+  if (driver.to !== total && !(Number.isNaN(total) && Number.isNaN(driver.to))) return bad(-1, "length");
+  // The steering lock: R ≥ wheelbase · cos(lock) / sin(lock).
+  const lock = mul(pt(v.maxSteerDeg), RAD), sl = sinI(lock);
+  const rmin = sl[0] > 0 ? mul(mul(pt(v.wheelbase), cosI(lock)), iv(1 / sl[1], 1 / sl[0])) : null;
+  const zMeets = (a: P2, b: P2) => a[0] <= b[1] && b[0] <= a[1];
+  const frames = new Map<string, Frame | null>();
+  for (const o of params.obstacles) if (o.kind === "box" && o.rotDeg !== undefined && o.rotDeg !== 0) {
+    if (!Number.isFinite(o.rotDeg)) continue;
+    const t = mul(pt(o.rotDeg), RAD);
+    frames.set(o.id, { c: cosI(t), s: sinI(t), kx: (o.x[0] + o.x[1]) / 2, ky: (o.y[0] + o.y[1]) / 2 });
+  } else frames.set(o.id, null);
+  const wanted = (seg: number) => params.obstacles.flatMap((o) => (frames.has(o.id) ? v.layers.filter((l) => zMeets(l.z, o.z)).map((l) => ({ o, l })) : [])).map((x) => ({ ...x, seg }));
+
+  let pose: Pose = { x: pt(params.start.x), y: pt(params.start.y), h: mul(pt(params.start.headingDeg), RAD) };
+  let at = 0, validTo = total, ran = 0;
+  const tandemBad = v.tandem !== undefined && !(num(v.tandem?.spread) && v.tandem.spread > 0 && v.tandem.spread < v.wheelbase);
+  if (tandemBad) validTo = 0;
+  else for (const [i, g] of params.segments.entries()) {
+    const invalid = !g || (g.kind === "straight" ? !num(g.length) : !(g.kind === "arc" && num(g.radius) && g.radius > 0 && num(g.deg) && (g.side === "left" || g.side === "right")));
+    if (invalid) { validTo = at; break; }
+    if (g.kind === "arc") {
+      if (!rmin || g.radius < rmin[1]) { validTo = at; break; } // exceeded or unresolved
+    }
+    const end = poseAt(pose, g, [1, 1]), len = lengthOf(g), seg = segments[i];
+    if (!seg) return bad(i, "segments");
+    if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs)) return bad(i, "route");
+    const want = wanted(i);
+    if (seg.pairs.length !== want.length) return bad(i, "pairs");
+    for (const { o, l } of want) {
+      const found = seg.pairs.filter((q) => q && q.obstacle === o.id && q.layer === l.id);
+      if (found.length !== 1) return bad(i, "pairs");
+      const q = found[0]!, fr = frames.get(o.id) ?? null;
+      if (!num(q.lower) || !num(q.upper) || !num(q.upperAt) || !(q.contactAt === null || num(q.contactAt))) return bad(i);
+      if (q.lower > 0) {
+        const req = o.clearance ?? 0, target = Math.max(q.lower - TOL_MM, q.lower >= req ? req : -Infinity);
+        if (!proveLower(pose, g, l, o, fr, target)) return bad(i, "lower");
+      }
+      const frac = (r: number) => (len > 0 ? Math.min(1, Math.max(0, (r - at) / len)) : 0);
+      if (q.upperAt < at - 1e-9 * Math.max(1, at) || q.upperAt > at + len + 1e-9 * Math.max(1, at + len)) return bad(i, "upper");
+      const fu = frac(q.upperAt), hair = 1e-6 * Math.max(1, Math.abs(params.start.x), Math.abs(params.start.y), at + len, ...v.layers.flatMap((x) => [...x.x, ...x.y].map(Math.abs)));
+      if (atPose(poseAt(pose, g, [fu, fu]), l, o, fr).upper > q.upper + hair) return bad(i, "upper");
+      if (q.contactAt !== null) {
+        const fc = frac(q.contactAt);
+        if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(poseAt(pose, g, [fc, fc]), l, o, fr).contact) return bad(i, "contact");
+      }
+    }
+    pose = end; at += len; ran = i + 1;
+    if (Math.max(pose.x[1] - pose.x[0], pose.y[1] - pose.y[0]) > DRIFT) { validTo = at; break; }
+  }
+  if (segments.length !== ran) return bad(ran, "segments");
+  return { ok: true, to: validTo };
+}

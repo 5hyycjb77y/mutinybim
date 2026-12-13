@@ -15,20 +15,24 @@
  * The witness is `mutiny.witness/1`: kind, params, driver, the stored segments, the
  * state the solver reached, assumptions and the arithmetic caveat, and a digest of its
  * canonical JSON. A witness is re-checked by a checker that does not import the solver
- * (fold-witness.ts, chain-witness.ts); a kind with no checker reports "unchecked", never "ok".
+ * (fold-witness.ts, chain-witness.ts, latch-witness.ts, path-witness.ts); a kind with no checker
+ * reports "unchecked", never "ok". A kind may add `claims` (a latch's dead centre and margins), which
+ * its checker re-derives; they are under the digest like every other field.
  */
 import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
 import type { ChainHalt, ChainProof, PlanarChain } from "./chain";
 import type { FoldLeaves, FoldProof } from "./fold";
 import { checkChainWitness, type ChainFault, type CheckerChain, type CheckerSegment } from "./chain-witness";
 import { checkFoldWitness, type WitnessFault } from "./fold-witness";
+import { checkLatchWitness, type LatchClaims, type LatchFault, type LatchParams } from "./latch-witness";
+import { checkPathWitness, type PathFault, type PathWitnessParams, type PathWitnessSegment } from "./path-witness";
 import type { I } from "./interval";
 
 export const WITNESS_SCHEMA = "mutiny.witness/1";
 export const ARITHMETIC = "Rump outward rounding for + − × ÷; Math.cos/sin widened by ulps, not ECMA-262 bounded";
 
 export type MoveVerdict = "clear" | "blocked" | "not_proven";
-export type MoveKind = "fold" | "chain" | "path";
+export type MoveKind = "fold" | "chain" | "path" | "latch";
 
 /** One reason vocabulary for every kind (the critic found three spellings of a bind). */
 export type MoveReason =
@@ -92,6 +96,8 @@ export interface MoveWitness {
   readonly certifiedTo: number;
   readonly halt?: { readonly reason: MoveReason; readonly detail?: string };
   readonly segments: readonly unknown[];
+  /** What the kind claims beyond the travel (a latch: dead centre, over-centre, snap, slope pieces). */
+  readonly claims?: unknown;
   readonly assumes: readonly Assumption[];
   readonly arithmetic: string;
   /** "sha256:" + hex of the canonical JSON of every other field. */
@@ -115,6 +121,7 @@ export interface Travel {
   readonly certifiedTo: number;
   readonly halt?: { readonly reason: MoveReason; readonly detail?: string };
   readonly segments: readonly unknown[];
+  readonly claims?: unknown;
 }
 
 export function foldTravel(k: FoldLeaves, toDeg: number, proof: FoldProof): Travel {
@@ -182,7 +189,7 @@ export function composeAnswer(input: ComposeInput): MoveAnswer {
   const body: Omit<MoveWitness, "digest"> = {
     schema: WITNESS_SCHEMA, kind: travel.kind, params: travel.params, driver: travel.driver,
     state: travel.certified ? "certified" : "halted", certifiedTo: travel.certifiedTo,
-    ...(travel.halt ? { halt: travel.halt } : {}), segments: travel.segments, assumes: declared, arithmetic: ARITHMETIC,
+    ...(travel.halt ? { halt: travel.halt } : {}), segments: travel.segments, ...(travel.claims !== undefined ? { claims: travel.claims } : {}), assumes: declared, arithmetic: ARITHMETIC,
   };
   return { verdict, reasons, assumes: declared, requirements, witness: { ...body, digest: witnessDigest(body) } };
 }
@@ -194,7 +201,7 @@ function reached(t: Travel, at: number): boolean {
 
 export type WitnessCheck =
   | { readonly status: "ok"; readonly certifiedTo: number }
-  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault | ChainFault; readonly segment?: number }
+  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault | ChainFault | LatchFault | PathFault; readonly segment?: number }
   | { readonly status: "unchecked"; readonly reason: "no-independent-checker"; readonly kind: string };
 
 /** Re-check a stored witness: digest first, then the kind's own solver-free checker. */
@@ -212,6 +219,14 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
     to = v.toDeg;
   } else if (w.kind === "chain") {
     const v = checkChainWitness(w.params as CheckerChain, w.driver, w.segments as readonly CheckerSegment[]);
+    if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
+    to = v.to;
+  } else if (w.kind === "latch") {
+    const v = checkLatchWitness(w.params as LatchParams, w.driver, w.segments as readonly CheckerSegment[], w.claims as LatchClaims);
+    if (!v.ok) return { status: "rejected", reason: v.reason, ...(v.segment !== undefined ? { segment: v.segment } : {}) };
+    to = v.to;
+  } else if (w.kind === "path") {
+    const v = checkPathWitness(w.params as PathWitnessParams, w.driver, w.segments as readonly PathWitnessSegment[]);
     if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
     to = v.to;
   } else return { status: "unchecked", reason: "no-independent-checker", kind: String((w as { kind: unknown }).kind) };

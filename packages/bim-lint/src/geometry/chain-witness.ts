@@ -265,6 +265,11 @@ function shape(ch: CheckerChain): Shape | null {
 }
 
 function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): Dv[] {
+  return system(ch, s, u, theta).rows;
+}
+
+/** The loop equations, the joint values as functions of the unknowns, and the driver's row. */
+function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): { rows: Dv[]; values: Map<string, Dv>; driverRow: number } {
   const n = s.n, zero = (): CIv[] => Array<CIv>(n).fill(Z0);
   const k0 = (x: CIv): Dv => ({ v: x, d: zero() });
   const dA = (a: Dv, b: Dv): Dv => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x, b.d[i]!)) });
@@ -295,6 +300,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
   };
   const out: Dv[] = [];
   const values = new Map<string, Dv>();
+  let driverRow = -1;
   for (const j of ch.joints) {
     const rel = dS(angle(j.b), angle(j.a)), drives = j.id === ch.driver;
     if (j.kind === "C") {
@@ -305,14 +311,14 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
       const gx = banded ? sub(px, mul(e, ty)) : px, gy = banded ? add(py, mul(e, tx)) : py, fx = mul(tx, f), fy = mul(ty, f);
       const [ax, ay] = worldD(j.a, { v: gx, d: sv.d.map((x) => mul(x, fx)) }, { v: gy, d: sv.d.map((x) => mul(x, fy)) }), [bx, by] = world(j.b, j.point);
       out.push(dS(ax, bx), dS(ay, by));
-      if (drives) out.push(dS(sv, k0(theta)));
+      if (drives) { driverRow = out.length; out.push(dS(sv, k0(theta))); }
       values.set(j.id, sv);
       continue;
     }
     if (j.kind === "R") {
       const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
       out.push(dS(ax, bx), dS(ay, by));
-      if (drives) out.push(dS(rel, k0(theta)));
+      if (drives) { driverRow = out.length; out.push(dS(rel, k0(theta))); }
       values.set(j.id, { v: mul(DEG, rel.v), d: rel.d.map((x) => mul(DEG, x)) });
       continue;
     }
@@ -324,7 +330,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
     out.push(dS(dM(dx, vy), dM(dy, vx)));
     out.push(dS(rel, k0(mul(pt(j.angleDeg ?? 0), RAD))));
     const travel = dA(dM(dx, vx), dM(dy, vy));
-    if (drives) out.push(dS(travel, k0(theta)));
+    if (drives) { driverRow = out.length; out.push(dS(travel, k0(theta))); }
     values.set(j.id, travel);
   }
   for (const l of ch.legs ?? []) {
@@ -339,7 +345,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
     for (const t of c.terms) row = dA(row, dKI(values.get(t.joint)!, ivOf(t.ratio)));
     out.push(row);
   }
-  return out;
+  return { rows: out, values, driverRow };
 }
 
 function invert(A: readonly (readonly number[])[]): number[][] | null {
@@ -503,4 +509,65 @@ export function checkChainWitness(ch: CheckerChain, run: { readonly from: number
     prevEnd = end;
   }
   return { ok: true, to: segments.at(-1)?.to ?? run.from, segments: segments.length };
+}
+
+/**
+ * For the latch checker (latch-witness.ts): the output joint's value and its rate d(output)/d(driver)
+ * over [a, b] (a = b for one driver value), inside a stored segment that checkChainWitness has
+ * accepted. That acceptance put one root in the segment's box for every driver value in it, so
+ * contracting the box over the sub-interval (Z ← K(Z) ∩ Z keeps every root in Z, whatever the
+ * preconditioner) encloses the branch there. The rate solves J·v = e_driver (v = du/dθ) for every
+ * J in the interval Jacobian over Z: with the checker's own Y = (mid J)⁻¹ and E = I − Y·J, a weighted
+ * ∞-norm ‖E‖ = ρ < 1 bounds v by ‖Y·e‖ / (1 − ρ), then v ← (Y·e + E·v) ∩ v tightens it. Output units
+ * per driver unit (degrees for an R joint, per degree of an R driver). Null when it can't be enclosed.
+ */
+export function chainRateOver(ch: CheckerChain, seg: { readonly from: number; readonly to: number; readonly box: readonly CIv[] }, a: number, b: number, output: string): { out: CIv; rate: CIv | null } | null {
+  const s = shape(ch);
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  if (!s || !Number.isFinite(lo) || !Number.isFinite(hi) || lo < Math.min(seg.from, seg.to) || hi > Math.max(seg.from, seg.to)) return null;
+  if (!Array.isArray(seg.box) || seg.box.length !== s.n || !seg.box.every(finiteIv)) return null;
+  if (!ch.joints.some((j) => j.id === output)) return null;
+  const theta: CIv = s.rDriver ? mul([lo, hi], RAD) : [lo, hi];
+  const z = contract(ch, s, seg.box, theta, midOf(theta), 40);
+  if (!z.every((x) => x[0] <= x[1])) return null;
+  const out = jointValues(ch, s, z).get(output);
+  if (!out) return null;
+  const sys = system(ch, s, z, theta), n = s.n, dr = sys.driverRow, outD = sys.values.get(output);
+  if (dr < 0 || !outD || sys.rows.length !== n) return { out, rate: null };
+  const J = sys.rows.map((r) => r.d), Y = invert(J.map((r) => r.map(midOf)));
+  if (!Y) return { out, rate: null };
+  const k: CIv = s.rDriver ? RAD : pt(1);
+  const z0 = Y.map((row) => mul(pt(row[dr]!), k));
+  const E = Y.map((row, i) => Array.from({ length: n }, (_, j) => {
+    let acc = pt(i === j ? 1 : 0);
+    for (let l = 0; l < n; l++) acc = sub(acc, mul(pt(row[l]!), J[l]![j]!));
+    return acc;
+  }));
+  // Weights: the chain's own scale for positions and path lengths, 1 for angles. Any positive weights are sound.
+  let L = 1;
+  for (const k2 of s.index.values()) L = Math.max(L, mag(z[3 * k2]!), mag(z[3 * k2 + 1]!));
+  const w = Array.from({ length: n }, (_, i) => (i < 3 * s.index.size && i % 3 === 2 ? 1 : L));
+  const up = (x: number) => nextUp(x);
+  let rho = 0;
+  for (let i = 0; i < n; i++) {
+    let t = 0;
+    for (let j = 0; j < n; j++) t = up(t + up(up(Math.max(Math.abs(E[i]![j]![0]), Math.abs(E[i]![j]![1])) * w[j]!) / w[i]!));
+    rho = Math.max(rho, t);
+  }
+  if (!(rho < 1)) return { out, rate: null };
+  let R = 0;
+  for (let i = 0; i < n; i++) R = Math.max(R, up(Math.max(Math.abs(z0[i]![0]), Math.abs(z0[i]![1])) / w[i]!));
+  R = up(R / nextDown(1 - rho));
+  let V: CIv[] = w.map((wi) => [-up(R * wi), up(R * wi)]);
+  for (let pass = 0; pass < 8; pass++) {
+    V = V.map((v, i) => {
+      let acc = z0[i]!;
+      for (let j = 0; j < n; j++) acc = add(acc, mul(E[i]![j]!, V[j]!));
+      return meet(acc, v);
+    });
+    if (V.some((v) => !(v[0] <= v[1]))) return { out, rate: null };
+  }
+  let rate: CIv = pt(0);
+  for (let j = 0; j < n; j++) rate = add(rate, mul(outD.d[j]!, V[j]!));
+  return { out, rate };
 }
