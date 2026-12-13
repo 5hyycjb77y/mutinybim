@@ -5,6 +5,8 @@
  * its travel before the checked Set lands. The apply must not land on the old answer.
  * The run's reported answer carries its revision, so it is part of the reviewed
  * output: a replay that now reads Blocked is stale_preview and nothing changes.
+ * A check the script drops still counts: the output carries a digest of every
+ * move answer's basis, so a replay whose checked travel changed is refused too.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -45,6 +47,12 @@ const CHECKED_SET = script([
   '    const state = r.check?.state === "checked" ? r.check.answer.state : "unchecked";',
   '    ctx.report("Travel before Set", { state });',
   '    if (state === "clear") ctx.edit({ type: "park_straight_slider", childId: "slider-shuttle", at: "Transfer" });',
+].join("\n"));
+
+/** Check the saved slide, ignore the answer, and Set the far pose anyway. */
+const UNREPORTED_SET = script([
+  '    workcells.checkSavedSlide(ctx, "slider-shuttle");',
+  '    ctx.edit({ type: "park_straight_slider", childId: "slider-shuttle", at: "Transfer" });',
 ].join("\n"));
 
 describe("U3: a checked Set does not land after another session blocks the travel", () => {
@@ -89,5 +97,31 @@ describe("U3: a checked Set does not land after another session blocks the trave
     const again = await call("bim_run_script", { model_id: "demo", script: { source: CHECKED_SET, reads: ALL } });
     expect(JSON.stringify(again)).toContain('"state":"blocked"');
     expect(again.apply_with).toBeUndefined();
+  }, 180_000);
+
+  it("refuses a Set whose travel check moved even when the script never reported or used it", async () => {
+    // The post is in the travel after the first case; move it clear again.
+    await applied(movePost(1000));
+    const preview = await call("bim_run_script", { model_id: "demo", script: { source: UNREPORTED_SET, reads: ALL } });
+    const setArgs = (preview.apply_with as { args: Body }).args;
+    expect(setArgs).toBeDefined();
+
+    await applied(movePost(-1000));
+
+    const stale = await call("bim_apply_output", setArgs);
+    expect(stale).toMatchObject({ status: "stale_preview", nothing_changed: true });
+    expect((await parked())?.straightSlider?.parked).toBe("Home");
+  }, 180_000);
+
+  it("still rebases a run that checked a move when an unrelated edit lands in between", async () => {
+    await applied(movePost(1000));
+    const preview = await call("bim_run_script", { model_id: "demo", script: { source: UNREPORTED_SET, reads: ALL } });
+    const setArgs = (preview.apply_with as { args: Body }).args;
+    // A new level: a new revision, but nothing the travel can see.
+    await applied(script('    ctx.edit({ type: "create_level", levelId: "level-u3", name: "U3 unrelated", elevationMm: 30000 });'));
+    const saved = await call("bim_apply_output", setArgs);
+    expect(saved).toMatchObject({ status: "saved" });
+    expect(saved.rebased_from_revision).toBeDefined();
+    expect((await parked())?.straightSlider?.parked).toBe("Transfer");
   }, 180_000);
 });

@@ -19,7 +19,13 @@ interface Working {
   readonly features?: ReadonlySet<string>;
   readonly slice?: ModelSlice;
   readonly recordBranchAction?: (action: ScriptBranchAction) => void;
+  readonly recordMoveCheck?: (basis: MoveCheckBasis) => void;
 }
+
+/** What a move answer was computed on. Revision is left out: the keys already
+ * change when the moving part, an obstacle or a link changes, and an unrelated
+ * edit between preview and apply should still rebase. */
+export interface MoveCheckBasis { readonly modelId: string; readonly moveKey: string; readonly geometryKey: string }
 
 const WORKING = new WeakMap<ScriptContext, Working>();
 
@@ -118,4 +124,13 @@ export function recordBranchAction(ctx: ScriptContext, helper: string, action: S
   const w = WORKING.get(ctx);
   if (!w || !w.recordBranchAction) throw new KitContextError(helper);
   w.recordBranchAction(action);
+}
+
+/**
+ * Counts a move answer toward the run's reviewed output (U3). A script that
+ * checks a move and then drops the answer still gets a replay refused when
+ * the travel it checked changed. A hand-made context has nothing to record.
+ */
+export function recordMoveCheck(ctx: ScriptContext, basis: MoveCheckBasis): void {
+  WORKING.get(ctx)?.recordMoveCheck?.({ modelId: basis.modelId, moveKey: basis.moveKey, geometryKey: basis.geometryKey });
 }

@@ -1,6 +1,8 @@
 import type { CalcDomain, RunRequest, RunResult } from "@permitzip/bim-calc";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
+  canonicalJson,
+  sha256HexOf,
   MAX_STORYBOOK_LIMIT,
   STORYBOOK_CHANGE_NOTE_KEY,
   acceptGhostsCommand,
@@ -68,7 +70,7 @@ import {
 import type { WorkNotes } from "./provenance";
 import { markScriptRefusal } from "./refusal";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceHoldsAll, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
-import { ScriptBuildError, bindWorking } from "./working";
+import { ScriptBuildError, bindWorking, type MoveCheckBasis } from "./working";
 
 export { ScriptBuildError };
 
@@ -477,6 +479,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
   let branchAction: ScriptBranchAction | null = null;
+  const moveBases: MoveCheckBasis[] = [];
   const BRANCH_MIXED_ERROR = "Create, switch, or merge a branch in its own script first, then run your edit script on that branch.";
   let label = "";
   let publicNote = definition.notes?.publicNote?.trim() ?? "";
@@ -939,6 +942,9 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       }
       branchAction = action;
     },
+    recordMoveCheck(basis) {
+      moveBases.push(basis);
+    },
   });
   try {
     await definition.runWith(ctx, input.values);
@@ -962,6 +968,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const analysesPart = analysesList.length > 0 ? { analyses: analysesList } : {};
   const actionPart = reviewActions ? { reviewActions: true as const } : {};
   const publicNotePart = publicNote ? { publicNote } : {};
+  // In call order: the same script on the same model checks the same moves in the same order.
+  const movePart = moveBases.length > 0 ? { moveChecks: { count: moveBases.length, digest: `sha256:${sha256HexOf(canonicalJson(moveBases))}` } } : {};
   const pendingBranch = branchAction as ScriptBranchAction | null;
   if (pendingBranch !== null) {
     if (steps.length > 0 || types.length > 0) throw withReports(new ScriptBuildError(BRANCH_MIXED_ERROR), reports);
@@ -986,11 +994,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       branchAction: chosen,
       ...report,
       ...publicNotePart,
+      ...movePart,
     };
   }
   if (kind === "part") {
     if (types.length === 0) throw withReports(new ScriptRunError("The part script defined no part types."), reports);
-    return { kind: "part_types", types, ...report, ...renderPart, ...exportPart, ...analysesPart, ...publicNotePart };
+    return { kind: "part_types", types, ...report, ...renderPart, ...exportPart, ...analysesPart, ...publicNotePart, ...movePart };
   }
   if (steps.length === 0) {
     if (reports.length === 0 && renders.length === 0 && exportsList.length === 0 && analysesList.length === 0) throw new ScriptRunError("The script made no edits. To see values, images, exports, or simulations without editing, call ctx.report, markups.renderSheet, documents.exportModel, or ctx.analyze.");
@@ -1002,7 +1011,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           : renders.length > 0
             ? "Rendered sheet/view images"
             : "Nothing changed: reports only";
-    return { kind: "edits", label: label || defaultLabel, steps: 0, batches: [], ...report, ...renderPart, ...exportPart, ...analysesPart, ...publicNotePart, ...actionPart };
+    return { kind: "edits", label: label || defaultLabel, steps: 0, batches: [], ...report, ...renderPart, ...exportPart, ...analysesPart, ...publicNotePart, ...actionPart, ...movePart };
   }
   const updatedStorybook = Boolean(publicNote) || recordedInRun.size > 0 || supersededInRun.size > 0;
   if (initialModel.settings.strictProvenance === true && hasSubstantiveModelEdit && !updatedStorybook) {
@@ -1087,6 +1096,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     ...decisionImpactsPart,
     ...detailImpactsPart,
     ...publicNotePart,
+    ...movePart,
   };
 }
 

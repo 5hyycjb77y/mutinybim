@@ -2,7 +2,7 @@ import { canonicalJson, resolveStraightSlider, round, savedSliderStatus, sha256H
 import { checkResolvedSliderTravel, isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-lint";
 import type { ScriptContext } from "./context";
 import { moveLinks } from "./move-input";
-import { onCompleteWorking, ScriptBuildError } from "./working";
+import { onCompleteWorking, recordMoveCheck, ScriptBuildError } from "./working";
 
 export type SliderCheck =
   | { readonly state: "unresolved"; readonly problem: Extract<SliderResolution, {state:"unresolved"}>["problem"]; readonly answer: null }
@@ -30,6 +30,7 @@ export interface SavedSliderRead {
 function checkResolved(ctx: ScriptContext, helper: string, model: ModelState, result: ResolvedSlider): SliderCheck {
   const child = model.elements[result.relation.child.partId] as PartInstance;
   const answer = checkResolvedSliderTravel(model, result, moveLinks(ctx, helper));
+  recordMoveCheck(ctx, answer.basis);
   // The input is a virtual pose projected from a real revision. Don't let
   // a new manifest, frame, or parked pose borrow an old check's receipt.
   const relationKey = sha256HexOf(canonicalJson([result, child.position, child.offsetMm, child.rotationDeg, child.straightSlider ?? null]));
