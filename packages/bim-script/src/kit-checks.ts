@@ -31,7 +31,7 @@ import {
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { ScriptReadError, sliceHoldsAll, type ModelSlice } from "./slice";
-import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { onCompleteWorking, onWorking, onWorkingWithTouched, recordMoveCheck, sliceOf } from "./working";
 import { moveLinks } from "./move-input";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 
@@ -438,13 +438,17 @@ function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAns
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = moveLinks(ctx, "checks.move");
     const { partId, kind, localAxis, from, to } = spec;
+    let answer: MoveAnswer | TurnMoveAnswer;
     if (kind === "turn") {
       const p = spec.localPivot;
-      return checkTurnMove(model, { partId, kind, localAxis,
+      answer = checkTurnMove(model, { partId, kind, localAxis,
         localPivotMm: p ? [measureIn(p[0], "mm"), measureIn(p[1], "mm"), measureIn(p[2], "mm")] : [0, 0, 0],
         fromDeg: measureIn(from, "deg"), toDeg: measureIn(to, "deg") }, links);
+    } else {
+      answer = checkStraightMove(model, { partId, kind, localAxis, fromMm: measureIn(from, "mm"), toMm: measureIn(to, "mm") }, links);
     }
-    return checkStraightMove(model, { partId, kind, localAxis, fromMm: measureIn(from, "mm"), toMm: measureIn(to, "mm") }, links);
+    recordMoveCheck(ctx, answer.basis);
+    return answer;
   });
 }
 export const checks = {

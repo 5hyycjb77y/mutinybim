@@ -136,6 +136,14 @@ export type ScriptBranchAction =
   | { readonly action: "propose_merge"; readonly summary?: string }
   | { readonly action: "rebase_from_main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] };
 
+/**
+ * Every move answer the run computed (`checks.move`, `workcells.check*Slide`),
+ * as a count and a digest of their bases. Part of the reviewed output, so a
+ * replay whose checked travel changed is `stale_preview` even when the script
+ * never reported the answer (U3). Absent when the run checked no move.
+ */
+export interface ScriptMoveChecks { readonly count: number; readonly digest: string }
+
 export type ScriptOutput =
   | {
       readonly kind: "edits";
@@ -149,6 +157,7 @@ export type ScriptOutput =
       readonly decisionImpacts?: readonly ScriptDecisionImpact[];
       readonly detailImpacts?: readonly ScriptDetailImpact[];
       readonly publicNote?: string;
+      readonly moveChecks?: ScriptMoveChecks;
       /** Stage model edits with an exact reviewed-input receipt, without persisting any requested files. */
       readonly reviewActions?: true;
     }
@@ -160,6 +169,7 @@ export type ScriptOutput =
       readonly exports?: readonly ScriptExportRequest[];
       readonly analyses?: readonly ScriptAnalysisRequest[];
       readonly publicNote?: string;
+      readonly moveChecks?: ScriptMoveChecks;
     }
   | {
       readonly kind: "branch_action";
@@ -167,6 +177,7 @@ export type ScriptOutput =
       readonly branchAction: ScriptBranchAction;
       readonly report?: readonly ScriptReport[];
       readonly publicNote?: string;
+      readonly moveChecks?: ScriptMoveChecks;
     };
 
 const reportSchema = z.array(z.object({ label: z.string().min(1).max(120), value: z.unknown() })).max(MAX_SCRIPT_REPORTS).optional();
@@ -238,6 +249,7 @@ const detailImpactSchema = z
 const decisionImpactsSchema = z.array(decisionImpactSchema).max(200).optional();
 const detailImpactsSchema = z.array(detailImpactSchema).max(200).optional();
 const publicNoteSchema = z.string().trim().min(1).max(1000).optional();
+const moveChecksSchema = z.object({ count: z.number().int().min(1), digest: z.string().regex(/^sha256:[0-9a-f]{64}$/) }).strict().optional();
 
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -309,6 +321,7 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     decisionImpacts: decisionImpactsSchema,
     detailImpacts: detailImpactsSchema,
     publicNote: publicNoteSchema,
+    moveChecks: moveChecksSchema,
     reviewActions: z.literal(true).optional(),
   }),
   z.object({
@@ -319,6 +332,7 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     exports: exportsSchema,
     analyses: analysesSchema,
     publicNote: publicNoteSchema,
+    moveChecks: moveChecksSchema,
   }),
   z.object({
     kind: z.literal("branch_action"),
@@ -326,6 +340,7 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     branchAction: scriptBranchActionSchema,
     report: reportSchema,
     publicNote: publicNoteSchema,
+    moveChecks: moveChecksSchema,
   }),
 ]);
 
@@ -375,6 +390,7 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
   const out = env.data;
   const report = out.report ? { report: checkedReport(out.report) } : {};
   const publicNote = out.publicNote ? { publicNote: out.publicNote } : {};
+  const moveChecks = out.moveChecks ? { moveChecks: out.moveChecks } : {};
   if (out.kind === "branch_action") {
     return {
       kind: "branch_action",
@@ -382,6 +398,7 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
       branchAction: out.branchAction,
       ...report,
       ...publicNote,
+      ...moveChecks,
     };
   }
   const renders = out.renders && out.renders.length > 0 ? { renders: out.renders } : {};
@@ -400,6 +417,7 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
       ...exportsPart,
       ...analysesPart,
       ...publicNote,
+      ...moveChecks,
     };
   }
   const decisionImpacts = out.decisionImpacts && out.decisionImpacts.length > 0 ? { decisionImpacts: out.decisionImpacts } : {};
@@ -418,7 +436,7 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
     return { type: "batch_edits", label: b.label, commands: parsed.data.commands };
   });
   if (steps !== out.steps) throw new ScriptOutputError(`The output says ${out.steps} steps but its batches hold ${steps}.`);
-  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...analysesPart, ...decisionImpacts, ...detailImpacts, ...publicNote, ...actionPart };
+  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...analysesPart, ...decisionImpacts, ...detailImpacts, ...publicNote, ...actionPart, ...moveChecks };
 }
 
 /** A runner's reports, held to the same size the kit keeps them to. */
