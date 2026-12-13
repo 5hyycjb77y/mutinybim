@@ -1145,12 +1145,8 @@ export class ModelViewer3D {
         });
       }
       this.siteContextRenderer.sync(view);
-      this.siteContextRenderer.group.visible = this.mode === "3d";
     }
-    if (this.surfaceDecalRenderer) {
-      this.surfaceDecalRenderer.sync(siteOf(view).visualContext?.decals);
-      this.surfaceDecalRenderer.group.visible = this.mode === "3d";
-    }
+    this.surfaceDecalRenderer?.sync(siteOf(view).visualContext?.decals);
     this.gameWalk?.invalidateColliders();
     this.renderDirty = true;
     this.nativeEntries = [];
@@ -1245,8 +1241,8 @@ export class ModelViewer3D {
     this.applyTerrainVisibility();
     if (this.planarReflectionController) {
       this.planarReflectionController.syncFromRoot(this.nativeRoot);
-      this.planarReflectionController.group.visible = this.mode === "3d";
     }
+    this.sync3dLayerVisibility();
     this.invalidateShadows();
     if (travelGhostSelection) {
       const travelPart = view.elements[travelGhostSelection.partId];
@@ -2195,13 +2191,17 @@ export class ModelViewer3D {
     };
   }
 
+  /** Mode gates the parent groups. Each site layer keeps its own visibility choice. */
+  private sync3dLayerVisibility(): void {
+    const show = this.mode === "3d";
+    if (this.siteContextRenderer) this.siteContextRenderer.group.visible = show;
+    if (this.surfaceDecalRenderer) this.surfaceDecalRenderer.group.visible = show;
+    if (this.planarReflectionController) this.planarReflectionController.group.visible = show;
+  }
+
   private syncRealisticPipeline(): void {
     const active = this.mode === "3d" && this.visualStyle === "realistic" && !this.disposed;
-    if (this.siteContextRenderer) {
-      this.siteContextRenderer.group.visible = this.mode === "3d";
-    }
-    if (this.surfaceDecalRenderer) this.surfaceDecalRenderer.group.visible = this.mode === "3d";
-    if (this.planarReflectionController) this.planarReflectionController.group.visible = this.mode === "3d";
+    this.sync3dLayerVisibility();
     if (!active) {
       const hadCsm = this.sunCsm?.isActive() ?? false;
       if (this.sunCsm) {
@@ -2514,6 +2514,8 @@ export class ModelViewer3D {
     const enabled = this.controls.enabled;
     this.controls.dispose();
     this.mode = mode;
+    // Switching between whole-model views can reuse every authored draw.
+    this.sync3dLayerVisibility();
     if (mode === "plan") {
       this.last3dTarget.copy(target);
       const work = this.authoredBox();
