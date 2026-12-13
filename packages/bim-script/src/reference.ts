@@ -2430,6 +2430,8 @@ export interface ChainMoveAnswer {
     witness:{schema:"mutiny.witness/1";kind:"fold"|"chain"|"path";state:"certified"|"halted";certifiedTo:number;digest:string;[k:string]:unknown} };
   /** When the run stopped at a fold of its driver: the joint that drove through it and the driver's proven extreme there. */
   fold:{ via:string; kind:"peak"|"trough"; limit:readonly [number,number]; viaAt:readonly [number,number] }|null;
+  /** Least-clearance rows when the spec sets minClearance (else null): achieved [lo, hi] mm over the run (hi Infinity without an exact witness), at = driver range of the witness pose. */
+  clearance:readonly {id:string;obstacleId:string;links?:readonly [string,string];required:number;achieved:readonly [number,number];at:readonly [number,number]|null}[]|null;
 }
 /** A vehicle swept path's answer. path holds per-segment pair clearances and offtracking (mm). */
 export interface VehicleMoveAnswer {
