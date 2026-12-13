@@ -1,6 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { checkChainMove, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { checkChainMove, checkModalMove, type ModalMove, type ModalMoveAnswer, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
@@ -431,20 +431,31 @@ type TurnCheck = Omit<SlideCheck, "kind"> & { kind: "turn"; localPivot?: readonl
 /** A planar chain of hinges and slides in mm, driven by one joint: from/to in units.deg for a
  * hinge driver, a length for a slide. Each part in `links` is drawn at the chain's pose at `from`. */
 type ChainCheck = Omit<ChainMove, "from" | "to"> & { from: Measure; to: Measure };
-export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck;
+/** A mode graph (tilt-and-turn, breakout): each moving mode is a chain check. */
+type ModalCheck = Omit<ModalMove, "modes"> & { modes: { id: string; free: string[]; move?: ChainCheck }[] };
+export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck | ModalCheck;
 
 /** Inclusive contact over authored solids. Visual assets are presentation only. */
 function move(ctx: ScriptContext, spec: SlideCheck): MoveAnswer;
 function move(ctx: ScriptContext, spec: TurnCheck): TurnMoveAnswer;
 function move(ctx: ScriptContext, spec: ChainCheck): ChainMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer {
+function move(ctx: ScriptContext, spec: ModalCheck): ModalMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer {
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = moveLinks(ctx, "checks.move");
+    const chainIn = (c: ChainCheck) => {
+      const driver = c.chain.joints.find(j => j.id === c.chain.driver);
+      const unit = driver?.kind === "R" ? "deg" : "mm";
+      return { ...c, from: measureIn(c.from, unit), to: measureIn(c.to, unit) };
+    };
+    if (spec.kind === "modal") {
+      const answer = checkModalMove(model, { ...spec, modes: spec.modes.map(m => ({ id: m.id, free: m.free, ...(m.move ? { move: chainIn(m.move) } : {}) })) }, links);
+      for (const m of answer.modes) if (m.answer) recordMoveCheck(ctx, m.answer.basis);
+      return answer;
+    }
     if (spec.kind === "chain") {
-      const driver = spec.chain.joints.find(j => j.id === spec.chain.driver);
-      const unit = driver?.kind === "P" ? "mm" : "deg";
-      const answer = checkChainMove(model, { ...spec, from: measureIn(spec.from, unit), to: measureIn(spec.to, unit) }, links);
+      const answer = checkChainMove(model, chainIn(spec), links);
       recordMoveCheck(ctx, answer.basis);
       return answer;
     }

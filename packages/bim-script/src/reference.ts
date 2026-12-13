@@ -2429,6 +2429,14 @@ export interface ChainMoveAnswer {
     requirements:readonly {id:string;requirement:string;unit:string;required:number;achieved:readonly [number,number];status:"met"|"short"|"not_proven"}[];
     witness:{schema:"mutiny.witness/1";kind:"fold"|"chain";state:"certified"|"halted";certifiedTo:number;digest:string;[k:string]:unknown} };
 }
+/** A mode graph's answer: each reachable moving mode's chain answer, and the composed state. */
+export interface ModalMoveAnswer {
+  kind:"modal"; state:"clear"|"blocked"|"not-proven";
+  modes:readonly {id:string;reachable:boolean;answer:ChainMoveAnswer|null}[];
+  transitions:readonly {from:string;to:string;guard:"pose"|"input"|"force"|"sensor"|"interlock";evidence:"proven"|"assumed"|"unproven"}[];
+  reasons:readonly {transition:string;reason:string}[];
+  assumes:readonly {id:string;statement:string;source?:string}[];
+}
 export interface ClashReport {
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";

@@ -31,5 +31,6 @@ export { compareSharedSiteClashes } from "./shared-site-clashes";
 
 export { checkWitness, WITNESS_SCHEMA, type MoveWitness, type WitnessCheck } from "./geometry/moves-answer";
 export { type FlexPart, type FlexLimit, coilRadius } from "./geometry/flex";
+export { checkModalMove, composeModes, modeAssumptions, reachModes, type ModalMove, type ModalMoveAnswer, type ModeGraph, type ModeGuard, type ModeReach } from "./move-modes";
 export { checkChainMove, DRAWN_AT_FROM, ROPE_TAUT, type ChainContact, type ChainMove, type ChainMoveAnswer, type ChainPlane } from "./move-chain";
 export { linkedMoveBounds, checkResolvedSliderTravel, checkStraightMove, checkTurnMove, isMoveAnswerCurrent, type MoveAnswer, type MoveLink, type MovePrefix, type MoveUncertainty, type StraightMove, type TurnMove, type TurnMoveAnswer, type TurnBracket } from "./moves";
