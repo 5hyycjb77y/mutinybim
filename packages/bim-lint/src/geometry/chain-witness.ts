@@ -48,7 +48,7 @@ export interface CheckerChain {
     | { readonly id: string; readonly kind: "R"; readonly a: string; readonly b: string; readonly at: { readonly a: P2; readonly b: P2 }; readonly stops?: { readonly min?: number; readonly max?: number } }
     | { readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number; readonly stops?: Stops }
     | { readonly id: string; readonly kind: "C"; readonly a: string; readonly b: string; readonly path: readonly CPiece[]; readonly point: P2; readonly closed?: boolean;
-      readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly stops?: Stops }
+      readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly play?: number; readonly stops?: Stops }
   )[];
   readonly driver: string;
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string } }[];
@@ -136,11 +136,11 @@ const DEG: CIv = [nextDown(180 / Math.PI), nextUp(180 / Math.PI)];
 
 /** A path in the checker's own arithmetic: piece starts are cumulative intervals, each piece's
  * formula is hulled over S ∩ [start, next start] (ends extended), and a closed path repeats. */
-interface CPath { readonly total: CIv; at(S: CIv): [CIv, CIv]; tangent(S: CIv): [CIv, CIv] }
+interface CPath { readonly total: CIv; at(S: CIv): [CIv, CIv]; tangent(S: CIv): [CIv, CIv]; curvature(S: CIv): CIv }
 function cPath(pieces: readonly CPiece[], closed: boolean): CPath | null {
   if (!Array.isArray(pieces) || !pieces.length) return null;
   const ends: { a: P2; b: P2; ta: P2; tb: P2 }[] = [];
-  const forms: { len: CIv; at(t: CIv): [CIv, CIv]; tangent(t: CIv): [CIv, CIv] }[] = [];
+  const forms: { len: CIv; kappa: CIv; at(t: CIv): [CIv, CIv]; tangent(t: CIv): [CIv, CIv] }[] = [];
   for (const q of pieces) {
     if (q.kind === "line") {
       if (![...q.from, ...q.to].every(Number.isFinite)) return null;
@@ -150,7 +150,7 @@ function cPath(pieces: readonly CPiece[], closed: boolean): CPath | null {
       ends.push({ a: q.from, b: q.to, ta: t, tb: t });
       const dx = sub(pt(q.to[0]), pt(q.from[0])), dy = sub(pt(q.to[1]), pt(q.from[1]));
       const len = sqrtC(add(mul(dx, dx), mul(dy, dy))), inv = recipC(len), ux = mul(dx, inv), uy = mul(dy, inv);
-      forms.push({ len, at: (t) => [add(pt(q.from[0]), mul(t, ux)), add(pt(q.from[1]), mul(t, uy))], tangent: () => [ux, uy] });
+      forms.push({ len, kappa: pt(0), at: (t) => [add(pt(q.from[0]), mul(t, ux)), add(pt(q.from[1]), mul(t, uy))], tangent: () => [ux, uy] });
       continue;
     }
     if (q.kind !== "arc" || ![...q.center, q.radius, q.startDeg, q.sweepDeg].every(Number.isFinite) || !(q.radius > 0) || q.sweepDeg === 0) return null;
@@ -162,6 +162,7 @@ function cPath(pieces: readonly CPiece[], closed: boolean): CPath | null {
     const phi = (t: CIv) => add(phi0, mul(pt(sg), mul(t, invR)));
     forms.push({
       len: mul(pt(q.radius), mul(pt(Math.abs(q.sweepDeg)), RAD)),
+      kappa: mul(pt(sg), invR),
       at: (t) => { const f = phi(t); return [add(pt(q.center[0]), mul(pt(q.radius), cosI(f))), add(pt(q.center[1]), mul(pt(q.radius), sinI(f)))]; },
       tangent: (t) => { const f = phi(t); return [mul(pt(-sg), sinI(f)), mul(pt(sg), cosI(f))]; },
     });
@@ -198,7 +199,7 @@ function cPath(pieces: readonly CPiece[], closed: boolean): CPath | null {
     }
     return x && y ? [x, y] : all;
   };
-  return { total, at: (S) => over(S, (k, t) => forms[k]!.at(t)), tangent: (S) => over(S, (k, t) => forms[k]!.tangent(t)) };
+  return { total, at: (S) => over(S, (k, t) => forms[k]!.at(t)), tangent: (S) => over(S, (k, t) => forms[k]!.tangent(t)), curvature: (S) => over(S, (k) => [forms[k]!.kappa, forms[k]!.kappa])[0] };
 }
 
 /** Interval forward mode: value and gradient over the unknowns. */
@@ -234,6 +235,8 @@ function shape(ch: CheckerChain): Shape | null {
     if (j.pressure && !(j.pressure.maxDeg > 0 && j.pressure.maxDeg < 90 && Math.hypot(j.pressure.along[0], j.pressure.along[1]) > 0)) return null;
     const path = cPath(j.path, j.closed === true);
     if (!path) return null;
+    // Play must stay inside every arc: (1 − e·κ) > 0 keeps the offset curve smooth.
+    if (j.play !== undefined) { const k = path.curvature([0, path.total[1]]); if (!(Number.isFinite(j.play) && j.play >= 0 && j.play * Math.max(Math.abs(k[0]), Math.abs(k[1])) < 1)) return null; }
     paths.set(j.id, { path, slot: 3 * moving.length + k });
   }
   const isLeg = (id: string) => legs.some((l) => l.id === id);
@@ -291,8 +294,11 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
   for (const j of ch.joints) {
     const rel = dS(angle(j.b), angle(j.a)), drives = j.id === ch.driver;
     if (j.kind === "C") {
-      const { path, slot } = s.paths.get(j.id)!, sv = unit(slot), [gx, gy] = path.at(sv.v), [tx, ty] = path.tangent(sv.v);
-      const [ax, ay] = worldD(j.a, { v: gx, d: sv.d.map((x) => mul(x, tx)) }, { v: gy, d: sv.d.map((x) => mul(x, ty)) }), [bx, by] = world(j.b, j.point);
+      const { path, slot } = s.paths.get(j.id)!, sv = unit(slot), [px, py] = path.at(sv.v), [tx, ty] = path.tangent(sv.v);
+      // Play e ∈ [−play, play] along the normal (−t_y, t_x); the s-derivative scales by 1 − e·κ.
+      const pl = j.play ?? 0, e: CIv = [-pl, pl], f = sub(pt(1), mul(e, path.curvature(sv.v)));
+      const gx = sub(px, mul(e, ty)), gy = add(py, mul(e, tx)), fx = mul(tx, f), fy = mul(ty, f);
+      const [ax, ay] = worldD(j.a, { v: gx, d: sv.d.map((x) => mul(x, fx)) }, { v: gy, d: sv.d.map((x) => mul(x, fy)) }), [bx, by] = world(j.b, j.point);
       out.push(dS(ax, bx), dS(ay, by));
       if (drives) out.push(dS(sv, k0(theta)));
       values.set(j.id, sv);

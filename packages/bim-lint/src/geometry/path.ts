@@ -30,18 +30,18 @@ const hull = (a: I | null, b: I): I => (a ? [Math.min(a[0], b[0]), Math.max(a[1]
 const meet = (a: I, b: I): I | null => { const lo = Math.max(a[0], b[0]), hi = Math.min(a[1], b[1]); return lo <= hi ? [lo, hi] : null; };
 
 /** Interval forms of each piece: its length and, given S − s0, its point and tangent. */
-interface Piece { readonly len: I; at(t: I): [I, I]; tangent(t: I): [I, I] }
+interface Piece { readonly len: I; readonly kappa: I; at(t: I): [I, I]; tangent(t: I): [I, I] }
 function piece(p: PathPiece): Piece {
   if (p.kind === "line") {
     const dx = sub(pt(p.to[0]), pt(p.from[0])), dy = sub(pt(p.to[1]), pt(p.from[1]));
     const len = sqrtI(add(mul(dx, dx), mul(dy, dy))), inv = recip(len), ux = mul(dx, inv), uy = mul(dy, inv);
-    return { len, at: (t) => [add(pt(p.from[0]), mul(t, ux)), add(pt(p.from[1]), mul(t, uy))], tangent: () => [ux, uy] };
+    return { len, kappa: pt(0), at: (t) => [add(pt(p.from[0]), mul(t, ux)), add(pt(p.from[1]), mul(t, uy))], tangent: () => [ux, uy] };
   }
   const sigma = Math.sign(p.sweepDeg), phi0 = mul(pt(p.startDeg), DEG_TO_RAD), invR = recip(pt(p.radius));
   const len = mul(pt(p.radius), mul(pt(Math.abs(p.sweepDeg)), DEG_TO_RAD));
   const phi = (t: I) => add(phi0, mul(pt(sigma), mul(t, invR)));
   return {
-    len,
+    len, kappa: mul(pt(sigma), invR),
     at: (t) => { const f = phi(t); return [add(pt(p.center[0]), mul(pt(p.radius), cosI(f))), add(pt(p.center[1]), mul(pt(p.radius), sinI(f)))]; },
     tangent: (t) => { const f = phi(t); return [mul(pt(-sigma), sinI(f)), mul(pt(sigma), cosI(f))]; },
   };
@@ -54,6 +54,8 @@ export interface CompiledPath {
   /** Γ(S) and Γ′(S) for an interval S (either may be the whole line if S is empty of pieces). */
   at(S: I): [I, I];
   tangent(S: I): [I, I];
+  /** Signed curvature κ over S (Γ″ = κ·n, n the left normal): 0 on lines, ±1/r on arcs. */
+  curvature(S: I): I;
   /** Float point and tangent, for Newton and drawing. */
   atF(s: number): [number, number];
   tangentF(s: number): [number, number];
@@ -121,6 +123,7 @@ export function compilePath(pieces: readonly PathPiece[], closed = false): Compi
     starts, total,
     at: (S) => over(S, (f, t) => f.at(t)),
     tangent: (S) => over(S, (f, t) => f.tangent(t)),
+    curvature: (S) => over(S, (f) => [f.kappa, f.kappa])[0],
     atF: (s) => { const { k, t } = floatPiece(s), [x, y] = forms[k]!.at(pt(t)); return [midOf(x), midOf(y)]; },
     tangentF: (s) => { const { k, t } = floatPiece(s), [x, y] = forms[k]!.tangent(pt(t)); return [midOf(x), midOf(y)]; },
   };

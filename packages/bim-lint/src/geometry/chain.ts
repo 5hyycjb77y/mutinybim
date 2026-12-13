@@ -68,6 +68,12 @@ export type ChainJoint =
     readonly closure: "form" | "force";
     /** Largest pressure angle: between the path's normal and `along`, b's sliding direction in its own frame. */
     readonly pressure?: { readonly maxDeg: number; readonly along: P2 };
+    /**
+     * Clearance of the roller in its track (length units): the roller's centre may sit anywhere
+     * within ±play of the path, along its normal. The joint becomes a band; every enclosure holds
+     * every admissible position, so a Blocked needs contact wherever the roller sits.
+     */
+    readonly play?: number;
     readonly stops?: JointStops;
   };
 type PathJoint = Extract<ChainJoint, { kind: "C" }>;
@@ -166,6 +172,8 @@ interface Compiled {
   readonly scale: readonly number[];
   /** P joints that hold a rope taut: reaching their stops means slack. */
   readonly hanging: ReadonlySet<string>;
+  /** Some path joint has play: its roots are bands, so boxes are grown per unknown (see grow). */
+  readonly band: boolean;
   /** Path joints: the compiled path and the slot of s in u. */
   readonly paths: ReadonlyMap<string, { readonly path: CompiledPath; readonly slot: number }>;
 }
@@ -188,6 +196,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     const path = compilePath(j.path, j.closed);
     if (!path || ![...j.point].every(Number.isFinite)) return bad(`${j.id} has a malformed path piece or point`);
     if (j.pressure && !(j.pressure.maxDeg > 0 && j.pressure.maxDeg < 90 && Math.hypot(j.pressure.along[0], j.pressure.along[1]) > 0)) return bad(`${j.id}'s pressure limit needs 0 < maxDeg < 90 and a direction`);
+    if (j.play !== undefined && !(Number.isFinite(j.play) && j.play >= 0 && j.play * Math.max(Math.abs(path.curvature([0, path.total[1]])[0]), Math.abs(path.curvature([0, path.total[1]])[1])) < 1)) return bad(`${j.id}'s play must be at least 0 and less than every arc's radius`);
     paths.set(j.id, { path, slot: 3 * moving.length + k });
   }
   const legs = chain.legs ?? [];
@@ -246,8 +255,11 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       const rel = dSub(angle(j.b), angle(j.a));
       if (j.kind === "C") {
         const { path, slot } = paths.get(j.id)!;
-        const s = v(slot), [gx, gy] = path.at(s.v), [tx, ty] = path.tangent(s.v);
-        const [ax, ay] = worldD(j.a, { v: gx, d: s.d.map((x) => mul(x, tx)) }, { v: gy, d: s.d.map((x) => mul(x, ty)) });
+        const s = v(slot), [px, py] = path.at(s.v), [tx, ty] = path.tangent(s.v);
+        // With play e ∈ [−play, play]: Γ(s) + e·n(s), whose s-derivative is (1 − e·κ)·Γ′(s).
+        const e: I = [-(j.play ?? 0), j.play ?? 0], f = j.play ? sub(pt(1), mul(e, path.curvature(s.v))) : pt(1);
+        const gx = j.play ? add(px, mul(e, neg(ty))) : px, gy = j.play ? add(py, mul(e, tx)) : py, fx = mul(tx, f), fy = mul(ty, f);
+        const [ax, ay] = worldD(j.a, { v: gx, d: s.d.map((x) => mul(x, fx)) }, { v: gy, d: s.d.map((x) => mul(x, fy)) });
         const [bx, by] = world(j.b, j.point);
         eqs.push(dSub(ax, bx), dSub(ay, by));
         if (j === driver) driverRow = eqs.length, eqs.push(dSub(s, dConst(theta, n)));
@@ -296,7 +308,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   }
   const len = Math.max(1, L);
   const scale = Array.from({ length: n }, (_, i) => (i < 3 * moving.length && i % 3 === 2 ? 1 : len));
-  return { n, moving, index, driver, eval: evaluate, full, corners, scale, hanging, paths };
+  return { n, moving, index, driver, eval: evaluate, full, corners, scale, hanging, paths, band: pathJoints.some((j) => (j.play ?? 0) > 0) };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
@@ -393,6 +405,24 @@ function krawczyk(c: Compiled, theta: I, m: readonly number[], X: readonly I[], 
 
 const box = (m: readonly number[], r: number, scale: readonly number[]): I[] => m.map((x, i) => [x - r * scale[i]!, x + r * scale[i]!]);
 
+/**
+ * ε-inflation for band roots (a roller with play): a uniform box wide enough for the band in one
+ * unknown is far too wide in the others. Grow X to the hull of X and its Krawczyk image, plus a
+ * tenth, a few times, and keep the first X whose image lies strictly inside it. Any such X proves
+ * a unique root there, so the choice of X only affects whether a proof is found.
+ */
+function grow(c: Compiled, theta: I, m: readonly number[], X0: readonly I[], Y: readonly (readonly number[])[]): { X: I[]; K: I[] } | null {
+  let X = X0.map((x) => [x[0], x[1]] as I);
+  for (let k = 0; k < 6; k++) {
+    const K = krawczyk(c, theta, m, X, Y, false);
+    if (!K || !K.every((x) => Number.isFinite(x[0]) && Number.isFinite(x[1]))) return null;
+    X = X.map((x, i) => { const lo = Math.min(x[0], K[i]![0]), hi = Math.max(x[1], K[i]![1]), w = 0.1 * (hi - lo) + 1e-12 * (1 + Math.abs(m[i]!)); return [lo - w, hi + w] as I; });
+    const K2 = krawczyk(c, theta, m, X, Y);
+    if (K2) return { X, K: K2 };
+  }
+  return null;
+}
+
 /** The root at one driver value, in a tiny box strictly inside `within`. */
 function pointRoot(c: Compiled, t: number, guess: readonly number[], within: readonly I[]): I[] | null {
   const m = newton(c, driverF(c, t), guess);
@@ -406,6 +436,8 @@ function pointRoot(c: Compiled, t: number, guess: readonly number[], within: rea
     if (!X.every((x, i) => inside(x, within[i]!))) return null;
     const K = krawczyk(c, theta, m, X, Y);
     if (K) return K;
+    const g = c.band ? grow(c, theta, m, X, Y) : null;
+    if (g && g.X.every((x, i) => inside(x, within[i]!))) return g.K;
   }
   return null;
 }
@@ -422,8 +454,8 @@ function certifySegment(c: Compiled, lo: number, hi: number, endAt: number, m: r
   if (!Y) return null;
   let unjoined = false;
   for (let r = 1e-9; r < 0.5; r *= 4) {
-    const X = box(m, r, c.scale);
-    const K = krawczyk(c, theta, m, X, Y);
+    let X = box(m, r, c.scale), K = krawczyk(c, theta, m, X, Y);
+    if (!K && c.band) { const g = grow(c, theta, m, X, Y); if (g) ({ X, K } = g); }
     if (!K) continue;
     // Same branch: the previous root at the shared value must lie in this box, where the root is unique.
     if (joinAt && !joinAt.every((e, i) => inside(e, X[i]!))) { unjoined = true; continue; }
