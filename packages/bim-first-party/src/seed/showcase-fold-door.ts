@@ -7,9 +7,7 @@
  *  Bay A  track 40 mm into the bay, nothing in the way          → Clear, 0–88°
  *  Bay B  same door, a hose cabinet inside the fold             → Blocked by HC-1
  *  Bay C  track 20 mm out of the bay: the leaves bind near 78.9° → Not proven past the bind
- *
- * Those are the answers on the bays alone. In the whole Showcase, records with no spatial
- * bound (civil feature lines, openings) hold A at Not proven and withhold B's bracket.
+
  *
  * Every part is drawn at the closed pose (0°), which is the chain check's start pose.
  */
@@ -91,8 +89,8 @@ export function showcaseFoldDoorSheet(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "SYNTHETIC FOUR-FOLD DOOR BAYS", bold: true }] },
         { runs: [{ text: "Each bay holds one half of a four-fold door: a jamb leaf and a far leaf whose edge rides a head track. Run the four-fold-bay-door example, or checks.move with kind \"chain\" on FD-A1/FD-A2, FD-B1/FD-B2 or FD-C1/FD-C2, from 0° to 88°." } ] },
-        { runs: [{ text: "On the bays alone, bay A is Clear. In bay B the jamb leaf meets HC-1 partway, so it is Blocked with a first-contact bracket. Bay C's track sits 20 mm out of the bay: the leaves bind near 78.9°, so the fold is Not proven past the bind." }] },
-        { runs: [{ text: "In the whole Showcase, records with no spatial bound (civil feature lines, openings) could be anywhere, as on G-440: bay A reads Not proven and bay B stays Blocked but withholds its bracket." }] },
+        { runs: [{ text: "Bay A is Clear. In bay B the jamb leaf meets HC-1 partway, so it is Blocked with a first-contact bracket. Bay C's track sits 20 mm out of the bay: the leaves bind near 78.9°, so the fold is Not proven past the bind." }] },
+        { runs: [{ text: "The answers hold in the whole Showcase: civil breaklines, the wall-to-terrain record and plain pipe voids are listed as non-bodies, not left unresolved." }] },
         { runs: [{ text: "The proof covers rigid leaves on their hinge lines and track. It lists one assumption: each part is drawn at the closed pose. It does not authorize physical motion." }] },
       ],
     },

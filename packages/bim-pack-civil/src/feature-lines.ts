@@ -949,6 +949,11 @@ export const FEATURE_LINE_KIND_ROW: ElementKindItem = {
     return { form: "segment", a: pts[0]!, b: pts[pts.length - 1]!, halfWidthMm: 250 };
   },
   planGraphics: (el, ctx) => featureLinePlanGraphics(el, ctx.elements, ctx.discipline, ctx.lookingUp),
+  // A breakline is an input to the grading surface, which carries the ground's body;
+  // the line itself has no solid. A record that doesn't decode stays unknown.
+  moveObstacle: (el) => decodeFeatureLineRecord(el).ok
+    ? { mode: "reference", reason: "grading-breakline-body-is-its-surface" }
+    : { mode: "unresolved", reason: "feature-line-record-unreadable" },
 };
 
 const featureLineVertexSchema = z

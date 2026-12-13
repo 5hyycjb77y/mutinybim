@@ -72,25 +72,31 @@ describe("G-450 four-fold door bays, on the bays alone", () => {
 });
 
 describe("G-450 in the whole Showcase model", () => {
-  const unbounded = (r: ReturnType<typeof checkChainMove>) => [...new Set(r.unresolvedEvidence.map((e) => e.reason.split(":")[0]))];
-  it("records with no spatial bound hold bay A at Not proven, as they hold G-440's slide", () => {
+  // Every Showcase record is bounded or explicitly not a body: civil breaklines (their
+  // ground is the grading surface), the wall-to-terrain intent, plain pipe voids.
+  const references = (r: ReturnType<typeof checkChainMove>) => new Set(r.coverage.filter((c) => c.grade === "reference").map((c) => c.reason));
+  it("bay A folds Clear in the whole model, with nothing unresolved", () => {
     const r = checkChainMove(model, fold(bayA), []);
-    expect(r.state).toBe("not-proven");
-    expect(r.contacts).toEqual([]);
-    expect(unbounded(r)).toEqual(["unsupported-physical-record"]);
+    expect(r.unresolvedEvidence).toEqual([]);
+    expect(r.state).toBe("clear");
+    expect(r.prefix.travel).toBe(88);
+    for (const why of ["grading-breakline-body-is-its-surface", "kind-nature-intent", "open-void-in-uncut-host"]) expect(references(r)).toContain(why);
   });
 
-  it("bay B stays Blocked by HC-1 but withholds its bracket", () => {
+  it("bay B is Blocked by HC-1 with its first-contact bracket", () => {
     const r = checkChainMove(model, fold(bayB), []);
     expect(r.state).toBe("blocked");
-    expect(r.contacts).toEqual([expect.objectContaining({ linkId: "jambLeaf", obstacleId: FOLD_DOOR_CABINET_ID })]);
-    expect(r.firstContact).toBeNull();
+    expect(r.firstContact).toMatchObject({ linkId: "jambLeaf", obstacleId: FOLD_DOOR_CABINET_ID });
     expect(firstB).toBeCloseTo(33.872, 3);
-    expect(r.contacts[0]!.at[1]).toBeGreaterThanOrEqual(firstB);
+    expect(r.firstContact!.at[0]).toBeLessThanOrEqual(firstB);
+    expect(r.firstContact!.at[1]).toBeGreaterThanOrEqual(firstB);
   });
 
-  it("bay C is Not proven", () => {
-    expect(checkChainMove(model, fold(bayC), []).state).toBe("not-proven");
+  it("bay C is Not proven past its bind", () => {
+    const r = checkChainMove(model, fold(bayC), []);
+    expect(r.state).toBe("not-proven");
+    expect(r.unresolved).toEqual([]);
+    expect(r.prefix.travel).toBeGreaterThan(bindC - 0.01);
   });
 
   it("sheet G-450 draws and says what each bay shows", () => {

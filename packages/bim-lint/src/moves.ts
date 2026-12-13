@@ -131,6 +131,7 @@ const nonphysical = new Set(["level","part_type","element_type","view","view_tem
   // inference from an id, missing body, or class prefix (an electrical panel is a Part).
   "service_catalog","load_point","site","organization","determination","rule","divergence",
   "construction_stage","issued_artifact","submittal","question","drawing_underlay"]);
+const NON_BODY_NATURES: ReadonlySet<string> = new Set(["intent","record","document"]);
 /** A regular INSCRIBED ring from the analytic drawing is not an outer bound. Move its vertices
  * to the circumscribed ring in the same plane (any circle at this radius is then contained). */
 function outerCylinder(p: Convex): Convex {
@@ -151,8 +152,16 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
     const row=kindRowOf(e.kind);
     const evidence=row?.moveObstacle?.(e,els);
     if (evidence?.mode==="unresolved") return unknown(evidence.reason,e);
-    if (evidence?.mode==="reference" && !row?.solid && !row?.displaySupplement &&
-      !classSolidsFace(e,els,activeClassRegistry())) {
+    const bodiless = !row?.solid && !row?.displaySupplement && !classSolidsFace(e,els,activeClassRegistry());
+    // A kind the registry says is an intent, record or document carries no geometry
+    // (contract 1.8.0). A pack's own namespaced nature stays fail-closed.
+    if (bodiless && row?.nature && NON_BODY_NATURES.has(row.nature))
+      return {pieces:[],grade:"reference",reason:"kind-nature-"+row.nature,residency:e};
+    // A plain opening is a void with no leaf or frame: it adds no material, and its
+    // host wall is already bounded uncut ("uncut-host-envelope").
+    if (e.kind==="opening" && e.openingType==="opening" && e.classId!=="arch.door" && e.classId!=="arch.window")
+      return {pieces:[],grade:"reference",reason:"open-void-in-uncut-host",residency:e};
+    if (evidence?.mode==="reference" && bodiless) {
       // Keep the excluded record in the coverage and stability receipt. An
       // explicit reference is not a silent skip of a bodiless physical kind.
       return {pieces:[],grade:"reference",reason:evidence.reason,residency:e};
