@@ -73,7 +73,7 @@ describe("path witnesses: tampered ones are refused (mutants, re-digested)", () 
     expect(reason(forge(e13, (w) => { w.segments.pop(); }))).toBe("segments");
   });
   it("the scene moved under the claims: a post nearer, the kerb turned 40° instead of 45°", () => {
-    expect(reason(forge(t1, (w) => { const o = w.params.obstacles[0] as { at: [number, number] }; o.at = [4500, 2900]; }))).toBe("lower");
+    expect(reason(forge(t1, (w) => { const o = w.params.obstacles[0] as unknown as { at: [number, number] }; o.at = [4500, 2900]; }))).toBe("lower");
     // Turned to 40° the kerb stands further off: the 25 mm lower bound still holds, the reached 25 mm does not.
     expect(reason(forge(kerb25, (w) => { (w.params.obstacles[0] as { rotDeg: number }).rotDeg = 40; }))).toBe("upper");
     expect(reason(forge(hit, (w) => { (w.params.obstacles[0] as { rotDeg: number }).rotDeg = 0; }))).toBe("upper");

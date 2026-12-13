@@ -269,7 +269,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     const want = wanted(i);
     if (seg.pairs.length !== want.length) return bad(i, "pairs");
     for (const { o, l } of want) {
-      const found = seg.pairs.filter((q) => q && q.obstacle === o.id && q.layer === l.id);
+      const found = seg.pairs.filter((q: PathWitnessPair | null) => q && q.obstacle === o.id && q.layer === l.id);
       if (found.length !== 1) return bad(i, "pairs");
       const q = found[0]!, fr = frames.get(o.id) ?? null;
       if (!num(q.lower) || !num(q.upper) || !num(q.upperAt) || !(q.contactAt === null || num(q.contactAt))) return bad(i);
