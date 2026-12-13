@@ -20,11 +20,17 @@
  *    possible contact only: Not proven from there. Outer boxes never witness a contact.
  *  - A solver halt (bind, stop, budget, branch) caps the proven travel: Not proven past it.
  *
+ * Flexible parts (`flex`: curtains, coils, belts) are never solved. Per segment each becomes an
+ * outer envelope built from its declared limits (geometry/flex.ts), tested with SAT against every
+ * obstacle. Separated counts toward Clear and lists the limits it rests on; an overlap is
+ * re-certified in halves, then Not proven (flex-envelope-overlap:<template>), never Blocked.
+ *
  * Links never test against one another (self-contact is out of scope, as in the roadmap).
  * The basis covers the whole spec and every moving body, so the U3 guard counts it.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
-import { aabbOfPoints, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { aabbOfPoints, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { flexAssumptions, flexLimitProblem, flexOutline, type FlexPart } from "./geometry/flex";
 import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer } from "./geometry/moves-answer";
@@ -42,6 +48,8 @@ export interface ChainMove {
   to: number;
   /** A guess at each moving link's pose at `from`, in plane mm and degrees: picks the branch. */
   start: Readonly<Record<string, Pose>>;
+  /** Flexible parts carried by the chain, checked as outer envelopes from declared limits. */
+  flex?: readonly FlexPart[];
 }
 export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
   kind: "chain";
@@ -160,7 +168,11 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"]) =>
     composeAnswer({ travel: chainTravel(spec.chain, run, chainProof), declared: assumed, needs: assumed.map((a) => a.id), ...(contact ? { contact } : {}) });
-  const assumed = spec.chain.couplings?.some((c) => c.taut) ? [DRAWN_AT_FROM, ROPE_TAUT] : [DRAWN_AT_FROM];
+  const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
+  const flexProblem = (f: FlexPart) => flexLimitProblem(f) ??
+    ((f.template === "BAND" ? [f.a.link, f.b.link] : [f.axis.link]).every(knownLink) ? null : "flex-link-unknown");
+  const flexParts = (spec.flex ?? []).filter((f) => !flexProblem(f));
+  const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []), ...flexParts.flatMap(flexAssumptions)];
   const chainProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start });
   const progress = (t: number) => Math.abs(t - spec.from);
 
@@ -185,9 +197,14 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     }
     return all;
   })).filter((b): b is { u: I; v: I; w: I } => b !== null);
-  const obstacles = obstacleBodies.filter(([, b]) => b.grade === "exact" || b.grade === "outer")
-    .flatMap(([id, b]) => b.pieces.map((piece) => ({ id, grade: b.grade, piece, box: planeBoxOf(map, aabbOfPoints(piece.points)) })))
-    .filter((o) => reachBoxes.some((r) => !gapPositive(r, o.box)));
+  const solidObstacles = obstacleBodies.filter(([, b]) => b.grade === "exact" || b.grade === "outer")
+    .flatMap(([id, b]) => b.pieces.map((piece) => ({ id, grade: b.grade, piece, box: planeBoxOf(map, aabbOfPoints(piece.points)) })));
+  const obstacles = solidObstacles.filter((o) => reachBoxes.some((r) => !gapPositive(r, o.box)));
+  for (const f of spec.flex ?? []) {
+    const problem = flexProblem(f);
+    coverage.push({ id: f.id, grade: problem ? "unknown" : "outer", reason: problem ?? `flex-envelope:${f.template}` });
+    if (problem) unresolvedEvidence.push({ obstacleId: f.id, reason: problem, travel: 0 });
+  }
 
   let firstContact: ChainContact | null = null;
   const dir = Math.sign(spec.to - spec.from);
@@ -249,9 +266,35 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     }
     return false;
   };
+  /** First flex event in [seg.from, seg.to]: an envelope that can't be cleared, or none. */
+  const scanFlex = (seg: ChainSegment, depth: number): boolean => {
+    for (const f of flexParts) {
+      const ring = flexOutline(f, (link) => poseOf(seg, link), seg.joints);
+      const env = loftConvex(ring.map(([u, v]) => map.toWorld(u, v, f.w[0])), ring.map(([u, v]) => map.toWorld(u, v, f.w[1])));
+      const box = { u: [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))] as I, v: [Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[1]))] as I, w: [f.w[0], f.w[1]] as I };
+      const scale = Math.max(1, box.u[1] - box.u[0], box.v[1] - box.v[0]);
+      for (const o of solidObstacles) {
+        if (f.carriedBy?.includes(o.id) || gapPositive(box, o.box)) continue;
+        // A SAT gap is a lower bound on distance; ties and near-ties fail closed.
+        if (-penetration(env, o.piece) > 1e-6 * scale) continue;
+        if (depth < SUBDIVIDE) {
+          const mid = (seg.from + seg.to) / 2;
+          const guess = Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
+          const halves = [certifyChain(spec.chain, { from: seg.from, to: mid, start: guess }), certifyChain(spec.chain, { from: mid, to: seg.to, start: guess })];
+          if (halves.every((h) => h.state === "certified")) {
+            for (const h of halves) for (const sub of h.segments) if (scanFlex(sub, depth + 1)) return true;
+            return false;
+          }
+        }
+        unresolvedEvidence.push({ obstacleId: o.id, reason: `flex-envelope-overlap:${f.template}`, travel: progress(seg.from) });
+        return true;
+      }
+    }
+    return false;
+  };
   // Known geometry is always scanned: an unresolved record elsewhere withholds the bracket and
   // any Clear, but cannot erase a witnessed contact (as checkTurnMove).
-  for (const seg of chainProof.segments) if (scan(seg, 0)) break;
+  for (const seg of chainProof.segments) if (scan(seg, 0) || scanFlex(seg, 0)) break;
 
   const contact = firstContact as ChainContact | null;
   const unknownAt = unresolvedEvidence.reduce((t, e) => Math.min(t, e.travel), Infinity);

@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { certifyChain, type ChainProof, type ChainSegment } from "../src/geometry/chain";
+import { certifyChain, type ChainProof, type ChainSegment, type PlanarChain } from "../src/geometry/chain";
 import { fourBar, fourBarPose, fourFold, hatchLidDeg, hatchStrut, roofHatch, type HatchDims } from "../src/geometry/chain-templates";
 import { certifyFold } from "../src/geometry/fold";
 import type { I } from "../src/geometry/interval";
@@ -125,4 +125,12 @@ describe("(c) roof access hatch (corpus M059), driven by its strut", () => {
     expect(proof.certifiedTo).toBeGreaterThan(at90 - 1e-3);
     for (const seg of proof.segments) expect(seg.joints.hinge![1]).toBeLessThanOrEqual(90);
   });
+});
+
+it("a slide driver on a line through the origin certifies a long stroke in a few segments (length scale from its travel)", () => {
+  const chain: PlanarChain = { ground: "head", driver: "drop", links: [{ id: "head" }, { id: "bar" }],
+    joints: [{ id: "drop", kind: "P", a: "head", b: "bar", line: { at: [0, 0], dir: [0, -1] }, point: [0, 0] }] };
+  const p = certifyChain(chain, { from: 3000, to: 0, start: { bar: { x: 0, y: -3000, deg: 0 } } });
+  expect(p.state).toBe("certified");
+  expect(p.segments.length).toBeLessThan(20);
 });

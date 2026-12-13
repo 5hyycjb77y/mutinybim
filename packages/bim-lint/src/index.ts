@@ -30,5 +30,6 @@ export { pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 export { compareSharedSiteClashes } from "./shared-site-clashes";
 
 export { checkWitness, WITNESS_SCHEMA, type MoveWitness, type WitnessCheck } from "./geometry/moves-answer";
+export { type FlexPart, type FlexLimit, coilRadius } from "./geometry/flex";
 export { checkChainMove, DRAWN_AT_FROM, ROPE_TAUT, type ChainContact, type ChainMove, type ChainMoveAnswer, type ChainPlane } from "./move-chain";
 export { linkedMoveBounds, checkResolvedSliderTravel, checkStraightMove, checkTurnMove, isMoveAnswerCurrent, type MoveAnswer, type MoveLink, type MovePrefix, type MoveUncertainty, type StraightMove, type TurnMove, type TurnMoveAnswer, type TurnBracket } from "./moves";

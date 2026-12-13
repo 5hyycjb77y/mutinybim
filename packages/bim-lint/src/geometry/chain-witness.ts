@@ -8,10 +8,12 @@
  * Unknowns: the pose (x, y, φ) of every link but the ground. Per joint, two equations:
  *   R, point pa on a and pb on b:   Wa(pa) − Wb(pb) = 0
  *   P, line (q, d) on a, point p on b:   d̂a × (Wb(p) − Wa(q)) = 0,   φb − φa = α
- * and one for the driver:  R  φb − φa = θ;   P  d̂a · (Wb(p) − Wa(q)) = s.
+ *   C, path Γ on a (line and arc pieces), point p on b, one more unknown s:   Wa(Γ(s)) − Wb(p) = 0
+ * and one for the driver:  R  φb − φa = θ;   P  d̂a · (Wb(p) − Wa(q)) = s;   C  s = θ.
  * Per coupling, one:  Σ ratioₖ · value(jointₖ) − offset = 0, value in degrees (R) or length (P),
  * or a leg's length |Wb(to) − Wa(at)| (a rope). A rope must name a hanging body on a slide
- * with a stop; the stops are checked like any other.
+ * with a stop; the stops are checked like any other. A path must be form-closed and tangent at
+ * every joint; an open path's s must stay on it, and a declared pressure limit must hold.
  *
  * For each stored segment, over its whole driver interval Θ:
  *  1. Krawczyk with the checker's own m = mid X and Y = J(m, mid Θ)⁻¹: K(X) ⊂ int X.
@@ -36,12 +38,17 @@
 
 export type CIv = readonly [number, number];
 type P2 = readonly [number, number];
+type CPiece = { readonly kind: "line"; readonly from: P2; readonly to: P2 }
+  | { readonly kind: "arc"; readonly center: P2; readonly radius: number; readonly startDeg: number; readonly sweepDeg: number };
+type Stops = { readonly min?: number; readonly max?: number };
 export interface CheckerChain {
   readonly ground: string;
   readonly links: readonly { readonly id: string; readonly corners?: readonly P2[] }[];
   readonly joints: readonly (
     | { readonly id: string; readonly kind: "R"; readonly a: string; readonly b: string; readonly at: { readonly a: P2; readonly b: P2 }; readonly stops?: { readonly min?: number; readonly max?: number } }
-    | { readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number; readonly stops?: { readonly min?: number; readonly max?: number } }
+    | { readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number; readonly stops?: Stops }
+    | { readonly id: string; readonly kind: "C"; readonly a: string; readonly b: string; readonly path: readonly CPiece[]; readonly point: P2; readonly closed?: boolean;
+      readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly stops?: Stops }
   )[];
   readonly driver: string;
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: number }[]; readonly offset?: number; readonly taut?: { readonly hangsOn: string } }[];
@@ -56,7 +63,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -127,10 +134,80 @@ const sinI = (t: CIv) => trig(Math.sin, Math.PI / 2, t);
 const RAD: CIv = [nextDown(Math.PI / 180), nextUp(Math.PI / 180)];
 const DEG: CIv = [nextDown(180 / Math.PI), nextUp(180 / Math.PI)];
 
+/** A path in the checker's own arithmetic: piece starts are cumulative intervals, each piece's
+ * formula is hulled over S ∩ [start, next start] (ends extended), and a closed path repeats. */
+interface CPath { readonly total: CIv; at(S: CIv): [CIv, CIv]; tangent(S: CIv): [CIv, CIv] }
+function cPath(pieces: readonly CPiece[], closed: boolean): CPath | null {
+  if (!Array.isArray(pieces) || !pieces.length) return null;
+  const ends: { a: P2; b: P2; ta: P2; tb: P2 }[] = [];
+  const forms: { len: CIv; at(t: CIv): [CIv, CIv]; tangent(t: CIv): [CIv, CIv] }[] = [];
+  for (const q of pieces) {
+    if (q.kind === "line") {
+      if (![...q.from, ...q.to].every(Number.isFinite)) return null;
+      const l = Math.hypot(q.to[0] - q.from[0], q.to[1] - q.from[1]);
+      if (!(l > 0)) return null;
+      const t: P2 = [(q.to[0] - q.from[0]) / l, (q.to[1] - q.from[1]) / l];
+      ends.push({ a: q.from, b: q.to, ta: t, tb: t });
+      const dx = sub(pt(q.to[0]), pt(q.from[0])), dy = sub(pt(q.to[1]), pt(q.from[1]));
+      const len = sqrtC(add(mul(dx, dx), mul(dy, dy))), inv = recipC(len), ux = mul(dx, inv), uy = mul(dy, inv);
+      forms.push({ len, at: (t) => [add(pt(q.from[0]), mul(t, ux)), add(pt(q.from[1]), mul(t, uy))], tangent: () => [ux, uy] });
+      continue;
+    }
+    if (q.kind !== "arc" || ![...q.center, q.radius, q.startDeg, q.sweepDeg].every(Number.isFinite) || !(q.radius > 0) || q.sweepDeg === 0) return null;
+    const sg = Math.sign(q.sweepDeg), f0 = q.startDeg * Math.PI / 180, f1 = (q.startDeg + q.sweepDeg) * Math.PI / 180;
+    const P = (f: number): P2 => [q.center[0] + q.radius * Math.cos(f), q.center[1] + q.radius * Math.sin(f)];
+    const T = (f: number): P2 => [-sg * Math.sin(f), sg * Math.cos(f)];
+    ends.push({ a: P(f0), b: P(f1), ta: T(f0), tb: T(f1) });
+    const phi0 = mul(pt(q.startDeg), RAD), invR = recipC(pt(q.radius));
+    const phi = (t: CIv) => add(phi0, mul(pt(sg), mul(t, invR)));
+    forms.push({
+      len: mul(pt(q.radius), mul(pt(Math.abs(q.sweepDeg)), RAD)),
+      at: (t) => { const f = phi(t); return [add(pt(q.center[0]), mul(pt(q.radius), cosI(f))), add(pt(q.center[1]), mul(pt(q.radius), sinI(f)))]; },
+      tangent: (t) => { const f = phi(t); return [mul(pt(-sg), sinI(f)), mul(pt(sg), cosI(f))]; },
+    });
+  }
+  // Tangent at every joint (and round the loop when closed): a kink is a change of contact.
+  for (let k = 0; k + 1 < ends.length + (closed ? 1 : 0); k++) {
+    const e = ends[k]!, n = ends[(k + 1) % ends.length]!, sc = Math.max(1, Math.abs(e.b[0]), Math.abs(e.b[1]));
+    if (Math.hypot(e.b[0] - n.a[0], e.b[1] - n.a[1]) > 1e-9 * sc || Math.hypot(e.tb[0] - n.ta[0], e.tb[1] - n.ta[1]) > 1e-9) return null;
+  }
+  const starts: CIv[] = [pt(0)];
+  for (const f of forms) starts.push(add(starts.at(-1)!, f.len));
+  const total = starts.at(-1)!, all: [CIv, CIv] = [[-Infinity, Infinity], [-Infinity, Infinity]];
+  const hullOf = (a: CIv | null, b: CIv): CIv => (a ? [Math.min(a[0], b[0]), Math.max(a[1], b[1])] : b);
+  const open = (S: CIv, pick: (k: number, t: CIv) => [CIv, CIv]): [CIv, CIv] => {
+    let x: CIv | null = null, y: CIv | null = null;
+    for (let k = 0; k < forms.length; k++) {
+      const lo = k === 0 ? -Infinity : starts[k]![0], hi = k === forms.length - 1 ? Infinity : starts[k + 1]![1];
+      const part = meet(S, [lo, hi]);
+      if (!(part[0] <= part[1])) continue;
+      const [px, py] = pick(k, sub(part, starts[k]!));
+      x = hullOf(x, px); y = hullOf(y, py);
+    }
+    return x && y ? [x, y] : all;
+  };
+  const over = (S: CIv, pick: (k: number, t: CIv) => [CIv, CIv]): [CIv, CIv] => {
+    if (!closed) return open(S, pick);
+    if (!(S[1] - S[0] < 1e6 * total[1])) return all;
+    let x: CIv | null = null, y: CIv | null = null;
+    for (let k = Math.floor(S[0] / total[1]); k <= Math.floor(S[1] / total[0]); k++) {
+      const part = meet(sub(S, mul(pt(k), total)), [0, total[1]]);
+      if (!(part[0] <= part[1])) continue;
+      const [px, py] = open(part, pick);
+      x = hullOf(x, px); y = hullOf(y, py);
+    }
+    return x && y ? [x, y] : all;
+  };
+  return { total, at: (S) => over(S, (k, t) => forms[k]!.at(t)), tangent: (S) => over(S, (k, t) => forms[k]!.tangent(t)) };
+}
+
 /** Interval forward mode: value and gradient over the unknowns. */
 interface Dv { readonly v: CIv; readonly d: readonly CIv[] }
 
-interface Shape { readonly n: number; readonly index: ReadonlyMap<string, number>; readonly rDriver: boolean; readonly corners: ReadonlyMap<string, readonly P2[]> }
+interface Shape {
+  readonly n: number; readonly index: ReadonlyMap<string, number>; readonly rDriver: boolean; readonly corners: ReadonlyMap<string, readonly P2[]>;
+  readonly paths: ReadonlyMap<string, { readonly path: CPath; readonly slot: number }>;
+}
 
 function shape(ch: CheckerChain): Shape | null {
   const moving = ch.links.map((l) => l.id).filter((id) => id !== ch.ground);
@@ -138,7 +215,18 @@ function shape(ch: CheckerChain): Shape | null {
   const driver = ch.joints.find((j) => j.id === ch.driver);
   const known = (id: string) => id === ch.ground || index.has(id);
   const couplings = ch.couplings ?? [], legs = ch.legs ?? [];
-  if (!driver || index.size !== moving.length || 2 * ch.joints.length + 1 + couplings.length !== 3 * moving.length) return null;
+  const pathJoints = ch.joints.filter((j) => j.kind === "C");
+  const n = 3 * moving.length + pathJoints.length;
+  if (!driver || index.size !== moving.length || 2 * ch.joints.length + 1 + couplings.length !== n) return null;
+  const paths = new Map<string, { path: CPath; slot: number }>();
+  for (const [k, j] of pathJoints.entries()) {
+    // Only a captured roller or a grooved cam is a joint; a spring or gravity can let go.
+    if (j.kind !== "C" || j.closure !== "form" || ![...j.point].every(Number.isFinite)) return null;
+    if (j.pressure && !(j.pressure.maxDeg > 0 && j.pressure.maxDeg < 90 && Math.hypot(j.pressure.along[0], j.pressure.along[1]) > 0)) return null;
+    const path = cPath(j.path, j.closed === true);
+    if (!path) return null;
+    paths.set(j.id, { path, slot: 3 * moving.length + k });
+  }
   const isLeg = (id: string) => legs.some((l) => l.id === id);
   for (const l of legs) if (!known(l.a) || !known(l.b) || ch.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return null;
   for (const c of couplings) {
@@ -152,12 +240,12 @@ function shape(ch: CheckerChain): Shape | null {
   const corners = new Map<string, P2[]>();
   for (const j of ch.joints) {
     if (!known(j.a) || !known(j.b) || j.a === j.b) return null;
-    const pts: [string, P2][] = j.kind === "R" ? [[j.a, j.at.a], [j.b, j.at.b]] : [[j.a, j.line.at], [j.b, j.point]];
+    const pts: [string, P2][] = j.kind === "R" ? [[j.a, j.at.a], [j.b, j.at.b]] : j.kind === "P" ? [[j.a, j.line.at], [j.b, j.point]] : [[j.b, j.point]];
     for (const [id, p] of pts) if (id !== ch.ground) corners.set(id, [...(corners.get(id) ?? []), p]);
     if (j.kind === "P" && !(Math.hypot(j.line.dir[0], j.line.dir[1]) > 0)) return null;
   }
   for (const l of ch.links) if (l.corners?.length && l.id !== ch.ground) corners.set(l.id, [...l.corners]);
-  return { n: 3 * moving.length, index, rDriver: driver.kind === "R", corners };
+  return { n, index, rDriver: driver.kind === "R", corners, paths };
 }
 
 function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): Dv[] {
@@ -183,10 +271,23 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
     return [dA(f.x, rx), dA(f.y, ry)];
   };
   const angle = (id: string) => frame(id)?.phi ?? k0(Z0);
+  const worldD = (id: string, gx: Dv, gy: Dv): [Dv, Dv] => {
+    const f = frame(id);
+    if (!f) return [gx, gy];
+    return [dA(f.x, dS(dM(f.c, gx), dM(f.s, gy))), dA(f.y, dA(dM(f.s, gx), dM(f.c, gy)))];
+  };
   const out: Dv[] = [];
   const values = new Map<string, Dv>();
   for (const j of ch.joints) {
     const rel = dS(angle(j.b), angle(j.a)), drives = j.id === ch.driver;
+    if (j.kind === "C") {
+      const { path, slot } = s.paths.get(j.id)!, sv = unit(slot), [gx, gy] = path.at(sv.v), [tx, ty] = path.tangent(sv.v);
+      const [ax, ay] = worldD(j.a, { v: gx, d: sv.d.map((x) => mul(x, tx)) }, { v: gy, d: sv.d.map((x) => mul(x, ty)) }), [bx, by] = world(j.b, j.point);
+      out.push(dS(ax, bx), dS(ay, by));
+      if (drives) out.push(dS(sv, k0(theta)));
+      values.set(j.id, sv);
+      continue;
+    }
     if (j.kind === "R") {
       const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
       out.push(dS(ax, bx), dS(ay, by));
@@ -280,6 +381,7 @@ function jointValues(ch: CheckerChain, s: Shape, z: readonly CIv[]): Map<string,
   const out = new Map<string, CIv>();
   for (const j of ch.joints) {
     const a = pose(j.a), b = pose(j.b);
+    if (j.kind === "C") { out.set(j.id, z[s.paths.get(j.id)!.slot]!); continue; }
     if (j.kind === "R") { out.set(j.id, mul(sub(b.phi, a.phi), DEG)); continue; }
     const len = Math.hypot(j.line.dir[0], j.line.dir[1]), d: P2 = [j.line.dir[0] / len, j.line.dir[1] / len];
     const c = cosI(a.phi), sn = sinI(a.phi);
@@ -305,18 +407,35 @@ function poseBoxesHold(s: Shape, z: readonly CIv[], seg: CheckerSegment): boolea
   return true;
 }
 
+/** cos(pressure angle) = |t × d| ≥ cos(max) over the box: t the path's world tangent, d b's sliding direction. */
+function pressureHolds(s: Shape, z: readonly CIv[], j: Extract<CheckerChain["joints"][number], { kind: "C" }>, path: CPath, v: CIv): boolean {
+  const phi = (id: string): CIv => { const k = s.index.get(id); return k === undefined ? Z0 : z[3 * k + 2]!; };
+  const [tx, ty] = path.tangent(v), fa = phi(j.a), fb = phi(j.b), ca = cosI(fa), sa = sinI(fa), cb = cosI(fb), sb = sinI(fb);
+  const len = Math.hypot(j.pressure!.along[0], j.pressure!.along[1]), ax = pt(j.pressure!.along[0] / len), ay = pt(j.pressure!.along[1] / len);
+  const wtx = sub(mul(ca, tx), mul(sa, ty)), wty = add(mul(sa, tx), mul(ca, ty));
+  const wdx = sub(mul(cb, ax), mul(sb, ay)), wdy = add(mul(sb, ax), mul(cb, ay));
+  const cross = sub(mul(wtx, wdy), mul(wty, wdx)), least = cross[0] > 0 ? cross[0] : cross[1] < 0 ? -cross[1] : 0;
+  return least >= Math.cos(j.pressure!.maxDeg * Math.PI / 180) * (1 + 1e-12);
+}
+
 function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFault | CIv[] {
   const lo = Math.min(seg.from, seg.to), hi = Math.max(seg.from, seg.to);
   const toSolver = (a: number, b: number): CIv => (s.rDriver ? mul([a, b], RAD) : [a, b]);
   const theta = toSolver(lo, hi), thetaMid = midOf(theta);
   const K = krawczyk(ch, s, seg.box, theta, thetaMid);
   if (!K || !K.every((k, i) => inside(k, seg.box[i]!))) return "krawczyk";
-  const z = contract(ch, s, K.map((k, i) => meet(k, seg.box[i]!)), theta, thetaMid, 2);
+  // More passes than the solver's three, so the checker's own z is at least as tight as what it stored.
+  const z = contract(ch, s, K.map((k, i) => meet(k, seg.box[i]!)), theta, thetaMid, 8);
   if (!z.every((x, i) => held(x, seg.u[i]!))) return "enclosure";
   for (const [id, v] of jointValues(ch, s, z)) {
     const stored = seg.joints[id], j = ch.joints.find((x) => x.id === id)!;
-    const reach = j.kind === "R" ? 0 : Math.hypot(...j.point) + Math.hypot(...j.line.at);
-    if (!stored || !heldBy(v, stored, j.kind === "R" ? 0 : poseSlack(s, seg.u, reach))) return "joint";
+    const extra = j.kind === "P" ? poseSlack(s, seg.u, Math.hypot(...j.point) + Math.hypot(...j.line.at)) : 0;
+    if (!stored || !heldBy(v, stored, extra)) return "joint";
+    if (j.kind === "C") {
+      const { path } = s.paths.get(j.id)!;
+      if (!j.closed && !(v[0] >= 0 && v[1] <= path.total[0])) return "track";
+      if (j.pressure && !pressureHolds(s, z, j, path, v)) return "pressure";
+    }
     if ((j.stops?.min !== undefined && !(v[0] >= j.stops.min)) || (j.stops?.max !== undefined && !(v[1] <= j.stops.max))) return "stop";
   }
   if (!poseBoxesHold(s, z, seg)) return "pose";
