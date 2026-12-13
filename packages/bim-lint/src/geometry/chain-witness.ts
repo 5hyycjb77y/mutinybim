@@ -9,7 +9,10 @@
  *   R, point pa on a and pb on b:   Wa(pa) − Wb(pb) = 0
  *   P, line (q, d) on a, point p on b:   d̂a × (Wb(p) − Wa(q)) = 0,   φb − φa = α
  *   C, path Γ on a (line and arc pieces), point p on b, one more unknown s:   Wa(Γ(s)) − Wb(p) = 0
- * and one for the driver:  R  φb − φa = θ;   P  d̂a · (Wb(p) − Wa(q)) = s;   C  s = θ.
+ *   H, a screw: P's two, and with one more unknown ψ (degrees of the screw) a third:
+ *      360·(d̂a · (Wb(p) − Wa(q)) − e) − lead·ψ = 0,  e in the lash band, lead as declared
+ * and one for the driver:  R  φb − φa = θ;   P  d̂a · (Wb(p) − Wa(q)) = s;   C  s = θ;   H  ψ = θ (degrees).
+ * Unknowns run: poses, then each path's s, then each screw's ψ, in joint order.
  * Per coupling, one:  Σ ratioₖ · value(jointₖ) − offset = 0, value in degrees (R) or length (P),
  * or a leg's length |Wb(to) − Wa(at)| (a rope). A rope must name a hanging body on a slide
  * with a stop; the stops are checked like any other. A path must be form-closed and tangent at
@@ -49,6 +52,8 @@ export interface CheckerChain {
     | { readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number; readonly stops?: Stops }
     | { readonly id: string; readonly kind: "C"; readonly a: string; readonly b: string; readonly path: readonly CPiece[]; readonly point: P2; readonly closed?: boolean;
       readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly play?: CRatio; readonly stops?: Stops }
+    | { readonly id: string; readonly kind: "H"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number;
+      readonly lead: CRatio; readonly lash?: CRatio; readonly stops?: Stops; readonly thread?: unknown }
   )[];
   readonly driver: string;
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string } }[];
@@ -208,6 +213,7 @@ interface Dv { readonly v: CIv; readonly d: readonly CIv[] }
 interface Shape {
   readonly n: number; readonly index: ReadonlyMap<string, number>; readonly rDriver: boolean; readonly corners: ReadonlyMap<string, readonly P2[]>;
   readonly paths: ReadonlyMap<string, { readonly path: CPath; readonly slot: number; readonly e: CIv }>;
+  readonly screws: ReadonlyMap<string, { readonly slot: number; readonly lead: CIv; readonly lash: CIv }>;
 }
 
 /** A ratio or offset: a number, or an interval [lo, hi] (tolerance, stretch). */
@@ -225,9 +231,10 @@ function shape(ch: CheckerChain): Shape | null {
   const driver = ch.joints.find((j) => j.id === ch.driver);
   const known = (id: string) => id === ch.ground || index.has(id);
   const couplings = ch.couplings ?? [], legs = ch.legs ?? [];
-  const pathJoints = ch.joints.filter((j) => j.kind === "C");
-  const n = 3 * moving.length + pathJoints.length;
-  if (!driver || index.size !== moving.length || 2 * ch.joints.length + 1 + couplings.length !== n) return null;
+  const pathJoints = ch.joints.filter((j) => j.kind === "C"), screwJoints = ch.joints.filter((j) => j.kind === "H");
+  const n = 3 * moving.length + pathJoints.length + screwJoints.length;
+  if (!driver || index.size !== moving.length || 2 * ch.joints.length + screwJoints.length + 1 + couplings.length !== n) return null;
+  if (!ch.joints.every((j) => j.kind === "R" || j.kind === "P" || j.kind === "C" || j.kind === "H")) return null;
   const paths = new Map<string, { path: CPath; slot: number; e: CIv }>();
   for (const [k, j] of pathJoints.entries()) {
     // Only a captured roller or a grooved cam is a joint; a spring or gravity can let go.
@@ -243,6 +250,15 @@ function shape(ch: CheckerChain): Shape | null {
     if (!e || !(Math.max(Math.abs(e[0]), Math.abs(e[1])) * Math.max(Math.abs(kap[0]), Math.abs(kap[1])) < 1)) return null;
     paths.set(j.id, { path, slot: 3 * moving.length + k, e });
   }
+  // A screw: a nonzero lead (an interval allowed); lash b ≥ 0 is the band [−b/2, b/2], a pair is the band.
+  const screws = new Map<string, { slot: number; lead: CIv; lash: CIv }>();
+  for (const [k, j] of screwJoints.entries()) {
+    if (j.kind !== "H" || !ratioFine(j.lead, true)) return null;
+    const b = j.lash, lash: CIv | null = b === undefined ? Z0 : typeof b === "number" ? (Number.isFinite(b) && b >= 0 ? [-b / 2, b / 2] : null)
+      : Array.isArray(b) && b.length === 2 && Number.isFinite(b[0]) && Number.isFinite(b[1]) && b[0] <= b[1] ? [b[0], b[1]] : null;
+    if (!lash || ![...j.line.at, ...j.point].every(Number.isFinite)) return null;
+    screws.set(j.id, { slot: 3 * moving.length + pathJoints.length + k, lead: ivOf(j.lead), lash });
+  }
   const isLeg = (id: string) => legs.some((l) => l.id === id);
   for (const l of legs) if (!known(l.a) || !known(l.b) || ch.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return null;
   for (const c of couplings) {
@@ -256,12 +272,12 @@ function shape(ch: CheckerChain): Shape | null {
   const corners = new Map<string, P2[]>();
   for (const j of ch.joints) {
     if (!known(j.a) || !known(j.b) || j.a === j.b) return null;
-    const pts: [string, P2][] = j.kind === "R" ? [[j.a, j.at.a], [j.b, j.at.b]] : j.kind === "P" ? [[j.a, j.line.at], [j.b, j.point]] : [[j.b, j.point]];
+    const pts: [string, P2][] = j.kind === "R" ? [[j.a, j.at.a], [j.b, j.at.b]] : j.kind === "P" || j.kind === "H" ? [[j.a, j.line.at], [j.b, j.point]] : [[j.b, j.point]];
     for (const [id, p] of pts) if (id !== ch.ground) corners.set(id, [...(corners.get(id) ?? []), p]);
-    if (j.kind === "P" && !(Math.hypot(j.line.dir[0], j.line.dir[1]) > 0)) return null;
+    if ((j.kind === "P" || j.kind === "H") && !(Math.hypot(j.line.dir[0], j.line.dir[1]) > 0)) return null;
   }
   for (const l of ch.links) if (l.corners?.length && l.id !== ch.ground) corners.set(l.id, [...l.corners]);
-  return { n, index, rDriver: driver.kind === "R", corners, paths };
+  return { n, index, rDriver: driver.kind === "R", corners, paths, screws };
 }
 
 function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): Dv[] {
@@ -324,6 +340,14 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): D
     out.push(dS(dM(dx, vy), dM(dy, vx)));
     out.push(dS(rel, k0(mul(pt(j.angleDeg ?? 0), RAD))));
     const travel = dA(dM(dx, vx), dM(dy, vy));
+    if (j.kind === "H") {
+      // 360·(travel − e) − lead·ψ: the declared lead and lash, restated.
+      const { slot, lead, lash } = s.screws.get(j.id)!, psi = unit(slot);
+      out.push(dS(dS(dK(travel, 360), dKI(psi, lead)), k0(mul(pt(360), lash))));
+      if (drives) out.push(dS(psi, k0(theta)));
+      values.set(j.id, psi);
+      continue;
+    }
     if (drives) out.push(dS(travel, k0(theta)));
     values.set(j.id, travel);
   }
@@ -404,6 +428,7 @@ function jointValues(ch: CheckerChain, s: Shape, z: readonly CIv[]): Map<string,
   for (const j of ch.joints) {
     const a = pose(j.a), b = pose(j.b);
     if (j.kind === "C") { out.set(j.id, z[s.paths.get(j.id)!.slot]!); continue; }
+    if (j.kind === "H") { out.set(j.id, z[s.screws.get(j.id)!.slot]!); continue; }
     if (j.kind === "R") { out.set(j.id, mul(sub(b.phi, a.phi), DEG)); continue; }
     const len = Math.hypot(j.line.dir[0], j.line.dir[1]), d: P2 = [j.line.dir[0] / len, j.line.dir[1] / len];
     const c = cosI(a.phi), sn = sinI(a.phi);

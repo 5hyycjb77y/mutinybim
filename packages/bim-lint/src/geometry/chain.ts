@@ -12,6 +12,18 @@
  *   P joint, line (q, d) on a, point p on b:  d̂a × (Wb(p) − Wa(q)) = 0,  φb − φa = α  (2)
  *   driver R:  φb − φa = θ        driver P:  d̂a · (Wb(p) − Wa(q)) = s       (1)
  *   coupling:  Σ ratioₖ · value(jointₖ) = offset                             (1)
+ *   H joint (screw), as P plus a screw angle ψ (degrees, one more unknown):
+ *              360·(travel − e) − lead·ψ = 0,  e ∈ the lash band             (1)
+ *   driver H:  ψ = θ, in degrees of the screw                                (1)
+ *
+ * A lead screw's axis lies in the plane and it turns about that axis, out of the plane: its
+ * turning is not a planar pose. So H is a slide (the nut on b runs along the axis, a line on
+ * a) whose travel is tied to ψ, a scalar unknown of its own, by the lead. No phantom link
+ * spins in the plane to stand for the screw, as the older coupling [{nut, 1}, {screw, −L/360}]
+ * needs; the driver, the stops and couplings read ψ in degrees of the screw (3600 = ten turns).
+ * The lead may be an interval (a pitch tolerance) and the lash a band: every enclosure holds
+ * the pose for every admissible value. Self-locking is never proven: screwSelfLocking() states
+ * it from a declared friction and thread as an assumption.
  *
  * A coupling ties joint values with fixed ratios: a gear pair, a rack and pinion, a
  * screw. value is in degrees for R and length units for P, as stops are. Those rows are
@@ -46,7 +58,7 @@ export interface ChainLink {
   /** Outline points in the link's own frame, for pose boxes. Default: its joint points. */
   readonly corners?: readonly P2[];
 }
-/** Inclusive limits on a joint's value: degrees for R, length units for P. */
+/** Inclusive limits on a joint's value: degrees for R and for H (the screw's angle), length units for P and C. */
 export interface JointStops { readonly min?: number; readonly max?: number }
 export type ChainJoint =
   | { readonly id: string; readonly kind: "R"; readonly a: string; readonly b: string; readonly at: { readonly a: P2; readonly b: P2 }; readonly stops?: JointStops }
@@ -78,8 +90,62 @@ export type ChainJoint =
      */
     readonly play?: Ratio;
     readonly stops?: JointStops;
+  }
+  | {
+    /**
+     * A lead screw (H). The nut, `point` on b, slides along the screw's axis, the line (at, dir)
+     * fixed on a, held at φb − φa = angleDeg like a P joint. One more unknown, ψ, the screw's angle
+     * in degrees, which is the joint's value (driver, stops and couplings read it):
+     *   travel = lead·ψ/360 + e,  e ∈ lash band.
+     */
+    readonly id: string; readonly kind: "H"; readonly a: string; readonly b: string;
+    readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2;
+    readonly angleDeg?: number;
+    /** Travel along dir per turn (length units per 360° of ψ). Signed, nonzero; an interval is a
+     * pitch tolerance. A left-hand thread, or a screw turned the other way, is a negative lead. */
+    readonly lead: Ratio;
+    /** Axial lash between nut and screw (length units). A number b ≥ 0 is the total lash, the nut
+     * anywhere in [−b/2, b/2] of its nominal; a pair [lo, hi] (lo ≤ hi) is the band itself. */
+    readonly lash?: Ratio;
+    /** Limits on ψ in degrees of the screw (3600 = ten turns), as for R. */
+    readonly stops?: JointStops;
+    /** Declared, never proven: the thread's mean diameter, the friction coefficient (an interval
+     * allowed) and the flank half-angle (0 square, 14.5 Acme, 30 ISO metric). Read by screwSelfLocking. */
+    readonly thread?: { readonly meanDia: number; readonly mu: Ratio; readonly flankDeg?: number };
   };
 type PathJoint = Extract<ChainJoint, { kind: "C" }>;
+type ScrewJoint = Extract<ChainJoint, { kind: "H" }>;
+/** A screw's lash as the band [lo, hi] of axial offsets; [0, 0] without lash; null if malformed. */
+export function lashBand(lash: Ratio | undefined): I | null {
+  if (lash === undefined) return [0, 0];
+  if (typeof lash === "number") return Number.isFinite(lash) && lash >= 0 ? [-lash / 2, lash / 2] : null;
+  if (!Array.isArray(lash) || lash.length !== 2) return null;
+  const [lo, hi] = lash;
+  return Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi ? [lo, hi] : null;
+}
+/**
+ * Whether a screw holds its load without a brake: a declared assumption, never a proof. With lead
+ * angle λ (tan λ = |lead| / (π·meanDia)), friction μ and flank half-angle α, the nut cannot drive
+ * the screw back when μ > tan λ · cos α (Shigley, power screws: lowering torque stays positive).
+ * "locks" needs the least μ over the worst lead; "backdrives" the largest μ under the least lead;
+ * otherwise "depends". Dynamic friction, vibration and lubrication can each undo a lock: a real
+ * load-holding screw still wants a brake or a declared check.
+ */
+export function screwSelfLocking(j: ScrewJoint): { readonly verdict: "locks" | "backdrives" | "depends"; readonly leadAngleDeg: readonly [number, number]; readonly muNeeded: readonly [number, number]; readonly assumption: string } | null {
+  const t = j.thread, lead = asI(j.lead);
+  if (!t || !(t.meanDia > 0) || !ratioOk(j.lead, true) || !ratioOk(t.mu, false)) return null;
+  const alpha = ((t.flankDeg ?? 0) * Math.PI) / 180, mu = asI(t.mu);
+  if (!(Math.abs(alpha) < Math.PI / 2) || mu[0] < 0) return null;
+  const lo = Math.min(Math.abs(lead[0]), Math.abs(lead[1])), hi = Math.max(Math.abs(lead[0]), Math.abs(lead[1]));
+  const tan = [lo / (Math.PI * t.meanDia), hi / (Math.PI * t.meanDia)] as const;
+  const need = [tan[0] * Math.cos(alpha), tan[1] * Math.cos(alpha)] as const;
+  const verdict = mu[0] > need[1] ? "locks" : mu[1] < need[0] ? "backdrives" : "depends";
+  return {
+    verdict, leadAngleDeg: [Math.atan(tan[0]) * 180 / Math.PI, Math.atan(tan[1]) * 180 / Math.PI], muNeeded: need,
+    assumption: `${j.id}: declared μ ${mu[0] === mu[1] ? mu[0] : `[${mu[0]}, ${mu[1]}]`} on a ${t.meanDia} mean-diameter thread, flank ${t.flankDeg ?? 0}°; ` +
+      `self-locking when μ > tan λ·cos α (static friction, no vibration): ${verdict}`,
+  };
+}
 /** A path joint's play as the band [lo, hi] of normal offsets; [0, 0] without play; null if malformed. */
 export function playBand(play: Ratio | undefined): I | null {
   if (play === undefined) return [0, 0];
@@ -89,9 +155,9 @@ export function playBand(play: Ratio | undefined): I | null {
   return Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi ? [lo, hi] : null;
 }
 /**
- * Σ ratioₖ · value(jointₖ) = offset, values in degrees (R) or length units (P).
+ * Σ ratioₖ · value(jointₖ) = offset, values in degrees (R, and H: the screw's angle ψ) or length units (P).
  * External spur pair z1, z2 on hinges g1, g2: [{g1, z1}, {g2, z2}]; rack x and pinion θ of
- * pitch radius r: [{rack, 1}, {pinion, −r·π/180}]; screw of lead L: [{nut, 1}, {screw, −L/360}].
+ * pitch radius r: [{rack, 1}, {pinion, −r·π/180}]; screw of lead L: [{nut, 1}, {screw, −L/360}], or an H joint, which needs no spinning link.
  * A ratio or the offset may be an interval [lo, hi]: a tolerance (sheave or pitch radius) or a
  * band (rope stretch, backlash as a band on the offset). Every enclosure then holds the pose for
  * every admissible value, so a Blocked needs contact at all of them.
@@ -122,7 +188,7 @@ export interface PlanarChain {
   readonly couplings?: readonly ChainCoupling[];
   /** Measured lengths, for ropes. Default none. */
   readonly legs?: readonly ChainLeg[];
-  /** The joint whose value is driven. Its range is in degrees (R) or length units (P). */
+  /** The joint whose value is driven. Its range is in degrees (R, and H: the screw's angle) or length units (P, C). */
   readonly driver: string;
 }
 /** A guess at each moving link's pose at the start: it picks the assembly branch. */
@@ -183,10 +249,12 @@ interface Compiled {
   readonly scale: readonly number[];
   /** P joints that hold a rope taut: reaching their stops means slack. */
   readonly hanging: ReadonlySet<string>;
-  /** Some path joint has play: its roots are bands, so boxes are grown per unknown (see grow). */
+  /** Some path joint has play, or a screw lash or a lead tolerance: its roots are bands, so boxes are grown per unknown (see grow). */
   readonly band: boolean;
   /** Path joints: the compiled path and the slot of s in u. */
   readonly paths: ReadonlyMap<string, { readonly path: CompiledPath; readonly slot: number; readonly e: I }>;
+  /** Screw joints: the slot of ψ (degrees) in u, the lead and the lash band. */
+  readonly screws: ReadonlyMap<string, { readonly slot: number; readonly lead: I; readonly lash: I }>;
 }
 
 function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: ChainHalt; readonly detail: string } {
@@ -194,7 +262,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   const moving = chain.links.map((l) => l.id).filter((id) => id !== chain.ground);
   const index = new Map(moving.map((id, k) => [id, k]));
   const pathJoints = chain.joints.filter((j): j is PathJoint => j.kind === "C");
-  const n = 3 * moving.length + pathJoints.length;
+  const screwJoints = chain.joints.filter((j): j is ScrewJoint => j.kind === "H");
+  const n = 3 * moving.length + pathJoints.length + screwJoints.length;
   const driver = chain.joints.find((j) => j.id === chain.driver);
   if (!driver) return bad(`no driver joint "${chain.driver}"`);
   const known = (id: string) => id === chain.ground || index.has(id);
@@ -212,6 +281,14 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     if (!e || !(Math.max(Math.abs(e[0]), Math.abs(e[1])) * Math.max(Math.abs(kap[0]), Math.abs(kap[1])) < 1)) return bad(`${j.id}'s play must be at least 0, or a band lo ≤ hi, and less than every arc's radius`);
     paths.set(j.id, { path, slot: 3 * moving.length + k, e });
   }
+  // Screws: ψ after every path's s, in joint order (the checker lays u out the same way).
+  const screws = new Map<string, { slot: number; lead: I; lash: I }>();
+  for (const [k, j] of screwJoints.entries()) {
+    const lash = lashBand(j.lash);
+    if (!ratioOk(j.lead, true) || !lash || !(Math.hypot(j.line.dir[0], j.line.dir[1]) > 0) || ![...j.line.at, ...j.point].every(Number.isFinite))
+      return bad(`${j.id} needs a finite nonzero lead, a lash of at least 0 (or a band lo ≤ hi) and a slide direction`);
+    screws.set(j.id, { slot: 3 * moving.length + pathJoints.length + k, lead: asI(j.lead), lash });
+  }
   const legs = chain.legs ?? [];
   for (const l of legs) {
     if (!known(l.a) || !known(l.b) || chain.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return bad(`leg ${l.id} names an unknown link or reuses a joint id`);
@@ -228,12 +305,12 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       return bad(`rope ${c.id} names no hanging body on a slide with a stop to keep it taut`, "wrap-tension-undeclared");
     hanging.add(hang.id);
   }
-  const rows = 2 * chain.joints.length + 1 + couplings.length;
+  const rows = 2 * chain.joints.length + screwJoints.length + 1 + couplings.length;
   if (rows !== n) return bad(`${n} unknowns but ${rows} equations: not a one-input chain`);
   const corners = new Map<string, P2[]>();
   const note = (id: string, p: P2) => { if (id !== chain.ground) corners.set(id, [...(corners.get(id) ?? []), p]); };
   for (const j of chain.joints) {
-    if (j.kind === "R") { note(j.a, j.at.a); note(j.b, j.at.b); } else if (j.kind === "P") { note(j.a, j.line.at); note(j.b, j.point); } else note(j.b, j.point);
+    if (j.kind === "R") { note(j.a, j.at.a); note(j.b, j.at.b); } else if (j.kind === "P" || j.kind === "H") { note(j.a, j.line.at); note(j.b, j.point); } else note(j.b, j.point);
   }
   for (const l of chain.links) if (l.corners?.length && l.id !== chain.ground) corners.set(l.id, [...l.corners]);
   const evaluate = (u: readonly I[], theta: I): D[] => {
@@ -290,6 +367,14 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
         eqs.push(dSub(dMul(dx, vy), dMul(dy, vx)));
         eqs.push(dSub(rel, dConst(mul(pt(j.angleDeg ?? 0), DEG_TO_RAD), n)));
         const travel = dAdd(dMul(dx, vx), dMul(dy, vy));
+        if (j.kind === "H") {
+          // 360·(travel − e) − lead·ψ = 0: every constant exact, so no 1/360 to round.
+          const { slot, lead, lash } = screws.get(j.id)!, psi = v(slot);
+          eqs.push(dSub(dSub(dScale(travel, 360), dScaleI(psi, lead)), dConst(mul(pt(360), lash), n)));
+          if (j === driver) driverRow = eqs.length, eqs.push(dSub(psi, dConst(theta, n)));
+          values.set(j.id, psi);
+          continue;
+        }
         if (j === driver) driverRow = eqs.length, eqs.push(dSub(travel, dConst(theta, n)));
         values.set(j.id, travel);
       }
@@ -316,12 +401,16 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   // through the origin has no other length in it).
   let L = travel;
   for (const j of chain.joints) {
-    for (const p of j.kind === "R" ? [j.at.a, j.at.b] : j.kind === "P" ? [j.line.at, j.point] : [j.point]) L = Math.max(L, Math.abs(p[0]), Math.abs(p[1]));
+    for (const p of j.kind === "R" ? [j.at.a, j.at.b] : j.kind === "P" || j.kind === "H" ? [j.line.at, j.point] : [j.point]) L = Math.max(L, Math.abs(p[0]), Math.abs(p[1]));
     if (j.kind === "C") for (const q of j.path) L = Math.max(L, ...(q.kind === "line" ? [...q.from, ...q.to] : [q.center[0], q.center[1]]).map((x) => Math.abs(x) + (q.kind === "arc" ? q.radius : 0)));
   }
   const len = Math.max(1, L);
   const scale = Array.from({ length: n }, (_, i) => (i < 3 * moving.length && i % 3 === 2 ? 1 : len));
-  return { n, moving, index, driver, eval: evaluate, full, corners, scale, hanging, paths, band: [...paths.values()].some((q) => q.e[0] < q.e[1]) };
+  // ψ in degrees moves 360/|lead| times the nut's travel: its box radius follows, so a box that
+  // holds the nut's travel holds the screw's angle.
+  for (const q of screws.values()) scale[q.slot] = (360 * len) / Math.min(Math.abs(q.lead[0]), Math.abs(q.lead[1]));
+  const band = [...paths.values()].some((q) => q.e[0] < q.e[1]) || [...screws.values()].some((q) => q.lash[0] < q.lash[1] || q.lead[0] < q.lead[1]);
+  return { n, moving, index, driver, eval: evaluate, full, corners, scale, hanging, paths, screws, band };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
@@ -511,6 +600,7 @@ function readSegment(chain: PlanarChain, c: Compiled, from: number, to: number, 
   for (const j of chain.joints) {
     const a = pose(j.a), b = pose(j.b);
     if (j.kind === "C") { joints[j.id] = K[c.paths.get(j.id)!.slot]!; continue; }
+    if (j.kind === "H") { joints[j.id] = K[c.screws.get(j.id)!.slot]!; continue; }
     if (j.kind === "R") { joints[j.id] = mul(sub(b.phi, a.phi), RAD_TO_DEG); continue; }
     const len = Math.hypot(j.line.dir[0], j.line.dir[1]), d: P2 = [j.line.dir[0] / len, j.line.dir[1] / len];
     const w = (p: typeof a, q: P2): [I, I] => {
@@ -556,8 +646,11 @@ function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt
 export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
   const segments: ChainSegment[] = [];
   const halt = (reason: ChainHalt, detail: string, at: number): ChainProof => ({ state: "not-proven", reason, detail, certifiedTo: at, segments });
-  const slideDriver = chain.joints.find((j) => j.id === chain.driver)?.kind !== "R";
-  const c = compile(chain, slideDriver ? Math.max(Math.abs(run.from), Math.abs(run.to)) : 0);
+  const dj = chain.joints.find((j) => j.id === chain.driver), reach = Math.max(Math.abs(run.from), Math.abs(run.to));
+  // A slide driver's range is a length; a screw driver's is degrees, lead/360 of a length each.
+  const travel = dj?.kind === "P" || dj?.kind === "C" ? reach
+    : dj?.kind === "H" && ratioOk(dj.lead, true) ? (reach * Math.max(Math.abs(asI(dj.lead)[0]), Math.abs(asI(dj.lead)[1]))) / 360 : 0;
+  const c = compile(chain, travel);
   if ("halt" in c) return halt(c.halt, c.detail, run.from);
   const guess = c.moving.flatMap((id) => {
     const p = run.start[id];
@@ -571,6 +664,18 @@ export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
     const wx = pb.x + Math.cos(tb) * j.point[0] - Math.sin(tb) * j.point[1], wy = pb.y + Math.sin(tb) * j.point[0] + Math.cos(tb) * j.point[1];
     const lx = Math.cos(ta) * (wx - pa.x) + Math.sin(ta) * (wy - pa.y), ly = -Math.sin(ta) * (wx - pa.x) + Math.cos(ta) * (wy - pa.y);
     guess[c.paths.get(j.id)!.slot] = nearestS(c.paths.get(j.id)!.path, [lx, ly]);
+  }
+  // Each screw's ψ starts at the driver value if it drives, else where the nut's start travel puts it.
+  for (const j of chain.joints) {
+    if (j.kind !== "H") continue;
+    const { slot, lead, lash } = c.screws.get(j.id)!;
+    if (j.id === chain.driver) { guess[slot] = run.from; continue; }
+    const pa = run.start[j.a] ?? { x: 0, y: 0, deg: 0 }, pb = run.start[j.b] ?? { x: 0, y: 0, deg: 0 };
+    const ta = pa.deg * Math.PI / 180, tb = pb.deg * Math.PI / 180, len = Math.hypot(j.line.dir[0], j.line.dir[1]);
+    const qx = pa.x + Math.cos(ta) * j.line.at[0] - Math.sin(ta) * j.line.at[1], qy = pa.y + Math.sin(ta) * j.line.at[0] + Math.cos(ta) * j.line.at[1];
+    const px = pb.x + Math.cos(tb) * j.point[0] - Math.sin(tb) * j.point[1], py = pb.y + Math.sin(tb) * j.point[0] + Math.cos(tb) * j.point[1];
+    const dx = (Math.cos(ta) * j.line.dir[0] - Math.sin(ta) * j.line.dir[1]) / len, dy = (Math.sin(ta) * j.line.dir[0] + Math.cos(ta) * j.line.dir[1]) / len;
+    guess[slot] = (360 * (dx * (px - qx) + dy * (py - qy) - mid(lash))) / mid(lead);
   }
   let u = guess.every(Number.isFinite) ? newton(c, driverF(c, run.from), guess) : null;
   if (!u) return halt("start-not-assembled", "float Newton found no closed pose near the start guess", run.from);
