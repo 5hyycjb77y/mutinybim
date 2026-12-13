@@ -117,6 +117,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   }, 120_000);
 
+  // This runner attests no link inventory, so the "$linked-inventory" row could be anywhere: no Clear,
+  // and a witnessed hit withholds its bracket. bim-script's four-fold-example test runs it attested.
+  it("four-fold-bay-door: without an attested link inventory, A is Not proven, B is Blocked unbracketed, C binds", async () => {
+    const result = await run("four-fold-bay-door");
+    const bays = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value as Record<string, unknown>]));
+    const onlyInventory = [{ obstacleId: "$linked-inventory", reason: "no-trusted-link-bound", travel: 0 }];
+    expect(bays["Bay A"]).toMatchObject({ state: "not-proven", contacts: [], unresolved: onlyInventory, witness: { state: "certified" } });
+    expect(bays["Bay B"]).toMatchObject({ state: "blocked", verdict: "blocked", firstContact: null,
+      contacts: [{ linkId: "jambLeaf", obstacleId: "study-b-cabinet" }] });
+    expect(bays["Bay C"]).toMatchObject({ state: "not-proven", verdict: "not_proven", witness: { state: "halted" } });
+  }, 120_000);
+
   it("deliverable-matrix: reports and places only a synthetic review sheet through the core tools", async () => {
     const result = await run("deliverable-matrix");
     expect(result.steps).toBe(3);

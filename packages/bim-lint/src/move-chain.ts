@@ -45,13 +45,18 @@ export interface ChainMove {
 }
 export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
   kind: "chain";
-  firstContact: { at: readonly [number, number]; linkId: string; partId: string; obstacleId: string; overlapMm: number } | null;
+  /** Witnessed contacts (exact bodies, a certified overlapping pose). At most the first one found. */
+  contacts: ChainContact[];
+  /** The first-contact bracket; null when an unresolved obstacle could come earlier. */
+  firstContact: ChainContact | null;
   unresolvedEvidence: { obstacleId: string; reason: string; travel: number }[];
   /** Proven driver travel from `from`, in the driver's unit. */
   prefix: { travel: number; includesLimit: boolean; limits: MovePrefix["limits"] };
   /** The shared Moves answer: verdict, reasons, assumptions and the mutiny.witness/1 proof. */
   proof: ProofAnswer;
 }
+
+export interface ChainContact { at: readonly [number, number]; linkId: string; partId: string; obstacleId: string; overlapMm: number }
 
 export const DRAWN_AT_FROM: Assumption = {
   id: "parts-drawn-at-from",
@@ -162,10 +167,22 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     solids.push(linkSolid(map, linkId, partIds[k]!, body, spec.start[linkId] ?? { x: 0, y: 0, deg: 0 }));
   }
   if (badMap) unresolvedEvidence.push({ obstacleId: spec.links[badMap] ?? badMap, reason: "link-not-in-chain-or-no-start-pose", travel: 0 });
+  // Only pieces that meet some link's swept box over the whole certified travel can matter.
+  const reachBoxes = solids.flatMap((s) => s.pieces.map((piece) => {
+    let all: { u: I; v: I; w: I } | null = null;
+    for (const seg of chainProof.segments) {
+      const pose = poseOf(seg, s.linkId);
+      if (!pose) continue;
+      const b = sweptBox(piece, pose, s.reach);
+      all = all ? { u: [Math.min(all.u[0], b.u[0]), Math.max(all.u[1], b.u[1])], v: [Math.min(all.v[0], b.v[0]), Math.max(all.v[1], b.v[1])], w: b.w } : b;
+    }
+    return all;
+  })).filter((b): b is { u: I; v: I; w: I } => b !== null);
   const obstacles = obstacleBodies.filter(([, b]) => b.grade === "exact" || b.grade === "outer")
-    .flatMap(([id, b]) => b.pieces.map((piece) => ({ id, grade: b.grade, piece, box: planeBoxOf(map, aabbOfPoints(piece.points)) })));
+    .flatMap(([id, b]) => b.pieces.map((piece) => ({ id, grade: b.grade, piece, box: planeBoxOf(map, aabbOfPoints(piece.points)) })))
+    .filter((o) => reachBoxes.some((r) => !gapPositive(r, o.box)));
 
-  let firstContact: ChainMoveAnswer["firstContact"] = null;
+  let firstContact: ChainContact | null = null;
   const dir = Math.sign(spec.to - spec.from);
   const provenTo = chainProof.state === "certified" ? spec.to : chainProof.certifiedTo;
   /** Up to four leaf widths past seg.from, in half-leaf steps, within the certified travel. */
@@ -225,19 +242,22 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     }
     return false;
   };
-  if (!unresolvedEvidence.length) for (const seg of chainProof.segments) if (scan(seg, 0)) break;
+  // Known geometry is always scanned: an unresolved record elsewhere withholds the bracket and
+  // any Clear, but cannot erase a witnessed contact (as checkTurnMove).
+  for (const seg of chainProof.segments) if (scan(seg, 0)) break;
 
-  const contactFirst = firstContact as ChainMoveAnswer["firstContact"];
+  const contact = firstContact as ChainContact | null;
   const unknownAt = unresolvedEvidence.reduce((t, e) => Math.min(t, e.travel), Infinity);
-  const contactAt = contactFirst ? Math.min(progress(contactFirst.at[0]), progress(contactFirst.at[1])) : Infinity;
+  const contactAt = contact ? Math.min(progress(contact.at[0]), progress(contact.at[1])) : Infinity;
   const halted = chainProof.state === "not-proven" ? progress(chainProof.certifiedTo) : Infinity;
   const travel = Math.min(unknownAt, contactAt, halted, progress(spec.to));
   const unresolved = [...new Set(unresolvedEvidence.map((e) => e.obstacleId))].sort();
-  const state: ChainMoveAnswer["state"] = contactFirst && contactAt <= unknownAt ? "blocked" : unresolved.length || chainProof.state === "not-proven" ? "not-proven" : "clear";
-  const limits: MovePrefix["limits"] = state === "blocked" && contactFirst ? [{ kind: "witness", obstacleId: contactFirst.obstacleId }]
+  const state: ChainMoveAnswer["state"] = contact ? "blocked" : unresolved.length || chainProof.state === "not-proven" ? "not-proven" : "clear";
+  const bracket = contact && contactAt <= unknownAt ? contact : null;
+  const limits: MovePrefix["limits"] = bracket ? [{ kind: "witness", obstacleId: bracket.obstacleId }]
     : unresolvedEvidence.filter((e) => e.travel === travel).map((e) => ({ kind: "uncertainty" as const, obstacleId: e.obstacleId }));
-  const proof = proofOf(state === "blocked" && contactFirst ? { grade: "exact", withId: contactFirst.obstacleId, at: contactFirst.at[0] }
+  const proof = proofOf(contact ? { grade: "exact", withId: contact.obstacleId, at: contact.at[0] }
     : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined);
-  return { kind: "chain", state, firstContact: state === "blocked" ? contactFirst : null, unresolved, unresolvedEvidence,
+  return { kind: "chain", state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
     prefix: { travel, includesLimit: limits.length === 0 && state === "clear", limits }, coverage: [...coverage, ...massing], basis, proof };
 }

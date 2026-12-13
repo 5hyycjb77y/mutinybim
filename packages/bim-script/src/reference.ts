@@ -2419,7 +2419,8 @@ export interface TurnMoveAnswer {
 /** A planar chain move. proof is the shared Moves answer with its mutiny.witness/1 proof. */
 export interface ChainMoveAnswer {
   kind:"chain"; state:"clear"|"blocked"|"not-proven";
-  firstContact:{at:readonly [number,number];linkId:string;partId:string;obstacleId:string;overlapMm:number}|null;
+  contacts:{at:readonly [number,number];linkId:string;partId:string;obstacleId:string;overlapMm:number}[];
+  firstContact:ChainMoveAnswer["contacts"][number]|null;
   unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
   prefix:{travel:number;includesLimit:boolean;limits:MoveAnswer["prefix"]["limits"]};
   coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"];

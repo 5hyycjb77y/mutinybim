@@ -154,6 +154,7 @@ import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
+import { showcaseFoldDoorSheet } from "./showcase-fold-door";
 import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
 
 /**
@@ -6752,6 +6753,7 @@ function buildShowcase(modelId: string): ModelState {
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  m = runCmds(m, showcaseFoldDoorSheet());
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);
   m = runCmds(m, [

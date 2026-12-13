@@ -571,6 +571,7 @@ describe("createShowcaseDemoModel", () => {
       "G-025",
       "G-439",
       "G-440",
+      "G-450",
       "G-700",
       "G-706",
       "G-721",
@@ -636,6 +637,11 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
         const svg = sceneToSvg(scene);
         for (const mark of ["RAIL-1", "SHUTTLE-1", "POST-1"]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-450") {
+        // Four-fold door bays: three small jamb-and-leaf plans and the hose cabinet.
+        expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
+        const svg = sceneToSvg(scene);
+        for (const mark of ["JAMB-A", "FD-B1", "HC-1", "FD-C2"]) expect(svg).toContain(mark);
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);

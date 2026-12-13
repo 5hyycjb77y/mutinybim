@@ -6,6 +6,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 
 | Example | What it builds |
 | --- | --- |
+| [`four-fold-bay-door.ts`](four-fold-bay-door.ts) | Checks three synthetic four-fold door halves as hinge-and-track linkages with `checks.move` kind `chain`: one folds Clear, one meets a hose cabinet (Blocked, bracketed), one binds on its track (Not proven). Clear and the bracket need a host that attests a complete link inventory. The same bays are on [Showcase sheet G-450](../../bim-first-party/src/seed/showcase-fold-door.ts). |
 | [`hinged-door-travel.ts`](hinged-door-travel.ts) | Swings one leaf about its left edge and checks the whole arc against a bed. The report includes a witnessed angle and, with complete coverage, a first-contact bracket. |
 | [`inverse-trig-part-formulas.ts`](inverse-trig-part-formulas.ts) | Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show both atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters. |
 | [`issue-variants.ts`](issue-variants.ts) | Drafts a source floor plan and two explicit review selections. The script previews content without printing or issuing. |
