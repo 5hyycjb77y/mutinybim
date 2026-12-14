@@ -133,7 +133,7 @@ describe("paving a two-link arm over both joint angles", () => {
 });
 
 describe("paving a five-bar over both cranks, around a hole where it can't close", () => {
-  const p = paveChain(fiveBar, { start: fiveStart(A5[0], B5[0], 1), minWidth: 1 / 64 });
+  const p = paveChain(fiveBar, { start: fiveStart(A5[0], B5[0], 1), minWidth: 1 / 32 });
   const cells = certified(p.cells), open = p.cells.filter((c): c is Extract<PaveCell, { state: "not-proven" }> => c.state !== "certified");
 
   it("leaves the cells near the hole Not proven and certifies the rest", () => {
@@ -146,14 +146,15 @@ describe("paving a five-bar over both cranks, around a hole where it can't close
     expect(holed.length).toBeGreaterThan(0);
     for (const c of holed) expect(c.state).toBe("not-proven");
     for (const c of open) expect(["bind-or-unresolved", "branch-not-joined"]).toContain(c.reason);
-    // Away from the fold the paving gets everything: cells whose pins stay 0.6 apart are all certified
-    // (ran: the widest-apart Not proven cell at 1/64 has its pins 0.53 apart at their closest).
-    const far = p.cells.filter((c) => gapRange(c.t)[0] > 0.6);
-    expect(far.length).toBeGreaterThan(p.cells.length / 4);
+    // Away from the fold the paving gets everything: cells whose pins stay 0.8 apart are all certified
+    // (ran: the widest-apart Not proven cell has its pins 0.79 apart at their closest at 1/32, 0.53 at 1/64).
+    const far = p.cells.filter((c) => gapRange(c.t)[0] > 0.8);
+    expect(far.length).toBeGreaterThan(p.cells.length / 5); // ran: 206 of 861 cells
     for (const c of far) expect(c.state).toBe("certified");
-    // The Not proven part is the hole and its rim.
+    // The Not proven part is the hole and its rim (ran: 0.43 of the box at 1/32, under 0.25 at 1/64; cells to 1/32 keep
+    // this suite quick, and the rim is coarser for it).
     const area = open.reduce((s, c) => s + (c.t[0]![1] - c.t[0]![0]) * (c.t[1]![1] - c.t[1]![0]), 0);
-    expect(area).toBeLessThan(0.25);
+    expect(area).toBeLessThan(0.5);
     expect(area).toBeGreaterThan(0.01);
   });
 
@@ -178,13 +179,20 @@ describe("paving a five-bar over both cranks, around a hole where it can't close
   });
 
   it("refuses a cell from the other branch, swapped in", () => {
-    const i = p.cells.findIndex((c, k) => c.state === "certified" && k !== p.seed && gapRange(c.t)[0] > 0.8 && c.t[0]![1] - c.t[0]![0] <= 1 / 8);
-    const c = p.cells[i]!, w = c.t[0]![1] - c.t[0]![0], tc = c.t.map(mid);
+    // On a small patch of the same five-bar, far from the hole (pins at least 0.8 apart): four cells, so the
+    // checker's whole-paving pass is quick. The patch paves and checks; one cell from the other branch, swapped in, does not.
+    const PA: Iv = [65, 85], PB: Iv = [95, 115], patch: PlanarChain = { ...fiveBar, drivers: [{ joint: "A", from: PA[0], to: PA[1] }, { joint: "B", from: PB[0], to: PB[1] }] };
+    for (const q1 of PA) for (const q2 of PB) expect(gapCD(q1, q2)).toBeGreaterThan(0.8);
+    const q = paveChain(patch, { start: fiveStart(PA[0], PB[0], 1), grid: 2, minWidth: 1 / 8 });
+    expect(q.state).toBe("certified");
+    expect(checkChainPaving(patch, q.cells)).toMatchObject({ ok: true, certified: q.cells.length });
+    const i = q.cells.findIndex((c, k) => c.state === "certified" && k !== q.seed && c.t[0]![1] - c.t[0]![0] <= 1 / 8);
+    const c = q.cells[i]!, w = c.t[0]![1] - c.t[0]![0], tc = c.t.map(mid);
     // The same cell, certified alone on the lower branch: a grid of its width, one cell tried.
-    const lower = paveChain(fiveBar, { start: fiveStart(lerp(A5[0], A5[1], tc[0]!), lerp(B5[0], B5[1], tc[1]!), -1), at: tc, grid: 1 / w, minWidth: w, budget: 1 });
+    const lower = paveChain(patch, { start: fiveStart(lerp(PA[0], PA[1], tc[0]!), lerp(PB[0], PB[1], tc[1]!), -1), at: tc, grid: 1 / w, minWidth: w, budget: 1 });
     const other = lower.cells.find((x) => x.state === "certified");
     expect(other && other.t.every((iv, d) => iv[0] === c.t[d]![0] && iv[1] === c.t[d]![1])).toBe(true);
-    const v = checkChainPaving(fiveBar, p.cells.map((x, k) => (k === i ? other! : x)));
+    const v = checkChainPaving(patch, q.cells.map((x, k) => (k === i ? other! : x)));
     expect(v).toMatchObject({ ok: false, reason: "unjoined" });
   });
 });

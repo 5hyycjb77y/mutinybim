@@ -54,6 +54,12 @@
  * checkWitness re-derives them (geometry/obstacle-witness.ts). A Clear run that checked self-contact also claims a
  * separating axis per link-against-link piece pair per segment, re-derived the same way; flex parts (and the
  * self-contact pairs of a Blocked run) are listed as not covered.
+ *
+ * A re-check after an obstacle edit (recheckObstacles, the editor's background re-check) reuses what the last run proved
+ * (ChainMoveCache): the certified travel and its reach boxes while the travel key (the spec, the extra inputs that are not
+ * obstacles, the moving bodies) is unchanged; each top-level segment test an unchanged obstacle piece passed; and the
+ * claims and clearance rows of unchanged pairs. Everything else runs as in a full run and in the same order, so the answer
+ * is the full run's, byte for byte (move-chain-recheck.test.ts). A changed travel key is a full run.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
@@ -63,7 +69,7 @@ import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interv
 import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
 import { passFold } from "./geometry/chain-fold";
-import { obstacleClaims } from "./geometry/obstacle-claims";
+import { obstacleClaims, type ClaimsMemo } from "./geometry/obstacle-claims";
 import { deviationRequirements, type PathDeviation } from "./geometry/path-deviation";
 import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type Travel } from "./geometry/moves-answer";
 import { chainMoveScene, type MoveAnswer, type MoveBody, type MoveLink, type MovePrefix } from "./moves";
@@ -278,17 +284,65 @@ function posed(map: PlaneMap, piece: LinkSolid["pieces"][number], pose: { x: I; 
   return { ...piece.convex, points, normals: piece.convex.normals.map(rotDir), edges: piece.convex.edges.map(rotDir) };
 }
 
-export function checkChainMove(model: ModelState, spec: ChainMove, links: readonly MoveLink[],
-  extra: { requirements?: Parameters<typeof composeAnswer>[0]["requirements"]; assumes?: readonly Assumption[];
-    /** A kind built on a chain move (a latch) names its own witness kind, params and claims. */
-    witness?: { kind: Travel["kind"]; params: unknown; claims: unknown };
-    /** A sequence step (move-sequence.ts): parts an earlier step moved are no longer where the model
-     * draws them. `moved` drops them from the model's obstacles; `held` puts them back where they
-     * now are, each piece posed in world mm with `pad`, how far the true body can be from it. */
-    moved?: readonly string[]; held?: readonly HeldBody[] } = {}): ChainMoveAnswer {
+export interface ChainMoveExtra {
+  requirements?: Parameters<typeof composeAnswer>[0]["requirements"]; assumes?: readonly Assumption[];
+  /** A kind built on a chain move (a latch) names its own witness kind, params and claims. */
+  witness?: { kind: Travel["kind"]; params: unknown; claims: unknown };
+  /** A sequence step (move-sequence.ts): parts an earlier step moved are no longer where the model
+   * draws them. `moved` drops them from the model's obstacles; `held` puts them back where they
+   * now are, each piece posed in world mm with `pad`, how far the true body can be from it. */
+  moved?: readonly string[]; held?: readonly HeldBody[];
+}
+export function checkChainMove(model: ModelState, spec: ChainMove, links: readonly MoveLink[], extra: ChainMoveExtra = {}): ChainMoveAnswer {
+  return runChainMove(model, spec, links, extra, null).answer;
+}
+
+/** What one chain move run keeps for the next (opaque to callers): Level 1, the certified travel; Level 2, what each
+ * obstacle piece and pair was proven to do over it. Valid only for the same travel key. */
+export interface ChainMoveCache {
+  /** The spec, the extra inputs that are not obstacles, and the moving bodies: a change here is another travel. */
+  readonly travelKey: string;
+  /** The witness's travelDigest (moves-answer.ts): what a second reader keys its own travel cache on. */
+  readonly travelDigest: string;
+  readonly proof: ReturnType<typeof certifyChain>;
+  readonly pass: ReturnType<typeof passFold>;
+  readonly reachBoxes: readonly { u: I; v: I; w: I }[];
+  /** Top-level segment tests passed: segment, link piece, obstacle piece (or the self pairs), keyed by their geometry.
+   * This run's, and those earlier runs on the same travel passed for pieces still in the scene. */
+  readonly cleared: ReadonlySet<string>;
+  readonly claims: ClaimsMemo["next"];
+  readonly rows: ReadonlyMap<string, ChainClearance>;
+}
+export interface ChainMoveRun {
+  readonly answer: ChainMoveAnswer;
+  readonly cache: ChainMoveCache;
+  /** True when the last run's travel was reused (same travel key); false for a full run. */
+  readonly reused: boolean;
+  /** Top-level segment tests of an obstacle piece (or of the self pairs) run, and skipped as already passed. */
+  readonly tests: { readonly run: number; readonly skipped: number };
+}
+/** A chain move as checkChainMove, keeping what it proved for recheckObstacles. */
+export function checkChainMoveCached(model: ModelState, spec: ChainMove, links: readonly MoveLink[], extra: ChainMoveExtra = {}): ChainMoveRun {
+  return runChainMove(model, spec, links, extra, null);
+}
+/** Re-check a chain move after obstacles changed (moved, added, removed, regraded), reusing the last run's certified travel
+ * and re-testing only what changed. Its answer equals checkChainMove's on the same inputs; when the spec, the moving bodies or
+ * the non-obstacle extras changed, the travel key differs and this is a full run (`reused` false). */
+export function recheckObstacles(prev: ChainMoveCache | null, model: ModelState, spec: ChainMove, links: readonly MoveLink[], extra: ChainMoveExtra = {}): ChainMoveRun {
+  return runChainMove(model, spec, links, extra, prev);
+}
+
+/** JSON with non-finite numbers spelled out (so Infinity and null differ): a cache key, not a digest. */
+const keyOf = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "number" && !Number.isFinite(x) ? `#${x}` : x));
+
+function runChainMove(model: ModelState, spec: ChainMove, links: readonly MoveLink[], extra: ChainMoveExtra, prev: ChainMoveCache | null): ChainMoveRun {
   const linkIds = Object.keys(spec.links).sort();
   const partIds = linkIds.map((id) => spec.links[id]!);
   const { bodies, obstacleBodies, basis, note, massing, coverage } = chainMoveScene(model, { ...spec, partId: partIds[0] ?? "" }, links, partIds);
+  const travelKey = keyOf([spec, extra.requirements ?? null, extra.assumes ?? null, extra.witness ?? null, partIds.map((id) => bodies.get(id) ?? null)]);
+  const reuse = prev !== null && prev.travelKey === travelKey ? prev : null;
+  const cleared = new Set<string>(), claimRuns: ClaimsMemo["next"] = new Map(), rowMemo = new Map<string, ChainClearance>();
+  const tests = { run: 0, skipped: 0 };
   const unresolvedEvidence: ChainMoveAnswer["unresolvedEvidence"] = [];
   const map = planeMap(spec.frame);
   const run = { from: spec.from, to: spec.to };
@@ -312,12 +366,12 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     ...(spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum)) ? [ROPE_DRUM_LAYERS] : []), ...(fleet ? [ropeFleet(spec.chain)] : []), ...(eta ? [eta] : []), ...flexParts.flatMap(flexAssumptions),
     ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions), ...(cam ? [{ id: cam.id, statement: cam.statement }] : [])];
   // A plan (xy) chain has gravity out of its plane: no force sign can be proven there.
-  const rawProof: ReturnType<typeof certifyChain> = (signed || traction) && spec.frame.plane === "xy"
+  const rawProof: ReturnType<typeof certifyChain> = reuse ? reuse.proof : (signed || traction) && spec.frame.plane === "xy"
     ? { state: "not-proven", reason: "wrap-sign-unproven", detail: "gravity is out of an xy chain's plane", certifiedTo: spec.from, segments: [] }
     : cam?.weighted && spec.frame.plane === "xy" ? { state: "not-proven", reason: "cam-lift-off", detail: "a cam's weight is out of an xy chain's plane", certifiedTo: spec.from, segments: [] }
     : certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
   // A bind may be a fold of the driver: drive through it by another joint and prove the turn-back.
-  const pass = passFold(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps }, rawProof);
+  const pass = reuse ? reuse.pass : passFold(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps }, rawProof);
   const fold: ChainMoveAnswer["fold"] = pass ? { via: pass.via, kind: pass.kind, limit: [pass.limit[0], pass.limit[1]], viaAt: [pass.viaAt[0], pass.viaAt[1]] } : null;
   const chainProof: typeof rawProof = pass && rawProof.state === "not-proven"
     ? { ...rawProof, reason: "driver-turns-back", detail: `${spec.chain.driver} turns back at ${pass.kind === "peak" ? "most" : "least"} [${pass.limit[0]}, ${pass.limit[1]}] (driven through by ${pass.via})` }
@@ -355,7 +409,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   }
   if (badMap) unresolvedEvidence.push({ obstacleId: spec.links[badMap] ?? badMap, reason: "link-not-in-chain-or-no-start-pose", travel: 0 });
   // Only pieces that meet some link's swept box over the whole certified travel can matter.
-  const reachBoxes = solids.flatMap((s) => s.pieces.map((piece) => {
+  const reachBoxes = reuse ? reuse.reachBoxes : solids.flatMap((s) => s.pieces.map((piece) => {
     let all: { u: I; v: I; w: I } | null = null;
     for (const seg of chainProof.segments) {
       const pose = poseOf(seg, s.linkId);
@@ -370,6 +424,8 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     .flatMap(([id, b]) => b.pieces.map((piece) => ({ id, grade: b.grade, piece, box: planeBoxOf(map, aabbOfPoints(piece.points)), pad: 0 }))),
   ...(extra.held ?? []).flatMap((h) => h.pieces.map((p) => ({ id: h.id, grade: h.grade, piece: p.convex, box: planeBoxOf(map, growAabb(aabbOfPoints(p.convex.points), p.pad)), pad: p.pad })))];
   const obstacles = solidObstacles.filter((o) => reachBoxes.some((r) => !gapPositive(r, o.box)));
+  /** An obstacle piece's identity for the cache: its id, grade, pad and geometry. */
+  const pieceKey = new Map(obstacles.map((o) => [o, keyOf([o.id, o.grade, o.pad, o.piece])]));
   for (const f of spec.flex ?? []) {
     const problems = flexProblems(f);
     coverage.push({ id: f.id, grade: problems.length ? "unknown" : "outer", reason: problems[0] ?? `flex-envelope:${f.template}` });
@@ -411,21 +467,25 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     return null;
   };
   /** First event in [seg.from, seg.to]: a witnessed contact, an uncertainty, or none. */
-  const scan = (seg: ChainSegment, depth: number): boolean => {
-    for (const s of solids) {
+  const scan = (seg: ChainSegment, depth: number, top = -1): boolean => {
+    for (const [si, s] of solids.entries()) {
       const pose = poseOf(seg, s.linkId);
       if (!pose) { unresolvedEvidence.push({ obstacleId: s.partId, reason: "link-pose-missing", travel: progress(seg.from) }); return true; }
-      for (const piece of s.pieces) {
+      for (const [pi, piece] of s.pieces.entries()) {
         const box = sweptBox(piece, pose, s.reach);
         // How far any point of the piece can be from where the mid pose puts it, over the segment.
         const moveMm = Math.hypot((pose.x[1] - pose.x[0]) / 2, (pose.y[1] - pose.y[0]) / 2) + ((pose.phi[1] - pose.phi[0]) / 2) * (s.reach + slack(s.reach)) + slack(s.reach);
         let mid: Convex | null = null;
         for (const o of obstacles) {
-          if (gapPositive(box, o.box)) continue;
+          // A top-level test this piece pair passed last run, on the same travel: the same inputs, so the same pass.
+          const key = top >= 0 ? `${top}|${si}|${pi}|${pieceKey.get(o)}` : null;
+          if (key !== null && reuse?.cleared.has(key)) { cleared.add(key); tests.skipped++; continue; }
+          if (key !== null) tests.run++;
+          if (gapPositive(box, o.box)) { if (key !== null) cleared.add(key); continue; }
           // A SAT gap on a separating axis is a lower bound on distance: when it exceeds how far
           // the piece can move from its mid pose, the pair is clear for the whole segment.
           mid ??= posed(map, piece, pose);
-          if (-penetration(mid, o.piece) > (moveMm + o.pad) * (1 + 1e-9) + 1e-9) continue;
+          if (-penetration(mid, o.piece) > (moveMm + o.pad) * (1 + 1e-9) + 1e-9) { if (key !== null) cleared.add(key); continue; }
           if (depth < SUBDIVIDE) {
             const mid = (seg.from + seg.to) / 2;
             const guess = Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
@@ -449,6 +509,10 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
         }
       }
     }
+    // The self pairs don't depend on the obstacles: passed at this top-level segment last run, they pass again.
+    const selfKey = top >= 0 && selfPairs.length ? `${top}|self` : null;
+    if (selfKey !== null && reuse?.cleared.has(selfKey)) { cleared.add(selfKey); tests.skipped++; return false; }
+    if (selfKey !== null) tests.run++;
     for (const [a, b] of selfPairs) {
       const ra = relPose(seg, a, b), rb = relPose(seg, b, a);
       if (!ra || !rb) { unresolvedEvidence.push({ obstacleId: a.partId, reason: "link-pose-missing", travel: progress(seg.from) }); return true; }
@@ -469,6 +533,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
         return true;
       }
     }
+    if (selfKey !== null) cleared.add(selfKey);
     return false;
   };
   /** Re-certify a segment in halves and scan them; null when a half won't certify. */
@@ -512,7 +577,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   };
   // Known geometry is always scanned: an unresolved record elsewhere withholds the bracket and
   // any Clear, but cannot erase a witnessed contact (as checkTurnMove).
-  for (const seg of chainProof.segments) if (scan(seg, 0) || scanFlex(seg, 0)) break;
+  for (const [i, seg] of chainProof.segments.entries()) if (scan(seg, 0, i) || scanFlex(seg, 0)) break;
 
   /** Least-clearance rows (opt-in): only computed on a Clear run, else [0, +∞) for each. */
   function clearanceRows(clear: boolean): ChainClearance[] {
@@ -551,6 +616,9 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
       if (reachLo >= required && by?.[id] === undefined) continue;
       const row = { id: `chain:clearance:${id}`, obstacleId: id, required };
       if (!clear) { rows.push({ ...row, achieved: [0, Infinity], at: null }); continue; }
+      // This obstacle's row over the same travel, its pieces unchanged: the same bounds.
+      const rowKey = keyOf(["obstacle", id, required, pieces.map((o) => [o.grade, o.pad, o.piece])]), kept = reuse?.rows.get(rowKey);
+      if (kept) { rowMemo.set(rowKey, kept); rows.push(kept); continue; }
       rows.push({ ...row, ...run((seg, cutoff) => {
         let lo = Infinity, hi = Infinity, wseg: ChainSegment | null | undefined;
         for (const s of solids) {
@@ -571,12 +639,16 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
         }
         return { lo: lo === Infinity ? 0 : lo, hi };
       }, required) });
+      rowMemo.set(rowKey, rows.at(-1)!);
     }
     for (const [a, b] of selfPairs) {
       const required = by?.[`${a.linkId}/${b.linkId}`] ?? by?.[`${b.linkId}/${a.linkId}`] ?? fallback;
       if (required === undefined) continue;
       const row = { id: `chain:clearance:${a.linkId}/${b.linkId}`, obstacleId: b.partId, links: [a.linkId, b.linkId] as [string, string], required };
       if (!clear) { rows.push({ ...row, achieved: [0, Infinity], at: null }); continue; }
+      // A link-against-link row depends on the travel and the two bodies alone.
+      const rowKey = keyOf(["self", a.linkId, b.linkId, required]), kept = reuse?.rows.get(rowKey);
+      if (kept) { rowMemo.set(rowKey, kept); rows.push(kept); continue; }
       const exact = a.body.grade === "exact" && b.body.grade === "exact";
       rows.push({ ...row, ...run((seg, cutoff) => {
         // Both orders bound the same distance (a rigid motion keeps it): take the better of each.
@@ -594,6 +666,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
         }
         return { lo: lo === Infinity ? 0 : lo, hi };
       }, required) });
+      rowMemo.set(rowKey, rows.at(-1)!);
     }
     return rows;
   }
@@ -649,7 +722,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     const ids = [...new Set(solidObstacles.map((o) => o.id))];
     const ref = contactRef as { seg: ChainSegment; s: LinkSolid; piece: LinkSolid["pieces"][number]; o: (typeof solidObstacles)[number] } | null;
     const sref = selfRef as { seg: ChainSegment; link: string; piece: number; other: string; opiece: number } | null;
-    return obstacleClaims({ notCovered: (spec.flex ?? []).map((f) => `flex:${f.id}`), chain: spec.chain, segments: chainProof.segments, frame: { originMm: spec.frame.originMm, plane: spec.frame.plane }, clear: state === "clear",
+    return obstacleClaims({ memo: { ...(reuse ? { prev: reuse.claims } : {}), next: claimRuns }, notCovered: (spec.flex ?? []).map((f) => `flex:${f.id}`), chain: spec.chain, segments: chainProof.segments, frame: { originMm: spec.frame.originMm, plane: spec.frame.plane }, clear: state === "clear",
       bodies: solids.map((s) => ({ link: s.linkId, pieces: s.pieces.map((piece) => piece.local.map(([lx, ly], i) => [lx, ly, map.toPlane(piece.convex.points[i]!)[2]] as const)) })),
       obstacles: ids.map((id) => ({ id, pieces: solidObstacles.filter((o) => o.id === id).map((o) => ({ points: o.piece.points.map((q) => map.toPlane(q)), pad: o.pad })) })),
       ...(ref && !contact?.withLinkId ? { contact: { segment: ref.seg, link: ref.s.linkId, piece: ref.s.pieces.indexOf(ref.piece), obstacle: ref.o.id,
@@ -665,8 +738,22 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   // A run halted where its rope is proven to slip (the whole margin under 1): that drive's row is short.
   const slipped = chainProof.state === "not-proven" && chainProof.reason === "wrap-traction-slip" && chainProof.tractionMargin && chainProof.tractionMargin[1] < 1;
   const proof: ProofAnswer = slipped ? { ...composed, requirements: composed.requirements.map((r) => (r.id.startsWith("traction-") && r.achieved[1] < 1 ? { ...r, status: "short" as const } : r)) } : composed;
-  return { kind: "chain", fold, selfContact, clearance, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
+  // What the last run proved and this one didn't reach (a Blocked run stops at its contact; a Not proven one writes no
+  // claims) is still true of this travel: carry it forward, for the obstacle pieces still in the scene.
+  if (reuse) {
+    const present = new Set(pieceKey.values());
+    for (const k of reuse.cleared) {
+      if (cleared.has(k)) continue;
+      const parts = k.split("|");
+      if (parts[1] === "self" ? selfPairs.length > 0 : present.has(parts.slice(3).join("|"))) cleared.add(k);
+    }
+    if (claimRuns.size === 0) for (const [k, v] of reuse.claims) claimRuns.set(k, v);
+    if (rowMemo.size === 0) for (const [k, v] of reuse.rows) rowMemo.set(k, v);
+  }
+  const answer: ChainMoveAnswer = { kind: "chain", fold, selfContact, clearance, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
     prefix: { travel, includesLimit: limits.length === 0 && state === "clear", limits }, coverage: [...coverage, ...massing], basis, proof };
+  return { answer, reused: reuse !== null, tests,
+    cache: { travelKey, travelDigest: proof.witness.travelDigest ?? "", proof: rawProof, pass, reachBoxes, cleared, claims: claimRuns, rows: rowMemo } };
 }
 
 /** A body held still where an earlier sequence step left it: posed pieces, each within `pad` mm of the true body. */

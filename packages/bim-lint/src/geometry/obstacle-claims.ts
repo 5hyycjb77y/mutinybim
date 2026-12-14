@@ -12,6 +12,14 @@ import { certifyChain, type ChainSegment, type PlanarChain } from "./chain";
 import { axisClears, contactHolds, hingeAxisClears, hingeContactHolds, hingeTurn, poseOfU, selfAxisClears, type DriverSpan, selfContactHolds, type CarriedContact, type ContactCert, type SelfClearClaim, type SelfContactClaim, type PaveSelfAxisClaim, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose, type PaveAxisClaim, type PaveCellClaim } from "./obstacle-witness";
 import type { CheckerChain, CheckerSegment } from "./chain-witness";
 
+/** Runs of axes per pair, kept between runs over the same certified travel (move-chain.ts recheckObstacles): a pair whose
+ * two pieces are unchanged gets the same runs, so `prev` is read and every pair's runs are written to `next`. Pass `prev`
+ * only when the chain and segments are the same as the run that wrote it. */
+export interface ClaimsMemo {
+  readonly prev?: ReadonlyMap<string, readonly ObstacleClaimRun[]>;
+  readonly next: Map<string, readonly ObstacleClaimRun[]>;
+}
+
 export interface ClaimsInput {
   readonly chain: PlanarChain;
   readonly segments: readonly ChainSegment[];
@@ -29,6 +37,7 @@ export interface ClaimsInput {
   readonly self?: readonly (readonly [string, string])[];
   /** Halvings of one segment before a pair is left unclaimed (default 6). */
   readonly maxSplit?: number;
+  readonly memo?: ClaimsMemo;
 }
 
 const ch = (c: PlanarChain) => c as unknown as CheckerChain;
@@ -195,10 +204,17 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
     return runs;
   };
 
+  /** A pair's runs, from the memo when the same pair was claimed over the same travel before. */
+  const memoRuns = (key: string, make: () => ObstacleClaimRun[]): ObstacleClaimRun[] => {
+    if (!input.memo) return make();
+    const k = `${input.maxSplit ?? 6}|${key}`, runs = (input.memo.prev?.get(k) as ObstacleClaimRun[] | undefined) ?? make();
+    input.memo.next.set(k, runs);
+    return runs;
+  };
   const clear: ObstacleClearClaim[] = [];
   if (input.clear) {
     for (const b of input.bodies) for (const [p, body] of b.pieces.entries()) for (const o of input.obstacles) for (const [q, op] of o.pieces.entries())
-      clear.push({ link: b.link, piece: p, obstacle: o.id, opiece: q, runs: runsOf(obstacleFinder(b.link, body, op)) });
+      clear.push({ link: b.link, piece: p, obstacle: o.id, opiece: q, runs: memoRuns(JSON.stringify(["o", b.link, body, op]), () => runsOf(obstacleFinder(b.link, body, op))) });
   }
   const self: SelfClearClaim[] = [];
   if (input.clear && input.self) {
@@ -207,7 +223,7 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
       if (!A || !B) continue;
       const about = sharedHinge(input.chain, x, y);
       for (const [p, bodyA] of A.pieces.entries()) for (const [q, bodyB] of B.pieces.entries())
-        self.push({ link: x, piece: p, other: y, opiece: q, runs: runsOf(selfFinder(x, bodyA, y, bodyB, about)), ...(about !== undefined ? { about } : {}) });
+        self.push({ link: x, piece: p, other: y, opiece: q, runs: memoRuns(JSON.stringify(["s", x, bodyA, y, bodyB, about ?? null]), () => runsOf(selfFinder(x, bodyA, y, bodyB, about))), ...(about !== undefined ? { about } : {}) });
     }
   }
 

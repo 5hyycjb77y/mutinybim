@@ -14,7 +14,11 @@
  *
  * The witness is `mutiny.witness/1`: kind, params, driver, the stored segments, the
  * state the solver reached, assumptions and the arithmetic caveat, and a digest of its
- * canonical JSON. A witness is re-checked by a checker that does not import the solver
+ * canonical JSON. Since round 12 it also carries `travelDigest`: a digest of the kinematic proof alone (kind, params, driver,
+ * state, certified range, halt, segments and kind claims, under "mutiny.travel/1"), apart from the obstacle claims and
+ * the assumptions, so editing a wall leaves the travel proof's digest unchanged and only the obstacle claims need
+ * re-checking. `digest` still covers every field but `travelDigest` (its bytes are as before the split, so a witness
+ * sealed earlier, with no `travelDigest`, verifies unchanged); checkWitness re-derives both. A witness is re-checked by a checker that does not import the solver
  * (fold-witness.ts, chain-witness.ts, latch-witness.ts, path-witness.ts); a kind with no checker
  * reports "unchecked", never "ok". A kind may add `claims` (a latch's dead centre and margins), which
  * its checker re-derives; they are under the digest like every other field. A Clear or Blocked chain
@@ -35,6 +39,8 @@ import { checkPathWitness, type PathFault, type PathWitnessParams, type PathWitn
 import type { I } from "./interval";
 
 export const WITNESS_SCHEMA = "mutiny.witness/1";
+/** The recipe of `travelDigest`, hashed inside it: a later recipe gets a new tag, and the checker names the ones it knows. */
+export const TRAVEL_SCHEMA = "mutiny.travel/1";
 export const ARITHMETIC = "Rump outward rounding for + − × ÷; Math.cos/sin widened by ulps, not ECMA-262 bounded";
 
 export type MoveVerdict = "clear" | "blocked" | "not_proven";
@@ -121,7 +127,10 @@ export interface MoveWitness {
   readonly obstacles?: unknown;
   readonly assumes: readonly Assumption[];
   readonly arithmetic: string;
-  /** "sha256:" + hex of the canonical JSON of every other field. */
+  /** "sha256:" + hex of the canonical JSON of the kinematic proof alone, tagged TRAVEL_SCHEMA (travelDigestOf).
+   * Absent on a witness sealed before the split (round 12); the checker accepts both. */
+  readonly travelDigest?: string;
+  /** "sha256:" + hex of the canonical JSON of every other field but `travelDigest`. */
   readonly digest: string;
 }
 
@@ -169,9 +178,23 @@ function finite(v: unknown, path = "witness"): void {
   if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) finite(x, `${path}.${k}`);
 }
 
+/** The whole-witness digest: every field but `digest` and `travelDigest` (so its bytes are as before the split). */
 export function witnessDigest(w: Omit<MoveWitness, "digest">): string {
-  finite(w);
-  return `sha256:${sha256HexOf(canonicalJson(w))}`;
+  const { travelDigest: _t, ...body } = w as Omit<MoveWitness, "digest"> & { digest?: unknown };
+  finite(body);
+  return `sha256:${sha256HexOf(canonicalJson(body))}`;
+}
+
+/** The kinematic proof a witness carries, apart from its obstacle claims and assumptions: what `travelDigest` covers. */
+export function travelOf(w: Omit<MoveWitness, "digest" | "travelDigest">) {
+  return { travel: TRAVEL_SCHEMA, kind: w.kind, params: w.params, driver: w.driver, state: w.state, certifiedTo: w.certifiedTo,
+    ...(w.halt !== undefined ? { halt: w.halt } : {}), segments: w.segments, ...(w.claims !== undefined ? { claims: w.claims } : {}) };
+}
+/** `travelDigest`: "sha256:" + hex of the canonical JSON of travelOf(w). Editing an obstacle leaves it unchanged. */
+export function travelDigestOf(w: Omit<MoveWitness, "digest" | "travelDigest">): string {
+  const t = travelOf(w);
+  finite(t);
+  return `sha256:${sha256HexOf(canonicalJson(t))}`;
 }
 
 export interface ComposeInput {
@@ -216,7 +239,7 @@ export function composeAnswer(input: ComposeInput): MoveAnswer {
     ...(travel.halt ? { halt: travel.halt } : {}), segments: travel.segments, ...(travel.claims !== undefined ? { claims: travel.claims } : {}),
     ...(travel.obstacles !== undefined ? { obstacles: travel.obstacles } : {}), assumes: declared, arithmetic: ARITHMETIC,
   };
-  return { verdict, reasons, assumes: declared, requirements, witness: { ...body, digest: witnessDigest(body) } };
+  return { verdict, reasons, assumes: declared, requirements, witness: { ...body, travelDigest: travelDigestOf(body), digest: witnessDigest(body) } };
 }
 
 function reached(t: Travel, at: number): boolean {
@@ -232,23 +255,56 @@ export type WitnessCheck =
       readonly paving?: Omit<Extract<PaveClaimsVerdict, { ok: true }>, "ok">;
       /** What the witness states that this check did not re-derive, taken on the sender's word (present only then):
        * a Blocked whose contact no certificate backs. Status "ok" is then the travel and the claims, not the contact. */
-      readonly carried?: readonly string[] }
-  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault | ChainFault | LatchFault | PathFault | ObstacleFault | PaveFault; readonly segment?: number; readonly detail?: string }
+      readonly carried?: readonly string[];
+      /** "cached": the travel's re-derived digest was in CheckOptions.travel, so only the claims were re-checked (present only then). */
+      readonly travel?: "cached" }
+  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "travel-digest" | "obstacle-stale" | "range" | WitnessFault | ChainFault | LatchFault | PathFault | ObstacleFault | PaveFault; readonly segment?: number; readonly detail?: string }
   | { readonly status: "unchecked"; readonly reason: "no-independent-checker"; readonly kind: string };
 
-/** Re-check a stored witness: digest first, then the kind's own solver-free checker. */
-export function checkWitness(w: MoveWitness): WitnessCheck {
+export interface CheckOptions {
+  /** Travel proofs this reader has re-derived before: travelDigest → certifiedTo. A witness whose travel digest, re-derived
+   * here from its own fields, is listed has the same travel byte for byte, so its kind's travel checker is skipped and only
+   * its claims about obstacles are re-checked. Each witness accepted after a full travel check is added. */
+  readonly travel?: Map<string, number>;
+  /** The obstacles as they stand now, in the witness's form (ObstacleClaims["obstacles"]): claims about others are stale. */
+  readonly obstacles?: unknown;
+}
+
+/** Re-check a stored witness: digest first, then the kind's own solver-free checker, then the travel digest. */
+export function checkWitness(w: MoveWitness, opts: CheckOptions = {}): WitnessCheck {
   if (w?.schema !== WITNESS_SCHEMA) return { status: "rejected", reason: "schema" };
-  const { digest, ...body } = w;
-  let again: string;
+  const { digest, travelDigest, ...body } = w;
+  let again: string, travel: string;
   try { again = witnessDigest(body); } catch { return { status: "rejected", reason: "digest" }; }
   if (again !== digest) return { status: "rejected", reason: "digest" };
+  try { travel = travelDigestOf(body); } catch { return { status: "rejected", reason: "travel-digest" }; }
+  // A witness sealed before the split has no travel digest: the whole digest above is then its only seal.
+  if (travelDigest !== undefined && typeof travelDigest !== "string") return { status: "rejected", reason: "travel-digest" };
+  const staleTravel = travelDigest !== undefined && travelDigest !== travel;
+  if (opts.obstacles !== undefined && (w.obstacles === null || typeof w.obstacles !== "object"
+    || canonicalJson((w.obstacles as { obstacles?: unknown }).obstacles ?? null) !== canonicalJson(opts.obstacles)))
+    return { status: "rejected", reason: "obstacle-stale", detail: "the witness's claims are about other obstacles than the scene's now" };
+  const cachedTo = staleTravel ? undefined : opts.travel?.get(travel);
+  const v = checkWitnessBody(w, cachedTo);
+  // Checked last, so a tampered travel resealed without it is still named by the kind's own checker where that catches it.
+  if (v.status === "ok" && staleTravel) return { status: "rejected", reason: "travel-digest", detail: "travelDigest is not the digest of this witness's travel" };
+  if (v.status !== "ok") return v;
+  if (cachedTo !== undefined) return { ...v, travel: "cached" };
+  opts.travel?.set(travel, v.certifiedTo);
+  return v;
+}
+
+/** The kind's own checks. `cachedTo`: the travel was re-derived before (same travel digest), to there: check the claims only. */
+function checkWitnessBody(w: MoveWitness, cachedTo: number | undefined): WitnessCheck {
   let to: number;
   let obstacles: Omit<Extract<ObstacleVerdict, { ok: true }>, "ok"> | undefined;
   let carried: string[] | undefined;
   if (w.obstacles !== undefined && w.kind !== "chain" && w.kind !== "pave") return { status: "rejected", reason: "schema" };
-  if (w.kind === "pave") return checkPaveWitness(w);
-  if (w.kind === "fold") {
+  if (w.kind === "pave") return checkPaveWitness(w, cachedTo);
+  if (cachedTo !== undefined && w.kind !== "fold" && w.kind !== "chain" && w.kind !== "latch" && w.kind !== "path")
+    return { status: "unchecked", reason: "no-independent-checker", kind: String((w as { kind: unknown }).kind) };
+  if (cachedTo !== undefined) to = cachedTo;
+  else if (w.kind === "fold") {
     if (w.driver.from !== 0) return { status: "rejected", reason: "range" };
     const v = checkFoldWitness(w.params as FoldLeaves, w.segments as Parameters<typeof checkFoldWitness>[1]);
     if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
@@ -257,6 +313,16 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
     const v = checkChainWitness(w.params as CheckerChain, w.driver, w.segments as readonly CheckerSegment[]);
     if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
     to = v.to;
+  } else if (w.kind === "latch") {
+    const v = checkLatchWitness(w.params as LatchParams, w.driver, w.segments as readonly CheckerSegment[], w.claims as LatchClaims);
+    if (!v.ok) return { status: "rejected", reason: v.reason, ...(v.segment !== undefined ? { segment: v.segment } : {}) };
+    to = v.to;
+  } else if (w.kind === "path") {
+    const v = checkPathWitness(w.params as PathWitnessParams, w.driver, w.segments as readonly PathWitnessSegment[]);
+    if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
+    to = v.to;
+  } else return { status: "unchecked", reason: "no-independent-checker", kind: String((w as { kind: unknown }).kind) };
+  if (w.kind === "chain") {
     if (w.obstacles !== undefined) {
       // Only the certified travel's segments: a contact or a clearance is read from those alone.
       const o = checkObstacleClaims(w.params as CheckerChain, w.segments as readonly CheckerSegment[], w.obstacles as ObstacleClaims);
@@ -271,27 +337,21 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
       const { ok: _ok, ...rest } = o;
       obstacles = rest;
     }
-  } else if (w.kind === "latch") {
-    const v = checkLatchWitness(w.params as LatchParams, w.driver, w.segments as readonly CheckerSegment[], w.claims as LatchClaims);
-    if (!v.ok) return { status: "rejected", reason: v.reason, ...(v.segment !== undefined ? { segment: v.segment } : {}) };
-    to = v.to;
-  } else if (w.kind === "path") {
-    const v = checkPathWitness(w.params as PathWitnessParams, w.driver, w.segments as readonly PathWitnessSegment[]);
-    if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.segment };
-    to = v.to;
-  } else return { status: "unchecked", reason: "no-independent-checker", kind: String((w as { kind: unknown }).kind) };
+  }
   // The checker proves the branch up to `to`; the claim must not reach past it.
   if (to !== w.certifiedTo || (w.state === "certified" && to !== w.driver.to)) return { status: "rejected", reason: "range" };
   return obstacles ? { status: "ok", certifiedTo: to, obstacles, ...(carried ? { carried } : {}) } : { status: "ok", certifiedTo: to };
 }
 
 /** A paving witness: the cells tile the box and are proven (checkChainPaving, no scene), then each cell's claim. */
-function checkPaveWitness(w: MoveWitness): WitnessCheck {
+function checkPaveWitness(w: MoveWitness, cachedTo: number | undefined): WitnessCheck {
   const d = w.driver;
   if (d?.unit !== "t" || d.from !== 0 || d.to !== 1 || !Array.isArray(w.segments) || w.obstacles === undefined) return { status: "rejected", reason: "range" };
   const cells = w.segments as readonly CheckerCell[];
-  const v = checkChainPaving(w.params as CheckerChain, cells);
-  if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.cell };
+  if (cachedTo === undefined) {
+    const v = checkChainPaving(w.params as CheckerChain, cells);
+    if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.cell };
+  }
   const to = cells.length > 0 && cells.every((c) => c.state === "certified") ? d.to : d.from;
   if (to !== w.certifiedTo || (w.state === "certified" && to !== d.to)) return { status: "rejected", reason: "range" };
   const o = checkPaveClaims(w.params as CheckerChain, cells, w.obstacles as PaveObstacleClaims);
