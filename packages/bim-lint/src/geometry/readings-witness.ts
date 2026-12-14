@@ -86,7 +86,7 @@ function lens(d: number, r: number): CIv {
 }
 
 type Joint = CheckerChain["joints"][number];
-function value(ch: CheckerChain, j: Joint, rd: ReadingClaim, Q: CIv): CIv {
+function value(_ch: CheckerChain, j: Joint, rd: ReadingClaim, Q: CIv): CIv {
   const q = rd.quantity;
   if (q.kind === "spring-surplus") {
     const A = mul(PI_C, sq(P(q.seatRadius)));

@@ -127,7 +127,6 @@ export const handoffVehicleTravel = (vehicle: VehiclePath, result: PathResult) =
 };
 export const handoffDigest = (w: Omit<HandoffWitness, "digest">) => sha(w);
 
-const hull = (a: I, b: I): I => [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
 const pad = (x: I, r: number): I => out(x[0] - r, x[1] + r);
 /** Every stated enclosure is widened by a hair (1e-9, relative past 1) and fed on as stated, so a reader re-deriving
  * each stage from the stated one before, in its own rounding, finds its own inside. */
