@@ -38,6 +38,11 @@ export const VEHICLE_MODEL: Assumption = {
   statement: "The vehicle drives the stated path as a low-speed single-track model, steering only while stopped: no tyre slip, no rolling steering changes, no driver error. This certifies the stated path for the stated vehicle, not the truck on the day.",
 };
 
+export const STEER_RAMP: Assumption = {
+  id: "vehicle-steer-ramp",
+  statement: "The one exception to stopping to steer: across each clothoid segment the steering turns while rolling, as declared, so that the rear-axle path's curvature (tan of the steering angle over the wheelbase) runs linearly with distance. A driver turning the wheel at a steady rate ramps the angle itself instead (on a ramp from 0 to 30° the two differ by about 1.1° at mid-ramp). This certifies the declared ramp, not how fast a driver can turn the wheel.",
+};
+
 export const TANDEM_MIDPOINT: Assumption = {
   id: "vehicle-tandem-midpoint",
   statement: "A rear tandem steers as one effective axle at its midpoint: the body frame and wheelbase are measured to it. The tandem's own scrub, which in practice pulls the path a little wider than this, is not modelled.",
@@ -103,7 +108,7 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
     segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs })),
   };
-  const assumed = spec.vehicle.tandem ? [VEHICLE_MODEL, TANDEM_MIDPOINT] : [VEHICLE_MODEL];
+  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid") ? [STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : [])];
   const touch = path.touchPossible[0];
   const contact = path.firstContact
     ? { grade: path.firstContact.grade, withId: path.firstContact.obstacle, at: path.firstContact.at }

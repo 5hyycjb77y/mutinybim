@@ -31,10 +31,10 @@ export { compareSharedSiteClashes } from "./shared-site-clashes";
 
 export { checkWitness, WITNESS_SCHEMA, type MoveWitness, type WitnessCheck } from "./geometry/moves-answer";
 export { type FlexPart, type FlexLimit, coilRadius, stackHeight, blobMembraneRadius } from "./geometry/flex";
-export { checkVehicleMove, turnedBox, TANDEM_MIDPOINT, VEHICLE_MODEL, type VehicleMove, type VehicleMoveAnswer } from "./move-vehicle";
+export { checkVehicleMove, turnedBox, STEER_RAMP, TANDEM_MIDPOINT, VEHICLE_MODEL, type VehicleMove, type VehicleMoveAnswer } from "./move-vehicle";
 export { checkLatchMove, LATCH_RIGID, type LatchFinding, type LatchMove, type LatchMoveAnswer } from "./move-latch";
 export { scanFolds, type Fold, type FoldScan, type SlopePiece } from "./geometry/chain-fold";
-export { checkSweptPath, minRadius, type PathObstacle, type PathResult, type PathSegment, type Vehicle } from "./geometry/swept-path";
+export { checkSweptPath, clothoidPoser, CLOTHOID_TOL_MM, minRadius, routeOfftrack, type PathObstacle, type PathResult, type PathSegment, type Vehicle } from "./geometry/swept-path";
 export { certifyHandover, checkModalMove, composeModes, modeAssumptions, poseAtEnd, reachModes, type Handover, type HandoverEvidence, type HandoverSide, type ModalMove, type ModalMoveAnswer, type ModeGraph, type ModeGuard, type ModeReach } from "./move-modes";
 export { ADJACENT_MAY_TOUCH, checkChainMove, DRAWN_AT_FROM, ROPE_TAUT, type ChainClearance, type ChainContact, type ChainMove, type ChainMoveAnswer, type ChainPlane, type ChainSelfPairs } from "./move-chain";
 export { linkedMoveBounds, checkResolvedSliderTravel, checkStraightMove, checkTurnMove, isMoveAnswerCurrent, type MoveAnswer, type MoveLink, type MovePrefix, type MoveUncertainty, type StraightMove, type TurnMove, type TurnMoveAnswer, type TurnBracket } from "./moves";

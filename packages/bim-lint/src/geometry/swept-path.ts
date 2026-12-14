@@ -20,8 +20,22 @@
  * surely nearer than its radius), on exact geometry. Contact that is only possible is Not proven.
  * Less than the required clearance stays Clear on travel and gives a "short" requirement row.
  * The path itself can fail: a radius tighter than the steering lock allows, or poses that drift.
- * What this does not cover fails closed or is listed: rolling steering changes (clothoids), slip,
- * trailers, folding mirrors. A rear tandem is declared, not modelled: its midpoint stands in for one
+ * What this does not cover fails closed or is listed: slip, trailers, folding mirrors.
+ *
+ * Steering ramps (clothoids). A driver can't snap the wheel to lock, so a segment of kind "clothoid"
+ * lets the reference path's curvature run linearly from k0 to k1 over its length (k = tan(steer) /
+ * wheelbase, + left), the way a straight→arc join really drives. The route is still the path of the
+ * rear-axle midpoint, as for straights and arcs, so the rear axle traces the clothoid itself and the
+ * body's heading is the quadratic h(s) = h0 + k0·s + (k1 − k0)·s²/(2L): no tractrix ODE is left to
+ * solve (that arises only for a clothoid prescribed for the FRONT axle). The front axle, at the
+ * wheelbase ahead, traces the derived curve. The position is a Fresnel integral, enclosed by
+ * composite Simpson on a power-of-two grid with its proven remainder (|Δ|⁵/2880 · max|g⁗|, g = cos h
+ * or sin h, |g⁗| ≤ a⁴ + 6a²b + 3b² with a = max|h'|, b = |h''|), all in outward-rounded intervals.
+ * Over a piece of the segment the pose is boxed by the mean value theorem: x ∈ x(sa) + [0, Δ]·cos h(S).
+ * Obstacle tests then bisect (best first, branch and bound): a piece is settled when a separating
+ * axis parts the shapes for every pose in its box and its vertex-distance bound is within
+ * CLOTHOID_TOL_MM of the least distance reached so far; contacts are witnessed at point poses.
+ * So a clothoid's least clearance is certified to within CLOTHOID_TOL_MM, not in closed form. A rear tandem is declared, not modelled: its midpoint stands in for one
  * axle (TANDEM_MIDPOINT, an assumption the caller lists).
  *
  * Obstacle boxes are axis-aligned in the world, or turned about the vertical by rotDeg about their
@@ -48,7 +62,10 @@ export interface Vehicle {
 /** length and deg are signed: negative is reversing. side is the way the front wheels are turned. */
 export type PathSegment =
   | { readonly kind: "straight"; readonly length: number }
-  | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number };
+  | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
+  /** A steering ramp: the rear-axle path's curvature runs linearly from k0 to k1 (1/mm, + left: k =
+   * tan(steer) / wheelbase, so ±1/R on an arc of radius R) over `length` mm (negative reverses). */
+  | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number };
 export type PathObstacle =
   /** x and y are the box's spans before it is turned rotDeg (ccw, about the vertical) about their centre. */
   | { readonly id: string; readonly kind: "box"; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number]; readonly rotDeg?: number; readonly clearance?: number; readonly grade?: "exact" | "outer" }
@@ -77,6 +94,8 @@ export interface SegmentResult {
   readonly pairs: readonly PairResult[];
   /** For an arc: steady-state offtracking (front-axle mid radius − rear) and the swept annulus. */
   readonly offtracking?: { readonly radius: number; readonly frontAxle: number; readonly offtrack: number; readonly inner: number; readonly outer: number; readonly sweptWidth: number };
+  /** For a clothoid: the steering angle at its two ends (degrees, + left; atan(wheelbase·k)). */
+  readonly steer?: { readonly fromDeg: number; readonly toDeg: number };
 }
 export interface PathResult {
   readonly state: "clear" | "blocked" | "not-proven";
@@ -228,7 +247,7 @@ export function minRadius(v: Vehicle): I {
   return mul(mul(pt(v.wheelbase), cosI(a)), recip(sinI(a)));
 }
 /** One segment's motion: the end pose, and how to trace a body point and a world point. */
-function motion(p: PathPose, seg: PathSegment) {
+function motion(p: PathPose, seg: Exclude<PathSegment, ClothoidSegment>) {
   if (seg.kind === "straight") {
     const D = V(mul(pt(seg.length), p.c), mul(pt(seg.length), p.s));
     return {
@@ -292,6 +311,171 @@ function apartAt(p: PathPose, l: VehicleLayer, o: BoxObstacle): boolean {
   return sep(wc.map((q) => q.x), orr.x0, orr.x1) || sep(wc.map((q) => q.y), orr.y0, orr.y1) || sep(bc.map((q) => q.x), lr.x0, lr.x1) || sep(bc.map((q) => q.y), lr.y0, lr.y1);
 }
 
+// ---------------------------------------------------------------- steering ramps (clothoids)
+type ClothoidSegment = Extract<PathSegment, { kind: "clothoid" }>;
+/** How close a clothoid pair's certified least clearance is driven to the least distance reached, mm. */
+export const CLOTHOID_TOL_MM = 0.01;
+/** The Fresnel quadrature's total remainder per segment is held under this, mm (grids up to 2¹⁶). */
+const CLOTHOID_QUAD_MM = 1e-7;
+const CLOTHOID_SAMPLES = 64, CLOTHOID_DEPTH = 40, CLOTHOID_PIECES = 6000;
+const absUp = (x: I) => Math.max(Math.abs(x[0]), Math.abs(x[1]));
+
+/** Poses along a clothoid started at p, by the fraction f ∈ [0, 1] of its length: a point pose, or a
+ * box holding every pose over [fa, fb]. */
+export interface ClothoidPoser { readonly N: number; readonly end: PathPose; point(f: number): PathPose; box(fa: number, fb: number): PathPose; kappa(fa: number, fb: number): I; readonly length: number }
+export function clothoidPoser(p: PathPose, g: ClothoidSegment): ClothoidPoser {
+  const L = pt(g.length), K0 = pt(g.k0), DK = sub(pt(g.k1), K0), half = pt(0.5);
+  // In the fraction φ: h(φ) = h0 + L·(k0·φ + (k1 − k0)·φ²/2), h' = L·(k0 + (k1 − k0)·φ), h'' = L·(k1 − k0).
+  const hOf = (F: I): I => add(p.h, mul(L, add(mul(K0, F), mul(mul(DK, sqr(F)), half))));
+  const a = mul(pt(Math.abs(g.length)), pt(Math.max(Math.abs(g.k0), Math.abs(g.k1)))), b = mul(pt(Math.abs(g.length)), pt(absUp(DK)));
+  const a2 = sqr(a), G4 = add(add(sqr(a2), mul(pt(6), mul(a2, b))), mul(pt(3), sqr(b)))[1]; // |g⁗| ≤ a⁴ + 6a²b + 3b²
+  const remC = mul(pt(G4), recip(pt(2880)))[1];
+  let N = 16;
+  while (N < 65536 && Math.abs(g.length) * remC / N ** 4 > CLOTHOID_QUAD_MM) N *= 2;
+  /** ∫ (cos h, sin h) dφ over [fa, fb] by Simpson, with its remainder. */
+  const simpson = (fa: I, fb: I) => {
+    const d = sub(fb, fa), m = mul(add(fa, fb), half), ha = hOf(fa), hm = hOf(m), hb = hOf(fb), w = mul(d, recip(pt(6)));
+    const e = mul(mul(sqr(sqr(d)), d), pt(remC))[1], E: I = [-e, e];
+    return { c: add(mul(w, add(add(cosI(ha), mul(pt(4), cosI(hm))), cosI(hb))), E), s: add(mul(w, add(add(sinI(ha), mul(pt(4), sinI(hm))), sinI(hb))), E) };
+  };
+  const nodes: { x: I; y: I }[] = [{ x: p.x, y: p.y }];
+  for (let j = 0; j < N; j++) {
+    const q = simpson(pt(j / N), pt((j + 1) / N)), n = nodes[j]!;
+    nodes.push({ x: add(n.x, mul(L, q.c)), y: add(n.y, mul(L, q.s)) });
+  }
+  const point = (f: number): PathPose => {
+    const j = Math.min(N - 1, Math.max(0, Math.floor(f * N))), n = nodes[j]!;
+    if (f === j / N) return headed(n.x, n.y, hOf(pt(f)));
+    if (f === 1) return headed(nodes[N]!.x, nodes[N]!.y, hOf(pt(1)));
+    const q = simpson(pt(j / N), pt(f));
+    return headed(add(n.x, mul(L, q.c)), add(n.y, mul(L, q.s)), hOf(pt(f)));
+  };
+  const box = (fa: number, fb: number): PathPose => {
+    const p0 = point(fa);
+    if (fa === fb) return p0;
+    // Mean value theorem: x(φ) − x(fa) = L·(φ − fa)·cos h(ξ) for some ξ in [fa, φ].
+    const H = hOf([fa, fb]), D = mul(L, [0, sub(pt(fb), pt(fa))[1]]);
+    return headed(add(p0.x, mul(D, cosI(H))), add(p0.y, mul(D, sinI(H))), H);
+  };
+  const kappa = (fa: number, fb: number) => add(K0, mul(DK, [fa, fb]));
+  return { N, end: point(1), point, box, kappa, length: g.length };
+}
+
+/** A box obstacle and a layer surely overlap at a (thin) pose: a witness of contact. */
+function sureOverlap(pose: PathPose, l: VehicleLayer, o: BoxObstacle): boolean {
+  const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
+  const lr = layerRect(l), wc = corners(lr).map((b) => toWorld(pose, b));
+  const bx: Rect = { x0: Math.max(orr.x0, Math.min(...wc.map((q) => q.x[0]))), x1: Math.min(orr.x1, Math.max(...wc.map((q) => q.x[1]))), y0: Math.max(orr.y0, Math.min(...wc.map((q) => q.y[0]))), y1: Math.min(orr.y1, Math.max(...wc.map((q) => q.y[1]))) };
+  // Witnesses: a corner of one surely inside the other, or (two bars crossing) the centre of the
+  // overlap of the layer's world box with the obstacle, surely inside both, or the mean of the
+  // overlap polygon's corners (clipped in floats: only a candidate, tested in intervals).
+  const centre = P((bx.x0 + bx.x1) / 2, (bx.y0 + bx.y1) / 2), mean = clipMean(wc.map((q) => ({ x: mid(q.x), y: mid(q.y) })), orr);
+  return wc.some((q) => surelyIn(q, orr)) || corners(orr).some((w) => surelyIn(toBody(pose, w), lr)) ||
+    (bx.x0 < bx.x1 && bx.y0 < bx.y1 && surelyIn(centre, orr) && surelyIn(toBody(pose, centre), lr)) ||
+    (mean !== null && surelyIn(mean, orr) && surelyIn(toBody(pose, mean), lr));
+}
+
+const meet = (a: I, b: I): I => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
+/**
+ * Where the points that matter sit over a piece of a clothoid, to second order. With s the arc length
+ * and κ = dh/ds, a world point q seen from the body has b = R(−h)(q − r), so db/ds = (κ·b_y − 1, −κ·b_x);
+ * a body point c in the world has w = r + R(h)c, so dw/ds = (cos h, sin h) + κ·J·R(h)c (J turns by +90°).
+ * The mean value theorem then gives b(S) ⊆ b(mid) + (S − mid)·b'(box), met with the plain box
+ * enclosure. Both hold in a turned obstacle's frame too (a rigid turn keeps κ and the body frame).
+ */
+function pieceView(box: PathPose, midP: PathPose, K: I, D: I) {
+  const toBodyMV = (q: V): V => {
+    const n = toBody(box, q), m = toBody(midP, q);
+    return V(meet(n.x, add(m.x, mul(D, sub(mul(K, n.y), pt(1))))), meet(n.y, add(m.y, mul(D, neg(mul(K, n.x))))));
+  };
+  const toWorldMV = (c: V): V => {
+    const n = toWorld(box, c), m = toWorld(midP, c), rc = rot(c, box.c, box.s);
+    return V(meet(n.x, add(m.x, mul(D, sub(box.c, mul(K, rc.y))))), meet(n.y, add(m.y, mul(D, add(box.s, mul(K, rc.x))))));
+  };
+  return { toBodyMV, toWorldMV };
+}
+/** The second-order view of the clothoid over the fraction [a, b], in a frame (identity by default). */
+export function clothoidPiece(cp: ClothoidPoser, a: number, b: number, frame: (p: PathPose) => PathPose = (p) => p) {
+  const m = a / 2 + b / 2, D = mul(pt(cp.length), [sub(pt(a), pt(m))[0], sub(pt(b), pt(m))[1]]);
+  return pieceView(frame(cp.box(a, b)), frame(cp.point(m)), cp.kappa(a, b), D);
+}
+/** A lower bound on the layer–obstacle distance over every pose of a clothoid piece (a post: from its
+ * surface), or null when no separating axis (the obstacle's two, the body's two) parts them over the
+ * whole piece. Disjoint convex polygons are as far apart as their nearest vertex–polygon pair, either
+ * way round. Poses are in the obstacle's frame. */
+function lowerOverPiece(view: ReturnType<typeof pieceView>, l: VehicleLayer, o: PathObstacle): number | null {
+  const lr = layerRect(l);
+  if (o.kind === "post") return distRect(view.toBodyMV(P(o.at[0], o.at[1])), lr)[0] - o.radius;
+  const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
+  const wc = corners(lr).map(view.toWorldMV), bc = corners(orr).map(view.toBodyMV);
+  const sep = (vals: I[], lo: number, hi: number) => vals.every((v) => v[1] < lo) || vals.every((v) => v[0] > hi);
+  if (!(sep(wc.map((q) => q.x), orr.x0, orr.x1) || sep(wc.map((q) => q.y), orr.y0, orr.y1) || sep(bc.map((q) => q.x), lr.x0, lr.x1) || sep(bc.map((q) => q.y), lr.y0, lr.y1))) return null;
+  let lb = Infinity;
+  for (const q of wc) lb = Math.min(lb, distRect(q, orr)[0]);
+  for (const q of bc) lb = Math.min(lb, distRect(q, lr)[0]);
+  return lb;
+}
+/** At a thin pose: a distance surely not exceeded (any vertex–polygon distance bounds it above, and an
+ * overlap is 0), and whether contact is witnessed. */
+function atThinPose(p: PathPose, l: VehicleLayer, o: PathObstacle): { upper: number; contact: boolean } {
+  const lr = layerRect(l);
+  if (o.kind === "post") { const q = toBody(p, P(o.at[0], o.at[1])), d = distRect(q, lr); return { upper: d[1] - o.radius, contact: contactAt(q, d, lr, o.radius) }; }
+  const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
+  let upper = Infinity;
+  for (const b of corners(lr)) upper = Math.min(upper, distRect(toWorld(p, b), orr)[1]);
+  for (const w of corners(orr)) upper = Math.min(upper, distRect(toBody(p, w), lr)[1]);
+  const contact = sureOverlap(p, l, o);
+  return { upper: contact ? Math.min(0, upper) : upper, contact };
+}
+
+/** One layer against one obstacle over a clothoid: best-first bisection of the fraction. */
+function clothoidTrace(cp: ClothoidPoser, frame: (p: PathPose) => PathPose, l: VehicleLayer, o: PathObstacle): Trace {
+  const t: Trace = { lower: Infinity, upper: Infinity, upperF: 0, contactF: null };
+  const look = (f: number) => {
+    const r = atThinPose(frame(cp.point(f)), l, o);
+    if (r.upper < t.upper) { t.upper = r.upper; t.upperF = f; }
+    if (r.contact && (t.contactF === null || f < t.contactF)) t.contactF = f;
+  };
+  for (let k = 0; k <= CLOTHOID_SAMPLES; k++) look(k / CLOTHOID_SAMPLES);
+  // A binary heap of pieces by lower bound (null: unseparated, first).
+  type Piece = { a: number; b: number; depth: number; lb: number };
+  const heap: Piece[] = [];
+  const push = (pc: Piece) => {
+    heap.push(pc);
+    for (let i = heap.length - 1; i > 0;) { const j = (i - 1) >> 1; if (heap[j]!.lb <= heap[i]!.lb) break; [heap[i], heap[j]] = [heap[j]!, heap[i]!]; i = j; }
+  };
+  const pop = (): Piece => {
+    const top = heap[0]!, last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) { const a = 2 * i + 1, b = a + 1; let m = i; if (a < heap.length && heap[a]!.lb < heap[m]!.lb) m = a; if (b < heap.length && heap[b]!.lb < heap[m]!.lb) m = b; if (m === i) break; [heap[i], heap[m]] = [heap[m]!, heap[i]!]; i = m; }
+    }
+    return top;
+  };
+  const piece = (a: number, b: number, depth: number): Piece => ({ a, b, depth, lb: lowerOverPiece(clothoidPiece(cp, a, b, frame), l, o) ?? -Infinity });
+  for (let k = 0; k < CLOTHOID_SAMPLES; k++) push(piece(k / CLOTHOID_SAMPLES, (k + 1) / CLOTHOID_SAMPLES, 0));
+  let stuck = Infinity, pieces = CLOTHOID_SAMPLES;
+  while (heap.length) {
+    const pc = heap[0]!;
+    // Settled: every piece left is at least this far, and that is within tolerance of a reached value.
+    if (pc.lb >= t.upper - CLOTHOID_TOL_MM) break;
+    // Contact is witnessed: the least distance is ≤ 0 (a post's may be below 0); no need to go on.
+    if (t.contactF !== null && t.upper <= 0) break;
+    pop();
+    const m = pc.a / 2 + pc.b / 2;
+    if (pc.depth >= CLOTHOID_DEPTH || pieces >= CLOTHOID_PIECES || !(m > pc.a && m < pc.b)) { stuck = Math.min(stuck, pc.lb); continue; }
+    look(m);
+    push(piece(pc.a, m, pc.depth + 1)); push(piece(m, pc.b, pc.depth + 1));
+    pieces += 2;
+  }
+  const rest = heap.length ? heap[0]!.lb : Infinity;
+  t.lower = Math.min(stuck, rest);
+  // An unseparated piece left open means touching can't be ruled out there.
+  if (t.lower === -Infinity) t.lower = o.kind === "post" ? -o.radius : 0;
+  if (t.contactF !== null) t.lower = Math.min(t.lower, o.kind === "post" ? t.upper : 0);
+  return t;
+}
+
 export function checkSweptPath(path: VehiclePath): PathResult {
   const { vehicle: veh } = path;
   const Rmin = minRadius(veh);
@@ -305,14 +489,16 @@ export function checkSweptPath(path: VehiclePath): PathResult {
     const b = best.get(id) ?? { lower: Infinity, upper: Infinity, at: 0 };
     best.set(id, { lower: Math.min(b.lower, lower), upper: Math.min(b.upper, upper), at: upper < b.upper ? uAt : b.at });
   };
-  const total = path.segments.reduce((s, g) => s + (g.kind === "straight" ? Math.abs(g.length) : g.radius * Math.abs(g.deg) * Math.PI / 180), 0);
+  const total = path.segments.reduce((s, g) => s + (g.kind === "arc" ? g.radius * Math.abs(g.deg) * Math.PI / 180 : Math.abs(g.length)), 0);
   const frames = new Map<string, (p: PathPose) => PathPose>();
   for (const o of path.obstacles) if (o.kind === "box") {
     const f = boxFrame(o);
     if (f) frames.set(o.id, f);
     else for (const l of veh.layers) if (zMeets(l.z, o.z)) touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
   }
-  const bad = (g: PathSegment) => g.kind === "straight" ? !Number.isFinite(g.length) : !(g.radius > 0 && Number.isFinite(g.radius) && Number.isFinite(g.deg));
+  const bad = (g: PathSegment) => g.kind === "straight" ? !Number.isFinite(g.length)
+    : g.kind === "clothoid" ? !(Number.isFinite(g.length) && Number.isFinite(g.k0) && Number.isFinite(g.k1))
+    : !(g.radius > 0 && Number.isFinite(g.radius) && Number.isFinite(g.deg));
   const tandemBad = veh.tandem !== undefined && !(veh.tandem.spread > 0 && veh.tandem.spread < veh.wheelbase);
   // A path that starts overlapping something is blocked (or unresolved) before it moves. The traces
   // below assume the shapes start apart, so segment 0's pair carries the start's finding too: its
@@ -323,16 +509,7 @@ export function checkSweptPath(path: VehiclePath): PathResult {
     if (o.kind !== "box" || !frame || !zMeets(l.z, o.z)) continue;
     const pose = frame(startPose(path.start));
     if (apartAt(pose, l, o)) continue;
-    const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
-    const lr = layerRect(l), wc = corners(lr).map((b) => toWorld(pose, b));
-    const bx: Rect = { x0: Math.max(orr.x0, Math.min(...wc.map((q) => q.x[0]))), x1: Math.min(orr.x1, Math.max(...wc.map((q) => q.x[1]))), y0: Math.max(orr.y0, Math.min(...wc.map((q) => q.y[0]))), y1: Math.min(orr.y1, Math.max(...wc.map((q) => q.y[1]))) };
-    // Witnesses: a corner of one surely inside the other, or (two bars crossing) the centre of the
-    // overlap of the layer's world box with the obstacle, surely inside both, or the mean of the
-    // overlap polygon's corners (clipped in floats: only a candidate, tested in intervals).
-    const centre = P((bx.x0 + bx.x1) / 2, (bx.y0 + bx.y1) / 2), mean = clipMean(wc.map((q) => ({ x: mid(q.x), y: mid(q.y) })), orr);
-    const sure = wc.some((q) => surelyIn(q, orr)) || corners(orr).some((w) => surelyIn(toBody(pose, w), lr)) ||
-      (bx.x0 < bx.x1 && bx.y0 < bx.y1 && surelyIn(centre, orr) && surelyIn(toBody(pose, centre), lr)) ||
-      (mean !== null && surelyIn(mean, orr) && surelyIn(toBody(pose, mean), lr));
+    const sure = sureOverlap(pose, l, o);
     tally(o.id, 0, sure ? 0 : Infinity, 0);
     startHit.set(`${o.id}\u0000${l.id}`, sure ? "sure" : "possible");
     if (sure) contacts.push({ obstacle: o.id, layer: l.id, at: 0, grade: o.grade ?? "exact" });
@@ -346,16 +523,24 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       if (R[1] < Rmin[0]) { halt = { reason: "steer-lock-exceeded", segment: i, detail: `radius ${seg.radius} < ${Rmin[0].toFixed(1)}` }; validTo = at; break; }
       if (R[0] < Rmin[1]) { halt = { reason: "steer-lock-unresolved", segment: i }; validTo = at; break; }
     }
-    const m = motion(pose, seg), pairs: PairResult[] = [];
+    if (seg.kind === "clothoid") {
+      // The tighter end: 1/|k| against the least radius the lock allows.
+      const kmax = Math.max(Math.abs(seg.k0), Math.abs(seg.k1)), R = recip(pt(kmax));
+      if (kmax > 0 && R[1] < Rmin[0]) { halt = { reason: "steer-lock-exceeded", segment: i, detail: `radius ${1 / kmax} < ${Rmin[0].toFixed(1)}` }; validTo = at; break; }
+      if (kmax > 0 && R[0] < Rmin[1]) { halt = { reason: "steer-lock-unresolved", segment: i }; validTo = at; break; }
+    }
+    const cp = seg.kind === "clothoid" ? clothoidPoser(pose, seg) : null;
+    const m = seg.kind === "clothoid" ? { end: cp!.end, length: Math.abs(seg.length) } : motion(pose, seg), pairs: PairResult[] = [];
     for (const o of path.obstacles) {
       const frame = o.kind === "box" ? frames.get(o.id) : (p: PathPose) => p;
       if (!frame) continue; // a box with no finite frame: already touch-possible
       // In the obstacle's frame (identity unless it is turned) the box is axis-aligned.
-      const fp = frame(pose), fm = fp === pose ? m : motion(fp, seg);
+      const fp = frame(pose), fm = seg.kind === "clothoid" ? null : fp === pose ? m as ReturnType<typeof motion> : motion(fp, seg);
       for (const l of veh.layers) {
         if (!zMeets(l.z, o.z)) continue;
         const lr = layerRect(l), traces: Trace[] = [];
-        if (o.kind === "post") traces.push(fm.body(toBody(fp, P(o.at[0], o.at[1])), lr, o.radius));
+        if (!fm) traces.push(clothoidTrace(cp!, frame, l, o));
+        else if (o.kind === "post") traces.push(fm.body(toBody(fp, P(o.at[0], o.at[1])), lr, o.radius));
         else {
           const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
           for (const w of corners(orr)) traces.push(fm.body(toBody(fp, w), lr, 0));
@@ -387,7 +572,8 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       const outer = Math.max(...rs);
       offtracking = { radius: R, frontAxle: fa, offtrack: fa - R, inner, outer, sweptWidth: outer - inner };
     }
-    segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}) });
+    const steer = seg.kind === "clothoid" ? { fromDeg: Math.atan(veh.wheelbase * seg.k0) * 180 / Math.PI, toDeg: Math.atan(veh.wheelbase * seg.k1) * 180 / Math.PI } : undefined;
+    segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steer ? { steer } : {}) });
     pose = m.end; at += m.length;
     if (Math.max(width(pose.x), width(pose.y)) > DRIFT_MM) { halt = { reason: "pose-drift", segment: i }; validTo = at; break; }
   }
@@ -398,4 +584,52 @@ export function checkSweptPath(path: VehiclePath): PathResult {
   const state = exact ? "blocked" : firstContact || touchPossible.length || halt ? "not-proven" : "clear";
   const clearance = path.obstacles.flatMap((o) => { const b = best.get(o.id); return b ? [{ obstacle: o.id, lower: b.lower, upper: b.upper, at: b.at, required: o.clearance ?? 0 }] : []; });
   return { state, length: total, validTo, ...(halt ? { halt } : {}), segments: segs, firstContact, touchPossible, clearance };
+}
+
+// ---------------------------------------------------------------- offtracking over a route
+/** The pose over the fraction [fa, fb] of a segment started at p (a box; thin when fa = fb). */
+function segmentPoser(p: PathPose, seg: PathSegment): (fa: number, fb: number) => PathPose {
+  if (seg.kind === "clothoid") { const cp = clothoidPoser(p, seg); return (fa, fb) => cp.box(fa, fb); }
+  if (seg.kind === "straight") return (fa, fb) => { const D = mul(pt(seg.length), [fa, fb]); return { ...p, x: add(p.x, mul(D, p.c)), y: add(p.y, mul(D, p.s)) }; };
+  const side = seg.side === "left" ? 1 : -1, dir = side * Math.sign(seg.deg), A = mul(pt(dir * Math.abs(seg.deg)), DEG_TO_RAD), sR = pt(side * seg.radius);
+  return (fa, fb) => { const q = headed(p.x, p.y, add(p.h, mul(A, [fa, fb]))); return { ...q, x: add(p.x, mul(sR, sub(q.s, p.s))), y: add(p.y, mul(sR, sub(p.c, q.c))) }; };
+}
+
+/**
+ * Offtracking of a whole route: how far the rear-axle midpoint ever strays from the path the
+ * front-axle midpoint has driven (the vehicle is taken to have arrived straight along its start
+ * heading). The SAE-style measure: on a steady arc it is the front-axle radius less the rear's.
+ * Returned as a certified UPPER bound: the route is cut into pieces of at most `step` mm, each
+ * rear-axle piece is boxed (clothoids by their enclosure), and for each a front-axle point chosen in
+ * floats (the nearest sample) is enclosed; the farthest corner of the box from it bounds the true
+ * distance for every rear point in the piece. Null when the path itself halts.
+ */
+export function routeOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step = 10): { upper: number; at: number } | null {
+  const run = checkSweptPath({ ...path, obstacles: [] });
+  if (run.halt || !(step > 0)) return null;
+  const W = pt(path.vehicle.wheelbase);
+  const front = (q: PathPose) => V(add(q.x, mul(W, q.c)), add(q.y, mul(W, q.s)));
+  // Front-axle samples, in floats for the search and as thin intervals for the bound.
+  const fs: { x: number; y: number; at: number; q: V }[] = [];
+  const s0 = run.segments[0]?.start ?? startPose(path.start), w = path.vehicle.wheelbase;
+  for (let k = Math.ceil(2 * w / step); k > 0; k--) { // the approach: the front axle came straight in
+    const back = pt(k * step), q = V(sub(front(s0).x, mul(back, s0.c)), sub(front(s0).y, mul(back, s0.s)));
+    fs.push({ x: mid(q.x), y: mid(q.y), at: -k * step, q });
+  }
+  const pieces: { box: PathPose; at: number }[] = [];
+  for (const [i, sr] of run.segments.entries()) {
+    const seg = path.segments[i]!, pose = segmentPoser(sr.start, seg), n = Math.max(1, Math.ceil((sr.to - sr.from) / step));
+    for (let k = 0; k <= n; k++) { const q = front(pose(k / n, k / n)); fs.push({ x: mid(q.x), y: mid(q.y), at: sr.from + (sr.to - sr.from) * k / n, q }); }
+    for (let k = 0; k < n; k++) pieces.push({ box: pose(k / n, (k + 1) / n), at: sr.from + (sr.to - sr.from) * k / n });
+  }
+  let upper = 0, at = 0;
+  for (const pc of pieces) {
+    const cx = mid(pc.box.x), cy = mid(pc.box.y);
+    let best = fs[0]!, bd = Infinity;
+    for (const f of fs) { const d = (f.x - cx) ** 2 + (f.y - cy) ** 2; if (d < bd) { bd = d; best = f; } }
+    const dx = absUp(sub(best.q.x, pc.box.x)), dy = absUp(sub(best.q.y, pc.box.y));
+    const u = sqrtI(add(sqr(pt(dx)), sqr(pt(dy))))[1];
+    if (u > upper) { upper = u; at = pc.at; }
+  }
+  return { upper, at };
 }

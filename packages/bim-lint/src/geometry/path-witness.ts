@@ -31,6 +31,13 @@
  *     other (a post: its centre surely nearer than its radius).
  * Turned boxes (rotDeg) are turned here directly: their corners turned about their plan centre into
  * the world, and the layer's corners turned back into the box's frame.
+ * Steering ramps (segment kind "clothoid": the rear-axle path's curvature linear from k0 to k1 over
+ * its length) are re-derived here by another rule: the heading is the quadratic h(φ) = h0 + L·(k0·φ +
+ * (k1 − k0)·φ²/2) in the fraction φ, and the position is the Fresnel integral L·∫(cos h, sin h) dφ,
+ * enclosed by two-point Gauss–Legendre on a power-of-two grid with its remainder |Δ|⁵/4320 · max|g⁗|,
+ * bounded here by 3(a² + b)² (a = max|h'|, b = |h''|). Over a fraction box the pose is the grid pose
+ * plus L·[0, Δ]·(cos, sin) of the heading's range (mean value theorem). Their least radius is checked
+ * against the steering lock like an arc's (1/max|k|).
  * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
  */
 
@@ -40,7 +47,8 @@ export interface PathWitnessLayer { readonly id: string; readonly x: P2; readonl
 export interface PathWitnessParams {
   readonly vehicle: { readonly wheelbase: number; readonly maxSteerDeg: number; readonly tandem?: { readonly spread: number }; readonly layers: readonly PathWitnessLayer[] };
   readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
-  readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number })[];
+  readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
+    | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number })[];
   readonly obstacles: readonly (
     | { readonly id: string; readonly kind: "box"; readonly x: P2; readonly y: P2; readonly z: P2; readonly rotDeg?: number; readonly clearance?: number }
     | { readonly id: string; readonly kind: "post"; readonly at: P2; readonly radius: number; readonly z: P2; readonly clearance?: number })[];
@@ -105,8 +113,8 @@ function distRect(x: Iv, y: Iv, r: { x: P2; y: P2 }): Iv {
 // ---------------------------------------------------------------- poses
 interface Pose { readonly x: Iv; readonly y: Iv; readonly h: Iv }
 type Seg = PathWitnessParams["segments"][number];
-/** The pose over the fraction F ⊆ [0, 1] of a segment started at p. */
-function poseAt(p: Pose, g: Seg, F: Iv): Pose {
+/** The pose over the fraction F ⊆ [0, 1] of a segment started at p (a clothoid: see clothoidPoses). */
+function poseAt(p: Pose, g: Exclude<Seg, { kind: "clothoid" }>, F: Iv): Pose {
   if (g.kind === "straight") {
     const L = mul(pt(g.length), F);
     return { x: add(p.x, mul(L, cosI(p.h))), y: add(p.y, mul(L, sinI(p.h))), h: p.h };
@@ -116,7 +124,38 @@ function poseAt(p: Pose, g: Seg, F: Iv): Pose {
   // About the ICR c = p + side·R·(−sin h0, cos h0): p(h) = p + side·R·(sin h − sin h0, cos h0 − cos h).
   return { x: add(p.x, mul(sR, sub(sinI(h), sinI(p.h)))), y: add(p.y, mul(sR, sub(cosI(p.h), cosI(h)))), h };
 }
-const lengthOf = (g: Seg) => (g.kind === "straight" ? Math.abs(g.length) : g.radius * Math.abs(g.deg) * Math.PI / 180);
+const lengthOf = (g: Seg) => (g.kind === "arc" ? g.radius * Math.abs(g.deg) * Math.PI / 180 : Math.abs(g.length));
+
+const SQRT3: Iv = [nextDown(Math.sqrt(3)), nextUp(Math.sqrt(3))];
+/** Poses along a clothoid started at p, over fraction boxes: grid poses by two-point Gauss–Legendre. */
+function clothoidPoses(p: Pose, g: Extract<Seg, { kind: "clothoid" }>): (F: Iv) => Pose {
+  const L = pt(g.length), k0 = pt(g.k0), dk = sub(pt(g.k1), k0), half = pt(0.5);
+  const hOf = (F: Iv): Iv => add(p.h, mul(L, add(mul(k0, F), mul(mul(dk, sq(F)), half))));
+  const absL = Math.abs(g.length), a = mul(pt(absL), pt(Math.max(Math.abs(g.k0), Math.abs(g.k1))))[1], b = mul(pt(absL), pt(Math.max(Math.abs(dk[0]), Math.abs(dk[1]))))[1];
+  const s = add(sq(pt(a)), pt(b)), g4 = mul(pt(3), sq(s))[1], rem = mul(pt(g4), iv(1 / 4320, 1 / 4320))[1];
+  let N = 16;
+  while (N < 65536 && absL * rem / N ** 4 > 1e-7) N *= 2;
+  const off = iv(0.5 / SQRT3[1], 0.5 / SQRT3[0]);
+  const gauss = (fa: Iv, fb: Iv) => {
+    const d = sub(fb, fa), m = mul(add(fa, fb), half), o = mul(d, off), t1 = hOf(sub(m, o)), t2 = hOf(add(m, o)), w = mul(d, half);
+    const e = mul(mul(sq(sq(d)), d), pt(rem))[1], E: Iv = [-e, e];
+    return { c: add(mul(w, add(cosI(t1), cosI(t2))), E), s: add(mul(w, add(sinI(t1), sinI(t2))), E) };
+  };
+  const xs: Iv[] = [p.x], ys: Iv[] = [p.y];
+  for (let j = 0; j < N; j++) { const q = gauss(pt(j / N), pt((j + 1) / N)); xs.push(add(xs[j]!, mul(L, q.c))); ys.push(add(ys[j]!, mul(L, q.s))); }
+  const at = (f: number): Pose => {
+    const j = Math.min(N, Math.max(0, Math.floor(f * N)));
+    if (f === j / N) return { x: xs[j]!, y: ys[j]!, h: hOf(pt(f)) };
+    const q = gauss(pt(j / N), pt(f));
+    return { x: add(xs[j]!, mul(L, q.c)), y: add(ys[j]!, mul(L, q.s)), h: hOf(pt(f)) };
+  };
+  return (F) => {
+    const p0 = at(F[0]);
+    if (F[0] === F[1]) return p0;
+    const H = hOf(F), D = mul(L, [0, sub(pt(F[1]), pt(F[0]))[1]]);
+    return { x: add(p0.x, mul(D, cosI(H))), y: add(p0.y, mul(D, sinI(H))), h: H };
+  };
+}
 
 // ---------------------------------------------------------------- distance over a pose box
 type Obs = PathWitnessParams["obstacles"][number];
@@ -207,13 +246,13 @@ function clipMean(poly: readonly P2[], r: { x: P2; y: P2 }): P2 | null {
 }
 
 /** Prove the distance over the whole segment is > 0 and ≥ target, by halving where needed. */
-function proveLower(p0: Pose, g: Seg, l: PathWitnessLayer, o: Obs, fr: Frame | null, target: number): boolean {
+function proveLower(poses: (F: Iv) => Pose, l: PathWitnessLayer, o: Obs, fr: Frame | null, target: number): boolean {
   const stack: [number, number, number][] = [[0, 1, 0]];
   let pieces = 0;
   while (stack.length) {
     const [f0, f1, depth] = stack.pop()!;
     if (++pieces > MAX_PIECES) return false;
-    const lb = lowerOver(poseAt(p0, g, [f0, f1]), l, o, fr);
+    const lb = lowerOver(poses([f0, f1]), l, o, fr);
     if (lb !== null && lb > 0 && lb >= target) continue;
     if (depth >= MAX_DEPTH) return false;
     const m = f0 / 2 + f1 / 2;
@@ -239,7 +278,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     if (!fine) return bad();
   }
   if (!Array.isArray(segments) || driver.from !== 0) return bad();
-  const total = params.segments.reduce((s, g) => s + (g?.kind === "straight" ? Math.abs(g.length) : g ? g.radius * Math.abs(g.deg) * Math.PI / 180 : NaN), 0);
+  const total = params.segments.reduce((s, g) => s + (g?.kind === "arc" ? g.radius * Math.abs(g.deg) * Math.PI / 180 : g?.kind === "straight" || g?.kind === "clothoid" ? Math.abs(g.length) : NaN), 0);
   if (driver.to !== total && !(Number.isNaN(total) && Number.isNaN(driver.to))) return bad(-1, "length");
   // The steering lock: R ≥ wheelbase · cos(lock) / sin(lock).
   const lock = mul(pt(v.maxSteerDeg), RAD), sl = sinI(lock);
@@ -258,12 +297,18 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
   const tandemBad = v.tandem !== undefined && !(num(v.tandem?.spread) && v.tandem.spread > 0 && v.tandem.spread < v.wheelbase);
   if (tandemBad) validTo = 0;
   else for (const [i, g] of params.segments.entries()) {
-    const invalid = !g || (g.kind === "straight" ? !num(g.length) : !(g.kind === "arc" && num(g.radius) && g.radius > 0 && num(g.deg) && (g.side === "left" || g.side === "right")));
+    const invalid = !g || (g.kind === "straight" ? !num(g.length) : g.kind === "clothoid" ? !(num(g.length) && num(g.k0) && num(g.k1))
+      : !(g.kind === "arc" && num(g.radius) && g.radius > 0 && num(g.deg) && (g.side === "left" || g.side === "right")));
     if (invalid) { validTo = at; break; }
     if (g.kind === "arc") {
       if (!rmin || g.radius < rmin[1]) { validTo = at; break; } // exceeded or unresolved
     }
-    const end = poseAt(pose, g, [1, 1]), len = lengthOf(g), seg = segments[i];
+    if (g.kind === "clothoid") {
+      const kmax = Math.max(Math.abs(g.k0), Math.abs(g.k1)); // 1/kmax ≥ the least radius, i.e. kmax·rmin ≤ 1
+      if (kmax > 0 && !(rmin && mul(pt(kmax), pt(rmin[1]))[1] <= 1)) { validTo = at; break; }
+    }
+    const poses = g.kind === "clothoid" ? clothoidPoses(pose, g) : (F: Iv) => poseAt(pose, g, F);
+    const end = poses([1, 1]), len = lengthOf(g), seg = segments[i];
     if (!seg) return bad(i, "segments");
     if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs)) return bad(i, "route");
     const want = wanted(i);
@@ -275,15 +320,15 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       if (!num(q.lower) || !num(q.upper) || !num(q.upperAt) || !(q.contactAt === null || num(q.contactAt))) return bad(i);
       if (q.lower > 0) {
         const req = o.clearance ?? 0, target = Math.max(q.lower - TOL_MM, q.lower >= req ? req : -Infinity);
-        if (!proveLower(pose, g, l, o, fr, target)) return bad(i, "lower");
+        if (!proveLower(poses, l, o, fr, target)) return bad(i, "lower");
       }
       const frac = (r: number) => (len > 0 ? Math.min(1, Math.max(0, (r - at) / len)) : 0);
       if (q.upperAt < at - 1e-9 * Math.max(1, at) || q.upperAt > at + len + 1e-9 * Math.max(1, at + len)) return bad(i, "upper");
       const fu = frac(q.upperAt), hair = 1e-6 * Math.max(1, Math.abs(params.start.x), Math.abs(params.start.y), at + len, ...v.layers.flatMap((x) => [...x.x, ...x.y].map(Math.abs)));
-      if (atPose(poseAt(pose, g, [fu, fu]), l, o, fr).upper > q.upper + hair) return bad(i, "upper");
+      if (atPose(poses([fu, fu]), l, o, fr).upper > q.upper + hair) return bad(i, "upper");
       if (q.contactAt !== null) {
         const fc = frac(q.contactAt);
-        if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(poseAt(pose, g, [fc, fc]), l, o, fr).contact) return bad(i, "contact");
+        if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(poses([fc, fc]), l, o, fr).contact) return bad(i, "contact");
       }
     }
     pose = end; at += len; ran = i + 1;
