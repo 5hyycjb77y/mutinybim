@@ -395,7 +395,7 @@ export function recheckImportedProof(p: ImportedProofData, receiving?: Receiving
   } else if (w.kind === "chain" && check.obstacles) {
     const o = check.obstacles, claims = w.obstacles as ObstacleClaims;
     if (claimed === "clear" && w.state !== "certified") return refuse("verdict-unsupported", "Clear, but the witness's travel halted");
-    if (claimed === "clear" && (o.contact || o.selfContact)) return refuse("verdict-unsupported", "Clear, but the witness holds a contact");
+    if (claimed === "clear" && (o.contact || o.selfContact || o.carriedContact)) return refuse("verdict-unsupported", "Clear, but the witness holds a contact");
     if (claimed === "blocked" && !reasons.some((q) => q?.reason === "contact")) return refuse("verdict-unsupported", "Blocked, with no contact reason");
     if (claimed === "clear") {
       if (o.clear) covers.push(`obstacle clearance: ${o.pairs} body/obstacle piece pairs, a separating axis each over every segment`);
@@ -405,6 +405,7 @@ export function recheckImportedProof(p: ImportedProofData, receiving?: Receiving
     if (claimed === "blocked") {
       if (o.contact) covers.push(`the contact with ${o.contact.obstacle} over [${o.contact.at[0]}, ${o.contact.at[1]}]`);
       else if (o.selfContact) covers.push(`the self-contact of ${o.selfContact.links[0]} with ${o.selfContact.links[1]} over [${o.selfContact.at[0]}, ${o.selfContact.at[1]}]`);
+      else if (o.carriedContact) carried.push(`the contact with ${o.carriedContact.with} over [${o.carriedContact.at[0]}, ${o.carriedContact.at[1]}] (the witness names it with no certificate: the sender's word)`);
       else carried.push("the contact (the witness holds no re-checkable overlap)");
     }
     if (claimed !== "not_proven") for (const x of o.notCovered) carried.push(`${x} (checked by the sender, not in the claims)`);

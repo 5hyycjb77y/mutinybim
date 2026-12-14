@@ -86,7 +86,12 @@ export interface ObstacleClaims {
   readonly self?: { readonly pairs: readonly (readonly [string, string])[]; readonly clear: readonly SelfClearClaim[] };
   /** A Blocked run's first contact when it is link against link (present only then). */
   readonly selfContact?: SelfContactClaim;
+  /** A Blocked run's first contact that no certificate re-derives (a padded or non-prism piece, say): named here, so the
+   * checker reports it carried on the sender's word rather than a plain ok. Present only then. */
+  readonly contactCarried?: CarriedContact;
 }
+/** The pieces and driver range of a contact the producer found but could not certify. `other` is a link when `self`, else an obstacle. */
+export interface CarriedContact { readonly link: string; readonly piece: number; readonly other: string; readonly opiece: number; readonly self: boolean; readonly at: OIv }
 
 export type ObstacleFault = "obstacle-input" | "obstacle-axis" | "obstacle-split" | "obstacle-contact" | "obstacle-branch";
 export type ObstacleVerdict =
@@ -102,6 +107,11 @@ export type ObstacleVerdict =
       readonly selfCleared?: readonly string[];
       /** A link-against-link contact re-derived from the witness: the driver range it holds over and the two links. */
       readonly selfContact?: { readonly at: OIv; readonly links: readonly [string, string] };
+      /** On a Blocked witness: "re-derived" when `contact` or `selfContact` was re-derived here, "carried" when the
+       * witness names a contact no certificate backs (`carriedContact`): the overlap is then the sender's word. */
+      readonly contactCheck?: "re-derived" | "carried";
+      /** The contact carried, not re-derived (with contactCheck "carried"). */
+      readonly carriedContact?: { readonly at: OIv; readonly with: string; readonly self: boolean };
     }
   | { readonly ok: false; readonly reason: ObstacleFault; readonly detail: string };
 
@@ -452,9 +462,21 @@ export function checkObstacleClaims(ch: CheckerChain, segments: readonly Checker
     if (!holds) return fail("obstacle-contact", `${sc.link}#${sc.piece} / ${sc.other}#${sc.opiece}: no overlap re-derived`);
     selfContact = { at: [Math.min(sc.segment.from, sc.segment.to), Math.max(sc.segment.from, sc.segment.to)], links: [sc.link, sc.other] };
   }
+  // A contact named but not certified: well formed, the only contact, and reported carried.
+  let carriedContact: { at: OIv; with: string; self: boolean } | null = null;
+  const cc = claims.contactCarried;
+  if (cc !== undefined) {
+    const named = cc && typeof cc.link === "string" && typeof cc.other === "string" && typeof cc.self === "boolean" && Number.isInteger(cc.piece) && Number.isInteger(cc.opiece);
+    const at = cc?.at;
+    if (!named || !Array.isArray(at) || at.length !== 2 || !at.every(Number.isFinite) || !(at[0] <= at[1]) || (cc.self ? !bodyOf(cc.other, cc.opiece) : !obstacleOf(cc.other, cc.opiece)) || !bodyOf(cc.link, cc.piece))
+      return fail("obstacle-input", "the carried contact names no driver range or pieces");
+    if (contact || selfContact) return fail("obstacle-input", "a carried contact beside a re-derived one");
+    carriedContact = { at: [at[0], at[1]], with: cc.other, self: cc.self };
+  }
   const derived = selfContact ? [`self-contact:${selfContact.links[0]}/${selfContact.links[1]}`, `self-contact:${selfContact.links[1]}/${selfContact.links[0]}`] : [];
   return { ok: true, clear, contact, pairs, notCovered: [...claims.notCovered.filter((x) => !derived.includes(x)), ...selfOpen], ...(claims.self !== undefined ? { selfCleared } : {}),
-    ...(selfContact ? { selfContact } : {}) };
+    ...(selfContact ? { selfContact } : {}),
+    ...(contact || selfContact ? { contactCheck: "re-derived" as const } : carriedContact ? { contactCheck: "carried" as const, carriedContact } : {}) };
 }
 
 // --- a paving's cells (checks.move kind "pave") ------------------------------------------------

@@ -227,7 +227,10 @@ export type WitnessCheck =
       /** A chain witness that carries obstacle claims: what obstacle-witness.ts re-derived from them. */
       readonly obstacles?: Omit<Extract<ObstacleVerdict, { ok: true }>, "ok">;
       /** A paving witness: what checkPaveClaims re-derived, cell by cell. */
-      readonly paving?: Omit<Extract<PaveClaimsVerdict, { ok: true }>, "ok"> }
+      readonly paving?: Omit<Extract<PaveClaimsVerdict, { ok: true }>, "ok">;
+      /** What the witness states that this check did not re-derive, taken on the sender's word (present only then):
+       * a Blocked whose contact no certificate backs. Status "ok" is then the travel and the claims, not the contact. */
+      readonly carried?: readonly string[] }
   | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault | ChainFault | LatchFault | PathFault | ObstacleFault | PaveFault; readonly segment?: number; readonly detail?: string }
   | { readonly status: "unchecked"; readonly reason: "no-independent-checker"; readonly kind: string };
 
@@ -240,6 +243,7 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
   if (again !== digest) return { status: "rejected", reason: "digest" };
   let to: number;
   let obstacles: Omit<Extract<ObstacleVerdict, { ok: true }>, "ok"> | undefined;
+  let carried: string[] | undefined;
   if (w.obstacles !== undefined && w.kind !== "chain" && w.kind !== "pave") return { status: "rejected", reason: "schema" };
   if (w.kind === "pave") return checkPaveWitness(w);
   if (w.kind === "fold") {
@@ -259,6 +263,9 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
         return { status: "rejected", reason: "obstacle-contact", detail: "the contact lies past the certified travel" };
       if (o.selfContact && (Math.min(o.selfContact.at[0], o.selfContact.at[1]) < Math.min(w.driver.from, to) || Math.max(o.selfContact.at[0], o.selfContact.at[1]) > Math.max(w.driver.from, to)))
         return { status: "rejected", reason: "obstacle-contact", detail: "the self-contact lies past the certified travel" };
+      if (o.carriedContact && (o.carriedContact.at[0] < Math.min(w.driver.from, to) || o.carriedContact.at[1] > Math.max(w.driver.from, to)))
+        return { status: "rejected", reason: "obstacle-contact", detail: "the carried contact lies past the certified travel" };
+      if (o.carriedContact) carried = [`the ${o.carriedContact.self ? "self-" : ""}contact with ${o.carriedContact.with} over [${o.carriedContact.at[0]}, ${o.carriedContact.at[1]}] (no certificate: the sender's word, not re-derived)`];
       const { ok: _ok, ...rest } = o;
       obstacles = rest;
     }
@@ -273,7 +280,7 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
   } else return { status: "unchecked", reason: "no-independent-checker", kind: String((w as { kind: unknown }).kind) };
   // The checker proves the branch up to `to`; the claim must not reach past it.
   if (to !== w.certifiedTo || (w.state === "certified" && to !== w.driver.to)) return { status: "rejected", reason: "range" };
-  return obstacles ? { status: "ok", certifiedTo: to, obstacles } : { status: "ok", certifiedTo: to };
+  return obstacles ? { status: "ok", certifiedTo: to, obstacles, ...(carried ? { carried } : {}) } : { status: "ok", certifiedTo: to };
 }
 
 /** A paving witness: the cells tile the box and are proven (checkChainPaving, no scene), then each cell's claim. */
