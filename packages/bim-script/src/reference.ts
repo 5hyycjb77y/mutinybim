@@ -2440,7 +2440,8 @@ export interface VehicleMoveAnswer {
     firstContact:{obstacle:string;layer:string;at:number;grade:"exact"|"outer"}|null;
     clearance:readonly {obstacle:string;lower:number;upper:number;at:number;required:number}[];
     segments:readonly {index:number;from:number;to:number;pairs:readonly {layer:string;obstacle:string;lower:number;upper:number;upperAt:number;contactAt:number|null}[];
-      offtracking?:{radius:number;frontAxle:number;offtrack:number;inner:number;outer:number;sweptWidth:number}}[];
+      offtracking?:{radius:number;frontAxle:number;offtrack:number;inner:number;outer:number;sweptWidth:number};
+      steer?:{fromDeg:number;toDeg:number}}[];
     [k:string]:unknown };
   unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
   coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"]; proof:ChainMoveAnswer["proof"];
