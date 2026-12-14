@@ -53,3 +53,4 @@ export { checkCrossedMove, recheckCrossed, type BoredWall, type CrossedAnswer, t
 export { checkCrossedWitness, spatialDigest, SPATIAL_SCHEMA as CROSSED_SCHEMA, type CrossedVerdictC } from "./geometry/crossed-witness";
 export { cardanDrive, CARDAN_DEFAULTS, closedDouble, earReach, hookeOut, hookeRatio, type CardanDrive } from "./geometry/crossed-templates";
 export { carriedEnclose, carriedExcess, carriedPoseAt, cellsForExcess, checkCarriedMove, jibHookAt, luffCylinderLength, slewingJib, CARRIED_CONVEX, CARRIED_FORM_CENTRED, CARRIED_SCHEMA, CARRIER_RIGID, LOAD_PLUMB, type CarriedAnswer, type CarriedBody, type CarriedClaims, type CarriedContact, type CarriedMove, type CarriedObstacle, type CarriedPiece, type CarriedTravel, type CarriedWitness, type Carrier, type CarrierDriver, type SlewingJibDims } from "./geometry/carried";
+export { checkCarriedWitness, type CarriedCheck, type CarriedFault, type CarriedWitnessIn } from "./geometry/carried-witness";
