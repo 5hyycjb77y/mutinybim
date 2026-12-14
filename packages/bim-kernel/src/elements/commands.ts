@@ -826,6 +826,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           }
           return merged;
         };
+        const openingSillEdits: Opening[] = [];
         for (const el of targets) {
           if (el.kind === "part") {
             const effValues = resolveChangesFor(el, el.values);
@@ -871,23 +872,28 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             if (v === null) delete values[k];
             else values[k] = v;
           }
-          // Clearing an override also moves the opening if it reveals a type or default sill.
+          const next = Object.keys(values).length === 0 ? without(base, "values") : { ...base, values };
+          write(el, next);
           const sill = effValues[OPENING_SILL_KEY];
-          if (base.kind === "opening" && sill !== undefined) {
-            const host = reader.find(asElementId(base.hostId));
-            if (sill === null && base.typeId !== undefined) reader.find(base.typeId);
-            const what = `${base.openingType.replace(/_/g, " ")}${base.mark ? ` ${base.mark}` : ""}`;
-            const { problem } = openingWallFit({ ...base, values }, working, {
-              what,
-              heightMm: base.height,
-              hostName: host && (isCoreElement(host) || isClassifiedElement(host)) ? elementName(host) : "its wall",
-              hostHeightMm: host?.kind === "wall" ? host.height : null,
-              units: unitSystemOf(model),
-              rejectNonLengthSill: true,
-            });
-            if (problem) refuse("invalid_value", problem, [base.id]);
+          if (next.kind === "opening" && sill !== undefined) {
+            if (sill === null && next.typeId !== undefined) reader.find(next.typeId);
+            openingSillEdits.push(next);
           }
-          write(el, Object.keys(values).length === 0 ? without(base, "values") : { ...base, values });
+        }
+        // A clear may inherit from a type also edited by this command. Check
+        // wall fit against the complete draft before returning any writes.
+        for (const opening of openingSillEdits) {
+          const host = reader.find(asElementId(opening.hostId));
+          const what = `${opening.openingType.replace(/_/g, " ")}${opening.mark ? ` ${opening.mark}` : ""}`;
+          const { problem } = openingWallFit(opening, working, {
+            what,
+            heightMm: opening.height,
+            hostName: host && (isCoreElement(host) || isClassifiedElement(host)) ? elementName(host) : "its wall",
+            hostHeightMm: host?.kind === "wall" ? host.height : null,
+            units: unitSystemOf(model),
+            rejectNonLengthSill: true,
+          });
+          if (problem) refuse("invalid_value", problem, [opening.id]);
         }
         summary = `Set ${plural(totalKeys, "value")} on ${plural(targets.length, "element")}`;
         break;

@@ -82,6 +82,33 @@ describe("opening mutations fit the same effective sill as the host void", () =>
     });
   }
 
+  const bulkClearOrders = [["op", "window-type"], ["window-type", "op"]];
+  it.each(bulkClearOrders)("clears %s and %s using the final default sill", (first, second) => {
+    const m = wall();
+    openingType(m, "window-type", 1100);
+    m.ok(create(1700, "window-type", 400));
+    m.ok({ ...edit(null), elementIds: [first, second] });
+    expect(m.head.elements.op).not.toHaveProperty("values");
+    expect(m.head.elements["window-type"]).not.toHaveProperty("values");
+    expect(voidRange(m)).toEqual([900, 2600]);
+  });
+
+  it.each(bulkClearOrders)("refuses to clear %s and %s if the final default fails wall fit", (first, second) => {
+    const noType = wall();
+    noType.ok(create(1900, undefined, 400));
+    const defaultRefusal = noType.refused(edit(null));
+    expect(defaultRefusal).toMatch(/above the top of/);
+    const m = wall();
+    openingType(m, "window-type", 1100);
+    m.ok(create(1900, "window-type", 400));
+    const before = m.head;
+    expect(m.refused({ ...edit(null), elementIds: [first, second] })).toBe(defaultRefusal);
+    expect(m.head).toBe(before);
+    expect(m.head.elements.op).toMatchObject({ values: { [OPENING_SILL_KEY]: 400 } });
+    expect(m.head.elements["window-type"]).toMatchObject({ values: { [OPENING_SILL_KEY]: 1100 } });
+    expect(voidRange(m)).toEqual([400, 2300]);
+  });
+
   it("clearing a fitting explicit sill reveals its type value, instead of storing a second override", () => {
     const m = wall();
     openingType(m, "window-type", 1100);
