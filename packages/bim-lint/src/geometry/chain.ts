@@ -84,6 +84,19 @@
  * wrap-traction-slip (the halt carries the margin: entirely under 1 is a proven slip). Idler
  * sheaves are frictionless, the rope massless (declared assumptions).
  *
+ * A coupling term on a hinge may wind rope on a drum (`drum`): its value is then the rope wound on,
+ * in length units, not the hinge's degrees. With barrel diameter D, rope diameter d, N turns per layer
+ * between the flanges (each an interval allowed) and n = wound + θ/360 turns on the drum, layer k winds
+ * at the rope's centre radius ρk = (D + d)/2 + k·d, so the rope wound is piecewise linear in θ, one arc
+ * per layer, and steps faster as the layers stack:
+ *   L(n) = 2π·(N·(k·(D + d)/2 + d·k(k − 1)/2) + (n − k·N)·ρk),  k = ⌊n/N⌋.
+ * L is convex in n (the max of its pieces' lines), rises with D, d and n and falls with N, so its
+ * enclosure is read at the box's corners; its slope 2π·ρk/360 per degree spans the layers the box may
+ * reach (a slope enclosure, so Krawczyk's uniqueness holds across a layer change). Turns count from the
+ * rope's departure point, which stays put for a rope leaving the drum in a fixed direction (straight
+ * down to a guided hook); neat layering is a declared assumption. Over each segment's enclosure the
+ * drum must hold the rope: n ≤ layers·N (else wrap-drum-overfull) and n ≥ 0 (else wrap-drum-empty).
+ *
  * Over each driver interval Θ the n-dimensional parametric Krawczyk test
  *
  *   K = m − Y·F(m, Θ) + (I − Y·J(X, Θ))(X − m) ⊂ int X
@@ -221,7 +234,7 @@ const ratioOk = (x: Ratio, nonzero: boolean) => {
 export interface ChainCoupling {
   readonly id: string;
   /** Each term names a joint or a leg. */
-  readonly terms: readonly { readonly joint: string; readonly ratio: Ratio }[];
+  readonly terms: readonly { readonly joint: string; readonly ratio: Ratio; readonly drum?: ChainDrum }[];
   readonly offset?: Ratio;
   /** Required when a term is a leg, optional otherwise (then the row is a rope): the P joint a hanging body slides on, with a stop. */
   readonly taut?: { readonly hangsOn: string };
@@ -238,6 +251,54 @@ export const sheavesOf = (l: ChainLeg): readonly ChainSheave[] => (l.over === un
 /** A sheave of radius r (an interval for a tolerance) centred at `center` on `link`; the rope turns
  * round it clockwise or counter-clockwise going from the leg's `at` to its `to`. */
 export interface ChainSheave { readonly link: string; readonly center: P2; readonly radius: Ratio; readonly turn: "cw" | "ccw" }
+/** A rope drum on a coupling term's hinge (see the header): the term's value is the rope wound on it. */
+export interface ChainDrum {
+  /** Barrel diameter under the first layer (an interval for a tolerance). */
+  readonly diameter: Ratio;
+  /** Rope diameter: each layer winds one rope diameter further out. */
+  readonly rope: Ratio;
+  /** Turns that fit between the flanges in one layer (an interval allowed). */
+  readonly turnsPerLayer: Ratio;
+  /** Layers the flanges hold, a whole number ≥ 1: more is wrap-drum-overfull. */
+  readonly layers: number;
+  /** Turns on the drum when its hinge reads 0 (default 0); the hinge turning + winds rope on. */
+  readonly wound?: Ratio;
+}
+const TAU_I = mul(pt(2), PI_I);
+/** A drum's declared numbers, or null when malformed. */
+function drumOf(dm: ChainDrum | undefined): { D: I; d: I; N: I; layers: number; w: I } | null {
+  if (!dm || typeof dm !== "object" || ![dm.diameter, dm.rope, dm.turnsPerLayer].every((x) => ratioOk(x, true) && asI(x)[0] > 0) || !ratioOk(dm.wound ?? 0, false) || !(asI(dm.wound ?? 0)[0] >= 0)
+    || !(Number.isInteger(dm.layers) && dm.layers >= 1)) return null;
+  return { D: asI(dm.diameter), d: asI(dm.rope), N: asI(dm.turnsPerLayer), layers: dm.layers, w: asI(dm.wound ?? 0) };
+}
+/** Rope wound on a drum over n turns (an interval) and its slope dL/dn there, both enclosed (see the header). */
+export function drumWound(dm: { D: I; d: I; N: I }, n: I): { len: I; slope: I } {
+  const { D, d, N } = dm, half = (a: number, b: number) => mul(add(pt(a), pt(b)), pt(0.5));
+  // ℓk(n) at point values: a line through layer k's arc, ≤ L everywhere (L is the max of them).
+  const piece = (k: number, x: number, Np: number, Dp: number, dp: number): I => {
+    const h = half(Dp, dp), base = add(mul(pt(k), h), mul(pt(dp), pt((k * (k - 1)) / 2)));
+    return mul(TAU_I, add(mul(pt(Np), base), mul(sub(pt(x), mul(pt(k), pt(Np))), add(h, mul(pt(k), pt(dp))))));
+  };
+  const rho = (k: number): I => add(mul(add(D, d), pt(0.5)), mul(pt(k), d));
+  let lo = Infinity, hi = -Infinity;
+  if (n[0] < 0) {
+    // Below the anchor only layer 0's line: 2π·n·(D + d)/2.
+    const a = mul(TAU_I, mul([n[0], Math.min(n[1], 0)], rho(0)));
+    lo = a[0]; hi = a[1];
+  }
+  let kMin = 0, kMax = 0;
+  if (n[1] >= 0) {
+    const a = Math.max(n[0], 0), b = n[1];
+    kMin = Math.max(0, Math.floor(a / N[1]));
+    if (kMin > 0 && mul(pt(kMin), pt(N[1]))[1] > a) kMin--;
+    kMax = Math.max(0, Math.floor(b / N[0]));
+    if (mul(pt(kMax + 1), pt(N[0]))[0] <= b) kMax++;
+    lo = Math.min(lo, piece(kMin, a, N[1], D[0], d[0])[0]);
+    for (const k of [kMax - 2, kMax - 1, kMax]) if (k >= 0) hi = Math.max(hi, piece(k, b, N[0], D[1], d[1])[1]);
+    if (n[0] < 0) kMin = 0;
+  }
+  return { len: [lo, hi], slope: mul(TAU_I, [rho(kMin)[0], rho(kMax)[1]]) };
+}
 /** A friction drive on one of the coupling's leg's sheaves (see the header). */
 export interface ChainTraction {
   /** The drive sheave: an index into the leg's sheaves (default 0). */
@@ -303,7 +364,7 @@ export interface ChainSegment {
 }
 /** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
 export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
-  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[];
@@ -461,6 +522,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   for (const [k, c] of couplings.entries()) {
     if (!c.terms.length || !c.terms.every((t) => ratioOk(t.ratio, true) && (chain.joints.some((j) => j.id === t.joint) || isLeg(t.joint))) ||
       new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !ratioOk(c.offset ?? 0, false)) return bad(`coupling ${c.id} needs distinct known joints or legs with finite nonzero ratios`);
+    for (const t of c.terms) if (t.drum !== undefined && (chain.joints.find((j) => j.id === t.joint)?.kind !== "R" || !drumOf(t.drum)))
+      return bad(`coupling ${c.id}: a drum winds on a hinge and needs diameter, rope and turnsPerLayer > 0, whole layers ≥ 1 and wound ≥ 0`);
     if (c.traction !== undefined) {
       const t = c.traction, why = (m: string) => bad(`coupling ${c.id}'s traction ${m}`, "wrap-traction-slip");
       const leg = c.terms.length === 1 ? legs.find((l) => l.id === c.terms[0]!.joint) : undefined;
@@ -620,7 +683,13 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     }
     for (const c of couplings) {
       let row = dConst(neg(asI(c.offset ?? 0)), n);
-      for (const t of c.terms) row = dAdd(row, dScaleI(values.get(t.joint)!, asI(t.ratio)));
+      for (const t of c.terms) {
+        const v = values.get(t.joint)!, dm = t.drum ? drumOf(t.drum) : null;
+        if (!dm) { row = dAdd(row, dScaleI(v, asI(t.ratio))); continue; }
+        // The rope wound on: n = wound + θ°/360 turns; its slope per degree is 2π·ρk/360 over the layers reached.
+        const per = recip(pt(360)), w = drumWound(dm, add(dm.w, mul(v.v, per))), k = mul(w.slope, per);
+        row = dAdd(row, dScaleI({ v: w.len, d: v.d.map((x) => mul(x, k)) }, asI(t.ratio)));
+      }
       eqs.push(row);
     }
     // Several driver rows: no single row is "the" driver's (chainSlope declines).
@@ -644,7 +713,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   // holds the nut's travel holds the screw's angle.
   for (const q of screws.values()) scale[q.slot] = (360 * len) / Math.min(Math.abs(q.lead[0]), Math.abs(q.lead[1]));
   const band = [...paths.values()].some((q) => q.e[0] < q.e[1]) || [...screws.values()].some((q) => q.lash[0] < q.lash[1] || q.lead[0] < q.lead[1])
-    || legs.some((l) => sheavesOf(l).some((o) => asI(o.radius)[0] < asI(o.radius)[1]));
+    || legs.some((l) => sheavesOf(l).some((o) => asI(o.radius)[0] < asI(o.radius)[1]))
+    || couplings.some((c) => c.terms.some((t) => t.drum && [t.drum.diameter, t.drum.rope, t.drum.turnsPerLayer, t.drum.wound ?? 0].some((x) => asI(x)[0] < asI(x)[1])));
   return { n, moving, index, driver, drivers, eval: evaluate, full, corners, scale, hanging, signs, tractions, paths, screws, band };
 }
 
@@ -920,6 +990,13 @@ export function tractionMargins(chain: PlanarChain, segments: readonly ChainSegm
 }
 
 function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, string, I?] | null {
+  for (const cp of chain.couplings ?? []) for (const t of cp.terms) {
+    const dm = t.drum ? drumOf(t.drum) : null;
+    if (!dm) continue;
+    const n = add(dm.w, mul(c.full(u, ZERO).values.get(t.joint)!.v, recip(pt(360)))), cap = mul(pt(dm.layers), pt(dm.N[0]))[0];
+    if (!(n[1] <= cap)) return ["wrap-drum-overfull", `${cp.id}'s drum on ${t.joint} ${n[0] > mul(pt(dm.layers), pt(dm.N[1]))[1] ? "is" : "may be"} over-full: up to ${n[1]} turns, ${dm.layers} layers of ${dm.N[0]} hold ${cap}`];
+    if (!(n[0] >= 0)) return ["wrap-drum-empty", `${cp.id}'s drum on ${t.joint} may pay out past its anchor (${n[0]} turns)`];
+  }
   for (const l of chain.legs ?? []) {
     if (!l.over) continue;
     if (!sheaveAt(c, u, l).checks.every((x) => x[0] > 0)) return ["wrap-off-sheave", `${l.id}'s rope may leave its sheave (an end inside it, a full turn, or no wrap)`];

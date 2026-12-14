@@ -40,6 +40,12 @@
  * slides by this rope alone; the coupling named as its drive may name their slides). Each end's tension
  * T = −m·(d̂y + [−A, A])/(∂L/∂s) must be > 0 (fault "sign"), and with β the drive sheave's wrap over the
  * enclosure, min(e^{μβ}·Tb/Ta, e^{μβ}·Ta/Tb) ≥ 1, or the fault is "traction".
+ * A coupling term on a hinge may name a drum (barrel diameter D, rope d, N turns per layer, layers, wound
+ * turns at 0): its value is then the rope wound on, L(n) = 2π·(N·(k·(D + d)/2 + d·k(k − 1)/2) + (n − k·N)·ρk),
+ * ρk = (D + d)/2 + k·d, k = ⌊n/N⌋, n = wound + θ°/360. L is the max of its pieces' lines, so here the
+ * lower end is any one piece at the low corner (n low, N high, D and d low) and the upper end the most of
+ * the three pieces round ⌊n/N⌋ at the high corner; the slope 2π·ρk/360 spans every layer the box may
+ * reach. Over the enclosure 0 ≤ n ≤ layers·N, or the fault is "drum".
  *
  * For each stored segment, over its whole driver interval Θ:
  *  1. Krawczyk with the checker's own m = mid X and Y = J(m, mid Θ)⁻¹: K(X) ⊂ int X.
@@ -80,12 +86,13 @@ export interface CheckerChain {
   )[];
   readonly driver: string;
   readonly drivers?: readonly { readonly joint: string; readonly from: number; readonly to: number }[];
-  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string };
+  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio; readonly drum?: CDrum }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string };
     readonly force?: { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number };
     readonly traction?: { readonly sheave?: number; readonly mu: CRatio; readonly a: { readonly on: string; readonly mass: CRatio }; readonly b: { readonly on: string; readonly mass: CRatio }; readonly maxAccelG: number; readonly drive?: string } }[];
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
     readonly over?: CSheave | readonly CSheave[] }[];
 }
+type CDrum = { readonly diameter: CRatio; readonly rope: CRatio; readonly turnsPerLayer: CRatio; readonly layers: number; readonly wound?: CRatio };
 type CSheave = { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw" };
 const listOf = (o: CSheave | readonly CSheave[] | undefined): readonly CSheave[] => (o === undefined ? [] : Array.isArray(o) ? o : [o as CSheave]);
 export interface CheckerSegment {
@@ -97,7 +104,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -266,6 +273,32 @@ const ratioFine = (x: CRatio, nonzero: boolean) => {
   return Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi && (!nonzero || lo > 0 || hi < 0);
 };
 
+const TAU: CIv = mul(pt(2), PIC);
+/** A drum's numbers, restated from the declaration, or null when malformed. */
+function drumFrom(dm: CDrum | undefined): { D: CIv; d: CIv; N: CIv; layers: number; w: CIv } | null {
+  if (!dm || typeof dm !== "object" || ![dm.diameter, dm.rope, dm.turnsPerLayer].every((x) => ratioFine(x, true) && ivOf(x)[0] > 0)) return null;
+  const w = dm.wound ?? 0;
+  if (!ratioFine(w, false) || !(ivOf(w)[0] >= 0) || !(Number.isInteger(dm.layers) && dm.layers >= 1)) return null;
+  return { D: ivOf(dm.diameter), d: ivOf(dm.rope), N: ivOf(dm.turnsPerLayer), layers: dm.layers, w: ivOf(w) };
+}
+/** Rope wound over n turns and dL/dn, enclosed (see the header). */
+function woundOn(m: { D: CIv; d: CIv; N: CIv }, n: CIv): { len: CIv; slope: CIv } {
+  const rho = (k: number, D: CIv, d: CIv): CIv => add(mul(add(D, d), pt(0.5)), mul(pt(k), d));
+  const line = (k: number, x: number, N: number, D: number, d: number): CIv =>
+    mul(TAU, add(mul(pt(N), add(mul(pt(k), mul(add(pt(D), pt(d)), pt(0.5))), mul(pt(d), pt((k * (k - 1)) / 2)))), mul(sub(pt(x), mul(pt(k), pt(N))), rho(k, pt(D), pt(d)))));
+  let lo = Infinity, hi = -Infinity, k0 = 0, k1 = 0;
+  if (n[0] < 0) { const a = mul(TAU, mul([n[0], Math.min(n[1], 0)], rho(0, m.D, m.d))); lo = a[0]; hi = a[1]; }
+  if (n[1] >= 0) {
+    const a = Math.max(n[0], 0), b = n[1];
+    if (n[0] >= 0) { k0 = Math.floor(a / m.N[1]); while (k0 > 0 && mul(pt(k0), pt(m.N[1]))[1] > a) k0--; }
+    k1 = Math.floor(b / m.N[0]);
+    while (mul(pt(k1 + 1), pt(m.N[0]))[0] <= b) k1++;
+    lo = Math.min(lo, line(Math.floor(a / m.N[1]), a, m.N[1], m.D[0], m.d[0])[0]);
+    for (let k = Math.max(0, k1 - 2); k <= k1; k++) hi = Math.max(hi, line(k, b, m.N[0], m.D[1], m.d[1])[1]);
+  }
+  return { len: [lo, hi], slope: mul(TAU, [rho(k0, m.D, m.d)[0], rho(k1, m.D, m.d)[1]]) };
+}
+
 function shape(ch: CheckerChain): Shape | null {
   const moving = ch.links.map((l) => l.id).filter((id) => id !== ch.ground);
   const index = new Map(moving.map((id, k) => [id, k]));
@@ -324,6 +357,7 @@ function shape(ch: CheckerChain): Shape | null {
   for (const [k, c] of couplings.entries()) {
     if (!Array.isArray(c.terms) || !c.terms.length || !ratioFine(c.offset ?? 0, false) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
       !c.terms.every((t) => ratioFine(t.ratio, true) && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
+    if (!c.terms.every((t) => t.drum === undefined || (ch.joints.find((j) => j.id === t.joint)?.kind === "R" && drumFrom(t.drum)))) return null;
     const tr = c.traction;
     if (tr !== undefined) {
       // One leg term with a positive ratio between two bodies; no taut or force beside it.
@@ -521,7 +555,12 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
   for (const c of ch.couplings ?? []) {
     const off = ivOf(c.offset ?? 0);
     let row = k0([-off[1], -off[0]]);
-    for (const t of c.terms) row = dA(row, dKI(values.get(t.joint)!, ivOf(t.ratio)));
+    for (const t of c.terms) {
+      const v = values.get(t.joint)!, m = t.drum ? drumFrom(t.drum) : null;
+      if (!m) { row = dA(row, dKI(v, ivOf(t.ratio))); continue; }
+      const per = recipC(pt(360)), w = woundOn(m, add(m.w, mul(v.v, per))), k = mul(w.slope, per);
+      row = dA(row, dKI({ v: w.len, d: v.d.map((x) => mul(x, k)) }, ivOf(t.ratio)));
+    }
     out.push(row);
   }
   // Several driver rows: no one row is the driver's, so no rate (chainRateOver declines).
@@ -656,8 +695,13 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
 
 /** Over z: every sheave leg wraps its sheave, and every stated force sign holds. */
 function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts?: readonly CIv[]): ChainFault | null {
-  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length && !s.tractions.length) return null;
+  const drums = (ch.couplings ?? []).flatMap((c) => c.terms.filter((t) => t.drum));
+  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length && !s.tractions.length && !drums.length) return null;
   const sys = system(ch, s, z, theta, ts);
+  for (const t of drums) {
+    const m = drumFrom(t.drum)!, n = add(m.w, mul(sys.values.get(t.joint)!.v, recipC(pt(360))));
+    if (!(n[0] >= 0 && n[1] <= mul(pt(m.layers), pt(m.N[0]))[0])) return "drum";
+  }
   for (const w of sys.wraps.values()) if (!w.every((x) => x[0] > 0)) return "wrap";
   for (const q of s.signs) {
     const row = sys.rows[sys.rows.length - q.back]!;
