@@ -55,7 +55,8 @@
  * the fenced end angle after a front one). The steering angle δ is the body's follower angle (pin on the
  * front axle, e = 0, length the wheelbase), fenced like a trailer's; the body is posed from the front
  * pose and δ, and the whole fenced range must lie strictly within ±maxSteerDeg, else the path ends there.
- * A trailer behind a front-axle clothoid ends the path there too (the solver does not model it).
+ * A trailer behind a front-axle clothoid is a cascade: its hitch angle is fenced by drivenFences, driven by the
+ * fenced steering angle (the tractor rolls at cos δ and turns at sin δ / wheelbase per unit of front path).
  * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
  */
 
@@ -207,9 +208,40 @@ export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0:
       return add(mul(Fpsi, F(Y, K)), mul(mul(L, add(pt(1), mul(mul(mul(E, inv), cosI(mY)), ic))), DK));
     };
   }
+  return fencesCore(L, F, dF, (a, b) => kOf([a[0], b[1]]), kOf, kOf, Y0, stepMm, kOf);
+}
+
+/**
+ * Fences for a follower whose leader is itself a follower: a trailer behind a front-axle clothoid, whose
+ * tractor rolls at v = Ls·cos δ and turns at ω = Ls·sin δ / W per unit fraction, δ fenced by `steer` (the
+ * body's own fences over the same front path). Then ψ' = ω − (v sin mψ − eω cos mψ)/(L_t·cos gψ), and
+ * F' = F_ψ·F + F_φ with v' = −Ls·sin δ·δ', ω' = Ls·cos δ·δ'/W, δ' the steering fences' own rate. The same
+ * comparison principle: the leader is one true (unknown) function inside the fenced δ, so the fences
+ * from lo and hi still hold every solution. Null: no a priori box.
+ */
+export function drivenFences(Lt: number, e: number, Ls: number, steer: FollowerFences, W: number, Y0: Iv, g = 0, stepMm = 4): FollowerFences | null {
+  if (!(Lt > 0) || !Number.isFinite(Lt) || !Number.isFinite(e) || !(W > 0) || !Number.isFinite(W) || ![Ls, ...Y0].every(Number.isFinite) || !(Y0[0] <= Y0[1]) || !(g >= 0 && Number.isFinite(g))) return null;
+  const L = pt(Ls), E = pt(e), inv = iv(1 / Lt, 1 / Lt), iW = iv(1 / W, 1 / W), m = 1 + g;
+  type Lead = { v: Iv; w: Iv; dv: Iv; dw: Iv };
+  const lead = (D: Iv, dD: Iv): Lead => { const c = cosI(D), s = sinI(D); return { v: mul(L, c), w: mul(mul(L, s), iW), dv: mul(mul(mul(L, s), dD), pt(-1)), dw: mul(mul(mul(L, c), dD), iW) }; };
+  const inC = (Y: Iv): Iv => { if (!(g > 0)) return pt(1); const c = cosI(mul(pt(g), Y)); return c[0] > 0 ? iv(1 / c[1], 1 / c[0]) : [-Infinity, Infinity]; };
+  const S = (Y: Iv, v: Iv, w: Iv): Iv => { const mY = mul(pt(m), Y); return sub(mul(v, sinI(mY)), mul(mul(E, w), cosI(mY))); };
+  const F = (Y: Iv, C: Lead): Iv => sub(C.w, mul(mul(S(Y, C.v, C.w), inv), inC(Y)));
+  const dF = (Y: Iv, C: Lead): Iv => {
+    const mY = mul(pt(m), Y), gY = mul(pt(g), Y), ic = inC(Y);
+    const Fpsi = mul(pt(-1), mul(mul(add(mul(mul(pt(m), add(mul(C.v, cosI(mY)), mul(mul(E, C.w), sinI(mY)))), cosI(gY)), mul(mul(pt(g), S(Y, C.v, C.w)), sinI(gY))), inv), sq(ic)));
+    return add(mul(Fpsi, F(Y, C)), sub(C.dw, mul(mul(S(Y, C.dv, C.dw), inv), ic)));
+  };
+  const over = (Fr: Iv): Lead => { const D = steer.over(Fr); return lead(D, steer.rate(Fr, D)); };
+  return fencesCore(L, F, dF, (a, b) => over([a[0], b[1]]), (Fr) => lead(steer.over(Fr), pt(0)), over, Y0, stepMm, (Fr) => { const D = steer.over(Fr), c = cosI(D); return c[0] > 0 ? mul(mul(sinI(D), iv(1 / c[1], 1 / c[0])), iW) : [-Infinity, Infinity]; });
+}
+
+/** The fences' integrator, shared: ψ' = F(ψ, C) with C what the leader does (its curvature, or a driven
+ * leader's speed and turn rate) over a step [a, b], at a fraction box, or over one; dF = F_ψ·F + F_φ. */
+function fencesCore<C>(L: Iv, F: (Y: Iv, C: C) => Iv, dF: (Y: Iv, C: C) => Iv, stepCtx: (a: Iv, b: Iv) => C, pointCtx: (F: Iv) => C, rangeCtx: (F: Iv) => C, Y0: Iv, stepMm: number, kappa: (F: Iv) => Iv): FollowerFences | null {
   const N = Math.max(4, Math.ceil(Math.max(Math.abs(L[0]), Math.abs(L[1])) / stepMm));
   const node = (j: number): Iv => (j === 0 ? pt(0) : j === N ? pt(1) : iv(j / N, j / N));
-  const box = (Y: Iv, w: number, K: Iv): Iv | null => {
+  const box = (Y: Iv, w: number, K: C): Iv | null => {
     let B: Iv = Y;
     for (let it = 0; it < 40; it++) {
       const T = add(Y, mul([0, w], F(B, K)));
@@ -219,10 +251,10 @@ export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0:
     }
     return null;
   };
-  const taylor = (u: number, phi: Iv, h: Iv, B: Iv, K: Iv): Iv => add(add(pt(u), mul(h, F(pt(u), kOf(phi)))), mul(mul(sq(h), pt(0.5)), dF(B, K)));
-  const lo: number[] = [Y0[0]], hi: number[] = [Y0[1]], Bs: Iv[] = [], Ks: Iv[] = [];
+  const taylor = (u: number, phi: Iv, h: Iv, B: Iv, K: C): Iv => add(add(pt(u), mul(h, F(pt(u), pointCtx(phi)))), mul(mul(sq(h), pt(0.5)), dF(B, K)));
+  const lo: number[] = [Y0[0]], hi: number[] = [Y0[1]], Bs: Iv[] = [], Ks: C[] = [];
   for (let j = 0; j < N; j++) {
-    const a = node(j), b = node(j + 1), K = kOf([a[0], b[1]]), w = sub(b, a);
+    const a = node(j), b = node(j + 1), K = stepCtx(a, b), w = sub(b, a);
     const B = box([lo[j]!, hi[j]!], w[1], K);
     if (!B) return null;
     Bs.push(B); Ks.push(K);
@@ -252,7 +284,7 @@ export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0:
   };
   let range: Iv = Bs[0]!;
   for (const B of Bs) range = [Math.min(range[0], B[0]), Math.max(range[1], B[1])];
-  return { at, over, rate: (Fr, Y) => F(Y, kOf(Fr)), kappa: kOf, end: [lo[N]!, hi[N]!], range };
+  return { at, over, rate: (Fr, Y) => F(Y, rangeCtx(Fr)), kappa, end: [lo[N]!, hi[N]!], range };
 }
 
 // ---------------------------------------------------------------- distance over a pose box
@@ -443,7 +475,6 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       if (!rmin || g.radius < rmin[1]) { validTo = at; break; } // exceeded or unresolved
     }
     const isFront = g.kind === "clothoid" && g.axle === "front";
-    if (isFront && tr) { validTo = at; break; }
     if (g.kind === "clothoid" && !isFront) {
       const kmax = Math.max(Math.abs(g.k0), Math.abs(g.k1)); // 1/kmax ≥ the least radius, i.e. kmax·rmin ≤ 1
       if (kmax > 0 && !(rmin && mul(pt(kmax), pt(rmin[1]))[1] <= 1)) { validTo = at; break; }
@@ -468,7 +499,8 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       const kr = g.kind === "arc" ? iv(1 / g.radius, 1 / g.radius) : null;
       const K0: Iv = kr ? (g.kind === "arc" && g.side === "right" ? [-kr[1], -kr[0]] : kr) : pt(g.kind === "clothoid" ? g.k0 : 0);
       const K1: Iv = kr ? K0 : pt(g.kind === "clothoid" ? g.k1 : 0);
-      fence = followerFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi, tr.tiller?.gain ?? 0);
+      // Behind a front-axle clothoid the tractor is itself a follower: the trailer's fences are driven by the steering's.
+      fence = steerFence ? drivenFences(tr.wheelbase, tr.hitch, Ls[0], steerFence, v.wheelbase, psi, tr.tiller?.gain ?? 0) : followerFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi, tr.tiller?.gain ?? 0);
       // The jackknife limit: the whole range strictly within ±maxHitchDeg, or the path stops here.
       if (!fence || !(fence.range[0] > -hitchLim[0] && fence.range[1] < hitchLim[0])) {
         validTo = at;

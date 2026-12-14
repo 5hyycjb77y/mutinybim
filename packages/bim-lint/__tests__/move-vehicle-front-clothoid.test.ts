@@ -52,9 +52,9 @@ describe("front-axle clothoids: closed forms", () => {
     expect(r.halt).toMatchObject({ reason: "steer-lock-exceeded", segment: 1 });
     expect(r.validTo).toBe(3000);
   });
-  it("a trailer behind a front-axle clothoid is not modelled (path-invalid); startSteerDeg on a rear clothoid is refused", () => {
+  it("a trailer behind a front-axle clothoid runs (the cascade: move-vehicle-front-trailer.test.ts); startSteerDeg on a rear clothoid is refused", () => {
     const towing: Vehicle = { ...bus, trailer: { hitch: 1500, wheelbase: 4000, maxHitchDeg: 80, layers: [{ id: "car", x: [-1000, 3500], y: [-900, 900], z: [0, 1500] }] } };
-    expect(checkSweptPath({ vehicle: towing, start, segments: [frontArc(Rf, 5000)], obstacles: [] }).halt).toMatchObject({ reason: "path-invalid", segment: 0 });
+    expect(checkSweptPath({ vehicle: towing, start, segments: [frontArc(Rf, 5000)], obstacles: [] }).halt).toBeUndefined();
     expect(checkSweptPath({ vehicle: bus, start, segments: [{ kind: "clothoid", length: 5000, k0: 0, k1: 1e-4, startSteerDeg: 5 }], obstacles: [] }).halt).toMatchObject({ reason: "path-invalid" });
   });
 });

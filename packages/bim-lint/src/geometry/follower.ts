@@ -107,11 +107,22 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
     /** ∂F/∂κ·dκ/dφ = Ls·(1 + e cos mψ/(L_t cos gψ))·(k1 − k0). */
     Fk = (Y) => (same ? pt(0) : mul(mul(L, add(pt(1), mul(mul(eiLt, cosI(mul(M, Y))), recip(cosI(mul(G, Y)))))), DK));
   }
+  const run = runCore(L, (Y, K: I) => F(Y, K), (Y, K: I) => Fpsi(Y, K), (Y) => Fk(Y), (j, hN) => kOf(out(j * hN, (j + 1) * hN)), (phi) => kOf(pt(phi)), (fa, fb) => kOf([fa, fb]), Y0, stepMm);
+  return run && { ...run, kappa: (fa: number, fb: number) => kOf([fa, fb]) };
+}
+
+/**
+ * The validated integrator shared by every follower run: ψ' = F(ψ, C) on a power-of-two grid in the
+ * fraction φ over a leader of signed length L, where C carries what the leader does over a step (its
+ * curvature, or a driven leader's speed and turn rate), from stepCtx (step j of N), pointCtx (at φ)
+ * and rangeCtx (over [fa, fb]); Fpsi = ∂F/∂ψ and Fphi = ∂F/∂φ through C. Null: no a priori box.
+ */
+function runCore<C>(L: I, F: (Y: I, C: C) => I, Fpsi: (Y: I, C: C) => I, Fphi: (Y: I, C: C) => I, stepCtx: (j: number, hN: number) => C, pointCtx: (phi: number) => C, rangeCtx: (fa: number, fb: number) => C, Y0: I, stepMm: number): Omit<FollowerRun, "kappa"> | null {
   let N = 4;
   while (N < 1 << 20 && Math.max(Math.abs(L[0]), Math.abs(L[1])) / N > stepMm) N *= 2;
   const hN = 1 / N;
   /** A priori box over a step of width h (fraction) from Y with curvatures K. */
-  const apriori = (Y: I, h: I, K: I): I | null => {
+  const apriori = (Y: I, h: I, K: C): I | null => {
     const H: I = [0, h[1]];
     let B = add(Y, mul(H, F(Y, K)));
     for (let it = 0; it < 30; it++) {
@@ -124,9 +135,9 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
     return null;
   };
   /** One validated step of width h from Y at φ0, with a priori box B over it. */
-  const step = (Y: I, phi0: number, h: I, B: I, K: I): I => {
-    const m = pt((Y[0] + Y[1]) / 2), Km = kOf(pt(phi0));
-    const D = add(mul(Fpsi(B, K), F(B, K)), Fk(B));
+  const step = (Y: I, phi0: number, h: I, B: I, K: C): I => {
+    const m = pt((Y[0] + Y[1]) / 2), Km = pointCtx(phi0);
+    const D = add(mul(Fpsi(B, K), F(B, K)), Fphi(B, K));
     const Ym = add(add(m, mul(h, F(m, Km))), mul(mul(mul(h, h), pt(0.5)), D));
     const J = expI(mul(h, Fpsi(B, K)));
     const Y1 = add(Ym, mul(J, sub(Y, m)));
@@ -134,9 +145,9 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
     const r = meet(Y1, meet(T, B));
     return r[0] <= r[1] ? r : Y1;
   };
-  const nodes: I[] = [Y0], boxes: I[] = [], Ks: I[] = [];
+  const nodes: I[] = [Y0], boxes: I[] = [], Ks: C[] = [];
   for (let j = 0; j < N; j++) {
-    const K = kOf(out(j * hN, (j + 1) * hN)), h = pt(hN);
+    const K = stepCtx(j, hN), h = pt(hN);
     const B = apriori(nodes[j]!, h, K);
     if (!B) return null;
     boxes.push(B); Ks.push(K);
@@ -163,9 +174,50 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
     for (let j = ja + 1; j < jb; j++) r = hull(r, boxes[j]!);
     return hull(r, inStep(jb, jb * hN, fb));
   };
-  const rate = (fa: number, fb: number, Y: I) => F(Y, kOf([fa, fb]));
-  const kappa = (fa: number, fb: number) => kOf([fa, fb]);
-  return { N, nodes, boxes, at, over, rate, kappa, end: nodes[N]! };
+  const rate = (fa: number, fb: number, Y: I) => F(Y, rangeCtx(fa, fb));
+  return { N, nodes, boxes, at, over, rate, end: nodes[N]! };
+}
+
+/**
+ * A follower whose leader is itself a follower (a cascade): a trailer behind a tractor whose front axle
+ * drives the path while its body follows (geometry/swept-path.ts: front-axle clothoids). The leader's
+ * reference point then rolls at v = Ls·cos δ and turns at ω = Ls·sin δ / W per unit fraction (δ the
+ * steering angle, enclosed by `steer`, a run over the same front path of signed length Ls; W the
+ * wheelbase), so its curvature is tan δ / W and, multiplying the κ form through by v,
+ *
+ *   dψ/dφ = ω − (v·sin mψ − e·ω·cos mψ) / (L_t·cos gψ)     (m = 1 + g; g = 0 untillered)
+ *
+ * with ∂/∂φ through v' = −Ls·sin δ·δ', ω' = Ls·cos δ·δ'/W, δ' the steering run's own rate over the
+ * step. Same integrator and grid rule as followerRun; kappa reports tan δ / W. Null: no a priori box.
+ */
+export function drivenRun(spec: FollowerSpec, Ls: number, steer: FollowerRun, wheelbase: number, Y0: I, stepMm = FOLLOWER_STEP_MM): FollowerRun | null {
+  if (!(spec.length > 0) || !Number.isFinite(spec.length) || !Number.isFinite(spec.offset) || !(wheelbase > 0) || !Number.isFinite(wheelbase) || ![Ls, ...Y0].every(Number.isFinite)) return null;
+  const g = spec.tiller ?? 0;
+  if (!(Number.isFinite(g) && g >= 0)) return null;
+  const L = pt(Ls), iLt = recip(pt(spec.length)), iW = recip(pt(wheelbase)), e = pt(spec.offset), G = pt(g), M = add(pt(1), G);
+  type Lead = { v: I; w: I; dv: I; dw: I };
+  const lead = (D: I, dD: I): Lead => {
+    const c = cosI(D), s = sinI(D);
+    return { v: mul(L, c), w: mul(mul(L, s), iW), dv: neg(mul(mul(L, s), dD)), dw: mul(mul(mul(L, c), dD), iW) };
+  };
+  const ZERO = pt(0);
+  /** The pin's sideways speed over the axle's, and the trailer's turn rate (per unit fraction). */
+  const S = (Y: I, v: I, w: I): I => { const mY = mul(M, Y); return sub(mul(v, sinI(mY)), mul(mul(e, w), cosI(mY))); };
+  const ic = (Y: I): I => (g > 0 ? recip(cosI(mul(G, Y))) : pt(1));
+  const F = (Y: I, C: Lead): I => sub(C.w, mul(mul(S(Y, C.v, C.w), iLt), ic(Y)));
+  /** ∂F/∂ψ = −(m(v cos mψ + eω sin mψ)·cos gψ + g(v sin mψ − eω cos mψ)·sin gψ)/(L_t cos² gψ). */
+  const Fpsi = (Y: I, C: Lead): I => {
+    const mY = mul(M, Y), gY = mul(G, Y), q = ic(Y);
+    const num = add(mul(mul(M, add(mul(C.v, cosI(mY)), mul(mul(e, C.w), sinI(mY)))), cosI(gY)), mul(mul(G, S(Y, C.v, C.w)), sinI(gY)));
+    return neg(mul(mul(num, iLt), sqr(q)));
+  };
+  /** ∂F/∂φ = ω' − (v' sin mψ − eω' cos mψ)/(L_t cos gψ). */
+  const Fphi = (Y: I, C: Lead): I => sub(C.dw, mul(mul(S(Y, C.dv, C.dw), iLt), ic(Y)));
+  const stepCtx = (j: number, hN: number): Lead => { const fa = j * hN, fb = (j + 1) * hN, D = steer.over(fa, fb); return lead(D, steer.rate(fa, fb, D)); };
+  const pointCtx = (phi: number): Lead => lead(steer.at(phi), ZERO);
+  const rangeCtx = (fa: number, fb: number): Lead => { const D = steer.over(fa, fb); return lead(D, steer.rate(fa, fb, D)); };
+  const run = runCore(L, F, Fpsi, Fphi, stepCtx, pointCtx, rangeCtx, Y0, stepMm);
+  return run && { ...run, kappa: (fa: number, fb: number) => { const D = steer.over(fa, fb); return mul(mul(sinI(D), recip(cosI(D))), iW); } };
 }
 
 /** The hitch angle a constant-κ leader settles to (forward), from sin ψ − eκ cos ψ = κ·L_t, or null

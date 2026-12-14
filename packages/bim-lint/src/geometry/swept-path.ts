@@ -68,9 +68,11 @@
  * encloses δ, the body is posed from the front pose and δ like a trailer, and its layers are tested by
  * the same bisection (TRAILER_TOL_MM). The steering lock is the follower's limit: δ must stay strictly
  * within ±maxSteerDeg (steer-lock-exceeded / -unresolved). On a long front arc of radius R_f, δ settles
- * at asin(wheelbase/R_f) and the rear axle runs a circle of radius √(R_f² − wheelbase²). Not modelled:
- * a trailer behind a front-axle clothoid (its leader's curvature would itself be a follower's), which
- * halts the path (path-invalid).
+ * at asin(wheelbase/R_f) and the rear axle runs a circle of radius √(R_f² − wheelbase²). A trailer behind
+ * a front-axle clothoid is a cascade of two followers: the tractor's rear axle follows the front path, and
+ * the trailer follows the hitch, its hitch-angle ODE driven by the enclosed steering angle (the tractor
+ * rolls at cos δ and turns at sin δ / wheelbase per unit of front path: follower.ts drivenRun). On a long
+ * front arc the trailer settles at its steady angle on the rear radius √(R_f² − wheelbase²).
  *
  * Obstacle boxes are axis-aligned in the world, or turned about the vertical by rotDeg about their
  * plan centre. A turned box is checked exactly, in its own frame: turning the whole plane by −rotDeg
@@ -78,7 +80,7 @@
  * straights and arcs, and every distance and witness is the same. The turned pose is an outward-
  * rounded interval like any other, so nothing is lost but a few ulps.
  */
-import { followerRun, steadyHitch, steadyTillerHitch, type FollowerRun, type FollowerSpec } from "./follower";
+import { drivenRun, followerRun, steadyHitch, steadyTillerHitch, type FollowerRun, type FollowerSpec } from "./follower";
 import { DEG_TO_RAD, add, atanI, cosI, mul, neg, out, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
 export interface VehicleLayer { readonly id: string; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number] }
@@ -684,6 +686,19 @@ function tillerView(box: PathPose, midP: PathPose, sig: I, om: I, D: I, perp: I)
 }
 /** The follower spec of a trailer (its tiller's gain when it has one). */
 export const followerOf = (tr: Trailer): FollowerSpec => ({ length: tr.wheelbase, offset: tr.hitch, ...(tr.tiller ? { tiller: tr.tiller.gain } : {}) });
+/** The trailer's second-order view over [a, b] behind a front-axle clothoid: the tractor rolls at v =
+ * Ls·cos δ and turns at ω = Ls·sin δ / W per unit fraction, so the trailer's axle moves σ = v cos ψ +
+ * eω sin ψ along it and turns at (v sin mψ − eω cos mψ)/(L_t cos gψ) (a tiller: σ⊥ = −σ·tan gψ). */
+function drivenView(fr: FrontRun, t: Trailer, box: PathPose, midP: PathPose, Y: I, a: number, b: number, D: I, wheelbase: number): ReturnType<typeof pieceView> {
+  const Ls = pt(fr.front.length), dl = fr.run.over(a, b), v = mul(Ls, cosI(dl)), w = mul(mul(Ls, sinI(dl)), recip(pt(wheelbase))), e = pt(t.hitch), iLt = recip(pt(t.wheelbase));
+  const sig = add(mul(v, cosI(Y)), mul(mul(e, w), sinI(Y)));
+  if (t.tiller) {
+    const G = pt(t.tiller.gain), mY = mul(add(pt(1), G), Y), gY = mul(G, Y), ic = recip(cosI(gY));
+    const om = mul(mul(sub(mul(v, sinI(mY)), mul(mul(e, w), cosI(mY))), iLt), ic), perp = neg(mul(sig, mul(sinI(gY), ic)));
+    return trailerView(box, midP, sig, om, D, perp);
+  }
+  return trailerView(box, midP, sig, mul(sub(mul(v, sinI(Y)), mul(mul(e, w), cosI(Y))), iLt), D);
+}
 
 /** The steering angle's grid step along the front path, mm: finer than a trailer's (FOLLOWER_STEP_MM),
  * since the body's pose, not a towed one's, carries its width into every later segment. */
@@ -805,7 +820,6 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     // A front-axle clothoid: the steering angle is the body's follower angle, held within the lock.
     let fr: FrontRun | null = null;
     if (seg.kind === "clothoid" && seg.axle === "front") {
-      if (tr) { halt = { reason: "path-invalid", segment: i, detail: "a trailer behind a front-axle clothoid is not modelled" }; validTo = at; break; }
       const carry = seg.startSteerDeg === undefined, prev = fronts[i - 1];
       fr = frontRun(pose, seg, veh, carry ? steer : mul(pt(seg.startSteerDeg!), DEG_TO_RAD), carry && prev ? prev.front.end : undefined);
       if (!fr) { halt = { reason: "steer-lock-unresolved", segment: i, detail: "no a priori enclosure of the steering angle" }; validTo = at; break; }
@@ -822,7 +836,8 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     let run: FollowerRun | null = null;
     if (tr) {
       const ld = leaderOf(seg), m0len = seg.kind === "arc" ? seg.radius * Math.abs(seg.deg) * Math.PI / 180 : Math.abs(seg.length);
-      run = followerRun(followerOf(tr), ld.Ls, ld.k0, ld.k1, psi);
+      // Behind a front-axle clothoid the leader is itself a follower: the cascade, driven by the steering angle.
+      run = frr ? drivenRun(followerOf(tr), frr.front.length, frr.run, veh.wheelbase, psi) : followerRun(followerOf(tr), ld.Ls, ld.k0, ld.k1, psi);
       if (!run) { halt = { reason: "hitch-limit-unresolved", segment: i, detail: "no a priori enclosure of the hitch angle" }; validTo = at; break; }
       if (!run.boxes.every((B) => B[0] > -lim[0] && B[1] < lim[0])) {
         const j = run.nodes.findIndex((Y) => Y[0] > lim[1] || Y[1] < -lim[1]);
@@ -834,7 +849,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
         if (pre) {
           validTo = pre.to;
           const deg = (x: number) => x * 180 / Math.PI, jv = pre.nodes;
-          segs.push({ index: i, from: at, to: pre.to, start: pose, end: segmentPoser(pose, seg)(jv / run.N, jv / run.N), pairs: [],
+          segs.push({ index: i, from: at, to: pre.to, start: pose, end: frr ? frr.point(jv / run.N) : segmentPoser(pose, seg)(jv / run.N, jv / run.N), pairs: [],
             hitch: { fromDeg: deg(mid(run.nodes[0]!)), toDeg: deg(mid(run.nodes[jv]!)), maxAbsDeg: deg(Math.max(absUp(run.nodes[0]!), ...run.boxes.slice(0, jv).map(absUp))) },
             coupling: pre.pairs, partial: true });
           for (const q of pre.pairs) contacts.push({ obstacle: `tractor:${q.obstacle}`, layer: q.layer, at: q.contactAt!, grade: "exact" });
@@ -843,7 +858,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       }
     }
     const cp = seg.kind === "clothoid" && !frr ? clothoidPoser(pose, seg) : null;
-    const tpose = run ? segmentPoser(pose, seg) : null;
+    const tpose = run ? (frr ? frr.box : segmentPoser(pose, seg)) : null;
     const m = seg.kind === "clothoid" ? { end: frr ? frr.end : cp!.end, length: Math.abs(seg.length) } : motion(pose, seg), pairs: PairResult[] = [];
     for (const o of path.obstacles) {
       const frame = o.kind === "box" ? frames.get(o.id) : (p: PathPose) => p;
@@ -857,6 +872,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
           const t = tr!, r = run!, tp = tpose!, Ls = leaderOf(seg).Ls, e = pt(t.hitch), iLt = recip(pt(t.wheelbase));
           traces.push(bisectTrace((f) => frame(trailerPose(tp(f, f), r.at(f), t)), (a, b) => {
             const mf = a / 2 + b / 2, D: I = [sub(pt(a), pt(mf))[0], sub(pt(b), pt(mf))[1]], Y = r.over(a, b), K = r.kappa(a, b);
+            if (frr) return drivenView(frr, t, frame(trailerPose(tp(a, b), Y, t)), frame(trailerPose(tp(mf, mf), r.at(mf), t)), Y, a, b, D, veh.wheelbase);
             const sig = mul(Ls, add(cosI(Y), mul(mul(e, K), sinI(Y))));
             if (t.tiller) { // the axle steered δ = −gψ: ω = Ls·(sin mψ − eκ cos mψ)/(L_t cos gψ), σ⊥ = −σ·tan gψ
               const G = pt(t.tiller.gain), mY = mul(add(pt(1), G), Y), gY = mul(G, Y), ic = recip(cosI(gY));
