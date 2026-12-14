@@ -16,6 +16,14 @@
  *              360·(travel − e) − lead·ψ = 0,  e ∈ the lash band             (1)
  *   driver H:  ψ = θ, in degrees of the screw                                (1)
  *
+ * Two or more drivers (`drivers`): each driven joint k runs along a declared straight path in
+ * driver space, value_k = from_k + t·(to_k − from_k), and the run's parameter is t ∈ [0, 1].
+ * Each adds its own driver row (as above, with θ_k = from_k + t·(to_k − from_k), in radians for
+ * R), so a chain with that many degrees of freedom is square again and every segment is still a
+ * one-parameter family: Krawczyk is unchanged in kind. An excavator's boom and stick cylinders
+ * moved together, a two-cylinder tipper. A whole box of driver space is not covered: only the
+ * declared line through it.
+ *
  * A lead screw's axis lies in the plane and it turns about that axis, out of the plane: its
  * turning is not a planar pose. So H is a slide (the nut on b runs along the axis, a line on
  * a) whose travel is tied to ψ, a scalar unknown of its own, by the lead. No phantom link
@@ -188,9 +196,19 @@ export interface PlanarChain {
   readonly couplings?: readonly ChainCoupling[];
   /** Measured lengths, for ropes. Default none. */
   readonly legs?: readonly ChainLeg[];
-  /** The joint whose value is driven. Its range is in degrees (R, and H: the screw's angle) or length units (P, C). */
+  /** The joint whose value is driven. Its range is in degrees (R, and H: the screw's angle) or length units (P, C).
+   * With `drivers`, it must name drivers[0].joint. */
   readonly driver: string;
+  /**
+   * Several joints driven together along a straight path in driver space: joint k from `from` to
+   * `to` (its own units, as for `driver`) while the run's t goes 0 → 1. The run's from/to are then
+   * t, within [0, 1]. One driver row each, so a chain with that many degrees of freedom is square.
+   * Absent: `driver` alone drives, and the run's from/to are its values.
+   */
+  readonly drivers?: readonly ChainDriver[];
 }
+/** One driven joint on a straight path in driver space: its value at t is from + t·(to − from). */
+export interface ChainDriver { readonly joint: string; readonly from: number; readonly to: number }
 /** A guess at each moving link's pose at the start: it picks the assembly branch. */
 export interface Pose { readonly x: number; readonly y: number; readonly deg: number }
 export interface ChainRun {
@@ -240,6 +258,8 @@ interface Compiled {
   readonly moving: readonly string[];
   readonly index: ReadonlyMap<string, number>;
   readonly driver: ChainJoint;
+  /** With `drivers`: each driven joint and its path in driver space; θ is then t. Null for one driver. */
+  readonly drivers: readonly { readonly joint: ChainJoint; readonly from: number; readonly to: number }[] | null;
   /** F(u; θ) with gradient in u. θ is radians for an R driver. */
   readonly eval: (u: readonly I[], theta: I) => readonly D[];
   /** The same, with every joint's value (degrees for R) and the driver's row. */
@@ -266,6 +286,18 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   const n = 3 * moving.length + pathJoints.length + screwJoints.length;
   const driver = chain.joints.find((j) => j.id === chain.driver);
   if (!driver) return bad(`no driver joint "${chain.driver}"`);
+  let drivers: { joint: ChainJoint; from: number; to: number }[] | null = null;
+  if (chain.drivers !== undefined) {
+    const ds = chain.drivers;
+    if (!Array.isArray(ds) || !ds.length || ds[0]?.joint !== chain.driver || new Set(ds.map((d) => d.joint)).size !== ds.length)
+      return bad(`drivers must list distinct joints, the first being the driver "${chain.driver}"`);
+    drivers = [];
+    for (const d of ds) {
+      const j = chain.joints.find((x) => x.id === d.joint);
+      if (!j || !Number.isFinite(d.from) || !Number.isFinite(d.to)) return bad(`driver ${d.joint} names no joint or has no finite from and to`);
+      drivers.push({ joint: j, from: d.from, to: d.to });
+    }
+  }
   const known = (id: string) => id === chain.ground || index.has(id);
   for (const j of chain.joints) if (!known(j.a) || !known(j.b) || j.a === j.b) return bad(`joint ${j.id} names an unknown or repeated link`);
   const paths = new Map<string, { path: CompiledPath; slot: number; e: I }>();
@@ -305,8 +337,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       return bad(`rope ${c.id} names no hanging body on a slide with a stop to keep it taut`, "wrap-tension-undeclared");
     hanging.add(hang.id);
   }
-  const rows = 2 * chain.joints.length + screwJoints.length + 1 + couplings.length;
-  if (rows !== n) return bad(`${n} unknowns but ${rows} equations: not a one-input chain`);
+  const rows = 2 * chain.joints.length + screwJoints.length + (drivers?.length ?? 1) + couplings.length;
+  if (rows !== n) return bad(`${n} unknowns but ${rows} equations: not a ${drivers ? `${drivers.length}-input` : "one-input"} chain`);
   const corners = new Map<string, P2[]>();
   const note = (id: string, p: P2) => { if (id !== chain.ground) corners.set(id, [...(corners.get(id) ?? []), p]); };
   for (const j of chain.joints) {
@@ -341,7 +373,17 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     const eqs: D[] = [];
     const values = new Map<string, D>();
     let driverRow = -1;
+    /** The driver row's target for j, in solver units (radians for R), or null if j isn't driven.
+     * One driver: θ. Several: from + θ·(to − from), θ being t. */
+    const target = (j: ChainJoint): I | null => {
+      if (!drivers) return j === driver ? theta : null;
+      const d = drivers.find((x) => x.joint === j);
+      if (!d) return null;
+      const v = add(pt(d.from), mul(theta, sub(pt(d.to), pt(d.from))));
+      return j.kind === "R" ? mul(v, DEG_TO_RAD) : v;
+    };
     for (const j of chain.joints) {
+      const tgt = target(j);
       const rel = dSub(angle(j.b), angle(j.a));
       if (j.kind === "C") {
         const { path, slot, e } = paths.get(j.id)!;
@@ -352,12 +394,12 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
         const [ax, ay] = worldD(j.a, { v: gx, d: s.d.map((x) => mul(x, fx)) }, { v: gy, d: s.d.map((x) => mul(x, fy)) });
         const [bx, by] = world(j.b, j.point);
         eqs.push(dSub(ax, bx), dSub(ay, by));
-        if (j === driver) driverRow = eqs.length, eqs.push(dSub(s, dConst(theta, n)));
+        if (tgt) driverRow = eqs.length, eqs.push(dSub(s, dConst(tgt, n)));
         values.set(j.id, s);
       } else if (j.kind === "R") {
         const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
         eqs.push(dSub(ax, bx), dSub(ay, by));
-        if (j === driver) driverRow = eqs.length, eqs.push(dSub(rel, dConst(theta, n)));
+        if (tgt) driverRow = eqs.length, eqs.push(dSub(rel, dConst(tgt, n)));
         values.set(j.id, dScaleI(rel, RAD_TO_DEG));
       } else {
         const len = Math.hypot(j.line.dir[0], j.line.dir[1]);
@@ -371,11 +413,11 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
           // 360·(travel − e) − lead·ψ = 0: every constant exact, so no 1/360 to round.
           const { slot, lead, lash } = screws.get(j.id)!, psi = v(slot);
           eqs.push(dSub(dSub(dScale(travel, 360), dScaleI(psi, lead)), dConst(mul(pt(360), lash), n)));
-          if (j === driver) driverRow = eqs.length, eqs.push(dSub(psi, dConst(theta, n)));
+          if (tgt) driverRow = eqs.length, eqs.push(dSub(psi, dConst(tgt, n)));
           values.set(j.id, psi);
           continue;
         }
-        if (j === driver) driverRow = eqs.length, eqs.push(dSub(travel, dConst(theta, n)));
+        if (tgt) driverRow = eqs.length, eqs.push(dSub(travel, dConst(tgt, n)));
         values.set(j.id, travel);
       }
     }
@@ -390,7 +432,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       for (const t of c.terms) row = dAdd(row, dScaleI(values.get(t.joint)!, asI(t.ratio)));
       eqs.push(row);
     }
-    last = { values, driverRow };
+    // Several driver rows: no single row is "the" driver's (chainSlope declines).
+    last = { values, driverRow: drivers ? -1 : driverRow };
     return eqs;
   };
   let last: { values: ReadonlyMap<string, D>; driverRow: number } = { values: new Map(), driverRow: -1 };
@@ -410,12 +453,12 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   // holds the nut's travel holds the screw's angle.
   for (const q of screws.values()) scale[q.slot] = (360 * len) / Math.min(Math.abs(q.lead[0]), Math.abs(q.lead[1]));
   const band = [...paths.values()].some((q) => q.e[0] < q.e[1]) || [...screws.values()].some((q) => q.lash[0] < q.lash[1] || q.lead[0] < q.lead[1]);
-  return { n, moving, index, driver, eval: evaluate, full, corners, scale, hanging, paths, screws, band };
+  return { n, moving, index, driver, drivers, eval: evaluate, full, corners, scale, hanging, paths, screws, band };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
-const driverI = (c: Compiled, lo: number, hi: number): I => (c.driver.kind === "R" ? mul([lo, hi], DEG_TO_RAD) : [lo, hi]);
-const driverF = (c: Compiled, t: number) => (c.driver.kind === "R" ? (t * Math.PI) / 180 : t);
+const driverI = (c: Compiled, lo: number, hi: number): I => (c.drivers ? [lo, hi] : c.driver.kind === "R" ? mul([lo, hi], DEG_TO_RAD) : [lo, hi]);
+const driverF = (c: Compiled, t: number) => (c.drivers ? t : c.driver.kind === "R" ? (t * Math.PI) / 180 : t);
 
 function solve(A: number[][], b: number[]): number[] | null {
   const n = b.length, M = A.map((row, i) => [...row, b[i]!]);
@@ -662,12 +705,19 @@ function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt
 export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
   const segments: ChainSegment[] = [];
   const halt = (reason: ChainHalt, detail: string, at: number): ChainProof => ({ state: "not-proven", reason, detail, certifiedTo: at, segments });
-  const dj = chain.joints.find((j) => j.id === chain.driver), reach = Math.max(Math.abs(run.from), Math.abs(run.to));
   // A slide driver's range is a length; a screw driver's is degrees, lead/360 of a length each.
-  const travel = dj?.kind === "P" || dj?.kind === "C" ? reach
-    : dj?.kind === "H" && ratioOk(dj.lead, true) ? (reach * Math.max(Math.abs(asI(dj.lead)[0]), Math.abs(asI(dj.lead)[1]))) / 360 : 0;
+  const lengthOf = (id: string, reach: number) => {
+    const dj = chain.joints.find((j) => j.id === id);
+    return dj?.kind === "P" || dj?.kind === "C" ? reach
+      : dj?.kind === "H" && ratioOk(dj.lead, true) ? (reach * Math.max(Math.abs(asI(dj.lead)[0]), Math.abs(asI(dj.lead)[1]))) / 360 : 0;
+  };
+  const travel = chain.drivers
+    ? Math.max(0, ...chain.drivers.map((d) => lengthOf(d.joint, Math.max(Math.abs(d.from), Math.abs(d.to)))).filter(Number.isFinite))
+    : lengthOf(chain.driver, Math.max(Math.abs(run.from), Math.abs(run.to)));
   const c = compile(chain, travel);
   if ("halt" in c) return halt(c.halt, c.detail, run.from);
+  // Several drivers: the run's from/to are t on the declared path, which ends at 0 and 1.
+  if (c.drivers && !(run.from >= 0 && run.from <= 1 && run.to >= 0 && run.to <= 1)) return halt("not-square", "with drivers, the run's from and to are t in [0, 1]", run.from);
   const guess = c.moving.flatMap((id) => {
     const p = run.start[id];
     return p ? [p.x, p.y, (p.deg * Math.PI) / 180] : [NaN, NaN, NaN];
@@ -685,7 +735,9 @@ export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
   for (const j of chain.joints) {
     if (j.kind !== "H") continue;
     const { slot, lead, lash } = c.screws.get(j.id)!;
-    if (j.id === chain.driver) { guess[slot] = run.from; continue; }
+    const dv = c.drivers?.find((d) => d.joint === j);
+    if (dv) { guess[slot] = dv.from + run.from * (dv.to - dv.from); continue; }
+    if (!c.drivers && j.id === chain.driver) { guess[slot] = run.from; continue; }
     const pa = run.start[j.a] ?? { x: 0, y: 0, deg: 0 }, pb = run.start[j.b] ?? { x: 0, y: 0, deg: 0 };
     const ta = pa.deg * Math.PI / 180, tb = pb.deg * Math.PI / 180, len = Math.hypot(j.line.dir[0], j.line.dir[1]);
     const qx = pa.x + Math.cos(ta) * j.line.at[0] - Math.sin(ta) * j.line.at[1], qy = pa.y + Math.sin(ta) * j.line.at[0] + Math.cos(ta) * j.line.at[1];

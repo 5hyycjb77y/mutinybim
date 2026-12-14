@@ -12,6 +12,10 @@
  *   H, a screw: P's two, and with one more unknown ψ (degrees of the screw) a third:
  *      360·(d̂a · (Wb(p) − Wa(q)) − e) − lead·ψ = 0,  e in the lash band, lead as declared
  * and one for the driver:  R  φb − φa = θ;   P  d̂a · (Wb(p) − Wa(q)) = s;   C  s = θ;   H  ψ = θ (degrees).
+ * With `drivers` (several joints on a straight path in driver space), one such row per driven
+ * joint k with θ_k = from_k + t·(to_k − from_k) (degrees to radians for R), the segments' from and
+ * to being t, within [0, 1]; drivers[0] must be the driver. A proof made for another path fails
+ * Krawczyk here, since the rows are restated from the declared path, not read from the proof.
  * Unknowns run: poses, then each path's s, then each screw's ψ, in joint order.
  * Per coupling, one:  Σ ratioₖ · value(jointₖ) − offset = 0, value in degrees (R) or length (P),
  * or a leg's length |Wb(to) − Wa(at)| (a rope). A rope must name a hanging body on a slide
@@ -56,6 +60,7 @@ export interface CheckerChain {
       readonly lead: CRatio; readonly lash?: CRatio; readonly stops?: Stops; readonly thread?: unknown }
   )[];
   readonly driver: string;
+  readonly drivers?: readonly { readonly joint: string; readonly from: number; readonly to: number }[];
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string } }[];
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2 }[];
 }
@@ -212,6 +217,8 @@ interface Dv { readonly v: CIv; readonly d: readonly CIv[] }
 
 interface Shape {
   readonly n: number; readonly index: ReadonlyMap<string, number>; readonly rDriver: boolean; readonly corners: ReadonlyMap<string, readonly P2[]>;
+  /** Several drivers: joint id → its path in driver space and whether it is a hinge. Null for one driver. */
+  readonly drives: ReadonlyMap<string, { readonly from: number; readonly to: number; readonly r: boolean }> | null;
   readonly paths: ReadonlyMap<string, { readonly path: CPath; readonly slot: number; readonly e: CIv }>;
   readonly screws: ReadonlyMap<string, { readonly slot: number; readonly lead: CIv; readonly lash: CIv }>;
 }
@@ -233,7 +240,18 @@ function shape(ch: CheckerChain): Shape | null {
   const couplings = ch.couplings ?? [], legs = ch.legs ?? [];
   const pathJoints = ch.joints.filter((j) => j.kind === "C"), screwJoints = ch.joints.filter((j) => j.kind === "H");
   const n = 3 * moving.length + pathJoints.length + screwJoints.length;
-  if (!driver || index.size !== moving.length || 2 * ch.joints.length + screwJoints.length + 1 + couplings.length !== n) return null;
+  let drives: Map<string, { from: number; to: number; r: boolean }> | null = null;
+  if (ch.drivers !== undefined) {
+    const ds = ch.drivers;
+    if (!Array.isArray(ds) || !ds.length || ds[0]?.joint !== ch.driver) return null;
+    drives = new Map();
+    for (const d of ds) {
+      const j = ch.joints.find((x) => x.id === d?.joint);
+      if (!j || drives.has(j.id) || !Number.isFinite(d.from) || !Number.isFinite(d.to)) return null;
+      drives.set(j.id, { from: d.from, to: d.to, r: j.kind === "R" });
+    }
+  }
+  if (!driver || index.size !== moving.length || 2 * ch.joints.length + screwJoints.length + (drives?.size ?? 1) + couplings.length !== n) return null;
   if (!ch.joints.every((j) => j.kind === "R" || j.kind === "P" || j.kind === "C" || j.kind === "H")) return null;
   const paths = new Map<string, { path: CPath; slot: number; e: CIv }>();
   for (const [k, j] of pathJoints.entries()) {
@@ -277,7 +295,7 @@ function shape(ch: CheckerChain): Shape | null {
     if ((j.kind === "P" || j.kind === "H") && !(Math.hypot(j.line.dir[0], j.line.dir[1]) > 0)) return null;
   }
   for (const l of ch.links) if (l.corners?.length && l.id !== ch.ground) corners.set(l.id, [...l.corners]);
-  return { n, index, rDriver: driver.kind === "R", corners, paths, screws };
+  return { n, index, rDriver: !drives && driver.kind === "R", drives, corners, paths, screws };
 }
 
 function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): Dv[] {
@@ -318,7 +336,11 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): { ro
   const values = new Map<string, Dv>();
   let driverRow = -1;
   for (const j of ch.joints) {
-    const rel = dS(angle(j.b), angle(j.a)), drives = j.id === ch.driver;
+    const rel = dS(angle(j.b), angle(j.a)), dv = s.drives?.get(j.id);
+    // One driver: θ. Several: from + t·(to − from), radians for a hinge; θ is then t.
+    const along = dv ? add(pt(dv.from), mul(theta, sub(pt(dv.to), pt(dv.from)))) : null;
+    const goal: CIv | null = s.drives ? (along && dv!.r ? mul(along, RAD) : along) : j.id === ch.driver ? theta : null;
+    const drives = goal !== null;
     if (j.kind === "C") {
       const { path, slot, e } = s.paths.get(j.id)!, sv = unit(slot), [px, py] = path.at(sv.v), [tx, ty] = path.tangent(sv.v);
       // Play e ∈ [lo, hi] along the normal (−t_y, t_x); the s-derivative scales by 1 − e·κ.
@@ -327,14 +349,14 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): { ro
       const gx = banded ? sub(px, mul(e, ty)) : px, gy = banded ? add(py, mul(e, tx)) : py, fx = mul(tx, f), fy = mul(ty, f);
       const [ax, ay] = worldD(j.a, { v: gx, d: sv.d.map((x) => mul(x, fx)) }, { v: gy, d: sv.d.map((x) => mul(x, fy)) }), [bx, by] = world(j.b, j.point);
       out.push(dS(ax, bx), dS(ay, by));
-      if (drives) { driverRow = out.length; out.push(dS(sv, k0(theta))); }
+      if (drives) { driverRow = out.length; out.push(dS(sv, k0(goal!))); }
       values.set(j.id, sv);
       continue;
     }
     if (j.kind === "R") {
       const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
       out.push(dS(ax, bx), dS(ay, by));
-      if (drives) { driverRow = out.length; out.push(dS(rel, k0(theta))); }
+      if (drives) { driverRow = out.length; out.push(dS(rel, k0(goal!))); }
       values.set(j.id, { v: mul(DEG, rel.v), d: rel.d.map((x) => mul(DEG, x)) });
       continue;
     }
@@ -350,11 +372,11 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): { ro
       // 360·(travel − e) − lead·ψ: the declared lead and lash, restated.
       const { slot, lead, lash } = s.screws.get(j.id)!, psi = unit(slot);
       out.push(dS(dS(dK(travel, 360), dKI(psi, lead)), k0(mul(pt(360), lash))));
-      if (drives) { driverRow = out.length; out.push(dS(psi, k0(theta))); }
+      if (drives) { driverRow = out.length; out.push(dS(psi, k0(goal!))); }
       values.set(j.id, psi);
       continue;
     }
-    if (drives) { driverRow = out.length; out.push(dS(travel, k0(theta))); }
+    if (drives) { driverRow = out.length; out.push(dS(travel, k0(goal!))); }
     values.set(j.id, travel);
   }
   for (const l of ch.legs ?? []) {
@@ -369,7 +391,8 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): { ro
     for (const t of c.terms) row = dA(row, dKI(values.get(t.joint)!, ivOf(t.ratio)));
     out.push(row);
   }
-  return { rows: out, values, driverRow };
+  // Several driver rows: no one row is the driver's, so no rate (chainRateOver declines).
+  return { rows: out, values, driverRow: s.drives ? -1 : driverRow };
 }
 
 function invert(A: readonly (readonly number[])[]): number[][] | null {
@@ -519,6 +542,8 @@ const finiteIv = (x: unknown): x is CIv => Array.isArray(x) && x.length === 2 &&
 export function checkChainWitness(ch: CheckerChain, run: { readonly from: number; readonly to: number }, segments: readonly CheckerSegment[]): ChainVerdict {
   const s = shape(ch);
   if (!s || !Number.isFinite(run.from) || !Number.isFinite(run.to)) return { ok: false, segment: -1, reason: "bad-input" };
+  // Several drivers: t runs on the declared path, which ends at 0 and 1.
+  if (s.drives && !(run.from >= 0 && run.from <= 1 && run.to >= 0 && run.to <= 1)) return { ok: false, segment: -1, reason: "bad-input" };
   const dir = Math.sign(run.to - run.from);
   let prevEnd: CIv[] | null = null;
   for (const [i, seg] of segments.entries()) {

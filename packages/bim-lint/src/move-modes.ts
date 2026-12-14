@@ -96,9 +96,11 @@ export function checkModalMove(model: ModelState, spec: ModalMove, links: readon
       reaches(model, a, drawn.get(t.from) ?? a.start, links), g.tolMm));
   }
 
+  /** The driver joint's own value at a run value: with several drivers the run is t on their path. */
+  const driverAt = (m: ChainMove, x: number) => { const d = m.chain.drivers?.[0]; return d ? d.from + x * (d.to - d.from) : x; };
   const graph: ModeGraph = {
     initial: spec.initial, transitions: spec.transitions,
-    modes: spec.modes.map((m) => ({ id: m.id, free: m.free, ...(m.move ? { start: { joint: m.move.chain.driver, value: m.move.from }, end: { joint: m.move.chain.driver, value: m.move.to } } : {}) })),
+    modes: spec.modes.map((m) => ({ id: m.id, free: m.free, ...(m.move ? { start: { joint: m.move.chain.driver, value: driverAt(m.move, m.move.from) }, end: { joint: m.move.chain.driver, value: driverAt(m.move, m.move.to) } } : {}) })),
   };
   const reach = reachModes(graph, handovers), reachable = new Set(reach.reachable);
   const modes = spec.modes.map((m) => { const mv = moveOf(m); return { id: m.id, reachable: reachable.has(m.id), answer: mv && reachable.has(m.id) ? checkChainMove(model, mv, links) : null }; });

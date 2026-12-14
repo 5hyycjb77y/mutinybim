@@ -115,7 +115,8 @@ const val = (seg: ChainSegment, id: string) => { const v = seg.joints[id]; retur
  * the original driver at the halt. Null when the run did not halt at a bind, or no swap proves a fold.
  */
 export function passFold(chain: PlanarChain, run: ChainRun, proof = certifyChain(chain, run), opts: { candidates?: number } = {}): FoldPass | null {
-  if (proof.state === "certified" || proof.reason !== "bind-or-unresolved" || proof.segments.length < 2) return null;
+  // Several drivers on a path: no one joint can take over from the path (not built).
+  if (chain.drivers || proof.state === "certified" || proof.reason !== "bind-or-unresolved" || proof.segments.length < 2) return null;
   const segs = proof.segments, last = segs.at(-1)!, back = segs[Math.max(0, segs.length - 3)]!;
   const d = Math.sign(run.to - run.from) || 1, wanted = d > 0 ? "peak" : "trough";
   const ranked = chain.joints
