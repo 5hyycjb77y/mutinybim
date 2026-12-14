@@ -10,9 +10,13 @@ export function showcaseAcoustics(): Command[] {
   const schedule = "view-acoustic-treatment";
   const planeId = "acoustic-backing-201";
   const levelId = "L2";
+  const groupId = "group-acoustic-treatment-201";
+  const panelIds: string[] = [];
   const size = { width: measure("length", 600, "mm"), length: measure("length", 1200, "mm"), thickness: measure("length", 50, "mm") };
   const fabric = { product: "Fabric 50", mount: "wall", role: "absorber" } as const;
   const commands: Command[] = [
+    // Keep the demo panels and marks off unrelated Showcase drawings.
+    { type: "create_group", groupId, name: "Conference 201 acoustic treatment", defaultVisibility: "hide" },
     { type: "save_part_types", label: "Conference treatment", types: [
       { typeId: "demo.ac.fabric", definition: acousticPanel({ ...size, ...fabric, reports: [
         { ...fabric, thicknessMm: 50, backing: "Board", gapMm: 25, source: "Synthetic example", revision: "A", basis: "assumed",
@@ -27,10 +31,11 @@ export function showcaseAcoustics(): Command[] {
       camera: { eye: { x: 3350, y: 910, z: 4950 }, target: { x: 2710, y: 6050, z: 5240 }, up: { x: 0, y: 0, z: 1 },
         fovDeg: 59, orthoHeightMm: 3500 } },
     { type: "set_view_properties", viewId: "view-3d-treatment-201",
-      props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine" } },
+      props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine", groupDisplay: { [groupId]: "show" } } },
     { type: "create_view", viewId: plan, name: "Treatment layout 201", viewType: "floor_plan",
       crop: { min: { x: -250, y: -250 }, max: { x: 5630, y: 6510 } },
-      props: { level: "Level 2", discipline: "general", scale: 50, hiddenElementIds: ["grid-1", "grid-2", "grid-a", "grid-b", "fb-conf-1", "sp-201"] } },
+      props: { level: "Level 2", discipline: "general", scale: 50, groupDisplay: { [groupId]: "show" },
+        hiddenElementIds: ["grid-1", "grid-2", "grid-a", "grid-b", "fb-conf-1", "sp-201"] } },
     { type: "create_tag_style", styleId: "tag-ac-mark", name: "Treatment mark", lines: ["{mark}"],
       textSizeMm: 2.7, leader: false, box: "none", appliesTo: [] },
   ];
@@ -38,6 +43,7 @@ export function showcaseAcoustics(): Command[] {
     const cloud = product === "cloud";
     const mark = cloud ? "C0" + (i - 4) : "W0" + (i + 1);
     const partId = "ac-201-" + mark;
+    panelIds.push(partId);
     const x = cloud ? 2390 + (i - 5) * 700 : 1340 + i * 700;
     commands.push({
       type: "place_part", partId, typeId: "demo.ac." + product, levelId, mark,
@@ -50,6 +56,7 @@ export function showcaseAcoustics(): Command[] {
     });
   }
   commands.push(
+    { type: "assign_elements_to_group", groupId, ids: panelIds },
     { type: "create_view", viewId: schedule, name: TREATMENT_SCHEDULE.name, viewType: "schedule",
       props: { discipline: "architecture", scheduleV2: { ...TREATMENT_SCHEDULE, display: { textSizeMm: 2.2, emptyText: "NONE", graphics: { cellPaddingMm: 1.7, headerFill: "light", zebraStripe: true } } } } },
     { type: "create_sheet", sheetId, number: "A-107", name: "ACOUSTIC TREATMENT", discipline: "architecture",

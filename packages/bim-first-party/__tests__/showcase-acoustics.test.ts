@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { measure } from "@permitzip/bim-units";
 import {
-  buildSheetSceneFor, evaluateScheduleV2, executeCommand, fieldProviderRegistry, libraryRowsOf, resolveGeometry, sceneToSvg, withUpgradePolicy,
+  buildSheetSceneFor, evaluateScheduleV2, executeCommand, fieldProviderRegistry, libraryRowsOf, resolveGeometry, sceneToSvg, sheetProof, withUpgradePolicy,
   type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
@@ -36,6 +36,15 @@ it("offers a native Architecture template in New schedule and lists only treatme
   expect(validateScheduleDefinition(model, TREATMENT_SCHEDULE, ctx)).toEqual([]);
   const result = evaluateScheduleV2(buildRowSet(model, TREATMENT_SCHEDULE, ctx), TREATMENT_SCHEDULE);
   expect(result.elementIds.flat().sort()).toEqual([...ids].sort());
+});
+
+it("prints the treatment marks on A-107 without crowding other plans", () => {
+  const page = sheet(model);
+  for (const id of ids) expect(page).toContain(">" + id.slice("ac-201-".length) + "</text>");
+  for (const sheetId of ["sheet-a102", "sheet-e101", "sheet-p102"]) {
+    const findings = sheetProof(model, sheetId, { labelsOnly: true }).findings;
+    expect(findings.filter((f) => f.kind === "collision" && f.ids.some((id) => ids.includes(id)))).toEqual([]);
+  }
 });
 
 it("changes one mounted face and the printed schedule, preserving the shell, stock, neighbour and prior packet", () => {
