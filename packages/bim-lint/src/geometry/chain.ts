@@ -76,6 +76,13 @@
  * that body slides, the force multiplier is λ = −m·(a + g·d̂y)/G, so the rope is in tension
  * (λ > 0) where d̂y·G < 0 over the whole enclosure, and the chain in compression where d̂y·G > 0.
  * Where the sign is not shown: wrap-sign-unproven. Reaching the body's stops is wrap-slack-at-stop.
+ * A hinged body (a skylight leaf, a bascule, a drawbridge) names instead `on` an undriven hinge to the
+ * ground at H, with a stop, and declares its centre of gravity c (on the body), its radius of gyration k
+ * about H and a bound α on its angular acceleration (rad/s²; lengths in mm, gravity taken ≥ 9.78 m/s²).
+ * Moments about H: λ·Gφ = −m·g·(cx − Hx + k²·φ̈/g), Gφ = ∂(row)/∂φ as the body turns about H
+ * (= −∂x·(y − Hy) + ∂y·(x − Hx) + ∂φ from the interval Jacobian), so with M = cx − Hx ± k²α/g the rope
+ * pulls where M and Gφ have opposite signs over the whole enclosure and a chain pushes where they
+ * agree; where the leaf's weight may pass over the hinge (M spans 0) the sign is not shown.
  *
  * A rope driven by friction on a sheave (a traction elevator, a capstan) states `traction`: the
  * drive sheave (an index into its one leg's sheaves), a declared μ (an interval), the two end
@@ -319,7 +326,12 @@ export interface ChainTraction {
   readonly drive?: string;
 }
 /** The sign a coupling's force may take, and for pull or push its gravity-loaded body (see the header). */
-export interface ChainForce { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number }
+export interface ChainForce {
+  readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number;
+  /** A hinged body (on names an R joint): its centre of gravity in its own frame, its radius of gyration
+   * about the hinge (mm) and the most angular acceleration it sees (rad/s²), in place of maxAccelG. */
+  readonly centre?: P2; readonly gyration?: number; readonly maxAngAccel?: number;
+}
 export interface PlanarChain {
   readonly ground: string;
   readonly links: readonly ChainLink[];
@@ -475,6 +487,8 @@ interface Compiled {
   readonly signs: readonly { readonly id: string; readonly back: number; readonly sx: number; readonly sy: number; readonly dir: P2; readonly want: 1 | -1 }[];
   /** Friction drives: the leg, its drive sheave's index, μ, A, and each end's x slot, unit slide direction and mass. */
   readonly tractions: readonly Traction[];
+  /** Hinged force-sign witnesses: the row (from the end), the body's x slot, the hinge H, the centre c on the body, k²α/g, and −1 pull or +1 push. */
+  readonly hinges: readonly { readonly id: string; readonly back: number; readonly sx: number; readonly H: P2; readonly c: P2; readonly B: number; readonly want: 1 | -1 }[];
   /** Some path joint has play, a screw lash or a lead tolerance, or a sheave a radius tolerance: its roots are bands, so boxes are grown per unknown (see grow). */
   readonly band: boolean;
   /** Path joints: the compiled path and the slot of s in u. */
@@ -538,6 +552,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   const hanging = new Set<string>();
   const signs: { id: string; back: number; sx: number; sy: number; dir: P2; want: 1 | -1 }[] = [];
   const tractions: Traction[] = [];
+  const hinges: Compiled["hinges"][number][] = [];
   for (const [k, c] of couplings.entries()) {
     if (!c.terms.length || !c.terms.every((t) => ratioOk(t.ratio, true) && (chain.joints.some((j) => j.id === t.joint) || isLeg(t.joint))) ||
       new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !ratioOk(c.offset ?? 0, false)) return bad(`coupling ${c.id} needs distinct known joints or legs with finite nonzero ratios`);
@@ -576,6 +591,23 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       if (f.carries === "both" && f.on === undefined && f.maxAccelG === undefined && !c.taut) continue;
       if (f.carries !== "pull" && f.carries !== "push") return bad(`coupling ${c.id}'s force carries pull, push or both (both with nothing else)`);
       const body = chain.joints.find((j) => j.id === f.on), want = f.carries === "pull" ? -1 : 1;
+      if (body?.kind === "R" && f.centre !== undefined) {
+        const why = (m: string) => bad(`coupling ${c.id}'s ${f.carries} on hinge ${body.id} ${m}`, "wrap-sign-unproven");
+        const driven = body.id === chain.driver || (chain.drivers ?? []).some((d) => d.joint === body.id);
+        if (body.a !== chain.ground || driven || (body.stops?.min === undefined && body.stops?.max === undefined) || c.taut) return why("needs an undriven hinge on the ground with a stop, and no taut");
+        const myLegs = c.terms.filter((t) => isLeg(t.joint)), link = body.b;
+        const alone = chain.joints.every((j) => j === body || (j.a !== link && j.b !== link))
+          && legs.every((l) => (l.a !== link && l.b !== link && !sheavesOf(l).some((o) => o.link === link)) || myLegs.some((t) => t.joint === l.id))
+          && couplings.every((o, m) => m === k || o.terms.every((t) => t.joint !== body.id && !myLegs.some((q) => q.joint === t.joint)));
+        if (!alone || !myLegs.length || !myLegs.every((t) => asI(t.ratio)[0] > 0)) return why("needs its body held about the hinge by this coupling's legs alone, each with a positive ratio");
+        const k2 = f.gyration, al = f.maxAngAccel;
+        if (!(Array.isArray(f.centre) && f.centre.length === 2 && f.centre.every(Number.isFinite)) || !(typeof k2 === "number" && Number.isFinite(k2) && k2 >= 0)
+          || !(typeof al === "number" && Number.isFinite(al) && al >= 0) || f.maxAccelG !== undefined) return why("needs a finite centre, gyration ≥ 0 and maxAngAccel ≥ 0 (and no maxAccelG)");
+        hanging.add(body.id);
+        hinges.push({ id: c.id, back: couplings.length - k, sx: 3 * index.get(link)!, H: [body.at.a[0], body.at.a[1]], c: [f.centre[0], f.centre[1]],
+          B: mul(mul(sqr(pt(k2)), pt(al)), recip(pt(9780)))[1], want });
+        continue;
+      }
       const len = body?.kind === "P" ? Math.hypot(body.line.dir[0], body.line.dir[1]) : 0;
       const driven = (id: string) => id === chain.driver || (chain.drivers ?? []).some((d) => d.joint === id);
       const myLegs = c.terms.filter((t) => isLeg(t.joint));
@@ -734,7 +766,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   const band = [...paths.values()].some((q) => q.e[0] < q.e[1]) || [...screws.values()].some((q) => q.lash[0] < q.lash[1] || q.lead[0] < q.lead[1])
     || legs.some((l) => sheavesOf(l).some((o) => asI(o.radius)[0] < asI(o.radius)[1]))
     || couplings.some((c) => c.terms.some((t) => t.drum && [t.drum.diameter, t.drum.rope, t.drum.turnsPerLayer, t.drum.wound ?? 0].some((x) => asI(x)[0] < asI(x)[1])));
-  return { n, moving, index, driver, drivers, eval: evaluate, full, corners, scale, hanging, signs, tractions, paths, screws, band };
+  return { n, moving, index, driver, drivers, eval: evaluate, full, corners, scale, hanging, signs, tractions, hinges, paths, screws, band };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
@@ -1008,6 +1040,14 @@ export function tractionMargins(chain: PlanarChain, segments: readonly ChainSegm
   return out;
 }
 
+/** A hinged body over the enclosure u: Gφ = ∂(row)/∂φ turning about H, and M = cx − Hx ± k²α/g (see the header). */
+function hingeMoment(row: D, u: readonly I[], q: Compiled["hinges"][number]): { G: I; M: I } {
+  const x = u[q.sx]!, y = u[q.sx + 1]!, phi = u[q.sx + 2]!, cs = cosI(phi), sn = sinI(phi);
+  const G = add(add(mul(row.d[q.sx]!, neg(sub(y, pt(q.H[1])))), mul(row.d[q.sx + 1]!, sub(x, pt(q.H[0])))), row.d[q.sx + 2]!);
+  const M = add(sub(add(x, sub(mul(cs, pt(q.c[0])), mul(sn, pt(q.c[1])))), pt(q.H[0])), [-q.B, q.B]);
+  return { G, M };
+}
+
 function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, string, I?] | null {
   for (const cp of chain.couplings ?? []) for (const t of cp.terms) {
     const dm = t.drum ? drumOf(t.drum) : null;
@@ -1029,8 +1069,13 @@ function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, 
     if (!t.margin) return ["wrap-sign-unproven", `${q.id}'s rope may go slack at its ${t.slackEnd} end`];
     if (!(t.margin[0] >= 1)) return ["wrap-traction-slip", `${q.id}'s rope ${t.margin[1] < 1 ? "slips" : "may slip"} on its drive sheave: margin e^(μβ)·T_slack/T_tight in [${t.margin[0]}, ${t.margin[1]}]`, t.margin];
   }
-  if (!c.signs.length) return null;
+  if (!c.signs.length && !c.hinges.length) return null;
   const eqs = c.eval(u, ZERO);
+  for (const q of c.hinges) {
+    const { G, M } = hingeMoment(eqs[eqs.length - q.back]!, u, q);
+    const ok = q.want < 0 ? (M[0] > 0 && G[1] < 0) || (M[1] < 0 && G[0] > 0) : (M[0] > 0 && G[0] > 0) || (M[1] < 0 && G[1] < 0);
+    if (!ok) return ["wrap-sign-unproven", `${q.id} may not ${q.want < 0 ? "pull" : "push"} here: ${M[0] <= 0 && M[1] >= 0 ? "its weight's lever about the hinge may be within k²α/g of zero (near or over the hinge)" : "its moment arm about the hinge may change sign"}`];
+  }
   for (const q of c.signs) {
     const row = eqs[eqs.length - q.back]!, G = add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sy]!, pt(q.dir[1])));
     const s = mul(G, pt(Math.sign(q.dir[1])));

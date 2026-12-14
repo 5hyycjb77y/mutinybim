@@ -38,6 +38,10 @@
  * slide on the ground with a stop whose body only this coupling's legs hold along it, and maxAccelG
  * below the slide's vertical share. With G = d(row)/ds over the enclosure (s along the slide), a pull
  * needs sign(dy)·G < 0 and a push sign(dy)·G > 0 throughout, or the fault is "sign".
+ * A hinged body names `on` an undriven ground hinge at H with a stop, a centre c on the body, a radius of
+ * gyration k and maxAngAccel α (mm, rad/s², g ≥ 9780 mm/s²): with Gφ = −∂x·(y − Hy) + ∂y·(x − Hx) + ∂φ of
+ * the row and M = cx − Hx ± k²α/9780 over the enclosure, a pull needs M and Gφ of opposite signs and a
+ * push of the same sign throughout, or the fault is "sign".
  * A coupling's traction (a friction drive) names one leg, a drive sheave on it, μ, maxAccelG and the two
  * end bodies (undriven ground slides with a stop carrying the leg's ends, a mass each, held along their
  * slides by this rope alone; the coupling named as its drive may name their slides). Each end's tension
@@ -90,7 +94,7 @@ export interface CheckerChain {
   readonly driver: string;
   readonly drivers?: readonly { readonly joint: string; readonly from: number; readonly to: number }[];
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio; readonly drum?: CDrum }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string };
-    readonly force?: { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number };
+    readonly force?: { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number; readonly centre?: P2; readonly gyration?: number; readonly maxAngAccel?: number };
     readonly traction?: { readonly sheave?: number; readonly mu: CRatio; readonly a: { readonly on: string; readonly mass: CRatio }; readonly b: { readonly on: string; readonly mass: CRatio }; readonly maxAccelG: number; readonly drive?: string } }[];
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
     readonly over?: CSheave | readonly CSheave[] }[];
@@ -264,6 +268,8 @@ interface Shape {
   /** Stated force signs: the coupling's row counted from the end, the body's x slot, the slide direction, −1 pull or +1 push. */
   readonly signs: readonly { readonly back: number; readonly sx: number; readonly dir: P2; readonly want: number }[];
   /** Friction drives: the leg, the drive sheave's index, μ, A, and per end the x slot, unit slide direction and mass. */
+  /** Hinged force signs: the row counted from the end, the body's x slot, the hinge, the centre on the body, k²α/g, −1 pull or +1 push. */
+  readonly hinges: readonly { readonly back: number; readonly sx: number; readonly H: P2; readonly c: P2; readonly B: number; readonly want: number }[];
   readonly tractions: readonly { readonly leg: string; readonly sheave: number; readonly mu: CIv; readonly A: number; readonly ends: readonly { readonly sx: number; readonly ux: CIv; readonly uy: CIv; readonly m: CIv }[] }[];
 }
 
@@ -357,6 +363,7 @@ function shape(ch: CheckerChain): Shape | null {
   }
   const signs: { back: number; sx: number; dir: P2; want: number }[] = [];
   const tractions: Shape["tractions"][number][] = [];
+  const hinges: Shape["hinges"][number][] = [];
   for (const [k, c] of couplings.entries()) {
     if (!Array.isArray(c.terms) || !c.terms.length || !ratioFine(c.offset ?? 0, false) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
       !c.terms.every((t) => ratioFine(t.ratio, true) && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
@@ -391,6 +398,21 @@ function shape(ch: CheckerChain): Shape | null {
       if (f.carries !== "pull" && f.carries !== "push") return null;
       // The body: on an undriven slide on the ground, with a stop, held along it by this coupling's legs alone.
       const body = ch.joints.find((j) => j.id === f.on);
+      if (body?.kind === "R" && f.centre !== undefined) {
+        // A hinged body: an undriven ground hinge with a stop, held about it by this coupling's legs alone.
+        const link = body.b, mine = new Set(c.terms.filter((t) => isLeg(t.joint)).map((t) => t.joint));
+        if (body.a !== ch.ground || body.id === ch.driver || s0drives(body.id) || (body.stops?.min === undefined && body.stops?.max === undefined) || c.taut) return null;
+        if (!mine.size || !c.terms.every((t) => !mine.has(t.joint) || ivOf(t.ratio)[0] > 0)) return null;
+        if (!ch.joints.every((j) => j === body || (j.a !== link && j.b !== link))) return null;
+        if (!legs.every((l) => mine.has(l.id) || (l.a !== link && l.b !== link && !listOf(l.over).some((o) => o.link === link)))) return null;
+        if (!couplings.every((o, m) => m === k || o.terms.every((t) => t.joint !== body.id && !mine.has(t.joint)))) return null;
+        const kk = f.gyration, al = f.maxAngAccel;
+        if (!(Array.isArray(f.centre) && f.centre.length === 2 && f.centre.every(Number.isFinite)) || !(typeof kk === "number" && Number.isFinite(kk) && kk >= 0)
+          || !(typeof al === "number" && Number.isFinite(al) && al >= 0) || f.maxAccelG !== undefined) return null;
+        hinges.push({ back: couplings.length - k, sx: 3 * index.get(link)!, H: [body.at.a[0], body.at.a[1]], c: [f.centre[0], f.centre[1]],
+          B: mul(mul(mul(pt(kk), pt(kk)), pt(al)), recipC(pt(9780)))[1], want: f.carries === "pull" ? -1 : 1 });
+        continue;
+      }
       if (!body || body.kind !== "P" || body.a !== ch.ground || body.id === ch.driver || s0drives(body.id) || (body.stops?.min === undefined && body.stops?.max === undefined)) return null;
       if (c.taut && c.taut.hangsOn !== body.id) return null;
       const mine = new Set(c.terms.filter((t) => isLeg(t.joint)).map((t) => t.joint));
@@ -416,7 +438,7 @@ function shape(ch: CheckerChain): Shape | null {
     if ((j.kind === "P" || j.kind === "H") && !(Math.hypot(j.line.dir[0], j.line.dir[1]) > 0)) return null;
   }
   for (const l of ch.links) if (l.corners?.length && l.id !== ch.ground) corners.set(l.id, [...l.corners]);
-  return { n, index, rDriver: !drives && driver.kind === "R", drives, corners, paths, screws, signs, tractions };
+  return { n, index, rDriver: !drives && driver.kind === "R", drives, corners, paths, screws, signs, tractions, hinges };
 }
 
 function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): Dv[] {
@@ -711,7 +733,7 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
 /** Over z: every sheave leg wraps its sheave, and every stated force sign holds. */
 function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts?: readonly CIv[]): ChainFault | null {
   const drums = (ch.couplings ?? []).flatMap((c) => c.terms.filter((t) => t.drum));
-  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length && !s.tractions.length && !drums.length) return null;
+  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length && !s.hinges.length && !s.tractions.length && !drums.length) return null;
   const sys = system(ch, s, z, theta, ts, true);
   for (const t of drums) {
     const m = drumFrom(t.drum)!, n = add(m.w, mul(sys.values.get(t.joint)!.v, recipC(pt(360))));
@@ -723,6 +745,12 @@ function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts
     const row = sys.rows[sys.rows.length - q.back]!;
     const G = mul(add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sx + 1]!, pt(q.dir[1]))), pt(Math.sign(q.dir[1])));
     if (!(q.want < 0 ? G[1] < 0 : G[0] > 0)) return "sign";
+  }
+  for (const q of s.hinges) {
+    const row = sys.rows[sys.rows.length - q.back]!, x = z[q.sx]!, y = z[q.sx + 1]!, cs = cosI(z[q.sx + 2]!), sn = sinI(z[q.sx + 2]!);
+    const G = add(add(mul(row.d[q.sx]!, sub(pt(q.H[1]), y)), mul(row.d[q.sx + 1]!, sub(x, pt(q.H[0])))), row.d[q.sx + 2]!);
+    const M = add(sub(add(x, sub(mul(cs, pt(q.c[0])), mul(sn, pt(q.c[1])))), pt(q.H[0])), [-q.B, q.B]);
+    if (!(q.want < 0 ? (M[0] > 0 && G[1] < 0) || (M[1] < 0 && G[0] > 0) : (M[0] > 0 && G[0] > 0) || (M[1] < 0 && G[1] < 0))) return "sign";
   }
   for (const q of s.tractions) {
     const L = sys.values.get(q.leg)!, beta = sys.betas.get(q.leg)![q.sheave]!;

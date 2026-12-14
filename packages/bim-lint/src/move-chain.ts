@@ -150,6 +150,11 @@ export const ROPE_FORCE_SIGN: Assumption = {
   id: "rope-force-sign-gravity",
   statement: "Each force-signed coupling's body has mass, slides without friction, is loaded by gravity along −v of the chain's plane and accelerates along its slide at under maxAccelG·g.",
 };
+/** A force sign proven from moments about a hinge (force on an R joint, with centre) rests on this. */
+export const ROPE_HINGE_MOMENT: Assumption = {
+  id: "rope-force-sign-hinge-moment",
+  statement: "Each hinged force-signed body has its declared centre of gravity and radius of gyration about its hinge (mm), turns without hinge friction, is loaded by gravity (at least 9.78 m/s²) along −v of the chain's plane and turns at under its declared maxAngAccel.",
+};
 /** A friction drive (coupling traction) rests on this, and on its declared μ (ropeTraction lists them). */
 export const ROPE_TRACTION: Assumption = {
   id: "rope-traction-euler-eytelwein",
@@ -289,10 +294,11 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     (flexLinks(f).every(knownLink) ? null : "flex-link-unknown")].filter((x): x is string => x !== null)];
   const flexParts = (spec.flex ?? []).filter((f) => !flexProblems(f).length);
   // Defeaters are listed for every flex part, whatever else is wrong with it (all but the active ones).
+  const hinged = (c: NonNullable<PlanarChain["couplings"]>[number]) => c.force?.centre !== undefined && spec.chain.joints.find((j) => j.id === c.force?.on)?.kind === "R";
   const signed = spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both");
   const traction = spec.chain.couplings?.some((c) => c.traction);
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []),
-    ...(signed ? [ROPE_FORCE_SIGN] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []),
+    ...(spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both" && !hinged(c)) ? [ROPE_FORCE_SIGN] : []), ...(spec.chain.couplings?.some(hinged) ? [ROPE_HINGE_MOMENT] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []),
     ...(spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum)) ? [ROPE_DRUM_LAYERS] : []), ...flexParts.flatMap(flexAssumptions),
     ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions)];
   // A plan (xy) chain has gravity out of its plane: no force sign can be proven there.
