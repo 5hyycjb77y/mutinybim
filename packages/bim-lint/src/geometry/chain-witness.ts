@@ -189,6 +189,8 @@ function trig(f: (x: number) => number, peak: number, t: CIv): CIv {
 }
 const cosI = (t: CIv) => trig(Math.cos, 0, t);
 const sinI = (t: CIv) => trig(Math.sin, Math.PI / 2, t);
+/** The checker's own cos and sin, for tests. The slack is relative (1e-9·|t|), far past π's and k's rounding at any finite t. */
+export const checkerTrig = { cos: cosI, sin: sinI };
 /** π/180 and 180/π to within one ulp each way: Math.PI is within 4e-17 of π relative, and one
  * division rounds within 1.2e-16; one ulp at these magnitudes is at least 1.4e-16 relative. */
 const RAD: CIv = [nextDown(Math.PI / 180), nextUp(Math.PI / 180)];

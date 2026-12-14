@@ -126,7 +126,8 @@ const TRIG = 2 ** -50;
 /** cos over [a, b]: endpoint values widened, and ±1 wherever a critical point could lie. */
 function cosO(t: OIv): OIv {
   const [a, b] = t;
-  if (!(b - a < 6)) return [-1, 1];
+  // Past 2^40 rad say [−1, 1]: beyond 2^53·π the k loop below could not step, and spun forever.
+  if (!(b - a < 6) || !(Math.abs(a) <= 2 ** 40 && Math.abs(b) <= 2 ** 40)) return [-1, 1];
   let lo = Math.min(Math.cos(a), Math.cos(b)) - TRIG, hi = Math.max(Math.cos(a), Math.cos(b)) + TRIG;
   // Critical points kπ; test k over a range widened past float error in π.
   for (let k = Math.floor(a / Math.PI) - 1; k <= Math.ceil(b / Math.PI) + 1; k++) {
@@ -136,6 +137,8 @@ function cosO(t: OIv): OIv {
   return [Math.max(-1, lo), Math.min(1, hi)];
 }
 const sinO = (t: OIv): OIv => cosO(sub(t, iv(Math.PI / 2, Math.PI / 2)));
+/** The checker's own cos and sin, for tests. */
+export const checkerTrig = { cos: cosO, sin: sinO };
 const widen = (x: OIv): OIv => { const w = 2 ** -36 * Math.max(1, Math.abs(x[0]), Math.abs(x[1])); return [x[0] - w, x[1] + w]; };
 
 // --- poses ------------------------------------------------------------------------------------

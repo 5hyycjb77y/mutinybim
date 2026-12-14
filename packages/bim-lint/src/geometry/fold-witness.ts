@@ -62,9 +62,16 @@ function widen(v: number, n = 8): Iv {
 }
 /** Degrees → radians as an enclosure (π/180 and the product both rounded). */
 const rad = (d: Iv): Iv => [widen(d[0] * (Math.PI / 180), 4)[0], widen(d[1] * (Math.PI / 180), 4)[1]];
-/** On [0, π/2] cos falls and sin rises. */
-const cosI = (t: Iv): Iv => [Math.max(-1, widen(Math.cos(t[1]))[0]), Math.min(1, widen(Math.cos(t[0]))[1])];
-const sinI = (t: Iv): Iv => [Math.max(-1, widen(Math.sin(t[0]))[0]), Math.min(1, widen(Math.sin(t[1]))[1])];
+/** Monotone pieces only: cos on [−1, 3] (rises to 0, then falls; π > 3), sin on [−1.5, 3] (rises to π/2,
+ * then falls; Math.PI / 2 is just below π/2). Each takes 1 where its peak may be inside, both ends for the
+ * low side once past a peak, and [−1, 1] outside these ranges. On [0°, 90°] it is the monotone formula. */
+const HALF_PI = Math.PI / 2;
+const cosI = (t: Iv): Iv => !(t[0] >= -1 && t[1] <= 3) ? [-1, 1]
+  : [Math.max(-1, Math.min(widen(Math.cos(t[1]))[0], t[0] < 0 ? widen(Math.cos(t[0]))[0] : 1)), t[0] <= 0 ? 1 : Math.min(1, widen(Math.cos(t[0]))[1])];
+const sinI = (t: Iv): Iv => !(t[0] >= -1.5 && t[1] <= 3) ? [-1, 1]
+  : [Math.max(-1, Math.min(widen(Math.sin(t[0]))[0], t[1] > HALF_PI ? widen(Math.sin(t[1]))[0] : 1)), t[1] >= HALF_PI ? 1 : Math.min(1, widen(Math.sin(t[1]))[1])];
+/** The checker's own cos and sin, for tests. */
+export const checkerTrig = { cos: cosI, sin: sinI };
 
 const F = (k: WitnessLeaves, s: Iv, c: Iv, sn: Iv) =>
   sub(add(sqr(sub(s, mul(pt(k.a), c))), sqr(sub(pt(k.e), mul(pt(k.a), sn)))), sqr(pt(k.b)));
