@@ -1,6 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { checkChainMove, checkLatchMove, type LatchMove, type LatchMoveAnswer, checkModalMove, checkVehicleMove, type ModalMove, type ModalMoveAnswer, type VehicleMove, type VehicleMoveAnswer, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { checkChainMove, checkLatchMove, type LatchMove, type LatchMoveAnswer, checkModalMove, checkSequenceMove, type SequenceMove, type SequenceMoveAnswer, checkVehicleMove, type ModalMove, type ModalMoveAnswer, type VehicleMove, type VehicleMoveAnswer, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
@@ -435,21 +435,24 @@ type TurnCheck = Omit<SlideCheck, "kind"> & { kind: "turn"; localPivot?: readonl
 type ChainCheck = Omit<ChainMove, "from" | "to"> & { from: Measure; to: Measure };
 /** A mode graph (tilt-and-turn, breakout): each moving mode is a chain check. */
 type ModalCheck = Omit<ModalMove, "modes"> & { modes: { id: string; free: string[]; move?: ChainCheck }[] };
+/** Moves of different parts in order, each a chain check (move-sequence.ts). */
+type SequenceCheck = Omit<SequenceMove, "steps"> & { steps: { id: string; move: ChainCheck }[] };
 /** A vehicle on a stop-to-steer path, all in mm and degrees (geometry/swept-path.ts). */
 type VehicleCheck = VehicleMove;
 /** An over-centre latch or toggle clamp: a chain check closing onto the handle's stop, with the output the load pushes. */
 type LatchCheck = Omit<LatchMove, "from" | "to"> & { from: Measure; to: Measure };
-export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck | ModalCheck | VehicleCheck | LatchCheck;
+export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck | ModalCheck | SequenceCheck | VehicleCheck | LatchCheck;
 
 /** Inclusive contact over authored solids. Visual assets are presentation only. */
 function move(ctx: ScriptContext, spec: SlideCheck): MoveAnswer;
 function move(ctx: ScriptContext, spec: TurnCheck): TurnMoveAnswer;
 function move(ctx: ScriptContext, spec: ChainCheck): ChainMoveAnswer;
 function move(ctx: ScriptContext, spec: ModalCheck): ModalMoveAnswer;
+function move(ctx: ScriptContext, spec: SequenceCheck): SequenceMoveAnswer;
 function move(ctx: ScriptContext, spec: VehicleCheck): VehicleMoveAnswer;
 function move(ctx: ScriptContext, spec: LatchCheck): LatchMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer {
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | SequenceMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | SequenceMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer {
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = moveLinks(ctx, "checks.move");
     const chainIn = (c: ChainCheck) => {
@@ -472,6 +475,11 @@ function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAns
     if (spec.kind === "modal") {
       const answer = checkModalMove(model, { ...spec, modes: spec.modes.map(m => ({ id: m.id, free: m.free, ...(m.move ? { move: chainIn(m.move) } : {}) })) }, links);
       for (const m of answer.modes) if (m.answer) recordMoveCheck(ctx, m.answer.basis);
+      return answer;
+    }
+    if (spec.kind === "sequence") {
+      const answer = checkSequenceMove(model, { ...spec, steps: spec.steps.map(s => ({ id: s.id, move: chainIn(s.move) })) }, links);
+      for (const s of answer.steps) if (s.answer) recordMoveCheck(ctx, s.answer.basis);
       return answer;
     }
     if (spec.kind === "chain") {

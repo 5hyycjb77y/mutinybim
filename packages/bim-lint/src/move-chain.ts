@@ -50,7 +50,7 @@
  * The basis covers the whole spec and every moving body, so the U3 guard counts it.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
-import { aabbOfPoints, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { flexAssumptions, flexDefeaterAssumptions, flexDefeaterProblems, flexLimitProblem, flexLinks, flexOutlines, flexWidth, type FlexPart } from "./geometry/flex";
 import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
@@ -233,7 +233,11 @@ function rotDir(map: PlaneMap, d: P3, phi: number, piece: { phi0: number }): P3 
 export function checkChainMove(model: ModelState, spec: ChainMove, links: readonly MoveLink[],
   extra: { requirements?: Parameters<typeof composeAnswer>[0]["requirements"]; assumes?: readonly Assumption[];
     /** A kind built on a chain move (a latch) names its own witness kind, params and claims. */
-    witness?: { kind: Travel["kind"]; params: unknown; claims: unknown } } = {}): ChainMoveAnswer {
+    witness?: { kind: Travel["kind"]; params: unknown; claims: unknown };
+    /** A sequence step (move-sequence.ts): parts an earlier step moved are no longer where the model
+     * draws them. `moved` drops them from the model's obstacles; `held` puts them back where they
+     * now are, each piece posed in world mm with `pad`, how far the true body can be from it. */
+    moved?: readonly string[]; held?: readonly HeldBody[] } = {}): ChainMoveAnswer {
   const linkIds = Object.keys(spec.links).sort();
   const partIds = linkIds.map((id) => spec.links[id]!);
   const { bodies, obstacleBodies, basis, note, massing, coverage } = chainMoveScene(model, { ...spec, partId: partIds[0] ?? "" }, links, partIds);
@@ -262,7 +266,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
 
   const badMap = linkIds.find((id) => id === spec.chain.ground || !spec.chain.links.some((l) => l.id === id) || !spec.start[id]);
   for (const [id, b] of obstacleBodies) coverage.push({ id, grade: b.grade, reason: note(id, b.reason) });
-  for (const [id, b] of obstacleBodies) if (b.grade === "unknown") unresolvedEvidence.push({ obstacleId: id, reason: b.reason, travel: 0 });
+  for (const [id, b] of obstacleBodies) if (b.grade === "unknown" && !extra.moved?.includes(id)) unresolvedEvidence.push({ obstacleId: id, reason: b.reason, travel: 0 });
   const solids: LinkSolid[] = [];
   for (const [k, linkId] of linkIds.entries()) {
     const body = bodies.get(partIds[k]!)!;
@@ -301,8 +305,10 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     }
     return all;
   })).filter((b): b is { u: I; v: I; w: I } => b !== null);
-  const solidObstacles = obstacleBodies.filter(([, b]) => b.grade === "exact" || b.grade === "outer")
-    .flatMap(([id, b]) => b.pieces.map((piece) => ({ id, grade: b.grade, piece, box: planeBoxOf(map, aabbOfPoints(piece.points)) })));
+  const moved = new Set(extra.moved ?? []);
+  const solidObstacles = [...obstacleBodies.filter(([id, b]) => !moved.has(id) && (b.grade === "exact" || b.grade === "outer"))
+    .flatMap(([id, b]) => b.pieces.map((piece) => ({ id, grade: b.grade, piece, box: planeBoxOf(map, aabbOfPoints(piece.points)), pad: 0 }))),
+  ...(extra.held ?? []).flatMap((h) => h.pieces.map((p) => ({ id: h.id, grade: h.grade, piece: p.convex, box: planeBoxOf(map, growAabb(aabbOfPoints(p.convex.points), p.pad)), pad: p.pad })))];
   const obstacles = solidObstacles.filter((o) => reachBoxes.some((r) => !gapPositive(r, o.box)));
   for (const f of spec.flex ?? []) {
     const problems = flexProblems(f);
@@ -323,7 +329,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   };
   /** Up to four leaf widths past seg.from in half-leaf steps, then doubling, within the certified travel. */
   const lookAhead = (seg: ChainSegment, s: LinkSolid, piece: LinkSolid["pieces"][number], obstacle: Convex,
-    poseAt: (sg: ChainSegment) => { x: I; y: I; phi: I } | null = (sg) => poseOf(sg, s.linkId)) => {
+    poseAt: (sg: ChainSegment) => { x: I; y: I; phi: I } | null = (sg) => poseOf(sg, s.linkId), pad = 0) => {
     const w = Math.abs(seg.to - seg.from);
     // Eight half-widths first (tight brackets); then doubling, for poses that are bands
     // (a rope's stretch, a ratio tolerance), whose witness needs overlap deeper than the band.
@@ -337,7 +343,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
       if (!pose) continue;
       const moveMm = Math.hypot((pose.x[1] - pose.x[0]) / 2, (pose.y[1] - pose.y[0]) / 2) + ((pose.phi[1] - pose.phi[0]) / 2) * (s.reach + slack(s.reach)) + slack(s.reach);
       const depthMm = penetration(posed(map, piece, pose), obstacle);
-      if (depthMm > 2 * moveMm + 1e-9) return { at: t + dir * tiny, depthMm };
+      if (depthMm > 2 * moveMm + pad + 1e-9) return { at: t + dir * tiny, depthMm };
     }
     return null;
   };
@@ -356,7 +362,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
           // A SAT gap on a separating axis is a lower bound on distance: when it exceeds how far
           // the piece can move from its mid pose, the pair is clear for the whole segment.
           mid ??= posed(map, piece, pose);
-          if (-penetration(mid, o.piece) > moveMm * (1 + 1e-9) + 1e-9) continue;
+          if (-penetration(mid, o.piece) > (moveMm + o.pad) * (1 + 1e-9) + 1e-9) continue;
           if (depth < SUBDIVIDE) {
             const mid = (seg.from + seg.to) / 2;
             const guess = Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
@@ -369,7 +375,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
           // Smallest sub-range, still not cleared. A witness needs exact bodies and a certified
           // pose a little further on where SAT finds an overlap deeper than that pose's own
           // enclosure can move a point. First contact then lies between seg.from and there.
-          const witness = s.body.grade === "exact" && o.grade === "exact" ? lookAhead(seg, s, piece, o.piece) : null;
+          const witness = s.body.grade === "exact" && o.grade === "exact" ? lookAhead(seg, s, piece, o.piece, undefined, o.pad) : null;
           if (witness) {
             firstContact = { at: [Math.min(seg.from, witness.at), Math.max(seg.from, witness.at)], linkId: s.linkId, partId: s.partId, obstacleId: o.id, overlapMm: witness.depthMm };
           } else {
@@ -423,7 +429,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
       for (const o of solidObstacles) {
         if (f.carriedBy?.includes(o.id)) continue;
         // A SAT gap is a lower bound on distance; ties and near-ties fail closed.
-        if (envs.some((e) => gapPositive(e.box, o.box) || -penetration(e.env, o.piece) > 1e-6 * e.scale)) continue;
+        if (envs.some((e) => gapPositive(e.box, o.box) || -penetration(e.env, o.piece) > 1e-6 * e.scale + o.pad)) continue;
         if (depth < SUBDIVIDE) {
           const mid = (seg.from + seg.to) / 2;
           const guess = Object.fromEntries(Object.entries(seg.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
@@ -494,7 +500,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
             for (const o of pieces) {
               const b = pairBounds({ moving: moving(s, piece), enclosure: pose, swept, held: o.piece, heldPlane: held(o.piece), heldBox: o.box,
                 witness, toPlaneDir, exact: s.body.grade === "exact" && o.grade === "exact" }, Math.min(cutoff, hi));
-              lo = Math.min(lo, b.lo); hi = Math.min(hi, b.hi);
+              lo = Math.min(lo, b.lo - o.pad); hi = Math.min(hi, b.hi + o.pad);
             }
           }
         }
@@ -546,6 +552,26 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined);
   return { kind: "chain", fold, selfContact, clearance, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
     prefix: { travel, includesLimit: limits.length === 0 && state === "clear", limits }, coverage: [...coverage, ...massing], basis, proof };
+}
+
+/** A body held still where an earlier sequence step left it: posed pieces, each within `pad` mm of the true body. */
+export interface HeldBody { readonly id: string; readonly grade: "exact" | "outer"; readonly pieces: readonly { readonly convex: Convex; readonly pad: number }[] }
+
+/** Each mapped part posed at a pose enclosure (link id → plane mm and radians): its pieces at the
+ * enclosure's mid pose, each with the most any point can stray from there. Null for a link whose
+ * body is unresolved or that has no pose. */
+export function posedBodies(model: ModelState, spec: ChainMove, links: readonly MoveLink[], poses: ReadonlyMap<string, { x: I; y: I; phi: I }>): Map<string, HeldBody | null> {
+  const linkIds = Object.keys(spec.links).sort(), partIds = linkIds.map((id) => spec.links[id]!);
+  const { bodies } = chainMoveScene(model, { ...spec, partId: partIds[0] ?? "" }, links, partIds);
+  const map = planeMap(spec.frame), out = new Map<string, HeldBody | null>();
+  for (const [k, linkId] of linkIds.entries()) {
+    const body = bodies.get(partIds[k]!), pose = poses.get(linkId);
+    if (!body || (body.grade !== "exact" && body.grade !== "outer") || !body.pieces.length || !pose) { out.set(linkId, null); continue; }
+    const s = linkSolid(map, linkId, partIds[k]!, body, spec.drawn?.[linkId] ?? spec.start[linkId] ?? { x: 0, y: 0, deg: 0 });
+    const pad = strayOf(pose, s.reach) * (1 + 1e-9) + 1e-9;
+    out.set(linkId, { id: partIds[k]!, grade: body.grade, pieces: s.pieces.map((piece) => ({ convex: posed(map, piece, pose), pad })) });
+  }
+  return out;
 }
 
 /** Rigorous least distances at one pose enclosure (geometry/chain-margin.ts pairBounds): per obstacle and per checked self-contact pair. */

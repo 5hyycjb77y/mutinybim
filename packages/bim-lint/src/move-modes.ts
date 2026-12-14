@@ -55,7 +55,7 @@ const sameLinks = (a: ChainMove["links"], b: ChainMove["links"]) => {
 };
 
 /** Each mapped body's reach from its link origin as drawn (mm): the largest in-plane distance of its solid's points. */
-function reaches(model: ModelState, move: ChainMove, drawn: Readonly<Record<string, Pose>>, links: readonly MoveLink[]): Record<string, number> {
+export function bodyReaches(model: ModelState, move: ChainMove, drawn: Readonly<Record<string, Pose>>, links: readonly MoveLink[]): Record<string, number> {
   const ids = Object.keys(move.links).sort(), partIds = ids.map((id) => move.links[id]!);
   const { bodies } = chainMoveScene(model, { partId: partIds[0] ?? "" }, links, partIds);
   const [ox, oy, oz] = move.frame.originMm;
@@ -126,7 +126,7 @@ export function checkModalMove(model: ModelState, spec: ModalMove, links: readon
     }
     const run = (m: ChainMove) => ({ from: m.from, to: m.to, start: m.start, ...m.steps });
     const src = { chain: a.chain, run: run(a), at: g.at };
-    const h = certifyHandover(src, { chain: b.chain, run: run(b), at: g.enter ?? b.from }, reaches(model, a, da, links), g.tolMm);
+    const h = certifyHandover(src, { chain: b.chain, run: run(b), at: g.enter ?? b.from }, bodyReaches(model, a, da, links), g.tolMm);
     handovers.set(name, h.ok ? { ...h, swept: sweep(a, da, src, h.tolMm!) } : h);
   }
 
