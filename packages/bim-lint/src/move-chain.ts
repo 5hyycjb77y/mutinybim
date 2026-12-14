@@ -64,6 +64,7 @@ import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
 import { passFold } from "./geometry/chain-fold";
 import { obstacleClaims } from "./geometry/obstacle-claims";
+import { deviationRequirements, type PathDeviation } from "./geometry/path-deviation";
 import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type Travel } from "./geometry/moves-answer";
 import { chainMoveScene, type MoveAnswer, type MoveBody, type MoveLink, type MovePrefix } from "./moves";
 
@@ -94,6 +95,8 @@ export interface ChainMove {
    * for every obstacle and every checked self-contact pair; `by` overrides it per obstacle id or
    * per pair ("linkA/linkB"), and with no `mm` only the named ones get rows. */
   minClearance?: number | { mm?: number; by?: Readonly<Record<string, number>> };
+  /** Opt-in path-deviation rows (geometry/path-deviation.ts): a tracer against a declared ruler over a stroke, within a tolerance. */
+  deviation?: readonly PathDeviation[];
 }
 export interface ChainMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
   kind: "chain";
@@ -292,7 +295,8 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"], obstacles?: unknown) =>
     composeAnswer({ travel: { ...chainTravel(spec.chain, run, chainProof), ...(obstacles ? { obstacles } : {}), ...extra.witness }, declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
-      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length || traction || fleet || pulls ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs(), ...tractionReqs(), ...fleetReqs(), ...pullReqs()] } : {}) });
+      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length || traction || fleet || pulls || spec.deviation?.length ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs(), ...tractionReqs(), ...fleetReqs(), ...pullReqs(),
+        ...deviationRequirements(spec.chain, chainProof, spec.deviation)] } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   // Every reason a flex part proves nothing: an unknown or active defeater, a bad limit, an unknown link.
   const flexProblems = (f: FlexPart) => [...flexDefeaterProblems(f), ...[flexLimitProblem(f) ??
