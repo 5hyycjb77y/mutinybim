@@ -334,7 +334,9 @@ export function checkLiftWitness(w: LiftWitnessIn): LiftCheck {
     if (!seg) return null;
     const theta: Iv = phase === "travel" ? span(a, b) : P(drv.to);
     const h = hingeOf(ch, link);
-    const place = h ? hingePlacer(h, theta) : uPlacer(phase === "travel" ? seg.u : seg.end, moving.indexOf(link));
+    // A stored u (or end) is read grown by SLACK: chain-witness.ts confirmed its own inside it within that, so this
+    // is the hull of its own and the stored one, and a stored box narrowed by less than SLACK cannot make it optimistic.
+    const place = h ? hingePlacer(h, theta) : uPlacer((phase === "travel" ? seg.u : seg.end).map(loose), moving.indexOf(link));
     if (!place) return null;
     const law = laws.find((l) => l.link === link);
     let wv: Iv | null = law ? lawW(law, theta, seg) : P(0);

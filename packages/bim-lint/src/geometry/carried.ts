@@ -39,17 +39,26 @@
  * The witness (`mutiny.spatial/2`, kind "carried"; the envelope and its digest rule are spatial-schema.ts) keeps the
  * travel (chain, run, carrier, planar segments, the carrier frame and du/dt per segment, a reference pose, an
  * optional stored Y per segment) and its travelDigest apart from the obstacle claims and their obstacleDigest, as
- * the lift tier does; storedDigest seals every number as written.
+ * the lift tier does; storedDigest seals every number as written. Stored frames, rates and the contact's driver
+ * values are written CARRIED_STORE_WIDEN wider, so the checker's own lie inside them with no slack.
  * carried-witness.ts re-checks it without this file. The template's declared geometry (the luff cylinder's start
  * angle, the beam and column corners) uses the portable trig of spatial-schema.ts: the same bytes on every engine.
  */
 import { carriedSeals, sealCarried } from "./carried-witness";
+import { SLACK as CHAIN_SLACK } from "./chain-witness";
 import type { SpatialEnvelope } from "./spatial-schema";
 import { portableAtan2Deg, portableSinCosDeg } from "./spatial-schema";
 import { certifyChain, type ChainHalt, type ChainRun, type ChainSegment, type P2, type PlanarChain, type Pose } from "./chain";
 import { DEG_TO_RAD, ZERO, add, cosI, mid, mul, neg, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
 export const CARRIED_SCHEMA = "mutiny.spatial/2";
+/** Stored enclosures are written 2^-40 wider, relative, outward: the checker's own, in its own arithmetic, must lie
+ * inside them exactly (carried-witness.ts), with no slack. */
+export const CARRIED_STORE_WIDEN = 2 ** -40;
+/** The planar u is read grown by chain-witness.ts's SLACK, as the checker reads it (the hull of the chain checker's
+ * own enclosure and the stored one), so solver and checker enclose du/dt and the cell's pose over the same box. */
+const grownU = (u: readonly I[]): I[] => u.map((y) => [y[0] - CHAIN_SLACK * Math.max(1, Math.abs(y[0])), y[1] + CHAIN_SLACK * Math.max(1, Math.abs(y[1]))] as I);
+const outward = (x: I): I => [x[0] - CARRIED_STORE_WIDEN * Math.max(1, Math.abs(x[0])), x[1] + CARRIED_STORE_WIDEN * Math.max(1, Math.abs(x[1]))];
 export const CARRIED_ARITHMETIC = "Rump outward rounding for + − × ÷; Math.cos/sin widened by ulps, not ECMA-262 bounded; n·p by the centred form in t about the cell's middle ∩ the natural form";
 export const CARRIED_FORM_CENTRED = "centred form of n·p in t (n·p at the cell's middle from a Krawczyk contraction, d(n·p)/dt over the cell from u′ = −J_u⁻¹J_t and the carrier in closed form) ∩ natural form";
 export const CARRIED_FORM_NAIVE = "naive: the world point boxed over the cell, then projected (box-then-project)";
@@ -406,7 +415,7 @@ interface CellState {
 interface SegInfo { readonly seg: ChainSegment; readonly V: readonly I[]; readonly Y: number[][] | null }
 function cellState(loop: Loop, carrier: Carrier, si: SegInfo, a: number, b: number): CellState | null {
   const T: I = [Math.min(a, b), Math.max(a, b)], tm = T[0] / 2 + T[1] / 2;
-  const K = si.seg.u;
+  const K = grownU(si.seg.u);
   const um = contract(loop, K, tm);
   if (!um) return null;
   const dt = sub(T, pt(tm));
@@ -659,8 +668,8 @@ function localOf(loop: Loop, st: CellState, pa: ReturnType<typeof planeAxes>, bo
 type Cover = { kind: "ok" } | { kind: "contact"; contact: CarriedContact } | { kind: "stuck"; at: number; pair: Pair } | { kind: "bad"; at: number };
 function driversAt(sc: Scene, chain: PlanarChain, T: I): Record<string, I> {
   const r: Record<string, I> = {};
-  for (const d of sc.carrier.drivers) r[d.id] = carrierValue(d, T).v;
-  for (const d of chain.drivers ?? []) r[d.joint] = add(pt(d.from), mul(T, sub(pt(d.to), pt(d.from))));
+  for (const d of sc.carrier.drivers) r[d.id] = outward(carrierValue(d, T).v);
+  for (const d of chain.drivers ?? []) r[d.joint] = outward(add(pt(d.from), mul(T, sub(pt(d.to), pt(d.from)))));
   return r;
 }
 function cover(sc: Scene, chain: PlanarChain, pairs: readonly Pair[], cells: CarriedCell[], k: number, a: number, b: number, res: number): Cover {
@@ -669,7 +678,7 @@ function cover(sc: Scene, chain: PlanarChain, pairs: readonly Pair[], cells: Car
   const seps: CarriedSeparator[] = [];
   const open: [Pair, number][] = [];
   pairs.forEach((p, i) => { const s = separate(sc, st, p, i); if (s) seps.push(s); else open.push([p, i]); });
-  if (!open.length) { cells.push({ from: a, to: b, seg: k, sep: seps, rate: st.V }); return { kind: "ok" }; }
+  if (!open.length) { cells.push({ from: a, to: b, seg: k, sep: seps, rate: st.V.map(outward) }); return { kind: "ok" }; }
   for (const [p] of open) {
     const hit = overlapPoint(sc, st, p);
     if (hit) return { kind: "contact", contact: { from: a, to: b, seg: k, body: p.bi, link: p.link, piece: p.piece, obstacle: p.obstacle, opiece: p.opiece, point: hit.point, at: driversAt(sc, chain, st.T), local: hit.local } };
@@ -695,12 +704,12 @@ function segInfos(loop: Loop, carrier: Carrier, segments: readonly ChainSegment[
   const infos: SegInfo[] = [], frames: CarriedFrame[] = [], rates: I[][] = [], precond: (number[][] | null)[] = [];
   for (const seg of segments) {
     const T: I = [Math.min(seg.from, seg.to), Math.max(seg.from, seg.to)];
-    const r = rateOver(loop, seg.u, T);
+    const r = rateOver(loop, grownU(seg.u), T);
     if (!r) return null;
     infos.push({ seg, V: r.V, Y: r.Y });
     const F = carrierFrame(carrier, T);
-    frames.push({ A: F.A.map((x) => x.v), b: F.b.map((x) => x.v) });
-    rates.push(r.V);
+    frames.push({ A: F.A.map((x) => outward(x.v)), b: F.b.map((x) => outward(x.v)) });
+    rates.push(r.V.map(outward));
     precond.push(r.Y);
   }
   return { infos, frames, rates, precond };
@@ -833,7 +842,7 @@ export function carriedEnclose(travel: CarriedTravel, probe: CarriedProbePoint, 
   const k = travel.segments.findIndex((s) => (a - s.from) * (a - s.to) <= 0 && (b - s.from) * (b - s.to) <= 0);
   const seg = travel.segments[k];
   if (!seg) return null;
-  const r = rateOver(loop, seg.u, [Math.min(seg.from, seg.to), Math.max(seg.from, seg.to)], travel.precond?.[k] ?? null);
+  const r = rateOver(loop, grownU(seg.u), [Math.min(seg.from, seg.to), Math.max(seg.from, seg.to)], travel.precond?.[k] ?? null);
   if (!r) return null;
   const st = cellState(loop, travel.carrier, { seg, V: r.V, Y: r.Y }, a, b);
   if (!st) return null;
