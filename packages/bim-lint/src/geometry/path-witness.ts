@@ -73,7 +73,7 @@ export interface PathWitnessParams {
     | { readonly id: string; readonly kind: "post"; readonly at: P2; readonly radius: number; readonly z: P2; readonly clearance?: number })[];
 }
 export interface PathWitnessPair { readonly layer: string; readonly obstacle: string; readonly lower: number; readonly upper: number; readonly upperAt: number; readonly contactAt: number | null }
-export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[]; readonly coupling?: readonly PathWitnessPair[] }
+export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[]; readonly coupling?: readonly PathWitnessPair[]; readonly partial?: boolean }
 export type PathFault = "bad-input" | "length" | "segments" | "route" | "pairs" | "lower" | "upper" | "contact";
 export type PathVerdict = { ok: true; to: number } | { ok: false; segment: number; reason: PathFault };
 
@@ -406,6 +406,27 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     return { x: sub(sub(p.x, mul(pt(t.hitch), cosI(p.h))), mul(pt(t.wheelbase), cosI(h))), y: sub(sub(p.y, mul(pt(t.hitch), sinI(p.h))), mul(pt(t.wheelbase), sinI(h))), h };
   };
 
+  /** One stored pair against its re-derivation: null when it holds. */
+  const checkPairOn = (at: number, len: number, q: PathWitnessPair, o: Obs, l: PathWitnessLayer, pz: (F: Iv) => Pose, fr: Frame | null): PathFault | null => {
+    if (!num(q.lower) || !num(q.upper) || !num(q.upperAt) || !(q.contactAt === null || num(q.contactAt))) return "bad-input";
+    if (q.lower > 0) {
+      const req = o.clearance ?? 0, target = Math.max(q.lower - TOL_MM, q.lower >= req ? req : -Infinity);
+      if (!proveLower(pz, l, o, fr, target)) return "lower";
+    }
+    const frac = (r: number) => (len > 0 ? Math.min(1, Math.max(0, (r - at) / len)) : 0);
+    if (q.upperAt < at - 1e-9 * Math.max(1, at) || q.upperAt > at + len + 1e-9 * Math.max(1, at + len)) return "upper";
+    const fu = frac(q.upperAt), hair = 1e-6 * Math.max(1, Math.abs(params.start.x), Math.abs(params.start.y), at + len, ...v.layers.flatMap((x) => [...x.x, ...x.y].map(Math.abs)));
+    if (atPose(pz([fu, fu]), l, o, fr).upper > q.upper + hair) return "upper";
+    if (q.contactAt !== null) {
+      const fc = frac(q.contactAt);
+      if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(pz([fc, fc]), l, o, fr).contact) return "contact";
+    }
+    return null;
+  };
+  /** The trailer in the tractor's frame over fraction boxes: axle (−e − L_t·cos ψ, L_t·sin ψ), heading −ψ. */
+  const relOf = (fz: FollowerFences) => (F: Iv): Pose => { const t = tr!, Y = fz.over(F); return { x: sub(pt(-t.hitch), mul(pt(t.wheelbase), cosI(Y))), y: mul(pt(t.wheelbase), sinI(Y)), h: sub(pt(0), Y) }; };
+  const couplingWanted = () => towedLayers.flatMap((l) => v.layers.filter((c) => zMeets(l.z, c.z)).map((c) => ({ l, c })));
+
   let pose: Pose = { x: pt(params.start.x), y: pt(params.start.y), h: mul(pt(params.start.headingDeg), RAD) };
   let steer: Iv = pt(0); // the front wheels' angle, carried into a front-axle clothoid
   let frontEnd: Pose | null = null; // the front axle's pose after a front-axle clothoid (carried on with its wheels)
@@ -449,32 +470,40 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       const K1: Iv = kr ? K0 : pt(g.kind === "clothoid" ? g.k1 : 0);
       fence = followerFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi, tr.tiller?.gain ?? 0);
       // The jackknife limit: the whole range strictly within ±maxHitchDeg, or the path stops here.
-      if (!fence || !(fence.range[0] > -hitchLim[0] && fence.range[1] < hitchLim[0])) { validTo = at; break; }
+      if (!fence || !(fence.range[0] > -hitchLim[0] && fence.range[1] < hitchLim[0])) {
+        validTo = at;
+        // A partial segment: the trailer witnessed folded into the cab before the limit. Its claimed end
+        // must keep the fenced range strictly within the limit, and every coupling pair it lists must be a
+        // contact there (pairs: none; obstacles are not sought). Else the path simply ends at `at`.
+        const sp = segments[i], len = lengthOf(g);
+        if (fence && tr.againstTractor === true && sp && sp.partial === true) {
+          if (sp.index !== i || sp.from !== at || !num(sp.to) || !(sp.to >= at && sp.to < at + len) || !Array.isArray(sp.pairs) || sp.pairs.length) return bad(i, "route");
+          const fv = (sp.to - at) / len, Y = fence.over([0, fv]);
+          if (!(fv >= 0 && fv < 1 && Y[0] > -hitchLim[0] && Y[1] < hitchLim[0])) return bad(i, "route");
+          const wantC = couplingWanted(), rel = relOf(fence);
+          if (!Array.isArray(sp.coupling) || !sp.coupling.length) return bad(i, "pairs");
+          const seen = new Set<string>();
+          for (const q of sp.coupling) {
+            const w = q && wantC.find((x) => x.l.id === q.layer && x.c.id === q.obstacle), key = q ? `${q.layer}\u0000${q.obstacle}` : "";
+            if (!w || seen.has(key)) return bad(i, "pairs");
+            seen.add(key);
+            if (q.contactAt === null || !num(q.contactAt) || q.contactAt > sp.to || !(q.lower <= 0)) return bad(i, "contact");
+            const fault = checkPairOn(at, len, q, { id: w.c.id, kind: "box", x: w.c.x, y: w.c.y, z: w.c.z }, w.l, rel, null);
+            if (fault) return bad(i, fault);
+          }
+          validTo = sp.to; ran = i + 1;
+        }
+        break;
+      }
     }
     const fz = fence;
     const towPoses = (F: Iv): Pose => towPose(poses(F), fz!.over(F));
     const end = poses([1, 1]), len = lengthOf(g), seg = segments[i];
     if (!seg) return bad(i, "segments");
-    if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs)) return bad(i, "route");
+    if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs) || seg.partial !== undefined) return bad(i, "route");
     const want = wanted(i);
     if (seg.pairs.length !== want.length) return bad(i, "pairs");
-    /** One stored pair against its re-derivation: null when it holds. */
-    const checkPair = (q: PathWitnessPair, o: Obs, l: PathWitnessLayer, pz: (F: Iv) => Pose, fr: Frame | null): PathFault | null => {
-      if (!num(q.lower) || !num(q.upper) || !num(q.upperAt) || !(q.contactAt === null || num(q.contactAt))) return "bad-input";
-      if (q.lower > 0) {
-        const req = o.clearance ?? 0, target = Math.max(q.lower - TOL_MM, q.lower >= req ? req : -Infinity);
-        if (!proveLower(pz, l, o, fr, target)) return "lower";
-      }
-      const frac = (r: number) => (len > 0 ? Math.min(1, Math.max(0, (r - at) / len)) : 0);
-      if (q.upperAt < at - 1e-9 * Math.max(1, at) || q.upperAt > at + len + 1e-9 * Math.max(1, at + len)) return "upper";
-      const fu = frac(q.upperAt), hair = 1e-6 * Math.max(1, Math.abs(params.start.x), Math.abs(params.start.y), at + len, ...v.layers.flatMap((x) => [...x.x, ...x.y].map(Math.abs)));
-      if (atPose(pz([fu, fu]), l, o, fr).upper > q.upper + hair) return "upper";
-      if (q.contactAt !== null) {
-        const fc = frac(q.contactAt);
-        if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(pz([fc, fc]), l, o, fr).contact) return "contact";
-      }
-      return null;
-    };
+    const checkPair = (q: PathWitnessPair, o: Obs, l: PathWitnessLayer, pz: (F: Iv) => Pose, fr: Frame | null) => checkPairOn(at, len, q, o, l, pz, fr);
     for (const { o, l } of want) {
       const found = seg.pairs.filter((q: PathWitnessPair | null) => q && q.obstacle === o.id && q.layer === l.id);
       if (found.length !== 1) return bad(i, "pairs");
@@ -483,8 +512,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     }
     // The trailer against the tractor: in the tractor's frame its pose is a function of ψ alone.
     if (fz && tr!.againstTractor === true) {
-      const t = tr!, rel = (F: Iv): Pose => { const Y = fz.over(F); return { x: sub(pt(-t.hitch), mul(pt(t.wheelbase), cosI(Y))), y: mul(pt(t.wheelbase), sinI(Y)), h: sub(pt(0), Y) }; };
-      const wantC = towedLayers.flatMap((l) => v.layers.filter((c) => zMeets(l.z, c.z)).map((c) => ({ l, c })));
+      const rel = relOf(fz), wantC = couplingWanted();
       if (!Array.isArray(seg.coupling) || seg.coupling.length !== wantC.length) return bad(i, "pairs");
       for (const { l, c } of wantC) {
         const found = seg.coupling.filter((q: PathWitnessPair | null) => q && q.obstacle === c.id && q.layer === l.id);

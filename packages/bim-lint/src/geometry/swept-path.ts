@@ -53,7 +53,9 @@
  * it in closed form, both ways round, as on an arc segment (lower: over the hull of the segment's ψ
  * boxes, which holds every angle the rig takes); reached values and contact witnesses are taken at
  * the enclosure's grid poses. A touch witnessed there before the jackknife limit is Blocked. A
- * segment whose ψ leaves the limit still halts first (Not proven), so contact in it is not sought.
+ * segment whose ψ leaves the limit still halts (Not proven) unless, before the limit, a grid pose
+ * already shows the trailer folded into the cab: then that contact is Blocked, the path valid to the
+ * last grid step strictly within the limit, and the segment reported as partial (obstacles not sought).
  * A tiller (trailer.tiller: the ladder truck's rear-steered trailer) steers the trailer's axle by the
  * tillerman's declared law δ = −gain·ψ, so the trailer turns faster and its tail swings out of the
  * turn instead of cutting the corner: follower.ts encloses the tillered ODE, and the trailer's view
@@ -162,6 +164,11 @@ export interface SegmentResult {
   readonly trailerSteady?: { readonly hitchDeg: number; readonly axleRadius: number; readonly offtrack: number } | null;
   /** With trailer.againstTractor: each trailer layer (layer) against each tractor layer (obstacle: its id). */
   readonly coupling?: readonly PairResult[];
+  /** A segment the path halts in (the jackknife limit) that still carries a witnessed contact of the
+   * trailer with its tractor before the limit: it runs only to `to`, the end of the hitch angle's
+   * enclosure strictly within the limit; pairs is empty (obstacles are not sought there) and coupling
+   * lists only the pairs witnessed in contact (lower 0: no clearance is claimed). */
+  readonly partial?: true;
 }
 export interface PathResult {
   readonly state: "clear" | "blocked" | "not-proven";
@@ -639,6 +646,29 @@ function couplingPairs(run: FollowerRun, tr: Trailer, tractor: readonly VehicleL
   return pairs;
 }
 
+/**
+ * In a segment whose hitch angle leaves the jackknife limit: the grid nodes before the first a priori
+ * box not strictly within it are certified poses the rig really reaches, so a trailer–tractor contact
+ * witnessed at one of them happens before the limit. Returns the pairs witnessed in contact (each at its
+ * first such node) and the route length the path is valid to (that box's start), or null when none.
+ */
+function couplingBeforeLimit(run: FollowerRun, tr: Trailer, tractor: readonly VehicleLayer[], lim: I, at: number, len: number): { to: number; nodes: number; pairs: PairResult[] } | null {
+  const jv = run.boxes.findIndex((B) => !(B[0] > -lim[0] && B[1] < lim[0]));
+  if (jv < 0) return null;
+  const pairs: PairResult[] = [];
+  for (const tl of tr.layers) for (const cl of tractor) {
+    if (!zMeets(tl.z, cl.z)) continue;
+    const o = tractorBox(cl);
+    for (let j = 0; j <= jv; j++) {
+      const Y = run.nodes[j]!;
+      if (!(Y[0] > -lim[0] && Y[1] < lim[0])) break; // a start already past the limit is no pose of the rig
+      const r = atThinPose(couplingPose(tr, run.nodes[j]!), tl, o);
+      if (r.contact) { const s = at + len * j / run.N; pairs.push({ layer: tl.id, obstacle: cl.id, lower: 0, upper: r.upper, upperAt: s, contactAt: s }); break; }
+    }
+  }
+  return pairs.length ? { to: at + len * jv / run.N, nodes: jv, pairs } : null;
+}
+
 /** trailerView with a sideways axle speed σ⊥ (a tiller): db/dφ = (ω·b_y − σ, −ω·b_x − σ⊥) and dw/dφ =
  * σ·(cos h, sin h) + σ⊥·(−sin h, cos h) + ω·J·R(h)c. */
 function tillerView(box: PathPose, midP: PathPose, sig: I, om: I, D: I, perp: I): ReturnType<typeof pieceView> {
@@ -798,7 +828,18 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
         const j = run.nodes.findIndex((Y) => Y[0] > lim[1] || Y[1] < -lim[1]);
         halt = j >= 0 ? { reason: "hitch-limit-exceeded", segment: i, detail: `hitch angle past ±${tr.maxHitchDeg}° by route length ${(at + m0len * j / run.N).toFixed(1)} mm` }
           : { reason: "hitch-limit-unresolved", segment: i };
-        validTo = at; break;
+        validTo = at;
+        // Before the limit the rig can still fold into its own cab: seek a witnessed contact there.
+        const pre = tr.againstTractor ? couplingBeforeLimit(run, tr, veh.layers, lim, at, m0len) : null;
+        if (pre) {
+          validTo = pre.to;
+          const deg = (x: number) => x * 180 / Math.PI, jv = pre.nodes;
+          segs.push({ index: i, from: at, to: pre.to, start: pose, end: segmentPoser(pose, seg)(jv / run.N, jv / run.N), pairs: [],
+            hitch: { fromDeg: deg(mid(run.nodes[0]!)), toDeg: deg(mid(run.nodes[jv]!)), maxAbsDeg: deg(Math.max(absUp(run.nodes[0]!), ...run.boxes.slice(0, jv).map(absUp))) },
+            coupling: pre.pairs, partial: true });
+          for (const q of pre.pairs) contacts.push({ obstacle: `tractor:${q.obstacle}`, layer: q.layer, at: q.contactAt!, grade: "exact" });
+        }
+        break;
       }
     }
     const cp = seg.kind === "clothoid" && !frr ? clothoidPoser(pose, seg) : null;
