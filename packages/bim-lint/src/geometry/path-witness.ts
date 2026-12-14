@@ -42,6 +42,12 @@
  * principle, not the solver's mean-value step), its pose from the tractor's box and that angle's box over
  * each fraction box, its layers' pairs like the tractor's. A segment whose hitch-angle range is not
  * strictly inside ±maxHitchDeg, or whose end angle's enclosure is wider than 1e-4 rad, ends the path there.
+ * With trailer.againstTractor each segment also carries coupling pairs (trailer layer against tractor
+ * layer, every pair whose height bands meet), checked like obstacle pairs with the tractor's layer as a
+ * fixed box in the tractor's frame and the trailer posed there by the fenced hitch angle alone: axle
+ * (−e − L_t·cos ψ, L_t·sin ψ), heading −ψ (the solver traces the turn about the pin in closed form).
+ * A tiller (trailer.tiller.gain = g: the axle steered δ = −gψ) changes only the hitch ODE, to
+ * ψ' = Ls·(κ − (sin mψ − eκ cos mψ)/(L_t·cos gψ)), m = 1 + g; the fences take it as given.
  * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
  */
 
@@ -50,7 +56,7 @@ type P2 = readonly [number, number];
 export interface PathWitnessLayer { readonly id: string; readonly x: P2; readonly y: P2; readonly z: P2 }
 export interface PathWitnessParams {
   readonly vehicle: { readonly wheelbase: number; readonly maxSteerDeg: number; readonly tandem?: { readonly spread: number }; readonly layers: readonly PathWitnessLayer[];
-    readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly layers: readonly PathWitnessLayer[] } };
+    readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly tiller?: { readonly gain: number }; readonly layers: readonly PathWitnessLayer[] } };
   readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
   readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
     | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number })[];
@@ -59,7 +65,7 @@ export interface PathWitnessParams {
     | { readonly id: string; readonly kind: "post"; readonly at: P2; readonly radius: number; readonly z: P2; readonly clearance?: number })[];
 }
 export interface PathWitnessPair { readonly layer: string; readonly obstacle: string; readonly lower: number; readonly upper: number; readonly upperAt: number; readonly contactAt: number | null }
-export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[] }
+export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[]; readonly coupling?: readonly PathWitnessPair[] }
 export type PathFault = "bad-input" | "length" | "segments" | "route" | "pairs" | "lower" | "upper" | "contact";
 export type PathVerdict = { ok: true; to: number } | { ok: false; segment: number; reason: PathFault };
 
@@ -174,12 +180,24 @@ function clothoidPoses(p: Pose, g: Extract<Seg, { kind: "clothoid" }>): (F: Iv) 
  * end. Its own grid: N = ⌈|Ls| / 4 mm⌉ steps, at least 4. Null: no a priori box (fail closed).
  */
 export interface FollowerFences { readonly at: (f: number) => Iv; readonly over: (F: Iv) => Iv; readonly rate: (F: Iv, Y: Iv) => Iv; readonly kappa: (F: Iv) => Iv; readonly end: Iv; readonly range: Iv }
-export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0: Iv): FollowerFences | null {
-  if (!(Lt > 0) || !Number.isFinite(Lt) || !Number.isFinite(e) || ![...L, ...K0, ...K1, ...Y0].every(Number.isFinite) || !(Y0[0] <= Y0[1])) return null;
+export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0: Iv, g = 0): FollowerFences | null {
+  if (!(Lt > 0) || !Number.isFinite(Lt) || !Number.isFinite(e) || ![...L, ...K0, ...K1, ...Y0].every(Number.isFinite) || !(Y0[0] <= Y0[1]) || !(g >= 0 && Number.isFinite(g))) return null;
   const E = pt(e), DK = sub(K1, K0), inv = iv(1 / Lt, 1 / Lt);
   const kOf = (F: Iv): Iv => add(K0, mul(DK, F));
-  const F = (Y: Iv, K: Iv): Iv => mul(L, sub(K, mul(sub(sinI(Y), mul(mul(E, K), cosI(Y))), inv)));
-  const dF = (Y: Iv, K: Iv): Iv => add(mul(mul(mul(L, pt(-1)), mul(add(cosI(Y), mul(mul(E, K), sinI(Y))), inv)), F(Y, K)), mul(mul(L, add(pt(1), mul(mul(E, inv), cosI(Y)))), DK));
+  let F = (Y: Iv, K: Iv): Iv => mul(L, sub(K, mul(sub(sinI(Y), mul(mul(E, K), cosI(Y))), inv)));
+  let dF = (Y: Iv, K: Iv): Iv => add(mul(mul(mul(L, pt(-1)), mul(add(cosI(Y), mul(mul(E, K), sinI(Y))), inv)), F(Y, K)), mul(mul(L, add(pt(1), mul(mul(E, inv), cosI(Y)))), DK));
+  if (g > 0) {
+    // Tillered: with c = cos gψ > 0 (else unbounded: null), F = Ls·(κ − (sin mψ − eκ cos mψ)/(L_t·c)) and
+    // F' = F_ψ·F + F_κ·κ', F_ψ = −Ls·(m·(cos mψ + eκ sin mψ)·c + g·(sin mψ − eκ cos mψ)·sin gψ)/(L_t·c²).
+    const m = 1 + g, inC = (Y: Iv): Iv => { const c = cosI(mul(pt(g), Y)); return c[0] > 0 ? iv(1 / c[1], 1 / c[0]) : [-Infinity, Infinity]; };
+    const S = (Y: Iv, K: Iv): Iv => { const mY = mul(pt(m), Y); return sub(sinI(mY), mul(mul(E, K), cosI(mY))); };
+    F = (Y, K) => mul(L, sub(K, mul(mul(S(Y, K), inv), inC(Y))));
+    dF = (Y, K) => {
+      const mY = mul(pt(m), Y), gY = mul(pt(g), Y), ic = inC(Y);
+      const Fpsi = mul(mul(L, pt(-1)), mul(mul(add(mul(mul(pt(m), add(cosI(mY), mul(mul(E, K), sinI(mY)))), cosI(gY)), mul(mul(pt(g), S(Y, K)), sinI(gY))), inv), sq(ic)));
+      return add(mul(Fpsi, F(Y, K)), mul(mul(L, add(pt(1), mul(mul(mul(E, inv), cosI(mY)), ic))), DK));
+    };
+  }
   const N = Math.max(4, Math.ceil(Math.max(Math.abs(L[0]), Math.abs(L[1])) / 4));
   const node = (j: number): Iv => (j === 0 ? pt(0) : j === N ? pt(1) : iv(j / N, j / N));
   const box = (Y: Iv, w: number, K: Iv): Iv | null => {
@@ -366,7 +384,8 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
   const layerOk = (l: PathWitnessLayer) => l && typeof l.id === "string" && span(l.x) && span(l.y) && span(l.z);
   if (tr !== undefined && (!tr || !Array.isArray(tr.layers) || !tr.layers.every(layerOk))) return bad();
   const trailerBad = tr !== undefined && !(num(tr.wheelbase) && tr.wheelbase > 0 && num(tr.hitch) && num(tr.maxHitchDeg) && tr.maxHitchDeg > 0 && tr.maxHitchDeg < 180
-    && (tr.startHitchDeg === undefined || num(tr.startHitchDeg)) && tr.layers.every((l) => !v.layers.some((m) => m.id === l.id)));
+    && (tr.startHitchDeg === undefined || num(tr.startHitchDeg)) && (tr.againstTractor === undefined || typeof tr.againstTractor === "boolean")
+    && (tr.tiller === undefined || (!!tr.tiller && num(tr.tiller.gain) && tr.tiller.gain > 0 && tr.tiller.gain <= 1 && tr.tiller.gain * tr.maxHitchDeg < 90)) && tr.layers.every((l) => !v.layers.some((m) => m.id === l.id)));
   const towedLayers = tr && !trailerBad ? tr.layers : [];
   const towed = new Set(towedLayers);
   const wanted = (seg: number) => params.obstacles.flatMap((o) => (frames.has(o.id) ? [...v.layers, ...towedLayers].filter((l) => zMeets(l.z, o.z)).map((l) => ({ o, l })) : [])).map((x) => ({ ...x, seg }));
@@ -402,7 +421,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       const kr = g.kind === "arc" ? iv(1 / g.radius, 1 / g.radius) : null;
       const K0: Iv = kr ? (g.kind === "arc" && g.side === "right" ? [-kr[1], -kr[0]] : kr) : pt(g.kind === "clothoid" ? g.k0 : 0);
       const K1: Iv = kr ? K0 : pt(g.kind === "clothoid" ? g.k1 : 0);
-      fence = followerFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi);
+      fence = followerFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi, tr.tiller?.gain ?? 0);
       // The jackknife limit: the whole range strictly within ±maxHitchDeg, or the path stops here.
       if (!fence || !(fence.range[0] > -hitchLim[0] && fence.range[1] < hitchLim[0])) { validTo = at; break; }
     }
@@ -413,24 +432,41 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs)) return bad(i, "route");
     const want = wanted(i);
     if (seg.pairs.length !== want.length) return bad(i, "pairs");
+    /** One stored pair against its re-derivation: null when it holds. */
+    const checkPair = (q: PathWitnessPair, o: Obs, l: PathWitnessLayer, pz: (F: Iv) => Pose, fr: Frame | null): PathFault | null => {
+      if (!num(q.lower) || !num(q.upper) || !num(q.upperAt) || !(q.contactAt === null || num(q.contactAt))) return "bad-input";
+      if (q.lower > 0) {
+        const req = o.clearance ?? 0, target = Math.max(q.lower - TOL_MM, q.lower >= req ? req : -Infinity);
+        if (!proveLower(pz, l, o, fr, target)) return "lower";
+      }
+      const frac = (r: number) => (len > 0 ? Math.min(1, Math.max(0, (r - at) / len)) : 0);
+      if (q.upperAt < at - 1e-9 * Math.max(1, at) || q.upperAt > at + len + 1e-9 * Math.max(1, at + len)) return "upper";
+      const fu = frac(q.upperAt), hair = 1e-6 * Math.max(1, Math.abs(params.start.x), Math.abs(params.start.y), at + len, ...v.layers.flatMap((x) => [...x.x, ...x.y].map(Math.abs)));
+      if (atPose(pz([fu, fu]), l, o, fr).upper > q.upper + hair) return "upper";
+      if (q.contactAt !== null) {
+        const fc = frac(q.contactAt);
+        if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(pz([fc, fc]), l, o, fr).contact) return "contact";
+      }
+      return null;
+    };
     for (const { o, l } of want) {
       const found = seg.pairs.filter((q: PathWitnessPair | null) => q && q.obstacle === o.id && q.layer === l.id);
       if (found.length !== 1) return bad(i, "pairs");
-      const q = found[0]!, fr = frames.get(o.id) ?? null, pz = towed.has(l) ? towPoses : poses;
-      if (!num(q.lower) || !num(q.upper) || !num(q.upperAt) || !(q.contactAt === null || num(q.contactAt))) return bad(i);
-      if (q.lower > 0) {
-        const req = o.clearance ?? 0, target = Math.max(q.lower - TOL_MM, q.lower >= req ? req : -Infinity);
-        if (!proveLower(pz, l, o, fr, target)) return bad(i, "lower");
-      }
-      const frac = (r: number) => (len > 0 ? Math.min(1, Math.max(0, (r - at) / len)) : 0);
-      if (q.upperAt < at - 1e-9 * Math.max(1, at) || q.upperAt > at + len + 1e-9 * Math.max(1, at + len)) return bad(i, "upper");
-      const fu = frac(q.upperAt), hair = 1e-6 * Math.max(1, Math.abs(params.start.x), Math.abs(params.start.y), at + len, ...v.layers.flatMap((x) => [...x.x, ...x.y].map(Math.abs)));
-      if (atPose(pz([fu, fu]), l, o, fr).upper > q.upper + hair) return bad(i, "upper");
-      if (q.contactAt !== null) {
-        const fc = frac(q.contactAt);
-        if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(pz([fc, fc]), l, o, fr).contact) return bad(i, "contact");
-      }
+      const fault = checkPair(found[0]!, o, l, towed.has(l) ? towPoses : poses, frames.get(o.id) ?? null);
+      if (fault) return bad(i, fault);
     }
+    // The trailer against the tractor: in the tractor's frame its pose is a function of ψ alone.
+    if (fz && tr!.againstTractor === true) {
+      const t = tr!, rel = (F: Iv): Pose => { const Y = fz.over(F); return { x: sub(pt(-t.hitch), mul(pt(t.wheelbase), cosI(Y))), y: mul(pt(t.wheelbase), sinI(Y)), h: sub(pt(0), Y) }; };
+      const wantC = towedLayers.flatMap((l) => v.layers.filter((c) => zMeets(l.z, c.z)).map((c) => ({ l, c })));
+      if (!Array.isArray(seg.coupling) || seg.coupling.length !== wantC.length) return bad(i, "pairs");
+      for (const { l, c } of wantC) {
+        const found = seg.coupling.filter((q: PathWitnessPair | null) => q && q.obstacle === c.id && q.layer === l.id);
+        if (found.length !== 1) return bad(i, "pairs");
+        const fault = checkPair(found[0]!, { id: c.id, kind: "box", x: c.x, y: c.y, z: c.z }, l, rel, null);
+        if (fault) return bad(i, fault);
+      }
+    } else if (seg.coupling !== undefined) return bad(i, "pairs");
     pose = end; at += len; ran = i + 1;
     if (fz) psi = fz.end;
     if (Math.max(pose.x[1] - pose.x[0], pose.y[1] - pose.y[0], fz && fz.end[1] - fz.end[0] > 1e-4 ? Infinity : 0) > DRIFT) { validTo = at; break; }
