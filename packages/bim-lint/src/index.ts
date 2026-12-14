@@ -49,3 +49,6 @@ export { checkDeviationRows, type DeviationClaim, type DeviationRowClaim, type D
 export { linkedMoveBounds, checkResolvedSliderTravel, checkStraightMove, checkTurnMove, isMoveAnswerCurrent, type MoveAnswer, type MoveLink, type MovePrefix, type MoveUncertainty, type StraightMove, type TurnMove, type TurnMoveAnswer, type TurnBracket } from "./moves";
 export { checkLiftMove, groundHinge, liftAt, risingButt, risingButtMargin, swingClamp, swingClampHeight, CONVEX_PIECES, LIFT_FORM, SPATIAL_SCHEMA, type LiftAnswer, type LiftBody, type LiftClaims, type LiftContact, type LiftLaw, type LiftMove, type LiftObstacle, type LiftPiece, type LiftTravel, type LiftWitness } from "./geometry/lift";
 export { checkLiftWitness, type LiftCheck, type LiftFault, type LiftWitnessIn } from "./geometry/lift-witness";
+export { checkCrossedMove, recheckCrossed, type BoredWall, type CrossedAnswer, type CrossedOptions, type CrossedPiece, type CrossedRequirement, type CrossedRow, type CrossedSpec, type CrossedWitness } from "./geometry/crossed";
+export { checkCrossedWitness, spatialDigest, SPATIAL_SCHEMA as CROSSED_SCHEMA, type CrossedVerdictC } from "./geometry/crossed-witness";
+export { cardanDrive, CARDAN_DEFAULTS, closedDouble, earReach, hookeOut, hookeRatio, type CardanDrive } from "./geometry/crossed-templates";
