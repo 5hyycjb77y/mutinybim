@@ -77,7 +77,8 @@
  * a front-axle clothoid is a cascade of two followers: the tractor's rear axle follows the front path, and
  * the trailer follows the hitch, its hitch-angle ODE driven by the enclosed steering angle (the tractor
  * rolls at cos δ and turns at sin δ / wheelbase per unit of front path: follower.ts drivenRun). On a long
- * front arc the trailer settles at its steady angle on the rear radius √(R_f² − wheelbase²).
+ * front arc the trailer settles at its steady angle on the rear radius √(R_f² − wheelbase²). Either enclosure
+ * (the steering angle's or a hitch angle's) wider than TOW_DRIFT_RAD at a segment's end halts the path (pose-drift).
  *
  * Doubles (trailer.trailer: a B-train, a dolly train, a tug's baggage carts). A second trailer hangs on a pin
  * behind the first trailer's axle, which leads it as the tractor leads the first: rolling along its own
@@ -1183,10 +1184,11 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       psi2 = run2.end;
     }
     segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steerDeg ? { steer: steerDeg } : {}), ...(hitch ? { hitch } : {}), ...(trailerSteady !== undefined ? { trailerSteady } : {}), ...(hitch2 ? { hitch2 } : {}), ...(trailer2Steady !== undefined ? { trailer2Steady } : {}), ...(coupling ? { coupling } : {}) });
-    if (frr) towW = width(frr.run.end) > TOW_DRIFT_RAD ? Infinity : 0;
+    // The steering angle's drift is its own (it never overwrites a trailer's: the checker halts on either).
+    const steerW = frr && width(frr.run.end) > TOW_DRIFT_RAD ? Infinity : 0;
     steer = steerAfter(seg, veh, frr); fronts.push(frr); tows.push(run); tows2.push(run2);
     pose = m.end; at += m.length;
-    if (Math.max(width(pose.x), width(pose.y), towW, towW2) > DRIFT_MM) {
+    if (Math.max(width(pose.x), width(pose.y), towW, towW2, steerW) > DRIFT_MM) {
       // With doubles, say which enclosure blew up (reversing, each follower diverges).
       halt = { reason: "pose-drift", segment: i, ...(t2 && (towW || towW2) ? { detail: `the ${towW2 && !towW ? "second" : "first"} hitch angle's enclosure is wider than ${TOW_DRIFT_RAD} rad${reverses(seg) ? ": reversing, each follower diverges" : ""}`, hitch: towW2 && !towW ? 2 as const : 1 as const } : {}) };
       validTo = at; break;
