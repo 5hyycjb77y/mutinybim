@@ -34,7 +34,7 @@ export { checkObstacleClaims, checkPaveClaims, type ObstacleClaims, type Obstacl
 export { checkPaveMove, DRAWN_AT_START, type PaveCellVerdict, type PaveMove, type PaveMoveAnswer, type PaveMoveCell } from "./move-pave";
 export { MOVES_PRODUCER, driverKindOf, moveProofRecord, recheckImportedProof, type ImportedProofData, type MoveProofRecordData, type ReceivingModel, type RecheckRefusal, type RecheckedProof } from "./moves-ifc";
 export { type FlexPart, type FlexLimit, type FlexDefeater, coilRadius, stackHeight, blobMembraneRadius, FLEX_DEFEATERS, flexDefeaters, flexWidth } from "./geometry/flex";
-export { checkVehicleMove, turnedBox, STEER_RAMP, TANDEM_MIDPOINT, TILLER_LAW, VEHICLE_MODEL, type VehicleMove, type VehicleMoveAnswer } from "./move-vehicle";
+export { checkVehicleMove, turnedBox, STEER_RAMP, TANDEM_MIDPOINT, TILLER_LAW, TILLER_SCHEDULE, VEHICLE_MODEL, type VehicleMove, type VehicleMoveAnswer } from "./move-vehicle";
 export { checkLatchMove, LATCH_RIGID, type LatchFinding, type LatchMove, type LatchMoveAnswer } from "./move-latch";
 export { scanFolds, type Fold, type FoldScan, type SlopePiece } from "./geometry/chain-fold";
 export { checkSweptPath, clothoidPoser, CLOTHOID_TOL_MM, minRadius, routeOfftrack, trailerOfftrack, TRAILER_TOL_MM, type PathObstacle, type PathResult, type PathSegment, type Trailer, type Vehicle } from "./geometry/swept-path";

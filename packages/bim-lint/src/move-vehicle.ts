@@ -72,6 +72,12 @@ export const TRAILER_FOLLOWER_COUPLED: Assumption = {
   statement: "The trailer turns freely on one hitch pin and its axle rolls without slip, so it follows as a tractrix of the hitch (no closed form: its hitch angle is enclosed by a validated integrator). A tandem trailer axle is taken at its midpoint. The jackknife limit is the declared hitch-angle limit; the trailer's layers are checked against the tractor's whose height bands meet, as rigid plan boxes turning about the pin (a fifth wheel's deck or a cab's sloped back must be drawn as layers to be seen).",
 };
 
+/** A tiller steered by a declared schedule (trailer.tiller.schedule) instead of the gain law. */
+export const TILLER_SCHEDULE: Assumption = {
+  id: "vehicle-tiller-schedule",
+  statement: "The trailer's rear axle is steered exactly as the declared schedule says, its angle piecewise linear in route length between the knots, within the declared tiller lock: no lag, no error. This certifies the declared schedule, not the tillerman on the day.",
+};
+
 export const TILLER_LAW: Assumption = {
   id: "vehicle-tiller-law",
   statement: "The trailer's rear axle is steered by the declared tillerman law, δ = −gain·ψ (the hitch angle), at every instant: no lag, no anticipation, no error. This certifies the declared law, not the tillerman on the day.",
@@ -136,9 +142,9 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     kind: "path", params: { vehicle, start: spec.start, segments: spec.segments, obstacles },
     driver: { joint: "route", unit: "len", from: 0, to: path.length }, certified: !path.halt, certifiedTo: path.validTo,
     ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
-    segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs, ...(s.coupling ? { coupling: s.coupling } : {}), ...(s.partial ? { partial: true } : {}) })),
+    segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs, ...(s.coupling ? { coupling: s.coupling } : {}), ...(s.partial ? { partial: true, sought: s.sought } : {}) })),
   };
-  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [TILLER_LAW] : [])];
+  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [spec.vehicle.trailer.tiller.schedule ? TILLER_SCHEDULE : TILLER_LAW] : [])];
   const touch = path.touchPossible[0];
   const contact = path.firstContact
     ? { grade: path.firstContact.grade, withId: path.firstContact.obstacle, at: path.firstContact.at }

@@ -38,7 +38,7 @@ describe("a fold into the cab before the jackknife limit, inside one segment", (
     expect(r.firstContact!.at - sc).toBeLessThan(20);
     expect(r.validTo).toBeGreaterThan(r.firstContact!.at);
     expect(r.validTo).toBeLessThanOrEqual(sLim + 0.5);
-    expect(r.segments[0]).toMatchObject({ partial: true, pairs: [], to: r.validTo });
+    expect(r.segments[0]).toMatchObject({ partial: true, pairs: [], to: r.validTo, sought: r.firstContact!.at });
   });
   it("the witness re-derives it; a stretched end, a contact past the end, or a dropped flag is refused", () => {
     const ans = checkVehicleMove(empty, { kind: "vehicle", vehicle: rig(45), start, segments: turn }, []);

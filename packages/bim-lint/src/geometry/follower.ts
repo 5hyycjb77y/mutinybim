@@ -35,7 +35,7 @@
  * the untillered equation at g = 0. Same integrator; cos gψ must stay positive (|gψ| < 90°: the caller
  * bounds it), else F is unbounded and the run returns null.
  */
-import { add, cosI, mul, neg, out, pt, recip, sinI, sqr, sub, type I } from "./interval";
+import { DEG_TO_RAD, add, cosI, mul, neg, out, pt, recip, sinI, sqr, sub, type I } from "./interval";
 
 export interface FollowerSpec {
   /** mm, hitch pin to the follower's axle midpoint (> 0). */
@@ -107,11 +107,22 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
     /** ∂F/∂κ·dκ/dφ = Ls·(1 + e cos mψ/(L_t cos gψ))·(k1 − k0). */
     Fk = (Y) => (same ? pt(0) : mul(mul(L, add(pt(1), mul(mul(eiLt, cosI(mul(M, Y))), recip(cosI(mul(G, Y)))))), DK));
   }
+  const run = runCore(L, (Y, K: I) => F(Y, K), (Y, K: I) => Fpsi(Y, K), (Y) => Fk(Y), (j, hN) => kOf(out(j * hN, (j + 1) * hN)), (phi) => kOf(pt(phi)), (fa, fb) => kOf([fa, fb]), Y0, stepMm);
+  return run && { ...run, kappa: (fa: number, fb: number) => kOf([fa, fb]) };
+}
+
+/**
+ * The validated integrator shared by every follower run: ψ' = F(ψ, C) on a power-of-two grid in the
+ * fraction φ over a leader of signed length L, where C carries what the leader does over a step (its
+ * curvature, or a driven leader's speed and turn rate), from stepCtx (step j of N), pointCtx (at φ)
+ * and rangeCtx (over [fa, fb]); Fpsi = ∂F/∂ψ and Fphi = ∂F/∂φ through C. Null: no a priori box.
+ */
+function runCore<C>(L: I, F: (Y: I, C: C) => I, Fpsi: (Y: I, C: C) => I, Fphi: (Y: I, C: C) => I, stepCtx: (j: number, hN: number) => C, pointCtx: (phi: number) => C, rangeCtx: (fa: number, fb: number) => C, Y0: I, stepMm: number): Omit<FollowerRun, "kappa"> | null {
   let N = 4;
   while (N < 1 << 20 && Math.max(Math.abs(L[0]), Math.abs(L[1])) / N > stepMm) N *= 2;
   const hN = 1 / N;
   /** A priori box over a step of width h (fraction) from Y with curvatures K. */
-  const apriori = (Y: I, h: I, K: I): I | null => {
+  const apriori = (Y: I, h: I, K: C): I | null => {
     const H: I = [0, h[1]];
     let B = add(Y, mul(H, F(Y, K)));
     for (let it = 0; it < 30; it++) {
@@ -124,9 +135,9 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
     return null;
   };
   /** One validated step of width h from Y at φ0, with a priori box B over it. */
-  const step = (Y: I, phi0: number, h: I, B: I, K: I): I => {
-    const m = pt((Y[0] + Y[1]) / 2), Km = kOf(pt(phi0));
-    const D = add(mul(Fpsi(B, K), F(B, K)), Fk(B));
+  const step = (Y: I, phi0: number, h: I, B: I, K: C): I => {
+    const m = pt((Y[0] + Y[1]) / 2), Km = pointCtx(phi0);
+    const D = add(mul(Fpsi(B, K), F(B, K)), Fphi(B, K));
     const Ym = add(add(m, mul(h, F(m, Km))), mul(mul(mul(h, h), pt(0.5)), D));
     const J = expI(mul(h, Fpsi(B, K)));
     const Y1 = add(Ym, mul(J, sub(Y, m)));
@@ -134,9 +145,9 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
     const r = meet(Y1, meet(T, B));
     return r[0] <= r[1] ? r : Y1;
   };
-  const nodes: I[] = [Y0], boxes: I[] = [], Ks: I[] = [];
+  const nodes: I[] = [Y0], boxes: I[] = [], Ks: C[] = [];
   for (let j = 0; j < N; j++) {
-    const K = kOf(out(j * hN, (j + 1) * hN)), h = pt(hN);
+    const K = stepCtx(j, hN), h = pt(hN);
     const B = apriori(nodes[j]!, h, K);
     if (!B) return null;
     boxes.push(B); Ks.push(K);
@@ -163,9 +174,127 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
     for (let j = ja + 1; j < jb; j++) r = hull(r, boxes[j]!);
     return hull(r, inStep(jb, jb * hN, fb));
   };
-  const rate = (fa: number, fb: number, Y: I) => F(Y, kOf([fa, fb]));
-  const kappa = (fa: number, fb: number) => kOf([fa, fb]);
-  return { N, nodes, boxes, at, over, rate, kappa, end: nodes[N]! };
+  const rate = (fa: number, fb: number, Y: I) => F(Y, rangeCtx(fa, fb));
+  return { N, nodes, boxes, at, over, rate, end: nodes[N]! };
+}
+
+/**
+ * A follower whose leader is itself a follower (a cascade): a trailer behind a tractor whose front axle
+ * drives the path while its body follows (geometry/swept-path.ts: front-axle clothoids). The leader's
+ * reference point then rolls at v = Ls·cos δ and turns at ω = Ls·sin δ / W per unit fraction (δ the
+ * steering angle, enclosed by `steer`, a run over the same front path of signed length Ls; W the
+ * wheelbase), so its curvature is tan δ / W and, multiplying the κ form through by v,
+ *
+ *   dψ/dφ = ω − (v·sin mψ − e·ω·cos mψ) / (L_t·cos gψ)     (m = 1 + g; g = 0 untillered)
+ *
+ * with ∂/∂φ through v' = −Ls·sin δ·δ', ω' = Ls·cos δ·δ'/W, δ' the steering run's own rate over the
+ * step. Same integrator and grid rule as followerRun; kappa reports tan δ / W. Null: no a priori box.
+ */
+export function drivenRun(spec: FollowerSpec, Ls: number, steer: FollowerRun, wheelbase: number, Y0: I, stepMm = FOLLOWER_STEP_MM, sched?: SteerSchedule): FollowerRun | null {
+  if (!(spec.length > 0) || !Number.isFinite(spec.length) || !Number.isFinite(spec.offset) || !(wheelbase > 0) || !Number.isFinite(wheelbase) || ![Ls, ...Y0].every(Number.isFinite)) return null;
+  const g = spec.tiller ?? 0;
+  if (!(Number.isFinite(g) && g >= 0)) return null;
+  const L = pt(Ls), iLt = recip(pt(spec.length)), iW = recip(pt(wheelbase)), e = pt(spec.offset), G = pt(g), M = add(pt(1), G);
+  type Lead = { v: I; w: I; dv: I; dw: I };
+  const lead = (D: I, dD: I): Lead => {
+    const c = cosI(D), s = sinI(D);
+    return { v: mul(L, c), w: mul(mul(L, s), iW), dv: neg(mul(mul(L, s), dD)), dw: mul(mul(mul(L, c), dD), iW) };
+  };
+  const ZERO = pt(0);
+  /** The pin's sideways speed over the axle's, and the trailer's turn rate (per unit fraction). */
+  const S = (Y: I, v: I, w: I): I => { const mY = mul(M, Y); return sub(mul(v, sinI(mY)), mul(mul(e, w), cosI(mY))); };
+  const ic = (Y: I): I => (g > 0 ? recip(cosI(mul(G, Y))) : pt(1));
+  const F = (Y: I, C: Lead): I => sub(C.w, mul(mul(S(Y, C.v, C.w), iLt), ic(Y)));
+  /** ∂F/∂ψ = −(m(v cos mψ + eω sin mψ)·cos gψ + g(v sin mψ − eω cos mψ)·sin gψ)/(L_t cos² gψ). */
+  const Fpsi = (Y: I, C: Lead): I => {
+    const mY = mul(M, Y), gY = mul(G, Y), q = ic(Y);
+    const num = add(mul(mul(M, add(mul(C.v, cosI(mY)), mul(mul(e, C.w), sinI(mY)))), cosI(gY)), mul(mul(G, S(Y, C.v, C.w)), sinI(gY)));
+    return neg(mul(mul(num, iLt), sqr(q)));
+  };
+  /** ∂F/∂φ = ω' − (v' sin mψ − eω' cos mψ)/(L_t cos gψ). */
+  const Fphi = (Y: I, C: Lead): I => sub(C.dw, mul(mul(S(Y, C.dv, C.dw), iLt), ic(Y)));
+  const stepCtx = (j: number, hN: number): Lead => { const fa = j * hN, fb = (j + 1) * hN, D = steer.over(fa, fb); return lead(D, steer.rate(fa, fb, D)); };
+  const pointCtx = (phi: number): Lead => lead(steer.at(phi), ZERO);
+  const rangeCtx = (fa: number, fb: number): Lead => { const D = steer.over(fa, fb); return lead(D, steer.rate(fa, fb, D)); };
+  const kappa = (fa: number, fb: number) => { const D = steer.over(fa, fb); return mul(mul(sinI(D), recip(cosI(D))), iW); };
+  if (sched) {
+    // A scheduled tiller δt(φ) (u = ψ − δt): F = ω − (v sin u − eω cos u)/(L_t cos δt), F_ψ = −(v cos u + eω sin u)/(L_t cos δt),
+    // F_φ = ω' − (v' sin u − eω' cos u)/(L_t cos δt) + δt'·(v cos ψ + eω sin ψ)/(L_t cos² δt).
+    type SL = Lead & { d: I; dd: I };
+    const Fs = (Y: I, C: SL): I => { const u = sub(Y, C.d); return sub(C.w, mul(mul(sub(mul(C.v, sinI(u)), mul(mul(e, C.w), cosI(u))), iLt), recip(cosI(C.d)))); };
+    const Fspsi = (Y: I, C: SL): I => { const u = sub(Y, C.d); return neg(mul(mul(add(mul(C.v, cosI(u)), mul(mul(e, C.w), sinI(u))), iLt), recip(cosI(C.d)))); };
+    const Fsphi = (Y: I, C: SL): I => {
+      const u = sub(Y, C.d), ic = recip(cosI(C.d));
+      return add(sub(C.dw, mul(mul(sub(mul(C.dv, sinI(u)), mul(mul(e, C.dw), cosI(u))), iLt), ic)), mul(mul(mul(C.dd, add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y)))), iLt), sqr(ic)));
+    };
+    const at = (fa: number, fb: number): SL => ({ ...rangeCtx(fa, fb), d: sched.over(fa, fb), dd: sched.rate(fa, fb) });
+    const run = runCore(L, Fs, Fspsi, Fsphi, (j, hN) => at(j * hN, (j + 1) * hN), (phi) => ({ ...pointCtx(phi), d: sched.over(phi, phi), dd: ZERO }), at, Y0, stepMm);
+    return run && { ...run, kappa };
+  }
+  const run = runCore(L, F, Fpsi, Fphi, stepCtx, pointCtx, rangeCtx, Y0, stepMm);
+  return run && { ...run, kappa };
+}
+
+/** A tiller's steering schedule over one segment: the axle's angle δt (radians, + left) and its rate per
+ * unit fraction, enclosed over a fraction range. */
+export interface SteerSchedule { over(fa: number, fb: number): I; rate(fa: number, fb: number): I }
+/** A knot of a tiller schedule: at route length `at` (mm) the axle is steered `deg` (+ left). */
+export interface TillerKnot { readonly at: number; readonly deg: number }
+/**
+ * The schedule δt(s), piecewise linear in route length s between knots (constant before the first and
+ * after the last), over a segment of route length `len` starting at `at`: s = at + len·φ. Over a fraction
+ * range: the hull, over the pieces it meets, of each piece's line on the clipped span; the rate: the hull
+ * of those pieces' slopes times len (both one-sided slopes at a knot), so a Taylor remainder over a step
+ * holds across a kink (ψ' stays continuous, ψ'' is bounded by them).
+ */
+export function scheduleOn(knots: readonly TillerKnot[], at: number, len: number): SteerSchedule {
+  const S = knots.map((k) => pt(k.at)), D = knots.map((k) => mul(pt(k.deg), DEG_TO_RAD)), n = knots.length, Lp = pt(len);
+  const slope = (k: number): I => mul(sub(D[k + 1]!, D[k]!), recip(sub(S[k + 1]!, S[k]!)));
+  const span = (fa: number, fb: number): I => add(pt(at), mul(Lp, [fa, fb]));
+  const hullN = (r: I | null, x: I): I => (r ? [Math.min(r[0], x[0]), Math.max(r[1], x[1])] : x);
+  const over = (fa: number, fb: number): I => {
+    const s = span(fa, fb);
+    let r: I | null = null;
+    if (s[0] <= knots[0]!.at) r = hullN(r, D[0]!);
+    if (s[1] >= knots[n - 1]!.at) r = hullN(r, D[n - 1]!);
+    for (let k = 0; k < n - 1; k++) {
+      const lo = Math.max(s[0], knots[k]!.at), hi = Math.min(s[1], knots[k + 1]!.at);
+      if (lo <= hi) r = hullN(r, add(D[k]!, mul(sub([lo, hi], S[k]!), slope(k))));
+    }
+    return r!;
+  };
+  const rate = (fa: number, fb: number): I => {
+    const s = span(fa, fb);
+    let r: I | null = null;
+    if (s[0] <= knots[0]!.at || s[1] >= knots[n - 1]!.at) r = pt(0);
+    for (let k = 0; k < n - 1; k++) if (Math.max(s[0], knots[k]!.at) <= Math.min(s[1], knots[k + 1]!.at)) r = hullN(r, mul(slope(k), Lp));
+    return r!;
+  };
+  return { over, rate };
+}
+
+/**
+ * A follower whose axle is steered by a schedule δt(φ) instead of the gain law (u = ψ − δt):
+ *
+ *   dψ/dφ = Ls·(κ − (sin u − eκ cos u) / (L_t·cos δt))
+ *
+ * (the gain law is δt = −gψ: u = mψ); F_ψ = −Ls·(cos u + eκ sin u)/(L_t cos δt), and through φ, F_φ =
+ * Ls·(κ'·(1 + e cos u/(L_t cos δt)) + δt'·(cos ψ + eκ sin ψ)/(L_t cos² δt)). The caller holds |δt| < 90°.
+ */
+export function scheduledRun(spec: FollowerSpec, Ls: number | I, k0: number | I, k1: number | I, Y0: I, sched: SteerSchedule, stepMm = FOLLOWER_STEP_MM): FollowerRun | null {
+  const L: I = typeof Ls === "number" ? pt(Ls) : Ls, K0: I = typeof k0 === "number" ? pt(k0) : k0, K1: I = typeof k1 === "number" ? pt(k1) : k1;
+  if (!(spec.length > 0) || !Number.isFinite(spec.length) || !Number.isFinite(spec.offset) || ![...L, ...K0, ...K1, ...Y0].every(Number.isFinite)) return null;
+  const iLt = recip(pt(spec.length)), e = pt(spec.offset), DK = sub(K1, K0), kOf = (F: I): I => add(K0, mul(DK, F));
+  type C = { K: I; d: I; dd: I };
+  const F = (Y: I, c: C): I => { const u = sub(Y, c.d); return mul(L, sub(c.K, mul(mul(sub(sinI(u), mul(mul(e, c.K), cosI(u))), iLt), recip(cosI(c.d))))); };
+  const Fpsi = (Y: I, c: C): I => { const u = sub(Y, c.d); return neg(mul(L, mul(mul(add(cosI(u), mul(mul(e, c.K), sinI(u))), iLt), recip(cosI(c.d))))); };
+  const Fphi = (Y: I, c: C): I => {
+    const u = sub(Y, c.d), ic = recip(cosI(c.d));
+    return mul(L, add(mul(DK, add(pt(1), mul(mul(mul(e, cosI(u)), iLt), ic))), mul(mul(mul(c.dd, add(cosI(Y), mul(mul(e, c.K), sinI(Y)))), iLt), sqr(ic))));
+  };
+  const range = (fa: number, fb: number): C => ({ K: kOf([fa, fb]), d: sched.over(fa, fb), dd: sched.rate(fa, fb) });
+  const run = runCore(L, F, Fpsi, Fphi, (j, hN) => ({ K: kOf(out(j * hN, (j + 1) * hN)), d: sched.over(j * hN, (j + 1) * hN), dd: sched.rate(j * hN, (j + 1) * hN) }), (phi) => ({ K: kOf(pt(phi)), d: sched.over(phi, phi), dd: pt(0) }), range, Y0, stepMm);
+  return run && { ...run, kappa: (fa: number, fb: number) => kOf([fa, fb]) };
 }
 
 /** The hitch angle a constant-κ leader settles to (forward), from sin ψ − eκ cos ψ = κ·L_t, or null

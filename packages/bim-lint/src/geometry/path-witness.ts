@@ -47,7 +47,9 @@
  * fixed box in the tractor's frame and the trailer posed there by the fenced hitch angle alone: axle
  * (−e − L_t·cos ψ, L_t·sin ψ), heading −ψ (the solver traces the turn about the pin in closed form).
  * A tiller (trailer.tiller.gain = g: the axle steered δ = −gψ) changes only the hitch ODE, to
- * ψ' = Ls·(κ − (sin mψ − eκ cos mψ)/(L_t·cos gψ)), m = 1 + g; the fences take it as given.
+ * ψ' = Ls·(κ − (sin mψ − eκ cos mψ)/(L_t·cos gψ)), m = 1 + g; the fences take it as given. A scheduled
+ * tiller (trailer.tiller.schedule: δt piecewise linear in route length, held strictly within ±maxSteerDeg
+ * over each segment, else the path ends there) gives ψ' = Ls·(κ − (sin(ψ − δt) − eκ cos(ψ − δt))/(L_t·cos δt)).
  * A front-axle clothoid (clothoid with axle "front") lays the ramp on the front axle's path: those
  * poses by the same Gauss–Legendre rule, from the front axle at the wheelbase ahead of the rear, turned
  * by the starting steering angle (startSteerDeg, else the angle the previous segment left: 0 after a
@@ -55,7 +57,11 @@
  * the fenced end angle after a front one). The steering angle δ is the body's follower angle (pin on the
  * front axle, e = 0, length the wheelbase), fenced like a trailer's; the body is posed from the front
  * pose and δ, and the whole fenced range must lie strictly within ±maxSteerDeg, else the path ends there.
- * A trailer behind a front-axle clothoid ends the path there too (the solver does not model it).
+ * A partial segment (a fold into the cab witnessed before the jackknife limit, in a segment that passes it
+ * later) carries every obstacle pair too, proved over [at, sought]: sought is at least its first fold
+ * contact and at most its end.
+ * A trailer behind a front-axle clothoid is a cascade: its hitch angle is fenced by drivenFences, driven by the
+ * fenced steering angle (the tractor rolls at cos δ and turns at sin δ / wheelbase per unit of front path).
  * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
  */
 
@@ -64,7 +70,7 @@ type P2 = readonly [number, number];
 export interface PathWitnessLayer { readonly id: string; readonly x: P2; readonly y: P2; readonly z: P2 }
 export interface PathWitnessParams {
   readonly vehicle: { readonly wheelbase: number; readonly maxSteerDeg: number; readonly tandem?: { readonly spread: number }; readonly layers: readonly PathWitnessLayer[];
-    readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly tiller?: { readonly gain: number }; readonly layers: readonly PathWitnessLayer[] } };
+    readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly tiller?: { readonly gain?: number; readonly schedule?: readonly { readonly at: number; readonly deg: number }[]; readonly maxSteerDeg?: number }; readonly layers: readonly PathWitnessLayer[] } };
   readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
   readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
     | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number; readonly axle?: "rear" | "front"; readonly startSteerDeg?: number })[];
@@ -73,7 +79,7 @@ export interface PathWitnessParams {
     | { readonly id: string; readonly kind: "post"; readonly at: P2; readonly radius: number; readonly z: P2; readonly clearance?: number })[];
 }
 export interface PathWitnessPair { readonly layer: string; readonly obstacle: string; readonly lower: number; readonly upper: number; readonly upperAt: number; readonly contactAt: number | null }
-export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[]; readonly coupling?: readonly PathWitnessPair[]; readonly partial?: boolean }
+export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[]; readonly coupling?: readonly PathWitnessPair[]; readonly partial?: boolean; readonly sought?: number }
 export type PathFault = "bad-input" | "length" | "segments" | "route" | "pairs" | "lower" | "upper" | "contact";
 export type PathVerdict = { ok: true; to: number } | { ok: false; segment: number; reason: PathFault };
 
@@ -207,9 +213,106 @@ export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0:
       return add(mul(Fpsi, F(Y, K)), mul(mul(L, add(pt(1), mul(mul(mul(E, inv), cosI(mY)), ic))), DK));
     };
   }
+  return fencesCore(L, F, dF, (a, b) => kOf([a[0], b[1]]), kOf, kOf, Y0, stepMm, kOf);
+}
+
+/**
+ * Fences for a follower whose leader is itself a follower: a trailer behind a front-axle clothoid, whose
+ * tractor rolls at v = Ls·cos δ and turns at ω = Ls·sin δ / W per unit fraction, δ fenced by `steer` (the
+ * body's own fences over the same front path). Then ψ' = ω − (v sin mψ − eω cos mψ)/(L_t·cos gψ), and
+ * F' = F_ψ·F + F_φ with v' = −Ls·sin δ·δ', ω' = Ls·cos δ·δ'/W, δ' the steering fences' own rate. The same
+ * comparison principle: the leader is one true (unknown) function inside the fenced δ, so the fences
+ * from lo and hi still hold every solution. Null: no a priori box.
+ */
+export function drivenFences(Lt: number, e: number, Ls: number, steer: FollowerFences, W: number, Y0: Iv, g = 0, stepMm = 4, sk?: Sched): FollowerFences | null {
+  if (!(Lt > 0) || !Number.isFinite(Lt) || !Number.isFinite(e) || !(W > 0) || !Number.isFinite(W) || ![Ls, ...Y0].every(Number.isFinite) || !(Y0[0] <= Y0[1]) || !(g >= 0 && Number.isFinite(g))) return null;
+  const L = pt(Ls), E = pt(e), inv = iv(1 / Lt, 1 / Lt), iW = iv(1 / W, 1 / W), m = 1 + g;
+  type Lead = { v: Iv; w: Iv; dv: Iv; dw: Iv };
+  const lead = (D: Iv, dD: Iv): Lead => { const c = cosI(D), s = sinI(D); return { v: mul(L, c), w: mul(mul(L, s), iW), dv: mul(mul(mul(L, s), dD), pt(-1)), dw: mul(mul(mul(L, c), dD), iW) }; };
+  const inC = (Y: Iv): Iv => { if (!(g > 0)) return pt(1); const c = cosI(mul(pt(g), Y)); return c[0] > 0 ? iv(1 / c[1], 1 / c[0]) : [-Infinity, Infinity]; };
+  const S = (Y: Iv, v: Iv, w: Iv): Iv => { const mY = mul(pt(m), Y); return sub(mul(v, sinI(mY)), mul(mul(E, w), cosI(mY))); };
+  const F = (Y: Iv, C: Lead): Iv => sub(C.w, mul(mul(S(Y, C.v, C.w), inv), inC(Y)));
+  const dF = (Y: Iv, C: Lead): Iv => {
+    const mY = mul(pt(m), Y), gY = mul(pt(g), Y), ic = inC(Y);
+    const Fpsi = mul(pt(-1), mul(mul(add(mul(mul(pt(m), add(mul(C.v, cosI(mY)), mul(mul(E, C.w), sinI(mY)))), cosI(gY)), mul(mul(pt(g), S(Y, C.v, C.w)), sinI(gY))), inv), sq(ic)));
+    return add(mul(Fpsi, F(Y, C)), sub(C.dw, mul(mul(S(Y, C.dv, C.dw), inv), ic)));
+  };
+  const over = (Fr: Iv): Lead => { const D = steer.over(Fr); return lead(D, steer.rate(Fr, D)); };
+  if (sk) {
+    // A scheduled tiller δt (u = ψ − δt): F = ω − (v sin u − eω cos u)/(L_t cos δt), F_ψ = −(v cos u + eω sin u)/(L_t cos δt),
+    // F_φ = ω' − (v' sin u − eω' cos u)/(L_t cos δt) + δt'·(v cos ψ + eω sin ψ)/(L_t cos² δt).
+    type SL = Lead & { d: Iv; dd: Iv };
+    const icS = (d: Iv): Iv => { const c = cosI(d); return c[0] > 0 ? iv(1 / c[1], 1 / c[0]) : [-Infinity, Infinity]; };
+    const Fs = (Y: Iv, C: SL): Iv => { const u = sub(Y, C.d); return sub(C.w, mul(mul(sub(mul(C.v, sinI(u)), mul(mul(E, C.w), cosI(u))), inv), icS(C.d))); };
+    const dFs = (Y: Iv, C: SL): Iv => {
+      const u = sub(Y, C.d), ic = icS(C.d);
+      const Fpsi = mul(pt(-1), mul(mul(add(mul(C.v, cosI(u)), mul(mul(E, C.w), sinI(u))), inv), ic));
+      const Fphi = add(sub(C.dw, mul(mul(sub(mul(C.dv, sinI(u)), mul(mul(E, C.dw), cosI(u))), inv), ic)), mul(mul(mul(C.dd, add(mul(C.v, cosI(Y)), mul(mul(E, C.w), sinI(Y)))), inv), sq(ic)));
+      return add(mul(Fpsi, Fs(Y, C)), Fphi);
+    };
+    const overS = (Fr: Iv): SL => ({ ...over(Fr), d: sk.over(Fr), dd: sk.rate(Fr) });
+    return fencesCore(L, Fs, dFs, (a, b) => overS([a[0], b[1]]), (Fr) => ({ ...lead(steer.over(Fr), pt(0)), d: sk.over(Fr), dd: pt(0) }), overS, Y0, stepMm, (Fr) => { const D = steer.over(Fr), c = cosI(D); return c[0] > 0 ? mul(mul(sinI(D), iv(1 / c[1], 1 / c[0])), iW) : [-Infinity, Infinity]; });
+  }
+  return fencesCore(L, F, dF, (a, b) => over([a[0], b[1]]), (Fr) => lead(steer.over(Fr), pt(0)), over, Y0, stepMm, (Fr) => { const D = steer.over(Fr), c = cosI(D); return c[0] > 0 ? mul(mul(sinI(D), iv(1 / c[1], 1 / c[0])), iW) : [-Infinity, Infinity]; });
+}
+
+/** A tiller schedule over one segment: δt (radians, + left) and its rate per unit fraction over a fraction box. */
+interface Sched { over(F: Iv): Iv; rate(F: Iv): Iv }
+/** δt(s) piecewise linear in route length s = at + len·φ between knots (constant outside them): over a
+ * fraction box, the hull over the pieces its span meets of each piece's line on the clipped span; the
+ * rate, the hull of those pieces' slopes times len (both one-sided slopes at a knot: ψ' stays continuous
+ * there and the Lagrange remainder holds with ψ'' between them). */
+function schedOf(knots: readonly { readonly at: number; readonly deg: number }[], at: number, len: number): Sched {
+  const n = knots.length, D = knots.map((k) => mul(pt(k.deg), RAD));
+  const slope = (k: number): Iv => { const ds = sub(pt(knots[k + 1]!.at), pt(knots[k]!.at)); return mul(sub(D[k + 1]!, D[k]!), iv(1 / ds[1], 1 / ds[0])); };
+  const span = (F: Iv): Iv => add(pt(at), mul(pt(len), F));
+  const hullN = (r: Iv | null, x: Iv): Iv => (r ? [Math.min(r[0], x[0]), Math.max(r[1], x[1])] : x);
+  return {
+    over: (F) => {
+      const s = span(F);
+      let r: Iv | null = null;
+      if (s[0] <= knots[0]!.at) r = hullN(r, D[0]!);
+      if (s[1] >= knots[n - 1]!.at) r = hullN(r, D[n - 1]!);
+      for (let k = 0; k < n - 1; k++) {
+        const lo = Math.max(s[0], knots[k]!.at), hi = Math.min(s[1], knots[k + 1]!.at);
+        if (lo <= hi) r = hullN(r, add(D[k]!, mul(sub([lo, hi], pt(knots[k]!.at)), slope(k))));
+      }
+      return r!;
+    },
+    rate: (F) => {
+      const s = span(F);
+      let r: Iv | null = null;
+      if (s[0] <= knots[0]!.at || s[1] >= knots[n - 1]!.at) r = pt(0);
+      for (let k = 0; k < n - 1; k++) if (Math.max(s[0], knots[k]!.at) <= Math.min(s[1], knots[k + 1]!.at)) r = hullN(r, mul(slope(k), pt(len)));
+      return r!;
+    },
+  };
+}
+/** Fences for a follower whose axle is steered by a schedule δt (u = ψ − δt): ψ' = Ls·(κ − (sin u − eκ cos u)
+ * /(L_t·cos δt)); F_ψ = −Ls·(cos u + eκ sin u)/(L_t cos δt), F_φ = Ls·(κ'·(1 + e cos u/(L_t cos δt)) +
+ * δt'·(cos ψ + eκ sin ψ)/(L_t cos² δt)). The caller holds |δt| < 90°. Null: no a priori box. */
+function scheduledFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0: Iv, sk: Sched, stepMm = 4): FollowerFences | null {
+  if (!(Lt > 0) || !Number.isFinite(Lt) || !Number.isFinite(e) || ![...L, ...K0, ...K1, ...Y0].every(Number.isFinite) || !(Y0[0] <= Y0[1])) return null;
+  const E = pt(e), DK = sub(K1, K0), inv = iv(1 / Lt, 1 / Lt), kOf = (F: Iv): Iv => add(K0, mul(DK, F));
+  type C = { K: Iv; d: Iv; dd: Iv };
+  const ic = (d: Iv): Iv => { const c = cosI(d); return c[0] > 0 ? iv(1 / c[1], 1 / c[0]) : [-Infinity, Infinity]; };
+  const F = (Y: Iv, c: C): Iv => { const u = sub(Y, c.d); return mul(L, sub(c.K, mul(mul(sub(sinI(u), mul(mul(E, c.K), cosI(u))), inv), ic(c.d)))); };
+  const dF = (Y: Iv, c: C): Iv => {
+    const u = sub(Y, c.d), q = ic(c.d);
+    const Fpsi = mul(mul(L, pt(-1)), mul(mul(add(cosI(u), mul(mul(E, c.K), sinI(u))), inv), q));
+    const Fphi = mul(L, add(mul(DK, add(pt(1), mul(mul(mul(E, cosI(u)), inv), q))), mul(mul(mul(c.dd, add(cosI(Y), mul(mul(E, c.K), sinI(Y)))), inv), sq(q))));
+    return add(mul(Fpsi, F(Y, c)), Fphi);
+  };
+  const range = (Fr: Iv): C => ({ K: kOf(Fr), d: sk.over(Fr), dd: sk.rate(Fr) });
+  return fencesCore(L, F, dF, (a, b) => range([a[0], b[1]]), (Fr) => ({ K: kOf(Fr), d: sk.over(Fr), dd: pt(0) }), range, Y0, stepMm, kOf);
+}
+
+/** The fences' integrator, shared: ψ' = F(ψ, C) with C what the leader does (its curvature, or a driven
+ * leader's speed and turn rate) over a step [a, b], at a fraction box, or over one; dF = F_ψ·F + F_φ. */
+function fencesCore<C>(L: Iv, F: (Y: Iv, C: C) => Iv, dF: (Y: Iv, C: C) => Iv, stepCtx: (a: Iv, b: Iv) => C, pointCtx: (F: Iv) => C, rangeCtx: (F: Iv) => C, Y0: Iv, stepMm: number, kappa: (F: Iv) => Iv): FollowerFences | null {
   const N = Math.max(4, Math.ceil(Math.max(Math.abs(L[0]), Math.abs(L[1])) / stepMm));
   const node = (j: number): Iv => (j === 0 ? pt(0) : j === N ? pt(1) : iv(j / N, j / N));
-  const box = (Y: Iv, w: number, K: Iv): Iv | null => {
+  const box = (Y: Iv, w: number, K: C): Iv | null => {
     let B: Iv = Y;
     for (let it = 0; it < 40; it++) {
       const T = add(Y, mul([0, w], F(B, K)));
@@ -219,10 +322,10 @@ export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0:
     }
     return null;
   };
-  const taylor = (u: number, phi: Iv, h: Iv, B: Iv, K: Iv): Iv => add(add(pt(u), mul(h, F(pt(u), kOf(phi)))), mul(mul(sq(h), pt(0.5)), dF(B, K)));
-  const lo: number[] = [Y0[0]], hi: number[] = [Y0[1]], Bs: Iv[] = [], Ks: Iv[] = [];
+  const taylor = (u: number, phi: Iv, h: Iv, B: Iv, K: C): Iv => add(add(pt(u), mul(h, F(pt(u), pointCtx(phi)))), mul(mul(sq(h), pt(0.5)), dF(B, K)));
+  const lo: number[] = [Y0[0]], hi: number[] = [Y0[1]], Bs: Iv[] = [], Ks: C[] = [];
   for (let j = 0; j < N; j++) {
-    const a = node(j), b = node(j + 1), K = kOf([a[0], b[1]]), w = sub(b, a);
+    const a = node(j), b = node(j + 1), K = stepCtx(a, b), w = sub(b, a);
     const B = box([lo[j]!, hi[j]!], w[1], K);
     if (!B) return null;
     Bs.push(B); Ks.push(K);
@@ -252,7 +355,7 @@ export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0:
   };
   let range: Iv = Bs[0]!;
   for (const B of Bs) range = [Math.min(range[0], B[0]), Math.max(range[1], B[1])];
-  return { at, over, rate: (Fr, Y) => F(Y, kOf(Fr)), kappa: kOf, end: [lo[N]!, hi[N]!], range };
+  return { at, over, rate: (Fr, Y) => F(Y, rangeCtx(Fr)), kappa, end: [lo[N]!, hi[N]!], range };
 }
 
 // ---------------------------------------------------------------- distance over a pose box
@@ -394,7 +497,9 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
   if (tr !== undefined && (!tr || !Array.isArray(tr.layers) || !tr.layers.every(layerOk))) return bad();
   const trailerBad = tr !== undefined && !(num(tr.wheelbase) && tr.wheelbase > 0 && num(tr.hitch) && num(tr.maxHitchDeg) && tr.maxHitchDeg > 0 && tr.maxHitchDeg < 180
     && (tr.startHitchDeg === undefined || num(tr.startHitchDeg)) && (tr.againstTractor === undefined || typeof tr.againstTractor === "boolean")
-    && (tr.tiller === undefined || (!!tr.tiller && num(tr.tiller.gain) && tr.tiller.gain > 0 && tr.tiller.gain <= 1 && tr.tiller.gain * tr.maxHitchDeg < 90)) && tr.layers.every((l) => !v.layers.some((m) => m.id === l.id)));
+    && (tr.tiller === undefined || (!!tr.tiller && (tr.tiller.schedule === undefined ? num(tr.tiller.gain) && tr.tiller.gain > 0 && tr.tiller.gain <= 1 && tr.tiller.gain * tr.maxHitchDeg < 90
+      : tr.tiller.gain === undefined && num(tr.tiller.maxSteerDeg) && tr.tiller.maxSteerDeg > 0 && tr.tiller.maxSteerDeg < 90 && Array.isArray(tr.tiller.schedule) && tr.tiller.schedule.length > 0
+        && tr.tiller.schedule.every((k, j, ks) => !!k && num(k.at) && num(k.deg) && (j === 0 || k.at > ks[j - 1]!.at))))) && tr.layers.every((l) => !v.layers.some((m) => m.id === l.id)));
   const towedLayers = tr && !trailerBad ? tr.layers : [];
   const towed = new Set(towedLayers);
   const wanted = (seg: number) => params.obstacles.flatMap((o) => (frames.has(o.id) ? [...v.layers, ...towedLayers].filter((l) => zMeets(l.z, o.z)).map((l) => ({ o, l })) : [])).map((x) => ({ ...x, seg }));
@@ -443,7 +548,6 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       if (!rmin || g.radius < rmin[1]) { validTo = at; break; } // exceeded or unresolved
     }
     const isFront = g.kind === "clothoid" && g.axle === "front";
-    if (isFront && tr) { validTo = at; break; }
     if (g.kind === "clothoid" && !isFront) {
       const kmax = Math.max(Math.abs(g.k0), Math.abs(g.k1)); // 1/kmax ≥ the least radius, i.e. kmax·rmin ≤ 1
       if (kmax > 0 && !(rmin && mul(pt(kmax), pt(rmin[1]))[1] <= 1)) { validTo = at; break; }
@@ -468,16 +572,22 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       const kr = g.kind === "arc" ? iv(1 / g.radius, 1 / g.radius) : null;
       const K0: Iv = kr ? (g.kind === "arc" && g.side === "right" ? [-kr[1], -kr[0]] : kr) : pt(g.kind === "clothoid" ? g.k0 : 0);
       const K1: Iv = kr ? K0 : pt(g.kind === "clothoid" ? g.k1 : 0);
-      fence = followerFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi, tr.tiller?.gain ?? 0);
+      // Behind a front-axle clothoid the tractor is itself a follower: the trailer's fences are driven by the steering's.
+      // A scheduled tiller: its angle over the whole segment strictly within its lock, or the path stops here.
+      const sk = tr.tiller?.schedule ? schedOf(tr.tiller.schedule, at, lengthOf(g)) : undefined;
+      if (sk) { const tl = mul(pt(tr.tiller!.maxSteerDeg!), RAD), d = sk.over([0, 1]); if (!(d[0] > -tl[0] && d[1] < tl[0])) { validTo = at; break; } }
+      fence = steerFence ? drivenFences(tr.wheelbase, tr.hitch, Ls[0], steerFence, v.wheelbase, psi, tr.tiller?.gain ?? 0, 4, sk)
+        : sk ? scheduledFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi, sk) : followerFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi, tr.tiller?.gain ?? 0);
       // The jackknife limit: the whole range strictly within ±maxHitchDeg, or the path stops here.
       if (!fence || !(fence.range[0] > -hitchLim[0] && fence.range[1] < hitchLim[0])) {
         validTo = at;
         // A partial segment: the trailer witnessed folded into the cab before the limit. Its claimed end
         // must keep the fenced range strictly within the limit, and every coupling pair it lists must be a
-        // contact there (pairs: none; obstacles are not sought). Else the path simply ends at `at`.
+        // contact there; its obstacle pairs (every one wanted) hold over [at, sought], sought at least the
+        // first fold contact and at most its end. Else the path simply ends at `at`.
         const sp = segments[i], len = lengthOf(g);
         if (fence && tr.againstTractor === true && sp && sp.partial === true) {
-          if (sp.index !== i || sp.from !== at || !num(sp.to) || !(sp.to >= at && sp.to < at + len) || !Array.isArray(sp.pairs) || sp.pairs.length) return bad(i, "route");
+          if (sp.index !== i || sp.from !== at || !num(sp.to) || !(sp.to >= at && sp.to < at + len) || !Array.isArray(sp.pairs) || !num(sp.sought) || !(sp.sought >= at && sp.sought <= sp.to)) return bad(i, "route");
           const fv = (sp.to - at) / len, Y = fence.over([0, fv]);
           if (!(fv >= 0 && fv < 1 && Y[0] > -hitchLim[0] && Y[1] < hitchLim[0])) return bad(i, "route");
           const wantC = couplingWanted(), rel = relOf(fence);
@@ -491,6 +601,18 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
             const fault = checkPairOn(at, len, q, { id: w.c.id, kind: "box", x: w.c.x, y: w.c.y, z: w.c.z }, w.l, rel, null);
             if (fault) return bad(i, fault);
           }
+          if (!(sp.sought >= Math.min(...sp.coupling.map((q: PathWitnessPair) => q.contactAt!)))) return bad(i, "route");
+          // The obstacles over [0, fs] ⊇ [at, sought] (fs rounded up), every pose by bisection as elsewhere.
+          const fs = Math.min(1, nextUp(nextUp((sp.sought - at) / len))), fz0 = fence, ls = sp.sought - at;
+          const cut = (pz: (F: Iv) => Pose) => (F: Iv): Pose => pz([F[0] * fs, F[1] * fs]);
+          const bodyCut = cut(poses), towCut = cut((F: Iv): Pose => towPose(poses(F), fz0.over(F))), wantP = wanted(i);
+          if (sp.pairs.length !== wantP.length) return bad(i, "pairs");
+          for (const { o, l } of wantP) {
+            const found = sp.pairs.filter((q: PathWitnessPair | null) => q && q.obstacle === o.id && q.layer === l.id);
+            if (found.length !== 1) return bad(i, "pairs");
+            const fault = checkPairOn(at, ls, found[0]!, o, l, towed.has(l) ? towCut : bodyCut, frames.get(o.id) ?? null);
+            if (fault) return bad(i, fault);
+          }
           validTo = sp.to; ran = i + 1;
         }
         break;
@@ -500,7 +622,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     const towPoses = (F: Iv): Pose => towPose(poses(F), fz!.over(F));
     const end = poses([1, 1]), len = lengthOf(g), seg = segments[i];
     if (!seg) return bad(i, "segments");
-    if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs) || seg.partial !== undefined) return bad(i, "route");
+    if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs) || seg.partial !== undefined || seg.sought !== undefined) return bad(i, "route");
     const want = wanted(i);
     if (seg.pairs.length !== want.length) return bad(i, "pairs");
     const checkPair = (q: PathWitnessPair, o: Obs, l: PathWitnessLayer, pz: (F: Iv) => Pose, fr: Frame | null) => checkPairOn(at, len, q, o, l, pz, fr);
