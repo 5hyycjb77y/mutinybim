@@ -172,8 +172,10 @@ export type ChainJoint =
     readonly path: readonly PathPiece[]; readonly point: P2;
     /** A closed path repeats (a cam); an open one has ends (off-track past them). */
     readonly closed?: boolean;
-    /** "form": captured in a channel or a groove. "force" (a spring, gravity, one rail) is never certified. */
+    /** "form": captured in a channel or a groove. "force" (a spring, gravity, one rail) is certified
+     * only with a `hold`: the contact force is then proven > 0 over every enclosure (see CamHold). */
     readonly closure: "form" | "force";
+    readonly hold?: CamHold;
     /** Largest pressure angle: between the path's normal and `along`, b's sliding direction in its own frame. */
     readonly pressure?: { readonly maxDeg: number; readonly along: P2 };
     /**
@@ -209,6 +211,30 @@ export type ChainJoint =
      * allowed) and the flank half-angle (0 square, 14.5 Acme, 30 ISO metric). Read by screwSelfLocking. */
     readonly thread?: { readonly meanDia: number; readonly mu: Ratio; readonly flankDeg?: number };
   };
+/**
+ * What holds a force-closed roller (closure "force") on its path, quasi-statically. b, the body
+ * carrying the roller, is the follower: it turns or slides on `on`, an undriven R or P joint to the
+ * ground, and is held about it only by the cam contact, the joint and this load. Forces in any one
+ * unit, lengths in the chain's; no friction at the contact or in `on`.
+ *   spring: a force (preload + rate·(q − from)) along `dir` (b's frame, the way it pushes b) at `at`
+ *     on b, q the value of `on` (degrees for R, travel for P). Interval rate and preload allowed.
+ *   weight: mass at `centre` on b, loaded by gravity g along −y of the chain (−v of its plane).
+ * Virtual work about q: N·(n·w(r)) + Q = 0, where n is the path's normal pointing away from the cam's
+ * solid (side `cam` of the path, seen along increasing s), w(p) the velocity of point p per unit q
+ * (d̂ on a slide; (Hy − py, px − Hx) about a hinge at H), r the roller centre, and
+ * Q = F·(ŝ·w(at)) − mass·g·w(centre)_y. The contact pushes (N > 0) where Q and D = n·w(r) have strictly
+ * opposite signs over the enclosure, else cam-lift-off. Inertia is neglected below maxSpeed (driver
+ * units per second), a declared assumption (cam-quasi-static), never a proof.
+ */
+export interface CamHold {
+  readonly cam: "left" | "right";
+  readonly on: string;
+  readonly spring?: { readonly rate: Ratio; readonly preload: Ratio; readonly from?: number; readonly at: P2; readonly dir: P2 };
+  readonly weight?: { readonly mass: Ratio; readonly centre: P2 };
+  /** Gravity's acceleration in chain length units per s² (9810 in mm): needed with a weight. */
+  readonly g?: number;
+  readonly maxSpeed: number;
+}
 type PathJoint = Extract<ChainJoint, { kind: "C" }>;
 type ScrewJoint = Extract<ChainJoint, { kind: "H" }>;
 /** A screw's lash as the band [lo, hi] of axial offsets; [0, 0] without lash; null if malformed. */
@@ -476,7 +502,7 @@ export interface ChainSegment {
 }
 /** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
 export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
-  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "wrap-sheave-clash" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "wrap-sheave-clash" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle" | "cam-lift-off";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[];
@@ -619,7 +645,9 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   for (const j of chain.joints) if (!known(j.a) || !known(j.b) || j.a === j.b) return bad(`joint ${j.id} names an unknown or repeated link`);
   const paths = new Map<string, { path: CompiledPath; slot: number; e: I }>();
   for (const [k, j] of pathJoints.entries()) {
-    if (j.closure !== "form") return bad(`${j.id} is held by a spring, gravity or one rail: lift-off is not modelled`, "force-closed-contact");
+    if (j.closure !== "form" && !j.hold) return bad(`${j.id} is held by a spring, gravity or one rail: lift-off is not modelled`, "force-closed-contact");
+    const holdBad = j.closure === "form" ? (j.hold ? "a form-closed joint takes no hold" : null) : camHoldProblem(chain, j);
+    if (holdBad) return bad(`${j.id}: ${holdBad}`, "force-closed-contact");
     const kink = pathKink(j.path, j.closed);
     if (kink !== null) return bad(`${j.id}'s path turns a corner after piece ${kink}`, "track-kink");
     const path = compilePath(j.path, j.closed);
@@ -1255,6 +1283,13 @@ export function linePulls(chain: PlanarChain, segments: readonly ChainSegment[])
   }
   return out;
 }
+/** The force-closed cams' quasi-static hold, for the move's assumption (cam-quasi-static): null when none is declared. */
+export function camQuasiStatic(chain: PlanarChain): { readonly id: string; readonly statement: string; readonly weighted: boolean } | null {
+  const held = chain.joints.filter((j): j is PathJoint => j.kind === "C" && j.closure === "force" && j.hold !== undefined);
+  if (!held.length) return null;
+  const named = held.map((j) => `${j.id}: driver under ${j.hold!.maxSpeed} per second, held by its ${[j.hold!.spring && "spring", j.hold!.weight && `weight (g ${j.hold!.g})`].filter(Boolean).join(" and ")}`);
+  return { id: "cam-quasi-static", weighted: held.some((j) => j.hold!.weight), statement: `Each force-closed roller is held on its cam by its declared spring and weight alone, quasi-statically: below its declared driver speed the follower's inertia is neglected, and the contact and the follower's joint are frictionless (declared, not proven): ${named.join("; ")}.` };
+}
 /** The declared sheave efficiencies, for the move's assumption: null when none is declared. */
 export function sheaveEfficiencies(chain: PlanarChain): { readonly id: string; readonly statement: string } | null {
   const named = (chain.legs ?? []).flatMap((l) => sheavesOf(l).flatMap((o, k) => (o.efficiency === undefined ? [] : [`${l.id} sheave ${k}: η ${typeof o.efficiency === "number" ? o.efficiency : `[${o.efficiency[0]}, ${o.efficiency[1]}]`}`])));
@@ -1305,6 +1340,60 @@ function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, 
   return null;
 }
 
+/** Why a force-closed joint's hold can't be read (see CamHold), or null. */
+function camHoldProblem(chain: PlanarChain, j: PathJoint): string | null {
+  const h = j.hold!, on = chain.joints.find((x) => x.id === h?.on);
+  const fin = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  if (h.cam !== "left" && h.cam !== "right") return "the hold must name the cam's side, left or right of the path";
+  if (!on || (on.kind !== "R" && on.kind !== "P") || on.a !== chain.ground || on.b !== j.b || on.id === chain.driver || (chain.drivers ?? []).some((d) => d.joint === on.id))
+    return "the hold's follower joint must be an undriven hinge or slide from the ground to the roller's body";
+  if (!chain.joints.every((x) => x === j || x === on || (x.a !== j.b && x.b !== j.b))) return "the follower may carry no other joint";
+  if ((chain.couplings ?? []).some((cp) => cp.terms.some((t) => t.joint === on.id || t.joint === j.id))) return "the follower's joints may not be coupled";
+  if ((chain.legs ?? []).some((l) => l.a === j.b || l.b === j.b || sheavesOf(l).some((o) => o.link === j.b))) return "the follower may carry no rope";
+  const e = playBand(j.play);
+  if (!e || e[0] !== 0 || e[1] !== 0) return "a force-closed roller sits on its cam: it takes no play";
+  const sp = h.spring, w = h.weight;
+  if (!sp && !w) return "the hold needs a spring, a weight or both";
+  if (sp && !(ratioOk(sp.rate, false) && ratioOk(sp.preload, false) && (sp.from === undefined || Number.isFinite(sp.from)) && fin(sp.at) && fin(sp.dir) && Math.hypot(sp.dir[0], sp.dir[1]) > 0))
+    return "the spring needs a finite rate and preload, a point and a direction";
+  if (w && !(ratioOk(w.mass, false) && asI(w.mass)[0] > 0 && fin(w.centre) && typeof h.g === "number" && Number.isFinite(h.g) && h.g > 0))
+    return "the weight needs a mass above 0, a centre and g above 0";
+  if (!(typeof h.maxSpeed === "number" && Number.isFinite(h.maxSpeed) && h.maxSpeed > 0)) return "the hold needs a maxSpeed above 0";
+  return null;
+}
+/**
+ * A force-closed roller over the enclosure u (see CamHold): D = n·w(r) and Q, so that N·D = −Q.
+ * v is the roller's arc length, q the follower joint's value, both enclosed.
+ */
+function camHoldAt(chain: PlanarChain, c: Compiled, u: readonly I[], j: PathJoint, v: I, q: I): { D: I; Q: I } {
+  const h = j.hold!, on = chain.joints.find((x) => x.id === h.on)! as Extract<ChainJoint, { kind: "R" | "P" }>;
+  const { path } = c.paths.get(j.id)!, ka = c.index.get(j.a), kb = c.index.get(j.b)!;
+  const fa = ka === undefined ? ZERO : u[3 * ka + 2]!, fb = u[3 * kb + 2]!;
+  const [tx, ty] = path.tangent(v), ca = cosI(fa), sa = sinI(fa);
+  const wtx = sub(mul(ca, tx), mul(sa, ty)), wty = add(mul(sa, tx), mul(ca, ty));
+  // Away from the cam's solid: the right normal (ty, −tx) when the cam is on the left.
+  const nx = h.cam === "left" ? wty : neg(wty), ny = h.cam === "left" ? neg(wtx) : wtx;
+  const vel = (p: [I, I]): [I, I] => {
+    if (on.kind === "P") {
+      const inv = recip(sqrtI(add(sqr(pt(on.line.dir[0])), sqr(pt(on.line.dir[1])))));
+      return [mul(pt(on.line.dir[0]), inv), mul(pt(on.line.dir[1]), inv)];
+    }
+    return [sub(pt(on.at.a[1]), p[1]), sub(p[0], pt(on.at.a[0]))];
+  };
+  const wr = vel(worldAt(c, u, j.b, j.point)), D = add(mul(nx, wr[0]), mul(ny, wr[1]));
+  let Q: I = ZERO;
+  if (h.spring) {
+    const sp = h.spring, inv = recip(sqrtI(add(sqr(pt(sp.dir[0])), sqr(pt(sp.dir[1]))))), dx = mul(pt(sp.dir[0]), inv), dy = mul(pt(sp.dir[1]), inv);
+    const cb = cosI(fb), sb = sinI(fb), sx = sub(mul(cb, dx), mul(sb, dy)), sy = add(mul(sb, dx), mul(cb, dy));
+    const F = add(asI(sp.preload), mul(asI(sp.rate), sub(q, pt(sp.from ?? 0)))), wa = vel(worldAt(c, u, j.b, sp.at));
+    Q = add(Q, mul(F, add(mul(sx, wa[0]), mul(sy, wa[1]))));
+  }
+  if (h.weight) Q = sub(Q, mul(mul(asI(h.weight.mass), pt(h.g!)), vel(worldAt(c, u, j.b, h.weight.centre))[1]));
+  return { D, Q };
+}
+/** N = −Q/D > 0 throughout: Q and D strictly of opposite signs. */
+const pushes = ({ D, Q }: { D: I; Q: I }) => (Q[1] < 0 && D[0] > 0) || (Q[0] > 0 && D[1] < 0);
+
 function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt, string, I?] | null {
   const phiOf = (id: string): I => { const k = c.index.get(id); return k === undefined ? ZERO : seg.u[3 * k + 2]!; };
   for (const j of chain.joints) {
@@ -1322,6 +1411,8 @@ function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt
         const cross = sub(mul(wtx, wdy), mul(wty, wdx)), least = cross[0] > 0 ? cross[0] : cross[1] < 0 ? -cross[1] : 0;
         if (!(least >= Math.cos(j.pressure.maxDeg * Math.PI / 180) * (1 + 1e-12))) return ["pressure-angle", `${j.id}'s pressure angle may pass ${j.pressure.maxDeg}°`];
       }
+      if (j.closure === "force" && j.hold && !pushes(camHoldAt(chain, c, seg.u, j, v, seg.joints[j.hold.on]!)))
+        return ["cam-lift-off", `${j.id}'s roller may lift off: its ${[j.hold.spring && "spring", j.hold.weight && "weight"].filter(Boolean).join(" and ")} may not hold it on the cam here`];
     }
     const why = (end: string, at: number): [ChainHalt, string] => c.hanging.has(j.id)
       ? ["wrap-slack-at-stop", `${j.id}'s hanging body may land on its ${end} stop ${at}: the rope may go slack`]
