@@ -145,10 +145,10 @@
  * stop, a budget limit or a branch that won't join, the run halts as not-proven and
  * never steps past.
  */
-import { DEG_TO_RAD, PI_I, RAD_TO_DEG, ZERO, add, atanI, cosI, inside, mid, mul, neg, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
+import { DEG_TO_RAD, ONE, PI_I, RAD_TO_DEG, ZERO, add, atanI, cosI, inside, mid, mul, neg, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 import { compilePath, nearestS, pathKink, type CompiledPath, type PathPiece } from "./path";
 
-const { abs } = Math;
+const { abs, max, min } = Math;
 const isFin = Number.isFinite;
 
 export type P2 = readonly [number, number];
@@ -608,7 +608,7 @@ interface Compiled {
   readonly drivers: readonly { readonly joint: ChainJoint; readonly from: number; readonly to: number }[] | null;
   /** F(u; θ) with gradient in u. θ is radians for an R driver. With `drivers`, ts (when given) is
    * each driver's own t, in drivers order, in place of the one θ: a cell of a paving. */
-  readonly eval: (u: readonly I[], theta: I, ts?: readonly I[]) => readonly D[];
+  readonly eval: (u: readonly I[], theta: I, ts?: readonly I[], valuesOnly?: boolean) => readonly D[];
   /** The same, with every joint's value (degrees for R) and the driver's row. */
   readonly full: (u: readonly I[], theta: I) => { readonly eqs: readonly D[]; readonly values: ReadonlyMap<string, D>; readonly driverRow: number };
   readonly corners: ReadonlyMap<string, readonly P2[]>;
@@ -793,14 +793,16 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     if (j.kind === "R") { note(j.a, j.at.a); note(j.b, j.at.b); } else if (j.kind === "P" || j.kind === "H") { note(j.a, j.line.at); note(j.b, j.point); } else note(j.b, j.point);
   }
   for (const l of chain.links) if (l.corners?.length && l.id !== chain.ground) corners.set(l.id, [...l.corners]);
-  const evaluate = (u: readonly I[], theta: I, ts?: readonly I[]): D[] => {
-    const v = (i: number): D => ({ v: u[i]!, d: Array.from({ length: n }, (_, k) => (k === i ? pt(1) : ZERO)) });
+  const evaluate = (u: readonly I[], theta: I, ts?: readonly I[], valuesOnly = false): D[] => {
+    // F(m) needs no derivatives: the same equations with zero-width gradients give the same values.
+    const width = valuesOnly ? 0 : n;
+    const v = (i: number): D => ({ v: u[i]!, d: Array.from({ length: width }, (_, k) => (k === i ? ONE : ZERO)) });
     const frames = new Map<string, { x: D; y: D; phi: D; c: D; s: D }>();
     for (const [id, k] of index) {
       const phi = v(3 * k + 2);
       frames.set(id, { x: v(3 * k), y: v(3 * k + 1), phi, c: dCos(phi), s: dSin(phi) });
     }
-    const c0 = (x: number) => dConst(pt(x), n);
+    const c0 = (x: number) => dConst(pt(x), width);
     const world = (id: string, p: P2): [D, D] => {
       const f = frames.get(id);
       if (!f) return [c0(p[0]), c0(p[1])];
@@ -842,12 +844,12 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
         const [ax, ay] = worldD(j.a, { v: gx, d: s.d.map((x) => mul(x, fx)) }, { v: gy, d: s.d.map((x) => mul(x, fy)) });
         const [bx, by] = world(j.b, j.point);
         eqs.push(dSub(ax, bx), dSub(ay, by));
-        if (tgt) driverRow = eqs.length, eqs.push(dSub(s, dConst(tgt, n)));
+        if (tgt) driverRow = eqs.length, eqs.push(dSub(s, dConst(tgt, width)));
         values.set(j.id, s);
       } else if (j.kind === "R") {
         const [ax, ay] = world(j.a, j.at.a), [bx, by] = world(j.b, j.at.b);
         eqs.push(dSub(ax, bx), dSub(ay, by));
-        if (tgt) driverRow = eqs.length, eqs.push(dSub(rel, dConst(tgt, n)));
+        if (tgt) driverRow = eqs.length, eqs.push(dSub(rel, dConst(tgt, width)));
         values.set(j.id, dScaleI(rel, RAD_TO_DEG));
       } else {
         const len = Math.hypot(j.line.dir[0], j.line.dir[1]);
@@ -855,17 +857,17 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
         const [qx, qy] = world(j.a, j.line.at), [px, py] = world(j.b, j.point);
         const vx = dSub(px, qx), vy = dSub(py, qy);
         eqs.push(dSub(dMul(dx, vy), dMul(dy, vx)));
-        eqs.push(dSub(rel, dConst(mul(pt(j.angleDeg ?? 0), DEG_TO_RAD), n)));
+        eqs.push(dSub(rel, dConst(mul(pt(j.angleDeg ?? 0), DEG_TO_RAD), width)));
         const travel = dAdd(dMul(dx, vx), dMul(dy, vy));
         if (j.kind === "H") {
           // 360·(travel − e) − lead·ψ = 0: every constant exact, so no 1/360 to round.
           const { slot, lead, lash } = screws.get(j.id)!, psi = v(slot);
-          eqs.push(dSub(dSub(dScale(travel, 360), dScaleI(psi, lead)), dConst(mul(pt(360), lash), n)));
-          if (tgt) driverRow = eqs.length, eqs.push(dSub(psi, dConst(tgt, n)));
+          eqs.push(dSub(dSub(dScale(travel, 360), dScaleI(psi, lead)), dConst(mul(pt(360), lash), width)));
+          if (tgt) driverRow = eqs.length, eqs.push(dSub(psi, dConst(tgt, width)));
           values.set(j.id, psi);
           continue;
         }
-        if (tgt) driverRow = eqs.length, eqs.push(dSub(travel, dConst(tgt, n)));
+        if (tgt) driverRow = eqs.length, eqs.push(dSub(travel, dConst(tgt, width)));
         values.set(j.id, travel);
       }
     }
@@ -885,7 +887,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       values.set(l.id, { v: len, d: sq.d.map((x) => mul(half, x)) });
     }
     for (const c of couplings) {
-      let row = dConst(neg(asI(c.offset ?? 0)), n);
+      let row = dConst(neg(asI(c.offset ?? 0)), width);
       for (const t of c.terms) {
         const v = values.get(t.joint)!, dm = t.drum ? drumOf(t.drum) : null;
         if (!dm) { row = dAdd(row, dScaleI(v, asI(t.ratio))); continue; }
@@ -984,37 +986,59 @@ function inverse(A: number[][]): number[][] | null {
   return cols && Array.from({ length: n }, (_, i) => cols.map((col) => col[i]!));
 }
 
-/** K(X, Θ) when K ⊂ int X, else null. */
+/** Y·F(m, Θ), once per (m, Θ, Y): every box tried around the same m reuses it. F(m) is value-only. */
+function computeYF(c: Compiled, theta: I, m: readonly number[], Y: readonly (readonly number[])[], ts?: readonly I[]): I[] {
+  const n = c.n, Fm = c.eval(m.map(pt), theta, ts, true).map((e) => e.v), yf: I[] = [];
+  for (let i = 0; i < n; i++) {
+    const yi = Y[i]!;
+    let acc: I = ZERO;
+    for (let k = 0; k < n; k++) acc = add(acc, mul(pt(yi[k]!), Fm[k]!));
+    yf.push(acc);
+  }
+  return yf;
+}
+
 /**
  * Contract the proven enclosure: every root in X lies in K(X′) ∩ X′ for any X′ ⊆ X holding it,
  * so iterating from K ∩ X stays an enclosure and shrinks quadratically. K itself is first-order
  * in X, which matters when an unknown (a path's s) sweeps a long way over a short segment.
  */
 function tighten(c: Compiled, theta: I, K: readonly I[], X: readonly I[], Y: readonly (readonly number[])[], ts?: readonly I[], passes = 3): I[] {
-  let z: I[] = K.map((k, i) => [Math.max(k[0], X[i]![0]), Math.min(k[1], X[i]![1])]);
+  let z: I[] = K.map((k, i) => [max(k[0], X[i]![0]), min(k[1], X[i]![1])]);
   for (let pass = 0; pass < passes; pass++) {
-    const next = krawczyk(c, theta, z.map(mid), z, Y, false, ts);
+    const m = z.map(mid);
+    const next = krawczyk(c, theta, m, computeYF(c, theta, m, Y, ts), z, Y, false, ts);
     if (!next) break;
-    const met: I[] = next.map((k, i) => [Math.max(k[0], z[i]![0]), Math.min(k[1], z[i]![1])]);
+    const met: I[] = next.map((k, i) => [max(k[0], z[i]![0]), min(k[1], z[i]![1])]);
     if (met.some((x) => !(x[0] <= x[1]))) break;
+    // A pass that changes nothing would repeat itself exactly: stop.
+    const same = met.every((x, i) => Object.is(x[0], z[i]![0]) && Object.is(x[1], z[i]![1]));
     z = met;
+    if (same) break;
   }
   return z;
 }
 
-/** K(X) over θ. Strict (the proof): null unless K ⊂ int X. Not strict: the image, for contraction. */
-function krawczyk(c: Compiled, theta: I, m: readonly number[], X: readonly I[], Y: readonly (readonly number[])[], strict = true, ts?: readonly I[]): I[] | null {
-  const Fm = c.eval(m.map(pt), theta, ts).map((e) => e.v);
+/**
+ * K(X) over θ, given yf = Y·F(m, Θ) (computeYF). Strict (the proof): null unless K ⊂ int X. Not
+ * strict: the image, for contraction. X − m holds 0 whenever m ∈ X, and adding an interval that
+ * holds 0 never narrows an outward-rounded sum, so when m − yf is already not inside X[i] no K is:
+ * a strict call can stop before evaluating J(X). The arithmetic order is the one-shot form's.
+ */
+function krawczyk(c: Compiled, theta: I, m: readonly number[], yf: readonly I[], X: readonly I[], Y: readonly (readonly number[])[], strict = true, ts?: readonly I[]): I[] | null {
+  const n = c.n;
+  const base = yf.map((y, i) => sub(pt(m[i]!), y));
+  if (strict && X.every((x, i) => x[0] <= m[i]! && m[i]! <= x[1]) && !base.every((b, i) => inside(b, X[i]!))) return null;
   const JX = c.eval(X, theta, ts).map((e) => e.d);
-  const n = c.n, K: I[] = [];
+  const dx = X.map((x, j) => sub(x, pt(m[j]!)));
+  const K: I[] = [];
   for (let i = 0; i < n; i++) {
-    let yf: I = ZERO;
-    for (let k = 0; k < n; k++) yf = add(yf, mul(pt(Y[i]![k]!), Fm[k]!));
-    let acc: I = sub(pt(m[i]!), yf);
+    const yi = Y[i]!;
+    let acc: I = base[i]!;
     for (let j = 0; j < n; j++) {
-      let cij: I = pt(i === j ? 1 : 0);
-      for (let k = 0; k < n; k++) cij = sub(cij, mul(pt(Y[i]![k]!), JX[k]![j]!));
-      acc = add(acc, mul(cij, sub(X[j]!, pt(m[j]!))));
+      let cij: I = i === j ? ONE : ZERO;
+      for (let k = 0; k < n; k++) cij = sub(cij, mul(pt(yi[k]!), JX[k]![j]!));
+      acc = add(acc, mul(cij, dx[j]!));
     }
     if (strict && !inside(acc, X[i]!)) return null;
     K.push(acc);
@@ -1030,13 +1054,13 @@ const box = (m: readonly number[], r: number, scale: readonly number[]): I[] => 
  * tenth, a few times, and keep the first X whose image lies strictly inside it. Any such X proves
  * a unique root there, so the choice of X only affects whether a proof is found.
  */
-function grow(c: Compiled, theta: I, m: readonly number[], X0: readonly I[], Y: readonly (readonly number[])[], ts?: readonly I[]): { X: I[]; K: I[] } | null {
+function grow(c: Compiled, theta: I, m: readonly number[], yf: readonly I[], X0: readonly I[], Y: readonly (readonly number[])[], ts?: readonly I[]): { X: I[]; K: I[] } | null {
   let X = X0.map((x) => [x[0], x[1]] as I);
   for (let k = 0; k < 6; k++) {
-    const K = krawczyk(c, theta, m, X, Y, false, ts);
-    if (!K || !K.every((x) => Number.isFinite(x[0]) && Number.isFinite(x[1]))) return null;
-    X = X.map((x, i) => { const lo = Math.min(x[0], K[i]![0]), hi = Math.max(x[1], K[i]![1]), w = 0.1 * (hi - lo) + 1e-12 * (1 + Math.abs(m[i]!)); return [lo - w, hi + w] as I; });
-    const K2 = krawczyk(c, theta, m, X, Y, true, ts);
+    const K = krawczyk(c, theta, m, yf, X, Y, false, ts);
+    if (!K || !K.every((x) => isFin(x[0]) && isFin(x[1]))) return null;
+    X = X.map((x, i) => { const lo = min(x[0], K[i]![0]), hi = max(x[1], K[i]![1]), w = 0.1 * (hi - lo) + 1e-12 * (1 + abs(m[i]!)); return [lo - w, hi + w] as I; });
+    const K2 = krawczyk(c, theta, m, yf, X, Y, true, ts);
     if (K2) return { X, K: K2 };
   }
   return null;
@@ -1061,15 +1085,15 @@ function pointRoot(c: Compiled, t: number, guess: readonly number[], within: rea
   if (!m) return null;
   const Y = inverse(floatJ(c, m, driverF(c, t)).J);
   if (!Y) return null;
-  const theta = driverI(c, t, t);
+  const theta = driverI(c, t, t), yf = computeYF(c, theta, m, Y);
   // Up to the segment box itself: with an interval ratio or offset the end root is a band.
   const hint = c.band ? rungs.get(c) : undefined;
   for (let r = hint ? Math.max(1e-12, hint.point / 16) : 1e-12; r < 0.5; r *= 4) {
     const X = box(m, r, c.scale);
     if (!X.every((x, i) => inside(x, within[i]!))) return null;
-    const K = krawczyk(c, theta, m, X, Y);
+    const K = krawczyk(c, theta, m, yf, X, Y);
     if (K) { if (c.band) remember(c, "point", r); return K; }
-    const g = c.band ? grow(c, theta, m, X, Y) : null;
+    const g = c.band ? grow(c, theta, m, yf, X, Y) : null;
     if (g && g.X.every((x, i) => inside(x, within[i]!))) { remember(c, "point", r); return g.K; }
   }
   return null;
@@ -1086,10 +1110,11 @@ function certifySegment(c: Compiled, lo: number, hi: number, endAt: number, m: r
   const Y = inverse(floatJ(c, m, driverF(c, (lo + hi) / 2)).J);
   if (!Y) return null;
   let unjoined = false;
+  const yf = computeYF(c, theta, m, Y);
   const hint = c.band ? rungs.get(c) : undefined;
   for (let r = hint ? Math.max(1e-9, hint.segment / 16) : 1e-9; r < 0.5; r *= 4) {
-    let X = box(m, r, c.scale), K = krawczyk(c, theta, m, X, Y);
-    if (!K && c.band) { const g = grow(c, theta, m, X, Y); if (g) ({ X, K } = g); }
+    let X = box(m, r, c.scale), K = krawczyk(c, theta, m, yf, X, Y);
+    if (!K && c.band) { const g = grow(c, theta, m, yf, X, Y); if (g) ({ X, K } = g); }
     if (!K) continue;
     if (c.band) remember(c, "segment", r);
     // Same branch: the previous root at the shared value must lie in this box, where the root is unique.
@@ -1741,19 +1766,20 @@ function certifyCell(c: Compiled, ts: readonly I[], m: readonly number[]): { K: 
   const Y = inverse(floatJ(c, m, 0, ts.map(mid)).J);
   if (!Y) return null;
   let X = box(m, 1e-12, c.scale);
+  const yf = computeYF(c, ZERO, m, Y, ts);
   const done = (K: I[], X: I[]) => ({ K: publish(tighten(c, ZERO, K, X, Y, ts), X), X });
   for (let it = 0; it < 8; it++) {
-    const K = krawczyk(c, ZERO, m, X, Y, false, ts);
-    if (!K || !K.every((x) => Number.isFinite(x[0]) && Number.isFinite(x[1]))) break;
-    const runaway = it > 1 && K.some((x, i) => x[1] - x[0] > 4 * (X[i]![1] - X[i]![0]) + 1e-12 * (1 + Math.abs(m[i]!)));
-    X = X.map((x, i) => { const lo = Math.min(x[0], K[i]![0]), hi = Math.max(x[1], K[i]![1]), w = 0.1 * (hi - lo) + 1e-12 * (1 + Math.abs(m[i]!)); return [lo - w, hi + w] as I; });
+    const K = krawczyk(c, ZERO, m, yf, X, Y, false, ts);
+    if (!K || !K.every((x) => isFin(x[0]) && isFin(x[1]))) break;
+    const runaway = it > 1 && K.some((x, i) => x[1] - x[0] > 4 * (X[i]![1] - X[i]![0]) + 1e-12 * (1 + abs(m[i]!)));
+    X = X.map((x, i) => { const lo = min(x[0], K[i]![0]), hi = max(x[1], K[i]![1]), w = 0.1 * (hi - lo) + 1e-12 * (1 + abs(m[i]!)); return [lo - w, hi + w] as I; });
     if (runaway) break;
-    const K2 = krawczyk(c, ZERO, m, X, Y, true, ts);
+    const K2 = krawczyk(c, ZERO, m, yf, X, Y, true, ts);
     if (K2) return done(K2, X);
   }
   const reached = Math.max(...X.map((x, i) => Math.max(m[i]! - x[0], x[1] - m[i]!) / c.scale[i]!));
   for (let r = Math.max(1e-9, reached); r < 0.5; r *= 4) {
-    const B = box(m, r, c.scale), K = krawczyk(c, ZERO, m, B, Y, true, ts);
+    const B = box(m, r, c.scale), K = krawczyk(c, ZERO, m, yf, B, Y, true, ts);
     if (K) return done(K, B);
   }
   return null;
