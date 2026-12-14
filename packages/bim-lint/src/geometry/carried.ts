@@ -36,15 +36,29 @@
  *            piece (q carried back through the frame and the link's pose by intervals).
  *   Neither down to the resolution: Not proven (contact-possible); the clear prefix is what is verified.
  *
- * The witness (`mutiny.spatial/1`, kind "carried") keeps the travel (chain, run, carrier, planar segments, the
- * carrier frame and du/dt per segment, a reference pose, an optional stored Y per segment) and its travelDigest
- * apart from the obstacle claims, as the lift tier does. carried-witness.ts re-checks it without this file.
+ * The witness (`mutiny.spatial/2`, kind "carried"; the envelope and its digest rule are spatial-schema.ts) keeps the
+ * travel (chain, run, carrier, planar segments, the carrier frame and du/dt per segment, a reference pose, an
+ * optional stored Y per segment) and its travelDigest apart from the obstacle claims and their obstacleDigest, as
+ * the lift tier does; storedDigest seals every number as written. Stored frames, rates and the contact's driver
+ * values are written CARRIED_STORE_WIDEN wider, so the checker's own lie inside them with no slack.
+ * carried-witness.ts re-checks it without this file. The template's declared geometry (the luff cylinder's start
+ * angle, the beam and column corners) uses the portable trig of spatial-schema.ts: the same bytes on every engine.
  */
-import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+import { carriedSeals, sealCarried } from "./carried-witness";
+import { SLACK as CHAIN_SLACK } from "./chain-witness";
+import type { SpatialEnvelope } from "./spatial-schema";
+import { portableAtan2Deg, portableSinCosDeg } from "./spatial-schema";
 import { certifyChain, type ChainHalt, type ChainRun, type ChainSegment, type P2, type PlanarChain, type Pose } from "./chain";
 import { DEG_TO_RAD, ZERO, add, cosI, mid, mul, neg, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
-export const CARRIED_SCHEMA = "mutiny.spatial/1";
+export const CARRIED_SCHEMA = "mutiny.spatial/2";
+/** Stored enclosures are written 2^-40 wider, relative, outward: the checker's own, in its own arithmetic, must lie
+ * inside them exactly (carried-witness.ts), with no slack. */
+export const CARRIED_STORE_WIDEN = 2 ** -40;
+/** The planar u is read grown by chain-witness.ts's SLACK, as the checker reads it (the hull of the chain checker's
+ * own enclosure and the stored one), so solver and checker enclose du/dt and the cell's pose over the same box. */
+const grownU = (u: readonly I[]): I[] => u.map((y) => [y[0] - CHAIN_SLACK * Math.max(1, Math.abs(y[0])), y[1] + CHAIN_SLACK * Math.max(1, Math.abs(y[1]))] as I);
+const outward = (x: I): I => [x[0] - CARRIED_STORE_WIDEN * Math.max(1, Math.abs(x[0])), x[1] + CARRIED_STORE_WIDEN * Math.max(1, Math.abs(x[1]))];
 export const CARRIED_ARITHMETIC = "Rump outward rounding for + − × ÷; Math.cos/sin widened by ulps, not ECMA-262 bounded; n·p by the centred form in t about the cell's middle ∩ the natural form";
 export const CARRIED_FORM_CENTRED = "centred form of n·p in t (n·p at the cell's middle from a Krawczyk contraction, d(n·p)/dt over the cell from u′ = −J_u⁻¹J_t and the carrier in closed form) ∩ natural form";
 export const CARRIED_FORM_NAIVE = "naive: the world point boxed over the cell, then projected (box-then-project)";
@@ -147,15 +161,9 @@ export interface CarriedClaims {
   readonly stop: { readonly reason: string; readonly detail: string } | null;
   readonly form: string;
 }
-export interface CarriedWitness {
-  readonly schema: typeof CARRIED_SCHEMA;
-  readonly kind: "carried";
-  readonly travel: CarriedTravel;
-  readonly travelDigest: string;
-  readonly obstacles: CarriedClaims;
+export interface CarriedWitness extends SpatialEnvelope<"carried", CarriedTravel, CarriedClaims> {
   readonly assumes: readonly CarriedAssumption[];
   readonly arithmetic: string;
-  readonly digest: string;
 }
 export interface CarriedAnswer {
   readonly verdict: CarriedVerdict;
@@ -167,9 +175,11 @@ export interface CarriedAnswer {
   readonly ms: { readonly travel: number; readonly obstacles: number };
 }
 
-const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
-export const carriedTravelDigestOf = (t: CarriedTravel) => sha(t);
-export const carriedDigestOf = (w: Omit<CarriedWitness, "digest">) => sha(w);
+/** The declared digests (spatial-schema.ts); carried-witness.ts holds the stored-path table. */
+export const carriedTravelDigestOf = (t: CarriedTravel) => carriedSeals({ travel: t, obstacles: null }).travelDigest;
+export const carriedObstacleDigestOf = (o: CarriedClaims) => carriedSeals({ travel: null, obstacles: o }).obstacleDigest;
+export const carriedDigestOf = (w: Omit<CarriedWitness, "digest" | "storedDigest">) => carriedSeals(w).digest;
+export { sealCarried };
 
 const meet = (a: I, b: I): I => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
 const ok = (x: I) => x[0] <= x[1];
@@ -405,7 +415,7 @@ interface CellState {
 interface SegInfo { readonly seg: ChainSegment; readonly V: readonly I[]; readonly Y: number[][] | null }
 function cellState(loop: Loop, carrier: Carrier, si: SegInfo, a: number, b: number): CellState | null {
   const T: I = [Math.min(a, b), Math.max(a, b)], tm = T[0] / 2 + T[1] / 2;
-  const K = si.seg.u;
+  const K = grownU(si.seg.u);
   const um = contract(loop, K, tm);
   if (!um) return null;
   const dt = sub(T, pt(tm));
@@ -658,8 +668,8 @@ function localOf(loop: Loop, st: CellState, pa: ReturnType<typeof planeAxes>, bo
 type Cover = { kind: "ok" } | { kind: "contact"; contact: CarriedContact } | { kind: "stuck"; at: number; pair: Pair } | { kind: "bad"; at: number };
 function driversAt(sc: Scene, chain: PlanarChain, T: I): Record<string, I> {
   const r: Record<string, I> = {};
-  for (const d of sc.carrier.drivers) r[d.id] = carrierValue(d, T).v;
-  for (const d of chain.drivers ?? []) r[d.joint] = add(pt(d.from), mul(T, sub(pt(d.to), pt(d.from))));
+  for (const d of sc.carrier.drivers) r[d.id] = outward(carrierValue(d, T).v);
+  for (const d of chain.drivers ?? []) r[d.joint] = outward(add(pt(d.from), mul(T, sub(pt(d.to), pt(d.from)))));
   return r;
 }
 function cover(sc: Scene, chain: PlanarChain, pairs: readonly Pair[], cells: CarriedCell[], k: number, a: number, b: number, res: number): Cover {
@@ -668,7 +678,7 @@ function cover(sc: Scene, chain: PlanarChain, pairs: readonly Pair[], cells: Car
   const seps: CarriedSeparator[] = [];
   const open: [Pair, number][] = [];
   pairs.forEach((p, i) => { const s = separate(sc, st, p, i); if (s) seps.push(s); else open.push([p, i]); });
-  if (!open.length) { cells.push({ from: a, to: b, seg: k, sep: seps, rate: st.V }); return { kind: "ok" }; }
+  if (!open.length) { cells.push({ from: a, to: b, seg: k, sep: seps, rate: st.V.map(outward) }); return { kind: "ok" }; }
   for (const [p] of open) {
     const hit = overlapPoint(sc, st, p);
     if (hit) return { kind: "contact", contact: { from: a, to: b, seg: k, body: p.bi, link: p.link, piece: p.piece, obstacle: p.obstacle, opiece: p.opiece, point: hit.point, at: driversAt(sc, chain, st.T), local: hit.local } };
@@ -694,12 +704,12 @@ function segInfos(loop: Loop, carrier: Carrier, segments: readonly ChainSegment[
   const infos: SegInfo[] = [], frames: CarriedFrame[] = [], rates: I[][] = [], precond: (number[][] | null)[] = [];
   for (const seg of segments) {
     const T: I = [Math.min(seg.from, seg.to), Math.max(seg.from, seg.to)];
-    const r = rateOver(loop, seg.u, T);
+    const r = rateOver(loop, grownU(seg.u), T);
     if (!r) return null;
     infos.push({ seg, V: r.V, Y: r.Y });
     const F = carrierFrame(carrier, T);
-    frames.push({ A: F.A.map((x) => x.v), b: F.b.map((x) => x.v) });
-    rates.push(r.V);
+    frames.push({ A: F.A.map((x) => outward(x.v)), b: F.b.map((x) => outward(x.v)) });
+    rates.push(r.V.map(outward));
     precond.push(r.Y);
   }
   return { infos, frames, rates, precond };
@@ -772,8 +782,7 @@ export function checkCarriedMove(move: CarriedMove): CarriedAnswer {
   } else verdict = "clear";
   const claims: CarriedClaims = { bodies: move.bodies, obstacles: move.obstacles, cells, clearTo, contact, verdict, stop, form: move.form === "naive" ? CARRIED_FORM_NAIVE : CARRIED_FORM_CENTRED };
   const assumes = [CARRIED_CONVEX, CARRIER_RIGID, ...(move.bodies.some((b) => b.hang) ? [LOAD_PLUMB] : [])];
-  const body: Omit<CarriedWitness, "digest"> = { schema: CARRIED_SCHEMA, kind: "carried", travel, travelDigest: carriedTravelDigestOf(travel), obstacles: claims, assumes, arithmetic: CARRIED_ARITHMETIC };
-  const witness: CarriedWitness = { ...body, digest: carriedDigestOf(body) };
+  const witness: CarriedWitness = sealCarried({ schema: CARRIED_SCHEMA, kind: "carried" as const, travel, obstacles: claims, assumes, arithmetic: CARRIED_ARITHMETIC });
   const t2 = now();
   return {
     verdict, requested: { from: run.from, to: run.to }, verified: { travel: [run.from, certifiedTo], clear: [run.from, clearTo] },
@@ -833,7 +842,7 @@ export function carriedEnclose(travel: CarriedTravel, probe: CarriedProbePoint, 
   const k = travel.segments.findIndex((s) => (a - s.from) * (a - s.to) <= 0 && (b - s.from) * (b - s.to) <= 0);
   const seg = travel.segments[k];
   if (!seg) return null;
-  const r = rateOver(loop, seg.u, [Math.min(seg.from, seg.to), Math.max(seg.from, seg.to)], travel.precond?.[k] ?? null);
+  const r = rateOver(loop, grownU(seg.u), [Math.min(seg.from, seg.to), Math.max(seg.from, seg.to)], travel.precond?.[k] ?? null);
   if (!r) return null;
   const st = cellState(loop, travel.carrier, { seg, V: r.V, Y: r.Y }, a, b);
   if (!st) return null;
@@ -896,8 +905,8 @@ export const JIB_BRACKET: P2 = [7000, -600];
 export function slewingJib(d: SlewingJibDims): CarriedMove {
   const J = d.jib ?? 30000, rope = d.rope ?? 6000;
   const H = JIB_HEEL, B = JIB_BASE, K = JIB_BRACKET;
-  const ph = (d.luffFrom * Math.PI) / 180, c = Math.cos(ph), s = Math.sin(ph);
-  const bx = H[0] + c * K[0] - s * K[1], by = H[1] + s * K[0] + c * K[1], cyl = (Math.atan2(by - B[1], bx - B[0]) * 180) / Math.PI;
+  const [s, c] = portableSinCosDeg(d.luffFrom);
+  const bx = H[0] + c * K[0] - s * K[1], by = H[1] + s * K[0] + c * K[1], cyl = portableAtan2Deg(by - B[1], bx - B[0]);
   const chain: PlanarChain = {
     ground: "deck",
     links: [{ id: "deck" }, { id: "jib", corners: [[0, -350], [J, -350], [J, 350], [0, 350]] }, { id: "barrel" }, { id: "rod" }],
@@ -914,10 +923,10 @@ export function slewingJib(d: SlewingJibDims): CarriedMove {
   const drivers: CarrierDriver[] = [];
   if (d.traverse) drivers.push({ id: "traverse", kind: "traverse", axis: [1, 0, 0], from: 0, to: d.traverse });
   drivers.push({ id: "slew", kind: "slew", at: [0, 0], from: d.slewFrom ?? -60, to: d.slewTo ?? 60 });
-  const ba = ((d.beamAt ?? 20) * Math.PI) / 180, br = d.beamRadius ?? 16000, bh = d.beamHalf ?? 3000, bw = 300;
-  const ux = Math.cos(ba), uy = Math.sin(ba), vx = -uy, vy = ux;
+  const br = d.beamRadius ?? 16000, bh = d.beamHalf ?? 3000, bw = 300;
+  const [uy, ux] = portableSinCosDeg(d.beamAt ?? 20), vx = -uy, vy = ux;
   const beam: P2[] = [[ux * (br - bw) + vx * -bh, uy * (br - bw) + vy * -bh], [ux * (br + bw) + vx * -bh, uy * (br + bw) + vy * -bh], [ux * (br + bw) + vx * bh, uy * (br + bw) + vy * bh], [ux * (br - bw) + vx * bh, uy * (br - bw) + vy * bh]];
-  const ca = ((d.columnAt ?? -30) * Math.PI) / 180, cr = d.columnRadius, cx = Math.cos(ca) * cr, cy = Math.sin(ca) * cr, cw = 400;
+  const [sa, ca] = portableSinCosDeg(d.columnAt ?? -30), cr = d.columnRadius, cx = ca * cr, cy = sa * cr, cw = 400;
   const column: P2[] = [[cx - cw, cy - cw], [cx + cw, cy - cw], [cx + cw, cy + cw], [cx - cw, cy + cw]];
   return {
     chain, run: { from: 0, to: 1, start },

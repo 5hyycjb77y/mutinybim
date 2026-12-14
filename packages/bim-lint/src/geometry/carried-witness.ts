@@ -1,18 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Independent checker for a carried-plane witness (`mutiny.spatial/1`, kind "carried"; carried.ts makes them).
+ * Independent checker for a carried-plane witness (`mutiny.spatial/2`, kind "carried"; carried.ts makes them).
  *
  * It imports nothing from the solver: from chain-witness.ts only its public verdict checkChainWitness, which
  * re-proves the planar travel; from the kernel only canonical JSON and SHA-256. Its own interval arithmetic:
  * each result rounded to nearest, then stepped one float outward; cos and sin widened by 2^-50 absolute, with
  * ±1 wherever a peak may lie (ECMA-262 bounds neither, real engines are within an ulp). Its own R and P rows.
  *
- *  1. Digests: travelDigest over the travel part alone, digest over everything else.
+ *  1. Digests (spatial-schema.ts): travelDigest over the travel's declared view (CARRIED_TRAVEL_STORED left out),
+ *     obstacleDigest over the obstacle part's, digest over the envelope's head, storedDigest over every number as
+ *     written. All from the witness as written; this file never hashes a number it computed. Read as "legacy
+ *     schema": `mutiny.spatial/1` (round 14: digest and travelDigest over every number, no obstacleDigest).
  *  2. Travel: checkChainWitness accepts the planar segments; it stops at certifiedTo; the state says so.
+ *     chain-witness.ts confirms its own u inside the stored u within its SLACK (2^-40 relative), so everywhere
+ *     below this file reads a segment's u as the stored u grown by that SLACK: the hull of its own and the stored
+ *     one. A stored u narrowed by less than that SLACK can never make this file more optimistic.
  *  3. Carrier: the drivers well formed, in the declared order. Per segment the checker's own frame (A, b over
- *     the segment, composed in that order) lies in the stored one, within SLACK: a forged order or a forged
- *     rotation fails here. Its own du/dt over the segment (J·u′ = −F_t as a fixed point, with the stored Y if
- *     any, which must pass the contraction test) lies in the stored rate: a narrowed derivative bound fails.
+ *     the segment, composed in that order) lies in the stored one, exactly (the solver writes it 2^-40 wider): a
+ *     forged order, a forged rotation or a stored frame narrowed past the checker's own fails here. Its own du/dt
+ *     over the segment (J·u′ = −F_t as a fixed point, with the stored Y if any, which must pass the contraction
+ *     test) lies in the stored rate, exactly: a narrowed derivative bound fails.
+ *     Clearance and contact (5) are decided from the checker's own frame and rates, never the stored ones: the
+ *     stored numbers are claims it confirms, so they can only make it refuse, never make it more optimistic.
+ *     (A round-14 witness's stored numbers were written unwidened: for it the containment keeps the old 2^-36
+ *     slack, and the decisions are still the checker's own.)
  *  4. Reference pose: each link's float pose and the frame's floats inside the checker's own at driver.from.
  *  5. Obstacles: the cells run from driver.from without gaps, in travel order, each inside its segment; per cell
  *     the checker contracts u at the cell's middle, encloses u and du/dt over the cell (its rate held by the
@@ -24,17 +35,19 @@
  *     that hold.
  */
 import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
-import { checkChainWitness, type CheckerChain, type CheckerSegment } from "./chain-witness";
+import { checkChainWitness, SLACK as CHAIN_SLACK, type CheckerChain, type CheckerSegment } from "./chain-witness";
 
 type Iv = readonly [number, number];
 type Q2 = readonly [number, number];
 type Q3 = readonly [number, number, number];
-export type CarriedFault = "schema" | "digest" | "travel-digest" | "travel" | "range" | "carrier" | "frame" | "rate" | "reference" | "precond" | "scene" | "cells" | "separator" | "contact" | "verdict";
+export type CarriedFault = "schema" | "digest" | "travel-digest" | "obstacle-digest" | "stored-digest" | "travel" | "range" | "carrier" | "frame" | "rate" | "reference" | "precond" | "scene" | "cells" | "separator" | "contact" | "verdict";
 export type CarriedCheck =
   | { readonly status: "ok"; readonly verdict: "clear" | "blocked" | "not_proven";
       readonly verified: { readonly travel: Iv; readonly clear: Iv };
       readonly contact: { readonly at: Iv; readonly body: number; readonly link: string; readonly obstacle: string; readonly drivers: Readonly<Record<string, Iv>>; readonly local: readonly [Iv, Iv] } | null;
-      readonly cells: number; readonly pairs: number }
+      readonly cells: number; readonly pairs: number;
+      /** Set for a witness under an older schema. */
+      readonly legacy?: string }
   | { readonly status: "rejected"; readonly reason: CarriedFault; readonly detail?: string };
 
 // --- the checker's own interval arithmetic --------------------------------------------------------------------
@@ -74,8 +87,11 @@ function cosL(t: Iv): Iv {
 const sinL = (t: Iv): Iv => cosL(sub(t, iv(Math.PI / 2, Math.PI / 2)));
 /** π/180 to within one ulp each way. */
 const RAD: Iv = [down(Math.PI / 180), up(Math.PI / 180)];
+/** Round 14's slack on stored frames and rates (legacy witnesses only). */
 const SLACK = 2 ** -36;
 const loose = (y: Iv): Iv => [y[0] - SLACK * Math.max(1, Math.abs(y[0])), y[1] + SLACK * Math.max(1, Math.abs(y[1]))];
+/** A stored planar u grown by chain-witness.ts's SLACK, its own formula: it holds the chain checker's own u. */
+const grownU = (u: readonly Iv[]): Iv[] => u.map((y) => [y[0] - CHAIN_SLACK * Math.max(1, Math.abs(y[0])), y[1] + CHAIN_SLACK * Math.max(1, Math.abs(y[1]))] as Iv);
 const within = (x: Iv, y: Iv) => x[0] <= x[1] && x[0] >= y[0] && x[1] <= y[1];
 const fin = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const finIv = (x: unknown): x is Iv => Array.isArray(x) && x.length === 2 && fin(x[0]) && fin(x[1]) && x[0] <= x[1];
@@ -104,9 +120,32 @@ interface Claims {
   bodies: readonly Body[]; obstacles: readonly { id: string; pieces: readonly Piece[] }[];
   cells: readonly Cell[]; clearTo: number; contact: Contact | null; verdict: string; stop: unknown; form: unknown;
 }
-export interface CarriedWitnessIn { schema: string; kind: string; travel: Travel; travelDigest: string; obstacles: Claims; assumes: unknown; arithmetic: unknown; digest: string }
+export interface CarriedWitnessIn { schema: string; kind: string; travel: Travel; travelDigest: string; obstacles: Claims; obstacleDigest?: string; storedDigest?: string; assumes: unknown; arithmetic: unknown; digest: string }
 
 const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
+/** Stored paths (spatial-schema.ts): the proof's layout, numbers that come through engine trig, free text that may quote them. */
+export const CARRIED_TRAVEL_STORED: readonly string[] = ["segments", "frames", "rates", "reference.poses", "reference.frame", "precond", "halt.detail"];
+export const CARRIED_OBSTACLES_STORED: readonly string[] = ["cells", "contact.from", "contact.to", "contact.seg", "contact.point", "contact.at", "contact.local", "stop.detail"];
+function declaredView(v: unknown, stored: readonly string[], p = ""): unknown {
+  if (Array.isArray(v)) return v.map((x) => declaredView(x, stored, `${p}[]`));
+  if (v !== null && typeof v === "object") {
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) { const q = p ? `${p}.${k}` : k; if (!stored.includes(q)) o[k] = declaredView(x, stored, q); }
+    return o;
+  }
+  return v;
+}
+/** The four digests of a `mutiny.spatial/2` carried witness, from the witness as written (its own digests ignored). */
+export function carriedSeals(w: { travel: unknown; obstacles: unknown; digest?: unknown; storedDigest?: unknown }): { travelDigest: string; obstacleDigest: string; storedDigest: string; digest: string } {
+  const { digest: _d, storedDigest: _s, ...body } = w;
+  const { travel: _t, obstacles: _o, ...head } = body;
+  return { travelDigest: sha(declaredView(w.travel, CARRIED_TRAVEL_STORED)), obstacleDigest: sha(declaredView(w.obstacles, CARRIED_OBSTACLES_STORED)), storedDigest: sha(body), digest: sha(head) };
+}
+/** A carried witness with every digest written afresh. */
+export function sealCarried<W extends { travel: unknown; obstacles: unknown }>(w: W): W & { travelDigest: string; obstacleDigest: string; storedDigest: string; digest: string } {
+  const a = carriedSeals(w), x = { ...w, travelDigest: a.travelDigest, obstacleDigest: a.obstacleDigest }, b = carriedSeals(x);
+  return { ...x, storedDigest: b.storedDigest, digest: b.digest };
+}
 function allFinite(v: unknown): boolean {
   if (typeof v === "number") return Number.isFinite(v);
   if (Array.isArray(v)) return v.every(allFinite);
@@ -362,12 +401,22 @@ const span = (a: number, b: number): Iv => [Math.min(a, b), Math.max(a, b)];
 
 /** Re-check a carried-plane witness. */
 export function checkCarriedWitness(w: CarriedWitnessIn): CarriedCheck {
-  if (w?.schema !== "mutiny.spatial/1" || w.kind !== "carried" || !w.travel || !w.obstacles) return reject("schema");
-  const { digest, ...body } = w;
-  if (!allFinite(body)) return reject("digest", "a number is not finite");
-  if (sha(body) !== digest) return reject("digest");
-  const t = w.travel;
-  if (sha(t) !== w.travelDigest) return reject("travel-digest");
+  if ((w?.schema !== "mutiny.spatial/2" && w?.schema !== "mutiny.spatial/1") || w.kind !== "carried" || !w.travel || !w.obstacles) return reject("schema");
+  if (!allFinite(w)) return reject("digest", "a number is not finite");
+  const t = w.travel, legacy = w.schema === "mutiny.spatial/1" ? "legacy schema: mutiny.spatial/1 (round 14: digests over engine trig, stored numbers unwidened)" : undefined;
+  if (!legacy) {
+    const s = carriedSeals(w);
+    if (s.travelDigest !== w.travelDigest) return reject("travel-digest");
+    if (s.obstacleDigest !== w.obstacleDigest) return reject("obstacle-digest");
+    if (s.storedDigest !== w.storedDigest) return reject("stored-digest");
+    if (s.digest !== w.digest) return reject("digest");
+  } else {
+    const { digest, ...body } = w;
+    if (sha(body) !== digest) return reject("digest");
+    if (sha(t) !== w.travelDigest) return reject("travel-digest");
+  }
+  /** A stored enclosure confirmed: it holds the checker's own exactly (round 14's within 2^-36). */
+  const held = (own: Iv, stored: Iv) => within(own, legacy ? loose(stored) : stored);
 
   // 2. The planar travel.
   const ch = t.chain, drv = t.driver;
@@ -396,14 +445,14 @@ export function checkCarriedWitness(w: CarriedWitnessIn): CarriedCheck {
   for (const [k, seg] of t.segments.entries()) {
     const T = span(seg.from, seg.to), F = frameOf(cr.drivers, T), st = t.frames[k];
     if (!st || !Array.isArray(st.A) || st.A.length !== 9 || !Array.isArray(st.b) || st.b.length !== 3 || !st.A.every(finIv) || !st.b.every(finIv)) return reject("frame", `segment ${k}`);
-    for (let i = 0; i < 9; i++) if (!within(F.A[i]!.v, loose(st.A[i]!))) return reject("frame", `segment ${k}: A[${i}]`);
-    for (let i = 0; i < 3; i++) if (!within(F.b[i]!.v, loose(st.b[i]!))) return reject("frame", `segment ${k}: b[${i}]`);
+    for (let i = 0; i < 9; i++) if (!held(F.A[i]!.v, st.A[i]!)) return reject("frame", `segment ${k}: A[${i}]`);
+    for (let i = 0; i < 3; i++) if (!held(F.b[i]!.v, st.b[i]!)) return reject("frame", `segment ${k}: b[${i}]`);
     const y = t.precond?.[k] ?? null;
     if (y !== null && (!Array.isArray(y) || y.length !== R!.n || !y.every((row) => Array.isArray(row) && row.length === R!.n && row.every(fin)))) return reject("precond", `segment ${k}`);
-    const V = rate(R!, seg.u as Iv[], T, y);
+    const V = rate(R!, grownU(seg.u as Iv[]), T, y);
     if (!V) return reject(y ? "precond" : "rate", `segment ${k}: du/dt not enclosed${y ? " with the stored Y" : ""}`);
     const sr = t.rates[k];
-    if (!Array.isArray(sr) || sr.length !== R!.n || !sr.every(finIv) || !V.every((x, i) => within(x, loose(sr[i]!)))) return reject("rate", `segment ${k}`);
+    if (!Array.isArray(sr) || sr.length !== R!.n || !sr.every(finIv) || !V.every((x, i) => held(x, sr[i]!))) return reject("rate", `segment ${k}`);
     Ys.push(y); Vs.push(V);
   }
 
@@ -411,7 +460,7 @@ export function checkCarriedWitness(w: CarriedWitnessIn): CarriedCheck {
   if (t.reference !== undefined) {
     const r = t.reference, seg0 = t.segments[0];
     if (!seg0 || r.at !== drv.from || !r.poses || !r.frame || !Array.isArray(r.frame.A) || r.frame.A.length !== 9 || !Array.isArray(r.frame.b) || r.frame.b.length !== 3) return reject("reference");
-    const um = contract(R!, seg0.u as Iv[], drv.from);
+    const um = contract(R!, grownU(seg0.u as Iv[]), drv.from);
     if (!um) return reject("reference", "no root at the start");
     const tol = (x: Iv): Iv => { const e = 1e-9 * Math.max(1, Math.abs(x[0]), Math.abs(x[1])); return [x[0] - e, x[1] + e]; };
     for (const [k, id] of R!.moving.entries()) {
@@ -440,9 +489,9 @@ export function checkCarriedWitness(w: CarriedWitnessIn): CarriedCheck {
     const seg = t.segments[c.seg];
     if (!seg || Math.min(c.from, c.to) < Math.min(seg.from, seg.to) || Math.max(c.from, c.to) > Math.max(seg.from, seg.to)) return reject("cells", `cell ${i}: outside its segment`);
     kk = c.seg; at = c.to;
-    const st = stateOf(R, cr.drivers, seg.u as Iv[], Vs[c.seg]!, Ys[c.seg]!, c.from, c.to);
+    const st = stateOf(R, cr.drivers, grownU(seg.u as Iv[]), Vs[c.seg]!, Ys[c.seg]!, c.from, c.to);
     if (!st) return reject("cells", `cell ${i}: no root at its middle`);
-    if (!st.V.every((x, j) => within(x, loose(c.rate[j]!)))) return reject("rate", `cell ${i}: du/dt`);
+    if (!st.V.every((x, j) => held(x, c.rate[j]!))) return reject("rate", `cell ${i}: du/dt`);
     for (const [p, pr] of pairs.entries()) {
       const n = c.sep[p]?.axis;
       if (!finQ3(n) || (n[0] === 0 && n[1] === 0 && n[2] === 0)) return reject("separator", `cell ${i}, pair ${p}: no axis`);
@@ -465,7 +514,7 @@ export function checkCarriedWitness(w: CarriedWitnessIn): CarriedCheck {
     const seg = t.segments[c.seg];
     if (!seg || dir === 0 || Math.sign(c.to - c.from) !== dir || (c.from - at) * dir < 0 || Math.min(c.from, c.to) < Math.min(seg.from, seg.to) || Math.max(c.from, c.to) > Math.max(seg.from, seg.to))
       return reject("contact", "outside the certified travel or before the clear prefix");
-    const st = stateOf(R, cr.drivers, seg.u as Iv[], Vs[c.seg]!, Ys[c.seg]!, c.from, c.to);
+    const st = stateOf(R, cr.drivers, grownU(seg.u as Iv[]), Vs[c.seg]!, Ys[c.seg]!, c.from, c.to);
     if (!st) return reject("contact", "no root at its middle");
     const q = c.point;
     if (!(q[2] > pr.op.band[0] && q[2] < pr.op.band[1]) || !strictlyIn(hull(pr.op.foot), ex([q[0], q[1]]))) return reject("contact", "the point is not inside the obstacle");
@@ -475,7 +524,7 @@ export function checkCarriedWitness(w: CarriedWitnessIn): CarriedCheck {
     const T = span(c.from, c.to), drivers: Record<string, Iv> = {};
     for (const d of cr.drivers) drivers[d.id] = add(P(d.from), mul(T, sub(P(d.to), P(d.from))));
     for (const d of (ch as unknown as { drivers: readonly { joint: string; from: number; to: number }[] }).drivers) drivers[d.joint] = add(P(d.from), mul(T, sub(P(d.to), P(d.from))));
-    if (Object.keys(c.at).length !== Object.keys(drivers).length || !Object.entries(drivers).every(([id, x]) => finIv(c.at[id]) && within(x, loose(c.at[id]!)))) return reject("contact", "where: the drivers' values");
+    if (Object.keys(c.at).length !== Object.keys(drivers).length || !Object.entries(drivers).every(([id, x]) => finIv(c.at[id]) && held(x, c.at[id]!))) return reject("contact", "where: the drivers' values");
     const tol = 1e-6 * Math.max(1, ...R.w);
     if (!(c.local[0] >= l.l0[0] - tol && c.local[0] <= l.l0[1] + tol && c.local[1] >= l.l1[0] - tol && c.local[1] <= l.l1[1] + tol)) return reject("contact", "where: the point on the piece");
     contact = { at: T, body: c.body, link: c.link, obstacle: c.obstacle, drivers, local: [l.l0, l.l1] };
@@ -484,5 +533,5 @@ export function checkCarriedWitness(w: CarriedWitnessIn): CarriedCheck {
   // 6. The verdict, re-derived.
   const verdict = contact ? "blocked" : T1 === drv.to && at === drv.to && !!R ? "clear" : "not_proven";
   if (o.verdict !== verdict) return reject("verdict", `stated ${o.verdict}, re-derived ${verdict}`);
-  return { status: "ok", verdict, verified: { travel: [drv.from, T1], clear: [drv.from, at] }, contact, cells: o.cells.length, pairs: pairs.length };
+  return { status: "ok", verdict, verified: { travel: [drv.from, T1], clear: [drv.from, at] }, contact, cells: o.cells.length, pairs: pairs.length, ...(legacy ? { legacy } : {}) };
 }

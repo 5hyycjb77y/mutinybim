@@ -51,7 +51,7 @@ export { checkLiftMove, groundHinge, liftAt, risingButt, risingButtMargin, swing
 export { checkLiftWitness, type LiftCheck, type LiftFault, type LiftWitnessIn } from "./geometry/lift-witness";
 export { checkCrossedMove, recheckCrossed, type BoredWall, type CrossedAnswer, type CrossedOptions, type CrossedPiece, type CrossedRequirement, type CrossedRow, type CrossedSpec, type CrossedWitness } from "./geometry/crossed";
 export { checkCrossedWitness, spatialDigest, LEGACY_CROSSED_SCHEMA, type CrossedVerdictC } from "./geometry/crossed-witness";
-export { SPATIAL_SCHEMA, type SpatialEnvelope, type SpatialKind } from "./geometry/spatial-schema";
+export { LEGACY_SPATIAL_SCHEMAS, portableAtan2Deg, portableSinCosDeg, SPATIAL_SCHEMA, type SpatialEnvelope, type SpatialKind } from "./geometry/spatial-schema";
 export { cardanDrive, CARDAN_DEFAULTS, closedDouble, earReach, hookeOut, hookeRatio, type CardanDrive } from "./geometry/crossed-templates";
 export { checkReadingMove, checkValve, faucetArea, faucetCartridge, faucetEdgePlay, FAUCET_DEFAULTS, lensArea, VALVE_DEFAULTS, valveLift, valveThresholdPreload, type FaucetDims, type Reading, type ReadingAnswer, type ReadingRow, type ReadingWitness, type ValveDims } from "./geometry/readings";
 export { checkReadingWitness, type ReadingVerdict, type ReadingWitnessIn } from "./geometry/readings-witness";

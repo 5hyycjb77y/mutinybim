@@ -6,13 +6,21 @@ import {
   checkReadingMove, checkValve, faucetArea, faucetCartridge, faucetEdgePlay, FAUCET_DEFAULTS, lensArea, readingValue, VALVE_DEFAULTS, valveLift,
   valveThresholdPreload, type ReadingAnswer, type ReadingWitness,
 } from "../src/geometry/readings";
-import { checkReadingWitness, type ReadingWitnessIn } from "../src/geometry/readings-witness";
+import { checkReadingWitness, sealReading, type ReadingWitnessIn } from "../src/geometry/readings-witness";
 
 const F = FAUCET_DEFAULTS, V = VALVE_DEFAULTS;
 const read = (w: ReadingWitness) => checkReadingWitness(w as unknown as ReadingWitnessIn);
 const row = (a: ReadingAnswer, id: string) => a.rows.find((r) => r.id === id)!;
 const inside = (x: number, v: readonly [number, number] | null, slop = 0) => !!v && v[0] - slop <= x && x <= v[1] + slop;
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+/** A tamper on a copy (through a flat view of its two parts), every digest re-sealed: only the content check can refuse it. */
+function tamper(base: ReadingWitness, f: (w: any) => void, seal = true): ReadingWitness {
+  const w = clone(base) as any;
+  f({ get rows() { return w.obstacles.rows; }, get readings() { return w.obstacles.readings; }, get segments() { return w.travel.segments; }, obstacles: w.obstacles, travel: w.travel });
+  return seal ? sealReading(w) : w;
+}
+/** The same witness as round 14 wrote it: flat, no schema, no digests. */
+const round14 = (w: ReadingWitness) => { const c = clone(w); return { kind: "reading", ...c.travel, readings: c.obstacles.readings, rows: c.obstacles.rows, arithmetic: c.arithmetic }; };
 
 describe("closed forms", () => {
   it("the lens of two equal circles: the ends, and a half-overlap against a direct segment sum", () => {
@@ -117,22 +125,59 @@ describe("tampers, each re-read", () => {
   ];
   for (const [name, base, mutate, reason] of cases) it(`rejects ${name}`, () => {
     expect(read(base).ok).toBe(true);
-    const w = clone(base);
-    mutate(w);
-    const v = read(w);
+    const raw = read(tamper(base, mutate, false));
+    expect(!raw.ok && raw.reason).toMatch("digest");
+    const v = read(tamper(base, mutate));
     expect(v.ok).toBe(false);
     if (!v.ok && reason !== "krawczyk") expect(v.reason).toBe(reason);
+    // The same tamper on the round-14 form (no digests) is refused by the content check alone.
+    const old = round14(base) as any;
+    mutate({ get rows() { return old.rows; }, get readings() { return old.readings; }, get segments() { return old.segments; } });
+    expect(read(old).ok).toBe(false);
+  });
+  it("rejects a false Clear on a halted travel", () => {
+    const mv = faucetCartridge(F), j = mv.chain.joints[0]!;
+    // A stop at 30° on the spindle: the travel from the off stop halts there.
+    const halted = checkReadingMove({ ...mv, chain: { ...mv.chain, joints: [{ ...j, stops: { min: 30, max: 200 } } as typeof j] } });
+    expect(halted.witness.travel.state).toBe("halted");
+    const v = read(tamper(halted.witness, (w) => { w.obstacles.verdict = "clear"; w.obstacles.stop = null; }));
+    expect(!v.ok && v.reason).toBe("verdict");
   });
   it("counts at least 12 tampers", () => { expect(cases.length).toBeGreaterThanOrEqual(12); });
   it("an under-claim stands: not_proven on a met row is accepted", () => {
-    const w = clone(met) as any;
-    w.rows[0].status = "not_proven";
+    const w = tamper(met, (x) => { x.rows[0].status = "not_proven"; });
     const v = read(w);
     expect(v.ok && v.rows[0]!.status).toBe("met");
   });
   it("refuses a spatial witness (another kind)", () => {
-    const v = read({ ...clone(met), kind: "lift" } as any);
+    const v = read(sealReading({ ...clone(met), kind: "lift" }) as any);
     expect(!v.ok && v.reason).toBe("kind");
+  });
+});
+
+describe("the spatial envelope (spatial-schema.ts)", () => {
+  const met = checkReadingMove(faucetCartridge(F)).witness;
+  it("writes mutiny.spatial/2, kind reading, with the four digests", () => {
+    expect(met.schema).toBe("mutiny.spatial/2");
+    expect(met.kind).toBe("reading");
+    for (const k of ["travel", "travelDigest", "obstacles", "obstacleDigest", "storedDigest", "digest"]) expect(k in met).toBe(true);
+    expect(read(met)).toMatchObject({ ok: true, verdict: "clear" });
+    expect((read(met) as { legacy?: string }).legacy).toBeUndefined();
+  });
+  it("editing a requirement leaves travelDigest alone; a stored number edited unsealed fails its seal only", () => {
+    const a = checkReadingMove(faucetCartridge(F)).witness, b = checkReadingMove(faucetCartridge({ ...F, area: 120 })).witness;
+    expect(b.travelDigest).toBe(a.travelDigest);
+    expect(b.obstacleDigest).not.toBe(a.obstacleDigest);
+    const x = tamper(a, (w) => { const v = w.rows[1].pieces[0].value; w.rows[1].pieces[0].value = [v[0] - 1, v[1]]; }, false);
+    expect(x.obstacleDigest).toBe(a.obstacleDigest);
+    const v = read(x);
+    expect(!v.ok && v.reason).toBe("stored-digest");
+  });
+  it("reads a round-14 witness and says legacy", () => {
+    const v = read(round14(met) as any);
+    expect(v.ok && v.verdict).toBe("clear");
+    expect(v.ok && v.legacy).toMatch("round-14");
+    expect(read({ ...round14(met), schema: "mutiny.spatial/9" } as any).ok).toBe(false);
   });
 });
 

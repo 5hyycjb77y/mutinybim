@@ -4,16 +4,19 @@
 // closed forms accepted, ≥ 12 tampers rejected, verdict parity on fixed seeds, no Blocked or Not proven turned
 // Clear, all in under 5 s in plain node.
 import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
-import { checkCrossedMove, recheckCrossed, spatialDigest, type CrossedSpec, type CrossedWitness, type V3 } from "../src/geometry/crossed";
+import { checkCrossedMove, recheckCrossed, sealCrossed, spatialDigest, type CrossedSpec, type CrossedWitness, type V3 } from "../src/geometry/crossed";
+import { CROSSED_TRAVEL_STORED, declaredView } from "../src/geometry/crossed-witness";
 import { cardanDrive, CARDAN_DEFAULTS, closedDouble, earReach, hookeOut, hookeRatio, type CardanDrive } from "../src/geometry/crossed-templates";
 
 const drive = (over: Partial<CardanDrive>) => cardanDrive({ ...CARDAN_DEFAULTS, ...over });
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
-/** Re-seal both digests after a tamper, as a forger would: the checker must catch the forgery on the maths. */
-function reseal(w: CrossedWitness): CrossedWitness {
-  const travelDigest = spatialDigest(w.travel), obstacles = { ...w.obstacles, travelDigest };
-  const { digest: _d, ...body } = { ...w, travelDigest, obstacles, obstacleDigest: spatialDigest(obstacles) };
-  return { ...body, digest: spatialDigest(body) };
+/** Re-seal every digest after a tamper, as a forger would: the checker must catch the forgery on the maths. */
+const reseal = (w: CrossedWitness): CrossedWitness => sealCrossed(w);
+/** The same witness as round 14 wrote it (`mutiny.spatial/1`): every digest over every number as written. */
+function round14(w: CrossedWitness): CrossedWitness {
+  const { digest: _d, storedDigest: _s, ...x } = clone(w) as any;
+  x.schema = "mutiny.spatial/1"; x.travelDigest = spatialDigest(x.travel); x.obstacles.travelDigest = x.travelDigest; x.obstacleDigest = spatialDigest(x.obstacles);
+  return { ...x, digest: spatialDigest(x) };
 }
 const inside = (x: number, v: readonly [number, number]) => v[0] <= x && x <= v[1];
 
@@ -168,12 +171,21 @@ describe("tampers, each re-sealed so only the maths can catch it", () => {
 
 describe("the spatial envelope (spatial-schema.ts)", () => {
   const w = checkCrossedMove(drive({ beta: 30, bore: 70 })).witness;
-  /** A witness as written before 14 Dec: the old string and no envelope digest; travel and obstacles unchanged. */
-  const legacy = (x: CrossedWitness) => { const { digest: _d, ...rest } = clone(x); return { ...rest, schema: "mutiny.witness.spatial/1" } as unknown as CrossedWitness; };
-  it("writes mutiny.spatial/1 with an envelope digest over the rest", () => {
-    expect(w.schema).toBe("mutiny.spatial/1");
-    const { digest, ...body } = w;
-    expect(digest).toBe(`sha256:${sha256HexOf(canonicalJson(body))}`);
+  /** A witness as written before round 14: the old string and no envelope digest. */
+  const legacy = (x: CrossedWitness) => { const { digest: _d, ...rest } = round14(x); return { ...rest, schema: "mutiny.witness.spatial/1" } as unknown as CrossedWitness; };
+  it("writes mutiny.spatial/2: digest over the head, storedDigest over every number as written", () => {
+    expect(w.schema).toBe("mutiny.spatial/2");
+    const { digest, storedDigest, travel: _t, obstacles: _o, ...head } = w;
+    expect(digest).toBe(`sha256:${sha256HexOf(canonicalJson(head))}`);
+    const { digest: _d, storedDigest: _s, ...body } = w;
+    expect(storedDigest).toBe(`sha256:${sha256HexOf(canonicalJson(body))}`);
+  });
+  it("reads a round-14 witness (mutiny.spatial/1) and says so; a stale one is refused", () => {
+    const v = recheckCrossed(round14(w));
+    expect(v.ok && v.verdict).toBe("clear");
+    expect(v.ok && v.legacy).toMatch("round 14");
+    const t = round14(w) as any; t.travel.segments[3].bodies[0].box[0] -= 1e-9;
+    expect(recheckCrossed(t).ok).toBe(false);
   });
   it("reads a legacy witness and says so; the same tampers still fail under the old string", () => {
     const v = recheckCrossed(legacy(w));
@@ -193,16 +205,19 @@ describe("the spatial envelope (spatial-schema.ts)", () => {
     expect(!a.ok && a.reason).toBe("digest");
     const c = clone(w) as any; c.travel.spec.to = 359;
     expect(recheckCrossed(c).ok).toBe(false);
+    const d = clone(w) as any; d.travel.segments[2].bodies[0].box[1] += 1e-9;
+    const r = recheckCrossed(d);
+    expect(!r.ok && r.reason).toBe("stored-digest");
+    const e = clone(w) as any; e.travel.spec.from = 1e-9;
+    const q = recheckCrossed(e);
+    expect(!q.ok && q.reason).toBe("travel-digest");
   });
   it("refuses another kind, re-sealed or not", () => {
     for (const kind of ["lift", "carried"]) {
-      const x = { ...clone(w), kind } as any;
-      const { digest: _d, ...body } = x;
-      x.digest = spatialDigest(body);
-      const v = recheckCrossed(x);
+      const v = recheckCrossed(sealCrossed({ ...clone(w), kind } as any));
       expect(!v.ok && v.reason).toBe("kind");
     }
-    expect(recheckCrossed({ ...clone(w), schema: "mutiny.spatial/2" } as any).ok).toBe(false);
+    expect(recheckCrossed({ ...clone(w), schema: "mutiny.spatial/3" } as any).ok).toBe(false);
   });
 });
 
@@ -222,10 +237,12 @@ describe("parity, honesty, digests, speed", () => {
       if (a.verdict === "clear") expect(o.depth).toBeLessThan(0);
     }
   });
-  it("the digest is bim-kernel's sha256 of canonical JSON, part by part", () => {
+  it("the digest is bim-kernel's sha256 of canonical JSON, part by part, over each part's declared view", () => {
     const w = checkCrossedMove(drive({ beta: 40 })).witness;
-    expect(w.travelDigest).toBe(`sha256:${sha256HexOf(canonicalJson(w.travel))}`);
-    expect(w.obstacleDigest).toBe(`sha256:${sha256HexOf(canonicalJson(w.obstacles))}`);
+    expect(w.travelDigest).toBe(`sha256:${sha256HexOf(canonicalJson(declaredView(w.travel, CROSSED_TRAVEL_STORED)))}`);
+    const { claims: _c, ...declared } = w.obstacles;
+    expect(w.obstacleDigest).toBe(`sha256:${sha256HexOf(canonicalJson(declared))}`);
+    expect(JSON.stringify(declaredView(w.travel, CROSSED_TRAVEL_STORED))).not.toMatch(/"segments"|"box"|"mid"|"enclosure"/);
   });
   it("an obstacle edit leaves the travel digest alone; the stored preconditioner is optional", () => {
     const a = checkCrossedMove(drive({ beta: 20 })), b = checkCrossedMove(drive({ beta: 20, bore: 61 })), c = checkCrossedMove(drive({ beta: 20 }), { storeY: false });

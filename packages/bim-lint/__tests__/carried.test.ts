@@ -12,9 +12,9 @@
  *  - all of it in plain node in well under 5 s, and a Set under 1.5 s.
  */
 import { certifyChain } from "../src/geometry/chain";
-import { carriedDigestOf, carriedEnclose, carriedExcess, carriedPoseAt, carriedTravelDigestOf, checkCarriedMove, jibHookAt, luffCylinderLength, slewingJib, type CarriedWitness, type SlewingJibDims } from "../src/geometry/carried";
+import { carriedDigestOf, carriedEnclose, carriedExcess, carriedPoseAt, checkCarriedMove, jibHookAt, luffCylinderLength, sealCarried, slewingJib, type CarriedWitness, type SlewingJibDims } from "../src/geometry/carried";
 import { checkCarriedWitness, type CarriedWitnessIn } from "../src/geometry/carried-witness";
-import { canonicalJson } from "@permitzip/bim-kernel";
+import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
 
 type Iv = readonly [number, number];
 const has = (x: Iv, v: number, slop = 1e-9) => x[0] - slop * Math.max(1, Math.abs(v)) <= v && v <= x[1] + slop * Math.max(1, Math.abs(v));
@@ -27,10 +27,7 @@ const check = (w: CarriedWitness) => checkCarriedWitness(w as unknown as Carried
 function forge(w: CarriedWitness, f: (x: any) => void): CarriedWitness {
   const x = structuredClone(w) as any;
   f(x);
-  x.travelDigest = carriedTravelDigestOf(x.travel);
-  const { digest: _d, ...body } = x;
-  x.digest = carriedDigestOf(body);
-  return x;
+  return sealCarried(x) as CarriedWitness;
 }
 const reason = (w: CarriedWitness) => { const c = check(w); return c.status === "rejected" ? c.reason : `accepted:${c.verdict}`; };
 const hook = (d: SlewingJibDims) => ({ body: { link: "jib", pieces: [] }, point: [d.jib ?? 30000, 0] as const, w: 0 });
@@ -183,7 +180,7 @@ describe("tamper mutations (each re-digested)", () => {
   it("refuses an edit without re-digesting, and a stale travel digest", () => {
     const x = structuredClone(clear) as any;
     x.obstacles.clearTo = 0.5;
-    expect(reason(x)).toBe("digest");
+    expect(reason(x)).toBe("obstacle-digest");
     const y = structuredClone(clear) as any;
     y.travel.carrier.drivers[1].to = 61;
     const { digest: _d, ...body } = y;
@@ -191,6 +188,67 @@ describe("tamper mutations (each re-digested)", () => {
     expect(reason(y)).toBe("travel-digest");
   });
   it("has at least 12 mutations", () => expect(cases.length).toBeGreaterThanOrEqual(12));
+});
+
+describe("clearance from the checker's own boxes (stored numbers never make it more optimistic)", () => {
+  const clear = checkCarriedMove(slewingJib(CLEAR)).witness;
+  const blocked = checkCarriedMove(slewingJib(BEAM_HIT)).witness;
+  const np = checkCarriedMove(slewingJib(TIGHT)).witness;
+  const S36 = 2 ** -36, S38 = 2 ** -38, S42 = 2 ** -42;
+  const widest = (xs: readonly Iv[]) => xs.reduce((b, v, j) => (v[1] - v[0] > xs[b]![1] - xs[b]![0] ? j : b), 0);
+  const narrowLo = (v: Iv, e: number): Iv => [v[0] + e * Math.max(1, Math.abs(v[0])), v[1]];
+  /** As round 14 wrote it (mutiny.spatial/1): digest and travelDigest over every number, no obstacleDigest. */
+  const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
+  function round14(w: CarriedWitness): any {
+    const { digest: _d, storedDigest: _s, obstacleDigest: _o, ...x } = structuredClone(w) as any;
+    x.schema = "mutiny.spatial/1"; x.travelDigest = sha(x.travel);
+    return { ...x, digest: sha(x) };
+  }
+  it("refuses a stored frame narrowed by less than round 14's 2^-36 slack (2^-38, past the checker's own)", () => {
+    for (const w of [clear, blocked, np]) {
+      const x = forge(w, (y) => { const A = y.travel.frames[0].A, i = widest(A); A[i] = narrowLo(A[i], S38); });
+      expect(S38).toBeLessThan(S36);
+      expect(reason(x)).toBe("frame");
+    }
+  });
+  it("round 14's rule would have taken that narrowed frame: its witness reads as legacy and still decides from its own frame", () => {
+    const old = round14(clear);
+    const A = old.travel.frames[0].A, i = widest(A);
+    A[i] = narrowLo(A[i], S38);
+    old.travelDigest = sha(old.travel);
+    const { digest: _d, ...body } = old;
+    old.digest = sha(body);
+    const c = check(old);
+    expect(c.status === "ok" && c.legacy).toMatch("round 14");
+    expect(c.status === "ok" && c.verdict).toBe("clear");
+  });
+  it("refuses a stored du/dt narrowed by less than the slack, per segment and per cell", () => {
+    const x = forge(clear, (y) => { const r = y.travel.rates[0], i = widest(r); r[i] = narrowLo(r[i], S38); });
+    expect(reason(x)).toBe("rate");
+    const z = forge(clear, (y) => { const r = y.obstacles.cells[0].rate, i = widest(r); r[i] = narrowLo(r[i], S38); });
+    expect(reason(z)).toBe("rate");
+  });
+  it("a planar u narrowed by less than the chain checker's SLACK never flips a verdict (the checker reads it grown)", () => {
+    for (const w of [clear, blocked, np]) {
+      const before = check(w);
+      const x = forge(w, (y) => { for (const sg of y.travel.segments) sg.u = sg.u.map((v: Iv) => [v[0] + S42 * Math.max(1, Math.abs(v[0])), v[1] - S42 * Math.max(1, Math.abs(v[1]))]); });
+      const after = check(x);
+      if (after.status === "ok") {
+        expect(before.status === "ok" && after.verdict).toBe(before.status === "ok" ? before.verdict : "");
+        expect(after.verified).toEqual(before.status === "ok" ? before.verified : null);
+      }
+    }
+  });
+  it("stored frames and rates widened (any hull of the checker's own) change no decision", () => {
+    for (const w of [clear, blocked, np]) {
+      const wide = (v: Iv): Iv => [v[0] - 1e-3, v[1] + 1e-3];
+      const x = forge(w, (y) => { for (const f of y.travel.frames) { f.A = f.A.map(wide); f.b = f.b.map(wide); } y.travel.rates = y.travel.rates.map((r: Iv[]) => r.map(wide)); for (const c of y.obstacles.cells) c.rate = c.rate.map(wide); });
+      const a = check(w), b = check(x);
+      expect(b.status).toBe("ok");
+      expect(b.status === "ok" && b.verdict).toBe(a.status === "ok" ? a.verdict : "");
+      expect(b.status === "ok" && b.verified).toEqual(a.status === "ok" ? a.verified : null);
+    }
+  });
 });
 
 // A float separating-axis sweep, independent of both: two convex prisms overlap iff no face normal or edge-pair axis separates them.

@@ -33,16 +33,17 @@
  * Other links read their pose from the segment's root enclosure u (natural form). w is affine in q, so its
  * natural interval is already exact up to rounding.
  *
- * The witness (`mutiny.spatial/1`, kind "lift"; the envelope is spatial-schema.ts) keeps two parts apart, as the
- * planar digest split does:
+ * The witness (`mutiny.spatial/2`, kind "lift"; the envelope and its digest rule are spatial-schema.ts) keeps two
+ * parts apart, as the planar digest split does:
  *   travel        the kinematic proof only (chain, driver, lift laws, planar segments, each segment's lift
  *                 enclosures, the reference pose, an optional stored preconditioner Y per segment) and
- *                 travelDigest, the sha256 of its canonical JSON. Editing an obstacle leaves it unchanged.
+ *                 travelDigest, the sha256 of its declared view. Editing an obstacle leaves it unchanged.
  *   obstacles     bodies, obstacles, cells with a separator per pair, the contact, clearTo, verdict and stop, and
- *                 obstacleDigest, the sha256 of its canonical JSON.
- * `digest` covers the whole envelope. lift-witness.ts re-checks it without importing this file.
+ *                 obstacleDigest, the sha256 of its declared view.
+ * `digest` names the whole by its declared parts and `storedDigest` seals every number as written (the stored-path
+ * table is lift-witness.ts's). lift-witness.ts re-checks it without importing this file.
  */
-import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+import { liftSeals, sealLift } from "./lift-witness";
 import { certifyChain, type ChainHalt, type ChainRun, type ChainSegment, type P2, type PlanarChain } from "./chain";
 import { DEG_TO_RAD, add, cosI, mul, pt, recip, sinI, sub, type I } from "./interval";
 import { SPATIAL_SCHEMA, type SpatialEnvelope } from "./spatial-schema";
@@ -162,10 +163,13 @@ export interface LiftAnswer {
   readonly ms: { readonly travel: number; readonly obstacles: number };
 }
 
-const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
-export const travelDigestOf = (t: LiftTravel) => sha(t);
-export const obstacleDigestOf = (o: LiftClaims) => sha(o);
-export const liftDigestOf = (w: Omit<LiftWitness, "digest">) => sha(w);
+/** The declared digests (spatial-schema.ts); lift-witness.ts holds the stored-path table. */
+export const travelDigestOf = (t: LiftTravel) => liftSeals({ travel: t, obstacles: null }).travelDigest;
+export const obstacleDigestOf = (o: LiftClaims) => liftSeals({ travel: null, obstacles: o }).obstacleDigest;
+/** The envelope's declared digest and its seal over every number as written. */
+export const liftDigestOf = (w: Omit<LiftWitness, "digest" | "storedDigest">) => liftSeals(w).digest;
+export const liftStoredDigestOf = (w: Omit<LiftWitness, "digest" | "storedDigest">) => liftSeals(w).storedDigest;
+export { sealLift };
 
 // --- poses and lifts over a cell -------------------------------------------------------------------------------
 const meet = (a: I, b: I): I => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
@@ -463,11 +467,7 @@ export function checkLiftMove(move: LiftMove): LiftAnswer {
     stop = { reason: proof.state === "not-proven" ? proof.reason : "bind-or-unresolved", detail: proof.state === "not-proven" ? proof.detail : "" };
   } else verdict = "clear";
   const claims: LiftClaims = { bodies: move.bodies, obstacles: move.obstacles, cells, clearTo, ...(holdClearTo !== undefined ? { holdClearTo } : {}), contact, verdict, stop, form: LIFT_FORM };
-  const body: Omit<LiftWitness, "digest"> = {
-    schema: SPATIAL_SCHEMA, kind: "lift", travel, travelDigest: travelDigestOf(travel), obstacles: claims, obstacleDigest: obstacleDigestOf(claims),
-    assumes: [CONVEX_PIECES, LIFT_RIGID], arithmetic: LIFT_ARITHMETIC,
-  };
-  const witness: LiftWitness = { ...body, digest: liftDigestOf(body) };
+  const witness: LiftWitness = sealLift({ schema: SPATIAL_SCHEMA, kind: "lift" as const, travel, obstacles: claims, assumes: [CONVEX_PIECES, LIFT_RIGID], arithmetic: LIFT_ARITHMETIC });
   const t2 = now();
   return {
     verdict,

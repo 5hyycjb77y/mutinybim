@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { BUILT, certifiableBy, classOf, JUDGED_3D, JUDGED_ELASTIC, JUDGED_VEHICLE, MECHANISMS, NEEDS, needs, needsNow, phaseTable, recount, statusOf, type Capability, type MechClass, type Need } from "../catalog";
+import { BUILT, certifiableBy, classOf, JUDGED_3D, JUDGED_ELASTIC, JUDGED_VEHICLE, MECHANISMS, NEEDS, needs, needsNow, phaseTable, READ_E, READ_S, recount, statusOf, TIER_3D, TIER_C, type Capability, type MechClass, type Need } from "../catalog";
 
 const count = <T extends string>(xs: T[]) => xs.reduce<Record<string, number>>((o, x) => ({ ...o, [x]: (o[x] ?? 0) + 1 }), {});
 
@@ -64,27 +64,58 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
     expect(certifiableBy(["CHAIN", "GEAR", "ROLL", "WRAP", "CAM", "FLEX"]).certifiable).toHaveLength(360);
   });
 
-  it("strict, with the judgement screens: 262 fully, 91 partly, 7 not yet", () => {
-    const r = recount();
-    console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
-    expect(r.totals).toEqual({ fully: 262, partly: 91, not: 7 });
-    expect(r.blockers.map((b) => [b.need, b.blocks, b.unlocksAlone])).toEqual([
-      ["CAM-FORCE", 21, 20], ["3D", 40, 18], ["ELASTIC", 13, 12], ["DOF3+", 31, 8], ["FLEX-PAVE", 6, 4],
-      ["VEHICLE-STEER", 4, 4], ["C-CYL", 3, 3], ["S", 6, 2], ["E", 4, 1],
-    ]);
-    expect(r.rows.filter((x) => x.status === "not").map((x) => x.mechanism.id)).toEqual(["M141", "M143", "M186", "M204", "M277", "M279", "M360"]);
+  const TIERS: Need[] = ["3D-W", "3D-M", "3D-K", "S-PLANAR", "E-PLANAR"];
+  const ROUND14 = BUILT.filter((n) => !TIERS.includes(n));
+
+  it("before the 3D tiers and readings (round 14's built set): 262 fully, 91 partly, 7 not yet", () => {
+    expect(recount({ built: ROUND14 }).totals).toEqual({ fully: 262, partly: 91, not: 7 });
   });
 
-  it("fields only (no hand lists): 292 / 65 / 3, so the judgement screens cost 30 rows", () => {
+  it("strict, with W, M, K and the S/E readings built: 270 fully, 86 partly, 4 not yet (+8 rows, each named)", () => {
+    const r = recount(), before = recount({ built: ROUND14 });
+    console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
+    expect(r.totals).toEqual({ fully: 270, partly: 86, not: 4 });
+    const moved = r.rows.filter((x, i) => x.status === "fully" && before.rows[i]!.status !== "fully");
+    const basis = (id: string) => r.rows.find((x) => x.mechanism.id === id)!.needs.filter((n) => TIERS.includes(n.need)).map((n) => n.need);
+    expect(Object.fromEntries(moved.map((x) => [x.mechanism.id, basis(x.mechanism.id)]))).toEqual({
+      M084: ["3D-W"], M204: ["S-PLANAR"], M258: ["3D-W"], M260: ["S-PLANAR"], M269: ["3D-W"], M345: ["3D-M"], M346: ["3D-M"], M354: ["3D-M"],
+    });
+    expect(r.blockers.map((b) => [b.need, b.blocks, b.unlocksAlone])).toEqual([
+      ["CAM-FORCE", 21, 20], ["ELASTIC", 13, 13], ["TIER-PAVE", 32, 10], ["DOF3+", 31, 8], ["FLEX-PAVE", 6, 4],
+      ["VEHICLE-STEER", 4, 4], ["3D-SE3", 5, 3], ["3D-M-ROWS", 3, 3], ["3D-K-CHAIN", 12, 0], ["3D-S3", 1, 0],
+    ]);
+    expect(r.rows.filter((x) => x.status === "not").map((x) => x.mechanism.id)).toEqual(["M141", "M143", "M277", "M279"]);
+  });
+
+  it("the plan's 284 holds only if every tier composed with pavings and every coupling: 14 rows wait on that", () => {
+    const strict = recount(), composed = recount({ compose: true });
+    expect(composed.totals).toEqual({ fully: 284, partly: 72, not: 4 });
+    const waiting = composed.rows.filter((x, i) => x.status === "fully" && strict.rows[i]!.status !== "fully").map((x) => x.mechanism.id);
+    expect(waiting).toEqual(["M097", "M105", "M209", "M225", "M244", "M271", "M272", "M275", "M290", "M292", "M298", "M305", "M350", "M352"]);
+    // The faucet (dof 2) is read along one driver; both its drivers at once need a paving.
+    expect(statusOf(MECHANISMS.find((m) => m.id === "M209")!).missing).toEqual(["TIER-PAVE"]);
+  });
+
+  it("fields only (no hand lists): 292 / 65 / 3, so the judgement screens cost 22 rows", () => {
     expect(recount({ judgement: false }).totals).toEqual({ fully: 292, partly: 65, not: 3 });
+  });
+
+  it("every 3D, C, S and E row has a tier or a reading, so no row is left needing the bare '3D'", () => {
+    for (const id of Object.keys(JUDGED_3D)) expect(TIER_3D[id]).toBeDefined();
+    const by = (c: string) => MECHANISMS.filter((m) => m.pairs.includes(c as never) && !m.envelopeOverride && !JUDGED_VEHICLE[m.id]).map((m) => m.id);
+    for (const id of by("C")) expect(TIER_C[id]).toBeDefined();
+    for (const id of by("S")) expect(READ_S[id]).toBeDefined();
+    for (const id of by("E")) expect(READ_E[id]).toBeDefined();
+    expect(recount().rows.filter((x) => x.needs.some((n) => n.need === "3D" || n.need === "S" || n.need === "E" || n.need === "C-CYL"))).toEqual([]);
   });
 
   it("a row is fully only when every need is built; envelope overrides need nothing", () => {
     const row = (id: string) => MECHANISMS.find((m) => m.id === id)!;
     expect(statusOf(row("M013")).status).toBe("fully"); // accordion patio door: CHAIN + ROLL
     expect(statusOf(row("M351")).missing).toEqual(["CAM-FORCE"]); // disk cam, spring-held follower
-    expect(statusOf(row("M246")).missing.sort()).toEqual(["3D", "DOF3+"]); // six-axis arm
-    expect(statusOf(row("M204")).status).toBe("not"); // ball check: S only
+    expect(statusOf(row("M246")).missing.sort()).toEqual(["3D-S3", "DOF3+"]); // six-axis arm
+    expect(statusOf(row("M204")).status).toBe("fully"); // ball check: S read as planar
+    expect(needsNow(row("M204"))).toEqual([{ need: "S-PLANAR", basis: "judgement", why: "pair S, read as planar (readings.ts)" }]);
     expect(needsNow(row("M006"))).toEqual([]); // envelope override
     expect(needsNow(row("M140"))).toEqual([{ need: "VEHICLE", basis: "judgement", why: "vehicle row" }]);
     expect(needsNow(row("M140"), { judgement: false }).map((n) => n.need)).toContain("S");
@@ -93,10 +124,10 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   });
 
   it("every built need names its commit, and the hand lists name real rows", () => {
-    expect([...BUILT].sort()).toEqual(["CAM", "CHAIN", "DOF2", "FLEX", "GEAR", "H", "ROLL", "VEHICLE", "WRAP"]);
+    expect([...BUILT].sort()).toEqual(["3D-K", "3D-M", "3D-W", "CAM", "CHAIN", "DOF2", "E-PLANAR", "FLEX", "GEAR", "H", "ROLL", "S-PLANAR", "VEHICLE", "WRAP"]);
     for (const n of BUILT) expect(NEEDS[n].built).toMatch(/^[0-9a-f]{8}/);
     const ids = new Set(MECHANISMS.map((m) => m.id));
-    for (const id of [...Object.keys(JUDGED_3D), ...Object.keys(JUDGED_ELASTIC), ...Object.keys(JUDGED_VEHICLE)]) expect(ids.has(id)).toBe(true);
+    for (const id of [...Object.keys(JUDGED_3D), ...Object.keys(JUDGED_ELASTIC), ...Object.keys(JUDGED_VEHICLE), ...Object.keys(TIER_3D), ...Object.keys(TIER_C), ...Object.keys(READ_S), ...Object.keys(READ_E)]) expect(ids.has(id)).toBe(true);
     const all: Need[] = Object.keys(NEEDS) as Need[];
     expect(recount({ built: all }).totals).toEqual({ fully: 360, partly: 0, not: 0 });
   });
