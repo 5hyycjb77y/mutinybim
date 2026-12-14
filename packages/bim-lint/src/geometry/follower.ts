@@ -23,14 +23,27 @@
  *     contracts the enclosure, as the real trailer does, instead of wrapping it wider.
  * exp, like cos and sin, is Math.exp widened by 4 ulps each way: hardened, not proven.
  * If no a priori box is found the run returns null (the caller fails closed).
+ *
+ * A tiller (a rear-steered trailer: the ladder truck's tillerman) steers the follower's axle by the
+ * declared law δ = −g·ψ (g the gain; + left, so the rear swings out of the turn). The axle then rolls
+ * along its own heading turned by δ: the pin and axle share their speed along the trailer, σ = cos ψ +
+ * eκ sin ψ per unit of leader path, and across it the pin moves sin ψ − eκ cos ψ while the axle moves
+ * σ·tan δ, so the trailer turns at (sin ψ − eκ cos ψ + σ·tan gψ)/L_t, which folds to
+ *
+ *   dψ/ds = κ − (sin mψ − eκ cos mψ) / (L_t·cos gψ),   m = 1 + g,
+ *
+ * the untillered equation at g = 0. Same integrator; cos gψ must stay positive (|gψ| < 90°: the caller
+ * bounds it), else F is unbounded and the run returns null.
  */
-import { add, cosI, mul, neg, out, pt, recip, sinI, sub, type I } from "./interval";
+import { add, cosI, mul, neg, out, pt, recip, sinI, sqr, sub, type I } from "./interval";
 
 export interface FollowerSpec {
   /** mm, hitch pin to the follower's axle midpoint (> 0). */
   readonly length: number;
   /** mm, hitch pin behind the leader's reference point (negative: ahead of it). */
   readonly offset: number;
+  /** A tillerman's gain g: the follower's axle steers δ = −g·ψ (absent or 0: unsteered). */
+  readonly tiller?: number;
 }
 export interface FollowerRun {
   /** Grid steps over the segment (a power of two). */
@@ -73,13 +86,27 @@ export function followerRun(spec: FollowerSpec, Ls: number | I, k0: number | I, 
   if (!(spec.length > 0) || !Number.isFinite(spec.length) || !Number.isFinite(spec.offset) || ![...L, ...K0, ...K1, ...Y0].every(Number.isFinite)) return null;
   const iLt = recip(pt(spec.length)), e = pt(spec.offset), same = K0[0] === K1[0] && K0[1] === K1[1], DK = same ? pt(0) : sub(K1, K0);
   const kOf = (F: I): I => (same ? K0 : add(K0, mul(DK, F)));
-  const eiLt = mul(e, iLt);
+  const eiLt = mul(e, iLt), g = spec.tiller ?? 0;
+  if (!(Number.isFinite(g) && g >= 0)) return null;
   /** F(ψ, κ) = Ls·(κ − (sin ψ − eκ cos ψ)/L_t). */
-  const F = (Y: I, K: I): I => mul(L, sub(K, mul(sub(sinI(Y), mul(mul(e, K), cosI(Y))), iLt)));
+  let F = (Y: I, K: I): I => mul(L, sub(K, mul(sub(sinI(Y), mul(mul(e, K), cosI(Y))), iLt)));
   /** ∂F/∂ψ = −Ls·(cos ψ + eκ sin ψ)/L_t. */
-  const Fpsi = (Y: I, K: I): I => neg(mul(L, mul(add(cosI(Y), mul(mul(e, K), sinI(Y))), iLt)));
+  let Fpsi = (Y: I, K: I): I => neg(mul(L, mul(add(cosI(Y), mul(mul(e, K), sinI(Y))), iLt)));
   /** ∂F/∂κ·dκ/dφ = Ls·(1 + e cos ψ/L_t)·(k1 − k0). */
-  const Fk = (Y: I): I => (same ? pt(0) : mul(mul(L, add(pt(1), mul(eiLt, cosI(Y)))), DK));
+  let Fk = (Y: I): I => (same ? pt(0) : mul(mul(L, add(pt(1), mul(eiLt, cosI(Y)))), DK));
+  if (g > 0) {
+    const G = pt(g), M = add(pt(1), G);
+    /** With a tiller: F = Ls·(κ − (sin mψ − eκ cos mψ)/(L_t cos gψ)). */
+    F = (Y, K) => { const mY = mul(M, Y); return mul(L, sub(K, mul(mul(sub(sinI(mY), mul(mul(e, K), cosI(mY))), iLt), recip(cosI(mul(G, Y)))))); };
+    /** ∂F/∂ψ = −Ls·(m(cos mψ + eκ sin mψ)·cos gψ + g(sin mψ − eκ cos mψ)·sin gψ)/(L_t cos² gψ). */
+    Fpsi = (Y, K) => {
+      const mY = mul(M, Y), gY = mul(G, Y), eK = mul(e, K), cg = cosI(gY);
+      const num = add(mul(mul(M, add(cosI(mY), mul(eK, sinI(mY)))), cg), mul(mul(G, sub(sinI(mY), mul(eK, cosI(mY)))), sinI(gY)));
+      return neg(mul(L, mul(mul(num, iLt), recip(sqr(cg)))));
+    };
+    /** ∂F/∂κ·dκ/dφ = Ls·(1 + e cos mψ/(L_t cos gψ))·(k1 − k0). */
+    Fk = (Y) => (same ? pt(0) : mul(mul(L, add(pt(1), mul(mul(eiLt, cosI(mul(M, Y))), recip(cosI(mul(G, Y)))))), DK));
+  }
   let N = 4;
   while (N < 1 << 20 && Math.max(Math.abs(L[0]), Math.abs(L[1])) / N > stepMm) N *= 2;
   const hN = 1 / N;
@@ -148,4 +175,27 @@ export function steadyHitch(spec: FollowerSpec, k: number): number | null {
   const rho = Math.hypot(1, spec.offset * k), s = (k * spec.length) / rho;
   if (!(Math.abs(s) < 1)) return null;
   return Math.asin(s) + Math.atan(spec.offset * k);
+}
+
+/** With a tiller (gain g > 0): the forward steady angle on a constant-κ leader, from sin mψ − eκ cos mψ =
+ * κ·L_t·cos gψ (m = 1 + g), the root nearest 0 with |gψ| < 90°, found by bisection in floats (reported),
+ * or null when there is none. Closed form at e = 0, g = 1: sin ψ = κ·L_t/2. */
+export function steadyTillerHitch(spec: FollowerSpec, k: number): number | null {
+  const g = spec.tiller ?? 0, m = 1 + g, e = spec.offset, Lt = spec.length;
+  if (!(g > 0)) return steadyHitch(spec, k);
+  const f = (p: number) => Math.sin(m * p) - e * k * Math.cos(m * p) - k * Lt * Math.cos(g * p);
+  const top = Math.min(Math.PI / 2 / g, Math.PI) * Math.sign(k || 1) * (1 - 1e-9);
+  const n = 2000;
+  let a = 0, fa = f(0);
+  if (fa === 0) return 0;
+  for (let i = 1; i <= n; i++) {
+    const b = top * i / n, fb = f(b);
+    if (fa * fb <= 0) {
+      let lo = a, hi = b;
+      for (let it = 0; it < 200; it++) { const c = (lo + hi) / 2; if (f(lo) * f(c) <= 0) hi = c; else lo = c; }
+      return (lo + hi) / 2;
+    }
+    a = b; fa = fb;
+  }
+  return null;
 }
