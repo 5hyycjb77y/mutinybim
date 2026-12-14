@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The spatial witness envelope: one schema, `mutiny.spatial/2`, for every 3D tier of Moves, told apart by `kind`. Chain and moves-answer witnesses are not spatial and are untouched.
+ * The spatial witness envelope: one schema, `mutiny.spatial/2`, for every 3D tier of Moves and the planar readings,
+ * told apart by `kind`. Chain and moves-answer witnesses are not spatial and are untouched.
  *
  *   schema          "mutiny.spatial/2". The checkers import nothing from here: each keeps the literal string.
- *   kind            "lift" (tier W, lift.ts), "crossed" (tier M, crossed.ts), "carried" (tier K, carried.ts).
- *                   A checker refuses another kind ("kind").
+ *   kind            "lift" (tier W, lift.ts), "crossed" (tier M, crossed.ts), "carried" (tier K, carried.ts),
+ *                   "reading" (the S/E planar readings, readings.ts). A checker refuses another kind ("kind").
  *   travel          the kinematic proof alone, with the reference pose that names the branch and an optional stored
  *                   preconditioner Y per segment (any float Y is sound: a strict Krawczyk test refuses a bad one).
  *   obstacles       the claims made against the travel: bodies or pieces, obstacles or walls, the claims per cell or
- *                   segment, verdict, stop.
+ *                   segment, verdict, stop. For a reading, the requirement rows (a reading declares no obstacles).
  *   travelDigest, obstacleDigest, digest, storedDigest: below.
  *
  * Digests: one rule, so every engine writes the same digests for the same question and answer (14 Dec 2026).
@@ -47,14 +48,14 @@
  *
  * Legacy, accepted and reported as "legacy schema":
  *   `mutiny.spatial/1` (round 14, 14 Dec 2026): travelDigest, obstacleDigest and digest over every number as
- *            written, engine trig included; no storedDigest. Checked as written then.
+ *            written, engine trig included; no storedDigest. Checked as written then. A reading had no envelope.
  *   crossed  `mutiny.witness.spatial/1` with no `digest` (written before round 14).
  *   lift     `mutiny.spatial/1` with no `obstacleDigest` (written before round 14).
  */
 export const SPATIAL_SCHEMA = "mutiny.spatial/2" as const;
 /** Older schema strings a checker still reads, for witnesses already written. */
 export const LEGACY_SPATIAL_SCHEMAS = ["mutiny.spatial/1", "mutiny.witness.spatial/1"] as const;
-export type SpatialKind = "lift" | "crossed" | "carried";
+export type SpatialKind = "lift" | "crossed" | "carried" | "reading";
 
 export interface SpatialEnvelope<K extends SpatialKind = SpatialKind, T = unknown, O = unknown> {
   readonly schema: typeof SPATIAL_SCHEMA;

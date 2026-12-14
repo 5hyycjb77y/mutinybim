@@ -36,10 +36,18 @@
  *               wholly certified).
  * Each stored enclosure is widened by 2⁻³⁸ of its size so it is never narrower than the checker's own.
  * readings-witness.ts re-derives every row in its own arithmetic after chain-witness.ts accepts the travel.
+ *
+ * The witness is the shared envelope `mutiny.spatial/2`, kind "reading" (spatial-schema.ts), not a planar sibling:
+ * the travel/claims split, the four digests and the legacy rule are the same for any tier, the readings stand for
+ * spatial corpus rows (S, E) beside W, M and K, and one envelope keeps one reader's front door. The travel part is
+ * the planar chain proof; the claims part holds the readings and their rows (a reading declares no obstacles), so
+ * editing a requirement leaves travelDigest alone. A round-14 witness (flat, kind "reading", no digests) still reads.
  * acos is Math.acos widened by ulps (not ECMA-262 bounded; real engines are within an ulp), as the trig elsewhere.
  */
 import { certifyChain, type ChainHalt, type ChainRun, type ChainSegment, type P2, type PlanarChain } from "./chain";
 import { add, cosI, DEG_TO_RAD, mul, pt, sinI, sqr, sqrtI, sub, type I } from "./interval";
+import { sealReading } from "./readings-witness";
+import { SPATIAL_SCHEMA, type SpatialEnvelope } from "./spatial-schema";
 
 export interface Hole { readonly at: P2; readonly r: number }
 export type Band = number | readonly [number, number];
@@ -75,17 +83,30 @@ export interface ReadingRow {
   readonly pieces: readonly ReadingPiece[];
 }
 export interface ReadingMove { readonly chain: PlanarChain; readonly run: ChainRun; readonly readings: readonly Reading[]; readonly resolution?: number }
-export interface ReadingWitness {
-  readonly kind: "reading";
+/** The travel part: the planar chain proof alone. Editing a reading's rows leaves its digest unchanged. */
+export interface ReadingTravel {
   readonly chain: PlanarChain;
   readonly driver: { readonly joint: string; readonly from: number; readonly to: number };
   readonly state: "certified" | "halted";
   readonly certifiedTo: number;
   readonly halt?: { readonly reason: ChainHalt; readonly detail: string };
   readonly segments: readonly ChainSegment[];
+}
+/** The claims part: the declared readings and their rows, the travel's verdict and stop. A reading has no obstacles. */
+export interface ReadingClaims {
   readonly readings: readonly Reading[];
   readonly rows: readonly ReadingRow[];
+  readonly verdict: "clear" | "not_proven";
+  readonly stop: { readonly reason: string; readonly detail: string } | null;
+}
+/** `mutiny.spatial/2`, kind "reading" (spatial-schema.ts). */
+export interface ReadingWitness extends SpatialEnvelope<"reading", ReadingTravel, ReadingClaims> {
   readonly arithmetic: string;
+}
+/** A reading witness as round 14 wrote it: flat, no envelope, no digests. readings-witness.ts still reads it. */
+export interface ReadingWitnessRound14 {
+  readonly kind: "reading"; readonly chain: PlanarChain; readonly driver: ReadingTravel["driver"]; readonly state: "certified" | "halted"; readonly certifiedTo: number;
+  readonly halt?: ReadingTravel["halt"]; readonly segments: readonly ChainSegment[]; readonly readings: readonly Reading[]; readonly rows: readonly ReadingRow[]; readonly arithmetic: string;
 }
 export interface ReadingAnswer {
   /** The travel: clear when certified over the whole run (no obstacles here), else not_proven. */
@@ -221,15 +242,13 @@ export function checkReadingMove(move: ReadingMove): ReadingAnswer {
   const certified = proof.state === "certified", T = certified ? run.to : proof.certifiedTo;
   const res = move.resolution ?? Math.abs(run.to - run.from) / 4096;
   const rows = move.readings.map((rd) => readingRow(chain, rd, verifiedOf(rd.stroke, run.from, T), res));
-  const witness: ReadingWitness = {
-    kind: "reading", chain, driver: { joint: chain.driver, from: run.from, to: run.to }, state: certified ? "certified" : "halted", certifiedTo: T,
-    ...(proof.state === "not-proven" ? { halt: { reason: proof.reason, detail: proof.detail } } : {}),
-    segments: proof.segments, readings: move.readings, rows, arithmetic: READING_ARITHMETIC,
+  const stop = proof.state === "not-proven" ? { reason: proof.reason, detail: proof.detail } : null, verdict = certified ? "clear" as const : "not_proven" as const;
+  const travel: ReadingTravel = {
+    chain, driver: { joint: chain.driver, from: run.from, to: run.to }, state: certified ? "certified" : "halted", certifiedTo: T,
+    ...(proof.state === "not-proven" ? { halt: { reason: proof.reason, detail: proof.detail } } : {}), segments: proof.segments,
   };
-  return {
-    verdict: certified ? "clear" : "not_proven", requested: [run.from, run.to], verified: [run.from, T],
-    stop: proof.state === "not-proven" ? { reason: proof.reason, detail: proof.detail } : null, rows, witness, ms: now() - t0,
-  };
+  const witness: ReadingWitness = sealReading({ schema: SPATIAL_SCHEMA, kind: "reading" as const, travel, obstacles: { readings: move.readings, rows, verdict, stop }, arithmetic: READING_ARITHMETIC });
+  return { verdict, requested: [run.from, run.to], verified: [run.from, T], stop, rows, witness, ms: now() - t0 };
 }
 
 // --- fixtures --------------------------------------------------------------------------------------------------

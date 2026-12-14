@@ -18,6 +18,8 @@ import { checkCrossedMove, recheckCrossed } from "../src/geometry/crossed";
 import { CARDAN_DEFAULTS, cardanDrive } from "../src/geometry/crossed-templates";
 import { checkLiftMove, risingButt, swingClamp } from "../src/geometry/lift";
 import { checkLiftWitness, type LiftWitnessIn } from "../src/geometry/lift-witness";
+import { checkReadingMove, checkValve, faucetCartridge, FAUCET_DEFAULTS, VALVE_DEFAULTS } from "../src/geometry/readings";
+import { checkReadingWitness, type ReadingWitnessIn } from "../src/geometry/readings-witness";
 import { portableAtan2Deg, portableSinCosDeg } from "../src/geometry/spatial-schema";
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -43,6 +45,8 @@ const cases: [string, () => W, (w: W) => { status?: string; ok?: boolean }, bool
   ["crossed, Blocked (β = 40°)", () => checkCrossedMove(cardanDrive({ ...CARDAN_DEFAULTS, beta: 40 })).witness, (w) => recheckCrossed(w as never), true],
   ["carried, Blocked (beam)", () => checkCarriedMove(slewingJib({ ...JIB, luffTo: 20, beamZ: 7500 })).witness, (w) => checkCarriedWitness(w as unknown as CarriedWitnessIn), true],
   ["carried, Not proven (beam corner)", () => checkCarriedMove(slewingJib({ ...JIB, luffTo: 20, beamZ: 7799.61 })).witness, (w) => checkCarriedWitness(w as unknown as CarriedWitnessIn), true],
+  ["reading, short (stiff valve spring)", () => checkReadingMove(checkValve({ ...VALVE_DEFAULTS, rate: 1 })).witness, (w) => checkReadingWitness(w as unknown as ReadingWitnessIn), false],
+  ["reading, met (faucet)", () => checkReadingMove(faucetCartridge(FAUCET_DEFAULTS)).witness, (w) => checkReadingWitness(w as unknown as ReadingWitnessIn), false],
 ];
 
 describe("declared digests are the same on another engine", () => {

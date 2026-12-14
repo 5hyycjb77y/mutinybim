@@ -3,8 +3,15 @@
  * Independent checker for planar readings (readings.ts: the ball check valve and the faucet disc cartridge).
  *
  * It imports nothing from the solver: chain-witness.ts first re-proves the stored planar travel, and its cos and sin
- * are used here; everything else is this file's own (each result rounded to nearest, then stepped one float outward;
- * acos is Math.acos widened by 8 ulps). Per reading:
+ * are used here; from the kernel only canonical JSON and SHA-256; everything else is this file's own (each result
+ * rounded to nearest, then stepped one float outward; acos is Math.acos widened by 8 ulps).
+ *
+ * Envelope: `mutiny.spatial/2`, kind "reading" (spatial-schema.ts): travel (the planar chain proof), obstacles (the
+ * readings, their rows, the verdict and stop; a reading has no obstacles), travelDigest and obstacleDigest over the
+ * parts' declared views (READING_*_STORED left out), digest over the head, storedDigest over every number as
+ * written; all from the witness as written. A round-14 witness (flat, kind "reading", no schema, no digests) is read
+ * as before and said "legacy". The stated verdict must be the travel's (clear when certified, else not proven).
+ * Per reading:
  *   - the declaration is well formed, and the driver moves the reading's link straight off the ground (an R joint for
  *     port rows, a P joint for spring rows), so the quantity is a closed form in the driver value q;
  *   - the verified part is the stroke cut to the certified travel [driver.from, certifiedTo];
@@ -15,6 +22,7 @@
  *     name a piece this file sees wholly below ("reading-status").
  * Every declaration needs exactly one row ("reading-missing").
  */
+import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
 import { checkChainWitness, checkerTrig, SLACK, type ChainFault, type CheckerChain, type CheckerSegment, type CIv } from "./chain-witness";
 
 type P2 = readonly [number, number];
@@ -32,16 +40,54 @@ export interface ReadingRowClaim {
   readonly verified: readonly [number, number] | null; readonly least: CIv | null; readonly status: "met" | "short" | "not_proven";
   readonly at: readonly [number, number] | null; readonly pieces: readonly { readonly from: number; readonly to: number; readonly value: CIv }[];
 }
-export interface ReadingWitnessIn {
-  readonly kind: string; readonly chain: CheckerChain; readonly driver: { readonly joint: string; readonly from: number; readonly to: number };
+interface ReadingTravelIn {
+  readonly chain: CheckerChain; readonly driver: { readonly joint: string; readonly from: number; readonly to: number };
   readonly state: string; readonly certifiedTo: number; readonly halt?: unknown; readonly segments: readonly CheckerSegment[];
-  readonly readings: readonly ReadingClaim[]; readonly rows: readonly ReadingRowClaim[];
 }
-export type ReadingFault = ChainFault | "kind" | "travel-state" | "reading-input" | "reading-missing" | "reading-range" | "reading-tiling" | "reading-enclosure" | "reading-status";
+interface ReadingClaimsIn { readonly readings: readonly ReadingClaim[]; readonly rows: readonly ReadingRowClaim[]; readonly verdict?: string; readonly stop?: unknown }
+/** A `mutiny.spatial/2` reading witness, or a round-14 one (flat: the travel's and the claims' fields at the top). */
+export type ReadingWitnessIn =
+  | { readonly schema: string; readonly kind: string; readonly travel: ReadingTravelIn; readonly travelDigest: string; readonly obstacles: ReadingClaimsIn; readonly obstacleDigest: string; readonly storedDigest: string; readonly digest: string; readonly arithmetic?: unknown }
+  | ({ readonly schema?: undefined; readonly kind: string } & ReadingTravelIn & ReadingClaimsIn);
+export type ReadingFault = ChainFault | "schema" | "kind" | "digest" | "travel-digest" | "obstacle-digest" | "stored-digest" | "verdict" | "travel-state" | "reading-input" | "reading-missing" | "reading-range" | "reading-tiling" | "reading-enclosure" | "reading-status";
 export interface ReadingOwn { readonly id: string; readonly status: "met" | "short" | "not_proven"; readonly verified: readonly [number, number] | null; readonly least: CIv | null; readonly at: readonly [number, number] | null }
 export type ReadingVerdict =
-  | { readonly ok: true; readonly verdict: "clear" | "not_proven"; readonly travelTo: number; readonly rows: readonly ReadingOwn[] }
+  | { readonly ok: true; readonly verdict: "clear" | "not_proven"; readonly travelTo: number; readonly rows: readonly ReadingOwn[];
+      /** Set for a round-14 witness. */
+      readonly legacy?: string }
   | { readonly ok: false; readonly reason: ReadingFault; readonly row?: string; readonly piece?: number; readonly segment?: number; readonly detail?: string };
+
+// --- digests (spatial-schema.ts) ---------------------------------------------------------------------------------
+const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
+/** Stored paths: the proof's layout, numbers that come through engine trig, free text that may quote them. */
+export const READING_TRAVEL_STORED: readonly string[] = ["segments", "halt.detail"];
+export const READING_OBSTACLES_STORED: readonly string[] = ["rows[].least", "rows[].pieces", "rows[].at", "stop.detail"];
+function declaredView(v: unknown, stored: readonly string[], p = ""): unknown {
+  if (Array.isArray(v)) return v.map((x) => declaredView(x, stored, `${p}[]`));
+  if (v !== null && typeof v === "object") {
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) { const q = p ? `${p}.${k}` : k; if (!stored.includes(q)) o[k] = declaredView(x, stored, q); }
+    return o;
+  }
+  return v;
+}
+function allFinite(v: unknown): boolean {
+  if (typeof v === "number") return Number.isFinite(v);
+  if (Array.isArray(v)) return v.every(allFinite);
+  if (v && typeof v === "object") return Object.values(v).every(allFinite);
+  return true;
+}
+/** The four digests of a `mutiny.spatial/2` reading witness, from the witness as written (its own digests ignored). */
+export function readingSeals(w: { travel: unknown; obstacles: unknown; digest?: unknown; storedDigest?: unknown }): { travelDigest: string; obstacleDigest: string; storedDigest: string; digest: string } {
+  const { digest: _d, storedDigest: _s, ...body } = w;
+  const { travel: _t, obstacles: _o, ...head } = body;
+  return { travelDigest: sha(declaredView(w.travel, READING_TRAVEL_STORED)), obstacleDigest: sha(declaredView(w.obstacles, READING_OBSTACLES_STORED)), storedDigest: sha(body), digest: sha(head) };
+}
+/** A reading witness with every digest written afresh. */
+export function sealReading<W extends { travel: unknown; obstacles: unknown }>(w: W): W & { travelDigest: string; obstacleDigest: string; storedDigest: string; digest: string } {
+  const a = readingSeals(w), x = { ...w, travelDigest: a.travelDigest, obstacleDigest: a.obstacleDigest }, b = readingSeals(x);
+  return { ...x, storedDigest: b.storedDigest, digest: b.digest };
+}
 
 // --- own arithmetic --------------------------------------------------------------------------------------------
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -128,8 +174,20 @@ function inputOk(ch: CheckerChain, rd: ReadingClaim): Joint | null {
 }
 
 /** Re-check a reading witness: the planar travel, then every row in this file's own arithmetic. */
-export function checkReadingWitness(w: ReadingWitnessIn): ReadingVerdict {
-  if (!w || w.kind !== "reading") return { ok: false, reason: "kind", detail: `a ${String(w?.kind)} witness: this checker reads kind "reading"` };
+export function checkReadingWitness(win: ReadingWitnessIn): ReadingVerdict {
+  if (!win || win.kind !== "reading") return { ok: false, reason: "kind", detail: `a ${String(win?.kind)} witness: this checker reads kind "reading"` };
+  let w: ReadingTravelIn & ReadingClaimsIn, legacy: string | undefined;
+  if (win.schema === "mutiny.spatial/2") {
+    if (!win.travel || !win.obstacles) return { ok: false, reason: "schema" };
+    if (!allFinite(win)) return { ok: false, reason: "digest", detail: "a number is not finite" };
+    const s = readingSeals(win);
+    if (s.travelDigest !== win.travelDigest) return { ok: false, reason: "travel-digest" };
+    if (s.obstacleDigest !== win.obstacleDigest) return { ok: false, reason: "obstacle-digest" };
+    if (s.storedDigest !== win.storedDigest) return { ok: false, reason: "stored-digest" };
+    if (s.digest !== win.digest) return { ok: false, reason: "digest" };
+    w = { ...win.travel, ...win.obstacles };
+  } else if (win.schema === undefined) { w = win; legacy = "legacy: round-14 reading witness (no envelope, no digests)"; }
+  else return { ok: false, reason: "schema" };
   const ch = w.chain, drv = w.driver;
   if (!ch || !drv || !fin(drv.from) || !fin(drv.to) || drv.joint !== ch.driver || !Array.isArray(w.segments) || !Array.isArray(w.readings) || !Array.isArray(w.rows))
     return { ok: false, reason: "bad-input" };
@@ -176,5 +234,7 @@ export function checkReadingWitness(w: ReadingWitnessIn): ReadingVerdict {
     }
     own.push({ id: rd.id, status, verified, least, at: bad });
   }
-  return { ok: true, verdict: w.state === "certified" ? "clear" : "not_proven", travelTo: T, rows: own };
+  const verdict = w.state === "certified" ? "clear" : "not_proven";
+  if (!legacy && w.verdict !== verdict) return { ok: false, reason: "verdict", detail: `claimed ${String(w.verdict)}, re-derived ${verdict}` };
+  return { ok: true, verdict, travelTo: T, rows: own, ...(legacy ? { legacy } : {}) };
 }
