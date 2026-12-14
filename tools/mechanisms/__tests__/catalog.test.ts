@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { certifiableBy, classOf, MECHANISMS, needs, phaseTable, type Capability, type MechClass } from "../catalog";
+import { BUILT, certifiableBy, classOf, JUDGED_3D, JUDGED_ELASTIC, JUDGED_VEHICLE, MECHANISMS, NEEDS, needs, needsNow, phaseTable, recount, statusOf, type Capability, type MechClass, type Need } from "../catalog";
 
 const count = <T extends string>(xs: T[]) => xs.reduce<Record<string, number>>((o, x) => ({ ...o, [x]: (o[x] ?? 0) + 1 }), {});
 
@@ -57,4 +57,47 @@ it("flags source quality per row", () => {
   const q = count(MECHANISMS.map((m) => m.sourceQuality));
   console.log(JSON.stringify({ sourceQuality: q }));
   expect(q).toEqual({ wikipedia: 151, "standards-storefront": 86, government: 55, other: 68 });
+});
+
+describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () => {
+  it("Neon's coarse capabilities are all started, so the coarse count flatters: 360 of 360", () => {
+    expect(certifiableBy(["CHAIN", "GEAR", "ROLL", "WRAP", "CAM", "FLEX"]).certifiable).toHaveLength(360);
+  });
+
+  it("strict, with the judgement screens: 262 fully, 91 partly, 7 not yet", () => {
+    const r = recount();
+    console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
+    expect(r.totals).toEqual({ fully: 262, partly: 91, not: 7 });
+    expect(r.blockers.map((b) => [b.need, b.blocks, b.unlocksAlone])).toEqual([
+      ["CAM-FORCE", 21, 20], ["3D", 40, 18], ["ELASTIC", 13, 12], ["DOF3+", 31, 8], ["FLEX-PAVE", 6, 4],
+      ["VEHICLE-STEER", 4, 4], ["C-CYL", 3, 3], ["S", 6, 2], ["E", 4, 1],
+    ]);
+    expect(r.rows.filter((x) => x.status === "not").map((x) => x.mechanism.id)).toEqual(["M141", "M143", "M186", "M204", "M277", "M279", "M360"]);
+  });
+
+  it("fields only (no hand lists): 292 / 65 / 3, so the judgement screens cost 30 rows", () => {
+    expect(recount({ judgement: false }).totals).toEqual({ fully: 292, partly: 65, not: 3 });
+  });
+
+  it("a row is fully only when every need is built; envelope overrides need nothing", () => {
+    const row = (id: string) => MECHANISMS.find((m) => m.id === id)!;
+    expect(statusOf(row("M013")).status).toBe("fully"); // accordion patio door: CHAIN + ROLL
+    expect(statusOf(row("M351")).missing).toEqual(["CAM-FORCE"]); // disk cam, spring-held follower
+    expect(statusOf(row("M246")).missing.sort()).toEqual(["3D", "DOF3+"]); // six-axis arm
+    expect(statusOf(row("M204")).status).toBe("not"); // ball check: S only
+    expect(needsNow(row("M006"))).toEqual([]); // envelope override
+    expect(needsNow(row("M140"))).toEqual([{ need: "VEHICLE", basis: "judgement", why: "vehicle row" }]);
+    expect(needsNow(row("M140"), { judgement: false }).map((n) => n.need)).toContain("S");
+    // With nothing built every row with needs is "not".
+    expect(recount({ built: [] }).totals.partly).toBe(0);
+  });
+
+  it("every built need names its commit, and the hand lists name real rows", () => {
+    expect([...BUILT].sort()).toEqual(["CAM", "CHAIN", "DOF2", "FLEX", "GEAR", "H", "ROLL", "VEHICLE", "WRAP"]);
+    for (const n of BUILT) expect(NEEDS[n].built).toMatch(/^[0-9a-f]{8}/);
+    const ids = new Set(MECHANISMS.map((m) => m.id));
+    for (const id of [...Object.keys(JUDGED_3D), ...Object.keys(JUDGED_ELASTIC), ...Object.keys(JUDGED_VEHICLE)]) expect(ids.has(id)).toBe(true);
+    const all: Need[] = Object.keys(NEEDS) as Need[];
+    expect(recount({ built: all }).totals).toEqual({ fully: 360, partly: 0, not: 0 });
+  });
 });

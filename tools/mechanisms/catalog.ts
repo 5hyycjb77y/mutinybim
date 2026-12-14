@@ -76,3 +76,128 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
     return { add: add ?? "NOW", cumulative: certifiableBy(have).certifiable.length };
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// The re-count (14 Dec 2026). Neon's six coarse capabilities are all started now, so
+// `certifiableBy(["CHAIN", "GEAR", "ROLL", "WRAP", "CAM", "FLEX"])` says 360 of 360, which flatters:
+// it never asks for a ball joint, a third degree of freedom or a spatial axis. The finer needs below
+// say what Moves on claude/moves-answer actually does, and what each row still lacks. A row is
+// "fully" only when every need it has is built.
+//
+// Two kinds of need. `field` needs are derived by code from Neon's row (pairs, chain, dof): ran.
+// `judgement` needs come from the hand lists below (3D, elastic, vehicle), read from the row's name:
+// a reviewer's call, listed so it can be argued with.
+// ---------------------------------------------------------------------------------------------
+
+export type Need =
+  | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
+  | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER";
+
+/** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
+export const NEEDS: Record<Need, { label: string; built: string | null }> = {
+  CHAIN: { label: "planar chain of hinges and slides (open, closed or several loops)", built: "de1cf1f6" },
+  H: { label: "H, the screw joint (lead, lash, turns as driver)", built: "891aa8c9" },
+  GEAR: { label: "gear pairs, racks and screws as ratio couplings, intervals allowed", built: "102374e4, 3a015266" },
+  ROLL: { label: "rolling: captured rollers as plain joints (D2), rollers on line-and-arc tracks", built: "b330ca89, 43ffa5b2" },
+  WRAP: { label: "ropes, belts, chains: legs, sheaves, drums, traction, force sign, push chains", built: "0cfad8ae, 168bb00e, c6aa9055, 0925c7e4, 867ee8be" },
+  CAM: { label: "form-closed cams and tracks (path joints), second lobe", built: "b330ca89, 77c264b3" },
+  FLEX: { label: "FLEX envelopes: BAND, COIL, STACK, BLOB, defeaters", built: "b330ca89, 784bbda6, 6d014452" },
+  DOF2: { label: "two degrees of freedom: a box of driver space paved (kind 'pave')", built: "4b38c5a4, 2e3ebafa" },
+  VEHICLE: { label: "vehicle swept path: Ackermann, clothoids, trailers, tiller (kind 'vehicle')", built: "bc33cd56, b1bea357, c820e82e" },
+  S: { label: "S, the ball joint", built: null },
+  E: { label: "E, the planar (flat-on-flat) joint", built: null },
+  "C-CYL": { label: "C, the cylindrical joint (Moves' 'C' is a path joint, not this)", built: null },
+  "CAM-FORCE": { label: "spring- or gravity-held cam contact (today: not-proven force-closed-contact)", built: null },
+  "DOF3+": { label: "three or more degrees of freedom (pavings are tested in 2D only)", built: null },
+  "FLEX-PAVE": { label: "FLEX parts inside a paving (kind 'pave' has no flex)", built: null },
+  "3D": { label: "spatial motion: non-parallel axes or bodies leaving one plane", built: null },
+  ELASTIC: { label: "elastic deformation as the motion itself (flexures, diaphragms, flexsplines)", built: null },
+  "VEHICLE-STEER": { label: "steering beyond Ackermann and trailers (crab, articulated, differential, holonomic)", built: null },
+};
+export const BUILT: Need[] = (Object.keys(NEEDS) as Need[]).filter((n) => NEEDS[n].built !== null);
+
+/** Judgement: bodies that turn about non-parallel axes or leave one plane. Small handles and cranks
+ *  driving a planar body through a ratio are not counted (their sweep is not the check). */
+export const JUDGED_3D: Record<string, string> = {
+  M084: "curved-in-plan inclined rail", M088: "slew plus boom", M089: "slew plus boom", M096: "x-y bridge plus hoist",
+  M097: "curved monorail plus hoist", M098: "slew plus trolley", M099: "slew joints in plan plus hoist", M100: "slew plus trolley",
+  M101: "slew plus luff", M102: "slew plus luff plus telescope", M103: "gantry travel plus trolley across", M104: "traverse plus luff",
+  M105: "davit slew plus hoist", M107: "roof car plus pantograph out of plan", M146: "rotunda slew plus tunnel tilt",
+  M184: "origami folds on non-parallel creases", M225: "blade pitch about radial axes", M244: "track curving in plan and elevation",
+  M246: "six-axis spatial arm", M247: "SCARA plus vertical quill", M248: "three orthogonal slides", M249: "delta",
+  M250: "Stewart platform", M251: "turn plus lift plus reach", M254: "three orthogonal slides", M255: "two rotary axes plus three slides",
+  M256: "swing plus plunge along the swing axis", M258: "turn plus lift", M271: "globoidal cam, crossed axes",
+  M272: "barrel cam, follower along the axis", M275: "lift plus transfer across", M290: "pivot about vertical plus fold about horizontal",
+  M292: "leaf on a horizontal hinge, gate-leg on a vertical one", M333: "Sarrus, spatial by design", M345: "Hooke joint, crossed axes",
+  M346: "double Cardan, crossed axes", M347: "constant-velocity joint", M350: "bevel gears, crossed axes", M352: "barrel cam",
+  M354: "worm and wheel, crossed axes",
+};
+/** Judgement: the flexible part *is* the motion (elastic deformation), not an envelope around it. */
+export const JUDGED_ELASTIC: Record<string, string> = {
+  M205: "diaphragm", M206: "pinched sleeve", M207: "spring diaphragm", M212: "diaphragm", M218: "squeezed hose",
+  M219: "diaphragms", M222: "elastomer stator", M231: "diaphragm latch", M235: "flexing paddle", M253: "soft fingers",
+  M349: "elastomer spider", M356: "flexspline", M359: "flexure hinges",
+};
+/** Judgement: vehicle rows are checked by kind 'vehicle', not as chains. Built ones need VEHICLE. */
+export const JUDGED_VEHICLE: Record<string, Need> = {
+  M139: "VEHICLE", M140: "VEHICLE", M278: "VEHICLE",
+  M141: "VEHICLE-STEER", M143: "VEHICLE-STEER", M277: "VEHICLE-STEER", M279: "VEHICLE-STEER",
+};
+
+export interface NeedRow { need: Need; basis: "field" | "judgement"; why?: string }
+
+/** What a row needs of Moves today. `judgement: false` uses the field rules only. */
+export function needsNow(m: Mechanism, opts: { judgement?: boolean; envelopeOverrides?: boolean } = {}): NeedRow[] {
+  const judgement = opts.judgement ?? true;
+  if ((opts.envelopeOverrides ?? true) && m.envelopeOverride) return [];
+  if (judgement && JUDGED_VEHICLE[m.id]) return [{ need: JUDGED_VEHICLE[m.id]!, basis: "judgement", why: "vehicle row" }];
+  const out: NeedRow[] = [], add = (need: Need, why: string) => out.push({ need, basis: "field", why });
+  const has = (c: Code) => m.pairs.includes(c);
+  if (m.chain !== "single") add("CHAIN", `chain ${m.chain}`);
+  if (has("H")) add("H", "pair H");
+  if (has("S")) add("S", "pair S");
+  if (has("E")) add("E", "pair E");
+  if (has("C")) add("C-CYL", "pair C");
+  for (const c of ["GEAR", "ROLL", "WRAP", "CAM", "FLEX"] as const) if (has(c)) add(c, `pair ${c}`);
+  if (has("CAM") && (has("SPRING") || has("WEIGHT"))) add("CAM-FORCE", "CAM held by SPRING or WEIGHT");
+  if (m.dof === 2) add("DOF2", "dof 2");
+  if (m.dof >= 3) add("DOF3+", `dof ${m.dof}`);
+  if (m.dof >= 2 && has("FLEX")) add("FLEX-PAVE", "FLEX with dof ≥ 2");
+  if (judgement && JUDGED_3D[m.id]) out.push({ need: "3D", basis: "judgement", why: JUDGED_3D[m.id] });
+  if (judgement && JUDGED_ELASTIC[m.id]) out.push({ need: "ELASTIC", basis: "judgement", why: JUDGED_ELASTIC[m.id] });
+  return out;
+}
+
+export type Status = "fully" | "partly" | "not";
+export interface RecountRow { mechanism: Mechanism; needs: NeedRow[]; missing: Need[]; status: Status }
+
+/** fully: every need built (or none). partly: some need built, some missing. not: every need missing. */
+export function statusOf(m: Mechanism, built: Iterable<Need> = BUILT, opts: { judgement?: boolean } = {}): RecountRow {
+  const have = new Set(built), needs = needsNow(m, opts), missing = needs.map((n) => n.need).filter((n) => !have.has(n));
+  const status: Status = missing.length === 0 ? "fully" : missing.length === needs.length ? "not" : "partly";
+  return { mechanism: m, needs, missing, status };
+}
+
+export interface Recount {
+  rows: RecountRow[];
+  totals: Record<Status, number>;
+  byFamily: Record<string, Record<Status, number>>;
+  /** Each missing need: rows it blocks, and rows that become fully if it alone were built. */
+  blockers: { need: Need; blocks: number; unlocksAlone: number }[];
+}
+export function recount(opts: { judgement?: boolean; built?: Need[]; rows?: Mechanism[] } = {}): Recount {
+  const built = opts.built ?? BUILT, rows = (opts.rows ?? MECHANISMS).map((m) => statusOf(m, built, opts));
+  const zero = (): Record<Status, number> => ({ fully: 0, partly: 0, not: 0 });
+  const totals = zero(), byFamily: Record<string, Record<Status, number>> = {};
+  const blocks = new Map<Need, number>(), alone = new Map<Need, number>();
+  for (const r of rows) {
+    totals[r.status]++;
+    (byFamily[r.mechanism.family] ??= zero())[r.status]++;
+    for (const n of new Set(r.missing)) blocks.set(n, (blocks.get(n) ?? 0) + 1);
+    const only = [...new Set(r.missing)];
+    if (only.length === 1) alone.set(only[0]!, (alone.get(only[0]!) ?? 0) + 1);
+  }
+  const blockers = [...blocks].map(([need, b]) => ({ need, blocks: b, unlocksAlone: alone.get(need) ?? 0 }))
+    .sort((a, b) => b.unlocksAlone - a.unlocksAlone || b.blocks - a.blocks || a.need.localeCompare(b.need));
+  return { rows, totals, byFamily, blockers };
+}
