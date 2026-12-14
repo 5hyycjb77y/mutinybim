@@ -55,6 +55,7 @@ export type MoveReason =
   | "wrap-drum-overfull"
   | "wrap-drum-empty"
   | "wrap-run-crosses-sheave"
+  | "wrap-sheave-clash"
   | "off-track"
   | "track-kink"
   | "force-closed-contact"

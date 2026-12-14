@@ -65,8 +65,13 @@
  * its direction, n = u⊥ (D⊥ = (−Dy, Dx)) and G = Cj − CP, the run leaves P at CP − σP·rP·n, and Sj's centre
  * lies s = (T·(G·D) + e·(D × G))/|D|² along it and h = (T·(D × G) − e·(G·D))/|D|² + σP·rP across, so its
  * distance² to the run is h² + max(0, −s, s − T)²; that must exceed rj² over the enclosure, else
- * wrap-run-crosses-sheave (the rope would cut through Sj). The sheaves' own discs are not checked
- * against one another (a drawing matter).
+ * wrap-run-crosses-sheave (the rope would cut through Sj).
+ * Across the whole chain: every two sheave discs (of any legs, on any links) stay apart, |Ci − Cj|² > (ri + rj)²
+ * over the enclosure, else wrap-sheave-clash (a trolley's sheave running into a jib-tip sheave, a hook block
+ * two-blocking). Sheaves declared on one link at one centre are one axle (grooves side by side) and are not
+ * paired. And every straight run of every leg (a plain leg is one run) keeps out of every sheave of the other
+ * legs by the same distance test, else wrap-run-crosses-sheave; a sheave on the link a run's end is fixed to,
+ * whose disc holds that end point, is that end's becket (the rope is dead-ended beside it, out of plane) and is skipped.
  *
  * A coupling may state the sign of its force (`force`): carries "both" (a rack, or a chain in a
  * guide that pushes and pulls) needs no tension witness; "pull" (a rope) or "push" (a push
@@ -84,6 +89,17 @@
  * pulls where M and Gφ have opposite signs over the whole enclosure and a chain pushes where they
  * agree; where the leaf's weight may pass over the hinge (M spans 0) the sign is not shown.
  *
+ * A sheave may declare its efficiency η (an interval in (0, 1]): turning over it under load the rope's tension
+ * changes by η, falling away from the end that hauls. With efficiencies on a slide-loaded coupling of one leg
+ * (ratio 1), the sign and the line pull come from the run tensions: run k carries t_k = F·c_k, F the tension at
+ * the hauling end `line` (a or b, default a) and c_k ∈ [p_k, 1/p_k], p_k the product of the least η of the sheaves
+ * between run k and that end (hoisting, lowering and every static share between). Each run pulls its body along
+ * the slide by w_k = ±u_k·d̂ (u_k the run's unit direction, + where it leaves the body, − where it arrives; 0 off
+ * it), so F = m·(d̂y + [−A, A])/S with S = Σ c_k·w_k (units of the declared mass times g). A pull needs
+ * sign(d̂y)·S > 0 over the enclosure, a push < 0, else wrap-sign-unproven. linePulls reports F while hoisting (the
+ * line hauling in: c_k = p_k, each η over its whole interval) over a run (with η = 1, S = −∂L/∂s and F is λ above).
+ * Closed form: n vertical parts with the line over one more sheave, F = W·(1 − η)/(η·(1 − ηⁿ)) hoisting. A traction drive's end tensions reach its drive sheave
+ * through the idlers between: Ta·[pa, 1/pa] and Tb·[pb, 1/pb]. Efficiencies are declared, never proven.
  * A rope driven by friction on a sheave (a traction elevator, a capstan) states `traction`: the
  * drive sheave (an index into its one leg's sheaves), a declared μ (an interval), the two end
  * bodies (each on an undriven ground slide with a stop, held along it by this rope alone, with a
@@ -269,7 +285,18 @@ export interface ChainLeg { readonly id: string; readonly a: string; readonly at
 export const sheavesOf = (l: ChainLeg): readonly ChainSheave[] => (l.over === undefined ? [] : Array.isArray(l.over) ? l.over : [l.over as ChainSheave]);
 /** A sheave of radius r (an interval for a tolerance) centred at `center` on `link`; the rope turns
  * round it clockwise or counter-clockwise going from the leg's `at` to its `to`. */
-export interface ChainSheave { readonly link: string; readonly center: P2; readonly radius: Ratio; readonly turn: "cw" | "ccw" }
+export interface ChainSheave { readonly link: string; readonly center: P2; readonly radius: Ratio; readonly turn: "cw" | "ccw";
+  /** Declared efficiency η in (0, 1] (an interval allowed): the tension ratio across it under load. Default 1 (frictionless). */
+  readonly efficiency?: Ratio }
+/** The least declared efficiency of a sheave: 1 when none. */
+const etaLo = (o: ChainSheave): number => (o.efficiency === undefined ? 1 : asI(o.efficiency)[0]);
+const etaOk = (o: ChainSheave): boolean => o.efficiency === undefined || (ratioOk(o.efficiency, false) && asI(o.efficiency)[0] > 0 && asI(o.efficiency)[1] <= 1);
+/** [p, 1/p] for the sheaves list[from..to): the share of the hauling end's tension a run sees, every way the rope may run. */
+function etaShare(list: readonly ChainSheave[], from: number, to: number, hoist = false): I {
+  let p: I = pt(1);
+  for (let i = from; i < to; i++) if (list[i]!.efficiency !== undefined) p = mul(p, hoist ? asI(list[i]!.efficiency!) : pt(etaLo(list[i]!)));
+  return hoist ? p : [p[0], recip(p)[1]];
+}
 /** A rope drum on a coupling term's hinge (see the header): the term's value is the rope wound on it. */
 export interface ChainDrum {
   /** Barrel diameter under the first layer (an interval for a tolerance). */
@@ -396,6 +423,9 @@ export interface ChainForce {
   /** A hinged body (on names an R joint): its centre of gravity in its own frame, its radius of gyration
    * about the hinge (mm) and the most angular acceleration it sees (rad/s²), in place of maxAccelG. */
   readonly centre?: P2; readonly gyration?: number; readonly maxAngAccel?: number;
+  /** With sheave efficiencies (see the header): the leg end the winch hauls (default a), the body's mass (any unit)
+   * and the most line pull allowed (that unit times g), for linePulls and a requirement row. */
+  readonly line?: "a" | "b"; readonly mass?: Ratio; readonly maxPull?: number;
 }
 export interface PlanarChain {
   readonly ground: string;
@@ -446,7 +476,7 @@ export interface ChainSegment {
 }
 /** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
 export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
-  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "wrap-sheave-clash" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[];
@@ -530,6 +560,8 @@ function wrappedMany(A: readonly [D, D], B: readonly [D, D], S: readonly { reado
 }
 
 interface Traction { readonly id: string; readonly leg: ChainLeg; readonly sheave: number; readonly mu: I; readonly A: number; readonly ends: readonly { readonly sx: number; readonly ux: I; readonly uy: I; readonly mass: I }[] }
+/** A slide-loaded coupling with sheave efficiencies: its one leg, the hauling end, the body's link, the unit slide direction, A, the mass. */
+interface Eta { readonly leg: ChainLeg; readonly line: "a" | "b"; readonly link: string; readonly ux: I; readonly uy: I; readonly A: number; readonly mass: I | null; readonly maxPull?: number }
 interface Compiled {
   readonly n: number;
   readonly moving: readonly string[];
@@ -549,7 +581,7 @@ interface Compiled {
   readonly hanging: ReadonlySet<string>;
   /** Force-sign witnesses: the coupling's row (counted from the end), the body's x and y slots, the
    * slide's direction, and the sign d̂y·G must have (−1 pull, +1 push). */
-  readonly signs: readonly { readonly id: string; readonly back: number; readonly sx: number; readonly sy: number; readonly dir: P2; readonly want: 1 | -1 }[];
+  readonly signs: readonly { readonly id: string; readonly back: number; readonly sx: number; readonly sy: number; readonly dir: P2; readonly want: 1 | -1; readonly eta?: Eta }[];
   /** Friction drives: the leg, its drive sheave's index, μ, A, and each end's x slot, unit slide direction and mass. */
   readonly tractions: readonly Traction[];
   /** Hinged force-sign witnesses: the row (from the end), the body's x slot, the hinge H, the centre c on the body, k²α/g, and −1 pull or +1 push. */
@@ -611,11 +643,12 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     if (!known(l.a) || !known(l.b) || chain.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return bad(`leg ${l.id} names an unknown link or reuses a joint id`);
     if (l.over !== undefined && (Array.isArray(l.over) ? !l.over.length : !l.over) || !sheavesOf(l).every((o) => o && known(o.link) && Array.isArray(o.center) && [...o.center].every(Number.isFinite) && ratioOk(o.radius, true) && asI(o.radius)[0] > 0 && (o.turn === "cw" || o.turn === "ccw")))
       return bad(`leg ${l.id}'s sheave needs a known link, a finite centre, a radius > 0 and a turn (cw or ccw)`);
+    if (!sheavesOf(l).every(etaOk)) return bad(`leg ${l.id}'s sheave efficiency must lie in (0, 1]`);
   }
   const isLeg = (id: string) => legs.some((l) => l.id === id);
   const couplings = chain.couplings ?? [];
   const hanging = new Set<string>();
-  const signs: { id: string; back: number; sx: number; sy: number; dir: P2; want: 1 | -1 }[] = [];
+  const signs: { id: string; back: number; sx: number; sy: number; dir: P2; want: 1 | -1; eta?: Eta }[] = [];
   const tractions: Traction[] = [];
   const hinges: Compiled["hinges"][number][] = [];
   for (const [k, c] of couplings.entries()) {
@@ -667,6 +700,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
           && legs.every((l) => (l.a !== link && l.b !== link && !sheavesOf(l).some((o) => o.link === link)) || myLegs.some((t) => t.joint === l.id))
           && couplings.every((o, m) => m === k || o.terms.every((t) => t.joint !== body.id && !myLegs.some((q) => q.joint === t.joint)));
         if (!alone || !myLegs.length || !myLegs.every((t) => asI(t.ratio)[0] > 0)) return why("needs its body held about the hinge by this coupling's legs alone, each with a positive ratio");
+        if (myLegs.some((t) => sheavesOf(legs.find((l) => l.id === t.joint)!).some((o) => o.efficiency !== undefined)) || f.line !== undefined || f.mass !== undefined || f.maxPull !== undefined)
+          return why("with sheave efficiencies or a line pull: not modelled on a hinge");
         const k2 = f.gyration, al = f.maxAngAccel;
         if (!(Array.isArray(f.centre) && f.centre.length === 2 && f.centre.every(Number.isFinite)) || !(typeof k2 === "number" && Number.isFinite(k2) && k2 >= 0)
           || !(typeof al === "number" && Number.isFinite(al) && al >= 0) || f.maxAccelG !== undefined) return why("needs a finite centre, gyration ≥ 0 and maxAngAccel ≥ 0 (and no maxAccelG)");
@@ -691,7 +726,18 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
         return bad(`coupling ${c.id}: maxAccelG (0 ≤ a < 1) must be declared and below the slide's vertical share, or gravity may not load it`, "wrap-sign-unproven");
       hanging.add(body.id);
       const slot = 3 * index.get(body.b)!;
-      signs.push({ id: c.id, back: couplings.length - k, sx: slot, sy: slot + 1, dir: [body.line.dir[0], body.line.dir[1]], want });
+      // Sheave efficiencies, or a line pull asked for: one leg of ratio 1, its run tensions read (see the header).
+      const myLeg = myLegs.length === 1 ? legs.find((l) => l.id === myLegs[0]!.joint) : undefined;
+      let eta: Eta | undefined;
+      if (myLegs.some((t) => sheavesOf(legs.find((l) => l.id === t.joint)!).some((o) => o.efficiency !== undefined)) || f.line !== undefined || f.mass !== undefined || f.maxPull !== undefined) {
+        const r = asI(myLegs[0]!.ratio);
+        if (!myLeg || myLegs.length !== 1 || r[0] !== 1 || r[1] !== 1 || (f.line !== undefined && f.line !== "a" && f.line !== "b")
+          || (f.mass !== undefined && (!ratioOk(f.mass, true) || !(asI(f.mass)[0] > 0))) || (f.maxPull !== undefined && !(Number.isFinite(f.maxPull) && f.maxPull > 0)) || (f.maxPull !== undefined && f.mass === undefined))
+          return bad(`coupling ${c.id}: sheave efficiencies and a line pull need one leg term of ratio 1, line a or b, a mass > 0 and maxPull > 0 with it`, "wrap-sign-unproven");
+        const inv = recip(sqrtI(add(sqr(pt(body.line.dir[0])), sqr(pt(body.line.dir[1])))));
+        eta = { leg: myLeg, line: f.line ?? "a", link: body.b, ux: mul(pt(body.line.dir[0]), inv), uy: mul(pt(body.line.dir[1]), inv), A: g, mass: f.mass === undefined ? null : asI(f.mass), ...(f.maxPull !== undefined ? { maxPull: f.maxPull } : {}) };
+      }
+      signs.push({ id: c.id, back: couplings.length - k, sx: slot, sy: slot + 1, dir: [body.line.dir[0], body.line.dir[1]], want, ...(eta ? { eta } : {}) });
       continue;
     }
     if (!c.terms.some((t) => isLeg(t.joint)) && !c.taut) continue;
@@ -1068,6 +1114,50 @@ function sheaveAt(c: Compiled, u: readonly I[], l: ChainLeg) {
   return { len: s.len, checks: [s.ta2, s.tb2, s.den, s.beta], betas: [s.beta], clear: [] };
 }
 
+/** A point on a link over the enclosure u, in plain intervals. */
+function worldAt(c: Compiled, u: readonly I[], id: string, q: P2): [I, I] {
+  const k = c.index.get(id);
+  if (k === undefined) return [pt(q[0]), pt(q[1])];
+  const cs = cosI(u[3 * k + 2]!), sn = sinI(u[3 * k + 2]!);
+  return [add(u[3 * k]!, sub(mul(cs, pt(q[0])), mul(sn, pt(q[1])))), add(u[3 * k + 1]!, add(mul(sn, pt(q[0])), mul(cs, pt(q[1]))))];
+}
+/** One axle: the same link and centre. */
+const sameAxle = (a: { link: string; center: P2 }, b: { link: string; center: P2 }) => a.link === b.link && a.center[0] === b.center[0] && a.center[1] === b.center[1];
+/** Sheave discs apart across the chain, and every run of every leg clear of the other legs' sheaves (see the header). */
+function acrossLegs(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, string] | null {
+  const legs = chain.legs ?? [];
+  const all: { leg: string; k: number; o: ChainSheave; C: [I, I]; r: I }[] = [];
+  for (const l of legs) for (const [k, o] of sheavesOf(l).entries()) if (!all.some((q) => sameAxle(q.o, o))) all.push({ leg: l.id, k, o, C: worldAt(c, u, o.link, o.center), r: asI(o.radius) });
+  if (!all.length) return null;
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const p = all[i]!, q = all[j]!, gap = sub(add(sqr(sub(q.C[0], p.C[0])), sqr(sub(q.C[1], p.C[1]))), sqr(add(p.r, q.r)));
+    if (!(gap[0] > 0)) return ["wrap-sheave-clash", `${p.leg}'s sheave ${p.k} and ${q.leg}'s sheave ${q.k} may touch`];
+  }
+  for (const l of legs) {
+    const own = sheavesOf(l), others = all.filter((q) => !own.some((o) => sameAxle(o, q.o)));
+    if (!others.length) continue;
+    const nodes = [{ link: l.a, p: l.at, C: worldAt(c, u, l.a, l.at), r: ZERO, s: 0 }, ...own.map((o) => ({ link: o.link, p: o.center, C: worldAt(c, u, o.link, o.center), r: asI(o.radius), s: o.turn === "ccw" ? 1 : -1 })),
+      { link: l.b, p: l.to, C: worldAt(c, u, l.b, l.to), r: ZERO, s: 0 }];
+    for (let k = 0; k + 1 < nodes.length; k++) {
+      const P = nodes[k]!, Q = nodes[k + 1]!, Dx = sub(Q.C[0], P.C[0]), Dy = sub(Q.C[1], P.C[1]), d2 = add(sqr(Dx), sqr(Dy));
+      const e = sub(mul(pt(P.s), P.r), mul(pt(Q.s), Q.r)), T = sqrtI(sub(d2, sqr(e))), inv = recip(d2);
+      const becket = (n: typeof P, q: (typeof others)[number]) => n.s === 0 && q.o.link === n.link && Math.hypot(n.p[0] - q.o.center[0], n.p[1] - q.o.center[1]) <= q.r[1];
+      for (const q of others) {
+        if (becket(P, q) || becket(Q, q)) continue;
+        const Gx = sub(q.C[0], P.C[0]), Gy = sub(q.C[1], P.C[1]);
+        const dot = add(mul(Gx, Dx), mul(Gy, Dy)), cr = sub(mul(Dx, Gy), mul(Dy, Gx));
+        const along = mul(add(mul(T, dot), mul(e, cr)), inv), side = add(mul(sub(mul(T, cr), mul(e, dot)), inv), mul(pt(P.s), P.r));
+        const past = Math.max(0, -along[1], along[0] - T[1]);
+        if (!(sub(add(sqr(side), sqr(pt(past))), sqr(q.r))[0] > 0)) {
+          const end = (n: number) => (n === 0 ? "its start" : n > own.length ? "its end" : `sheave ${n - 1}`);
+          return ["wrap-run-crosses-sheave", `${l.id}'s run from ${end(k)} to ${end(k + 1)} may cut through ${q.leg}'s sheave ${q.k}`];
+        }
+      }
+    }
+  }
+  return null;
+}
+
 /** Every sheave leg wraps its sheave, and every stated force sign holds, over the enclosure u. */
 /** e^x over an interval: increasing; Math.exp is within an ulp or two, so each end is widened by 8 ulps. */
 const expI = (x: I): I => [Math.exp(x[0]) * (1 - 8 * Number.EPSILON), Math.exp(x[1]) * (1 + 8 * Number.EPSILON)];
@@ -1079,8 +1169,11 @@ function tractionAt(c: Compiled, u: readonly I[], q: Traction): { T: I[]; beta: 
     const G = add(mul(L.d[e.sx]!, e.ux), mul(L.d[e.sx + 1]!, e.uy));
     return mul(neg(mul(e.mass, add(e.uy, [-q.A, q.A]))), recip(G));
   });
-  const [Ta, Tb] = T as [I, I];
-  if (!(Ta[0] > 0 && Tb[0] > 0)) return { T, beta, margin: null, slackEnd: Ta[0] > 0 ? "b" : "a" };
+  const [Ta0, Tb0] = T as [I, I];
+  if (!(Ta0[0] > 0 && Tb0[0] > 0)) return { T, beta, margin: null, slackEnd: Ta0[0] > 0 ? "b" : "a" };
+  // Through the idlers between each end and the drive sheave, every way the rope may run (see the header).
+  const list = sheavesOf(q.leg), lossy = list.some((o) => o.efficiency !== undefined);
+  const Ta = lossy ? mul(Ta0, etaShare(list, 0, q.sheave)) : Ta0, Tb = lossy ? mul(Tb0, etaShare(list, q.sheave + 1, list.length)) : Tb0;
   const E = expI(mul(q.mu, beta)), r1 = mul(E, mul(Tb, recip(Ta))), r2 = mul(E, mul(Ta, recip(Tb)));
   return { T, beta, margin: [Math.min(r1[0], r2[0]), Math.min(r1[1], r2[1])], slackEnd: "a" };
 }
@@ -1115,6 +1208,60 @@ function hingeMoment(row: D, u: readonly I[], q: Compiled["hinges"][number]): { 
   return { G, M };
 }
 
+/** S = Σ c_k·w_k over the enclosure u: how the leg's run tensions, as shares of the hauling end's, pull its body along the slide (see the header). */
+function runPull(c: Compiled, u: readonly I[], q: Eta, hoist = false): I {
+  const list = sheavesOf(q.leg), m = list.length;
+  const nodes = [{ link: q.leg.a, C: worldAt(c, u, q.leg.a, q.leg.at), r: ZERO, s: 0 }, ...list.map((o) => ({ link: o.link, C: worldAt(c, u, o.link, o.center), r: asI(o.radius), s: o.turn === "ccw" ? 1 : -1 })),
+    { link: q.leg.b, C: worldAt(c, u, q.leg.b, q.leg.to), r: ZERO, s: 0 }];
+  let S: I = ZERO;
+  for (let k = 0; k <= m; k++) {
+    const P = nodes[k]!, Q = nodes[k + 1]!, side = (P.link === q.link ? 1 : 0) - (Q.link === q.link ? 1 : 0);
+    if (!side) continue;
+    const Dx = sub(Q.C[0], P.C[0]), Dy = sub(Q.C[1], P.C[1]), d2 = add(sqr(Dx), sqr(Dy));
+    const e = sub(mul(pt(P.s), P.r), mul(pt(Q.s), Q.r)), T = sqrtI(sub(d2, sqr(e))), inv = recip(d2);
+    // u = (T·D + e·D⊥)/|D|², D⊥ = (−Dy, Dx): the run's unit direction from P to Q.
+    const ux0 = mul(sub(mul(T, Dx), mul(e, Dy)), inv), uy0 = mul(add(mul(T, Dy), mul(e, Dx)), inv);
+    // |u| = 1: a component of one sign is also ±√(1 − other²), which is tight where the run lies near an axis.
+    const unit = (a: I, b: I): I => {
+      if (!(a[0] > 0 || a[1] < 0)) return a;
+      const r = sqrtI(sub(pt(1), sqr(b)));
+      return a[0] > 0 ? [Math.max(a[0], r[0]), Math.min(a[1], r[1])] : [Math.max(a[0], -r[1]), Math.min(a[1], -r[0])];
+    };
+    const ux = unit(ux0, uy0), uy = unit(uy0, ux0);
+    const w = mul(pt(side), add(mul(ux, q.ux), mul(uy, q.uy)));
+    S = add(S, mul(w, q.line === "a" ? etaShare(list, 0, k, hoist) : etaShare(list, k, m, hoist)));
+  }
+  return S;
+}
+/**
+ * Each slide-loaded coupling with a declared mass: its line pull F = m·(d̂y + [−A, A])/S at the hauling end while hoisting, enclosed over a
+ * run's certified segments ([least lower bound, greatest upper bound]), with maxPull. Units: the mass's unit times g. Null for a
+ * chain that does not compile or a segment where S may vanish.
+ */
+export function linePulls(chain: PlanarChain, segments: readonly ChainSegment[]): { readonly id: string; readonly pull: I; readonly maxPull?: number }[] | null {
+  const c = compile(chain);
+  if ("halt" in c) return null;
+  const out: { id: string; pull: I; maxPull?: number }[] = [];
+  for (const q of c.signs) {
+    if (!q.eta?.mass) continue;
+    let lo = Infinity, hi = -Infinity;
+    for (const seg of segments) {
+      const S = runPull(c, seg.u, q.eta, true);
+      if (!(S[0] > 0 || S[1] < 0)) return null;
+      const F = mul(mul(q.eta.mass, add(q.eta.uy, [-q.eta.A, q.eta.A])), recip(S));
+      lo = Math.min(lo, F[0]); hi = Math.max(hi, F[1]);
+    }
+    out.push({ id: q.id, pull: [lo, hi], ...(q.eta.maxPull !== undefined ? { maxPull: q.eta.maxPull } : {}) });
+  }
+  return out;
+}
+/** The declared sheave efficiencies, for the move's assumption: null when none is declared. */
+export function sheaveEfficiencies(chain: PlanarChain): { readonly id: string; readonly statement: string } | null {
+  const named = (chain.legs ?? []).flatMap((l) => sheavesOf(l).flatMap((o, k) => (o.efficiency === undefined ? [] : [`${l.id} sheave ${k}: η ${typeof o.efficiency === "number" ? o.efficiency : `[${o.efficiency[0]}, ${o.efficiency[1]}]`}`])));
+  if (!named.length) return null;
+  return { id: "rope-sheave-efficiency", statement: `Each sheave with a declared efficiency changes the rope's tension across it by at most that factor under load, whichever way the rope runs (bearing and bending losses, declared, not proven): ${named.join("; ")}.` };
+}
+
 function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, string, I?] | null {
   for (const cp of chain.couplings ?? []) for (const t of cp.terms) {
     const dm = t.drum ? drumOf(t.drum) : null;
@@ -1131,6 +1278,8 @@ function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, 
     const end = (k: number) => (k === 0 ? "its start" : k > sheavesOf(l).length ? "its end" : `sheave ${k - 1}`);
     if (cut) return ["wrap-run-crosses-sheave", `${l.id}'s run from ${end(cut.run)} to ${end(cut.run + 1)} may cut through sheave ${cut.sheave}`];
   }
+  const across = acrossLegs(chain, c, u);
+  if (across) return across;
   for (const q of c.tractions) {
     const t = tractionAt(c, u, q);
     if (!t.margin) return ["wrap-sign-unproven", `${q.id}'s rope may go slack at its ${t.slackEnd} end`];
@@ -1144,6 +1293,11 @@ function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, 
     if (!ok) return ["wrap-sign-unproven", `${q.id} may not ${q.want < 0 ? "pull" : "push"} here: ${M[0] <= 0 && M[1] >= 0 ? "its weight's lever about the hinge may be within k²α/g of zero (near or over the hinge)" : "its moment arm about the hinge may change sign"}`];
   }
   for (const q of c.signs) {
+    if (q.eta) {
+      const S = mul(runPull(c, u, q.eta), pt(Math.sign(q.dir[1])));
+      if (!(q.want < 0 ? S[0] > 0 : S[1] < 0)) return ["wrap-sign-unproven", `${q.id} may not ${q.want < 0 ? "pull" : "push"} here (its run tensions read through the sheaves' efficiencies)`];
+      continue;
+    }
     const row = eqs[eqs.length - q.back]!, G = add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sy]!, pt(q.dir[1])));
     const s = mul(G, pt(Math.sign(q.dir[1])));
     if (!(q.want < 0 ? s[1] < 0 : s[0] > 0)) return ["wrap-sign-unproven", `${q.id} may not ${q.want < 0 ? "pull" : "push"} here`];
