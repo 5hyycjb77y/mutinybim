@@ -96,7 +96,7 @@
  * straights and arcs, and every distance and witness is the same. The turned pose is an outward-
  * rounded interval like any other, so nothing is lost but a few ulps.
  */
-import { chainedRun, drivenRun, followerRun, scheduleOn, scheduledRun, steadyHitch, steadyTillerHitch, trailerLead, type FollowerRun, type FollowerSpec, type Lead, type SteerSchedule, type TillerKnot } from "./follower";
+import { chainedRun, drivenRun, followerRun, scheduleOn, scheduledRun, steadyHitch, steadySteeredHitch, steadyTillerHitch, trailerLead, type FollowerRun, type FollowerSpec, type Lead, type SteerSchedule, type TillerKnot } from "./follower";
 import { DEG_TO_RAD, add, atanI, cosI, mul, neg, out, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
 export interface VehicleLayer { readonly id: string; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number] }
@@ -1140,7 +1140,12 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       hitch = { fromDeg: deg(mid(run.nodes[0]!)), toDeg: deg(mid(run.end)), maxAbsDeg: deg(Math.max(...run.boxes.map(absUp))) };
       if (seg.kind === "arc") {
         const k = (seg.side === "left" ? 1 : -1) / seg.radius;
-        if (tr.tiller?.schedule) { /* scheduled: no steady angle is reported */ }
+        if (tr.tiller?.schedule) {
+          // Scheduled: where its angle is constant over the arc, the trailer settles as if steered δt there:
+          // sin(ψ − δt) − eκ cos(ψ − δt) = κ·L_t·cos δt (follower.ts steadySteeredHitch); else none is reported.
+          const d = sch!.over(0, 1), star = width(d) < 1e-12 ? steadySteeredHitch(followerOf(tr), k, mid(d)) : undefined;
+          if (star !== undefined) trailerSteady = star === null ? null : ((rA) => ({ hitchDeg: deg(star), axleRadius: rA, offtrack: seg.radius - rA }))(Math.hypot(tr.hitch + tr.wheelbase * Math.cos(star), seg.radius * Math.sign(k) - tr.wheelbase * Math.sin(star)));
+        }
         else if (tr.tiller) {
           // About the ICR (0, ±R) in the tractor's frame, the trailer axle sits at (−e − L_t cos ψ, L_t sin ψ).
           const star = steadyTillerHitch(followerOf(tr), k), rA = star === null ? 0 : Math.hypot(tr.hitch + tr.wheelbase * Math.cos(star), seg.radius * Math.sign(k) - tr.wheelbase * Math.sin(star));
@@ -1213,15 +1218,24 @@ export function routeOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "seg
 export function trailerOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step = 10): { upper: number; at: number } | null {
   return path.vehicle.trailer ? offtrackOf(path, step, true) : null;
 }
-function offtrackOf(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step: number, towed: boolean): { upper: number; at: number } | null {
-  const { result: run, fronts, tows } = sweepPath({ ...path, obstacles: [] });
+/**
+ * The same for the SECOND trailer's axle midpoint (doubles): how far it strays from the tractor's front-axle
+ * path. Its axle box over a piece is posed from the tractor's box and both hitch angles' enclosures. On a
+ * long arc of radius R it settles at √(R² + W²) − R₂, R₂ = √(R₁² + e₂² − L₂²), R₁ = √(R² + e₁² − L₁²):
+ * further in than the first trailer's. Null when there is no second trailer or the path halts.
+ */
+export function secondTrailerOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step = 10): { upper: number; at: number } | null {
+  return path.vehicle.trailer?.trailer ? offtrackOf(path, step, 2) : null;
+}
+function offtrackOf(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step: number, towed: boolean | 2): { upper: number; at: number } | null {
+  const { result: run, fronts, tows, tows2 } = sweepPath({ ...path, obstacles: [] });
   if (run.halt || !(step > 0)) return null;
   const W = pt(path.vehicle.wheelbase), tr = path.vehicle.trailer;
   const front = (q: PathPose) => V(add(q.x, mul(W, q.c)), add(q.y, mul(W, q.s)));
   // Front-axle samples, in floats for the search and as thin intervals for the bound.
   const fs: { x: number; y: number; at: number; q: V }[] = [];
   const s0 = run.segments[0]?.start ?? startPose(path.start), w = path.vehicle.wheelbase;
-  const reach = towed && tr ? 2 * w + Math.abs(tr.hitch) + tr.wheelbase : 2 * w;
+  const reach = towed === 2 && tr?.trailer ? 2 * w + Math.abs(tr.hitch) + tr.wheelbase + Math.abs(tr.trailer.hitch) + tr.trailer.wheelbase : towed && tr ? 2 * w + Math.abs(tr.hitch) + tr.wheelbase : 2 * w;
   for (let k = Math.ceil(reach / step); k > 0; k--) { // the approach: the front axle came straight in
     const back = pt(k * step), q = V(sub(front(s0).x, mul(back, s0.c)), sub(front(s0).y, mul(back, s0.s)));
     fs.push({ x: mid(q.x), y: mid(q.y), at: -k * step, q });
@@ -1232,7 +1246,8 @@ function offtrackOf(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, s
     // On a front-axle clothoid the front axle drives the clothoid itself.
     for (let k = 0; k <= n; k++) { const q = fr ? fr.front.point(k / n) : front(pose(k / n, k / n)); fs.push({ x: mid(q.x), y: mid(q.y), at: sr.from + (sr.to - sr.from) * k / n, q }); }
     // The trailer's axle over a piece: its pose from the tractor's box and the hitch angle over it.
-    const tow = towed ? tows[i]! : null, axle = (a: number, b: number) => (tow ? trailerPose(pose(a, b), tow.over(a, b), tr!) : pose(a, b));
+    const tow = towed ? tows[i]! : null, tow2 = towed === 2 ? tows2[i]! : null;
+    const axle = (a: number, b: number) => (tow2 ? secondPose(pose(a, b), tow!.over(a, b), tow2.over(a, b), tr!, tr!.trailer!) : tow ? trailerPose(pose(a, b), tow.over(a, b), tr!) : pose(a, b));
     for (let k = 0; k < n; k++) pieces.push({ box: axle(k / n, (k + 1) / n), at: sr.from + (sr.to - sr.from) * k / n });
   }
   let upper = 0, at = 0;

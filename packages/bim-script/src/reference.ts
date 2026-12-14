@@ -2459,6 +2459,8 @@ export interface VehicleMoveAnswer {
   offtrack?:{upper:number;at:number}|null;
   /** With spec.offtrack { trailer: true } and a trailer: the trailer axle's offtracking from the tractor's front-axle path, the same way. */
   trailerOfftrack?:{upper:number;at:number}|null;
+  /** The same for a second trailer's axle (vehicle.trailer.trailer), with spec.offtrack { trailer: true }. */
+  secondTrailerOfftrack?:{upper:number;at:number}|null;
 }
 /** An over-centre latch's answer: the chain move's answer, plus where the dead centre is and how far past it the stop sits. */
 export interface LatchMoveAnswer extends Omit<ChainMoveAnswer, "kind"> {

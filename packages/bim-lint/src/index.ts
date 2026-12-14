@@ -37,8 +37,8 @@ export { type FlexPart, type FlexLimit, type FlexDefeater, coilRadius, stackHeig
 export { checkVehicleMove, turnedBox, STEER_RAMP, TANDEM_MIDPOINT, SECOND_TRAILER, TILLER_LAW, TILLER_SCHEDULE, VEHICLE_MODEL, type VehicleMove, type VehicleMoveAnswer } from "./move-vehicle";
 export { checkLatchMove, LATCH_RIGID, type LatchFinding, type LatchMove, type LatchMoveAnswer } from "./move-latch";
 export { scanFolds, type Fold, type FoldScan, type SlopePiece } from "./geometry/chain-fold";
-export { checkSweptPath, clothoidPoser, CLOTHOID_TOL_MM, minRadius, routeOfftrack, trailerOfftrack, TRAILER_TOL_MM, type PathObstacle, type PathResult, type PathSegment, type SecondTrailer, type Trailer, type Vehicle } from "./geometry/swept-path";
-export { chainedRun, followerRun, steadyHitch, steadyTillerHitch, trailerLead } from "./geometry/follower";
+export { checkSweptPath, clothoidPoser, CLOTHOID_TOL_MM, minRadius, routeOfftrack, secondTrailerOfftrack, trailerOfftrack, TRAILER_TOL_MM, type PathObstacle, type PathResult, type PathSegment, type SecondTrailer, type Trailer, type Vehicle } from "./geometry/swept-path";
+export { chainedRun, followerRun, steadyHitch, steadySteeredHitch, steadyTillerHitch, trailerLead } from "./geometry/follower";
 export { certifyHandover, checkModalMove, composeModes, modeAssumptions, poseAtEnd, reachModes, type Handover, type HandoverEvidence, type HandoverSide, type ModalMove, type ModalMoveAnswer, type ModeGraph, type ModeGuard, type ModeReach } from "./move-modes";
 export { checkSequenceMove, checkSequenceWitness, handoffGap, sequenceBook, ONE_STEP_AT_A_TIME, SEQUENCE_SCHEMA, type SequenceMove, type SequenceMoveAnswer, type SequenceWitness, type SequenceHandoff, type SequenceVerdict, type SequenceReason } from "./move-sequence";
 export { ADJACENT_MAY_TOUCH, checkChainMove, DRAWN_AT_FROM, PUSH_PULL_RIGID, ROPE_FORCE_SIGN, ROPE_TAUT, ROPE_TRACTION, ropeTraction, type ChainClearance, type ChainContact, type ChainMove, type ChainMoveAnswer, type ChainPlane, type ChainSelfPairs } from "./move-chain";

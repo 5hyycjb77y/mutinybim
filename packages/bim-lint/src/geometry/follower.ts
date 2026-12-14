@@ -378,3 +378,11 @@ export function chainedRun(spec: FollowerSpec, Ls: number | I, step: (fa: number
   return run && { ...run, kappa };
 }
 
+/** The steady hitch angle on a constant-κ leader for a trailer whose axle is held at a fixed steer δt
+ * (+ left; a scheduled tiller constant over the segment): sin(ψ − δt) − eκ cos(ψ − δt) = κ·L_t·cos δt, so
+ * ψ = δt + asin(κ·L_t·cos δt / √(1 + e²κ²)) + atan(eκ), or null when it has no such angle. Floats, for reports. */
+export function steadySteeredHitch(spec: FollowerSpec, k: number, deltaRad: number): number | null {
+  const rho = Math.hypot(1, spec.offset * k), s = (k * spec.length * Math.cos(deltaRad)) / rho;
+  if (!(Math.abs(s) < 1)) return null;
+  return deltaRad + Math.asin(s) + Math.atan(spec.offset * k);
+}
