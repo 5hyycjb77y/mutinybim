@@ -579,7 +579,8 @@ const tractorBox = (l: VehicleLayer): BoxObstacle => ({ id: l.id, kind: "box", x
  * corner turns clockwise about it as ψ grows, and a tractor corner, seen from the trailer, turns
  * counter-clockwise about the pin at (L_t, 0) there. Closed-form traces from the hull's low end (two
  * convex shapes apart there first meet vertex on edge; if not surely apart, touching stays possible).
- * Reached values and witnesses: the enclosure's grid nodes, each a certified pose on the route.
+ * Reached values and witnesses: the enclosure's grid nodes, each a certified pose on the route (every
+ * node when touching can't be ruled out, else every 64th and every node about the best of those).
  */
 function couplingPairs(run: FollowerRun, tr: Trailer, tractor: readonly VehicleLayer[], at: number, len: number): PairResult[] {
   let lo = Infinity, hi = -Infinity;
@@ -601,10 +602,20 @@ function couplingPairs(run: FollowerRun, tr: Trailer, tractor: readonly VehicleL
       lower = lowerOverPiece({ toBodyMV: (q) => toBody(box, q), toWorldMV: (c) => toWorld(box, c) }, tl, o) ?? 0;
     }
     let upper = Infinity, upperAt = at, contactAt: number | null = null;
-    for (const [j, q] of nodes.entries()) {
-      const r = atThinPose(q, tl, o), s = at + len * j / run.N;
+    const look = (j: number) => {
+      const r = atThinPose(nodes[j]!, tl, o), s = at + len * j / run.N;
       if (r.upper < upper) { upper = r.upper; upperAt = s; }
-      if (r.contact) { contactAt = s; break; }
+      return r.contact;
+    };
+    if (lower <= 0) { for (let j = 0; j <= run.N; j++) if (look(j)) { contactAt = at + len * j / run.N; break; } }
+    else {
+      // Apart throughout: no witness to seek, so a reached value from every stride-th node, then every
+      // node about the best of those (the distance is a smooth function of ψ alone).
+      const st = Math.max(1, run.N >> 6);
+      let best = 0, bu = Infinity;
+      for (let j = 0; j <= run.N; j += st) { look(j); if (upper < bu) { bu = upper; best = j; } }
+      look(run.N);
+      for (let j = Math.max(0, best - st); j <= Math.min(run.N, best + st); j++) look(j);
     }
     if (contactAt !== null) lower = Math.min(lower, 0);
     pairs.push({ layer: tl.id, obstacle: cl.id, lower, upper, upperAt, contactAt });
