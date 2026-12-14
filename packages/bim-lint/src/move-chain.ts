@@ -48,6 +48,10 @@
  * and gets no row unless named. Flex envelopes get no rows. Off a Clear run rows are [0, +∞).
  *
  * The basis covers the whole spec and every moving body, so the U3 guard counts it.
+ *
+ * A Clear or Blocked run's witness carries its obstacle claims (geometry/obstacle-claims.ts): the bodies
+ * in their link frames, the obstacles, a separating axis per pair and segment, the witnessed overlap.
+ * checkWitness re-derives them (geometry/obstacle-witness.ts); self-contact and flex are listed as not covered.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
@@ -57,6 +61,7 @@ import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interv
 import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
 import { passFold } from "./geometry/chain-fold";
+import { obstacleClaims } from "./geometry/obstacle-claims";
 import { chainTravel, composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type Travel } from "./geometry/moves-answer";
 import { chainMoveScene, type MoveAnswer, type MoveBody, type MoveLink, type MovePrefix } from "./moves";
 
@@ -268,8 +273,8 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const unresolvedEvidence: ChainMoveAnswer["unresolvedEvidence"] = [];
   const map = planeMap(spec.frame);
   const run = { from: spec.from, to: spec.to };
-  const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"]) =>
-    composeAnswer({ travel: { ...chainTravel(spec.chain, run, chainProof), ...extra.witness }, declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
+  const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"], obstacles?: unknown) =>
+    composeAnswer({ travel: { ...chainTravel(spec.chain, run, chainProof), ...(obstacles ? { obstacles } : {}), ...extra.witness }, declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
       ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length || traction ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs(), ...tractionReqs()] } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   // Every reason a flex part proves nothing: an unknown or active defeater, a bad limit, an unknown link.
@@ -347,6 +352,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   }
 
   let firstContact: ChainContact | null = null;
+  let contactRef: { seg: ChainSegment; s: LinkSolid; piece: LinkSolid["pieces"][number]; o: (typeof solidObstacles)[number] } | null = null;
   const dir = Math.sign(spec.to - spec.from);
   const provenTo = chainProof.state === "certified" ? spec.to : chainProof.certifiedTo;
   /** b's pose in the frame where a sits at its drawn pose p0 (geometry/chain-self.ts). */
@@ -373,7 +379,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
       if (!pose) continue;
       const moveMm = Math.hypot((pose.x[1] - pose.x[0]) / 2, (pose.y[1] - pose.y[0]) / 2) + ((pose.phi[1] - pose.phi[0]) / 2) * (s.reach + slack(s.reach)) + slack(s.reach);
       const depthMm = penetration(posed(map, piece, pose), obstacle);
-      if (depthMm > 2 * moveMm + pad + 1e-9) return { at: t + dir * tiny, depthMm };
+      if (depthMm > 2 * moveMm + pad + 1e-9) return { at: t + dir * tiny, depthMm, seg: sg };
     }
     return null;
   };
@@ -408,6 +414,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
           const witness = s.body.grade === "exact" && o.grade === "exact" ? lookAhead(seg, s, piece, o.piece, undefined, o.pad) : null;
           if (witness) {
             firstContact = { at: [Math.min(seg.from, witness.at), Math.max(seg.from, witness.at)], linkId: s.linkId, partId: s.partId, obstacleId: o.id, overlapMm: witness.depthMm };
+            contactRef = { seg: witness.seg, s, piece, o };
           } else {
             unresolvedEvidence.push({ obstacleId: o.id, reason: s.body.grade !== "exact" ? "moving-body-is-outer" : o.grade !== "exact" ? "obstacle-is-outer" : "possible-contact-unresolved", travel: progress(seg.from) });
           }
@@ -590,8 +597,19 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const limits: MovePrefix["limits"] = bracket ? [{ kind: "witness", obstacleId: bracket.obstacleId }]
     : unresolvedEvidence.filter((e) => e.travel === travel).map((e) => ({ kind: "uncertainty" as const, obstacleId: e.obstacleId }));
   const clearance = spec.minClearance === undefined ? null : clearanceRows(state === "clear");
+  // A chain's own Clear or Blocked carries its obstacle claims (geometry/obstacle-witness.ts re-derives them).
+  const claims = extra.witness || (state !== "clear" && state !== "blocked") ? undefined : (() => {
+    const ids = [...new Set(solidObstacles.map((o) => o.id))];
+    const ref = contactRef as { seg: ChainSegment; s: LinkSolid; piece: LinkSolid["pieces"][number]; o: (typeof solidObstacles)[number] } | null;
+    return obstacleClaims({ chain: spec.chain, segments: chainProof.segments, frame: { originMm: spec.frame.originMm, plane: spec.frame.plane }, clear: state === "clear",
+      bodies: solids.map((s) => ({ link: s.linkId, pieces: s.pieces.map((piece) => piece.local.map(([lx, ly], i) => [lx, ly, map.toPlane(piece.convex.points[i]!)[2]] as const)) })),
+      obstacles: ids.map((id) => ({ id, pieces: solidObstacles.filter((o) => o.id === id).map((o) => ({ points: o.piece.points.map((q) => map.toPlane(q)), pad: o.pad })) })),
+      ...(ref && !contact?.withLinkId ? { contact: { segment: ref.seg, link: ref.s.linkId, piece: ref.s.pieces.indexOf(ref.piece), obstacle: ref.o.id,
+        opiece: solidObstacles.filter((o) => o.id === ref.o.id).indexOf(ref.o) } } : {}),
+      notCovered: [...(selfContact?.checked ?? []).map(([a, b]) => `self-contact:${a}/${b}`), ...(spec.flex ?? []).map((f) => `flex:${f.id}`)] });
+  })();
   const composed = proofOf(contact ? { grade: "exact", withId: contact.obstacleId, at: contact.at[0] }
-    : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined);
+    : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined, claims);
   // A run halted where its rope is proven to slip (the whole margin under 1): that drive's row is short.
   const slipped = chainProof.state === "not-proven" && chainProof.reason === "wrap-traction-slip" && chainProof.tractionMargin && chainProof.tractionMargin[1] < 1;
   const proof: ProofAnswer = slipped ? { ...composed, requirements: composed.requirements.map((r) => (r.id.startsWith("traction-") && r.achieved[1] < 1 ? { ...r, status: "short" as const } : r)) } : composed;

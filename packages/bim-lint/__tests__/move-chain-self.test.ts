@@ -86,7 +86,8 @@ it("stopping short of the contact is Clear, with a re-checkable chain witness", 
   const a = checkChainMove(model(), spec(20, {}), []);
   expect(a.state).toBe("clear");
   expect(a.prefix.travel).toBe(20);
-  expect(checkWitness(a.proof.witness)).toEqual({ status: "ok", certifiedTo: 20 });
+  // The leaf-against-leaf check is the sender's: the obstacle claims list it as not covered.
+  expect(checkWitness(a.proof.witness)).toMatchObject({ status: "ok", certifiedTo: 20, obstacles: { clear: true, notCovered: ["self-contact:A/C"] } });
 });
 
 it("a pair that never meets is Clear: C on a higher layer passes over A", () => {

@@ -63,7 +63,7 @@ it("a full crank turn past a far post is Clear, with a re-checkable chain witnes
   expect(a.prefix).toEqual({ travel: 360, includesLimit: true, limits: [] });
   expect(a.proof.verdict).toBe("clear");
   expect(a.proof.assumes.map((x) => x.id)).toEqual(["parts-drawn-at-from"]);
-  expect(checkWitness(a.proof.witness)).toEqual({ status: "ok", certifiedTo: 360 });
+  expect(checkWitness(a.proof.witness)).toEqual({ status: "ok", certifiedTo: 360, obstacles: { clear: true, contact: null, pairs: 3, notCovered: [] } });
   expect(a.coverage.filter((c) => c.grade === "exact").map((c) => c.id).sort()).toEqual(["coupler-bar", "crank-bar", "post", "rocker-bar"]);
 });
 
