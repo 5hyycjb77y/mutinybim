@@ -25,6 +25,14 @@
  *    proven decides, and the steps after it are not reached (they would start from a state
  *    nobody proved is reached).
  *
+ * Spec question 1 (metamorphic-interlocks.md §9: an interlock whose entry is unguarded) is answered
+ * by keeping the two claims apart. "This order clears" is this kind, and its Clear lists the order.
+ * "Users can't leave the safe order" is the interlock's, and stays Not proven
+ * (interlock-modelled-not-certified) until its own chain certifies it. The misuse is a sequence of
+ * its own: run the wrong order and a witnessed jam is Blocked, the use-dependent answer, with the
+ * order it rests on listed. A Blocked for the whole mechanism from an unguarded entry would claim
+ * the misuse happens; Not proven plus a Blocked misuse sequence says what is known.
+ *
  * The answer carries a mutiny.sequence/1 witness that checkSequenceWitness re-verifies without
  * the model or the solver: each step's witness, the order, the held/hand-off bookkeeping, and
  * each hand-off's gap.
