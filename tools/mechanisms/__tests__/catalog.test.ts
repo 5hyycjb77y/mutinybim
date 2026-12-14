@@ -101,32 +101,33 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
     }
     expect(r.blockers.map((b) => [b.need, b.blocks, b.unlocksAlone])).toEqual([
       ["CAM-FORCE", 21, 20], ["ELASTIC", 13, 13], ["TIER-PAVE", 24, 7], ["DOF3+", 24, 6], ["FLEX-PAVE", 6, 4],
-      ["VEHICLE-STEER", 4, 4], ["3D-SE3", 5, 3], ["3D-M-CAM", 2, 2], ["3D-M-ROWS", 1, 1], ["3D-K-CHAIN", 12, 0], ["3D-S3", 1, 0],
+      ["VEHICLE-STEER", 4, 4], ["3D-SE3", 5, 3], ["3D-M-CAM", 3, 3], ["3D-K-CHAIN", 12, 0], ["3D-S3", 1, 0],
     ]);
     expect(r.rows.filter((x) => x.status === "not").map((x) => x.mechanism.id)).toEqual(["M141", "M143", "M277", "M279"]);
   });
 
-  it("strict, with crossed cams (round 16, crossed cam variant): 282 fully (+M272, M352, each a judgement)", () => {
+  it("strict, with crossed cams (round 16 crossed cam variant, globoid hand-over): 283 fully (+M271, M272, M352, each a judgement)", () => {
     const r = recount(), before = recount({ built: ROUND16 });
-    expect(r.totals).toEqual({ fully: 282, partly: 74, not: 4 });
+    expect(r.totals).toEqual({ fully: 283, partly: 73, not: 4 });
     const moved = r.rows.filter((x, i) => x.status === "fully" && before.rows[i]!.status !== "fully");
-    expect(moved.map((x) => x.mechanism.id)).toEqual(["M272", "M352"]);
+    expect(moved.map((x) => x.mechanism.id)).toEqual(["M271", "M272", "M352"]);
     expect(moved.map((x) => x.mechanism.id).sort()).toEqual(Object.keys(CAM_CROSSED).sort());
     for (const x of moved) {
       expect(before.rows.find((b) => b.mechanism.id === x.mechanism.id)!.missing).toEqual(["3D-M-CAM"]);
       expect(x.needs.some((n) => n.need === "3D-M-ROWS")).toBe(false);
       expect(x.needs.find((n) => n.need === "3D-M-CAM")).toMatchObject({ basis: "judgement", why: `crossed cam: ${CAM_CROSSED[x.mechanism.id]}` });
     }
-    // The globoidal indexer still waits: one roller's index is proven, the hand-over is not.
-    expect(statusOf(MECHANISMS.find((m) => m.id === "M271")!).missing).toEqual(["3D-M-ROWS"]);
+    // The globoidal indexer moved with its hand-over proven (crossed-globoid.ts): the judgement names it.
+    expect(CAM_CROSSED.M271).toMatch(/handed over/);
+    expect(statusOf(MECHANISMS.find((m) => m.id === "M271")!).missing).toEqual([]);
   });
 
-  it("composed (every tier assumed to compose with pavings and couplings): 291; 9 rows still wait on that", () => {
+  it("composed (every tier assumed to compose with pavings and couplings): 291; 8 rows still wait on that", () => {
     const strict = recount(), composed = recount({ compose: true });
     // Round 15's plan count was 284; the paved chains add the seven dof-3 rows (M096, M099, M103, M166, M248, M254, M287).
     expect(composed.totals).toEqual({ fully: 291, partly: 65, not: 4 });
     const waiting = composed.rows.filter((x, i) => x.status === "fully" && strict.rows[i]!.status !== "fully").map((x) => x.mechanism.id);
-    expect(waiting).toEqual(["M097", "M209", "M225", "M244", "M271", "M290", "M292", "M305", "M350"]);
+    expect(waiting).toEqual(["M097", "M209", "M225", "M244", "M290", "M292", "M305", "M350"]);
     // The faucet (dof 2) is read along one driver; both its drivers at once need a paving.
     expect(statusOf(MECHANISMS.find((m) => m.id === "M209")!).missing).toEqual(["TIER-PAVE"]);
   });

@@ -92,7 +92,8 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 // Paved chains (14 Dec, round 16): pave-chain.ts paves a box of up to three drivers for a tree of R hinges and P
 // slides in one plane plus L lifts along its normal. Rows read as such a chain (PAVED_CHAIN, judgement) need
 // PAVE-CHAIN in place of DOF3+ and TIER-PAVE: strict 270 → 280, composed 284 → 291. Crossed cams (CAM_CROSSED,
-// judgement) need 3D-M-CAM in place of 3D-M-ROWS: strict 280 → 282.
+// judgement) need 3D-M-CAM in place of 3D-M-ROWS: strict 280 → 282. The globoidal indexer with roller hand-over
+// (crossed-globoid.ts, variant cam/globoid) adds M271: strict 282 → 283.
 //
 // Two kinds of need. `field` needs are derived by code from Neon's row (pairs, chain, dof): ran.
 // `judgement` needs come from the hand lists below (3D, elastic, vehicle), read from the row's name:
@@ -133,7 +134,7 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "3D-K-CHAIN": { label: "tier K with screws, gears, rollers, ropes, cams or flex in the carried chain: carried.ts proves R and P chains only (carried-unsupported)", built: null },
   "3D-M-ROWS": { label: "tier M with a cam law, rolling, ropes or flex: crossed.ts couples by ratio and Hooke rows only", built: null },
   "PAVE-CHAIN": { label: "a paved box of up to three drivers for a tree of R hinges and P slides in one plane and L lifts along its normal (pave-chain.ts)", built: "41a95fb7" },
-  "3D-M-CAM": { label: "tier M with a cam on one axis driving a follower on another, groove- or force-held, with lift-off (crossed-cam, variant of crossed.ts)", built: "231d248b" },
+  "3D-M-CAM": { label: "tier M with a cam on one axis driving a follower on another, groove- or force-held, with lift-off (crossed-cam, variant of crossed.ts); a globoidal indexer's rollers handed over round a full turret turn (crossed-globoid)", built: "231d248b, 351a01c3" },
   ELASTIC: { label: "elastic deformation as the motion itself (flexures, diaphragms, flexsplines)", built: null },
   "VEHICLE-STEER": { label: "steering beyond Ackermann and trailers (crab, articulated, differential, holonomic)", built: null },
 };
@@ -193,10 +194,12 @@ export const PAVED_CHAIN: Record<string, string> = {
   M298: "the seat swivels (R) and the gas spring lifts it (L) on one axis",
 };
 
-/** Judgement: tier M rows whose only extra pairs are a cam and its roller, read as one crossed-axis cam coupling that
- *  the crossed cam variant proves (round 16). Each needs 3D-M-CAM in place of 3D-M-ROWS. M271 (globoidal indexer) is
- *  left out: one roller's index is proven, the hand-over to the next roller is not. */
+/** Judgement: tier M rows whose only extra pairs are a cam and its roller(s), read as one crossed-axis cam coupling
+ *  that the crossed cam variant proves (round 16). Each needs 3D-M-CAM in place of 3D-M-ROWS. M271 (globoidal indexer)
+ *  joined once the hand-over was proven (crossed-globoid.ts): every input angle held, rollers handed over, index and
+ *  dwell lock as rows. */
 export const CAM_CROSSED: Record<string, string> = {
+  M271: "a globoidal cam's rib indexes an 8-roller turret one pitch per turn, every roller handed over round a full turret revolution, dwell locked (indexer)",
   M272: "a groove-driven transfer slide along the camshaft plus a spring-held pick lever on a crossed pivot (pickAndPlace)",
   M352: "a barrel groove drives a slide along the axis (barrelCam)",
 };
