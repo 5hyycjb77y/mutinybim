@@ -60,7 +60,11 @@
  * A tiller (trailer.tiller: the ladder truck's rear-steered trailer) steers the trailer's axle by the
  * tillerman's declared law δ = −gain·ψ, so the trailer turns faster and its tail swings out of the
  * turn instead of cutting the corner: follower.ts encloses the tillered ODE, and the trailer's view
- * gains a sideways axle speed −σ·tan(gain·ψ). The law is the tillerman's, declared, not his skill.
+ * gains a sideways axle speed −σ·tan(gain·ψ). The law is the tillerman's, declared, not his skill. Or
+ * the tillerman's schedule (trailer.tiller.schedule): the axle's angle δt(s) piecewise linear in route
+ * length, strictly within the tiller's lock over each segment (steer-lock-exceeded / -unresolved); the
+ * hitch angle then obeys dψ/ds = κ − (sin(ψ − δt) − eκ cos(ψ − δt))/(L_t cos δt) (follower.ts
+ * scheduledRun; behind a front-axle clothoid, drivenRun with the schedule), the gain law at δt = −gψ.
  *
  * Front-axle clothoids (a clothoid with axle "front"). A driver steers the front wheels onto a line, and
  * the rear axle cuts inside it. With the ramp laid on the front axle's path, the body is that path's
@@ -81,7 +85,7 @@
  * straights and arcs, and every distance and witness is the same. The turned pose is an outward-
  * rounded interval like any other, so nothing is lost but a few ulps.
  */
-import { drivenRun, followerRun, steadyHitch, steadyTillerHitch, type FollowerRun, type FollowerSpec } from "./follower";
+import { drivenRun, followerRun, scheduleOn, scheduledRun, steadyHitch, steadyTillerHitch, type FollowerRun, type FollowerSpec, type SteerSchedule, type TillerKnot } from "./follower";
 import { DEG_TO_RAD, add, atanI, cosI, mul, neg, out, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
 export interface VehicleLayer { readonly id: string; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number] }
@@ -111,8 +115,10 @@ export interface Trailer {
   readonly startHitchDeg?: number;
   /** Test the trailer's layers against the tractor's (pairs whose height bands meet) over the route. */
   readonly againstTractor?: boolean;
-  /** A tillerman steers the trailer's axle δ = −gain·ψ (0 < gain ≤ 1, gain·maxHitchDeg < 90). */
-  readonly tiller?: { readonly gain: number };
+  /** A tillerman steers the trailer's axle δ = −gain·ψ (0 < gain ≤ 1, gain·maxHitchDeg < 90), or by a
+   * schedule: δ(s) piecewise linear in route length between knots (at strictly increasing; constant before
+   * the first and after the last), held strictly within ±maxSteerDeg (0 < it < 90, the tiller's lock). */
+  readonly tiller?: { readonly gain: number; readonly schedule?: undefined } | { readonly gain?: undefined; readonly schedule: readonly TillerKnot[]; readonly maxSteerDeg: number };
   /** Plan rectangles in the trailer frame (origin at its axle midpoint, x towards the hitch, y left); ids
    * distinct from the tractor's. */
   readonly layers: readonly VehicleLayer[];
@@ -690,14 +696,23 @@ function tillerView(box: PathPose, midP: PathPose, sig: I, om: I, D: I, perp: I)
   return { toBodyMV, toWorldMV };
 }
 /** The follower spec of a trailer (its tiller's gain when it has one). */
-export const followerOf = (tr: Trailer): FollowerSpec => ({ length: tr.wheelbase, offset: tr.hitch, ...(tr.tiller ? { tiller: tr.tiller.gain } : {}) });
+export const followerOf = (tr: Trailer): FollowerSpec => ({ length: tr.wheelbase, offset: tr.hitch, ...(tr.tiller && tr.tiller.gain !== undefined ? { tiller: tr.tiller.gain } : {}) });
+/** A tiller schedule is well formed: no gain, knots finite with at strictly increasing, 0 < maxSteerDeg < 90. */
+function scheduleOk(t: NonNullable<Trailer["tiller"]>): boolean {
+  if (t.gain !== undefined || !Array.isArray(t.schedule) || !t.schedule.length || !(Number.isFinite(t.maxSteerDeg) && t.maxSteerDeg! > 0 && t.maxSteerDeg! < 90)) return false;
+  return t.schedule.every((k, j) => k !== null && typeof k === "object" && Number.isFinite(k.at) && Number.isFinite(k.deg) && (j === 0 || k.at > t.schedule![j - 1]!.at));
+}
 /** The trailer's second-order view over [a, b] behind a front-axle clothoid: the tractor rolls at v =
  * Ls·cos δ and turns at ω = Ls·sin δ / W per unit fraction, so the trailer's axle moves σ = v cos ψ +
  * eω sin ψ along it and turns at (v sin mψ − eω cos mψ)/(L_t cos gψ) (a tiller: σ⊥ = −σ·tan gψ). */
-function drivenView(fr: FrontRun, t: Trailer, box: PathPose, midP: PathPose, Y: I, a: number, b: number, D: I, wheelbase: number): ReturnType<typeof pieceView> {
+function drivenView(fr: FrontRun, t: Trailer, box: PathPose, midP: PathPose, Y: I, a: number, b: number, D: I, wheelbase: number, sch?: SteerSchedule): ReturnType<typeof pieceView> {
   const Ls = pt(fr.front.length), dl = fr.run.over(a, b), v = mul(Ls, cosI(dl)), w = mul(mul(Ls, sinI(dl)), recip(pt(wheelbase))), e = pt(t.hitch), iLt = recip(pt(t.wheelbase));
   const sig = add(mul(v, cosI(Y)), mul(mul(e, w), sinI(Y)));
-  if (t.tiller) {
+  if (sch) { // scheduled δt: ω = (v sin u − eω cos u)/(L_t cos δt), u = ψ − δt; σ⊥ = σ·tan δt
+    const d = sch.over(a, b), u = sub(Y, d), ic = recip(cosI(d));
+    return trailerView(box, midP, sig, mul(mul(sub(mul(v, sinI(u)), mul(mul(e, w), cosI(u))), iLt), ic), D, mul(sig, mul(sinI(d), ic)));
+  }
+  if (t.tiller && t.tiller.gain !== undefined) {
     const G = pt(t.tiller.gain), mY = mul(add(pt(1), G), Y), gY = mul(G, Y), ic = recip(cosI(gY));
     const om = mul(mul(sub(mul(v, sinI(mY)), mul(mul(e, w), cosI(mY))), iLt), ic), perp = neg(mul(sig, mul(sinI(gY), ic)));
     return trailerView(box, midP, sig, om, D, perp);
@@ -708,15 +723,20 @@ function drivenView(fr: FrontRun, t: Trailer, box: PathPose, midP: PathPose, Y: 
 type Poser = { point(frame: (p: PathPose) => PathPose): (f: number) => PathPose; piece(frame: (p: PathPose) => PathPose): (a: number, b: number) => ReturnType<typeof pieceView> };
 /** The trailer over a segment, in a frame: its thin pose at a fraction (from the tractor's pose tp and
  * the hitch angle's run r) and the second-order view of a piece. */
-function towedPoser(t: Trailer, r: FollowerRun, tp: (fa: number, fb: number) => PathPose, seg: PathSegment, frr: FrontRun | null, wheelbase: number): Poser {
+function towedPoser(t: Trailer, r: FollowerRun, tp: (fa: number, fb: number) => PathPose, seg: PathSegment, frr: FrontRun | null, wheelbase: number, sch?: SteerSchedule): Poser {
   const Ls = leaderOf(seg).Ls, e = pt(t.hitch), iLt = recip(pt(t.wheelbase));
   return {
     point: (frame) => (f) => frame(trailerPose(tp(f, f), r.at(f), t)),
     piece: (frame) => (a, b) => {
       const mf = a / 2 + b / 2, D: I = [sub(pt(a), pt(mf))[0], sub(pt(b), pt(mf))[1]], Y = r.over(a, b), K = r.kappa(a, b);
-      if (frr) return drivenView(frr, t, frame(trailerPose(tp(a, b), Y, t)), frame(trailerPose(tp(mf, mf), r.at(mf), t)), Y, a, b, D, wheelbase);
+      if (frr) return drivenView(frr, t, frame(trailerPose(tp(a, b), Y, t)), frame(trailerPose(tp(mf, mf), r.at(mf), t)), Y, a, b, D, wheelbase, sch);
       const sig = mul(Ls, add(cosI(Y), mul(mul(e, K), sinI(Y))));
-      if (t.tiller) { // the axle steered δ = −gψ: ω = Ls·(sin mψ − eκ cos mψ)/(L_t cos gψ), σ⊥ = −σ·tan gψ
+      if (sch) { // scheduled δt: ω = Ls·(sin u − eκ cos u)/(L_t cos δt), u = ψ − δt; σ⊥ = σ·tan δt
+        const d = sch.over(a, b), u = sub(Y, d), ic = recip(cosI(d));
+        const om = mul(Ls, mul(mul(sub(sinI(u), mul(mul(e, K), cosI(u))), iLt), ic));
+        return trailerView(frame(trailerPose(tp(a, b), Y, t)), frame(trailerPose(tp(mf, mf), r.at(mf), t)), sig, om, D, mul(sig, mul(sinI(d), ic)));
+      }
+      if (t.tiller && t.tiller.gain !== undefined) { // the axle steered δ = −gψ: ω = Ls·(sin mψ − eκ cos mψ)/(L_t cos gψ), σ⊥ = −σ·tan gψ
         const G = pt(t.tiller.gain), mY = mul(add(pt(1), G), Y), gY = mul(G, Y), ic = recip(cosI(gY));
         const om = mul(Ls, mul(mul(sub(sinI(mY), mul(mul(e, K), cosI(mY))), iLt), ic)), perp = neg(mul(sig, mul(sinI(gY), ic)));
         return trailerView(frame(trailerPose(tp(a, b), Y, t)), frame(trailerPose(tp(mf, mf), r.at(mf), t)), sig, om, D, perp);
@@ -809,7 +829,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
   const tr = veh.trailer;
   const trailerBad = tr !== undefined && !(tr.wheelbase > 0 && Number.isFinite(tr.wheelbase) && Number.isFinite(tr.hitch) && tr.maxHitchDeg > 0 && tr.maxHitchDeg < 180
     && Number.isFinite(tr.startHitchDeg ?? 0) && (tr.againstTractor === undefined || typeof tr.againstTractor === "boolean")
-    && (tr.tiller === undefined || (tr.tiller !== null && tr.tiller.gain > 0 && tr.tiller.gain <= 1 && tr.tiller.gain * tr.maxHitchDeg < 90)) && Array.isArray(tr.layers) && tr.layers.every((l) => !veh.layers.some((m) => m.id === l.id)));
+    && (tr.tiller === undefined || (tr.tiller !== null && (tr.tiller.schedule === undefined ? tr.tiller.gain > 0 && tr.tiller.gain <= 1 && tr.tiller.gain * tr.maxHitchDeg < 90 : scheduleOk(tr.tiller)))) && Array.isArray(tr.layers) && tr.layers.every((l) => !veh.layers.some((m) => m.id === l.id)));
   const tLayers = tr && !trailerBad ? tr.layers : [];
   let psi: I = tr && !trailerBad ? mul(pt(tr.startHitchDeg ?? 0), DEG_TO_RAD) : pt(0);
   const lim = tr ? mul(pt(tr.maxHitchDeg), DEG_TO_RAD) : pt(0);
@@ -841,8 +861,8 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     else touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
   }
   /** A partial segment's obstacle pairs over the fraction [0, hiF] (every kind by bisection), recorded like a whole segment's. */
-  const seekPartial = (i: number, p: PathPose, seg: PathSegment, frr: FrontRun | null, run: FollowerRun, at0: number, len: number, hiF: number): PairResult[] => {
-    const body = bodyPoser(p, seg, frr), tow = towedPoser(tr!, run, frr ? frr.box : segmentPoser(p, seg), seg, frr, veh.wheelbase), out: PairResult[] = [];
+  const seekPartial = (i: number, p: PathPose, seg: PathSegment, frr: FrontRun | null, run: FollowerRun, at0: number, len: number, hiF: number, sch?: SteerSchedule): PairResult[] => {
+    const body = bodyPoser(p, seg, frr), tow = towedPoser(tr!, run, frr ? frr.box : segmentPoser(p, seg), seg, frr, veh.wheelbase, sch), out: PairResult[] = [];
     for (const o of path.obstacles) {
       const frame = o.kind === "box" ? frames.get(o.id) : (q: PathPose) => q;
       if (!frame) continue;
@@ -893,11 +913,23 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     }
     const frr = fr;
     // The trailer's hitch angle over the segment, and the jackknife limit (the path can't be driven past it).
-    let run: FollowerRun | null = null;
+    let run: FollowerRun | null = null, sch: SteerSchedule | undefined;
     if (tr) {
       const ld = leaderOf(seg), m0len = seg.kind === "arc" ? seg.radius * Math.abs(seg.deg) * Math.PI / 180 : Math.abs(seg.length);
+      // A scheduled tiller: its angle over the segment must stay strictly within its lock.
+      if (tr.tiller?.schedule) {
+        sch = scheduleOn(tr.tiller.schedule, at, m0len);
+        const tl = mul(pt(tr.tiller.maxSteerDeg), DEG_TO_RAD), d = sch.over(0, 1);
+        if (!(d[0] > -tl[0] && d[1] < tl[0])) {
+          const past = (x: I) => x[0] > tl[1] || x[1] < -tl[1];
+          const where = [0, 1, ...tr.tiller.schedule.filter((k) => k.at >= at && k.at <= at + m0len).map((k) => (k.at - at) / m0len)].find((f) => past(sch!.over(f, f)));
+          halt = where !== undefined ? { reason: "steer-lock-exceeded", segment: i, detail: `tiller past ±${tr.tiller.maxSteerDeg}° by route length ${(at + m0len * where).toFixed(1)} mm` } : { reason: "steer-lock-unresolved", segment: i, detail: "tiller" };
+          validTo = at; break;
+        }
+      }
       // Behind a front-axle clothoid the leader is itself a follower: the cascade, driven by the steering angle.
-      run = frr ? drivenRun(followerOf(tr), frr.front.length, frr.run, veh.wheelbase, psi) : followerRun(followerOf(tr), ld.Ls, ld.k0, ld.k1, psi);
+      run = frr ? drivenRun(followerOf(tr), frr.front.length, frr.run, veh.wheelbase, psi, undefined, sch)
+        : sch ? scheduledRun(followerOf(tr), ld.Ls, ld.k0, ld.k1, psi, sch) : followerRun(followerOf(tr), ld.Ls, ld.k0, ld.k1, psi);
       if (!run) { halt = { reason: "hitch-limit-unresolved", segment: i, detail: "no a priori enclosure of the hitch angle" }; validTo = at; break; }
       if (!run.boxes.every((B) => B[0] > -lim[0] && B[1] < lim[0])) {
         const j = run.nodes.findIndex((Y) => Y[0] > lim[1] || Y[1] < -lim[1]);
@@ -910,7 +942,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
           validTo = pre.to;
           const deg = (x: number) => x * 180 / Math.PI, jv = pre.nodes, hiF = pre.first / run.N;
           // The world's obstacles, sought up to the first fold contact (past it the rig is folded into itself).
-          const pairs = seekPartial(i, pose, seg, frr, run, at, m0len, hiF);
+          const pairs = seekPartial(i, pose, seg, frr, run, at, m0len, hiF, sch);
           segs.push({ index: i, from: at, to: pre.to, start: pose, end: frr ? frr.point(jv / run.N) : segmentPoser(pose, seg)(jv / run.N, jv / run.N), pairs,
             hitch: { fromDeg: deg(mid(run.nodes[0]!)), toDeg: deg(mid(run.nodes[jv]!)), maxAbsDeg: deg(Math.max(absUp(run.nodes[0]!), ...run.boxes.slice(0, jv).map(absUp))) },
             coupling: pre.pairs, partial: true, sought: at + m0len * hiF });
@@ -931,7 +963,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
         if (!zMeets(l.z, o.z)) continue;
         const lr = layerRect(l), traces: Trace[] = [];
         if (towed) {
-          const tw = towedPoser(tr!, run!, tpose!, seg, frr, veh.wheelbase);
+          const tw = towedPoser(tr!, run!, tpose!, seg, frr, veh.wheelbase, sch);
           traces.push(bisectTrace(tw.point(frame), tw.piece(frame), l, o, TRAILER_TOL_MM));
         }
         else if (frr) traces.push(bisectTrace((f) => frame(frr.point(f)), (a, b) => frr.view(a, b, frame), l, o, TRAILER_TOL_MM));
@@ -983,7 +1015,8 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       hitch = { fromDeg: deg(mid(run.nodes[0]!)), toDeg: deg(mid(run.end)), maxAbsDeg: deg(Math.max(...run.boxes.map(absUp))) };
       if (seg.kind === "arc") {
         const k = (seg.side === "left" ? 1 : -1) / seg.radius;
-        if (tr.tiller) {
+        if (tr.tiller?.schedule) { /* scheduled: no steady angle is reported */ }
+        else if (tr.tiller) {
           // About the ICR (0, ±R) in the tractor's frame, the trailer axle sits at (−e − L_t cos ψ, L_t sin ψ).
           const star = steadyTillerHitch(followerOf(tr), k), rA = star === null ? 0 : Math.hypot(tr.hitch + tr.wheelbase * Math.cos(star), seg.radius * Math.sign(k) - tr.wheelbase * Math.sin(star));
           trailerSteady = star === null ? null : { hitchDeg: deg(star), axleRadius: rA, offtrack: seg.radius - rA };
