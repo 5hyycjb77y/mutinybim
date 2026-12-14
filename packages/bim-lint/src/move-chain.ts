@@ -58,7 +58,7 @@
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { flexAssumptions, flexDefeaterAssumptions, flexDefeaterProblems, flexLimitProblem, flexLinks, flexOutlines, flexWidth, type FlexPart } from "./geometry/flex";
-import { certifyChain, fleetAngles, tractionMargins, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
+import { certifyChain, fleetAngles, linePulls, sheaveEfficiencies, tractionMargins, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
@@ -292,7 +292,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"], obstacles?: unknown) =>
     composeAnswer({ travel: { ...chainTravel(spec.chain, run, chainProof), ...(obstacles ? { obstacles } : {}), ...extra.witness }, declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
-      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length || traction || fleet ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs(), ...tractionReqs(), ...fleetReqs()] } : {}) });
+      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length || traction || fleet || pulls ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs(), ...tractionReqs(), ...fleetReqs(), ...pullReqs()] } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   // Every reason a flex part proves nothing: an unknown or active defeater, a bad limit, an unknown link.
   const flexProblems = (f: FlexPart) => [...flexDefeaterProblems(f), ...[flexLimitProblem(f) ??
@@ -303,9 +303,10 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const signed = spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both");
   const traction = spec.chain.couplings?.some((c) => c.traction);
   const fleet = spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum?.fleet));
+  const pulls = spec.chain.couplings?.some((c) => c.force?.maxPull !== undefined), eta = sheaveEfficiencies(spec.chain);
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []),
     ...(spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both" && !hinged(c)) ? [ROPE_FORCE_SIGN] : []), ...(spec.chain.couplings?.some(hinged) ? [ROPE_HINGE_MOMENT] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []),
-    ...(spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum)) ? [ROPE_DRUM_LAYERS] : []), ...(fleet ? [ropeFleet(spec.chain)] : []), ...flexParts.flatMap(flexAssumptions),
+    ...(spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum)) ? [ROPE_DRUM_LAYERS] : []), ...(fleet ? [ropeFleet(spec.chain)] : []), ...(eta ? [eta] : []), ...flexParts.flatMap(flexAssumptions),
     ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions)];
   // A plan (xy) chain has gravity out of its plane: no force sign can be proven there.
   const rawProof: ReturnType<typeof certifyChain> = (signed || traction) && spec.frame.plane === "xy"
@@ -613,6 +614,15 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
       return { id: all.length > 1 ? `fleet-${c.id}-${t.joint}` : `fleet-${c.id}`, requirement: `${c.id}'s rope keeps within ${f.limit}° fleet angle on drum ${t.joint}: limit − largest angle over the run`,
         unit: "°", required: 0, achieved: (a && chainProof.segments.length ? [f.limit - a[1], f.limit - a[0]] : [-Infinity, Infinity]) as I };
     }));
+  }
+  /** One row per declared maxPull: maxPull − the hoisting line pull over the certified run (linePulls; ≥ 0 is met). */
+  function pullReqs() {
+    const run = pulls ? linePulls(spec.chain, chainProof.segments) ?? [] : [];
+    return (spec.chain.couplings ?? []).filter((c) => c.force?.maxPull !== undefined).map((c) => {
+      const f = run.find((r) => r.id === c.id)?.pull, m = c.force!.maxPull!;
+      return { id: `pull-${c.id}`, requirement: `${c.id}'s line pull while hoisting stays within ${m}: maxPull − pull over the run`, unit: "mass·g", required: 0,
+        achieved: (f && chainProof.segments.length ? [m - f[1], m - f[0]] : [-Infinity, Infinity]) as I };
+    });
   }
   function clearanceReqs() {
     return (clearance ?? []).map((c) => ({ id: c.id, requirement: c.links ? `least clearance between links ${c.links[0]} and ${c.links[1]} over the run` : `least clearance to ${c.obstacleId} over the run`,
