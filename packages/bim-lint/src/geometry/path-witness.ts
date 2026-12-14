@@ -38,6 +38,10 @@
  * bounded here by 3(a² + b)² (a = max|h'|, b = |h''|). Over a fraction box the pose is the grid pose
  * plus L·[0, Δ]·(cos, sin) of the heading's range (mean value theorem). Their least radius is checked
  * against the steering lock like an arc's (1/max|k|).
+ * A trailer (vehicle.trailer) is re-derived too: its hitch angle by followerFences (below; the comparison
+ * principle, not the solver's mean-value step), its pose from the tractor's box and that angle's box over
+ * each fraction box, its layers' pairs like the tractor's. A segment whose hitch-angle range is not
+ * strictly inside ±maxHitchDeg, or whose end angle's enclosure is wider than 1e-4 rad, ends the path there.
  * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
  */
 
@@ -45,7 +49,8 @@ type Iv = readonly [number, number];
 type P2 = readonly [number, number];
 export interface PathWitnessLayer { readonly id: string; readonly x: P2; readonly y: P2; readonly z: P2 }
 export interface PathWitnessParams {
-  readonly vehicle: { readonly wheelbase: number; readonly maxSteerDeg: number; readonly tandem?: { readonly spread: number }; readonly layers: readonly PathWitnessLayer[] };
+  readonly vehicle: { readonly wheelbase: number; readonly maxSteerDeg: number; readonly tandem?: { readonly spread: number }; readonly layers: readonly PathWitnessLayer[];
+    readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly layers: readonly PathWitnessLayer[] } };
   readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
   readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
     | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number })[];
@@ -356,12 +361,27 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     const t = mul(pt(o.rotDeg), RAD);
     frames.set(o.id, { c: cosI(t), s: sinI(t), kx: (o.x[0] + o.x[1]) / 2, ky: (o.y[0] + o.y[1]) / 2 });
   } else frames.set(o.id, null);
-  const wanted = (seg: number) => params.obstacles.flatMap((o) => (frames.has(o.id) ? v.layers.filter((l) => zMeets(l.z, o.z)).map((l) => ({ o, l })) : [])).map((x) => ({ ...x, seg }));
+  // A trailer: its own layers ride the trailer pose (hitch angle by followerFences); a malformed one halts at 0.
+  const tr = v.trailer;
+  const layerOk = (l: PathWitnessLayer) => l && typeof l.id === "string" && span(l.x) && span(l.y) && span(l.z);
+  if (tr !== undefined && (!tr || !Array.isArray(tr.layers) || !tr.layers.every(layerOk))) return bad();
+  const trailerBad = tr !== undefined && !(num(tr.wheelbase) && tr.wheelbase > 0 && num(tr.hitch) && num(tr.maxHitchDeg) && tr.maxHitchDeg > 0 && tr.maxHitchDeg < 180
+    && (tr.startHitchDeg === undefined || num(tr.startHitchDeg)) && tr.layers.every((l) => !v.layers.some((m) => m.id === l.id)));
+  const towedLayers = tr && !trailerBad ? tr.layers : [];
+  const towed = new Set(towedLayers);
+  const wanted = (seg: number) => params.obstacles.flatMap((o) => (frames.has(o.id) ? [...v.layers, ...towedLayers].filter((l) => zMeets(l.z, o.z)).map((l) => ({ o, l })) : [])).map((x) => ({ ...x, seg }));
+  let psi: Iv = tr && !trailerBad ? mul(pt(tr.startHitchDeg ?? 0), RAD) : pt(0);
+  const hitchLim = tr && !trailerBad ? mul(pt(tr.maxHitchDeg), RAD) : pt(0);
+  /** The trailer's pose from the tractor's and the hitch angle: axle = tractor − e·(cos h, sin h) − L_t·(cos, sin)(h − ψ). */
+  const towPose = (p: Pose, Y: Iv): Pose => {
+    const t = tr!, h = sub(p.h, Y);
+    return { x: sub(sub(p.x, mul(pt(t.hitch), cosI(p.h))), mul(pt(t.wheelbase), cosI(h))), y: sub(sub(p.y, mul(pt(t.hitch), sinI(p.h))), mul(pt(t.wheelbase), sinI(h))), h };
+  };
 
   let pose: Pose = { x: pt(params.start.x), y: pt(params.start.y), h: mul(pt(params.start.headingDeg), RAD) };
   let at = 0, validTo = total, ran = 0;
   const tandemBad = v.tandem !== undefined && !(num(v.tandem?.spread) && v.tandem.spread > 0 && v.tandem.spread < v.wheelbase);
-  if (tandemBad) validTo = 0;
+  if (tandemBad || trailerBad) validTo = 0;
   else for (const [i, g] of params.segments.entries()) {
     const invalid = !g || (g.kind === "straight" ? !num(g.length) : g.kind === "clothoid" ? !(num(g.length) && num(g.k0) && num(g.k1))
       : !(g.kind === "arc" && num(g.radius) && g.radius > 0 && num(g.deg) && (g.side === "left" || g.side === "right")));
@@ -374,6 +394,20 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       if (kmax > 0 && !(rmin && mul(pt(kmax), pt(rmin[1]))[1] <= 1)) { validTo = at; break; }
     }
     const poses = g.kind === "clothoid" ? clothoidPoses(pose, g) : (F: Iv) => poseAt(pose, g, F);
+    let fence: FollowerFences | null = null;
+    if (tr && !trailerBad) {
+      // The leader in its own terms: signed length and curvature, an arc's as intervals.
+      const arcLen = g.kind === "arc" ? mul(pt(g.radius), mul(pt(Math.abs(g.deg)), RAD)) : null;
+      const Ls: Iv = arcLen ? (g.deg < 0 ? [-arcLen[1], -arcLen[0]] : arcLen) : pt((g as { length: number }).length);
+      const kr = g.kind === "arc" ? iv(1 / g.radius, 1 / g.radius) : null;
+      const K0: Iv = kr ? (g.kind === "arc" && g.side === "right" ? [-kr[1], -kr[0]] : kr) : pt(g.kind === "clothoid" ? g.k0 : 0);
+      const K1: Iv = kr ? K0 : pt(g.kind === "clothoid" ? g.k1 : 0);
+      fence = followerFences(tr.wheelbase, tr.hitch, Ls, K0, K1, psi);
+      // The jackknife limit: the whole range strictly within ±maxHitchDeg, or the path stops here.
+      if (!fence || !(fence.range[0] > -hitchLim[0] && fence.range[1] < hitchLim[0])) { validTo = at; break; }
+    }
+    const fz = fence;
+    const towPoses = (F: Iv): Pose => towPose(poses(F), fz!.over(F));
     const end = poses([1, 1]), len = lengthOf(g), seg = segments[i];
     if (!seg) return bad(i, "segments");
     if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs)) return bad(i, "route");
@@ -382,23 +416,24 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     for (const { o, l } of want) {
       const found = seg.pairs.filter((q: PathWitnessPair | null) => q && q.obstacle === o.id && q.layer === l.id);
       if (found.length !== 1) return bad(i, "pairs");
-      const q = found[0]!, fr = frames.get(o.id) ?? null;
+      const q = found[0]!, fr = frames.get(o.id) ?? null, pz = towed.has(l) ? towPoses : poses;
       if (!num(q.lower) || !num(q.upper) || !num(q.upperAt) || !(q.contactAt === null || num(q.contactAt))) return bad(i);
       if (q.lower > 0) {
         const req = o.clearance ?? 0, target = Math.max(q.lower - TOL_MM, q.lower >= req ? req : -Infinity);
-        if (!proveLower(poses, l, o, fr, target)) return bad(i, "lower");
+        if (!proveLower(pz, l, o, fr, target)) return bad(i, "lower");
       }
       const frac = (r: number) => (len > 0 ? Math.min(1, Math.max(0, (r - at) / len)) : 0);
       if (q.upperAt < at - 1e-9 * Math.max(1, at) || q.upperAt > at + len + 1e-9 * Math.max(1, at + len)) return bad(i, "upper");
       const fu = frac(q.upperAt), hair = 1e-6 * Math.max(1, Math.abs(params.start.x), Math.abs(params.start.y), at + len, ...v.layers.flatMap((x) => [...x.x, ...x.y].map(Math.abs)));
-      if (atPose(poses([fu, fu]), l, o, fr).upper > q.upper + hair) return bad(i, "upper");
+      if (atPose(pz([fu, fu]), l, o, fr).upper > q.upper + hair) return bad(i, "upper");
       if (q.contactAt !== null) {
         const fc = frac(q.contactAt);
-        if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(poses([fc, fc]), l, o, fr).contact) return bad(i, "contact");
+        if (q.contactAt < at - hair || q.contactAt > at + len + hair || !atPose(pz([fc, fc]), l, o, fr).contact) return bad(i, "contact");
       }
     }
     pose = end; at += len; ran = i + 1;
-    if (Math.max(pose.x[1] - pose.x[0], pose.y[1] - pose.y[0]) > DRIFT) { validTo = at; break; }
+    if (fz) psi = fz.end;
+    if (Math.max(pose.x[1] - pose.x[0], pose.y[1] - pose.y[0], fz && fz.end[1] - fz.end[0] > 1e-4 ? Infinity : 0) > DRIFT) { validTo = at; break; }
   }
   if (segments.length !== ran) return bad(ran, "segments");
   return { ok: true, to: validTo };
