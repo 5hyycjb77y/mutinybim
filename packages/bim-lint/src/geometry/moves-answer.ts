@@ -61,6 +61,7 @@ export type MoveReason =
   | "force-closed-contact"
   | "pressure-angle"
   | "cam-lift-off"
+  | "cam-jump"
   | "steer-lock-exceeded"
   | "steer-lock-unresolved"
   | "hitch-limit-exceeded"

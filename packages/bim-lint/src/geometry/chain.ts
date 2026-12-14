@@ -233,7 +233,15 @@ export interface CamHold {
   readonly weight?: { readonly mass: Ratio; readonly centre: P2 };
   /** Gravity's acceleration in chain length units per s² (9810 in mm): needed with a weight. */
   readonly g?: number;
-  readonly maxSpeed: number;
+  /** Quasi-static: the driver's largest speed (its units per second) under which inertia is neglected. */
+  readonly maxSpeed?: number;
+  /**
+   * Instead of maxSpeed, the follower's inertia at a declared cam speed (see camJump): ω in degrees per
+   * second and α in degrees per second² of the driver (intervals allowed), and the follower's mass
+   * (default the weight's). Forces are then in mass·length/s² (mN for g and mm). Slide followers on a
+   * cam turned by the chain's one hinge driver only.
+   */
+  readonly speed?: { readonly omega: Ratio; readonly alpha?: Ratio; readonly mass?: Ratio };
 }
 type PathJoint = Extract<ChainJoint, { kind: "C" }>;
 type ScrewJoint = Extract<ChainJoint, { kind: "H" }>;
@@ -502,7 +510,7 @@ export interface ChainSegment {
 }
 /** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
 export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
-  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "wrap-sheave-clash" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle" | "cam-lift-off";
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "wrap-sheave-clash" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle" | "cam-lift-off" | "cam-jump";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[];
@@ -1287,8 +1295,13 @@ export function linePulls(chain: PlanarChain, segments: readonly ChainSegment[])
 export function camQuasiStatic(chain: PlanarChain): { readonly id: string; readonly statement: string; readonly weighted: boolean } | null {
   const held = chain.joints.filter((j): j is PathJoint => j.kind === "C" && j.closure === "force" && j.hold !== undefined);
   if (!held.length) return null;
-  const named = held.map((j) => `${j.id}: driver under ${j.hold!.maxSpeed} per second, held by its ${[j.hold!.spring && "spring", j.hold!.weight && `weight (g ${j.hold!.g})`].filter(Boolean).join(" and ")}`);
-  return { id: "cam-quasi-static", weighted: held.some((j) => j.hold!.weight), statement: `Each force-closed roller is held on its cam by its declared spring and weight alone, quasi-statically: below its declared driver speed the follower's inertia is neglected, and the contact and the follower's joint are frictionless (declared, not proven): ${named.join("; ")}.` };
+  const by = (h: CamHold) => [h.spring && "spring", h.weight && `weight (g ${h.g})`].filter(Boolean).join(" and ");
+  const iv = (x: Ratio) => (typeof x === "number" ? `${x}` : `[${x[0]}, ${x[1]}]`);
+  const named = held.map((j) => j.hold!.speed
+    ? `${j.id}: cam at ω ${iv(j.hold!.speed.omega)}°/s, α ${iv(j.hold!.speed.alpha ?? 0)}°/s², the follower's declared mass its only inertia, held by its ${by(j.hold!)}`
+    : `${j.id}: driver under ${j.hold!.maxSpeed} per second, held by its ${by(j.hold!)}`);
+  const dynamic = held.some((j) => j.hold!.speed);
+  return { id: dynamic ? "cam-follower-inertia" : "cam-quasi-static", weighted: held.some((j) => j.hold!.weight), statement: `Each force-closed roller is held on its cam by its declared spring and weight alone: below a declared driver speed the follower's inertia is neglected (quasi-static); at a declared cam speed the follower's own mass is its only inertia (the spring's mass is neglected); the contact and the follower's joint are frictionless (declared, not proven): ${named.join("; ")}.` };
 }
 /** The declared sheave efficiencies, for the move's assumption: null when none is declared. */
 export function sheaveEfficiencies(chain: PlanarChain): { readonly id: string; readonly statement: string } | null {
@@ -1358,14 +1371,19 @@ function camHoldProblem(chain: PlanarChain, j: PathJoint): string | null {
     return "the spring needs a finite rate and preload, a point and a direction";
   if (w && !(ratioOk(w.mass, false) && asI(w.mass)[0] > 0 && fin(w.centre) && typeof h.g === "number" && Number.isFinite(h.g) && h.g > 0))
     return "the weight needs a mass above 0, a centre and g above 0";
-  if (!(typeof h.maxSpeed === "number" && Number.isFinite(h.maxSpeed) && h.maxSpeed > 0)) return "the hold needs a maxSpeed above 0";
+  const sd = h.speed;
+  if (!sd) return typeof h.maxSpeed === "number" && Number.isFinite(h.maxSpeed) && h.maxSpeed > 0 ? null : "the hold needs a maxSpeed above 0, or a speed";
+  const drv = chain.joints.find((x) => x.id === chain.driver);
+  if (on.kind !== "P" || chain.drivers !== undefined || drv?.kind !== "R" || drv.a !== chain.ground || drv.b !== j.a) return "a speed needs a slide follower on a cam turned by the one hinge driver";
+  const m = sd.mass ?? w?.mass;
+  if (!ratioOk(sd.omega, false) || (sd.alpha !== undefined && !ratioOk(sd.alpha, false)) || m === undefined || !ratioOk(m, false) || !(asI(m)[0] > 0)) return "the speed needs a finite ω and α and a mass above 0";
   return null;
 }
 /**
  * A force-closed roller over the enclosure u (see CamHold): D = n·w(r) and Q, so that N·D = −Q.
  * v is the roller's arc length, q the follower joint's value, both enclosed.
  */
-function camHoldAt(chain: PlanarChain, c: Compiled, u: readonly I[], j: PathJoint, v: I, q: I): { D: I; Q: I } {
+function camHoldAt(chain: PlanarChain, c: Compiled, u: readonly I[], j: PathJoint, v: I, q: I): { D: I; Q: I; dyn?: I } {
   const h = j.hold!, on = chain.joints.find((x) => x.id === h.on)! as FollowerJoint;
   const { path } = c.paths.get(j.id)!, ka = c.index.get(j.a), kb = c.index.get(j.b)!;
   const fa = ka === undefined ? ZERO : u[3 * ka + 2]!;
@@ -1374,7 +1392,38 @@ function camHoldAt(chain: PlanarChain, c: Compiled, u: readonly I[], j: PathJoin
   // Away from the cam's solid: the right normal (ty, −tx) when the cam is on the left.
   const nx = h.cam === "left" ? wty : neg(wty), ny = h.cam === "left" ? neg(wtx) : wtx;
   const pose = { x: u[3 * kb]!, y: u[3 * kb + 1]!, phi: u[3 * kb + 2]! }, wr = followerVel(on, onBody(pose, j.point));
-  return { D: add(mul(nx, wr[0]), mul(ny, wr[1])), Q: holdLoad(h, on, pose, q) };
+  const D = add(mul(nx, wr[0]), mul(ny, wr[1])), Q = holdLoad(h, on, pose, q);
+  if (!h.speed || on.kind !== "P") return { D, Q };
+  // With inertia: N·D + Q = m·q̈, so N > 0 needs m·q̈ − Q and D of one strict sign (see camJump).
+  const sd = h.speed, drv = chain.joints.find((x) => x.id === chain.driver) as Extract<ChainJoint, { kind: "R" }>;
+  const { q1, q2 } = camJump(path, v, fa, drv.at.b, on.line.dir);
+  const om = mul(asI(sd.omega), DEG_TO_RAD), al = mul(asI(sd.alpha ?? 0), DEG_TO_RAD);
+  const acc = add(mul(q2, sqr(om)), mul(q1, al)), m = asI(sd.mass ?? h.weight!.mass);
+  return { D, Q, dyn: sub(Q, mul(m, acc)) };
+}
+/**
+ * A slide follower's lift q against its cam's angle θ (radians), first and second derivatives, over an
+ * enclosure: the roller at Γ(s) in the cam's frame, ρ = Γ(s) − c (c the cam's pivot on the cam), t the
+ * path's tangent, n = J·t its left normal, κ its curvature, e = R(−θ)·d̂ the slide's direction in the
+ * cam's frame. The roller's world point is the pivot plus R(θ)·ρ and also r0 + d̂·q, so
+ * ρ′ = −J·ρ + e·q′ = t·s′. Its normal part gives q′ = n·Jρ / n·e and its tangent part s′ = −t·Jρ + t·e·q′;
+ * differentiating once more, ρ″ = κ·n·s′² + t·s″ = −J·ρ′ − J·e·q′ + e·q″, whose normal part gives
+ *   q″ = (κ·s′² + s′ + (n·J·e)·q′) / (n·e).
+ * Every term is an interval over the enclosure, so q″ is enclosed wherever n·e excludes 0 (the
+ * pressure angle stays below 90°, which Krawczyk already needs).
+ */
+function camJump(path: CompiledPath, v: I, theta: I, pivot: P2, dir: P2): { q1: I; q2: I } {
+  const [gx, gy] = path.at(v), [tx, ty] = path.tangent(v), kap = path.curvature(v);
+  const nx = neg(ty), ny = tx, rx = sub(gx, pt(pivot[0])), ry = sub(gy, pt(pivot[1]));
+  const inv = recip(sqrtI(add(sqr(pt(dir[0])), sqr(pt(dir[1]))))), dx = mul(pt(dir[0]), inv), dy = mul(pt(dir[1]), inv);
+  const c = cosI(theta), sn = sinI(theta), ex = add(mul(c, dx), mul(sn, dy)), ey = sub(mul(c, dy), mul(sn, dx));
+  // J·ρ = (−ρy, ρx), J·e = (−ey, ex).
+  const ne = add(mul(nx, ex), mul(ny, ey)), ine = recip(ne);
+  const q1 = mul(add(mul(nx, neg(ry)), mul(ny, rx)), ine);
+  const s1 = add(neg(add(mul(tx, neg(ry)), mul(ty, rx))), mul(add(mul(tx, ex), mul(ty, ey)), q1));
+  const nJe = add(mul(nx, neg(ey)), mul(ny, ex));
+  const q2 = mul(add(add(mul(kap, sqr(s1)), s1), mul(nJe, q1)), ine);
+  return { q1, q2 };
 }
 type FollowerJoint = Extract<ChainJoint, { kind: "R" | "P" }>;
 type BodyPose = { readonly x: I; readonly y: I; readonly phi: I };
@@ -1447,8 +1496,11 @@ function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt
         const cross = sub(mul(wtx, wdy), mul(wty, wdx)), least = cross[0] > 0 ? cross[0] : cross[1] < 0 ? -cross[1] : 0;
         if (!(least >= Math.cos(j.pressure.maxDeg * Math.PI / 180) * (1 + 1e-12))) return ["pressure-angle", `${j.id}'s pressure angle may pass ${j.pressure.maxDeg}°`];
       }
-      if (j.closure === "force" && j.hold && !pushes(camHoldAt(chain, c, seg.u, j, v, seg.joints[j.hold.on]!)))
-        return ["cam-lift-off", `${j.id}'s roller may lift off: its ${[j.hold.spring && "spring", j.hold.weight && "weight"].filter(Boolean).join(" and ")} may not hold it on the cam here`];
+      const held = j.closure === "force" && j.hold ? camHoldAt(chain, c, seg.u, j, v, seg.joints[j.hold.on]!) : null;
+      if (held && !pushes(held))
+        return ["cam-lift-off", `${j.id}'s roller may lift off: its ${[j.hold!.spring && "spring", j.hold!.weight && "weight"].filter(Boolean).join(" and ")} may not hold it on the cam here`];
+      if (held?.dyn && !pushes({ D: held.D, Q: held.dyn }))
+        return ["cam-jump", `${j.id}'s roller may jump off its cam at ω ${JSON.stringify(j.hold!.speed!.omega)}°/s: the follower's inertia may beat its spring and weight here`];
     }
     const why = (end: string, at: number): [ChainHalt, string] => c.hanging.has(j.id)
       ? ["wrap-slack-at-stop", `${j.id}'s hanging body may land on its ${end} stop ${at}: the rope may go slack`]
