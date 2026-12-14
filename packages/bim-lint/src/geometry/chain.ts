@@ -1013,7 +1013,7 @@ function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, 
     const dm = t.drum ? drumOf(t.drum) : null;
     if (!dm) continue;
     const n = add(dm.w, mul(c.full(u, ZERO).values.get(t.joint)!.v, recip(pt(360)))), cap = mul(pt(dm.layers), pt(dm.N[0]))[0];
-    if (!(n[1] <= cap)) return ["wrap-drum-overfull", `${cp.id}'s drum on ${t.joint} ${n[0] > mul(pt(dm.layers), pt(dm.N[1]))[1] ? "is" : "may be"} over-full: up to ${n[1]} turns, ${dm.layers} layers of ${dm.N[0]} hold ${cap}`];
+    if (!(n[1] <= cap)) return ["wrap-drum-overfull", `${cp.id}'s drum on ${t.joint} ${n[0] > mul(pt(dm.layers), pt(dm.N[1]))[1] ? "is" : "may be"} over-full: up to ${n[1]} turns, ${dm.layers} layers of ${dm.N[0]} hold ${dm.layers * dm.N[0]}`];
     if (!(n[0] >= 0)) return ["wrap-drum-empty", `${cp.id}'s drum on ${t.joint} may pay out past its anchor (${n[0]} turns)`];
   }
   for (const l of chain.legs ?? []) {
