@@ -37,13 +37,16 @@ export interface Aabb {
   readonly max: P3;
 }
 
+// Local bindings: under Jest's vm context every Math.x / Number.x is a global-interceptor lookup.
+const { abs, min, max, sqrt, hypot } = Math;
+const INF = Number.POSITIVE_INFINITY;
+
 export const p3 = (x: number, y: number, z: number): P3 => ({ x, y, z });
 const sub = (a: P3, b: P3): P3 => p3(a.x - b.x, a.y - b.y, a.z - b.z);
-const add = (a: P3, b: P3): P3 => p3(a.x + b.x, a.y + b.y, a.z + b.z);
 const scale = (a: P3, k: number): P3 => p3(a.x * k, a.y * k, a.z * k);
 const dot = (a: P3, b: P3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 const cross = (a: P3, b: P3): P3 => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
-const len = (a: P3): number => Math.hypot(a.x, a.y, a.z);
+const len = (a: P3): number => hypot(a.x, a.y, a.z);
 
 function unit(a: P3): P3 | null {
   const l = len(a);
@@ -53,7 +56,7 @@ function unit(a: P3): P3 | null {
 /** Adds a direction unless it (or its opposite) is already there. */
 function addDirection(list: P3[], d: P3 | null): void {
   if (!d) return;
-  for (const e of list) if (Math.abs(Math.abs(dot(e, d)) - 1) < 1e-9) return;
+  for (const e of list) if (abs(abs(dot(e, d)) - 1) < 1e-9) return;
   list.push(d);
 }
 
@@ -153,8 +156,9 @@ export function boxConvex(b: Aabb): Convex {
 }
 
 export function aabbOfPoints(points: readonly P3[]): Aabb {
-  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-  for (const p of points) {
+  let x0 = INF, y0 = INF, z0 = INF, x1 = -INF, y1 = -INF, z1 = -INF;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
     if (p.x < x0) x0 = p.x;
     if (p.y < y0) y0 = p.y;
     if (p.z < z0) z0 = p.z;
@@ -166,7 +170,7 @@ export function aabbOfPoints(points: readonly P3[]): Aabb {
 }
 
 export function unionAabb(a: Aabb, b: Aabb): Aabb {
-  return { min: p3(Math.min(a.min.x, b.min.x), Math.min(a.min.y, b.min.y), Math.min(a.min.z, b.min.z)), max: p3(Math.max(a.max.x, b.max.x), Math.max(a.max.y, b.max.y), Math.max(a.max.z, b.max.z)) };
+  return { min: p3(min(a.min.x, b.min.x), min(a.min.y, b.min.y), min(a.min.z, b.min.z)), max: p3(max(a.max.x, b.max.x), max(a.max.y, b.max.y), max(a.max.z, b.max.z)) };
 }
 
 export function growAabb(a: Aabb, by: number): Aabb {
@@ -179,8 +183,11 @@ export function aabbOverlap(a: Aabb, b: Aabb): boolean {
 
 /** Centre of the box two boxes share (or the midpoint between them when they don't). */
 export function sharedCentre(a: Aabb, b: Aabb): P3 {
-  const mid = (lo0: number, hi0: number, lo1: number, hi1: number) => (Math.max(lo0, lo1) + Math.min(hi0, hi1)) / 2;
-  return p3(mid(a.min.x, a.max.x, b.min.x, b.max.x), mid(a.min.y, a.max.y, b.min.y, b.max.y), mid(a.min.z, a.max.z, b.min.z, b.max.z));
+  return p3(
+    (max(a.min.x, b.min.x) + min(a.max.x, b.max.x)) / 2,
+    (max(a.min.y, b.min.y) + min(a.max.y, b.max.y)) / 2,
+    (max(a.min.z, b.min.z) + min(a.max.z, b.max.z)) / 2,
+  );
 }
 
 /**
@@ -192,23 +199,31 @@ export function penetration(a: Convex, b: Convex): number {
   // Same arithmetic as projecting with `dot` and normalising with `unit(cross(…))`, without allocating per axis.
   const ap = a.points;
   const bp = b.points;
-  let least = Infinity;
-  for (const n of a.normals) {
+  const an = a.normals;
+  const bn = b.normals;
+  const ae = a.edges;
+  const be = b.edges;
+  let least = INF;
+  for (let i = 0; i < an.length; i++) {
+    const n = an[i]!;
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z);
     if (overlap < least) least = overlap;
     if (!(overlap > 0)) return least;
   }
-  for (const n of b.normals) {
+  for (let i = 0; i < bn.length; i++) {
+    const n = bn[i]!;
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z);
     if (overlap < least) least = overlap;
     if (!(overlap > 0)) return least;
   }
-  for (const ea of a.edges) {
-    for (const eb of b.edges) {
+  for (let i = 0; i < ae.length; i++) {
+    const ea = ae[i]!;
+    for (let j = 0; j < be.length; j++) {
+      const eb = be[j]!;
       const cx = ea.y * eb.z - ea.z * eb.y;
       const cy = ea.z * eb.x - ea.x * eb.z;
       const cz = ea.x * eb.y - ea.y * eb.x;
-      const l = Math.hypot(cx, cy, cz);
+      const l = hypot(cx, cy, cz);
       if (!(l > 1e-9)) continue;
       const k = 1 / l;
       const overlap = axisOverlap(ap, bp, cx * k, cy * k, cz * k);
@@ -221,32 +236,35 @@ export function penetration(a: Convex, b: Convex): number {
 
 /** How far two point sets' projections on an axis overlap (negative: the gap between them). */
 function axisOverlap(ap: readonly P3[], bp: readonly P3[], x: number, y: number, z: number): number {
-  let a0 = Infinity;
-  let a1 = -Infinity;
-  for (const p of ap) {
+  let a0 = INF;
+  let a1 = -INF;
+  for (let i = 0; i < ap.length; i++) {
+    const p = ap[i]!;
     const d = p.x * x + p.y * y + p.z * z;
     if (d < a0) a0 = d;
     if (d > a1) a1 = d;
   }
-  let b0 = Infinity;
-  let b1 = -Infinity;
-  for (const p of bp) {
+  let b0 = INF;
+  let b1 = -INF;
+  for (let i = 0; i < bp.length; i++) {
+    const p = bp[i]!;
     const d = p.x * x + p.y * y + p.z * z;
     if (d < b0) b0 = d;
     if (d > b1) b1 = d;
   }
-  return Math.min(a1, b1) - Math.max(a0, b0);
+  return min(a1, b1) - max(a0, b0);
 }
 
 // ---------------------------------------------------------------------------
 // GJK distance (Ericson, Real-Time Collision Detection §9.5, closest point on
 // the simplex by its Voronoi regions).
 
-function support(c: Convex, d: P3): P3 {
-  let best = c.points[0] as P3;
-  let bestDot = dot(best, d);
-  for (const p of c.points) {
-    const v = dot(p, d);
+function support(points: readonly P3[], dx: number, dy: number, dz: number): P3 {
+  let best = points[0] as P3;
+  let bestDot = best.x * dx + best.y * dy + best.z * dz;
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i] as P3;
+    const v = p.x * dx + p.y * dy + p.z * dz;
     if (v > bestDot) {
       bestDot = v;
       best = p;
@@ -255,112 +273,132 @@ function support(c: Convex, d: P3): P3 {
   return best;
 }
 
-interface Closest {
-  readonly point: P3;
-  readonly keep: readonly P3[];
+interface ClosestMut {
+  px: number; py: number; pz: number;
+  n: number;
+  k0: P3; k1: P3; k2: P3;
 }
 
-function closestOnSegment(a: P3, b: P3): Closest {
-  const ab = sub(b, a);
-  const t = -dot(a, ab) / Math.max(dot(ab, ab), 1e-18);
-  if (t <= 0) return { point: a, keep: [a] };
-  if (t >= 1) return { point: b, keep: [b] };
-  return { point: add(a, scale(ab, t)), keep: [a, b] };
+function closestOnSegment(a: P3, b: P3, out: ClosestMut): void {
+  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+  const ab2 = abx * abx + aby * aby + abz * abz;
+  const t = -(a.x * abx + a.y * aby + a.z * abz) / max(ab2, 1e-18);
+  if (t <= 0) { out.px = a.x; out.py = a.y; out.pz = a.z; out.n = 1; out.k0 = a; return; }
+  if (t >= 1) { out.px = b.x; out.py = b.y; out.pz = b.z; out.n = 1; out.k0 = b; return; }
+  out.px = a.x + abx * t; out.py = a.y + aby * t; out.pz = a.z + abz * t;
+  out.n = 2; out.k0 = a; out.k1 = b;
 }
 
-function closestOnTriangle(a: P3, b: P3, c: P3): Closest {
-  const ab = sub(b, a);
-  const ac = sub(c, a);
-  const ap = scale(a, -1);
-  const d1 = dot(ab, ap);
-  const d2 = dot(ac, ap);
-  if (d1 <= 0 && d2 <= 0) return { point: a, keep: [a] };
-  const bp = scale(b, -1);
-  const d3 = dot(ab, bp);
-  const d4 = dot(ac, bp);
-  if (d3 >= 0 && d4 <= d3) return { point: b, keep: [b] };
+function closestOnTriangle(a: P3, b: P3, c: P3, out: ClosestMut): void {
+  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+  const acx = c.x - a.x, acy = c.y - a.y, acz = c.z - a.z;
+  const apx = -a.x, apy = -a.y, apz = -a.z;
+  const d1 = abx * apx + aby * apy + abz * apz;
+  const d2 = acx * apx + acy * apy + acz * apz;
+  if (d1 <= 0 && d2 <= 0) { out.px = a.x; out.py = a.y; out.pz = a.z; out.n = 1; out.k0 = a; return; }
+  const bpx = -b.x, bpy = -b.y, bpz = -b.z;
+  const d3 = abx * bpx + aby * bpy + abz * bpz;
+  const d4 = acx * bpx + acy * bpy + acz * bpz;
+  if (d3 >= 0 && d4 <= d3) { out.px = b.x; out.py = b.y; out.pz = b.z; out.n = 1; out.k0 = b; return; }
   const vc = d1 * d4 - d3 * d2;
   if (vc <= 0 && d1 >= 0 && d3 <= 0) {
     const v = d1 / (d1 - d3);
-    return { point: add(a, scale(ab, v)), keep: [a, b] };
+    out.px = a.x + abx * v; out.py = a.y + aby * v; out.pz = a.z + abz * v;
+    out.n = 2; out.k0 = a; out.k1 = b; return;
   }
-  const cp = scale(c, -1);
-  const d5 = dot(ab, cp);
-  const d6 = dot(ac, cp);
-  if (d6 >= 0 && d5 <= d6) return { point: c, keep: [c] };
+  const cpx = -c.x, cpy = -c.y, cpz = -c.z;
+  const d5 = abx * cpx + aby * cpy + abz * cpz;
+  const d6 = acx * cpx + acy * cpy + acz * cpz;
+  if (d6 >= 0 && d5 <= d6) { out.px = c.x; out.py = c.y; out.pz = c.z; out.n = 1; out.k0 = c; return; }
   const vb = d5 * d2 - d1 * d6;
   if (vb <= 0 && d2 >= 0 && d6 <= 0) {
     const w = d2 / (d2 - d6);
-    return { point: add(a, scale(ac, w)), keep: [a, c] };
+    out.px = a.x + acx * w; out.py = a.y + acy * w; out.pz = a.z + acz * w;
+    out.n = 2; out.k0 = a; out.k1 = c; return;
   }
   const va = d3 * d6 - d5 * d4;
   if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
     const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
-    return { point: add(b, scale(sub(c, b), w)), keep: [b, c] };
+    out.px = b.x + (c.x - b.x) * w; out.py = b.y + (c.y - b.y) * w; out.pz = b.z + (c.z - b.z) * w;
+    out.n = 2; out.k0 = b; out.k1 = c; return;
   }
   const denom = 1 / (va + vb + vc);
   const v = vb * denom;
   const w = vc * denom;
-  return { point: add(a, add(scale(ab, v), scale(ac, w))), keep: [a, b, c] };
+  out.px = a.x + (abx * v + acx * w);
+  out.py = a.y + (aby * v + acy * w);
+  out.pz = a.z + (abz * v + acz * w);
+  out.n = 3; out.k0 = a; out.k1 = b; out.k2 = c;
 }
 
-function closestOnTetra(a: P3, b: P3, c: P3, d: P3): Closest | null {
-  // Origin outside the face (opposite the fourth point)?
-  const outside = (p: P3, q: P3, r: P3, s: P3): boolean => {
-    const n = cross(sub(q, p), sub(r, p));
-    const sp = dot(scale(p, -1), n);
-    const ss = dot(sub(s, p), n);
-    return sp * ss < 0;
-  };
-  let best: Closest | null = null;
-  let bestD = Infinity;
-  const faces: Array<[P3, P3, P3, P3]> = [
-    [a, b, c, d],
-    [a, c, d, b],
-    [a, d, b, c],
-    [b, d, c, a],
-  ];
-  for (const [p, q, r, s] of faces) {
-    if (!outside(p, q, r, s)) continue;
-    const cl = closestOnTriangle(p, q, r);
-    const dd = dot(cl.point, cl.point);
+function faceOutside(p: P3, q: P3, r: P3, s: P3): boolean {
+  const qpx = q.x - p.x, qpy = q.y - p.y, qpz = q.z - p.z;
+  const rpx = r.x - p.x, rpy = r.y - p.y, rpz = r.z - p.z;
+  const nx = qpy * rpz - qpz * rpy;
+  const ny = qpz * rpx - qpx * rpz;
+  const nz = qpx * rpy - qpy * rpx;
+  const sp = -p.x * nx - p.y * ny - p.z * nz;
+  const ss = (s.x - p.x) * nx + (s.y - p.y) * ny + (s.z - p.z) * nz;
+  return sp * ss < 0;
+}
+
+function closestOnTetra(a: P3, b: P3, c: P3, d: P3, out: ClosestMut, tmp: ClosestMut): boolean {
+  let found = false;
+  let bestD = INF;
+  const check = (p: P3, q: P3, r: P3, s: P3) => {
+    if (!faceOutside(p, q, r, s)) return;
+    closestOnTriangle(p, q, r, tmp);
+    const dd = tmp.px * tmp.px + tmp.py * tmp.py + tmp.pz * tmp.pz;
     if (dd < bestD) {
       bestD = dd;
-      best = cl;
+      found = true;
+      out.px = tmp.px; out.py = tmp.py; out.pz = tmp.pz;
+      out.n = tmp.n; out.k0 = tmp.k0; out.k1 = tmp.k1; out.k2 = tmp.k2;
     }
-  }
-  return best; // null: the origin is inside
+  };
+  check(a, b, c, d);
+  check(a, c, d, b);
+  check(a, d, b, c);
+  check(b, d, c, a);
+  return found; // false: the origin is inside
 }
 
 /** Closest simplex point (A minus B). A candidate separating direction, never
  * in itself a certified lower bound when the iteration stops early. */
 export function closestVector(a: Convex, b: Convex): P3 {
-  const minkowski = (d: P3): P3 => sub(support(a, d), support(b, scale(d, -1)));
-  let simplex: P3[] = [minkowski(p3(1, 0, 0))];
-  let v = simplex[0] as P3;
+  const ap = a.points, bp = b.points;
+  const minkowski = (dx: number, dy: number, dz: number): P3 => {
+    const sa = support(ap, dx, dy, dz);
+    const sb = support(bp, -dx, -dy, -dz);
+    return p3(sa.x - sb.x, sa.y - sb.y, sa.z - sb.z);
+  };
+  let s0 = minkowski(1, 0, 0);
+  let s1 = s0, s2 = s0;
+  let size = 1;
+  let vx = s0.x, vy = s0.y, vz = s0.z;
+  const cl: ClosestMut = { px: 0, py: 0, pz: 0, n: 0, k0: s0, k1: s0, k2: s0 };
+  const tmp: ClosestMut = { px: 0, py: 0, pz: 0, n: 0, k0: s0, k1: s0, k2: s0 };
   for (let iter = 0; iter < 64; iter++) {
-    const vv = dot(v, v);
+    const vv = vx * vx + vy * vy + vz * vz;
     if (vv < 1e-12) return p3(0, 0, 0);
-    const w = minkowski(scale(v, -1));
-    if (vv - dot(v, w) <= 1e-9 * vv + 1e-9) return v;
-    simplex = [...simplex, w];
-    let cl: Closest | null;
-    if (simplex.length === 2) cl = closestOnSegment(simplex[0] as P3, simplex[1] as P3);
-    else if (simplex.length === 3) cl = closestOnTriangle(simplex[0] as P3, simplex[1] as P3, simplex[2] as P3);
-    else cl = closestOnTetra(simplex[0] as P3, simplex[1] as P3, simplex[2] as P3, simplex[3] as P3);
-    if (!cl) return p3(0, 0, 0);
-    const next = cl.point;
-    if (dot(next, next) >= vv - 1e-12) return dot(next, next) < vv ? next : v;
-    v = next;
-    simplex = [...cl.keep];
+    const w = minkowski(-vx, -vy, -vz);
+    if (vv - (vx * w.x + vy * w.y + vz * w.z) <= 1e-9 * vv + 1e-9) return p3(vx, vy, vz);
+    if (size === 1) closestOnSegment(s0, w, cl);
+    else if (size === 2) closestOnTriangle(s0, s1, w, cl);
+    else if (!closestOnTetra(s0, s1, s2, w, cl, tmp)) return p3(0, 0, 0);
+    const next2 = cl.px * cl.px + cl.py * cl.py + cl.pz * cl.pz;
+    if (next2 >= vv - 1e-12) return next2 < vv ? p3(cl.px, cl.py, cl.pz) : p3(vx, vy, vz);
+    vx = cl.px; vy = cl.py; vz = cl.pz;
+    size = cl.n;
+    s0 = cl.k0; s1 = cl.k1; s2 = cl.k2;
   }
-  return v;
+  return p3(vx, vy, vz);
 }
 
 /** Euclidean distance estimate between two convex pieces, zero at contact. */
 export function distance(a: Convex, b: Convex): number {
   const v = closestVector(a, b);
-  return Math.sqrt(dot(v, v));
+  return sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
 }
 
 export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number } | { readonly kind: "gap"; readonly gapMm: number };
@@ -372,9 +410,11 @@ export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number }
  */
 export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: number): PairMeasure {
   let deepest = 0;
-  let nearest = Infinity;
-  for (const pa of a) {
-    for (const pb of b) {
+  let nearest = INF;
+  for (let i = 0; i < a.length; i++) {
+    const pa = a[i]!;
+    for (let j = 0; j < b.length; j++) {
+      const pb = b[j]!;
       const s = penetration(pa, pb);
       if (s > 0) {
         if (s > deepest) deepest = s;
@@ -395,28 +435,44 @@ export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: n
  * The caller supplies valid convex solids and a unit translation direction. */
 export function slideContactInterval(a: Convex, b: Convex, d: P3, stroke: number): [number, number] | null {
   let lo = 0, hi = stroke;
-  const on = (n: P3): boolean => {
-    const l = len(n);
+  const ap = a.points, bp = b.points;
+  // Shift the common origin before projection (models can have large site coordinates).
+  const origin = ap[0]!;
+  const ox = origin.x, oy = origin.y, oz = origin.z;
+  const dx = d.x, dy = d.y, dz = d.z;
+  const on = (nx: number, ny: number, nz: number): boolean => {
+    const l = hypot(nx, ny, nz);
     if (l === 0) return true;
-    const axis = p3(n.x/l, n.y/l, n.z/l);
-    // Shift the common origin before projection (models can have large site coordinates).
-    const origin = a.points[0]!;
-    const range = (points: readonly P3[]): [number, number] => {
-      let min = Infinity, max = -Infinity;
-      for (const p of points) {
-        const v = dot(sub(p, origin), axis);
-        min = Math.min(min, v); max = Math.max(max, v);
-      }
-      return [min, max];
-    };
-    const [amin, amax] = range(a.points), [bmin, bmax] = range(b.points);
-    const v = dot(d, axis);
+    const ax = nx / l, ay = ny / l, az = nz / l;
+    // min and max as before (not <): NaN and −0 fold exactly as they always have.
+    let amin = INF, amax = -INF;
+    for (let i = 0; i < ap.length; i++) {
+      const p = ap[i]!;
+      const val = (p.x - ox) * ax + (p.y - oy) * ay + (p.z - oz) * az;
+      amin = min(amin, val); amax = max(amax, val);
+    }
+    let bmin = INF, bmax = -INF;
+    for (let i = 0; i < bp.length; i++) {
+      const p = bp[i]!;
+      const val = (p.x - ox) * ax + (p.y - oy) * ay + (p.z - oz) * az;
+      bmin = min(bmin, val); bmax = max(bmax, val);
+    }
+    const v = dx * ax + dy * ay + dz * az;
     if (v === 0) return amax >= bmin && bmax >= amin;
     const u = (bmin - amax) / v, w = (bmax - amin) / v;
-    lo = Math.max(lo, Math.min(u, w)); hi = Math.min(hi, Math.max(u, w));
+    lo = max(lo, min(u, w));
+    hi = min(hi, max(u, w));
     return lo <= hi;
   };
-  for (const n of [...a.normals, ...b.normals]) if (!on(n)) return null;
-  for (const u of a.edges) for (const v of b.edges) if (!on(cross(u, v))) return null;
+  const an = a.normals, bn = b.normals, ae = a.edges, be = b.edges;
+  for (let i = 0; i < an.length; i++) { const n = an[i]!; if (!on(n.x, n.y, n.z)) return null; }
+  for (let i = 0; i < bn.length; i++) { const n = bn[i]!; if (!on(n.x, n.y, n.z)) return null; }
+  for (let i = 0; i < ae.length; i++) {
+    const u = ae[i]!;
+    for (let j = 0; j < be.length; j++) {
+      const v = be[j]!;
+      if (!on(u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x)) return null;
+    }
+  }
   return [lo, hi];
 }
