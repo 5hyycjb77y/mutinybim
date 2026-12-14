@@ -30,6 +30,7 @@ export { pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 export { compareSharedSiteClashes } from "./shared-site-clashes";
 
 export { checkWitness, WITNESS_SCHEMA, type MoveWitness, type WitnessCheck } from "./geometry/moves-answer";
+export { MOVES_PRODUCER, driverKindOf, moveProofRecord, recheckImportedProof, type ImportedProofData, type MoveProofRecordData, type RecheckRefusal, type RecheckedProof } from "./moves-ifc";
 export { type FlexPart, type FlexLimit, coilRadius, stackHeight, blobMembraneRadius } from "./geometry/flex";
 export { checkVehicleMove, turnedBox, TANDEM_MIDPOINT, VEHICLE_MODEL, type VehicleMove, type VehicleMoveAnswer } from "./move-vehicle";
 export { checkLatchMove, LATCH_RIGID, type LatchFinding, type LatchMove, type LatchMoveAnswer } from "./move-latch";

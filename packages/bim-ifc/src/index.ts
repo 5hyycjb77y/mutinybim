@@ -13,5 +13,6 @@ export { ifcEntityName, isInstantiableEntity, ownAttributes, predefinedTypes } f
 export { serializeStep, stepReal, stepString, StepGraph, type StepEntity, type StepHeader, type StepValue } from "./step";
 export { measureOf, type IfcMeasure } from "./units";
 export { GeometryReader, IfcReadCancelled, boundsOf, hostFrame, importIfc, lengthScale, readIfcSource, schemaEntity, type Frame, type IfcImportInput, type IfcReadOptions } from "./import";
+export { MOVE_PROOF_NOTE, MOVE_PROOF_SET, MOVE_PROOF_SET_VERSION, moveProofProperties, readMoveProofs, reportedVerdict, verdictLabel, type ImportedMoveProof, type MoveProofDriver, type MoveProofRecord, type MoveProofRequirement, type MoveProofVerdict, type ReportedMoveProof } from "./kinematics";
 export { IFC_EXPORT_TARGET, IFC_IMPORT_SOURCE, type IfcTargetOutput } from "./formats";
 export { scoreIfcExport, type IfcExportScore, type IfcKindCount, type IfcScoreFinding, type IfcScoreFindingKind, type ScoreIfcExportOptions } from "./export-score";
