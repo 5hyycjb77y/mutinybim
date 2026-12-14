@@ -2457,6 +2457,16 @@ export interface LatchMoveAnswer extends Omit<ChainMoveAnswer, "kind"> {
   latch:{ state:"over-centre"|"short-of-centre"|"not-proven"; reason?:string; deadCentre:readonly [number,number]|null;
     overCentre:readonly [number,number]; snap:readonly [number,number]|null; stopAtTo:boolean };
 }
+/** A paving's answer: every cell of the drivers' box with its verdict, and whether every pose in the box is clear. */
+export interface PaveMoveAnswer {
+  kind:"pave"; state:"clear"|"blocked"|"not-proven";
+  axes:string[];
+  cells:readonly {t:[number,number][];drivers:[number,number][];verdict:"clear"|"blocked"|"not_proven";linkId?:string;obstacleId?:string;reason?:string}[];
+  count:{clear:number;blocked:number;notProven:number};
+  everyPoseClear:boolean; summary:string;
+  unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string}[];
+  coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"]; proof:ChainMoveAnswer["proof"];
+}
 /** A mode graph's answer: each reachable moving mode's chain answer, and the composed state. */
 export interface ModalMoveAnswer {
   kind:"modal"; state:"clear"|"blocked"|"not-proven";

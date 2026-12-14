@@ -9,7 +9,7 @@
  * A pair it cannot clear is left unclaimed: the checker then reads the run as not cleared by claims.
  */
 import { certifyChain, type ChainSegment, type PlanarChain } from "./chain";
-import { axisClears, contactHolds, poseOfU, type ContactCert, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose } from "./obstacle-witness";
+import { axisClears, contactHolds, poseOfU, type ContactCert, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose, type PaveAxisClaim, type PaveCellClaim } from "./obstacle-witness";
 import type { CheckerChain, CheckerSegment } from "./chain-witness";
 
 export interface ClaimsInput {
@@ -50,6 +50,49 @@ function candidates(pose: OPose, body: readonly OP3[], obstacle: readonly OP3[])
   const cB = obstacle.reduce<[number, number]>((m, p) => [m[0] + p[0] / obstacle.length, m[1] + p[1] / obstacle.length], [0, 0]);
   const d: [number, number] = [cB[0] - cA[0], cB[1] - cA[1]], L = Math.hypot(d[0]!, d[1]!);
   return [...BASIS, ...(L > 0 ? [[d[0]! / L, d[1]! / L, 0] as OP3] : []), ...planNormals(obstacle.map((p) => [p[0], p[1]])), ...planNormals(placed)];
+}
+
+/** A certificate that the body piece (at every pose) overlaps the obstacle piece, or null: vertices first, then crossing edges. */
+function contactCert(pose: OPose, body: readonly OP3[], op: { readonly points: readonly OP3[]; readonly pad: number }): ContactCert | null {
+  const certs: ContactCert[] = [
+    ...body.map((_, i) => ({ kind: "body-vertex" as const, i })),
+    ...op.points.map((_, j) => ({ kind: "obstacle-vertex" as const, j })),
+    ...body.flatMap((_, i) => body.map((__, i2) => [i, i2] as const)).filter(([i, i2]) => i < i2)
+      .flatMap((a) => op.points.flatMap((_, j) => op.points.map((__, j2) => [j, j2] as const)).filter(([j, j2]) => j < j2).map((b) => ({ kind: "edges-cross" as const, a, b }))),
+  ];
+  return certs.find((c) => contactHolds(pose, body, op, c)) ?? null;
+}
+
+/**
+ * One paving cell's claim (checks.move kind "pave"): an axis for every body piece against every obstacle
+ * piece over the cell's whole pose enclosure (clear), else a witnessed overlap of a pair `exact` allows
+ * (blocked), else nothing (not_proven). Tried with the checker's own tests, as obstacleClaims.
+ */
+export function paveCellClaim(chain: PlanarChain, cell: { readonly u: readonly (readonly [number, number])[] }, bodies: ObstacleClaims["bodies"], obstacles: ObstacleClaims["obstacles"],
+  exact: (link: string, obstacle: string) => boolean): PaveCellClaim {
+  const C = ch(chain), axes: PaveAxisClaim[] = [];
+  let clear = true;
+  for (const b of bodies) {
+    const pose = poseOfU(C, cell, b.link);
+    for (const [p, body] of b.pieces.entries()) for (const o of obstacles) for (const [q, op] of o.pieces.entries()) {
+      const axis = pose ? candidates(pose, body, op.points).find((n) => axisClears(pose, body, op, n)) : undefined;
+      if (axis) axes.push({ link: b.link, piece: p, obstacle: o.id, opiece: q, axis });
+      else clear = false;
+    }
+  }
+  if (clear) return { verdict: "clear", axes };
+  for (const b of bodies) {
+    const pose = poseOfU(C, cell, b.link);
+    if (!pose) continue;
+    for (const [p, body] of b.pieces.entries()) for (const o of obstacles) {
+      if (!exact(b.link, o.id)) continue;
+      for (const [q, op] of o.pieces.entries()) {
+        const cert = contactCert(pose, body, op);
+        if (cert) return { verdict: "blocked", link: b.link, piece: p, obstacle: o.id, opiece: q, cert };
+      }
+    }
+  }
+  return { verdict: "not_proven" };
 }
 
 export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
@@ -105,13 +148,7 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
     const lo = Math.min(k.segment.from, k.segment.to), hi = Math.max(k.segment.from, k.segment.to);
     const parent = input.segments.findIndex((s) => Math.min(s.from, s.to) <= lo && Math.max(s.from, s.to) >= hi);
     if (body && op && pose && parent >= 0) {
-      const certs: ContactCert[] = [
-        ...body.map((_, i) => ({ kind: "body-vertex" as const, i })),
-        ...op.points.map((_, j) => ({ kind: "obstacle-vertex" as const, j })),
-        ...body.flatMap((_, i) => body.map((__, i2) => [i, i2] as const)).filter(([i, i2]) => i < i2)
-          .flatMap((a) => op.points.flatMap((_, j) => op.points.map((__, j2) => [j, j2] as const)).filter(([j, j2]) => j < j2).map((b) => ({ kind: "edges-cross" as const, a, b }))),
-      ];
-      const cert = certs.find((c) => contactHolds(pose, body, op, c));
+      const cert = contactCert(pose, body, op);
       if (cert) contact = { segment: seg(k.segment), parent, link: k.link, piece: k.piece, obstacle: k.obstacle, opiece: k.opiece, cert };
     }
   }

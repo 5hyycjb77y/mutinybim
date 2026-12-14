@@ -205,6 +205,13 @@ const inBox = (seg: CheckerSegment, parent: CheckerSegment) =>
 const within = (seg: { readonly from: number; readonly to: number }, parent: { readonly from: number; readonly to: number }) =>
   Math.min(seg.from, seg.to) >= Math.min(parent.from, parent.to) && Math.max(seg.from, seg.to) <= Math.max(parent.from, parent.to);
 
+/** The bodies and obstacles of a claims block are well formed. */
+function scene(claims: Pick<ObstacleClaims, "bodies" | "obstacles" | "notCovered"> | null | undefined): boolean {
+  return !!claims && Array.isArray(claims.bodies) && Array.isArray(claims.obstacles) && Array.isArray(claims.notCovered)
+    && claims.bodies.every((b) => typeof b?.link === "string" && Array.isArray(b.pieces) && b.pieces.every((p: unknown) => Array.isArray(p) && p.length > 0 && p.every(finite3)))
+    && claims.obstacles.every((o) => typeof o?.id === "string" && Array.isArray(o.pieces) && o.pieces.every((p: { points?: unknown; pad?: unknown } | undefined) => Array.isArray(p?.points) && p.points.length > 0 && p.points.every(finite3) && typeof p.pad === "number" && Number.isFinite(p.pad) && p.pad >= 0));
+}
+
 /**
  * Re-derive a chain witness's obstacle claims. Call it only on segments checkChainWitness has
  * accepted: the poses read from them are backed by that checker. A false claim is a fault; a
@@ -212,10 +219,7 @@ const within = (seg: { readonly from: number; readonly to: number }, parent: { r
  */
 export function checkObstacleClaims(ch: CheckerChain, segments: readonly CheckerSegment[], claims: ObstacleClaims): ObstacleVerdict {
   const fail = (reason: ObstacleFault, detail: string): ObstacleVerdict => ({ ok: false, reason, detail });
-  const okInput = claims && Array.isArray(claims.bodies) && Array.isArray(claims.obstacles) && Array.isArray(claims.clear) && Array.isArray(claims.notCovered)
-    && claims.bodies.every((b) => typeof b?.link === "string" && Array.isArray(b.pieces) && b.pieces.every((p: unknown) => Array.isArray(p) && p.length > 0 && p.every(finite3)))
-    && claims.obstacles.every((o) => typeof o?.id === "string" && Array.isArray(o.pieces) && o.pieces.every((p: { points?: unknown; pad?: unknown } | undefined) => Array.isArray(p?.points) && p.points.length > 0 && p.points.every(finite3) && typeof p.pad === "number" && Number.isFinite(p.pad) && p.pad >= 0));
-  if (!okInput) return fail("obstacle-input", "claims are malformed");
+  if (!scene(claims) || !Array.isArray(claims.clear)) return fail("obstacle-input", "claims are malformed");
   const bodyOf = (link: string, piece: number) => claims.bodies.find((b) => b.link === link)?.pieces[piece];
   const obstacleOf = (id: string, piece: number) => claims.obstacles.find((o) => o.id === id)?.pieces[piece];
   const n = segments.length;
@@ -268,4 +272,83 @@ export function checkObstacleClaims(ch: CheckerChain, segments: readonly Checker
     contact = { at: [Math.min(c.segment.from, c.segment.to), Math.max(c.segment.from, c.segment.to)], obstacle: c.obstacle };
   }
   return { ok: true, clear, contact, pairs, notCovered: [...claims.notCovered] };
+}
+
+// --- a paving's cells (checks.move kind "pave") ------------------------------------------------
+/** One axis of a clear cell: it separates this body piece from this obstacle piece at every pose in the cell. */
+export interface PaveAxisClaim { readonly link: string; readonly piece: number; readonly obstacle: string; readonly opiece: number; readonly axis: OP3 }
+/** What one cell of a paving claims: every body piece cleared from every obstacle piece, a witnessed overlap, or nothing. */
+export type PaveCellClaim =
+  | { readonly verdict: "clear"; readonly axes: readonly PaveAxisClaim[] }
+  | { readonly verdict: "blocked"; readonly link: string; readonly piece: number; readonly obstacle: string; readonly opiece: number; readonly cert: ContactCert }
+  | { readonly verdict: "not_proven" };
+/** A paving witness's obstacle claims: the scene as in ObstacleClaims, and one claim per cell (in the witness's cell order). */
+export interface PaveObstacleClaims {
+  readonly frame: ObstacleClaims["frame"];
+  readonly bodies: ObstacleClaims["bodies"];
+  readonly obstacles: ObstacleClaims["obstacles"];
+  readonly cells: readonly PaveCellClaim[];
+  readonly notCovered: readonly string[];
+}
+/** A paving cell as the checker reads it: certified cells carry the pose enclosure u over the whole cell. */
+export type PaveClaimCell = { readonly state: "certified"; readonly u: readonly OIv[] } | { readonly state: "not-proven" };
+export type PaveClaimsVerdict =
+  | {
+      readonly ok: true;
+      /** Per cell, what the claims re-derive. */
+      readonly cells: readonly ("clear" | "blocked" | "not_proven")[];
+      readonly clear: number; readonly blocked: number; readonly notProven: number;
+      /** Every cell is certified and cleared from every obstacle: every pose in the box is clear (of what the claims list). */
+      readonly everyPoseClear: boolean;
+      readonly pairs: number;
+      readonly notCovered: readonly string[];
+    }
+  | { readonly ok: false; readonly reason: ObstacleFault; readonly detail: string; readonly cell: number };
+
+/**
+ * Re-derive a paving's per-cell obstacle claims. Call it only on cells checkChainPaving has accepted:
+ * each certified cell's u then holds every pose over the whole cell. A clear cell must name an axis for
+ * every body piece against every obstacle piece, and every axis it names must separate; a blocked cell
+ * must re-derive its overlap (exact prisms, as for a chain's contact) at every pose in the cell. A cell
+ * that claims more than it shows is a fault; "not_proven" claims nothing.
+ */
+export function checkPaveClaims(ch: CheckerChain, cells: readonly PaveClaimCell[], claims: PaveObstacleClaims): PaveClaimsVerdict {
+  const fail = (reason: ObstacleFault, detail: string, cell = -1): PaveClaimsVerdict => ({ ok: false, reason, detail, cell });
+  if (!scene(claims) || !Array.isArray(claims.cells) || claims.cells.length !== cells.length) return fail("obstacle-input", "claims are malformed or not one per cell");
+  const bodyOf = (link: string, piece: number) => claims.bodies.find((b) => b.link === link)?.pieces[piece];
+  const obstacleOf = (id: string, piece: number) => claims.obstacles.find((o) => o.id === id)?.pieces[piece];
+  const pairs: { link: string; p: number; id: string; q: number }[] = [];
+  for (const b of claims.bodies) for (const [p] of b.pieces.entries()) for (const o of claims.obstacles) for (const [q] of o.pieces.entries()) pairs.push({ link: b.link, p, id: o.id, q });
+  const out: ("clear" | "blocked" | "not_proven")[] = [];
+  for (const [i, claim] of claims.cells.entries()) {
+    const cell = cells[i]!;
+    if (!claim || claim.verdict === "not_proven") { out.push("not_proven"); continue; }
+    if (cell.state !== "certified") return fail("obstacle-input", `cell ${i} is not certified but claims ${String(claim.verdict)}`, i);
+    if (claim.verdict === "clear") {
+      if (!Array.isArray(claim.axes)) return fail("obstacle-input", `cell ${i}: axes`, i);
+      const done = new Set<string>();
+      for (const a of claim.axes) {
+        const body = bodyOf(a?.link, a?.piece), obstacle = obstacleOf(a?.obstacle, a?.opiece), pose = body && poseOfU(ch, cell, a.link);
+        if (!body || !obstacle) return fail("obstacle-input", `cell ${i}: an axis names no body or obstacle piece`, i);
+        if (!pose || !axisClears(pose, body, obstacle, a.axis)) return fail("obstacle-axis", `cell ${i}: ${a.link}#${a.piece} / ${a.obstacle}#${a.opiece}`, i);
+        done.add(`${a.link}\u0000${a.piece}\u0000${a.obstacle}\u0000${a.opiece}`);
+      }
+      const missing = pairs.find((x) => !done.has(`${x.link}\u0000${x.p}\u0000${x.id}\u0000${x.q}`));
+      if (missing) return fail("obstacle-input", `cell ${i} claims clear with no axis for ${missing.link}#${missing.p} / ${missing.id}#${missing.q}`, i);
+      out.push("clear");
+      continue;
+    }
+    if (claim.verdict === "blocked") {
+      const body = bodyOf(claim.link, claim.piece), obstacle = obstacleOf(claim.obstacle, claim.opiece);
+      if (!body || !obstacle || !claim.cert) return fail("obstacle-input", `cell ${i}: the contact names no body or obstacle piece`, i);
+      const pose = poseOfU(ch, cell, claim.link);
+      if (!pose || !contactHolds(pose, body, obstacle, claim.cert)) return fail("obstacle-contact", `cell ${i}: ${claim.link}#${claim.piece} / ${claim.obstacle}#${claim.opiece}: no overlap re-derived`, i);
+      out.push("blocked");
+      continue;
+    }
+    return fail("obstacle-input", `cell ${i}: unknown verdict`, i);
+  }
+  const clear = out.filter((v) => v === "clear").length, blocked = out.filter((v) => v === "blocked").length;
+  return { ok: true, cells: out, clear, blocked, notProven: out.length - clear - blocked, everyPoseClear: out.length > 0 && clear === out.length,
+    pairs: pairs.length, notCovered: [...claims.notCovered] };
 }

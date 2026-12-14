@@ -20,12 +20,15 @@
  * its checker re-derives; they are under the digest like every other field. A Clear or Blocked chain
  * witness also carries `obstacles` (obstacle-witness.ts): the bodies, the obstacles, and per pair the
  * separating axis or the witnessed overlap, which checkWitness re-derives and reports under `obstacles`.
+ * A paving witness (kind "pave", move-pave.ts) stores a box's cells as its segments and a claim per cell
+ * under `obstacles`; chain-witness.ts checkChainPaving re-checks the cells and obstacle-witness.ts
+ * checkPaveClaims each cell's claim, reported under `paving`.
  */
 import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
 import type { ChainHalt, ChainProof, PlanarChain } from "./chain";
 import type { FoldLeaves, FoldProof } from "./fold";
-import { checkChainWitness, type ChainFault, type CheckerChain, type CheckerSegment } from "./chain-witness";
-import { checkObstacleClaims, type ObstacleClaims, type ObstacleFault, type ObstacleVerdict } from "./obstacle-witness";
+import { checkChainPaving, checkChainWitness, type ChainFault, type CheckerCell, type CheckerChain, type CheckerSegment, type PaveFault } from "./chain-witness";
+import { checkObstacleClaims, checkPaveClaims, type ObstacleClaims, type ObstacleFault, type ObstacleVerdict, type PaveClaimsVerdict, type PaveObstacleClaims } from "./obstacle-witness";
 import { checkFoldWitness, type WitnessFault } from "./fold-witness";
 import { checkLatchWitness, type LatchClaims, type LatchFault, type LatchParams } from "./latch-witness";
 import { checkPathWitness, type PathFault, type PathWitnessParams, type PathWitnessSegment } from "./path-witness";
@@ -35,7 +38,7 @@ export const WITNESS_SCHEMA = "mutiny.witness/1";
 export const ARITHMETIC = "Rump outward rounding for + − × ÷; Math.cos/sin widened by ulps, not ECMA-262 bounded";
 
 export type MoveVerdict = "clear" | "blocked" | "not_proven";
-export type MoveKind = "fold" | "chain" | "path" | "latch";
+export type MoveKind = "fold" | "chain" | "path" | "latch" | "pave";
 
 /** One reason vocabulary for every kind (the critic found three spellings of a bind). */
 export type MoveReason =
@@ -218,8 +221,10 @@ function reached(t: Travel, at: number): boolean {
 export type WitnessCheck =
   | { readonly status: "ok"; readonly certifiedTo: number;
       /** A chain witness that carries obstacle claims: what obstacle-witness.ts re-derived from them. */
-      readonly obstacles?: Omit<Extract<ObstacleVerdict, { ok: true }>, "ok"> }
-  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault | ChainFault | LatchFault | PathFault | ObstacleFault; readonly segment?: number; readonly detail?: string }
+      readonly obstacles?: Omit<Extract<ObstacleVerdict, { ok: true }>, "ok">;
+      /** A paving witness: what checkPaveClaims re-derived, cell by cell. */
+      readonly paving?: Omit<Extract<PaveClaimsVerdict, { ok: true }>, "ok"> }
+  | { readonly status: "rejected"; readonly reason: "schema" | "digest" | "range" | WitnessFault | ChainFault | LatchFault | PathFault | ObstacleFault | PaveFault; readonly segment?: number; readonly detail?: string }
   | { readonly status: "unchecked"; readonly reason: "no-independent-checker"; readonly kind: string };
 
 /** Re-check a stored witness: digest first, then the kind's own solver-free checker. */
@@ -231,7 +236,8 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
   if (again !== digest) return { status: "rejected", reason: "digest" };
   let to: number;
   let obstacles: Omit<Extract<ObstacleVerdict, { ok: true }>, "ok"> | undefined;
-  if (w.obstacles !== undefined && w.kind !== "chain") return { status: "rejected", reason: "schema" };
+  if (w.obstacles !== undefined && w.kind !== "chain" && w.kind !== "pave") return { status: "rejected", reason: "schema" };
+  if (w.kind === "pave") return checkPaveWitness(w);
   if (w.kind === "fold") {
     if (w.driver.from !== 0) return { status: "rejected", reason: "range" };
     const v = checkFoldWitness(w.params as FoldLeaves, w.segments as Parameters<typeof checkFoldWitness>[1]);
@@ -262,4 +268,19 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
   // The checker proves the branch up to `to`; the claim must not reach past it.
   if (to !== w.certifiedTo || (w.state === "certified" && to !== w.driver.to)) return { status: "rejected", reason: "range" };
   return obstacles ? { status: "ok", certifiedTo: to, obstacles } : { status: "ok", certifiedTo: to };
+}
+
+/** A paving witness: the cells tile the box and are proven (checkChainPaving, no scene), then each cell's claim. */
+function checkPaveWitness(w: MoveWitness): WitnessCheck {
+  const d = w.driver;
+  if (d?.unit !== "t" || d.from !== 0 || d.to !== 1 || !Array.isArray(w.segments) || w.obstacles === undefined) return { status: "rejected", reason: "range" };
+  const cells = w.segments as readonly CheckerCell[];
+  const v = checkChainPaving(w.params as CheckerChain, cells);
+  if (!v.ok) return { status: "rejected", reason: v.reason, segment: v.cell };
+  const to = cells.length > 0 && cells.every((c) => c.state === "certified") ? d.to : d.from;
+  if (to !== w.certifiedTo || (w.state === "certified" && to !== d.to)) return { status: "rejected", reason: "range" };
+  const o = checkPaveClaims(w.params as CheckerChain, cells, w.obstacles as PaveObstacleClaims);
+  if (!o.ok) return { status: "rejected", reason: o.reason, segment: o.cell, detail: o.detail };
+  const { ok: _ok, ...paving } = o;
+  return { status: "ok", certifiedTo: to, paving };
 }

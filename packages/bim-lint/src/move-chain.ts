@@ -169,8 +169,8 @@ export const PUSH_PULL_RIGID: Assumption = {
 
 const SUBDIVIDE = 10;
 
-interface PlaneMap { toPlane(p: P3): [number, number, number]; toWorld(u: number, v: number, w: number): P3 }
-function planeMap(frame: ChainMove["frame"]): PlaneMap {
+export interface PlaneMap { toPlane(p: P3): [number, number, number]; toWorld(u: number, v: number, w: number): P3 }
+export function planeMap(frame: ChainMove["frame"]): PlaneMap {
   const [ox, oy, oz] = frame.originMm;
   if (frame.plane === "xz") return { toPlane: (p) => [p.x - ox, p.z - oz, p.y], toWorld: (u, v, w) => p3(u + ox, w, v + oz) };
   if (frame.plane === "yz") return { toPlane: (p) => [p.y - oy, p.z - oz, p.x], toWorld: (u, v, w) => p3(w, u + oy, v + oz) };
@@ -178,7 +178,7 @@ function planeMap(frame: ChainMove["frame"]): PlaneMap {
 }
 
 /** A link's solid in its own frame at `from`: plane points (lx, ly) and a w range. */
-interface LinkSolid {
+export interface LinkSolid {
   readonly linkId: string; readonly partId: string; readonly body: MoveBody; readonly reach: number;
   /** The pose the part is drawn at (the start guess), plane mm and degrees. */
   readonly p0: Pose;
@@ -187,7 +187,7 @@ interface LinkSolid {
 }
 const RAD = Math.PI / 180;
 
-function linkSolid(map: PlaneMap, linkId: string, partId: string, body: MoveBody, p0: Pose): LinkSolid {
+export function linkSolid(map: PlaneMap, linkId: string, partId: string, body: MoveBody, p0: Pose): LinkSolid {
   const c = Math.cos(-p0.deg * RAD), s = Math.sin(-p0.deg * RAD);
   let reach = 0;
   const pieces = body.pieces.map((convex) => {
