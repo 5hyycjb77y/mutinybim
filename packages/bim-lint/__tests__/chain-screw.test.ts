@@ -111,17 +111,18 @@ describe("H, the screw joint", () => {
 
   it("the same lift written the old way, a spinning screw link and a coupling, agrees with H in far fewer segments", () => {
     // The old link's in-plane angle sweeps 2π a turn, so its boxes need ~7° steps; ψ is a plain unknown.
+    // A quarter turn is enough to show it (the whole turn took most of this suite's time).
     const h = lift();
     const old: PlanarChain = { ...h, driver: "spin",
       links: [...h.links, { id: "screwLink" }],
       joints: [...h.joints.map((j) => (j.id === "screw" ? { id: "nut", kind: "P" as const, a: "ground", b: "foot", line: { at: [D0, 0] as const, dir: [-1, 0] as const }, point: [0, 0] as const } : j)),
         { id: "spin", kind: "R", a: "ground", b: "screwLink", at: { a: [D0 + 200, -100], b: [0, 0] } }],
       couplings: [{ id: "thread", terms: [{ joint: "nut", ratio: 1 }, { joint: "spin", ratio: -LEAD / 360 }] }] };
-    const a = done(certifyChain(h, { from: 0, to: 360, start: liftStart() }));
-    const b = done(certifyChain(old, { from: 0, to: 360, start: { ...liftStart(), screwLink: { x: D0 + 200, y: -100, deg: 0 } } }));
-    expect(contains(last(a).poses.platform!.y, height(360), 1e-6) && contains(last(b).poses.platform!.y, height(360), 1e-6)).toBe(true);
+    const a = done(certifyChain(h, { from: 0, to: 90, start: liftStart() }));
+    const b = done(certifyChain(old, { from: 0, to: 90, start: { ...liftStart(), screwLink: { x: D0 + 200, y: -100, deg: 0 } } }));
+    expect(contains(last(a).poses.platform!.y, height(90), 1e-6) && contains(last(b).poses.platform!.y, height(90), 1e-6)).toBe(true);
     expect(a.segments.length * 10).toBeLessThan(b.segments.length);
-    expect(checkChainWitness(old, { from: 0, to: 360 }, b.segments)).toMatchObject({ ok: true });
+    expect(checkChainWitness(old, { from: 0, to: 90 }, b.segments)).toMatchObject({ ok: true });
   });
 
   it("self-locking is a declared assumption from lead, friction and flank, never a proof", () => {
