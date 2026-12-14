@@ -82,3 +82,4 @@ export { checkScissor, scissorCurrent, scissorDigest, scissorReduction, SCISSOR_
 export { checkScissorWitness, scissorSha, type ScissorCheck, type ScissorFault } from "./geometry/scissor-witness";
 export { cantileverClaims, sealElastica, solveCantilever, ELASTICA_ASSUMES, ELASTICA_SCHEMA, MAX_LOAD_RATIO, SLENDER_MIN, type CantileverAnswer, type CantileverClaims, type CantileverProblem, type CantileverWitness, type SolveOptions } from "./geometry/elastica";
 export { checkElasticaWitness, elasticaSha, type ElasticaCheck, type ElasticaFault } from "./geometry/elastica-witness";
+export { leafRootStress, solveLeafStage, LEAF_STAGE_ASSUMES, type LeafStageAnswer, type LeafStageProblem, type LeafStageWitness, type StageOptions } from "./geometry/leaf-stage";

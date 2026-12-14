@@ -60,6 +60,7 @@ function div(a: Iv, b: Iv): Iv {
   return iv(Math.min(...p), Math.max(...p));
 }
 const sq = (a: Iv): Iv => (a[0] >= 0 ? iv(a[0] * a[0], a[1] * a[1]) : a[1] <= 0 ? iv(a[1] * a[1], a[0] * a[0]) : [0, nextUp(Math.max(a[0] * a[0], a[1] * a[1]))]);
+const sqrtC = (a: Iv): Iv => iv(Math.sqrt(Math.max(0, a[0])), Math.sqrt(Math.max(0, a[1])));
 const magC = (a: Iv) => Math.max(Math.abs(a[0]), Math.abs(a[1]));
 const migC = (a: Iv) => Math.max(0, a[0], -a[1]);
 const inner = (a: Iv, b: Iv) => a[0] <= a[1] && a[0] > b[0] && a[1] < b[1];
@@ -430,7 +431,101 @@ function checkCantilever(w: any): ElasticaCheck {
   return { ok: true, kind: "cantilever", bands: vb.length, status: own.rows.map((r) => r.status) };
 }
 
-/** Check a `mutiny.elastica/1` witness. Never throws. */
+// ---------------------------------------------------------------- the leaf stage
+function stageLoadsC(p: any) {
+  const lf = p?.leaf;
+  if (!lf || !fin(lf.L) || !isIv(lf.t) || !isIv(lf.b) || !isIv(lf.E) || !p.force || !isIv(p.force.F) || !isIv(p.reversibleLimit)) no("problem", "leaf stage");
+  const nums = [p.separation, p.stroke, p.straightTol, p.returnTol, ...(p.loadAt ?? []), ...(p.pen ?? []), ...(p.force.dir ?? []), ...(p.ruler ?? [])];
+  if (nums.length !== 12 || !nums.every(fin)) no("problem", "a declared number");
+  const L2 = sq(P0(lf.L));
+  const c = (F: number, E: number, b: number, t: number) => div(sc(12, mul(P0(F), L2)), mul(mul(P0(E), P0(b)), mul(P0(t), sq(P0(t)))));
+  return { cLo: c(p.force.F[0], lf.E[1], lf.b[1], lf.t[1]), cHi: c(p.force.F[1], lf.E[0], lf.b[0], lf.t[0]), slender: div(P0(lf.L), lf.t as Iv) };
+}
+function stageGateC(p: any, r: { cHi: Iv; slender: Iv }): string | null {
+  if (!(p.leaf.L > 0 && p.separation > 0 && p.leaf.t[0] > 0 && p.leaf.b[0] > 0 && p.leaf.E[0] > 0 && p.force.F[0] >= 0)) return "bad-input";
+  if (!(Math.abs(p.ruler[0]) + Math.abs(p.ruler[1]) > 0)) return "bad-input";
+  if (!(r.slender[0] >= SLENDER)) return "model-out-of-range";
+  if (!(r.cHi[1] * (Math.abs(p.force.dir[0]) + Math.abs(p.force.dir[1])) <= RATIO)) return "model-out-of-range";
+  return null;
+}
+function edgesC(lo: number, hi: number, S: number): number[] { const e = [lo]; for (let j = 1; j < S; j++) e.push(Math.min(hi, Math.max(e[j - 1]!, lo + ((hi - lo) * j) / S))); e.push(hi); return e; }
+function stageRowsC(p: any, cLo: Iv, cHi: Iv, to: number, bands: readonly any[]) {
+  const subs = bands.flatMap((b) => b.subs as any[]), whole = to === cHi[1] && bands.length > 0;
+  let sLo = 0, sHi = 0, eLo = 0, eHi = 0, dHi = 0, mLo = Infinity, mHi = Infinity;
+  for (const s of subs) { sLo = Math.max(sLo, s.stroke[0]); sHi = Math.max(sHi, s.stroke[1]); eLo = Math.max(eLo, migC(s.e)); eHi = Math.max(eHi, magC(s.e)); dHi = Math.max(dHi, s.d[1]); }
+  for (const b of bands) { mLo = Math.min(mLo, b.stab.margin[0]); mHi = Math.min(mHi, b.stab.margin[1]); }
+  if (!bands.length) { mLo = 0; mHi = 0; }
+  const reach = subs.some((s) => s.q[1] <= cLo[0] && s.stroke[0] >= p.stroke) ? "met" : whole && subs.every((s) => s.stroke[1] < p.stroke) ? "short" : "not_proven";
+  const straight = subs.some((s) => s.q[1] <= cLo[0] && migC(s.e) > p.straightTol) ? "short" : whole && subs.every((s) => magC(s.e) <= p.straightTol) ? "met" : "not_proven";
+  const stable = whole && bands.every((b) => b.stab.verdict === "stable");
+  const back = whole && stable && bands[0].home === true && p.returnTol >= 0;
+  return [
+    { id: "trace-reach", status: reach, value: [sLo, sHi], limit: p.stroke, unit: "mm" },
+    { id: "trace-straightness", status: straight, value: [eLo, eHi], limit: p.straightTol, unit: "um" },
+    { id: "return-home", status: back ? "met" : "not_proven", value: back ? [0, 0] : [0, dHi], limit: p.returnTol, unit: "um" },
+    { id: "stability", status: stable ? "met" : "not_proven", value: [mLo, mHi], limit: 0, unit: "ratio" },
+  ];
+}
+function checkStage(w: any): ElasticaCheck {
+  const p = w.problem, r = stageLoadsC(p), pr = w.proof, c = w.claims, code = stageGateC(p, r);
+  if (!pr || !Number.isInteger(pr.M) || pr.M < 2 || pr.M > 128 || (pr.M & (pr.M - 1)) !== 0 || !Number.isInteger(pr.order) || pr.order < 1 || pr.order > 30
+    || !Number.isInteger(pr.sub) || pr.sub < 1 || pr.sub > 256 || !Array.isArray(pr.bands) || !isIv(pr.cLo) || !isIv(pr.cHi)) no("schema", "proof");
+  if (!holds(pr.cLo, r.cLo) || !holds(pr.cHi, r.cHi)) no("tiling", "the stored load extremes do not hold the declared ones");
+  if (!c || !fin(c.certifiedTo) || typeof c.stop !== "string") no("claims", "shape");
+  if (code) { if (!c.stop.startsWith(code) || pr.bands.length || c.certifiedTo !== 0) no("gate", `the problem is out of the model's range (${code})`); }
+  const Lmm = p.leaf.L, w_ = p.separation / Lmm;
+  const L: Lay = { kind: "leaf-stage", M: pr.M, n: pr.order, D: 4, nl: 2, ls: 2 * pr.M + 3, dim: 2 * (2 * pr.M + 3), w: w_, yb: [-w_ / 2, w_ / 2], a: [p.loadAt[0] / Lmm, p.loadAt[1] / Lmm], fd: [p.force.dir[0], p.force.dir[1]] };
+  // tiling: from 0, contiguous, to certifiedTo; the end is the root's or a stated stop.
+  let at = 0;
+  pr.bands.forEach((b: any, i: number) => { if (!isIvs(b?.P, 1) || b.P[0][0] !== at || !(b.P[0][1] > at)) no("tiling", `band ${i} does not start where the last stopped`); at = b.P[0][1]; });
+  if (at !== c.certifiedTo || !(at <= pr.cHi[1])) no("tiling", "certifiedTo");
+  if ((at === pr.cHi[1] && pr.bands.length > 0) !== (c.stop === "")) no("claims", "a stop reason exactly when the path ends early");
+  const vb = pr.bands.map((b: any, i: number) => verifyBand(L, b, 1, i)) as VB[];
+  for (let i = 1; i < vb.length; i++) if (!link(L, vb[i - 1]!, vb[i]!)) no("link", `bands ${i - 1} and ${i} are not shown to hold one root`);
+  const rl = sqrtC(add(sq(P0(p.ruler[0])), sq(P0(p.ruler[1])))), rx = div(P0(p.ruler[0]), rl), ry = div(P0(p.ruler[1]), rl);
+  const px = p.pen[0] / Lmm, py = p.pen[1] / Lmm, y0 = L.yb[0], coef = div(mul(p.leaf.E as Iv, p.leaf.t as Iv), P0(2 * Lmm));
+  vb.forEach((v, i) => {
+    const s = v.b.claims, M = L.M;
+    if (!s || !Array.isArray(s.subs) || s.subs.length !== pr.sub || !Array.isArray(s.kLo) || !Array.isArray(s.kHi) || !s.stab || !fin(s.ratio) || !fin(s.beta)) no("claims", `band ${i}: shape`);
+    const ed = edgesC(v.b.P[0]![0], v.b.P[0]![1], pr.sub);
+    s.subs.forEach((u: any, j: number) => {
+      if (!u || !isIv(u.q) || u.q[0] !== ed[j] || u.q[1] !== ed[j + 1]) no("claims", `band ${i} piece ${j}: edges`);
+      const K = Kat(L, v, [u.q]), t = tip(L, K, [u.q], v.b.roughBox, 0), phi = K[thC(L, 0, M)]!, [sp, cp] = sinCos(phi), omc = sub(ONE, cp);
+      const ux = add(sub(t.x, ONE), sc(y0, sp)), uy = add(t.y, sc(y0, omc));
+      const dx = sub(sub(ux, sc(px, omc)), sc(py, sp)), dy = sub(add(uy, sc(px, sp)), sc(py, omc));
+      const st = sc(Lmm, add(mul(dx, rx), mul(dy, ry))), e = sc(1000 * Lmm, sub(mul(dx, ry), mul(dy, rx))), d = sc(1000 * Lmm, sqrtC(add(sq(dx), sq(dy))));
+      if (!isIv(u.stroke) || !holds(u.stroke, st) || !isIv(u.e) || !holds(u.e, e) || !isIv(u.ux) || !holds(u.ux, sc(1000 * Lmm, ux)) || !isIv(u.d) || !holds(u.d, d) || !isIv(u.phi) || !holds(u.phi, phi)
+        || !Array.isArray(u.k0) || !isIv(u.k0[0]) || !isIv(u.k0[1]) || !holds(u.k0[0], K[kaC(L, 0, 0)]!) || !holds(u.k0[1], K[kaC(L, 1, 0)]!)) no("claims", `band ${i} piece ${j}: pose`);
+    });
+    for (let l = 0; l < 2; l++) {
+      const lo = s.kLo[l];
+      if (!lo || !fin(lo.v) || !Number.isInteger(lo.node) || lo.node < 0 || lo.node > M || migC(val(v.b.X, kaC(L, l, lo.node))) < lo.v) no("claims", `band ${i}: peak lower bound`);
+      if (!fin(s.kHi[l]) || !(s.kHi[l] >= peakHighC(L, v.b, l))) no("claims", `band ${i}: peak upper bound`);
+      if (!(s.ratio >= magC(v.b.X[alC(L, l)]!) && s.ratio >= magC(v.b.X[beC(L, l)]!) && s.beta >= magC(v.b.X[beC(L, l)]!))) no("claims", `band ${i}: load ratios`);
+    }
+    // model range on the stored claims: peak stress under the reversible limit, ratios, axial strain.
+    if (!(mul(coef, [0, Math.max(s.kHi[0], s.kHi[1])])[1] <= p.reversibleLimit[0]) || !(s.ratio <= RATIO) || !(div(P0(s.beta), sc(12, sq(r.slender)))[1] <= EXT)) no("gate", `band ${i} is outside the model's range`);
+    const j0 = jac(L, v, 0), j1 = jac(L, v, 1), X = v.b.X, phi = X[thC(L, 0, M)]!, [sp, cp] = sinCos(phi), q = v.b.P[0]!;
+    const rax = sub(sc(L.a[0], cp), sc(L.a[1], sp)), ray = add(sc(L.a[0], sp), sc(L.a[1], cp));
+    let G = mul(q, add(sc(L.fd[0], rax), sc(L.fd[1], ray)));
+    for (let l = 0; l < 2; l++) G = sub(G, sc(L.yb[l]!, add(mul(X[beC(L, l)]!, sp), mul(X[alC(L, l)]!, cp))));
+    if (s.stab.verdict === "stable") {
+      if (!(j0.pos && j1.pos && j0.v1[0] > 0 && j1.v1[0] > 0)) no("claims", `band ${i}: stability (Jacobi field)`);
+      const m = add(add(div(j0.vp1, j0.v1), div(j1.vp1, j1.v1)), G);
+      if (!(m[0] > 0) || !isIv(s.stab.margin) || !holds(s.stab.margin, m)) no("claims", `band ${i}: stability margin`);
+    } else if (s.stab.verdict !== "open" || !isIv(s.stab.margin)) no("claims", `band ${i}: stability`);
+    if (s.home === true && !(v.b.P[0]![0] === 0 && X.every((x) => x[0] <= 0 && 0 <= x[1]))) no("claims", `band ${i}: home`);
+  });
+  const bc = pr.bands.map((b: any) => b.claims);
+  if (!sameRows(stageRowsC(p, pr.cLo, pr.cHi, c.certifiedTo, bc), c.rows)) no("rows", "rows");
+  const subs = bc.flatMap((b: any) => b.subs as any[]);
+  let pose = { stroke: Z, ux: Z, phi: Z };
+  if (subs.length) { pose = { stroke: subs[0].stroke, ux: subs[0].ux, phi: subs[0].phi }; for (const s of subs) pose = { stroke: hullC(pose.stroke, s.stroke), ux: hullC(pose.ux, s.ux), phi: hullC(pose.phi, s.phi) }; }
+  if (JSON.stringify(pose) !== JSON.stringify(c.pose)) no("claims", "pose");
+  return { ok: true, kind: "leaf-stage", bands: vb.length, status: (c.rows as any[]).map((x) => x.status) };
+}
+
+/** Check a `mutiny.elastica/1` witness (cantilever or leaf stage). Never throws. */
 export function checkElasticaWitness(input: unknown): ElasticaCheck {
   try {
     const w = input as any;
@@ -441,8 +536,7 @@ export function checkElasticaWitness(input: unknown): ElasticaCheck {
     void proof;
     if (elasticaSha(declared) !== digest) return { ok: false, fault: "digest", detail: "digest does not match the declared view" };
     if (elasticaSha(body) !== storedDigest) return { ok: false, fault: "digest", detail: "storedDigest does not match the witness as written" };
-    if (w.kind !== "cantilever") return { ok: false, fault: "schema", detail: "kind not checked here" };
-    return checkCantilever(w);
+    return w.kind === "cantilever" ? checkCantilever(w) : checkStage(w);
   } catch (e) {
     if (e instanceof Refuse) return { ok: false, fault: e.fault, detail: e.message };
     return { ok: false, fault: "schema", detail: `malformed: ${(e as Error).message}` };
