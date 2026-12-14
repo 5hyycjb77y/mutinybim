@@ -1366,30 +1366,66 @@ function camHoldProblem(chain: PlanarChain, j: PathJoint): string | null {
  * v is the roller's arc length, q the follower joint's value, both enclosed.
  */
 function camHoldAt(chain: PlanarChain, c: Compiled, u: readonly I[], j: PathJoint, v: I, q: I): { D: I; Q: I } {
-  const h = j.hold!, on = chain.joints.find((x) => x.id === h.on)! as Extract<ChainJoint, { kind: "R" | "P" }>;
+  const h = j.hold!, on = chain.joints.find((x) => x.id === h.on)! as FollowerJoint;
   const { path } = c.paths.get(j.id)!, ka = c.index.get(j.a), kb = c.index.get(j.b)!;
-  const fa = ka === undefined ? ZERO : u[3 * ka + 2]!, fb = u[3 * kb + 2]!;
+  const fa = ka === undefined ? ZERO : u[3 * ka + 2]!;
   const [tx, ty] = path.tangent(v), ca = cosI(fa), sa = sinI(fa);
   const wtx = sub(mul(ca, tx), mul(sa, ty)), wty = add(mul(sa, tx), mul(ca, ty));
   // Away from the cam's solid: the right normal (ty, −tx) when the cam is on the left.
   const nx = h.cam === "left" ? wty : neg(wty), ny = h.cam === "left" ? neg(wtx) : wtx;
-  const vel = (p: [I, I]): [I, I] => {
-    if (on.kind === "P") {
-      const inv = recip(sqrtI(add(sqr(pt(on.line.dir[0])), sqr(pt(on.line.dir[1])))));
-      return [mul(pt(on.line.dir[0]), inv), mul(pt(on.line.dir[1]), inv)];
-    }
-    return [sub(pt(on.at.a[1]), p[1]), sub(p[0], pt(on.at.a[0]))];
-  };
-  const wr = vel(worldAt(c, u, j.b, j.point)), D = add(mul(nx, wr[0]), mul(ny, wr[1]));
+  const pose = { x: u[3 * kb]!, y: u[3 * kb + 1]!, phi: u[3 * kb + 2]! }, wr = followerVel(on, onBody(pose, j.point));
+  return { D: add(mul(nx, wr[0]), mul(ny, wr[1])), Q: holdLoad(h, on, pose, q) };
+}
+type FollowerJoint = Extract<ChainJoint, { kind: "R" | "P" }>;
+type BodyPose = { readonly x: I; readonly y: I; readonly phi: I };
+/** A point of the follower in the world, the follower at pose. */
+function onBody(pose: BodyPose, p: P2): [I, I] {
+  const cs = cosI(pose.phi), sn = sinI(pose.phi);
+  return [add(pose.x, sub(mul(cs, pt(p[0])), mul(sn, pt(p[1])))), add(pose.y, add(mul(sn, pt(p[0])), mul(cs, pt(p[1]))))];
+}
+/** w(p): the velocity of world point p per unit of the follower's value (d̂ on a slide; about H per radian on a hinge). */
+function followerVel(on: FollowerJoint, p: [I, I]): [I, I] {
+  if (on.kind === "P") {
+    const inv = recip(sqrtI(add(sqr(pt(on.line.dir[0])), sqr(pt(on.line.dir[1])))));
+    return [mul(pt(on.line.dir[0]), inv), mul(pt(on.line.dir[1]), inv)];
+  }
+  return [sub(pt(on.at.a[1]), p[1]), sub(p[0], pt(on.at.a[0]))];
+}
+/** Q: the hold's spring and weight as a generalized force on the follower's value (see CamHold). */
+function holdLoad(h: CamHold, on: FollowerJoint, pose: BodyPose, q: I): I {
   let Q: I = ZERO;
   if (h.spring) {
     const sp = h.spring, inv = recip(sqrtI(add(sqr(pt(sp.dir[0])), sqr(pt(sp.dir[1]))))), dx = mul(pt(sp.dir[0]), inv), dy = mul(pt(sp.dir[1]), inv);
-    const cb = cosI(fb), sb = sinI(fb), sx = sub(mul(cb, dx), mul(sb, dy)), sy = add(mul(sb, dx), mul(cb, dy));
-    const F = add(asI(sp.preload), mul(asI(sp.rate), sub(q, pt(sp.from ?? 0)))), wa = vel(worldAt(c, u, j.b, sp.at));
+    const cb = cosI(pose.phi), sb = sinI(pose.phi), sx = sub(mul(cb, dx), mul(sb, dy)), sy = add(mul(sb, dx), mul(cb, dy));
+    const F = add(asI(sp.preload), mul(asI(sp.rate), sub(q, pt(sp.from ?? 0)))), wa = followerVel(on, onBody(pose, sp.at));
     Q = add(Q, mul(F, add(mul(sx, wa[0]), mul(sy, wa[1]))));
   }
-  if (h.weight) Q = sub(Q, mul(mul(asI(h.weight.mass), pt(h.g!)), vel(worldAt(c, u, j.b, h.weight.centre))[1]));
-  return { D, Q };
+  if (h.weight) Q = sub(Q, mul(mul(asI(h.weight.mass), pt(h.g!)), followerVel(on, onBody(pose, h.weight.centre))[1]));
+  return Q;
+}
+/**
+ * A planned break of contact (a ratchet pawl dropping off a tooth's tip, an escapement's pallet, a
+ * detent): between two contact modes the follower of `joint` is free, held only by its hold. It is
+ * driven from value `from` to value `to` (its value as the source mode leaves it and as the target
+ * mode takes it up) when Q, the hold's generalized force, has the sign of to − from over the whole
+ * swing [from, to] (a hull: the follower's pose is a function of its own value alone). Quasi-static, as
+ * the hold: the fall's duration is not bounded here. Returns Q's enclosure and whether it drives, or
+ * null when the joint has no hold the solver can read.
+ */
+export function camReengages(chain: PlanarChain, joint: string, from: number, to: number): { readonly load: I; readonly driven: boolean } | null {
+  const j = chain.joints.find((x): x is PathJoint => x.id === joint && x.kind === "C");
+  if (!j || j.closure !== "force" || !j.hold || camHoldProblem(chain, j) || !Number.isFinite(from) || !Number.isFinite(to) || from === to) return null;
+  const on = chain.joints.find((x) => x.id === j.hold!.on)! as FollowerJoint, q: I = [Math.min(from, to), Math.max(from, to)];
+  let pose: BodyPose;
+  if (on.kind === "R") {
+    const phi = mul(q, DEG_TO_RAD), H: [I, I] = [pt(on.at.a[0]), pt(on.at.a[1])], b = onBody({ x: ZERO, y: ZERO, phi }, on.at.b);
+    pose = { x: sub(H[0], b[0]), y: sub(H[1], b[1]), phi };
+  } else {
+    const phi = mul(pt(on.angleDeg ?? 0), DEG_TO_RAD), [dx, dy] = followerVel(on, [ZERO, ZERO]), b = onBody({ x: ZERO, y: ZERO, phi }, on.point);
+    pose = { x: sub(add(pt(on.line.at[0]), mul(dx, q)), b[0]), y: sub(add(pt(on.line.at[1]), mul(dy, q)), b[1]), phi };
+  }
+  const load = holdLoad(j.hold, on, pose, q);
+  return { load, driven: to > from ? load[0] > 0 : load[1] < 0 };
 }
 /** N = −Q/D > 0 throughout: Q and D strictly of opposite signs. */
 const pushes = ({ D, Q }: { D: I; Q: I }) => (Q[1] < 0 && D[0] > 0) || (Q[0] > 0 && D[1] < 0);
