@@ -2457,7 +2457,7 @@ export interface ModalMoveAnswer {
   kind:"modal"; state:"clear"|"blocked"|"not-proven";
   modes:readonly {id:string;reachable:boolean;answer:ChainMoveAnswer|null}[];
   transitions:readonly {from:string;to:string;guard:"pose"|"contact"|"input"|"force"|"sensor"|"interlock";evidence:"proven"|"assumed"|"unproven";
-    handover?:{gapMm:number;tolMm:number|null;detail:string}}[];
+    handover?:{gapMm:number;tolMm:number|null;detail:string;swept?:{ok:boolean;clearMm:number;detail:string}}}[];
   reasons:readonly {transition:string;reason:string}[];
   assumes:readonly {id:string;statement:string;source?:string}[];
 }

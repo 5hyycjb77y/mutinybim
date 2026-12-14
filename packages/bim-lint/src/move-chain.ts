@@ -53,7 +53,7 @@ import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { flexAssumptions, flexDefeaterAssumptions, flexDefeaterProblems, flexLimitProblem, flexLinks, flexOutlines, flexWidth, type FlexPart } from "./geometry/flex";
 import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
-import { add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
+import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
 import { passFold } from "./geometry/chain-fold";
@@ -546,4 +546,66 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined);
   return { kind: "chain", fold, selfContact, clearance, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
     prefix: { travel, includesLimit: limits.length === 0 && state === "clear", limits }, coverage: [...coverage, ...massing], basis, proof };
+}
+
+/** Rigorous least distances at one pose enclosure (geometry/chain-margin.ts pairBounds): per obstacle and per checked self-contact pair. */
+export interface PoseClearance {
+  readonly obstacles: readonly { readonly id: string; readonly lo: number }[];
+  readonly pairs: readonly { readonly pair: readonly [string, string]; readonly lo: number }[];
+  /** Why no bound could be given (an unresolved body, a flex part, a missing pose); null when every bound is given. */
+  readonly problem: string | null;
+}
+
+/**
+ * Lower bounds on how far each mapped body sits, at every pose in `poses` (link id → plane mm and
+ * radians), from every model obstacle, and from each other for the pairs `selfContact` checks
+ * (adjacent pairs skipped as in the run). The same rigorous bounds as least-clearance rows, at one
+ * pose instead of over a run. Used to sweep a hand-over (move-modes.ts).
+ */
+export function clearanceAtPose(model: ModelState, spec: ChainMove, links: readonly MoveLink[], poses: ReadonlyMap<string, { x: I; y: I; phi: I }>): PoseClearance {
+  const fail = (problem: string): PoseClearance => ({ obstacles: [], pairs: [], problem });
+  if (spec.flex?.length) return fail("flex parts are not swept at a pose");
+  const linkIds = Object.keys(spec.links).sort(), partIds = linkIds.map((id) => spec.links[id]!);
+  const { bodies, obstacleBodies } = chainMoveScene(model, { ...spec, partId: partIds[0] ?? "" }, links, partIds);
+  const map = planeMap(spec.frame);
+  const solids: LinkSolid[] = [];
+  for (const [k, linkId] of linkIds.entries()) {
+    const body = bodies.get(partIds[k]!);
+    if (!body || body.grade === "unknown" || !body.pieces.length) return fail(`${partIds[k]} has no resolved body`);
+    if (!poses.has(linkId)) return fail(`${linkId} has no pose`);
+    solids.push(linkSolid(map, linkId, partIds[k]!, body, spec.drawn?.[linkId] ?? spec.start[linkId] ?? { x: 0, y: 0, deg: 0 }));
+  }
+  const unknown = obstacleBodies.find(([, b]) => b.grade !== "exact" && b.grade !== "outer");
+  if (unknown) return fail(`obstacle ${unknown[0]} is unresolved`);
+  const toPlaneDir = (d: P3) => { const o = map.toPlane(p3(0, 0, 0)), q = map.toPlane(d); return [q[0] - o[0], q[1] - o[1], q[2] - o[2]] as const; };
+  const bound = (s: LinkSolid, piece: LinkSolid["pieces"][number], pose: { x: I; y: I; phi: I }, held: Convex, heldBox: { u: I; v: I; w: I }, exact: boolean) =>
+    pairBounds({ moving: { local: piece.local, w: piece.w, slack: slack(s.reach) }, enclosure: pose, swept: sweptBox(piece, pose, s.reach),
+      held, heldPlane: heldPlane(held.points.map((q) => map.toPlane(q))), heldBox,
+      witness: () => ({ posed: posed(map, piece, pose), stray: strayOf(pose, s.reach) }), toPlaneDir, exact }).lo;
+  const least = new Map<string, number>();
+  for (const s of solids) for (const piece of s.pieces) for (const [id, b] of obstacleBodies) for (const o of b.pieces) {
+    const lo = bound(s, piece, poses.get(s.linkId)!, o, planeBoxOf(map, aabbOfPoints(o.points)), s.body.grade === "exact" && b.grade === "exact");
+    least.set(id, Math.min(least.get(id) ?? Infinity, lo));
+  }
+  const pairs: { pair: [string, string]; lo: number }[] = [];
+  if (spec.selfContact) {
+    const named = spec.selfContact.pairs ?? linkIds.flatMap((a, i) => linkIds.slice(i + 1).map((b) => [a, b] as const));
+    const shares = (a: string, b: string) => spec.chain.joints.some((j) => (j.a === a && j.b === b) || (j.a === b && j.b === a));
+    // relativePose reads a segment's pose record (degrees): carry the enclosures through it.
+    const seg = { poses: Object.fromEntries([...poses].map(([id, p]) => [id, { x: p.x, y: p.y, deg: mul(p.phi, RAD_TO_DEG) }])) } as unknown as ChainSegment;
+    const seen = new Set<string>();
+    for (const [a, b] of named) {
+      const key = [a, b].sort().join("\u0000");
+      if (a === b || seen.has(key) || (!spec.selfContact.adjacent && shares(a, b))) continue;
+      seen.add(key);
+      const sa = solids.find((x) => x.linkId === a), sb = solids.find((x) => x.linkId === b);
+      if (!sa || !sb) return fail(`self pair ${a}/${b} is not mapped`);
+      const rel = relativePose(seg, a, b, sa.p0);
+      if (!rel) return fail(`self pair ${a}/${b} has no pose`);
+      let lo = Infinity;
+      for (const pa of sa.pieces) for (const pb of sb.pieces) lo = Math.min(lo, bound(sb, pb, rel, pa.convex, pa.box, sa.body.grade === "exact" && sb.body.grade === "exact"));
+      pairs.push({ pair: [a, b], lo });
+    }
+  }
+  return { obstacles: [...least].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([id, lo]) => ({ id, lo })), pairs, problem: null };
 }

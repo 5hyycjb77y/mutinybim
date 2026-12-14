@@ -27,7 +27,11 @@
  * Composition, fail closed: Blocked if a reachable mode is Blocked; else Not proven if a reachable
  * mode is Not proven or any transition rests on an unproven pose, an unguarded switch or a
  * modelled interlock; else Clear, with the assumed guards listed under it (D1).
- * Not built yet: sweeping the hand-over gap itself, lifted guard parameters (a breakout anywhere along a slide) and cross-body
+ * Sweeping the hand-over gap (move-modes.ts): the source's switch pose with every body grown by
+ * tolMm is proven clear (contact-handover-unswept otherwise). That covers any motion across the
+ * switch that keeps each point within tolMm of where the source leaves it, the straight blend of
+ * the two certified poses among them (each point moves ≤ s·gap ≤ tolMm along it, s ∈ [0, 1]).
+ * Not built yet: lifted guard parameters (a breakout anywhere along a slide) and cross-body
  * sequence pavings (pair-door coordinators).
  */
 import type { Assumption } from "./moves-answer";
@@ -49,20 +53,25 @@ export interface ModeTransition { readonly from: string; readonly to: string; re
 export interface ModeGraph { readonly initial: string; readonly modes: readonly ModeNode[]; readonly transitions: readonly ModeTransition[] }
 export type ModeReason =
   | "guard-input-assumed-may-fire" | "guard-force-assumed-may-fire" | "guard-sensor-assumed-may-fire"
-  | "interlock-modelled-not-certified" | "guard-pose-unproven" | "mode-switch-without-pose-guard" | "mode-unknown" | "contact-mode-switch";
-/** A hand-over certificate for a contact transition, keyed "from->to" (geometry/mode-handover.ts). */
-export interface HandoverEvidence { readonly ok: boolean; readonly gapMm: number; readonly tolMm: number | null; readonly detail: string }
+  | "interlock-modelled-not-certified" | "guard-pose-unproven" | "mode-switch-without-pose-guard" | "mode-unknown" | "contact-mode-switch"
+  | "contact-handover-unswept";
+/** The hand-over swept: at the source's switch pose every body is at least `clearMm` from every
+ * obstacle (half the gap, for a checked pair of links), a rigorous lower bound; ok when that beats tolMm. */
+export interface HandoverSweep { readonly ok: boolean; readonly clearMm: number; readonly detail: string }
+/** A hand-over certificate for a contact transition, keyed "from->to" (geometry/mode-handover.ts).
+ * `swept`, when given, is the sweep of the gap; without it the gap stays an assumption. */
+export interface HandoverEvidence { readonly ok: boolean; readonly gapMm: number; readonly tolMm: number | null; readonly detail: string; readonly swept?: HandoverSweep }
 export interface ModeReach {
   readonly reachable: readonly string[];
   readonly transitions: readonly {
     readonly from: string; readonly to: string; readonly guard: ModeGuard["kind"]; readonly evidence: "proven" | "assumed" | "unproven";
     /** A contact guard's hand-over: the bound on how far any body moves across it, and the tolerance. */
-    readonly handover?: { readonly gapMm: number; readonly tolMm: number | null; readonly detail: string };
+    readonly handover?: { readonly gapMm: number; readonly tolMm: number | null; readonly detail: string; readonly swept?: HandoverSweep };
   }[];
   readonly reasons: readonly { readonly transition: string; readonly reason: ModeReason }[];
 }
 /** Reasons that cap a composed answer at Not proven. */
-const CAPPING: ReadonlySet<ModeReason> = new Set(["guard-pose-unproven", "mode-switch-without-pose-guard", "interlock-modelled-not-certified", "mode-unknown", "contact-mode-switch"]);
+const CAPPING: ReadonlySet<ModeReason> = new Set(["guard-pose-unproven", "mode-switch-without-pose-guard", "interlock-modelled-not-certified", "mode-unknown", "contact-mode-switch", "contact-handover-unswept"]);
 
 /** Whether a contact guard names the ends it claims: the source's driver at an end of its run, the target entered at an end of its own. */
 export function contactEnds(from: ModeNode, to: ModeNode, g: Extract<ModeGuard, { kind: "contact" }>): boolean {
@@ -90,8 +99,9 @@ export function reachModes(g: ModeGraph, handovers: ReadonlyMap<string, Handover
         else {
           evidence = h?.ok ? "proven" : "unproven";
           if (!h?.ok) reasons.push({ transition: name, reason: "contact-mode-switch" });
+          else if (h.swept && !h.swept.ok) { evidence = "unproven"; reasons.push({ transition: name, reason: "contact-handover-unswept" }); }
         }
-        if (h) handover = { gapMm: h.gapMm, tolMm: h.tolMm, detail: h.detail };
+        if (h) handover = { gapMm: h.gapMm, tolMm: h.tolMm, detail: h.detail, ...(h.swept ? { swept: h.swept } : {}) };
       } else if (t.guard.kind === "pose") {
         const g0 = t.guard, s = from.start;
         evidence = s && s.joint === g0.joint && g0.within[0] <= s.value && s.value <= g0.within[1] && from.free.includes(g0.joint) ? "proven" : "unproven";
@@ -118,6 +128,10 @@ export function composeModes(reach: ModeReach, states: ReadonlyMap<string, Modal
 /** The assumed guards, as assumptions a Clear rests on (D1). */
 export function modeAssumptions(reach: ModeReach): Assumption[] {
   return reach.transitions.flatMap((t): Assumption[] => {
+    if (t.guard === "contact" && t.evidence === "proven" && t.handover?.swept?.ok) return [{
+      id: `mode-contact:${t.from}->${t.to}`,
+      statement: `At the ${t.from} to ${t.to} contact switch every body moves at most ${t.handover.gapMm} mm between the two contact models (proven, declared ${t.handover.tolMm} mm); while the contact changes over, no point strays more than the declared ${t.handover.tolMm} mm from its ${t.from} switch pose, and every body there is proven ${Number.isFinite(t.handover.swept.clearMm) ? `at least ${t.handover.swept.clearMm} mm clear, more than that` : "clear of everything"}.`,
+    }];
     if (t.guard === "contact" && t.evidence === "proven" && t.handover) return [{
       id: `mode-contact:${t.from}->${t.to}`,
       statement: `At the ${t.from} to ${t.to} contact switch every body moves at most ${t.handover.gapMm} mm between the two contact models (proven, declared ${t.handover.tolMm} mm); the motion across that gap is not swept.`,
