@@ -15,7 +15,8 @@
  * and any contact, so Clear and Blocked are both re-derived from it. So does a chain witness with
  * obstacle claims (geometry/obstacle-witness.ts): a separating axis per body piece, obstacle piece and
  * segment for Clear, a witnessed overlap for Blocked; a forged axis or overlap is refused. What those
- * claims list as not covered (self-contact pairs, flex envelopes) is carried. A fold or latch witness,
+ * claims list as not covered (self-contact pairs, flex envelopes) is carried. A Blocked run whose first contact is
+ * link against link carries that contact's certificate too (`selfContact`), so it is re-derived, not carried. A fold or latch witness,
  * or a chain witness without claims, carries the travel only: its obstacle clearance (for Clear) or
  * its contact (for Blocked) is listed under `carried`, never passed off as re-checked.
  *
@@ -392,7 +393,7 @@ export function recheckImportedProof(p: ImportedProofData, receiving?: Receiving
   } else if (w.kind === "chain" && check.obstacles) {
     const o = check.obstacles, claims = w.obstacles as ObstacleClaims;
     if (claimed === "clear" && w.state !== "certified") return refuse("verdict-unsupported", "Clear, but the witness's travel halted");
-    if (claimed === "clear" && o.contact) return refuse("verdict-unsupported", "Clear, but the witness holds a contact");
+    if (claimed === "clear" && (o.contact || o.selfContact)) return refuse("verdict-unsupported", "Clear, but the witness holds a contact");
     if (claimed === "blocked" && !reasons.some((q) => q?.reason === "contact")) return refuse("verdict-unsupported", "Blocked, with no contact reason");
     if (claimed === "clear") {
       if (o.clear) covers.push(`obstacle clearance: ${o.pairs} body/obstacle piece pairs, a separating axis each over every segment`);
@@ -401,6 +402,7 @@ export function recheckImportedProof(p: ImportedProofData, receiving?: Receiving
     }
     if (claimed === "blocked") {
       if (o.contact) covers.push(`the contact with ${o.contact.obstacle} over [${o.contact.at[0]}, ${o.contact.at[1]}]`);
+      else if (o.selfContact) covers.push(`the self-contact of ${o.selfContact.links[0]} with ${o.selfContact.links[1]} over [${o.selfContact.at[0]}, ${o.selfContact.at[1]}]`);
       else carried.push("the contact (the witness holds no re-checkable overlap)");
     }
     if (claimed !== "not_proven") for (const x of o.notCovered) carried.push(`${x} (checked by the sender, not in the claims)`);

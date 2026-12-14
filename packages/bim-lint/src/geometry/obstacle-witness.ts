@@ -21,6 +21,10 @@
  *    obstacle edge that cross properly. The checker computes the hulls itself; a float hull that is
  *    slightly off is still sound for "strictly left of every edge" (a point left of every edge of a
  *    closed chain of the set's points has winding ≥ 1, so lies in the set's hull).
+ *  - `selfContact`: for a Blocked run whose first contact is link against link, the same for two moving
+ *    pieces: a tiny certified segment on the witness's branch and a vertex of one piece strictly inside the
+ *    other's footprint at every pose in it (selfContactHolds; across a hinge the two share, hingeContactHolds).
+ *    The pair must be one the run checked (listed in `notCovered`); re-derived, it is no longer listed.
  *  - `notCovered`: what the motion was also checked against that these claims do not hold
  *    (self-contact pairs, flex envelopes). A re-check lists them as carried.
  *
@@ -58,6 +62,16 @@ export interface ObstacleContactClaim {
 export interface SelfClearClaim { readonly link: string; readonly piece: number; readonly other: string; readonly opiece: number; readonly runs: readonly ObstacleClaimRun[];
   /** A hinge the two links share: the axes are then in link's own frame about it (hingeAxisClears), else world axes (selfAxisClears). */
   readonly about?: string }
+/** A Blocked run's link-against-link contact: as ObstacleContactClaim, with the other moving piece in place of an obstacle. */
+export interface SelfContactClaim {
+  readonly segment: CheckerSegment;
+  readonly parent: number;
+  readonly link: string; readonly piece: number; readonly other: string; readonly opiece: number;
+  /** A vertex kind only: "body-vertex" i is link's vertex inside other's piece, "obstacle-vertex" j the reverse. */
+  readonly cert: ContactCert;
+  /** A hinge the two links share: the overlap is then read across it (hingeContactHolds). */
+  readonly about?: string;
+}
 export interface ObstacleClaims {
   /** The chain's plane, so a receiving model's solids can be compared with the obstacles (world mm). */
   readonly frame: { readonly originMm: readonly [number, number, number]; readonly plane: "xy" | "xz" | "yz" };
@@ -70,6 +84,8 @@ export interface ObstacleClaims {
    * every segment. Present on a Clear run that checked self-contact; a pair not cleared by these claims is
    * listed as not covered by the re-check. */
   readonly self?: { readonly pairs: readonly (readonly [string, string])[]; readonly clear: readonly SelfClearClaim[] };
+  /** A Blocked run's first contact when it is link against link (present only then). */
+  readonly selfContact?: SelfContactClaim;
 }
 
 export type ObstacleFault = "obstacle-input" | "obstacle-axis" | "obstacle-split" | "obstacle-contact" | "obstacle-branch";
@@ -84,6 +100,8 @@ export type ObstacleVerdict =
       readonly notCovered: readonly string[];
       /** Self-contact pairs re-derived clear over every segment (present when the claims carry self-contact). */
       readonly selfCleared?: readonly string[];
+      /** A link-against-link contact re-derived from the witness: the driver range it holds over and the two links. */
+      readonly selfContact?: { readonly at: OIv; readonly links: readonly [string, string] };
     }
   | { readonly ok: false; readonly reason: ObstacleFault; readonly detail: string };
 
@@ -415,7 +433,25 @@ export function checkObstacleClaims(ch: CheckerChain, segments: readonly Checker
     if (!pose || !contactHolds(pose, body, obstacle, c.cert)) return fail("obstacle-contact", `${c.link}#${c.piece} / ${c.obstacle}#${c.opiece}: no overlap re-derived`);
     contact = { at: [Math.min(c.segment.from, c.segment.to), Math.max(c.segment.from, c.segment.to)], obstacle: c.obstacle };
   }
-  return { ok: true, clear, contact, pairs, notCovered: [...claims.notCovered, ...selfOpen], ...(claims.self !== undefined ? { selfCleared } : {}) };
+  let selfContact: { at: OIv; links: [string, string] } | null = null;
+  const sc = claims.selfContact;
+  if (sc !== undefined) {
+    const parent = sc && segments[sc.parent], a = sc && bodyOf(sc.link, sc.piece), b = sc && bodyOf(sc.other, sc.opiece);
+    if (!sc || !parent || !a || !b || sc.link === sc.other || !sc.segment || !sc.cert || (sc.cert.kind !== "body-vertex" && sc.cert.kind !== "obstacle-vertex"))
+      return fail("obstacle-input", "self-contact claim names no segment or two body pieces");
+    if (!claims.notCovered.includes(`self-contact:${sc.link}/${sc.other}`) && !claims.notCovered.includes(`self-contact:${sc.other}/${sc.link}`))
+      return fail("obstacle-input", `self-contact claim names ${sc.link}/${sc.other}, a pair the run did not check`);
+    const v = checkChainWitness(ch, { from: sc.segment.from, to: sc.segment.to }, [sc.segment]);
+    if (!v.ok) return fail("obstacle-contact", `the self-contact's segment does not certify (${v.reason})`);
+    if (!within(sc.segment, parent) || !inBox(sc.segment, parent)) return fail("obstacle-branch", "the self-contact's segment is not on the witness's branch");
+    const pa = poseOfU(ch, sc.segment, sc.link), pb = poseOfU(ch, sc.segment, sc.other);
+    const holds = sc.about !== undefined ? hingeContactHolds(ch, sc.segment, sc.link, a, sc.other, b, sc.about, sc.cert) : !!pa && !!pb && selfContactHolds(pa, a, pb, b, sc.cert);
+    if (!holds) return fail("obstacle-contact", `${sc.link}#${sc.piece} / ${sc.other}#${sc.opiece}: no overlap re-derived`);
+    selfContact = { at: [Math.min(sc.segment.from, sc.segment.to), Math.max(sc.segment.from, sc.segment.to)], links: [sc.link, sc.other] };
+  }
+  const derived = selfContact ? [`self-contact:${selfContact.links[0]}/${selfContact.links[1]}`, `self-contact:${selfContact.links[1]}/${selfContact.links[0]}`] : [];
+  return { ok: true, clear, contact, pairs, notCovered: [...claims.notCovered.filter((x) => !derived.includes(x)), ...selfOpen], ...(claims.self !== undefined ? { selfCleared } : {}),
+    ...(selfContact ? { selfContact } : {}) };
 }
 
 // --- a paving's cells (checks.move kind "pave") ------------------------------------------------
