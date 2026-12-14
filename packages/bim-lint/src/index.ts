@@ -52,3 +52,6 @@ export { checkLiftWitness, type LiftCheck, type LiftFault, type LiftWitnessIn } 
 export { checkCrossedMove, recheckCrossed, type BoredWall, type CrossedAnswer, type CrossedOptions, type CrossedPiece, type CrossedRequirement, type CrossedRow, type CrossedSpec, type CrossedWitness } from "./geometry/crossed";
 export { checkCrossedWitness, spatialDigest, SPATIAL_SCHEMA as CROSSED_SCHEMA, type CrossedVerdictC } from "./geometry/crossed-witness";
 export { cardanDrive, CARDAN_DEFAULTS, closedDouble, earReach, hookeOut, hookeRatio, type CardanDrive } from "./geometry/crossed-templates";
+export { cartEndBand, checkHandoff, handoffDigest, handoffVehicleTravel, HANDOFF_ASSUMES, HANDOFF_PAD, HANDOFF_SCHEMA, HANDOFF_STAGES, type HandoffAnswer, type HandoffClaims, type HandoffFixture, type HandoffRow, type HandoffStage, type HandoffStop, type HandoffWitness } from "./geometry/conveyor";
+export { cartBandOwn, checkHandoffWitness, handoffSha, type HandoffCheck, type HandoffFault } from "./geometry/conveyor-witness";
+export { SUITCASE_BASE, suitcaseScene, suitcaseVehicle, type SuitcaseSetup } from "./geometry/conveyor-templates";
