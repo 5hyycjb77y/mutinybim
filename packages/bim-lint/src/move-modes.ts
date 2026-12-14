@@ -9,13 +9,23 @@
  * the switch within the declared tolMm, using each body's reach from its authored solid. A mode
  * entered through a contact switch runs from the switch pose, but its parts are still drawn
  * where its source's parts are drawn (followed back from the initial mode).
+ *
+ * The bodies must be identical in both modes: the same parts on the same link ids, each drawn at
+ * the same pose (so one link frame carries one solid), and the same flex parts. Otherwise the
+ * switch is Not proven (contact-mode-switch), however close the poses.
+ *
+ * The gap is swept: at the source's switch pose (its certified enclosure) every body must be more
+ * than tolMm from every obstacle, and checked self-contact pairs more than 2·tolMm apart (both may
+ * move), as rigorous lower bounds (clearanceAtPose). Then any motion across the switch that keeps
+ * each point within tolMm of where the source leaves it is clear, the target's entry pose among
+ * them (gap ≤ tolMm). Otherwise contact-handover-unswept, Not proven.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { Assumption } from "./geometry/moves-answer";
-import { composeModes, modeAssumptions, reachModes, type HandoverEvidence, type ModalState, type ModeGraph, type ModeReach, type ModeTransition } from "./geometry/mode-graph";
-import { certifyHandover } from "./geometry/mode-handover";
+import { composeModes, modeAssumptions, reachModes, type HandoverEvidence, type HandoverSweep, type ModalState, type ModeGraph, type ModeReach, type ModeTransition } from "./geometry/mode-graph";
+import { certifyHandover, poseAtEnd } from "./geometry/mode-handover";
 import type { Pose } from "./geometry/chain";
-import { checkChainMove, type ChainMove, type ChainMoveAnswer } from "./move-chain";
+import { checkChainMove, clearanceAtPose, type ChainMove, type ChainMoveAnswer } from "./move-chain";
 import { chainMoveScene, type MoveLink } from "./moves";
 
 export * from "./geometry/mode-graph";
@@ -45,7 +55,7 @@ const sameLinks = (a: ChainMove["links"], b: ChainMove["links"]) => {
 };
 
 /** Each mapped body's reach from its link origin as drawn (mm): the largest in-plane distance of its solid's points. */
-function reaches(model: ModelState, move: ChainMove, drawn: Readonly<Record<string, Pose>>, links: readonly MoveLink[]): Record<string, number> {
+export function bodyReaches(model: ModelState, move: ChainMove, drawn: Readonly<Record<string, Pose>>, links: readonly MoveLink[]): Record<string, number> {
   const ids = Object.keys(move.links).sort(), partIds = ids.map((id) => move.links[id]!);
   const { bodies } = chainMoveScene(model, { partId: partIds[0] ?? "" }, links, partIds);
   const [ox, oy, oz] = move.frame.originMm;
@@ -82,6 +92,21 @@ export function checkModalMove(model: ModelState, spec: ModalMove, links: readon
   }
   const moveOf = (m: Mode): ChainMove | undefined => m.move && { ...m.move, ...(drawn.has(m.id) ? { drawn: drawn.get(m.id)! } : {}) };
 
+  /** Sweep a certified hand-over: the source's switch pose, every body grown by tol, clear. */
+  const sweep = (a: ChainMove, da: Readonly<Record<string, Pose>>, src: Parameters<typeof poseAtEnd>[0], tol: number): HandoverSweep => {
+    const at = poseAtEnd(src);
+    if ("detail" in at) return { ok: false, clearMm: 0, detail: `source: ${at.detail}` };
+    const c = clearanceAtPose(model, { ...a, drawn: da }, links, at.poses);
+    if (c.problem) return { ok: false, clearMm: 0, detail: c.problem };
+    // Fail closed on float ties, as the chain scan does.
+    const beats = (lo: number, need: number) => lo > need * (1 + 1e-9) + 1e-9;
+    const short = c.obstacles.find((o) => !beats(o.lo, tol)) ?? c.pairs.find((p) => !beats(p.lo, 2 * tol));
+    const clearMm = Math.min(Infinity, ...c.obstacles.map((o) => o.lo), ...c.pairs.map((p) => p.lo / 2));
+    if (short) return { ok: false, clearMm, detail: "id" in short
+      ? `${short.id} may come within ${short.lo} mm of a body at the switch pose, not more than the declared ${tol} mm`
+      : `links ${short.pair.join("/")} may come within ${short.lo} mm of each other at the switch pose, not more than twice the declared ${tol} mm` };
+    return { ok: true, clearMm, detail: `every body at the switch pose is at least ${clearMm} mm clear, more than the declared ${tol} mm` };
+  };
   const handovers = new Map<string, HandoverEvidence>();
   for (const t of spec.transitions) {
     if (t.guard.kind !== "contact") continue;
@@ -91,9 +116,18 @@ export function checkModalMove(model: ModelState, spec: ModalMove, links: readon
       handovers.set(name, { ok: false, gapMm: Infinity, tolMm: g.tolMm ?? null, detail: "both modes must share one plane frame and map the same parts to the same link ids" });
       continue;
     }
+    const da = drawn.get(t.from) ?? a.start, db = drawn.get(t.to) ?? b.drawn ?? b.start;
+    const moved = Object.keys(a.links).sort().find((id) => { const p = da[id], q = db[id]; return !p || !q || p.x !== q.x || p.y !== q.y || p.deg !== q.deg; });
+    if (moved !== undefined || JSON.stringify(a.flex ?? []) !== JSON.stringify(b.flex ?? [])) {
+      handovers.set(name, { ok: false, gapMm: Infinity, tolMm: g.tolMm ?? null, detail: moved !== undefined
+        ? `the bodies must be identical in both modes: ${moved} is drawn at ${JSON.stringify(da[moved] ?? null)} in ${t.from} and ${JSON.stringify(db[moved] ?? null)} in ${t.to}`
+        : "the bodies must be identical in both modes: their flex parts differ" });
+      continue;
+    }
     const run = (m: ChainMove) => ({ from: m.from, to: m.to, start: m.start, ...m.steps });
-    handovers.set(name, certifyHandover({ chain: a.chain, run: run(a), at: g.at }, { chain: b.chain, run: run(b), at: g.enter ?? b.from },
-      reaches(model, a, drawn.get(t.from) ?? a.start, links), g.tolMm));
+    const src = { chain: a.chain, run: run(a), at: g.at };
+    const h = certifyHandover(src, { chain: b.chain, run: run(b), at: g.enter ?? b.from }, bodyReaches(model, a, da, links), g.tolMm);
+    handovers.set(name, h.ok ? { ...h, swept: sweep(a, da, src, h.tolMm!) } : h);
   }
 
   /** The driver joint's own value at a run value: with several drivers the run is t on their path. */

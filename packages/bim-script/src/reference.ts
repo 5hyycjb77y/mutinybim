@@ -2457,9 +2457,18 @@ export interface ModalMoveAnswer {
   kind:"modal"; state:"clear"|"blocked"|"not-proven";
   modes:readonly {id:string;reachable:boolean;answer:ChainMoveAnswer|null}[];
   transitions:readonly {from:string;to:string;guard:"pose"|"contact"|"input"|"force"|"sensor"|"interlock";evidence:"proven"|"assumed"|"unproven";
-    handover?:{gapMm:number;tolMm:number|null;detail:string}}[];
+    handover?:{gapMm:number;tolMm:number|null;detail:string;swept?:{ok:boolean;clearMm:number;detail:string}}}[];
   reasons:readonly {transition:string;reason:string}[];
   assumes:readonly {id:string;statement:string;source?:string}[];
+}
+/** A sequence's answer: each step's chain answer (null when not reached), the parts each step holds still, and the hand-offs. */
+export interface SequenceMoveAnswer {
+  kind:"sequence"; state:"clear"|"blocked"|"not-proven";
+  steps:readonly {id:string;answer:ChainMoveAnswer|null;held:readonly {part:string;from:string}[]}[];
+  handoffs:readonly {part:string;from:string;to:string;ok:boolean;gapMm:number;tolMm:number|null;detail:string}[];
+  reasons:readonly {step:string;reason:string;detail?:string}[];
+  assumes:readonly {id:string;statement:string;source?:string}[];
+  witness:{schema:"mutiny.sequence/1";[k:string]:unknown};
 }
 export interface ClashReport {
   readonly scope: "touched" | "level" | "all";
