@@ -110,7 +110,8 @@ export interface CheckerChain {
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
     readonly over?: CSheave | readonly CSheave[] }[];
 }
-type CDrum = { readonly diameter: CRatio; readonly rope: CRatio; readonly turnsPerLayer: CRatio; readonly layers: number; readonly wound?: CRatio };
+type CDrum = { readonly diameter: CRatio; readonly rope: CRatio; readonly turnsPerLayer: CRatio; readonly layers: number; readonly wound?: CRatio;
+  readonly fleet?: { readonly at: P2; readonly radius?: number; readonly axial: number; readonly limit: number } };
 type CSheave = { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw"; readonly efficiency?: CRatio };
 const listOf = (o: CSheave | readonly CSheave[] | undefined): readonly CSheave[] => (o === undefined ? [] : Array.isArray(o) ? o : [o as CSheave]);
 export interface CheckerSegment {
@@ -905,6 +906,60 @@ export function checkChainWitness(ch: CheckerChain, run: { readonly from: number
     prevEnd = end;
   }
   return { ok: true, to: segments.at(-1)?.to ?? run.from, segments: segments.length };
+}
+
+/**
+ * A drum's fleet-angle rows (chain.ts fleetAngles, a move's fleet-<coupling> rows), restated. After checkChainWitness accepts
+ * the segments, each drum term with a lead sheave (its hinge on the ground; centre C, sheave S and radius rs, groove at `axial`)
+ * is re-derived from the stored joint values, which that check showed hold the branch: n = wound + θ°/360 turns; on layer k
+ * (f = n − k·N kept in [0, N]) the rope's centre is z = f·d on even layers and (N − f)·d on odd ones, widened by d/2 and kept
+ * in [d/2, N·d − d/2]; the run to the sheave lies in [|S − C| − ρmax − rs, |S − C|], ρmax = (D + d)/2 + (layers − 1)·d; the
+ * largest angle over the run is enclosed by atan(nearest |z − axial| / longest run) and atan(farthest / shortest run).
+ * A row stands when its limit is the declared one and its angle holds this enclosure ([lo, hi] with lo ≤ own lo and hi ≥ own
+ * hi): a row that claims less fleet than the geometry allows (a false 'met'), or a lower bound above it (a false 'short'), is
+ * forged ("fleet"). Every declared fleet needs its row.
+ */
+export function checkFleetRows(ch: CheckerChain, run: { readonly from: number; readonly to: number }, segments: readonly CheckerSegment[],
+  rows: readonly { readonly id: string; readonly joint: string; readonly limit: number; readonly angle: CIv }[]): { ok: true; rows: { id: string; joint: string; limit: number; angle: CIv }[] } | { ok: false; reason: ChainFault | "fleet"; row?: string } {
+  const v = checkChainWitness(ch, run, segments);
+  if (!v.ok) return { ok: false, reason: v.reason };
+  const own: { id: string; joint: string; limit: number; angle: CIv }[] = [];
+  for (const c of ch.couplings ?? []) for (const t of c.terms) {
+    const f = t.drum?.fleet, m = t.drum ? drumFrom(t.drum) : null;
+    if (!f) continue;
+    const j = ch.joints.find((q) => q.id === t.joint), r = f.radius ?? 0, fin = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+    if (!m || !j || j.kind !== "R" || (j.a !== ch.ground && j.b !== ch.ground) || !(Array.isArray(f.at) && f.at.length === 2 && f.at.every(fin)) || !fin(r) || r < 0
+      || !fin(f.axial) || !fin(f.limit) || !(f.limit > 0 && f.limit < 90)) return { ok: false, reason: "bad-input" };
+    const C = j.a === ch.ground ? j.at.a : j.at.b, dx = sub(pt(f.at[0]), pt(C[0])), dy = sub(pt(f.at[1]), pt(C[1]));
+    const span = sqrtC(add(mul(dx, dx), mul(dy, dy))), rho = add(mul(add(m.D, m.d), pt(0.5)), mul(pt(m.layers - 1), m.d));
+    const runLo = sub(sub(span, rho), pt(r))[0], runHi = span[1], cap = mul(pt(m.layers), m.N)[1];
+    let lo = 0, hi = 0;
+    for (const seg of segments) {
+      const n = add(m.w, mul(seg.joints[t.joint]!, recipC(pt(360))));
+      // Where the rope's centre may be along the barrel (see above), over every layer the box may reach.
+      const hull: CIv = [m.d[0] / 2, sub(mul(m.N, m.d), pt(m.d[0] / 2))[1]], a = Math.max(n[0], 0), b = Math.min(n[1], cap);
+      let zl = Infinity, zh = -Infinity;
+      const k0 = Math.max(0, Math.floor(a / m.N[1]) - 1), k1 = Math.min(Math.floor(b / m.N[0]) + 1, m.layers - 1);
+      if (a <= b && k1 - k0 <= 64) for (let k = k0; k <= k1; k++) {
+        const fr: CIv = [Math.max(0, sub(pt(a), mul(pt(k), m.N))[0]), Math.min(m.N[1], sub(pt(b), mul(pt(k), m.N))[1])];
+        if (!(fr[0] <= fr[1])) continue;
+        const z = k % 2 === 0 ? mul(fr, m.d) : mul(sub(m.N, fr), m.d);
+        zl = Math.min(zl, z[0]); zh = Math.max(zh, z[1]);
+      }
+      const z: CIv = zl <= zh ? [Math.max(hull[0], sub(pt(zl), pt(m.d[1] / 2))[0]), Math.min(hull[1], add(pt(zh), pt(m.d[1] / 2))[1])] : hull;
+      const far = Math.max(Math.abs(z[0] - f.axial), Math.abs(z[1] - f.axial)) * (1 + 2 ** -50);
+      const near = z[0] <= f.axial && f.axial <= z[1] ? 0 : Math.min(Math.abs(z[0] - f.axial), Math.abs(z[1] - f.axial)) * (1 - 2 ** -50);
+      lo = Math.max(lo, mul(atanC(mul(pt(near), recipC(pt(runHi)))), DEG)[0]);
+      hi = Math.max(hi, runLo > 0 ? mul(atanC(mul(pt(far), recipC(pt(runLo)))), DEG)[1] : 90);
+    }
+    own.push({ id: c.id, joint: t.joint, limit: f.limit, angle: [lo, Math.min(90, hi)] });
+  }
+  if (rows.length !== own.length) return { ok: false, reason: "fleet" };
+  for (const o of own) {
+    const r = rows.find((x) => x.id === o.id && x.joint === o.joint);
+    if (!r || r.limit !== o.limit || !finiteIv(r.angle) || !(r.angle[0] <= o.angle[0] && r.angle[1] >= o.angle[1])) return { ok: false, reason: "fleet", row: o.id };
+  }
+  return { ok: true, rows: own };
 }
 
 /**
