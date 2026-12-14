@@ -47,8 +47,9 @@ export { ADJACENT_MAY_TOUCH, checkChainMove, checkChainMoveCached, recheckObstac
 export { deviationRequirements, pathDeviation, type DeviationRow, type PathDeviation } from "./geometry/path-deviation";
 export { checkDeviationRows, type DeviationClaim, type DeviationRowClaim, type DeviationVerdict } from "./geometry/path-deviation-witness";
 export { linkedMoveBounds, checkResolvedSliderTravel, checkStraightMove, checkTurnMove, isMoveAnswerCurrent, type MoveAnswer, type MoveLink, type MovePrefix, type MoveUncertainty, type StraightMove, type TurnMove, type TurnMoveAnswer, type TurnBracket } from "./moves";
-export { checkLiftMove, groundHinge, liftAt, risingButt, risingButtMargin, swingClamp, swingClampHeight, CONVEX_PIECES, LIFT_FORM, SPATIAL_SCHEMA, type LiftAnswer, type LiftBody, type LiftClaims, type LiftContact, type LiftLaw, type LiftMove, type LiftObstacle, type LiftPiece, type LiftTravel, type LiftWitness } from "./geometry/lift";
+export { checkLiftMove, groundHinge, liftAt, risingButt, risingButtMargin, swingClamp, swingClampHeight, CONVEX_PIECES, LIFT_FORM, type LiftAnswer, type LiftBody, type LiftClaims, type LiftContact, type LiftLaw, type LiftMove, type LiftObstacle, type LiftPiece, type LiftTravel, type LiftWitness } from "./geometry/lift";
 export { checkLiftWitness, type LiftCheck, type LiftFault, type LiftWitnessIn } from "./geometry/lift-witness";
 export { checkCrossedMove, recheckCrossed, type BoredWall, type CrossedAnswer, type CrossedOptions, type CrossedPiece, type CrossedRequirement, type CrossedRow, type CrossedSpec, type CrossedWitness } from "./geometry/crossed";
-export { checkCrossedWitness, spatialDigest, SPATIAL_SCHEMA as CROSSED_SCHEMA, type CrossedVerdictC } from "./geometry/crossed-witness";
+export { checkCrossedWitness, spatialDigest, LEGACY_CROSSED_SCHEMA, type CrossedVerdictC } from "./geometry/crossed-witness";
+export { SPATIAL_SCHEMA, type SpatialEnvelope, type SpatialKind } from "./geometry/spatial-schema";
 export { cardanDrive, CARDAN_DEFAULTS, closedDouble, earReach, hookeOut, hookeRatio, type CardanDrive } from "./geometry/crossed-templates";

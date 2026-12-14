@@ -2,7 +2,10 @@
 /**
  * Independent checker for the 3D tier "M" (crossed.ts): bodies turning on fixed axes in different world planes,
  * coupled by ratio rows (bevel, worm) and the Hooke closed-form row (Cardan joint), with requirement rows and
- * contact against fixed bored walls. Witness schema `mutiny.witness.spatial/1`, kind "crossed".
+ * contact against fixed bored walls. Witness schema `mutiny.spatial/1`, kind "crossed" (the envelope is
+ * spatial-schema.ts; this file keeps the literal). Any other kind is refused ("kind"). A witness under the legacy
+ * string `mutiny.witness.spatial/1`, written before the envelope was unified, has no envelope `digest`: it is read
+ * as before and said "legacy schema".
  *
  * ZERO IMPORTS. Its own interval arithmetic (each result rounded to nearest, then stepped one float outward), its
  * own cos and sin (Math.cos/sin widened by 8 ulps, with every peak k·π/2 located against an enclosure of π), its
@@ -115,20 +118,26 @@ export interface CrossedWitnessC {
   readonly travelDigest: string;
   readonly obstacles: CrossedObstaclesC;
   readonly obstacleDigest: string;
+  /** The whole envelope's digest (absent only under the legacy schema). */
+  readonly digest?: string;
 }
 
 export type CrossedFault =
-  | "schema" | "digest" | "spec" | "beta" | "reference" | "segment-range" | "segment-shape" | "krawczyk" | "join"
+  | "schema" | "kind" | "digest" | "spec" | "beta" | "reference" | "segment-range" | "segment-shape" | "krawczyk" | "join"
   | "travel-state" | "row-input" | "row-missing" | "row-spec" | "row-enclosure" | "row-range" | "row-status"
   | "obstacle-input" | "obstacle-clear" | "obstacle-contact" | "verdict" | "verified";
 export interface CrossedOwnRow { readonly id: string; readonly status: "met" | "short" | "not_proven"; readonly verified: readonly [number, number] | null; readonly enclosure: CIv | null; readonly at: readonly [number, number] | null; readonly pieces: readonly CrossedRowPieceC[] }
 export type CrossedVerdictC =
   | { readonly ok: true; readonly verdict: "clear" | "blocked" | "not_proven"; readonly verified: readonly [number, number] | null; readonly travelTo: number;
       readonly contact?: { readonly segment: number; readonly piece: string; readonly wall: string; readonly vertex: number; readonly at: readonly [number, number] };
-      readonly betas: readonly { readonly row: number; readonly cos: CIv }[]; readonly rows: readonly CrossedOwnRow[] }
+      readonly betas: readonly { readonly row: number; readonly cos: CIv }[]; readonly rows: readonly CrossedOwnRow[];
+      /** Set for a witness under the legacy schema string. */
+      readonly legacy?: string }
   | { readonly ok: false; readonly reason: CrossedFault; readonly segment?: number; readonly detail?: string };
 
-export const SPATIAL_SCHEMA = "mutiny.witness.spatial/1";
+export const SPATIAL_SCHEMA = "mutiny.spatial/1";
+/** The string crossed witnesses carried before the spatial envelope was unified (14 Dec 2026); still read. */
+export const LEGACY_CROSSED_SCHEMA = "mutiny.witness.spatial/1";
 /** β must stay below 75°: cos β above this (cos 75°). At 90° the Hooke row's ∂/∂θ₂ vanishes. */
 export const COS_BETA_LIMIT = 0.25881904510252074;
 
@@ -396,8 +405,13 @@ function rowOwn(req: CrossedRequirementC, segments: readonly CrossedSegmentC[], 
 
 /** Re-check a crossed-axes witness in this file's own arithmetic. */
 export function checkCrossedWitness(w: CrossedWitnessC): CrossedVerdictC {
-  if (!w || w.schema !== SPATIAL_SCHEMA || w.kind !== "crossed" || !w.travel || !w.obstacles) return { ok: false, reason: "schema" };
+  if (!w || (w.schema !== SPATIAL_SCHEMA && w.schema !== LEGACY_CROSSED_SCHEMA)) return { ok: false, reason: "schema" };
+  if (w.kind !== "crossed") return { ok: false, reason: "kind", detail: `a ${String(w.kind)} witness: this checker reads kind "crossed"` };
+  if (!w.travel || !w.obstacles) return { ok: false, reason: "schema" };
+  const legacy = w.schema === LEGACY_CROSSED_SCHEMA ? "legacy schema: mutiny.witness.spatial/1 (written before the spatial envelope)" : undefined;
   try {
+    if (!legacy && typeof w.digest !== "string") return { ok: false, reason: "digest", detail: "no envelope digest" };
+    if (w.digest !== undefined) { const { digest, ...body } = w; if (spatialDigest(body) !== digest) return { ok: false, reason: "digest" }; }
     if (spatialDigest(w.travel) !== w.travelDigest || spatialDigest(w.obstacles) !== w.obstacleDigest || w.obstacles.travelDigest !== w.travelDigest) return { ok: false, reason: "digest" };
   } catch { return { ok: false, reason: "digest" }; }
   const tr = w.travel, spec = tr.spec, order = solveOrder(spec);
@@ -525,5 +539,5 @@ export function checkCrossedWitness(w: CrossedWitnessC): CrossedVerdictC {
   if (ob.verdict !== verdict && ob.verdict !== "not_proven") return { ok: false, reason: "verdict", detail: `claimed ${ob.verdict}, re-derived ${verdict}` };
   if (contact && ob.stop !== "contact") return { ok: false, reason: "verdict", detail: "a blocked run's stop reason is contact" };
   if (!Array.isArray(ob.verified) || ob.verified[0] !== verified[0] || ob.verified[1] !== verified[1]) return { ok: false, reason: "verified" };
-  return { ok: true, verdict, verified, travelTo: end, ...(contact ? { contact } : {}), betas: betas.map((b) => ({ row: b.row, cos: b.cos })), rows };
+  return { ok: true, verdict, verified, travelTo: end, ...(contact ? { contact } : {}), betas: betas.map((b) => ({ row: b.row, cos: b.cos })), rows, ...(legacy ? { legacy } : {}) };
 }

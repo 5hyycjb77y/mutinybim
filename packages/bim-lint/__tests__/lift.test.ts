@@ -11,19 +11,23 @@
  *  - all of it in plain node in well under 5 s, and a Set under 250 ms.
  */
 import { certifyChain } from "../src/geometry/chain";
-import { checkLiftMove, liftDigestOf, risingButt, risingButtMargin, swingClamp, swingClampHeight, travelDigestOf, type LiftWitness } from "../src/geometry/lift";
+import { checkLiftMove, liftDigestOf, obstacleDigestOf, risingButt, risingButtMargin, swingClamp, swingClampHeight, travelDigestOf, type LiftWitness } from "../src/geometry/lift";
 import { checkLiftWitness, type LiftWitnessIn } from "../src/geometry/lift-witness";
 import { canonicalJson } from "@permitzip/bim-kernel";
+import { checkCrossedMove } from "../src/geometry/crossed";
+import { checkCrossedWitness } from "../src/geometry/crossed-witness";
+import { cardanDrive, CARDAN_DEFAULTS } from "../src/geometry/crossed-templates";
 
 type Iv = readonly [number, number];
 const has = (x: Iv, v: number, slop = 1e-9) => x[0] - slop <= v && v <= x[1] + slop;
 const DOOR = { carpet: 11, gap: 10 };
 const check = (w: LiftWitness) => checkLiftWitness(w as unknown as LiftWitnessIn);
-/** A deep copy, changed by `f`, with both digests recomputed: only the content check can refuse it. */
+/** A deep copy, changed by `f`, with all three digests recomputed: only the content check can refuse it. */
 function forge(w: LiftWitness, f: (x: any) => void): LiftWitness {
   const x = structuredClone(w) as any;
   f(x);
   x.travelDigest = travelDigestOf(x.travel);
+  x.obstacleDigest = obstacleDigestOf(x.obstacles);
   const { digest: _d, ...body } = x;
   x.digest = liftDigestOf(body);
   return x;
@@ -158,7 +162,47 @@ describe("tamper mutations (each re-digested)", () => {
     y.digest = liftDigestOf(body);
     expect(reason(y)).toBe("travel-digest");
   });
+  it("refuses a stale obstacle digest", () => {
+    const y = structuredClone(clear) as any;
+    y.obstacles.clearTo = 45;
+    const { digest: _d, ...body } = y;
+    y.digest = liftDigestOf(body);
+    expect(reason(y)).toBe("obstacle-digest");
+  });
   it("has at least 12 mutations", () => expect(cases.length).toBeGreaterThanOrEqual(12));
+});
+
+describe("the spatial envelope (spatial-schema.ts)", () => {
+  const lift = checkLiftMove(risingButt({ rise: 12, ...DOOR })).witness;
+  const crossed = checkCrossedMove(cardanDrive({ ...CARDAN_DEFAULTS, beta: 30, bore: 70 })).witness;
+  it("one schema string, both kinds, the same envelope keys", () => {
+    expect(lift.schema).toBe("mutiny.spatial/1");
+    expect(crossed.schema).toBe("mutiny.spatial/1");
+    for (const k of ["schema", "kind", "travel", "travelDigest", "obstacles", "obstacleDigest", "digest"]) {
+      expect(k in lift).toBe(true);
+      expect(k in crossed).toBe(true);
+    }
+    expect(lift.obstacleDigest).toBe(obstacleDigestOf(lift.obstacles));
+  });
+  it("each checker refuses the other kind", () => {
+    expect(reason(crossed as unknown as LiftWitness)).toBe("kind");
+    const v = checkCrossedWitness(lift as any);
+    expect(!v.ok && v.reason).toBe("kind");
+    // A legacy crossed witness (the old string) is still a crossed witness here.
+    const { digest: _d, ...old } = { ...crossed, schema: "mutiny.witness.spatial/1" };
+    expect(reason(old as unknown as LiftWitness)).toBe("kind");
+    // A kind forged to "lift", re-sealed: refused on the kind's content, not accepted.
+    const forged = forge(crossed as unknown as LiftWitness, (x) => { x.kind = "lift"; });
+    expect(reason(forged)).not.toContain("accepted");
+  });
+  it("a lift witness written before the envelope (no obstacleDigest) is read and said legacy", () => {
+    const { obstacleDigest: _o, digest: _d, ...rest } = lift;
+    const old = { ...rest, digest: liftDigestOf(rest as any) } as unknown as LiftWitness;
+    const c = check(old);
+    expect(c.status === "ok" && c.verdict).toBe("clear");
+    expect(c.status === "ok" && c.legacy).toMatch("legacy schema");
+    expect((check(lift) as { legacy?: string }).legacy).toBeUndefined();
+  });
 });
 
 describe("verdict parity on fixed seeds", () => {

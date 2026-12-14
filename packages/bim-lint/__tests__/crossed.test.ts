@@ -12,7 +12,8 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 /** Re-seal both digests after a tamper, as a forger would: the checker must catch the forgery on the maths. */
 function reseal(w: CrossedWitness): CrossedWitness {
   const travelDigest = spatialDigest(w.travel), obstacles = { ...w.obstacles, travelDigest };
-  return { ...w, travelDigest, obstacles, obstacleDigest: spatialDigest(obstacles) };
+  const { digest: _d, ...body } = { ...w, travelDigest, obstacles, obstacleDigest: spatialDigest(obstacles) };
+  return { ...body, digest: spatialDigest(body) };
 }
 const inside = (x: number, v: readonly [number, number]) => v[0] <= x && x <= v[1];
 
@@ -163,6 +164,46 @@ describe("tampers, each re-sealed so only the maths can catch it", () => {
     if (reason && !v.ok) expect(v.reason).toBe(reason);
   });
   it("counts at least 12 tampers", () => { expect(cases.length).toBeGreaterThanOrEqual(12); });
+});
+
+describe("the spatial envelope (spatial-schema.ts)", () => {
+  const w = checkCrossedMove(drive({ beta: 30, bore: 70 })).witness;
+  /** A witness as written before 14 Dec: the old string and no envelope digest; travel and obstacles unchanged. */
+  const legacy = (x: CrossedWitness) => { const { digest: _d, ...rest } = clone(x); return { ...rest, schema: "mutiny.witness.spatial/1" } as unknown as CrossedWitness; };
+  it("writes mutiny.spatial/1 with an envelope digest over the rest", () => {
+    expect(w.schema).toBe("mutiny.spatial/1");
+    const { digest, ...body } = w;
+    expect(digest).toBe(`sha256:${sha256HexOf(canonicalJson(body))}`);
+  });
+  it("reads a legacy witness and says so; the same tampers still fail under the old string", () => {
+    const v = recheckCrossed(legacy(w));
+    expect(v.ok && v.verdict).toBe("clear");
+    expect(v.ok && v.legacy).toMatch("legacy schema");
+    const now = recheckCrossed(w);
+    expect(now.ok && now.legacy).toBeUndefined();
+    const t = legacy(w) as any;
+    t.obstacles.verdict = "blocked";
+    const travelDigest = spatialDigest(t.travel);
+    t.obstacles.travelDigest = travelDigest; t.obstacleDigest = spatialDigest(t.obstacles);
+    expect(recheckCrossed(t).ok).toBe(false);
+  });
+  it("refuses a current witness with its envelope digest stripped or stale", () => {
+    const { digest: _d, ...bare } = clone(w);
+    const a = recheckCrossed(bare as CrossedWitness);
+    expect(!a.ok && a.reason).toBe("digest");
+    const c = clone(w) as any; c.travel.spec.to = 359;
+    expect(recheckCrossed(c).ok).toBe(false);
+  });
+  it("refuses another kind, re-sealed or not", () => {
+    for (const kind of ["lift", "carried"]) {
+      const x = { ...clone(w), kind } as any;
+      const { digest: _d, ...body } = x;
+      x.digest = spatialDigest(body);
+      const v = recheckCrossed(x);
+      expect(!v.ok && v.reason).toBe("kind");
+    }
+    expect(recheckCrossed({ ...clone(w), schema: "mutiny.spatial/2" } as any).ok).toBe(false);
+  });
 });
 
 describe("parity, honesty, digests, speed", () => {
