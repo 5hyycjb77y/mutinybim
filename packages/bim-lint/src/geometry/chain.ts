@@ -52,6 +52,15 @@
  * segment must show over its whole enclosure that both ends lie outside the sheave, that
  * γ < 2π and that β > 0 (the rope touches the sheave): else wrap-off-sheave, never past.
  *
+ * A coupling may state the sign of its force (`force`): carries "both" (a rack, or a chain in a
+ * guide that pushes and pulls) needs no tension witness; "pull" (a rope) or "push" (a push
+ * chain) is proven from statics on a gravity-loaded body: the body on a slide fixed to the
+ * ground, held along it only by this coupling's legs, with gravity −y and its acceleration
+ * along the slide under maxAccelG·g (declared). With G = ∂(row)/∂s, the row's derivative as
+ * that body slides, the force multiplier is λ = −m·(a + g·d̂y)/G, so the rope is in tension
+ * (λ > 0) where d̂y·G < 0 over the whole enclosure, and the chain in compression where d̂y·G > 0.
+ * Where the sign is not shown: wrap-sign-unproven. Reaching the body's stops is wrap-slack-at-stop.
+ *
  * Over each driver interval Θ the n-dimensional parametric Krawczyk test
  *
  *   K = m − Y·F(m, Θ) + (I − Y·J(X, Θ))(X − m) ⊂ int X
@@ -193,6 +202,8 @@ export interface ChainCoupling {
   readonly offset?: Ratio;
   /** Required when a term is a leg, optional otherwise (then the row is a rope): the P joint a hanging body slides on, with a stop. */
   readonly taut?: { readonly hangsOn: string };
+  /** The force's sign: "both" needs no witness; "pull" or "push" is proven on the body sliding on `on`. */
+  readonly force?: ChainForce;
 }
 /** A measured length between a point on a and a point on b: one straight leg of a rope, or two
  * tangents and an arc when it passes `over` a sheave. */
@@ -200,7 +211,8 @@ export interface ChainLeg { readonly id: string; readonly a: string; readonly at
 /** A sheave of radius r (an interval for a tolerance) centred at `center` on `link`; the rope turns
  * round it clockwise or counter-clockwise going from the leg's `at` to its `to`. */
 export interface ChainSheave { readonly link: string; readonly center: P2; readonly radius: Ratio; readonly turn: "cw" | "ccw" }
-
+/** The sign a coupling's force may take, and for pull or push its gravity-loaded body (see the header). */
+export interface ChainForce { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number }
 export interface PlanarChain {
   readonly ground: string;
   readonly links: readonly ChainLink[];
@@ -250,7 +262,7 @@ export interface ChainSegment {
 }
 /** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
 export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
-  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[] };
@@ -299,6 +311,9 @@ interface Compiled {
   readonly scale: readonly number[];
   /** P joints that hold a rope taut: reaching their stops means slack. */
   readonly hanging: ReadonlySet<string>;
+  /** Force-sign witnesses: the coupling's row (counted from the end), the body's x and y slots, the
+   * slide's direction, and the sign d̂y·G must have (−1 pull, +1 push). */
+  readonly signs: readonly { readonly id: string; readonly back: number; readonly sx: number; readonly sy: number; readonly dir: P2; readonly want: 1 | -1 }[];
   /** Some path joint has play, a screw lash or a lead tolerance, or a sheave a radius tolerance: its roots are bands, so boxes are grown per unknown (see grow). */
   readonly band: boolean;
   /** Path joints: the compiled path and the slot of s in u. */
@@ -361,9 +376,34 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   const isLeg = (id: string) => legs.some((l) => l.id === id);
   const couplings = chain.couplings ?? [];
   const hanging = new Set<string>();
-  for (const c of couplings) {
+  const signs: { id: string; back: number; sx: number; sy: number; dir: P2; want: 1 | -1 }[] = [];
+  for (const [k, c] of couplings.entries()) {
     if (!c.terms.length || !c.terms.every((t) => ratioOk(t.ratio, true) && (chain.joints.some((j) => j.id === t.joint) || isLeg(t.joint))) ||
       new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !ratioOk(c.offset ?? 0, false)) return bad(`coupling ${c.id} needs distinct known joints or legs with finite nonzero ratios`);
+    if (c.force !== undefined) {
+      const f = c.force;
+      if (f.carries === "both" && f.on === undefined && f.maxAccelG === undefined && !c.taut) continue;
+      if (f.carries !== "pull" && f.carries !== "push") return bad(`coupling ${c.id}'s force carries pull, push or both (both with nothing else)`);
+      const body = chain.joints.find((j) => j.id === f.on), want = f.carries === "pull" ? -1 : 1;
+      const len = body?.kind === "P" ? Math.hypot(body.line.dir[0], body.line.dir[1]) : 0;
+      const driven = (id: string) => id === chain.driver || (chain.drivers ?? []).some((d) => d.joint === id);
+      const myLegs = c.terms.filter((t) => isLeg(t.joint));
+      // Only this coupling's legs may hold the body along its slide: no other joint, leg or coupling term.
+      const alone = body && chain.joints.every((j) => j === body || (j.a !== body.b && j.b !== body.b))
+        && legs.every((l) => (l.a !== body.b && l.b !== body.b && l.over?.link !== body.b) || myLegs.some((t) => t.joint === l.id))
+        && couplings.every((o, m) => m === k || o.terms.every((t) => t.joint !== body.id && !myLegs.some((q) => q.joint === t.joint)));
+      if (!body || body.kind !== "P" || body.a !== chain.ground || driven(body.id) || (body.stops?.min === undefined && body.stops?.max === undefined) || (c.taut && c.taut.hangsOn !== body.id))
+        return bad(`coupling ${c.id}'s ${f.carries} needs on: an undriven slide on the ground with a stop`, "wrap-sign-unproven");
+      if (!alone || !myLegs.length || !myLegs.every((t) => asI(t.ratio)[0] > 0))
+        return bad(`coupling ${c.id}: the body on ${body.id} must be held along its slide by this coupling's legs alone, each with a positive ratio`, "wrap-sign-unproven");
+      const g = f.maxAccelG;
+      if (!(typeof g === "number" && g >= 0 && g < 1 && g * len * (1 + 1e-12) < Math.abs(body.line.dir[1])))
+        return bad(`coupling ${c.id}: maxAccelG (0 ≤ a < 1) must be declared and below the slide's vertical share, or gravity may not load it`, "wrap-sign-unproven");
+      hanging.add(body.id);
+      const slot = 3 * index.get(body.b)!;
+      signs.push({ id: c.id, back: couplings.length - k, sx: slot, sy: slot + 1, dir: [body.line.dir[0], body.line.dir[1]], want });
+      continue;
+    }
     if (!c.terms.some((t) => isLeg(t.joint)) && !c.taut) continue;
     const hang = chain.joints.find((j) => j.id === c.taut?.hangsOn);
     if (!hang || hang.kind !== "P" || (hang.stops?.min === undefined && hang.stops?.max === undefined))
@@ -491,7 +531,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   for (const q of screws.values()) scale[q.slot] = (360 * len) / Math.min(Math.abs(q.lead[0]), Math.abs(q.lead[1]));
   const band = [...paths.values()].some((q) => q.e[0] < q.e[1]) || [...screws.values()].some((q) => q.lash[0] < q.lash[1] || q.lead[0] < q.lead[1])
     || legs.some((l) => l.over && asI(l.over.radius)[0] < asI(l.over.radius)[1]);
-  return { n, moving, index, driver, drivers, eval: evaluate, full, corners, scale, hanging, paths, screws, band };
+  return { n, moving, index, driver, drivers, eval: evaluate, full, corners, scale, hanging, signs, paths, screws, band };
 }
 
 /** Driver values (degrees for R) as an interval in solver units. */
@@ -724,12 +764,19 @@ function sheaveAt(c: Compiled, u: readonly I[], l: ChainLeg) {
   return wrapped(w(l.a, l.at), w(l.b, l.to), w(l.over!.link, l.over!.center), asI(l.over!.radius), l.over!.turn === "ccw" ? 1 : -1);
 }
 
-/** Every sheave leg wraps its sheave over the enclosure u. */
+/** Every sheave leg wraps its sheave, and every stated force sign holds, over the enclosure u. */
 function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, string] | null {
   for (const l of chain.legs ?? []) {
     if (!l.over) continue;
     const s = sheaveAt(c, u, l);
     if (!(s.ta2[0] > 0 && s.tb2[0] > 0 && s.den[0] > 0 && s.beta[0] > 0)) return ["wrap-off-sheave", `${l.id}'s rope may leave its sheave (an end inside it, a full turn, or no wrap)`];
+  }
+  if (!c.signs.length) return null;
+  const eqs = c.eval(u, ZERO);
+  for (const q of c.signs) {
+    const row = eqs[eqs.length - q.back]!, G = add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sy]!, pt(q.dir[1])));
+    const s = mul(G, pt(Math.sign(q.dir[1])));
+    if (!(q.want < 0 ? s[1] < 0 : s[0] > 0)) return ["wrap-sign-unproven", `${q.id} may not ${q.want < 0 ? "pull" : "push"} here`];
   }
   return null;
 }

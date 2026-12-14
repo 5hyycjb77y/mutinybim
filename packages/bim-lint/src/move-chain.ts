@@ -138,6 +138,17 @@ export const ROPE_TAUT: Assumption = {
   statement: "Each rope's hanging body accelerates at less than g, so while it hangs clear of its stops the rope stays taut.",
 };
 
+/** A coupling's force sign proven from statics (force pull or push) rests on this. */
+export const ROPE_FORCE_SIGN: Assumption = {
+  id: "rope-force-sign-gravity",
+  statement: "Each force-signed coupling's body has mass, slides without friction, is loaded by gravity along −v of the chain's plane and accelerates along its slide at under maxAccelG·g.",
+};
+/** force carries 'both' (a rack, or a chain in a guide) rests on this. */
+export const PUSH_PULL_RIGID: Assumption = {
+  id: "push-pull-member-rigid",
+  statement: "Each coupling declared to carry both pull and push is a rigid member in its guide: it neither buckles nor goes slack.",
+};
+
 const SUBDIVIDE = 10;
 
 interface PlaneMap { toPlane(p: P3): [number, number, number]; toWorld(u: number, v: number, w: number): P3 }
@@ -249,9 +260,14 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     (flexLinks(f).every(knownLink) ? null : "flex-link-unknown")].filter((x): x is string => x !== null)];
   const flexParts = (spec.flex ?? []).filter((f) => !flexProblems(f).length);
   // Defeaters are listed for every flex part, whatever else is wrong with it (all but the active ones).
-  const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []), ...flexParts.flatMap(flexAssumptions),
+  const signed = spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both");
+  const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []),
+    ...(signed ? [ROPE_FORCE_SIGN] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []), ...flexParts.flatMap(flexAssumptions),
     ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions)];
-  const rawProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
+  // A plan (xy) chain has gravity out of its plane: no force sign can be proven there.
+  const rawProof: ReturnType<typeof certifyChain> = signed && spec.frame.plane === "xy"
+    ? { state: "not-proven", reason: "wrap-sign-unproven", detail: "gravity is out of an xy chain's plane", certifiedTo: spec.from, segments: [] }
+    : certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
   // A bind may be a fold of the driver: drive through it by another joint and prove the turn-back.
   const pass = passFold(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps }, rawProof);
   const fold: ChainMoveAnswer["fold"] = pass ? { via: pass.via, kind: pass.kind, limit: [pass.limit[0], pass.limit[1]], viaAt: [pass.viaAt[0], pass.viaAt[1]] } : null;

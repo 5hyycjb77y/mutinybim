@@ -26,6 +26,10 @@
  * its length is then tA + tB + r·β, tA = √(|CA|² − r²), β = γ − atan(tA/r) − atan(tB/r), and
  * γ = π + 2·atan(−σ·(CA × CB) / (|CA|·|CB| − CA·CB)). Over the checker's own enclosure both ends
  * must lie outside the sheave, |CA|·|CB| − CA·CB > 0 and β > 0, or the fault is "wrap".
+ * A coupling's force may be stated: "both" needs no witness; "pull" or "push" names `on`, an undriven
+ * slide on the ground with a stop whose body only this coupling's legs hold along it, and maxAccelG
+ * below the slide's vertical share. With G = d(row)/ds over the enclosure (s along the slide), a pull
+ * needs sign(dy)·G < 0 and a push sign(dy)·G > 0 throughout, or the fault is "sign".
  *
  * For each stored segment, over its whole driver interval Θ:
  *  1. Krawczyk with the checker's own m = mid X and Y = J(m, mid Θ)⁻¹: K(X) ⊂ int X.
@@ -66,7 +70,8 @@ export interface CheckerChain {
   )[];
   readonly driver: string;
   readonly drivers?: readonly { readonly joint: string; readonly from: number; readonly to: number }[];
-  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string } }[];
+  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string };
+    readonly force?: { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number } }[];
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
     readonly over?: { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw" } }[];
 }
@@ -79,7 +84,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -231,6 +236,8 @@ interface Shape {
   readonly drives: ReadonlyMap<string, { readonly from: number; readonly to: number; readonly r: boolean; readonly k: number }> | null;
   readonly paths: ReadonlyMap<string, { readonly path: CPath; readonly slot: number; readonly e: CIv }>;
   readonly screws: ReadonlyMap<string, { readonly slot: number; readonly lead: CIv; readonly lash: CIv }>;
+  /** Stated force signs: the coupling's row counted from the end, the body's x slot, the slide direction, −1 pull or +1 push. */
+  readonly signs: readonly { readonly back: number; readonly sx: number; readonly dir: P2; readonly want: number }[];
 }
 
 /** A ratio or offset: a number, or an interval [lo, hi] (tolerance, stretch). */
@@ -249,6 +256,7 @@ function shape(ch: CheckerChain): Shape | null {
   const known = (id: string) => id === ch.ground || index.has(id);
   const couplings = ch.couplings ?? [], legs = ch.legs ?? [];
   const pathJoints = ch.joints.filter((j) => j.kind === "C"), screwJoints = ch.joints.filter((j) => j.kind === "H");
+  const s0drives = (id: string) => (ch.drivers ?? []).some((d) => d?.joint === id);
   const n = 3 * moving.length + pathJoints.length + screwJoints.length;
   let drives: Map<string, { from: number; to: number; r: boolean; k: number }> | null = null;
   if (ch.drivers !== undefined) {
@@ -294,9 +302,28 @@ function shape(ch: CheckerChain): Shape | null {
     const o = l.over;
     if (o !== undefined && !(o && known(o.link) && [...o.center].every(Number.isFinite) && ratioFine(o.radius, true) && ivOf(o.radius)[0] > 0 && (o.turn === "cw" || o.turn === "ccw"))) return null;
   }
-  for (const c of couplings) {
+  const signs: { back: number; sx: number; dir: P2; want: number }[] = [];
+  for (const [k, c] of couplings.entries()) {
     if (!Array.isArray(c.terms) || !c.terms.length || !ratioFine(c.offset ?? 0, false) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
       !c.terms.every((t) => ratioFine(t.ratio, true) && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
+    const f = c.force;
+    if (f !== undefined) {
+      if (f.carries === "both" && f.on === undefined && f.maxAccelG === undefined && !c.taut) continue;
+      if (f.carries !== "pull" && f.carries !== "push") return null;
+      // The body: on an undriven slide on the ground, with a stop, held along it by this coupling's legs alone.
+      const body = ch.joints.find((j) => j.id === f.on);
+      if (!body || body.kind !== "P" || body.a !== ch.ground || body.id === ch.driver || s0drives(body.id) || (body.stops?.min === undefined && body.stops?.max === undefined)) return null;
+      if (c.taut && c.taut.hangsOn !== body.id) return null;
+      const mine = new Set(c.terms.filter((t) => isLeg(t.joint)).map((t) => t.joint));
+      if (!mine.size || !c.terms.every((t) => !mine.has(t.joint) || ivOf(t.ratio)[0] > 0)) return null;
+      if (!ch.joints.every((j) => j === body || (j.a !== body.b && j.b !== body.b))) return null;
+      if (!legs.every((l) => mine.has(l.id) || (l.a !== body.b && l.b !== body.b && l.over?.link !== body.b))) return null;
+      if (!couplings.every((o, m) => m === k || o.terms.every((t) => t.joint !== body.id && !mine.has(t.joint)))) return null;
+      const g = f.maxAccelG, len = Math.hypot(body.line.dir[0], body.line.dir[1]);
+      if (!(typeof g === "number" && g >= 0 && g < 1 && g * len * (1 + 1e-12) < Math.abs(body.line.dir[1]))) return null;
+      signs.push({ back: couplings.length - k, sx: 3 * index.get(body.b)!, dir: [body.line.dir[0], body.line.dir[1]], want: f.carries === "pull" ? -1 : 1 });
+      continue;
+    }
     if (!c.terms.some((t) => isLeg(t.joint)) && !c.taut) continue;
     // A rope holds only while taut: it must name a hanging body on a slide with a stop.
     const hang = ch.joints.find((j) => j.id === c.taut?.hangsOn);
@@ -310,7 +337,7 @@ function shape(ch: CheckerChain): Shape | null {
     if ((j.kind === "P" || j.kind === "H") && !(Math.hypot(j.line.dir[0], j.line.dir[1]) > 0)) return null;
   }
   for (const l of ch.links) if (l.corners?.length && l.id !== ch.ground) corners.set(l.id, [...l.corners]);
-  return { n, index, rDriver: !drives && driver.kind === "R", drives, corners, paths, screws };
+  return { n, index, rDriver: !drives && driver.kind === "R", drives, corners, paths, screws, signs };
 }
 
 function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): Dv[] {
@@ -555,11 +582,16 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
   return rope ?? z;
 }
 
-/** Over z: every sheave leg wraps its sheave. */
+/** Over z: every sheave leg wraps its sheave, and every stated force sign holds. */
 function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts?: readonly CIv[]): ChainFault | null {
-  if (!(ch.legs ?? []).some((l) => l.over)) return null;
+  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length) return null;
   const sys = system(ch, s, z, theta, ts);
   for (const w of sys.wraps.values()) if (!w.every((x) => x[0] > 0)) return "wrap";
+  for (const q of s.signs) {
+    const row = sys.rows[sys.rows.length - q.back]!;
+    const G = mul(add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sx + 1]!, pt(q.dir[1]))), pt(Math.sign(q.dir[1])));
+    if (!(q.want < 0 ? G[1] < 0 : G[0] > 0)) return "sign";
+  }
   return null;
 }
 
