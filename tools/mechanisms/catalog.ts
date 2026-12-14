@@ -91,7 +91,8 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 //
 // Paved chains (14 Dec, round 16): pave-chain.ts paves a box of up to three drivers for a tree of R hinges and P
 // slides in one plane plus L lifts along its normal. Rows read as such a chain (PAVED_CHAIN, judgement) need
-// PAVE-CHAIN in place of DOF3+ and TIER-PAVE: strict 270 → 280, composed 284 → 291.
+// PAVE-CHAIN in place of DOF3+ and TIER-PAVE: strict 270 → 280, composed 284 → 291. Crossed cams (CAM_CROSSED,
+// judgement) need 3D-M-CAM in place of 3D-M-ROWS: strict 280 → 282.
 //
 // Two kinds of need. `field` needs are derived by code from Neon's row (pairs, chain, dof): ran.
 // `judgement` needs come from the hand lists below (3D, elastic, vehicle), read from the row's name:
@@ -101,7 +102,7 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
   | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
-  | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN";
+  | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN" | "3D-M-CAM";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -132,6 +133,7 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "3D-K-CHAIN": { label: "tier K with screws, gears, rollers, ropes, cams or flex in the carried chain: carried.ts proves R and P chains only (carried-unsupported)", built: null },
   "3D-M-ROWS": { label: "tier M with a cam law, rolling, ropes or flex: crossed.ts couples by ratio and Hooke rows only", built: null },
   "PAVE-CHAIN": { label: "a paved box of up to three drivers for a tree of R hinges and P slides in one plane and L lifts along its normal (pave-chain.ts)", built: "41a95fb7" },
+  "3D-M-CAM": { label: "tier M with a cam on one axis driving a follower on another, groove- or force-held, with lift-off (crossed-cam, variant of crossed.ts)", built: "231d248b" },
   ELASTIC: { label: "elastic deformation as the motion itself (flexures, diaphragms, flexsplines)", built: null },
   "VEHICLE-STEER": { label: "steering beyond Ackermann and trailers (crab, articulated, differential, holonomic)", built: null },
 };
@@ -189,6 +191,14 @@ export const PAVED_CHAIN: Record<string, string> = {
   M275: "the transfer runs across in plan (P), the pop-up lifts (L)",
   M287: "the tray slides out and drops (P, P) and tilts (R), all in its own vertical plane",
   M298: "the seat swivels (R) and the gas spring lifts it (L) on one axis",
+};
+
+/** Judgement: tier M rows whose only extra pairs are a cam and its roller, read as one crossed-axis cam coupling that
+ *  the crossed cam variant proves (round 16). Each needs 3D-M-CAM in place of 3D-M-ROWS. M271 (globoidal indexer) is
+ *  left out: one roller's index is proven, the hand-over to the next roller is not. */
+export const CAM_CROSSED: Record<string, string> = {
+  M272: "a groove-driven transfer slide along the camshaft plus a spring-held pick lever on a crossed pivot (pickAndPlace)",
+  M352: "a barrel groove drives a slide along the axis (barrelCam)",
 };
 
 /** Judgement: the flexible part *is* the motion (elastic deformation), not an envelope around it. */
@@ -262,7 +272,10 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
     if ((built.length || reading) && m.dof >= 2 && !paved) add({ need: "TIER-PAVE", basis: "field", why: `dof ${m.dof} with ${[...built.map((t) => `tier ${t}`), ...(reading ? ["a reading"] : [])].join(", ")}` });
     const badK = m.pairs.filter((c) => !K_CHAIN_OK.has(c)), badM = m.pairs.filter((c) => !M_ROWS_OK.has(c));
     if (tiers.has("K") && badK.length) add({ need: "3D-K-CHAIN", basis: "field", why: `tier K with ${badK.join(", ")}` });
-    if (tiers.has("M") && badM.length) add({ need: "3D-M-ROWS", basis: "field", why: `tier M with ${badM.join(", ")}` });
+    if (tiers.has("M") && badM.length) {
+      if (CAM_CROSSED[m.id]) add({ need: "3D-M-CAM", basis: "judgement", why: `crossed cam: ${CAM_CROSSED[m.id]}` });
+      else add({ need: "3D-M-ROWS", basis: "field", why: `tier M with ${badM.join(", ")}` });
+    }
   }
   return out;
 }
