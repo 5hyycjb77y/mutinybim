@@ -26,6 +26,10 @@
  * its length is then tA + tB + r·β, tA = √(|CA|² − r²), β = γ − atan(tA/r) − atan(tB/r), and
  * γ = π + 2·atan(−σ·(CA × CB) / (|CA|·|CB| − CA·CB)). Over the checker's own enclosure both ends
  * must lie outside the sheave, |CA|·|CB| − CA·CB > 0 and β > 0, or the fault is "wrap".
+ * A list of sheaves in a row: each run between neighbours P → Q (a point has r = σ = 0) is a tangent
+ * of length T = √(|D|² − e²), D = Q − P, e = σP·rP − σQ·rQ; sheave i wraps γi − 2·atan(Tin/(|Din| − σi·ein))
+ * − 2·atan(Tout/(|Dout| + σi·eout)), γi the half-angle form on (−Din, Dout). Every T², each of those
+ * denominators, each γ denominator and each wrap must be > 0 over the enclosure, or the fault is "wrap".
  * A coupling's force may be stated: "both" needs no witness; "pull" or "push" names `on`, an undriven
  * slide on the ground with a stop whose body only this coupling's legs hold along it, and maxAccelG
  * below the slide's vertical share. With G = d(row)/ds over the enclosure (s along the slide), a pull
@@ -73,8 +77,10 @@ export interface CheckerChain {
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string };
     readonly force?: { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number } }[];
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
-    readonly over?: { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw" } }[];
+    readonly over?: CSheave | readonly CSheave[] }[];
 }
+type CSheave = { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw" };
+const listOf = (o: CSheave | readonly CSheave[] | undefined): readonly CSheave[] => (o === undefined ? [] : Array.isArray(o) ? o : [o as CSheave]);
 export interface CheckerSegment {
   readonly from: number;
   readonly to: number;
@@ -299,8 +305,8 @@ function shape(ch: CheckerChain): Shape | null {
   for (const l of legs) if (!known(l.a) || !known(l.b) || ch.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return null;
   // A sheave: a known link, a finite centre, a radius above zero (an interval allowed), a sense.
   for (const l of legs) {
-    const o = l.over;
-    if (o !== undefined && !(o && known(o.link) && [...o.center].every(Number.isFinite) && ratioFine(o.radius, true) && ivOf(o.radius)[0] > 0 && (o.turn === "cw" || o.turn === "ccw"))) return null;
+    if (l.over !== undefined && (Array.isArray(l.over) ? !l.over.length : !l.over)) return null;
+    if (!listOf(l.over).every((o) => o && known(o.link) && Array.isArray(o.center) && [...o.center].every(Number.isFinite) && ratioFine(o.radius, true) && ivOf(o.radius)[0] > 0 && (o.turn === "cw" || o.turn === "ccw"))) return null;
   }
   const signs: { back: number; sx: number; dir: P2; want: number }[] = [];
   for (const [k, c] of couplings.entries()) {
@@ -317,7 +323,7 @@ function shape(ch: CheckerChain): Shape | null {
       const mine = new Set(c.terms.filter((t) => isLeg(t.joint)).map((t) => t.joint));
       if (!mine.size || !c.terms.every((t) => !mine.has(t.joint) || ivOf(t.ratio)[0] > 0)) return null;
       if (!ch.joints.every((j) => j === body || (j.a !== body.b && j.b !== body.b))) return null;
-      if (!legs.every((l) => mine.has(l.id) || (l.a !== body.b && l.b !== body.b && l.over?.link !== body.b))) return null;
+      if (!legs.every((l) => mine.has(l.id) || (l.a !== body.b && l.b !== body.b && !listOf(l.over).some((o) => o.link === body.b)))) return null;
       if (!couplings.every((o, m) => m === k || o.terms.every((t) => t.joint !== body.id && !mine.has(t.joint)))) return null;
       const g = f.maxAccelG, len = Math.hypot(body.line.dir[0], body.line.dir[1]);
       if (!(typeof g === "number" && g >= 0 && g < 1 && g * len * (1 + 1e-12) < Math.abs(body.line.dir[1]))) return null;
@@ -427,10 +433,36 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
   const atanD = (a: Dv): Dv => { const k = recipC(add(pt(1), mul(a.v, a.v))); return { v: atanC(a.v), d: a.d.map((x) => mul(k, x)) }; };
   const wraps = new Map<string, readonly CIv[]>();
   for (const l of ch.legs ?? []) {
+    if (Array.isArray(l.over)) {
+      // Sheaves in a row: see the header. Kept: every T², each denominator and each wrap.
+      const nodes = [{ C: world(l.a, l.at), r: Z0, sg: 0 }, ...listOf(l.over).map((o) => ({ C: world(o.link, o.center), r: ivOf(o.radius), sg: o.turn === "ccw" ? 1 : -1 })), { C: world(l.b, l.to), r: Z0, sg: 0 }];
+      const runs: { x: Dv; y: Dv; d: Dv; T: Dv; e: CIv }[] = [], keep: CIv[] = [];
+      let len = k0(Z0);
+      for (let k = 0; k + 1 < nodes.length; k++) {
+        const P = nodes[k]!, Q = nodes[k + 1]!, x = dS(Q.C[0], P.C[0]), y = dS(Q.C[1], P.C[1]), d2 = dA(dM(x, x), dM(y, y));
+        const e = sub(mul(pt(P.sg), P.r), mul(pt(Q.sg), Q.r)), T2 = dS(d2, k0(mul(e, e)));
+        keep.push(T2.v);
+        const T = sqrtD(T2);
+        runs.push({ x, y, d: sqrtD(d2), T, e });
+        len = dA(len, T);
+      }
+      for (let i = 1; i + 1 < nodes.length; i++) {
+        const { r, sg } = nodes[i]!, a = runs[i - 1]!, b = runs[i]!;
+        const cr = dS(dM(a.y, b.x), dM(a.x, b.y)), den = dA(dM(a.d, b.d), dA(dM(a.x, b.x), dM(a.y, b.y)));
+        const dIn = dS(a.d, k0(mul(pt(sg), a.e))), dOut = dA(b.d, k0(mul(pt(sg), b.e)));
+        const gamma = dA(k0(PIC), dK(atanD(dM(dK(cr, -sg), recipD(den))), 2));
+        const beta = dS(dS(gamma, dK(atanD(dM(a.T, recipD(dIn))), 2)), dK(atanD(dM(b.T, recipD(dOut))), 2));
+        keep.push(den.v, dIn.v, dOut.v, beta.v);
+        len = dA(len, dKI(beta, r));
+      }
+      values.set(l.id, len);
+      wraps.set(l.id, keep);
+      continue;
+    }
     if (l.over) {
       // Two tangents and the arc between: see the header. Kept: tA², tB², the γ denominator and β.
-      const [Ax, Ay] = world(l.a, l.at), [Bx, By] = world(l.b, l.to), [Cx, Cy] = world(l.over.link, l.over.center);
-      const r = ivOf(l.over.radius), sg = l.over.turn === "ccw" ? 1 : -1;
+      const o = l.over as CSheave, [Ax, Ay] = world(l.a, l.at), [Bx, By] = world(l.b, l.to), [Cx, Cy] = world(o.link, o.center);
+      const r = ivOf(o.radius), sg = o.turn === "ccw" ? 1 : -1;
       const ax = dS(Ax, Cx), ay = dS(Ay, Cy), bx = dS(Bx, Cx), by = dS(By, Cy);
       const a2 = dA(dM(ax, ax), dM(ay, ay)), b2 = dA(dM(bx, bx), dM(by, by)), r2 = k0(mul(r, r));
       const ta2 = dS(a2, r2), tb2 = dS(b2, r2), tA = sqrtD(ta2), tB = sqrtD(tb2), ri = recipC(r);
