@@ -148,6 +148,9 @@
 import { DEG_TO_RAD, PI_I, RAD_TO_DEG, ZERO, add, atanI, cosI, inside, mid, mul, neg, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 import { compilePath, nearestS, pathKink, type CompiledPath, type PathPiece } from "./path";
 
+const { abs } = Math;
+const isFin = Number.isFinite;
+
 export type P2 = readonly [number, number];
 export interface ChainLink {
   readonly id: string;
@@ -922,25 +925,38 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
 const driverI = (c: Compiled, lo: number, hi: number): I => (c.drivers ? [lo, hi] : c.driver.kind === "R" ? mul([lo, hi], DEG_TO_RAD) : [lo, hi]);
 const driverF = (c: Compiled, t: number) => (c.drivers ? t : c.driver.kind === "R" ? (t * Math.PI) / 180 : t);
 
-function solve(A: number[][], b: number[]): number[] | null {
-  const n = b.length, M = A.map((row, i) => [...row, b[i]!]);
+/**
+ * Gaussian elimination with partial pivoting, once for every right-hand side (each column is
+ * overwritten with its solution). Every column sees the same pivots, multipliers and operation
+ * order as a single solve of it would, so each result is bit for bit what solve gives.
+ */
+function solveColumns(A: number[][], columns: number[][]): number[][] | null {
+  const n = A.length, M = A.map((row) => row.slice());
   for (let col = 0; col < n; col++) {
     let p = col;
-    for (let r = col + 1; r < n; r++) if (Math.abs(M[r]![col]!) > Math.abs(M[p]![col]!)) p = r;
-    if (!(Math.abs(M[p]![col]!) > 1e-300)) return null;
+    for (let r = col + 1; r < n; r++) if (abs(M[r]![col]!) > abs(M[p]![col]!)) p = r;
+    if (!(abs(M[p]![col]!) > 1e-300)) return null;
     [M[col], M[p]] = [M[p]!, M[col]!];
+    for (const b of columns) [b[col], b[p]] = [b[p]!, b[col]!];
     for (let r = col + 1; r < n; r++) {
       const f = M[r]![col]! / M[col]![col]!;
-      for (let k = col; k <= n; k++) M[r]![k]! -= f * M[col]![k]!;
+      for (let k = col; k < n; k++) M[r]![k]! -= f * M[col]![k]!;
+      for (const b of columns) b[r]! -= f * b[col]!;
     }
   }
-  const x = Array<number>(n).fill(0);
-  for (let r = n - 1; r >= 0; r--) {
-    let s = M[r]![n]!;
-    for (let k = r + 1; k < n; k++) s -= M[r]![k]! * x[k]!;
-    x[r] = s / M[r]![r]!;
+  for (const x of columns) {
+    for (let r = n - 1; r >= 0; r--) {
+      let v = x[r]!;
+      for (let k = r + 1; k < n; k++) v -= M[r]![k]! * x[k]!;
+      x[r] = v / M[r]![r]!;
+    }
+    if (!x.every(isFin)) return null;
   }
-  return x.every(Number.isFinite) ? x : null;
+  return columns;
+}
+
+function solve(A: number[][], b: number[]): number[] | null {
+  return solveColumns(A, [b.slice()])?.[0] ?? null;
 }
 
 function floatJ(c: Compiled, u: readonly number[], theta: number, ts?: readonly number[]) {
@@ -963,13 +979,9 @@ function newton(c: Compiled, theta: number, u0: readonly number[], ts?: readonly
 }
 
 function inverse(A: number[][]): number[][] | null {
-  const n = A.length, cols: number[][] = [];
-  for (let k = 0; k < n; k++) {
-    const x = solve(A, Array.from({ length: n }, (_, i) => (i === k ? 1 : 0)));
-    if (!x) return null;
-    cols.push(x);
-  }
-  return Array.from({ length: n }, (_, i) => cols.map((col) => col[i]!));
+  const n = A.length;
+  const cols = solveColumns(A, Array.from({ length: n }, (_, k) => Array.from({ length: n }, (_, i) => (i === k ? 1 : 0))));
+  return cols && Array.from({ length: n }, (_, i) => cols.map((col) => col[i]!));
 }
 
 /** K(X, Θ) when K ⊂ int X, else null. */
