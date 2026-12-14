@@ -16,9 +16,11 @@
  * obstacle claims (geometry/obstacle-witness.ts): a separating axis per body piece, obstacle piece and
  * segment for Clear, a witnessed overlap for Blocked; a forged axis or overlap is refused. What those
  * claims list as not covered (self-contact pairs, flex envelopes) is carried. A Blocked run whose first contact is
- * link against link carries that contact's certificate too (`selfContact`), so it is re-derived, not carried. A fold or latch witness,
- * or a chain witness without claims, carries the travel only: its obstacle clearance (for Clear) or
- * its contact (for Blocked) is listed under `carried`, never passed off as re-checked.
+ * link against link carries that contact's certificate too (`selfContact`), so it is re-derived, not carried.
+ * A paving witness (kind "pave") is re-derived cell by cell: the cells tile the box, and each cell's clear axes
+ * or witnessed overlap re-check; a Clear must clear every pose in the box and a Blocked must hold a blocked cell.
+ * A fold or latch witness, or a chain witness without claims, carries the travel only: its obstacle clearance
+ * (for Clear) or its contact (for Blocked) is listed under `carried`, never passed off as re-checked.
  *
  * The witness's geometry is its own. Given `receiving` (the receiving model's solids per element id
  * and a tolerance), a chain witness's obstacles are compared with that model: each obstacle piece must
@@ -39,7 +41,7 @@
 import { canonicalJson } from "@permitzip/bim-kernel";
 import { WITNESS_SCHEMA, checkWitness, type MoveAnswer, type MoveVerdict, type MoveWitness } from "./geometry/moves-answer";
 import type { PathWitnessSegment } from "./geometry/path-witness";
-import type { ObstacleClaims } from "./geometry/obstacle-witness";
+import type { ObstacleClaims, PaveObstacleClaims } from "./geometry/obstacle-witness";
 
 export const MOVES_PRODUCER = "MutinyBIM Moves (bim-lint checks.move)";
 
@@ -411,6 +413,21 @@ export function recheckImportedProof(p: ImportedProofData, receiving?: Receiving
       if ("refusal" in m) return refuse(m.refusal, m.detail);
       covers.push(...m.covers); carried.push(...m.carried);
     }
+  } else if (w.kind === "pave" && check.paving) {
+    // A paving: the cells tile the box (checkChainPaving) and each cell's claim is re-derived (checkPaveClaims).
+    const pv = check.paving, claims = w.obstacles as PaveObstacleClaims;
+    if (claimed === "clear" && !(w.state === "certified" && pv.everyPoseClear)) return refuse("verdict-unsupported", "Clear, but the witness's cells do not clear every pose in the box");
+    if (claimed === "blocked" && (pv.blocked === 0 || !reasons.some((q) => q?.reason === "contact"))) return refuse("verdict-unsupported", "Blocked, but no cell holds a re-derived contact");
+    const n = pv.clear + pv.blocked + pv.notProven;
+    covers.push(`the paving: ${n} cell${n === 1 ? "" : "s"} tiling the box, each claim re-derived (${pv.clear} clear, ${pv.blocked} blocked, ${pv.notProven} not proven)`);
+    if (claimed === "clear") covers.push(`every pose in the box is clear: a separating axis for each of ${pv.pairs} body/obstacle piece pairs${pv.selfPairs ? ` and ${pv.selfPairs} self-contact piece pairs` : ""} in every cell`);
+    if (claimed === "blocked") covers.push(`${pv.blocked} blocked cell${pv.blocked === 1 ? "" : "s"}, each a witnessed overlap at every pose in it`);
+    if (claimed !== "not_proven") for (const x of pv.notCovered) carried.push(`${x} (checked by the sender, not in the claims)`);
+    if (receiving) {
+      const m = compareWithModel(w, claims, r.elements, receiving, p.element?.globalId ?? null);
+      if ("refusal" in m) return refuse(m.refusal, m.detail);
+      covers.push(...m.covers); carried.push(...m.carried);
+    }
   } else {
     if (claimed === "clear" && w.state !== "certified") return refuse("verdict-unsupported", "Clear, but the witness's travel halted");
     if (claimed === "blocked" && !reasons.some((q) => q?.reason === "contact")) return refuse("verdict-unsupported", "Blocked, with no contact reason");
@@ -419,6 +436,6 @@ export function recheckImportedProof(p: ImportedProofData, receiving?: Receiving
   }
   if (claimed !== "not_proven" && Array.isArray(r.requirements) && r.requirements.length > 0) carried.push("each requirement row's achieved values");
   if (claimed !== "not_proven" && w.assumes.length > 0) carried.push(`the ${w.assumes.length} listed assumption${w.assumes.length === 1 ? "" : "s"}`);
-  if (!(receiving && w.kind === "chain" && check.obstacles)) carried.push(MODEL_NOT_COMPARED);
+  if (!(receiving && ((w.kind === "chain" && check.obstacles) || (w.kind === "pave" && check.paving)))) carried.push(MODEL_NOT_COMPARED);
   return { status: "rechecked", verdict: claimed, certifiedTo: check.certifiedTo, covers, carried, witness: w };
 }
