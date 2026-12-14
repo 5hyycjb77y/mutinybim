@@ -26,6 +26,20 @@
  *
  * Discs are written as circumscribed octagons. Every step is in outward-rounded intervals.
  * An envelope can clear (it is graded "outer") but never witnesses a contact.
+ *
+ * 3D: the section is extruded over the part's extent across the plane, `w`, grown by the edge
+ * allowance `edge` at both ends (flexWidth). Sectioned across its width, that is how far the
+ * fabric's edge can run past w into (or out of) its side guides; drawn in its own plane (w is
+ * then its thickness), it is how far it can bulge out of that plane between the guides. A part
+ * that says it runs in guides (`guided`) must declare `edge`; one that declares no edge rests
+ * on staying inside w, and that is listed.
+ *
+ * Defeaters (flex-bounding-envelopes.md §5): ways the declared limits stop holding that the
+ * kernel can't see (a curtain knocked out of its guides, a coil telescoping). Each template's
+ * defeaters, and the ones every template shares, are listed with every answer as assumptions
+ * (flex:<id>:defeater-off:<defeater>). A part that marks one active (`activeDefeaters`) proves
+ * nothing: Not proven, flex-defeater-active:<defeater>. An id not in its list is refused
+ * (flex-defeater-unknown:<defeater>), so a typo can never pass for "nothing active".
  */
 import { add, mul, pt, recip, sqrtI, sub, cosI, sinI, type I } from "./interval";
 
@@ -38,17 +52,25 @@ interface FlexBase {
   readonly w: readonly [number, number];
   /** Obstacles the part is carried by and may touch (its drum, its head box). Listed on the answer. */
   readonly carriedBy?: readonly string[];
+  /** The part's ends across the plane run in guides (zip guides, shutter channels): `limits.edge` is then required. */
+  readonly guided?: boolean;
+  /** Defeaters the model marks active (ids from flexDefeaters). Any one ⇒ Not proven. A spec input
+   *  for now; it should become a part-model field the inspection or the door controller sets
+   *  (e.g. part.values["flex.activeDefeaters"], written when a breakaway switch trips). */
+  readonly activeDefeaters?: readonly string[];
 }
+/** Limits every template may declare: `edge` (mm), the allowance past w at each end (see flexWidth). */
+interface EdgeLimit { readonly edge?: FlexLimit }
 export interface FlexBand extends FlexBase {
   readonly template: "BAND";
   readonly a: { readonly link: string; readonly at: P2 };
   readonly b: { readonly link: string; readonly at: P2 };
-  readonly limits: { readonly dev?: FlexLimit; readonly thick?: FlexLimit };
+  readonly limits: EdgeLimit & { readonly dev?: FlexLimit; readonly thick?: FlexLimit };
 }
 export interface FlexCoil extends FlexBase {
   readonly template: "COIL";
   readonly axis: { readonly link: string; readonly at: P2 };
-  readonly limits: { readonly coreR?: FlexLimit; readonly thick?: FlexLimit; readonly loose?: FlexLimit; readonly woundMax?: FlexLimit };
+  readonly limits: EdgeLimit & { readonly coreR?: FlexLimit; readonly thick?: FlexLimit; readonly loose?: FlexLimit; readonly woundMax?: FlexLimit };
   /** Wound length = base + ratio · value(joint), capped by woundMax: what a slide pays out. */
   readonly wound?: { readonly joint: string; readonly base: number; readonly ratio: number };
 }
@@ -60,7 +82,7 @@ export interface FlexStack extends FlexBase {
    *  loose g; fold s = fabric length per pleat; depth = how far any pleat, folded or folding,
    *  reaches either side of the rail line (material included). count and fold are the shade's
    *  own dimensions, not upper limits: a longer fold means fewer pleats gathered for the same r. */
-  readonly limits: { readonly count?: FlexLimit; readonly pitch?: FlexLimit; readonly loose?: FlexLimit; readonly fold?: FlexLimit; readonly depth?: FlexLimit };
+  readonly limits: EdgeLimit & { readonly count?: FlexLimit; readonly pitch?: FlexLimit; readonly loose?: FlexLimit; readonly fold?: FlexLimit; readonly depth?: FlexLimit };
   /** Gathered length r = base + ratio · value(joint), clamped to [0, n·s]: what a lift has taken up. */
   readonly stacked?: { readonly joint: string; readonly base: number; readonly ratio: number };
 }
@@ -68,7 +90,7 @@ export interface FlexBlob extends FlexBase {
   readonly template: "BLOB";
   /** The box's centre (box limits), or a point the membrane loop passes through (membrane limits), in the carrier link's frame. */
   readonly carrier: { readonly link: string; readonly at: P2 };
-  readonly limits: { readonly halfW?: FlexLimit; readonly halfH?: FlexLimit; readonly perimeter?: FlexLimit; readonly stretch?: FlexLimit; readonly thick?: FlexLimit };
+  readonly limits: EdgeLimit & { readonly halfW?: FlexLimit; readonly halfH?: FlexLimit; readonly perimeter?: FlexLimit; readonly stretch?: FlexLimit; readonly thick?: FlexLimit };
 }
 export type FlexPart = FlexBand | FlexCoil | FlexStack | FlexBlob;
 
@@ -80,12 +102,78 @@ export const FLEX_REQUIRED: Record<FlexPart["template"], readonly string[]> = {
 };
 const BLOB_BOX = ["halfW", "halfH"] as const, BLOB_MEMBRANE = ["perimeter", "stretch", "thick"] as const;
 
-/** The limit keys this part's envelope uses. A BLOB uses each set it declares any key of (the box when it declares none). */
+/** The limit keys this part's envelope uses. A BLOB uses each set it declares any key of (the box
+ *  when it declares none). `edge` is used when the part is guided or declares one. */
 export function flexRequired(part: FlexPart): readonly string[] {
-  if (part.template !== "BLOB") return FLEX_REQUIRED[part.template];
   const has = (k: string) => (part.limits as Record<string, unknown>)[k] !== undefined;
+  const edge = part.guided || has("edge") ? ["edge"] : [];
+  if (part.template !== "BLOB") return [...FLEX_REQUIRED[part.template], ...edge];
   const box = BLOB_BOX.some(has), membrane = BLOB_MEMBRANE.some(has);
-  return [...(box || !membrane ? BLOB_BOX : []), ...(membrane ? BLOB_MEMBRANE : [])];
+  return [...(box || !membrane ? BLOB_BOX : []), ...(membrane ? BLOB_MEMBRANE : []), ...edge];
+}
+
+/** A defeater: a declared limit that may stop holding in a way the kernel can't detect. */
+export interface FlexDefeater { readonly id: string; readonly statement: string }
+const def = (id: string, statement: string): FlexDefeater => ({ id, statement });
+/** §5 of flex-bounding-envelopes.md, per template, then the ones every template shares. */
+export const FLEX_DEFEATERS: Record<FlexPart["template"] | "ALL", readonly FlexDefeater[]> = {
+  COIL: [
+    def("coil-telescoping", "the roll does not telescope or cone along its drum"),
+    def("fabric-creased", "the fabric is not creased or doubled on the roll"),
+    def("debris-wound-in", "no debris is wound into the roll"),
+    def("bar-inside-coil", "the bottom bar is not stored inside the coil when the declaration says outside"),
+  ],
+  BAND: [
+    def("over-design-pressure", "wind or smoke pressure stays at or below the design pressure behind dev"),
+    def("off-guide", "the fabric stays in its side guides (no zipper disengaged, no breakaway knocked out)"),
+    def("tension-lost", "the span keeps its tension (no take-up failure, broken spring or jammed counterweight)"),
+    def("ice-snow-load", "no ice or snow load sits on it"),
+    def("fire-shrink-bulge", "it does not shrink or bulge from fire heat beyond its limits"),
+    def("end-overrun", "its end does not overrun the anchors (no bunched lead edge)"),
+  ],
+  STACK: [
+    def("uneven-bunching", "the pleats bunch evenly"),
+    def("ladder-out-of-order", "no ladder tape or lift cord is out of order"),
+    def("fold-not-nesting", "every fold nests"),
+  ],
+  BLOB: [
+    def("relief-failed", "the relief valve works and the blower cannot over-pressure it"),
+    def("creep-set", "the elastomer has not crept or taken a set that grows its free size"),
+    def("temperature", "it stays within the temperature its limits were declared at"),
+    def("burst", "it has not burst past its envelope"),
+    def("outside-housing", "it stays inside its housing during service"),
+  ],
+  ALL: [
+    def("limit-not-tested", "every declared limit comes from a test or a standard"),
+    def("seismic-not-covered", "no seismic case beyond the declared limits applies"),
+    def("wear-past-inspection", "it is not worn past its inspection interval"),
+  ],
+};
+/** The defeaters listed for a part: its template's, then the shared ones. */
+export function flexDefeaters(part: FlexPart): readonly FlexDefeater[] {
+  return [...(FLEX_DEFEATERS[part.template] ?? []), ...FLEX_DEFEATERS.ALL];
+}
+/** Unknown defeater ids (refused), then active ones, as reasons; empty when none is marked. */
+export function flexDefeaterProblems(part: FlexPart): string[] {
+  const marked = part.activeDefeaters ?? [];
+  if (!Array.isArray(marked)) return ["flex-defeater-unknown:activeDefeaters"];
+  const known = new Set(flexDefeaters(part).map((x) => x.id));
+  const ids = marked.map((x) => String(x));
+  return [...ids.filter((x) => !known.has(x)).map((x) => `flex-defeater-unknown:${x}`),
+    ...[...new Set(ids.filter((x) => known.has(x)))].map((x) => `flex-defeater-active:${x}`)];
+}
+/** Every defeater not marked active, as an assumption the answer rests on. */
+export function flexDefeaterAssumptions(part: FlexPart): { id: string; statement: string; source: string }[] {
+  const active = new Set((Array.isArray(part.activeDefeaters) ? part.activeDefeaters : []).map(String));
+  return flexDefeaters(part).filter((x) => !active.has(x.id)).map((x) => ({
+    id: `flex:${part.id}:defeater-off:${x.id}`, statement: `${part.id} (${part.template}): ${x.statement}.`, source: "FLEX defeaters (flex.ts); not detectable by the kernel" }));
+}
+
+/** The envelope's extent across the plane: w grown by `edge` at both ends, rounded outward. */
+export function flexWidth(part: FlexPart): I {
+  if (!flexRequired(part).includes("edge")) return [part.w[0], part.w[1]];
+  const e = pt((part.limits as EdgeLimit).edge!.value);
+  return [sub(pt(part.w[0]), e)[0], add(pt(part.w[1]), e)[1]];
 }
 /** The links the envelope hangs on. */
 export function flexLinks(part: FlexPart): string[] {
@@ -242,6 +330,10 @@ export function flexAssumptions(part: FlexPart): { id: string; statement: string
   if (part.template === "STACK") rows.push({ id: `flex:${part.id}:folds-in-order`, statement: `${part.id} gathers one pleat at a time from its rail; a pleat still folding spans at most one fold length, and no pleat reaches past depth either side.`, source: "STACK template (flex.ts)" });
   if (part.template === "BLOB" && flexRequired(part).includes("halfW")) rows.push({ id: `flex:${part.id}:relief-holds`, statement: `${part.id}'s declared box holds it at every pressure up to relief, and the relief works.`, source: "BLOB template (flex.ts)" });
   if (part.template === "BLOB" && flexRequired(part).includes("perimeter")) rows.push({ id: `flex:${part.id}:membrane-intact`, statement: `${part.id}'s membrane is intact and passes through its carrier point; it stretches no more than declared.`, source: "BLOB template (flex.ts)" });
+  const w = `[${part.w[0]}, ${part.w[1]}] mm`;
+  rows.push(flexRequired(part).includes("edge")
+    ? { id: `flex:${part.id}:edge-in-guides`, statement: `${part.id} is extruded over w ${w} plus its edge allowance at each end: its edge runs no further into its guides, or out of plane between them, than declared.`, source: "FLEX 3D edge allowance (flex.ts)" }
+    : { id: `flex:${part.id}:within-w`, statement: `${part.id} stays within w ${w} across the plane (no edge allowance declared).`, source: "declared on the move" });
   for (const o of part.carriedBy ?? []) rows.push({ id: `flex:${part.id}:carried-by:${o}`, statement: `${part.id} is carried by ${o}; touching it is expected and not checked.`, source: "declared on the move" });
   return rows;
 }

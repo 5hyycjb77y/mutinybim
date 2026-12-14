@@ -24,6 +24,8 @@
  * outer envelope built from its declared limits (geometry/flex.ts), tested with SAT against every
  * obstacle. Separated counts toward Clear and lists the limits it rests on; an overlap is
  * re-certified in halves, then Not proven (flex-envelope-overlap:<template>), never Blocked.
+ * In 3D the section is extruded over w plus the declared edge allowance. Each template's
+ * defeaters are listed under assumes; one marked active is Not proven (flex-defeater-active:<id>).
  *
  * Self-contact (leaf against leaf) is opt-in: `selfContact` names pairs of mapped links whose
  * parts must not meet (default every pair). Links that share a joint touch at it by design, so
@@ -49,7 +51,7 @@
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
-import { flexAssumptions, flexLimitProblem, flexLinks, flexOutlines, type FlexPart } from "./geometry/flex";
+import { flexAssumptions, flexDefeaterAssumptions, flexDefeaterProblems, flexLimitProblem, flexLinks, flexOutlines, flexWidth, type FlexPart } from "./geometry/flex";
 import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { relativePose } from "./geometry/chain-self";
@@ -242,10 +244,13 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     composeAnswer({ travel: { ...chainTravel(spec.chain, run, chainProof), ...extra.witness }, declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
       ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs()] } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
-  const flexProblem = (f: FlexPart) => flexLimitProblem(f) ??
-    (flexLinks(f).every(knownLink) ? null : "flex-link-unknown");
-  const flexParts = (spec.flex ?? []).filter((f) => !flexProblem(f));
-  const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []), ...flexParts.flatMap(flexAssumptions)];
+  // Every reason a flex part proves nothing: an unknown or active defeater, a bad limit, an unknown link.
+  const flexProblems = (f: FlexPart) => [...flexDefeaterProblems(f), ...[flexLimitProblem(f) ??
+    (flexLinks(f).every(knownLink) ? null : "flex-link-unknown")].filter((x): x is string => x !== null)];
+  const flexParts = (spec.flex ?? []).filter((f) => !flexProblems(f).length);
+  // Defeaters are listed for every flex part, whatever else is wrong with it (all but the active ones).
+  const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []), ...flexParts.flatMap(flexAssumptions),
+    ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions)];
   const rawProof = certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
   // A bind may be a fold of the driver: drive through it by another joint and prove the turn-back.
   const pass = passFold(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps }, rawProof);
@@ -300,9 +305,9 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     .flatMap(([id, b]) => b.pieces.map((piece) => ({ id, grade: b.grade, piece, box: planeBoxOf(map, aabbOfPoints(piece.points)) })));
   const obstacles = solidObstacles.filter((o) => reachBoxes.some((r) => !gapPositive(r, o.box)));
   for (const f of spec.flex ?? []) {
-    const problem = flexProblem(f);
-    coverage.push({ id: f.id, grade: problem ? "unknown" : "outer", reason: problem ?? `flex-envelope:${f.template}` });
-    if (problem) unresolvedEvidence.push({ obstacleId: f.id, reason: problem, travel: 0 });
+    const problems = flexProblems(f);
+    coverage.push({ id: f.id, grade: problems.length ? "unknown" : "outer", reason: problems[0] ?? `flex-envelope:${f.template}` });
+    for (const reason of problems) unresolvedEvidence.push({ obstacleId: f.id, reason, travel: 0 });
   }
 
   let firstContact: ChainContact | null = null;
@@ -408,10 +413,12 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const scanFlex = (seg: ChainSegment, depth: number): boolean => {
     for (const f of flexParts) {
       // Each outline holds the whole part (a BLOB may declare two), so clearing any one clears it.
+      // 3D: the section extruded over w grown by the edge allowance (flexWidth).
+      const fw = flexWidth(f);
       const envs = flexOutlines(f, (link) => poseOf(seg, link), seg.joints).map((ring) => {
-        const box = { u: [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))] as I, v: [Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[1]))] as I, w: [f.w[0], f.w[1]] as I };
+        const box = { u: [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))] as I, v: [Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[1]))] as I, w: fw };
         return { box, scale: Math.max(1, box.u[1] - box.u[0], box.v[1] - box.v[0]),
-          env: loftConvex(ring.map(([u, v]) => map.toWorld(u, v, f.w[0])), ring.map(([u, v]) => map.toWorld(u, v, f.w[1]))) };
+          env: loftConvex(ring.map(([u, v]) => map.toWorld(u, v, fw[0])), ring.map(([u, v]) => map.toWorld(u, v, fw[1]))) };
       });
       for (const o of solidObstacles) {
         if (f.carriedBy?.includes(o.id)) continue;
