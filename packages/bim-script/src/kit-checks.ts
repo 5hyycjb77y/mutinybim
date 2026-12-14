@@ -1,6 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { checkChainMove, checkLatchMove, type LatchMove, type LatchMoveAnswer, checkModalMove, checkSequenceMove, type SequenceMove, type SequenceMoveAnswer, checkVehicleMove, type ModalMove, type ModalMoveAnswer, type VehicleMove, type VehicleMoveAnswer, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { checkChainMove, checkLatchMove, checkPaveMove, type PaveMove, type PaveMoveAnswer, type LatchMove, type LatchMoveAnswer, checkModalMove, checkSequenceMove, type SequenceMove, type SequenceMoveAnswer, checkVehicleMove, type ModalMove, type ModalMoveAnswer, type VehicleMove, type VehicleMoveAnswer, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   buildHistoryGraph,
@@ -441,7 +441,9 @@ type SequenceCheck = Omit<SequenceMove, "steps"> & { steps: { id: string; move: 
 type VehicleCheck = VehicleMove;
 /** An over-centre latch or toggle clamp: a chain check closing onto the handle's stop, with the output the load pushes. */
 type LatchCheck = Omit<LatchMove, "from" | "to"> & { from: Measure; to: Measure };
-export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck | ModalCheck | SequenceCheck | VehicleCheck | LatchCheck;
+/** A whole box of driver space: the chain's drivers are its axes (in their own units), paved cell by cell. */
+type PaveCheck = PaveMove;
+export type MoveCheckSpec = SlideCheck | TurnCheck | ChainCheck | ModalCheck | SequenceCheck | VehicleCheck | LatchCheck | PaveCheck;
 
 /** Inclusive contact over authored solids. Visual assets are presentation only. */
 function move(ctx: ScriptContext, spec: SlideCheck): MoveAnswer;
@@ -451,8 +453,9 @@ function move(ctx: ScriptContext, spec: ModalCheck): ModalMoveAnswer;
 function move(ctx: ScriptContext, spec: SequenceCheck): SequenceMoveAnswer;
 function move(ctx: ScriptContext, spec: VehicleCheck): VehicleMoveAnswer;
 function move(ctx: ScriptContext, spec: LatchCheck): LatchMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | SequenceMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer;
-function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | SequenceMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer {
+function move(ctx: ScriptContext, spec: PaveCheck): PaveMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | SequenceMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer | PaveMoveAnswer;
+function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAnswer | ChainMoveAnswer | ModalMoveAnswer | SequenceMoveAnswer | VehicleMoveAnswer | LatchMoveAnswer | PaveMoveAnswer {
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = moveLinks(ctx, "checks.move");
     const chainIn = (c: ChainCheck) => {
@@ -464,6 +467,11 @@ function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAns
       const driver = spec.chain.joints.find(j => j.id === spec.chain.driver);
       const unit = driver?.kind === "R" ? "deg" : "mm";
       const answer = checkLatchMove(model, { ...spec, from: measureIn(spec.from, unit), to: measureIn(spec.to, unit) }, links);
+      recordMoveCheck(ctx, answer.basis);
+      return answer;
+    }
+    if (spec.kind === "pave") {
+      const answer = checkPaveMove(model, spec, links);
       recordMoveCheck(ctx, answer.basis);
       return answer;
     }

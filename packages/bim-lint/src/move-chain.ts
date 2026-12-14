@@ -51,7 +51,9 @@
  *
  * A Clear or Blocked run's witness carries its obstacle claims (geometry/obstacle-claims.ts): the bodies
  * in their link frames, the obstacles, a separating axis per pair and segment, the witnessed overlap.
- * checkWitness re-derives them (geometry/obstacle-witness.ts); self-contact and flex are listed as not covered.
+ * checkWitness re-derives them (geometry/obstacle-witness.ts). A Clear run that checked self-contact also claims a
+ * separating axis per link-against-link piece pair per segment, re-derived the same way; flex parts (and the
+ * self-contact pairs of a Blocked run) are listed as not covered.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
@@ -174,8 +176,8 @@ export const PUSH_PULL_RIGID: Assumption = {
 
 const SUBDIVIDE = 10;
 
-interface PlaneMap { toPlane(p: P3): [number, number, number]; toWorld(u: number, v: number, w: number): P3 }
-function planeMap(frame: ChainMove["frame"]): PlaneMap {
+export interface PlaneMap { toPlane(p: P3): [number, number, number]; toWorld(u: number, v: number, w: number): P3 }
+export function planeMap(frame: ChainMove["frame"]): PlaneMap {
   const [ox, oy, oz] = frame.originMm;
   if (frame.plane === "xz") return { toPlane: (p) => [p.x - ox, p.z - oz, p.y], toWorld: (u, v, w) => p3(u + ox, w, v + oz) };
   if (frame.plane === "yz") return { toPlane: (p) => [p.y - oy, p.z - oz, p.x], toWorld: (u, v, w) => p3(w, u + oy, v + oz) };
@@ -183,7 +185,7 @@ function planeMap(frame: ChainMove["frame"]): PlaneMap {
 }
 
 /** A link's solid in its own frame at `from`: plane points (lx, ly) and a w range. */
-interface LinkSolid {
+export interface LinkSolid {
   readonly linkId: string; readonly partId: string; readonly body: MoveBody; readonly reach: number;
   /** The pose the part is drawn at (the start guess), plane mm and degrees. */
   readonly p0: Pose;
@@ -192,7 +194,7 @@ interface LinkSolid {
 }
 const RAD = Math.PI / 180;
 
-function linkSolid(map: PlaneMap, linkId: string, partId: string, body: MoveBody, p0: Pose): LinkSolid {
+export function linkSolid(map: PlaneMap, linkId: string, partId: string, body: MoveBody, p0: Pose): LinkSolid {
   const c = Math.cos(-p0.deg * RAD), s = Math.sin(-p0.deg * RAD);
   let reach = 0;
   const pieces = body.pieces.map((convex) => {
@@ -607,12 +609,14 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const claims = extra.witness || (state !== "clear" && state !== "blocked") ? undefined : (() => {
     const ids = [...new Set(solidObstacles.map((o) => o.id))];
     const ref = contactRef as { seg: ChainSegment; s: LinkSolid; piece: LinkSolid["pieces"][number]; o: (typeof solidObstacles)[number] } | null;
-    return obstacleClaims({ chain: spec.chain, segments: chainProof.segments, frame: { originMm: spec.frame.originMm, plane: spec.frame.plane }, clear: state === "clear",
+    return obstacleClaims({ notCovered: (spec.flex ?? []).map((f) => `flex:${f.id}`), chain: spec.chain, segments: chainProof.segments, frame: { originMm: spec.frame.originMm, plane: spec.frame.plane }, clear: state === "clear",
       bodies: solids.map((s) => ({ link: s.linkId, pieces: s.pieces.map((piece) => piece.local.map(([lx, ly], i) => [lx, ly, map.toPlane(piece.convex.points[i]!)[2]] as const)) })),
       obstacles: ids.map((id) => ({ id, pieces: solidObstacles.filter((o) => o.id === id).map((o) => ({ points: o.piece.points.map((q) => map.toPlane(q)), pad: o.pad })) })),
       ...(ref && !contact?.withLinkId ? { contact: { segment: ref.seg, link: ref.s.linkId, piece: ref.s.pieces.indexOf(ref.piece), obstacle: ref.o.id,
         opiece: solidObstacles.filter((o) => o.id === ref.o.id).indexOf(ref.o) } } : {}),
-      notCovered: [...(selfContact?.checked ?? []).map(([a, b]) => `self-contact:${a}/${b}`), ...(spec.flex ?? []).map((f) => `flex:${f.id}`)] });
+      // A Clear run claims its self-contact pairs too (link against link, re-derived); otherwise they stay listed as not covered.
+      ...(state === "clear" && selfContact?.checked.length ? { self: selfContact.checked }
+        : { notCovered: [...(selfContact?.checked ?? []).map(([a, b]) => `self-contact:${a}/${b}`), ...(spec.flex ?? []).map((f) => `flex:${f.id}`)] }) });
   })();
   const composed = proofOf(contact ? { grade: "exact", withId: contact.obstacleId, at: contact.at[0] }
     : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined, claims);

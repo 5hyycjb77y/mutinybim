@@ -197,6 +197,7 @@ export function recheckImportedProof(p: ImportedProofData, receiving?: Receiving
     if (claimed === "clear") {
       if (o.clear) covers.push(`obstacle clearance: ${o.pairs} body/obstacle piece pairs, a separating axis each over every segment`);
       else carried.push("obstacle clearance (the witness's claims do not clear every pair)");
+      if (o.selfCleared?.length) covers.push(`self-contact clearance: ${o.selfCleared.map((x) => x.replace(/^self-contact:/, "")).join(", ")}, a separating axis per piece pair over every segment`);
     }
     if (claimed === "blocked") {
       if (o.contact) covers.push(`the contact with ${o.contact.obstacle} over [${o.contact.at[0]}, ${o.contact.at[1]}]`);
