@@ -136,7 +136,7 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     kind: "path", params: { vehicle, start: spec.start, segments: spec.segments, obstacles },
     driver: { joint: "route", unit: "len", from: 0, to: path.length }, certified: !path.halt, certifiedTo: path.validTo,
     ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
-    segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs, ...(s.coupling ? { coupling: s.coupling } : {}), ...(s.partial ? { partial: true } : {}) })),
+    segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs, ...(s.coupling ? { coupling: s.coupling } : {}), ...(s.partial ? { partial: true, sought: s.sought } : {}) })),
   };
   const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [TILLER_LAW] : [])];
   const touch = path.touchPossible[0];

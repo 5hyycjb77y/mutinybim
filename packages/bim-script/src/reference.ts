@@ -2446,7 +2446,9 @@ export interface VehicleMoveAnswer {
       trailerSteady?:{hitchDeg:number;axleRadius:number;offtrack:number}|null;
       coupling?:readonly {layer:string;obstacle:string;lower:number;upper:number;upperAt:number;contactAt:number|null}[];
       /** A segment the path halts in at the jackknife limit, carrying a trailer–tractor contact witnessed before it. */
-      partial?:true}[];
+      partial?:true;
+      /** On a partial segment: the route length its obstacle pairs hold to (the first fold contact). */
+      sought?:number}[];
     [k:string]:unknown };
   unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
   coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"]; proof:ChainMoveAnswer["proof"];

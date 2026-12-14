@@ -55,6 +55,9 @@
  * the fenced end angle after a front one). The steering angle δ is the body's follower angle (pin on the
  * front axle, e = 0, length the wheelbase), fenced like a trailer's; the body is posed from the front
  * pose and δ, and the whole fenced range must lie strictly within ±maxSteerDeg, else the path ends there.
+ * A partial segment (a fold into the cab witnessed before the jackknife limit, in a segment that passes it
+ * later) carries every obstacle pair too, proved over [at, sought]: sought is at least its first fold
+ * contact and at most its end.
  * A trailer behind a front-axle clothoid is a cascade: its hitch angle is fenced by drivenFences, driven by the
  * fenced steering angle (the tractor rolls at cos δ and turns at sin δ / wheelbase per unit of front path).
  * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
@@ -74,7 +77,7 @@ export interface PathWitnessParams {
     | { readonly id: string; readonly kind: "post"; readonly at: P2; readonly radius: number; readonly z: P2; readonly clearance?: number })[];
 }
 export interface PathWitnessPair { readonly layer: string; readonly obstacle: string; readonly lower: number; readonly upper: number; readonly upperAt: number; readonly contactAt: number | null }
-export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[]; readonly coupling?: readonly PathWitnessPair[]; readonly partial?: boolean }
+export interface PathWitnessSegment { readonly index: number; readonly from: number; readonly to: number; readonly pairs: readonly PathWitnessPair[]; readonly coupling?: readonly PathWitnessPair[]; readonly partial?: boolean; readonly sought?: number }
 export type PathFault = "bad-input" | "length" | "segments" | "route" | "pairs" | "lower" | "upper" | "contact";
 export type PathVerdict = { ok: true; to: number } | { ok: false; segment: number; reason: PathFault };
 
@@ -506,10 +509,11 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
         validTo = at;
         // A partial segment: the trailer witnessed folded into the cab before the limit. Its claimed end
         // must keep the fenced range strictly within the limit, and every coupling pair it lists must be a
-        // contact there (pairs: none; obstacles are not sought). Else the path simply ends at `at`.
+        // contact there; its obstacle pairs (every one wanted) hold over [at, sought], sought at least the
+        // first fold contact and at most its end. Else the path simply ends at `at`.
         const sp = segments[i], len = lengthOf(g);
         if (fence && tr.againstTractor === true && sp && sp.partial === true) {
-          if (sp.index !== i || sp.from !== at || !num(sp.to) || !(sp.to >= at && sp.to < at + len) || !Array.isArray(sp.pairs) || sp.pairs.length) return bad(i, "route");
+          if (sp.index !== i || sp.from !== at || !num(sp.to) || !(sp.to >= at && sp.to < at + len) || !Array.isArray(sp.pairs) || !num(sp.sought) || !(sp.sought >= at && sp.sought <= sp.to)) return bad(i, "route");
           const fv = (sp.to - at) / len, Y = fence.over([0, fv]);
           if (!(fv >= 0 && fv < 1 && Y[0] > -hitchLim[0] && Y[1] < hitchLim[0])) return bad(i, "route");
           const wantC = couplingWanted(), rel = relOf(fence);
@@ -523,6 +527,18 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
             const fault = checkPairOn(at, len, q, { id: w.c.id, kind: "box", x: w.c.x, y: w.c.y, z: w.c.z }, w.l, rel, null);
             if (fault) return bad(i, fault);
           }
+          if (!(sp.sought >= Math.min(...sp.coupling.map((q: PathWitnessPair) => q.contactAt!)))) return bad(i, "route");
+          // The obstacles over [0, fs] ⊇ [at, sought] (fs rounded up), every pose by bisection as elsewhere.
+          const fs = Math.min(1, nextUp(nextUp((sp.sought - at) / len))), fz0 = fence, ls = sp.sought - at;
+          const cut = (pz: (F: Iv) => Pose) => (F: Iv): Pose => pz([F[0] * fs, F[1] * fs]);
+          const bodyCut = cut(poses), towCut = cut((F: Iv): Pose => towPose(poses(F), fz0.over(F))), wantP = wanted(i);
+          if (sp.pairs.length !== wantP.length) return bad(i, "pairs");
+          for (const { o, l } of wantP) {
+            const found = sp.pairs.filter((q: PathWitnessPair | null) => q && q.obstacle === o.id && q.layer === l.id);
+            if (found.length !== 1) return bad(i, "pairs");
+            const fault = checkPairOn(at, ls, found[0]!, o, l, towed.has(l) ? towCut : bodyCut, frames.get(o.id) ?? null);
+            if (fault) return bad(i, fault);
+          }
           validTo = sp.to; ran = i + 1;
         }
         break;
@@ -532,7 +548,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     const towPoses = (F: Iv): Pose => towPose(poses(F), fz!.over(F));
     const end = poses([1, 1]), len = lengthOf(g), seg = segments[i];
     if (!seg) return bad(i, "segments");
-    if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs) || seg.partial !== undefined) return bad(i, "route");
+    if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs) || seg.partial !== undefined || seg.sought !== undefined) return bad(i, "route");
     const want = wanted(i);
     if (seg.pairs.length !== want.length) return bad(i, "pairs");
     const checkPair = (q: PathWitnessPair, o: Obs, l: PathWitnessLayer, pz: (F: Iv) => Pose, fr: Frame | null) => checkPairOn(at, len, q, o, l, pz, fr);
