@@ -89,6 +89,10 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 // (a row of dof ≥ 2 also needs TIER-PAVE), R and P in a carried chain (3D-K-CHAIN), ratio and Hooke rows across axes
 // (3D-M-ROWS). `compose: true` assumes all three away, which is the plan's count (284); strict is 270.
 //
+// Paved chains (14 Dec, round 16): pave-chain.ts paves a box of up to three drivers for a tree of R hinges and P
+// slides in one plane plus L lifts along its normal. Rows read as such a chain (PAVED_CHAIN, judgement) need
+// PAVE-CHAIN in place of DOF3+ and TIER-PAVE: strict 270 → 280, composed 284 → 291.
+//
 // Two kinds of need. `field` needs are derived by code from Neon's row (pairs, chain, dof): ran.
 // `judgement` needs come from the hand lists below (3D, elastic, vehicle), read from the row's name:
 // a reviewer's call, listed so it can be argued with.
@@ -97,7 +101,7 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
   | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
-  | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS";
+  | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -114,7 +118,7 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   E: { label: "E, the planar (flat-on-flat) joint", built: null },
   "C-CYL": { label: "C, the cylindrical joint (Moves' 'C' is a path joint, not this)", built: null },
   "CAM-FORCE": { label: "spring- or gravity-held cam contact (today: not-proven force-closed-contact)", built: null },
-  "DOF3+": { label: "three or more degrees of freedom (pavings are tested in 2D only)", built: null },
+  "DOF3+": { label: "three or more degrees of freedom, past what a paving takes (pave-chain.ts: up to three joints of a planar tree with lifts; listed in PAVED_CHAIN)", built: null },
   "FLEX-PAVE": { label: "FLEX parts inside a paving (kind 'pave' has no flex)", built: null },
   "3D": { label: "spatial motion: non-parallel axes or bodies leaving one plane (a row with no tier named below)", built: null },
   "3D-W": { label: "tier W: a planar chain whose links lift along the plane's normal, by a joint's lead or their own driver (lift.ts)", built: "5b666445, cfe4a0c7" },
@@ -127,6 +131,7 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "TIER-PAVE": { label: "a 3D tier or a reading over a paved box of driver space: they prove one scripted path (one driver, or drivers on a straight path in t)", built: null },
   "3D-K-CHAIN": { label: "tier K with screws, gears, rollers, ropes, cams or flex in the carried chain: carried.ts proves R and P chains only (carried-unsupported)", built: null },
   "3D-M-ROWS": { label: "tier M with a cam law, rolling, ropes or flex: crossed.ts couples by ratio and Hooke rows only", built: null },
+  "PAVE-CHAIN": { label: "a paved box of up to three drivers for a tree of R hinges and P slides in one plane and L lifts along its normal (pave-chain.ts)", built: "41a95fb7" },
   ELASTIC: { label: "elastic deformation as the motion itself (flexures, diaphragms, flexsplines)", built: null },
   "VEHICLE-STEER": { label: "steering beyond Ackermann and trailers (crab, articulated, differential, holonomic)", built: null },
 };
@@ -169,6 +174,22 @@ const TIER_FILE: Record<Tier3D, string> = { W: "tier W, lift.ts", M: "tier M, cr
 const K_CHAIN_OK = new Set<Code>(["R", "P", "C", "STOP", "FRIC", "SPRING", "WEIGHT"]);
 /** Pairs crossed.ts couples: fixed-axis turns (R), ratio rows (GEAR), and holding codes. */
 const M_ROWS_OK = new Set<Code>(["R", "P", "GEAR", "STOP", "FRIC", "SPRING", "WEIGHT"]);
+
+/** Judgement: rows whose motion is a tree of at most three joints, each its own driver, of R hinges and P slides in one
+ *  plane and L lifts along its normal: pave-chain.ts paves the whole driver box (rope, ram and gear laws are read
+ *  separately, as the drivers' own rows). Each such row needs PAVE-CHAIN in place of DOF3+ and TIER-PAVE. */
+export const PAVED_CHAIN: Record<string, string> = {
+  M096: "bridge and trolley slide in plan (P, P), the hook block lifts (L)",
+  M099: "two jib arms hinged in plan (R, R), the hoist lifts (L)",
+  M103: "gantry travel and trolley slide in plan (P, P), the hoist lifts (L)",
+  M105: "the davits slew in plan (R), the platform hoist lifts (L)",
+  M166: "two concentric rings turn in plan from the ground (R, R), the inner lift rises (L)",
+  M248: "x and y slides in plan (P, P), the z slide lifts (L)",
+  M254: "table x and y slide in plan (P, P), the spindle head lifts (L)",
+  M275: "the transfer runs across in plan (P), the pop-up lifts (L)",
+  M287: "the tray slides out and drops (P, P) and tilts (R), all in its own vertical plane",
+  M298: "the seat swivels (R) and the gas spring lifts it (L) on one axis",
+};
 
 /** Judgement: the flexible part *is* the motion (elastic deformation), not an envelope around it. */
 export const JUDGED_ELASTIC: Record<string, string> = {
@@ -230,9 +251,15 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
   if (TIER_3D[m.id]) { const t = TIER_3D[m.id]!; tiers.add(t); add({ need: tierNeed(t), basis: "judgement", why: `${TIER_FILE[t]}: ${JUDGED_3D[m.id] ?? ""}` }); }
   else if (JUDGED_3D[m.id]) add({ need: "3D", basis: "judgement", why: JUDGED_3D[m.id]! });
   if (JUDGED_ELASTIC[m.id]) add({ need: "ELASTIC", basis: "judgement", why: JUDGED_ELASTIC[m.id]! });
+  const paved = PAVED_CHAIN[m.id];
+  if (paved) {
+    const at = out.findIndex((x) => x.need === "DOF3+");
+    if (at >= 0) out.splice(at, 1);
+    add({ need: "PAVE-CHAIN", basis: "judgement", why: `pave-chain.ts: ${paved}` });
+  }
   if (!opts.compose) {
     const built = [...tiers].filter((t) => t === "W" || t === "M" || t === "K");
-    if ((built.length || reading) && m.dof >= 2) add({ need: "TIER-PAVE", basis: "field", why: `dof ${m.dof} with ${[...built.map((t) => `tier ${t}`), ...(reading ? ["a reading"] : [])].join(", ")}` });
+    if ((built.length || reading) && m.dof >= 2 && !paved) add({ need: "TIER-PAVE", basis: "field", why: `dof ${m.dof} with ${[...built.map((t) => `tier ${t}`), ...(reading ? ["a reading"] : [])].join(", ")}` });
     const badK = m.pairs.filter((c) => !K_CHAIN_OK.has(c)), badM = m.pairs.filter((c) => !M_ROWS_OK.has(c));
     if (tiers.has("K") && badK.length) add({ need: "3D-K-CHAIN", basis: "field", why: `tier K with ${badK.join(", ")}` });
     if (tiers.has("M") && badM.length) add({ need: "3D-M-ROWS", basis: "field", why: `tier M with ${badM.join(", ")}` });
