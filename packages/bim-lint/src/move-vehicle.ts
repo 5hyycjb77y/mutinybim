@@ -48,6 +48,11 @@ export const STEER_RAMP: Assumption = {
   statement: "The one exception to stopping to steer: across each clothoid segment the steering turns while rolling, as declared, so that the rear-axle path's curvature (tan of the steering angle over the wheelbase) runs linearly with distance. A driver turning the wheel at a steady rate ramps the angle itself instead (on a ramp from 0 to 30° the two differ by about 1.1° at mid-ramp). This certifies the declared ramp, not how fast a driver can turn the wheel.",
 };
 
+export const FRONT_STEER_RAMP: Assumption = {
+  id: "vehicle-front-steer-ramp",
+  statement: "Across each front-axle clothoid the steering turns while rolling so that the FRONT axle's path has the declared curvature, linear with distance along it: the driver holds the front wheels on the line. The rear axle follows as the single-track model's tractrix (no slip), and the steering angle that takes must stay within the lock. This certifies the declared line, not how a driver judges it.",
+};
+
 export const TANDEM_MIDPOINT: Assumption = {
   id: "vehicle-tandem-midpoint",
   statement: "A rear tandem steers as one effective axle at its midpoint: the body frame and wheelbase are measured to it. The tandem's own scrub, which in practice pulls the path a little wider than this, is not modelled.",
@@ -130,7 +135,7 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
     segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs, ...(s.coupling ? { coupling: s.coupling } : {}) })),
   };
-  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid") ? [STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [TILLER_LAW] : [])];
+  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [TILLER_LAW] : [])];
   const touch = path.touchPossible[0];
   const contact = path.firstContact
     ? { grade: path.firstContact.grade, withId: path.firstContact.obstacle, at: path.firstContact.at }

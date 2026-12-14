@@ -59,6 +59,17 @@
  * turn instead of cutting the corner: follower.ts encloses the tillered ODE, and the trailer's view
  * gains a sideways axle speed −σ·tan(gain·ψ). The law is the tillerman's, declared, not his skill.
  *
+ * Front-axle clothoids (a clothoid with axle "front"). A driver steers the front wheels onto a line, and
+ * the rear axle cuts inside it. With the ramp laid on the front axle's path, the body is that path's
+ * follower: a trailer whose pin is the front axle (e = 0) and whose length is the wheelbase, its hitch
+ * angle the steering angle δ, so dδ/ds = κ_f − sin δ / wheelbase (s along the front path). follower.ts
+ * encloses δ, the body is posed from the front pose and δ like a trailer, and its layers are tested by
+ * the same bisection (TRAILER_TOL_MM). The steering lock is the follower's limit: δ must stay strictly
+ * within ±maxSteerDeg (steer-lock-exceeded / -unresolved). On a long front arc of radius R_f, δ settles
+ * at asin(wheelbase/R_f) and the rear axle runs a circle of radius √(R_f² − wheelbase²). Not modelled:
+ * a trailer behind a front-axle clothoid (its leader's curvature would itself be a follower's), which
+ * halts the path (path-invalid).
+ *
  * Obstacle boxes are axis-aligned in the world, or turned about the vertical by rotDeg about their
  * plan centre. A turned box is checked exactly, in its own frame: turning the whole plane by −rotDeg
  * about that centre is a rigid motion, so the box becomes axis-aligned there, the vehicle's moves stay
@@ -66,7 +77,7 @@
  * rounded interval like any other, so nothing is lost but a few ulps.
  */
 import { followerRun, steadyHitch, steadyTillerHitch, type FollowerRun, type FollowerSpec } from "./follower";
-import { DEG_TO_RAD, add, cosI, mul, neg, out, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
+import { DEG_TO_RAD, add, atanI, cosI, mul, neg, out, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
 export interface VehicleLayer { readonly id: string; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number] }
 export interface Vehicle {
@@ -106,8 +117,13 @@ export type PathSegment =
   | { readonly kind: "straight"; readonly length: number }
   | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
   /** A steering ramp: the rear-axle path's curvature runs linearly from k0 to k1 (1/mm, + left: k =
-   * tan(steer) / wheelbase, so ±1/R on an arc of radius R) over `length` mm (negative reverses). */
-  | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number };
+   * tan(steer) / wheelbase, so ±1/R on an arc of radius R) over `length` mm (negative reverses).
+   * axle "front": the ramp is laid on the FRONT axle's path instead (how a driver steers: the front
+   * wheels take the line), over `length` mm of that path, and the rear axle follows as a tractrix
+   * (the steering angle is the follower's hitch angle). The wheels start at startSteerDeg (+ left), by
+   * default where the previous segment left them: 0 after a straight or at the start, atan(wheelbase/R)
+   * after an arc, atan(wheelbase·k1) after a rear clothoid, the end angle after a front one. */
+  | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number; readonly axle?: "rear" | "front"; readonly startSteerDeg?: number };
 export type PathObstacle =
   /** x and y are the box's spans before it is turned rotDeg (ccw, about the vertical) about their centre. */
   | { readonly id: string; readonly kind: "box"; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number]; readonly rotDeg?: number; readonly clearance?: number; readonly grade?: "exact" | "outer" }
@@ -639,8 +655,62 @@ function tillerView(box: PathPose, midP: PathPose, sig: I, om: I, D: I, perp: I)
 /** The follower spec of a trailer (its tiller's gain when it has one). */
 export const followerOf = (tr: Trailer): FollowerSpec => ({ length: tr.wheelbase, offset: tr.hitch, ...(tr.tiller ? { tiller: tr.tiller.gain } : {}) });
 
+/** The steering angle's grid step along the front path, mm: finer than a trailer's (FOLLOWER_STEP_MM),
+ * since the body's pose, not a towed one's, carries its width into every later segment. */
+export const FRONT_STEP_MM = 1;
+const isFront = (g: PathSegment): boolean => g.kind === "clothoid" && g.axle === "front";
+/** A front-axle clothoid run: the front axle's path, the steering angle enclosed along it, and the body. */
+export interface FrontRun {
+  /** The front axle's pose along its clothoid (heading: the front wheels' direction of travel). */
+  readonly front: ClothoidPoser;
+  /** The steering angle δ (radians, + left) over the segment: the body's follower run. */
+  readonly run: FollowerRun;
+  /** The body (rear-axle midpoint, heading) at a fraction, or over [fa, fb]. */
+  point(f: number): PathPose;
+  box(fa: number, fb: number): PathPose;
+  /** The second-order view of the body over [a, b], in a frame. */
+  view(a: number, b: number, frame: (p: PathPose) => PathPose): ReturnType<typeof pieceView>;
+  readonly end: PathPose;
+}
+/**
+ * The body behind a front-axle clothoid started with the rear axle at p and the wheels at δ0: the front
+ * axle is at the wheelbase ahead, heading h + δ0, and drives the clothoid; the body follows it as a
+ * trailer on a pin at the front axle (e = 0), so per unit of front path the rear axle moves cos δ along
+ * the body and the body turns sin δ / wheelbase. frontStart: the front axle's pose itself, when the
+ * previous segment was a front clothoid whose wheels carry on (the same pose, enclosed without passing
+ * through the body's, so widths don't compound). Null when the follower has no a priori enclosure.
+ */
+export function frontRun(p: PathPose, g: ClothoidSegment, veh: Pick<Vehicle, "wheelbase">, d0: I, frontStart?: PathPose): FrontRun | null {
+  const W = pt(veh.wheelbase), body: Trailer = { hitch: 0, wheelbase: veh.wheelbase, maxHitchDeg: 90, layers: [] };
+  const front = clothoidPoser(frontStart ?? headed(add(p.x, mul(W, p.c)), add(p.y, mul(W, p.s)), add(p.h, d0)), g);
+  const run = followerRun({ length: veh.wheelbase, offset: 0 }, g.length, g.k0, g.k1, d0, FRONT_STEP_MM);
+  if (!run) return null;
+  const point = (f: number) => trailerPose(front.point(f), run.at(f), body);
+  const box = (fa: number, fb: number) => (fa === fb ? point(fa) : trailerPose(front.box(fa, fb), run.over(fa, fb), body));
+  const Ls = pt(g.length), iW = recip(W);
+  const view = (a: number, b: number, frame: (p: PathPose) => PathPose) => {
+    const mf = a / 2 + b / 2, D: I = [sub(pt(a), pt(mf))[0], sub(pt(b), pt(mf))[1]], Y = run.over(a, b);
+    return trailerView(frame(box(a, b)), frame(point(mf)), mul(Ls, cosI(Y)), mul(Ls, mul(sinI(Y), iW)), D);
+  };
+  return { front, run, point, box, view, end: point(1) };
+}
+/** The steering angle a segment leaves the wheels at (radians, + left), for a following front clothoid. */
+function steerAfter(seg: PathSegment, veh: Vehicle, fr: FrontRun | null): I {
+  if (fr) return fr.run.end;
+  if (seg.kind === "straight") return pt(0);
+  if (seg.kind === "clothoid") return atanI(mul(pt(veh.wheelbase), pt(seg.k1)));
+  const d = atanI(mul(pt(veh.wheelbase), recip(pt(seg.radius))));
+  return seg.side === "left" ? d : neg(d);
+}
+
 export function checkSweptPath(path: VehiclePath): PathResult {
+  return sweepPath(path).result;
+}
+/** The swept-path check, and each run segment's front-axle clothoid run (null for the other kinds). */
+function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun | null)[] } {
   const { vehicle: veh } = path;
+  const fronts: (FrontRun | null)[] = [];
+  let steer: I = pt(0); // where the front wheels are: carried into a front-axle clothoid
   const Rmin = minRadius(veh);
   let pose = startPose(path.start), at = 0, validTo = Infinity;
   let halt: PathResult["halt"];
@@ -667,7 +737,8 @@ export function checkSweptPath(path: VehiclePath): PathResult {
     else for (const l of [...veh.layers, ...tLayers]) if (zMeets(l.z, o.z)) touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
   }
   const bad = (g: PathSegment) => g.kind === "straight" ? !Number.isFinite(g.length)
-    : g.kind === "clothoid" ? !(Number.isFinite(g.length) && Number.isFinite(g.k0) && Number.isFinite(g.k1))
+    : g.kind === "clothoid" ? !(Number.isFinite(g.length) && Number.isFinite(g.k0) && Number.isFinite(g.k1) && (g.axle === undefined || g.axle === "rear" || g.axle === "front")
+      && (g.startSteerDeg === undefined || (g.axle === "front" && Number.isFinite(g.startSteerDeg))))
     : !(g.radius > 0 && Number.isFinite(g.radius) && Number.isFinite(g.deg));
   const tandemBad = veh.tandem !== undefined && !(veh.tandem.spread > 0 && veh.tandem.spread < veh.wheelbase);
   // A path that starts overlapping something is blocked (or unresolved) before it moves. The traces
@@ -695,12 +766,28 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       if (R[1] < Rmin[0]) { halt = { reason: "steer-lock-exceeded", segment: i, detail: `radius ${seg.radius} < ${Rmin[0].toFixed(1)}` }; validTo = at; break; }
       if (R[0] < Rmin[1]) { halt = { reason: "steer-lock-unresolved", segment: i }; validTo = at; break; }
     }
-    if (seg.kind === "clothoid") {
+    if (seg.kind === "clothoid" && !isFront(seg)) {
       // The tighter end: 1/|k| against the least radius the lock allows.
       const kmax = Math.max(Math.abs(seg.k0), Math.abs(seg.k1)), R = recip(pt(kmax));
       if (kmax > 0 && R[1] < Rmin[0]) { halt = { reason: "steer-lock-exceeded", segment: i, detail: `radius ${1 / kmax} < ${Rmin[0].toFixed(1)}` }; validTo = at; break; }
       if (kmax > 0 && R[0] < Rmin[1]) { halt = { reason: "steer-lock-unresolved", segment: i }; validTo = at; break; }
     }
+    // A front-axle clothoid: the steering angle is the body's follower angle, held within the lock.
+    let fr: FrontRun | null = null;
+    if (seg.kind === "clothoid" && seg.axle === "front") {
+      if (tr) { halt = { reason: "path-invalid", segment: i, detail: "a trailer behind a front-axle clothoid is not modelled" }; validTo = at; break; }
+      const carry = seg.startSteerDeg === undefined, prev = fronts[i - 1];
+      fr = frontRun(pose, seg, veh, carry ? steer : mul(pt(seg.startSteerDeg!), DEG_TO_RAD), carry && prev ? prev.front.end : undefined);
+      if (!fr) { halt = { reason: "steer-lock-unresolved", segment: i, detail: "no a priori enclosure of the steering angle" }; validTo = at; break; }
+      const lock = mul(pt(veh.maxSteerDeg), DEG_TO_RAD), rn = fr.run;
+      if (!rn.boxes.every((B) => B[0] > -lock[0] && B[1] < lock[0])) {
+        const j = rn.nodes.findIndex((Y) => Y[0] > lock[1] || Y[1] < -lock[1]);
+        halt = j >= 0 ? { reason: "steer-lock-exceeded", segment: i, detail: `steering past ±${veh.maxSteerDeg}° by route length ${(at + Math.abs(seg.length) * j / rn.N).toFixed(1)} mm` }
+          : { reason: "steer-lock-unresolved", segment: i };
+        validTo = at; break;
+      }
+    }
+    const frr = fr;
     // The trailer's hitch angle over the segment, and the jackknife limit (the path can't be driven past it).
     let run: FollowerRun | null = null;
     if (tr) {
@@ -714,9 +801,9 @@ export function checkSweptPath(path: VehiclePath): PathResult {
         validTo = at; break;
       }
     }
-    const cp = seg.kind === "clothoid" ? clothoidPoser(pose, seg) : null;
+    const cp = seg.kind === "clothoid" && !frr ? clothoidPoser(pose, seg) : null;
     const tpose = run ? segmentPoser(pose, seg) : null;
-    const m = seg.kind === "clothoid" ? { end: cp!.end, length: Math.abs(seg.length) } : motion(pose, seg), pairs: PairResult[] = [];
+    const m = seg.kind === "clothoid" ? { end: frr ? frr.end : cp!.end, length: Math.abs(seg.length) } : motion(pose, seg), pairs: PairResult[] = [];
     for (const o of path.obstacles) {
       const frame = o.kind === "box" ? frames.get(o.id) : (p: PathPose) => p;
       if (!frame) continue; // a box with no finite frame: already touch-possible
@@ -739,6 +826,7 @@ export function checkSweptPath(path: VehiclePath): PathResult {
             return trailerView(frame(trailerPose(tp(a, b), Y, t)), frame(trailerPose(tp(mf, mf), r.at(mf), t)), sig, om, D);
           }, l, o, TRAILER_TOL_MM));
         }
+        else if (frr) traces.push(bisectTrace((f) => frame(frr.point(f)), (a, b) => frr.view(a, b, frame), l, o, TRAILER_TOL_MM));
         else if (!fm) traces.push(clothoidTrace(cp!, frame, l, o));
         else if (o.kind === "post") traces.push(fm.body(toBody(fp, P(o.at[0], o.at[1])), lr, o.radius));
         else {
@@ -772,7 +860,7 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       const outer = Math.max(...rs);
       offtracking = { radius: R, frontAxle: fa, offtrack: fa - R, inner, outer, sweptWidth: outer - inner };
     }
-    const steer = seg.kind === "clothoid" ? { fromDeg: Math.atan(veh.wheelbase * seg.k0) * 180 / Math.PI, toDeg: Math.atan(veh.wheelbase * seg.k1) * 180 / Math.PI } : undefined;
+    const steerDeg = frr ? { fromDeg: mid(frr.run.nodes[0]!) * 180 / Math.PI, toDeg: mid(frr.run.end) * 180 / Math.PI } : seg.kind === "clothoid" ? { fromDeg: Math.atan(veh.wheelbase * seg.k0) * 180 / Math.PI, toDeg: Math.atan(veh.wheelbase * seg.k1) * 180 / Math.PI } : undefined;
     let hitch: SegmentResult["hitch"], trailerSteady: SegmentResult["trailerSteady"], towW = 0, coupling: PairResult[] | undefined;
     if (run && tr?.againstTractor) {
       coupling = couplingPairs(run, tr, veh.layers, at, m.length);
@@ -800,7 +888,9 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       towW = width(run.end) > TOW_DRIFT_RAD ? Infinity : 0;
       psi = run.end;
     }
-    segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steer ? { steer } : {}), ...(hitch ? { hitch } : {}), ...(trailerSteady !== undefined ? { trailerSteady } : {}), ...(coupling ? { coupling } : {}) });
+    segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steerDeg ? { steer: steerDeg } : {}), ...(hitch ? { hitch } : {}), ...(trailerSteady !== undefined ? { trailerSteady } : {}), ...(coupling ? { coupling } : {}) });
+    if (frr) towW = width(frr.run.end) > TOW_DRIFT_RAD ? Infinity : 0;
+    steer = steerAfter(seg, veh, frr); fronts.push(frr);
     pose = m.end; at += m.length;
     if (Math.max(width(pose.x), width(pose.y), towW) > DRIFT_MM) { halt = { reason: "pose-drift", segment: i }; validTo = at; break; }
   }
@@ -810,7 +900,7 @@ export function checkSweptPath(path: VehiclePath): PathResult {
   const firstContact = exact ?? contacts.find((c) => c.at <= validTo) ?? null;
   const state = exact ? "blocked" : firstContact || touchPossible.length || halt ? "not-proven" : "clear";
   const clearance = path.obstacles.flatMap((o) => { const b = best.get(o.id); return b ? [{ obstacle: o.id, lower: b.lower, upper: b.upper, at: b.at, required: o.clearance ?? 0 }] : []; });
-  return { state, length: total, validTo, ...(halt ? { halt } : {}), segments: segs, firstContact, touchPossible, clearance };
+  return { result: { state, length: total, validTo, ...(halt ? { halt } : {}), segments: segs, firstContact, touchPossible, clearance }, fronts };
 }
 
 // ---------------------------------------------------------------- offtracking over a route
@@ -832,7 +922,7 @@ function segmentPoser(p: PathPose, seg: PathSegment): (fa: number, fb: number) =
  * distance for every rear point in the piece. Null when the path itself halts.
  */
 export function routeOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step = 10): { upper: number; at: number } | null {
-  const run = checkSweptPath({ ...path, obstacles: [] });
+  const { result: run, fronts } = sweepPath({ ...path, obstacles: [] });
   if (run.halt || !(step > 0)) return null;
   const W = pt(path.vehicle.wheelbase);
   const front = (q: PathPose) => V(add(q.x, mul(W, q.c)), add(q.y, mul(W, q.s)));
@@ -845,8 +935,9 @@ export function routeOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "seg
   }
   const pieces: { box: PathPose; at: number }[] = [];
   for (const [i, sr] of run.segments.entries()) {
-    const seg = path.segments[i]!, pose = segmentPoser(sr.start, seg), n = Math.max(1, Math.ceil((sr.to - sr.from) / step));
-    for (let k = 0; k <= n; k++) { const q = front(pose(k / n, k / n)); fs.push({ x: mid(q.x), y: mid(q.y), at: sr.from + (sr.to - sr.from) * k / n, q }); }
+    const seg = path.segments[i]!, fr = fronts[i], pose = fr ? fr.box : segmentPoser(sr.start, seg), n = Math.max(1, Math.ceil((sr.to - sr.from) / step));
+    // On a front-axle clothoid the front axle drives the clothoid itself.
+    for (let k = 0; k <= n; k++) { const q = fr ? fr.front.point(k / n) : front(pose(k / n, k / n)); fs.push({ x: mid(q.x), y: mid(q.y), at: sr.from + (sr.to - sr.from) * k / n, q }); }
     for (let k = 0; k < n; k++) pieces.push({ box: pose(k / n, (k + 1) / n), at: sr.from + (sr.to - sr.from) * k / n });
   }
   let upper = 0, at = 0;

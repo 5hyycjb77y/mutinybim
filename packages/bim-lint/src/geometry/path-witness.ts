@@ -48,6 +48,14 @@
  * (−e − L_t·cos ψ, L_t·sin ψ), heading −ψ (the solver traces the turn about the pin in closed form).
  * A tiller (trailer.tiller.gain = g: the axle steered δ = −gψ) changes only the hitch ODE, to
  * ψ' = Ls·(κ − (sin mψ − eκ cos mψ)/(L_t·cos gψ)), m = 1 + g; the fences take it as given.
+ * A front-axle clothoid (clothoid with axle "front") lays the ramp on the front axle's path: those
+ * poses by the same Gauss–Legendre rule, from the front axle at the wheelbase ahead of the rear, turned
+ * by the starting steering angle (startSteerDeg, else the angle the previous segment left: 0 after a
+ * straight or at the start, atan(wheelbase/R) after an arc, atan(wheelbase·k1) after a rear clothoid,
+ * the fenced end angle after a front one). The steering angle δ is the body's follower angle (pin on the
+ * front axle, e = 0, length the wheelbase), fenced like a trailer's; the body is posed from the front
+ * pose and δ, and the whole fenced range must lie strictly within ±maxSteerDeg, else the path ends there.
+ * A trailer behind a front-axle clothoid ends the path there too (the solver does not model it).
  * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
  */
 
@@ -59,7 +67,7 @@ export interface PathWitnessParams {
     readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly tiller?: { readonly gain: number }; readonly layers: readonly PathWitnessLayer[] } };
   readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
   readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
-    | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number })[];
+    | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number; readonly axle?: "rear" | "front"; readonly startSteerDeg?: number })[];
   readonly obstacles: readonly (
     | { readonly id: string; readonly kind: "box"; readonly x: P2; readonly y: P2; readonly z: P2; readonly rotDeg?: number; readonly clearance?: number }
     | { readonly id: string; readonly kind: "post"; readonly at: P2; readonly radius: number; readonly z: P2; readonly clearance?: number })[];
@@ -177,10 +185,11 @@ function clothoidPoses(p: Pose, g: Extract<Seg, { kind: "clothoid" }>): (F: Iv) 
  * lies between the solutions from lo and from hi. Each fence is a point started anew every step, so
  * nothing wraps: from a point u, ψ(h) ∈ u + h·F(u) + h²/2·F'(B) (Lagrange remainder over the step's
  * a priori box B, Picard: u + [0, h]·F(B) ⊆ B), and the next fence is that interval's lower (upper)
- * end. Its own grid: N = ⌈|Ls| / 4 mm⌉ steps, at least 4. Null: no a priori box (fail closed).
+ * end. Its own grid: N = ⌈|Ls| / stepMm⌉ steps (4 mm; a front-axle clothoid's steering angle, whose
+ * width the body's pose carries on, 1 mm), at least 4. Null: no a priori box (fail closed).
  */
 export interface FollowerFences { readonly at: (f: number) => Iv; readonly over: (F: Iv) => Iv; readonly rate: (F: Iv, Y: Iv) => Iv; readonly kappa: (F: Iv) => Iv; readonly end: Iv; readonly range: Iv }
-export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0: Iv, g = 0): FollowerFences | null {
+export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0: Iv, g = 0, stepMm = 4): FollowerFences | null {
   if (!(Lt > 0) || !Number.isFinite(Lt) || !Number.isFinite(e) || ![...L, ...K0, ...K1, ...Y0].every(Number.isFinite) || !(Y0[0] <= Y0[1]) || !(g >= 0 && Number.isFinite(g))) return null;
   const E = pt(e), DK = sub(K1, K0), inv = iv(1 / Lt, 1 / Lt);
   const kOf = (F: Iv): Iv => add(K0, mul(DK, F));
@@ -198,7 +207,7 @@ export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0:
       return add(mul(Fpsi, F(Y, K)), mul(mul(L, add(pt(1), mul(mul(mul(E, inv), cosI(mY)), ic))), DK));
     };
   }
-  const N = Math.max(4, Math.ceil(Math.max(Math.abs(L[0]), Math.abs(L[1])) / 4));
+  const N = Math.max(4, Math.ceil(Math.max(Math.abs(L[0]), Math.abs(L[1])) / stepMm));
   const node = (j: number): Iv => (j === 0 ? pt(0) : j === N ? pt(1) : iv(j / N, j / N));
   const box = (Y: Iv, w: number, K: Iv): Iv | null => {
     let B: Iv = Y;
@@ -398,21 +407,38 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
   };
 
   let pose: Pose = { x: pt(params.start.x), y: pt(params.start.y), h: mul(pt(params.start.headingDeg), RAD) };
+  let steer: Iv = pt(0); // the front wheels' angle, carried into a front-axle clothoid
+  let frontEnd: Pose | null = null; // the front axle's pose after a front-axle clothoid (carried on with its wheels)
+  const atanW = (x: Iv): Iv => [widen(Math.atan(x[0]))[0], widen(Math.atan(x[1]))[1]];
   let at = 0, validTo = total, ran = 0;
   const tandemBad = v.tandem !== undefined && !(num(v.tandem?.spread) && v.tandem.spread > 0 && v.tandem.spread < v.wheelbase);
   if (tandemBad || trailerBad) validTo = 0;
   else for (const [i, g] of params.segments.entries()) {
-    const invalid = !g || (g.kind === "straight" ? !num(g.length) : g.kind === "clothoid" ? !(num(g.length) && num(g.k0) && num(g.k1))
+    const invalid = !g || (g.kind === "straight" ? !num(g.length) : g.kind === "clothoid" ? !(num(g.length) && num(g.k0) && num(g.k1) && (g.axle === undefined || g.axle === "rear" || g.axle === "front")
+      && (g.startSteerDeg === undefined || (g.axle === "front" && num(g.startSteerDeg))))
       : !(g.kind === "arc" && num(g.radius) && g.radius > 0 && num(g.deg) && (g.side === "left" || g.side === "right")));
     if (invalid) { validTo = at; break; }
     if (g.kind === "arc") {
       if (!rmin || g.radius < rmin[1]) { validTo = at; break; } // exceeded or unresolved
     }
-    if (g.kind === "clothoid") {
+    const isFront = g.kind === "clothoid" && g.axle === "front";
+    if (isFront && tr) { validTo = at; break; }
+    if (g.kind === "clothoid" && !isFront) {
       const kmax = Math.max(Math.abs(g.k0), Math.abs(g.k1)); // 1/kmax ≥ the least radius, i.e. kmax·rmin ≤ 1
       if (kmax > 0 && !(rmin && mul(pt(kmax), pt(rmin[1]))[1] <= 1)) { validTo = at; break; }
     }
-    const poses = g.kind === "clothoid" ? clothoidPoses(pose, g) : (F: Iv) => poseAt(pose, g, F);
+    let poses = g.kind === "clothoid" ? clothoidPoses(pose, g) : (F: Iv) => poseAt(pose, g, F);
+    let steerFence: FollowerFences | null = null, nextFront: Pose | null = null;
+    if (g.kind === "clothoid" && isFront) {
+      // The front axle drives the clothoid; the body follows it, its follower angle the steering angle.
+      const W = pt(v.wheelbase), d0 = g.startSteerDeg !== undefined ? mul(pt(g.startSteerDeg), RAD) : steer;
+      const fp = clothoidPoses(g.startSteerDeg === undefined && frontEnd ? frontEnd : { x: add(pose.x, mul(W, cosI(pose.h))), y: add(pose.y, mul(W, sinI(pose.h))), h: add(pose.h, d0) }, g);
+      nextFront = fp([1, 1]);
+      const sf = followerFences(v.wheelbase, 0, pt(g.length), pt(g.k0), pt(g.k1), d0, 0, 1);
+      if (!sf || !(sf.range[0] > -lock[0] && sf.range[1] < lock[0])) { validTo = at; break; }
+      steerFence = sf;
+      poses = (F: Iv): Pose => { const q = fp(F), h = sub(q.h, sf.over(F)); return { x: sub(q.x, mul(W, cosI(h))), y: sub(q.y, mul(W, sinI(h))), h }; };
+    }
     let fence: FollowerFences | null = null;
     if (tr && !trailerBad) {
       // The leader in its own terms: signed length and curvature, an arc's as intervals.
@@ -469,7 +495,11 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     } else if (seg.coupling !== undefined) return bad(i, "pairs");
     pose = end; at += len; ran = i + 1;
     if (fz) psi = fz.end;
-    if (Math.max(pose.x[1] - pose.x[0], pose.y[1] - pose.y[0], fz && fz.end[1] - fz.end[0] > 1e-4 ? Infinity : 0) > DRIFT) { validTo = at; break; }
+    steer = steerFence ? steerFence.end : g.kind === "straight" ? pt(0) : g.kind === "clothoid" ? atanW(mul(pt(v.wheelbase), pt(g.k1)))
+      : ((d: Iv): Iv => (g.side === "left" ? d : [-d[1], -d[0]]))(atanW(mul(pt(v.wheelbase), iv(1 / g.radius, 1 / g.radius))));
+    frontEnd = nextFront;
+    const sw = steerFence ? steerFence.end[1] - steerFence.end[0] : 0;
+    if (Math.max(pose.x[1] - pose.x[0], pose.y[1] - pose.y[0], (fz && fz.end[1] - fz.end[0] > 1e-4) || sw > 1e-4 ? Infinity : 0) > DRIFT) { validTo = at; break; }
   }
   if (segments.length !== ran) return bad(ran, "segments");
   return { ok: true, to: validTo };
