@@ -30,3 +30,12 @@ export const doorSpec = (to = 85): ChainMove => ({ kind: "chain", chain: DOOR.ch
 
 /** Clear of the column at (520, 300); the column at (300, 300) stands in the leaves' fold. */
 export const CLEAR_AT = { x: 520, y: 300 }, BLOCKED_AT = { x: 300, y: 300 };
+
+/** The model with one more box part (a duct, a shelf: anything the sender's model didn't have), position in plan mm. */
+export function withBox(model: ModelState, id: string, size: readonly [number, number, number], position: { x: number; y: number }, offsetMm = 0): ModelState {
+  const t = row(id + "-type", "part_type", { definition: {
+    familyName: "Added box", typeName: id, category: "generic", typeParams: [], typeValues: {}, instanceParams: [],
+    geometry: [box([0, 0, size[2] / 2], [...size])], symbol: [], connectors: [], tagFields: [], source: { kind: "builtin", libraryVersion: "1" },
+  } }), p = row(id, "part", { typeId: id + "-type", levelId: "floor", position, offsetMm, rotationDeg: 0, values: {}, mark: id });
+  return { ...model, elements: { ...model.elements, [t.id]: t, [p.id]: p } };
+}
