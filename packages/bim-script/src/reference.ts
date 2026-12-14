@@ -2444,12 +2444,16 @@ export interface VehicleMoveAnswer {
       steer?:{fromDeg:number;toDeg:number};
       hitch?:{fromDeg:number;toDeg:number;maxAbsDeg:number};
       trailerSteady?:{hitchDeg:number;axleRadius:number;offtrack:number}|null;
-      coupling?:readonly {layer:string;obstacle:string;lower:number;upper:number;upperAt:number;contactAt:number|null}[]}[];
+      coupling?:readonly {layer:string;obstacle:string;lower:number;upper:number;upperAt:number;contactAt:number|null}[];
+      /** A segment the path halts in at the jackknife limit, carrying a trailer–tractor contact witnessed before it. */
+      partial?:true}[];
     [k:string]:unknown };
   unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
   coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"]; proof:ChainMoveAnswer["proof"];
   /** With spec.offtrack: the route's offtracking, a certified upper bound (mm) and where (route length); null when the path halts. */
   offtrack?:{upper:number;at:number}|null;
+  /** With spec.offtrack { trailer: true } and a trailer: the trailer axle's offtracking from the tractor's front-axle path, the same way. */
+  trailerOfftrack?:{upper:number;at:number}|null;
 }
 /** An over-centre latch's answer: the chain move's answer, plus where the dead centre is and how far past it the stop sits. */
 export interface LatchMoveAnswer extends Omit<ChainMoveAnswer, "kind"> {
