@@ -10,8 +10,9 @@
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { P3 } from "./geometry/convex";
 import { aabbOfPoints } from "./geometry/convex";
-import { composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type MoveReason, type Travel } from "./geometry/moves-answer";
+import { composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type Travel } from "./geometry/moves-answer";
 import { checkSweptPath, routeOfftrack, secondTrailerOfftrack, trailerOfftrack, type PathObstacle, type PathResult, type PathSegment, type Vehicle } from "./geometry/swept-path";
+import { vehicleTravel } from "./geometry/vehicle-travel";
 import { chainMoveScene, type MoveAnswer, type MoveLink } from "./moves";
 
 export interface VehicleMove {
@@ -160,12 +161,7 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
   const t2 = spec.vehicle.trailer?.trailer;
   const vehicle: Vehicle = { ...spec.vehicle, layers: lift(spec.vehicle.layers), ...(spec.vehicle.trailer ? { trailer: { ...spec.vehicle.trailer, layers: lift(spec.vehicle.trailer.layers ?? []), ...(t2 ? { trailer: { ...t2, layers: lift(t2.layers ?? []) } } : {}) } } : {}) };
   const path = checkSweptPath({ vehicle, start: spec.start, segments: spec.segments, obstacles });
-  const travel: Travel = {
-    kind: "path", params: { vehicle, start: spec.start, segments: spec.segments, obstacles },
-    driver: { joint: "route", unit: "len", from: 0, to: path.length }, certified: !path.halt, certifiedTo: path.validTo,
-    ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
-    segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs, ...(s.coupling ? { coupling: s.coupling } : {}), ...(s.partial ? { partial: true, sought: s.sought } : {}) })),
-  };
+  const travel: Travel = vehicleTravel({ vehicle, start: spec.start, segments: spec.segments, obstacles }, path);
   const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [spec.vehicle.trailer.tiller.schedule ? TILLER_SCHEDULE : TILLER_LAW] : []), ...(t2 ? [SECOND_TRAILER] : []), ...(t2?.dolly ? [CONVERTER_DOLLY] : []), ...(t2?.reverse && spec.segments.some((g) => (g.kind === "arc" ? g.deg < 0 : g.length < 0)) ? [DOUBLE_REVERSE] : [])];
   const touch = path.touchPossible[0];
   const contact = path.firstContact

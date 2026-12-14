@@ -57,3 +57,6 @@ export { checkReadingMove, checkValve, faucetArea, faucetCartridge, faucetEdgePl
 export { checkReadingWitness, type ReadingVerdict, type ReadingWitnessIn } from "./geometry/readings-witness";
 export { carriedEnclose, carriedExcess, carriedPoseAt, cellsForExcess, checkCarriedMove, jibHookAt, luffCylinderLength, slewingJib, CARRIED_CONVEX, CARRIED_FORM_CENTRED, CARRIED_SCHEMA, CARRIER_RIGID, LOAD_PLUMB, type CarriedAnswer, type CarriedBody, type CarriedClaims, type CarriedContact, type CarriedMove, type CarriedObstacle, type CarriedPiece, type CarriedTravel, type CarriedWitness, type Carrier, type CarrierDriver, type SlewingJibDims } from "./geometry/carried";
 export { checkCarriedWitness, type CarriedCheck, type CarriedFault, type CarriedWitnessIn } from "./geometry/carried-witness";
+export { cartEndBand, checkHandoff, handoffDigest, handoffVehicleTravel, HANDOFF_ASSUMES, HANDOFF_PAD, HANDOFF_SCHEMA, HANDOFF_STAGES, type HandoffAnswer, type HandoffClaims, type HandoffFixture, type HandoffRow, type HandoffStage, type HandoffStop, type HandoffWitness } from "./geometry/conveyor";
+export { cartBandOwn, checkHandoffWitness, handoffSha, type HandoffCheck, type HandoffFault } from "./geometry/conveyor-witness";
+export { SUITCASE_BASE, suitcaseScene, suitcaseVehicle, type SuitcaseSetup } from "./geometry/conveyor-templates";
