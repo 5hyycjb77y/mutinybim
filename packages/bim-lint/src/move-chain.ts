@@ -58,7 +58,7 @@
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { flexAssumptions, flexDefeaterAssumptions, flexDefeaterProblems, flexLimitProblem, flexLinks, flexOutlines, flexWidth, type FlexPart } from "./geometry/flex";
-import { certifyChain, tractionMargins, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
+import { certifyChain, fleetAngles, tractionMargins, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
@@ -150,6 +150,11 @@ export const ROPE_FORCE_SIGN: Assumption = {
   id: "rope-force-sign-gravity",
   statement: "Each force-signed coupling's body has mass, slides without friction, is loaded by gravity along −v of the chain's plane and accelerates along its slide at under maxAccelG·g.",
 };
+/** A force sign proven from moments about a hinge (force on an R joint, with centre) rests on this. */
+export const ROPE_HINGE_MOMENT: Assumption = {
+  id: "rope-force-sign-hinge-moment",
+  statement: "Each hinged force-signed body has its declared centre of gravity and radius of gyration about its hinge (mm), turns without hinge friction, is loaded by gravity (at least 9.78 m/s²) along −v of the chain's plane and turns at under its declared maxAngAccel.",
+};
 /** A friction drive (coupling traction) rests on this, and on its declared μ (ropeTraction lists them). */
 export const ROPE_TRACTION: Assumption = {
   id: "rope-traction-euler-eytelwein",
@@ -168,6 +173,11 @@ export const ROPE_DRUM_LAYERS: Assumption = {
   id: "rope-drum-neat-layers",
   statement: "Each rope drum winds in neat layers of its declared turns per layer, each layer one rope diameter further out, and its rope leaves the drum in a fixed direction.",
 };
+/** A drum's declared fleet angle (drum fleet) rests on this, with each limit named (ropeFleet). */
+export function ropeFleet(chain: PlanarChain): Assumption {
+  const lim = (chain.couplings ?? []).flatMap((c) => c.terms.filter((t) => t.drum?.fleet).map((t) => `${t.drum!.fleet!.limit}° for ${c.id} on ${t.joint}`));
+  return { id: "rope-fleet-angle", statement: `Each drum with a lead sheave winds its rope as a helix of one rope diameter a turn across the barrel, reversing at the flanges, to the sheave where declared; the fleet-angle limits that apply are ${lim.join("; ")} (typically 1.5° grooved, 0.5°–2° plain).` };
+}
 /** force carries 'both' (a rack, or a chain in a guide) rests on this. */
 export const PUSH_PULL_RIGID: Assumption = {
   id: "push-pull-member-rigid",
@@ -282,18 +292,20 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"], obstacles?: unknown) =>
     composeAnswer({ travel: { ...chainTravel(spec.chain, run, chainProof), ...(obstacles ? { obstacles } : {}), ...extra.witness }, declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
-      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length || traction ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs(), ...tractionReqs()] } : {}) });
+      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length || traction || fleet ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs(), ...tractionReqs(), ...fleetReqs()] } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   // Every reason a flex part proves nothing: an unknown or active defeater, a bad limit, an unknown link.
   const flexProblems = (f: FlexPart) => [...flexDefeaterProblems(f), ...[flexLimitProblem(f) ??
     (flexLinks(f).every(knownLink) ? null : "flex-link-unknown")].filter((x): x is string => x !== null)];
   const flexParts = (spec.flex ?? []).filter((f) => !flexProblems(f).length);
   // Defeaters are listed for every flex part, whatever else is wrong with it (all but the active ones).
+  const hinged = (c: NonNullable<PlanarChain["couplings"]>[number]) => c.force?.centre !== undefined && spec.chain.joints.find((j) => j.id === c.force?.on)?.kind === "R";
   const signed = spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both");
   const traction = spec.chain.couplings?.some((c) => c.traction);
+  const fleet = spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum?.fleet));
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []),
-    ...(signed ? [ROPE_FORCE_SIGN] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []),
-    ...(spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum)) ? [ROPE_DRUM_LAYERS] : []), ...flexParts.flatMap(flexAssumptions),
+    ...(spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both" && !hinged(c)) ? [ROPE_FORCE_SIGN] : []), ...(spec.chain.couplings?.some(hinged) ? [ROPE_HINGE_MOMENT] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []),
+    ...(spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum)) ? [ROPE_DRUM_LAYERS] : []), ...(fleet ? [ropeFleet(spec.chain)] : []), ...flexParts.flatMap(flexAssumptions),
     ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions)];
   // A plan (xy) chain has gravity out of its plane: no force sign can be proven there.
   const rawProof: ReturnType<typeof certifyChain> = (signed || traction) && spec.frame.plane === "xy"
@@ -588,6 +600,16 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
       return { id: `traction-${c.id}`, requirement: `${c.id}'s rope grips its drive sheave: e^(μβ)·T_slack/T_tight over the run`, unit: "1", required: 1,
         achieved: (m || failed ? [lo, hi] : [0, Infinity]) as I };
     });
+  }
+  /** One row per drum with a lead sheave: limit − the largest fleet angle over the certified run (≥ 0 is met). */
+  function fleetReqs() {
+    if (!fleet) return [];
+    const run = fleetAngles(spec.chain, chainProof.segments) ?? [];
+    return (spec.chain.couplings ?? []).flatMap((c) => c.terms.filter((t) => t.drum?.fleet).map((t, _, all) => {
+      const f = t.drum!.fleet!, a = run.find((r) => r.id === c.id && r.joint === t.joint)?.angle;
+      return { id: all.length > 1 ? `fleet-${c.id}-${t.joint}` : `fleet-${c.id}`, requirement: `${c.id}'s rope keeps within ${f.limit}° fleet angle on drum ${t.joint}: limit − largest angle over the run`,
+        unit: "°", required: 0, achieved: (a && chainProof.segments.length ? [f.limit - a[1], f.limit - a[0]] : [-Infinity, Infinity]) as I };
+    }));
   }
   function clearanceReqs() {
     return (clearance ?? []).map((c) => ({ id: c.id, requirement: c.links ? `least clearance between links ${c.links[0]} and ${c.links[1]} over the run` : `least clearance to ${c.obstacleId} over the run`,
