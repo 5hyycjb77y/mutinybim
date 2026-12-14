@@ -83,6 +83,12 @@ export const TILLER_LAW: Assumption = {
   statement: "The trailer's rear axle is steered by the declared tillerman law, δ = −gain·ψ (the hitch angle), at every instant: no lag, no anticipation, no error. This certifies the declared law, not the tillerman on the day.",
 };
 
+/** A second trailer (trailer.trailer: a B-train, a dolly train, a tug's carts). */
+export const SECOND_TRAILER: Assumption = {
+  id: "vehicle-second-trailer",
+  statement: "The second trailer turns freely on one pin behind the first trailer's axle and its axle rolls without slip, so it follows the first trailer's axle as a tractrix, its hitch angle enclosed by the same validated integrator, driven by the first's enclosed heading and turn rate. Each hitch has its own declared jackknife limit. A dolly's own drawbar pivot is not modelled: draw a dolly as the second trailer.",
+};
+
 /** A piece that is a box turned about the vertical: 8 points on two heights, over the same 4 plan
  * corners, which form a rectangle. Returns its spans in its own frame (about the plan centre) and
  * the turn, with the half-sizes rounded out by the tolerance so the stated box holds every point.
@@ -136,7 +142,8 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     }
   }
   const lift = (ls: Vehicle["layers"]) => ls.map((l) => ({ ...l, z: [l.z[0] + g, l.z[1] + g] as const }));
-  const vehicle: Vehicle = { ...spec.vehicle, layers: lift(spec.vehicle.layers), ...(spec.vehicle.trailer ? { trailer: { ...spec.vehicle.trailer, layers: lift(spec.vehicle.trailer.layers ?? []) } } : {}) };
+  const t2 = spec.vehicle.trailer?.trailer;
+  const vehicle: Vehicle = { ...spec.vehicle, layers: lift(spec.vehicle.layers), ...(spec.vehicle.trailer ? { trailer: { ...spec.vehicle.trailer, layers: lift(spec.vehicle.trailer.layers ?? []), ...(t2 ? { trailer: { ...t2, layers: lift(t2.layers ?? []) } } : {}) } } : {}) };
   const path = checkSweptPath({ vehicle, start: spec.start, segments: spec.segments, obstacles });
   const travel: Travel = {
     kind: "path", params: { vehicle, start: spec.start, segments: spec.segments, obstacles },
@@ -144,7 +151,7 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
     segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs, ...(s.coupling ? { coupling: s.coupling } : {}), ...(s.partial ? { partial: true, sought: s.sought } : {}) })),
   };
-  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [spec.vehicle.trailer.tiller.schedule ? TILLER_SCHEDULE : TILLER_LAW] : [])];
+  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [spec.vehicle.trailer.tiller.schedule ? TILLER_SCHEDULE : TILLER_LAW] : []), ...(t2 ? [SECOND_TRAILER] : [])];
   const touch = path.touchPossible[0];
   const contact = path.firstContact
     ? { grade: path.firstContact.grade, withId: path.firstContact.obstacle, at: path.firstContact.at }

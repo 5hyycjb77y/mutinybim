@@ -2436,7 +2436,7 @@ export interface ChainMoveAnswer {
 /** A vehicle swept path's answer. path holds per-segment pair clearances and offtracking (mm). */
 export interface VehicleMoveAnswer {
   kind:"vehicle"; state:"clear"|"blocked"|"not-proven";
-  path:{ state:"clear"|"blocked"|"not-proven"; length:number; validTo:number; halt?:{reason:string;segment:number;detail?:string};
+  path:{ state:"clear"|"blocked"|"not-proven"; length:number; validTo:number; halt?:{reason:string;segment:number;detail?:string;hitch?:1|2};
     firstContact:{obstacle:string;layer:string;at:number;grade:"exact"|"outer"}|null;
     clearance:readonly {obstacle:string;lower:number;upper:number;at:number;required:number}[];
     segments:readonly {index:number;from:number;to:number;pairs:readonly {layer:string;obstacle:string;lower:number;upper:number;upperAt:number;contactAt:number|null}[];
@@ -2444,6 +2444,9 @@ export interface VehicleMoveAnswer {
       steer?:{fromDeg:number;toDeg:number};
       hitch?:{fromDeg:number;toDeg:number;maxAbsDeg:number};
       trailerSteady?:{hitchDeg:number;axleRadius:number;offtrack:number}|null;
+      /** With a second trailer (vehicle.trailer.trailer): its hitch angle, and on an arc where it would settle. */
+      hitch2?:{fromDeg:number;toDeg:number;maxAbsDeg:number};
+      trailer2Steady?:{hitchDeg:number;axleRadius:number;offtrack:number}|null;
       coupling?:readonly {layer:string;obstacle:string;lower:number;upper:number;upperAt:number;contactAt:number|null}[];
       /** A segment the path halts in at the jackknife limit, carrying a trailer–tractor contact witnessed before it. */
       partial?:true;

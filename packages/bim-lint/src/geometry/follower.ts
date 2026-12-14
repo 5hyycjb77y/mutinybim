@@ -328,3 +328,53 @@ export function steadyTillerHitch(spec: FollowerSpec, k: number): number | null 
   }
   return null;
 }
+
+/** What a leader's reference point does per unit fraction of a segment, enclosed over a fraction range:
+ * its speed v along its own heading, its turn rate ω, and their rates v', ω' (per unit fraction). A
+ * tractor on a rear-axle path of signed length Ls and curvature κ: v = Ls, ω = Ls·κ, v' = 0, ω' = Ls·κ';
+ * behind a front-axle clothoid: v = Ls·cos δ, ω = Ls·sin δ / W (drivenRun's leader). */
+export interface Lead { readonly v: I; readonly w: I; readonly dv: I; readonly dw: I }
+
+/**
+ * An (untillered) trailer's axle midpoint as the leader of a second trailer (a B-train, a dolly train).
+ * With the tractor's lead (v, ω) and the first hitch angle ψ₁ (and its rate ψ₁'), the axle rolls along the
+ * trailer's own heading at v₁ = v cos ψ₁ + e₁ω sin ψ₁ and the trailer turns at ω₁ = (v sin ψ₁ − e₁ω cos ψ₁)/L₁
+ * (the hitch angle's own equation, ψ₁' = ω − ω₁), so by the chain rule
+ *   v₁' = v' cos ψ₁ − v sin ψ₁·ψ₁' + e₁(ω' sin ψ₁ + ω cos ψ₁·ψ₁'),
+ *   ω₁' = (v' sin ψ₁ + v cos ψ₁·ψ₁' − e₁(ω' cos ψ₁ − ω sin ψ₁·ψ₁'))/L₁.
+ * The axle has no sideways speed (no tiller): that is what lets it lead the next follower like a tractor.
+ */
+export function trailerLead(spec: FollowerSpec, tractor: Lead, Y: I, dY: I): Lead {
+  const e = pt(spec.offset), iL = recip(pt(spec.length)), c = cosI(Y), s = sinI(Y);
+  const v = add(mul(tractor.v, c), mul(mul(e, tractor.w), s));
+  const w = mul(sub(mul(tractor.v, s), mul(mul(e, tractor.w), c)), iL);
+  const dv = add(sub(mul(tractor.dv, c), mul(mul(tractor.v, s), dY)), mul(e, add(mul(tractor.dw, s), mul(mul(tractor.w, c), dY))));
+  const dw = mul(sub(add(mul(tractor.dv, s), mul(mul(tractor.v, c), dY)), mul(e, sub(mul(tractor.dw, c), mul(mul(tractor.w, s), dY)))), iL);
+  return { v, w, dv, dw };
+}
+
+/**
+ * A follower behind a leader given by its lead (Lead) over each step, at a point and over a range: the
+ * second trailer of a B-train, whose leader is the first trailer's axle (trailerLead of the first run). As
+ * in drivenRun (untillered), per unit fraction
+ *
+ *   dψ/dφ = ω − (v sin ψ − e ω cos ψ) / L_t,   F_ψ = −(v cos ψ + e ω sin ψ)/L_t,   F_φ = ω' − (v' sin ψ − e ω' cos ψ)/L_t.
+ *
+ * The leader is one true (unknown) motion inside its enclosures, so the same validated step holds: the a
+ * priori box, the Taylor remainder over it and the Jacobian in the start value all take the leader as an
+ * interval. Ls only sets the grid (|Ls| / stepMm steps, a power of two, as every run). kappa reports ω/v (the
+ * whole line where v may vanish). Null: no a priori box.
+ */
+export function chainedRun(spec: FollowerSpec, Ls: number | I, step: (fa: number, fb: number) => Lead, atPoint: (phi: number) => Lead, Y0: I, stepMm = FOLLOWER_STEP_MM): FollowerRun | null {
+  const L: I = typeof Ls === "number" ? pt(Ls) : Ls;
+  if (!(spec.length > 0) || !Number.isFinite(spec.length) || !Number.isFinite(spec.offset) || (spec.tiller ?? 0) !== 0 || ![...L, ...Y0].every(Number.isFinite)) return null;
+  const iLt = recip(pt(spec.length)), e = pt(spec.offset);
+  const S = (Y: I, v: I, w: I): I => sub(mul(v, sinI(Y)), mul(mul(e, w), cosI(Y)));
+  const F = (Y: I, C: Lead): I => sub(C.w, mul(S(Y, C.v, C.w), iLt));
+  const Fpsi = (Y: I, C: Lead): I => neg(mul(add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y))), iLt));
+  const Fphi = (Y: I, C: Lead): I => sub(C.dw, mul(S(Y, C.dv, C.dw), iLt));
+  const kappa = (fa: number, fb: number): I => { const C = step(fa, fb); return C.v[0] > 0 || C.v[1] < 0 ? mul(C.w, recip(C.v)) : [-Infinity, Infinity]; };
+  const run = runCore(L, F, Fpsi, Fphi, (j, hN) => step(j * hN, (j + 1) * hN), atPoint, step, Y0, stepMm);
+  return run && { ...run, kappa };
+}
+
