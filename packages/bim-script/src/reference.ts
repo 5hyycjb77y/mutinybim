@@ -2448,6 +2448,8 @@ export interface VehicleMoveAnswer {
     [k:string]:unknown };
   unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
   coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"]; proof:ChainMoveAnswer["proof"];
+  /** With spec.offtrack: the route's offtracking, a certified upper bound (mm) and where (route length); null when the path halts. */
+  offtrack?:{upper:number;at:number}|null;
 }
 /** An over-centre latch's answer: the chain move's answer, plus where the dead centre is and how far past it the stop sits. */
 export interface LatchMoveAnswer extends Omit<ChainMoveAnswer, "kind"> {
