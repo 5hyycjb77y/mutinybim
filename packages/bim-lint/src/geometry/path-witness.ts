@@ -157,6 +157,72 @@ function clothoidPoses(p: Pose, g: Extract<Seg, { kind: "clothoid" }>): (F: Iv) 
   };
 }
 
+// ---------------------------------------------------------------- the follower (trailer hitch angle)
+/**
+ * The hitch angle ψ of a follower (a trailer axle L_t behind a hitch pin e behind the leader's rear
+ * axle) over one leader segment: ψ' = Ls·(κ − (sin ψ − eκ cos ψ)/L_t) in the fraction φ. The solver
+ * (follower.ts) encloses it by a mean-value Taylor step with an exp Jacobian; this checker uses the
+ * comparison principle instead: a scalar ODE's solutions never cross, so every solution from [lo, hi]
+ * lies between the solutions from lo and from hi. Each fence is a point started anew every step, so
+ * nothing wraps: from a point u, ψ(h) ∈ u + h·F(u) + h²/2·F'(B) (Lagrange remainder over the step's
+ * a priori box B, Picard: u + [0, h]·F(B) ⊆ B), and the next fence is that interval's lower (upper)
+ * end. Its own grid: N = ⌈|Ls| / 4 mm⌉ steps, at least 4. Null: no a priori box (fail closed).
+ */
+export interface FollowerFences { readonly at: (f: number) => Iv; readonly over: (F: Iv) => Iv; readonly rate: (F: Iv, Y: Iv) => Iv; readonly kappa: (F: Iv) => Iv; readonly end: Iv; readonly range: Iv }
+export function followerFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0: Iv): FollowerFences | null {
+  if (!(Lt > 0) || !Number.isFinite(Lt) || !Number.isFinite(e) || ![...L, ...K0, ...K1, ...Y0].every(Number.isFinite) || !(Y0[0] <= Y0[1])) return null;
+  const E = pt(e), DK = sub(K1, K0), inv = iv(1 / Lt, 1 / Lt);
+  const kOf = (F: Iv): Iv => add(K0, mul(DK, F));
+  const F = (Y: Iv, K: Iv): Iv => mul(L, sub(K, mul(sub(sinI(Y), mul(mul(E, K), cosI(Y))), inv)));
+  const dF = (Y: Iv, K: Iv): Iv => add(mul(mul(mul(L, pt(-1)), mul(add(cosI(Y), mul(mul(E, K), sinI(Y))), inv)), F(Y, K)), mul(mul(L, add(pt(1), mul(mul(E, inv), cosI(Y)))), DK));
+  const N = Math.max(4, Math.ceil(Math.max(Math.abs(L[0]), Math.abs(L[1])) / 4));
+  const node = (j: number): Iv => (j === 0 ? pt(0) : j === N ? pt(1) : iv(j / N, j / N));
+  const box = (Y: Iv, w: number, K: Iv): Iv | null => {
+    let B: Iv = Y;
+    for (let it = 0; it < 40; it++) {
+      const T = add(Y, mul([0, w], F(B, K)));
+      if (T[0] >= B[0] && T[1] <= B[1]) return T;
+      const g = (T[1] - T[0]) * 0.25 + 1e-11;
+      B = [Math.min(B[0], T[0]) - g, Math.max(B[1], T[1]) + g];
+    }
+    return null;
+  };
+  const taylor = (u: number, phi: Iv, h: Iv, B: Iv, K: Iv): Iv => add(add(pt(u), mul(h, F(pt(u), kOf(phi)))), mul(mul(sq(h), pt(0.5)), dF(B, K)));
+  const lo: number[] = [Y0[0]], hi: number[] = [Y0[1]], Bs: Iv[] = [], Ks: Iv[] = [];
+  for (let j = 0; j < N; j++) {
+    const a = node(j), b = node(j + 1), K = kOf([a[0], b[1]]), w = sub(b, a);
+    const B = box([lo[j]!, hi[j]!], w[1], K);
+    if (!B) return null;
+    Bs.push(B); Ks.push(K);
+    lo.push(Math.max(B[0], taylor(lo[j]!, a, w, B, K)[0]));
+    hi.push(Math.min(B[1], taylor(hi[j]!, a, w, B, K)[1]));
+  }
+  const cell = (f: number) => Math.min(N - 1, Math.max(0, Math.floor(f * N)));
+  /** ψ at f, stepped from node j (f at or past it: the step's width is clipped at 0). */
+  const atIn = (j: number, f: number): Iv => {
+    const a = node(j), h = sub(pt(f), a), hh: Iv = [Math.max(0, h[0]), Math.max(0, h[1])];
+    return [Math.max(Bs[j]![0], taylor(lo[j]!, a, hh, Bs[j]!, Ks[j]!)[0]), Math.min(Bs[j]![1], taylor(hi[j]!, a, hh, Bs[j]!, Ks[j]!)[1])];
+  };
+  const at = (f: number): Iv => (f >= 1 ? [lo[N]!, hi[N]!] : atIn(cell(f), f));
+  /** ψ over [a, b] inside step j: from the start, plus [0, b − a] times F over the step's box. */
+  const inStep = (j: number, a: number, b: number): Iv => {
+    const T = add(atIn(j, a), mul([0, Math.max(0, sub(pt(b), pt(a))[1])], F(Bs[j]!, Ks[j]!)));
+    return [Math.max(T[0], Bs[j]![0]), Math.min(T[1], Bs[j]![1])];
+  };
+  const over = (Fr: Iv): Iv => {
+    const ja = cell(Fr[0]), jb = cell(Fr[1]);
+    if (Fr[0] === Fr[1]) return at(Fr[0]);
+    if (ja === jb) return inStep(ja, Fr[0], Fr[1]);
+    let r = inStep(ja, Fr[0], node(ja + 1)[1]);
+    for (let j = ja + 1; j < jb; j++) r = [Math.min(r[0], Bs[j]![0]), Math.max(r[1], Bs[j]![1])];
+    const t = inStep(jb, node(jb)[0], Fr[1]);
+    return [Math.min(r[0], t[0]), Math.max(r[1], t[1])];
+  };
+  let range: Iv = Bs[0]!;
+  for (const B of Bs) range = [Math.min(range[0], B[0]), Math.max(range[1], B[1])];
+  return { at, over, rate: (Fr, Y) => F(Y, kOf(Fr)), kappa: kOf, end: [lo[N]!, hi[N]!], range };
+}
+
 // ---------------------------------------------------------------- distance over a pose box
 type Obs = PathWitnessParams["obstacles"][number];
 interface Frame { readonly c: Iv; readonly s: Iv; readonly kx: number; readonly ky: number }
