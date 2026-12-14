@@ -34,6 +34,10 @@
  * Each run P → Q must keep out of every other sheave Sj of its list: with u = (T·D + e·D⊥)/|D|², G = Cj − CP,
  * along = (T·(G·D) + e·(D × G))/|D|², across = (T·(D × G) − e·(G·D))/|D|² + σP·rP (the run leaves P at
  * CP − σP·rP·u⊥), across² + max(0, −along, along − T)² − rj² > 0 over the enclosure, or the fault is "cross".
+ * Across the chain: every two sheaves not on one axle (the same link and centre) keep |Ci − Cj|² − (ri + rj)² > 0, or
+ * the fault is "clash"; every run of every leg (a plain leg is one run) passes the same distance test against every
+ * sheave of the other legs, skipping a sheave on the link of a run's point end whose disc holds that point (a becket),
+ * or the fault is "cross".
  * A coupling's force may be stated: "both" needs no witness; "pull" or "push" names `on`, an undriven
  * slide on the ground with a stop whose body only this coupling's legs hold along it, and maxAccelG
  * below the slide's vertical share. With G = d(row)/ds over the enclosure (s along the slide), a pull
@@ -111,7 +115,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum" | "cross";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum" | "cross" | "clash";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -447,7 +451,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts
 
 /** The loop equations, the joint values as functions of the unknowns, and the driver's row. With
  * several drivers, ts (when given) is each driver's own t in drivers order, in place of θ: a paving cell. */
-function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[], cuts = false): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]>; betas: Map<string, readonly CIv[]>; clear: CIv[] } {
+function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[], cuts = false): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]>; betas: Map<string, readonly CIv[]>; clear: CIv[]; clash: CIv[]; far: CIv[] } {
   const n = s.n, zero = (): CIv[] => Array<CIv>(n).fill(Z0);
   const k0 = (x: CIv): Dv => ({ v: x, d: zero() });
   const dA = (a: Dv, b: Dv): Dv => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x, b.d[i]!)) });
@@ -589,6 +593,37 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
     const len = sqrtC(sq.v), half = mul(pt(0.5), recipC(len));
     values.set(l.id, { v: len, d: sq.d.map((x) => mul(half, x)) });
   }
+  // Across the chain (cuts only): sheave discs pairwise, and each leg's runs against the other legs' sheaves.
+  const clash: CIv[] = [], far: CIv[] = [];
+  const axle = (a: CSheave, b: CSheave) => a.link === b.link && a.center[0] === b.center[0] && a.center[1] === b.center[1];
+  const every: { o: CSheave; C: [CIv, CIv]; r: CIv }[] = [];
+  for (const l of cuts ? ch.legs ?? [] : []) for (const o of listOf(l.over)) if (!every.some((q) => axle(q.o, o))) {
+    const [x, y] = world(o.link, o.center);
+    every.push({ o, C: [x.v, y.v], r: ivOf(o.radius) });
+  }
+  const sq = (a: CIv): CIv => (a[0] > 0 || a[1] < 0 ? mul(a, a) : [0, mul(a, a)[1]]);
+  for (let i = 0; i < every.length; i++) for (let j = i + 1; j < every.length; j++) {
+    const p = every[i]!, q = every[j]!, rr = add(p.r, q.r);
+    clash.push(sub(add(sq(sub(q.C[0], p.C[0])), sq(sub(q.C[1], p.C[1]))), mul(rr, rr)));
+  }
+  for (const l of every.length ? ch.legs ?? [] : []) {
+    const own = listOf(l.over), rest = every.filter((q) => !own.some((o) => axle(o, q.o)));
+    const at = (id: string, p: P2): [CIv, CIv] => { const [x, y] = world(id, p); return [x.v, y.v]; };
+    const nodes = [{ link: l.a, p: l.at, C: at(l.a, l.at), r: Z0, sg: 0 }, ...own.map((o) => ({ link: o.link, p: o.center, C: at(o.link, o.center), r: ivOf(o.radius), sg: o.turn === "ccw" ? 1 : -1 })),
+      { link: l.b, p: l.to, C: at(l.b, l.to), r: Z0, sg: 0 }];
+    for (let k = 0; rest.length && k + 1 < nodes.length; k++) {
+      const P = nodes[k]!, Q = nodes[k + 1]!, x = sub(Q.C[0], P.C[0]), y = sub(Q.C[1], P.C[1]), d2 = add(mul(x, x), mul(y, y));
+      const e = sub(mul(pt(P.sg), P.r), mul(pt(Q.sg), Q.r)), T = sqrtC(sub(d2, mul(e, e))), inv = recipC(d2);
+      const becket = (n: typeof P, q: (typeof rest)[number]) => n.sg === 0 && q.o.link === n.link && Math.hypot(n.p[0] - q.o.center[0], n.p[1] - q.o.center[1]) <= q.r[1];
+      for (const q of rest) {
+        if (becket(P, q) || becket(Q, q)) continue;
+        const gx = sub(q.C[0], P.C[0]), gy = sub(q.C[1], P.C[1]), dot = add(mul(gx, x), mul(gy, y)), cr = sub(mul(x, gy), mul(y, gx));
+        const along = mul(add(mul(T, dot), mul(e, cr)), inv), across = add(mul(sub(mul(T, cr), mul(e, dot)), inv), mul(pt(P.sg), P.r));
+        const past = Math.max(0, -along[1], along[0] - T[1]);
+        far.push(sub(add(sq(across), mul(pt(past), pt(past))), mul(q.r, q.r)));
+      }
+    }
+  }
   for (const c of ch.couplings ?? []) {
     const off = ivOf(c.offset ?? 0);
     let row = k0([-off[1], -off[0]]);
@@ -601,7 +636,7 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
     out.push(row);
   }
   // Several driver rows: no one row is the driver's, so no rate (chainRateOver declines).
-  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps, betas, clear };
+  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps, betas, clear, clash, far };
 }
 
 function invert(A: readonly (readonly number[])[]): number[][] | null {
@@ -741,6 +776,8 @@ function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts
   }
   for (const w of sys.wraps.values()) if (!w.every((x) => x[0] > 0)) return "wrap";
   if (!sys.clear.every((x) => x[0] > 0)) return "cross";
+  if (!sys.clash.every((x) => x[0] > 0)) return "clash";
+  if (!sys.far.every((x) => x[0] > 0)) return "cross";
   for (const q of s.signs) {
     const row = sys.rows[sys.rows.length - q.back]!;
     const G = mul(add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sx + 1]!, pt(q.dir[1]))), pt(Math.sign(q.dir[1])));

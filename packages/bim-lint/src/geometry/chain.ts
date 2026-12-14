@@ -65,8 +65,13 @@
  * its direction, n = u⊥ (D⊥ = (−Dy, Dx)) and G = Cj − CP, the run leaves P at CP − σP·rP·n, and Sj's centre
  * lies s = (T·(G·D) + e·(D × G))/|D|² along it and h = (T·(D × G) − e·(G·D))/|D|² + σP·rP across, so its
  * distance² to the run is h² + max(0, −s, s − T)²; that must exceed rj² over the enclosure, else
- * wrap-run-crosses-sheave (the rope would cut through Sj). The sheaves' own discs are not checked
- * against one another (a drawing matter).
+ * wrap-run-crosses-sheave (the rope would cut through Sj).
+ * Across the whole chain: every two sheave discs (of any legs, on any links) stay apart, |Ci − Cj|² > (ri + rj)²
+ * over the enclosure, else wrap-sheave-clash (a trolley's sheave running into a jib-tip sheave, a hook block
+ * two-blocking). Sheaves declared on one link at one centre are one axle (grooves side by side) and are not
+ * paired. And every straight run of every leg (a plain leg is one run) keeps out of every sheave of the other
+ * legs by the same distance test, else wrap-run-crosses-sheave; a sheave on the link a run's end is fixed to,
+ * whose disc holds that end point, is that end's becket (the rope is dead-ended beside it, out of plane) and is skipped.
  *
  * A coupling may state the sign of its force (`force`): carries "both" (a rack, or a chain in a
  * guide that pushes and pulls) needs no tension witness; "pull" (a rope) or "push" (a push
@@ -446,7 +451,7 @@ export interface ChainSegment {
 }
 /** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
 export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
-  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "wrap-sheave-clash" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[];
@@ -1068,6 +1073,50 @@ function sheaveAt(c: Compiled, u: readonly I[], l: ChainLeg) {
   return { len: s.len, checks: [s.ta2, s.tb2, s.den, s.beta], betas: [s.beta], clear: [] };
 }
 
+/** A point on a link over the enclosure u, in plain intervals. */
+function worldAt(c: Compiled, u: readonly I[], id: string, q: P2): [I, I] {
+  const k = c.index.get(id);
+  if (k === undefined) return [pt(q[0]), pt(q[1])];
+  const cs = cosI(u[3 * k + 2]!), sn = sinI(u[3 * k + 2]!);
+  return [add(u[3 * k]!, sub(mul(cs, pt(q[0])), mul(sn, pt(q[1])))), add(u[3 * k + 1]!, add(mul(sn, pt(q[0])), mul(cs, pt(q[1]))))];
+}
+/** One axle: the same link and centre. */
+const sameAxle = (a: { link: string; center: P2 }, b: { link: string; center: P2 }) => a.link === b.link && a.center[0] === b.center[0] && a.center[1] === b.center[1];
+/** Sheave discs apart across the chain, and every run of every leg clear of the other legs' sheaves (see the header). */
+function acrossLegs(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, string] | null {
+  const legs = chain.legs ?? [];
+  const all: { leg: string; k: number; o: ChainSheave; C: [I, I]; r: I }[] = [];
+  for (const l of legs) for (const [k, o] of sheavesOf(l).entries()) if (!all.some((q) => sameAxle(q.o, o))) all.push({ leg: l.id, k, o, C: worldAt(c, u, o.link, o.center), r: asI(o.radius) });
+  if (!all.length) return null;
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const p = all[i]!, q = all[j]!, gap = sub(add(sqr(sub(q.C[0], p.C[0])), sqr(sub(q.C[1], p.C[1]))), sqr(add(p.r, q.r)));
+    if (!(gap[0] > 0)) return ["wrap-sheave-clash", `${p.leg}'s sheave ${p.k} and ${q.leg}'s sheave ${q.k} may touch`];
+  }
+  for (const l of legs) {
+    const own = sheavesOf(l), others = all.filter((q) => !own.some((o) => sameAxle(o, q.o)));
+    if (!others.length) continue;
+    const nodes = [{ link: l.a, p: l.at, C: worldAt(c, u, l.a, l.at), r: ZERO, s: 0 }, ...own.map((o) => ({ link: o.link, p: o.center, C: worldAt(c, u, o.link, o.center), r: asI(o.radius), s: o.turn === "ccw" ? 1 : -1 })),
+      { link: l.b, p: l.to, C: worldAt(c, u, l.b, l.to), r: ZERO, s: 0 }];
+    for (let k = 0; k + 1 < nodes.length; k++) {
+      const P = nodes[k]!, Q = nodes[k + 1]!, Dx = sub(Q.C[0], P.C[0]), Dy = sub(Q.C[1], P.C[1]), d2 = add(sqr(Dx), sqr(Dy));
+      const e = sub(mul(pt(P.s), P.r), mul(pt(Q.s), Q.r)), T = sqrtI(sub(d2, sqr(e))), inv = recip(d2);
+      const becket = (n: typeof P, q: (typeof others)[number]) => n.s === 0 && q.o.link === n.link && Math.hypot(n.p[0] - q.o.center[0], n.p[1] - q.o.center[1]) <= q.r[1];
+      for (const q of others) {
+        if (becket(P, q) || becket(Q, q)) continue;
+        const Gx = sub(q.C[0], P.C[0]), Gy = sub(q.C[1], P.C[1]);
+        const dot = add(mul(Gx, Dx), mul(Gy, Dy)), cr = sub(mul(Dx, Gy), mul(Dy, Gx));
+        const along = mul(add(mul(T, dot), mul(e, cr)), inv), side = add(mul(sub(mul(T, cr), mul(e, dot)), inv), mul(pt(P.s), P.r));
+        const past = Math.max(0, -along[1], along[0] - T[1]);
+        if (!(sub(add(sqr(side), sqr(pt(past))), sqr(q.r))[0] > 0)) {
+          const end = (n: number) => (n === 0 ? "its start" : n > own.length ? "its end" : `sheave ${n - 1}`);
+          return ["wrap-run-crosses-sheave", `${l.id}'s run from ${end(k)} to ${end(k + 1)} may cut through ${q.leg}'s sheave ${q.k}`];
+        }
+      }
+    }
+  }
+  return null;
+}
+
 /** Every sheave leg wraps its sheave, and every stated force sign holds, over the enclosure u. */
 /** e^x over an interval: increasing; Math.exp is within an ulp or two, so each end is widened by 8 ulps. */
 const expI = (x: I): I => [Math.exp(x[0]) * (1 - 8 * Number.EPSILON), Math.exp(x[1]) * (1 + 8 * Number.EPSILON)];
@@ -1131,6 +1180,8 @@ function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, 
     const end = (k: number) => (k === 0 ? "its start" : k > sheavesOf(l).length ? "its end" : `sheave ${k - 1}`);
     if (cut) return ["wrap-run-crosses-sheave", `${l.id}'s run from ${end(cut.run)} to ${end(cut.run + 1)} may cut through sheave ${cut.sheave}`];
   }
+  const across = acrossLegs(chain, c, u);
+  if (across) return across;
   for (const q of c.tractions) {
     const t = tractionAt(c, u, q);
     if (!t.margin) return ["wrap-sign-unproven", `${q.id}'s rope may go slack at its ${t.slackEnd} end`];
