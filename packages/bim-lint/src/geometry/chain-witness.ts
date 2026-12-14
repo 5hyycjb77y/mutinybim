@@ -31,6 +31,9 @@
  * − 2·atan(Tout/(|Dout| + σi·eout)), γi the half-angle form on (−Din, Dout), or where those lie within 90°
  * and σi·cross keeps one sign, 2·atan(σi·cross/(|Din||Dout| − Din·Dout)) (+2π if σi·cross < 0). Every T², each of those
  * denominators, each γ denominator and each wrap must be > 0 over the enclosure, or the fault is "wrap".
+ * Each run P → Q must keep out of every other sheave Sj of its list: with u = (T·D + e·D⊥)/|D|², G = Cj − CP,
+ * along = (T·(G·D) + e·(D × G))/|D|², across = (T·(D × G) − e·(G·D))/|D|² + σP·rP (the run leaves P at
+ * CP − σP·rP·u⊥), across² + max(0, −along, along − T)² − rj² > 0 over the enclosure, or the fault is "cross".
  * A coupling's force may be stated: "both" needs no witness; "pull" or "push" names `on`, an undriven
  * slide on the ground with a stop whose body only this coupling's legs hold along it, and maxAccelG
  * below the slide's vertical share. With G = d(row)/ds over the enclosure (s along the slide), a pull
@@ -104,7 +107,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum" | "cross";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -422,7 +425,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts
 
 /** The loop equations, the joint values as functions of the unknowns, and the driver's row. With
  * several drivers, ts (when given) is each driver's own t in drivers order, in place of θ: a paving cell. */
-function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]>; betas: Map<string, readonly CIv[]> } {
+function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[], cuts = false): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]>; betas: Map<string, readonly CIv[]>; clear: CIv[] } {
   const n = s.n, zero = (): CIv[] => Array<CIv>(n).fill(Z0);
   const k0 = (x: CIv): Dv => ({ v: x, d: zero() });
   const dA = (a: Dv, b: Dv): Dv => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x, b.d[i]!)) });
@@ -501,7 +504,7 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
   const sqrtD = (a: Dv): Dv => { const v = sqrtC(a.v), h = mul(pt(0.5), recipC(v)); return { v, d: a.d.map((x) => mul(h, x)) }; };
   const recipD = (a: Dv): Dv => { const v = recipC(a.v), k = sub(Z0, mul(v, v)); return { v, d: a.d.map((x) => mul(k, x)) }; };
   const atanD = (a: Dv): Dv => { const k = recipC(add(pt(1), mul(a.v, a.v))); return { v: atanC(a.v), d: a.d.map((x) => mul(k, x)) }; };
-  const wraps = new Map<string, readonly CIv[]>(), betas = new Map<string, CIv[]>();
+  const wraps = new Map<string, readonly CIv[]>(), betas = new Map<string, CIv[]>(), clear: CIv[] = [];
   for (const l of ch.legs ?? []) {
     if (Array.isArray(l.over)) {
       // Sheaves in a row: see the header. Kept: every T², each denominator and each wrap.
@@ -530,6 +533,18 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
       }
       values.set(l.id, len);
       wraps.set(l.id, keep);
+      // Every run against every sheave of the list but its own two ends.
+      for (let k = 0; cuts && k < runs.length; k++) {
+        const { x, y, T, e } = runs[k]!, P = nodes[k]!, inv = recipC(add(mul(x.v, x.v), mul(y.v, y.v)));
+        for (let j = 1; j + 1 < nodes.length; j++) {
+          if (j === k || j === k + 1) continue;
+          const gx = sub(nodes[j]!.C[0].v, P.C[0].v), gy = sub(nodes[j]!.C[1].v, P.C[1].v);
+          const dot = add(mul(gx, x.v), mul(gy, y.v)), cr = sub(mul(x.v, gy), mul(y.v, gx));
+          const along = mul(add(mul(T.v, dot), mul(e, cr)), inv), across = add(mul(sub(mul(T.v, cr), mul(e, dot)), inv), mul(pt(P.sg), P.r));
+          const past = Math.max(0, -along[1], along[0] - T.v[1]), rj = nodes[j]!.r, sq = (a: CIv): CIv => (a[0] > 0 || a[1] < 0 ? mul(a, a) : [0, mul(a, a)[1]]);
+          clear.push(sub(add(sq(across), mul(pt(past), pt(past))), mul(rj, rj)));
+        }
+      }
       continue;
     }
     if (l.over) {
@@ -564,7 +579,7 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
     out.push(row);
   }
   // Several driver rows: no one row is the driver's, so no rate (chainRateOver declines).
-  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps, betas };
+  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps, betas, clear };
 }
 
 function invert(A: readonly (readonly number[])[]): number[][] | null {
@@ -697,12 +712,13 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
 function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts?: readonly CIv[]): ChainFault | null {
   const drums = (ch.couplings ?? []).flatMap((c) => c.terms.filter((t) => t.drum));
   if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length && !s.tractions.length && !drums.length) return null;
-  const sys = system(ch, s, z, theta, ts);
+  const sys = system(ch, s, z, theta, ts, true);
   for (const t of drums) {
     const m = drumFrom(t.drum)!, n = add(m.w, mul(sys.values.get(t.joint)!.v, recipC(pt(360))));
     if (!(n[0] >= 0 && n[1] <= mul(pt(m.layers), pt(m.N[0]))[0])) return "drum";
   }
   for (const w of sys.wraps.values()) if (!w.every((x) => x[0] > 0)) return "wrap";
+  if (!sys.clear.every((x) => x[0] > 0)) return "cross";
   for (const q of s.signs) {
     const row = sys.rows[sys.rows.length - q.back]!;
     const G = mul(add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sx + 1]!, pt(q.dir[1]))), pt(Math.sign(q.dir[1])));

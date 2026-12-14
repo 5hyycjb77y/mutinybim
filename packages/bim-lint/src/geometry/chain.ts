@@ -60,8 +60,13 @@
  * the same β). Where the two neighbours lie within 90° of each other as seen from Ci, that form
  * cancels badly, so when σi·(prev × next) keeps one sign over the box γi = 2·atan(σi·cross/(|p||n| + p·n))
  * (+2π where σi·cross < 0), the same angle. Length ΣT + Σ ri·βi; every T² > 0, each half-angle
- * denominator > 0, each γ in (0, 2π) and each βi > 0 over the enclosure, else wrap-off-sheave. A run that crosses a third sheave is
- * not detected (the rope's path is the declared one).
+ * denominator > 0, each γ in (0, 2π) and each βi > 0 over the enclosure, else wrap-off-sheave. Each straight
+ * run P → Q must also stay outside every other sheave Sj of the list: with D = CQ − CP, u = (T·D + e·D⊥)/|D|²
+ * its direction, n = u⊥ (D⊥ = (−Dy, Dx)) and G = Cj − CP, the run leaves P at CP − σP·rP·n, and Sj's centre
+ * lies s = (T·(G·D) + e·(D × G))/|D|² along it and h = (T·(D × G) − e·(G·D))/|D|² + σP·rP across, so its
+ * distance² to the run is h² + max(0, −s, s − T)²; that must exceed rj² over the enclosure, else
+ * wrap-run-crosses-sheave (the rope would cut through Sj). The sheaves' own discs are not checked
+ * against one another (a drawing matter).
  *
  * A coupling may state the sign of its force (`force`): carries "both" (a rack, or a chain in a
  * guide that pushes and pulls) needs no tension witness; "pull" (a rope) or "push" (a push
@@ -364,7 +369,7 @@ export interface ChainSegment {
 }
 /** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
 export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
-  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "wrap-sign-unproven" | "wrap-traction-slip" | "wrap-drum-overfull" | "wrap-drum-empty" | "wrap-run-crosses-sheave" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[];
@@ -399,7 +404,7 @@ function wrapped(A: readonly [D, D], B: readonly [D, D], C: readonly [D, D], r: 
 }
 /** A rope from A over sheaves S1 … Sn in a row to B (see the header): its length, every quantity that
  * must be > 0 for that length to be the rope's, and each sheave's wrap β. */
-function wrappedMany(A: readonly [D, D], B: readonly [D, D], S: readonly { readonly C: readonly [D, D]; readonly r: I; readonly sigma: number }[]) {
+function wrappedMany(A: readonly [D, D], B: readonly [D, D], S: readonly { readonly C: readonly [D, D]; readonly r: I; readonly sigma: number }[], runsClear = false) {
   const n = A[0].d.length;
   const nodes = [{ C: A, r: ZERO, sigma: 0 }, ...S, { C: B, r: ZERO, sigma: 0 }];
   const runs: { Dx: D; Dy: D; d: D; T: D; e: I }[] = [], checks: I[] = [], betas: I[] = [];
@@ -430,7 +435,21 @@ function wrappedMany(A: readonly [D, D], B: readonly [D, D], S: readonly { reado
     betas.push(beta.v);
     len = dAdd(len, dScaleI(beta, r));
   }
-  return { len, checks, betas };
+  // Each run's distance² to every other sheave, less that sheave's r²: must be > 0 (see the header).
+  const clear: { run: number; sheave: number; v: I }[] = [];
+  for (let k = 0; runsClear && k < runs.length; k++) {
+    const { Dx, Dy, T, e } = runs[k]!, P = nodes[k]!, inv = recip(add(sqr(Dx.v), sqr(Dy.v)));
+    for (let j = 1; j + 1 < nodes.length; j++) {
+      if (j === k || j === k + 1) continue;
+      const Gx = sub(nodes[j]!.C[0].v, P.C[0].v), Gy = sub(nodes[j]!.C[1].v, P.C[1].v);
+      const dot = add(mul(Gx, Dx.v), mul(Gy, Dy.v)), cr = sub(mul(Dx.v, Gy), mul(Dy.v, Gx));
+      const along = mul(add(mul(T.v, dot), mul(e, cr)), inv);
+      const across = add(mul(sub(mul(T.v, cr), mul(e, dot)), inv), mul(pt(P.sigma), P.r));
+      const past = Math.max(0, -along[1], along[0] - T.v[1]);
+      clear.push({ run: k, sheave: j - 1, v: sub(add(sqr(across), sqr(pt(past))), sqr(nodes[j]!.r)) });
+    }
+  }
+  return { len, checks, betas, clear };
 }
 
 interface Traction { readonly id: string; readonly leg: ChainLeg; readonly sheave: number; readonly mu: I; readonly A: number; readonly ends: readonly { readonly sx: number; readonly ux: I; readonly uy: I; readonly mass: I }[] }
@@ -945,9 +964,9 @@ function sheaveAt(c: Compiled, u: readonly I[], l: ChainLeg) {
     const x = u[3 * k]!, y = u[3 * k + 1]!, cs = cosI(u[3 * k + 2]!), sn = sinI(u[3 * k + 2]!);
     return [dConst(add(x, sub(mul(cs, pt(q[0])), mul(sn, pt(q[1])))), 0), dConst(add(y, add(mul(sn, pt(q[0])), mul(cs, pt(q[1])))), 0)];
   };
-  if (Array.isArray(l.over)) return wrappedMany(w(l.a, l.at), w(l.b, l.to), sheavesOf(l).map((o) => ({ C: w(o.link, o.center), r: asI(o.radius), sigma: o.turn === "ccw" ? 1 : -1 })));
+  if (Array.isArray(l.over)) return wrappedMany(w(l.a, l.at), w(l.b, l.to), sheavesOf(l).map((o) => ({ C: w(o.link, o.center), r: asI(o.radius), sigma: o.turn === "ccw" ? 1 : -1 })), true);
   const o = l.over as ChainSheave, s = wrapped(w(l.a, l.at), w(l.b, l.to), w(o.link, o.center), asI(o.radius), o.turn === "ccw" ? 1 : -1);
-  return { len: s.len, checks: [s.ta2, s.tb2, s.den, s.beta], betas: [s.beta] };
+  return { len: s.len, checks: [s.ta2, s.tb2, s.den, s.beta], betas: [s.beta], clear: [] };
 }
 
 /** Every sheave leg wraps its sheave, and every stated force sign holds, over the enclosure u. */
@@ -999,7 +1018,11 @@ function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, 
   }
   for (const l of chain.legs ?? []) {
     if (!l.over) continue;
-    if (!sheaveAt(c, u, l).checks.every((x) => x[0] > 0)) return ["wrap-off-sheave", `${l.id}'s rope may leave its sheave (an end inside it, a full turn, or no wrap)`];
+    const at = sheaveAt(c, u, l);
+    if (!at.checks.every((x) => x[0] > 0)) return ["wrap-off-sheave", `${l.id}'s rope may leave its sheave (an end inside it, a full turn, or no wrap)`];
+    const cut = at.clear.find((q) => !(q.v[0] > 0));
+    const end = (k: number) => (k === 0 ? "its start" : k > sheavesOf(l).length ? "its end" : `sheave ${k - 1}`);
+    if (cut) return ["wrap-run-crosses-sheave", `${l.id}'s run from ${end(cut.run)} to ${end(cut.run + 1)} may cut through sheave ${cut.sheave}`];
   }
   for (const q of c.tractions) {
     const t = tractionAt(c, u, q);
