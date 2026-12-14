@@ -525,6 +525,19 @@ function grow(c: Compiled, theta: I, m: readonly number[], X0: readonly I[], Y: 
   return null;
 }
 
+/**
+ * Band chains (play, lash, a lead tolerance): a box only proves a root once it is about as wide as
+ * the band, so climbing the radius ladder from 1e-9 retries grow on every rung below that, the bulk
+ * of the time. Remember the rung that last worked for this compiled chain and start two rungs below
+ * it. The starting box only decides whether and how fast a proof is found: every box the ladder
+ * accepts still passes the same Krawczyk test, so soundness is untouched.
+ */
+const rungs = new WeakMap<Compiled, { segment: number; point: number }>();
+function remember(c: Compiled, kind: "segment" | "point", r: number): void {
+  const h = rungs.get(c) ?? { segment: 0, point: 0 };
+  rungs.set(c, { ...h, [kind]: r });
+}
+
 /** The root at one driver value, in a tiny box strictly inside `within`. */
 function pointRoot(c: Compiled, t: number, guess: readonly number[], within: readonly I[]): I[] | null {
   const m = newton(c, driverF(c, t), guess);
@@ -533,13 +546,14 @@ function pointRoot(c: Compiled, t: number, guess: readonly number[], within: rea
   if (!Y) return null;
   const theta = driverI(c, t, t);
   // Up to the segment box itself: with an interval ratio or offset the end root is a band.
-  for (let r = 1e-12; r < 0.5; r *= 4) {
+  const hint = c.band ? rungs.get(c) : undefined;
+  for (let r = hint ? Math.max(1e-12, hint.point / 16) : 1e-12; r < 0.5; r *= 4) {
     const X = box(m, r, c.scale);
     if (!X.every((x, i) => inside(x, within[i]!))) return null;
     const K = krawczyk(c, theta, m, X, Y);
-    if (K) return K;
+    if (K) { if (c.band) remember(c, "point", r); return K; }
     const g = c.band ? grow(c, theta, m, X, Y) : null;
-    if (g && g.X.every((x, i) => inside(x, within[i]!))) return g.K;
+    if (g && g.X.every((x, i) => inside(x, within[i]!))) { remember(c, "point", r); return g.K; }
   }
   return null;
 }
@@ -555,10 +569,12 @@ function certifySegment(c: Compiled, lo: number, hi: number, endAt: number, m: r
   const Y = inverse(floatJ(c, m, driverF(c, (lo + hi) / 2)).J);
   if (!Y) return null;
   let unjoined = false;
-  for (let r = 1e-9; r < 0.5; r *= 4) {
+  const hint = c.band ? rungs.get(c) : undefined;
+  for (let r = hint ? Math.max(1e-9, hint.segment / 16) : 1e-9; r < 0.5; r *= 4) {
     let X = box(m, r, c.scale), K = krawczyk(c, theta, m, X, Y);
     if (!K && c.band) { const g = grow(c, theta, m, X, Y); if (g) ({ X, K } = g); }
     if (!K) continue;
+    if (c.band) remember(c, "segment", r);
     // Same branch: the previous root at the shared value must lie in this box, where the root is unique.
     if (joinAt && !joinAt.every((e, i) => inside(e, X[i]!))) { unjoined = true; continue; }
     const end = pointRoot(c, endAt, m, X);
