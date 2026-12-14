@@ -64,3 +64,4 @@ export { cellBox, cellInner, envelopeRow, pave3, pave3Problem, PAVE3_ASSUMES, PA
 export { checkPave3Witness, type Pave3Check, type Pave3Fault, type Pave3WitnessIn } from "./geometry/pave3-witness";
 export { checkEscapement, escapementCurrent, escapementDigest, escPsiAt, ESCAPEMENT_ASSUMES, ESCAPEMENT_SCHEMA, type EscapementAnswer, type EscapementFixture, type EscapementWitness, type EscCell, type EscRow, type EscStop } from "./geometry/escapement";
 export { checkEscapementWitness, escapementSha, type EscapementCheck, type EscapementFault } from "./geometry/escapement-witness";
+export { checkScissor, scissorCurrent, scissorDigest, scissorReduction, SCISSOR_ASSUMES, SCISSOR_BASE, SCISSOR_PRESETS, SCISSOR_SCHEMA, type ScissorAnswer, type ScissorBox, type ScissorCell, type ScissorDrive, type ScissorFixture, type ScissorPoint, type ScissorRow, type ScissorStop, type ScissorStopCell, type ScissorWitness } from "./geometry/scissor";
