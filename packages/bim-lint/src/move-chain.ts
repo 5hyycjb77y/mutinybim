@@ -52,7 +52,7 @@
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { flexAssumptions, flexDefeaterAssumptions, flexDefeaterProblems, flexLimitProblem, flexLinks, flexOutlines, flexWidth, type FlexPart } from "./geometry/flex";
-import { certifyChain, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
+import { certifyChain, tractionMargins, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
@@ -143,6 +143,19 @@ export const ROPE_FORCE_SIGN: Assumption = {
   id: "rope-force-sign-gravity",
   statement: "Each force-signed coupling's body has mass, slides without friction, is loaded by gravity along −v of the chain's plane and accelerates along its slide at under maxAccelG·g.",
 };
+/** A friction drive (coupling traction) rests on this, and on its declared μ (ropeTraction lists them). */
+export const ROPE_TRACTION: Assumption = {
+  id: "rope-traction-euler-eytelwein",
+  statement: "Each friction drive grips while T_tight/T_slack ≤ e^(μβ) (Euler–Eytelwein) at its declared μ: the rope is massless and inextensible over the wrap, idler sheaves turn without friction, and each end body has its declared mass, slides without friction, is loaded by gravity along −v of the chain's plane and accelerates along its slide at under maxAccelG·g.",
+};
+/** ROPE_TRACTION with each drive's declared μ named. */
+export function ropeTraction(chain: PlanarChain): Assumption {
+  const mu = (chain.couplings ?? []).filter((c) => c.traction).map((c) => {
+    const m = c.traction!.mu, s = typeof m === "number" ? `${m}` : `[${m[0]}, ${m[1]}]`;
+    return `${c.id}: μ ${s} on its drive sheave (declared, not proven)`;
+  });
+  return { ...ROPE_TRACTION, statement: `${ROPE_TRACTION.statement} ${mu.join("; ")}.` };
+}
 /** force carries 'both' (a rack, or a chain in a guide) rests on this. */
 export const PUSH_PULL_RIGID: Assumption = {
   id: "push-pull-member-rigid",
@@ -257,7 +270,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const run = { from: spec.from, to: spec.to };
   const proofOf = (contact?: Parameters<typeof composeAnswer>[0]["contact"]) =>
     composeAnswer({ travel: { ...chainTravel(spec.chain, run, chainProof), ...extra.witness }, declared: [...assumed, ...(extra.assumes ?? [])], needs: [...assumed, ...(extra.assumes ?? [])].map((a) => a.id),
-      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs()] } : {}) });
+      ...(contact ? { contact } : {}), ...(extra.requirements || clearance?.length || traction ? { requirements: [...(extra.requirements ?? []), ...clearanceReqs(), ...tractionReqs()] } : {}) });
   const knownLink = (id: string) => id === spec.chain.ground || spec.chain.links.some((l) => l.id === id);
   // Every reason a flex part proves nothing: an unknown or active defeater, a bad limit, an unknown link.
   const flexProblems = (f: FlexPart) => [...flexDefeaterProblems(f), ...[flexLimitProblem(f) ??
@@ -265,11 +278,12 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const flexParts = (spec.flex ?? []).filter((f) => !flexProblems(f).length);
   // Defeaters are listed for every flex part, whatever else is wrong with it (all but the active ones).
   const signed = spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both");
+  const traction = spec.chain.couplings?.some((c) => c.traction);
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []),
-    ...(signed ? [ROPE_FORCE_SIGN] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []), ...flexParts.flatMap(flexAssumptions),
+    ...(signed ? [ROPE_FORCE_SIGN] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []), ...flexParts.flatMap(flexAssumptions),
     ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions)];
   // A plan (xy) chain has gravity out of its plane: no force sign can be proven there.
-  const rawProof: ReturnType<typeof certifyChain> = signed && spec.frame.plane === "xy"
+  const rawProof: ReturnType<typeof certifyChain> = (signed || traction) && spec.frame.plane === "xy"
     ? { state: "not-proven", reason: "wrap-sign-unproven", detail: "gravity is out of an xy chain's plane", certifiedTo: spec.from, segments: [] }
     : certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
   // A bind may be a fold of the driver: drive through it by another joint and prove the turn-back.
@@ -548,6 +562,18 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
     }
     return rows;
   }
+  /** One row per friction drive: the least traction margin e^(μβ)·T_slack/T_tight over the certified run, and over
+   * the box that failed when the run halted for slip. */
+  function tractionReqs() {
+    if (!traction) return [];
+    const run = tractionMargins(spec.chain, chainProof.segments) ?? [];
+    const failed = chainProof.state === "not-proven" && chainProof.reason === "wrap-traction-slip" ? chainProof.tractionMargin : undefined;
+    return (spec.chain.couplings ?? []).filter((c) => c.traction).map((c) => {
+      const m = run.find((r) => r.id === c.id)?.margin, lo = Math.min(m?.[0] ?? Infinity, failed?.[0] ?? Infinity), hi = Math.min(m?.[1] ?? Infinity, failed?.[1] ?? Infinity);
+      return { id: `traction-${c.id}`, requirement: `${c.id}'s rope grips its drive sheave: e^(μβ)·T_slack/T_tight over the run`, unit: "1", required: 1,
+        achieved: (m || failed ? [lo, hi] : [0, Infinity]) as I };
+    });
+  }
   function clearanceReqs() {
     return (clearance ?? []).map((c) => ({ id: c.id, requirement: c.links ? `least clearance between links ${c.links[0]} and ${c.links[1]} over the run` : `least clearance to ${c.obstacleId} over the run`,
       unit: "mm", required: c.required, achieved: c.achieved as I }));
@@ -564,8 +590,11 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const limits: MovePrefix["limits"] = bracket ? [{ kind: "witness", obstacleId: bracket.obstacleId }]
     : unresolvedEvidence.filter((e) => e.travel === travel).map((e) => ({ kind: "uncertainty" as const, obstacleId: e.obstacleId }));
   const clearance = spec.minClearance === undefined ? null : clearanceRows(state === "clear");
-  const proof = proofOf(contact ? { grade: "exact", withId: contact.obstacleId, at: contact.at[0] }
+  const composed = proofOf(contact ? { grade: "exact", withId: contact.obstacleId, at: contact.at[0] }
     : unresolved.length ? { grade: "outer", withId: unresolved[0]!, at: spec.from + Math.sign(spec.to - spec.from) * travel } : undefined);
+  // A run halted where its rope is proven to slip (the whole margin under 1): that drive's row is short.
+  const slipped = chainProof.state === "not-proven" && chainProof.reason === "wrap-traction-slip" && chainProof.tractionMargin && chainProof.tractionMargin[1] < 1;
+  const proof: ProofAnswer = slipped ? { ...composed, requirements: composed.requirements.map((r) => (r.id.startsWith("traction-") && r.achieved[1] < 1 ? { ...r, status: "short" as const } : r)) } : composed;
   return { kind: "chain", fold, selfContact, clearance, state, contacts: contact ? [contact] : [], firstContact: bracket, unresolved, unresolvedEvidence,
     prefix: { travel, includesLimit: limits.length === 0 && state === "clear", limits }, coverage: [...coverage, ...massing], basis, proof };
 }

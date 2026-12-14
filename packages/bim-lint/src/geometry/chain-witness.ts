@@ -26,10 +26,20 @@
  * its length is then tA + tB + r·β, tA = √(|CA|² − r²), β = γ − atan(tA/r) − atan(tB/r), and
  * γ = π + 2·atan(−σ·(CA × CB) / (|CA|·|CB| − CA·CB)). Over the checker's own enclosure both ends
  * must lie outside the sheave, |CA|·|CB| − CA·CB > 0 and β > 0, or the fault is "wrap".
+ * A list of sheaves in a row: each run between neighbours P → Q (a point has r = σ = 0) is a tangent
+ * of length T = √(|D|² − e²), D = Q − P, e = σP·rP − σQ·rQ; sheave i wraps γi − 2·atan(Tin/(|Din| − σi·ein))
+ * − 2·atan(Tout/(|Dout| + σi·eout)), γi the half-angle form on (−Din, Dout), or where those lie within 90°
+ * and σi·cross keeps one sign, 2·atan(σi·cross/(|Din||Dout| − Din·Dout)) (+2π if σi·cross < 0). Every T², each of those
+ * denominators, each γ denominator and each wrap must be > 0 over the enclosure, or the fault is "wrap".
  * A coupling's force may be stated: "both" needs no witness; "pull" or "push" names `on`, an undriven
  * slide on the ground with a stop whose body only this coupling's legs hold along it, and maxAccelG
  * below the slide's vertical share. With G = d(row)/ds over the enclosure (s along the slide), a pull
  * needs sign(dy)·G < 0 and a push sign(dy)·G > 0 throughout, or the fault is "sign".
+ * A coupling's traction (a friction drive) names one leg, a drive sheave on it, μ, maxAccelG and the two
+ * end bodies (undriven ground slides with a stop carrying the leg's ends, a mass each, held along their
+ * slides by this rope alone; the coupling named as its drive may name their slides). Each end's tension
+ * T = −m·(d̂y + [−A, A])/(∂L/∂s) must be > 0 (fault "sign"), and with β the drive sheave's wrap over the
+ * enclosure, min(e^{μβ}·Tb/Ta, e^{μβ}·Ta/Tb) ≥ 1, or the fault is "traction".
  *
  * For each stored segment, over its whole driver interval Θ:
  *  1. Krawczyk with the checker's own m = mid X and Y = J(m, mid Θ)⁻¹: K(X) ⊂ int X.
@@ -71,10 +81,13 @@ export interface CheckerChain {
   readonly driver: string;
   readonly drivers?: readonly { readonly joint: string; readonly from: number; readonly to: number }[];
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string };
-    readonly force?: { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number } }[];
+    readonly force?: { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number };
+    readonly traction?: { readonly sheave?: number; readonly mu: CRatio; readonly a: { readonly on: string; readonly mass: CRatio }; readonly b: { readonly on: string; readonly mass: CRatio }; readonly maxAccelG: number; readonly drive?: string } }[];
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
-    readonly over?: { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw" } }[];
+    readonly over?: CSheave | readonly CSheave[] }[];
 }
+type CSheave = { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw" };
+const listOf = (o: CSheave | readonly CSheave[] | undefined): readonly CSheave[] => (o === undefined ? [] : Array.isArray(o) ? o : [o as CSheave]);
 export interface CheckerSegment {
   readonly from: number;
   readonly to: number;
@@ -84,7 +97,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -156,6 +169,8 @@ const RAD: CIv = [nextDown(Math.PI / 180), nextUp(Math.PI / 180)];
 /** π: Math.PI is the nearest double, so one float each way holds it. */
 const PIC: CIv = [nextDown(Math.PI), nextUp(Math.PI)];
 /** atan is increasing; Math.atan is not correctly rounded, so each end is widened by 8 floats. */
+/** e^x: increasing; Math.exp is not correctly rounded, so each end is widened by 8 floats. */
+const expC = (t: CIv): CIv => [widen(Math.exp(t[0]))[0], widen(Math.exp(t[1]))[1]];
 const atanC = (t: CIv): CIv => [widen(Math.atan(t[0]))[0], widen(Math.atan(t[1]))[1]];
 const DEG: CIv = [nextDown(180 / Math.PI), nextUp(180 / Math.PI)];
 
@@ -238,6 +253,8 @@ interface Shape {
   readonly screws: ReadonlyMap<string, { readonly slot: number; readonly lead: CIv; readonly lash: CIv }>;
   /** Stated force signs: the coupling's row counted from the end, the body's x slot, the slide direction, −1 pull or +1 push. */
   readonly signs: readonly { readonly back: number; readonly sx: number; readonly dir: P2; readonly want: number }[];
+  /** Friction drives: the leg, the drive sheave's index, μ, A, and per end the x slot, unit slide direction and mass. */
+  readonly tractions: readonly { readonly leg: string; readonly sheave: number; readonly mu: CIv; readonly A: number; readonly ends: readonly { readonly sx: number; readonly ux: CIv; readonly uy: CIv; readonly m: CIv }[] }[];
 }
 
 /** A ratio or offset: a number, or an interval [lo, hi] (tolerance, stretch). */
@@ -299,13 +316,38 @@ function shape(ch: CheckerChain): Shape | null {
   for (const l of legs) if (!known(l.a) || !known(l.b) || ch.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return null;
   // A sheave: a known link, a finite centre, a radius above zero (an interval allowed), a sense.
   for (const l of legs) {
-    const o = l.over;
-    if (o !== undefined && !(o && known(o.link) && [...o.center].every(Number.isFinite) && ratioFine(o.radius, true) && ivOf(o.radius)[0] > 0 && (o.turn === "cw" || o.turn === "ccw"))) return null;
+    if (l.over !== undefined && (Array.isArray(l.over) ? !l.over.length : !l.over)) return null;
+    if (!listOf(l.over).every((o) => o && known(o.link) && Array.isArray(o.center) && [...o.center].every(Number.isFinite) && ratioFine(o.radius, true) && ivOf(o.radius)[0] > 0 && (o.turn === "cw" || o.turn === "ccw"))) return null;
   }
   const signs: { back: number; sx: number; dir: P2; want: number }[] = [];
+  const tractions: Shape["tractions"][number][] = [];
   for (const [k, c] of couplings.entries()) {
     if (!Array.isArray(c.terms) || !c.terms.length || !ratioFine(c.offset ?? 0, false) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
       !c.terms.every((t) => ratioFine(t.ratio, true) && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
+    const tr = c.traction;
+    if (tr !== undefined) {
+      // One leg term with a positive ratio between two bodies; no taut or force beside it.
+      const leg = c.terms.length === 1 ? legs.find((l) => l.id === c.terms[0]!.joint) : undefined;
+      if (!tr || !leg || !(ivOf(c.terms[0]!.ratio)[0] > 0) || c.force !== undefined || c.taut !== undefined || leg.a === leg.b) return null;
+      const list = listOf(leg.over), at = tr.sheave ?? 0;
+      if (!Number.isInteger(at) || at < 0 || at >= list.length || !ratioFine(tr.mu, false) || !(ivOf(tr.mu)[0] >= 0)) return null;
+      if (!(typeof tr.maxAccelG === "number" && tr.maxAccelG >= 0 && tr.maxAccelG < 1)) return null;
+      const drive = tr.drive === undefined ? undefined : couplings.find((o) => o.id === tr.drive);
+      if (tr.drive !== undefined && (!drive || drive === c)) return null;
+      const ends: Shape["tractions"][number]["ends"][number][] = [];
+      for (const [side, link] of [[tr.a, leg.a], [tr.b, leg.b]] as const) {
+        const body = ch.joints.find((j) => j.id === side?.on);
+        if (!side || !body || body.kind !== "P" || body.a !== ch.ground || body.b !== link || body.id === ch.driver || s0drives(body.id)
+          || (body.stops?.min === undefined && body.stops?.max === undefined) || !ratioFine(side.mass, true) || !(ivOf(side.mass)[0] > 0)) return null;
+        if (!ch.joints.every((j) => j === body || (j.a !== link && j.b !== link))) return null;
+        if (!legs.every((l) => (l === leg ? !list.some((o) => o.link === link) : l.a !== link && l.b !== link && !listOf(l.over).some((o) => o.link === link)))) return null;
+        if (!couplings.every((o) => o === c || o === drive || o.terms.every((q) => q.joint !== body.id && q.joint !== leg.id))) return null;
+        const len = sqrtC(add(mul(pt(body.line.dir[0]), pt(body.line.dir[0])), mul(pt(body.line.dir[1]), pt(body.line.dir[1])))), inv = recipC(len);
+        ends.push({ sx: 3 * index.get(link)!, ux: mul(pt(body.line.dir[0]), inv), uy: mul(pt(body.line.dir[1]), inv), m: ivOf(side.mass) });
+      }
+      tractions.push({ leg: leg.id, sheave: at, mu: ivOf(tr.mu), A: tr.maxAccelG, ends });
+      continue;
+    }
     const f = c.force;
     if (f !== undefined) {
       if (f.carries === "both" && f.on === undefined && f.maxAccelG === undefined && !c.taut) continue;
@@ -317,7 +359,7 @@ function shape(ch: CheckerChain): Shape | null {
       const mine = new Set(c.terms.filter((t) => isLeg(t.joint)).map((t) => t.joint));
       if (!mine.size || !c.terms.every((t) => !mine.has(t.joint) || ivOf(t.ratio)[0] > 0)) return null;
       if (!ch.joints.every((j) => j === body || (j.a !== body.b && j.b !== body.b))) return null;
-      if (!legs.every((l) => mine.has(l.id) || (l.a !== body.b && l.b !== body.b && l.over?.link !== body.b))) return null;
+      if (!legs.every((l) => mine.has(l.id) || (l.a !== body.b && l.b !== body.b && !listOf(l.over).some((o) => o.link === body.b)))) return null;
       if (!couplings.every((o, m) => m === k || o.terms.every((t) => t.joint !== body.id && !mine.has(t.joint)))) return null;
       const g = f.maxAccelG, len = Math.hypot(body.line.dir[0], body.line.dir[1]);
       if (!(typeof g === "number" && g >= 0 && g < 1 && g * len * (1 + 1e-12) < Math.abs(body.line.dir[1]))) return null;
@@ -337,7 +379,7 @@ function shape(ch: CheckerChain): Shape | null {
     if ((j.kind === "P" || j.kind === "H") && !(Math.hypot(j.line.dir[0], j.line.dir[1]) > 0)) return null;
   }
   for (const l of ch.links) if (l.corners?.length && l.id !== ch.ground) corners.set(l.id, [...l.corners]);
-  return { n, index, rDriver: !drives && driver.kind === "R", drives, corners, paths, screws, signs };
+  return { n, index, rDriver: !drives && driver.kind === "R", drives, corners, paths, screws, signs, tractions };
 }
 
 function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): Dv[] {
@@ -346,7 +388,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts
 
 /** The loop equations, the joint values as functions of the unknowns, and the driver's row. With
  * several drivers, ts (when given) is each driver's own t in drivers order, in place of θ: a paving cell. */
-function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]> } {
+function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]>; betas: Map<string, readonly CIv[]> } {
   const n = s.n, zero = (): CIv[] => Array<CIv>(n).fill(Z0);
   const k0 = (x: CIv): Dv => ({ v: x, d: zero() });
   const dA = (a: Dv, b: Dv): Dv => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x, b.d[i]!)) });
@@ -425,12 +467,41 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
   const sqrtD = (a: Dv): Dv => { const v = sqrtC(a.v), h = mul(pt(0.5), recipC(v)); return { v, d: a.d.map((x) => mul(h, x)) }; };
   const recipD = (a: Dv): Dv => { const v = recipC(a.v), k = sub(Z0, mul(v, v)); return { v, d: a.d.map((x) => mul(k, x)) }; };
   const atanD = (a: Dv): Dv => { const k = recipC(add(pt(1), mul(a.v, a.v))); return { v: atanC(a.v), d: a.d.map((x) => mul(k, x)) }; };
-  const wraps = new Map<string, readonly CIv[]>();
+  const wraps = new Map<string, readonly CIv[]>(), betas = new Map<string, CIv[]>();
   for (const l of ch.legs ?? []) {
+    if (Array.isArray(l.over)) {
+      // Sheaves in a row: see the header. Kept: every T², each denominator and each wrap.
+      const nodes = [{ C: world(l.a, l.at), r: Z0, sg: 0 }, ...listOf(l.over).map((o) => ({ C: world(o.link, o.center), r: ivOf(o.radius), sg: o.turn === "ccw" ? 1 : -1 })), { C: world(l.b, l.to), r: Z0, sg: 0 }];
+      const runs: { x: Dv; y: Dv; d: Dv; T: Dv; e: CIv }[] = [], keep: CIv[] = [];
+      let len = k0(Z0);
+      for (let k = 0; k + 1 < nodes.length; k++) {
+        const P = nodes[k]!, Q = nodes[k + 1]!, x = dS(Q.C[0], P.C[0]), y = dS(Q.C[1], P.C[1]), d2 = dA(dM(x, x), dM(y, y));
+        const e = sub(mul(pt(P.sg), P.r), mul(pt(Q.sg), Q.r)), T2 = dS(d2, k0(mul(e, e)));
+        keep.push(T2.v);
+        const T = sqrtD(T2);
+        runs.push({ x, y, d: sqrtD(d2), T, e });
+        len = dA(len, T);
+      }
+      for (let i = 1; i + 1 < nodes.length; i++) {
+        const { r, sg } = nodes[i]!, a = runs[i - 1]!, b = runs[i]!;
+        // σ·cross and (−a)·b = −dot: where they lie within 90° and σ·cross keeps its sign, γ = 2·atan(σ·cross/(|a||b| − dot)) (+2π if < 0).
+        const sc = dK(dS(dM(a.y, b.x), dM(a.x, b.y)), sg), dot = dA(dM(a.x, b.x), dM(a.y, b.y)), ab = dM(a.d, b.d);
+        const near = dot.v[1] < 0 && (sc.v[0] > 0 || sc.v[1] < 0), den = near ? dS(ab, dot) : dA(ab, dot);
+        const dIn = dS(a.d, k0(mul(pt(sg), a.e))), dOut = dA(b.d, k0(mul(pt(sg), b.e)));
+        const gamma = near ? dA(k0(sc.v[1] < 0 ? mul(pt(2), PIC) : Z0), dK(atanD(dM(sc, recipD(den))), 2)) : dA(k0(PIC), dK(atanD(dM(dK(sc, -1), recipD(den))), 2));
+        const beta = dS(dS(gamma, dK(atanD(dM(a.T, recipD(dIn))), 2)), dK(atanD(dM(b.T, recipD(dOut))), 2));
+        keep.push(den.v, dIn.v, dOut.v, beta.v);
+        betas.set(l.id, [...(betas.get(l.id) ?? []), beta.v]);
+        len = dA(len, dKI(beta, r));
+      }
+      values.set(l.id, len);
+      wraps.set(l.id, keep);
+      continue;
+    }
     if (l.over) {
       // Two tangents and the arc between: see the header. Kept: tA², tB², the γ denominator and β.
-      const [Ax, Ay] = world(l.a, l.at), [Bx, By] = world(l.b, l.to), [Cx, Cy] = world(l.over.link, l.over.center);
-      const r = ivOf(l.over.radius), sg = l.over.turn === "ccw" ? 1 : -1;
+      const o = l.over as CSheave, [Ax, Ay] = world(l.a, l.at), [Bx, By] = world(l.b, l.to), [Cx, Cy] = world(o.link, o.center);
+      const r = ivOf(o.radius), sg = o.turn === "ccw" ? 1 : -1;
       const ax = dS(Ax, Cx), ay = dS(Ay, Cy), bx = dS(Bx, Cx), by = dS(By, Cy);
       const a2 = dA(dM(ax, ax), dM(ay, ay)), b2 = dA(dM(bx, bx), dM(by, by)), r2 = k0(mul(r, r));
       const ta2 = dS(a2, r2), tb2 = dS(b2, r2), tA = sqrtD(ta2), tB = sqrtD(tb2), ri = recipC(r);
@@ -439,6 +510,7 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
       const beta = dS(dS(gamma, atanD(dKI(tA, ri))), atanD(dKI(tB, ri)));
       values.set(l.id, dA(dA(tA, tB), dKI(beta, r)));
       wraps.set(l.id, [ta2.v, tb2.v, den.v, beta.v]);
+      betas.set(l.id, [beta.v]);
       continue;
     }
     const [ax, ay] = world(l.a, l.at), [bx, by] = world(l.b, l.to);
@@ -453,7 +525,7 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
     out.push(row);
   }
   // Several driver rows: no one row is the driver's, so no rate (chainRateOver declines).
-  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps };
+  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps, betas };
 }
 
 function invert(A: readonly (readonly number[])[]): number[][] | null {
@@ -584,13 +656,21 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
 
 /** Over z: every sheave leg wraps its sheave, and every stated force sign holds. */
 function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts?: readonly CIv[]): ChainFault | null {
-  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length) return null;
+  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length && !s.tractions.length) return null;
   const sys = system(ch, s, z, theta, ts);
   for (const w of sys.wraps.values()) if (!w.every((x) => x[0] > 0)) return "wrap";
   for (const q of s.signs) {
     const row = sys.rows[sys.rows.length - q.back]!;
     const G = mul(add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sx + 1]!, pt(q.dir[1]))), pt(Math.sign(q.dir[1])));
     if (!(q.want < 0 ? G[1] < 0 : G[0] > 0)) return "sign";
+  }
+  for (const q of s.tractions) {
+    const L = sys.values.get(q.leg)!, beta = sys.betas.get(q.leg)![q.sheave]!;
+    const T = q.ends.map((e) => mul(sub(Z0, mul(e.m, add(e.uy, [-q.A, q.A]))), recipC(add(mul(L.d[e.sx]!, e.ux), mul(L.d[e.sx + 1]!, e.uy)))));
+    const [Ta, Tb] = T as [CIv, CIv];
+    if (!(Ta[0] > 0 && Tb[0] > 0)) return "sign";
+    const E = expC(mul(q.mu, beta));
+    if (!(mul(E, mul(Tb, recipC(Ta)))[0] >= 1 && mul(E, mul(Ta, recipC(Tb)))[0] >= 1)) return "traction";
   }
   return null;
 }
