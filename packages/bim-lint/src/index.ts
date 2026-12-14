@@ -60,3 +60,4 @@ export { checkCarriedWitness, type CarriedCheck, type CarriedFault, type Carried
 export { cartEndBand, checkHandoff, handoffDigest, handoffVehicleTravel, HANDOFF_ASSUMES, HANDOFF_PAD, HANDOFF_SCHEMA, HANDOFF_STAGES, type HandoffAnswer, type HandoffClaims, type HandoffFixture, type HandoffRow, type HandoffStage, type HandoffStop, type HandoffWitness } from "./geometry/conveyor";
 export { cartBandOwn, checkHandoffWitness, handoffSha, type HandoffCheck, type HandoffFault } from "./geometry/conveyor-witness";
 export { SUITCASE_BASE, suitcaseScene, suitcaseVehicle, type SuitcaseSetup } from "./geometry/conveyor-templates";
+export { checkEscapement, escapementCurrent, escapementDigest, escPsiAt, ESCAPEMENT_ASSUMES, ESCAPEMENT_SCHEMA, type EscapementAnswer, type EscapementFixture, type EscapementWitness, type EscCell, type EscRow, type EscStop } from "./geometry/escapement";
