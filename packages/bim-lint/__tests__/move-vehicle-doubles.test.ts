@@ -90,8 +90,8 @@ describe("doubles: a jackknife limit at each hitch", () => {
     expect(r.halt).toMatchObject({ reason: "hitch-limit-exceeded", segment: 1, hitch: 1 });
     expect(r.halt!.detail).toContain("first hitch");
   });
-  it("a malformed double is path-invalid at the start: a tillered first trailer, a clashing id, a third trailer", () => {
-    for (const v of [rig({}, { tiller: { gain: 0.5 } }), rig({ layers: [{ id: "box", x: [0, 1], y: [0, 1], z: [0, 1] }] }), rig({ trailer: second() } as Partial<SecondTrailer>), rig({ wheelbase: 0 })])
+  it("a malformed double is path-invalid at the start: a first trailer tillered by a schedule, a clashing id, a third trailer", () => {
+    for (const v of [rig({}, { tiller: { schedule: [{ at: 0, deg: 0 }], maxSteerDeg: 30 } }), rig({ layers: [{ id: "box", x: [0, 1], y: [0, 1], z: [0, 1] }] }), rig({ trailer: second() } as Partial<SecondTrailer>), rig({ wheelbase: 0 })])
       expect(drive([straight(1000)], [], v).halt).toMatchObject({ reason: "path-invalid", segment: 0 });
   });
 });

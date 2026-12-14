@@ -89,7 +89,13 @@ export const TILLER_LAW: Assumption = {
 /** A second trailer (trailer.trailer: a B-train, a dolly train, a tug's carts). */
 export const SECOND_TRAILER: Assumption = {
   id: "vehicle-second-trailer",
-  statement: "The second trailer turns freely on one pin behind the first trailer's axle and its axle rolls without slip, so it follows the first trailer's axle as a tractrix, its hitch angle enclosed by the same validated integrator, driven by the first's enclosed heading and turn rate. Each hitch has its own declared jackknife limit. A dolly's own drawbar pivot is not modelled: draw a dolly as the second trailer.",
+  statement: "The second trailer turns freely on one pin behind the first trailer's axle and its axle rolls without slip, so it follows the first trailer's axle as a tractrix, its hitch angle enclosed by the same validated integrator, driven by the first's enclosed heading and turn rate. Each hitch has its own declared jackknife limit. A dolly's own drawbar pivot is modelled only when declared (trailer.trailer.dolly); else draw a dolly as the second trailer.",
+};
+
+/** A converter dolly (trailer.trailer.dolly: an A-dolly). */
+export const CONVERTER_DOLLY: Assumption = {
+  id: "vehicle-converter-dolly",
+  statement: "The second trailer's kingpin turns freely on the dolly's fifth wheel, and the dolly turns freely on its drawbar pin behind the first trailer's axle; the dolly's axle and the second's roll without slip. So the dolly follows the first trailer's axle and the second follows the dolly's, each angle enclosed by the same validated integrator, each with its own declared limit. The dolly itself is not swept (it runs under the second trailer's nose); a dolly that is steered or self-tracking is not modelled.",
 };
 
 /** Reversing a double, declared (trailer.trailer.reverse). */
@@ -160,7 +166,7 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
     segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs, ...(s.coupling ? { coupling: s.coupling } : {}), ...(s.partial ? { partial: true, sought: s.sought } : {}) })),
   };
-  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [spec.vehicle.trailer.tiller.schedule ? TILLER_SCHEDULE : TILLER_LAW] : []), ...(t2 ? [SECOND_TRAILER] : []), ...(t2?.reverse && spec.segments.some((g) => (g.kind === "arc" ? g.deg < 0 : g.length < 0)) ? [DOUBLE_REVERSE] : [])];
+  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle !== "front") ? [STEER_RAMP] : []), ...(spec.segments.some((g) => g.kind === "clothoid" && g.axle === "front") ? [FRONT_STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [spec.vehicle.trailer.againstTractor ? TRAILER_FOLLOWER_COUPLED : TRAILER_FOLLOWER] : []), ...(spec.vehicle.trailer?.tiller ? [spec.vehicle.trailer.tiller.schedule ? TILLER_SCHEDULE : TILLER_LAW] : []), ...(t2 ? [SECOND_TRAILER] : []), ...(t2?.dolly ? [CONVERTER_DOLLY] : []), ...(t2?.reverse && spec.segments.some((g) => (g.kind === "arc" ? g.deg < 0 : g.length < 0)) ? [DOUBLE_REVERSE] : [])];
   const touch = path.touchPossible[0];
   const contact = path.firstContact
     ? { grade: path.firstContact.grade, withId: path.firstContact.obstacle, at: path.firstContact.at }
