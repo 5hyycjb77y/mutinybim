@@ -12,14 +12,23 @@
  *    reported verdict restored. It is never upgraded: a reported Not proven stays Not proven.
  *
  * What a re-check covers depends on the witness. A vehicle (path) witness carries every obstacle pair
- * and any contact, so Clear and Blocked are both re-derived from it. A chain, fold or latch witness
- * carries the travel only: its obstacle clearance (for Clear) or its contact (for Blocked) is listed
- * under `carried`, never passed off as re-checked. Nor does a re-check compare the witness's own
- * geometry with the imported model's elements: that is carried too.
+ * and any contact, so Clear and Blocked are both re-derived from it. So does a chain witness with
+ * obstacle claims (geometry/obstacle-witness.ts): a separating axis per body piece, obstacle piece and
+ * segment for Clear, a witnessed overlap for Blocked; a forged axis or overlap is refused. What those
+ * claims list as not covered (self-contact pairs, flex envelopes) is carried. A fold or latch witness,
+ * or a chain witness without claims, carries the travel only: its obstacle clearance (for Clear) or
+ * its contact (for Blocked) is listed under `carried`, never passed off as re-checked.
+ *
+ * The witness's geometry is its own. Given `receiving` (the receiving model's solids per element id
+ * and a tolerance), a chain witness's obstacles are compared with that model: each obstacle piece must
+ * match one of the element's convex pieces, every vertex within the tolerance both ways, or the proof
+ * is refused ("model-mismatch": it holds for the sender's model, not this one). Without it, or for the
+ * moving bodies and for obstacles the witness doesn't list, the match is carried.
  */
 import { canonicalJson } from "@permitzip/bim-kernel";
 import { WITNESS_SCHEMA, checkWitness, type MoveAnswer, type MoveVerdict, type MoveWitness } from "./geometry/moves-answer";
 import type { PathWitnessSegment } from "./geometry/path-witness";
+import type { ObstacleClaims } from "./geometry/obstacle-witness";
 
 export const MOVES_PRODUCER = "MutinyBIM Moves (bim-lint checks.move)";
 
@@ -77,7 +86,36 @@ export interface ImportedProofData {
 }
 
 export type RecheckRefusal =
-  | "set-unreadable" | "witness-unreadable" | "digest-mismatch" | "witness-rejected" | "summary-mismatch" | "verdict-unsupported";
+  | "set-unreadable" | "witness-unreadable" | "digest-mismatch" | "witness-rejected" | "summary-mismatch" | "verdict-unsupported" | "model-mismatch";
+
+/** The receiving model, for comparing a witness's obstacles with it (world mm). */
+export interface ReceivingModel {
+  /** An element's convex pieces as vertex lists in world mm; null when the model has no such element or solid. */
+  readonly solids: (id: string) => readonly (readonly { readonly x: number; readonly y: number; readonly z: number }[])[] | null;
+  /** How far a witness vertex may be from the model's, and back, in mm. */
+  readonly toleranceMm: number;
+}
+
+/** A chain witness's plane point (u, v, w) in world mm. */
+function worldOf(frame: ObstacleClaims["frame"], [u, v, w]: readonly [number, number, number]): { x: number; y: number; z: number } {
+  const [ox, oy, oz] = frame.originMm;
+  return frame.plane === "xz" ? { x: u + ox, y: w, z: v + oz } : frame.plane === "yz" ? { x: w, y: u + oy, z: v + oz } : { x: u + ox, y: v + oy, z: w };
+}
+/** Each obstacle piece in the witness against the receiving model: the first that doesn't match, or null. */
+function obstacleMismatch(claims: ObstacleClaims, model: ReceivingModel): string | null {
+  const tol = model.toleranceMm;
+  const near = (a: readonly { x: number; y: number; z: number }[], b: readonly { x: number; y: number; z: number }[]) =>
+    a.every((p) => b.some((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) <= tol));
+  for (const o of claims.obstacles) {
+    const solids = model.solids(o.id);
+    if (!solids?.length) return `${o.id} is not in the receiving model`;
+    for (const [k, piece] of o.pieces.entries()) {
+      const pts = piece.points.map((q) => worldOf(claims.frame, q));
+      if (!solids.some((s) => near(pts, s) && near(s, pts))) return `${o.id} piece ${k} differs from the receiving model's by more than ${tol} mm`;
+    }
+  }
+  return null;
+}
 
 export type RecheckedProof =
   | {
@@ -103,7 +141,7 @@ const statusOf = (required: number, achieved: readonly [number, number]): string
 const MODEL_NOT_COMPARED = "that the witness's geometry is the imported model's (not compared)";
 
 /** Re-check an imported proof. Until this says "rechecked", the proof is Not proven. */
-export function recheckImportedProof(p: ImportedProofData): RecheckedProof {
+export function recheckImportedProof(p: ImportedProofData, receiving?: ReceivingModel): RecheckedProof {
   if (p.problems.length > 0) return refuse("set-unreadable", p.problems.join("; "));
   const r = p.reported;
   const claimed = VERDICT_OF[r.verdict];
@@ -118,7 +156,7 @@ export function recheckImportedProof(p: ImportedProofData): RecheckedProof {
   if (r.witnessSchema !== w.schema || r.witnessDigest !== w.digest) return refuse("digest-mismatch", "WitnessDigest or WitnessSchema differs from the witness's own");
   const check = checkWitness(w);
   if (check.status === "unchecked") return { status: "unchecked", verdict: "not_proven", reason: "no-independent-checker", detail: `no independent checker for kind ${check.kind}` };
-  if (check.status === "rejected") return refuse("witness-rejected", `${check.reason}${check.segment !== undefined ? ` at segment ${check.segment}` : ""}`);
+  if (check.status === "rejected") return refuse("witness-rejected", `${check.reason}${check.segment !== undefined ? ` at segment ${check.segment}` : ""}${check.detail ? `: ${check.detail}` : ""}`);
 
   // The summary must say what the witness says.
   const d = r.driver;
@@ -151,6 +189,26 @@ export function recheckImportedProof(p: ImportedProofData): RecheckedProof {
     const contact = pairs.some((q) => q.contactAt !== null);
     if (claimed === "clear" && (w.state !== "certified" || contact || pairs.some((q) => !(q.lower > 0)))) return refuse("verdict-unsupported", "Clear, but the witness does not clear every pair over the whole route");
     if (claimed === "blocked" && !contact) return refuse("verdict-unsupported", "Blocked, but the witness holds no contact");
+  } else if (w.kind === "chain" && check.obstacles) {
+    const o = check.obstacles, claims = w.obstacles as ObstacleClaims;
+    if (claimed === "clear" && w.state !== "certified") return refuse("verdict-unsupported", "Clear, but the witness's travel halted");
+    if (claimed === "clear" && o.contact) return refuse("verdict-unsupported", "Clear, but the witness holds a contact");
+    if (claimed === "blocked" && !reasons.some((q) => q?.reason === "contact")) return refuse("verdict-unsupported", "Blocked, with no contact reason");
+    if (claimed === "clear") {
+      if (o.clear) covers.push(`obstacle clearance: ${o.pairs} body/obstacle piece pairs, a separating axis each over every segment`);
+      else carried.push("obstacle clearance (the witness's claims do not clear every pair)");
+    }
+    if (claimed === "blocked") {
+      if (o.contact) covers.push(`the contact with ${o.contact.obstacle} over [${o.contact.at[0]}, ${o.contact.at[1]}]`);
+      else carried.push("the contact (the witness holds no re-checkable overlap)");
+    }
+    if (claimed !== "not_proven") for (const x of o.notCovered) carried.push(`${x} (checked by the sender, not in the claims)`);
+    if (receiving) {
+      const off = obstacleMismatch(claims, receiving);
+      if (off) return refuse("model-mismatch", off);
+      covers.push(`the witness's obstacles are the receiving model's solids (within ${receiving.toleranceMm} mm)`);
+      carried.push("that the moving bodies are the receiving model's, and that it has no obstacle the witness doesn't list");
+    }
   } else {
     if (claimed === "clear" && w.state !== "certified") return refuse("verdict-unsupported", "Clear, but the witness's travel halted");
     if (claimed === "blocked" && !reasons.some((q) => q?.reason === "contact")) return refuse("verdict-unsupported", "Blocked, with no contact reason");
@@ -159,6 +217,6 @@ export function recheckImportedProof(p: ImportedProofData): RecheckedProof {
   }
   if (claimed !== "not_proven" && Array.isArray(r.requirements) && r.requirements.length > 0) carried.push("each requirement row's achieved values");
   if (claimed !== "not_proven" && w.assumes.length > 0) carried.push(`the ${w.assumes.length} listed assumption${w.assumes.length === 1 ? "" : "s"}`);
-  carried.push(MODEL_NOT_COMPARED);
+  if (!(receiving && w.kind === "chain" && check.obstacles)) carried.push(MODEL_NOT_COMPARED);
   return { status: "rechecked", verdict: claimed, certifiedTo: check.certifiedTo, covers, carried, witness: w };
 }
