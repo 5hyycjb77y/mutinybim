@@ -4019,7 +4019,7 @@ export default defineScript({
 });
 ```
 
-## Fit windows using their effective sill
+## Opening effective sill
 
 Places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall.
 

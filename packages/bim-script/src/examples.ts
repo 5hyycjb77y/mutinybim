@@ -278,7 +278,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "opening-effective-sill",
-    title: "Fit windows using their effective sill",
+    title: "Opening effective sill",
     builds: "Places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall.",
     topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit"],
   },
