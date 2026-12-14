@@ -17,8 +17,13 @@
  * x = gap − reach·cos β + radius·sin β.
  * Hooke: tan θ₂ = cos β·tan θ₁, ω₂/ω₁ = cos β / (1 − sin²β·sin²θ₁) ∈ [cos β, 1/cos β]. A double Cardan in phase
  * gives θ₃ = θ₁; at a 90° phase error, tan θ₃ = cos²β·tan θ₁.
+ *
+ * The spec's declared numbers (the leaning axis, the reference pose) come from the portable trig of
+ * spatial-schema.ts, so a page and Node declare the same bytes and write the same digests. The closed forms below
+ * keep Math's trig: they are what the tests compare against, never written into a witness.
  */
 import type { CrossedRequirement, CrossedRow, CrossedSpec, V3 } from "./crossed";
+import { portableAtan, portableCosDeg, portableSinCosDeg } from "./spatial-schema";
 
 export interface CardanDrive {
   /** Joint angle, degrees (each joint of a double Cardan). */
@@ -56,7 +61,7 @@ const box = (c: V3, h: V3): V3[] => {
 
 /** The spec for a Cardan drive through a bored wall. */
 export function cardanDrive(d: CardanDrive): CrossedSpec {
-  const b = (d.beta * Math.PI) / 180, lean: V3 = [Math.cos(b), Math.sin(b), 0], leanRef: V3 = [-Math.sin(b), Math.cos(b), 0];
+  const [sb, cb] = portableSinCosDeg(d.beta), lean: V3 = [cb, sb, 0], leanRef: V3 = [-sb, cb, 0];
   const c1: V3 = [d.gap, 0, 0], leaner = d.layout === "single" ? "out" : "mid";
   const bodies = [
     { id: "in", axis: { at: [0, 0, 0] as V3, dir: [1, 0, 0] as V3 }, ref: [0, 1, 0] as V3 },
@@ -73,7 +78,7 @@ export function cardanDrive(d: CardanDrive): CrossedSpec {
   if (d.band) requirements.push({ id: "speed", kind: "speed", body: "out", band: d.band, stroke: { from: d.from, to: d.to } });
   if (d.phaseTolerance) requirements.push({ id: "phase", kind: "phase", body: "out", offset: 0, tolerance: d.phaseTolerance, stroke: { from: d.from, to: d.to } });
   const reference: Record<string, number> = {};
-  for (const x of bodies) if (x.id !== "in") reference[x.id] = d.layout === "double" && x.id === "out" ? (d.phase ? closedDouble(d.beta, d.phase, d.from) : d.from) : hookeOut(d.beta, d.from);
+  for (const x of bodies) if (x.id !== "in") reference[x.id] = d.layout === "double" && x.id === "out" ? (d.phase ? portableDouble(d.beta, d.phase, d.from) : d.from) : portableHooke(d.beta, d.from);
   return {
     bodies, driver: "in", rows, from: d.from, to: d.to, reference, requirements,
     pieces: [
@@ -83,6 +88,15 @@ export function cardanDrive(d: CardanDrive): CrossedSpec {
     walls: [{ id: "sleeve", axis: { at: [0, 0, 0], dir: [1, 0, 0] }, bore: d.bore, thickness: d.thickness }],
   };
 }
+
+/** tan(θo − k·180°) = c·tan(θi − k·180°)^(±1), continuous, in portable trig (degrees). */
+function portableTanLaw(c: number, theta: number, inverse: boolean): number {
+  const k = Math.round(theta / 180), [s, co] = portableSinCosDeg(theta - 180 * k);
+  const t = inverse ? s / (c * co) : (c * s) / co;
+  return (portableAtan(t) * 180) / Math.PI + 180 * k;
+}
+const portableHooke = (betaDeg: number, theta1: number) => portableTanLaw(portableCosDeg(betaDeg), theta1, false);
+const portableDouble = (betaDeg: number, phase: number, theta1: number) => portableTanLaw(portableCosDeg(betaDeg), portableHooke(betaDeg, theta1) - phase, true) + phase;
 
 /** Closed form: the Hooke output angle, continuous in θ₁ (degrees), tan θ₂ = cos β·tan θ₁ on the branch through 0. */
 export function hookeOut(betaDeg: number, theta1: number): number {

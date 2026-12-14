@@ -2,14 +2,14 @@
 /**
  * Independent checker for the 3D tier "M" (crossed.ts): bodies turning on fixed axes in different world planes,
  * coupled by ratio rows (bevel, worm) and the Hooke closed-form row (Cardan joint), with requirement rows and
- * contact against fixed bored walls. Witness schema `mutiny.spatial/1`, kind "crossed" (the envelope is
- * spatial-schema.ts; this file keeps the literal). Any other kind is refused ("kind"). A witness under the legacy
- * string `mutiny.witness.spatial/1`, written before the envelope was unified, has no envelope `digest`: it is read
- * as before and said "legacy schema".
+ * contact against fixed bored walls. Witness schema `mutiny.spatial/2`, kind "crossed" (the envelope and its digest
+ * rule are spatial-schema.ts; this file keeps the literal and its own stored-path table). Any other kind is refused
+ * ("kind"). Read as "legacy schema", digests checked as they were written then: `mutiny.spatial/1` (round 14, digests
+ * over every number, engine trig included) and `mutiny.witness.spatial/1` (no envelope `digest`).
  *
  * ZERO IMPORTS. Its own interval arithmetic (each result rounded to nearest, then stepped one float outward), its
  * own cos and sin (Math.cos/sin widened by 8 ulps, with every peak k·π/2 located against an enclosure of π), its
- * own canonical JSON and SHA-256 for the two digests. Nothing is read from the solver; every number the witness
+ * own canonical JSON and SHA-256 for the digests (over the witness as written, never over a number it computed). Nothing is read from the solver; every number the witness
  * states is either an input (the spec), a certificate this file re-verifies (boxes, preconditioners), or a claim
  * this file re-derives and compares (β, requirement rows, obstacle forms, the verdict, the verified range).
  *
@@ -118,12 +118,14 @@ export interface CrossedWitnessC {
   readonly travelDigest: string;
   readonly obstacles: CrossedObstaclesC;
   readonly obstacleDigest: string;
-  /** The whole envelope's digest (absent only under the legacy schema). */
+  /** The envelope's declared digest (absent only under `mutiny.witness.spatial/1`). */
   readonly digest?: string;
+  /** Every number as written (absent under the legacy schemas). */
+  readonly storedDigest?: string;
 }
 
 export type CrossedFault =
-  | "schema" | "kind" | "digest" | "spec" | "beta" | "reference" | "segment-range" | "segment-shape" | "krawczyk" | "join"
+  | "schema" | "kind" | "digest" | "travel-digest" | "obstacle-digest" | "stored-digest" | "spec" | "beta" | "reference" | "segment-range" | "segment-shape" | "krawczyk" | "join"
   | "travel-state" | "row-input" | "row-missing" | "row-spec" | "row-enclosure" | "row-range" | "row-status"
   | "obstacle-input" | "obstacle-clear" | "obstacle-contact" | "verdict" | "verified";
 export interface CrossedOwnRow { readonly id: string; readonly status: "met" | "short" | "not_proven"; readonly verified: readonly [number, number] | null; readonly enclosure: CIv | null; readonly at: readonly [number, number] | null; readonly pieces: readonly CrossedRowPieceC[] }
@@ -135,9 +137,11 @@ export type CrossedVerdictC =
       readonly legacy?: string }
   | { readonly ok: false; readonly reason: CrossedFault; readonly segment?: number; readonly detail?: string };
 
-export const SPATIAL_SCHEMA = "mutiny.spatial/1";
+export const SPATIAL_SCHEMA = "mutiny.spatial/2";
 /** The string crossed witnesses carried before the spatial envelope was unified (14 Dec 2026); still read. */
 export const LEGACY_CROSSED_SCHEMA = "mutiny.witness.spatial/1";
+/** Round 14's envelope (14 Dec 2026): digests over every number as written, engine trig included; still read. */
+export const ROUND14_SPATIAL_SCHEMA = "mutiny.spatial/1";
 /** β must stay below 75°: cos β above this (cos 75°). At 90° the Hooke row's ∂/∂θ₂ vanishes. */
 export const COS_BETA_LIMIT = 0.25881904510252074;
 
@@ -247,6 +251,39 @@ function sha256Hex(s: string): string {
 export function spatialDigest(part: unknown): string {
   if (!finiteAll(part)) throw new Error("non-finite number in a witness part");
   return `sha256:${sha256Hex(JSON.stringify(sortKeys(part)))}`;
+}
+
+/**
+ * Stored paths (spatial-schema.ts): the proof's layout and every number that comes through engine trig, left out of
+ * travelDigest, obstacleDigest and digest, and sealed as written by storedDigest. The rest is the question and its
+ * answer.
+ */
+export const CROSSED_TRAVEL_STORED: readonly string[] = ["segments", "betas[].deg", "betas[].cos", "rows[].enclosure", "rows[].pieces", "rows[].at", "halt.detail"];
+export const CROSSED_OBSTACLES_STORED: readonly string[] = ["claims"];
+/** The declared view of a witness part: the part with its stored paths left out. */
+export function declaredView(v: unknown, stored: readonly string[], p = ""): unknown {
+  if (Array.isArray(v)) return v.map((x) => declaredView(x, stored, `${p}[]`));
+  if (v !== null && typeof v === "object") {
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) { const q = p ? `${p}.${k}` : k; if (!stored.includes(q)) o[k] = declaredView(x, stored, q); }
+    return o;
+  }
+  return v;
+}
+/** The four digests of a `mutiny.spatial/2` crossed witness, from the witness as written (its own digests ignored). */
+export function crossedSeals(w: CrossedWitnessC): { travelDigest: string; obstacleDigest: string; storedDigest: string; digest: string } {
+  const travelDigest = spatialDigest(declaredView(w.travel, CROSSED_TRAVEL_STORED));
+  const obstacleDigest = spatialDigest(declaredView(w.obstacles, CROSSED_OBSTACLES_STORED));
+  const { digest: _d, storedDigest: _s, ...body } = w;
+  const { travel: _t, obstacles: _o, ...head } = body;
+  return { travelDigest, obstacleDigest, storedDigest: spatialDigest(body), digest: spatialDigest(head) };
+}
+/** A crossed witness with every digest written afresh (the obstacle part's travelDigest too). */
+export function sealCrossed<W extends CrossedWitnessC>(w: W): W {
+  const x = { ...w, schema: SPATIAL_SCHEMA };
+  const t = crossedSeals(x).travelDigest, y = { ...x, travelDigest: t, obstacles: { ...x.obstacles, travelDigest: t } };
+  const z = { ...y, obstacleDigest: crossedSeals(y).obstacleDigest }, s = crossedSeals(z);
+  return { ...z, storedDigest: s.storedDigest, digest: s.digest } as W;
 }
 
 // ---------------------------------------------------------------- geometry (own)
@@ -405,14 +442,24 @@ function rowOwn(req: CrossedRequirementC, segments: readonly CrossedSegmentC[], 
 
 /** Re-check a crossed-axes witness in this file's own arithmetic. */
 export function checkCrossedWitness(w: CrossedWitnessC): CrossedVerdictC {
-  if (!w || (w.schema !== SPATIAL_SCHEMA && w.schema !== LEGACY_CROSSED_SCHEMA)) return { ok: false, reason: "schema" };
+  if (!w || (w.schema !== SPATIAL_SCHEMA && w.schema !== ROUND14_SPATIAL_SCHEMA && w.schema !== LEGACY_CROSSED_SCHEMA)) return { ok: false, reason: "schema" };
   if (w.kind !== "crossed") return { ok: false, reason: "kind", detail: `a ${String(w.kind)} witness: this checker reads kind "crossed"` };
   if (!w.travel || !w.obstacles) return { ok: false, reason: "schema" };
-  const legacy = w.schema === LEGACY_CROSSED_SCHEMA ? "legacy schema: mutiny.witness.spatial/1 (written before the spatial envelope)" : undefined;
+  const legacy = w.schema === LEGACY_CROSSED_SCHEMA ? "legacy schema: mutiny.witness.spatial/1 (written before the spatial envelope)"
+    : w.schema === ROUND14_SPATIAL_SCHEMA ? "legacy schema: mutiny.spatial/1 (round 14: digests over engine trig)" : undefined;
   try {
-    if (!legacy && typeof w.digest !== "string") return { ok: false, reason: "digest", detail: "no envelope digest" };
-    if (w.digest !== undefined) { const { digest, ...body } = w; if (spatialDigest(body) !== digest) return { ok: false, reason: "digest" }; }
-    if (spatialDigest(w.travel) !== w.travelDigest || spatialDigest(w.obstacles) !== w.obstacleDigest || w.obstacles.travelDigest !== w.travelDigest) return { ok: false, reason: "digest" };
+    if (w.schema === SPATIAL_SCHEMA) {
+      if (typeof w.digest !== "string" || typeof w.storedDigest !== "string") return { ok: false, reason: "digest", detail: "no envelope digest" };
+      const s = crossedSeals(w);
+      if (s.travelDigest !== w.travelDigest || w.obstacles.travelDigest !== w.travelDigest) return { ok: false, reason: "travel-digest" };
+      if (s.obstacleDigest !== w.obstacleDigest) return { ok: false, reason: "obstacle-digest" };
+      if (s.storedDigest !== w.storedDigest) return { ok: false, reason: "stored-digest" };
+      if (s.digest !== w.digest) return { ok: false, reason: "digest" };
+    } else {
+      if (w.schema === ROUND14_SPATIAL_SCHEMA && typeof w.digest !== "string") return { ok: false, reason: "digest", detail: "no envelope digest" };
+      if (w.digest !== undefined) { const { digest, ...body } = w; if (spatialDigest(body) !== digest) return { ok: false, reason: "digest" }; }
+      if (spatialDigest(w.travel) !== w.travelDigest || spatialDigest(w.obstacles) !== w.obstacleDigest || w.obstacles.travelDigest !== w.travelDigest) return { ok: false, reason: "digest" };
+    }
   } catch { return { ok: false, reason: "digest" }; }
   const tr = w.travel, spec = tr.spec, order = solveOrder(spec);
   if (typeof order === "string") return { ok: false, reason: "spec" };

@@ -12,7 +12,7 @@
  *  - all of it in plain node in well under 5 s, and a Set under 1.5 s.
  */
 import { certifyChain } from "../src/geometry/chain";
-import { carriedDigestOf, carriedEnclose, carriedExcess, carriedPoseAt, carriedTravelDigestOf, checkCarriedMove, jibHookAt, luffCylinderLength, slewingJib, type CarriedWitness, type SlewingJibDims } from "../src/geometry/carried";
+import { carriedDigestOf, carriedEnclose, carriedExcess, carriedPoseAt, checkCarriedMove, jibHookAt, luffCylinderLength, sealCarried, slewingJib, type CarriedWitness, type SlewingJibDims } from "../src/geometry/carried";
 import { checkCarriedWitness, type CarriedWitnessIn } from "../src/geometry/carried-witness";
 import { canonicalJson } from "@permitzip/bim-kernel";
 
@@ -27,10 +27,7 @@ const check = (w: CarriedWitness) => checkCarriedWitness(w as unknown as Carried
 function forge(w: CarriedWitness, f: (x: any) => void): CarriedWitness {
   const x = structuredClone(w) as any;
   f(x);
-  x.travelDigest = carriedTravelDigestOf(x.travel);
-  const { digest: _d, ...body } = x;
-  x.digest = carriedDigestOf(body);
-  return x;
+  return sealCarried(x) as CarriedWitness;
 }
 const reason = (w: CarriedWitness) => { const c = check(w); return c.status === "rejected" ? c.reason : `accepted:${c.verdict}`; };
 const hook = (d: SlewingJibDims) => ({ body: { link: "jib", pieces: [] }, point: [d.jib ?? 30000, 0] as const, w: 0 });
@@ -183,7 +180,7 @@ describe("tamper mutations (each re-digested)", () => {
   it("refuses an edit without re-digesting, and a stale travel digest", () => {
     const x = structuredClone(clear) as any;
     x.obstacles.clearTo = 0.5;
-    expect(reason(x)).toBe("digest");
+    expect(reason(x)).toBe("obstacle-digest");
     const y = structuredClone(clear) as any;
     y.travel.carrier.drivers[1].to = 61;
     const { digest: _d, ...body } = y;

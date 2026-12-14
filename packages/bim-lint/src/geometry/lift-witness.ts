@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Independent checker for a lift witness (`mutiny.spatial/1`, kind "lift"; lift.ts makes them).
+ * Independent checker for a lift witness (`mutiny.spatial/2`, kind "lift"; lift.ts makes them).
  *
  * It imports nothing from the solver: from chain-witness.ts only its public verdict checkChainWitness, which
  * re-proves the planar travel; from the kernel only canonical JSON and SHA-256. Its own interval arithmetic:
  * each result rounded to nearest, then stepped one float outward; cos and sin widened by 2^-50 absolute, with
  * ±1 wherever a peak may lie (ECMA-262 bounds neither, real engines are within an ulp).
  *
- *  0. Envelope (spatial-schema.ts): schema "mutiny.spatial/1" and kind "lift"; any other kind is refused ("kind"),
- *     a crossed witness under the legacy string `mutiny.witness.spatial/1` included. A lift witness with no
- *     obstacleDigest was written before the envelope was unified: read as before, and said "legacy schema".
- *  1. Digests: travelDigest over the travel part alone, obstacleDigest over the obstacle part, digest over the
- *     whole envelope without itself.
+ *  0. Envelope (spatial-schema.ts): schema "mutiny.spatial/2" and kind "lift"; any other kind is refused ("kind"),
+ *     a crossed witness under the legacy string `mutiny.witness.spatial/1` included. Read as "legacy schema", with
+ *     its digests checked as they were written then: `mutiny.spatial/1` (round 14: digests over every number,
+ *     engine trig included), and with no obstacleDigest (written before the envelope was unified).
+ *  1. Digests (spatial-schema.ts): travelDigest over the travel's declared view (LIFT_TRAVEL_STORED left out),
+ *     obstacleDigest over the obstacle part's, digest over the envelope's head, storedDigest over every number as
+ *     written. All from the witness as written; this file never hashes a number it computed.
  *  2. Travel: checkChainWitness accepts the planar segments; it stops at certifiedTo; the state says so.
  *  3. Lift: every law is well formed, and per segment the checker's own w (re-derived from the law and the
  *     joint values the chain checker backed; the driver's own value where the law reads the driver) lies in
@@ -35,7 +37,7 @@ import { checkChainWitness, type CheckerChain, type CheckerSegment } from "./cha
 
 type Iv = readonly [number, number];
 type Q2 = readonly [number, number];
-export type LiftFault = "schema" | "kind" | "digest" | "travel-digest" | "obstacle-digest" | "travel" | "range" | "lift" | "reference" | "precond" | "scene" | "cells" | "separator" | "contact" | "hold" | "verdict";
+export type LiftFault = "schema" | "kind" | "digest" | "travel-digest" | "obstacle-digest" | "stored-digest" | "travel" | "range" | "lift" | "reference" | "precond" | "scene" | "cells" | "separator" | "contact" | "hold" | "verdict";
 export type LiftCheck =
   | { readonly status: "ok"; readonly verdict: "clear" | "blocked" | "not_proven";
       readonly verified: { readonly travel: Iv; readonly clear: Iv; readonly hold?: Iv };
@@ -107,9 +109,32 @@ interface Claims {
   bodies: readonly { link: string; pieces: readonly Piece[] }[]; obstacles: readonly { id: string; pieces: readonly Piece[] }[];
   cells: readonly Cell[]; clearTo: number; holdClearTo?: number; contact: Contact | null; verdict: string; stop: unknown; form: unknown;
 }
-export interface LiftWitnessIn { schema: string; kind: string; travel: Travel; travelDigest: string; obstacles: Claims; obstacleDigest?: string; assumes: unknown; arithmetic: unknown; digest: string }
+export interface LiftWitnessIn { schema: string; kind: string; travel: Travel; travelDigest: string; obstacles: Claims; obstacleDigest?: string; storedDigest?: string; assumes: unknown; arithmetic: unknown; digest: string }
 
 const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
+/** Stored paths (spatial-schema.ts): the proof's layout, numbers that come through engine trig, free text that may quote them. */
+export const LIFT_TRAVEL_STORED: readonly string[] = ["segments", "lift", "reference.poses", "precond", "halt.detail"];
+export const LIFT_OBSTACLES_STORED: readonly string[] = ["cells", "contact.from", "contact.to", "contact.seg", "contact.plan", "contact.height", "stop.detail"];
+function declaredView(v: unknown, stored: readonly string[], p = ""): unknown {
+  if (Array.isArray(v)) return v.map((x) => declaredView(x, stored, `${p}[]`));
+  if (v !== null && typeof v === "object") {
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) { const q = p ? `${p}.${k}` : k; if (!stored.includes(q)) o[k] = declaredView(x, stored, q); }
+    return o;
+  }
+  return v;
+}
+/** The four digests of a `mutiny.spatial/2` lift witness, from the witness as written (its own digests ignored). */
+export function liftSeals(w: { travel: unknown; obstacles: unknown; digest?: unknown; storedDigest?: unknown }): { travelDigest: string; obstacleDigest: string; storedDigest: string; digest: string } {
+  const { digest: _d, storedDigest: _s, ...body } = w;
+  const { travel: _t, obstacles: _o, ...head } = body;
+  return { travelDigest: sha(declaredView(w.travel, LIFT_TRAVEL_STORED)), obstacleDigest: sha(declaredView(w.obstacles, LIFT_OBSTACLES_STORED)), storedDigest: sha(body), digest: sha(head) };
+}
+/** A lift witness with every digest written afresh. */
+export function sealLift<W extends { travel: unknown; obstacles: unknown }>(w: W): W & { travelDigest: string; obstacleDigest: string; storedDigest: string; digest: string } {
+  const a = liftSeals(w), x = { ...w, travelDigest: a.travelDigest, obstacleDigest: a.obstacleDigest }, b = liftSeals(x);
+  return { ...x, storedDigest: b.storedDigest, digest: b.digest };
+}
 function allFinite(v: unknown): boolean {
   if (typeof v === "number") return Number.isFinite(v);
   if (Array.isArray(v)) return v.every(allFinite);
@@ -205,16 +230,25 @@ const pieceOk = (p: Piece | undefined) => !!p && Array.isArray(p.foot) && p.foot
 
 /** Re-check a lift witness. */
 export function checkLiftWitness(w: LiftWitnessIn): LiftCheck {
-  if (w?.schema !== "mutiny.spatial/1" && w?.schema !== "mutiny.witness.spatial/1") return reject("schema");
+  if (w?.schema !== "mutiny.spatial/2" && w?.schema !== "mutiny.spatial/1" && w?.schema !== "mutiny.witness.spatial/1") return reject("schema");
   if (w.kind !== "lift") return reject("kind", `a ${String(w.kind)} witness: this checker reads kind "lift"`);
-  if (w.schema !== "mutiny.spatial/1" || !w.travel || !w.obstacles) return reject("schema");
-  const { digest, ...body } = w;
-  if (!allFinite(body)) return reject("digest", "a number is not finite");
-  if (sha(body) !== digest) return reject("digest");
+  if (w.schema === "mutiny.witness.spatial/1" || !w.travel || !w.obstacles) return reject("schema");
+  if (!allFinite(w)) return reject("digest", "a number is not finite");
   const t = w.travel;
-  if (sha(t) !== w.travelDigest) return reject("travel-digest");
-  const legacy = w.obstacleDigest === undefined ? "legacy schema: no obstacleDigest (written before the spatial envelope)" : undefined;
-  if (!legacy && sha(w.obstacles) !== w.obstacleDigest) return reject("obstacle-digest");
+  let legacy: string | undefined;
+  if (w.schema === "mutiny.spatial/2") {
+    const s = liftSeals(w);
+    if (s.travelDigest !== w.travelDigest) return reject("travel-digest");
+    if (s.obstacleDigest !== w.obstacleDigest) return reject("obstacle-digest");
+    if (s.storedDigest !== w.storedDigest) return reject("stored-digest");
+    if (s.digest !== w.digest) return reject("digest");
+  } else {
+    const { digest, ...body } = w;
+    if (sha(body) !== digest) return reject("digest");
+    if (sha(t) !== w.travelDigest) return reject("travel-digest");
+    legacy = w.obstacleDigest === undefined ? "legacy schema: no obstacleDigest (written before the spatial envelope)" : "legacy schema: mutiny.spatial/1 (round 14: digests over engine trig)";
+    if (w.obstacleDigest !== undefined && sha(w.obstacles) !== w.obstacleDigest) return reject("obstacle-digest");
+  }
 
   // 2. The planar travel.
   const ch = t.chain, drv = t.driver;
