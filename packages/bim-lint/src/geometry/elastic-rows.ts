@@ -68,9 +68,14 @@ export function grade(value: I, allow: I): RowStatus {
 }
 const row = (id: ElasticRowId, value: I, allow: I, unit: ElasticRow["unit"], why: string, status = grade(value, allow)): ElasticRow =>
   ({ id, status, value: [value[0], value[1]], limit: allow[0], unit, why });
-/** A refusal: not_proven, the enclosure if one is known (else [0, 0]) and limit 0 (no allowable could be formed). */
+/** A refusal: not_proven, the enclosure if one is known (else [0, 0]) and limit 0 (no allowable could be formed),
+ *  flagged `refused` so a reader never takes the 0 for an allowable. */
 const refuse = (id: ElasticRowId, unit: ElasticRow["unit"], why: string, value: I = [0, 0]): ElasticRow =>
-  ({ id, status: "not_proven", value: [value[0], value[1]], limit: 0, unit, why });
+  ({ id, status: "not_proven", value: [value[0], value[1]], limit: 0, unit, why, refused: true });
+/** Whether a row's limit is a placeholder (a refusal), for rows built before the `refused` flag as well. */
+export const rowRefused = (r: ElasticRow): boolean => r.refused === true;
+/** A row's reading sense: "ge" for reach and stability margins, else "le" (the default when absent). */
+export const rowSense = (r: ElasticRow): "le" | "ge" => r.sense ?? (r.id === "trace-reach" || r.id === "stability" ? "ge" : "le");
 
 // ---------------------------------------------------------------- declarations
 /** Why a declared safety factor can't be used, or null. Undeclared is a refusal, never a default. */

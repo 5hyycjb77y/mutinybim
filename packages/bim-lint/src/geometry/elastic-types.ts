@@ -82,4 +82,10 @@ export interface ElasticRow {
   readonly unit: "mm" | "um" | "MPa" | "cycles" | "ratio";
   /** Why: the witnessed pose or cell for a short, the unresolved one for not_proven. */
   readonly why: string;
+  /** Which way the row reads: "le" (value ≤ limit is met: stresses, errors, ratios against 1) or "ge" (value ≥ limit
+   *  is met: reach, a stability margin above 0). Absent means "le", as every row was read before the field existed. */
+  readonly sense?: "le" | "ge";
+  /** Set on a refusal: no allowable could be formed (a missing factor, record or limit), so `limit` is a placeholder
+   *  (0) and not an allowable a reader can rely on. Absent means the limit is real. */
+  readonly refused?: true;
 }

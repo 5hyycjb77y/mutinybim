@@ -2,7 +2,7 @@
 import type { ElasticMaterial, StressHistory } from "../src/geometry/elastic-types";
 import {
   cantileverSurfaceStrain, deratedEndurance, designMarginRow, fatigueRow, factorProblem, firstCycleYieldRow, marinSurface, materialRows, modelValidityRow,
-  provenTurns, reduceHistory, reduceStrainHistory, stressFromStrain, vonMisesPlane, type StressCycle,
+  provenTurns, reduceHistory, reduceStrainHistory, rowRefused, rowSense, stressFromStrain, vonMisesPlane, type StressCycle,
 } from "../src/geometry/elastic-rows";
 import { expI, lnI, mul, powI, pt, recip, sqr, type I } from "../src/geometry/interval";
 
@@ -176,5 +176,19 @@ describe("strain first: E once, never through a stiffness", () => {
     if (!once.ok || !each.ok) throw new Error("refused");
     expect(holds(once.cycle.mean, 0) && once.cycle.mean[1] - once.cycle.mean[0] < 1e-9).toBe(true);
     expect(width(each.cycle.mean)).toBeGreaterThan(19); // each sample took its own E: the mean smears ±10 MPa
+  });
+});
+
+describe("elastic-types additions: sense and refused (round 18 close-out)", () => {
+  it("a refusal is flagged, so its placeholder limit 0 is never read as an allowable; a graded row is not", () => {
+    const r = designMarginRow(pt(100), steel, {});
+    expect(r.refused).toBe(true); expect(rowRefused(r)).toBe(true); expect(r.limit).toBe(0);
+    const g = designMarginRow(pt(100), steel, { ny: 2 });
+    expect(g.refused).toBeUndefined(); expect(rowRefused(g)).toBe(false);
+  });
+  it("sense: absent reads ≤, except reach and stability, which read ≥", () => {
+    expect(rowSense(designMarginRow(pt(100), steel, { ny: 2 }))).toBe("le");
+    expect(rowSense({ id: "trace-reach", status: "met", value: [2, 2], limit: 1.8, unit: "mm", why: "" })).toBe("ge");
+    expect(rowSense({ id: "stability", status: "met", value: [0.9, 1], limit: 0, unit: "ratio", why: "", sense: "ge" })).toBe("ge");
   });
 });

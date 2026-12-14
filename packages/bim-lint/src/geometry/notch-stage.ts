@@ -571,7 +571,8 @@ export function notchRows(f: NotchStageFixture, factors: SafetyFactors, cells: r
     else if (complete) rows.push({ id: "stability", status: "met", value: r, limit: 0, unit: "ratio", why: "reduced Hessian (ratio to the springs' alone) above 0 in every cell: a strict local minimum all the way" });
     else rows.push({ id: "stability", status: "not_proven", value: r, limit: 0, unit: "ratio", why: `the stroke is certified only to F = ${lastTo} N (${stop})` });
   }
-  return rows;
+  // Reach and the stability margin read "≥" (elastic-types `sense`); every other row reads "≤".
+  return rows.map((r) => (r.id === "trace-reach" || r.id === "stability" ? { ...r, sense: "ge" as const } : r));
 }
 
 // ---------------------------------------------------------------- the answer
@@ -585,6 +586,7 @@ export const notchDigests = (w: Omit<NotchStageWitness, "travelDigest" | "equili
 const refusalRows = (why: string): ElasticRow[] =>
   (["trace-reach", "trace-straightness", "return-home", "model-validity", "design-margin-yield", "first-cycle-yield", "fatigue", "stability"] as const).map((id) => ({
     id, status: "not_proven", value: [0, 0], limit: 0, unit: id === "trace-reach" ? "mm" : id.startsWith("trace") || id === "return-home" ? "um" : id === "fatigue" || id === "stability" ? "ratio" : "MPa", why,
+    refused: true, ...(id === "trace-reach" || id === "stability" ? { sense: "ge" } : {}),
   }));
 
 /** Prove the stage's rows for one stroke under the declared load. `factors` are decision inputs (never defaulted). */
