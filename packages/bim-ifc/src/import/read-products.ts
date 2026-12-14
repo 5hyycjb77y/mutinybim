@@ -8,6 +8,7 @@ import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-eviden
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, THERMAL_UNIT_TYPE, glassLabel, glassLayerCount, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "../glazing-pset";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
 import { UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
+import { MOVE_PROOF_SET } from "../kinematics";
 import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes, type StatedEnumAttribute } from "../schema-ifc4x3";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
@@ -492,7 +493,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         const set = file.entities.get(p);
         if (set?.type !== "IFCPROPERTYSET") continue;
         const name = str(set.args[2]);
-        if (!name) continue;
+        // A Moves proof is a report, not a value: it never lands in the model as one (readMoveProofs reads it).
+        if (!name || name === MOVE_PROOF_SET) continue;
         const into = (out[name] ??= {});
         for (const propId of refs(set.args[4])) {
           const prop = file.entities.get(propId);
@@ -743,7 +745,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     for (const id of setIds) {
       const set = file.entities.get(id);
       const name = set ? str(set.args[2]) : null;
-      if (!set || !name) continue;
+      if (!set || !name || name === MOVE_PROOF_SET) continue;
       if (set.type === "IFCPROPERTYSET") {
         for (const propId of refs(set.args[4])) {
           const prop = file.entities.get(propId);

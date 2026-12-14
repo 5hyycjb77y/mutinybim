@@ -96,6 +96,7 @@ import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_
 import { ownAttributes, predefinedTypes, statedEnumMembers, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
 import { UnitSet } from "./units";
+import { MOVE_PROOF_SET, moveProofSet, type MoveProofRecord } from "./kinematics";
 
 /**
  * Kernel model → IFC 4.3 ADD2 (KERNEL-FOUNDATION §4.3).
@@ -137,6 +138,12 @@ export interface IfcExportOptions {
   readonly fileName?: string;
   readonly author?: string;
   readonly organization?: string;
+  /**
+   * Moves proofs to carry, one per moving element (bim-lint `moveProofRecord`), each written as a
+   * `MutinyBIM_MoveProof` set on its element (kinematics.ts). Only these records write that set: a
+   * value a model holds under it (an imported proof kept as a plain value) is never re-exported as a claim.
+   */
+  readonly moveProofs?: readonly MoveProofRecord[];
 }
 
 export interface IfcExportCounts {
@@ -638,6 +645,11 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   const warnings: string[] = [];
   const missingProxyClasses = new Map<string, number>();
   const warn = (s: string) => warnings.push(s);
+  const proofOf = new Map<string, MoveProofRecord>();
+  for (const p of opts.moveProofs ?? []) {
+    if (proofOf.has(p.elementId)) warn(`Two Moves proofs name ${p.elementId}; the last one is written.`);
+    proofOf.set(p.elementId, p);
+  }
   /**
    * The width axis a body is swept with, found by walking what the record joins. A neighbour a store holds in a shape
    * no command would write can make that walk throw: the record itself is sound, so its body is still written, turned
@@ -875,6 +887,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const element = els[key];
     // Parts and load points have their own value schemas and exporters.
     if (element && element.kind !== "part" && element.kind !== "load_point" && "values" in element && element.values) parameterValues(bag, element.values, undefined, entity);
+    // A proof set comes only from a proof record, never from a stored value.
+    bag.psets.delete(MOVE_PROOF_SET);
+    const proof = proofOf.get(key);
+    if (proof) moveProofSet(bag, proof);
     if (bag.empty) return [];
     const written = writeSets(g, units, bag, (name) => guids.derived(`set:${key}:${name}`));
     for (const w of written) {
@@ -2219,6 +2235,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   }
   // Only fittings that are in the file: one whose writer failed was taken back with its covering.
   const shapeless = [...shapelessInsulation].filter((id) => guids.byRecord[id] !== undefined).length;
+  const unproven = [...proofOf.keys()].filter((id) => guids.byRecord[id] === undefined).sort();
+  if (unproven.length > 0) warn(`${unproven.length} Moves proof${unproven.length === 1 ? " names an element" : "s name elements"} not in the file, so not written: ${unproven.slice(0, 5).join(", ")}${unproven.length > 5 ? ", …" : ""}.`);
   if (shapeless > 0) warn(`Insulation on ${shapeless} fitting${shapeless === 1 ? " is" : "s is"} in the file with its thickness and material but no shape: a shape around a fitting isn't written yet.`);
   return {
     text,

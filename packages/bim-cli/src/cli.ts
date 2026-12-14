@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { exportIfc } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, canonicalJson, elementValues, FederationError, payloadDigest, sceneToSvg, type ElementKind, type ModelState } from "@permitzip/bim-kernel";
-import { compareSharedSiteClashes, RULESETS, type Ruleset } from "@permitzip/bim-lint";
+import { checkWitness, compareSharedSiteClashes, moveProofRecord, RULESETS, type MoveWitness, type Ruleset } from "@permitzip/bim-lint";
 import { renderScriptRequests } from "@permitzip/bim-mcp";
 import { runExample, runScriptThroughCoreTools, type CoreToolRun } from "@permitzip/bim-mcp/examples";
 import { parseArgs as parseMcpArgs, startCli, starterModel, startInMemoryModelServer, type LocalPacksFactory } from "@permitzip/bim-mcp/local";
@@ -65,7 +65,9 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   site-clashes <first.model.json> <second.model.json> --first-sha256 <sha256:hash> --second-sha256 <sha256:hash>
     --first-ids <id,id,...> --second-ids <id,id,...> --search-mm <n> [--section-z-mm <n>]
                                                 inspect selected cross-source clashes in the common saved datum, without model edits
-  export ifc <file> --out <file.ifc> [--name <project name>] [--time <iso>]
+  export ifc <file> --out <file.ifc> [--name <project name>] [--time <iso>] [--moves <proofs.json>]
+                                                --moves: [{ elementId, proof }] from checks.move, each written as a
+                                                MutinyBIM_MoveProof set once its witness re-checks
   export quantities <file> --sheet <number | id> --schedule <view id> --revision <n>
                                                 --out <file.zip> [--snapshot-sha256 <hash>]
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
@@ -440,7 +442,9 @@ async function cmdExport(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   if (!target) throw new UsageError("Give --out <file.ifc>.");
   const model = await readModel(io, file);
   const fileName = target.split(/[\\/]/).pop() ?? target;
-  const result = exportIfc({ model, project: { id: model.modelId, name: p.named.get("name") ?? model.modelId }, timeStamp: p.named.get("time") ?? (io.now ? io.now() : new Date().toISOString()), fileName });
+  const movesFile = p.named.get("moves");
+  const moveProofs = movesFile ? await readMoveProofsFile(io, movesFile) : undefined;
+  const result = exportIfc({ model, project: { id: model.modelId, name: p.named.get("name") ?? model.modelId }, timeStamp: p.named.get("time") ?? (io.now ? io.now() : new Date().toISOString()), fileName, ...(moveProofs ? { moveProofs } : {}) });
   await io.writeFile(target, result.bytes);
   const c = result.report.counts;
   const warnings = result.report.warnings;
@@ -449,6 +453,27 @@ async function cmdExport(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
     [`Wrote ${target}: ${c.elements} elements on ${plural(c.storeys, "storey")}, ${plural(c.spaces, "space")}, ${plural(c.zones, "zone")}, ${plural(c.systems, "system")}.`, ...(warnings.length > 0 ? [`  ${plural(warnings.length, "thing")} to look at:`, ...warnings.slice(0, 20).map((w) => `    ${w}`)] : [])].join("\n"),
   );
   return 0;
+}
+
+/**
+ * `--moves <proofs.json>`: `[{ elementId, proof }]`, each proof the shared Moves answer a checks.move report carries
+ * (verdict, reasons, assumes, requirements, witness; a requirement's unbounded hi may be null, as JSON writes Infinity).
+ * The exporter computes no verdict: it writes what Moves proved, and only once the witness re-checks here.
+ */
+async function readMoveProofsFile(io: MutinyIo, path: string) {
+  const bytes = await io.readFileIfExists(path);
+  if (!bytes) throw new Refusal(`${path} is not there.`);
+  let rows: unknown;
+  try { rows = JSON.parse(decode(bytes)); } catch { throw new Refusal(`${path} is not JSON.`); }
+  if (!Array.isArray(rows)) throw new Refusal(`${path} must be a list of { elementId, proof }.`);
+  return rows.map((row: { elementId?: unknown; proof?: { verdict?: unknown; witness?: MoveWitness; requirements?: { achieved?: (number | null)[] }[] } }, i) => {
+    const proof = row?.proof;
+    if (typeof row?.elementId !== "string" || !proof || typeof proof.verdict !== "string" || !proof.witness) throw new Refusal(`${path} row ${i + 1} needs an elementId and a proof with a verdict and a witness.`);
+    const check = checkWitness(proof.witness);
+    if (check.status !== "ok") throw new Refusal(`${path} row ${i + 1} (${row.elementId}): its witness does not re-check (${check.reason}), so it is not written.`);
+    const requirements = (proof.requirements ?? []).map((r) => ({ ...r, achieved: (r.achieved ?? []).map((x) => (x === null ? Infinity : x)) }));
+    return moveProofRecord(row.elementId, { ...proof, requirements } as unknown as Parameters<typeof moveProofRecord>[1]);
+  });
 }
 
 async function cmdRender(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
