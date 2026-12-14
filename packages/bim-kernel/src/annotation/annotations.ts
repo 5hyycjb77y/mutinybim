@@ -263,8 +263,11 @@ function levelZ(model: Pick<ModelState, "elements">, levelId: string): number {
 /** An element's straight centreline (3D), when it has one. */
 function lineOf(model: Pick<ModelState, "elements">, el: BimElement): [Point3, Point3] | null {
   switch (el.kind) {
-    case "run_segment":
-      return [el.start, el.end];
+    case "run_segment": {
+      // A route stores both endpoints relative to its own level, even on a sloped leg.
+      const datum = levelZ(model, el.levelId);
+      return [{ ...el.start, z: datum + el.start.z }, { ...el.end, z: datum + el.end.z }];
+    }
     case "wall":
     case "grid":
       return [
@@ -453,7 +456,7 @@ function pointOf(model: Pick<ModelState, "elements">, el: BimElement): Point3 | 
       return { ...el.position, z: hostZ + openingBottomOffsetMm(el, model.elements) + el.height / 2 };
     }
     case "run_fitting":
-      return el.position;
+      return { ...el.position, z: levelZ(model, el.levelId) + el.position.z };
     case "slab": {
       // A slab (a deck, a flange) anchors at its outline's centroid, on its top face.
       const at = outlineCentroid(el.placement?.kind === "area" ? el.placement.outline : el.outline);
@@ -852,7 +855,9 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
     case "spot_elevation": {
       const ref = spec.refs?.[0];
       const z = ref ? modelAnchor(model, ref)?.z : undefined;
-      if (z !== undefined && z !== UNELEVATED_Z_MM) return [z];
+      // A real project elevation can equal the legacy fallback (9 ft). Keep it over terrain.
+      const host = ref && model.elements[ref.elementId];
+      if (z !== undefined && (z !== UNELEVATED_Z_MM || host?.kind === "run_segment" || host?.kind === "run_fitting" || host?.kind === "part")) return [z];
       const surfaceId = ref?.elementId;
       const sample =
         (surfaceId ? querySurfaceElevation(model.elements, p0.x, p0.y, { elementId: surfaceId as ElementId, includeSlope: false }) : null)

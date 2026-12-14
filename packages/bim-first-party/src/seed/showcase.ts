@@ -3,7 +3,7 @@ import { SEQUENCE_GROUP, SEQUENCE_PART_IDS, SEQUENCE_STAGES } from "./showcase-s
 import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
-import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, roundBore } from "@permitzip/bim-kernel";
+import { DEFAULT_DIMENSION_STYLE, formatLength, modelAnchor, OPENING_SHAPE_KEY, OPENING_SILL_KEY, roundBore } from "@permitzip/bim-kernel";
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
@@ -8348,6 +8348,29 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTerminalNeckSwapRuns());
   m = runCmds(m, showcaseTerminalNeckSwap(m));
   m = runCmds(m, showcaseTerminalNeckSwapSheet(m));
+  // Match a sample duct to an actual Level 2 grille on a copy, keeping the duct out of quantities.
+  const grille = m.elements["eg-1"];
+  if (grille?.kind !== "part") throw new Error("Missing sample grille");
+  const spotModel = runCmds(m, [{
+    type: "route_run", idPrefix: "spot-duct", levelId: grille.levelId, domain: "duct",
+    size: { shape: "round", diameter: 200 }, elevationMm: grille.offsetMm,
+    system: { id: "spot-system", kind: "supply_air", name: "Spot sample" }, points: [pt(0, 0), pt(4000, 0)],
+  }]);
+  const spotText = (elementId: string, anchor: "mid" | "insertion") => {
+    const point = modelAnchor(spotModel, { elementId, anchor });
+    if (!point) throw new Error("Missing spot anchor " + elementId);
+    return (point.z < 0 ? "-" : "+") + formatLength(point.z, DEFAULT_DIMENSION_STYLE);
+  };
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-m301-spots", ownerId: "sheet-m301", at: { x: 422, y: 505 }, width: 340, textSize: 4,
+    paragraphs: [
+      { runs: [{ text: "LEVEL 2  /  PROJECT SPOT ELEVATIONS", bold: true }] },
+      { runs: [{ text: "Sample duct midpoint   EL. " + spotText("spot-duct-s1", "mid") }] },
+      { runs: [{ text: "Exhaust grille insertion   EL. " + spotText(grille.id, "insertion") }] },
+      { runs: [{ text: "Height above this floor   " + formatLength(grille.offsetMm, DEFAULT_DIMENSION_STYLE) }] },
+      { runs: [{ text: "Run spot-elevation for a plan with associated labels." }] },
+    ],
+  }]);
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseCrossBusLineup());
