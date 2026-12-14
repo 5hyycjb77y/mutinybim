@@ -62,3 +62,5 @@ export { cartBandOwn, checkHandoffWitness, handoffSha, type HandoffCheck, type H
 export { SUITCASE_BASE, suitcaseScene, suitcaseVehicle, type SuitcaseSetup } from "./geometry/conveyor-templates";
 export { cellBox, cellInner, envelopeRow, pave3, pave3Problem, PAVE3_ASSUMES, PAVE3_MAX_LEVEL, PAVE3_MAX_ROOTS, type CellKey, type Pave3Answer, type Pave3Cell, type Pave3Fixture, type Pave3Obstacle, type Pave3Request, type Pave3Row, type Pave3Witness } from "./geometry/pave3";
 export { checkPave3Witness, type Pave3Check, type Pave3Fault, type Pave3WitnessIn } from "./geometry/pave3-witness";
+export { checkEscapement, escapementCurrent, escapementDigest, escPsiAt, ESCAPEMENT_ASSUMES, ESCAPEMENT_SCHEMA, type EscapementAnswer, type EscapementFixture, type EscapementWitness, type EscCell, type EscRow, type EscStop } from "./geometry/escapement";
+export { checkEscapementWitness, escapementSha, type EscapementCheck, type EscapementFault } from "./geometry/escapement-witness";
