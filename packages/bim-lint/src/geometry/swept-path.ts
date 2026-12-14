@@ -89,6 +89,10 @@
  * they are traced against the first's (in its frame the second turns about the pin, closed form as for the
  * tractor), and with trailer.trailer.againstTractor against the tractor's, by bisection over both angles. On
  * a long arc each axle runs a smaller circle about the ICR: R₁ = √(R² + e₁² − L₁²), R₂ = √(R₁² + e₂² − L₂²).
+ * Reversing a double is unstable (backwards each follower's F_ψ > 0: the enclosure's Jacobian grows, as the
+ * real angles do), so a reversing segment is Not proven (hitch-limit-unresolved) unless trailer.trailer.reverse
+ * declares it; then the run goes on and halts where either angle reaches its limit, its enclosure has no a
+ * priori box, or it widens past TOW_DRIFT_RAD (pose-drift, naming the hitch).
  *
  * Obstacle boxes are axis-aligned in the world, or turned about the vertical by rotDeg about their
  * plan centre. A turned box is checked exactly, in its own frame: turning the whole plane by −rotDeg
@@ -150,6 +154,9 @@ export interface SecondTrailer {
   readonly againstTractor?: boolean;
   /** Test this trailer's layers against the first trailer's (it turns about its pin there). */
   readonly againstTrailer?: boolean;
+  /** Reversing a double is unstable (each follower diverges backwards): a reversing segment is Not proven
+   * unless this is declared, and even then the path halts where the enclosure of the hitch angles blows up. */
+  readonly reverse?: boolean;
   readonly layers: readonly VehicleLayer[];
 }
 /** length and deg are signed: negative is reversing. side is the way the front wheels are turned. */
@@ -845,9 +852,11 @@ function secondAgainstTractor(t1: Trailer, t2: SecondTrailer, r1: FollowerRun, r
 function secondOk(tr: Trailer, veh: Vehicle): boolean {
   const t = tr.trailer!, ids = new Set([...veh.layers.map((l) => l.id), ...tr.layers.map((l) => l.id)]);
   return tr.tiller === undefined && t !== null && typeof t === "object" && t.wheelbase > 0 && Number.isFinite(t.wheelbase) && Number.isFinite(t.hitch) && t.maxHitchDeg > 0 && t.maxHitchDeg < 180
-    && Number.isFinite(t.startHitchDeg ?? 0) && [t.againstTractor, t.againstTrailer].every((b) => b === undefined || typeof b === "boolean")
+    && Number.isFinite(t.startHitchDeg ?? 0) && [t.againstTractor, t.againstTrailer, t.reverse].every((b) => b === undefined || typeof b === "boolean")
     && (t as { tiller?: unknown }).tiller === undefined && (t as { trailer?: unknown }).trailer === undefined && Array.isArray(t.layers) && t.layers.every((l) => !ids.has(l.id));
 }
+/** Does a segment drive backwards (its signed length negative)? */
+const reverses = (g: PathSegment) => (g.kind === "arc" ? g.deg < 0 : g.length < 0);
 
 /** The steering angle's grid step along the front path, mm: finer than a trailer's (FOLLOWER_STEP_MM),
  * since the body's pose, not a towed one's, carries its width into every later segment. */
@@ -1025,6 +1034,8 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
           validTo = at; break;
         }
       }
+      // Reversing a double: each follower diverges backwards (the jackknife grows), so it is Not proven unless declared.
+      if (t2 && !t2.reverse && reverses(seg)) { halt = { reason: "hitch-limit-unresolved", segment: i, detail: "reversing with two trailers is not declared (trailer.trailer.reverse): a double backs unstably, each hitch angle diverging" }; validTo = at; break; }
       // Behind a front-axle clothoid the leader is itself a follower: the cascade, driven by the steering angle.
       run = frr ? drivenRun(followerOf(tr), frr.front.length, frr.run, veh.wheelbase, psi, undefined, sch)
         : sch ? scheduledRun(followerOf(tr), ld.Ls, ld.k0, ld.k1, psi, sch) : followerRun(followerOf(tr), ld.Ls, ld.k0, ld.k1, psi);
@@ -1175,7 +1186,11 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     if (frr) towW = width(frr.run.end) > TOW_DRIFT_RAD ? Infinity : 0;
     steer = steerAfter(seg, veh, frr); fronts.push(frr); tows.push(run); tows2.push(run2);
     pose = m.end; at += m.length;
-    if (Math.max(width(pose.x), width(pose.y), towW, towW2) > DRIFT_MM) { halt = { reason: "pose-drift", segment: i }; validTo = at; break; }
+    if (Math.max(width(pose.x), width(pose.y), towW, towW2) > DRIFT_MM) {
+      // With doubles, say which enclosure blew up (reversing, each follower diverges).
+      halt = { reason: "pose-drift", segment: i, ...(t2 && (towW || towW2) ? { detail: `the ${towW2 && !towW ? "second" : "first"} hitch angle's enclosure is wider than ${TOW_DRIFT_RAD} rad${reverses(seg) ? ": reversing, each follower diverges" : ""}`, hitch: towW2 && !towW ? 2 as const : 1 as const } : {}) };
+      validTo = at; break;
+    }
   }
   if (validTo === Infinity) validTo = total;
   contacts.sort((a, b) => a.at - b.at);

@@ -66,7 +66,8 @@
  * whose speed and turn rate are re-derived from the tractor's and the first hitch angle's fences (the first
  * trailer must be untillered, the second has no tiller and no trailer of its own). Its pose rides the first
  * trailer's: pin e₂ behind that axle. Each hitch's fenced range must lie strictly within its own limit, else the
- * path ends there (no partial segment with doubles). Its coupling pairs (opted in by trailer.againstTractor, trailer.trailer.againstTrailer and
+ * path ends there (no partial segment with doubles); a reversing segment ends it unless trailer.trailer.reverse
+ * is declared. Its coupling pairs (opted in by trailer.againstTractor, trailer.trailer.againstTrailer and
  * trailer.trailer.againstTractor) sit in the one coupling list: the first trailer against the tractor, the
  * second against the first (posed by ψ₂ alone in the first trailer's frame), the second against the tractor
  * (posed by ψ₁ and ψ₂ in the tractor's frame).
@@ -79,7 +80,7 @@ export interface PathWitnessLayer { readonly id: string; readonly x: P2; readonl
 export interface PathWitnessParams {
   readonly vehicle: { readonly wheelbase: number; readonly maxSteerDeg: number; readonly tandem?: { readonly spread: number }; readonly layers: readonly PathWitnessLayer[];
     readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly tiller?: { readonly gain?: number; readonly schedule?: readonly { readonly at: number; readonly deg: number }[]; readonly maxSteerDeg?: number }; readonly layers: readonly PathWitnessLayer[];
-      readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly againstTrailer?: boolean; readonly layers: readonly PathWitnessLayer[] } } };
+      readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly againstTrailer?: boolean; readonly reverse?: boolean; readonly layers: readonly PathWitnessLayer[] } } };
   readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
   readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
     | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number; readonly axle?: "rear" | "front"; readonly startSteerDeg?: number })[];
@@ -536,7 +537,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
   const t2r = tr && !trailerBad ? tr.trailer : undefined;
   if (t2r !== undefined && (!t2r || !Array.isArray(t2r.layers) || !t2r.layers.every(layerOk))) return bad();
   const secondBad = t2r !== undefined && !(tr!.tiller === undefined && num(t2r.wheelbase) && t2r.wheelbase > 0 && num(t2r.hitch) && num(t2r.maxHitchDeg) && t2r.maxHitchDeg > 0 && t2r.maxHitchDeg < 180
-    && (t2r.startHitchDeg === undefined || num(t2r.startHitchDeg)) && [t2r.againstTractor, t2r.againstTrailer].every((b) => b === undefined || typeof b === "boolean")
+    && (t2r.startHitchDeg === undefined || num(t2r.startHitchDeg)) && [t2r.againstTractor, t2r.againstTrailer, t2r.reverse].every((b) => b === undefined || typeof b === "boolean")
     && (t2r as { tiller?: unknown }).tiller === undefined && (t2r as { trailer?: unknown }).trailer === undefined && t2r.layers.every((l) => !v.layers.some((m) => m.id === l.id) && !tr!.layers.some((m) => m.id === l.id)));
   const t2 = secondBad ? undefined : t2r;
   const towedLayers = tr && !trailerBad ? tr.layers : [], towed2Layers = t2 ? t2.layers : [];
@@ -612,6 +613,8 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     }
     let fence: FollowerFences | null = null, fence2: FollowerFences | null = null;
     if (tr && !trailerBad) {
+      // A double does not reverse unless declared.
+      if (t2 && t2.reverse !== true && (g.kind === "arc" ? g.deg < 0 : g.length < 0)) { validTo = at; break; }
       // The leader in its own terms: signed length and curvature, an arc's as intervals.
       const arcLen = g.kind === "arc" ? mul(pt(g.radius), mul(pt(Math.abs(g.deg)), RAD)) : null;
       const Ls: Iv = arcLen ? (g.deg < 0 ? [-arcLen[1], -arcLen[0]] : arcLen) : pt((g as { length: number }).length);
