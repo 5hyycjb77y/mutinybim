@@ -135,6 +135,8 @@ function trig(f: (x: number) => number, peak: number, t: Iv): Iv {
 }
 const cosI = (t: Iv) => trig(Math.cos, 0, t);
 const sinI = (t: Iv) => trig(Math.sin, Math.PI / 2, t);
+/** The checker's own cos and sin, for tests. The slack is relative (1e-9·|t|), far past π's and k's rounding at any finite t. */
+export const checkerTrig = { cos: cosI, sin: sinI };
 const RAD: Iv = [nextDown(Math.PI / 180), nextUp(Math.PI / 180)];
 /** Distance from every point of the box (x, y) to the rectangle, enclosed (0 inside). */
 function distRect(x: Iv, y: Iv, r: { x: P2; y: P2 }): Iv {

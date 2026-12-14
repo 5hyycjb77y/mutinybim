@@ -27,7 +27,7 @@
  * Pure: no kernel imports, so a Play! page can bundle it.
  */
 import { closestVector, type Convex, type P3 } from "./convex";
-import { add, cosI, mul, out, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
+import { add, cosI, mayReach, mul, out, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
 /** A plane box (u, v, w), as move-chain.ts keeps them. */
 export interface PlaneBox { readonly u: I; readonly v: I; readonly w: I }
@@ -53,10 +53,10 @@ export function boxGapLo(a: PlaneBox, b: PlaneBox): number {
   return g;
 }
 
-/** Whether some at + 2kπ may lie within δ of t. Errs towards yes. */
+/** Whether some at + 2kπ may lie within δ of t. Errs towards yes: the rounded period, then mayReach's proved test. */
 function reaches(t: I, at: number, d: number): boolean {
   const TAU = 2 * Math.PI;
-  return Math.floor((t[1] + d - at) / TAU + 1e-9) >= Math.ceil((t[0] - d - at) / TAU - 1e-9);
+  return Math.floor((t[1] + d - at) / TAU + 1e-9) >= Math.ceil((t[0] - d - at) / TAU - 1e-9) || mayReach(out(t[0] - d, t[1] + d), out(at, at));
 }
 
 /** The range of A cos φ + B sin φ over A ∈ a, B ∈ b, φ ∈ phi. */

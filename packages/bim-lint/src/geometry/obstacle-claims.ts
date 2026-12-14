@@ -9,7 +9,7 @@
  * A pair it cannot clear is left unclaimed: the checker then reads the run as not cleared by claims.
  */
 import { certifyChain, type ChainSegment, type PlanarChain } from "./chain";
-import { axisClears, contactHolds, hingeAxisClears, hingeContactHolds, hingeTurn, poseOfU, selfAxisClears, type DriverSpan, selfContactHolds, type ContactCert, type SelfClearClaim, type SelfContactClaim, type PaveSelfAxisClaim, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose, type PaveAxisClaim, type PaveCellClaim } from "./obstacle-witness";
+import { axisClears, contactHolds, hingeAxisClears, hingeContactHolds, hingeTurn, poseOfU, selfAxisClears, type DriverSpan, selfContactHolds, type CarriedContact, type ContactCert, type SelfClearClaim, type SelfContactClaim, type PaveSelfAxisClaim, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose, type PaveAxisClaim, type PaveCellClaim } from "./obstacle-witness";
 import type { CheckerChain, CheckerSegment } from "./chain-witness";
 
 export interface ClaimsInput {
@@ -212,6 +212,8 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
   }
 
   let contact: ObstacleClaims["contact"] = null;
+  // A contact found but not certified is named, so the checker reports it carried rather than reading a plain ok.
+  let carried: CarriedContact | undefined;
   const k = input.contact;
   if (k) {
     const body = input.bodies.find((b) => b.link === k.link)?.pieces[k.piece], op = input.obstacles.find((o) => o.id === k.obstacle)?.pieces[k.opiece];
@@ -222,6 +224,7 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
       const cert = contactCert(pose, body, op);
       if (cert) contact = { segment: seg(k.segment), parent, link: k.link, piece: k.piece, obstacle: k.obstacle, opiece: k.opiece, cert };
     }
+    if (!contact && body && op) carried = { link: k.link, piece: k.piece, other: k.obstacle, opiece: k.opiece, self: false, at: [lo, hi] };
   }
   // A link-against-link contact: a vertex of one piece inside the other at every pose in the tiny segment, either way round.
   let selfContact: SelfContactClaim | undefined;
@@ -236,7 +239,9 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
       const cert = certs.find((c) => about !== undefined ? hingeContactHolds(C, sg, sk.link, A, sk.other, B, about, c) : !!pa && !!pb && selfContactHolds(pa, A, pb, B, c));
       if (cert) selfContact = { segment: sg, parent, link: sk.link, piece: sk.piece, other: sk.other, opiece: sk.opiece, cert, ...(about !== undefined ? { about } : {}) };
     }
+    if (!selfContact && A && B) carried = { link: sk.link, piece: sk.piece, other: sk.other, opiece: sk.opiece, self: true, at: [lo, hi] };
   }
   return { frame: input.frame, bodies: input.bodies, obstacles: input.obstacles, clear, contact, notCovered: input.notCovered,
-    ...(input.clear && input.self ? { self: { pairs: input.self, clear: self } } : {}), ...(selfContact ? { selfContact } : {}) };
+    ...(input.clear && input.self ? { self: { pairs: input.self, clear: self } } : {}), ...(selfContact ? { selfContact } : {}),
+    ...(carried ? { contactCarried: carried } : {}) };
 }
