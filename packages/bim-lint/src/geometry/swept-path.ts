@@ -707,9 +707,9 @@ export function checkSweptPath(path: VehiclePath): PathResult {
   return sweepPath(path).result;
 }
 /** The swept-path check, and each run segment's front-axle clothoid run (null for the other kinds). */
-function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun | null)[] } {
+function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun | null)[]; tows: (FollowerRun | null)[] } {
   const { vehicle: veh } = path;
-  const fronts: (FrontRun | null)[] = [];
+  const fronts: (FrontRun | null)[] = [], tows: (FollowerRun | null)[] = [];
   let steer: I = pt(0); // where the front wheels are: carried into a front-axle clothoid
   const Rmin = minRadius(veh);
   let pose = startPose(path.start), at = 0, validTo = Infinity;
@@ -890,7 +890,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     }
     segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steerDeg ? { steer: steerDeg } : {}), ...(hitch ? { hitch } : {}), ...(trailerSteady !== undefined ? { trailerSteady } : {}), ...(coupling ? { coupling } : {}) });
     if (frr) towW = width(frr.run.end) > TOW_DRIFT_RAD ? Infinity : 0;
-    steer = steerAfter(seg, veh, frr); fronts.push(frr);
+    steer = steerAfter(seg, veh, frr); fronts.push(frr); tows.push(run);
     pose = m.end; at += m.length;
     if (Math.max(width(pose.x), width(pose.y), towW) > DRIFT_MM) { halt = { reason: "pose-drift", segment: i }; validTo = at; break; }
   }
@@ -900,7 +900,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
   const firstContact = exact ?? contacts.find((c) => c.at <= validTo) ?? null;
   const state = exact ? "blocked" : firstContact || touchPossible.length || halt ? "not-proven" : "clear";
   const clearance = path.obstacles.flatMap((o) => { const b = best.get(o.id); return b ? [{ obstacle: o.id, lower: b.lower, upper: b.upper, at: b.at, required: o.clearance ?? 0 }] : []; });
-  return { result: { state, length: total, validTo, ...(halt ? { halt } : {}), segments: segs, firstContact, touchPossible, clearance }, fronts };
+  return { result: { state, length: total, validTo, ...(halt ? { halt } : {}), segments: segs, firstContact, touchPossible, clearance }, fronts, tows };
 }
 
 // ---------------------------------------------------------------- offtracking over a route
@@ -922,14 +922,29 @@ function segmentPoser(p: PathPose, seg: PathSegment): (fa: number, fb: number) =
  * distance for every rear point in the piece. Null when the path itself halts.
  */
 export function routeOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step = 10): { upper: number; at: number } | null {
-  const { result: run, fronts } = sweepPath({ ...path, obstacles: [] });
+  return offtrackOf(path, step, false);
+}
+/**
+ * The same for the trailer's axle midpoint (a tillered one's too): how far it ever strays from the path
+ * the TRACTOR's front axle drove, the whole rig's offtracking. Each piece's axle box is the trailer's
+ * pose over the tractor's box and the hitch angle's enclosure over the piece. The approach (the rig came
+ * in straight along its start heading) runs back far enough to reach the trailer's axle. On a long arc
+ * of radius R it settles at √(R² + W²) − √(R² + e² − L_t²) (untillered; tillered, from the steady
+ * tiller angle). Null when there is no trailer or the path halts.
+ */
+export function trailerOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step = 10): { upper: number; at: number } | null {
+  return path.vehicle.trailer ? offtrackOf(path, step, true) : null;
+}
+function offtrackOf(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step: number, towed: boolean): { upper: number; at: number } | null {
+  const { result: run, fronts, tows } = sweepPath({ ...path, obstacles: [] });
   if (run.halt || !(step > 0)) return null;
-  const W = pt(path.vehicle.wheelbase);
+  const W = pt(path.vehicle.wheelbase), tr = path.vehicle.trailer;
   const front = (q: PathPose) => V(add(q.x, mul(W, q.c)), add(q.y, mul(W, q.s)));
   // Front-axle samples, in floats for the search and as thin intervals for the bound.
   const fs: { x: number; y: number; at: number; q: V }[] = [];
   const s0 = run.segments[0]?.start ?? startPose(path.start), w = path.vehicle.wheelbase;
-  for (let k = Math.ceil(2 * w / step); k > 0; k--) { // the approach: the front axle came straight in
+  const reach = towed && tr ? 2 * w + Math.abs(tr.hitch) + tr.wheelbase : 2 * w;
+  for (let k = Math.ceil(reach / step); k > 0; k--) { // the approach: the front axle came straight in
     const back = pt(k * step), q = V(sub(front(s0).x, mul(back, s0.c)), sub(front(s0).y, mul(back, s0.s)));
     fs.push({ x: mid(q.x), y: mid(q.y), at: -k * step, q });
   }
@@ -938,7 +953,9 @@ export function routeOfftrack(path: Pick<VehiclePath, "vehicle" | "start" | "seg
     const seg = path.segments[i]!, fr = fronts[i], pose = fr ? fr.box : segmentPoser(sr.start, seg), n = Math.max(1, Math.ceil((sr.to - sr.from) / step));
     // On a front-axle clothoid the front axle drives the clothoid itself.
     for (let k = 0; k <= n; k++) { const q = fr ? fr.front.point(k / n) : front(pose(k / n, k / n)); fs.push({ x: mid(q.x), y: mid(q.y), at: sr.from + (sr.to - sr.from) * k / n, q }); }
-    for (let k = 0; k < n; k++) pieces.push({ box: pose(k / n, (k + 1) / n), at: sr.from + (sr.to - sr.from) * k / n });
+    // The trailer's axle over a piece: its pose from the tractor's box and the hitch angle over it.
+    const tow = towed ? tows[i]! : null, axle = (a: number, b: number) => (tow ? trailerPose(pose(a, b), tow.over(a, b), tr!) : pose(a, b));
+    for (let k = 0; k < n; k++) pieces.push({ box: axle(k / n, (k + 1) / n), at: sr.from + (sr.to - sr.from) * k / n });
   }
   let upper = 0, at = 0;
   for (const pc of pieces) {

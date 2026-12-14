@@ -11,7 +11,7 @@ import type { ModelState } from "@permitzip/bim-kernel";
 import type { P3 } from "./geometry/convex";
 import { aabbOfPoints } from "./geometry/convex";
 import { composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type MoveReason, type Travel } from "./geometry/moves-answer";
-import { checkSweptPath, routeOfftrack, type PathObstacle, type PathResult, type PathSegment, type Vehicle } from "./geometry/swept-path";
+import { checkSweptPath, routeOfftrack, trailerOfftrack, type PathObstacle, type PathResult, type PathSegment, type Vehicle } from "./geometry/swept-path";
 import { chainMoveScene, type MoveAnswer, type MoveLink } from "./moves";
 
 export interface VehicleMove {
@@ -27,8 +27,9 @@ export interface VehicleMove {
   /** Height of the floor the vehicle drives on; layer heights are above it (default 0). */
   groundZ?: number;
   /** Also report the whole route's offtracking (routeOfftrack: a certified upper bound on how far the
-   * rear-axle midpoint strays from the front axle's path, the tractor's), at this step in mm (true: 10). */
-  offtrack?: boolean | number;
+   * rear-axle midpoint strays from the front axle's path, the tractor's), at this step in mm (true: 10).
+   * As { step?, trailer: true }: the trailer's axle's too (trailerOfftrack, against the tractor's front axle). */
+  offtrack?: boolean | number | { readonly step?: number; readonly trailer?: boolean };
 }
 export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
   kind: "vehicle";
@@ -37,6 +38,8 @@ export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "coverage"
   proof: ProofAnswer;
   /** With spec.offtrack: the route's offtracking, certified upper bound (mm) and where (route length); null when the path halts. */
   offtrack?: { upper: number; at: number } | null;
+  /** With spec.offtrack { trailer: true } and a trailer: the trailer axle's offtracking from the tractor's front-axle path, the same way. */
+  trailerOfftrack?: { upper: number; at: number } | null;
 }
 export const VEHICLE_MODEL: Assumption = {
   id: "vehicle-low-speed-kinematic",
@@ -148,6 +151,8 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
   if (path.firstContact && path.firstContact.grade === "outer") unresolvedEvidence.push({ obstacleId: path.firstContact.obstacle, reason: "outer-body-contact-possible", travel: path.firstContact.at });
   const unresolved = [...new Set(unresolvedEvidence.map((e) => e.obstacleId))].sort();
   const state = proof.verdict === "blocked" ? "blocked" : proof.verdict === "clear" && !unresolved.length ? "clear" : "not-proven";
-  const offtrack = spec.offtrack ? { offtrack: routeOfftrack({ vehicle, start: spec.start, segments: spec.segments }, spec.offtrack === true ? 10 : spec.offtrack) } : {};
+  const ot = spec.offtrack, route = { vehicle, start: spec.start, segments: spec.segments };
+  const step = ot === true ? 10 : typeof ot === "number" ? ot : ot ? ot.step ?? 10 : 10;
+  const offtrack = ot ? { offtrack: routeOfftrack(route, step), ...(typeof ot === "object" && ot.trailer && vehicle.trailer ? { trailerOfftrack: trailerOfftrack(route, step) } : {}) } : {};
   return { kind: "vehicle", state, path, unresolved, unresolvedEvidence, coverage: [...coverage, ...massing], basis, proof, ...offtrack };
 }
