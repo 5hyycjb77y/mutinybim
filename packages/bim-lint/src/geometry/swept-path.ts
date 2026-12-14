@@ -84,8 +84,10 @@
  * behind the first trailer's axle, which leads it as the tractor leads the first: rolling along its own
  * heading at v₁ = v cos ψ₁ + e₁ω sin ψ₁ and turning at ω₁ = (v sin ψ₁ − e₁ω cos ψ₁)/L₁ per unit fraction (v,
  * ω the tractor's), so the second hitch angle obeys dψ₂/dφ = ω₁ − (v₁ sin ψ₂ − e₂ω₁ cos ψ₂)/L₂, driven by the
- * first's enclosure (follower.ts chainedRun, trailerLead). The first must be untillered (its axle then has
- * no sideways speed). Each hitch has its own declared jackknife limit and a halt names it; no segment is
+ * first's enclosure (follower.ts chainedRun, trailerLead). The first may be tillered by a gain (not a schedule):
+ * its steered axle then also moves sideways, u = −σ·tan gψ₁ (σ its speed along the trailer), so the second's pin
+ * gains u cos ψ₂ across the second trailer (follower.ts tilleredLead): dψ₂/dφ = ω₁ − (v₁ sin ψ₂ − e₂ω₁ cos ψ₂ +
+ * u cos ψ₂)/L₂. On a long arc it settles where steadySecondBehind says. Each hitch has its own declared jackknife limit and a halt names it; no segment is
  * partial with doubles. The second's layers are swept like the first's; with trailer.trailer.againstTrailer
  * they are traced against the first's (in its frame the second turns about the pin, closed form as for the
  * tractor), and with trailer.trailer.againstTractor against the tractor's, by bisection over both angles. On
@@ -139,7 +141,7 @@ export interface Trailer {
    * distinct from the tractor's. */
   readonly layers: readonly VehicleLayer[];
   /** A second trailer hitched behind this one (a B-train, a dolly train, a tug's baggage carts). This
-   * trailer must then be untillered. */
+   * trailer may then be tillered by a gain, not by a schedule. */
   readonly trailer?: SecondTrailer;
 }
 /** The second trailer of a double: its axle follows a pin `hitch` mm behind the FIRST trailer's axle midpoint
@@ -832,7 +834,10 @@ function secondPoser(t1: Trailer, t2: SecondTrailer, r1: FollowerRun, r2: Follow
     point: (frame) => (f) => frame(secondPose(tp(f, f), r1.at(f), r2.at(f), t1, t2)),
     piece: (frame) => (a, b) => {
       const mf = a / 2 + b / 2, D: I = [sub(pt(a), pt(mf))[0], sub(pt(b), pt(mf))[1]], Y = r2.over(a, b), C = lead1(a, b);
-      const sig = add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y))), om = mul(sub(mul(C.v, sinI(Y)), mul(mul(e, C.w), cosI(Y))), iLt);
+      // Behind a tillered first trailer its axle also moves sideways (u): the pin's speed along the second is less
+      // u sin ψ₂, and across it more u cos ψ₂.
+      const sig = C.u ? sub(add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y))), mul(C.u, sinI(Y))) : add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y)));
+      const om = mul(C.u ? add(sub(mul(C.v, sinI(Y)), mul(mul(e, C.w), cosI(Y))), mul(C.u, cosI(Y))) : sub(mul(C.v, sinI(Y)), mul(mul(e, C.w), cosI(Y))), iLt);
       return trailerView(frame(secondPose(tp(a, b), r1.over(a, b), Y, t1, t2)), frame(secondPose(tp(mf, mf), r1.at(mf), r2.at(mf), t1, t2)), sig, om, D);
     },
   };
@@ -849,12 +854,33 @@ function secondAgainstTractor(t1: Trailer, t2: SecondTrailer, r1: FollowerRun, r
   }
   return pairs;
 }
-/** A second trailer is well formed (the first untillered; its own wheelbase, hitch, limit; ids distinct from both). */
+/** A second trailer is well formed (the first untillered or tillered by a gain; its own wheelbase, hitch, limit; ids distinct from both). */
 function secondOk(tr: Trailer, veh: Vehicle): boolean {
   const t = tr.trailer!, ids = new Set([...veh.layers.map((l) => l.id), ...tr.layers.map((l) => l.id)]);
-  return tr.tiller === undefined && t !== null && typeof t === "object" && t.wheelbase > 0 && Number.isFinite(t.wheelbase) && Number.isFinite(t.hitch) && t.maxHitchDeg > 0 && t.maxHitchDeg < 180
+  return (tr.tiller === undefined || tr.tiller.schedule === undefined) && t !== null && typeof t === "object" && t.wheelbase > 0 && Number.isFinite(t.wheelbase) && Number.isFinite(t.hitch) && t.maxHitchDeg > 0 && t.maxHitchDeg < 180
     && Number.isFinite(t.startHitchDeg ?? 0) && [t.againstTractor, t.againstTrailer, t.reverse].every((b) => b === undefined || typeof b === "boolean")
     && (t as { tiller?: unknown }).tiller === undefined && (t as { trailer?: unknown }).trailer === undefined && Array.isArray(t.layers) && t.layers.every((l) => !ids.has(l.id));
+}
+/**
+ * Where a second trailer settles on a long arc (signed radius sR, + left: the ICR at (0, sR) in the tractor's frame)
+ * behind a FIRST trailer at its steady angle ψ₁ (tillered or not; null if it never settles). Every point of the rig
+ * then runs a circle about the ICR, so the second's axle Q is where its velocity lies along its heading: with the pin
+ * P = A − e₂·(cos ψ₁, −sin ψ₁) behind the first's axle A = (−e₁ − L₁ cos ψ₁, L₁ sin ψ₁) and the second's heading
+ * −θ (θ = ψ₁ + ψ₂), (P − C)·(cos θ, −sin θ) = L₂: ρ cos(θ + α) = L₂ with ρ = |P − C|. Of its two roots the one
+ * nearest the first's heading (the trailing one); the axle's radius √(ρ² − L₂²). Floats, for reports.
+ */
+export function steadySecondBehind(sR: number, t1: Trailer, t2: Pick<SecondTrailer, "hitch" | "wheelbase">): { psi1: number; psi2: number; r2: number } | null {
+  const k = 1 / sR, sp = followerOf(t1);
+  const psi1 = t1.tiller?.schedule ? null : t1.tiller ? steadyTillerHitch(sp, k) : steadyHitch(sp, k);
+  if (psi1 === null) return null;
+  const px = -t1.hitch - t1.wheelbase * Math.cos(psi1) - t2.hitch * Math.cos(psi1), py = t1.wheelbase * Math.sin(psi1) + t2.hitch * Math.sin(psi1) - sR;
+  const rho = Math.hypot(px, py), alpha = Math.atan2(-py, px);
+  if (!(t2.wheelbase < rho)) return null;
+  // px cos θ − py sin θ = ρ cos(θ − α') with α' = atan2(−py, px): θ = α' ± acos(L₂/ρ).
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+  const roots = [alpha + Math.acos(t2.wheelbase / rho), alpha - Math.acos(t2.wheelbase / rho)].map((th) => wrap(th - psi1));
+  const psi2 = Math.abs(roots[0]!) <= Math.abs(roots[1]!) ? roots[0]! : roots[1]!;
+  return { psi1, psi2, r2: Math.sqrt(rho * rho - t2.wheelbase ** 2) };
 }
 /** Does a segment drive backwards (its signed length negative)? */
 const reverses = (g: PathSegment) => (g.kind === "arc" ? g.deg < 0 : g.length < 0);
@@ -991,7 +1017,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
   };
   if (tandemBad) { halt = { reason: "path-invalid", segment: 0, detail: "tandem spread must be > 0 and < wheelbase" }; validTo = 0; }
   else if (trailerBad) { halt = { reason: "path-invalid", segment: 0, detail: "trailer: wheelbase > 0, finite hitch, 0 < maxHitchDeg < 180, layer ids distinct from the tractor's" }; validTo = 0; }
-  else if (secondBad) { halt = { reason: "path-invalid", segment: 0, detail: "second trailer: the first untillered; wheelbase > 0, finite hitch, 0 < maxHitchDeg < 180, no tiller, no third trailer, layer ids distinct from the tractor's and the first trailer's" }; validTo = 0; }
+  else if (secondBad) { halt = { reason: "path-invalid", segment: 0, detail: "second trailer: the first untillered or tillered by a gain; wheelbase > 0, finite hitch, 0 < maxHitchDeg < 180, no tiller, no third trailer, layer ids distinct from the tractor's and the first trailer's" }; validTo = 0; }
   else for (const [i, seg] of path.segments.entries()) {
     if (bad(seg)) { halt = { reason: "path-invalid", segment: i }; validTo = at; break; }
     if (seg.kind === "arc") {
@@ -1177,8 +1203,14 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       if (seg.kind === "arc") {
         // Each axle runs a smaller circle about the same ICR: R₁ = √(R² + e₁² − L₁²), R₂ = √(R₁² + e₂² − L₂²).
         const sg = seg.side === "left" ? 1 : -1, R1s = seg.radius ** 2 + tr.hitch ** 2 - tr.wheelbase ** 2;
+        if (tr.tiller) {
+          // Behind a tillered first trailer: from its steady angle, the second's pin and its own steady angle by geometry.
+          const st = steadySecondBehind(seg.radius * sg, tr, t2);
+          trailer2Steady = st && { hitchDeg: deg(st.psi2), axleRadius: st.r2, offtrack: seg.radius - st.r2 };
+        } else {
         const star = R1s > 0 ? steadyHitch({ length: t2.wheelbase, offset: t2.hitch }, sg / Math.sqrt(R1s)) : null, R2s = R1s + t2.hitch ** 2 - t2.wheelbase ** 2;
         trailer2Steady = star === null || !(R2s > 0) ? null : { hitchDeg: deg(star), axleRadius: Math.sqrt(R2s), offtrack: seg.radius - Math.sqrt(R2s) };
+        }
       }
       towW2 = width(run2.end) > TOW_DRIFT_RAD ? Infinity : 0;
       psi2 = run2.end;

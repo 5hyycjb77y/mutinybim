@@ -333,7 +333,10 @@ export function steadyTillerHitch(spec: FollowerSpec, k: number): number | null 
  * its speed v along its own heading, its turn rate ω, and their rates v', ω' (per unit fraction). A
  * tractor on a rear-axle path of signed length Ls and curvature κ: v = Ls, ω = Ls·κ, v' = 0, ω' = Ls·κ';
  * behind a front-axle clothoid: v = Ls·cos δ, ω = Ls·sin δ / W (drivenRun's leader). */
-export interface Lead { readonly v: I; readonly w: I; readonly dv: I; readonly dw: I }
+export interface Lead { readonly v: I; readonly w: I; readonly dv: I; readonly dw: I;
+  /** A sideways speed of the reference point (+ left of its heading, per unit fraction) and its rate: a tillered
+   * trailer's steered axle, which does not roll straight along its own heading. Absent: none. */
+  readonly u?: I; readonly du?: I }
 
 /**
  * An (untillered) trailer's axle midpoint as the leader of a second trailer (a B-train, a dolly train).
@@ -345,12 +348,33 @@ export interface Lead { readonly v: I; readonly w: I; readonly dv: I; readonly d
  * The axle has no sideways speed (no tiller): that is what lets it lead the next follower like a tractor.
  */
 export function trailerLead(spec: FollowerSpec, tractor: Lead, Y: I, dY: I): Lead {
+  if ((spec.tiller ?? 0) > 0) return tilleredLead(spec, tractor, Y, dY);
   const e = pt(spec.offset), iL = recip(pt(spec.length)), c = cosI(Y), s = sinI(Y);
   const v = add(mul(tractor.v, c), mul(mul(e, tractor.w), s));
   const w = mul(sub(mul(tractor.v, s), mul(mul(e, tractor.w), c)), iL);
   const dv = add(sub(mul(tractor.dv, c), mul(mul(tractor.v, s), dY)), mul(e, add(mul(tractor.dw, s), mul(mul(tractor.w, c), dY))));
   const dw = mul(sub(add(mul(tractor.dv, s), mul(mul(tractor.v, c), dY)), mul(e, sub(mul(tractor.dw, c), mul(mul(tractor.w, s), dY)))), iL);
   return { v, w, dv, dw };
+}
+
+/**
+ * A TILLERED trailer's axle midpoint as a leader (its axle steered δ = −gψ₁ by the tillerman's gain law, m = 1 + g):
+ * the pin and the axle share their speed along the trailer, σ = v cos ψ₁ + e₁ω sin ψ₁, and the steered axle also
+ * moves sideways at u = σ·tan δ = −σ·tan gψ₁, while the trailer turns at ω₁ = (v sin mψ₁ − e₁ω cos mψ₁)/(L₁ cos gψ₁)
+ * (ω − ψ₁', the tillered hitch equation). By the chain rule, with c = cos gψ₁,
+ *   σ' = v' cos ψ₁ − v sin ψ₁·ψ₁' + e₁(ω' sin ψ₁ + ω cos ψ₁·ψ₁'),   u' = −σ'·tan gψ₁ − σ·g·ψ₁'/c²,
+ *   ω₁' = (v' sin mψ₁ + m v cos mψ₁·ψ₁' − e₁(ω' cos mψ₁ − m ω sin mψ₁·ψ₁'))/(L₁ c) + ω₁·g·tan gψ₁·ψ₁'.
+ * The tractor has no sideways speed. The caller holds |gψ₁| < 90°.
+ */
+export function tilleredLead(spec: FollowerSpec, tractor: Lead, Y: I, dY: I): Lead {
+  const e = pt(spec.offset), iL = recip(pt(spec.length)), G = pt(spec.tiller ?? 0), M = add(pt(1), G), c = cosI(Y), s = sinI(Y);
+  const mY = mul(M, Y), cm = cosI(mY), sm = sinI(mY), gY = mul(G, Y), ic = recip(cosI(gY)), tg = mul(sinI(gY), ic);
+  const v = add(mul(tractor.v, c), mul(mul(e, tractor.w), s));
+  const dv = add(sub(mul(tractor.dv, c), mul(mul(tractor.v, s), dY)), mul(e, add(mul(tractor.dw, s), mul(mul(tractor.w, c), dY))));
+  const w = mul(mul(sub(mul(tractor.v, sm), mul(mul(e, tractor.w), cm)), iL), ic);
+  const dS = sub(add(mul(tractor.dv, sm), mul(mul(mul(M, tractor.v), cm), dY)), mul(e, sub(mul(tractor.dw, cm), mul(mul(mul(M, tractor.w), sm), dY))));
+  const dw = add(mul(mul(dS, iL), ic), mul(mul(mul(w, G), tg), dY));
+  return { v, w, dv, dw, u: neg(mul(v, tg)), du: neg(add(mul(dv, tg), mul(mul(mul(v, G), dY), sqr(ic)))) };
 }
 
 /**
@@ -369,10 +393,12 @@ export function chainedRun(spec: FollowerSpec, Ls: number | I, step: (fa: number
   const L: I = typeof Ls === "number" ? pt(Ls) : Ls;
   if (!(spec.length > 0) || !Number.isFinite(spec.length) || !Number.isFinite(spec.offset) || (spec.tiller ?? 0) !== 0 || ![...L, ...Y0].every(Number.isFinite)) return null;
   const iLt = recip(pt(spec.length)), e = pt(spec.offset);
-  const S = (Y: I, v: I, w: I): I => sub(mul(v, sinI(Y)), mul(mul(e, w), cosI(Y)));
-  const F = (Y: I, C: Lead): I => sub(C.w, mul(S(Y, C.v, C.w), iLt));
-  const Fpsi = (Y: I, C: Lead): I => neg(mul(add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y))), iLt));
-  const Fphi = (Y: I, C: Lead): I => sub(C.dw, mul(S(Y, C.dv, C.dw), iLt));
+  // A leader with a sideways speed u (a tillered trailer's axle) adds u cos ψ to the pin's sideways speed:
+  // F = ω − (v sin ψ − eω cos ψ + u cos ψ)/L_t, F_ψ = −(v cos ψ + eω sin ψ − u sin ψ)/L_t, F_φ likewise with u'.
+  const S = (Y: I, v: I, w: I, u?: I): I => (u ? add(sub(mul(v, sinI(Y)), mul(mul(e, w), cosI(Y))), mul(u, cosI(Y))) : sub(mul(v, sinI(Y)), mul(mul(e, w), cosI(Y))));
+  const F = (Y: I, C: Lead): I => sub(C.w, mul(S(Y, C.v, C.w, C.u), iLt));
+  const Fpsi = (Y: I, C: Lead): I => neg(mul(C.u ? sub(add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y))), mul(C.u, sinI(Y))) : add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y))), iLt));
+  const Fphi = (Y: I, C: Lead): I => sub(C.dw, mul(S(Y, C.dv, C.dw, C.du), iLt));
   const kappa = (fa: number, fb: number): I => { const C = step(fa, fb); return C.v[0] > 0 || C.v[1] < 0 ? mul(C.w, recip(C.v)) : [-Infinity, Infinity]; };
   const run = runCore(L, F, Fpsi, Fphi, (j, hN) => step(j * hN, (j + 1) * hN), atPoint, step, Y0, stepMm);
   return run && { ...run, kappa };

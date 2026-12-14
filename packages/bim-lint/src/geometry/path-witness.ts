@@ -64,7 +64,7 @@
  * fenced steering angle (the tractor rolls at cos δ and turns at sin δ / wheelbase per unit of front path).
  * A second trailer (trailer.trailer: doubles) is fenced by chainedFences, its leader the first trailer's axle,
  * whose speed and turn rate are re-derived from the tractor's and the first hitch angle's fences (the first
- * trailer must be untillered, the second has no tiller and no trailer of its own). Its pose rides the first
+ * trailer untillered or tillered by a gain, whose steered axle also moves sideways: tillerAxleLead; the second has no tiller and no trailer of its own). Its pose rides the first
  * trailer's: pin e₂ behind that axle. Each hitch's fenced range must lie strictly within its own limit, else the
  * path ends there (no partial segment with doubles); a reversing segment ends it unless trailer.trailer.reverse
  * is declared. Its coupling pairs (opted in by trailer.againstTractor, trailer.trailer.againstTrailer and
@@ -318,10 +318,11 @@ function scheduledFences(Lt: number, e: number, L: Iv, K0: Iv, K1: Iv, Y0: Iv, s
 }
 
 /** What a leader does per unit fraction over a fraction box: speed v along its heading, turn rate ω, their rates. */
-interface Lead { readonly v: Iv; readonly w: Iv; readonly dv: Iv; readonly dw: Iv }
+interface Lead { readonly v: Iv; readonly w: Iv; readonly dv: Iv; readonly dw: Iv; readonly u?: Iv; readonly du?: Iv }
 /** An untillered trailer's axle as a leader, from its tractor's lead and its hitch angle Y (rate dY): v₁ = v cos ψ +
  * eω sin ψ, ω₁ = (v sin ψ − eω cos ψ)/L, and their φ-derivatives by the chain rule. */
-function axleLead(Lt: number, e: number, T: Lead, Y: Iv, dY: Iv): Lead {
+function axleLead(Lt: number, e: number, T: Lead, Y: Iv, dY: Iv, g = 0): Lead {
+  if (g > 0) return tillerAxleLead(Lt, e, T, Y, dY, g);
   const E = pt(e), inv = iv(1 / Lt, 1 / Lt), c = cosI(Y), s = sinI(Y);
   return {
     v: add(mul(T.v, c), mul(mul(E, T.w), s)), w: mul(sub(mul(T.v, s), mul(mul(E, T.w), c)), inv),
@@ -329,14 +330,33 @@ function axleLead(Lt: number, e: number, T: Lead, Y: Iv, dY: Iv): Lead {
     dw: mul(sub(add(mul(T.dv, s), mul(mul(T.v, c), dY)), mul(E, sub(mul(T.dw, c), mul(mul(T.w, s), dY)))), inv),
   };
 }
+/** A tillered trailer's axle as a leader (δ = −gψ, m = 1 + g): the pin and the axle share σ = v cos ψ + eω sin ψ along the
+ * trailer, and the axle also moves sideways at u = σ·tan δ = −σ·tan gψ; the trailer turns at ω₁ = ω − ψ' = (v sin mψ − eω cos mψ)
+ * /(L cos gψ). Their φ-derivatives through ψ (rate dY) and the tractor's v', ω', worked here on their own: σ' as an untillered
+ * axle's v', u' = −(σ' sin gψ·cos gψ + σ·g·ψ')/cos² gψ, ω₁' = (S' cos gψ + S·g·sin gψ·ψ')/(L cos² gψ) with S = v sin mψ − eω cos mψ,
+ * S' = v' sin mψ + v·m cos mψ·ψ' − e(ω' cos mψ − ω·m sin mψ·ψ'). cos gψ must be > 0 (else the whole line). */
+function tillerAxleLead(Lt: number, e: number, T: Lead, Y: Iv, dY: Iv, g: number): Lead {
+  const E = pt(e), inv = iv(1 / Lt, 1 / Lt), c = cosI(Y), s = sinI(Y), m = pt(1 + g), G = pt(g), mY = mul(m, Y), gY = mul(G, Y);
+  const cm = cosI(mY), sm = sinI(mY), cg = cosI(gY), sg = sinI(gY), all: Iv = [-Infinity, Infinity];
+  const ic2: Iv = cg[0] > 0 ? sq(iv(1 / cg[1], 1 / cg[0])) : all;
+  const sig = add(mul(T.v, c), mul(mul(E, T.w), s)), dsig = add(sub(mul(T.dv, c), mul(mul(T.v, s), dY)), mul(E, add(mul(T.dw, s), mul(mul(T.w, c), dY))));
+  const S = sub(mul(T.v, sm), mul(mul(E, T.w), cm)), dS = sub(add(mul(T.dv, sm), mul(mul(mul(T.v, m), cm), dY)), mul(E, sub(mul(T.dw, cm), mul(mul(mul(T.w, m), sm), dY))));
+  return {
+    v: sig, dv: dsig,
+    w: mul(mul(mul(S, cg), inv), ic2), dw: mul(mul(add(mul(dS, cg), mul(mul(mul(S, G), sg), dY)), inv), ic2),
+    u: mul(pt(-1), mul(mul(mul(sig, sg), cg), ic2)), du: mul(pt(-1), mul(add(mul(mul(dsig, sg), cg), mul(mul(sig, G), dY)), ic2)),
+  };
+}
 /** Fences for a follower behind a leader given by its lead over fraction boxes (the second trailer of a double):
  * ψ' = ω − (v sin ψ − eω cos ψ)/L_t, F' = F_ψ·F + ω' − (v' sin ψ − eω' cos ψ)/L_t. Ls sets the grid. */
 function chainedFences(Lt: number, e: number, Ls: Iv, lead: (F: Iv) => Lead, Y0: Iv, stepMm = 4): FollowerFences | null {
   if (!(Lt > 0) || !Number.isFinite(Lt) || !Number.isFinite(e) || ![...Ls, ...Y0].every(Number.isFinite) || !(Y0[0] <= Y0[1])) return null;
   const E = pt(e), inv = iv(1 / Lt, 1 / Lt);
-  const S = (Y: Iv, v: Iv, w: Iv): Iv => sub(mul(v, sinI(Y)), mul(mul(E, w), cosI(Y)));
-  const F = (Y: Iv, C: Lead): Iv => sub(C.w, mul(S(Y, C.v, C.w), inv));
-  const dF = (Y: Iv, C: Lead): Iv => add(mul(mul(pt(-1), mul(add(mul(C.v, cosI(Y)), mul(mul(E, C.w), sinI(Y))), inv)), F(Y, C)), sub(C.dw, mul(S(Y, C.dv, C.dw), inv)));
+  // A leader moving sideways at u (a tillered trailer's axle): the pin's sideways speed gains u cos ψ.
+  const S = (Y: Iv, v: Iv, w: Iv, u?: Iv): Iv => (u ? add(sub(mul(v, sinI(Y)), mul(mul(E, w), cosI(Y))), mul(u, cosI(Y))) : sub(mul(v, sinI(Y)), mul(mul(E, w), cosI(Y))));
+  const F = (Y: Iv, C: Lead): Iv => sub(C.w, mul(S(Y, C.v, C.w, C.u), inv));
+  const Fpsi = (Y: Iv, C: Lead): Iv => { const a = add(mul(C.v, cosI(Y)), mul(mul(E, C.w), sinI(Y))); return mul(pt(-1), mul(C.u ? sub(a, mul(C.u, sinI(Y))) : a, inv)); };
+  const dF = (Y: Iv, C: Lead): Iv => add(mul(Fpsi(Y, C), F(Y, C)), sub(C.dw, mul(S(Y, C.dv, C.dw, C.du), inv)));
   return fencesCore(Ls, F, dF, (a, b) => lead([a[0], b[1]]), lead, lead, Y0, stepMm, (Fr) => { const C = lead(Fr); return C.v[0] > 0 ? mul(C.w, iv(1 / C.v[1], 1 / C.v[0])) : [-Infinity, Infinity]; });
 }
 
@@ -533,10 +553,10 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     && (tr.tiller === undefined || (!!tr.tiller && (tr.tiller.schedule === undefined ? num(tr.tiller.gain) && tr.tiller.gain > 0 && tr.tiller.gain <= 1 && tr.tiller.gain * tr.maxHitchDeg < 90
       : tr.tiller.gain === undefined && num(tr.tiller.maxSteerDeg) && tr.tiller.maxSteerDeg > 0 && tr.tiller.maxSteerDeg < 90 && Array.isArray(tr.tiller.schedule) && tr.tiller.schedule.length > 0
         && tr.tiller.schedule.every((k, j, ks) => !!k && num(k.at) && num(k.deg) && (j === 0 || k.at > ks[j - 1]!.at))))) && tr.layers.every((l) => !v.layers.some((m) => m.id === l.id)));
-  // A second trailer (doubles): the first untillered; its own numbers sound; ids distinct from both.
+  // A second trailer (doubles): the first untillered or tillered by a gain; its own numbers sound; ids distinct from both.
   const t2r = tr && !trailerBad ? tr.trailer : undefined;
   if (t2r !== undefined && (!t2r || !Array.isArray(t2r.layers) || !t2r.layers.every(layerOk))) return bad();
-  const secondBad = t2r !== undefined && !(tr!.tiller === undefined && num(t2r.wheelbase) && t2r.wheelbase > 0 && num(t2r.hitch) && num(t2r.maxHitchDeg) && t2r.maxHitchDeg > 0 && t2r.maxHitchDeg < 180
+  const secondBad = t2r !== undefined && !((tr!.tiller === undefined || tr!.tiller.schedule === undefined) && num(t2r.wheelbase) && t2r.wheelbase > 0 && num(t2r.hitch) && num(t2r.maxHitchDeg) && t2r.maxHitchDeg > 0 && t2r.maxHitchDeg < 180
     && (t2r.startHitchDeg === undefined || num(t2r.startHitchDeg)) && [t2r.againstTractor, t2r.againstTrailer, t2r.reverse].every((b) => b === undefined || typeof b === "boolean")
     && (t2r as { tiller?: unknown }).tiller === undefined && (t2r as { trailer?: unknown }).trailer === undefined && t2r.layers.every((l) => !v.layers.some((m) => m.id === l.id) && !tr!.layers.some((m) => m.id === l.id)));
   const t2 = secondBad ? undefined : t2r;
@@ -673,7 +693,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
           if (sf) { const D = sf.over(Fr), dD = sf.rate(Fr, D), c = cosI(D), s = sinI(D); return { v: mul(Lf, c), w: mul(mul(Lf, s), iW), dv: mul(mul(mul(Lf, s), dD), pt(-1)), dw: mul(mul(mul(Lf, c), dD), iW) }; }
           return { v: Ls, w: mul(Ls, add(K0, mul(DK, Fr))), dv: pt(0), dw: mul(Ls, DK) };
         };
-        const lead = (Fr: Iv): Lead => { const Y = f1.over(Fr); return axleLead(tr.wheelbase, tr.hitch, tractor(Fr), Y, f1.rate(Fr, Y)); };
+        const lead = (Fr: Iv): Lead => { const Y = f1.over(Fr); return axleLead(tr.wheelbase, tr.hitch, tractor(Fr), Y, f1.rate(Fr, Y), tr.tiller?.gain ?? 0); };
         fence2 = chainedFences(t2.wheelbase, t2.hitch, sf ? Lf : Ls, lead, psi2);
         if (!fence2 || !(fence2.range[0] > -hitchLim2[0] && fence2.range[1] < hitchLim2[0])) { validTo = at; break; }
       }
