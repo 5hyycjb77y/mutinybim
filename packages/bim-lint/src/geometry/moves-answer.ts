@@ -43,6 +43,7 @@ export type MoveReason =
   | "end-stop"
   | "wrap-slack-at-stop"
   | "wrap-tension-undeclared"
+  | "wrap-off-sheave"
   | "off-track"
   | "track-kink"
   | "force-closed-contact"

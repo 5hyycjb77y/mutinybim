@@ -57,3 +57,10 @@ export const sinI = (t: I): I => periodic(Math.sin, t, Math.PI / 2, -Math.PI / 2
 /** π/180 and 180/π as intervals that hold the real constants (Math.PI is within 1.3e-16 of π). */
 export const DEG_TO_RAD: I = [(Math.PI / 180) * (1 - 4e-16), (Math.PI / 180) * (1 + 4e-16)];
 export const RAD_TO_DEG: I = [(180 / Math.PI) * (1 - 4e-16), (180 / Math.PI) * (1 + 4e-16)];
+/** π as an interval that holds it. */
+export const PI_I: I = out(Math.PI, Math.PI);
+/** atan over any interval: it is increasing, so the ends, each widened by 4 ulps (Math.atan is not correctly rounded). */
+export const atanI = (t: I): I => {
+  const lo = Math.atan(t[0]), hi = Math.atan(t[1]);
+  return [lo - 4 * (Math.abs(lo) * Number.EPSILON + ETA), hi + 4 * (Math.abs(hi) * Number.EPSILON + ETA)];
+};

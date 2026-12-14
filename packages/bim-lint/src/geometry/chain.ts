@@ -44,6 +44,14 @@
  * (with acceleration below g, a declared assumption) the rope is taut. Where it may reach
  * a stop the rope may go slack: the run halts there with wrap-slack-at-stop, never past.
  *
+ * A leg may pass `over` a sheave of radius r (centre C on any link, turning cw or ccw from
+ * `at` to `to`): its length is then the two tangents and the arc wrapped between them,
+ *   tA + tB + r·β,  tA = √(|A − C|² − r²),  β = γ − atan(tA/r) − atan(tB/r),
+ *   γ = π + 2·atan(−σ·(CA × CB) / (|CA|·|CB| − CA·CB))   (σ = +1 ccw, −1 cw),
+ * γ being the angle from CA to CB turned in the sheave's sense, in (0, 2π). Each certified
+ * segment must show over its whole enclosure that both ends lie outside the sheave, that
+ * γ < 2π and that β > 0 (the rope touches the sheave): else wrap-off-sheave, never past.
+ *
  * Over each driver interval Θ the n-dimensional parametric Krawczyk test
  *
  *   K = m − Y·F(m, Θ) + (I − Y·J(X, Θ))(X − m) ⊂ int X
@@ -57,7 +65,7 @@
  * stop, a budget limit or a branch that won't join, the run halts as not-proven and
  * never steps past.
  */
-import { DEG_TO_RAD, RAD_TO_DEG, ZERO, add, cosI, inside, mid, mul, neg, pt, recip, sinI, sqrtI, sub, type I } from "./interval";
+import { DEG_TO_RAD, PI_I, RAD_TO_DEG, ZERO, add, atanI, cosI, inside, mid, mul, neg, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 import { compilePath, nearestS, pathKink, type CompiledPath, type PathPiece } from "./path";
 
 export type P2 = readonly [number, number];
@@ -186,8 +194,13 @@ export interface ChainCoupling {
   /** Required when a term is a leg, optional otherwise (then the row is a rope): the P joint a hanging body slides on, with a stop. */
   readonly taut?: { readonly hangsOn: string };
 }
-/** A measured length between a point on a and a point on b: one straight leg of a rope. */
-export interface ChainLeg { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2 }
+/** A measured length between a point on a and a point on b: one straight leg of a rope, or two
+ * tangents and an arc when it passes `over` a sheave. */
+export interface ChainLeg { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2; readonly over?: ChainSheave }
+/** A sheave of radius r (an interval for a tolerance) centred at `center` on `link`; the rope turns
+ * round it clockwise or counter-clockwise going from the leg's `at` to its `to`. */
+export interface ChainSheave { readonly link: string; readonly center: P2; readonly radius: Ratio; readonly turn: "cw" | "ccw" }
+
 export interface PlanarChain {
   readonly ground: string;
   readonly links: readonly ChainLink[];
@@ -237,7 +250,7 @@ export interface ChainSegment {
 }
 /** driver-turns-back: never returned by certifyChain; a bind that passFold proved is a fold of the driver. */
 export type ChainHalt = "bind-or-unresolved" | "driver-turns-back" | "branch-not-joined" | "end-stop" | "segment-budget" | "start-not-assembled" | "not-square"
-  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
+  | "wrap-slack-at-stop" | "wrap-tension-undeclared" | "wrap-off-sheave" | "off-track" | "track-kink" | "force-closed-contact" | "pressure-angle";
 export type ChainProof =
   | { readonly state: "certified"; readonly segments: readonly ChainSegment[] }
   | { readonly state: "not-proven"; readonly reason: ChainHalt; readonly detail: string; readonly certifiedTo: number; readonly segments: readonly ChainSegment[] };
@@ -252,6 +265,22 @@ const dScale = (a: D, k: number): D => ({ v: mul(pt(k), a.v), d: a.d.map((x) => 
 const dScaleI = (a: D, k: I): D => ({ v: mul(k, a.v), d: a.d.map((x) => mul(k, x)) });
 const dCos = (a: D): D => { const s = neg(sinI(a.v)); return { v: cosI(a.v), d: a.d.map((x) => mul(s, x)) }; };
 const dSin = (a: D): D => { const c = cosI(a.v); return { v: sinI(a.v), d: a.d.map((x) => mul(c, x)) }; };
+const dSqrt = (a: D): D => { const v = sqrtI(a.v), h = mul(pt(0.5), recip(v)); return { v, d: a.d.map((x) => mul(h, x)) }; };
+const dRecip = (a: D): D => { const v = recip(a.v), k = neg(sqr(v)); return { v, d: a.d.map((x) => mul(k, x)) }; };
+const dAtan = (a: D): D => { const k = recip(add(pt(1), sqr(a.v))); return { v: atanI(a.v), d: a.d.map((x) => mul(k, x)) }; };
+/** A rope from A round a sheave (centre C, radius r, σ = +1 ccw) to B: its length, and what must hold
+ * for that length to be the rope's: tA², tB² > 0 (ends outside), den > 0 (γ < 2π), β > 0 (it touches). */
+function wrapped(A: readonly [D, D], B: readonly [D, D], C: readonly [D, D], r: I, sigma: number) {
+  const n = A[0].d.length;
+  const ax = dSub(A[0], C[0]), ay = dSub(A[1], C[1]), bx = dSub(B[0], C[0]), by = dSub(B[1], C[1]);
+  const a2 = dAdd(dMul(ax, ax), dMul(ay, ay)), b2 = dAdd(dMul(bx, bx), dMul(by, by)), r2 = dConst(sqr(r), n);
+  const ta2 = dSub(a2, r2), tb2 = dSub(b2, r2), tA = dSqrt(ta2), tB = dSqrt(tb2);
+  const dot = dAdd(dMul(ax, bx), dMul(ay, by)), cross = dSub(dMul(ax, by), dMul(ay, bx));
+  const den = dSub(dMul(dSqrt(a2), dSqrt(b2)), dot), rInv = recip(r);
+  const gamma = dAdd(dConst(PI_I, n), dScale(dAtan(dMul(dScale(cross, -sigma), dRecip(den))), 2));
+  const beta = dSub(dSub(gamma, dAtan(dScaleI(tA, rInv))), dAtan(dScaleI(tB, rInv)));
+  return { len: dAdd(dAdd(tA, tB), dScaleI(beta, r)), ta2: ta2.v, tb2: tb2.v, den: den.v, beta: beta.v };
+}
 
 interface Compiled {
   readonly n: number;
@@ -270,7 +299,7 @@ interface Compiled {
   readonly scale: readonly number[];
   /** P joints that hold a rope taut: reaching their stops means slack. */
   readonly hanging: ReadonlySet<string>;
-  /** Some path joint has play, or a screw lash or a lead tolerance: its roots are bands, so boxes are grown per unknown (see grow). */
+  /** Some path joint has play, a screw lash or a lead tolerance, or a sheave a radius tolerance: its roots are bands, so boxes are grown per unknown (see grow). */
   readonly band: boolean;
   /** Path joints: the compiled path and the slot of s in u. */
   readonly paths: ReadonlyMap<string, { readonly path: CompiledPath; readonly slot: number; readonly e: I }>;
@@ -325,6 +354,9 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   const legs = chain.legs ?? [];
   for (const l of legs) {
     if (!known(l.a) || !known(l.b) || chain.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return bad(`leg ${l.id} names an unknown link or reuses a joint id`);
+    const o = l.over;
+    if (o !== undefined && !(known(o.link) && [...o.center].every(Number.isFinite) && ratioOk(o.radius, true) && asI(o.radius)[0] > 0 && (o.turn === "cw" || o.turn === "ccw")))
+      return bad(`leg ${l.id}'s sheave needs a known link, a finite centre, a radius > 0 and a turn (cw or ccw)`);
   }
   const isLeg = (id: string) => legs.some((l) => l.id === id);
   const couplings = chain.couplings ?? [];
@@ -423,6 +455,10 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       }
     }
     for (const l of legs) {
+      if (l.over) {
+        values.set(l.id, wrapped(world(l.a, l.at), world(l.b, l.to), world(l.over.link, l.over.center), asI(l.over.radius), l.over.turn === "ccw" ? 1 : -1).len);
+        continue;
+      }
       const [ax, ay] = world(l.a, l.at), [bx, by] = world(l.b, l.to);
       const dx = dSub(bx, ax), dy = dSub(by, ay), sq = dAdd(dMul(dx, dx), dMul(dy, dy));
       const len = sqrtI(sq.v), half = mul(pt(0.5), recip(len));
@@ -453,7 +489,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
   // ψ in degrees moves 360/|lead| times the nut's travel: its box radius follows, so a box that
   // holds the nut's travel holds the screw's angle.
   for (const q of screws.values()) scale[q.slot] = (360 * len) / Math.min(Math.abs(q.lead[0]), Math.abs(q.lead[1]));
-  const band = [...paths.values()].some((q) => q.e[0] < q.e[1]) || [...screws.values()].some((q) => q.lash[0] < q.lash[1] || q.lead[0] < q.lead[1]);
+  const band = [...paths.values()].some((q) => q.e[0] < q.e[1]) || [...screws.values()].some((q) => q.lash[0] < q.lash[1] || q.lead[0] < q.lead[1])
+    || legs.some((l) => l.over && asI(l.over.radius)[0] < asI(l.over.radius)[1]);
   return { n, moving, index, driver, drivers, eval: evaluate, full, corners, scale, hanging, paths, screws, band };
 }
 
@@ -654,6 +691,7 @@ function readSegment(chain: PlanarChain, c: Compiled, from: number, to: number, 
       const cs = cosI(p.phi), sn = sinI(p.phi);
       return [add(p.x, sub(mul(cs, pt(q[0])), mul(sn, pt(q[1])))), add(p.y, add(mul(sn, pt(q[0])), mul(cs, pt(q[1]))))];
     };
+    if (l.over) { legs[l.id] = sheaveAt(c, K, l).len.v; continue; }
     const [ax, ay] = w(a, l.at), [bx, by] = w(b, l.to), dx = sub(bx, ax), dy = sub(by, ay);
     legs[l.id] = sqrtI(add(mul(dx, dx), mul(dy, dy)));
   }
@@ -673,6 +711,27 @@ function readSegment(chain: PlanarChain, c: Compiled, from: number, to: number, 
     joints[j.id] = add(mul(dx, sub(px, qx)), mul(dy, sub(py, qy)));
   }
   return { from, to, u: K, poses, joints, ...(chain.legs?.length ? { legs } : {}), box: X, end };
+}
+
+/** A sheave leg over a pose enclosure u, in plain intervals. */
+function sheaveAt(c: Compiled, u: readonly I[], l: ChainLeg) {
+  const w = (id: string, q: P2): [D, D] => {
+    const k = c.index.get(id);
+    if (k === undefined) return [dConst(pt(q[0]), 0), dConst(pt(q[1]), 0)];
+    const x = u[3 * k]!, y = u[3 * k + 1]!, cs = cosI(u[3 * k + 2]!), sn = sinI(u[3 * k + 2]!);
+    return [dConst(add(x, sub(mul(cs, pt(q[0])), mul(sn, pt(q[1])))), 0), dConst(add(y, add(mul(sn, pt(q[0])), mul(cs, pt(q[1])))), 0)];
+  };
+  return wrapped(w(l.a, l.at), w(l.b, l.to), w(l.over!.link, l.over!.center), asI(l.over!.radius), l.over!.turn === "ccw" ? 1 : -1);
+}
+
+/** Every sheave leg wraps its sheave over the enclosure u. */
+function ropeHit(chain: PlanarChain, c: Compiled, u: readonly I[]): [ChainHalt, string] | null {
+  for (const l of chain.legs ?? []) {
+    if (!l.over) continue;
+    const s = sheaveAt(c, u, l);
+    if (!(s.ta2[0] > 0 && s.tb2[0] > 0 && s.den[0] > 0 && s.beta[0] > 0)) return ["wrap-off-sheave", `${l.id}'s rope may leave its sheave (an end inside it, a full turn, or no wrap)`];
+  }
+  return null;
 }
 
 function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt, string] | null {
@@ -699,7 +758,7 @@ function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt
     if (s?.min !== undefined && !(v[0] >= s.min)) return why("min", s.min);
     if (s?.max !== undefined && !(v[1] <= s.max)) return why("max", s.max);
   }
-  return null;
+  return ropeHit(chain, c, seg.u);
 }
 
 /** The length a run's drivers reach, for the box scale: a slide driver's range is a length; a screw

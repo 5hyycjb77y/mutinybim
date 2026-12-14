@@ -22,6 +22,11 @@
  * with a stop; the stops are checked like any other. A path must be form-closed and tangent at
  * every joint; an open path's s must stay on it, and a declared pressure limit must hold.
  *
+ * A leg may pass over a sheave (centre C on a link, radius r, turning σ = +1 ccw, −1 cw from A to B):
+ * its length is then tA + tB + r·β, tA = √(|CA|² − r²), β = γ − atan(tA/r) − atan(tB/r), and
+ * γ = π + 2·atan(−σ·(CA × CB) / (|CA|·|CB| − CA·CB)). Over the checker's own enclosure both ends
+ * must lie outside the sheave, |CA|·|CB| − CA·CB > 0 and β > 0, or the fault is "wrap".
+ *
  * For each stored segment, over its whole driver interval Θ:
  *  1. Krawczyk with the checker's own m = mid X and Y = J(m, mid Θ)⁻¹: K(X) ⊂ int X.
  *     One closed pose in X for every θ ∈ Θ, and J nonsingular there: no bind.
@@ -62,7 +67,8 @@ export interface CheckerChain {
   readonly driver: string;
   readonly drivers?: readonly { readonly joint: string; readonly from: number; readonly to: number }[];
   readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string } }[];
-  readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2 }[];
+  readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
+    readonly over?: { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw" } }[];
 }
 export interface CheckerSegment {
   readonly from: number;
@@ -73,7 +79,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -142,6 +148,10 @@ const sinI = (t: CIv) => trig(Math.sin, Math.PI / 2, t);
 /** π/180 and 180/π to within one ulp each way: Math.PI is within 4e-17 of π relative, and one
  * division rounds within 1.2e-16; one ulp at these magnitudes is at least 1.4e-16 relative. */
 const RAD: CIv = [nextDown(Math.PI / 180), nextUp(Math.PI / 180)];
+/** π: Math.PI is the nearest double, so one float each way holds it. */
+const PIC: CIv = [nextDown(Math.PI), nextUp(Math.PI)];
+/** atan is increasing; Math.atan is not correctly rounded, so each end is widened by 8 floats. */
+const atanC = (t: CIv): CIv => [widen(Math.atan(t[0]))[0], widen(Math.atan(t[1]))[1]];
 const DEG: CIv = [nextDown(180 / Math.PI), nextUp(180 / Math.PI)];
 
 /** A path in the checker's own arithmetic: piece starts are cumulative intervals, each piece's
@@ -279,6 +289,11 @@ function shape(ch: CheckerChain): Shape | null {
   }
   const isLeg = (id: string) => legs.some((l) => l.id === id);
   for (const l of legs) if (!known(l.a) || !known(l.b) || ch.joints.some((j) => j.id === l.id) || ![...l.at, ...l.to].every(Number.isFinite)) return null;
+  // A sheave: a known link, a finite centre, a radius above zero (an interval allowed), a sense.
+  for (const l of legs) {
+    const o = l.over;
+    if (o !== undefined && !(o && known(o.link) && [...o.center].every(Number.isFinite) && ratioFine(o.radius, true) && ivOf(o.radius)[0] > 0 && (o.turn === "cw" || o.turn === "ccw"))) return null;
+  }
   for (const c of couplings) {
     if (!Array.isArray(c.terms) || !c.terms.length || !ratioFine(c.offset ?? 0, false) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
       !c.terms.every((t) => ratioFine(t.ratio, true) && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
@@ -304,7 +319,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts
 
 /** The loop equations, the joint values as functions of the unknowns, and the driver's row. With
  * several drivers, ts (when given) is each driver's own t in drivers order, in place of θ: a paving cell. */
-function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): { rows: Dv[]; values: Map<string, Dv>; driverRow: number } {
+function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]> } {
   const n = s.n, zero = (): CIv[] => Array<CIv>(n).fill(Z0);
   const k0 = (x: CIv): Dv => ({ v: x, d: zero() });
   const dA = (a: Dv, b: Dv): Dv => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x, b.d[i]!)) });
@@ -380,7 +395,25 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
     if (drives) { driverRow = out.length; out.push(dS(travel, k0(goal!))); }
     values.set(j.id, travel);
   }
+  const sqrtD = (a: Dv): Dv => { const v = sqrtC(a.v), h = mul(pt(0.5), recipC(v)); return { v, d: a.d.map((x) => mul(h, x)) }; };
+  const recipD = (a: Dv): Dv => { const v = recipC(a.v), k = sub(Z0, mul(v, v)); return { v, d: a.d.map((x) => mul(k, x)) }; };
+  const atanD = (a: Dv): Dv => { const k = recipC(add(pt(1), mul(a.v, a.v))); return { v: atanC(a.v), d: a.d.map((x) => mul(k, x)) }; };
+  const wraps = new Map<string, readonly CIv[]>();
   for (const l of ch.legs ?? []) {
+    if (l.over) {
+      // Two tangents and the arc between: see the header. Kept: tA², tB², the γ denominator and β.
+      const [Ax, Ay] = world(l.a, l.at), [Bx, By] = world(l.b, l.to), [Cx, Cy] = world(l.over.link, l.over.center);
+      const r = ivOf(l.over.radius), sg = l.over.turn === "ccw" ? 1 : -1;
+      const ax = dS(Ax, Cx), ay = dS(Ay, Cy), bx = dS(Bx, Cx), by = dS(By, Cy);
+      const a2 = dA(dM(ax, ax), dM(ay, ay)), b2 = dA(dM(bx, bx), dM(by, by)), r2 = k0(mul(r, r));
+      const ta2 = dS(a2, r2), tb2 = dS(b2, r2), tA = sqrtD(ta2), tB = sqrtD(tb2), ri = recipC(r);
+      const den = dS(dM(sqrtD(a2), sqrtD(b2)), dA(dM(ax, bx), dM(ay, by)));
+      const gamma = dA(k0(PIC), dK(atanD(dM(dK(dS(dM(ax, by), dM(ay, bx)), -sg), recipD(den))), 2));
+      const beta = dS(dS(gamma, atanD(dKI(tA, ri))), atanD(dKI(tB, ri)));
+      values.set(l.id, dA(dA(tA, tB), dKI(beta, r)));
+      wraps.set(l.id, [ta2.v, tb2.v, den.v, beta.v]);
+      continue;
+    }
     const [ax, ay] = world(l.a, l.at), [bx, by] = world(l.b, l.to);
     const dx = dS(bx, ax), dy = dS(by, ay), sq = dA(dM(dx, dx), dM(dy, dy));
     const len = sqrtC(sq.v), half = mul(pt(0.5), recipC(len));
@@ -393,7 +426,7 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
     out.push(row);
   }
   // Several driver rows: no one row is the driver's, so no rate (chainRateOver declines).
-  return { rows: out, values, driverRow: s.drives ? -1 : driverRow };
+  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps };
 }
 
 function invert(A: readonly (readonly number[])[]): number[][] | null {
@@ -518,7 +551,16 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
     if ((j.stops?.min !== undefined && !(v[0] >= j.stops.min)) || (j.stops?.max !== undefined && !(v[1] <= j.stops.max))) return "stop";
   }
   if (!poseBoxesHold(s, z, seg)) return "pose";
-  return z;
+  const rope = ropeFault(ch, s, z, theta, ts);
+  return rope ?? z;
+}
+
+/** Over z: every sheave leg wraps its sheave. */
+function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts?: readonly CIv[]): ChainFault | null {
+  if (!(ch.legs ?? []).some((l) => l.over)) return null;
+  const sys = system(ch, s, z, theta, ts);
+  for (const w of sys.wraps.values()) if (!w.every((x) => x[0] > 0)) return "wrap";
+  return null;
 }
 
 function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFault | CIv[] {
