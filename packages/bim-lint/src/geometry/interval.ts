@@ -9,41 +9,63 @@
  * are as good as the engine's libm, no better.
  */
 export type I = readonly [number, number];
+// Local bindings: under Jest's vm context every Math.x / Number.x is a global-interceptor lookup.
+const { abs, min, max, cos, sin, sqrt, floor, ceil, atan, PI } = Math;
+const { EPSILON } = Number;
+const isFin = Number.isFinite;
+const INF = Number.POSITIVE_INFINITY;
 const U = 2 ** -53, ETA = 2 ** -1074, PHI = U * (1 + 2 * U);
-export const out = (lo: number, hi: number): I => [lo - (PHI * Math.abs(lo) + ETA), hi + (PHI * Math.abs(hi) + ETA)];
+export const out = (lo: number, hi: number): I => [lo - (PHI * abs(lo) + ETA), hi + (PHI * abs(hi) + ETA)];
 export const pt = (x: number): I => [x, x];
 export const ZERO: I = [0, 0];
-export const add = (x: I, y: I) => out(x[0] + y[0], x[1] + y[1]);
-export const sub = (x: I, y: I) => out(x[0] - y[1], x[1] - y[0]);
+export const ONE: I = [1, 1];
+export const add = (x: I, y: I): I => out(x[0] + y[0], x[1] + y[1]);
+export const sub = (x: I, y: I): I => out(x[0] - y[1], x[1] - y[0]);
 export const neg = (x: I): I => [-x[1], -x[0]];
 export const mid = (x: I) => (x[0] + x[1]) / 2;
 export function mul(x: I, y: I): I {
-  const p = [x[0] * y[0], x[0] * y[1], x[1] * y[0], x[1] * y[1]];
-  return out(Math.min(...p), Math.max(...p));
+  const x0 = x[0], x1 = x[1], y0 = y[0], y1 = y[1];
+  const p0 = x0 * y0, p1 = x0 * y1, p2 = x1 * y0, p3 = x1 * y1;
+  return out(min(p0, p1, p2, p3), max(p0, p1, p2, p3));
+}
+/**
+ * Scalar s times interval x: exact ZERO for 0 × finite, outward-rounded otherwise. For s ≠ 0 and
+ * x ≠ [0, 0] it is bit for bit mul(pt(s), x); the two zero cases are tighter, and exact.
+ */
+export function scale(s: number, x: I): I {
+  const x0 = x[0], x1 = x[1];
+  if (s === 0 && isFin(x0) && isFin(x1)) return ZERO;
+  if (x0 === 0 && x1 === 0 && isFin(s)) return ZERO;
+  if (s > 0) return out(s * x0, s * x1);
+  if (s < 0) return out(s * x1, s * x0);
+  return mul([s, s], x);
 }
 export function sqr(x: I): I {
-  const [lo, hi] = x[0] >= 0 ? [x[0] * x[0], x[1] * x[1]] : x[1] <= 0 ? [x[1] * x[1], x[0] * x[0]] : [0, Math.max(x[0] * x[0], x[1] * x[1])];
-  return out(lo, hi);
+  const x0 = x[0], x1 = x[1];
+  if (x0 >= 0) return out(x0 * x0, x1 * x1);
+  if (x1 <= 0) return out(x1 * x1, x0 * x0);
+  return out(0, max(x0 * x0, x1 * x1));
 }
 /** √x over x ∩ [0, ∞). Math.sqrt is correctly rounded (IEEE 754), and `out` steps outward. */
-export const sqrtI = (x: I): I => out(Math.sqrt(Math.max(0, x[0])), Math.sqrt(Math.max(0, x[1])));
+export const sqrtI = (x: I): I => out(sqrt(max(0, x[0])), sqrt(max(0, x[1])));
 /** 1/y for y clear of zero; otherwise the whole line. */
 export function recip(y: I): I {
-  if (!(y[0] > 0 || y[1] < 0)) return [-Infinity, Infinity];
+  if (!(y[0] > 0 || y[1] < 0)) return [-INF, INF];
   return out(1 / y[1], 1 / y[0]);
 }
 /** Strictly inside: a ⊂ int b. */
 export const inside = (a: I, b: I) => a[0] > b[0] && a[1] < b[1];
 
+const TRIG_TINY = 2 * U * 2 ** -40;
 const trig = (f: (t: number) => number, t: number): I => {
-  const v = f(t), w = 4 * (Math.abs(v) * Number.EPSILON + ETA) + 2 * U * 2 ** -40;
+  const v = f(t), w = 4 * (abs(v) * EPSILON + ETA) + TRIG_TINY;
   return [v - w, v + w];
 };
-const TAU = 2 * Math.PI;
+const TAU = 2 * PI;
 /** Whether some at + 2kπ may lie in t, by the rounded period: a quick yes only (it can miss far out). */
-const reaches = (t: I, at: number) => Math.floor((t[1] - at) / TAU + 1e-9) >= Math.ceil((t[0] - at) / TAU - 1e-9);
+const reaches = (t: I, at: number) => floor((t[1] - at) / TAU + 1e-9) >= ceil((t[0] - at) / TAU - 1e-9);
 /** π ∈ [Math.PI, Math.PI + 2^-51]: Math.PI is the double just below π, one ulp there is 2^-51. */
-const PI_ENC: I = [Math.PI, Math.PI + 2 ** -51];
+const PI_ENC: I = [PI, PI + 2 ** -51];
 /** Past |t| = 2^40 rad (175 billion turns) cos and sin say [−1, 1]: the k guess below stays well inside one. */
 export const TRIG_DOMAIN = 2 ** 40;
 /**
@@ -53,8 +75,8 @@ export const TRIG_DOMAIN = 2 ** 40;
  * Non-finite or out-of-domain t: yes.
  */
 export function mayReach(t: I, at: I): boolean {
-  if (!(Math.abs(t[0]) <= TRIG_DOMAIN && Math.abs(t[1]) <= TRIG_DOMAIN && Math.abs(at[0]) <= 8 && Math.abs(at[1]) <= 8)) return true;
-  const k0 = Math.floor((t[0] - at[1]) / TAU) - 2, k1 = Math.ceil((t[1] - at[0]) / TAU) + 2;
+  if (!(abs(t[0]) <= TRIG_DOMAIN && abs(t[1]) <= TRIG_DOMAIN && abs(at[0]) <= 8 && abs(at[1]) <= 8)) return true;
+  const k0 = floor((t[0] - at[1]) / TAU) - 2, k1 = ceil((t[1] - at[0]) / TAU) + 2;
   if (!(k1 - k0 < 64)) return true;
   for (let k = k0; k <= k1; k++) {
     const p = add(at, mul(pt(2 * k), PI_ENC));
@@ -63,26 +85,26 @@ export function mayReach(t: I, at: I): boolean {
   return false;
 }
 function periodic(f: (t: number) => number, t: I, maxAt: number, minAt: number, maxEnc: I, minEnc: I): I {
-  if (!(t[1] - t[0] < TAU) || !(Math.abs(t[0]) <= TRIG_DOMAIN && Math.abs(t[1]) <= TRIG_DOMAIN)) return [-1, 1];
+  if (!(t[1] - t[0] < TAU) || !(abs(t[0]) <= TRIG_DOMAIN && abs(t[1]) <= TRIG_DOMAIN)) return [-1, 1];
   const a = trig(f, t[0]), b = trig(f, t[1]);
   // The rounded test stays as an extra yes, so every result holds the one before it.
-  const lo = reaches(t, minAt) || mayReach(t, minEnc) ? -1 : Math.min(a[0], b[0]);
-  const hi = reaches(t, maxAt) || mayReach(t, maxEnc) ? 1 : Math.max(a[1], b[1]);
-  return [Math.max(-1, lo), Math.min(1, hi)];
+  const lo = reaches(t, minAt) || mayReach(t, minEnc) ? -1 : min(a[0], b[0]);
+  const hi = reaches(t, maxAt) || mayReach(t, maxEnc) ? 1 : max(a[1], b[1]);
+  return [max(-1, lo), min(1, hi)];
 }
 const HALF_PI: I = [PI_ENC[0] / 2, PI_ENC[1] / 2];
 /** cos over any interval of radians: the endpoints, plus ±1 where a peak may fall inside. */
-export const cosI = (t: I): I => periodic(Math.cos, t, 0, Math.PI, [0, 0], PI_ENC);
+export const cosI = (t: I): I => periodic(cos, t, 0, PI, [0, 0], PI_ENC);
 /** sin over any interval of radians. */
-export const sinI = (t: I): I => periodic(Math.sin, t, Math.PI / 2, -Math.PI / 2, HALF_PI, [-HALF_PI[1], -HALF_PI[0]]);
+export const sinI = (t: I): I => periodic(sin, t, PI / 2, -PI / 2, HALF_PI, [-HALF_PI[1], -HALF_PI[0]]);
 
 /** π/180 and 180/π as intervals that hold the real constants (Math.PI is within 1.3e-16 of π). */
-export const DEG_TO_RAD: I = [(Math.PI / 180) * (1 - 4e-16), (Math.PI / 180) * (1 + 4e-16)];
-export const RAD_TO_DEG: I = [(180 / Math.PI) * (1 - 4e-16), (180 / Math.PI) * (1 + 4e-16)];
+export const DEG_TO_RAD: I = [(PI / 180) * (1 - 4e-16), (PI / 180) * (1 + 4e-16)];
+export const RAD_TO_DEG: I = [(180 / PI) * (1 - 4e-16), (180 / PI) * (1 + 4e-16)];
 /** π as an interval that holds it. */
-export const PI_I: I = out(Math.PI, Math.PI);
+export const PI_I: I = out(PI, PI);
 /** atan over any interval: it is increasing, so the ends, each widened by 4 ulps (Math.atan is not correctly rounded). */
 export const atanI = (t: I): I => {
-  const lo = Math.atan(t[0]), hi = Math.atan(t[1]);
-  return [lo - 4 * (Math.abs(lo) * Number.EPSILON + ETA), hi + 4 * (Math.abs(hi) * Number.EPSILON + ETA)];
+  const lo = atan(t[0]), hi = atan(t[1]);
+  return [lo - 4 * (abs(lo) * EPSILON + ETA), hi + 4 * (abs(hi) * EPSILON + ETA)];
 };

@@ -13,6 +13,9 @@
 import { certifyChain, chainSlope, type ChainRun, type ChainSegment, type PlanarChain } from "./chain";
 import type { I } from "./interval";
 
+const { abs, min, max, sign } = Math;
+const INF = Number.POSITIVE_INFINITY;
+
 export interface SlopePiece {
   readonly from: number; readonly to: number; readonly sign: 1 | -1 | 0; readonly slope: I | null; readonly out: I;
   /** The middle of each moving link's pose over the piece: a start guess on the same branch. */
@@ -40,28 +43,28 @@ const within = (a: readonly I[], b: readonly I[]) => a.every((x, i) => x[0] >= b
 
 export function scanFolds(chain: PlanarChain, run: ChainRun, output: string, opts: { minWidth?: number; maxDepth?: number } = {}): FoldScan {
   const proof = certifyChain(chain, run);
-  const span = Math.abs(run.to - run.from), minWidth = opts.minWidth ?? span * 1e-6, maxDepth = opts.maxDepth ?? 40;
+  const span = abs(run.to - run.from), minWidth = opts.minWidth ?? span * 1e-6, maxDepth = opts.maxDepth ?? 40;
   const pieces: SlopePiece[] = [];
   const poseOf = (seg: ChainSegment) => Object.fromEntries(Object.entries(seg.poses).map(([id, q]) => [id, { x: mid(q.x), y: mid(q.y), deg: mid(q.deg) }]));
   const piece = (seg: ChainSegment, slope: I | null): SlopePiece => ({
-    from: seg.from, to: seg.to, slope, out: seg.joints[output] ?? [-Infinity, Infinity], pose: poseOf(seg),
+    from: seg.from, to: seg.to, slope, out: seg.joints[output] ?? [-INF, INF], pose: poseOf(seg),
     sign: slope && slope[0] > 0 ? 1 : slope && slope[1] < 0 ? -1 : 0,
   });
   const visit = (seg: ChainSegment, depth: number) => {
     const p = piece(seg, chainSlope(chain, seg, output));
     // A rate that can't be enclosed at all gets a few halvings (a narrower K may tighten it); one
     // enclosed but unsigned is a candidate turning point and is refined down to minWidth.
-    if (p.sign !== 0 || Math.abs(seg.to - seg.from) <= minWidth || depth >= (p.slope ? maxDepth : Math.min(maxDepth, 6))) { pieces.push(p); return; }
+    if (p.sign !== 0 || abs(seg.to - seg.from) <= minWidth || depth >= (p.slope ? maxDepth : min(maxDepth, 6))) { pieces.push(p); return; }
     // Re-certify this stretch in two halves on the same branch (inside the segment's unique box).
     const start = poseOf(seg);
-    const half = Math.abs(seg.to - seg.from) / 2;
-    const sub = certifyChain(chain, { from: seg.from, to: seg.to, start, maxStep: half, minStep: Math.min(half, minWidth) / 4 });
+    const half = abs(seg.to - seg.from) / 2;
+    const sub = certifyChain(chain, { from: seg.from, to: seg.to, start, maxStep: half, minStep: min(half, minWidth) / 4 });
     if (sub.state !== "certified" || sub.segments.length < 2 || !sub.segments.every((s) => within(s.u, seg.box))) { pieces.push(p); return; }
     for (const s of sub.segments) visit(s, depth + 1);
   };
   for (const seg of proof.segments) visit(seg, 0);
   // Read the signs in run order: d is +1 when the driver increases along the run.
-  const d = Math.sign(run.to - run.from) || 1, folds: Fold[] = [], open: [number, number][] = [];
+  const d = sign(run.to - run.from) || 1, folds: Fold[] = [], open: [number, number][] = [];
   let i = 0;
   while (i < pieces.length) {
     if (pieces[i]!.sign !== 0) { i++; continue; }
@@ -71,7 +74,7 @@ export function scanFolds(chain: PlanarChain, run: ChainRun, output: string, opt
     const at: [number, number] = [pieces[i]!.from, pieces[j]!.to];
     if (before !== 0 && after !== 0 && before !== after) {
       let out: I = pieces[i]!.out;
-      for (let k = i; k <= j; k++) out = [Math.min(out[0], pieces[k]!.out[0]), Math.max(out[1], pieces[k]!.out[1])];
+      for (let k = i; k <= j; k++) out = [min(out[0], pieces[k]!.out[0]), max(out[1], pieces[k]!.out[1])];
       // Output rising along the run (sign·d > 0) then falling is a peak of the output.
       folds.push({ at, kind: before * d > 0 ? "peak" : "trough", out });
     } else if (before === 0 || after === 0 || before !== after) open.push(at);
@@ -81,7 +84,7 @@ export function scanFolds(chain: PlanarChain, run: ChainRun, output: string, opt
   // Adjacent signed pieces of opposite sign: a fold exactly at their shared driver value.
   for (let k = 0; k + 1 < pieces.length; k++) {
     const a = pieces[k]!, b = pieces[k + 1]!;
-    if (a.sign !== 0 && b.sign !== 0 && a.sign !== b.sign) folds.push({ at: [a.to, a.to], kind: a.sign * d > 0 ? "peak" : "trough", out: [Math.min(a.out[0], b.out[0]), Math.max(a.out[1], b.out[1])] });
+    if (a.sign !== 0 && b.sign !== 0 && a.sign !== b.sign) folds.push({ at: [a.to, a.to], kind: a.sign * d > 0 ? "peak" : "trough", out: [min(a.out[0], b.out[0]), max(a.out[1], b.out[1])] });
   }
   folds.sort((x, y) => (x.at[0] - y.at[0]) * d);
   return proof.state === "certified"

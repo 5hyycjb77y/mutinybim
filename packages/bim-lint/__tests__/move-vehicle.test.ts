@@ -157,3 +157,48 @@ describe("checks.move kind vehicle against the model", () => {
     expect(a.unresolved).toContain("jambL");
   });
 });
+
+describe("post crossing a vehicle layer during a short turn", () => {
+  const vehicle: Vehicle = {
+    wheelbase: 2800, track: 1650, maxSteerDeg: 35,
+    layers: [{ id: "bumper", x: [2900, 3100], y: [-1000, 1000], z: [200, 400] }],
+  };
+  const arc = left(4, 5500);
+  const p = post("p", 3190, 108, 35);
+
+  it("finds an exact witness with both endpoints clear and bounds the actual overlap", () => {
+    // At 2 degrees the post centre is (2999.879, -0.045) in the body frame.
+    // The endpoint gaps are 55.0 and 58.898 mm. No corner ray lies on this arc.
+    const r = drive([arc], [p], undefined, vehicle);
+    expect(r.state).toBe("blocked");
+    expect(r.firstContact).toMatchObject({ obstacle: "p", layer: "bumper", grade: "exact" });
+    expect(r.firstContact!.at).toBeGreaterThan(0);
+    expect(r.firstContact!.at).toBeLessThan(r.length);
+    expect(r.clearance[0]!.lower).toBeLessThanOrEqual(-35);
+    expect(r.clearance[0]!.upper).toBeLessThan(0);
+  });
+
+  it("keeps the same witnessed crossing on outer geometry unresolved", () => {
+    const r = drive([arc], [{ ...p, grade: "outer" }], undefined, vehicle);
+    expect(r.state).toBe("not-proven");
+    expect(r.firstContact?.grade).toBe("outer");
+  });
+
+  it("does not certify clearance when the entire crossing falls between witness samples", () => {
+    // Target halfway between samples 16 and 17. At 2.0625 degrees the centre is (3000, 0).
+    const a = 2.0625 * Math.PI / 180;
+    const tiny = post("pin", 3000 * Math.cos(a) + 5500 * Math.sin(a), 5500 + 3000 * Math.sin(a) - 5500 * Math.cos(a), 1);
+    const thin: Vehicle = { ...vehicle, layers: [{ ...vehicle.layers[0]!, x: [2999, 3001] }] };
+    const r = drive([arc], [tiny], undefined, thin);
+    expect(r.state).toBe("not-proven");
+    expect(r.firstContact).toBeNull();
+    expect(r.touchPossible).toHaveLength(1);
+    expect(r.clearance[0]!.lower).toBeLessThanOrEqual(-1);
+  });
+
+  it("retains a positive gap for a post beyond the bumper", () => {
+    const r = drive([arc], [post("far", 4000, 108, 35)], undefined, vehicle);
+    expect(r.state).toBe("clear");
+    expect(r.clearance[0]!.lower).toBeGreaterThan(0);
+  });
+});

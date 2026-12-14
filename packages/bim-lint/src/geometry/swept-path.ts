@@ -278,7 +278,7 @@ const dot = (a: V, b: V) => add(mul(a.x, b.x), mul(a.y, b.y));
 const scale = (k: I, a: V) => V(mul(k, a.x), mul(k, a.y));
 /** Rotate u by the angle whose cosine and sine are c, s. */
 const rot = (u: V, c: I, s: I) => V(sub(mul(c, u.x), mul(s, u.y)), add(mul(s, u.x), mul(c, u.y)));
-const maxI = (...xs: I[]): I => [Math.max(...xs.map((x) => x[0])), Math.max(...xs.map((x) => x[1]))];
+const E_XP: V = P(1, 0), E_XN: V = P(-1, 0), E_YP: V = P(0, 1), E_YN: V = P(0, -1);
 const hull = (a: I, b: I): I => [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
 const width = (x: I) => x[1] - x[0];
 const mid = (x: I) => (x[0] + x[1]) / 2;
@@ -286,102 +286,149 @@ const mid = (x: I) => (x[0] + x[1]) / 2;
 interface Rect { readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number }
 /** Distance from every point of q to r, enclosed (0 inside). */
 function distRect(q: V, r: Rect): I {
-  const dx = maxI(sub(pt(r.x0), q.x), pt(0), sub(q.x, pt(r.x1)));
-  const dy = maxI(sub(pt(r.y0), q.y), pt(0), sub(q.y, pt(r.y1)));
+  // sub(pt(a), q.x) and sub(q.x, pt(b)) written out; the same arithmetic.
+  const qx0 = q.x[0], qx1 = q.x[1], qy0 = q.y[0], qy1 = q.y[1];
+  const lx = out(r.x0 - qx1, r.x0 - qx0), hx = out(qx0 - r.x1, qx1 - r.x1);
+  const ly = out(r.y0 - qy1, r.y0 - qy0), hy = out(qy0 - r.y1, qy1 - r.y1);
+  const dx: I = [Math.max(lx[0], 0, hx[0]), Math.max(lx[1], 0, hx[1])];
+  const dy: I = [Math.max(ly[0], 0, hy[0]), Math.max(ly[1], 0, hy[1])];
   const d = sqrtI(add(sqr(dx), sqr(dy)));
   return [Math.max(0, d[0]), d[1]];
 }
 const surelyIn = (q: V, r: Rect) => q.x[0] > r.x0 && q.x[1] < r.x1 && q.y[0] > r.y0 && q.y[1] < r.y1;
-const corners = (r: Rect): V[] => [P(r.x0, r.y0), P(r.x1, r.y0), P(r.x1, r.y1), P(r.x0, r.y1)];
+type Corners = readonly [V, V, V, V];
+const corners = (r: Rect): Corners => [P(r.x0, r.y0), P(r.x1, r.y0), P(r.x1, r.y1), P(r.x0, r.y1)];
 
 /** A traced point against a rectangle: certified least distance, a reached distance, a witness. */
 interface Trace { lower: number; upper: number; upperF: number; contactF: number | null }
 /** `post` > 0: the obstacle is a disc of that radius about the traced point, so contact is d < post. */
 const contactAt = (q: V, d: I, r: Rect, post: number) => (post > 0 ? d[1] < post : surelyIn(q, r));
 
-/** Point P0 turning about C (dir +1 ccw, −1 cw) through the angle A (radians, an interval), against r. */
-function arcTrace(C: V, P0: V, dir: 1 | -1, A: I, r: Rect, post: number): Trace {
+/**
+ * Point P0 turning about C (dir +1 ccw, −1 cw) through the angle A (radians, an interval), against r
+ * (rc: its corners). With `post` > 0 the traced point is a post's centre and the clearance is its
+ * distance less the radius: the centre can cross into r between the candidate directions (each
+ * candidate outside), so the edge-crossing test runs for posts too, and a crossing bounds the
+ * clearance by −post (the centre on r), not 0.
+ */
+function arcTrace(C: V, P0: V, dir: 1 | -1, A: I, r: Rect, rc: Corners, post: number): Trace {
   const u0 = vsub(P0, C), rho2 = add(sqr(u0.x), sqr(u0.y)), rho = sqrtI(rho2);
   const n = Math.max(1, Math.ceil(A[1] / (Math.PI / 2)));
   const t: Trace = { lower: Infinity, upper: Infinity, upperF: 0, contactF: null };
   const sgn = (x: I): I => (dir > 0 ? x : neg(x));
-  const inSpan = (ua: V, ub: V, v: V, sure: boolean) => {
-    const a = sgn(cross(ua, v)), b = sgn(cross(v, ub));
-    return sure ? a[0] > 0 && b[0] > 0 : a[1] >= 0 && b[1] >= 0;
-  };
   const rotBy = (f: I) => { const ang = mul(A, f); return rot(u0, cosI(ang), sgn(sinI(ang))); };
+  const midA = mid(A);
   const fracOf = (v: V) => { // where along the arc a direction lies: reporting only
     const a = Math.atan2(dir * mid(cross(u0, v)), mid(dot(u0, v)));
-    return Math.min(1, Math.max(0, (a < 0 ? a + 2 * Math.PI : a) / mid(A)));
+    return Math.min(1, Math.max(0, (a < 0 ? a + 2 * Math.PI : a) / midA));
   };
-  let touch = false;
-  for (let k = 0; k < n; k++) {
-    const fa: I = out(k / n, k / n), fb: I = out((k + 1) / n, (k + 1) / n);
-    const ua = k === 0 ? u0 : rotBy(fa), ub = rotBy(fb);
-    const pts: { q: V; f: number; sure: boolean }[] = [{ q: vadd(C, ua), f: k / n, sure: true }, { q: vadd(C, ub), f: (k + 1) / n, sure: true }];
-    const dirs: V[] = [P(1, 0), P(-1, 0), P(0, 1), P(0, -1)].map((e) => scale(rho, e));
-    for (const K of corners(r)) {
-      const w = vsub(K, C), len = sqrtI(add(sqr(w.x), sqr(w.y)));
-      if (!(len[0] > 0)) { touch = true; continue; } // C on a corner: no direction, fail closed
-      const sc = mul(rho, recip(len));
-      dirs.push(scale(sc, w), scale(neg(sc), w));
-    }
-    for (const v of dirs) if (inSpan(ua, ub, v, false)) pts.push({ q: vadd(C, v), f: fracOf(v), sure: inSpan(ua, ub, v, true) });
-    for (const { q, f, sure } of pts) {
-      const d = distRect(q, r);
-      t.lower = Math.min(t.lower, d[0] - post);
-      if (sure && d[1] - post < t.upper) { t.upper = d[1] - post; t.upperF = f; }
-      if (sure && t.contactF === null && contactAt(q, d, r, post)) t.contactF = f;
-    }
-    // Crossing an edge of r between candidates (only possible contact; a witness needs a sure pose).
-    if (post === 0) {
-      for (const [X, lo, hi, alongY] of [[r.x0, r.y0, r.y1, true], [r.x1, r.y0, r.y1, true], [r.y0, r.x0, r.x1, false], [r.y1, r.x0, r.x1, false]] as const) {
-        const dd = sub(pt(X), alongY ? C.x : C.y), disc = sub(rho2, sqr(dd));
-        if (disc[1] < 0) continue;
-        const h = sqrtI(disc);
-        for (const hh of [h, neg(h)]) {
-          const v = alongY ? V(dd, hh) : V(hh, dd), q = vadd(C, v), along = alongY ? q.y : q.x;
-          if (along[1] >= lo && along[0] <= hi && inSpan(ua, ub, v, false)) touch = true;
-        }
+  // The candidate directions depend on C, ρ and r only, not on the sub-arc.
+  let cornerTouch = false;
+  const dirs: V[] = [scale(rho, E_XP), scale(rho, E_XN), scale(rho, E_YP), scale(rho, E_YN)];
+  for (const K of rc) {
+    const w = vsub(K, C), len = sqrtI(add(sqr(w.x), sqr(w.y)));
+    if (!(len[0] > 0)) { cornerTouch = true; continue; } // C on a corner: no direction, fail closed
+    const sc = mul(rho, recip(len));
+    dirs.push(scale(sc, w), scale(neg(sc), w));
+  }
+  /** Whether the arc from ua to ub may cross the edge line X (x = X when alongY) between lo and hi. */
+  const crosses = (X: number, lo: number, hi: number, alongY: boolean, ua: V, ub: V): boolean => {
+    const dd = sub(pt(X), alongY ? C.x : C.y), disc = sub(rho2, sqr(dd));
+    if (disc[1] < 0) return false;
+    const h = sqrtI(disc);
+    for (const hh of [h, neg(h)]) {
+      const v = alongY ? V(dd, hh) : V(hh, dd), q = vadd(C, v), along = alongY ? q.y : q.x;
+      if (along[1] >= lo && along[0] <= hi) {
+        const a = sgn(cross(ua, v)), b = sgn(cross(v, ub));
+        if (a[1] >= 0 && b[1] >= 0) return true;
       }
     }
-    // Certified sample poses, for a witness only.
-    if (t.contactF === null) for (let j = 1; j < 32; j++) {
-      const f = (k + j / 32) / n, q = vadd(C, rotBy(out(f, f))), d = distRect(q, r);
-      if (contactAt(q, d, r, post)) { t.contactF = f; break; }
+    return false;
+  };
+  let touch = cornerTouch, ua = u0;
+  for (let k = 0; k < n; k++) {
+    // ub of sub-arc k is ua of k + 1: the same rotBy(out((k + 1)/n)), computed once.
+    const fb = (k + 1) / n, ub = rotBy(out(fb, fb));
+    let subLower = Infinity;
+    const visit = (q: V, f: number | (() => number), sure: boolean) => {
+      const d = distRect(q, r), lo = d[0] - post;
+      subLower = Math.min(subLower, lo);
+      t.lower = Math.min(t.lower, lo);
+      if (!sure) return;
+      const needUpper = d[1] - post < t.upper, needContact = t.contactF === null && contactAt(q, d, r, post);
+      if (!needUpper && !needContact) return;
+      const at = typeof f === "number" ? f : f();
+      if (needUpper) { t.upper = d[1] - post; t.upperF = at; }
+      if (needContact) t.contactF = at;
+    };
+    visit(vadd(C, ua), k / n, true);
+    visit(vadd(C, ub), fb, true);
+    for (const v of dirs) {
+      const a = sgn(cross(ua, v)), b = sgn(cross(v, ub));
+      if (a[1] >= 0 && b[1] >= 0) visit(vadd(C, v), () => fracOf(v), a[0] > 0 && b[0] > 0);
     }
+    // Crossing an edge of r between candidates (only possible contact; a witness needs a sure pose).
+    // A post's centre can cross too; skip only once this sub-arc already reaches the least bound, −post.
+    const subTouch = (post === 0 || subLower > -post)
+      && (crosses(r.x0, r.y0, r.y1, true, ua, ub) || crosses(r.x1, r.y0, r.y1, true, ua, ub) || crosses(r.y0, r.x0, r.x1, false, ua, ub) || crosses(r.y1, r.x0, r.x1, false, ua, ub));
+    if (subTouch) touch = true;
+    // Certified sample poses, for a witness only. With no crossing, no corner on C and every candidate
+    // beyond post, every pose of this sub-arc is apart from r: no sample can witness a contact.
+    if (t.contactF === null && (cornerTouch || subTouch || !(subLower > 0))) for (let j = 1; j < 32; j++) {
+      const f = (k + j / 32) / n, q = vadd(C, rotBy(out(f, f))), d = distRect(q, r);
+      if (contactAt(q, d, r, post)) {
+        t.contactF = f;
+        // A witnessed overlap is a reached clearance too.
+        if (post > 0 && d[1] - post < t.upper) { t.upper = d[1] - post; t.upperF = f; }
+        break;
+      }
+    }
+    ua = ub;
   }
-  if (touch) t.lower = Math.min(t.lower, 0);
+  if (touch) t.lower = Math.min(t.lower, post > 0 ? -post : 0);
   return t;
 }
 
-/** Point K moving by D (straight), against r. */
-function lineTrace(K: V, D: V, r: Rect, post: number): Trace {
+/** Point K moving by D (straight), against r (rc: its corners). `post` as in arcTrace. */
+function lineTrace(K: V, D: V, r: Rect, rc: Corners, post: number): Trace {
   const t: Trace = { lower: Infinity, upper: Infinity, upperF: 0, contactF: null };
-  const pts: { q: V; f: number; sure: boolean }[] = [{ q: K, f: 0, sure: true }, { q: vadd(K, D), f: 1, sure: true }];
-  const dd = dot(D, D);
-  if (dd[0] > 0) for (const Q of corners(r)) {
-    const f = mul(dot(vsub(Q, K), D), recip(dd));
-    if (f[1] < 0 || f[0] > 1) continue;
-    const fc: I = [Math.max(0, f[0]), Math.min(1, f[1])];
-    pts.push({ q: vadd(K, scale(fc, D)), f: mid(fc), sure: f[0] >= 0 && f[1] <= 1 });
-  }
-  for (const { q, f, sure } of pts) {
+  const visit = (q: V, f: number, sure: boolean) => {
     const d = distRect(q, r);
     t.lower = Math.min(t.lower, d[0] - post);
     if (sure && d[1] - post < t.upper) { t.upper = d[1] - post; t.upperF = f; }
     if (sure && t.contactF === null && contactAt(q, d, r, post)) t.contactF = f;
+  };
+  const Kend = vadd(K, D);
+  visit(K, 0, true);
+  visit(Kend, 1, true);
+  const dd = dot(D, D);
+  if (dd[0] > 0) {
+    const inv = recip(dd);
+    for (const Q of rc) {
+      const f = mul(dot(vsub(Q, K), D), inv);
+      if (f[1] < 0 || f[0] > 1) continue;
+      const fc: I = [Math.max(0, f[0]), Math.min(1, f[1])];
+      visit(vadd(K, scale(fc, D)), mid(fc), f[0] >= 0 && f[1] <= 1);
+    }
   }
-  if (post === 0) {
+  // A segment can cross r with every candidate outside it: a post's centre as well as a corner.
+  if (post === 0 || t.lower > -post) {
     // The segment meets r unless an axis separates them: x, y, or the segment's normal.
-    const xs = hull(K.x, add(K.x, D.x)), ys = hull(K.y, add(K.y, D.y)), nrm = V(neg(D.y), D.x);
-    const side = corners(r).map((Q) => dot(vsub(Q, K), nrm));
+    const xs = hull(K.x, Kend.x), ys = hull(K.y, Kend.y), nrm = V(neg(D.y), D.x);
+    const side = rc.map((Q) => dot(vsub(Q, K), nrm));
     const apart = xs[1] < r.x0 || xs[0] > r.x1 || ys[1] < r.y0 || ys[0] > r.y1 || side.every((s) => s[0] > 0) || side.every((s) => s[1] < 0);
-    if (!apart) t.lower = Math.min(t.lower, 0);
+    if (!apart) t.lower = Math.min(t.lower, post > 0 ? -post : 0);
   }
-  if (t.contactF === null) for (let j = 1; j < 32; j++) {
+  // Every pose is apart from r when the bound says so and the candidates covered the segment: the
+  // corner feet (dd > 0), or a D that holds 0, where K + f·D ⊆ K + D for every f in [0, 1].
+  const apartAll = t.lower > 0 && (dd[0] > 0 || (D.x[0] <= 0 && D.x[1] >= 0 && D.y[0] <= 0 && D.y[1] >= 0));
+  if (t.contactF === null && !apartAll) for (let j = 1; j < 32; j++) {
     const f = j / 32, q = vadd(K, scale(out(f, f), D)), d = distRect(q, r);
-    if (contactAt(q, d, r, post)) { t.contactF = f; break; }
+    if (contactAt(q, d, r, post)) {
+      t.contactF = f;
+      if (post > 0 && d[1] - post < t.upper) { t.upper = d[1] - post; t.upperF = f; }
+      break;
+    }
   }
   return t;
 }
@@ -406,11 +453,11 @@ export function minRadius(v: Vehicle): I {
 /** One segment's motion: the end pose, and how to trace a body point and a world point. */
 function motion(p: PathPose, seg: Exclude<PathSegment, ClothoidSegment>) {
   if (seg.kind === "straight") {
-    const D = V(mul(pt(seg.length), p.c), mul(pt(seg.length), p.s));
+    const D = V(mul(pt(seg.length), p.c), mul(pt(seg.length), p.s)), back = P(-seg.length, 0);
     return {
       end: { ...p, x: add(p.x, D.x), y: add(p.y, D.y) } as PathPose, length: Math.abs(seg.length),
-      world: (K: V, r: Rect, post: number) => lineTrace(K, D, r, post),
-      body: (Q: V, r: Rect, post: number) => lineTrace(Q, P(-seg.length, 0), r, post),
+      world: (K: V, r: Rect, rc: Corners, post: number) => lineTrace(K, D, r, rc, post),
+      body: (Q: V, r: Rect, rc: Corners, post: number) => lineTrace(Q, back, r, rc, post),
     };
   }
   const side = seg.side === "left" ? 1 : -1, dir = (side * Math.sign(seg.deg)) as 1 | -1, R = pt(seg.radius);
@@ -423,8 +470,8 @@ function motion(p: PathPose, seg: Exclude<PathSegment, ClothoidSegment>) {
   return {
     end, length: seg.radius * Math.abs(seg.deg) * Math.PI / 180,
     // A body corner turns with the body about the world ICR; a world point turns the other way about the body ICR.
-    world: (K: V, r: Rect, post: number) => arcTrace(C, K, dir, A, r, post),
-    body: (Q: V, r: Rect, post: number) => arcTrace(cB, Q, (-dir) as 1 | -1, A, r, post),
+    world: (K: V, r: Rect, rc: Corners, post: number) => arcTrace(C, K, dir, A, r, rc, post),
+    body: (Q: V, r: Rect, rc: Corners, post: number) => arcTrace(cB, Q, (-dir) as 1 | -1, A, r, rc, post),
     R,
   };
 }
@@ -700,8 +747,9 @@ function couplingPairs(run: FollowerRun, tr: Pick<Trailer, "hitch" | "wheelbase"
     const o = tractorBox(cl), cr = layerRect(cl), tr0 = layerRect(tl);
     let lower = Infinity;
     if (A[0] > 1e-9) {
-      for (const c of corners(tr0)) lower = Math.min(lower, arcTrace(pinT, toWorld(p0, c), -1, A, cr, 0).lower);
-      for (const w of corners(cr)) lower = Math.min(lower, arcTrace(pinL, toBody(p0, w), 1, A, tr0, 0).lower);
+      const trc = corners(tr0), crc = corners(cr);
+      for (const c of trc) lower = Math.min(lower, arcTrace(pinT, toWorld(p0, c), -1, A, cr, crc, 0).lower);
+      for (const w of crc) lower = Math.min(lower, arcTrace(pinL, toBody(p0, w), 1, A, tr0, trc, 0).lower);
       if (!apartAt(p0, tl, o)) lower = Math.min(lower, 0);
     } else {
       // A hull too thin to trace as a turn (a straight tow held straight): the pose box over it, statically.
@@ -1041,7 +1089,9 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
   // below assume the shapes start apart, so segment 0's pair carries the start's finding too: its
   // stored lower bound must not claim a clearance the start pose already lacks (path-witness.ts).
   const startHit = new Map<string, "sure" | "possible">();
-  const layersOf = [...veh.layers.map((l) => ({ l, towed: false, second: false })), ...tLayers.map((l) => ({ l, towed: true, second: false })), ...t2Layers.map((l) => ({ l, towed: true, second: true }))];
+  // Each layer's rectangle and corners, once (the traces below take both).
+  const layer = (l: VehicleLayer, towed: boolean, second: boolean) => { const lr = layerRect(l); return { l, towed, second, lr, lc: corners(lr) }; };
+  const layersOf = [...veh.layers.map((l) => layer(l, false, false)), ...tLayers.map((l) => layer(l, true, false)), ...t2Layers.map((l) => layer(l, true, true))];
   for (const o of path.obstacles) for (const { l, towed, second } of layersOf) {
     const frame = o.kind === "box" ? frames.get(o.id) : undefined;
     if (o.kind !== "box" || !frame || !zMeets(l.z, o.z)) continue;
@@ -1180,9 +1230,12 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       if (!frame) continue; // a box with no finite frame: already touch-possible
       // In the obstacle's frame (identity unless it is turned) the box is axis-aligned.
       const fp = frame(pose), fm = seg.kind === "clothoid" ? null : fp === pose ? m as ReturnType<typeof motion> : motion(fp, seg);
-      for (const { l, towed, second } of layersOf) {
+      // The obstacle's rectangle, its corners and their body points (in this frame) are the same for every layer.
+      const orr: Rect | null = o.kind === "box" ? { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] } : null, orc = orr && corners(orr);
+      let bodyPoints: V[] | undefined, postPoint: V | undefined;
+      for (const { l, towed, second, lr, lc } of layersOf) {
         if (!zMeets(l.z, o.z)) continue;
-        const lr = layerRect(l), traces: Trace[] = [];
+        const traces: Trace[] = [];
         if (second) {
           const tw = secondPoser(tr!, t2!, run!, run2!, tpose!, lead1!.over, runD ?? undefined);
           traces.push(bisectTrace(tw.point(frame), tw.piece(frame), l, o, TRAILER_TOL_MM));
@@ -1193,11 +1246,10 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
         }
         else if (frr) traces.push(bisectTrace((f) => frame(frr.point(f)), (a, b) => frr.view(a, b, frame), l, o, TRAILER_TOL_MM));
         else if (!fm) traces.push(clothoidTrace(cp!, frame, l, o));
-        else if (o.kind === "post") traces.push(fm.body(toBody(fp, P(o.at[0], o.at[1])), lr, o.radius));
+        else if (o.kind === "post") traces.push(fm.body(postPoint ??= toBody(fp, P(o.at[0], o.at[1])), lr, lc, o.radius));
         else {
-          const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
-          for (const w of corners(orr)) traces.push(fm.body(toBody(fp, w), lr, 0));
-          for (const b of corners(lr)) traces.push(fm.world(toWorld(fp, b), orr, 0));
+          for (const w of bodyPoints ??= orc!.map((c) => toBody(fp, c))) traces.push(fm.body(w, lr, lc, 0));
+          for (const b of lc) traces.push(fm.world(toWorld(fp, b), orr!, orc!, 0));
         }
         let lower = Infinity, upper = Infinity, upperAt = at, cF: number | null = null;
         for (const t of traces) {

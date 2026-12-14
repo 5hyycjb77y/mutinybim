@@ -264,16 +264,15 @@ function posed(map: PlaneMap, piece: LinkSolid["pieces"][number], pose: { x: I; 
     const [lx, ly] = piece.local[i]!, w = map.toPlane(p)[2];
     return map.toWorld(x + c * lx - s * ly, y + s * lx + c * ly, w);
   });
-  // Normals and edges turn with the link about the plane's normal axis.
-  return { ...piece.convex, points, normals: piece.convex.normals.map((n) => rotDir(map, n, f, piece)), edges: piece.convex.edges.map((e) => rotDir(map, e, f, piece)) };
-}
-/** Turn a direction by the link's rotation since it was drawn (φ − φ0, kept on the piece). */
-function rotDir(map: PlaneMap, d: P3, phi: number, piece: { phi0: number }): P3 {
-  const o = map.toWorld(0, 0, 0);
-  const [u, v, w] = map.toPlane(p3(d.x + o.x, d.y + o.y, d.z + o.z));
-  const t = phi - piece.phi0, c = Math.cos(t), s = Math.sin(t);
-  const q = map.toWorld(c * u - s * v, s * u + c * v, w);
-  return p3(q.x - o.x, q.y - o.y, q.z - o.z);
+  // Normals and edges turn with the link about the plane's normal axis, by its rotation since it was
+  // drawn (φ − φ0, kept on the piece): one origin, cosine and sine for every direction.
+  const o = map.toWorld(0, 0, 0), t = f - piece.phi0, tc = Math.cos(t), ts = Math.sin(t);
+  const rotDir = (d: P3): P3 => {
+    const [u, v, w] = map.toPlane(p3(d.x + o.x, d.y + o.y, d.z + o.z));
+    const q = map.toWorld(tc * u - ts * v, ts * u + tc * v, w);
+    return p3(q.x - o.x, q.y - o.y, q.z - o.z);
+  };
+  return { ...piece.convex, points, normals: piece.convex.normals.map(rotDir), edges: piece.convex.edges.map(rotDir) };
 }
 
 export function checkChainMove(model: ModelState, spec: ChainMove, links: readonly MoveLink[],
