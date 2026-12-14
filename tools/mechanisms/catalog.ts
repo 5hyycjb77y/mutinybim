@@ -84,6 +84,11 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 // say what Moves on claude/moves-answer actually does, and what each row still lacks. A row is
 // "fully" only when every need it has is built.
 //
+// Spatial rows (14 Dec, round 15): each JUDGED_3D, C, S and E row is named a tier (W lift, M crossed axes, K carried
+// planes) or a planar reading (S, E). A built tier covers a row only as far as it was built: one scripted driver path
+// (a row of dof ≥ 2 also needs TIER-PAVE), R and P in a carried chain (3D-K-CHAIN), ratio and Hooke rows across axes
+// (3D-M-ROWS). `compose: true` assumes all three away, which is the plan's count (284); strict is 270.
+//
 // Two kinds of need. `field` needs are derived by code from Neon's row (pairs, chain, dof): ran.
 // `judgement` needs come from the hand lists below (3D, elastic, vehicle), read from the row's name:
 // a reviewer's call, listed so it can be argued with.
@@ -91,7 +96,8 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 
 export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
-  | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER";
+  | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
+  | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -110,7 +116,17 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "CAM-FORCE": { label: "spring- or gravity-held cam contact (today: not-proven force-closed-contact)", built: null },
   "DOF3+": { label: "three or more degrees of freedom (pavings are tested in 2D only)", built: null },
   "FLEX-PAVE": { label: "FLEX parts inside a paving (kind 'pave' has no flex)", built: null },
-  "3D": { label: "spatial motion: non-parallel axes or bodies leaving one plane", built: null },
+  "3D": { label: "spatial motion: non-parallel axes or bodies leaving one plane (a row with no tier named below)", built: null },
+  "3D-W": { label: "tier W: a planar chain whose links lift along the plane's normal, by a joint's lead or their own driver (lift.ts)", built: "5b666445, cfe4a0c7" },
+  "3D-M": { label: "tier M: bodies on fixed axes in different planes, coupled by ratio and Hooke rows, against bored walls (crossed.ts)", built: "c70edf3c, 01a090dd" },
+  "3D-K": { label: "tier K: a planar R/P chain on a plane carried by slew, tilt and traverse (carried.ts)", built: "a29dfacd, e7f1443c" },
+  "S-PLANAR": { label: "S read as planar: a ball's lift along its bore against a spring or weight, with requirement rows (readings.ts)", built: "5b5b057a" },
+  "E-PLANAR": { label: "E read as planar: a flat-on-flat joint held to a turn or a plane, with requirement rows (readings.ts)", built: "5b5b057a" },
+  "3D-S3": { label: "a spatial wrist: a serial arm leaving every carried plane", built: null },
+  "3D-SE3": { label: "spatial loops (delta, Stewart, Sarrus, origami, Rzeppa)", built: null },
+  "TIER-PAVE": { label: "a 3D tier or a reading over a paved box of driver space: they prove one scripted path (one driver, or drivers on a straight path in t)", built: null },
+  "3D-K-CHAIN": { label: "tier K with screws, gears, rollers, ropes, cams or flex in the carried chain: carried.ts proves R and P chains only (carried-unsupported)", built: null },
+  "3D-M-ROWS": { label: "tier M with a cam law, rolling, ropes or flex: crossed.ts couples by ratio and Hooke rows only", built: null },
   ELASTIC: { label: "elastic deformation as the motion itself (flexures, diaphragms, flexsplines)", built: null },
   "VEHICLE-STEER": { label: "steering beyond Ackermann and trailers (crab, articulated, differential, holonomic)", built: null },
 };
@@ -132,6 +148,28 @@ export const JUDGED_3D: Record<string, string> = {
   M346: "double Cardan, crossed axes", M347: "constant-velocity joint", M350: "bevel gears, crossed axes", M352: "barrel cam",
   M354: "worm and wheel, crossed axes",
 };
+/** Judgement: which 3D tier carries each JUDGED_3D row (the adversarial review's split, probe d-census-stages.ts, 14 Dec).
+ *  W lift along the plane's normal; K a planar chain on a carried plane; M fixed axes in several planes; S3 a spatial
+ *  wrist; SE3 spatial loops. */
+export type Tier3D = "W" | "M" | "K" | "S3" | "SE3";
+export const TIER_3D: Record<string, Tier3D> = {
+  M084: "W", M244: "W", M097: "W", M105: "W", M258: "W", M096: "W", M103: "W", M248: "W", M254: "W", M247: "W", M099: "W", M256: "W", M275: "W",
+  M098: "K", M100: "K", M101: "K", M102: "K", M104: "K", M088: "K", M089: "K", M146: "K", M107: "K", M251: "K", M290: "K", M225: "K", M255: "K",
+  M350: "M", M354: "M", M345: "M", M346: "M", M271: "M", M272: "M", M352: "M", M292: "M",
+  M246: "S3", M184: "SE3", M347: "SE3", M249: "SE3", M250: "SE3", M333: "SE3",
+};
+/** Judgement: Neon's cylindrical C rows, by the tier that carries them (a turn about, and a slide along, one axis). */
+export const TIER_C: Record<string, Tier3D> = { M269: "W", M298: "W", M305: "K" };
+/** Judgement: S rows read as planar (a ball lifting along its bore, a swivel jaw), or the tier of their spatial loop. */
+export const READ_S: Record<string, "planar" | Tier3D> = { M204: "planar", M260: "planar", M222: "planar", M249: "SE3", M250: "SE3", M347: "SE3" };
+/** Judgement: E rows read as planar (a flat-on-flat joint is the plane's own x, y, φ). */
+export const READ_E: Record<string, "planar"> = { M147: "planar", M186: "planar", M209: "planar", M360: "planar" };
+const TIER_FILE: Record<Tier3D, string> = { W: "tier W, lift.ts", M: "tier M, crossed.ts", K: "tier K, carried.ts", S3: "spatial wrist, not built", SE3: "spatial loop, not built" };
+/** Pairs carried.ts proves in a carried chain (with holding and energy codes, which add no joint). */
+const K_CHAIN_OK = new Set<Code>(["R", "P", "C", "STOP", "FRIC", "SPRING", "WEIGHT"]);
+/** Pairs crossed.ts couples: fixed-axis turns (R), ratio rows (GEAR), and holding codes. */
+const M_ROWS_OK = new Set<Code>(["R", "P", "GEAR", "STOP", "FRIC", "SPRING", "WEIGHT"]);
+
 /** Judgement: the flexible part *is* the motion (elastic deformation), not an envelope around it. */
 export const JUDGED_ELASTIC: Record<string, string> = {
   M205: "diaphragm", M206: "pinched sleeve", M207: "spring diaphragm", M212: "diaphragm", M218: "squeezed hose",
@@ -146,11 +184,16 @@ export const JUDGED_VEHICLE: Record<string, Need> = {
 
 export interface NeedRow { need: Need; basis: "field" | "judgement"; why?: string }
 
-/** What a row needs of Moves today. `judgement: false` uses the field rules only. */
-export function needsNow(m: Mechanism, opts: { judgement?: boolean; envelopeOverrides?: boolean } = {}): NeedRow[] {
+/**
+ * What a row needs of Moves today. `judgement: false` uses the field rules only. With judgement, a spatial row needs
+ * its tier (TIER_3D, TIER_C, READ_S, READ_E), and, from its fields, what that tier as built refuses: a paved box of
+ * driver space (dof ≥ 2: TIER-PAVE), joints the carried chain cannot hold (3D-K-CHAIN), couplings crossed.ts has no
+ * row for (3D-M-ROWS). `compose: true` drops those three, as the plan's count did (every tier assumed to compose).
+ */
+export function needsNow(m: Mechanism, opts: { judgement?: boolean; envelopeOverrides?: boolean; compose?: boolean } = {}): NeedRow[] {
   const judgement = opts.judgement ?? true;
+  if (judgement) return tiered(m, opts);
   if ((opts.envelopeOverrides ?? true) && m.envelopeOverride) return [];
-  if (judgement && JUDGED_VEHICLE[m.id]) return [{ need: JUDGED_VEHICLE[m.id]!, basis: "judgement", why: "vehicle row" }];
   const out: NeedRow[] = [], add = (need: Need, why: string) => out.push({ need, basis: "field", why });
   const has = (c: Code) => m.pairs.includes(c);
   if (m.chain !== "single") add("CHAIN", `chain ${m.chain}`);
@@ -163,8 +206,37 @@ export function needsNow(m: Mechanism, opts: { judgement?: boolean; envelopeOver
   if (m.dof === 2) add("DOF2", "dof 2");
   if (m.dof >= 3) add("DOF3+", `dof ${m.dof}`);
   if (m.dof >= 2 && has("FLEX")) add("FLEX-PAVE", "FLEX with dof ≥ 2");
-  if (judgement && JUDGED_3D[m.id]) out.push({ need: "3D", basis: "judgement", why: JUDGED_3D[m.id] });
-  if (judgement && JUDGED_ELASTIC[m.id]) out.push({ need: "ELASTIC", basis: "judgement", why: JUDGED_ELASTIC[m.id] });
+  return out;
+}
+
+/** needsNow with the judgement screens: the field needs, the spatial rows by tier, and what each built tier refuses. */
+function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boolean }): NeedRow[] {
+  const base = needsNow(m, { ...opts, judgement: false });
+  if ((opts.envelopeOverrides ?? true) && m.envelopeOverride) return [];
+  if (JUDGED_VEHICLE[m.id]) return [{ need: JUDGED_VEHICLE[m.id]!, basis: "judgement", why: "vehicle row" }];
+  const out: NeedRow[] = [], tiers = new Set<Tier3D>();
+  const tierNeed = (t: Tier3D): Need => (t === "W" ? "3D-W" : t === "M" ? "3D-M" : t === "K" ? "3D-K" : t === "S3" ? "3D-S3" : "3D-SE3");
+  const add = (row: NeedRow) => { if (!out.some((x) => x.need === row.need)) out.push(row); };
+  let reading = false;
+  for (const n of base) {
+    if (n.need === "S" && READ_S[m.id]) {
+      const r = READ_S[m.id]!;
+      if (r === "planar") { reading = true; add({ need: "S-PLANAR", basis: "judgement", why: "pair S, read as planar (readings.ts)" }); }
+      else { tiers.add(r); add({ need: tierNeed(r), basis: "judgement", why: `pair S in a ${TIER_FILE[r]}` }); }
+    } else if (n.need === "E" && READ_E[m.id]) { reading = true; add({ need: "E-PLANAR", basis: "judgement", why: "pair E, read as planar (readings.ts)" }); }
+    else if (n.need === "C-CYL" && TIER_C[m.id]) { const t = TIER_C[m.id]!; tiers.add(t); add({ need: tierNeed(t), basis: "judgement", why: `pair C: a turn and a slide on one axis, ${TIER_FILE[t]}` }); }
+    else add(n);
+  }
+  if (TIER_3D[m.id]) { const t = TIER_3D[m.id]!; tiers.add(t); add({ need: tierNeed(t), basis: "judgement", why: `${TIER_FILE[t]}: ${JUDGED_3D[m.id] ?? ""}` }); }
+  else if (JUDGED_3D[m.id]) add({ need: "3D", basis: "judgement", why: JUDGED_3D[m.id]! });
+  if (JUDGED_ELASTIC[m.id]) add({ need: "ELASTIC", basis: "judgement", why: JUDGED_ELASTIC[m.id]! });
+  if (!opts.compose) {
+    const built = [...tiers].filter((t) => t === "W" || t === "M" || t === "K");
+    if ((built.length || reading) && m.dof >= 2) add({ need: "TIER-PAVE", basis: "field", why: `dof ${m.dof} with ${[...built.map((t) => `tier ${t}`), ...(reading ? ["a reading"] : [])].join(", ")}` });
+    const badK = m.pairs.filter((c) => !K_CHAIN_OK.has(c)), badM = m.pairs.filter((c) => !M_ROWS_OK.has(c));
+    if (tiers.has("K") && badK.length) add({ need: "3D-K-CHAIN", basis: "field", why: `tier K with ${badK.join(", ")}` });
+    if (tiers.has("M") && badM.length) add({ need: "3D-M-ROWS", basis: "field", why: `tier M with ${badM.join(", ")}` });
+  }
   return out;
 }
 
@@ -172,7 +244,7 @@ export type Status = "fully" | "partly" | "not";
 export interface RecountRow { mechanism: Mechanism; needs: NeedRow[]; missing: Need[]; status: Status }
 
 /** fully: every need built (or none). partly: some need built, some missing. not: every need missing. */
-export function statusOf(m: Mechanism, built: Iterable<Need> = BUILT, opts: { judgement?: boolean } = {}): RecountRow {
+export function statusOf(m: Mechanism, built: Iterable<Need> = BUILT, opts: { judgement?: boolean; compose?: boolean } = {}): RecountRow {
   const have = new Set(built), needs = needsNow(m, opts), missing = needs.map((n) => n.need).filter((n) => !have.has(n));
   const status: Status = missing.length === 0 ? "fully" : missing.length === needs.length ? "not" : "partly";
   return { mechanism: m, needs, missing, status };
@@ -185,7 +257,7 @@ export interface Recount {
   /** Each missing need: rows it blocks, and rows that become fully if it alone were built. */
   blockers: { need: Need; blocks: number; unlocksAlone: number }[];
 }
-export function recount(opts: { judgement?: boolean; built?: Need[]; rows?: Mechanism[] } = {}): Recount {
+export function recount(opts: { judgement?: boolean; compose?: boolean; built?: Need[]; rows?: Mechanism[] } = {}): Recount {
   const built = opts.built ?? BUILT, rows = (opts.rows ?? MECHANISMS).map((m) => statusOf(m, built, opts));
   const zero = (): Record<Status, number> => ({ fully: 0, partly: 0, not: 0 });
   const totals = zero(), byFamily: Record<string, Record<Status, number>> = {};
