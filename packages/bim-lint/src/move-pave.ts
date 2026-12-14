@@ -19,15 +19,21 @@
  *
  * The witness (kind "pave") carries the cells as its segments and a claim per cell; checkWitness re-checks
  * the cells with chain-witness.ts checkChainPaving (tiling, each cell, every face joined) and re-derives
- * every cell's claim with obstacle-witness.ts checkPaveClaims. Self-contact and flex parts are not part
- * of this kind. Unresolved obstacles and bodies are listed as not covered and keep the box Not proven.
+ * every cell's claim with obstacle-witness.ts checkPaveClaims. Unresolved obstacles and bodies are listed
+ * as not covered and keep the box Not proven. Flex parts are not part of this kind.
+ *
+ * Self-contact is opt-in, as for a chain: `selfContact` names pairs of mapped links whose parts must not
+ * meet (default every pair; pairs sharing a joint skipped unless `adjacent`, the skip an assumption). A
+ * clear cell then also names an axis separating each pair's pieces, both posed over the cell; a cell where
+ * a vertex of one lies strictly inside the other at every pose (exact bodies) is blocked with both links
+ * named. The arm folded into itself is refused like any other contact.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import { paveChain, type PaveCell, type PaveCellCertified, type PlanarChain, type Pose } from "./geometry/chain";
 import { paveCellClaim } from "./geometry/obstacle-claims";
 import type { ObstacleClaims, PaveCellClaim, PaveObstacleClaims } from "./geometry/obstacle-witness";
 import { composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type MoveReason } from "./geometry/moves-answer";
-import { linkSolid, planeMap, type ChainPlane, type LinkSolid } from "./move-chain";
+import { ADJACENT_MAY_TOUCH, linkSolid, planeMap, type ChainPlane, type ChainSelfPairs, type LinkSolid } from "./move-chain";
 import { chainMoveScene, type MoveAnswer, type MoveLink } from "./moves";
 
 export interface PaveMove {
@@ -45,6 +51,8 @@ export interface PaveMove {
   grid?: number;
   minWidth?: number;
   budget?: number;
+  /** Opt-in link-against-link check, as for kind chain. */
+  selfContact?: { pairs?: readonly (readonly [string, string])[]; adjacent?: boolean };
 }
 export type PaveCellVerdict = "clear" | "blocked" | "not_proven";
 export interface PaveMoveCell {
@@ -53,9 +61,10 @@ export interface PaveMoveCell {
   /** The same cell in driver units (degrees for a hinge, mm for a slide), one interval per driver. */
   drivers: [number, number][];
   verdict: PaveCellVerdict;
-  /** Blocked: the link and obstacle in contact. */
+  /** Blocked: the link and obstacle in contact (for a self-contact, obstacleId is the other link's part and withLinkId that link). */
   linkId?: string;
   obstacleId?: string;
+  withLinkId?: string;
   /** Not proven: why (a solver halt, or possible-contact). */
   reason?: string;
 }
@@ -64,6 +73,8 @@ export interface PaveMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | 
   /** The driver joints, in box-axis order. */
   axes: string[];
   cells: PaveMoveCell[];
+  /** The self-contact pairs, when the spec asks for the check; null otherwise. */
+  selfContact: ChainSelfPairs | null;
   count: { clear: number; blocked: number; notProven: number };
   /** Every cell certified and clear of every obstacle: every pose in the box is. */
   everyPoseClear: boolean;
@@ -104,17 +115,34 @@ export function checkPaveMove(model: ModelState, spec: PaveMove, links: readonly
   const claimBodies: ObstacleClaims["bodies"] = solids.map((s) => ({ link: s.linkId, pieces: s.pieces.map((piece) => piece.local.map(([lx, ly], i) => [lx, ly, map.toPlane(piece.convex.points[i]!)[2]] as const)) }));
   const ids = [...new Set(known.map(([id]) => id))];
   const claimObstacles: ObstacleClaims["obstacles"] = ids.map((id) => ({ id, pieces: known.filter(([k]) => k === id).flatMap(([, b]) => b.pieces.map((p) => ({ points: p.points.map((q) => map.toPlane(q)), pad: 0 }))) }));
-  const exact = (link: string, obstacle: string) => exactLink.has(link) && exactObstacle.has(obstacle);
+  const exact = (link: string, obstacle?: string) => exactLink.has(link) && (obstacle === undefined || exactObstacle.has(obstacle));
+  const assumed: Assumption[] = [DRAWN_AT_START];
+  const selfContact: ChainSelfPairs | null = spec.selfContact ? { checked: [], skipped: [] } : null;
+  if (spec.selfContact && selfContact) {
+    const named = spec.selfContact.pairs ?? linkIds.flatMap((a, i) => linkIds.slice(i + 1).map((b) => [a, b] as const));
+    const shares = (a: string, b: string) => spec.chain.joints.some((j) => (j.a === a && j.b === b) || (j.a === b && j.b === a));
+    const seen = new Set<string>();
+    for (const [a, b] of named) {
+      const key = [a, b].sort().join("\u0000");
+      if (a === b || seen.has(key)) continue;
+      seen.add(key);
+      if (!spec.links[a] || !spec.links[b]) { unresolvedEvidence.push({ obstacleId: spec.links[a] ?? a, reason: `self-pair-link-not-mapped:${a}/${b}` }); continue; }
+      if (!spec.selfContact.adjacent && shares(a, b)) { selfContact.skipped.push({ pair: [a, b], reason: "adjacent" }); continue; }
+      selfContact.checked.push([a, b]);
+    }
+    if (selfContact.skipped.length) assumed.push(ADJACENT_MAY_TOUCH);
+  }
+  const selfPairs = (selfContact?.checked ?? []).filter(([a, b]) => solids.some((x) => x.linkId === a) && solids.some((x) => x.linkId === b));
 
   const claimOf = new WeakMap<PaveCellCertified, PaveCellClaim>();
   const judge = (cell: PaveCellCertified) => {
-    const c = paveCellClaim(spec.chain, cell, claimBodies, claimObstacles, exact);
+    const c = paveCellClaim(spec.chain, cell, claimBodies, claimObstacles, exact, selfPairs);
     claimOf.set(cell, c);
     return c.verdict === "not_proven" ? "split" as const : "keep" as const;
   };
   const paving = paveChain(spec.chain, { start: spec.start, ...(spec.at ? { at: spec.at } : {}), ...(spec.grid !== undefined ? { grid: spec.grid } : {}),
     minWidth: spec.minWidth ?? 1 / 64, ...(spec.budget !== undefined ? { budget: spec.budget } : {}) }, judge);
-  const claims: PaveCellClaim[] = paving.cells.map((c) => c.state !== "certified" ? { verdict: "not_proven" } : claimOf.get(c) ?? paveCellClaim(spec.chain, c, claimBodies, claimObstacles, exact));
+  const claims: PaveCellClaim[] = paving.cells.map((c) => c.state !== "certified" ? { verdict: "not_proven" } : claimOf.get(c) ?? paveCellClaim(spec.chain, c, claimBodies, claimObstacles, exact, selfPairs));
   const unresolved = [...new Set(unresolvedEvidence.map((e) => e.obstacleId))].sort();
   const inDrivers = (t: readonly (readonly [number, number])[]) => t.map((x, i) => {
     const d = drivers[i]!, a = d.from + x[0] * (d.to - d.from), b = d.from + x[1] * (d.to - d.from);
@@ -124,6 +152,7 @@ export function checkPaveMove(model: ModelState, spec: PaveMove, links: readonly
     const base = { t: c.t.map((x) => [x[0], x[1]] as [number, number]), drivers: inDrivers(c.t) };
     const k = claims[i]!;
     if (c.state !== "certified") return { ...base, verdict: "not_proven", reason: c.reason };
+    if (k.verdict === "blocked" && "other" in k) return { ...base, verdict: "blocked", linkId: k.link, obstacleId: spec.links[k.other]!, withLinkId: k.other };
     if (k.verdict === "blocked") return { ...base, verdict: "blocked", linkId: k.link, obstacleId: k.obstacle };
     if (k.verdict === "clear") return unresolved.length ? { ...base, verdict: "not_proven", reason: `unresolved:${unresolved[0]}` } : { ...base, verdict: "clear" };
     return { ...base, verdict: "not_proven", reason: "contact-possible" };
@@ -132,14 +161,14 @@ export function checkPaveMove(model: ModelState, spec: PaveMove, links: readonly
   count.notProven = cells.length - count.clear - count.blocked;
   const everyPoseClear = cells.length > 0 && count.clear === cells.length && paving.state === "certified";
   const witnessClaims: PaveObstacleClaims = { frame: { originMm: spec.frame.originMm, plane: spec.frame.plane }, bodies: claimBodies, obstacles: claimObstacles, cells: claims,
-    notCovered: unresolved.map((id) => `unresolved:${id}`) };
+    notCovered: unresolved.map((id) => `unresolved:${id}`), ...(selfContact ? { selfPairs } : {}) };
   const certified = paving.state === "certified" && paving.cells.length > 0;
   const firstBlocked = cells.find((c) => c.verdict === "blocked"), firstOpen = cells.find((c) => c.verdict === "not_proven" && (c.reason === "contact-possible" || c.reason?.startsWith("unresolved:")));
   const composed = composeAnswer({
     travel: { kind: "pave", params: spec.chain, driver: { joint: drivers.map((d) => d.joint).join("+"), unit: "t", from: 0, to: 1 }, certified, certifiedTo: certified ? 1 : 0,
       ...(certified ? {} : { halt: { reason: halt(paving.reason), detail: paving.detail ?? `${paving.cells.filter((c) => c.state !== "certified").length} of ${paving.cells.length} cells not certified` } }),
       segments: paving.cells, obstacles: witnessClaims },
-    declared: [DRAWN_AT_START], needs: [DRAWN_AT_START.id],
+    declared: assumed, needs: assumed.map((a) => a.id),
     ...(firstBlocked ? { contact: { grade: "exact" as const, withId: firstBlocked.obstacleId!, at: 0 } }
       : firstOpen || unresolved.length ? { contact: { grade: "outer" as const, withId: unresolved[0] ?? "contact-possible", at: 0 } } : {}),
   });
@@ -151,5 +180,5 @@ export function checkPaveMove(model: ModelState, spec: PaveMove, links: readonly
   const state: PaveMoveAnswer["state"] = proof.verdict === "not_proven" ? "not-proven" : proof.verdict;
   const summary = everyPoseClear ? `every pose in the box is clear (${cells.length} cells)`
     : `${count.clear} clear, ${count.blocked} blocked, ${count.notProven} not proven of ${cells.length} cells`;
-  return { kind: "pave", axes: drivers.map((d) => d.joint), cells, count, everyPoseClear, summary, state, unresolved, unresolvedEvidence, coverage: [...coverage, ...massing], basis, proof };
+  return { kind: "pave", axes: drivers.map((d) => d.joint), cells, selfContact, count, everyPoseClear, summary, state, unresolved, unresolvedEvidence, coverage: [...coverage, ...massing], basis, proof };
 }

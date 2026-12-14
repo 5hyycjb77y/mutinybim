@@ -2461,7 +2461,8 @@ export interface LatchMoveAnswer extends Omit<ChainMoveAnswer, "kind"> {
 export interface PaveMoveAnswer {
   kind:"pave"; state:"clear"|"blocked"|"not-proven";
   axes:string[];
-  cells:readonly {t:[number,number][];drivers:[number,number][];verdict:"clear"|"blocked"|"not_proven";linkId?:string;obstacleId?:string;reason?:string}[];
+  cells:readonly {t:[number,number][];drivers:[number,number][];verdict:"clear"|"blocked"|"not_proven";linkId?:string;obstacleId?:string;withLinkId?:string;reason?:string}[];
+  selfContact:{checked:[string,string][];skipped:{pair:[string,string];reason:"adjacent"}[]}|null;
   count:{clear:number;blocked:number;notProven:number};
   everyPoseClear:boolean; summary:string;
   unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string}[];

@@ -9,7 +9,7 @@
  * A pair it cannot clear is left unclaimed: the checker then reads the run as not cleared by claims.
  */
 import { certifyChain, type ChainSegment, type PlanarChain } from "./chain";
-import { axisClears, contactHolds, poseOfU, type ContactCert, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose, type PaveAxisClaim, type PaveCellClaim } from "./obstacle-witness";
+import { axisClears, contactHolds, hingeAxisClears, hingeContactHolds, hingeTurn, poseOfU, selfAxisClears, type DriverSpan, selfContactHolds, type ContactCert, type SelfClearClaim, type PaveSelfAxisClaim, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose, type PaveAxisClaim, type PaveCellClaim } from "./obstacle-witness";
 import type { CheckerChain, CheckerSegment } from "./chain-witness";
 
 export interface ClaimsInput {
@@ -23,6 +23,8 @@ export interface ClaimsInput {
   /** The witnessed contact of a Blocked run: the tiny certified segment and the two pieces. */
   readonly contact?: { readonly segment: ChainSegment; readonly link: string; readonly piece: number; readonly obstacle: string; readonly opiece: number };
   readonly notCovered: readonly string[];
+  /** Self-contact pairs the run checked: on a Clear run each piece pair gets runs of separating axes. */
+  readonly self?: readonly (readonly [string, string])[];
   /** Halvings of one segment before a pair is left unclaimed (default 6). */
   readonly maxSplit?: number;
 }
@@ -52,6 +54,22 @@ function candidates(pose: OPose, body: readonly OP3[], obstacle: readonly OP3[])
   return [...BASIS, ...(L > 0 ? [[d[0]! / L, d[1]! / L, 0] as OP3] : []), ...planNormals(obstacle.map((p) => [p[0], p[1]])), ...planNormals(placed)];
 }
 
+/** The R joint two moving links share, if any. */
+function sharedHinge(chain: PlanarChain, a: string, b: string): string | undefined {
+  return chain.joints.find((j) => j.kind === "R" && ((j.a === a && j.b === b) || (j.a === b && j.b === a)))?.id;
+}
+/** An axis in link a's own frame about the hinge it shares with b (hingeAxisClears): candidates from b's piece at the mid turn. */
+function hingeAxis(C: CheckerChain, span: DriverSpan, a: string, bodyA: readonly OP3[], b: string, bodyB: readonly OP3[], joint: string, prefer?: OP3): OP3 | null {
+  const psi = hingeTurn(C, span, a, b, joint), j = C.joints.find((x) => x.id === joint);
+  if (!psi || !j || j.kind !== "R") return null;
+  const test = (n: OP3) => hingeAxisClears(C, span, a, bodyA, b, bodyB, joint, n);
+  if (prefer && test(prefer)) return prefer;
+  const atA = j.a === a ? j.at.a : j.at.b, atB = j.a === a ? j.at.b : j.at.a, f = (psi[0] + psi[1]) / 2, c = Math.cos(f), sn = Math.sin(f);
+  const frame: OPose = { x: [-atA[0], -atA[0]], y: [-atA[1], -atA[1]], c: [1, 1], s: [0, 0] };
+  const placedB = bodyB.map(([x, y, w]) => [c * (x - atB[0]) - sn * (y - atB[1]), sn * (x - atB[0]) + c * (y - atB[1]), w] as const);
+  return candidates(frame, bodyA, placedB).find(test) ?? null;
+}
+
 /** A certificate that the body piece (at every pose) overlaps the obstacle piece, or null: vertices first, then crossing edges. */
 function contactCert(pose: OPose, body: readonly OP3[], op: { readonly points: readonly OP3[]; readonly pad: number }): ContactCert | null {
   const certs: ContactCert[] = [
@@ -68,10 +86,27 @@ function contactCert(pose: OPose, body: readonly OP3[], op: { readonly points: r
  * piece over the cell's whole pose enclosure (clear), else a witnessed overlap of a pair `exact` allows
  * (blocked), else nothing (not_proven). Tried with the checker's own tests, as obstacleClaims.
  */
-export function paveCellClaim(chain: PlanarChain, cell: { readonly u: readonly (readonly [number, number])[] }, bodies: ObstacleClaims["bodies"], obstacles: ObstacleClaims["obstacles"],
-  exact: (link: string, obstacle: string) => boolean): PaveCellClaim {
-  const C = ch(chain), axes: PaveAxisClaim[] = [];
+export function paveCellClaim(chain: PlanarChain, cell: { readonly u: readonly (readonly [number, number])[]; readonly t: readonly (readonly [number, number])[] }, bodies: ObstacleClaims["bodies"], obstacles: ObstacleClaims["obstacles"],
+  exact: (link: string, obstacle?: string) => boolean, selfPairs: readonly (readonly [string, string])[] = []): PaveCellClaim {
+  const C = ch(chain), axes: PaveAxisClaim[] = [], selfAxes: PaveSelfAxisClaim[] = [];
   let clear = true;
+  // Self-contact pairs: link against link, both posed over the cell.
+  const selfPieces = selfPairs.flatMap(([x, y]) => {
+    const A = bodies.find((b) => b.link === x), B = bodies.find((b) => b.link === y), pa = poseOfU(C, cell, x), pb = poseOfU(C, cell, y);
+    return A && B ? A.pieces.flatMap((bodyA, p) => B.pieces.map((bodyB, q) => ({ x, p, bodyA, pa, y, q, bodyB, pb }))) : [];
+  });
+  for (const k of selfPieces) {
+    let axis: OP3 | undefined;
+    const about = sharedHinge(chain, k.x, k.y);
+    if (about !== undefined) axis = hingeAxis(C, { u: cell.u, t: cell.t }, k.x, k.bodyA, k.y, k.bodyB, about) ?? undefined;
+    else if (k.pa && k.pb) {
+      const pb = k.pb, mx = (pb.x[0] + pb.x[1]) / 2, my = (pb.y[0] + pb.y[1]) / 2, c = (pb.c[0] + pb.c[1]) / 2, sn = (pb.s[0] + pb.s[1]) / 2;
+      const placedB = k.bodyB.map(([lx, ly, w]) => [mx + c * lx - sn * ly, my + sn * lx + c * ly, w] as const);
+      axis = candidates(k.pa, k.bodyA, placedB).find((n) => selfAxisClears(k.pa!, k.bodyA, pb, k.bodyB, n));
+    }
+    if (axis) selfAxes.push({ link: k.x, piece: k.p, other: k.y, opiece: k.q, axis, ...(about !== undefined ? { about } : {}) });
+    else clear = false;
+  }
   for (const b of bodies) {
     const pose = poseOfU(C, cell, b.link);
     for (const [p, body] of b.pieces.entries()) for (const o of obstacles) for (const [q, op] of o.pieces.entries()) {
@@ -80,7 +115,7 @@ export function paveCellClaim(chain: PlanarChain, cell: { readonly u: readonly (
       else clear = false;
     }
   }
-  if (clear) return { verdict: "clear", axes };
+  if (clear) return selfPairs.length ? { verdict: "clear", axes, self: selfAxes } : { verdict: "clear", axes };
   for (const b of bodies) {
     const pose = poseOfU(C, cell, b.link);
     if (!pose) continue;
@@ -92,19 +127,40 @@ export function paveCellClaim(chain: PlanarChain, cell: { readonly u: readonly (
       }
     }
   }
+  // Self-contact, exact bodies only: a vertex of one piece strictly inside the other at every pose.
+  for (const k of selfPieces) {
+    if (!exact(k.x) || !exact(k.y)) continue;
+    const about = sharedHinge(chain, k.x, k.y);
+    const certs: ContactCert[] = [...k.bodyA.map((_, i) => ({ kind: "body-vertex" as const, i })), ...k.bodyB.map((_, j) => ({ kind: "obstacle-vertex" as const, j }))];
+    const cert = certs.find((c) => about !== undefined ? hingeContactHolds(C, { u: cell.u, t: cell.t }, k.x, k.bodyA, k.y, k.bodyB, about, c)
+      : !!k.pa && !!k.pb && selfContactHolds(k.pa, k.bodyA, k.pb, k.bodyB, c));
+    if (cert) return { verdict: "blocked", link: k.x, piece: k.p, other: k.y, opiece: k.q, cert, ...(about !== undefined ? { about } : {}) };
+  }
   return { verdict: "not_proven" };
 }
 
 export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
   const C = ch(input.chain), maxSplit = input.maxSplit ?? 6;
-  const findAxis = (s: CheckerSegment, link: string, body: readonly OP3[], o: { points: readonly OP3[]; pad: number }, prefer?: OP3): OP3 | null => {
+  /** An axis for one segment, from a test and its candidates: `prefer` first (keeps one axis over a run). */
+  type Finder = (s: CheckerSegment, prefer?: OP3) => OP3 | null;
+  const obstacleFinder = (link: string, body: readonly OP3[], o: { points: readonly OP3[]; pad: number }): Finder => (s, prefer) => {
     const pose = poseOfU(C, s, link);
     if (!pose) return null;
     if (prefer && axisClears(pose, body, o, prefer)) return prefer;
     return candidates(pose, body, o.points).find((n) => axisClears(pose, body, o, n)) ?? null;
   };
+  /** Link A's piece against link B's: about their shared hinge if any, else world axes with candidates from B's piece at its mid pose. */
+  const selfFinder = (a: string, bodyA: readonly OP3[], b: string, bodyB: readonly OP3[], about: string | undefined): Finder => (s, prefer) => {
+    if (about !== undefined) return hingeAxis(C, s, a, bodyA, b, bodyB, about, prefer);
+    const pa = poseOfU(C, s, a), pb = poseOfU(C, s, b);
+    if (!pa || !pb) return null;
+    if (prefer && selfAxisClears(pa, bodyA, pb, bodyB, prefer)) return prefer;
+    const x = (pb.x[0] + pb.x[1]) / 2, y = (pb.y[0] + pb.y[1]) / 2, c = (pb.c[0] + pb.c[1]) / 2, sn = (pb.s[0] + pb.s[1]) / 2;
+    const placedB = bodyB.map(([lx, ly, w]) => [x + c * lx - sn * ly, y + sn * lx + c * ly, w] as const);
+    return candidates(pa, bodyA, placedB).find((n) => selfAxisClears(pa, bodyA, pb, bodyB, n)) ?? null;
+  };
   /** Halve a segment into certified sub-runs until every sub-segment has an axis; null if it can't. */
-  const split = (s: ChainSegment, link: string, body: readonly OP3[], o: { points: readonly OP3[]; pad: number }, depth: number): { segments: ChainSegment[]; axes: OP3[] } | null => {
+  const split = (s: ChainSegment, find: Finder, depth: number): { segments: ChainSegment[]; axes: OP3[] } | null => {
     if (depth > maxSplit) return null;
     const mid = (s.from + s.to) / 2;
     const guess = Object.fromEntries(Object.entries(s.poses).map(([id, p]) => [id, { x: (p.x[0] + p.x[1]) / 2, y: (p.y[0] + p.y[1]) / 2, deg: (p.deg[0] + p.deg[1]) / 2 }]));
@@ -112,31 +168,44 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
     if (!halves.every((h) => h.state === "certified")) return null;
     const segments: ChainSegment[] = [], axes: OP3[] = [];
     for (const sub of halves.flatMap((h) => h.segments)) {
-      const a = findAxis(seg(sub), link, body, o);
+      const a = find(seg(sub));
       if (a) { segments.push(sub); axes.push(a); continue; }
-      const deeper = split(sub, link, body, o, depth + 1);
+      const deeper = split(sub, find, depth + 1);
       if (!deeper) return null;
       segments.push(...deeper.segments); axes.push(...deeper.axes);
     }
     return { segments, axes };
   };
+  /** Runs of segments over the whole travel: one axis kept while it holds, a split where none does. */
+  const runsOf = (find: Finder): ObstacleClaimRun[] => {
+    const runs: ObstacleClaimRun[] = [];
+    let cur: { segs: [number, number]; axis: OP3 } | null = null;
+    for (const [i, s] of input.segments.entries()) {
+      const a = find(seg(s), cur?.axis);
+      if (a && cur && a === cur.axis) { cur.segs[1] = i; continue; }
+      if (cur) runs.push(cur);
+      cur = null;
+      if (a) { cur = { segs: [i, i], axis: a }; continue; }
+      const sp = split(s, find, 1);
+      if (sp) runs.push({ split: { seg: i, segments: sp.segments.map(seg), axes: sp.axes } });
+    }
+    if (cur) runs.push(cur);
+    return runs;
+  };
 
   const clear: ObstacleClearClaim[] = [];
   if (input.clear) {
-    for (const b of input.bodies) for (const [p, body] of b.pieces.entries()) for (const o of input.obstacles) for (const [q, op] of o.pieces.entries()) {
-      const runs: ObstacleClaimRun[] = [];
-      let cur: { segs: [number, number]; axis: OP3 } | null = null;
-      for (const [i, s] of input.segments.entries()) {
-        const a = findAxis(seg(s), b.link, body, op, cur?.axis);
-        if (a && cur && a === cur.axis) { cur.segs[1] = i; continue; }
-        if (cur) runs.push(cur);
-        cur = null;
-        if (a) { cur = { segs: [i, i], axis: a }; continue; }
-        const sp = split(s, b.link, body, op, 1);
-        if (sp) runs.push({ split: { seg: i, segments: sp.segments.map(seg), axes: sp.axes } });
-      }
-      if (cur) runs.push(cur);
-      clear.push({ link: b.link, piece: p, obstacle: o.id, opiece: q, runs });
+    for (const b of input.bodies) for (const [p, body] of b.pieces.entries()) for (const o of input.obstacles) for (const [q, op] of o.pieces.entries())
+      clear.push({ link: b.link, piece: p, obstacle: o.id, opiece: q, runs: runsOf(obstacleFinder(b.link, body, op)) });
+  }
+  const self: SelfClearClaim[] = [];
+  if (input.clear && input.self) {
+    for (const [x, y] of input.self) {
+      const A = input.bodies.find((b) => b.link === x), B = input.bodies.find((b) => b.link === y);
+      if (!A || !B) continue;
+      const about = sharedHinge(input.chain, x, y);
+      for (const [p, bodyA] of A.pieces.entries()) for (const [q, bodyB] of B.pieces.entries())
+        self.push({ link: x, piece: p, other: y, opiece: q, runs: runsOf(selfFinder(x, bodyA, y, bodyB, about)), ...(about !== undefined ? { about } : {}) });
     }
   }
 
@@ -152,5 +221,6 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
       if (cert) contact = { segment: seg(k.segment), parent, link: k.link, piece: k.piece, obstacle: k.obstacle, opiece: k.opiece, cert };
     }
   }
-  return { frame: input.frame, bodies: input.bodies, obstacles: input.obstacles, clear, contact, notCovered: input.notCovered };
+  return { frame: input.frame, bodies: input.bodies, obstacles: input.obstacles, clear, contact, notCovered: input.notCovered,
+    ...(input.clear && input.self ? { self: { pairs: input.self, clear: self } } : {}) };
 }

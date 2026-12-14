@@ -10,8 +10,9 @@ export const SHOULDER: readonly [number, number] = [0, 90], ELBOW: readonly [num
 const row = (id: string, kind: string, data: object) => ({ id, kind, version: 1, authoredRev: {}, ...data } as BimElement);
 const box = (center: number[], size: number[]) => ({ kind: "box", center, size });
 
-/** The bench with the arm drawn at its start, and a square post centred at `post` (none when null). */
-export function benchModel(post: { x: number; y: number } | null, extra: { x: number; y: number }[] = []): ModelState {
+/** The bench with the arm drawn at its start, and a square post centred at `post` (none when null). With
+ * `gap`, each bar stops `gap` short of the elbow, so the two bars only meet when the arm folds into itself. */
+export function benchModel(post: { x: number; y: number } | null, extra: { x: number; y: number }[] = [], gap = 0): ModelState {
   const elements: BimElement[] = [row("floor", "level", { name: "Floor", elevationMm: 0 })];
   const part = (id: string, len: number, width: number, position: { x: number; y: number }, center: number) => {
     elements.push(row(id + "-type", "part_type", { definition: {
@@ -19,8 +20,8 @@ export function benchModel(post: { x: number; y: number } | null, extra: { x: nu
       geometry: [box([center, 0, 0], [len, width, 100])], symbol: [], connectors: [], tagFields: [], source: { kind: "builtin", libraryVersion: "1" },
     } }), row(id, "part", { typeId: id + "-type", levelId: "floor", position, offsetMm: 0, rotationDeg: 0, values: {}, mark: id }));
   };
-  part("upper-arm", L1, W, { x: 0, y: 0 }, L1 / 2);
-  part("forearm", L2, W, { x: L1, y: 0 }, L2 / 2);
+  part("upper-arm", L1 - gap, W, { x: 0, y: 0 }, (L1 - gap) / 2);
+  part("forearm", L2 - gap, W, { x: L1, y: 0 }, (L2 + gap) / 2);
   if (post) part("post", POST, POST, { x: post.x, y: post.y }, 0);
   for (const [i, p] of extra.entries()) part(`post-${i + 2}`, POST, POST, p, 0);
   return { modelId: "bench", revision: 1 as ModelState["revision"], connections: [], settings: DEFAULT_SETTINGS,
@@ -47,13 +48,13 @@ export function armSpec(over: Partial<PaveMove> = {}): PaveMove {
 const RAD = Math.PI / 180;
 type P = [number, number];
 /** The two bars' corners at shoulder q1, elbow q2 (degrees): the closed form. */
-export function barsAt(q1: number, q2: number): P[][] {
-  const rect = (o: P, deg: number, len: number): P[] => {
+export function barsAt(q1: number, q2: number, gap = 0): P[][] {
+  const rect = (o: P, deg: number, x0: number, x1: number): P[] => {
     const c = Math.cos(deg * RAD), s = Math.sin(deg * RAD);
-    return ([[0, -W / 2], [len, -W / 2], [len, W / 2], [0, W / 2]] as P[]).map(([x, y]) => [o[0] + c * x - s * y, o[1] + s * x + c * y]);
+    return ([[x0, -W / 2], [x1, -W / 2], [x1, W / 2], [x0, W / 2]] as P[]).map(([x, y]) => [o[0] + c * x - s * y, o[1] + s * x + c * y]);
   };
   const elbow: P = [L1 * Math.cos(q1 * RAD), L1 * Math.sin(q1 * RAD)];
-  return [rect([0, 0], q1, L1), rect(elbow, q1 + q2, L2)];
+  return [rect([0, 0], q1, 0, L1 - gap), rect(elbow, q1 + q2, gap, L2)];
 }
 /** Do two convex polygons overlap (float separating axes; touching counts as overlap)? */
 export function overlaps(a: P[], b: P[]): boolean {
