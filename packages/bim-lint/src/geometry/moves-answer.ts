@@ -49,6 +49,8 @@ export type MoveReason =
   | "pressure-angle"
   | "steer-lock-exceeded"
   | "steer-lock-unresolved"
+  | "hitch-limit-exceeded"
+  | "hitch-limit-unresolved"
   | "pose-drift"
   | "path-invalid"
   | "segment-budget"

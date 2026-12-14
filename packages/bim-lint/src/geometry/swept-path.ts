@@ -20,7 +20,7 @@
  * surely nearer than its radius), on exact geometry. Contact that is only possible is Not proven.
  * Less than the required clearance stays Clear on travel and gives a "short" requirement row.
  * The path itself can fail: a radius tighter than the steering lock allows, or poses that drift.
- * What this does not cover fails closed or is listed: slip, trailers, folding mirrors.
+ * What this does not cover fails closed or is listed: slip, folding mirrors, a trailer against its tractor.
  *
  * Steering ramps (clothoids). A driver can't snap the wheel to lock, so a segment of kind "clothoid"
  * lets the reference path's curvature run linearly from k0 to k1 over its length (k = tan(steer) /
@@ -38,12 +38,23 @@
  * So a clothoid's least clearance is certified to within CLOTHOID_TOL_MM, not in closed form. A rear tandem is declared, not modelled: its midpoint stands in for one
  * axle (TANDEM_MIDPOINT, an assumption the caller lists).
  *
+ * Trailers. A vehicle may tow one trailer on a hitch pin `hitch` mm behind its rear axle; the trailer's
+ * axle follows the pin as a tractrix, the hitch angle ψ obeying dψ/ds = κ − (sin ψ − eκ cos ψ)/L_t,
+ * which has no closed form once κ varies. geometry/follower.ts encloses ψ by a validated integrator
+ * (a priori Picard box, second-order Taylor step, mean-value Jacobian), segment by segment. The
+ * trailer's pose is then a function of the tractor's and ψ, and its layers are tested like a
+ * clothoid's, by best-first bisection, to within TRAILER_TOL_MM. The jackknife limit is declared:
+ * when the enclosure of ψ over a segment is not strictly inside ±maxHitchDeg the path halts there
+ * (hitch-limit-exceeded once a grid pose is surely past it, else hitch-limit-unresolved), Not
+ * proven like a radius under the steering lock: the rig can't drive that path, which is not a hit.
+ *
  * Obstacle boxes are axis-aligned in the world, or turned about the vertical by rotDeg about their
  * plan centre. A turned box is checked exactly, in its own frame: turning the whole plane by −rotDeg
  * about that centre is a rigid motion, so the box becomes axis-aligned there, the vehicle's moves stay
  * straights and arcs, and every distance and witness is the same. The turned pose is an outward-
  * rounded interval like any other, so nothing is lost but a few ulps.
  */
+import { followerRun, steadyHitch, type FollowerRun } from "./follower";
 import { DEG_TO_RAD, add, cosI, mul, neg, out, pt, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
 export interface VehicleLayer { readonly id: string; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number] }
@@ -57,6 +68,22 @@ export interface Vehicle {
   readonly tandem?: { readonly spread: number };
   readonly maxSteerDeg: number;
   /** Plan rectangles in the body frame (origin at the rear-axle midpoint, x forward, y left), each with a height band. */
+  readonly layers: readonly VehicleLayer[];
+  /** One towed trailer (or a tiller's rear section) on a hitch pin. */
+  readonly trailer?: Trailer;
+}
+/** A trailer: its axle follows the hitch pin as a tractrix (geometry/follower.ts). */
+export interface Trailer {
+  /** mm, hitch pin behind the tractor's rear-axle midpoint (negative: ahead of it, a fifth wheel). */
+  readonly hitch: number;
+  /** mm, hitch pin to the trailer's axle midpoint (> 0). */
+  readonly wheelbase: number;
+  /** The jackknife limit: the hitch angle must stay strictly within ±maxHitchDeg (0 < it < 180). */
+  readonly maxHitchDeg: number;
+  /** Hitch angle at the start, degrees: tractor heading − trailer heading (+ left). Default 0. */
+  readonly startHitchDeg?: number;
+  /** Plan rectangles in the trailer frame (origin at its axle midpoint, x towards the hitch, y left); ids
+   * distinct from the tractor's. */
   readonly layers: readonly VehicleLayer[];
 }
 /** length and deg are signed: negative is reversing. side is the way the front wheels are turned. */
@@ -76,7 +103,7 @@ export interface VehiclePath {
   readonly segments: readonly PathSegment[];
   readonly obstacles: readonly PathObstacle[];
 }
-export type PathHalt = "steer-lock-exceeded" | "steer-lock-unresolved" | "pose-drift" | "path-invalid";
+export type PathHalt = "steer-lock-exceeded" | "steer-lock-unresolved" | "pose-drift" | "path-invalid" | "hitch-limit-exceeded" | "hitch-limit-unresolved";
 /** Heading h in radians; c and s are cos h and sin h, recomputed from h so they never compound. */
 export interface PathPose { readonly x: I; readonly y: I; readonly h: I; readonly c: I; readonly s: I }
 export interface PairResult {
@@ -96,6 +123,12 @@ export interface SegmentResult {
   readonly offtracking?: { readonly radius: number; readonly frontAxle: number; readonly offtrack: number; readonly inner: number; readonly outer: number; readonly sweptWidth: number };
   /** For a clothoid: the steering angle at its two ends (degrees, + left; atan(wheelbase·k)). */
   readonly steer?: { readonly fromDeg: number; readonly toDeg: number };
+  /** With a trailer: the hitch angle at the two ends (midpoints of their enclosures) and the most it
+   * can reach over the segment (certified: the enclosure's largest |ψ|), degrees. */
+  readonly hitch?: { readonly fromDeg: number; readonly toDeg: number; readonly maxAbsDeg: number };
+  /** With a trailer, on an arc: where it would settle (reported, floats): the steady hitch angle, the
+   * trailer axle's radius about the ICR and its offtracking inside the tractor's rear axle (null: never settles). */
+  readonly trailerSteady?: { readonly hitchDeg: number; readonly axleRadius: number; readonly offtrack: number } | null;
 }
 export interface PathResult {
   readonly state: "clear" | "blocked" | "not-proven";
@@ -430,9 +463,14 @@ function atThinPose(p: PathPose, l: VehicleLayer, o: PathObstacle): { upper: num
 
 /** One layer against one obstacle over a clothoid: best-first bisection of the fraction. */
 function clothoidTrace(cp: ClothoidPoser, frame: (p: PathPose) => PathPose, l: VehicleLayer, o: PathObstacle): Trace {
+  return bisectTrace((f) => frame(cp.point(f)), (a, b) => clothoidPiece(cp, a, b, frame), l, o, CLOTHOID_TOL_MM);
+}
+/** Best-first bisection of a segment's fraction: thin poses for reached values and witnesses, a
+ * second-order view of each piece for its certified lower bound, settled to within tol mm. */
+function bisectTrace(pointAt: (f: number) => PathPose, pieceAt: (a: number, b: number) => ReturnType<typeof pieceView>, l: VehicleLayer, o: PathObstacle, tol: number): Trace {
   const t: Trace = { lower: Infinity, upper: Infinity, upperF: 0, contactF: null };
   const look = (f: number) => {
-    const r = atThinPose(frame(cp.point(f)), l, o);
+    const r = atThinPose(pointAt(f), l, o);
     if (r.upper < t.upper) { t.upper = r.upper; t.upperF = f; }
     if (r.contact && (t.contactF === null || f < t.contactF)) t.contactF = f;
   };
@@ -452,13 +490,13 @@ function clothoidTrace(cp: ClothoidPoser, frame: (p: PathPose) => PathPose, l: V
     }
     return top;
   };
-  const piece = (a: number, b: number, depth: number): Piece => ({ a, b, depth, lb: lowerOverPiece(clothoidPiece(cp, a, b, frame), l, o) ?? -Infinity });
+  const piece = (a: number, b: number, depth: number): Piece => ({ a, b, depth, lb: lowerOverPiece(pieceAt(a, b), l, o) ?? -Infinity });
   for (let k = 0; k < CLOTHOID_SAMPLES; k++) push(piece(k / CLOTHOID_SAMPLES, (k + 1) / CLOTHOID_SAMPLES, 0));
   let stuck = Infinity, pieces = CLOTHOID_SAMPLES;
   while (heap.length) {
     const pc = heap[0]!;
     // Settled: every piece left is at least this far, and that is within tolerance of a reached value.
-    if (pc.lb >= t.upper - CLOTHOID_TOL_MM) break;
+    if (pc.lb >= t.upper - tol) break;
     // Contact is witnessed: the least distance is ≤ 0 (a post's may be below 0); no need to go on.
     if (t.contactF !== null && t.upper <= 0) break;
     pop();
@@ -476,6 +514,41 @@ function clothoidTrace(cp: ClothoidPoser, frame: (p: PathPose) => PathPose, l: V
   return t;
 }
 
+// ---------------------------------------------------------------- the trailer
+/** How close a trailer pair's certified least clearance is driven to the least distance reached, mm. */
+export const TRAILER_TOL_MM = 0.1;
+/** The hitch angle's enclosure may be at most this wide at a segment's end (radians), or pose-drift. */
+export const TOW_DRIFT_RAD = 1e-4;
+/** The leader's signed length and curvature (+ left, per signed length) over a segment, enclosed. */
+export function leaderOf(seg: PathSegment): { Ls: I; k0: I; k1: I } {
+  if (seg.kind === "straight") return { Ls: pt(seg.length), k0: pt(0), k1: pt(0) };
+  if (seg.kind === "clothoid") return { Ls: pt(seg.length), k0: pt(seg.k0), k1: pt(seg.k1) };
+  const R = pt(seg.radius), k = seg.side === "left" ? recip(R) : neg(recip(R)), L = mul(R, mul(pt(Math.abs(seg.deg)), DEG_TO_RAD));
+  return { Ls: seg.deg < 0 ? neg(L) : L, k0: k, k1: k };
+}
+/** The trailer's pose (axle midpoint, heading) from the tractor's and the hitch angle ψ. */
+export function trailerPose(p: PathPose, psi: I, tr: Trailer): PathPose {
+  const e = pt(tr.hitch), Lt = pt(tr.wheelbase), h = sub(p.h, psi), c = cosI(h), s = sinI(h);
+  return { x: sub(sub(p.x, mul(e, p.c)), mul(Lt, c)), y: sub(sub(p.y, mul(e, p.s)), mul(Lt, s)), h, c, s };
+}
+/**
+ * The second-order view of the trailer over a piece. Per unit fraction its axle moves along its own
+ * heading at σ = Ls·(cos ψ + eκ sin ψ) and turns at ω = Ls·(sin ψ − eκ cos ψ)/L_t, so a world point
+ * seen from the trailer has db/dφ = (ω·b_y − σ, −ω·b_x) and a trailer point in the world dw/dφ =
+ * σ·(cos h, sin h) + ω·J·R(h)c; the mean value theorem about the piece's midpoint, met with the box.
+ */
+function trailerView(box: PathPose, midP: PathPose, sig: I, om: I, D: I): ReturnType<typeof pieceView> {
+  const toBodyMV = (q: V): V => {
+    const n = toBody(box, q), m = toBody(midP, q);
+    return V(meet(n.x, add(m.x, mul(D, sub(mul(om, n.y), sig)))), meet(n.y, add(m.y, mul(D, neg(mul(om, n.x))))));
+  };
+  const toWorldMV = (c: V): V => {
+    const n = toWorld(box, c), m = toWorld(midP, c), rc = rot(c, box.c, box.s);
+    return V(meet(n.x, add(m.x, mul(D, sub(mul(sig, box.c), mul(om, rc.y))))), meet(n.y, add(m.y, mul(D, add(mul(sig, box.s), mul(om, rc.x))))));
+  };
+  return { toBodyMV, toWorldMV };
+}
+
 export function checkSweptPath(path: VehiclePath): PathResult {
   const { vehicle: veh } = path;
   const Rmin = minRadius(veh);
@@ -490,11 +563,17 @@ export function checkSweptPath(path: VehiclePath): PathResult {
     best.set(id, { lower: Math.min(b.lower, lower), upper: Math.min(b.upper, upper), at: upper < b.upper ? uAt : b.at });
   };
   const total = path.segments.reduce((s, g) => s + (g.kind === "arc" ? g.radius * Math.abs(g.deg) * Math.PI / 180 : Math.abs(g.length)), 0);
+  const tr = veh.trailer;
+  const trailerBad = tr !== undefined && !(tr.wheelbase > 0 && Number.isFinite(tr.wheelbase) && Number.isFinite(tr.hitch) && tr.maxHitchDeg > 0 && tr.maxHitchDeg < 180
+    && Number.isFinite(tr.startHitchDeg ?? 0) && Array.isArray(tr.layers) && tr.layers.every((l) => !veh.layers.some((m) => m.id === l.id)));
+  const tLayers = tr && !trailerBad ? tr.layers : [];
+  let psi: I = tr && !trailerBad ? mul(pt(tr.startHitchDeg ?? 0), DEG_TO_RAD) : pt(0);
+  const lim = tr ? mul(pt(tr.maxHitchDeg), DEG_TO_RAD) : pt(0);
   const frames = new Map<string, (p: PathPose) => PathPose>();
   for (const o of path.obstacles) if (o.kind === "box") {
     const f = boxFrame(o);
     if (f) frames.set(o.id, f);
-    else for (const l of veh.layers) if (zMeets(l.z, o.z)) touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
+    else for (const l of [...veh.layers, ...tLayers]) if (zMeets(l.z, o.z)) touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
   }
   const bad = (g: PathSegment) => g.kind === "straight" ? !Number.isFinite(g.length)
     : g.kind === "clothoid" ? !(Number.isFinite(g.length) && Number.isFinite(g.k0) && Number.isFinite(g.k1))
@@ -504,10 +583,11 @@ export function checkSweptPath(path: VehiclePath): PathResult {
   // below assume the shapes start apart, so segment 0's pair carries the start's finding too: its
   // stored lower bound must not claim a clearance the start pose already lacks (path-witness.ts).
   const startHit = new Map<string, "sure" | "possible">();
-  for (const o of path.obstacles) for (const l of veh.layers) {
+  const layersOf = [...veh.layers.map((l) => ({ l, towed: false })), ...tLayers.map((l) => ({ l, towed: true }))];
+  for (const o of path.obstacles) for (const { l, towed } of layersOf) {
     const frame = o.kind === "box" ? frames.get(o.id) : undefined;
     if (o.kind !== "box" || !frame || !zMeets(l.z, o.z)) continue;
-    const pose = frame(startPose(path.start));
+    const pose = frame(towed ? trailerPose(startPose(path.start), psi, tr!) : startPose(path.start));
     if (apartAt(pose, l, o)) continue;
     const sure = sureOverlap(pose, l, o);
     tally(o.id, 0, sure ? 0 : Infinity, 0);
@@ -516,6 +596,7 @@ export function checkSweptPath(path: VehiclePath): PathResult {
     else touchPossible.push({ obstacle: o.id, layer: l.id, segment: 0, from: 0 });
   }
   if (tandemBad) { halt = { reason: "path-invalid", segment: 0, detail: "tandem spread must be > 0 and < wheelbase" }; validTo = 0; }
+  else if (trailerBad) { halt = { reason: "path-invalid", segment: 0, detail: "trailer: wheelbase > 0, finite hitch, 0 < maxHitchDeg < 180, layer ids distinct from the tractor's" }; validTo = 0; }
   else for (const [i, seg] of path.segments.entries()) {
     if (bad(seg)) { halt = { reason: "path-invalid", segment: i }; validTo = at; break; }
     if (seg.kind === "arc") {
@@ -529,17 +610,39 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       if (kmax > 0 && R[1] < Rmin[0]) { halt = { reason: "steer-lock-exceeded", segment: i, detail: `radius ${1 / kmax} < ${Rmin[0].toFixed(1)}` }; validTo = at; break; }
       if (kmax > 0 && R[0] < Rmin[1]) { halt = { reason: "steer-lock-unresolved", segment: i }; validTo = at; break; }
     }
+    // The trailer's hitch angle over the segment, and the jackknife limit (the path can't be driven past it).
+    let run: FollowerRun | null = null;
+    if (tr) {
+      const ld = leaderOf(seg), m0len = seg.kind === "arc" ? seg.radius * Math.abs(seg.deg) * Math.PI / 180 : Math.abs(seg.length);
+      run = followerRun({ length: tr.wheelbase, offset: tr.hitch }, ld.Ls, ld.k0, ld.k1, psi);
+      if (!run) { halt = { reason: "hitch-limit-unresolved", segment: i, detail: "no a priori enclosure of the hitch angle" }; validTo = at; break; }
+      if (!run.boxes.every((B) => B[0] > -lim[0] && B[1] < lim[0])) {
+        const j = run.nodes.findIndex((Y) => Y[0] > lim[1] || Y[1] < -lim[1]);
+        halt = j >= 0 ? { reason: "hitch-limit-exceeded", segment: i, detail: `hitch angle past ±${tr.maxHitchDeg}° by route length ${(at + m0len * j / run.N).toFixed(1)} mm` }
+          : { reason: "hitch-limit-unresolved", segment: i };
+        validTo = at; break;
+      }
+    }
     const cp = seg.kind === "clothoid" ? clothoidPoser(pose, seg) : null;
+    const tpose = run ? segmentPoser(pose, seg) : null;
     const m = seg.kind === "clothoid" ? { end: cp!.end, length: Math.abs(seg.length) } : motion(pose, seg), pairs: PairResult[] = [];
     for (const o of path.obstacles) {
       const frame = o.kind === "box" ? frames.get(o.id) : (p: PathPose) => p;
       if (!frame) continue; // a box with no finite frame: already touch-possible
       // In the obstacle's frame (identity unless it is turned) the box is axis-aligned.
       const fp = frame(pose), fm = seg.kind === "clothoid" ? null : fp === pose ? m as ReturnType<typeof motion> : motion(fp, seg);
-      for (const l of veh.layers) {
+      for (const { l, towed } of layersOf) {
         if (!zMeets(l.z, o.z)) continue;
         const lr = layerRect(l), traces: Trace[] = [];
-        if (!fm) traces.push(clothoidTrace(cp!, frame, l, o));
+        if (towed) {
+          const t = tr!, r = run!, tp = tpose!, Ls = leaderOf(seg).Ls, e = pt(t.hitch), iLt = recip(pt(t.wheelbase));
+          traces.push(bisectTrace((f) => frame(trailerPose(tp(f, f), r.at(f), t)), (a, b) => {
+            const mf = a / 2 + b / 2, D: I = [sub(pt(a), pt(mf))[0], sub(pt(b), pt(mf))[1]], Y = r.over(a, b), K = r.kappa(a, b);
+            const sig = mul(Ls, add(cosI(Y), mul(mul(e, K), sinI(Y)))), om = mul(Ls, mul(sub(sinI(Y), mul(mul(e, K), cosI(Y))), iLt));
+            return trailerView(frame(trailerPose(tp(a, b), Y, t)), frame(trailerPose(tp(mf, mf), r.at(mf), t)), sig, om, D);
+          }, l, o, TRAILER_TOL_MM));
+        }
+        else if (!fm) traces.push(clothoidTrace(cp!, frame, l, o));
         else if (o.kind === "post") traces.push(fm.body(toBody(fp, P(o.at[0], o.at[1])), lr, o.radius));
         else {
           const orr: Rect = { x0: o.x[0], x1: o.x[1], y0: o.y[0], y1: o.y[1] };
@@ -573,9 +676,21 @@ export function checkSweptPath(path: VehiclePath): PathResult {
       offtracking = { radius: R, frontAxle: fa, offtrack: fa - R, inner, outer, sweptWidth: outer - inner };
     }
     const steer = seg.kind === "clothoid" ? { fromDeg: Math.atan(veh.wheelbase * seg.k0) * 180 / Math.PI, toDeg: Math.atan(veh.wheelbase * seg.k1) * 180 / Math.PI } : undefined;
-    segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steer ? { steer } : {}) });
+    let hitch: SegmentResult["hitch"], trailerSteady: SegmentResult["trailerSteady"], towW = 0;
+    if (run && tr) {
+      const deg = (x: number) => x * 180 / Math.PI;
+      hitch = { fromDeg: deg(mid(run.nodes[0]!)), toDeg: deg(mid(run.end)), maxAbsDeg: deg(Math.max(...run.boxes.map(absUp))) };
+      if (seg.kind === "arc") {
+        const k = (seg.side === "left" ? 1 : -1) / seg.radius, star = steadyHitch({ length: tr.wheelbase, offset: tr.hitch }, k), Rh2 = seg.radius ** 2 + tr.hitch ** 2 - tr.wheelbase ** 2;
+        trailerSteady = star === null || !(Rh2 > 0) ? null : { hitchDeg: deg(star), axleRadius: Math.sqrt(Rh2), offtrack: seg.radius - Math.sqrt(Rh2) };
+      }
+      // The trailer's drift is its hitch angle's: an enclosure wider than TOW_DRIFT_RAD halts the path.
+      towW = width(run.end) > TOW_DRIFT_RAD ? Infinity : 0;
+      psi = run.end;
+    }
+    segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steer ? { steer } : {}), ...(hitch ? { hitch } : {}), ...(trailerSteady !== undefined ? { trailerSteady } : {}) });
     pose = m.end; at += m.length;
-    if (Math.max(width(pose.x), width(pose.y)) > DRIFT_MM) { halt = { reason: "pose-drift", segment: i }; validTo = at; break; }
+    if (Math.max(width(pose.x), width(pose.y), towW) > DRIFT_MM) { halt = { reason: "pose-drift", segment: i }; validTo = at; break; }
   }
   if (validTo === Infinity) validTo = total;
   contacts.sort((a, b) => a.at - b.at);

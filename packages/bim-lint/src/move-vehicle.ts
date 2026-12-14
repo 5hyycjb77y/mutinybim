@@ -48,6 +48,11 @@ export const TANDEM_MIDPOINT: Assumption = {
   statement: "A rear tandem steers as one effective axle at its midpoint: the body frame and wheelbase are measured to it. The tandem's own scrub, which in practice pulls the path a little wider than this, is not modelled.",
 };
 
+export const TRAILER_FOLLOWER: Assumption = {
+  id: "vehicle-trailer-follower",
+  statement: "The trailer turns freely on one hitch pin and its axle rolls without slip, so it follows as a tractrix of the hitch (no closed form: its hitch angle is enclosed by a validated integrator). A tandem trailer axle is taken at its midpoint. The jackknife limit is the declared hitch-angle limit; tractor and trailer are not checked against each other.",
+};
+
 /** A piece that is a box turned about the vertical: 8 points on two heights, over the same 4 plan
  * corners, which form a rectangle. Returns its spans in its own frame (about the plan centre) and
  * the turn, with the half-sizes rounded out by the tolerance so the stated box holds every point.
@@ -100,7 +105,8 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
         clearance: spec.clearance ?? 0, grade: b.grade === "exact" && boxLike ? "exact" : "outer" });
     }
   }
-  const vehicle: Vehicle = { ...spec.vehicle, layers: spec.vehicle.layers.map((l) => ({ ...l, z: [l.z[0] + g, l.z[1] + g] as const })) };
+  const lift = (ls: Vehicle["layers"]) => ls.map((l) => ({ ...l, z: [l.z[0] + g, l.z[1] + g] as const }));
+  const vehicle: Vehicle = { ...spec.vehicle, layers: lift(spec.vehicle.layers), ...(spec.vehicle.trailer ? { trailer: { ...spec.vehicle.trailer, layers: lift(spec.vehicle.trailer.layers ?? []) } } : {}) };
   const path = checkSweptPath({ vehicle, start: spec.start, segments: spec.segments, obstacles });
   const travel: Travel = {
     kind: "path", params: { vehicle, start: spec.start, segments: spec.segments, obstacles },
@@ -108,7 +114,7 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     ...(path.halt ? { halt: { reason: path.halt.reason satisfies MoveReason, detail: `segment ${path.halt.segment}${path.halt.detail ? `: ${path.halt.detail}` : ""}` } } : {}),
     segments: path.segments.map((s) => ({ index: s.index, from: s.from, to: s.to, pairs: s.pairs })),
   };
-  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid") ? [STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : [])];
+  const assumed = [VEHICLE_MODEL, ...(spec.segments.some((g) => g.kind === "clothoid") ? [STEER_RAMP] : []), ...(spec.vehicle.tandem ? [TANDEM_MIDPOINT] : []), ...(spec.vehicle.trailer ? [TRAILER_FOLLOWER] : [])];
   const touch = path.touchPossible[0];
   const contact = path.firstContact
     ? { grade: path.firstContact.grade, withId: path.firstContact.obstacle, at: path.firstContact.at }
