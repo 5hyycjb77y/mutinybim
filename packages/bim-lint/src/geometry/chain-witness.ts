@@ -138,10 +138,13 @@ export interface CheckerSegment {
 export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum" | "cross" | "clash" | "closure" | "jump";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
+// Local bindings: under Jest's vm context every Math.x / Number.x is a global-interceptor lookup.
+const { isNaN: isNaNNum, MIN_VALUE } = Number;
+const { min, max, sqrt } = Math;
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
 function nextUp(x: number): number {
-  if (Number.isNaN(x) || x === Infinity) return x;
-  if (x === 0) return Number.MIN_VALUE;
+  if (isNaNNum(x) || x === Infinity) return x;
+  if (x === 0) return MIN_VALUE;
   f64[0] = x;
   u64[0] = u64[0]! + (x > 0 ? 1n : -1n);
   return f64[0]!;
@@ -150,15 +153,18 @@ const nextDown = (x: number) => -nextUp(-x);
 const iv = (lo: number, hi: number): CIv => [nextDown(lo), nextUp(hi)];
 const pt = (x: number): CIv => [x, x];
 const Z0: CIv = [0, 0];
-const add = (x: CIv, y: CIv) => iv(x[0] + y[0], x[1] + y[1]);
-const sub = (x: CIv, y: CIv) => iv(x[0] - y[1], x[1] - y[0]);
+const ONE: CIv = [1, 1];
+const add = (x: CIv, y: CIv): CIv => iv(x[0] + y[0], x[1] + y[1]);
+const sub = (x: CIv, y: CIv): CIv => iv(x[0] - y[1], x[1] - y[0]);
 function mul(x: CIv, y: CIv): CIv {
-  const p = [x[0] * y[0], x[0] * y[1], x[1] * y[0], x[1] * y[1]];
-  return iv(Math.min(...p), Math.max(...p));
+  const x0 = x[0], x1 = x[1], y0 = y[0], y1 = y[1];
+  const p0 = x0 * y0, p1 = x0 * y1, p2 = x1 * y0, p3 = x1 * y1;
+  return iv(min(p0, p1, p2, p3), max(p0, p1, p2, p3));
 }
-const inside = (x: CIv, y: CIv) => x[0] > y[0] && x[1] < y[1];
+/** Strictly inside; an inverted (empty) x is never inside anything. */
+const inside = (x: CIv, y: CIv) => x[0] <= x[1] && x[0] > y[0] && x[1] < y[1];
 /** √ and 1/y are correctly rounded in IEEE 754, so one float outward each way holds them. */
-const sqrtC = (x: CIv): CIv => iv(Math.sqrt(Math.max(0, x[0])), Math.sqrt(Math.max(0, x[1])));
+const sqrtC = (x: CIv): CIv => iv(sqrt(max(0, x[0])), sqrt(max(0, x[1])));
 const recipC = (y: CIv): CIv => (y[0] > 0 || y[1] < 0 ? iv(1 / y[1], 1 / y[0]) : [-Infinity, Infinity]);
 export const SLACK = 2 ** -40;
 const loose = (y: CIv): CIv => [y[0] - SLACK * Math.max(1, Math.abs(y[0])), y[1] + SLACK * Math.max(1, Math.abs(y[1]))];
@@ -177,7 +183,8 @@ function poseSlack(s: Shape, u: readonly CIv[], reach: number): number {
   }
   return 2 * SLACK * (pos + reach * phi);
 }
-const within = (x: CIv, y: CIv) => x[0] >= y[0] && x[1] <= y[1];
+/** x ⊆ y; an inverted (empty) x is never held: it would only mean the arithmetic broke down. */
+const within = (x: CIv, y: CIv) => x[0] <= x[1] && x[0] >= y[0] && x[1] <= y[1];
 const meet = (x: CIv, y: CIv): CIv => [Math.max(x[0], y[0]), Math.min(x[1], y[1])];
 const midOf = (x: CIv) => x[0] / 2 + x[1] / 2;
 function widen(v: number, n = 8): CIv {
@@ -494,12 +501,19 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
   const dM = (a: Dv, b: Dv): Dv => ({ v: mul(a.v, b.v), d: a.d.map((x, i) => add(mul(a.v, b.d[i]!), mul(b.v, x))) });
   const dK = (a: Dv, c: number): Dv => ({ v: mul(pt(c), a.v), d: a.d.map((x) => mul(pt(c), x)) });
   const dKI = (a: Dv, c: CIv): Dv => ({ v: mul(c, a.v), d: a.d.map((x) => mul(c, x)) });
-  const unit = (i: number): Dv => ({ v: u[i]!, d: Array.from({ length: n }, (_, k) => (k === i ? pt(1) : Z0)) });
-  const frame = (id: string) => {
+  const unit = (i: number): Dv => ({ v: u[i]!, d: Array.from({ length: n }, (_, k) => (k === i ? ONE : Z0)) });
+  const makeFrame = (id: string) => {
     const k = s.index.get(id);
     if (k === undefined) return null;
     const phi = unit(3 * k + 2), sn = sinI(phi.v), cs = cosI(phi.v);
     return { x: unit(3 * k), y: unit(3 * k + 1), phi, c: { v: cs, d: phi.d.map((x) => mul(sub(Z0, sn), x)) }, s: { v: sn, d: phi.d.map((x) => mul(cs, x)) } };
+  };
+  // A link's frame is the same for every joint and leg that names it: build it once per call.
+  const frames = new Map<string, ReturnType<typeof makeFrame>>();
+  const frame = (id: string) => {
+    let f = frames.get(id);
+    if (f === undefined) { f = makeFrame(id); frames.set(id, f); }
+    return f;
   };
   const rot = (f: NonNullable<ReturnType<typeof frame>>, p: P2): [Dv, Dv] =>
     [dS(dK(f.c, p[0]), dK(f.s, p[1])), dA(dK(f.s, p[0]), dK(f.c, p[1]))];
@@ -693,32 +707,43 @@ function invert(A: readonly (readonly number[])[]): number[][] | null {
   return Y.every((r) => r.every(Number.isFinite)) ? Y : null;
 }
 
-/** K(X) over Θ with m = mid X and Y = J(m, θm)⁻¹; null if Y is unusable. A paving cell: over ts, Y at tsMid. */
-function krawczyk(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, thetaMid: number, ts?: readonly CIv[], tsMid?: readonly number[]): CIv[] | null {
+/**
+ * K(X) over Θ with m = mid X and Y = J(m)⁻¹; null if Y is unusable. A paving cell: over ts.
+ * θ (or ts) enters the rows only as a target subtracted as a constant, whose gradient in u is
+ * zero, so J(m) is the same at any θ: one evaluation at (m, Θ) gives both F(m, Θ) and J(m).
+ */
+function krawczyk(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, ts?: readonly CIv[]): CIv[] | null {
   const m = X.map(midOf);
-  const Jm = equations(ch, s, m.map(pt), pt(thetaMid), tsMid?.map(pt)).map((e) => e.d.map(midOf));
-  const Y = invert(Jm);
+  const atMid = equations(ch, s, m.map(pt), theta, ts);
+  const Y = invert(atMid.map((e) => e.d.map(midOf)));
   if (!Y) return null;
-  const Fm = equations(ch, s, m.map(pt), theta, ts).map((e) => e.v);
+  const Fm = atMid.map((e) => e.v);
   const JX = equations(ch, s, X, theta, ts).map((e) => e.d);
+  const delta = X.map((x, j) => sub(x, pt(m[j]!)));
   return X.map((_, i) => {
+    const yi = Y[i]!;
     let acc = pt(m[i]!);
-    for (let k = 0; k < s.n; k++) acc = sub(acc, mul(pt(Y[i]![k]!), Fm[k]!));
+    for (let k = 0; k < s.n; k++) acc = sub(acc, mul(pt(yi[k]!), Fm[k]!));
     for (let j = 0; j < s.n; j++) {
-      let c = pt(i === j ? 1 : 0);
-      for (let k = 0; k < s.n; k++) c = sub(c, mul(pt(Y[i]![k]!), JX[k]![j]!));
-      acc = add(acc, mul(c, sub(X[j]!, pt(m[j]!))));
+      let c = i === j ? ONE : Z0;
+      for (let k = 0; k < s.n; k++) c = sub(c, mul(pt(yi[k]!), JX[k]![j]!));
+      acc = add(acc, mul(c, delta[j]!));
     }
     return acc;
   });
 }
 
-function contract(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, thetaMid: number, steps: number, ts?: readonly CIv[], tsMid?: readonly number[]): CIv[] {
+function contract(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, steps: number, ts?: readonly CIv[]): CIv[] {
   let z = [...X];
   for (let i = 0; i < steps; i++) {
-    const K = krawczyk(ch, s, z, theta, thetaMid, ts, tsMid);
+    const K = krawczyk(ch, s, z, theta, ts);
     if (!K) break;
-    z = z.map((x, k) => meet(K[k]!, x));
+    const next = z.map((x, k) => meet(K[k]!, x));
+    // Empty or broken (NaN) stays so under further meets: stop, the callers reject it.
+    if (!next.every(finiteIv)) return next;
+    // A pass that changes nothing would repeat itself exactly.
+    if (next.every((x, k) => Object.is(x[0], z[k]![0]) && Object.is(x[1], z[k]![1]))) break;
+    z = next;
   }
   return z;
 }
@@ -840,11 +865,11 @@ function holdFault(ch: CheckerChain, s: Shape, z: readonly CIv[], j: Extract<Che
  * m and Y, its own contracted enclosure z inside the stored u, the joint values, stops and link boxes.
  * Returns z, or the fault.
  */
-function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "poses" | "joints" | "box">, theta: CIv, thetaMid: number, ts?: readonly CIv[], tsMid?: readonly number[]): ChainFault | CIv[] {
-  const K = krawczyk(ch, s, seg.box, theta, thetaMid, ts, tsMid);
+function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "poses" | "joints" | "box">, theta: CIv, ts?: readonly CIv[]): ChainFault | CIv[] {
+  const K = krawczyk(ch, s, seg.box, theta, ts);
   if (!K || !K.every((k, i) => inside(k, seg.box[i]!))) return "krawczyk";
   // More passes than the solver's three, so the checker's own z is at least as tight as what it stored.
-  const z = contract(ch, s, K.map((k, i) => meet(k, seg.box[i]!)), theta, thetaMid, 8, ts, tsMid);
+  const z = contract(ch, s, K.map((k, i) => meet(k, seg.box[i]!)), theta, 8, ts);
   if (!z.every((x, i) => held(x, seg.u[i]!))) return "enclosure";
   const values = jointValues(ch, s, z);
   for (const [id, v] of values) {
@@ -939,13 +964,13 @@ function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts
 function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFault | CIv[] {
   const lo = Math.min(seg.from, seg.to), hi = Math.max(seg.from, seg.to);
   const toSolver = (a: number, b: number): CIv => (s.rDriver ? mul([a, b], RAD) : [a, b]);
-  const theta = toSolver(lo, hi), thetaMid = midOf(theta);
-  const z = proveBox(ch, s, seg, theta, thetaMid);
+  const theta = toSolver(lo, hi);
+  const z = proveBox(ch, s, seg, theta);
   if (typeof z === "string") return z;
   // The stored end root is what the next segment joins on and what a consumer reads as
   // the pose at `to`: the checker's own end root must lie inside it.
   const te = toSolver(seg.to, seg.to);
-  let end = contract(ch, s, seg.box, te, midOf(te), 40);
+  let end = contract(ch, s, seg.box, te, 40);
   if (end.every((x, i) => held(x, seg.end[i]!))) return end;
   // Near a fold, shrinking from the whole box converges too slowly to reach a thin stored end.
   // So also prove the stored end directly: grown by its own width (at least SLACK) and kept in the
@@ -955,9 +980,9 @@ function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFau
     const w = Math.max(e[1] - e[0], SLACK * Math.max(1, Math.abs(e[0]), Math.abs(e[1])));
     return meet([e[0] - w, e[1] + w], seg.box[i]!);
   });
-  const Kg = g.every((x) => x[0] <= x[1]) ? krawczyk(ch, s, g, te, midOf(te)) : null;
+  const Kg = g.every((x) => x[0] <= x[1]) ? krawczyk(ch, s, g, te) : null;
   if (Kg && Kg.every((k, i) => inside(k, g[i]!))) {
-    const viaEnd = contract(ch, s, Kg.map((k, i) => meet(k, g[i]!)), te, midOf(te), 40);
+    const viaEnd = contract(ch, s, Kg.map((k, i) => meet(k, g[i]!)), te, 40);
     end = end.map((x, i) => meet(x, viaEnd[i]!));
   }
   return end.every((x, i) => held(x, seg.end[i]!)) ? end : "end";
@@ -1059,8 +1084,8 @@ export function chainRateOver(ch: CheckerChain, seg: { readonly from: number; re
   if (!Array.isArray(seg.box) || seg.box.length !== s.n || !seg.box.every(finiteIv)) return null;
   if (!ch.joints.some((j) => j.id === output)) return null;
   const theta: CIv = s.rDriver ? mul([lo, hi], RAD) : [lo, hi];
-  const z = contract(ch, s, seg.box, theta, midOf(theta), 40);
-  if (!z.every((x) => x[0] <= x[1])) return null;
+  const z = contract(ch, s, seg.box, theta, 40);
+  if (!z.every(finiteIv)) return null;
   const out = jointValues(ch, s, z).get(output);
   if (!out) return null;
   const sys = system(ch, s, z, theta), n = s.n, dr = sys.driverRow, outD = sys.values.get(output);
@@ -1258,7 +1283,7 @@ export function checkChainPaving(ch: CheckerChain, cells: readonly CheckerCell[]
     if (c.state !== "certified") continue;
     const ok = [c.u, c.box].every((v) => Array.isArray(v) && v.length === s.n && v.every(finiteIv)) && Object.values(c.joints ?? {}).every(finiteIv);
     if (!ok) return { ok: false, cell: i, reason: "bad-input" };
-    const z = proveBox(ch, s, c, Z0, 0, c.t, c.t.map(midOf));
+    const z = proveBox(ch, s, c, Z0, c.t);
     if (typeof z === "string") return { ok: false, cell: i, reason: z };
     zs.set(i, z);
     if (c.contact) {
@@ -1299,7 +1324,7 @@ export function checkChainPaving(ch: CheckerChain, cells: readonly CheckerCell[]
     // The whole cell's enclosure holds the roots on the face; failing that, contract it over the face, step by step.
     let z = zs.get(a)!;
     if (fits(z)) return true;
-    for (let i = 0; i < 8; i++) { z = contract(ch, s, z, Z0, 0, 1, face, face.map(midOf)); if (fits(z)) return true; }
+    for (let i = 0; i < 8; i++) { z = contract(ch, s, z, Z0, 1, face); if (!z.every(finiteIv)) return false; if (fits(z)) return true; }
     return false;
   };
   // The face in 1, 2, 4, 8 or 16 pieces per free axis (the last ending exactly at the face's end):
