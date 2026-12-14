@@ -58,7 +58,7 @@
 import type { ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { flexAssumptions, flexDefeaterAssumptions, flexDefeaterProblems, flexLimitProblem, flexLinks, flexOutlines, flexWidth, type FlexPart } from "./geometry/flex";
-import { certifyChain, fleetAngles, linePulls, sheaveEfficiencies, tractionMargins, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
+import { camQuasiStatic, certifyChain, fleetAngles, linePulls, sheaveEfficiencies, tractionMargins, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interval";
 import { relativePose } from "./geometry/chain-self";
 import { boxGapLo, heldPlane, leastClearance, pairBounds } from "./geometry/chain-margin";
@@ -303,14 +303,15 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const signed = spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both");
   const traction = spec.chain.couplings?.some((c) => c.traction);
   const fleet = spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum?.fleet));
-  const pulls = spec.chain.couplings?.some((c) => c.force?.maxPull !== undefined), eta = sheaveEfficiencies(spec.chain);
+  const pulls = spec.chain.couplings?.some((c) => c.force?.maxPull !== undefined), eta = sheaveEfficiencies(spec.chain), cam = camQuasiStatic(spec.chain);
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []),
     ...(spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both" && !hinged(c)) ? [ROPE_FORCE_SIGN] : []), ...(spec.chain.couplings?.some(hinged) ? [ROPE_HINGE_MOMENT] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []),
     ...(spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum)) ? [ROPE_DRUM_LAYERS] : []), ...(fleet ? [ropeFleet(spec.chain)] : []), ...(eta ? [eta] : []), ...flexParts.flatMap(flexAssumptions),
-    ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions)];
+    ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions), ...(cam ? [{ id: cam.id, statement: cam.statement }] : [])];
   // A plan (xy) chain has gravity out of its plane: no force sign can be proven there.
   const rawProof: ReturnType<typeof certifyChain> = (signed || traction) && spec.frame.plane === "xy"
     ? { state: "not-proven", reason: "wrap-sign-unproven", detail: "gravity is out of an xy chain's plane", certifiedTo: spec.from, segments: [] }
+    : cam?.weighted && spec.frame.plane === "xy" ? { state: "not-proven", reason: "cam-lift-off", detail: "a cam's weight is out of an xy chain's plane", certifiedTo: spec.from, segments: [] }
     : certifyChain(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps });
   // A bind may be a fold of the driver: drive through it by another joint and prove the turn-back.
   const pass = passFold(spec.chain, { from: spec.from, to: spec.to, start: spec.start, ...spec.steps }, rawProof);

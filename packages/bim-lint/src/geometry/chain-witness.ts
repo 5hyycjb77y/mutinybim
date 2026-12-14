@@ -57,6 +57,14 @@
  * slides by this rope alone; the coupling named as its drive may name their slides). Each end's tension
  * T = −m·(d̂y + [−A, A])/(∂L/∂s) must be > 0 (fault "sign"), and with β the drive sheave's wrap over the
  * enclosure, min(e^{μβ}·Tb/Ta, e^{μβ}·Ta/Tb) ≥ 1, or the fault is "traction".
+ * A force-closed path joint (closure "force") needs a hold: its follower b on an undriven ground hinge or
+ * slide carrying nothing else, no play, a spring (preload + rate·(q − from) along dir on b) and/or a weight
+ * (mass·g along −y at centre). With n the path's normal away from the cam's solid and w(p) the velocity
+ * of p per unit of the follower's value, D = n·w(roller) and Q = F·(ŝ·w(at)) − mass·g·w(centre)_y must
+ * have strictly opposite signs over the checker's own enclosure (N = −Q/D > 0), or the fault is "closure".
+ * A hold with a speed (ω, α, mass; a slide follower on the hinge driver's cam) also needs m·q̈ − Q and D of
+ * one strict sign, q̈ = q″ω² + q′α with q′ = n·Jρ/n·e and q″ = (κ·s′² + s′ + (n·J·e)·q′)/n·e from the
+ * path's point, tangent and curvature over the enclosure, or the fault is "jump".
  * A coupling term on a hinge may name a drum (barrel diameter D, rope d, N turns per layer, layers, wound
  * turns at 0): its value is then the rope wound on, L(n) = 2π·(N·(k·(D + d)/2 + d·k(k − 1)/2) + (n − k·N)·ρk),
  * ρk = (D + d)/2 + k·d, k = ⌊n/N⌋, n = wound + θ°/360. L is the max of its pieces' lines, so here the
@@ -97,7 +105,7 @@ export interface CheckerChain {
     | { readonly id: string; readonly kind: "R"; readonly a: string; readonly b: string; readonly at: { readonly a: P2; readonly b: P2 }; readonly stops?: { readonly min?: number; readonly max?: number } }
     | { readonly id: string; readonly kind: "P"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number; readonly stops?: Stops }
     | { readonly id: string; readonly kind: "C"; readonly a: string; readonly b: string; readonly path: readonly CPiece[]; readonly point: P2; readonly closed?: boolean;
-      readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly play?: CRatio; readonly stops?: Stops }
+      readonly closure: "form" | "force"; readonly pressure?: { readonly maxDeg: number; readonly along: P2 }; readonly play?: CRatio; readonly stops?: Stops; readonly hold?: CHold }
     | { readonly id: string; readonly kind: "H"; readonly a: string; readonly b: string; readonly line: { readonly at: P2; readonly dir: P2 }; readonly point: P2; readonly angleDeg?: number;
       readonly lead: CRatio; readonly lash?: CRatio; readonly stops?: Stops; readonly thread?: unknown }
   )[];
@@ -110,6 +118,10 @@ export interface CheckerChain {
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
     readonly over?: CSheave | readonly CSheave[] }[];
 }
+/** A force-closed roller's hold, as chain.ts's CamHold (restated here, not imported). */
+type CHold = { readonly cam: "left" | "right"; readonly on: string; readonly spring?: { readonly rate: CRatio; readonly preload: CRatio; readonly from?: number; readonly at: P2; readonly dir: P2 };
+  readonly weight?: { readonly mass: CRatio; readonly centre: P2 }; readonly g?: number; readonly maxSpeed?: number;
+  readonly speed?: { readonly omega: CRatio; readonly alpha?: CRatio; readonly mass?: CRatio } };
 type CDrum = { readonly diameter: CRatio; readonly rope: CRatio; readonly turnsPerLayer: CRatio; readonly layers: number; readonly wound?: CRatio;
   readonly fleet?: { readonly at: P2; readonly radius?: number; readonly axial: number; readonly limit: number } };
 type CSheave = { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw"; readonly efficiency?: CRatio };
@@ -123,7 +135,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum" | "cross" | "clash";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum" | "cross" | "clash" | "closure" | "jump";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -346,8 +358,9 @@ function shape(ch: CheckerChain): Shape | null {
   if (!ch.joints.every((j) => j.kind === "R" || j.kind === "P" || j.kind === "C" || j.kind === "H")) return null;
   const paths = new Map<string, { path: CPath; slot: number; e: CIv }>();
   for (const [k, j] of pathJoints.entries()) {
-    // Only a captured roller or a grooved cam is a joint; a spring or gravity can let go.
-    if (j.kind !== "C" || j.closure !== "form" || ![...j.point].every(Number.isFinite)) return null;
+    // A captured roller or a grooved cam is a joint; a spring or gravity can let go, so a force-closed
+    // roller needs a hold the checker can read, and its contact force is checked per box ("closure").
+    if (j.kind !== "C" || (j.closure !== "form" && !holdFine(ch, j)) || (j.closure === "form" && j.hold !== undefined) || ![...j.point].every(Number.isFinite)) return null;
     if (j.pressure && !(j.pressure.maxDeg > 0 && j.pressure.maxDeg < 90 && Math.hypot(j.pressure.along[0], j.pressure.along[1]) > 0)) return null;
     const path = cPath(j.path, j.closed === true);
     if (!path) return null;
@@ -760,6 +773,68 @@ function pressureHolds(s: Shape, z: readonly CIv[], j: Extract<CheckerChain["joi
   return least >= Math.cos(j.pressure!.maxDeg * Math.PI / 180) * (1 + 1e-12);
 }
 
+/** A hold the checker can read: the follower on an undriven ground R or P carrying nothing else, no play, a spring or weight. */
+function holdFine(ch: CheckerChain, j: Extract<CheckerChain["joints"][number], { kind: "C" }>): boolean {
+  const h = j.hold, on = ch.joints.find((x) => x.id === h?.on);
+  const fin = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  if (!h || (h.cam !== "left" && h.cam !== "right") || !on || (on.kind !== "R" && on.kind !== "P") || on.a !== ch.ground || on.b !== j.b || on.id === ch.driver || (ch.drivers ?? []).some((d) => d.joint === on.id)) return false;
+  if (!ch.joints.every((x) => x === j || x === on || (x.a !== j.b && x.b !== j.b))) return false;
+  if ((ch.couplings ?? []).some((c) => c.terms.some((t) => t.joint === on.id || t.joint === j.id))) return false;
+  if ((ch.legs ?? []).some((l) => l.a === j.b || l.b === j.b || listOf(l.over).some((o) => o.link === j.b))) return false;
+  if (j.play !== undefined && !(j.play === 0 || (Array.isArray(j.play) && j.play[0] === 0 && j.play[1] === 0))) return false;
+  const sp = h.spring, w = h.weight;
+  if (!sp && !w) return false;
+  if (sp && !(ratioFine(sp.rate, false) && ratioFine(sp.preload, false) && (sp.from === undefined || Number.isFinite(sp.from)) && fin(sp.at) && fin(sp.dir) && Math.hypot(sp.dir[0], sp.dir[1]) > 0)) return false;
+  if (w && !(ratioFine(w.mass, false) && ivOf(w.mass)[0] > 0 && fin(w.centre) && typeof h.g === "number" && Number.isFinite(h.g) && h.g > 0)) return false;
+  const sd = h.speed;
+  if (!sd) return typeof h.maxSpeed === "number" && Number.isFinite(h.maxSpeed) && h.maxSpeed > 0;
+  const drv = ch.joints.find((x) => x.id === ch.driver), m = sd.mass ?? w?.mass;
+  return on.kind === "P" && ch.drivers === undefined && drv?.kind === "R" && drv.a === ch.ground && drv.b === j.a && ratioFine(sd.omega, false)
+    && (sd.alpha === undefined || ratioFine(sd.alpha, false)) && m !== undefined && ratioFine(m, false) && ivOf(m)[0] > 0;
+}
+/** Over z the cam pushes the roller: N·(n·w(r)) = −Q with Q and n·w(r) of strictly opposite signs, else "closure"; with a
+ * speed, N·(n·w(r)) = m·q̈ − Q likewise, else "jump" (see chain.ts, CamHold and camJump). */
+function holdFault(ch: CheckerChain, s: Shape, z: readonly CIv[], j: Extract<CheckerChain["joints"][number], { kind: "C" }>, path: CPath, v: CIv, q: CIv): ChainFault | null {
+  const h = j.hold!, on = ch.joints.find((x) => x.id === h.on)!;
+  const phi = (id: string): CIv => { const k = s.index.get(id); return k === undefined ? Z0 : z[3 * k + 2]!; };
+  const world = (id: string, p: P2): [CIv, CIv] => {
+    const k = s.index.get(id);
+    if (k === undefined) return [pt(p[0]), pt(p[1])];
+    const c = cosI(z[3 * k + 2]!), sn = sinI(z[3 * k + 2]!);
+    return [add(z[3 * k]!, sub(mul(c, pt(p[0])), mul(sn, pt(p[1])))), add(z[3 * k + 1]!, add(mul(sn, pt(p[0])), mul(c, pt(p[1]))))];
+  };
+  const unit = (d: P2): [CIv, CIv] => { const inv = recipC(sqrtC(add(mul(pt(d[0]), pt(d[0])), mul(pt(d[1]), pt(d[1]))))); return [mul(pt(d[0]), inv), mul(pt(d[1]), inv)]; };
+  const w = (p: [CIv, CIv]): [CIv, CIv] => (on.kind === "P" ? unit(on.line.dir) : on.kind === "R" ? [sub(pt(on.at.a[1]), p[1]), sub(p[0], pt(on.at.a[0]))] : [Z0, Z0]);
+  const [tx, ty] = path.tangent(v), ca = cosI(phi(j.a)), sa = sinI(phi(j.a));
+  const wx = sub(mul(ca, tx), mul(sa, ty)), wy = add(mul(sa, tx), mul(ca, ty));
+  // The normal away from the cam's solid: right of the path when the cam is on its left.
+  const n: [CIv, CIv] = h.cam === "left" ? [wy, sub(Z0, wx)] : [sub(Z0, wy), wx];
+  const wr = w(world(j.b, j.point)), D = add(mul(n[0], wr[0]), mul(n[1], wr[1]));
+  let Q: CIv = Z0;
+  if (h.spring) {
+    const sp = h.spring, [dx, dy] = unit(sp.dir), cb = cosI(phi(j.b)), sb = sinI(phi(j.b));
+    const sx = sub(mul(cb, dx), mul(sb, dy)), sy = add(mul(sb, dx), mul(cb, dy)), wa = w(world(j.b, sp.at));
+    Q = add(Q, mul(add(ivOf(sp.preload), mul(ivOf(sp.rate), sub(q, pt(sp.from ?? 0)))), add(mul(sx, wa[0]), mul(sy, wa[1]))));
+  }
+  if (h.weight) Q = sub(Q, mul(mul(ivOf(h.weight.mass), pt(h.g!)), w(world(j.b, h.weight.centre))[1]));
+  const push = (X: CIv) => (X[1] < 0 && D[0] > 0) || (X[0] > 0 && D[1] < 0);
+  if (!push(Q)) return "closure";
+  if (!h.speed || on.kind !== "P") return null;
+  // With inertia: N·D = m·q̈ − Q, q̈ = q″ω² + q′α, q′ and q″ from the cam's geometry (chain.ts, camJump).
+  const drv = ch.joints.find((x) => x.id === ch.driver)!;
+  if (drv.kind !== "R") return "jump";
+  const [gx, gy] = path.at(v), kap = path.curvature(v), th = phi(j.a), c = cosI(th), sn = sinI(th);
+  const rx = sub(gx, pt(drv.at.b[0])), ry = sub(gy, pt(drv.at.b[1])), [dx, dy] = unit(on.line.dir);
+  const ex = add(mul(c, dx), mul(sn, dy)), ey = sub(mul(c, dy), mul(sn, dx)), nx = sub(Z0, ty), ny = tx;
+  const ine = recipC(add(mul(nx, ex), mul(ny, ey)));
+  const q1 = mul(sub(mul(ny, rx), mul(nx, ry)), ine);
+  const s1 = add(sub(mul(tx, ry), mul(ty, rx)), mul(add(mul(tx, ex), mul(ty, ey)), q1));
+  const q2 = mul(add(add(mul(kap, mul(s1, s1)), s1), mul(sub(mul(ny, ex), mul(nx, ey)), q1)), ine);
+  const om = mul(ivOf(h.speed.omega), RAD), al = mul(ivOf(h.speed.alpha ?? 0), RAD);
+  const acc = add(mul(q2, mul(om, om)), mul(q1, al));
+  return push(sub(Q, mul(ivOf(h.speed.mass ?? h.weight!.mass), acc))) ? null : "jump";
+}
+
 /**
  * Steps 1 and 2 for one box (a segment's, or a paving cell's over ts): Krawczyk with the checker's own
  * m and Y, its own contracted enclosure z inside the stored u, the joint values, stops and link boxes.
@@ -771,7 +846,8 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
   // More passes than the solver's three, so the checker's own z is at least as tight as what it stored.
   const z = contract(ch, s, K.map((k, i) => meet(k, seg.box[i]!)), theta, thetaMid, 8, ts, tsMid);
   if (!z.every((x, i) => held(x, seg.u[i]!))) return "enclosure";
-  for (const [id, v] of jointValues(ch, s, z)) {
+  const values = jointValues(ch, s, z);
+  for (const [id, v] of values) {
     const stored = seg.joints[id], j = ch.joints.find((x) => x.id === id)!;
     const extra = j.kind === "P" ? poseSlack(s, seg.u, Math.hypot(...j.point) + Math.hypot(...j.line.at)) : 0;
     if (!stored || !heldBy(v, stored, extra)) return "joint";
@@ -779,6 +855,8 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
       const { path } = s.paths.get(j.id)!;
       if (!j.closed && !(v[0] >= 0 && v[1] <= path.total[0])) return "track";
       if (j.pressure && !pressureHolds(s, z, j, path, v)) return "pressure";
+      const hold = j.closure === "force" ? holdFault(ch, s, z, j, path, v, values.get(j.hold!.on)!) : null;
+      if (hold) return hold;
     }
     if ((j.stops?.min !== undefined && !(v[0] >= j.stops.min)) || (j.stops?.max !== undefined && !(v[1] <= j.stops.max))) return "stop";
   }

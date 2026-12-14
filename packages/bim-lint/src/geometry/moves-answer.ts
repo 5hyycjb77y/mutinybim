@@ -60,6 +60,8 @@ export type MoveReason =
   | "track-kink"
   | "force-closed-contact"
   | "pressure-angle"
+  | "cam-lift-off"
+  | "cam-jump"
   | "steer-lock-exceeded"
   | "steer-lock-unresolved"
   | "hitch-limit-exceeded"
