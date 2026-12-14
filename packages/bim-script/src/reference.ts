@@ -2443,7 +2443,8 @@ export interface VehicleMoveAnswer {
       offtracking?:{radius:number;frontAxle:number;offtrack:number;inner:number;outer:number;sweptWidth:number};
       steer?:{fromDeg:number;toDeg:number};
       hitch?:{fromDeg:number;toDeg:number;maxAbsDeg:number};
-      trailerSteady?:{hitchDeg:number;axleRadius:number;offtrack:number}|null}[];
+      trailerSteady?:{hitchDeg:number;axleRadius:number;offtrack:number}|null;
+      coupling?:readonly {layer:string;obstacle:string;lower:number;upper:number;upperAt:number;contactAt:number|null}[]}[];
     [k:string]:unknown };
   unresolved:string[]; unresolvedEvidence:{obstacleId:string;reason:string;travel:number}[];
   coverage:MoveAnswer["coverage"]; basis:MoveAnswer["basis"]; proof:ChainMoveAnswer["proof"];
