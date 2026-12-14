@@ -44,4 +44,6 @@ export { checkSequenceMove, checkSequenceWitness, handoffGap, sequenceBook, ONE_
 export { directionDependent, interruptAndReverse, interruptRun, mirrorClaims, mirrorSegments, type InterruptHalt, type Interrupted, type Reversed } from "./geometry/chain-reverse";
 export { checkReverseWitness, type ReverseFault, type ReverseVerdict } from "./geometry/reverse-witness";
 export { ADJACENT_MAY_TOUCH, checkChainMove, DRAWN_AT_FROM, PUSH_PULL_RIGID, ROPE_FORCE_SIGN, ROPE_TAUT, ROPE_TRACTION, ropeTraction, type ChainClearance, type ChainContact, type ChainMove, type ChainMoveAnswer, type ChainPlane, type ChainSelfPairs } from "./move-chain";
+export { deviationRequirements, pathDeviation, type DeviationRow, type PathDeviation } from "./geometry/path-deviation";
+export { checkDeviationRows, type DeviationClaim, type DeviationRowClaim, type DeviationVerdict } from "./geometry/path-deviation-witness";
 export { linkedMoveBounds, checkResolvedSliderTravel, checkStraightMove, checkTurnMove, isMoveAnswerCurrent, type MoveAnswer, type MoveLink, type MovePrefix, type MoveUncertainty, type StraightMove, type TurnMove, type TurnMoveAnswer, type TurnBracket } from "./moves";
