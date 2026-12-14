@@ -65,7 +65,7 @@ export interface ChainMove {
   frame: { originMm: readonly [number, number, number]; plane: ChainPlane };
   /** Chain link id → part id. The ground link is not listed: it does not move. */
   links: Readonly<Record<string, string>>;
-  /** Driver range: degrees for a hinge driver, mm for a slide. */
+  /** Driver range: degrees for a hinge driver, mm for a slide; t in [0, 1] when the chain lists `drivers`. */
   from: number;
   to: number;
   /** A guess at each moving link's pose at `from`, in plane mm and degrees: picks the branch. */

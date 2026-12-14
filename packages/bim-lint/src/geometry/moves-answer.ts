@@ -84,7 +84,8 @@ export interface Contact {
   readonly at: number;
 }
 
-export interface MoveDriver { readonly joint: string; readonly unit: "deg" | "len"; readonly from: number; readonly to: number }
+/** unit "t": several joints driven along a straight path in driver space (the chain's `drivers`); joint names them, "+"-joined. */
+export interface MoveDriver { readonly joint: string; readonly unit: "deg" | "len" | "t"; readonly from: number; readonly to: number }
 
 export interface MoveWitness {
   readonly schema: typeof WITNESS_SCHEMA;
@@ -133,7 +134,9 @@ export function foldTravel(k: FoldLeaves, toDeg: number, proof: FoldProof): Trav
 
 export function chainTravel(chain: PlanarChain, run: { readonly from: number; readonly to: number }, proof: ChainProof): Travel {
   const d = chain.joints.find((j) => j.id === chain.driver);
-  const base = { kind: "chain" as const, params: chain, driver: { joint: chain.driver, unit: d?.kind === "P" ? "len" as const : "deg" as const, from: run.from, to: run.to }, segments: proof.segments };
+  const driver: MoveDriver = chain.drivers ? { joint: chain.drivers.map((x) => x.joint).join("+"), unit: "t", from: run.from, to: run.to }
+    : { joint: chain.driver, unit: d?.kind === "P" ? "len" : "deg", from: run.from, to: run.to };
+  const base = { kind: "chain" as const, params: chain, driver, segments: proof.segments };
   if (proof.state === "certified") return { ...base, certified: true, certifiedTo: run.to };
   const reason: MoveReason = proof.reason satisfies ChainHalt;
   return { ...base, certified: false, certifiedTo: proof.certifiedTo, halt: { reason, detail: proof.detail } };

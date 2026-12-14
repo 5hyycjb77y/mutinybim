@@ -429,7 +429,9 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
 type SlideCheck = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 type TurnCheck = Omit<SlideCheck, "kind"> & { kind: "turn"; localPivot?: readonly [Measure, Measure, Measure] };
 /** A planar chain of hinges and slides in mm, driven by one joint: from/to in units.deg for a
- * hinge driver, a length for a slide. Each part in `links` is drawn at the chain's pose at `from`. */
+ * hinge driver, a length for a slide. With chain.drivers (several joints on a straight path in
+ * driver space), from/to are t in [0, 1], a ratio: units.of("ratio", 1, "1").
+ * Each part in `links` is drawn at the chain's pose at `from`. */
 type ChainCheck = Omit<ChainMove, "from" | "to"> & { from: Measure; to: Measure };
 /** A mode graph (tilt-and-turn, breakout): each moving mode is a chain check. */
 type ModalCheck = Omit<ModalMove, "modes"> & { modes: { id: string; free: string[]; move?: ChainCheck }[] };
@@ -452,7 +454,7 @@ function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAns
     const links = moveLinks(ctx, "checks.move");
     const chainIn = (c: ChainCheck) => {
       const driver = c.chain.joints.find(j => j.id === c.chain.driver);
-      const unit = driver?.kind === "R" ? "deg" : "mm";
+      const unit = c.chain.drivers ? "1" : driver?.kind === "R" ? "deg" : "mm";
       return { ...c, from: measureIn(c.from, unit), to: measureIn(c.to, unit) };
     };
     if (spec.kind === "latch") {
