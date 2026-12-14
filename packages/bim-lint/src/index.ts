@@ -48,3 +48,4 @@ export { deviationRequirements, pathDeviation, type DeviationRow, type PathDevia
 export { checkDeviationRows, type DeviationClaim, type DeviationRowClaim, type DeviationVerdict } from "./geometry/path-deviation-witness";
 export { linkedMoveBounds, checkResolvedSliderTravel, checkStraightMove, checkTurnMove, isMoveAnswerCurrent, type MoveAnswer, type MoveLink, type MovePrefix, type MoveUncertainty, type StraightMove, type TurnMove, type TurnMoveAnswer, type TurnBracket } from "./moves";
 export { checkLiftMove, groundHinge, liftAt, risingButt, risingButtMargin, swingClamp, swingClampHeight, CONVEX_PIECES, LIFT_FORM, SPATIAL_SCHEMA, type LiftAnswer, type LiftBody, type LiftClaims, type LiftContact, type LiftLaw, type LiftMove, type LiftObstacle, type LiftPiece, type LiftTravel, type LiftWitness } from "./geometry/lift";
+export { checkLiftWitness, type LiftCheck, type LiftFault, type LiftWitnessIn } from "./geometry/lift-witness";
