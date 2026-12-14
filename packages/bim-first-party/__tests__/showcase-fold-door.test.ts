@@ -46,7 +46,8 @@ describe("G-450 four-fold door bays, on the bays alone", () => {
     expect(r.state).toBe("clear");
     expect(r.prefix.travel).toBe(88);
     expect(r.proof.assumes.map((x) => x.id)).toEqual(["parts-drawn-at-from"]);
-    expect(checkWitness(r.proof.witness)).toEqual({ status: "ok", certifiedTo: 88 });
+    // The witness carries its obstacle claims, and the checker re-derives the clearance from them.
+    expect(checkWitness(r.proof.witness)).toEqual({ status: "ok", certifiedTo: 88, obstacles: { clear: true, contact: null, pairs: 16, notCovered: [] } });
   });
 
   it("bay B is Blocked: the jamb leaf meets HC-1, bracketed where its face first reaches it", () => {
