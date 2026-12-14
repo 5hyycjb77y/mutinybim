@@ -13,7 +13,8 @@
  *     joint values the chain checker backed; the driver's own value where the law reads the driver) lies in
  *     the stored lift, within SLACK. A forged lead or a narrowed lift fails here.
  *  4. Reference pose and stored preconditioners: well formed, the reference inside the first segment.
- *  5. Obstacles: the cells run from driver.from without gaps, in travel order, each inside its segment; per pair
+ *  5. Obstacles: the cells run from driver.from without gaps, in travel order, each inside its segment; each cell's
+ *     stored lift holds the checker's own (re-derived as in 3); per pair
  *     the separator holds over the whole cell in this file's arithmetic ("below", "above", or a plan axis, with
  *     n·p for a link hinged to the ground by the driver in the centred form about the cell's middle ∩ the
  *     natural form, from u otherwise). A contact re-derives a plan certificate and a strict band overlap at every
@@ -85,7 +86,7 @@ const dot = (n: readonly [Iv, Iv], p: readonly [Iv, Iv]) => add(mul(n[0], p[0]),
 type Law = { link: string; lead?: { joint: string; rate: number; at?: number }; base?: number; own?: { from: number; to: number } };
 type Piece = { foot: readonly Q2[]; band: Iv };
 type Sep = { by: "below" | "above" } | { by: "plan"; axis: Q2 };
-type Cell = { phase: "travel" | "hold"; from: number; to: number; seg: number; sep: readonly Sep[] };
+type Cell = { phase: "travel" | "hold"; from: number; to: number; seg: number; sep: readonly Sep[]; w: Record<string, Iv> };
 type Cert = { kind: "body-vertex"; i: number } | { kind: "obstacle-vertex"; j: number } | { kind: "edges"; a: readonly [number, number]; b: readonly [number, number] };
 type Contact = { phase: "travel" | "hold"; from: number; to: number; seg: number; link: string; piece: number; obstacle: string; opiece: number; plan: Cert };
 interface Travel {
@@ -314,6 +315,13 @@ export function checkLiftWitness(w: LiftWitnessIn): LiftCheck {
       holdAt = c.to;
     } else return reject("cells", `cell ${i}: phase`);
     const states = new Map<string, { place: Placer; w: Iv } | null>();
+    const links = [...new Set(pairs.map((x) => x.link))];
+    if (!c.w || typeof c.w !== "object" || Object.keys(c.w).length !== links.length) return reject("lift", `cell ${i}: one lift per body link`);
+    for (const link of links) {
+      const st = stateOf(c.phase, c.from, c.to, c.seg, link), stored = c.w[link];
+      states.set(link, st);
+      if (!st || !finIv(stored) || !within(st.w, loose(stored))) return reject("lift", `cell ${i}: ${link}`);
+    }
     for (const [p, pr] of pairs.entries()) {
       if (!states.has(pr.link)) states.set(pr.link, stateOf(c.phase, c.from, c.to, c.seg, pr.link));
       const st = states.get(pr.link);

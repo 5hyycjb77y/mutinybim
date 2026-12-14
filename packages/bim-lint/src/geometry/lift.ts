@@ -110,6 +110,8 @@ export interface LiftCell {
   readonly seg: number;
   /** One per pair, in pair order (bodies × pieces × obstacles × pieces). */
   readonly sep: readonly LiftSeparator[];
+  /** Each body link's lift over the cell, as the proof enclosed it (the checker re-derives it and requires it held). */
+  readonly w: Readonly<Record<string, I>>;
 }
 export type LiftPlanCert =
   | { readonly kind: "body-vertex"; readonly i: number }
@@ -345,7 +347,12 @@ function cover(sc: Scene, pairs: readonly Pair[], cells: LiftCell[], phase: "tra
     const s = st && separate(st, p.body, p.ob);
     if (s) seps.push(s); else open.push(p);
   }
-  if (!open.length) { cells.push({ phase, from: a, to: b, seg: segIx, sep: seps }); return { kind: "ok" }; }
+  if (!open.length) {
+    const w: Record<string, I> = {};
+    for (const [link, st] of states) if (st) w[link] = st.w;
+    cells.push({ phase, from: a, to: b, seg: segIx, sep: seps, w });
+    return { kind: "ok" };
+  }
   for (const p of open) {
     const st = stateOf(p.link);
     const plan = st && contactOf(st, p.body, p.ob);

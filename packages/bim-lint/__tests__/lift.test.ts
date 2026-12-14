@@ -113,13 +113,14 @@ describe("tamper mutations (each re-digested)", () => {
     ["a forged lead", clear, (x) => { x.travel.lifts[0].lead.rate = 6 / 90; }],
     ["a forged lift (raised)", blocked, (x) => { x.travel.lift = x.travel.lift.map((r: any) => ({ leaf: [r.leaf[0] + 1, r.leaf[1] + 1] })); }],
     ["a forged lift (narrowed)", clear, (x) => { const r = x.travel.lift[0].leaf; x.travel.lift[0].leaf = [r[0], r[0]]; }],
+    ["a forged cell lift", clear, (x) => { const c = x.obstacles.cells[2]; c.w.leaf = [c.w.leaf[0] + 0.5, c.w.leaf[1] + 0.5]; }],
     ["a false Clear from Blocked", blocked, (x) => { x.obstacles.verdict = "clear"; x.obstacles.contact = null; x.obstacles.stop = null; }],
     ["a false Clear from Not proven", np, (x) => { x.obstacles.verdict = "clear"; x.obstacles.stop = null; }],
     ["a false Clear: cells stretched to the end", np, (x) => {
       // Cover the rest of the travel, segment by segment, with the last cell's separator.
       const c = x.obstacles.cells, sep = c.at(-1).sep;
       let at = c.at(-1).to;
-      x.travel.segments.forEach((s: any, k: number) => { if (s.to > at) { c.push({ phase: "travel", from: at, to: s.to, seg: k, sep }); at = s.to; } });
+      x.travel.segments.forEach((s: any, k: number) => { if (s.to > at) { c.push({ phase: "travel", from: at, to: s.to, seg: k, sep, w: { leaf: [9.381 * at / 90, 9.381 * s.to / 90] } }); at = s.to; } });
       x.obstacles.clearTo = 90; x.obstacles.verdict = "clear"; x.obstacles.stop = null; }],
     ["a false Blocked on a Clear run", clear, (x) => {
       // Cut the clear prefix at a cell end, then claim the door meets the carpet in the next cell.
