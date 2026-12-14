@@ -10,6 +10,7 @@ const copy = (w: EscapementWitness): any => JSON.parse(JSON.stringify(w));
 const reseal = (w: any) => { const { digest: _d, ...body } = w; return { ...body, digest: escapementDigest(body) }; };
 const healthy = run(ESCAPEMENT_PRESETS.healthy), worn = run(ESCAPEMENT_PRESETS.worn), short = run(ESCAPEMENT_PRESETS["short-arc"]);
 const edge = run(ESCAPEMENT_PRESETS.edge), deadbeat = run(ESCAPEMENT_PRESETS.deadbeat), trip = run({ wear: { exit: 2 } });
+const wrong = run(ESCAPEMENT_PRESETS["wrong-span"]), grazing = run({ span: 3.28 });
 const phases = (a: typeof healthy, leg: string) => a.sequence.filter((s) => s.leg === leg).map((s) => `${s.phase} ${s.pallet}`);
 
 describe("the escapement: one double swing, proven cell by cell", () => {
@@ -78,6 +79,28 @@ describe("the escapement: one double swing, proven cell by cell", () => {
     expect(slack).toMatchObject({ verdict: "not_proven", stop: "cam-lift-off", verified: [0, 0] });
     expect(checkEscapementWitness(copy(slack.witness))).toMatchObject({ ok: true, verified: [0, 0], cells: 0 });
   });
+  it("a wrong pallet span (3 pitches, not 3½): the look-ahead proves a tooth inside the exit pallet: Blocked, with its swing angle", () => {
+    expect(wrong).toMatchObject({ verdict: "blocked", stop: "contact", count: { teeth: null } });
+    // The verified range ends where the tooth may first touch (α = 0, λE = λX); the proven pose is a cell or two on.
+    expect(wrong.verified[1]).toBeCloseTo(3.98, 9);
+    expect(wrong.lookahead!.length).toBeGreaterThanOrEqual(1);
+    expect(wrong.lookahead![0]!.clash).toEqual({ pallet: "exit", tooth: 3 });
+    expect(wrong.stopCell).toMatchObject({ leg: "forward", phase: "lock", clash: { pallet: "exit", tooth: 3 } });
+    expect(wrong.stopCell!.a[0]).toBeGreaterThanOrEqual(wrong.lookahead![0]!.a[1]);
+    expect(wrong.stopCell!.a[1]).toBeLessThan(0.1);
+    expect(checkEscapementWitness(copy(wrong.witness))).toMatchObject({ ok: true, stop: "contact", verdict: "blocked", verified: [0, wrong.verified[1]] });
+    // Other wrong spans: Blocked too, the reader agreeing.
+    for (const span of [3.1, 3.2, 3.8, 4]) {
+      const a = run({ span });
+      expect([span, a.verdict, a.stop]).toEqual([span, "blocked", "contact"]);
+      expect(checkEscapementWitness(copy(a.witness)).ok).toBe(true);
+    }
+  });
+  it("a tooth grazing a pallet at the resolution: no cell proves the contact; Not proven, as before the look-ahead", () => {
+    expect(grazing).toMatchObject({ verdict: "not_proven", stop: "contact-possible" });
+    expect(grazing.lookahead).toBeUndefined();
+    expect(checkEscapementWitness(copy(grazing.witness))).toMatchObject({ ok: true, stop: "contact-possible", verdict: "not_proven" });
+  });
   it("a stale answer: change the fixture after the check and the old answer is no longer current", () => {
     expect(escapementCurrent(healthy, { ...ESCAPEMENT_BASE })).toBe(true);
     expect(escapementCurrent(healthy, { ...ESCAPEMENT_BASE, arc: 3.9 })).toBe(false);
@@ -112,6 +135,17 @@ describe("the second reader refuses forged escapement witnesses", () => {
     ["a forged cycle", () => { const w = copy(short.witness); w.claims.cycle = true; return reseal(w); }, "sequence"],
     ["a forged drop-lock row", () => { const w = copy(edge.witness); w.claims.rows[1].achieved = [0.001, 0.006]; w.claims.rows[1].status = "met"; return reseal(w); }, "rows"],
     ["a stale digest (lock depth edited, not resealed)", () => { const w = copy(healthy.witness); w.fixture.lockDepth = 0.25; return w; }, "digest"],
+    // The look-ahead's Blocked witness (wrong pallet span).
+    ["a Blocked contact with its look-ahead deleted", () => { const w = copy(wrong.witness); delete w.claims.lookahead; return reseal(w); }, "stop"],
+    ["a look-ahead on a stop that is not a contact", () => { const w = copy(grazing.witness); w.claims.lookahead = copy(wrong.witness).claims.lookahead; return reseal(w); }, "stop"],
+    ["a forged look-ahead wheel band", () => { const w = copy(wrong.witness); const c = w.claims.lookahead[0]; c.psi = [c.psi[0] + 0.3, c.psi[1] + 0.3]; return reseal(w); }, "wheel"],
+    ["a look-ahead cell out of the swing's order", () => { const w = copy(wrong.witness); const c = w.claims.lookahead[0]; c.a = [c.a[0] + 0.02, c.a[1] + 0.02]; return reseal(w); }, "tiling"],
+    ["a first look-ahead cell with its clash removed", () => { const w = copy(wrong.witness); delete w.claims.lookahead[0].clash; return reseal(w); }, "clash"],
+    ["a forged clash tooth on the look-ahead", () => { const w = copy(wrong.witness); w.claims.lookahead[0].clash.tooth = 7; return reseal(w); }, "clash"],
+    ["a forged contact tooth on the stop cell", () => { const w = copy(wrong.witness); w.claims.stopCell.clash.tooth = 7; return reseal(w); }, "clash"],
+    ["a proven contact moved a cell earlier (the look-ahead's last cell dropped)", () => { const w = copy(wrong.witness); const la = w.claims.lookahead; if (la.length > 1) la.pop(); else { w.claims.stopCell = la[0]; w.claims.lookahead = undefined; } return reseal(w); }, "stop"],
+    ["the Blocked look-ahead claimed clear", () => { const w = copy(wrong.witness); w.claims.verdict = "clear"; return reseal(w); }, "verdict"],
+    ["a look-ahead whose engaged tooth is forged", () => { const w = copy(wrong.witness); w.claims.lookahead[0].tooth = 1; return reseal(w); }, "phase"],
   ];
   for (const [name, make, fault] of tampers) it(`${name}: ${fault}`, () => {
     const c = checkEscapementWitness(make());

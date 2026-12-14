@@ -19,6 +19,10 @@
  *     must contain its own), driven by a torque whose lower bound is above 0.
  *  5. Every other tooth outside both pallets' regions at the tip circle (the engaged tooth excepted).
  *
+ * A contact found by the solver's look-ahead (claims.lookahead): each look-ahead cell re-derived as a verified cell is
+ * (tiling, λ, carried pallet and tooth, phase, ψ, drop), the first stating a clash this checker finds, any stated clash
+ * one it finds; the stop cell after them must prove the stated contact in this checker's own arithmetic.
+ *
  * Then the stop cell (the reason re-derived from its own numbers), the verified range, the count, the rows, the
  * phase sequence, the anchor's cycle and the verdict, each recomputed and compared. A refusal names the fault and
  * the pendulum travel accepted before it (possibly none).
@@ -291,16 +295,45 @@ export function checkEscapementWitness(input: unknown): EscapementCheck {
   }
   if (cl.stop === "certified") return no("stop", "the witness says certified, yet the swing has cells it does not state");
   if (!cellShape(sc)) return no("stop", "the stop cell is missing or malformed");
-  const [leg, a] = order[cells.length]!;
+  // The look-ahead (a contact found past a first contact-possible cell): its cells re-derived as verified ones are,
+  // the wheel taken as free, the first one's clash found by this checker; then the stop cell must prove the contact.
+  const look = cl.lookahead as unknown;
+  if (look !== undefined && (cl.stop !== "contact" || !Array.isArray(look) || !look.length)) return no("stop", "a look-ahead is stated on a stop that is not a contact found past a possible one");
+  const ahead = (look ?? []) as Cell[], lookStart = cells.length;
+  let st0 = st;
+  for (const [j, c] of ahead.entries()) {
+    const k = lookStart + j, o = order[k];
+    if (!cellShape(c)) return no("schema", `look-ahead cell ${j} is malformed`);
+    if (!o || c.leg !== o[0] || c.a[0] !== o[1][0] || c.a[1] !== o[1][1]) return no("tiling", `look-ahead cell ${j} is not the swing's next cell`);
+    const own = ownLams(f, g, o[1]);
+    if (!holds(c.lamE, own.lamE) || !holds(c.lamX, own.lamX)) return no("enclosure", `look-ahead cell ${j}: a stated λ does not contain the checker's own`);
+    if (c.pallet !== st0.pallet || c.tooth !== st0.tooth) return no("phase", `look-ahead cell ${j}: the engaged pallet or tooth is not the one carried`);
+    const s = step(g, c, st0, k === 0);
+    if (s.kind === "stop") return no("phase", `look-ahead cell ${j}: the checker stops here (${s.stop}), the look-ahead goes on`);
+    if (c.phase !== s.phase) return no("phase", `look-ahead cell ${j}: stated ${c.phase}, the checker finds ${s.phase}`);
+    if (!holds(c.psi, s.psi)) return no("wheel", `look-ahead cell ${j}: the stated wheel band does not contain the checker's own`);
+    if (s.drop) {
+      const d = c.drop;
+      if (!d || d.from !== s.drop.from || d.to !== s.drop.to || d.released !== s.drop.released || d.landing !== s.drop.landing || d.lander !== s.drop.lander || !same(d.landLam, s.drop.landLam) || !d.advance || !holds(d.advance, s.drop.advance!))
+        return no("drop", `look-ahead cell ${j}: the stated drop is not the checker's`);
+    } else if (c.drop !== undefined) return no("drop", `look-ahead cell ${j}: a drop is stated where the checker finds ${s.phase}`);
+    // A stated clash must be one this checker finds; the first cell must state one (it ends the verified range).
+    if (j === 0 && !c.clash) return no("clash", "the first look-ahead cell states no clash");
+    if (c.clash && !s.states.some(([psi, pl, t]) => clashOf(f, g, psi, pl, t, c, c.clash) !== null)) return no("clash", `look-ahead cell ${j}: the checker finds no clash of tooth ${c.clash.tooth} with the ${c.clash.pallet} pallet`);
+    st0 = s.next;
+  }
+  const [leg, a] = order[cells.length + ahead.length] ?? [];
+  if (!leg || !a) return no("stop", "the stop cell lies past the swing");
   if (sc.leg !== leg || sc.a[0] !== a[0] || sc.a[1] !== a[1]) return no("stop", "the stop cell is not the next cell of the swing");
   const own = ownLams(f, g, a);
   if (!holds(sc.lamE, own.lamE) || !holds(sc.lamX, own.lamX)) return no("enclosure", "the stop cell: a stated λ does not contain the checker's own");
-  if (sc.pallet !== st.pallet || sc.tooth !== st.tooth) return no("stop", "the stop cell's engaged pallet or tooth is not the one carried");
+  if (sc.pallet !== st0.pallet || sc.tooth !== st0.tooth) return no("stop", "the stop cell's engaged pallet or tooth is not the one carried");
   let stop: string;
-  if (!cells.length && !(torque[0] > 0)) stop = "cam-lift-off";
+  if (!cells.length && !ahead.length && !(torque[0] > 0)) stop = "cam-lift-off";
   else {
-    const s = step(g, sc, st, !cells.length);
+    const s = step(g, sc, st0, !cells.length && !ahead.length);
     if (s.kind === "stop") {
+      if (ahead.length) return no("stop", `the checker stops at the cell after the look-ahead (${s.stop}): no contact is proven there`);
       stop = s.stop;
       if (s.drop) {
         const d = sc.drop;
@@ -320,7 +353,8 @@ export function checkEscapementWitness(input: unknown): EscapementCheck {
         const proven = s.states.some(([psi, pl, t]) => clashOf(f, g, psi, pl, t, sc, sc.clash)?.kind === "contact");
         if (!proven) return no("clash", "the stated contact is not proven by the checker");
         stop = "contact";
-      } else stop = "contact-possible";
+      } else if (ahead.length) return no("clash", "the look-ahead ends on a cell whose contact is not stated proven");
+      else stop = "contact-possible";
     }
   }
   if (cl.stop !== stop) return no("stop", `stated ${cl.stop}, the checker finds ${stop}`);
