@@ -108,6 +108,13 @@
  * rope's departure point, which stays put for a rope leaving the drum in a fixed direction (straight
  * down to a guided hook); neat layering is a declared assumption. Over each segment's enclosure the
  * drum must hold the rope: n ≤ layers·N (else wrap-drum-overfull) and n ≥ 0 (else wrap-drum-empty).
+ * A drum hinged on the ground may declare its lead sheave (`fleet`: centre S and radius rs in the plane,
+ * its groove `axial` along the barrel from the flange layer 0 starts at, and a limit in degrees). The
+ * rope's centre crosses the barrel as a helix of pitch d, reversing at the flanges: z = f·d on even layers
+ * and (N − f)·d on odd ones (f = n − k·N), within d/2 of the rope's true centre, which also lies in
+ * [d/2, N·d − d/2]. The run to the sheave is at least |S − C| − ρmax − rs and at most |S − C|, so the
+ * fleet angle atan(|z − axial| / run) is enclosed per segment; fleetAngles reports its largest over a run
+ * (a requirement row in a move, never a halt).
  *
  * Over each driver interval Θ the n-dimensional parametric Krawczyk test
  *
@@ -275,13 +282,71 @@ export interface ChainDrum {
   readonly layers: number;
   /** Turns on the drum when its hinge reads 0 (default 0); the hinge turning + winds rope on. */
   readonly wound?: Ratio;
+  /** The lead sheave the rope runs to, for its fleet angle (see the header). */
+  readonly fleet?: ChainFleet;
 }
+/** A drum's lead sheave: centre and radius in the chain's plane (on the ground), its groove's distance
+ * along the barrel from the flange where layer 0 starts, and the most fleet angle allowed (degrees;
+ * typically 1.5 for a grooved drum, 0.5–2 plain). */
+export interface ChainFleet { readonly at: P2; readonly radius?: number; readonly axial: number; readonly limit: number }
 const TAU_I = mul(pt(2), PI_I);
 /** A drum's declared numbers, or null when malformed. */
 function drumOf(dm: ChainDrum | undefined): { D: I; d: I; N: I; layers: number; w: I } | null {
   if (!dm || typeof dm !== "object" || ![dm.diameter, dm.rope, dm.turnsPerLayer].every((x) => ratioOk(x, true) && asI(x)[0] > 0) || !ratioOk(dm.wound ?? 0, false) || !(asI(dm.wound ?? 0)[0] >= 0)
     || !(Number.isInteger(dm.layers) && dm.layers >= 1)) return null;
   return { D: asI(dm.diameter), d: asI(dm.rope), N: asI(dm.turnsPerLayer), layers: dm.layers, w: asI(dm.wound ?? 0) };
+}
+/** A fleet declaration with the drum's centre on the ground, or null when malformed. */
+function fleetOf(chain: PlanarChain, joint: string, f: ChainFleet): { C: P2; S: P2; r: number; z: number; limit: number } | null {
+  const j = chain.joints.find((q) => q.id === joint);
+  if (!j || j.kind !== "R" || !f || typeof f !== "object" || (j.a !== chain.ground && j.b !== chain.ground)) return null;
+  const r = f.radius ?? 0, ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+  if (!(Array.isArray(f.at) && f.at.length === 2 && f.at.every(ok) && ok(r) && r >= 0 && ok(f.axial) && ok(f.limit) && f.limit > 0 && f.limit < 90)) return null;
+  const C = j.a === chain.ground ? j.at.a : j.at.b;
+  return { C: [C[0], C[1]], S: [f.at[0], f.at[1]], r, z: f.axial, limit: f.limit };
+}
+/** Where the rope's centre may be along the barrel with n turns on (an interval), enclosed (see the header). */
+export function fleetZ(dm: { D: I; d: I; N: I; layers: number }, n: I): I {
+  const { d, N } = dm, hull: I = [d[0] / 2, mul(N, d)[1] - d[0] / 2];
+  const a = Math.max(n[0], 0), b = Math.min(n[1], mul(pt(dm.layers), N)[1]);
+  const kMin = Math.max(0, Math.floor(a / N[1]) - 1), kMax = Math.floor(b / N[0]) + 1;
+  if (!(a <= b) || kMax - kMin > 64) return hull;
+  let lo = Infinity, hi = -Infinity;
+  for (let k = kMin; k <= Math.min(kMax, dm.layers - 1); k++) {
+    // f = n − k·N over the part of the box on layer k, kept in [0, N].
+    const f: I = [Math.max(0, sub(pt(a), mul(pt(k), N))[0]), Math.min(N[1], sub(pt(b), mul(pt(k), N))[1])];
+    if (!(f[0] <= f[1])) continue;
+    const z = k % 2 === 0 ? mul(f, d) : mul(sub(N, f), d);
+    lo = Math.min(lo, z[0]); hi = Math.max(hi, z[1]);
+  }
+  if (!(lo <= hi)) return hull;
+  return [Math.max(hull[0], lo - d[1] / 2), Math.min(hull[1], hi + d[1] / 2)];
+}
+/**
+ * Each declared fleet angle over a run's certified segments: the largest fleet angle (degrees),
+ * enclosed ([greatest lower bound, greatest upper bound] over the segments), with its limit. Null for a
+ * chain that does not compile.
+ */
+export function fleetAngles(chain: PlanarChain, segments: readonly ChainSegment[]): { readonly id: string; readonly joint: string; readonly limit: number; readonly angle: I }[] | null {
+  const c = compile(chain);
+  if ("halt" in c) return null;
+  const out: { id: string; joint: string; limit: number; angle: I }[] = [];
+  for (const cp of chain.couplings ?? []) for (const t of cp.terms) {
+    const dm = t.drum ? drumOf(t.drum) : null, fl = t.drum?.fleet ? fleetOf(chain, t.joint, t.drum.fleet) : null;
+    if (!dm || !fl) continue;
+    const span = sqrtI(add(sqr(sub(pt(fl.S[0]), pt(fl.C[0]))), sqr(sub(pt(fl.S[1]), pt(fl.C[1])))));
+    const rho = add(mul(add(dm.D, dm.d), pt(0.5)), mul(pt(dm.layers - 1), dm.d));
+    const runLo = sub(sub(span, rho), pt(fl.r))[0], runHi = span[1];
+    let lo = 0, hi = 0;
+    for (const seg of segments) {
+      const v = seg.joints[t.joint]!, z = fleetZ(dm, add(dm.w, mul(v, recip(pt(360)))));
+      const far = Math.max(Math.abs(z[0] - fl.z), Math.abs(z[1] - fl.z)), near = z[0] <= fl.z && fl.z <= z[1] ? 0 : Math.min(Math.abs(z[0] - fl.z), Math.abs(z[1] - fl.z));
+      const up = runLo > 0 ? Math.atan(far / runLo) * (1 + 1e-12) : Math.PI / 2;
+      lo = Math.max(lo, Math.atan(near / runHi) * (1 - 1e-12)); hi = Math.max(hi, up);
+    }
+    out.push({ id: cp.id, joint: t.joint, limit: fl.limit, angle: [lo * 180 / Math.PI, Math.min(90, hi * 180 / Math.PI * (1 + 1e-12))] });
+  }
+  return out;
 }
 /** Rope wound on a drum over n turns (an interval) and its slope dL/dn there, both enclosed (see the header). */
 export function drumWound(dm: { D: I; d: I; N: I }, n: I): { len: I; slope: I } {
@@ -558,6 +623,8 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
       new Set(c.terms.map((t) => t.joint)).size !== c.terms.length || !ratioOk(c.offset ?? 0, false)) return bad(`coupling ${c.id} needs distinct known joints or legs with finite nonzero ratios`);
     for (const t of c.terms) if (t.drum !== undefined && (chain.joints.find((j) => j.id === t.joint)?.kind !== "R" || !drumOf(t.drum)))
       return bad(`coupling ${c.id}: a drum winds on a hinge and needs diameter, rope and turnsPerLayer > 0, whole layers ≥ 1 and wound ≥ 0`);
+    for (const t of c.terms) if (t.drum?.fleet !== undefined && !fleetOf(chain, t.joint, t.drum.fleet))
+      return bad(`coupling ${c.id}: a drum's fleet needs its hinge on the ground, a finite sheave centre, radius ≥ 0, axial and a limit in (0°, 90°)`);
     if (c.traction !== undefined) {
       const t = c.traction, why = (m: string) => bad(`coupling ${c.id}'s traction ${m}`, "wrap-traction-slip");
       const leg = c.terms.length === 1 ? legs.find((l) => l.id === c.terms[0]!.joint) : undefined;
