@@ -60,3 +60,5 @@ export { checkCarriedWitness, type CarriedCheck, type CarriedFault, type Carried
 export { cartEndBand, checkHandoff, handoffDigest, handoffVehicleTravel, HANDOFF_ASSUMES, HANDOFF_PAD, HANDOFF_SCHEMA, HANDOFF_STAGES, type HandoffAnswer, type HandoffClaims, type HandoffFixture, type HandoffRow, type HandoffStage, type HandoffStop, type HandoffWitness } from "./geometry/conveyor";
 export { cartBandOwn, checkHandoffWitness, handoffSha, type HandoffCheck, type HandoffFault } from "./geometry/conveyor-witness";
 export { SUITCASE_BASE, suitcaseScene, suitcaseVehicle, type SuitcaseSetup } from "./geometry/conveyor-templates";
+export { cellBox, cellInner, envelopeRow, pave3, pave3Problem, PAVE3_ASSUMES, PAVE3_MAX_LEVEL, PAVE3_MAX_ROOTS, type CellKey, type Pave3Answer, type Pave3Cell, type Pave3Fixture, type Pave3Obstacle, type Pave3Request, type Pave3Row, type Pave3Witness } from "./geometry/pave3";
+export { checkPave3Witness, type Pave3Check, type Pave3Fault, type Pave3WitnessIn } from "./geometry/pave3-witness";
