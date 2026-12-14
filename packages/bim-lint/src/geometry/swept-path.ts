@@ -96,6 +96,13 @@
  * real angles do), so a reversing segment is Not proven (hitch-limit-unresolved) unless trailer.trailer.reverse
  * declares it; then the run goes on and halts where either angle reaches its limit, its enclosure has no a
  * priori box, or it widens past TOW_DRIFT_RAD (pose-drift, naming the hitch).
+ * A converter dolly (trailer.trailer.dolly: an A-dolly, as a road train is built) puts one more follower in the
+ * cascade: the dolly's axle follows the drawbar pin (e₂ behind the first trailer's axle, drawbar d) and the second
+ * trailer's kingpin sits on the dolly's fifth wheel (f behind its axle), so the second follows the dolly's axle as it
+ * followed the first's. Three hitch angles, each with its own declared limit; a halt at the drawbar names the dolly
+ * (halt.hitch "dolly"). On a long arc the dolly's axle runs R_D = √(R₁² + e₂² − d²) and the second's √(R_D² + f² − L₂²)
+ * (behind a tillered first: from the geometry, steadySecondBehind). The second against the first is then bisected over
+ * both angles' enclosures (no single pin to turn about).
  *
  * Obstacle boxes are axis-aligned in the world, or turned about the vertical by rotDeg about their
  * plan centre. A turned box is checked exactly, in its own frame: turning the whole plane by −rotDeg
@@ -161,6 +168,23 @@ export interface SecondTrailer {
    * unless this is declared, and even then the path halts where the enclosure of the hitch angles blows up. */
   readonly reverse?: boolean;
   readonly layers: readonly VehicleLayer[];
+  /** A converter dolly (an A-dolly, as a road train is built): this trailer's front rests on a fifth wheel on a
+   * dolly whose drawbar hangs on the pin `hitch` mm behind the first trailer's axle. Then `hitch` is the drawbar's
+   * pin, `wheelbase` the kingpin to this trailer's axle, and maxHitchDeg / startHitchDeg are the fifth wheel's
+   * angle (dolly heading − this trailer's); the drawbar has its own limit. The dolly is swept as no layers (it
+   * runs under this trailer's nose). */
+  readonly dolly?: ConverterDolly;
+}
+/** A converter dolly: its axle follows the drawbar pin as a tractrix, and the second trailer's kingpin sits on its
+ * fifth wheel. */
+export interface ConverterDolly {
+  /** mm, drawbar pin (behind the first trailer's axle) to the dolly's axle midpoint (> 0). */
+  readonly drawbar: number;
+  /** mm, the fifth wheel (the second trailer's kingpin) behind the dolly's axle midpoint (negative: ahead of it). Default 0. */
+  readonly fifthWheel?: number;
+  /** The drawbar's jackknife limit: its angle (first trailer's heading − the dolly's) strictly within ±maxHitchDeg. */
+  readonly maxHitchDeg: number;
+  readonly startHitchDeg?: number;
 }
 /** length and deg are signed: negative is reversing. side is the way the front wheels are turned. */
 export type PathSegment =
@@ -215,6 +239,10 @@ export interface SegmentResult {
   /** With a second trailer, on an arc: where it would settle (floats). Its leader, the first trailer's axle,
    * runs the circle R₁ = √(R² + e₁² − L₁²); its axle then runs R₂ = √(R₁² + e₂² − L₂²); offtrack is R − R₂. */
   readonly trailer2Steady?: { readonly hitchDeg: number; readonly axleRadius: number; readonly offtrack: number } | null;
+  /** With a converter dolly: its drawbar angle (first trailer's heading − the dolly's), as hitch is the first's. */
+  readonly hitchDolly?: { readonly fromDeg: number; readonly toDeg: number; readonly maxAbsDeg: number };
+  /** With a converter dolly, on an arc: where the drawbar would settle (floats) and the dolly axle's radius. */
+  readonly dollySteady?: { readonly hitchDeg: number; readonly axleRadius: number } | null;
   /** With trailer.againstTractor: each trailer layer (layer) against each tractor layer (obstacle: its id). */
   readonly coupling?: readonly PairResult[];
   /** A segment the path halts in (the jackknife limit) that still carries a witnessed contact of the
@@ -231,7 +259,7 @@ export interface PathResult {
   readonly length: number;
   /** Route length up to which the path itself is valid (steering lock, drift). */
   readonly validTo: number;
-  readonly halt?: { readonly reason: PathHalt; readonly segment: number; readonly detail?: string; readonly hitch?: 1 | 2 };
+  readonly halt?: { readonly reason: PathHalt; readonly segment: number; readonly detail?: string; readonly hitch?: 1 | 2 | "dolly" };
   readonly segments: readonly SegmentResult[];
   readonly firstContact: { readonly obstacle: string; readonly layer: string; readonly at: number; readonly grade: "exact" | "outer" } | null;
   readonly touchPossible: readonly { readonly obstacle: string; readonly layer: string; readonly segment: number; readonly from: number }[];
@@ -818,38 +846,56 @@ function tractorLead(seg: PathSegment, frr: FrontRun | null, wheelbase: number):
 }
 /** The first trailer's axle as the second's leader over a segment (follower.ts trailerLead). */
 function firstTrailerLead(tr: Trailer, run: FollowerRun, T: ReturnType<typeof tractorLead>): { over(fa: number, fb: number): Lead; at(phi: number): Lead } {
-  const sp = followerOf(tr);
+  return nextLead(followerOf(tr), run, T);
+}
+/** A follower's axle (spec, its run) as the next one's leader, from its own leader T (follower.ts trailerLead). */
+function nextLead(sp: FollowerSpec, run: FollowerRun, T: ReturnType<typeof tractorLead>): { over(fa: number, fb: number): Lead; at(phi: number): Lead } {
   return {
     over: (fa, fb) => { const Y = run.over(fa, fb); return trailerLead(sp, T.over(fa, fb), Y, run.rate(fa, fb, Y)); },
     at: (phi) => trailerLead(sp, T.at(phi), run.at(phi), pt(0)),
   };
 }
 /** The second trailer's pose from the tractor's and both hitch angles. */
-const secondPose = (p: PathPose, Y1: I, Y2: I, t1: Trailer, t2: SecondTrailer): PathPose => trailerPose(trailerPose(p, Y1, t1), Y2, t2);
+const secondPose = (p: PathPose, Y1: I, Y2: I, t1: Trailer, t2: SecondTrailer, YD?: I): PathPose => (YD && t2.dolly ? trailerPose(trailerPose(trailerPose(p, Y1, t1), YD, dollyUnit(t2)), Y2, kingpinUnit(t2)) : trailerPose(trailerPose(p, Y1, t1), Y2, t2));
+/** The dolly as a follower unit: its drawbar on the pin `hitch` behind the first trailer's axle. */
+const dollyUnit = (t2: SecondTrailer) => ({ hitch: t2.hitch, wheelbase: t2.dolly!.drawbar });
+/** The second trailer as the dolly's follower: its kingpin on the fifth wheel, `fifthWheel` behind the dolly's axle. */
+const kingpinUnit = (t2: SecondTrailer) => (t2.dolly ? { hitch: t2.dolly.fifthWheel ?? 0, wheelbase: t2.wheelbase } : t2);
 /** The second trailer over a segment, in a frame: thin poses, and the second-order view of a piece (its axle
  * rolls at σ = v₁ cos ψ₂ + e₂ω₁ sin ψ₂ along its heading and turns at (v₁ sin ψ₂ − e₂ω₁ cos ψ₂)/L₂). */
-function secondPoser(t1: Trailer, t2: SecondTrailer, r1: FollowerRun, r2: FollowerRun, tp: (fa: number, fb: number) => PathPose, lead1: (fa: number, fb: number) => Lead): Poser {
-  const e = pt(t2.hitch), iLt = recip(pt(t2.wheelbase));
+function secondPoser(t1: Trailer, t2: SecondTrailer, r1: FollowerRun, r2: FollowerRun, tp: (fa: number, fb: number) => PathPose, lead1: (fa: number, fb: number) => Lead, rD?: FollowerRun): Poser {
+  const e = pt(kingpinUnit(t2).hitch), iLt = recip(pt(t2.wheelbase));
   return {
-    point: (frame) => (f) => frame(secondPose(tp(f, f), r1.at(f), r2.at(f), t1, t2)),
+    point: (frame) => (f) => frame(secondPose(tp(f, f), r1.at(f), r2.at(f), t1, t2, rD?.at(f))),
     piece: (frame) => (a, b) => {
       const mf = a / 2 + b / 2, D: I = [sub(pt(a), pt(mf))[0], sub(pt(b), pt(mf))[1]], Y = r2.over(a, b), C = lead1(a, b);
       // Behind a tillered first trailer its axle also moves sideways (u): the pin's speed along the second is less
       // u sin ψ₂, and across it more u cos ψ₂.
       const sig = C.u ? sub(add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y))), mul(C.u, sinI(Y))) : add(mul(C.v, cosI(Y)), mul(mul(e, C.w), sinI(Y)));
       const om = mul(C.u ? add(sub(mul(C.v, sinI(Y)), mul(mul(e, C.w), cosI(Y))), mul(C.u, cosI(Y))) : sub(mul(C.v, sinI(Y)), mul(mul(e, C.w), cosI(Y))), iLt);
-      return trailerView(frame(secondPose(tp(a, b), r1.over(a, b), Y, t1, t2)), frame(secondPose(tp(mf, mf), r1.at(mf), r2.at(mf), t1, t2)), sig, om, D);
+      return trailerView(frame(secondPose(tp(a, b), r1.over(a, b), Y, t1, t2, rD?.over(a, b))), frame(secondPose(tp(mf, mf), r1.at(mf), r2.at(mf), t1, t2, rD?.at(mf))), sig, om, D);
     },
   };
 }
 /** The second trailer against the tractor over a segment: in the tractor's frame its pose depends on both
  * hitch angles, so each pair is bisected over the fraction (pose boxes from both enclosures) to within
  * TRAILER_TOL_MM; reached values and witnesses at thin poses. */
-function secondAgainstTractor(t1: Trailer, t2: SecondTrailer, r1: FollowerRun, r2: FollowerRun, tractor: readonly VehicleLayer[], at: number, len: number): PairResult[] {
-  const pose = (Y1: I, Y2: I) => trailerPose(couplingPose(t1, Y1), Y2, t2), pairs: PairResult[] = [];
+function secondAgainstTractor(t1: Trailer, t2: SecondTrailer, r1: FollowerRun, r2: FollowerRun, tractor: readonly VehicleLayer[], at: number, len: number, rD?: FollowerRun): PairResult[] {
+  const pose = (Y1: I, Y2: I, YD?: I) => (YD && t2.dolly ? trailerPose(trailerPose(couplingPose(t1, Y1), YD, dollyUnit(t2)), Y2, kingpinUnit(t2)) : trailerPose(couplingPose(t1, Y1), Y2, t2)), pairs: PairResult[] = [];
   for (const tl of t2.layers) for (const cl of tractor) {
     if (!zMeets(tl.z, cl.z)) continue;
-    const t = bisectTrace((f) => pose(r1.at(f), r2.at(f)), (a, b) => { const box = pose(r1.over(a, b), r2.over(a, b)); return { toBodyMV: (q: V) => toBody(box, q), toWorldMV: (c: V) => toWorld(box, c) }; }, tl, tractorBox(cl), TRAILER_TOL_MM);
+    const t = bisectTrace((f) => pose(r1.at(f), r2.at(f), rD?.at(f)), (a, b) => { const box = pose(r1.over(a, b), r2.over(a, b), rD?.over(a, b)); return { toBodyMV: (q: V) => toBody(box, q), toWorldMV: (c: V) => toWorld(box, c) }; }, tl, tractorBox(cl), TRAILER_TOL_MM);
+    pairs.push({ layer: tl.id, obstacle: cl.id, lower: t.lower, upper: t.upper, upperAt: at + t.upperF * len, contactAt: t.contactF === null ? null : at + t.contactF * len });
+  }
+  return pairs;
+}
+/** With a converter dolly, the second trailer against the first: in the first's frame it is posed by the drawbar
+ * angle and the fifth wheel's, so each pair is bisected over the fraction (pose boxes from both enclosures). */
+function dollyAgainstFirst(t2: SecondTrailer, rD: FollowerRun, r2: FollowerRun, first: readonly VehicleLayer[], at: number, len: number): PairResult[] {
+  const pose = (YD: I, Y2: I) => trailerPose(trailerPose(headed(pt(0), pt(0), pt(0)), YD, dollyUnit(t2)), Y2, kingpinUnit(t2)), pairs: PairResult[] = [];
+  for (const tl of t2.layers) for (const cl of first) {
+    if (!zMeets(tl.z, cl.z)) continue;
+    const t = bisectTrace((f) => pose(rD.at(f), r2.at(f)), (a, b) => { const box = pose(rD.over(a, b), r2.over(a, b)); return { toBodyMV: (q: V) => toBody(box, q), toWorldMV: (c: V) => toWorld(box, c) }; }, tl, tractorBox(cl), TRAILER_TOL_MM);
     pairs.push({ layer: tl.id, obstacle: cl.id, lower: t.lower, upper: t.upper, upperAt: at + t.upperF * len, contactAt: t.contactF === null ? null : at + t.contactF * len });
   }
   return pairs;
@@ -859,7 +905,9 @@ function secondOk(tr: Trailer, veh: Vehicle): boolean {
   const t = tr.trailer!, ids = new Set([...veh.layers.map((l) => l.id), ...tr.layers.map((l) => l.id)]);
   return (tr.tiller === undefined || tr.tiller.schedule === undefined) && t !== null && typeof t === "object" && t.wheelbase > 0 && Number.isFinite(t.wheelbase) && Number.isFinite(t.hitch) && t.maxHitchDeg > 0 && t.maxHitchDeg < 180
     && Number.isFinite(t.startHitchDeg ?? 0) && [t.againstTractor, t.againstTrailer, t.reverse].every((b) => b === undefined || typeof b === "boolean")
-    && (t as { tiller?: unknown }).tiller === undefined && (t as { trailer?: unknown }).trailer === undefined && Array.isArray(t.layers) && t.layers.every((l) => !ids.has(l.id));
+    && (t as { tiller?: unknown }).tiller === undefined && (t as { trailer?: unknown }).trailer === undefined && Array.isArray(t.layers) && t.layers.every((l) => !ids.has(l.id))
+    && (t.dolly === undefined || (t.dolly !== null && typeof t.dolly === "object" && t.dolly.drawbar > 0 && Number.isFinite(t.dolly.drawbar) && Number.isFinite(t.dolly.fifthWheel ?? 0)
+      && t.dolly.maxHitchDeg > 0 && t.dolly.maxHitchDeg < 180 && Number.isFinite(t.dolly.startHitchDeg ?? 0)));
 }
 /**
  * Where a second trailer settles on a long arc (signed radius sR, + left: the ICR at (0, sR) in the tractor's frame)
@@ -869,18 +917,26 @@ function secondOk(tr: Trailer, veh: Vehicle): boolean {
  * −θ (θ = ψ₁ + ψ₂), (P − C)·(cos θ, −sin θ) = L₂: ρ cos(θ + α) = L₂ with ρ = |P − C|. Of its two roots the one
  * nearest the first's heading (the trailing one); the axle's radius √(ρ² − L₂²). Floats, for reports.
  */
-export function steadySecondBehind(sR: number, t1: Trailer, t2: Pick<SecondTrailer, "hitch" | "wheelbase">): { psi1: number; psi2: number; r2: number } | null {
+export function steadySecondBehind(sR: number, t1: Trailer, t2: Pick<SecondTrailer, "hitch" | "wheelbase" | "dolly">): { psi1: number; psi2: number; r2: number; psiD?: number; rD?: number } | null {
   const k = 1 / sR, sp = followerOf(t1);
   const psi1 = t1.tiller?.schedule ? null : t1.tiller ? steadyTillerHitch(sp, k) : steadyHitch(sp, k);
   if (psi1 === null) return null;
-  const px = -t1.hitch - t1.wheelbase * Math.cos(psi1) - t2.hitch * Math.cos(psi1), py = t1.wheelbase * Math.sin(psi1) + t2.hitch * Math.sin(psi1) - sR;
-  const rho = Math.hypot(px, py), alpha = Math.atan2(-py, px);
-  if (!(t2.wheelbase < rho)) return null;
-  // px cos θ − py sin θ = ρ cos(θ − α') with α' = atan2(−py, px): θ = α' ± acos(L₂/ρ).
   const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-  const roots = [alpha + Math.acos(t2.wheelbase / rho), alpha - Math.acos(t2.wheelbase / rho)].map((th) => wrap(th - psi1));
-  const psi2 = Math.abs(roots[0]!) <= Math.abs(roots[1]!) ? roots[0]! : roots[1]!;
-  return { psi1, psi2, r2: Math.sqrt(rho * rho - t2.wheelbase ** 2) };
+  /** The unit behind a pin at (px, py) from the ICR, its leader turned θ0 from the tractor: its own θ and axle. */
+  const settle = (px: number, py: number, th0: number, L: number) => {
+    const rho = Math.hypot(px, py), alpha = Math.atan2(-py, px);
+    if (!(L < rho)) return null;
+    // px cos θ − py sin θ = ρ cos(θ − α') with α' = atan2(−py, px): θ = α' ± acos(L/ρ), the root nearest θ0.
+    const roots = [alpha + Math.acos(L / rho), alpha - Math.acos(L / rho)].map((th) => wrap(th - th0));
+    const psi = Math.abs(roots[0]!) <= Math.abs(roots[1]!) ? roots[0]! : roots[1]!, th = th0 + psi;
+    return { psi, th, qx: px - L * Math.cos(th), qy: py + L * Math.sin(th), r: Math.sqrt(rho * rho - L * L) };
+  };
+  // The first trailer's axle (its pin's circle, or a tiller's steered axle) and the next pin behind it.
+  const ax = -t1.hitch - t1.wheelbase * Math.cos(psi1), ay = t1.wheelbase * Math.sin(psi1) - sR;
+  const pin = settle(ax - t2.hitch * Math.cos(psi1), ay + t2.hitch * Math.sin(psi1), psi1, t2.dolly ? t2.dolly.drawbar : t2.wheelbase);
+  if (!pin || !t2.dolly) return pin && { psi1, psi2: pin.psi, r2: pin.r };
+  const f = t2.dolly.fifthWheel ?? 0, sec = settle(pin.qx - f * Math.cos(pin.th), pin.qy + f * Math.sin(pin.th), pin.th, t2.wheelbase);
+  return sec && { psi1, psi2: sec.psi, r2: sec.r, psiD: pin.psi, rD: pin.r };
 }
 /** Does a segment drive backwards (its signed length negative)? */
 const reverses = (g: PathSegment) => (g.kind === "arc" ? g.deg < 0 : g.length < 0);
@@ -937,9 +993,9 @@ export function checkSweptPath(path: VehiclePath): PathResult {
   return sweepPath(path).result;
 }
 /** The swept-path check, and each run segment's front-axle clothoid run (null for the other kinds). */
-function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun | null)[]; tows: (FollowerRun | null)[]; tows2: (FollowerRun | null)[] } {
+function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun | null)[]; tows: (FollowerRun | null)[]; tows2: (FollowerRun | null)[]; towsD: (FollowerRun | null)[] } {
   const { vehicle: veh } = path;
-  const fronts: (FrontRun | null)[] = [], tows: (FollowerRun | null)[] = [], tows2: (FollowerRun | null)[] = [];
+  const fronts: (FrontRun | null)[] = [], tows: (FollowerRun | null)[] = [], tows2: (FollowerRun | null)[] = [], towsD: (FollowerRun | null)[] = [];
   let steer: I = pt(0); // where the front wheels are: carried into a front-axle clothoid
   const Rmin = minRadius(veh);
   let pose = startPose(path.start), at = 0, validTo = Infinity;
@@ -965,6 +1021,10 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
   const t2 = tr && !trailerBad && !secondBad ? tr.trailer : undefined, t2Layers = t2 ? t2.layers : [];
   let psi2: I = t2 ? mul(pt(t2.startHitchDeg ?? 0), DEG_TO_RAD) : pt(0);
   const lim2 = t2 ? mul(pt(t2.maxHitchDeg), DEG_TO_RAD) : pt(0);
+  // A converter dolly between them: its drawbar angle is one more follower in the cascade, with its own limit.
+  const dl = t2?.dolly;
+  let psiD: I = dl ? mul(pt(dl.startHitchDeg ?? 0), DEG_TO_RAD) : pt(0);
+  const limD = dl ? mul(pt(dl.maxHitchDeg), DEG_TO_RAD) : pt(0);
   const tag = t2 ? "first hitch: " : "", one = t2 ? { hitch: 1 as const } : {};
   const frames = new Map<string, (p: PathPose) => PathPose>();
   for (const o of path.obstacles) if (o.kind === "box") {
@@ -985,7 +1045,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
   for (const o of path.obstacles) for (const { l, towed, second } of layersOf) {
     const frame = o.kind === "box" ? frames.get(o.id) : undefined;
     if (o.kind !== "box" || !frame || !zMeets(l.z, o.z)) continue;
-    const pose = frame(second ? secondPose(startPose(path.start), psi, psi2, tr!, t2!) : towed ? trailerPose(startPose(path.start), psi, tr!) : startPose(path.start));
+    const pose = frame(second ? secondPose(startPose(path.start), psi, psi2, tr!, t2!, dl ? psiD : undefined) : towed ? trailerPose(startPose(path.start), psi, tr!) : startPose(path.start));
     if (apartAt(pose, l, o)) continue;
     const sure = sureOverlap(pose, l, o);
     tally(o.id, 0, sure ? 0 : Infinity, 0);
@@ -1047,7 +1107,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     }
     const frr = fr;
     // The trailer's hitch angle over the segment, and the jackknife limit (the path can't be driven past it).
-    let run: FollowerRun | null = null, sch: SteerSchedule | undefined, run2: FollowerRun | null = null, lead1: ReturnType<typeof firstTrailerLead> | null = null;
+    let run: FollowerRun | null = null, sch: SteerSchedule | undefined, run2: FollowerRun | null = null, lead1: ReturnType<typeof firstTrailerLead> | null = null, runD: FollowerRun | null = null;
     if (tr) {
       const ld = leaderOf(seg), m0len = seg.kind === "arc" ? seg.radius * Math.abs(seg.deg) * Math.PI / 180 : Math.abs(seg.length);
       // A scheduled tiller: its angle over the segment must stay strictly within its lock.
@@ -1089,12 +1149,25 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       // The second trailer: its leader is the first trailer's axle (a cascade), with its own jackknife limit.
       if (t2) {
         lead1 = firstTrailerLead(tr, run, tractorLead(seg, frr, veh.wheelbase));
-        run2 = chainedRun({ length: t2.wheelbase, offset: t2.hitch }, frr ? frr.front.length : ld.Ls, lead1.over, lead1.at, psi2);
+        if (dl) {
+          // The dolly follows the first trailer's axle on its drawbar; the second follows the dolly's axle on the fifth wheel.
+          const sD = { length: dl.drawbar, offset: t2.hitch };
+          runD = chainedRun(sD, frr ? frr.front.length : ld.Ls, lead1.over, lead1.at, psiD);
+          if (!runD) { halt = { reason: "hitch-limit-unresolved", segment: i, detail: "dolly drawbar: no a priori enclosure of the hitch angle", hitch: "dolly" }; validTo = at; break; }
+          if (!runD.boxes.every((B) => B[0] > -limD[0] && B[1] < limD[0])) {
+            const rD = runD, j = rD.nodes.findIndex((Y) => Y[0] > limD[1] || Y[1] < -limD[1]);
+            halt = j >= 0 ? { reason: "hitch-limit-exceeded", segment: i, detail: `dolly drawbar: hitch angle past ±${dl.maxHitchDeg}° by route length ${(at + m0len * j / rD.N).toFixed(1)} mm`, hitch: "dolly" }
+              : { reason: "hitch-limit-unresolved", segment: i, detail: "dolly drawbar", hitch: "dolly" };
+            validTo = at; break;
+          }
+          lead1 = nextLead(sD, runD, lead1);
+        }
+        run2 = chainedRun(dl ? { length: t2.wheelbase, offset: dl.fifthWheel ?? 0 } : { length: t2.wheelbase, offset: t2.hitch }, frr ? frr.front.length : ld.Ls, lead1.over, lead1.at, psi2);
         if (!run2) { halt = { reason: "hitch-limit-unresolved", segment: i, detail: "second hitch: no a priori enclosure of the hitch angle", hitch: 2 }; validTo = at; break; }
         if (!run2.boxes.every((B) => B[0] > -lim2[0] && B[1] < lim2[0])) {
           const r2 = run2, j = r2.nodes.findIndex((Y) => Y[0] > lim2[1] || Y[1] < -lim2[1]);
-          halt = j >= 0 ? { reason: "hitch-limit-exceeded", segment: i, detail: `second hitch: hitch angle past ±${t2.maxHitchDeg}° by route length ${(at + m0len * j / r2.N).toFixed(1)} mm`, hitch: 2 }
-            : { reason: "hitch-limit-unresolved", segment: i, detail: "second hitch", hitch: 2 };
+          halt = j >= 0 ? { reason: "hitch-limit-exceeded", segment: i, detail: `${dl ? "dolly fifth wheel" : "second hitch"}: hitch angle past ±${t2.maxHitchDeg}° by route length ${(at + m0len * j / r2.N).toFixed(1)} mm`, hitch: 2 }
+            : { reason: "hitch-limit-unresolved", segment: i, detail: dl ? "dolly fifth wheel" : "second hitch", hitch: 2 };
           validTo = at; break;
         }
       }
@@ -1111,7 +1184,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
         if (!zMeets(l.z, o.z)) continue;
         const lr = layerRect(l), traces: Trace[] = [];
         if (second) {
-          const tw = secondPoser(tr!, t2!, run!, run2!, tpose!, lead1!.over);
+          const tw = secondPoser(tr!, t2!, run!, run2!, tpose!, lead1!.over, runD ?? undefined);
           traces.push(bisectTrace(tw.point(frame), tw.piece(frame), l, o, TRAILER_TOL_MM));
         }
         else if (towed) {
@@ -1154,7 +1227,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     }
     const steerDeg = frr ? { fromDeg: mid(frr.run.nodes[0]!) * 180 / Math.PI, toDeg: mid(frr.run.end) * 180 / Math.PI } : seg.kind === "clothoid" ? { fromDeg: Math.atan(veh.wheelbase * seg.k0) * 180 / Math.PI, toDeg: Math.atan(veh.wheelbase * seg.k1) * 180 / Math.PI } : undefined;
     let hitch: SegmentResult["hitch"], trailerSteady: SegmentResult["trailerSteady"], towW = 0, coupling: PairResult[] | undefined;
-    let hitch2: SegmentResult["hitch2"], trailer2Steady: SegmentResult["trailer2Steady"], towW2 = 0;
+    let hitch2: SegmentResult["hitch2"], trailer2Steady: SegmentResult["trailer2Steady"], towW2 = 0, hitchDolly: SegmentResult["hitchDolly"], dollySteady: SegmentResult["dollySteady"], towWD = 0;
     if (run && tr?.againstTractor) {
       coupling = couplingPairs(run, tr, veh.layers, at, m.length);
       for (const q of coupling) {
@@ -1165,7 +1238,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
     }
     if (run && run2 && t2 && (t2.againstTrailer || t2.againstTractor)) {
       // The second trailer against the first (it turns about its pin there) and against the tractor (both angles).
-      const vsFirst = t2.againstTrailer ? couplingPairs(run2, t2, tr!.layers, at, m.length) : [], vsTractor = t2.againstTractor ? secondAgainstTractor(tr!, t2, run, run2, veh.layers, at, m.length) : [];
+      const vsFirst = t2.againstTrailer ? (runD ? dollyAgainstFirst(t2, runD, run2, tr!.layers, at, m.length) : couplingPairs(run2, t2, tr!.layers, at, m.length)) : [], vsTractor = t2.againstTractor ? secondAgainstTractor(tr!, t2, run, run2, veh.layers, at, m.length, runD ?? undefined) : [];
       for (const [prefix, qs] of [["trailer", vsFirst], ["tractor", vsTractor]] as const) for (const q of qs) {
         const id = `${prefix}:${q.obstacle}`;
         if (q.contactAt !== null) contacts.push({ obstacle: id, layer: q.layer, at: q.contactAt, grade: "exact" });
@@ -1203,10 +1276,12 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       if (seg.kind === "arc") {
         // Each axle runs a smaller circle about the same ICR: R₁ = √(R² + e₁² − L₁²), R₂ = √(R₁² + e₂² − L₂²).
         const sg = seg.side === "left" ? 1 : -1, R1s = seg.radius ** 2 + tr.hitch ** 2 - tr.wheelbase ** 2;
-        if (tr.tiller) {
-          // Behind a tillered first trailer: from its steady angle, the second's pin and its own steady angle by geometry.
+        if (tr.tiller || dl) {
+          // Behind a tillered first trailer, or through a dolly: from the first's steady angle, each pin's circle and each
+          // unit's steady angle by geometry.
           const st = steadySecondBehind(seg.radius * sg, tr, t2);
           trailer2Steady = st && { hitchDeg: deg(st.psi2), axleRadius: st.r2, offtrack: seg.radius - st.r2 };
+          if (dl) dollySteady = st && { hitchDeg: deg(st.psiD!), axleRadius: st.rD! };
         } else {
         const star = R1s > 0 ? steadyHitch({ length: t2.wheelbase, offset: t2.hitch }, sg / Math.sqrt(R1s)) : null, R2s = R1s + t2.hitch ** 2 - t2.wheelbase ** 2;
         trailer2Steady = star === null || !(R2s > 0) ? null : { hitchDeg: deg(star), axleRadius: Math.sqrt(R2s), offtrack: seg.radius - Math.sqrt(R2s) };
@@ -1214,15 +1289,20 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
       }
       towW2 = width(run2.end) > TOW_DRIFT_RAD ? Infinity : 0;
       psi2 = run2.end;
+      if (runD) {
+        hitchDolly = { fromDeg: deg(mid(runD.nodes[0]!)), toDeg: deg(mid(runD.end)), maxAbsDeg: deg(Math.max(...runD.boxes.map(absUp))) };
+        towWD = width(runD.end) > TOW_DRIFT_RAD ? Infinity : 0;
+        psiD = runD.end;
+      }
     }
-    segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steerDeg ? { steer: steerDeg } : {}), ...(hitch ? { hitch } : {}), ...(trailerSteady !== undefined ? { trailerSteady } : {}), ...(hitch2 ? { hitch2 } : {}), ...(trailer2Steady !== undefined ? { trailer2Steady } : {}), ...(coupling ? { coupling } : {}) });
+    segs.push({ index: i, from: at, to: at + m.length, start: pose, end: m.end, pairs, ...(offtracking ? { offtracking } : {}), ...(steerDeg ? { steer: steerDeg } : {}), ...(hitch ? { hitch } : {}), ...(trailerSteady !== undefined ? { trailerSteady } : {}), ...(hitch2 ? { hitch2 } : {}), ...(trailer2Steady !== undefined ? { trailer2Steady } : {}), ...(hitchDolly ? { hitchDolly } : {}), ...(dollySteady !== undefined ? { dollySteady } : {}), ...(coupling ? { coupling } : {}) });
     // The steering angle's drift is its own (it never overwrites a trailer's: the checker halts on either).
     const steerW = frr && width(frr.run.end) > TOW_DRIFT_RAD ? Infinity : 0;
-    steer = steerAfter(seg, veh, frr); fronts.push(frr); tows.push(run); tows2.push(run2);
+    steer = steerAfter(seg, veh, frr); fronts.push(frr); tows.push(run); tows2.push(run2); towsD.push(runD);
     pose = m.end; at += m.length;
-    if (Math.max(width(pose.x), width(pose.y), towW, towW2, steerW) > DRIFT_MM) {
+    if (Math.max(width(pose.x), width(pose.y), towW, towW2, steerW, towWD) > DRIFT_MM) {
       // With doubles, say which enclosure blew up (reversing, each follower diverges).
-      halt = { reason: "pose-drift", segment: i, ...(t2 && (towW || towW2) ? { detail: `the ${towW2 && !towW ? "second" : "first"} hitch angle's enclosure is wider than ${TOW_DRIFT_RAD} rad${reverses(seg) ? ": reversing, each follower diverges" : ""}`, hitch: towW2 && !towW ? 2 as const : 1 as const } : {}) };
+      halt = { reason: "pose-drift", segment: i, ...(towWD && !towW && !towW2 ? { detail: `the dolly drawbar angle's enclosure is wider than ${TOW_DRIFT_RAD} rad${reverses(seg) ? ": reversing, each follower diverges" : ""}`, hitch: "dolly" as const } : t2 && (towW || towW2) ? { detail: `the ${towW2 && !towW ? "second" : "first"} hitch angle's enclosure is wider than ${TOW_DRIFT_RAD} rad${reverses(seg) ? ": reversing, each follower diverges" : ""}`, hitch: towW2 && !towW ? 2 as const : 1 as const } : {}) };
       validTo = at; break;
     }
   }
@@ -1232,7 +1312,7 @@ function sweepPath(path: VehiclePath): { result: PathResult; fronts: (FrontRun |
   const firstContact = exact ?? contacts.find((c) => c.at <= validTo) ?? null;
   const state = exact ? "blocked" : firstContact || touchPossible.length || halt ? "not-proven" : "clear";
   const clearance = path.obstacles.flatMap((o) => { const b = best.get(o.id); return b ? [{ obstacle: o.id, lower: b.lower, upper: b.upper, at: b.at, required: o.clearance ?? 0 }] : []; });
-  return { result: { state, length: total, validTo, ...(halt ? { halt } : {}), segments: segs, firstContact, touchPossible, clearance }, fronts, tows, tows2 };
+  return { result: { state, length: total, validTo, ...(halt ? { halt } : {}), segments: segs, firstContact, touchPossible, clearance }, fronts, tows, tows2, towsD };
 }
 
 // ---------------------------------------------------------------- offtracking over a route
@@ -1277,14 +1357,14 @@ export function secondTrailerOfftrack(path: Pick<VehiclePath, "vehicle" | "start
   return path.vehicle.trailer?.trailer ? offtrackOf(path, step, 2) : null;
 }
 function offtrackOf(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, step: number, towed: boolean | 2): { upper: number; at: number } | null {
-  const { result: run, fronts, tows, tows2 } = sweepPath({ ...path, obstacles: [] });
+  const { result: run, fronts, tows, tows2, towsD } = sweepPath({ ...path, obstacles: [] });
   if (run.halt || !(step > 0)) return null;
   const W = pt(path.vehicle.wheelbase), tr = path.vehicle.trailer;
   const front = (q: PathPose) => V(add(q.x, mul(W, q.c)), add(q.y, mul(W, q.s)));
   // Front-axle samples, in floats for the search and as thin intervals for the bound.
   const fs: { x: number; y: number; at: number; q: V }[] = [];
   const s0 = run.segments[0]?.start ?? startPose(path.start), w = path.vehicle.wheelbase;
-  const reach = towed === 2 && tr?.trailer ? 2 * w + Math.abs(tr.hitch) + tr.wheelbase + Math.abs(tr.trailer.hitch) + tr.trailer.wheelbase : towed && tr ? 2 * w + Math.abs(tr.hitch) + tr.wheelbase : 2 * w;
+  const reach = towed === 2 && tr?.trailer ? 2 * w + Math.abs(tr.hitch) + tr.wheelbase + Math.abs(tr.trailer.hitch) + tr.trailer.wheelbase + (tr.trailer.dolly ? tr.trailer.dolly.drawbar + Math.abs(tr.trailer.dolly.fifthWheel ?? 0) : 0) : towed && tr ? 2 * w + Math.abs(tr.hitch) + tr.wheelbase : 2 * w;
   for (let k = Math.ceil(reach / step); k > 0; k--) { // the approach: the front axle came straight in
     const back = pt(k * step), q = V(sub(front(s0).x, mul(back, s0.c)), sub(front(s0).y, mul(back, s0.s)));
     fs.push({ x: mid(q.x), y: mid(q.y), at: -k * step, q });
@@ -1295,8 +1375,8 @@ function offtrackOf(path: Pick<VehiclePath, "vehicle" | "start" | "segments">, s
     // On a front-axle clothoid the front axle drives the clothoid itself.
     for (let k = 0; k <= n; k++) { const q = fr ? fr.front.point(k / n) : front(pose(k / n, k / n)); fs.push({ x: mid(q.x), y: mid(q.y), at: sr.from + (sr.to - sr.from) * k / n, q }); }
     // The trailer's axle over a piece: its pose from the tractor's box and the hitch angle over it.
-    const tow = towed ? tows[i]! : null, tow2 = towed === 2 ? tows2[i]! : null;
-    const axle = (a: number, b: number) => (tow2 ? secondPose(pose(a, b), tow!.over(a, b), tow2.over(a, b), tr!, tr!.trailer!) : tow ? trailerPose(pose(a, b), tow.over(a, b), tr!) : pose(a, b));
+    const tow = towed ? tows[i]! : null, tow2 = towed === 2 ? tows2[i]! : null, towD = towed === 2 ? towsD[i] : null;
+    const axle = (a: number, b: number) => (tow2 ? secondPose(pose(a, b), tow!.over(a, b), tow2.over(a, b), tr!, tr!.trailer!, towD?.over(a, b)) : tow ? trailerPose(pose(a, b), tow.over(a, b), tr!) : pose(a, b));
     for (let k = 0; k < n; k++) pieces.push({ box: axle(k / n, (k + 1) / n), at: sr.from + (sr.to - sr.from) * k / n });
   }
   let upper = 0, at = 0;

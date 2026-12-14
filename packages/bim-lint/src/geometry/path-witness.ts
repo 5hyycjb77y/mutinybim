@@ -71,6 +71,9 @@
  * trailer.trailer.againstTractor) sit in the one coupling list: the first trailer against the tractor, the
  * second against the first (posed by ψ₂ alone in the first trailer's frame), the second against the tractor
  * (posed by ψ₁ and ψ₂ in the tractor's frame).
+ * A converter dolly (trailer.trailer.dolly) puts one more follower between them: its drawbar (pin e₂ behind the first's
+ * axle, length drawbar) fenced by chainedFences behind the first's axle, its own limit; then the second fenced behind the
+ * dolly's axle (axleLead of the dolly), its kingpin `fifthWheel` behind that axle. Poses ride the chain unit by unit.
  * Not re-derived: offtracking (reported, not certified), and a claimed lower ≤ 0 (it claims nothing).
  */
 
@@ -80,7 +83,8 @@ export interface PathWitnessLayer { readonly id: string; readonly x: P2; readonl
 export interface PathWitnessParams {
   readonly vehicle: { readonly wheelbase: number; readonly maxSteerDeg: number; readonly tandem?: { readonly spread: number }; readonly layers: readonly PathWitnessLayer[];
     readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly tiller?: { readonly gain?: number; readonly schedule?: readonly { readonly at: number; readonly deg: number }[]; readonly maxSteerDeg?: number }; readonly layers: readonly PathWitnessLayer[];
-      readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly againstTrailer?: boolean; readonly reverse?: boolean; readonly layers: readonly PathWitnessLayer[] } } };
+      readonly trailer?: { readonly hitch: number; readonly wheelbase: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number; readonly againstTractor?: boolean; readonly againstTrailer?: boolean; readonly reverse?: boolean; readonly layers: readonly PathWitnessLayer[];
+        readonly dolly?: { readonly drawbar: number; readonly fifthWheel?: number; readonly maxHitchDeg: number; readonly startHitchDeg?: number } } } };
   readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
   readonly segments: readonly ({ readonly kind: "straight"; readonly length: number } | { readonly kind: "arc"; readonly radius: number; readonly side: "left" | "right"; readonly deg: number }
     | { readonly kind: "clothoid"; readonly length: number; readonly k0: number; readonly k1: number; readonly axle?: "rear" | "front"; readonly startSteerDeg?: number })[];
@@ -324,11 +328,16 @@ interface Lead { readonly v: Iv; readonly w: Iv; readonly dv: Iv; readonly dw: I
 function axleLead(Lt: number, e: number, T: Lead, Y: Iv, dY: Iv, g = 0): Lead {
   if (g > 0) return tillerAxleLead(Lt, e, T, Y, dY, g);
   const E = pt(e), inv = iv(1 / Lt, 1 / Lt), c = cosI(Y), s = sinI(Y);
-  return {
+  const plain: Lead = {
     v: add(mul(T.v, c), mul(mul(E, T.w), s)), w: mul(sub(mul(T.v, s), mul(mul(E, T.w), c)), inv),
     dv: add(sub(mul(T.dv, c), mul(mul(T.v, s), dY)), mul(E, add(mul(T.dw, s), mul(mul(T.w, c), dY)))),
     dw: mul(sub(add(mul(T.dv, s), mul(mul(T.v, c), dY)), mul(E, sub(mul(T.dw, c), mul(mul(T.w, s), dY)))), inv),
   };
+  if (!T.u) return plain;
+  // Its own leader moving sideways at u (a tillered trailer's axle, leading a dolly): the pin moves (v, u − eω) in the
+  // leader's frame, so v₁ gains −u sin ψ and ω₁ gains u cos ψ / L, with their rates by the chain rule.
+  const u = T.u, du = T.du ?? pt(0);
+  return { v: sub(plain.v, mul(u, s)), w: add(plain.w, mul(mul(u, c), inv)), dv: sub(plain.dv, add(mul(du, s), mul(mul(u, c), dY))), dw: add(plain.dw, mul(sub(mul(du, c), mul(mul(u, s), dY)), inv)) };
 }
 /** A tillered trailer's axle as a leader (δ = −gψ, m = 1 + g): the pin and the axle share σ = v cos ψ + eω sin ψ along the
  * trailer, and the axle also moves sideways at u = σ·tan δ = −σ·tan gψ; the trailer turns at ω₁ = ω − ψ' = (v sin mψ − eω cos mψ)
@@ -558,7 +567,9 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
   if (t2r !== undefined && (!t2r || !Array.isArray(t2r.layers) || !t2r.layers.every(layerOk))) return bad();
   const secondBad = t2r !== undefined && !((tr!.tiller === undefined || tr!.tiller.schedule === undefined) && num(t2r.wheelbase) && t2r.wheelbase > 0 && num(t2r.hitch) && num(t2r.maxHitchDeg) && t2r.maxHitchDeg > 0 && t2r.maxHitchDeg < 180
     && (t2r.startHitchDeg === undefined || num(t2r.startHitchDeg)) && [t2r.againstTractor, t2r.againstTrailer, t2r.reverse].every((b) => b === undefined || typeof b === "boolean")
-    && (t2r as { tiller?: unknown }).tiller === undefined && (t2r as { trailer?: unknown }).trailer === undefined && t2r.layers.every((l) => !v.layers.some((m) => m.id === l.id) && !tr!.layers.some((m) => m.id === l.id)));
+    && (t2r as { tiller?: unknown }).tiller === undefined && (t2r as { trailer?: unknown }).trailer === undefined && t2r.layers.every((l) => !v.layers.some((m) => m.id === l.id) && !tr!.layers.some((m) => m.id === l.id))
+    && (t2r.dolly === undefined || (!!t2r.dolly && num(t2r.dolly.drawbar) && t2r.dolly.drawbar > 0 && (t2r.dolly.fifthWheel === undefined || num(t2r.dolly.fifthWheel))
+      && num(t2r.dolly.maxHitchDeg) && t2r.dolly.maxHitchDeg > 0 && t2r.dolly.maxHitchDeg < 180 && (t2r.dolly.startHitchDeg === undefined || num(t2r.dolly.startHitchDeg)))));
   const t2 = secondBad ? undefined : t2r;
   const towedLayers = tr && !trailerBad ? tr.layers : [], towed2Layers = t2 ? t2.layers : [];
   const towed = new Set(towedLayers), towed2 = new Set(towed2Layers);
@@ -567,11 +578,23 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
   const hitchLim = tr && !trailerBad ? mul(pt(tr.maxHitchDeg), RAD) : pt(0);
   let psi2: Iv = t2 ? mul(pt(t2.startHitchDeg ?? 0), RAD) : pt(0);
   const hitchLim2 = t2 ? mul(pt(t2.maxHitchDeg), RAD) : pt(0);
+  // A converter dolly: its drawbar (pin e₂ behind the first's axle, length d) is a follower between them, and the
+  // second's kingpin sits `fifthWheel` behind the dolly's axle.
+  const dol = t2?.dolly;
+  let psiD: Iv = dol ? mul(pt(dol.startHitchDeg ?? 0), RAD) : pt(0);
+  const hitchLimD = dol ? mul(pt(dol.maxHitchDeg), RAD) : pt(0);
+  /** A unit's pose from its leader's: its axle e behind the leader's reference point, then L back along (h − ψ). */
+  const unitPose = (p: Pose, Y: Iv, e: number, L: number): Pose => {
+    const h = sub(p.h, Y);
+    return { x: sub(sub(p.x, mul(pt(e), cosI(p.h))), mul(pt(L), cosI(h))), y: sub(sub(p.y, mul(pt(e), sinI(p.h))), mul(pt(L), sinI(h))), h };
+  };
   /** The second trailer's pose from the first's and ψ₂: its axle e₂ behind the first's, then L₂ along (h₁ − ψ₂). */
-  const towPose2 = (p: Pose, Y: Iv): Pose => {
+  const towPose2Plain = (p: Pose, Y: Iv): Pose => {
     const t = t2!, h = sub(p.h, Y);
     return { x: sub(sub(p.x, mul(pt(t.hitch), cosI(p.h))), mul(pt(t.wheelbase), cosI(h))), y: sub(sub(p.y, mul(pt(t.hitch), sinI(p.h))), mul(pt(t.wheelbase), sinI(h))), h };
   };
+  /** Through a dolly (its drawbar angle YD over the same fraction box): the dolly's pose, then the second's on its fifth wheel. */
+  const towPose2 = (p: Pose, Y: Iv, YD?: Iv): Pose => (dol && YD ? unitPose(unitPose(p, YD, t2!.hitch, dol.drawbar), Y, dol.fifthWheel ?? 0, t2!.wheelbase) : towPose2Plain(p, Y));
   /** The trailer's pose from the tractor's and the hitch angle: axle = tractor − e·(cos h, sin h) − L_t·(cos, sin)(h − ψ). */
   const towPose = (p: Pose, Y: Iv): Pose => {
     const t = tr!, h = sub(p.h, Y);
@@ -631,7 +654,7 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
       steerFence = sf;
       poses = (F: Iv): Pose => { const q = fp(F), h = sub(q.h, sf.over(F)); return { x: sub(q.x, mul(W, cosI(h))), y: sub(q.y, mul(W, sinI(h))), h }; };
     }
-    let fence: FollowerFences | null = null, fence2: FollowerFences | null = null;
+    let fence: FollowerFences | null = null, fence2: FollowerFences | null = null, fenceD: FollowerFences | null = null;
     if (tr && !trailerBad) {
       // A double does not reverse unless declared.
       if (t2 && t2.reverse !== true && (g.kind === "arc" ? g.deg < 0 : g.length < 0)) { validTo = at; break; }
@@ -694,13 +717,21 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
           return { v: Ls, w: mul(Ls, add(K0, mul(DK, Fr))), dv: pt(0), dw: mul(Ls, DK) };
         };
         const lead = (Fr: Iv): Lead => { const Y = f1.over(Fr); return axleLead(tr.wheelbase, tr.hitch, tractor(Fr), Y, f1.rate(Fr, Y), tr.tiller?.gain ?? 0); };
+        if (dol) {
+          // The dolly's drawbar first (its own limit), then the second on the dolly's axle.
+          const fd = chainedFences(dol.drawbar, t2.hitch, sf ? Lf : Ls, lead, psiD);
+          if (!fd || !(fd.range[0] > -hitchLimD[0] && fd.range[1] < hitchLimD[0])) { validTo = at; break; }
+          fenceD = fd;
+          const leadD = (Fr: Iv): Lead => { const Y = fd.over(Fr); return axleLead(dol.drawbar, t2.hitch, lead(Fr), Y, fd.rate(Fr, Y)); };
+          fence2 = chainedFences(t2.wheelbase, dol.fifthWheel ?? 0, sf ? Lf : Ls, leadD, psi2);
+        } else
         fence2 = chainedFences(t2.wheelbase, t2.hitch, sf ? Lf : Ls, lead, psi2);
         if (!fence2 || !(fence2.range[0] > -hitchLim2[0] && fence2.range[1] < hitchLim2[0])) { validTo = at; break; }
       }
     }
-    const fz = fence, fz2 = fence2;
+    const fz = fence, fz2 = fence2, fzD = fenceD;
     const towPoses = (F: Iv): Pose => towPose(poses(F), fz!.over(F));
-    const tow2Poses = (F: Iv): Pose => towPose2(towPose(poses(F), fz!.over(F)), fz2!.over(F));
+    const tow2Poses = (F: Iv): Pose => towPose2(towPose(poses(F), fz!.over(F)), fz2!.over(F), fzD?.over(F));
     const end = poses([1, 1]), len = lengthOf(g), seg = segments[i];
     if (!seg) return bad(i, "segments");
     if (seg.index !== i || seg.from !== at || seg.to !== at + len || !Array.isArray(seg.pairs) || seg.partial !== undefined || seg.sought !== undefined) return bad(i, "route");
@@ -715,8 +746,8 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     }
     if (fz && fz2 && t2) {
       // Doubles: one coupling list, each pair posed in its leader's frame (the tractor's, or the first trailer's).
-      const rel2 = (F: Iv): Pose => { const Y = fz2.over(F); return { x: sub(pt(-t2.hitch), mul(pt(t2.wheelbase), cosI(Y))), y: mul(pt(t2.wheelbase), sinI(Y)), h: sub(pt(0), Y) }; };
-      const rel12 = (F: Iv): Pose => towPose2(relOf(fz)(F), fz2.over(F));
+      const rel2 = (F: Iv): Pose => { const Y = fz2.over(F); return fzD ? towPose2({ x: pt(0), y: pt(0), h: pt(0) }, Y, fzD.over(F)) : { x: sub(pt(-t2.hitch), mul(pt(t2.wheelbase), cosI(Y))), y: mul(pt(t2.wheelbase), sinI(Y)), h: sub(pt(0), Y) }; };
+      const rel12 = (F: Iv): Pose => towPose2(relOf(fz)(F), fz2.over(F), fzD?.over(F));
       const want2 = [...(tr!.againstTractor === true ? couplingWanted().map(({ l, c }) => ({ l, c, pz: relOf(fz) })) : []),
         ...(t2.againstTrailer === true ? towed2Layers.flatMap((l) => towedLayers.filter((c) => zMeets(l.z, c.z)).map((c) => ({ l, c, pz: rel2 }))) : []),
         ...(t2.againstTractor === true ? towed2Layers.flatMap((l) => v.layers.filter((c) => zMeets(l.z, c.z)).map((c) => ({ l, c, pz: rel12 }))) : [])];
@@ -744,11 +775,12 @@ export function checkPathWitness(params: PathWitnessParams, driver: { readonly f
     pose = end; at += len; ran = i + 1;
     if (fz) psi = fz.end;
     if (fz2) psi2 = fz2.end;
+    if (fzD) psiD = fzD.end;
     steer = steerFence ? steerFence.end : g.kind === "straight" ? pt(0) : g.kind === "clothoid" ? atanW(mul(pt(v.wheelbase), pt(g.k1)))
       : ((d: Iv): Iv => (g.side === "left" ? d : [-d[1], -d[0]]))(atanW(mul(pt(v.wheelbase), iv(1 / g.radius, 1 / g.radius))));
     frontEnd = nextFront;
     const sw = steerFence ? steerFence.end[1] - steerFence.end[0] : 0;
-    if (Math.max(pose.x[1] - pose.x[0], pose.y[1] - pose.y[0], (fz && fz.end[1] - fz.end[0] > 1e-4) || (fz2 && fz2.end[1] - fz2.end[0] > 1e-4) || sw > 1e-4 ? Infinity : 0) > DRIFT) { validTo = at; break; }
+    if (Math.max(pose.x[1] - pose.x[0], pose.y[1] - pose.y[0], (fz && fz.end[1] - fz.end[0] > 1e-4) || (fz2 && fz2.end[1] - fz2.end[0] > 1e-4) || (fzD && fzD.end[1] - fzD.end[0] > 1e-4) || sw > 1e-4 ? Infinity : 0) > DRIFT) { validTo = at; break; }
   }
   if (segments.length !== ran) return bad(ran, "segments");
   return { ok: true, to: validTo };

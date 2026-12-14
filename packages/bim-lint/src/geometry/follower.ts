@@ -345,7 +345,8 @@ export interface Lead { readonly v: I; readonly w: I; readonly dv: I; readonly d
  * (the hitch angle's own equation, ψ₁' = ω − ω₁), so by the chain rule
  *   v₁' = v' cos ψ₁ − v sin ψ₁·ψ₁' + e₁(ω' sin ψ₁ + ω cos ψ₁·ψ₁'),
  *   ω₁' = (v' sin ψ₁ + v cos ψ₁·ψ₁' − e₁(ω' cos ψ₁ − ω sin ψ₁·ψ₁'))/L₁.
- * The axle has no sideways speed (no tiller): that is what lets it lead the next follower like a tractor.
+ * The axle has no sideways speed (no tiller): that is what lets it lead the next follower like a tractor. Its own
+ * leader may move sideways (u: a tillered trailer's axle ahead of a dolly), which adds −u sin ψ₁ to v₁ and u cos ψ₁/L₁ to ω₁.
  */
 export function trailerLead(spec: FollowerSpec, tractor: Lead, Y: I, dY: I): Lead {
   if ((spec.tiller ?? 0) > 0) return tilleredLead(spec, tractor, Y, dY);
@@ -354,7 +355,12 @@ export function trailerLead(spec: FollowerSpec, tractor: Lead, Y: I, dY: I): Lea
   const w = mul(sub(mul(tractor.v, s), mul(mul(e, tractor.w), c)), iL);
   const dv = add(sub(mul(tractor.dv, c), mul(mul(tractor.v, s), dY)), mul(e, add(mul(tractor.dw, s), mul(mul(tractor.w, c), dY))));
   const dw = mul(sub(add(mul(tractor.dv, s), mul(mul(tractor.v, c), dY)), mul(e, sub(mul(tractor.dw, c), mul(mul(tractor.w, s), dY)))), iL);
-  return { v, w, dv, dw };
+  if (!tractor.u) return { v, w, dv, dw };
+  // A leader that moves sideways at u (a tillered trailer's axle, leading a dolly): its pin moves (v, u − eω) in the
+  // leader's frame, so along this unit less u sin ψ, across it more u cos ψ: v₁ −= u sin ψ, ω₁ += u cos ψ / L, and
+  // v₁' −= u' sin ψ + u cos ψ·ψ', ω₁' += (u' cos ψ − u sin ψ·ψ')/L.
+  const u = tractor.u, du = tractor.du ?? pt(0);
+  return { v: sub(v, mul(u, s)), w: add(w, mul(mul(u, c), iL)), dv: sub(dv, add(mul(du, s), mul(mul(u, c), dY))), dw: add(dw, mul(sub(mul(du, c), mul(mul(u, s), dY)), iL)) };
 }
 
 /**
