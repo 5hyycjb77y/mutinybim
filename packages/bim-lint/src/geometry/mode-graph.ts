@@ -31,13 +31,29 @@
  * tolMm is proven clear (contact-handover-unswept otherwise). That covers any motion across the
  * switch that keeps each point within tolMm of where the source leaves it, the straight blend of
  * the two certified poses among them (each point moves ≤ s·gap ≤ tolMm along it, s ∈ [0, 1]).
- * Not built yet: lifted guard parameters (a breakout anywhere along a slide) and cross-body
- * sequence pavings (pair-door coordinators).
+ *
+ * Lifted guard parameters. A pose guard's bound may be uncertain: an interval ([78, 82]: the hold-
+ * open trips somewhere in there), or a named parameter declared once on the graph (`params`) and
+ * shared by every guard that names it. Such a guard is lifted: the switch may fire anywhere the
+ * guard holds for SOME admissible value (the may-fire set: lowest low bound to highest high bound),
+ * cut to the source mode's own run (its driver from start to end). It is proven when that set is
+ * not empty and the guard names the source's driver: the switch pose lies on the source's certified
+ * travel. The joint's value at the switch is then carried into the target mode (move-modes.ts: a
+ * one-term coupling, offset the carried interval), so the target is proven for every admissible
+ * value, and Blocked only where contact holds at all of them. Named parameters are treated per
+ * guard (their correlation between guards is dropped, which only adds motion). The assumption
+ * lists each parameter's declared interval and every carried switch. A parameter that isn't
+ * declared, or an empty interval, is guard-param-unknown; a carried value the target can't hold
+ * (no move naming the joint, the joint free in the target, or the target entered some other way
+ * too) is guard-param-not-carried. Both cap at Not proven. A guard with plain numbers is unchanged.
+ * Not built yet: cross-body sequence pavings (pair-door coordinators).
  */
 import type { Assumption } from "./moves-answer";
 
+/** A pose guard's bound: a number, an interval of admissible values, or a parameter named in `ModeGraph.params`. */
+export type GuardBound = number | readonly [number, number] | { readonly param: string };
 export type ModeGuard =
-  | { readonly kind: "pose"; readonly joint: string; readonly within: readonly [number, number] }
+  | { readonly kind: "pose"; readonly joint: string; readonly within: readonly [GuardBound, GuardBound] }
   | { readonly kind: "contact"; readonly joint: string; readonly at: number; readonly enter?: number; readonly tolMm?: number; readonly label?: string }
   | { readonly kind: "input" | "force" | "sensor" | "interlock"; readonly label?: string };
 export interface ModeNode {
@@ -50,11 +66,15 @@ export interface ModeNode {
   readonly end?: { readonly joint: string; readonly value: number };
 }
 export interface ModeTransition { readonly from: string; readonly to: string; readonly guard: ModeGuard }
-export interface ModeGraph { readonly initial: string; readonly modes: readonly ModeNode[]; readonly transitions: readonly ModeTransition[] }
+export interface ModeGraph {
+  readonly initial: string; readonly modes: readonly ModeNode[]; readonly transitions: readonly ModeTransition[];
+  /** Named guard parameters, each an interval of admissible values, shared by every guard that names it. */
+  readonly params?: Readonly<Record<string, readonly [number, number]>>;
+}
 export type ModeReason =
   | "guard-input-assumed-may-fire" | "guard-force-assumed-may-fire" | "guard-sensor-assumed-may-fire"
   | "interlock-modelled-not-certified" | "guard-pose-unproven" | "mode-switch-without-pose-guard" | "mode-unknown" | "contact-mode-switch"
-  | "contact-handover-unswept";
+  | "contact-handover-unswept" | "guard-param-unknown" | "guard-param-not-carried";
 /** The hand-over swept: at the source's switch pose every body is at least `clearMm` from every
  * obstacle (half the gap, for a checked pair of links), a rigorous lower bound; ok when that beats tolMm. */
 export interface HandoverSweep { readonly ok: boolean; readonly clearMm: number; readonly detail: string }
@@ -65,13 +85,37 @@ export interface ModeReach {
   readonly reachable: readonly string[];
   readonly transitions: readonly {
     readonly from: string; readonly to: string; readonly guard: ModeGuard["kind"]; readonly evidence: "proven" | "assumed" | "unproven";
+    /** A lifted pose guard: where the switch may fire (every admissible parameter value), the part
+     * of that on the source's run (carried into the target; null when empty), and the parameters. */
+    readonly lifted?: { readonly joint: string; readonly mayFire: readonly [number, number]; readonly carried: readonly [number, number] | null; readonly params: Readonly<Record<string, readonly [number, number]>> };
     /** A contact guard's hand-over: the bound on how far any body moves across it, and the tolerance. */
     readonly handover?: { readonly gapMm: number; readonly tolMm: number | null; readonly detail: string; readonly swept?: HandoverSweep };
   }[];
   readonly reasons: readonly { readonly transition: string; readonly reason: ModeReason }[];
 }
 /** Reasons that cap a composed answer at Not proven. */
-const CAPPING: ReadonlySet<ModeReason> = new Set(["guard-pose-unproven", "mode-switch-without-pose-guard", "interlock-modelled-not-certified", "mode-unknown", "contact-mode-switch", "contact-handover-unswept"]);
+const CAPPING: ReadonlySet<ModeReason> = new Set(["guard-pose-unproven", "mode-switch-without-pose-guard", "interlock-modelled-not-certified", "mode-unknown", "contact-mode-switch", "contact-handover-unswept", "guard-param-unknown", "guard-param-not-carried"]);
+
+/** Whether a pose guard is lifted (an interval or named bound), and its bounds' ranges when every name resolves. */
+export function liftGuard(g: Extract<ModeGuard, { kind: "pose" }>, params: ModeGraph["params"] = {}):
+  { lifted: false } | { lifted: true; lo: readonly [number, number]; hi: readonly [number, number]; params: Record<string, readonly [number, number]> } | { lifted: true; unknown: string } {
+  if (typeof g.within[0] === "number" && typeof g.within[1] === "number") return { lifted: false };
+  const used: Record<string, readonly [number, number]> = {};
+  const range = (b: GuardBound): readonly [number, number] | string => {
+    if (typeof b === "number") return [b, b];
+    if ("param" in b) {
+      const v = Object.prototype.hasOwnProperty.call(params, b.param) ? params[b.param] : undefined;
+      if (!v || !(Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[0] <= v[1])) return b.param;
+      used[b.param] = v;
+      return v;
+    }
+    return Number.isFinite(b[0]) && Number.isFinite(b[1]) && b[0] <= b[1] ? b : "an interval bound";
+  };
+  const lo = range(g.within[0]), hi = range(g.within[1]);
+  if (typeof lo === "string") return { lifted: true, unknown: lo };
+  if (typeof hi === "string") return { lifted: true, unknown: hi };
+  return { lifted: true, lo, hi, params: used };
+}
 
 /** Whether a contact guard names the ends it claims: the source's driver at an end of its run, the target entered at an end of its own. */
 export function contactEnds(from: ModeNode, to: ModeNode, g: Extract<ModeGuard, { kind: "contact" }>): boolean {
@@ -92,7 +136,7 @@ export function reachModes(g: ModeGraph, handovers: ReadonlyMap<string, Handover
     for (const t of g.transitions.filter((x) => x.from === at)) {
       const name = `${t.from}->${t.to}`, from = byId.get(t.from)!, to = byId.get(t.to);
       if (!to) { reasons.push({ transition: name, reason: "mode-unknown" }); continue; }
-      let evidence: "proven" | "assumed" | "unproven" = "assumed", handover: ModeReach["transitions"][number]["handover"];
+      let evidence: "proven" | "assumed" | "unproven" = "assumed", handover: ModeReach["transitions"][number]["handover"], lifted: ModeReach["transitions"][number]["lifted"];
       if (t.guard.kind === "contact") {
         const h = handovers.get(name);
         if (!contactEnds(from, to, t.guard)) { evidence = "unproven"; reasons.push({ transition: name, reason: "guard-pose-unproven" }); }
@@ -102,15 +146,26 @@ export function reachModes(g: ModeGraph, handovers: ReadonlyMap<string, Handover
           else if (h.swept && !h.swept.ok) { evidence = "unproven"; reasons.push({ transition: name, reason: "contact-handover-unswept" }); }
         }
         if (h) handover = { gapMm: h.gapMm, tolMm: h.tolMm, detail: h.detail, ...(h.swept ? { swept: h.swept } : {}) };
+      } else if (t.guard.kind === "pose" && liftGuard(t.guard, g.params).lifted) {
+        const g0 = t.guard, s = from.start, l = liftGuard(g0, g.params) as Exclude<ReturnType<typeof liftGuard>, { lifted: false }>;
+        if ("unknown" in l) { evidence = "unproven"; reasons.push({ transition: name, reason: "guard-param-unknown" }); }
+        else {
+          const mayFire = [l.lo[0], l.hi[1]] as const;
+          const run = s && s.joint === g0.joint && from.free.includes(g0.joint) ? [Math.min(s.value, from.end?.joint === s.joint ? from.end.value : s.value), Math.max(s.value, from.end?.joint === s.joint ? from.end.value : s.value)] : null;
+          const cut = run && Math.max(run[0]!, mayFire[0]) <= Math.min(run[1]!, mayFire[1]) ? [Math.max(run[0]!, mayFire[0]), Math.min(run[1]!, mayFire[1])] as const : null;
+          evidence = cut ? "proven" : "unproven";
+          if (!cut) reasons.push({ transition: name, reason: "guard-pose-unproven" });
+          lifted = { joint: g0.joint, mayFire, carried: cut, params: l.params };
+        }
       } else if (t.guard.kind === "pose") {
-        const g0 = t.guard, s = from.start;
+        const g0 = t.guard as { joint: string; within: readonly [number, number] }, s = from.start;
         evidence = s && s.joint === g0.joint && g0.within[0] <= s.value && s.value <= g0.within[1] && from.free.includes(g0.joint) ? "proven" : "unproven";
         if (evidence === "unproven") reasons.push({ transition: name, reason: "guard-pose-unproven" });
       } else reasons.push({ transition: name, reason: t.guard.kind === "interlock" ? "interlock-modelled-not-certified" : `guard-${t.guard.kind}-assumed-may-fire` });
       // Two different sets of free joints, switched anywhere but at a pose: both may be free at once.
       const a = [...from.free].sort().join(), b = [...to.free].sort().join();
       if (from.free.length && to.free.length && a !== b && t.guard.kind !== "pose" && t.guard.kind !== "contact") reasons.push({ transition: name, reason: "mode-switch-without-pose-guard" });
-      transitions.push({ from: t.from, to: t.to, guard: t.guard.kind, evidence, ...(handover ? { handover } : {}) });
+      transitions.push({ from: t.from, to: t.to, guard: t.guard.kind, evidence, ...(handover ? { handover } : {}), ...(lifted ? { lifted } : {}) });
       if (!seen.has(t.to)) { seen.add(t.to); queue.push(t.to); }
     }
   }
@@ -127,7 +182,22 @@ export function composeModes(reach: ModeReach, states: ReadonlyMap<string, Modal
 }
 /** The assumed guards, as assumptions a Clear rests on (D1). */
 export function modeAssumptions(reach: ModeReach): Assumption[] {
-  return reach.transitions.flatMap((t): Assumption[] => {
+  // Each named parameter once, with the switches that read it; then each carried switch.
+  const named = new Map<string, { range: readonly [number, number]; at: string[] }>();
+  for (const t of reach.transitions) for (const [k, v] of Object.entries(t.lifted?.params ?? {})) {
+    const e = named.get(k) ?? { range: v, at: [] };
+    e.at.push(`${t.from}->${t.to}`);
+    named.set(k, e);
+  }
+  const params = [...named].map(([k, e]): Assumption => ({
+    id: `guard-param:${k}`,
+    statement: `Guard parameter ${k} is any value in [${e.range[0]}, ${e.range[1]}] (declared); ${e.at.length === 1 ? "the switch" : "each switch"} ${e.at.join(", ")} is proven for every one of them, each on its own.`,
+  }));
+  const carried = reach.transitions.flatMap((t): Assumption[] => t.evidence === "proven" && t.lifted?.carried ? [{
+    id: `mode-lifted:${t.from}->${t.to}`,
+    statement: `${t.from} may switch to ${t.to} anywhere ${t.lifted.joint} is in [${t.lifted.carried[0]}, ${t.lifted.carried[1]}] (where the guard may hold, [${t.lifted.mayFire[0]}, ${t.lifted.mayFire[1]}], on ${t.from}'s own run); ${t.to} is checked with ${t.lifted.joint} held at every value in that interval.`,
+  }] : []);
+  return [...params, ...carried, ...reach.transitions.flatMap((t): Assumption[] => {
     if (t.guard === "contact" && t.evidence === "proven" && t.handover?.swept?.ok) return [{
       id: `mode-contact:${t.from}->${t.to}`,
       statement: `At the ${t.from} to ${t.to} contact switch every body moves at most ${t.handover.gapMm} mm between the two contact models (proven, declared ${t.handover.tolMm} mm); while the contact changes over, no point strays more than the declared ${t.handover.tolMm} mm from its ${t.from} switch pose, and every body there is proven ${Number.isFinite(t.handover.swept.clearMm) ? `at least ${t.handover.swept.clearMm} mm clear, more than that` : "clear of everything"}.`,
@@ -141,6 +211,6 @@ export function modeAssumptions(reach: ModeReach): Assumption[] {
       id: `mode-${t.guard}:${t.from}->${t.to}`,
       statement: `${t.guard === "input" ? "The user" : t.guard === "force" ? "A force" : "A sensor"} may switch ${t.from} to ${t.to} whenever ${t.from} is reached.`,
     }];
-  });
+  })];
 }
 
