@@ -67,3 +67,5 @@ export { checkPaveChainWitness, paveChainSha, type PaveChainCheck, type PaveChai
 export { excavatorFixture, gantryFixture, wallJibFixture, EXCAVATOR_RANGES, EXCAVATOR_SITE, type ExcavatorSite } from "./geometry/pave-chain-templates";
 export { checkEscapement, escapementCurrent, escapementDigest, escPsiAt, ESCAPEMENT_ASSUMES, ESCAPEMENT_SCHEMA, type EscapementAnswer, type EscapementFixture, type EscapementWitness, type EscCell, type EscRow, type EscStop } from "./geometry/escapement";
 export { checkEscapementWitness, escapementSha, type EscapementCheck, type EscapementFault } from "./geometry/escapement-witness";
+export { checkScissor, scissorCurrent, scissorDigest, scissorReduction, SCISSOR_ASSUMES, SCISSOR_BASE, SCISSOR_PRESETS, SCISSOR_SCHEMA, type ScissorAnswer, type ScissorBox, type ScissorCell, type ScissorDrive, type ScissorFixture, type ScissorPoint, type ScissorRow, type ScissorStop, type ScissorStopCell, type ScissorWitness } from "./geometry/scissor";
+export { checkScissorWitness, scissorSha, type ScissorCheck, type ScissorFault } from "./geometry/scissor-witness";
