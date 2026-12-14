@@ -7,7 +7,11 @@
  * each result rounded to nearest, then stepped one float outward; cos and sin widened by 2^-50 absolute, with
  * ±1 wherever a peak may lie (ECMA-262 bounds neither, real engines are within an ulp).
  *
- *  1. Digests: travelDigest over the travel part alone, digest over everything else.
+ *  0. Envelope (spatial-schema.ts): schema "mutiny.spatial/1" and kind "lift"; any other kind is refused ("kind"),
+ *     a crossed witness under the legacy string `mutiny.witness.spatial/1` included. A lift witness with no
+ *     obstacleDigest was written before the envelope was unified: read as before, and said "legacy schema".
+ *  1. Digests: travelDigest over the travel part alone, obstacleDigest over the obstacle part, digest over the
+ *     whole envelope without itself.
  *  2. Travel: checkChainWitness accepts the planar segments; it stops at certifiedTo; the state says so.
  *  3. Lift: every law is well formed, and per segment the checker's own w (re-derived from the law and the
  *     joint values the chain checker backed; the driver's own value where the law reads the driver) lies in
@@ -31,12 +35,14 @@ import { checkChainWitness, type CheckerChain, type CheckerSegment } from "./cha
 
 type Iv = readonly [number, number];
 type Q2 = readonly [number, number];
-export type LiftFault = "schema" | "digest" | "travel-digest" | "travel" | "range" | "lift" | "reference" | "precond" | "scene" | "cells" | "separator" | "contact" | "hold" | "verdict";
+export type LiftFault = "schema" | "kind" | "digest" | "travel-digest" | "obstacle-digest" | "travel" | "range" | "lift" | "reference" | "precond" | "scene" | "cells" | "separator" | "contact" | "hold" | "verdict";
 export type LiftCheck =
   | { readonly status: "ok"; readonly verdict: "clear" | "blocked" | "not_proven";
       readonly verified: { readonly travel: Iv; readonly clear: Iv; readonly hold?: Iv };
       readonly contact: { readonly phase: "travel" | "hold"; readonly at: Iv; readonly link: string; readonly obstacle: string; readonly body: Iv; readonly band: Iv } | null;
-      readonly cells: number; readonly pairs: number }
+      readonly cells: number; readonly pairs: number;
+      /** Set for a witness written before the envelope was unified (no obstacleDigest). */
+      readonly legacy?: string }
   | { readonly status: "rejected"; readonly reason: LiftFault; readonly detail?: string };
 
 // --- the checker's own interval arithmetic --------------------------------------------------------------------
@@ -101,7 +107,7 @@ interface Claims {
   bodies: readonly { link: string; pieces: readonly Piece[] }[]; obstacles: readonly { id: string; pieces: readonly Piece[] }[];
   cells: readonly Cell[]; clearTo: number; holdClearTo?: number; contact: Contact | null; verdict: string; stop: unknown; form: unknown;
 }
-export interface LiftWitnessIn { schema: string; kind: string; travel: Travel; travelDigest: string; obstacles: Claims; assumes: unknown; arithmetic: unknown; digest: string }
+export interface LiftWitnessIn { schema: string; kind: string; travel: Travel; travelDigest: string; obstacles: Claims; obstacleDigest?: string; assumes: unknown; arithmetic: unknown; digest: string }
 
 const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
 function allFinite(v: unknown): boolean {
@@ -199,12 +205,16 @@ const pieceOk = (p: Piece | undefined) => !!p && Array.isArray(p.foot) && p.foot
 
 /** Re-check a lift witness. */
 export function checkLiftWitness(w: LiftWitnessIn): LiftCheck {
-  if (w?.schema !== "mutiny.spatial/1" || w.kind !== "lift" || !w.travel || !w.obstacles) return reject("schema");
+  if (w?.schema !== "mutiny.spatial/1" && w?.schema !== "mutiny.witness.spatial/1") return reject("schema");
+  if (w.kind !== "lift") return reject("kind", `a ${String(w.kind)} witness: this checker reads kind "lift"`);
+  if (w.schema !== "mutiny.spatial/1" || !w.travel || !w.obstacles) return reject("schema");
   const { digest, ...body } = w;
   if (!allFinite(body)) return reject("digest", "a number is not finite");
   if (sha(body) !== digest) return reject("digest");
   const t = w.travel;
   if (sha(t) !== w.travelDigest) return reject("travel-digest");
+  const legacy = w.obstacleDigest === undefined ? "legacy schema: no obstacleDigest (written before the spatial envelope)" : undefined;
+  if (!legacy && sha(w.obstacles) !== w.obstacleDigest) return reject("obstacle-digest");
 
   // 2. The planar travel.
   const ch = t.chain, drv = t.driver;
@@ -357,6 +367,6 @@ export function checkLiftWitness(w: LiftWitnessIn): LiftCheck {
   return {
     status: "ok", verdict,
     verified: { travel: [drv.from, T], clear: [drv.from, at], ...(hold && holdAt !== null ? { hold: [0, holdAt] as Iv } : hold && at === drv.to && T === drv.to ? { hold: [0, 0] as Iv } : {}) },
-    contact, cells: o.cells.length, pairs: pairs.length,
+    contact, cells: o.cells.length, pairs: pairs.length, ...(legacy ? { legacy } : {}),
   };
 }

@@ -40,8 +40,9 @@
  * lies in it exactly) and the wall's side given in closed form. An undecided segment is split; at the smallest step
  * the move stops Not proven ("contact-possible").
  *
- * The witness is `mutiny.witness.spatial/1`, kind "crossed", with a travel part and an obstacle part and a digest
- * of each (the obstacle part names the travel digest it was made against). Every segment stores its preconditioner
+ * The witness is `mutiny.spatial/1`, kind "crossed" (the envelope is spatial-schema.ts), with a travel part and an
+ * obstacle part, a digest of each (the obstacle part names the travel digest it was made against) and a digest of
+ * the whole. Every segment stores its preconditioner
  * y (optional: any float is sound); the spec stores the reference pose. Planar witnesses are untouched.
  * The checker is crossed-witness.ts, zero imports. Arithmetic here is interval.ts (Rump outward rounding).
  */
@@ -51,6 +52,7 @@ import {
   type BoredWallC, type CrossedBodyC, type CrossedObstaclesC, type CrossedPieceC, type CrossedRequirementC, type CrossedRowC, type CrossedRowClaimC,
   type CrossedSegmentC, type CrossedSegmentClaimC, type CrossedSpecC, type CrossedTravelC, type CrossedVerdictC, type CrossedWitnessC, type ObstacleFormC,
 } from "./crossed-witness";
+import type { SpatialEnvelope } from "./spatial-schema";
 
 export type V3 = readonly [number, number, number];
 export type CrossedBody = CrossedBodyC;
@@ -58,7 +60,8 @@ export type CrossedRow = CrossedRowC;
 export type CrossedPiece = CrossedPieceC;
 export type BoredWall = BoredWallC;
 export type CrossedRequirement = CrossedRequirementC;
-export type CrossedWitness = CrossedWitnessC;
+/** The solver writes the unified envelope; the checker's own type (CrossedWitnessC) also reads the legacy one. */
+export type CrossedWitness = CrossedWitnessC & SpatialEnvelope<"crossed", CrossedTravelC, CrossedObstaclesC>;
 export type CrossedSegment = CrossedSegmentC;
 export type CrossedRowClaim = CrossedRowClaimC;
 export interface CrossedSpec extends CrossedSpecC {
@@ -404,7 +407,8 @@ export function checkCrossedMove(spec: CrossedSpec, opts: CrossedOptions = {}): 
   };
   const travelDigest = spatialDigest(travel);
   const obstacles: CrossedObstaclesC = { travelDigest, pieces, walls, claims, verdict, stop: finalStop, verified };
-  const witness: CrossedWitness = { schema: SPATIAL_SCHEMA, kind: "crossed", travel, travelDigest, obstacles, obstacleDigest: spatialDigest(obstacles) };
+  const body = { schema: SPATIAL_SCHEMA, kind: "crossed", travel, travelDigest, obstacles, obstacleDigest: spatialDigest(obstacles) } as const;
+  const witness: CrossedWitness = { ...body, digest: spatialDigest(body) };
   return {
     verdict, stop: finalStop, ...(detail && !contact && !certified ? { detail } : {}), requested: [spec?.from, spec?.to], verified, travelTo: end,
     ...(contact ? { contact } : {}), betas, rows, witness, ms: performance.now() - t0,

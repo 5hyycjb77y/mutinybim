@@ -33,18 +33,21 @@
  * Other links read their pose from the segment's root enclosure u (natural form). w is affine in q, so its
  * natural interval is already exact up to rounding.
  *
- * The witness (`mutiny.spatial/1`, kind "lift") keeps two parts apart, as the planar digest split does:
+ * The witness (`mutiny.spatial/1`, kind "lift"; the envelope is spatial-schema.ts) keeps two parts apart, as the
+ * planar digest split does:
  *   travel        the kinematic proof only (chain, driver, lift laws, planar segments, each segment's lift
  *                 enclosures, the reference pose, an optional stored preconditioner Y per segment) and
  *                 travelDigest, the sha256 of its canonical JSON. Editing an obstacle leaves it unchanged.
- *   obstacles     bodies, obstacles, cells with a separator per pair, the contact, clearTo, verdict and stop.
- * `digest` covers both. lift-witness.ts re-checks it without importing this file.
+ *   obstacles     bodies, obstacles, cells with a separator per pair, the contact, clearTo, verdict and stop, and
+ *                 obstacleDigest, the sha256 of its canonical JSON.
+ * `digest` covers the whole envelope. lift-witness.ts re-checks it without importing this file.
  */
 import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
 import { certifyChain, type ChainHalt, type ChainRun, type ChainSegment, type P2, type PlanarChain } from "./chain";
 import { DEG_TO_RAD, add, cosI, mul, pt, recip, sinI, sub, type I } from "./interval";
+import { SPATIAL_SCHEMA, type SpatialEnvelope } from "./spatial-schema";
 
-export const SPATIAL_SCHEMA = "mutiny.spatial/1";
+export { SPATIAL_SCHEMA };
 export const LIFT_ARITHMETIC = "Rump outward rounding for + − × ÷; Math.cos/sin widened by ulps, not ECMA-262 bounded; n·p by the centred form about the cell's middle ∩ the natural form for a link hinged to the ground by the driver, natural form from u otherwise";
 export const LIFT_FORM = "centred form of n·p in the hinge angle (mean value about the cell's middle) ∩ natural form; natural form from u for other links; w affine in q";
 
@@ -144,15 +147,9 @@ export interface LiftClaims {
   readonly stop: { readonly reason: string; readonly detail: string } | null;
   readonly form: string;
 }
-export interface LiftWitness {
-  readonly schema: typeof SPATIAL_SCHEMA;
-  readonly kind: "lift";
-  readonly travel: LiftTravel;
-  readonly travelDigest: string;
-  readonly obstacles: LiftClaims;
+export interface LiftWitness extends SpatialEnvelope<"lift", LiftTravel, LiftClaims> {
   readonly assumes: readonly LiftAssumption[];
   readonly arithmetic: string;
-  readonly digest: string;
 }
 export interface LiftAnswer {
   readonly verdict: LiftVerdict;
@@ -167,6 +164,7 @@ export interface LiftAnswer {
 
 const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
 export const travelDigestOf = (t: LiftTravel) => sha(t);
+export const obstacleDigestOf = (o: LiftClaims) => sha(o);
 export const liftDigestOf = (w: Omit<LiftWitness, "digest">) => sha(w);
 
 // --- poses and lifts over a cell -------------------------------------------------------------------------------
@@ -466,7 +464,7 @@ export function checkLiftMove(move: LiftMove): LiftAnswer {
   } else verdict = "clear";
   const claims: LiftClaims = { bodies: move.bodies, obstacles: move.obstacles, cells, clearTo, ...(holdClearTo !== undefined ? { holdClearTo } : {}), contact, verdict, stop, form: LIFT_FORM };
   const body: Omit<LiftWitness, "digest"> = {
-    schema: SPATIAL_SCHEMA, kind: "lift", travel, travelDigest: travelDigestOf(travel), obstacles: claims,
+    schema: SPATIAL_SCHEMA, kind: "lift", travel, travelDigest: travelDigestOf(travel), obstacles: claims, obstacleDigest: obstacleDigestOf(claims),
     assumes: [CONVEX_PIECES, LIFT_RIGID], arithmetic: LIFT_ARITHMETIC,
   };
   const witness: LiftWitness = { ...body, digest: liftDigestOf(body) };
