@@ -161,6 +161,11 @@ export function ropeTraction(chain: PlanarChain): Assumption {
   });
   return { ...ROPE_TRACTION, statement: `${ROPE_TRACTION.statement} ${mu.join("; ")}.` };
 }
+/** A rope drum (a coupling term's drum) rests on this. */
+export const ROPE_DRUM_LAYERS: Assumption = {
+  id: "rope-drum-neat-layers",
+  statement: "Each rope drum winds in neat layers of its declared turns per layer, each layer one rope diameter further out, and its rope leaves the drum in a fixed direction.",
+};
 /** force carries 'both' (a rack, or a chain in a guide) rests on this. */
 export const PUSH_PULL_RIGID: Assumption = {
   id: "push-pull-member-rigid",
@@ -285,7 +290,8 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const signed = spec.chain.couplings?.some((c) => c.force && c.force.carries !== "both");
   const traction = spec.chain.couplings?.some((c) => c.traction);
   const assumed: Assumption[] = [DRAWN_AT_FROM, ...(spec.chain.couplings?.some((c) => c.taut) ? [ROPE_TAUT] : []),
-    ...(signed ? [ROPE_FORCE_SIGN] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []), ...flexParts.flatMap(flexAssumptions),
+    ...(signed ? [ROPE_FORCE_SIGN] : []), ...(traction ? [ropeTraction(spec.chain)] : []), ...(spec.chain.couplings?.some((c) => c.force?.carries === "both") ? [PUSH_PULL_RIGID] : []),
+    ...(spec.chain.couplings?.some((c) => c.terms.some((t) => t.drum)) ? [ROPE_DRUM_LAYERS] : []), ...flexParts.flatMap(flexAssumptions),
     ...(spec.flex ?? []).flatMap(flexDefeaterAssumptions)];
   // A plan (xy) chain has gravity out of its plane: no force sign can be proven there.
   const rawProof: ReturnType<typeof certifyChain> = (signed || traction) && spec.frame.plane === "xy"

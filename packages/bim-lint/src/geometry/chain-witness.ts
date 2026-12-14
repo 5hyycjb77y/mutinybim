@@ -31,6 +31,9 @@
  * − 2·atan(Tout/(|Dout| + σi·eout)), γi the half-angle form on (−Din, Dout), or where those lie within 90°
  * and σi·cross keeps one sign, 2·atan(σi·cross/(|Din||Dout| − Din·Dout)) (+2π if σi·cross < 0). Every T², each of those
  * denominators, each γ denominator and each wrap must be > 0 over the enclosure, or the fault is "wrap".
+ * Each run P → Q must keep out of every other sheave Sj of its list: with u = (T·D + e·D⊥)/|D|², G = Cj − CP,
+ * along = (T·(G·D) + e·(D × G))/|D|², across = (T·(D × G) − e·(G·D))/|D|² + σP·rP (the run leaves P at
+ * CP − σP·rP·u⊥), across² + max(0, −along, along − T)² − rj² > 0 over the enclosure, or the fault is "cross".
  * A coupling's force may be stated: "both" needs no witness; "pull" or "push" names `on`, an undriven
  * slide on the ground with a stop whose body only this coupling's legs hold along it, and maxAccelG
  * below the slide's vertical share. With G = d(row)/ds over the enclosure (s along the slide), a pull
@@ -40,6 +43,12 @@
  * slides by this rope alone; the coupling named as its drive may name their slides). Each end's tension
  * T = −m·(d̂y + [−A, A])/(∂L/∂s) must be > 0 (fault "sign"), and with β the drive sheave's wrap over the
  * enclosure, min(e^{μβ}·Tb/Ta, e^{μβ}·Ta/Tb) ≥ 1, or the fault is "traction".
+ * A coupling term on a hinge may name a drum (barrel diameter D, rope d, N turns per layer, layers, wound
+ * turns at 0): its value is then the rope wound on, L(n) = 2π·(N·(k·(D + d)/2 + d·k(k − 1)/2) + (n − k·N)·ρk),
+ * ρk = (D + d)/2 + k·d, k = ⌊n/N⌋, n = wound + θ°/360. L is the max of its pieces' lines, so here the
+ * lower end is any one piece at the low corner (n low, N high, D and d low) and the upper end the most of
+ * the three pieces round ⌊n/N⌋ at the high corner; the slope 2π·ρk/360 spans every layer the box may
+ * reach. Over the enclosure 0 ≤ n ≤ layers·N, or the fault is "drum".
  *
  * For each stored segment, over its whole driver interval Θ:
  *  1. Krawczyk with the checker's own m = mid X and Y = J(m, mid Θ)⁻¹: K(X) ⊂ int X.
@@ -80,12 +89,13 @@ export interface CheckerChain {
   )[];
   readonly driver: string;
   readonly drivers?: readonly { readonly joint: string; readonly from: number; readonly to: number }[];
-  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string };
+  readonly couplings?: readonly { readonly id: string; readonly terms: readonly { readonly joint: string; readonly ratio: CRatio; readonly drum?: CDrum }[]; readonly offset?: CRatio; readonly taut?: { readonly hangsOn: string };
     readonly force?: { readonly carries: "pull" | "push" | "both"; readonly on?: string; readonly maxAccelG?: number };
     readonly traction?: { readonly sheave?: number; readonly mu: CRatio; readonly a: { readonly on: string; readonly mass: CRatio }; readonly b: { readonly on: string; readonly mass: CRatio }; readonly maxAccelG: number; readonly drive?: string } }[];
   readonly legs?: readonly { readonly id: string; readonly a: string; readonly at: P2; readonly b: string; readonly to: P2;
     readonly over?: CSheave | readonly CSheave[] }[];
 }
+type CDrum = { readonly diameter: CRatio; readonly rope: CRatio; readonly turnsPerLayer: CRatio; readonly layers: number; readonly wound?: CRatio };
 type CSheave = { readonly link: string; readonly center: P2; readonly radius: CRatio; readonly turn: "cw" | "ccw" };
 const listOf = (o: CSheave | readonly CSheave[] | undefined): readonly CSheave[] => (o === undefined ? [] : Array.isArray(o) ? o : [o as CSheave]);
 export interface CheckerSegment {
@@ -97,7 +107,7 @@ export interface CheckerSegment {
   readonly box: readonly CIv[];
   readonly end: readonly CIv[];
 }
-export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction";
+export type ChainFault = "bad-input" | "start" | "gap" | "direction" | "krawczyk" | "enclosure" | "joint" | "stop" | "pose" | "end" | "join" | "track" | "pressure" | "wrap" | "sign" | "traction" | "drum" | "cross";
 export type ChainVerdict = { ok: true; to: number; segments: number } | { ok: false; segment: number; reason: ChainFault };
 
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
@@ -266,6 +276,32 @@ const ratioFine = (x: CRatio, nonzero: boolean) => {
   return Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi && (!nonzero || lo > 0 || hi < 0);
 };
 
+const TAU: CIv = mul(pt(2), PIC);
+/** A drum's numbers, restated from the declaration, or null when malformed. */
+function drumFrom(dm: CDrum | undefined): { D: CIv; d: CIv; N: CIv; layers: number; w: CIv } | null {
+  if (!dm || typeof dm !== "object" || ![dm.diameter, dm.rope, dm.turnsPerLayer].every((x) => ratioFine(x, true) && ivOf(x)[0] > 0)) return null;
+  const w = dm.wound ?? 0;
+  if (!ratioFine(w, false) || !(ivOf(w)[0] >= 0) || !(Number.isInteger(dm.layers) && dm.layers >= 1)) return null;
+  return { D: ivOf(dm.diameter), d: ivOf(dm.rope), N: ivOf(dm.turnsPerLayer), layers: dm.layers, w: ivOf(w) };
+}
+/** Rope wound over n turns and dL/dn, enclosed (see the header). */
+function woundOn(m: { D: CIv; d: CIv; N: CIv }, n: CIv): { len: CIv; slope: CIv } {
+  const rho = (k: number, D: CIv, d: CIv): CIv => add(mul(add(D, d), pt(0.5)), mul(pt(k), d));
+  const line = (k: number, x: number, N: number, D: number, d: number): CIv =>
+    mul(TAU, add(mul(pt(N), add(mul(pt(k), mul(add(pt(D), pt(d)), pt(0.5))), mul(pt(d), pt((k * (k - 1)) / 2)))), mul(sub(pt(x), mul(pt(k), pt(N))), rho(k, pt(D), pt(d)))));
+  let lo = Infinity, hi = -Infinity, k0 = 0, k1 = 0;
+  if (n[0] < 0) { const a = mul(TAU, mul([n[0], Math.min(n[1], 0)], rho(0, m.D, m.d))); lo = a[0]; hi = a[1]; }
+  if (n[1] >= 0) {
+    const a = Math.max(n[0], 0), b = n[1];
+    if (n[0] >= 0) { k0 = Math.floor(a / m.N[1]); while (k0 > 0 && mul(pt(k0), pt(m.N[1]))[1] > a) k0--; }
+    k1 = Math.floor(b / m.N[0]);
+    while (mul(pt(k1 + 1), pt(m.N[0]))[0] <= b) k1++;
+    lo = Math.min(lo, line(Math.floor(a / m.N[1]), a, m.N[1], m.D[0], m.d[0])[0]);
+    for (let k = Math.max(0, k1 - 2); k <= k1; k++) hi = Math.max(hi, line(k, b, m.N[0], m.D[1], m.d[1])[1]);
+  }
+  return { len: [lo, hi], slope: mul(TAU, [rho(k0, m.D, m.d)[0], rho(k1, m.D, m.d)[1]]) };
+}
+
 function shape(ch: CheckerChain): Shape | null {
   const moving = ch.links.map((l) => l.id).filter((id) => id !== ch.ground);
   const index = new Map(moving.map((id, k) => [id, k]));
@@ -324,6 +360,7 @@ function shape(ch: CheckerChain): Shape | null {
   for (const [k, c] of couplings.entries()) {
     if (!Array.isArray(c.terms) || !c.terms.length || !ratioFine(c.offset ?? 0, false) || new Set(c.terms.map((t) => t.joint)).size !== c.terms.length ||
       !c.terms.every((t) => ratioFine(t.ratio, true) && (ch.joints.some((j) => j.id === t.joint) || isLeg(t.joint)))) return null;
+    if (!c.terms.every((t) => t.drum === undefined || (ch.joints.find((j) => j.id === t.joint)?.kind === "R" && drumFrom(t.drum)))) return null;
     const tr = c.traction;
     if (tr !== undefined) {
       // One leg term with a positive ratio between two bodies; no taut or force beside it.
@@ -388,7 +425,7 @@ function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts
 
 /** The loop equations, the joint values as functions of the unknowns, and the driver's row. With
  * several drivers, ts (when given) is each driver's own t in drivers order, in place of θ: a paving cell. */
-function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]>; betas: Map<string, readonly CIv[]> } {
+function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[], cuts = false): { rows: Dv[]; values: Map<string, Dv>; driverRow: number; wraps: Map<string, readonly CIv[]>; betas: Map<string, readonly CIv[]>; clear: CIv[] } {
   const n = s.n, zero = (): CIv[] => Array<CIv>(n).fill(Z0);
   const k0 = (x: CIv): Dv => ({ v: x, d: zero() });
   const dA = (a: Dv, b: Dv): Dv => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x, b.d[i]!)) });
@@ -467,7 +504,7 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
   const sqrtD = (a: Dv): Dv => { const v = sqrtC(a.v), h = mul(pt(0.5), recipC(v)); return { v, d: a.d.map((x) => mul(h, x)) }; };
   const recipD = (a: Dv): Dv => { const v = recipC(a.v), k = sub(Z0, mul(v, v)); return { v, d: a.d.map((x) => mul(k, x)) }; };
   const atanD = (a: Dv): Dv => { const k = recipC(add(pt(1), mul(a.v, a.v))); return { v: atanC(a.v), d: a.d.map((x) => mul(k, x)) }; };
-  const wraps = new Map<string, readonly CIv[]>(), betas = new Map<string, CIv[]>();
+  const wraps = new Map<string, readonly CIv[]>(), betas = new Map<string, CIv[]>(), clear: CIv[] = [];
   for (const l of ch.legs ?? []) {
     if (Array.isArray(l.over)) {
       // Sheaves in a row: see the header. Kept: every T², each denominator and each wrap.
@@ -496,6 +533,18 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
       }
       values.set(l.id, len);
       wraps.set(l.id, keep);
+      // Every run against every sheave of the list but its own two ends.
+      for (let k = 0; cuts && k < runs.length; k++) {
+        const { x, y, T, e } = runs[k]!, P = nodes[k]!, inv = recipC(add(mul(x.v, x.v), mul(y.v, y.v)));
+        for (let j = 1; j + 1 < nodes.length; j++) {
+          if (j === k || j === k + 1) continue;
+          const gx = sub(nodes[j]!.C[0].v, P.C[0].v), gy = sub(nodes[j]!.C[1].v, P.C[1].v);
+          const dot = add(mul(gx, x.v), mul(gy, y.v)), cr = sub(mul(x.v, gy), mul(y.v, gx));
+          const along = mul(add(mul(T.v, dot), mul(e, cr)), inv), across = add(mul(sub(mul(T.v, cr), mul(e, dot)), inv), mul(pt(P.sg), P.r));
+          const past = Math.max(0, -along[1], along[0] - T.v[1]), rj = nodes[j]!.r, sq = (a: CIv): CIv => (a[0] > 0 || a[1] < 0 ? mul(a, a) : [0, mul(a, a)[1]]);
+          clear.push(sub(add(sq(across), mul(pt(past), pt(past))), mul(rj, rj)));
+        }
+      }
       continue;
     }
     if (l.over) {
@@ -521,11 +570,16 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: 
   for (const c of ch.couplings ?? []) {
     const off = ivOf(c.offset ?? 0);
     let row = k0([-off[1], -off[0]]);
-    for (const t of c.terms) row = dA(row, dKI(values.get(t.joint)!, ivOf(t.ratio)));
+    for (const t of c.terms) {
+      const v = values.get(t.joint)!, m = t.drum ? drumFrom(t.drum) : null;
+      if (!m) { row = dA(row, dKI(v, ivOf(t.ratio))); continue; }
+      const per = recipC(pt(360)), w = woundOn(m, add(m.w, mul(v.v, per))), k = mul(w.slope, per);
+      row = dA(row, dKI({ v: w.len, d: v.d.map((x) => mul(x, k)) }, ivOf(t.ratio)));
+    }
     out.push(row);
   }
   // Several driver rows: no one row is the driver's, so no rate (chainRateOver declines).
-  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps, betas };
+  return { rows: out, values, driverRow: s.drives ? -1 : driverRow, wraps, betas, clear };
 }
 
 function invert(A: readonly (readonly number[])[]): number[][] | null {
@@ -656,9 +710,15 @@ function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "p
 
 /** Over z: every sheave leg wraps its sheave, and every stated force sign holds. */
 function ropeFault(ch: CheckerChain, s: Shape, z: readonly CIv[], theta: CIv, ts?: readonly CIv[]): ChainFault | null {
-  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length && !s.tractions.length) return null;
-  const sys = system(ch, s, z, theta, ts);
+  const drums = (ch.couplings ?? []).flatMap((c) => c.terms.filter((t) => t.drum));
+  if (!(ch.legs ?? []).some((l) => l.over) && !s.signs.length && !s.tractions.length && !drums.length) return null;
+  const sys = system(ch, s, z, theta, ts, true);
+  for (const t of drums) {
+    const m = drumFrom(t.drum)!, n = add(m.w, mul(sys.values.get(t.joint)!.v, recipC(pt(360))));
+    if (!(n[0] >= 0 && n[1] <= mul(pt(m.layers), pt(m.N[0]))[0])) return "drum";
+  }
   for (const w of sys.wraps.values()) if (!w.every((x) => x[0] > 0)) return "wrap";
+  if (!sys.clear.every((x) => x[0] > 0)) return "cross";
   for (const q of s.signs) {
     const row = sys.rows[sys.rows.length - q.back]!;
     const G = mul(add(mul(row.d[q.sx]!, pt(q.dir[0])), mul(row.d[q.sx + 1]!, pt(q.dir[1]))), pt(Math.sign(q.dir[1])));
