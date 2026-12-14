@@ -373,6 +373,8 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
 
   let firstContact: ChainContact | null = null;
   let contactRef: { seg: ChainSegment; s: LinkSolid; piece: LinkSolid["pieces"][number]; o: (typeof solidObstacles)[number] } | null = null;
+  /** A link-against-link first contact: the certified tiny segment and the two pieces (for its claim). */
+  let selfRef: { seg: ChainSegment; link: string; piece: number; other: string; opiece: number } | null = null;
   const dir = Math.sign(spec.to - spec.from);
   const provenTo = chainProof.state === "certified" ? spec.to : chainProof.certifiedTo;
   /** b's pose in the frame where a sits at its drawn pose p0 (geometry/chain-self.ts). */
@@ -455,6 +457,7 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
           : null;
         if (witness) {
           firstContact = { at: [Math.min(seg.from, witness.at), Math.max(seg.from, witness.at)], linkId: b.linkId, partId: b.partId, obstacleId: a.partId, overlapMm: witness.depthMm, withLinkId: a.linkId };
+          selfRef = { seg: witness.seg, link: b.linkId, piece: b.pieces.indexOf(pb), other: a.linkId, opiece: a.pieces.indexOf(pa) };
         } else {
           unresolvedEvidence.push({ obstacleId: a.partId, reason: a.body.grade !== "exact" || b.body.grade !== "exact" ? `self-body-is-outer:${a.linkId}/${b.linkId}` : `self-contact-unresolved:${a.linkId}/${b.linkId}`, travel: progress(seg.from) });
         }
@@ -631,11 +634,14 @@ export function checkChainMove(model: ModelState, spec: ChainMove, links: readon
   const claims = extra.witness || (state !== "clear" && state !== "blocked") ? undefined : (() => {
     const ids = [...new Set(solidObstacles.map((o) => o.id))];
     const ref = contactRef as { seg: ChainSegment; s: LinkSolid; piece: LinkSolid["pieces"][number]; o: (typeof solidObstacles)[number] } | null;
+    const sref = selfRef as { seg: ChainSegment; link: string; piece: number; other: string; opiece: number } | null;
     return obstacleClaims({ notCovered: (spec.flex ?? []).map((f) => `flex:${f.id}`), chain: spec.chain, segments: chainProof.segments, frame: { originMm: spec.frame.originMm, plane: spec.frame.plane }, clear: state === "clear",
       bodies: solids.map((s) => ({ link: s.linkId, pieces: s.pieces.map((piece) => piece.local.map(([lx, ly], i) => [lx, ly, map.toPlane(piece.convex.points[i]!)[2]] as const)) })),
       obstacles: ids.map((id) => ({ id, pieces: solidObstacles.filter((o) => o.id === id).map((o) => ({ points: o.piece.points.map((q) => map.toPlane(q)), pad: o.pad })) })),
       ...(ref && !contact?.withLinkId ? { contact: { segment: ref.seg, link: ref.s.linkId, piece: ref.s.pieces.indexOf(ref.piece), obstacle: ref.o.id,
         opiece: solidObstacles.filter((o) => o.id === ref.o.id).indexOf(ref.o) } } : {}),
+      // A Blocked run's link-against-link contact gets its certificate too (re-derived; the pair stays listed until it is).
+      ...(state === "blocked" && contact?.withLinkId && sref ? { selfContact: { segment: sref.seg, link: sref.link, piece: sref.piece, other: sref.other, opiece: sref.opiece } } : {}),
       // A Clear run claims its self-contact pairs too (link against link, re-derived); otherwise they stay listed as not covered.
       ...(state === "clear" && selfContact?.checked.length ? { self: selfContact.checked }
         : { notCovered: [...(selfContact?.checked ?? []).map(([a, b]) => `self-contact:${a}/${b}`), ...(spec.flex ?? []).map((f) => `flex:${f.id}`)] }) });

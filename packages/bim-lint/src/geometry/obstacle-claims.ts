@@ -9,7 +9,7 @@
  * A pair it cannot clear is left unclaimed: the checker then reads the run as not cleared by claims.
  */
 import { certifyChain, type ChainSegment, type PlanarChain } from "./chain";
-import { axisClears, contactHolds, hingeAxisClears, hingeContactHolds, hingeTurn, poseOfU, selfAxisClears, type DriverSpan, selfContactHolds, type ContactCert, type SelfClearClaim, type PaveSelfAxisClaim, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose, type PaveAxisClaim, type PaveCellClaim } from "./obstacle-witness";
+import { axisClears, contactHolds, hingeAxisClears, hingeContactHolds, hingeTurn, poseOfU, selfAxisClears, type DriverSpan, selfContactHolds, type ContactCert, type SelfClearClaim, type SelfContactClaim, type PaveSelfAxisClaim, type ObstacleClaimRun, type ObstacleClaims, type ObstacleClearClaim, type OP3, type OPose, type PaveAxisClaim, type PaveCellClaim } from "./obstacle-witness";
 import type { CheckerChain, CheckerSegment } from "./chain-witness";
 
 export interface ClaimsInput {
@@ -22,6 +22,8 @@ export interface ClaimsInput {
   readonly clear: boolean;
   /** The witnessed contact of a Blocked run: the tiny certified segment and the two pieces. */
   readonly contact?: { readonly segment: ChainSegment; readonly link: string; readonly piece: number; readonly obstacle: string; readonly opiece: number };
+  /** The witnessed link-against-link contact of a Blocked run: the tiny certified segment and the two moving pieces. */
+  readonly selfContact?: { readonly segment: ChainSegment; readonly link: string; readonly piece: number; readonly other: string; readonly opiece: number };
   readonly notCovered: readonly string[];
   /** Self-contact pairs the run checked: on a Clear run each piece pair gets runs of separating axes. */
   readonly self?: readonly (readonly [string, string])[];
@@ -221,6 +223,20 @@ export function obstacleClaims(input: ClaimsInput): ObstacleClaims {
       if (cert) contact = { segment: seg(k.segment), parent, link: k.link, piece: k.piece, obstacle: k.obstacle, opiece: k.opiece, cert };
     }
   }
+  // A link-against-link contact: a vertex of one piece inside the other at every pose in the tiny segment, either way round.
+  let selfContact: SelfContactClaim | undefined;
+  const sk = input.selfContact;
+  if (sk) {
+    const A = input.bodies.find((b) => b.link === sk.link)?.pieces[sk.piece], B = input.bodies.find((b) => b.link === sk.other)?.pieces[sk.opiece];
+    const lo = Math.min(sk.segment.from, sk.segment.to), hi = Math.max(sk.segment.from, sk.segment.to);
+    const parent = input.segments.findIndex((s) => Math.min(s.from, s.to) <= lo && Math.max(s.from, s.to) >= hi);
+    const about = sharedHinge(input.chain, sk.link, sk.other), sg = seg(sk.segment), pa = poseOfU(C, sg, sk.link), pb = poseOfU(C, sg, sk.other);
+    if (A && B && parent >= 0) {
+      const certs: ContactCert[] = [...A.map((_, i) => ({ kind: "body-vertex" as const, i })), ...B.map((_, j) => ({ kind: "obstacle-vertex" as const, j }))];
+      const cert = certs.find((c) => about !== undefined ? hingeContactHolds(C, sg, sk.link, A, sk.other, B, about, c) : !!pa && !!pb && selfContactHolds(pa, A, pb, B, c));
+      if (cert) selfContact = { segment: sg, parent, link: sk.link, piece: sk.piece, other: sk.other, opiece: sk.opiece, cert, ...(about !== undefined ? { about } : {}) };
+    }
+  }
   return { frame: input.frame, bodies: input.bodies, obstacles: input.obstacles, clear, contact, notCovered: input.notCovered,
-    ...(input.clear && input.self ? { self: { pairs: input.self, clear: self } } : {}) };
+    ...(input.clear && input.self ? { self: { pairs: input.self, clear: self } } : {}), ...(selfContact ? { selfContact } : {}) };
 }

@@ -510,6 +510,16 @@ class Guids {
     return this.claim(relationshipIfcGuid(this.ns, type, ends), `${type} ${ends.join(",")}`);
   }
 
+  /** The GlobalId `record` would give an element now (or gave it), without claiming it: for a Moves proof that names it. */
+  peek(el: BimElement): string {
+    const done = this.byRecord[el.id];
+    if (done !== undefined) return done;
+    const imported = importedGlobalId(el);
+    if (imported && !this.used.has(imported)) return imported;
+    const compressed = isUuid(el.id) ? uuidToIfcGuid(el.id) : null;
+    return compressed && !this.used.has(compressed) ? compressed : derivedIfcGuid(this.ns, `element:${el.id}`);
+  }
+
   /** Imported id, else the UUID id compressed, else derived from the id. */
   record(el: BimElement): string {
     const imported = importedGlobalId(el);
@@ -646,6 +656,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   const missingProxyClasses = new Map<string, number>();
   const warn = (s: string) => warnings.push(s);
   const proofOf = new Map<string, MoveProofRecord>();
+  /** The GlobalIds a proof's Elements gave the elements it names, checked against what they got once all are written. */
+  const proofNames: { proof: string; id: string; guid: string }[] = [];
   for (const p of opts.moveProofs ?? []) {
     if (proofOf.has(p.elementId)) warn(`Two Moves proofs name ${p.elementId}; the last one is written.`);
     proofOf.set(p.elementId, p);
@@ -890,7 +902,13 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     // A proof set comes only from a proof record, never from a stored value.
     bag.psets.delete(MOVE_PROOF_SET);
     const proof = proofOf.get(key);
-    if (proof) moveProofSet(bag, proof);
+    if (proof) moveProofSet(bag, proof, (id) => {
+      const named = els[id];
+      if (!named) return undefined;
+      const g = guids.peek(named);
+      proofNames.push({ proof: key, id, guid: g });
+      return g;
+    });
     if (bag.empty) return [];
     const written = writeSets(g, units, bag, (name) => guids.derived(`set:${key}:${name}`));
     for (const w of written) {
@@ -2236,6 +2254,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   // Only fittings that are in the file: one whose writer failed was taken back with its covering.
   const shapeless = [...shapelessInsulation].filter((id) => guids.byRecord[id] !== undefined).length;
   const unproven = [...proofOf.keys()].filter((id) => guids.byRecord[id] === undefined).sort();
+  for (const n of proofNames) {
+    const got = guids.byRecord[n.id];
+    if (got !== n.guid) warn(`The Moves proof on ${n.proof} names ${n.id} as GlobalId ${n.guid}, but ${got === undefined ? "it is not in the file" : `it was written as ${got}`}; a re-check will find it missing.`);
+  }
   if (unproven.length > 0) warn(`${unproven.length} Moves proof${unproven.length === 1 ? " names an element" : "s name elements"} not in the file, so not written: ${unproven.slice(0, 5).join(", ")}${unproven.length > 5 ? ", …" : ""}.`);
   if (shapeless > 0) warn(`Insulation on ${shapeless} fitting${shapeless === 1 ? " is" : "s is"} in the file with its thickness and material but no shape: a shape around a fitting isn't written yet.`);
   return {

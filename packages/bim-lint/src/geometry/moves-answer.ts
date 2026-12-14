@@ -256,6 +256,8 @@ export function checkWitness(w: MoveWitness): WitnessCheck {
       if (!o.ok) return { status: "rejected", reason: o.reason, detail: o.detail };
       if (o.contact && (Math.min(o.contact.at[0], o.contact.at[1]) < Math.min(w.driver.from, to) || Math.max(o.contact.at[0], o.contact.at[1]) > Math.max(w.driver.from, to)))
         return { status: "rejected", reason: "obstacle-contact", detail: "the contact lies past the certified travel" };
+      if (o.selfContact && (Math.min(o.selfContact.at[0], o.selfContact.at[1]) < Math.min(w.driver.from, to) || Math.max(o.selfContact.at[0], o.selfContact.at[1]) > Math.max(w.driver.from, to)))
+        return { status: "rejected", reason: "obstacle-contact", detail: "the self-contact lies past the certified travel" };
       const { ok: _ok, ...rest } = o;
       obstacles = rest;
     }

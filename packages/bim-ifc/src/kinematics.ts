@@ -27,6 +27,12 @@
  * certified travel) are for other tools to read; the re-check trusts only the witness and refuses a
  * summary that disagrees with it.
  *
+ * Elements (Moves proofs, part three): a chain or paving witness names its moving bodies and obstacles by model id.
+ * `Elements` lists them, each with the IFC GlobalId the exporter gave it in this file (export.ts fills it), so the
+ * receiving office can match them to its own model's elements by GlobalId (bim-lint `recheckImportedProof`). The
+ * list is the sender's word about which element is which; the re-check compares the geometry itself. Written only
+ * when the record has elements, so a set without them is byte-for-byte as before.
+ *
  * Runtime-pure: no kernel import (PropertyBag is a type only), so a toy page can use it as is.
  */
 import type { PropertyBag, PropertyInput } from "./properties";
@@ -63,6 +69,19 @@ export interface MoveProofRequirement {
   readonly status: string;
 }
 
+/** An element the witness names: a moving body (a chain link, with the pose it is drawn at) or an obstacle. */
+export interface MoveProofElement {
+  /** The model id the witness uses (an obstacle's id; the part a link is mapped to). */
+  readonly id: string;
+  readonly role: "body" | "obstacle";
+  /** A body's link in the witness. */
+  readonly link?: string;
+  /** A body's drawn pose in the witness's plane (x, y mm, deg): where the model has it. */
+  readonly drawn?: { readonly x: number; readonly y: number; readonly deg: number };
+  /** Its GlobalId in the exported file (export.ts fills it; absent when the element was not written). */
+  readonly globalId?: string;
+}
+
 /** One proof for one element, as Moves gave it (bim-lint `moveProofRecord` builds it from an answer). */
 export interface MoveProofRecord {
   readonly elementId: string;
@@ -77,6 +96,8 @@ export interface MoveProofRecord {
   readonly witness: { readonly schema: string; readonly digest: string };
   /** Who produced it, e.g. "MutinyBIM Moves (bim-lint checks.move)". */
   readonly producer: string;
+  /** The model elements the witness names (chain and paving witnesses with claims). */
+  readonly elements?: readonly MoveProofElement[];
 }
 
 const text = (name: string, value: string): PropertyInput => ({ kind: "text", name, value });
@@ -94,6 +115,7 @@ export function moveProofProperties(r: MoveProofRecord): PropertyInput[] {
     text("DriverKind", r.driver.kind),
     num("DriverTo", r.driver.to),
     text("DriverUnit", r.driver.unit),
+    ...(r.elements ? [text("Elements", json(r.elements))] : []),
     text("MoveKind", r.kind),
     text("Note", MOVE_PROOF_NOTE),
     text("Producer", r.producer),
@@ -108,9 +130,16 @@ export function moveProofProperties(r: MoveProofRecord): PropertyInput[] {
   return props;
 }
 
-/** Put a record's set in an element's bag (export.ts does this for `moveProofs`). */
-export function moveProofSet(bag: PropertyBag, r: MoveProofRecord): void {
-  for (const p of moveProofProperties(r)) bag.set(MOVE_PROOF_SET, p);
+/**
+ * Put a record's set in an element's bag (export.ts does this for `moveProofs`). `globalIdOf` gives the GlobalId
+ * each named element has in this file (undefined when it isn't written); it fills `Elements`' globalId.
+ */
+export function moveProofSet(bag: PropertyBag, r: MoveProofRecord, globalIdOf?: (id: string) => string | undefined): void {
+  const elements = r.elements && globalIdOf ? r.elements.map((e) => {
+    const { globalId: _old, ...rest } = e, g = globalIdOf(e.id);
+    return g === undefined ? rest : { ...rest, globalId: g };
+  }) : r.elements;
+  for (const p of moveProofProperties(elements === r.elements ? r : { ...r, elements })) bag.set(MOVE_PROOF_SET, p);
 }
 
 // ---------------------------------------------------------------- import
@@ -128,6 +157,8 @@ export interface ReportedMoveProof {
   readonly witnessDigest: string | null;
   readonly producer: string | null;
   readonly setVersion: string | null;
+  /** `Elements` as written (parsed JSON), or null when the set has none. */
+  readonly elements: unknown;
 }
 
 export interface ImportedMoveProof {
@@ -196,6 +227,7 @@ function readOne(el: ReadEntity, values: ReadonlyMap<string, StepToken | undefin
     requirements: Array.isArray(requirements) ? requirements.map((r: unknown) => (r && typeof r === "object" && Array.isArray((r as { achieved?: unknown }).achieved)
       ? { ...r, achieved: ((r as { achieved: unknown[] }).achieved).map((x) => (x === null ? Infinity : x)) } : r)) : requirements,
     witnessSchema: s("WitnessSchema"), witnessDigest: s("WitnessDigest"), producer: s("Producer"), setVersion: s("SetVersion"),
+    elements: values.has("Elements") ? parsed("Elements") : null,
   };
   return {
     element: { globalId: strOf(el.args[0]), entity: el.type, name: strOf(el.args[2]), step: el.id },

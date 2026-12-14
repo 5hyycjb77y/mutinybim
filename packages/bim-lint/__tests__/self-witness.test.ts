@@ -60,12 +60,45 @@ describe("a chain's self-contact pairs are claimed and re-derived", () => {
     expect(reason(reseal(clear.proof.witness, { ...claims, self: { ...claims.self!, pairs: [["A", "A"]] } }))).toBe("obstacle-input");
   });
 
-  it("a Blocked run carries no self claims: its pairs stay listed as not covered, as before", () => {
+  it("a Blocked run carries no self clear claims: its pairs stay listed as not covered in the witness", () => {
     const blocked = checkChainMove(screenModel(), screenSpec(40, {}), []);
     expect(blocked.state).toBe("blocked");
     const c = blocked.proof.witness.obstacles as ObstacleClaims;
     expect(c.self).toBeUndefined();
     expect(c.notCovered).toEqual(["self-contact:A/C"]);
+  });
+});
+
+describe("a Blocked run's link-against-link contact is witnessed and re-derived (Moves proofs, part three)", () => {
+  const blocked = checkChainMove(screenModel(), screenSpec(40, {}), []);
+  const claims = blocked.proof.witness.obstacles as ObstacleClaims;
+  const sc = claims.selfContact!;
+
+  it("leaf C into leaf A: a vertex certificate on the contact's tiny segment, re-derived, and the pair no longer listed as not covered", () => {
+    expect(blocked.state).toBe("blocked");
+    expect(sc).toMatchObject({ link: "C", other: "A", cert: { kind: expect.any(String) } });
+    expect(claims.notCovered).toEqual(["self-contact:A/C"]);
+    const v = checkWitness(blocked.proof.witness);
+    expect(v).toMatchObject({ status: "ok", obstacles: { contact: null, notCovered: [], selfContact: { links: ["C", "A"] } } });
+    if (v.status === "ok") expect(v.obstacles!.selfContact!.at[0]).toBeGreaterThanOrEqual(blocked.firstContact!.at[0]);
+  });
+
+  it("a forged certificate (a vertex that is not inside), resealed, is refused", () => {
+    const n = sc.cert.kind === "body-vertex" ? { kind: "body-vertex" as const, i: (sc.cert.i + 2) % 8 } : { kind: "obstacle-vertex" as const, j: ((sc.cert as { j: number }).j + 2) % 8 };
+    expect(reason(reseal(blocked.proof.witness, { ...claims, selfContact: { ...sc, cert: n } }))).toBe("obstacle-contact");
+  });
+
+  it("a claim naming a pair the run did not check, or a segment off the branch, is refused", () => {
+    expect(reason(reseal(blocked.proof.witness, { ...claims, notCovered: [] }))).toBe("obstacle-input");
+    expect(reason(reseal(blocked.proof.witness, { ...claims, selfContact: { ...sc, parent: 0 } }))).toBe("obstacle-branch");
+  });
+
+  it("across a hinge the two share: the overlap is read across the hinge", () => {
+    const touch = checkChainMove(screenModel(), screenSpec(20, { pairs: [["A", "B"]], adjacent: true }), []);
+    expect(touch.state).toBe("blocked");
+    const c = touch.proof.witness.obstacles as ObstacleClaims;
+    expect(c.selfContact).toMatchObject({ about: "ab" });
+    expect(checkWitness(touch.proof.witness)).toMatchObject({ status: "ok", obstacles: { notCovered: [], selfContact: { links: expect.any(Array) } } });
   });
 });
 

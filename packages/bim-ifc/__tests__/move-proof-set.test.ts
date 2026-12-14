@@ -98,4 +98,17 @@ describe("MutinyBIM_MoveProof: export and import (Moves roadmap step 10)", () =>
     expect(p!.problems.some((s) => s.startsWith("Verdict"))).toBe(true);
     expect(p!.problems).toContain("Assumptions is not JSON");
   });
+  it("Elements: each named element gets the GlobalId this file gave it; a set without Elements has none, and one not in the file is warned of", () => {
+    const m = walls();
+    const out = exportWith(m, [record("wall-1", { elements: [{ id: "wall-1", role: "body", link: "A", drawn: { x: 0, y: 0, deg: 0 } }, { id: "wall-2", role: "obstacle" }, { id: "ghost", role: "obstacle" }] }), record("wall-2")]);
+    const [a, b] = readMoveProofs(out.text);
+    expect(a!.reported.elements).toEqual([
+      { id: "wall-1", role: "body", link: "A", drawn: { x: 0, y: 0, deg: 0 }, globalId: out.report.globalIds["wall-1"] },
+      { id: "wall-2", role: "obstacle", globalId: out.report.globalIds["wall-2"] },
+      { id: "ghost", role: "obstacle" },
+    ]);
+    expect(b!.reported.elements).toBeNull();
+    expect(moveProofProperties(record("wall-2")).some((p) => p.name === "Elements")).toBe(false);
+    expect(out.report.warnings.filter((w) => w.includes("names ghost"))).toEqual([]);
+  });
 });
