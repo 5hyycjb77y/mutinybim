@@ -107,3 +107,31 @@ it("keeps a missing gap distinct from an explicit flush mount, and rechecks back
     expect(stock(edit(command)).rows[0]?.bands).toBeNull();
   }
 });
+
+it("withholds a wall panel's bands when it is rotated in place away from its host face", () => {
+  const before = withSources([lab]);
+  const rotated = edit({ type: "rotate_elements", ids: [first], angleDeg: 90 }, before);
+  expect(stock(before).rows[0]?.basis).toBe("Source match");
+  expect(rotated.elements[first]).toMatchObject({ host: { kind: "wall_face" } });
+  expect(stock(rotated).rows[0]).toMatchObject({ basis: "Not proven / mount", bands: null });
+  expect(stock(rotated).cuts).toEqual(stock(before).cuts);
+  expect(stock(edit({ type: "rotate_elements", ids: [first], angleDeg: -90 }, rotated)).rows[0]?.basis).toBe("Source match");
+});
+
+it("withholds a cloud's report when either its anchor or its plane moves out of overlap", () => {
+  const id = "ac-201-C01";
+  const cloud = model.elements[id];
+  if (cloud?.kind !== "part" || !cloud.planeId) throw new Error("Missing cloud mount");
+  const cloudReport: AcousticReport = { ...lab, product: "Cloud 50", mount: "cloud", gapMm: 80 };
+  const before = edit({ type: "set_parameters", scope: "type", id, values: { ac_reports: JSON.stringify([cloudReport]) } });
+  const row = (m: ModelState) => treatmentTakeoff(m.elements, [id]).rows[0];
+  expect(row(before)).toMatchObject({ basis: "Source match", bands: lab.bands });
+  const moved = edit({ type: "move_elements", ids: [id], delta: { x: 5000, y: 0 } }, before);
+  const resized = edit({ type: "set_mounting_plane", planeId: cloud.planeId,
+    corner1: { x: cloud.position.x + 500, y: cloud.position.y + 500 },
+    corner2: { x: cloud.position.x + 1000, y: cloud.position.y + 1000 } }, before);
+  for (const changed of [moved, resized]) {
+    expect(changed.elements[id]).toMatchObject({ planeId: cloud.planeId, offsetMm: cloud.offsetMm });
+    expect(row(JSON.parse(JSON.stringify(changed)))).toMatchObject({ basis: "Not proven / mount", bands: null });
+  }
+});
