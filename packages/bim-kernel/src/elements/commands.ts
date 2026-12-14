@@ -28,7 +28,7 @@ import { elementTypeSize, starterElementType, starterTypeRecord } from "./starte
 import { WALLS_END_ATTACHMENT_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "../contract-features";
 import { executeLineEndCommand, isLineEndCommand, lineEndCommandSchemas } from "../joins/end-commands";
 import { currentSchemaVersion } from "../schema-version/registry";
-import { draftElements } from "../store";
+import { draftElements, elementsOfKind } from "../store";
 import { strictCommands } from "../strict-commands";
 import { GLOBAL_PARTITION } from "../partition";
 import { OPENING_SILL_KEY, hostLineOf, openingSillMm, openingWallFit } from "../hosting/rows";
@@ -517,12 +517,13 @@ function applyElementType(
       return { next: { ...typed, size: { x, y }, ...(height !== undefined ? { height } : {}) }, resized };
     }
     case "opening": {
-      if (sameType || (size?.widthMm === undefined && size?.heightMm === undefined)) return { next: typed, resized: false };
-      const nextWidth = size.widthMm !== undefined ? roundDim(size.widthMm) : typed.width;
-      const nextHeight = size.heightMm !== undefined ? roundDim(size.heightMm) : typed.height;
-      if (nextWidth !== typed.width || nextHeight !== typed.height) {
+      if (sameType) return { next: typed, resized: false };
+      const nextWidth = size?.widthMm !== undefined ? roundDim(size.widthMm) : typed.width;
+      const nextHeight = size?.heightMm !== undefined ? roundDim(size.heightMm) : typed.height;
+      const resized = nextWidth !== typed.width || nextHeight !== typed.height;
+      if (resized || (base.kind === "opening" && openingSillMm(typed, working) !== openingSillMm(base, working))) {
         checkResizedOpening(typed, nextWidth, nextHeight, working, model);
-        return { next: { ...typed, width: nextWidth, height: nextHeight }, resized: true };
+        return { next: { ...typed, width: nextWidth, height: nextHeight }, resized };
       }
       return { next: typed, resized: false };
     }
@@ -778,7 +779,11 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         for (const el of targets) {
           const base = current(el);
           if (command.typeId === null) {
-            write(el, clearElementType(base));
+            const cleared = clearElementType(base);
+            if (base.kind === "opening" && cleared.kind === "opening" && openingSillMm(cleared, working) !== openingSillMm(base, working)) {
+              checkResizedOpening(cleared, cleared.width, cleared.height, working, model);
+            }
+            write(el, cleared);
             continue;
           }
           const applied = applyElementType(base, asElementId(command.typeId), newType, drawnSize, working, model);
@@ -826,7 +831,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           }
           return merged;
         };
-        const openingSillEdits: Opening[] = [];
+        const openingSillEdits = new Map<ElementId, Opening>();
+        const changedSillTypes = new Set<ElementId>();
         for (const el of targets) {
           if (el.kind === "part") {
             const effValues = resolveChangesFor(el, el.values);
@@ -877,12 +883,22 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           const sill = effValues[OPENING_SILL_KEY];
           if (next.kind === "opening" && sill !== undefined) {
             if (sill === null && next.typeId !== undefined) reader.find(next.typeId);
-            openingSillEdits.push(next);
+            openingSillEdits.set(next.id, next);
+          } else if (next.kind === "element_type" && sill !== undefined && next.values?.[OPENING_SILL_KEY] !== base.values?.[OPENING_SILL_KEY]) {
+            changedSillTypes.add(next.id);
           }
         }
         // A clear may inherit from a type also edited by this command. Check
         // wall fit against the complete draft before returning any writes.
-        for (const opening of openingSillEdits) {
+        if (changedSillTypes.size > 0) {
+          // Query the kind index once for the batch. An explicit sill masks the type.
+          for (const opening of elementsOfKind(working, "opening")) {
+            if (opening.typeId === undefined || !changedSillTypes.has(opening.typeId) || opening.values?.[OPENING_SILL_KEY] !== undefined) continue;
+            reader.find(opening.id);
+            openingSillEdits.set(opening.id, opening);
+          }
+        }
+        for (const opening of openingSillEdits.values()) {
           const host = reader.find(asElementId(opening.hostId));
           const what = `${opening.openingType.replace(/_/g, " ")}${opening.mark ? ` ${opening.mark}` : ""}`;
           const { problem } = openingWallFit(opening, working, {

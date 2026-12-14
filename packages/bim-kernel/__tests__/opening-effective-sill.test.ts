@@ -82,6 +82,37 @@ describe("opening mutations fit the same effective sill as the host void", () =>
     });
   }
 
+  it("refuses a higher sill on a new type even when neither dimension changes", () => {
+    const m = wall();
+    m.ok(create(1700));
+    openingType(m, "high", 1100);
+    expectOverHead(m, retype("high"));
+    expect(voidRange(m)).toEqual([900, 2600]);
+    m.ok(edit(400));
+    m.ok(retype("high"));
+    expect(voidRange(m)).toEqual([400, 2100]);
+  });
+
+  it("refuses to clear a type when the default sill no longer fits", () => {
+    const m = wall();
+    openingType(m, "low", 400);
+    m.ok(create(1900, "low"));
+    expectOverHead(m, retype(null));
+    expect(voidRange(m)).toEqual([400, 2300]);
+  });
+
+  it("checks a type-only edit against inheriting windows but ignores overridden sills", () => {
+    const m = wall();
+    openingType(m, "low", 400);
+    m.ok(create(1900, "low"));
+    const changeType = { ...edit(900), elementIds: ["low"] };
+    expectOverHead(m, changeType);
+    expect(voidRange(m)).toEqual([400, 2300]);
+    m.ok(edit(500));
+    m.ok(changeType);
+    expect(voidRange(m)).toEqual([500, 2400]);
+  });
+
   const bulkClearOrders = [["op", "window-type"], ["window-type", "op"]];
   it.each(bulkClearOrders)("clears %s and %s using the final default sill", (first, second) => {
     const m = wall();
