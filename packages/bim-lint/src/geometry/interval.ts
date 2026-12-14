@@ -10,7 +10,7 @@
  */
 export type I = readonly [number, number];
 // Local bindings: under Jest's vm context every Math.x / Number.x is a global-interceptor lookup.
-const { abs, min, max, cos, sin, sqrt, floor, ceil, atan, PI } = Math;
+const { abs, min, max, cos, sin, sqrt, floor, ceil, atan, exp, log, PI } = Math;
 const { EPSILON } = Number;
 const isFin = Number.isFinite;
 const INF = Number.POSITIVE_INFINITY;
@@ -108,3 +108,33 @@ export const atanI = (t: I): I => {
   const lo = atan(t[0]), hi = atan(t[1]);
   return [lo - 4 * (abs(lo) * EPSILON + ETA), hi + 4 * (abs(hi) * EPSILON + ETA)];
 };
+
+// --- ln, exp and pow (round 18: Basquin S–N, Marin's ka = a·Sut^b, Smith's notch Kt) ------------------------------
+// Math.exp and Math.log are monotone but not correctly rounded (ECMA-262 bounds neither), so each end is widened by
+// 4 ulps each way, as cos and sin are: the enclosures are as good as the engine's libm, no better.
+const widenLo = (v: number) => v - 4 * (abs(v) * EPSILON + ETA);
+const widenHi = (v: number) => v + 4 * (abs(v) * EPSILON + ETA);
+/** e^x over any interval: increasing, so the ends, widened; the lower end is never below 0. */
+export const expI = (x: I): I => [max(0, widenLo(exp(x[0]))), x[1] === INF ? INF : widenHi(exp(x[1]))];
+/**
+ * ln x over x ∩ (0, ∞): increasing, so the ends, widened. A lower end at or below 0 gives −∞ there. An x with no
+ * positive point has no logarithm: the whole line, the "unknown" answer (as recip's for a y holding 0).
+ */
+export function lnI(x: I): I {
+  if (!(x[1] > 0)) return [-INF, INF];
+  return [x[0] > 0 ? widenLo(log(x[0])) : -INF, x[1] === INF ? INF : widenHi(log(x[1]))];
+}
+/**
+ * x^y for x ∩ [0, ∞) and any y, as e^(y·ln x). y = [0, 0] gives exactly [1, 1] (0^0 = 1 by convention); x touching 0
+ * with y > 0 reaches 0. An x with no point ≥ 0, or y straddling 0 with x touching 0, gives the whole line.
+ */
+export function powI(x: I, y: I): I {
+  if (y[0] === 0 && y[1] === 0 && isFin(x[0]) && isFin(x[1])) return ONE;
+  if (!(x[1] >= 0)) return [-INF, INF];
+  if (x[0] <= 0) {
+    if (!(y[0] > 0)) return [-INF, INF];
+    if (x[1] === 0) return ZERO;
+    return [0, expI(mul(y, lnI([x[1], x[1]])))[1]];
+  }
+  return expI(mul(y, lnI(x)));
+}
