@@ -218,7 +218,7 @@ interface Dv { readonly v: CIv; readonly d: readonly CIv[] }
 interface Shape {
   readonly n: number; readonly index: ReadonlyMap<string, number>; readonly rDriver: boolean; readonly corners: ReadonlyMap<string, readonly P2[]>;
   /** Several drivers: joint id → its path in driver space and whether it is a hinge. Null for one driver. */
-  readonly drives: ReadonlyMap<string, { readonly from: number; readonly to: number; readonly r: boolean }> | null;
+  readonly drives: ReadonlyMap<string, { readonly from: number; readonly to: number; readonly r: boolean; readonly k: number }> | null;
   readonly paths: ReadonlyMap<string, { readonly path: CPath; readonly slot: number; readonly e: CIv }>;
   readonly screws: ReadonlyMap<string, { readonly slot: number; readonly lead: CIv; readonly lash: CIv }>;
 }
@@ -240,7 +240,7 @@ function shape(ch: CheckerChain): Shape | null {
   const couplings = ch.couplings ?? [], legs = ch.legs ?? [];
   const pathJoints = ch.joints.filter((j) => j.kind === "C"), screwJoints = ch.joints.filter((j) => j.kind === "H");
   const n = 3 * moving.length + pathJoints.length + screwJoints.length;
-  let drives: Map<string, { from: number; to: number; r: boolean }> | null = null;
+  let drives: Map<string, { from: number; to: number; r: boolean; k: number }> | null = null;
   if (ch.drivers !== undefined) {
     const ds = ch.drivers;
     if (!Array.isArray(ds) || !ds.length || ds[0]?.joint !== ch.driver) return null;
@@ -248,7 +248,7 @@ function shape(ch: CheckerChain): Shape | null {
     for (const d of ds) {
       const j = ch.joints.find((x) => x.id === d?.joint);
       if (!j || drives.has(j.id) || !Number.isFinite(d.from) || !Number.isFinite(d.to)) return null;
-      drives.set(j.id, { from: d.from, to: d.to, r: j.kind === "R" });
+      drives.set(j.id, { from: d.from, to: d.to, r: j.kind === "R", k: drives.size });
     }
   }
   if (!driver || index.size !== moving.length || 2 * ch.joints.length + screwJoints.length + (drives?.size ?? 1) + couplings.length !== n) return null;
@@ -298,12 +298,13 @@ function shape(ch: CheckerChain): Shape | null {
   return { n, index, rDriver: !drives && driver.kind === "R", drives, corners, paths, screws };
 }
 
-function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): Dv[] {
-  return system(ch, s, u, theta).rows;
+function equations(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): Dv[] {
+  return system(ch, s, u, theta, ts).rows;
 }
 
-/** The loop equations, the joint values as functions of the unknowns, and the driver's row. */
-function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): { rows: Dv[]; values: Map<string, Dv>; driverRow: number } {
+/** The loop equations, the joint values as functions of the unknowns, and the driver's row. With
+ * several drivers, ts (when given) is each driver's own t in drivers order, in place of θ: a paving cell. */
+function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv, ts?: readonly CIv[]): { rows: Dv[]; values: Map<string, Dv>; driverRow: number } {
   const n = s.n, zero = (): CIv[] => Array<CIv>(n).fill(Z0);
   const k0 = (x: CIv): Dv => ({ v: x, d: zero() });
   const dA = (a: Dv, b: Dv): Dv => ({ v: add(a.v, b.v), d: a.d.map((x, i) => add(x, b.d[i]!)) });
@@ -338,7 +339,7 @@ function system(ch: CheckerChain, s: Shape, u: readonly CIv[], theta: CIv): { ro
   for (const j of ch.joints) {
     const rel = dS(angle(j.b), angle(j.a)), dv = s.drives?.get(j.id);
     // One driver: θ. Several: from + t·(to − from), radians for a hinge; θ is then t.
-    const along = dv ? add(pt(dv.from), mul(theta, sub(pt(dv.to), pt(dv.from)))) : null;
+    const along = dv ? add(pt(dv.from), mul(ts ? ts[dv.k]! : theta, sub(pt(dv.to), pt(dv.from)))) : null;
     const goal: CIv | null = s.drives ? (along && dv!.r ? mul(along, RAD) : along) : j.id === ch.driver ? theta : null;
     const drives = goal !== null;
     if (j.kind === "C") {
@@ -414,14 +415,14 @@ function invert(A: readonly (readonly number[])[]): number[][] | null {
   return Y.every((r) => r.every(Number.isFinite)) ? Y : null;
 }
 
-/** K(X) over Θ with m = mid X and Y = J(m, θm)⁻¹; null if Y is unusable. */
-function krawczyk(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, thetaMid: number): CIv[] | null {
+/** K(X) over Θ with m = mid X and Y = J(m, θm)⁻¹; null if Y is unusable. A paving cell: over ts, Y at tsMid. */
+function krawczyk(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, thetaMid: number, ts?: readonly CIv[], tsMid?: readonly number[]): CIv[] | null {
   const m = X.map(midOf);
-  const Jm = equations(ch, s, m.map(pt), pt(thetaMid)).map((e) => e.d.map(midOf));
+  const Jm = equations(ch, s, m.map(pt), pt(thetaMid), tsMid?.map(pt)).map((e) => e.d.map(midOf));
   const Y = invert(Jm);
   if (!Y) return null;
-  const Fm = equations(ch, s, m.map(pt), theta).map((e) => e.v);
-  const JX = equations(ch, s, X, theta).map((e) => e.d);
+  const Fm = equations(ch, s, m.map(pt), theta, ts).map((e) => e.v);
+  const JX = equations(ch, s, X, theta, ts).map((e) => e.d);
   return X.map((_, i) => {
     let acc = pt(m[i]!);
     for (let k = 0; k < s.n; k++) acc = sub(acc, mul(pt(Y[i]![k]!), Fm[k]!));
@@ -434,10 +435,10 @@ function krawczyk(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, the
   });
 }
 
-function contract(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, thetaMid: number, steps: number): CIv[] {
+function contract(ch: CheckerChain, s: Shape, X: readonly CIv[], theta: CIv, thetaMid: number, steps: number, ts?: readonly CIv[], tsMid?: readonly number[]): CIv[] {
   let z = [...X];
   for (let i = 0; i < steps; i++) {
-    const K = krawczyk(ch, s, z, theta, thetaMid);
+    const K = krawczyk(ch, s, z, theta, thetaMid, ts, tsMid);
     if (!K) break;
     z = z.map((x, k) => meet(K[k]!, x));
   }
@@ -468,7 +469,7 @@ function jointValues(ch: CheckerChain, s: Shape, z: readonly CIv[]): Map<string,
   return out;
 }
 
-function poseBoxesHold(s: Shape, z: readonly CIv[], seg: CheckerSegment): boolean {
+function poseBoxesHold(s: Shape, z: readonly CIv[], seg: Pick<CheckerSegment, "u" | "poses">): boolean {
   for (const [id, k] of s.index) {
     const extra = poseSlack(s, seg.u, Math.max(0, ...(s.corners.get(id) ?? [[0, 0] as P2]).map((q) => Math.hypot(q[0], q[1]))));
     const stored = seg.poses[id]?.box;
@@ -494,14 +495,16 @@ function pressureHolds(s: Shape, z: readonly CIv[], j: Extract<CheckerChain["joi
   return least >= Math.cos(j.pressure!.maxDeg * Math.PI / 180) * (1 + 1e-12);
 }
 
-function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFault | CIv[] {
-  const lo = Math.min(seg.from, seg.to), hi = Math.max(seg.from, seg.to);
-  const toSolver = (a: number, b: number): CIv => (s.rDriver ? mul([a, b], RAD) : [a, b]);
-  const theta = toSolver(lo, hi), thetaMid = midOf(theta);
-  const K = krawczyk(ch, s, seg.box, theta, thetaMid);
+/**
+ * Steps 1 and 2 for one box (a segment's, or a paving cell's over ts): Krawczyk with the checker's own
+ * m and Y, its own contracted enclosure z inside the stored u, the joint values, stops and link boxes.
+ * Returns z, or the fault.
+ */
+function proveBox(ch: CheckerChain, s: Shape, seg: Pick<CheckerSegment, "u" | "poses" | "joints" | "box">, theta: CIv, thetaMid: number, ts?: readonly CIv[], tsMid?: readonly number[]): ChainFault | CIv[] {
+  const K = krawczyk(ch, s, seg.box, theta, thetaMid, ts, tsMid);
   if (!K || !K.every((k, i) => inside(k, seg.box[i]!))) return "krawczyk";
   // More passes than the solver's three, so the checker's own z is at least as tight as what it stored.
-  const z = contract(ch, s, K.map((k, i) => meet(k, seg.box[i]!)), theta, thetaMid, 8);
+  const z = contract(ch, s, K.map((k, i) => meet(k, seg.box[i]!)), theta, thetaMid, 8, ts, tsMid);
   if (!z.every((x, i) => held(x, seg.u[i]!))) return "enclosure";
   for (const [id, v] of jointValues(ch, s, z)) {
     const stored = seg.joints[id], j = ch.joints.find((x) => x.id === id)!;
@@ -515,6 +518,15 @@ function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFau
     if ((j.stops?.min !== undefined && !(v[0] >= j.stops.min)) || (j.stops?.max !== undefined && !(v[1] <= j.stops.max))) return "stop";
   }
   if (!poseBoxesHold(s, z, seg)) return "pose";
+  return z;
+}
+
+function checkSegment(ch: CheckerChain, s: Shape, seg: CheckerSegment): ChainFault | CIv[] {
+  const lo = Math.min(seg.from, seg.to), hi = Math.max(seg.from, seg.to);
+  const toSolver = (a: number, b: number): CIv => (s.rDriver ? mul([a, b], RAD) : [a, b]);
+  const theta = toSolver(lo, hi), thetaMid = midOf(theta);
+  const z = proveBox(ch, s, seg, theta, thetaMid);
+  if (typeof z === "string") return z;
   // The stored end root is what the next segment joins on and what a consumer reads as
   // the pose at `to`: the checker's own end root must lie inside it.
   const te = toSolver(seg.to, seg.to);
@@ -620,4 +632,228 @@ export function chainRateOver(ch: CheckerChain, seg: { readonly from: number; re
   let rate: CIv = pt(0);
   for (let j = 0; j < n; j++) rate = add(rate, mul(outD.d[j]!, V[j]!));
   return { out, rate };
+}
+
+/*
+ * A paving of the drivers' box (chain.ts paveChain). Each driver k has its own t_k ∈ [0, 1] and row
+ * value_k = from_k + t_k·(to_k − from_k), restated here from the declared drivers. The checker:
+ *  1. Tiling: the cells' t boxes lie in [0, 1]^k, their interiors are pairwise disjoint and their
+ *     volumes sum to exactly 1 (cell edges must be multiples of 2^-40, summed as integers), so the
+ *     certified and Not proven cells together are the whole box and nothing is left out.
+ *  2. Every certified cell, over its whole t box: steps 1 and 2 above (Krawczyk with its own m and
+ *     Y = J(m, mid T)⁻¹, its own enclosure inside the stored u, joints, stops, link boxes).
+ *  3. Every pair of certified cells that shares a face (found here from the t boxes, not read from the
+ *     proof) joins: one's own enclosure contracted over the face lies strictly inside the other's box,
+ *     where that root is unique. And the certified cells are connected through shared faces. So they
+ *     carry one continuous branch over their union.
+ *  4. Contact claims, when a scene is given: a clear cell names, per body piece and obstacle, an axis
+ *     on which the piece's swept vertex boxes (from the checker's own z) and the obstacle project apart;
+ *     a blocked cell names a body point (λ between two vertices of a piece) that lies strictly inside
+ *     the obstacle for every pose in z. A cell with no claim, or "unresolved", claims nothing.
+ */
+export interface CheckerScene {
+  /** Convex pieces of each link's body, in the link's frame. */
+  readonly bodies: readonly { readonly link: string; readonly pieces: readonly (readonly P2[])[] }[];
+  readonly obstacles: readonly ({ readonly id: string; readonly kind: "polygon"; readonly points: readonly P2[] } | { readonly id: string; readonly kind: "circle"; readonly center: P2; readonly radius: number })[];
+}
+export type CheckerContact =
+  | { readonly verdict: "clear"; readonly axes: readonly { readonly body: number; readonly piece: number; readonly obstacle: number; readonly axis: P2 }[] }
+  | { readonly verdict: "blocked"; readonly at: { readonly body: number; readonly piece: number; readonly i: number; readonly j: number; readonly lambda: number; readonly obstacle: number } }
+  | { readonly verdict: "unresolved" };
+export type CheckerCell =
+  | ({ readonly state: "certified"; readonly t: readonly CIv[]; readonly contact?: CheckerContact } & Pick<CheckerSegment, "u" | "poses" | "joints" | "box">)
+  | { readonly state: "not-proven"; readonly t: readonly CIv[] };
+export type PaveFault = ChainFault | "tiling" | "unjoined" | "contact";
+export type PaveVerdict = { ok: true; certified: number; joins: number; clear: number; blocked: number } | { ok: false; cell: number; reason: PaveFault };
+
+/** The face two t boxes share (one axis pinned), or null. */
+function faceOf(a: readonly CIv[], b: readonly CIv[]): CIv[] | null {
+  let pinned = false;
+  const face: CIv[] = [];
+  for (let d = 0; d < a.length; d++) {
+    const A = a[d]!, B = b[d]!;
+    if (A[1] === B[0] || B[1] === A[0]) {
+      if (pinned) return null;
+      pinned = true;
+      face.push(A[1] === B[0] ? [A[1], A[1]] : [A[0], A[0]]);
+      continue;
+    }
+    const lo = Math.max(A[0], B[0]), hi = Math.min(A[1], B[1]);
+    if (!(lo < hi)) return null;
+    face.push([lo, hi]);
+  }
+  return pinned ? face : null;
+}
+
+/** World boxes of a link-frame point under the pose enclosure z of link slot k. */
+function worldBox(z: readonly CIv[], k: number, q: readonly [CIv, CIv]): [CIv, CIv] {
+  const x = z[3 * k]!, y = z[3 * k + 1]!, phi = z[3 * k + 2]!, c = cosI(phi), sn = sinI(phi);
+  return [add(x, sub(mul(c, q[0]), mul(sn, q[1]))), add(y, add(mul(sn, q[0]), mul(c, q[1])))];
+}
+/** Projections onto n of a set of point boxes, hulled. */
+function project(n: P2, pts: readonly (readonly [CIv, CIv])[]): CIv {
+  let lo = Infinity, hi = -Infinity;
+  for (const [x, y] of pts) { const p = add(mul(pt(n[0]), x), mul(pt(n[1]), y)); lo = Math.min(lo, p[0]); hi = Math.max(hi, p[1]); }
+  return [lo, hi];
+}
+/** p strictly inside the obstacle for every point of its box. A polygon must be convex (checked by the caller). */
+function strictlyIn(o: CheckerScene["obstacles"][number], p: readonly [CIv, CIv]): boolean {
+  if (o.kind === "circle") {
+    const dx = sub(p[0], pt(o.center[0])), dy = sub(p[1], pt(o.center[1])), d2 = add(mul(dx, dx), mul(dy, dy));
+    return d2[1] < mul(pt(o.radius), pt(o.radius))[0];
+  }
+  let sign = 0;
+  for (let i = 0; i < o.points.length; i++) {
+    const a = o.points[i]!, b = o.points[(i + 1) % o.points.length]!;
+    const ex = sub(pt(b[0]), pt(a[0])), ey = sub(pt(b[1]), pt(a[1]));
+    const c = sub(mul(ex, sub(p[1], pt(a[1]))), mul(ey, sub(p[0], pt(a[0]))));
+    const sg = c[0] > 0 ? 1 : c[1] < 0 ? -1 : 0;
+    if (sg === 0 || (sign !== 0 && sg !== sign)) return false;
+    sign = sg;
+  }
+  return sign !== 0;
+}
+/** A convex polygon: every turn the same strict sign (exact for the declared floats, in intervals). */
+function convexPoly(ps: readonly P2[]): boolean {
+  if (ps.length < 3 || !ps.every((q) => Number.isFinite(q[0]) && Number.isFinite(q[1]))) return false;
+  let sign = 0;
+  for (let i = 0; i < ps.length; i++) {
+    const a = ps[i]!, b = ps[(i + 1) % ps.length]!, c = ps[(i + 2) % ps.length]!;
+    const t = sub(mul(sub(pt(b[0]), pt(a[0])), sub(pt(c[1]), pt(b[1]))), mul(sub(pt(b[1]), pt(a[1])), sub(pt(c[0]), pt(b[0]))));
+    const sg = t[0] > 0 ? 1 : t[1] < 0 ? -1 : 0;
+    if (sg === 0 || (sign !== 0 && sg !== sign)) return false;
+    sign = sg;
+  }
+  return true;
+}
+
+function contactHolds(s: Shape, scene: CheckerScene, z: readonly CIv[], claim: CheckerContact): boolean {
+  if (claim.verdict === "unresolved") return true;
+  const slot = (b: number) => s.index.get(scene.bodies[b]?.link ?? "");
+  if (claim.verdict === "blocked") {
+    const a = claim.at, piece = scene.bodies[a.body]?.pieces[a.piece], o = scene.obstacles[a.obstacle], k = slot(a.body);
+    const vi = piece?.[a.i], vj = piece?.[a.j];
+    if (!vi || !vj || !o || k === undefined || !(a.lambda >= 0 && a.lambda <= 1)) return false;
+    // The body point vi + λ(vj − vi), enclosed: in the piece for an exact λ, whatever the rounding.
+    const L = pt(a.lambda), q: [CIv, CIv] = [add(pt(vi[0]), mul(L, sub(pt(vj[0]), pt(vi[0])))), add(pt(vi[1]), mul(L, sub(pt(vj[1]), pt(vi[1]))))];
+    return strictlyIn(o, worldBox(z, k, q));
+  }
+  // Clear: every (body piece, obstacle) pair has a separating axis among the claimed ones.
+  for (const [b, body] of scene.bodies.entries()) {
+    const k = slot(b);
+    if (k === undefined) return false;
+    for (const [pi, piece] of body.pieces.entries()) {
+      const swept = piece.map((v) => worldBox(z, k, [pt(v[0]), pt(v[1])]));
+      for (const [oi, o] of scene.obstacles.entries()) {
+        const apart = claim.axes.some((ax) => {
+          if (ax.body !== b || ax.piece !== pi || ax.obstacle !== oi || !Number.isFinite(ax.axis[0]) || !Number.isFinite(ax.axis[1])) return false;
+          const A = project(ax.axis, swept);
+          let B: CIv;
+          if (o.kind === "circle") {
+            const c = add(mul(pt(ax.axis[0]), pt(o.center[0])), mul(pt(ax.axis[1]), pt(o.center[1])));
+            const r = mul(pt(o.radius), sqrtC(add(mul(pt(ax.axis[0]), pt(ax.axis[0])), mul(pt(ax.axis[1]), pt(ax.axis[1])))));
+            B = [sub(c, r)[0], add(c, r)[1]];
+          } else B = project(ax.axis, o.points.map((q) => [pt(q[0]), pt(q[1])] as const));
+          return A[1] < B[0] || B[1] < A[0];
+        });
+        if (!apart) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** Re-verify a paving: the cells tile the box, every certified cell is proven, and all of them are one branch. */
+export function checkChainPaving(ch: CheckerChain, cells: readonly CheckerCell[], scene?: CheckerScene): PaveVerdict {
+  const s = shape(ch);
+  if (!s || !s.drives) return { ok: false, cell: -1, reason: "bad-input" };
+  if (scene && !scene.obstacles.every((o) => o.kind === "circle" ? o.radius > 0 && o.center.every(Number.isFinite) : convexPoly(o.points))) return { ok: false, cell: -1, reason: "bad-input" };
+  // A blocked witness is a point between two vertices of a piece: on the body only if the piece is convex.
+  if (scene && !scene.bodies.every((b) => s.index.has(b.link) && b.pieces.every((p) => (p.length === 1 || p.length === 2 || convexPoly(p)) && p.every((q) => Number.isFinite(q[0]) && Number.isFinite(q[1]))))) return { ok: false, cell: -1, reason: "bad-input" };
+  const k = s.drives.size, ONE = 2 ** 40;
+  // 1. Tiling, in integers of 2^-40.
+  let volume = 0n;
+  for (const [i, c] of cells.entries()) {
+    if (!Array.isArray(c.t) || c.t.length !== k || !c.t.every((x) => finiteIv(x) && x[0] >= 0 && x[1] <= 1 && x[0] < x[1] && Number.isInteger(x[0] * ONE) && Number.isInteger(x[1] * ONE)))
+      return { ok: false, cell: i, reason: "tiling" };
+    volume += c.t.reduce((v, x) => v * BigInt(x[1] * ONE - x[0] * ONE), 1n);
+  }
+  if (volume !== BigInt(ONE) ** BigInt(k)) return { ok: false, cell: -1, reason: "tiling" };
+  for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) {
+    if (cells[i]!.t.every((x, d) => x[0] < cells[j]!.t[d]![1] && cells[j]!.t[d]![0] < x[1])) return { ok: false, cell: j, reason: "tiling" };
+  }
+  // 2. Each certified cell over its whole t box.
+  const zs = new Map<number, CIv[]>();
+  let clear = 0, blocked = 0;
+  for (const [i, c] of cells.entries()) {
+    if (c.state !== "certified") continue;
+    const ok = [c.u, c.box].every((v) => Array.isArray(v) && v.length === s.n && v.every(finiteIv)) && Object.values(c.joints ?? {}).every(finiteIv);
+    if (!ok) return { ok: false, cell: i, reason: "bad-input" };
+    const z = proveBox(ch, s, c, Z0, 0, c.t, c.t.map(midOf));
+    if (typeof z === "string") return { ok: false, cell: i, reason: z };
+    zs.set(i, z);
+    if (c.contact) {
+      if (!scene || !contactHolds(s, scene, z, c.contact)) return { ok: false, cell: i, reason: "contact" };
+      if (c.contact.verdict === "clear") clear++;
+      if (c.contact.verdict === "blocked") blocked++;
+    }
+  }
+  // 3. Every shared face joins; the certified cells are connected.
+  const cert = [...zs.keys()], nbrs = new Map<number, number[]>(cert.map((i) => [i, []]));
+  let joins = 0;
+  // Whole turns: links tied by a slide or screw, a driven hinge, a hinge with stops or one in a
+  // coupling turn together (those rows read φ linearly); the ground's class never turns. Any other
+  // shift by 2π per class maps a root to a root with the same read values: the same poses.
+  const up = new Map<string, string>(ch.links.map((l) => [l.id, l.id]));
+  const find = (x: string): string => { let r = x; while (up.get(r) !== r) r = up.get(r)!; return r; };
+  const coupled = new Set((ch.couplings ?? []).flatMap((c) => c.terms.map((t) => t.joint))), driven = new Set([ch.driver, ...s.drives.keys()]);
+  for (const j of ch.joints) {
+    if (!up.has(j.a) || !up.has(j.b) || !(j.kind !== "R" || driven.has(j.id) || coupled.has(j.id) || j.stops)) continue;
+    const ra = find(j.a), rb = find(j.b);
+    if (ra !== rb) { if (ra === find(ch.ground)) up.set(rb, ra); else up.set(ra, rb); }
+  }
+  const TURN = mul(pt(2), [nextDown(Math.PI), nextUp(Math.PI)]);
+  const turned = (z: readonly CIv[], box: readonly CIv[]): CIv[] | null => {
+    const shift = new Map<string, number>([[find(ch.ground), 0]]);
+    for (const [id, k] of s.index) {
+      const want = Math.round((midOf(box[3 * k + 2]!) - midOf(z[3 * k + 2]!)) / (2 * Math.PI)), cls = find(id);
+      if ((shift.get(cls) ?? want) !== want) return null;
+      shift.set(cls, want);
+    }
+    const out = [...z];
+    for (const [id, k] of s.index) { const n = shift.get(find(id))!; if (n) out[3 * k + 2] = add(z[3 * k + 2]!, mul(pt(n), TURN)); }
+    return out;
+  };
+  const over = (a: number, b: number, face: readonly CIv[]) => {
+    const box = (cells[b] as Extract<CheckerCell, { state: "certified" }>).box;
+    const fits = (z: readonly CIv[]) => { const w = turned(z, box); return !!w && w.every((x, n) => x[0] <= x[1] && inside(x, box[n]!)); };
+    // The whole cell's enclosure holds the roots on the face; failing that, contract it over the face, step by step.
+    let z = zs.get(a)!;
+    if (fits(z)) return true;
+    for (let i = 0; i < 8; i++) { z = contract(ch, s, z, Z0, 0, 1, face, face.map(midOf)); if (fits(z)) return true; }
+    return false;
+  };
+  // The face in 1, 2, 4, 8 or 16 pieces per free axis (the last ending exactly at the face's end):
+  // on every piece one cell's roots lie in the other's box.
+  const pieces = (face: readonly CIv[], m: number): CIv[][] => {
+    let out: CIv[][] = [[]];
+    for (const iv of face) {
+      const parts: CIv[] = iv[0] === iv[1] ? [iv] : Array.from({ length: m }, (_, i) => [i === 0 ? iv[0] : iv[0] + ((iv[1] - iv[0]) * i) / m, i === m - 1 ? iv[1] : iv[0] + ((iv[1] - iv[0]) * (i + 1)) / m] as CIv);
+      out = out.flatMap((head) => parts.map((q) => [...head, q]));
+    }
+    return out;
+  };
+  for (let p = 0; p < cert.length; p++) for (let q = p + 1; q < cert.length; q++) {
+    const a = cert[p]!, b = cert[q]!, face = faceOf(cells[a]!.t, cells[b]!.t);
+    if (!face) continue;
+    if (![1, 2, 4, 8, 16].some((m) => pieces(face, m).every((f) => over(a, b, f) || over(b, a, f)))) return { ok: false, cell: b, reason: "unjoined" };
+    nbrs.get(a)!.push(b); nbrs.get(b)!.push(a); joins++;
+  }
+  if (cert.length) {
+    const seen = new Set([cert[0]!]), order = [cert[0]!];
+    for (let q = 0; q < order.length; q++) for (const nb of nbrs.get(order[q]!)!) if (!seen.has(nb)) { seen.add(nb); order.push(nb); }
+    const lost = cert.find((i) => !seen.has(i));
+    if (lost !== undefined) return { ok: false, cell: lost, reason: "unjoined" };
+  }
+  return { ok: true, certified: cert.length, joins, clear, blocked };
 }

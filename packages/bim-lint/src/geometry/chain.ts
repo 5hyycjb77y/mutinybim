@@ -21,8 +21,8 @@
  * Each adds its own driver row (as above, with θ_k = from_k + t·(to_k − from_k), in radians for
  * R), so a chain with that many degrees of freedom is square again and every segment is still a
  * one-parameter family: Krawczyk is unchanged in kind. An excavator's boom and stick cylinders
- * moved together, a two-cylinder tipper. A whole box of driver space is not covered: only the
- * declared line through it.
+ * moved together, a two-cylinder tipper. certifyChain covers only the declared line through
+ * the box; paveChain (below) paves the whole box with two-parameter cells.
  *
  * A lead screw's axis lies in the plane and it turns about that axis, out of the plane: its
  * turning is not a planar pose. So H is a slide (the nut on b runs along the axis, a line on
@@ -260,8 +260,9 @@ interface Compiled {
   readonly driver: ChainJoint;
   /** With `drivers`: each driven joint and its path in driver space; θ is then t. Null for one driver. */
   readonly drivers: readonly { readonly joint: ChainJoint; readonly from: number; readonly to: number }[] | null;
-  /** F(u; θ) with gradient in u. θ is radians for an R driver. */
-  readonly eval: (u: readonly I[], theta: I) => readonly D[];
+  /** F(u; θ) with gradient in u. θ is radians for an R driver. With `drivers`, ts (when given) is
+   * each driver's own t, in drivers order, in place of the one θ: a cell of a paving. */
+  readonly eval: (u: readonly I[], theta: I, ts?: readonly I[]) => readonly D[];
   /** The same, with every joint's value (degrees for R) and the driver's row. */
   readonly full: (u: readonly I[], theta: I) => { readonly eqs: readonly D[]; readonly values: ReadonlyMap<string, D>; readonly driverRow: number };
   readonly corners: ReadonlyMap<string, readonly P2[]>;
@@ -345,7 +346,7 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     if (j.kind === "R") { note(j.a, j.at.a); note(j.b, j.at.b); } else if (j.kind === "P" || j.kind === "H") { note(j.a, j.line.at); note(j.b, j.point); } else note(j.b, j.point);
   }
   for (const l of chain.links) if (l.corners?.length && l.id !== chain.ground) corners.set(l.id, [...l.corners]);
-  const evaluate = (u: readonly I[], theta: I): D[] => {
+  const evaluate = (u: readonly I[], theta: I, ts?: readonly I[]): D[] => {
     const v = (i: number): D => ({ v: u[i]!, d: Array.from({ length: n }, (_, k) => (k === i ? pt(1) : ZERO)) });
     const frames = new Map<string, { x: D; y: D; phi: D; c: D; s: D }>();
     for (const [id, k] of index) {
@@ -374,12 +375,12 @@ function compile(chain: PlanarChain, travel = 0): Compiled | { readonly halt: Ch
     const values = new Map<string, D>();
     let driverRow = -1;
     /** The driver row's target for j, in solver units (radians for R), or null if j isn't driven.
-     * One driver: θ. Several: from + θ·(to − from), θ being t. */
+     * One driver: θ. Several: from + θ·(to − from), θ being t, or each driver's own t from ts. */
     const target = (j: ChainJoint): I | null => {
       if (!drivers) return j === driver ? theta : null;
-      const d = drivers.find((x) => x.joint === j);
+      const k = drivers.findIndex((x) => x.joint === j), d = drivers[k];
       if (!d) return null;
-      const v = add(pt(d.from), mul(theta, sub(pt(d.to), pt(d.from))));
+      const v = add(pt(d.from), mul(ts ? ts[k]! : theta, sub(pt(d.to), pt(d.from))));
       return j.kind === "R" ? mul(v, DEG_TO_RAD) : v;
     };
     for (const j of chain.joints) {
@@ -481,22 +482,22 @@ function solve(A: number[][], b: number[]): number[] | null {
   return x.every(Number.isFinite) ? x : null;
 }
 
-function floatJ(c: Compiled, u: readonly number[], theta: number) {
-  const eqs = c.eval(u.map(pt), pt(theta));
+function floatJ(c: Compiled, u: readonly number[], theta: number, ts?: readonly number[]) {
+  const eqs = c.eval(u.map(pt), pt(theta), ts?.map(pt));
   return { F: eqs.map((e) => mid(e.v)), J: eqs.map((e) => e.d.map(mid)) };
 }
 
 /** Untrusted float Newton, warm-started on the branch. */
-function newton(c: Compiled, theta: number, u0: readonly number[]): number[] | null {
+function newton(c: Compiled, theta: number, u0: readonly number[], ts?: readonly number[]): number[] | null {
   let u = [...u0];
   for (let it = 0; it < 60; it++) {
-    const { F, J } = floatJ(c, u, theta);
+    const { F, J } = floatJ(c, u, theta, ts);
     const step = solve(J, F);
     if (!step) return null;
     u = u.map((x, i) => x - step[i]!);
     if (Math.max(...step.map(Math.abs)) < 1e-15 * Math.max(1, ...u.map(Math.abs))) break;
   }
-  const { F } = floatJ(c, u, theta);
+  const { F } = floatJ(c, u, theta, ts);
   return u.every(Number.isFinite) && Math.max(...F.map(Math.abs)) < 1e-9 ? u : null;
 }
 
@@ -516,10 +517,10 @@ function inverse(A: number[][]): number[][] | null {
  * so iterating from K ∩ X stays an enclosure and shrinks quadratically. K itself is first-order
  * in X, which matters when an unknown (a path's s) sweeps a long way over a short segment.
  */
-function tighten(c: Compiled, theta: I, K: I[], X: readonly I[], Y: readonly (readonly number[])[]): I[] {
+function tighten(c: Compiled, theta: I, K: readonly I[], X: readonly I[], Y: readonly (readonly number[])[], ts?: readonly I[], passes = 3): I[] {
   let z: I[] = K.map((k, i) => [Math.max(k[0], X[i]![0]), Math.min(k[1], X[i]![1])]);
-  for (let pass = 0; pass < 3; pass++) {
-    const next = krawczyk(c, theta, z.map(mid), z, Y, false);
+  for (let pass = 0; pass < passes; pass++) {
+    const next = krawczyk(c, theta, z.map(mid), z, Y, false, ts);
     if (!next) break;
     const met: I[] = next.map((k, i) => [Math.max(k[0], z[i]![0]), Math.min(k[1], z[i]![1])]);
     if (met.some((x) => !(x[0] <= x[1]))) break;
@@ -529,9 +530,9 @@ function tighten(c: Compiled, theta: I, K: I[], X: readonly I[], Y: readonly (re
 }
 
 /** K(X) over θ. Strict (the proof): null unless K ⊂ int X. Not strict: the image, for contraction. */
-function krawczyk(c: Compiled, theta: I, m: readonly number[], X: readonly I[], Y: readonly (readonly number[])[], strict = true): I[] | null {
-  const Fm = c.eval(m.map(pt), theta).map((e) => e.v);
-  const JX = c.eval(X, theta).map((e) => e.d);
+function krawczyk(c: Compiled, theta: I, m: readonly number[], X: readonly I[], Y: readonly (readonly number[])[], strict = true, ts?: readonly I[]): I[] | null {
+  const Fm = c.eval(m.map(pt), theta, ts).map((e) => e.v);
+  const JX = c.eval(X, theta, ts).map((e) => e.d);
   const n = c.n, K: I[] = [];
   for (let i = 0; i < n; i++) {
     let yf: I = ZERO;
@@ -556,13 +557,13 @@ const box = (m: readonly number[], r: number, scale: readonly number[]): I[] => 
  * tenth, a few times, and keep the first X whose image lies strictly inside it. Any such X proves
  * a unique root there, so the choice of X only affects whether a proof is found.
  */
-function grow(c: Compiled, theta: I, m: readonly number[], X0: readonly I[], Y: readonly (readonly number[])[]): { X: I[]; K: I[] } | null {
+function grow(c: Compiled, theta: I, m: readonly number[], X0: readonly I[], Y: readonly (readonly number[])[], ts?: readonly I[]): { X: I[]; K: I[] } | null {
   let X = X0.map((x) => [x[0], x[1]] as I);
   for (let k = 0; k < 6; k++) {
-    const K = krawczyk(c, theta, m, X, Y, false);
+    const K = krawczyk(c, theta, m, X, Y, false, ts);
     if (!K || !K.every((x) => Number.isFinite(x[0]) && Number.isFinite(x[1]))) return null;
     X = X.map((x, i) => { const lo = Math.min(x[0], K[i]![0]), hi = Math.max(x[1], K[i]![1]), w = 0.1 * (hi - lo) + 1e-12 * (1 + Math.abs(m[i]!)); return [lo - w, hi + w] as I; });
-    const K2 = krawczyk(c, theta, m, X, Y);
+    const K2 = krawczyk(c, theta, m, X, Y, true, ts);
     if (K2) return { X, K: K2 };
   }
   return null;
@@ -701,31 +702,30 @@ function stopHit(chain: PlanarChain, c: Compiled, seg: ChainSegment): [ChainHalt
   return null;
 }
 
-/** Certify the branch that starts at `run.start` from `run.from` to `run.to` (either direction). */
-export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
-  const segments: ChainSegment[] = [];
-  const halt = (reason: ChainHalt, detail: string, at: number): ChainProof => ({ state: "not-proven", reason, detail, certifiedTo: at, segments });
-  // A slide driver's range is a length; a screw driver's is degrees, lead/360 of a length each.
+/** The length a run's drivers reach, for the box scale: a slide driver's range is a length; a screw
+ * driver's is degrees, lead/360 of a length each; a hinge's none. */
+function driverTravel(chain: PlanarChain, run?: { readonly from: number; readonly to: number }): number {
   const lengthOf = (id: string, reach: number) => {
     const dj = chain.joints.find((j) => j.id === id);
     return dj?.kind === "P" || dj?.kind === "C" ? reach
       : dj?.kind === "H" && ratioOk(dj.lead, true) ? (reach * Math.max(Math.abs(asI(dj.lead)[0]), Math.abs(asI(dj.lead)[1]))) / 360 : 0;
   };
-  const travel = chain.drivers
-    ? Math.max(0, ...chain.drivers.map((d) => lengthOf(d.joint, Math.max(Math.abs(d.from), Math.abs(d.to)))).filter(Number.isFinite))
+  return chain.drivers || !run
+    ? Math.max(0, ...(chain.drivers ?? []).map((d) => lengthOf(d.joint, Math.max(Math.abs(d.from), Math.abs(d.to)))).filter(Number.isFinite))
     : lengthOf(chain.driver, Math.max(Math.abs(run.from), Math.abs(run.to)));
-  const c = compile(chain, travel);
-  if ("halt" in c) return halt(c.halt, c.detail, run.from);
-  // Several drivers: the run's from/to are t on the declared path, which ends at 0 and 1.
-  if (c.drivers && !(run.from >= 0 && run.from <= 1 && run.to >= 0 && run.to <= 1)) return halt("not-square", "with drivers, the run's from and to are t in [0, 1]", run.from);
+}
+
+/** The float start guess: link poses from `start`, each path's s and each screw's ψ derived from them.
+ * screwAt(j) is a driven screw's start value (degrees), or null when the screw isn't driven. */
+function startGuess(chain: PlanarChain, c: Compiled, start: Readonly<Record<string, Pose>>, screwAt: (j: ScrewJoint) => number | null): number[] {
   const guess = c.moving.flatMap((id) => {
-    const p = run.start[id];
+    const p = start[id];
     return p ? [p.x, p.y, (p.deg * Math.PI) / 180] : [NaN, NaN, NaN];
   });
   // Each path's s starts nearest the roller's start position, seen in the path's own frame.
   for (const j of chain.joints) {
     if (j.kind !== "C") continue;
-    const pa = run.start[j.a] ?? { x: 0, y: 0, deg: 0 }, pb = run.start[j.b] ?? { x: 0, y: 0, deg: 0 };
+    const pa = start[j.a] ?? { x: 0, y: 0, deg: 0 }, pb = start[j.b] ?? { x: 0, y: 0, deg: 0 };
     const tb = pb.deg * Math.PI / 180, ta = pa.deg * Math.PI / 180;
     const wx = pb.x + Math.cos(tb) * j.point[0] - Math.sin(tb) * j.point[1], wy = pb.y + Math.sin(tb) * j.point[0] + Math.cos(tb) * j.point[1];
     const lx = Math.cos(ta) * (wx - pa.x) + Math.sin(ta) * (wy - pa.y), ly = -Math.sin(ta) * (wx - pa.x) + Math.cos(ta) * (wy - pa.y);
@@ -735,16 +735,30 @@ export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
   for (const j of chain.joints) {
     if (j.kind !== "H") continue;
     const { slot, lead, lash } = c.screws.get(j.id)!;
-    const dv = c.drivers?.find((d) => d.joint === j);
-    if (dv) { guess[slot] = dv.from + run.from * (dv.to - dv.from); continue; }
-    if (!c.drivers && j.id === chain.driver) { guess[slot] = run.from; continue; }
-    const pa = run.start[j.a] ?? { x: 0, y: 0, deg: 0 }, pb = run.start[j.b] ?? { x: 0, y: 0, deg: 0 };
+    const driven = screwAt(j);
+    if (driven !== null) { guess[slot] = driven; continue; }
+    const pa = start[j.a] ?? { x: 0, y: 0, deg: 0 }, pb = start[j.b] ?? { x: 0, y: 0, deg: 0 };
     const ta = pa.deg * Math.PI / 180, tb = pb.deg * Math.PI / 180, len = Math.hypot(j.line.dir[0], j.line.dir[1]);
     const qx = pa.x + Math.cos(ta) * j.line.at[0] - Math.sin(ta) * j.line.at[1], qy = pa.y + Math.sin(ta) * j.line.at[0] + Math.cos(ta) * j.line.at[1];
     const px = pb.x + Math.cos(tb) * j.point[0] - Math.sin(tb) * j.point[1], py = pb.y + Math.sin(tb) * j.point[0] + Math.cos(tb) * j.point[1];
     const dx = (Math.cos(ta) * j.line.dir[0] - Math.sin(ta) * j.line.dir[1]) / len, dy = (Math.sin(ta) * j.line.dir[0] + Math.cos(ta) * j.line.dir[1]) / len;
     guess[slot] = (360 * (dx * (px - qx) + dy * (py - qy) - mid(lash))) / mid(lead);
   }
+  return guess;
+}
+
+/** Certify the branch that starts at `run.start` from `run.from` to `run.to` (either direction). */
+export function certifyChain(chain: PlanarChain, run: ChainRun): ChainProof {
+  const segments: ChainSegment[] = [];
+  const halt = (reason: ChainHalt, detail: string, at: number): ChainProof => ({ state: "not-proven", reason, detail, certifiedTo: at, segments });
+  const c = compile(chain, driverTravel(chain, run));
+  if ("halt" in c) return halt(c.halt, c.detail, run.from);
+  // Several drivers: the run's from/to are t on the declared path, which ends at 0 and 1.
+  if (c.drivers && !(run.from >= 0 && run.from <= 1 && run.to >= 0 && run.to <= 1)) return halt("not-square", "with drivers, the run's from and to are t in [0, 1]", run.from);
+  const guess = startGuess(chain, c, run.start, (j) => {
+    const dv = c.drivers?.find((d) => d.joint === j);
+    return dv ? dv.from + run.from * (dv.to - dv.from) : !c.drivers && j.id === chain.driver ? run.from : null;
+  });
   let u = guess.every(Number.isFinite) ? newton(c, driverF(c, run.from), guess) : null;
   if (!u) return halt("start-not-assembled", "float Newton found no closed pose near the start guess", run.from);
   const span = Math.abs(run.to - run.from), dir = Math.sign(run.to - run.from);
@@ -828,4 +842,365 @@ export function chainSlope(chain: PlanarChain, seg: ChainSegment, output: string
   let slope: I = pt(0);
   for (let j = 0; j < n; j++) slope = add(slope, mul(outD.d[j]!, V[j]!));
   return slope;
+}
+
+/*
+ * A paving of a box of driver space. With `drivers` (k of them) each driver k gets its own
+ * parameter t_k ∈ [0, 1], value_k = from_k + t_k·(to_k − from_k): the box is [from_k, to_k] on
+ * every axis, and the straight run of certifyChain is its diagonal. The box is cut into a grid of
+ * cells, and each cell T (a box of t) gets the same parametric Krawczyk test as a segment, with F and
+ * J evaluated over the whole cell (every driver row over its own interval) and Y = J(m, mid T)⁻¹:
+ *
+ *   K = m − Y·F(m, T) + (I − Y·J(X, T))(X − m) ⊂ int X
+ *
+ * proves that for every t in T the chain closes at exactly one pose in X, with J nonsingular. A cell
+ * that fails is bisected across its widest axis down to minWidth, where it is listed Not proven
+ * with its reason, never guessed. Joining cells into one branch is the segment join in more
+ * dimensions: two cells that share a face are on the same branch when one's root enclosure over the
+ * shared face (its box contracted over that face) lies inside the other's uniqueness box. The cells
+ * certified are those joined, face to face, to the cell holding the start; every pair of them that
+ * shares a face must join (a branch that comes back changed around a hole would not), and any that
+ * can't be joined is Not proven (branch-not-joined). So the certified cells carry one continuous root
+ * branch over their union, unique in each cell's box. Grid and minWidth are powers of two so every
+ * cell edge is an exact float and neighbours share edges exactly.
+ */
+
+export interface PaveRun {
+  /** A guess at each moving link's pose at `at`: it picks the assembly branch. */
+  readonly start: Readonly<Record<string, Pose>>;
+  /** Where in t the start guess is, one value in [0, 1] per driver. Default all 0 (every driver at its from). */
+  readonly at?: readonly number[];
+  /** Cells per axis to begin with, a power of two. Default 4. */
+  readonly grid?: number;
+  /** Smallest cell width in t, a power of two no wider than 1/grid. Default 1/256. */
+  readonly minWidth?: number;
+  /** Most cells tried (Krawczyk attempts). Default 20000. */
+  readonly budget?: number;
+}
+export interface PaveCellCertified {
+  readonly state: "certified";
+  /** The cell: one t interval per driver, in drivers order. */
+  readonly t: readonly I[];
+  /** The enclosure of u over the whole cell, and the box X where the root is unique. */
+  readonly u: readonly I[];
+  readonly box: readonly I[];
+  readonly poses: Readonly<Record<string, LinkPoseBox>>;
+  readonly joints: Readonly<Record<string, I>>;
+  readonly legs?: Readonly<Record<string, I>>;
+}
+export type PaveHalt = ChainHalt | "cell-budget";
+export interface PaveCellOpen { readonly state: "not-proven"; readonly t: readonly I[]; readonly reason: PaveHalt; readonly detail: string }
+export type PaveCell = PaveCellCertified | PaveCellOpen;
+export interface ChainPaving {
+  /** certified: every cell is, on one branch. not-proven: some cells are not (listed with reasons), or nothing could start. */
+  readonly state: "certified" | "not-proven";
+  /** The whole box, cell by cell: certified and Not proven cells tile [0, 1]^k. Empty when nothing could start. */
+  readonly cells: readonly PaveCell[];
+  /** The certified cell holding the start's root, or −1 (then the largest joined set was kept). */
+  readonly seed: number;
+  /** Shared faces between certified cells, every one proven to join. */
+  readonly joins: number;
+  readonly attempts: number;
+  /** Why nothing could start, when cells is empty. */
+  readonly reason?: ChainHalt;
+  readonly detail?: string;
+}
+/** A caller's own test of a certified cell (an obstacle test): keep it, or split it while it is wider than minWidth. */
+export type PaveJudge = (cell: PaveCellCertified, pose: (link: string) => { readonly x: I; readonly y: I; readonly phi: I }) => "keep" | "split";
+
+/**
+ * The cell's Krawczyk box. First ε-inflation from the point m (X ← hull(X, K(X)) plus a tenth), as grow
+ * does for band chains: a cell moves some unknowns far more than others (a crank's pinned pivot not
+ * at all), and a box shaped by K keeps J(X) tight where a uniform one would not. It stops once K runs
+ * away from X. Then uniform boxes, as certifySegment's ladder, from the size inflation reached: a
+ * root that curves a long way over the cell (an arm turning tens of degrees) wants a rounder box.
+ * Any box that passes proves the cell; the choice only decides whether and how fast.
+ */
+function certifyCell(c: Compiled, ts: readonly I[], m: readonly number[]): { K: I[]; X: I[] } | null {
+  const Y = inverse(floatJ(c, m, 0, ts.map(mid)).J);
+  if (!Y) return null;
+  let X = box(m, 1e-12, c.scale);
+  const done = (K: I[], X: I[]) => ({ K: publish(tighten(c, ZERO, K, X, Y, ts), X), X });
+  for (let it = 0; it < 8; it++) {
+    const K = krawczyk(c, ZERO, m, X, Y, false, ts);
+    if (!K || !K.every((x) => Number.isFinite(x[0]) && Number.isFinite(x[1]))) break;
+    const runaway = it > 1 && K.some((x, i) => x[1] - x[0] > 4 * (X[i]![1] - X[i]![0]) + 1e-12 * (1 + Math.abs(m[i]!)));
+    X = X.map((x, i) => { const lo = Math.min(x[0], K[i]![0]), hi = Math.max(x[1], K[i]![1]), w = 0.1 * (hi - lo) + 1e-12 * (1 + Math.abs(m[i]!)); return [lo - w, hi + w] as I; });
+    if (runaway) break;
+    const K2 = krawczyk(c, ZERO, m, X, Y, true, ts);
+    if (K2) return done(K2, X);
+  }
+  const reached = Math.max(...X.map((x, i) => Math.max(m[i]! - x[0], x[1] - m[i]!) / c.scale[i]!));
+  for (let r = Math.max(1e-9, reached); r < 0.5; r *= 4) {
+    const B = box(m, r, c.scale), K = krawczyk(c, ZERO, m, B, Y, true, ts);
+    if (K) return done(K, B);
+  }
+  return null;
+}
+
+/**
+ * Whole turns: shifting link angles by 2π leaves every loop equation as it was (they read φ through
+ * cos and sin) except the rows linear in φ: a slide's or screw's held angle, a driven hinge, and the
+ * values a stop or a coupling reads. So links tied by any of those turn together, and the ground's
+ * class never turns. Returns each moving link's class (the ground's class is "ground"'s own).
+ */
+export function turnClasses(chain: PlanarChain): Map<string, string> {
+  const up = new Map<string, string>(chain.links.map((l) => [l.id, l.id]));
+  const find = (x: string): string => { let r = x; while (up.get(r) !== r) r = up.get(r)!; return r; };
+  const join = (a: string, b: string) => { const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra === find(chain.ground) ? rb : ra, ra === find(chain.ground) ? ra : rb); };
+  const coupled = new Set((chain.couplings ?? []).flatMap((c) => c.terms.map((t) => t.joint)));
+  const driven = new Set([chain.driver, ...(chain.drivers ?? []).map((d) => d.joint)]);
+  for (const j of chain.joints) {
+    if (!up.has(j.a) || !up.has(j.b)) continue;
+    if (j.kind !== "R" || driven.has(j.id) || coupled.has(j.id) || j.stops) join(j.a, j.b);
+  }
+  return new Map([...up.keys()].map((id) => [id, find(id)]));
+}
+
+/** A face cut into n pieces along each of its free axes; the last piece ends exactly at the face's end. */
+export function facePieces(face: readonly I[], n: number): I[][] {
+  let out: I[][] = [[]];
+  for (const iv of face) {
+    const parts: I[] = iv[0] === iv[1] ? [iv] : Array.from({ length: n }, (_, i) => [i === 0 ? iv[0] : iv[0] + ((iv[1] - iv[0]) * i) / n, i === n - 1 ? iv[1] : iv[0] + ((iv[1] - iv[0]) * (i + 1)) / n] as I);
+    out = out.flatMap((head) => parts.map((p) => [...head, p]));
+  }
+  return out;
+}
+
+/** Where two cells meet: the shared face (one axis pinned at the shared edge), or null if they share no face. */
+export function paveFace(a: readonly I[], b: readonly I[]): I[] | null {
+  let pinned = -1;
+  const face: I[] = [];
+  for (let d = 0; d < a.length; d++) {
+    const A = a[d]!, B = b[d]!;
+    if (A[1] === B[0] || B[1] === A[0]) {
+      if (pinned >= 0) return null;
+      pinned = d;
+      face.push(A[1] === B[0] ? [A[1], A[1]] : [A[0], A[0]]);
+      continue;
+    }
+    const lo = Math.max(A[0], B[0]), hi = Math.min(A[1], B[1]);
+    if (!(lo < hi)) return null;
+    face.push([lo, hi]);
+  }
+  return pinned >= 0 ? face : null;
+}
+
+/**
+ * Certify one root branch over every cell of a paving of the drivers' box (see above). Cells are
+ * tried outward from the start, each warm-started from a float root found in a neighbour, walked
+ * across in Newton steps no longer than the cell. A judge (an obstacle test) may ask for a certified cell to be split.
+ */
+export function paveChain(chain: PlanarChain, run: PaveRun, judge?: PaveJudge): ChainPaving {
+  const fail = (reason: ChainHalt, detail: string): ChainPaving => ({ state: "not-proven", cells: [], seed: -1, joins: 0, attempts: 0, reason, detail });
+  if (!chain.drivers?.length) return fail("not-square", "a paving needs drivers: each is one axis of the box");
+  const c = compile(chain, driverTravel(chain));
+  if ("halt" in c) return fail(c.halt, c.detail);
+  const k = c.drivers!.length, grid = run.grid ?? 4, minWidth = run.minWidth ?? 1 / 256, budget = run.budget ?? 20000;
+  const pow2 = (x: number) => x > 0 && Number.isFinite(x) && 2 ** Math.round(Math.log2(x)) === x;
+  if (!Number.isInteger(grid) || !pow2(grid) || !pow2(minWidth) || minWidth > 1 / grid || !(budget > 0))
+    return fail("not-square", "grid must be a power of two, minWidth a power of two no wider than 1/grid, budget positive");
+  const at = run.at ?? Array<number>(k).fill(0);
+  if (at.length !== k || !at.every((x) => x >= 0 && x <= 1)) return fail("not-square", `at must give ${k} values of t in [0, 1]`);
+  const guess = startGuess(chain, c, run.start, (j) => {
+    const i = c.drivers!.findIndex((d) => d.joint === j), dv = c.drivers![i];
+    return dv ? dv.from + at[i]! * (dv.to - dv.from) : null;
+  });
+  const u0 = guess.every(Number.isFinite) ? newton(c, 0, guess, at) : null;
+  if (!u0) return fail("start-not-assembled", "float Newton found no closed pose near the start guess");
+
+  const cells: PaveCell[] = [];
+  let attempts = 0;
+  const poseIn = (u: readonly I[]) => (link: string) => {
+    const i = c.index.get(link);
+    return i === undefined ? { x: ZERO, y: ZERO, phi: ZERO } : { x: u[3 * i]!, y: u[3 * i + 1]!, phi: u[3 * i + 2]! };
+  };
+  /** Float continuation from a neighbour's root to this cell's centre. */
+  const follow = (fromT: readonly number[], fromU: readonly number[], toT: readonly number[], width: number) => {
+    // Steps no longer than the cell's width, at most four.
+    const n = Math.min(4, Math.max(1, Math.ceil(Math.max(...fromT.map((a, i) => Math.abs(toT[i]! - a))) / width)));
+    let u: number[] | null = [...fromU];
+    for (let s = 1; s <= n && u; s++) u = newton(c, 0, u, fromT.map((a, i) => a + (s / n) * (toT[i]! - a)));
+    return u;
+  };
+  type Root = { T: readonly number[]; U: readonly number[] };
+  /** Try a cell from guess g; returns a float root found inside it (its centre's, or a part's), or null. */
+  const tryCell = (t: I[], g: Root): Root | null => {
+    const tc = t.map(mid), width = Math.max(...t.map((x) => x[1] - x[0]));
+    if (attempts >= budget) { cells.push({ state: "not-proven", t, reason: "cell-budget", detail: `${budget} cells tried` }); return null; }
+    attempts++;
+    const m = follow(g.T, g.U, tc, width), here: Root | null = m ? { T: tc, U: m } : null;
+    let why: [PaveHalt, string] = ["bind-or-unresolved", "no Krawczyk box closed the loop with J nonsingular over the cell"];
+    const got = m && certifyCell(c, t, m);
+    if (got) {
+      const seg = readSegment(chain, c, 0, 0, got.K, got.X, []), stop = stopHit(chain, c, seg);
+      if (stop) why = stop;
+      else {
+        const cell: PaveCellCertified = { state: "certified", t, u: seg.u, box: seg.box, poses: seg.poses, joints: seg.joints, ...(seg.legs ? { legs: seg.legs } : {}) };
+        if (!judge || width <= minWidth || judge(cell, poseIn(cell.u)) === "keep") { cells.push(cell); return here; }
+        why = ["bind-or-unresolved", "split for the judge"];
+      }
+    }
+    if (width <= minWidth) { cells.push({ state: "not-proven", t, reason: why[0], detail: why[1] }); return here; }
+    const d = t.reduce((best, x, i) => (x[1] - x[0] > t[best]![1] - t[best]![0] ? i : best), 0), half = (t[d]![0] + t[d]![1]) / 2;
+    const lo = t.map((x, i) => (i === d ? [x[0], half] as I : x)), hi = t.map((x, i) => (i === d ? [half, x[1]] as I : x));
+    // The half nearer the guess first; the other follows on from the nearest root found so far.
+    const [a, b] = g.T[d]! <= half ? [lo, hi] : [hi, lo];
+    const ra = tryCell(a!, here ?? g), rb = tryCell(b!, here ?? ra ?? g);
+    return here ?? rb ?? ra;
+  };
+  // Grid cells outward from the one holding the start, breadth first over shared faces, each warm-started
+  // from a root found inside a neighbour already tried (never one carried from across a hole).
+  const idx = (cellAt: readonly number[]) => cellAt.reduce((a, x) => a * grid + x, 0);
+  const nbrsOf = (g: readonly number[]) => [...Array(k).keys()].flatMap((d) => [-1, 1].map((s) => g.map((x, i) => (i === d ? x + s : x)))).filter((nb) => nb.every((x) => x >= 0 && x < grid));
+  const startCell = at.map((x) => Math.min(grid - 1, Math.floor(x * grid)));
+  const local = new Map<number, Root | null>(), queued = new Set([idx(startCell)]);
+  const queue: number[][] = [startCell];
+  let stall = 0;
+  for (let q = 0; q < queue.length; q++) {
+    const g = queue[q]!, nb = nbrsOf(g);
+    if (local.has(idx(g))) continue;
+    const from = q === 0 ? { T: at, U: u0 } : nb.map((x) => local.get(idx(x))).find((r) => r) ?? null;
+    const t = g.map((x) => [x / grid, (x + 1) / grid] as I);
+    if (!from && attempts < budget && nb.some((x) => !local.has(idx(x))) && stall <= queue.length - q) {
+      // No neighbour has a root yet, but one is still to be tried: come back after the others.
+      stall++;
+      queue.push(g);
+      continue;
+    }
+    stall = 0;
+    if (from) local.set(idx(g), tryCell(t, from));
+    else {
+      // Nothing left that could reach it.
+      cells.push(attempts >= budget ? { state: "not-proven", t, reason: "cell-budget", detail: `${budget} cells tried` }
+        : { state: "not-proven", t, reason: "start-not-assembled", detail: "no neighbouring cell found a closed pose to start from" });
+      local.set(idx(g), null);
+    }
+    for (const x of nb) if (!queued.has(idx(x))) { queued.add(idx(x)); queue.push(x); }
+  }
+
+  // Joins: every pair of certified cells sharing a face, proven or not. A cell retried below is
+  // replaced by null, so indices stay put.
+  const slots: (PaveCell | null)[] = cells;
+  // A neighbour's root may be this one's turned by whole turns (around a hole a free bar winds once):
+  // each turn class takes one shift, the ground's none, so the shifted root is a root with the same read values.
+  const classes = turnClasses(chain), groundClass = classes.get(chain.ground)!, TWO_PI = mul(pt(2), [Math.PI * (1 - 4e-16), Math.PI * (1 + 4e-16)] as I);
+  const turned = (z: readonly I[], b: readonly I[]): I[] | null => {
+    const shift = new Map<string, number>([[groundClass, 0]]);
+    for (const [id, k] of c.index) {
+      const want = Math.round((mid(b[3 * k + 2]!) - mid(z[3 * k + 2]!)) / (2 * Math.PI)), cls = classes.get(id)!;
+      if ((shift.get(cls) ?? want) !== want) return null;
+      shift.set(cls, want);
+    }
+    return z.map((x, i) => {
+      const id = c.moving[Math.floor(i / 3)];
+      return i < 3 * c.moving.length && i % 3 === 2 && shift.get(classes.get(id!)!) ? add(x, mul(pt(shift.get(classes.get(id!)!)!), TWO_PI)) : x;
+    });
+  };
+  const joinedOver = (a: PaveCellCertified, b: PaveCellCertified, face: readonly I[]) => {
+    const fits = (z: readonly I[]) => { const w = turned(z, b.box); return !!w && w.every((x, i) => x[0] <= x[1] && inside(x, b.box[i]!)); };
+    // The whole cell's enclosure holds the roots on the face; failing that, contract it over the face.
+    if (fits(a.u)) return true;
+    const Y = inverse(floatJ(c, a.u.map(mid), 0, face.map(mid)).J);
+    if (!Y) return false;
+    let z: I[] = [...a.u];
+    for (let i = 0; i < 6; i++) { z = tighten(c, ZERO, z, a.box, Y, face, 1); if (fits(z)) return true; }
+    return false;
+  };
+  // Same branch along the whole face: on each piece, one cell's roots inside the other's box. Finer
+  // pieces give tighter enclosures when one cell's box hugs its roots closely (ε-inflation).
+  const joined = (a: PaveCellCertified, b: PaveCellCertified, face: readonly I[]) =>
+    [1, 2, 4, 8].some((n) => facePieces(face, n).every((f) => joinedOver(a, b, f) || joinedOver(b, a, f)));
+  const certAt = (i: number) => { const x = slots[i]; return x?.state === "certified" ? x : null; };
+  const edges = new Map<number, { to: number; ok: boolean }[]>();
+  const link = (fresh: readonly number[]) => {
+    const isNew = new Set(fresh);
+    for (const i of fresh) if (certAt(i) && !edges.has(i)) edges.set(i, []);
+    for (const i of fresh) {
+      const a = certAt(i);
+      if (!a) continue;
+      for (let j = 0; j < slots.length; j++) {
+        const b = certAt(j);
+        if (!b || j === i || (isNew.has(j) && j < i)) continue;
+        const face = paveFace(a.t, b.t);
+        if (!face) continue;
+        const ok = joined(a, b, face);
+        edges.get(i)!.push({ to: j, ok });
+        edges.get(j)!.push({ to: i, ok });
+      }
+    }
+  };
+  link(slots.map((_, i) => i));
+  const nbrs = (i: number) => (edges.get(i) ?? []).filter((e) => certAt(e.to));
+  // The seed: a certified cell holding `at` whose box holds the start's root.
+  let seed = slots.findIndex((x) => x?.state === "certified" && x.t.every((iv, d) => iv[0] <= at[d]! && at[d]! <= iv[1]) && x.box.every((b, n) => b[0] <= u0[n]! && u0[n]! <= b[1]));
+  const found = seed >= 0;
+  const component = (from: number) => {
+    const dist = new Map<number, number>([[from, 0]]), order = [from];
+    for (let q = 0; q < order.length; q++) for (const e of nbrs(order[q]!)) {
+      if (e.ok && !dist.has(e.to)) { dist.set(e.to, dist.get(order[q]!)! + 1); order.push(e.to); }
+    }
+    return dist;
+  };
+  /** The kept cells: the seed's joined set, less, while two kept cells share a face that does not join, the one further out. */
+  const settle = () => {
+    if (!found) {
+      // No cell holds the start's root: keep the largest joined set (reported with seed −1).
+      let best = new Map<number, number>();
+      const seen = new Set<number>();
+      for (let i = 0; i < slots.length; i++) if (certAt(i) && !seen.has(i)) { const d = component(i); for (const x of d.keys()) seen.add(x); if (d.size > best.size) best = d; }
+      seed = [...best.keys()][0] ?? -1;
+    }
+    const live = new Set<number>(seed >= 0 ? component(seed).keys() : []);
+    for (;;) {
+      const dist = seed >= 0 ? component(seed) : new Map<number, number>();
+      for (const i of [...live]) if (!dist.has(i)) live.delete(i);
+      let drop = -1;
+      for (const i of live) for (const e of nbrs(i)) if (!e.ok && live.has(e.to)) {
+        const far = dist.get(i)! >= dist.get(e.to)! ? i : e.to;
+        if (drop < 0 || dist.get(far)! > dist.get(drop)!) drop = far;
+      }
+      if (drop < 0) return live;
+      live.delete(drop);
+      // Cut the dropped cell's joins, so what hangs only on it is dropped too.
+      for (const e of edges.get(drop)!) e.ok = false;
+      for (const e of nbrs(drop)) for (const back of edges.get(e.to)!) if (back.to === drop) back.ok = false;
+    }
+  };
+  let live = settle();
+  // Repair: a cell certified on another branch (Newton walked across a fold) beside a kept cell is
+  // tried again from that kept cell's root, layer by layer. Each region at most once.
+  const retried = new Set<string>();
+  for (;;) {
+    const redo = slots.flatMap((x, i) => {
+      if (x?.state !== "certified" || live.has(i) || retried.has(JSON.stringify(x.t))) return [];
+      const kept = nbrs(i).find((e) => live.has(e.to));
+      return kept ? [[i, kept.to] as const] : [];
+    });
+    if (!redo.length) break;
+    const before = slots.length;
+    for (const [i, n] of redo) {
+      const x = slots[i]!, from = certAt(n)!;
+      retried.add(JSON.stringify(x.t));
+      for (const e of edges.get(i) ?? []) edges.set(e.to, (edges.get(e.to) ?? []).filter((back) => back.to !== i));
+      edges.delete(i);
+      slots[i] = null;
+      tryCell(x.t.map((iv) => [iv[0], iv[1]] as I), { T: from.t.map(mid), U: from.u.map(mid) });
+    }
+    link(slots.map((_, i) => i).slice(before));
+    live = settle();
+  }
+  let joins = 0;
+  for (const i of live) for (const e of nbrs(i)) if (e.ok && live.has(e.to) && e.to > i) joins++;
+  const index = new Map<number, number>(), out: PaveCell[] = [];
+  for (const [i, x] of slots.entries()) {
+    if (!x) continue;
+    index.set(i, out.length);
+    out.push(x.state === "certified" && !live.has(i)
+      ? { state: "not-proven", t: x.t, reason: "branch-not-joined", detail: "certified alone, but not joined face to face to the start's branch" } : x);
+  }
+  return {
+    state: out.every((x) => x.state === "certified") ? "certified" : "not-proven", cells: out,
+    seed: found ? index.get(seed)! : -1, joins, attempts,
+  };
 }
