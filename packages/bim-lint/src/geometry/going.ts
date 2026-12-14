@@ -26,7 +26,9 @@
  * count; the digest hashes the declared fixture, the escapement witness (its own digest inside) and these rationals.
  */
 import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+import { camReengages, type PlanarChain } from "./chain";
 import { checkEscapement, escapementFixtureProblem, ESCAPEMENT_BASE, type EscapementFixture, type EscapementWitness } from "./escapement";
+import { add, mul, pt, recip, sqr, sub, type I } from "./interval";
 import type { Assumption, MoveVerdict, RequirementStatus } from "./moves-answer";
 
 export const GOING_TRAIN_SCHEMA = "mutiny.going-train/1";
@@ -338,4 +340,253 @@ export const GOING_TRAIN_PRESETS: Readonly<Record<"healthy" | "wheel-59" | "moti
   "motion-11": { motionWork: withMesh(GOING_TRAIN_BASE.motionWork, "cannon-minute", { driven: 33, moduleMicro: 320 }) as unknown as readonly [GearMesh, GearMesh] },
   "period-straddles": { periodMicros: [1_998_000, 2_002_000] },
   jammed: { train: withMesh(GOING_TRAIN_BASE.train, "centre-third", { centreDistanceMicro: 17_980 }) },
+};
+
+// ================================================================ winding: key, ratchet, click and maintaining power
+/**
+ * Winding (toy № 68's Key mode). The key turns the barrel arbor at a declared speed ω (degrees a second) through the
+ * requested angle; a ratchet wheel of N teeth on the arbor passes under a click held down by its spring. The proof
+ * walks the arbor angle θ in cells of the declared resolution, every ratchet tip an edge (going-witness.ts re-derives
+ * every cell without importing this file):
+ *  - Each tooth's back is a ramp: under the click its depth below the tip circle is D = h·(1 − φ/p), φ the arbor's turn
+ *    past the tip just passed, p = 360/N, h the tooth depth. On the ramp the click rides (force-held: its spring's
+ *    preload above 0 holds it down, round 11's camReengages on a one-hinge stand-in, the click's pivot its follower).
+ *  - At each tip the click falls free from the tip circle, its spring the only drive: its depth y(τ) lies in
+ *    [a₀τ²/2, a₁τ²/2], τ = φ/ω the time since the tip, a₀ = F₀/m and a₁ = (F₁ + k·h)/m (preload band F, rate k, the
+ *    click's effective mass m at its tip). A cell whose end has y's top above the ramp's bottom is "fall"; the click
+ *    lands in the cells from the first that is not, to the first whose end proves y below the ramp ("land"): the
+ *    landing depth is the hull of the ramp's depth over the land cells.
+ *  - A landing at least the declared engagement e deep holds: released, the arbor runs back at most to that tooth's
+ *    locking face, under one pitch. A landing proven shallower slips: the face cannot hold and the arbor runs back past
+ *    the tooth (stop "click-slips", witnessed at the angle). Undecided: "click-unresolved" (a finer resolution decides).
+ *  - Maintaining power: while the key turns, the barrel's drive to the great wheel is the declared residual (a fusee or
+ *    a weight barrel: about 0 or below). A Harrison maintaining spring (rate k, N·mm a degree), tensioned by the going
+ *    drive to equilibrium, drives the great wheel instead: Tgoing − k·ω_gw·t, never below 0, ω_gw the great wheel's
+ *    going rate. Each cell's drive torque must stay above 0 ("train never reverses while winding"); proven at or below
+ *    0 the escape wheel would recoil: "train-reverses", witnessed at the cell.
+ * Every stored band is outward-rounded onto the 2^-30 grid; the decisions read the stored numbers, as the checker does.
+ */
+export const WINDING_SCHEMA = "mutiny.winding/1";
+type Band = number | readonly [number, number];
+export interface WindingFixture {
+  /** N, an integer 6..120. */
+  readonly ratchetTeeth: number;
+  /** h, the ratchet tooth's depth, mm. */
+  readonly toothDepth: number;
+  /** e, the least engaged depth on the locking face that holds, mm (0 < e < h). */
+  readonly engagement: number;
+  /** The click's effective mass at its tip, g, and its arm (pivot to tip), mm. */
+  readonly clickMass: number;
+  readonly clickArm: number;
+  /** The click spring at the tip: preload (N, at the root; a band allowed) and rate (N/mm, ≥ 0). */
+  readonly spring: { readonly preload: Band; readonly rate: number };
+  /** The key's speed, degrees of arbor a second, and the requested winding, degrees. */
+  readonly windingSpeed: number;
+  readonly windAngle: number;
+  /** The proof resolution: the largest cell, degrees of arbor. */
+  readonly resolution: number;
+  /** The drive at the great wheel, N·mm: while going, and through the barrel while the key turns. */
+  readonly drive: { readonly going: Band; readonly whileWinding: Band };
+  /** null: no maintaining power. */
+  readonly maintaining: null | { readonly kind: "harrison"; readonly rate: number };
+  /** The great wheel's going rate, degrees an hour. */
+  readonly greatWheelDegPerHour: number;
+}
+export type WindPhase = "ride" | "fall" | "land";
+export type WindStop = "certified" | "click-slips" | "click-unresolved" | "click-lift-off" | "train-reverses" | "drive-unresolved" | "fixture-invalid";
+export interface WindLanding {
+  readonly tooth: number;
+  /** The arbor angles the click lands between, and its landing depth below the tip circle (mm). */
+  readonly from: number;
+  readonly to: number;
+  readonly depth: I;
+}
+export interface WindCell {
+  readonly a: I;
+  /** The ratchet tooth whose back is under the click (0 the first). */
+  readonly tooth: number;
+  readonly phase: WindPhase;
+  /** The ramp's depth under the click over the cell, mm. */
+  readonly depth: I;
+  /** fall and land cells: the click's fall and the ramp's depth at the cell's end, mm. */
+  readonly fallEnd?: I;
+  readonly rampEnd?: I;
+  /** The drive torque at the great wheel over the cell, N·mm. */
+  readonly drive: I;
+  /** On the cell that ends a landing. */
+  readonly landing?: WindLanding;
+}
+export interface WindRow {
+  readonly id: "click-holds-each-tooth" | "train-never-reverses-while-winding";
+  readonly requirement: string;
+  readonly unit: string;
+  readonly required: number;
+  readonly achieved: readonly [number | null, number | null];
+  readonly status: RequirementStatus;
+}
+export interface WindClaims {
+  readonly verdict: MoveVerdict;
+  readonly stop: WindStop;
+  /** Degrees of arbor: requested [0, W]; verified [0, θ]. */
+  readonly requested: readonly [number, number];
+  readonly verified: readonly [number, number];
+  readonly stopCell: WindCell | null;
+  readonly landings: readonly WindLanding[];
+  /** The most the arbor can run back on a release: one tooth, when every landing holds; null otherwise. */
+  readonly backRunTeeth: 1 | null;
+  readonly rows: readonly WindRow[];
+}
+export interface WindingWitness {
+  readonly schema: typeof WINDING_SCHEMA;
+  readonly fixture: WindingFixture;
+  readonly cells: readonly WindCell[];
+  readonly claims: WindClaims;
+  readonly assumes: readonly Assumption[];
+  readonly digest: string;
+}
+export interface WindingAnswer extends WindClaims {
+  readonly kind: "winding";
+  readonly cells: readonly WindCell[];
+  readonly assumes: readonly Assumption[];
+  readonly witness: WindingWitness;
+}
+export const WINDING_ASSUMES: readonly Assumption[] = [
+  { id: "wind-steady-key", statement: "The key turns the arbor at the declared constant speed; a release (or a stroke's end) comes only with the click on a ramp, landed." },
+  { id: "wind-radial-click", statement: "The click's tip moves along the ratchet's radius (a long arm); each tooth's back is a straight ramp from root to tip and its locking face radial; the click lands without bounce." },
+  { id: "wind-free-fall", statement: "Off a tip the click falls under its spring alone (friction and air neglected), the spring's force between the preload's low end and its high end plus rate × depth." },
+  { id: "wind-maintaining", statement: "A Harrison maintaining spring is kept at equilibrium with the going drive until the key turns; its detent holds, and it unwinds at the great wheel's going rate while the key turns." },
+];
+export const windingDigest = (w: Omit<WindingWitness, "digest">) => sha(w);
+
+const G30 = 2 ** 30;
+const store = (x: I): I => [Math.floor(x[0] * G30 - 1) / G30, Math.ceil(x[1] * G30 + 1) / G30];
+const bandOf = (x: Band): I => (typeof x === "number" ? [x, x] : [x[0], x[1]]);
+const divI = (a: I, b: I) => mul(a, recip(b));
+
+export function windingFixtureProblem(f: WindingFixture): string | null {
+  const fin = (x: unknown) => typeof x === "number" && Number.isFinite(x);
+  const bandOk = (x: unknown) => fin(x) || (Array.isArray(x) && x.length === 2 && fin(x[0]) && fin(x[1]) && x[0] <= x[1]);
+  if (!f || typeof f !== "object" || !f.spring || !f.drive) return "the fixture is malformed";
+  if (!(Number.isInteger(f.ratchetTeeth) && f.ratchetTeeth >= 6 && f.ratchetTeeth <= 120)) return "the ratchet must have an integer 6..120 teeth";
+  if (![f.toothDepth, f.engagement, f.clickMass, f.clickArm, f.spring.rate, f.windingSpeed, f.windAngle, f.resolution, f.greatWheelDegPerHour].every(fin)) return "every dimension must be finite";
+  if (!bandOk(f.spring.preload) || !bandOk(f.drive.going) || !bandOk(f.drive.whileWinding)) return "the preload and drives must be numbers or bands lo ≤ hi";
+  if (!(f.toothDepth > 0 && f.engagement > 0 && f.engagement < f.toothDepth && f.clickMass > 0 && f.clickArm > f.toothDepth && f.spring.rate >= 0)) return "depth, engagement (under the depth), mass, arm (over the depth) must be above 0, the rate at least 0";
+  if (!(f.windingSpeed > 0 && f.greatWheelDegPerHour >= 0)) return "the key's speed must be above 0 and the great wheel's rate at least 0";
+  const p = 360 / f.ratchetTeeth;
+  if (!(f.windAngle >= 2 * p && f.windAngle <= 3600)) return "the winding must cover two teeth at least, and at most 10 turns";
+  if (!(f.resolution > 0 && f.resolution <= p && f.windAngle / f.resolution <= 50000)) return "the resolution must be above 0, at most a pitch, and give at most 50000 cells";
+  if (f.maintaining !== null && !(f.maintaining && f.maintaining.kind === "harrison" && fin(f.maintaining.rate) && f.maintaining.rate > 0)) return "maintaining power must be null or a Harrison spring with a rate above 0";
+  return null;
+}
+/** The cell edges: the resolution's grid and every ratchet tip, 0 → W. */
+export function windingEdges(f: WindingFixture): number[] {
+  const e: number[] = [];
+  for (let k = 0; k * f.resolution < f.windAngle; k++) e.push(k * f.resolution);
+  for (let j = 1; (j * 360) / f.ratchetTeeth < f.windAngle; j++) e.push((j * 360) / f.ratchetTeeth);
+  e.push(f.windAngle);
+  e.sort((x, y) => x - y);
+  return e.filter((x, k) => k === 0 || x > e[k - 1]!);
+}
+const tipAt = (f: WindingFixture, j: number) => (j * 360) / f.ratchetTeeth;
+
+/** The click as a one-hinge follower held down by its spring's preload: camReengages' stand-in. */
+function clickChain(f: WindingFixture): PlanarChain {
+  const F = bandOf(f.spring.preload), L = f.clickArm;
+  return {
+    ground: "frame", driver: "spin", links: [{ id: "frame" }, { id: "ratchet" }, { id: "click" }],
+    joints: [
+      { id: "spin", kind: "R", a: "frame", b: "ratchet", at: { a: [0, -L], b: [0, 0] } },
+      { id: "pivot", kind: "R", a: "frame", b: "click", at: { a: [0, 0], b: [0, 0] } },
+      { id: "face", kind: "C", a: "ratchet", b: "click", closure: "force", point: [L, 0],
+        path: [{ kind: "line", from: [L, -1], to: [L, 1] }],
+        hold: { cam: "left", on: "pivot", spring: { rate: 0, preload: [F[0], F[1]], at: [L, 0], dir: [0, 1] }, maxSpeed: f.windingSpeed } },
+    ],
+  };
+}
+
+export const windVerdict = (stop: WindStop): MoveVerdict => (stop === "certified" ? "clear" : "not_proven");
+export function windRows(f: WindingFixture, stop: WindStop, landings: readonly WindLanding[], drives: readonly I[]): WindRow[] {
+  const lo = landings.length ? Math.min(...landings.map((l) => l.depth[0])) : null, hi = landings.length ? Math.min(...landings.map((l) => l.depth[1])) : null;
+  const dlo = drives.length ? Math.min(...drives.map((d) => d[0])) : null, dhi = drives.length ? Math.min(...drives.map((d) => d[1])) : null;
+  const clickStatus: RequirementStatus = stop === "click-slips" ? "short" : stop === "certified" && landings.length ? "met" : "not_proven";
+  const driveStatus: RequirementStatus = stop === "train-reverses" ? "short" : stop === "certified" ? "met" : "not_proven";
+  return [
+    { id: "click-holds-each-tooth", requirement: `The click re-engages each tooth at least ${f.engagement} mm deep, so the arbor never runs back by more than one tooth`, unit: "mm", required: f.engagement, achieved: [lo, hi], status: clickStatus },
+    { id: "train-never-reverses-while-winding", requirement: "The train keeps a positive drive torque throughout winding (the escape wheel never recoils)", unit: "N·mm", required: 0, achieved: [dlo, dhi], status: driveStatus },
+  ];
+}
+
+/** Prove a winding: the click on every tooth and the drive at the great wheel, cell by cell. */
+export function checkWinding(f: WindingFixture): WindingAnswer {
+  const problem = windingFixtureProblem(f);
+  const requested: readonly [number, number] = [0, Number.isFinite(f?.windAngle) ? f.windAngle : 0];
+  const cells: WindCell[] = [], landings: WindLanding[] = [], drives: I[] = [];
+  let stop: WindStop = "certified", stopCell: WindCell | null = null;
+  if (problem) stop = "fixture-invalid";
+  else {
+    const edges = windingEdges(f), p = divI(pt(360), pt(f.ratchetTeeth)), h = f.toothDepth, w = pt(f.windingSpeed);
+    const F = bandOf(f.spring.preload), acc = divI(mul([F[0], F[1] + f.spring.rate * h], pt(1e6)), pt(f.clickMass)), half = mul(acc, pt(0.5));
+    const Tww = bandOf(f.drive.whileWinding), Tgo = bandOf(f.drive.going), mp = f.maintaining, gw = divI(pt(f.greatWheelDegPerHour), pt(3600));
+    const fallDeg = (h / f.clickArm) * (180 / Math.PI);
+    const held = camReengages(clickChain(f), "face", 0, fallDeg);
+    let tooth = 0, state: "ride" | "fall" | "land" = "ride", landFrom = 0, landBand: I | null = null;
+    const halt = (s: WindStop, c: WindCell) => { stop = s; stopCell = c; };
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const a: I = [edges[k]!, edges[k + 1]!];
+      // A tip: the click leaves it and falls; still unlanded from the tooth before, it may have skipped a tooth.
+      const atTip = a[0] === tipAt(f, tooth + 1), skipped = atTip && state !== "ride";
+      if (atTip) { tooth++; state = "fall"; }
+      const tip = tipAt(f, tooth), phi = sub(a, pt(tip)), depth = store(sub(pt(h), mul(pt(h), divI(phi, p))));
+      // The drive at the great wheel over the cell's time.
+      const t = divI(a, w);
+      let aux: I = [0, 0];
+      if (mp) { const x = sub(Tgo, mul(mul(pt(mp.rate), gw), t)); aux = [Math.max(0, x[0]), Math.max(0, x[1])]; }
+      const drive = store(add(Tww, aux));
+      const base = { a, tooth, depth, drive };
+      if (k === 0 && !held?.driven) { halt("click-lift-off", { ...base, phase: "ride" }); break; }
+      if (skipped) { drives.push(drive); halt("click-unresolved", { ...base, phase: "fall" }); break; }
+      if (drive[1] <= 0) { drives.push(drive); halt("train-reverses", { ...base, phase: state }); break; }
+      if (!(drive[0] > 0)) { drives.push(drive); halt("drive-unresolved", { ...base, phase: state }); break; }
+      if (state === "ride") { cells.push({ ...base, phase: "ride" }); drives.push(drive); continue; }
+      const phi1 = sub(pt(a[1]), pt(tip)), tau1 = divI(phi1, w);
+      const fallEnd = store(mul(half, sqr(tau1))), rampEnd = store(sub(pt(h), mul(pt(h), divI(phi1, p))));
+      if (state === "fall" && fallEnd[1] < rampEnd[0]) { cells.push({ ...base, phase: "fall", fallEnd, rampEnd }); drives.push(drive); continue; }
+      if (state === "fall") { state = "land"; landFrom = a[0]; landBand = depth; }
+      else landBand = [Math.min(landBand![0], depth[0]), Math.max(landBand![1], depth[1])];
+      if (!(fallEnd[0] >= rampEnd[1])) { cells.push({ ...base, phase: "land", fallEnd, rampEnd }); drives.push(drive); continue; }
+      const landing: WindLanding = { tooth, from: landFrom, to: a[1], depth: landBand! }, cell: WindCell = { ...base, phase: "land", fallEnd, rampEnd, landing };
+      if (landing.depth[1] < f.engagement) { drives.push(drive); landings.push(landing); halt("click-slips", cell); break; }
+      if (!(landing.depth[0] >= f.engagement)) { drives.push(drive); halt("click-unresolved", cell); break; }
+      cells.push(cell); drives.push(drive); landings.push(landing); state = "ride";
+    }
+  }
+  const verified: readonly [number, number] = [0, cells.length ? cells.at(-1)!.a[1] : 0];
+  const rows = problem ? [] : windRows(f, stop, landings, drives);
+  const claims: WindClaims = { verdict: windVerdict(stop), stop, requested, verified, stopCell, landings, backRunTeeth: rows[0]?.status === "met" ? 1 : null, rows };
+  const body: Omit<WindingWitness, "digest"> = { schema: WINDING_SCHEMA, fixture: f, cells, claims, assumes: WINDING_ASSUMES };
+  return { kind: "winding", ...claims, cells, assumes: WINDING_ASSUMES, witness: { ...body, digest: windingDigest(body) } };
+}
+export const windingCurrent = (answer: WindingAnswer, f: WindingFixture) => canonicalJson(answer.witness.fixture) === canonicalJson(f);
+
+/** The click's closed-form landing depth for a point spring force F (no rate): h − k·τ*, (F/m)τ*²/2 = h − kτ*, k = hω/p (engine floats, for the tests and the toy's drawing only). */
+export function windLandingClosedForm(f: WindingFixture, force: number): number {
+  const p = 360 / f.ratchetTeeth, k = (f.toothDepth * f.windingSpeed) / p, a = (force * 1e6) / f.clickMass;
+  const tau = (-k + Math.sqrt(k * k + 2 * a * f.toothDepth)) / a;
+  return f.toothDepth - k * tau;
+}
+
+/** The toy's Key-mode fixture (№ 68): a 24-tooth ratchet, a click held by 0.25–0.30 N, wound half a turn a second through a turn, Harrison's maintaining power on. Synthetic. */
+export const WINDING_BASE: WindingFixture = {
+  ratchetTeeth: 24, toothDepth: 1.2, engagement: 0.4, clickMass: 1.5, clickArm: 10, spring: { preload: [0.25, 0.3], rate: 0.05 },
+  windingSpeed: 180, windAngle: 360, resolution: 0.1, drive: { going: [400, 450], whileWinding: [-5, -0.5] }, maintaining: { kind: "harrison", rate: 20 }, greatWheelDegPerHour: 30,
+};
+/** Key-mode presets: healthy (Harrison maintaining power on); a weak click (0.3 mN: lands 0.35 mm deep, under the
+ * 0.4 mm face, and slips); no maintaining power (the barrel's residual drive while winding is −5 .. −0.5 N·mm: the
+ * train reverses from the first cell); a click face at the resolution's edge (0.4 mN lands ≈ 0.4057 mm deep against a
+ * 0.405 mm face: 0.1° cannot decide it, 0.01° does). */
+export const WINDING_PRESETS: Readonly<Record<"healthy" | "weak-click" | "no-maintaining" | "click-edge", Partial<WindingFixture>>> = {
+  healthy: {},
+  "weak-click": { spring: { preload: 0.0003, rate: 0 } },
+  "no-maintaining": { maintaining: null },
+  "click-edge": { spring: { preload: 0.0004, rate: 0 }, engagement: 0.405 },
 };

@@ -240,3 +240,191 @@ export function checkGoingTrainWitness(input: unknown, readEscapement?: Escapeme
   if (!same(Object.keys(cl).sort(), keys.sort())) return no("claims", "the claims carry fields the checker does not derive");
   return { ok: true, stop, verdict, verified: [0, gridFloor(v)], status: rows.map((r) => r.status), escapement: mode };
 }
+
+// ================================================================ winding (schema mutiny.winding/1)
+/**
+ * Independent checker for a winding (going.ts's checkWinding). Its own interval arithmetic (each result rounded to
+ * nearest, then stepped one float outward). From the declared fixture alone it rebuilds the cell edges (the resolution's
+ * grid and every ratchet tip) and, cell by cell, carrying the tooth and the click's state (ride, fall, land) itself:
+ *  1. the ramp's depth h(1 − φ/p) and the drive at the great wheel (the residual, plus a Harrison spring's
+ *     Tgoing − k·ω_gw·t never below 0): the stored bands must contain its own;
+ *  2. off each tip, the click's fall [a₀, a₁]τ²/2 and the ramp at the cell's end: stored must contain its own; the
+ *     phase from the stored numbers (fall while the fall's top is above the ramp's bottom; landed once the fall's
+ *     bottom is below the ramp's top), and each landing's depth the hull of its land cells' depths;
+ *  3. the stop cell's reason, re-derived from its own numbers; the landings, the back-run, the rows, the verdict.
+ */
+export type WindingFault = "schema" | "digest" | "fixture" | "tiling" | "enclosure" | "phase" | "landing" | "drive" | "stop" | "range" | "rows" | "verdict" | "claims";
+export type WindingCheck =
+  | { readonly ok: true; readonly cells: number; readonly verified: readonly [number, number]; readonly stop: string; readonly verdict: string; readonly status: readonly string[] }
+  | { readonly ok: false; readonly fault: WindingFault; readonly detail: string; readonly acceptedTo: number };
+
+type Iv = readonly [number, number];
+const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
+function nextUp(x: number): number {
+  if (Number.isNaN(x) || x === Infinity) return x;
+  if (x === 0) return Number.MIN_VALUE;
+  f64[0] = x;
+  u64[0] = u64[0]! + (x > 0 ? 1n : -1n);
+  return f64[0]!;
+}
+const nextDown = (x: number) => -nextUp(-x);
+const ivl = (lo: number, hi: number): Iv => [nextDown(lo), nextUp(hi)];
+const P = (x: number): Iv => [x, x];
+const iAdd = (a: Iv, b: Iv) => ivl(a[0] + b[0], a[1] + b[1]);
+const iSub = (a: Iv, b: Iv) => ivl(a[0] - b[1], a[1] - b[0]);
+function iMul(a: Iv, b: Iv): Iv {
+  const p = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
+  return ivl(Math.min(...p), Math.max(...p));
+}
+function iDiv(a: Iv, b: Iv): Iv {
+  if (!(b[0] > 0 || b[1] < 0)) return [-Infinity, Infinity];
+  const p = [a[0] / b[0], a[0] / b[1], a[1] / b[0], a[1] / b[1]];
+  return ivl(Math.min(...p), Math.max(...p));
+}
+const iSqr = (a: Iv): Iv => (a[0] >= 0 ? ivl(a[0] * a[0], a[1] * a[1]) : a[1] <= 0 ? ivl(a[1] * a[1], a[0] * a[0]) : ivl(0, Math.max(a[0] * a[0], a[1] * a[1])));
+const within = (outer: Iv, inner: Iv) => outer[0] <= inner[0] && inner[1] <= outer[1];
+const isIv = (x: unknown): x is Iv => Array.isArray(x) && x.length === 2 && typeof x[0] === "number" && typeof x[1] === "number" && Number.isFinite(x[0]) && Number.isFinite(x[1]) && x[0] <= x[1];
+
+type WBand = number | [number, number];
+type WFx = { ratchetTeeth: number; toothDepth: number; engagement: number; clickMass: number; clickArm: number; spring: { preload: WBand; rate: number }; windingSpeed: number; windAngle: number;
+  resolution: number; drive: { going: WBand; whileWinding: WBand }; maintaining: null | { kind: string; rate: number }; greatWheelDegPerHour: number };
+type WLanding = { tooth: number; from: number; to: number; depth: Iv };
+type WCell = { a: Iv; tooth: number; phase: string; depth: Iv; fallEnd?: Iv; rampEnd?: Iv; drive: Iv; landing?: WLanding };
+const bnd = (x: WBand): Iv => (typeof x === "number" ? [x, x] : [x[0], x[1]]);
+function windBad(f: WFx): boolean {
+  const fin = (x: unknown) => typeof x === "number" && Number.isFinite(x);
+  const ok = (x: unknown) => fin(x) || (Array.isArray(x) && x.length === 2 && fin(x[0]) && fin(x[1]) && x[0] <= x[1]);
+  if (!f || typeof f !== "object" || !f.spring || !f.drive) return true;
+  if (!int(f.ratchetTeeth, 6, 120)) return true;
+  if (![f.toothDepth, f.engagement, f.clickMass, f.clickArm, f.spring.rate, f.windingSpeed, f.windAngle, f.resolution, f.greatWheelDegPerHour].every(fin)) return true;
+  if (!ok(f.spring.preload) || !ok(f.drive.going) || !ok(f.drive.whileWinding)) return true;
+  if (!(f.toothDepth > 0 && f.engagement > 0 && f.engagement < f.toothDepth && f.clickMass > 0 && f.clickArm > f.toothDepth && f.spring.rate >= 0)) return true;
+  if (!(f.windingSpeed > 0 && f.greatWheelDegPerHour >= 0)) return true;
+  const p = 360 / f.ratchetTeeth;
+  if (!(f.windAngle >= 2 * p && f.windAngle <= 3600) || !(f.resolution > 0 && f.resolution <= p && f.windAngle / f.resolution <= 50000)) return true;
+  return f.maintaining !== null && !(f.maintaining && f.maintaining.kind === "harrison" && fin(f.maintaining.rate) && f.maintaining.rate > 0);
+}
+function windEdges(f: WFx): number[] {
+  const e: number[] = [];
+  for (let k = 0; k * f.resolution < f.windAngle; k++) e.push(k * f.resolution);
+  for (let j = 1; (j * 360) / f.ratchetTeeth < f.windAngle; j++) e.push((j * 360) / f.ratchetTeeth);
+  e.push(f.windAngle);
+  e.sort((x, y) => x - y);
+  return e.filter((x, k) => k === 0 || x > e[k - 1]!);
+}
+function wCellShape(c: unknown): c is WCell {
+  const x = c as WCell;
+  if (!x || typeof x !== "object" || !isIv(x.a) || !Number.isInteger(x.tooth) || typeof x.phase !== "string" || !isIv(x.depth) || !isIv(x.drive)) return false;
+  if ((x.fallEnd !== undefined && !isIv(x.fallEnd)) || (x.rampEnd !== undefined && !isIv(x.rampEnd))) return false;
+  return x.landing === undefined || (!!x.landing && Number.isInteger(x.landing.tooth) && typeof x.landing.from === "number" && typeof x.landing.to === "number" && isIv(x.landing.depth));
+}
+
+/** Re-check a winding witness, imports none. */
+export function checkWindingWitness(input: unknown): WindingCheck {
+  let acceptedTo = 0;
+  const no = (fault: WindingFault, detail: string): WindingCheck => ({ ok: false, fault, detail, acceptedTo });
+  const w = input as { schema: string; fixture: WFx; cells: unknown[]; claims: any; assumes: unknown[]; digest: string };
+  if (!w || typeof w !== "object" || w.schema !== "mutiny.winding/1" || !Array.isArray(w.cells) || !w.claims || typeof w.claims !== "object" || !Array.isArray(w.assumes) || typeof w.digest !== "string")
+    return no("schema", "not a mutiny.winding/1 witness");
+  const { digest, ...body } = w;
+  if (goingSha(body) !== digest) return no("digest", "the digest does not match the witness");
+  if (!w.cells.every(wCellShape)) return no("schema", "a cell is malformed");
+  const f = w.fixture, cl = w.claims, cells = w.cells as WCell[];
+  const requested = [0, Number.isFinite(f?.windAngle) ? f.windAngle : 0];
+  if (windBad(f)) {
+    const exp = { verdict: "not_proven", stop: "fixture-invalid", requested, verified: [0, 0], stopCell: null, landings: [], backRunTeeth: null, rows: [] };
+    if (cl.stop !== "fixture-invalid") return no("fixture", "the fixture is not one the solver accepts, and the witness does not say so");
+    if (cells.length || !same(cl, exp)) return no("claims", "a fixture-invalid witness states more than the refusal");
+    return { ok: true, cells: 0, verified: [0, 0], stop: "fixture-invalid", verdict: "not_proven", status: [] };
+  }
+  if (cl.stop === "fixture-invalid") return no("fixture", "the fixture is valid, yet the witness says it is not");
+  const edges = windEdges(f), h = f.toothDepth, p = iDiv(P(360), P(f.ratchetTeeth)), om = P(f.windingSpeed), tipAt = (j: number) => (j * 360) / f.ratchetTeeth;
+  const F = bnd(f.spring.preload), half = iMul(iDiv(iMul([F[0], F[1] + f.spring.rate * h], P(1e6)), P(f.clickMass)), P(0.5));
+  const Tww = bnd(f.drive.whileWinding), Tgo = bnd(f.drive.going), mp = f.maintaining, gw = iDiv(P(f.greatWheelDegPerHour), P(3600));
+  if (cells.length > edges.length - 1) return no("tiling", "more cells than the winding has");
+  // Own numbers for cell k with the carried state; the decision reads the stored cell.
+  let tooth = 0, state = "ride", landFrom = 0, band: Iv | null = null;
+  const landings: WLanding[] = [], drives: Iv[] = [];
+  type Own = { a: Iv; tooth: number; skipped: boolean; atTip: boolean; depth: Iv; drive: Iv; fallEnd: Iv; rampEnd: Iv };
+  const own = (k: number): Own => {
+    const a: Iv = [edges[k]!, edges[k + 1]!], atTip = a[0] === tipAt(tooth + 1), t = atTip ? tooth + 1 : tooth, tip = tipAt(t);
+    const depth = iSub(P(h), iMul(P(h), iDiv(iSub(a, P(tip)), p)));
+    let aux: Iv = [0, 0];
+    if (mp) { const x = iSub(Tgo, iMul(iMul(P(mp.rate), gw), iDiv(a, om))); aux = [Math.max(0, x[0]), Math.max(0, x[1])]; }
+    const phi1 = iSub(P(a[1]), P(tip));
+    return { a, tooth: t, skipped: atTip && state !== "ride", atTip, depth, drive: iAdd(Tww, aux), fallEnd: iMul(half, iSqr(iDiv(phi1, om))), rampEnd: iSub(P(h), iMul(P(h), iDiv(phi1, p))) };
+  };
+  /** The cell's outcome from the stored numbers: "go" (a verified cell), or the stop it must be. */
+  const decide = (c: WCell, o: Own, k: number): { kind: "go"; phase: string; landing?: WLanding } | { kind: "stop"; stop: string; phase: string; landing?: WLanding } | { kind: "bad"; fault: WindingFault; detail: string } => {
+    if (c.a[0] !== o.a[0] || c.a[1] !== o.a[1]) return { kind: "bad", fault: "tiling", detail: `cell ${k} is not the winding's cell [${o.a[0]}, ${o.a[1]}]` };
+    if (c.tooth !== o.tooth) return { kind: "bad", fault: "phase", detail: `cell ${k}: the tooth is not the one carried` };
+    if (!within(c.depth, o.depth)) return { kind: "bad", fault: "enclosure", detail: `cell ${k}: the stated ramp depth does not contain the checker's` };
+    if (k === 0 && !(F[0] > 0)) return { kind: "stop", stop: "click-lift-off", phase: "ride" };
+    if (!within(c.drive, o.drive)) return { kind: "bad", fault: "drive", detail: `cell ${k}: the stated drive does not contain the checker's` };
+    if (o.skipped) return { kind: "stop", stop: "click-unresolved", phase: "fall" };
+    const st = o.atTip ? "fall" : state;
+    if (c.drive[1] <= 0) return { kind: "stop", stop: "train-reverses", phase: st };
+    if (!(c.drive[0] > 0)) return { kind: "stop", stop: "drive-unresolved", phase: st };
+    if (st === "ride") return { kind: "go", phase: "ride" };
+    if (!c.fallEnd || !c.rampEnd || !within(c.fallEnd, o.fallEnd) || !within(c.rampEnd, o.rampEnd)) return { kind: "bad", fault: "enclosure", detail: `cell ${k}: the stated fall or ramp end does not contain the checker's` };
+    if (st === "fall" && c.fallEnd[1] < c.rampEnd[0]) return { kind: "go", phase: "fall" };
+    const from = st === "fall" ? c.a[0] : landFrom, b: Iv = st === "fall" || !band ? c.depth : [Math.min(band[0], c.depth[0]), Math.max(band[1], c.depth[1])];
+    if (!(c.fallEnd[0] >= c.rampEnd[1])) return { kind: "go", phase: "land" };
+    const landing = { tooth: o.tooth, from, to: c.a[1], depth: b };
+    if (b[1] < f.engagement) return { kind: "stop", stop: "click-slips", phase: "land", landing };
+    if (!(b[0] >= f.engagement)) return { kind: "stop", stop: "click-unresolved", phase: "land", landing };
+    return { kind: "go", phase: "land", landing };
+  };
+  const advance = (c: WCell, o: Own, phase: string) => {
+    if (o.atTip) { tooth = o.tooth; state = "fall"; }
+    if (phase === "land") {
+      if (state === "fall") { state = "land"; landFrom = c.a[0]; band = c.depth; } else band = [Math.min(band![0], c.depth[0]), Math.max(band![1], c.depth[1])];
+    }
+  };
+  for (let k = 0; k < cells.length; k++) {
+    const c = cells[k]!, o = own(k), d = decide(c, o, k);
+    if (d.kind === "bad") return no(d.fault, d.detail);
+    if (d.kind === "stop") return no("phase", `cell ${k}: the checker stops here (${d.stop}), the witness goes on`);
+    if (c.phase !== d.phase) return no("phase", `cell ${k}: stated ${c.phase}, the checker finds ${d.phase}`);
+    if (!same(c.landing, d.landing)) return no("landing", `cell ${k}: the stated landing is not the checker's`);
+    if (d.phase === "ride" && (c.fallEnd !== undefined || c.rampEnd !== undefined)) return no("claims", `cell ${k}: a riding cell states a fall`);
+    advance(c, o, d.phase);
+    if (d.landing) { landings.push(d.landing); state = "ride"; }
+    drives.push(c.drive);
+    acceptedTo = c.a[1];
+  }
+  // The stop.
+  const sc = cl.stopCell as WCell | null;
+  let stop = "certified", stopLanding: WLanding | undefined;
+  if (cells.length === edges.length - 1) {
+    if (sc !== null) return no("stop", "every cell is verified, yet the witness states a stop cell");
+  } else {
+    if (!wCellShape(sc)) return no("stop", "the stop cell is missing or malformed");
+    const o = own(cells.length), d = decide(sc, o, cells.length);
+    if (d.kind === "bad") return no(d.fault === "tiling" ? "stop" : d.fault, `the stop cell: ${d.detail}`);
+    if (d.kind === "go") return no("stop", "the checker finds the stop cell whole");
+    if (sc.phase !== d.phase) return no("phase", `the stop cell: stated ${sc.phase}, the checker finds ${d.phase}`);
+    if (!same(sc.landing, d.landing)) return no("landing", "the stop cell's landing is not the checker's");
+    stop = d.stop; stopLanding = d.landing;
+    if (stop !== "click-lift-off") drives.push(sc.drive);
+    if (stop === "click-slips") landings.push(stopLanding!);
+  }
+  if (cl.stop !== stop) return no("stop", `stated ${cl.stop}, the checker finds ${stop}`);
+  const verified = [0, cells.length ? cells.at(-1)!.a[1] : 0];
+  if (!same(cl.requested, requested) || !same(cl.verified, verified)) return no("range", `the requested or verified range is not [0, ${requested[1]}] / [0, ${verified[1]}]`);
+  if (!same(cl.landings, landings)) return no("landing", "the stated landings are not the cells'");
+  const lo = landings.length ? Math.min(...landings.map((l) => l.depth[0])) : null, hi = landings.length ? Math.min(...landings.map((l) => l.depth[1])) : null;
+  const dlo = drives.length ? Math.min(...drives.map((x) => x[0])) : null, dhi = drives.length ? Math.min(...drives.map((x) => x[1])) : null;
+  const rows = [
+    { id: "click-holds-each-tooth", requirement: `The click re-engages each tooth at least ${f.engagement} mm deep, so the arbor never runs back by more than one tooth`, unit: "mm", required: f.engagement, achieved: [lo, hi],
+      status: stop === "click-slips" ? "short" : stop === "certified" && landings.length ? "met" : "not_proven" },
+    { id: "train-never-reverses-while-winding", requirement: "The train keeps a positive drive torque throughout winding (the escape wheel never recoils)", unit: "N·mm", required: 0, achieved: [dlo, dhi],
+      status: stop === "train-reverses" ? "short" : stop === "certified" ? "met" : "not_proven" },
+  ];
+  if (!same(cl.rows, rows)) return no("rows", "the stated rows are not the checker's");
+  if (cl.backRunTeeth !== (rows[0]!.status === "met" ? 1 : null)) return no("rows", "the stated back-run is not the checker's");
+  const verdict = stop === "certified" ? "clear" : "not_proven";
+  if (cl.verdict !== verdict) return no("verdict", `stated ${cl.verdict}, the checker finds ${verdict}`);
+  if (!same(Object.keys(cl).sort(), ["backRunTeeth", "landings", "requested", "rows", "stop", "stopCell", "verdict", "verified"])) return no("claims", "the claims carry fields the checker does not derive");
+  return { ok: true, cells: cells.length, verified: [0, verified[1]!], stop, verdict, status: rows.map((r) => r.status) };
+}
