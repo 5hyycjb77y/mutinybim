@@ -19,6 +19,13 @@
  * move), as rigorous lower bounds (clearanceAtPose). Then any motion across the switch that keeps
  * each point within tolMm of where the source leaves it is clear, the target's entry pose among
  * them (gap ≤ tolMm). Otherwise contact-handover-unswept, Not proven.
+ *
+ * Lifted guard parameters (geometry/mode-graph.ts): a pose guard with an interval or named bound
+ * is carried into its target mode as one more coupling row, `guard:<joint>`: 1·joint = the
+ * carried interval (an interval offset, so every enclosure holds every admissible value). The
+ * target's chain must name the joint and hold it (not free there, not its driver), and every way
+ * into the target must carry the same joint; else guard-param-not-carried, Not proven. Several
+ * lifted switches into one target hold the joint over the hull of their intervals.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { Assumption } from "./geometry/moves-answer";
@@ -36,6 +43,8 @@ export interface ModalMove {
   readonly initial: string;
   readonly modes: readonly { readonly id: string; readonly free: readonly string[]; readonly move?: ChainMove }[];
   readonly transitions: readonly ModeTransition[];
+  /** Named guard parameters (intervals), shared by every pose guard that names one. */
+  readonly params?: ModeGraph["params"];
 }
 export interface ModalMoveAnswer {
   readonly kind: "modal";
@@ -90,7 +99,13 @@ export function checkModalMove(model: ModelState, spec: ModalMove, links: readon
       if (to.move) drawn.set(to.id, t.guard.kind === "contact" && src ? src : to.move.drawn ?? to.move.start);
     }
   }
-  const moveOf = (m: Mode): ChainMove | undefined => m.move && { ...m.move, ...(drawn.has(m.id) ? { drawn: drawn.get(m.id)! } : {}) };
+  // Lifted guards carried into their targets (filled once the graph is reached, below).
+  const carry = new Map<string, { joint: string; iv: [number, number] }>();
+  const moveOf = (m: Mode): ChainMove | undefined => {
+    if (!m.move) return undefined;
+    const c = carry.get(m.id), chain = c ? { ...m.move.chain, couplings: [...(m.move.chain.couplings ?? []), { id: `guard:${c.joint}`, terms: [{ joint: c.joint, ratio: 1 }], offset: c.iv }] } : m.move.chain;
+    return { ...m.move, ...(c ? { chain } : {}), ...(drawn.has(m.id) ? { drawn: drawn.get(m.id)! } : {}) };
+  };
 
   /** Sweep a certified hand-over: the source's switch pose, every body grown by tol, clear. */
   const sweep = (a: ChainMove, da: Readonly<Record<string, Pose>>, src: Parameters<typeof poseAtEnd>[0], tol: number): HandoverSweep => {
@@ -133,10 +148,22 @@ export function checkModalMove(model: ModelState, spec: ModalMove, links: readon
   /** The driver joint's own value at a run value: with several drivers the run is t on their path. */
   const driverAt = (m: ChainMove, x: number) => { const d = m.chain.drivers?.[0]; return d ? d.from + x * (d.to - d.from) : x; };
   const graph: ModeGraph = {
-    initial: spec.initial, transitions: spec.transitions,
+    initial: spec.initial, transitions: spec.transitions, ...(spec.params ? { params: spec.params } : {}),
     modes: spec.modes.map((m) => ({ id: m.id, free: m.free, ...(m.move ? { start: { joint: m.move.chain.driver, value: driverAt(m.move, m.move.from) }, end: { joint: m.move.chain.driver, value: driverAt(m.move, m.move.to) } } : {}) })),
   };
-  const reach = reachModes(graph, handovers), reachable = new Set(reach.reachable);
+  const reached = reachModes(graph, handovers), reachable = new Set(reached.reachable);
+  const notCarried: ModeReach["reasons"][number][] = [];
+  for (const t of reached.transitions) {
+    if (!t.lifted?.carried || t.evidence !== "proven") continue;
+    const to = byId.get(t.to), joint = t.lifted.joint, name = `${t.from}->${t.to}`;
+    if (!to?.move) continue; // a rest mode holds nothing
+    const otherEntry = spec.initial === t.to || reached.transitions.some((x) => x.to === t.to && !(x.evidence === "proven" && x.lifted?.carried && x.lifted.joint === joint));
+    if (!to.move.chain.joints.some((j) => j.id === joint) || to.free.includes(joint) || to.move.chain.driver === joint
+      || (to.move.chain.drivers ?? []).some((d) => d.joint === joint) || otherEntry) { notCarried.push({ transition: name, reason: "guard-param-not-carried" }); continue; }
+    const had = carry.get(t.to), iv = t.lifted.carried;
+    carry.set(t.to, { joint, iv: had ? [Math.min(had.iv[0], iv[0]), Math.max(had.iv[1], iv[1])] : [iv[0], iv[1]] });
+  }
+  const reach: ModeReach = notCarried.length ? { ...reached, reasons: [...reached.reasons, ...notCarried] } : reached;
   const modes = spec.modes.map((m) => { const mv = moveOf(m); return { id: m.id, reachable: reachable.has(m.id), answer: mv && reachable.has(m.id) ? checkChainMove(model, mv, links) : null }; });
   const states = new Map(modes.filter((m) => m.answer).map((m) => [m.id, m.answer!.state] as const));
   const seen = new Set<string>(), assumes: Assumption[] = [];
