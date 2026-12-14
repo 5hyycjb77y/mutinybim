@@ -444,6 +444,8 @@ function rowOwn(req: CrossedRequirementC, segments: readonly CrossedSegmentC[], 
 export function checkCrossedWitness(w: CrossedWitnessC): CrossedVerdictC {
   if (!w || (w.schema !== SPATIAL_SCHEMA && w.schema !== ROUND14_SPATIAL_SCHEMA && w.schema !== LEGACY_CROSSED_SCHEMA)) return { ok: false, reason: "schema" };
   if (w.kind !== "crossed") return { ok: false, reason: "kind", detail: `a ${String(w.kind)} witness: this checker reads kind "crossed"` };
+  // A variant (cam couplings: crossed-cam-witness.ts) is another checker's to read.
+  if ((w as { variant?: unknown }).variant !== undefined) return { ok: false, reason: "kind", detail: `a crossed/${String((w as { variant?: unknown }).variant)} witness: this checker reads plain crossed witnesses` };
   if (!w.travel || !w.obstacles) return { ok: false, reason: "schema" };
   const legacy = w.schema === LEGACY_CROSSED_SCHEMA ? "legacy schema: mutiny.witness.spatial/1 (written before the spatial envelope)"
     : w.schema === ROUND14_SPATIAL_SCHEMA ? "legacy schema: mutiny.spatial/1 (round 14: digests over engine trig)" : undefined;
