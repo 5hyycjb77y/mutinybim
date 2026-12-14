@@ -27,6 +27,13 @@
  *    to the lock), or an escape (λ < −H): nothing stops the tooth and, at that swing angle, nothing stops
  *    the next (the wheel runs; the solver stops there, the second tooth witnessed).
  *
+ * A tooth that may be inside a pallet (contact-possible) ends the verified range there. The walk then looks ahead
+ * (ESC_LOOKAHEAD cells at most), the wheel taken as free, for a cell that proves a tooth strictly inside a pallet at
+ * every swing angle in it: found, the move is Blocked (stop "contact"), the look-ahead cells stored in the claims and
+ * the stop cell the proven contact pose (swing angle, wheel band, pallet, tooth); the first touch lies between the
+ * possible cell's start and the stop cell's. A wrong pallet span is that case. Not found (a margin at the resolution,
+ * or any other stop first), the answer is the one the possible cell gave, unchanged: Not proven.
+ *
  * Every cell's λE, λX and ψ are outward-rounded intervals, stored on a 2^-30 grid one step outward, so an ulp
  * of engine trig never changes a stored number; the classifications read the stored numbers, as the
  * checker does. Rows: one tooth per double swing (the wheel advances exactly 360/N over the period: same
@@ -119,6 +126,13 @@ export interface EscClaims {
   readonly verified: readonly [number, number];
   /** The cell where the proof stopped (not part of the verified range), when it did. */
   readonly stopCell: EscCell | null;
+  /**
+   * Only on a contact found by the look-ahead: the cells walked past the first contact-possible cell (that cell first,
+   * its clash stated), the wheel taken as free, up to the stop cell, which proves a tooth inside a pallet. The first
+   * touch then lies between the first look-ahead cell's start and the stop cell's start: Blocked, the stop cell's
+   * swing angle and wheel band the proven contact pose. Not part of the verified range.
+   */
+  readonly lookahead?: readonly EscCell[];
   /** Teeth past per double swing: exact, or a lower bound when the wheel runs. */
   readonly count: { readonly teeth: number | null; readonly atLeast: boolean };
   /** The cells compressed into runs: leg, pallet and phase, with the pendulum angle each run starts at. */
@@ -258,12 +272,27 @@ function clash(f: EscapementFixture, g: Geo, psi: I, pl: EscPallet, tooth: numbe
   return possible;
 }
 
-type Walk = { cells: EscCell[]; stop: EscStop; stopCell: EscCell | null; pallet: EscPallet; tooth: number; drops: { leg: EscLeg; drop: EscDrop }[] };
+type Walk = { cells: EscCell[]; stop: EscStop; stopCell: EscCell | null; pallet: EscPallet; tooth: number; drops: { leg: EscLeg; drop: EscDrop }[]; lookahead?: EscCell[] };
+/** Most cells walked past a first contact-possible cell in search of a proven contact (the look-ahead). */
+export const ESC_LOOKAHEAD = 64;
 
 function walk(f: EscapementFixture, g: Geo, chain: PlanarChain): Walk {
   const edges = escapementEdges(f), cells: EscCell[] = [], drops: Walk["drops"] = [];
   let pallet: EscPallet = "entry", tooth = 0;
-  const halt = (stop: EscStop, cell: EscCell | null): Walk => ({ cells, stop, stopCell: cell, pallet, tooth, drops });
+  // The look-ahead: past a first contact-possible cell the walk goes on as if the wheel were free, its cells kept
+  // apart (`look`), until a cell proves a contact (Blocked: the first touch lies between the possible cell's start and
+  // the proven cell's) or anything else stops it, when the walk answers as it would have at the possible cell.
+  let look = null as EscCell[] | null, pending = null as Walk | null;
+  const halt = (stop: EscStop, cell: EscCell | null): Walk => {
+    if (pending) return stop === "contact" ? { ...pending, stop, stopCell: cell, lookahead: look! } : pending;
+    return { cells, stop, stopCell: cell, pallet, tooth, drops };
+  };
+  /** A contact-possible cell: the look-ahead starts or goes on; null to walk on, or the answer when it gives up. */
+  const possible = (cell: EscCell): Walk | null => {
+    if (!pending) { pending = { cells, stop: "contact-possible", stopCell: cell, pallet, tooth, drops }; look = []; }
+    look!.push(cell);
+    return look!.length > ESC_LOOKAHEAD ? pending : null;
+  };
   if (asI(f.torque)[0] <= 0) {
     const a: I = [edges[0]!, edges[1]!], l = lams(f, g, a);
     return halt("cam-lift-off", { leg: "forward", a, ...l, pallet, tooth, phase: "lock", psi: store(contact(g, "entry", l.lamE)) });
@@ -275,15 +304,16 @@ function walk(f: EscapementFixture, g: Geo, chain: PlanarChain): Walk {
   for (const [leg, list] of legs) for (const a of list) {
     const l = lams(f, g, a), lam = lamOf(l, pallet), th = thetaOf(g, pallet), base = { leg, a, ...l, pallet, tooth };
     const toPsi = (theta: I, j: number) => sub(theta, mul(pt(j), g.p));
-    if (!cells.length && !(lam[0] > 0)) return halt("start-not-locked", { ...base, phase: "lock", psi: store(toPsi(contact(g, pallet, lam), tooth)) });
+    if (!cells.length && !look && !(lam[0] > 0)) return halt("start-not-locked", { ...base, phase: "lock", psi: store(toPsi(contact(g, pallet, lam), tooth)) });
     const down = falling(leg, pallet);
     if (lam[0] > -g.H) {
       // On a face: lock, across the corner, or on the impulse face.
       const phase: EscPhase = lam[0] > 0 ? "lock" : lam[1] < 0 ? (down ? "impulse" : "push-back") : down ? "unlock" : "relock";
       const psi = store(toPsi(contact(g, pallet, lam), tooth)), cell: EscCell = { ...base, phase, psi };
       const c = clash(f, g, psi, pallet, tooth, l);
+      if (c?.kind === "contact-possible") { const r = possible({ ...cell, clash: { pallet: c.pallet, tooth: c.tooth } }); if (r) return r; continue; }
       if (c) return halt(c.kind, { ...cell, clash: { pallet: c.pallet, tooth: c.tooth } });
-      cells.push(cell);
+      (look ?? cells).push(cell);
       continue;
     }
     if (lam[1] >= 0 || !down) return halt("resolution-coarse", { ...base, phase: "unlock", psi: store(toPsi(contact(g, pallet, [Math.max(lam[0], -g.H), lam[1]]), tooth)) });
@@ -305,12 +335,13 @@ function walk(f: EscapementFixture, g: Geo, chain: PlanarChain): Walk {
     if (!re?.driven) return halt("cam-lift-off", { ...base, phase: "drop", psi: store(hull(pre, rel)), drop: dropOf(null, null) });
     const drop = dropOf(i, advance), cell: EscCell = { ...base, phase: "drop", psi: store(hull(hull(pre, rel), after)), drop };
     const c = clash(f, g, store(hull(pre, rel)), pallet, tooth, l) ?? clash(f, g, store(after), to, i, l);
-    if (c) return halt(c.kind, { ...cell, clash: { pallet: c.pallet, tooth: c.tooth } });
-    cells.push(cell);
-    drops.push({ leg, drop });
+    if (c?.kind === "contact-possible") { const r = possible({ ...cell, clash: { pallet: c.pallet, tooth: c.tooth } }); if (r) return r; }
+    else if (c) return halt(c.kind, { ...cell, clash: { pallet: c.pallet, tooth: c.tooth } });
+    else if (look) look.push(cell);
+    else { cells.push(cell); drops.push({ leg, drop }); }
     pallet = to; tooth = i;
   }
-  return halt("certified", null);
+  return pending ?? halt("certified", null);
 }
 
 /** The phase runs of a list of cells. */
@@ -352,7 +383,7 @@ export function checkEscapement(f: EscapementFixture): EscapementAnswer {
   const last = w.cells.at(-1), verified: readonly [number, number] = [0, last ? escTravel(f, last.leg, last.leg === "forward" ? last.a[1] : last.a[0]) : 0];
   const sequence = escSequence(w.cells), legs: EscLeg[] = w.stop === "certified" ? ["forward", "return"] : w.cells.some((c) => c.leg === "return") ? ["forward"] : [];
   const { rows, count } = escRows(w.stop, w, w.drops.map((d) => d.drop.landLam));
-  const claims: EscClaims = { verdict: escVerdict(w.stop), stop: w.stop, requested, verified, stopCell: w.stopCell, count, sequence, cycle: escCycle(sequence, legs), rows };
+  const claims: EscClaims = { verdict: escVerdict(w.stop), stop: w.stop, requested, verified, stopCell: w.stopCell, ...(w.lookahead ? { lookahead: w.lookahead } : {}), count, sequence, cycle: escCycle(sequence, legs), rows };
   const body: Omit<EscapementWitness, "digest"> = { schema: ESCAPEMENT_SCHEMA, fixture: f, cells: w.cells, claims, assumes: ESCAPEMENT_ASSUMES };
   const p = 360 / f.teeth, kap = (Math.tan((f.recoil * Math.PI) / 180) * 180) / (Math.PI * f.tipRadius);
   const closed = (from: EscPallet) => {
@@ -381,12 +412,13 @@ export function escPsiAt(answer: EscapementAnswer, s: number): { psi: number; ba
   return null;
 }
 
-/** The toy's fixture (№ 63) and its presets: a healthy recoil anchor, a worn exit pallet, a short arc, a drop lock at the proof's edge, a deadbeat. */
+/** The toy's fixture (№ 63) and its presets: a healthy recoil anchor, a worn exit pallet, a short arc, a drop lock at the proof's edge, a deadbeat, and a wrong pallet span (a whole 3 pitches: a tooth rides into the exit pallet's locking face, proven Blocked by the look-ahead). */
 export const ESCAPEMENT_BASE: EscapementFixture = { teeth: 30, tipRadius: 30, span: 3.5, palletWidth: 3, lift: 1, lockDepth: 0.2, armLength: 25, recoil: 8, arc: 4, torque: [0.8, 1.2], resolution: 0.02, maxSpeed: 60 };
-export const ESCAPEMENT_PRESETS: Readonly<Record<"healthy" | "worn" | "short-arc" | "edge" | "deadbeat", Partial<EscapementFixture>>> = {
+export const ESCAPEMENT_PRESETS: Readonly<Record<"healthy" | "worn" | "short-arc" | "edge" | "deadbeat" | "wrong-span", Partial<EscapementFixture>>> = {
   healthy: {},
   worn: { wear: { exit: 2.6 } },
   "short-arc": { arc: 0.4 },
   edge: { lockDepth: -0.4998 },
   deadbeat: { recoil: 0 },
+  "wrong-span": { span: 3 },
 };
