@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:">
+<title>Service Yard · Steering Lab</title>
+<style>
+:root{color-scheme:dark;--ink:#e4ebe9;--muted:#a8b9ba;--edge:#31464a;--blue:#12272e;--base:#0a181e;--panel:#10232b;--teal:#77e5cf;--gold:#ffc46b;--red:#ff9b91;--curve:14px;font:15px/1.48 system-ui,sans-serif}
+*,*:before,*:after{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 67% 0,#13323b 0,var(--base) 65%);min-height:100vh}
+main{max-width:1500px;margin:0 auto;padding:20px clamp(15px,4vw,55px) 32px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:17px}
+.kicker,.eyebrow{font-size:11px;text-transform:uppercase;font-weight:720;letter-spacing:.16em;color:var(--teal);margin:0}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.01;letter-spacing:-.06em;margin:5px 0 7px;font-weight:760}
+header p:not(.kicker){color:var(--muted);margin:0}
+.index{font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+button,select,textarea{font:inherit;color:var(--ink)}
+button,select{border:1px solid var(--edge);background:#142a33;border-radius:9px;cursor:pointer}
+button:hover,select:hover{border-color:var(--teal)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.tabs button{text-align:left;padding:8px 12px;line-height:1.32;font-weight:710}
+.tabs button small{display:block;color:var(--muted);font-weight:450;font-size:11px;line-height:1.5}
+.tabs [aria-pressed=true]{background:#18433f;border-color:var(--teal);color:var(--teal)}
+.work-grid{display:grid;grid-template-columns:minmax(220px,.75fr) minmax(430px,2fr) minmax(240px,.94fr);gap:12px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:var(--curve);overflow:hidden;min-width:0}
+.inset{padding:13px 15px}
+h2{font-size:17px;margin:0 0 9px;letter-spacing:-.02em}
+p{overflow-wrap:break-word}
+.control{margin-bottom:10px}
+.control label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px}
+.control label span:last-child{font-size:12px;color:var(--teal);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+input[type=range]{display:block;accent-color:var(--teal);height:23px;width:100%;margin:0;cursor:pointer}
+input[type=range]:disabled{cursor:default}
+select{padding:5px 7px;width:100%;margin-top:2px;font-size:13px}
+.presets{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 9px}.presets button{padding:3px 7px;font-size:11px}.runrow{display:grid;grid-template-columns:1fr auto;gap:7px;margin-top:9px}
+.runrow button,.export-actions button{padding:6px 11px;font-size:13px}
+.primary{background:var(--teal);color:#0a2425;font-weight:780;border-color:var(--teal)}
+button:disabled{color:#9aa9a8;border-color:var(--edge);background:#152630;opacity:.65;cursor:default}
+.low{font-size:12px;color:var(--muted);margin:8px 0 0}
+.yard-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 15px 4px}
+.yard-head h2{margin:0}
+.badge{font-size:10px;letter-spacing:.09em;border:1px solid #3d5a5d;border-radius:999px;padding:3px 7px;color:var(--muted);text-transform:uppercase;white-space:nowrap}
+.stage{position:relative;background:#0b1b23;margin:8px 11px 0;border-radius:9px;overflow:hidden;border:1px solid #2a4348}
+svg#yard{display:block;width:100%;aspect-ratio:1.7;min-height:235px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:11px;padding:8px 13px 1px}
+.swatch{display:inline-block;width:10px;height:7px;border-top:2px solid var(--teal);margin-right:5px}
+.swatch.ghost{border-top:2px dashed #98aeb4}.swatch.wall{border-color:var(--gold)}.swatch.contact{border-color:var(--red)}
+.scrub{padding:9px 13px 12px}
+.scrub .control{margin:0}
+.ranges{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 13px 10px;border-top:1px solid var(--edge)}
+.ranges div{padding:5px 8px;border-radius:7px;background:#0b1e27}
+.ranges strong,.result strong{display:block;font-size:12px}
+.ranges span{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+#runNote{margin:0 0 9px;color:var(--muted);font-size:12px}
+.receipt-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0 0 8px;font-size:11px}
+.receipt-summary div{padding:6px;background:var(--well,transparent);border:1px solid var(--line);border-radius:5px}
+.receipt-summary dt{color:var(--muted)}.receipt-summary dd{margin:3px 0 0;overflow-wrap:anywhere}
+.result{border-top:1px solid var(--edge);padding:7px 0}
+.result .verdict{font-size:10px;border-radius:999px;padding:2px 6px;margin:0 0 0 4px;white-space:nowrap;font-weight:720}
+.result .met{color:var(--teal);background:#163b36}
+.result .short{color:var(--red);background:#402d32}
+.result .unknown{color:var(--gold);background:#3b3328}
+.result p{color:var(--muted);font-size:12px;margin:4px 0 0}
+.export-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+#copyStatus{min-height:1.35em;margin:5px 0 0}
+details{margin-top:9px;font-size:13px}
+summary{cursor:pointer}
+textarea{display:block;width:100%;resize:vertical;min-height:115px;padding:7px;margin-top:5px;background:#08191f;border:1px solid var(--edge);border-radius:7px;font:11px/1.35 ui-monospace,monospace}
+footer{font-size:12px;color:var(--muted);margin-top:14px}
+footer p{margin:3px 0}
+@media(max-width:1050px){.work-grid{grid-template-columns:minmax(195px,.72fr) minmax(350px,2fr)}.evidence{grid-column:1/-1}.results{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}}
+@media(max-width:670px){main{padding:14px}.tabs{grid-template-columns:1fr 1fr}.work-grid{grid-template-columns:1fr}.evidence{grid-column:auto}.results{display:block}.yard{grid-row:1}.index{display:none}header{align-items:flex-start}svg#yard{min-height:195px}}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .12s,border-color .12s}}
+</style></head>
+<body><main>
+<header><div><p class="kicker">Mutiny · Motion bench / 20</p><h1>Service Yard</h1><p>Four machines. One rule: a picture is not a proof.</p></div><div class="index">OFFLINE WORKBENCH<br>PLAN VIEW / SYNTHETIC</div></header>
+<nav class="tabs" id="vehicles" aria-label="Choose a vehicle"></nav>
+<div class="work-grid">
+<section class="panel inset" aria-labelledby="driveHeading"><p class="eyebrow">01 / Configure</p><h2 id="driveHeading">Drive program</h2><div class="presets" aria-label="Choose a proof control"><button type="button" data-preset="met">Met</button><button type="button" data-preset="short">Witnessed failure</button><button type="button" data-preset="unknown">Not proven</button></div><div id="controls"></div><div class="runrow"><button class="primary" id="run" type="button">Run check</button><button id="reset" type="button">Reset</button></div><p class="low" id="programNote"></p></section>
+<section class="panel yard" aria-labelledby="yardHeading"><div class="yard-head"><h2 id="yardHeading">Yard plan</h2><span class="badge">Illustrative, not evidence</span></div>
+<div class="stage"><svg id="yard" role="img" aria-label="Plan-view illustration of the selected synthetic vehicle and the declared yard obstacles" viewBox="0 0 640 376"></svg></div>
+<div class="legend"><span><i class="swatch"></i>Verified motion, not clearance</span><span><i class="swatch ghost"></i>Illustrative beyond verified range</span><span><i class="swatch wall"></i>Declared obstacle</span><span><i class="swatch contact"></i>Vehicle reference at witness time</span></div>
+<div class="scrub"><div class="control"><label for="scrub"><span>Inspect time</span><span id="scrubLabel">Not checked</span></label><input id="scrub" type="range" min="0" max="1000" step="1" value="0" disabled></div></div>
+<div class="ranges"><div><strong>Requested travel</strong><span id="requested">Not checked</span></div><div><strong>Verified travel</strong><span id="verified">Not checked</span></div></div></section>
+<section class="panel inset evidence" aria-labelledby="resultHeading"><p class="eyebrow">02 / Read the evidence</p><h2 id="resultHeading">Proof lanes</h2><p id="runNote" role="status" aria-live="polite">Run a check to collect evidence.</p><dl class="receipt-summary"><div><dt>Solver verdict</dt><dd id="solverVerdict">Not checked</dd></div><div><dt>Stop reason</dt><dd id="stopReason">Not checked</dd></div><div><dt>Second reader</dt><dd id="readerResult">Not checked</dd></div></dl><div id="results" class="results"></div>
+<div class="export-actions"><button id="copy" type="button" disabled>Copy JSON</button><button id="showJson" type="button" disabled>Show JSON</button></div>
+<p class="low" id="copyStatus" role="status"></p><details id="jsonDetails"><summary>Replayed witness JSON</summary><textarea id="json" aria-label="Exact replayed witness JSON" spellcheck="false" readonly></textarea></details></section>
+</div>
+<footer><p>All inputs are synthetic. This lab checks the declared planar drive and obstacle geometry, not field clearance, traction, hardware controls or safety.</p><p>Checker and solver run locally in this document. No uploads or network access. Times are seconds; geometry and diameter are millimetres.</p></footer>
+</main><script>/*__SERVICE_YARD_JS__*/</script></body></html>
