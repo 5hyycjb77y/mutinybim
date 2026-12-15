@@ -2,7 +2,7 @@
 import type { ElasticMaterial, StressHistory } from "../src/geometry/elastic-types";
 import {
   cantileverSurfaceStrain, deratedEndurance, designMarginRow, fatigueRow, factorProblem, firstCycleYieldRow, marinSurface, materialRows, modelValidityRow,
-  provenTurns, reduceHistory, reduceStrainHistory, rowRefused, rowSense, stressFromStrain, vonMisesPlane, type StressCycle,
+  maxTurns, provenTurns, rainflow, reduceHistory, reduceStrainHistory, rowRefused, rowSense, stressFromStrain, vonMisesPlane, type StressCycle,
 } from "../src/geometry/elastic-rows";
 import { expI, lnI, mul, powI, pt, recip, sqr, type I } from "../src/geometry/interval";
 
@@ -117,8 +117,9 @@ describe("the four rows", () => {
     expect(fatigueRow([cyc(hist("root", [0, 100, 0], 2))], al, { nf: 1.5 }, { kind: "units", units: 3e8 }).why).toMatch("supports only");
     // 50/159 + 50/700 = 0.3145 + 0.0714 = 0.3859; × 1.5 = 0.579: met for 1e6 units.
     expect(fatigueRow([c], al, { nf: 1.5 }, { kind: "units", units: 1e6 })).toMatchObject({ status: "met" });
-    // A provably multi-reversal history: sub-cycles count against a finite record, and rainflow is not implemented.
-    expect(fatigueRow([cyc(hist("root", [0, 100, 50, 100, 0]))], al, { nf: 1.5 }, { kind: "units", units: 1e6 }).why).toMatch("rainflow");
+    // A provably multi-reversal history: sub-cycles count against a finite record, so Miner's sum must be declared.
+    const refused = fatigueRow([cyc(hist("root", [0, 100, 50, 100, 0]))], al, { nf: 1.5 }, { kind: "units", units: 1e6 });
+    expect(refused).toMatchObject({ status: "not_proven", refused: true }); expect(refused.why).toMatch("Miner's critical sum declared");
   });
   it("on a knee record a multi-reversal history is covered by the envelope term", () => {
     // Cycle −10..+400: σm 195, σa 205. Goodman 205/188.37 + 195/700 = 1.0883 + 0.2786 (short anyway at nf 1).
@@ -190,5 +191,47 @@ describe("elastic-types additions: sense and refused (round 18 close-out)", () =
     expect(rowSense(designMarginRow(pt(100), steel, { ny: 2 }))).toBe("le");
     expect(rowSense({ id: "trace-reach", status: "met", value: [2, 2], limit: 1.8, unit: "mm", why: "" })).toBe("ge");
     expect(rowSense({ id: "stability", status: "met", value: [0.9, 1], limit: 0, unit: "ratio", why: "", sense: "ge" })).toBe("ge");
+  });
+});
+
+describe("rainflow (ASTM E1049 §5.4.4, repeating history) and Miner's sum (round 18 close-out)", () => {
+  const al: ElasticMaterial = { ...steel, endurance: { kind: "finite", Sf: cite(159, 159), cycles: 5e8 }, derating: { kind: "component", source: "test component value" } };
+  const miner = { limit: 1, source: "Palmgren–Miner, declared for the test" };
+  const pts = (xs: readonly number[]) => xs.map((x) => [x, x] as const);
+  it("the standard's sequence, read as a repeating history: four peaks give four full cycles, ranges 4, 3, 7 and 9", () => {
+    const r = rainflow(pts([-2, 1, -3, 5, -1, 3, -4, 4]));
+    expect(r.decided).toBe(true); expect(r.provenTurns).toBe(8); expect(r.maxTurns).toBe(8); expect(r.cycles).toBe(4);
+    expect(r.list.map((c) => Math.round(c.range[0]))).toEqual([4, 3, 7, 9]); expect(r.list.every((c) => c.range[1] - c.range[0] < 1e-14)).toBe(true);
+    expect(r.list.map((c) => [c.peak[0], c.valley[0]])).toEqual([[3, -1], [1, -2], [4, -3], [5, -4]]);
+  });
+  it("one rise and fall is never rainflow-counted: no rainflow field, the single-cycle path unchanged", () => {
+    const c = reduceHistory(hist("root", [0, 100, 0]));
+    expect(c.ok && c.cycle.turns).toBe(2); expect(c.ok && "rainflow" in c.cycle).toBe(false);
+  });
+  it("overlapping enclosures: a reversal that cannot be proven is still counted (the worst admissible count)", () => {
+    // 0 → [40, 60] → [50, 70] → 100 → 50 → 100 → 0: the rising pair overlaps, so it may hold one more dip.
+    const s = [[0, 0], [40, 60], [50, 70], [100, 100], [50, 50], [100, 100], [0, 0]] as const;
+    expect(provenTurns(s)).toBe(4); expect(maxTurns(s)).toBe(6);
+    const r = rainflow(s);
+    expect(r.cycles).toBe(3); expect(r.how).toMatch("at most 6");
+  });
+  it("Miner on a finite record: met when the worst cycle is within Goodman and D stays under the declared sum", () => {
+    const c = cyc(hist("root", [0, 100, 50, 100, 0]));
+    expect(c.rainflow!.cycles).toBe(2);
+    // Two cycles per stroke × 1e8 strokes / 5e8 = 0.4 ≤ 1; worst cycle (100, 0): 1.5 × (50/159 + 50/700) = 0.579.
+    const f = fatigueRow([c], al, { nf: 1.5 }, { kind: "units", units: 1e8, miner });
+    expect(f.status).toBe("met"); expect(f.why).toMatch("Miner D ≤ 0.4"); expect(f.value[1]).toBeLessThan(0.58);
+    // 3e8 strokes: D ≤ 1.2 is past the sum, but each cycle may outlast N: not proven, never short.
+    expect(fatigueRow([c], al, { nf: 1.5 }, { kind: "units", units: 3e8, miner }).status).toBe("not_proven");
+    // Past the allowable: the main cycle is proven above Goodman's line and occurs 6e8 times: short.
+    const big = cyc(hist("root", [0, 300, 150, 300, 0]));
+    expect(fatigueRow([big], al, { nf: 1.5 }, { kind: "units", units: 6e8, miner }).status).toBe("short");
+    expect(fatigueRow([big], al, { nf: 1.5 }, { kind: "units", units: 1e6, miner }).status).toBe("not_proven");
+  });
+  it("strain histories count rainflow before E is applied, then scale the cycles once", () => {
+    const r = reduceStrainHistory({ point: "p", convention: "c", samples: pts([0, 1e-3, 5e-4, 1e-3, 0]), cyclesPerUnit: 1 }, [190000, 210000]);
+    expect(r.ok && r.cycle.rainflow!.cycles).toBe(2);
+    const rg = r.ok ? r.cycle.rainflow!.list[0]!.range : ([0, 0] as const); // the 5e-4 strain range × E once
+    expect(holds(rg as I, 95) && holds(rg as I, 105) && rg[0] > 94.99 && rg[1] < 105.01).toBe(true);
   });
 });

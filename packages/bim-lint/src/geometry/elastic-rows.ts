@@ -34,14 +34,37 @@
  * σmin = [min of lows, min of highs] (both outward: the true extremes of the sampled history lie inside), then
  * σm = (σmax + σmin)/2 and σa = (σmax − σmin)/2 with σa's low end clamped at 0 (σa ≥ 0 always). Rectifying first
  * would turn −100, 0, +100 (amplitude 100) into a pulse of amplitude 50: we never take |σ| before the reduction.
- * NOT implemented: rainflow counting. A history whose samples prove more than one rise and one fall (counted
- * cyclically with non-overlapping enclosures only) holds sub-cycles that rainflow would count separately. For a knee
- * record that is still covered: any sub-cycle inside [σmin, σmax] has a Goodman value at most
- * max(main cycle's, max(0, σmax)/Sut) (the value is linear in the sub-cycle's amplitude once its mean is pushed to
- * the top), which is why the envelope term is in the row. For a finite record the count matters (each sub-cycle uses
- * up life), so a provably multi-reversal history is refused there (not proven: rainflow not implemented). Wiggles
- * smaller than the enclosures cannot be told from noise; between samples the stress is taken to move monotonically
- * (the caller's sampling assumption, to be listed in its `assumes`).
+ * A history whose samples prove more than one rise and one fall (counted cyclically with non-overlapping
+ * enclosures only) holds sub-cycles. For a knee record they are covered by the row as it stands: any sub-cycle inside
+ * [σmin, σmax] has a Goodman value at most max(main cycle's, max(0, σmax)/Sut) (the value is linear in the
+ * sub-cycle's amplitude once its mean is pushed to the top), which is why the envelope term is in the row. For a
+ * finite record the count matters (each sub-cycle uses up life): see "Rainflow and Miner" below. Between samples the
+ * stress is taken to move monotonically (the caller's sampling assumption, to be listed in its `assumes`).
+ *
+ * Rainflow and Miner (multi-reversal histories on a finite record). rainflow() is ASTM E1049-85 (reapproved 2017)
+ * §5.4.4, rainflow counting for a repeating history, on interval samples: the turning points are read cyclically,
+ * the sequence is rotated to start at the highest peak, and the three-point rule counts full cycles (X ≥ Y: Y is a
+ * cycle), so every peak pairs with exactly one valley and n peaks give n full cycles. On intervals:
+ *  - Turning points. A proven turn needs non-overlapping enclosures (provenTurns). Where enclosures overlap a
+ *    reversal can neither be proven nor ruled out, so the COUNT is taken at its worst: maxTurns() is the largest
+ *    number of turning points any sequence inside the enclosures can have (each sample at an end of its enclosure,
+ *    which never lowers the count; a dynamic program over the two ends and the direction). The history is charged
+ *    maxTurns/2 full cycles per declared cycle, never the proven count when the two differ.
+ *  - Values. A proven peak is the hull of its run's samples' maxima, [max of lows, max of highs]; a valley likewise.
+ *  - Pairing. Where a range comparison X ≥ Y is undecided the pairing is not unique. Every admissible pairing (and
+ *    every unproven sub-cycle) joins one peak ≤ σmax to one valley ≥ σmin, and Goodman's value grows with the peak
+ *    and falls with the valley when the derated endurance lies below Sut (checked: else refused). So the worst
+ *    admissible cycle is the main cycle (σmax, σmin), whatever the pairing, and the worst admissible count is
+ *    maxTurns/2. The cycle list is reported when every comparison was decided (`decided: true`); the row's figures
+ *    use only the worst cycle and the worst count, so an undecided pairing never matters to the answer.
+ * Miner's sum (Palmgren–Miner linear damage) is DECLARED with the life claim (life.miner: the critical sum and its
+ * source), never defaulted. With one S–N point (Sf at N cycles) and a monotone S–N curve, a cycle within Goodman's
+ * allowable (nf·(σa/Se' + max(0, σm)/Sut) ≤ 1) lasts at least N cycles, so it is charged at most 1/N:
+ *   D ≤ (maxTurns/2)·cyclesPerUnit·units / N.  met when that bound is ≤ the declared sum and the worst cycle is within
+ *   the allowable; short when the main cycle is proven past the allowable (each such cycle costs more than 1/N) and
+ *   cyclesPerUnit·units/N alone reaches the declared sum; otherwise not proven. RAINFLOW_ASSUMES lists both
+ *   assumptions for the caller's `assumes`. A single proven rise and fall is never rainflow-counted: that path is
+ *   unchanged, byte for byte.
  *
  * E factored out (displacement-controlled parts). When the motion imposes the deformation, strain is known without
  * E, and stress is E times it. Work in strain and multiply by E once, after the cycle reduction
@@ -148,7 +171,27 @@ export interface StressCycle {
   readonly cyclesPerUnit: number;
   /** Turning points proven by non-overlapping enclosures, counted round the closed cycle: 2 for one rise and fall. */
   readonly turns: number;
+  /** Rainflow count (ASTM E1049 §5.4.4), present only for a provably multi-reversal history (turns > 2). */
+  readonly rainflow?: RainflowCount;
 }
+/** One rainflow full cycle: its peak and valley enclosures (MPa, or strain before E is applied). */
+export interface RainflowCycle { readonly peak: Band; readonly valley: Band; readonly range: Band; readonly mean: Band }
+export interface RainflowCount {
+  /** Full cycles per declared cycle charged to fatigue: maxTurns / 2 (the worst admissible count). */
+  readonly cycles: number;
+  readonly provenTurns: number;
+  readonly maxTurns: number;
+  /** The E1049 cycle list on the proven turning points; `decided` is false where a range comparison was undecided
+   *  (the list is then one admissible pairing, and only the worst cycle and count are used). */
+  readonly list: readonly RainflowCycle[];
+  readonly decided: boolean;
+  readonly how: string;
+}
+/** The two assumptions a rainflow-and-Miner fatigue row rests on, for the caller's `assumes` ({ id, statement }). */
+export const RAINFLOW_ASSUMES: readonly { readonly id: string; readonly statement: string }[] = [
+  { id: "fatigue-rainflow", statement: "Multi-reversal histories are rainflow-counted (ASTM E1049-85 (2017) §5.4.4, repeating history) on interval samples; where enclosures overlap, the count is the largest number of reversals any sequence inside them can have, and every cycle is bounded by the main cycle (σmax, σmin)." },
+  { id: "fatigue-miner", statement: "Palmgren–Miner linear damage, D ≤ the declared critical sum; with one S–N point (Sf at N cycles) and a monotone S–N curve, each cycle within Goodman's allowable is charged at most 1/N; sequence and mean-stress-relaxation effects are not modelled." },
+];
 /** A signed strain history (dimensionless), for parts whose motion imposes the deformation. */
 export interface StrainHistory { readonly point: string; readonly convention: string; readonly samples: readonly Band[]; readonly cyclesPerUnit: number }
 export type CycleResult = { readonly ok: true; readonly cycle: StressCycle } | { readonly ok: false; readonly why: string };
@@ -172,6 +215,91 @@ export function provenTurns(samples: readonly Band[]): number {
   if (firstDir !== 0 && dir !== firstDir) turns++;
   return turns;
 }
+/** The most turning points any sequence x_i ∈ samples[i] (read cyclically) can have. Each x_i at an end of its
+ *  enclosure never lowers the count (a turn wants its extreme; a monotone point moved to an end keeps its run or adds
+ *  turns), so a dynamic program over (end chosen, direction in) is exact. Flat steps keep the direction. */
+export function maxTurns(samples: readonly Band[]): number {
+  const n = samples.length;
+  if (n < 2) return 0;
+  const v = (i: number, e: number) => samples[i % n]![e]!;
+  let best = 0;
+  for (let e0 = 0; e0 < 2; e0++) for (const d0 of [-1, 1]) {
+    // f[e][d] = most turns so far with x_i at end e, having arrived in direction d (index 0: −1, 1: +1).
+    let f = [[-Infinity, -Infinity], [-Infinity, -Infinity]];
+    f[e0]![d0 > 0 ? 1 : 0] = 0;
+    for (let i = 1; i <= n; i++) {
+      const g = [[-Infinity, -Infinity], [-Infinity, -Infinity]];
+      for (let a = 0; a < 2; a++) for (let di = 0; di < 2; di++) {
+        const cur = f[a]![di]!;
+        if (cur === -Infinity) continue;
+        for (let b = 0; b < 2; b++) {
+          if (i === n && b !== e0) continue; // the cycle closes on x_0 as chosen
+          const x = v(i - 1, a), y = v(i, b), d = y > x ? 1 : y < x ? 0 : di;
+          const t = cur + (d !== di ? 1 : 0);
+          if (t > g[b]![d]!) g[b]![d] = t;
+        }
+      }
+      f = g;
+    }
+    // Closing: arriving at x_0 in direction d, then leaving it as first assumed (d0).
+    for (let di = 0; di < 2; di++) { const t = f[e0]![di]! + ((di === 1 ? 1 : -1) !== d0 ? 1 : 0); if (t > best) best = t; }
+  }
+  return best;
+}
+/** Proven turning points with their enclosures, in cyclic order (peaks: hull of the run's maxima; valleys: minima). */
+function provenExtremes(samples: readonly Band[]): { kind: 1 | -1; v: I }[] {
+  const n = samples.length, out: { kind: 1 | -1; v: I }[] = [];
+  if (provenTurns(samples) < 2) return out;
+  // Start from a sample after which a proven move begins, so every run is whole: find the first proven turn.
+  const s = (i: number) => samples[((i % n) + n) % n]!;
+  // Walk twice round, tracking runs as provenTurns does, and record extremes on the second lap.
+  let dir = 0, peak: I = s(0) as I, trough: I = s(0) as I, lap2: { kind: 1 | -1; v: I }[] = [];
+  for (let i = 1; i <= 2 * n; i++) {
+    const x = s(i) as I;
+    if (dir === 0) {
+      if (x[0] > trough[1]) { dir = 1; peak = x; }
+      else if (x[1] < peak[0]) { dir = -1; trough = x; }
+      else { peak = imax(peak, x); trough = imin(trough, x); }
+    } else if (dir === 1) {
+      if (x[1] < peak[0]) { if (i > n) lap2.push({ kind: 1, v: peak }); dir = -1; trough = x; } else peak = imax(peak, x);
+    } else if (x[0] > trough[1]) { if (i > n) lap2.push({ kind: -1, v: trough }); dir = 1; peak = x; } else trough = imin(trough, x);
+  }
+  out.push(...lap2);
+  return out;
+}
+/** ASTM E1049 §5.4.4 rainflow for a repeating history, on interval samples (the header's rules). */
+export function rainflow(samples: readonly Band[]): RainflowCount {
+  const proven = provenTurns(samples), most = maxTurns(samples), ext = provenExtremes(samples);
+  let decided = ext.length === proven;
+  const list: RainflowCycle[] = [];
+  if (ext.length >= 2) {
+    // Rotate to start at the highest peak (by its upper end; ambiguous when another peak's upper end passes its lower).
+    let k = 0;
+    ext.forEach((p, i) => { if (p.kind === 1 && (ext[k]!.kind !== 1 || p.v[1] > ext[k]!.v[1])) k = i; });
+    const top = ext[k]!;
+    if (ext.some((p, i) => i !== k && p.kind === 1 && p.v[1] > top.v[0])) decided = false;
+    const seq = [...ext.slice(k), ...ext.slice(0, k), top].map((p) => p.v);
+    const rng = (a: I, b: I) => iabs(sub(a, b));
+    const st: I[] = [];
+    for (const x of seq) {
+      st.push(x);
+      while (st.length >= 3) {
+        const X = rng(st[st.length - 1]!, st[st.length - 2]!), Y = rng(st[st.length - 2]!, st[st.length - 3]!);
+        // X and Y with the same end bands (the closing top → valley → top) are equal ranges: X ≥ Y, decided.
+        const same = st[st.length - 1]![0] === st[st.length - 3]![0] && st[st.length - 1]![1] === st[st.length - 3]![1];
+        if (same || X[0] >= Y[1] || !(X[1] < Y[0])) {
+          if (!same && !(X[0] >= Y[1])) decided = false; // undecided: count Y (one admissible choice)
+          const a = st[st.length - 3]!, b = st[st.length - 2]!, pk = a[1] >= b[1] ? a : b, vl = pk === a ? b : a;
+          list.push({ peak: [pk[0], pk[1]], valley: [vl[0], vl[1]], range: rng(pk, vl) as Band, mean: scale(0.5, add(pk, vl)) as Band });
+          st.splice(st.length - 3, 2);
+        } else break;
+      }
+    }
+  }
+  const cycles = most / 2;
+  const how = `ASTM E1049 §5.4.4 (repeating history): ${proven} proven turning points, at most ${most} inside the enclosures; charged ${cycles} full cycles per declared cycle${decided ? "" : "; some reversals or range comparisons undecided, so only the worst cycle (σmax, σmin) and the worst count are used"}`;
+  return { cycles, provenTurns: proven, maxTurns: most, list, decided, how };
+}
 function reduceBands(samples: readonly Band[]): { max: I; min: I; mean: I; amp: I } {
   let max: I = samples[0]!, min: I = samples[0]!;
   for (const x of samples) { max = imax(max, x); min = imin(min, x); }
@@ -188,7 +316,8 @@ const historyProblem = (h: { point?: unknown; convention?: unknown; samples?: un
 export function reduceHistory(h: StressHistory): CycleResult {
   const p = historyProblem(h);
   if (p) return { ok: false, why: p };
-  return { ok: true, cycle: { point: h.point, convention: h.convention, ...reduceBands(h.samples), cyclesPerUnit: h.cyclesPerUnit, turns: provenTurns(h.samples) } };
+  const turns = provenTurns(h.samples);
+  return { ok: true, cycle: { point: h.point, convention: h.convention, ...reduceBands(h.samples), cyclesPerUnit: h.cyclesPerUnit, turns, ...(turns > 2 ? { rainflow: rainflow(h.samples) } : {}) } };
 }
 /** Signed strain history → the stress cycle, E applied once after the reduction (displacement-controlled parts). */
 export function reduceStrainHistory(h: StrainHistory, E: Band, Kt: Band = [1, 1]): CycleResult {
@@ -197,12 +326,19 @@ export function reduceStrainHistory(h: StrainHistory, E: Band, Kt: Band = [1, 1]
   if (!isBand(E) || !(E[0] > 0) || !isBand(Kt) || !(Kt[0] > 0)) return { ok: false, why: "E and Kt must be bands above 0" };
   const r = reduceBands(h.samples), f = mul(E, Kt);
   const amp = mul(f, r.amp);
-  return { ok: true, cycle: { point: h.point, convention: h.convention, max: mul(f, r.max), min: mul(f, r.min), mean: mul(f, r.mean), amp: [Math.max(0, amp[0]), amp[1]], cyclesPerUnit: h.cyclesPerUnit, turns: provenTurns(h.samples) } };
+  const turns = provenTurns(h.samples);
+  // Rainflow on the strain samples (E applied once, after: the counts and the pairing do not depend on it).
+  const rf = turns > 2 ? rainflow(h.samples) : undefined;
+  const sc = (c: RainflowCycle): RainflowCycle => ({ peak: mul(f, c.peak) as Band, valley: mul(f, c.valley) as Band, range: mul(f, c.range) as Band, mean: mul(f, c.mean) as Band });
+  return { ok: true, cycle: { point: h.point, convention: h.convention, max: mul(f, r.max), min: mul(f, r.min), mean: mul(f, r.mean), amp: [Math.max(0, amp[0]), amp[1]], cyclesPerUnit: h.cyclesPerUnit, turns, ...(rf ? { rainflow: { ...rf, list: rf.list.map(sc) } } : {}) } };
 }
 
 // ---------------------------------------------------------------- the four rows
 /** What a fatigue row is asked to support: infinite life, or at least `units` units of use (strokes, turns). */
-export type LifeClaim = { readonly kind: "infinite" } | { readonly kind: "units"; readonly units: number };
+export type LifeClaim = { readonly kind: "infinite" } | { readonly kind: "units"; readonly units: number; readonly miner?: MinerRule };
+/** Palmgren–Miner's critical damage sum, declared with its source (never defaulted): needed to count a
+ *  multi-reversal history against a finite endurance record. */
+export interface MinerRule { readonly limit: number; readonly source: string }
 
 /** model-validity: peak equivalent stress ≤ reversibleLimit, no factor. */
 export function modelValidityRow(peak: I, m: ElasticMaterial): ElasticRow {
@@ -242,8 +378,8 @@ export function fatigueRow(cycles: readonly StressCycle[], m: ElasticMaterial, f
   if (!en.ok) return refuse("fatigue", "ratio", en.why);
   if (en.kind === "finite") {
     if (life.kind === "infinite") return refuse("fatigue", "ratio", `a finite endurance record (Sf at ${en.cycles} cycles) cannot support infinite life`);
+    if (cycles.some((c) => c.turns > 2)) return minerFatigueRow(cycles, m, f!, life, en);
     for (const c of cycles) {
-      if (c.turns > 2) return refuse("fatigue", "ratio", `history at ${c.point} proves ${c.turns} turning points: sub-cycles count against a finite record and rainflow counting is not implemented`);
       if (life.units * c.cyclesPerUnit > en.cycles) return refuse("fatigue", "ratio", `${life.units} units × ${c.cyclesPerUnit} cycles exceed the record's ${en.cycles} cycles: it supports only ≥ ${en.cycles / c.cyclesPerUnit} units`);
     }
   }
@@ -259,6 +395,47 @@ export function fatigueRow(cycles: readonly StressCycle[], m: ElasticMaterial, f
   const asked = life.kind === "infinite" ? "infinite life" : `≥ ${life.units} units`;
   const what = en.kind === "knee" ? `${asked} (knee record)` : `${asked} (finite record at ${en.cycles} cycles)`;
   return row("fatigue", worst, [1, 1], "ratio", `nf·(σa/Se' + max(0, σm)/Sut) against 1 for ${what}, nf = ${f!.nf}; worst point ${at}, governed by ${term}`);
+}
+
+/** The worst Goodman value over the cycles (with the sub-cycle envelope term), and where. */
+function goodmanWorst(cycles: readonly StressCycle[], nfv: number, Se: I, Sut: I): { worst: I; at: string; term: string } {
+  const nf = pt(nfv);
+  let worst: I = [0, 0], at = "", term = "";
+  for (const c of cycles) {
+    const goodman = mul(nf, add(div(c.amp, Se), div(pos(c.mean), Sut)));
+    const envelope = mul(nf, div(pos(c.max), Sut));
+    const v = imax(goodman, envelope);
+    if (v[1] > worst[1] || at === "") { at = c.point; term = envelope[1] > goodman[1] ? "the sub-cycle envelope max(0, σmax)/Sut" : "Goodman"; }
+    worst = imax(worst, v);
+  }
+  return { worst, at, term };
+}
+/** A finite record with a provably multi-reversal history: rainflow and Miner (header, "Rainflow and Miner"). */
+function minerFatigueRow(cycles: readonly StressCycle[], m: ElasticMaterial, f: SafetyFactors, life: Extract<LifeClaim, { kind: "units" }>, en: Extract<DeratedEndurance, { kind: "finite" }>): ElasticRow {
+  const mr = life.miner;
+  if (!mr || !(typeof mr.limit === "number" && Number.isFinite(mr.limit) && mr.limit > 0) || !(typeof mr.source === "string" && mr.source.length > 0))
+    return refuse("fatigue", "ratio", "rainflow-counting a multi-reversal history against a finite record needs Miner's critical sum declared with its source (life.miner; no default)");
+  const Sut = m.Sut.band as I;
+  if (!(en.Se[1] < Sut[0])) return refuse("fatigue", "ratio", "rainflow's worst-cycle bound needs the derated endurance below Sut (Goodman then grows with the peak and falls with the valley)");
+  const { worst, at, term } = goodmanWorst(cycles, f.nf!, en.Se, Sut);
+  // Cycles per declared cycle: the worst admissible count for a multi-reversal history, 1 for a single rise and fall.
+  let perUnit = 0, hows: string[] = [];
+  for (const c of cycles) {
+    const n = c.rainflow ? c.rainflow.cycles : 1;
+    perUnit = Math.max(perUnit, n * c.cyclesPerUnit);
+    if (c.rainflow) hows.push(`${c.point}: ${c.rainflow.how}`);
+  }
+  const damage = mul(pt(perUnit * life.units), recip(pt(en.cycles)));
+  const base = `rainflow + Miner on a finite record (Sf at ${en.cycles} cycles), ≥ ${life.units} units, nf = ${f.nf}; worst cycle at ${at}, governed by ${term}, Goodman ${worst[0].toPrecision(4)}–${worst[1].toPrecision(4)} against 1; Miner D ≤ ${damage[1].toPrecision(4)} against the declared ${mr.limit} (${mr.source}); ${hows.join("; ")}`;
+  const goodmanStatus = grade(worst, [1, 1]);
+  let status: RowStatus;
+  if (goodmanStatus === "met") status = damage[1] <= mr.limit ? "met" : "not_proven";
+  else if (goodmanStatus === "short") {
+    // The main cycle is proven past the allowable: each costs more than 1/N, and it occurs once per declared cycle.
+    const floor = mul(pt(Math.min(...cycles.map((c) => c.cyclesPerUnit)) * life.units), recip(pt(en.cycles)));
+    status = floor[0] >= mr.limit ? "short" : "not_proven";
+  } else status = "not_proven";
+  return { id: "fatigue", status, value: [worst[0], worst[1]], limit: 1, unit: "ratio", why: status === "met" ? base : `${base}; ${status === "short" ? "short: the main cycle alone exhausts the declared sum" : "not settled"}` };
 }
 
 export interface MaterialRowsInput {

@@ -161,7 +161,7 @@ interface Mat {
   derating: { kind: "marin"; ka: C; kb: C; kc: C; kd: C; ke: C; Kf: C } | { kind: "component"; source: string };
 }
 interface Fx { legLength: number; width: number; pen: [number, number]; hinges: Hinge[]; material: Mat; load: { dir: [number, number]; max: number };
-  request: { reach: number; straightness: number; returnTol: number }; life: { kind: "infinite" } | { kind: "units"; units: number };
+  request: { reach: number; straightness: number; returnTol: number }; life: { kind: "infinite" } | { kind: "units"; units: number; miner?: { limit: number; source: string } };
   gates: { rotationMax: { value: number; source: string }; axialRatioMax: { value: number; source: string } } }
 type Factors = { ny?: number; nf?: number; nb?: number };
 const fin = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -295,7 +295,7 @@ function values(m: M, K: readonly Iv[], end: readonly Iv[], F: Iv) {
 }
 
 // ---------------------------------------------------------------- the material rows, restated
-type Row = { id: string; status: string; value: Iv; limit: number; allow?: Iv };
+type Row = { id: string; status: string; value: Iv; limit: number; allow?: Iv; edge?: boolean };
 const gradeOwn = (v: Iv, a: Iv) => (v[1] <= a[0] ? "met" : v[0] > a[1] ? "short" : "not_proven");
 const factorOk = (x: unknown) => fin(x) && x >= 1;
 function materialProblem(m: Mat): boolean {
@@ -334,7 +334,7 @@ function materialOwn(f: Fx, fac: Factors, peak: Iv, hist: readonly (readonly Iv[
     let mx = s[0]!, mn = s[0]!;
     for (const x of s) { mx = imax(mx, x); mn = imin(mn, x); }
     const a = mul(pt(0.5), sub(mx, mn));
-    return { mx, mn, mean: mul(pt(0.5), add(mx, mn)), amp: [Math.max(0, a[0]), Math.max(0, a[1])] as Iv, turns: turns(s) };
+    return { mx, mn, mean: mul(pt(0.5), add(mx, mn)), amp: [Math.max(0, a[0]), Math.max(0, a[1])] as Iv, turns: turns(s), s };
   });
   if (factorOk(ny) && cyc.length) {
     let w: Iv = Z; for (const c of cyc) w = imax(w, imax(abs(c.mx), abs(c.mn)));
@@ -347,18 +347,54 @@ function materialOwn(f: Fx, fac: Factors, peak: Iv, hist: readonly (readonly Iv[
   const e = m.endurance, d = m.derating;
   let Se: Iv = e.kind === "knee" ? e.Se.band : e.Sf.band;
   if (d.kind === "marin") { for (const k of [d.ka, d.kb, d.kc, d.kd, d.ke]) Se = mul(Se, k.band); Se = div(Se, d.Kf.band); }
-  if (e.kind === "finite") {
-    if (life.kind === "infinite") { out.push(np("fatigue")); return out; }
-    if (cyc.some((c) => c.turns > 2 || life.units * 1 > e.cycles)) { out.push(np("fatigue")); return out; }
-  }
   let w: Iv = Z;
   for (const c of cyc) {
     const goodman = mul(pt(nf!), add(div(c.amp, Se), div([Math.max(0, c.mean[0]), Math.max(0, c.mean[1])], m.Sut.band)));
     const env = mul(pt(nf!), div([Math.max(0, c.mx[0]), Math.max(0, c.mx[1])], m.Sut.band));
     w = imax(w, imax(goodman, env));
   }
+  if (e.kind === "finite") {
+    if (life.kind === "infinite") { out.push(np("fatigue")); return out; }
+    if (cyc.some((c) => c.turns > 2)) {
+      // Rainflow and Miner (elastic-rows.ts, restated): the worst cycle is the main one; the worst count is maxTurns/2.
+      const mr = life.miner;
+      if (!mr || !(fin(mr.limit) && mr.limit > 0) || !(typeof mr.source === "string" && mr.source.length > 0) || !(Se[1] < m.Sut.band[0])) { out.push(np("fatigue")); return out; }
+      const per = Math.max(...cyc.map((c) => (c.turns > 2 ? maxTurns(c.s) / 2 : 1)));
+      const D = div(pt(per * life.units), pt(e.cycles)), floor = div(pt(life.units), pt(e.cycles)), g = gradeOwn(w, [1, 1]);
+      const status = g === "met" ? (D[1] <= mr.limit ? "met" : "not_proven") : g === "short" ? (floor[0] >= mr.limit ? "short" : "not_proven") : "not_proven";
+      const edge = Math.abs(D[1] - mr.limit) <= ACCEPT_HAIR * Math.max(1, mr.limit) || Math.abs(floor[0] - mr.limit) <= ACCEPT_HAIR * Math.max(1, mr.limit);
+      out.push({ id: "fatigue", status, value: w, limit: 1, allow: [1, 1], edge });
+      return out;
+    }
+    if (life.units * 1 > e.cycles) { out.push(np("fatigue")); return out; }
+  }
   out.push({ id: "fatigue", status: gradeOwn(w, [1, 1]), value: w, limit: 1, allow: [1, 1] });
   return out;
+}
+/** The most turning points a sequence inside the enclosures can have (elastic-rows.ts maxTurns, restated). */
+function maxTurns(samples: readonly Iv[]): number {
+  const n = samples.length;
+  if (n < 2) return 0;
+  let best = 0;
+  for (let e0 = 0; e0 < 2; e0++) for (const d0 of [0, 1]) {
+    let f = [[-Infinity, -Infinity], [-Infinity, -Infinity]];
+    f[e0]![d0] = 0;
+    for (let i = 1; i <= n; i++) {
+      const g = [[-Infinity, -Infinity], [-Infinity, -Infinity]];
+      for (let a = 0; a < 2; a++) for (let di = 0; di < 2; di++) {
+        const cur = f[a]![di]!;
+        if (cur === -Infinity) continue;
+        for (let b = 0; b < 2; b++) {
+          if (i === n && b !== e0) continue;
+          const x = samples[(i - 1) % n]![a]!, y = samples[i % n]![b]!, d = y > x ? 1 : y < x ? 0 : di, t = cur + (d !== di ? 1 : 0);
+          if (t > g[b]![d]!) g[b]![d] = t;
+        }
+      }
+      f = g;
+    }
+    for (let di = 0; di < 2; di++) { const t = f[e0]![di]! + (di !== d0 ? 1 : 0); if (t > best) best = t; }
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------- the check
@@ -500,7 +536,7 @@ export function checkNotchStageWitness(w: W): NotchCheck {
   for (let i = 0; i < ROW_IDS.length; i++) {
     const o = ownRows[i]!, s = rowsW[i];
     // A witness's not_proven where the own grade, graded in unshared arithmetic, flips within the hair (header).
-    const hairEdge = s.status === "not_proven" && o.allow !== undefined && (o.status === "met" || o.status === "short") && gradeOwn(hair(o.value), hair(o.allow)) === "not_proven";
+    const hairEdge = s.status === "not_proven" && o.allow !== undefined && (o.status === "met" || o.status === "short") && (o.edge === true || gradeOwn(hair(o.value), hair(o.allow)) === "not_proven");
     if (s.status !== o.status && !hairEdge) return fail("rows", `${o.id}: own status ${o.status}, witness ${s.status}`);
     if (!fin(s.limit) || !near(s.limit, o.limit)) return fail("rows", `${o.id}: limit`);
     if (!held(o.value, s.stored?.value)) return fail("rows", `${o.id}: the stored value does not hold the checker's own`);
