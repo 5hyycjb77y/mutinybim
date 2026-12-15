@@ -262,3 +262,25 @@ describe("the gates: cited or declared, never the module's own", () => {
     expect(checkNotchStageWitness(reseal(w))).toMatchObject({ ok: false });
   });
 });
+
+describe("hair edges: a status at a hair edge re-derives the same (round 18 close-out)", () => {
+  // Before: the solver judged its raw enclosures (and some rows the stored ones), the checker its own, so a tolerance
+  // set exactly on an enclosure end flipped a status between them and the checker refused an honest witness.
+  const ok = (a: ReturnType<typeof checkNotchStage>) => { const c = checkNotchStageWitness(copy(a.witness)); expect(c).toMatchObject({ ok: true }); if (c.ok) expect(c.status).toEqual(statusOf(a)); };
+  it("straightness and reach set on the enclosure ends, the reversible limit on the peak, ny and nf on their edges", () => {
+    const s = row(run1, "trace-straightness").value, r = row(run1, "trace-reach").value, p = row(run1, "model-validity").value, fat = row(run1, "fatigue").value;
+    for (const v of [s[0], s[1]]) ok(checkNotchStage(pen(2, { request: { reach: 1.6, straightness: v, returnTol: 2 } }), F));
+    for (const v of [r[0], r[1]]) ok(checkNotchStage(pen(2, { request: { reach: v, straightness: 25, returnTol: 2 } }), F));
+    for (const v of [p[1], p[1] * (1 - 2 ** -50), p[1] * (1 + 2 ** -50)]) ok(checkNotchStage(pen(2, { material: { ...pen(2).material, reversibleLimit: c(v, v, "edge") } }), F));
+    for (const e of [-1, 0, 1]) ok(checkNotchStage(pen(2), { ny: (480 / p[1]) * (1 + e * 2 ** -52), nf: 1.25 }));
+    for (const e of [-1, 0, 1]) ok(checkNotchStage(pen(2), { ny: 1.5, nf: (1.25 / fat[1]) * (1 + e * 2 ** -52) }));
+  });
+  it("a declared rotation gate set exactly on a stored rotation's end", () => {
+    const rot = run1.cells[40]!.stored!.rot[1]!;
+    for (const v of [rot[1], rot[1] * (1 + 2 ** -45)]) ok(checkNotchStage(pen(2, { gates: { ...pen(2).gates, rotationMax: { value: v, source: "edge" } } }), F));
+  });
+  it("a witness claiming met where the checker's own grade straddles is still refused (the hair accepts only the weaker claim)", () => {
+    const w = copy(run3.witness); w.rows[1].status = "met";
+    expect(checkNotchStageWitness(reseal(w))).toMatchObject({ ok: false, fault: "rows" });
+  });
+});

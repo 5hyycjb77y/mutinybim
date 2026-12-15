@@ -164,7 +164,7 @@ export interface NotchCellStored {
   readonly rot: readonly Band[]; readonly axial: readonly Band[]; readonly stress: readonly Band[];
 }
 export interface NotchCell { readonly from: number; readonly to: number; readonly status: NotchCellStatus; readonly stored?: NotchCellStored }
-export interface NotchHingeStored { readonly id: string; readonly stored: { readonly rho: Band; readonly H: Band; readonly k: Band } }
+export interface NotchHingeStored { readonly id: string; readonly stored: { readonly rho: Band; readonly H: Band; readonly k: Band; readonly cap: Band } }
 export interface NotchRowW { readonly id: ElasticRowId; readonly status: RowStatus; readonly limit: number; readonly unit: ElasticRow["unit"]; readonly stored: { readonly value: Band; readonly why: string } }
 export interface NotchStageWitness {
   readonly schema: typeof NOTCH_STAGE_SCHEMA;
@@ -212,6 +212,19 @@ const midI = (x: I) => x[0] / 2 + x[1] / 2;
  *  they are hints, and the checker re-derives everything from them. */
 const SW = 2 ** -36;
 const store = (x: I): Band => [x[0] - SW * Math.max(1, Math.abs(x[0])), x[1] + SW * Math.max(1, Math.abs(x[1]))];
+/**
+ * The hair-edge rule. The checker confirms each stored enclosure only up to its SLACK (own ⊆ loose(stored), 2^-40),
+ * so the truth is known to lie in loose(stored), not in stored. Every status (the cell gates, validity, stability,
+ * reach, straightness) is therefore decided on loose(stored) on BOTH sides: the same floats through the same
+ * comparisons, so a status at a hair edge re-derives the same, and the decision is sound for the checker's own
+ * arithmetic. (Before: the solver judged its raw enclosures and some rows the stored ones, the checker its own;
+ * a tolerance or limit set between them flipped a status and the checker refused an honest witness.)
+ */
+const SLACK = 2 ** -40;
+export const loose = (y: Band | I): I => [y[0] - SLACK * Math.max(1, Math.abs(y[0])), y[1] + SLACK * Math.max(1, Math.abs(y[1]))];
+/** The rows the checker grades in its own arithmetic (an allowable from Sy/ny, Goodman's sums): the solver only
+ *  claims met or short past this hair; the checker accepts not_proven within its wider hair (notch-stage-witness). */
+export const ROW_HAIR = 2 ** -34;
 
 // ---------------------------------------------------------------- Paros–Weisbord, enclosed
 /** g(s; ρ) = 2ρ(1 − s⁴)/(1 + (1 + 4ρ)s²)³ and its second s-derivative, over boxes. */
@@ -295,7 +308,7 @@ export function notchAssumes(f: NotchStageFixture): Assumption[] {
 }
 
 // ---------------------------------------------------------------- the model
-interface HingeP { readonly rho: I; readonly H: I; readonly k: I; readonly t: I; readonly b: I; readonly KtB: I; readonly KtA: I; readonly Pneck: I }
+interface HingeP { readonly rho: I; readonly H: I; readonly k: I; readonly t: I; readonly b: I; readonly KtB: I; readonly KtA: I; readonly cap: Band }
 interface Model { readonly L: number; readonly W: number; readonly px: number; readonly py: number; readonly d: readonly [number, number]; readonly E: I; readonly h: readonly HingeP[] }
 function hingeParams(f: NotchStageFixture): HingeP[] {
   const E = f.material.E.band as I;
@@ -306,8 +319,9 @@ function hingeParams(f: NotchStageFixture): HingeP[] {
     const k = div(mul(mul(E, b), sqr(t)), scale(24, H));
     // The notch's own buckling load, bounded below by a rigid bar the notch's length (2R) long pivoting on the
     // hinge's spring: k/(2R). (Any column of the same total bending compliance buckles at no less.)
-    const Pneck = div(k, scale(2, R));
-    return { rho, H, k, t, b, KtB: h.KtBend.band as I, KtA: h.KtAxial.band as I, Pneck };
+    // The axial gate's cap, axialRatioMax·k/(2R), stored: the gate is judged on loose(stored) by solver and checker alike.
+    const cap = store(scale(f.gates.axialRatioMax.value, div(k, scale(2, R))));
+    return { rho, H, k, t, b, KtB: h.KtBend.band as I, KtA: h.KtAxial.band as I, cap };
   });
 }
 /** [1/(1 + e), 1/(1 − e)] for the cited |e| < NOTCH_PW_MODEL_ERROR, outward. */
@@ -493,14 +507,14 @@ function cellValues(m: Model, home: readonly [I, I], K: readonly I[], end: reado
   return { tip, along: along(tip), alongEnd: along(tipEnd), error: scale(1000, sideways(tip)), rot, axial: [N1, N2], stress };
 }
 /** The gates and validity on a cell: "ok", or a status with "definite" when the whole cell is past the gate. */
-function judgeCell(m: Model, f: NotchStageFixture, v: ReturnType<typeof cellValues>): { status: NotchCellStatus; definite: boolean } {
+function judgeCell(m: Model, f: NotchStageFixture, v: { rot: readonly I[]; axial: readonly I[]; stress: readonly I[] }): { status: NotchCellStatus; definite: boolean } {
   for (const r of v.rot) {
     const a = iabs(r);
     const rmax = f.gates.rotationMax.value;
     if (a[1] > rmax) return { status: "out-of-range", definite: a[0] > rmax };
   }
   for (let i = 0; i < 4; i++) {
-    const N = v.axial[i < 2 ? 0 : 1]!, comp: I = [Math.max(0, -N[1]), Math.max(0, -N[0])], cap = scale(f.gates.axialRatioMax.value, m.h[i]!.Pneck);
+    const N = v.axial[i < 2 ? 0 : 1]!, comp: I = [Math.max(0, -N[1]), Math.max(0, -N[0])], cap = loose(m.h[i]!.cap);
     if (comp[1] > cap[0]) return { status: "out-of-range", definite: comp[0] > cap[1] };
   }
   const rl = f.material.reversibleLimit, lim = rl && isBand(rl.band) && rl.band[0] > 0 && typeof rl.source === "string" && rl.source.length > 0 ? rl.band : null;
@@ -532,8 +546,11 @@ function tracePath(f: NotchStageFixture, m: Model): CellOut[] {
     }
     const v = cellValues(m, home, cert.K, endK, F);
     const { hess, ratio } = reducedHessian(m, cert.K, F);
-    let status = judgeCell(m, f, v);
-    if (status.status === "certified" && !(hess[0] > 0)) status = { status: hess[1] < 0 ? "unstable" : "stability-unresolved", definite: hess[1] < 0 };
+    // Judged on loose(stored) (the hair-edge rule above), exactly as the checker judges.
+    const L = (x: I) => loose(store(x));
+    let status = judgeCell(m, f, { rot: v.rot.map(L), axial: v.axial.map(L), stress: v.stress.map(L) });
+    const hj = L(hess);
+    if (status.status === "certified" && !(hj[0] > 0)) status = { status: hj[1] < 0 ? "unstable" : "stability-unresolved", definite: hj[1] < 0 };
     if (status.status !== "certified" && !status.definite && depth < NOTCH_MAX_DEPTH) { split(); continue; }
     cells.push({
       from: a, to: b, status: status.status, endMid: endK.map(midI),
@@ -559,6 +576,16 @@ export function notchHistories(cells: readonly NotchCell[]): StressHistory[] {
     return { point: p, convention: "tension +; the '+' face is stretched by a positive (ccw) hinge rotation", samples: [...up, ...up.slice().reverse()], cyclesPerUnit: 1 };
   });
 }
+/** A material row graded in arithmetic the checker does not share (Sy/ny, Langer's allowable, Goodman's sums) claims
+ *  met or short only past ROW_HAIR: within it the status is not settled, and says so. */
+function hairRow(r: ElasticRow, f: NotchStageFixture, factors: SafetyFactors): ElasticRow {
+  if (r.status === "not_proven" || !(r.id === "design-margin-yield" || r.id === "first-cycle-yield" || r.id === "fatigue")) return r;
+  const allow: I = r.id === "fatigue" ? [1, 1] : div(f.material.Sy.band as I, pt(factors.ny!));
+  const w = (x: I): I => [x[0] - ROW_HAIR * Math.max(1, Math.abs(x[0])), x[1] + ROW_HAIR * Math.max(1, Math.abs(x[1]))];
+  const v = w(r.value as I), a = w(allow);
+  const ok = r.status === "met" ? v[1] <= a[0] : v[0] > a[1];
+  return ok ? r : { ...r, status: "not_proven", why: `${r.why}; within a hair (2^-34 relative) of the allowable: not settled` };
+}
 /** The rows, from the cells and histories alone (the checker restates this). */
 export function notchRows(f: NotchStageFixture, factors: SafetyFactors, cells: readonly NotchCell[], stop: NotchStop, histories: readonly StressHistory[]): ElasticRow[] {
   const q = f.request, complete = stop === "complete";
@@ -567,28 +594,32 @@ export function notchRows(f: NotchStageFixture, factors: SafetyFactors, cells: r
   const rows: ElasticRow[] = [];
   // trace-reach
   {
-    const last = good[good.length - 1]?.stored?.alongEnd;
-    const hit = good.find((c) => c.stored!.alongEnd[0] >= q.reach);
+    const ae = (c: NotchCell): Band => loose(c.stored!.alongEnd) as Band;
+    const last = good.length ? ae(good[good.length - 1]!) : undefined;
+    const hit = good.find((c) => ae(c)[0] >= q.reach);
     if (complete && last && last[0] >= q.reach) rows.push({ id: "trace-reach", status: "met", value: last, limit: q.reach, unit: "mm", why: `travel at Fmax = ${f.load.max} N` });
     else if (complete && last && last[1] < q.reach) rows.push({ id: "trace-reach", status: "short", value: last, limit: q.reach, unit: "mm", why: `the whole stroke to the drive limit Fmax = ${f.load.max} N travels less than the reach` });
-    else if (hit) rows.push({ id: "trace-reach", status: "met", value: hit.stored!.alongEnd, limit: q.reach, unit: "mm", why: `reach passed at F = ${hit.to} N, before the proof stopped (${stop})` });
+    else if (hit) rows.push({ id: "trace-reach", status: "met", value: ae(hit), limit: q.reach, unit: "mm", why: `reach passed at F = ${hit.to} N, before the proof stopped (${stop})` });
     else rows.push({ id: "trace-reach", status: "not_proven", value: last ?? [0, 0], limit: q.reach, unit: "mm", why: complete ? "the travel at Fmax straddles the reach" : `the proof stopped at F = ${lastTo} N (${stop}) short of the reach` });
   }
   // trace-straightness
   {
     let worst: Band = [0, 0];
-    for (const c of good) { const e = iabs(c.stored!.error as I); worst = [Math.max(worst[0], e[0]), Math.max(worst[1], e[1])]; }
-    const witness = good.find((c) => iabs(c.stored!.error as I)[0] > q.straightness);
-    if (witness) rows.push({ id: "trace-straightness", status: "short", value: iabs(witness.stored!.error as I) as Band, limit: q.straightness, unit: "um", why: `witnessed excursion over F ∈ [${witness.from}, ${witness.to}] N` });
+    const err = (c: NotchCell): I => iabs(loose(c.stored!.error));
+    for (const c of good) { const e = err(c); worst = [Math.max(worst[0], e[0]), Math.max(worst[1], e[1])]; }
+    const witness = good.find((c) => err(c)[0] > q.straightness);
+    if (witness) rows.push({ id: "trace-straightness", status: "short", value: err(witness) as Band, limit: q.straightness, unit: "um", why: `witnessed excursion over F ∈ [${witness.from}, ${witness.to}] N` });
     else if (complete && worst[1] <= q.straightness) rows.push({ id: "trace-straightness", status: "met", value: worst, limit: q.straightness, unit: "um", why: `every one of ${good.length} cells of the stroke, interior included` });
     else rows.push({ id: "trace-straightness", status: "not_proven", value: worst, limit: q.straightness, unit: "um", why: complete ? "some cell's sideways error straddles the tolerance" : `the proof stopped at F = ${lastTo} N (${stop}): the rest of the line is unresolved` });
   }
   // material rows (validity first), stability
+  // Graded on loose(stored samples), as the checker grades (the hair-edge rule).
+  const graded = histories.map((h) => ({ ...h, samples: h.samples.map((x) => loose(x) as Band) }));
   const cycles: StressCycle[] = [];
-  for (const h of histories) { const r = reduceHistory(h); if (r.ok) cycles.push(r.cycle); }
+  for (const h of graded) { const r = reduceHistory(h); if (r.ok) cycles.push(r.cycle); }
   let peak: I = [0, 0];
-  for (const h of histories) for (const s of h.samples) { const a = iabs(s as I); peak = [Math.max(peak[0], a[0]), Math.max(peak[1], a[1])]; }
-  let mat = materialRows({ material: f.material, factors, peak, cycles, life: f.life });
+  for (const h of graded) for (const s of h.samples) { const a = iabs(s as I); peak = [Math.max(peak[0], a[0]), Math.max(peak[1], a[1])]; }
+  let mat = materialRows({ material: f.material, factors, peak, cycles, life: f.life }).map((r) => hairRow(r, f, factors));
   if (!complete) mat = mat.map((r) => (r.status === "met" ? { ...r, status: "not_proven" as const, why: `${r.why}; but the stroke is certified only to F = ${lastTo} N (${stop})` } : r));
   // return-home
   {
@@ -634,11 +665,11 @@ export function checkNotchStage(f: NotchStageFixture, factors: SafetyFactors): N
   let cells: NotchCell[], stop: NotchStop, rows: ElasticRow[], histories: StressHistory[];
   let hinges: NotchHingeStored[];
   if (range) {
-    cells = []; stop = "out-of-range"; histories = []; hinges = f.hinges.map((h) => ({ id: h.id, stored: { rho: [0, 0], H: [0, 0], k: [0, 0] } }));
+    cells = []; stop = "out-of-range"; histories = []; hinges = f.hinges.map((h) => ({ id: h.id, stored: { rho: [0, 0], H: [0, 0], k: [0, 0], cap: [0, 0] } }));
     rows = refusalRows(`model-out-of-range: ${range}`);
   } else {
     const m = modelOf(f);
-    hinges = m.h.map((h, i) => ({ id: f.hinges[i]!.id, stored: { rho: store(h.rho), H: h.H as Band, k: store(h.k) } }));
+    hinges = m.h.map((h, i) => ({ id: f.hinges[i]!.id, stored: { rho: store(h.rho), H: h.H as Band, k: store(h.k), cap: h.cap } }));
     const traced = tracePath(f, m);
     cells = traced.map((c) => (c.stored ? { from: c.from, to: c.to, status: c.status, stored: c.stored } : { from: c.from, to: c.to, status: c.status }));
     const last = cells[cells.length - 1];
