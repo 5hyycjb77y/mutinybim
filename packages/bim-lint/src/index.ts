@@ -120,3 +120,9 @@ export { proveHeldTrack, type HeldTrackInput, type HeldTrackWitness } from "./ge
 export { checkHeldTrackWitness } from "./geometry/held-track-witness";
 export { proveHeldMode, type HeldModeInput, type HeldModeWitness } from "./geometry/held-mode";
 export { checkHeldMode } from "./geometry/held-mode-witness";
+export { proveFlexsplineRemainder, type FlexsplineRemainderInput } from "./geometry/flexspline-remainder";
+export { checkFlexsplineRemainderWitness } from "./geometry/flexspline-remainder-witness";
+export { proveSoftHand, SOFT_HAND_PRESETS, type SoftHandInput, type SoftHandWitness } from "./geometry/soft-hand";
+export { checkSoftHandWitness } from "./geometry/soft-hand-witness";
+export { proveSteerSlew, STEER_SLEW_PRESETS, type SteerSlewInput, type SteerSlewWitness } from "./geometry/steer-slew";
+export { checkSteerSlewWitness } from "./geometry/steer-slew-witness";
