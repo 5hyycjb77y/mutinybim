@@ -132,3 +132,7 @@ export { proveSoftHand, SOFT_HAND_PRESETS, type SoftHandInput, type SoftHandWitn
 export { checkSoftHandWitness } from "./geometry/soft-hand-witness";
 export { proveSteerSlew, STEER_SLEW_PRESETS, type SteerSlewInput, type SteerSlewWitness } from "./geometry/steer-slew";
 export { checkSteerSlewWitness } from "./geometry/steer-slew-witness";
+export { proveMovingFlex, movingFlexAnchors, movingFlexEnvelope, movingFlexRequirements, MOVING_FLEX_PRESETS } from "./geometry/flex-moving-frame";
+export { checkMovingFlexWitness, type MovingFlexFixture, type MovingFlexReceipt } from "./geometry/flex-moving-frame-witness";
+export { proveOpposingHand, evaluateOpposingHandCell, OPPOSING_HAND_PRESETS, type OpposingHandFixture } from "./geometry/opposing-hand";
+export { checkOpposingHandWitness } from "./geometry/opposing-hand-witness";
