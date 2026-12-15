@@ -96,4 +96,5 @@ export { checkDiaphragmWitness, type DiaphragmCheck, type DiaphragmFault } from 
 export { proveRegulator, type RegulatorAnswer, type RegulatorFixture, type RegulatorWitness, type RubberDiaphragm } from "./geometry/diaphragm-regulator";
 export { COVERED_ON_DECLARED_DATA, DECLARED_DEFEATERS, curveEnclosure, declaredRows, recordProblem, type DeclaredCurve, type DeclaredCurveRecord, type DeclaredRow } from "./geometry/declared-curve";
 export { checkPaddle, paddleAt, paddleProblem, paddleRows, paddleSha, BEYOND_MODEL, PADDLE_ASSUMES, PADDLE_BASE, PADDLE_SCHEMA, type PaddleAnswer, type PaddleAt, type PaddleFixture, type PaddleRow, type PaddleWitness } from "./geometry/paddle";
-export { checkPaddleWitness, softSha, type SoftCheck, type SoftFault } from "./geometry/elastic-soft-witness";
+export { checkPaddleWitness, checkSpiderWitness, softSha, type SoftCheck, type SoftFault } from "./geometry/elastic-soft-witness";
+export { checkSpider, spiderProblem, spiderSha, windup, windupOn, SPIDER_RECORD, SPIDER_SCHEMA, SPIDER_USE, type SpiderAnswer, type SpiderCurve, type SpiderRecord, type SpiderRow, type SpiderUse, type SpiderWitness } from "./geometry/spider";

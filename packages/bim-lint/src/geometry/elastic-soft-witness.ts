@@ -315,3 +315,78 @@ export function checkPaddleWitness(input: unknown): SoftCheck {
   for (const r of [...rows, ...w.material]) status[r.id] = r.status;
   return { ok: true, kind: "paddle", stop: "checked", status };
 }
+
+// ================================================================ the spider coupling on declared data (M349)
+const cvOk = (c: any) => !!c && typeof c.source === "string" && c.source.length > 0;
+function spiderBad(r: any, u: any): boolean {
+  if (!r || typeof r.id !== "string") return true;
+  if (!cvOk(r.loadingDirection) || !(r.loadingDirection.value === "loading" || r.loadingDirection.value === "loading-and-unloading")) return true;
+  if (!cvOk(r.history) || !r.history.value || !cvOk(r.dwell) || !(fin(r.dwell.value) && r.dwell.value >= 0)) return true;
+  if (!cited(r.temperature, false) || !cvOk(r.fluids) || !Array.isArray(r.fluids.value)) return true;
+  if (r.interpolation?.value !== "monotone-enclosure" || !cvOk(r.interpolation)) return true;
+  if (!cited(r.domain, false) || r.domain.band[0] !== 0) return true;
+  if (!Array.isArray(r.curves) || !r.curves.some((c: any) => c?.direction === "loading")) return true;
+  for (const c of r.curves) {
+    if (!c?.source || (c.direction !== "loading" && c.direction !== "unloading")) return true;
+    if (c.direction === "unloading" && r.loadingDirection.value === "loading") return true;
+    const p = c.points;
+    if (!Array.isArray(p) || p.length < 2 || p[0]?.x !== 0) return true;
+    for (let i = 0; i < p.length; i++) {
+      if (!fin(p[i]?.x) || !isIv(p[i].y) || !(p[i].y[0] >= 0)) return true;
+      if (i > 0 && !(p[i].x > p[i - 1].x && p[i].y[0] >= p[i - 1].y[0] && p[i].y[1] >= p[i - 1].y[1])) return true;
+    }
+    if (!(p[p.length - 1].x >= r.domain.band[1])) return true;
+  }
+  const m = r.misalignment;
+  if (!m || !cited(m.angularDeg) || !cited(m.parallel) || !cited(m.axial) || !r.jaws || !cited(r.jaws.metalDeg)) return true;
+  if (!u || !isIv(u.torque?.rated) || !isIv(u.torque?.max) || !(u.torque.rated[0] >= 0) || !(fin(u.windupAllowDeg) && u.windupAllowDeg > 0)) return true;
+  if (!u.misalignment || ![u.misalignment.angularDeg, u.misalignment.parallel, u.misalignment.axial].every((x: unknown) => fin(x) && x >= 0)) return true;
+  return !isIv(u.temperature) || typeof u.fluid !== "string";
+}
+/** Wind-up enclosure on the monotone bands (spider.ts's rule, restated): hull over every curve; hi null beyond. */
+function windupOwn(r: any, T: Iv): [number, number | null] {
+  let lo = Infinity, hi: number | null = -Infinity;
+  for (const c of r.curves) {
+    let a = 0, b: number | null = null;
+    for (const p of c.points) { if (p.y[1] <= T[0]) a = Math.max(a, p.x); if (b === null && p.y[0] >= T[1]) b = p.x; }
+    lo = Math.min(lo, a);
+    hi = hi === null || b === null ? null : Math.max(hi, b);
+  }
+  return [lo, hi];
+}
+const SPIDER_IDS = ["declared-temperature", "declared-fluid", "misalignment", "windup-band", "jaws-clear"];
+const DEFEATER_IDS = ["hysteresis-mullins", "creep-relaxation", "fluid-swell", "temperature", "age"];
+
+/** Check a spider witness (spider.ts): the record's fields, the inversions and every row, on declared data. */
+export function checkSpiderWitness(input: unknown): SoftCheck {
+  const w = input as any;
+  if (!w || w.schema !== "mutiny.spider/1") return bad("schema", "not a mutiny.spider/1 witness");
+  const { digest, ...body } = w;
+  if (softSha(body) !== digest) return bad("digest", "the witness digest does not match its body");
+  if (!Array.isArray(w.defeaters) || DEFEATER_IDS.some((id) => !w.defeaters.some((d: any) => d?.id === id && typeof d.statement === "string" && d.statement.length > 0))) return bad("assumes", "a declared-data defeater is missing");
+  const rows = w.rows;
+  if (!Array.isArray(rows) || rows.length !== 5 || rows.some((r: any, i: number) => r?.id !== SPIDER_IDS[i] || r.label !== "covered on declared data")) return bad("rows", "the five rows, in order, each labelled covered on declared data");
+  const r = w.record, u = w.use;
+  if (spiderBad(r, u)) return w.problem && rows.every((x: any) => x.status === "not_proven") ? { ok: true, kind: "spider", stop: "refused", status: {} } : bad("record", "the record or use is malformed: the answer must refuse");
+  if (w.problem !== null) return bad("record", "a refusal of a well-formed record");
+  const rated = windupOwn(r, u.torque.rated), max = windupOwn(r, u.torque.max);
+  const same = (a: any, b: [number, number | null]) => Array.isArray(a) && a[0] === b[0] && a[1] === b[1];
+  if (!same(w.windup?.rated, rated) || !same(w.windup?.max, max)) return bad("bounds", `wind-up enclosures differ from this reader's rated ${JSON.stringify(rated)}, max ${JSON.stringify(max)}`);
+  const t = u.temperature, rt = r.temperature.band, m = r.misalignment, um = u.misalignment;
+  const A = u.windupAllowDeg, metal: Iv = r.jaws.metalDeg.band;
+  const own = [
+    t[0] >= rt[0] && t[1] <= rt[1] ? "met" : "not_proven",
+    r.fluids.value.includes(u.fluid) ? "met" : "not_proven",
+    um.angularDeg <= m.angularDeg.band[0] && um.parallel <= m.parallel.band[0] && um.axial <= m.axial.band[0] ? "met" : "not_proven",
+    rated[1] !== null && rated[1] <= A ? "met" : rated[0] > A ? "short" : "not_proven",
+    max[1] !== null && max[1] < metal[0] ? "met" : max[0] >= metal[1] ? "short" : "not_proven",
+  ];
+  for (let i = 0; i < 5; i++) if (rows[i].status !== own[i]) return bad("rows", `${SPIDER_IDS[i]} ${rows[i].status} where this reader finds ${own[i]}`);
+  if (rows[3].relation !== "≤" || rows[3].limit !== A || rows[4].relation !== ">" || rows[4].limit !== 0) return bad("rows", "a row's relation or limit is not the declared one");
+  const clear: Iv | null = max[1] === null ? null : [metal[0] - max[1], metal[1] - max[0]];
+  if (clear === null ? rows[4].value !== null : !nearIv(rows[4].value, clear)) return bad("rows", "jaws-clear's clearance differs");
+  if (rated[1] === null ? rows[3].value !== null : !(rows[3].value?.[0] === rated[0] && rows[3].value?.[1] === rated[1])) return bad("rows", "windup-band's enclosure differs");
+  const status: Record<string, string> = {};
+  for (const x of rows) status[x.id] = x.status;
+  return { ok: true, kind: "spider", stop: "checked", status };
+}
