@@ -408,15 +408,87 @@ function aodd(f: any): Own {
   return { rows, claims: null, claimsOk, verified, verdict, stop, requested };
 }
 
+// ---------------------------------------------------------------- M222 progressing cavity
+const PC_ROWS = ["seal-holds", "stator-strain", "stage-pressure", "displacement", "stator-life", "declared-domain", "declared-temperature", "declared-fluid", "keeps-running"];
+function pcProblem(f: any): boolean {
+  if (!f || typeof f !== "object") return true;
+  for (const key of ["rotorRadius", "statorRadius", "rotorEcc", "statorEcc", "statorPitch", "lining", "speed"]) if (!pos(f[key])) return true;
+  if (!(f.statorRadius[1] < f.rotorRadius[1] + 2 * f.rotorEcc[1]) || !(Number.isInteger(f.stages) && f.stages >= 1)) return true;
+  const s = f.set;
+  if (!s || !s.method?.value || !s.method.source || !cited(s.temperature) || !cited(s.hours) || !(s.fluids?.source && Array.isArray(s.fluids.value)) || !s.source) return true;
+  if (!Array.isArray(s.points) || !curveOver(s.points, "nondecreasing", [s.points[0]?.x ?? NaN, s.points[0]?.x ?? NaN])) return true;
+  if (!(s.points[0].x <= s.hours.band[0] && s.points[s.points.length - 1].x >= s.hours.band[1]) || !s.points.every((q: any) => q.y[0] >= 0 && q.y[1] <= 1)) return true;
+  if (!isBand(f.temperature) || typeof f.fluid !== "string" || !num(f.minInterference) || !(f.minInterference.value >= 0)) return true;
+  if (!cited(f.maxSqueeze, true) || !cited(f.stageRating, true) || !(fin(f.pressure) && f.pressure >= 0)) return true;
+  if (!(fin(f.hours) && f.hours > 0) || !(Number.isInteger(f.cells) && f.cells >= 1 && f.cells <= 400) || !(fin(f.demand) && f.demand >= 0)) return true;
+  return lifeProblem(f.life, "compressive-strain-range");
+}
+function pc(f: any): Own {
+  const s = f.set, H = f.hours, n = f.cells, req = f.minInterference.value, requested: V = [0, H];
+  const temp = f.temperature[0] >= s.temperature.band[0] && f.temperature[1] <= s.temperature.band[1], fluid = s.fluids.value.includes(f.fluid);
+  const declared = [within("declared-domain", H <= s.hours.band[1] && s.hours.band[0] <= 0), within("declared-temperature", temp), within("declared-fluid", fluid)];
+  const [er0, er1] = f.rotorEcc, [es0, es1] = f.statorEcc;
+  const pair = er1 - es0 >= es1 - er0 ? { rotorEcc: er1, statorEcc: es0 } : { rotorEcc: er0, statorEcc: es1 };
+  const mism = pair.rotorEcc >= pair.statorEcc ? sub(P(pair.rotorEcc), P(pair.statorEcc)) : sub(P(pair.statorEcc), P(pair.rotorEcc));
+  const tight = { rotor: f.rotorRadius[0], stator: f.statorRadius[1], ...pair }, loose = { rotor: f.rotorRadius[1], stator: f.statorRadius[0], ...pair };
+  const dMin = sub(sub(P(tight.rotor), P(tight.stator)), k(2, mism)), dMax = add(sub(P(loose.rotor), P(loose.stator)), k(2, mism));
+  const cells: { h: V; set: V | null; residual: V | null; status: string }[] = [];
+  for (let i = 0; i < n; i++) {
+    const h: V = [i === 0 ? 0 : (H * i) / n, i === n - 1 ? H : (H * (i + 1)) / n];
+    const c = temp && fluid && h[1] <= s.hours.band[1] ? curveOver(s.points, "nondecreasing", h) : null;
+    if (!c) { cells.push({ h, set: null, residual: null, status: "not_proven" }); continue; }
+    const res = mul(sub(ONE, c), dMin);
+    cells.push({ h, set: c, residual: res, status: grade(res, [req, req], "gt") });
+  }
+  let j = 0;
+  while (j < n && cells[j]!.status === "met") j++;
+  const firstShort = cells.findIndex((c) => c.status === "short");
+  const st = j === n ? "met" : firstShort >= 0 ? "short" : "not_proven";
+  const known = cells.filter((c) => c.residual);
+  const sealRow: Row = st === "met" ? { id: "seal-holds", status: "met", value: [Math.min(...known.map((c) => c.residual![0])), Math.min(...known.map((c) => c.residual![1]))], limit: req, unit: "mm", relation: "gt" }
+    : st === "short" ? { id: "seal-holds", status: "short", value: cells[firstShort]!.residual, limit: req, unit: "mm", relation: "gt" } : unknown("seal-holds", "mm", "gt");
+  const strain = div(dMax, f.lining);
+  const strainRow = temp && fluid ? graded("stator-strain", strain, f.maxSqueeze.band, "le", "strain") : unknown("stator-strain", "strain", "le");
+  const stageRow = graded("stage-pressure", div(P(f.pressure), P(f.stages)), f.stageRating.band, "le", "MPa/stage");
+  const count = countOf(pulses(2, strain));
+  const perHour = { ...count, cycles: count.cycles * 60 * f.speed[1], provenCycles: count.provenCycles * 60 * f.speed[0] };
+  const life = temp && fluid ? lifeRow("stator-life", f.life, strain, strain, perHour, H) : { row: unknown("stator-life", "Miner sum", "lt"), unitsVerified: null };
+  const Vol = mul(mul(k(4, f.rotorEcc), mul([2 * f.statorRadius[0], 2 * f.rotorRadius[1]], f.statorPitch)), MLV);
+  const disp = st === "met" ? graded("displacement", Vol, [f.demand, f.demand], "ge", "mL/turn") : unknown("displacement", "mL/turn", "ge");
+  const run = running([sealRow, strainRow, stageRow, life.row, ...declared]);
+  const rows = [sealRow, strainRow, stageRow, disp, life.row, ...declared, run];
+  const sealH = j === 0 ? null : cells[j - 1]!.h[1];
+  const base = strainRow.status === "met" && stageRow.status === "met" && temp && fluid;
+  const verified: V | null = base && sealH !== null && life.unitsVerified !== null && Math.min(sealH, life.unitsVerified) > 0 ? [0, Math.min(sealH, life.unitsVerified)] : null;
+  const verdict = verdictOf(rows);
+  const stop = verdict === "clear" ? "complete" : verdict === "blocked" ? "short" : !declared.every((x) => x.status === "met") ? "outside-declared-data" : st === "met" && life.unitsVerified !== null && life.unitsVerified < H ? "life-limit" : "undecided";
+  const claimsOk = (c: any): string | null => {
+    if (!c || !same(c.tight, tight) || !same(c.loose, loose)) return "a witness specimen";
+    if (!agrees(c.interference?.min, dMin) || !agrees(c.interference?.max, dMax)) return "the interference";
+    if (!Array.isArray(c.cells) || c.cells.length !== n) return `${n} hour cells`;
+    for (let i = 0; i < n; i++) {
+      const a = c.cells[i], b = cells[i]!;
+      if (!same(a?.h, b.h) || a.status !== b.status) return `hour cell ${i}`;
+      if (b.set === null ? a.set !== null || a.residual !== null : !agrees(a.set, b.set) || !agrees(a.residual, b.residual!)) return `hour cell ${i}: set or residual`;
+    }
+    if (c.firstShort !== firstShort) return "the first open seal";
+    if (!countMatches(c.count, count)) return "the history count";
+    if (c.lifeHours !== life.unitsVerified) return "the life prefix";
+    return null;
+  };
+  return { rows, claims: null, claimsOk, verified, verdict, stop, requested };
+}
+
 // ---------------------------------------------------------------- the reader
 const ASSUMES: Record<string, readonly string[]> = {
   peristaltic: ["peri-rigid-rollers", "peri-occlusion-geometry", "peri-wear-outside", "peri-fold-kinematics", "peri-tensile-fatigue", "peri-recovers-round", "peri-displacement", "peri-quasi-static"],
+  "progressing-cavity": ["pc-moineau-section", "pc-interference-all-around", "pc-set-fraction", "pc-nominal-squeeze", "pc-two-passes", "pc-displacement"],
   aodd: ["aodd-mirror-pair", "aodd-force-balance", "aodd-effective-area-volume", "aodd-quasi-static", "aodd-spool-shifts", "aodd-check-valves"],
 };
 const DEFEATERS = ["hysteresis-mullins", "creep-relaxation", "fluid-swell", "temperature", "age", "abrasion-wear", "slip-at-pressure", "heat-build-up"];
-const ROWS: Record<string, readonly string[]> = { peristaltic: PERI_ROWS, aodd: AODD_ROWS };
-const PROBLEM: Record<string, (f: any) => boolean> = { peristaltic: periProblem, aodd: aoddProblem };
-const PROVE: Record<string, (f: any) => Own> = { peristaltic, aodd };
+const ROWS: Record<string, readonly string[]> = { peristaltic: PERI_ROWS, aodd: AODD_ROWS, "progressing-cavity": PC_ROWS };
+const PROBLEM: Record<string, (f: any) => boolean> = { peristaltic: periProblem, aodd: aoddProblem, "progressing-cavity": pcProblem };
+const PROVE: Record<string, (f: any) => Own> = { peristaltic, aodd, "progressing-cavity": pc };
 
 /** Read an elastic pump witness. */
 export function checkPumpWitness(win: unknown): PumpCheck {

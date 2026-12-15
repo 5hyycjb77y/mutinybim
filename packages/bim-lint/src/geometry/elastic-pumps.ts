@@ -41,6 +41,7 @@ import { COVERED_ON_DECLARED_DATA, DECLARED_DEFEATERS, curveEnclosure, recordPro
 import { materialProblem, maxTurns, provenTurns } from "./elastic-rows";
 import type { Band, Cited, ElasticMaterial, RowStatus } from "./elastic-types";
 import { add, mul, pt, recip, scale, sqr, sub, PI_I, ONE, type I } from "./interval";
+import { curveOver } from "./diaphragm-witness";
 import { pumpSha } from "./elastic-pumps-witness";
 
 export const PUMP_SCHEMA = "mutiny.elastic-pumps/1" as const;
@@ -456,4 +457,142 @@ export function proveAodd(f: AoddFixture): PumpAnswer {
   const stop: PumpStop = verdict === "clear" ? "complete" : verdict === "blocked" ? "short" : !declared.every((x) => x.status === "met") ? "outside-declared-data" : strokeStatus === "met" && life.unitsVerified !== null && life.unitsVerified < f.cycles ? "life-limit" : "undecided";
   const claims = { cells, count, firstShort, lifeCycles: life.unitsVerified };
   return answer(seal({ kind: "aodd", fixture: clone(f), label: COVERED_ON_DECLARED_DATA, defeaters: DEFEATER_IDS, assumes: AODD_ASSUMES, problem: null, claims, rows, requested, verified, verdict, stop }), t0);
+}
+
+// ================================================================ M222 progressing-cavity pump
+export const PC_ASSUMES: readonly PumpAssume[] = [
+  { id: "pc-moineau-section", statement: "Moineau's 1:2 section: a circular rotor section of radius r_r whose centre runs x = 2e·cos φ along the stator's straight segment (length 4e_s) between two end caps of radius r_s; the rotor is rigid, the stator's free shape is that stadium." },
+  { id: "pc-interference-all-around", statement: "On the flats the interference is r_r − r_s; around an end cap it falls by the eccentricity mismatch, to r_r − r_s − 2|e_r − e_s|; the seal line holds where the residual interference exceeds the declared minimum." },
+  { id: "pc-set-fraction", statement: "Compression set takes the declared fraction (ASTM D395 method B, at the record's temperature and hours) of the initial interference permanently; the residual is (1 − c)·δ. Wear, swell and thermal growth are not modelled beyond the record." },
+  { id: "pc-nominal-squeeze", statement: "Stator strain is the nominal squeeze, interference over lining thickness; no contact mechanics, no hysteresis heating." },
+  { id: "pc-two-passes", statement: "A lining point on a flat is passed twice per rotor turn (the section centre sweeps the segment there and back), so its history is two compression pulses per turn, rainflow-counted." },
+  { id: "pc-displacement", statement: "Volume per turn is Moineau's 4·e·D·P_s, with D anywhere from the stator's minor diameter to the rotor's diameter; slip at pressure is not counted, and nothing is claimed unless every seal line holds." },
+];
+export interface StatorSetRecord {
+  readonly id: string;
+  readonly compound: string;
+  /** How the compression set was measured (e.g. ASTM D395 method B, 25 % compression). */
+  readonly method: { readonly value: string; readonly source: string };
+  readonly temperature: Cited;
+  readonly fluids: { readonly value: readonly string[]; readonly source: string };
+  /** Hours the record covers. */
+  readonly hours: Cited;
+  /** Compression set fraction against hours, nondecreasing, monotone enclosure between points. */
+  readonly points: readonly { readonly x: number; readonly y: Band }[];
+  readonly source: string;
+}
+export interface PcFixture {
+  readonly name: string;
+  /** As made, every value occurs: rotor section radius, stator minor radius, rotor and stator eccentricity, mm. */
+  readonly rotorRadius: Band;
+  readonly statorRadius: Band;
+  readonly rotorEcc: Band;
+  readonly statorEcc: Band;
+  /** Stator pitch (mm), stages, and the lining's rubber thickness at the flats (mm). */
+  readonly statorPitch: Band;
+  readonly stages: number;
+  readonly lining: Band;
+  readonly set: StatorSetRecord;
+  readonly temperature: Band;
+  readonly fluid: string;
+  /** The residual interference a seal line needs (mm), the rated squeeze strain, the rated pressure per stage (MPa). */
+  readonly minInterference: DeclaredNumber;
+  readonly maxSqueeze: Cited;
+  readonly stageRating: Cited;
+  /** The largest differential pressure asked (MPa), the speed band (rpm). */
+  readonly pressure: number;
+  readonly speed: Band;
+  readonly life: DeclaredLife;
+  /** Requested running hours, hour cells, and the least volume per turn asked (mL). */
+  readonly hours: number;
+  readonly cells: number;
+  readonly demand: number;
+}
+export const PC_ROWS: readonly PumpRowId[] = ["seal-holds", "stator-strain", "stage-pressure", "displacement", "stator-life", "declared-domain", "declared-temperature", "declared-fluid", "keeps-running"];
+export function pcProblem(f: PcFixture): string | null {
+  if (!f || typeof f !== "object") return "no fixture";
+  for (const k of ["rotorRadius", "statorRadius", "rotorEcc", "statorEcc", "statorPitch", "lining", "speed"] as const) if (!posBand(f[k])) return `${k} must be a band above 0`;
+  if (!(f.statorRadius[1] < f.rotorRadius[1] + 2 * f.rotorEcc[1])) return "the stator section must be a stadium the rotor can sweep";
+  if (!(Number.isInteger(f.stages) && f.stages >= 1)) return "stages must be a whole number ≥ 1";
+  const s = f.set;
+  if (!s || !s.method?.value || !s.method.source || !citedOk(s.temperature) || !citedOk(s.hours) || !(s.fluids?.source && Array.isArray(s.fluids.value)) || !s.source) return "the compression-set record must declare its method, temperature, fluids, hours and source";
+  if (!Array.isArray(s.points) || !curveOver(s.points, "nondecreasing", [s.points[0]?.x ?? NaN, s.points[0]?.x ?? NaN])) return "the compression set must be monotone nondecreasing in hours";
+  if (!(s.points[0]!.x <= s.hours.band[0] && s.points[s.points.length - 1]!.x >= s.hours.band[1])) return "the compression-set points must span the declared hours";
+  if (!s.points.every((p) => p.y[0] >= 0 && p.y[1] <= 1)) return "a compression set is a fraction in [0, 1]";
+  if (!isBand(f.temperature) || typeof f.fluid !== "string") return "the operating temperature and fluid must be declared";
+  if (!numOk(f.minInterference) || !(f.minInterference.value >= 0)) return "the minimum residual interference must be declared, ≥ 0";
+  if (!citedOk(f.maxSqueeze, true) || !citedOk(f.stageRating, true)) return "the rated squeeze and the rated pressure per stage must be cited bands above 0";
+  if (!(Number.isFinite(f.pressure) && f.pressure >= 0)) return "pressure must be a number ≥ 0";
+  if (!(Number.isFinite(f.hours) && f.hours > 0) || !(Number.isInteger(f.cells) && f.cells >= 1 && f.cells <= 400)) return "hours above 0 and 1–400 hour cells";
+  if (!(Number.isFinite(f.demand) && f.demand >= 0)) return "demand must be a number ≥ 0 (mL per turn)";
+  return lifeProblem(f.life, "compressive-strain-range");
+}
+export const hourCells = (H: number, n: number): Band[] => Array.from({ length: n }, (_, i) => [i === 0 ? 0 : (H * i) / n, i === n - 1 ? H : (H * (i + 1)) / n] as Band);
+
+export function provePc(f: PcFixture): PumpAnswer {
+  const t0 = now(), requested: Band = [0, Number.isFinite(f?.hours) ? f.hours : 0];
+  const problem = pcProblem(f);
+  if (problem) return refusal("progressing-cavity", f, COVERED_ON_DECLARED_DATA, PC_ASSUMES, PC_ROWS, requested, problem, t0);
+  const s = f.set, H = f.hours, req = f.minInterference.value;
+  const dom = H <= s.hours.band[1] && s.hours.band[0] <= 0;
+  const temp = f.temperature[0] >= s.temperature.band[0] && f.temperature[1] <= s.temperature.band[1];
+  const fluid = s.fluids.value.includes(f.fluid);
+  const declared = [
+    withinRow("declared-domain", dom, `0–${H} h against the record's ${s.hours.band[0]}–${s.hours.band[1]} h (${s.hours.source}); nothing extrapolated`),
+    withinRow("declared-temperature", temp, `operating ${f.temperature[0]}–${f.temperature[1]} °C against the set record's ${s.temperature.band[0]}–${s.temperature.band[1]} °C`),
+    withinRow("declared-fluid", fluid, `pumping ${f.fluid}; set measured in ${s.fluids.value.join(", ")}`),
+  ];
+  // Specimens: the eccentricity pair with the largest mismatch (d1 + d2 ≥ 0, so the larger is the larger magnitude).
+  const [er0, er1] = f.rotorEcc, [es0, es1] = f.statorEcc;
+  const pair = er1 - es0 >= es1 - er0 ? { rotorEcc: er1, statorEcc: es0 } : { rotorEcc: er0, statorEcc: es1 };
+  const mism = pair.rotorEcc >= pair.statorEcc ? sub(pt(pair.rotorEcc), pt(pair.statorEcc)) : sub(pt(pair.statorEcc), pt(pair.rotorEcc));
+  const tight = { rotor: f.rotorRadius[0], stator: f.statorRadius[1], ...pair };
+  const loose = { rotor: f.rotorRadius[1], stator: f.statorRadius[0], ...pair };
+  const dMin = sub(sub(pt(tight.rotor), pt(tight.stator)), scale(2, mism));
+  const dMax = add(sub(pt(loose.rotor), pt(loose.stator)), scale(2, mism));
+  const cells: { h: Band; set: Band | null; residual: Band | null; status: RowStatus }[] = [];
+  for (const h of hourCells(H, f.cells)) {
+    const c = temp && fluid && h[1] <= s.hours.band[1] ? curveOver(s.points as { x: number; y: I }[], "nondecreasing", h) : null;
+    if (!c) { cells.push({ h, set: null, residual: null, status: "not_proven" }); continue; }
+    const res = mul(sub(ONE, c), dMin);
+    cells.push({ h, set: B(c), residual: B(res), status: gradeRel(res, [req, req], "gt") });
+  }
+  let k = 0;
+  while (k < cells.length && cells[k]!.status === "met") k++;
+  const firstShort = cells.findIndex((c) => c.status === "short");
+  const sealStatus: RowStatus = k === cells.length ? "met" : firstShort >= 0 ? "short" : "not_proven";
+  const at = `rotor ${tight.rotor} mm in stator ${tight.stator} mm, eccentricities ${tight.rotorEcc}/${tight.statorEcc} mm`;
+  const known = cells.filter((c) => c.residual) as { h: Band; residual: Band }[];
+  const sc = firstShort >= 0 ? cells[firstShort]! : null;
+  const sealRow: PumpRow = sealStatus === "met" ? { id: "seal-holds", status: "met", value: [Math.min(...known.map((c) => c.residual[0])), Math.min(...known.map((c) => c.residual[1]))], limit: req, unit: "mm", relation: "gt", scope: `every admissible rotor and stator: the worst is the smallest rotor in the largest bore with the most eccentricity mismatch (${at})`, why: `residual interference (1 − set)·(r_r − r_s − 2|e_r − e_s|) stays above the declared ${req} mm (${f.minInterference.source}) through ${H} h` }
+    : sealStatus === "short" ? { id: "seal-holds", status: "short", value: sc!.residual, limit: req, unit: "mm", relation: "gt", scope: `one specimen: ${at}`, why: `the seal line opens: at ${sc!.h[0]}–${sc!.h[1]} h this specimen keeps at most ${sc!.residual![1].toPrecision(4)} mm of interference after set (${sc!.set![0]}–${sc!.set![1]}), not above the ${req} mm it needs` }
+    : unknownRow("seal-holds", "mm", "gt", `every admissible rotor and stator (${at})`, cells[k]!.residual ? `undecided at ${cells[k]!.h[0]}–${cells[k]!.h[1]} h: residual ${cells[k]!.residual![0].toPrecision(4)}–${cells[k]!.residual![1].toPrecision(4)} mm against ${req} mm` : `unknown past ${cells[k]!.h[0]} h: the compression-set record (or its temperature or fluid) does not cover it; never extrapolated`);
+  // Stator strain: the largest interference (the largest rotor in the smallest bore, the most mismatch) over the lining.
+  const strain = div(dMax, f.lining);
+  const atL = `rotor ${loose.rotor} mm in stator ${loose.stator} mm, eccentricities ${loose.rotorEcc}/${loose.statorEcc} mm`;
+  const strainRow: PumpRow = temp && fluid ? { id: "stator-strain", status: gradeRel(strain, f.maxSqueeze.band, "le"), value: B(strain), limit: limitOf(f.maxSqueeze.band, "le"), unit: "strain", relation: "le", scope: `every admissible rotor and stator: the worst is ${atL}`, why: `nominal squeeze, interference over the ${f.lining[0]}–${f.lining[1]} mm lining, against the rated ${f.maxSqueeze.band[0]}–${f.maxSqueeze.band[1]} (${f.maxSqueeze.source})` }
+    : unknownRow("stator-strain", "strain", "le", "every admissible rotor and stator", "outside the declared data: the lining's rating does not hold here");
+  const perStage = div(pt(f.pressure), pt(f.stages));
+  const stageRow: PumpRow = { id: "stage-pressure", status: gradeRel(perStage, f.stageRating.band, "le"), value: B(perStage), limit: limitOf(f.stageRating.band, "le"), unit: "MPa/stage", relation: "le", scope: "the largest pressure asked", why: `${f.pressure} MPa over ${f.stages} stages against the rated ${f.stageRating.band[0]}–${f.stageRating.band[1]} MPa per stage (${f.stageRating.source})` };
+  // Life: two compression pulses per turn, in hours of running at the declared speed.
+  const count = countHistory(pulses(2, strain));
+  const perHour = { ...count, cycles: count.cycles * 60 * f.speed[1], provenCycles: count.provenCycles * 60 * f.speed[0] };
+  const life = temp && fluid ? lifeRow("stator-life", f.life, strain, { range: strain, at: atL }, perHour, H, "hour", `every admissible rotor and stator: the worst is ${atL}`)
+    : { row: unknownRow("stator-life", "Miner sum", "lt", "every admissible rotor and stator", "outside the declared data: the lining's life was not measured here"), unitsVerified: null };
+  const Ps = f.statorPitch, D: I = [2 * f.statorRadius[0], 2 * f.rotorRadius[1]];
+  const V = toMl(mul(scale(4, f.rotorEcc), mul(D, Ps)));
+  const disp: PumpRow = sealStatus === "met" ? { id: "displacement", status: gradeRel(V, [f.demand, f.demand], "ge"), value: B(V), limit: f.demand, unit: "mL/turn", relation: "ge", scope: "every admissible rotor and stator", why: "Moineau's 4·e·D·P_s, D from the stator's minor diameter to the rotor's" }
+    : unknownRow("displacement", "mL/turn", "ge", "every admissible rotor and stator", `unknown: the seal lines are ${sealStatus.replace("_", " ")}, so the cavities do not hold their volume`);
+  const parts = [sealRow, strainRow, stageRow, life.row, ...declared];
+  const run: PumpRow = parts.every((x) => x.status === "met") ? { id: "keeps-running", status: "met", value: null, limit: null, unit: "", relation: "within", scope: `${H} h`, why: `every cavity stays sealed and the lining lasts the ${H} h asked` }
+    : parts.some((x) => x.status === "short") ? { id: "keeps-running", status: "short", value: null, limit: null, unit: "", relation: "within", scope: `${H} h`, why: `it does not run as asked: ${parts.filter((x) => x.status === "short").map((x) => x.id).join(", ")} short` }
+    : unknownRow("keeps-running", "", "within", `${H} h`, `not proven: ${parts.filter((x) => x.status !== "met").map((x) => x.id).join(", ")} not proven`);
+  const rows = [sealRow, strainRow, stageRow, disp, life.row, ...declared, run];
+  const sealH = k === 0 ? null : cells[k - 1]!.h[1];
+  const base = strainRow.status === "met" && stageRow.status === "met" && temp && fluid;
+  const verified: Band | null = base && sealH !== null && life.unitsVerified !== null && Math.min(sealH, life.unitsVerified) > 0 ? [0, Math.min(sealH, life.unitsVerified)] : null;
+  const verdict = verdictOf(rows);
+  const stop: PumpStop = verdict === "clear" ? "complete" : verdict === "blocked" ? "short" : !declared.every((x) => x.status === "met") ? "outside-declared-data" : sealStatus === "met" && life.unitsVerified !== null && life.unitsVerified < H ? "life-limit" : "undecided";
+  const claims = { tight, loose, interference: { min: B(dMin), max: B(dMax) }, cells, firstShort, count, lifeHours: life.unitsVerified };
+  return answer(seal({ kind: "progressing-cavity", fixture: clone(f), label: COVERED_ON_DECLARED_DATA, defeaters: DEFEATER_IDS, assumes: PC_ASSUMES, problem: null, claims, rows, requested, verified, verdict, stop }), t0);
 }

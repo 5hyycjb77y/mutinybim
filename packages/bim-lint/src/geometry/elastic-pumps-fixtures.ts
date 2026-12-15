@@ -4,7 +4,7 @@
  * made-up example for the tests and the toy, labelled as such: no measured part, no vendor record.
  */
 import type { DeclaredCurveRecord } from "./declared-curve";
-import type { AoddFixture, PeristalticFixture } from "./elastic-pumps";
+import type { AoddFixture, PcFixture, PeristalticFixture, StatorSetRecord } from "./elastic-pumps";
 
 const EX = "example fixture (made up for the test; not a measured part)";
 const pts = (xs: number[], lo: number[], hi: number[]) => xs.map((x, i) => ({ x, y: [lo[i]!, hi[i]!] as [number, number] }));
@@ -73,6 +73,34 @@ export function aoddFixture(over: Partial<AoddFixture> = {}): AoddFixture {
     air: [0.55, 0.6], discharge: [0.3, 0.35], suction: [-0.01, 0], exhaust: [0, 0.005],
     life: { measure: "stroke-range", range: { band: [24, 25], source: EX }, cycles: 10_000_000, basis: "median of 5 diaphragms, full stroke at 1 Hz, 20 °C, water (example)", miner: { value: 0.7, source: "declared critical Miner sum (example)" } },
     cycles: 1_000_000, demand: 140,
+    ...over,
+  };
+}
+
+// ---------------------------------------------------------------- M222
+/** An NBR stator lining's compression set against hours at temperature (made-up example). */
+export const NBR_SET_RECORD: StatorSetRecord = {
+  id: "NBR-70-stator-set (example)",
+  compound: "NBR 70 Shore A stator lining",
+  method: { value: "ASTM D395 method B, 25 % compression, at 70 °C (example)", source: EX },
+  temperature: { band: [5, 70], source: EX },
+  fluids: { value: ["water", "sludge 4 % solids"], source: EX },
+  hours: { band: [0, 4000], source: EX },
+  points: [{ x: 0, y: [0, 0] }, { x: 500, y: [0.15, 0.22] }, { x: 1000, y: [0.22, 0.3] }, { x: 2000, y: [0.28, 0.36] }, { x: 4000, y: [0.33, 0.42] }],
+  source: EX,
+};
+export function pcFixture(over: Partial<PcFixture> = {}): PcFixture {
+  return {
+    name: "M222 progressing-cavity pump (example)",
+    rotorRadius: [15, 15.03], statorRadius: [14.7, 14.78], rotorEcc: [4, 4.01], statorEcc: [4, 4.01],
+    statorPitch: [120, 120.2], stages: 2, lining: [8, 8.5],
+    set: NBR_SET_RECORD, temperature: [10, 60], fluid: "water",
+    minInterference: { value: 0.06, source: "least residual interference to hold 0.6 MPa per stage (example)" },
+    maxSqueeze: { band: [0.06, 0.07], source: EX },
+    stageRating: { band: [0.6, 0.6], source: EX },
+    pressure: 1, speed: [250, 300],
+    life: { measure: "compressive-strain-range", range: { band: [0.05, 0.055], source: EX }, cycles: 500_000_000, basis: "lining coupons, compression pulses to the range at 10 Hz, 60 °C (example)", miner: { value: 0.5, source: "declared critical Miner sum (example)" } },
+    hours: 3000, cells: 12, demand: 50,
     ...over,
   };
 }

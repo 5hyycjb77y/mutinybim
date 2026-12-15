@@ -1,7 +1,7 @@
 /** @jest-environment node */
-import { foldStrain, proveAodd, provePeristaltic, type PumpAnswer } from "../src/geometry/elastic-pumps";
+import { foldStrain, proveAodd, provePc, provePeristaltic, type PumpAnswer } from "../src/geometry/elastic-pumps";
 import { checkPumpWitness, pumpSha } from "../src/geometry/elastic-pumps-witness";
-import { aoddFixture, peristalticFixture } from "../src/geometry/elastic-pumps-fixtures";
+import { aoddFixture, pcFixture, peristalticFixture } from "../src/geometry/elastic-pumps-fixtures";
 import { COVERED_ON_DECLARED_DATA } from "../src/geometry/declared-curve";
 
 // Round 20: elastic pumps. Every number in the fixtures is a made-up example (elastic-pumps-fixtures.ts).
@@ -173,6 +173,64 @@ describe("M219 air-operated double-diaphragm pump", () => {
       ["a longer verified stroke", close, (w) => { w.verified = [-10, 10]; }, "verified"],
       ["an extrapolated domain row", past, (w) => { w.rows[3].status = "met"; }, "rows"],
       ["the AODD's quasi-static assumption dropped", healthy, (w) => { w.assumes = w.assumes.filter((a: any) => a.id !== "aodd-quasi-static"); }, "assumes"],
+    ];
+    for (const [name, a, edit, fault] of T) it(name, () => expect(tampered(a, edit)).toMatchObject({ ok: false, fault }));
+  });
+});
+
+describe("M222 progressing-cavity pump", () => {
+  const healthy = provePc(pcFixture());
+  const worn = provePc(pcFixture({ rotorRadius: [14.88, 14.9] }));
+  const past = provePc(pcFixture({ hours: 8000, cells: 16 }));
+  const hot = provePc(pcFixture({ temperature: [10, 90] }));
+  it("healthy: every seal line keeps more than the declared interference through the hours asked, clear", () => {
+    expect(healthy.verdict).toBe("clear");
+    expect(row(healthy, "seal-holds").value![0]).toBeGreaterThan(0.06);
+    expect(row(healthy, "seal-holds").relation).toBe("gt");
+    expect((healthy.witness.claims as any).count.cycles).toBe(2);
+    const v = row(healthy, "displacement").value!;
+    expect(v[0]).toBeGreaterThan(56);
+    expect(v[1]).toBeLessThan(58.5);
+    expect(reads(healthy)).toMatchObject({ ok: true, verdict: "clear", verified: [0, 3000] });
+  });
+  it("a worn rotor: the seal line opens at 2000 h on one named specimen; the first 500 h verified", () => {
+    const r = row(worn, "seal-holds");
+    expect(r.status).toBe("short");
+    expect(r.value![1]).toBeLessThanOrEqual(0.06);
+    expect((worn.witness.claims as any).tight).toMatchObject({ rotor: 14.88, stator: 14.78 });
+    expect(worn.verified).toEqual([0, 500]);
+    expect(row(worn, "displacement").value).toBeNull();
+    expect(reads(worn)).toMatchObject({ ok: true, verdict: "blocked", verified: [0, 500] });
+  });
+  it("compression set past the declared hours: the rest is not proven, never extrapolated; the record's span is verified", () => {
+    expect(past.stop).toBe("outside-declared-data");
+    expect(status(past, "seal-holds")).toBe("not_proven");
+    expect(row(past, "seal-holds").value).toBeNull();
+    expect(past.verified).toEqual([0, 4000]);
+    expect(past.rows.some((r) => r.status === "short")).toBe(false);
+    expect(reads(past)).toMatchObject({ ok: true, verified: [0, 4000] });
+  });
+  it("outside the set record's temperature: an EMPTY prefix, nothing short", () => {
+    expect(hot.verified).toBeNull();
+    expect(hot.rows.some((r) => r.status === "short")).toBe(false);
+    expect(reads(hot).ok).toBe(true);
+  });
+  it("too much pressure per stage is short", () => {
+    const a = provePc(pcFixture({ pressure: 1.5 }));
+    expect(status(a, "stage-pressure")).toBe("short");
+    expect(reads(a)).toMatchObject({ ok: true, verdict: "blocked" });
+  });
+  describe("the reader refuses tampers", () => {
+    const T: [string, PumpAnswer, (w: any) => void, string][] = [
+      ["an open seal claimed met", worn, (w) => { w.rows[0].status = "met"; }, "rows"],
+      ["a kinder witness specimen", worn, (w) => { w.claims.tight.rotor = 14.9; }, "claims"],
+      ["a smaller compression set in one cell", healthy, (w) => { w.claims.cells[11].set = [0.1, 0.2]; }, "claims"],
+      ["an extrapolated hour cell", past, (w) => { w.claims.cells[15] = { ...w.claims.cells[7], h: w.claims.cells[15].h }; }, "claims"],
+      ["one pass a turn", healthy, (w) => { w.claims.count.cycles = 1; }, "claims"],
+      ["a longer verified run", past, (w) => { w.verified = [0, 8000]; }, "verified"],
+      ["more stages with the old rows", healthy, (w) => { w.fixture.stages = 1; }, "rows"],
+      ["a lining life stretched", healthy, (w) => { w.claims.lifeHours = 9000; }, "claims"],
+      ["a looser eccentricity with the old interference", healthy, (w) => { w.fixture.statorEcc = [3.9, 4.01]; }, "rows"],
     ];
     for (const [name, a, edit, fault] of T) it(name, () => expect(tampered(a, edit)).toMatchObject({ ok: false, fault }));
   });
