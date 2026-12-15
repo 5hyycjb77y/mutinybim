@@ -132,3 +132,7 @@ export { proveSoftHand, SOFT_HAND_PRESETS, type SoftHandInput, type SoftHandWitn
 export { checkSoftHandWitness } from "./geometry/soft-hand-witness";
 export { proveSteerSlew, STEER_SLEW_PRESETS, type SteerSlewInput, type SteerSlewWitness } from "./geometry/steer-slew";
 export { checkSteerSlewWitness } from "./geometry/steer-slew-witness";
+export { proveForceBalance, evaluateForceBalanceCell, FORCE_BALANCE_PRESETS, type ForceBalanceInput } from "./geometry/force-balance";
+export { checkForceBalanceWitness } from "./geometry/force-balance-witness";
+export { solveSealCompression, sealCompressionRow, type SealCompressionInput } from "./geometry/seal-compression";
+export { verifySealCompression } from "./geometry/seal-compression-witness";
