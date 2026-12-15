@@ -124,3 +124,5 @@ export { proveFlexPave, flexBlindFixture, flexShadeFixture, type FlexPaveInput, 
 export { checkFlexPaveWitness } from "./geometry/flex-pave-witness";
 export { proveFlexBelt, flexBeltFixture, type FlexBeltInput } from "./geometry/flex-belt";
 export { checkFlexBeltWitness } from "./geometry/flex-belt-witness";
+export { proveHeldCloser, HELD_CLOSER_PRESETS, type HeldCloserInput, type HeldCloserWitness } from "./geometry/held-closer";
+export { checkHeldCloserWitness } from "./geometry/held-closer-witness";
