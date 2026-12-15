@@ -88,3 +88,7 @@ export { checkElasticaWitness, elasticaSha, type ElasticaCheck, type ElasticaFau
 export { leafRootStress, solveLeafStage, LEAF_STAGE_ASSUMES, type LeafStageAnswer, type LeafStageProblem, type LeafStageWitness, type StageOptions } from "./geometry/leaf-stage";
 export { checkFlexspline, flexsplineFixtureProblem, flexsplineStress, flexSha, FLEXSPLINE_ASSUMES, FLEXSPLINE_BASE, FLEXSPLINE_RUNS, FLEXSPLINE_SCHEMA, FLEXSPLINE_SCOPE, FLEXSPLINE_STUDY, FREE_SHAPE, PRESCRIBED_ONLY, type FlexClearance, type FlexContact, type FlexCycles, type FlexGate, type FlexHistory, type FlexPeaks, type FlexRow, type FlexRowId, type FlexsplineAnswer, type FlexsplineFixture, type FlexsplineStress, type FlexsplineWitness, type FlexStop } from "./geometry/flexspline";
 export { checkFlexsplineWitness, flexWitnessSha, type FlexsplineCheck, type FlexsplineFault } from "./geometry/flexspline-witness";
+export { metalCell, plateGate, solidPlateCentre, timoshenkoCentre, linearAnnulusForce, DIAPHRAGM_SCHEMA, type MetalDiaphragm, type MetalCell, type PlateGate } from "./geometry/diaphragm";
+export { checkDiaphragmWitness, type DiaphragmCheck, type DiaphragmFault } from "./geometry/diaphragm-witness";
+export { proveRegulator, type RegulatorAnswer, type RegulatorFixture, type RegulatorWitness, type RubberDiaphragm } from "./geometry/diaphragm-regulator";
+export { COVERED_ON_DECLARED_DATA, DECLARED_DEFEATERS, curveEnclosure, declaredRows, recordProblem, type DeclaredCurve, type DeclaredCurveRecord, type DeclaredRow } from "./geometry/declared-curve";
