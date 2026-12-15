@@ -21,3 +21,6 @@
 - The first migration matched 14 of 36 spatial verdicts. Fixed obstacles now go first so a long slab stays in its exact frame. Unbounded extrusions and cylinders have their own supports. Intersecting the components of a composed rotation with [−1,1] closed the SCARA gap without touching the derivative.
 - A blocked explicit driver box may now pin one independently checked setting. Envelope-only pieces cannot be penetration witnesses. Path and implicit collisions retain the stronger whole-cell test.
 - The atlas keeps the original per-row geometry and all declared obstacle pairs. Motion preview is separate from proof. inspectGraph reports achieved ranges only over the verified cells.
+- Compare the same synthetic chain in both paving engines when the catalog gives a joint sequence without dimensions. These are eight new example settings, not recovered measurements.
+- Crossed-axis legacy answers separate clearance from a short speed row. Compare both claims together. The single Cardan clears its bore but fails its specified speed band. The double Cardan meets both.
+- Nine graph studies have no directly equivalent old question. Keep their hand-list bases, even where the new kinematic reading is clear. Strict and compose already agree at this base.
