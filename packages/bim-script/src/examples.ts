@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "lantern-crossing", title: "The lantern crossing",
+    builds: "Find and certify a motion around a tower on a two-axis gantry with a 20 mm tolerance tube. Reports the corridor and leaves the model unchanged.",
+    topics: ["spatial mechanism", "moves", "joint graph", "reachability", "moving clearance", "gantry", "path"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
