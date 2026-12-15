@@ -26,6 +26,11 @@ it("binds graph, host, moving and fixed 3D solids on a real STEP round trip", ()
   const receiver = { question, globalIds, hostGlobalId: globalIds["wall-1"]!, toleranceMm: 0.001,
     byGlobalId: (globalId: string) => ({ globalId, id: "local", solids: [globalId === globalIds["wall-1"] ? load : tower] }) };
   expect(recheckImportedGraph(proof, receiver)).toMatchObject({ status: "rechecked", verdict: "clear" });
+  const incomplete = JSON.parse(JSON.stringify({ ...receiver, question: undefined }));
+  expect(recheckImportedGraph(proof, { ...incomplete, byGlobalId: receiver.byGlobalId }))
+    .toMatchObject({ status: "refused", reason: "receiving-question-missing" });
+  expect(recheckImportedGraph(proof, { ...receiver, globalIds: { ...globalIds, "wall-2": globalIds["wall-1"]! } }))
+    .toMatchObject({ status: "refused", reason: "GlobalId mismatch" });
   expect(recheckImportedGraph(proof, { ...receiver, hostGlobalId: "another" }).status).toBe("refused");
   expect(recheckImportedGraph(proof, { ...receiver, question: lanternCrossing(2) }).status).toBe("refused");
   load[0]!.z += 10;

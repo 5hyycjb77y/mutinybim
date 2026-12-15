@@ -469,6 +469,7 @@ export interface GraphReceivingModel extends Pick<ReceivingModel, "toleranceMm">
 export function recheckImportedGraph(p: ImportedProofData, model: GraphReceivingModel) {
   const fail = (reason: string) => ({ status: "refused" as const, verdict: "not_proven" as const, reason });
   try {
+    if (!model?.question) return fail("receiving-question-missing");
     if (p.problems.length || !p.witnessText) return fail("set-unreadable");
     const { digest, ...w } = JSON.parse(p.witnessText) as GraphWitness & { digest: string };
     const result = readGraph(w, model.question);
@@ -479,7 +480,7 @@ export function recheckImportedGraph(p: ImportedProofData, model: GraphReceiving
     const ids = new Set<string>();
     for (const [i, b] of bodies.entries()) {
       const id = model.globalIds[b.id], element = r.elements[i] as ProofElementData;
-      if (!id || ids.has(id) || id !== element.globalId || element.id !== b.id ||
+      if (!Object.hasOwn(model.globalIds, b.id) || typeof id !== "string" || !id || ids.has(id) || id !== element.globalId || element.id !== b.id ||
         element.role !== (b.frame < 0 ? "obstacle" : "body")) return fail("GlobalId mismatch");
       ids.add(id);
       const actual = model.byGlobalId(id);
