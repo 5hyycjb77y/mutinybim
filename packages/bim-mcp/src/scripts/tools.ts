@@ -1315,7 +1315,7 @@ function sliceSummary(slice: ModelSlice) {
 /** Compact one-line namespace summaries derived dynamically from `KIT_ENTRIES` — O(namespaces), never O(all functions). */
 function kitIndexLines(): string[] {
   // Keep room for every example name. Namespace queries still return the full catalog.
-  return kitNamespaceCatalog(3).map(formatKitNamespaceLine);
+  return kitNamespaceCatalog(2).map(formatKitNamespaceLine);
 }
 
 const KEPT_HOURS = Math.round(KEPT_SCRIPT_KEEP_MS / 3_600_000);
@@ -1532,8 +1532,8 @@ function optInHint(): { readonly opt_in_add_ons?: string; readonly carried_add_o
 
 const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
   start_here: 'bim_script_reference({example:"<name>"})',
-  // List each example by lookup name. Requesting it returns the full title and source.
-  examples: KIT_EXAMPLES.map(({ name }) => name),
+  // Keep the lookup name and omit the title only when it repeats the name.
+  examples: KIT_EXAMPLES.map(({ name, title }) => (name.replaceAll("-", " ").toLowerCase() === title.toLowerCase() ? name : `${name}: ${title}`)),
   workflow: "bim_check_output->bim_run_script->bim_apply_output",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace(+search)|search|topic|command|example",
