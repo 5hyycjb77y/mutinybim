@@ -8,7 +8,11 @@ const { createHash } = require("node:crypto");
 module.exports = class PackRanges {
   onTestResult(test, result) {
     const file = path.relative(process.cwd(), test.path);
-    const entries = result.v8Coverage.filter(c => c.result.url.endsWith("/bim-kernel/src/packs/set.ts"));
+    // jest-runner omits v8Coverage entirely when its entry list is empty.
+    // Only an explicitly bare source-reading suite can legitimately do that.
+    const bare = JSON.parse(process.env.PILOT_BARE).includes(file);
+    const entries = (result.v8Coverage ?? []).filter(c => c.result.url.endsWith("/bim-kernel/src/packs/set.ts"));
+    if ((entries.length === 0) !== bare) throw new Error("Unexpected PackSet load in " + file);
     const ranges = entries.map(c => ({
       source: createHash("sha256").update(c.codeTransformResult.code).digest("hex"),
       functions: c.result.functions.filter(f => ["items", "packRows", "cached"].includes(f.functionName)
