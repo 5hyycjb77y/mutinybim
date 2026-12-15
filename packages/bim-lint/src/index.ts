@@ -95,3 +95,5 @@ export { metalCell, plateGate, solidPlateCentre, timoshenkoCentre, linearAnnulus
 export { checkDiaphragmWitness, type DiaphragmCheck, type DiaphragmFault } from "./geometry/diaphragm-witness";
 export { proveRegulator, type RegulatorAnswer, type RegulatorFixture, type RegulatorWitness, type RubberDiaphragm } from "./geometry/diaphragm-regulator";
 export { COVERED_ON_DECLARED_DATA, DECLARED_DEFEATERS, curveEnclosure, declaredRows, recordProblem, type DeclaredCurve, type DeclaredCurveRecord, type DeclaredRow } from "./geometry/declared-curve";
+export { checkPaddle, paddleAt, paddleProblem, paddleRows, paddleSha, BEYOND_MODEL, PADDLE_ASSUMES, PADDLE_BASE, PADDLE_SCHEMA, type PaddleAnswer, type PaddleAt, type PaddleFixture, type PaddleRow, type PaddleWitness } from "./geometry/paddle";
+export { checkPaddleWitness, softSha, type SoftCheck, type SoftFault } from "./geometry/elastic-soft-witness";
