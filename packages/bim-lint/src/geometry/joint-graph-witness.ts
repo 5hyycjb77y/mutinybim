@@ -234,6 +234,8 @@ const unique = (xs: readonly { id: string }[]) => xs.every(v => typeof v.id === 
 const dims = { R: 1, P: 1, C: 2, U: 2, S: 3, H: 1, E: 3, fixed: 0, plumb: 1 };
 export function graphGrammar(g: JointGraph) {
   const { drivers, joints, seed, rows, bodies, pairs, constraints, hooks, lash = [] } = g;
+  check([drivers, joints, seed, rows, bodies, pairs, constraints, lash, g.guards ?? []].every(Array.isArray));
+  if (hooks !== undefined) check(Array.isArray(hooks.inflate) && Array.isArray(hooks.require), "incomplete hooks");
   const readings = [...rows, ...hooks?.require ?? [], ...g.guards ?? []];
   check(drivers.length > 0 && drivers.length <= 12 && joints.length <= 128 && seed.length <= 32 &&
     bodies.length <= 128 && pairs.length <= 2048 && constraints.length <= 64 && readings.length <= 256);
@@ -274,6 +276,7 @@ export function graphGrammar(g: JointGraph) {
     j.q.forEach(v => scalar(v, i));
   });
   for (const e of constraints) {
+    check(("input" in e) === ["gear", "bevel", "roll", "screw"].includes(e.kind), "ambiguous constraint");
     switch (e.kind) {
       case "zero": scalar(e.value); break;
       case "distance": check(frame(e.a) && frame(e.b) && vec(e.from) && vec(e.to)); scalar(e.length); break;
@@ -291,7 +294,7 @@ export function graphGrammar(g: JointGraph) {
     const s = b.shape; check(frame(b.frame) && (b.envelopeOnly === undefined || typeof b.envelopeOnly === "boolean"));
     if (s.kind === "box") check(vec(s.center) && vec(s.half) && s.half.every(v => v > 0));
     else if (s.kind === "capsule") check(vec(s.a) && vec(s.b) && finite(s.radius) && s.radius > 0);
-    else if (s.kind === "cylinder") check(tuple(s.center, 2) && finite(s.radius) && s.radius > 0 && (!s.height || band(s.height)));
+    else if (s.kind === "cylinder") check(tuple(s.center, 2) && finite(s.radius) && s.radius > 0 && (s.height === undefined || band(s.height)));
     else check(s.kind === "hull" && s.vertices.length >= 4 && s.vertices.length <= 128 && s.vertices.every(vec) &&
       (s.throughZ === undefined || typeof s.throughZ === "boolean"));
   }
@@ -451,6 +454,7 @@ export function krawczyk3(g: JointGraph, d: Box, cert: Inclusion3) {
 }
 export function graphRoute(q: GraphRequest, route: readonly Segment3[]) {
   const { motion: m, graph: g } = q;
+  check(Array.isArray(route), "missing route");
   if (m.kind === "box") { check(!route.length, "unexpected route"); return [g.drivers.map(v => v.range)]; }
   const n = g.drivers.length;
   check(m.kind === "path" || m.kind === "reach");
@@ -544,7 +548,7 @@ function shared(a: Box, b: Box): I[] | null {
 }
 export function replayGraph(q: GraphRequest, route: readonly Segment3[], proof: readonly GraphTree[]): GraphSummary {
   const g = q.graph, roots = graphRoute(q, route), knots = graphGrammar(g);
-  check(roots.length === proof.length, "missing segment");
+  check(Array.isArray(proof) && roots.length === proof.length, "missing segment");
   let stop: string | null = null, failure: string | null = null, leaves = 0, prefix = 0;
   let verified: Box | null = null, connected = true;
   const seen: Seen[] = [];
@@ -604,7 +608,7 @@ export function replayGraph(q: GraphRequest, route: readonly Segment3[], proof: 
         box.length === 1 ? [[roots[0]![0]![0], box[0]![1]]] : (verified ?? box);
     }
   }
-  proof.forEach((v, i) => walk(v, roots[i]!, i, 0));
+  for (let i = 0; i < proof.length; i++) walk(proof[i]!, roots[i]!, i, 0);
   if (stop === null && q.motion.kind === "box") verified = roots[0]!;
   if (stop && !failure && leaves === g.maxLeaves) stop = "leaf-budget: " + stop;
   return { verdict: failure ? "blocked" : stop ? "not_proven" : "clear", stop, failure, leaves, prefix, verified };
@@ -613,6 +617,18 @@ export function readGraph(input: unknown, expected?: GraphRequest): { status: "o
   try {
     const w = input as GraphWitness;
     check(w.schema === "mutiny.spatial/3" && w.kind === "joint-graph", "unknown schema");
+    // JavaScript callers may bypass JSON parsing. A hole skips every/map,
+    // and JSON.stringify would silently equate a nonfinite number with null.
+    function wire(v: unknown): void {
+      if (Array.isArray(v)) {
+        for (let i = 0; i < v.length; i++) {
+          check(Object.hasOwn(v, i) && v[i] !== undefined, "sparse receipt");
+          wire(v[i]);
+        }
+      } else if (v && typeof v === "object") Object.values(v).forEach(wire);
+      else check(v == null || typeof v === "string" || typeof v === "boolean" || finite(v), "invalid receipt value");
+    }
+    wire(w);
     if (expected) check(same(expected, w.request), "different question");
     const summary = replayGraph(w.request, w.route, w.proof);
     check(same(summary, w.summary), "verdict or coverage mismatch");

@@ -188,3 +188,27 @@ it("separates the displayed motion from the verified extent and reading bounds",
   const { graph: g, motion } = lanternCrossing();
   expect(sampleGraph(prove(g, motion), 0.5).drivers[1]).not.toBe(0);
 });
+
+it.each(["SE3", "SO3"] as const)("certifies a moving %s closure across an absolute half-turn", kind => {
+  const full = kind === "SE3", offset = full ? 3 : 0;
+  const g: JointGraph = { ...blank, drivers: [{ id: "angle", range: [179, 181] }],
+    joints: [
+      { id: "reference", parent: -1, at: [0, 0, 0], kind: "R", axis: 1, q: [{ d: 0 }] },
+      ...([0, 1, 2] as const).slice(0, offset).map((axis, i) => ({
+        id: "slide " + i, parent: i ? i : -1, at: [0, 0, 0] as const, kind: "P" as const, axis, q: [{ x: i }],
+      })),
+      { id: "wrist", parent: full ? 3 : -1, at: [0, 0, 0], kind: "S", axis: 0, q: [0, 1, 2].map(i => ({ x: offset + i })) },
+    ],
+    constraints: [{ kind, a: 0, b: offset + 1 }],
+    seed: [...Array(offset).fill(0), 0, 179, 0].map(t => [t - .1, t + .1]),
+    rows: [{ id: "cone", value: { op: "axis", frame: offset + 1, local: 2, axis: 2 }, relation: "<=", limit: -0.99 }] };
+  const w = prove(g);
+  expect(w.summary.verdict).toBe("clear");
+  expect(readGraph({ ...w, request: { ...w.request, graph: { ...g, constraints: [{ ...g.constraints[0], input: 0 }] } } }).status).toBe("rejected");
+});
+
+it("rejects sparse JavaScript proofs and non-finite claims before serialization", () => {
+  const w = prove(blank);
+  expect(readGraph({ ...w, proof: Array(1) }).status).toBe("rejected");
+  expect(readGraph({ ...w, summary: { ...w.summary, stop: NaN } }).status).toBe("rejected");
+});
