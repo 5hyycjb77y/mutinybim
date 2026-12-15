@@ -384,6 +384,7 @@ export class ModelViewer3D {
   /** Grounded first-person walkthrough controller (gravity, stair-stepping, wall collision, pointer lock). */
   private readonly gameWalk = new GameWalkController();
   private gameWalkOn = false;
+  private pendingTeleport: { readonly eye: THREE.Vector3; readonly target: THREE.Vector3 } | null = null;
   private releaseGameWalkMode: (() => void) | null = null;
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
   private paused = false;
@@ -727,9 +728,13 @@ export class ModelViewer3D {
     });
     // "sleep": the first frame with no movement after moving (a zoom or orbit has eased out, or an instant move landed).
     controls.addEventListener("sleep", () => {
+      this.pendingTeleport = null;
       this.syncCameraEnclosureLighting(true);
       if (this.cameraMode() === "camera-tools") return;
       for (const listener of this.cameraSettledListeners) listener();
+    });
+    controls.addEventListener("controlstart", () => {
+      this.pendingTeleport = null;
     });
     return controls;
   }
@@ -907,6 +912,7 @@ export class ModelViewer3D {
     model.object.applyMatrix4(placement.multiply(toIfc));
     model.object.updateMatrixWorld(true);
     this.referenceRoot.add(model.object);
+    this.gameWalk?.invalidateColliders();
     this.styleReferences(model.object);
     // Lets Fragments skip clipped geometry when streaming and when picking.
     model.getClippingPlanesEvent = () => this.renderer.clippingPlanes;
@@ -915,6 +921,7 @@ export class ModelViewer3D {
     const hiddenIds = Object.values(hidden).flat();
     if (hiddenIds.length > 0) await model.setVisible(hiddenIds, false);
     await this.fragments.update(true);
+    this.gameWalk?.invalidateColliders();
     const levels = await storeyItems(model);
     const info: LoadedReference = { id: spec.id, label: spec.label, discipline: spec.discipline, loadMs: Math.round(performance.now() - t0), levels };
     const entry: LoadedEntry = { model, info, hiddenIds, toneHiddenIds: [], categoryIds: new Map(), dirtyTone: false };
@@ -933,6 +940,7 @@ export class ModelViewer3D {
     this.references.delete(id);
     this.setMarkers(id, []);
     this.referenceRoot.remove(ref.model.object);
+    this.gameWalk?.invalidateColliders();
     this.referencesBoxCache = null;
     await this.fragments.disposeModel(id);
     await this.fragments.update(true);
@@ -963,8 +971,7 @@ export class ModelViewer3D {
   private showReference(id: string) {
     const visible = this.referenceShown(id);
     const ref = this.references.get(id);
-    if (ref && ref.model.object.visible !== visible) {
-      ref.model.object.visible = visible;
+    if (ref && this.setWalkColliderVisible(ref.model.object, visible)) {
       this.invalidateShadows();
       this.referencesBoxCache = null;
       void this.refreshOrbitFallback();
@@ -1013,6 +1020,7 @@ export class ModelViewer3D {
     await this.paintReference(id, entry);
     if (hiddenChanged) await this.applyReferenceVisibility(entry);
     await this.fragments.update(true);
+    if (hiddenChanged) this.gameWalk?.invalidateColliders();
   }
 
   /** The whole-model tone on its own materials, category exceptions as opaque overlays, then the selection on top. */
@@ -1099,6 +1107,7 @@ export class ModelViewer3D {
     for (const entry of this.references.values()) await this.applyReferenceVisibility(entry, false);
     if (this.mode === "plan") await this.setPlanCategoriesVisible(false);
     await this.fragments.update(true);
+    this.gameWalk?.invalidateColliders();
   }
 
   /** The isolated level, bookkeeping categories, the view's hidden linked categories and (in plan) roofs and slabs. */
@@ -1878,6 +1887,13 @@ export class ModelViewer3D {
     return this.palette.colors;
   }
 
+  private setWalkColliderVisible(object: THREE.Object3D, visible: boolean): boolean {
+    if (object.visible === visible) return false;
+    object.visible = visible;
+    this.gameWalk?.invalidateColliders();
+    return true;
+  }
+
   setVisualStyle(style: ViewerVisualStyle) {
     if (style === this.visualStyle) return;
     const wasRealistic = this.visualStyle === "realistic";
@@ -1890,7 +1906,7 @@ export class ModelViewer3D {
     const showVisualAssets = style !== "wireframe" && style !== "hidden_line";
     this.visualAssetRoot.visible = showVisualAssets;
     for (const fallbacks of this.visualFallbackMeshes.values()) {
-      for (const obj of fallbacks) obj.visible = !showVisualAssets;
+      for (const obj of fallbacks) this.setWalkColliderVisible(obj, !showVisualAssets);
     }
     this.renderDirty = true;
     if (wasRealistic !== nowRealistic && this.lastAuthored) {
@@ -2418,9 +2434,6 @@ export class ModelViewer3D {
     if (s.visualAsset && s.visualAnchor) {
       const asset = s.visualAsset;
       const anchor = s.visualAnchor;
-      const fallbacks = this.visualFallbackMeshes.get(s.elementId) ?? [];
-      fallbacks.push(mesh);
-      this.visualFallbackMeshes.set(s.elementId, fallbacks);
       void this.loadVisualAssetModule().then((mod) => {
         if (this.disposed || mesh.parent !== this.nativeRoot) return;
         if (!this.visualAssetManager) {
@@ -2437,18 +2450,16 @@ export class ModelViewer3D {
           { position: anchor.position, yawRad: anchor.yaw },
           () => {
             if (this.disposed || mesh.parent !== this.nativeRoot) return;
+            // Only a mounted asset can replace the native solids. Remember every sibling
+            // even in wireframe so switching back to shaded hides the whole fallback.
+            const fallbacks = this.nativeEntriesByElement.get(s.elementId)?.map(({ object }) => object) ?? [mesh];
+            this.visualFallbackMeshes.set(s.elementId, fallbacks);
             const showAsset = this.visualStyle !== "wireframe" && this.visualStyle !== "hidden_line";
             this.visualAssetRoot.visible = showAsset;
             if (showAsset) {
-              const allEntries = this.nativeEntriesByElement.get(s.elementId);
-              if (allEntries) {
-                const tracked = this.visualFallbackMeshes.get(s.elementId) ?? [];
-                for (const ne of allEntries) {
-                  if (this.cropCaps && ne.object.visible) this.assetCapsDirty = true;
-                  ne.object.visible = false;
-                  if (!tracked.includes(ne.object)) tracked.push(ne.object);
-                }
-                this.visualFallbackMeshes.set(s.elementId, tracked);
+              for (const object of fallbacks) {
+                if (this.cropCaps && object.visible) this.assetCapsDirty = true;
+                this.setWalkColliderVisible(object, false);
               }
               this.patchSceneMaterialsForCsm();
             }
@@ -2749,6 +2760,7 @@ export class ModelViewer3D {
   private async setPlanCategoriesVisible(visible: boolean) {
     for (const entry of this.references.values()) await this.planCategoriesOf(entry, visible);
     await this.fragments.update(true);
+    this.gameWalk?.invalidateColliders();
   }
 
   private async planCategoriesOf(entry: LoadedEntry, visible: boolean) {
@@ -2980,6 +2992,8 @@ export class ModelViewer3D {
         ? { ...this.atmosphere.siteContext, ...patch.siteContext }
         : this.atmosphere.siteContext,
     };
+    // Walk includes site massing, but imagery and scatter are visual only.
+    if (next.siteContext.massing !== this.atmosphere.siteContext.massing) this.gameWalk.invalidateColliders();
     this.atmosphere = next;
     this.siteContextRenderer?.setVisibility(next.siteContext);
     this.applyTerrainVisibility();
@@ -3012,7 +3026,7 @@ export class ModelViewer3D {
       const entries = this.nativeEntriesByElement.get(surf.id);
       if (!entries) continue;
       for (const entry of entries) {
-        entry.object.visible = showTerrain;
+        this.setWalkColliderVisible(entry.object, showTerrain);
       }
     }
     if (this.groundShadowPlane) {
@@ -3351,6 +3365,17 @@ export class ModelViewer3D {
     if (next === this.gameWalkOn) return;
     if (next) {
       if (this.projection !== "perspective") this.setProjection("perspective");
+      if (this.pendingTeleport) {
+        const { eye, target } = this.pendingTeleport;
+        this.pendingTeleport = null;
+        // A walk drop or saved view can replace the destination without firing controlstart or sleep.
+        const end = new THREE.Vector3();
+        if (this.controls.getTarget(end, true).equals(target) && this.controls.getPosition(end, true).distanceTo(eye) < 1e-6) {
+          void this.controls.setFocalOffset(0, 0, 0, false);
+          void this.controls.setLookAt(eye.x, eye.y, eye.z, target.x, target.y, target.z, false);
+          this.controls.update(0);
+        }
+      }
       this.releaseCameraMode();
       this.releaseGameWalkMode = this.claimCameraMode("game-walk", () => this.finishGameWalk());
       this.gameWalkOn = true;
@@ -3404,23 +3429,16 @@ export class ModelViewer3D {
     const dy = Math.sin(pitchRad);
     const dz = -Math.cos(yawRad) * Math.cos(pitchRad);
     if (this.gameWalkOn) {
+      this.pendingTeleport = null;
       this.perspective.position.set(sx, sy, sz);
       this.perspective.lookAt(sx + dx, sy + dy, sz + dz);
-      this.gameWalk.stop();
-      this.gameWalk.setSpeedScale(this.walk.speedScale);
-      this.gameWalk.start(
-        this.perspective,
-        this.renderer.domElement,
-        () => [this.nativeRoot, this.referenceRoot, this.siteContextRenderer.massingGroup],
-        () => {
-          const rel = this.releaseGameWalkMode;
-          this.finishGameWalk();
-          rel?.();
-        },
-        (direction) => this.setWalkSpeed(Math.pow(10, Math.log10(this.walk.speedScale) + direction * WALK_SPEED_WHEEL_LOG_STEP)),
-      );
+      this.gameWalk.resetFromCamera();
     } else {
-      void this.controls.setLookAt(sx, sy, sz, sx + dx * 4, sy + dy * 4, sz + dz * 4, true);
+      const target = new THREE.Vector3(sx + dx * 4, sy + dy * 4, sz + dz * 4);
+      this.pendingTeleport = { eye: new THREE.Vector3(sx, sy, sz), target };
+      // An off-centre orbit pin leaves a focal offset that setLookAt alone would preserve.
+      void this.controls.setFocalOffset(0, 0, 0, true);
+      void this.controls.setLookAt(sx, sy, sz, target.x, target.y, target.z, true);
     }
     this.renderDirty = true;
   }
