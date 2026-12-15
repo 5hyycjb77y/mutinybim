@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Independent checker for the four-notch-hinge flexure stage (notch-stage.ts, schema `mutiny.elastic-notch-stage/1`).
+ * Independent checker for the four-notch-hinge flexure stage (notch-stage.ts, schema `mutiny.elastic-notch-stage/2`).
  *
  * ZERO IMPORTS. Its own interval arithmetic (each result rounded to nearest, then stepped one float outward; cos and
  * sin widened by 8 ulps, since ECMA-262 bounds neither), its own canonical JSON and SHA-256. From the declared
@@ -150,7 +150,8 @@ interface Mat {
   derating: { kind: "marin"; ka: C; kb: C; kc: C; kd: C; ke: C; Kf: C } | { kind: "component"; source: string };
 }
 interface Fx { legLength: number; width: number; pen: [number, number]; hinges: Hinge[]; material: Mat; load: { dir: [number, number]; max: number };
-  request: { reach: number; straightness: number; returnTol: number }; life: { kind: "infinite" } | { kind: "units"; units: number } }
+  request: { reach: number; straightness: number; returnTol: number }; life: { kind: "infinite" } | { kind: "units"; units: number };
+  gates: { rotationMax: { value: number; source: string }; axialRatioMax: { value: number; source: string } } }
 type Factors = { ny?: number; nf?: number; nb?: number };
 const fin = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const cited = (c: unknown, positive = true): c is C => !!c && typeof c === "object" && isIv((c as C).band) && typeof (c as C).source === "string" && (c as C).source.length > 0 && (!positive || (c as C).band[0] > 0);
@@ -165,9 +166,13 @@ function fixtureProblem(f: Fx): string | null {
   if (!(Array.isArray(d) && d.length === 2 && d.every(fin) && Math.abs(d[0] * d[0] + d[1] * d[1] - 1) < 1e-12 && fin(f.load.max) && f.load.max > 0)) return "load";
   const q = f.request;
   if (!q || !(fin(q.reach) && q.reach > 0 && fin(q.straightness) && q.straightness >= 0 && fin(q.returnTol) && q.returnTol >= 0)) return "request";
+  const g = f.gates, decl = (x: { value: number; source: string } | undefined) => !!x && fin(x.value) && x.value > 0 && typeof x.source === "string" && x.source.length > 0;
+  if (!g || !decl(g.rotationMax) || !decl(g.axialRatioMax) || !(g.axialRatioMax.value <= 1)) return "declared gates (never defaulted)";
   return null;
 }
-const GATES = { tOverRMax: 0.5, rotationMax: 0.035, axialRatioMax: 0.1 };
+/** The cited t/R range and model error (Yong, Lu & Handley, Precision Engineering 32 (2008) §3.1), restated. */
+const GATES = { tOverRMin: 0.05, tOverRMax: 0.15 };
+const PW_ERROR: Iv = [div(pt(1), pt(1.05))[0], div(pt(1), pt(0.95))[1]];
 const PW_STEP = 1 / 512;
 
 // ---------------------------------------------------------------- Paros–Weisbord, restated
@@ -352,7 +357,7 @@ type W = Record<string, any>;
 
 export function checkNotchStageWitness(w: W): NotchCheck {
   const fail = (fault: NotchFault, detail: string): NotchCheck => ({ ok: false, fault, detail });
-  if (!w || w.schema !== "mutiny.elastic-notch-stage/1" || w.kind !== "notch-stage") return fail("schema", "not a notch-stage witness");
+  if (!w || w.schema !== "mutiny.elastic-notch-stage/2" || w.kind !== "notch-stage") return fail("schema", "not a notch-stage witness");
   // 1. digests
   {
     const { travelDigest, equilibriumDigest, rowsDigest, digest, storedDigest, ...body } = w;
@@ -373,9 +378,9 @@ export function checkNotchStageWitness(w: W): NotchCheck {
   if (rowsW.length !== ROW_IDS.length || !rowsW.every((r: W, i: number) => r?.id === ROW_IDS[i])) return fail("rows", "the row list");
   const E = f.material.E.band;
   // fixture out of range: no cells, every row not proven.
-  const outOfRange = f.hinges.some((h) => !(div(h.t.band, h.R.band)[1] <= GATES.tOverRMax));
+  const outOfRange = f.hinges.some((h) => { const tr = div(h.t.band, h.R.band); return !(tr[0] >= GATES.tOverRMin && tr[1] < GATES.tOverRMax); });
   if (outOfRange) {
-    if (travel.stop !== "out-of-range" || travel.cells.length || eq.cells.length || !rowsW.every((r: W) => r.status === "not_proven")) return fail("rows", "a hinge outside the slender-neck regime proves nothing");
+    if (travel.stop !== "out-of-range" || travel.cells.length || eq.cells.length || !rowsW.every((r: W) => r.status === "not_proven")) return fail("rows", "a hinge outside the cited t/R range proves nothing");
     return { ok: true, cells: 0, stop: "out-of-range", status: Object.fromEntries(rowsW.map((r: W) => [r.id, r.status])) };
   }
   // 2. stiffness
@@ -383,11 +388,11 @@ export function checkNotchStageWitness(w: W): NotchCheck {
   for (let i = 0; i < 4; i++) {
     const h = f.hinges[i]!, st = eq.hinges[i];
     if (st?.id !== h.id) return fail("stiffness", `hinge ${i}`);
-    const H = ownH(div(h.R.band, h.t.band));
+    const H = mul(ownH(div(h.R.band, h.t.band)), PW_ERROR);
     if (!held(H, st.stored?.H)) return fail("stiffness", `hinge ${h.id}: stored H does not hold the Paros–Weisbord enclosure`);
     const k = div(mul(mul(E, h.b.band), sqr(h.t.band)), sc(24, H));
     if (!held(k, st.stored?.k)) return fail("stiffness", `hinge ${h.id}: stored k`);
-    hs.push({ H, k, t: h.t.band, b: h.b.band, KtB: h.KtBend.band, KtA: h.KtAxial.band, cap: sc(GATES.axialRatioMax, div(k, sc(2, h.R.band))) });
+    hs.push({ H, k, t: h.t.band, b: h.b.band, KtB: h.KtBend.band, KtA: h.KtAxial.band, cap: sc(f.gates.axialRatioMax.value, div(k, sc(2, h.R.band))) });
   }
   const m: M = { L: f.legLength, W: f.width, px: f.pen[0], py: f.pen[1], d: f.load.dir, E, h: hs };
   // 3. tiling
@@ -427,7 +432,7 @@ export function checkNotchStageWitness(w: W): NotchCheck {
     if (!held(red.hess, s.hess) || !held(red.ratio, s.ratio)) return fail("stability", `cell ${i}: the stored reduced Hessian does not hold the checker's own`);
     // status: the first failing check, in the solver's order
     let want = "certified";
-    if (v.rot.some((r) => abs(r)[1] > GATES.rotationMax)) want = "out-of-range";
+    if (v.rot.some((r) => abs(r)[1] > f.gates.rotationMax.value)) want = "out-of-range";
     else if ([0, 1, 2, 3].some((j) => { const N = v.axial[j < 2 ? 0 : 1]!; return Math.max(0, -N[0]) > hs[j]!.cap[0]; })) want = "out-of-range";
     else if (rl && v.stress.some((x) => abs(x)[1] > rl[0])) want = "model-validity";
     else if (!(red.hess[0] > 0)) want = red.hess[1] < 0 ? "unstable" : "stability-unresolved";

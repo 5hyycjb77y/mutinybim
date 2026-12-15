@@ -45,13 +45,24 @@
  * through q(Fmax) can leave no box on the way down. Start and end of the stroke are then the same root in the
  * common uniqueness box of cell 0: return home is exact for the one specimen ([0, 0] µm), whatever the bands.
  *
- * Validity gates (model-out-of-range, not proven past them): t/R ≤ 0.5 per hinge (the slender-neck regime the
- * Euler–Bernoulli integral assumes; above it shear and the short-beam effect grow, so the gate is a conservative
- * design choice, not a quoted figure); |Δ| ≤ 0.035 rad per hinge (the linear small-rotation hinge model); and a
- * load ratio, compressive force through a hinge ≤ 0.1·k/(2R): k/(2R) is the load at which a rigid bar the notch's
- * length long, pivoting on the hinge's own spring, loses its stiffness, a lower bound on the notch's own buckling
- * load (any column of the same total bending compliance buckles at no less). The rigid-link model neglects that
- * softening, so the gate keeps it under a tenth.
+ * Validity gates (model-out-of-range, not proven past them). Each is a cited figure or a declared input; none is
+ * this module's own choice, and none is defaulted.
+ *   t/R ∈ [0.05, 0.15) per hinge, CITED: Yong, Lu & Handley, "Review of circular flexure hinge design equations and
+ *     derivation of empirical formulations", Precision Engineering 32 (2008) 63–70, §3.1: against 2-D FEA (7075-T6,
+ *     ν = 0.33), the full Paros–Weisbord rotational compliance αz/Mz is in error by less than 5 % for
+ *     0.05 ≤ t/R < 0.15 (5–10 % up to 0.3, 10–19.2 % to 0.65; their Table 2 recommends it for 0.05–0.1). Below 0.05
+ *     no comparison was made, so the model is not vouched for there either.
+ *   The model error inside that range, CITED (same source and section): the true compliance is C_PW/(1 + e),
+ *     |e| < 0.05, so every hinge's H (C = 24H/(E·b·t²)) is carried as H_PW·[1/1.05, 1/0.95] (NOTCH_PW_MODEL_ERROR).
+ *     The stiffness and the neck strain both read this H, so the error moves path and stress together.
+ *   |Δ| ≤ rotationMax per hinge, DECLARED by the caller with its source (fixture.gates.rotationMax): no source we
+ *     found states a rotation up to which the linear (constant-compliance) notch model holds, so the figure is the
+ *     caller's, and it is listed in `assumes`.
+ *   Compressive force through a hinge ≤ axialRatioMax·k/(2R), DECLARED with its source (fixture.gates.axialRatioMax):
+ *     k/(2R) is the load at which a rigid bar the notch's length long, pivoting on the hinge's own spring, loses its
+ *     stiffness, a lower bound on the notch's own buckling load (any column of the same total bending compliance
+ *     buckles at no less). The rigid-link model neglects that softening; how far under it to stay is the caller's
+ *     declared figure, listed in `assumes`.
  * Then model-validity (peak stress ≤ the reversible limit, no factor) stops the path where it fails.
  *
  * Rows (elastic-types.ts ids):
@@ -80,9 +91,13 @@ import { materialRows, reduceHistory, type LifeClaim, type StressCycle } from ".
 import { add, cosI, inside, mul, neg, powI, pt, recip, scale, sinI, sqr, sub, type I } from "./interval";
 import type { Assumption } from "./moves-answer";
 
-export const NOTCH_STAGE_SCHEMA = "mutiny.elastic-notch-stage/1" as const;
-/** The validity gates (see the header). */
-export const NOTCH_GATES = { tOverRMax: 0.5, rotationMax: 0.035, axialRatioMax: 0.1 } as const;
+export const NOTCH_STAGE_SCHEMA = "mutiny.elastic-notch-stage/2" as const;
+/** The cited validity gate on t/R (see the header): Yong, Lu & Handley, Precision Engineering 32 (2008) 63–70, §3.1.
+ *  The range is half-open: t/R ≥ tOverRMin and t/R < tOverRMax. */
+export const NOTCH_GATES = { tOverRMin: 0.05, tOverRMax: 0.15 } as const;
+/** The cited model error of the full Paros–Weisbord compliance in that range (same source): |e| < 0.05. */
+export const NOTCH_PW_MODEL_ERROR = 0.05;
+export const NOTCH_GATE_SOURCE = "Yong, Lu & Handley, Precision Engineering 32 (2008) 63–70, §3.1: the full Paros–Weisbord αz/Mz is within 5 % of 2-D FEA for 0.05 ≤ t/R < 0.15";
 /** Load cells: equal cells to start, halved on trouble down to this depth. */
 export const NOTCH_CELLS = 64;
 export const NOTCH_MAX_DEPTH = 6;
@@ -90,7 +105,7 @@ export const NOTCH_MAX_DEPTH = 6;
 export const PW_STEP = 1 / 512;
 
 export const NOTCH_STAGE_ASSUMES: readonly Assumption[] = [
-  { id: "notch-linear-hinge", statement: "Each notch hinge is a linear torsional spring of the exact Paros–Weisbord bending compliance (Euler–Bernoulli over the circular profile); the notch's axial, shear and out-of-plane compliance and its centre shift are neglected; rotations stay small (|Δ| ≤ 0.035 rad per hinge, gated)." },
+  { id: "notch-linear-hinge", statement: "Each notch hinge is a linear torsional spring of the Paros–Weisbord bending compliance (Euler–Bernoulli over the circular profile), widened by its cited model error (within 5 % of 2-D FEA for 0.05 ≤ t/R < 0.15, gated: Yong, Lu & Handley, Precision Engineering 32 (2008) §3.1); the notch's axial, shear and out-of-plane compliance and its centre shift are neglected; rotations stay within the caller's declared limit (see notch-declared-gates)." },
   { id: "notch-rigid-links", statement: "The legs, the coupler and the ground are rigid; lengths and the pen's offset are exact as declared (only the notch bands, E and the factors vary)." },
   { id: "notch-quasi-static", statement: "The load is applied and removed slowly: no inertia, damping, hysteresis, creep or thermal drift; below the reversible limit the hinges retrace their loading path." },
   { id: "notch-same-specimen", statement: "One specimen: every band is one value for the whole stroke; each certified box holds for every admissible specimen, and the stroke's start and end are compared for the same specimen." },
@@ -125,6 +140,16 @@ export interface NotchStageFixture {
    *  over the whole stroke, and the pen back on its mark within `returnTol` µm. */
   readonly request: { readonly reach: number; readonly straightness: number; readonly returnTol: number };
   readonly life: LifeClaim;
+  /** The validity gates no source fixes, declared by the caller with their sources (never defaulted; header). */
+  readonly gates: NotchDeclaredGates;
+}
+/** A declared figure and where it came from. */
+export interface DeclaredFigure { readonly value: number; readonly source: string }
+export interface NotchDeclaredGates {
+  /** The largest hinge rotation (rad) for which the caller takes the linear notch model as valid. */
+  readonly rotationMax: DeclaredFigure;
+  /** The fraction of k/(2R), the notch's softening load, that compressive force through a hinge may reach. */
+  readonly axialRatioMax: DeclaredFigure;
 }
 
 export type NotchCellStatus = "certified" | "unresolved" | "out-of-range" | "model-validity" | "unstable" | "stability-unresolved";
@@ -251,15 +276,22 @@ export function notchFixtureProblem(f: NotchStageFixture): string | null {
   if (!(fin(f.load.max) && f.load.max > 0)) return "the peak load must be above 0";
   const q = f.request;
   if (!q || !(fin(q.reach) && q.reach > 0 && fin(q.straightness) && q.straightness >= 0 && fin(q.returnTol) && q.returnTol >= 0)) return "the request: reach above 0, tolerances at least 0";
+  const g = f.gates, decl = (x: DeclaredFigure | undefined) => !!x && fin(x.value) && x.value > 0 && typeof x.source === "string" && x.source.length > 0;
+  if (!g || !decl(g.rotationMax)) return "gates.rotationMax: the linear hinge's rotation limit (rad) must be declared with its source (no default)";
+  if (!decl(g.axialRatioMax) || !(g.axialRatioMax.value <= 1)) return "gates.axialRatioMax: the compressive-load fraction of k/(2R), in (0, 1], must be declared with its source (no default)";
   return null;
 }
-/** Hinges whose t/R band leaves the Paros–Weisbord (slender-neck) regime. */
+/** Hinges whose t/R band leaves the cited range of the Paros–Weisbord model (header). */
 export function notchOutOfRange(f: NotchStageFixture): string | null {
   for (const h of f.hinges) {
     const tr = div(h.t.band, h.R.band);
-    if (!(tr[1] <= NOTCH_GATES.tOverRMax)) return `hinge ${h.id}: t/R up to ${tr[1].toPrecision(4)} exceeds ${NOTCH_GATES.tOverRMax} (the slender-neck regime of the bending integral)`;
+    if (!(tr[0] >= NOTCH_GATES.tOverRMin && tr[1] < NOTCH_GATES.tOverRMax)) return `hinge ${h.id}: t/R in [${tr[0].toPrecision(4)}, ${tr[1].toPrecision(4)}] leaves [${NOTCH_GATES.tOverRMin}, ${NOTCH_GATES.tOverRMax}), where the Paros–Weisbord compliance is within 5 % of FEA (${NOTCH_GATE_SOURCE})`;
   }
   return null;
+}
+/** The stage's assumptions: the fixed list plus the caller's declared gates, with their sources. */
+export function notchAssumes(f: NotchStageFixture): Assumption[] {
+  return [...NOTCH_STAGE_ASSUMES, { id: "notch-declared-gates", statement: `Declared by the caller, not cited here: the linear notch model holds for |Δ| ≤ ${f.gates.rotationMax.value} rad per hinge (${f.gates.rotationMax.source}); compressive force through a hinge stays ≤ ${f.gates.axialRatioMax.value}·k/(2R) (${f.gates.axialRatioMax.source}).` }];
 }
 
 // ---------------------------------------------------------------- the model
@@ -269,7 +301,8 @@ function hingeParams(f: NotchStageFixture): HingeP[] {
   const E = f.material.E.band as I;
   return f.hinges.map((h) => {
     const t = h.t.band as I, R = h.R.band as I, b = h.b.band as I, rho = div(R, t);
-    const H = store(notchH(rho)) as I;
+    // The cited model error: H_PW·[1/1.05, 1/0.95] (header).
+    const H = store(mul(notchH(rho), PW_ERROR_FACTOR)) as I;
     const k = div(mul(mul(E, b), sqr(t)), scale(24, H));
     // The notch's own buckling load, bounded below by a rigid bar the notch's length (2R) long pivoting on the
     // hinge's spring: k/(2R). (Any column of the same total bending compliance buckles at no less.)
@@ -277,6 +310,8 @@ function hingeParams(f: NotchStageFixture): HingeP[] {
     return { rho, H, k, t, b, KtB: h.KtBend.band as I, KtA: h.KtAxial.band as I, Pneck };
   });
 }
+/** [1/(1 + e), 1/(1 − e)] for the cited |e| < NOTCH_PW_MODEL_ERROR, outward. */
+const PW_ERROR_FACTOR: I = [recip(pt(1 + NOTCH_PW_MODEL_ERROR))[0], recip(pt(1 - NOTCH_PW_MODEL_ERROR))[1]];
 const modelOf = (f: NotchStageFixture): Model => ({ L: f.legLength, W: f.width, px: f.pen[0], py: f.pen[1], d: f.load.dir, E: f.material.E.band as I, h: hingeParams(f) });
 
 /** Hinge rotations from (φ1, φ2, ψ). */
@@ -461,10 +496,11 @@ function cellValues(m: Model, home: readonly [I, I], K: readonly I[], end: reado
 function judgeCell(m: Model, f: NotchStageFixture, v: ReturnType<typeof cellValues>): { status: NotchCellStatus; definite: boolean } {
   for (const r of v.rot) {
     const a = iabs(r);
-    if (a[1] > NOTCH_GATES.rotationMax) return { status: "out-of-range", definite: a[0] > NOTCH_GATES.rotationMax };
+    const rmax = f.gates.rotationMax.value;
+    if (a[1] > rmax) return { status: "out-of-range", definite: a[0] > rmax };
   }
   for (let i = 0; i < 4; i++) {
-    const N = v.axial[i < 2 ? 0 : 1]!, comp: I = [Math.max(0, -N[1]), Math.max(0, -N[0])], cap = scale(NOTCH_GATES.axialRatioMax, m.h[i]!.Pneck);
+    const N = v.axial[i < 2 ? 0 : 1]!, comp: I = [Math.max(0, -N[1]), Math.max(0, -N[0])], cap = scale(f.gates.axialRatioMax.value, m.h[i]!.Pneck);
     if (comp[1] > cap[0]) return { status: "out-of-range", definite: comp[0] > cap[1] };
   }
   const rl = f.material.reversibleLimit, lim = rl && isBand(rl.band) && rl.band[0] > 0 && typeof rl.source === "string" && rl.source.length > 0 ? rl.band : null;
@@ -593,6 +629,7 @@ const refusalRows = (why: string): ElasticRow[] =>
 export function checkNotchStage(f: NotchStageFixture, factors: SafetyFactors): NotchStageAnswer {
   const bad = notchFixtureProblem(f);
   if (bad) throw new Error(`notch stage: ${bad}`);
+  const assumes = notchAssumes(f);
   const range = notchOutOfRange(f);
   let cells: NotchCell[], stop: NotchStop, rows: ElasticRow[], histories: StressHistory[];
   let hinges: NotchHingeStored[];
@@ -610,7 +647,7 @@ export function checkNotchStage(f: NotchStageFixture, factors: SafetyFactors): N
     rows = notchRows(f, factors, cells, stop, histories);
   }
   const body = {
-    schema: NOTCH_STAGE_SCHEMA as typeof NOTCH_STAGE_SCHEMA, kind: "notch-stage" as const, fixture: f, factors, assumes: NOTCH_STAGE_ASSUMES,
+    schema: NOTCH_STAGE_SCHEMA as typeof NOTCH_STAGE_SCHEMA, kind: "notch-stage" as const, fixture: f, factors, assumes,
     travel: { cells: cells.map((c) => ({ from: c.from, to: c.to, status: c.status })), stop, returnRoute: { start: { cell: 0, load: 0 }, end: { cell: 0, load: 0 }, via: "retrace" as const } },
     equilibrium: { hinges, cells },
     stress: { stored: { histories } },
@@ -618,7 +655,7 @@ export function checkNotchStage(f: NotchStageFixture, factors: SafetyFactors): N
   };
   const witness: NotchStageWitness = { ...body, ...notchDigests(body) };
   const certifiedTo = cells.filter((c) => c.status === "certified").reduce((x, c) => Math.max(x, c.to), 0);
-  return { rows, stop, certifiedTo, cells, histories, witness, assumes: NOTCH_STAGE_ASSUMES };
+  return { rows, stop, certifiedTo, cells, histories, witness, assumes };
 }
 /** Whether a stored witness answers this exact fixture and these factors. */
 export const notchStageCurrent = (w: NotchStageWitness, f: NotchStageFixture, factors: SafetyFactors) => canonicalJson(w.fixture) === canonicalJson(f) && canonicalJson(w.factors) === canonicalJson(factors);
