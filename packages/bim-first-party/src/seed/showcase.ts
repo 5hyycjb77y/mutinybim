@@ -25,6 +25,7 @@ import {
   unitSystemOf,
   withUpgradePolicy,
   type Command,
+  partDefinition,
   type ModelState,
   type PartTypeDefinition,
   type Revision,
@@ -6753,6 +6754,7 @@ function buildShowcase(modelId: string): ModelState {
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  m = runCmds(m, lanternStudySheet());
   m = runCmds(m, showcaseFoldDoorSheet());
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);
@@ -6891,4 +6893,40 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   return m;
+}
+
+/** A drawing of the lantern-crossing script's declared problem. Route
+ * markings and the landing are annotations in the study, not obstacles. */
+function lanternStudySheet(): Command[] {
+  const groupId = "group-g441-lantern", viewId = "view-g441-lantern", sheetId = "sheet-g441-lantern";
+  const xy = (x: number, y: number) => ({ x: 265000 + x, y: 269000 + y });
+  const items = [
+    ["START", -2500, 0, 400, 400, 400], ["TOWER", 0, 0, 1200, 2000, 2000], ["GOAL", 2500, 0, 400, 400, 20],
+    ["A", -2500, 1143, 30, 1886, 10], ["B", 0, 2086, 4970, 30, 10], ["C", 2500, 1143, 30, 1886, 10],
+  ] as const;
+  const parts = items.map(([mark, x, y, w, d, h]): Command => ({
+    type: "place_part", partId: "lantern-" + mark, typeId: "lantern-type-" + mark, mark, levelId: "L1",
+    position: xy(x, y), offsetMm: h / 2, partType: partDefinition("Lantern crossing", {
+      typeName: mark, category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+      geometry: [{ kind: "box", center: [0, 0, 0], size: [w, d, h] }],
+      symbol: [{ kind: "rect", center: [0, 0], size: [w, d] }], tagFields: ["mark"],
+      source: { kind: "builtin", libraryVersion: "lantern-1" },
+    }),
+  }));
+  return [
+    { type: "create_group", groupId, name: "G-441 Lantern crossing", description: "Isolated motion study", defaultVisibility: "hide" },
+    ...parts,
+    { type: "assign_elements_to_group", ids: items.map(([mark]) => "lantern-" + mark), groupId },
+    { type: "create_view", viewId, name: "Lantern crossing in plan", viewType: "floor_plan",
+      crop: { min: xy(-3150, -1550), max: xy(3150, 2650) },
+      props: { level: "Level 1", discipline: "architecture", scale: 25, groupDisplay: { [groupId]: "show" } } },
+    { type: "create_sheet", sheetId, number: "G-441", name: "LANTERN CROSSING", discipline: "general", group: "Coordination", sortOrder: 8441, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_text_note", itemId: "note-g441-lantern", ownerId: sheetId, at: { x: 28, y: 16 }, width: 295, textSize: 3,
+      paragraphs: [
+        { runs: [{ text: "MOVES    /    TWO-AXIS GANTRY    /    PLAN    1:25", bold: true }] },
+        { runs: [{ text: "Run lantern-crossing with checks.jointGraph. The 400 mm lantern travels 5 m across the bay. Turns A–B–C clear the tower with 20 mm of position tolerance on each axis." }] },
+        { runs: [{ text: "This sheet illustrates the script inputs. Route marks and GOAL are guides. The script checks its own declared solids and does not read changes to this drawing." }] },
+      ] },
+    { type: "place_viewport", viewportId: "vp-g441-lantern", sheetId, viewId, center: { x: 177, y: 137 }, scale: 25, title: "none" },
+  ];
 }

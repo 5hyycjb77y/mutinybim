@@ -6,6 +6,7 @@ Checks a script runs on its own output before a person sees it.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`checks.jointGraph`](#checksjointgraph): Certify a declared spatial mechanism in metres and degrees.
 - [`checks.move`](#checksmove): Check one placed rigid part over a straight slide (lengths) or hinge turn (units.deg).
 - [`checks.stairArrival`](#checksstairarrival): Read a native stair by ID.
 - [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings.
@@ -16,6 +17,47 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.historyGraph`](#checkshistorygraph): Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges` including fork and full/partial merge curves, ahead/behind counts) from Main and branch commits.
 - [`checks.collapseHistoryRows`](#checkscollapsehistoryrows): Collapse consecutive repetitive micro-commits on the same lane and actor into expandable groups while preserving branch tips, tags, fork points, and merge endpoints.
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
+
+## checks.jointGraph
+
+Certify a declared spatial mechanism in metres and degrees. Use a driver box, Bernstein path with a tolerance tube, or reachability search. The receipt includes an assembly proof and separating planes for the listed moving body pairs. A failed search is Not proven. This pure calculation reads only the supplied graph. It makes no claim about unlisted project geometry. See the lantern-crossing example.
+
+```ts
+jointGraph(request: GraphRequest): GraphWitness
+```
+
+Topics: moves, joint graph, spatial loop, Krawczyk, moving body collision, mechanism, transmission, reachability, clearance, Bernstein path, crane, backlash, lead screw, bevel gear, cam profile, sheaves
+
+<details><summary>Example script</summary>
+
+```ts
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  // Route a suspended lantern around a tower on two orthogonal rails. Dimensions in metres.
+  run(ctx) {
+    const receipt = checks.jointGraph({
+      graph: {
+        drivers: [{ id: "east", range: [-3, 3] }, { id: "north", range: [-3, 3] }],
+        joints: [{ id: "carriage", kind: "E", parent: -1, at: [0, 0, 0], axis: 2, q: [{ d: 0 }, { d: 1 }, 0] }],
+        seed: [], constraints: [], rows: [],
+        bodies: [
+          { id: "lantern", frame: 0, shape: { kind: "box", center: [0, 0, 0], half: [0.2, 0.2, 0.2] } },
+          { id: "tower", frame: -1, shape: { kind: "box", center: [0, 0, 0], half: [0.6, 1, 1] } },
+        ],
+        pairs: [[0, 1]], excludeAdjacent: false, maxDepth: 8, maxLeaves: 64,
+      },
+      motion: { kind: "reach", from: [-2.5, 0], to: [2.5, 0], tube: [0.02, 0.02], attempts: 12 },
+    });
+    ctx.report("Lantern crossing", { result: receipt.summary, route: receipt.route });
+  },
+});
+```
+
+</details>
 
 ## checks.move
 

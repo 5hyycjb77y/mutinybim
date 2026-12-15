@@ -39,6 +39,8 @@
  * they are clear would take a new solve.
  */
 import { canonicalJson } from "@permitzip/bim-kernel";
+import { graphDrawing, readGraph, sameGraphSolid, type GraphRequest, type GraphWitness } from "./geometry/joint-graph-witness";
+import { tierSha } from "./geometry/tier-pave-witness";
 import { WITNESS_SCHEMA, checkWitness, type MoveAnswer, type MoveVerdict, type MoveWitness } from "./geometry/moves-answer";
 import type { PathWitnessSegment } from "./geometry/path-witness";
 import type { ObstacleClaims, PaveObstacleClaims } from "./geometry/obstacle-witness";
@@ -439,4 +441,60 @@ export function recheckImportedProof(p: ImportedProofData, receiving?: Receiving
   if (claimed !== "not_proven" && w.assumes.length > 0) carried.push(`the ${w.assumes.length} listed assumption${w.assumes.length === 1 ? "" : "s"}`);
   if (!(receiving && ((w.kind === "chain" && check.obstacles) || (w.kind === "pave" && check.paving)))) carried.push(MODEL_NOT_COMPARED);
   return { status: "rechecked", verdict: claimed, certifiedTo: check.certifiedTo, covers, carried, witness: w };
+}
+
+/** Spatial/3 is carried by the existing IFC property set. Each body id is
+ * its source model element id. A receiving office supplies its own question
+ * and body-to-GlobalId mapping, independently of the imported property set. */
+export function graphProofRecord(elementId: string, w: GraphWitness) {
+  if (readGraph(w).status !== "ok" || !w.request.graph.bodies.some(b => b.id === elementId)) throw Error("Unbound graph proof");
+  const { summary, request } = w;
+  return {
+    elementId, verdict: summary.verdict, kind: w.kind,
+    driver: { joint: "graph", kind: request.motion.kind, unit: "leaves", from: 0, to: summary.leaves },
+    certifiedTo: summary.prefix, reasons: [{ reason: summary.stop ?? "certified" }],
+    assumes: [{ id: "declared-set", statement: "Listed body pairs, driver domain, branch and external declarations only." }],
+    requirements: [], witness: { ...w, digest: tierSha(w) }, producer: MOVES_PRODUCER,
+    elements: request.graph.bodies.map(b => ({ id: b.id, role: b.frame < 0 ? "obstacle" as const : "body" as const })),
+  };
+}
+export interface GraphReceivingModel extends Pick<ReceivingModel, "toleranceMm"> {
+  question: GraphRequest;
+  hostGlobalId: string;
+  globalIds: Readonly<Record<string, string>>;
+  byGlobalId: (globalId: string) => ReceivingElement | null;
+}
+/** The verdict belongs to the declared geometry. Vertex agreement within
+ * tolerance does not prove clearance for perturbed or additional objects. */
+export function recheckImportedGraph(p: ImportedProofData, model: GraphReceivingModel) {
+  const fail = (reason: string) => ({ status: "refused" as const, verdict: "not_proven" as const, reason });
+  try {
+    if (!model?.question) return fail("receiving-question-missing");
+    if (p.problems.length || !p.witnessText) return fail("set-unreadable");
+    const { digest, ...w } = JSON.parse(p.witnessText) as GraphWitness & { digest: string };
+    const result = readGraph(w, model.question);
+    if (result.status !== "ok") return fail(result.reason);
+    const r = p.reported, solids = graphDrawing(w), bodies = w.request.graph.bodies;
+    if (!bodies.length || !model.hostGlobalId || p.element?.globalId !== model.hostGlobalId ||
+      !Array.isArray(r.elements) || r.elements.length !== bodies.length) return fail("model-missing");
+    const ids = new Set<string>();
+    for (const [i, b] of bodies.entries()) {
+      const id = model.globalIds[b.id], element = r.elements[i] as ProofElementData;
+      if (!Object.hasOwn(model.globalIds, b.id) || typeof id !== "string" || !id || ids.has(id) || id !== element.globalId || element.id !== b.id ||
+        element.role !== (b.frame < 0 ? "obstacle" : "body")) return fail("GlobalId mismatch");
+      ids.add(id);
+      const actual = model.byGlobalId(id);
+      if (!actual || actual.globalId !== id || actual.solids.length !== 1 ||
+        !sameGraphSolid(solids[i]!, actual.solids[0]!, model.toleranceMm)) return fail("model-mismatch: " + b.id);
+    }
+    if (!ids.has(model.hostGlobalId)) return fail("unbound host");
+    const rec = graphProofRecord(bodies[0]!.id, w);
+    if (r.kind !== w.kind || r.witnessSchema !== w.schema || VERDICT_OF[r.verdict] !== result.summary.verdict ||
+      r.certifiedTo !== rec.certifiedTo || canonicalJson(r.driver) !== canonicalJson(rec.driver) ||
+      canonicalJson(r.assumes) !== canonicalJson(rec.assumes) || canonicalJson(r.reasons) !== canonicalJson(rec.reasons) ||
+      canonicalJson(r.requirements) !== "[]") return fail("summary-mismatch");
+    if (digest !== r.witnessDigest || digest !== rec.witness.digest) return fail("digest-mismatch");
+    return { status: "rechecked" as const, verdict: result.summary.verdict, summary: result.summary,
+      scope: "Declared graph and listed pairs. Drawing vertices compared at the first pose within the receiving tolerance." };
+  } catch (e) { return fail(String(e)); }
 }

@@ -22,6 +22,7 @@ import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
+import { lanternCrossing, readGraph, solveGraph } from "@permitzip/bim-lint";
 import { technicalRoomFitSchedule } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
@@ -571,6 +572,7 @@ describe("createShowcaseDemoModel", () => {
       "G-025",
       "G-439",
       "G-440",
+      "G-441",
       "G-450",
       "G-700",
       "G-706",
@@ -637,6 +639,14 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
         const svg = sceneToSvg(scene);
         for (const mark of ["RAIL-1", "SHUTTLE-1", "POST-1"]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-441") {
+        const request = lanternCrossing(), receipt = solveGraph(request), svg = sceneToSvg(scene);
+        expect(readGraph(receipt, request)).toMatchObject({ status: "ok", summary: { verdict: "clear" } });
+        expect(receipt.route).toHaveLength(3);
+        const middle = model.elements["lantern-B"];
+        if (middle?.kind !== "part") throw Error("Missing north route mark");
+        expect(middle.position.y - 269000).toBeCloseTo(receipt.route[1]![0]![1]! * 1000, 8);
+        for (const mark of ["START", "TOWER", "GOAL"]) expect(svg).toContain(mark);
       } else if (sh.number === "G-450") {
         // Four-fold door bays: three small jamb-and-leaf plans and the hose cabinet.
         expect(scene.primitives.length).toBeGreaterThanOrEqual(40);

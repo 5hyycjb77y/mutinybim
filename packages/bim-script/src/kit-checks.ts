@@ -1,5 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
+import { solveGraph } from "@permitzip/bim-lint";
 import { checkChainMove, checkLatchMove, checkPaveMove, type PaveMove, type PaveMoveAnswer, type LatchMove, type LatchMoveAnswer, checkModalMove, checkSequenceMove, type SequenceMove, type SequenceMoveAnswer, checkVehicleMove, type ModalMove, type ModalMoveAnswer, type VehicleMove, type VehicleMoveAnswer, checkStraightMove, checkTurnMove, type ChainMove, type ChainMoveAnswer, type StraightMove, type MoveAnswer, type TurnMoveAnswer, findingOnLevel, LintEngine, activeLintRules, readLintConfig, rulesFor, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
@@ -510,6 +511,9 @@ function move(ctx: ScriptContext, spec: MoveCheckSpec): MoveAnswer | TurnMoveAns
   });
 }
 export const checks = {
+  /** Pure question about the supplied mechanism, in metres and degrees.
+   * No implicit project inventory. Only the declared pairs are tested. */
+  jointGraph: solveGraph,
   /**
    * Segments and fittings that reach no equipment: by default no part joined
    * to a run of `system`, directly (`run_segment.links`) or through a fitting
