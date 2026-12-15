@@ -11,7 +11,7 @@ import type { WorkflowServices } from '../contributions/types'
 
 type Viewer = NonNullable<WorkflowServices['view3d']>
 type Paths = Extract<ReturnType<typeof reflectionPaths>, { status: 'Geometry only' }>
-type Props = { model: ModelState; viewer: Viewer; services: WorkflowServices; close: () => void }
+type Props = { model: ModelState; viewer: Viewer; services: Pick<WorkflowServices, 'submit' | 'editBlocked'>; close: () => void }
 const metres = (x: Measure) => measureIn(x, 'm').toFixed(3) + ' m'
 
 // Capture IDs once at open. A moved or deleted member cannot silently become a different seat.
@@ -29,6 +29,11 @@ function scopes(model: ModelState) {
     groups.set(p.groupId, group)
   }
   return [...groups.values()].filter((g) => g.seats.length >= 2 && g.panels.length)
+}
+
+function sameMembers(original: string[], live: string[]) {
+  const expected = new Set(original)
+  return live.length === expected.size && live.every((id) => expected.has(id))
 }
 
 function mark(model: ModelState, id: string) {
@@ -86,17 +91,19 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
   }), [ids, from, to])
   const paths = useMemo(() => {
     const live = scopes(model).find((g) => g.id === group.id)
-    const selected = new Set(ids.panels)
-    if (!live || !live.seats.includes(from) || !live.seats.includes(to) ||
-        live.panels.length !== selected.size || live.panels.some((id) => !selected.has(id))) {
-      return { status: 'Not proven' as const, reason: 'Group membership changed. Reopen Reflection paths.' }
+    if (!live || !sameMembers(ids.seats, live.seats) || !sameMembers(ids.panels, live.panels)) {
+      return { status: 'Not proven' as const, reason: 'Group membership changed. Restore the group or reopen Reflection paths.' }
     }
     return reflectionPaths(model, study)
-  }, [model, study, group.id, ids, from, to])
-  const map = useMemo(() => listen ? listeningMap(model, {
+  }, [model, study, group.id, ids])
+  const valid = paths.status === 'Geometry only'
+  const map = useMemo(() => listen && valid ? listeningMap(model, {
     seatIds: ids.seats, panelIds: ids.panels, height: measure('length', 1200, 'mm'),
-  }) : null, [model, ids, listen])
-  const response = useMemo(() => listen === null || paths.status === 'Not proven' ? null : roomResponse(model, study), [model, study, paths, listen])
+  }) : null, [model, ids, listen, valid])
+  const response = useMemo(() => {
+    if (paths.status === 'Not proven') return paths
+    return listen === null ? null : roomResponse(model, study)
+  }, [model, study, paths, listen])
   const choose = (label: string, options: string[], value: string, set: (id: string) => void, except?: string) => (
     <Label className="flex min-w-0 flex-col items-stretch gap-1 text-xs">{label}
       <NativeSelect aria-label={label} value={value} onChange={(e) => { set(e.target.value); setError('') }}>
@@ -108,7 +115,21 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
     {choose('Speaker', ids.seats, from, setFrom, to)}
     {choose('Listener', ids.seats, to, setTo, from)}
   </div>
-  if (paths.status === 'Not proven') return frame(<>{seats}<p role="alert">Not proven · {paths.reason}</p></>)
+  // Keep the player mounted through transient refusals. It owns session-only pins and recordings.
+  const renderStudy = (controls?: ReactNode) => <>
+    {valid && <Rays paths={paths} viewer={viewer} from={mark(model, from)} to={mark(model, to)} />}
+    {frame(<>
+      {seats}
+      <p className="text-muted-foreground">Assumed height 1,200 mm above each seat origin</p>
+      {valid && <Button size="sm" variant="outline" aria-expanded={!!listen} onClick={() => setListen(!listen)}>{listen ? 'Back to lengths' : 'Room response'}</Button>}
+      {response && <RoomResponse
+        seatMap={map && { map, seats: ids.seats.map((id) => ({ id, label: mark(model, id) })),
+          select: (a, b) => { setFrom(a); setTo(b); setError('') } }}
+        result={response} revision={model.revision} active={!!listen} />}
+      {controls}
+    </>)}
+  </>
+  if (!valid) return renderStudy()
   const stock = treatmentTakeoff(model.elements, ids.panels)
   const order = JSON.stringify(stock.cuts.sort((a, b) => a.typeId.localeCompare(b.typeId)))
   const hits = paths.reflections.filter((r) => !r.blockedBy.length)
@@ -130,14 +151,7 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
       }
     } catch (e) { setError(e instanceof Error ? e.message : 'Check both mounts.') }
   }
-  const controls = <>
-    {seats}
-    <p className="text-muted-foreground">Assumed height 1,200 mm above each seat origin</p>
-    <Button size="sm" variant="outline" aria-expanded={!!listen} onClick={() => setListen(!listen)}>{listen ? 'Back to lengths' : 'Room response'}</Button>
-    {response && <RoomResponse
-      seatMap={map && { map, seats: ids.seats.map((id) => ({ id, label: mark(model, id) })),
-        select: (a, b) => { setFrom(a); setTo(b); setError('') } }}
-      result={response} revision={model.revision} active={!!listen} />}
+  return renderStudy(<>
     {!listen && <div className="space-y-2 border-y py-2" aria-live="polite">
       <div className="flex justify-between font-medium"><span>Direct</span><span>{paths.direct.blockedBy.length ? 'Panel in path' : metres(paths.direct.length)}</span></div>
       {paths.reflections.map((r) => <div key={r.panelId}>
@@ -159,11 +173,7 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
       {(error || services.editBlocked) && <p role="alert">{error || services.editBlocked}</p>}
     </>}
     <p className="text-muted-foreground">X-ray geometry · Only the chosen panels are checked for obstructions. Sound levels are unknown.</p>
-  </>
-  return <>
-    <Rays paths={paths} viewer={viewer} from={mark(model, from)} to={mark(model, to)} />
-    {frame(controls)}
-  </>
+  </>)
 }
 
 export function ReflectionOverlay(props: Props) {

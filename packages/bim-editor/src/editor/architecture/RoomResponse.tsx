@@ -14,16 +14,25 @@ import { listeningLoop, renderListeningClip, testSound } from './response-audio'
 type Trace = ReturnType<typeof earlyTrace>
 type Capture = { summary: FieldReading; checked: boolean; wave?: MonoWave }
 
-function Timeline({ trace, response }: { trace: Trace; response: ResponsePreview }) {
+// Validate the compact UTF-8 payload that will be downloaded, including reopened records.
+function captureSummary(json: string) {
+  const summary = readFieldSummary(json)
+  const compact = JSON.stringify(summary)
+  if (compact !== json) readFieldSummary(compact)
+  return summary
+}
+
+function Timeline({ trace, response, frames }: { trace: Trace; response: ResponsePreview; frames: number }) {
   const peak = Math.max(...trace.peaks.map((x) => x ?? 0))
-  const ms = trace.peaks.filter((x) => x !== null).length * trace.binMs
+  // The checked WAV has already been trimmed to the direct sample. Its last bin can be partial.
+  const ms = Math.min(50, 1000 * frames / trace.rateHz)
   return <>
     <svg viewBox="0 0 400 76" className="w-full border-b" role="img" aria-label="Impulse peaks and modeled arrival markers">
       {trace.peaks.map((x, i) => x !== null && <path key={i} className="stroke-info-500" strokeWidth={2} d={`M${2 * i + 1},76 v-${70 * x / peak}`} />)}
       {response.arrivals.map((r) => r.delayMs < ms && <path key={r.panelId} className="stroke-warning-500" strokeWidth={2} strokeDasharray="5 4" d={`M${8 * r.delayMs},0v76`} />)}
     </svg>
     <div className="flex justify-between text-muted-foreground"><span>Direct · 0 ms</span><span>50 ms</span></div>
-    <p>Blue · relative peaks through {ms} ms. Gold · modeled returns. Coincident peaks cannot identify a surface.</p>
+    <p>Blue · relative peaks through {Number(ms.toFixed(3))} ms. Gold · modeled returns. Coincident peaks cannot identify a surface.</p>
   </>
 }
 
@@ -82,9 +91,15 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
     setPanel('')
     return () => { ++ticket.current; stop() }
   }, [setup, stop, active])
-  if (result.status === 'Not proven') return <p role="alert">Not proven · {result.reason}</p>
-  const response = result
   const summary = capture?.summary
+  const download = summary && <Button asChild size="sm" variant="outline">
+    <a download="room-reading.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(summary))}>Save original summary</a>
+  </Button>
+  if (result.status === 'Not proven') return <>
+    <p role="alert">Not proven · {result.reason}</p>
+    {download}
+  </>
+  const response = result
   const review = summary && reviewReading(response, summary)
   const comparison = pinnedDecay && summary?.decay && compareDecay(pinnedDecay, summary)
   async function startLoop(blind: boolean) {
@@ -140,7 +155,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
       const buffer = await file.arrayBuffer()
       if (ticket.current !== request) return
       if (purpose === 'summary') {
-        const reopened = readFieldSummary(new TextDecoder().decode(buffer))
+        const reopened = captureSummary(new TextDecoder('utf-8', { fatal: true }).decode(buffer))
         setCapture({ summary: reopened, checked: false })
         return
       }
@@ -158,7 +173,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
       const record = { version: 1, simulation: response, revision, source, air, notes, controls: controls.trim() || undefined, status: 'Unverified operator association', fileDigest: payloadDigest(new Uint8Array(buffer)) }
       if (csv) {
         const decay = octaveDecay(new TextDecoder().decode(buffer))
-        setCapture({ summary: readFieldSummary(JSON.stringify({ ...record, decay })), checked: true })
+        setCapture({ summary: captureSummary(JSON.stringify({ ...record, decay })), checked: true })
       } else {
         const wave = readMonoWave(buffer)
         if (!/^\d+$/.test(direct)) throw new Error('Enter the direct sample from your analyzer first. The peak may come later.')
@@ -167,7 +182,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
           throw new Error('Choose both a candidate and a nonzero return sample, or leave both blank.')
         }
         const mark = panel ? { panelId: panel, returnSample: Number(arrival), sampleCount: wave.samples.length } : undefined
-        const saved = readFieldSummary(JSON.stringify({ ...record, trace, mark }))
+        const saved = captureSummary(JSON.stringify({ ...record, trace, mark }))
         setCapture({ summary: saved, checked: true, wave: { ...wave, samples: wave.samples.subarray(trace.directSample) } })
       }
       setDirect('')
@@ -270,7 +285,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
             <p>The mark does not identify a surface.</p>
           </div>}
           {summary.trace && capture?.wave && <>
-            <Timeline trace={summary.trace} response={response} />
+            <Timeline trace={summary.trace} response={response} frames={capture.wave.samples.length} />
             <Button size="sm" variant="outline" onClick={() => play(capture.wave!, 'imported impulse')}>Play through import</Button>
           </>}
           {summary.decay && <table className="w-full text-right tabular-nums">
@@ -290,7 +305,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
             </table>}
           </>}
         </> : <p role="alert">Not proven · {review?.reason}</p>}
-        <Button asChild size="sm" variant="outline"><a download="room-reading.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(summary, null, 2))}>Save original summary</a></Button>
+        {download}
       </>}
     </details>
     {error && <p role="alert">{error}</p>}
