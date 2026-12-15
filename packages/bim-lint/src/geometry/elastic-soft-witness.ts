@@ -390,3 +390,133 @@ export function checkSpiderWitness(input: unknown): SoftCheck {
   for (const x of rows) status[x.id] = x.status;
   return { ok: true, kind: "spider", stop: "checked", status };
 }
+
+// ================================================================ the flexspline's first-order free shape (M356)
+const sc = (s: number, a: Iv): Iv => mul(P(s), a);
+const sqrtC = (a: Iv): Iv => iv(Math.sqrt(Math.max(0, a[0])), Math.sqrt(Math.max(0, a[1])));
+const hullI = (a: Iv, b: Iv): Iv => [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
+const FREE_ASSUME_IDS = ["flex-first-order-free", "flex-cam-first-order", "flex-unilateral", "flex-2d-ring", "flex-linear-elastic", "flex-tooth-root"];
+const pow2 = (n: unknown) => Number.isInteger(n) && (n as number) >= 8 && (n as number) <= 4096 && (((n as number) & ((n as number) - 1)) === 0);
+function freeBad(f: any): boolean {
+  const r = f?.ring, z = f?.teeth, m = f?.material;
+  if (!r || ![r.R0, r.t, r.tr, r.b].every((x: unknown) => fin(x) && x > 0)) return true;
+  if (!z || !Number.isInteger(z.zf) || !Number.isInteger(z.zc) || z.zf < 4 || z.zc - z.zf !== 2 || (z.fixed !== "circular-spline" && z.fixed !== "flexspline")) return true;
+  if (!isIv(z.flexTipRadius) || !isIv(z.circularTipRadius) || !(fin(z.clearance) && z.clearance >= 0)) return true;
+  if (!f.waveGenerator || !(fin(f.waveGenerator.w0) && f.waveGenerator.w0 > 0 && f.waveGenerator.w0 < r.R0)) return true;
+  if (!m || !cited(m.E) || !cited(m.nu, false) || !cited(m.reversibleLimit) || !(m.nu.band[0] >= 0 && m.nu.band[1] < 0.5)) return true;
+  if (!cited(f.Kf) || !(f.Kf.band[0] >= 1) || !isIv(f.torque) || !f.point || typeof f.point.id !== "string" || !fin(f.point.angleDeg)) return true;
+  const u = f.rules;
+  if (!u || ![u.wideRim, u.thinRing, u.smallW0].every((x: unknown) => fin(x) && x > 0)) return true;
+  if (!f.resolution || !pow2(f.resolution.contactCells) || !pow2(f.resolution.samples)) return true;
+  return !f.fit || !fin(f.fit.delta) || typeof f.fit.source !== "string" || !f.fit.source || m.derating?.kind !== "component";
+}
+function freeArcOwn(Phi: Iv, D: Iv, k: Iv) {
+  const psi = sub(Phi, HALF_PI), [s, c] = sinCosI(psi), [s2, c2] = sinCosI(sc(2, Phi));
+  const a11 = neg(s), a12 = add(s, mul(psi, c)), a21 = neg(c), a22 = sub(sc(2, c), mul(psi, s)), b1 = sc(-2, s2), b2 = sc(-4, c2);
+  const det = sub(psi, mul(s, c));
+  const C1 = div(sub(mul(b1, a22), mul(a12, b2)), det), C2 = div(sub(mul(a11, b2), mul(a21, b1)), det);
+  const C0 = sub(sub(add(D, c2), mul(C1, c)), mul(C2, mul(psi, s)));
+  const integ = add(add(add(add(mul(D, Phi), mul(P(0.5), s2)), mul(C0, neg(psi))), mul(C1, neg(s))), mul(C2, neg(sub(s, mul(psi, c)))));
+  const Wbar = div(integ, HALF_PI);
+  return { psi, s, c, s2, c2, C0, C1, C2, Wbar, f: add(C0, mul(sub(k, ONE), Wbar)) };
+}
+function gapOwn(th: Iv, D: Iv, C0: Iv, C1: Iv, C2: Iv) {
+  const psi = sub(th, HALF_PI), [s, c] = sinCosI(psi), [s2, c2] = sinCosI(sc(2, th));
+  return {
+    gap: sub(sub(add(add(C0, mul(C1, c)), mul(C2, mul(psi, s))), D), c2),
+    d1: add(add(mul(neg(C1), s), mul(C2, add(s, mul(psi, c)))), sc(2, s2)),
+    d4: sub(add(mul(C1, c), mul(C2, add(sc(-4, c), mul(psi, s)))), sc(16, c2)),
+  };
+}
+const nearAll = (a: unknown, b: readonly Iv[]) => Array.isArray(a) && a.length === b.length && b.every((x, i) => nearIv(a[i], x));
+
+/** Check a free-shape witness (flexspline-free.ts): the root, complementarity, the stresses and every row. */
+export function checkFlexsplineFreeWitness(input: unknown): SoftCheck {
+  const w = input as any;
+  if (!w || w.schema !== "mutiny.flexspline-free/1" || w.label !== "first-order free shape") return bad("schema", "not a mutiny.flexspline-free/1 witness labelled first-order free shape");
+  const { digest, ...body } = w;
+  if (softSha(body) !== digest) return bad("digest", "the witness digest does not match its body");
+  if (!Array.isArray(w.assumes) || FREE_ASSUME_IDS.some((id) => !w.assumes.some((a: any) => a?.id === id && typeof a.statement === "string" && a.statement.length > 0))) return bad("assumes", "an assumption of the first-order model is missing");
+  const f = w.fixture;
+  const allNp = () => Array.isArray(w.rows) && w.rows.length === 2 && w.rows.every((r: any) => r?.status === "not_proven") && Array.isArray(w.material) && w.material.every((r: any) => r?.status === "not_proven");
+  if (freeBad(f)) return w.stop === "refused" && allNp() ? { ok: true, kind: "flexspline-free", stop: "refused", status: {} } : bad("stop", "a malformed fixture must be refused");
+  if (w.stop === "refused") return bad("stop", "a refusal of a well-formed fixture");
+  const { R0, t, tr, b } = f.ring, w0 = f.waveGenerator.w0, z = f.teeth, m = f.material;
+  const E: Iv = m.E.band, Es = div(E, sub(ONE, sq(m.nu.band)));
+  const Ep: Iv = div(P(b), P(t))[0] >= f.rules.wideRim ? Es : hullI(E, Es);
+  const k = div(mul(P(12), sq(P(R0))), sq(P(t))), D = div(P(f.fit.delta), P(w0));
+  const gIn = (v: Iv, l: number) => v[1] <= l;
+  if (!gIn(div(P(Math.max(t, tr)), P(R0)), f.rules.thinRing) || !gIn(div(P(w0), P(R0)), f.rules.smallW0)) return w.stop === "model-out-of-range" && allNp() ? { ok: true, kind: "flexspline-free", stop: "model-out-of-range", status: {} } : bad("stop", "a gate is out: the answer must stop model-out-of-range");
+  const kD = mul(k, D);
+  const c = w.claims;
+  let C0: Iv, C1: Iv, C2: Iv, Wbar: Iv, Wminor: Iv, Phi: Iv;
+  if (kD[0] >= 9) {
+    if (w.stop !== "solved" || w.regime !== "full-contact") return bad("stop", "kΔ ≥ 9: the answer is full contact");
+    Phi = HALF_PI; C0 = mul(neg(sub(k, ONE)), D); C1 = Z; C2 = Z; Wbar = D; Wminor = sub(D, ONE);
+    if (!nearIv(c?.pEdge, sub(kD, P(9))) || !(c.pEdge[0] >= 0)) return bad("complementarity", "the full-contact pressure kΔ − 9 differs or is not ≥ 0");
+  } else if (kD[1] < 9) {
+    if (w.stop !== "solved") return allNp() && (w.stop === "not-proven") ? { ok: true, kind: "flexspline-free", stop: "not-proven", status: {} } : bad("stop", "an unproven answer must leave every row not proven");
+    if (w.regime !== "lift-off") return bad("stop", "kΔ < 9: the answer is lift-off");
+    const ph = c?.phi;
+    if (!isIv(ph) || !(ph[0] > 0 && ph[1] < HALF_PI[0])) return bad("root", "no contact-edge bracket inside (0, π/2)");
+    const fa = freeArcOwn(P(ph[0]), D, k).f, fb = freeArcOwn(P(ph[1]), D, k).f;
+    if (!((fa[1] < 0 && fb[0] > 0) || (fa[0] > 0 && fb[1] < 0))) return bad("root", "f does not change sign strictly across the stored bracket");
+    Phi = ph;
+    const A = freeArcOwn(Phi, D, k);
+    C0 = A.C0; C1 = A.C1; C2 = A.C2; Wbar = A.Wbar; Wminor = add(A.C0, A.C1);
+    const pEdge = sub(add(D, sc(9, A.c2)), A.C0);
+    const F = sub(add(mul(A.C1, A.s), mul(A.C2, sub(sc(-3, A.s), mul(A.psi, A.c)))), sc(8, A.s2));
+    if (!(pEdge[0] > 0)) return bad("complementarity", "the contact pressure at the arc's edge is not proven > 0");
+    if (!(F[0] > 0)) return bad("complementarity", "the edge line force is not proven > 0");
+    const h1 = c.h1;
+    if (!(fin(h1) && h1 > ph[1] - ph[0] && h1 < 1)) return bad("complementarity", "the edge zone must be wider than the bracket");
+    const d4 = gapOwn([ph[0], ph[1] + h1], D, A.C0, A.C1, A.C2).d4, G4: Iv = [0, Math.max(Math.abs(d4[0]), Math.abs(d4[1]))];
+    if (!(sub(div(F, P(6)), div(mul(G4, P(h1)), P(24)))[0] > 0)) return bad("complementarity", "the edge zone's Taylor bound does not keep the gap > 0");
+    const cells: number[] = c.cells;
+    if (!Array.isArray(cells) || cells.length < 2 || !cells.every(fin) || !(sub(P(cells[0]!), P(h1))[1] <= ph[0]) || !(cells[cells.length - 1]! >= HALF_PI[1])) return bad("complementarity", "the far cells must run from φa + h1 to π/2");
+    for (let i = 0; i + 1 < cells.length; i++) {
+      const u = cells[i]!, v = cells[i + 1]!;
+      if (!(v > u)) return bad("complementarity", "the far cells must increase");
+      const mm = (u + v) / 2, g = gapOwn(P(mm), D, A.C0, A.C1, A.C2).gap, d1 = gapOwn([u, v], D, A.C0, A.C1, A.C2).d1;
+      if (!(add(g, mul(d1, sub([u, v], P(mm))))[0] > 0)) return bad("complementarity", `the gap is not proven > 0 on [${u}, ${v}]`);
+    }
+    if (!nearIv(c.pEdge, pEdge) || !nearIv(c.edgeForce, F)) return bad("complementarity", "stored edge pressure or force differs");
+  } else return w.stop === "not-proven" && allNp() ? { ok: true, kind: "flexspline-free", stop: "not-proven", status: {} } : bad("stop", "on the threshold: not proven");
+  if (!nearAll(c.C, [C0, C1, C2]) || !nearIv(c.Wbar, Wbar) || !nearIv(c.k, k) || !nearIv(c.Delta, D)) return bad("root", "stored C0, C1, C2, W̄, k or Δ differ from this reader's");
+  if (!nearIv(c.liftoff, kD[0] >= 9 ? Z : mul(P(w0), sub(Wminor, sub(D, ONE))))) return bad("root", "the stored lift-off differs");
+  // Stresses.
+  const N = f.resolution.samples, Kf: Iv = f.Kf.band, R0i = P(R0);
+  const fib = add(P(tr / 2), div(P(t * t), P(12 * R0)));
+  const hoop = add(div(mul(P(t * t / (12 * R0)), mul(P(w0), Wbar)), sq(R0i)), div(mul(P(w0), Wbar), R0i));
+  const sig = (WW: Iv): Iv => mul(mul(Kf, Ep), add(mul(fib, div(mul(P(-w0), WW), sq(R0i))), hoop));
+  const cWW = (th: Iv) => sub(D, sc(3, cosI(sc(2, th))));
+  const fWW = (th: Iv) => add(C0, sc(2, mul(C2, cosI(sub(th, HALF_PI)))));
+  const quarter: Iv[] = [];
+  for (let j = 0; j < N; j++) {
+    const u = (HALF_PI[0] * j) / N, v = j + 1 === N ? HALF_PI[1] : (HALF_PI[1] * (j + 1)) / N;
+    quarter.push(kD[0] >= 9 || v <= Phi[0] ? sig(cWW([u, v])) : u >= Phi[1] ? sig(fWW([u, v])) : hullI(sig(cWW([u, Math.min(v, Phi[1])])), sig(fWW([Math.max(u, Phi[0]), v]))));
+  }
+  const samples = [...quarter, ...[...quarter].reverse()];
+  const h = w.history, perUnit = z.fixed === "circular-spline" ? (2 * z.zc) / z.zf : 2;
+  if (!h || h.cyclesPerUnit !== perUnit || !nearAll(h.samples, samples)) return bad("stress", "the stress history differs from this reader's (or its cycles per input turn)");
+  const tau = mul(Kf, div(f.torque, mul(mul(P(2), PI), mul(sq(R0i), P(tr)))));
+  let smax = samples[0]!, smin = samples[0]!;
+  for (const x of samples) { smax = imax(smax, x); smin = imin(smin, x); }
+  const absMax: Iv = [Math.max(0, smax[0], -smin[1]), Math.max(Math.abs(smax[1]), Math.abs(smin[0]))];
+  const peak = sqrtC(add(sq(absMax), mul(P(3), sq(tau))));
+  if (!nearIv(w.peak, peak) || !nearIv(w.shear, tau)) return bad("stress", "the peak von Mises or the torque shear differs");
+  const mm = materialMatch(w.material, materialOwn(m, f.factors, f.life, peak, samples, perUnit));
+  if (mm) return bad("material", mm);
+  // Rows.
+  const rows = w.rows;
+  if (!Array.isArray(rows) || rows.length !== 2 || rows[0]?.id !== "contact-set" || rows[1]?.id !== "minor-axis-clearance" || rows.some((r: any) => r.basis !== "first-order free shape")) return bad("rows", "the two rows, in order, on the first-order free shape");
+  if (rows[0].status !== "met") return bad("rows", "contact-set is proven here: met");
+  const gapMinor = sub(sub(z.circularTipRadius, R0i), add(sub(z.flexTipRadius, R0i), mul(P(w0), Wminor)));
+  const cOwn = gapMinor[0] >= z.clearance ? "met" : gapMinor[1] < z.clearance ? "short" : "not_proven";
+  const cHair = gapMinor[0] - REL * Math.max(1, Math.abs(gapMinor[0])) >= z.clearance ? "met" : gapMinor[1] + REL * Math.max(1, Math.abs(gapMinor[1])) < z.clearance ? "short" : "not_proven";
+  if (!statusOk(rows[1].status, cOwn, cHair) || rows[1].limit !== z.clearance || rows[1].relation !== "≥") return bad("rows", `minor-axis-clearance ${rows[1].status} where this reader finds ${cOwn}`);
+  if (!nearIv(rows[1].value, gapMinor)) return bad("rows", "the minor-axis gap differs");
+  const status: Record<string, string> = {};
+  for (const r of [...rows, ...w.material]) status[r.id] = r.status;
+  return { ok: true, kind: "flexspline-free", stop: "solved", status };
+}
