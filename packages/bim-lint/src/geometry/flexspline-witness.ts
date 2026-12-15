@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Independent checker for the flexspline PRESCRIBED-SHAPE study (flexspline.ts, witness `mutiny.flexspline/1`).
+ * Independent checker for the flexspline PRESCRIBED-SHAPE study (flexspline.ts, witness `mutiny.flexspline/2`).
  *
  * ZERO IMPORTS. Its own canonical JSON and SHA-256, its own interval arithmetic (each result rounded to nearest, then
  * stepped one float outward), its own π enclosure, its own cos series and ellipse-perimeter series. From the declared
@@ -13,12 +13,15 @@
  *   6. the minor axis: R0 − w0 naive, and the stored perimeter-conserving bracket verified (P below 2π·R0 at its low
  *      end; at its high end P above, or the end at R0 − w0, where P ≥ π(a + b) = 2π·R0); the clearances both ways,
  *      their difference, the clearance row's status;
- *   7. the signed history: every sample A·cos(2πk/N), A = K_f·E′·3·w0·t_r/(2R0²), the cycles per unit, the label
- *      ("prescribed-shape study only" whenever contact-holds is not met), the peaks and the torque shear.
+ *   7. the linear curvature term's remainder: C ≥ sup |f″|/2 by its own second-order Taylor arithmetic over the
+ *      declared gate's range of ε = w0/R0 (the perimeter-conserving ellipse and the polar curve), the material
+ *      point's drift term, rem and A_rem = K_f·E′·(t_r/2)·rem;
+ *   8. the signed history: every sample A·cos(2πk/N) ± A_rem, A = K_f·E′·3·w0·t_r/(2R0²), the cycles per unit, the
+ *      label ("prescribed-shape study only" whenever contact-holds is not met), the peaks and the torque shear.
  * A stored band must hold this file's own (within SLACK, 2^-40 relative) and agree with it to 2^-30 relative at both
  * ends. Statuses, arcs and labels are decided from this file's own enclosures and must match exactly.
  */
-export type FlexsplineFault = "schema" | "digest" | "fixture" | "assumes" | "stop" | "gates" | "modulus" | "cycles" | "contact" | "arcs" | "perimeter" | "clearance" | "history" | "label" | "peaks" | "rows";
+export type FlexsplineFault = "schema" | "digest" | "fixture" | "assumes" | "stop" | "gates" | "modulus" | "cycles" | "remainder" | "contact" | "arcs" | "perimeter" | "clearance" | "history" | "label" | "peaks" | "rows";
 export type FlexsplineCheck =
   | { readonly ok: true; readonly stop: string; readonly status: readonly string[]; readonly label: string | null; readonly cyclesPerInput: string | null }
   | { readonly ok: false; readonly fault: FlexsplineFault; readonly detail: string };
@@ -129,6 +132,35 @@ function perimeterC(a: V, b: V): V {
   return mul(mul(PIV, s), add(sum, [0, tail[1]]));
 }
 
+// ---------------------------------------------------------------- the linear term's remainder, restated
+type T2 = readonly [V, V, V];
+const tC = (c: V): T2 => [c, [0, 0], [0, 0]];
+const tAdd = (x: T2, y: T2): T2 => [add(x[0], y[0]), add(x[1], y[1]), add(x[2], y[2])];
+const tMul = (x: T2, y: T2): T2 => [mul(x[0], y[0]), add(mul(x[1], y[0]), mul(x[0], y[1])), add(add(mul(x[2], y[0]), mul(P(2), mul(x[1], y[1]))), mul(x[0], y[2]))];
+function tPow32(q: T2): T2 {
+  if (!(q[0][0] > 0)) return [[-Infinity, Infinity], [-Infinity, Infinity], [-Infinity, Infinity]];
+  const r = div(ONE, root(q[0])), r2 = sq(r), r3 = mul(r2, r), r5 = mul(r3, r2), r7 = mul(r5, r2);
+  return [r3, mul(P(-1.5), mul(r5, q[1])), add(mul(P(3.75), mul(r7, sq(q[1]))), mul(P(-1.5), mul(r5, q[2])))];
+}
+/** C ≥ sup |f″|/2 over ε ∈ [0, εg]: 8 ε slices × 64 angle cells of a quadrant, the ellipse (β ∈ [0, 1]) and the polar curve. */
+function remainderC(eg: number): V {
+  let worst = 0;
+  for (let i = 0; i < 8; i++) {
+    const X: V = [(eg * i) / 8, (eg * (i + 1)) / 8], x: T2 = [X, ONE, [0, 0]];
+    for (let j = 0; j < 64; j++) {
+      const c = cosPiCellC(j / 64, (j + 1) / 64), S = mul(P(0.5), sub(ONE, c)), Cc = mul(P(0.5), add(ONE, c)), beta: V = [0, 1];
+      const a = tAdd(tC(ONE), x), b: T2 = [sub(sub(ONE, X), mul(beta, sq(X))), sub([-1, -1], mul(P(2), mul(beta, X))), mul(P(-2), beta)];
+      const kE = tMul(tMul(a, b), tPow32(tAdd(tMul(tMul(a, a), tC(S)), tMul(tMul(b, b), tC(Cc)))));
+      const s2 = sub(ONE, sq(c)), n2 = add(mul(P(5), sq(c)), mul(P(8), s2)), d2 = add(sq(c), mul(P(4), s2));
+      const N: T2 = [add(add(ONE, mul(P(6), mul(c, X))), mul(n2, sq(X))), add(mul(P(6), c), mul(P(2), mul(n2, X))), mul(P(2), n2)];
+      const D: T2 = [add(add(ONE, mul(P(2), mul(c, X))), mul(d2, sq(X))), add(mul(P(2), c), mul(P(2), mul(d2, X))), mul(P(2), d2)];
+      const kP = tMul(N, tPow32(D));
+      for (const k of [kE, kP]) worst = Math.max(worst, Math.abs(k[2][0]), Math.abs(k[2][1]));
+    }
+  }
+  return mul(P(0.5), [worst, worst]);
+}
+
 // ---------------------------------------------------------------- comparison
 const SLACK = 2 ** -40, AGREE = 2 ** -30;
 const isBand = (x: unknown): x is V => Array.isArray(x) && x.length === 2 && x.every((y) => typeof y === "number" && Number.isFinite(y)) && x[0] <= x[1];
@@ -172,7 +204,7 @@ const PRESCRIBED_ONLY = "prescribed-shape study only", FREE_SHAPE = "free shape:
 export function checkFlexsplineWitness(win: unknown): FlexsplineCheck {
   const bad = (fault: FlexsplineFault, detail: string): FlexsplineCheck => ({ ok: false, fault, detail });
   const w = win as any;
-  if (!w || w.schema !== "mutiny.flexspline/1" || w.study !== "PRESCRIBED-SHAPE study" || w.scope !== "2D-ring rim bending") return bad("schema", "not a mutiny.flexspline/1 PRESCRIBED-SHAPE study of 2D-ring rim bending");
+  if (!w || w.schema !== "mutiny.flexspline/2" || w.study !== "PRESCRIBED-SHAPE study" || w.scope !== "2D-ring rim bending") return bad("schema", "not a mutiny.flexspline/2 PRESCRIBED-SHAPE study of 2D-ring rim bending");
   const { digest, ...withFixture } = w;
   const { fixtureDigest, ...body } = withFixture;
   if (fixtureDigest !== flexWitnessSha(body.fixture)) return bad("digest", "fixtureDigest");
@@ -189,7 +221,7 @@ export function checkFlexsplineWitness(win: unknown): FlexsplineCheck {
   const problem = problemOf(f);
   if (problem) {
     if (w.stop !== "refused") return bad("stop", `the fixture is refused (${problem})`);
-    if (!allNotProven() || !empty(["modulus", "cycles", "contact", "clearance", "history"])) return bad("stop", "a refusal claims nothing");
+    if (!allNotProven() || !empty(["modulus", "cycles", "contact", "clearance", "history", "remainder"])) return bad("stop", "a refusal claims nothing");
     return { ok: true, stop: "refused", status: rows.map((r: any) => r.status), label: null, cyclesPerInput: null };
   }
   if (w.stop === "refused") return bad("stop", "the fixture is well formed");
@@ -208,7 +240,15 @@ export function checkFlexsplineWitness(win: unknown): FlexsplineCheck {
   const R02 = sq(P(R0));
   const A = mul(f.Kf.band, mul(Ep, div(mul(P(3), mul(P(w0), P(tr))), mul(P(2), R02))));
   const tau = mul(f.Kf.band, div(f.torque, mul(mul(P(2), PIV), mul(R02, P(tr)))));
-  const tau3 = mul(P(3), sq(tau)), vm = root(add(sq(A), tau3));
+  const tau3 = mul(P(3), sq(tau));
+  // The linear term's remainder (header, 7).
+  const epsMax = Math.max(f.rules.smallW0, w0 / R0), eps = div(P(w0), P(R0)), Crem = remainderC(epsMax);
+  const e1 = add(eps, sq(eps)), drift = div(mul(mul(P(1.5), PIV), mul(eps, e1)), sub(ONE, e1));
+  const kr = div(add(mul([0, Crem[1]], sq(eps)), drift), P(R0)), kappa: V = [0, kr[1]];
+  const Ar0 = mul(f.Kf.band, mul(Ep, mul(P(tr / 2), kappa))), Arem: V = [0, Ar0[1]], pm: V = [-Arem[1], Arem[1]], Aw = add(A, pm);
+  const rm = w.remainder;
+  if (!rm || rm.epsilonMax !== epsMax || !agrees(rm.epsilon, eps) || !agrees(rm.C, Crem) || !agrees(rm.kappa, kappa) || !agrees(rm.stress, Arem)) return bad("remainder", "the linear curvature term's remainder");
+  const vm = root(add(sq(Aw), tau3));
   const own = [
     { id: "thin-ring", value: div(P(Math.max(t, tr)), P(R0)), limit: P(f.rules.thinRing) },
     { id: "small-w0", value: div(P(w0), P(R0)), limit: P(f.rules.smallW0) },
@@ -275,9 +315,9 @@ export function checkFlexsplineWitness(win: unknown): FlexsplineCheck {
   if (!h || h.cyclesPerUnit !== cyc.cyclesPerUnit) return bad("cycles", `cyclesPerUnit is ${cyc.cyclesPerInput}`);
   if (typeof h.point !== "string" || !h.point.startsWith(`${f.point.id}: outer tooth root`) || typeof h.convention !== "string" || !h.convention.startsWith("signed")) return bad("history", "point and convention");
   if (!Array.isArray(h.samples) || h.samples.length !== N + 1) return bad("history", `${N + 1} samples over one cycle`);
-  for (let k = 0; k <= N; k++) if (!agrees(h.samples[k], mul(A, cosPiC((2 * k) / N)))) return bad("history", `sample ${k}`);
+  for (let k = 0; k <= N; k++) if (!agrees(h.samples[k], add(mul(A, cosPiC((2 * k) / N)), pm))) return bad("history", `sample ${k}`);
   const pk = hs.peaks;
-  if (!pk || !agrees(pk.max, A) || !agrees(pk.min, [-A[1], -A[0]]) || !agrees(pk.shear, tau) || !agrees(pk.vonMises, vm)
-    || !agrees(pk.alternating, A) || !agrees(pk.mean, [0, 0]) || !agrees(pk.meanEquivalent, root(tau3))) return bad("peaks", "peaks, shear and von Mises");
+  if (!pk || !agrees(pk.max, Aw) || !agrees(pk.min, [-Aw[1], -Aw[0]]) || !agrees(pk.shear, tau) || !agrees(pk.vonMises, vm)
+    || !agrees(pk.alternating, Aw) || !agrees(pk.mean, pm) || !agrees(pk.meanEquivalent, root(add(sq(pm), tau3)))) return bad("peaks", "peaks, shear and von Mises");
   return { ok: true, stop: "studied", status: rows.map((r: any) => r.status), label, cyclesPerInput: cyc.cyclesPerInput };
 }

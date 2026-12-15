@@ -145,9 +145,17 @@ describe("tampers, each resealed: the checker re-derives and refuses", () => {
     w.fixture.waveGenerator.w0 = 0.45;
     expect(faultOf(w)).not.toBe("accepted");
   });
+  it("19. the linear curvature term's remainder narrowed, or dropped from the samples", () => {
+    const w = copy(typical.witness);
+    w.remainder.C = [1, 1];
+    expect(faultOf(w)).toBe("remainder");
+    const v = copy(typical.witness), r = v.remainder.stress[1];
+    v.history.history.samples = v.history.history.samples.map(([lo, hi]: [number, number]) => [lo + r, hi - r]);
+    expect(faultOf(v)).toBe("history");
+  });
   it("18. a refusal claimed for a well-formed fixture", () => {
     const w = copy(typical.witness);
-    Object.assign(w, { stop: "refused", modulus: null, cycles: null, contact: null, clearance: null, history: null });
+    Object.assign(w, { stop: "refused", modulus: null, cycles: null, contact: null, clearance: null, history: null, remainder: null });
     w.rows = w.rows.map((r: any) => ({ ...r, status: "not_proven", value: null }));
     expect(faultOf(w)).toBe("stop");
   });
