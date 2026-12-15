@@ -14,7 +14,7 @@ export function readMonoWave(buffer: ArrayBuffer): MonoWave {
       tag(8) !== 0x57415645 || u32(4) + 8 !== data.byteLength) {
     throw new Error("Choose a complete RIFF WAV up to 16 MiB.");
   }
-  let format = 0, rateHz = 0, width = 0, start = 0, size = 0;
+  let format = 0, padding = 0, rateHz = 0, width = 0, start = 0, size = 0;
   for (let i = 12; i < data.byteLength;) {
     if (i + 8 > data.byteLength) throw new Error("Incomplete WAV chunk.");
     const id = tag(i), length = u32(i + 4), body = i + 8;
@@ -29,9 +29,11 @@ export function readMonoWave(buffer: ArrayBuffer): MonoWave {
       // the sub-format GUID; valid bits may be fewer than the container, left-justified.
       if (format === 0xfffe) {
         const tail = [0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71];
-        const valid = length >= 40 && u16(body + 16) >= 22 ? u16(body + 18) : 0;
+        const extension = length >= 18 ? u16(body + 16) : 0;
+        const valid = extension >= 22 && 18 + extension <= length ? u16(body + 18) : 0;
         format = length >= 40 && tail.every((x, k) => data.getUint8(body + 28 + k) === x) ? u32(body + 24) : 0;
         if (!valid || valid > width * 8 || (format === 3 && valid !== 32)) format = 0;
+        padding = width * 8 - valid;
         if (format !== 1 && format !== 3) throw new Error("Use mono PCM 16/24/32 or float32 WAV, 8 to 192 kHz.");
       }
       if (u16(body + 2) !== 1 || !((format === 1 && [2, 3, 4].includes(width)) || (format === 3 && width === 4))
@@ -46,11 +48,15 @@ export function readMonoWave(buffer: ArrayBuffer): MonoWave {
   }
   if (!format || !size || size % width || size > width * rateHz * 30) throw new Error("Use a nonempty WAV up to 30 seconds.");
   const samples = new Float32Array(size / width);
+  const scale = 2 ** (width * 8 - padding - 1);
+  function pcm(j: number) {
+    const raw = width === 2 ? data.getInt16(j, true)
+      : width === 3 ? data.getInt16(j + 1, true) * 256 + data.getUint8(j)
+      : data.getInt32(j, true);
+    return (raw >> padding) / scale;
+  }
   for (let n = 0, j = start; n < samples.length; n++, j += width) {
-    const x = format === 3 ? data.getFloat32(j, true)
-      : width === 2 ? data.getInt16(j, true) / 32768
-      : width === 3 ? (data.getInt16(j + 1, true) * 256 + data.getUint8(j)) / 8388608
-      : data.getInt32(j, true) / 2147483648;
+    const x = format === 3 ? data.getFloat32(j, true) : pcm(j);
     if (!Number.isFinite(x)) throw new Error("WAV contains a non-finite sample.");
     samples[n] = x;
   }

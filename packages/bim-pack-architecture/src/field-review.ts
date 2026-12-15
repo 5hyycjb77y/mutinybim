@@ -37,7 +37,7 @@ const reading = z.strictObject({
 export type FieldReading = z.infer<typeof reading>;
 
 export function readFieldSummary(json: string): FieldReading {
-  if (json.length > 65536) throw new Error("Choose a room summary up to 64 KiB.");
+  if (json.length > 65536 || new TextEncoder().encode(json).byteLength > 65536) throw new Error("Choose a room summary up to 64 KiB.");
   const invalid = () => { throw new Error("Invalid room summary. Keep the original export and check the sample marks."); };
   let raw: unknown;
   try { raw = JSON.parse(json); } catch { return invalid(); }
@@ -53,7 +53,9 @@ export function readFieldSummary(json: string): FieldReading {
     if (r.mark) {
       const { returnSample, sampleCount, panelId } = r.mark;
       const offset = returnSample - directSample;
-      if (offset <= 0 || offset * 20 >= rateHz || sampleCount > rateHz * 30 || returnSample >= sampleCount ||
+      // At 8 kHz or above every quarter-ms bin through the last recorded sample is populated.
+      const bins = Math.min(peaks.length, Math.floor((sampleCount - directSample - 1) * 4000 / rateHz) + 1);
+      if (bins !== (end < 0 ? peaks.length : end) || offset <= 0 || offset * 20 >= rateHz || sampleCount > rateHz * 30 || returnSample >= sampleCount ||
           !peaks[Math.floor(offset * 4000 / rateHz)] || r.simulation.arrivals.filter((a) => a.panelId === panelId).length !== 1) return invalid();
     }
   }

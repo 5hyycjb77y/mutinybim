@@ -120,3 +120,18 @@ it("rejects unknown units and large files", () => {
   expect(() => octaveDecay(header.replace("t20_s", "t20_ms") + "125,,650,")).toThrow();
   expect(() => octaveDecay(header + " ".repeat(4100))).toThrow();
 });
+
+it("rejects an extension claiming bytes past the fmt chunk", () => {
+  const b = extensible(32, true);
+  b.writeUInt16LE(23, 36);
+  expect(() => readMonoWave(b.buffer as ArrayBuffer)).toThrow();
+});
+
+it("does not treat unused low bits of left-aligned PCM as a recorded signal", () => {
+  const b = extensible(24, false, 20);
+  b.fill(0, 80);
+  b[80] = 1;
+  expect(() => readMonoWave(b.buffer as ArrayBuffer)).toThrow("silence");
+  b.writeIntLE(-15, 80, 3);
+  expect(readMonoWave(b.buffer as ArrayBuffer).samples[0]).toBe(-(2 ** -19));
+});

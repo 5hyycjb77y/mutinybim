@@ -405,3 +405,61 @@ it("withholds a cloud's report when either its anchor or its plane moves out of 
     expect(row(JSON.parse(JSON.stringify(changed)))).toMatchObject({ basis: "Not proven / mount", bands: null });
   }
 });
+
+it("does not associate a marked reading with bins beyond the end of its recording", () => {
+  const samples = new Float32Array(1210);
+  samples[312] = 1;
+  const trace = earlyTrace(samples, 24000, 10);
+  const mark = { returnSample: 312, sampleCount: 313, panelId: "ac-201-W03" };
+  expect(parse({ trace: earlyTrace(samples.subarray(0, 313), 24000, 10), mark }).mark).toEqual(mark);
+  expect(parse({ trace, mark: { ...mark, sampleCount: 1210 } }).trace).toEqual(trace);
+  expect(() => parse({ trace, mark })).toThrow("Invalid room summary");
+});
+
+it("limits room summary size in UTF-8 bytes, including script imports", () => {
+  const json = JSON.stringify({ ...record, notes: "音".repeat(240), trace: earlyTrace([1], 8000, 0) });
+  expect(readFieldSummary(json).notes).toHaveLength(240);
+  expect(() => readFieldSummary(json.padEnd(65536))).toThrow("64 KiB");
+});
+
+it("does not count the same specular point twice on a shared panel edge", () => {
+  const panelIds = ids.slice(2, 4);
+  let m = model;
+  for (const id of panelIds) m = edit({ type: "set_parameters", scope: "type", id, values: { ac_width: 700 } }, m);
+  const pair = ["seat-201-S2", "seat-201-S5"];
+  // Centers 2740 and 3440. The shared edge is x=3090, exactly 347 mm east of both seats.
+  for (const [delta, mark] of [[346, "W03"], [348, "W04"], [347, null]] as const) {
+    const moved = edit({ type: "move_elements", ids: pair, delta: { x: delta, y: 0 } }, m);
+    for (const [speakerId, listenerId] of [pair, [...pair].reverse()]) {
+      const result = roomResponse(moved, { ...study, panelIds, speakerId: speakerId!, listenerId: listenerId! });
+      if (!mark) expect(result.status).toBe("Not proven");
+      else expect(result).toMatchObject({ status: "Simulation", arrivals: [{ mark }] });
+    }
+  }
+});
+
+it("checks vertical support across the entire cut before matching or reflecting", () => {
+  const wall = model.elements["w-l2-wet"], panel = model.elements["ac-201-W03"];
+  if (wall?.kind !== "wall" || panel?.kind !== "part" || panel.host?.kind !== "wall_face") throw new Error("Missing wall");
+  const atMm = panel.host.stationMm, top = panel.offsetMm + 1200;
+  for (const host of [
+    { ...wall, height: 800 },
+    { ...wall, bodyProfile: [{ atMm: 0, baseMm: 0, topMm: top + 500 }, { atMm, baseMm: 0, topMm: top - 1 },
+      { atMm: atMm + 1000, baseMm: 0, topMm: top + 500 }] },
+  ]) {
+    const changed = { ...model, elements: { ...model.elements, [wall.id]: host } };
+    expect(stock(changed).rows[2]?.bands).toBeNull();
+    expect(roomResponse(changed, { ...study, panelIds: [panel.id] }).status).toBe("Not proven");
+  }
+});
+
+it("rejects a box edited independently of its declared backing gap, even on a non-hit panel", () => {
+  const type = model.elements["demo.ac.oak"];
+  if (type?.kind !== "part_type") throw new Error("Missing oak");
+  const elements = { ...model.elements };
+  elements[type.id] = { ...type, definition: { ...type.definition,
+    geometry: [{ kind: "box", size: [600, 50, 1200], center: [0, 100, 600] }] } };
+  const changed = { ...model, elements };
+  expect(stock(changed).rows[1]?.bands).toBeNull();
+  expect(roomResponse(changed, study).status).toBe("Not proven");
+});

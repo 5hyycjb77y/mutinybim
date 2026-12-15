@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  localBounds, onMountingPlane, partToWorld, placedGeometry, rayIntersectsAabb, wallFaceFrame,
-  type Command, type ModelState, type PartInstance,
+  partToWorld, rayIntersectsAabb,
+  type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
-import { treatmentMounted, treatmentRow } from "./acoustic-treatment";
+import { installedTreatment, treatmentRow } from "./acoustic-treatment";
 
 type Point = { x: number; y: number; z: number };
 type Elements = ModelState["elements"];
@@ -27,42 +27,15 @@ function seat(elements: Elements, id: string, height: number) {
   return { ...part.position, z: level.elevationMm + part.offsetMm + height };
 }
 
-function frameMatches(el: PartInstance, elements: Elements, halfWidth: number) {
-  const host = el.host;
-  if (host?.kind !== "wall_face") return false;
-  const wall = elements[host.elementId];
-  if (wall?.kind !== "wall" || wall.placement?.kind !== "line" || wall.placement.levelId !== el.levelId) return false;
-  const frame = wallFaceFrame(wall, host.stationMm, host.side);
-  const angle = (frame.rotationDeg - el.rotationDeg) * Math.PI / 180;
-  return Math.cos(angle) > 1 - 1e-12
-    && Math.hypot(frame.position.x - el.position.x, frame.position.y - el.position.y) <= tolerance
-    && host.stationMm >= halfWidth && host.stationMm + halfWidth <= frame.wallLengthMm;
-}
-
 /** Transform both legs into the actual installed box frame. Its front is +Y on a wall, -Z under a cloud. */
 function panelBox(elements: Elements, id: string) {
   const element = elements[id];
   if (element?.kind !== "part") return null;
   const p = element;
   const level = elements[p.levelId];
-  const type = elements[p.typeId];
-  const row = treatmentRow(p, elements);
-  if (!row?.cut || row.gapMm === null || row.gapMm < 0
-    || level?.kind !== "level" || type?.kind !== "part_type" || type.definition.model
-    || !treatmentMounted(p, type.definition, elements)) return null;
-  const geometry = placedGeometry(type, p);
-  if (geometry.length !== 1 || geometry[0]?.kind !== "box") return null;
-  const { min, max } = localBounds(geometry);
-  const wall = type.definition.hosting === "wall_face";
-  if (wall) {
-    if (!frameMatches(p, elements, row.cut.widthMm / 2)) return null;
-  } else {
-    const plane = p.planeId && elements[p.planeId];
-    if (!plane || plane.kind !== "mounting_plane") return null;
-    for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) {
-      if (!onMountingPlane(plane, partToWorld(p, { x, y }), tolerance)) return null;
-    }
-  }
+  const installed = installedTreatment(p, elements);
+  if (level?.kind !== "level" || !installed?.bounds || !installed.row.cut || installed.row.gapMm === null) return null;
+  const { row, wall, bounds: { min, max } } = installed;
   const radians = p.rotationDeg * Math.PI / 180;
   const c = Math.cos(radians), s = Math.sin(radians);
   const base = level.elevationMm + p.offsetMm;
@@ -118,6 +91,13 @@ export function reflectionPaths(model: ModelState, study: ReflectionStudy) {
     return [{ panelId: row.id, mark: row.mark, role: row.role, product: row.product, evidence: row.basis,
       hitMm, length: length(path), extra: length(Math.max(0, path - direct)), blockedBy }];
   });
+  // At a common edge the material is ambiguous. Two descriptions of one ray are not two returns.
+  const clear = reflections.filter((r) => !r.blockedBy.length);
+  for (const [i, a] of clear.entries()) {
+    for (let j = 0; j < i; j++) {
+      if (distance(a.hitMm, clear[j]!.hitMm) <= tolerance) return unknown("More than one panel at the same reflection point.");
+    }
+  }
   return { status: "Geometry only" as const, scope: "Selected panels only" as const, speakerMm: from, listenerMm: to,
     direct: { length: length(direct), blockedBy: boxes.filter((box) => box.crosses(from, to)).map((box) => box.row.id) },
     reflections };
