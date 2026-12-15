@@ -137,6 +137,8 @@ const textValue = (el: { readonly values?: Readonly<Record<string, unknown>> }, 
 /** An explicit section wins even when unknown. Only an absent or blank value permits a legacy beam name. */
 export function sectionNameOf(elements: Elements, el: BimElement): string | null {
   const value = elementTypeValue(elements, el, STRUCT_KEYS.section);
+  // Stored values can be any scalar, even though new section choices must be text.
+  if (value !== undefined && typeof value !== "string") return null;
   if (typeof value === "string" && value.trim()) return value.trim();
   if (el.kind === "beam") return el.sectionName?.trim() || null;
   return null;

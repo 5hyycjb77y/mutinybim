@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, elementTypeValue, readClassifiedElement, readCoreElement, type BimElement, type ModelState, type ParamValue } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { linkedMoveBounds, checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-lint";
 import { checks, defineScript, parts, runScript, searchReference, sliceModel, units } from "../src";
@@ -45,28 +45,40 @@ it.each(["instance", "type"])("an unknown %s section cannot certify a stale W16X
   const m = bay(400);
   const beam = m.elements.top;
   if (beam?.kind !== "beam") throw new Error("missing overhead beam");
-  const check = (section: string, sectionName = beam.sectionName) => {
+  const check = (section: ParamValue, sectionName = beam.sectionName) => {
     const beamType = rec("beam-type", "element_type", {
       name: "Overhead beam", classId: "struct.beam_steel", forKinds: ["beam"],
       values: { "struct.section": source === "type" ? section : "W14X22" },
     });
     const values = source === "instance" ? { "struct.section": section } : beam.values;
-    const top = { ...beam, sectionName, typeId: beamType.id, values };
-    return run({ ...m, elements: { ...m.elements, [beamType.id]: beamType, top } });
+    const top = {
+      ...beam, sectionName, typeId: beamType.id, values,
+      partition: { level: "rack", zone: "Z1", discipline: "structure" },
+    };
+    const elements = { ...m.elements, [beamType.id]: beamType, top };
+    // Verify both stored records survive the tolerant readers and the intended value wins.
+    expect(readCoreElement(top).ok).toBe(true);
+    expect(readClassifiedElement(beamType).ok).toBe(true);
+    expect(elementTypeValue(elements, top, "struct.section")).toBe(section);
+    return run({ ...m, elements });
   };
 
-  const unknown = await check("UNKNOWN-SECTION");
-  expect(unknown.state).toBe("not-proven");
-  expect(unknown.unresolvedEvidence).toEqual([{
-    obstacleId: "top", reason: "beam-section-not-certified", earliestPossibleMm: 0, possibleSpanMm: null,
-  }]);
-  expect(unknown.prefix.distanceMm).toBe(0);
-  expect(unknown.firstContactMm).toBeNull();
-
+  const blank = await check("  ");
+  expect(blank.state).toBe("clear");
   const known = await check("W14X22", "UNKNOWN-LEGACY");
   expect(known.state).toBe("clear");
   expect(known.coverage).toContainEqual({ id: "top", grade: "outer", reason: "resolved-section-prisms" });
-  expect(isMoveAnswerCurrent(known, unknown)).toBe(false);
+
+  for (const section of ["UNKNOWN-SECTION", 0, false]) {
+    const unknown = await check(section);
+    expect(unknown.state).toBe("not-proven");
+    expect(unknown.unresolvedEvidence).toEqual([{
+      obstacleId: "top", reason: "beam-section-not-certified", earliestPossibleMm: 0, possibleSpanMm: null,
+    }]);
+    expect(unknown.prefix.distanceMm).toBe(0);
+    expect(unknown.firstContactMm).toBeNull();
+    expect(isMoveAnswerCurrent(known, unknown)).toBe(false);
+  }
 });
 it("touch at zero; unknown early obstacle withholds first, never hides witnessed blockage",async()=>{
   const m=bay(0);
