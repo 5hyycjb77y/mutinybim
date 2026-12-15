@@ -95,3 +95,5 @@ export { metalCell, plateGate, solidPlateCentre, timoshenkoCentre, linearAnnulus
 export { checkDiaphragmWitness, type DiaphragmCheck, type DiaphragmFault } from "./geometry/diaphragm-witness";
 export { proveRegulator, type RegulatorAnswer, type RegulatorFixture, type RegulatorWitness, type RubberDiaphragm } from "./geometry/diaphragm-regulator";
 export { COVERED_ON_DECLARED_DATA, DECLARED_DEFEATERS, curveEnclosure, declaredRows, recordProblem, type DeclaredCurve, type DeclaredCurveRecord, type DeclaredRow } from "./geometry/declared-curve";
+export { proveValve, ringGate, valveGate, VALVE_SCHEMA, type ActuatorFixture, type DelugeFixture, type PinchFixture, type ValveAnswer, type ValveFixture, type ValveRecord, type ValveRow, type ValveWitness, type WeirFixture } from "./geometry/elastic-valves";
+export { checkValveWitness, type ValveCheck, type ValveFault } from "./geometry/elastic-valves-witness";
