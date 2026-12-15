@@ -1532,8 +1532,7 @@ function optInHint(): { readonly opt_in_add_ons?: string; readonly carried_add_o
 
 const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
   start_here: 'bim_script_reference({example:"<name>"})',
-  // Keep the lookup name and omit the title only when it repeats the name.
-  // Names only: the index grows with namespaces, not examples. Each title comes back with bim_script_reference({ example }).
+  // List each example by lookup name. Requesting it returns the full title and source.
   examples: KIT_EXAMPLES.map(({ name }) => name),
   workflow: "bim_check_output->bim_run_script->bim_apply_output",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
