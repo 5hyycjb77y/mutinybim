@@ -246,6 +246,18 @@ export const CAM_HELD_COVERED: Record<string, string> = {
   M358: "anchor escapement: the wheel held on the pallets by the declared drive, each drop re-engaged (escapement.ts uses camReengages; escapement-witness.ts re-derives it)",
 };
 
+/*
+ * Round 22 (Dot, 15 Dec): three lanes, no row moves; each built a narrower proof and named the gap.
+ *  FLEX-PAVE (flex-pave.ts, flex-belt.ts): M051 blind and M053 shade sections over lift × tilt / two rails, M276 belt
+ *    take-up and slack; cord, tape and belt tension, routing and tracking unproven. M134 needs deck-to-bag geometry and
+ *    force balance. M146 and M147: rigid receipts regenerated, no canopy or air-bag envelope in the moving frame.
+ *  HELD-CONTACT-II (held-closer.ts): M025's spring cam and captured shoe proven together on one driver for an ideal
+ *    planar closer; the row's finite roller, real slide-rail linkage and damping are not, so M025 stays open. A sprag
+ *    counterexample shows fixed-contact cones do not prove overrun or release (M343 needs a moving cage).
+ *  ELASTIC-CLOSERS (flexspline-remainder.ts, soft-hand.ts, steer-slew.ts): M356 profile correction enclosed at the
+ *    contact edge (7.63 µm), not the nonlinear free ring or tooth reaction; M253 one axial mode against a declared
+ *    object, no opposing grasp; M143 continuous slew for fixed front axle and equal spans only.
+ */
 /**
  * Judgement (round 21, Dot's held-contact bench): rows where CAM + SPRING co-occurrence mislabelled the load path. The
  * open requirement moves to the right need; nothing is covered by the move. The bench's primitives (held-wedge.ts,
