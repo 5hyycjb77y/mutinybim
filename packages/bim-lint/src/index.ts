@@ -38,6 +38,9 @@ export { checkVehicleMove, turnedBox, STEER_RAMP, TANDEM_MIDPOINT, DOUBLE_REVERS
 export { checkLatchMove, LATCH_RIGID, type LatchFinding, type LatchMove, type LatchMoveAnswer } from "./move-latch";
 export { scanFolds, type Fold, type FoldScan, type SlopePiece } from "./geometry/chain-fold";
 export { checkSweptPath, clothoidPoser, type ConverterDolly, CLOTHOID_TOL_MM, minRadius, routeOfftrack, secondTrailerOfftrack, steadySecondBehind, trailerOfftrack, TRAILER_TOL_MM, type PathObstacle, type PathResult, type PathSegment, type SecondTrailer, type Trailer, type Vehicle } from "./geometry/swept-path";
+export { deriveVehicleSteer, solveVehicleSteer, type VehicleSteerWitness } from "./geometry/vehicle-steer";
+export { readVehicleSteerWitness } from "./geometry/vehicle-steer-witness";
+export type { VehicleSteerInput } from "./geometry/vehicle-steer-types";
 export { chainedRun, followerRun, steadyHitch, steadySteeredHitch, steadyTillerHitch, tilleredLead, trailerLead } from "./geometry/follower";
 export { certifyHandover, checkModalMove, composeModes, modeAssumptions, poseAtEnd, reachModes, type Handover, type HandoverEvidence, type HandoverSide, type ModalMove, type ModalMoveAnswer, type ModeGraph, type ModeGuard, type ModeReach, type GuardBound } from "./move-modes";
 export { checkSequenceMove, checkSequenceWitness, handoffGap, sequenceBook, ONE_STEP_AT_A_TIME, SEQUENCE_SCHEMA, type SequenceMove, type SequenceMoveAnswer, type SequenceWitness, type SequenceHandoff, type SequenceVerdict, type SequenceReason } from "./move-sequence";
