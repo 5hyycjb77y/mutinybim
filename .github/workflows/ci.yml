@@ -15,6 +15,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      setup_pilot:
+        description: Run the fork's isolated Jest setup comparison only
+        type: boolean
+        default: false
       perf_1m:
         description: Also run the perf grid at a million elements (bim-perf-1m, about an hour)
         type: boolean
@@ -39,9 +43,36 @@ env:
   INSTALL: "if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi"
 
 jobs:
+  setup-pilot:
+    if: github.event_name == 'workflow_dispatch' && inputs.setup_pilot && github.repository == '5hyycjb77y/mutinybim' && github.ref == 'refs/heads/codex/jest-setup-pilot-1215'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MUTINYBIM_PERF_BUDGETS: relative
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
+        working-directory: services/bim-authority
+      - run: node tools/jest/setup-pilot/run.cjs
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: setup-pilot
+          path: ${{ runner.temp }}/setup-pilot/report
+          retention-days: 7
+          if-no-files-found: error
+
   lint:
     name: Lint and boundary checks
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.setup_pilot && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -82,7 +113,7 @@ jobs:
 
   typecheck:
     name: Typecheck
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.setup_pilot && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -113,7 +144,7 @@ jobs:
 
   test:
     name: Unit tests (${{ matrix.shard }}/2)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.setup_pilot && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -168,7 +199,7 @@ jobs:
 
   model-server:
     name: Model server (typecheck, Docker build)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.setup_pilot && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -201,7 +232,7 @@ jobs:
 
   script-runner:
     name: Script runner container (Docker build, sealed run)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.setup_pilot && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -238,7 +269,7 @@ jobs:
 
   secret-scan:
     name: Secret scan
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.setup_pilot && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -281,7 +312,7 @@ jobs:
   # Budgets: docs/perf/mutinybim-budgets.json.
   bim-perf-1m:
     name: Perf 1M (on request)
-    if: github.event_name == 'workflow_dispatch' && inputs.perf_1m
+    if: github.event_name == 'workflow_dispatch' && inputs.perf_1m && !inputs.setup_pilot
     runs-on: ${{ vars.PERF_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 150
     env:
@@ -339,7 +370,7 @@ jobs:
   summary:
     name: CI summary
     needs: [lint, typecheck, test, model-server, script-runner, secret-scan]
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: always() && !inputs.setup_pilot && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
