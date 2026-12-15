@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { BUILT, CAM_CROSSED, ELASTIC_COVERED, certifiableBy, classOf, JUDGED_3D, JUDGED_ELASTIC, JUDGED_VEHICLE, MECHANISMS, NEEDS, needs, needsNow, PAVED_CHAIN, phaseTable, READ_E, READ_S, recount, statusOf, TIER_3D, TIER_C, type Capability, type MechClass, type Need } from "../catalog";
+import { BUILT, CAM_CROSSED, CAM_HELD_COVERED, ELASTIC_COVERED, certifiableBy, classOf, JUDGED_3D, JUDGED_ELASTIC, JUDGED_VEHICLE, MECHANISMS, NEEDS, needs, needsNow, PAVED_CHAIN, phaseTable, READ_E, READ_S, recount, statusOf, TIER_3D, TIER_C, type Capability, type MechClass, type Need } from "../catalog";
 
 const count = <T extends string>(xs: T[]) => xs.reduce<Record<string, number>>((o, x) => ({ ...o, [x]: (o[x] ?? 0) + 1 }), {});
 
@@ -65,7 +65,7 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   });
 
   const TIERS: Need[] = ["3D-W", "3D-M", "3D-K", "S-PLANAR", "E-PLANAR"];
-  const ROUND18 = BUILT.filter((n) => n !== "ELASTIC-PHYSICS" && n !== "ELASTIC-DECLARED");
+  const ROUND18 = BUILT.filter((n) => n !== "ELASTIC-PHYSICS" && n !== "ELASTIC-DECLARED" && n !== "CAM-FORCE");
   const ROUND16 = ROUND18.filter((n) => n !== "3D-M-CAM");
   const ROUND15 = ROUND16.filter((n) => n !== "PAVE-CHAIN");
   const ROUND14 = ROUND15.filter((n) => !TIERS.includes(n));
@@ -101,7 +101,8 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
       expect(x.mechanism.dof).toBeLessThanOrEqual(3);
     }
     expect(r.blockers.map((b) => [b.need, b.blocks, b.unlocksAlone])).toEqual([
-      ["CAM-FORCE", 21, 20], ["ELASTIC", 11, 11], ["TIER-PAVE", 24, 7], ["DOF3+", 24, 6], ["FLEX-PAVE", 6, 4],
+      // CAM-FORCE's 21 rows split once the hold was audited (round 20): 7 covered (CAM_HELD_COVERED), 14 CAM-HELD-OTHER.
+      ["CAM-HELD-OTHER", 14, 13], ["ELASTIC", 11, 11], ["TIER-PAVE", 24, 7], ["CAM-FORCE", 7, 7], ["DOF3+", 24, 6], ["FLEX-PAVE", 6, 4],
       ["VEHICLE-STEER", 4, 4], ["3D-SE3", 5, 3], ["3D-M-CAM", 3, 3], ["ELASTIC-PHYSICS", 2, 2], ["3D-K-CHAIN", 12, 0], ["3D-S3", 1, 0],
     ]);
     expect(r.rows.filter((x) => x.status === "not").map((x) => x.mechanism.id)).toEqual(["M141", "M143", "M277", "M279"]);
@@ -123,8 +124,8 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
     expect(statusOf(MECHANISMS.find((m) => m.id === "M271")!).missing).toEqual([]);
   });
 
-  it("strict, with the elastic rows (round 19): 283 → 285 covered-physics, 0 covered-declared, each row with its basis", () => {
-    const r = recount(), before = recount({ built: ROUND18 });
+  it("strict, with the elastic rows (round 19, CAM-FORCE not yet built): 283 → 285 covered-physics, 0 covered-declared, each row with its basis", () => {
+    const r = recount({ built: BUILT.filter((n) => n !== "CAM-FORCE") }), before = recount({ built: ROUND18 });
     console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
     expect(r.totals).toEqual({ fully: 285, declared: 0, partly: 71, not: 4 });
     const moved = r.rows.filter((x, i) => x.status !== before.rows[i]!.status).map((x) => [x.mechanism.id, x.status]);
@@ -141,23 +142,41 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
     ELASTIC_COVERED.M212 = { basis: "declared", why: "stand-in" };
     try {
       expect(statusOf(MECHANISMS.find((m) => m.id === "M212")!).status).toBe("declared");
-      expect(recount().totals).toEqual({ fully: 285, declared: 1, partly: 70, not: 4 });
+      expect(recount({ built: BUILT.filter((n) => n !== "CAM-FORCE") }).totals).toEqual({ fully: 285, declared: 1, partly: 70, not: 4 });
     } finally { delete ELASTIC_COVERED.M212; }
   });
 
-  it("composed (every tier assumed to compose with pavings and couplings): 293; 8 rows still wait on that", () => {
+  it("strict, with the spring- and weight-held cam audited (round 20): 285 → 292; 7 rows covered, 14 stay CAM-HELD-OTHER", () => {
+    const r = recount(), before = recount({ built: BUILT.filter((n) => n !== "CAM-FORCE") });
+    console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
+    expect(before.totals).toEqual({ fully: 285, declared: 0, partly: 71, not: 4 });
+    expect(r.totals).toEqual({ fully: 292, declared: 0, partly: 64, not: 4 });
+    const moved = r.rows.filter((x, i) => x.status === "fully" && before.rows[i]!.status !== "fully").map((x) => x.mechanism.id);
+    expect(moved).toEqual(["M026", "M030", "M120", "M121", "M342", "M351", "M358"]);
+    expect(Object.keys(CAM_HELD_COVERED).sort()).toEqual(moved);
+    // Every other CAM + SPRING/WEIGHT row still counts as blocked, on CAM-HELD-OTHER (which is not built).
+    const held = MECHANISMS.filter((m) => !m.envelopeOverride && needsNow(m, { judgement: false }).some((n) => n.need === "CAM-FORCE") && !CAM_HELD_COVERED[m.id]).map((m) => m.id);
+    expect(held).toEqual(["M005", "M025", "M029", "M062", "M075", "M093", "M132", "M152", "M174", "M211", "M256", "M270", "M319", "M343"]);
+    for (const id of held) expect(statusOf(MECHANISMS.find((m) => m.id === id)!).missing).toContain("CAM-HELD-OTHER");
+    expect(r.blockers.find((b) => b.need === "CAM-HELD-OTHER")).toMatchObject({ blocks: 14, unlocksAlone: 13 });
+    expect(r.blockers.find((b) => b.need === "CAM-FORCE")).toBeUndefined();
+    // M256 also needs TIER-PAVE, so it would not move alone.
+    expect(statusOf(MECHANISMS.find((m) => m.id === "M256")!).missing.sort()).toEqual(["CAM-HELD-OTHER", "TIER-PAVE"]);
+  });
+
+  it("composed (every tier assumed to compose with pavings and couplings): 300; 8 rows still wait on that", () => {
     const strict = recount(), composed = recount({ compose: true });
     // Round 15's plan count was 284; the paved chains add the seven dof-3 rows (M096, M099, M103, M166, M248, M254, M287);
     // round 19's elastic rows add M207 and M359.
-    expect(composed.totals).toEqual({ fully: 293, declared: 0, partly: 63, not: 4 });
+    expect(composed.totals).toEqual({ fully: 300, declared: 0, partly: 56, not: 4 });
     const waiting = composed.rows.filter((x, i) => x.status === "fully" && strict.rows[i]!.status !== "fully").map((x) => x.mechanism.id);
     expect(waiting).toEqual(["M097", "M209", "M225", "M244", "M290", "M292", "M305", "M350"]);
     // The faucet (dof 2) is read along one driver; both its drivers at once need a paving.
     expect(statusOf(MECHANISMS.find((m) => m.id === "M209")!).missing).toEqual(["TIER-PAVE"]);
   });
 
-  it("fields only (no hand lists): 292 / 65 / 3, so the judgement screens cost 22 rows", () => {
-    expect(recount({ judgement: false }).totals).toEqual({ fully: 292, declared: 0, partly: 65, not: 3 });
+  it("fields only (no hand lists): 313 / 44 / 3, so the judgement screens cost 21 rows", () => {
+    expect(recount({ judgement: false }).totals).toEqual({ fully: 313, declared: 0, partly: 44, not: 3 });
   });
 
   it("every 3D, C, S and E row has a tier or a reading, so no row is left needing the bare '3D'", () => {
@@ -172,7 +191,7 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   it("a row is fully only when every need is built; envelope overrides need nothing", () => {
     const row = (id: string) => MECHANISMS.find((m) => m.id === id)!;
     expect(statusOf(row("M013")).status).toBe("fully"); // accordion patio door: CHAIN + ROLL
-    expect(statusOf(row("M351")).missing).toEqual(["CAM-FORCE"]); // disk cam, spring-held follower
+    expect(statusOf(row("M351")).missing).toEqual([]); // disk cam, spring-held follower: CAM-FORCE built (round 20)
     expect(statusOf(row("M246")).missing.sort()).toEqual(["3D-S3", "DOF3+"]); // six-axis arm
     expect(statusOf(row("M204")).status).toBe("fully"); // ball check: S read as planar
     expect(needsNow(row("M204"))).toEqual([{ need: "S-PLANAR", basis: "judgement", why: "pair S, read as planar (readings.ts)" }]);
@@ -184,10 +203,10 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   });
 
   it("every built need names its commit, and the hand lists name real rows", () => {
-    expect([...BUILT].sort()).toEqual(["3D-K", "3D-M", "3D-M-CAM", "3D-W", "CAM", "CHAIN", "DOF2", "E-PLANAR", "ELASTIC-DECLARED", "ELASTIC-PHYSICS", "FLEX", "GEAR", "H", "PAVE-CHAIN", "ROLL", "S-PLANAR", "VEHICLE", "WRAP"]);
+    expect([...BUILT].sort()).toEqual(["3D-K", "3D-M", "3D-M-CAM", "3D-W", "CAM", "CAM-FORCE", "CHAIN", "DOF2", "E-PLANAR", "ELASTIC-DECLARED", "ELASTIC-PHYSICS", "FLEX", "GEAR", "H", "PAVE-CHAIN", "ROLL", "S-PLANAR", "VEHICLE", "WRAP"]);
     for (const n of BUILT) expect(NEEDS[n].built).toMatch(/^[0-9a-f]{8}/);
     const ids = new Set(MECHANISMS.map((m) => m.id));
-    for (const id of [...Object.keys(PAVED_CHAIN), ...Object.keys(CAM_CROSSED), ...Object.keys(JUDGED_3D), ...Object.keys(JUDGED_ELASTIC), ...Object.keys(JUDGED_VEHICLE), ...Object.keys(TIER_3D), ...Object.keys(TIER_C), ...Object.keys(READ_S), ...Object.keys(READ_E)]) expect(ids.has(id)).toBe(true);
+    for (const id of [...Object.keys(PAVED_CHAIN), ...Object.keys(CAM_CROSSED), ...Object.keys(CAM_HELD_COVERED), ...Object.keys(JUDGED_3D), ...Object.keys(JUDGED_ELASTIC), ...Object.keys(JUDGED_VEHICLE), ...Object.keys(TIER_3D), ...Object.keys(TIER_C), ...Object.keys(READ_S), ...Object.keys(READ_E)]) expect(ids.has(id)).toBe(true);
     const all: Need[] = Object.keys(NEEDS) as Need[];
     expect(recount({ built: all }).totals).toEqual({ fully: 360, declared: 0, partly: 0, not: 0 });
   });

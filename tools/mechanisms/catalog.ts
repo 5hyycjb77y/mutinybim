@@ -108,7 +108,7 @@ export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
   | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
   | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN" | "3D-M-CAM"
-  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED";
+  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -124,7 +124,8 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   S: { label: "S, the ball joint", built: null },
   E: { label: "E, the planar (flat-on-flat) joint", built: null },
   "C-CYL": { label: "C, the cylindrical joint (Moves' 'C' is a path joint, not this)", built: null },
-  "CAM-FORCE": { label: "spring- or gravity-held cam contact (today: not-proven force-closed-contact)", built: null },
+  "CAM-FORCE": { label: "a spring- or gravity-held follower on a cam, the contact force proven ≥ 0 over each enclosure (hold: cam-lift-off, cam-jump, camReengages; chain.ts camHoldAt, mirrored in chain-witness.ts holdFault)", built: "f13fad76, 91428785, 40dff7bd" },
+  "CAM-HELD-OTHER": { label: "a CAM row with a SPRING or WEIGHT whose contact is not one spring- or weight-held follower on a cam (loaded wedge or friction lock, form-closed track, tooth or detent mode graph, rolling or wrapped load, a paved box of drivers)", built: null },
   "DOF3+": { label: "three or more degrees of freedom, past what a paving takes (pave-chain.ts: up to three joints of a planar tree with lifts; listed in PAVED_CHAIN)", built: null },
   "FLEX-PAVE": { label: "FLEX parts inside a paving (kind 'pave' has no flex)", built: null },
   "3D": { label: "spatial motion: non-parallel axes or bodies leaving one plane (a row with no tier named below)", built: null },
@@ -211,6 +212,36 @@ export const CAM_CROSSED: Record<string, string> = {
   M352: "a barrel groove drives a slide along the axis (barrelCam)",
 };
 
+/**
+ * Judgement (CAM-FORCE audit, 14 Dec): CAM + SPRING/WEIGHT rows whose cam is one spring- or weight-held follower the hold
+ * proof covers (a slide or hinge follower on the ground, carrying nothing else, quasi-static or at a declared cam speed:
+ * chain.ts camHoldAt, camJump, camReengages; chain-witness.ts holdFault re-derives it; tests chain-cam-hold, chain-cam-jump,
+ * chain-cam-ratchet). Each keeps CAM-FORCE (built). Every other such row needs CAM-HELD-OTHER, which is not built, and why:
+ *  M005 elliptical-path door: the door rides a track (form-closed), the spring only balances it; track contact is not a hold.
+ *  M025 slide-track closer: a spring piston cam plus a form-closed slide track, two contacts in one loop, never certified together.
+ *  M029 mortise lockset: dof 2 (latch and deadbolt), the hold is proven along one driver, never over a paved box.
+ *  M062 sectional dock door: track rollers and a cable-wrapped torsion counterbalance, the spring is not a cam hold.
+ *  M075 governor and safety gear: wedge grip is friction lock and the flyweights are loaded by speed, not held by a spring.
+ *  M093 ratchet-lever hoist: the pawl holds against the load chain and a friction brake, not by its spring.
+ *  M132 dock leveler: dof 2 and a torsion spring that carries a platform, the follower is not a bare follower.
+ *  M152 operable-wall drop seals: a screw drive and a flex seal, the cam is not the held contact.
+ *  M174 rolling-lift bascule: a rolling segment on a track held by weight and driven through a rack, not a follower.
+ *  M211 Scotch yoke: a pin in a slot (form-closed), the spring is the actuator's return, not a contact hold.
+ *  M256 tool changer: dof 2 with wrap and a paved box (TIER-PAVE too).
+ *  M270 eccentric clamp: held by friction and over-centre against the workpiece, whose reaction is the point.
+ *  M319 push-to-open latch: a heart-cam pin with a latched mode and hysteresis, no mode graph for it is built.
+ *  M343 sprag clutch: wedge lock by friction, not a spring-held follower.
+ */
+export const CAM_HELD_COVERED: Record<string, string> = {
+  M026: "floor closer: a spring-loaded piston and roller on the hinge shaft's cam, one slide follower held by its spring (camHoldAt, speed form)",
+  M030: "lever latchset: the lever's cam retracts the latch bolt, a slide follower returned by its spring (camHoldAt)",
+  M120: "tripod turnstile: a spring-loaded detent roller on the rotor's lobed cam, one hinge follower on the ground (camHoldAt, ratchet-style modes)",
+  M121: "rotor cage turnstile: the same spring-loaded detent roller on the rotor's cam (camHoldAt, ratchet-style modes)",
+  M342: "ratchet wheel and pawl: one force-closed mode per tooth held by the pawl's spring, handed over at each click (camReengages; chain-cam-ratchet test)",
+  M351: "disk cam with a translating roller follower held by a spring: the eccentric closed form, lift-off and cam-jump (chain-cam-hold, chain-cam-jump tests)",
+  M358: "anchor escapement: the wheel held on the pallets by the declared drive, each drop re-engaged (escapement.ts uses camReengages; escapement-witness.ts re-derives it)",
+};
+
 /** Judgement: the flexible part *is* the motion (elastic deformation), not an envelope around it. */
 export const JUDGED_ELASTIC: Record<string, string> = {
   M205: "diaphragm", M206: "pinched sleeve", M207: "spring diaphragm", M212: "diaphragm", M218: "squeezed hose",
@@ -288,6 +319,11 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
   if (JUDGED_ELASTIC[m.id]) {
     const c = ELASTIC_COVERED[m.id];
     add(c ? { need: c.basis === "physics" ? "ELASTIC-PHYSICS" : "ELASTIC-DECLARED", basis: "judgement", why: `${JUDGED_ELASTIC[m.id]}: ${c.why}` } : { need: "ELASTIC", basis: "judgement", why: JUDGED_ELASTIC[m.id]! });
+  }
+  const held = out.findIndex((x) => x.need === "CAM-FORCE");
+  if (held >= 0) {
+    if (CAM_HELD_COVERED[m.id]) out[held] = { ...out[held]!, basis: "judgement", why: `${out[held]!.why}: ${CAM_HELD_COVERED[m.id]}` };
+    else out[held] = { need: "CAM-HELD-OTHER", basis: "judgement", why: `${out[held]!.why}: not one spring- or weight-held follower on a cam (see CAM_HELD_COVERED)` };
   }
   const paved = PAVED_CHAIN[m.id];
   if (paved) {
