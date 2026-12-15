@@ -140,3 +140,5 @@ export { proveForceBalance, evaluateForceBalanceCell, FORCE_BALANCE_PRESETS, typ
 export { checkForceBalanceWitness } from "./geometry/force-balance-witness";
 export { solveSealCompression, sealCompressionRow, type SealCompressionInput } from "./geometry/seal-compression";
 export { verifySealCompression } from "./geometry/seal-compression-witness";
+export { proveMovingContact, movingContactCell, fixedSpragConeControl, MOVING_CONTACT_PRESETS, type MovingContactInput, type MovingContactWitness } from "./geometry/moving-contact";
+export { checkMovingContactWitness } from "./geometry/moving-contact-witness";
