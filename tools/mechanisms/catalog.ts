@@ -95,6 +95,10 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 // judgement) need 3D-M-CAM in place of 3D-M-ROWS: strict 280 → 282. The globoidal indexer with roller hand-over
 // (crossed-globoid.ts, variant cam/globoid) adds M271: strict 282 → 283.
 //
+// Elastic rows (14 Dec, round 19): coverage splits into covered-physics (fully) and covered-declared (declared, on a
+// cited measured band only), counted apart. M359 (notch and leaf stages) and M207 (metal diaphragm regulator) move as
+// physics: strict 283 → 285 fully, 0 declared.
+//
 // Two kinds of need. `field` needs are derived by code from Neon's row (pairs, chain, dof): ran.
 // `judgement` needs come from the hand lists below (3D, elastic, vehicle), read from the row's name:
 // a reviewer's call, listed so it can be argued with.
@@ -103,7 +107,8 @@ export function phaseTable(order: (Capability | null)[] = PHASES) {
 export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
   | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
-  | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN" | "3D-M-CAM";
+  | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN" | "3D-M-CAM"
+  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -136,6 +141,8 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "PAVE-CHAIN": { label: "a paved box of up to three drivers for a tree of R hinges and P slides in one plane and L lifts along its normal (pave-chain.ts)", built: "41a95fb7" },
   "3D-M-CAM": { label: "tier M with a cam on one axis driving a follower on another, groove- or force-held, with lift-off (crossed-cam, variant of crossed.ts); a globoidal indexer's rollers handed over round a full turret turn (crossed-globoid)", built: "231d248b, 351a01c3" },
   ELASTIC: { label: "elastic deformation as the motion itself (flexures, diaphragms, flexsplines)", built: null },
+  "ELASTIC-PHYSICS": { label: "elastic deformation proven as physics: validated elastica and notch-hinge stages (M359), large-deflection metal plates (diaphragm.ts), with the material rows", built: "a60b9be4, 86085776, cace0af8, 2ab56452, dd126ca9" },
+  "ELASTIC-DECLARED": { label: "elastic deformation covered on declared data: a cited, monotone force–deflection band, never extrapolated, defeaters listed (declared-curve.ts)", built: "dd126ca9" },
   "VEHICLE-STEER": { label: "steering beyond Ackermann and trailers (crab, articulated, differential, holonomic)", built: null },
 };
 export const BUILT: Need[] = (Object.keys(NEEDS) as Need[]).filter((n) => NEEDS[n].built !== null);
@@ -210,6 +217,21 @@ export const JUDGED_ELASTIC: Record<string, string> = {
   M219: "diaphragms", M222: "elastomer stator", M231: "diaphragm latch", M235: "flexing paddle", M253: "soft fingers",
   M349: "elastomer spider", M356: "flexspline", M359: "flexure hinges",
 };
+/**
+ * Judgement (round 19): JUDGED_ELASTIC rows the elastic work covers, and on what basis. "physics": a validated model
+ * whose remainder is enclosed (elastica, notch hinges, the von Kármán plate). "declared": covered on a cited measured
+ * band only (declared-curve.ts), counted apart. A row not listed still needs ELASTIC. Decisions for the rest:
+ * M212 (spring-return actuator) is the same plate and spring, but its stroke-for-signal reader is not built; M205 (weir
+ * valve) seals by squeezing the elastomer onto a weir, a contact the plate does not model; M219 (AODD) strokes rubber
+ * diaphragms far past a declared band's domain with an air shuttle; M231 (deluge latch) is mostly differential-area
+ * latching on a clapper, whose force balance has no reader; M356 (flexspline) is not proven because contact-holds is
+ * short; M206, M218, M222, M235, M253 and M349 are squeezed or wrapped elastomer with no record. M216 (direct-coupled
+ * pump) is not added: its flexible coupling is an envelope (FLEX), not the motion.
+ */
+export const ELASTIC_COVERED: Record<string, { basis: "physics" | "declared"; why: string }> = {
+  M359: { basis: "physics", why: "four notch hinges (notch-stage.ts) and parallel leaves (validated elastica), material rows on their stress histories" },
+  M207: { basis: "physics", why: "metal diaphragm as a large-deflection plate (diaphragm.ts) holds the outlet band over the inlet and flow ranges; the rubber variant is covered on declared data only" },
+};
 /** Judgement: vehicle rows are checked by kind 'vehicle', not as chains. Built ones need VEHICLE. */
 export const JUDGED_VEHICLE: Record<string, Need> = {
   M139: "VEHICLE", M140: "VEHICLE", M278: "VEHICLE",
@@ -263,7 +285,10 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
   }
   if (TIER_3D[m.id]) { const t = TIER_3D[m.id]!; tiers.add(t); add({ need: tierNeed(t), basis: "judgement", why: `${TIER_FILE[t]}: ${JUDGED_3D[m.id] ?? ""}` }); }
   else if (JUDGED_3D[m.id]) add({ need: "3D", basis: "judgement", why: JUDGED_3D[m.id]! });
-  if (JUDGED_ELASTIC[m.id]) add({ need: "ELASTIC", basis: "judgement", why: JUDGED_ELASTIC[m.id]! });
+  if (JUDGED_ELASTIC[m.id]) {
+    const c = ELASTIC_COVERED[m.id];
+    add(c ? { need: c.basis === "physics" ? "ELASTIC-PHYSICS" : "ELASTIC-DECLARED", basis: "judgement", why: `${JUDGED_ELASTIC[m.id]}: ${c.why}` } : { need: "ELASTIC", basis: "judgement", why: JUDGED_ELASTIC[m.id]! });
+  }
   const paved = PAVED_CHAIN[m.id];
   if (paved) {
     const at = out.findIndex((x) => x.need === "DOF3+");
@@ -283,13 +308,15 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
   return out;
 }
 
-export type Status = "fully" | "partly" | "not";
+/** fully: covered as physics. declared: covered, but some need only on declared data (counted apart, never as physics). */
+export type Status = "fully" | "declared" | "partly" | "not";
 export interface RecountRow { mechanism: Mechanism; needs: NeedRow[]; missing: Need[]; status: Status }
 
-/** fully: every need built (or none). partly: some need built, some missing. not: every need missing. */
+/** fully: every need built (or none). declared: every need built, one of them only on declared data. partly: some
+ *  need built, some missing. not: every need missing. */
 export function statusOf(m: Mechanism, built: Iterable<Need> = BUILT, opts: { judgement?: boolean; compose?: boolean } = {}): RecountRow {
   const have = new Set(built), needs = needsNow(m, opts), missing = needs.map((n) => n.need).filter((n) => !have.has(n));
-  const status: Status = missing.length === 0 ? "fully" : missing.length === needs.length ? "not" : "partly";
+  const status: Status = missing.length === 0 ? (needs.some((n) => n.need === "ELASTIC-DECLARED") ? "declared" : "fully") : missing.length === needs.length ? "not" : "partly";
   return { mechanism: m, needs, missing, status };
 }
 
@@ -302,7 +329,7 @@ export interface Recount {
 }
 export function recount(opts: { judgement?: boolean; compose?: boolean; built?: Need[]; rows?: Mechanism[] } = {}): Recount {
   const built = opts.built ?? BUILT, rows = (opts.rows ?? MECHANISMS).map((m) => statusOf(m, built, opts));
-  const zero = (): Record<Status, number> => ({ fully: 0, partly: 0, not: 0 });
+  const zero = (): Record<Status, number> => ({ fully: 0, declared: 0, partly: 0, not: 0 });
   const totals = zero(), byFamily: Record<string, Record<Status, number>> = {};
   const blocks = new Map<Need, number>(), alone = new Map<Need, number>();
   for (const r of rows) {
