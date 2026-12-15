@@ -126,3 +126,9 @@ export { proveFlexBelt, flexBeltFixture, type FlexBeltInput } from "./geometry/f
 export { checkFlexBeltWitness } from "./geometry/flex-belt-witness";
 export { proveHeldCloser, HELD_CLOSER_PRESETS, type HeldCloserInput, type HeldCloserWitness } from "./geometry/held-closer";
 export { checkHeldCloserWitness } from "./geometry/held-closer-witness";
+export { proveFlexsplineRemainder, type FlexsplineRemainderInput } from "./geometry/flexspline-remainder";
+export { checkFlexsplineRemainderWitness } from "./geometry/flexspline-remainder-witness";
+export { proveSoftHand, SOFT_HAND_PRESETS, type SoftHandInput, type SoftHandWitness } from "./geometry/soft-hand";
+export { checkSoftHandWitness } from "./geometry/soft-hand-witness";
+export { proveSteerSlew, STEER_SLEW_PRESETS, type SteerSlewInput, type SteerSlewWitness } from "./geometry/steer-slew";
+export { checkSteerSlewWitness } from "./geometry/steer-slew-witness";
