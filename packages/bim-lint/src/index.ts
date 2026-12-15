@@ -114,3 +114,9 @@ export { checkPaddle, paddleAt, paddleProblem, paddleRows, paddleSha, BEYOND_MOD
 export { checkFlexsplineFreeWitness, checkPaddleWitness, checkSpiderWitness, softSha, type SoftCheck, type SoftFault } from "./geometry/elastic-soft-witness";
 export { checkSpider, spiderProblem, spiderSha, windup, windupOn, SPIDER_RECORD, SPIDER_SCHEMA, SPIDER_USE, type SpiderAnswer, type SpiderCurve, type SpiderRecord, type SpiderRow, type SpiderUse, type SpiderWitness } from "./geometry/spider";
 export { freeArc, freeSha, gapParts, solveFlexsplineFree, FIRST_ORDER_FREE, FREE_ASSUMES, FREE_BASE, FREE_SCHEMA, type FlexsplineFreeFixture, type FreeAnswer, type FreeClaims, type FreeRegime, type FreeRow, type FreeStop, type FreeWitness } from "./geometry/flexspline-free";
+export { solveHeldWedge, type HeldWedgeInput, type HeldWedgeWitness } from "./geometry/held-wedge";
+export { checkHeldWedgeWitness } from "./geometry/held-wedge-witness";
+export { proveHeldTrack, type HeldTrackInput, type HeldTrackWitness } from "./geometry/held-track";
+export { checkHeldTrackWitness } from "./geometry/held-track-witness";
+export { proveHeldMode, type HeldModeInput, type HeldModeWitness } from "./geometry/held-mode";
+export { checkHeldMode } from "./geometry/held-mode-witness";

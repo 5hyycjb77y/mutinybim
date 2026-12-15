@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Standalone second reader for the ideal spring-return straight-slot proof. It imports
+ * no solver, interval code, schemas, or libraries. A matching seal alone is never evidence.
+ */
+type Iv = readonly [number, number];
+type Obj = Record<string, unknown>;
+function sortKeys(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v !== null && typeof v === "object") {
+    const e = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return Object.fromEntries(e.map(([k, x]) => [k, sortKeys(x)]));
+  }
+  return v;
+}
+const K256 = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+function sha256Hex(s: string): string {
+  const msg = new TextEncoder().encode(s), n = ((msg.length + 9 + 63) >> 6) << 6, b = new Uint8Array(n);
+  b.set(msg); b[msg.length] = 0x80;
+  const dv = new DataView(b.buffer), bits = msg.length * 8;
+  dv.setUint32(n - 8, Math.floor(bits / 2 ** 32)); dv.setUint32(n - 4, bits >>> 0);
+  const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], w = new Uint32Array(64);
+  const rot = (x: number, r: number) => (x >>> r) | (x << (32 - r));
+  for (let o = 0; o < n; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + 4 * i);
+    for (let i = 16; i < 64; i++) {
+      const x = w[i - 15]!, y = w[i - 2]!;
+      w[i] = (w[i - 16]! + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7]! + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10))) >>> 0;
+    }
+    let [a, bb, c, d, e, f, g, hh] = h as [number, number, number, number, number, number, number, number];
+    for (let i = 0; i < 64; i++) {
+      const t1 = (hh + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + K256[i]! + w[i]!) >>> 0;
+      const t2 = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) >>> 0;
+      hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = bb; bb = a; a = (t1 + t2) >>> 0;
+    }
+    h[0] = (h[0]! + a) >>> 0; h[1] = (h[1]! + bb) >>> 0; h[2] = (h[2]! + c) >>> 0; h[3] = (h[3]! + d) >>> 0;
+    h[4] = (h[4]! + e) >>> 0; h[5] = (h[5]! + f) >>> 0; h[6] = (h[6]! + g) >>> 0; h[7] = (h[7]! + hh) >>> 0;
+  }
+  return h.map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+/** "sha256:" + hex of the canonical JSON (keys sorted, as bim-kernel's canonicalJson). */
+const sha = (part: unknown) => `sha256:${sha256Hex(JSON.stringify(sortKeys(part)))}`;
+
+const keys = ["slot-end-gap", "slot-flank-gap", "lower-stroke-gap", "upper-stroke-gap", "spring-load", "return-torque"] as const;
+type Key = typeof keys[number];
+type State = "met" | "short" | "not proven";
+type Stop = "unsupported-range" | "unsupported-input" | "subdivision-limit" | "witnessed-limit";
+type Input = {
+  range: Iv; radiusMm: number; pinRadiusMm: number; slotHalfLengthMm: number; slotHalfWidthMm: number;
+  strokeMm: Iv; preloadN: number; rateNPerMm: number; maxReturnTorqueNm: number; maxDepth: number;
+};
+type Point = { t: number; row: Key; stored: Iv };
+type Cell = { range: Iv; stored: Record<Key, Iv> };
+
+function obj(x: unknown): x is Obj {
+  return typeof x === "object" && x !== null && !Array.isArray(x);
+}
+function num(x: unknown): x is number { return typeof x === "number" && Number.isFinite(x); }
+function pair(x: unknown): x is Iv { return Array.isArray(x) && x.length === 2 && num(x[0]) && num(x[1]); }
+function shape(x: unknown, fields: readonly string[]): x is Obj {
+  return obj(x) && Object.keys(x).length === fields.length
+    && fields.every((k) => Object.prototype.hasOwnProperty.call(x, k));
+}
+const fields = ["range", "radiusMm", "pinRadiusMm", "slotHalfLengthMm", "slotHalfWidthMm", "strokeMm", "preloadN", "rateNPerMm", "maxReturnTorqueNm", "maxDepth"];
+function data(x: unknown): x is Input {
+  return shape(x, fields) && fields.every((k) => k === "range" || k === "strokeMm" ? pair(x[k]) : num(x[k]));
+}
+const bounded = (n: number, signed = false) => n >= (signed ? -1e6 : 0) && n <= 1e6;
+function problem(i: Input): Stop | null {
+  if (![i.radiusMm, i.pinRadiusMm, i.slotHalfLengthMm, i.slotHalfWidthMm].every((n) => bounded(n) && n > 0)
+      || ![i.preloadN, i.rateNPerMm, i.maxReturnTorqueNm].every((n) => bounded(n))
+      || !i.strokeMm.every((n) => bounded(n, true)) || i.strokeMm[0] > i.strokeMm[1]
+      || !(i.maxDepth >= 0 && i.maxDepth <= 12 && Number.isInteger(i.maxDepth))) return "unsupported-input";
+  return i.range[0] >= 0 && i.range[1] <= 1 && i.range[0] < i.range[1] ? null : "unsupported-range";
+}
+
+// Rump outward step, restated using IEEE 754 constants. No Math trig, epsilon tolerance, or shared arithmetic.
+const u = 2 ** -53, epsilon = 2 ** -1074, pad = u * (1 + 2 * u);
+function widen(a: number, b: number): Iv {
+  return [a - (Math.abs(a) * pad + epsilon), b + (Math.abs(b) * pad + epsilon)];
+}
+const fixed = (n: number): Iv => [n, n];
+const plus = ([a, b]: Iv, [c, d]: Iv) => widen(a + c, b + d);
+const diff = ([a, b]: Iv, [c, d]: Iv) => widen(a - d, b - c);
+const overPositive = ([a, b]: Iv): Iv => widen(1 / b, 1 / a);
+function times([a, b]: Iv, [c, d]: Iv): Iv {
+  const ac = a * c, ad = a * d, bc = b * c, bd = b * d;
+  return widen(Math.min(ac, ad, bc, bd), Math.max(ac, ad, bc, bd));
+}
+
+function pin(r: number, t: number): { x: Iv; y: Iv } {
+  if (t === 0) return { x: [r, r], y: [0, 0] };
+  if (t === 1) return { x: [0, 0], y: [r, r] };
+  const square = widen(t * t, t * t);
+  const inv = overPositive(plus([1, 1], square));
+  // tan(theta/2) circle chart. Each operand encloses the closed form independently.
+  return {
+    x: times([r, r], times(diff([1, 1], square), inv)),
+    y: times([r, r], times([t + t, t + t], inv)),
+  };
+}
+function rowsFor(i: Input, [lo, hi]: Iv): Record<Key, Iv> {
+  const a = pin(i.radiusMm, lo), b = pin(i.radiusMm, hi);
+  const stroke: Iv = [Math.max(0, b.x[0]), Math.min(i.radiusMm, a.x[1])];
+  const ordinate: Iv = [Math.max(0, a.y[0]), Math.min(i.radiusMm, b.y[1])];
+  const load = i.rateNPerMm === 0 ? fixed(i.preloadN) : plus(fixed(i.preloadN), times(fixed(i.rateNPerMm), stroke));
+  const moment = load[1] === 0 || ordinate[1] === 0 ? fixed(0) : times(times(load, ordinate), overPositive([1000, 1000]));
+  const aGap = diff(stroke, fixed(i.strokeMm[0])), bGap = diff(fixed(i.strokeMm[1]), stroke);
+  return {
+    "slot-end-gap": diff(fixed(i.slotHalfLengthMm), plus(fixed(i.pinRadiusMm), ordinate)),
+    "slot-flank-gap": i.slotHalfWidthMm === i.pinRadiusMm ? fixed(0) : diff(fixed(i.slotHalfWidthMm), fixed(i.pinRadiusMm)),
+    "lower-stroke-gap": stroke[0] === i.strokeMm[0] ? [0, aGap[1]] : aGap,
+    "upper-stroke-gap": stroke[1] === i.strokeMm[1] ? [0, bGap[1]] : bGap,
+    "spring-load": [Math.max(0, load[0]), load[1]],
+    "return-torque": [Math.max(0, moment[0]), moment[1]],
+  };
+}
+function rederive(i: Input) {
+  const cells: Cell[] = [];
+  let failure: Point | null = null;
+  const early = problem(i);
+  const stack: { range: Iv; depth: number }[] = early ? [] : [{ range: i.range, depth: 0 }];
+  let stop = early;
+  while (stack.length) {
+    const next = stack.pop()!;
+    const [a, b] = next.range;
+    const vals = rowsFor(i, next.range);
+    if (keys.every((k) => k === "return-torque" ? vals[k][1] <= i.maxReturnTorqueNm : vals[k][0] >= 0)) {
+      cells.push({ range: next.range, stored: vals });
+      continue;
+    }
+    const m = a + (b - a) / 2;
+    for (const t of [a, m, b]) {
+      const p = rowsFor(i, [t, t]);
+      const k = keys.find((key) => key === "return-torque" ? p[key][0] > i.maxReturnTorqueNm : p[key][1] < 0);
+      if (k) {
+        failure = { t, row: k, stored: p[k] };
+        break;
+      }
+    }
+    if (failure) { stop = "witnessed-limit"; break; }
+    if (next.depth >= i.maxDepth || m <= a || m >= b) { stop = "subdivision-limit"; break; }
+    stack.push({ range: [m, b], depth: next.depth + 1 }, { range: [a, m], depth: next.depth + 1 });
+  }
+  const state: State = stop === null ? "met" : failure ? "short" : "not proven";
+  const verifiedRange: Iv | null = cells.length ? [i.range[0], cells[cells.length - 1]!.range[1]] : null;
+  const rows = keys.map((key) => ({
+    key,
+    relation: key === "return-torque" ? "≤" : "≥",
+    limit: key === "return-torque" ? i.maxReturnTorqueNm : 0,
+    units: key === "return-torque" ? "N·m" : key === "spring-load" ? "N" : "mm",
+    status: state === "met" ? "met" : failure?.row === key ? "short" : "not proven",
+  }));
+  return { state, stop, verifiedRange, cells, rows, failure };
+}
+
+function sameRange(a: unknown, b: Iv | null): boolean {
+  if (b === null) return a === null;
+  return pair(a) && a[0] === b[0] && a[1] === b[1];
+}
+function enclosed(given: unknown, own: Iv): given is Iv {
+  return pair(given) && given[0] <= own[0] && given[1] >= own[1];
+}
+export type HeldTrackReader =
+  | { readonly ok: true; readonly verdict: State; readonly checkedRange: Iv | null }
+  | { readonly ok: false; readonly reason: "shape" | "seal" | "physics" };
+
+export function checkHeldTrackWitness(w: unknown): HeldTrackReader {
+  const shapeBad = { ok: false, reason: "shape" } as const;
+  const physicsBad = { ok: false, reason: "physics" } as const;
+  if (!shape(w, ["schema", "kind", "travel", "obstacles", "travelDigest", "obstacleDigest", "digest", "storedDigest"])
+      || w.schema !== "mutiny.spatial/2" || w.kind !== "held-track") return shapeBad;
+  const { travel, obstacles, schema, kind, travelDigest, obstacleDigest, digest, storedDigest } = w;
+  if (!shape(travel, ["input", "stored", "verifiedRange"]) || !data(travel.input)
+      || !Array.isArray(travel.stored) || travel.stored.length > 2 ** 12
+      || !(travel.verifiedRange === null || pair(travel.verifiedRange))
+      || !shape(obstacles, ["verdict", "stop", "rows", "failure"]) || !Array.isArray(obstacles.rows)
+      || obstacles.rows.length !== keys.length) return shapeBad;
+  const f = obstacles.failure;
+  if (f !== null && (!shape(f, ["t", "row", "stored"]) || !num(f.t) || !pair(f.stored)
+      || !keys.some((k) => k === f.row))) return shapeBad;
+  for (const r of obstacles.rows) {
+    if (!shape(r, ["key", "relation", "limit", "units", "status"]) || typeof r.key !== "string" || typeof r.relation !== "string"
+        || !num(r.limit) || typeof r.units !== "string" || typeof r.status !== "string") return shapeBad;
+  }
+  for (const c of travel.stored) {
+    if (!shape(c, ["range", "stored"]) || !pair(c.range) || !shape(c.stored, keys)) return shapeBad;
+    const values = c.stored;
+    if (!keys.every((k) => pair(values[k]))) return shapeBad;
+  }
+  if (typeof obstacles.verdict !== "string" || !(obstacles.stop === null || typeof obstacles.stop === "string")) return shapeBad;
+
+  const header = { schema, kind, travelDigest, obstacleDigest };
+  const declaration = {
+    verdict: obstacles.verdict, stop: obstacles.stop, rows: obstacles.rows,
+    failure: f ? { t: f.t, row: f.row } : null,
+  };
+  if (travelDigest !== sha({ input: travel.input, verifiedRange: travel.verifiedRange })
+      || obstacleDigest !== sha(declaration) || digest !== sha(header)
+      || storedDigest !== sha({ ...header, travel, obstacles })) return { ok: false, reason: "seal" };
+  const independent = rederive(travel.input);
+  if (!sameRange(travel.verifiedRange, independent.verifiedRange) || travel.stored.length !== independent.cells.length
+      || obstacles.verdict !== independent.state || obstacles.stop !== independent.stop
+      || sha(obstacles.rows) !== sha(independent.rows)) return physicsBad;
+  const cap = travel.input.maxReturnTorqueNm;
+  if (f ? (!independent.failure || f.t !== independent.failure.t || f.row !== independent.failure.row
+      || !enclosed(f.stored, independent.failure.stored)
+      || !(f.row === "return-torque" ? f.stored[0] > cap : f.stored[1] < 0)) : independent.failure !== null) return physicsBad;
+  for (let k = 0; k < independent.cells.length; k++) {
+    const cell = independent.cells[k]!;
+    const given = travel.stored[k] as { range: Iv; stored: Record<Key, Iv> };
+    if (!sameRange(given.range, cell.range) || keys.some((j) => {
+      const bounds = given.stored[j];
+      return !enclosed(bounds, cell.stored[j]) || !(j === "return-torque" ? bounds[1] <= cap : bounds[0] >= 0);
+    })) return physicsBad;
+  }
+  return { ok: true, verdict: independent.state, checkedRange: independent.verifiedRange };
+}
