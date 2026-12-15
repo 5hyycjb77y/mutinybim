@@ -46,3 +46,13 @@ export const acoustics = {
     return onWorking(ctx, "acoustics.takeoff", (model) => treatmentTakeoff(model.elements, ids));
   },
 };
+
+/** Keep the result names in the generated script declarations available to package consumers. */
+export type ReflectionResult = ReturnType<typeof acoustics.paths>;
+export type ReflectionPointMm = Extract<ReflectionResult, { status: "Geometry only" }>["speakerMm"];
+export type RoomResponse = ReturnType<typeof acoustics.response>;
+export type ListeningComparison = ReturnType<typeof acoustics.compareMaps>;
+export type ReadingReview = ReturnType<typeof acoustics.reviewReading>;
+export type DecayDifference = ReturnType<typeof acoustics.compareDecay>;
+export type OctaveDecay = ReturnType<typeof acoustics.decay>[number];
+export type EarlyTrace = ReturnType<typeof acoustics.trace>;
