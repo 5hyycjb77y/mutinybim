@@ -26,7 +26,7 @@ Certify a declared spatial mechanism in metres and degrees. Use a driver box, Be
 jointGraph(request: GraphRequest): GraphWitness
 ```
 
-Topics: moves, joint graph, spatial loop, Krawczyk, moving body collision, mechanism, transmission, reachability, clearance, Bernstein path, crane
+Topics: moves, joint graph, spatial loop, Krawczyk, moving body collision, mechanism, transmission, reachability, clearance, Bernstein path, crane, backlash, lead screw, bevel gear, cam profile, sheaves
 
 <details><summary>Example script</summary>
 

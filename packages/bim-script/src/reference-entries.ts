@@ -2537,7 +2537,7 @@ export default defineScript({
     summary: "Certify a declared spatial mechanism in metres and degrees. Use a driver box, Bernstein path with a tolerance tube, or reachability search. The receipt includes an assembly proof and separating planes for the listed moving body pairs. A failed search is Not proven. This pure calculation reads only the supplied graph. It makes no claim about unlisted project geometry. See the lantern-crossing example.",
     signature: "jointGraph(request: GraphRequest): GraphWitness",
     example: KIT_EXAMPLE_SOURCES["lantern-crossing"]!,
-    topics: ["moves", "joint graph", "spatial loop", "Krawczyk", "moving body collision", "mechanism", "transmission", "reachability", "clearance", "Bernstein path", "crane"],
+    topics: ["moves", "joint graph", "spatial loop", "Krawczyk", "moving body collision", "mechanism", "transmission", "reachability", "clearance", "Bernstein path", "crane", "backlash", "lead screw", "bevel gear", "cam profile", "sheaves"],
   },
   {
     name: "checks.move",
