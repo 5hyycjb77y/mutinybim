@@ -48,6 +48,7 @@ function propose(g: JointGraph, d: Box, start: readonly number[]): Inclusion3 | 
 const axes: Triple[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const vec = (a: readonly number[]): Triple => [a[0]!, a[1]!, a[2]!];
 function centre(s: Shape3): Triple {
+  if (s.kind === "cylinder") return [s.center[0], s.center[1], s.height ? midpoint3(s.height) : 0];
   if (s.kind === "box") return s.center;
   const v = s.kind === "capsule" ? [s.a, s.b] : s.vertices;
   return vec(axes.map((_, i) => v.reduce((sum, x) => sum + x[i]! / v.length, 0)));
@@ -102,6 +103,20 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
             const bad = row.relation === ">" ? h <= t : row.relation === ">=" ? h < t : l > t;
             if (!ok) clear = false;
             if (bad) fail = true;
+          }
+          if (!depth && !g.seed.length && q.motion.kind === "box" && pairs.unresolved && !leaf.contact) {
+            // A single pin can settle a large explicit box. Search a fixed
+            // low-discrepancy sequence, then recheck actual strict interior.
+            for (let k = 1; k <= 48; k++) {
+              const at = d.map(([a, b], i) => {
+                const base = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37][i]!;
+                let n = k, t = 0, step = 1 / base;
+                while (n) { t += n % base * step; step /= base; n = Math.floor(n / base); }
+                return Math.min(b, Math.max(a, a * (1 - t) + b * t));
+              });
+              const point = planes(g, evaluateGraph(g, pin(at), []), cert).leaf.contact;
+              if (point) { leaf.contact = { ...point, pin: at }; break; }
+            }
           }
           if ((clear && !pairs.unresolved) || fail || leaf.contact) {
             start = middle(image);

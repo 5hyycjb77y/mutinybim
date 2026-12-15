@@ -2421,8 +2421,9 @@ export type Constraint3 =
 export interface Reading3 { id: string; value: Scalar; relation: ">=" | "<=" | ">"; limit: number }
 export type Shape3 = { kind: "box"; center: Triple; half: Triple }
   | { kind: "capsule"; a: Triple; b: Triple; radius: number }
-  | { kind: "hull"; vertices: readonly Triple[] };
-export interface Body3 { id: string; frame: number; shape: Shape3 }
+  | { kind: "cylinder"; center: readonly [number, number]; radius: number; height?: Band }
+  | { kind: "hull"; vertices: readonly Triple[]; throughZ?: boolean };
+export interface Body3 { id: string; frame: number; shape: Shape3; envelopeOnly?: boolean }
 export interface JointGraph {
   drivers: readonly { id: string; range: Band }[];
   joints: readonly Joint3[];
@@ -2448,7 +2449,7 @@ export interface Inclusion3 { box: readonly Band[]; inverse: readonly (readonly 
 export interface Leaf3 {
   inclusion: Inclusion3 | null;
   planes: readonly (Triple | null)[];
-  contact?: { pair: number; point: Triple };
+  contact?: { pair: number; point: Triple; pin?: readonly number[] };
 }
 export type GraphTree = Leaf3 | { split: number; cut: number; left: GraphTree; right: GraphTree };
 export interface GraphWitness {

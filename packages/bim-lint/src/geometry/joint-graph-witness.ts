@@ -25,8 +25,9 @@ export type Constraint3 =
 export interface Reading3 { id: string; value: Scalar; relation: ">=" | "<=" | ">"; limit: number }
 export type Shape3 = { kind: "box"; center: Triple; half: Triple }
   | { kind: "capsule"; a: Triple; b: Triple; radius: number }
-  | { kind: "hull"; vertices: readonly Triple[] };
-export interface Body3 { id: string; frame: number; shape: Shape3 }
+  | { kind: "cylinder"; center: readonly [number, number]; radius: number; height?: Band }
+  | { kind: "hull"; vertices: readonly Triple[]; throughZ?: boolean };
+export interface Body3 { id: string; frame: number; shape: Shape3; envelopeOnly?: boolean }
 export interface JointGraph {
   drivers: readonly { id: string; range: Band }[];
   joints: readonly Joint3[];
@@ -52,7 +53,7 @@ export interface Inclusion3 { box: readonly Band[]; inverse: readonly (readonly 
 export interface Leaf3 {
   inclusion: Inclusion3 | null;
   planes: readonly (Triple | null)[];
-  contact?: { pair: number; point: Triple };
+  contact?: { pair: number; point: Triple; pin?: readonly number[] };
 }
 export type GraphTree = Leaf3 | { split: number; cut: number; left: GraphTree; right: GraphTree };
 export interface GraphWitness {
@@ -158,7 +159,16 @@ interface Pose { r: D[][]; t: D[] }
 const id = xyz.map(i => xyz.map(k => N(i === k ? 1 : 0)));
 const ground: Pose = { r: id, t: xyz.map(() => N(0)) };
 const apply = (f: Pose, v: D[]) => f.r.map((row, i) => sum(f.t[i]!, dot(row, v)));
-const rotate = (a: D[][], b: D[][]) => { const cols = transpose(b); return a.map(row => cols.map(col => dot(row, col))); };
+const rotate = (a: D[][], b: D[][]) => {
+  const cols = transpose(b);
+  return a.map(row => cols.map(col => {
+    const v = dot(row, col);
+    // Products of proper rotations have unit columns. Intersect the
+    // range only, never the derivative, with that algebraic invariant.
+    v.v = [max(-1, v.v[0]), min(1, v.v[1])];
+    return v;
+  }));
+};
 const compose = (a: Pose, b: Pose): Pose => ({ r: rotate(a.r, b.r), t: apply(a, b.t) });
 function inverse(a: Pose): Pose {
   const r = transpose(a.r);
@@ -278,10 +288,12 @@ export function graphGrammar(g: JointGraph) {
     check(finite(row.limit) && [">", ">=", "<="].includes(row.relation)); scalar(row.value);
   }
   for (const b of bodies) {
-    const s = b.shape; check(frame(b.frame));
+    const s = b.shape; check(frame(b.frame) && (b.envelopeOnly === undefined || typeof b.envelopeOnly === "boolean"));
     if (s.kind === "box") check(vec(s.center) && vec(s.half) && s.half.every(v => v > 0));
     else if (s.kind === "capsule") check(vec(s.a) && vec(s.b) && finite(s.radius) && s.radius > 0);
-    else check(s.kind === "hull" && s.vertices.length >= 4 && s.vertices.length <= 128 && s.vertices.every(vec));
+    else if (s.kind === "cylinder") check(tuple(s.center, 2) && finite(s.radius) && s.radius > 0 && (!s.height || band(s.height)));
+    else check(s.kind === "hull" && s.vertices.length >= 4 && s.vertices.length <= 128 && s.vertices.every(vec) &&
+      (s.throughZ === undefined || typeof s.throughZ === "boolean"));
   }
   for (const x of pairs) check(tuple(x, 2) && x[0] !== x[1] && x.every(i => index(i, bodies.length)));
   for (const h of hooks?.inflate ?? []) { check(index(h.body, bodies.length)); scalar(h.radius); }
@@ -491,7 +503,7 @@ function criteria(g: JointGraph, state: State3): Result3 {
   }
   return { stop, failure: null };
 }
-function assess(g: JointGraph, state: State3, leaf: Leaf3): Result3 {
+function assess(g: JointGraph, state: State3, leaf: Leaf3, pinBox?: Box): Result3 {
   const result = criteria(g, state);
   check(leaf.planes.length === g.pairs.length, "missing pair");
   let contact = false;
@@ -500,7 +512,11 @@ function assess(g: JointGraph, state: State3, leaf: Leaf3): Result3 {
     if (!pair) { check(normal === null && leaf.contact?.pair !== i, "excluded pair"); continue; }
     if (normal !== null) check(pair.separates(normal), "invalid separating plane");
     else if (leaf.contact?.pair === i) {
-      check(pair.penetrates(leaf.contact.point), "point outside body");
+      const { point, pin } = leaf.contact;
+      if (pin !== undefined) {
+        check(pinBox && !g.seed.length && tuple(pin, pinBox.length) && pin.every((v, k) => inside(p(v), pinBox[k]!)), "invalid contact pin");
+        check(pairGeometry(g, evaluateGraph(g, pin.map(p), []), i)?.penetrates(point), "point outside pinned body");
+      } else check(pair.penetrates(point), "point outside body");
       contact = true;
     } else result.stop ??= "clearance unresolved";
   }
@@ -574,7 +590,7 @@ export function replayGraph(q: GraphRequest, route: readonly Segment3[], proof: 
       if (!connected) stop ??= seen.length ? "branch face not certified" : "assembly seed not certified";
       seen.push({ box, segment: seg, cert });
     }
-    const result = assess(g, evaluateGraph(g, d, k.image), t);
+    const result = assess(g, evaluateGraph(g, d, k.image), t, q.motion.kind === "box" ? d : undefined);
     if (connected && result.failure && !failure) {
       const endpoint = q.motion.kind !== "reach" || (!seg && box[0]![0] === 0) ||
         (seg === roots.length - 1 && box[0]![1] === 1 && !g.seed.length);
@@ -611,7 +627,12 @@ const hullOf = (a: I[]): I => [min(...a.map(x => x[0])), max(...a.map(x => x[1])
 const norm2 = (v: I[]) => v.map(sq).reduce(add, Z);
 function projection(s: Shape3, direction: I[]): I {
   const along = (v: Triple) => product(direction, v.map(p));
-  if (s.kind === "hull") return hullOf(s.vertices.map(along));
+  if (s.kind === "hull") return s.throughZ && !zero(direction[2]!) ? [-Infinity, Infinity] : hullOf(s.vertices.map(along));
+  if (s.kind === "cylinder") {
+    if (!s.height && !zero(direction[2]!)) return [-Infinity, Infinity];
+    const xy = direction.slice(0, 2), r = mul(root(norm2(xy)), p(s.radius));
+    return add(add(product(xy, s.center.map(p)), mul(direction[2]!, s.height ?? Z)), [-r[1], r[1]]);
+  }
   const centre = s.kind === "box" ? along(s.center) : hullOf([along(s.a), along(s.b)]);
   const r = s.kind === "box" ? product(direction.map(([l, h]) => p(max(abs(l), abs(h)))), s.half.map(p))
     : mul(root(norm2(direction)), p(s.radius));
@@ -626,6 +647,11 @@ function signed(a: I[], b: I[], c: I[], d: I[]) {
   }));
 }
 function interior(shape: Shape3, point: I[]) {
+  if (shape.kind === "cylinder") {
+    const z = point[2]!;
+    return (!shape.height || (shape.height[0] < z[0] && z[1] < shape.height[1])) &&
+      norm2(diff(point.slice(0, 2), shape.center.map(p)))[1] < sq(p(shape.radius))[0];
+  }
   if (shape.kind === "box") return point.every((v, i) => {
     const [l, h] = sub(v, p(shape.center[i]!));
     return -shape.half[i]! < l && h < shape.half[i]!;
@@ -639,6 +665,10 @@ function interior(shape: Shape3, point: I[]) {
   // Strict barycentric signs in any inscribed tetrahedron suffice. Bound
   // the search even for dense hulls. Misses leave the pair unresolved.
   const vertices = shape.vertices.slice(0, 12).map(v => v.map(p));
+  const limits = xyz.map(i => hullOf(vertices.map(v => v[i]!)));
+  if (point.some((v, i) => v[0] <= limits[i]![0] || v[1] >= limits[i]![1])) return false;
+  if (Array.from({ length: 8 }, (_, mask) => shape.vertices.some(v =>
+    xyz.every(i => v[i] === limits[i]![(mask >> i) & 1]))).every(Boolean)) return true;
   for (let i = 0; i < vertices.length; i++) for (let j = 0; j < i; j++)
     for (let k = 0; k < j; k++) for (let m = 0; m < k; m++) {
       const a = vertices[i]!, b = vertices[j]!, c = vertices[k]!, d = vertices[m]!;
@@ -667,7 +697,7 @@ export function pairGeometry(g: JointGraph, state: State3, i: number) {
       (add(left, gap)[1] < right[0] || add(right, gap)[1] < left[0]);
   }
   function penetrates(v: Triple) {
-    if (!tuple(v, 3) || !interior(a.shape, v.map(p))) return false;
+    if (a.envelopeOnly || b.envelopeOnly || !tuple(v, 3) || !interior(a.shape, v.map(p))) return false;
     const delta = diff(v.map(p), asI(f.t));
     // Never infer a collision from envelope inflation alone.
     return interior(b.shape, transpose(f.r).map(col => product(asI(col), delta)));
@@ -713,7 +743,7 @@ export function graphDrawing(w: GraphWitness) {
   const state = evaluateGraph(g, d, cert.box);
   return g.bodies.map(b => {
     const f = b.frame < 0 ? ground : state.frames[b.frame]!, s = b.shape;
-    check(s.kind !== "capsule", "curved IFC solid needs a receiving primitive");
+    check(s.kind === "box" || (s.kind === "hull" && !s.throughZ), "IFC needs a bounded polyhedron");
     const vertices = s.kind === "hull" ? s.vertices.map(v => v.map(N)) :
       s.kind === "box" ? Array.from({ length: 8 }, (_, k) =>
         s.center.map((v, i) => C(add(p(v), p((k & (1 << i) ? 1 : -1) * s.half[i]!))))) : [];
