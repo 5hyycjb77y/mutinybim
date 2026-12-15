@@ -41,6 +41,8 @@ interface Replay {
   readonly source: string;
 }
 const results = new Map<string, Replay>();
+const records = new Map<string, ReturnType<typeof solveGraph>>();
+const started = performance.now();
 const handLists: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   SPATIAL_COVERED, PAVED_CHAIN, TIER_3D, TIER_C, READ_S, READ_E, JUDGED_3D, CAM_CROSSED,
 };
@@ -53,11 +55,11 @@ const loopRows: Readonly<Record<string, "sarrus" | "origami" | "rzeppa" | "delta
 const planarRows: readonly PaveNdExample[] = ["M087", "M128", "M147", "M186", "M247", "M280", "M281", "M360"];
 const tierRows = new Set<string>(TIER_MACHINES);
 
-function replay(request: GraphRequest, old: Replay["old"], exactGeometry: boolean, source: string, legacyMs = 0): Replay {
+function replay(id: string, request: GraphRequest, old: Replay["old"], exactGeometry: boolean, source: string, legacyMs = 0): Replay {
   const began = performance.now();
   const witness = solveGraph(request), read = readGraph(JSON.parse(JSON.stringify(witness)), request);
-  const raw = read.status === "ok" ? read.summary.verdict : "not_proven";
-  const graph = raw;
+  const graph = read.status === "ok" ? read.summary.verdict : "not_proven";
+  if (process.argv.includes("--receipts")) records.set(id, witness);
   return {
     old, graph, reader: read.status, ...(read.status === "rejected" ? { reason: read.reason } : {}),
     elapsedMs: performance.now() - began, legacyMs, exactGeometry, source,
@@ -65,7 +67,7 @@ function replay(request: GraphRequest, old: Replay["old"], exactGeometry: boolea
 }
 
 function attempt(id: string, projection: { request: GraphRequest; exactGeometry: boolean; source: string }, old: Verdict, legacyMs: number) {
-  try { results.set(id, replay(projection.request, old, projection.exactGeometry, projection.source, legacyMs)); }
+  try { results.set(id, replay(id, projection.request, old, projection.exactGeometry, projection.source, legacyMs)); }
   catch (e) {
     results.set(id, { old, graph: "not_proven", reader: "rejected", reason: String(e), elapsedMs: 0, legacyMs: 0,
       exactGeometry: projection.exactGeometry, source: projection.source });
@@ -107,7 +109,7 @@ for (const [id, [request, scope]] of Object.entries(survey)) {
     // include both, so an independently witnessed short row blocks the question.
     old = before.rows.some(r => r.status === "short") ? "blocked" : before.verdict;
   }
-  results.set(id, replay(request, old, old !== "—", scope, performance.now() - t));
+  results.set(id, replay(id, request, old, old !== "—", scope, performance.now() - t));
 }
 
 function relation(r: Replay): string {
@@ -149,6 +151,8 @@ const exactSame = ids.filter((id) => {
   return result?.reader === "ok" && result.exactGeometry && result.old === result.graph;
 }).length;
 
+const seconds = (performance.now() - started) / 1000;
+const slowest = [...results].sort((a, b) => b[1].elapsedMs - a[1].elapsedMs)[0]!;
 const lines = [
   "# Joint-graph census and replay",
   "",
@@ -157,6 +161,7 @@ const lines = [
   `- Rows in the named hand lists: ${ids.length}`,
   `- Row fixtures replayed by the graph reader: ${graphReplayed}`,
   `- Matching comparisons on the stated questions (including synthetic settings): ${exactSame}`,
+  `- Timed corpus including earlier engines and recount: ${seconds.toFixed(2)} s. Slowest graph and replay: ${slowest[0]} at ${slowest[1].elapsedMs.toFixed(2)} ms.`,
   `- Legacy strict counts: ${strict.fully} fully, ${strict.declared} declared, ${strict.partly} partly, ${strict.not} not` ,
   `- Legacy compose counts: ${composed.fully} fully, ${composed.declared} declared, ${composed.partly} partly, ${composed.not} not` ,
   `- Strict and compose totals match on the current catalog: ${equal ? "yes" : "no"}`,
@@ -170,10 +175,10 @@ const lines = [
   "",
   "The solver checks only the declared parts and rows. No evidence is admitted and no hand list is retired.",
 ];
-process.stdout.write(lines.join("\n") + "\n");
+process.stdout.write((process.argv.includes("--receipts") ? JSON.stringify(Object.fromEntries(records)) : lines.join("\n")) + "\n");
 // Make the full row exercise executable as a regression. An honest stop
 // is valid evidence but signals a change from the current green fixtures.
-if (!equal || ids.length !== graphReplayed || ids.some(id => {
+if (!equal || ids.length !== graphReplayed || seconds >= 300 || slowest[1].elapsedMs >= 10000 || ids.some(id => {
   const r = results.get(id)!;
   return r.graph === "not_proven" || (r.old !== "—" && r.old !== r.graph);
 })) process.exitCode = 1;
