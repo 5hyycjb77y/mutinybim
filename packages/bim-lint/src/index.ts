@@ -95,3 +95,5 @@ export { metalCell, plateGate, solidPlateCentre, timoshenkoCentre, linearAnnulus
 export { checkDiaphragmWitness, type DiaphragmCheck, type DiaphragmFault } from "./geometry/diaphragm-witness";
 export { proveRegulator, type RegulatorAnswer, type RegulatorFixture, type RegulatorWitness, type RubberDiaphragm } from "./geometry/diaphragm-regulator";
 export { COVERED_ON_DECLARED_DATA, DECLARED_DEFEATERS, curveEnclosure, declaredRows, recordProblem, type DeclaredCurve, type DeclaredCurveRecord, type DeclaredRow } from "./geometry/declared-curve";
+export { flankStrain, foldStrain, gradeRel, peristalticProblem, provePeristaltic, PERISTALTIC_ASSUMES, PERISTALTIC_ROWS, PUMP_DEFEATERS, PUMP_SCHEMA, type DeclaredLife, type HoseRing, type HoseRubber, type PeristalticFixture, type PumpAnswer, type PumpRow, type PumpStop, type PumpWitness } from "./geometry/elastic-pumps";
+export { checkPumpWitness, pumpSha, type PumpCheck, type PumpFault } from "./geometry/elastic-pumps-witness";
