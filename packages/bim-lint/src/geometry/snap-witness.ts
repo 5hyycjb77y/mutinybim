@@ -83,7 +83,19 @@ const near = (a: number, b: unknown) => fin(b) && Math.abs(a - b) <= SLACK * Mat
 /** π: Math.PI is the double just below it. */
 const PI: Iv = [Math.PI, nextUp(Math.PI)];
 const PI2 = sqr(PI), PI3 = mul(PI2, PI), PI4 = sqr(PI2);
-const SQRT12 = sqrtIv(pt(12));
+const SQRT12 = sqrtIv(pt(12)), SQRT3 = sqrtIv(pt(3));
+function widen8(v: number): Iv { let lo = v, hi = v; for (let i = 0; i < 8; i++) { lo = nextDown(lo); hi = nextUp(hi); } return [lo, hi]; }
+/** sin over an interval of radians: the ends widened by 8 ulps (ECMA-262 bounds no libm), plus ±1 where a peak may fall. */
+function sinIv(t: Iv): Iv {
+  if (!(t[1] - t[0] < 6)) return [-1, 1];
+  const a = widen8(Math.sin(t[0])), b = widen8(Math.sin(t[1]));
+  let lo = Math.min(a[0], b[0]), hi = Math.max(a[1], b[1]);
+  const slack = 1e-9 * Math.max(1, Math.abs(t[0]), Math.abs(t[1]));
+  const hits = (off: number) => { const k = Math.ceil((t[0] - slack - off) / (2 * Math.PI)); return off + 2 * k * Math.PI <= t[1] + slack; };
+  if (hits(Math.PI / 2)) hi = 1;
+  if (hits(-Math.PI / 2)) lo = -1;
+  return [Math.max(-1, lo), Math.min(1, hi)];
+}
 
 // ---------------------------------------------------------------- own canonical JSON + SHA-256
 function sortKeys(v: unknown): unknown {
@@ -451,6 +463,170 @@ function checkConstantForce(w: W): SnapCheck {
   return e ? fail("rows", e) : { ok: true, kind: "constant-force", status: "certified", rows: statusMap(rows) };
 }
 
+// ---------------------------------------------------------------- the mousetrap
+/**
+ * mousetrap: the snap proof first (its own claims and rows, as for kind "snap"), then every row in own arithmetic:
+ * fires from its own fold bracket and travel; the released energy from its own detent boxes; the material rows from
+ * its own strain samples over the stored graded path (which must hold its own cocked … landing range), E applied once
+ * after the reduction, validity first, Langer, Goodman with the compressive mean clamped and the sub-cycle envelope,
+ * a finite record never "infinite" and never past its cycles, no defaulted factor; clearance from its own energy bound
+ * over every mode (Σ_{n≥2} n⁻⁴ = π⁴/90 − 1) and its own fired detent; then validity gates the elastic rows.
+ */
+const TAIL_MODES = 0.16465, PATH_CELLS = 32, REACH_CELLS = 256;
+const cellsOwn = (a: number, b: number, n: number): Iv[] => Array.from({ length: n }, (_, i) => [a + ((b - a) * i) / n, i === n - 1 ? b : a + ((b - a) * (i + 1)) / n] as Iv);
+const absIv = (a: Iv): Iv => (a[0] >= 0 ? a : a[1] <= 0 ? neg(a) : [0, Math.max(-a[0], a[1])]);
+const imax = (a: Iv, b: Iv): Iv => [Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+const imin = (a: Iv, b: Iv): Iv => [Math.min(a[0], b[0]), Math.min(a[1], b[1])];
+const energyOwn = (x: Iv, p: Par) => add(mul(pt(0.5), sqr(sub(x, p.H))), mul(pt(1 / 16), sqr(S(x, p))));
+function fibre(x: Iv, sign: number, p: Par): Iv {
+  const bend = mul(SQRT3, sub(x, p.H));
+  return mul(p.epsU, add(sign === 1 ? bend : neg(bend), mul(pt(0.25), S(x, p))));
+}
+function turnsOwn(samples: readonly Iv[]): number {
+  const s = [...samples, samples[0]!];
+  let dir = 0, first = 0, n = 0, pLo = s[0]![0], tHi = s[0]![1];
+  for (let i = 1; i < s.length; i++) {
+    const [lo, hi] = s[i]!;
+    if (dir === 0) { if (lo > tHi) { dir = first = 1; pLo = lo; } else if (hi < pLo) { dir = first = -1; tHi = hi; } else { pLo = Math.max(pLo, lo); tHi = Math.min(tHi, hi); } }
+    else if (dir === 1) { if (hi < pLo) { n++; dir = -1; tHi = hi; } else pLo = Math.max(pLo, lo); }
+    else if (lo > tHi) { n++; dir = 1; pLo = lo; } else tHi = Math.min(tHi, hi);
+  }
+  if (first !== 0 && dir !== first) n++;
+  return n;
+}
+function materialBad(m: W): boolean {
+  if (!m || !(["E", "Sy", "Sut", "density"] as const).every((k) => cited(m[k]))) return true;
+  if (!cited(m.nu, false) || !(m.nu.band[0] >= 0 && m.nu.band[1] < 0.5) || !(m.Sut.band[1] >= m.Sy.band[0])) return true;
+  const e = m.endurance;
+  if (!e || (e.kind === "knee" ? !cited(e.Se) : e.kind === "finite" ? !(cited(e.Sf) && fin(e.cycles) && e.cycles >= 1) : true)) return true;
+  const d = m.derating;
+  if (!d) return true;
+  if (d.kind === "marin") return !(["ka", "kb", "kc", "kd", "ke", "Kf"] as const).every((k) => cited(d[k])) || !(d.Kf.band[0] >= 1);
+  return d.kind !== "component" || !(typeof d.source === "string" && d.source.length > 0);
+}
+/** The four material rows from strain histories (E applied after the reduction) and the strain peak. */
+function materialOwn(m: W, fac: W | undefined, life: W | undefined, E: Iv, peak: Iv, hists: readonly (readonly Iv[])[]): Row[] {
+  const npr = (id: string, value: Iv = [0, 0]): Row => ({ id, status: "not_proven", value, limit: 0 });
+  const rl = m?.reversibleLimit;
+  const validity: Row = cited(rl) ? { id: "model-validity", status: gradeOwn(peak, rl.band), value: peak, limit: rl.band[0] } : { id: "model-validity", status: "not_proven", value: peak, limit: 0 };
+  if (materialBad(m)) return [validity, npr("design-margin-yield"), npr("first-cycle-yield"), npr("fatigue")];
+  if (validity.status !== "met") return [validity, npr("design-margin-yield", peak), npr("first-cycle-yield"), npr("fatigue")];
+  const out: Row[] = [validity];
+  const ny = fac?.ny, nf = fac?.nf;
+  if (factorOk(ny)) { const a = div(m.Sy.band, pt(ny)); out.push({ id: "design-margin-yield", status: gradeOwn(peak, a), value: peak, limit: a[0] }); }
+  else out.push(npr("design-margin-yield", peak));
+  const cyc = hists.map((s) => {
+    let mx = s[0]!, mn = s[0]!;
+    for (const x of s) { mx = imax(mx, x); mn = imin(mn, x); }
+    const mean = mul(pt(0.5), add(mx, mn)), a = mul(pt(0.5), sub(mx, mn)), amp = mul(E, [Math.max(0, a[0]), Math.max(0, a[1])]);
+    return { mx: mul(E, mx), mn: mul(E, mn), mean: mul(E, mean), amp: [Math.max(0, amp[0]), amp[1]] as Iv, turns: turnsOwn(s) };
+  });
+  if (factorOk(ny)) {
+    let w: Iv = [0, 0]; for (const c of cyc) w = imax(w, imax(absIv(c.mx), absIv(c.mn)));
+    const a = div(m.Sy.band, pt(ny));
+    out.push({ id: "first-cycle-yield", status: gradeOwn(w, a), value: w, limit: a[0] });
+  } else out.push(npr("first-cycle-yield"));
+  const lifeOk = life && (life.kind === "infinite" || (life.kind === "units" && fin(life.units) && life.units > 0));
+  if (!factorOk(nf) || !lifeOk) { out.push(npr("fatigue")); return out; }
+  const e = m.endurance, d = m.derating;
+  let Se: Iv = e.kind === "knee" ? e.Se.band : e.Sf.band;
+  if (d.kind === "marin") { for (const k of [d.ka, d.kb, d.kc, d.kd, d.ke]) Se = mul(Se, k.band); Se = div(Se, d.Kf.band); }
+  if (e.kind === "finite" && (life!.kind === "infinite" || cyc.some((c) => c.turns > 2 || life!.units > e.cycles))) { out.push(npr("fatigue")); return out; }
+  let w: Iv = [0, 0];
+  for (const c of cyc) {
+    const goodman = mul(pt(nf), add(div(c.amp, Se), div([Math.max(0, c.mean[0]), Math.max(0, c.mean[1])], m.Sut.band)));
+    const env = mul(pt(nf), div([Math.max(0, c.mx[0]), Math.max(0, c.mx[1])], m.Sut.band));
+    w = imax(w, imax(goodman, env));
+  }
+  out.push({ id: "fatigue", status: gradeOwn(w, [1, 1]), value: w, limit: 1 });
+  return out;
+}
+function checkMousetrap(w: W): SnapCheck {
+  const f = w.problem as W, c = w.claims as W;
+  if (!f || f.kind !== "mousetrap" || !c || !c.snap) return fail("problem", "not a mousetrap");
+  const o = snapOwn({ problem: { kind: "snap", strip: f.strip, ends: "pinned", load: { kind: "sine-pad" } }, claims: c.snap, proof: w.proof });
+  if ("ok" in o) return o;
+  const es = rowsMatch(c.snap.rows, o.rows);
+  if (es) return fail("rows", `snap: ${es}`);
+  const npr = (id: string): Row => ({ id, status: "not_proven", value: [0, 0], limit: 0 });
+  const stab = o.rows[0]!;
+  const MAT = ["model-validity", "design-margin-yield", "first-cycle-yield", "fatigue"];
+  const s = f.stop as W, ok = fin;
+  const fixtureOk = ok(f.trigger?.force) && f.trigger.force >= 0 && ok(f.trigger.travel) && f.trigger.travel >= 0 && ok(f.energyReq) && f.energyReq >= 0
+    && !!s && ok(s.x0) && ok(s.x1) && ok(s.z) && ok(s.clearance) && 0 <= s.x0 && s.x0 < s.x1 && s.x1 <= f.strip.L && s.z > 0 && s.clearance >= 0;
+  if (!fixtureOk) {
+    const rows = [stab, npr("fires"), npr("released-energy"), ...MAT.map(npr), npr("clearance")];
+    const e = rowsMatch(c.rows, rows);
+    return e ? fail("rows", e) : { ok: true, kind: "mousetrap", status: o.status, rows: statusMap(rows) };
+  }
+  const par = o.par, pr = w.proof as W;
+  const ck = o.cocked ? kraw(o.cocked.X, [0, 0], par, o.cocked.y) : null, fd = o.fired ? kraw(o.fired.X, [0, 0], par, o.fired.y) : null;
+  const certified = o.status === "certified";
+  // fires
+  let fires: Row;
+  if (certified && ck) {
+    const up = pr.up as W[], A: Iv = up.length ? up[up.length - 1]!.X : ck, W0 = o.wall!, lam = o.foldLam!;
+    const F: Iv = [mul(pt(lam[0]), par.Fu)[0], mul(pt(lam[1]), par.Fu)[1]];
+    const T = mul(par.r, [sub(pt(A[0]), pt(ck[1]))[0], sub(pt(W0[0]), pt(ck[0]))[1]]);
+    const tr = f.trigger, short = tr.force < F[0] || tr.travel < T[0], met = tr.force >= F[1] && tr.travel >= T[1];
+    fires = { id: "fires", status: short ? "short" : met ? "met" : "not_proven", value: F, limit: tr.force };
+  } else fires = o.status === "no-fold" ? { id: "fires", status: "short", value: [0, 0], limit: f.trigger.force } : npr("fires");
+  // energy
+  let energy: Row;
+  if (ck && fd) {
+    const rel = mul(par.Eu, sub(energyOwn(ck, par), energyOwn(fd, par))), bend = mul(par.Eu, sub(mul(pt(0.5), sqr(sub(ck, par.H))), mul(pt(0.5), sqr(sub(fd, par.H)))));
+    if (!held(rel, c.energy?.released) || !held(bend, c.energy?.bending)) return fail("claims", "the released energy does not hold its own");
+    energy = { id: "released-energy", status: rel[0] >= f.energyReq ? "met" : rel[1] < f.energyReq ? "short" : "not_proven", value: rel, limit: f.energyReq };
+  } else energy = npr("released-energy");
+  // material
+  let mat: Row[], graded = false;
+  const mE = f.material?.E?.band, sE: Iv = f.strip.E;
+  if (!ck || !fd || !(isIv(mE) && mE[0] <= sE[0] && sE[1] <= mE[1])) mat = MAT.map(npr);
+  else {
+    graded = true;
+    let top = fd[1];
+    for (const x of pr.down as W[]) top = Math.max(top, x.X[1]);
+    const path = c.path;
+    if (!isIv(path) || !held([ck[0], top], path)) return fail("claims", "the graded path does not cover the cocked detent through the landing");
+    const cells = cellsOwn(path[0], path[1], PATH_CELLS);
+    let peak: Iv = [0, 0];
+    for (const x of cells) peak = imax(peak, mul(par.epsU, add(absIv(mul(SQRT3, sub(x, par.H))), absIv(mul(pt(0.25), S(x, par))))));
+    if (!held(peak, c.peakStrain)) return fail("claims", "the strain peak does not hold its own");
+    const hists = [1, -1].map((sg) => { const h = cells.map((x) => fibre(x, sg, par)); return [...h, ...h.slice().reverse()]; });
+    mat = materialOwn(f.material, f.factors, f.life, sE, mul(sE, peak), hists);
+  }
+  // clearance
+  let clear: Row;
+  if (fd) {
+    const L = f.strip.L, ang = (a: number, b: number) => sinIv(div(mul(PI, [a, b]), pt(L)));
+    const xs = Math.min(Math.max(L / 2, s.x0), s.x1), box = ang(s.x0, s.x1), nearS = ang(xs, xs), halfT = mul(pt(0.5), f.strip.t);
+    const rest = add(mul(mul(par.r, fd), nearS), halfT);
+    let reach: Iv = [-Infinity, -Infinity];
+    if (certified) {
+      const up = pr.up as W[], A: Iv = up.length ? up[up.length - 1]!.X : ck!, lam = o.foldLam!, xf: Iv = [A[0], o.wall![0]];
+      const E0 = sub(energyOwn(xf, par), mul(lam, xf))[1];
+      const D = add(add(mul(pt(2), mul(par.H, lam)), sqr(lam)), mul(pt(2), pt(E0)))[1];
+      const sd = sqrtIv(pt(D))[1], qlo = sub(add(par.H, lam), pt(sd))[0], qhi = add(add(par.H, lam), pt(sd))[1];
+      let hi = -Infinity;
+      for (const x of cellsOwn(qlo, qhi, REACH_CELLS)) {
+        const s1 = Math.max(0, S(x, par)[0]), q = mul(pt(1 / 16), sqr(pt(s1)))[0];
+        const B = sub(sub(add(pt(E0), mul(lam, x)), mul(pt(0.5), sqr(sub(x, par.H)))), pt(q))[1];
+        if (B < 0) continue;
+        hi = Math.max(hi, add(mul(x, box), pt(sqrtIv(mul(pt(TAIL_MODES), pt(B)))[1]))[1]);
+      }
+      reach = add(mul(par.r, pt(hi)), halfT);
+    }
+    if (!held(rest, c.clearance?.rest) || (certified && !held(reach, c.clearance?.reach))) return fail("claims", "the clearance bound does not hold its own");
+    const gap: Iv = [s.z - reach[1], s.z - rest[0]];
+    clear = { id: "clearance", status: s.z - rest[0] < s.clearance ? "short" : certified && s.z - reach[1] >= s.clearance ? "met" : "not_proven", value: gap, limit: s.clearance };
+  } else clear = npr("clearance");
+  const v = mat[0]!;
+  const gate = (r: Row): Row => (!graded || v.status === "met" || r.status === "not_proven" ? r : { ...r, status: "not_proven" });
+  const rows = [gate(stab), gate(fires), gate(energy), ...mat, gate(clear)];
+  const e = rowsMatch(c.rows, rows);
+  return e ? fail("rows", e) : { ok: true, kind: "mousetrap", status: o.status, rows: statusMap(rows) };
+}
+
 // ---------------------------------------------------------------- entry
 export function checkSnapWitness(input: unknown): SnapCheck {
   const w = input as W;
@@ -461,6 +637,7 @@ export function checkSnapWitness(input: unknown): SnapCheck {
     if (w.kind === "buckling") return checkBuckling(w);
     if (w.kind === "snap") return checkSnap(w);
     if (w.kind === "constant-force") return checkConstantForce(w);
+    if (w.kind === "mousetrap") return checkMousetrap(w);
   } catch (e) {
     return fail("problem", `malformed witness: ${(e as Error).message}`);
   }
