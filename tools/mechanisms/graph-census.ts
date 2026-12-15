@@ -22,6 +22,8 @@ import { checkCrossedMove } from "../../packages/bim-lint/src/geometry/crossed";
 import { cardanDrive, CARDAN_DEFAULTS } from "../../packages/bim-lint/src/geometry/crossed-templates";
 import { pavedExamples, survey } from "./graph-survey";
 import { paveNd } from "../../packages/bim-lint/src/geometry/pave-nd";
+import { checkCamMove } from "../../packages/bim-lint/src/geometry/crossed-cam";
+import { BARREL_DEFAULTS, barrelCam } from "../../packages/bim-lint/src/geometry/crossed-cam-templates";
 import { paveNdFixture, type PaveNdExample } from "../../packages/bim-lint/src/geometry/pave-nd-templates";
 import { paveTier } from "../../packages/bim-lint/src/geometry/tier-pave";
 import { TIER_MACHINES, tierFixture, type TierMachine } from "../../packages/bim-lint/src/geometry/tier-pave-templates";
@@ -95,6 +97,10 @@ for (const [id, [request, scope]] of Object.entries(survey)) {
   const t = performance.now();
   let old: Replay["old"] = "—";
   if (id === "M269") old = checkLiftMove(swingClamp()).verdict;
+  if (id === "M352") {
+    const before = checkCamMove(barrelCam(BARREL_DEFAULTS));
+    old = before.rows.every(r => r.status === "met") ? before.verdict : "not_proven";
+  }
   if (id === "M345" || id === "M346") {
     const before = checkCrossedMove(cardanDrive({ ...CARDAN_DEFAULTS, layout: id === "M345" ? "single" : "double" }));
     // Crossed separates clearance from requirement status. Graph verdicts
@@ -118,7 +124,7 @@ function graphEvidence(id: string): string {
   if (tierRows.has(id)) return "individual tier fixture replay";
   if (Object.hasOwn(loopRows, id)) return "specialized loop baseline replay";
   if (planarRows.includes(id as PaveNdExample)) return "ND fixture";
-  if (PAVED_CHAIN[id]) return "paved chain";
+  if (PAVED_CHAIN[id]) return id === "M096" || id === "M099" ? "paved chain fixture" : "synthetic chain, both engines";
   if (survey[id]) return survey[id]![1];
   return "no row-specific graph fixture";
 }
@@ -150,7 +156,7 @@ const lines = [
   "",
   `- Rows in the named hand lists: ${ids.length}`,
   `- Row fixtures replayed by the graph reader: ${graphReplayed}`,
-  `- Exact row fixtures matching the existing verdict: ${exactSame}`,
+  `- Matching comparisons on the stated questions (including synthetic settings): ${exactSame}`,
   `- Legacy strict counts: ${strict.fully} fully, ${strict.declared} declared, ${strict.partly} partly, ${strict.not} not` ,
   `- Legacy compose counts: ${composed.fully} fully, ${composed.declared} declared, ${composed.partly} partly, ${composed.not} not` ,
   `- Strict and compose totals match on the current catalog: ${equal ? "yes" : "no"}`,
@@ -164,4 +170,10 @@ const lines = [
   "",
   "The solver checks only the declared parts and rows. No evidence is admitted and no hand list is retired.",
 ];
-process.stdout.write(lines.join("\n"));
+process.stdout.write(lines.join("\n") + "\n");
+// Make the full row exercise executable as a regression. An honest stop
+// is valid evidence but signals a change from the current green fixtures.
+if (!equal || ids.length !== graphReplayed || ids.some(id => {
+  const r = results.get(id)!;
+  return r.graph === "not_proven" || (r.old !== "—" && r.old !== r.graph);
+})) process.exitCode = 1;

@@ -24,3 +24,5 @@
 - Compare the same synthetic chain in both paving engines when the catalog gives a joint sequence without dimensions. These are eight new example settings, not recovered measurements.
 - Crossed-axis legacy answers separate clearance from a short speed row. Compare both claims together. The single Cardan clears its bore but fails its specified speed band. The double Cardan meets both.
 - Nine graph studies have no directly equivalent old question. Keep their hand-list bases, even where the new kinematic reading is clear. Strict and compose already agree at this base.
+- The barrel comparison now uses the legacy cycloidal rise and return. Monotonicity bounds each piece by its endpoint enclosures. Two dwell values prove at least 29.5 mm of travel and the carriage's foremost vertex must stay strictly behind the stop. This leaves eight narrower studies.
+- Keep a separate editable request and downloadable receipt. Changed graphs draw their frame origins without reusing a preset's artwork as evidence. The Showcase drawing is an illustrative plan. Its dimensions are regression-tested against the graph route.

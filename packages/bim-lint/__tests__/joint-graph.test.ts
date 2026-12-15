@@ -212,3 +212,14 @@ it("rejects sparse JavaScript proofs and non-finite claims before serialization"
   expect(readGraph({ ...w, proof: Array(1) }).status).toBe("rejected");
   expect(readGraph({ ...w, summary: { ...w.summary, stop: NaN } }).status).toBe("rejected");
 });
+
+it("checks analytic cam strokes, including a law substitution with the same endpoints", () => {
+  const value = { op: "cam", driver: 0, knots: [[0, 0, 0], [1, 1, 0]], law: "cycloidal", at: 0.25 } as const;
+  const g: JointGraph = { ...blank, rows: [{ id: "quarter lift", value, relation: "<=", limit: 0.1 }] };
+  const w = prove(g);
+  expect(w.summary.verdict).toBe("clear");
+  const other = { ...g, rows: g.rows.map(r => ({ ...r, value: { ...value, law: "harmonic" as const } })) };
+  expect(prove(other).summary.verdict).toBe("blocked");
+  expect(readGraph({ ...w, request: { ...w.request, graph: other } }).status).toBe("rejected");
+  expect(() => prove({ ...g, rows: g.rows.map(r => ({ ...r, value: { ...value, at: 2 } })) })).toThrow(/outside driver/);
+});

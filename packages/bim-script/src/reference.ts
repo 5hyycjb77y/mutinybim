@@ -2407,7 +2407,7 @@ export type Scalar = number | { d: number } | { x: number } | { lash: number }
   | { op: "sin" | "cos" | "sqrt" | "rad" | "square"; a: Scalar }
   | { op: "point"; frame: number; point: Triple; axis: Axis3 }
   | { op: "axis"; frame: number; local: Axis3; axis: Axis3 }
-  | { op: "cam"; driver: number; knots: readonly (readonly [number, number, number])[] }
+  | { op: "cam"; driver: number; knots: readonly (readonly [number, number, number])[]; law?: "hermite" | "cycloidal" | "harmonic"; at?: number }
   | { op: "sheaves"; span: Scalar; radius: number; secondRadius?: number; tension: Band };
 export interface Joint3 {
   id: string; parent: number; at: Triple; kind: "R" | "P" | "C" | "U" | "S" | "H" | "E" | "plumb" | "fixed";

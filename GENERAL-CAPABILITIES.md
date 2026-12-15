@@ -16,7 +16,7 @@ Only the named pairs participate. An explicit adjacent-link exclusion is printed
 
 A path is a sequence of Bernstein segments with an axiswise tolerance tube. Each segment has one unit of local time. Reachability verifies a proposed continuous corridor and its endpoints. Unsuccessful search cannot refute reachability. Mobile mechanisms require a declared admissible program or a staged base. Arbitrary planar drivers do not establish steerability.
 
-Transmission rows declare the exact ideal law and any independent uncertainty. A cam is a cubic Hermite profile with shared derivatives and explicit knots. Hooks may enlarge a collision envelope or add requirements. Neither hook proves the upstream physics. A receiving model must independently match the declared graph and bound solids before a geometry claim can transfer.
+Transmission rows declare the exact ideal law and any independent uncertainty. A cam uses cubic Hermite interpolation with shared derivatives or zero-slope cycloidal or harmonic pieces. The optional `at` fixes a profile reading to a specified in-range driver setting. The difference of two such readings can prove a minimum excursion. Hooks may enlarge a collision envelope or add requirements. Neither hook proves the upstream physics. A receiving model must independently match the declared graph and bound solids before a geometry claim can transfer.
 
 ## Acceptance
 

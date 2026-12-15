@@ -85,6 +85,16 @@ function cardan(double: boolean) {
   });
 }
 
+// The two dwell readings establish the requested excursion. Every point
+// of the translating carriage is at or behind the +4 mm support vertex.
+const groove = { op: "cam", driver: 0, law: "cycloidal", knots: [
+  [0, 0, 0], [60, 0, 0], [150, 0.03, 0], [210, 0.03, 0], [300, 0, 0], [360, 0, 0],
+] } as const;
+const barrel = study([shaft, joint("barrel", "P", 0, [groove], -1, [0, 0.04, 0])], [
+  { id: "end stop gap", value: sub(0.036, { op: "point", frame: 1, point: [0.004, 0.012, 0], axis: 0 }), relation: ">", limit: 0 },
+  { id: "stroke", value: sub({ ...groove, at: 180 }, { ...groove, at: 0 }), relation: ">=", limit: 0.0295 },
+]);
+
 /** These questions cover individual kinematic readings. Their narrower
  * scope must stay visible beside any existing, broader census basis. */
 export const survey: Record<string, [GraphRequest, string]> = {
@@ -103,13 +113,16 @@ export const survey: Record<string, [GraphRequest, string]> = {
   M271: [study([shaft, joint("turret", "R", 2, [cam(Array.from({ length: 8 }, (_, i) =>
     [[360 * i, i * 45], [360 * i + 120, (i + 1) * 45]] as [number, number][]).flat().concat([[2880, 360]]))], -1, [0, 0.09, 0])],
     [reading("turret reach", 1, 0, [0.06, 0, 0], 0.061)], [0, 2880], { maxDepth: 20 }), "Eight spline indexes. No rib handover or dwell-lock proof."],
-  M272: [study([shaft, joint("transfer", "P", 0, [cam([[0, 0], [60, 0], [150, 0.06], [240, 0.06], [330, 0], [360, 0]])]),
-    joint("pick", "R", 1, [cam([[0, 0], [30, 6.9], [60, 0], [150, 0], [180, 6.9], [210, 0], [360, 0]])], -1, [0, 0, 0.09])],
-    [reading("slide", 1, 0, o, 0.061), reading("rocker", 2, 2, [-0.05, 0, 0], 0.097)]), "Two spline profiles. No seated-follower force proof."],
+  M272: [study([shaft, joint("transfer", "P", 0, [{ op: "cam", driver: 0, law: "cycloidal",
+    knots: [[0, 0, 0], [60, 0, 0], [150, 0.06, 0], [240, 0.06, 0], [330, 0, 0], [360, 0, 0]] }], -1, [0, 0.05, 0]),
+    joint("pick", "R", 1, [x(0)], -1, [0, 0, 0.09])],
+    [reading("slide", 1, 0, o, 0.061), reading("pick depth", 2, 0, [0.05, 0, 0], 0.0061)], [0, 360],
+    { seed: [[-91, -89]], constraints: [{ kind: "zero", value: sub(mul(0.05, cos(x(0))),
+      { op: "cam", driver: 0, law: "cycloidal", knots: [[0, 0, 0], [90, 0, 0], [120, 0.006, 0], [150, 0, 0],
+        [240, 0, 0], [270, 0.006, 0], [300, 0, 0], [360, 0, 0]] }) }] }), "Two cycloidal tracks, 90° azimuth and implicit rocker. No seated-follower force proof."],
   M345: [cardan(false), "Single Hooke phase, speed and ear clearance. Speed row fails."],
   M346: [cardan(true), "In-phase double Hooke coupling, speed, phase and ear clearance."],
-  M352: [study([shaft, joint("barrel", "P", 0, [cam([[0, 0], [60, 0], [150, 0.03], [210, 0.03], [300, 0], [360, 0]])])],
-    [reading("end stop", 1, 0, [0.004, 0, 0], 0.036)]), "Groove and end stop under a spline law. No cycloidal stroke equivalence."],
+  M352: [barrel, "Cycloidal groove, 29.5 mm minimum excursion and strict end-stop clearance."],
   M354: [study([shaft, joint("wheel", "R", 2, [x(0)], -1, [0, 0.04, 0])],
     [reading("rim", 1, 0, [0.025, 0, 0], 0.026)], [0, 720],
     { constraints: [{ kind: "gear", input: driver, output: x(0), factor: -0.025 }], seed: [[-1, 1]] }), "Crossed axes and gear ratio. No self-locking claim."],

@@ -11,7 +11,7 @@ export type Scalar = number | { d: number } | { x: number } | { lash: number }
   | { op: "sin" | "cos" | "sqrt" | "rad" | "square"; a: Scalar }
   | { op: "point"; frame: number; point: Triple; axis: Axis3 }
   | { op: "axis"; frame: number; local: Axis3; axis: Axis3 }
-  | { op: "cam"; driver: number; knots: readonly (readonly [number, number, number])[] }
+  | { op: "cam"; driver: number; knots: readonly (readonly [number, number, number])[]; law?: "hermite" | "cycloidal" | "harmonic"; at?: number }
   | { op: "sheaves"; span: Scalar; radius: number; secondRadius?: number; tension: Band };
 export interface Joint3 {
   id: string; parent: number; at: Triple; kind: "R" | "P" | "C" | "U" | "S" | "H" | "E" | "plumb" | "fixed";
@@ -261,8 +261,11 @@ export function graphGrammar(g: JointGraph) {
       case "sin": case "cos": case "rad": case "sqrt": case "square": return arg(s.a);
       case "cam": {
         check(index(s.driver, drivers.length) && s.knots.length >= 2 && s.knots.length <= 128);
+        check(s.law === undefined || ["hermite", "cycloidal", "harmonic"].includes(s.law), "cam law");
+        check(s.at === undefined || (finite(s.at) && inside(p(s.at), drivers[s.driver]!.range)), "cam reading outside driver domain");
         const set = knots.get(s.driver) ?? new Set<number>();
         s.knots.forEach((k, i) => { check(vec(k) && (!i || k[0] > s.knots[i - 1]![0]), "analytic cam knots"); set.add(k[0]); });
+        if (s.law === "cycloidal" || s.law === "harmonic") check(s.knots.every(k => k[2] === 0), "analytic cam slopes");
         knots.set(s.driver, set); return;
       }
       case "sheaves": check(band(s.tension) && finite(s.radius) && s.radius > 0 &&
@@ -311,6 +314,18 @@ function cam(s: Extract<Scalar, { op: "cam" }>, d: I) {
     const w = sub(p(r), p(l)), third = mul(w, inv(p(3)));
     const cp = [p(y), add(p(y), mul(third, p(m))), sub(p(z), mul(third, p(n))), p(z)];
     const t = (v: number) => v === l ? Z : v === r ? O : mul(sub(p(v), p(l)), inv(w));
+    if (s.law === "harmonic" || s.law === "cycloidal") {
+      // Both normalized rise functions are monotone on [0,1]. Their
+      // derivatives are π sin(πt)/2 and 1 − cos(2πt), respectively.
+      const value = (v: number): I => {
+        if (v === l || v === r) return p(v === l ? y : z);
+        const u = t(v);
+        const rise = s.law === "harmonic" ? mul(p(0.5), sub(O, trig(mul(p(180), u))[1])) :
+          sub(u, mul(trig(mul(p(360), u))[0], inv(mul(p(2), pi))));
+        return add(p(y), mul(sub(p(z), p(y)), rise));
+      };
+      return C(hullOf([value(d[0]), value(d[1])]));
+    }
     return C(bernstein(cp, t(d[0]), t(d[1])));
   }
   throw Error("cam knot or domain");
@@ -342,7 +357,7 @@ export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = fal
         const a = expr(s.a), v = root(a.v);
         return unary(a, v, a.j.length ? inv(mul(p(2), v)) : Z);
       }
-      case "cam": return cam(s, d[s.driver]!);
+      case "cam": return cam(s, s.at === undefined ? d[s.driver]! : p(s.at));
       case "sheaves": {
         return beltLength(expr(s.span), s.radius, s.secondRadius ?? s.radius, s.tension);
       }
