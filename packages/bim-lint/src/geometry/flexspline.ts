@@ -30,7 +30,22 @@
  * Stability, 2nd ed. 1961, §7.1: 1/ρ − 1/R = (w + d²w/dθ²)/R² for inward w), the outer root fibre's strain is
  * (t_r/2)·Δκ, and σ = K_f·E′·(t_r/2)·Δκ, signed, tension positive. At a fixed material point (the outer tooth root
  * at a declared angle) the history starts as the major axis passes it and runs one stress cycle, half a relative
- * turn: σ_k = A·cos(2πk/N), k = 0..N, A = K_f·E′·3·w0·t_r/(2R0²). Never rectified.
+ * turn: σ_k = A·cos(2πk/N) ± A_rem, k = 0..N, A = K_f·E′·3·w0·t_r/(2R0²). Never rectified.
+ *
+ * The linear term's remainder, enclosed (round 18 close-out). With ε = w0/R0 the exact curvature differs from
+ * (1 + 3ε·cos 2θ)/R0 by O(ε²): about +4 % at the major vertex and −3 % at the minor at ε = 0.02. Over the declared
+ * gate's whole range ε ∈ [0, smallW0] it is bounded, for two exact shapes at once:
+ *   - the perimeter-conserving ellipse, a = R0(1 + ε), b = R0(1 − ε − βε²), β ∈ [0, 1] (the bracket's own bound,
+ *     checked), κ(t) = ab/(a²sin²t + b²cos²t)^{3/2} in its parameter t;
+ *   - the polar curve r = R0(1 + ε·cos 2θ), κ = (r² + 2r′² − r·r″)/(r² + r′²)^{3/2}.
+ * Each f = R0·κ − 1 − 3ε·cos 2t has f(0) = f′(0) = 0 in ε, so |f| ≤ C·ε², C ≥ sup |f″|/2 over ε ∈ [0, smallW0] and
+ * every angle: enclosed by second-order Taylor arithmetic in intervals (value, first and second ε-derivative) over a
+ * grid of ε and angle cells. A material point is not at its reference angle θ0 on the ellipse: the vertices are
+ * fixed (symmetry and an inextensible rim), each quarter's arc is conserved, so |t − θ0| ≤ (π/4)·ε′/(1 − ε′),
+ * ε′ = ε + ε², and the linear term moves by at most 3ε·2|t − θ0|. Together
+ *   |Δκ_true − 3ε·cos 2θ0/R0| ≤ rem = (C·ε² + (3π/2)·ε·ε′/(1 − ε′)) / R0,
+ * and every sample, the peaks and the von Mises gate are widened by A_rem = K_f·E′·(t_r/2)·rem (stored in the
+ * witness as `remainder`, re-derived by the checker).
  *
  * Gates (each a declared limit, never defaulted): thin ring max(t, t_r)/R0, small w0/R0 (the linear curvature
  * change), and linear elastic (peak von Mises within the material's reversible limit, no factor). Outside any one:
@@ -45,7 +60,7 @@ import type { Band, Cited, ElasticMaterial, RowStatus, StressHistory } from "./e
 import { add, mul, pt, recip, scale, sqr, sub, type I } from "./interval";
 import type { Assumption } from "./moves-answer";
 
-export const FLEXSPLINE_SCHEMA = "mutiny.flexspline/1";
+export const FLEXSPLINE_SCHEMA = "mutiny.flexspline/2";
 export const FLEXSPLINE_STUDY = "PRESCRIBED-SHAPE study";
 export const FLEXSPLINE_SCOPE = "2D-ring rim bending";
 export const PRESCRIBED_ONLY = "prescribed-shape study only";
@@ -90,7 +105,8 @@ export interface FlexRow {
   readonly why: string;
 }
 export interface FlexPeaks {
-  /** Signed extremes of σ over the cycle (MPa): max = A, min = −A, exactly, since cos 2θ sweeps [−1, 1]. */
+  /** Signed extremes of σ over the cycle (MPa): max = A ± A_rem, min = −(A ± A_rem): cos 2θ sweeps [−1, 1], and the
+   *  exact curvature lies within the remainder of the linear one. */
   readonly max: Band;
   readonly min: Band;
   /** The steady torque shear K_f·T/(2π·R0²·t_r), MPa. */
@@ -98,8 +114,8 @@ export interface FlexPeaks {
   /** max over the cycle of √(σ² + 3τ²). */
   readonly vonMises: Band;
   /** Shigley's split (Mechanical Engineering Design, §6-14): σa = (max − min)/2, σm = (max + min)/2, and the
-   *  von Mises mean √(σm² + 3τ²), the shear being steady. One specimen throughout (max and min share A), so σm is
-   *  exactly 0 and σa is A. */
+   *  von Mises mean √(σm² + 3τ²), the shear being steady. One specimen throughout (max and min share A), so σm lies
+   *  in ±A_rem (0 for the linear term alone) and σa in A ± A_rem. */
   readonly alternating: Band;
   readonly mean: Band;
   readonly meanEquivalent: Band;
@@ -142,6 +158,17 @@ export interface FlexCycles {
   readonly cyclesPerUnit: number;
 }
 export type FlexStop = "studied" | "model-out-of-range" | "refused";
+/** The enclosed remainder of the linear curvature term (header). */
+export interface FlexRemainder {
+  /** The gate's range of ε = w0/R0 the bound holds over, and the fixture's own ε. */
+  readonly epsilonMax: number;
+  readonly epsilon: Band;
+  /** C ≥ sup |f″|/2 over the range, for the ellipse and the polar curve (dimensionless). */
+  readonly C: Band;
+  /** rem (1/mm): the bound on |Δκ_true − Δκ_linear| at a material point; and A_rem (MPa). */
+  readonly kappa: Band;
+  readonly stress: Band;
+}
 export interface FlexsplineWitness {
   readonly schema: typeof FLEXSPLINE_SCHEMA;
   readonly study: typeof FLEXSPLINE_STUDY;
@@ -156,6 +183,7 @@ export interface FlexsplineWitness {
   readonly contact: FlexContact | null;
   readonly clearance: FlexClearance | null;
   readonly history: FlexHistory | null;
+  readonly remainder: FlexRemainder | null;
   readonly rows: readonly FlexRow[];
   readonly fixtureDigest: string;
   readonly digest: string;
@@ -173,7 +201,7 @@ export const FLEXSPLINE_ASSUMES: readonly Assumption[] = [
   { id: "flex-2d-ring", statement: "2D-ring rim bending of a thin ring of declared section; not a whole flexspline assembly." },
   { id: "flex-cup-out-of-scope", statement: "Cup effects are out of scope: the coning (conical tilt) of the open end along the axis, the rear diaphragm's bending, and the cup wall's axial variation of w0." },
   { id: "flex-inextensible", statement: "The neutral axis is inextensible: its perimeter is 2π·R0 on the ellipse (Gauss–Kummer series; Almkvist & Berndt, Amer. Math. Monthly 95 (1988) 585–608). The ellipse's perimeter grows with each semi-axis (nested convex curves)." },
-  { id: "flex-linear-curvature", statement: "Linear curvature change Δκ = 3·w0·cos 2θ / R0² (Timoshenko & Gere, Theory of Elastic Stability, 2nd ed., §7.1), within the declared w0/R0 gate; stress from strain at the outer root fibre, the root section's neutral axis at t_r/2." },
+  { id: "flex-linear-curvature", statement: "Linear curvature change Δκ = 3·w0·cos 2θ / R0² (Timoshenko & Gere, Theory of Elastic Stability, 2nd ed., §7.1) within the declared w0/R0 gate, its remainder enclosed: the exact curvature of the perimeter-conserving ellipse (and of the polar curve R0 + w0·cos 2θ), at the material point's own place on it, lies within ±rem of it; stress from strain at the outer root fibre, the root section's neutral axis at t_r/2." },
   { id: "flex-ring-load", statement: "The radial line load holding the n = 2 shape is q = 9·EI·w0·cos 2θ / R0⁴, EI = E′·b·t³/12 (the (n² − 1)² ring operator, n = 2)." },
   { id: "flex-linear-elastic", statement: "Linear elastic, isotropic and homogeneous within the material's reversible limit; plane strain E/(1 − ν²) when b/t is at or above the declared wide-rim ratio, else enclosed between E and E/(1 − ν²); quasi-static, no dynamics." },
   { id: "flex-tooth-root", statement: "The declared K_f multiplies the root bending stress and the torque shear (taken as no larger than the bending notch factor). The material record's derating must not apply K_f again." },
@@ -286,6 +314,52 @@ function arcs(q: readonly I[], p: (x: I) => boolean): Band[] {
   return outArcs;
 }
 
+// --- the linear term's remainder (header) ------------------------------------------------------------------------
+/** Second-order Taylor arithmetic in ε over intervals: [value, d/dε, d²/dε²]. */
+type T2 = readonly [I, I, I];
+const tC = (c: I): T2 => [c, [0, 0], [0, 0]];
+const tAdd = (x: T2, y: T2): T2 => [add(x[0], y[0]), add(x[1], y[1]), add(x[2], y[2])];
+const tMul = (x: T2, y: T2): T2 => [mul(x[0], y[0]), add(mul(x[1], y[0]), mul(x[0], y[1])), add(add(mul(x[2], y[0]), scale(2, mul(x[1], y[1]))), mul(x[0], y[2]))];
+/** q^(-3/2) for q > 0, with its two derivatives (√ from + − × ÷ only). */
+function tPow32(q: T2): T2 {
+  if (!(q[0][0] > 0)) return [[-Infinity, Infinity], [-Infinity, Infinity], [-Infinity, Infinity]];
+  const r = recip(sqrtOut(q[0])), r2 = sqr(r), r3 = mul(r2, r), r5 = mul(r3, r2), r7 = mul(r5, r2);
+  return [r3, scale(-1.5, mul(r5, q[1])), add(scale(3.75, mul(r7, sqr(q[1]))), scale(-1.5, mul(r5, q[2])))];
+}
+/** Cells for the bound: ε in REM_EPS slices of [0, εg], the angle in REM_ANGLE slices of a quadrant. */
+const REM_EPS = 8, REM_ANGLE = 64;
+/** C ≥ sup |f″|/2 over ε ∈ [0, εg] and every angle, for the perimeter-conserving ellipse and the polar curve. */
+export function curvatureRemainderC(epsMax: number): I {
+  let worst = 0;
+  for (let i = 0; i < REM_EPS; i++) {
+    const X: I = [(epsMax * i) / REM_EPS, (epsMax * (i + 1)) / REM_EPS], x: T2 = [X, [1, 1], [0, 0]];
+    for (let j = 0; j < REM_ANGLE; j++) {
+      const c2 = cosPiCell(j / REM_ANGLE, (j + 1) / REM_ANGLE); // cos 2t over the cell, t ∈ [0, π/2]
+      const S = scale(0.5, sub(ONE, c2)), Cc = scale(0.5, add(ONE, c2));
+      // Ellipse: a = 1 + ε, b = 1 − ε − βε², β ∈ [0, 1]; κ = ab·(a²S + b²C)^(-3/2).
+      const beta: I = [0, 1];
+      const a: T2 = tAdd(tC(ONE), x), b: T2 = [sub(sub(ONE, X), mul(beta, sqr(X))), sub([-1, -1], scale(2, mul(beta, X))), scale(-2, beta)];
+      const q = tAdd(tMul(tMul(a, a), tC(S)), tMul(tMul(b, b), tC(Cc)));
+      const kE = tMul(tMul(a, b), tPow32(q));
+      // Polar: N = 1 + 6cε + (5c² + 8s²)ε², D = 1 + 2cε + (c² + 4s²)ε², s² = 1 − c²; κ = N·D^(-3/2).
+      const c = c2, s2 = sub(ONE, sqr(c2));
+      const n2 = add(scale(5, sqr(c)), scale(8, s2)), d2 = add(sqr(c), scale(4, s2));
+      const N: T2 = [add(add(ONE, scale(6, mul(c, X))), mul(n2, sqr(X))), add(scale(6, c), scale(2, mul(n2, X))), scale(2, n2)];
+      const D: T2 = [add(add(ONE, scale(2, mul(c, X))), mul(d2, sqr(X))), add(scale(2, c), scale(2, mul(d2, X))), scale(2, d2)];
+      const kP = tMul(N, tPow32(D));
+      for (const k of [kE, kP]) worst = Math.max(worst, Math.abs(k[2][0]), Math.abs(k[2][1]));
+    }
+  }
+  return scale(0.5, [worst, worst]);
+}
+/** rem (1/mm) at the fixture's ε from C over the gate's range: (C·ε² + (3π/2)·ε·ε′/(1 − ε′))/R0, ε′ = ε + ε². */
+export function curvatureRemainder(R0: number, w0: number, epsMax: number): { eps: I; C: I; kappa: I } {
+  const eps = div(pt(w0), pt(R0)), C = curvatureRemainderC(epsMax);
+  const e1 = add(eps, sqr(eps)), drift = div(mul(scale(1.5, PI_ENC), mul(eps, e1)), sub(ONE, e1));
+  const kappa = div(add(mul([0, C[1]], sqr(eps)), drift), pt(R0));
+  return { eps, C, kappa: [0, kappa[1]] };
+}
+
 export const flexSha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
 function seal(body: Omit<FlexsplineWitness, "fixtureDigest" | "digest">): FlexsplineWitness {
   const withFixture = { ...body, fixtureDigest: flexSha(body.fixture) };
@@ -302,7 +376,7 @@ export function checkFlexspline(f: FlexsplineFixture): FlexsplineAnswer {
   const base = { schema: FLEXSPLINE_SCHEMA, study: FLEXSPLINE_STUDY, scope: FLEXSPLINE_SCOPE, fixture: f, assumes: FLEXSPLINE_ASSUMES } as const;
   if (problem) {
     const rows = notProvenRows(`refused: ${problem}`, f);
-    const witness = seal({ ...base, stop: "refused", problem, gates: [], modulus: null, cycles: null, contact: null, clearance: null, history: null, rows });
+    const witness = seal({ ...base, stop: "refused", problem, gates: [], modulus: null, cycles: null, contact: null, clearance: null, history: null, remainder: null, rows });
     return { kind: "flexspline", stop: "refused", rows, history: null, witness };
   }
   const { R0, t, tr, b } = f.ring, { w0 } = f.waveGenerator, z = f.teeth, m = f.material;
@@ -324,7 +398,12 @@ export function checkFlexspline(f: FlexsplineFixture): FlexsplineAnswer {
   const A = mul(Kf, mul(Ep, div(scale(3, mul(w0i, pt(tr))), scale(2, R02))));
   const tau = mul(Kf, div(f.torque as I, mul(scale(2, PI_ENC), mul(R02, pt(tr)))));
   const tau3 = scale(3, sqr(tau));
-  const vonMises = sqrtOut(add(sqr(A), tau3));
+  // The linear term's remainder over the declared gate's range (header): A_rem = K_f·E′·(t_r/2)·rem.
+  const rr = curvatureRemainder(R0, w0, Math.max(f.rules.smallW0, w0 / R0));
+  const Arem0 = mul(Kf, mul(Ep, scale(tr / 2, rr.kappa))), Arem: I = [0, Arem0[1]];
+  const pm: I = [-Arem[1], Arem[1]], Aw = add(A, pm);
+  const remainder: FlexRemainder = { epsilonMax: Math.max(f.rules.smallW0, w0 / R0), epsilon: rr.eps, C: rr.C, kappa: rr.kappa, stress: Arem };
+  const vonMises = sqrtOut(add(sqr(Aw), tau3));
 
   const gates: FlexGate[] = [
     gateOf("thin-ring", div(pt(Math.max(t, tr)), R0i), pt(f.rules.thinRing)),
@@ -335,7 +414,7 @@ export function checkFlexspline(f: FlexsplineFixture): FlexsplineAnswer {
   if (bad.length) {
     const why = `model-out-of-range: ${bad.map((g) => `${g.id} ${fmtBand(g.value)} ${g.status === "out" ? "past" : "at the edge of"} ${fmtBand(g.limit)}`).join("; ")}`;
     const rows = notProvenRows(why, f);
-    const witness = seal({ ...base, stop: "model-out-of-range", problem: null, gates, modulus, cycles, contact: null, clearance: null, history: null, rows });
+    const witness = seal({ ...base, stop: "model-out-of-range", problem: null, gates, modulus, cycles, contact: null, clearance: null, history: null, remainder, rows });
     return { kind: "flexspline", stop: "model-out-of-range", rows, history: null, witness };
   }
 
@@ -385,20 +464,20 @@ export function checkFlexspline(f: FlexsplineFixture): FlexsplineAnswer {
   // The signed history at the fixed point: one stress cycle, from the instant the major axis passes it.
   const N = f.resolution.samples;
   const samples: Band[] = [];
-  for (let k = 0; k <= N; k++) samples.push(mul(A, cosPi((2 * k) / N)));
+  for (let k = 0; k <= N; k++) samples.push(add(mul(A, cosPi((2 * k) / N)), pm));
   const history: StressHistory = {
     point: `${f.point.id}: outer tooth root at ${f.point.angleDeg}° on the flexspline`,
-    convention: `signed circumferential stress, MPa, tension +, K_f applied, ${modulus.rule} modulus; one stress cycle = half a relative turn of the wave generator, sampled at ${N + 1} equal steps from the major axis passing the point; ${cycles.cyclesPerInput} cycles per input turn (${z.fixed} fixed); steady torque shear in peaks`,
+    convention: `signed circumferential stress, MPa, tension +, K_f applied, ${modulus.rule} modulus, linear term's remainder ±A_rem included; one stress cycle = half a relative turn of the wave generator, sampled at ${N + 1} equal steps from the major axis passing the point; ${cycles.cyclesPerInput} cycles per input turn (${z.fixed} fixed); steady torque shear in peaks`,
     samples,
     cyclesPerUnit: cycles.cyclesPerUnit,
   };
   const peaks: FlexPeaks = {
-    max: A, min: [-A[1], -A[0]], shear: tau, vonMises,
-    alternating: A, mean: [0, 0],
-    meanEquivalent: sqrtOut(tau3),
+    max: Aw, min: [-Aw[1], -Aw[0]], shear: tau, vonMises,
+    alternating: Aw, mean: pm,
+    meanEquivalent: sqrtOut(add(sqr(pm), tau3)),
   };
   const hist: FlexHistory = { label: contactStatus === "met" ? FREE_SHAPE : PRESCRIBED_ONLY, history, peaks };
-  const witness = seal({ ...base, stop: "studied", problem: null, gates, modulus, cycles, contact, clearance, history: hist, rows });
+  const witness = seal({ ...base, stop: "studied", problem: null, gates, modulus, cycles, contact, clearance, history: hist, remainder, rows });
   return { kind: "flexspline", stop: "studied", rows, history: hist, witness };
 }
 

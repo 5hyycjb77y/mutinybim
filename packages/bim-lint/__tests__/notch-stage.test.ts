@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import type { ElasticRow } from "../src/geometry/elastic-types";
 import type { NotchHinge, NotchStageFixture, NotchStageWitness } from "../src/geometry/notch-stage";
-import { certifyBox, checkNotchStage, neckStrain, notchCompliance, notchDigests, notchH, notchKtSmith, sameRoot, stageCell, type KktSystem } from "../src/geometry/notch-stage";
+import { NOTCH_GATES, NOTCH_PW_MODEL_ERROR, certifyBox, checkNotchStage, neckStrain, notchCompliance, notchDigests, notchH, notchKtSmith, sameRoot, stageCell, type KktSystem } from "../src/geometry/notch-stage";
 import { checkNotchStageWitness } from "../src/geometry/notch-stage-witness";
 import { mul, pt, recip, scale, sqr, sub, type I } from "../src/geometry/interval";
 
@@ -9,14 +9,15 @@ const div = (a: I, b: I): I => mul(a, recip(b));
 
 // M359, Ethel's drawing-table pen on a four-notch-hinge flexure stage (round 18). Synthetic but sourced: 7075-T6 numbers
 // are bands around ASM Aerospace Specification Metals' data sheet values (E 71.7 GPa, Sy 503, Sut 572, fatigue 159 MPa
-// at 5e8 cycles, R.R. Moore); the drawing tolerances, the reversible limit and the axial Kt band are the test's own.
+// at 5e8 cycles, R.R. Moore); the drawing tolerances, the reversible limit, the axial Kt band and the two declared gates
+// are the test's own. Hinges sit inside the cited t/R range [0.05, 0.15) (Yong, Lu & Handley 2008, §3.1): t/R ≈ 0.055.
 const c = (lo: number, hi: number, source: string) => ({ band: [lo, hi] as const, source });
-const hinge = (id: NotchHinge["id"], t = 0.3, R = 10): NotchHinge => ({
+const hinge = (id: NotchHinge["id"], t = 0.55, R = 10): NotchHinge => ({
   id, t: c(t * 0.99, t * 1.01, "drawing: neck ±1 % (wire EDM)"), R: c(R * 0.995, R * 1.005, "drawing: notch radius ±0.5 %"), b: c(9.98, 10.02, "drawing: plate 10 ± 0.02 mm"),
-  KtBend: c(1.006, 1.008, "Smith, Flexures (2000): (1 + t/2R)^(9/20) over the bands (notchKtSmith)"), KtAxial: c(1, 1.5, "test stand-in band; axial stress is under 1 % of bending here"),
+  KtBend: c(1.012, 1.013, "Smith, Flexures (2000): (1 + t/2R)^(9/20) over the bands (notchKtSmith)"), KtAxial: c(1, 1.5, "test stand-in band; axial stress is under 1 % of bending here"),
 });
 const pen = (max: number, o: Partial<NotchStageFixture> = {}): NotchStageFixture => ({
-  id: "ethel-pen", legLength: 80, width: 60, pen: [30, 0], hinges: [hinge("A"), hinge("B"), hinge("C"), hinge("D")],
+  id: "ethel-pen", legLength: 120, width: 60, pen: [30, 0], hinges: [hinge("A"), hinge("B"), hinge("C"), hinge("D")],
   material: {
     id: "7075-T6 (test bands)", E: c(71000, 72000, "ASM 7075-T6: 71.7 GPa"), nu: c(0.33, 0.33, "ASM 7075-T6"), Sy: c(480, 503, "ASM 7075-T6: 503 MPa"), Sut: c(540, 572, "ASM 7075-T6: 572 MPa"),
     density: c(2.8e-6, 2.82e-6, "ASM 7075-T6: 2.81 g/cc"),
@@ -24,7 +25,8 @@ const pen = (max: number, o: Partial<NotchStageFixture> = {}): NotchStageFixture
     derating: { kind: "marin", ka: c(0.83, 0.86, "Shigley 10th ed. table 6-2, machined: 4.51·Sut^-0.265"), kb: c(1, 1, "Shigley: equivalent diameter under 2.79 mm"), kc: c(1, 1, "bending"), kd: c(1, 1, "room temperature"), ke: c(0.897, 0.897, "Shigley table 6-5: 90 % reliability"), Kf: c(1, 1, "the notch is in the history through Kt") },
     reversibleLimit: c(400, 400, "declared for this fixture: retraceable to 400 MPa, below the 0.2 % offset yield"),
   },
-  load: { dir: [1, 0], max }, request: { reach: 1.8, straightness: 30, returnTol: 2 }, life: { kind: "units", units: 1e6 },
+  load: { dir: [1, 0], max }, request: { reach: 1.6, straightness: 25, returnTol: 2 }, life: { kind: "units", units: 1e6 },
+  gates: { rotationMax: { value: 0.035, source: "declared for this test fixture" }, axialRatioMax: { value: 0.1, source: "declared for this test fixture" } },
   ...o,
 });
 const F = { ny: 1.5, nf: 1.25 };
@@ -34,7 +36,7 @@ const statusOf = (a: { rows: readonly { id: string; status: string }[] }) => Obj
 const row = (a: { rows: readonly ElasticRow[] }, id: string) => a.rows.find((r) => r.id === id)!;
 const width = (x: I) => x[1] - x[0];
 
-const run1 = checkNotchStage(pen(0.95), F), run2 = checkNotchStage(pen(1.25), F), run3 = checkNotchStage(pen(1.1), F);
+const run1 = checkNotchStage(pen(2), F), run2 = checkNotchStage(pen(3), F), run3 = checkNotchStage(pen(2.5), F);
 
 describe("the Paros–Weisbord hinge, enclosed from the integral", () => {
   // Paros & Weisbord (1965), the full equation, with β = t/(2R):
@@ -66,44 +68,44 @@ describe("the Paros–Weisbord hinge, enclosed from the integral", () => {
 });
 
 describe("Ethel's pen: three runs, changing only the load", () => {
-  it("0.95 N: a full stroke inside tolerance, every row met, the checker agrees", () => {
+  it("2 N: a full stroke inside tolerance, every row met, the checker agrees", () => {
     expect(run1.stop).toBe("complete");
     expect(statusOf(run1)).toEqual({ "trace-reach": "met", "trace-straightness": "met", "return-home": "met", "model-validity": "met", "design-margin-yield": "met", "first-cycle-yield": "met", fatigue: "met", stability: "met" });
     expect(row(run1, "return-home").value).toEqual([0, 0]);
     const s = row(run1, "trace-straightness").value;
-    expect(s[1]).toBeLessThanOrEqual(30); expect(s[0]).toBeGreaterThan(15); // the bow is real, and inside 30 µm
+    expect(s[1]).toBeLessThanOrEqual(25); expect(s[0]).toBeGreaterThan(10); // the bow is real, and inside 25 µm
     expect(checkNotchStageWitness(copy(run1.witness))).toMatchObject({ ok: true, cells: 64, stop: "complete" });
   });
-  it("1.25 N: a witnessed excursion, interior, on a certified valid cell; return home still met", () => {
+  it("3 N: a witnessed excursion, interior, on a certified valid cell; return home still met", () => {
     const s = statusOf(run2);
     expect(s["trace-straightness"]).toBe("short");
-    expect(row(run2, "trace-straightness").value[0]).toBeGreaterThan(30);
+    expect(row(run2, "trace-straightness").value[0]).toBeGreaterThan(25);
     expect(row(run2, "trace-straightness").why).toMatch("witnessed excursion over F ∈");
     expect(s["return-home"]).toBe("met"); expect(s["model-validity"]).toBe("met"); expect(s["trace-reach"]).toBe("met");
     expect(checkNotchStageWitness(copy(run2.witness))).toMatchObject({ ok: true });
   });
-  it("1.1 N: the specimen bands straddle the tolerance; the model cannot settle it, so not proven", () => {
+  it("2.5 N: the specimen bands straddle the tolerance; the model cannot settle it, so not proven", () => {
     const s = statusOf(run3), v = row(run3, "trace-straightness").value;
     expect(s["trace-straightness"]).toBe("not_proven");
-    expect(v[0]! <= 30 && 30 < v[1]!).toBe(true);
+    expect(v[0]! <= 25 && 25 < v[1]!).toBe(true);
     expect(s["return-home"]).toBe("met"); expect(s["trace-reach"]).toBe("met");
     expect(checkNotchStageWitness(copy(run3.witness))).toMatchObject({ ok: true });
   });
   it("the three runs share one model: same hinges, same stiffness enclosures, only the load differs", () => {
     expect(run1.witness.equilibrium.hinges).toEqual(run2.witness.equilibrium.hinges);
-    expect(run1.witness.fixture.load.max).toBe(0.95);
+    expect(run1.witness.fixture.load.max).toBe(2);
   });
   it("histories are signed per face and the cycle starts and ends at the home state", () => {
     const aPlus = run1.histories.find((h) => h.point === "B+")!, aMinus = run1.histories.find((h) => h.point === "B-")!;
     expect(aPlus.samples.length).toBe(128);
     expect(aPlus.samples[0]![0] <= 0 && 0 <= aPlus.samples[0]![1]).toBe(true);
-    expect(aPlus.samples[63]![0]).toBeGreaterThan(100); expect(aMinus.samples[63]![1]).toBeLessThan(-100);
+    expect(aPlus.samples[63]![0]).toBeGreaterThan(80); expect(aMinus.samples[63]![1]).toBeLessThan(-80);
   });
 });
 
 describe("factors are decision inputs: they regrade, never move the path", () => {
-  it("Astra's counterexample on the stage: margin short at ny = 5, met at ny = 1, return home identical, travel and equilibrium digests unchanged", () => {
-    const strict = checkNotchStage(pen(0.95), { ny: 5, nf: 1.25 }), loose = checkNotchStage(pen(0.95), { ny: 1, nf: 1.25 });
+  it("Astra's counterexample on the stage: margin short at ny = 6, met at ny = 1, return home identical, travel and equilibrium digests unchanged", () => {
+    const strict = checkNotchStage(pen(2), { ny: 6, nf: 1.25 }), loose = checkNotchStage(pen(2), { ny: 1, nf: 1.25 });
     expect(statusOf(strict)["design-margin-yield"]).toBe("short");
     expect(statusOf(loose)["design-margin-yield"]).toBe("met");
     expect(row(strict, "return-home")).toEqual(row(loose, "return-home"));
@@ -115,7 +117,7 @@ describe("factors are decision inputs: they regrade, never move the path", () =>
     expect(checkNotchStageWitness(copy(strict.witness))).toMatchObject({ ok: true });
   });
   it("a missing factor is not proven, never defaulted; the path is untouched", () => {
-    const a = checkNotchStage(pen(0.95), { nf: 1.25 });
+    const a = checkNotchStage(pen(2), { nf: 1.25 });
     expect(statusOf(a)["design-margin-yield"]).toBe("not_proven"); expect(statusOf(a)["first-cycle-yield"]).toBe("not_proven");
     expect(row(a, "design-margin-yield").why).toMatch("not declared");
     expect(a.witness.equilibriumDigest).toBe(run1.witness.equilibriumDigest);
@@ -181,14 +183,14 @@ describe("red team", () => {
     expect(mid).toBeTruthy(); expect(jac3(mid.K[0]!)[1]).toBeLessThan(0);
   });
   it("the straight ruler under a truck: past the stage's buckling load the straight root still certifies, but the reduced Hessian is negative; the path refuses to cross", () => {
-    // R = 1 mm notches on 80 mm legs: leg buckling (4k/L) comes before the notch-softening gate (load ≤ 0.1·k/(2R)).
-    const fx = pen(220, { hinges: [hinge("A", 0.3, 1), hinge("B", 0.3, 1), hinge("C", 0.3, 1), hinge("D", 0.3, 1)], load: { dir: [0, -1], max: 220 } });
+    // R = 1 mm notches on 120 mm legs: leg buckling (about 4k/L) comes before the notch-softening gate (≤ 0.1·k/(2R)).
+    const fx = pen(15, { hinges: [hinge("A", 0.12, 1), hinge("B", 0.12, 1), hinge("C", 0.12, 1), hinge("D", 0.12, 1)], load: { dir: [0, -1], max: 15 } });
     const a = checkNotchStage(fx, F);
     expect(a.stop).toBe("unresolved");
-    expect(a.certifiedTo).toBeGreaterThan(100); expect(a.certifiedTo).toBeLessThan(220);
+    expect(a.certifiedTo).toBeGreaterThan(5); expect(a.certifiedTo).toBeLessThan(15);
     expect(statusOf(a).stability).toBe("not_proven"); expect(statusOf(a)["return-home"]).toBe("not_proven");
     expect(checkNotchStageWitness(copy(a.witness))).toMatchObject({ ok: true, stop: "unresolved" });
-    const past = stageCell(fx, [200, 205], [0, 0, 0, 0, -101]);
+    const past = stageCell(fx, [10, 10.2], [0, 0, 0, 0, -5]);
     expect(past.cert).toBeTruthy();
     expect(past.hess![1]).toBeLessThan(0);
     // A forged stability row on that witness is refused.
@@ -196,7 +198,7 @@ describe("red team", () => {
     expect(checkNotchStageWitness(reseal(w))).toMatchObject({ ok: false, fault: "rows" });
   });
   it("the paperclip: past the reversible limit the path stops at validity, fatigue is never read, return is not proven", () => {
-    const fx = pen(0.95, { material: { ...pen(0.95).material, reversibleLimit: c(100, 100, "annealed, stipulated") } });
+    const fx = pen(2, { material: { ...pen(2).material, reversibleLimit: c(100, 100, "annealed, stipulated") } });
     const a = checkNotchStage(fx, F), s = statusOf(a);
     expect(a.stop).toBe("model-validity");
     expect(s["model-validity"]).not.toBe("met");
@@ -216,19 +218,69 @@ describe("red team", () => {
     expect(rel(byStiffness)).toBeGreaterThan(0.2);
     expect(byStrain[0] >= byStiffness[0] && byStrain[1] <= byStiffness[1]).toBe(true);
   });
-  it("a hinge outside the slender-neck regime (t/R > 0.5): model out of range, every row not proven", () => {
-    const fx = pen(0.95, { hinges: [hinge("A", 1, 1.5), hinge("B"), hinge("C"), hinge("D")] });
+  it("a hinge outside the cited t/R range (above 0.15, or below 0.05 where no comparison was made): out of range, every row not proven", () => {
+    for (const [t, R] of [[1.6, 10], [0.3, 10]] as const) {
+      const b = checkNotchStage(pen(2, { hinges: [hinge("A"), hinge("B", t, R), hinge("C"), hinge("D")] }), F);
+      expect(b.stop).toBe("out-of-range"); expect(b.rows[0]!.why).toMatch("Yong, Lu & Handley");
+      expect(checkNotchStageWitness(copy(b.witness))).toMatchObject({ ok: true, stop: "out-of-range" });
+    }
+    const fx = pen(2, { hinges: [hinge("A", 1, 1.5), hinge("B"), hinge("C"), hinge("D")] });
     const a = checkNotchStage(fx, F);
     expect(a.stop).toBe("out-of-range");
     expect(a.rows.every((r) => r.status === "not_proven" && r.why.startsWith("model-out-of-range"))).toBe(true);
     expect(checkNotchStageWitness(copy(a.witness))).toMatchObject({ ok: true, stop: "out-of-range" });
   });
   it("past the small-rotation gate the proof ends early: blank paper after the solid line", () => {
-    const a = checkNotchStage(pen(3), F);
+    const a = checkNotchStage(pen(4.5), F);
     expect(a.stop).toBe("out-of-range");
-    expect(a.certifiedTo).toBeGreaterThan(1); expect(a.certifiedTo).toBeLessThan(3);
+    expect(a.certifiedTo).toBeGreaterThan(2); expect(a.certifiedTo).toBeLessThan(4.5);
     expect(statusOf(a)["return-home"]).toBe("not_proven");
     expect(statusOf(a)["trace-straightness"]).toBe("short"); // the excursion before the gate is still witnessed
     expect(checkNotchStageWitness(copy(a.witness))).toMatchObject({ ok: true, stop: "out-of-range" });
+  });
+});
+
+describe("the gates: cited or declared, never the module's own", () => {
+  it("the Paros–Weisbord H carries its cited ±5 % model error (Yong, Lu & Handley 2008, §3.1), so the stored H is about 10 % wide", () => {
+    const H = run1.witness.equilibrium.hinges[0]!.stored.H, pure = notchH(div(hinge("A").R.band as I, hinge("A").t.band as I));
+    expect(H[0]).toBeLessThan(pure[0] / 1.049); expect(H[1]).toBeGreaterThan(pure[1] / 0.951);
+    expect(NOTCH_GATES).toEqual({ tOverRMin: 0.05, tOverRMax: 0.15 }); expect(NOTCH_PW_MODEL_ERROR).toBe(0.05);
+  });
+  it("the rotation and axial-load gates are the caller's: missing is refused, never defaulted; declared ones are listed in assumes with their sources", () => {
+    expect(() => checkNotchStage({ ...pen(2), gates: undefined } as unknown as NotchStageFixture, F)).toThrow();
+    expect(() => checkNotchStage({ ...pen(2), gates: { rotationMax: { value: 0.035, source: "" }, axialRatioMax: { value: 0.1, source: "x" } } }, F)).toThrow();
+    const g = run1.assumes.find((a) => a.id === "notch-declared-gates")!;
+    expect(g.statement).toMatch("0.035 rad"); expect(g.statement).toMatch("declared for this test fixture");
+    expect(run1.witness.assumes).toEqual(run1.assumes);
+    // A tighter declared rotation limit stops the same stroke early: the gate is a decision input, and it moves the path.
+    const tight = checkNotchStage(pen(2, { gates: { ...pen(2).gates, rotationMax: { value: 0.01, source: "declared tighter" } } }), F);
+    expect(tight.stop).toBe("out-of-range"); expect(tight.certifiedTo).toBeLessThan(2);
+    expect(checkNotchStageWitness(copy(tight.witness))).toMatchObject({ ok: true, stop: "out-of-range" });
+  });
+  it("a raised declared gate the witness did not use is caught (resealed)", () => {
+    const w = copy(checkNotchStage(pen(4.5), F).witness); w.fixture.gates.rotationMax.value = 0.2;
+    expect(checkNotchStageWitness(reseal(w))).toMatchObject({ ok: false });
+  });
+});
+
+describe("hair edges: a status at a hair edge re-derives the same (round 18 close-out)", () => {
+  // Before: the solver judged its raw enclosures (and some rows the stored ones), the checker its own, so a tolerance
+  // set exactly on an enclosure end flipped a status between them and the checker refused an honest witness.
+  const ok = (a: ReturnType<typeof checkNotchStage>) => { const c = checkNotchStageWitness(copy(a.witness)); expect(c).toMatchObject({ ok: true }); if (c.ok) expect(c.status).toEqual(statusOf(a)); };
+  it("straightness and reach set on the enclosure ends, the reversible limit on the peak, ny and nf on their edges", () => {
+    const s = row(run1, "trace-straightness").value, r = row(run1, "trace-reach").value, p = row(run1, "model-validity").value, fat = row(run1, "fatigue").value;
+    for (const v of [s[0], s[1]]) ok(checkNotchStage(pen(2, { request: { reach: 1.6, straightness: v, returnTol: 2 } }), F));
+    for (const v of [r[0], r[1]]) ok(checkNotchStage(pen(2, { request: { reach: v, straightness: 25, returnTol: 2 } }), F));
+    for (const v of [p[1], p[1] * (1 - 2 ** -50), p[1] * (1 + 2 ** -50)]) ok(checkNotchStage(pen(2, { material: { ...pen(2).material, reversibleLimit: c(v, v, "edge") } }), F));
+    for (const e of [-1, 0, 1]) ok(checkNotchStage(pen(2), { ny: (480 / p[1]) * (1 + e * 2 ** -52), nf: 1.25 }));
+    for (const e of [-1, 0, 1]) ok(checkNotchStage(pen(2), { ny: 1.5, nf: (1.25 / fat[1]) * (1 + e * 2 ** -52) }));
+  });
+  it("a declared rotation gate set exactly on a stored rotation's end", () => {
+    const rot = run1.cells[40]!.stored!.rot[1]!;
+    for (const v of [rot[1], rot[1] * (1 + 2 ** -45)]) ok(checkNotchStage(pen(2, { gates: { ...pen(2).gates, rotationMax: { value: v, source: "edge" } } }), F));
+  });
+  it("a witness claiming met where the checker's own grade straddles is still refused (the hair accepts only the weaker claim)", () => {
+    const w = copy(run3.witness); w.rows[1].status = "met";
+    expect(checkNotchStageWitness(reseal(w))).toMatchObject({ ok: false, fault: "rows" });
   });
 });

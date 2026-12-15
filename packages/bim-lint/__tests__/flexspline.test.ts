@@ -22,7 +22,8 @@ describe("the textbook thin ring (benchmark)", () => {
     expect(textbook).toBeCloseTo(65.625, 9);
     const a = checkFlexspline(BENCH);
     expect(within(textbook, a.history!.peaks.max)).toBe(true);
-    expect(width(a.history!.peaks.max)).toBeLessThan(1e-10);
+    // The band is the linear term ± its enclosed remainder (A_rem), about ±6 % here, nothing else.
+    expect(width(a.history!.peaks.max)).toBeLessThan(2 * a.witness.remainder!.stress[1] + 1e-9);
     expect(within(-textbook, a.history!.peaks.min)).toBe(true);
     expect(within(textbook, a.history!.history.samples[0]!)).toBe(true);
     expect(within(-textbook, a.history!.history.samples[32]!)).toBe(true);
@@ -39,6 +40,32 @@ describe("the textbook thin ring (benchmark)", () => {
     const vertex = (R0 + w0) / b ** 2 - 1 / R0;
     expect(Math.abs(polar / lin - 1)).toBeLessThan(0.03);
     expect(Math.abs(vertex / lin - 1)).toBeLessThan(0.03); // ≈ 1 + 2·w0/R0: the gate keeps this small
+  });
+  it("the remainder is enclosed: the exact polar and ellipse curvatures, as stresses, now fall inside every band", () => {
+    // Round 18 left the ~3 % linear-term error outside the bands. Now each sample is A·cos 2θ ± A_rem, A_rem from
+    // C ≥ sup |f″|/2 over the gate's range (ε ≤ 0.02) plus the material point's drift.
+    for (const fx of [BENCH, { ...BENCH, waveGenerator: { w0: 0.79 } }]) { // ε = 0.0125 and 0.01975 (the gate is 0.02)
+      const a = checkFlexspline(fx), { R0, tr } = fx.ring, w0 = fx.waveGenerator.w0, E = 200000, e = w0 / R0;
+      const smp = a.history!.history.samples, N = smp.length - 1, rem = a.witness.remainder!;
+      const sig = (dk: number) => E * (tr / 2) * dk;
+      // The polar curve at every sample's angle θ = πk/N (no drift on the polar curve: same angle).
+      for (let k = 0; k <= N; k++) {
+        const th = (Math.PI * k) / N, u = e * Math.cos(2 * th), v = e * Math.sin(2 * th);
+        const kap = (1 + 6 * u + 5 * u * u + 8 * v * v) / (1 + 2 * u + u * u + 4 * v * v) ** 1.5 / R0;
+        expect(within(sig(kap - 1 / R0), smp[k]!)).toBe(true);
+      }
+      // The perimeter-conserving ellipse's vertices: a/b² at the major axis (k = 0), b/a² at the minor (k = N/2).
+      const bIn = a.witness.clearance!.bInextensible, A = R0 + w0;
+      for (const b of bIn) {
+        expect(within(sig(A / b ** 2 - 1 / R0), smp[0]!)).toBe(true);
+        expect(within(sig(b / A ** 2 - 1 / R0), smp[N / 2]!)).toBe(true);
+      }
+      // Without the remainder the major vertex falls outside: the linear term alone is about 2·ε short of it.
+      const linOnly = sig((3 * w0) / (R0 * R0)), vtx = sig(A / bIn[0] ** 2 - 1 / R0);
+      expect(vtx / linOnly - 1).toBeGreaterThan(0.015);
+      expect(rem.stress[1] / linOnly).toBeLessThan(0.1); // and the widening stays modest: under 10 % of A
+      expect(rem.C[1]).toBeLessThan(10); // C over ε ≤ 0.02; the exact sup |f|/ε² is about 7
+    }
   });
   it("the ring load holding n = 2: q0 = 9·EI·w0/R0⁴, matching ∂U/∂w0 = q0·π·R0 by quadrature", () => {
     const { R0, t, b } = BENCH.ring, w0 = BENCH.waveGenerator.w0, EI = (200000 * b * t ** 3) / 12;
@@ -132,7 +159,8 @@ describe("trap 4 and the gates", () => {
   });
   it("K_f multiplies the root stress; torque shear combines by von Mises", () => {
     const a = run(), noKf = run({ Kf: { band: [1, 1], source: "smooth" } });
-    expect(a.history!.peaks.max[0]).toBeGreaterThan(1.6 * noKf.history!.peaks.max[0] * 0.999);
+    const mid = (x: readonly [number, number]) => (x[0] + x[1]) / 2;
+    expect(mid(a.history!.peaks.max)).toBeGreaterThan(1.6 * mid(noKf.history!.peaks.max) * 0.999);
     expect(a.history!.peaks.vonMises[1]).toBeGreaterThan(a.history!.peaks.max[1]);
     expect(run({ torque: [0, 0] }).history!.peaks.vonMises[1]).toBeCloseTo(a.history!.peaks.max[1], 6);
   });

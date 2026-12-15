@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Independent checker for the four-notch-hinge flexure stage (notch-stage.ts, schema `mutiny.elastic-notch-stage/1`).
+ * Independent checker for the four-notch-hinge flexure stage (notch-stage.ts, schema `mutiny.elastic-notch-stage/2`).
  *
  * ZERO IMPORTS. Its own interval arithmetic (each result rounded to nearest, then stepped one float outward; cos and
  * sin widened by 8 ulps, since ECMA-262 bounds neither), its own canonical JSON and SHA-256. From the declared
@@ -28,8 +28,16 @@
  *  8. The return route: start and end both cell 0 at load 0, retraced (fault "return"): a return stitched from two
  *     roots, or from anything but the one certified branch, is refused.
  *
- * Stored enclosures are confirmed within SLACK (2^-40 relative, at least 2^-40 absolute); existence, uniqueness, the
- * joins, the gates and every status are decided in its own arithmetic, with no slack.
+ * Stored enclosures are confirmed within SLACK (2^-40 relative, at least 2^-40 absolute); existence, uniqueness and
+ * the joins are decided in its own arithmetic, with no slack.
+ *
+ * Hair edges. Once a stored enclosure is confirmed to hold the checker's own (own ⊆ loose(stored)), the truth lies in
+ * loose(stored), so every status is decided on loose(stored): the cell gates, validity, stability, reach and
+ * straightness. The solver decides on the same loose(stored) floats with the same comparisons, so a status at a hair
+ * edge re-derives the same and is sound here. Three rows are graded in arithmetic the two sides do not share (the
+ * allowable Sy/ny and Goodman's sums): there a witness's met or short must be the checker's own grade, and a witness's
+ * not_proven is accepted where the checker's own grade flips within ACCEPT_HAIR (2^-30 relative), wider than the
+ * solver's own 2^-34 hair. A weaker claim at a hair edge is accepted; a stronger one never.
  */
 
 type Iv = readonly [number, number];
@@ -93,6 +101,9 @@ const loose = (y: Iv): Iv => [y[0] - SLACK * Math.max(1, Math.abs(y[0])), y[1] +
 /** own ⊆ stored up to SLACK; an inverted own is never held. */
 const held = (own: Iv, stored: unknown) => isIv(stored) && own[0] <= own[1] && own[0] >= loose(stored)[0] && own[1] <= loose(stored)[1];
 const near = (a: number, b: number) => Math.abs(a - b) <= SLACK * Math.max(1, Math.abs(a), Math.abs(b));
+/** The checker's tolerance for a witness's not_proven on a row graded in unshared arithmetic (header). */
+const ACCEPT_HAIR = 2 ** -30;
+const hair = (y: Iv): Iv => [y[0] - ACCEPT_HAIR * Math.max(1, Math.abs(y[0])), y[1] + ACCEPT_HAIR * Math.max(1, Math.abs(y[1]))];
 
 // ---------------------------------------------------------------- own canonical JSON + SHA-256
 function sortKeys(v: unknown): unknown {
@@ -150,7 +161,8 @@ interface Mat {
   derating: { kind: "marin"; ka: C; kb: C; kc: C; kd: C; ke: C; Kf: C } | { kind: "component"; source: string };
 }
 interface Fx { legLength: number; width: number; pen: [number, number]; hinges: Hinge[]; material: Mat; load: { dir: [number, number]; max: number };
-  request: { reach: number; straightness: number; returnTol: number }; life: { kind: "infinite" } | { kind: "units"; units: number } }
+  request: { reach: number; straightness: number; returnTol: number }; life: { kind: "infinite" } | { kind: "units"; units: number; miner?: { limit: number; source: string } };
+  gates: { rotationMax: { value: number; source: string }; axialRatioMax: { value: number; source: string } } }
 type Factors = { ny?: number; nf?: number; nb?: number };
 const fin = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const cited = (c: unknown, positive = true): c is C => !!c && typeof c === "object" && isIv((c as C).band) && typeof (c as C).source === "string" && (c as C).source.length > 0 && (!positive || (c as C).band[0] > 0);
@@ -165,9 +177,13 @@ function fixtureProblem(f: Fx): string | null {
   if (!(Array.isArray(d) && d.length === 2 && d.every(fin) && Math.abs(d[0] * d[0] + d[1] * d[1] - 1) < 1e-12 && fin(f.load.max) && f.load.max > 0)) return "load";
   const q = f.request;
   if (!q || !(fin(q.reach) && q.reach > 0 && fin(q.straightness) && q.straightness >= 0 && fin(q.returnTol) && q.returnTol >= 0)) return "request";
+  const g = f.gates, decl = (x: { value: number; source: string } | undefined) => !!x && fin(x.value) && x.value > 0 && typeof x.source === "string" && x.source.length > 0;
+  if (!g || !decl(g.rotationMax) || !decl(g.axialRatioMax) || !(g.axialRatioMax.value <= 1)) return "declared gates (never defaulted)";
   return null;
 }
-const GATES = { tOverRMax: 0.5, rotationMax: 0.035, axialRatioMax: 0.1 };
+/** The cited t/R range and model error (Yong, Lu & Handley, Precision Engineering 32 (2008) §3.1), restated. */
+const GATES = { tOverRMin: 0.05, tOverRMax: 0.15 };
+const PW_ERROR: Iv = [div(pt(1), pt(1.05))[0], div(pt(1), pt(0.95))[1]];
 const PW_STEP = 1 / 512;
 
 // ---------------------------------------------------------------- Paros–Weisbord, restated
@@ -279,7 +295,7 @@ function values(m: M, K: readonly Iv[], end: readonly Iv[], F: Iv) {
 }
 
 // ---------------------------------------------------------------- the material rows, restated
-type Row = { id: string; status: string; value: Iv; limit: number; why?: string };
+type Row = { id: string; status: string; value: Iv; limit: number; allow?: Iv; edge?: boolean };
 const gradeOwn = (v: Iv, a: Iv) => (v[1] <= a[0] ? "met" : v[0] > a[1] ? "short" : "not_proven");
 const factorOk = (x: unknown) => fin(x) && x >= 1;
 function materialProblem(m: Mat): boolean {
@@ -313,17 +329,17 @@ function materialOwn(f: Fx, fac: Factors, peak: Iv, hist: readonly (readonly Iv[
   if (validity.status !== "met") return [validity, np("design-margin-yield", peak), np("first-cycle-yield"), np("fatigue")];
   const out: Row[] = [validity];
   const ny = fac.ny, nf = fac.nf;
-  out.push(factorOk(ny) ? (() => { const a = div(m.Sy.band, pt(ny!)); return { id: "design-margin-yield", status: gradeOwn(peak, a), value: peak, limit: a[0] }; })() : np("design-margin-yield", peak));
+  out.push(factorOk(ny) ? (() => { const a = div(m.Sy.band, pt(ny!)); return { id: "design-margin-yield", status: gradeOwn(peak, a), value: peak, limit: a[0], allow: a }; })() : np("design-margin-yield", peak));
   const cyc = hist.filter((s) => s.length > 0).map((s) => {
     let mx = s[0]!, mn = s[0]!;
     for (const x of s) { mx = imax(mx, x); mn = imin(mn, x); }
     const a = mul(pt(0.5), sub(mx, mn));
-    return { mx, mn, mean: mul(pt(0.5), add(mx, mn)), amp: [Math.max(0, a[0]), Math.max(0, a[1])] as Iv, turns: turns(s) };
+    return { mx, mn, mean: mul(pt(0.5), add(mx, mn)), amp: [Math.max(0, a[0]), Math.max(0, a[1])] as Iv, turns: turns(s), s };
   });
   if (factorOk(ny) && cyc.length) {
     let w: Iv = Z; for (const c of cyc) w = imax(w, imax(abs(c.mx), abs(c.mn)));
     const a = div(m.Sy.band, pt(ny!));
-    out.push({ id: "first-cycle-yield", status: gradeOwn(w, a), value: w, limit: a[0] });
+    out.push({ id: "first-cycle-yield", status: gradeOwn(w, a), value: w, limit: a[0], allow: a });
   } else out.push(np("first-cycle-yield"));
   const life = f.life;
   const lifeOk = life && (life.kind === "infinite" || (life.kind === "units" && fin(life.units) && life.units > 0));
@@ -331,18 +347,54 @@ function materialOwn(f: Fx, fac: Factors, peak: Iv, hist: readonly (readonly Iv[
   const e = m.endurance, d = m.derating;
   let Se: Iv = e.kind === "knee" ? e.Se.band : e.Sf.band;
   if (d.kind === "marin") { for (const k of [d.ka, d.kb, d.kc, d.kd, d.ke]) Se = mul(Se, k.band); Se = div(Se, d.Kf.band); }
-  if (e.kind === "finite") {
-    if (life.kind === "infinite") { out.push(np("fatigue")); return out; }
-    if (cyc.some((c) => c.turns > 2 || life.units * 1 > e.cycles)) { out.push(np("fatigue")); return out; }
-  }
   let w: Iv = Z;
   for (const c of cyc) {
     const goodman = mul(pt(nf!), add(div(c.amp, Se), div([Math.max(0, c.mean[0]), Math.max(0, c.mean[1])], m.Sut.band)));
     const env = mul(pt(nf!), div([Math.max(0, c.mx[0]), Math.max(0, c.mx[1])], m.Sut.band));
     w = imax(w, imax(goodman, env));
   }
-  out.push({ id: "fatigue", status: gradeOwn(w, [1, 1]), value: w, limit: 1 });
+  if (e.kind === "finite") {
+    if (life.kind === "infinite") { out.push(np("fatigue")); return out; }
+    if (cyc.some((c) => c.turns > 2)) {
+      // Rainflow and Miner (elastic-rows.ts, restated): the worst cycle is the main one; the worst count is maxTurns/2.
+      const mr = life.miner;
+      if (!mr || !(fin(mr.limit) && mr.limit > 0) || !(typeof mr.source === "string" && mr.source.length > 0) || !(Se[1] < m.Sut.band[0])) { out.push(np("fatigue")); return out; }
+      const per = Math.max(...cyc.map((c) => (c.turns > 2 ? maxTurns(c.s) / 2 : 1)));
+      const D = div(pt(per * life.units), pt(e.cycles)), floor = div(pt(life.units), pt(e.cycles)), g = gradeOwn(w, [1, 1]);
+      const status = g === "met" ? (D[1] <= mr.limit ? "met" : "not_proven") : g === "short" ? (floor[0] >= mr.limit ? "short" : "not_proven") : "not_proven";
+      const edge = Math.abs(D[1] - mr.limit) <= ACCEPT_HAIR * Math.max(1, mr.limit) || Math.abs(floor[0] - mr.limit) <= ACCEPT_HAIR * Math.max(1, mr.limit);
+      out.push({ id: "fatigue", status, value: w, limit: 1, allow: [1, 1], edge });
+      return out;
+    }
+    if (life.units * 1 > e.cycles) { out.push(np("fatigue")); return out; }
+  }
+  out.push({ id: "fatigue", status: gradeOwn(w, [1, 1]), value: w, limit: 1, allow: [1, 1] });
   return out;
+}
+/** The most turning points a sequence inside the enclosures can have (elastic-rows.ts maxTurns, restated). */
+function maxTurns(samples: readonly Iv[]): number {
+  const n = samples.length;
+  if (n < 2) return 0;
+  let best = 0;
+  for (let e0 = 0; e0 < 2; e0++) for (const d0 of [0, 1]) {
+    let f = [[-Infinity, -Infinity], [-Infinity, -Infinity]];
+    f[e0]![d0] = 0;
+    for (let i = 1; i <= n; i++) {
+      const g = [[-Infinity, -Infinity], [-Infinity, -Infinity]];
+      for (let a = 0; a < 2; a++) for (let di = 0; di < 2; di++) {
+        const cur = f[a]![di]!;
+        if (cur === -Infinity) continue;
+        for (let b = 0; b < 2; b++) {
+          if (i === n && b !== e0) continue;
+          const x = samples[(i - 1) % n]![a]!, y = samples[i % n]![b]!, d = y > x ? 1 : y < x ? 0 : di, t = cur + (d !== di ? 1 : 0);
+          if (t > g[b]![d]!) g[b]![d] = t;
+        }
+      }
+      f = g;
+    }
+    for (let di = 0; di < 2; di++) { const t = f[e0]![di]! + (di !== d0 ? 1 : 0); if (t > best) best = t; }
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------- the check
@@ -352,7 +404,7 @@ type W = Record<string, any>;
 
 export function checkNotchStageWitness(w: W): NotchCheck {
   const fail = (fault: NotchFault, detail: string): NotchCheck => ({ ok: false, fault, detail });
-  if (!w || w.schema !== "mutiny.elastic-notch-stage/1" || w.kind !== "notch-stage") return fail("schema", "not a notch-stage witness");
+  if (!w || w.schema !== "mutiny.elastic-notch-stage/2" || w.kind !== "notch-stage") return fail("schema", "not a notch-stage witness");
   // 1. digests
   {
     const { travelDigest, equilibriumDigest, rowsDigest, digest, storedDigest, ...body } = w;
@@ -373,9 +425,9 @@ export function checkNotchStageWitness(w: W): NotchCheck {
   if (rowsW.length !== ROW_IDS.length || !rowsW.every((r: W, i: number) => r?.id === ROW_IDS[i])) return fail("rows", "the row list");
   const E = f.material.E.band;
   // fixture out of range: no cells, every row not proven.
-  const outOfRange = f.hinges.some((h) => !(div(h.t.band, h.R.band)[1] <= GATES.tOverRMax));
+  const outOfRange = f.hinges.some((h) => { const tr = div(h.t.band, h.R.band); return !(tr[0] >= GATES.tOverRMin && tr[1] < GATES.tOverRMax); });
   if (outOfRange) {
-    if (travel.stop !== "out-of-range" || travel.cells.length || eq.cells.length || !rowsW.every((r: W) => r.status === "not_proven")) return fail("rows", "a hinge outside the slender-neck regime proves nothing");
+    if (travel.stop !== "out-of-range" || travel.cells.length || eq.cells.length || !rowsW.every((r: W) => r.status === "not_proven")) return fail("rows", "a hinge outside the cited t/R range proves nothing");
     return { ok: true, cells: 0, stop: "out-of-range", status: Object.fromEntries(rowsW.map((r: W) => [r.id, r.status])) };
   }
   // 2. stiffness
@@ -383,11 +435,13 @@ export function checkNotchStageWitness(w: W): NotchCheck {
   for (let i = 0; i < 4; i++) {
     const h = f.hinges[i]!, st = eq.hinges[i];
     if (st?.id !== h.id) return fail("stiffness", `hinge ${i}`);
-    const H = ownH(div(h.R.band, h.t.band));
+    const H = mul(ownH(div(h.R.band, h.t.band)), PW_ERROR);
     if (!held(H, st.stored?.H)) return fail("stiffness", `hinge ${h.id}: stored H does not hold the Paros–Weisbord enclosure`);
     const k = div(mul(mul(E, h.b.band), sqr(h.t.band)), sc(24, H));
     if (!held(k, st.stored?.k)) return fail("stiffness", `hinge ${h.id}: stored k`);
-    hs.push({ H, k, t: h.t.band, b: h.b.band, KtB: h.KtBend.band, KtA: h.KtAxial.band, cap: sc(GATES.axialRatioMax, div(k, sc(2, h.R.band))) });
+    const cap = sc(f.gates.axialRatioMax.value, div(k, sc(2, h.R.band)));
+    if (!held(cap, st.stored?.cap)) return fail("stiffness", `hinge ${h.id}: stored axial cap`);
+    hs.push({ H, k, t: h.t.band, b: h.b.band, KtB: h.KtBend.band, KtA: h.KtAxial.band, cap: loose(st.stored.cap) });
   }
   const m: M = { L: f.legLength, W: f.width, px: f.pen[0], py: f.pen[1], d: f.load.dir, E, h: hs };
   // 3. tiling
@@ -425,12 +479,13 @@ export function checkNotchStageWitness(w: W): NotchCheck {
       ...v.rot.map((r, j): [Iv, unknown] => [r, s.rot?.[j]]), ...v.axial.map((r, j): [Iv, unknown] => [r, s.axial?.[j]]), ...v.stress.map((r, j): [Iv, unknown] => [r, s.stress?.[j]])];
     if (!pairs.every(([o, st]) => held(o, st))) return fail("enclosure", `cell ${i}: a stored value does not hold the checker's own`);
     if (!held(red.hess, s.hess) || !held(red.ratio, s.ratio)) return fail("stability", `cell ${i}: the stored reduced Hessian does not hold the checker's own`);
-    // status: the first failing check, in the solver's order
+    // status: the first failing check, in the solver's order, on loose(stored) (the hair-edge rule, header)
+    const rotS = (s.rot as Iv[]).map(loose), axS = (s.axial as Iv[]).map(loose), stS = (s.stress as Iv[]).map(loose), hS = loose(s.hess);
     let want = "certified";
-    if (v.rot.some((r) => abs(r)[1] > GATES.rotationMax)) want = "out-of-range";
-    else if ([0, 1, 2, 3].some((j) => { const N = v.axial[j < 2 ? 0 : 1]!; return Math.max(0, -N[0]) > hs[j]!.cap[0]; })) want = "out-of-range";
-    else if (rl && v.stress.some((x) => abs(x)[1] > rl[0])) want = "model-validity";
-    else if (!(red.hess[0] > 0)) want = red.hess[1] < 0 ? "unstable" : "stability-unresolved";
+    if (rotS.some((r) => abs(r)[1] > f.gates.rotationMax.value)) want = "out-of-range";
+    else if ([0, 1, 2, 3].some((j) => { const N = axS[j < 2 ? 0 : 1]!; return Math.max(0, -N[0]) > hs[j]!.cap[0]; })) want = "out-of-range";
+    else if (rl && stS.some((x) => abs(x)[1] > rl[0])) want = "model-validity";
+    else if (!(hS[0] > 0)) want = hS[1] < 0 ? "unstable" : "stability-unresolved";
     if (want !== c.status) return fail("status", `cell ${i}: own checks say ${want}, the witness says ${c.status}`);
     own.push({ v, hess: red.hess, ratio: red.ratio });
   }
@@ -443,24 +498,25 @@ export function checkNotchStageWitness(w: W): NotchCheck {
     const up = ev.map((x) => x.o!.v.stress[j]!), want = [...up, ...up.slice().reverse()], h = H[j];
     if (h?.point !== ["A+", "A-", "B+", "B-", "C+", "C-", "D+", "D-"][j] || h.cyclesPerUnit !== 1 || !Array.isArray(h.samples) || h.samples.length !== want.length) return fail("history", `face ${j}`);
     if (!want.every((x, k) => held(x, h.samples[k]))) return fail("history", `face ${h.point}: a stored sample does not hold the signed stress`);
-    hist.push(want);
+    hist.push((h.samples as Iv[]).map(loose));
   }
   // 7. rows
   const complete = stop === "complete", q = f.request;
-  const good = cells.map((c, i) => ({ c, o: own[i] })).filter((x) => x.c.status === "certified");
+  // Reach and straightness on loose(stored), each stored value already confirmed to hold the checker's own.
+  const good = cells.filter((c) => c.status === "certified").map((c) => ({ alongEnd: loose(c.stored.alongEnd), error: abs(loose(c.stored.error)) }));
   const ownRows: Row[] = [];
   {
-    const lastA = good.length ? good[good.length - 1]!.o!.v.alongEnd : null, hit = good.find((x) => x.o!.v.alongEnd[0] >= q.reach);
+    const lastA = good.length ? good[good.length - 1]!.alongEnd : null, hit = good.find((x) => x.alongEnd[0] >= q.reach);
     ownRows.push(complete && lastA && lastA[0] >= q.reach ? { id: "trace-reach", status: "met", value: lastA, limit: q.reach }
       : complete && lastA && lastA[1] < q.reach ? { id: "trace-reach", status: "short", value: lastA, limit: q.reach }
-      : hit ? { id: "trace-reach", status: "met", value: hit.o!.v.alongEnd, limit: q.reach }
+      : hit ? { id: "trace-reach", status: "met", value: hit.alongEnd, limit: q.reach }
       : { id: "trace-reach", status: "not_proven", value: lastA ?? Z, limit: q.reach });
   }
   {
     let worst: Iv = Z;
-    for (const x of good) worst = imax(worst, abs(x.o!.v.error));
-    const wit = good.find((x) => abs(x.o!.v.error)[0] > q.straightness);
-    ownRows.push(wit ? { id: "trace-straightness", status: "short", value: abs(wit.o!.v.error), limit: q.straightness }
+    for (const x of good) worst = imax(worst, x.error);
+    const wit = good.find((x) => x.error[0] > q.straightness);
+    ownRows.push(wit ? { id: "trace-straightness", status: "short", value: wit.error, limit: q.straightness }
       : complete && worst[1] <= q.straightness ? { id: "trace-straightness", status: "met", value: worst, limit: q.straightness }
       : { id: "trace-straightness", status: "not_proven", value: worst, limit: q.straightness });
   }
@@ -479,9 +535,12 @@ export function checkNotchStageWitness(w: W): NotchCheck {
   }
   for (let i = 0; i < ROW_IDS.length; i++) {
     const o = ownRows[i]!, s = rowsW[i];
-    if (s.status !== o.status) return fail("rows", `${o.id}: own status ${o.status}, witness ${s.status}`);
+    // A witness's not_proven where the own grade, graded in unshared arithmetic, flips within the hair (header).
+    const hairEdge = s.status === "not_proven" && o.allow !== undefined && (o.status === "met" || o.status === "short") && (o.edge === true || gradeOwn(hair(o.value), hair(o.allow)) === "not_proven");
+    if (s.status !== o.status && !hairEdge) return fail("rows", `${o.id}: own status ${o.status}, witness ${s.status}`);
     if (!fin(s.limit) || !near(s.limit, o.limit)) return fail("rows", `${o.id}: limit`);
     if (!held(o.value, s.stored?.value)) return fail("rows", `${o.id}: the stored value does not hold the checker's own`);
   }
-  return { ok: true, cells: cells.length, stop, status: Object.fromEntries(ownRows.map((r) => [r.id, r.status])) };
+  // The statuses as confirmed: the witness's own, each equal to the checker's grade or a not_proven at a hair edge.
+  return { ok: true, cells: cells.length, stop, status: Object.fromEntries(rowsW.map((r: W) => [r.id, r.status])) };
 }
