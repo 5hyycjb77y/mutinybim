@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { readFileSync } from "node:fs";
 import { solveGraph } from "../src/geometry/joint-graph";
-import { loopGraph } from "../src/geometry/joint-graph-fixtures";
+import { lanternCrossing, loopGraph } from "../src/geometry/joint-graph-fixtures";
 import { readGraph, type GraphRequest, type JointGraph, type GraphTree, type Motion3 } from "../src/geometry/joint-graph-witness";
 import { checkSpatialLoop, spatialLoopFixture } from "../src/geometry/spatial-loop";
 
@@ -98,4 +98,34 @@ it("leaves grazing and swept-only overlap unresolved, and records exclusion poli
   const w = prove({ ...adjacent, excludeAdjacent: true });
   expect(w.summary.verdict).toBe("clear");
   expect(readGraph(w, { graph: adjacent, motion: { kind: "box" } }).status).toBe("rejected");
+});
+
+it("finds a corridor when the direct segment collides and refuses missing links", () => {
+  const { graph, motion } = lanternCrossing();
+  const clear = prove(graph, motion);
+  expect(clear.summary.verdict).toBe("clear");
+  expect(clear.route.length).toBeGreaterThan(1);
+  expect(readGraph({ ...clear, route: clear.route.slice(1) }).status).toBe("rejected");
+  expect(prove(graph, lanternCrossing(1, 0).motion).summary.verdict).toBe("not_proven");
+  expect(prove(lanternCrossing(3).graph, motion).summary.verdict).toBe("not_proven");
+  if (motion.kind !== "reach") throw Error();
+  expect(prove(graph, { ...motion, from: [0, 0] }).summary.verdict).toBe("blocked");
+  expect(prove(graph, { ...motion, to: [0, 0] }).summary.verdict).toBe("blocked");
+});
+it("proves a curved Bernstein tube, not its Cartesian hull, and preserves the stopped prefix", () => {
+  const { graph } = lanternCrossing(0.65);
+  const path: Motion3 = { kind: "path", segments: [[[-2.5, 0], [0, 2.8], [2.5, 0]]], tube: [0.01, 0.02] };
+  expect(prove(graph, path).summary.verdict).toBe("clear");
+  const wide = prove(graph, { ...path, tube: [0.01, 0.2], segments: [[[-2.5, 0], [0, 1.8], [2.5, 0]]] });
+  expect(wide.summary.verdict).toBe("not_proven");
+  expect(wide.summary.prefix).toBeGreaterThan(0);
+  const cut = prove({ ...graph, maxLeaves: 1 }, path);
+  expect(cut.summary).toMatchObject({ verdict: "not_proven", verified: null, prefix: 0 });
+  expect(cut.summary.stop).toMatch(/leaf-budget/);
+});
+it("joins a closed assembly across consecutive path segments", () => {
+  const graph = loopGraph("delta");
+  const m: Motion3 = { kind: "path", tube: [0.01, 0.01, 0.01],
+    segments: [[[-0.8, 0, 0], [0, 0, 0]], [[0, 0, 0], [0.8, 0.1, 0.1]]] };
+  expect(prove(graph, m).summary).toMatchObject({ verdict: "clear", verified: [[0, 2]] });
 });

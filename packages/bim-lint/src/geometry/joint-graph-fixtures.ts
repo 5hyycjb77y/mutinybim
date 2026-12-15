@@ -83,3 +83,19 @@ export function loopGraph(kind: SpatialLoopModel["kind"]): JointGraph {
   return { drivers: drivers.map((range, i) => ({ id: "drive " + i, range })), joints, constraints, seed, rows, guards,
     bodies: [], pairs: [], excludeAdjacent: false, maxDepth: 10, maxLeaves: 256 };
 }
+
+/** A lantern travelling in the quay plane. Increasing the tower height
+ * closes both side passages. The search may fail without proving a cut. */
+export function lanternCrossing(halfHeight = 1, attempts = 12): import("./joint-graph-witness").GraphRequest {
+  const graph: JointGraph = {
+    drivers: ["east", "north"].map(id => ({ id, range: [-3, 3] })),
+    joints: [{ id: "carriage", parent: -1, at: o, kind: "E", axis: 2, q: [d(0), d(1), 0] }],
+    seed: [], constraints: [], rows: [], pairs: [[0, 1]], excludeAdjacent: false,
+    bodies: [
+      { id: "lantern", frame: 0, shape: { kind: "box", center: o, half: [0.2, 0.2, 0.2] } },
+      { id: "tower", frame: -1, shape: { kind: "box", center: o, half: [0.6, halfHeight, 1] } },
+    ],
+    maxDepth: 8, maxLeaves: 64,
+  };
+  return { graph, motion: { kind: "reach", from: [-2.5, 0], to: [2.5, 0], tube: [0.02, 0.02], attempts } };
+}

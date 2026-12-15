@@ -127,5 +127,42 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
 
 export function solveGraph(request: GraphRequest): GraphWitness {
   const knots = graphGrammar(request.graph), m = request.motion;
-  return candidate(request, m.kind === "box" ? [] : m.kind === "path" ? m.segments : [[m.from, m.to]], knots);
+  if (m.kind !== "reach") return candidate(request, m.kind === "box" ? [] : m.segments, knots);
+  const straight = candidate(request, [[m.from, m.to]], knots);
+  if (straight.summary.verdict !== "not_proven" || request.graph.maxLeaves < 3) return straight;
+  // Bounded, deterministic dogleg search. The search order uses inexpensive
+  // point probes, never as evidence. Only a replayed corridor can succeed.
+  const g = request.graph, n = g.drivers.length;
+  const options: { route: Segment3[]; score: number }[] = [];
+  for (let j = 0; j < m.attempts; j++) {
+    const axis = Math.floor(j / 2) % n, level = Math.floor(j / (2 * n));
+    const [lo, hi] = g.drivers[axis]!.range;
+    const r = m.tube[axis]!, fraction = [0.15, 0.04, 0.30, 0.45, 0.01][level % 5]!;
+    const shift = r + (hi - lo - 2 * r) * fraction, setting = j % 2 === 0 ? hi - shift : lo + shift;
+    if (!(lo + r < setting && setting < hi - r)) continue;
+    const bend = (v: readonly number[]) => v.map((x, i) => i === axis ? setting : x);
+    const a = bend(m.from), b = bend(m.to);
+    if (a.every((v, i) => v === b[i])) continue;
+    const route: Segment3[] = [[m.from, a], [a, b], [b, m.to]];
+    let score = 0;
+    for (const [l, h] of route) {
+      const diff = h!.map((v, i) => v - l![i]!);
+      score += Math.hypot(...diff);
+      if (g.seed.length) continue;
+      for (const t of [0.25, 0.5, 0.75]) {
+        try {
+          const probe = pin(diff.map((v, i) => l![i]! + v * t));
+          const state = evaluateGraph(g, probe, []);
+          if (planes(g, state, { box: [], inverse: [] }).unresolved) score += 1e6;
+        } catch { score += 1e6; }
+      }
+    }
+    options.push({ route, score });
+    if (level >= 5) break;
+  }
+  for (const { route } of options.sort((a, b) => a.score - b.score)) {
+    const proof = candidate(request, route, knots);
+    if (proof.summary.verdict !== "not_proven") return proof;
+  }
+  return straight;
 }
