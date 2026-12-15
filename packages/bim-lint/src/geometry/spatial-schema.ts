@@ -55,7 +55,7 @@
 export const SPATIAL_SCHEMA = "mutiny.spatial/2" as const;
 /** Older schema strings a checker still reads, for witnesses already written. */
 export const LEGACY_SPATIAL_SCHEMAS = ["mutiny.spatial/1", "mutiny.witness.spatial/1"] as const;
-export type SpatialKind = "lift" | "crossed" | "carried" | "reading";
+export type SpatialKind = "lift" | "crossed" | "carried" | "reading" | "tier-pave" | "pave-nd" | "spatial-loop";
 
 export interface SpatialEnvelope<K extends SpatialKind = SpatialKind, T = unknown, O = unknown> {
   readonly schema: typeof SPATIAL_SCHEMA;
