@@ -1,7 +1,7 @@
 /** @jest-environment node */
-import { foldStrain, provePeristaltic, type PumpAnswer } from "../src/geometry/elastic-pumps";
+import { foldStrain, proveAodd, provePeristaltic, type PumpAnswer } from "../src/geometry/elastic-pumps";
 import { checkPumpWitness, pumpSha } from "../src/geometry/elastic-pumps-witness";
-import { peristalticFixture } from "../src/geometry/elastic-pumps-fixtures";
+import { aoddFixture, peristalticFixture } from "../src/geometry/elastic-pumps-fixtures";
 import { COVERED_ON_DECLARED_DATA } from "../src/geometry/declared-curve";
 
 // Round 20: elastic pumps. Every number in the fixtures is a made-up example (elastic-pumps-fixtures.ts).
@@ -119,5 +119,61 @@ describe("M218 peristaltic hose pump", () => {
       const a = provePeristaltic(peristalticFixture({ hose: RING as any }));
       expect(tampered(a, (w) => { w.claims.gate = "ring-model-not-built"; })).toMatchObject({ ok: false, fault: "claims" });
     });
+  });
+});
+
+describe("M219 air-operated double-diaphragm pump", () => {
+  const healthy = proveAodd(aoddFixture());
+  const deadhead = proveAodd(aoddFixture({ discharge: [0.56, 0.58] }));
+  const close = proveAodd(aoddFixture({ discharge: [0.5, 0.52] }));
+  const past = proveAodd(aoddFixture({ shift: 13 }));
+  const long = proveAodd(aoddFixture({ cycles: 20_000_000 }));
+  it("healthy: the net drive is above 0 in every stroke cell, the volume per stroke is the swept area, clear", () => {
+    expect(healthy.verdict).toBe("clear");
+    expect(row(healthy, "stroke-completes").value![0]).toBeGreaterThan(0);
+    const v = row(healthy, "displacement").value!;
+    expect(v[0]).toBeGreaterThan(150);
+    expect(v[1]).toBeLessThan(165);
+    expect(healthy.verified).toEqual([-10, 10]);
+    expect(reads(healthy)).toMatchObject({ ok: true, verdict: "clear" });
+  });
+  it("dead-headed: discharge near the air pressure stalls the shaft before the shift point (witnessed cell)", () => {
+    const r = row(deadhead, "stroke-completes");
+    expect(r.status).toBe("short");
+    expect(r.value![1]).toBeLessThanOrEqual(0);
+    expect(status(deadhead, "keeps-running")).toBe("short");
+    expect(row(deadhead, "displacement").value).toBeNull();
+    expect(reads(deadhead)).toMatchObject({ ok: true, verdict: "blocked" });
+  });
+  it("close to stalling: a prefix of the stroke is verified, the rest undecided, nothing short", () => {
+    expect(close.verified).toEqual([-10, 0]);
+    expect(status(close, "stroke-completes")).toBe("not_proven");
+    expect(close.rows.some((r) => r.status === "short")).toBe(false);
+    expect(reads(close)).toMatchObject({ ok: true, verified: [-10, 0] });
+  });
+  it("a stroke past the measured domain is refused, never extrapolated: an EMPTY prefix", () => {
+    expect(past.stop).toBe("outside-declared-data");
+    expect(past.verified).toBeNull();
+    expect(status(past, "declared-domain")).toBe("not_proven");
+    expect(reads(past)).toMatchObject({ ok: true, verified: null });
+  });
+  it("past the diaphragm's declared flex life: the stroke holds, the life row does not", () => {
+    expect(long.stop).toBe("life-limit");
+    expect(status(long, "diaphragm-life")).toBe("not_proven");
+    expect((long.witness.claims as any).lifeCycles).toBe(6_999_999);
+  });
+  describe("the reader refuses tampers", () => {
+    const T: [string, PumpAnswer, (w: any) => void, string][] = [
+      ["a stall claimed met", deadhead, (w) => { w.rows[0].status = "met"; }, "rows"],
+      ["a stall cell moved", deadhead, (w) => { w.claims.firstShort = 3; }, "claims"],
+      ["a cell's net drive narrowed", healthy, (w) => { w.claims.cells[5].net = [2000, 2100]; }, "claims"],
+      ["a dropped stroke cell", healthy, (w) => { w.claims.cells.pop(); }, "claims"],
+      ["more volume per stroke", healthy, (w) => { w.rows[1].value = [170, 180]; }, "rows"],
+      ["higher air pressure with the old rows", deadhead, (w) => { w.fixture.air = [0.7, 0.75]; }, "rows"],
+      ["a longer verified stroke", close, (w) => { w.verified = [-10, 10]; }, "verified"],
+      ["an extrapolated domain row", past, (w) => { w.rows[3].status = "met"; }, "rows"],
+      ["the AODD's quasi-static assumption dropped", healthy, (w) => { w.assumes = w.assumes.filter((a: any) => a.id !== "aodd-quasi-static"); }, "assumes"],
+    ];
+    for (const [name, a, edit, fault] of T) it(name, () => expect(tampered(a, edit)).toMatchObject({ ok: false, fault }));
   });
 });

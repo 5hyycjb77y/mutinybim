@@ -351,14 +351,72 @@ function peristaltic(f: any): Own {
   return { rows, claims: null, claimsOk, verified, verdict, stop, requested };
 }
 
+// ---------------------------------------------------------------- M219 AODD
+const AODD_ROWS = ["stroke-completes", "displacement", "diaphragm-life", "declared-domain", "declared-temperature", "declared-fluid", "keeps-running"];
+function aoddProblem(f: any): boolean {
+  if (!f || typeof f !== "object" || recordProblem(f.record)) return true;
+  if (!f.record.curves.some((c: any) => c.quantity === "force") || !f.record.curves.some((c: any) => c.quantity === "effective-area")) return true;
+  if (!(fin(f.shift) && f.shift > 0) || !(Number.isInteger(f.cells) && f.cells >= 2 && f.cells <= 400)) return true;
+  for (const key of ["air", "discharge", "suction", "exhaust"]) if (!isBand(f[key])) return true;
+  if (!isBand(f.temperature) || typeof f.fluid !== "string" || !(Number.isInteger(f.cycles) && f.cycles >= 1) || !(fin(f.demand) && f.demand >= 0)) return true;
+  return lifeProblem(f.life, "stroke-range");
+}
+function aodd(f: any): Own {
+  const S = f.shift, n = f.cells, r = f.record, requested: V = [-S, S];
+  const dom = -S >= r.domain.band[0] && S <= r.domain.band[1];
+  const temp = f.temperature[0] >= r.temperature.band[0] && f.temperature[1] <= r.temperature.band[1], fluid = r.fluids.value.includes(f.fluid);
+  const declared = [within("declared-domain", dom), within("declared-temperature", temp), within("declared-fluid", fluid)];
+  const drive = sub(f.air, f.discharge), back = sub(f.suction, f.exhaust);
+  const cells: { s: V; net: V | null; A: V | null; status: string }[] = [];
+  for (let i = 0; i < n; i++) {
+    const s: V = [i === 0 ? -S : -S + (2 * S * i) / n, i === n - 1 ? S : -S + (2 * S * (i + 1)) / n];
+    const AL = enclose(r, "effective-area", s), AR = enclose(r, "effective-area", [-s[1], -s[0]]), FL = enclose(r, "force", s), FR = enclose(r, "force", [-s[1], -s[0]]);
+    if (!AL || !AR || !FL || !FR || !temp || !fluid) { cells.push({ s, net: null, A: null, status: "not_proven" }); continue; }
+    const net = add(add(mul(drive, AL), mul(back, AR)), sub(FR, FL));
+    cells.push({ s, net, A: AL, status: grade(net, [0, 0], "gt") });
+  }
+  let j = 0;
+  while (j < n && cells[j]!.status === "met") j++;
+  const firstShort = cells.findIndex((c) => c.status === "short");
+  const st = j === n ? "met" : firstShort >= 0 ? "short" : "not_proven";
+  const known = cells.filter((c) => c.net);
+  const low: V | null = known.length ? [Math.min(...known.map((c) => c.net![0])), Math.min(...known.map((c) => c.net![1]))] : null;
+  const stroke: Row = st === "short" ? { id: "stroke-completes", status: "short", value: cells[firstShort]!.net, limit: 0, unit: "N", relation: "gt" } : st === "met" ? { id: "stroke-completes", status: "met", value: low, limit: 0, unit: "N", relation: "gt" } : unknown("stroke-completes", "N", "gt");
+  let Vol: V = [0, 0];
+  for (const c of cells) if (c.A) Vol = add(Vol, mul(c.A, sub(P(c.s[1]), P(c.s[0]))));
+  Vol = mul(Vol, MLV);
+  const disp = st === "met" ? graded("displacement", Vol, [f.demand, f.demand], "ge", "mL/stroke") : unknown("displacement", "mL/stroke", "ge");
+  const count = countOf([[-S, -S], [S, S]]);
+  const life = temp && fluid ? lifeRow("diaphragm-life", f.life, [2 * S, 2 * S], [2 * S, 2 * S], count, f.cycles) : { row: unknown("diaphragm-life", "Miner sum", "lt"), unitsVerified: null };
+  const run = running([stroke, life.row, ...declared]);
+  const rows = [stroke, disp, life.row, ...declared, run];
+  const verified: V | null = j === 0 ? null : [-S, cells[j - 1]!.s[1]];
+  const verdict = verdictOf(rows);
+  const stop = verdict === "clear" ? "complete" : verdict === "blocked" ? "short" : !declared.every((x) => x.status === "met") ? "outside-declared-data" : st === "met" && life.unitsVerified !== null && life.unitsVerified < f.cycles ? "life-limit" : "undecided";
+  const claimsOk = (c: any): string | null => {
+    if (!c || !Array.isArray(c.cells) || c.cells.length !== n) return `${n} stroke cells`;
+    for (let i = 0; i < n; i++) {
+      const a = c.cells[i], b = cells[i]!;
+      if (!same(a?.s, b.s) || a.status !== b.status) return `stroke cell ${i}`;
+      if (b.net === null ? a.net !== null || a.A !== null : !agrees(a.net, b.net) || !agrees(a.A, b.A!)) return `stroke cell ${i}: net drive or area`;
+    }
+    if (c.firstShort !== firstShort) return "the stall cell";
+    if (!countMatches(c.count, count)) return "the history count";
+    if (c.lifeCycles !== life.unitsVerified) return "the life prefix";
+    return null;
+  };
+  return { rows, claims: null, claimsOk, verified, verdict, stop, requested };
+}
+
 // ---------------------------------------------------------------- the reader
 const ASSUMES: Record<string, readonly string[]> = {
   peristaltic: ["peri-rigid-rollers", "peri-occlusion-geometry", "peri-wear-outside", "peri-fold-kinematics", "peri-tensile-fatigue", "peri-recovers-round", "peri-displacement", "peri-quasi-static"],
+  aodd: ["aodd-mirror-pair", "aodd-force-balance", "aodd-effective-area-volume", "aodd-quasi-static", "aodd-spool-shifts", "aodd-check-valves"],
 };
 const DEFEATERS = ["hysteresis-mullins", "creep-relaxation", "fluid-swell", "temperature", "age", "abrasion-wear", "slip-at-pressure", "heat-build-up"];
-const ROWS: Record<string, readonly string[]> = { peristaltic: PERI_ROWS };
-const PROBLEM: Record<string, (f: any) => boolean> = { peristaltic: periProblem };
-const PROVE: Record<string, (f: any) => Own> = { peristaltic };
+const ROWS: Record<string, readonly string[]> = { peristaltic: PERI_ROWS, aodd: AODD_ROWS };
+const PROBLEM: Record<string, (f: any) => boolean> = { peristaltic: periProblem, aodd: aoddProblem };
+const PROVE: Record<string, (f: any) => Own> = { peristaltic, aodd };
 
 /** Read an elastic pump witness. */
 export function checkPumpWitness(win: unknown): PumpCheck {

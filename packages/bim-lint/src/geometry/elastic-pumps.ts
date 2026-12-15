@@ -359,3 +359,101 @@ export function provePeristaltic(f: PeristalticFixture): PumpAnswer {
   const claims = { gap: B(g), wall: B(wAll), squeezeAll: B(qAll), occlusionSpecimen: wall0, squeezeSpecimen: wall1, strainRange: B(range), strainSpecimen: { wall: spec.w, range: B(spec.r) }, count, lifeTurns: life.unitsVerified };
   return answer(seal({ kind: "peristaltic", fixture: clone(f), label, defeaters: DEFEATER_IDS, assumes: PERISTALTIC_ASSUMES, problem: null, claims, rows, requested, verified, verdict, stop }), t0);
 }
+
+// ================================================================ M219 air-operated double-diaphragm pump
+export const AODD_ASSUMES: readonly PumpAssume[] = [
+  { id: "aodd-mirror-pair", statement: "The two diaphragms are one declared record, mounted mirror-image on one rigid shaft: at shaft travel x (toward the driven side's liquid chamber) the driven diaphragm is deflected x outward and the other −x." },
+  { id: "aodd-force-balance", statement: "Net drive along the stroke: (p_air − p_discharge)·A(x) + (p_suction − p_exhaust)·A(−x) − F(x) + F(−x), with F the diaphragm's own force against outward deflection and A its effective area, both read off the declared curves (hull of both directions)." },
+  { id: "aodd-effective-area-volume", statement: "The effective area is also the swept area dV/dx (virtual work, with the diaphragm's stiffness carried by its force curve), so the volume per stroke is the integral of A over the stroke." },
+  { id: "aodd-quasi-static", statement: "Quasi-static: shaft and liquid inertia are neglected, so a cell where the net drive is proven ≤ 0 is a stall (the shaft cannot cross it)." },
+  { id: "aodd-spool-shifts", statement: "The air spool is a detented pilot that shifts when the shaft reaches ±shift: a completed stroke both ways (the return is the mirror image) keeps the pump running; centre stall of an undetented spool is out of scope." },
+  { id: "aodd-check-valves", statement: "The ball check valves seat instantly and leak nothing: the stroke volume is delivered." },
+];
+export interface AoddFixture {
+  readonly name: string;
+  /** Force (N) and effective area (mm²) against outward deflection (mm), a declared record (class C). */
+  readonly record: DeclaredCurveRecord;
+  readonly temperature: Band;
+  readonly fluid: string;
+  /** The pilot trips at ±shift mm: the stroke runs −shift → +shift. */
+  readonly shift: number;
+  readonly cells: number;
+  /** MPa gauge: air supply, discharge, suction (negative under a suction lift), exhaust back-pressure. */
+  readonly air: Band;
+  readonly discharge: Band;
+  readonly suction: Band;
+  readonly exhaust: Band;
+  readonly life: DeclaredLife;
+  /** Requested pump cycles (two strokes each), and the least volume per stroke asked, mL. */
+  readonly cycles: number;
+  readonly demand: number;
+}
+export const AODD_ROWS: readonly PumpRowId[] = ["stroke-completes", "displacement", "diaphragm-life", "declared-domain", "declared-temperature", "declared-fluid", "keeps-running"];
+export function aoddProblem(f: AoddFixture): string | null {
+  if (!f || typeof f !== "object") return "no fixture";
+  const rp = recordProblem(f.record);
+  if (rp) return rp;
+  if (!f.record.curves.some((c) => c.quantity === "force") || !f.record.curves.some((c) => c.quantity === "effective-area")) return "the diaphragm record needs a force curve and an effective-area curve";
+  if (!(Number.isFinite(f.shift) && f.shift > 0)) return "the shift point must be above 0 mm";
+  if (!(Number.isInteger(f.cells) && f.cells >= 2 && f.cells <= 400)) return "cells must be a whole number from 2 to 400";
+  for (const k of ["air", "discharge", "suction", "exhaust"] as const) if (!isBand(f[k])) return `${k} pressure must be a band`;
+  if (!isBand(f.temperature) || typeof f.fluid !== "string") return "the operating temperature and fluid must be declared";
+  if (!(Number.isInteger(f.cycles) && f.cycles >= 1)) return "cycles must be a whole number ≥ 1";
+  if (!(Number.isFinite(f.demand) && f.demand >= 0)) return "demand must be a number ≥ 0 (mL per stroke)";
+  return lifeProblem(f.life, "stroke-range");
+}
+/** Stroke cells from −shift to +shift, edges exact at the ends. */
+export const strokeCells = (S: number, n: number): Band[] => Array.from({ length: n }, (_, i) => [i === 0 ? -S : -S + (2 * S * i) / n, i === n - 1 ? S : -S + (2 * S * (i + 1)) / n] as Band);
+
+export function proveAodd(f: AoddFixture): PumpAnswer {
+  const t0 = now(), requested: Band = [-(f?.shift ?? 0), f?.shift ?? 0];
+  const problem = aoddProblem(f);
+  if (problem) return refusal("aodd", f, COVERED_ON_DECLARED_DATA, AODD_ASSUMES, AODD_ROWS, requested, problem, t0);
+  const r = f.record, S = f.shift;
+  const dom = -S >= r.domain.band[0] && S <= r.domain.band[1];
+  const temp = f.temperature[0] >= r.temperature.band[0] && f.temperature[1] <= r.temperature.band[1];
+  const fluid = r.fluids.value.includes(f.fluid);
+  const declared = [
+    withinRow("declared-domain", dom, `the stroke −${S}…${S} mm against the measured ${r.domain.band[0]}…${r.domain.band[1]} mm (${r.domain.source}); nothing extrapolated`),
+    withinRow("declared-temperature", temp, `operating ${f.temperature[0]}–${f.temperature[1]} °C against the record's ${r.temperature.band[0]}–${r.temperature.band[1]} °C`),
+    withinRow("declared-fluid", fluid, `pumping ${f.fluid}; measured in ${r.fluids.value.join(", ")}`),
+  ];
+  const drive = sub(f.air, f.discharge), back = sub(f.suction, f.exhaust);
+  const cells: { s: Band; net: Band | null; A: Band | null; status: RowStatus }[] = [];
+  for (const s of strokeCells(S, f.cells)) {
+    const AL = curveEnclosure(r, "effective-area", s), AR = curveEnclosure(r, "effective-area", [-s[1], -s[0]]);
+    const FL = curveEnclosure(r, "force", s), FR = curveEnclosure(r, "force", [-s[1], -s[0]]);
+    if (!AL || !AR || !FL || !FR || !temp || !fluid) { cells.push({ s, net: null, A: null, status: "not_proven" }); continue; }
+    const net = add(add(mul(drive, AL), mul(back, AR)), sub(FR, FL));
+    cells.push({ s, net: B(net), A: B(AL), status: gradeRel(net, [0, 0], "gt") });
+  }
+  let k = 0;
+  while (k < cells.length && cells[k]!.status === "met") k++;
+  const firstShort = cells.findIndex((c) => c.status === "short");
+  const strokeStatus: RowStatus = k === cells.length ? "met" : firstShort >= 0 ? "short" : "not_proven";
+  const known = cells.filter((c) => c.net) as { s: Band; net: Band }[];
+  const low: Band | null = known.length ? [Math.min(...known.map((c) => c.net[0])), Math.min(...known.map((c) => c.net[1]))] : null;
+  const shortCell = firstShort >= 0 ? cells[firstShort]! : null;
+  const stroke: PumpRow = strokeStatus === "short" ? { id: "stroke-completes", status: "short", value: shortCell!.net, limit: 0, unit: "N", relation: "gt", scope: `the stall cell ${shortCell!.s[0].toFixed(2)}…${shortCell!.s[1].toFixed(2)} mm, every value in the declared bands`, why: `stalls: at ${shortCell!.s[0].toFixed(2)}…${shortCell!.s[1].toFixed(2)} mm the net drive is at most ${shortCell!.net![1].toPrecision(4)} N, so the shaft cannot cross it and the spool never shifts` }
+    : strokeStatus === "met" ? { id: "stroke-completes", status: "met", value: low, limit: 0, unit: "N", relation: "gt", scope: `the least net drive over all ${f.cells} stroke cells, every value in the declared bands`, why: `the net drive is above 0 N in every cell from −${S} to ${S} mm: the shaft reaches the shift point` }
+    : unknownRow("stroke-completes", "N", "gt", `${f.cells} stroke cells`, cells[k]!.net ? `undecided at ${cells[k]!.s[0].toFixed(2)}…${cells[k]!.s[1].toFixed(2)} mm: the net drive ${cells[k]!.net![0].toPrecision(4)}…${cells[k]!.net![1].toPrecision(4)} N straddles 0` : `the declared curves do not cover ${cells[k]!.s[0].toFixed(2)}…${cells[k]!.s[1].toFixed(2)} mm (or the record's temperature or fluid): never extrapolated`);
+  // Volume per stroke: the swept area integrated over the stroke, when the stroke completes.
+  let V: I = [0, 0];
+  for (const c of cells) if (c.A) V = add(V, mul(c.A, sub(pt(c.s[1]), pt(c.s[0]))));
+  V = toMl(V);
+  const disp: PumpRow = strokeStatus === "met" ? { id: "displacement", status: gradeRel(V, [f.demand, f.demand], "ge"), value: B(V), limit: f.demand, unit: "mL/stroke", relation: "ge", scope: "the declared effective-area band over the whole stroke", why: `∫A dx over −${S}…${S} mm; ${(2 * V[0]).toFixed(1)}–${(2 * V[1]).toFixed(1)} mL per pump cycle (both chambers)` }
+    : unknownRow("displacement", "mL/stroke", "ge", "the declared bands", `unknown: the stroke is ${strokeStatus.replace("_", " ")}, so the volume per stroke is not a stroke's`);
+  const count = countHistory([[-S, -S], [S, S]]);
+  const life = temp && fluid ? lifeRow("diaphragm-life", f.life, [2 * S, 2 * S], { range: [2 * S, 2 * S], at: `the ${2 * S} mm stroke` }, count, f.cycles, "pump cycle", "the declared stroke (exact)")
+    : { row: unknownRow("diaphragm-life", "Miner sum", "lt", "the declared stroke", "outside the declared data: the flex life was not measured here"), unitsVerified: null };
+  const parts = [stroke, life.row, ...declared];
+  const run: PumpRow = parts.every((x) => x.status === "met") ? { id: "keeps-running", status: "met", value: null, limit: null, unit: "", relation: "within", scope: `${f.cycles} cycles`, why: "the shaft reaches the shift point both ways (mirror image) and the diaphragms last the cycles asked" }
+    : parts.some((x) => x.status === "short") ? { id: "keeps-running", status: "short", value: null, limit: null, unit: "", relation: "within", scope: `${f.cycles} cycles`, why: `it stops: ${parts.filter((x) => x.status === "short").map((x) => x.id).join(", ")} short` }
+    : unknownRow("keeps-running", "", "within", `${f.cycles} cycles`, `not proven: ${parts.filter((x) => x.status !== "met").map((x) => x.id).join(", ")} not proven`);
+  const rows = [stroke, disp, life.row, ...declared, run];
+  const verified: Band | null = k === 0 ? null : [-S, cells[k - 1]!.s[1]];
+  const verdict = verdictOf(rows);
+  const stop: PumpStop = verdict === "clear" ? "complete" : verdict === "blocked" ? "short" : !declared.every((x) => x.status === "met") ? "outside-declared-data" : strokeStatus === "met" && life.unitsVerified !== null && life.unitsVerified < f.cycles ? "life-limit" : "undecided";
+  const claims = { cells, count, firstShort, lifeCycles: life.unitsVerified };
+  return answer(seal({ kind: "aodd", fixture: clone(f), label: COVERED_ON_DECLARED_DATA, defeaters: DEFEATER_IDS, assumes: AODD_ASSUMES, problem: null, claims, rows, requested, verified, verdict, stop }), t0);
+}

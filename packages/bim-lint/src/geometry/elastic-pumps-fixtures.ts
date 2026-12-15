@@ -4,7 +4,7 @@
  * made-up example for the tests and the toy, labelled as such: no measured part, no vendor record.
  */
 import type { DeclaredCurveRecord } from "./declared-curve";
-import type { PeristalticFixture } from "./elastic-pumps";
+import type { AoddFixture, PeristalticFixture } from "./elastic-pumps";
 
 const EX = "example fixture (made up for the test; not a measured part)";
 const pts = (xs: number[], lo: number[], hi: number[]) => xs.map((x, i) => ({ x, y: [lo[i]!, hi[i]!] as [number, number] }));
@@ -42,6 +42,37 @@ export function peristalticFixture(over: Partial<PeristalticFixture> = {}): Peri
     rollerRating: { band: [1400, 1500], source: EX },
     demand: 35,
     turns: 100_000,
+    ...over,
+  };
+}
+
+// ---------------------------------------------------------------- M219
+const XS = [-12, -8, -4, 0, 4, 8, 12];
+/** A PTFE-faced santoprene AODD diaphragm, 100 mm: force and effective area against outward deflection (made-up example). */
+export const AODD_DIAPHRAGM_RECORD: DeclaredCurveRecord = {
+  id: "TPE-PTFE-100 (example)",
+  part: "PTFE-faced thermoplastic elastomer AODD diaphragm, 100 mm effective diameter, with outer and inner plates",
+  loadingDirection: { value: "loading-and-unloading", source: EX },
+  history: { value: "measured after 1 000 full strokes at temperature (conditioned)", source: EX },
+  dwell: { value: 0.5, source: EX },
+  temperature: { band: [0, 65], source: EX },
+  fluids: { value: ["water", "glycol 30 %"], source: EX },
+  interpolation: { value: "monotone-enclosure", source: "declared-curve.ts: between points, the hull of their bands" },
+  domain: { band: [-12, 12], source: EX },
+  curves: [
+    { quantity: "force", direction: "loading", monotone: "nondecreasing", source: EX, points: pts(XS, [-430, -240, -105, -12, 75, 185, 350], [-350, -185, -75, 12, 105, 240, 430]) },
+    { quantity: "force", direction: "unloading", monotone: "nondecreasing", source: EX, points: pts(XS, [-450, -260, -120, -25, 60, 165, 330], [-330, -165, -60, 25, 120, 260, 450]) },
+    { quantity: "effective-area", direction: "loading", monotone: "nonincreasing", source: EX, points: pts(XS, [8300, 8150, 8000, 7850, 7700, 7550, 7400], [8500, 8350, 8200, 8050, 7900, 7750, 7600]) },
+  ],
+};
+export function aoddFixture(over: Partial<AoddFixture> = {}): AoddFixture {
+  return {
+    name: "M219 air-operated double-diaphragm pump (example)",
+    record: AODD_DIAPHRAGM_RECORD, temperature: [10, 40], fluid: "water",
+    shift: 10, cells: 20,
+    air: [0.55, 0.6], discharge: [0.3, 0.35], suction: [-0.01, 0], exhaust: [0, 0.005],
+    life: { measure: "stroke-range", range: { band: [24, 25], source: EX }, cycles: 10_000_000, basis: "median of 5 diaphragms, full stroke at 1 Hz, 20 °C, water (example)", miner: { value: 0.7, source: "declared critical Miner sum (example)" } },
+    cycles: 1_000_000, demand: 140,
     ...over,
   };
 }
