@@ -10,3 +10,5 @@
 - The search uses the reader's interval evaluator as an oracle for proposing numerical inverses. Replay has no access to search state and derives the Jacobian again from the graph. This reduces drift but leaves the expression interpreter a common trust boundary.
 - Orthogonal 3R packs retain both identity rotations and all three equal translations. SO(3) drops translations only after an exact common-origin check. Rzeppa is a constrained groove ray with an implicit positive pitch scale, separate from the lower pairs.
 - Local commits use the requested noreply address and no signature. The configured signing key was locked. No upstream submission or DCO attestation is made.
+- Moving clearance uses the relative tree fork. A plumb reset carries only the fork's world vertical. A support gap includes both declared inflation radii. Collision needs a point inside both original solids over an entire closed cell. A halo touch cannot manufacture a collision.
+- Hull penetration searches inscribed tetrahedra on the first 12 vertices. All vertices participate in every separating projection. An unsuccessful search is inconclusive.

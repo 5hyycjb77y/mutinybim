@@ -59,3 +59,43 @@ it("tracks two independent loops through an absolute half-turn and checks a cone
     rows: [{ id: "cone", value: { op: "axis", frame: 1, local: 2, axis: 2 }, relation: "<=", limit: -0.99 }] };
   expect(prove(g).summary.verdict).toBe("clear");
 });
+
+const fork: JointGraph = { ...blank, drivers: [{ id: "turntable", range: [-360, 360] }],
+  joints: [
+    { id: "carry", parent: -1, at: [1000, 50, 10], kind: "R", axis: 2, q: [{ d: 0 }] },
+    { id: "left", parent: 0, at: [2, 0, 0], kind: "fixed", axis: 0, q: [] },
+    { id: "right", parent: 0, at: [3, 0, 0], kind: "fixed", axis: 0, q: [] },
+  ],
+  bodies: [
+    { id: "link", frame: 1, shape: { kind: "capsule", a: [0, 0, -1], b: [0, 0, 1], radius: 0.2 } },
+    { id: "hand", frame: 2, shape: { kind: "box", center: [0, 0, 0], half: [0.2, 0.2, 0.2] } },
+  ], pairs: [[0, 1]], maxDepth: 0,
+};
+it("cancels the moving common ancestor and rejects a substituted plane", () => {
+  const w = prove(fork);
+  expect(w.summary).toMatchObject({ verdict: "clear", leaves: 1 });
+  first(w.proof[0]!).planes = [[0, 0, 1]];
+  expect(readGraph(w)).toMatchObject({ status: "rejected", reason: expect.stringContaining("plane") });
+});
+it("requires strict common interior, including for an inscribed tetrahedron", () => {
+  const close = { ...fork, joints: fork.joints.map((j, i) => i === 2 ? { ...j, at: [2, 0, 0] as const } : j) };
+  const w = prove(close);
+  expect(w.summary.verdict).toBe("blocked");
+  first(w.proof[0]!).contact!.point = [0.3, 0, 0];
+  expect(readGraph(w).status).toBe("rejected");
+  const hull: JointGraph = { ...close, bodies: [fork.bodies[0]!, { id: "pyramid", frame: 2,
+    shape: { kind: "hull", vertices: [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]] } }] };
+  expect(prove(hull).summary.verdict).toBe("blocked");
+  expect(prove({ ...hull, joints: fork.joints.map((j, i) => i === 2 ? { ...j, at: [4, 0, 0] } : j) }).summary.verdict).toBe("clear");
+});
+it("leaves grazing and swept-only overlap unresolved, and records exclusion policy", () => {
+  const grazing = { ...fork, joints: fork.joints.map((j, i) => i === 2 ? { ...j, at: [2.4, 0, 0] as const } : j) };
+  expect(prove(grazing).summary.verdict).toBe("not_proven");
+  const free: JointGraph = { ...fork, joints: fork.joints.map((j, i) => i ? { ...j, parent: -1, kind: "P", q: [{ d: 0 }] } : j) };
+  expect(prove(free).summary.verdict).toBe("not_proven");
+  const adjacent: JointGraph = { ...fork, joints: fork.joints.map((j, i) => i === 2 ? { ...j, parent: 1, at: [0, 0, 0] } : j) };
+  expect(prove(adjacent).summary.verdict).toBe("blocked");
+  const w = prove({ ...adjacent, excludeAdjacent: true });
+  expect(w.summary.verdict).toBe("clear");
+  expect(readGraph(w, { graph: adjacent, motion: { kind: "box" } }).status).toBe("rejected");
+});

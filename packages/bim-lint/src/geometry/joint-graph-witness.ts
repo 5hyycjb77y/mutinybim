@@ -347,8 +347,17 @@ export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = fal
   // A world-aligned plumb reset below the fork needs world vertical.
   function branches(a: number, b: number) {
     const [l, r] = tails(g, a, b);
-    if ([...l, ...r].some(i => g.joints[i]!.kind === "plumb")) return [pose(a), pose(b)] as const;
-    const side = (indices: number[]) => indices.reduce((f, i) => compose(f, steps[i]!), ground);
+    const ancestor = l.length ? g.joints[l[0]!]!.parent : a;
+    const side = (indices: number[]) => indices.reduce((f, i) => {
+      const joint = g.joints[i]!, next = compose(f, steps[i]!);
+      if (joint.kind === "plumb") {
+        // World vertical in the fork frame. Never subtract world positions.
+        next.r = transpose(pose(ancestor).r);
+        const length = expr(joint.q[0]!);
+        next.t = next.t.map((v, k) => minus(v, times(next.r[k]![2]!, length)));
+      }
+      return next;
+    }, ground);
     return [side(l), side(r)] as const;
   }
   function relative(a: number, b: number): Pose {
@@ -487,7 +496,22 @@ function criteria(g: JointGraph, state: State3): Result3 {
 }
 function assess(g: JointGraph, state: State3, leaf: Leaf3): Result3 {
   const result = criteria(g, state);
-  check(g.pairs.length === 0 && leaf.planes.length === 0 && !leaf.contact, "pairs not certified");
+  check(leaf.planes.length === g.pairs.length, "missing pair");
+  let contact = false;
+  for (const [i, normal] of leaf.planes.entries()) {
+    const pair = pairGeometry(g, state, i);
+    if (!pair) { check(normal === null && leaf.contact?.pair !== i, "excluded pair"); continue; }
+    if (normal !== null) check(pair.separates(normal), "invalid separating plane");
+    else if (leaf.contact?.pair === i) {
+      check(pair.penetrates(leaf.contact.point), "point outside body");
+      contact = true;
+    } else result.stop ??= "clearance unresolved";
+  }
+  check(!leaf.contact || contact, "invalid contact index");
+  if (contact && !result.stop?.startsWith("guard:")) {
+    const [a, b] = g.pairs[leaf.contact!.pair]!;
+    return { stop: "contact", failure: g.bodies[a]!.id + " / " + g.bodies[b]!.id };
+  }
   return result;
 }
 interface Seen { box: Box; segment: number; cert: Inclusion3 }
@@ -579,4 +603,75 @@ export function readGraph(input: unknown, expected?: GraphRequest): { status: "o
     check(same(summary, w.summary), "verdict or coverage mismatch");
     return { status: "ok", summary };
   } catch (e) { return { status: "rejected", reason: String(e) }; }
+}
+
+// Support of a convex body in a possibly non-unit direction. A capsule
+// is a line segment dilated by a ball. A convex hull needs only vertices.
+const asI = (a: D[]) => a.map(x => x.v);
+const hullOf = (a: I[]): I => [min(...a.map(x => x[0])), max(...a.map(x => x[1]))];
+const norm2 = (v: I[]) => v.map(sq).reduce(add, Z);
+function projection(s: Shape3, direction: I[]): I {
+  const along = (v: Triple) => product(direction, v.map(p));
+  if (s.kind === "hull") return hullOf(s.vertices.map(along));
+  const centre = s.kind === "box" ? along(s.center) : hullOf([along(s.a), along(s.b)]);
+  const r = s.kind === "box" ? product(direction.map(([l, h]) => p(max(abs(l), abs(h)))), s.half.map(p))
+    : mul(root(norm2(direction)), p(s.radius));
+  return add(centre, [-r[1], r[1]]);
+}
+const diff = (a: I[], b: I[]) => a.map((v, i) => sub(v, b[i]!));
+function signed(a: I[], b: I[], c: I[], d: I[]) {
+  const u = diff(b, a), v = diff(c, a), w = diff(d, a);
+  return product(u, xyz.map(i => {
+    const j = (i + 1) % 3, k = (i + 2) % 3;
+    return sub(mul(v[j]!, w[k]!), mul(v[k]!, w[j]!));
+  }));
+}
+function interior(shape: Shape3, point: I[]) {
+  if (shape.kind === "box") return point.every((v, i) => {
+    const [l, h] = sub(v, p(shape.center[i]!));
+    return -shape.half[i]! < l && h < shape.half[i]!;
+  });
+  if (shape.kind === "capsule") {
+    // Any fixed segment parameter is a sound sufficient witness.
+    const u = diff(shape.b.map(p), shape.a.map(p)), v = diff(point, shape.a.map(p));
+    const t = max(0, min(1, midpoint3(product(u, v)) / (midpoint3(norm2(u)) || 1)));
+    return norm2(diff(v, u.map(x => mul(x, p(t)))))[1] < sq(p(shape.radius))[0];
+  }
+  // Strict barycentric signs in any inscribed tetrahedron suffice. Bound
+  // the search even for dense hulls. Misses leave the pair unresolved.
+  const vertices = shape.vertices.slice(0, 12).map(v => v.map(p));
+  for (let i = 0; i < vertices.length; i++) for (let j = 0; j < i; j++)
+    for (let k = 0; k < j; k++) for (let m = 0; m < k; m++) {
+      const a = vertices[i]!, b = vertices[j]!, c = vertices[k]!, d = vertices[m]!;
+      const v = [signed(point, b, c, d), signed(a, point, c, d), signed(a, b, point, d), signed(a, b, c, point)];
+      if (v.every(x => x[0] > 0) || v.every(x => x[1] < 0)) return true;
+    }
+  return false;
+}
+export function pairGeometry(g: JointGraph, state: State3, i: number) {
+  const [ia, ib] = g.pairs[i]!, a = g.bodies[ia]!, b = g.bodies[ib]!;
+  if (g.excludeAdjacent && a.frame >= 0 && b.frame >= 0 &&
+    (g.joints[a.frame]!.parent === b.frame || g.joints[b.frame]!.parent === a.frame)) return null;
+  const f = state.relative(a.frame, b.frame);
+  let radius = Z;
+  for (const h of g.hooks?.inflate ?? []) if (h.body === ia || h.body === ib) {
+    const r = state.expr(h.radius).v;
+    check(band(r) && r[0] >= 0, "invalid flex envelope");
+    radius = add(radius, r);
+  }
+  function separates(normal: Triple) {
+    if (!tuple(normal, 3) || normal.every(v => !v)) return false;
+    const n = normal.map(p), m = transpose(f.r).map(col => product(n, asI(col)));
+    const left = projection(a.shape, n), right = add(projection(b.shape, m), product(n, asI(f.t)));
+    const gap = zero(radius) ? Z : mul(radius, root(norm2(n)));
+    return band(left) && band(right) && band(gap) &&
+      (add(left, gap)[1] < right[0] || add(right, gap)[1] < left[0]);
+  }
+  function penetrates(v: Triple) {
+    if (!tuple(v, 3) || !interior(a.shape, v.map(p))) return false;
+    const delta = diff(v.map(p), asI(f.t));
+    // Never infer a collision from envelope inflation alone.
+    return interior(b.shape, transpose(f.r).map(col => product(asI(col), delta)));
+  }
+  return { separates, penetrates, a: a.shape, b: b.shape, rotation: f.r.map(asI), offset: asI(f.t) };
 }

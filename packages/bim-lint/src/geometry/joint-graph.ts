@@ -3,7 +3,7 @@
  * The only verdict comes from replaying those plain data in the standalone reader. */
 import {
   evaluateGraph, graphDomain, graphGrammar, graphRoute, graphSplit, krawczyk3, midpoint3, replayGraph,
-  type Band, type GraphRequest, type GraphTree, type GraphWitness, type Inclusion3, type JointGraph, type Leaf3, type Segment3,
+  pairGeometry, type Shape3, type Triple, type Band, type GraphRequest, type GraphTree, type GraphWitness, type Inclusion3, type JointGraph, type Leaf3, type Segment3,
 } from "./joint-graph-witness";
 type Box = readonly Band[];
 const middle = (a: Box) => a.map(midpoint3);
@@ -45,8 +45,36 @@ function propose(g: JointGraph, d: Box, start: readonly number[]): Inclusion3 | 
   }
   return null;
 }
-function planes(_g: JointGraph, _state: ReturnType<typeof evaluateGraph>, cert: Inclusion3): Leaf3 {
-  return { inclusion: cert, planes: [] };
+const axes: Triple[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const vec = (a: readonly number[]): Triple => [a[0]!, a[1]!, a[2]!];
+function centre(s: Shape3): Triple {
+  if (s.kind === "box") return s.center;
+  const v = s.kind === "capsule" ? [s.a, s.b] : s.vertices;
+  return vec(axes.map((_, i) => v.reduce((sum, x) => sum + x[i]! / v.length, 0)));
+}
+function planes(g: JointGraph, state: ReturnType<typeof evaluateGraph>, cert: Inclusion3) {
+  const normals: (Triple | null)[] = [];
+  const leaf: Leaf3 = { inclusion: cert, planes: normals };
+  let unresolved = false;
+  for (let i = 0; i < g.pairs.length; i++) {
+    const pair = pairGeometry(g, state, i);
+    if (!pair) { normals.push(null); continue; }
+    const r = pair.rotation.map(middle), u = centre(pair.a), v = centre(pair.b);
+    const b = r.map((row, k) => row.reduce((s, x, j) => s + x * v[j]!, midpoint3(pair.offset[k]!)));
+    const delta = vec(b.map((x, j) => x - u[j]!));
+    const cols = axes.map((_, j) => vec(r.map(row => row[j]!)));
+    const normal = [...axes, delta, ...cols].find(pair.separates) ??
+      cols.flatMap(c => axes.map((_, j) => vec(c.map((_, k) =>
+        k === j ? 0 : (k === (j + 1) % 3 ? -1 : 1) * c[3 - k - j]!)))).find(pair.separates);
+    normals.push(normal ?? null);
+    if (normal) continue;
+    unresolved = true;
+    for (const fraction of [0, 1, 0.5, 0.25, 0.75]) {
+      const point = vec(u.map((x, k) => x + fraction * delta[k]!));
+      if (pair.penetrates(point)) { leaf.contact ??= { pair: i, point }; break; }
+    }
+  }
+  return { leaf, unresolved };
 }
 function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<number, Set<number>>): GraphWitness {
   const g = q.graph, roots = graphRoute(q, route);
@@ -64,7 +92,8 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
         if (cert) {
           const image = krawczyk3(g, d, cert).image;
           const state = evaluateGraph(g, d, image);
-          leaf = planes(g, state, cert);
+          const pairs = planes(g, state, cert);
+          leaf = pairs.leaf;
           let clear = true, fail = false;
           for (const row of [...g.guards ?? [], ...g.rows, ...g.hooks?.require ?? []]) {
             const [l, h] = state.expr(row.value).v, t = row.limit;
@@ -74,7 +103,7 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
             if (!ok) clear = false;
             if (bad) fail = true;
           }
-          if ((clear && leaf.planes.every(Boolean)) || fail || leaf.contact) {
+          if ((clear && !pairs.unresolved) || fail || leaf.contact) {
             start = middle(image);
             return leaf;
           }
