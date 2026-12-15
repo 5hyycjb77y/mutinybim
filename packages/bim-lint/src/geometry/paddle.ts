@@ -195,7 +195,7 @@ export function paddleAt(f: PaddleFixture, Q: number): PaddleAt {
 }
 
 const fmt = (x: number) => Number(x.toPrecision(5)).toString();
-const fmtDeg = (r: number) => fmt(hi(toDeg(pt(r))));
+const fmtDeg = (r: number) => (r === 0 ? "0" : fmt(hi(toDeg(pt(r)))));
 const why0 = (a: PaddleAt) => a.incidence === "out-of-data"
   ? `${BEYOND_MODEL}: the vane may turn up to ${fmtDeg(a.theta)}° (stem ≤ ${fmtDeg(a.stemHi)}°, own bend ≤ ${fmtDeg(a.bendHi)}°), past the declared drag data, so no lower bound on the drag`
   : `${BEYOND_MODEL}: the root stress may reach ${fmt(a.stress[1])} MPa, past the reversible limit, so κ = M/EI is not vouched for`;
