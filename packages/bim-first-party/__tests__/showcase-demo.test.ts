@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { savedSliderStatus, executeCommand, buildSheetSceneFor, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { savedSliderStatus, executeCommand, buildSheetSceneFor, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
 import { checkResolvedSliderTravel, activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
@@ -566,6 +566,7 @@ describe("createShowcaseDemoModel", () => {
       "A-104",
       "A-105",
       "A-106",
+      "A-1076",
       "A-151",
       "A-201",
       "A-301",
@@ -656,6 +657,16 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
         const svg = sceneToSvg(scene);
         for (const mark of ["RAIL-1", "SHUTTLE-1", "POST-1"]) expect(svg).toContain(mark);
+      } else if (sh.number === "A-1076") {
+        const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
+        const verticalExtents = (id: string) => {
+          const ys = voids.find((v) => v.elementId === id)?.profile.map((p) => p.y) ?? [];
+          return [Math.min(...ys), Math.max(...ys)];
+        };
+        expect(verticalExtents("showcase-sill-default")).toEqual([900, 2600]);
+        expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
