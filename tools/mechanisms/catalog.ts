@@ -247,6 +247,12 @@ export const CAM_HELD_COVERED: Record<string, string> = {
 };
 
 /*
+ * Round 23 (Dot, 15 Dec): moving contact (moving-contact.ts), force balance over a driver box (force-balance.ts,
+ *  seal-compression.ts), flex in a moving frame (flex-moving-frame.ts, opposing-hand.ts). Dot claims no corpus row.
+ *  Ideal assemblies proved: M132 (deck + lip spring balance by virtual work), M152 (one screw lead, opposed seals,
+ *  compression and preload bands), M146 (canopy band anchored on the rigid five-driver cabin, stroke row), M253 (axial
+ *  opposing grasp only; transverse stability open). Contact primitive: one circle on a guided line, not yet any row.
+ *
  * Round 22 (Dot, 15 Dec): three lanes, no row moves; each built a narrower proof and named the gap.
  *  FLEX-PAVE (flex-pave.ts, flex-belt.ts): M051 blind and M053 shade sections over lift × tilt / two rails, M276 belt
  *    take-up and slack; cord, tape and belt tension, routing and tracking unproven. M134 needs deck-to-bag geometry and
