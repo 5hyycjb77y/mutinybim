@@ -252,7 +252,9 @@ export const CAM_HELD_COVERED: Record<string, string> = {
  * Round 25 (Dot, 15 Dec, higher reasoning): four lanes on 83b448a3, one proof per row (r25-mNNN.ts + r25-mNNN-witness.ts).
  *  Seventeen rows covered on declared synthetic fixtures (ROW_COVERED). Two stay ideal assemblies: M319 (the heart-cam
  *  two-push cycle is proved, but under a declared index selector, not a passive one) and M356 (rim modes, support arcs
- *  and opposed tooth reactions, no finite indexed teeth over the wave cycle). M029 waits on the Lock Bench packet.
+ *  and opposed tooth reactions, no finite indexed teeth over the wave cycle). M029 (Lock Bench, r25-m029-*.ts): nine
+ *  synthetic function cards, latch and deadbolt holds and one-stroke checks on reachable states, but ideal ports
+ *  between layers, not physical transfer bodies: stays an ideal assembly.
  *  M253 counts as declared: its pads are declared linear springs, not a validated hyperelastic contact model.
  */
 /** Judgement (round 25): the missing need each row's proof meets is replaced by ROW-PROOF (or ELASTIC-DECLARED). */
