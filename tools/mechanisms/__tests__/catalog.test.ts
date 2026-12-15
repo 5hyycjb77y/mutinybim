@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { BUILT, CAM_CROSSED, CAM_HELD_COVERED, ELASTIC_COVERED, certifiableBy, classOf, JUDGED_3D, JUDGED_ELASTIC, JUDGED_VEHICLE, MECHANISMS, CAM_HELD_RELABEL, CONTACT_COVERED, SPATIAL_COVERED, STEER_COVERED, NEEDS, needs, needsNow, PAVED_CHAIN, phaseTable, READ_E, READ_S, recount, statusOf, TIER_3D, TIER_C, type Capability, type MechClass, type Need } from "../catalog";
+import { BUILT, CAM_CROSSED, CAM_HELD_COVERED, ELASTIC_COVERED, certifiableBy, classOf, JUDGED_3D, JUDGED_ELASTIC, JUDGED_VEHICLE, MECHANISMS, CAM_HELD_RELABEL, CONTACT_COVERED, ROW_COVERED, SPATIAL_COVERED, STEER_COVERED, NEEDS, needs, needsNow, PAVED_CHAIN, phaseTable, READ_E, READ_S, recount, statusOf, TIER_3D, TIER_C, type Capability, type MechClass, type Need } from "../catalog";
 
 const count = <T extends string>(xs: T[]) => xs.reduce<Record<string, number>>((o, x) => ({ ...o, [x]: (o[x] ?? 0) + 1 }), {});
 
@@ -65,7 +65,7 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   });
 
   const TIERS: Need[] = ["3D-W", "3D-M", "3D-K", "S-PLANAR", "E-PLANAR"];
-  const ROUND18 = BUILT.filter((n) => n !== "ELASTIC-PHYSICS" && n !== "ELASTIC-DECLARED" && n !== "CAM-FORCE" && n !== "SPATIAL-ROW" && n !== "STEER-PROGRAM" && n !== "CONTACT-ROW");
+  const ROUND18 = BUILT.filter((n) => n !== "ELASTIC-PHYSICS" && n !== "ELASTIC-DECLARED" && n !== "CAM-FORCE" && n !== "SPATIAL-ROW" && n !== "STEER-PROGRAM" && n !== "CONTACT-ROW" && n !== "ROW-PROOF");
   const ROUND16 = ROUND18.filter((n) => n !== "3D-M-CAM");
   const ROUND15 = ROUND16.filter((n) => n !== "PAVE-CHAIN");
   const ROUND14 = ROUND15.filter((n) => !TIERS.includes(n));
@@ -89,11 +89,16 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   });
 
   /** The census before round 20's 3D and vehicle lanes: their row lists held out for the call. */
-  const beforeRound24 = (f: () => void) => {
+  const beforeRound25 = (f: () => void) => {
+    const rc = { ...ROW_COVERED };
+    for (const id of Object.keys(rc)) delete ROW_COVERED[id];
+    try { f(); } finally { Object.assign(ROW_COVERED, rc); }
+  };
+  const beforeRound24 = (f: () => void) => beforeRound25(() => {
     const cc = { ...CONTACT_COVERED };
     for (const id of Object.keys(cc)) delete CONTACT_COVERED[id];
     try { f(); } finally { Object.assign(CONTACT_COVERED, cc); }
-  };
+  });
   const beforeRound21 = (f: () => void) => beforeRound24(() => {
     const rl = { ...CAM_HELD_RELABEL };
     for (const id of Object.keys(rl)) delete CAM_HELD_RELABEL[id];
@@ -254,6 +259,7 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   });
 
   it("round 24, Dot's four lanes: 329 → 332 physics (+M270, M211, M152); eight ideal assemblies move no row", () => {
+    beforeRound25(() => {
     const r = recount();
     expect(r.totals).toEqual({ fully: 332, declared: 8, partly: 19, not: 1 });
     const row = (id: string) => MECHANISMS.find((m) => m.id === id)!;
@@ -263,6 +269,20 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
     }
     expect(Object.fromEntries(r.blockers.map((b) => [b.need, b.blocks]))).toEqual({ "CAM-HELD-OTHER": 9, "FLEX-PAVE": 6, "CAPTURED-TRACK": 2, ELASTIC: 2, "VEHICLE-STEER": 1 });
     for (const n of ["CAPTURED-TRACK", "SEAL-COMPRESSION", "CAM-HELD-OTHER"] as Need[]) expect(NEEDS[n].built).toBeNull();
+    });
+  });
+
+  it("round 25, one proof per row: 332 → 348 physics + 9 declared (M253 on declared pads); M029, M319, M356 stay open", () => {
+    const r = recount();
+    expect(r.totals).toEqual({ fully: 348, declared: 9, partly: 3, not: 0 });
+    const row = (id: string) => MECHANISMS.find((m) => m.id === id)!;
+    for (const [id, c] of Object.entries(ROW_COVERED)) {
+      expect(statusOf(row(id)).status).toBe(c.basis === "physics" ? "fully" : "declared");
+      expect(needsNow(row(id)).map((n) => n.need)).toContain(c.basis === "physics" ? "ROW-PROOF" : "ELASTIC-DECLARED");
+    }
+    expect(Object.fromEntries(r.blockers.map((b) => [b.need, b.blocks]))).toEqual({ "CAM-HELD-OTHER": 2, ELASTIC: 1 });
+    for (const id of ["M029", "M319", "M356"]) expect(statusOf(row(id)).status).toBe("partly");
+    for (const n of ["CAPTURED-TRACK", "CAM-HELD-OTHER", "FLEX-PAVE", "VEHICLE-STEER", "ELASTIC"] as Need[]) expect(NEEDS[n].built).toBeNull();
   });
 
   it("composed (every tier assumed to compose with pavings and couplings): 301 physics + 8 declared; 8 rows still wait on that", () => {
@@ -308,12 +328,13 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   });
 
   it("every built need names its commit, and the hand lists name real rows", () => {
-    expect([...BUILT].sort()).toEqual(["3D-K", "3D-M", "3D-M-CAM", "3D-W", "CAM", "CAM-FORCE", "CHAIN", "CONTACT-ROW", "DOF2", "E-PLANAR", "ELASTIC-DECLARED", "ELASTIC-PHYSICS", "FLEX", "GEAR", "H", "PAVE-CHAIN", "ROLL", "S-PLANAR", "SPATIAL-ROW", "STEER-PROGRAM", "VEHICLE", "WRAP"]);
+    expect([...BUILT].sort()).toEqual(["3D-K", "3D-M", "3D-M-CAM", "3D-W", "CAM", "CAM-FORCE", "CHAIN", "CONTACT-ROW", "DOF2", "E-PLANAR", "ELASTIC-DECLARED", "ELASTIC-PHYSICS", "FLEX", "GEAR", "H", "PAVE-CHAIN", "ROLL", "ROW-PROOF", "S-PLANAR", "SPATIAL-ROW", "STEER-PROGRAM", "VEHICLE", "WRAP"]);
     for (const n of BUILT) expect(NEEDS[n].built).toMatch(/^[0-9a-f]{8}/);
     const ids = new Set(MECHANISMS.map((m) => m.id));
     for (const id of [...Object.keys(PAVED_CHAIN), ...Object.keys(CAM_CROSSED), ...Object.keys(CAM_HELD_COVERED), ...Object.keys(JUDGED_3D), ...Object.keys(JUDGED_ELASTIC), ...Object.keys(JUDGED_VEHICLE), ...Object.keys(TIER_3D), ...Object.keys(TIER_C), ...Object.keys(READ_S), ...Object.keys(READ_E), ...Object.keys(SPATIAL_COVERED), ...Object.keys(STEER_COVERED)]) expect(ids.has(id)).toBe(true);
     const all: Need[] = Object.keys(NEEDS) as Need[];
-    // Rows covered on declared data stay declared however much is built: that basis is a datasheet, not a proof.
-    expect(recount({ built: all }).totals).toEqual({ fully: 352, declared: 8, partly: 0, not: 0 });
+    // Rows covered on declared data stay declared however much is built: that basis is a datasheet, not a proof
+    // (round 25 adds M253, whose pads are declared linear springs).
+    expect(recount({ built: all }).totals).toEqual({ fully: 351, declared: 9, partly: 0, not: 0 });
   });
 });

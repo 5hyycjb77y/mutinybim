@@ -108,7 +108,7 @@ export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
   | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
   | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN" | "3D-M-CAM"
-  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER" | "SPATIAL-ROW" | "STEER-PROGRAM" | "CAPTURED-TRACK" | "SEAL-COMPRESSION" | "CONTACT-ROW";
+  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER" | "SPATIAL-ROW" | "STEER-PROGRAM" | "CAPTURED-TRACK" | "SEAL-COMPRESSION" | "CONTACT-ROW" | "ROW-PROOF";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -149,6 +149,7 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "CAPTURED-TRACK": { label: "a captured (form-closed) track or slot over the whole path, with the spring or counterweight balance band and flank play under a declared load (held-track.ts proves one straight slot, no load: not enough)", built: null },
   "SEAL-COMPRESSION": { label: "a seal's compression and preload band over a screw or crank stroke (FLEX in compression, not a cam hold)", built: null },
   "CONTACT-ROW": { label: "a row's whole loaded contact path proved on a declared synthetic fixture: two moving contacts into a stop (opposed-cam.ts), a captured pin under load with its spring return (captured-track-loaded.ts), opposed helical seal drives with declared seal laws (opposed-drop-seals.ts); listed in CONTACT_COVERED", built: "e353b9a3, eae5884e" },
+  "ROW-PROOF": { label: "a row's defining function proved whole on a declared synthetic fixture, one proof file per row with an independent witness reader (r25-mNNN.ts); listed in ROW_COVERED", built: "f35dcae7, e68182fb, 18114dbb, 2ab7e4d7" },
   "STEER-PROGRAM": { label: "a declared steering program for crab, differential or Mecanum drive: swept footprint, turning circle, stops and wheel limits (vehicle-steer.ts); listed in STEER_COVERED", built: "73f0bcd0" },
 };
 export const BUILT: Need[] = (Object.keys(NEEDS) as Need[]).filter((n) => NEEDS[n].built !== null);
@@ -246,6 +247,36 @@ export const CAM_HELD_COVERED: Record<string, string> = {
   M351: "disk cam with a translating roller follower held by a spring: the eccentric closed form, lift-off and cam-jump (chain-cam-hold, chain-cam-jump tests)",
   M358: "anchor escapement: the wheel held on the pallets by the declared drive, each drop re-engaged (escapement.ts uses camReengages; escapement-witness.ts re-derives it)",
 };
+
+/*
+ * Round 25 (Dot, 15 Dec, higher reasoning): four lanes on 83b448a3, one proof per row (r25-mNNN.ts + r25-mNNN-witness.ts).
+ *  Seventeen rows covered on declared synthetic fixtures (ROW_COVERED). Two stay ideal assemblies: M319 (the heart-cam
+ *  two-push cycle is proved, but under a declared index selector, not a passive one) and M356 (rim modes, support arcs
+ *  and opposed tooth reactions, no finite indexed teeth over the wave cycle). M029 waits on the Lock Bench packet.
+ *  M253 counts as declared: its pads are declared linear springs, not a validated hyperelastic contact model.
+ */
+/** Judgement (round 25): the missing need each row's proof meets is replaced by ROW-PROOF (or ELASTIC-DECLARED). */
+export const ROW_COVERED: Record<string, { basis: "physics" | "declared"; why: string }> = {
+  M343: { basis: "physics", why: "sprag: rigid two-flank sprag, two contacts and cage spring; drive holds 250 N·mm, reverse breakaway < 29.690 against a 32 N·mm cap" },
+  M025: { basis: "physics", why: "cam-action closer: spring, cam, roller and finite shoe on one path over 0–60°; a whole-shoe overrun is witnessed (quasistatic)" },
+  M093: { basis: "physics", why: "ratchet-lever hoist: loaded lever, tooth, brake wedge and one-pitch handover on one chain state; a late brake leaves a free interval" },
+  M174: { basis: "physics", why: "rolling bascule: generated working tooth faces and two moving rail reactions; a missing tooth or an unloaded rail each fails" },
+  M256: { basis: "physics", why: "tool changer: held grip, restrained dwells and supported arm/tool/spindle sweeps; a mid-swing strike blocks while both ends clear" },
+  M075: { basis: "physics", why: "governor and wedge safety: declared trip speed, centrifugal stroke, wedge reaction and retained grip (no rating or stopping distance)" },
+  M132: { basis: "physics", why: "walk-down leveler: coupled lip, two finite pads and the spring-to-stop transfer along a prescribed drive and dwell" },
+  M134: { basis: "physics", why: "air-bag leveler: full bellows contact patch, declared pressure–height band and both support reactions; a short rim loses the far edge" },
+  M147: { basis: "physics", why: "air casters: four skirts below the datum, pressure/film lift and clearances on the same cells; a raised floor fails clearance while lift passes" },
+  M146: { basis: "physics", why: "boarding bridge: terminal and cabin mount faces and taut canopy seam loads over the declared stroke" },
+  M051: { basis: "physics", why: "Venetian blind: guided finite tilting slats, ladder-run contacts and four pickups over lift × tilt" },
+  M053: { basis: "physics", why: "top-down/bottom-up shade: both rails, pleat load band and independent holding brakes through the same cells" },
+  M276: { basis: "physics", why: "telescopic conveyor: unequal finite rollers, conserved belt route, declared drive traction and guided tracking" },
+  M005: { basis: "physics", why: "elliptical-path door: two-sided finite rollers on the closed curved seam, separate spring/drag law, guided leaf" },
+  M062: { basis: "physics", why: "sectional dock door: finite rollers and hinged panels over the vertical–turn–horizontal path, declared wrapped torsion reaction" },
+  M143: { basis: "physics", why: "centre-pivot loader: connected steering legs, reversal, hinge limits, both footprints, rear off-tracking and full-lock diameter" },
+  M253: { basis: "declared", why: "soft gripper: free-yaw plate held by four compliant pads at a certified root; a weak pad's slip is witnessed (declared linear pad stiffness)" },
+};
+/** The missing needs a ROW_COVERED proof meets. */
+const ROW_MEETS: Need[] = ["CAM-HELD-OTHER", "FLEX-PAVE", "CAPTURED-TRACK", "VEHICLE-STEER", "ELASTIC"];
 
 /*
  * Round 24 (Dot, 15 Dec): four lanes on 8705baa6. Three rows covered on declared fixtures (CONTACT_COVERED); eight
@@ -413,6 +444,13 @@ export function needsNow(m: Mechanism, opts: { judgement?: boolean; envelopeOver
 
 /** needsNow with the judgement screens: the field needs, the spatial rows by tier, and what each built tier refuses. */
 function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boolean }): NeedRow[] {
+  const out = tieredBase(m, opts), r = ROW_COVERED[m.id];
+  if (!r || !out.some((x) => ROW_MEETS.includes(x.need))) return out;
+  const kept = out.filter((x) => !ROW_MEETS.includes(x.need));
+  kept.push({ need: r.basis === "physics" ? "ROW-PROOF" : "ELASTIC-DECLARED", basis: "judgement", why: `r25-${m.id.toLowerCase()}.ts: ${r.why}` });
+  return kept;
+}
+function tieredBase(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boolean }): NeedRow[] {
   const base = needsNow(m, { ...opts, judgement: false });
   if ((opts.envelopeOverrides ?? true) && m.envelopeOverride) return [];
   if (STEER_COVERED[m.id]) return [{ need: "STEER-PROGRAM", basis: "judgement", why: `vehicle-steer.ts: ${STEER_COVERED[m.id]}` }];
