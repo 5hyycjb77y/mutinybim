@@ -132,3 +132,5 @@ export { proveSoftHand, SOFT_HAND_PRESETS, type SoftHandInput, type SoftHandWitn
 export { checkSoftHandWitness } from "./geometry/soft-hand-witness";
 export { proveSteerSlew, STEER_SLEW_PRESETS, type SteerSlewInput, type SteerSlewWitness } from "./geometry/steer-slew";
 export { checkSteerSlewWitness } from "./geometry/steer-slew-witness";
+export { proveMovingContact, movingContactCell, fixedSpragConeControl, MOVING_CONTACT_PRESETS, type MovingContactInput, type MovingContactWitness } from "./geometry/moving-contact";
+export { checkMovingContactWitness } from "./geometry/moving-contact-witness";
