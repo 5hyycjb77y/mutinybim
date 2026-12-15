@@ -120,3 +120,5 @@ export { proveHeldTrack, type HeldTrackInput, type HeldTrackWitness } from "./ge
 export { checkHeldTrackWitness } from "./geometry/held-track-witness";
 export { proveHeldMode, type HeldModeInput, type HeldModeWitness } from "./geometry/held-mode";
 export { checkHeldMode } from "./geometry/held-mode-witness";
+export { proveHeldCloser, HELD_CLOSER_PRESETS, type HeldCloserInput, type HeldCloserWitness } from "./geometry/held-closer";
+export { checkHeldCloserWitness } from "./geometry/held-closer-witness";
