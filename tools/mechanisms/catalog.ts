@@ -108,7 +108,7 @@ export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
   | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
   | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN" | "3D-M-CAM"
-  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER" | "SPATIAL-ROW" | "STEER-PROGRAM" | "CAPTURED-TRACK" | "SEAL-COMPRESSION";
+  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER" | "SPATIAL-ROW" | "STEER-PROGRAM" | "CAPTURED-TRACK" | "SEAL-COMPRESSION" | "CONTACT-ROW";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -148,6 +148,7 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "SPATIAL-ROW": { label: "a row read, row by row, as driven spatial frames over a paved box of up to 12 independent drivers (tier-pave.ts), independent planar/lift drivers (pave-nd.ts), or one specified spatial loop assembly (spatial-loop.ts); listed in SPATIAL_COVERED", built: "2eb1cf82, 93806310, 7982d3fe" },
   "CAPTURED-TRACK": { label: "a captured (form-closed) track or slot over the whole path, with the spring or counterweight balance band and flank play under a declared load (held-track.ts proves one straight slot, no load: not enough)", built: null },
   "SEAL-COMPRESSION": { label: "a seal's compression and preload band over a screw or crank stroke (FLEX in compression, not a cam hold)", built: null },
+  "CONTACT-ROW": { label: "a row's whole loaded contact path proved on a declared synthetic fixture: two moving contacts into a stop (opposed-cam.ts), a captured pin under load with its spring return (captured-track-loaded.ts), opposed helical seal drives with declared seal laws (opposed-drop-seals.ts); listed in CONTACT_COVERED", built: "e353b9a3, eae5884e" },
   "STEER-PROGRAM": { label: "a declared steering program for crab, differential or Mecanum drive: swept footprint, turning circle, stops and wheel limits (vehicle-steer.ts); listed in STEER_COVERED", built: "73f0bcd0" },
 };
 export const BUILT: Need[] = (Object.keys(NEEDS) as Need[]).filter((n) => NEEDS[n].built !== null);
@@ -244,6 +245,21 @@ export const CAM_HELD_COVERED: Record<string, string> = {
   M342: "ratchet wheel and pawl: one force-closed mode per tooth held by the pawl's spring, handed over at each click (camReengages; chain-cam-ratchet test)",
   M351: "disk cam with a translating roller follower held by a spring: the eccentric closed form, lift-off and cam-jump (chain-cam-hold, chain-cam-jump tests)",
   M358: "anchor escapement: the wheel held on the pallets by the declared drive, each drop re-engaged (escapement.ts uses camReengages; escapement-witness.ts re-derives it)",
+};
+
+/*
+ * Round 24 (Dot, 15 Dec): four lanes on 8705baa6. Three rows covered on declared fixtures (CONTACT_COVERED); eight
+ *  more ideal assemblies, no row moved: M093 hoist hand-over (late brake drops the load), M174 rolling segment and
+ *  finite rack, M256 gripper exchange overlap, M051 cords and ladder legs over lift × tilt, M053 two rails on one
+ *  routed cord, M276 three-roller belt take-up, M143 moving front axle with unequal spans, M253 four-pad transverse
+ *  balance at an imposed orientation. Still not covered: M343, M319, M029, M025, M075, M132, M134, M147, M146, M005,
+ *  M062, M356 (each START-HERE names the missing proof).
+ */
+/** Judgement (round 24): the row's whole loaded contact path proven on a declared synthetic fixture. */
+export const CONTACT_COVERED: Record<string, string> = {
+  M270: "eccentric clamp: finite-face cam, two contacts into a closing stop, over-centre ≥ 41.078 N·mm against > 10 and certified lift-off on release (opposed-cam.ts)",
+  M211: "Scotch yoke: captured pin under declared load, both flanks and head/end containment positive, load-bearing spring return (captured-track-loaded.ts)",
+  M152: "drop seals: opposite-hand unequal-lead screw stations, face and reaction planes, declared seal laws; a witnessed short is told from an unresolved margin (opposed-drop-seals.ts)",
 };
 
 /*
@@ -422,7 +438,8 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
   }
   const held = out.findIndex((x) => x.need === "CAM-FORCE");
   if (held >= 0) {
-    if (CAM_HELD_COVERED[m.id]) out[held] = { ...out[held]!, basis: "judgement", why: `${out[held]!.why}: ${CAM_HELD_COVERED[m.id]}` };
+    if (CONTACT_COVERED[m.id]) out[held] = { need: "CONTACT-ROW", basis: "judgement", why: `${out[held]!.why}: ${CONTACT_COVERED[m.id]}` };
+    else if (CAM_HELD_COVERED[m.id]) out[held] = { ...out[held]!, basis: "judgement", why: `${out[held]!.why}: ${CAM_HELD_COVERED[m.id]}` };
     else if (CAM_HELD_RELABEL[m.id]) out[held] = { need: CAM_HELD_RELABEL[m.id]!.need, basis: "judgement", why: `${out[held]!.why}: relabelled, ${CAM_HELD_RELABEL[m.id]!.why}` };
     else out[held] = { need: "CAM-HELD-OTHER", basis: "judgement", why: `${out[held]!.why}: not one spring- or weight-held follower on a cam (see CAM_HELD_COVERED)` };
   }
