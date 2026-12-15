@@ -11,6 +11,10 @@ import {
   exampleFoldingLeaves,
   END_INVERT_KEY,
   executeCommand,
+  extractLinkedWalls,
+  lineStyleFor,
+  rectangleLines,
+  snapToLinkedWallFace,
   installModelSetupHost,
   HANDOFF_FROM_SYSTEM_KEY,
   HANDOFF_TARGET_ID_KEY,
@@ -22,6 +26,7 @@ import {
   takeoffScheduleDefinition,
   TILE_2FT_MM,
   TILE_4FT_MM,
+  titleBlockRowSchema,
   unitSystemOf,
   withUpgradePolicy,
   type Command,
@@ -155,6 +160,7 @@ import { appendShowcaseDetails } from "./showcase-details";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
+import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 
 /**
@@ -1182,6 +1188,15 @@ function buildShowcase(modelId: string): ModelState {
   const discFused = mustBuiltin("builtin:disconnect-fused-100-480@1");
   const discNf30 = mustBuiltin("builtin:disconnect-nf-30-480@1");
   const rec = mustBuiltin("builtin:duplex-receptacle@1");
+  // A standalone IFC cut detail to the west of the building on E-101.
+  const studioMin = pt(-7 * FT, 17 * FT);
+  const studioMax = pt(studioMin.x + INT_T, 24 * FT);
+  const studioWalls = extractLinkedWalls([{ modelId: "showcase-architecture", label: "Studio IFC", elements: [{
+    globalId: "7YvctVUKr0kugbFTf53O9L", name: "Studio divider", ifcClass: "IFCWALL", kind: "wall",
+    box: [studioMin.x, studioMin.y, 0, studioMax.x, studioMax.y, H1],
+  }] }]);
+  const studioSnap = snapToLinkedWallFace(pt(studioMin.x - FT, 20.5 * FT), studioWalls);
+  if (!studioSnap) throw new Error("Missing studio partition face");
   const gfci = mustBuiltin("builtin:gfci-receptacle@1");
   const quad = mustBuiltin("builtin:quad-receptacle@1");
   const floorRec = mustBuiltin("builtin:floor-receptacle@1");
@@ -1466,6 +1481,36 @@ function buildShowcase(modelId: string): ModelState {
       from: { kind: "part", partId: "rtu-1", connectorId: "supply" },
       points: [pt(47.12 * FT, 10.5 * FT), pt(22.0 * FT, 10.5 * FT)],
     },
+    // Reception / Break sub-trunk off SA main via SMACNA rectangular tee with double-thickness turning vanes
+    {
+      type: "route_run",
+      idPrefix: "sa-rec",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "rect", width: 10 * IN, height: 8 * IN },
+      elevationMm: PLENUM_Z,
+      insulation: null,
+      system: SA_SYS,
+      fittings: { branch_rect: { family: "duct.tee.rect_vanes", params: { vanes: "double" } } },
+      from: { kind: "run_branch", segmentId: "sa-main-s3" },
+      points: [pt(32.5 * FT, 10.5 * FT), pt(32.5 * FT, 8.2 * FT)],
+      capEnd: true,
+    },
+    // East Studio South sub-trunk off SA main via SMACNA curved pants (twin-elbow) wye (clear of DESIGN STUDIO label)
+    {
+      type: "route_run",
+      idPrefix: "sa-studio-n",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "rect", width: 10 * IN, height: 8 * IN },
+      elevationMm: PLENUM_Z,
+      insulation: null,
+      system: SA_SYS,
+      fittings: { branch_rect: { family: "duct.wye.pants", params: { r_over_w: 1 } } },
+      from: { kind: "run_branch", segmentId: "sa-main-s3" },
+      points: [pt(40.5 * FT, 10.5 * FT), pt(40.5 * FT, 5.0 * FT)],
+      capEnd: true,
+    },
 
     // Return Air: vertical drop from RTU-1 curb return connector (47.12', 16.85') → turns NORTH to Y = 19.35' (zero overlap with South-going SA drop!),
     // runs West in East Studio north of SD-2, jogs South at X = 35.5' (clear East of stairwell), and continues West at Y = 12.7' (2'-6" south of stairwell & 2'-2" north of SA)!
@@ -1482,7 +1527,7 @@ function buildShowcase(modelId: string): ModelState {
       points: [pt(47.12 * FT, 19.35 * FT), pt(35.5 * FT, 19.35 * FT), pt(35.5 * FT, 12.7 * FT), pt(20.5 * FT, 12.7 * FT)],
     },
 
-    // Exhaust Air: indoor inline EF-1 in Restroom 202 ceiling plenum (100% clear of walls & D203) → straight L2 plenum header to EG-1 + branch drop to L1 EG-2 + vertical roof discharge to GV-1!
+    // Exhaust Air: indoor inline EF-1 in Restroom 202 ceiling plenum (100% clear of walls & D203) → straight L2 plenum header to EG-1 + bottom-face drop to L1 EG-2 + vertical roof discharge to GV-1!
     {
       type: "route_run",
       idPrefix: "ea-l2",
@@ -1724,7 +1769,8 @@ function buildShowcase(modelId: string): ModelState {
         { x: Math.round(5.6 * FT), y: Math.round(19.6 * FT), elevationMm: H1 + 520 },
         { x: Math.round(5.6 * FT), y: Math.round(20.6 * FT), elevationMm: H1 + 520 },
         { x: Math.round(14.6 * FT) + 100, y: Math.round(20.6 * FT), elevationMm: H1 + 520 },
-        { x: Math.round(14.6 * FT) + 100, y: Math.round(20.6 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(14.6 * FT) + 100, y: Math.round(20.6 * FT) + 165, elevationMm: H1 + 520 },
+        { x: Math.round(14.6 * FT) + 100, y: Math.round(20.6 * FT) + 165, elevationMm: H1 + 700 },
       ],
       to: { kind: "part", partId: "lav-202", connectorId: "cw" },
     },
@@ -1885,9 +1931,9 @@ function buildShowcase(modelId: string): ModelState {
       system: DHW_SYS,
       from: { kind: "part", partId: "wh-1", connectorId: "hw" },
       points: [
-        { x: Math.round(13.5 * FT) + 102, y: Math.round(20.1 * FT), elevationMm: Math.round(6.0 * FT) },
-        { x: Math.round(13.5 * FT) + 102, y: Math.round(20.1 * FT), elevationMm: 700 },
-        { x: Math.round(15.8 * FT), y: Math.round(20.1 * FT), elevationMm: 700 },
+        { x: Math.round(13.5 * FT) + 102, y: Math.round(20.6 * FT), elevationMm: Math.round(6.0 * FT) },
+        { x: Math.round(13.5 * FT) + 102, y: Math.round(20.6 * FT), elevationMm: 700 },
+        { x: Math.round(15.8 * FT), y: Math.round(20.6 * FT), elevationMm: 700 },
         { x: Math.round(15.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
         { x: Math.round(17.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
         { x: Math.round(17.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 916 },
@@ -1925,7 +1971,7 @@ function buildShowcase(modelId: string): ModelState {
       system: DHW_SYS,
       from: { kind: "run_branch", segmentId: dhwL1EW },
       points: [
-        { x: Math.round(14.6 * FT) - 100, y: Math.round(20.1 * FT), elevationMm: 700 },
+        { x: Math.round(14.6 * FT) - 100, y: Math.round(20.6 * FT), elevationMm: 700 },
       ],
       to: { kind: "part", partId: "lav-102", connectorId: "hw" },
     },
@@ -1939,11 +1985,11 @@ function buildShowcase(modelId: string): ModelState {
       system: DHW_SYS,
       from: { kind: "run_branch", segmentId: dhwL1EW },
       points: [
-        { x: Math.round(15.6 * FT), y: Math.round(20.1 * FT), elevationMm: 700 },
+        { x: Math.round(15.6 * FT), y: Math.round(20.6 * FT), elevationMm: 700 },
         { x: Math.round(15.6 * FT), y: Math.round(19.3 * FT), elevationMm: 700 },
         { x: Math.round(15.6 * FT), y: Math.round(19.3 * FT), elevationMm: H1 + 700 },
-        { x: Math.round(15.6 * FT), y: Math.round(20.1 * FT), elevationMm: H1 + 700 },
-        { x: Math.round(11.0 * FT) - 100, y: Math.round(20.1 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(15.6 * FT), y: Math.round(20.6 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(11.0 * FT) - 100, y: Math.round(20.6 * FT), elevationMm: H1 + 700 },
       ],
       to: { kind: "part", partId: "lav-201", connectorId: "hw" },
     },
@@ -1961,7 +2007,7 @@ function buildShowcase(modelId: string): ModelState {
       system: DHW_SYS,
       from: { kind: "run_branch", segmentId: dhwL2EW },
       points: [
-        { x: Math.round(14.6 * FT) - 100, y: Math.round(20.1 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(14.6 * FT) - 100, y: Math.round(20.6 * FT), elevationMm: H1 + 700 },
       ],
       to: { kind: "part", partId: "lav-202", connectorId: "hw" },
     },
@@ -2517,6 +2563,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "rec-104", typeId: gfci.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(17.8 * FT), side: -1 }, offsetMm: Math.round(44 * IN), mark: "GFCI-K2" },
     { type: "place_part", partId: "rec-105", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(3.0 * FT), side: -1 }, offsetMm: Math.round(18 * IN), mark: "R-01" },
     { type: "place_part", partId: "rec-106", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: Math.round(5.5 * FT), side: 1 }, offsetMm: Math.round(18 * IN), mark: "R-02" },
+    { type: "place_part", partId: "rec-ifc", typeId: rec.id, levelId: "L1", position: studioSnap.pointOnFace, host: studioSnap.host, offsetMm: Math.round(18 * IN), mark: "R-IFC" },
     { type: "place_part", partId: "rec-107", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: Math.round(17.5 * FT), side: 1 }, offsetMm: Math.round(18 * IN), mark: "R-03" },
     // Stagger Q-01 to station 8.2' on east face so it never collides with R-02 (5.5' on west face)!
     { type: "place_part", partId: "rec-108", typeId: quad.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: Math.round(8.2 * FT), side: -1 }, offsetMm: Math.round(18 * IN), mark: "Q-01" },
@@ -4176,6 +4223,9 @@ function buildShowcase(modelId: string): ModelState {
         viewDepthMm: 0,
         viewTemplateId: "vt-plumb-water",
         showClearanceLabels: false,
+        offsetStackedRuns: true,
+        stackedRunSpacingMm: 1.8,
+        stackedRunCallout: true,
         cropPolygon: [
           pt(-0.5 * FT, 11.0 * FT),
           pt(22.5 * FT, 11.0 * FT),
@@ -4217,7 +4267,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Level 2 — Domestic Water Plan",
       viewType: "floor_plan",
       crop: { min: pt(-2 * FT, 18.5 * FT), max: pt(21 * FT, D_ALL + 2 * FT) },
-      props: { level: "Level 2", scale: 48, viewTemplateId: "vt-plumb-water" },
+      props: { level: "Level 2", scale: 48, viewTemplateId: "vt-plumb-water", offsetStackedRuns: true, stackedRunSpacingMm: 1.8, stackedRunCallout: true },
     },
     {
       type: "create_view",
@@ -4414,6 +4464,15 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
 
+    ...rectangleLines(studioMin, studioMax).map(([a, b], i): Command => ({
+      type: "add_drawing_item", itemId: `studio-ifc-face-${i}`, ownerId: "view-elec-power",
+      shape: "line", points: [a, b], lineStyle: lineStyleFor("medium"),
+    })),
+    {
+      type: "create_text_note", itemId: "studio-ifc-label", ownerId: "view-elec-power",
+      at: pt(-13 * FT, 26 * FT), width: 32, textSize: 1.8,
+      paragraphs: [{ runs: [{ text: "IFC WALL MOUNT", bold: true }] }],
+    },
     // ---- New-feature annotations & locks showcase ----
     // Multi-line leader callouts (auto-snapped leader landing + always-draggable elbow grip)
     {
@@ -6231,9 +6290,82 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  // #1063: Custom graphic TitleBlockDefinition wired onto G-025 (ANSI B right-edge strip) combining
+  // composable vector graphic slots (rects, lines, polygon accent badge, {field} bindings) with
+  // standard revisions and sheet_data slots so reviewed identifiers print with zero value mismatches.
+  const g025GraphicTitleBlockRow = titleBlockRowSchema.parse({
+    id: "showcase:title_block:ansi_b_graphic",
+    revision: 1,
+    name: "MutinyBIM Graphic ANSI B",
+    definition: {
+      schema: 1,
+      paperName: "ANSI B",
+      paperMm: { x: 17 * 25.4, y: 11 * 25.4 },
+      marginsMm: { top: 10, right: 10, bottom: 10, left: 12.7 },
+      orientation: "right",
+      stripWidthMm: 76,
+      colors: { ink: "#1C1E1B", label: "#5B6157", accent: "#9DB01C", tint: "#F4F7E1" },
+      fonts: {
+        display: { family: "Liberation Sans", weight: 700, file: "/mutinybim/fonts/LiberationSans-Bold.ttf", capHeight: 0.716 },
+        displayBold: { family: "Liberation Sans", weight: 700, file: "/mutinybim/fonts/LiberationSans-Bold.ttf", capHeight: 0.716 },
+        body: { family: "Liberation Sans", weight: 400, file: "/mutinybim/fonts/LiberationSans-Regular.ttf", capHeight: 0.716 },
+      },
+      lines: { borderMm: 0.7, dividerMm: 0.35, ruleMm: 0.18, accentRuleMm: 0.55 },
+      slots: [
+        {
+          kind: "graphic",
+          heightMm: 62,
+          label: "Graphic cover banner",
+          rects: [
+            { x: 0, y: 0, width: 76, height: 12, fill: "#F4F7E1" },
+            { x: 4, y: 17, width: 68, height: 41, stroke: "#1C1E1B", weightMm: 0.25 },
+          ],
+          polygons: [
+            {
+              points: [
+                { x: 4, y: 2.5 },
+                { x: 11, y: 2.5 },
+                { x: 7.5, y: 9.5 },
+              ],
+              fill: "#9DB01C",
+              stroke: "#1C1E1B",
+              weightMm: 0.25,
+            },
+          ],
+          lines: [
+            { x1: 4, y1: 12, x2: 72, y2: 12, weightMm: 0.55, color: "#9DB01C" },
+            { x1: 6, y1: 37, x2: 70, y2: 37, weightMm: 0.18, dashed: true, color: "#5B6157" },
+          ],
+          texts: [
+            { text: "GRAPHIC COVER", x: 14, y: 8.5, capMm: 2.8, font: "displayBold", color: "#1C1E1B", maxWidthMm: 58 },
+            { text: "PROJECT", x: 6, y: 22.5, capMm: 1.8, font: "body", color: "#5B6157" },
+            { field: "project_name", x: 6, y: 31, capMm: 2.8, font: "displayBold", uppercase: true, maxWidthMm: 64 },
+            { template: "STATUS: {issue_purpose}", x: 6, y: 44.5, capMm: 2.1, font: "display", color: "#1C1E1B", maxWidthMm: 64 },
+            { field: "date", text: "DRAFT ISSUE", x: 6, y: 53, capMm: 2.0, font: "body", color: "#5B6157", maxWidthMm: 64 },
+          ],
+        },
+        { kind: "revisions" },
+        { kind: "sheet_data", heightMm: 30 },
+        {
+          kind: "graphic",
+          heightMm: 50,
+          label: "Graphic sheet ID badge",
+          rects: [{ x: 4, y: 20, width: 68, height: 24, fill: "#F4F7E1", stroke: "#1C1E1B", weightMm: 0.45 }],
+          lines: [{ x1: 4, y1: 17, x2: 72, y2: 17, weightMm: 0.25, color: "#9DB01C" }],
+          texts: [
+            { text: "SHEET TITLE", x: 4, y: 6, capMm: 1.8, font: "body", color: "#5B6157" },
+            { field: "sheet_title", x: 4, y: 13.5, capMm: 2.7, font: "display", uppercase: true, maxWidthMm: 68 },
+            { template: "{sheet_number}", x: 38, y: 37, capMm: 10.5, anchor: "middle", font: "displayBold", color: "#1C1E1B", maxWidthMm: 60 },
+          ],
+        },
+      ],
+    },
+  });
+
   m = runCmds(m, [
     { type: "create_sheet", sheetId: "sheet-g025-title", number: "G-025", name: "COVER AND DRAWING INDEX",
       discipline: "general", group: "Coordination", sortOrder: 812, titleBlock: "ansi_b_mutinybim",
+      titleBlockRow: g025GraphicTitleBlockRow,
       fields: { project_name: "Synthetic title review", project_number: "P-SYN-025", contract_number: "AG-SYN-462" } },
     { type: "add_drawing_item", itemId: "g025-frame", ownerId: "sheet-g025-title", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
     { type: "add_drawing_item", itemId: "g025-hdr-rule", ownerId: "sheet-g025-title", shape: "line", points: [{ x: 20, y: 40 }, { x: 336, y: 40 }] },
@@ -6793,6 +6925,7 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
+  m = runCmds(m, showcaseOpeningSills());
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseAcoustics());

@@ -11,10 +11,14 @@ export function showcaseAcoustics(): Command[] {
   const schedule = "view-acoustic-treatment";
   const planeId = "acoustic-backing-201";
   const levelId = "L2";
+  const groupId = "group-acoustic-treatment-201";
+  const ids: string[] = [];
   const size = { width: measure("length", 600, "mm"), length: measure("length", 1200, "mm"), thickness: measure("length", 50, "mm") };
   const fabric = { product: "Fabric 50", mount: "wall", role: "absorber" } as const;
   const oak = { product: "Oak face", mount: "wall", role: "reflector" } as const;
   const commands: Command[] = [
+    // Keep the demo panels and marks off unrelated Showcase drawings.
+    { type: "create_group", groupId, name: "Conference 201 • Listening positions and panels", defaultVisibility: "hide" },
     { type: "save_part_types", label: "Conference treatment", types: [
       { typeId: "demo.ac.fabric", definition: acousticPanel({ ...size, ...fabric, reports: [
         { ...fabric, thicknessMm: 50, backing: "Board", gapMm: 25, source: "Synthetic example", revision: "A", basis: "assumed",
@@ -32,25 +36,22 @@ export function showcaseAcoustics(): Command[] {
       camera: { eye: { x: 3350, y: 910, z: 4950 }, target: { x: 2710, y: 6050, z: 5240 }, up: { x: 0, y: 0, z: 1 },
         fovDeg: 59, orthoHeightMm: 3500 } },
     { type: "set_view_properties", viewId: "view-3d-treatment-201",
-      props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine" } },
+      props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine", groupDisplay: { [groupId]: "show" } } },
     { type: "create_3d_view", viewId: "view-reflections-201", name: "Reflection paths • Conference 201", projection: "orthographic",
       cropBox: { center: { x: 2740, y: 3580, z: 4995 }, halfSize: { x: 2100, y: 2930, z: 1400 }, rotationDeg: 0 },
       cropView: true, showCropBox: false,
       camera: { eye: { x: 6800, y: -8300, z: 12300 }, target: { x: 3550, y: 3600, z: 4700 }, up: { x: 0, y: 0, z: 1 },
         fovDeg: 55, orthoHeightMm: 7700 } },
     { type: "set_view_properties", viewId: "view-reflections-201",
-      props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine",
+      props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine", groupDisplay: { [groupId]: "show" },
         hiddenCategories: ["pipe", "lighting_fixtures", "electrical_devices"],
         hiddenElementIds: ["bm-rf-b1", "bm-l2-b1", "tree-conf-l2", "lt-201", "lt-202", "lt-203", "lt-204"] } },
     { type: "create_view", viewId: plan, name: "Treatment layout 201", viewType: "floor_plan",
       crop: { min: { x: -250, y: -250 }, max: { x: 5630, y: 6510 } },
-      props: { level: "Level 2", discipline: "general", scale: 50, hiddenElementIds: ["grid-1", "grid-2", "grid-a", "grid-b", "fb-conf-1", "sp-201", "lt-201", "lt-202", "lt-203", "lt-204"] } },
+      props: { level: "Level 2", discipline: "general", scale: 50, groupDisplay: { [groupId]: "show" }, hiddenElementIds: ["grid-1", "grid-2", "grid-a", "grid-b", "fb-conf-1", "sp-201", "lt-201", "lt-202", "lt-203", "lt-204"] } },
     { type: "create_tag_style", styleId: "tag-ac-mark", name: "Treatment mark", lines: ["{mark}"],
       textSizeMm: 2.7, leader: false, box: "none", appliesTo: [] },
   ];
-  const groupId = "listening-201";
-  const ids: string[] = [];
-  commands.push({ type: "create_group", groupId, name: "Conference 201 • Listening positions and panels" });
   for (const [i, x] of [1913, 2743, 3573, 3573, 2743, 1913].entries()) {
     const mark = "S" + (i + 1);
     const partId = "seat-201-" + mark;

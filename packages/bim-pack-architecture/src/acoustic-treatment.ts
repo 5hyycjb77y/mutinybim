@@ -1,6 +1,6 @@
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
-import { partDefinition, partGroupName, type BimElement, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { onMountingPlane, partDefinition, partGroupName, wallFaceFrame, type BimElement, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 export const TREATMENT_GROUP = "Acoustic treatment";
 const label = z.string().trim().min(1).max(120);
@@ -51,7 +51,7 @@ export function acousticPanel(input: AcousticPanelSpec): PartTypeDefinition {
     },
     instanceParams: [
       // The type thumbnail needs a drawing position. Only an explicit instance gap can match a report.
-      { name: "ac_gap", label: "Air gap", kind: "length", min: 0, default: 0 },
+      { name: "ac_gap", label: "Clear air gap behind panel", kind: "length", min: 0, default: 0, showDefaultAsBlank: true },
       { name: "ac_backing", label: "Backing", kind: "text" },
     ],
     geometry: [wall
@@ -88,9 +88,19 @@ export function treatmentMounted(el: PartInstance, def: PartTypeDefinition, elem
   const face = el.host?.kind === "wall_face" ? el.host : undefined;
   const plane = el.planeId ? elements[el.planeId] : undefined;
   const wall = def.hosting === "wall_face";
+  const hostWall = face ? elements[face.elementId] : undefined;
+  const wallFrame = face && hostWall?.kind === "wall"
+    ? wallFaceFrame(hostWall, face.stationMm, face.side)
+    : undefined;
+  // Local +Y must still point out of the same face. Compare modulo a full turn,
+  // allowing only round-off from saved rotations, not a change in orientation.
+  const wallAngleDelta = wallFrame
+    ? ((el.rotationDeg - wallFrame.rotationDeg) % 360 + 540) % 360 - 180
+    : Infinity;
   return !el.planned && !el.mount && (wall
-    ? !!face && !el.planeId && (face.faceOffsetMm ?? 0) === 0 && elements[face.elementId]?.kind === "wall"
-    : def.hosting === "ceiling" && !el.host && plane?.kind === "mounting_plane" && plane.levelId === el.levelId && plane.heightMm === el.offsetMm);
+    ? !!face && !el.planeId && (face.faceOffsetMm ?? 0) === 0 && Math.abs(wallAngleDelta) <= 0.001
+    : def.hosting === "ceiling" && !el.host && plane?.kind === "mounting_plane"
+      && plane.levelId === el.levelId && plane.heightMm === el.offsetMm && onMountingPlane(plane, el.position));
 }
 
 /** Read the actual placement every time. Matching a source says nothing about room performance. */
