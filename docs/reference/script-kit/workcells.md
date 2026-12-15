@@ -130,7 +130,7 @@ Check the named motion of an aligned saved slider using its child ID only. An un
 checkSavedSlide(ctx: ScriptContext, childId: string): SavedSliderRead
 ```
 
-Topics: saved slider, check travel, straight slide, first contact, moving part, swept path, workcell, motion, reopen, rail and shoe, part collision
+Topics: saved slider, check travel, parked pose, blocked stroke, travel, straight slide, first contact, moving part, swept path, workcell, motion, reopen, rail and shoe, part collision
 
 <details><summary>Example script</summary>
 

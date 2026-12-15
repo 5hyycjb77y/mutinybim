@@ -201,6 +201,7 @@ const linkedSurfaceElementSchema = z.object({
   name: z.string().max(400),
   ifcClass: z.string().min(1).max(120),
   kind: z.string().max(120),
+  storey: z.string().max(200).nullable().optional(),
   box: z.tuple([
     z.number().finite(),
     z.number().finite(),
@@ -219,6 +220,8 @@ const linkedSurfaceSourceSchema = z.object({
   label: z.string().max(400),
   elements: z.array(linkedSurfaceElementSchema).max(50_000),
   revision: z.string().max(200).optional(),
+  discipline: z.enum(["architecture", "structure", "mep", "other"]).optional(),
+  storeys: z.array(z.object({ name: z.string().max(200), elevationMm: z.number().finite() })).max(500).optional(),
   verifiedEmpty: z.literal(true).optional(),
 });
 
