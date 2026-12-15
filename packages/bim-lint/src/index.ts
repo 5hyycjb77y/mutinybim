@@ -69,6 +69,14 @@ export { checkCarriedWitness, type CarriedCheck, type CarriedFault, type Carried
 export { cartEndBand, checkHandoff, handoffDigest, handoffVehicleTravel, HANDOFF_ASSUMES, HANDOFF_PAD, HANDOFF_SCHEMA, HANDOFF_STAGES, type HandoffAnswer, type HandoffClaims, type HandoffFixture, type HandoffRow, type HandoffStage, type HandoffStop, type HandoffWitness } from "./geometry/conveyor";
 export { cartBandOwn, checkHandoffWitness, handoffSha, type HandoffCheck, type HandoffFault } from "./geometry/conveyor-witness";
 export { SUITCASE_BASE, suitcaseScene, suitcaseVehicle, type SuitcaseSetup } from "./geometry/conveyor-templates";
+export * from "./geometry/tier-pave";
+export * from "./geometry/tier-pave-witness";
+export * from "./geometry/tier-pave-templates";
+export * from "./geometry/pave-nd";
+export * from "./geometry/pave-nd-witness";
+export * from "./geometry/pave-nd-templates";
+export * from "./geometry/spatial-loop";
+export { checkSpatialLoopWitness, sealSpatialLoop, type SpatialLoopCheck } from "./geometry/spatial-loop-witness";
 export { cellBox, cellInner, envelopeRow, pave3, pave3Problem, PAVE3_ASSUMES, PAVE3_MAX_LEVEL, PAVE3_MAX_ROOTS, type CellKey, type Pave3Answer, type Pave3Cell, type Pave3Fixture, type Pave3Obstacle, type Pave3Request, type Pave3Row, type Pave3Witness } from "./geometry/pave3";
 export { checkPave3Witness, type Pave3Check, type Pave3Fault, type Pave3WitnessIn } from "./geometry/pave3-witness";
 export { axisOf, chainCellBox, chainCellFrames, chainCellInner, convexPolygon, envelopeRowChain, paveChain, paveChainProblem, PAVE_CHAIN_ASSUMES, PAVE_CHAIN_MAX_LEVEL, PAVE_CHAIN_MAX_ROOTS, type PaveChainAnswer, type PaveChainFixture, type PaveChainOptions, type PaveChainRequest, type PaveChainWitness, type PcAxis, type PcCell, type PcJoint, type PcObstacle, type PcPiece, type PcRow } from "./geometry/pave-chain";
