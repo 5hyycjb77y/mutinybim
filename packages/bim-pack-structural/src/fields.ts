@@ -1,7 +1,7 @@
 import { columnVerticalSpan, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
-import { STRUCT_KEYS } from "./frame";
+import { sectionNameOf } from "./frame";
 import { structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
 import { sectionById } from "./sections";
 
@@ -77,13 +77,6 @@ const forceField = (path: string, label: string, classes: readonly string[], rea
   deps: READS_FRAME,
   read: (el, ctx) => finite(read(el, loadPathFor(ctx.elements))),
 });
-
-function sectionNameOf(elements: Elements, el: BimElement): string | null {
-  const fromVal = textOrNull(elementTypeValue(elements, el, STRUCT_KEYS.section));
-  if (fromVal) return fromVal;
-  if (el.kind === "beam") return textOrNull(el.sectionName);
-  return null;
-}
 
 function sectionDisplayOf(elements: Elements, el: BimElement): string | null {
   const name = sectionNameOf(elements, el);

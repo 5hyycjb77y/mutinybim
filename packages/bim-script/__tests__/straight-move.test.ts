@@ -41,6 +41,33 @@ it.each([0,37])("2m slide at %i degrees: cluttered deck, steel beam, wall, eleva
   expect(blocked.contacts[0]?.obstacleId).toBe("post");expect(blocked.firstContactMm).toBeCloseTo(1140,7);expect(blocked.contacts[0]?.exitMm).toBeCloseTo(1660,7);
   expect(isMoveAnswerCurrent(clear,blocked)).toBe(false);
 });
+it.each(["instance", "type"])("an unknown %s section cannot certify a stale W16X26 for travel", async source => {
+  const m = bay(400);
+  const beam = m.elements.top;
+  if (beam?.kind !== "beam") throw new Error("missing overhead beam");
+  const check = (section: string, sectionName = beam.sectionName) => {
+    const beamType = rec("beam-type", "element_type", {
+      name: "Overhead beam", classId: "struct.beam_steel", forKinds: ["beam"],
+      values: { "struct.section": source === "type" ? section : "W14X22" },
+    });
+    const values = source === "instance" ? { "struct.section": section } : beam.values;
+    const top = { ...beam, sectionName, typeId: beamType.id, values };
+    return run({ ...m, elements: { ...m.elements, [beamType.id]: beamType, top } });
+  };
+
+  const unknown = await check("UNKNOWN-SECTION");
+  expect(unknown.state).toBe("not-proven");
+  expect(unknown.unresolvedEvidence).toEqual([{
+    obstacleId: "top", reason: "beam-section-not-certified", earliestPossibleMm: 0, possibleSpanMm: null,
+  }]);
+  expect(unknown.prefix.distanceMm).toBe(0);
+  expect(unknown.firstContactMm).toBeNull();
+
+  const known = await check("W14X22", "UNKNOWN-LEGACY");
+  expect(known.state).toBe("clear");
+  expect(known.coverage).toContainEqual({ id: "top", grade: "outer", reason: "resolved-section-prisms" });
+  expect(isMoveAnswerCurrent(known, unknown)).toBe(false);
+});
 it("touch at zero; unknown early obstacle withholds first, never hides witnessed blockage",async()=>{
   const m=bay(0);
   const touch={...m,elements:{...m.elements,carriage:part("carriage","jaw",500,300,50)}};

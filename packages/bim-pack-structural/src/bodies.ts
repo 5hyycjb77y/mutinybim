@@ -1,7 +1,7 @@
 import { columnVerticalSpan, type BimElement, type ClassSolidPart, type ClassSolidsRow, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { STRUCT_KEYS } from "./frame";
+import { sectionNameOf } from "./frame";
 import { sectionById } from "./sections";
 
 /**
@@ -29,13 +29,8 @@ function rectPoly(c: Vec2, x0: number, x1: number, y0: number, y1: number, cos: 
 }
 
 function sectionOf(elements: Elements, el: BimElement) {
-  const v = elementTypeValue(elements, el, STRUCT_KEYS.section);
-  if (typeof v === "string" && v.trim()) {
-    const found = sectionById(v);
-    if (found) return found;
-  }
-  if (el.kind === "beam" && el.sectionName.trim()) return sectionById(el.sectionName);
-  return null;
+  const name = sectionNameOf(elements, el);
+  return name ? sectionById(name) : null;
 }
 
 export const STEEL_BEAM_BODY: ClassSolidsRow = {
