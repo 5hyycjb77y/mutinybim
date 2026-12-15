@@ -136,3 +136,7 @@ export { proveMovingFlex, movingFlexAnchors, movingFlexEnvelope, movingFlexRequi
 export { checkMovingFlexWitness, type MovingFlexFixture, type MovingFlexReceipt } from "./geometry/flex-moving-frame-witness";
 export { proveOpposingHand, evaluateOpposingHandCell, OPPOSING_HAND_PRESETS, type OpposingHandFixture } from "./geometry/opposing-hand";
 export { checkOpposingHandWitness } from "./geometry/opposing-hand-witness";
+export { proveForceBalance, evaluateForceBalanceCell, FORCE_BALANCE_PRESETS, type ForceBalanceInput } from "./geometry/force-balance";
+export { checkForceBalanceWitness } from "./geometry/force-balance-witness";
+export { solveSealCompression, sealCompressionRow, type SealCompressionInput } from "./geometry/seal-compression";
+export { verifySealCompression } from "./geometry/seal-compression-witness";
