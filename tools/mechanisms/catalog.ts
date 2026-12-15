@@ -108,7 +108,7 @@ export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
   | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
   | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN" | "3D-M-CAM"
-  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER" | "SPATIAL-ROW" | "STEER-PROGRAM" | "CAPTURED-TRACK" | "SEAL-COMPRESSION" | "CONTACT-ROW" | "ROW-PROOF";
+  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER" | "SPATIAL-ROW" | "STEER-PROGRAM" | "CAPTURED-TRACK" | "SEAL-COMPRESSION" | "CONTACT-ROW" | "ROW-PROOF" | "ROW-DECLARED";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -150,6 +150,7 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "SEAL-COMPRESSION": { label: "a seal's compression and preload band over a screw or crank stroke (FLEX in compression, not a cam hold)", built: null },
   "CONTACT-ROW": { label: "a row's whole loaded contact path proved on a declared synthetic fixture: two moving contacts into a stop (opposed-cam.ts), a captured pin under load with its spring return (captured-track-loaded.ts), opposed helical seal drives with declared seal laws (opposed-drop-seals.ts); listed in CONTACT_COVERED", built: "e353b9a3, eae5884e" },
   "ROW-PROOF": { label: "a row's defining function proved whole on a declared synthetic fixture, one proof file per row with an independent witness reader (r25-mNNN.ts); listed in ROW_COVERED", built: "f35dcae7, e68182fb, 18114dbb, 2ab7e4d7" },
+  "ROW-DECLARED": { label: "a row's defining function proved whole on a declared synthetic fixture under a declared contact, floor or deformation law (not validated physics), counted apart as declared; listed in ROW_COVERED with basis declared", built: "ee2e0dcc, 9443e85d, 9375f1b3" },
   "STEER-PROGRAM": { label: "a declared steering program for crab, differential or Mecanum drive: swept footprint, turning circle, stops and wheel limits (vehicle-steer.ts); listed in STEER_COVERED", built: "73f0bcd0" },
 };
 export const BUILT: Need[] = (Object.keys(NEEDS) as Need[]).filter((n) => NEEDS[n].built !== null);
@@ -258,7 +259,7 @@ export const CAM_HELD_COVERED: Record<string, string> = {
  *  M253 counts as declared: its pads are declared linear springs, not a validated hyperelastic contact model.
  */
 /** Judgement (round 25): the missing need each row's proof meets is replaced by ROW-PROOF (or ELASTIC-DECLARED). */
-export const ROW_COVERED: Record<string, { basis: "physics" | "declared"; why: string }> = {
+export const ROW_COVERED: Record<string, { basis: "physics" | "declared"; why: string; file?: string }> = {
   M343: { basis: "physics", why: "sprag: rigid two-flank sprag, two contacts and cage spring; drive holds 250 N·mm, reverse breakaway < 29.690 against a 32 N·mm cap" },
   M025: { basis: "physics", why: "cam-action closer: spring, cam, roller and finite shoe on one path over 0–60°; a whole-shoe overrun is witnessed (quasistatic)" },
   M093: { basis: "physics", why: "ratchet-lever hoist: loaded lever, tooth, brake wedge and one-pitch handover on one chain state; a late brake leaves a free interval" },
@@ -275,6 +276,10 @@ export const ROW_COVERED: Record<string, { basis: "physics" | "declared"; why: s
   M005: { basis: "physics", why: "elliptical-path door: two-sided finite rollers on the closed curved seam, separate spring/drag law, guided leaf" },
   M062: { basis: "physics", why: "sectional dock door: finite rollers and hinged panels over the vertical–turn–horizontal path, declared wrapped torsion reaction" },
   M143: { basis: "physics", why: "centre-pivot loader: connected steering legs, reversal, hinge limits, both footprints, rear off-tracking and full-lock diameter" },
+  // Round 26 (Dot, 15 Dec, on 8c36d77d): the last three rows, each on a declared law, so counted as declared.
+  M029: { basis: "declared", file: "r26-m029.ts", why: "mortise lockset: finite transfer rack between the layers, nine synthetic function cards over 374 reachable transitions, G2 sweeps, force, stop, guard, return and play margins; 489 µm setback passes, 501 µm witnessed short (declared contacts and component ratings)" },
+  M319: { basis: "declared", file: "r26-m319.ts", why: "push-to-open latch: two pushes choose all eight handoffs with no index input over 26 certified cells; floor drops and spring bias pick the branch; zero step, weak bias and short push witnessed (declared sharp-point, zero-lash, quasi-static floor law)" },
+  M356: { basis: "declared", file: "r26-m356.ts", why: "strain wave: 64:66 finite indexed teeth, 66 handovers over both apices, output/input −1/32 derived from the mesh; heel interference, low rise and overload witnessed (declared travelling crown law, not shell physics)" },
   M253: { basis: "declared", why: "soft gripper: free-yaw plate held by four compliant pads at a certified root; a weak pad's slip is witnessed (declared linear pad stiffness)" },
 };
 /** The missing needs a ROW_COVERED proof meets. */
@@ -449,7 +454,8 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
   const out = tieredBase(m, opts), r = ROW_COVERED[m.id];
   if (!r || !out.some((x) => ROW_MEETS.includes(x.need))) return out;
   const kept = out.filter((x) => !ROW_MEETS.includes(x.need));
-  kept.push({ need: r.basis === "physics" ? "ROW-PROOF" : "ELASTIC-DECLARED", basis: "judgement", why: `r25-${m.id.toLowerCase()}.ts: ${r.why}` });
+  const need: Need = r.basis === "physics" ? "ROW-PROOF" : r.file ? "ROW-DECLARED" : "ELASTIC-DECLARED";
+  kept.push({ need, basis: "judgement", why: `${r.file ?? `r25-${m.id.toLowerCase()}.ts`}: ${r.why}` });
   return kept;
 }
 function tieredBase(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boolean }): NeedRow[] {
@@ -515,7 +521,7 @@ export interface RecountRow { mechanism: Mechanism; needs: NeedRow[]; missing: N
  *  need built, some missing. not: every need missing. */
 export function statusOf(m: Mechanism, built: Iterable<Need> = BUILT, opts: { judgement?: boolean; compose?: boolean } = {}): RecountRow {
   const have = new Set(built), needs = needsNow(m, opts), missing = needs.map((n) => n.need).filter((n) => !have.has(n));
-  const status: Status = missing.length === 0 ? (needs.some((n) => n.need === "ELASTIC-DECLARED") ? "declared" : "fully") : missing.length === needs.length ? "not" : "partly";
+  const status: Status = missing.length === 0 ? (needs.some((n) => n.need === "ELASTIC-DECLARED" || n.need === "ROW-DECLARED") ? "declared" : "fully") : missing.length === needs.length ? "not" : "partly";
   return { mechanism: m, needs, missing, status };
 }
 
