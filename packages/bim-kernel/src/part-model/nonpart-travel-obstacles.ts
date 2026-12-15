@@ -1,5 +1,6 @@
 import { asCeiling } from "../ceilings/read";
 import { elementSolid, kindHasBody, solidOfShape } from "../drawing/solids";
+import { beamDimensions } from "../elements/read";
 import { flatSlabTopOffsetMm } from "../placement/slab-top";
 import { levelOf } from "../fields/providers/level-room";
 import { classSolidsOf, hasClassSolids } from "../kinds/class-solids-point";
@@ -26,13 +27,15 @@ function wholeSolids(id: string, shape: KindSolidShape) {
 
 // Some legacy bodies get their height from view rules. Their plan extents
 // can exclude them without assuming a particular ceiling or storey height.
-function planEnvelope(el: BimElement): { points: readonly Vec2[]; pad: number } | undefined {
+function planEnvelope(el: BimElement, elements: ModelState["elements"]): { points: readonly Vec2[]; pad: number } | undefined {
   switch (el.kind) {
     case "component": return { points: [el.position], pad: Math.hypot(el.size.x, el.size.y) / 2 };
     case "mounting_plane": return { points: [el.min, el.max], pad: 0 };
     case "slab": return { points: el.outline, pad: 0 };
     case "ceiling": return { points: asCeiling(el)?.outline ?? [], pad: 75 };
-    case "beam": return { points: [el.start, el.end], pad: 400 };
+    case "grid": return undefined; // A datum has no solid.
+    case "column": return undefined; // Use the placed prism below, including its rotation.
+    case "beam": return { points: [el.start, el.end], pad: Math.max(400, beamDimensions(elements, el).widthMm / 2) };
     case "wall": return { points: [el.start, el.end], pad: Math.max(55, el.thickness / 2) };
   }
   // A pack's physical kind: read its plan extent from the fields it stores, never from its name.
@@ -53,7 +56,7 @@ export function nonpartTravelObstacles(model: ModelState, reach: Bounds): RigidC
   for (const el of elementValues(model.elements)) {
     if (el.kind === "part" || ("deleted" in el && el.deleted)) continue;
     const floor = levelOf(model.elements, el)?.elevationMm ?? 0;
-    const plan = planEnvelope(el);
+    const plan = planEnvelope(el, model.elements);
     const slabTop = el.kind === "slab" && !(el.placement?.kind === "area" && el.placement.slope) ? floor + flatSlabTopOffsetMm(el) : undefined;
     const slabOutside = el.kind === "slab" && slabTop !== undefined &&
       (slabTop < reach.min[2] - 0.001 || slabTop - el.thickness > reach.max[2] + 0.001);

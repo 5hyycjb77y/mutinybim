@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { currentPosition, formatParam, paramNamed, paramValue, partTravelContact, positionValuesMatch, type Command, type ModelState, type ParamValue, type PartInstance, type PartTravelContact, type PartSweep, type PartTypeDefinition } from '@permitzip/bim-kernel'
+import { currentPosition, formatParam, parseBranchModelId, paramNamed, paramValue, partTravelContact, positionValuesMatch, type Command, type ModelState, type ParamValue, type PartInstance, type PartTravelContact, type PartSweep, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, Button, Field, Input, Label } from '@permitzip/bim-ui'
 
 export interface PartPositionPreview {
@@ -24,6 +24,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
   const [preview, setPreview] = useState<PartPositionPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const showingPreview = useRef(false)
+  const [previewOnly, setPreviewOnly] = useState(false)
   const [checking, setChecking] = useState(false)
   const checkedTravel = checking && getTravelModel !== undefined
   const [status, setStatus] = useState('')
@@ -37,6 +38,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
     // Travel can keep the inspector mounted when the preview moves to another live camera.
     setPreview(null)
     request.current = null
+    setPreviewOnly(false)
     setStatus('')
     setError(null)
   }, [onPreview])
@@ -49,6 +51,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
 
   const show = (next: PartPositionPreview | null) => {
     request.current = null
+    setPreviewOnly(false)
     setStatus('')
     if (next && (!next.positionId || next.positionId === savedPosition?.id) && positionValuesMatch(next.values, savedValue)) next = null
     const refusal = onPreview(next) ?? null
@@ -99,12 +102,19 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
     const value = result.kind === 'clear' ? target : result.clearValue
     const next = { values: { [sweep.param]: value } }
     if (!show(next)) return null
+    // A branch rebase can replace geometry without changing its numeric head.
+    // Keep the preview, but never queue a revision-only Set on that branch.
+    if (model.modelId && parseBranchModelId(model.modelId)) {
+      setPreviewOnly(true)
+      setStatus('Preview only · Switch to Main and check travel again before setting a position.')
+      return null
+    }
     request.current = { id, target, revision: model.revision }
     setStatus(result.kind === 'clear' ? 'Clear over the requested travel' : 'Stopped before contact · ' + result.obstacleId)
     return next
   }
   const save = () => {
-    if (!preview || !canEdit) return
+    if (!preview || !canEdit || previewOnly) return
     // The obstacle may have changed in another session since the last scrub.
     let verified = preview
     if (request.current) {
@@ -176,7 +186,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
         )
       })}
       <div className="flex items-center gap-2">
-        <Button type="button" size="sm" data-testid="part-position-set" disabled={!canEdit || !preview} onClick={save}>Set</Button>
+        <Button type="button" size="sm" data-testid="part-position-set" disabled={!canEdit || !preview || previewOnly} onClick={save}>Set</Button>
         {onShowTravel && !part.planned && positions.some((p) => p.role === 'travel' && p.sweep) && (
           <Button type="button" size="sm" variant={checking ? 'default' : 'outline'} aria-pressed={checking}
             data-testid="part-show-travel" onClick={() => {

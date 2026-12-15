@@ -160,6 +160,21 @@ it('clamps a travel scrub to the proved clear side and saves that value only aft
     commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.4 } }] })
 })
 
+it('keeps checked travel preview-only on a branch where rebase can reuse a revision', () => {
+  const model = { modelId: 'project~option', revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  mockedTravelContact.mockReturnValue({ kind: 'clear' })
+  const onCommand = jest.fn()
+  const onPreview = jest.fn()
+  render(<PartPositionControls part={part} type={type} canEdit onPreview={onPreview} onCommand={onCommand}
+    onShowTravel={() => null} getTravelModel={() => model} />)
+  fireEvent.click(button('Show travel'))
+  change('0.8')
+  expect(onPreview).toHaveBeenLastCalledWith({ values: { fold_q: 0.8 } })
+  expect(button('Set')).toBeDisabled()
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Preview only')
+  expect(onCommand).not.toHaveBeenCalled()
+})
+
 it('rechecks at Set and requires a second Set after the current model moves an obstacle', () => {
   const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
   const bollard = { ...part, id: 'bollard' as PartInstance['id'], position: { x: 250, y: 0 } }

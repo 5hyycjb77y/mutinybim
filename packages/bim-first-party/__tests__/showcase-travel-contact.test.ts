@@ -57,6 +57,21 @@ it("maps a prismatic joint and its stationary obstacle through the placed query"
       [stop.id]: ahead, [stop.typeId]: model.elements[stop.typeId]!,
     }
   };
+  const base = { id: asElementId("native"), version: 1, authoredRev: {}, levelId: door.levelId };
+  const start = { x: door.position.x + 1800, y: door.position.y - 500 };
+  const end = { x: start.x, y: door.position.y + 500 };
+  const check = (element: BimElement) => partTravelContact({ ...model, elements: {
+    [door.id]: door, [door.typeId]: slideType, [door.levelId]: model.elements[door.levelId]!, [element.id]: element,
+  } }, door, sweep, 1);
+  // Leaf ends at 900 + 400. The wide beam starts at 1800 - 600, the narrow one at 1800 - 100.
+  const beam = { ...base, kind: "beam", start, end, sectionName: "B", depthMm: 400,
+    placement: { kind: "line", levelId: door.levelId, start, end, startOffsetMm: 1000, endOffsetMm: 1000,
+      lateral: "center", vertical: "top" } } as const;
+  expect(check({ ...beam, widthMm: 1200 }).kind).toBe("not-checked");
+  expect(check({ ...beam, widthMm: 200 }).kind).toBe("clear");
+  expect(check({ ...base, kind: "column", material: "concrete", position: ahead.position, size: { x: 420, y: 420 } }))
+    .toMatchObject({ kind: "contact-bracket", obstacleId: base.id });
+  expect(check({ ...base, kind: "grid", label: "A", start: door.position, end: ahead.position }).kind).toBe("clear");
   const hit = partTravelContact(placed, door, sweep, 1);
   expect(hit.kind).toBe("contact-bracket");
   if (hit.kind === "contact-bracket") {
