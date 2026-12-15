@@ -59,3 +59,524 @@ export interface GraphWitness {
   schema: "mutiny.spatial/3"; kind: "joint-graph"; request: GraphRequest;
   route: readonly Segment3[]; proof: readonly GraphTree[]; summary: GraphSummary;
 }
+
+// Round away from the nearest binary64 result, including subnormals.
+type I = Band;
+type Box = readonly I[];
+const { min, max, abs, floor, ceil, round } = Math;
+const finite = Number.isFinite;
+const xyz = [0, 1, 2] as const;
+const check = (ok: unknown, why = "invalid graph") => { if (!ok) throw Error(why); };
+const index = (n: number, length: number) => Number.isInteger(n) && n >= 0 && n < length;
+const tuple = (x: readonly number[], n: number) => Array.isArray(x) && x.length === n && x.every(finite);
+const band = (x: I) => tuple(x, 2) && x[0] <= x[1];
+const inside = (v: I, x: I) => x[0] <= v[0] && v[1] <= x[1];
+const p = (v: number): I => [v, v];
+const Z = p(0), O = p(1);
+const up = (v: number) => v + (abs(v) * Number.EPSILON + Number.MIN_VALUE);
+const out = (l: number, h: number): I => [-up(-l), up(h)];
+const zero = (a: I) => a[0] === 0 && a[1] === 0;
+const add = (a: I, b: I): I => zero(a) ? b : zero(b) ? a : out(a[0] + b[0], a[1] + b[1]);
+const neg = (a: I): I => [-a[1], -a[0]];
+const sub = (a: I, b: I) => add(a, neg(b));
+function mul(a: I, b: I): I {
+  if (zero(a) || zero(b)) return Z;
+  const i = a[0] * b[0], j = a[1] * b[0], k = a[0] * b[1], l = a[1] * b[1];
+  return out(min(i, j, k, l), max(i, j, k, l));
+}
+function sq(a: I): I {
+  const t = mul(a, a);
+  return [max(0, t[0]), t[1]];
+}
+function inv(a: I): I {
+  check(a[0] > 0 || a[1] < 0, "zero divisor");
+  return out(1 / a[1], 1 / a[0]);
+}
+// Bisection with certified products. No reliance on a host math library.
+function root(a: I): I {
+  check(band(a) && a[0] >= 0, "square-root domain");
+  function bound(x: number, upper: boolean) {
+    if (x === 0) return 0;
+    let lo = 0, hi = 1;
+    while (hi < 1e154 && sq(p(hi))[0] < x) hi *= 2;
+    check(sq(p(hi))[0] >= x, "root overflow");
+    for (let i = 0; i < 72; i++) {
+      const m = (lo + hi) / 2, v = sq(p(m));
+      if (upper ? v[0] >= x : v[1] > x) hi = m; else lo = m;
+    }
+    return upper ? hi : lo;
+  }
+  return [bound(a[0], false), bound(a[1], true)];
+}
+const pi: I = [3.141592653589793, 3.1415926535897936], rad = mul(pi, inv(p(180)));
+// Nearest quadrant, |r| < .8. Taylor remainder for degree 20 < 1e-20.
+function trig(a: I): [I, I] {
+  check(band(a) && a[0] >= -1e8 && a[1] <= 1e8, "angle domain");
+  if (a[1] - a[0] >= 360) return [[-1, 1], [-1, 1]];
+  function endpoint(t: number): [I, I] {
+    const k = round(t / 90), r = mul(sub(p(t), p(90 * k)), rad), u = sq(r);
+    let s = O, c = O;
+    for (let i = 20; i >= 2; i -= 2) {
+      s = sub(O, mul(mul(s, u), inv(p(i * (i + 1)))));
+      c = sub(O, mul(mul(c, u), inv(p(i * (i - 1)))));
+    }
+    const err: I = zero(r) ? Z : [-1e-20, 1e-20];
+    s = add(mul(r, s), err); c = add(c, err);
+    return ([[s, c], [c, neg(s)], [neg(s), neg(c)], [neg(c), s]] as [I, I][])[(k % 4 + 4) % 4]!;
+  }
+  const l = endpoint(a[0]), h = endpoint(a[1]);
+  function range(i: 0 | 1): I {
+    let lo = min(l[i][0], h[i][0]), hi = max(l[i][1], h[i][1]);
+    for (let k = floor(a[0] / 90) - 1; k <= ceil(a[1] / 90) + 1; k++) {
+      if (k * 90 < a[0] || k * 90 > a[1]) continue;
+      const phase = ((k + i) % 4 + 4) % 4;
+      if (phase === 1) hi = 1;
+      if (phase === 3) lo = -1;
+    }
+    return [max(-1, lo), min(1, hi)];
+  }
+  return [range(0), range(1)];
+}
+
+interface D { v: I; j: I[] }
+const C = (v: I): D => ({ v, j: [] });
+const N = (a: number) => C(p(a));
+const sum = (a: D, b: D): D => ({ v: add(a.v, b.v), j: a.j.length ? b.j.length ? a.j.map((v, i) => add(v, b.j[i]!)) : a.j : b.j });
+const minus = (a: D, b: D) => sum(a, { v: neg(b.v), j: b.j.map(neg) });
+function times(a: D, b: D): D {
+  return { v: mul(a.v, b.v), j: a.j.length ? a.j.map((v, i) => add(mul(v, b.v), mul(a.v, b.j[i] ?? Z))) : b.j.map(v => mul(a.v, v)) };
+}
+const unary = (a: D, v: I, factor: I): D => ({ v, j: a.j.map(q => mul(q, factor)) });
+const square = (a: D) => unary(a, sq(a.v), mul(p(2), a.v));
+function turn(a: D) {
+  const [s, c] = trig(a.v);
+  return [unary(a, s, mul(c, rad)), unary(a, c, mul(neg(s), rad))] as const;
+}
+const dot = (a: D[], b: D[]) => a.map((v, i) => times(v, b[i]!)).reduce(sum);
+const transpose = <T>(a: T[][]) => xyz.map(i => a.map(row => row[i]!));
+interface Pose { r: D[][]; t: D[] }
+const id = xyz.map(i => xyz.map(k => N(i === k ? 1 : 0)));
+const ground: Pose = { r: id, t: xyz.map(() => N(0)) };
+const apply = (f: Pose, v: D[]) => f.r.map((row, i) => sum(f.t[i]!, dot(row, v)));
+const rotate = (a: D[][], b: D[][]) => { const cols = transpose(b); return a.map(row => cols.map(col => dot(row, col))); };
+const compose = (a: Pose, b: Pose): Pose => ({ r: rotate(a.r, b.r), t: apply(a, b.t) });
+function inverse(a: Pose): Pose {
+  const r = transpose(a.r);
+  return { r, t: r.map(row => minus(N(0), dot(row, a.t))) };
+}
+function local(j: Joint3, q: D[]): Pose {
+  const f: Pose = { r: id, t: j.at.map(N) };
+  function slide(axis: number, s: D) { f.t[axis] = sum(f.t[axis]!, s); }
+  function spin(axis: number, angle: D) {
+    const [s, c] = turn(angle), i = (axis + 1) % 3, k = (axis + 2) % 3;
+    f.r = f.r.map(row => {
+      const next = row.slice();
+      next[i] = sum(times(row[i]!, c), times(row[k]!, s));
+      next[k] = minus(times(row[k]!, c), times(row[i]!, s));
+      return next;
+    });
+  }
+  const a = j.axis;
+  switch (j.kind) {
+    case "R": spin(a, q[0]!); break;
+    case "P": slide(a, q[0]!); break;
+    case "H": spin(a, q[0]!); slide(a, times(q[0]!, C(mul(p(j.lead!), inv(p(360)))))); break;
+    case "C": spin(a, q[0]!); slide(a, q[1]!); break;
+    case "U": case "S": q.forEach((v, i) => spin((a + i) % 3, v)); break;
+    case "E": slide((a + 1) % 3, q[0]!); slide((a + 2) % 3, q[1]!); spin(a, q[2]!); break;
+    case "fixed": case "plumb": break;
+  }
+  return f;
+}
+function chain(g: JointGraph, a: number) {
+  const result: number[] = [];
+  for (let i = a; i !== -1; i = g.joints[i]!.parent) result.unshift(i);
+  return result;
+}
+function tails(g: JointGraph, a: number, b: number) {
+  const l = chain(g, a), r = chain(g, b);
+  let i = 0;
+  while (i < l.length && l[i] === r[i]) i++;
+  return [l.slice(i), r.slice(i)] as const;
+}
+function reduction(g: JointGraph, e: Extract<Constraint3, { a: number; normal?: number }> & { normal?: Axis3; otherNormal?: Axis3 }) {
+  const [l, r] = tails(g, e.a, e.b);
+  function pack(part: number[], axis: number) {
+    return part.every(i => {
+      const j = g.joints[i]!;
+      return j.at[axis] === 0 && (j.kind === "fixed" || (j.kind === "R" && j.axis === axis) || (j.kind === "P" && j.axis !== axis));
+    });
+  }
+  if (e.kind === "SO3") {
+    // All origins stay at the common centre, identically, for every angle.
+    check([...l, ...r].every(i => {
+      const j = g.joints[i]!;
+      return ["R", "S", "U", "fixed"].includes(j.kind) && j.at.every(x => x === 0);
+    }), "axes not concurrent");
+  }
+  if (e.kind === "planar-pack") {
+    check(index(e.normal!, 3) && index(e.otherNormal ?? e.normal!, 3) &&
+      pack(l, e.normal!) && pack(r, e.otherNormal ?? e.normal!), "pack invariant");
+  }
+}
+
+const unique = (xs: readonly { id: string }[]) => xs.every(v => typeof v.id === "string" && v.id.length > 0) && new Set(xs.map(v => v.id)).size === xs.length;
+const dims = { R: 1, P: 1, C: 2, U: 2, S: 3, H: 1, E: 3, fixed: 0, plumb: 1 };
+export function graphGrammar(g: JointGraph) {
+  const { drivers, joints, seed, rows, bodies, pairs, constraints, hooks, lash = [] } = g;
+  const readings = [...rows, ...hooks?.require ?? [], ...g.guards ?? []];
+  check(drivers.length > 0 && drivers.length <= 12 && joints.length <= 128 && seed.length <= 32 &&
+    bodies.length <= 128 && pairs.length <= 2048 && constraints.length <= 64 && readings.length <= 256);
+  check(unique(drivers) && unique(joints) && unique(readings) && unique(bodies));
+  check(drivers.every(d => band(d.range)) && lash.every(band) && seed.every(x => band(x) && x[0] < x[1]));
+  check(index(g.maxDepth, 31) && index(g.maxLeaves - 1, 4096) && typeof g.excludeAdjacent === "boolean");
+  const frame = (f: number, n = joints.length) => f === -1 || index(f, n);
+  const vec = (v: Triple) => tuple(v, 3);
+  let budget = 30000;
+  const knots = new Map<number, Set<number>>();
+  function scalar(s: Scalar, n = joints.length, depth = 0): void {
+    check(--budget >= 0 && depth <= 64, "expression budget");
+    if (typeof s === "number") { check(finite(s)); return; }
+    check(["op", "x", "d", "lash"].filter(k => k in s).length === 1);
+    if ("d" in s) return check(index(s.d, drivers.length));
+    if ("x" in s) return check(index(s.x, seed.length));
+    if ("lash" in s) return check(index(s.lash, lash.length));
+    const arg = (v: Scalar) => scalar(v, n, depth + 1);
+    switch (s.op) {
+      case "point": return check(frame(s.frame, n) && index(s.axis, 3) && vec(s.point));
+      case "axis": return check(frame(s.frame, n) && index(s.axis, 3) && index(s.local, 3));
+      case "+": case "-": case "*": case "/": arg(s.a); arg(s.b); return;
+      case "sin": case "cos": case "rad": case "sqrt": case "square": return arg(s.a);
+      case "cam": {
+        check(index(s.driver, drivers.length) && s.knots.length >= 2 && s.knots.length <= 128);
+        const set = knots.get(s.driver) ?? new Set<number>();
+        s.knots.forEach((k, i) => { check(vec(k) && (!i || k[0] > s.knots[i - 1]![0]), "analytic cam knots"); set.add(k[0]); });
+        knots.set(s.driver, set); return;
+      }
+      case "sheaves": check(band(s.tension) && finite(s.radius) && s.radius > 0); return arg(s.span);
+      default: throw Error("unsupported expression");
+    }
+  }
+  joints.forEach((j, i) => {
+    check(frame(j.parent, i) && vec(j.at) && index(j.axis, 3) && Object.hasOwn(dims, j.kind) &&
+      j.q.length === dims[j.kind] && (j.kind !== "H" || finite(j.lead)));
+    j.q.forEach(v => scalar(v, i));
+  });
+  for (const e of constraints) {
+    switch (e.kind) {
+      case "zero": scalar(e.value); break;
+      case "distance": check(frame(e.a) && frame(e.b) && vec(e.from) && vec(e.to)); scalar(e.length); break;
+      case "SE3": case "SO3": case "planar-pack": check(frame(e.a) && frame(e.b)); reduction(g, e); break;
+      case "gear": case "bevel": case "roll": case "screw":
+        check(finite(e.factor) && e.factor !== 0 && (e.lash === undefined || index(e.lash, lash.length)));
+        scalar(e.input); scalar(e.output); break;
+      default: throw Error("unsupported constraint");
+    }
+  }
+  for (const row of readings) {
+    check(finite(row.limit) && [">", ">=", "<="].includes(row.relation)); scalar(row.value);
+  }
+  for (const b of bodies) {
+    const s = b.shape; check(frame(b.frame));
+    if (s.kind === "box") check(vec(s.center) && vec(s.half) && s.half.every(v => v > 0));
+    else if (s.kind === "capsule") check(vec(s.a) && vec(s.b) && finite(s.radius) && s.radius > 0);
+    else check(s.kind === "hull" && s.vertices.length >= 4 && s.vertices.length <= 128 && s.vertices.every(vec));
+  }
+  for (const x of pairs) check(tuple(x, 2) && x[0] !== x[1] && x.every(i => index(i, bodies.length)));
+  for (const h of hooks?.inflate ?? []) { check(index(h.body, bodies.length)); scalar(h.radius); }
+  return knots;
+}
+
+function cam(s: Extract<Scalar, { op: "cam" }>, d: I) {
+  for (let i = 1; i < s.knots.length; i++) {
+    const [l, y, m] = s.knots[i - 1]!, [r, z, n] = s.knots[i]!;
+    if (d[0] < l || d[1] > r) continue;
+    // Hermite segment in Bezier form. Enclose the restricted control polygon.
+    const w = sub(p(r), p(l)), third = mul(w, inv(p(3)));
+    const cp = [p(y), add(p(y), mul(third, p(m))), sub(p(z), mul(third, p(n))), p(z)];
+    const t = (v: number) => v === l ? Z : v === r ? O : mul(sub(p(v), p(l)), inv(w));
+    return C(bernstein(cp, t(d[0]), t(d[1])));
+  }
+  throw Error("cam knot or domain");
+}
+export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = false) {
+  const variables = x.map((v, i) => ({ v, j: differentiate ? x.map((_, k) => i === k ? O : Z) : [] }));
+  const frames: Pose[] = [], steps: Pose[] = [];
+  const pose = (i: number) => i === -1 ? ground : frames[i]!;
+  const point = (i: number, v: Triple) => apply(pose(i), v.map(N));
+  function expr(s: Scalar): D {
+    if (typeof s === "number") return N(s);
+    if ("d" in s) return C(d[s.d]!);
+    if ("x" in s) return variables[s.x]!;
+    if ("lash" in s) return C(g.lash![s.lash]!);
+    switch (s.op) {
+      case "point": return point(s.frame, s.point)[s.axis]!;
+      case "axis": return pose(s.frame).r[s.axis]![s.local]!;
+      case "+": return sum(expr(s.a), expr(s.b));
+      case "-": return minus(expr(s.a), expr(s.b));
+      case "*": return times(expr(s.a), expr(s.b));
+      case "/": {
+        const b = expr(s.b), v = inv(b.v);
+        return times(expr(s.a), unary(b, v, neg(sq(v))));
+      }
+      case "sin": case "cos": return turn(expr(s.a))[s.op === "sin" ? 0 : 1];
+      case "square": return square(expr(s.a));
+      case "rad": return times(expr(s.a), C(rad));
+      case "sqrt": {
+        const a = expr(s.a), v = root(a.v);
+        return unary(a, v, a.j.length ? inv(mul(p(2), v)) : Z);
+      }
+      case "cam": return cam(s, d[s.driver]!);
+      case "sheaves": {
+        // Open belt around two equal parallel sheaves. Two external
+        // tangents of length span, two positive semicircular wraps.
+        const a = expr(s.span);
+        check(s.tension[0] > 0 && a.v[0] > mul(p(2), p(s.radius))[1], "slack or overlapping sheaves");
+        return times(N(2), sum(a, C(mul(pi, p(s.radius)))));
+      }
+    }
+  }
+  for (const j of g.joints) {
+    const q = j.q.map(expr), f = local(j, q), world = compose(pose(j.parent), f);
+    if (j.kind === "plumb") {
+      world.r = id; world.t[2] = minus(world.t[2]!, q[0]!);
+    }
+    steps.push(f); frames.push(world);
+  }
+  // Cancel the common rigid prefix BEFORE applying interval transforms.
+  // A world-aligned plumb reset below the fork needs world vertical.
+  function branches(a: number, b: number) {
+    const [l, r] = tails(g, a, b);
+    if ([...l, ...r].some(i => g.joints[i]!.kind === "plumb")) return [pose(a), pose(b)] as const;
+    const side = (indices: number[]) => indices.reduce((f, i) => compose(f, steps[i]!), ground);
+    return [side(l), side(r)] as const;
+  }
+  function relative(a: number, b: number): Pose {
+    const [l, r] = branches(a, b);
+    return compose(inverse(l), r);
+  }
+  const residual: D[] = [];
+  for (const e of g.constraints) {
+    if (e.kind === "zero") residual.push(expr(e.value));
+    else if (e.kind === "distance") {
+      const [l, r] = branches(e.a, e.b), b = apply(r, e.to.map(N)), length = expr(e.length);
+      check(length.v[0] >= 0, "negative length");
+      residual.push(minus(apply(l, e.from.map(N)).map((v, i) => square(minus(v, b[i]!))).reduce(sum), square(length)));
+    } else if ("input" in e) {
+      const k = p(e.factor);
+      const factor = e.kind === "roll" ? mul(rad, k) : e.kind === "screw" ? mul(k, inv(p(360))) : k;
+      residual.push(minus(minus(expr(e.output), times(expr(e.input), C(factor))), C(e.lash === undefined ? Z : g.lash![e.lash]!)));
+    } else if (e.kind === "planar-pack") {
+      const [l, r] = branches(e.a, e.b), n = e.normal!, m = e.otherNormal ?? n;
+      function angle(f: Pose, a: number) {
+        const i = (a + 1) % 3;
+        check(f.r[i]![i]!.v[0] > 0, "pack chart");
+        residual.push(f.r[(a + 2) % 3]![i]!);
+      }
+      // SO(2) rotations about distinct coordinate axes can agree only
+      // at identity. Common-normal packs have equal normal translation.
+      if (n === m) angle(relative(e.a, e.b), n); else { angle(l, n); angle(r, m); }
+      for (const i of xyz) if (n !== m || i !== n) residual.push(minus(l.t[i]!, r.t[i]!));
+    } else {
+      const f = relative(e.a, e.b);
+      if (e.kind === "SE3") residual.push(...f.t);
+      // Local rotation chart of the closure error, not of either absolute
+      // attitude. Skew zero and trace > -1 exclude exactly the pi aliases.
+      check(xyz.map(i => f.r[i]![i]!.v).reduce(add)[0] > -1, "rotation chart");
+      for (const i of xyz) residual.push(minus(f.r[i]![(i + 1) % 3]!, f.r[(i + 1) % 3]![i]!));
+    }
+  }
+  check(residual.length === x.length, "non-square closure");
+  check(residual.every(a => band(a.v) && a.j.every(band)), "nonfinite residual");
+  return { frames, residual, expr, relative };
+}
+
+// Blossom evaluation. Each restricted coefficient has n-k copies of a
+// and k copies of b. Their convex hull encloses every point of the curve.
+function bernstein(cp: I[], a: I, b: I): I {
+  const control = cp.map((_, k) => {
+    let v = cp;
+    for (let i = 1; i < cp.length; i++) {
+      const t = i <= k ? b : a;
+      v = v.slice(1).map((h, j) => add(mul(sub(O, t), v[j]!), mul(t, h)));
+    }
+    return v[0]!;
+  });
+  return [min(...control.map(x => x[0])), max(...control.map(x => x[1]))];
+}
+
+export const midpoint3 = (v: I) => v[0] / 2 + v[1] / 2;
+const product = (a: I[], b: I[]) => a.map((v, i) => mul(v, b[i]!)).reduce(add, Z);
+/** Rebuild F and its Jacobian. Only the proposed X and numerical Y travel. */
+export function krawczyk3(g: JointGraph, d: Box, cert: Inclusion3) {
+  const { box: x, inverse: y } = cert, n = g.seed.length;
+  check(x.length === n && x.every(v => band(v) && v[0] < v[1]) && y.length === n && y.every(row => tuple(row, n)), "bad inclusion");
+  if (!n) return { image: [] as I[], contracts: true };
+  const centre = x.map(v => p(midpoint3(v)));
+  check(centre.every((v, i) => inside(v, x[i]!)), "centre outside chart");
+  const f = evaluateGraph(g, d, centre).residual.map(v => v.v);
+  const j = evaluateGraph(g, d, x, true).residual;
+  const delta = x.map((v, i) => sub(v, centre[i]!));
+  let contracts = true;
+  const image = y.map((row, i) => {
+    const yi = row.map(p);
+    const rem = x.map((_, k) => sub(i === k ? O : Z, product(yi, j.map(v => v.j[k] ?? Z))));
+    // Mixed units (metres and degrees) need a diagonally scaled norm.
+    const widths = x.map(([l, h]) => sub(p(h), p(l)));
+    const norm = product(rem.map(([a, b]) => p(max(abs(a), abs(b)))), widths);
+    const k = add(sub(centre[i]!, product(yi, f)), product(rem, delta));
+    check(band(k) && band(norm), "nonfinite contraction");
+    if (!(norm[1] < widths[i]![0] && k[0] > x[i]![0] && k[1] < x[i]![1])) contracts = false;
+    return k;
+  });
+  return { image, contracts };
+}
+export function graphRoute(q: GraphRequest, route: readonly Segment3[]) {
+  const { motion: m, graph: g } = q;
+  if (m.kind === "box") { check(!route.length, "unexpected route"); return [g.drivers.map(v => v.range)]; }
+  const n = g.drivers.length;
+  check(m.kind === "path" || m.kind === "reach");
+  check(tuple(m.tube, n) && m.tube.every(v => v >= 0) && route.length >= 1 && route.length <= min(128, g.maxLeaves), "route size");
+  if (m.kind === "path") check(same(m.segments, route), "changed path");
+  else check(index(m.attempts, 129) && same(route[0]![0], m.from) && same(route.at(-1)!.at(-1), m.to), "wrong endpoints");
+  route.forEach((s, i) => {
+    check(s.length >= 2 && s.length <= 9 && (!i || same(s[0], route[i - 1]!.at(-1))), "disconnected path");
+    for (const ctrl of s) check(tuple(ctrl, n) && ctrl.every((v, k) => inside(add(p(v), [-m.tube[k]!, m.tube[k]!]), g.drivers[k]!.range)), "outside driver limits");
+  });
+  return route.map((): I[] => [[0, 1]]);
+}
+export function graphDomain(q: GraphRequest, route: readonly Segment3[], segment: number, box: Box): Box {
+  const m = q.motion;
+  if (m.kind === "box") return box;
+  const [a, b] = box[0]!;
+  return m.tube.map((r, i) => {
+    const values = route[segment]!.map(v => v[i]!);
+    const hull: I = [min(...values), max(...values)];
+    const range = bernstein(values.map(p), p(a), p(b));
+    return add([max(hull[0], range[0]), min(hull[1], range[1])], [-r, r]);
+  });
+}
+export function graphSplit(box: Box, axis: number, cut: number) {
+  check(index(axis, box.length) && finite(cut), "invalid split");
+  const [a, b] = box[axis]!;
+  check(a < cut && cut < b, "missing partition");
+  const l = box.slice(), r = box.slice();
+  l[axis] = [a, cut]; r[axis] = [cut, b];
+  return [l, r] as const;
+}
+const canonical = (v: unknown): unknown => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ?
+  Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, t]) => [k, canonical(t)])) : v;
+const same = (x: unknown, y: unknown) => JSON.stringify(canonical(x)) === JSON.stringify(canonical(y));
+function testRow(row: Reading3, value: I) {
+  check(band(value), "invalid reading");
+  const [l, h] = value, t = row.limit;
+  return row.relation === ">" ? l > t ? 1 : h <= t ? -1 : 0 :
+    row.relation === ">=" ? l >= t ? 1 : h < t ? -1 : 0 : h <= t ? 1 : l > t ? -1 : 0;
+}
+type State3 = ReturnType<typeof evaluateGraph>;
+type Result3 = { stop: string | null; failure: string | null };
+function criteria(g: JointGraph, state: State3): Result3 {
+  let stop: string | null = null;
+  for (const row of g.guards ?? []) if (testRow(row, state.expr(row.value).v) !== 1) return { stop: "guard: " + row.id, failure: null };
+  for (const row of [...g.rows, ...g.hooks?.require ?? []]) {
+    const r = testRow(row, state.expr(row.value).v);
+    if (r < 0) return { stop: "limit", failure: row.id };
+    if (r === 0) stop ??= "unresolved: " + row.id;
+  }
+  return { stop, failure: null };
+}
+function assess(g: JointGraph, state: State3, leaf: Leaf3): Result3 {
+  const result = criteria(g, state);
+  check(g.pairs.length === 0 && leaf.planes.length === 0 && !leaf.contact, "pairs not certified");
+  return result;
+}
+interface Seen { box: Box; segment: number; cert: Inclusion3 }
+function shared(a: Box, b: Box): I[] | null {
+  let face = false;
+  const common: I[] = [];
+  for (let i = 0; i < a.length; i++) {
+    const l = max(a[i]![0], b[i]![0]), h = min(a[i]![1], b[i]![1]);
+    if (l > h) return null;
+    if (l === h && a[i]![0] < a[i]![1] && b[i]![0] < b[i]![1]) {
+      if (face) return null;
+      face = true;
+    }
+    common.push([l, h]);
+  }
+  return face ? common : null;
+}
+export function replayGraph(q: GraphRequest, route: readonly Segment3[], proof: readonly GraphTree[]): GraphSummary {
+  const g = q.graph, roots = graphRoute(q, route);
+  check(roots.length === proof.length, "missing segment");
+  let stop: string | null = null, failure: string | null = null, leaves = 0, prefix = 0;
+  let verified: Box | null = null, connected = true;
+  const seen: Seen[] = [];
+  function walk(t: GraphTree, box: Box, seg: number, depth: number): void {
+    if ("split" in t) {
+      check(depth < g.maxDepth, "depth cap");
+      const [a, b] = graphSplit(box, t.split, t.cut);
+      walk(t.left, a, seg, depth + 1); walk(t.right, b, seg, depth + 1); return;
+    }
+    check(++leaves <= g.maxLeaves, "leaf cap");
+    const cert = t.inclusion, d = graphDomain(q, route, seg, box);
+    if (!cert) {
+      check(t.planes.length === 0 && !t.contact, "unproved leaf");
+      connected = false;
+      stop ??= depth === g.maxDepth ? "depth-limit: closure or domain" : "closure or leaf budget";
+      return;
+    }
+    const k = krawczyk3(g, d, cert);
+    check(k.contracts, "Krawczyk inclusion failed");
+    if (g.seed.length && connected) {
+      let joined = false;
+      if (!seen.length) {
+        const start = q.motion.kind === "box" ? d.map(v => p(v[0])) : route[0]![0]!.map(p);
+        const seed = { box: g.seed, inverse: cert.inverse };
+        // Prove uniqueness in the selected seed, and membership of this root.
+        const anchor = krawczyk3(g, start, seed);
+        const first = krawczyk3(g, start, cert);
+        joined = anchor.contracts && (first.image.every((v, i) => inside(v, g.seed[i]!)) ||
+          anchor.image.every((v, i) => inside(v, cert.box[i]!)));
+      }
+      for (const old of seen) {
+        const face = old.segment === seg ? shared(old.box, box)
+          : old.segment + 1 === seg && old.box[0]![1] === 1 && box[0]![0] === 0 ? [p(0)] : null;
+        if (!face) continue;
+        const f = graphDomain(q, route, seg, face);
+        const into = (a: Inclusion3, b: Inclusion3) => krawczyk3(g, f, a).image.every((v, i) => inside(v, b.box[i]!));
+        if (!(into(old.cert, cert) || into(cert, old.cert))) { connected = false; break; }
+        joined = true;
+      }
+      if (!joined) connected = false;
+      if (!connected) stop ??= seen.length ? "branch face not certified" : "assembly seed not certified";
+      seen.push({ box, segment: seg, cert });
+    }
+    const result = assess(g, evaluateGraph(g, d, k.image), t);
+    if (connected && result.failure && !failure) {
+      const endpoint = q.motion.kind !== "reach" || (!seg && box[0]![0] === 0) ||
+        (seg === roots.length - 1 && box[0]![1] === 1 && !g.seed.length);
+      if (endpoint) { failure = result.failure; stop = result.stop; }
+      else stop ??= "corridor not certified";
+    }
+    stop ??= result.stop;
+    if (stop === null && connected) {
+      prefix++;
+      verified = q.motion.kind === "box" ? (verified ?? box) : [[0, seg + box[0]![1]]];
+    }
+  }
+  proof.forEach((v, i) => walk(v, roots[i]!, i, 0));
+  if (stop === null && q.motion.kind === "box") verified = roots[0]!;
+  if (stop && !failure && leaves === g.maxLeaves) stop = "leaf-budget: " + stop;
+  return { verdict: failure ? "blocked" : stop ? "not_proven" : "clear", stop, failure, leaves, prefix, verified };
+}
+export function readGraph(input: unknown, expected?: GraphRequest): { status: "ok"; summary: GraphSummary } | { status: "rejected"; reason: string } {
+  try {
+    const w = input as GraphWitness;
+    check(w.schema === "mutiny.spatial/3" && w.kind === "joint-graph", "unknown schema");
+    if (expected) check(same(expected, w.request), "different question");
+    graphGrammar(w.request.graph);
+    const summary = replayGraph(w.request, w.route, w.proof);
+    check(same(summary, w.summary), "verdict or coverage mismatch");
+    return { status: "ok", summary };
+  } catch (e) { return { status: "rejected", reason: String(e) }; }
+}

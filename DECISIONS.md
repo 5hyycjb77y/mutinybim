@@ -5,3 +5,8 @@
 - Use a forest plus constraint edges and a small scalar language. The same position and axis expressions serve loops, joint limits, tool readings and transmissions.
 - Keep ordered binary partitions. Faces and missing children are checkable directly, without hashes or a floating volume sum.
 - Keep the companion workshop outside the editor, with its own offline build. The same TypeScript certifier and reader run in the browser and in regression tests.
+- Use the skew of the relative closing rotation with trace greater than −1. This chart can close two frames at an absolute half-turn. Limit checks use the full axes.
+- Scale the contraction norm by each coordinate box width. A common unscaled norm mixed degrees with metres and refused the Stewart seed despite a strict inclusion.
+- The search uses the reader's interval evaluator as an oracle for proposing numerical inverses. Replay has no access to search state and derives the Jacobian again from the graph. This reduces drift but leaves the expression interpreter a common trust boundary.
+- Orthogonal 3R packs retain both identity rotations and all three equal translations. SO(3) drops translations only after an exact common-origin check. Rzeppa is a constrained groove ray with an implicit positive pitch scale, separate from the lower pairs.
+- Local commits use the requested noreply address and no signature. The configured signing key was locked. No upstream submission or DCO attestation is made.
