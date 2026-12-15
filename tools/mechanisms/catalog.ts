@@ -108,7 +108,7 @@ export type Need =
   | "CHAIN" | "H" | "GEAR" | "ROLL" | "WRAP" | "CAM" | "FLEX" | "DOF2" | "VEHICLE"
   | "S" | "E" | "C-CYL" | "CAM-FORCE" | "DOF3+" | "FLEX-PAVE" | "3D" | "ELASTIC" | "VEHICLE-STEER"
   | "3D-W" | "3D-M" | "3D-K" | "S-PLANAR" | "E-PLANAR" | "3D-S3" | "3D-SE3" | "TIER-PAVE" | "3D-K-CHAIN" | "3D-M-ROWS" | "PAVE-CHAIN" | "3D-M-CAM"
-  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER";
+  | "ELASTIC-PHYSICS" | "ELASTIC-DECLARED" | "CAM-HELD-OTHER" | "SPATIAL-ROW" | "STEER-PROGRAM" | "CAPTURED-TRACK" | "SEAL-COMPRESSION";
 
 /** Each need, with the commit that built it on claude/moves-answer, or null when it isn't built. */
 export const NEEDS: Record<Need, { label: string; built: string | null }> = {
@@ -145,6 +145,10 @@ export const NEEDS: Record<Need, { label: string; built: string | null }> = {
   "ELASTIC-PHYSICS": { label: "elastic deformation proven as physics: validated elastica and notch-hinge stages (M359), large-deflection metal plates (diaphragm.ts), with the material rows", built: "a60b9be4, 86085776, cace0af8, 2ab56452, dd126ca9" },
   "ELASTIC-DECLARED": { label: "elastic deformation covered on declared data: a cited, monotone force–deflection band, never extrapolated, defeaters listed (declared-curve.ts)", built: "dd126ca9" },
   "VEHICLE-STEER": { label: "steering beyond Ackermann and trailers (crab, articulated, differential, holonomic)", built: null },
+  "SPATIAL-ROW": { label: "a row read, row by row, as driven spatial frames over a paved box of up to 12 independent drivers (tier-pave.ts), independent planar/lift drivers (pave-nd.ts), or one specified spatial loop assembly (spatial-loop.ts); listed in SPATIAL_COVERED", built: "2eb1cf82, 93806310, 7982d3fe" },
+  "CAPTURED-TRACK": { label: "a captured (form-closed) track or slot over the whole path, with the spring or counterweight balance band and flank play under a declared load (held-track.ts proves one straight slot, no load: not enough)", built: null },
+  "SEAL-COMPRESSION": { label: "a seal's compression and preload band over a screw or crank stroke (FLEX in compression, not a cam hold)", built: null },
+  "STEER-PROGRAM": { label: "a declared steering program for crab, differential or Mecanum drive: swept footprint, turning circle, stops and wheel limits (vehicle-steer.ts); listed in STEER_COVERED", built: "73f0bcd0" },
 };
 export const BUILT: Need[] = (Object.keys(NEEDS) as Need[]).filter((n) => NEEDS[n].built !== null);
 
@@ -242,6 +246,18 @@ export const CAM_HELD_COVERED: Record<string, string> = {
   M358: "anchor escapement: the wheel held on the pallets by the declared drive, each drop re-engaged (escapement.ts uses camReengages; escapement-witness.ts re-derives it)",
 };
 
+/**
+ * Judgement (round 21, Dot's held-contact bench): rows where CAM + SPRING co-occurrence mislabelled the load path. The
+ * open requirement moves to the right need; nothing is covered by the move. The bench's primitives (held-wedge.ts,
+ * held-track.ts, held-mode.ts) cover no row on their own: each local proof lacks the row's whole load path.
+ */
+export const CAM_HELD_RELABEL: Record<string, { need: Need; why: string }> = {
+  M005: { need: "CAPTURED-TRACK", why: "the captured track closes the motion kinematically; the spring balances the door" },
+  M062: { need: "CAPTURED-TRACK", why: "captured rollers prescribe the panels' travel; the wrapped torsion spring offsets weight" },
+  M211: { need: "CAPTURED-TRACK", why: "a captured pin follows the slot; the spring returns the actuator (nominal path and no-load spring band proved, held-track.ts)" },
+  M152: { need: "SEAL-COMPRESSION", why: "a screw drive compresses the seal; seal compression and preload, not a unilateral cam hold" },
+};
+
 /** Judgement: the flexible part *is* the motion (elastic deformation), not an envelope around it. */
 export const JUDGED_ELASTIC: Record<string, string> = {
   M205: "diaphragm", M206: "pinched sleeve", M207: "spring diaphragm", M212: "diaphragm", M218: "squeezed hose",
@@ -271,6 +287,63 @@ export const ELASTIC_COVERED: Record<string, { basis: "physics" | "declared"; wh
   M222: { basis: "declared", why: "progressing cavity (elastic-pumps.ts): seal lines hold while residual interference after declared compression set exceeds the minimum, Moineau volume, lining life" },
   M349: { basis: "declared", why: "spider coupling (spider.ts): torque–wind-up band, misalignment in domain, jaws never meet metal-to-metal (contact witnessed when they do)" },
 };
+/**
+ * Judgement (round 20, Astra's 3D lane): each row's motion as read in its fixture, with the needs that reading meets
+ * (DOF3+, TIER-PAVE, 3D-K-CHAIN, 3D-S3, 3D-SE3) dropped for SPATIAL-ROW. Narrow, like PAVED_CHAIN: independent
+ * actuators, rigid parts, ideal transmissions, a specified assembly for loops. Other needs stay: M146 and M147 keep
+ * FLEX-PAVE, M256 keeps CAM-HELD-OTHER. The capability needs themselves stay unbuilt (no arbitrary paths, moving-body
+ * collision, or general loop and transmission solvers). Witnesses: Astra's round-20 packet, all 36 reader-accepted.
+ */
+export const SPATIAL_COVERED: Record<string, string> = {
+  M087: "pave-nd: aisle travel, heading, three tied scissor stages; deck and rails against post and beam",
+  M088: "tier-pave: rolling base, geared slew, luff, two-part cable extension; boom and level basket against slab",
+  M089: "tier-pave: rolling base, slew, luff, knuckle, extension; both arms and counter-rotated basket",
+  M097: "tier-pave: trolley on a circular monorail arc and an independent plumb two-part fall",
+  M098: "tier-pave: jib slew, no-slip trolley, independently reeved hoist",
+  M100: "tier-pave: geared slew, rolling trolley, compensated payout; load strictly above roof",
+  M101: "tier-pave: geared slew, luff, plumb hoist; boom and suspended load",
+  M102: "tier-pave: truck travel, slew, luff, telescope, plumb hoist",
+  M104: "tier-pave: roof-car travel, slew, luff, hoist; boom and gondola",
+  M107: "tier-pave: roof car, slew, symmetric parallelogram opening (equal mirror links as a moving tip), hoist; gondola only",
+  M128: "pave-nd: aisle, lift, turntable, shuttle; carriage, platen and loaded tray against beam and rack",
+  M142: "tier-pave: travel station, steer pivot, mast tilt, reeved fork lift, checked at stations (no driven route)",
+  M146: "tier-pave: travel, rotunda slew, tunnel tilt, extension, screw jack; rigid cabin only (FLEX-PAVE stays)",
+  M147: "pave-nd: skid translation in x and y and yaw, rigid plate against stop (FLEX-PAVE stays)",
+  M184: "spatial-loop: one rigid Miura vertex, positive folded branch, fold depth",
+  M186: "pave-nd: bearing plate translation and yaw against stop",
+  M209: "tier-pave: disc rotation and translation, hot and cold ports checked shut (no flow rate)",
+  M225: "tier-pave: hub turn and independent axial collar, three vanes on a constant-lead pitch cam",
+  M244: "tier-pave: powered dog and free carrier on a helical rail (no engagement sequence)",
+  M246: "tier-pave: six geared rotations z, y, y, x, y, x; links and tool against slab, tool centre height",
+  M247: "pave-nd: SCARA shoulder, elbow, quill, wrist against bench and screen",
+  M249: "spatial-loop: delta, three crank angles in [−1, 1], parallel forearms, height on the lower assembly",
+  M250: "spatial-loop: Stewart, leg lengths within 0.1 mm of declared, one local assembly",
+  M251: "tier-pave: geared swivel, screw lift, radial slide; gripper height and clearance",
+  M255: "tier-pave: three screw slides, two trunnion rotations; stock and spindle, tool-tip span (no cutting)",
+  M256: "tier-pave: swing and coaxial plunge only (CAM-HELD-OTHER stays)",
+  M280: "pave-nd: guided forklift station, offset, heading, fork lift against beam and bollard",
+  M281: "pave-nd: guided scissor deck, travel, heading, tied stage, roller transfer",
+  M290: "tier-pave: carried vertical pivot and horizontal fold against slab",
+  M292: "tier-pave: crossing hinge axes for gate and leaf against slab",
+  M305: "tier-pave: sleeve turn and slide with a linked tablet fold",
+  M317: "tier-pave: shoulder, elbow, post rise, screen tilt and pivot; screen envelope only (spring force separate)",
+  M333: "spatial-loop: orthogonal equal-arm Sarrus, outward branch, deck height 30°–60°",
+  M347: "spatial-loop: six ball centres in the bisector cage at 40° bend through a full turn (cage actuation, boot, forces excluded)",
+  M350: "tier-pave: carrier C and difference D, bevel outputs C±D, spider spin −2D",
+  M360: "pave-nd: flat stage x, y and plan rotation against stop",
+};
+const SPATIAL_MET: Need[] = ["DOF3+", "TIER-PAVE", "3D-K-CHAIN", "3D-S3", "3D-SE3"];
+
+/**
+ * Judgement (round 20, Dot's Service Yard): vehicle rows whose steering is a declared program vehicle-steer.ts proves.
+ * M143 stays VEHICLE-STEER: only steady articulation is proven; a centre-pivot loader steers by slewing the hinge.
+ */
+export const STEER_COVERED: Record<string, string> = {
+  M141: "crab and opposite steer at constant steering per segment, all four wheel stops, outer turning circle",
+  M277: "differential drive on piecewise-constant wheel rates incl. pure spin, rectangular footprint",
+  M279: "ideal X-roller Jacobian, wheel- and command-space programs, saturated wheels named, wheel-speed bounds",
+};
+
 /** Judgement: vehicle rows are checked by kind 'vehicle', not as chains. Built ones need VEHICLE. */
 export const JUDGED_VEHICLE: Record<string, Need> = {
   M139: "VEHICLE", M140: "VEHICLE", M278: "VEHICLE",
@@ -308,7 +381,8 @@ export function needsNow(m: Mechanism, opts: { judgement?: boolean; envelopeOver
 function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boolean }): NeedRow[] {
   const base = needsNow(m, { ...opts, judgement: false });
   if ((opts.envelopeOverrides ?? true) && m.envelopeOverride) return [];
-  if (JUDGED_VEHICLE[m.id]) return [{ need: JUDGED_VEHICLE[m.id]!, basis: "judgement", why: "vehicle row" }];
+  if (STEER_COVERED[m.id]) return [{ need: "STEER-PROGRAM", basis: "judgement", why: `vehicle-steer.ts: ${STEER_COVERED[m.id]}` }];
+  if (JUDGED_VEHICLE[m.id]) return [{ need: JUDGED_VEHICLE[m.id]!, basis: "judgement", why: m.id === "M143" ? "vehicle row: steady articulation proven (vehicle-steer.ts), hinge slew not" : "vehicle row" }];
   const out: NeedRow[] = [], tiers = new Set<Tier3D>();
   const tierNeed = (t: Tier3D): Need => (t === "W" ? "3D-W" : t === "M" ? "3D-M" : t === "K" ? "3D-K" : t === "S3" ? "3D-S3" : "3D-SE3");
   const add = (row: NeedRow) => { if (!out.some((x) => x.need === row.need)) out.push(row); };
@@ -331,6 +405,7 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
   const held = out.findIndex((x) => x.need === "CAM-FORCE");
   if (held >= 0) {
     if (CAM_HELD_COVERED[m.id]) out[held] = { ...out[held]!, basis: "judgement", why: `${out[held]!.why}: ${CAM_HELD_COVERED[m.id]}` };
+    else if (CAM_HELD_RELABEL[m.id]) out[held] = { need: CAM_HELD_RELABEL[m.id]!.need, basis: "judgement", why: `${out[held]!.why}: relabelled, ${CAM_HELD_RELABEL[m.id]!.why}` };
     else out[held] = { need: "CAM-HELD-OTHER", basis: "judgement", why: `${out[held]!.why}: not one spring- or weight-held follower on a cam (see CAM_HELD_COVERED)` };
   }
   const paved = PAVED_CHAIN[m.id];
@@ -348,6 +423,11 @@ function tiered(m: Mechanism, opts: { envelopeOverrides?: boolean; compose?: boo
       if (CAM_CROSSED[m.id]) add({ need: "3D-M-CAM", basis: "judgement", why: `crossed cam: ${CAM_CROSSED[m.id]}` });
       else add({ need: "3D-M-ROWS", basis: "field", why: `tier M with ${badM.join(", ")}` });
     }
+  }
+  if (SPATIAL_COVERED[m.id]) {
+    const kept = out.filter((x) => !SPATIAL_MET.includes(x.need));
+    kept.push({ need: "SPATIAL-ROW", basis: "judgement", why: SPATIAL_COVERED[m.id]! });
+    return kept;
   }
   return out;
 }
