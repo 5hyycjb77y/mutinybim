@@ -14,3 +14,5 @@
 - Hull penetration searches inscribed tetrahedra on the first 12 vertices. All vertices participate in every separating projection. An unsuccessful search is inconclusive.
 - Each Bézier segment spans one unit of time. Blossoming encloses a restricted arc plus its componentwise tube. Shared control endpoints identify the same driver and tolerance set on both sides.
 - Reachability tries a direct segment and finitely many one-axis detours ranked by length and point probes. Certify only routes. A failed detour never blocks reachability. Only a whole failing endpoint cell can do so, and the far endpoint is restricted to explicit graphs.
+- Gear ratios use signed output per input. Screw lead is per revolution and no-slip rolling is along one track. Backlash is an independent interval, never evidence from one nominal phase.
+- Cam profiles are C¹ cubic Hermite with a common slope at each knot. A certified leaf may not straddle a knot. Two parallel sheaves use exact external tangents and wrap arcs, including unequal radii. More complex routing and surface rolling are outside this grammar.

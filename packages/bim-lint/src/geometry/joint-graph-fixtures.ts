@@ -99,3 +99,16 @@ export function lanternCrossing(halfHeight = 1, attempts = 12): import("./joint-
   };
   return { graph, motion: { kind: "reach", from: [-2.5, 0], to: [2.5, 0], tube: [0.02, 0.02], attempts } };
 }
+
+/** A C¹ rise, dwell, return and low dwell. Shared knot slopes are per degree. */
+export function tideCam(limit = 1.05): JointGraph {
+  const cam: Scalar = { op: "cam", driver: 0, knots: [[0, 0, 0], [120, 1, 0], [180, 1, 0], [300, 0, 0], [360, 0, 0]] };
+  return {
+    drivers: [{ id: "drum", range: [0, 360] }],
+    joints: [{ id: "shaft", kind: "R", axis: 2, parent: -1, at: o, q: [d(0)] },
+      { id: "follower", kind: "P", axis: 2, parent: -1, at: o, q: [x(0)] }],
+    seed: [[-0.1, 0.1]], constraints: [{ kind: "zero", value: { op: "-", a: x(0), b: cam } }],
+    rows: [{ id: "stroke", value: z(1), relation: "<=", limit }],
+    bodies: [], pairs: [], excludeAdjacent: false, maxDepth: 9, maxLeaves: 64,
+  };
+}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { readFileSync } from "node:fs";
 import { solveGraph } from "../src/geometry/joint-graph";
-import { lanternCrossing, loopGraph } from "../src/geometry/joint-graph-fixtures";
+import { lanternCrossing, loopGraph, tideCam } from "../src/geometry/joint-graph-fixtures";
 import { readGraph, type GraphRequest, type JointGraph, type GraphTree, type Motion3 } from "../src/geometry/joint-graph-witness";
 import { checkSpatialLoop, spatialLoopFixture } from "../src/geometry/spatial-loop";
 
@@ -128,4 +128,42 @@ it("joins a closed assembly across consecutive path segments", () => {
   const m: Motion3 = { kind: "path", tube: [0.01, 0.01, 0.01],
     segments: [[[-0.8, 0, 0], [0, 0, 0]], [[0, 0, 0], [0.8, 0.1, 0.1]]] };
   expect(prove(graph, m).summary).toMatchObject({ verdict: "clear", verified: [[0, 2]] });
+});
+
+it("splits at each cam knot, including dwell, and refuses ambiguous limits", () => {
+  expect(prove(tideCam()).summary).toMatchObject({ verdict: "clear", leaves: 4 });
+  expect(prove(tideCam(0.8)).summary.verdict).toBe("blocked");
+  expect(prove({ ...tideCam(1), maxDepth: 4 }).summary.verdict).toBe("not_proven");
+  const w = prove(tideCam());
+  expect(readGraph({ ...w, proof: [first(w.proof[0]!)] })).toMatchObject({ status: "rejected", reason: expect.stringContaining("knot") });
+});
+it("uses the entire backlash interval inside an implicit chain on a carried axis", () => {
+  const g: JointGraph = { ...blank, drivers: [{ id: "input", range: [0, 90] }], lash: [[-1, 1], [-0.001, 0.001]],
+    seed: [[-2, 2], [-2, 2], [-0.1, 0.1], [-0.1, 0.1]],
+    constraints: [
+      { kind: "bevel", input: { d: 0 }, output: { x: 0 }, factor: -0.5, lash: 0 },
+      { kind: "gear", input: { x: 0 }, output: { x: 1 }, factor: -1 },
+      { kind: "screw", input: { x: 1 }, output: { x: 2 }, factor: 0.08, lash: 1 },
+      { kind: "roll", input: { x: 1 }, output: { x: 3 }, factor: 0.3 },
+    ],
+    joints: [
+      { id: "slew", parent: -1, at: [0, 0, 1], kind: "C", axis: 2, q: [{ d: 0 }, { x: 2 }] },
+      { id: "nut", parent: 0, at: [0, 0, 0], kind: "H", axis: 0, q: [{ x: 1 }], lead: 0.08 },
+      { id: "wrist", parent: 1, at: [0, 0, 0], kind: "U", axis: 1, q: [{ x: 0 }, { x: 1 }] },
+    ],
+    rows: [{ id: "stroke", value: { x: 2 }, relation: "<=", limit: 0.012 },
+      { id: "track", value: { x: 3 }, relation: "<=", limit: 0.25 }],
+  };
+  expect(prove(g).summary.verdict).toBe("clear");
+  expect(prove({ ...g, lash: [[-1, 1], [-0.02, 0.02]], maxDepth: 2 }).summary.verdict).toBe("not_proven");
+});
+it("rederives unequal sheave tangent spans, wrap lengths and tension guards", () => {
+  const graph: JointGraph = { ...blank, drivers: [{ id: "span", range: [2, 2.1] }], seed: [[5, 7]],
+    constraints: [{ kind: "zero", value: { op: "-", a: { x: 0 },
+      b: { op: "sheaves", span: { d: 0 }, radius: 0.4, secondRadius: 0.1, tension: [1, 10] } } }],
+    rows: [{ id: "belt", value: { x: 0 }, relation: "<=", limit: 5.85 }] };
+  expect(prove(graph).summary.verdict).toBe("clear");
+  const slack = JSON.parse(JSON.stringify(graph));
+  slack.constraints[0].value.b.tension = [0, 4];
+  expect(prove({ ...slack, maxDepth: 1 }).summary.verdict).toBe("not_proven");
 });

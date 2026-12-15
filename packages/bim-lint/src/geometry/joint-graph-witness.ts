@@ -12,7 +12,7 @@ export type Scalar = number | { d: number } | { x: number } | { lash: number }
   | { op: "point"; frame: number; point: Triple; axis: Axis3 }
   | { op: "axis"; frame: number; local: Axis3; axis: Axis3 }
   | { op: "cam"; driver: number; knots: readonly (readonly [number, number, number])[] }
-  | { op: "sheaves"; span: Scalar; radius: number; tension: Band };
+  | { op: "sheaves"; span: Scalar; radius: number; secondRadius?: number; tension: Band };
 export interface Joint3 {
   id: string; parent: number; at: Triple; kind: "R" | "P" | "C" | "U" | "S" | "H" | "E" | "plumb" | "fixed";
   axis: Axis3; q: readonly Scalar[]; lead?: number;
@@ -253,7 +253,8 @@ export function graphGrammar(g: JointGraph) {
         s.knots.forEach((k, i) => { check(vec(k) && (!i || k[0] > s.knots[i - 1]![0]), "analytic cam knots"); set.add(k[0]); });
         knots.set(s.driver, set); return;
       }
-      case "sheaves": check(band(s.tension) && finite(s.radius) && s.radius > 0); return arg(s.span);
+      case "sheaves": check(band(s.tension) && finite(s.radius) && s.radius > 0 &&
+        (s.secondRadius === undefined || (finite(s.secondRadius) && s.secondRadius > 0))); return arg(s.span);
       default: throw Error("unsupported expression");
     }
   }
@@ -328,11 +329,7 @@ export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = fal
       }
       case "cam": return cam(s, d[s.driver]!);
       case "sheaves": {
-        // Open belt around two equal parallel sheaves. Two external
-        // tangents of length span, two positive semicircular wraps.
-        const a = expr(s.span);
-        check(s.tension[0] > 0 && a.v[0] > mul(p(2), p(s.radius))[1], "slack or overlapping sheaves");
-        return times(N(2), sum(a, C(mul(pi, p(s.radius)))));
+        return beltLength(expr(s.span), s.radius, s.secondRadius ?? s.radius, s.tension);
       }
     }
   }
@@ -530,7 +527,7 @@ function shared(a: Box, b: Box): I[] | null {
   return face ? common : null;
 }
 export function replayGraph(q: GraphRequest, route: readonly Segment3[], proof: readonly GraphTree[]): GraphSummary {
-  const g = q.graph, roots = graphRoute(q, route);
+  const g = q.graph, roots = graphRoute(q, route), knots = graphGrammar(g);
   check(roots.length === proof.length, "missing segment");
   let stop: string | null = null, failure: string | null = null, leaves = 0, prefix = 0;
   let verified: Box | null = null, connected = true;
@@ -549,6 +546,8 @@ export function replayGraph(q: GraphRequest, route: readonly Segment3[], proof: 
       stop ??= depth === g.maxDepth ? "depth-limit: closure or domain" : "closure or leaf budget";
       return;
     }
+    for (const [axis, list] of knots) for (const t of list)
+      check(!(d[axis]![0] < t && t < d[axis]![1]), "unsplit cam knot");
     const k = krawczyk3(g, d, cert);
     check(k.contracts, "Krawczyk inclusion failed");
     if (g.seed.length && connected) {
@@ -598,7 +597,6 @@ export function readGraph(input: unknown, expected?: GraphRequest): { status: "o
     const w = input as GraphWitness;
     check(w.schema === "mutiny.spatial/3" && w.kind === "joint-graph", "unknown schema");
     if (expected) check(same(expected, w.request), "different question");
-    graphGrammar(w.request.graph);
     const summary = replayGraph(w.request, w.route, w.proof);
     check(same(summary, w.summary), "verdict or coverage mismatch");
     return { status: "ok", summary };
@@ -674,4 +672,24 @@ export function pairGeometry(g: JointGraph, state: State3, i: number) {
     return interior(b.shape, transpose(f.r).map(col => product(asI(col), delta)));
   }
   return { separates, penetrates, a: a.shape, b: b.shape, rotation: f.r.map(asI), offset: asI(f.t) };
+}
+
+// Taut open belt, parallel sheaves. External tangents have length u.
+// With delta = R-r, the two wrap angles are π ± 2 asin(delta/d).
+// The strict nonintersection guard implies both are positive. The
+// derivative of total length w.r.t. centre distance simplifies to 2u/d.
+function beltLength(distance: D, a: number, b: number, tension: I): D {
+  const sum = add(p(a), p(b)), delta = sub(p(max(a, b)), p(min(a, b))), d = distance.v;
+  check(tension[0] > 0 && d[0] > sum[1], "slack or overlapping sheaves");
+  const u = root(sub(sq(d), sq(delta)));
+  // asin(delta/d) = 2 atan(delta/(d+u)). Halve once more to keep
+  // |z| <= .42. The alternating remainder is <= .42^51/51 < 2e-21.
+  const h = mul(delta, inv(add(d, u)));
+  const z = mul(h, inv(add(O, root(add(O, sq(h))))));
+  check(z[0] >= -0.42 && z[1] <= 0.42, "wrap angle");
+  let t = Z;
+  for (let k = 49; k >= 1; k -= 2) t = sub(inv(p(k)), mul(sq(z), t));
+  const angle = mul(p(4), add(mul(z, t), [-2e-21, 2e-21]));
+  const length = add(mul(pi, sum), mul(p(2), add(u, mul(delta, angle))));
+  return unary(distance, length, mul(p(2), mul(u, inv(d))));
 }
