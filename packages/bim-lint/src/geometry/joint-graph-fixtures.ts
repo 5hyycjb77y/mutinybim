@@ -112,3 +112,29 @@ export function tideCam(limit = 1.05): JointGraph {
     bodies: [], pairs: [], excludeAdjacent: false, maxDepth: 9, maxLeaves: 64,
   };
 }
+
+/** Composition seam. The base is restricted to a forward straight program.
+ * The external hold reserve and isotropic allowance are declared stubs.
+ * They do not compute forces, tire dynamics, reactions or elastic deflection. */
+export function quayCrane(flex = 0.02): import("./joint-graph-witness").GraphRequest {
+  const graph: JointGraph = {
+    drivers: [{ id: "chassis x", range: [-2, 0] }, { id: "luff motor", range: [30, 110] }],
+    joints: [
+      { id: "truck", parent: -1, at: o, kind: "P", axis: 0, q: [d(0)] },
+      { id: "heel", parent: 0, at: [0, 0, 1.5], kind: "R", axis: 1, q: [x(0)] },
+      { id: "head", parent: 1, at: [2, 0, 0], kind: "fixed", axis: 0, q: [] },
+      { id: "fall", parent: 2, at: o, kind: "plumb", axis: 2, q: [0.6] },
+    ],
+    seed: [[-16, -14]], constraints: [{ kind: "bevel", input: d(1), output: x(0), factor: -0.5 }],
+    rows: [{ id: "head height", value: z(2), relation: "<=", limit: 3.2 }],
+    bodies: [
+      { id: "load", frame: 3, shape: { kind: "box", center: o, half: [0.18, 0.18, 0.15] } },
+      { id: "quay", frame: -1, shape: { kind: "box", center: [2, 0, 0.5], half: [1, 2, 0.5] } },
+      { id: "boom", frame: 1, shape: { kind: "capsule", a: o, b: [2, 0, 0], radius: 0.07 } },
+    ], pairs: [[0, 1], [2, 1], [0, 2]], excludeAdjacent: false,
+    hooks: { inflate: [{ body: 0, radius: flex }], require: [
+      { id: "held guide travel (stub)", value: flex, relation: "<=", limit: 0.35 },
+    ] }, maxDepth: 8, maxLeaves: 96,
+  };
+  return { graph, motion: { kind: "path", segments: [[[-2, 30], [0, 30]], [[0, 30], [0, 70], [0, 110]]], tube: [0, 0] } };
+}

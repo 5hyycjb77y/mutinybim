@@ -693,3 +693,36 @@ function beltLength(distance: D, a: number, b: number, tension: I): D {
   const length = add(mul(pi, sum), mul(p(2), add(u, mul(delta, angle))));
   return unary(distance, length, mul(p(2), mul(u, inv(d))));
 }
+
+/** Evaluate the drawing at the declared first driver corner. A receiving
+ * solid must match every vertex in both directions, including elevation.
+ * The tolerance is a comparison of drawings, not a new clearance margin. */
+export function graphDrawing(w: GraphWitness) {
+  const g = w.request.graph;
+  let first = w.proof[0]!;
+  while ("split" in first) first = first.left;
+  const d = w.request.motion.kind === "box" ? g.drivers.map(v => p(v.range[0])) : w.route[0]![0]!.map(p);
+  check(first.inclusion && w.summary.prefix > 0, "no verified drawing pose");
+  let cert = first.inclusion!;
+  for (let i = 0; i < 4 && g.seed.length; i++) {
+    const k = krawczyk3(g, d, cert);
+    if (!k.contracts || k.image.some(([l, h]) => l >= h)) break;
+    cert = { ...cert, box: k.image };
+  }
+  const state = evaluateGraph(g, d, cert.box);
+  return g.bodies.map(b => {
+    const f = b.frame < 0 ? ground : state.frames[b.frame]!, s = b.shape;
+    check(s.kind !== "capsule", "curved IFC solid needs a receiving primitive");
+    const vertices = s.kind === "hull" ? s.vertices.map(v => v.map(N)) :
+      s.kind === "box" ? Array.from({ length: 8 }, (_, k) =>
+        s.center.map((v, i) => C(add(p(v), p((k & (1 << i) ? 1 : -1) * s.half[i]!))))) : [];
+    return vertices.map(v => apply(f, v).map(c => mul(c.v, p(1000))));
+  });
+}
+export function sameGraphSolid(verts: I[][], points: readonly { x: number; y: number; z: number }[], tolerance: number) {
+  const near = (v: I[], q: { x: number; y: number; z: number }) =>
+    norm2(diff(v, [p(q.x), p(q.y), p(q.z)]))[1] <= sq(p(tolerance))[0];
+  return finite(tolerance) && tolerance >= 0 && finite(tolerance * tolerance) && verts.length > 0 &&
+    points.every(q => [q.x, q.y, q.z].every(finite) && verts.some(v => near(v, q))) &&
+    verts.every(v => points.some(q => near(v, q)));
+}

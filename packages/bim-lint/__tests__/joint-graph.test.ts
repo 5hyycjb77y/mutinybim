@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { readFileSync } from "node:fs";
 import { solveGraph } from "../src/geometry/joint-graph";
-import { lanternCrossing, loopGraph, tideCam } from "../src/geometry/joint-graph-fixtures";
+import { lanternCrossing, loopGraph, quayCrane, tideCam } from "../src/geometry/joint-graph-fixtures";
 import { readGraph, type GraphRequest, type JointGraph, type GraphTree, type Motion3 } from "../src/geometry/joint-graph-witness";
 import { checkSpatialLoop, spatialLoopFixture } from "../src/geometry/spatial-loop";
 
@@ -166,4 +166,12 @@ it("rederives unequal sheave tangent spans, wrap lengths and tension guards", ()
   const slack = JSON.parse(JSON.stringify(graph));
   slack.constraints[0].value.b.tension = [0, 4];
   expect(prove({ ...slack, maxDepth: 1 }).summary.verdict).toBe("not_proven");
+});
+
+it("composes a staged chassis, spatial boom and external hold and envelope declarations", () => {
+  const q = quayCrane(), clear = prove(q.graph, q.motion);
+  expect(clear.summary.verdict).toBe("clear");
+  expect(prove(quayCrane(0.4).graph, q.motion).summary).toMatchObject({ verdict: "blocked", failure: "held guide travel (stub)" });
+  expect(prove(quayCrane(0.30).graph, q.motion).summary.verdict).toBe("not_proven");
+  expect(readGraph({ ...clear, request: quayCrane(0.4) }).status).toBe("rejected");
 });
