@@ -1,7 +1,8 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 import { readFileSync } from "node:fs";
-import { solveGraph } from "../src/geometry/joint-graph";
+import { sampleGraph, solveGraph } from "../src/geometry/joint-graph";
+import { inspectGraph } from "../src/geometry/joint-graph-witness";
 import { lanternCrossing, loopGraph, quayCrane, tideCam } from "../src/geometry/joint-graph-fixtures";
 import { readGraph, type GraphRequest, type JointGraph, type GraphTree, type Motion3 } from "../src/geometry/joint-graph-witness";
 import { checkSpatialLoop, spatialLoopFixture } from "../src/geometry/spatial-loop";
@@ -174,4 +175,16 @@ it("composes a staged chassis, spatial boom and external hold and envelope decla
   expect(prove(quayCrane(0.4).graph, q.motion).summary).toMatchObject({ verdict: "blocked", failure: "held guide travel (stub)" });
   expect(prove(quayCrane(0.30).graph, q.motion).summary.verdict).toBe("not_proven");
   expect(readGraph({ ...clear, request: quayCrane(0.4) }).status).toBe("rejected");
+});
+
+it("separates the displayed motion from the verified extent and reading bounds", () => {
+  const graph = tideCam(0.8), w = prove(graph);
+  const view = inspectGraph(w);
+  expect(view.cells.length).toBe(w.summary.prefix);
+  expect(view.rows[0]!.status).toBe("short");
+  expect(sampleGraph(w, 0).known).toBe(true);
+  expect(sampleGraph(w, 1).known).toBe(false);
+  expect(sampleGraph(w, 0.5).origins[1]![2]).toBeCloseTo(1, 8);
+  const { graph: g, motion } = lanternCrossing();
+  expect(sampleGraph(prove(g, motion), 0.5).drivers[1]).not.toBe(0);
 });

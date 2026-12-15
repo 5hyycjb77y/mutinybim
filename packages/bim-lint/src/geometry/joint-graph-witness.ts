@@ -584,7 +584,8 @@ export function replayGraph(q: GraphRequest, route: readonly Segment3[], proof: 
     stop ??= result.stop;
     if (stop === null && connected) {
       prefix++;
-      verified = q.motion.kind === "box" ? (verified ?? box) : [[0, seg + box[0]![1]]];
+      verified = q.motion.kind !== "box" ? [[0, seg + box[0]![1]]] :
+        box.length === 1 ? [[roots[0]![0]![0], box[0]![1]]] : (verified ?? box);
     }
   }
   proof.forEach((v, i) => walk(v, roots[i]!, i, 0));
@@ -725,4 +726,33 @@ export function sameGraphSolid(verts: I[][], points: readonly { x: number; y: nu
   return finite(tolerance) && tolerance >= 0 && finite(tolerance * tolerance) && verts.length > 0 &&
     points.every(q => [q.x, q.y, q.z].every(finite) && verts.some(v => near(v, q))) &&
     verts.every(v => points.some(q => near(v, q)));
+}
+
+/** Reading ranges over the verified prefix only. Hierarchical boxes are
+ * kept as individual cells, never promoted to a larger bounding box. */
+export function inspectGraph(w: GraphWitness) {
+  const read = readGraph(w);
+  if (read.status !== "ok") throw Error(read.reason);
+  const q = w.request, g = q.graph, roots = graphRoute(q, w.route);
+  const rows = [...g.rows, ...g.hooks?.require ?? []].map(row => ({
+    id: row.id, relation: row.relation, limit: row.limit, achieved: null as Band | null,
+    status: w.summary.verdict === "clear" ? "met" : w.summary.stop === "limit" && w.summary.failure === row.id ? "short" : "unknown",
+  }));
+  const cells: { segment: number; domain: Box; drivers: Box }[] = [];
+  function visit(t: GraphTree, box: Box, i: number) {
+    if (cells.length >= w.summary.prefix) return;
+    if ("split" in t) {
+      const [l, r] = graphSplit(box, t.split, t.cut);
+      visit(t.left, l, i); visit(t.right, r, i); return;
+    }
+    const drivers = graphDomain(q, w.route, i, box), k = krawczyk3(g, drivers, t.inclusion!);
+    const state = evaluateGraph(g, drivers, k.image);
+    cells.push({ segment: i, domain: box, drivers });
+    [...g.rows, ...g.hooks?.require ?? []].forEach((row, j) => {
+      const v = state.expr(row.value).v, prior = rows[j]!.achieved;
+      rows[j]!.achieved = prior ? hullOf([prior, v]) : v;
+    });
+  }
+  w.proof.forEach((tree, i) => visit(tree, roots[i]!, i));
+  return { rows, cells };
 }

@@ -166,3 +166,40 @@ export function solveGraph(request: GraphRequest): GraphWitness {
   }
   return straight;
 }
+
+/** Animation only. Evaluate the route or a diagonal through a driver box,
+ * then refine the stored assembly enclosure at the displayed setting.
+ * A sample is never evidence for the verdict. */
+export function sampleGraph(w: GraphWitness, t: number) {
+  const g = w.request.graph, path = w.route.length !== 0;
+  if (!(0 <= t && t <= 1)) throw Error("sample time");
+  const segment = path ? Math.min(w.route.length - 1, Math.floor(t * w.route.length)) : 0;
+  const u = path ? t * w.route.length - segment : t;
+  let values = g.drivers.map(({ range: [a, b] }) => (1 - u) * a + u * b);
+  if (path) {
+    let controls = w.route[segment]!.map(v => v.slice());
+    while (controls.length > 1) controls = controls.slice(1).map((v, i) => v.map((x, k) => (1 - u) * controls[i]![k]! + u * x));
+    values = controls[0]!;
+  }
+  const count = (tree: GraphTree): number => "split" in tree ? count(tree.left) + count(tree.right) : 1;
+  let ordinal = w.proof.slice(0, segment).reduce((n, tree) => n + count(tree), 0), leaf = w.proof[segment]!;
+  while ("split" in leaf) {
+    if ((path ? u : values[leaf.split]!) <= leaf.cut) leaf = leaf.left;
+    else { ordinal += count(leaf.left); leaf = leaf.right; }
+  }
+  const known = ordinal < w.summary.prefix;
+  let origins: number[][] = [];
+  try {
+    let x = leaf.inclusion?.box ?? g.seed, cert = leaf.inclusion;
+    const d = pin(values);
+    if (!cert && x.length) return { drivers: values, origins, known: false };
+    for (let i = 0; cert && x.length && i < 5; i++) {
+      const k = krawczyk3(g, d, cert);
+      if (!k.contracts) break;
+      x = k.image;
+      cert = { ...cert, box: x };
+    }
+    origins = evaluateGraph(g, d, x).frames.map(f => f.t.map(v => midpoint3(v.v)));
+  } catch { return { drivers: values, origins, known: false }; }
+  return { drivers: values, origins, known };
+}
