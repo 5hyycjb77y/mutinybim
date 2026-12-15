@@ -1,0 +1,1356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#061225">
+<title>The Linkage Workshop · Tideglass</title>
+<style>
+:root{color-scheme:dark;--ink:#061225;--deep:#091b32;--blue:#0e4869;--tide:#168699;--glass:#8ad7d6;--cream:#f1e7ce;--muted:#a8b8bd;--gold:#e5bd74;--bright:#fff0b4;--copper:#a85135;--iron:#9bb5c4;--green:#93d2ac;--red:#ef9b82;--line:rgba(187,215,218,.15);--serif:Baskerville,"Iowan Old Style","Palatino Linotype",Georgia,serif;--sans:"Avenir Next",Avenir,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+html{background:var(--ink)}
+body{margin:0;min-width:320px;min-height:100vh;color:var(--cream);background:radial-gradient(ellipse at 49% -18%,rgba(22,134,153,.29),transparent 44rem),radial-gradient(ellipse at 99% 58%,rgba(14,72,105,.22),transparent 34rem),linear-gradient(180deg,#08172d,#061225 68%,#050e1d);font:14px/1.5 var(--sans)}
+button,input,textarea{font:inherit}
+button{color:inherit}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--bright);outline-offset:3px}
+.app{max-width:1720px;margin:auto;padding:0 34px 34px}
+.topline{min-height:82px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);letter-spacing:.13em;text-transform:uppercase;font-size:10px;color:var(--muted)}
+.brand{display:flex;align-items:center;gap:13px;color:var(--gold)}
+.brand-mark{width:28px;height:28px}
+.brand-name{letter-spacing:.26em}
+.top-note{display:flex;align-items:center;gap:10px}
+.lamp{width:6px;height:6px;border-radius:50%;background:var(--tide);box-shadow:0 0 14px #57d2df}
+.hero{padding:27px 0 23px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:28px}
+.eyebrow{color:var(--gold);letter-spacing:.2em;text-transform:uppercase;font-size:10px}
+h1{margin:3px 0 0;font:500 clamp(30px,3.7vw,49px)/1.05 var(--serif);letter-spacing:-.025em;color:#fff3d7}
+.hero-copy{margin:10px 0 0;max-width:690px;color:#afc2c4;font-size:13px}
+.chapter-mark{color:rgba(229,189,116,.65);font:italic 16px var(--serif);padding:0 2px 5px;white-space:nowrap}
+.layout{display:grid;grid-template-columns:226px minmax(400px,1fr) 288px;gap:17px;align-items:stretch}
+.rail,.stage-wrap,.proof{border:1px solid var(--line);background:linear-gradient(150deg,rgba(18,47,70,.62),rgba(6,18,37,.76) 55%);box-shadow:0 16px 48px rgba(0,0,0,.16),inset 0 1px 0 rgba(232,245,234,.035)}
+.rail{border-radius:4px;padding:17px 13px 14px}
+.section-label{margin:0 0 12px;color:#87a9b0;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.2em}
+.specimen-list{display:grid;gap:6px}
+.specimen{width:100%;min-height:57px;position:relative;text-align:left;padding:9px 9px 9px 11px;border:1px solid transparent;border-radius:3px;background:transparent;cursor:pointer;transition:.18s}
+.specimen:hover{background:rgba(140,215,214,.055)}
+.specimen[aria-pressed=true]{border-color:rgba(229,189,116,.32);background:linear-gradient(95deg,rgba(229,189,116,.12),rgba(229,189,116,.018))}
+.specimen[aria-pressed=true]:before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:2px;background:var(--gold);box-shadow:0 0 12px rgba(255,224,159,.55)}
+.specimen-line{display:flex;align-items:baseline;gap:9px}
+.specimen-no{min-width:32px;color:var(--gold);font:italic 12px var(--serif)}
+.specimen-name{color:#e7e5d7;font:15px/1.2 var(--serif)}
+.specimen-kind{display:block;margin:4px 0 0 41px;color:#829fa6;font-size:10px;letter-spacing:.055em}
+.rail-foot{margin-top:17px;padding:14px 7px 1px;border-top:1px solid var(--line);color:#829ba1;font-size:11px}
+.rail-foot strong{display:block;margin-bottom:3px;color:#c1d1c8;font:14px var(--serif)}
+.stage-wrap{min-width:0;display:flex;flex-direction:column;overflow:hidden;border-radius:4px}
+.stage-head{min-height:54px;display:flex;justify-content:space-between;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}
+.stage-title{display:flex;align-items:baseline;gap:9px;min-width:0}
+.stage-kicker{color:var(--gold);font:italic 13px var(--serif);white-space:nowrap}
+.stage-title h2{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:17px var(--serif)}
+.stage-tag{flex:none;color:#9ab8bd;font-size:9px;letter-spacing:.16em;text-transform:uppercase;border-left:1px solid var(--line);padding-left:13px}
+.canvas-frame{position:relative;min-height:415px;flex:1;overflow:hidden;background:#07182a}
+canvas{display:block;width:100%;height:100%;min-height:415px}
+.canvas-caption{position:absolute;left:17px;bottom:14px;display:flex;align-items:center;gap:9px;color:rgba(210,225,216,.72);font-size:10px;letter-spacing:.065em;pointer-events:none;text-shadow:0 2px 8px #061225}
+.caption-rule{width:23px;height:1px;background:var(--gold);opacity:.7}
+.compass{position:absolute;right:16px;bottom:16px;width:39px;height:39px;opacity:.54}
+.compass svg{width:100%;height:100%}
+.stage-toolbar{min-height:45px;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 14px;border-top:1px solid var(--line);background:rgba(4,16,32,.54)}
+.play-tools{display:flex;align-items:center;gap:10px}
+.icon-button{width:32px;height:31px;display:grid;place-items:center;border:1px solid rgba(166,199,202,.24);border-radius:2px;background:rgba(116,172,180,.07);cursor:pointer;color:var(--cream)}
+.icon-button:hover{border-color:rgba(229,189,116,.6);color:var(--bright)}
+.icon-button svg{width:13px;height:13px;fill:currentColor}
+.scrub-wrap{display:flex;align-items:center;gap:9px;flex:1;max-width:290px}
+.scrub{width:100%;height:3px;accent-color:var(--gold);cursor:pointer}
+.time-readout{min-width:56px;color:#8daab1;font:10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:right}
+.view-note{color:#7f9aa3;font-size:9px;text-transform:uppercase;letter-spacing:.13em}
+.proof{border-radius:4px;padding:16px 16px 13px;display:flex;flex-direction:column;min-width:0}
+.proof-top{display:flex;justify-content:space-between;align-items:start;gap:8px}
+.proof-title{margin:0;color:#f3e7cc;font:18px var(--serif)}
+.proof-state{margin:7px 0 14px;display:flex;align-items:center;gap:7px;color:#8ca9ac;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.state-dot{width:6px;height:6px;border-radius:50%;background:#829ba1}
+.proof-state[data-state=clear]{color:var(--green)}
+.proof-state[data-state=clear] .state-dot{background:var(--green);box-shadow:0 0 11px rgba(147,210,172,.65)}
+.proof-state[data-state=blocked],.proof-state[data-state=error]{color:var(--red)}
+.proof-state[data-state=blocked] .state-dot,.proof-state[data-state=error] .state-dot{background:var(--red)}
+.proof-state[data-state=not_proven]{color:var(--gold)}
+.proof-state[data-state=not_proven] .state-dot{background:var(--gold)}
+.verdict-mark{width:20px;height:20px;display:grid;place-items:center;border-radius:50%;border:1px solid rgba(183,209,206,.3);color:#9bb8bd;font-size:11px}
+.run-button{min-height:43px;display:flex;justify-content:center;align-items:center;gap:9px;width:100%;border:1px solid rgba(241,210,151,.55);border-radius:2px;color:#fff1d2;background:linear-gradient(105deg,rgba(167,93,52,.34),rgba(173,128,65,.14));cursor:pointer;transition:.18s;letter-spacing:.075em;text-transform:uppercase;font-size:10px}
+.run-button:hover{border-color:var(--bright);background:linear-gradient(105deg,rgba(167,93,52,.5),rgba(173,128,65,.22))}
+.run-button:disabled{cursor:wait;opacity:.65}
+.run-button svg{width:13px;height:13px;fill:currentColor}
+.readout{border-top:1px solid var(--line);margin-top:13px}
+.readout-row{min-height:38px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:9px;border-bottom:1px solid rgba(187,215,218,.08)}
+.readout-label{color:#8fa9ad;font-size:10px}
+.readout-value{color:#e2e5d8;font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:right;overflow-wrap:anywhere}
+.readout-value.dim{color:#759198;font-family:var(--sans)}
+.scope{margin:12px 0 13px;padding:9px 10px;border-left:2px solid rgba(22,134,153,.7);color:#9eb4b2;background:rgba(22,134,153,.07);font-size:10px;line-height:1.45}
+.scope b{color:#c4d6ca;font-weight:500}
+.preset-label{margin:3px 0 7px;color:#8fa9ad;font-size:9px;letter-spacing:.17em;text-transform:uppercase}
+.presets{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.preset{min-height:34px;padding:5px 3px;border:1px solid rgba(170,200,200,.17);border-radius:2px;color:#a3b6b4;background:rgba(140,190,190,.035);cursor:pointer;font-size:9px;line-height:1.1}
+.preset:hover{border-color:rgba(229,189,116,.45);color:#eee1c3}
+.preset[aria-pressed=true]{border-color:rgba(229,189,116,.46);color:var(--bright);background:rgba(229,189,116,.085)}
+.failure-detail{min-height:25px;margin-top:8px;color:#859fa4;font-size:10px}
+.failure-detail strong{color:#d6cba9;font-weight:500}
+.prefix{margin-top:auto;padding-top:12px;color:#819ca2;font-size:10px}
+.prefix b{display:block;margin-bottom:3px;color:#b5c8c1;font:13px var(--serif)}
+.controls{margin-top:17px;display:grid;grid-template-columns:minmax(220px,.84fr) minmax(260px,1.3fr) minmax(280px,1.3fr);border:1px solid var(--line);border-radius:4px;background:linear-gradient(145deg,rgba(12,34,54,.84),rgba(5,16,32,.88))}
+.control-block{min-width:0;padding:15px 17px;border-right:1px solid var(--line)}
+.control-block:last-child{border-right:0}
+.control-heading{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}
+.control-heading h3{margin:0;color:#e8e2d0;font:15px var(--serif)}
+.control-meta{color:#809da3;font-size:9px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.knob-line{display:flex;gap:12px;align-items:center}
+.knob-line input{flex:1;min-width:80px;accent-color:var(--gold)}
+.knob-output{min-width:76px;text-align:right;color:var(--bright);font:14px ui-monospace,SFMono-Regular,Menlo,monospace}
+.range-ends{display:flex;justify-content:space-between;margin-top:2px;color:#66838d;font-size:9px}
+.control-help{margin:8px 0 0;color:#78959c;font-size:10px;line-height:1.4}
+.actions,.json-tools{display:flex;flex-wrap:wrap;gap:7px}
+.small-button{min-height:32px;padding:5px 10px;border:1px solid rgba(170,200,200,.18);border-radius:2px;background:rgba(140,190,190,.035);color:#bbcbc5;cursor:pointer;font-size:10px}
+.small-button:hover{border-color:rgba(229,189,116,.5);color:#ffebbd}
+.small-button.accent{border-color:rgba(229,189,116,.4);color:#f0d69e}
+.json-editor{display:block;width:100%;height:56px;min-height:56px;resize:vertical;padding:7px 8px;border:1px solid rgba(170,200,200,.16);border-radius:2px;color:#c5d5d1;background:rgba(2,10,22,.58);font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.json-row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:10px 0 6px}
+.json-label{color:#91a9aa;font-size:9px;text-transform:uppercase;letter-spacing:.14em}
+.edit-state{min-height:15px;color:#829b9f;font-size:9px}
+.edit-state.error{color:var(--red)}
+.footer{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:15px 2px 0;color:#637f89;font-size:9px;letter-spacing:.08em}
+.footer em{color:#9b8870;font:italic 11px var(--serif);letter-spacing:0}
+@media(min-width:1500px){.layout{grid-template-columns:244px minmax(500px,1fr) 314px;gap:19px}
+.canvas-frame,canvas{min-height:480px}}
+@media(max-width:1100px){.app{padding:0 20px 25px}
+.layout{grid-template-columns:198px minmax(340px,1fr)}
+.proof{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:10px 22px;align-items:start}
+.proof-top{grid-column:1}
+.readout{grid-column:2;grid-row:1/span 3;margin:0}
+.scope{grid-column:2;grid-row:4}
+.preset-label,.presets,.failure-detail{grid-column:3}
+.preset-label{grid-row:1;margin-top:2px}
+.presets{grid-row:2}
+.failure-detail{grid-row:3}
+.run-button{grid-column:1;grid-row:3}
+.prefix{grid-column:3;grid-row:4}
+.controls{grid-template-columns:1fr 1.2fr}
+.control-block:nth-child(2){border-right:0}
+.control-block:nth-child(3){grid-column:1/-1;border-top:1px solid var(--line)}}
+@media(max-width:700px){.app{padding:0 12px 21px}
+.topline{min-height:62px;font-size:8px}
+.top-note{max-width:155px;text-align:right;line-height:1.3}
+.brand-mark{width:24px;height:24px}
+.hero{padding:24px 0 17px;display:block}
+.chapter-mark{display:none}
+.hero-copy{font-size:12px}
+.layout{display:flex;flex-direction:column;gap:10px}
+.rail{padding:12px 10px}
+.rail>.section-label{margin:0 0 8px 3px}
+.specimen-list{display:flex;overflow-x:auto;gap:5px;padding:0 0 3px;scrollbar-width:thin;scrollbar-color:rgba(229,189,116,.35) transparent}
+.specimen{flex:0 0 174px;min-height:54px}
+.rail-foot{display:none}
+.stage-head{min-height:49px;padding:0 11px}
+.stage-title h2{font-size:15px}
+.stage-tag{font-size:8px;padding-left:9px}
+.canvas-frame,canvas{min-height:330px;height:min(74vw,440px)}
+.stage-toolbar{padding:0 10px}
+.view-note{display:none}
+.proof{display:flex;padding:13px}
+.proof-state{margin-bottom:6px}
+.readout{margin:4px 0 0}
+.scope{margin:9px 0 11px}
+.preset-label{margin:4px 0 7px}
+.prefix{padding-top:9px}
+.controls{margin-top:10px;display:flex;flex-direction:column}
+.control-block,.control-block:nth-child(2){border-right:0;border-bottom:1px solid var(--line);padding:13px}
+.control-block:last-child{border-bottom:0}
+.control-block:nth-child(3){border-top:0}
+.footer{align-items:flex-start;font-size:8px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+.small-button:disabled{opacity:.48;cursor:default}
+#row-summary{white-space:pre-line;line-height:1.5}
+#pair-policy{margin-bottom:0}
+.specimen-no{white-space:nowrap;flex-shrink:0}
+.bench{margin-top:14px;padding:16px;background:#091e31;border:1px solid var(--line);border-radius:4px}
+.bench summary{cursor:pointer;color:#ffe1aa;font:17px Georgia,serif}
+.bench summary span{margin-left:1em;text-transform:uppercase;font:10px Avenir,sans-serif;letter-spacing:.13em;color:#92b8bd}
+.link-row,.bench-actions{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:12px 0}
+.link-row b{padding:10px;color:#dfba79}
+.bench label{display:grid;gap:5px;flex:1;max-width:145px;min-width:64px;font-size:11px;color:#adcccc}
+.bench input,.bench select{appearance:auto;background:#061625;color:#ffe8bf;font-size:13px;padding:8px;border:1px solid var(--line);border-radius:3px;width:100%}
+@media(max-width:600px){.link-row{display:grid;gap:6px;grid-template-columns:1fr 1fr 1fr;border-bottom:1px solid var(--line);padding-bottom:10px}
+.link-row b{grid-column:1;align-self:center}
+.bench-actions label{max-width:110px}
+.stage-tag{max-width:45%}}
+</style>
+</head>
+<body>
+<main class="app">
+<header class="topline">
+  <div class="brand"><svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true"><path d="M18 2.7 30.8 10v15L18 32.3 5.2 25V10L18 2.7Z" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M18 7v22M8.7 12.4l18.6 10.8M27.3 12.4 8.7 23.2" fill="none" stroke="currentColor" stroke-width=".65" opacity=".56"/><circle cx="18" cy="18" r="3.3" fill="#fff0b4"/><circle cx="18" cy="18" r="6.8" fill="none" stroke="#e5bd74" stroke-width=".7"/></svg><span class="brand-name">Tideglass</span></div>
+  <div class="top-note"><span class="lamp"></span><span>Small motions · lasting answers</span></div>
+</header>
+<section class="hero"><div><div class="eyebrow">Moves · a kinematic field study</div><h1>The Linkage Workshop</h1><p class="hero-copy">A little brass, a little water. Set a limit, wind the mechanism, and ask what the proof can carry.</p></div><div class="chapter-mark">The sea keeps every motion.</div></section>
+<section class="layout" aria-label="Mechanism workshop">
+  <nav class="rail" aria-label="Choose a mechanism"><h2 class="section-label">Five small machines</h2><div class="specimen-list" id="specimen-list"></div><div class="rail-foot"><strong>Choose a moving part.</strong>Each setting changes one declared question. The scene follows the reader's result.</div></nav>
+  <section class="stage-wrap" aria-labelledby="stage-heading">
+    <div class="stage-head"><div class="stage-title"><span class="stage-kicker" id="stage-no">№ 110</span><h2 id="stage-heading">The paired lift</h2></div><span class="stage-tag" id="stage-tag">Spatial loop · 3D</span></div>
+    <div class="canvas-frame"><canvas id="scene" aria-label="Animated kinematic mechanism illustration"></canvas><div class="canvas-caption"><span class="caption-rule"></span><span id="canvas-caption">Turn the fold · watch the deck rise</span></div><div class="compass" aria-hidden="true"><svg viewBox="0 0 42 42"><circle cx="21" cy="21" r="17" fill="none" stroke="#d7c99f" stroke-width=".7"/><path d="m21 7 3.1 12-3.1-2.2-3.1 2.2L21 7ZM21 35l-3.1-12 3.1 2.2 3.1-2.2L21 35Z" fill="#d7c99f"/><text x="21" y="5" text-anchor="middle" fill="#d7c99f" font-size="4">N</text></svg></div></div>
+    <div class="stage-toolbar"><div class="play-tools"><button class="icon-button" id="play" type="button" aria-label="Play motion" title="Play or pause"><svg viewBox="0 0 16 16"><path d="M4 2.6v10.8L13 8 4 2.6Z"/></svg></button><button class="icon-button" id="reset-play" type="button" aria-label="Return to start" title="Return to start"><svg viewBox="0 0 16 16"><path d="M3 3h2v4h8v2H5v4H3V3Z"/></svg></button><div class="scrub-wrap"><input class="scrub" type="range" id="scrub" min="0" max="1000" value="0" aria-label="Scrub motion"><span class="time-readout" id="time-readout">00.00</span></div></div><span class="view-note" id="view-note">Illustration · metres</span></div>
+  </section>
+  <aside class="proof" aria-label="Proof receipt">
+    <div class="proof-top"><div><h2 class="proof-title">The receipt</h2><div class="proof-state" id="proof-state" data-state="idle"><span class="state-dot"></span><span id="proof-state-label">No run yet</span></div></div><span class="verdict-mark" id="verdict-mark" aria-hidden="true">·</span></div>
+    <button class="run-button" id="run" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.4 9.8 6l4.8 2-4.8 1.8L8 14.6 6.2 9.8 1.4 8l4.8-2L8 1.4Z"/></svg><span>Ask Moves to prove</span></button>
+    <div id="pair-policy" class="control-help"></div><div class="readout" aria-live="polite"><div class="readout-row"><span class="readout-label">Requested range</span><span class="readout-value dim" id="requested-range">Unknown</span></div><div class="readout-row"><span class="readout-label">Verified range</span><span class="readout-value dim" id="verified-range">Unknown</span></div><div class="readout-row"><span class="readout-label">Stop reason</span><span class="readout-value dim" id="stop-reason">—</span></div><div class="readout-row"><span class="readout-label">Independent reader</span><span class="readout-value dim" id="reader-result">Not run</span></div><div class="readout-row"><span class="readout-label">Requirement row</span><span class="readout-value dim" id="row-summary">Unknown</span></div></div>
+    <div class="scope" id="scope"><b>Scope · one specimen</b><br>Only the declared parts and listed pairs carry into this question.</div>
+    <div class="preset-label">Choose a test case</div><div class="presets" role="group" aria-label="Select proof scenario"><button class="preset" type="button" data-preset="0" aria-pressed="true">Clear<br>window</button><button class="preset" type="button" data-preset="1" aria-pressed="false">Witnessed<br>failure</button><button class="preset" type="button" data-preset="2" aria-pressed="false">Not<br>proven</button></div>
+    <div class="failure-detail" id="failure-detail">Requested cases are suggestions. The reader decides the result.</div><div class="prefix" id="prefix"><b>Verified prefix</b><span>Empty prefix. No result has been checked.</span></div>
+  </aside>
+</section>
+<section class="controls" aria-label="Mechanism settings and proof data">
+  <div class="control-block"><div class="control-heading"><h3 id="knob-title">Deck height limit</h3><span class="control-meta" id="unit-label">m</span></div><div class="knob-line"><input id="knob" type="range" min="0" max="100" step="1" value="50" aria-label="Engineering limit"><output class="knob-output" id="knob-output" for="knob">0.65 m</output></div><div class="range-ends"><span id="min-label">0.40 m</span><span id="max-label">0.95 m</span></div><p class="control-help" id="knob-help">Move the stop. The requested range stays visible in the receipt.</p></div>
+  <div class="control-block"><div class="control-heading"><h3>Wind &amp; watch</h3><span class="control-meta">live illustration</span></div><div class="actions"><button class="small-button accent" id="play-small" type="button">Play the motion</button><button class="small-button" id="reset-small" type="button">Reset position</button><button class="small-button" id="copy-json" type="button">Copy JSON</button></div><p class="control-help">Drag the time line or let one movement complete.</p><div class="json-row"><span class="json-label">Current request · editable JSON</span><span class="edit-state" id="edit-state">Waiting for Moves</span></div><textarea id="request-json" class="json-editor" spellcheck="false" aria-label="Editable request JSON"></textarea></div>
+  <div class="control-block"><div class="control-heading"><h3>Try your own question</h3><span class="control-meta">then replay</span></div><p class="control-help">Edit a driver box, row limit, body, or declared pair in the request. Run it again to replace this receipt with a fresh reader check.</p><div class="json-tools" style="margin-top:11px"><button class="small-button accent" id="run-edited" type="button">Check edited request</button><button class="small-button" id="reset-json" type="button">Restore fixture</button><button class="small-button" id="download" type="button" disabled>Save proof JSON</button></div><p class="control-help">A changed setting clears the old result so a stale answer never stays on screen.</p></div>
+</section>
+<details class="bench">
+  <summary>Build a linkage <span>New driver box</span></summary>
+  <p class="control-help">Start at ground and add up to six hinges or slides. Each link extends along its own X axis. Moves will check the tip height over all settings. The animation follows the diagonal of the box.</p>
+  <div id="links"></div>
+  <div class="bench-actions"><button class="small-button" id="more-link" type="button">+ Add link</button>
+  <button class="small-button" id="less-link" type="button">Remove last</button>
+  <label>Tip ceiling (m)<input id="bench-limit" type="number" step="0.05" value="1.2" required></label>
+  <button id="prove-links" class="small-button accent" type="button">Load &amp; prove</button></div>
+  <p id="bench-state" class="control-help" role="status">Loading this design replaces the editable request. Save any other question first.</p>
+</details>
+<footer class="footer"><span>THE LINKAGE WORKSHOP · STUDY NO. <span id="footer-no">110</span></span><em>“The joy is the point.”</em><span>Unknown beyond a stopped proof.</span></footer>
+</main>
+<!-- ENGINE -->
+<script>
+(function () {
+  "use strict";
+
+  var ART = [{
+    no: 110,
+    title: "The paired lift",
+    name: "The folded tide",
+    kind: "Spatial loop · 3D",
+    caption: "Turn the fold · watch the deck rise",
+    knob: "Deck height limit",
+    unit: "m",
+    min: .4,
+    max: .95,
+    step: .01,
+    initial: .65,
+    sub: "A two-sided Sarrus lift",
+    relation: "≥",
+    help: "Set the minimum deck height across the full 30°–60° fold."
+  }, {
+    no: 111,
+    title: "The saltglass wrist",
+    name: "The lantern keeper",
+    kind: "Six-axis arm · 3D",
+    caption: "Trace the wrist · leave the rail of light clear",
+    knob: "Floor height",
+    unit: "m",
+    min: .5,
+    max: 2,
+    step: .05,
+    initial: 1.2,
+    sub: "Six revolute joints · one tool",
+    relation: "≥",
+    help: "Raise the checked floor across the tool region from x = 0.75 m to 2.0 m."
+  }, {
+    no: 112,
+    title: "The singing barrel",
+    name: "Three notes in brass",
+    kind: "Cam & follower · 1D",
+    caption: "One turn · a rise, a held note, a return",
+    knob: "Follower stroke",
+    unit: "m",
+    min: .15,
+    max: .95,
+    step: .01,
+    initial: .57,
+    sub: "Declared cam profile · smooth knots",
+    relation: "≤",
+    help: "Set the permitted stroke. The profile keeps its rise, dwell and return."
+  }, {
+    no: 113,
+    title: "The night crossing",
+    name: "A lantern finds its way",
+    kind: "Reachability · XY corridor",
+    caption: "Find the lit passage through the tower's shadow",
+    knob: "Tower half-width",
+    unit: "m",
+    min: .2,
+    max: 1.2,
+    step: .05,
+    initial: .6,
+    sub: "A narrow route · a tower",
+    relation: ">",
+    help: "Widen the tower. A route must pass around its closed solid envelope."
+  }, {
+    no: 114,
+    title: "The high-water crane",
+    name: "A load above the breakwater",
+    kind: "Composed scene · 3D",
+    caption: "Drive in · raise the hook · keep the glass dry",
+    knob: "Flex allowance",
+    unit: "m",
+    min: .02,
+    max: .3,
+    step: .01,
+    initial: .12,
+    sub: "Truck · boom · hanging load",
+    relation: "≤",
+    help: "Change the declared flex band included around the moving boom."
+  }];
+  var $ = function (id) {
+      return document.getElementById(id);
+    },
+    canvas = $("scene"),
+    ctx = canvas.getContext("2d", {
+      alpha: false
+    });
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    TAU = Math.PI * 2;
+  var s = {
+    station: 0,
+    preset: 0,
+    value: ART[0].initial,
+    request: null,
+    witness: null,
+    reader: null,
+    summary: null,
+    playing: false,
+    t: 0,
+    last: 0,
+    token: 0,
+    edited: false,
+    width: 0,
+    height: 0,
+    dpr: 1,
+    particles: []
+  };
+  var clamp = function (v, a, b) {
+      return Math.max(a, Math.min(b, v));
+    },
+    mix = function (a, b, t) {
+      return a + (b - a) * t;
+    };
+  var fmt = function (v, n) {
+    n = n === undefined ? 2 : n;
+    return Number.isFinite(Number(v)) ? Number(v).toFixed(n) : "unknown";
+  };
+  var engine = function () {
+    return window.Workshop && typeof Workshop.problem === "function" && typeof Workshop.run === "function" && typeof Workshop.sample === "function";
+  };
+  function data() {
+    var d = window.Workshop && Array.isArray(Workshop.stations) && Workshop.stations[s.station];
+    return d ? Object.assign({}, ART[s.station], d) : ART[s.station];
+  }
+  function seedParticles() {
+    var x = 31217 + s.station * 9709;
+    function rand() {
+      x = x * 1664525 + 1013904223 >>> 0;
+      return x / 4294967296;
+    }
+    return Array.from({
+      length: 68
+    }, function () {
+      return {
+        x: rand(),
+        y: rand() * .88,
+        r: .35 + rand() * 1.15,
+        a: .12 + rand() * .48,
+        phase: rand() * TAU,
+        drift: .5 + rand() * 1.5
+      };
+    });
+  }
+  function reqFromEngine() {
+    return engine() ? Workshop.problem(s.station, s.preset, s.value) : null;
+  }
+  function formatRequest(r) {
+    $("request-json").value = r ? JSON.stringify(r, null, 2) : "{\n  \"engine\": \"waiting for Moves\"\n}";
+    s.request = r;
+    s.edited = false;
+    $("edit-state").textContent = r ? "Ready" : "Moves engine not connected";
+    $("edit-state").classList.remove("error");
+    requested(r);
+  }
+  function requested(r) {
+    const out = $("requested-range"),
+      m = r?.motion,
+      ds = r?.graph?.drivers;
+    const pair = v => "[" + v.join(", ") + "]";
+    out.textContent = m?.kind === "reach" ? pair(m.from) + " → " + pair(m.to) : m?.kind === "path" ? "time [0, " + m.segments.length + "] segments" : ds?.map(d => d.id + " " + pair(d.range)).join(" · ") || "Unknown";
+    out.classList.toggle("dim", !r);
+  }
+  function invalidate(message, keepEditor) {
+    s.token++;
+    s.witness = null;
+    s.reader = null;
+    s.summary = null;
+    s.t = 0;
+    s.playing = false;
+    $("play").setAttribute("aria-label", "Play motion");
+    $("play").innerHTML = '<svg viewBox="0 0 16 16"><path d="M4 2.6v10.8L13 8 4 2.6Z"/></svg>';
+    $("proof-state").dataset.state = "idle";
+    $("proof-state-label").textContent = engine() ? "Needs a fresh run" : "Moves engine not connected";
+    $("verdict-mark").textContent = "·";
+    $("verified-range").textContent = "Unknown";
+    $("stop-reason").textContent = "—";
+    $("reader-result").textContent = engine() ? "Not run" : "Moves unavailable";
+    $("row-summary").textContent = "Unknown";
+    $("prefix").innerHTML = "<b>Verified prefix</b><span>Empty prefix. No current proof has been checked.</span>";
+    $("failure-detail").textContent = message || "Setting changed · run again";
+    $("time-readout").textContent = "00.00";
+    $("scrub").value = "0";
+    $("download").disabled = true;
+    $("pair-policy").textContent = "";
+    if (keepEditor) {
+      requested(null);
+      s.custom = true;
+    } else {
+      s.custom = false;
+      s.edited = false;
+      $("scope").innerHTML = s.scope;
+      formatRequest(reqFromEngine());
+    }
+    markSource();
+    draw();
+  }
+  function markSource() {
+    document.querySelectorAll(".preset").forEach((button,i) => {
+      button.setAttribute("aria-pressed", String(!s.custom && i===s.preset && s.value===data().settings[i]));
+    });
+    document.querySelectorAll(".specimen").forEach((button,i) => {
+      button.setAttribute("aria-pressed", String(!s.custom && i===s.station));
+    });
+    $("knob").disabled=s.custom;
+    $("knob-title").textContent=s.custom?"Custom request":data().knob;
+    $("knob-output").textContent=s.custom?"—":fmt(s.value,data().step<.01?3:2)+" "+data().unit;
+    $("knob-help").textContent=s.custom?"Change the request below or restore the specimen to use its control.":data().help;
+    if(s.custom)$("scope").innerHTML="<b>Scope · edited request</b><br>Only the supplied graph, listed pairs and requirements.";
+  }
+  function buildNav() {
+    var list = $("specimen-list");
+    list.replaceChildren();
+    ART.forEach(function (a, i) {
+      var b = document.createElement("button");
+      b.className = "specimen";
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(i === s.station));
+      b.innerHTML = '<span class="specimen-line"><span class="specimen-no">№ ' + a.no + '</span><span class="specimen-name">' + a.name + '</span></span><span class="specimen-kind">' + a.sub + "</span>";
+      b.addEventListener("click", function () {
+        choose(i);
+      });
+      list.append(b);
+    });
+  }
+  function setup() {
+    var a = ART[s.station],
+      d = data();
+    $("stage-no").textContent = "№ " + a.no;
+    $("stage-heading").textContent = d.title || a.title;
+    $("stage-tag").textContent = a.kind;
+    $("canvas-caption").textContent = a.caption;
+    $("footer-no").textContent = String(a.no);
+    $("knob-title").textContent = d.knob || a.knob;
+    $("unit-label").textContent = d.unit || a.unit;
+    var lo = Number.isFinite(d.min) ? d.min : a.min,
+      hi = Number.isFinite(d.max) ? d.max : a.max,
+      step = Number.isFinite(d.step) ? d.step : a.step;
+    s.value = Array.isArray(d.settings) && Number.isFinite(d.settings[0]) ? clamp(d.settings[0], lo, hi) : clamp(a.initial, lo, hi);
+    $("knob").min = String(lo);
+    $("knob").max = String(hi);
+    $("knob").step = String(step);
+    $("knob").value = String(s.value);
+    $("knob").setAttribute("aria-label", (d.knob || a.knob) + ", " + (d.unit || a.unit));
+    $("knob-output").textContent = fmt(s.value, Math.abs(step) < .01 ? 3 : 2) + " " + (d.unit || a.unit);
+    $("min-label").textContent = fmt(lo, 2) + " " + (d.unit || a.unit);
+    $("max-label").textContent = fmt(hi, 2) + " " + (d.unit || a.unit);
+    $("knob-help").textContent = d.help || d.description || a.help;
+    var scopes = ["Rigid ideal joints · specified Sarrus assembly · deck height only.", "One declared pose chain · listed solids and obstacles only.", "One profile and follower · cell splits at declared smooth knots.", "One start and goal · declared solids · ±20 mm per axis.", "Staged travel · load allowance and guide limit supplied as stubs."];
+    $("scope").innerHTML = "<b>Scope · one specimen</b><br>" + scopes[s.station];
+    s.scope = $("scope").innerHTML;
+    s.particles = seedParticles();
+    buildNav();
+    invalidate("Setting changed · run again");
+  }
+  function choose(i) {
+    s.station = i;
+    s.preset = 0;
+    setup();
+    setPreset(0);
+  }
+  function setPreset(p) {
+    s.preset = p;
+    var d = data(),
+      a = ART[s.station],
+      lo = Number.isFinite(d.min) ? d.min : a.min,
+      hi = Number.isFinite(d.max) ? d.max : a.max;
+    if (Array.isArray(d.settings) && Number.isFinite(d.settings[p])) s.value = clamp(d.settings[p], lo, hi);
+    $("knob").value = String(s.value);
+    var st = Number(d.step) || a.step;
+    $("knob-output").textContent = fmt(s.value, Math.abs(st) < .01 ? 3 : 2) + " " + (d.unit || a.unit);
+    document.querySelectorAll(".preset").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(Number(b.dataset.preset) === p));
+    });
+    invalidate("Requested case changed · run again for a fresh receipt");
+  }
+  function parseEditor() {
+    try {
+      var r = JSON.parse($("request-json").value);
+      if (!r || typeof r !== "object" || !r.graph || !r.motion) throw Error("Expected graph and motion fields.");
+      $("edit-state").textContent = "Valid request";
+      $("edit-state").classList.remove("error");
+      return r;
+    } catch (e) {
+      $("edit-state").textContent = e.message || "Invalid JSON";
+      $("edit-state").classList.add("error");
+      return null;
+    }
+  }
+  function extract(answer) {
+    var w = answer && (answer.witness || answer.kind === "joint-graph" && answer),
+      rd = answer && answer.reader,
+      summary = rd && (rd.summary || rd.status === "ok" && rd.summary) || w && w.summary;
+    return {
+      witness: w,
+      reader: rd,
+      summary: summary
+    };
+  }
+  function bandText(bands, req) {
+    if (!bands?.length) return "Empty · unknown";
+    if (req.motion.kind !== "box") return "time [" + bands[0].join(", ") + "] segments";
+    return bands.map((b, i) => req.graph.drivers[i].id + " [" + b.join(", ") + "]").join(" · ");
+  }
+  function rowText(req, sum, answer) {
+    const rows = answer?.rows;
+    if (!rows?.length) return req.graph.pairs.length ? "Strict separation > 0 · " + req.graph.pairs.length + (req.graph.pairs.length === 1 ? " listed pair" : " listed pairs") : "No readings";
+    return rows.map(r => {
+      const sign = {
+        ">=": "≥",
+        "<=": "≤"
+      }[r.relation] || r.relation;
+      const v = r.achieved,
+        range = v ? " [" + Math.floor(v[0] * 1000) / 1000 + ", " + Math.ceil(v[1] * 1000) / 1000 + "]" : "";
+      return r.id + " " + sign + " " + r.limit + " · " + r.status + range;
+    }).join(" / ");
+  }
+  function escapeHtml(x) {
+    return String(x).replace(/[&<>"']/g, function (c) {
+      return {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }[c];
+    });
+  }
+  async function run(req) {
+    if (!engine()) {
+      $("proof-state").dataset.state = "not_proven";
+      $("proof-state-label").textContent = "Moves engine not connected";
+      $("reader-result").textContent = "Unknown · no reader loaded";
+      $("failure-detail").textContent = "No proof was made. This page needs the Moves reader.";
+      return;
+    }
+    req = req || parseEditor();
+    if (!req) return;
+    var token = ++s.token;
+    s.zoom = null;
+    s.custom = JSON.stringify(req) !== JSON.stringify(reqFromEngine());
+    markSource();
+    s.request = req;
+    $("download").disabled = true;
+    $("pair-policy").textContent = "";
+    s.witness = null;
+    s.summary = null;
+    s.t = 0;
+    s.playing = false;
+    $("play").setAttribute("aria-label", "Play motion");
+    $("run").disabled = true;
+    $("run").textContent = "Working through the cells…";
+    $("proof-state").dataset.state = "idle";
+    $("proof-state-label").textContent = "Checking";
+    $("reader-result").textContent = "Checking independently";
+    $("verified-range").textContent = "Unknown";
+    $("stop-reason").textContent = "—";
+    $("prefix").innerHTML = "<b>Verified prefix</b><span>Unknown until the reader returns.</span>";
+    try {
+      var answer = await Workshop.run(req);
+      if (token !== s.token) return;
+      var e = extract(answer),
+        w = e.witness,
+        rd = e.reader,
+        sum = e.summary;
+      if (!w) throw Error("The solver returned no witness.");
+      s.witness = w;
+      s.reader = rd;
+      s.summary = sum;
+      requested(req);
+      var ok = rd === "ok" || rd && rd.status === "ok",
+        rawVerdict = sum && sum.verdict || w.summary && w.summary.verdict || "not_proven",
+        verdict = ok ? rawVerdict : "not_proven";
+      $("proof-state").dataset.state = verdict;
+      $("proof-state-label").textContent = verdict === "clear" ? "Clear" : verdict === "blocked" ? "Blocked" : "Not proven";
+      $("verdict-mark").textContent = verdict === "clear" ? "✓" : verdict === "blocked" ? "×" : "?";
+      $("verified-range").textContent = ok ? bandText(sum && sum.verified, req) : "Unknown";
+      $("verified-range").classList.toggle("dim", !ok);
+      $("stop-reason").textContent = ok ? sum && sum.stop || "None" : rd === "rejected" ? "reader-rejected" : "reader-not-accepted";
+      $("reader-result").textContent = ok ? "Accepted · independent recheck" : rd === "rejected" ? "Rejected · independent recheck" : "Unknown · no accepted check";
+      $("reader-result").classList.toggle("dim", !ok);
+      $("row-summary").textContent = rowText(req, sum, ok ? answer : null);
+      $("prefix").innerHTML = "<b>Verified prefix</b><span>" + (ok && sum.prefix ? sum.prefix + " of " + sum.leaves + " cells checked." : "Empty prefix (0 cells).") + "</span>";
+      var f = sum && sum.failure;
+      $("failure-detail").innerHTML = !ok ? "Unknown beyond a proof the reader did not accept." : f ? "<strong>" + escapeHtml(f) + "</strong>" : verdict === "clear" ? "All declared reading rows passed in the checked range." : verdict === "blocked" ? "A checked obstruction or violated row stopped the request." : "Unknown beyond the stopped proof.";
+      $("request-json").value = JSON.stringify(req, null, 2);
+      s.edited = false;
+      $("download").disabled = !ok;
+      $("pair-policy").textContent = req.graph.pairs.length + (req.graph.pairs.length === 1 ? " listed pair · " : " listed pairs · ") + (req.graph.excludeAdjacent ? "adjacent links excluded" : "no adjacency exclusions");
+      $("scope").innerHTML = s.scope;
+      if (s.custom) $("scope").innerHTML = "<b>Scope · edited request</b><br>Declared rows and pairs only. Preview shows joint origins.";
+      $("edit-state").textContent = ok ? "Reader accepted" : "Reader did not accept";
+      $("edit-state").classList.toggle("error", !ok);
+      $("scrub").value = "0";
+      $("time-readout").textContent = "00.00";
+      draw();
+    } catch (e) {
+      if (token !== s.token) return;
+      s.witness = null;
+      s.reader = null;
+      draw();
+      $("proof-state").dataset.state = "error";
+      $("proof-state-label").textContent = "Could not read result";
+      $("verdict-mark").textContent = "!";
+      $("reader-result").textContent = "Unknown · run incomplete";
+      $("verified-range").textContent = "Unknown";
+      $("stop-reason").textContent = "solver-error";
+      $("row-summary").textContent = "Unknown";
+      $("failure-detail").textContent = e.message || String(e);
+      $("prefix").innerHTML = "<b>Verified prefix</b><span>Empty prefix. No checked cells were returned.</span>";
+    } finally {
+      if (token === s.token) {
+        $("run").disabled = false;
+        $("run").innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 1.4 9.8 6l4.8 2-4.8 1.8L8 14.6 6.2 9.8 1.4 8l4.8-2L8 1.4Z"/></svg><span>Ask Moves to prove</span>';
+      }
+    }
+  }
+  function togglePlay() {
+    if (s.t === 1) resetMotion();
+    if (!s.witness) {
+      $("failure-detail").textContent = engine() ? "Run Moves first. Unknown stays unknown until the reader checks a result." : "Moves is not connected. No motion is certified.";
+      return;
+    }
+    if (!sampleAt(s.t)) {
+      $("failure-detail").textContent = "No checked motion is available at this point. Unknown stays unknown.";
+      return;
+    }
+    s.playing = !s.playing;
+    $("play").setAttribute("aria-label", s.playing ? "Pause motion" : "Play motion");
+    $("play").innerHTML = s.playing ? '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3.4v11H3.5zm5.6 0h3.4v11H9.1z"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M4 2.6v10.8L13 8 4 2.6Z"/></svg>';
+  }
+  function resetMotion() {
+    s.t = 0;
+    s.playing = false;
+    $("scrub").value = "0";
+    $("time-readout").textContent = "00.00";
+    draw();
+  }
+  async function copyRequest() {
+    const area = $("request-json"),
+      button = $("copy-json");
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(area.value);
+      ok = true;
+    } catch {
+      area.focus();
+      area.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch {}
+    }
+    button.textContent = ok ? "Copied" : "Selected · copy manually";
+    setTimeout(() => button.textContent = "Copy JSON", 1800);
+  }
+  function sampleAt(t) {
+    if (!s.witness || !engine() || !(s.reader === "ok" || s.reader && s.reader.status === "ok")) return null;
+    try {
+      var p = Workshop.sample(s.witness, clamp(t, 0, 1));
+      return p && p.known === true ? p : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function getSample() {
+    return sampleAt(s.t);
+  }
+  function sizeCanvas() {
+    var r = canvas.getBoundingClientRect(),
+      d = Math.min(2, window.devicePixelRatio || 1);
+    if (!r.width || !r.height) return;
+    if (s.width !== r.width || s.height !== r.height || s.dpr !== d) {
+      s.width = r.width;
+      s.height = r.height;
+      s.dpr = d;
+      canvas.width = Math.round(r.width * d);
+      canvas.height = Math.round(r.height * d);
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+    }
+  }
+  function line(x1, y1, x2, y2, color, width, dash) {
+    ctx.beginPath();
+    ctx.setLineDash(dash || []);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width || 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function circle(x, y, r, fill, stroke, lw) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw || 1;
+      ctx.stroke();
+    }
+  }
+  function glow(x, y, r, color, alpha) {
+    var g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, color.replace("ALPHA", String(alpha)));
+    g.addColorStop(1, color.replace("ALPHA", "0"));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+  }
+  function rect(x, y, w, h, r, fill, stroke, lw) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw || 1;
+      ctx.stroke();
+    }
+  }
+  function label(t, x, y, color, size, align, font) {
+    ctx.fillStyle = color || "#b2c5bf";
+    ctx.font = (size || 9) + "px " + (font || '"Avenir Next",Avenir,sans-serif');
+    ctx.textAlign = align || "left";
+    ctx.fillText(t, x, y);
+  }
+  function point(x, y, z, cx, cy, sc) {
+    return [cx + (x - y * .54) * sc, cy + (x * .21 + y * .31 - z) * sc];
+  }
+  function background(w, h, now) {
+    var g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#0b2840");
+    g.addColorStop(.44, "#0b3550");
+    g.addColorStop(1, "#061326");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    var halo = ctx.createRadialGradient(w * .52, h * .25, 2, w * .52, h * .25, h * .6);
+    halo.addColorStop(0, "rgba(94,190,195,.09)");
+    halo.addColorStop(1, "rgba(94,190,195,0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, h);
+    for (var layer = 0; layer < 3; layer++) {
+      ctx.beginPath();
+      var base = h * (.76 + layer * .07),
+        amp = 24 + layer * 17;
+      ctx.moveTo(0, base);
+      for (var x = 0; x <= w + 12; x += 12) {
+        var side = x < w * .23 || x > w * .78,
+          ridge = Math.sin(x * .014 + layer * 2.4) * .36 + Math.sin(x * .036 + layer) * .16;
+        ctx.lineTo(x, base - (side ? amp * (.42 + Math.abs(ridge)) : amp * .15 * ridge));
+      }
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fillStyle = ["rgba(5,25,43,.24)", "rgba(5,24,41,.42)", "rgba(4,16,32,.7)"][layer];
+      ctx.fill();
+    }
+    for (var i = 0; i < 8; i++) {
+      var wx = i < 4 ? w * .035 + i * 20 : w * .84 + (i - 4) * 23,
+        wy = h * (.54 + i % 3 * .035);
+      ctx.fillStyle = "rgba(250,203,125," + (.22 + .09 * Math.sin(now * .5 + i) + ")");
+      ctx.fillRect(wx, wy, 2, 3);
+    }
+    var water = ctx.createLinearGradient(0, h * .65, 0, h);
+    water.addColorStop(0, "rgba(19,99,121,.04)");
+    water.addColorStop(1, "rgba(2,10,24,.54)");
+    ctx.fillStyle = water;
+    ctx.fillRect(0, h * .65, w, h * .35);
+    s.particles.forEach(function (p) {
+      var tw = .45 + .55 * Math.sin(now * p.drift * .55 + p.phase);
+      circle(p.x * w, p.y * h, p.r * (.7 + .3 * tw), "rgba(188,226,214," + p.a * tw + ")", null);
+    });
+    for (i = 0; i < 6; i++) {
+      var yy = h * (.79 + i * .037),
+        phase = (now * .016 + i * .17) % 1,
+        xx = -w * .22 + phase * w * 1.4;
+      ctx.beginPath();
+      ctx.ellipse(xx, yy, w * .12, .014 * h, .015, 0, Math.PI);
+      ctx.strokeStyle = "rgba(76,176,185,.065)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+  function grid(cx, cy, w, h) {
+    ctx.save();
+    ctx.globalAlpha = .25;
+    var spread = w * .56;
+    for (var i = -6; i <= 6; i++) line(cx, cy - h * .31, cx + i * spread / 6, h * .95, "rgba(135,202,202,.12)", .7);
+    for (i = 0; i < 6; i++) {
+      var t = i / 6,
+        y = cy + h * .16 * t * t;
+      line(cx - spread * (1 - t), y, cx + spread * (1 - t), y, "rgba(135,202,202,.12)", .7);
+    }
+    ctx.restore();
+  }
+  function bar(x1, y1, x2, y2, w) {
+    line(x1, y1, x2, y2, "rgba(0,7,18,.95)", w + 4);
+    line(x1, y1, x2, y2, "#637f8a", w);
+    line(x1, y1, x2, y2, "#b5cad0", Math.max(1, w * .25));
+    line(x1, y1 - 1, x2, y2 - 1, "rgba(255,240,180,.42)", .75);
+  }
+  function joint(x, y, r, hot) {
+    glow(x, y, r * 3, "rgba(244,189,101,ALPHA)", .26);
+    circle(x, y, r, "#18354a", "#d9b66f", 1.2);
+    circle(x, y, r * .42, hot ? "#ffe4a0" : "#799fac", "#fff0c1", .6);
+    line(x - r * .54, y, x + r * .54, y, "rgba(31,37,37,.72)", .7);
+  }
+  function plate(x, y, w, h) {
+    rect(x - w / 2 + 7, y + 12, w, h, 5, "rgba(0,7,18,.28)");
+    rect(x - w / 2, y, w, h, 5, "#152c3c", "#9c7847", 1);
+    line(x - w / 2 + 7, y + 3, x + w / 2 - 7, y + 3, "rgba(255,225,161,.5)", .8);
+    [-.39, .39].forEach(function (p) {
+      circle(x + p * w, y + 8, 2.2, "#16222b", "#b99a61", .8);
+      line(x + p * w - 1, y + 8, x + p * w + 1, y + 8, "#efce8a", .6);
+    });
+  }
+  function reflection(x, y, w) {
+    for (var i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.ellipse(x, y + i * 7, w * (.7 - i * .12), 1.2, 0, 0, TAU);
+      ctx.strokeStyle = "rgba(116,208,210," + (.16 - i * .03) + ")";
+      ctx.lineWidth = .8;
+      ctx.stroke();
+    }
+  }
+  function beacon(x, y, r) {
+    glow(x, y, r * 3.8, "rgba(255,175,72,ALPHA)", .30);
+    circle(x, y, r * 1.1, "#513e30", "#f5d393", 1.5);
+    circle(x, y, r * .88, "#498b89", "#9ee3d5", 1);
+    glow(x, y, r * 1.7, "rgba(255,183,72,ALPHA)", .75);
+    circle(x, y, r * .56, "#ffce71", "#fff4cf", 1);
+    circle(x, y, r * .28, "#fffdda");
+    for (let i = 0; i < 4; i++) {
+      let a = i * TAU / 4 + .78;
+      circle(x + Math.cos(a) * r, y + Math.sin(a) * r, 1.6, "#ffdf9d");
+    }
+  }
+  function drawSarrus(w, h, sample) {
+    const sc = Math.min(w * .31, h * .436),
+      cx = w * .475,
+      by = h * .717;
+    const rise = sample?.origins[2][2] ?? .5,
+      angle = sample?.drivers[0] ?? 30;
+    const P = (x, y, z) => point(x, y, z, cx, by, sc),
+      deck = z => [P(-.92, -.54, z), P(.92, -.54, z), P(.92, .54, z), P(-.92, .54, z)];
+    grid(cx, by, w, h);
+    function plate3(z, top) {
+      const pts = deck(z),
+        color = top ? "#f0c982" : "#80a4a8";
+      const g = ctx.createLinearGradient(cx - sc, by - z * sc, cx + sc, by - z * sc);
+      g.addColorStop(0, top ? "rgba(43,137,150,.79)" : "#142f43");
+      g.addColorStop(.48, top ? "rgba(130,227,210,.35)" : "#214455");
+      g.addColorStop(1, "rgba(22,70,91,.85)");
+      ctx.beginPath();
+      pts.forEach(([x, y]) => ctx.lineTo(x, y));
+      ctx.closePath();
+      ctx.fillStyle = g;
+      ctx.fill();
+      for (let i = 0; i < 4; i++) {
+        const a = pts[i],
+          b = pts[(i + 1) % 4];
+        line(a[0], a[1] + 4, b[0], b[1] + 4, "#081a2b", 6);
+        line(...a, ...b, top ? "#926641" : "#49717f", 5);
+        line(...a, ...b, color, 1.35);
+      }
+      for (let i = -4; i <= 4; i++) line(...P(i * .2, -.48, z), ...P(i * .2, .48, z), "rgba(188,235,222,.22)", .7);
+      for (let i = -2; i <= 2; i++) line(...P(-.86, i * .2, z), ...P(.86, i * .2, z), "rgba(188,235,222,.24)", .6);
+      pts.forEach(p => joint(...p, 4));
+    }
+    function pack(x, y, i) {
+      const e = sample?.origins[i] ?? (i === 1 ? [.433, 0, .25] : [0, .433, .25]);
+      const a = P(x, y, 0),
+        b = P(x + e[0], y + e[1], e[2]),
+        c = P(x, y, rise);
+      for (const t of [a, c]) {
+        bar(...t, ...b, Math.max(8, sc * .064));
+        line(...t, ...b, "#ecbc74", 2);
+        joint(...t, Math.max(5, sc * .036));
+      }
+      joint(...b, Math.max(7, sc * .052), true);
+    }
+    plate3(0, false);
+    pack(.6, -.39, 1);
+    pack(-.61, .32, 4);
+    plate3(rise, true);
+    const [lx, ly] = P(0, 0, rise);
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, .35 * sc, .134 * sc, .1, 0, TAU);
+    ctx.strokeStyle = "#d6c38b";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    for (let i = -1; i <= 1; i++) line(lx + i * sc * .095, ly, lx + i * sc * .095, ly - .148 * sc, "#edce87", 1.6);
+    rect(lx - .104 * sc, ly - .19 * sc, sc * .208, sc * .214, 4, "rgba(192,244,226,.14)", "#e0be81", 1.3);
+    beacon(lx, ly - .102 * sc, sc * .07);
+    line(lx - .13 * sc, ly - .19 * sc, lx + .13 * sc, ly - .19 * sc, "#ffdc90", 3);
+    const gx = w * .889,
+      gy = by + .05 * sc,
+      ceiling = gy - s.value * sc;
+    line(gx, gy, gx, gy - sc * 1.1, "#73b8bb", 1);
+    for (let i = 0; i < 12; i++) line(gx - (i % 5 ? 5 : 11), gy - i * sc / 10, gx + 3, gy - i * sc / 10, "#93c7c6", .8);
+    line(gx - sc * .28, ceiling, gx + 10, ceiling, "#efb267", 1.3, [4, 3]);
+    label("≤ " + fmt(s.value, 3) + " m", gx + 10, ceiling - 9, "#ffd787", 10, "right");
+    line(gx, gy, gx, gy - sc * rise, "#7adad5", 3);
+    circle(gx, gy - sc * rise, 4, "#fff2c0", "#78cfc9", 1);
+    label(fmt(rise, 3) + " m", gx + 9, gy + 17, "#b4e8df", 11, "right");
+    label("FOLD   " + fmt(angle, 1) + "°", w * .095, h * .141, "#f8d9a3", 11);
+    reflection(cx, by + sc * .38, sc * .68);
+  }
+  function drawArm(w, h, sample) {
+    const ground = h * .834,
+      sc = Math.min(w * .31, h * .285),
+      cx = w * .5 - sc * .85;
+    const frames = sample?.origins ?? [[0, 0, 1.6], [.1, 0, 1.8], [.62, 0, 2.1], [.99, 0, 2.26], [1.09, 0, 2.27], [1.2, 0, 2.28], [1.35, 0, 2.36]];
+    const pts = frames.map(([x, y, z]) => [cx + x * sc, ground - z * sc]);
+    grid(w * .5, ground, w, h);
+    line(cx - sc * .42, ground, cx + 2.18 * sc, ground, "#789b9c", 1.2);
+    const left = cx + .75 * sc,
+      top = ground - s.value * sc;
+    rect(left, top, 1.25 * sc, s.value * sc, 2, "rgba(111,92,69,.35)", "#b19768", 1);
+    for (let i = 1; i < 10; i++) line(left + i * sc / 8, top + 6, left + (i - 1) * sc / 8, ground - 4, "rgba(203,170,115,.23)", 1);
+    line(left, top, left + 1.25 * sc, top, "#efc481", 2);
+    label("FLOOR    " + fmt(s.value, 2) + " m", left + .625 * sc, ground + 18, "#e7c889", 10, "center");
+    plate(cx, ground - 11, .76 * sc, 11);
+    rect(cx - .11 * sc, pts[0][1], .22 * sc, ground - pts[0][1] - 12, 6, "#183a4a", "#9cc5bc", 1.3);
+    for (let i = 1; i <= 6; i++) line(cx - .095 * sc, ground - .22 * i * sc, cx + .095 * sc, ground - .22 * i * sc, "#79a8a4", 1.1);
+    for (let i = 1; i < pts.length; i++) bar(...pts[i - 1], ...pts[i], Math.max(6, sc * (.16 - i * .014)));
+    pts.forEach((p, i) => joint(...p, Math.max(4, (.105 - i * .011) * sc), i === 1));
+    const tip = pts.at(-1);
+    beacon(...tip, sc * .063);
+    label("TOOL", tip[0] + 16, tip[1] - 10, "#eddbad", 9);
+    label("ELEVATION   /   XZ", w * .084, h * .14, "#9dcccb", 10);
+    reflection(cx, ground + 5, sc * .6);
+  }
+  function drawCam(w, h, sample) {
+    const cx = w * .328,
+      cy = h * .558,
+      r = Math.min(w * .237, h * .28),
+      phase = sample?.drivers[0] ?? 0,
+      theta = phase * Math.PI / 180;
+    const smooth = t => t * t * (3 - 2 * t),
+      profile = a => a <= 120 ? smooth(a / 120) : a <= 180 ? 1 : a < 300 ? 1 - smooth((a - 180) / 120) : 0;
+    const lift = sample?.origins[1][2] ?? 0;
+    grid(cx, cy + r * 1.38, w, h);
+    glow(cx, cy, r * 1.8, "rgba(57,164,171,ALPHA)", .18);
+    const ry = cy - r * (.61 + .34 * lift) - 8;
+    ctx.beginPath();
+    for (let i = 0; i <= 360; i++) {
+      const a = theta - i * Math.PI / 180 - Math.PI / 2,
+        rr = r * (.61 + .34 * profile(i));
+      ctx.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a));
+    }
+    ctx.closePath();
+    const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    ["#533631", "#e9cb88", "#965334", "#f7d28d", "#835038"].forEach((color, i) => g.addColorStop(i / 4, color));
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = "#ffe8b0";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    circle(cx, cy, r * .53, "#234457", "#774c30", 2);
+    for (let i = 0; i < 8; i++) {
+      const a = theta + i * TAU / 8;
+      bar(cx, cy, cx + Math.cos(a) * r * .49, cy + Math.sin(a) * r * .49, r * .035);
+      joint(cx + Math.cos(a) * r * .47, cy + Math.sin(a) * r * .47, r * .032, i === 0);
+    }
+    circle(cx, cy, r * .235, "#12283a", "#e7bd73", 2);
+    beacon(cx, cy, r * .12);
+    bar(cx, ry, cx, ry - r * .55, r * .073);
+    joint(cx, ry, 8, true);
+    rect(cx - r * .13, cy - r * 1.21, r * .26, r * .13, 4, "#23445a", "#e9c884", 1.3);
+    const gx = w * .595,
+      gy = h * .651,
+      gw = w * .31,
+      gh = h * .28;
+    for (const a of [0, 120, 180, 300, 360]) line(gx + a / 360 * gw, gy - gh, gx + a / 360 * gw, gy, "#477483", .6, [3, 3]);
+    line(gx, gy, gx + gw, gy, "#73959b", 1);
+    line(gx, gy - gh * s.value, gx + gw, gy - gh * s.value, "#e5b574", 1, [3, 3]);
+    ctx.beginPath();
+    for (let i = 0; i <= 360; i++) ctx.lineTo(gx + i / 360 * gw, gy - gh * profile(i));
+    ctx.strokeStyle = "#9bdcd4";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const nx = gx + phase / 360 * gw;
+    line(nx, gy - gh - 6, nx, gy + 7, "rgba(255,229,160,.68)", 1);
+    circle(nx, gy - gh * lift, 4, "#ffe5a0", "#263746", .7);
+    label("0°", gx, gy + 16, "#c9ded6", 10);
+    label("360°", gx + gw, gy + 16, "#c9ded6", 10, "right");
+    label("STROKE   ≤ " + fmt(s.value, 2) + " m", gx, h * .22, "#efcf96", 10);
+    label(fmt(lift, 3) + " m", gx, h * .22 + 22, "#a5e8dc", 15);
+    label(fmt(phase, 1) + "°", cx, cy + r * 1.25, "#f0d294", 12, "center");
+    reflection(cx, cy + r * 1.32, r * .9);
+  }
+  function drawGantry(w, h, sample) {
+    const cx = w * .5,
+      cy = h * .574,
+      sc = Math.min(w * .131, h * .16),
+      X = x => cx + x * sc,
+      Y = y => cy - y * sc;
+    const tw = sc * .6,
+      th = sc * s.value;
+    for (let i = -3; i <= 3; i++) {
+      line(X(i), Y(2.9), X(i), Y(-2.1), "rgba(117,192,201,.18)", .8);
+      line(X(-3.2), Y(i), X(3.2), Y(i), "rgba(117,192,201,.18)", .8);
+    }
+    rect(cx - tw, cy - th, 2 * tw, 2 * th, 3, "#102b3e", "#92bac1", 1.5);
+    for (let i = 1; i * 14 < th * 2; i++) line(cx - tw + 4, cy - th + i * 14, cx + tw - 4, cy - th + i * 14, "rgba(147,188,198,.28)", 1);
+    line(cx - tw - 3, cy - th, cx + tw + 3, cy - th, "#f9c978", 2);
+    label("TOWER", cx, cy + 2, "#f3d39a", 9, "center");
+    const route = s.witness?.route ?? [],
+      ok = s.summary?.verdict === "clear";
+    if (route.length) {
+      ctx.beginPath();
+      for (const segment of route) for (const [x, y] of segment) ctx.lineTo(X(x), Y(y));
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = .44 * sc;
+      ctx.strokeStyle = ok ? "rgba(107,226,218,.14)" : "rgba(216,150,88,.08)";
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = ok ? "#89dfd4" : "#c98a63";
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (const [[x, y]] of route.slice(1)) joint(X(x), Y(y), 4, true);
+    }
+    for (const x of [-2.5, 2.5]) {
+      rect(X(x) - .26 * sc, cy - .26 * sc, .52 * sc, .52 * sc, 4, "rgba(15,29,40,.7)", "#d0b378", 1.3);
+      label(x < 0 ? "START" : "GOAL", X(x), cy + .26 * sc + 19, "#d8dacf", 10, "center");
+    }
+    if (s.preset === 1) {
+      rect(X(-2.9), Y(.4), .8 * sc, .8 * sc, 4, "#573127", "#fa9a78", 2);
+      label("POST", X(-2.5), cy + 3, "#ffd2a1", 9, "center");
+    }
+    if (sample) {
+      const [x, y] = sample.origins[0],
+        px = X(x),
+        py = Y(y);
+      rect(px - .2 * sc, py - .2 * sc, .4 * sc, .4 * sc, 4, "#15465a", "#e3c581", 1.4);
+      beacon(px, py, sc * .153);
+      label("E " + fmt(x, 2) + "    N " + fmt(y, 2) + " m", cx, h * .88, "#bbe9df", 11, "center");
+    }
+    label("PLAN   /   XY", w * .075, h * .107, "#acc9c9", 10);
+    label("± 20 mm", w * .918, h * .107, "#f4d492", 10, "right");
+  }
+  function drawCrane(w, h, sample) {
+    const ground = h * .808,
+      sc = Math.min(w * .133, h * .208),
+      cx = w * .472;
+    const pts = (sample?.origins ?? [[-2, 0, 0], [-2, 0, 1.5], [-.068, 0, 2.018], [-.068, 0, 1.418]]).map(([x, y, z]) => [cx + x * sc, ground - z * sc]);
+    const [[x], pivot, tip, load] = pts;
+    grid(cx, ground, w, h);
+    line(cx - 3.05 * sc, ground, cx + 3.32 * sc, ground, "#9dc4c2", 1);
+    rect(cx + sc, ground - sc, 2 * sc, sc, 2, "#10283a", "#527d89", 1);
+    line(cx + sc, ground - sc, cx + 3 * sc, ground - sc, "#deb771", 2);
+    for (let i = 0; i < 8; i++) line(cx + (1 + i / 4) * sc, ground - sc + 6, cx + (1.23 + i / 4) * sc, ground - 2, "#28485b", 1);
+    label("QUAY", cx + 2 * sc, ground - .44 * sc, "#d8c38f", 10, "center");
+    plate(x, ground - .49 * sc, 1.47 * sc, .28 * sc);
+    rect(x - .24 * sc, pivot[1], .48 * sc, .99 * sc, 4, "#213e50", "#90adaf", 1.4);
+    rect(x - .68 * sc, ground - .88 * sc, .39 * sc, .4 * sc, 5, "#245263", "#c5a873", 1);
+    rect(x - .63 * sc, ground - .83 * sc, .29 * sc, .18 * sc, 2, "#70a6aa");
+    for (let i of [-1, 1]) {
+      const wx = x + i * .46 * sc,
+        wy = ground - .16 * sc;
+      circle(wx, wy, .16 * sc, "#0a1927", "#b9975d", 1.4);
+      joint(wx, wy, .077 * sc);
+    }
+    bar(x + .12 * sc, ground - .58 * sc, mix(pivot[0], tip[0], .43), mix(pivot[1], tip[1], .43), .065 * sc);
+    bar(...pivot, ...tip, .14 * sc);
+    line(...pivot, ...tip, "#e6c782", 2);
+    joint(...pivot, sc * .106, true);
+    joint(...tip, sc * .075, true);
+    line(tip[0], tip[1], load[0], load[1], "#e9c983", 1.8);
+    const dx = .18 * sc,
+      dy = .15 * sc,
+      pad = s.value * sc;
+    rect(load[0] - dx - pad, load[1] - dy - pad, 2 * (dx + pad), 2 * (dy + pad), pad, "rgba(121,227,217,.18)", "#74cece", 1.3);
+    rect(load[0] - dx, load[1] - dy, 2 * dx, 2 * dy, 3, "#24566a", "#e8bb76", 1.5);
+    beacon(...load, sc * .09);
+    label("LOAD ENVELOPE   +" + fmt(s.value, 2) + " m", w * .081, h * .139, "#aee4dd", 10);
+    label("ELEVATION   /   XZ", w * .081, h * .139 + 20, "#95bdbd", 9);
+    reflection(x, ground + 7, sc * .98);
+  }
+  function drawCustom(w, h, sample) {
+    if (!sample) return;
+    const frames = sample.origins;
+    if (!s.zoom) s.zoom = Math.max(.5, ...frames.flat().map(Math.abs)) * 1.3;
+    const sc = Math.min(w * .35, h * .32) / s.zoom,
+      p = v => point(...v, w * .46, h * .58, sc);
+    grid(w * .5, h * .64, w, h);
+    line(...p([0, 0, -1]), ...p([0, 0, 1]), "#548e96", 1, [3, 4]);
+    for (const [i, q] of frames.entries()) {
+      const j = s.request.graph.joints[i],
+        a = p(frames[j.parent] || [0, 0, 0]),
+        b = p(q);
+      bar(...a, ...b, 4);
+      joint(...b, 5, true);
+      if (j.kind !== "fixed") label(j.id, b[0] + 10, b[1] - 8, "#f6ddb3", 10);
+    }
+  }
+  function draw() {
+    sizeCanvas();
+    const w = s.width,
+      h = s.height;
+    if (!w || !h) return;
+    const now = performance.now() / 1000;
+    ctx.clearRect(0, 0, w, h);
+    background(w, h, now);
+    const sample = getSample();
+    $("view-note").textContent = sample ? s.custom ? "Joint origins · schematic" : "Illustration · checked interval" : "Unknown · no checked motion";
+    $("stage-heading").textContent = s.custom ? "Your linkage" : data().title;
+    $("stage-tag").textContent = s.custom ? "Custom graph" : ART[s.station].kind;
+    $("stage-no").textContent = s.custom ? "◇" : "№ " + ART[s.station].no;
+    $("footer-no").textContent = s.custom ? "CUSTOM" : String(ART[s.station].no);
+    $("canvas-caption").textContent = s.custom ? "Edited joint graph" : ART[s.station].caption;
+    if (s.custom) drawCustom(w, h, sample);else if (sample || !s.witness || s.summary?.prefix === 0) [drawSarrus, drawArm, drawCam, drawGantry, drawCrane][s.station](w, h, sample);
+    if (!sample && s.witness) {
+      const y = h * .45;
+      rect(w * .15, y, w * .7, 43, 4, "rgba(6,21,36,.91)", "#8a7960", 1);
+      label(s.summary.prefix ? "Unknown beyond the checked motion" : "No verified motion · empty prefix", w * .5, y + 23, "#ffe6b6", 12, "center");
+    }
+    var m = 19;
+    line(m, m, m + 18, m, "rgba(222,199,142,.45)", .8);
+    line(m, m, m, m + 18, "rgba(222,199,142,.45)", .8);
+    line(w - m, m, w - m - 18, m, "rgba(222,199,142,.45)", .8);
+    line(w - m, m, w - m, m + 18, "rgba(222,199,142,.45)", .8);
+    line(m, h - m, m + 18, h - m, "rgba(222,199,142,.45)", .8);
+    line(m, h - m, m, h - m - 18, "rgba(222,199,142,.45)", .8);
+    line(w - m, h - m, w - m - 18, h - m, "rgba(222,199,142,.45)", .8);
+    line(w - m, h - m, w - m, h - m - 18, "rgba(222,199,142,.45)", .8);
+  }
+  function tick(now) {
+    if (!s.last) s.last = now;
+    var dt = Math.min(.05, (now - s.last) / 1000);
+    s.last = now;
+    if (s.playing) {
+      var next = s.t + dt / 5.2;
+      if (next >= 1 && sampleAt(1)) {
+        s.t = 1;
+        s.playing = false;
+      } else if (sampleAt(next)) {
+        s.t = next;
+      } else {
+        s.playing = false;
+        $("failure-detail").textContent = "Motion stopped at the verified edge. Unknown beyond this point.";
+      }
+      $("play").setAttribute("aria-label", s.playing ? "Pause motion" : "Play motion");
+      $("play").innerHTML = s.playing ? '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3.4v11H3.5zm5.6 0h3.4v11H9.1z"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M4 2.6v10.8L13 8 4 2.6Z"/></svg>';
+    }
+    if (s.playing || s.t === 1 && s.lastDraw !== 1 || !reduced && now - (s.painted || 0) > 65) {
+      draw();
+      s.painted = now;
+      s.lastDraw = s.t;
+    }
+    $("scrub").value = String(Math.round(s.t * 1000));
+    $("time-readout").textContent = (s.t * 5.2).toFixed(2).padStart(5, "0");
+    requestAnimationFrame(tick);
+  }
+  $("knob").addEventListener("input", function (e) {
+    s.value = Number(e.target.value);
+    var d = data(),
+      step = Number(d.step) || ART[s.station].step;
+    $("knob-output").textContent = fmt(s.value, Math.abs(step) < .01 ? 3 : 2) + " " + (d.unit || ART[s.station].unit);
+    s.edited = false;
+    invalidate("Setting changed · run again");
+  });
+  document.querySelectorAll(".preset").forEach(function (b) {
+    b.addEventListener("click", function () {
+      setPreset(Number(b.dataset.preset));
+    });
+  });
+  $("run").addEventListener("click", function () {
+    run();
+  });
+  $("run-edited").addEventListener("click", function () {
+    run(parseEditor());
+  });
+  $("play").addEventListener("click", togglePlay);
+  $("play-small").addEventListener("click", togglePlay);
+  $("reset-play").addEventListener("click", resetMotion);
+  $("reset-small").addEventListener("click", resetMotion);
+  $("scrub").addEventListener("input", function (e) {
+    s.t = Number(e.target.value) / 1000;
+    s.playing = false;
+    $("play").setAttribute("aria-label", "Play motion");
+    $("time-readout").textContent = (s.t * 5.2).toFixed(2).padStart(5, "0");
+    draw();
+  });
+  // This authoring surface only emits the published graph data. The same
+  // reader and solver handle edited JSON, built-in fixtures and new chains.
+  const links = $("links");
+  function linkRow(kind = "R", axis = 1, lo = -30, hi = 30, length = .45) {
+    const n = links.children.length;
+    const row = document.createElement("div");
+    row.className = "link-row";
+    row.innerHTML = '<b>' + (n + 1) + '</b><label>Joint<select><option value="R">Hinge</option><option value="P">Slide</option></select></label><label>Axis<select><option>X</option><option>Y</option><option>Z</option></select></label>' + ["From", "To", "Link (m)"].map((name, i) => '<label>' + name + '<input aria-label="Link ' + (n + 1) + ' ' + name + '" required type="number" step="any" value="' + [lo, hi, length][i] + '"></label>').join("");
+    const selects = row.querySelectorAll("select");
+    selects[0].value = kind;
+    selects[1].selectedIndex = axis;
+    links.append(row);
+    benchButtons();
+  }
+  function benchButtons() {
+    $("more-link").disabled = links.children.length >= 6;
+    $("less-link").disabled = links.children.length <= 1;
+  }
+  function draftChanged() {
+    $("bench-state").textContent = "Draft changed. From and To are degrees for hinges and metres for slides. Load to replace the current JSON.";
+    invalidate("Linkage draft changed · load the design to check it", true);
+  }
+  $("more-link").onclick = () => {
+    linkRow();
+    draftChanged();
+  };
+  $("less-link").onclick = () => {
+    links.lastElementChild.remove();
+    benchButtons();
+    draftChanged();
+  };
+  document.querySelector(".bench").addEventListener("input", draftChanged);
+  $("prove-links").onclick = () => {
+    const fields = [...document.querySelectorAll(".bench input")];
+    if (fields.some(e => !e.reportValidity())) return;
+    const drivers = [],
+      joints = [];
+    let last = -1;
+    for (const row of links.children) {
+      const i = drivers.length,
+        [lo, hi, length] = [...row.querySelectorAll("input")].map(input => input.valueAsNumber);
+      if (lo > hi || !(length > 0)) {
+        $("bench-state").textContent = "Check link " + (i + 1) + ". Use From ≤ To and a positive length.";
+        return;
+      }
+      const [kind, axis] = row.querySelectorAll("select"),
+        id = kind.value + (i + 1);
+      drivers.push({
+        id: id + (kind.value === "P" ? " m" : " °"),
+        range: [lo, hi]
+      });
+      joints.push({
+        id,
+        parent: last,
+        kind: kind.value,
+        at: [0, 0, 0],
+        axis: axis.selectedIndex,
+        q: [{
+          d: i
+        }]
+      });
+      last = joints.length;
+      joints.push({
+        id: "tip " + (i + 1),
+        parent: last - 1,
+        kind: "fixed",
+        at: [length, 0, 0],
+        axis: 0,
+        q: []
+      });
+    }
+    const graph = {
+      drivers,
+      joints,
+      seed: [],
+      constraints: [],
+      rows: [{
+        id: "tip height (m)",
+        value: {
+          op: "point",
+          frame: last,
+          point: [0, 0, 0],
+          axis: 2
+        },
+        relation: "<=",
+        limit: $("bench-limit").valueAsNumber
+      }],
+      bodies: [],
+      pairs: [],
+      excludeAdjacent: false,
+      maxDepth: 8,
+      maxLeaves: 96
+    };
+    const req = {
+      graph,
+      motion: {
+        kind: "box"
+      }
+    };
+    $("bench-state").textContent = "Loaded " + drivers.length + " links. This question checks height only. Add solids and pairs in JSON to check collisions.";
+    formatRequest(req);
+    run(req);
+    document.querySelector(".stage-wrap").scrollIntoView({
+      block: "start"
+    });
+  };
+  linkRow("R", 1, -40, 10, .65);
+  linkRow("P", 2, 0, .25, .35);
+  $("download").addEventListener("click", () => {
+    if (!s.witness || s.reader !== "ok") return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(s.witness)], {
+      type: "application/json"
+    }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Moves-" + (s.custom ? "custom" : ART[s.station].no) + "-" + s.summary.verdict + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  $("copy-json").addEventListener("click", copyRequest);
+  $("request-json").addEventListener("input", function () {
+    invalidate("Request edited · run again to replace the receipt", true);
+    s.edited = true;
+    $("edit-state").textContent = "Edited · not checked";
+    $("edit-state").classList.remove("error");
+  });
+  $("reset-json").addEventListener("click", function () {
+    s.edited = false;
+    invalidate("Fixture restored · run again");
+  });
+  window.addEventListener("resize", draw, {
+    passive: true
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      s.playing = false;
+      $("play").setAttribute("aria-label", "Play motion");
+    }
+  });
+  setup();
+  if (engine()) run(reqFromEngine());
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
