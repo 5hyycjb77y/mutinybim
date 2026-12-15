@@ -24,6 +24,10 @@ const controls = [
   "packages/bim-pack/__tests__/c5p-pack-harness.test.ts",
   "packages/bim-pack-architecture/__tests__/stair-arrival.test.ts",
 ];
+const contracts = [
+  "packages/bim-kernel/__tests__/c5k-pack-contract.test.ts",
+  "packages/bim-first-party/__tests__/c6k-first-party-install.test.ts",
+];
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 assert.equal(process.env.GITHUB_REPOSITORY, "5hyycjb77y/mutinybim");
 assert.equal(process.env.GITHUB_REF, "refs/heads/codex/jest-setup-pilot-1215");
@@ -48,16 +52,19 @@ const results = [];
 const outcomes = new Map();
 function run(kind, arm, index, cache, withControls, coverage = false) {
   const key = [kind, arm, index].join("-");
-  const files = withControls ? [...pilot, ...controls] : pilot;
+  const files = withControls ? [...pilot, ...controls, ...(coverage ? contracts : [])] : pilot;
   const json = path.join(tmp, key + ".json");
   const observations = path.join(tmp, key + "-packs");
+  const ranges = path.join(tmp, key + "-ranges");
   const coverageDir = path.join(tmp, key + "-coverage");
   const args = ["node_modules/jest/bin/jest.js", "--ci", "--maxWorkers=2", "--workerIdleMemoryLimit=1GB",
     "--json", "--testLocationInResults", "--cacheDirectory=" + path.join(tmp, cache), "--outputFile=" + json];
   if (coverage) {
     fs.mkdirSync(observations);
+    fs.mkdirSync(ranges);
     const config = require("../../../jest.config.cjs");
     args.push("--config=" + JSON.stringify({ ...config, rootDir: root,
+      reporters: ["default", path.join(__dirname, "ranges.cjs")],
       setupFilesAfterEnv: [...config.setupFilesAfterEnv, path.join(__dirname, "observe.cjs")],
       coverageReporters: ["json"], coverageDirectory: coverageDir, coverageProvider: "v8" }), "--coverage");
   }
@@ -68,7 +75,7 @@ function run(kind, arm, index, cache, withControls, coverage = false) {
     if (arm === "A") for (const s of sources) fs.writeFileSync(s.file, s.original);
     const start = performance.now();
     child = spawnSync(process.execPath, args, { stdio: "inherit", env: { ...process.env,
-      PILOT_BARE: JSON.stringify(arm === "B" ? pilot : []), PILOT_OBSERVATIONS: observations } });
+      PILOT_BARE: JSON.stringify(arm === "B" ? pilot : []), PILOT_OBSERVATIONS: observations, PILOT_RANGES: ranges } });
     wall = Math.round(performance.now() - start);
   } finally {
     if (arm === "A") for (const s of sources) fs.writeFileSync(s.file, s.marked);
@@ -107,6 +114,9 @@ function run(kind, arm, index, cache, withControls, coverage = false) {
     const seen = fs.readdirSync(observations).map(f => JSON.parse(fs.readFileSync(path.join(observations, f), "utf8")));
     assert.deepEqual(seen.map(o => o.file).sort(), [...files].sort());
     save("packs-" + arm, seen);
+    const bySuite = fs.readdirSync(ranges).map(f => JSON.parse(fs.readFileSync(path.join(ranges, f), "utf8")));
+    save("ranges-" + arm, bySuite);
+    assert.deepEqual(bySuite.map(o => o.file).sort(), [...files].sort());
     return path.join(coverageDir, "coverage-final.json");
   }
 }
@@ -154,6 +164,18 @@ const lost = [...a].filter(x => !b.has(x)).map(x => JSON.parse(x));
 const coverage = { baseline: a.size, candidate: b.size, lost: lost.length, added: [...b].filter(x => !a.has(x)).length };
 save("coverage", { ...coverage, lostLocations: lost });
 console.log("COVERAGE", JSON.stringify(coverage));
+const rangesFor = arm => new Map(JSON.parse(fs.readFileSync(path.join(report, "ranges-" + arm + ".json"), "utf8"))
+  .map(o => [o.file, o.ranges]));
+const rawA = rangesFor("A");
+const rawB = rangesFor("B");
+for (const f of pilot) {
+  assert.ok(rawA.get(f).length > 0, f);
+  assert.equal(rawB.get(f).length, 0, f);
+}
+for (const f of [...controls, ...contracts]) {
+  assert.ok(rawA.get(f).some(s => s.functions.some(fn => fn.name === "items")), f);
+  assert.deepEqual(rawB.get(f), rawA.get(f), "PackSet per-suite V8 ranges or call counts changed: " + f);
+}
 git("diff", "--exit-code", "--", ...pilot);
 fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
   "## First-party setup pilot", "",
@@ -162,6 +184,7 @@ fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
   "|---|---:|---:|---:|---:|---:|---:|",
   ...summary.map(({kind, A, B}) => "| " + [kind,A[0],B[0],A[1],B[1],A[2],B[2]].join(" | ") + " |"),
   "", "All 59 pilot cases matched by file, name, status and assertion count. Mixed controls also matched.",
+  "V8 coverage adds the pack contract and first-party installation suites on both arms. All four controls retained the same PackSet ranges and execution counts.",
   "The untimed V8 comparison found " + coverage.lost + " lost source locations out of " + coverage.baseline + " hit in the baseline.",
   "", "Base " + base + " · Candidate " + candidate + " · Harness " + process.env.GITHUB_SHA,
   "Node " + process.version + " · Jest " + require("jest/package.json").version, "",
