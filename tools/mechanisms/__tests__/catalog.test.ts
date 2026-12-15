@@ -86,7 +86,16 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
     expect(r.rows.filter((x) => x.status === "not").map((x) => x.mechanism.id)).toEqual(["M141", "M143", "M277", "M279"]);
   });
 
+  /** The census as it stood before round 20's elastic remainders: those rows held out of ELASTIC_COVERED for the call. */
+  const ROUND20_ELASTIC = ["M235", "M205", "M206", "M212", "M231", "M218", "M219", "M222", "M349"];
+  const beforeRound20Elastic = (f: () => void) => {
+    const saved = ROUND20_ELASTIC.map((id) => [id, ELASTIC_COVERED[id]] as const);
+    for (const id of ROUND20_ELASTIC) delete ELASTIC_COVERED[id];
+    try { f(); } finally { for (const [id, c] of saved) if (c) ELASTIC_COVERED[id] = c; }
+  };
+
   it("strict, with paved chains (round 16, pave-chain.ts): 280 fully, 76 partly, 4 not yet (+10 rows, each with its basis)", () => {
+    beforeRound20Elastic(() => {
     const r = recount({ built: ROUND16 }), before = recount({ built: ROUND15 });
     console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
     expect(r.totals).toEqual({ fully: 280, declared: 0, partly: 76, not: 4 });
@@ -106,6 +115,7 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
       ["VEHICLE-STEER", 4, 4], ["3D-SE3", 5, 3], ["3D-M-CAM", 3, 3], ["ELASTIC-PHYSICS", 2, 2], ["3D-K-CHAIN", 12, 0], ["3D-S3", 1, 0],
     ]);
     expect(r.rows.filter((x) => x.status === "not").map((x) => x.mechanism.id)).toEqual(["M141", "M143", "M277", "M279"]);
+    });
   });
 
   it("strict, with crossed cams (round 16 crossed cam variant, globoid hand-over): 283 fully (+M271, M272, M352, each a judgement)", () => {
@@ -125,6 +135,7 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
   });
 
   it("strict, with the elastic rows (round 19, CAM-FORCE not yet built): 283 → 285 covered-physics, 0 covered-declared, each row with its basis", () => {
+    beforeRound20Elastic(() => {
     const r = recount({ built: BUILT.filter((n) => n !== "CAM-FORCE") }), before = recount({ built: ROUND18 });
     console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
     expect(r.totals).toEqual({ fully: 285, declared: 0, partly: 71, not: 4 });
@@ -144,9 +155,11 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
       expect(statusOf(MECHANISMS.find((m) => m.id === "M212")!).status).toBe("declared");
       expect(recount({ built: BUILT.filter((n) => n !== "CAM-FORCE") }).totals).toEqual({ fully: 285, declared: 1, partly: 70, not: 4 });
     } finally { delete ELASTIC_COVERED.M212; }
+    });
   });
 
   it("strict, with the spring- and weight-held cam audited (round 20): 285 → 292; 7 rows covered, 14 stay CAM-HELD-OTHER", () => {
+    beforeRound20Elastic(() => {
     const r = recount(), before = recount({ built: BUILT.filter((n) => n !== "CAM-FORCE") });
     console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
     expect(before.totals).toEqual({ fully: 285, declared: 0, partly: 71, not: 4 });
@@ -162,13 +175,25 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
     expect(r.blockers.find((b) => b.need === "CAM-FORCE")).toBeUndefined();
     // M256 also needs TIER-PAVE, so it would not move alone.
     expect(statusOf(MECHANISMS.find((m) => m.id === "M256")!).missing.sort()).toEqual(["CAM-HELD-OTHER", "TIER-PAVE"]);
+    });
   });
 
-  it("composed (every tier assumed to compose with pavings and couplings): 300; 8 rows still wait on that", () => {
+  it("strict, with the elastic remainders (round 20): 292 → 293 physics (+M235) and 8 covered on declared data; M253 and M356 stay ELASTIC", () => {
+    const r = recount();
+    console.log(JSON.stringify({ recount: r.totals, blockers: r.blockers }));
+    expect(r.totals).toEqual({ fully: 293, declared: 8, partly: 55, not: 4 });
+    const declared = r.rows.filter((x) => x.status === "declared").map((x) => x.mechanism.id);
+    expect(declared).toEqual(["M205", "M206", "M212", "M218", "M219", "M222", "M231", "M349"]);
+    expect(statusOf(MECHANISMS.find((m) => m.id === "M235")!).status).toBe("fully");
+    for (const id of ["M253", "M356"]) expect(statusOf(MECHANISMS.find((m) => m.id === id)!).missing).toEqual(["ELASTIC"]);
+    expect(r.blockers.find((b) => b.need === "ELASTIC")).toMatchObject({ blocks: 2, unlocksAlone: 2 });
+  });
+
+  it("composed (every tier assumed to compose with pavings and couplings): 301 physics + 8 declared; 8 rows still wait on that", () => {
     const strict = recount(), composed = recount({ compose: true });
     // Round 15's plan count was 284; the paved chains add the seven dof-3 rows (M096, M099, M103, M166, M248, M254, M287);
-    // round 19's elastic rows add M207 and M359.
-    expect(composed.totals).toEqual({ fully: 300, declared: 0, partly: 56, not: 4 });
+    // round 19's elastic rows add M207 and M359; round 20 adds M235 (physics) and eight rows on declared data.
+    expect(composed.totals).toEqual({ fully: 301, declared: 8, partly: 47, not: 4 });
     const waiting = composed.rows.filter((x, i) => x.status === "fully" && strict.rows[i]!.status !== "fully").map((x) => x.mechanism.id);
     expect(waiting).toEqual(["M097", "M209", "M225", "M244", "M290", "M292", "M305", "M350"]);
     // The faucet (dof 2) is read along one driver; both its drivers at once need a paving.
@@ -208,6 +233,7 @@ describe("the re-count, 14 Dec (capabilities built on claude/moves-answer)", () 
     const ids = new Set(MECHANISMS.map((m) => m.id));
     for (const id of [...Object.keys(PAVED_CHAIN), ...Object.keys(CAM_CROSSED), ...Object.keys(CAM_HELD_COVERED), ...Object.keys(JUDGED_3D), ...Object.keys(JUDGED_ELASTIC), ...Object.keys(JUDGED_VEHICLE), ...Object.keys(TIER_3D), ...Object.keys(TIER_C), ...Object.keys(READ_S), ...Object.keys(READ_E)]) expect(ids.has(id)).toBe(true);
     const all: Need[] = Object.keys(NEEDS) as Need[];
-    expect(recount({ built: all }).totals).toEqual({ fully: 360, declared: 0, partly: 0, not: 0 });
+    // Rows covered on declared data stay declared however much is built: that basis is a datasheet, not a proof.
+    expect(recount({ built: all }).totals).toEqual({ fully: 352, declared: 8, partly: 0, not: 0 });
   });
 });

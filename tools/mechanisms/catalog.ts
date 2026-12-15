@@ -249,19 +249,27 @@ export const JUDGED_ELASTIC: Record<string, string> = {
   M349: "elastomer spider", M356: "flexspline", M359: "flexure hinges",
 };
 /**
- * Judgement (round 19): JUDGED_ELASTIC rows the elastic work covers, and on what basis. "physics": a validated model
- * whose remainder is enclosed (elastica, notch hinges, the von Kármán plate). "declared": covered on a cited measured
- * band only (declared-curve.ts), counted apart. A row not listed still needs ELASTIC. Decisions for the rest:
- * M212 (spring-return actuator) is the same plate and spring, but its stroke-for-signal reader is not built; M205 (weir
- * valve) seals by squeezing the elastomer onto a weir, a contact the plate does not model; M219 (AODD) strokes rubber
- * diaphragms far past a declared band's domain with an air shuttle; M231 (deluge latch) is mostly differential-area
- * latching on a clapper, whose force balance has no reader; M356 (flexspline) is not proven because contact-holds is
- * short; M206, M218, M222, M235, M253 and M349 are squeezed or wrapped elastomer with no record. M216 (direct-coupled
- * pump) is not added: its flexible coupling is an envelope (FLEX), not the motion.
+ * Judgement (rounds 19–20): JUDGED_ELASTIC rows the elastic work covers, and on what basis. "physics": a validated
+ * model whose remainder is enclosed (elastica, notch hinges, the von Kármán plate, the bracketed paddle). "declared":
+ * covered on a cited measured band only (declared-curve.ts records), counted apart. A row not listed still needs ELASTIC:
+ * M356 (flexspline): round 20 proved the free shape's contact set in first-order ring theory, but its O(w0²/R0)
+ * geometric terms (~6 µm) are not enclosed and exceed the lift-off, and point contact is not built; M253 (soft
+ * gripper): grip closure depends on contact with the object, which a free-bend curve cannot bound and no validated
+ * hyperelastic contact model exists. M216 (direct-coupled pump) is not added: its coupling is an envelope (FLEX).
  */
 export const ELASTIC_COVERED: Record<string, { basis: "physics" | "declared"; why: string }> = {
   M359: { basis: "physics", why: "four notch hinges (notch-stage.ts) and parallel leaves (validated elastica), material rows on their stress histories" },
   M207: { basis: "physics", why: "metal diaphragm as a large-deflection plate (diaphragm.ts) holds the outlet band over the inlet and flow ranges; the rubber variant is covered on declared data only" },
+  // Round 20 (elastic remainders).
+  M235: { basis: "physics", why: "vane paddle (paddle.ts): follower drag bracketed between a dead-load upper bound and a cos-incidence lower bound inside the declared drag data; trips at alarm flow, quiet below; quasi-static-no-flutter assumed" },
+  M205: { basis: "declared", why: "weir diaphragm (elastic-valves.ts): line pressure on the declared effective area; closure against the weir and return on the record's unloading curve" },
+  M206: { basis: "declared", why: "pinch sleeve (elastic-valves.ts): closure as contact on the declared record; the thin-ring model refuses itself at closure (fold strain ≥ t/(g − t))" },
+  M212: { basis: "declared", why: "spring-return diaphragm actuator (elastic-valves.ts): full stroke over the supply range, stem rest per bench-range signal with friction, return; metal-plate physics validates sub-mm strokes only" },
+  M231: { basis: "declared", why: "deluge latch (elastic-valves.ts): differential area as a rigid reading, the diaphragm's force and area declared; holds set, trips, resets" },
+  M218: { basis: "declared", why: "peristaltic hose (elastic-pumps.ts): occlusion at the thinnest wall, roller load, volume per turn, fold-strain fatigue by rainflow; a thin-ring hose is refused (fold strain ≈ 0.72)" },
+  M219: { basis: "declared", why: "AODD (elastic-pumps.ts): net drive in every stroke cell, volume per stroke from effective area, diaphragm life on the declared record" },
+  M222: { basis: "declared", why: "progressing cavity (elastic-pumps.ts): seal lines hold while residual interference after declared compression set exceeds the minimum, Moineau volume, lining life" },
+  M349: { basis: "declared", why: "spider coupling (spider.ts): torque–wind-up band, misalignment in domain, jaws never meet metal-to-metal (contact witnessed when they do)" },
 };
 /** Judgement: vehicle rows are checked by kind 'vehicle', not as chains. Built ones need VEHICLE. */
 export const JUDGED_VEHICLE: Record<string, Need> = {
