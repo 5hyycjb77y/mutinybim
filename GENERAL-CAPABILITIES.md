@@ -20,4 +20,4 @@ Transmission rows declare the exact ideal law and any independent uncertainty. A
 
 ## Acceptance
 
-A positive result requires complete tiling, branch continuity, all stated requirements and all included pairs. Keep a verified prefix on stops. The reader must rederive evidence from the supplied question and refuse changed geometry, malformed trees and unsupported claims. Benchmark each migrated fixture against its previous scope. Count a row only with a passing replay and explicit limits. A successful family example never retires an entire census list.
+A positive result requires complete tiling, joined branches, all stated requirements and all included pairs. Keep a verified prefix on stops. The reader must rederive evidence from the supplied question and refuse changed geometry, malformed trees and unsupported claims. Benchmark each migrated fixture against its previous scope. Count a row only with a passing replay and explicit limits. A successful family example never retires an entire census list.
