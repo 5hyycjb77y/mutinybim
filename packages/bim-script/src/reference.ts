@@ -1268,8 +1268,8 @@ export function kitNamespaceCatalog(maxTopics = 5): readonly KitNamespaceSummary
 export function formatKitNamespaceLine(summary: KitNamespaceSummary): string {
   if (!summary.namespace) return summary.names.join(",");
   return summary.topics.length > 0
-    ? `${summary.namespace} (${summary.count}): ${summary.topics.join(", ")}`
-    : `${summary.namespace} (${summary.count}): ${summary.names.slice(0, 5).join(", ")}`;
+    ? `${summary.namespace} (${summary.count}): ${summary.topics.join(",")}`
+    : `${summary.namespace} (${summary.count}): ${summary.names.slice(0, 5).join(",")}`;
 }
 
 /** Namespaces closest to a misspelled namespace guess. */

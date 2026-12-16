@@ -284,6 +284,8 @@ describe("script-sent-once", () => {
     );
     const treatment = await c.call("bim_script_reference", { example: "acoustic-treatment" });
     expect(treatment).toMatchObject({ example: "acoustic-treatment", source: expect.stringContaining("acoustics.panel") });
+    const reflection = await c.call("bim_script_reference", { example: "reflection-paths" });
+    expect(reflection).toMatchObject({ example: "reflection-paths", source: expect.stringContaining("acoustics.listeningMap") });
 
     const routesNs = await c.call("bim_script_reference", { namespace: "routes" });
     expect(routesNs).toMatchObject({ namespace: "routes", compact: true });
