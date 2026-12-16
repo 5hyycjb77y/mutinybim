@@ -2459,6 +2459,7 @@ export interface CompactClashFinding {
   readonly subject?: string;
 }
 export interface ClashReport {
+  readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";
   readonly total: number;

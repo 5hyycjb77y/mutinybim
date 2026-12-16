@@ -34,6 +34,7 @@ import { importedPipeSize } from "./pipe-size";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { LINKED_HOST, NO_HOST_IN_FILE } from "./host-from-shape";
 import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, layerStack } from "./shape";
+import { unevenLayers } from "./uneven-layers";
 import { cutTop, withoutTopCuts } from "./wall-top";
 import { OUTLINE_WITH_HOLES, TOP_CUTS, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
@@ -146,8 +147,9 @@ const wall: ImportRuleDef = {
     const uncut = p.geometry.unread === TOP_CUTS ? withoutTopCuts(p.geometry) : null;
     const cuts = uncut?.cuts ?? null;
     const geometry = uncut?.geometry ?? p.geometry;
-    // One solid; or one solid per material layer, side by side, whose footprint together is the wall's.
-    const layers = layerStack(geometry);
+    // One solid; or one solid per material layer, side by side, whose footprint together is the wall's (or, when the
+    // layers don't all end in the same place, nearly is).
+    const layers = layerStack(geometry) ?? unevenLayers(geometry);
     const prism = layers ?? verticalPrism(geometry);
     if (!prism) {
       const run = cuts ? null : pieceRun(geometry);
