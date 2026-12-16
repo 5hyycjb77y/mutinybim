@@ -5,6 +5,9 @@ import { DEFAULT_GROUP_ID, executeCommand, withUpgradePolicy, type Command, type
 import { readFieldSummary } from '@permitzip/bim-pack-architecture'
 import { ReflectionOverlay } from '../src/editor/architecture/ReflectionOverlay'
 
+// Build the full Showcase fixture once, outside the timed interaction with the overlay.
+const model = createShowcaseDemoModel('room-response')
+
 function shortImpulse() {
   // Direct is frame 4. The remaining 272 frames at 24 kHz end before W03's 11.34 ms return.
   const wav = Buffer.alloc(44 + 276 * 2)
@@ -25,7 +28,6 @@ function shortImpulse() {
 }
 
 it('preserves a checked recording and A through invalid geometry or a changed seat group, withholding stale results', async () => {
-  const model = createShowcaseDemoModel('room-response')
   const viewer = { canvasPointOf: () => null, onCameraChange: () => () => undefined }
   const overlay = (state: ModelState) => <ReflectionOverlay model={state} viewer={viewer}
     services={{ editBlocked: null, submit: () => null }} close={() => undefined} />
