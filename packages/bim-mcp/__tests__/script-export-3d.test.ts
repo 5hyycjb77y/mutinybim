@@ -12,6 +12,17 @@ import { defineScript, documents, runScript, sliceModel } from "@permitzip/bim-s
 import { exportScriptRequests } from "../src/scripts/export-files";
 import { localScriptFileExporter } from "../src/local/export-files";
 
+/** Triangles in a GLB's indexed (or plain) primitives, read from its JSON chunk without import limits. */
+function glbTriangles(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const doc = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + view.getUint32(12, true)))) as {
+    meshes: { primitives: { indices?: number; attributes: { POSITION: number } }[] }[];
+    accessors: { count: number }[];
+  };
+  return doc.meshes.flatMap((m) => m.primitives)
+    .reduce((n, p) => n + doc.accessors[p.indices ?? p.attributes.POSITION]!.count / 3, 0);
+}
+
 describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
   afterEach(() => setPartMeshProvider(null));
 
@@ -107,8 +118,8 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
       expect(glbFull.mime).toBe("model/gltf-binary");
       expect(glbFull.sizeBytes).toBeGreaterThan(glbSingle.sizeBytes);
       const fullGlbBytes = new Uint8Array(await readFile(glbFull.filePath!));
-      const parsedFull = readGltf(fullGlbBytes, { mmPerUnit: 1000, upAxis: "y" });
-      expect(parsedFull.indices.length / 3).toBeGreaterThan(parsedGlb.indices.length / 3);
+      // The whole Showcase is past the one-body import cap (readGltf), so count its triangles from the GLB itself.
+      expect(glbTriangles(fullGlbBytes)).toBeGreaterThan(parsedGlb.indices.length / 3);
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
