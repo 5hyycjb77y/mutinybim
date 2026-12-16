@@ -15,6 +15,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      fresh_worktree:
+        description: Run the stock-only fresh worktree attribution screen on the designated fork branch
+        type: boolean
+        default: false
+      fresh_expected_head:
+        description: Approved exact pilot commit SHA (fresh_worktree only)
+        type: string
+        required: false
       perf_1m:
         description: Also run the perf grid at a million elements (bim-perf-1m, about an hour)
         type: boolean
@@ -39,9 +47,65 @@ env:
   INSTALL: "if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi"
 
 jobs:
+  fresh-worktree-attribution:
+    name: Fresh worktree attribution (fork only)
+    if: github.event_name == 'workflow_dispatch' && inputs.fresh_worktree && !inputs.perf_1m && github.repository == '5hyycjb77y/mutinybim' && github.ref == 'refs/heads/codex/fresh-worktree-1216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: fresh-worktree-1216-fork
+      cancel-in-progress: false
+    env:
+      EXPECTED_HEAD: ${{ inputs.fresh_expected_head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - name: Bound the approved attribution-only job
+        env:
+          FRESH_RUNNER_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$FRESH_RUNNER_CLASS" = github-hosted
+          [[ "$EXPECTED_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          test "$EXPECTED_HEAD" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^)" = 2aedd37c00dc5f63eb275bc7772eb43ff894ae34
+          test "$(node -v)" = v22.23.5
+          test -z "$(git status --porcelain)"
+          test "$(sha256sum package-lock.json | cut -d ' ' -f 1)" = 4b2666e8132c9a260d69b7fc82015f1b2dde32267da4b5a6e62bf21f5bb7e831
+          python3 -B .github/scripts/fresh-worktree/workflow_guard.py preflight
+      - name: Stock attribution only
+        env:
+          FRESH_RUNNER_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          rc=0
+          python3 -B .github/scripts/fresh-worktree/attribution.py --source "$GITHUB_WORKSPACE" --scratch "$RUNNER_TEMP/fresh-worktree" --out "$RUNNER_TEMP/fresh-worktree-evidence" >"$RUNNER_TEMP/fresh-worktree-private.log" 2>&1 || rc=$?
+          printf '%s\n' "$rc" >"$RUNNER_TEMP/fresh-worktree-status.txt"
+          printf 'Stock runner exit %s (public receipt follows).\n' "$rc"
+          exit "$rc"
+      - name: Build sanitized public receipt
+        if: always()
+        env:
+          FRESH_RUNNER_CLASS: ${{ runner.environment }}
+        run: python3 -B .github/scripts/fresh-worktree/workflow_guard.py receipt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: fresh-worktree-stock-receipt
+          path: ${{ runner.temp }}/fresh-worktree-public/*.json
+          if-no-files-found: warn
+          retention-days: 7
+
   lint:
     name: Lint and boundary checks
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.fresh_worktree && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -82,7 +146,7 @@ jobs:
 
   typecheck:
     name: Typecheck
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.fresh_worktree && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -113,7 +177,7 @@ jobs:
 
   test:
     name: Unit tests (${{ matrix.shard }}/2)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.fresh_worktree && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -168,7 +232,7 @@ jobs:
 
   model-server:
     name: Model server (typecheck, Docker build)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.fresh_worktree && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -201,7 +265,7 @@ jobs:
 
   script-runner:
     name: Script runner container (Docker build, sealed run)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.fresh_worktree && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -238,7 +302,7 @@ jobs:
 
   secret-scan:
     name: Secret scan
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.fresh_worktree && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -281,7 +345,7 @@ jobs:
   # Budgets: docs/perf/mutinybim-budgets.json.
   bim-perf-1m:
     name: Perf 1M (on request)
-    if: github.event_name == 'workflow_dispatch' && inputs.perf_1m
+    if: ${{ !inputs.fresh_worktree && (github.event_name == 'workflow_dispatch' && inputs.perf_1m) }}
     runs-on: ${{ vars.PERF_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 150
     env:
@@ -339,7 +403,7 @@ jobs:
   summary:
     name: CI summary
     needs: [lint, typecheck, test, model-server, script-runner, secret-scan]
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: ${{ !inputs.fresh_worktree && (always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,0 +1,52 @@
+{
+  "base": "2aedd37c00dc5f63eb275bc7772eb43ff894ae34",
+  "builds": {
+    "@jest/test-sequencer/build/index.js": "a9df62d53062c5c64a2c0534c2e07b7426edce25477af1d0efa8e04d7119dc0f",
+    "@jest/transform/build/index.js": "79b2957e4681b4d436e19d479eb750d27f9e7f8bd76941fa147cbd7222ef3ad5",
+    "jest-config/build/index.js": "52b8c1f3b79c8be6d9e2b535ce5b0e57debbf6b9134d8e612849be296b11fbc3",
+    "jest-haste-map/build/index.js": "ae945ee1cb1434e946f041ec67528edc7f4f41f45752a93f8d7d1440a28bfab0",
+    "jest-runtime/build/index.js": "67bbedbf3a45bf7d6b06fa4e8a3911a0ac8c1abcd4f31d703ae36df77a084e0b"
+  },
+  "fixed_indices": [
+    2,
+    1,
+    0,
+    4,
+    3
+  ],
+  "identity": "fe5579ab7366f064ebdfefd3e7e0ac286616d2c832e1de24007851037d174dbb",
+  "node": "v22.23.5",
+  "npm": "10.9.9",
+  "paths": [
+    "packages/bim-calc/__tests__/c10-calc-jurisdiction.test.ts",
+    "packages/bim-library/__tests__/formula-contract.test.ts",
+    "packages/bim-pack/__tests__/c5p-pack-contract.test.ts",
+    "packages/bim-editor/__tests__/computed-field-text.test.ts",
+    "packages/bim-grid/__tests__/virtual.test.ts"
+  ],
+  "source": {
+    "jest.config.cjs": "9bfca07bcac3a393efa1a60c693b9729b5f82a8b6997bd9f88afeb1b7741252f",
+    "package-lock.json": "4b2666e8132c9a260d69b7fc82015f1b2dde32267da4b5a6e62bf21f5bb7e831",
+    "packages/bim-calc/__tests__/c10-calc-jurisdiction.test.ts": "94445f9a7acd322e2e6f88dab488913258c2ec7af49ab41769c135270123ec87",
+    "packages/bim-editor/__tests__/computed-field-text.test.ts": "180e4ff9768ef1e5401bdb82d19cabb9b6ed60ff54c4cfdd4b383fc0a5493b4e",
+    "packages/bim-grid/__tests__/virtual.test.ts": "3b71a12132d4df0bc45be3d8949f1faf1c893e8536449ae58f3fdadf7e801073",
+    "packages/bim-library/__tests__/formula-contract.test.ts": "0cd3bbdc17b14795952101632a7a8b61003f96d6f48e31ba98fd15053bdb21df",
+    "packages/bim-pack/__tests__/c5p-pack-contract.test.ts": "d2540b99e6335a7d71083d11cb70fdf77babc98e64e4081ccb4afbbe9e014245",
+    "tools/jest/esbuild-transform.cjs": "db3bfa9a86feb806bfaa159c293b10fd1688025e5ffe787e90f57e22141e1aac",
+    "tools/jest/polyfills.cjs": "13e2c58fe0dd4b17acfb19090d47e7896fc0f7c0b4b5f77c2fdea80cfbe98e45",
+    "tools/jest/setup.cjs": "9244e855840c12c4d7cc1c6c962c08c13225f7b9a06641b6f48c0f05a57c5a8e"
+  },
+  "versions": {
+    "@babel/core": "8.1.7",
+    "@babel/plugin-transform-modules-commonjs": "8.1.5",
+    "@jest/test-sequencer": "30.5.2",
+    "@jest/transform": "30.5.2",
+    "babel-plugin-jest-hoist": "30.5.0",
+    "esbuild": "0.28.2",
+    "jest": "30.5.2",
+    "jest-config": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
+    "jest-haste-map": "30.5.1",
+    "jest-runtime": "30.5.2"
+  }
+}
