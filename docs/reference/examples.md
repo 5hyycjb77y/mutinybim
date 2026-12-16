@@ -1982,6 +1982,14 @@ Run it: `npm run example -- plumbing-riser`, or paste it to an assistant connect
  * into a 2 in. vent stack, and tags the building drain with its size,
  * slope and the fixture units it carries towards the outfall.
  *
+ * Reading the numbers: each row in FIXTURES carries two figures that never
+ * cross over. `dfu` is the drainage fixture unit count, and the drain sizing
+ * calc (`plumbing.size_drain`) reads it to pick the floor branch, the stack
+ * and the building drain, in nominal inches. `wsfu` is the water supply
+ * fixture unit count, and it feeds the separate `plumbing.hunter_demand`
+ * calc, whose answer is a water demand in gpm. The two totals are not
+ * interchangeable, and the demand result is in gpm, not fixture units.
+ *
  * The routes in this script are made in the same run. A later script tapping
  * an existing branch should include "run_segment" and "run_fitting" in
  * reads.kinds. Read the branch's level fact, not its area, when interpreting
@@ -2137,6 +2145,10 @@ export default defineScript({
     ctx.editSteps(circuits.command);
 
     // The panel's loads with the code's demand factors, and its schedule on a sheet printed by the same rules.
+    // Two numbers come back for the same loads. `connectedVa` is the panel's total connected load, the plain
+    // sum of what is on it. `demand.demandVa` is what the selected rules (`loads.rules.id`, the NEC 220 demand
+    // factors for the edition asked for) make of those same loads. Both are VA, and the demand figure is not a
+    // second circuit or an extra load to add on top: it is the connected load after the factors.
     const loads = ctx.read<{ connectedVa: number; demand: { demandVa: number }; rules: { id: string } }>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
     const schedule = documents.formSchedule(ctx, { kind: "panel", name: "Panel LP-1 schedule", element: panel.id, rules: loads.rules.id });
     const sheet = documents.sheet(ctx, { number: "E-601", name: "Panel schedules" });
@@ -2187,6 +2199,44 @@ export default defineScript({
     });
     equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@1" });
     ctx.label("P2 is a panelboard");
+  },
+});
+```
+
+## Draco coffee table
+
+Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.
+
+Run it: `npm run example -- draco-coffee-table --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/draco-coffee-table.ts`](../../packages/bim-script/examples/draco-coffee-table.ts).
+
+```ts
+/**
+ * Inspect the coffee table in Design Studio 104 on A-101. Open the saved
+ * "3D — Studio coffee table" view to see its marble top and brass tripod.
+ * Supply a replacement GLB URI only on a disposable Showcase copy. Both
+ * the studio and mezzanine tables share this type and its plan symbol.
+ */
+import { defineScript, rendering } from "@permitzip/bim-script";
+
+const typeId = "showcase:coffee-table-marble@1";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part_type"] },
+  parameters: {
+    uri: { type: "text", label: "Replacement GLB URI (leave blank to inspect)", default: "", maxLength: 400 },
+  },
+  run(ctx, { uri }) {
+    const table = ctx.model.find(typeId);
+    if (table?.kind !== "part_type") {
+      ctx.report("Coffee table", "Open the Showcase model and look for Design Studio 104 on A-101.");
+      return;
+    }
+    ctx.report("Coffee table", { typeId, format: table.definition.visualAsset?.format, solids: table.definition.geometry.length });
+    if (uri.trim()) {
+      ctx.note({ publicNote: "Replace the shared coffee table mesh and keep its plan symbol and fallback solids." });
+      rendering.attachVisualAsset(ctx, typeId, { uri: uri.trim(), format: "glb" });
+    }
   },
 });
 ```

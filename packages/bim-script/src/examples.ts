@@ -231,6 +231,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["change type", "panelboard", "disconnect", "single line", "equipment"],
   },
   {
+    name: "draco-coffee-table",
+    title: "Draco coffee table",
+    builds: "Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.",
+    fixture: "showcase",
+    topics: ["coffee table", "draco", "glb", "visual asset", "rendering", "furniture", "showcase"],
+  },
+  {
     name: "undo-delete-keeps-phase",
     title: "Undo a deletion in a different group and phase",
     builds: "On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.",
