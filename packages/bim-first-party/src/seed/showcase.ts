@@ -1,3 +1,4 @@
+import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { roundBore } from "@permitzip/bim-kernel";
 import {
   AUTO_TAG_CATEGORIES,
@@ -1275,7 +1276,14 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "save_part_types",
       types: [
-        ...SHOWCASE_PART_TYPES.map((t) => ({ typeId: t.id, definition: t.definition })),
+        // A-101, Studio 104. Exercise real Draco decoding while retaining the
+        // existing plan symbol and fallback solids for offline viewers.
+        ...SHOWCASE_PART_TYPES.map((t) => ({
+          typeId: t.id,
+          definition: t.id === SHOWCASE_COFFEE_TABLE.id
+            ? { ...t.definition, visualAsset: { format: "glb" as const, uri: DRACO_COFFEE_TABLE_URI } }
+            : t.definition,
+        })),
         ...[rg, eg, swb, hpnl, xfmr, lpnl, discFused, discNf30, rec, gfci, quad, floorRec, floorQuad, nema620, twistLock, hardwired, sw1, sw3, swD, occ, exit, linearPendant, exitCombo, waterMeter, rpz, expTank, recircPump, floorCo, vtr, roofDrain, manhole, gasMeter, gasReg, sedimentTrap, whGasTankless, condNeutralizer].map((t) => ({
           typeId: t.id,
           definition: t.definition,
@@ -2936,6 +2944,20 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
+    {
+      type: "create_3d_view",
+      viewId: "view-3d-studio-table",
+      name: "3D — Studio coffee table",
+      projection: "perspective",
+      camera: {
+        eye: { x: 13450, y: 6030, z: 970 },
+        target: { x: 12348, y: 6875, z: 245 },
+        up: { x: 0, y: 0, z: 1 },
+        fovDeg: 55,
+        orthoHeightMm: 1600,
+      },
+    },
+    { type: "set_view_properties", viewId: "view-3d-studio-table", props: { discipline: "architecture", visualStyle: "realistic", detailLevel: "fine" } },
     {
       type: "create_3d_view",
       viewId: "view-3d-walkthrough-studio",
