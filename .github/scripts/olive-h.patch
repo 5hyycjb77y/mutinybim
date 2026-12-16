@@ -1,0 +1,39 @@
+--- a/packages/bim-first-party/src/seed/showcase-visual-assets.ts
++++ b/packages/bim-first-party/src/seed/showcase-visual-assets.ts
+@@ -1672,5 +1672,8 @@
+     tagFields: [],
+     source: src(),
+-    visualAsset: SHOWCASE_LOUNGE_SOFA_VISUAL(),
++    // Importing the curated catalog should not build Showcase meshes. Each builder memoizes its result.
++    get visualAsset() {
++      return SHOWCASE_LOUNGE_SOFA_VISUAL();
++    },
+   },
+ };
+@@ -1706,5 +1709,7 @@
+     tagFields: [],
+     source: src(),
+-    visualAsset: SHOWCASE_LOUNGE_ARMCHAIR_VISUAL(),
++    get visualAsset() {
++      return SHOWCASE_LOUNGE_ARMCHAIR_VISUAL();
++    },
+   },
+ };
+@@ -1740,5 +1745,7 @@
+     tagFields: [],
+     source: src(),
+-    visualAsset: SHOWCASE_COFFEE_TABLE_VISUAL(),
++    get visualAsset() {
++      return SHOWCASE_COFFEE_TABLE_VISUAL();
++    },
+   },
+ };
+@@ -1776,5 +1783,7 @@
+     tagFields: [],
+     source: src(),
+-    visualAsset: SHOWCASE_OLIVE_TREE_VISUAL(),
++    get visualAsset() {
++      return SHOWCASE_OLIVE_TREE_VISUAL();
++    },
+   },
+ };

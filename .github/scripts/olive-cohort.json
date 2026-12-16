@@ -1,0 +1,68 @@
+{
+  "base": "2aedd37c00dc5f63eb275bc7772eb43ff894ae34",
+  "pods": {
+    "ordinary": [
+      "packages/bim-calc/__tests__/c10-calc-jurisdiction.test.ts",
+      "packages/bim-library/__tests__/formula-contract.test.ts",
+      "packages/bim-pack/__tests__/c5p-pack-contract.test.ts",
+      "packages/bim-editor/__tests__/computed-field-text.test.ts",
+      "packages/bim-grid/__tests__/virtual.test.ts"
+    ],
+    "bare": [
+      "packages/bim-kernel/__tests__/a13a-bare-kernel-walls.test.ts",
+      "packages/bim-pack-mechanical/__tests__/c6m-refuse-without-mechanical.test.ts"
+    ],
+    "showcase": [
+      "packages/bim-first-party/__tests__/c6k-first-party-install.test.ts",
+      "packages/bim-first-party/__tests__/showcase-demo.test.ts",
+      "packages/bim-first-party/__tests__/showcase-visual-assets.test.ts"
+    ]
+  },
+  "sha256": {
+    "packages/bim-calc/__tests__/c10-calc-jurisdiction.test.ts": "94445f9a7acd322e2e6f88dab488913258c2ec7af49ab41769c135270123ec87",
+    "packages/bim-library/__tests__/formula-contract.test.ts": "0cd3bbdc17b14795952101632a7a8b61003f96d6f48e31ba98fd15053bdb21df",
+    "packages/bim-pack/__tests__/c5p-pack-contract.test.ts": "d2540b99e6335a7d71083d11cb70fdf77babc98e64e4081ccb4afbbe9e014245",
+    "packages/bim-editor/__tests__/computed-field-text.test.ts": "180e4ff9768ef1e5401bdb82d19cabb9b6ed60ff54c4cfdd4b383fc0a5493b4e",
+    "packages/bim-grid/__tests__/virtual.test.ts": "3b71a12132d4df0bc45be3d8949f1faf1c893e8536449ae58f3fdadf7e801073",
+    "packages/bim-kernel/__tests__/a13a-bare-kernel-walls.test.ts": "88a16f4b599eb6b91bd62ebc50fbc142c3c2b46f307dbe11d123724d0d0a46c3",
+    "packages/bim-pack-mechanical/__tests__/c6m-refuse-without-mechanical.test.ts": "07d46409cb9ccf392b77d760f070cf51389f6dd11b646e768236f67807d621ae",
+    "packages/bim-first-party/__tests__/c6k-first-party-install.test.ts": "ab442e2aca3d51c5b99f7ed601de9d8db73dad5fa30e0961d8e569fc56bf129d",
+    "packages/bim-first-party/__tests__/showcase-demo.test.ts": "d91c0a0717630528758a53a1cdc7da3bf4fa3b9b369f66599334c18157d9193b",
+    "packages/bim-first-party/__tests__/showcase-visual-assets.test.ts": "dcd7a3751adb63509056106849c935290e040ac79c43d2be6e6e32425e0467ce",
+    "package-lock.json": "4b2666e8132c9a260d69b7fc82015f1b2dde32267da4b5a6e62bf21f5bb7e831",
+    "jest.config.cjs": "9bfca07bcac3a393efa1a60c693b9729b5f82a8b6997bd9f88afeb1b7741252f",
+    "tools/jest/esbuild-transform.cjs": "db3bfa9a86feb806bfaa159c293b10fd1688025e5ffe787e90f57e22141e1aac",
+    "tools/jest/setup.cjs": "9244e855840c12c4d7cc1c6c962c08c13225f7b9a06641b6f48c0f05a57c5a8e",
+    "tools/jest/polyfills.cjs": "13e2c58fe0dd4b17acfb19090d47e7896fc0f7c0b4b5f77c2fdea80cfbe98e45"
+  },
+  "orders": {
+    "empty": [
+      "AH",
+      "HA",
+      "AH",
+      "HA",
+      "AH",
+      "HA"
+    ],
+    "prefilled": [
+      "HA",
+      "AH",
+      "HA",
+      "AH",
+      "HA",
+      "AH"
+    ]
+  },
+  "environment": {
+    "packages/bim-calc/__tests__/c10-calc-jurisdiction.test.ts": "node",
+    "packages/bim-library/__tests__/formula-contract.test.ts": "node",
+    "packages/bim-pack/__tests__/c5p-pack-contract.test.ts": "node",
+    "packages/bim-editor/__tests__/computed-field-text.test.ts": "jsdom",
+    "packages/bim-grid/__tests__/virtual.test.ts": "jsdom",
+    "packages/bim-kernel/__tests__/a13a-bare-kernel-walls.test.ts": "node",
+    "packages/bim-pack-mechanical/__tests__/c6m-refuse-without-mechanical.test.ts": "node",
+    "packages/bim-first-party/__tests__/c6k-first-party-install.test.ts": "node",
+    "packages/bim-first-party/__tests__/showcase-demo.test.ts": "node",
+    "packages/bim-first-party/__tests__/showcase-visual-assets.test.ts": "node"
+  }
+}

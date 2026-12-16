@@ -15,6 +15,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      olive_h:
+        description: Run only the isolated fork H comparison
+        type: boolean
+        default: false
       perf_1m:
         description: Also run the perf grid at a million elements (bim-perf-1m, about an hour)
         type: boolean
@@ -39,9 +43,37 @@ env:
   INSTALL: "if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi"
 
 jobs:
+  olive-h:
+    name: H acceptance (fork only)
+    if: github.event_name == 'workflow_dispatch' && inputs.olive_h && github.repository == '5hyycjb77y/mutinybim' && github.ref == 'refs/heads/codex/olive-h-acceptance-1216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - name: Paired stock Jest commands
+        env:
+          MUTINYBIM_PERF_BUDGETS: relative
+        run: python3 -u .github/scripts/olive-h.py
+      - name: Record all attempts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: olive-h-results
+          path: ${{ runner.temp }}/olive-evidence
+          retention-days: 7
+          if-no-files-found: warn
+
   lint:
     name: Lint and boundary checks
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.olive_h && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -82,7 +114,7 @@ jobs:
 
   typecheck:
     name: Typecheck
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.olive_h && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -113,7 +145,7 @@ jobs:
 
   test:
     name: Unit tests (${{ matrix.shard }}/2)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.olive_h && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -168,7 +200,7 @@ jobs:
 
   model-server:
     name: Model server (typecheck, Docker build)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.olive_h && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -201,7 +233,7 @@ jobs:
 
   script-runner:
     name: Script runner container (Docker build, sealed run)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.olive_h && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -238,7 +270,7 @@ jobs:
 
   secret-scan:
     name: Secret scan
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.olive_h && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -281,7 +313,7 @@ jobs:
   # Budgets: docs/perf/mutinybim-budgets.json.
   bim-perf-1m:
     name: Perf 1M (on request)
-    if: github.event_name == 'workflow_dispatch' && inputs.perf_1m
+    if: github.event_name == 'workflow_dispatch' && !inputs.olive_h && inputs.perf_1m
     runs-on: ${{ vars.PERF_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 150
     env:
@@ -339,7 +371,7 @@ jobs:
   summary:
     name: CI summary
     needs: [lint, typecheck, test, model-server, script-runner, secret-scan]
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: always() && !inputs.olive_h && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
