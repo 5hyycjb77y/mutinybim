@@ -24,13 +24,15 @@ function glbTriangles(bytes: Uint8Array): number {
 }
 
 describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
+  // Both exports read the same Showcase. Build it once before timing the export operations.
+  const model = createShowcaseDemoModel("showcase-export-3d-test");
+
   afterEach(() => setPartMeshProvider(null));
 
   it("exports a single showcase equipment object (by mark) and the full showcase model to fine-detail GLB, OBJ, and STL", async () => {
     const engine = await nodeManifoldEngine();
     setPartMeshProvider(new MeshCache(engine));
 
-    const model = createShowcaseDemoModel("showcase-export-3d-test");
     const firstPart = Object.values(model.elements).find((e) => e.kind === "part" && e.mark.trim().length > 0);
     expect(firstPart).toBeDefined();
     if (!firstPart || firstPart.kind !== "part") return;
@@ -126,7 +128,6 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
   });
 
   it("supports host persistence callbacks returning download URLs", async () => {
-    const model = createShowcaseDemoModel("showcase-export-url-test");
     const saved: string[] = [];
     let receipt: unknown;
     const results = await exportScriptRequests(
