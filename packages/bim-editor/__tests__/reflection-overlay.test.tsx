@@ -110,3 +110,27 @@ it('uses a shared refusal and disables playback for a pair missing acoustic evid
   expect(alert.querySelector('[data-slot="alert-description"]')?.textContent).toContain('Not proven')
   expect((screen.getByText('Play current') as HTMLButtonElement).disabled).toBe(true)
 })
+
+it('follows a renamed study group without switching the captured seats', () => {
+  const groupId = 'other-room'
+  const edit = (state: ModelState, command: Command) => {
+    const result = withUpgradePolicy(() => true, () => executeCommand(state, command))
+    if (!result.ok) throw new Error(result.error.message)
+    return result.model
+  }
+  const created = edit(model, { type: 'create_group', groupId, name: 'Studio A' })
+  const split = edit(created, {
+    type: 'assign_elements_to_group', groupId, ids: ['seat-201-S5', 'seat-201-S6', 'ac-201-W05'],
+  })
+  const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
+  const overlay = (state: ModelState) => <ReflectionOverlay model={state} viewer={viewer}
+    services={{ editBlocked: null, submit: () => null }} close={() => undefined} />
+  const { rerender } = render(overlay(split))
+  const option = screen.getByRole('option', { name: 'Studio A' }) as HTMLOptionElement
+  fireEvent.change(screen.getByLabelText('Study group'), { target: { value: option.value } })
+  expect((screen.getByLabelText('Speaker') as HTMLSelectElement).value).toBe('seat-201-S5')
+  rerender(overlay(edit(split, { type: 'update_group', groupId, name: 'Studio B' })))
+  expect(screen.queryByRole('option', { name: 'Studio A' })).toBeNull()
+  expect((screen.getByRole('option', { name: 'Studio B' }) as HTMLOptionElement).selected).toBe(true)
+  expect((screen.getByLabelText('Speaker') as HTMLSelectElement).value).toBe('seat-201-S5')
+})

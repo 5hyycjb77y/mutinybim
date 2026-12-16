@@ -186,12 +186,15 @@ export function ReflectionOverlay(props: Props) {
   const [groups] = useState(() => scopes(props.model))
   const [index, setIndex] = useState(0)
   const group = groups[index]
+  const { groupById } = organizationOf(props.model)
   const frame = (children: ReactNode) => <aside className="absolute top-3 left-3 z-10 flex max-h-[92%] w-80 max-w-[90%] flex-col gap-2 overflow-auto rounded-lg border bg-background p-3 text-xs shadow-md" data-testid="reflection-study">
     <div className="flex items-center justify-between"><strong className="text-sm">Reflection paths</strong>
       <Button size="sm" variant="ghost" aria-label="Close reflection paths" onClick={props.close}><X /></Button>
     </div>
     {groups.length > 1 && <NativeSelect aria-label="Study group" value={index} onChange={(e) => setIndex(Number(e.target.value))}>
-      {groups.map((g, i) => <option value={i} key={g.name}>{g.name}</option>)}
+      {groups.map((g, i) => <option value={i} key={g.id}>
+        {groupById.get(g.id)?.entry.name ?? `${g.name} (removed)`}
+      </option>)}
     </NativeSelect>}
     {children}
   </aside>
