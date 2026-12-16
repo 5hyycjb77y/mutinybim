@@ -1,18 +1,22 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { payloadDigest } from '@permitzip/bim-kernel'
 import {
   earlyTrace, MAX_WAVE_BYTES, samePositions, octaveDecay, previewImpulse, readMonoWave, roomResponse,
   checkReadingFile, compareDecay, readFieldSummary, reviewReading, type FieldReading,
   type MonoWave, type ResponsePreview,
 } from '@permitzip/bim-pack-architecture'
-import { Button, Input, Label, NativeSelect } from '@permitzip/bim-ui'
+import { Alert, AlertDescription, Button, Input, Label, NativeSelect } from '@permitzip/bim-ui'
 import { ListeningMap, type SeatMapProps } from './ListeningMap'
 import { listeningLoop, renderListeningClip, testSound } from './response-audio'
 
 type Trace = ReturnType<typeof earlyTrace>
 type Capture = { summary: FieldReading; checked: boolean; wave?: MonoWave }
+
+function Unproven({ children }: { children: ReactNode }) {
+  return <Alert><AlertDescription>Not proven · {children}</AlertDescription></Alert>
+}
 
 // Validate the compact UTF-8 payload that will be downloaded, including reopened records.
 function captureSummary(json: string) {
@@ -96,7 +100,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
     <a download="room-reading.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(summary))}>Save original summary</a>
   </Button>
   if (result.status === 'Not proven') return <>
-    <p role="alert">Not proven · {result.reason}</p>
+    <Unproven>{result.reason}</Unproven>
     {download}
   </>
   const response = result
@@ -205,7 +209,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
       </div>}
     </div>)}
     <p className="text-muted-foreground">{response.arrivals.length ? 'Top row in Hz. Below, 1.00 equals direct pressure. Assumes mirror reflections with no late tail.' : 'Direct only. No selected panel returned a path.'}</p>
-    {!current && <p>Not proven · check bands and timing. Preview needs all six coefficients in 0–1 and returns inside 100 ms.</p>}
+    {!current && <Unproven>check bands and timing. Preview needs all six coefficients in 0–1 and returns inside 100 ms.</Unproven>}
     <div className="flex flex-wrap gap-1">
       <Button size="sm" disabled={!current || reading} onClick={() => current && play(current, 'current')}>Play current</Button>
       {previous && <Button size="sm" variant="outline" onClick={() => play(previous, 'A')}>Play A</Button>}
@@ -276,7 +280,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
         </Label>}
         {review && review.status !== 'Not proven' ? <>
           <p>Operator association · unverified. Calibrated level and isolation unknown.</p>
-          {summary.air === 'Unknown' && <p>Not proven · ventilation setting missing.</p>}
+          {summary.air === 'Unknown' && <Unproven>ventilation setting missing.</Unproven>}
           {review.status === 'Timing only' && capture?.checked && <div className="space-y-1 rounded-md border p-2 tabular-nums" data-testid="return-residual">
             <strong>{response.arrivals.find((a) => a.panelId === review.panelId)?.mark || review.panelId} · timing only</strong>
             <p>Marked +{review.markedMs.toFixed(3)} ms · model +{review.predictedMs.toFixed(3)} ms</p>
@@ -295,7 +299,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
           </table>}
           {summary.decay && capture?.checked && <>
             <Button size="sm" variant="outline" onClick={() => setPinnedDecay(summary)}>{pinnedDecay ? 'Replace decay A' : 'Pin decay A'}</Button>
-            {comparison?.status === 'Not proven' && <p>Not proven · {comparison.reason}</p>}
+            {comparison?.status === 'Not proven' && <Unproven>{comparison.reason}</Unproven>}
             {comparison?.status === 'Reported B minus A' && <table className="w-full text-right tabular-nums">
               <caption>Reported B minus A · seconds</caption>
               <thead><tr><th>Hz</th><th>EDT</th><th>T20</th><th>T30</th></tr></thead>
@@ -304,10 +308,10 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
               </tr>)}</tbody>
             </table>}
           </>}
-        </> : <p role="alert">Not proven · {review?.reason}</p>}
+        </> : <Unproven>{review?.reason}</Unproven>}
         {download}
       </>}
     </details>
-    {error && <p role="alert">{error}</p>}
+    {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
   </div>
 }

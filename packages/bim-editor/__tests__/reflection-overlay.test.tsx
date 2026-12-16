@@ -28,7 +28,7 @@ function shortImpulse() {
 }
 
 it('preserves a checked recording and A through invalid geometry or a changed seat group, withholding stale results', async () => {
-  const viewer = { canvasPointOf: () => null, onCameraChange: () => () => undefined }
+  const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
   const overlay = (state: ModelState) => <ReflectionOverlay model={state} viewer={viewer}
     services={{ editBlocked: null, submit: () => null }} close={() => undefined} />
   const { rerender } = render(overlay(model))
@@ -58,6 +58,7 @@ it('preserves a checked recording and A through invalid geometry or a changed se
     if (!changed.ok) throw new Error(changed.error.message)
     rerender(overlay(changed.model))
     expect(screen.getByRole('alert').textContent).toContain('Not proven')
+    expect(screen.getByRole('alert').getAttribute('data-slot')).toBe('alert')
     expect(screen.queryByTestId('listening-map')).toBeNull()
     expect(screen.queryByText('Play through import')).toBeNull()
     expect(download()).toBe(original)
@@ -66,4 +67,46 @@ it('preserves a checked recording and A through invalid geometry or a changed se
     expect(screen.getByText('Play through import')).toBeTruthy()
     expect(download()).toBe(original)
   }
+})
+
+it('limits revalidation to the captured group and refuses an added seat', () => {
+  const unrelated = model.elements['dc-rack-dh1-A1']
+  const seat = model.elements['seat-201-S1']
+  if (unrelated?.kind !== 'part' || seat?.kind !== 'part' || !seat.groupId) throw new Error('Showcase groups missing')
+  const readType = jest.fn(() => unrelated.typeId)
+  const source = { ...model, elements: { ...model.elements, [unrelated.id]: { ...unrelated, get typeId() { return readType() } } } }
+  const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
+  const overlay = (state: ModelState) => <ReflectionOverlay model={state} viewer={viewer}
+    services={{ editBlocked: null, submit: () => 'Exchange refused' }} close={() => undefined} />
+  const { rerender } = render(overlay(source))
+  expect(readType).toHaveBeenCalled()
+  const changed = withUpgradePolicy(() => true, () => executeCommand(source, {
+    type: 'create_group', groupId: 'other-room', name: 'Other room',
+  }))
+  if (!changed.ok) throw new Error(changed.error.message)
+  readType.mockClear()
+  rerender(overlay(changed.model))
+  expect(readType).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Exchange types'))
+  const alert = screen.getByRole('alert')
+  expect(alert.getAttribute('data-slot')).toBe('alert')
+  expect(alert.querySelector('[data-slot="alert-description"]')?.textContent).toBe('Exchange refused')
+  const added = withUpgradePolicy(() => true, () => executeCommand(changed.model, {
+    type: 'assign_elements_to_group', ids: ['vanity-l1'], groupId: seat.groupId!,
+  }))
+  if (!added.ok) throw new Error(added.error.message)
+  rerender(overlay(added.model))
+  expect(screen.getByRole('alert').textContent).toContain('Group membership changed')
+  expect(screen.queryByText('Exchange types')).toBeNull()
+})
+
+it('uses a shared refusal and disables playback for a pair missing acoustic evidence', () => {
+  const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
+  render(<ReflectionOverlay model={model} viewer={viewer}
+    services={{ editBlocked: null, submit: () => null }} close={() => undefined} />)
+  fireEvent.click(screen.getByText('Room response'))
+  fireEvent.change(screen.getByLabelText('Listener'), { target: { value: 'seat-201-S5' } })
+  const alert = screen.getByRole('alert')
+  expect(alert.querySelector('[data-slot="alert-description"]')?.textContent).toContain('Not proven')
+  expect((screen.getByText('Play current') as HTMLButtonElement).disabled).toBe(true)
 })

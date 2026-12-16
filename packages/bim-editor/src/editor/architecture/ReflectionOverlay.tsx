@@ -1,10 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
-import { elementsOfKind, organizationOf, partGroupName, type ModelState } from '@permitzip/bim-kernel'
+import { explicitGroupMemberIds, organizationOf, partGroupName, type ModelState } from '@permitzip/bim-kernel'
 import { listeningMap, roomResponse, exchangeTreatment, reflectionPaths, treatmentTakeoff, TREATMENT_GROUP } from '@permitzip/bim-pack-architecture'
 import { measure, measureIn, type Measure } from '@permitzip/bim-units'
-import { Button, Label, NativeSelect } from '@permitzip/bim-ui'
+import { Alert, AlertDescription, Button, Label, NativeSelect } from '@permitzip/bim-ui'
 import { ArrowLeftRight, X } from 'lucide-react'
 import { RoomResponse } from './RoomResponse'
 import type { WorkflowServices } from '../contributions/types'
@@ -14,21 +14,27 @@ type Paths = Extract<ReturnType<typeof reflectionPaths>, { status: 'Geometry onl
 type Props = { model: ModelState; viewer: Viewer; services: Pick<WorkflowServices, 'submit' | 'editBlocked'>; close: () => void }
 const metres = (x: Measure) => measureIn(x, 'm').toFixed(3) + ' m'
 
-// Capture IDs once at open. A moved or deleted member cannot silently become a different seat.
-function scopes(model: ModelState) {
-  const groups = new Map<string, { id: string; name: string; seats: string[]; panels: string[] }>()
-  const org = organizationOf(model)
-  for (const p of elementsOfKind(model.elements, 'part')) {
-    if (!p.groupId || p.planned) continue
+type StudyGroup = { id: string; name: string; seats: string[]; panels: string[] }
+
+// The shared membership index follows local and remote revisions. Only classify the requested group.
+function studyGroup(model: ModelState, id: string): StudyGroup | null {
+  const name = organizationOf(model).groupById.get(id)?.entry.name
+  if (!name) return null
+  const seats: string[] = [], panels: string[] = []
+  for (const member of explicitGroupMemberIds(model.elements, id)) {
+    const p = model.elements[member]
+    if (p?.kind !== 'part' || p.planned) continue
     const type = model.elements[p.typeId]
-    const name = org.groupById.get(p.groupId)?.entry.name
-    if (!name || type?.kind !== 'part_type') continue
-    const group = groups.get(p.groupId) ?? { id: p.groupId, name, seats: [], panels: [] }
-    if (partGroupName(type.definition) === TREATMENT_GROUP) group.panels.push(p.id)
-    else if (!p.host && !p.planeId) group.seats.push(p.id)
-    groups.set(p.groupId, group)
+    if (type?.kind !== 'part_type') continue
+    if (partGroupName(type.definition) === TREATMENT_GROUP) panels.push(p.id)
+    else if (!p.host && !p.planeId) seats.push(p.id)
   }
-  return [...groups.values()].filter((g) => g.seats.length >= 2 && g.panels.length)
+  return seats.length >= 2 && panels.length ? { id, name, seats, panels } : null
+}
+
+// Capture study IDs once at open. A moved or deleted member cannot silently become a different seat.
+function scopes(model: ModelState) {
+  return organizationOf(model).groups.map(({ id }) => studyGroup(model, id)).filter((g) => g !== null)
 }
 
 function sameMembers(original: string[], live: string[]) {
@@ -43,7 +49,7 @@ function mark(model: ModelState, id: string) {
 
 function Rays({ paths, viewer, from, to }: { paths: Paths; viewer: Viewer; from: string; to: string }) {
   const [, repaint] = useReducer((n: number) => n + 1, 0)
-  useEffect(() => viewer.onCameraChange(repaint), [viewer])
+  useEffect(() => viewer.onProjectionChange(repaint), [viewer])
   const project = (q: Paths['speakerMm']) => viewer.canvasPointOf(q.x, q.y, q.z)
   const a = project(paths.speakerMm), b = project(paths.listenerMm)
   if (!a || !b) return null
@@ -75,7 +81,7 @@ function Rays({ paths, viewer, from, to }: { paths: Paths; viewer: Viewer; from:
   </svg>
 }
 
-function Study({ model, viewer, services, group, frame }: Props & { frame: (children: ReactNode) => ReactNode; group: ReturnType<typeof scopes>[number] }) {
+function Study({ model, viewer, services, group, frame }: Props & { frame: (children: ReactNode) => ReactNode; group: StudyGroup }) {
   const [ids] = useState(() => {
     const order = (a: string, b: string) => mark(model, a).localeCompare(mark(model, b))
     return { seats: [...group.seats].sort(order), panels: [...group.panels].sort(order) }
@@ -90,7 +96,7 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
     speakerId: from, listenerId: to, height: measure('length', 1200, 'mm'), panelIds: ids.panels,
   }), [ids, from, to])
   const paths = useMemo(() => {
-    const live = scopes(model).find((g) => g.id === group.id)
+    const live = studyGroup(model, group.id)
     if (!live || !sameMembers(ids.seats, live.seats) || !sameMembers(ids.panels, live.panels)) {
       return { status: 'Not proven' as const, reason: 'Group membership changed. Restore the group or reopen Reflection paths.' }
     }
@@ -170,7 +176,7 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
         {choose('Panel B', ids.panels, second, (id) => setPair([first, id]), first)}
       </div>
       <Button size="sm" onClick={swap} disabled={!!services.editBlocked}><ArrowLeftRight />Exchange types</Button>
-      {(error || services.editBlocked) && <p role="alert">{error || services.editBlocked}</p>}
+      {(error || services.editBlocked) && <Alert variant="destructive"><AlertDescription>{error || services.editBlocked}</AlertDescription></Alert>}
     </>}
     <p className="text-muted-foreground">X-ray geometry · Only the chosen panels are checked for obstructions. Sound levels are unknown.</p>
   </>)

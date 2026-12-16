@@ -219,7 +219,7 @@ export interface WorkflowServices {
   /** Show proposed parts as ghosts in the plan (null clears). */
   readonly previewParts: (ghosts: readonly ProposalGhost[] | null) => void
   /** Project world points onto the active 3D canvas. Overlays do not own the camera. */
-  readonly view3d?: Pick<ModelViewer3D, 'canvasPointOf' | 'onCameraChange'>
+  readonly view3d?: Pick<ModelViewer3D, 'canvasPointOf' | 'onProjectionChange'>
   /** Display or clear a trade-agnostic 3D false-color scalar heatmap overlay over floors/workplanes. */
   readonly setScalarHeatmap?: (overlay: ScalarHeatmapOverlay | null) => void
   /** Set active 3D scene light emitters (glowing emitter lenses + physical spotlights rendered in evening/night/blackout presets). */

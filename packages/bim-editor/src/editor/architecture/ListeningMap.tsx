@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Button } from '@permitzip/bim-ui'
+import { Alert, AlertDescription, Button } from '@permitzip/bim-ui'
 import { compareListeningMaps, type ListeningMap as MapData } from '@permitzip/bim-pack-architecture'
 
 export type SeatMapProps = {
@@ -14,7 +14,7 @@ export function ListeningMap({ seats, map, select, baseline, speaker, listener }
   listener: string
 }) {
   const result = useMemo(() => compareListeningMaps(baseline, map), [baseline, map])
-  if (result.status === 'Not proven') return <p>Not proven · {result.reason}</p>
+  if (result.status === 'Not proven') return <Alert><AlertDescription>Not proven · {result.reason}</AlertDescription></Alert>
   const { directions: counts } = result
   const symbol = { Changed: 'Δ', Same: '=', 'Not proven': '?', 'Seat changed': '↔' }
   return <details className="space-y-1" data-testid="listening-map">
