@@ -4326,6 +4326,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "An edit to a shared part type (`set_parameters` with `scope: \"type\"`, or saving a changed type) counts as an edit to every placed part of that type: a decision on any of them blocks it under `strictProvenance` until superseded in the same script.",
       "If `bim_run_script` stops with `blocking_decisions`, surface the locked decision's `publicNote` and confirm with the engineer before calling `ctx.decisions.supersede({ determinationId, value, reasoning, publicNote, decidedBy })` in the same script as the edit.",
       "When a preview reports `detail_impacts`, review the flagged detail views (`linkedElementIds`), update their callouts/linework if needed, and advance `lastReviewedRevision` via `set_view_properties`.",
+      "A preview lists the earlier decisions the change reaches by count and id: `governance.decisions` has `not_superseded_ids` (review or supersede these; the first ten also by title in `not_superseded_titles`), `superseded_ids` and `subject_ids`. When `may_be_truncated` is true, counts cover only the `returned` records and the total is unknown. Before applying, pass a few listed decision ids in `reads.ids` and inspect each with `ctx.model.get(id)`.",
     ],
     uses: [
       "ctx.decisions.why",
@@ -4336,7 +4337,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "ctx.note",
       "documents.linkedDetails",
     ],
-    topics: ["provenance", "strictProvenance", "decision", "determination", "supersede", "blocking_decisions", "publicNote", "privateNote", "storybook", "detail staleness", "detail_impacts", "linkedDetails"],
+    topics: ["provenance", "strictProvenance", "decision", "determination", "supersede", "blocking_decisions", "publicNote", "privateNote", "storybook", "detail staleness", "detail_impacts", "linkedDetails", "decision_impacts", "governance", "compact preview"],
     example: layout(`    const part = parts.part("Water Heater", { type: "50 gal", category: "mechanical_equipment" });\n    part.cylinder({ diameter: units.in(22), length: units.in(58), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Water heater type", types: [{ typeId: "example.wh.50", definition: part.build() }] });\n    const wh = equipment.place(ctx, { level: "L1", type: "example.wh.50", at: { x: units.ft(6), y: units.ft(6) }, mark: "WH-1" });\n    const detId = ctx.decisions.record({ subject: { kind: "element", id: wh.id }, key: "sizing_basis", value: "50 gal electric", title: "WH-1 capacity basis", reasoning: "Sized for fixture peak demand.", publicNote: "50 gal electric basis per fixture demand.", privateNote: "Internal QA: confirm submittal clearance.", decidedBy: "K. Engineer, PE", confidence: "high" });\n    ctx.note({ publicNote: "Placed WH-1 and recorded initial sizing basis.", privateNote: "Internal QA: follow up on electrical feed." });\n    ctx.report("Provenance", { detId, whyCount: ctx.decisions.why(wh.id).storybook.length, linkedDetails: documents.linkedDetails(ctx, wh.id) });\n    ctx.label("Place WH-1 with decision provenance");`, '{ levels: true, kinds: ["part", "determination", "view", "sheet", "viewport"] }'),
   },
   {
