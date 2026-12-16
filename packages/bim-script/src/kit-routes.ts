@@ -1,12 +1,15 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   asElementId,
+  catalogKey,
   collectBranchElements,
   collectRiserElements,
   collectRunElements,
   fittingFamilies,
   legalRunAngles,
   lengthText,
+  linkAdapterId,
+  linkDesign,
   planOrthogonalLRoute,
   unitSystemOf,
   reviewRouteSelection,
@@ -186,14 +189,18 @@ export interface DuctBankHandle {
   readonly depth: Measure;
 }
 
-/** The conduit's outside diameter from the add-on's product table, or its trade size where the table has none. */
+/** Spacing needs the product envelope. Nominal trade size alone cannot establish clearance. */
 function conduitOdMm(ctx: ScriptContext, size: RunSize): number {
   if (size.shape !== "conduit") throw new ScriptRunError("A duct bank is made of conduit: give `size: routes.conduit(units.in(4), \"pvc\")`.");
   const got = ctx.read<{ products?: readonly { type: string; ductBank: boolean; sizes: readonly { tradeSizeMm: number; outsideDiameterMm: number | null }[] }[]; refused?: string }>("electrical.conduit_products", { type: size.conduitType });
-  const product = got.products?.[0];
+  const product = got.products?.find((p) => p.type === size.conduitType);
   if (product && !product.ductBank) throw new ScriptRunError(`${size.conduitType.toUpperCase()} isn't laid in duct banks; use rigid conduit (PVC, RMC or IMC).`);
   const row = product?.sizes.find((r) => Math.abs(r.tradeSizeMm - size.tradeSizeMm) < 0.5);
-  return row?.outsideDiameterMm ?? size.tradeSizeMm;
+  const od = row?.outsideDiameterMm;
+  if (od == null || !Number.isFinite(od) || od <= 0) {
+    throw new ScriptRunError(got.refused ?? `No outside diameter for this ${size.conduitType.toUpperCase()} trade size. Choose a tabulated rigid conduit size before spacing a duct bank`);
+  }
+  return od;
 }
 
 /** `pts` offset `by` mm to the left of travel, square to each leg, mitred at the turns. */
@@ -316,6 +323,12 @@ function riserSeed(ctx: ScriptContext, ref: RiserRef, helper: string): RiserColl
   return collected;
 }
 
+function serviceLink(ctx: ScriptContext, linkId: string) {
+  const link = ctx.model.get(linkId);
+  if (link.kind !== "service_link") throw new ScriptRunError(`Expected a service link ID, got ${link.kind} ${linkId}.`);
+  return link;
+}
+
 export const routes = {
   /**
    * Every part, segment and fitting reachable from `seeds`, and the segments
@@ -327,6 +340,21 @@ export const routes = {
    */
   reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability {
     return onWorking(ctx, "routes.reachableFrom", (model) => runReachability(model, options));
+  },
+  /** Replace a service link's physical segment list. An empty list clears the assignment. */
+  assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void {
+    ctx.edit({ type: "edit_service_link", linkId, realizedBy: [...segmentIds] });
+  },
+  /** Read the current assignment, including this script's edits. A partial route may be assigned. */
+  serviceRuns(ctx: ScriptContext, linkId: string): readonly string[] {
+    return [...(serviceLink(ctx, linkId).realizedBy ?? [])];
+  },
+  /** Compare service catalogue names with the same rules as the model. */
+  catalogKey,
+  /** Read only the active adapter's design, applying the kernel's legacy fallback. */
+  serviceDesign(ctx: ScriptContext, linkId: string, adapter: string): unknown {
+    const link = serviceLink(ctx, linkId);
+    return linkAdapterId(link) === adapter ? linkDesign(link, adapter) : undefined;
   },
   /** Review the selected native graph without modifying it or assuming its open ends are faults. */
   reviewSelection(ctx: ScriptContext, input: RouteReviewInput) {
@@ -374,6 +402,9 @@ export const routes = {
    * branch, `angleDeg` selects a 45° lateral or a square takeoff. Pass `fittings`
    * (e.g. `{ branch_rect: { family: "duct.tee.rect_vanes" } }`, `"duct.tee.bullhead"`,
    * `"duct.wye.pants"`, `"duct.tee.rect"`) to pick a specific SMACNA takeoff family.
+   * A branch is on its trunk's system unless an add-on lets the branch's service
+   * leave the trunk's (`SERVICE_BRANCH_POINT`): a vent run may leave a sanitary, grease waste or
+   * indirect waste pipe (an air admittance valve on its trap arm).
    */
   branch(
     ctx: ScriptContext,

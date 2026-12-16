@@ -2,7 +2,7 @@ import { stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DEFAULT_SETTINGS, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, hostedIds, isDeterminationRecord, recordsOfKinds, slabCutKinds, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchRef, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, hostedIds, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, recordsOfKinds, slabCutKinds, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchRef, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import {
@@ -991,6 +991,7 @@ type RunClashesInput =
       readonly structure_clearance_in?: number;
       readonly max_findings?: number;
       readonly skip_rules?: readonly string[];
+      readonly only_rules?: readonly string[];
     };
 
 function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?: string): RawClashReportOptions | null {
@@ -1007,7 +1008,8 @@ function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?:
   if (raw.enabled === false) return null;
   return {
     scope: raw.scope ?? "touched",
-    ruleset: raw.ruleset ?? "coordination",
+    // Named rules are looked for in every rule set unless the caller names one (as checks.clashes does).
+    ruleset: raw.ruleset ?? (raw.only_rules ? "issue" : "coordination"),
     ...(raw.types ? { types: raw.types } : {}),
     ...(raw.min_severity ? { minSeverity: raw.min_severity } : {}),
     detail: raw.detail ?? "compact",
@@ -1018,6 +1020,7 @@ function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?:
     ...(raw.structure_clearance_in !== undefined ? { structureClearanceIn: raw.structure_clearance_in } : {}),
     ...(raw.max_findings !== undefined ? { maxFindings: raw.max_findings } : {}),
     ...(raw.skip_rules ? { skipRules: raw.skip_rules } : {}),
+    ...(raw.only_rules ? { onlyRules: raw.only_rules } : {}),
   };
 }
 
@@ -1215,6 +1218,35 @@ function stoppedBody(
 }
 
 const fallbackBranchActions = sessionBranchActions();
+
+/** A preview is advisory. Compare only explicit Main tombstones, since a
+ * sheet absent on Main can legitimately have been created on this branch. */
+async function rebaseMarkupWarning(helpers: ScriptToolHelpers, extra: unknown, projectId: string, run: RunOnModel): Promise<string | undefined> {
+  const branch = run.branchRef;
+  if (!branch) return undefined;
+  const existing = orphanedMarkups(run.head, "whole-model");
+  const previous = markupOwnerWarning(existing);
+  const excluded = new Set(existing.map(finding => finding.markupId));
+  const combine = (warning: string) => previous ? previous + " " + warning : warning;
+  const marks = elementsOfKind(run.head.elements, "drawing_item").filter(item => !item.deleted && item.shape === "markup" && !excluded.has(item.id));
+  if (!marks.length) return previous || undefined;
+  const unknown = "Could not compare markup owners with Main. Run markups.orphaned(ctx) after rebasing.";
+  try {
+    return await helpers.withModel(extra, { project_id: projectId, model_id: branch.baseModelId, branch: "main" }, async session => {
+      const main = session.model();
+      if (main.modelId !== branch.baseModelId) return combine(unknown);
+      const affected = marks.filter(item => {
+        const owner = main.elements[item.ownerId];
+        return owner?.kind === "sheet" && owner.deleted;
+      });
+      const first = affected[0];
+      if (!first) return previous || undefined;
+      return combine(`Main Rev ${main.revision} retired sheet ${first.ownerId}. Check ${first.id} (${first.markup?.status ?? "open"}) before rebasing. Markups at risk of being omitted: ${affected.length}.`);
+    });
+  } catch {
+    return combine(unknown);
+  }
+}
 
 function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel): string | null {
   if (!run.branchesAvailable) return NO_BRANCHES_MESSAGE;
@@ -1675,22 +1707,22 @@ function optInHint(): { readonly opt_in_add_ons?: string; readonly carried_add_o
 }
 
 const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
-  start_here: 'bim_script_reference({example:"<name>"})',
+  start_here: '{example:"<name>"}',
   // Keep the lookup name and omit the title only when it repeats the name.
   examples: KIT_EXAMPLES.map(({ name, title }) => (name.replaceAll("-", " ").toLowerCase() === title.toLowerCase() ? name : `${name}: ${title}`)),
   workflow: "bim_check_output->bim_run_script->bim_apply_output",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
-  read_more: "stage|namespace(+search)|search|topic|command|example",
+  read_more: "stage|namespace(+search)|search|topic|command",
   module: '@permitzip/bim-script: export default defineScript({kind,reads,parameters,run})',
   kit: kitIndexLines(),
   ...(reads.length ? { addon_reads: reads } : optInHint()),
   tasks: Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name])),
   rules: {
     levels: "ctx.model.levels()",
-    parts: "parts.part + ctx.parts.define -> equipment.place",
-    reads: "walls for spaces, segments/fittings/systems for routes",
+    parts: "parts.part+ctx.parts.define->equipment.place",
+    reads: "spaces:walls, routes:segments/fittings/systems",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff, not hand-drawn schematics/tables",
+    native_first: "Prefer documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },
@@ -2316,6 +2348,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       structure_clearance_in: z.number().min(0).max(24).optional(),
       max_findings: z.number().int().min(1).max(100).optional(),
       skip_rules: z.array(z.string().min(1).max(60)).max(40).optional(),
+      only_rules: z.array(z.string().min(1).max(60)).min(1).max(40).optional(),
     })
     .strict();
 
@@ -2689,11 +2722,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ? "Branch actions require model_id."
             : validateBranchActionLive(got.output.branchAction, run);
           const ok = got.check.ok && liveProblem === null;
+          const ownerWarning = ok && !args.level && !args.zone && got.output.branchAction.action === "rebase_from_main"
+            ? await rebaseMarkupWarning(helpers, extra, args.project_id, run)
+            : undefined;
           const body = {
             status: ok ? "previewed" : "has_issues",
             kind: "branch_action" as const,
             label: got.output.label,
             branch_action: got.output.branchAction,
+            ...(ownerWarning ? { markup_warning: ownerWarning } : {}),
             ...branchMeta,
             checks: checkLines(got.check),
             ...report,
