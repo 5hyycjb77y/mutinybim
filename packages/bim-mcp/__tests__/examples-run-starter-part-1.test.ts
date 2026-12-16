@@ -15,7 +15,7 @@ describe("examples: the starter-model check is split without gaps", () => {
     const parts = Array.from({ length: STARTER_PARTS }, (_, i) => starterExamples(i + 1));
     expect(parts.flat().sort()).toEqual(KIT_EXAMPLES.map((x) => x.name).sort());
     for (const part of parts) expect(part.length).toBeGreaterThan(0);
-    const files = readdirSync(__dirname).filter((f) => /^examples-starter-\d+\.test\.ts$/.test(f)).sort();
-    expect(files).toEqual(Array.from({ length: STARTER_PARTS }, (_, i) => `examples-starter-${i + 1}.test.ts`));
+    const files = readdirSync(__dirname).filter((f) => /^examples-run-starter-part-\d+\.test\.ts$/.test(f)).sort();
+    expect(files).toEqual(Array.from({ length: STARTER_PARTS }, (_, i) => `examples-run-starter-part-${i + 1}.test.ts`));
   });
 });

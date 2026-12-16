@@ -5,8 +5,13 @@
  * and was the longest suite in CI (#1202).
  *
  * An example's part comes from a hash of its name, so adding an example
- * never moves the others. examples-starter-1.test.ts checks that the parts
+ * never moves the others. examples-run-starter-part-1.test.ts checks that the parts
  * cover the catalogue exactly once.
+ *
+ * Jest's --shard sorts files by the SHA-1 of their path and gives shard 1
+ * the lower half. examples-run, scale-equivalence and assistant-scripts
+ * all hash high (shard 2 of 2); these three file names hash below 0x08, so
+ * they land on shard 1 and carry this load to the other job.
  */
 import { resolve } from "node:path";
 import type { BimElement } from "@permitzip/bim-kernel";

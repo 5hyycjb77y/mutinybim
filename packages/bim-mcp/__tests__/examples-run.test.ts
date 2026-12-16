@@ -64,7 +64,7 @@ describe("examples: every showcase script runs through the core tools", () => {
   });
 
   // "Also runs on a new model, using the Level 1 it starts with" for every example is in
-  // examples-starter-*.test.ts, split so Jest can spread it over workers and shards (#1202).
+  // examples-run-starter-part-*.test.ts, split so Jest can spread it over workers and shards (#1202).
 
   it("feeder-schedule checks the active design before editing the shared type", async () => {
     const model = createShowcaseDemoModel("feeder-schedule-design");
