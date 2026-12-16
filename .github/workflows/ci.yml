@@ -155,7 +155,8 @@ jobs:
           MUTINYBIM_PERF_BUDGETS: relative
         run: |
           $REPORT --kind jest --name "Jest" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
-            npx jest --shard=${{ matrix.shard }}/2 --maxWorkers=2 --workerIdleMemoryLimit=1GB \
+            npx jest --testSequencer=./tools/jest/ci-sequencer.cjs \
+              --shard=${{ matrix.shard }}/2 --maxWorkers=2 --workerIdleMemoryLimit=1GB \
               --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
       - name: Upload the full log
         if: failure() || cancelled()
