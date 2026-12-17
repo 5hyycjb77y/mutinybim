@@ -1,0 +1,92 @@
+diff --git a/packages/bim-moves/__tests__/pave-chain.test.ts b/packages/bim-moves/__tests__/pave-chain.test.ts
+--- a/packages/bim-moves/__tests__/pave-chain.test.ts
++++ b/packages/bim-moves/__tests__/pave-chain.test.ts
+@@ -7,11 +7,30 @@
+  * tampered ones.
+  */
+ import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+-import { chainCellBox, paveChain, type PaveChainFixture, type PaveChainRequest, type PaveChainWitness } from "../src/geometry/pave-chain";
++import { writeFileSync } from "node:fs";
++import { join } from "node:path";
++import { createHash } from "node:crypto";
++import { chainCellBox, digReports, paveChain, type PaveChainFixture, type PaveChainRequest, type PaveChainWitness } from "../src/geometry/pave-chain";
+ import { checkPaveChainWitness, paveChainSha, type PaveChainWitnessIn } from "../src/geometry/pave-chain-witness";
+ import { excavatorFixture, gantryFixture, wallJibFixture } from "../src/geometry/pave-chain-templates";
+ import { pave3 } from "../src/geometry/pave3";
+ 
++// Diagnostic-only output. Record numeric bits before JSON can turn -0 into 0.
++function saveDig(name: string, value: unknown) {
++  const hashes = createHash("sha256"), block = Buffer.alloc(65536);
++  let used = 0, numbers = 0;
++  const bytes = JSON.stringify(value, (_key, x) => {
++    if (typeof x === "number") {
++      block.writeDoubleBE(x, used);
++      used += 8; numbers++;
++      if (used === block.length) { hashes.update(block); used = 0; }
++    }
++    return x;
++  });
++  hashes.update(block.subarray(0, used));
++  writeFileSync(join(process.env.DIG_OUT!, name + ".json"), bytes, { flag: "wx" });
++  return { numbers, numericSha: hashes.digest("hex") };
++}
+ type P = [number, number];
+ const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
+ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+@@ -126,19 +145,40 @@
+   });
+ 
+   it("the dig envelope row: met, short (into the power-line keep-out, witnessed), not proven, and Refine resolves it", () => {
+-    const met = paveChain(EXC(3), MET);
++    // Diagnostic overlay only. Keep the untouched test for paired wall-clock timings.
++    const phases: Record<string, unknown>[] = [];
++    const initial = digReports.length;
++    const solve = (name: string, level: number, request: PaveChainRequest) => {
++      const start = process.hrtime.bigint();
++      const answer = paveChain(EXC(level), request);
++      const elapsed = process.hrtime.bigint() - start;
++      const w = answer.witness;
++      phases.push({ name, phase: "solve", level, ns: String(elapsed), ...answer.stats,
++        ...saveDig(name, answer), report: digReports[digReports.length - 1],
++        count: w.count, digest: w.digest, inputsDigest: w.inputsDigest, row: w.row?.status });
++      return answer;
++    };
++    const verify = (name: string, witness: PaveChainWitness) => {
++      const start = process.hrtime.bigint();
++      const result = check(witness);
++      const elapsed = process.hrtime.bigint() - start;
++      phases.push({ name, phase: "reader", ns: String(elapsed), result, ...saveDig(name + "-reader", result) });
++      return result;
++    };
++    const met = solve("met", 3, MET);
+     expect(met.witness.row).toMatchObject({ status: "met" });
+-    expect(check(met.witness)).toMatchObject({ status: "ok", row: "met" });
+-    const short = paveChain(EXC(3), SHORT), cell = short.witness.cells[short.witness.row!.witness.cells[0]!]!;
++    expect(verify("met", met.witness)).toMatchObject({ status: "ok", row: "met" });
++    const short = solve("short", 3, SHORT), cell = short.witness.cells[short.witness.row!.witness.cells[0]!]!;
+     expect(short.witness.row).toMatchObject({ status: "short" });
+     expect(cell.verdict === "blocked" && EXC(3).obstacles[cell.contact[5]]!.id).toBe("power-line-keep-out");
+-    expect(check(short.witness)).toMatchObject({ status: "ok", row: "short" });
+-    const coarse = paveChain(EXC(3), EDGE), fine = paveChain(EXC(4), EDGE);
++    expect(verify("short", short.witness)).toMatchObject({ status: "ok", row: "short" });
++    const coarse = solve("coarse", 3, EDGE), fine = solve("fine", 4, EDGE);
+     expect(coarse.witness.row).toMatchObject({ status: "not_proven" });
+-    expect(check(coarse.witness)).toMatchObject({ status: "ok", row: "not_proven" });
++    expect(verify("coarse", coarse.witness)).toMatchObject({ status: "ok", row: "not_proven" });
+     expect(fine.witness.row).toMatchObject({ status: "met" });
+-    expect(check(fine.witness)).toMatchObject({ status: "ok", row: "met" });
+-    expect(paveChain(EXC(2), [[50, 70], [-60, -40], [0, 10]]).witness.row).toMatchObject({ status: "not_proven", witness: { cells: [] } });
++    expect(verify("fine", fine.witness)).toMatchObject({ status: "ok", row: "met" });
++    expect(solve("outside", 2, [[50, 70], [-60, -40], [0, 10]]).witness.row).toMatchObject({ status: "not_proven", witness: { cells: [] } });
++    saveDig("phases", { initial, reports: digReports, phases });
+   });
+ 
+   it("shared corners change nothing but the work: byte-identical witness, fewer trig evaluations", () => {
+@@ -187,6 +227,7 @@
+ describe("pave-chain witness: tampers", () => {
+   const short3 = paveChain(EXC(3), SHORT).witness, base = short3;
+   const nil = paveChain(EXC(2), MET).witness;
++  saveDig("collection", digReports.slice());
+   const idx = (w: PaveChainWitness, v: string) => w.cells.findIndex((c) => c.verdict === v);
+   const t = (f: (w: any) => void, w: PaveChainWitness = base) => { const x = clone(w); f(x); return check(reseal(x)); };
+   const NA = 3 * 4; // pieces × obstacles

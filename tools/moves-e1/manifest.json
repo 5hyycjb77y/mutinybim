@@ -1,0 +1,35 @@
+{
+  "base": "14daf3c5d1379132c1ce0ade5710247b84f1003f",
+  "case": "the dig envelope row: met, short (into the power-line keep-out, witnessed), not proven, and Refine resolves it",
+  "files": {
+    "E1.patch": "deb9a4868c28908b695bb343d84c177ba6fdb0f083297ca5405b963a7e8a588b",
+    "observe-E1.patch": "93b94c879bafeb67dc383a5555b407855762c3b2971f6fdc2aef4b0b5122b4b2",
+    "observe-stock.patch": "ff3335723d65e36017359227192dcba484d70538b1461e5219f9271fd95d473d",
+    "observe-test.patch": "cb3dc49ed5469bd1ec799dd3443d5381674041b641ee6273f4ece6c80388e28a",
+    "reconstruct.py": "ff6c1cbb3a14a967ba3acb99bc48a3ff63e40745d0df4692571320dbac59ef4c",
+    "run.py": "4808bb33809eae9684157446e2ebb6b0c29e131c3aa4ef2cdeeaaedc1d06a9d2",
+    "verify.py": "273080c1df91ab1f3e299d54c7913c8a8840cb3f6a485528675420f7f254780c"
+  },
+  "fullName": "pave-chain: the excavator (boom, stick, bucket) the dig envelope row: met, short (into the power-line keep-out, witnessed), not proven, and Refine resolves it",
+  "layouts": {
+    "E1": {
+      "packages/bim-moves/__tests__/pave-chain.test.ts": "2d8f4a94cf2604e5a570d65ac5a33cc2554ea4bbbb641f97141aa390824056f5",
+      "packages/bim-moves/src/geometry/pave-chain.ts": "2c63448d72d6ad33c49013dbd1d283c177e9763b065dc0cc52251775e3cfd435"
+    },
+    "stock": {
+      "packages/bim-moves/__tests__/pave-chain.test.ts": "2d8f4a94cf2604e5a570d65ac5a33cc2554ea4bbbb641f97141aa390824056f5",
+      "packages/bim-moves/src/geometry/pave-chain.ts": "c1f0eced3e7da479f44219cccb0a186c959cd96ff754ccf330ceb6e2f015a8da"
+    }
+  },
+  "lock": "e9fb2b120c34561c2e76ec730a3b59b6ab9c1c93",
+  "overlayTrees": {
+    "E1": "04d1d9fbff1533622bf9d6724aea1f3e9ad353ad",
+    "stock": "ae60b729cd419703d828e99f8ebaa86bca01116e"
+  },
+  "reader": "933a339c2d4da9a234baec773108606d78e9103006e7c8741ec3685f211742e6",
+  "stockTree": "2f26095519d68f49f99fb5ded8878b2850e50769",
+  "trees": {
+    "E1": "45fc41ac5cdee408ad1d5dcff462e4ea16d31b97",
+    "stock": "2f26095519d68f49f99fb5ded8878b2850e50769"
+  }
+}
