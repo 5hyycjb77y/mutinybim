@@ -1,13 +1,13 @@
 name: Fork pilot screens
+run-name: Pilot ${{ inputs.lane }} at ${{ inputs.expected_head }}
 
-# Dormant on the pilot branch. No caller and no manual event until review.
-# Activation requires a reviewed workflow_dispatch change and a frozen lane.
 on:
-  workflow_call:
+  workflow_dispatch:
     inputs:
       lane:
         required: true
-        type: string
+        type: choice
+        options: [B, I, S]
       expected_head:
         required: true
         type: string
@@ -22,8 +22,7 @@ defaults:
 jobs:
   screen:
     if: >-
-      ${{ false &&
-          github.event_name == 'workflow_dispatch' &&
+      ${{ github.event_name == 'workflow_dispatch' &&
           github.repository == '5hyycjb77y/mutinybim' &&
           github.ref == 'refs/heads/codex/hill-pilots-1216' &&
           inputs.expected_head == github.sha &&

@@ -1,0 +1,15 @@
+[
+  "--- a/packages/bim-first-party/__tests__/showcase-rule-settings-1128.test.ts",
+  "+++ b/packages/bim-first-party/__tests__/showcase-rule-settings-1128.test.ts",
+  "@@ -41,7 +41,9 @@",
+  "     expect(plain.filter((f) => f.rule === STALE)).toEqual([expect.objectContaining({ severity: \"warning\", elementIds: stale[0]?.elementIds })]);",
+  "     // Nothing else moved: the project's settings change that one finding's severity.",
+  "     const key = (f: { id: string; severity: string }) => `${f.id}|${f.severity}`;",
+  "-    const changed = check(model).map(key).filter((k) => !new Set(plain.map(key)).has(k));",
+  "+    const projectKeys = check(model).map(key);",
+  "+    const plainKeys = new Set(plain.map(key));",
+  "+    const changed = projectKeys.filter((k) => !plainKeys.has(k));",
+  "     expect(changed).toEqual([`${stale[0]?.id}|error`]);",
+  "   });",
+  " "
+]

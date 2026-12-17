@@ -55,10 +55,11 @@ def inventory(data, paths):
 def red_frame(text, column, root):
     """Only a real frame for this checkout qualifies. Reject a basename-only match."""
     path = 'packages/bim-grid/src/virtual.ts'
-    return ('GRID_EMPTY_7DC1' in text and 'is empty for no rows' in text and
-            any(re.search(r'^\s*at .*?(?:\(|\s)' + re.escape(prefix+path) +
-                          ':15:' + str(column) + r'\)?\s*$', text, re.MULTILINE)
-                for prefix in ('', str(root)+'/')))
+    frames = re.findall(r'^\s*at (?:.*? \()?([^()\n]*' + re.escape(path) +
+                        r'):(\d+):(\d+)\)?\s*$', text, re.MULTILINE)
+    return bool('GRID_EMPTY_7DC1' in text and 'is empty for no rows' in text and frames and
+                all(file in (path, str(root/path)) and line=='15' and col==str(column)
+                    for file,line,col in frames))
 
 
 def equivalent(summary, state, reference):
@@ -120,7 +121,8 @@ def measure(ctx, paths, cache, state, oracle, evidence, reference, start=None):
         if red:
             failed = [c for s in data['testResults'] for c in s['assertionResults'] if c['status']=='failed']
             require(len(failed) == 1 and failed[0]['fullName'] == 'rowWindow is empty for no rows'
-                    and 'GRID_EMPTY_7DC1' in str(failed[0]['failureMessages']) and correct_red is not None,
+                    and 'GRID_EMPTY_7DC1' in str(failed[0]['failureMessages']) and correct_red is not None
+                    and red_frame(tail, oracle['column'], Path.cwd()),
                     'Expected visible grid diagnosis missing')
         require(result['fingerprint'] == oracle['red' if red else 'green'][ctx['arm']], 'Case drift')
         equivalent(summary, state, reference)

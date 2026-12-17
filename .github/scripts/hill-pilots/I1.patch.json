@@ -1,0 +1,23 @@
+[
+  "--- a/packages/bim-ifc/__tests__/import-fitting-params.test.ts",
+  "+++ b/packages/bim-ifc/__tests__/import-fitting-params.test.ts",
+  "@@ -67,7 +67,8 @@",
+  "     const model = createShowcaseDemoModel(\"fitting-params-wye\");",
+  "     const wye = Object.values(model.elements).find((e): e is RunFitting => e.kind === \"run_fitting\" && e.family === \"dwv.wye\" && e.host?.angleDeg === 45);",
+  "     if (!wye) throw new Error(\"the showcase has no 45° wye\");",
+  "-    const got = roundTrip(model).twin(wye.id);",
+  "+    const { twin } = roundTrip(model);",
+  "+    const got = twin(wye.id);",
+  "     if (got?.kind !== \"run_fitting\") throw new Error(\"the wye did not come back as a fitting\");",
+  "     expect(got.family).toBe(\"dwv.wye\");",
+  "     expect(got.host?.angleDeg).toBe(45);",
+  "@@ -81,7 +82,7 @@",
+  "     expect(Math.abs(now.x)).toBeCloseTo(Math.SQRT1_2, 2);",
+  "     // A square branch on the same run stays square.",
+  "     const square = Object.values(model.elements).find((e): e is RunFitting => e.kind === \"run_fitting\" && e.host?.segmentId === wye.host?.segmentId && e.id !== wye.id && e.ports.length === 1);",
+  "-    const squareBack = square ? roundTrip(model).twin(square.id) : undefined;",
+  "+    const squareBack = square ? twin(square.id) : undefined;",
+  "     expect(squareBack?.kind === \"run_fitting\" && squareBack.host?.angleDeg).toBeUndefined();",
+  "     expect(squareBack?.kind === \"run_fitting\" && squareBack.family).toBe(square?.family);",
+  "   });"
+]

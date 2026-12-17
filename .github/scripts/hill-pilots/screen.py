@@ -38,6 +38,12 @@ def event(env):
     return env['PILOT_LANE']
 
 
+def diff_bytes(directory, name):
+    lines = json.loads((directory/(name+'.patch.json')).read_text())
+    require(type(lines) is list and all(type(s) is str for s in lines), 'Invalid patch lines')
+    return ('\n'.join(lines)+'\n').encode()
+
+
 def manifest(lane, directory=HERE):
     data = json.loads((directory / 'approved.json').read_text())
     require(set(data) == set(LANES), 'Invalid lane registry')
@@ -56,7 +62,7 @@ def manifest(lane, directory=HERE):
         work = tuple(row['workloads'])
         require(work in ([('fittings',), ('inline',)] if lane == 'I' else [LANES[lane]]), 'Wrong scope')
         require(type(row['arm_seconds']) is int and row['arm_seconds'] > 0, 'Missing estimate')
-        require(checksum(directory / (name + '.patch')) == row['sha256'], 'Patch changed')
+        require(hashlib.sha256(diff_bytes(directory,name)).hexdigest() == row['sha256'], 'Patch changed')
     return qualifier, variants
 
 
@@ -68,7 +74,9 @@ def preflight(lane):
                             f.startswith('.github/scripts/hill-pilots/') for f in changes),
             'Pilot must not change the source tree')
     require(git('rev-parse', PIN + ':package-lock.json') == LOCK, 'Lockfile drift')
+    require(git('rev-parse', PIN + '^{tree}') == '070e854bca5cb4116c62abcda45f3b2666d32911', 'Stock tree drift')
     manifest(lane)
+    require(checksum(HERE/'controls.json') == '71d3a2acc50a918c911e083b71ac7bcb715c62ec4c3e9ef44a55077a1231d447', 'Control drift')
 
 
 def check_base():
@@ -98,7 +106,14 @@ def fault_bytes(clean):
 def qualify(qualifier, patch, variant, tmp):
     """A reviewed lane-specific script must validate controls before the clock starts."""
     result = tmp / 'qualification.json'
-    subprocess.run([sys.executable, '-B', str(qualifier), str(patch), str(result)], check=True)
+    try:
+        subprocess.run([sys.executable, '-B', str(qualifier), str(patch), str(result)], check=True)
+    except subprocess.CalledProcessError as exc:
+        check_base()
+        if exc.returncode == 42 and variant['id'] == 'S1':
+            print('HOLD S1 — stock membership work below spend threshold, no scoring')
+            raise SystemExit(0)
+        raise
     check_base()
     q = json.loads(result.read_text())
     require(q['passed'] is True and q['pin'] == PIN and q['patch'] == variant['sha256'],
@@ -195,15 +210,22 @@ def screen(lane):
     versions.update({n: subprocess.check_output([n, '--version'], text=True).strip() for n in ('node','npm')})
     emit(evidence/'metadata.json', dict(job=job, lane=lane, pin=PIN, head=os.environ['GITHUB_SHA'],
                                        versions=versions, lock=LOCK, orders=ORDERS['screen']))
+    require(versions == {'jest':'30.5.2','esbuild':'0.28.2','@babel/core':'8.1.7',
+                         'babel-plugin-jest-hoist':'30.5.0','@babel/plugin-transform-modules-commonjs':'8.1.5',
+                         'node':'v22.23.5','npm':'10.9.9'}, 'Toolchain drift')
     deadline = int(os.environ['PILOT_START']) + (45 if lane == 'I' else 30)*60 - 210
     for variant in variants:
-        patch = HERE / (variant['id']+'.patch')
         target = Path(TRANSFORM if lane == 'B' else COHORTS[variant['workloads'][0]][0])
-        change = candidate(patch, str(target))
         with tempfile.TemporaryDirectory() as td:
+            patch = Path(td)/(variant['id']+'.patch')
+            patch.write_bytes(diff_bytes(HERE,variant['id']))
+            require(checksum(patch)==variant['sha256'], 'Patch changed after preflight')
+            change = candidate(patch, str(target))
             q = qualify(qualifier, patch, variant, Path(td))
         emit(evidence/'observations.jsonl', dict(variant=variant['id'], checks=q['checks'],
                                                 qualifier=checksum(qualifier), oracles=q['oracles']))
+        require(deadline-time.time() > len(variant['workloads'])*4*variant['arm_seconds'],
+                'Insufficient time for complete series')
         for work in variant['workloads']:
             compare(variant, work, target, change, q['oracles'][work], evidence, deadline, job)
 

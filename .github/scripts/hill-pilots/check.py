@@ -13,10 +13,10 @@ from score import score
 
 
 class Readiness(unittest.TestCase):
-    def test_lanes_closed(self):
+    def test_frozen_lanes(self):
         for lane in 'BIS':
-            with self.assertRaisesRegex(ValueError, 'Lane closed'):
-                screen.manifest(lane)
+            _, rows = screen.manifest(lane)
+            self.assertEqual([r['id'] for r in rows], [lane+'1'])
 
     def test_environment(self):
         env = dict(GITHUB_REPOSITORY=screen.REPO, GITHUB_REF=screen.BRANCH,
@@ -33,10 +33,10 @@ class Readiness(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             qualifier = root/'qualify-I.py'
-            diff = root/'I1.patch'
+            diff = root/'I1.patch.json'
             qualifier.write_bytes(b'fixture')
-            diff.write_bytes(b'diff')
-            variant = dict(id='I1', workloads=['fittings'], sha256=observe.checksum(diff), arm_seconds=110)
+            diff.write_text('["diff"]')
+            variant = dict(id='I1', workloads=['fittings'], sha256=observe.hashlib.sha256(b'diff\n').hexdigest(), arm_seconds=110)
             entry = dict(qualifier=observe.checksum(qualifier), variants=[variant])
             def read():
                 (root/'approved.json').write_text(json.dumps({'B':None, 'I':entry, 'S':None}))
@@ -46,7 +46,7 @@ class Readiness(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'scope'):
                 read()
             variant['workloads'] = ['fittings']
-            diff.write_bytes(b'changed')
+            diff.write_text('["changed"]')
             with self.assertRaisesRegex(ValueError,'Patch changed'):
                 read()
 
@@ -77,6 +77,7 @@ class Readiness(unittest.TestCase):
         self.assertTrue(observe.red_frame(fault+frame,31,root))
         self.assertTrue(observe.red_frame(fault+frame.replace('(', '(/consumer/'),31,root))
         for wrong in (frame, fault, fault+frame.replace('(', '(/producer/'),
+                      fault+frame+frame.replace('(', '(/producer/'),
                       fault+frame.replace(':15:',':16:'), fault+frame.replace(':31',':32')):
             self.assertFalse(observe.red_frame(wrong,31,root))
 

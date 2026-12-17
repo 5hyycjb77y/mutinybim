@@ -1,5 +1,42 @@
 {
-  "B": null,
-  "I": null,
-  "S": null
+  "B": {
+    "qualifier": "236e1af5a4f734466ecb1a46a5c04a89fbe27bc47ef7638f67fdcb6f2f225b09",
+    "variants": [
+      {
+        "id": "B1",
+        "workloads": [
+          "ordinary",
+          "fault"
+        ],
+        "sha256": "b54b6e2d325d62d7b62ee7d8636297fe662e2396cf80827f5f7d146f7ef0eb0d",
+        "arm_seconds": 95
+      }
+    ]
+  },
+  "I": {
+    "qualifier": "968f3230167e803e836694a3c946ee57395dd754d706f669910471bbb890e64f",
+    "variants": [
+      {
+        "id": "I1",
+        "workloads": [
+          "fittings"
+        ],
+        "sha256": "f9f544b71d4a622226a46724269744aca327b81e0a0364de189570e57d1f39da",
+        "arm_seconds": 180
+      }
+    ]
+  },
+  "S": {
+    "qualifier": "1c2f04d07fcdad6778abc37cf7aeb8f9cf3669e38854de7910cdcd8d63e4b5df",
+    "variants": [
+      {
+        "id": "S1",
+        "workloads": [
+          "settings"
+        ],
+        "sha256": "cb418fa134c3129aca56e61db0234e63445e8639bb883baeed8949e337ef8417",
+        "arm_seconds": 120
+      }
+    ]
+  }
 }
