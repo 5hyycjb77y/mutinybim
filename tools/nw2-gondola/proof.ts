@@ -5,12 +5,20 @@ export { paveTier, checkTierWitness, tierPoseAt };
 type V = [number, number, number];
 const direct = (driver: number, factor=1) => ({kind:"direct" as const, driver, factor});
 const J=(id:string,parent:number,kind:TierJoint["kind"],axis:TierJoint["axis"],at:V,offset=0,terms:TierJoint["terms"]=[])=>({id,parent,kind,axis,at,offset,terms});
-export const FIN:TierObstacle={id:"Crown fin C-17",min:[10.85,8.04,1.2],max:[11.45,8.42,5.2]};
+// The roof car parks 9 m in from the north and east facades (outer parapet faces at x = y = 9.3 m).
+// C-17 is a full-height north-facade fin 1.6 m in from the corner, carried 4 m above the parapet as part of the crown.
+// It is checked from the parapet top (+1.2 m; the cradle's soffit never goes below +2.28 m) to its top at +5.2 m.
+export const FIN:TierObstacle={id:"Crown fin C-17",min:[7.55,9.3,1.2],max:[7.85,9.9,5.2]};
 export const OBSTACLES:TierObstacle[]=[FIN,
- {id:"East parapet", min:[2.7,-33,0],max:[3.3,2.7,1.2]},
- {id:"North parapet", min:[-33,2.7,0],max:[3.3,3.3,1.2]},
+ {id:"East parapet", min:[8.7,-33,0],max:[9.3,8.7,1.2]},
+ {id:"North parapet", min:[-33,8.7,0],max:[9.3,9.3,1.2]},
  {id:"Plant screen", min:[-10,-14,0],max:[-6,-9,2.3]},
 ];
+// The 6 m cradle hangs square to the boom (parallel to the facade it serves) and turns with the slew. It is declared
+// as three abutting 2 m sections, the same solid, so the tier's world-axis bounds stay tight while it rotates.
+// The leading-end witness is a small box inside the leading outer corner: its centre entering C-17 certifies contact.
+export const CRADLE_SECTIONS=[0,-2,2];
+export const WITNESS:V=[.38,2.93,0];
 export const angles:[number,number]=[0,90];
 export const presets={
  low:{luff:15,payout:1.2,depth:14},
@@ -19,11 +27,14 @@ export const presets={
 };
 export type Settings={luff:number,payout:number,depth:number};
 export function crown(s:Settings,slew:[number,number]=angles):TierFixture {
+ const [centre,...rest]=CRADLE_SECTIONS.map((y,i)=>({id:i?"Cradle section "+(y<0?"trailing ":"leading ")+Math.abs(y).toFixed(1)+" m":"Cradle centre section",frame:4,center:[0,y,0] as V,half:[.45,1,.6] as V}));
  return {drivers:[{id:"slew",unit:"deg",range:slew},{id:"luff",unit:"deg",range:[s.luff,s.luff]},{id:"payout",unit:"m",range:[s.payout,s.payout]}],
  joints:[J("Roof car parked",-1,"P",0,[0,0,3]),J("Slew",0,"R",2,[0,0,0],0,[direct(0)]),J("Luff",1,"R",1,[0,0,0],0,[direct(1,-1)]),
- J("Ideal rigid hanger",2,"plumb",2,[12,0,0],0,[{kind:"rope",driver:2,parts:1}])],
- bodies:[{id:"Cradle",frame:3,center:[0,0,0],half:[3,.45,.6]},
- {id:"Cradle near-end witness",frame:3,center:[2.95,0,0],half:[.03,.4,.55]},
+ J("Ideal rigid hanger",2,"plumb",2,[12,0,0],0,[{kind:"rope",driver:2,parts:1}]),
+ J("Cradle rotator, held square to the boom",3,"R",2,[0,0,0],0,[direct(0)])],
+ bodies:[centre!,
+ {id:"Cradle leading-end witness",frame:4,center:WITNESS,half:[.05,.05,.5]},
+ ...rest,
  {id:"Boom",frame:2,center:[6,0,0],half:[6,.11,.11]}],
  obstacles:OBSTACLES,requirements:[],maxDepth:s.depth,maxLeaves:1024};
 }

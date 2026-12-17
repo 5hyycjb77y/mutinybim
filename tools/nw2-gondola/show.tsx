@@ -161,21 +161,22 @@ function scene(host:HTMLDivElement){
  }
  const night=dressing(s,color);
  const tower=new T.Mesh(shape,[night.facade,night.facade,dark,dark,night.facade,night.facade]);
- tower.position.copy(vec([-15,-15,-80]));tower.scale.set(36,160,36);s.add(tower);
- box([-15,-15,-.155],[36.25,36.25,.33],matte);
+ tower.position.copy(vec([-11.85,-11.85,-80]));tower.scale.set(42.3,160,42.3);s.add(tower);
+ box([-11.85,-11.85,-.155],[42.55,42.55,.33],matte);
  // Forty floors at declared pitch below the proving datum. Slab-edge bands and lit glazing are scene context.
  for(let i=1;i<40;i++){
   const z=-i*4;
-  box([3.015,-15,z],[.12,35.8,.42],i%10===0?warm:dark);
-  box([-15,3.015,z],[35.8,.12,.42],i%10===0?cyan:dark);
+  box([9.315,-11.85,z],[.12,42.1,.42],i%10===0?warm:dark);
+  box([-11.85,9.315,z],[42.1,.12,.42],i%10===0?cyan:dark);
  }
- for(let j=0;j<12;j++){
+ for(let j=0;j<14;j++){
   const p=-30+j*3;
-  box([3.12,p,-80],[.17,.08,159.8],matte);
-  box([p,3.12,-80],[.08,.17,159.8],matte);
+  box([9.42,p,-80],[.17,.08,159.8],matte);
+  box([p,9.42,-80],[.08,.17,159.8],matte);
+  // Decorative crown fins (not in the proof) stop at p <= -6 m: south and west of the slew sector, so never in the swing.
   if(p < -3){
-   box([3,p,2.35],[.6,.3,2.3],dark);
-   box([p,3,2.35],[.3,.6,2.3],dark);
+   box([9,p,2.35],[.6,.3,2.3],dark);
+   box([p,9,2.35],[.3,.6,2.3],dark);
   }
  }
  box([-15,-15,-159.5],[112,112,1],pavement);
@@ -189,13 +190,9 @@ function scene(host:HTMLDivElement){
  }
  for(let i=0;i<22;i++)box([-i*.95,0,.018],[.13,1.93,.036],dark);
  const staticMeshes=OBSTACLES.map(o=>box(o.min.map((n,i)=>(n+o.max[i]!)/2),o.min.map((n,i)=>o.max[i]!-n),o===FIN?matte:dark));
- // Fin C-17 has a fixed diagonal outrigger beyond the parapet. Cosmetic supports only.
- for(const h of [1.23,2.05,2.87]){
-  const m=rod(s,rail);aim(m,vec([3,3,h]),vec([11.14,8.23,h]),.065);
- }
- // Outrigger web between the two lower chords only (top 2.05 m), under the cradle's lowest reachable soffit (2.28 m at luff 10°, drop 2.2 m).
- const along=(t:number,h:number)=>vec([3+8.14*t,3+5.23*t,h]);
- for(let i=0;i<=6;i++){const t=i/6;aim(rod(s,rail),along(t,1.23),along(t,2.05),.04);if(i<6)aim(rod(s,rail),along(t,1.23),along(t+1/6,2.05),.03);}
+ // C-17 is a full-height north-facade fin carried 4 m above the parapet. The proof checks it from the parapet top
+ // to its crown (staticMeshes[0]); the shaft below that is the same fin drawn down the facade.
+ box([7.7,9.6,-79.4],[.3,.6,161.2],matte);
  // Roof plant, core and aviation lights. Illustrative only, never in the proof. Everything is either under 2.2 m
  // or west/south of x,y = -4 m, so it stays out of the boom and cradle sweep (first quadrant from the roof car) and off the car's track lanes.
  const plant=new T.MeshStandardMaterial({color:color("muted").lerp(color("surface"),.5),metalness:.45,roughness:.55});
@@ -218,8 +215,8 @@ function scene(host:HTMLDivElement){
  box([-28,-7,1.5],[4.2,4.2,3],plant);disc([-28,-7,3.08],1.6,.16,rail);disc([-28,-7,3.2],1.3,.06,dark);
  for(let i=0;i<7;i++)box([-25.85,-8.8+i*.6,1.4],[.06,.4,2.6],dark);
  for(const x of [-30,-24,-18,-12,-6])box([x,-29.5,.06],[3.6,.9,.12],matte);
- box([3.02,-15,1.24],[.07,35.6,.05],crownLine);box([-15,3.02,1.24],[35.6,.07,.05],crownLine);
- for(const [x,y] of [[3,3],[3,-33],[-33,3],[-33,-33]]){const b=new T.Mesh(new T.IcosahedronGeometry(.16,1),beacon);b.position.copy(vec([x,y,1.45]));s.add(b);}
+ box([9.32,-11.85,1.24],[.07,41.9,.05],crownLine);box([-11.85,9.32,1.24],[41.9,.07,.05],crownLine);
+ for(const [x,y] of [[9.3,9.3],[9.3,-33],[-33,9.3],[-33,-33]]){const b=new T.Mesh(new T.IcosahedronGeometry(.16,1),beacon);b.position.copy(vec([x,y,1.45]));s.add(b);}
  box([0,0,.36],[3.2,2.02,.62],dark);
  for(const x of [-1,1])for(const y of [-.76,.76])box([x,y,.14],[.41,.28,.28],rail);
  box([0,0,.71],[2.34,1.5,.12],yellow);
@@ -237,7 +234,7 @@ function scene(host:HTMLDivElement){
   box([0,y,-.39],[5.9,.03,.08],warm,cradle);
  }
  for(const x of [-2.9,2.9])box([x,0,.57],[.065,.88,.065],cage,cradle);
- const cable=[rod(s,rail),rod(s,rail)],light=new T.PointLight(color("warning"),28,9,2);cradle.add(light);
+ const cable=[rod(s,rail),rod(s,rail)],head=rod(s,yellow),rotator=rod(s,rail),light=new T.PointLight(color("warning"),28,9,2);cradle.add(light);
  light.position.set(2,0,.5);
  const contactMark=new T.Mesh(new T.IcosahedronGeometry(.16,1),spark);s.add(contactMark);
  const trace=new T.Line(new T.BufferGeometry(),new T.LineDashedMaterial({color:color("accent"),transparent:true,opacity:.56,dashSize:.19,gapSize:.22}));s.add(trace);
@@ -254,20 +251,25 @@ function scene(host:HTMLDivElement){
   draw(f:ReturnType<typeof crown>,param:Settings,slew:number,impact:boolean,first:number|undefined,orbit:number,reel=false){
    const p=tierPoseAt(f,[slew,param.luff,param.payout]);if(!p)return;
    const from=vec(p.origins[2]!),tip=vec(p.origins[3]!);tip.y+=param.payout;
-   const body=vec(p.centres[0]!);cradle.position.copy(body);
+   // The cradle hangs square to the boom and turns with the slew (tier frame 4); its mesh is built long along x.
+   const body=vec(p.centres[0]!);cradle.position.copy(body);cradle.rotation.y=deg(slew)+Math.PI/2;
    aim(boom,from,tip,.102);aim(boomChord,from.clone().add(new T.Vector3(0,.2,0)),tip.clone().add(new T.Vector3(0,.2,0)),.058);
    for(const [i,m] of braces.entries())aim(m,from.clone().lerp(tip,i/14),from.clone().lerp(tip,(i+1)/14).add(new T.Vector3(0,.2,0)),.044);
-   for(const [i,x] of [-2.67,2.67].entries())aim(cable[i]!,tip.clone().add(new T.Vector3(x,.13,0)),body.clone().add(new T.Vector3(x,.59,0)),.021);
+   const along=new T.Vector3(-Math.sin(deg(slew)),0,-Math.cos(deg(slew)));
+   aim(rotator,tip.clone().add(new T.Vector3(0,-.05,0)),tip.clone().add(new T.Vector3(0,-.32,0)),.14);
+   aim(head,tip.clone().addScaledVector(along,-.55).add(new T.Vector3(0,-.32,0)),tip.clone().addScaledVector(along,.55).add(new T.Vector3(0,-.32,0)),.06);
+   for(const [i,x] of [-2.67,2.67].entries())aim(cable[i]!,tip.clone().addScaledVector(along,Math.sign(x)*.5).add(new T.Vector3(0,-.34,0)),body.clone().addScaledVector(along,x).add(new T.Vector3(0,.59,0)),.021);
    nearEnd.material=impact?spark:cage;
    staticMeshes[0]!.material=impact?spark:matte;
    const point=vec(p.centres[1]!);contactMark.visible=impact;contactMark.position.copy(point);
    const profile=param.luff+"|"+param.payout;
-   if(traceKey!==profile){traceKey=profile;trace.geometry.dispose();trace.geometry=new T.BufferGeometry().setFromPoints(Array.from({length:61},(_,i)=>{const t=i*1.5, rr=12*Math.cos(deg(param.luff));return vec([rr*Math.cos(deg(t))+2.95,rr*Math.sin(deg(t)), 3+12*Math.sin(deg(param.luff))-param.payout]);}));trace.computeLineDistances();}
-   const target=new T.Vector3(5.8,1.9,-3.9);
-   camera.position.set(25+orbit*3,19-orbit*4,26+orbit*1.5);
+   if(traceKey!==profile){traceKey=profile;trace.geometry.dispose();trace.geometry=new T.BufferGeometry().setFromPoints(Array.from({length:61},(_,i)=>vec(tierPoseAt(f,[i*1.5,param.luff,param.payout])!.centres[1]!)));trace.computeLineDistances();}
+   // Working framing: from outside the north-east corner, so the cradle crosses the corner in front of the C-17 crown fin.
+   const target=new T.Vector3(7.4,3.4,-7.4);
+   camera.position.set(21.5+orbit*2.5,10.5-orbit*2,-18.5-orbit*1.5);
    // ?clip opens wide on the roof, tower and city, then settles on the working framing before the witness.
-   if(reel){const k=Math.min(1,orbit/.42),e=k*k*(3-2*k);camera.position.lerp(new T.Vector3(31,40,58),1-e);target.lerp(new T.Vector3(-7,-4,4),1-e);}
-   if(host.clientWidth < 520){camera.position.multiplyScalar(1.2);target.x=4.1;}
+   if(reel){const k=Math.min(1,orbit/.42),e=k*k*(3-2*k);camera.position.lerp(new T.Vector3(64,52,-50),1-e);target.lerp(new T.Vector3(-8,-6,8),1-e);}
+   if(host.clientWidth < 520){camera.position.multiplyScalar(1.2);target.x=5.6;}
    camera.lookAt(target);
    for(const ring of rings){ring.visible=impact;ring.position.copy(point);ring.quaternion.copy(camera.quaternion);}
    r.render(s,camera);
