@@ -2,37 +2,39 @@
 /** Three.js shop drafting helpers. Z up. Batches are local to each moving
  * assembly. All light textures, stencils and steelwork are generated offline. */
 import * as T from "three";
+import { finishes } from "./finishes";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export type Point=readonly [number,number,number];
 export const rad=Math.PI/180;
 export const v=(p:Point)=>new T.Vector3(...p);
+export const lining=0x9e7060, warning=0xface09, contactBelt=0xff655f, contactToe=0xff655e;
 export const steel=0x596d78, seam=0x263742, black=0x101a20, chrome=0xb4ced2, ochre=0xcd6522, yellow=0xf8ac34, paint=0x377b80, enamel=0x1e4952, brass=0xc68039;
 export function assembly(parent:T.Object3D,p:Point=[0,0,0]){
   const group=new T.Group();group.position.set(...p);parent.add(group);return group;
 }
 export function drawing(){
-  const pending=new Map<T.Object3D,[T.BufferGeometry[],T.BufferGeometry[]]>();
-  const surface=new T.MeshPhongMaterial({vertexColors:true,shininess:28,specular:0x526271});
-  const hot=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false});
+  const pending=new Map<T.Object3D,T.BufferGeometry[][]>();
+  const materials=finishes(canvasTexture);
+  const finish=(col:number)=>col===chrome||col===steel||col===brass?2:col===lining?3:col===black?4:col===warning?5:col===contactBelt?6:col===contactToe?7:0;
   const up=new T.Vector3(0,1,0);
   function emit(target:T.Object3D,source:T.BufferGeometry,p:Point,col:number,r:T.Quaternion|null=null,lit=false){
-    if(!pending.has(target))pending.set(target,[[],[]]);
+    if(!pending.has(target))pending.set(target,materials.map(()=>[]));
     const g=source.index?source.toNonIndexed():source;
     if(r)g.applyQuaternion(r);
     g.translate(...p);
     const color=new T.Color(col),count=g.attributes.position!.count,colors=new Float32Array(count*3);
     for(let i=0;i<count;i++)color.toArray(colors,i*3);
     g.setAttribute("color",new T.BufferAttribute(colors,3));
-    g.deleteAttribute("uv");
-    pending.get(target)![lit?1:0].push(g);
+    pending.get(target)![lit?1:finish(col)]!.push(g);
   }
   function flush(){
     for(const [target,sets] of pending)for(const [i,geos] of sets.entries()){
       if(!geos.length)continue;
       const geometry=mergeGeometries(geos,false);
-      const mesh=new T.Mesh(geometry,i?hot:surface);
+      const mesh=new T.Mesh(geometry,materials[i]!);
+      mesh.castShadow=i!==1;mesh.receiveShadow=i!==1;
       target.add(mesh);
       for(const g of geos)g.dispose();
     }
@@ -41,6 +43,11 @@ export function drawing(){
   function box(to:T.Object3D,p:Point,size:Point,col:number,bevel=0,yaw=0,lit=false){
     const solid=bevel?new RoundedBoxGeometry(...size,1,bevel):new T.BoxGeometry(...size);
     emit(to,solid,p,col,yaw?new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),yaw):null,lit);
+  }
+  // Revolve a section given as radius/height pairs. Closed profiles can have a bore.
+  function turn(to:T.Object3D,section:readonly [number,number][],col:number,n=64,lit=false){
+    const lathe=new T.LatheGeometry(section.map(([r,z])=>new T.Vector2(r,z)),n);
+    emit(to,lathe,[0,0,0],col,new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2),lit);
   }
   function rod(to:T.Object3D,a:Point,b:Point,radius:number,col:number,n=16,lit=false,finish=radius){
     const d=v(b).sub(v(a));
@@ -70,7 +77,7 @@ export function drawing(){
       c.fillStyle=color;c.textAlign="center";c.textBaseline="middle";
       c.font="900 88px Arial, sans-serif";c.fillText(text,256,59,495);
     });
-    const plane=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,toneMapped:false}));
+    const plane=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshStandardMaterial({map:tex,transparent:true,depthWrite:false,roughness:.78,metalness:.14}));
     plane.position.set(...p);plane.rotation.set(Math.PI/2,0,rot,"ZXY");to.add(plane);return plane;
   }
   const glowMap=canvasTexture(128,128,ctx=>{
@@ -87,11 +94,13 @@ export function drawing(){
     plane.position.set(...p);to.add(plane);return plane;
   }
   function light(to:T.Object3D,p:Point,col:number=0xffad43){
-    drum(to,p,.23,.18,seam,12,false,.12);
+    drum(to,[p[0],p[1],p[2]+.13],.099,.15,black);
+    ring(to,[p[0],p[1],p[2]-.091],.22,.011,steel);
+    drum(to,p,.23,.18,seam,16,false,.12);
     drum(to,[p[0],p[1],p[2]-.11],.21,.055,0xffdf95,12,true);
     glow(to,[p[0],p[1]-.18,p[2]-.12],3.15,2.05,col,.62);
     glow(to,[p[0],p[1]-.18,p[2]-.1],4,.13,0xffda7e,.8);
   }
-  return {flush,emit,box,rod,drum,ring,stripe,pinCircle,canvasTexture,stencil,glow,pool,light};
+  return {flush,emit,turn,box,rod,drum,ring,stripe,pinCircle,canvasTexture,stencil,glow,pool,light};
 }
 export type Shop=ReturnType<typeof drawing>;

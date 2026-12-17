@@ -63,11 +63,11 @@ function choose(c:Cut,at=0,autoplay=false){
   stopOnCatch=false;scene?.reset();sync();
 }
 function draw(){
-  const position=scene?scene.frame(machine,fixture,t,clip):plan(t);
+  const spot=el("spot"),visible=scene&&current?.answer.contact&&machine==="toe"&&Math.abs(t-11)<.001;
+  const position=scene?scene.frame(machine,fixture,t,clip,!!visible):plan(t);
   text("shot",stations[machine]);text("position",position);
   text("clock",t.toFixed(2)+" / "+length(machine)+" s");
   range.value=String(t);fill(range);
-  const spot=el("spot"),visible=scene&&current?.answer.contact&&machine==="toe"&&Math.abs(t-11)<.001;
   spot.style.display=visible?"block":"none";
   if(visible){const [x,y]=scene!.project();spot.style.left=x+"px";spot.style.top=y+"px";}
   dirty=false;document.documentElement.dataset.rendered=machine;
@@ -197,6 +197,17 @@ for(const event of ["wheel","pointermove","dblclick"])canvas.addEventListener(ev
 new ResizeObserver(()=>{dirty=true;}).observe(canvas);
 if(clip){
   const fixed=params.has("frame")&&Number.isFinite(Number(params.get("frame")));
-  choose("press",fixed?Math.max(0,Number(params.get("frame")))%6:0,!fixed);
+  if(params.get("shot")==="catch"){
+    // Optional transfer insert. Seek in lift seconds and hold at the reader's
+    // example, never claiming a first-impact time. Bare ?clip is unchanged.
+    loadPreset("catch");
+    const end=(current as Receipt|null)?.answer.contact?.seconds;
+    if(end!==undefined){
+      const seek=fixed?Math.min(end,Math.max(0,Number(params.get("frame")))):0;
+      choose(seek===end?"toe":"run",seek,!fixed);stopOnCatch=true;
+    }
+  }else choose("press",fixed?Math.max(0,Number(params.get("frame")))%6:0,!fixed);
 }else loadPreset("clear");
 draw();sync();requestAnimationFrame(animate);
+// An explicit ESM entry gives esbuild the same module shape under a CommonJS root and in scratch.
+export {};

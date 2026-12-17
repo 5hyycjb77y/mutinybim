@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as T from "three";
 import { drawing, type Point, v, rad } from "./foundry";
+import { reflections, strike } from "./finishes";
 import { overhead, spindlePress, shed } from "./plant";
 import { auxiliaries,type Cut } from "./stations";
 import { raised, carried, pick, release, toe, type Fixture } from "./model";
@@ -15,15 +16,22 @@ export function pose(s:number,f:Fixture):Point{
 export function makeScene(canvas:HTMLCanvasElement){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:"high-performance"});
   renderer.outputColorSpace=T.SRGBColorSpace;
-  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;
+  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.04;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   const scene=new T.Scene();
-  scene.background=new T.Color(0x101b26);scene.fog=new T.FogExp2(0x142534,.037);
-  const ambient=new T.HemisphereLight(0xc1e6ff,0x745744,.91);ambient.position.set(0,0,1);scene.add(ambient);
-  const sun=(p:Point,color:number,power:number)=>{
-    const light=new T.DirectionalLight(color,power);light.position.set(...p);scene.add(light);
-  };
-  sun([3,-4,9],0xffd389,1.29);sun([-3,7,5],0x9ae5ff,2.21);sun([-6,-3,4],0xff9553,.42);
+  scene.background=new T.Color(0x071320);scene.fog=new T.FogExp2(0x14283c,.043);
+  const ambient=new T.HemisphereLight(0xc7eaff,0x755b46,.53);ambient.position.set(0,0,1);scene.add(ambient);
+  const moon=new T.DirectionalLight(0xa7dbff,3.1);
+  moon.position.set(20.5,1,17);moon.target.position.set(16,9,1);
+  moon.castShadow=true;moon.shadow.mapSize.set(1024,1024);
+  Object.assign(moon.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:1,far:45});
+  moon.shadow.camera.updateProjectionMatrix();moon.shadow.bias=-.00027;moon.shadow.normalBias=.024;moon.shadow.radius=2;
+  scene.add(moon,moon.target);
+  const edge=new T.DirectionalLight(0x94ccff,1.86);edge.position.set(-5,8,4);scene.add(edge);
   const d=drawing(),building=shed(scene,d),press=spindlePress(scene,d),crane=overhead(scene,d),side=auxiliaries(scene,d);
+  reflections(scene,d.canvasTexture);
+  const witness=v(toe.min).lerp(v(toe.max),.5);
+  const flash=strike(scene,d,[witness.x,witness.y,witness.z]);
   d.flush();
   const camera=new T.PerspectiveCamera(42,1,.08,140);camera.up.set(0,0,1);
   let w=0,h=0,scale=1,yaw=0,pitch=0;
@@ -40,7 +48,7 @@ export function makeScene(canvas:HTMLCanvasElement){
   canvas.addEventListener("lostpointercapture",()=>{start=null;});
   canvas.addEventListener("dblclick",reset);
   canvas.addEventListener("wheel",e=>{e.preventDefault();scale=T.MathUtils.clamp(scale*Math.exp(.001*e.deltaY),.52,2.2);},{passive:false});
-  function frame(cut:Cut,f:Fixture,s:number,clip=false){
+  function frame(cut:Cut,f:Fixture,s:number,clip=false,contact=false){
     const nx=canvas.clientWidth,ny=canvas.clientHeight;
     if(nx<2||ny<2)return "";
     if(w!==nx||h!==ny){
@@ -50,19 +58,20 @@ export function makeScene(canvas:HTMLCanvasElement){
     const hook=pose(at,f);
     // Show one admissible bearing. This rendering never stands for all azimuths.
     const theta=(primary?f.swing:0)*rad;
-    crane(hook,theta,s);
+    crane(hook,theta,s,contact);flash.visible=contact;
     const u=cut==="press"?(s%6)/6:0;
-    const stroke=press(u),b=side(cut,s,f);
+    const stroke=press(u),b=side(cut,s,f,contact);
     let eye:Point,aim:Point,fov=38,report="";
     const margin=Math.max(0,1.46-w/h);
     building.route.visible=cut==="plan";
-    (scene.fog as T.FogExp2).density=cut==="plan"?.015:.037;
+    (scene.fog as T.FogExp2).density=cut==="plan"?.015:.043;
+    building.side.visible=cut!=="plan"&&cut!=="run";
     building.front.visible=cut!=="form"&&cut!=="wall";
     building.ceiling.visible=cut!=="plan"&&cut!=="run"&&cut!=="wall"&&cut!=="mono"&&cut!=="jib";
     switch(cut){
       case "press":{
         const swing=(clip?.78:.35)*Math.cos(Math.PI*2*u);
-        eye=[29.45+swing,5.9-.38*swing,6.38+.45*swing];aim=[24.9,13.2,3.72];fov=51;
+        eye=[28.75+swing,5.74-.21*swing,6.19+.38*swing];aim=[24.98,13.2,3.56];fov=52;
         report=Math.round(stroke*1000)+" mm  ·  "+(stroke/.12).toFixed(2)+" turns";break;
       }
       case "run":{
@@ -70,7 +79,7 @@ export function makeScene(canvas:HTMLCanvasElement){
         building.front.visible=eye[1]>1;
         report="Hook   "+hook.map(x=>x.toFixed(2)).join(" / ")+" m";break;
       }
-      case "toe":eye=[15.4,8.2,5.3];aim=[18.42,9.86,3.98];fov=39;
+      case "toe":eye=[14.46,7.41,5.41];aim=[witness.x,witness.y,witness.z];fov=37;
         report="Boom nose  ·  "+f.swing.toFixed(2)+"°";break;
       case "plan":eye=[16,-4.5,31.1];aim=[15,8,4.15];fov=51;report="30 × 18 m  ·  rails +9 m";break;
       case "mono":eye=[13.9,3.96,7.08];aim=[9.37,12.89,3.55];fov=38;report="R 4.00 m  ·  "+b.arc.toFixed(1)+"°";break;
@@ -88,7 +97,7 @@ export function makeScene(canvas:HTMLCanvasElement){
     return report;
   }
   function project(){
-    const point=v(toe.min).lerp(v(toe.max),.5).project(camera);
+    const point=witness.clone().project(camera);
     return [(.5+.5*point.x)*w,(.5-.5*point.y)*h];
   }
   return {frame,reset,project};

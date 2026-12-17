@@ -8,7 +8,7 @@
 <title>The Forge Bay · Moves №177</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--bg:#091116;--ink:#f5f0de;--line:#334147;--hint:#a2b6bb;--rust:#ffb344;--mint:#8de0be;--red:#ff906e;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+:root{color-scheme:dark;--bg:#091116;--ink:#f5f0de;--line:#334147;--hint:#a2b6bb;--rust:#ffb344;--mint:#68d9ad;--red:#ff655f;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.42 Arial,Helvetica,sans-serif;font-variant-numeric:tabular-nums}
 button,select,input,textarea{font:inherit}
 button,select,a{color:inherit;cursor:pointer}button,select{background:#142128;border:1px solid #45545b;border-radius:4px;padding:9px 12px}
@@ -39,8 +39,11 @@ header .stamp{line-height:1.8;text-align:right}
 .camera button,.camera select{font-size:13px;padding:8px 12px;background:#061014d9;border:1px solid #81929366}
 .camera #reset{margin-left:auto}
 #spot{position:absolute;z-index:3;display:none;left:50%;top:50%;pointer-events:none;font:600 11px var(--mono);color:white;white-space:nowrap}
-#spot i{width:27px;height:27px;position:absolute;top:-14px;left:-14px;border:2px solid #fff6e4;border-radius:50%;box-shadow:0 0 0 4px #fb461ab0}
-#spot b{position:absolute;left:22px;top:-12px;padding:5px 9px;border-radius:3px;background:#9a2f13}
+#spot:before,#spot:after{position:absolute;content:"";transform:translate(-50%,-50%);pointer-events:none}
+#spot:before{width:120px;height:120px;background:radial-gradient(closest-side,#fff 1%,#ffc08d 8%,#ff250d66 34%,transparent 99%)}
+#spot:after{width:90px;height:81px;background:#fff3ca;clip-path:polygon(49% 46%,58% 0%,52% 47%,79% 20%,56% 48%,100% 50%,53% 52%,67% 68%,52% 53%,41% 100%,48% 53%,24% 79%,46% 52%,0% 50%,47% 48%,26% 32%)}
+#spot i{width:33px;height:33px;position:absolute;top:-16px;left:-16px;border:1px solid #fff6e4;border-radius:50%;box-shadow:0 0 0 3px #ff655fb0}
+#spot b{position:absolute;left:29px;top:-36px;padding:5px 9px;border-radius:3px;background:#831e1b}
 .timeline{display:flex;align-items:center;gap:14px;padding:12px 15px;border-top:1px solid var(--line)}
 .timeline button{width:76px;flex:none;font-size:14px;padding:7px}.timeline #clock{white-space:nowrap;color:var(--hint);min-width:93px;text-align:right}
 input[type=range]{appearance:none;display:block;min-width:0;width:100%;height:21px;cursor:pointer;margin:0;background:none;accent-color:var(--rust)}
@@ -50,7 +53,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;m
 .preset{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
 .preset button{font-size:14px;padding:9px 4px}
 #verdict{font-size:33px;letter-spacing:-1.1px;line-height:1.15;margin-bottom:5px}
-[data-state=clear]{color:var(--mint)}[data-state=blocked]{color:var(--red)}[data-state=not_proven],[data-state=stale]{color:var(--rust)}
+[data-state=clear]{color:var(--mint)}[data-state=blocked]{color:var(--red)}[data-state=not_proven],[data-state=stale]{color:#e8b970}
 #why{color:#dce6e5;font-size:14px;min-height:40px}
 dl{margin:0;padding:9px 0;border-block:1px solid var(--line)}
 dl div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:4px 0}
@@ -78,7 +81,7 @@ footer{display:flex;justify-content:space-between;gap:8px;padding:19px 0 27px;fo
 footer a{color:#f6c466}
 #clip{display:none}
 html.clip,html.clip body,html.clip main,html.clip .interface,html.clip .stage,html.clip .view{width:100vw;height:100dvh;padding:0;margin:0;border:none;border-radius:0;display:block;overflow:hidden;min-height:0}
-html.clip header,html.clip footer,html.clip .timeline,html.clip .panel,html.clip .summary,html.clip #checks,html.clip .camera,html.clip .badge,html.clip details,html.clip #copyStatus{display:none}
+html.clip #spot b,html.clip header,html.clip footer,html.clip .timeline,html.clip .panel,html.clip .summary,html.clip #checks,html.clip .camera,html.clip .badge,html.clip details,html.clip #copyStatus{display:none}
 @media(max-width:1090px){
  .interface{grid-template-columns:minmax(0,1fr) 324px}.panel{padding:14px;gap:10px}
  #checks{grid-template-columns:repeat(3,1fr)}.badge{font-size:11px}
