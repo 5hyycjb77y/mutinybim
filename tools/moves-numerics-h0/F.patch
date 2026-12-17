@@ -1,0 +1,100 @@
+diff --git a/packages/bim-moves/__tests__/pave-chain.test.ts b/packages/bim-moves/__tests__/pave-chain.test.ts
+index 8fed5a0340d7f1313dfc46f9e9584c82b3d58cb7..4454e87328bd02716b3d74b087bbab2a3e8a1365 100644
+--- a/packages/bim-moves/__tests__/pave-chain.test.ts
++++ b/packages/bim-moves/__tests__/pave-chain.test.ts
+@@ -6,8 +6,9 @@
+  * cell. The independent checker (pave-chain-witness.ts, zero imports) accepts the solver's pavings and rejects
+  * tampered ones.
+  */
++import { isDeepStrictEqual, types } from "node:util";
+ import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+-import { chainCellBox, paveChain, type PaveChainFixture, type PaveChainRequest, type PaveChainWitness } from "../src/geometry/pave-chain";
++import { chainCellBox, PAVE_CHAIN_ASSUMES, paveChain, type PaveChainFixture, type PaveChainRequest, type PaveChainWitness } from "../src/geometry/pave-chain";
+ import { checkPaveChainWitness, paveChainSha, type PaveChainWitnessIn } from "../src/geometry/pave-chain-witness";
+ import { excavatorFixture, gantryFixture, wallJibFixture } from "../src/geometry/pave-chain-templates";
+ import { pave3 } from "../src/geometry/pave3";
+@@ -78,8 +79,56 @@
+ const EDGE: PaveChainRequest = [[-20, 20], [-140, -90], [-40, 20]];
+ 
+ describe("pave-chain: the excavator (boom, stick, bucket)", () => {
++  // Test-local graph copies preserve signed zero, own undefined values, holes and input aliases.
++  // Seal a detached copy: the raw witness still points at product-owned ranges and assumptions.
++  function copyDefaultExc3<T>(value: T, seal: boolean, seen = new Map<object, object>()): T {
++    const unsupported = () => new Error("Default level-3 fixture: unsupported copy shape");
++    if (typeof value === "function" || typeof value === "symbol") throw unsupported();
++    if (value === null || typeof value !== "object") return value;
++    const previous = seen.get(value);
++    if (previous !== undefined) return previous as T;
++    const array = Array.isArray(value);
++    if (seal && (types.isProxy(value) || !Object.isExtensible(value)
++      || Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype))) throw unsupported();
++    const out: object = array ? new Array((value as unknown[]).length) : {};
++    seen.set(value, out);
++    for (const key of seal ? Reflect.ownKeys(value) : Object.keys(value)) {
++      const prop = seal ? Object.getOwnPropertyDescriptor(value, key) : undefined;
++      if (array && key === "length") {
++        if (seal && !prop?.writable) throw unsupported();
++        continue;
++      }
++      if (typeof key !== "string" || (seal && (!prop?.enumerable || !prop.configurable
++        || !prop.writable || !("value" in prop)))) throw unsupported();
++      const entry: unknown = prop ? prop.value : (value as Record<string, unknown>)[key];
++      Object.defineProperty(out, key, { value: copyDefaultExc3(entry, seal, seen), enumerable: true, writable: true, configurable: true });
++    }
++    return (seal ? Object.freeze(out) : out) as T;
++  }
++
++  // Only EXC(3), with no request and no options. Publish only after solve, seal and first copy succeed.
++  let sealedDefaultExc3: ReturnType<typeof paveChain> | undefined;
++  function defaultExc3() {
++    const fixture = EXC(3);
++    if (sealedDefaultExc3 !== undefined) {
++      if (!isDeepStrictEqual(fixture, sealedDefaultExc3.witness.inputs)
++        || !isDeepStrictEqual(PAVE_CHAIN_ASSUMES, sealedDefaultExc3.witness.assumes)) {
++        throw new Error("Default level-3 fixture identity changed within the suite");
++      }
++      return copyDefaultExc3(sealedDefaultExc3, false);
++    }
++    const answer = paveChain(fixture);
++    if (answer.problem !== undefined || answer.witness.inputs !== fixture) {
++      throw new Error(`Default level-3 fixture construction failed: ${answer.problem ?? "unexpected input identity"}`);
++    }
++    const sealed = copyDefaultExc3(answer, true);
++    const view = copyDefaultExc3(sealed, false);
++    sealedDefaultExc3 = sealed;
++    return view;
++  }
++
+   it("paves the 3-driver box into clear, blocked and undecided cells, and the reader accepts it", () => {
+-    const a = paveChain(EXC(3));
++    const a = defaultExc3();
+     expect(a.verdict).toBe("blocked");
+     const c = a.witness.count;
+     expect(c.clear).toBeGreaterThan(0); expect(c.blocked).toBeGreaterThan(0); expect(c.undecided).toBeGreaterThan(0);
+@@ -89,7 +138,7 @@
+   });
+ 
+   it("sampled cross-check: no pose in a clear cell touches; every pose in a blocked cell is in contact", () => {
+-    const f = EXC(3), a = paveChain(f);
++    const f = EXC(3), a = defaultExc3();
+     let clear = 0, blocked = 0;
+     for (const c of a.witness.cells) {
+       if (c.verdict === "undecided") continue;
+@@ -105,7 +154,7 @@
+   });
+ 
+   it("the blocked cell's witness point really is inside its obstacle (float, at the cell's corners)", () => {
+-    const f = EXC(3), a = paveChain(f);
++    const f = EXC(3), a = defaultExc3();
+     const b = a.witness.cells.filter((c) => c.verdict === "blocked").slice(0, 200);
+     for (const c of b) {
+       if (c.verdict !== "blocked") continue;
+@@ -118,7 +167,7 @@
+   });
+ 
+   it("refining keeps every decided verdict and shrinks the undecided volume", () => {
+-    const a3 = paveChain(EXC(3)).witness, a4 = paveChain(EXC(4)).witness;
++    const a3 = defaultExc3().witness, a4 = paveChain(EXC(4)).witness;
+     const und = (w: PaveChainWitness) => w.cells.filter((c) => c.verdict === "undecided").reduce((v, c) => v + 8 ** (4 - c.key[0]!), 0);
+     expect(und(a4)).toBeLessThan(und(a3));
+     const at4 = new Map(a4.cells.map((c) => [c.key.join("/"), c.verdict]));

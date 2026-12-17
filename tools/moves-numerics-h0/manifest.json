@@ -1,0 +1,139 @@
+{
+  "application": {
+    "commit": "14daf3c5d1379132c1ce0ade5710247b84f1003f",
+    "lock_blob": "e9fb2b120c34561c2e76ec730a3b59b6ab9c1c93",
+    "tree": "2f26095519d68f49f99fb5ded8878b2850e50769"
+  },
+  "files": {
+    "F.patch": "6be64e546b6651ff44a573d063776b8ad0cb96098009a2c94cf5f734e25d2c66",
+    "N.patch": "7a56ed1000103980c1c1aae4e8841197e674e28dd6d4b2cd5b66b23823112a8a",
+    "collision.js": "782f681231ce5f0952ad261cb68fab9c7d6d4c4864692147c54ef516b47aa4a7",
+    "oracle.mjs": "89091c10359874702aaa6c46c88962bbaa01fcbeeeb5aacd03ec7f4e82ed52a2",
+    "qualify-trip.mjs": "45d422f2e4588fc65a38d64148f12fdf28585c4fe71b2ffb25faab733b611042",
+    "receipt.schema.json": "052783a11fb9ae45ef1acebfc5a6bcd8e51f9916b88c50e04acd286cb1a37f51",
+    "run_h0.py": "73f283c1af5cb11f1af81de95b133d008442f4146ba924d87434f0acbd2ffb3f",
+    "score_h0.py": "7eb2304c692493c88536f33efa834d34bc3ec7cc210c873e2046df507050eb3e",
+    "score_h0_test.py": "ea2a0d9a104ce801e1f609a5fe9b28ef67796e1806811ecb488956e8ebbc448c",
+    "sentinel.test.js": "add6611c7389a32f8833782a6ff07d02eb8ed0df459715f3dfd13d967c2ebac2",
+    "wire.mjs": "30d960d27c921b2e1ac7b30fd030fca08e5066ca7b110cd6396041bd3a918ef7"
+  },
+  "fixture_path": "packages/bim-moves/__tests__/pave-chain.test.ts",
+  "fixture_sources": {
+    "F": "cc311bc0b628129cb7572f86d0b50f9b44c4e969c455467d139ad3d64f88a1ac",
+    "S": "0b2daebdc9420552699fe9d3caa71c1116d499af0464c1d78bb874ca4bbea1dc"
+  },
+  "jest": "30.5.2",
+  "max_job_minutes": 15,
+  "max_jobs": 1,
+  "node": "22.23.5",
+  "numerical_sources": {
+    "packages/bim-moves/src/geometry/diaphragm-witness.ts": {
+      "N": "461db994794f976e2ae696a3c5eee40d532af0c18e010c745a7dba2bd31d5f97",
+      "S": "34587c8f63da431908779e3a173f2637ae696a2dbb0a32894788b642af8e60dc"
+    },
+    "packages/bim-moves/src/geometry/path-witness.ts": {
+      "N": "7462f7574cd461f3935a467060eab56e8fe7eb1dfa42ce0631ba7fb3c63206d9",
+      "S": "4adab689c80031c189f8e0a084f1fd3ab6f918af8ef12000948930d35f9fe167"
+    },
+    "packages/bim-moves/src/geometry/pave-chain-witness.ts": {
+      "N": "c4c8b82cb950fbe5b6ae9b8f01dfb072b30bd83dcfb1f1769282a9c237124715",
+      "S": "933a339c2d4da9a234baec773108606d78e9103006e7c8741ec3685f211742e6"
+    },
+    "packages/bim-moves/src/geometry/pave-chain.ts": {
+      "N": "47110f808d918f8a4e25530855aa85f2d4a69c8271f76ba7039ed39d2cb505ea",
+      "S": "a06a574a69b05f5b805fce554ae51b552088542876172819b9e14d0aa8d99602"
+    }
+  },
+  "purpose": "H0 public sentinels only; no release authorization and no timing score",
+  "ref": "refs/heads/codex/moves-numerics-h0-v2",
+  "repo": "5hyycjb77y/mutinybim",
+  "retries": 0,
+  "runs": [
+    {
+      "arm": "S",
+      "cache": "S-jest",
+      "id": "s-cold",
+      "phase": "cold"
+    },
+    {
+      "arm": "N",
+      "cache": "N-jest",
+      "id": "n-cold",
+      "peer": "s-cold",
+      "phase": "cold"
+    },
+    {
+      "arm": "S",
+      "cache": "S-jest",
+      "id": "s-repeat",
+      "peer": "n-cold",
+      "phase": "repeat"
+    },
+    {
+      "arm": "N",
+      "cache": "N-jest",
+      "id": "n-repeat",
+      "peer": "s-cold",
+      "phase": "repeat"
+    },
+    {
+      "arm": "S",
+      "cache": "S-controls",
+      "filter": "H0 public qualification unrelated module keeps its local Infinity",
+      "id": "s-filter",
+      "phase": "filtered"
+    },
+    {
+      "arm": "S",
+      "cache": "S-controls",
+      "filter": "H0 public qualification reduced separate-copy protocol stays lazy and detaches nested edits",
+      "id": "s-eager",
+      "phase": "eager",
+      "reject": "eager"
+    },
+    {
+      "arm": "S",
+      "cache": "S-controls",
+      "filter": "H0 public qualification unrelated module keeps its local Infinity",
+      "id": "s-fault",
+      "phase": "fault",
+      "reject": "fault"
+    },
+    {
+      "arm": "S",
+      "cache": "S-controls",
+      "filter": "H0 public qualification unrelated module keeps its local Infinity",
+      "id": "s-drop",
+      "phase": "drop",
+      "reject": "drop"
+    },
+    {
+      "arm": "S",
+      "cache": "S-controls",
+      "filter": "H0 public qualification unrelated module keeps its local Infinity",
+      "id": "s-repair",
+      "phase": "repair"
+    }
+  ],
+  "trusted_actions": {
+    "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "actions/setup-node": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+    "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+  },
+  "unchanged_controls": {
+    ".github/workflows/ci.yml": "8c33be05da5276ee368adeaca24bf584023024bc3af037db59cd6ae935c6c388",
+    "jest.config.cjs": "c3aec96e6926fab2bcf49b9bad460289b00e6a555d82758f04ed039151953f58",
+    "packages/bim-kernel/src/canonical.ts": "a54c96a1ae88a80d16b83b5b1ffdae7c88c22d46564bde035ee2b351f094e343",
+    "packages/bim-moves/__tests__/diaphragm.test.ts": "f59d67fc862fa8205916a5443776db395f80f8cd06040b8b4e7fe8cec9bbbb38",
+    "packages/bim-moves/__tests__/move-vehicle-dolly.test.ts": "a0243831c3a01dae26c7c27ea82cf213b2e2a362ac3a4fdbab06c90ecba0f95d",
+    "packages/bim-moves/__tests__/move-vehicle-front-trailer.test.ts": "ae0ed6180988f82fc731bca9444f8cccd393bbc5539139ff8bcbf576dc6fc7da",
+    "packages/bim-moves/src/geometry/diaphragm.ts": "41a0534ff40f773a93de07678195d053557a84ce1a37739e0f1534f660ffcb26",
+    "packages/bim-moves/src/geometry/interval.ts": "d2e4915fa250ac81af8c86e155e949c1b4bc40370640113c8fa0b874287dbc2b",
+    "packages/bim-moves/src/geometry/pave3.ts": "bde29d8cf503414cf233af82a99a2baca38930c099c41b843166d314c9dffff9",
+    "packages/bim-moves/src/geometry/swept-path.ts": "c25e3c430b76e6510688b065b80e53aaa542cc5d7be3da4d9ab8bc5ba2015dcb",
+    "tools/jest/esbuild-transform.cjs": "db3bfa9a86feb806bfaa159c293b10fd1688025e5ffe787e90f57e22141e1aac",
+    "tools/jest/polyfills.cjs": "13e2c58fe0dd4b17acfb19090d47e7896fc0f7c0b4b5f77c2fdea80cfbe98e45",
+    "tools/jest/sequencer.cjs": "3d254e6b27cebb4338677a2ead51051fd9cd4a41659bb92a6fe7c1d9ed69a68f",
+    "tools/jest/setup.cjs": "9244e855840c12c4d7cc1c6c962c08c13225f7b9a06641b6f48c0f05a57c5a8e"
+  }
+}
