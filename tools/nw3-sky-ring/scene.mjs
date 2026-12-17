@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as T from 'three';
 import {geom} from './model.mjs';
+import {nightCity,glazing} from './night.ts';
 const rad=Math.PI/180;
 export function createScene(canvas,host){
  const st=getComputedStyle(host), read=(n)=>new T.Color(st.getPropertyValue('--mutiny-'+n).trim());
@@ -16,8 +17,8 @@ export function createScene(canvas,host){
  try{renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});}catch{return null;}
  renderer.setPixelRatio(Math.min(1.5,devicePixelRatio||1)); renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.77;
  const S=new T.Scene();S.background=night;S.fog=new T.FogExp2(night,.011);
- const C=new T.PerspectiveCamera(37,1,.1,260); C.up.set(0,0,1);
- S.add(new T.HemisphereLight(a.clone().lerp(light,.62),m.clone().multiplyScalar(.24),1.6));
+ const C=new T.PerspectiveCamera(37,1,.1,700); C.up.set(0,0,1);
+ S.add(new T.HemisphereLight(light.clone().lerp(a,.3),m.clone().multiplyScalar(.2),1.15));
  const key=new T.DirectionalLight(light.clone().lerp(a,.33),1.9);key.position.set(24,-32,45);S.add(key);
  const rim=new T.DirectionalLight(a,1.6);rim.position.set(-35,17,12);S.add(rim);
  const group=(p,x=0,y=0,z=0)=>{const o=new T.Group();o.position.set(x,y,z);p.add(o);return o;};
@@ -36,26 +37,41 @@ export function createScene(canvas,host){
  function annulus(g,mt,r1,r2,z){
   const o=new T.Mesh(new T.RingGeometry(r1,r2,112),mt);o.position.z=z;g.add(o);return o;
  }
- const terrain=group(S,0,0,-22);
- box(terrain,ink,0,0,-.3,380,380,.3);
- // Seeded fictitious skyline: inset windows, checker bays, exposed roofs.
- let seedN=190;
- const rnd=()=>{seedN=(seedN*1664525+1013904223)>>>0;return seedN/4294967296;};
- for(let i=0;i<92;i++){
-  const x=(rnd()-.5)*180,y=(rnd()-.5)*150;if(Math.hypot(x,y)<23)continue;
-  const w=3+rnd()*7,d=3+rnd()*6,h=2+rnd()*18;
-  box(terrain,i%3===0?grey:shadow,x,y,h/2,w,d,h);
-  box(terrain,steel,x,y,h+.08,w+.2,d+.2,.16);
-  box(terrain,shadow,x+w*.16,y+d*.15,h+.38,w*.27,d*.34,.55);
-  for(let k=1;k<h-1;k+=1.3)for(const dx of [-.22,.21])
-   if(rnd()>.45){box(terrain,gold,x+dx*w,y-d/2-.03,k,w*.13,.045,.27);box(terrain,trace,x+w/2+.026,y+dx*d,k,.055,d*.11,.22);}
- }
- const fixed=group(S); cylinder(fixed,shadow,14.85,-.72,1.3,112); cylinder(fixed,grey,13.5,-14.8,27.2,48);
- for(let i=0;i<48;i++){
-  const t=i*Math.PI/24,g=group(fixed);g.rotation.z=t;
-  for(let z=-25;z<-2;z+=1.4)box(g,i%4===0?gold:glass,13.51,0,z,.035,1.04,.58);
- }
- cylinder(fixed,stone,8,-.09,.19);cylinder(fixed,shadow,6.15,1.03,2.20,56);
+ // Night context: sky dome, stars, fog and a seeded street-grid city 22 m below the roof (built y-up, turned z-up).
+ // Every neighbour within 60 m stays under the roof; the tower's own block is left empty.
+ const tone=(n)=>read(n),city=nightCity(tone,{ground:-22,pitch:40,street:12,blocks:5,centre:[0,0],clear:30,sky:450,fog:[70,430],seed:190,fine:.32,
+  height:(far,r)=>far<60?5+r()**2*14:far>110&&r()<.12?45+r()*45:8+r()**2*(far<110?26:46)});
+ city.group.traverse(o=>{if(o.isMesh&&o.material.emissiveMap)o.material.emissiveIntensity*=.7;});
+ const holder=new T.Group();holder.rotation.x=Math.PI/2;holder.add(city.group);S.add(holder);S.fog=city.fog;S.background=city.fog.color;
+ const fixed=group(S); cylinder(fixed,shadow,14.85,-.72,1.3,112);
+ // The tower: 1.5 m x 4 m glazing wrapped at true size, with slim fins and gold bands at the column lines.
+ const own=glazing(city.lit,city.glassTone,city.frameTone,.26,1901);
+ for(const t of [own.map,own.glow])t.repeat.set(2*Math.PI*13.5/36,27.2/160);
+ const shaft=cylinder(fixed,city.glass(own,.6),13.5,-14.8,27.2,96);shaft.material.side=T.FrontSide;
+ for(let i=0;i<24;i++){const g=group(fixed);g.rotation.z=i*Math.PI/12;box(g,i%2===0?shadow:steel,13.58,0,-11.75,.16,i%2===0?.22:.12,20.9);}
+ // The core is a lit roof café: a glazed band, roof plant and a mast with an aviation light.
+ const band=document.createElement('canvas');band.width=2048;band.height=96;{const g=band.getContext('2d'),hx=(k)=>'#'+k.getHexString(T.SRGBColorSpace),bays=32,warm=read('warning'),cream=light;
+  g.fillStyle=hx(read('viewer-background'));g.fillRect(0,0,2048,96);
+  for(let i=0;i<bays;i++){const x=i*2048/bays,lit=(i*7)%5!==0,k=(i%5?warm:cream).clone().multiplyScalar(lit?.62+.2*((i*13)%7)/7:.14);
+   const gr=g.createLinearGradient(0,8,0,90);gr.addColorStop(0,hx(k));gr.addColorStop(1,hx(k.clone().multiplyScalar(.35)));g.fillStyle=gr;g.fillRect(x+4,10,2048/bays-8,74);
+   if(lit){g.fillStyle=hx(k.clone().multiplyScalar(.3));for(let j=0;j<3;j++)g.fillRect(x+10+j*18,52+((i+j)%3)*6,10,32-((i+j)%3)*6);}}
+  g.fillStyle=hx(read('viewer-background'));g.fillRect(0,0,2048,10);g.fillRect(0,84,2048,12);}
+ const bandTex=new T.CanvasTexture(band);bandTex.colorSpace=T.SRGBColorSpace;
+ cylinder(fixed,stone,8,-.09,.19);
+ const cafe=cylinder(fixed,new T.MeshStandardMaterial({color:read('viewer-background'),emissive:new T.Color(1,1,1),emissiveMap:bandTex,emissiveIntensity:.8,roughness:.25,metalness:.2}),6.15,1.03,2.20,56);
+ cafe.material.side=T.FrontSide;
+ for(const [x,y] of [[2.9,-1.6],[-2.6,2.2],[3.2,2.4],[-3.4,-1.8]]){box(fixed,steel,x,y,2.62,1.3,.9,.55);box(fixed,shadow,x,y,2.91,1.0,.6,.04);}
+ box(fixed,steel,0,0,5.6,.09,.09,5.5);box(fixed,steel,0,0,4.2,.6,.05,.05);
+ const aviation=new T.Mesh(new T.SphereGeometry(.13,12,8),new T.MeshBasicMaterial({color:danger}));aviation.position.set(0,0,8.4);fixed.add(aviation);
+ // Festoon lights from the café roof to the column heads, drooping to 1.9 m over the ring at most, so well above the
+ // planter (top 0.95 m) and tables. Column 01, the witness column, is left without a span.
+ const festoon=[],bulbs=[];
+ for(let i=1;i<12;i+=2){const t=i*Math.PI/6,c=Math.cos(t),s=Math.sin(t);let prev=null;
+  for(let k=0;k<=16;k++){const u=k/16,r=6.35+(13.85-6.35)*u,z=2.36+.1*u-.48*Math.sin(Math.PI*u),p=new T.Vector3(r*c,r*s,z);
+   if(prev)festoon.push(prev,p);prev=p;if(k>0&&k<16)bulbs.push(p.clone().add(new T.Vector3(0,0,-.07)));}}
+ fixed.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(festoon),new T.LineBasicMaterial({color:m.clone().multiplyScalar(.5)})));
+ const bulbMesh=new T.InstancedMesh(new T.SphereGeometry(.065,8,6),new T.MeshBasicMaterial({color:read('warning').lerp(light,.45)}),bulbs.length);
+ bulbs.forEach((p,i)=>bulbMesh.setMatrixAt(i,new T.Matrix4().makeTranslation(p.x,p.y,p.z)));fixed.add(bulbMesh);
  cylinder(fixed,steel,6.28,2.24,.23,56);cylinder(fixed,shadow,2.1,2.60,.51,36);
  // Roof mullions, non-obscuring partial skin, panel seams and canopy lights.
  const columns=[];
