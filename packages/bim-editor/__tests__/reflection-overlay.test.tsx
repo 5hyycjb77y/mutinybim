@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createShowcaseDemoModel } from '@permitzip/bim-first-party/seed'
 import { DEFAULT_GROUP_ID, executeCommand, withUpgradePolicy, type Command, type ModelState } from '@permitzip/bim-kernel'
 import { readFieldSummary } from '@permitzip/bim-pack-architecture'
@@ -39,8 +39,11 @@ it('preserves a checked recording and A through invalid geometry or a changed se
   fireEvent.change(screen.getByLabelText('Ventilation'), { target: { value: 'Air off' } })
   fireEvent.change(screen.getByLabelText('Setup notes'), { target: { value: '測定' } })
   fireEvent.change(screen.getByPlaceholderText('From analyzer, not peak'), { target: { value: '4' } })
-  fireEvent.change(screen.getByLabelText('Mono impulse WAV or octave CSV'), { target: { files: [shortImpulse()] } })
-  await screen.findByText('Original file loaded')
+  // Flush the mock file's resolved arrayBuffer and the resulting render together.
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Mono impulse WAV or octave CSV'), { target: { files: [shortImpulse()] } })
+  })
+  expect(screen.getByText('Original file loaded')).toBeTruthy()
   expect(screen.getByText(/through 11\.333 ms/)).toBeTruthy()
   expect(screen.getByRole('img').querySelector('path[stroke-dasharray]')).toBeNull()
   const download = () => screen.getByText('Save original summary').getAttribute('href')!
