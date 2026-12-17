@@ -1,0 +1,98 @@
+{
+  "project": "Night Works II — AHU virtual input card",
+  "revision": "NW2-184-A",
+  "status": "simulation-interface-only",
+  "rules": [
+    "No live device connection",
+    "No mains, voltage or relay wiring specified",
+    "Not for fabrication or commissioning"
+  ],
+  "board": {
+    "outline_mm": [
+      60,
+      40
+    ],
+    "mounting_holes": [
+      {
+        "x_mm": 4,
+        "y_mm": 4
+      },
+      {
+        "x_mm": 56,
+        "y_mm": 4
+      },
+      {
+        "x_mm": 4,
+        "y_mm": 36
+      },
+      {
+        "x_mm": 56,
+        "y_mm": 36
+      }
+    ],
+    "edge_connectors": [
+      {
+        "ref": "J1",
+        "face": "+Y"
+      }
+    ]
+  },
+  "components": [
+    {
+      "ref": "J1",
+      "part": "Virtual channel header",
+      "symbol": "Connector_Generic:Conn_01x10",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x10_P2.54mm_Vertical",
+      "pins": {
+        "1": "SIM_COMMON",
+        "2": "SIM_LOUVER_MADE",
+        "3": "SIM_DAMPER_MADE",
+        "4": "SIM_ALARM_NORMAL",
+        "5": "SIM_SMOKE_NORMAL",
+        "6": "SIM_OVERLOAD_OK",
+        "7": "SIM_FAN_PERMIT",
+        "8": "SIM_DAMPER_PERMIT",
+        "9": "SIM_TEST_IN",
+        "10": "SIM_TEST_OUT"
+      },
+      "notes": "Simulator boundary only"
+    },
+    {
+      "ref": "J2",
+      "part": "Virtual channel readback header",
+      "symbol": "Connector_Generic:Conn_01x10",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x10_P2.54mm_Vertical",
+      "pins": {
+        "1": "SIM_COMMON",
+        "2": "SIM_LOUVER_MADE",
+        "3": "SIM_DAMPER_MADE",
+        "4": "SIM_ALARM_NORMAL",
+        "5": "SIM_SMOKE_NORMAL",
+        "6": "SIM_OVERLOAD_OK",
+        "7": "SIM_FAN_PERMIT",
+        "8": "SIM_DAMPER_PERMIT",
+        "9": "SIM_TEST_IN",
+        "10": "SIM_TEST_OUT"
+      },
+      "notes": "Fixture test points, no controller or electrical safety function"
+    }
+  ],
+  "nets": [
+    "SIM_COMMON",
+    "SIM_LOUVER_MADE",
+    "SIM_DAMPER_MADE",
+    "SIM_ALARM_NORMAL",
+    "SIM_SMOKE_NORMAL",
+    "SIM_OVERLOAD_OK",
+    "SIM_FAN_PERMIT",
+    "SIM_DAMPER_PERMIT",
+    "SIM_TEST_IN",
+    "SIM_TEST_OUT"
+  ],
+  "virtualInterlock": {
+    "requiresFreshClearMotion": true,
+    "louverMakeDeg": 75,
+    "hasOriginalControlCircuit": false,
+    "authoringStatus": "design only"
+  }
+}
