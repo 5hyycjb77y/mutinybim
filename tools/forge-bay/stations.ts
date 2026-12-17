@@ -2,7 +2,7 @@
 /** Assembly motion is a drawing only. Its command values come from the exact
  * question the native readers checked; a camera sample is never a proof. */
 import * as T from "three";
-import { assembly, brass, black, chrome, enamel, ochre, paint, rad, seam, steel, yellow, type Shop, type Point } from "./foundry";
+import { assembly, brass, black, chrome, enamel, ochre, paint, rad, seam, steel, yellow, warning, contactToe, type Shop, type Point } from "./foundry";
 import { bracket, mast, rail, type Fixture, questions } from "./model";
 
 export type Cut="press"|"run"|"plan"|"toe"|"mono"|"jib"|"wall"|"form"|"brake";
@@ -17,8 +17,14 @@ export function auxiliaries(scene:T.Scene,d:Shop){
     for(const x of [-.07,.07])rod(line,[x,0,0],[x,0,-1],.014,chrome,7);
     box(host,[0,0,-.07],[.39,.42,.33],yellow,.03);
     for(const x of [-.18,.18])rod(host,[x-.05,0,0],[x+.05,0,0],.18,black,12);
-    box(part,[0,0,0],[2*half[0],2*half[1],2*half[2]],color,.02);
-    for(const y of [-1,1])box(part,[0,y*(half[1]-.005),0],[half[0]*1.8,.01,.046],yellow);
+    box(part,[0,0,-.012],[2*half[0],2*half[1]-.008,2*half[2]-.024],color,.02);
+    box(part,[0,0,half[2]-.026],[half[0]*1.62,half[1]*1.3,.052],seam,.009);
+    for(const s of [-1,1]){
+      const x=half[0]*.705*s;
+      for(const y of [-1,1])rod(part,[x,y*(half[1]-.016),0],[x,y*half[1],0],.031,chrome,6);
+      rod(line,[.07*s,0,-.686],[.07*s,0,-.85],.023,brass,8);
+    }
+    for(const y of [-1,1])box(part,[0,y*(half[1]-.005),-.066],[half[0]*1.74,.01,.046],yellow);
     return (fall:number,angle:number)=>{
       line.scale.z=fall;part.position.z=-fall;part.rotation.z=-angle;
     };
@@ -30,12 +36,14 @@ export function auxiliaries(scene:T.Scene,d:Shop){
   }
   // M098: one transfer stand at the drop, serviced after the ladle has been removed.
   const root98=assembly(root,mast),jib=assembly(root98),trolley=assembly(jib);
-  drum(root98,[0,0,-1.95],.22,3.9,enamel);
-  for(const z of [-3.75,-.47,0]){drum(root98,[0,0,z],.34,.26,steel);pinCircle(root98,[0,0,z+.13],.27,10,.038,chrome);}
+  drum(root98,[0,0,-1.95],.177,3.9,enamel);
+  for(const z of [-3.75,-.47,0]){drum(root98,[0,0,z],.22,.26,steel);pinCircle(root98,[0,0,z+.13],.18,10,.031,chrome);}
   drum(root98,[0,0,.23],.19,.24,ochre);
   iBeam(jib,4.53,.32,.44,ochre);
-  box(jib,[4.765,0,0],[.47,.32,.44],yellow);
-  for(let i=0;i<3;i++)box(jib,[4.59+i*.14,0,0],[.061,.325,.413],seam);
+  const nose=assembly(jib),hot=assembly(jib);
+  // Full-size end block: the witness is inside the last 10 mm, so even
+  // the highlight uses the very same faces (no expanded outline).
+  for(const g of [nose,hot])box(g,[4.765,0,0],[.47,.32,.44],g===nose?warning:contactToe);
   const hang98=sling(trolley,[.23,.23,.18],steel);
   // M097: a circular underhung trolley. End frames stand outside its payload path.
   const mono=assembly(root,rail),curve=assembly(mono),car=assembly(curve,[4,0,0]);
@@ -93,7 +101,8 @@ export function auxiliaries(scene:T.Scene,d:Shop){
     return ram;
   });
   let last:Fixture|null=null,plan:ReturnType<typeof questions>;
-  return (cut:Cut,time:number,f:Fixture)=>{
+  return (cut:Cut,time:number,f:Fixture,contact:boolean)=>{
+    hot.visible=contact;nose.visible=!contact;
     if(f!==last){plan=questions(f);last=f;}
     const u=cycle(time/8),a=cut==="mono"?u:0,b=cut==="jib"?u:0,c=cut==="wall"?u:1;
     const at=(key:"jib"|"mono",driver:number,t:number)=>mix(...plan.tier[key].drivers[driver]!.range,t);
