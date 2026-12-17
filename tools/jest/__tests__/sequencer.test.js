@@ -45,3 +45,39 @@ it.each([
 ])("keeps the default partition with %s", (_case, paths, count) => {
   expect(partition(Sequencer, paths, count)).toEqual(partition(JestSequencer, paths, count));
 });
+
+const movesSlow = [
+  ["packages/bim-moves/__tests__/diaphragm.test.ts", 1478],
+  ["packages/bim-moves/__tests__/pave-chain.test.ts", 1135],
+  ["packages/bim-moves/__tests__/move-vehicle-front-trailer.test.ts", 552],
+  ["packages/bim-moves/__tests__/move-vehicle-dolly.test.ts", 438],
+  ["packages/bim-moves/__tests__/path-deviation.test.ts", 358],
+  ["packages/bim-moves/__tests__/move-handoff-suitcase.test.ts", 265],
+  ["packages/bim-moves/__tests__/chain-fleet-witness.test.ts", 256],
+  ["packages/bim-moves/__tests__/chain-efficiency.test.ts", 230],
+  ["packages/bim-moves/__tests__/move-vehicle-tiller-double.test.ts", 226],
+];
+const movesLight = Array.from({ length: 12 }, (_, i) => `packages/bim-moves/__tests__/light-${i}.test.ts`);
+const seconds = Object.fromEntries(movesSlow);
+
+it("deals the slow Moves suites onto the lighter shard, keeping every file exactly once", () => {
+  const paths = [...movesSlow.map(([file]) => file), ...movesLight];
+  const shards = partition(Sequencer, paths, 2);
+  expect(shards.flat().sort()).toEqual([...paths].sort());
+  const load = shards.map(files => files.reduce((sum, file) => sum + (seconds[file] ?? 0), 0));
+  // 1478 + 438 + 265 + 230 against 1135 + 552 + 358 + 256 + 226.
+  expect(load).toEqual([2411, 2527]);
+  expect(shards[0]).toContain("packages/bim-moves/__tests__/diaphragm.test.ts");
+  expect(shards[1]).toContain("packages/bim-moves/__tests__/pave-chain.test.ts");
+  // The light suites keep Jest's own partition.
+  const jest = partition(JestSequencer, paths, 2);
+  for (const i of [0, 1]) expect(shards[i].filter(file => file.includes("/light-"))).toEqual(jest[i].filter(file => file.includes("/light-")));
+});
+
+it.each([
+  ["one slow Moves suite", [movesSlow[0][0], ...movesLight], 2],
+  ["three Moves shards", [...movesSlow.map(([file]) => file), ...movesLight], 3],
+])("leaves the Moves split alone with %s", (_case, paths, count) => {
+  expect(partition(Sequencer, paths, count)).toEqual(partition(JestSequencer, paths, count));
+});
+
