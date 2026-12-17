@@ -3,6 +3,8 @@
 // Every girder, pin, truss, lamp and cable is generated here. Small details
 // are instanced by moving parent, never inserted as extra collision evidence.
 import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {paintBench} from './finishes.mjs';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 
 export const V=(x=0,y=0,z=0)=>new T.Vector3(x,z,-y);
@@ -12,8 +14,12 @@ export const oxide='#aa4e29',fire='#f48b38',ochre='#c68332',ivory='#ffe9b8',cyan
 
 export function foundry(scene){
   const unit=new T.BoxGeometry(), round=new T.CylinderGeometry(1,1,1,16), pin=new T.CylinderGeometry(1,1,1,8);
-  const standard=new T.MeshPhongMaterial({shininess:20,specular:0x464849,flatShading:true});
+  const finish=paintBench(), chamfer=new RoundedBoxGeometry(1,1,1,1,.026);
+  const metal=c=>c===fog||c===steel?finish.zinc:finish.paint;
   const lamp=new T.MeshBasicMaterial({toneMapped:false});
+  // A single lightweight finish for repeated port structures in the haze.
+  // Preserve PBR and the moving moon shadows in the working reach.
+  const distant=new T.MeshPhongMaterial({map:finish.paint.map,shininess:19,specular:0x1b2633});
   const batches=new Map(), scratch=new T.Object3D(), up=V(0,0,1);
   let state=180;
   const rnd=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
@@ -21,6 +27,7 @@ export function foundry(scene){
     const g=new T.Group(); g.position.copy(V(x,y,z)); parent.add(g); return g;
   }
   function place(parent,geo,m,col,p,scale,q){
+    if(parent.userData.backdrop&&m!==lamp)m=distant;
     if(!batches.has(parent)) batches.set(parent,new Map());
     const bin=batches.get(parent), key=geo.id+':'+m.id;
     if(!bin.has(key)) bin.set(key,{geo,m,matrices:[],colors:[]});
@@ -32,24 +39,26 @@ export function foundry(scene){
     slot.colors.push(c);
   }
   const id=new T.Quaternion();
-  const box=(g,c,x,y,z,w,l,h,lit=false)=>place(g,unit,lit?lamp:standard,c,V(x,y,z),new T.Vector3(w,h,l),id);
+  const box=(g,c,x,y,z,w,l,h,lit=false)=>place(g,unit,lit?lamp:metal(c),c,V(x,y,z),new T.Vector3(w,h,l),id);
+  const plate=(g,m,c,x,y,z,w,l,h)=>place(g,chamfer,m,c,V(x,y,z),new T.Vector3(w,h,l),id);
+  const solid=(g,c,...dims)=>plate(g,metal(c),c,...dims);
   function beam(g,c,a,b,r=.16,rod=false,lit=false){
     const from=V(...a), to=V(...b), vec=to.clone().sub(from), d=vec.length();
     if(d<.00001) return;
     const t=rod?r/2:r;
-    place(g,rod?(r<.5?pin:round):unit,lit?lamp:standard,c,from.lerp(to,.5),
+    place(g,rod?(r<.5?pin:round):unit,lit?lamp:metal(c),c,from.lerp(to,.5),
       new T.Vector3(t,d,t),new T.Quaternion().setFromUnitVectors(up,vec.normalize()));
   }
   const rod=(g,c,a,b,d=.18,lit=false)=>beam(g,c,a,b,d,true,lit);
   function mesh(g,geometry,m,x,y,z){
-    const a=new T.Mesh(geometry,m); a.position.copy(V(x,y,z));g.add(a);return a;
+    const a=new T.Mesh(geometry,m); a.castShadow=a.receiveShadow=!!m.isMeshStandardMaterial; a.position.copy(V(x,y,z));g.add(a);return a;
   }
   function bake(){
     for(const [parent,bins] of batches){
       for(const {geo,m,matrices,colors} of bins.values()){
         const a=new T.InstancedMesh(geo,m,matrices.length);
         matrices.forEach((matrix,i)=>{a.setMatrixAt(i,matrix);a.setColorAt(i,colors[i]);});
-        a.computeBoundingSphere();parent.add(a);
+        a.castShadow=a.receiveShadow=!!m.isMeshStandardMaterial; a.computeBoundingSphere();parent.add(a);
       }
     }
     batches.clear();
@@ -70,18 +79,29 @@ export function foundry(scene){
   function mark(g,text,x,y,z,w,h,rot=0,col='#e5e1bc'){
     const p=document.createElement('canvas');p.width=512;p.height=128;
     const c=p.getContext('2d');c.font='bold 96px sans-serif';c.fillStyle=col;c.textAlign='center';c.textBaseline='middle';
-    c.fillText(text,256,69,500);
+    c.translate(256,69);
+    if(text.length<=3)c.scale(396/c.measureText(text).width,1);
+    c.fillText(text,0,0,500);
     const tex=new T.CanvasTexture(p);tex.colorSpace=T.SRGBColorSpace;
     const a=mesh(g,new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3}),x,y,z);
     a.rotation.y=rot;return a;
   }
   function ring(g,c,x,y,z,r,t,axis='y',start=0,angle=2*PI){
-    const a=mesh(g,new T.TorusGeometry(r,t,6,Math.ceil(angle*11),angle),new T.MeshPhongMaterial({color:c,flatShading:true}),x,y,z);
+    const a=mesh(g,new T.TorusGeometry(r,t,6,Math.ceil(angle*11),angle),c===ink?finish.rubber.clone():finish.panel(c),x,y,z);
+    a.material.color.set(c);
     if(axis==='z')a.rotation.x=-PI/2;
     if(axis==='x')a.rotation.y=PI/2;
     a.rotateZ(start);return a;
   }
-  return {box,beam,rod,group,mesh,bake,glow,mark,ring,rnd};
+  // Quay light footprints: low-cost translucent falloff for the repeated
+  // distant lamps. The working reach also has local photometric lights.
+  const spill=new T.MeshBasicMaterial({map:halo,color:0xff832b,transparent:true,
+    blending:T.AdditiveBlending,depthWrite:false,opacity:.48});
+  const pool=(g,x,y,z,d=10)=>{
+    const plane=mesh(g,new T.PlaneGeometry(d,d*.8),spill,x,y,z);
+    plane.rotation.x=-PI/2;
+  };
+  return {box,beam,rod,group,mesh,bake,glow,mark,ring,rnd,pool,plate,solid,finish};
 }
 
 // One seed for the entire shift: cloud, sky and water are functions of the
@@ -174,18 +194,28 @@ export function atmosphere(scene){
         }`,
     }});
   water.position.set(0,0,-280);water.rotation.x=-PI/2;scene.add(water);
-  scene.fog=new T.FogExp2(0x455d6d,.0059);
-  scene.add(new T.HemisphereLight(0xa9d7ff,0x324960,1.18));
-  const moon=new T.DirectionalLight(0xc1e6ff,2.18);moon.position.copy(V(-20,32,40));scene.add(moon);
-  const sodium=new T.DirectionalLight(0xffa661,1.75);sodium.position.copy(V(15,-28,9));scene.add(sodium);
-  const rim=new T.DirectionalLight(0x9cdafb,.73); rim.position.copy(V(13,25,8));scene.add(rim);
-  const hot=new T.PointLight(0xff8834,495,35,2), deck=new T.PointLight(0xffab4b,87,12,2);
-  scene.add(hot,deck);
+  scene.fog=new T.FogExp2(0x385263,.0068);
+  scene.add(new T.HemisphereLight(0xa4cef5,0x728998,1.30));
+  const moon=new T.DirectionalLight(0xb7d9ff,3.7);
+  moon.castShadow=true;moon.shadow.mapSize.set(1024,1024);
+  Object.assign(moon.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:8,far:245});
+  moon.shadow.camera.updateProjectionMatrix();
+  moon.shadow.radius=2;moon.shadow.bias=-.00025;moon.shadow.normalBias=.045;
+  scene.add(moon,moon.target);
+  const rim=new T.DirectionalLight(0x96bbdc,1.02);
+  rim.position.copy(V(17,-28,14));scene.add(rim);
+  const hot=new T.PointLight(0xff9440,570,26,2);
+  const east=new T.PointLight(0xffad54,315,17,2);
+  hot.position.copy(V(-24.56,90-6.54,14.12));
+  east.position.copy(V(11.88,90-2.8,14.96));
+  const deck=new T.PointLight(0xff9e45,25,9,2);
+  scene.add(hot,east,deck);
   return (t,x,y,site)=>{
     sky.material.uniforms.clock.value=t;
     water.material.uniforms.clock.value=t;
     water.material.uniforms.vessel.value.set(x,-y);
-    hot.position.copy(V(site.cx??-18,site.y-8,6));
-    deck.position.copy(V(x+1,y-.7,7));
+    moon.target.position.copy(V(0,site.y,12));
+    moon.position.copy(V(-16,site.y+100,59));
+    deck.position.copy(V(x,y-13.95,5.12));
   };
 }

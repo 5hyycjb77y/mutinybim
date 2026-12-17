@@ -30,6 +30,7 @@ export function viewport(canvas){
   const gl=canvas.getContext('webgl2',{antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
   if(!gl)return fallback(canvas);
   const renderer=new T.WebGLRenderer({canvas,context:gl,antialias:true,preserveDrawingBuffer:true});
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
   const camera=new T.PerspectiveCamera(44,1,.15,2450);
   const scene=new T.Scene(),shop=foundry(scene), light=atmosphere(scene);
@@ -41,7 +42,7 @@ export function viewport(canvas){
     const size=w+'x'+h;
     if(lastSize!==size){renderer.setSize(w,h,false);camera.aspect=w/h;lastSize=size}
     const s=sites[i],p=progress(s,t), y=mastY(f,t);
-    setPose(f,t,witness);light(t,ship.x,y,s);
+    setPose(f,t,witness,shot==='hit'?k:0);light(t,ship.x,y,s);
     let pos,aim,fov;
     if(shot==='rack'){
       pos=[-11-k*11,-16+k*2,6.8+k*1.5]; aim=[-20-p*8,-2,8.3];fov=44;

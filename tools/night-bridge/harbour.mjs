@@ -3,7 +3,7 @@ import {iron,ink,slate,steel,ochre,fire,fog,oxide,red,ivory,cyan} from './foundr
 
 // Backdrop only. A strip belongs to a single 120 m reach; chunking avoids
 // drawing the far port in the gearing close-up.
-export function harbour(scene,{group,box,rod,glow,beam,rnd,ring,mark}){
+export function harbour(scene,{group,box,rod,glow,beam,rnd,ring,mark,pool}){
   function crane(g,x,y,h,k){
     const tint=k===1?'#9d653b':'#876039', top=h+4;
     for(const d of [-1,1]){
@@ -33,12 +33,12 @@ export function harbour(scene,{group,box,rod,glow,beam,rnd,ring,mark}){
     glow(g,red,x+5*k,y,top+8,3.4);
   }
   for(let n=-1;n<6;n++){
-    const p=group(scene,0,n*120);
+    const p=group(scene,0,n*120);p.userData.backdrop=true;
     for(const d of [-1,1]){
       const x=d*20;
       for(let i=0;i<4;i++) {
         const y=i*30+15;
-        box(p,slate,55*d,y,.56,70,29.98,2.82);
+        box(p,iron,55*d,y,.56,70,29.98,2.82);
         box(p,iron,x+.27*d,y,1.78,.48,29.92,.5);
         box(p,ochre,x+.18*d,y,2.09,.42,29.98,.16);
         for(let j=0;j<8;j++){
@@ -51,6 +51,7 @@ export function harbour(scene,{group,box,rod,glow,beam,rnd,ring,mark}){
           beam(p,iron,[x0,y,9],[x0-d*1.53,y,9.31],.22);
           box(p,ivory,x0-d*1.53,y,9.19,.82,.52,.17,true);
           glow(p,fire,x0-d*1.53,y,9.15,5,true);
+          pool(p,26.15*d,y,1.976,12);
           box(p,fire,x+.07*d,y,.73,.16,4.4,.14,true);
         }
       }
@@ -103,7 +104,7 @@ export function harbour(scene,{group,box,rod,glow,beam,rnd,ring,mark}){
         box(cabin,ivory,j*1.24,-3.44,14.92,1.02,.08,1.68,true);
         box(cabin,'#ffe295',-3.44,j*1.24,14.92,.08,1.02,1.68,true);
       }
-      mark(cabin,'180',0,-2.83,10,4.13,1.38);
+      mark(cabin,'180',0,-2.8,10,2.8,1.02);
       glow(cabin,fire,-3.52,-1.8,14.9,6);
       rod(cabin,fog,[0,0,16.4],[0,0,23.3],.14);
       box(cabin,red,0,0,23.3,.34,.34,.6,true);

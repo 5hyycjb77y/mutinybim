@@ -2,10 +2,13 @@
 import * as T from 'three';
 import {V,PI,ink,iron,slate,steel,fog,fire,ochre,oxide,ivory,red,cyan} from './foundry.mjs';
 import {progress,sites,ship,mastY,fenders,rack} from './yard.mjs';
+import {strikeMap} from './finishes.mjs';
+import {nightWatch} from './night-watch.mjs';
+import {rollingLift} from './breakwater.mjs';
 
 export function machines(scene,shop){
-  const {box,beam,rod,group,mesh,glow,mark,ring,rnd}=shop;
-  const rust='#8e432b',navy='#17374e',light='#d8dcd8',deck='#536572',bright='#f4be63';
+  const {box,beam,rod,group,mesh,glow,mark,ring,plate,solid,finish,pool}=shop;
+  const rust='#8e432b',deck='#536572',bright='#f4be63';
   const tau=2*PI, rads=PI/180;
   function rail(g,a,b,y,z){
     const n=Math.ceil((b-a)/2);
@@ -36,26 +39,26 @@ export function machines(scene,shop){
     box(g,slate,mid,0,-.59,b-a,w*2-.6,.65);
     box(g,deck,mid,0,-.20,b-a,w*2-.4,.18);
     for(const sign of [-1,1]){
-      const y=(w-.23)*sign;
+      const y=(w-.268)*sign;
       truss(g,a+.27,b-.27,y,-.74,h+.52,count,.22,tint);
       for(const offset of [.45,.95])box(g,iron,mid,y*offset,-.92,b-a,.3,.15);
       for(let i=0;i<count;i++){
         const p=a+(i+.5)*(b-a)/count;
         box(g,ochre,p,y,-.1,.65,.4,.13);
-        beam(g,iron,[a+i*(b-a)/count,-y,-.94],[a+(i+1)*(b-a)/count,y,-.94],.09);
+        beam(g,iron,[a+.09+i*(b-a)/count,-y,-.913],[a-.09+(i+1)*(b-a)/count,y,-.913],.09);
       }
     }
   }
   function bank(g,start,end,w=3.25){
     const mid=(start+end)/2;
-    box(g,slate,mid,0,8.28,end-start,2*w,1.6);
+    plate(g,finish.concrete,fog,mid,0,8.28,end-start,2*w,1.6);
     box(g,deck,mid,0,9.45,end-start,2*w,.8);
     for(const side of [-1,1]){
       rail(g,start,end,w*side,9.85);
       box(g,iron,mid,w*side,8.39,end-start,.25,.89);
     }
     const pier=mid<0?end-1.25:start+1.25;
-    box(g,iron,pier,0,3,2.4,w*2,.72+8);
+    plate(g,finish.concrete,fog,pier,0,3,2.4,w*2,.72+8);
     for(let k=-3;k<=3;k++) box(g,rust,pier,k*w*.31,3,2.6,.26,8.9);
     box(g,ochre,pier,0,7.42,2.55,2*w+.2,.34);
     box(g,fire,pier,0,7.6,2.55,2*w+.2,.07,true);
@@ -64,74 +67,10 @@ export function machines(scene,shop){
     rod(g,ink,[x,y,z],[x,y,z+r],.13);
     const p=x+(x>0?-1:1)*1.12;
     rod(g,steel,[x,y,z+r],[p,y,z+r+.27],.12);
-    box(g,ivory,p,y,z+r+.16,.66,.34,.19,true);
+    solid(g,iron,p,y,z+r+.327,.832,.546,.211);
+    box(g,ivory,p,y,z+r+.16,.66,.34,.16,true);
+    if(r===5)pool(g,p+1,y*.48,9.862,3.5);
     glow(g,fire,p,y,z+r+.16,6,true);
-  }
-  function bascule(s){
-    const p=group(scene,0,s.y),leaf=group(p,-20,0,10);
-    bank(p,10.14,42);
-    bank(p,-46,-31);
-    box(p,slate,-25.3,0,1.45,11.4,9.7,4.4);
-    deckSlab(leaf,0,29,3.25,8,'#b07546');
-    box(leaf,rust,29.5,0,.5,1,6.5,3);
-    // The centre of this solid girder, not the amber halo, is the
-    // 60-second strict interior point from M174.pin.
-    for(const side of [-1,1]){
-      const y=side*3.09;
-      box(leaf,ochre,29.5,y,.5,.98,.08,2.97);
-      for(let i=0;i<5;i++)beam(leaf,ink,[29.12,y*1.024,-.84+i*.57],[29.87,y*1.024,-.43+i*.57],.14);
-      box(leaf,ivory,29.5,y*.98,1.83,.67,.21,.13,true);
-      glow(leaf,fire,29.5,y,1.8,5.2,true);
-      const rim=side*3.48;
-      box(p,iron,-24.5,rim,3.66,10.2,.9,.6);
-      box(p,fog,-24.5,rim,3.78,10.2,1,.15);
-      for(let n=0;n<18;n++){
-        const x=-20+(.5-n)*PI/6;
-        box(p,steel,x,rim,3.925,.21,.78,.3);
-      }
-      // 5° pitch marks are explanatory graphics, not tooth-profile proof.
-      for(const [radius,tube,tint] of [[5.77,.31,iron],[5.53,.19,ochre],[4.97,.16,fog]]){
-        ring(leaf,tint,0,rim,0,radius,tube,'y',-175*rads,85*rads);
-      }
-      for(let i=0;i<=17;i++){
-        const a=(-90-i*5)*rads, c=Math.cos(a),h=Math.sin(a);
-        const tooth=group(leaf,c*6,rim,h*6);tooth.rotation.z=a;
-        box(tooth,steel,0,0,0,.39,.65,.22);
-        if(i%2===0||i===17){
-          beam(leaf,steel,[0,rim,0],[5.52*c,rim,5.52*h],.32);
-          rod(leaf,ink,[5.3*c,rim-.33,5.3*h],[5.3*c,rim+.33,5.3*h],.17);
-        }
-      }
-      ring(leaf,rust,0,rim,0,1.42,.39);
-      ring(leaf,fire,0,rim*1.116,0,1.17,.047);
-      rod(leaf,iron,[0,rim-.38,0],[0,rim+.38,0],2.4);
-      for(let i=0;i<10;i++){
-        let x=.86*Math.cos(tau*i/10), z=.86*Math.sin(tau*i/10);
-        rod(leaf,bright,[x,rim-.44,z],[x,rim+.44,z],.14);
-      }
-      rod(leaf,fog,[0,rim-.45,0],[0,rim+.45,0],.85);
-      beam(leaf,iron,[-3.2,rim,0],[1,rim,0],.8);
-      for(let k=1;k<=7;k++){
-        const x=k*29/8;
-        box(leaf,ivory,x,y,1.24,.27,.17,.14,true);
-        if(k%2===1)glow(leaf,fire,x,y,1.28,2.5);
-      }
-      for(let i=0;i<17;i++){
-        const x=-20-i*.56;
-        box(p,ochre,x,side*4.9,3.48,.2,.25,.32);
-      }
-    }
-    for(let i=0;i<4;i++)box(leaf,oxide,-2.7,0,-.45+i*.51,1.65,5.65,.42);
-    for(let i=0;i<9;i++)box(leaf,light,i*3.2+1.3,0,-.10,1.48,.07,.04);
-    lightpost(p,13,-2.8,9.8,5);lightpost(p,13,2.8,9.8,5);lightpost(p,-30,-4.4,4,8);
-    mark(p,'01',11.4,-3.32,5.85,5.3,1.98);
-    for(const a of [10.9,-20.7]) {
-      box(p,cyan,a,-3.36,7.8,.28,.25,.18,true);glow(p,cyan,a,-3.47,7.8,3.6);
-    }
-    return (f,t)=>{
-      const q=progress(s,t)*s.stroke*rads;
-      leaf.rotation.z=q;leaf.position.x=-20-rack.radiusM*q;
-    };
   }
   function tower(s){
     const p=group(scene,0,s.y), span=group(p,0,0,10);
@@ -178,7 +117,8 @@ export function machines(scene,shop){
       for(const k of [-1,1])glow(span,fire,d*23,k*3.8,2,4);
     }
     for(const k of [-1,1]) truss(p,-24,24,4.7*k,49.5,3.35,12,.27);
-    mark(span,'02    //    FREIGHT',0,-4.04,1.22,10,1.36);
+    box(span,slate,0,-3.979,1.22,4.102,.04,1.45);
+    mark(span,'02',0,-3.999,1.22,2.44,1.196);
     return (f,t)=>{
       const q=progress(s,t),z=35*q, extra=f.skew/1000*q;
       span.position.y=10+z+extra*.5;span.rotation.z=Math.atan2(extra,50);
@@ -203,7 +143,9 @@ export function machines(scene,shop){
     }
     rod(p,slate,[s.cx,0,-1],[s.cx,0,5.7],rim?8.1:4.8);
     rod(p,iron,[s.cx,0,5.7],[s.cx,0,7.9],rim?5.5:3);
-    ring(p,steel,s.cx,0,5.96,r,.32,'z');ring(deckG,ochre,0,0,-2.4,r,.35,'z');
+    // Axisymmetric support race belongs to the fixed pier, not a
+    // protruding rim on the checked rotating deck.
+    ring(p,steel,s.cx,0,5.96,r,.32,'z');ring(p,ochre,s.cx,0,7.6,r,.35,'z');
     if(rim)for(let j=0;j<16;j++){
       const a=j*PI/8,c=Math.cos(a),h=Math.sin(a);
       rod(p,fog,[s.cx+3.2*c,3.2*h,6.8],[s.cx+3.8*c,3.8*h,6.8],.93);
@@ -230,66 +172,26 @@ export function machines(scene,shop){
     lightpost(p,14,-1.82,9.85);
     return (_f,t)=>{g.position.x=-30*progress(s,t);};
   }
-  const drives=[bascule(sites[0]),tower(sites[1]),swing(sites[2]),swing(sites[3]),retractor(sites[4])];
-  const hull=group(scene,ship.x);
-  function shell(profile,lo,hi,col){
-    const s=new T.Shape(profile.map(([x,y])=>new T.Vector2(x,y)));
-    const part=mesh(hull,new T.ExtrudeGeometry(s,{depth:hi-lo,bevelEnabled:false}),new T.MeshPhongMaterial({color:col,flatShading:true}),0,0,lo);
-    part.rotation.x=-PI/2;
-  }
-  const lines=[[-3,-18],[-3.97,-16],[-3.97,7],[-3.25,10.5],[-1.65,12.9],[0,14],[1.65,12.9],[3.25,10.5],[3.97,7],[3.97,-16],[3,-18]];
-  shell(lines,-.95,.57,'#922c1b');shell(lines,.57,2.7,'#21435b');shell(lines,2.7,2.87,ochre);shell(lines,2.87,3,'#294150');
-  box(hull,light,0,-9.1,4.2,6.6,8.9,2.38);
-  box(hull,rust,0,-9.1,5.43,7,9.12,.24);
-  box(hull,slate,0,-7.75,6.06,6.28,5.3,1.13);
-  box(hull,light,0,-7.75,6.8,6.74,5.82,.34);
-  for(const d of [-1,1]){
-    for(let k=0;k<6;k++){
-      box(hull,k%4===0?cyan:ivory,(-2.5+k),-7.75+d*2.67,6.08,.8,.08,.72,true);
-      box(hull,k%3?ivory:ink,-2.5+k,-9.1+d*4.46,4.3,.5,.08,.59,k%3!==0);
-    }
-    for(let j=0;j<5;j++)box(hull,ivory,3.16*d,-9.9+j*1.07,6,.06,.81,.7,true);
-    for(let i=0;i<9;i++){
-      const y=-14+i*2.4;
-      ring(hull,ink,3.8*d,y,1.53,.49,.185,'x');
-      beam(hull,steel,[3.78*d,y,2],[3.75*d,y+.2,2.99],.044);
-    }
-    mark(hull,'180',d*3.84,7.95,1.91,2.7,1.2,d>0?1.76:-1.76);
-    glow(hull,d>0?'#44f0ba':red,3.33*d,-5,6.76,2.7);
-    glow(hull,fire,3*d,-10,6.14,3.7);
-    box(hull,oxide,d*2,5,3.05,2.75,8,.1);
-  }
-  mark(hull,'NIGHT WATCH',0,-18,1.7,4.6,1.15);
-  for(let j=0;j<5;j++)box(hull,steel,0,1.3+j*1.76,3.03,7.1,.22,.17);
-  // Square spar occupies the certified mast body, including the tip witness.
-  const bands=[3,32];
-  for(let j=0;j<6;j++){const z=7+j*4.45;bands.push(z-.87,z-.69,z-.68,z+.68);}
-  for(const z of [9,15,23,28.6,31.77])bands.push(z-.13,z+.13);
-  bands.sort((a,b)=>a-b);
-  for(let j=1;j<bands.length;j++){
-    const z=(bands[j]+bands[j-1])/2;
-    const q=Math.abs(z-7-Math.round((z-7)/4.45)*4.45);
-    const lit=[9,15,23,28.6,31.77].some(h=>Math.abs(z-h)<.13);
-    const color=lit?(z>31?red:ivory):q<.68?rust:q<.87?ochre:light;
-    box(hull,color,0,0,z,.72,.72,bands[j]-bands[j-1],lit);
-  }
-  for(let j=0;j<35;j++){
-    const z=5+j*.67;
-    rod(hull,iron,[-.21,-.335,z],[.21,-.335,z],.06);
-  }
-  for(const side of [-1,1])rod(hull,steel,[side*.2,-.335,4],[side*.2,-.335,28.1],.06);
-  for(const z of [9,15,23,28.6,31.77]){
-    const tint=z===31.77?red:ivory;
-    glow(hull,tint,.15,-.38,z,z===31.77?5.1:2.75,true);
-  }
-  const pin=group(scene,0,90,0);
-  ring(pin,red,0,0,0,1.16,.063);glow(pin,red,0,-.8,0,6.7,true);
+  const bascule=rollingLift(sites[0],scene,shop,bank,lightpost);
+  const drives=[bascule.drive,tower(sites[1]),swing(sites[2]),swing(sites[3]),retractor(sites[4])];
+  const hull=group(scene,ship.x),spar=nightWatch(hull,shop);
+  const pin=new T.Sprite(new T.SpriteMaterial({map:strikeMap(),transparent:true,
+    depthTest:false,depthWrite:false,fog:false}));
+  pin.renderOrder=999;scene.add(pin);
+  // Reproject the M174.pin centre exactly. Its time is a witnessed overlap,
+  // NOT first contact. Neither moving solid is resized or displaced.
   const q=30*rads;
-  pin.position.copy(V(-20-6*q+29.5*Math.cos(q)-.5*Math.sin(q),90,10+29.5*Math.sin(q)+.5*Math.cos(q)));
-  pin.visible=false;
-  return (f,t,witness)=>{
+  pin.position.copy(V(-20-rack.radiusM*q+29.5*Math.cos(q)-.5*Math.sin(q),90,10+29.5*Math.sin(q)+.5*Math.cos(q)));
+  const parts=[...bascule.faces,spar];
+  for(const part of parts)part.emissive.set('#ff655f');
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  return (f,t,witness,k)=>{
     for(const drive of drives)drive(f,t);
     hull.position.z=-mastY(f,t);
     pin.visible=witness&&Math.abs(t-60)<.03;
+    // Single pulse on the closing hold of the failed reel. Static on desk.
+    const flash=reduced.matches||k<2/3?0:Math.exp(-18*(k-2/3));
+    pin.scale.setScalar(2.95+1.58*flash);
+    for(const part of parts)part.emissiveIntensity=pin.visible ? .54+.47*flash : 0;
   };
 }
