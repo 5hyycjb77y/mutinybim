@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+import assert from 'node:assert/strict';
+import {installFirstPartyAddOns} from '@permitzip/bim-first-party';
+import {DEFAULT_SETTINGS,asRevision} from '@permitzip/bim-kernel';
+import {PROTOCOL_FEATURES} from '@permitzip/bim-sync';
+import {runScript,sliceModel,checkScriptSource} from '@permitzip/bim-script';
+import script from '../../packages/bim-script/examples/bend-shop.ts';
+import {readFile} from 'node:fs/promises';
+installFirstPartyAddOns();
+const m={modelId:'bend-shop',revision:asRevision(1),elements:{},connections:[],settings:DEFAULT_SETTINGS};
+const diagnostic=checkScriptSource(await readFile(new URL('../../packages/bim-script/examples/bend-shop.ts',import.meta.url),'utf8'));
+const result=await runScript(script.default ?? script,{slice:sliceModel(m,{all:true},[],Object.values(PROTOCOL_FEATURES),{}, {moveLinkInventoryComplete:true,linkedSources:[]}),values:{},scriptHash:'sha256:bend-shop'});
+const report=result.report[0].value;
+assert.deepEqual(diagnostic,[]);
+const designRead=result.report[1].value;
+assert.ok(designRead.maxTangentErrorMm<.1);
+const {design,presets}=await import('./geometry.mjs');
+const offline=design(presets.catch);
+assert.deepEqual(designRead.verticesMm,offline.drawing.vertices);
+designRead.program.forEach((r,i)=>Object.keys(r).forEach(key=>assert.ok(Math.abs(r[key]-offline.rows[i][key])<1e-9,key)));
+assert.equal(report.catch.state,"blocked"); assert.equal(report.movedStand.state,"clear");
+assert.ok(report.catch.firstContactDeg,JSON.stringify(report));
+console.log(JSON.stringify({report,designRead,xcheck:result.report.at(-1).value,diagnostic},null,2));

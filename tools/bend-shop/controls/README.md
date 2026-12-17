@@ -1,0 +1,5 @@
+# The Bend Shop · mock state card
+
+This is an ordinary web-demo transaction state, **not** a safety PLC, production CNC postprocessor, control circuit or fabrication deliverable. The booleans are clickable UI fixtures; nothing reads real I/O. The two mock state rules are (C: clamp closed AND pressure die closed), and (B: bend arm returned). They do not authorize any motion.
+
+A separate spatial overlay encloses the modeled formed-tail only, when each of a requested program's nine discrete rigid steps returned Clear from the standalone reader. It is the componentwise union of the capsule endpoint extrema (rotation extrema from derivative roots, translation extrema at each end), plus the capsule radius and 150 mm per side as an **illustrative reserve**. It is not a curtain position, safe distance, assessment or safety-system sizing result: no stopping time, approach, ejection, operator access, standards or site factors modeled. No reserve is reported after Blocked, Not proven or undefined geometry.
