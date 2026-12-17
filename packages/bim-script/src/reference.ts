@@ -4271,6 +4271,8 @@ export interface SiteCrsSpec {
   readonly horizontalDatum?: string; readonly verticalDatum?: string;
   readonly linearUnit?: "m" | "ft" | "ftUS"; readonly gridScaleFactor?: number;
   readonly benchmarks?: readonly SiteCrsBenchmarkSpec[];
+  /** Project zero's vertical datum elevation (e.g. 15.00' NAVD88); easting and northing stay. */
+  readonly projectBaseElevation?: Measure;
 }
 export interface ReflexVertex {
   readonly index: number;
@@ -4776,6 +4778,16 @@ export interface CivilSweptPathSpec {
   readonly clearanceBufferFt?: number; readonly stepFt?: number;
 }
 export interface CivilSiteComplianceSpec { readonly stageId?: string; readonly iteLandUseCode?: string; }
+export type CivilSitePlanMode = "off" | "site_plan" | "grading" | "esc" | "landscaping" | "utilities" | "photometrics";
+export interface CivilSitePlanGraphicsSpec {
+  readonly mode?: CivilSitePlanMode; readonly maskBuildingInterior?: boolean;
+  readonly showMetesAndBounds?: boolean; readonly showParkingStriping?: boolean; readonly showSweptPath?: boolean;
+  readonly escStageId?: string; readonly showLegend?: boolean;
+  /** Flat slab whose top is the finished floor. Pass null to clear the selection. */
+  readonly finishedFloorSlabId?: string | null;
+  /** "datum" reads a tied vertical datum. "project" (default) reads project elevations. */
+  readonly elevations?: "datum" | "project";
+}
 export interface CivilZoningRequirementsSpec {
   readonly parcelNumber?: string; readonly zoningDistrict?: string; readonly deedRef?: string;
   readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number;
