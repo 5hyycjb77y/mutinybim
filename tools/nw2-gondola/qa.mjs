@@ -54,7 +54,7 @@ for(const build of [g.davit,g.monorail,g.pantograph]){
  evidence.auxiliary[build.name]={verdict:a.verdict,rows:a.rows,contact:a.contact,reader:r.status,verifiedLeaves:a.prefix,requestedLeaves:a.leaves,firstContact:"Not isolated by tier witness"};
  await write(build.name+"-witness.json",a.witness);
 }
-const fa=g.crown(g.presets.high);fa.drivers[1].range=[38,60];const left=g.crown(v,[0,40]),right=g.crown(v,[48,90]);
+const fa=g.crown(g.presets.high);fa.drivers[1].range=[38,60];const left=g.crown(v,[0,34]),right=g.crown(v,[67,90]);
 for(const [k,f] of [["clearLuffBand",fa],["leftFlank",left],["rightFlank",right]]){
  const a=g.paveTier(f);assert.equal(a.verdict,"clear");assert.equal(g.checkTierWitness(a.witness,f).status,"ok");
  await write(k+".json",a.witness);evidence.auxiliary[k]={verdict:a.verdict,digest:a.witness.digest,requested:a.requested};
@@ -87,8 +87,8 @@ for(const [i,[tag,mut]] of mutations.entries()){
 const candidate={sector:[0,90],which:"high",current:true,station:"NE",payoutMm:1200,luff:40,stopReady:true,overloadReady:true,ropeReady:true,travelReady:true,slewRequested:true,hoistRequested:true};
 for(const [name,change,expect] of [
  ["clear high",{},[true,true]],["above verified band",{luff:61},[false,false]],["below demo threshold",{luff:39},[false,false]],
- ["low left flank",{which:"low",luff:15,sector:[0,39]},[true,true]],["low right flank",{which:"low",luff:15,sector:[49,90]},[true,true]],
- ["low approaching excluded sector",{which:"low",luff:15,sector:[39,49]},[false,false]],["low touching boundary",{which:"low",luff:15,sector:[39,40]},[false,false]],
+ ["low left flank",{which:"low",luff:15,sector:[0,33]},[true,true]],["low right flank",{which:"low",luff:15,sector:[68,90]},[true,true]],
+ ["low approaching excluded sector",{which:"low",luff:15,sector:[33,68]},[false,false]],["low touching boundary",{which:"low",luff:15,sector:[33,34]},[false,false]],
  ["stop input open",{stopReady:false},[false,false]],["overload input open",{overloadReady:false},[false,false]],
  ["rope input open",{ropeReady:false},[false,false]],["travel input open",{travelReady:false},[false,false]],
  ["wrong station",{station:"NW"},[false,false]],["stale",{current:false},[false,false]],["wrong payout",{payoutMm:1230},[false,false]],
