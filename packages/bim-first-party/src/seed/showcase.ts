@@ -170,6 +170,7 @@ import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
+import { AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
@@ -212,7 +213,7 @@ const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 
 // These detail sheets illustrate isolated runs without equipment. Keep them out of
 // the building air schematics while preserving normal disconnected-unit checks.
-const STANDALONE_AIR_SYSTEMS = [RISER_TAKEOFF_SYSTEM, RISER_DATUM_SYSTEM];
+const STANDALONE_AIR_SYSTEMS = [RISER_TAKEOFF_SYSTEM, RISER_DATUM_SYSTEM, AIRFLOW_SYSTEM];
 
 const EXT_T = Math.round(10 * IN);
 const CORE_T = Math.round(8 * IN);
@@ -7399,6 +7400,8 @@ function buildShowcase(modelId: string): ModelState {
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseOpeningSills());
+  m = runCmds(m, showcaseAirTerminalAirflowRuns());
+  m = runCmds(m, showcaseAirTerminalAirflowSheet(Object.keys(m.elements).filter((id) => /^m401-/.test(id))));
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseDuctRiserTakeoffRuns());
