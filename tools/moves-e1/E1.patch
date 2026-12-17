@@ -1,0 +1,29 @@
+diff --git a/packages/bim-moves/src/geometry/pave-chain.ts b/packages/bim-moves/src/geometry/pave-chain.ts
+--- a/packages/bim-moves/src/geometry/pave-chain.ts
++++ b/packages/bim-moves/src/geometry/pave-chain.ts
+@@ -387,6 +387,16 @@
+   let evaluated = 0;
+   if (!problem) {
+     const n = f.joints.length, P = f.pieces.length, O = f.obstacles.length;
++    // The same driver interval recurs across cells with different sibling coordinates.
++    // Keep rows private to this solve and bypass wide axes to bound retained memory.
++    type Bounds = ReturnType<typeof cellBounds>;
++    const byDriver = f.joints.map(() => [] as Bounds[][]);
++    const boundsFor = (key: readonly number[]) => f.joints.map((joint, d) => {
++      const grid = f.grid[d]!, level = key[0]!, i = key[d + 1]!;
++      if (grid * 2 ** level > 128) return cellBounds(joint.range, grid, level, i);
++      const row = byDriver[d]![level] ??= [];
++      return row[i] ??= cellBounds(joint.range, grid, level, i);
++    });
+     type Job = { key: number[]; axes: (PcAxis | undefined)[] };
+     const roots: number[][] = [[]];
+     for (let d = 0; d < n; d++) { const next: number[][] = []; for (let m = 0; m < f.grid[d]!; m++) for (const r of roots) next.push([...r, m]); roots.splice(0, roots.length, ...next); }
+@@ -397,7 +407,7 @@
+       while (stack.length) {
+         const { key, axes } = stack.pop()!;
+         evaluated++;
+-        const B = driverBounds(f, key), F = frames(ctx, key, B);
++        const B = boundsFor(key), F = frames(ctx, key, B);
+         const mine: (PcAxis | undefined)[] = new Array(P * O);
+         let blocked: PcCell | null = null, open = false;
+         for (let pi = 0; pi < P && !blocked; pi++) {
