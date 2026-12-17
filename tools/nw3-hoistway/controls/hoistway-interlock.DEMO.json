@@ -1,0 +1,11 @@
+{
+  "project": "The Hoistway 188",
+  "revision": "software-demo-1",
+  "status": "Non-physical teaching fixture; not a schematic or a Backplane fabrication input",
+  "simulationOnly": true,
+  "inputs": ["fresh full-range geometry proof", "landing lock states", "cage lock state", "maintenance mode", "simulated load state", "simulated governor state", "top", "final", "bottom", "command"],
+  "outputs": ["animate upward", "animate downward", "virtual brake display"],
+  "board": null,
+  "components": [],
+  "nets": []
+}
