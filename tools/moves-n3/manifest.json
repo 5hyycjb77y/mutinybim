@@ -1,0 +1,91 @@
+{
+  "base": "14daf3c5d1379132c1ce0ade5710247b84f1003f",
+  "case": "the dig envelope row: met, short (into the power-line keep-out, witnessed), not proven, and Refine resolves it",
+  "files": {
+    "N3.patch": "7a56ed1000103980c1c1aae4e8841197e674e28dd6d4b2cd5b66b23823112a8a",
+    "observe-N3.patch": "286f6a7f71763a623da6d4e72f49e63009a440f89149f45997491da0d78d2ca1",
+    "observe-stock.patch": "ff3335723d65e36017359227192dcba484d70538b1461e5219f9271fd95d473d",
+    "observe-test.patch": "cb3dc49ed5469bd1ec799dd3443d5381674041b641ee6273f4ece6c80388e28a",
+    "reconstruct.py": "ff6c1cbb3a14a967ba3acb99bc48a3ff63e40745d0df4692571320dbac59ef4c",
+    "run.py": "2107f944329f75d66d1b9ecd081793edd5ea70e314984ea6a610a018eb6e7c0b",
+    "verify.py": "dee80139e949e0f119a113ddd4568e90524b9b81ae125f9769379fd8fc619a96"
+  },
+  "fullName": "pave-chain: the excavator (boom, stick, bucket) the dig envelope row: met, short (into the power-line keep-out, witnessed), not proven, and Refine resolves it",
+  "layouts": {
+    "N3": {
+      "packages/bim-moves/__tests__/pave-chain.test.ts": "2d8f4a94cf2604e5a570d65ac5a33cc2554ea4bbbb641f97141aa390824056f5",
+      "packages/bim-moves/src/geometry/pave-chain.ts": "c8524cbbee7a1ad58c999ba76c44269112a3b6f0551cfb8562c8bc0d37dd0200"
+    },
+    "stock": {
+      "packages/bim-moves/__tests__/pave-chain.test.ts": "2d8f4a94cf2604e5a570d65ac5a33cc2554ea4bbbb641f97141aa390824056f5",
+      "packages/bim-moves/src/geometry/pave-chain.ts": "c1f0eced3e7da479f44219cccb0a186c959cd96ff754ccf330ceb6e2f015a8da"
+    }
+  },
+  "lock": "e9fb2b120c34561c2e76ec730a3b59b6ab9c1c93",
+  "oracle": {
+    "eager_digests": [
+      "sha256:b82256c51863993d2022568033dc82a806f116a2055fb8e5ac0c292ab190fcd6",
+      "sha256:433262ef4e9ceaf4cc531b853853268b91ab61aad38112e8b61e586b93c0014e"
+    ],
+    "hashes": {
+      "coarse": [
+        "f418fcfc5f276880d1b22c3252a8d3109d6ca8afd19a10745bef9c7741b6e666",
+        "b3ade0e4eab1c371cc035402a75632c85161f9a8840b32ffaf00a01bb9ae4145",
+        162691
+      ],
+      "coarse-reader": [
+        "ba6d411e72148a5792e0214828b95e5744b34416c23a2c10e4aaabaf33609908",
+        "bc9f9a882a8baa4bf4e5fb18d993edcefd5c3132bded1757b53b22d7ad1a6c0d",
+        6
+      ],
+      "fine": [
+        "082382bb53ee60d14147ed3e73efa058e1557a6ec889a590674d2dc5637615eb",
+        "866b84b7574dd397e064cbb9737199e3e9086f5e41cf79bfe5fbd1bd6faac38f",
+        773428
+      ],
+      "fine-reader": [
+        "6575b87ed857c07b2f11e3e88f7a46977f960104a2cb878c111281317c538609",
+        "518dd583ac6094645de4fa4755dc3ed4de99e3dece784a33a3ccdd27b81ba3cd",
+        6
+      ],
+      "met": [
+        "25ab06a33d578e8b5aa0db0ec216a124d997c9fca22b232822360bb944c91871",
+        "bd4b4dac144b90a6a6c10494c466dea7404edb0367846982fe7900db1dcbb4a2",
+        162680
+      ],
+      "met-reader": [
+        "f4e6f439d60a5028d65b0f074b262868a9ed8598926de7c36224c9d858cdf96c",
+        "bc9f9a882a8baa4bf4e5fb18d993edcefd5c3132bded1757b53b22d7ad1a6c0d",
+        6
+      ],
+      "outside": [
+        "4790c6ea522127288489617a149bfe31c99c644e3f6ebad7c76be62b78189867",
+        "4f9d764313f32eb595a9a5ef3f26fdeacb569fb26b41016c52855e813c0cd2c3",
+        59368
+      ],
+      "short": [
+        "7cc82f4833164a34824df658a4d329c932bbde37f051f645950904707b6df8ab",
+        "15087f8993bf0ba2fc4584ce3c1dbb444dfe5b9eac4c07cefc2914d94343678a",
+        162681
+      ],
+      "short-reader": [
+        "0be83531dd2d4aeb8a13210ddc234290832b50268946d725c19deec1487f18fe",
+        "bc9f9a882a8baa4bf4e5fb18d993edcefd5c3132bded1757b53b22d7ad1a6c0d",
+        6
+      ]
+    }
+  },
+  "overlayTrees": {
+    "N3": "a33245a6c9b083fed1d4e52668bab05d7c59f397",
+    "stock": "ae60b729cd419703d828e99f8ebaa86bca01116e"
+  },
+  "reader": {
+    "N3": "c4c8b82cb950fbe5b6ae9b8f01dfb072b30bd83dcfb1f1769282a9c237124715",
+    "stock": "933a339c2d4da9a234baec773108606d78e9103006e7c8741ec3685f211742e6"
+  },
+  "stockTree": "2f26095519d68f49f99fb5ded8878b2850e50769",
+  "trees": {
+    "N3": "2d3580cdfd9618a77fcae9e3b6f454b0675b4611",
+    "stock": "2f26095519d68f49f99fb5ded8878b2850e50769"
+  }
+}

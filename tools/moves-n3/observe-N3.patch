@@ -1,0 +1,52 @@
+diff --git a/packages/bim-moves/src/geometry/pave-chain.ts b/packages/bim-moves/src/geometry/pave-chain.ts
+--- a/packages/bim-moves/src/geometry/pave-chain.ts
++++ b/packages/bim-moves/src/geometry/pave-chain.ts
+@@ -37,10 +37,18 @@
+  * is off by default.
+  */
+ import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+-import { cellBounds } from "./pave3";
++import { cellBounds as computeBounds } from "./pave3";
++// Count actual evaluations separately from key lookups and row construction.
++// All calls in this targeted test are synchronous. Snapshot at solve boundaries.
++let evaluations = 0;
++function cellBounds(...args: Parameters<typeof computeBounds>) {
++  evaluations++;
++  return computeBounds(...args);
++}
++export const digReports: Record<string, unknown>[] = [];
+ 
+ // Bind numerical globals once per module without changing method receivers.
+ const { Math, Number, Infinity } = globalThis;
+ 
+ // --- outward-rounded intervals: each result rounded to nearest, then moved at least one float outward ------------
+ type I = readonly [number, number];
+@@ -384,6 +392,8 @@
+ export interface PaveChainOptions { readonly shareCorners?: boolean }
+ /** Pave the fixture's driver box. Cells come out in depth-first key order (roots with driver 0 fastest, children 0…2^n−1). */
+ export function paveChain(f: PaveChainFixture, request: PaveChainRequest | null = null, opts: PaveChainOptions = {}): PaveChainAnswer {
++  const begin = process.hrtime.bigint(), prior = evaluations;
++  let hits = 0, misses = 0, bypass = 0;
+   const problem = paveChainProblem(f);
+   const cells: PcCell[] = [];
+   const ctx: Ctx = { f, corner: opts.shareCorners === true ? new Map() : null, trig: 0, hits: 0 };
+@@ -424,12 +434,19 @@
+   }
+   const count = { clear: 0, blocked: 0, undecided: 0 };
+   for (const c of cells) count[c.verdict]++;
++  const traversalEnd = process.hrtime.bigint(), afterWalk = evaluations;
+   const row = problem || !request ? null : envelopeRowChain(f, cells, request);
++  const rowEnd = process.hrtime.bigint(), afterRow = evaluations;
+   const body = { schema: "mutiny.pave-chain/1" as const, kind: "rotating-chain" as const, inputs: f, inputsDigest: sha(f), cells, request: problem ? null : request, row, count, assumes: PAVE_CHAIN_ASSUMES };
+   const witness: PaveChainWitness = { ...body, digest: sha(body) };
+   const verdict = problem ? "not_proven" : count.blocked ? "blocked" : count.undecided ? "not_proven" : "clear";
+   const stop = problem ? `inputs: ${problem}` : count.undecided ? `finest level ${f.maxLevel} reached with ${count.undecided} cell(s) undecided` : "every cell decided";
+   const stats = { evaluated, trigEvals: ctx.trig, cornerHits: ctx.hits };
++  const end = process.hrtime.bigint();
++  digReports.push({ level: f.maxLevel, evaluated, digest: witness.digest,
++    calls: afterWalk - prior, rowCalls: afterRow - afterWalk, hits, misses, bypass,
++    traversalNs: String(traversalEnd - begin), rowNs: String(rowEnd - traversalEnd),
++    sealNs: String(end - rowEnd), totalNs: String(end - begin) });
+   return problem ? { verdict, stop, witness, stats, problem } : { verdict, stop, witness, stats };
+ }
+ 
