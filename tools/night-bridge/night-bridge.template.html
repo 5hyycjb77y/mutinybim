@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09131c">
+<title>The Night Bridge · Moves №180</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;--night:#08121b;--plate:#101f2b;--seam:#2a3d49;--muted:#9ab1c0;--white:#eaf3f6;--sodium:#ffbc62;--mint:#72dfbd;--fault:#ff9676}
+body{margin:0;background:radial-gradient(80% 55% at 12% 25%,#122736,transparent),var(--night);color:var(--white);font:14px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+button,a,select,summary{cursor:pointer}button,select,input,textarea{font:inherit;color:inherit;min-width:0}
+button,select,.link{border:1px solid var(--seam);background:#132633;border-radius:6px;line-height:1.25;font-weight:600;padding:9px 12px;white-space:nowrap;text-align:center}
+button:hover:not(:disabled),.link:hover,select:hover{border-color:#aab7bd;background:#203645}
+button[aria-pressed=true]{color:var(--sodium);border-color:#9b7845;background:#312921}button:disabled{cursor:default;opacity:.44}
+:focus-visible{outline:3px solid var(--sodium);outline-offset:3px}
+main{max-width:1550px;padding:0 clamp(14px,3vw,44px) 32px;margin:auto}
+header,.row,.transport,.section,.titles,.cameras,.topbar{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;padding:24px 0 21px}header svg{width:62px;height:52px}
+.mono,.flag,.stamp,time,output,th,.num,.prefix,.read{font:500 12px/1.42 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.flag,.stamp,th{text-transform:uppercase;letter-spacing:.11em;font-size:11px;color:var(--muted)}.flag{color:var(--sodium)}
+h1,h2,p{margin:0}h1{font-size:clamp(27px,3.4vw,46px);letter-spacing:-.045em;line-height:1.1;font-weight:770}h2{font-size:18px;line-height:1.24;letter-spacing:-.02em}
+small,.note,footer,p{color:var(--muted)}.quiet{color:var(--muted);font-size:12px}
+a{color:var(--white);text-decoration:none}
+.action{background:var(--sodium);color:#191e21;border-color:var(--sodium);font-weight:770}
+button.action:hover:not(:disabled){background:#ffd69d;color:#281808}
+.topbar{gap:10px}.link{font-size:13px;display:flex;gap:9px;align-items:center}.link:hover{color:var(--sodium)}
+.panel,.stage{border:1px solid var(--seam);border-radius:10px;background:var(--plate);min-width:0}
+.grid{display:grid;gap:16px;grid-template-columns:minmax(0,2.3fr) minmax(344px,1fr);align-items:start}
+.stage{overflow:hidden}.view{position:relative;background:#0c1d2a}
+canvas{display:block;width:100%;aspect-ratio:16/9;cursor:grab;touch-action:pan-y}
+canvas:active{cursor:grabbing}.sticker{display:flex;position:absolute;bottom:13px;left:15px;gap:7px;pointer-events:none}
+.sticker span,.stampbox{background:#06121fe0;padding:5px 9px;border-radius:4px;border:1px solid #adc3db40}
+.sticker span:first-child{color:var(--sodium)}.stampbox{position:absolute;top:13px;right:15px;pointer-events:none}
+.stampbox time{font-size:17px;color:#f3f6ef;letter-spacing:.04em}.pin{position:absolute;bottom:13px;right:15px;background:#7d2a1e;color:#fff3ee;font-weight:700;border-radius:4px;padding:6px 12px;font-size:12px}
+.chase{background:#0a1822}.transport{padding:12px 16px;gap:10px}
+#play{min-width:84px}input[type=range]{accent-color:var(--sodium);height:22px;margin:0;cursor:pointer;width:100%;display:block}
+#timeline{flex:1 1 auto}.cameras{font-size:12px;gap:5px}.cameras button{padding:8px 9px}
+.sites{border-top:1px solid var(--seam);display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.sites button{white-space:normal;border:0;border-right:1px solid var(--seam);border-radius:0;text-align:left;padding:14px;color:#cad9e2;background:transparent;display:flex;flex-direction:column;gap:5px;font-size:14px;letter-spacing:-.01em}
+.sites button:last-child{border-right:0}.sites button[aria-pressed=true]{box-shadow:inset 0 3px var(--sodium);background:#20303b;color:var(--white)}
+.num{color:var(--muted);font-size:11px}.sites button[aria-pressed=true] .num{color:var(--sodium)}
+.footbar{display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-top:1px solid var(--seam);gap:12px;flex-wrap:wrap}
+.footbar .quiet{font-size:13px}.footbar button{padding:6px 10px;font-size:12px}
+aside{padding:18px 20px}.section{justify-content:space-between}.presets{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:14px}.presets button{font-size:13px;padding:10px 4px}
+#settings{margin-block:15px;display:grid;gap:11px}.row{justify-content:space-between}.row output{color:var(--sodium);font-size:14px}
+label{display:block;color:#cbd9df;font-size:13px}.row label{color:var(--muted)}
+#check{width:100%}#statusBlock{margin-top:14px;padding-top:14px;border-top:1px dashed #58718080}
+#verdict{font-size:27px;line-height:1;font-weight:700;letter-spacing:-.04em}.met{color:var(--mint)}.short{color:var(--fault)}.unknown{color:var(--sodium)}.stale{color:#ffcb7f}
+#message{font-size:13px;margin:10px 0 12px;color:#cfdee3;min-height:39px}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12px}dt{color:var(--muted)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.prefix{margin-top:9px;font-size:12px;color:var(--sodium)}.prefix:empty{display:none}
+details{border-top:1px solid var(--seam);padding:13px 0}summary{font-size:14px;font-weight:600}summary::marker{color:var(--sodium)}
+#receipt{margin-top:13px;padding-bottom:0}textarea{background:var(--night);width:100%;height:115px;padding:10px;resize:vertical;word-break:break-all;border:1px solid var(--seam);border-radius:5px;margin-top:11px;font:11px monospace;white-space:pre-wrap}#copy{font-size:12px}#copyNote{font-size:11px;overflow-wrap:anywhere}
+#ledger{margin-top:16px;padding:18px 20px 13px}#ledger h2{font-size:19px}#ledger .section{padding-bottom:10px}
+table{border-collapse:collapse;line-height:1.3;width:100%;text-align:left}td,th{padding:11px 8px;vertical-align:middle;border-top:1px solid var(--seam)}th{font-weight:600;color:#9db3be}td{font-size:14px}td:last-child{font-size:13px;color:#b9ccd6}td strong{font-weight:650}
+td span{display:block;margin-top:3px}td:first-child,th:first-child{padding-left:0}.read{font-size:12px}#scope{padding:15px 0 2px}.note{margin:8px 0;font-size:13px;max-width:99ch}.note b{color:#e0eaee}.spacer{flex-grow:1}footer{font-size:12px;display:flex;gap:12px;justify-content:space-between;padding-top:13px}
+[hidden]{display:none!important}
+#planmini{margin-top:15px}#planmini svg{display:block;margin-top:2px}#chainage{font-size:11px;color:#afc4d0}
+#elapsed{white-space:nowrap;flex-basis:49px;text-align:center}.cameras button{padding-left:9px;padding-right:9px}
+#timeline{width:0;flex:1 1 0}#planmini text{font:10px monospace;text-anchor:middle}
+.clip{background:#02080c;overflow:hidden}.clip *:not(main,.grid,.stage,.view,canvas){display:none!important}.clip main,.clip .grid,.clip .stage,.clip .view{padding:0;margin:0;border:none;background:none;display:block!important;width:100%;max-width:none}
+.clip canvas{width:100vw;height:100vh;cursor:none;aspect-ratio:auto}
+@media(max-width:1150px){
+.grid{grid-template-columns:minmax(0,1.8fr) 328px}.sites button{padding:11px;font-size:13px}
+.cameras button{padding:8px}.transport{flex-wrap:wrap}#timeline{width:auto;min-width:70px}
+aside{padding:16px}.topbar .mono{display:none}
+}
+@media(max-width:950px){
+.grid{grid-template-columns:1fr}.transport{padding:12px}aside{padding:16px 20px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+#statusBlock{margin-top:0;padding:0 0 0 20px;border-top:0;border-left:1px solid var(--seam)}
+#ledger{padding:14px}.topbar{gap:6px}.link{font-size:12px}.titles{gap:10px}.titles svg{width:46px;height:39px}
+}
+@media(max-width:690px){
+header{padding:18px 0 16px}.topbar .link{font-size:12px;padding:8px}.link .long,.titles svg{display:none}
+canvas{aspect-ratio:1.22}.stampbox{top:8px;right:8px}.stampbox time{font-size:14px}.sticker{bottom:8px;left:8px;gap:5px}.sticker span{font-size:11px;padding:4px 7px}.pin{bottom:auto;top:8px;left:8px;right:auto}
+.flag,.num,.stamp{font-size:10px}.sites button{padding:10px 5px;gap:4px;font-size:12px;letter-spacing:-.025em}.sites button .num{font-size:10px}
+.transport #timeline{width:44%;flex-basis:44%}.transport{gap:8px;padding:10px}.transport button{font-size:13px}#timeline{width:42%}.cameras{flex-grow:1}.cameras button{flex:1;min-height:34px}
+.footbar{gap:6px;padding:10px}.footbar .quiet{width:100%;font-size:12px}.footbar button{flex:1;min-height:34px}.footbar .spacer{display:none}.sticker span{font-size:10px}
+aside{display:block;padding:14px}#statusBlock{margin-top:14px;padding:14px 0 0;border-left:0;border-top:1px dashed #58718080}
+#ledger .section{flex-wrap:wrap;gap:6px}table,tbody,tr,td{display:block}thead{display:none}tr{display:grid;grid-template-columns:1fr 1.15fr;gap:9px 12px;border-top:1px solid var(--seam);padding:13px 0}
+td{padding:0;border:0;font-size:13px}td:first-child,td:last-child{grid-column:span 2}td:first-child .quiet{display:inline;margin-left:8px}
+td:not(:first-child)::before{content:attr(data-heading);display:block;font-size:11px;color:#99adbd;margin-bottom:3px}
+td:last-child span{display:inline;margin-left:4px}.row output{font-size:13px}footer{flex-wrap:wrap;gap:5px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="titles">
+    <svg viewBox="0 0 64 52" aria-hidden="true" fill="none" stroke="#ffbc62" stroke-width="3.5">
+      <path d="M3 38H19L34 3M20 38L40 6M27 17L29 25L23 26L23 34M43 38H61M47 38V28M55 38V28M42 28H61"/>
+      <circle cx="18" cy="36" r="5" fill="#101f2b"/><path d="M3 47H61" stroke="#68b9c1"/>
+    </svg>
+    <div><div class="flag">Moves &nbsp; №180 &nbsp; / &nbsp; Tideglass</div><h1>The Night Bridge</h1></div>
+  </div>
+  <div class="topbar"><span class="mono quiet">40 m channel &nbsp; / &nbsp; 32 m mast</span><a class="link" href="?clip" id="film"><span>▸</span> <span>Reel<span class="long"> · 13 s</span></span></a></div>
+</header>
+<div class="grid">
+  <div class="stage">
+    <div class="view">
+      <canvas id="harbour" tabindex="0" aria-label="3D crossing. Drag left or right to turn the camera. Left and right arrows step one second."></canvas>
+      <div class="stampbox"><time id="clock">02:01:34</time></div>
+      <div class="sticker"><span class="mono" id="cameraId"></span><span class="mono" id="position"></span></div>
+      <div class="pin" id="pin" hidden>Witness · 30°</div>
+    </div>
+    <div class="chase">
+      <div class="transport">
+        <button id="play" class="action">▸ Sail</button>
+        <input id="timeline" type="range" min="0" max="680" step=".01" aria-label="Playhead in seconds since 2 am">
+        <span class="mono" id="elapsed">94 s</span>
+        <div class="cameras"><button id="watch">Quay</button><button id="deck">Chase</button><button id="survey">Plan</button><button id="close">Detail</button></div>
+      </div>
+      <nav class="sites" aria-label="Inspect a crossing" id="sites"></nav>
+      <div class="footbar"><span class="quiet" id="schedule"></span><span class="spacer"></span><button id="stroke">▸ Open</button><button id="arrive">Mast abeam</button><button id="peek" hidden>Witness</button></div>
+    </div>
+  </div>
+  <aside class="panel">
+    <div>
+      <div class="section"><h2>Sailing orders</h2><span class="stamp">Night watch</span></div>
+      <div class="presets"><button id="met">On time</button><button id="early">40 s early</button><button id="boundary">At limit</button></div>
+      <div id="settings">
+        <label for="depart"><span class="row">Cast off <output id="departVal"></output></span><input type="range" min="0" max="60" step="1" id="depart"></label>
+        <label for="speed"><span class="row">Speed <output id="speedVal"></output></span><input type="range" min="1000" max="2000" step="125" id="speed"></label>
+        <label for="skew"><span class="row">Tower skew at stop <output id="skewVal"></output></span><input type="range" min="0" max="80" step="1" id="skew"></label>
+      </div>
+      <button id="check" class="action">Check all five</button>
+      <section id="planmini" aria-label="Course through the channel">
+        <div class="section"><span class="stamp">40 m channel</span><span id="chainage" class="mono"></span></div>
+        <svg viewBox="0 0 320 47" role="img" aria-label="Mast station along the five crossings" width="100%">
+          <path d="M1 10H319V34H1Z" stroke="#456176" fill="#071622" />
+          <path d="M3 22H317" stroke="#557188" stroke-dasharray="6 5" />
+          <g id="marks"></g>
+          <path d="M-5 15L7 22L-5 29Z" id="vessel" fill="#ffbd6b" stroke="#09141b" stroke-width="1.3" />
+        </svg>
+      </section>
+    </div>
+    <div id="statusBlock">
+      <div class="section"><div class="stamp">Solver verdict</div><div id="verdict" aria-live="polite">Checking</div></div>
+      <p id="message"></p>
+      <dl>
+        <dt>Requested</dt><dd id="requested"></dd>
+        <dt>Verified passage</dt><dd id="verified"></dd>
+        <dt>Stop reason</dt><dd id="stop"></dd>
+        <dt>Second reader</dt><dd id="reader"></dd>
+      </dl>
+      <p class="prefix" id="prefix"></p>
+      <details id="receipt"><summary>Checked JSON</summary>
+        <textarea id="json" readonly aria-label="Exact checked JSON, select to copy"></textarea>
+        <div class="row"><button id="copy" disabled>Copy JSON</button><span class="mono quiet" id="copyNote"></span></div>
+      </details>
+    </div>
+  </aside>
+</div>
+<section id="ledger" class="panel">
+  <div class="section"><h2>Crossing log</h2><span class="quiet" id="summary"></span></div>
+  <table><thead><tr><th>Crossing</th><th>Ship clearance &gt; 0</th><th>Bow lead &gt; 0</th><th>Mechanism</th><th>What was checked</th></tr></thead><tbody id="rows"></tbody></table>
+  <details id="scope"><summary>What the lights can’t tell you</summary>
+    <p class="note"><b>One clock.</b> The 8 × 32 m hull, wheelhouse and 32 m tall, 720 mm square mast sail on x = +2.25 m. The mast is 14 m aft of the bow. Each gate is at the near edge of that bridge’s declared sweep: 3.25, 4, 23, 23 and 2 m ahead of its centreline. A positive lead at full opening means the entire vessel has yet to reach the gate. Missing that deadline is not proof of impact.</p>
+    <p class="note"><b>One solid pair.</b> Only the mast and end girder can witness a collision. Overlapping conservative envelopes alone never prove a hit. The time on the red pin is a witnessed pose, not first contact. “Cmd” is the prescribed opening, even beyond a failed or stopped proof.</p>
+    <p class="note"><b>Rolling contact.</b> The 6 m pitch radius, 9 m rack and 85° sector use the ideal rolling model. Teeth in the image are schematic. Finite-flank engagement at full scale: <strong>Not proven</strong>. A separate 1 m radius, 30° calibration sector is replayed in six strips; it does not qualify the large bridge.</p>
+    <p class="note"><b>Scope.</b> Synthetic declarations only. The scene models moving spans, specified fenders and the ship, not fixed-bank clearances, linkage fouling, cable elasticity, structural capacity, tides or vessel dynamics. Figures are not operating instructions. The camera, lighting and scenery are not evidence.</p>
+  </details>
+</section>
+<footer><span id="engine">Moves · Independent replay</span><span>02:00 shift &nbsp; / &nbsp; Synthetic model · Not for navigation</span></footer>
+</main>
+<script>/*__NIGHT_WATCH__*/</script>
+<!--__LICENSE__-->
+</body>
+</html>
