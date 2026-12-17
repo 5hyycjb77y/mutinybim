@@ -122,3 +122,31 @@ it("checks the head immediately after a guarded refusal and requests the missing
     client.dispose();
   }
 });
+
+it("counts the reviewed rejection if an ordinary rejection confirms a reset before the heartbeat", () => {
+  const resets: { droppedEdits: number }[] = [];
+  const client = new SyncClient({ send: () => {}, close: () => {} }, avery, {
+    onModelReset: (info) => resets.push(info),
+  }, 60_000, { meter: null });
+  const welcome = (revision: number) => client.receive(JSON.stringify({ type: "welcome", model: {
+    modelId: "empty", revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS,
+  } }));
+  const refuse = (idempotencyKey: string) => client.receive(JSON.stringify({ type: "outcome", idempotencyKey, outcome: {
+    status: "rejected", error: { code: "stale_base", message: "Reset", elementIds: [] },
+  } }));
+  try {
+    client.opened();
+    welcome(2);
+    const level = { type: "create_level" as const, levelId: "floor", name: "Floor", elevationMm: 0 };
+    expect(client.submit({ type: "batch_edits", label: "Reviewed floor", commands: [level], expectedHeadRevision: 2 },
+      { idempotencyKey: "reviewed" }).ok).toBe(true);
+    expect(client.submit({ ...level, levelId: "roof", name: "Roof", elevationMm: 3000 }, { idempotencyKey: "ordinary" }).ok).toBe(true);
+    refuse("reviewed");
+    refuse("ordinary");
+    welcome(0);
+    expect(resets).toEqual([{ fromRevision: 2, toRevision: 0, droppedEdits: 2 }]);
+    expect(client.pendingCount()).toBe(0);
+  } finally {
+    client.dispose();
+  }
+});

@@ -746,8 +746,7 @@ export class SyncClient implements SyncAdapter {
         // what we held when we asked: an answer that is only older than later live updates is not a reset.
         const askedAt = this.headChecks.length > 0 ? Math.min(...this.headChecks.map(check => check.revision)) : (this.confirmed?.revision ?? -1);
         if (this.confirmed && msg.revision < askedAt) {
-          // Rejected edits have already left pending, even when an earlier heartbeat answers first.
-          this.reloadAfterReset(this.headChecks.reduce((sum, check) => sum + check.refused, 0));
+          this.reloadAfterReset();
           return;
         }
         this.headChecks.shift();
@@ -1042,9 +1041,11 @@ export class SyncClient implements SyncAdapter {
    * built on: drop confirmed state and unsaved edits and ask for a fresh copy.
    */
   private reloadAfterReset(refusedEdits = 0): void {
-    this.headChecks = [];
     if (this.resetFrom || !this.confirmed) return;
-    // The refused edit already left `pending`; it was not saved either.
+    // Each refusal already left pending. Count reviewed refusals still awaiting a head check
+    // even if an ordinary stale edit confirms the reset before the heartbeat answers.
+    for (const check of this.headChecks) refusedEdits += check.refused;
+    this.headChecks = [];
     this.resetFrom = { revision: this.confirmed.revision, droppedEdits: this.pending.length + refusedEdits };
     this.confirmed = null;
     this.history = [];
