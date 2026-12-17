@@ -76,7 +76,7 @@ def preflight(lane):
     require(git('rev-parse', PIN + ':package-lock.json') == LOCK, 'Lockfile drift')
     require(git('rev-parse', PIN + '^{tree}') == '070e854bca5cb4116c62abcda45f3b2666d32911', 'Stock tree drift')
     manifest(lane)
-    require(checksum(HERE/'controls.json') == '71d3a2acc50a918c911e083b71ac7bcb715c62ec4c3e9ef44a55077a1231d447', 'Control drift')
+    require(checksum(HERE/'controls.json') == '43a5a070bdc320c5dc691a7df653624258c42bd972ff0657e4dc63c1e4b089b5', 'Control drift')
 
 
 def check_base():

@@ -92,7 +92,8 @@ def jest(name, paths, cache, *, focus=None, fail=None, env=None):
             frames = [[files[file],int(line),int(col)] for file,line,col in re.findall(
                 r'^\s*at (?:.*? \()?([^()\n]+):(\d+):(\d+)\)?\s*$',detail,re.M) if file in files]
             tags = [t for t in ('IFC_LOOKUP_MUTATED','IFC_TWIN_PROVENANCE','IFC_NO_SQUARE',
-                    'IFC_WRONG_NEIGHBOUR','IFC_UNSTABLE_ROUNDTRIP','IFC_UNHASHABLE',
+                    'IFC_RAW_PLAN_DRIFT','IFC_INVALID_CLOCK','IFC_FACT_DRIFT',
+                    'IFC_WRONG_NEIGHBOUR','IFC_UNSTABLE_ROUNDTRIP' ,'IFC_UNHASHABLE',
                     'S_B_WRONG_LANDING','GRID_EMPTY_7DC1','ReferenceError','SyntaxError','TypeError',
                     'Cannot find module','Exceeded timeout','toBe(','toEqual(','toContain(') if t in detail]
             record(name+'-failure', case=hash_json(case['fullName']), frames=frames[:5],
@@ -148,6 +149,11 @@ def ifc(arm, path, tmp, ref, normal):
                 require(pair['trips']==(2 if arm=='A' else 1) and pair['angle']==45 and
                         pair['squareAngleUndefined'] and all(x[k]!=y[k] for k in ('id','gid','mapped'))
                         and x['before']==x['after']==y['before']==y['after'], 'IFC mapping')
+                clocks = [json.loads(v) for v in re.findall(r'IFC_CLOCK (\{.*\})',text)]
+                require([c['ordinal'] for c in clocks]==([1,2] if arm=='A' else [1,1]),'Clock evidence')
+                require(all(set(c)=={'ordinal','readMs','planMs','rawPlan'} and
+                            re.fullmatch('[0-9a-f]{64}',c['rawPlan']) for c in clocks),'Clock fields')
+                record(prefix+'-telemetry', clocks=clocks)
                 witness = hash_json([{k:v for k,v in r.items() if k not in ('ordinal','trips')}
                                      for r in (x,y,pair)])
                 require(ref.setdefault('witness',witness)==witness, 'Changed model or projection')
@@ -259,10 +265,21 @@ def babel(arm, path, tmp, ref, normal):
                 require(jest(prefix+'restored',tests,tmp/group)[0]==clean, 'Stale module cache')
                 if arm=='B':
                     with overlay(path,'B/negative-on-B1.patch'):
-                        for title,line in [('map.test.tsx',6),('cache.test.ts',5)]:
-                            _,_,msg,_=jest(prefix+'maploss'+title,[str(root/title)],tmp/'maploss',
-                                           fail='Expected: '+str(line))
-                            require('frame.ts' in msg and 'Received:' in msg,'Unexpected negative map failure')
+                        probes = [
+                            ('reexport','map.test.tsx','checks re-exported throw',5,2),
+                            ('jsx','map.test.tsx','checks JSX automatic runtime',6,4),
+                            ('cache','cache.test.ts','reads the independent current source',5,2),
+                        ]
+                        for key,title,focus,line,passed in probes:
+                            diag=tmp/('maploss-'+key)
+                            _,_,msg,rows=jest(prefix+'maploss'+key,[str(root/title)],diag,
+                                              focus=focus,fail='Expected: '+str(line))
+                            require('frame.ts' in msg and 'Received:' in msg and
+                                    rows[0]['numPassingAsserts']==passed,'Unexpected negative map failure')
+                    for key,title,focus,line,passed in probes:
+                        _,_,_,rows=jest(prefix+'maprepair'+key,[str(root/title)],tmp/('maploss-'+key),
+                                        focus=focus)
+                        require(rows[0]['numPassingAsserts']==passed+2,'Lost frame or column assertion')
                     require(jest(prefix+'maprepair',tests,tmp/group)[0]==clean,'Map repair')
             if arm=='B':
                 hook=b'const sourcemap = mapMode(source, filename);'
