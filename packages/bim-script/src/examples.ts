@@ -154,6 +154,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["lint", "checks", "rules", "rule settings", "severity", "parameters", "project standard", "firm standard", "configure rules"],
   },
   {
+    name: "asset-generation",
+    title: "One design basis for two different assets",
+    builds: "A synthetic growing hall and transfer depot from one generator. Verify grids, elevations, grades, cross sections and reference-only omissions before authoring model geometry.",
+    topics: ["parametric generation", "asset basis", "grid", "envelope", "section", "slope"],
+  },
+  {
     name: "grid-dimension-chains",
     title: "Grid dimension strings on a framing plan",
     builds: "A 330 ft precast parking deck grid (twelve numbered lines 30 ft apart, four lettered lines 60 ft apart) on a 1/16 in = 1 ft framing plan. Bay strings run along the top and down the left just inside the grid bubbles, each with its overall dimension further out, and a twelve-point drafting.dimension string runs along the bottom. Every dimension follows its grid lines.",
