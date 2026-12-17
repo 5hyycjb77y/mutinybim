@@ -547,6 +547,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "site-aerial-drape",
+    title: "Drape a georeferenced aerial on the site and print it",
+    builds: "Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1\" = 100' site context plan placed on sheet C-001, which prints it with the credit line.",
+    topics: ["site", "aerial", "imagery", "ortho", "naip", "drape", "terrain", "underlay", "site plan", "sheets", "context massing", "georeference", "wgs84"],
+  },
+  {
     name: "precast-connection-details",
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",
