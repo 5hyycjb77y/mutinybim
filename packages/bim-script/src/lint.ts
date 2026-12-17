@@ -1,4 +1,4 @@
-import { BOUNDING_ELEMENT_POINT } from "@permitzip/bim-kernel";
+import { BOUNDING_ELEMENT_POINT, disciplineWriteProblem } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { scriptCodeAtSourceOffsets, scriptDefaultExport, scriptSourceFindings, type ScriptReads, type ScriptSourceFinding } from "@permitzip/bim-library";
 import { KIT_NAMESPACES, ctxFirstCallWords, ctxFirstKitCalls } from "./kit-ctx";
@@ -170,5 +170,73 @@ export function kitUseWarnings(source: string): ScriptKitWarning[] {
     const near = [...new Set([...searchCommands(type, 4).map((c) => c.type), ...nearNames(type, commands)])].slice(0, 4);
     out.push({ line, rule: "kit", message: `Line ${line} sends ctx.edit a "${type}" command, and there is no such command.${near.length > 0 ? ` Near: ${near.join(", ")}.` : ""} bim_script_reference({ command: "<name>" }) gives one command's fields; ({ search }) finds one.` });
   }
+  out.push(...disciplineLiteralWarnings(source, code, body, lineAt, imported));
   return out.sort((a, b) => a.line - b.line);
+}
+
+/** Kit calls whose `discipline` is a view's or sheet's discipline id (other `discipline` fields, such as a code rule's, use other words). */
+const VIEW_SHEET_DISCIPLINE_CALLS: Readonly<Record<string, ReadonlySet<string>>> = {
+  documents: new Set(["sheet", "setSheet", "planView", "ceilingView", "sectionView", "elevationView", "profileView", "detailView", "enlargedPlan", "setView", "setDiagram", "viewTemplate", "placeLegend"]),
+  drafting: new Set(["view"]),
+};
+/** Commands whose `discipline` (or `props.discipline`) is a view's or sheet's discipline id. */
+const VIEW_SHEET_DISCIPLINE_COMMANDS = new Set(["create_view", "set_view_properties", "create_sheet", "set_sheet_properties", "create_view_template", "update_view_template"]);
+
+/**
+ * Check literal view and sheet discipline fields before running the script.
+ * Work on code with string bodies and comments blanked at their original
+ * offsets. Only a direct field (or a raw view command's props.discipline)
+ * is a discipline id. Fields inside title blocks and note text are unrelated.
+ */
+function disciplineLiteralWarnings(source: string, code: string, body: string, lineAt: (index: number) => number, imported: ReadonlySet<string>): ScriptKitWarning[] {
+  const out: ScriptKitWarning[] = [];
+  const seen = new Set<string>();
+  for (const call of code.matchAll(/(?<![.\w$])(documents|drafting|ctx)\.([A-Za-z_$][\w$]*)\s*\(/g)) {
+    const [, ns, method] = call;
+    if (!ns || !method) continue;
+    const raw = ns === "ctx";
+    if (raw ? method !== "edit" : !VIEW_SHEET_DISCIPLINE_CALLS[ns]?.has(method) || !imported.has(ns) || declaresOwn(body, ns)) continue;
+    const tokens = /[()[\]{}]|\b(type|props|discipline)\s*:\s*/g;
+    tokens.lastIndex = call.index + call[0].length;
+    let depth = 0;
+    let props = -1;
+    let type = "";
+    const fields: { id: string; offset: number; inProps: boolean }[] = [];
+    for (let token; (token = tokens.exec(code));) {
+      const field = token[1];
+      if (!field) {
+        if ("([{".includes(token[0])) depth++;
+        else if (--depth < 0) break;
+        if (depth < 2) props = -1;
+        continue;
+      }
+      if (depth === 1 && raw && field === "props" && code[tokens.lastIndex] === "{") {
+        props = 2;
+        continue;
+      }
+      if (depth !== 1 && depth !== props) continue;
+      if (field !== "discipline" && !(raw && depth === 1 && field === "type")) continue;
+      // Leave computed expressions (including string concatenation) to the run.
+      if (!/^["']\s*[,}]/.test(code.slice(tokens.lastIndex))) continue;
+      const id = /^(["'])([^"'\\\n]*)\1/.exec(source.slice(tokens.lastIndex))?.[2];
+      if (id === undefined) continue;
+      if (field === "type") type = id;
+      else fields.push({ id, offset: token.index, inProps: depth === props });
+    }
+    if (raw && !VIEW_SHEET_DISCIPLINE_COMMANDS.has(type)) continue;
+    const sheet = raw ? type === "create_sheet" || type === "set_sheet_properties" : method === "sheet" || method === "setSheet";
+    for (const field of fields) {
+      if (field.inProps !== (raw && !sheet)) continue;
+      const id = sheet ? field.id.trim() : field.id;
+      if (id.startsWith("firm:") || id.includes(".")) continue;
+      const problem = disciplineWriteProblem(id);
+      if (!problem) continue;
+      const line = lineAt(field.offset);
+      if (seen.has(`${line}:${id}`)) continue;
+      seen.add(`${line}:${id}`);
+      const callee = raw ? `the ${type} command` : `${ns}.${method}`;
+      out.push({ line, rule: "kit", message: `Line ${line} gives ${callee} the discipline "${id}": ${problem}.` });
+    }
+  }
+  return out;
 }
