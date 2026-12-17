@@ -23,6 +23,7 @@ async function page(opts={},suffix=''){
 const b=(p,n)=>p.getByRole('button',{name:n,exact:true});
 async function verdict(p,v){await p.waitForFunction(v=>document.querySelector('#verdict')?.textContent===v,v);tests.push(v);}
 const shot=(p,n)=>p.screenshot({path:resolve(evidence,n+'.jpg'),type:'jpeg',quality:89,animations:'disabled'});
+const litScene=async p=>p.locator('.stage canvas').evaluate(x=>{const c=document.createElement('canvas');c.width=64;c.height=40;const g=c.getContext('2d');g.drawImage(x,0,0,64,40);const a=g.getImageData(0,0,64,40).data;let lit=0;for(let i=0;i<a.length;i+=4)if(a[i]+a[i+1]+a[i+2]>180)lit++;return lit/2560;});
 try{
  const p=await page();
  assert.equal(await p.title(),'The Bend Shop · Moves №193');tests.push('Arcade title');
@@ -45,7 +46,45 @@ try{
  assert.equal(await p.getByLabel('Checked JSON').evaluate(x=>x.selectionEnd-x.selectionStart),raw.length);tests.push('textarea fallback exact packet');
  await b(p,'Reverse order').click();await verdict(p,'Clear');
  const reverse=await p.evaluate(()=>window.bendShop193.read());assert.equal(reverse,await readFile(resolve(evidence,'receipt-reverse.json'),'utf8'));tests.push('reverse Node and browser exact receipt');
- await b(p,'Part overlay').click();await shot(p,'193-overlay');
+ await b(p,'Part overlay').click();
+ assert.equal(await p.locator('.inspection-status').innerText(),'6 / 6 match\nMax Δ 0.000 mm · ≤ 0.10 mm');
+ assert.equal(await p.evaluate(()=>window.bendShop193.inspection().route),'reverse');
+ assert.ok(await p.evaluate(()=>window.bendShop193.inspection().shownSteelLengthMm>2000));
+ assert.equal(await p.getByRole('group',{name:'Tangent gauges'}).getByRole('button').count(),6);
+ tests.push('Six drawing-frame stations; reverse label is independent of the motion receipt');
+ await shot(p,'193-overlay');
+ const stationA=await p.evaluate(()=>window.bendShop193.inspection().marks);
+ for(const [name,route] of [['Gauge as drawn','forward'],['Gauge long roll','long']]){
+  await b(p,name).click();
+  const audit=await p.evaluate(()=>window.bendShop193.inspection());
+  assert.equal(audit.route,route);assert.ok(audit.maximum<1e-8);
+  for(let i=0;i<6;i++)assert.deepEqual(audit.marks[i].drawing,stationA[i].drawing);
+ }
+ tests.push('Alternate and reversed routes share exactly the same drawing datums');
+ await b(p,'Clock T4').click();assert.equal(await b(p,'Clock T4').getAttribute('aria-pressed'),'true');
+ assert.equal(await p.locator('.gauge-live').getAttribute('data-state'),'match');
+ await b(p,'Drawing only').click();
+ assert.equal(await p.evaluate(()=>window.bendShop193.inspection().layers),'drawing');
+ assert.equal(await p.evaluate(()=>window.bendShop193.inspection().shownSteelLengthMm),0);
+ await b(p,'Rebuilt only').click();
+ assert.equal(await p.evaluate(()=>window.bendShop193.inspection().layers),'built');
+ assert.ok(await p.evaluate(()=>window.bendShop193.inspection().shownSteelLengthMm>2000));
+ await b(p,'Both paths').click();await b(p,'Whole bench').click();
+ tests.push('Probe selection and draw/steel/both layers are reversible');
+ const old=await p.evaluate(()=>window.bendShop193.read());
+ await b(p,'Inject +0.25 mm feed error').click();
+ const bad=await p.evaluate(()=>window.bendShop193.inspection());
+ assert.equal(bad.feedControl,true);assert.ok(Math.abs(bad.maximum-.25)<1e-8);
+ assert.match(await p.locator('.inspection-status').innerText(),/Offset detected\nMax Δ 0.250 mm/);
+ assert.equal(await p.getByRole('group',{name:'Tangent gauges'}).locator('button[data-fail=true]').count(),4);
+ assert.equal(await p.evaluate(()=>window.bendShop193.read()),old);
+ await p.locator('.receipt details').evaluate(x=>x.open=false);
+ await p.evaluate(()=>window.scrollTo(0,130));
+ await shot(p,'193-clock-offset');
+ await b(p,'Inject +0.25 mm feed error').click();
+ assert.equal(await p.locator('.gauge-live').getAttribute('data-state'),'match');
+ tests.push('Known +0.25 mm feed fault marks four stations and does not change proof bytes');
+
  await b(p,'Long roll').click();await verdict(p,'Clear');
  assert.equal(await p.evaluate(()=>window.bendShop193.read()),await readFile(resolve(evidence,'receipt-long.json'),'utf8'));tests.push('long roll Node and browser exact receipt');
  await p.locator('input[name=obstacle]').focus(); await p.keyboard.press('ArrowUp');await verdict(p,'Stale result');
@@ -67,14 +106,33 @@ try{
  const p2=await page({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'},'?clip');
  assert.equal(await p2.evaluate(()=>document.documentElement.scrollWidth<=390),true);
  assert.equal(await b(p2,'Play reel').isVisible(),true);tests.push('390px and reduced motion clip');
+ await b(p2,'Part overlay').click();await b(p2,'Clock T4').click();
+ assert.equal(await p2.evaluate(()=>document.documentElement.scrollWidth<=390),true);
+ assert.match(await p2.locator('.gauge-live').innerText(),/T4/);assert.ok(await litScene(p2)>.22);
+ await p2.evaluate(()=>window.scrollTo(0,0));
  await shot(p2,'193-phone');await p2.close();
  const p3=await page({},'?clip');assert.equal(await b(p3,'Pause reel').isVisible(),true);tests.push('autoplay clip');
  await p3.evaluate(()=>window.bendShop193.seek(6.22));
  await p3.waitForFunction(()=>document.querySelector('.reel-caption').textContent.includes('LEG 1 MEETS THE OUTRIGGER PAD'));tests.push('exact clip strike frame');
  await shot(p3,'193-reel-strike');
  await p3.locator('.stage').screenshot({path:resolve(evidence,'193-money-shot.jpg'),type:'jpeg',quality:93});
- await p3.evaluate(()=>window.bendShop193.seek(16.5));
- await p3.waitForFunction(()=>document.querySelector('.reel-caption').textContent.includes('ALL SIX TANGENT POINTS MATCH'));tests.push('exact clip inspection frame');
+ await p3.evaluate(()=>window.bendShop193.seek(16.52));
+ await p3.waitForFunction(()=>window.bendShop193.inspection()?.stage==='transfer');
+ assert.match(await p3.locator('.reel-caption').innerText(),/ILLUSTRATIVE TRANSFER/);
+ assert.equal(await p3.locator('.gauge-live').isVisible(),false);
+ assert.ok(await p3.evaluate(()=>window.bendShop193.inspection().shownSteelLengthMm>2000));
+ const sample=await p3.evaluate(()=>window.bendShop193.inspection().transferSample);
+ assert.equal(sample.floatsAboveDesk,true);assert.ok(sample.lowMm>sample.deskTopMm+100);
+ tests.push('Illustrative carry pose keeps even the tube envelope above bench top');
+ await p3.locator('.stage').screenshot({path:resolve(evidence,'193-transfer.jpg'),type:'jpeg',quality:91});
+ tests.push('Transfer visibly illustrative and does not display settled dial');
+ await p3.evaluate(()=>window.bendShop193.seek(19.45));
+ await p3.waitForFunction(()=>document.querySelector('.reel-caption').textContent.includes('ALL SIX TANGENT POINTS MATCH'));
+ const frame=await p3.evaluate(()=>window.bendShop193.inspection());
+ assert.ok(frame.shownSteelLengthMm>2000);assert.equal(frame.stage,'gauging');assert.equal(frame.route,'reverse');assert.ok(frame.maximum<1e-8);assert.equal(frame.marks.length,6);
+ assert.ok(await litScene(p3)>.22);
+ tests.push('Exact reel inspection shows six registered reverse-route tangencies in an illuminated render');
+
  assert.equal(await p3.locator('.hit').isVisible(),false);
  assert.equal(await p3.locator('.reel-scope').isVisible(),true);
  assert.equal(await p3.locator('.reel-caption').getAttribute('data-strike'),'false');

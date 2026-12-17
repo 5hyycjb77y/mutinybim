@@ -6,6 +6,7 @@ import {createScene} from './scene.mjs';
 import {design as describe,presets,prove,verify,packet,envelope} from './model.mjs';
 import {CHART,MATERIAL,CLAMP,MARGIN,OD,WALL} from './geometry.mjs';
 import {eligibility} from './controls/simulator.mjs';
+import {inspectTube,ROUTES,TOLERANCE,CONTROL_FEED} from './inspection.mjs';
 
 const words={blocked:'Blocked',clear:'Clear',not_proven:'Not proven'};
 const labels={catch:'As drawn',reverse:'Reverse order',long:'Long roll',moved:'Pad moved',tight:'Tight radius',short:'Short grip',missing:'Missing boundary'};
@@ -32,12 +33,14 @@ function App(){
   [fraction,F]=useState(()=>frac(read(presets.catch).proof.steps[4])),[lens,L]=useState('strike'),
   [fallback,K]=useState(false),[playing,A]=useState(false),[status,T]=useState(''),
   [showGuard,G]=useState(false),[coupon,Q]=useState(null),[inspect,I]=useState(false),
-  [mock,U]=useState({clamp:true,pressure:true,returned:true});
+  [mock,U]=useState({clamp:true,pressure:true,returned:true}),[benchRoute,H]=useState(null),
+  [benchControl,B]=useState(false),[benchMark,M]=useState(2),[layers,W]=useState('both');
  const theme=useMutinyColorScheme();
  const stale=Object.keys(f).some(k=>f[k]!==r.f[k]), step=r.proof.steps[stepIndex],d=r.proof.d;
  const detail=coupon===null?step:coupon===0?r.proof.coupon:r.proof.couponRepair;
  const sum=!stale?detail.summary:null;
  const contact=!stale?detail.contact:null;
+ const audit=inspect?inspectTube(f,benchRoute??f.orientation,benchControl):null;
  const hit=contact&&Math.abs(fraction-(coupon===null?frac(step):.5))<=.0001&&!inspect?contact:null;
  const scopeFraction=coupon===null?fraction*step.s.amount:-fraction*90;
  const chartRows=stale?[]:[
@@ -48,11 +51,12 @@ function App(){
   requirement('Rebuilt angle error',d.angleError<=MATERIAL.angleTolerance,fmt(d.angleError,5)+'°','≤ '+MATERIAL.angleTolerance+'°','Illustrative alloy A table: '+fmt(MATERIAL.overbendPerDegree,5)+'° of springback per nominal degree. Not a material prediction.'),
  ];
  const dom=useRef(null),can=useRef(null),scene=useRef(null),area=useRef(null),frame=useRef(0),shot=useRef(null),
-   hud=useRef(null),didClip=useRef(false),grid=useRef(null),clipMode=useRef(clip);
+   hud=useRef(null),didClip=useRef(false),grid=useRef(null),clipMode=useRef(clip),gaugeText=useRef(null),markLabels=useRef([]),
+   observedBench=useRef(null);
  const stop=()=>{cancelAnimationFrame(frame.current);frame.current=0;A(false);grid.current?.removeAttribute('data-live-step');};
  const set=(k,v)=>{stop();T('');I(false);Q(null);G(false);S({...f,[k]:v});};
  const doRun=(next=f)=>{
-  stop();I(false);Q(null);G(false);T('');
+  stop();I(false);Q(null);G(false);T('');H(null);B(false);W('both');M(2);
   try {const res=read(next), at=focus(res);R(res);J(at);F(frac(res.proof.steps[at]));L(res.proof.steps[at].contact?'strike':'tool');}
   catch(e){T(e.message);}
  };
@@ -61,16 +65,38 @@ function App(){
  const openCoupon=n=>{stop();I(false);Q(n);L('coupon');F(n===0?.5:1);};
  const subject=stale?describe(f):d;
  const draw=(extra={})=>{
-  const args={f,d:subject,stage:step.s,at:fraction,lens,inspect,hit,guard:showGuard&&!stale?r.guard:null,coupon,...extra};
-  scene.current?.draw(args);dom.current?.toggleAttribute('data-reel-frame',!!extra.caption);if(shot.current){shot.current.textContent=extra.caption??'';shot.current.dataset.strike=String(!!extra.hit);}
+  const args={f,d:subject,stage:step.s,at:fraction,lens,inspect,hit,guard:showGuard&&!stale?r.guard:null,coupon,bench:audit,mark:benchMark,overlay:layers,...extra};
+  const frame=scene.current?.draw(args),labels=frame?.labels??[];
+  dom.current?.toggleAttribute('data-reel-frame',!!extra.caption);
+  const inspectionFrame=!!args.bench&&!!args.inspect;
+  const carried=!!args.bench&&typeof args.transfer==='number';
+  observedBench.current=inspectionFrame||carried?{stage:inspectionFrame?'gauging':'transfer',reel:!!extra.caption,
+   route:args.bench.route,feedControl:args.bench.feedControl,tolerance:args.bench.tolerance,maximum:args.bench.maximum,
+   marks:args.bench.marks.map(x=>({id:x.id,drawing:[...x.drawing],measured:[...x.measured],residual:x.residual})),
+   chosen:args.mark,layers:args.overlay,shownSteelLengthMm:frame?.steelLengthMm??null,transferSample:frame?.transferWitness??null}:null;
+  if(dom.current&&observedBench.current)dom.current.dataset.benchPhase=observedBench.current.stage;
+  else if(dom.current)delete dom.current.dataset.benchPhase;
+  markLabels.current.forEach((node,i)=>{
+   if(!node)return;
+   const k=labels[i];node.hidden=!k?.visible;
+   if(k){node.style.left=100*k.x+'%';node.style.top=100*k.y+'%';node.dataset.active=String(args.mark===i);node.dataset.fail=String(k.fail);}
+  });
+  if(shot.current){shot.current.textContent=extra.caption??'';shot.current.dataset.strike=String(!!extra.hit);}
   if(hud.current){hud.current.textContent=extra.hud??'';hud.current.dataset.hot=String(!!extra.hit);}
+  if(gaugeText.current){
+   const b=args.bench,t=inspectionFrame?b.marks[args.mark]:null,text=gaugeText.current;
+   text.hidden=!t;
+   if(t){text.dataset.state=b.pass?'match':'offset';text.querySelector('strong').textContent=(b.feedControl?'OFFSET CONTROL':'DRAWING DATUM A')+' / '+t.id;
+    text.querySelector('span').textContent='Δ '+t.residual.toFixed(3)+' mm · Max '+b.maximum.toFixed(3)+' mm';
+    text.querySelector('small').textContent=b.feedControl?'Drawn-frame mismatch · whiskers ×45 only':ROUTES[b.route]+' · six-point match';}
+  }
  };
  function reelFrame(t){
   // Pure clock: the same time has exactly the repeatable scene and label.
   const k=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};
   const bad=read(presets.catch).proof,good=read(presets.reverse).proof;
   const strike=bad.steps[4],end=frac(strike);
-  let i=0,res=bad,l='wide',target=l,blend=0,x=0,contact=null,note,bench=false;
+  let i=0,res=bad,l='wide',target=l,blend=0,x=0,contact=null,note,bench=false,transfer=null,mark=0;
   if(t<1.8){note='01 / DRAWING RECEIVED · THREE BENDS';target='tool';blend=k((t-.5)/1.3);}
   else if(t<2.75){i=0;x=k((t-1.8)/.95);l='feed';note='02 / Y FEED · LOAD THE FIRST STRAIGHT';}
   else if(t<3.8){i=2;x=k((t-2.75)/1.05);l='tool';note='03 / C FORM · FIRST BEND';}
@@ -78,34 +104,44 @@ function App(){
   else if(t<6.95){i=4;x=end*k((t-4.8)/1.17);l='strike';contact=t>=5.97?strike.contact:null;note=contact?'05 / '+fmt(strike.contact.coordinate)+'° · LEG 1 MEETS THE OUTRIGGER PAD':'05 / B ROLL · BOTH PARKED POSES CLEAR';}
   else if(t<8.55){res=good;i=0;x=0;l='wide';target='feed';blend=k((t-7.35)/1.2);note='06 / TURN THE PART END FOR END';}
   else if(t<15.30){res=good;const ticks=[0,2,3,4,5,6,7,8];const p=(t-8.55)/.84375;const n=Math.min(7,Math.floor(p));i=ticks[n];x=k(p-n);l=good.steps[i].s.name==='Y'?'feed':good.steps[i].s.name==='B'?'strike':'tool';note='07 / REVERSED '+good.steps[i].s.id+' · '+axisNames[good.steps[i].s.name].toUpperCase()+' · CLEAR';}
-  else {res=good;i=8;x=1;l='inspection';bench=true;note='08 / ALL SIX TANGENT POINTS MATCH · ≤ 0.10 MM';}
+  else if(t<17.8){res=good;i=8;x=1;l='tool';target='inspection';blend=k((t-15.30)/2.50);transfer=blend;
+   note='08 / RELEASE TO INSPECTION · ILLUSTRATIVE TRANSFER';}
+  else {res=good;i=8;x=1;l='inspection';bench=true;mark=Math.min(5,Math.floor((t-17.8)/.54));
+   note='09 / ALL SIX TANGENT POINTS MATCH · ≤ 0.10 MM';}
+
   const materialPreset=res===good?presets.reverse:presets.catch;
   const hudRows=t<1.8?Math.floor(t/.47)+1:3;
   const tape=['PROGRAM / Y  ·  B  ·  C',...res.d.rows.slice(0,Math.min(3,hudRows)).map((v,k)=>(t>=1.8&&k===Math.floor(i/3)&&!bench?'▶':' ')+' '+(k+1)+'   '+fmt(v.Y)+'  '+fmt(v.B)+'°  '+fmt(v.C)+'°')].join('\n');
   grid.current?.setAttribute('data-live-step',String(i));
-  draw({f:materialPreset,d:res.d,stage:res.steps[i].s,at:x,hit:contact,lens:l,towards:target==='wide'?l:target,blend,inspect:bench,pulse:Math.max(0,1-Math.abs(t-5.98)*3.3),guard:null,coupon:null,caption:note,hud:tape});
+  const checking=bench||transfer!==null;
+  draw({f:materialPreset,d:res.d,stage:res.steps[i].s,at:x,hit:contact,lens:l,towards:target==='wide'?l:target,blend,inspect:bench,
+   bench:checking?inspectTube(presets.reverse,'reverse'):null,transfer,mark,overlay:'both',
+   pulse:checking?0:Math.max(0,1-Math.abs(t-5.98)*3.3),guard:null,coupon:null,caption:note,hud:checking?'':tape});
+
  }
  async function play(){
   stop();if(reduced){L('inspection');I(true);return;}
   // Prime expensive evidence before starting the clock so the first beat is deterministic.
   read(presets.catch);read(presets.reverse);A(true);
   const start=performance.now();
-  const tick=now=>{const t=(now-start)/1000;reelFrame(t);if(t<18.2)frame.current=requestAnimationFrame(tick);
-    else {stop();I(true);L('inspection');}};
+  const tick=now=>{const t=(now-start)/1000;reelFrame(t);if(t<22.05)frame.current=requestAnimationFrame(tick);
+    else {stop();H('reverse');B(false);W('both');M(5);Q(null);I(true);L('inspection');}};
+
   frame.current=requestAnimationFrame(tick);
  }
  useEffect(()=>{
   scene.current=createScene(can.current,dom.current);K(!scene.current);draw();
   return ()=>{scene.current?.renderer.dispose();cancelAnimationFrame(frame.current);};
  },[]);
- useEffect(()=>{if(!playing)draw();},[f,r,stepIndex,fraction,lens,playing,inspect,coupon,showGuard]);
- useEffect(()=>{const o=new ResizeObserver(()=>{if(!playing)draw()});o.observe(can.current);return()=>o.disconnect();},[f,r,stepIndex,fraction,lens,playing,inspect,coupon,showGuard]);
+ useEffect(()=>{if(!playing)draw();},[f,r,stepIndex,fraction,lens,playing,inspect,coupon,showGuard,benchRoute,benchControl,benchMark,layers]);
+ useEffect(()=>{const o=new ResizeObserver(()=>{if(!playing)draw()});o.observe(can.current);return()=>o.disconnect();},[f,r,stepIndex,fraction,lens,playing,inspect,coupon,showGuard,benchRoute,benchControl,benchMark,layers]);
  useEffect(()=>{if(clipMode.current&&!didClip.current){didClip.current=true;play();}},[]);
  useEffect(()=>{window.bendShop193={
   read:()=>stale?null:r.raw,verify:raw=>verify(raw,f),
   seek:t=>{stop();read(presets.reverse);frame.current=requestAnimationFrame(()=>{frame.current=requestAnimationFrame(()=>reelFrame(t));});},
   move:n=>{stop();F(n);},preset:usePreset,
- };},[f,r,stepIndex,lens,stale]);
+  inspection:()=>observedBench.current,
+ };},[f,r,stepIndex,lens,stale,benchRoute,benchControl,benchMark,layers]);
  async function copy(){
   if(stale)return;
   // Read exactly the serialized bytes the standalone reader accepted.
@@ -120,6 +156,9 @@ function App(){
  const state=stale?'Stale result':words[sum?.verdict??'not_proven'];
  const stopped=stale?'Fixture changed':sum?.stop??detail.stop??'None';
  const overviewAction=(key)=>{stop();I(key==='inspection');Q(null);L(key);};
+ const routePick=(key)=>{stop();H(key);B(false);M(2);Q(null);I(true);L('inspection');};
+ const markPick=(i)=>{stop();M(i);L('clock');};
+
  return <div className="shell" ref={dom}>
   <header><div className="word"><MutinyWordmark/><span>BIM / MOVES</span></div><div className="printh"><span>WORKCELL STUDY 193</span><button aria-label="Toggle light or dark theme" onClick={()=>theme.setPreference?.(theme.resolved==='dark'?'light':'dark')}>{theme.resolved==='dark'?'Light':'Dark'} scheme</button></div></header>
   <main>
@@ -127,12 +166,31 @@ function App(){
     <p className="sub">The part fits at both ends of the roll. The first leg clips the outrigger on the way round.</p>
     <section className="gallery" aria-label="Interactive bender cell">
       <div className="stage"><canvas ref={can} aria-label="Three-dimensional rotary-draw bender, tube, tooling and workcell"/>
-      <div className="reel-caption" ref={shot}/><div className="reel-hud" ref={hud}/><div className="cue"><span className="loc">{coupon!==null?'NATIVE C COUPON':inspect?'INSPECTION BENCH':'ROTARY-DRAW CELL'}</span><b>{playing?'REEL':inspect?'DRAWN / REBUILT':coupon!==null?'C '+fmt(scopeFraction)+'°':step.s.id+' / '+fmt(scopeFraction)+unitStep}</b></div>
+      <div className="reel-caption" ref={shot}/><div className="reel-hud" ref={hud}/>
+      <div className="gauge-live" ref={gaugeText} hidden><strong/><span/><small/></div>
+      {Array.from({length:6},(_,i)=><span className="gauge-point" key={i} ref={e=>markLabels.current[i]=e} hidden aria-hidden="true">T{i+1}</span>)}<div className="cue"><span className="loc">{coupon!==null?'NATIVE C COUPON':inspect?'INSPECTION BENCH':'ROTARY-DRAW CELL'}</span><b>{playing?'REEL':inspect?'DRAWN / REBUILT':coupon!==null?'C '+fmt(scopeFraction)+'°':step.s.id+' / '+fmt(scopeFraction)+unitStep}</b></div>
       {!playing&&hit&&<div className="hit"><strong>CONTACT / {hit.fixed.toUpperCase()}</strong><small>{hit.moving.split(' / ')[0]} · strict overlap, not first touch</small></div>}
       {fallback&&<div role="note" className="fallback">3D unavailable. Proof and reader still run.</div>}</div>
-      <div className="direct"><div className="lens">{Object.entries({wide:'Bench',tool:'Tool stack',strike:'Strike',inspection:'Part overlay'}).map(([key,name])=><button key={key} aria-pressed={lens===key&&coupon===null} onClick={()=>overviewAction(key)}>{name}</button>)}</div><button className="alt" onClick={()=>playing?stop():play()}>{playing?'Pause reel':'Play reel'}</button></div>
+      <div className="direct"><div className="lens">{Object.entries({wide:'Bench',tool:'Tool stack',strike:'Strike',inspection:'Part overlay'}).map(([key,name])=><button key={key} aria-pressed={(lens===key||key==='inspection'&&inspect)&&coupon===null} onClick={()=>overviewAction(key)}>{name}</button>)}</div><button className="alt" onClick={()=>playing?stop():play()}>{playing?'Pause reel':'Play reel'}</button></div>
       <div className="preset">{Object.entries(labels).map(([key,name])=><button key={key} aria-pressed={Object.keys(f).every(k=>f[k]===presets[key][k])} onClick={()=>usePreset(key)}>{name}</button>)}</div>
       <label className="slider pose"><span>Scrub selected move <output>{fmt(scopeFraction)}{unitStep}</output></span><input name="pose" type="range" min="0" max="1" step=".001" value={fraction} onChange={e=>{stop();I(false);F(+e.target.value);}}/></label>
+      {audit&&!playing&&<div className="inspection" aria-label="Drawing-frame inspection">
+       <div className="inspection-head"><div><div className="over">A-END DATUM / NO BEST FIT</div>
+        <h2>Clock the finished part.</h2></div><div className={'inspection-status '+(audit.pass?'pass':'fail')} role="status">{audit.pass?'6 / 6 match':'Offset detected'}<small>Max Δ <b>{audit.maximum.toFixed(3)} mm</b> · ≤ {TOLERANCE.toFixed(2)} mm</small></div></div>
+       <p>Clamp station marks T1–T6 stay in drawing order, even when the program runs end for end. The residual compares models, not measured steel; it does not clear a machine move.</p>
+       <div className="inspection-buttons" role="group" aria-label="Inspection route">
+        {Object.entries(ROUTES).map(([key,name])=><button aria-pressed={audit.route===key} key={key} onClick={()=>routePick(key)}>{'Gauge '+name.toLowerCase()}</button>)}
+        <button aria-pressed={benchControl} onClick={()=>B(!benchControl)}>Inject +{CONTROL_FEED.toFixed(2)} mm feed error</button>
+       </div>
+       <div className="inspection-buttons" role="group" aria-label="Inspection layers">
+        {Object.entries({both:'Both paths',drawing:'Drawing only',built:'Rebuilt only'}).map(([key,name])=><button key={key} aria-pressed={layers===key} onClick={()=>W(key)}>{name}</button>)}
+        <button onClick={()=>L('inspection')}>Whole bench</button>
+       </div>
+       <div className="inspection-marks" role="group" aria-label="Tangent gauges">
+        {audit.marks.map((m,i)=><button key={m.id} aria-label={'Clock '+m.id} aria-pressed={benchMark===i} data-fail={m.residual>audit.tolerance} onClick={()=>markPick(i)}><strong>{m.id}</strong><span>{m.residual.toFixed(3)}<small> mm</small></span></button>)}
+       </div>
+       <div className="inspection-legend"><span>Dashed · drawing</span><span>Steel · reconstructed</span>{benchControl&&<span>Whiskers ×45 for display only</span>}</div>
+      </div>}
       <div className="scope">FORMED TAIL / SIX FIXED BODIES · STOCK, MOVING TOOLS, FORMING AND CLAMP CONTACT ARE ILLUSTRATIVE</div>
     </section>
     <aside className="control">

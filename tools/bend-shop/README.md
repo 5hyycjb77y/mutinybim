@@ -21,3 +21,11 @@ The fixture derives Y as the tangent-to-tangent straight before each bend, B fro
 All UI/receipt limits apply only to the synthetic fixture. Separate native and graph receipts may give different amounts of cleared range before a blocked proof; in particular the graph starts with an EMPTY prefix for its point witness. A native first-contact interval on C is not evidence about the larger 2B workcell. Any small float differences between runtime engines can affect JSON bytes without changing the supported claims; the captured Node and Chromium instances here did match exactly.
 
 See `controls/` for the exact mock, declared reserve calculation and exclusions.
+
+## Director's Cut / pass 2
+
+The last beat follows the same reconstructed tube (copper A-end band) out of the nominal final C fixture and onto a virtual checking bench. That continuous rigid transfer is staged, not studied by Moves. Capture t=16.52 s for the transfer or t=19.45 s for the reverse-route gauge; the full reel is 22.05 s. Select **Part overlay** for the tactile version with all six selectable clocks and separate drawn, rebuilt, and overlay views.
+
+The six clocks are addressed T1–T6 in the original drawing frame. The reverse program walks them T6–T1: index reversal maps them back to the original tangent entry and exit, without fitting or rotating the answer to minimize error. Long-roll and forward keep T1–T6. **Gauge as drawn** can match the drawing while the selected workbench motion receipt remains Blocked. **Inject +0.25 mm feed error** changes only gauge reconstruction Y2; forward/long mark T3–T6 over tolerance and reverse marks T1–T4. The orange discrepancy whiskers are magnified ×45 visually; measured model deltas are in millimetres. The numbers characterize the CAD reconstruction under synthetic assumptions, not a real tube's material, shape, surface, or safe transfer.
+
+Reproduce the separate raw-topology and frame-walk audit with `node tools/bend-shop/inspection-qa.mjs /tmp/bend-evidence`. The baseline model suite still produces 22 tamper refusals; the Chromium suite now separately tests receipt bytes, mobile gauge controls, the exact transfer/gauge frames, drawing comparison and the deliberate mismatch. The motion fixtures and native example are unchanged by this pass.
