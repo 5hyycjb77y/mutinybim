@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:;">
+<link rel="icon" href="data:,"><title>№178 · The Grain Leg · Moves</title>
+<style>
+:root{color-scheme:dark;--bg:#0b141c;--line:#293947;--text:#ebf3f4;--muted:#9bafbd;--ink:#12202a;--gold:#ffbf53;--green:#64dac0;--red:#ff886a;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}button,a,input{font:inherit;color:inherit}button,a{font-weight:600;cursor:pointer;text-decoration:none}button{background:transparent;border:1px solid var(--line);border-radius:6px;padding:9px 12px}button:not(:disabled):hover,a:hover{color:var(--gold);border-color:var(--gold)}button:disabled{opacity:.32;cursor:default}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+header,.h,.actions,.select{display:flex;gap:12px;align-items:center;justify-content:space-between}
+header{height:63px;border-bottom:1px solid var(--line);padding:0 24px;background:#0c171f}header a{font-size:13px}svg{vertical-align:middle}.mark{font:900 21px/1 Arial,sans-serif;letter-spacing:-1.1px;display:flex;align-items:center;gap:9px}.mono,.k,.value,.num,output{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.k{color:var(--muted);font-size:11px;letter-spacing:1.4px;text-transform:uppercase;font-weight:600}.gold,output{color:var(--gold)}.num{font-size:12px;color:var(--muted)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 354px;min-height:calc(100svh - 63px)}
+#theatre{position:sticky;align-self:start;top:0;height:calc(100svh - 63px);min-height:630px;background:#10232f;isolation:isolate;overflow:hidden}
+canvas{position:absolute;width:100%;height:100%;display:block;inset:0;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#theatre:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,#07121cbb 0%,#091a2522 18%,transparent 33%,transparent 64%,#07121ce8 96%),radial-gradient(ellipse at 52% 43%,transparent 50%,#0413214a 100%);z-index:0}
+.caption,.controls,#noGL{position:absolute;z-index:1;left:clamp(16px,3vw,46px);right:clamp(16px,3vw,46px)}
+.caption{top:28px;pointer-events:none;text-shadow:0 1px 12px #081824aa}.caption .k{color:#f6c068}.caption h1{font-size:clamp(29px,3.3vw,64px);font-weight:750;letter-spacing:-.05em;line-height:1.05;margin:7px 0 0}
+#noGL{top:23%;pointer-events:none;color:var(--gold)}
+.controls{bottom:25px}.controls p{font-size:13px;margin:7px 0 18px;color:#c7d8de;max-width:565px}.controls .k{color:#c4d4de}.controls strong{display:block;font-size:24px;font-weight:650;letter-spacing:-.77px}.actions{gap:9px;justify-content:start;flex-wrap:wrap}.actions button{color:#d8e6ec;background:#0d202dde;border-color:#56718488;padding:9px 15px}
+button.active,.actions button.active{background:var(--gold);color:#171f23;border-color:var(--gold)}button.active:hover,.actions button.active:hover{color:#07141d}
+#pause{margin-left:auto;min-width:80px}#pause:before{content:"";display:inline-block;margin-right:7px;width:3px;height:.8em;border-left:2px solid;border-right:2px solid}
+#pause.play:before{border:0;border-left:.72em solid;border-top:.42em solid transparent;border-bottom:.42em solid transparent;height:0;width:0}
+#live{font-size:13px;line-height:1.4;color:var(--gold)}.controls .h{align-items:end}
+aside{background:#0e1a23;border-left:1px solid var(--line);padding:20px 21px;display:flex;flex-direction:column;gap:15px}
+h2,h3,p{margin:0}h2{font-size:20px;letter-spacing:-.5px}h3{font-size:14px}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}.presets button{padding:8px 4px;font-size:13px;background:#162630}.presets .active{color:var(--gold);background:#282621;border-color:#a57a36}
+fieldset{padding:0;margin:0;border:0;display:grid;gap:5px}label{display:block;font-size:13px;padding-bottom:1px}label .h{gap:2px}input[type=range]{width:100%;margin:5px 0 0;accent-color:var(--gold);cursor:pointer;height:14px}output{font-size:13px}.rangePair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+#go{padding:10px 15px;background:var(--gold);border-color:var(--gold);color:#15222a;flex:1}#go:hover{color:#000;background:#ffd384}#copy{flex:1}
+#transcript{padding-top:13px;border-top:1px solid var(--line)}#verdict{font-size:25px;font-weight:700;letter-spacing:-.7px}
+#reason{font-size:13px;margin:4px 0 10px;color:#c4d6df;line-height:1.4;min-height:36px}#meter{height:5px;background:#32424c;overflow:hidden}#meter i{height:100%;display:block;background:var(--green)}
+dl{margin:9px 0;display:grid;grid-template-columns:97px 1fr;gap:5px;font-size:12px}dt{color:var(--muted)}dd{margin:0;text-align:right;font-family:var(--mono);overflow-wrap:anywhere}
+.ok{color:var(--green)}.bad{color:var(--red)}.unk{color:var(--gold)}
+details{border-top:1px solid var(--line);padding-top:11px}summary{font-weight:650;cursor:pointer;font-size:13px}details p,small{display:block;font-size:12px;line-height:1.44;color:var(--muted);margin:7px 0 0}
+#checks{font-size:12px}.check{padding:8px 0;border-bottom:1px solid var(--line)}.check:last-child{border:0}.check small{margin-top:2px;color:#b9c8d0}
+#json{width:100%;height:110px;padding:9px;resize:vertical;background:var(--bg);color:#d4e4eb;border:1px solid var(--line);font:11px var(--mono)}
+#copyMsg:empty{display:none}#copyMsg{color:var(--gold)}.clip header,.clip .caption,.clip .controls,.clip aside,.clip #theatre:after{display:none}.clip main{display:block}.clip #theatre{height:100svh;min-height:0}.clip canvas{cursor:default}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr) 320px}aside{padding:17px}.actions button{padding:9px 12px;font-size:12px}.controls .h{display:block}.controls strong{font-size:19px}.controls p{font-size:12px;margin-bottom:13px}}
+@media(max-width:760px){header{height:50px;padding:0 15px}header .k{display:none}.mark{font-size:18px}main{display:block}#theatre{position:relative;height:58svh;min-height:425px}.caption{top:18px}.caption h1{font-size:28px}.controls{bottom:13px}.controls .h{display:flex}.controls strong{font-size:16px}.controls p{font-size:11px;margin-bottom:9px}.actions{gap:5px}.actions button{font-size:11px;padding:10px 8px}.k{font-size:10px}.actions #pause{min-width:0}.controls #live{font-size:11px}aside{border-left:0;border-top:1px solid var(--line);padding:16px;gap:14px}.presets{grid-template-columns:repeat(4,1fr)}.presets button{font-size:12px}#theatre:after{background:linear-gradient(180deg,#07121cbd 0%,transparent 26%,transparent 55%,#07121cf2 99%)}}
+</style></head><body>
+<header><div class="h"><div class="mark"><svg width="24" height="21" viewBox="0 0 26 22" aria-hidden="true"><path fill="#ffbf53" d="M0 21V1h5l8 10 8-10h5v20h-5V9l-8 10-8-10v12Z"/></svg>MOVES</div><span class="k"> / &nbsp; Tideglass harbour</span></div><a href="?clip" target="_blank" rel="noopener"><svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><path fill="currentColor" d="M0 0L11 7L0 14Z"/></svg> &nbsp; Play the reel</a></header>
+<main><section id="theatre" aria-label="Terminal cutaway">
+<canvas id="scene" aria-label="The grain terminal in three dimensions. Drag to orbit."></canvas>
+<div class="caption"><div class="k">№ 178 &nbsp; / &nbsp; Night shift</div><h1>The Grain Leg</h1></div>
+<div id="noGL" hidden>3D unavailable · showing the throw in elevation</div>
+<div class="controls"><div class="h"><strong id="cameraName">Head pulley</strong><span class="mono" id="live"></span></div><p id="explain"></p>
+<div class="actions" id="stations"><button data-view="pit">Pit</button><button data-view="head" class="active">Head</button><button data-view="quay">Terminal</button><button data-view="hatch">Loader</button><button id="pause">Ⅱ &nbsp; Pause</button></div></div>
+</section>
+<aside>
+<div><div class="h"><h2>Discharge study</h2><span class="k">M245</span></div>
+<div class="presets"><button data-preset="design" class="active">Design</button><button data-preset="carry">Too fast</button><button data-preset="fallback">Too slow</button><button data-preset="graze">Graze</button></div></div>
+<fieldset aria-label="Synthetic inputs">
+<label><span class="h">Head speed at midpoint<output for="speed"></output></span><input type="range" id="speed" min=".5" max="2" step=".025"></label>
+<div class="rangePair">
+<label><span class="h">Lip<output for="lip"></output></span><input type="range" id="lip" min="780" max="865" step="5"></label>
+<label><span class="h">Hood<output for="hood"></output></span><input type="range" id="hood" min="880" max="980" step="5"></label>
+<label><span class="h">Auger gap<output for="radial"></output></span><input type="range" id="radial" min="6" max="25" step="1"></label>
+<label><span class="h">Slew<output for="slew"></output></span><input type="range" id="slew" min="0" max="28" step="1"></label>
+</div></fieldset>
+<div class="actions"><button id="go">Run checks</button><button id="copy">Copy JSON</button></div>
+<span id="copyMsg" role="status"></span>
+<section id="transcript" aria-live="polite">
+<div class="h"><span class="k">Solver verdict</span><span id="verdict"></span></div><p id="reason"></p>
+<div id="meter"><i></i></div>
+<dl><dt>Requested</dt><dd id="requested"></dd><dt>Verified throw</dt><dd id="verified"></dd><dt>Stop reason</dt><dd id="stop"></dd><dt>Second reader</dt><dd id="reader"></dd></dl>
+</section>
+<details open><summary>Requirement rows</summary><div id="checks"></div></details>
+<details><summary>What this proves</summary><p>u is a sweep of held release speeds, not elapsed flight time. Both endpoints are 1.75 m/s. The centre of the sweep uses your setting. The head view shows that centre in slow motion.</p>
+<p>Horizontal point launch at the top lip: x = 175 mm + v·t, fall = ½gt², g = 9.81 m/s². Strictly inside the mouth after 784.8 mm of fall. No drag or grain interactions. Hood and fallback are discharge boundaries, not bucket-release dynamics. Dust and the bed are illustration.</p>
+<p>30 m centres. 157 buckets, 300 mm wide, 400.177 mm pitch on Ø1 / 0.8 m pulleys. Pulley radial envelopes and cheek gaps only. Fixed-axis Ø400 × 400 mm screw, 6 m run. Ideal apron and gallery pitch lines, no tooth engagement, bulk flow or tracking analysis.</p>
+<p>Two serial M276 routes, each 4 + 0…3 m. Independent tension, traction, stock and guide checks. The Ø800 mm spout must stay strictly inside a 10 m square hatch for every reach and slew. No transfer, ship motion or whole-plant collision claim.</p>
+<p>Cutaway illustration · synthetic dimensions · not a safety or commissioning decision. Drag the scene to orbit. Select a camera again to reset.</p></details>
+<details id="serial"><summary>Checked JSON · manual copy</summary><small id="seal"></small><textarea id="json" readonly spellcheck="false" aria-label="Checked JSON"></textarea></details>
+</aside></main><script>/*__GRAIN__*/</script></body></html>
