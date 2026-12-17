@@ -1,0 +1,30 @@
+{
+  "ordinary": [
+    "packages/bim-calc/__tests__/c10-calc-jurisdiction.test.ts",
+    "packages/bim-library/__tests__/formula-contract.test.ts",
+    "packages/bim-pack/__tests__/c5p-pack-contract.test.ts",
+    "packages/bim-editor/__tests__/computed-field-text.test.ts",
+    "packages/bim-grid/__tests__/virtual.test.ts"
+  ],
+  "bare": [
+    "packages/bim-kernel/__tests__/a13a-bare-kernel-walls.test.ts",
+    "packages/bim-pack-mechanical/__tests__/c6m-refuse-without-mechanical.test.ts"
+  ],
+  "showcase": [
+    "packages/bim-first-party/__tests__/c6k-first-party-install.test.ts",
+    "packages/bim-first-party/__tests__/showcase-demo.test.ts",
+    "packages/bim-first-party/__tests__/showcase-visual-assets.test.ts"
+  ],
+  "mock": [
+    "packages/bim-kernel/__tests__/sheet-proof-grid-reads.test.ts"
+  ],
+  "fittings": [
+    "packages/bim-ifc/__tests__/import-fitting-params.test.ts"
+  ],
+  "inline": [
+    "packages/bim-ifc/__tests__/import-inline-accessories.test.ts"
+  ],
+  "settings": [
+    "packages/bim-first-party/__tests__/showcase-rule-settings-1128.test.ts"
+  ]
+}
