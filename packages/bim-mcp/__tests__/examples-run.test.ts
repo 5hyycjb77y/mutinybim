@@ -214,6 +214,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toEqual([{ label: "Undo exercise", value: expect.objectContaining({ wallPresent: true, mine: [] }) }]);
   }, 120_000);
 
+  it("floor-finish-coverage checks the saved pavers on Showcase A-101 without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["floor-finish-coverage"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map(r => r.value)).toMatchObject([
+      { status: "pass", expectedArea: { value: 3 }, regions: [] },
+      { status: "fail", uncoveredArea: { kind: "area", value: 0.3 }, regions: [{ area: { value: 0.3 } }] },
+      { status: "pass", coveredArea: { value: expect.closeTo(2.7, 10) }, regions: [] },
+    ]);
+  }, 120_000);
+
   it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {
     const result = await run("beam-concrete-volume");
     expect(result.model.elements).toBeDefined();

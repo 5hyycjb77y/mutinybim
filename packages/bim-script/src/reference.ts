@@ -2997,6 +2997,27 @@ export interface SheetContentLibrarySummary {
   readonly subtitle: string;
   readonly assemblyId?: string;
 }
+export interface FloorFinishCoverageSpec {
+  readonly target: { readonly roomId: string } | {
+    readonly zone: { readonly levelId: string; readonly outline: readonly PlanPoint[]; readonly offset?: Measure };
+  };
+  readonly finishIds: readonly string[];
+  readonly exclusions?: readonly (readonly PlanPoint[])[];
+  readonly tolerance?: Measure;
+}
+export type FloorFinishCoverage =
+  | { readonly status: "not_verified"; readonly reason: string }
+  | {
+      readonly status: "pass" | "fail";
+      readonly levelId: string;
+      readonly offset: Measure;
+      readonly finishIds: readonly string[];
+      readonly tolerance: Measure;
+      readonly expectedArea: Measure;
+      readonly coveredArea: Measure;
+      readonly uncoveredArea: Measure;
+      readonly regions: readonly { readonly outline: readonly PlanPoint[]; readonly area: Measure }[];
+    };
 export interface InsulationPenetrationSpec {
   readonly insulationId: string;
   readonly counterpartId: string;
