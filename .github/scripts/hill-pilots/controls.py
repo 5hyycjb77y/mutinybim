@@ -78,6 +78,26 @@ def jest(name, paths, cache, *, focus=None, fail=None, env=None):
     msg = '\n'.join(m for c in failed for m in c['failureMessages'])
     record(name+'-inventory', digest=hash_json(summary), total=len(cases), executed=len(ran),
            failures=len(failed), failure=hash_json(msg), assertions=sum(c['numPassingAsserts'] for c in ran))
+    if failed:
+        # Report only approved classifications, source coordinates and assertion counts.
+        # Do not retain exception bodies, surrounding code or raw model values.
+        files = {str(Path(p).resolve()):p for p in paths}
+        files.update({p:p for p in paths})
+        for group in ('lift','babel-b1'):
+            for leaf in DATA[group]:
+                rel = 'packages/bim-grid/__tests__/'+group+'/'+leaf
+                files[rel] = files[str(Path(rel).resolve())] = rel
+        for case in failed:
+            detail = '\n'.join(case['failureMessages'])
+            frames = [[files[file],int(line),int(col)] for file,line,col in re.findall(
+                r'^\s*at (?:.*? \()?([^()\n]+):(\d+):(\d+)\)?\s*$',detail,re.M) if file in files]
+            tags = [t for t in ('IFC_LOOKUP_MUTATED','IFC_TWIN_PROVENANCE','IFC_NO_SQUARE',
+                    'IFC_WRONG_NEIGHBOUR','IFC_UNSTABLE_ROUNDTRIP','IFC_UNHASHABLE',
+                    'S_B_WRONG_LANDING','GRID_EMPTY_7DC1','ReferenceError','SyntaxError','TypeError',
+                    'Cannot find module','Exceeded timeout','toBe(','toEqual(','toContain(') if t in detail]
+            record(name+'-failure', case=hash_json(case['fullName']), frames=frames[:5],
+                   classes=tags, assertions=case['numPassingAsserts'])
+            print('Sanitized failure', tags, frames[:5], flush=True)
     require(len(ran) == (1 if focus else len(cases)) and
             all(c['invocations']==1 and c['location'] and c['status'] in ('passed','failed') for c in ran),
             name+' execution mismatch')
