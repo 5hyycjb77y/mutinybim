@@ -6,12 +6,12 @@
 <meta name="color-scheme" content="dark">
 <title>The Car Tower · Moves №181</title>
 <style>
-:root{--paper:#edf3f5;--ink:#080f16;--line:#283947;--panel:#0c1620;--gold:#ffb43d;--muted:#9aafbf;--read:#a9def1;--good:#78eac7;--bad:#ff7950;--status:var(--muted);--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--sans:Inter,"Helvetica Neue",Arial,sans-serif}
+:root{--paper:#edf3f5;--ink:#080f16;--line:#283947;--panel:#0c1620;--gold:#ffb43d;--muted:#9aafbf;--read:#a9def1;--good:#68d9ad;--bad:#ff655f;--unknown:#e8b970;--status:var(--muted);--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--sans:Inter,"Helvetica Neue",Arial,sans-serif}
 *{box-sizing:border-box}
 body{margin:0;color:var(--paper);font:15px/1.45 var(--sans);background:radial-gradient(ellipse at 24% -40%,#223443,transparent 60%),var(--ink);min-height:100vh;-webkit-font-smoothing:antialiased}
 body[data-state=blocked]{--status:var(--bad)}
 body[data-state=clear]{--status:var(--good)}
-body[data-state=not_proven]{--status:var(--gold)}
+body[data-state=not_proven]{--status:var(--unknown)}
 main{width:min(1680px,96vw);margin:auto;padding:22px 0 30px}
 h1,h2,p,dl,dd,dt{margin:0}
 label,summary,[type=range],button{cursor:pointer}
@@ -108,7 +108,7 @@ th,td{font-weight:400;padding:10px 14px;border-top:1px solid var(--line);color:#
 th:first-child{color:var(--gold);font-family:var(--mono)}
 td[data-v=clear]{color:var(--good)}
 td[data-v=blocked]{color:var(--bad)}
-td[data-v=not_proven]{color:var(--gold)}
+td[data-v=not_proven]{color:var(--unknown)}
 .notes p,footer{color:var(--muted);line-height:1.5;font-size:13px}
 .notes p{padding:10px 15px;border-top:1px solid var(--line)}
 footer{padding:10px 0}
