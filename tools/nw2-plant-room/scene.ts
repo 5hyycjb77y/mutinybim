@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as T from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { position, type Inputs } from "./proof";
+import { nightCity, glazing } from "./night";
 export function makeScene(mount:HTMLElement) {
- const scene=new T.Scene(), camera=new T.PerspectiveCamera(42,1,.05,55);
+ const scene=new T.Scene(), camera=new T.PerspectiveCamera(42,1,.05,700);
  const gl=new T.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true});
  gl.setPixelRatio(Math.min(devicePixelRatio,1.7)); gl.toneMapping=T.ACESFilmicToneMapping;
  gl.toneMappingExposure=1.09;
  mount.prepend(gl.domElement);
+ // Soft studio reflections so the metal blades and ducts read as metal at night; low, so the palette stays Mutiny's.
+ const pmrem=new T.PMREMGenerator(gl);scene.environment=pmrem.fromScene(new RoomEnvironment(),.04).texture;scene.environmentIntensity=.32;pmrem.dispose();
  const physical=new T.Group();scene.add(physical);
  const root=mount.closest("[data-mutiny-root]")!;
  const css=(token:string)=>getComputedStyle(root).getPropertyValue(token).trim();
@@ -32,9 +36,47 @@ export function makeScene(mount:HTMLElement) {
  scene.add(new T.HemisphereLight(color("--mutiny-text","--mutiny-accent"),color("--mutiny-accent","--mutiny-text"),1.5));
  const spot=new T.DirectionalLight(accent,1.5);spot.position.set(3,7,2);scene.add(spot);
  const side=new T.DirectionalLight(color("--mutiny-warning","--mutiny-accent"),.80);side.position.set(-3,4,-3);scene.add(side);
+ const cityFill=new T.DirectionalLight(color("--mutiny-viewer-hover","--mutiny-accent"),.55);cityFill.position.set(-6,2.5,5);scene.add(cityFill);
  box(0,-.24,0,12,.45,9,slab);box(0,-.48,0,14,.08,10,dark);
- const grid=new T.GridHelper(13,26,color("--mutiny-border","--mutiny-text"),color("--mutiny-border","--mutiny-text"));
- grid.position.y=-.006; grid.material.transparent=true;grid.material.opacity=.38;scene.add(grid);
+ const grid=new T.GridHelper(12,24,color("--mutiny-border","--mutiny-text"),color("--mutiny-border","--mutiny-text"));
+ grid.position.y=-.006;grid.scale.z=.75; grid.material.transparent=true;grid.material.opacity=.3;scene.add(grid);
+ // Night dressing, all illustrative and none of it in the proof. Kept out of the louver/link/jackshaft volume
+ // (x -2.3..1.4, y 0..2.45, z .85..1.45) and off the contact camera's sight line.
+ // The building under the roof, its parapets and a raised rear deck that carries the rooftop units below.
+ box(0,-.25,-7,14,.5,4,slab);
+ for(const x of [-6.9,6.9]){box(x,.25,-2,.2,1.4,14,dark);box(x,1.0,-2,.28,.06,14.08,zinc);}
+ for(const z of [-8.9,4.9]){box(0,.25,z,14,1.4,.2,dark);box(0,1.0,z,14.08,.06,.28,zinc);}
+ // Plant: supply/return/axial ducts to a rear header, flanged; insulated pipes with valves; tray; panels; door.
+ const lamp=new T.MeshStandardMaterial({color:color("--mutiny-warning","--mutiny-accent"),emissive:color("--mutiny-warning","--mutiny-accent"),emissiveIntensity:1.6});
+ box(.6,2.05,-3.45,9.6,.62,.5,steel);for(let x=-4;x<=5.2;x+=1.2)box(x,2.05,-3.45,.05,.7,.58,zinc);
+ for(const x of [-3.2,.05,2.28]){box(x,1.75,-1.15,.7,.75,.45,steel);box(x,1.95,-2.3,.7,.5,1.8,steel);box(x,1.42,-1.15,.78,.06,.53,zinc);}
+ const pipe=(a:T.Vector3,b:T.Vector3,r:number,mat:T.Material)=>rod(a,b,r,mat);
+ pipe(new T.Vector3(-4.1,.35,-3.55),new T.Vector3(5.9,.35,-3.55),.09,zinc);pipe(new T.Vector3(-4.1,.62,-3.55),new T.Vector3(5.9,.62,-3.55),.07,zinc);
+ pipe(new T.Vector3(-4.1,.84,-3.6),new T.Vector3(5.9,.84,-3.6),.035,brass);
+ for(let x=-3.6;x<=5.6;x+=1.5)box(x,.25,-3.55,.08,.5,.22,dark);
+ const wheel=new T.TorusGeometry(.12,.02,8,24);
+ for(const x of [-1.1,3.9]){const v=new T.Mesh(wheel,red);v.position.set(x,.35,-3.35);physical.add(v);box(x,.35,-3.45,.06,.06,.2,zinc);}
+ box(.6,2.3,-2.55,9.4,.05,.3,dark);for(const [i,k] of [zinc,brass,louver,zinc].entries())pipe(new T.Vector3(-4,2.34,-2.65+i*.065),new T.Vector3(5.2,2.34,-2.65+i*.065),.016,k);
+ for(const [z,h] of [[-2.8,.9],[-1.95,.6]] as const){box(-4.1,1.15,z,.12,1.5,h,dark);box(-4.03,1.6,z-h/2+.12,.02,.05,.05,glow);box(-4.03,1.6,z-h/2+.22,.02,.05,.05,lamp);}
+ box(-4.16,1.05,.15,.06,2.1,.95,dark);box(-4.12,2.2,.15,.04,.14,.4,glow);
+ cyl(-4.05,.3,.78,.07,.5,red);
+ // Rooftop units outside the room: condensers, a vent stack, an access hatch and walkway pads.
+ for(const z of [1.7,3.1]){box(-5.2,.45,z,1.2,.9,1.1,steel);const f=cyl(-5.2,.91,z,.38,.04,dark);f.rotation.set(0,0,0);cyl(-5.2,.93,z,.06,.03,zinc);}
+ cyl(5.6,.9,-4,.16,1.8,steel);cyl(5.6,1.86,-4,.26,.1,zinc);
+ box(4.7,.12,3.6,1.1,.24,1.1,steel);box(4.7,.25,3.6,1.16,.04,1.16,zinc);
+ const pad=new T.MeshStandardMaterial({color:color("--mutiny-muted","--mutiny-text").multiplyScalar(.42),roughness:.9,metalness:0});
+ for(let z=1.95;z<=4.3;z+=.55)box(2.2,.02,z,.9,.03,.42,pad);
+ // Roof membrane: seams, a drain sump and weathering on a thin overlay above the proof plinth.
+ const sheet=document.createElement("canvas");sheet.width=1200;sheet.height=900;const sg=sheet.getContext("2d")!;
+ sg.fillStyle="rgb(214,214,214)";sg.fillRect(0,0,1200,900);
+ for(let i=0;i<60;i++){sg.fillStyle=`rgba(0,0,0,${.03+.05*((i*37)%11)/11})`;sg.beginPath();sg.ellipse((i*397)%1200,(i*251)%900,40+(i*13)%90,25+(i*7)%60,i,0,6.3);sg.fill();}
+ sg.fillStyle="rgba(0,0,0,.35)";for(let x=0;x<1200;x+=100)sg.fillRect(x,0,3,900);for(let y=0;y<900;y+=150)sg.fillRect(0,y,1200,2);
+ sg.fillStyle="rgba(255,255,255,.5)";for(let x=50;x<1200;x+=100)sg.fillRect(x,0,1,900);
+ const membrane=new T.CanvasTexture(sheet);membrane.colorSpace=T.SRGBColorSpace;membrane.anisotropy=8;
+ const roofSheet=new T.MeshStandardMaterial({map:membrane,color:color("--mutiny-border","--mutiny-text"),roughness:.85,metalness:.05});
+ const overlay=new T.Mesh(new T.PlaneGeometry(12,9),roofSheet);overlay.rotation.x=-Math.PI/2;overlay.position.y=-.012;physical.add(overlay);
+ cyl(3.2,-.008,3.4,.16,.01,dark);cyl(-2.6,-.008,3.3,.16,.01,dark);
+ for(const [x,z] of [[1.55,4.3],[2.85,4.3],[1.55,2.0],[2.85,2.0]] as const){cyl(x,.25,z,.04,.5,dark);box(x,.52,z,.1,.05,.1,lamp);}
  // Roof and wall are cut away at the front; the full hinge/end bay remains visible.
  box(-4.25,1.2,-1.65,.14,2.4,4.5,dark);box(1.5,1.27,-3.8,9,2.54,.18,dark);
  for(const x of [-4.15,-1.8,1.53,5.15]){ box(x,1.25,-2.9,.14,2.5,.16,zinc);box(x,2.48,-1.8,.12,.13,4.25,steel);}
@@ -81,12 +123,30 @@ export function makeScene(mount:HTMLElement) {
  for(const x of [-2.75,3.4]){box(x,.9,-2.1,1.18,1.18,2.1,steel);for(let j=0;j<5;j++)box(x,.48+j*.21,-.99,1.1,.12,.07,dark);}
  box(3.83,.75,-.8,.98,1.40,.85,slab);for(let i=0;i<5;i++)box(3.83,.25+.22*i,-.345,.87,.11,.036,zinc);
  for(let i=0;i<12;i++){box(3.3+i*.13,.023,1.7,.07,.009,.19,brass);}
+ // Theme-dependent context: sky, city and the building's lit facade, rebuilt when the colour scheme changes.
+ let context:ReturnType<typeof nightCity>|null=null,dressedFor="";
+ const tone=(n:string)=>color("--mutiny-"+n,"--mutiny-text");
+ function dress(){
+  const c=nightCity(tone,{ground:-42,pitch:64,street:14,blocks:6,centre:[0,-2],clear:46,sky:620,fog:[14,400],seed:184,
+   height:(far,r)=>far<75?6+r()**2*18:far>150&&r()<.1?55+r()*50:8+r()**2*(far<150?35:60)});
+  const own=glazing(c.lit,c.glassTone,c.frameTone,.24,1840);
+  for(const t of [own.map,own.glow])t.repeat.set(14/36,41.5/160);
+  const body=new T.Mesh(new T.BoxGeometry(14,41.5,14),c.glass(own,1));body.position.set(0,-21.25,-2);c.group.add(body);
+  return c;
+ }
  const np=new T.Vector3(), target=new T.Vector3();
  const resize=()=>{const w=Math.max(1,mount.clientWidth),h=Math.max(1,mount.clientHeight);camera.aspect=w/h;camera.updateProjectionMatrix();gl.setSize(w,h,false)};
  const ro=new ResizeObserver(resize);ro.observe(mount);resize();
  function draw(t:number,angle:number,input:Inputs,strike:boolean,mode:"bay"|"contact"="bay",running=false){
-  const bg=color("--mutiny-surface","--mutiny-panel");scene.background=bg; scene.fog=new T.FogExp2(bg,.041);
-  louver.color.copy(color("--mutiny-accent","--mutiny-text"));steel.color.copy(color("--mutiny-muted","--mutiny-text"));slab.color.copy(color("--mutiny-border","--mutiny-text")); dark.color.copy(color("--mutiny-panel","--mutiny-panel"));
+  const bg=color("--mutiny-surface","--mutiny-panel");scene.background=bg;
+  const surf=css("--mutiny-surface");
+  if(surf!==dressedFor){
+   dressedFor=surf;
+   if(context){scene.remove(context.group);context.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Points){o.geometry.dispose();(o.material as T.Material).dispose();}});}
+   context=dress();scene.add(context.group);
+  }
+  scene.fog=context!.fog;
+  louver.color.copy(color("--mutiny-accent","--mutiny-text"));roofSheet.color.copy(color("--mutiny-border","--mutiny-text"));steel.color.copy(color("--mutiny-muted","--mutiny-text"));slab.color.copy(color("--mutiny-border","--mutiny-text")); dark.color.copy(color("--mutiny-panel","--mutiny-panel"));
   const p=position(angle);
   for(let i=0;i<8;i++){
    motors[i].rotation.x=angle*Math.PI/180;
