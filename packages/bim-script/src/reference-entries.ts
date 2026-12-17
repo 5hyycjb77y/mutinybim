@@ -1735,10 +1735,10 @@ export default defineScript({
   },
   {
     name: "documents.sheet",
-    summary: "Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, optional `discipline`, `group`, `sortOrder`); returns its id. Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`).",
+    summary: "Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id. Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`). A long name or field value fits its title block slot: it wraps at word boundaries where the slot has room, then shrinks to no less than 1.8 mm text, the same on screen and in the PDF; one that still does not fit prints cut short and `documents.proofSheet` reports `title_block_overflow` (example `title-block-fit`).",
     signature: "sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; titleBlockRow?: TitleBlockDefinitionRef; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string",
     example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", titleBlock: "iso_a1_mutinybim", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });`),
-    topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "sort order", "ISO 216", "DIN A"],
+    topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "sort order", "ISO 216", "DIN A", "title block fields", "long project name", "long sheet title", "text fit", "wrap", "shrink"],
   },
   {
     name: "documents.setSheet",
@@ -2328,7 +2328,7 @@ export default defineScript({
   },
   {
     name: "documents.inspectSheetLayout",
-    summary: "Reads rendered paper-mm bounding boxes of every viewport, expanded calculation table, live legend, and sheet note on a sheet, returning overlaps and title-block/margin encroachments.",
+    summary: "Reads rendered paper-mm bounding boxes of every viewport, expanded calculation table, live legend, and sheet note on a sheet, returning overlaps and title-block/margin encroachments against the same drawing area (and tolerance) as the warning an edit gets and Print Proof's viewport_overhang.",
     signature: "inspectSheetLayout(ctx: ScriptContext, sheetRef: string): SheetLayoutInspection",
     example: layout(`    const sh = documents.sheet(ctx, { number: "P-001", name: "Plumbing Cover" });\n    documents.placeLegend(ctx, sh, { x: units.mm(45), y: units.mm(245) }, { discipline: "plumbing" });\n    ctx.report("Sheet layout", documents.inspectSheetLayout(ctx, sh));`, "{ ids: [] }"),
     topics: ["sheet layout", "overlap check", "sheet bounds", "title block collision", "inspect sheet"],
@@ -2608,10 +2608,10 @@ export default defineScript({
   },
   {
     name: "documents.proofSheet",
-    summary: "Print Proof: check one sheet against the model that printed it. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, and lengths a metric model prints in feet and inches. Read-only; needs reads: { all: true }.",
-    signature: "proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; maxFindings?: number }): ProofSheetReport",
+    summary: "Print Proof: check one sheet against the model that printed it. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model, lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets), and viewports whose printed frames overlap (viewport_overlap; a schedule's frame includes its totals and footer notes). Use kinds to select details before maxFindings limits the list. Counts and totalFindings stay complete. Read-only; needs reads: { all: true }.",
+    signature: "proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; kinds?: readonly SheetProofKind[]; maxFindings?: number }): ProofSheetReport",
     example: KIT_EXAMPLE_SOURCES["print-proof"]!,
-    topics: ["sheets", "print proof", "labels", "collisions", "review label overlap", "markup covers text", "hidden schedule values", "units", "checks"],
+    topics: ["sheets", "print proof", "labels", "collisions", "review label overlap", "markup covers text", "hidden schedule values", "units", "checks", "title block overflow", "long project name", "text fit", "viewport overhang", "viewport overlap", "schedule footer notes", "drawing area", "issuable"],
   },
   {
     name: "documents.sealProjectTemplate",
