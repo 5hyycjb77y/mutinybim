@@ -883,6 +883,7 @@ describe("createShowcaseDemoModel", () => {
       "S-301",
       "S-501",
       "S-502",
+      "S-503",
       "S-504",
     ]);
 
