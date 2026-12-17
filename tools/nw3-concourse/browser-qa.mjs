@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.NW2_PLAYWRIGHT||'playwright');
+const path=pathToFileURL(resolve(process.argv[2]||'Concourse-189.html')).href;
+const evidence=resolve(process.argv[3]||'evidence');
+await mkdir(evidence,{recursive:true});
+const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',headless:true,
+ args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+const errors=[],requests=[],tests=[];
+async function page(opts={},suffix=''){
+ const p=await browser.newPage({offline:true,viewport:{width:1280,height:870},...opts});
+ p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
+ p.on('request',r=>{if(!r.url().startsWith(path))requests.push(r.url());});
+ await p.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>window.testCopy=t}}));
+ await p.goto(path+suffix);
+ await p.waitForFunction(()=>!!window.concourse189?.read(),null,{timeout:15_000});
+ return p;
+}
+const text=async(p,s)=>p.locator(s).innerText();
+const button=(p,n)=>p.getByRole('button',{name:n,exact:true});
+const v=async(p,value)=>{assert.equal(await text(p,'#verdict'),value);tests.push(value);};
+try{
+ const p=await page();
+ assert.equal(await p.title(),'The Concourse · Moves №189');tests.push('title');
+ assert.equal(await p.locator('[data-mutiny-scheme]').last().getAttribute('data-mutiny-scheme'),'dark');tests.push('default dark');
+ assert.equal(await p.locator('canvas').count(),1);
+ assert.equal(await p.locator('.fallback').count(),0);tests.push('WebGL scene');
+ await v(p,'Blocked');
+ const startup=await p.evaluate(()=>window.concourse189.read());
+ assert.equal(await p.evaluate(x=>window.concourse189.verify(x),startup),true);tests.push('reader accepts shipped packet');
+ await p.screenshot({path:resolve(evidence,'189-witness.jpg'),type:'jpeg',quality:91});
+ await button(p,'Hall').click();
+ await p.screenshot({path:resolve(evidence,'189-hall.jpg'),type:'jpeg',quality:91});
+ await button(p,'Rotor').click();
+ await button(p,'Copy JSON').click();
+ assert.equal(await p.evaluate(()=>window.testCopy),startup);tests.push('clipboard exact packet');
+ await writeFile(resolve(evidence,'browser-catch.json'),startup);
+ await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:null,configurable:true}));
+ await button(p,'Copy JSON').click();
+ assert.ok((await p.getByRole('status').allTextContents()).some(x=>x.includes('JSON is selected')));
+ assert.equal(await p.getByLabel('Checked JSON').inputValue(),startup);
+ assert.equal(await p.getByLabel('Checked JSON').evaluate(x=>x.selectionEnd-x.selectionStart),startup.length);
+ tests.push('textarea clipboard fallback selected exact packet');
+ await button(p,'Move bracket out').click();
+ await v(p,'Clear');
+ await v(p,'Clear');
+ await p.locator('input[name=radiusMm]').focus();
+ await p.keyboard.press('ArrowUp');
+ await v(p,'Stale result');
+ assert.equal(await button(p,'Copy JSON').isEnabled(),false);tests.push('stale packet copy disabled');
+ await button(p,'Run all checks').click(); await v(p,'Clear');
+ await button(p,'Low beam').click();await v(p,'Clear');
+ assert.match(await text(p,'.rows'),/Least vertical headroom[\s\S]{0,22}2300 · short/);tests.push('low beam scope separate');
+ await button(p,'Missing bracket bounds').click();await v(p,'Not proven');
+ assert.ok((await text(p,'.figs')).includes('EMPTY prefix'));tests.push('unknown EMPTY prefix');
+ assert.ok((await text(p,'.figs')).includes('Exact bracket bounds missing'));tests.push('named missing body');
+ await button(p,'Toggle light or dark theme').click();
+ assert.equal(await p.locator('[data-mutiny-scheme]').last().getAttribute('data-mutiny-scheme'),'light');tests.push('provider light toggle');
+ await p.screenshot({path:resolve(evidence,'189-light.jpg'),type:'jpeg',quality:86});
+ const p2=await page({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'},'?clip');
+ assert.equal(await p2.locator('.stage').isVisible(),true);
+ assert.equal(await p2.evaluate(()=>document.documentElement.scrollWidth<=390),true);
+ assert.equal(await button(p2,'Play reel').isVisible(),true);tests.push('390px and reduced motion clip');
+ await p2.screenshot({path:resolve(evidence,'189-phone.jpg'),type:'jpeg',quality:87});
+ const p3=await page({},'?clip');
+ assert.equal(await button(p3,'Pause reel').isVisible(),true);tests.push('autoplay clip');
+ await p3.close(); await p2.close();await p.close();
+ assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);tests.push('no offline external requests or page errors');
+ console.log(JSON.stringify({engine:'Chromium with SwiftShader',tests,errors,requests},null,2));
+}finally{await browser.close();}
