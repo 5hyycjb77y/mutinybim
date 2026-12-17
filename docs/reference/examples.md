@@ -4,6 +4,26 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Check the Showcase hinge door
+
+Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.
+
+Run it: `npm run example -- check-door-travel --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-door-travel.ts`](../../packages/bim-script/examples/check-door-travel.ts).
+
+```ts
+import { defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Checked the Showcase hinge door against stationary native solids." },
+  run(ctx) {
+    ctx.report("HD-1 swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));
+  },
+});
+```
+
 ## Air terminal design airflow
 
 Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, places three on an ERV bath exhaust run, gives each 50 CFM and connects them with mechanical.connectDiffusers, then sizes the run from the 150 CFM the grilles put on it.
