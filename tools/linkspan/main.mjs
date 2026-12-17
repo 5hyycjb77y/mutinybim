@@ -172,7 +172,7 @@ new ResizeObserver(()=>dirty=true).observe(canvas);
 function section({h,angle,offset,contact}){
   const x=Math.sqrt(400-(h-.6)**2),y=170,k=97,p=z=>63+(z-x)*k;
   const boss=p(21+offset),deck=p(21);
-  const line="#395160",cyan="#73d9cb",gold="#efb357",muted="#b8d0d7",red="#ff7356";
+  const line="#395160",cyan="#68d9ad",gold="#e8b970",muted="#b8d0d7",red="#ff655f";
   return '<g fill="none" stroke="'+line+'" stroke-width=".6">'+Array.from({length:13},(_,i)=>
     '<path d="M0 '+(y-i*24.25)+'h350 M'+(63+i*24.25)+' 0v198"/>').join("")+'</g>'+
     '<path d="M0 '+(y+Math.tan(Math.asin((h-.6)/20))*63)+' L63 170" stroke="#7097a8" stroke-width="9"/>'+
