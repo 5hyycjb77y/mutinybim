@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { readFile,writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { checkTurnMove } from "../../packages/bim-lint/src/moves.ts";
+import { runExample } from "../../packages/bim-mcp/src/examples.ts";
+const source=await readFile(new URL("../../packages/bim-script/examples/nw2-gondola.ts",import.meta.url),"utf8");
+const result=await runExample(source,{repoRoot:resolve(process.env.NW2_REPO_ROOT??"."), modelId:"nw2-gondola-cold"});
+const part=Object.values(result.model.elements).find(e=>e.kind==="part"&&e.mark==="NW2-DAVIT");
+const direct=checkTurnMove(result.model,{partId:part.id,kind:"turn",localAxis:[0,0,1],localPivotMm:[-900,0,100],fromDeg:0,toDeg:180},[]);
+const known = (Math.atan2(.95,1.10) - Math.asin(.07/Math.hypot(.95,1.10)))*180/Math.PI;
+assert.equal(direct.state,"blocked");assert(direct.firstContactDeg.loDeg<=known && direct.firstContactDeg.hiDeg>=known);
+assert.equal(result.report[0].value.state,"blocked");assert.equal(result.model.revision,1);
+const evidence={analyticalFirstContactDeg:known,directNoLinks:{state:direct.state,firstContactDeg:direct.firstContactDeg,minimumClearance:direct.minimumClearance,contacts:direct.contacts,unresolved:direct.unresolvedEvidence},revision:result.model.revision,steps:result.steps,report:result.report,kinds:Object.values(result.model.elements).map(x=>x.kind)};
+await writeFile(process.argv[2]??"out/evidence/native.json",JSON.stringify(evidence,null,2)+"\n");console.log(JSON.stringify(evidence,null,2));
