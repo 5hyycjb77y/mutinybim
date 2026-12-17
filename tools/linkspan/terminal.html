@@ -1,0 +1,192 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en"><head><meta charset="utf-8"><title>The Linkspan · Moves 179</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'none'; img-src data: blob:; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--ink:#edf3f3;--muted:#a2b6c1;--hair:#2c4553;--panel:#0d202d;--night:#071520;--gold:#f9b753;--cool:#76dfd0;--hot:#ff8568;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--v:var(--gold)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:linear-gradient(155deg,#102837 0,#071520 42%,#081925 100%);font:15px/1.42 Arial,"Helvetica Neue",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+main{width:min(1540px,96%);margin:0 auto 3rem}
+button,.btn,a{font:inherit;font-weight:600;text-decoration:none;color:inherit}
+button,.btn{border:1px solid var(--hair);border-radius:5px;background:#152d3d;cursor:pointer;padding:8px 14px;font-size:14px;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:.6em}
+button:hover,.btn:hover{background:#254859}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,.btn:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--cool);outline-offset:3px}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(25px,3vw,43px);letter-spacing:-.045em;font-weight:700;line-height:1.08}
+h2{font-size:20px;line-height:1.15;letter-spacing:-.025em}
+small,.eyebrow,th{font:600 11px/1.44 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
+.eyebrow{color:var(--gold)}
+header,.bar,.intro,.label,.reelhead,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:15px 0 13px;border-bottom:1px solid var(--hair)}
+.brand{display:flex;align-items:center;gap:11px;font-size:18px;font-weight:900;letter-spacing:.118em}
+.brand b{color:var(--gold);font:600 12px var(--mono);letter-spacing:.06em;border-left:1px solid var(--hair);padding-left:13px}
+header .btn{color:var(--ink);background:transparent;border-color:#456271}
+header .btn:hover{background:#1c3948}
+.intro{margin:21px 0 18px}
+.intro h1{display:inline}
+.intro .site{margin-left:18px;color:var(--muted);font-size:15px}
+.preset{display:flex;gap:6px}
+.preset button{border-color:transparent;background:transparent;color:var(--muted);padding:6px 12px}
+.preset button[aria-pressed=true]{border-color:var(--hair);background:#193748;color:var(--ink)}
+.preset button:before{content:"";display:inline-block;width:8px;height:8px;background:var(--c);border-radius:50%}
+.preset button[data-mode=met]{--c:var(--cool)}.preset button[data-mode=catch]{--c:var(--hot)}.preset button[data-mode=graze]{--c:var(--gold)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 326px;border:1px solid var(--hair);background:var(--panel);border-radius:9px;overflow:hidden}
+.viewport{display:flex;flex-direction:column;min-width:0}
+.frame{position:relative;background:var(--night);flex:1;min-height:clamp(376px,32vw,530px);overflow:hidden}
+canvas,#alt{position:absolute;inset:0;display:block;width:100%;height:100%}
+canvas{touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+.sky,.rail{display:flex;align-items:center;position:absolute;justify-content:space-between;left:0;right:0;color:#e0eff5;font:600 11px var(--mono);letter-spacing:.08em;pointer-events:none;text-shadow:0 1px 3px #081823}
+.sky{top:0;background:linear-gradient(#001929ad,transparent);padding:18px 20px 38px}
+.rail{bottom:0;background:linear-gradient(transparent,#001629bd);padding:40px 20px 14px;gap:15px}
+#bays{position:absolute;top:47px;left:12px;display:flex;gap:3px}#bays button{font-size:12px;background:#091a27df;padding:5px 8px;min-height:32px}#bays button[aria-pressed=true]{color:var(--gold);border-color:#be8a49}.rail b{font-size:20px;letter-spacing:0}
+#hint{font-weight:400;letter-spacing:0}
+.bar{background:#0a1924;border-top:1px solid var(--hair);padding:10px 14px;gap:3px}
+.tabs{display:flex;gap:5px;flex-wrap:wrap}
+.tabs button{font-weight:500;font-size:13px;padding:5px 10px;background:transparent;border-color:transparent;color:var(--muted)}
+.tabs button[aria-pressed=true]{color:#f6cf89;background:#283537;border-color:#605541}
+#replay{color:#f8bd65;background:none;white-space:nowrap}
+.desk{display:flex;flex-direction:column;border-left:1px solid var(--hair);padding:21px;justify-content:space-around;gap:16px}
+#verdict{font-size:32px;letter-spacing:-.04em;font-weight:700;line-height:1.1;color:var(--v);margin-top:4px}
+#message{margin-top:7px;font-size:14px;color:#d8e4e9;min-height:3em}
+label{display:block;font-size:14px;font-weight:500;padding-top:7px}
+output{font:600 14px var(--mono);color:var(--gold)}
+input[type=range]{accent-color:var(--gold);margin:2px 0 0;cursor:ew-resize;width:100%;height:26px;display:block}
+.stops{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--muted)}
+.actions{display:flex;gap:8px}
+.actions button{flex:1;min-height:41px;padding:7px 5px}
+#solve{color:#13232a;background:var(--gold);border-color:var(--gold)}
+#solve:hover{background:#ffca77}
+#copyMsg{font-size:13px;color:var(--cool);margin-top:6px}
+.proof{display:grid;grid-template-columns:1.2fr 1.35fr 1fr 1.35fr 1fr;margin:15px 0 10px;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}
+.proof>div{padding:14px 15px;min-width:0}
+.proof>div+div{border-left:1px solid var(--hair)}
+.proof span{display:block;font:600 14px/1.3 var(--mono);padding-top:5px;overflow-wrap:anywhere}
+#solverVal{color:var(--v)}
+#readerVal{color:var(--cool)}
+#prefix{font-size:14px;padding:2px 0 5px;color:#c7d7df}
+#raw{border:1px solid var(--hair);padding:12px;background:var(--panel);margin-top:10px}
+textarea{margin-top:8px;font:12px var(--mono);width:100%;height:6rem;color:var(--ink);background:var(--night);border:1px solid var(--hair)}
+.plates{display:grid;grid-template-columns:minmax(260px,1fr) minmax(530px,1.8fr);gap:18px;margin-top:22px}
+.unit{background:var(--panel);border:1px solid var(--hair);border-radius:7px;padding:19px;min-width:0}
+.unit .eyebrow{margin-bottom:6px}
+#section{display:block;width:100%;height:auto;max-height:235px;margin-top:20px;background:linear-gradient(#0a1a26,#102834);border-radius:4px}
+.caption,.limit,footer{font-size:13px;color:#b6c9d2;line-height:1.5}
+.caption{margin-top:11px}
+.limit{margin:7px 0}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font:13px/1.33 var(--mono);margin-top:13px}
+td,th{padding:6px 7px;border-bottom:1px solid #233f50}
+th{font-size:10.5px;letter-spacing:.036em}
+td:first-child,th:first-child{text-align:left}
+tr.selected{background:#244354;color:white}
+tr.selected td:first-child{box-shadow:inset 2px 0 var(--gold)}
+tr[data-mm]{cursor:pointer}
+tr[data-mm]:hover{background:#193646}
+table button{background:none;border:0;border-bottom:1px dotted #6693a6;color:inherit;min-height:0;line-height:1.12;padding:0;border-radius:0;font:inherit}
+.scroll{overflow-x:auto}
+.grade{color:var(--cool)}.blocked{color:var(--hot)}.not_proven{color:var(--gold)}.clear{color:var(--cool)}
+.fleet{margin:18px 0}
+summary{cursor:pointer;padding:.2em 0;font-weight:600}
+summary small{margin-left:10px}
+details + details{border-top:1px solid var(--hair);margin-top:15px;padding-top:15px}
+details p{max-width:95ch;font-size:14px;color:var(--muted);padding-top:.7em}
+footer{margin-top:16px;flex-wrap:wrap;gap:5px}
+footer code{font-size:11px}
+#reelHud{position:absolute;inset:0;background:linear-gradient(#00142199,transparent 25%,transparent 65%,#031520cf);padding:4vw;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+#reelHud .brand,#reelHud .eyebrow{font-size:clamp(12px,1.15vw,24px)}
+#reelTitle{font-size:clamp(29px,4.4vw,90px);font-weight:bold;letter-spacing:-.05em;line-height:1.09}
+#reelSub{font-size:clamp(14px,1.46vw,30px);margin-top:.48em}
+#reelHud a{pointer-events:auto}
+.reel main{margin:0;width:100%}
+.reel main>*:not(.hero),.reel .desk,.reel .bar,.reel .sky,.reel .rail{display:none}
+.reel .hero{border:0;border-radius:0;display:block}
+.reel .frame{flex:none;height:100vh;height:100dvh;min-height:0}
+.reel canvas{cursor:default}
+@media(max-width:1010px){
+  .hero{grid-template-columns:minmax(0,1fr) 284px}.desk{padding:14px;gap:10px}
+  .intro .site{display:block;margin:4px 0 0;font-size:13px}.tabs{gap:1px}.tabs button{padding:4px 7px}
+  .bar{padding:8px}.proof span{font-size:13px}.proof>div{padding:10px}
+  .plates{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:10px}
+}
+@media(max-width:780px){
+  main{width:94%}.hero{display:flex;flex-direction:column}.frame{min-height:0;height:clamp(225px,55vw,370px);flex:none}
+  .desk{border:none;border-top:1px solid var(--hair);gap:10px}.intro{margin:14px 0;flex-wrap:wrap;gap:7px}
+  .preset{gap:1px}.preset button{padding:4px 10px}
+  #message{min-height:0;margin-top:4px}#verdict{font-size:25px}.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+  .controls .label{flex-wrap:wrap;gap:3px}.controls label{font-size:13px}
+  .proof{grid-template-columns:1fr 1fr 1fr}.proof>div:nth-child(4){grid-column:span 2;border-left:none}
+  .proof>div:nth-child(n+4){border-top:1px solid var(--hair)}
+  .plates{grid-template-columns:1fr}.unit{padding:14px}.rail{padding:25px 12px 10px}.sky{padding:12px 12px 24px}
+  #hint{display:none}#section{max-height:175px}
+}
+@media(max-width:510px){
+  .intro .site{display:none}.intro{gap:10px}.preset{display:grid;grid-template-columns:repeat(3,1fr);width:100%}
+  .preset button{padding:3px 6px;font-size:13px}
+  .bar{align-items:stretch;flex-direction:column;gap:6px}.tabs{justify-content:space-between}.tabs button{padding:4px}
+  .sky,.rail{font-size:10px}.rail b{font-size:16px}.proof>div{padding:8px 7px}.proof small{letter-spacing:0;font-size:10px}
+  .proof span{font-size:12px}.controls{gap:8px}.controls output{font-size:13px}
+  .controls .label{display:block}.controls .label output{display:block}
+  .brand{font-size:16px}.brand b{font-size:11px}.stops{font-size:10px}
+}
+</style></head>
+<body>
+<main>
+<header><div class="brand"><svg width="32" height="24" viewBox="0 0 32 24" aria-hidden="true"><path fill="#f9b753" d="M0 21 6 3h6l-6 18zm10 0 6-18h6l-6 18zm10 0 6-18h6l-6 18z"/></svg>MOVES <b>№ 179</b></div><a class="btn" href="?clip" id="playClip"><svg width="11" height="12" viewBox="0 0 11 12"><path d="M0 0v12L11 6z" fill="#f9b753"/></svg> Play reel</a></header>
+<div class="intro"><div><h1>The Linkspan</h1><span class="site">Tideglass Ferry Terminal</span></div>
+<div class="preset" aria-label="Fixtures"><button data-mode="catch">The catch</button><button data-mode="met">Clear run</button><button data-mode="graze">Grazing</button></div></div>
+<div class="hero">
+<div class="viewport">
+<div class="frame">
+<canvas id="harbour" aria-label="3D model. Drag to orbit. Use the cameras below to inspect the terminal."></canvas>
+<div hidden id="alt"></div>
+<div class="sky"><span id="cam">01 / BERTH</span><span id="hint">Drag to orbit · double-click to reset</span></div>
+<div id="bays" hidden><button data-close="freight">All</button><button data-close="hook">01 · Hook</button><button data-close="wheel">02 · Wheel</button><button data-close="upright">03 · Deck</button></div>
+<div class="rail"><span>TIDE&nbsp; <b id="h">…</b></span><span id="motion">…</span></div>
+<div hidden id="reelHud"><div class="reelhead"><a class="brand" href="?" title="Return to instrument">MOVES / 179</a><div class="eyebrow" id="reelTide"></div></div><div><div id="reelTitle"></div><div id="reelSub"></div></div></div>
+</div>
+<div class="bar">
+<div class="tabs"><button data-shot="berth">Berth</button><button data-shot="hinge">Knuckle</button><button data-shot="tunnel">Gangway</button><button data-shot="freight">Freight</button></div>
+<button id="replay">↻ Replay drop</button>
+</div></div>
+<aside class="desk">
+<div aria-live="polite"><small>Linkspan · selected tide</small><div id="verdict">Checking…</div><p id="message">Reading the Moves receipt.</p></div>
+<div class="controls">
+<label for="tideMm"><span class="label">Tide <output id="tideLabel"></output></span><input type="range" min="-2000" max="3000" step="50" value="600" id="tideMm"><span class="stops">−2.0 <span>+3.0 m</span></span></label>
+<label for="knuckleMm"><span class="label">Knuckle <output id="knuckleLabel"></output></span><input type="range" min="280" max="540" step="10" value="320" id="knuckleMm"><span class="stops">280 <span>540 mm</span></span></label>
+<label for="bedMm"><span class="label">Trailer bed <output id="bedLabel"></output></span><input type="range" min="1000" max="1400" step="10" value="1200" id="bedMm"><span class="stops">1.0 <span>1.4 m</span></span></label>
+</div>
+<div><div class="actions"><button id="solve">Run check</button><button id="copy" disabled>Copy JSON</button></div><div id="copyMsg" role="status" hidden></div></div>
+</aside></div>
+<div class="proof" aria-label="Selected tide receipt">
+<div><small>Requested fall</small><span id="requestVal"></span></div>
+<div><small>Verified clear</small><span id="verifiedVal"></span></div>
+<div><small>Solver verdict</small><span id="solverVal"></span></div>
+<div><small>Stop reason</small><span id="stopVal"></span></div>
+<div><small>Reader result</small><span id="readerVal"></span></div>
+</div>
+<div id="prefix"></div>
+<div id="raw" hidden><label for="record">Exact receipt checked by the reader · select and copy manually if needed.</label><textarea readonly id="record" spellcheck="false"></textarea></div>
+<div class="plates"><div class="unit"><div class="eyebrow">Section A / M136</div><h2>Swing at the knuckle</h2>
+<svg id="section" viewBox="0 0 350 198" role="img" aria-label="Scaled side section of the moving plate and red ferry knuckle"></svg>
+<p id="pose" class="caption"></p></div>
+<div class="unit"><div class="eyebrow">01 / Marine transfer</div><h2 id="stations">Seven tide stations</h2>
+<p class="limit">Lip bearing ≥ 300 mm if seated. Rigid gangway: grade ≤ 1:12, length 12–20 m. Select a tide to check it.</p>
+<div id="tides" class="scroll"></div><p class="caption" id="range"></p></div></div>
+<div class="unit fleet"><div class="eyebrow">02 / Freight shed</div><h2>Three doors, two restraints</h2>
+<p class="limit">Deck grade · lip bearing. Hook and barrier reach at the declared engagement pose, not a holding-force test. Select a bed height to check it.</p>
+<div class="scroll" id="beds"></div><p class="caption" id="reach"></p></div>
+<div class="unit">
+<details><summary>What the reader checked <small>Scope &amp; limits</small></summary>
+<p>The ship moves vertically. The 20 m approach, hinged at +0.60 m, carries a 1.50 × 4.20 × 0.12 m lip. Its underside seats on the ferry at x = 21 m after 72° of fall. Knuckle measures from that edge to the boss centre. Only the lip against that 80 × 240 × 80 mm boss is collision-checked. A second test uses a plug strictly inside that same boss.</p>
+<p>Each screen point comes from the accepted receipt or is a drawing approximation. The sweep through every angle, not the render frames, decides clearance. A contact is a witness of overlap, not necessarily the first touch. Readouts at single stations are rounded for display; the checks use interval bounds. The section looks across the ship, with the hinge at the left. The 3D camera looks from the other side.</p>
+<p>The shore rotunda rides a prescribed lift and rail, so the rigid floor can follow the side door through a 5 m tide change. Slew is limited to 10°–30°, tilt to −6°–6°. No cabin compliance, vessel surge or roll is inferred.</p>
+<p>Freight pivots are 1.20 m high. Door 1 uses a walk-down deck, door 2 a bellows deck, door 3 a vertical-storing deck. Ideal landing lips are level. M137 rotates and lifts to an ICC bar 570 mm below the bed. M138 rises at the declared tyre tangent. Targets are geometrical: hydraulic capacity, latch security, real deployment clearances and vehicle loads are outside this model.</p>
+<p id="control"></p><div id="laws" class="scroll"></div></details>
+<details><summary>Receipt &amp; credits</summary><p>MutinyBIM Moves · round 26 · 99672179. Independent replay of the graph and reference witnesses. The declared envelope uses mutiny.spatial/2; embedded native formats are preserved. No external services. Synthetic geometry only.</p><p>Three.js · MIT license</p><p id="license">@@LICENSE@@</p></details>
+</div>
+<footer><span>Tideglass · synthetic terminal · coordination study only</span><code id="digest"></code></footer></main>
+<script>@@SCRIPT@@</script>
+</body></html>
