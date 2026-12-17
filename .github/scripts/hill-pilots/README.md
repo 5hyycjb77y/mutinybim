@@ -15,3 +15,9 @@ The JSON arrays preserve unified diff context lines. The registry pins the origi
 ## Offline checks
 
 Run `python3 -B .github/scripts/hill-pilots/check.py` with Python 3.10+ and Git. This checks the registry, simulated ordering, edits, expected diagnostics, case counts and scoring. The durations are invented fixtures. No project install or application execution is involved.
+
+## Stock document lint profile
+
+Run `python3 -B .github/scripts/hill-pilots/profile_checks.py` from the checkout root for offline controls. The second instrumented process also samples CPU stacks. Only relative application paths and aggregate frame counts leave the runner. A sample is charged to one deepest application frame. Inclusive counts can overlap. Zero attributable samples are inconclusive.
+
+P is a separate manual diagnostic on the same stock tree, capped at 15 minutes. It never applies the S1 treatment or produces a speed score. One unmodified test run precedes two pairs of reference and timed observations in opposite orders. Diagnostic overlays are temporary in the detached runner only. Each invocation has its own process and empty Jest cache. Keep the three checks in their original order. Compare ordered findings and multiplicities, including the expected stale severity difference. Counters are inclusive. View subphases nest inside sheet proof and must never be summed on top of it. Reference checks bound perturbation. Do not claim a saving from a sampled hotspot.

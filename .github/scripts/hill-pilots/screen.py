@@ -34,7 +34,7 @@ def event(env):
         require(env.get(k) == v, 'Wrong environment: ' + k)
     require(re.fullmatch('[0-9a-f]{40}', env['EXPECTED_HEAD']) and
             env['EXPECTED_HEAD'] == env['GITHUB_SHA'], 'Unexpected head')
-    require(env['PILOT_LANE'] in LANES, 'Unknown lane')
+    require(env['PILOT_LANE'] in (*LANES, 'P'), 'Unknown lane')
     return env['PILOT_LANE']
 
 
@@ -75,7 +75,10 @@ def preflight(lane):
             'Pilot must not change the source tree')
     require(git('rev-parse', PIN + ':package-lock.json') == LOCK, 'Lockfile drift')
     require(git('rev-parse', PIN + '^{tree}') == '070e854bca5cb4116c62abcda45f3b2666d32911', 'Stock tree drift')
-    manifest(lane)
+    if lane == 'P':
+        require(checksum(HERE/'lint_profile.py') == 'ad007b4ee20a8d77cd452f98b662ea0b555fcc8d8d3a33369808dc460f83dd6a', 'Profile drift')
+    else:
+        manifest(lane)
     require(checksum(HERE/'controls.json') == '43a5a070bdc320c5dc691a7df653624258c42bd972ff0657e4dc63c1e4b089b5', 'Control drift')
 
 
@@ -199,7 +202,8 @@ def compare(variant, work, target, change, oracle, evidence, deadline, job):
 
 
 def screen(lane):
-    qualifier, variants = manifest(lane)
+    if lane != 'P':
+        qualifier, variants = manifest(lane)
     check_base()
     evidence = Path(os.environ['RUNNER_TEMP'])/'evidence'
     evidence.mkdir(exist_ok=False)
@@ -209,10 +213,14 @@ def screen(lane):
                              '@babel/plugin-transform-modules-commonjs')}
     versions.update({n: subprocess.check_output([n, '--version'], text=True).strip() for n in ('node','npm')})
     emit(evidence/'metadata.json', dict(job=job, lane=lane, pin=PIN, head=os.environ['GITHUB_SHA'],
-                                       versions=versions, lock=LOCK, orders=ORDERS['screen']))
+                                       versions=versions, lock=LOCK, orders=[] if lane == 'P' else ORDERS['screen']))
     require(versions == {'jest':'30.5.2','esbuild':'0.28.2','@babel/core':'8.1.7',
                          'babel-plugin-jest-hoist':'30.5.0','@babel/plugin-transform-modules-commonjs':'8.1.5',
                          'node':'v22.23.5','npm':'10.9.9'}, 'Toolchain drift')
+    if lane == 'P':
+        from lint_profile import profile
+        profile()
+        return
     deadline = int(os.environ['PILOT_START']) + (45 if lane == 'I' else 30)*60 - 210
     for variant in variants:
         target = Path(TRANSFORM if lane == 'B' else COHORTS[variant['workloads'][0]][0])

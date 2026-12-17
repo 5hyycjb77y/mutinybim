@@ -61,11 +61,13 @@ def execute(name, args, env=None):
     return proc
 
 
-def jest(name, paths, cache, *, focus=None, fail=None, env=None):
+def jest(name, paths, cache, *, focus=None, fail=None, env=None, cpu_dir=None):
     out = cache.parent/(name+'.json')
     require(not out.exists(), 'Duplicate result')
     args = ['node','node_modules/jest/bin/jest.js','--runInBand','--runTestsByPath',*paths,
             '--cacheDirectory='+str(cache),'--json','--testLocationInResults','--outputFile='+str(out)]
+    if cpu_dir is not None:
+        args[1:1]=['--cpu-prof','--cpu-prof-dir='+str(cpu_dir)]
     if focus:
         args.append('--testNamePattern='+focus)
     p = execute(name, args, env)
