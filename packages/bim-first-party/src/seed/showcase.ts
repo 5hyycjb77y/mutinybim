@@ -22,6 +22,7 @@ import {
   HANDOFF_FROM_SYSTEM_KEY,
   HANDOFF_TARGET_ID_KEY,
   HANDOFF_TO_SYSTEM_KEY,
+  autoDimensionCommand,
   planAutoTags,
   querySurfaceElevation,
   START_INVERT_KEY,
@@ -568,7 +569,7 @@ export function createShowcaseDemoModel(modelId = "showcase-demo", options: { op
   return withUpgradePolicy(
     () => true,
     () => {
-      const model = addStructuralTags(addOverviewTags(buildShowcase(modelId)));
+      const model = addStructuralGridDimensions(addStructuralTags(addOverviewTags(buildShowcase(modelId))));
       const withPacks = options.optIn?.length ? addShowcasePacks(model, options.optIn) : model;
       return options.unitSystem ? showcaseInUnits(withPacks, options.unitSystem) : withPacks;
     },
@@ -599,6 +600,30 @@ function addOverviewTags(model: ModelState): ModelState {
       type: "add_drawing_item", itemId: item.itemId, ownerId: overview, shape: "tag", points: [item.at], tag: item.tag,
     })),
   }]);
+}
+
+/** S-101 dimensions its grid lines the way a framing plan is dimensioned (#1239). */
+export const SHOWCASE_S101_GRID_DIMENSIONS = { numbers: "dim-s101-grid-1-4", letters: "dim-s101-grid-a-c" } as const;
+
+function addStructuralGridDimensions(model: ModelState): ModelState {
+  // The same edit as documents.autoDimension: bay strings just inside the grid bubbles,
+  // numbers along the top with the overall further out, letters down the left. The
+  // letters carry no overall: its words would print on the grid B section head.
+  const view = model.elements["view-struct-fnd"];
+  if (view?.kind !== "view") throw new Error("showcase: missing the S-101 foundation plan");
+  const chains = [
+    { idPrefix: SHOWCASE_S101_GRID_DIMENSIONS.numbers, grids: ["grid-1", "grid-2", "grid-3", "grid-4"], side: "top" as const, overall: true },
+    { idPrefix: SHOWCASE_S101_GRID_DIMENSIONS.letters, grids: ["grid-a", "grid-b", "grid-c"], side: "left" as const, overall: false },
+  ];
+  return runCmds(model, chains.map((c) => {
+    // The top string must clear the north edge of the 5 ft pad footings.
+    const command = autoDimensionCommand(model, view.id, view, c.grids, {
+      mode: "chain", side: c.side, overall: c.overall, idPrefix: c.idPrefix,
+      ...(c.overall ? { offsetMm: IN / 5, overallSpacingMm: IN / 4 } : {}),
+    });
+    if (typeof command === "string") throw new Error(`showcase: S-101 grid dimensions: ${command}`);
+    return command;
+  }));
 }
 
 /**
@@ -3474,7 +3499,8 @@ function buildShowcase(modelId: string): ModelState {
       name: "Foundation & Level 1 Column Plan",
       viewType: "floor_plan",
       crop: { min: pt(-8 * FT, -10 * FT), max: pt(W_ALL + 8 * FT, D_ALL + 8 * FT) },
-      props: { level: "Level 1", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FND_HIDE },
+      // The architectural CAD reference labels these same grid lines A-D. Print only the structural grids here.
+      props: { level: "Level 1", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FND_HIDE, hiddenElementIds: ["cad-arch-plan-l1"] },
     },
     {
       type: "create_view",

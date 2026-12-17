@@ -112,6 +112,7 @@ import {
   type Aabb3,
   type AudienceCalendarInput,
   type AudienceCalendarReview,
+  type AutoDimensionSide,
   type AutoTagCategory,
   type BimElement,
   type CadUnit,
@@ -437,9 +438,26 @@ export interface AutoDimensionSpec {
   readonly elements: readonly string[];
   /** "each": one dimension along every element; "chain": one string across them all. */
   readonly mode: "each" | "chain";
+  /** Chain only (default horizontal, or what `side` implies). */
   readonly direction?: "horizontal" | "vertical";
-  /** Paper distance from what is measured (default 3/8"). */
+  /**
+   * Paper distance. "each" and a centreline chain: from what is measured
+   * (default 3/8"). A chain on a side: in from the grid bubbles, or out past
+   * the view's edge for elements that are not grid lines (default 1/4").
+   */
   readonly offset?: Measure;
+  /**
+   * Chain only: the side of the drawing the string sits on. A chain of grid
+   * lines in a plan defaults to "top" (horizontal) or "left" (vertical), just
+   * inside the grid bubbles; other elements default to their centrelines.
+   */
+  readonly side?: AutoDimensionSide;
+  /** Chain only: a point on the plan the string passes through (instead of `side`). Each line is measured at its end nearer it. */
+  readonly at?: { readonly x: Measure; readonly y: Measure };
+  /** Chain only: also one overall dimension, first element to last, as a second string further out. */
+  readonly overall?: boolean;
+  /** Distance between the two strings on paper when overall is true (default 3/8"). */
+  readonly overallSpacing?: Measure;
 }
 
 export interface PackSheetSpec {
@@ -3696,11 +3714,25 @@ export const documents = {
     for (const it of items) ctx.edit({ type: "add_drawing_item", itemId: it.itemId, ownerId: view.id, shape: "tag", points: [it.at], tag: it.tag });
     return { tagged: items.length, skipped: plan.skipped, crossing: items.flatMap((it) => (it.crosses ? [{ elementId: it.elementId, crosses: it.crosses }] : [])) };
   },
-  /** Dimensions runs, walls or grid lines in a plan or section as one edit; every dimension follows its elements. */
+  /**
+   * Dimensions runs, walls or grid lines in a plan or section as one edit;
+   * every dimension follows its elements. A grid chain sits just inside the
+   * grid bubbles (top or left by default; `side` or `at` to choose), and
+   * `overall: true` adds the first-to-last dimension further out.
+   */
   autoDimension(ctx: ScriptContext, spec: AutoDimensionSpec): void {
     const command = onWorking(ctx, "documents.autoDimension", (model) => {
       const v = viewIn(model, spec.view, "view");
-      return autoDimensionCommand(model, v.id, v, spec.elements, { mode: spec.mode, ...(spec.direction ? { direction: spec.direction } : {}), offsetMm: spec.offset ? mm(spec.offset, "Dimension offset") : 0.375 * 25.4, idPrefix: ctx.id("adim") });
+      return autoDimensionCommand(model, v.id, v, spec.elements, {
+        mode: spec.mode,
+        ...(spec.direction ? { direction: spec.direction } : {}),
+        ...(spec.offset ? { offsetMm: mm(spec.offset, "Dimension offset") } : {}),
+        ...(spec.side !== undefined ? { side: spec.side } : {}),
+        ...(spec.at ? { at: { x: mm(spec.at.x, "Dimension line x"), y: mm(spec.at.y, "Dimension line y") } } : {}),
+        ...(spec.overall ? { overall: true } : {}),
+        ...(spec.overallSpacing ? { overallSpacingMm: mm(spec.overallSpacing, "Overall spacing") } : {}),
+        idPrefix: ctx.id("adim"),
+      });
     });
     if (typeof command === "string") throw new ScriptRunError(command);
     ctx.editSteps(command);
