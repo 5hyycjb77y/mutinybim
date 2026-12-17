@@ -2,11 +2,11 @@
 // Moves proofs to IFC and back (roadmap step 10). bim-cli is the one package that sees both bim-ifc
 // (the set) and bim-lint (the proof and its independent checker), so the round trip is tested here.
 import { exportIfc, readMoveProofs, type MoveProofRecord } from "@permitzip/bim-ifc";
-import { checkSweptPath, moveProofRecord, recheckImportedProof, VEHICLE_MODEL, type PathSegment } from "@permitzip/bim-lint";
+import { checkSweptPath, moveProofRecord, recheckImportedProof, VEHICLE_MODEL, type PathSegment } from "@permitzip/bim-moves";
 import { stepString } from "../../bim-ifc/src/step";
-import { certifyChain } from "../../bim-lint/src/geometry/chain";
-import { fourBar } from "../../bim-lint/src/geometry/chain-templates";
-import { chainTravel, composeAnswer, witnessDigest, type MoveAnswer, type MoveWitness, type Travel } from "../../bim-lint/src/geometry/moves-answer";
+import { certifyChain } from "../../bim-moves/src/geometry/chain";
+import { fourBar } from "../../bim-moves/src/geometry/chain-templates";
+import { chainTravel, composeAnswer, witnessDigest, type MoveAnswer, type MoveWitness, type Travel } from "../../bim-moves/src/geometry/moves-answer";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { runMutiny, type MutinyIo } from "../src/cli";
 import { modelFileText } from "../src/model-file";

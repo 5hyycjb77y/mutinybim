@@ -5,11 +5,11 @@ import {
   exampleFoldingLeaves, isPartModel3, mountPoint, partToWorld, setImportedBodySource, setPartMeshProvider,
   type ModelState, type PartMount, type PartTypeDefinition, type PartTypeElement, type Vec3,
 } from "@permitzip/bim-kernel";
-import { isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-lint";
+import { isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-moves";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import type { Convex, P3 } from "../../bim-lint/src/geometry/convex";
-import { moveParkedModeledPart } from "../../bim-lint/src/move-parked-part";
+import { moveParkedModeledPart } from "../../bim-moves/src/move-parked-part";
 import { DEFAULT_ELEVATIONS, elementSolids, type Solid } from "../../bim-viewer-3d/src/native-geometry";
 import { checks, defineScript, runScript, sliceModel, units } from "../src";
 

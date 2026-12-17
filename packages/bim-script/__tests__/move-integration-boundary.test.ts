@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import type { ModelState, PartTypeDefinition, PartVisualAsset } from "@permitzip/bim-kernel";
-import { isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-lint";
+import { isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-moves";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { DEFAULT_ELEVATIONS, elementSolids } from "../../bim-viewer-3d/src/native-geometry";
 import { checks, defineScript, modelSliceSchema, runScript, sliceModel, units } from "../src";

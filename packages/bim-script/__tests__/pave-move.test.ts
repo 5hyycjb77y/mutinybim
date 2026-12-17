@@ -1,8 +1,8 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { checkWitness, type PaveMoveAnswer } from "@permitzip/bim-lint";
+import { checkWitness, type PaveMoveAnswer } from "@permitzip/bim-moves";
 import { checks, defineScript, runScript, sliceModel } from "../src";
-import { armSpec, benchModel } from "../../bim-lint/__tests__/fixtures/bench-arm";
+import { armSpec, benchModel } from "../../bim-moves/__tests__/fixtures/bench-arm";
 
 installFirstPartyAddOns();
 // The bench arm (bim-lint fixtures/bench-arm.ts): its whole shoulder × elbow box as one checks.move answer.

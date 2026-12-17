@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, asRevision, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { type MoveAnswer } from "@permitzip/bim-lint";
+import { type MoveAnswer } from "@permitzip/bim-moves";
 import { checks, defineScript, runScript, sliceModel, units } from "../src";
 
 installFirstPartyAddOns();

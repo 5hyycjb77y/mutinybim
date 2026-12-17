@@ -1,4 +1,4 @@
-import { linkedMoveBounds, type MoveLink } from "@permitzip/bim-lint";
+import { linkedMoveBounds, type MoveLink } from "@permitzip/bim-moves";
 import type { ScriptContext } from "./context";
 import { onUneditedInput } from "./working";
 

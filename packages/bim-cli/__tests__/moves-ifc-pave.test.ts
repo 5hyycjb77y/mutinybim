@@ -4,12 +4,12 @@
 // carrying it as "travel only"; matched by GlobalId against its own model, a missing post is refused.
 import type { ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, readMoveProofs } from "@permitzip/bim-ifc";
-import { moveProofRecord, recheckImportedProof, type ReceivingElement, type ReceivingModel } from "../../bim-lint/src/moves-ifc";
-import { checkPaveMove } from "../../bim-lint/src/move-pave";
-import { chainMoveScene } from "../../bim-lint/src/moves";
-import { witnessDigest, type MoveWitness } from "../../bim-lint/src/geometry/moves-answer";
-import type { PaveObstacleClaims } from "../../bim-lint/src/geometry/obstacle-witness";
-import { armSpec, benchModel } from "../../bim-lint/__tests__/fixtures/bench-arm";
+import { moveProofRecord, recheckImportedProof, type ReceivingElement, type ReceivingModel } from "../../bim-moves/src/moves-ifc";
+import { checkPaveMove } from "../../bim-moves/src/move-pave";
+import { chainMoveScene } from "../../bim-moves/src/moves";
+import { witnessDigest, type MoveWitness } from "../../bim-moves/src/geometry/moves-answer";
+import type { PaveObstacleClaims } from "../../bim-moves/src/geometry/obstacle-witness";
+import { armSpec, benchModel } from "../../bim-moves/__tests__/fixtures/bench-arm";
 import { stepString } from "../../bim-ifc/src/step";
 
 const FAR = { x: 2500, y: 2500 }, NEAR = { x: 300, y: 1250 };

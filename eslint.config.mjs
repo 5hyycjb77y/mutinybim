@@ -76,7 +76,7 @@ export default [
     files: ["packages/bim-kernel/src/**/*.ts", "packages/bim-kernel/src/**/*.tsx"],
     plugins: { "@typescript-eslint": tseslint },
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-sheets", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-pack", "@permitzip/bim-pack-*", "@permitzip/bim-first-party"], message: "The kernel imports no package built on it." }] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-moves", "@permitzip/bim-sheets", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-pack", "@permitzip/bim-pack-*", "@permitzip/bim-first-party"], message: "The kernel imports no package built on it." }] }],
     },
   },
   {
@@ -84,7 +84,7 @@ export default [
     files: ["packages/bim-kernel/src/registry/**/*.ts", "packages/bim-kernel/src/parts.ts", "packages/bim-kernel/src/types.ts"],
     plugins: { "@typescript-eslint": tseslint },
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["**/connections/**", "**/routing/**", "**/load-points/**", "@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-sheets", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-pack", "@permitzip/bim-pack-*", "@permitzip/bim-first-party"], allowTypeImports: true, message: "L1 schema imports no domain (connections, routing, load-points); a domain registers into the schema instead." }] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["**/connections/**", "**/routing/**", "**/load-points/**", "@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-moves", "@permitzip/bim-sheets", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-pack", "@permitzip/bim-pack-*", "@permitzip/bim-first-party"], allowTypeImports: true, message: "L1 schema imports no domain (connections, routing, load-points); a domain registers into the schema instead." }] }],
     },
   },
   {
@@ -92,7 +92,7 @@ export default [
     files: ["packages/bim-kernel/src/catalog/types.ts"],
     plugins: { "@typescript-eslint": tseslint },
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ regex: "(^|/)(connections|routing|load-points)/(?!(electrical/load-classes|types|pipe/pipe-types|pipe/plumbing-settings)$)", allowTypeImports: true, message: "L1 schema imports no domain (connections, routing, load-points)." }, { group: ["@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-sheets", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-pack", "@permitzip/bim-pack-*", "@permitzip/bim-first-party"], message: "The kernel imports no package built on it." }] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ regex: "(^|/)(connections|routing|load-points)/(?!(electrical/load-classes|types|pipe/pipe-types|pipe/plumbing-settings)$)", allowTypeImports: true, message: "L1 schema imports no domain (connections, routing, load-points)." }, { group: ["@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-moves", "@permitzip/bim-sheets", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-pack", "@permitzip/bim-pack-*", "@permitzip/bim-first-party"], message: "The kernel imports no package built on it." }] }],
     },
   },
   {
@@ -100,7 +100,7 @@ export default [
     files: ["packages/bim-kernel/src/command-core.ts"],
     plugins: { "@typescript-eslint": tseslint },
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["./commands", "./commands/*", "./*/commands", "./**/*-commands", "./schedules/**", "./drawing/**", "./diagrams/**", "./crop", "./view3d", "@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-sheets", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-pack", "@permitzip/bim-pack-*", "@permitzip/bim-first-party"], allowTypeImports: true, message: "The edit spine imports no command module and no derived output; register through the handler table (registerCommandParser / registerEditHook)." }] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["./commands", "./commands/*", "./*/commands", "./**/*-commands", "./schedules/**", "./drawing/**", "./diagrams/**", "./crop", "./view3d", "@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-moves", "@permitzip/bim-sheets", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-pack", "@permitzip/bim-pack-*", "@permitzip/bim-first-party"], allowTypeImports: true, message: "The edit spine imports no command module and no derived output; register through the handler table (registerCommandParser / registerEditHook)." }] }],
     },
   },
   {
@@ -131,7 +131,7 @@ export default [
     files: ["packages/bim-pack-structural/**/*.{ts,tsx}", "packages/bim-pack-civil/**/*.{ts,tsx}"],
     plugins: { "@typescript-eslint": tseslint },
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["**/bim-kernel/src/**", "**/bim-*/src/**", "@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-lint/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-sheets", "@permitzip/bim-sheets/*", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-ifc", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@/*"], message: "A proof pack imports only @permitzip/bim-pack, @permitzip/bim-units, zod and the kernel's published subpaths. A missing extension point goes into the contract first, in its own commit." }] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["**/bim-kernel/src/**", "**/bim-*/src/**", "@permitzip/bim-calc", "@permitzip/bim-calc/*", "@permitzip/bim-lint", "@permitzip/bim-moves", "@permitzip/bim-lint/*", "@permitzip/bim-moves/*", "@permitzip/bim-library", "@permitzip/bim-library/*", "@permitzip/bim-sheets", "@permitzip/bim-sheets/*", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-ifc", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@/*"], message: "A proof pack imports only @permitzip/bim-pack, @permitzip/bim-units, zod and the kernel's published subpaths. A missing extension point goes into the contract first, in its own commit." }] }],
     },
   },
   {
@@ -140,7 +140,7 @@ export default [
     files: ["packages/bim-pack-electrical/**/*.{ts,tsx}", "packages/bim-pack-plumbing/**/*.{ts,tsx}", "packages/bim-pack-mechanical/**/*.{ts,tsx}", "packages/bim-pack-architecture/**/*.{ts,tsx}", "packages/bim-first-party/**/*.{ts,tsx}"],
     plugins: { "@typescript-eslint": tseslint },
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["**/bim-kernel/src/**", "**/bim-*/src/**", "@permitzip/bim-lint/*", "@permitzip/bim-library/*", "@permitzip/bim-sheets", "@permitzip/bim-sheets/*", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-ifc", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@/*"], message: "A first-party add-on imports only @permitzip/bim-pack, @permitzip/bim-units, @permitzip/bim-calc, @permitzip/bim-lint, @permitzip/bim-library, zod, other first-party add-ons and the kernel's published subpaths. A missing extension point goes into the contract first." }] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["**/bim-kernel/src/**", "**/bim-*/src/**", "@permitzip/bim-lint/*", "@permitzip/bim-moves/*", "@permitzip/bim-library/*", "@permitzip/bim-sheets", "@permitzip/bim-sheets/*", "@permitzip/bim-sync", "@permitzip/bim-sync/*", "@permitzip/bim-ifc", "@permitzip/bim-ui", "@permitzip/bim-viewer", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@/*"], message: "A first-party add-on imports only @permitzip/bim-pack, @permitzip/bim-units, @permitzip/bim-calc, @permitzip/bim-lint, @permitzip/bim-library, zod, other first-party add-ons and the kernel's published subpaths. A missing extension point goes into the contract first." }] }],
     },
   },
   {
@@ -148,7 +148,7 @@ export default [
     files: ["packages/bim-units/src/**/*.ts", "packages/bim-formula/src/**/*.ts", "packages/bim-geometry/src/**/*.ts"],
     plugins: { "@typescript-eslint": tseslint },
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["@permitzip/bim-kernel", "@permitzip/bim-kernel/*", "@permitzip/bim-calc", "@permitzip/bim-lint", "@permitzip/bim-sync", "@permitzip/bim-sheets", "@permitzip/bim-library", "**/bim-kernel/**"], allowTypeImports: true, message: "L0 primitives (bim-units, bim-formula, bim-geometry) import nothing above them." }] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["@permitzip/bim-kernel", "@permitzip/bim-kernel/*", "@permitzip/bim-calc", "@permitzip/bim-lint", "@permitzip/bim-moves", "@permitzip/bim-sync", "@permitzip/bim-sheets", "@permitzip/bim-library", "**/bim-kernel/**"], allowTypeImports: true, message: "L0 primitives (bim-units, bim-formula, bim-geometry) import nothing above them." }] }],
     },
   },
 ];

@@ -4,12 +4,12 @@
 // axis, and, given its own model, refuses a proof whose column is not where its model has it.
 import type { ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, readMoveProofs } from "@permitzip/bim-ifc";
-import { moveProofRecord, recheckImportedProof, type ReceivingModel } from "../../bim-lint/src/moves-ifc";
-import { checkChainMove } from "../../bim-lint/src/move-chain";
-import { chainMoveScene } from "../../bim-lint/src/moves";
-import { witnessDigest, type MoveWitness } from "../../bim-lint/src/geometry/moves-answer";
-import type { ObstacleClaims } from "../../bim-lint/src/geometry/obstacle-witness";
-import { BLOCKED_AT, CLEAR_AT, doorModel, doorSpec } from "../../bim-lint/__tests__/fixtures/folding-door-column";
+import { moveProofRecord, recheckImportedProof, type ReceivingModel } from "../../bim-moves/src/moves-ifc";
+import { checkChainMove } from "../../bim-moves/src/move-chain";
+import { chainMoveScene } from "../../bim-moves/src/moves";
+import { witnessDigest, type MoveWitness } from "../../bim-moves/src/geometry/moves-answer";
+import type { ObstacleClaims } from "../../bim-moves/src/geometry/obstacle-witness";
+import { BLOCKED_AT, CLEAR_AT, doorModel, doorSpec } from "../../bim-moves/__tests__/fixtures/folding-door-column";
 import { stepString } from "../../bim-ifc/src/step";
 
 const sent = doorModel(CLEAR_AT);

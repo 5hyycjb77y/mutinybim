@@ -8,8 +8,8 @@
  * Declared obstacles (bollards as posts, a gate line, turned boxes) can be added in the spec.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
-import type { P3 } from "./geometry/convex";
-import { aabbOfPoints } from "./geometry/convex";
+import type { P3 } from "@permitzip/bim-lint";
+import { aabbOfPoints } from "@permitzip/bim-lint";
 import { composeAnswer, type Assumption, type MoveAnswer as ProofAnswer, type Travel } from "./geometry/moves-answer";
 import { checkSweptPath, routeOfftrack, secondTrailerOfftrack, trailerOfftrack, type PathObstacle, type PathResult, type PathSegment, type Vehicle } from "./geometry/swept-path";
 import { vehicleTravel } from "./geometry/vehicle-travel";

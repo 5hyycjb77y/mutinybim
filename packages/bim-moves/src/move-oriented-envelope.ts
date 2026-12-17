@@ -1,5 +1,5 @@
 import { tiltedZ, type Tilt, type Vec2 } from "@permitzip/bim-kernel";
-import { loftConvex, p3, type Convex, type P3 } from "./geometry/convex";
+import { loftConvex, p3, type Convex, type P3 } from "@permitzip/bim-lint";
 
 const add = (a:P3,b:P3):P3 => p3(a.x+b.x,a.y+b.y,a.z+b.z);
 const sub = (a:P3,b:P3):P3 => p3(a.x-b.x,a.y-b.y,a.z-b.z);

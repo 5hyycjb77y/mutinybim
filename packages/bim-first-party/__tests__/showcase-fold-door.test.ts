@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { buildSheetSceneFor, sceneToSvg } from "@permitzip/bim-kernel";
-import { checkChainMove, checkWitness, type ChainMove } from "@permitzip/bim-lint";
+import { checkChainMove, checkWitness, type ChainMove } from "@permitzip/bim-moves";
 import { createShowcaseDemoModel } from "../src/seed";
 import { FOLD_DOOR_BAYS, FOLD_DOOR_CABINET_ID, FOLD_DOOR_LEAF_MM, farLeafClosedDeg, type FoldDoorBay } from "../src/seed/showcase-fold-door";
 

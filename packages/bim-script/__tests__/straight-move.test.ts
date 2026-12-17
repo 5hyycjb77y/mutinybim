@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { linkedMoveBounds, checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-lint";
+import { linkedMoveBounds, checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-moves";
 import { checks, defineScript, parts, runScript, searchReference, sliceModel, units } from "../src";
 installFirstPartyAddOns();
 const request:StraightMove={partId:"carriage",kind:"slide",localAxis:[1,0,0],fromMm:0,toMm:2000};

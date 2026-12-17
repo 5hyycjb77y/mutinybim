@@ -62,7 +62,7 @@
  * is the full run's, byte for byte (move-chain-recheck.test.ts). A changed travel key is a full run.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
-import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { aabbOfPoints, growAabb, loftConvex, p3, penetration, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { flexAssumptions, flexDefeaterAssumptions, flexDefeaterProblems, flexLimitProblem, flexLinks, flexOutlines, flexWidth, type FlexPart } from "./geometry/flex";
 import { camQuasiStatic, certifyChain, fleetAngles, linePulls, sheaveEfficiencies, tractionMargins, type ChainSegment, type PlanarChain, type Pose } from "./geometry/chain";
 import { RAD_TO_DEG, add, cosI, mul, sinI, sub, type I } from "./geometry/interval";

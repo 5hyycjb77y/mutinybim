@@ -3,7 +3,7 @@ import {
   wallBaseAtMm, wallBodyProfile, type BimElement, type KindSolidShape, type ModelState, type Tilt, type Vec2,
 } from "@permitzip/bim-kernel";
 import { moveEnvelopePad, movePrismCorners, moveTiltedPrism, type MovePrism } from "./move-oriented-envelope";
-import { boxConvex, type Aabb, type Convex } from "./geometry/convex";
+import { boxConvex, type Aabb, type Convex } from "@permitzip/bim-lint";
 import { MoveEnvelope } from "./move-run-envelope";
 
 function coverPrism(out: MoveEnvelope, outline: readonly Vec2[], z0: number, z1: number, tilt0?: Tilt, tilt1?: Tilt): boolean {

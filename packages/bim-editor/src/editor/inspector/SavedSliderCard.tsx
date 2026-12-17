@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { savedSliderStatus, straightSliderAttachmentSchema, type ModelState, type PartInstance, type SavedSliderProblem } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import { useLinkedReferenceState } from '../linked-reference/use-linked-reference'
-import { checkResolvedSliderTravel, linkedMoveBounds, type MoveAnswer } from '@permitzip/bim-lint'
+import { checkResolvedSliderTravel, linkedMoveBounds, type MoveAnswer } from '@permitzip/bim-moves'
 import { Button } from '../../ui/button'
 
 const distance = new Intl.NumberFormat('en', { maximumFractionDigits: 3 })

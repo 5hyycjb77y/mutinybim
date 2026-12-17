@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { exportIfc, readMoveProofs } from "../../bim-ifc/src";
-import { graphProofRecord, recheckImportedGraph } from "../../bim-lint/src/moves-ifc";
-import { solveGraph } from "../../bim-lint/src/geometry/joint-graph";
-import { lanternCrossing } from "../../bim-lint/src/geometry/joint-graph-fixtures";
+import { graphProofRecord, recheckImportedGraph } from "../../bim-moves/src/moves-ifc";
+import { solveGraph } from "../../bim-moves/src/geometry/joint-graph";
+import { lanternCrossing } from "../../bim-moves/src/geometry/joint-graph-fixtures";
 
 it("binds graph, host, moving and fixed 3D solids on a real STEP round trip", () => {
   const model = twoLevels("spatial-proof");

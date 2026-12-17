@@ -1,4 +1,4 @@
-import { closestVector, p3, type Convex, type P3 } from "./convex";
+import { closestVector, p3, type Convex, type P3 } from "@permitzip/bim-lint";
 
 // Local bindings: under Jest's vm context every Math.x / Number.x is a global-interceptor lookup.
 // Bounds fold with min and max, not <, so a NaN still poisons them and −0 stays −0.

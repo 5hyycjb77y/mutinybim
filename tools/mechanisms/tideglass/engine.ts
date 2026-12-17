@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { sampleGraph, solveGraph } from "../../../packages/bim-lint/src/geometry/joint-graph";
-import { inspectGraph, readGraph, type GraphRequest } from "../../../packages/bim-lint/src/geometry/joint-graph-witness";
-import { lanternCrossing, loopGraph, quayCrane, tideCam } from "../../../packages/bim-lint/src/geometry/joint-graph-fixtures";
-import { tierProjectionFor } from "../../../packages/bim-lint/src/geometry/joint-graph-atlas";
+import { sampleGraph, solveGraph } from "../../../packages/bim-moves/src/geometry/joint-graph";
+import { inspectGraph, readGraph, type GraphRequest } from "../../../packages/bim-moves/src/geometry/joint-graph-witness";
+import { lanternCrossing, loopGraph, quayCrane, tideCam } from "../../../packages/bim-moves/src/geometry/joint-graph-fixtures";
+import { tierProjectionFor } from "../../../packages/bim-moves/src/geometry/joint-graph-atlas";
 
 export const stations = [
   { title: "The paired lift", knob: "Deck ceiling", unit: "m", min: 0.4, max: 1.1, step: 0.001, settings: [0.95, 0.70, 0.866],

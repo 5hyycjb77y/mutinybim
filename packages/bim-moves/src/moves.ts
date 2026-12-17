@@ -3,12 +3,12 @@ import {
   activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type LinkedReferenceModel, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, boxConvex, p3, slideContactInterval, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { aabbOfPoints, aabbOverlap, boxConvex, p3, slideContactInterval, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { sweepTurn } from "./geometry/turn";
 import { moveCeilingEnvelope, moveClassEnvelope, moveStairOuter, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
 import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
-import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "./shapes";
+import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "@permitzip/bim-lint";
 
 /** Complete native model, one placed body; displacements from its parked pose in its own frame. */
 export interface StraightMove {

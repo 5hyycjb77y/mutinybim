@@ -1,5 +1,5 @@
 import { canonicalJson, resolveStraightSlider, round, savedSliderStatus, sha256HexOf, type ModelState, type PartInstance, type ResolvedSlider, type SavedSliderStatus, type SliderResolution, type StraightSlider } from "@permitzip/bim-kernel";
-import { checkResolvedSliderTravel, isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-lint";
+import { checkResolvedSliderTravel, isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-moves";
 import type { ScriptContext } from "./context";
 import { moveLinks } from "./move-input";
 import { onCompleteWorking, recordMoveCheck, ScriptBuildError } from "./working";

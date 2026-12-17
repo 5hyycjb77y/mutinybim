@@ -4,7 +4,7 @@ import {
   asRevision, DEFAULT_SETTINGS, ELEMENTS_CREATE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE,
   PARTS_DATUM_FRAMES_FEATURE, savedSliderStatus, type Command, type ModelState,
 } from '@permitzip/bim-kernel'
-import { checkResolvedSliderTravel } from '@permitzip/bim-lint'
+import { checkResolvedSliderTravel } from '@permitzip/bim-moves'
 import { runScript, sliceModel } from '@permitzip/bim-script'
 import { modelFileText, parseModelFile } from '../../packages/bim-cli/src/model-file'
 import type { ModelSession } from '../../packages/bim-editor/src/editor/model-session'

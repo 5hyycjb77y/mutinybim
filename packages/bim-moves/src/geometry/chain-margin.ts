@@ -26,7 +26,7 @@
  *
  * Pure: no kernel imports, so a Play! page can bundle it.
  */
-import { closestVector, type Convex, type P3 } from "./convex";
+import { closestVector, type Convex, type P3 } from "@permitzip/bim-lint";
 import { add, cosI, mayReach, mul, out, recip, sinI, sqr, sqrtI, sub, type I } from "./interval";
 
 /** A plane box (u, v, w), as move-chain.ts keeps them. */

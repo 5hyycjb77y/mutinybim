@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { asRevision, commandSchema, resolveBoundBody, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-lint";
+import { isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-moves";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checks, defineScript, runScript, sliceModel, units } from "../src";
 

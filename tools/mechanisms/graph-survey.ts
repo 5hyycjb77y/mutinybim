@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Regression declarations only. The inventory never selects a solver branch.
  * Dimensions of synthetic examples are metres and degrees. */
-import { gantryFixture, wallJibFixture } from "../../packages/bim-lint/src/geometry/pave-chain-templates";
-import type { PaveChainFixture, PcJoint } from "../../packages/bim-lint/src/geometry/pave-chain";
-import type { Axis3, Band, GraphRequest, Joint3, JointGraph, Reading3, Scalar, Triple } from "../../packages/bim-lint/src/geometry/joint-graph-witness";
+import { gantryFixture, wallJibFixture } from "../../packages/bim-moves/src/geometry/pave-chain-templates";
+import type { PaveChainFixture, PcJoint } from "../../packages/bim-moves/src/geometry/pave-chain";
+import type { Axis3, Band, GraphRequest, Joint3, JointGraph, Reading3, Scalar, Triple } from "../../packages/bim-moves/src/geometry/joint-graph-witness";
 
 const o: Triple = [0, 0, 0];
 const linear = (id: string, parent: number, range: Band, axis = 0): PcJoint =>

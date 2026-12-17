@@ -12,22 +12,22 @@ import {
   CAM_CROSSED, JUDGED_3D, MECHANISMS, PAVED_CHAIN, READ_E, READ_S, SPATIAL_COVERED,
   TIER_3D, TIER_C, recount,
 } from "./catalog";
-import { checkSpatialLoop, spatialLoopFixture } from "../../packages/bim-lint/src/geometry/spatial-loop";
-import { loopGraph } from "../../packages/bim-lint/src/geometry/joint-graph-fixtures";
-import { solveGraph } from "../../packages/bim-lint/src/geometry/joint-graph";
-import { readGraph, type GraphRequest } from "../../packages/bim-lint/src/geometry/joint-graph-witness";
-import { paveChain } from "../../packages/bim-lint/src/geometry/pave-chain";
-import { checkLiftMove, swingClamp } from "../../packages/bim-lint/src/geometry/lift";
-import { checkCrossedMove } from "../../packages/bim-lint/src/geometry/crossed";
-import { cardanDrive, CARDAN_DEFAULTS } from "../../packages/bim-lint/src/geometry/crossed-templates";
+import { checkSpatialLoop, spatialLoopFixture } from "../../packages/bim-moves/src/geometry/spatial-loop";
+import { loopGraph } from "../../packages/bim-moves/src/geometry/joint-graph-fixtures";
+import { solveGraph } from "../../packages/bim-moves/src/geometry/joint-graph";
+import { readGraph, type GraphRequest } from "../../packages/bim-moves/src/geometry/joint-graph-witness";
+import { paveChain } from "../../packages/bim-moves/src/geometry/pave-chain";
+import { checkLiftMove, swingClamp } from "../../packages/bim-moves/src/geometry/lift";
+import { checkCrossedMove } from "../../packages/bim-moves/src/geometry/crossed";
+import { cardanDrive, CARDAN_DEFAULTS } from "../../packages/bim-moves/src/geometry/crossed-templates";
 import { pavedExamples, survey } from "./graph-survey";
-import { paveNd } from "../../packages/bim-lint/src/geometry/pave-nd";
-import { checkCamMove } from "../../packages/bim-lint/src/geometry/crossed-cam";
-import { BARREL_DEFAULTS, barrelCam } from "../../packages/bim-lint/src/geometry/crossed-cam-templates";
-import { paveNdFixture, type PaveNdExample } from "../../packages/bim-lint/src/geometry/pave-nd-templates";
-import { paveTier } from "../../packages/bim-lint/src/geometry/tier-pave";
-import { TIER_MACHINES, tierFixture, type TierMachine } from "../../packages/bim-lint/src/geometry/tier-pave-templates";
-import { paveChainGraph, paveNdGraph, tierProjection } from "../../packages/bim-lint/src/geometry/joint-graph-atlas";
+import { paveNd } from "../../packages/bim-moves/src/geometry/pave-nd";
+import { checkCamMove } from "../../packages/bim-moves/src/geometry/crossed-cam";
+import { BARREL_DEFAULTS, barrelCam } from "../../packages/bim-moves/src/geometry/crossed-cam-templates";
+import { paveNdFixture, type PaveNdExample } from "../../packages/bim-moves/src/geometry/pave-nd-templates";
+import { paveTier } from "../../packages/bim-moves/src/geometry/tier-pave";
+import { TIER_MACHINES, tierFixture, type TierMachine } from "../../packages/bim-moves/src/geometry/tier-pave-templates";
+import { paveChainGraph, paveNdGraph, tierProjection } from "../../packages/bim-moves/src/geometry/joint-graph-atlas";
 
 type Verdict = "clear" | "blocked" | "not_proven";
 interface Replay {

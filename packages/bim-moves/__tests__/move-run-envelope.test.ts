@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { fittingBody, fittingMesh, ringPoint, insulationEnvelope, segmentRings, sizeWidth, sizeHeight, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
-import { type Aabb } from "../src/geometry/convex";
+import { type Aabb } from "../../bim-lint/src/geometry/convex";
 import { moveFittingEnvelope, moveRunEnvelope } from "../src/move-run-envelope";
 
 function contains(box: Aabb, points: readonly number[], floor: number) {

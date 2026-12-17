@@ -4,14 +4,14 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { TIER_MACHINES, tierFixture } from "../packages/bim-lint/src/geometry/tier-pave-templates.ts";
-import { paveTier } from "../packages/bim-lint/src/geometry/tier-pave.ts";
-import { checkTierWitness } from "../packages/bim-lint/src/geometry/tier-pave-witness.ts";
-import { paveNdFixture } from "../packages/bim-lint/src/geometry/pave-nd-templates.ts";
-import { paveNd } from "../packages/bim-lint/src/geometry/pave-nd.ts";
-import { checkPaveNdWitness } from "../packages/bim-lint/src/geometry/pave-nd-witness.ts";
-import { checkSpatialLoop, spatialLoopFixture } from "../packages/bim-lint/src/geometry/spatial-loop.ts";
-import { checkSpatialLoopWitness } from "../packages/bim-lint/src/geometry/spatial-loop-witness.ts";
+import { TIER_MACHINES, tierFixture } from "../packages/bim-moves/src/geometry/tier-pave-templates.ts";
+import { paveTier } from "../packages/bim-moves/src/geometry/tier-pave.ts";
+import { checkTierWitness } from "../packages/bim-moves/src/geometry/tier-pave-witness.ts";
+import { paveNdFixture } from "../packages/bim-moves/src/geometry/pave-nd-templates.ts";
+import { paveNd } from "../packages/bim-moves/src/geometry/pave-nd.ts";
+import { checkPaveNdWitness } from "../packages/bim-moves/src/geometry/pave-nd-witness.ts";
+import { checkSpatialLoop, spatialLoopFixture } from "../packages/bim-moves/src/geometry/spatial-loop.ts";
+import { checkSpatialLoopWitness } from "../packages/bim-moves/src/geometry/spatial-loop-witness.ts";
 import { machines, run } from "./moves-model.js";
 
 const dir = process.argv[2];

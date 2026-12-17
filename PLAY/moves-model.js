@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { towerCrane, tierFixture } from "../packages/bim-lint/src/geometry/tier-pave-templates";
-import { paveTier } from "../packages/bim-lint/src/geometry/tier-pave";
-import { checkTierWitness } from "../packages/bim-lint/src/geometry/tier-pave-witness";
-import { paveNdFixture } from "../packages/bim-lint/src/geometry/pave-nd-templates";
-import { paveNd } from "../packages/bim-lint/src/geometry/pave-nd";
-import { checkPaveNdWitness } from "../packages/bim-lint/src/geometry/pave-nd-witness";
-import { checkSpatialLoop, spatialLoopFixture } from "../packages/bim-lint/src/geometry/spatial-loop";
-import { checkSpatialLoopWitness } from "../packages/bim-lint/src/geometry/spatial-loop-witness";
+import { towerCrane, tierFixture } from "../packages/bim-moves/src/geometry/tier-pave-templates";
+import { paveTier } from "../packages/bim-moves/src/geometry/tier-pave";
+import { checkTierWitness } from "../packages/bim-moves/src/geometry/tier-pave-witness";
+import { paveNdFixture } from "../packages/bim-moves/src/geometry/pave-nd-templates";
+import { paveNd } from "../packages/bim-moves/src/geometry/pave-nd";
+import { checkPaveNdWitness } from "../packages/bim-moves/src/geometry/pave-nd-witness";
+import { checkSpatialLoop, spatialLoopFixture } from "../packages/bim-moves/src/geometry/spatial-loop";
+import { checkSpatialLoopWitness } from "../packages/bim-moves/src/geometry/spatial-loop-witness";
 
 export const machines = [
   { id: "M100", name: "The Tower Crane", scope: "A rolling trolley carries a level load on a taut two-part fall. The load must stay above the roof at every slew angle.",

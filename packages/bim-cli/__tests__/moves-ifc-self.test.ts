@@ -3,9 +3,9 @@
 // carries a separating axis per pair and segment, so the receiving office re-derives that clearance too
 // instead of carrying it on the sender's word.
 import { exportIfc, readMoveProofs } from "@permitzip/bim-ifc";
-import { moveProofRecord, recheckImportedProof } from "../../bim-lint/src/moves-ifc";
-import { checkChainMove } from "../../bim-lint/src/move-chain";
-import { screenModel, screenSpec } from "../../bim-lint/__tests__/fixtures/folding-screen";
+import { moveProofRecord, recheckImportedProof } from "../../bim-moves/src/moves-ifc";
+import { checkChainMove } from "../../bim-moves/src/move-chain";
+import { screenModel, screenSpec } from "../../bim-moves/__tests__/fixtures/folding-screen";
 
 it("a Clear run's self-contact pair is re-derived on import, not carried", () => {
   const model = screenModel(), answer = checkChainMove(model, screenSpec(20, {}), []).proof;

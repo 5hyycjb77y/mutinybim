@@ -5,10 +5,10 @@
 // and a duct added beside the swept path is listed as carried, never as cleared.
 import type { ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, readMoveProofs } from "@permitzip/bim-ifc";
-import { moveProofRecord, recheckImportedProof, type ReceivingElement, type ReceivingModel } from "../../bim-lint/src/moves-ifc";
-import { checkChainMove } from "../../bim-lint/src/move-chain";
-import { chainMoveScene } from "../../bim-lint/src/moves";
-import { CLEAR_AT, doorModel, doorSpec, withBox } from "../../bim-lint/__tests__/fixtures/folding-door-column";
+import { moveProofRecord, recheckImportedProof, type ReceivingElement, type ReceivingModel } from "../../bim-moves/src/moves-ifc";
+import { checkChainMove } from "../../bim-moves/src/move-chain";
+import { chainMoveScene } from "../../bim-moves/src/moves";
+import { CLEAR_AT, doorModel, doorSpec, withBox } from "../../bim-moves/__tests__/fixtures/folding-door-column";
 
 const sent = doorModel(CLEAR_AT), spec = doorSpec();
 const answer = checkChainMove(sent, spec, []).proof;

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { savedSliderStatus, type ModelState } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
-import { checkResolvedSliderTravel } from '@permitzip/bim-lint'
+import { checkResolvedSliderTravel } from '@permitzip/bim-moves'
 import { SavedSliderCard, SavedSliderProof } from '../../packages/bim-editor/src/editor/inspector/SavedSliderCard'
 
 interface Snapshot { readonly label: string; readonly model: ModelState }

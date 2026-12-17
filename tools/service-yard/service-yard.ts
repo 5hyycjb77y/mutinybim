@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Standalone toy: actual steering witness and actual independent replay, with a separate plan illustration.
-import { deriveVehicleSteer, solveVehicleSteer } from "../../packages/bim-lint/src/geometry/vehicle-steer";
-import { readVehicleSteerWitness } from "../../packages/bim-lint/src/geometry/vehicle-steer-witness";
-import type { SteerBody, SteerRect, SteerTwist, VehicleSteerInput } from "../../packages/bim-lint/src/geometry/vehicle-steer-types";
+import { deriveVehicleSteer, solveVehicleSteer } from "../../packages/bim-moves/src/geometry/vehicle-steer";
+import { readVehicleSteerWitness } from "../../packages/bim-moves/src/geometry/vehicle-steer-witness";
+import type { SteerBody, SteerRect, SteerTwist, VehicleSteerInput } from "../../packages/bim-moves/src/geometry/vehicle-steer-types";
 
 type Rig = VehicleSteerInput["kind"];
 type Pose = { x: number; y: number; yaw: number };

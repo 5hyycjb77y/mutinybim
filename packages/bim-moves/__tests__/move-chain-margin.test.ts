@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/b
 import { checkChainMove, type ChainMove } from "../src";
 import { checkWitness } from "../src/geometry/moves-answer";
 import { distanceHi, heldPlane, sweptAxisGapLo, trigRange } from "../src/geometry/chain-margin";
-import { boxConvex, p3 } from "../src/geometry/convex";
+import { boxConvex, p3 } from "../../bim-lint/src/geometry/convex";
 
 // A pub sign's arm in plan, in mm: 1000 long, 20 thick (local y ∈ [−10, 10]), 100 tall, turning on
 // a pivot at the origin from 0° to 120°. A square lamp post (100 × 100) stands with its near face

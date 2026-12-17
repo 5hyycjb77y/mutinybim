@@ -2,10 +2,10 @@
 /** Separate load cases for moving-pair replay. Test collars have synthetic
  * dimensions and are intentionally absent from the catalog comparisons. */
 import { strict as assert } from "node:assert";
-import { loopGraph } from "../../packages/bim-lint/src/geometry/joint-graph-fixtures";
-import { tierProjectionFor } from "../../packages/bim-lint/src/geometry/joint-graph-atlas";
-import { readGraph, type Body3, type Triple } from "../../packages/bim-lint/src/geometry/joint-graph-witness";
-import { solveGraph } from "../../packages/bim-lint/src/geometry/joint-graph";
+import { loopGraph } from "../../packages/bim-moves/src/geometry/joint-graph-fixtures";
+import { tierProjectionFor } from "../../packages/bim-moves/src/geometry/joint-graph-atlas";
+import { readGraph, type Body3, type Triple } from "../../packages/bim-moves/src/geometry/joint-graph-witness";
+import { solveGraph } from "../../packages/bim-moves/src/geometry/joint-graph";
 
 const zero: Triple = [0, 0, 0];
 const collar = (frame: number, a: Triple = zero): Body3 =>

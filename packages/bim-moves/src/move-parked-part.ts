@@ -2,8 +2,8 @@ import {
   isPartModel3, PART_MOUNTS, partBaseMm, resolveDim, resolvePartModel, type ModelState,
   type PartInstance, type PartTypeDefinition, type ResolvedPrimitive, type Vec3,
 } from "@permitzip/bim-kernel";
-import type { Convex } from "./geometry/convex";
-import { partPieces } from "./shapes";
+import type { Convex } from "@permitzip/bim-lint";
+import { partPieces } from "@permitzip/bim-lint";
 
 /**
  * The complete, saved pose of a native rectangular assembly (FD-1's track

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readVehicleSteerWitness } from "../../packages/bim-lint/src/geometry/vehicle-steer-witness.ts";
+import { readVehicleSteerWitness } from "../../packages/bim-moves/src/geometry/vehicle-steer-witness.ts";
 
 const htmlPath=resolve(process.argv[2]??"service-yard.html");
 const screenshot=process.argv[3];

@@ -3,7 +3,7 @@ import {
   partBaseMm, partDefinition, relianceFor, resolveGeometry, savedSliderStatus, validityOf,
   type ModelState, type PartTypeDefinition, type Vec3,
 } from "@permitzip/bim-kernel";
-import { checkStraightMove, isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-lint";
+import { checkStraightMove, isMoveAnswerCurrent, type MoveAnswer } from "@permitzip/bim-moves";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checks, defineScript, runScript, sliceModel, units, workcells } from "../src";
 

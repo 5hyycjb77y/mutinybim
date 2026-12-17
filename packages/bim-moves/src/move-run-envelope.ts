@@ -3,7 +3,7 @@ import {
   type ModelState, type Ring, type RunFitting, type RunPoint, type RunSegment, type RunSize,
 } from "@permitzip/bim-kernel";
 import { moveExtrusionBox } from "./move-oriented-envelope";
-import { type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 
 export class MoveEnvelope {
   private readonly lo: Record<keyof P3, number> = { x: Infinity, y: Infinity, z: Infinity };
