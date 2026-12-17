@@ -3,7 +3,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MutinyThemeProvider,MutinyWordmark,useMutinyColorScheme,createMemoryColorSchemeAdapter} from '@permitzip/bim-ui';
 import {createScene} from './scene.mjs';
-import {contact,packet,presets,proof,readPacket,range,measures,axleLoads,designParams,yd3,simulatedGate,travelLatch} from './model.mjs';
+import {contact,packet,presets,proof,readPacket,range,dock,chuteBox,measures,axleLoads,designParams,yd3,simulatedGate,travelLatch} from './model.mjs';
 import {beats,duration,frame} from './reel.mjs';
 import vol from './volume-data.json';
 const adapter=createMemoryColorSchemeAdapter('dark');
@@ -14,11 +14,12 @@ const fmt=(v,n=2)=>v.toLocaleString('en-US',{maximumFractionDigits:n});
 const angle=v=>fmt(v,3)+'°';
 const titles={flip:'Booster vs. chute', 'park-deployed':'Parked down vs. chute','park-stowed':'Parked up vs. chute',
  'hopper-lip':'Booster vs. hopper and lip','keeper-window':'Entire travel-keeper window',
- 'chute-swing':'Folded chute yaw vs. fenders and step','extension-first':'First extension vs. ladder','extension-second':'Second extension vs. ladder'};
+ 'dock-yaw':'01 · Turn aft bearing','dock-slide':'02 · Draw carrier into cradle','extension-first':'First extension vs. ladder','extension-second':'Second extension vs. ladder'};
 const rows={
  'hopper-lip':'80–100° above horizontal, including the upper parked pose. Synthetic fixed hopper and lip boxes only.',
- 'keeper-window':'−1.165 to −1.085 m main-chute centre X, conservatively enclosed in one wider box.',
- 'chute-swing':'0–180° underneath the collector, with the extensions folded. Does not check the cradle reseat.',
+ 'keeper-window':'−1.190 to −1.110 m main-chute centre X, conservatively enclosed in one wider box.',
+ 'dock-yaw':'Nominal full 0–180° turn at the aft stop, using the folded 1.80 m box and six declared stationary obstacles.',
+ 'dock-slide':'Nominal full 750 mm stroke at fixed 180° yaw. The same six boxes are stationary; guide and pin interfaces are excluded.',
  'extension-first':'180° about the first outlet pin, yaw locked straight back.',
  'extension-second':'180° about the second pin, with the first leaf already extended.'
 };
@@ -31,11 +32,16 @@ const grade=(bool)=>bool?'met':'short';
 function App(){
  const [f,setF]=useState(presets.catch),[r,setR]=useState(null),[pose,setPose]=useState(46),[sceneMode,setSceneMode]=useState('yard'),
   [clip,setClip]=useState(autoClip),[playing,setPlaying]=useState(false),[renderShot,setShot]=useState(null),[fallback,setFallback]=useState(false),
-  [status,setStatus]=useState(''),[brake,setBrake]=useState(true),[moving,setMoving]=useState(false),[drumMode,setDrumMode]=useState('charge'),
+  [status,setStatus]=useState(''),[brake,setBrake]=useState(true),[keeper,setKeeper]=useState(false),[moving,setMoving]=useState(false),[drumMode,setDrumMode]=useState('charge'),
   [gate,setGate]=useState(''),[revolutions,setRev]=useState(0),[overlays,setOverlays]=useState(false);
  const theme=useMutinyColorScheme(),host=useRef(),canvas=useRef(),scene=useRef(),tx=useRef(),last=useRef(),raf=useRef(0),simRaf=useRef(0),once=useRef(false);
  const stale=!!r&&!same(f,r.fixture), main=r?.answers[0]?.summary, hit=!stale&&main?.verdict==='blocked'?contact(r.answers[0].witness):null;
  const current=renderShot?.beat??null;
+ const dockKey=renderShot?.dockStep==='yaw'?'dock-yaw':renderShot?.dockStep==='slide'?'dock-slide':null;
+ const dockCertificate=r?.answers.find(a=>a.key===dockKey)?.summary;
+ const stageCaption=renderShot?.dockStep==='yaw'?angle(renderShot.chute)+' / 180°':
+  renderShot?.dockStep==='slide'?fmt(renderShot.cradle*dock.stroke*1000,0)+' / 750 mm':
+  renderShot?.dockStep==='latch'?(renderShot.keeper>=.999?'Pin shown seated':'Pin shown raised'):null;
  function study(ex={}){
   return {f,view:sceneMode,t:14,boost:pose,chute:f.mode==='stowed'?180:0,stowed:f.mode==='stowed',cut:sceneMode==='drum',
    fill:.59,spin:.36,unfold:0,hit:!!hit&&Math.abs(hit.pin[0]-pose)<.003&&sceneMode==='catch',mark:hit?.point,overlays,...ex};
@@ -62,13 +68,13 @@ function App(){
   };raf.current=requestAnimationFrame(tick);
  }
  function replayFrame(t){halt();setClip(true);return preview(t);}
- function preset(k){const n={...presets[k]};setF(n);setClip(false);check(n);setSceneMode('catch');}
+ function preset(k){const n={...presets[k]};setKeeper(n.mode==='stowed');setF(n);setClip(false);check(n);setSceneMode('catch');}
  function edit(k,value){
   cancelAnimationFrame(simRaf.current);setMoving(false);halt();setShot(null);setStatus('');setGate('');
   setF({...f,[k]:value});
  }
  function simulation(request){
-  const g=simulatedGate({f,answers:r?.answers,stale,brake,moving,request});setGate(g);
+  const g=simulatedGate({f,answers:r?.answers,stale,brake,keeper,moving,request});setGate(g);
   if(request==='boost'&&g==='Allowed in simulation'){
    setClip(false);setShot(null);setSceneMode('catch');setPose(-8);
    if(reduced){setPose(100);return;}
@@ -86,7 +92,7 @@ function App(){
  useEffect(()=>{
    window.elevenYards192={read:()=>stale?null:r?.raw??null,verify:s=>readPacket(s,f),
     seek:time=>replayFrame(time),frame:time=>frame(time),exit:()=>{halt();setClip(false);},setPose:a=>{halt();setClip(false);setPose(a);setSceneMode('catch');},
-    verification:()=>stale?null:r?.answers.map(({key,summary})=>[key,summary])};
+    chute:()=>scene.current?.chute(),verification:()=>stale?null:r?.answers.map(({key,summary})=>[key,summary])};
  },[f,r,stale,pose,clip]);
  const s=measures(f), mixOk=s.mixRPM>=12&&s.mixRPM<=18, slowOk=s.agitateRPM>=2&&s.agitateRPM<=4;
  const low=vol.fine.extrema[0],high=vol.fine.extrema[1],diam=vol.closed;
@@ -114,6 +120,8 @@ function App(){
      {fallback&&<div className="fallback">3D unavailable. The checks and exact receipt still work.</div>}
      <div className="cue"><span className="loc">{clip?(current?.id==='catch'?'GHOST REHEARSAL':'NIGHT POUR'):'MACHINE STUDY'}</span><b>{clip?current?.title??'Charge':sceneMode==='mud'?'Moulded rubber apron':angle(pose)}</b></div>
      {clip&&renderShot&&<div className="shot-sub"><b>{current.title}</b><span>{current.note}</span></div>}
+     {clip&&stageCaption&&<div className="dock-meter" aria-label="Docking stage readout">
+      <b>{stageCaption}</b><span>{dockKey?(stale?'Bench receipt stale':dockCertificate?.verdict==='clear'?'Nominal bounds · Clear':'No accepted bench proof'):'Illustrative keeper'}</span></div>}
      {((!clip&&sceneMode==='catch'&&hit&&Math.abs(pose-hit.pin[0])<.003)||(clip&&renderShot?.hit))&&<div className="hit"><strong>ENVELOPE CONTACT / {angle(clip?46:hit.pin[0])}</strong><small>Strict witness, not first contact</small></div>}
      {clip&&renderShot&&<div className="clock"><span>{fmt(renderShot.speed,2)} rpm</span><strong>{renderShot.revolutions}<small> turns</small></strong></div>}
     </div>
@@ -126,8 +134,9 @@ function App(){
      <label className="slider pose"><span>Booster pose <output>{angle(pose)} above horizontal</output></span><input aria-label="Booster pose" type="range" min={-8} max={100} step=".1" value={pose} onChange={e=>{halt();setPose(+e.target.value);setSceneMode('catch');}}/></label></>}
    </section>
    <aside className="control">
-    <div className="over">01 / MOTION RECEIPT</div><h2>Will it fold away?</h2>
+    <div className="over">01 / {clip?'BENCH FIXTURE RECEIPT':'MOTION RECEIPT'}</div><h2>Will it fold away?</h2>
     <span id="verdict" aria-live="polite" className={'verdict '+(stale?'':main?.verdict??'')}>{stale?'Stale result':verdict[main?.verdict]??'Checking…'}</span>
+    {clip&&<p className="small">The reel shows its own nominal state; this receipt stays with the selected bench fixture.</p>}
     <p>{stale?'The fixture changed. Run the checks again to get a new receipt.':hit?`The booster and chute envelopes overlap at ${angle(hit.pin[0])} above horizontal. That point is a witness, not first contact.`:main?.verdict==='not_proven'?'Missing exact chute collision bounds. Contact and clearance are unknown.':'The checked booster box clears this particular fixed chute through the requested turn.'}</p>
     <div className="figs">{[
       ['Requested range','−8° to 100°'],
@@ -148,7 +157,7 @@ function App(){
     <h2>Space to turn. Room to hold.</h2>
     <div className="pair">
      <article><h3>The booster can strike mid-flip</h3>
-      <p>The native Mutiny example starts at −8° and ends at 100° above horizontal. With the unshifted level chute, the two parked poses have <b>744.08 mm</b> and <b>178.24 mm</b> clearance. First contact falls between <b>27.65094° and 27.65176° of travel from deployed</b>; the native envelope witness is at the upper edge. A fixed stowed box from x = −2.00 to −0.25 m clears with a native lower bound of <b>158.26 mm</b>.</p>
+      <p>The native Mutiny example starts at −8° and ends at 100° above horizontal. With the unshifted level chute, the two parked poses have <b>744.08 mm</b> and <b>178.24 mm</b> clearance. First contact falls between <b>27.65094° and 27.65176° of travel from deployed</b>; the native envelope witness is at the upper edge. The original 1.75 m fixture (X −2.00 to −0.25 m) cleared by at least <b>158.26 mm</b>. The full 1.80 m fixed stow box (X −2.05 to −0.25 m) was separately checked for this cut.</p>
       <p className="small">These are the exact native reference fixtures, not numbers for an edited slider setting. The browser independently checks the selected fixture and can witness a later, deeper overlap. Neither replay covers tires, compliance or a physical vehicle.</p>
      </article>
      <article><h3>Eleven on paper isn’t eleven at every phase</h3>
@@ -158,15 +167,25 @@ function App(){
      </article>
     </div>
    </section>
+   <section className="panel dock-panel" aria-label="Docking sequence and proof boundary">
+    <div className="over">03 / DOCKING STUDY</div><h2>Turn. Draw forward. Seat.</h2>
+    <ol className="dock-cards">{[['yaw','Turn the bearing','dock-yaw'],['slide','Draw the carrier','dock-slide'],['latch','Seat the keeper',null]].map(([id,label,check])=>{
+     const beat=beats.find(b=>b.id===id), value=r?.answers.find(a=>a.key===check)?.summary;
+     return <li key={id}><button onClick={()=>replayFrame((beat.time+beat.end)/2)}>{label}</button>
+      <span className={'label '+(!check||stale?'':value?.verdict??'')}>{!check?'Illustration':stale?'stale':verdict[value?.verdict]??'Pending'}</span>
+      <p>{beat.note}</p></li>;
+    })}</ol>
+    <p className="small">The nominal yaw and slide (trim = 0; independent of the fixed-flip slider) have the same 1.80 × 0.60 × 0.30 m rigid body, with the booster parked down. They check only six declared boxes; the slide guide, latch engagement, neighboring hardware and the entire combined machine are not certified. The independent keeper witness covers a separate fixed box for the subsequent booster flip.</p>
+   </section>
    <section className="panel">
-    <div className="over">03 / REQUIREMENT ROWS</div><h2>What was actually checked</h2>
+    <div className="over">04 / REQUIREMENT ROWS</div><h2>What was actually checked</h2>
     <div className="pair">
      <div>{r?.answers.slice(1).map(({key,summary})=><article key={key} className="machine-row">
       <div><h3>{titles[key]}</h3><span className={'label '+(stale?'':summary.verdict)}>{stale?'stale':summary.verdict==='clear'?'met':summary.verdict==='blocked'?'short':'not proven'}</span></div>
       <p>{rows[key]??'Static exact box at the end of the rotation.'} {stale?'':summary.verdict==='clear'?'Clear.':summary.verdict==='blocked'?'Blocked.':'Clearance unknown.'}</p>
      </article>)}</div>
      <div>
-      <article className="machine-row"><div><h3>Mixing speed · 12 ≤ rpm ≤ 18</h3><span className={'label '+grade(mixOk)}>{grade(mixOk)}</span></div><p>900 rpm synthetic motor ÷ {f.ratio}:1 reduction yields <b>{fmt(s.mixRPM)} rpm.</b> Lower output ratio means less drum speed.</p>{slider('ratio','Motor : drum reduction',45,90,1,':1')}</article>
+      <article className="machine-row"><div><h3>Mixing speed · 12 ≤ rpm ≤ 18</h3><span className={'label '+grade(mixOk)}>{grade(mixOk)}</span></div><p>900 rpm synthetic motor ÷ {f.ratio}:1 reduction yields <b>{fmt(s.mixRPM)} rpm.</b> Greater reduction means less drum speed.</p>{slider('ratio','Motor : drum reduction',45,90,1,':1')}</article>
       <article className="machine-row"><div><h3>Agitation · 2 ≤ rpm ≤ 4</h3><span className={'label '+grade(slowOk)}>{grade(slowOk)}</span></div><p>150 rpm declared at the motor gives <b>{fmt(s.agitateRPM)} rpm</b> at the drum.</p></article>
       <article className="machine-row"><div><h3>Mix count · 70 ≤ turns ≤ 100</h3><span className={'label '+grade(f.turns>=70&&f.turns<=100)}>{grade(f.turns>=70&&f.turns<=100)}</span></div>{slider('turns','Mix count',50,115,1,'turns')}<p>Speed bands and typical count: <a href={aci}>ACI FAQ</a>. ACI does not recommend mixing-speed rotation while driving.</p></article>
       <article className="machine-row"><div><h3>Torque demand ≤ rated output</h3><span className={'label '+grade(s.drumTorque<=s.rated)}>{grade(s.drumTorque<=s.rated)}</span></div><p>{fmt(s.drumTorque/1000)} ≤ {fmt(s.rated/1000)} kN·m? Demand is the declared 11 yd³ mass × g × 65 mm effective lever arm; output uses 21 MPa, 105 cm³/rev, stated efficiencies and gearbox cap. Design computation only.</p></article>
@@ -174,7 +193,7 @@ function App(){
     </div>
    </section>
    <section className="panel">
-    <div className="over">04 / SO SOFTWARE CAN’T CALL THE SHOT</div>
+    <div className="over">05 / SOFTWARE-ONLY REHEARSAL</div>
     <h2>Travel interlock rehearsal</h2>
     <p>The booth accepts booster lift only against this model’s window, load and park inputs. An editable software demonstration, not a vehicle or machine control system.</p>
     <div className="pair">
@@ -186,8 +205,9 @@ function App(){
      <article><h3>Operator test card <small>SIM ONLY</small></h3>
       {slider('fill','Load in drum',0,11,.1,'yd³')}
       <label className="switch"><input type="checkbox" checked={brake} onChange={e=>{setBrake(e.target.checked);setGate('');}}/> Park brake set</label>
+      <label className="switch"><input type="checkbox" checked={keeper} onChange={e=>{setKeeper(e.target.checked);setGate('');}}/> Simulated keeper seated</label>
       <div className="lens"><button onClick={()=>simulation('boost')}>Try booster lift</button><button onClick={()=>simulation('chute')}>Try chute swing</button></div>
-      <div className="lights">{[['Travel keeper',!!r&&!stale&&f.mode==='stowed'&&Math.abs(f.trim)<=.04+1e-12&&r.answers[0].summary.verdict==='clear'],['Axle limit',s.loadedNow<=s.liftAt],['Park brake',brake],['Mix count 70–100',revolutions>=70&&revolutions<=100]].map(([name,on])=><span key={name}><i className={on?'on':''}/>{name}</span>)}</div>
+      <div className="lights">{[['Travel keeper',!!r&&!stale&&f.mode==='stowed'&&keeper&&chuteBox(f).center[0]>=travelLatch.min-1e-12&&chuteBox(f).center[0]<=travelLatch.max+1e-12&&r.answers[0].summary.verdict==='clear'],['Axle limit',s.loadedNow<=s.liftAt],['Park brake',brake],['Mix count 70–100',revolutions>=70&&revolutions<=100]].map(([name,on])=><span key={name}><i className={on?'on':''}/>{name}</span>)}</div>
       <div className="lens">{['charge','mix','agitate','discharge'].map(m=><button key={m} aria-pressed={drumMode===m} onClick={()=>toggleMode(m)}>{m}</button>)}</div>
       <p id="gate" aria-live="polite">{gate||'Set a preset and test the conditions.'} · {revolutions} simulated mix turns</p>
      </article>

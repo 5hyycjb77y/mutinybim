@@ -38,6 +38,19 @@ try{
  await seek(p,2.8);await cap(p,'192-charge.jpg');
  await seek(p,17.25);await cap(p,'192-pour.jpg');
  await seek(p,26.5);assert.ok(await p.locator('.hit').isVisible());await cap(p,'192-strike.jpg');
+ await seek(p,30.3);
+ const yawEnd=await p.evaluate(()=>window.elevenYards192.chute());
+ assert.equal(yawEnd.scaleX,1);assert.equal(yawEnd.yawDeg,180);assert.equal(yawEnd.bearingX,.5);
+ await seek(p,30.95);await cap(p,'192-drawbar.jpg');
+ const halfway=await p.evaluate(()=>window.elevenYards192.chute());
+ assert.ok(halfway.bearingX>.25*-1&&halfway.bearingX<.5);assert.equal(halfway.scaleX,1);
+ assert.match(await text(p,'.dock-meter'),/Nominal bounds · Clear/);
+ await seek(p,32.20);await cap(p,'192-keeper.jpg');
+ const seated=await p.evaluate(()=>window.elevenYards192.chute());
+ assert.equal(seated.scaleX,1);assert.equal(seated.bearingX,-.25);assert.equal(seated.yawDeg,180);
+ assert.ok(halfway.pinHeight>seated.pinHeight);assert.match(await text(p,'.dock-meter'),/Illustrative keeper/);
+ assert.equal(await p.evaluate(()=>window.elevenYards192.frame(32.20).boost),-8);
+ tests.push('constant-length 180° and 750 mm staged render','carrier pinned only after zero-speed stop');
  await seek(p,35);await cap(p,'192-repair.jpg');
  await button(p,'Mudflap').click();assert.equal(await p.locator('.hit').count(),0);await cap(p,'192-mudflap.jpg');tests.push('cutaway, strike, repair, mudflap shots');
  await p.getByLabel('Show declared collision bodies').check();assert.equal(await p.getByRole('button',{name:'Booster',exact:true}).getAttribute('aria-pressed'),'true');
@@ -51,6 +64,11 @@ try{
  assert.equal(await p.getByLabel('Exact checked JSON').evaluate(x=>x.selectionEnd-x.selectionStart),startup.length);
  tests.push('exact textarea fallback');
  await button(p,'Travel stow').click();await v(p,'Clear');
+ const nominal=await p.evaluate(()=>JSON.parse(window.elevenYards192.read()).checks.map(c=>c.key));
+ assert.ok(nominal.includes('dock-yaw')&&nominal.includes('dock-slide'));
+ await p.getByLabel('Simulated keeper seated').uncheck();
+ await button(p,'Try booster lift').click();assert.match(await text(p,'#gate'),/keeper pin not seated/);
+ await p.getByLabel('Simulated keeper seated').check();tests.push('independent nominal dock receipt and keeper input');
  await button(p,'Try booster lift').click();assert.ok((await text(p,'#gate')).startsWith('Allowed'));
  await button(p,'Try chute swing').click();assert.ok((await text(p,'#gate')).includes('booster moving'));
  await p.waitForTimeout(2100);tests.push('in-motion chute interlock');
@@ -76,7 +94,7 @@ try{
  await p2.close();
  const p3=await page({},'?clip');assert.equal(await button(p3,'Pause reel').isVisible(),true);tests.push('normal clip autoplay');
  await p3.close();
- const c=await page({reducedMotion:'reduce'},'?clip&clean');await seek(c,17.25);await cap(c,'192-clean-pour.jpg');assert.equal(await c.locator('header').isVisible(),false);tests.push('clean reel camera output');await c.close();await p.close();
+ const c=await page({reducedMotion:'reduce'},'?clip&clean');await seek(c,17.25);await cap(c,'192-clean-pour.jpg');await seek(c,32.20);await cap(c,'192-clean-keeper.jpg');assert.equal(await c.locator('header').isVisible(),false);tests.push('clean reel camera output');await c.close();await p.close();
  assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);tests.push('no external requests or uncaught errors');
  console.log(JSON.stringify({engine:'Chromium + SwiftShader',tests,errors,requests},null,2));
 }finally{await browser.close();}

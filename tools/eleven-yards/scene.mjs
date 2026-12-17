@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as T from 'three';
-import {deg,drum,radius,pivot,chutePivot,chuteBox,hopper,rearLip,fenders,step,ladder} from './model.mjs';
+import {deg,drum,radius,pivot,dock,dockPose,chuteBox,hopper,rearLip,fenders,step,ladder} from './model.mjs';
 const V=(x,y,z)=>new T.Vector3(x,y,z);
 const tau=2*Math.PI, accentToken='--mutiny-accent', fixedToken='--mutiny-muted', strikeToken='--mutiny-danger';
 const clamp=(a,lo=0,hi=1)=>Math.max(lo,Math.min(hi,a));
@@ -222,24 +222,56 @@ export function createScene(canvas,host){
  function trough(p,length,width,depth,m){
   const coords=[[0,depth,width/2],[0,0,width*.29],[0,0,-width*.29],[0,depth,-width/2]];
   polygon(p,coords.concat(coords.map(([_,a,b])=>[length,a,b])),[0,4,1,4,5,1,1,5,2,5,6,2,2,6,3,6,7,3],m);
-  for(const z of [-width/2,width/2])bar(p,V(0,depth,z),V(length,depth,z),.026,brite);
+  for(const z of [-width/2+.026,width/2-.026])bar(p,V(0,depth,z),V(length,depth,z),.026,brite);
  }
  const hw=.93, ht=.49, hx=-.78;
  polygon(truck,[[hx-.18,3.72,-.49],[hx+.30,3.72,-.49],[hx+.31,3.72,.49],[hx-.18,3.72,.49],
   [hx-.05,3.24,-.19],[hx+.15,3.24,-.19],[hx+.15,3.24,.19],[hx-.05,3.24,.19]],[0,4,1,1,4,5,1,5,2,2,5,6,2,6,3,3,6,7,3,7,0,0,7,4],shell2);
  for(const z of [-.49,.49])bar(truck,V(hx-.18,3.73,z),V(hx+.31,3.73,z),.037,pale);
  const collector=group(truck,-.57,3.18,0);collector.rotation.z=-.77;trough(collector,1.52,.51,.20,shell2);
- cyl(truck,.5,1.95,0,.21,.19,.23,frame,'y');
+ // The fixed rails and travel keeper are intentional mating interfaces, not obstacle boxes.
+ const trackCenter=(dock.aftX+dock.foreX)/2;
+ for(const z of [-.245,.245]){
+  bevel(truck,trackCenter,1.659,z,1.23,.096,.090,.014,frame);
+  box(truck,trackCenter,1.711,z,1.19,.012,.038,brite);
+  for(const x of [-.42,.13,.68])cyl(truck,x,1.731,z,.019,.019,.023,pale,'y',6);
+ }
+ for(const x of [-.415,.679]){
+  bevel(truck,x,1.604,0,.15,.09,.62,.019,ink);
+  for(const k of [-1,1]){
+   bar(truck,V(x,1.57,k*.257),V(-.12,1.183,k*.520),.029,frame,12);
+   bevel(truck,-.12,1.204,k*.520,.15,.06,.13,.011,frame);
+   cyl(truck,-.12,1.248,k*.520,.020,.020,.026,brite,'y',6);
+  }
+ }
+
+ const carrier=group(truck,dock.aftX,1.715,0);
+ bevel(carrier,0,.019,0,.32,.081,.61,.019,frame);
+ for(const z of [-.245,.245])bevel(carrier,0,.045,z,.274,.059,.108,.014,pale);
+ cyl(carrier,0,.088,0,.148,.164,.063,brite,'y');
+ cyl(carrier,0,.120,0,.087,.09,.047,frame,'y');
+ const keeperLock=group(truck,dock.foreX,1.744,.355);
+ bevel(keeperLock,0,.033,0,.172,.136,.10,.01,safety);
+ box(keeperLock,0,.108,-.069,.146,.036,.189,brite);
+ const lockPin=group(keeperLock,0,.14,-.081);
+ cyl(lockPin,0,0,0,.038,.038,.146,brite,'y',16);
+ cyl(lockPin,0,.061,0,.06,.06,.037,amber,'y',14);
+ bar(lockPin,V(-.095,.056,0),V(.095,.056,0),.013,brite);
+ const latchLamp=cyl(keeperLock,.084,.076,.052,.029,.029,.02,amber,'z',12);
+ const dockFlood=new T.PointLight(0xffbf7c,13,3,2);dockFlood.position.set(-.03,2.18,.85);truck.add(dockFlood);
+
  for(const z of [-.94,-1.23]){
   bar(truck,V(-.65,1.15,z),V(-.65,3.16,z),.037,pale);
   rail(truck,[[-.65,3.15,z],[-.62,3.42,z],[-.78,3.47,z]],.036,pale);
  }
  for(let k=0;k<6;k++)bar(truck,V(-.65,1.35+k*.30,-.94),V(-.65,1.35+k*.30,-1.23),.027,pale);
- const main=group(truck),hinged=group(main),ext1=group(hinged,1.80,0,0),ext2=group(ext1,1.25,0,0);
- trough(hinged,1.80,.60,.267,shell2);trough(ext1,1.25,.50,.20,shell2);trough(ext2,1.00,.44,.16,shell2);
- for(const [p,l,w] of [[hinged,1.80,.6],[ext1,1.25,.5],[ext2,1.00,.44]]){
-  cyl(p,l,.05,0,.055,.055,w+.08,pale,'z',12);
-  for(const z of [-w*.5,w*.5])box(p,l-.1,.12,z,.16,.13,.036,pale);
+ const main=group(truck),hinged=group(main),ext1=group(hinged,1.80,.12,0),ext2=group(ext1,1.25,-.045,0);
+ const firstTrough=group(ext1,0,-.12,0), secondTrough=group(ext2,0,-.075,0);
+ trough(hinged,dock.length,dock.width,.25,shell2);
+ trough(firstTrough,1.25,.50,.20,shell2);trough(secondTrough,1.00,.44,.16,shell2);
+ for(const [p,l,w] of [[hinged,1.80,.6],[firstTrough,1.25,.5],[secondTrough,1.00,.44]]){
+  cyl(p,l-.044,.05,0,.041,.041,w-.023,pale,'z',12);
+  for(const z of [-w*.5+.018,w*.5-.018])box(p,l-.1,.12,z,.16,.13,.036,pale);
  }
  const chuteStrut=rail(truck,[[.34,1.04,-.24],[.27,1.28,-.31],[.46,1.49,-.27],[.59,1.80,-.21]],.033,pale);
  const booster=group(truck,...[pivot[0],pivot[2],pivot[1]]),boostDeck=group(booster);
@@ -338,7 +370,8 @@ export function createScene(canvas,host){
   discharge:{eye:[9.0,6.10,8.35],focus:[.75,2.15,0],zoom:1.11},
   wash:{eye:[8.12,4.10,7.65],focus:[.27,2.03,0],zoom:1.25},
   catch:{eye:[2.0,3.22,8.7],focus:[-.2,1.86,0],zoom:1.56},
-  service:{eye:[4.0,3.77,9.35],focus:[-1.0,1.81,0],zoom:1.42},
+  service:{eye:[4.3,3.55,7.85],focus:[-.40,1.83,.22],zoom:1.46},
+  cradle:{eye:[1.76,2.52,3.47],focus:[-.28,1.80,.24],zoom:1.40},
   tail:{eye:[9.0,4.9,8.30],focus:[-.88,1.85,0],zoom:1.36},
   mud:{eye:[2.50,1.19,4.48],focus:[-1.68,.56,1.0],zoom:1.75},
  };
@@ -358,21 +391,29 @@ export function createScene(canvas,host){
   const q=d.spin??0;
   roll.rotation.x=q+.31;rollers.forEach((r,i)=>r.rotation.x=-q*trR/.17+.2*i);
   shellCut.visible=!!d.cut;shellClosed.visible=!d.cut;cutLamp.intensity=d.cut?25:0;
-  const state=d.f;
-  const ob=chuteBox(state);
-  const position=d.chute??0, stowed=d.stowed;
-  main.position.set(stowed?-.25+(state.mode==='stowed'?state.trim:0):chutePivot[0]+(state.mode==='out'?state.trim:0),1.81,0);
+  const state=d.f, position=d.chute??0;
+  const mounted=d.working?0:state.trim;
+  const cradle=d.working?(d.cradle??0):state.mode==='stowed'?1:0;
+  const keeper=d.working?(d.keeper??0):state.mode==='stowed'?1:0;
+  const carrierPose=dockPose({yaw:position,slide:dock.stroke*cradle,trim:mounted,docked:keeper>=1});
+  const ob=d.working&&d.dockStep?{center:carrierPose.center}:chuteBox(state);
+  main.position.set(carrierPose.pivotX,1.824,0);
   main.rotation.y=-position*deg;
-  main.scale.x=stowed?1.75/1.80:1;
-  const cradle=d.cradle??0;if(cradle&& !stowed)main.position.x-=.75*cradle;
+  carrier.position.x=carrierPose.pivotX;
+  carrier.rotation.y=0;
+  lockPin.position.y=.15+.15*(1-keeper);
+  latchLamp.material=keeper>=.999?white:amber;
+  dockFlood.intensity=d.dockStep?7.2:0;
   hinged.rotation.z=-(d.drop??0)*deg;
   const fold=d.unfold??0;ext1.rotation.z=(1-clamp(fold*2))*Math.PI;ext2.rotation.z=(1-clamp((fold-.5)*2))*Math.PI;
-  boxVisibility(chuteStrut,!stowed&&position<8);
+  boxVisibility(chuteStrut,cradle<.001&&position<8);
   booster.rotation.z=(d.boost??-8)*deg;
   wheelRotation.forEach(g=>g.rotation.z=-(d.wheels??0));
   boostOutline.visible=!!d.hit||!!d.overlays;boostOutline.material=d.hit?impact:hidden;
   overlays.forEach(o=>o.visible=!!d.overlays);
-  chuteOutline.visible=!!d.hit||!!d.overlays||(state.mode==='unknown'&&!d.working);
+  chuteOutline.visible=!!d.hit||!!d.overlays||(state.mode==='unknown'&&!d.working)||d.dockStep==='slide';
+  lineM.color.set(d.hit?0xff7c62:0x85bbd7);
+  chuteOutline.rotation.y=d.dockStep?-position*deg:0;
   chuteOutline.position.set(ob.center[0],ob.center[2],ob.center[1]);chuteOutline.material=state.mode==='unknown'||!d.hit?hidden:impact;
   mark.visible=!!d.hit;mark.position.set(...(d.mark?[d.mark[0],d.mark[2],d.mark[1]]:[1.4,0,0]));
   mark.scale.setScalar(1.0+(d.flash??0)*.8);
@@ -405,5 +446,5 @@ export function createScene(canvas,host){
   renderer.render(scene,camera);
  }
  function boxVisibility(o,v){o.visible=v;}
- return {draw,dispose:()=>renderer.dispose(),renderer};
+ return {draw,chute:()=>({bearingX:main.position.x,yawDeg:-main.rotation.y/deg,scaleX:main.scale.x,pinHeight:lockPin.position.y}),dispose:()=>renderer.dispose(),renderer};
 }

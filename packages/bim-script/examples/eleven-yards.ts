@@ -42,5 +42,17 @@ export default defineScript({
     ctx.report("Booster repair",summarize(checks.move(ctx,{partId:"ey-booster-repair",kind:"turn",localAxis,
       localPivot:[units.mm(localPivot[0]),units.mm(localPivot[1]),units.mm(localPivot[2])],from:units.deg(from),to:units.deg(to)})));
     ctx.report("xcheck",{units:{length:"mm",angle:"deg"},moving,motion:{kind:"turn",localPivot,localAxis,from,to},obstacles:[obstacle]});
+    // Director's cut: repeat with the same full-length chute box as the deployed and slide proofs.
+    // Separate lane preserves the original 1.75 m stowed fixture and its native answer.
+    const packed = {...repair,length:1800,position:{x:-101150,y:-105600}};
+    ctx.edit({type:"place_part",partId:"ey-packed-chute",typeId:"ey-packed-chute-type",levelId,partType:chuteType(packed.length),
+      position:packed.position,offsetMm:packed.offsetMm,rotationDeg:0,mark:"EY-PACKED-STOW"});
+    const packedMover = {...moving,position:{x:moving.position.x,y:packed.position.y}};
+    ctx.edit({type:"place_part",partId:"ey-packed-booster",typeId:"ey-packed-booster-type",levelId,
+      partType:type.box({length:units.mm(moving.length),width:units.mm(moving.width),height:units.mm(moving.height)}).build(),
+      position:packedMover.position,offsetMm:moving.offsetMm,rotationDeg:0,mark:"EY-PACKED-BOOSTER"});
+    ctx.report("Booster repair with full-length chute",summarize(checks.move(ctx,{partId:"ey-packed-booster",kind:"turn",localAxis,
+      localPivot:[units.mm(localPivot[0]),units.mm(localPivot[1]),units.mm(localPivot[2])],from:units.deg(from),to:units.deg(to)})));
+    ctx.report("xcheck packed",{units:{length:"mm",angle:"deg"},moving:packedMover,motion:{kind:"turn",localPivot,localAxis,from,to},obstacles:[packed]});
   },
 });

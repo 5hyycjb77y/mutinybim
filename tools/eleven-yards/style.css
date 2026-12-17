@@ -97,3 +97,11 @@ a{color:var(--mutiny-accent);}
 .clean-clip .shot-sub{bottom:18px;left:18px}.clean-clip .hit{bottom:18px;right:18px}.clean-clip .clock{top:18px;right:18px}.clean-clip .cue{top:18px;left:18px}
 
 .jump{width:100%;margin-top:8px;background:var(--mutiny-field)}
+.dock-meter{position:absolute;top:66px;right:10px;display:grid;gap:3px;color:var(--mutiny-text);padding:7px 10px;background:var(--mutiny-surface);border:1px solid var(--mutiny-border);border-radius:var(--mutiny-radius);text-align:right;font-size:.7rem;}
+.dock-meter b{font:700 .96rem var(--mutiny-font-mono);}
+.dock-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;list-style:none;padding:0;margin:14px 0;}
+.dock-cards li{min-width:0;text-align:left;border-top:1px solid var(--mutiny-border);padding:9px 8px 4px;}
+.dock-cards button{margin:0 7px 6px 0;}
+.dock-cards p{margin:4px 0 0;}
+@media(max-width:640px){.dock-meter{top:46px;right:6px;padding:4px 5px;max-width:48%}.dock-meter b{font-size:.72rem}.dock-meter span{font-size:.65rem}.dock-cards{grid-template-columns:1fr}}
+.clean-clip .dock-meter{top:77px;right:18px}
