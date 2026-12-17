@@ -63,6 +63,7 @@ export * from "./drawing/title-block-definition";
 export * from "./drawing/title-block";
 export * from "./drawing/title-block-fit";
 export * from "./project-parameters";
+export * from "./project-publication";
 export * from "./construction/calendar-review";
 export * from "./annotation/keynotes";
 export * from "./drawing/insulation";

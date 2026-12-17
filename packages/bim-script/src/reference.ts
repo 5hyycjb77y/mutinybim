@@ -2326,6 +2326,24 @@ export type CalendarTermOutcome =
   | { readonly status: "estimated"; readonly earliest: string; readonly latest: string };
 export type ReviewedCalendarTerm = Pick<AudienceCalendarTerm, "id" | "label" | "terms" | "source" | "rule"> & { readonly outcome: CalendarTermOutcome; readonly eventSource?: CalendarSource };
 export interface AudienceCalendarReview { readonly audience: string; readonly dates: readonly ReviewedCalendarTerm[] }
+export type PublicationField = "client_address" | "site_location" | "official_contact" | "contract_id" | "drawing_project_code";
+export interface PublicationSource {
+  readonly documentId: string; readonly revision: string; readonly digest: string;
+  readonly locator: { readonly kind: "page"; readonly page: number } | { readonly kind: "record"; readonly key: string };
+}
+export type PublicationClaim = { readonly field: PublicationField; readonly source: PublicationSource } & (
+  | { readonly state: "masked" }
+  | { readonly state: "unconfirmed"; readonly aliasOf?: PublicationField }
+  | { readonly state: "confirmed"; readonly use: "registry-only" | "draft-paper"; readonly value: string; readonly reviewRef: string }
+);
+export interface PublicationDraft { readonly number: string; readonly name: string }
+export interface PublicationMetadataInput { readonly claims: readonly PublicationClaim[]; readonly draft?: PublicationDraft }
+export interface PublicationMetadataReview {
+  readonly status: "review-only"; readonly modelId: string; readonly baseRevision: number; readonly digest: string;
+  readonly fields: readonly { readonly field: PublicationField; readonly label: string; readonly state: "masked" | "unconfirmed" | "confirmed" | "missing";
+    readonly source?: PublicationSource; readonly aliasOf?: PublicationField; readonly use?: "registry-only" | "draft-paper"; readonly value?: string; readonly reviewRef?: string }[];
+  readonly draft?: PublicationDraft & { readonly fields: Readonly<Record<string, string>> };
+}
 export interface ScheduleBaselinePin { readonly id: string; readonly revision: string; readonly digest: string }
 export type ScheduleCalendarWindow = { readonly kind: "dated"; readonly start: string; readonly endExclusive: string } | { readonly kind: "unresolved"; readonly reason: "lane_anchor_outside_calendar" | "start_outside_calendar" | "end_outside_calendar" };
 export interface ScheduleRelativeBand { readonly id: string; readonly label: string; readonly phase: "pre_implementation" | "implementation"; readonly start: number; readonly endExclusive: number }
