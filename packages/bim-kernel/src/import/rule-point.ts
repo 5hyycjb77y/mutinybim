@@ -34,10 +34,14 @@ export interface ImportRuleContext {
   level(product: ImportProduct): Level | null;
   /** The mapped level of a stated storey, without a fallback to the product's own level. */
   levelForStorey?(sourceId: string): Level | null;
+  /** The level (the model's, or one this import adds) nearest a height, within `withinMm` of it; null: none. Absent: the rule can't ask. */
+  levelAt?(elevationMm: number, withinMm: number): Level | null;
   /** Where a record of this class on that level lives. */
   partition(level: Level): Partition;
   /** A record another product already became in this import (a door's host wall), or an element of the model. */
   converted(sourceId: string): BimElement | null;
+  /** A product of the file by its id (the element a door's opening is cut in), to name it in a reason. Null: the reader left it out. */
+  product?(sourceId: string): ImportProduct | null;
   /**
    * What the file joins a connection point to: each far point with the product it is on (a fitting reads the runs
    * its openings join). Empty when the file joins it to nothing; a far point on a product the reader left out is
@@ -95,6 +99,11 @@ export interface ImportGroupContext {
   converted(sourceId: string): BimElement | null;
   /** A record of the plan as it stands (a converted part's type), or one the model already has. */
   record(id: ElementId): BimElement | undefined;
+  /**
+   * The connector a converted part's port became, by the product's and the port's ids in the file. Null: that port
+   * didn't become a connector here, or the part's rule doesn't say. Absent: this context can't tell.
+   */
+  connectorOf?(productSourceId: string, portId: string): string | null;
   /**
    * Values the file gives, in the group's property sets, for the class's fields that a command writes (a field
    * whose `ifc` home is that set and property, and whose writer is `command`): each with the command's argument

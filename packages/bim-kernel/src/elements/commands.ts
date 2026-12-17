@@ -28,14 +28,14 @@ import { elementTypeSize, starterElementType, starterTypeRecord } from "./starte
 import { WALLS_END_ATTACHMENT_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "../contract-features";
 import { executeLineEndCommand, isLineEndCommand, lineEndCommandSchemas } from "../joins/end-commands";
 import { currentSchemaVersion } from "../schema-version/registry";
-import { draftElements } from "../store";
+import { draftElements, elementsOfKind } from "../store";
 import { strictCommands } from "../strict-commands";
 import { GLOBAL_PARTITION } from "../partition";
-import { OPENING_SILL_KEY, hostLineOf, openingSillMm, openingSillProblem } from "../hosting/rows";
+import { OPENING_SILL_KEY, hostLineOf, openingSillMm, openingWallFit } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { asElementId, KNOWN_LOCK_STATES, type BimElement, type ElementId, type ElementTypeElement, type ElementTypeSize, type ModelState, type Opening, type ParamValue, type PartInstance, type Vec2 } from "../types";
 import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCoreWritable, elementName, peerReads, isClassifiedElement, isCoreElement, type ClassifiedElement, type CoreElement, type ElementCoreKind } from "./feature";
-import { CREATE_COMMAND_TYPES, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
+import { CREATE_COMMAND_TYPES, checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
 import { withLockChange } from "./lock";
 import { upgradeToElementCore } from "./upgrade";
 import { ELEMENTS_LINKED_COPY_FEATURE } from "../reference-geometry/linked-copy-feature";
@@ -264,6 +264,24 @@ function valuesTarget(reader: TrackedReader, id: string): CoreElement | Classifi
 }
 
 /**
+ * Where a key that isn't a pack parameter (`<pack>.<name>`) is set on a part, named exactly (#1307): an instance
+ * parameter of the part's type is set on the part with set_parameters scope "instance"; a type parameter with
+ * scope "type" (every part of that type changes); a key the type doesn't define is neither.
+ */
+function partTypeParameterRefusal(model: ModelState, part: PartInstance, key: string): string {
+  const type = model.elements[part.typeId];
+  const def = type?.kind === "part_type" ? type.definition : undefined;
+  const call = (scope: "instance" | "type") => `set_parameters { id: "${part.id}", scope: "${scope}", values: { ${key}: … } }`;
+  if (def?.instanceParams.some((p) => p.name === key)) {
+    return `${key} is an instance parameter of ${elementName(part)}'s type: each part keeps its own value. Set it with ${call("instance")}`;
+  }
+  if (def?.typeParams.some((p) => p.name === key)) {
+    return `${key} is a type parameter of ${elementName(part)}: it changes every part of type ${def.typeName}. Set it with ${call("type")}`;
+  }
+  return `${key} isn't a parameter of ${elementName(part)}'s type${def ? ` (${def.typeName})` : ""}, and isn't a pack parameter (<pack>.<name>); add it to the type, or name the pack parameter`;
+}
+
+/**
  * A part's `values` hold its type's instance parameters (set_parameters) and,
  * beside them, pack parameters (`PARAMETER_SET_POINT`) that apply to the
  * part's class: its explicit class, else what the class registry in force
@@ -279,7 +297,7 @@ function packPartValueRefusal(model: ModelState, part: PartInstance, key: string
   if (isKernelMaterialValueKey(key)) {
     return validateKernelMaterialValue(key, value);
   }
-  if (!PACK_PARAMETER_KEY.test(key)) return `${key} is a parameter of ${elementName(part)}'s type; set it with set_parameters`;
+  if (!PACK_PARAMETER_KEY.test(key)) return partTypeParameterRefusal(model, part, key);
   const registry = withPackParameters(builtinRegistry());
   const classes = part.classId !== undefined ? [part.classId] : registry.listClasses().filter((c) => recognizes(c, part, model.elements)).map((c) => c.id);
   const field = classes.map((c) => registry.field(c, key)).find((f) => f !== undefined);
@@ -358,6 +376,56 @@ function without<T extends CoreElement | ClassifiedElement>(el: T, key: CoreFiel
 }
 
 type PlacementInput = z.infer<typeof geometricPlacementSchema>;
+
+/** What every record keeps when it moves, whatever its add-on returns: a move is not a new element. */
+const KEPT_ON_MOVE = ["partition", "provenance", "groupId", "phaseCreated", "phaseDemolished"] as const;
+
+/**
+ * An add-on kind's record moved on its own level (Mike's idea bank #254). The command checks the destination: a
+ * placement the kind takes, a level that exists and is the record's own. The kind's `create.relocate` moves the saved
+ * record and checks it by its own rules against what that record keeps, such as an imported riser count. The record
+ * keeps its id, zone, group, phases and source; nothing that refers to it has to change. A kind without `relocate` is
+ * refused. Null when `el` is not an add-on kind with a create face.
+ */
+function relocatedAddOnRecord(reader: TrackedReader, el: BimElement, p: PlacementInput, heightMm: number | undefined): BimElement | null {
+  const face = kindRowOf(el.kind)?.create;
+  if (!face || isCoreElement(el) || isClassifiedElement(el)) return null;
+  const what = el.kind.replace(/^[a-z0-9_]+\./, "").replace(/_/g, " ");
+  if (p.kind === "path" || !face.placements.includes(p.kind)) {
+    refuse("invalid_value", `A ${what} is placed as ${face.placements.map((k) => (k === "area" ? "an area" : `a ${k}`)).join(" or ")}, not ${p.kind === "area" ? "an area" : `a ${p.kind}`}`, [el.id]);
+  }
+  // The add-on receives only plan geometry for lines and areas. Never discard a requested alignment or span direction.
+  if (p.kind === "line" && (p.lateral !== "center" || p.vertical !== "bottom")) {
+    refuse("invalid_value", `To move this ${what}, use lateral "center" and vertical "bottom"`, [el.id]);
+  }
+  if (p.kind === "area" && (p.vertical !== "bottom" || p.spanDirectionDeg !== undefined)) {
+    refuse("invalid_value", `To move this ${what}, use vertical "bottom" and omit the span direction`, [el.id]);
+  }
+  const offAxis =
+    heightMm !== undefined ||
+    (p.kind === "line" && (p.startOffsetMm !== 0 || p.endOffsetMm !== 0 || (p.rollDeg ?? 0) !== 0 || (p.topOffsetMm ?? 0) !== 0 || p.topLevelId !== undefined || p.topSurface !== undefined || p.baseSurface !== undefined)) ||
+    (p.kind === "point" && (p.offsetMm !== 0 || (p.topOffsetMm ?? 0) !== 0 || p.topLevelId !== undefined)) ||
+    (p.kind === "area" && (p.offsetMm !== 0 || p.slope !== undefined));
+  if (offAxis) refuse("invalid_value", `A ${what}'s height, offsets and slope are set by the add-on that defines it; give only its level and plan points here`, [el.id]);
+  // As `checkPlacement` does for core kinds: an add-on may fall back to the id it was given, so check it is a level first.
+  if (reader.find(asElementId(p.levelId))?.kind !== "level") refuse("element_not_found", `A ${what} can't be placed on ${p.levelId}: it isn't a level in this model`, [el.id]);
+  const savedLevel: unknown = (el as unknown as { readonly levelId?: unknown }).levelId;
+  if (savedLevel !== p.levelId) refuse("invalid_value", `A ${what} moves on its own level (${String(savedLevel)}); to put it on ${p.levelId}, delete it and draw it again there`, [el.id]);
+  if (!face.relocate) refuse("invalid_value", `The add-on that defines ${what}s doesn't say how to move one; delete it and draw it again where you want it`, [el.id]);
+  const placement = checkedKindPlacement(p, el.id);
+  const moved = face.relocate(el, placement, reader.model.elements, (id, span) => reader.trackPlacementRead(asElementId(id), span));
+  if ("refused" in moved) refuse("invalid_value", moved.refused, [el.id]);
+  if (moved.kind !== el.kind || (moved as unknown as { readonly levelId?: unknown }).levelId !== savedLevel) {
+    refuse("invalid_value", `The add-on that defines ${what}s returned a different kind or level for a move; nothing was moved`, [el.id]);
+  }
+  const saved = el as unknown as Readonly<Record<string, unknown>>;
+  const out: Record<string, unknown> = { ...moved, id: el.id, version: el.version, authoredRev: el.authoredRev };
+  for (const key of KEPT_ON_MOVE) {
+    if (saved[key] === undefined) delete out[key];
+    else out[key] = saved[key];
+  }
+  return out as unknown as BimElement;
+}
 
 /** The command's placement with its level ids as element ids. */
 function toPlacement(p: PlacementInput): GeometricPlacement {
@@ -442,12 +510,10 @@ function checkResizedOpening(opening: Opening, nextWidth: number, nextHeight: nu
   if (opening.offset - nextWidth / 2 < 0 || opening.offset + nextWidth / 2 > len) {
     refuse("invalid_value", `The ${what} would be ${lengthText(nextWidth, units)} wide and wouldn't fit on its wall (${lengthText(len, units)} long). Move it along the wall or pick a narrower type`, [opening.id, host.id]);
   }
-  const sillVal = opening.values?.[OPENING_SILL_KEY];
-  if (typeof sillVal === "number" && host.kind === "wall") {
-    const why = openingSillProblem(what, sillVal, nextHeight, `wall ${host.id}`, host.height, units);
-    if (why) refuse("invalid_value", why, [opening.id, host.id]);
-  }
-  const newLo = openingSillMm(opening, working);
+  const { sillMm: newLo, problem } = openingWallFit(opening, working, {
+    what, heightMm: nextHeight, hostName: `wall ${host.id}`, hostHeightMm: host.kind === "wall" ? host.height : null, units,
+  });
+  if (host.kind === "wall" && problem) refuse("invalid_value", problem, [opening.id, host.id]);
   const newHi = newLo + nextHeight;
   for (const siblingId of hostedIds(working, host.id)) {
     if (siblingId === opening.id) continue;
@@ -519,12 +585,13 @@ function applyElementType(
       return { next: { ...typed, size: { x, y }, ...(height !== undefined ? { height } : {}) }, resized };
     }
     case "opening": {
-      if (sameType || (size?.widthMm === undefined && size?.heightMm === undefined)) return { next: typed, resized: false };
-      const nextWidth = size.widthMm !== undefined ? roundDim(size.widthMm) : typed.width;
-      const nextHeight = size.heightMm !== undefined ? roundDim(size.heightMm) : typed.height;
-      if (nextWidth !== typed.width || nextHeight !== typed.height) {
+      if (sameType) return { next: typed, resized: false };
+      const nextWidth = size?.widthMm !== undefined ? roundDim(size.widthMm) : typed.width;
+      const nextHeight = size?.heightMm !== undefined ? roundDim(size.heightMm) : typed.height;
+      const resized = nextWidth !== typed.width || nextHeight !== typed.height;
+      if (resized || (base.kind === "opening" && openingSillMm(typed, working) !== openingSillMm(base, working))) {
         checkResizedOpening(typed, nextWidth, nextHeight, working, model);
-        return { next: { ...typed, width: nextWidth, height: nextHeight }, resized: true };
+        return { next: { ...typed, width: nextWidth, height: nextHeight }, resized };
       }
       return { next: typed, resized: false };
     }
@@ -780,7 +847,11 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         for (const el of targets) {
           const base = current(el);
           if (command.typeId === null) {
-            write(el, clearElementType(base));
+            const cleared = clearElementType(base);
+            if (base.kind === "opening" && cleared.kind === "opening" && openingSillMm(cleared, working) !== openingSillMm(base, working)) {
+              checkResizedOpening(cleared, cleared.width, cleared.height, working, model);
+            }
+            write(el, cleared);
             continue;
           }
           const applied = applyElementType(base, asElementId(command.typeId), newType, drawnSize, working, model);
@@ -828,6 +899,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           }
           return merged;
         };
+        const openingSillEdits = new Map<ElementId, Opening>();
+        const changedSillTypes = new Set<ElementId>();
         for (const el of targets) {
           if (el.kind === "part") {
             const effValues = resolveChangesFor(el, el.values);
@@ -873,20 +946,52 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             if (v === null) delete values[k];
             else values[k] = v;
           }
-          // A door or window's sill has to leave it inside its wall.
+          const next = Object.keys(values).length === 0 ? without(base, "values") : { ...base, values };
+          write(el, next);
           const sill = effValues[OPENING_SILL_KEY];
-          if (base.kind === "opening" && sill !== undefined && sill !== null) {
-            const host = reader.find(asElementId(base.hostId));
-            const what = `${base.openingType.replace(/_/g, " ")}${base.mark ? ` ${base.mark}` : ""}`;
-            const why = typeof sill === "number" ? openingSillProblem(what, sill, base.height, host && (isCoreElement(host) || isClassifiedElement(host)) ? elementName(host) : "its wall", host?.kind === "wall" ? host.height : null, unitSystemOf(model)) : `The ${what}'s sill height is a length in mm`;
-            if (why) refuse("invalid_value", why, [base.id]);
+          if (next.kind === "opening" && sill !== undefined) {
+            if (sill === null && next.typeId !== undefined) reader.find(next.typeId);
+            openingSillEdits.set(next.id, next);
+          } else if (next.kind === "element_type" && sill !== undefined && next.values?.[OPENING_SILL_KEY] !== base.values?.[OPENING_SILL_KEY]) {
+            changedSillTypes.add(next.id);
           }
-          write(el, Object.keys(values).length === 0 ? without(base, "values") : { ...base, values });
+        }
+        // A clear may inherit from a type also edited by this command. Check
+        // wall fit against the complete draft before returning any writes.
+        if (changedSillTypes.size > 0) {
+          // Query the kind index once for the batch. An explicit sill masks the type.
+          for (const opening of elementsOfKind(working, "opening")) {
+            if (opening.typeId === undefined || !changedSillTypes.has(opening.typeId) || opening.values?.[OPENING_SILL_KEY] !== undefined) continue;
+            reader.find(opening.id);
+            openingSillEdits.set(opening.id, opening);
+          }
+        }
+        for (const opening of openingSillEdits.values()) {
+          const host = reader.find(asElementId(opening.hostId));
+          const what = `${opening.openingType.replace(/_/g, " ")}${opening.mark ? ` ${opening.mark}` : ""}`;
+          const { problem } = openingWallFit(opening, working, {
+            what,
+            heightMm: opening.height,
+            hostName: host && (isCoreElement(host) || isClassifiedElement(host)) ? elementName(host) : "its wall",
+            hostHeightMm: host?.kind === "wall" ? host.height : null,
+            units: unitSystemOf(model),
+            rejectNonLengthSill: true,
+          });
+          if (problem) refuse("invalid_value", problem, [opening.id]);
         }
         summary = `Set ${plural(totalKeys, "value")} on ${plural(targets.length, "element")}`;
         break;
       }
       case "set_element_placement": {
+        const raw = reader.get(asElementId(command.elementId));
+        if (command.placement !== null && !isCoreElement(raw)) {
+          const moved = relocatedAddOnRecord(reader, raw, command.placement, command.heightMm);
+          if (moved) {
+            write(raw as never, moved as never);
+            summary = `Placed ${command.elementId} again`;
+            break;
+          }
+        }
         const el = core()[0];
         if (!el) refuse("element_not_found", `${command.elementId} doesn't exist`);
         const base = current(el);

@@ -32,10 +32,26 @@ export function blankModel(modelId: string): ModelState {
   return { ...made.model, revision: 0 as ModelState["revision"] };
 }
 
+// The installed sample is the same for every new model. Cache only a serialized
+// copy of the built-in seed. Neither a preview nor a customer's live model can
+// mutate the template or share nested records with a subsequent creation.
+let sampleContents: string | undefined;
+function sampleModel(modelId: string): ModelState {
+  if (sampleContents === undefined) {
+    const seed = createShowcaseDemoModel("starter-template-showcase");
+    const { modelId: templateId, ...contents } = seed;
+    const encoded = canonicalJson(contents);
+    // Rebuild with the actual id if a future seed embeds self-references.
+    sampleContents = encoded.includes(templateId) ? "" : encoded;
+  }
+  if (!sampleContents) return createShowcaseDemoModel(modelId);
+  return { ...JSON.parse(sampleContents) as Omit<ModelState, "modelId">, modelId };
+}
+
 /** The hosted app's two registered starters, used for both creation and discovery. */
 const STARTERS = {
   blank: { label: "A blank model", build: blankModel },
-  sample: { label: "The sample building showcase", build: createShowcaseDemoModel },
+  sample: { label: "The sample building showcase", build: sampleModel },
 } as const;
 
 export type StarterKind = keyof typeof STARTERS;
@@ -257,6 +273,7 @@ interface Open {
 
 export class ModelStore {
   private readonly open = new Map<string, Promise<Open>>();
+  private stopping = false;
 
   constructor(
     private readonly dir: string,
@@ -340,6 +357,7 @@ export class ModelStore {
     });
     const opened: Open = { host, saver, stopSaving, copyShares: saved.copyShares, saving: Promise.resolve() };
     started.opened = opened;
+    if (this.stopping) saver.stop("stopping");
     return opened;
   }
 
@@ -357,7 +375,7 @@ export class ModelStore {
   }
 
   /** Existing project grants reach the root; the shared lineage rules decide each copy. */
-  async copyAdmission(baseModelId: string, modelId: string, personId: string, canEditRoot: boolean): Promise<{ readonly lineage: PrincipalLineage; readonly canWrite: boolean; readonly name: string } | null> {
+  async copyAdmission(baseModelId: string, modelId: string, personId: string, canEditRoot: boolean): Promise<{ readonly lineage: PrincipalLineage; readonly canWrite: boolean; readonly role: string; readonly name: string } | null> {
     const opened = await this.served(baseModelId);
     const chain = await opened.host.chainOf(modelId);
     const here = chain?.[0];
@@ -367,7 +385,7 @@ export class ModelStore {
     });
     const rights = rightsOf(chain);
     const mine = rightsOn(rights, here.lineage.id);
-    return mine.has("read") ? { lineage: { lineageId: here.lineage.id, personId, rights, rightsOf }, canWrite: mine.has("edit"), name: here.lineage.name } : null;
+    return mine.has("read") ? { lineage: { lineageId: here.lineage.id, personId, rights, rightsOf }, canWrite: mine.has("edit"), role: here.lineage.role, name: here.lineage.name } : null;
   }
 
   /** Copy access settings are visible only to each private working copy's creator. */
@@ -477,6 +495,15 @@ export class ModelStore {
     const writing = opened.saving.then(async () => { await this.persist(modelId, opened); });
     opened.saving = writing.catch((err: unknown) => console.error("[mutinybim-web] explicit model save failed", { modelId, err }));
     await writing;
+  }
+
+  /** Wake failed writes even when the socket or request being drained is awaiting one. */
+  beginShutdown(): void {
+    this.stopping = true;
+    for (const pending of this.open.values()) {
+      // A failed open already reports its error and has no active saver.
+      void pending.then(({ saver }) => saver.stop("stopping"), () => {});
+    }
   }
 
   /** Waits until every open model's changes are in its file (shutdown). A write that fails now is not tried again. */

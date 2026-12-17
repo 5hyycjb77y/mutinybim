@@ -11,13 +11,19 @@ import {
   HOST_VOID_POINT,
   hostedIds,
   isLiveElement,
+  LINT_SETTINGS_FIRM_ID,
+  LINT_SETTINGS_PROJECT_ID,
+  ORGANIZATION_ROUTING_ZONES_ID,
   relianceOfRecord,
+  serviceLinksByRun,
   slabCutKinds,
   snapToLinkedWallFace,
   surfaceBoundPlacement,
+  withoutInternalNotesOnWire,
   withoutPrivateNote,
   type AudienceWithheld,
   type BimElement,
+  type Changeset,
   type Connection,
   type Level,
   type LinkedOpening,
@@ -29,6 +35,7 @@ import {
   type LinkedWallSnap,
   type ModelSettings,
   type ModelState,
+  type PartInstance,
   type PartTypeDefinition,
   type Revision,
 } from "@permitzip/bim-kernel";
@@ -49,6 +56,8 @@ export interface SliceBranchInfo {
   readonly name: string;
   readonly state: string;
   readonly baseRevision: number;
+  /** #1339: the branch this one was started from; null (or absent, on an older host) when it was started from Main. */
+  readonly parentId?: string | null;
 }
 
 export interface ModelSlice {
@@ -123,7 +132,24 @@ export interface ModelSlice {
   /** Host attests that attached sources (including none) and their placed bounds are exhaustive.
    * Ordinary display/snap sources may be truncated. Absence is not an empty inventory. */
   readonly moveLinkInventoryComplete?: true;
+  /** `reads.undo`: the history an undo step is decided on, read by the host on this slice's branch, or why it couldn't be read. */
+  readonly undo?: ScriptUndoHistory;
 }
+
+/** Most changesets a slice carries for `reads.undo` (the model server's own `undo_history` limit). */
+export const MAX_SLICE_UNDO_CHANGESETS = 300;
+/** How many recent saves `reads: { undo: true }` reads. */
+export const RECENT_UNDO_CHANGESETS = 100;
+
+/**
+ * What `reads.undo` gives a run: the committed changesets on the script's
+ * branch from the declared revision to the slice's revision (oldest first)
+ * and the actor the host runs the script as (an undo may only take back that
+ * actor's own revisions), or the host's reason it couldn't read them.
+ */
+export type ScriptUndoHistory =
+  | { readonly actorId: string; readonly history: readonly Changeset[] }
+  | { readonly refused: string };
 
 /** Options controlling how `sliceModel` builds a script's model slice. */
 export interface SliceModelOptions {
@@ -146,6 +172,11 @@ export interface SliceModelOptions {
   /** Host attests that attached sources (including none) and their placed bounds are exhaustive.
    * Ordinary display/snap sources may be truncated. Absence is not an empty inventory. */
   readonly moveLinkInventoryComplete?: true;
+  /**
+   * `reads.undo`: the history the host read on this branch (or why it couldn't). Every element the
+   * changesets touched joins the slice, so the undo restores and removes against what stands now.
+   */
+  readonly undo?: ScriptUndoHistory;
 }
 
 /** The calculation registry scripts run (pure: no files, no network). */
@@ -193,6 +224,7 @@ const sliceBranchInfoSchema = z.object({
   name: z.string().min(1).max(80),
   state: z.string().min(1).max(40),
   baseRevision: z.number().int().min(0),
+  parentId: z.string().min(1).max(64).nullable().optional(),
 });
 
 const linkedSurfaceElementSchema = z.object({
@@ -200,6 +232,7 @@ const linkedSurfaceElementSchema = z.object({
   name: z.string().max(400),
   ifcClass: z.string().min(1).max(120),
   kind: z.string().max(120),
+  storey: z.string().max(200).nullable().optional(),
   box: z.tuple([
     z.number().finite(),
     z.number().finite(),
@@ -209,14 +242,18 @@ const linkedSurfaceElementSchema = z.object({
     z.number().finite(),
   ]),
   hull: z.array(z.number().finite()).max(512).optional(),
+  wallCuts: z.array(z.object({ zMm: z.number().finite(), segments: z.array(z.number().finite()).max(8192) })).max(64).optional(),
 });
 
 const linkedSurfaceSourceSchema = z.object({
+  linkId: z.string().min(1).max(200).optional(),
   modelId: z.string().min(1).max(200),
   label: z.string().max(400),
   elements: z.array(linkedSurfaceElementSchema).max(50_000),
   revision: z.string().max(200).optional(),
   verifiedEmpty: z.literal(true).optional(),
+  discipline: z.enum(["architecture", "structure", "mep", "other"]).optional(),
+  storeys: z.array(z.object({ name: z.string().max(200), elevationMm: z.number().finite() })).max(500).optional(),
 });
 
 /** For reading a slice a host sent (the runner's input). Elements and settings stay the kernel's to check when commands run. */
@@ -249,6 +286,13 @@ export const modelSliceSchema = z.object({
   seedRevision: z.number().int().min(0).optional(),
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
+  undo: z.union([
+    z.object({
+      actorId: z.string().min(1).max(300),
+      history: z.array(z.custom<Changeset>((v) => typeof v === "object" && v !== null && typeof (v as { revision?: unknown }).revision === "number")).max(MAX_SLICE_UNDO_CHANGESETS),
+    }),
+    z.object({ refused: z.string().min(1).max(2000) }),
+  ]).optional(),
 });
 
 export class ScriptReadError extends Error {
@@ -334,6 +378,8 @@ export function sliceModel(
 ): ModelSlice {
   const includePrivateNotes = options.includePrivateNotes === true;
   const ids = new Set<string>(reads.ids === "selection" ? selection : (reads.ids ?? []));
+  const undo = options.undo;
+  if (undo && "history" in undo) for (const cs of undo.history) for (const id of undoTouched(cs)) ids.add(id);
   const calcs = modelCalcs(model, reads);
   const whole = reads.all === true || calcs.some((c) => c.modelKinds === undefined);
   const calcKinds = new Set(calcs.flatMap((c) => c.modelKinds ?? []));
@@ -355,56 +401,69 @@ export function sliceModel(
     reads.kinds?.includes("run_fitting") ||
     Object.values(elements).some((e) => e.kind === "part" || e.kind === "run_segment" || e.kind === "run_fitting");
   if (hydratePartTypes) {
-    const addPartAndDeps = (partId: string, includeInstance: boolean) => {
-      const part = model.elements[partId];
-      if (part?.kind !== "part") return;
-      if (includeInstance && !elements[part.id]) elements[part.id] = part;
+    const addPartAndDeps = (part: PartInstance) => {
+      elements[part.id] = part;
       const pt = model.elements[part.typeId];
       if (pt?.kind === "part_type" && !elements[pt.id]) elements[pt.id] = pt;
-      if (includeInstance || elements[part.id]) {
-        for (const linkId of Object.values(part.served ?? {})) {
-          const link = model.elements[linkId];
-          if (link?.kind === "service_link" && !elements[link.id]) elements[link.id] = link;
-        }
+      for (const linkId of Object.values(part.served ?? {})) {
+        const link = model.elements[linkId];
+        if (link?.kind === "service_link" && !elements[link.id]) elements[link.id] = link;
       }
+    };
+    const addNeighbor = (id: string) => {
+      if (elements[id]) return;
+      const linked = model.elements[id];
+      if (!isLiveElement(linked)) return;
+      if (linked.kind === "part") addPartAndDeps(linked);
+      else if (linked.kind === "run_segment" || linked.kind === "run_fitting") elements[id] = linked;
     };
     for (const el of Object.values(elements)) {
       if (el.kind === "part") {
-        addPartAndDeps(el.id, false);
-      } else if (el.kind === "run_segment") {
-        if (el.links.start) addPartAndDeps(el.links.start.elementId, true);
-        if (el.links.end) addPartAndDeps(el.links.end.elementId, true);
-      } else if (el.kind === "run_fitting") {
-        for (const p of el.ports) if (p.link) addPartAndDeps(p.link.elementId, true);
+        addPartAndDeps(el);
+        // Moving a part can also edit its attached run. Include it before the
+        // one-hop pass below so validation can see the run's far connection.
+        for (const link of Object.values(el.links ?? {})) addNeighbor(link.elementId);
       }
     }
-    // A run in the slice brings the run pieces it is linked to (the fitting at a segment's end, the
-    // segments on a fitting's ports), so an edit on it is never refused for an open "is connected to
-    // dcw-wc1-f1, which is no longer there" issue the slice made up (a script that read
-    // `run_segment` but not `run_fitting`). One hop only: what the links name, not the whole network.
-    const linkedRunIds: string[] = [];
+    // Snapshot the runs after adding the selected parts' connections. Their
+    // immediate neighbors can be parts, fittings or segments. Stop there.
     for (const el of Object.values(elements)) {
       if (el.kind === "run_segment") {
-        if (el.links.start) linkedRunIds.push(el.links.start.elementId);
-        if (el.links.end) linkedRunIds.push(el.links.end.elementId);
+        if (el.links.start) addNeighbor(el.links.start.elementId);
+        if (el.links.end) addNeighbor(el.links.end.elementId);
         // And the branch fittings it hosts: without them an edit on the run is refused for an open
         // "lists a branch into-…-f2 that isn't on it" issue (MutinyBench RJ-03: a script that read the
         // Level 2 branch by id to tie a lavatory into it).
-        linkedRunIds.push(...el.branches);
+        for (const id of el.branches) addNeighbor(id);
       } else if (el.kind === "run_fitting") {
-        for (const p of el.ports) if (p.link) linkedRunIds.push(p.link.elementId);
+        for (const p of el.ports) if (p.link) addNeighbor(p.link.elementId);
       }
-    }
-    for (const id of linkedRunIds) {
-      if (elements[id]) continue;
-      const linked = model.elements[id];
-      if (linked?.kind === "run_segment" || linked?.kind === "run_fitting") elements[id] = linked;
     }
   }
   // Walk explicit references even across storeys. A levels catalogue alone
   // must not pull in every stair in an unrelated script.
   if (!whole) {
+    // A fitting or a service link can bring a segment into the slice even
+    // when the script never named the segment. Its owners still guard deletion.
+    let owners: ReturnType<typeof serviceLinksByRun> | undefined;
+    const addRunOwners = (span: Extract<BimElement, { kind: "run_segment" }>) => {
+      owners ??= serviceLinksByRun(model.elements);
+      for (const link of owners.get(span.id) ?? []) elements[link.id] = link;
+    };
+    for (const span of Object.values(elements)) if (span.kind === "run_segment") addRunOwners(span);
     const selected = Object.values(elements).filter(el => el.kind !== "level" || ids.has(el.id) || options.arrivalLevelReaders);
+    // An ordinary service edit revalidates its existing assignments. Keep just those
+    // segments in scope, even when the script only asked for parts and service links.
+    for (const link of selected) {
+      if (link.kind !== "service_link") continue;
+      for (const id of link.realizedBy ?? []) {
+        const span = model.elements[id];
+        if (span?.kind === "run_segment" && !elements[id]) {
+          elements[id] = span;
+          addRunOwners(span);
+        }
+      }
+    }
     for (const dep of stairArrivalDependencies(model, selected)) elements[dep.id] = dep;
   }
   const missingArrivalSlabs = new Set<string>();
@@ -518,6 +577,18 @@ export function sliceModel(
   // read sea-level defaults just because a script omitted `"site"` from `reads.kinds`.
   const siteEl = model.elements["site"];
   if (siteEl?.kind === "site" && !elements[siteEl.id]) elements[siteEl.id] = siteEl;
+  // Hydrate persisted project routing-zone policy rules so `checks.routingZones(ctx)` evaluates them
+  // automatically without forcing scripts to include `"organization"` in `reads.kinds`.
+  const routingZonesEl = model.elements[ORGANIZATION_ROUTING_ZONES_ID];
+  if (routingZonesEl?.kind === "organization" && !routingZonesEl.deleted && !elements[routingZonesEl.id]) {
+    elements[routingZonesEl.id] = routingZonesEl;
+  }
+  // The model's stored check rule settings (firm, project) come along by id, so `checks.clashes`,
+  // `checks.rules` and `checks.configureRules` see the same rules whatever the script's reads name.
+  for (const settingsId of [LINT_SETTINGS_FIRM_ID, LINT_SETTINGS_PROJECT_ID]) {
+    const settingsEl = model.elements[settingsId];
+    if (settingsEl?.kind === "service_catalog" && !elements[settingsEl.id]) elements[settingsEl.id] = settingsEl;
+  }
   // Always hydrate model-level Code Study / jurisdiction determinations (so calcs honor adopted
   // editions automatically) plus active determinations anchored to elements or systems already
   // present in the slice (so strict provenance, storybook(), why(), and dependsOn() stay complete
@@ -608,7 +679,9 @@ export function sliceModel(
     settings: model.settings,
     features: [...features],
     addOns: modelAddOns(model),
-    ...(!whole && hasStairs ? { arrivalReads: { missingSlabs: [...missingArrivalSlabs], stories: implicitTop } } : {}),
+    // reads.all can cover a level or zone. Keep the stair evidence even when
+    // the host cannot certify that this snapshot covers the entire model.
+    ...(hasStairs ? { arrivalReads: { missingSlabs: [...missingArrivalSlabs], stories: implicitTop } } : {}),
     ...(Object.keys(partLibrary).length > 0 ? { partLibrary } : {}),
     ...(calcs.length > 0 ? { calcs: calcs.map((c) => c.id) } : {}),
     ...(Object.keys(elements).length === modelElementCount && connections.length === model.connections.length ? { complete: true } : {}),
@@ -619,7 +692,21 @@ export function sliceModel(
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
     ...(options.moveLinkInventoryComplete ? { moveLinkInventoryComplete: true as const } : {}),
     ...(options.linkedSources && options.linkedSources.length > 0 ? { linkedSources: options.linkedSources } : {}),
+    ...(undo ? { undo: "history" in undo ? { actorId: undo.actorId, history: undo.history.map((cs) => historyForSlice(cs, includePrivateNotes)) } : undo } : {}),
   };
+}
+
+/** Every element id a changeset wrote, removed or holds a before-image of. */
+function undoTouched(cs: Changeset): string[] {
+  return [...cs.elements.map((el) => el.id), ...(cs.removedIds ?? []), ...Object.keys(cs.before ?? {})];
+}
+
+/** Project one revision at a time so a long history never needs a single large JSON string. */
+function historyForSlice(cs: Changeset, includePrivateNotes: boolean): Changeset {
+  if (includePrivateNotes && !cs.privateNoteOrigin) return cs;
+  const frame = JSON.stringify(cs);
+  const visible = withoutInternalNotesOnWire(frame, includePrivateNotes);
+  return visible === frame ? cs : JSON.parse(visible) as Changeset;
 }
 
 /** The slice as a model the kernel's commands run on. */
@@ -648,6 +735,7 @@ export interface LinkedModelSummary {
 }
 
 export interface LinkedWallsFilter {
+  readonly cutZMm?: number;
   readonly levelId?: string;
   readonly elevationMm?: number;
   readonly toleranceMm?: number;
@@ -679,6 +767,7 @@ export interface LinkedElementsFilter {
 }
 
 export interface LinkedWallSnapScriptOptions {
+  readonly cutZMm?: number;
   readonly levelId?: string;
   readonly elevationMm?: number;
   readonly toleranceMm?: number;
@@ -694,6 +783,7 @@ export interface SliceReader {
   /** The element when present in the slice, else undefined (no error: for "is it there yet?"). */
   find(id: string): BimElement | undefined;
   /** Every element of a kind the reads name. */
+  ofKind<K extends BimElement["kind"]>(kind: K): Extract<BimElement, { kind: K }>[];
   ofKind(kind: string): BimElement[];
   /** Every live level in the slice, sorted ascending by `elevationMm`. */
   levels(): Level[];
@@ -852,6 +942,12 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
   const reads = slice.reads;
   const all = () => Object.values(current().elements).filter(isLiveElement);
   const sources = (): readonly LinkedSurfaceSource[] => slice.linkedSources ?? [];
+  function ofKind<K extends BimElement["kind"]>(kind: K): Extract<BimElement, { kind: K }>[];
+  function ofKind(kind: string): BimElement[];
+  function ofKind(kind: string): BimElement[] {
+    if (!reads.all && !reads.kinds?.includes(kind) && !(kind === "level" && reads.levels)) throw new ScriptReadError(`This script lists every ${kind}, which its reads don't name. Add "${kind}" to reads.kinds.`);
+    return all().filter((e) => e.kind === kind);
+  }
   return {
     revision: slice.revision,
     get(id) {
@@ -863,10 +959,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
       const el = current().elements[id];
       return isLiveElement(el) ? el : undefined;
     },
-    ofKind(kind) {
-      if (!reads.all && !reads.kinds?.includes(kind) && !(kind === "level" && reads.levels)) throw new ScriptReadError(`This script lists every ${kind}, which its reads don't name. Add "${kind}" to reads.kinds.`);
-      return all().filter((e) => e.kind === kind);
-    },
+    ofKind,
     levels() {
       if (!reads.all && !reads.levels && !reads.kinds?.includes("level")) {
         throw new ScriptReadError('This script reads the levels, which its reads don\'t name. Set reads.levels to true (or include "level" in reads.kinds).');
@@ -903,6 +996,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
     linkedWalls(filter = {}) {
       const elevationMm = resolveLinkedElevation(current().elements, filter.levelId, filter.elevationMm);
       return extractLinkedWalls(sources(), {
+        cutZMm: filter.cutZMm,
         ...(elevationMm !== undefined ? { elevationMm } : {}),
         ...(filter.toleranceMm !== undefined ? { toleranceMm: filter.toleranceMm } : {}),
         ...(filter.modelId !== undefined ? { modelId: filter.modelId } : {}),
@@ -970,6 +1064,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
     snapToLinkedWall(point, opts = {}) {
       const elevationMm = resolveLinkedElevation(current().elements, opts.levelId, opts.elevationMm);
       const walls = extractLinkedWalls(sources(), {
+        cutZMm: opts.cutZMm,
         ...(elevationMm !== undefined ? { elevationMm } : {}),
         ...(opts.toleranceMm !== undefined ? { toleranceMm: opts.toleranceMm } : {}),
         ...(opts.modelId !== undefined ? { modelId: opts.modelId } : {}),

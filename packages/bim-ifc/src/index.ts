@@ -4,7 +4,8 @@
  * class, parameter, service or zone purpose a pack defines exports with no
  * change here. Must not import any host app's code.
  */
-export { BIM_IFC_VERSION, IFC_SCHEMA, exportIfc, type IfcExportCounts, type IfcExportOptions, type IfcExportReport, type IfcExportResult, type IfcZoneHome } from "./export";
+export { BIM_IFC_VERSION, IFC_SCHEMA, exportIfc, exportIfc4Architecture, type IfcExportCounts, type IfcExportOptions, type IfcExportReport, type IfcExportResult, type IfcZoneHome } from "./export";
+export { IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal } from "./schema-ifc4-architecture";
 export { IFC_GUID_PATTERN, MUTINYBIM_IFC_NAMESPACE, derivedIfcGuid, ifcGuidToUuid, isIfcGuid, isUuid, projectNamespace, relationshipIfcGuid, sha1, uuidToIfcGuid, uuidV5 } from "./guid";
 export { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
 export { ParameterHomes, UNMAPPED_PARAMETER_SET, baselineParameterHomes, registryParameterHomes, type ParameterHome } from "./properties";
@@ -16,3 +17,4 @@ export { GeometryReader, IfcReadCancelled, boundsOf, hostFrame, importIfc, lengt
 export { MOVE_PROOF_NOTE, MOVE_PROOF_SET, MOVE_PROOF_SET_VERSION, moveProofProperties, readMoveProofs, reportedVerdict, verdictLabel, type ImportedMoveProof, type MoveProofDriver, type MoveProofElement, type MoveProofRecord, type MoveProofRequirement, type MoveProofVerdict, type ReportedMoveProof } from "./kinematics";
 export { IFC_EXPORT_TARGET, IFC_IMPORT_SOURCE, type IfcTargetOutput } from "./formats";
 export { scoreIfcExport, type IfcExportScore, type IfcKindCount, type IfcScoreFinding, type IfcScoreFindingKind, type ScoreIfcExportOptions } from "./export-score";
+export { IFC_IMPORT_SCORE_FORMAT, IFC_IMPORT_SCORE_LIMITS, compareIfcImportScores, isIfcImportScore, scoreIfcImport, type IfcImportFit, type IfcImportOutcome, type IfcImportScore, type IfcImportScoreChange, type IfcImportScoreComparison, type IfcImportScoreCounts, type IfcImportScoreObject, type IfcImportShapes, type IfcShapeMeasure, type ScoreIfcImportOptions } from "./import-score";

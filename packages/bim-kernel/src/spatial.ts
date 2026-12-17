@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { lengthText, unitSystemOf } from "./display-units";
-import { round, roundVec } from "./geometry";
+import { round, roundVec, tiltedZ } from "./geometry";
 import { viewFloorMm } from "./levels";
+import { inSlabOpening, slabTop } from "./placement/slab-top";
 import { localBounds, paramValue, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
 import { placeClearance, resolveClearances, resolvePositionEnvelopes, type ClearanceFace, type PlacedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
@@ -28,9 +29,24 @@ const idSchema = z.string().min(1).max(200);
 export const HOST_SURFACES = ["slab", "roof"] as const;
 export type HostSurface = (typeof HOST_SURFACES)[number];
 
+const facePoint = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
+
 export const partHostSchema = z.discriminatedUnion("kind", [
-  /** One of our slabs; its top is its level's floor. */
+  /** One of our slabs. Read its face at the part's insertion point. */
   z.object({ kind: z.literal("slab"), elementId: idSchema }).strict(),
+  // Snapshot the oriented finish segment so replay and offline moves need no external IFC.
+  z.object({
+    kind: z.literal("linked_wall_face"),
+    linkedModelId: idSchema,
+    globalId: idSchema,
+    start: facePoint,
+    end: facePoint,
+    // A finish segment may start at a doorway. The full axis survives offline moves.
+    wallAxis: z.object({ start: facePoint, end: facePoint }).strict().optional(),
+    stationMm: z.number().finite().min(0).max(10_000_000),
+    side: z.union([z.literal(1), z.literal(-1)]),
+    faceOffsetMm: z.number().finite().min(-1000).max(1000).optional(),
+  }).strict(),
   /** A linked model's slab or roof. */
   z
     .object({
@@ -75,6 +91,13 @@ export type PartHost = z.infer<typeof partHostSchema>;
 
 /** The protocol feature for a part mounted on a wall's finish face (`PartHost` kind `wall_face`). */
 export const PARTS_WALL_FACE_HOST_FEATURE = "parts:wall_face_host";
+
+export const PARTS_LINKED_WALL_FACE_FEATURE = "parts:linked_wall_face";
+export type LinkedWallHost = Extract<PartHost, { kind: "linked_wall_face" }>;
+
+export function linkedWallFrame(host: LinkedWallHost): WallFaceFrame {
+  return wallFaceFrame({ ...host, thickness: 0 }, host.stationMm, host.side, host.faceOffsetMm);
+}
 
 export interface WallFaceFrame {
   readonly position: Vec2;
@@ -451,6 +474,22 @@ export function resolveMovedWallFacePart(
 ): { readonly position: Vec2; readonly rotationDeg: number; readonly host: PartHost | undefined; readonly changed: boolean } {
   const hasLinks = Boolean(prev.links && Object.keys(prev.links).length > 0);
   const maxDistanceMm = opts.maxDistanceMm ?? 450;
+  if (prev.host?.kind === "linked_wall_face") {
+    const host = prev.host;
+    const { stationMm } = wallStationOf({ ...host, thickness: 0 }, candidatePos);
+    const next = { ...host, stationMm };
+    const frame = linkedWallFrame(next);
+    const distance = Math.hypot(candidatePos.x - frame.position.x, candidatePos.y - frame.position.y);
+    const native = nearestWallFace(model, prev.levelId, candidatePos, { ...opts, maxDistanceMm });
+    if (distance <= maxDistanceMm && (!native || distance <= native.distanceMm) && (!hasLinks || frame.rotationDeg === prev.rotationDeg)) {
+      return { position: frame.position, rotationDeg: frame.rotationDeg, host: next, changed: true };
+    }
+    if (native && (!hasLinks || native.rotationDeg === prev.rotationDeg)) {
+      return { position: native.position, rotationDeg: native.rotationDeg,
+        host: { kind: "wall_face", elementId: native.wallId, side: native.side, stationMm: native.stationMm }, changed: true };
+    }
+    return { position: candidatePos, rotationDeg: prev.rotationDeg, host: undefined, changed: true };
+  }
   if (prev.host?.kind === "wall_face") {
     const snap = nearestWallFace(model, prev.levelId, candidatePos, {
       maxDistanceMm,
@@ -627,8 +666,9 @@ export function lineHostTopMm(model: ModelState, elementId: string, stationMm: n
   return null;
 }
 
-/** Top of the surface a host names, or null when it is gone. */
-export function hostTopMm(model: ModelState, host: PartHost): number | null {
+/** Top of the named host. A sloping slab needs the insertion point to resolve its height. */
+export function hostTopMm(model: ModelState, host: PartHost, point?: Vec2): number | null {
+  if (host.kind === "linked_wall_face") return null;
   if (host.kind === "linked") return host.topMm;
   if (host.kind === "element") return lineHostTopMm(model, host.elementId, host.stationMm);
   if (host.kind === "wall_face") {
@@ -639,10 +679,15 @@ export function hostTopMm(model: ModelState, host: PartHost): number | null {
   }
   const slab = model.elements[host.elementId];
   if (slab?.kind !== "slab") return null;
-  return viewFloorMm(model, slab.partition?.level) ?? 0;
+  if (point && inSlabOpening(slab, point)) return null;
+  const plane = slabTop(slab);
+  if (plane.tilt && !point) return null;
+  const levelId = slab.placement?.kind === "area" ? slab.placement.levelId : undefined;
+  return levelElevation(model, levelId, slab.partition?.level) + tiltedZ(plane.topMm, plane.tilt, point ?? plane.at);
 }
 
 export function hostName(model: ModelState, host: PartHost): string {
+  if (host.kind === "linked_wall_face") return `linked wall ${host.globalId}`;
   if (host.kind === "linked") return `${host.name} (linked)`;
   if (host.kind === "wall_face") {
     const wall = model.elements[host.elementId];
@@ -666,16 +711,16 @@ export function hostState(model: ModelState, part: PartInstance): HostState {
   if (part.planned !== undefined) return { status: "none", label: "Not placed yet", topMm: null, curbMm, gapMm: null };
   if (!part.host) return { status: "none", label: "No host", topMm: null, curbMm, gapMm: null };
   const name = hostName(model, part.host);
-  if (part.host.kind === "wall_face") {
-    const wall = model.elements[part.host.elementId];
+  if (part.host.kind === "wall_face" || part.host.kind === "linked_wall_face") {
+    const wall = part.host.kind === "wall_face" ? model.elements[part.host.elementId] : { ...part.host, kind: "wall" as const, thickness: 0 };
     if (wall?.kind !== "wall") return { status: "missing", label: `Its host ${name} is gone`, topMm: null, curbMm, gapMm: null };
-    const top = hostTopMm(model, part.host);
+    const top = hostTopMm(model, part.host, part.position);
     const expected = wallFaceFrame(wall, part.host.stationMm, part.host.side, part.host.faceOffsetMm ?? 0);
     const gap = round(Math.hypot(part.position.x - expected.position.x, part.position.y - expected.position.y));
     if (gap > SEATED_TOLERANCE_MM) return { status: "floating", label: `${len(gap)} off ${name}`, topMm: top, curbMm, gapMm: gap };
     return { status: "seated", label: `Mounted on ${name}`, topMm: top, curbMm, gapMm: gap };
   }
-  const top = hostTopMm(model, part.host);
+  const top = hostTopMm(model, part.host, part.position);
   if (top === null) return { status: "missing", label: `Its host ${name} is gone`, topMm: null, curbMm, gapMm: null };
   const gap = partBaseMm(model, part) - (top + curbMm);
   const on = `${name}${curbMm > 0 ? ` on a ${len(curbMm)} curb` : ""}`;
@@ -689,7 +734,7 @@ export function hostState(model: ModelState, part: PartInstance): HostState {
  * host's top when it has one, else its level's floor.
  */
 export function partFloorMm(model: ModelState, part: PartInstance): number {
-  const top = part.host ? hostTopMm(model, part.host) : null;
+  const top = part.host ? hostTopMm(model, part.host, part.position) : null;
   if (top !== null) return top;
   const level = model.elements[part.levelId];
   return level?.kind === "level" ? level.elevationMm : 0;
@@ -884,6 +929,10 @@ function insideOutline(p: { readonly x: number; readonly y: number }, poly: read
 export function slabsUnder(model: ModelState, point: { readonly x: number; readonly y: number }): Array<{ readonly id: ElementId; readonly name: string; readonly topMm: number }> {
   return elementsOfKind(model.elements, "slab")
     .filter((s) => s.outline.length >= 3 && insideOutline(point, s.outline))
-    .map((s) => ({ id: s.id, name: hostName(model, { kind: "slab", elementId: s.id }), topMm: viewFloorMm(model, s.partition?.level) ?? 0 }))
+    .flatMap((s) => {
+      const host: PartHost = { kind: "slab", elementId: s.id };
+      const topMm = hostTopMm(model, host, point);
+      return topMm === null ? [] : [{ id: s.id, name: hostName(model, host), topMm }];
+    })
     .sort((a, b) => b.topMm - a.topMm);
 }

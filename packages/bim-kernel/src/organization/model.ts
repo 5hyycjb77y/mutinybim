@@ -4,6 +4,7 @@ import type { BimElement, ElementId, ModelState, Partition, Vec2, ViewElement } 
 import type { DisciplineDef } from "../disciplines/types";
 import type { PackDigest, PackTier } from "../packs/pin";
 import type { OperatingSchedule, PerformanceCurve } from "../performance";
+import type { RoutingZoneRule } from "../policy/routing-zones";
 
 /**
  * Groups and phases: how a model is organised beyond levels and disciplines.
@@ -280,6 +281,8 @@ export interface ProjectParameterEntry {
   /** Stored form: dates YYYY-MM-DD, a choice as listed. */
   readonly value: string;
   readonly def?: { readonly label: string; readonly valueType: "text" | "date" | "choice"; readonly choices?: readonly string[] };
+  /** Evidence kept out of the ordinary title-block default projection. */
+  readonly publication?: import("../project-publication").StoredPublicationEvidence;
 }
 
 /** Peers that store project-embedded operating schedules and shared performance curves (`organization:performance_data_1`). */
@@ -299,6 +302,12 @@ export interface PerformanceCurveEntry {
   readonly curve: PerformanceCurve;
 }
 
+/** Project-level spatial containment and routing-zone policy rules stored in the organization partition. */
+export interface RoutingZoneRulesEntry {
+  readonly type: "routing_zone_rules";
+  readonly rules: readonly RoutingZoneRule[];
+}
+
 export type OrganizationEntry =
   | GroupEntry
   | PhaseEntry
@@ -310,7 +319,8 @@ export type OrganizationEntry =
   | DisciplineSetupEntry
   | ProjectParameterEntry
   | OperatingScheduleEntry
-  | PerformanceCurveEntry;
+  | PerformanceCurveEntry
+  | RoutingZoneRulesEntry;
 
 /** Model-wide: every area loads these, like levels and part types. */
 export const ORGANIZATION_ZONE = "organization";
@@ -320,6 +330,7 @@ export const DEFAULT_GROUP_ID = "grp-general";
 export const DEFAULT_PHASE_ID = "phase-new";
 export const DEFAULT_PHASE_FILTER_ID = "pf-all";
 export const ORGANIZATION_SETTINGS_ID = "organization-settings";
+export const ORGANIZATION_ROUTING_ZONES_ID = "organization-routing-zones";
 
 export const DEFAULT_GROUPS: ReadonlyArray<{ readonly id: string; readonly entry: GroupEntry }> = [
   { id: DEFAULT_GROUP_ID, entry: { type: "group", name: "General", color: "#64748b", description: "Everything not put in another group.", locked: false, defaultVisibility: "show", order: 0 } },
@@ -443,6 +454,8 @@ export interface Organization {
   /** Project-embedded shared performance curves, indexed O(1) by `entry.key`. */
   readonly performanceCurves: readonly Resolved<PerformanceCurveEntry>[];
   readonly performanceCurveByKey: ReadonlyMap<string, Resolved<PerformanceCurveEntry>>;
+  /** Project-level spatial containment and routing-zone policy rules (`policy/routing-zones.ts`). */
+  readonly routingZoneRules: readonly RoutingZoneRule[];
   /** Every stored organization element, by id, deleted ones included (commands edit these). */
   readonly stored: ReadonlyMap<string, OrganizationElementRecord>;
 }
@@ -534,6 +547,10 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
         performanceCurves,
         performanceCurveByKey: new Map(performanceCurves.map((c) => [c.entry.key, c])),
       };
+    })(),
+    routingZoneRules: (() => {
+      const rec = stored.get(ORGANIZATION_ROUTING_ZONES_ID);
+      return rec && !rec.deleted && rec.entry.type === "routing_zone_rules" ? rec.entry.rules : [];
     })(),
     stored,
   };

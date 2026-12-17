@@ -13,10 +13,10 @@ import type { LinkedReaders, RuleContext, RuleDef } from "../registry";
  */
 
 const MM_PER_IN = 25.4;
-const MM_PER_FT = 304.8;
 /** Surfaces this far below a part's base still count as "its level" (a diffuser hung 9 ft above its floor). */
 const BAND_BELOW_MM = 6000;
 const BAND_ABOVE_MM = 300;
+const MM_PER_FT = 304.8;
 const SURFACE_REACH_MM = 200 * MM_PER_FT;
 const CEILING_REACH_MM = 150;
 /** A base sunk deeper than this is not "buried"; it is on the level below. */
@@ -213,7 +213,8 @@ export const placementRules: readonly RuleDef[] = [
       if (band.length === 0) return;
       const inside = ctx.surfacesAt(p.cx, p.cy).some((s) => inBand(s, p.bottom) && !isSiteSurface(s));
       if (inside) return;
-      // Rooms alone are where someone traced, not the building's edge: say what was compared.
+      // Slabs and traced rooms can both be partial. Their nearest edge measures
+      // the gap in modeled coverage, not the distance to a safe placement.
       const roomsOnly = band.every((s) => s.kind === "room" || s.kind === "space");
       let nearest: Surface | null = null;
       let d = Infinity;
@@ -225,17 +226,15 @@ export const placementRules: readonly RuleDef[] = [
         }
       }
       const name = ctx.name(el.id);
-      const units = unitSystemOf(ctx.model);
-      const distance = lengthText(d, units);
-      const moveBackMm = (feet(d) + 1) * MM_PER_FT;
+      const distance = lengthText(d, unitSystemOf(ctx.model));
       ctx.emit({
         rule: "outside-building",
         severity: "error",
         elementIds: [el.id],
         ...(nearest?.linked ? { linked: [nearest.linked] } : {}),
         at: at(ctx, p),
-        message: clip(roomsOnly ? `${name} is outside every room on its level: ${distance} past ${nearest ? surfaceLabel(nearest) : "the nearest room"}` : `${name} is outside the building: ${distance} past the edge of ${nearest ? surfaceLabel(nearest) : "the nearest floor or roof"}`),
-        fix: { tool: "bim_move_elements", hint: clip(`move ${name} at least ${lengthText(moveBackMm, units, { round: "up" })} back over ${nearest ? surfaceLabel(nearest) : "the building"}`, 120) },
+        message: clip(roomsOnly ? `${name} is outside every room on its level: ${distance} past ${nearest ? surfaceLabel(nearest) : "the nearest room"}` : `${name} is outside the modeled footprint, ${distance} past the edge of ${nearest ? surfaceLabel(nearest) : "the nearest floor or roof"}`),
+        fix: { tool: "bim_move_elements", hint: "Verify model coverage and alignment on this level before moving the equipment." },
       });
     },
   },

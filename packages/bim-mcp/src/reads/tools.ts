@@ -232,7 +232,7 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
           }
           const linkedModels = summarizeLinkedModelsForSummary(model, linkedSources);
           return text({
-            ...summarizeModel(model),
+            ...summarizeModel(model, args.level || args.zone ? "visible-slice" : "whole-model"),
             ...(servedFrom.count > 0 ? { serviceLinks: servedFrom } : {}),
             ...(linkedModels.length > 0 ? { linked_models: linkedModels } : {}),
             ...branchBlock,
@@ -261,10 +261,10 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
         ...area,
         kinds: z.array(z.enum([...ELEMENT_KINDS, "submittal", "divergence"] as const)).max(ELEMENT_KINDS.length + 2).optional(),
         class: z.string().min(1).max(120).optional().describe("A class id (built-in, add-on or firm, e.g. mep.receptacle): its elements and its subclasses'."),
-        discipline: z.enum(DISCIPLINES).optional(),
+        discipline: z.enum([...DISCIPLINES, "documentation"] as const).optional(),
         ids: z.array(z.string().min(1).max(200)).max(200).optional(),
         limit: z.number().int().min(1).max(500).optional(),
-        why: z.boolean().optional().describe("Also why each listed element is here: the code requirements it serves, with citations and each requirement's id (first 25)."),
+        why: z.boolean().optional().describe("Explain the first 25 elements. Requirements include IDs. Direct manual citations report the project's recorded status only."),
         if_removed: z.array(z.string().min(1).max(200)).max(50).optional().describe("Element ids: what code requirements re-open, and the quantity changes, if they were taken out. Nothing changes."),
       },
     },
@@ -336,7 +336,7 @@ export function registerBimNetworkReadTools(server: McpServer, rawHost: ReadTool
     async (args, extra) => {
       try {
         const targetArgs = validateBranchModelArgs(args);
-        return await host.withArea(extra, targetArgs, async (s) => text(validationIssues(s.model(), args.limit)));
+        return await host.withArea(extra, targetArgs, async (s) => text(validationIssues(s.model(), args.limit, args.level || args.zone ? "visible-slice" : "whole-model")));
       } catch (err) {
         return explain(err, "bim_validation_issues");
       }

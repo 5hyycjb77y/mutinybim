@@ -1,3 +1,4 @@
+import type { TitleBlockFitRecord } from "./title-block-fit";
 import type { SheetImage } from "../annotation/figures";
 import { lengthText, unitSystemOf } from "../display-units";
 import { elementValues, recordsOfKinds } from "../store";
@@ -90,6 +91,8 @@ export type Primitive =
       /** Keep vivid ink colour even when printing a monochrome/black-only sheet (used for review markups). */
       readonly preserveColor?: boolean;
       readonly markupId?: string;
+      /** Only the foreground review stroke carries its paper label. */
+      readonly markupLabel?: import("../annotation/markups").MarkupLabel;
     } & Pick<PrimitiveStyle, "color"> &
       PrimitiveOwner)
   | ({
@@ -255,6 +258,13 @@ export interface SheetScene {
   readonly itemBounds?: Readonly<Record<string, SheetItemBox>>;
   /** Paper-space model clip regions keyed by `Primitive.clipId` so SVG and PDF enforce viewport crop boundaries. */
   readonly clipRegions?: Readonly<Record<string, SheetClipRegion>>;
+  /**
+   * Title block values the drawer wrapped or shrank to fit their slot, or could
+   * not fit even at the legible minimum (`fits: false`; `title-block-fit.ts`).
+   * Absent: every value printed on one line at its own size. The SVG and PDF
+   * writers draw the scene's text as it is; Print Proof reads this.
+   */
+  readonly titleBlockFits?: readonly TitleBlockFitRecord[];
   /** True when 2D plan line crossing breaks have already been applied to this scene (prevents redundant work in PDF export). */
   readonly crossingsBroken?: boolean;
 }
@@ -395,14 +405,21 @@ export function buildSheetScene(model: ModelState, def: SheetDefinition): SheetS
     }
     switch (el.kind) {
       case "run_segment":
-        drawRunSegment(model, el, line, (at, text, size) => {
-          const paperAt = toPaper(at);
-          tags.push({ elementId: el.id, ref: "centerline_mid", text, at: paperAt });
-          prims.push({ kind: "text", at: paperAt, text, size, anchor: "middle" });
-        }, def.scale);
+        drawRunSegment(
+          model,
+          el,
+          line,
+          (at, text, size) => {
+            const paperAt = toPaper(at);
+            tags.push({ elementId: el.id, ref: "centerline_mid", text, at: paperAt });
+            prims.push({ kind: "text", at: paperAt, text, size, anchor: "middle" });
+          },
+          def.scale,
+          { detail: "medium" },
+        );
         break;
       case "run_fitting":
-        drawRunFitting(model, el, line);
+        drawRunFitting(model, el, line, false, def.scale, { detail: "medium" });
         break;
       case "part":
         drawPartSymbol(

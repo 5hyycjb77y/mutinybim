@@ -1,7 +1,7 @@
 'use client'
 
 import { Check, CircleAlert, Pipette, X } from 'lucide-react'
-import { defaultPipeSpec, inPerFtLabel, isGravity, minSlopeFor, pipeTurnAngles, runSlopeAngles, type Level, type SystemKind } from '@permitzip/bim-kernel'
+import { defaultPipeSpec, inPerFtLabel, isGravity, minSlopeFor, takesSlope, pipeTurnAngles, runSlopeAngles, type Level, type SystemKind } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Button } from '../ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '../ui/field'
@@ -40,6 +40,8 @@ function angleText(a: number): string {
 
 /** The slope the system's rule gives this size, in words. */
 function systemSlopeText(c: RouteChoices, kind: SystemKind, systems: readonly ExistingSystem[]): string {
+  // A vent has no slope rule: it stays level unless given one (IPC 905.2 grades it back to the drain).
+  if (!isGravity(kind)) return 'level'
   const n = Number(c.nominalIn)
   if (!Number.isFinite(n) || n <= 0) return 'by size'
   return inPerFtLabel(minSlopeFor(n, systems.find((s) => s.id === c.system && s.kind === kind)?.design?.pipe))
@@ -105,6 +107,8 @@ export function RoutePanel({ choices, onChange, systems, levels, levelId, onLeve
   const typesHere = pipeTypes && choices.kind === 'pipe' && kindNow ? pipeTypes.typesFor(kindNow) : []
   const typeNow = pipeTypes?.chosen(choices) ?? null
   const gravity = choices.kind === 'pipe' && kindNow !== null && isGravity(kindNow)
+  // Drains always fall; a vent falls when given a slope.
+  const graded = choices.kind === 'pipe' && kindNow !== null && takesSlope(kindNow)
   const angles = pipeTypes && typeNow && kindNow ? pipeTypes.bendAngles(choices, kindNow) : []
   const mine = systems.filter((s) => s.domain === choices.kind)
   const size = routeSize(choices)
@@ -311,7 +315,7 @@ export function RoutePanel({ choices, onChange, systems, levels, levelId, onLeve
           </FieldDescription>
         )}
       </Field>
-      {gravity && kindNow && (
+      {graded && kindNow && (
         <FieldGroup className="flex flex-col gap-2" data-testid="route-slope">
           <Field>
             <FieldLabel htmlFor="bm-route-slope">Slope</FieldLabel>
@@ -407,6 +411,25 @@ export function RoutePanel({ choices, onChange, systems, levels, levelId, onLeve
           )}
           {takeoffFamiliesFor(choices).length > 0 && (
             <FamilySelect id="bm-route-takeoff" label="Branch takeoffs" value={choices.takeoffFamily} families={takeoffFamiliesFor(choices)} onChange={(v) => set({ takeoffFamily: v })} testId="route-takeoff" />
+          )}
+          {!gravity && (
+            <Field>
+              <FieldLabel>Branch face</FieldLabel>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={choices.tapFace ?? 'side'}
+                onValueChange={(v) => (v === 'side' || v === 'top' || v === 'bottom') && set({ tapFace: v })}
+                aria-label="Branch takeoff face"
+                data-testid="route-tap-face"
+              >
+                <ToggleGroupItem value="side" data-testid="route-tap-face-side">Side</ToggleGroupItem>
+                <ToggleGroupItem value="top" data-testid="route-tap-face-top">Top</ToggleGroupItem>
+                <ToggleGroupItem value="bottom" data-testid="route-tap-face-bottom">Bottom</ToggleGroupItem>
+              </ToggleGroup>
+              <FieldDescription>Top or Bottom taps a level trunk straight up or down in 2D plan views.</FieldDescription>
+            </Field>
           )}
         </div>
       )}

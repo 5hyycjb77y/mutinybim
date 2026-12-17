@@ -1,5 +1,5 @@
 import { asCeiling, ceilingReference, ceilingSlope } from "../ceilings/read";
-import { beamDimensions } from "../elements/read";
+import { rectangularBeamPrism } from "../elements/beam-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
 import { hostSolidBlocks } from "../hosting/voids";
 import { classSolidsOf, hasClassSolids, type ClassSolidPart } from "../kinds/class-solids-point";
@@ -11,7 +11,7 @@ import type { DetailLevel } from "../part-model/schema";
 import { mountedPositions } from "../part-mount";
 import { placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { localBounds, partToWorld, resolveGeometry, type ResolvedPrimitive } from "../parts";
-import { flatSlabTopOffsetMm } from "../placement/slab-top";
+import { slabTop } from "../placement/slab-top";
 import { wallBodyProfile } from "../placement/surface-bind";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
@@ -495,18 +495,25 @@ function appendLoft(builder: MeshBuilder, r0: Ring, r1: Ring, radialSegments: nu
     }
   }
 
-  const cap = (center: RunPoint, rim: readonly RunPoint[], reverse: boolean) => {
+  const cap = ({ center, shape }: Ring, rim: readonly RunPoint[], reverse: boolean) => {
     const a = sub3(rim[0]!, center), b = sub3(rim[1]!, center);
     const normal = reverse ? cross3(b, a) : cross3(a, b);
     if (Math.hypot(normal.x, normal.y, normal.z) < 1e-9) return;
     const vertex = builder.capVertex(unit3(normal));
-    const middle = vertex(center);
     const ids = rim.map(vertex);
     if (reverse) ids.reverse();
-    for (let i = 0; i < n; i++) builder.addTriangle(middle, ids[i]!, ids[(i+1) % n]!);
+    // Flat ovals can have several collinear rim samples. A fan from one
+    // of those points would produce zero-area triangles on the same edge.
+    if (shape === "oval") {
+      const middle = vertex(center);
+      for (let i = 0; i < n; i++) builder.addTriangle(middle, ids[i]!, ids[(i + 1) % n]!);
+      return;
+    }
+    // Round and rectangular caps need only n - 2 triangles.
+    for (let i = 1; i + 1 < n; i++) builder.addTriangle(ids[0]!, ids[i]!, ids[i + 1]!);
   };
-  if (cap0) cap(r0.center, ring0, true);
-  if (cap1) cap(r1.center, ring1, false);
+  if (cap0) cap(r0, ring0, true);
+  if (cap1) cap(r1, ring1, false);
 }
 
 /**
@@ -978,8 +985,9 @@ function appendElementGeometry(
     case "slab": {
       if (el.outline.length < 3 || !(el.thickness > 0)) return "handled";
       const holes = el.placement?.kind === "area" && el.placement.holes ? el.placement.holes : [];
-      const top = floorMm + flatSlabTopOffsetMm(el);
-      appendPrism(builder, el.outline, holes, top - el.thickness, top);
+      const t = slabTop(el);
+      const top = floorMm + t.topMm;
+      appendPrism(builder, el.outline, holes, top - el.thickness, top, t.tilt, t.tilt);
       return "handled";
     }
     case "ceiling": {
@@ -1012,28 +1020,8 @@ function appendElementGeometry(
       return "handled";
     }
     case "beam": {
-      const d = sub(el.end, el.start);
-      const len = Math.hypot(d.x, d.y);
-      if (len < 1e-6) return "handled";
-      const u = { x: d.x / len, y: d.y / len };
-      const n = perp(u);
-      const { widthMm, depthMm: depth } = beamDimensions(model.elements, el);
-      const halfW = widthMm / 2;
-      const p = el.placement?.kind === "line" ? el.placement : null;
-      const startOff = p?.startOffsetMm ?? 0;
-      const endOff = p?.endOffsetMm ?? 0;
-      const vAlign = p?.vertical ?? "top";
-      const zShift = vAlign === "bottom" ? depth : vAlign === "center" ? depth / 2 : 0;
-      const zTopStart = floorMm + startOff + zShift;
-      const dz = endOff - startOff;
-      const tilt: Tilt | undefined = Math.abs(dz) > 1e-6 ? { at: el.start, rise: { x: (dz / len) * u.x, y: (dz / len) * u.y } } : undefined;
-      const outline = [
-        { x: el.start.x + n.x * halfW, y: el.start.y + n.y * halfW },
-        { x: el.end.x + n.x * halfW, y: el.end.y + n.y * halfW },
-        { x: el.end.x - n.x * halfW, y: el.end.y - n.y * halfW },
-        { x: el.start.x - n.x * halfW, y: el.start.y - n.y * halfW },
-      ];
-      appendPrism(builder, outline, [], zTopStart - depth, zTopStart, tilt, tilt);
+      const block = rectangularBeamPrism(el, { elements: model.elements, floorMm });
+      if (block) appendPrism(builder, block.outline, [], block.z0, block.z1, block.tilt0, block.tilt1);
       return "handled";
     }
     case "run_segment": {
@@ -1055,8 +1043,7 @@ function appendElementGeometry(
         const f = l ? model.elements[l.elementId] : undefined;
         return f?.kind === "run_fitting" && f.family !== undefined;
       });
-      const isHollowShape = el.size.shape === "rect" || el.size.shape === "oval" || el.size.shape === "round" || el.size.shape === "pipe";
-      const piece = isHollowShape && fromLibrary ? straightPiece(model.elements, el) : null;
+      const piece = fromLibrary ? straightPiece(model.elements, el) : null;
       if (piece && piece.lengthMm <= 0) return "handled";
       const s = piece ? lift(piece.start, z) : a;
       const e = piece ? lift(piece.end, z) : b;

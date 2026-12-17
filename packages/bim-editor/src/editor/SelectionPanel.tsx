@@ -3,7 +3,7 @@
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
-import { elementClass, fieldProviderRegistry, quantityText, displayProfileOf, unitSystemOf, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment, type UnitSystem } from '@permitzip/bim-kernel'
+import { elementClass, fieldProviderRegistry, quantityText, displayProfileOf, unitSystemOf, type SheetReference, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment, type UnitSystem } from '@permitzip/bim-kernel'
 import { Button } from '../ui/button'
 import { Field, FieldGroup, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
@@ -12,6 +12,7 @@ import { Separator } from '../ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { linkedSupplyOf, syncLuminaireEmergencyEdits } from './electrical/linked-supply'
 import type { EquipmentParameter } from './equipment-list/parameters'
+import { confirmedExportSource } from './export-3d/saved-export-source'
 import { LinkedElementProperties } from './LinkedElementProperties'
 import { selectionRows } from './selection-rows'
 import type { ModelSession, Selection } from './model-session'
@@ -79,6 +80,7 @@ const MM_PER_INCH = 25.4
  */
 export function SelectionPanel({
   projectId,
+  backgrounds,
   travelViewOpen,
   equipmentParameters,
   selection,
@@ -96,6 +98,7 @@ export function SelectionPanel({
   onPartPositionPreview,
 }: {
   projectId: string
+  backgrounds?: readonly SheetReference[]
   travelViewOpen: boolean
   /** Library fields the part Inspector shows (baseline, firm, project). */
   equipmentParameters: readonly EquipmentParameter[]
@@ -207,6 +210,11 @@ export function SelectionPanel({
         canEdit={canEdit}
         saving={saveLabel}
         onPositionPreview={previewPosition}
+        getTravelModel={() => {
+          const channel = session?.syncChannel()
+          if (!session || !channel || channel.pendingCount()) return null
+          return confirmedExportSource(channel, session.liveModelId(), viewStore.getSnapshot().model?.modelId ?? null)
+        }}
         onShowTravel={travelViewOpen ? showTravel : undefined}
         saveMessage={saveMessage}
         formatValue={(def, value) => session.formatValue(def, value)}
@@ -239,7 +247,7 @@ export function SelectionPanel({
                   onApply={async (command) => session.submitCommand(command, command.label)}
                 />
               )}
-              <PartSpaceProperties projectId={projectId} model={view} part={el} type={definition} canEdit={canEdit} onCommand={(c) => session.submitCommand(c)} />
+              <PartSpaceProperties backgrounds={backgrounds} projectId={projectId} model={view} part={el} type={definition} canEdit={canEdit} onCommand={(c) => session.submitCommand(c)} />
               <MaterialFinishPanel
                 model={view}
                 el={el}

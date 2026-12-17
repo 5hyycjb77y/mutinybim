@@ -1,10 +1,11 @@
 import { lengthText, unitSystemOf } from "../display-units";
 import { ceilingHeightAt } from "../ceilings/ceiling-index";
 import { asCeiling, ceilingLabel } from "../ceilings/read";
-import { modelLevels, viewFloorMm } from "../levels";
+import { modelLevels } from "../levels";
+import { inSlabOpening } from "../placement/slab-top";
 import { containsPoint } from "../spaces/space-geometry";
 import { spaceAt } from "../spaces/space-index";
-import { partBaseMm } from "../spatial";
+import { hostTopMm, partBaseMm } from "../spatial";
 import { recordsOfKinds } from "../store";
 import type { BimElement, ElementId, Level, ModelState, Vec2 } from "../types";
 import { surfaceFaceKinds, surfaceFaceRow, type SurfaceFaceRow } from "./faces";
@@ -34,13 +35,19 @@ export interface LinkedSurfaceElement {
   readonly name: string;
   readonly ifcClass: string;
   readonly kind: string;
+  /** Storey name it is contained in, or null. */
+  readonly storey?: string | null;
   /** World mm: [minX, minY, minZ, maxX, maxY, maxZ]. */
   readonly box: readonly [number, number, number, number, number, number];
   /** Plan hull, flat [x0, y0, x1, y1, …]. Absent: the box's footprint. */
   readonly hull?: readonly number[];
+  /** Host-mm exterior segments [x1,y1,x2,y2,...] at a known plan cut. */
+  readonly wallCuts?: readonly { readonly zMm: number; readonly segments: readonly number[] }[];
 }
 
 export interface LinkedSurfaceSource {
+  /** Stable across revisions of a linked file. */
+  readonly linkId?: string;
   readonly modelId: string;
   readonly label: string;
   readonly elements: readonly LinkedSurfaceElement[];
@@ -57,6 +64,10 @@ export interface LinkedSurfaceSource {
    * and a travel check stays Not proven.
    */
   readonly verifiedEmpty?: true;
+  /** Optional linked-model discipline carried from the host's linked index. */
+  readonly discipline?: string;
+  /** Optional storey elevations carried from the host's linked index. */
+  readonly storeys?: readonly { readonly name: string; readonly elevationMm: number }[];
 }
 
 export type SurfaceRole = "floor" | "ceiling" | "roof" | "structure";
@@ -229,7 +240,7 @@ interface NativeFaceGrid {
 const facedByElements = new WeakMap<object, NativeFaceGrid>();
 let lastFaceGrid: NativeFaceGrid | null = null;
 
-function nativeFaceGrid(model: ModelState): PlanGrid<NativeFace> {
+function nativeFaceGrid(model: Pick<ModelState, "elements">): PlanGrid<NativeFace> {
   const hit = facedByElements.get(model.elements);
   if (hit) return hit.grid;
   const kinds = surfaceFaceKinds().filter((k) => surfaceFaceRow(k)?.role !== "ceiling");
@@ -250,6 +261,17 @@ function nativeFaceGrid(model: ModelState): PlanGrid<NativeFace> {
   facedByElements.set(model.elements, entry);
   lastFaceGrid = entry;
   return entry.grid;
+}
+
+/** Highest modeled roof top over a plan point, in world mm. Null when no native roof covers it. */
+export function highestRoofTopAt(model: Pick<ModelState, "elements">, point: Vec2): number | null {
+  let top: number | null = null;
+  for (const { el, row } of nativeFaceGrid(model).at(point)) {
+    if (row.role !== "roof") continue;
+    const face = row.faceAt(el, model.elements, point);
+    if (face && (top === null || face.top > top)) top = face.top;
+  }
+  return top;
 }
 
 /** Drop the face grid read from a working record an edit is still writing (a later write must not see a stale grid). */
@@ -293,8 +315,7 @@ function probeOf(model: ModelState, target: SurfacesTarget): Probe | string {
     let host: Probe["host"] = null;
     if (el.host?.kind === "linked") host = { topMm: el.host.topMm, name: `${el.host.name} (linked)`, surface: el.host.surface ?? null, globalId: el.host.globalId ?? null };
     else if (el.host?.kind === "slab") {
-      const slab = model.elements[el.host.elementId];
-      const top = slab?.kind === "slab" ? viewFloorMm(model, slab.partition?.level) : null;
+      const top = hostTopMm(model, el.host, el.position);
       if (top !== null) host = { topMm: top, name: `slab ${el.host.elementId}`, surface: "slab", globalId: null };
     }
     return { point: { x: el.position.x, y: el.position.y }, z: partBaseMm(model, el), level, host };
@@ -322,6 +343,7 @@ export function surfacesAt(model: ModelState, target: SurfacesTarget, linked: re
   const nativeAbove: Candidate[] = [];
   let nativeRoof: Candidate | null = null;
   for (const f of nativeFaceGrid(model).at(point)) {
+    if (f.el.kind === "slab" && inSlabOpening(f.el, point)) continue;
     const face = f.row.faceAt(f.el, model.elements, point);
     if (!face) continue;
     const source = faceOrigin(f);
