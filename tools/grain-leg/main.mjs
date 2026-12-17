@@ -51,7 +51,7 @@ function showRows(){
     ((s.hatch==="short"?"Witnessed "+a.reasons.hatch:"Gap > 0 unresolved")+". All-reach clearance unknown; inspect cells in JSON."));
 }
 function invalidate(){
-  stale=true;checked=false;
+  stale=true;checked=false;state.midpoint=null;
   $("#verdict").textContent="Stale";$("#verdict").className="unk";$("#reader").textContent="Stale · run again";
   $("#reason").textContent="Inputs changed. The previous answer no longer applies.";
   $("#verified").textContent="Unknown";$("#stop").textContent="Not checked";$("#meter i").style.width="0";
@@ -65,6 +65,7 @@ function run(){
   const r=readRun(packet,f);
   $("#checks").replaceChildren();
   if(!r.accepted){$("#reader").textContent="Rejected";$("#reason").textContent=r.reason;return;}
+  state.midpoint=packet.answer.midpoint;
   checked=true;stale=false;$("#copy").disabled=false;
   const a=packet.answer,p=packet.graphs.sweep.summary,mid=packet.graphs.middle.summary;
   const status=a.verdict==="Clear"?"ok":a.verdict==="Blocked"?"bad":"unk";
@@ -100,7 +101,7 @@ function camera(name){
   all("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===name));
   const [title,note]={
     pit:["Receiving pit","Truck to slat chain, then a 6 m screw to the boot. The front casing is open for inspection."],
-    head:["Head pulley","Held midpoint speed · point-mass throw at belt speed. No drag or grain interaction. Dust is illustrative."],
+    head:["Head pulley","Midpoint throw · single point, no drag. Gold ribbon illustrates the path. Red marks a miss, not impact."],
     quay:["From pit to ship","A 30 m leg hoists the grain. A 40 m gallery carries it across the quay to two telescoping stages."],
     hatch:["Loading hatch","Two synchronised 3 m strokes over a 10 m hatch. The check covers every reach and slew combination."],
   }[name];
