@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'">
+<meta name="theme-color" content="#091116">
+<title>The Forge Bay · Moves №177</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#091116;--ink:#f5f0de;--line:#334147;--hint:#a2b6bb;--rust:#ffb344;--mint:#8de0be;--red:#ff906e;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.42 Arial,Helvetica,sans-serif;font-variant-numeric:tabular-nums}
+button,select,input,textarea{font:inherit}
+button,select,a{color:inherit;cursor:pointer}button,select{background:#142128;border:1px solid #45545b;border-radius:4px;padding:9px 12px}
+button:hover,select:hover{border-color:var(--rust);color:#fff}button:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--rust);outline-offset:3px}
+button[aria-pressed=true],.primary{background:var(--rust);color:#221408;border-color:var(--rust);font-weight:bold}
+button.primary:hover{background:#ffc069;color:#221408}
+header,main,footer{width:min(1520px,95%);margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:20px 0 17px}
+.logo{display:flex;align-items:center;gap:12px}
+.logo svg{width:42px;flex:none}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,2.1vw,34px);letter-spacing:-1.2px;line-height:1.08}
+.micro,.kicker,dt,output,.stamp,.code{font:600 11px/1.4 var(--mono);letter-spacing:1px;text-transform:uppercase}
+.kicker{color:var(--rust);margin-bottom:3px}.micro,dt,.stamp{color:var(--hint)}
+header .stamp{line-height:1.8;text-align:right}
+.interface{display:grid;grid-template-columns:minmax(0,1fr) 360px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:#101b21}
+.stage{display:flex;flex-direction:column;min-width:0}
+.view{position:relative;flex:1;isolation:isolate;min-height:clamp(370px,38vw,570px);background:#152229}
+#bay{display:block;width:100%;height:100%;position:absolute;inset:0;cursor:grab;touch-action:none}
+#bay:active{cursor:grabbing}
+.view:after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 56%,#05131c30 85%,#020a1066)}
+#fallback{position:absolute;inset:0;margin:0;overflow:hidden}
+#map{width:100%;height:100%;display:block}
+#fallback span{position:absolute;top:14%;left:4%;color:#a9bec0}
+.badge{position:absolute;z-index:1;display:flex;align-items:center;gap:12px;left:15px;bottom:14px;background:#081216df;color:#e9efe6;font:600 12px/1.6 var(--mono);padding:6px 10px;border-radius:3px}
+#shot{color:var(--rust)}
+.camera{position:absolute;z-index:1;top:14px;left:15px;right:15px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.camera button,.camera select{font-size:13px;padding:8px 12px;background:#061014d9;border:1px solid #81929366}
+.camera #reset{margin-left:auto}
+#spot{position:absolute;z-index:3;display:none;left:50%;top:50%;pointer-events:none;font:600 11px var(--mono);color:white;white-space:nowrap}
+#spot i{width:27px;height:27px;position:absolute;top:-14px;left:-14px;border:2px solid #fff6e4;border-radius:50%;box-shadow:0 0 0 4px #fb461ab0}
+#spot b{position:absolute;left:22px;top:-12px;padding:5px 9px;border-radius:3px;background:#9a2f13}
+.timeline{display:flex;align-items:center;gap:14px;padding:12px 15px;border-top:1px solid var(--line)}
+.timeline button{width:76px;flex:none;font-size:14px;padding:7px}.timeline #clock{white-space:nowrap;color:var(--hint);min-width:93px;text-align:right}
+input[type=range]{appearance:none;display:block;min-width:0;width:100%;height:21px;cursor:pointer;margin:0;background:none;accent-color:var(--rust)}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:20px;background:linear-gradient(to right,var(--rust) var(--fill,0%),#43555c var(--fill,0%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:100%;background:#fff4d3;box-shadow:0 1px 3px #0006}
+.panel{padding:18px 19px 16px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:12px;justify-content:space-between}
+.preset{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.preset button{font-size:14px;padding:9px 4px}
+#verdict{font-size:33px;letter-spacing:-1.1px;line-height:1.15;margin-bottom:5px}
+[data-state=clear]{color:var(--mint)}[data-state=blocked]{color:var(--red)}[data-state=not_proven],[data-state=stale]{color:var(--rust)}
+#why{color:#dce6e5;font-size:14px;min-height:40px}
+dl{margin:0;padding:9px 0;border-block:1px solid var(--line)}
+dl div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:4px 0}
+dt{letter-spacing:.52px;flex:none}dd{margin:0;text-align:right;font:13px/1.38 var(--mono)}
+.controls{display:grid;gap:5px}
+.controls label{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;gap:10px}
+.controls output{letter-spacing:0;color:#ffe0a6;font-size:13px;text-transform:none}
+.note,.detail{font-size:13px;color:var(--hint)}.note{max-width:42em}
+.actions{display:grid;grid-template-columns:1fr auto;gap:7px}
+h2{font-size:19px;letter-spacing:-.4px}
+.summary{display:flex;align-items:center;gap:15px;justify-content:space-between;margin:23px 0 10px}
+#ack{font-size:13px;color:var(--hint)}
+#checks{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);gap:0 18px}
+.test{display:flex;gap:4px;flex-direction:column;text-align:left;border:0;border-radius:0;border-bottom:1px solid var(--line);padding:12px 0 13px;background:none;font:14px/1.4 Arial,sans-serif}
+.test div{display:flex;justify-content:space-between;width:100%;gap:5px;align-items:baseline}
+.test:hover{background:#13232a}.test strong{font-size:15px;font-weight:600}
+.test .code{letter-spacing:.25px;font-size:11px;white-space:nowrap}.test .detail{font-size:13px}
+.test .small{font-size:11px;letter-spacing:.5px;font-family:var(--mono);color:#95aeb5}
+.test .small:after{content:"  ↗";color:var(--rust)}
+details{border-bottom:1px solid var(--line);padding:15px 0}
+summary{cursor:pointer;font-size:15px}details p{font-size:14px;line-height:1.55;color:#c2cfcf;margin:12px 0;max-width:90ch}
+#receipt{display:block;width:100%;resize:vertical;min-height:145px;font:12px/1.52 var(--mono);margin-top:12px;border-radius:4px;border:1px solid var(--line);background:#02090c;padding:10px}
+#copyStatus{margin-top:5px;color:#e6c487;font-size:13px}
+footer{display:flex;justify-content:space-between;gap:8px;padding:19px 0 27px;font-size:13px;color:var(--hint)}
+footer a{color:#f6c466}
+#clip{display:none}
+html.clip,html.clip body,html.clip main,html.clip .interface,html.clip .stage,html.clip .view{width:100vw;height:100dvh;padding:0;margin:0;border:none;border-radius:0;display:block;overflow:hidden;min-height:0}
+html.clip header,html.clip footer,html.clip .timeline,html.clip .panel,html.clip .summary,html.clip #checks,html.clip .camera,html.clip .badge,html.clip details,html.clip #copyStatus{display:none}
+@media(max-width:1090px){
+ .interface{grid-template-columns:minmax(0,1fr) 324px}.panel{padding:14px;gap:10px}
+ #checks{grid-template-columns:repeat(3,1fr)}.badge{font-size:11px}
+}
+@media(max-width:850px){
+ .interface{display:block}.panel{border-left:0;border-top:1px solid var(--line);gap:12px}.view{min-height:0;height:clamp(280px,72vw,520px);flex:none}
+ .stamp{display:none}header{padding:14px 0}.logo svg{width:36px}
+ #checks{grid-template-columns:repeat(2,1fr)}.panel .controls{grid-template-columns:1fr 1fr 1fr;gap:20px}
+ .controls label{flex-direction:column}.timeline{gap:9px;padding:11px 12px}.timeline button{width:60px}
+ #why{min-height:0}.summary{align-items:flex-start;flex-direction:column;gap:4px}
+}
+@media(max-width:535px){
+ header,main,footer{width:94%}
+ .camera{left:9px;right:9px;top:9px;gap:4px}.camera button,.camera select{padding:7px;font-size:12px}
+ .badge{left:9px;bottom:9px;padding:4px 7px;gap:8px;font-size:10px}
+ .view{height:min(87vw,378px)}#checks{gap:0 11px}.test .detail{font-size:12px}.test strong{font-size:14px}
+ .test .code{font-size:10px}.test div{align-items:start;flex-direction:column-reverse;gap:4px}.test .small{font-size:10px}
+ .panel .controls{grid-template-columns:1fr;gap:5px}.controls label{flex-direction:row}
+ footer{flex-direction:column}#spot b{left:14px;top:-31px}#verdict{font-size:28px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="#ffb344" stroke-width="3.8"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="6"/><path d="M24 4v14M24 30v14M4 24h14M30 24h14M10 10l10 10M28 28l10 10M10 38l10-10M28 20l10-10"/></svg>
+    <div><div class="kicker">Mutiny Moves &nbsp; / &nbsp; № 177</div><h1>The Forge Bay</h1></div>
+  </div>
+  <div class="stamp">Slipway works &nbsp; / &nbsp; Night shift<br>30 m × 18 m &nbsp; · &nbsp; 7 machines</div>
+</header>
+<main>
+  <div class="interface">
+    <section class="stage" aria-label="Animated model">
+      <div class="view">
+        <canvas id="bay" aria-label="Interactive 3D forge. Drag to orbit, scroll to zoom."></canvas>
+        <div hidden id="fallback"><canvas id="map"></canvas><span>WebGL unavailable · plan view</span></div>
+        <div class="camera">
+          <select id="camera" aria-label="Machine camera">
+            <option value="press">Screw press</option><option value="run">Follow ladle</option>
+            <option value="toe">Jib nose</option><option value="plan">Whole bay</option>
+            <option value="mono">Monorail</option><option value="jib">Pillar jib</option><option value="wall">Wall jib</option>
+            <option value="form">Forming press</option><option value="brake">Press brake</option>
+          </select>
+          <button id="transfer">Run transfer</button>
+          <button id="reset">Reset view</button>
+        </div>
+        <div id="spot"><i></i><b>11 s · contact</b></div>
+        <div class="badge"><span id="shot"></span><span id="position"></span></div>
+      </div>
+      <div class="timeline">
+        <button id="play">Pause</button>
+        <input aria-label="Playback time" id="time" type="range" min="0" max="6" step=".001" value="0">
+        <output for="time" id="clock"></output>
+      </div>
+    </section>
+    <section class="panel" aria-label="Proof bench">
+      <div class="preset" aria-label="Load and check a preset">
+        <button data-preset="clear">Clear</button>
+        <button data-preset="catch">Catch</button>
+        <button data-preset="graze">Graze</button>
+        <button data-preset="lag">Lag</button>
+      </div>
+      <div aria-live="polite">
+        <div class="micro">Solver verdict</div>
+        <h2 id="verdict">Checking…</h2>
+        <p id="why">Replaying the shop programme.</p>
+      </div>
+      <dl>
+        <div><dt>Lift requested</dt><dd id="requested">0–16 s</dd></div>
+        <div><dt>Verified clear</dt><dd id="verified">Checking</dd></div>
+        <div><dt>Stop reason</dt><dd id="stop">Checking</dd></div>
+        <div><dt>Reader</dt><dd id="reader">Checking</dd></div>
+      </dl>
+      <div class="controls">
+        <div><label for="swing">Swing cone <output for="swing" id="swingOut"></output></label>
+          <input id="swing" type="range" min="0" max="8" step=".01" value="2"></div>
+        <div><label for="drop">Hook at drop <output for="drop" id="dropOut"></output></label>
+          <input id="drop" type="range" min="6300" max="6800" step="25" value="6800"></div>
+        <div><label for="lag">Brake lag <output for="lag" id="lagOut"></output></label>
+          <input id="lag" type="range" min="0" max="1.5" step=".1" value=".2"></div>
+      </div>
+      <p class="note">Declared swing envelope, not pendulum dynamics. The view follows one permitted bearing.</p>
+      <div class="actions"><button class="primary" id="check">Check run</button><button id="copy" disabled>Copy JSON</button></div>
+    </section>
+  </div>
+  <div id="copyStatus" role="status"></div>
+  <details id="wire"><summary>Reader receipt</summary><p id="prefix"></p><textarea id="receipt" aria-label="Exact checked JSON" readonly spellcheck="false"></textarea></details>
+  <div class="summary"><h2>Shop checks</h2><span id="ack">Select a check to frame its machine.</span></div>
+  <div id="checks"></div>
+  <details id="limits">
+    <summary>What the checks cover</summary>
+    <p>Furnace to transfer stand, not into the die. The bridge lifts from 5.6 to 6.8 m in 2 seconds, traverses from (3, 3) to (23, 13) m in 12 seconds, then lowers or holds for 2 seconds. It stays within 2–28 m bridge, 2–16 m trolley and 0.5–8 m hook travel. The forming stock is a separate specimen. Side stations run in separate work windows.</p>
+    <p>The upright ladle is a cylinder, Ø1.6 × 1.8 m. A 2 m bail can shift it at most 4 sin(θ/2) m in space. This conservative envelope is checked against 12 columns, the floor, the hearth, transfer stand, die rack, three press frames and the pillar jib’s mast and parked boom. Both ends get an extra 300 mm. Envelope overlap alone never means contact.</p>
+    <p>At 11 seconds the hook is at (18, 10.5, 6.8) m. A separate query checks one allowed swing towards the jib. Contact requires a point inside both the solid ladle and a 10 mm square patch inside the boom nose. It does not locate first impact. A partial prefix proves only the part before the stop. Scrubbing beyond it is illustration, not permission to proceed.</p>
+    <p>The side cranes check the payload only against the slab, columns, stands, press boxes and pillar mast, plus the parked boom for the other cranes. The 5 m jib works from 96° to 180° inside 0–270° stops. The monorail covers 0–100° on a 4 m arc; the wall jib checks a specified route with 3 + 2.5 m arms. Press checks concern travel and synchrony, not material response or forces.</p>
+    <p>No simultaneous operations, suspended hardware, rigging, loose tooling, self-contact, structure, ratings or lifting safety are proved. Synthetic geometry only. The visual finish is not surveyed geometry. This is an offline model, not a lift plan.</p>
+  </details>
+</main>
+<footer><span>Moves · synthetic study · not for operation</span><a href="?clip" target="_blank" rel="noopener">Play the uncut press shot ↗</a></footer>
+<script>/*__FORGE_BUNDLE__*/</script>
+</body>
+</html>
