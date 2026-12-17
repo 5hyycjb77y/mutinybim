@@ -19,7 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setRafterInsulationThickness`](#buildingsetrafterinsulationthickness): Change the thickness of one rafter insulation field perpendicular to its roof plane.
 - [`building.stair`](#buildingstair): A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings.
 - [`building.setStairArrival`](#buildingsetstairarrival): Set or replace the native slab whose top should meet the upper stair exit.
-- [`building.railing`](#buildingrailing): A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id.
+- [`building.railing`](#buildingrailing): A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id. `set_element_placement` moves a railing on its own level; one drawn through several points moves as a whole: give a start and end as far apart as its ends.
 - [`building.grid`](#buildinggrid): A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id.
 - [`building.column`](#buildingcolumn): A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC wide-flange or precast concrete `section` (`PC18X18`, `PC24X24`, `PC24X36`: sized and classed `struct.column_precast`), `grade`, and `mark`; returns its id.
 - [`building.beam`](#buildingbeam): A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`) with rectangular `width`/`depth`, an AISC wide-flange `section` (`W16X26`), or a precast concrete `section`: double tees `10DT24` `10DT26` `12DT30` `12DT34` `15DT34`, inverted tees `IT24/20`…`IT42/24` and L-beams `L24/20`…`L42/24` (depth/web, 6 × 12 in. ledges; an L-beam's ledge is on its left looking from `from`), rectangular beams `RB24/16`…`RB36/24` and spandrels `SP60/8`…`SP84/8`.
@@ -517,13 +517,13 @@ export default defineScript({
 
 ## building.stair
 
-A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings. Returns its id. Set arrivalSlabId to check the last flight against a specific native slab. For L/U stairs, to sets the first flight direction. The level controls rise even when the arrival is bound.
+A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings. Returns its id. Set arrivalSlabId to check the last flight against a specific native slab. For L/U stairs, to sets the first flight direction. The level controls rise even when the arrival is bound. To move one later on its own level, give `set_element_placement` a line on that level (start, end, zero offsets): the stair keeps its id, width, values, risers, zone, group and phases, and its run is checked for the risers it has (example stair-move). To put it on another level, draw it again.
 
 ```ts
 stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string
 ```
 
-Topics: stair, stairs, circulation, architecture
+Topics: stair, stairs, staircase, circulation, architecture
 
 <details><summary>Example script</summary>
 
@@ -609,7 +609,7 @@ export default defineScript({
 
 ## building.railing
 
-A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id.
+A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id. `set_element_placement` moves a railing on its own level; one drawn through several points moves as a whole: give a start and end as far apart as its ends.
 
 ```ts
 railing(ctx: ScriptContext, spec: { readonly level: string; readonly from?: PlanPoint; readonly to?: PlanPoint; readonly points?: readonly PlanPoint[]; readonly height?: Measure; readonly style?: 'glass' | 'picket' | 'cable' | 'horizontal_bar' | 'solid'; readonly postSpacing?: Measure; readonly balusterSpacing?: Measure; readonly handrail?: boolean; readonly baseOffset?: Measure; readonly material?: string; readonly id?: string }): string

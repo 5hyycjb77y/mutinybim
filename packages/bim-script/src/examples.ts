@@ -704,6 +704,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["stair", "arrival", "slab", "opening", "junctions", "coordination"],
   },
   {
+    name: "stair-move",
+    title: "Stair move",
+    builds: "Moves a stair and a polyline railing with set_element_placement, then reads back the same ids, width, risers, group, phase and railing shape.",
+    topics: ["stair", "railing", "move", "move a railing", "move a stair", "stair run", "railing path", "add-on placement", "set_element_placement", "placement", "group", "phase"],
+  },
+  {
     name: "building-code-review",
     title: "Stairs, guards and a parking garage against IBC limits",
     builds: "A three-tier precast parking deck with a U-stair tower. Reports risers, guards, clear height and tier openness against IBC 2021, then sets a 98 in clear height for the project and checks again.",
