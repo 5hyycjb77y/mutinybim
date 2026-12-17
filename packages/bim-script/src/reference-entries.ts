@@ -1768,6 +1768,24 @@ export default defineScript({
     topics: ["deliverable matrix", "phase", "discipline", "expected sheets", "waiver", "review"],
   },
   {
+    name: "documents.designFactEvidence",
+    summary: "Read one saved native design fact's value, version and public evidence pins. Planned edits, signatures and private notes are not used.",
+    signature: "designFactEvidence(ctx: ScriptContext, fact: DesignFactKey): readonly DesignFactPin[]",
+    example: `import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Saved design basis", documents.designFactEvidence(ctx, {
+      subjectKind: "model", subjectId: null, key: "design.nominal_clearance",
+    }));
+  },
+});`,
+    topics: ["feasibility", "design variance", "fact", "determination", "frozen baseline"],
+  },
+  {
     name: "documents.phaseReadiness",
     summary: "Review declared phase dependencies and exact deliverable inputs. Show which independent phases can proceed and which still need a joint freeze or a recipient's matching handoff receipt. This report does not authorize an issue or send files.",
     signature: "phaseReadiness(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly plan: PhaseReadinessPlan; readonly deliveries?: DeliverableEvidence; readonly readiness?: PhaseReadinessEvidence }): PhaseReadinessReport",
