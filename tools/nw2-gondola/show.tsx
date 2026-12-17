@@ -24,6 +24,109 @@ function prefixEnd(r:ReturnType<typeof solve>){
  visit(r.receipt.obstacles.proof,0,90);return best;
 }
 
+// Night dressing: lit glazing, a synthetic city 160 m below and a sky. Context only. Nothing here is in the proof,
+// and all of it is far outside the rig's swept quadrant (the nearest city lot is 70 m from the tower centre).
+const seeded=(n:number)=>()=>(n=(n*1664525+1013904223)>>>0)/4294967296;
+function glazing(lit:T.Color[],glass:T.Color,frame:T.Color,share:number,seed:number){
+ // Two maps: daylight colour (lit panes dimmed) and the glow of lit panes only.
+ const cols=24,rows=40,w=10,h=20,r=seeded(seed),css=(k:T.Color)=>"#"+k.getHexString(T.SRGBColorSpace);
+ const pane=()=>{const c=document.createElement("canvas");c.width=cols*w;c.height=rows*h;return [c,c.getContext("2d")!] as const;};
+ const [cm,gm]=pane(),[ce,ge]=pane();
+ gm.fillStyle=css(frame);gm.fillRect(0,0,cm.width,cm.height);ge.fillStyle="black";ge.fillRect(0,0,ce.width,ce.height);
+ for(let y=0;y<rows;y++){
+  const busy=r()<.12?.7:r()<.5?share*.3:share;
+  for(let x=0;x<cols;x++){
+   const on=r()<busy,k=lit[Math.floor(r()*lit.length)]!.clone().multiplyScalar(.55+.45*r());
+   gm.fillStyle=css(on?k.clone().multiplyScalar(.45):glass);gm.fillRect(x*w+1,y*h+2,w-2,h-7);
+   if(on){ge.fillStyle=css(k);ge.fillRect(x*w+1,y*h+2,w-2,h-7);}
+  }
+ }
+ const tex=(c:HTMLCanvasElement)=>{const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;return t;};
+ return {map:tex(cm),glow:tex(ce)};
+}
+function dressing(s:T.Scene,color:(n:string)=>T.Color){
+ const surface=color("surface"),ink=color("viewer-background"),warm=color("warning"),cool=color("viewer-hover"),cream=color("text"),muted=color("muted");
+ const dark=surface.getHSL({h:0,s:0,l:0}).l<.5, white=new T.Color(1,1,1);
+ const glassTone=ink.clone().lerp(cool,.07),frameTone=ink.clone().lerp(muted,.12),lit=[warm,warm,cream,cool.clone().lerp(cream,.55)];
+ const own=glazing(lit,glassTone,frameTone,.26,182),city=glazing(lit,glassTone,frameTone,.17,1821);
+ const glass=(t:ReturnType<typeof glazing>,glow:number)=>new T.MeshStandardMaterial({map:t.map,emissive:white,emissiveMap:t.glow,emissiveIntensity:dark?glow:0,metalness:.4,roughness:.38});
+ const facade=glass(own,1);
+ // Sky dome and fog: a warm city glow at the horizon, cool overhead.
+ const horizon=surface.clone().lerp(warm,dark?.12:.05).lerp(cool,dark?.05:.08), zenith=ink.clone().lerp(cool,dark?.07:.3).multiplyScalar(dark?.75:1);
+ const dome=new T.SphereGeometry(1550,36,18),tint:number[]=[],pos=dome.attributes.position!;
+ for(let i=0;i<pos.count;i++){const y=pos.getY(i)/1550,k=y<0?horizon.clone().lerp(ink,Math.min(1,-y*5)):horizon.clone().lerp(zenith,Math.min(1,y**.5));tint.push(k.r,k.g,k.b);}
+ dome.setAttribute("color",new T.Float32BufferAttribute(tint,3));
+ const sky=new T.Mesh(dome,new T.MeshBasicMaterial({vertexColors:true,side:T.BackSide,fog:false,depthWrite:false}));sky.renderOrder=-1;s.add(sky);
+ s.fog=new T.Fog(horizon,150,980);
+ if(dark){
+  const r=seeded(7),pts:number[]=[];
+  for(let i=0;i<650;i++){const u=r()*Math.PI*2,v=.05+r()*.95,q=Math.sqrt(1-v*v);pts.push(1450*q*Math.cos(u),1450*v,1450*q*Math.sin(u));}
+  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(pts,3));
+  s.add(new T.Points(g,new T.PointsMaterial({color:cream,size:1.5,sizeAttenuation:false,fog:false,transparent:true,opacity:.5})));
+ }
+ // Street grid around the tower block: 80 m pitch, 16 m streets, tower centre at three (-15, 15).
+ const G=-160,P=80,N=7,cx=-15,cz=15,E=(2*N+1)*P,half=E/2;
+ const map=document.createElement("canvas");map.width=map.height=1024;const g=map.getContext("2d")!,px=1024/E;
+ const css=(k:T.Color)=>"#"+k.getHexString(T.SRGBColorSpace);
+ g.fillStyle=css(ink.clone().lerp(muted,dark?.05:.25));g.fillRect(0,0,1024,1024);
+ for(let i=-N;i<=N;i++)for(let j=-N;j<=N;j++){
+  const x=(i*P+half-(P-16)/2)*px,y=(j*P+half-(P-16)/2)*px,w=(P-16)*px;
+  g.fillStyle=css(ink.clone().lerp(muted,dark?.11:.35));g.fillRect(x-2*px,y-2*px,w+4*px,w+4*px);
+  g.fillStyle=css(ink.clone().lerp(muted,dark?.02:.2));g.fillRect(x,y,w,w);
+ }
+ g.fillStyle=css(warm.clone().multiplyScalar(.35));
+ for(let k=-N-1;k<=N;k++){const c=(k*P+P/2+half)*px;for(let t=0;t<1024;t+=6){g.fillRect(c-.5,t,1,3);g.fillRect(t,c-.5,3,1);}}
+ const ground=new T.CanvasTexture(map);ground.colorSpace=T.SRGBColorSpace;ground.anisotropy=8;
+ const plane=new T.Mesh(new T.PlaneGeometry(E,E),new T.MeshStandardMaterial({map:ground,roughness:.95,metalness:0}));
+ plane.rotation.x=-Math.PI/2;plane.position.set(cx,G-.02,cz);s.add(plane);
+ // Buildings: wall UVs scaled to true size so every window is 1.5 m x 4 m; roofs and plant separate.
+ const wall:number[]=[],wallUv:number[]=[],wallN:number[]=[],roof:number[]=[],roofN:number[]=[],red:T.Vector3[]=[];
+ const face=(p0:T.Vector3,p1:T.Vector3,p3:T.Vector3,n:number[],uv:number[]|null)=>{
+  const p2=p1.clone().add(p3).sub(p0),v=uv?wall:roof,nn=uv?wallN:roofN;
+  for(const p of [p0,p1,p2,p0,p2,p3]){v.push(p.x,p.y,p.z);nn.push(...n);}
+  if(uv){const [u0,v0,u1,v1]=uv as [number,number,number,number];wallUv.push(u0,v0,u1,v0,u1,v1,u0,v0,u1,v1,u0,v1);}
+ };
+ const r=seeded(1820);
+ const block=(x:number,z:number,w:number,d:number,y0:number,h:number)=>{
+  const x0=x-w/2,x1=x+w/2,z0=z-d/2,z1=z+d/2,y1=y0+h,V=(a:number,b:number,c:number)=>new T.Vector3(a,b,c);
+  const ou=Math.floor(r()*24)/24,ov=Math.floor(r()*40)/40,vh=h/160,uv=(l:number)=>[ou,ov,ou+l/36,ov+vh];
+  face(V(x1,y0,z1),V(x1,y0,z0),V(x1,y1,z1),[1,0,0],uv(d));face(V(x0,y0,z0),V(x0,y0,z1),V(x0,y1,z0),[-1,0,0],uv(d));
+  face(V(x0,y0,z1),V(x1,y0,z1),V(x0,y1,z1),[0,0,1],uv(w));face(V(x1,y0,z0),V(x0,y0,z0),V(x1,y1,z0),[0,0,-1],uv(w));
+  face(V(x0,y1,z1),V(x1,y1,z1),V(x0,y1,z0),[0,1,0],null);
+ };
+ for(let i=-N;i<=N;i++)for(let j=-N;j<=N;j++)for(const a of [-1,1])for(const b of [-1,1]){
+  const x=cx+i*P+a*16,z=cz+j*P+b*16,far=Math.max(Math.abs(x-cx),Math.abs(z-cz));
+  if(far<70||r()<.16)continue;
+  const w=11+r()*15,d=11+r()*15,tall=far>300&&r()<.07;
+  const h=tall?95+r()*60:7+r()**2*(far>260?80:far>150?42:24);
+  block(x,z,w,d,G,h);
+  if(h>55&&r()<.55){const k=.55+r()*.25,h2=8+r()*26;block(x,z,w*k,d*k,G+h,h2);if(h+h2>95)red.push(new T.Vector3(x,G+h+h2+.6,z));}
+  else{if(h>95)red.push(new T.Vector3(x,G+h+.6,z));if(r()<.6)block(x+(r()-.5)*w*.4,z+(r()-.5)*d*.4,3+r()*4,3+r()*4,G+h,2+r()*2.5);}
+ }
+ const walls=new T.BufferGeometry();walls.setAttribute("position",new T.Float32BufferAttribute(wall,3));walls.setAttribute("normal",new T.Float32BufferAttribute(wallN,3));walls.setAttribute("uv",new T.Float32BufferAttribute(wallUv,2));
+ s.add(new T.Mesh(walls,glass(city,.85)));
+ const roofs=new T.BufferGeometry();roofs.setAttribute("position",new T.Float32BufferAttribute(roof,3));roofs.setAttribute("normal",new T.Float32BufferAttribute(roofN,3));
+ s.add(new T.Mesh(roofs,new T.MeshStandardMaterial({color:ink.clone().lerp(muted,dark?.06:.3),roughness:.95,metalness:.05})));
+ // Street lamps, traffic streaks and aviation lights: instanced, unlit, fogged with distance.
+ const lampGeo=new T.BoxGeometry(.9,.4,.9),lamps=new T.InstancedMesh(lampGeo,new T.MeshBasicMaterial({color:warm.clone().lerp(cream,.35)}),2*(2*N+2)*2*Math.ceil(E/26));
+ const m=new T.Matrix4();let n=0;
+ for(let k=-N-1;k<=N;k++)for(const side of [-8.5,8.5])for(let t=-half;t<half;t+=26){
+  const c=k*P+P/2+side;m.makeTranslation(cx+c,G+7,cz+t);lamps.setMatrixAt(n++,m);m.makeTranslation(cx+t+13,G+7,cz+c);lamps.setMatrixAt(n++,m);
+ }
+ lamps.count=n;s.add(lamps);
+ const streak=(mat:T.Material,count:number,lane:number,seed:number)=>{
+  const q=seeded(seed),im=new T.InstancedMesh(new T.BoxGeometry(1,.35,.55),mat,count),o=new T.Object3D();
+  for(let i=0;i<count;i++){
+   const k=Math.floor(q()*(2*N+2))-N-1,c=k*P+P/2+lane,t=(q()-.5)*E*.96,l=5+q()*16,alongX=q()<.5;
+   o.position.set(alongX?cx+t:cx+c,G+.7,alongX?cz+c:cz+t);o.scale.set(alongX?l:1,1,alongX?1:l);o.updateMatrix();im.setMatrixAt(i,o.matrix);
+  }
+  s.add(im);
+ };
+ streak(new T.MeshBasicMaterial({color:cream}),260,-3,31);streak(new T.MeshBasicMaterial({color:color("danger")}),260,3,32);
+ const air=new T.InstancedMesh(new T.IcosahedronGeometry(1.1,0),new T.MeshBasicMaterial({color:color("danger")}),Math.max(1,red.length));
+ red.forEach((p,i)=>{m.makeTranslation(p.x,p.y,p.z);air.setMatrixAt(i,m);});air.count=red.length;s.add(air);
+ return {facade};
+}
 function scene(host:HTMLDivElement){
  const col=(n:string)=>getComputedStyle(host).getPropertyValue("--mutiny-"+n).trim();
  const color=(n:string)=>new T.Color(col(n));
@@ -36,7 +139,7 @@ function scene(host:HTMLDivElement){
  const key=new T.DirectionalLight(color("text"),1.45);key.position.set(4,15,10);s.add(key);
  const rim=new T.DirectionalLight(color("accent"),1.7);rim.position.set(-9,4,-12);s.add(rim);
  const fill=new T.DirectionalLight(color("viewer-hover"),2.1);fill.position.set(11,-1,-3);s.add(fill);
- const camera=new T.PerspectiveCamera(34,1,.1,500);
+ const camera=new T.PerspectiveCamera(34,1,.25,1700);
  const matte=new T.MeshStandardMaterial({color:color("surface").lerp(color("muted"),.72),metalness:.55,roughness:.52});
  const dark=new T.MeshStandardMaterial({color:color("surface").lerp(color("muted"),.48),metalness:.3,roughness:.87});
  const pavement=new T.MeshStandardMaterial({color:color("viewer-background"),metalness:.05,roughness:1});
@@ -56,13 +159,15 @@ function scene(host:HTMLDivElement){
   mesh.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.clone().normalize());
   mesh.scale.set(radius,d.length(),radius);
  }
- box([-15,-15,-80],[36,36,160],dark);
- box([-15,-15,-.16],[36.25,36.25,.32],matte);
- // Forty floors at declared pitch below the proving datum. Window strips are scene context.
- for(let i=0;i<40;i++){
-  const z=-2-i*4;
-  box([3.015,-15,z],[.12,35.8,1.1],i%3===0?warm:dark);
-  box([-15,3.015,z],[35.8,.12,1.1],i%5===0?cyan:dark);
+ const night=dressing(s,color);
+ const tower=new T.Mesh(shape,[night.facade,night.facade,dark,dark,night.facade,night.facade]);
+ tower.position.copy(vec([-15,-15,-80]));tower.scale.set(36,160,36);s.add(tower);
+ box([-15,-15,-.155],[36.25,36.25,.33],matte);
+ // Forty floors at declared pitch below the proving datum. Slab-edge bands and lit glazing are scene context.
+ for(let i=1;i<40;i++){
+  const z=-i*4;
+  box([3.015,-15,z],[.12,35.8,.42],i%10===0?warm:dark);
+  box([-15,3.015,z],[35.8,.12,.42],i%10===0?cyan:dark);
  }
  for(let j=0;j<12;j++){
   const p=-30+j*3;
@@ -88,6 +193,33 @@ function scene(host:HTMLDivElement){
  for(const h of [1.23,2.05,2.87]){
   const m=rod(s,rail);aim(m,vec([3,3,h]),vec([11.14,8.23,h]),.065);
  }
+ // Outrigger web between the two lower chords only (top 2.05 m), under the cradle's lowest reachable soffit (2.28 m at luff 10°, drop 2.2 m).
+ const along=(t:number,h:number)=>vec([3+8.14*t,3+5.23*t,h]);
+ for(let i=0;i<=6;i++){const t=i/6;aim(rod(s,rail),along(t,1.23),along(t,2.05),.04);if(i<6)aim(rod(s,rail),along(t,1.23),along(t+1/6,2.05),.03);}
+ // Roof plant, core and aviation lights. Illustrative only, never in the proof. Everything is either under 2.2 m
+ // or west/south of x,y = -4 m, so it stays out of the boom and cradle sweep (first quadrant from the roof car) and off the car's track lanes.
+ const plant=new T.MeshStandardMaterial({color:color("muted").lerp(color("surface"),.5),metalness:.45,roughness:.55});
+ const beacon=new T.MeshBasicMaterial({color:color("danger")});
+ const crownLine=new T.MeshBasicMaterial({color:color("accent").lerp(color("surface"),.25)});
+ const fan=new T.CylinderGeometry(1,1,1,24);
+ const disc=(p:number[],r:number,h:number,mat:T.Material)=>{const m=new T.Mesh(fan,mat);m.position.copy(vec(p));m.scale.set(r,h,r);s.add(m);return m;};
+ box([-21,-19,2.3],[8,9,4.6],dark);box([-21,-19,4.68],[8.5,9.5,.16],matte);
+ box([-16.96,-20.5,1.15],[.08,1.3,2.3],warm);box([-16.9,-19,3.7],[.1,7.4,.5],cyan);
+ for(let i=0;i<6;i++)box([-25.06,-22.5+i*1.3,2.6],[.12,.8,3.2],rail);
+ box([-22.5,-21,10.7],[.24,.24,12],rail);box([-22.5,-21,16.7],[1.6,.08,.08],rail);box([-22.5,-21,13.7],[1.1,.08,.08],rail);
+ for(const t of [5.2,8.2,11.2,14.2])aim(rod(s,rail),vec([-22.5,-21,t]),vec([-21.4,-20,t-1.6]),.035);
+ const top=new T.Mesh(new T.IcosahedronGeometry(.22,1),beacon);top.position.copy(vec([-22.5,-21,16.85]));s.add(top);
+ for(const y of [-11.6,-7.2]){
+  box([-14,y,1],[6.2,2.6,2],plant);box([-14,y,2.03],[6.3,2.7,.06],dark);
+  for(const x of [-15.6,-12.4]){disc([x,y,2.12],.95,.12,rail);disc([x,y,2.2],.78,.05,dark);}
+  for(let i=0;i<9;i++)box([-17.12,y-1.05+i*.26,1],[.06,.12,1.8],dark);
+ }
+ for(const z of [.45,.85])aim(rod(s,rail),vec([-17.6,-6,z]),vec([-17.6,-15,z]),.09);
+ box([-28,-7,1.5],[4.2,4.2,3],plant);disc([-28,-7,3.08],1.6,.16,rail);disc([-28,-7,3.2],1.3,.06,dark);
+ for(let i=0;i<7;i++)box([-25.85,-8.8+i*.6,1.4],[.06,.4,2.6],dark);
+ for(const x of [-30,-24,-18,-12,-6])box([x,-29.5,.06],[3.6,.9,.12],matte);
+ box([3.02,-15,1.24],[.07,35.6,.05],crownLine);box([-15,3.02,1.24],[35.6,.07,.05],crownLine);
+ for(const [x,y] of [[3,3],[3,-33],[-33,3],[-33,-33]]){const b=new T.Mesh(new T.IcosahedronGeometry(.16,1),beacon);b.position.copy(vec([x,y,1.45]));s.add(b);}
  box([0,0,.36],[3.2,2.02,.62],dark);
  for(const x of [-1,1])for(const y of [-.76,.76])box([x,y,.14],[.41,.28,.28],rail);
  box([0,0,.71],[2.34,1.5,.12],yellow);
@@ -119,7 +251,7 @@ function scene(host:HTMLDivElement){
  };
  const observer=new ResizeObserver(res);observer.observe(host);res();
  return {
-  draw(f:ReturnType<typeof crown>,param:Settings,slew:number,impact:boolean,first:number|undefined,orbit:number){
+  draw(f:ReturnType<typeof crown>,param:Settings,slew:number,impact:boolean,first:number|undefined,orbit:number,reel=false){
    const p=tierPoseAt(f,[slew,param.luff,param.payout]);if(!p)return;
    const from=vec(p.origins[2]!),tip=vec(p.origins[3]!);tip.y+=param.payout;
    const body=vec(p.centres[0]!);cradle.position.copy(body);
@@ -133,6 +265,8 @@ function scene(host:HTMLDivElement){
    if(traceKey!==profile){traceKey=profile;trace.geometry.dispose();trace.geometry=new T.BufferGeometry().setFromPoints(Array.from({length:61},(_,i)=>{const t=i*1.5, rr=12*Math.cos(deg(param.luff));return vec([rr*Math.cos(deg(t))+2.95,rr*Math.sin(deg(t)), 3+12*Math.sin(deg(param.luff))-param.payout]);}));trace.computeLineDistances();}
    const target=new T.Vector3(5.8,1.9,-3.9);
    camera.position.set(25+orbit*3,19-orbit*4,26+orbit*1.5);
+   // ?clip opens wide on the roof, tower and city, then settles on the working framing before the witness.
+   if(reel){const k=Math.min(1,orbit/.42),e=k*k*(3-2*k);camera.position.lerp(new T.Vector3(31,40,58),1-e);target.lerp(new T.Vector3(-7,-4,4),1-e);}
    if(host.clientWidth < 520){camera.position.multiplyScalar(1.2);target.x=4.1;}
    camera.lookAt(target);
    for(const ring of rings){ring.visible=impact;ring.position.copy(point);ring.quaternion.copy(camera.quaternion);}
@@ -167,7 +301,7 @@ function App(){
   if(!host.current)return;
   try{const r=scene(host.current);render.current=r;setVisual(true);return ()=>{r.dispose();render.current=null;};}catch{setVisual(false);}
  },[scheme.resolved]);
- useEffect(()=>{render.current?.draw(current,settings,seek,impact,witnessAt,clip?seek/90:0);},[settings,seek,impact,witnessAt,scheme.resolved]);
+ useEffect(()=>{render.current?.draw(current,settings,seek,impact,witnessAt,clip?seek/90:0,clip);},[settings,seek,impact,witnessAt,scheme.resolved]);
  useEffect(()=>{
   if(!playing)return;
   let start=0,id=0;
