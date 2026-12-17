@@ -470,7 +470,7 @@ async function cmdExport(io: MutinyIo, p: Parsed, out: Out, remote?: ModelState)
     return 0;
   }
   if (format !== "ifc") throw new UsageError("mutiny export ifc <file> --out <file.ifc>, or mutiny export quantities.");
-  if (!remote) checkLocalExport(p, ["schema", "name", "time"]);
+  if (!remote) checkLocalExport(p, ["schema", "name", "time", "moves"]);
   const target = p.named.get("out");
   if (!target) throw new UsageError("Give --out <file.ifc>.");
   const schema = p.named.get("schema")?.toUpperCase() ?? IFC_SCHEMA;

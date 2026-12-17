@@ -654,7 +654,7 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
     if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts`, [id]);
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
     if (reader.find(newId) || ids.includes(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
-    // A copy is connected to nothing and on no circuit, so it also drops the typed text that stands in for those links.
+    // A copy is connected to nothing, so it also drops the typed text that stands in for those links.
     const { links: _connected, served: _served, feeds: _feeds, straightSlider: _slider, ...unconnected } = src;
     const values = unlinkedCopyValues(src.values);
     working[newId] = {
