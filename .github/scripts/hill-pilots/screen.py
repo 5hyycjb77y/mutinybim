@@ -34,7 +34,7 @@ def event(env):
         require(env.get(k) == v, 'Wrong environment: ' + k)
     require(re.fullmatch('[0-9a-f]{40}', env['EXPECTED_HEAD']) and
             env['EXPECTED_HEAD'] == env['GITHUB_SHA'], 'Unexpected head')
-    require(env['PILOT_LANE'] in (*LANES, 'P'), 'Unknown lane')
+    require(env['PILOT_LANE'] in (*LANES, 'P', 'C'), 'Unknown lane')
     return env['PILOT_LANE']
 
 
@@ -45,6 +45,13 @@ def diff_bytes(directory, name):
 
 
 def manifest(lane, directory=HERE):
+    if lane == 'C':
+        qualifier, variants = manifest('I', directory)
+        require(len(variants) == 1 and variants[0]['id'] == 'I1'
+                and variants[0]['workloads'] == ['fittings']
+                and variants[0]['sha256'] == 'f9f544b71d4a622226a46724269744aca327b81e0a0364de189570e57d1f39da',
+                'Confirmation restricted to screened I1')
+        return qualifier, variants
     data = json.loads((directory / 'approved.json').read_text())
     require(set(data) == set(LANES), 'Invalid lane registry')
     entry = data[lane]
@@ -165,15 +172,15 @@ def iteration(ctx, paths, cache, oracle, evidence, ref):
     return result
 
 
-def compare(variant, work, target, change, oracle, evidence, deadline, job):
+def compare(variant, work, target, change, oracle, evidence, deadline, job, phase='screen'):
     clean = target.read_bytes()
     metrics, ref = {}, {}
     estimate = variant['arm_seconds']
-    for pair, order in enumerate(ORDERS['screen'], 1):
+    for pair, order in enumerate(ORDERS[phase], 1):
         require(deadline-time.time() > 2*estimate, 'Insufficient time for a complete pair')
         for arm in order:
             check_base()
-            ctx = dict(phase='screen', variant=variant['id'], workload=work, arm=arm,
+            ctx = dict(phase=phase, variant=variant['id'], workload=work, arm=arm,
                        pair=pair, job=job, pin=PIN, patch=variant['sha256'])
             start = time.monotonic()
             active = change if arm == 'B' else clean
@@ -196,12 +203,13 @@ def compare(variant, work, target, change, oracle, evidence, deadline, job):
                 emit(evidence/'metrics'/f"{variant['id']}-{work}-{metric}.jsonl", row)
             estimate = max(estimate, time.monotonic()-start)
     for key, rows in metrics.items():
-        result = score(rows, 'screen', variant['id'], work, key)
+        result = score(rows, phase, variant['id'], work, key)
         emit(evidence/'scores'/f"{variant['id']}-{work}-{key}.json", result)
         print(variant['id'], work, key, result['timing_gate'], result['median_saving_ms'], 'ms')
 
 
 def screen(lane):
+    phase = 'confirm' if lane == 'C' else 'screen'
     if lane != 'P':
         qualifier, variants = manifest(lane)
     check_base()
@@ -213,7 +221,7 @@ def screen(lane):
                              '@babel/plugin-transform-modules-commonjs')}
     versions.update({n: subprocess.check_output([n, '--version'], text=True).strip() for n in ('node','npm')})
     emit(evidence/'metadata.json', dict(job=job, lane=lane, pin=PIN, head=os.environ['GITHUB_SHA'],
-                                       versions=versions, lock=LOCK, orders=[] if lane == 'P' else ORDERS['screen']))
+                                       versions=versions, lock=LOCK, orders=[] if lane == 'P' else ORDERS[phase]))
     require(versions == {'jest':'30.5.2','esbuild':'0.28.2','@babel/core':'8.1.7',
                          'babel-plugin-jest-hoist':'30.5.0','@babel/plugin-transform-modules-commonjs':'8.1.5',
                          'node':'v22.23.5','npm':'10.9.9'}, 'Toolchain drift')
@@ -221,7 +229,7 @@ def screen(lane):
         from lint_profile import profile
         profile()
         return
-    deadline = int(os.environ['PILOT_START']) + (45 if lane == 'I' else 30)*60 - 210
+    deadline = int(os.environ['PILOT_START']) + (45 if lane in ('I', 'C') else 30)*60 - 210
     for variant in variants:
         target = Path(TRANSFORM if lane == 'B' else COHORTS[variant['workloads'][0]][0])
         with tempfile.TemporaryDirectory() as td:
@@ -232,10 +240,10 @@ def screen(lane):
             q = qualify(qualifier, patch, variant, Path(td))
         emit(evidence/'observations.jsonl', dict(variant=variant['id'], checks=q['checks'],
                                                 qualifier=checksum(qualifier), oracles=q['oracles']))
-        require(deadline-time.time() > len(variant['workloads'])*4*variant['arm_seconds'],
+        require(deadline-time.time() > len(variant['workloads'])*sum(map(len, ORDERS[phase]))*variant['arm_seconds'],
                 'Insufficient time for complete series')
         for work in variant['workloads']:
-            compare(variant, work, target, change, q['oracles'][work], evidence, deadline, job)
+            compare(variant, work, target, change, q['oracles'][work], evidence, deadline, job, phase)
 
 
 if __name__ == '__main__':

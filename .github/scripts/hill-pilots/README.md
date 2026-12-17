@@ -1,6 +1,6 @@
 # Fork-only paired screens
 
-Manual only, on codex/hill-pilots-1216 at the supplied immutable head. One initial screen per authorized lane, no retries or confirmation. Controls and treatment diffs are inert outside the hosted job. A low-yield S1 hold is recorded without scoring. Keep all benchmark files out of upstream.
+Manual only, on codex/hill-pilots-1216 at the supplied immutable head. Each screen or confirmation needs its own authorization. No retries. Controls and treatment diffs are inert outside the hosted job. A low-yield S1 hold is recorded without scoring. Keep all benchmark files out of upstream.
 
 The reference is `4d33d169ff344c1d11a22afe84a83efd3d66baa9`. In each screen the runner checks the pilot and copies the measurement code outside the checkout, switches to the pinned stock tree, then installs the locked dependencies. Each series runs stock, candidate, candidate, stock on one hosted Linux machine. The same root and install serve both arms. Each arm starts with its own empty Jest directory and fresh processes.
 
@@ -8,6 +8,7 @@ The reference is `4d33d169ff344c1d11a22afe84a83efd3d66baa9`. In each screen the 
 |---|---|---|---|
 | B | Jest transformer | Five ordinary files, plus a grid fault and repair | 30 min |
 | I | One IFC test file per variant | Fittings or inline, scored independently | 45 min |
+| C | Fresh confirmation of screened I1 only | Fittings in BA, AB, BA, AB order with A stock and B candidate. Score separately from I. | 45 min |
 | S | Showcase rule settings test | Full rule settings file | 30 min |
 
 The JSON arrays preserve unified diff context lines. The registry pins the original diff bytes after decoding and restoring the final newline. Only a single allowlisted target is materialized from each patch in a disposable stock checkout.

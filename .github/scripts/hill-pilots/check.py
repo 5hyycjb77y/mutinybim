@@ -25,6 +25,7 @@ class Readiness(unittest.TestCase):
                    MUTINYBIM_PERF_BUDGETS='relative', PILOT_LANE='I',
                    GITHUB_SHA='a'*40, EXPECTED_HEAD='a'*40)
         self.assertEqual(screen.event(env), 'I')
+        self.assertEqual(screen.event(dict(env, PILOT_LANE='C')), 'C')
         for key in env:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 screen.event(dict(env, **{key: 'other'}))
@@ -42,6 +43,8 @@ class Readiness(unittest.TestCase):
                 (root/'approved.json').write_text(json.dumps({'B':None, 'I':entry, 'S':None}))
                 return screen.manifest('I', root)
             self.assertEqual(read()[1], [variant])
+            with self.assertRaisesRegex(ValueError, 'restricted'):
+                screen.manifest('C', root)
             variant['workloads'] = ['settings']
             with self.assertRaisesRegex(ValueError,'scope'):
                 read()
@@ -100,6 +103,30 @@ class Readiness(unittest.TestCase):
         data['testResults'].append(suite)
         with self.assertRaisesRegex(ValueError,'Duplicate'):
             observe.inventory(data,['fixture.ts'])
+
+    def test_confirmation(self):
+        self.assertEqual(screen.manifest('C'), screen.manifest('I'))
+        variant, = screen.manifest('C')[1]
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            target = root/'fixture'
+            target.write_bytes(b'stock')
+            seen = []
+            def measure(ctx, paths, cache, oracle, evidence, ref):
+                self.assertEqual(ctx['phase'], 'confirm')
+                self.assertFalse(cache.exists())
+                self.assertEqual(target.read_bytes(), b'stock' if ctx['arm']=='A' else b'trial')
+                seen.append((ctx['pair'], ctx['arm']))
+                return {'warm_exit': 10000 if ctx['arm']=='A' else 8000, 'cold_exit': 12000}
+            with patch.object(screen,'check_base'), patch.object(screen,'iteration',measure):
+                screen.compare(variant,'fittings',target,b'trial',{},root,10**11,'job','confirm')
+            self.assertEqual(seen, [(i//2+1, arm) for i,arm in enumerate('BAABBAAB')])
+            self.assertEqual(target.read_bytes(), b'stock')
+            self.assertEqual(len(list((root/'scores').glob('*.json'))), 2)
+            path = next((root/'metrics').glob('*warm_exit*'))
+            rows = [json.loads(s) for s in path.read_text().splitlines()]
+            with self.assertRaisesRegex(ValueError, 'Incomplete'):
+                score(rows[:-1], 'confirm', 'I1', 'fittings', 'warm_exit')
 
     def test_pairing(self):
         for lane, workloads in screen.LANES.items():

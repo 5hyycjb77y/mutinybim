@@ -7,7 +7,7 @@ on:
       lane:
         required: true
         type: choice
-        options: [B, I, S, P]
+        options: [B, I, S, P, C]
       expected_head:
         required: true
         type: string
@@ -27,9 +27,9 @@ jobs:
           github.ref == 'refs/heads/codex/hill-pilots-1216' &&
           inputs.expected_head == github.sha &&
           github.run_attempt == '1' &&
-          (inputs.lane == 'B' || inputs.lane == 'I' || inputs.lane == 'S' || inputs.lane == 'P') }}
+          (inputs.lane == 'B' || inputs.lane == 'I' || inputs.lane == 'S' || inputs.lane == 'P' || inputs.lane == 'C') }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.lane == 'P' && 15 || inputs.lane == 'I' && 45 || 30 }}
+    timeout-minutes: ${{ inputs.lane == 'P' && 15 || (inputs.lane == 'I' || inputs.lane == 'C') && 45 || 30 }}
     env:
       PILOT_LANE: ${{ inputs.lane }}
       EXPECTED_HEAD: ${{ inputs.expected_head }}
@@ -59,7 +59,7 @@ jobs:
           test "$(node --version)" = v22.23.5
           test "$(npm --version)" = 10.9.9
           npm ci --no-audit --no-fund
-      - name: Run the stock profile or qualify the paired screen
+      - name: Run the stock profile or qualify the paired comparison
         env:
           PILOT_RUNNER: ${{ runner.environment }}
         run: python3 -B "$RUNNER_TEMP/pilot/screen.py" screen
