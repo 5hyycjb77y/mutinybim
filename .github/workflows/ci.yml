@@ -32,6 +32,8 @@ defaults:
     shell: bash
 
 env:
+  # Moves is an opt-in package: its tests run in their own job, not in the core unit shards.
+  MOVES_TESTS: 'packages/bim-moves/|packages/bim-cli/__tests__/moves-ifc-|packages/bim-first-party/__tests__/showcase-fold-door|packages/bim-ifc/__tests__/move-proof-set|packages/bim-mcp/__tests__/(move-|turn-move-host)|packages/bim-script/__tests__/(chain-move|four-fold-example|move-integration-boundary|move-oriented|move-parked-part|move-truth|moves-field-cases|moves-sampled-pose|pave-move|straight-move|turn-move)|tools/mechanisms/__tests__/|tools/workcell-replay/'
   NODE_VERSION: "22"
   # Default Postgres password for a throwaway service container. Not a secret.
   POSTGRES_PASSWORD: postgres
@@ -156,6 +158,45 @@ jobs:
         run: |
           $REPORT --kind jest --name "Jest" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
             npx jest --shard=${{ matrix.shard }}/2 --maxWorkers=2 --workerIdleMemoryLimit=1GB \
+              --testPathIgnorePatterns '/node_modules/' "$MOVES_TESTS" \
+              --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
+      - name: Upload the full log
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-logs-${{ env.CI_JOB_KEY }}
+          path: ${{ runner.temp }}/ci-artifacts
+          retention-days: 14
+          if-no-files-found: ignore
+
+  moves-test:
+    name: Moves tests (${{ matrix.shard }}/2)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      CI_JOB_KEY: moves-${{ matrix.shard }}
+      CI_JOB_NAME: Moves tests (${{ matrix.shard }}/2)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install
+        run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
+      - name: Jest (the opt-in Moves package and the tests that use it)
+        env:
+          MUTINYBIM_PERF_BUDGETS: relative
+        run: |
+          $REPORT --kind jest --name "Jest" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
+            npx jest --shard=${{ matrix.shard }}/2 --maxWorkers=2 --workerIdleMemoryLimit=1GB "$MOVES_TESTS" \
               --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
       - name: Upload the full log
         if: failure() || cancelled()
@@ -338,7 +379,7 @@ jobs:
 
   summary:
     name: CI summary
-    needs: [lint, typecheck, test, model-server, script-runner, secret-scan]
+    needs: [lint, typecheck, test, moves-test, model-server, script-runner, secret-scan]
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
