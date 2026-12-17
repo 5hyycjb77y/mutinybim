@@ -1558,6 +1558,20 @@ export default defineScript({
     topics: ["room", "space", "number", "occupancy", "occupants", "space use"],
   },
   {
+    name: "building.layoutSpaceRegion",
+    summary: "Generate up to nine placements of one drawn room without changing its shape. Name the level, the moved room, and each kept room in reads. The native redraw guard checks each placement. Copy an accepted ID and the input digest from the review to stage an option; staging still needs normal approval. To carry reviewed saved outline changes to kept rooms, pass the earlier editBasis, exact reviewed revision and the changed kept IDs in carry. A changed room that the generator would move is a conflict. This is a grid sample, not a room-program or engineering solver.",
+    signature: "layoutSpaceRegion(ctx: ScriptContext, input: SpaceRegionLayout): SpaceRegionLayoutReport",
+    example: KIT_EXAMPLE_SOURCES["native-space-region-options"] ?? "",
+    topics: ["space layout", "native placement options", "kept rooms", "retained space", "hand edits", "bounded generation", "review", "translate a room", "held rooms"],
+  },
+  {
+    name: "building.redrawSpaceRegion",
+    summary: "Review or stage replacement outlines for selected drawn spaces inside a rectangle on one native level. Name the level, selected spaces, and protected spaces in reads. The kernel checks the exact model revision again at apply and refuses side effects outside the selected IDs. Stage still requires the regular preview and approval.",
+    signature: "redrawSpaceRegion(ctx: ScriptContext, input: SpaceRegionRedraw): SpaceRegionReview",
+    example: KIT_EXAMPLE_SOURCES["guarded-space-redraw"] ?? "",
+    topics: ["space redraw", "region regeneration", "held room", "reviewed changes", "outlines"],
+  },
+  {
     name: "building.editSpace",
     summary: "Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.",
     signature: "editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void",
