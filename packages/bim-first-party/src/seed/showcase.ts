@@ -130,7 +130,7 @@ import {
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
-import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById } from "@permitzip/bim-pack-structural";
+import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
 import { publicationMetadataShowcaseCommands } from "./publication-metadata-showcase";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
@@ -1093,6 +1093,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element", elementId: "col-l2-3a", levelId: "L2", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_MAIN, 0) }, size: { widthMm: 203, depthMm: 203 }, topLevelId: "ROOF", topOffsetMm: -Math.round(4 * IN), values: { mark: "C3A-2" } },
     { type: "create_element", elementId: "col-l2-3b", levelId: "L2", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_MAIN, 14 * FT), rotationDeg: 90 }, size: { widthMm: 203, depthMm: 203 }, topLevelId: "ROOF", topOffsetMm: -Math.round(4 * IN), values: { mark: "C3B-2" } },
     { type: "create_element", elementId: "col-l2-3c", levelId: "L2", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_MAIN, D_ALL) }, size: { widthMm: 203, depthMm: 203 }, topLevelId: "ROOF", topOffsetMm: -Math.round(4 * IN), values: { mark: "C3C-2" } },
+
+    { type: CREATE_COLUMN_HEAD_CONTACT, id: "c2b-head", columnId: "col-l2-2b", targetId: "deck-roof-west" } as unknown as Command,
 
     // Reinforced Concrete Pad Footings (one under every L1 column, top at -8" under ground slab)
     { type: "create_element", elementId: "ftg-1a", levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", typeId: "type-ftg-5x5", placement: { kind: "point", position: pt(0, 0) }, baseOffsetMm: -Math.round(8 * IN), size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: "F1A" } },
@@ -3643,6 +3645,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "2. LIVE DEFL. / LIVE L/Δ: MODELED ONE-WAY DECK LIVE LOAD ONLY (50 PSF OFFICE FLOOR, 100 PSF BALCONY CORRIDOR, 20 PSF ORDINARY ROOF)." }] },
         { runs: [{ text: "3. TOTAL DEFL. / TOTAL L/Δ: SERVICE-LEVEL DEAD (BEAM SELF-WEIGHT) + LIVE + EQUIPMENT POINT LOADS (RTU-1 ON 22' CLEAR-SPAN GIRDER G2-B4, EF-1 ON ROOF)." }] },
         { runs: [{ text: "4. SPAN RATIOS ARE UNFACTORED INFORMATIONAL L/Δ VALUES; NO CODE SERVICEABILITY LIMIT IS EVALUATED." }] },
+        { runs: [{ text: "5. GEOMETRY CHECK: VERIFY THE FULL HEAD OF COLUMN C2B-2 AGAINST THE UNDERSIDE OF THE WEST ROOF DECK." }] },
       ],
     },
 
