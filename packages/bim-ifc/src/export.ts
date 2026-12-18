@@ -1197,7 +1197,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     // A separation line bounds rooms and is never built.
     const cls: ResolvedIfcClass = el.kind === "space_separator" ? { ...resolved, entity: "IfcVirtualElement", predefinedType: "BOUNDARY", note: null } : resolved;
     const levelId = levelOf(el);
-    const frame = frameOf(placementLevelOf(el));
+    const placementLevelId = placementLevelOf(el);
+    const frame = frameOf(placementLevelId);
     const bag = new PropertyBag();
     let product: Product;
     let spaceHint: string | null = null;
@@ -1529,9 +1530,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const placement = solidFace || line ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 })) : p ? geo.placement(frame, geo.turned({ x: p.x, y: p.y, z: p.z + offsetZ }, rotation)) : null;
       let body: StepRef | null = null;
       if (solidFace || line) {
-        // The same blocks the 3D view and sections draw, from above project zero to above its storey.
-        const storey = levelId ? els[levelId] : undefined;
-        const floorMm = storey?.kind === "level" ? storey.elevationMm : 0;
+        // A skipped storey still contributes its elevation to the placement frame.
+        // Convert world geometry into that same frame even when containment falls back to the building.
+        const floorMm = placementLevelId ? levelElevations.get(placementLevelId) ?? 0 : 0;
         const down = (q: Vec3): Vec3 => ({ x: q.x, y: q.y, z: q.z - floorMm });
         try {
           const shape = solidFace?.(el, { elements: els, floorMm, whole: true });
@@ -1552,7 +1553,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         } catch (err) {
           console.error("[bim-ifc] a kind's body did not resolve; exported without a body", { elementId: el.id, kind: el.kind, err });
         }
-        if (!body && line && !solidFace) warn(`${el.id}: no valid 3D path was available. Check the path points and their elevations. The file keeps the record without a body.`);
+        if (!body && line && !solidFace) warn(`${el.id}: no valid 3D path was available, so the record was written without a body. Check the path points and their elevations.`);
         else if (!body) warn(`${el.id}: the model has no shape for this ${(kindRowOf(el.kind)?.label ?? el.kind).toLowerCase()}, so it has no body in the file. Open it in a 3D view: if it is missing there too, fix it in the model and export again`);
       } else if (el.kind === "component" && el.category === "footing" && el.size.x > 0 && el.size.y > 0) {
         // Use the same class body as sections and takeoff. Only the pad class
