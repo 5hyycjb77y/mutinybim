@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { qty } from "@permitzip/bim-units";
-import { formatStation } from "./stationing";
+import { civilStationText } from "./stationing";
 import {
   displayContextOf,
   displayResolver,
@@ -1062,11 +1061,10 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           const below = { x: at.x, y: at.y + offset + 3 };
           if (!insideWindow(at, ctx.window) || !insideWindow(below, ctx.window, 6)) continue;
           prims.push({ kind: "line", a: at, b: { x: at.x, y: below.y - 5 }, pen: "wide" });
-          const metric = unitSystemOf(ctx.model) === "metric";
-          const station = formatStation(qty("length", first.stationMm, "mm"), metric ? "metric" : "us_feet");
+          const station = civilStationText(first.stationMm, unitSystemOf(ctx.model));
           prims.push({
             kind: "text", at: below, anchor: "middle", size: 3.6, bold: true, mask: true,
-            text: `STA ${station} ${metric ? "m" : "ft"}  /  ${first.kind.replaceAll("_", " ").toUpperCase()}`,
+            text: `${station}  /  ${first.kind.replaceAll("_", " ").toUpperCase()}`,
           });
         }
       }

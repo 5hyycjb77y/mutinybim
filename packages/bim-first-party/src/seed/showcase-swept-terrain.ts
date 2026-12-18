@@ -23,7 +23,8 @@ export function showcaseSweptTerrain(): readonly Command[] {
   const terrain = { surfaceId: "gs-c107-ramp", maxGradePct: 10 };
   const lane = (id: string, name: string, yMm: number) => ({
     type: CREATE_FEATURE_LINE, id, name, levelId: "L1", role: "swept_path", sweptPathTerrain: terrain,
-    vertices: [597000, 609000].map(xMm => ({ xMm, yMm, relativeToSurfaceId: terrain.surfaceId })),
+    // Keep the break in grade in the 3D path as well as the underlying TIN.
+    vertices: [597000, 600000, 609000].map(xMm => ({ xMm, yMm, relativeToSurfaceId: terrain.surfaceId })),
   } as unknown as Command);
   const note = (id: string, y: number, size: number, text: string, bold = false): Command => ({
     type: "create_text_note", itemId: "c107-" + id, ownerId: sheetId, at: { x: 45, y }, width: 700,

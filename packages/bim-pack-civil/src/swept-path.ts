@@ -1,6 +1,9 @@
 import { z } from "zod";
 import {
   elementsOfKind,
+  fineLengthText,
+  unitSystemOf,
+  type UnitSystem,
   type BimElement,
   type ModelState,
   type Primitive,
@@ -8,6 +11,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { civilStationText } from "./stationing";
 import { GRADING_SURFACE_KIND } from "./surfaces";
 import {
   evaluateSweptPathTerrain, SWEPT_PATH_TRACK_RATIO, sweptPathTerrainSchema,
@@ -687,9 +691,9 @@ const TERRAIN_CRITERIA: Citation = {
   text: "Sampled axle chords, wheel tracks and overhang lines against user-specified limits. Needs licensed civil review.",
 };
 
-function terrainMessage(c: SweptPathTerrainConflict): string {
-  const margin = c.marginMm === null ? "not evaluated" : `margin ${round(c.marginMm)} mm`;
-  return `${c.kind} at ${c.stationMm} mm (${c.body}), ${margin} on ${c.surfaceId}.`;
+function terrainMessage(c: SweptPathTerrainConflict, units: UnitSystem): string {
+  const margin = c.marginMm === null ? "not evaluated" : `margin ${fineLengthText(c.marginMm, units)}`;
+  return `${c.kind} at ${civilStationText(c.stationMm, units)} (${c.body}), ${margin} on ${c.surfaceId}.`;
 }
 
 // One representative per body and issue in summaries. Keep every occurrence in detail.
@@ -774,7 +778,7 @@ export const SWEPT_PATH_CALC = defineCalc({
     const issues: CalcIssue[] = [];
     if (terrain) {
       for (const c of terrainSummary(terrain.conflicts)) {
-        issues.push({ severity: "error", message: terrainMessage(c), elementIds: [c.surfaceId], cite: [TERRAIN_CRITERIA] });
+        issues.push({ severity: "error", message: terrainMessage(c, unitSystemOf(ctx.model)), elementIds: [c.surfaceId], cite: [TERRAIN_CRITERIA] });
       }
       if (!terrain.pass && !terrain.conflicts.length) {
         issues.push({ severity: "error", message: "Terrain not evaluated. Supply a nonempty path and at least one limit.", cite: [TERRAIN_CRITERIA] });
@@ -949,7 +953,7 @@ export const SWEPT_PATH_LINT_RULES: readonly RuleDef[] = [
           rule: "civil.swept_path_terrain", severity: "error", elementIds: [el.id, terrain.surfaceId],
           subject: c ? `${c.body}:${c.kind}` : "not_evaluated",
           at: { level: ctx.levelNameOf(el), x_ft: p.x / MM_PER_FT, y_ft: p.y / MM_PER_FT, z_ft: 0 },
-          message: c ? terrainMessage(c).slice(0, 160) : "Terrain not evaluated. Supply a nonempty path and at least one limit.",
+          message: c ? terrainMessage(c, unitSystemOf(ctx.model)).slice(0, 160) : "Terrain not evaluated. Supply a nonempty path and at least one limit.",
         });
       }
     },

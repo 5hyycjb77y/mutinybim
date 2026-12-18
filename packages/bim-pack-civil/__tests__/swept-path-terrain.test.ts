@@ -3,7 +3,7 @@ import { asElementId, DEFAULT_SETTINGS, withUpgradePolicy, type BimElement, type
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { qty } from "@permitzip/bim-units";
 import {
-  CIVIL_PACK, CREATE_FEATURE_LINE, CREATE_FEATURE_LINE_COMMAND, DESIGN_VEHICLES, evaluateSweptPath, evaluateSweptPathTerrain, evaluateTerrainLine, gradingSurfaceRecord,
+  CIVIL_PACK, CREATE_FEATURE_LINE, CREATE_FEATURE_LINE_COMMAND, DESIGN_VEHICLES, FEATURE_LINE_KIND_ROW, evaluateSweptPath, evaluateSweptPathTerrain, evaluateTerrainLine, gradingSurfaceRecord,
   solveVehicleSweptPath, type DesignVehicleSpec, type TinFace,
 } from "../src";
 
@@ -147,7 +147,13 @@ test("calc and lint use real selected ground, including after a surface-only edi
   expect(ramp.issues.some(i => i.message.includes("grade_exceeded"))).toBe(true);
   expect(calc({ terrain }).values.find(v => v.key === "status")?.value).toBe("NOT_EVALUATED");
   const lint = (m: ModelState) => runPackLint(m, set, { ids: ["drive"] }).filter(f => f.rule === "civil.swept_path_terrain");
-  expect(lint(model)[0]?.message).toContain("grade_exceeded");
+  for (const unitSystem of ["imperial", "metric"] as const) {
+    const local = { ...model, settings: { ...model.settings, unitSystem } };
+    const shown = unitSystem === "metric" ? /grade_exceeded at STA 0[+]000[.]\d{3} m .*margin .*121[.]9 mm/ :
+      /grade_exceeded at STA 0[+]0\d[.]\d{2} ft .*margin .*4[.]8"/;
+    expect(lint(local)[0]?.message).toMatch(shown);
+    expect(calc({ terrain }, local).issues.find(i => i.message.includes("grade_exceeded"))?.message).toMatch(shown);
+  }
   expect(lint({ ...model, elements: { path, drive: tin(() => 0) } })).toEqual([]);
   expect(runPackLint({ ...model, elements: { path } }, set).some(f => f.message.includes("off_surface"))).toBe(true);
 });
@@ -174,4 +180,17 @@ test("a closed feature line includes the return leg in both plan and terrain che
   const result = runPackCalc(set, { calc: "civil.swept_path", model, inputs: { ...inputs, terrain: line.sweptPathTerrain } });
   if (!result.ok) throw new Error(result.reason);
   expect(result.run.values.find(v => v.key === "path_length_ft")?.value).toBeCloseTo(11.8, 1);
+});
+
+test("feature line axes follow surface edits, close loops and never export fallback elevations", () => {
+  const vertices = [{ xMm: 0, yMm: 0 }, { xMm: 1000, yMm: 0 }, { xMm: 1000, yMm: 1000 }];
+  const line = {
+    kind: "civil.feature_line", id: "loop", name: "Loop", role: "swept_path", closed: true, version: 0, authoredRev: {},
+    vertices: vertices.map(p => ({ ...p, relativeToSurfaceId: surfaceId, offsetMm: 20 })),
+  } as unknown as BimElement;
+  const path = FEATURE_LINE_KIND_ROW.shape!.polyline3d!;
+  expect(path(line, {})).toBeNull();
+  const points = (rise: number) => withPackSet(set, () => path(line, { drive: tin(x => x * rise) }));
+  expect(points(0)).toEqual([{ x: 0, y: 0, z: 20 }, { x: 1000, y: 0, z: 20 }, { x: 1000, y: 1000, z: 20 }, { x: 0, y: 0, z: 20 }]);
+  expect(points(-0.1)?.[1]?.z).toBeCloseTo(-80);
 });

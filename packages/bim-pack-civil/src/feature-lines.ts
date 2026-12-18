@@ -936,6 +936,18 @@ export const FEATURE_LINE_KIND_ROW: ElementKindItem = {
       { name: "stageId", form: "text", optional: true },
     ],
     accepts: (record) => decodeFeatureLineRecord(record).ok,
+    polyline3d: (el, elements) => {
+      const decoded = decodeFeatureLineRecord(el);
+      if (!decoded.ok) return null;
+      const line = decoded.featureLine;
+      const resolved = resolveFeatureLinePoints(line, elements);
+      // A fallback height keeps a plan drawable, but is not a surveyed elevation.
+      if (resolved.length < 2 || resolved.some((p, i) => p.source === "fallback" ||
+        (line.vertices[i]?.relativeToSurfaceId !== undefined && p.source !== "surface"))) return null;
+      const path = resolved.map(p => ({ x: p.xMm, y: p.yMm, z: p.elevationMm }));
+      if (line.closed) path.push(path[0]!);
+      return path;
+    },
     points: (el) => {
       const decoded = decodeFeatureLineRecord(el);
       return decoded.ok ? decoded.featureLine.vertices.map((v) => ({ x: v.xMm, y: v.yMm })) : [];
