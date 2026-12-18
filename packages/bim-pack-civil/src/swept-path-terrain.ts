@@ -53,6 +53,8 @@ interface Station {
 export interface SweptPathTerrainResult {
   readonly surfaceId: string;
   readonly limits: SweptPathLimits;
+  /** Absolute peak over covered stations and both spans, null without measurements. */
+  readonly peakGradePct: number | null;
   readonly stations: readonly Station[];
   readonly conflicts: readonly SweptPathTerrainConflict[];
   readonly status: "PASS" | "CONFLICT" | "NOT_EVALUATED";
@@ -194,5 +196,11 @@ export function evaluateSweptPathTerrain(
   });
   const incomplete = !stations.length || stations.some(p => !p.evaluated);
   const status = conflicts.some(c => c.kind !== "off_surface") ? "CONFLICT" : incomplete ? "NOT_EVALUATED" : "PASS";
-  return { surfaceId, limits, stations, conflicts, status, pass: status === "PASS" };
+  let peakGradePct: number | null = null;
+  for (const station of stations) {
+    if (station.evaluated && station.tractor) {
+      peakGradePct = Math.max(peakGradePct ?? 0, Math.abs(station.tractor.gradePct), Math.abs(station.trailer?.gradePct ?? 0));
+    }
+  }
+  return { surfaceId, limits, stations, conflicts, status, peakGradePct, pass: status === "PASS" };
 }

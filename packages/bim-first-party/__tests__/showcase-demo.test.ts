@@ -865,6 +865,7 @@ describe("createShowcaseDemoModel", () => {
       "C-104",
       "C-105",
       "C-106",
+      "C-107",
       "C-301",
       "C-302",
       "E-001",
@@ -1276,6 +1277,14 @@ describe("createShowcaseDemoModel", () => {
         // Bug #7: C-101 prints project elevations and says where project zero sits in NAVD88; no canned FFE.
         const c101Text = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
         expect(c101Text).toEqual(expect.arrayContaining(["ELEVATIONS: PROJECT", "PROJECT ZERO = 102.00' NAVD88", "PROPOSED BUILDING PAD — FFE 0.00'"]));
+      }
+      if (sh.number === "C-107") {
+        const plain = svg.replace(/\u00a0/g, " ");
+        expect(plain).toContain("10% maximum grade");
+        expect(plain).toContain("A  /  SU-30  /  TERRAIN PASS  /  6.0% peak");
+        expect(plain).toContain("B  /  SU-30  /  TERRAIN CONFLICT  /  12.0% peak");
+        // At 7.8 m the rise is 576 mm. At 8.1 m it is 612 mm, over 10% of 6096 mm.
+        expect(plain).toContain("STA 8.100 m  /  GRADE EXCEEDED");
       }
       if (sh.number === "C-106") {
         // Bug #7: the same grading in NAVD88 — contours on whole datum feet, FFE from the Level 1 slab top.

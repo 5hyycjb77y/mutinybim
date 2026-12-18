@@ -820,6 +820,11 @@ export const SWEPT_PATH_CALC = defineCalc({
         unit: null, cite: terrain ? [CITE_AASHTO_GDHS, TERRAIN_CRITERIA] : [CITE_AASHTO_GDHS] },
     ];
 
+    if (terrain) values.push(
+      { key: "terrain_peak_grade_pct", label: "Peak absolute sampled grade", value: terrain.peakGradePct, unit: "%", cite: [TERRAIN_CRITERIA] },
+      { key: "terrain_first_conflict_mm", label: "First terrain conflict station", value: terrain.conflicts[0]?.stationMm ?? null, unit: "mm", cite: [TERRAIN_CRITERIA] },
+    );
+
     return {
       values,
       steps,
@@ -858,6 +863,15 @@ function vehicleIdOfFeatureLine(el: BimElement, fl: FeatureLine): DesignVehicleI
   if (lower.includes("refuse") || lower.includes("trash")) return "refuse_truck";
   if (lower.includes("su-30") || lower.includes("su30") || lower.includes("delivery")) return "su_30";
   return "fire_apparatus";
+}
+
+/** Grading plans and lint must follow the same saved vehicle, path and limits. */
+export function evaluateTerrainLine(model: Pick<ModelState, "elements">, fl: FeatureLine) {
+  const el = model.elements[fl.id];
+  if (!el || !fl.sweptPathTerrain) return null;
+  const points = fl.vertices.map(v => ({ x: v.xMm, y: v.yMm }));
+  const plan = solveVehicleSweptPath(points, DESIGN_VEHICLES[vehicleIdOfFeatureLine(el, fl)]);
+  return { plan, terrain: evaluateSweptPathTerrain(plan, model.elements, fl.sweptPathTerrain) };
 }
 
 export const SWEPT_PATH_LINT_RULES: readonly RuleDef[] = [
@@ -914,17 +928,14 @@ export const SWEPT_PATH_LINT_RULES: readonly RuleDef[] = [
       const line = decodeFeatureLineRecord(el);
       if (!line.ok) return;
       const fl = line.featureLine;
-      const options = fl.sweptPathTerrain;
-      if (!options) return;
-      const points = fl.vertices.map(v => ({ x: v.xMm, y: v.yMm }));
-      const plan = solveVehicleSweptPath(points, DESIGN_VEHICLES[vehicleIdOfFeatureLine(el, fl)]);
-      const terrain = evaluateSweptPathTerrain(plan, ctx.model.elements, options);
-      if (terrain.pass) return;
+      const checked = evaluateTerrainLine(ctx.model, fl);
+      if (!checked || checked.terrain.pass) return;
+      const { plan, terrain } = checked;
       const causes = terrainSummary(terrain.conflicts);
       for (const c of causes.length ? causes : [null]) {
-        const p = plan.poses.find(pose => pose.stationMm === c?.stationMm)?.frontAxle ?? points[0]!;
+        const p = plan.poses.find(pose => pose.stationMm === c?.stationMm)?.frontAxle ?? plan.centerlineMm[0]!;
         ctx.emit({
-          rule: "civil.swept_path_terrain", severity: "error", elementIds: [el.id, options.surfaceId],
+          rule: "civil.swept_path_terrain", severity: "error", elementIds: [el.id, terrain.surfaceId],
           subject: c ? `${c.body}:${c.kind}` : "not_evaluated",
           at: { level: ctx.levelNameOf(el), x_ft: p.x / MM_PER_FT, y_ft: p.y / MM_PER_FT, z_ft: 0 },
           message: c ? terrainMessage(c).slice(0, 160) : "Terrain not evaluated. Supply a nonempty path and at least one limit.",
