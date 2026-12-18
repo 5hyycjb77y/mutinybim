@@ -910,6 +910,7 @@ describe("createShowcaseDemoModel", () => {
       "M-208",
       "M-209",
       "M-212",
+      "M-213",
       "M-301",
       "M-302",
       "M-303",
@@ -1001,6 +1002,10 @@ describe("createShowcaseDemoModel", () => {
         expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
+      } else if (sh.number === "M-213") {
+        // Two small typical-floor HVAC schematics placed at the size they print, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("A SCHEMATIC PRINTS AT ITS OWN SIZE");
       } else if (sh.number === "A-1077") {
         // Partitions drawn 10 in under Level 2 under an 8 in slab: the left one as drawn (a 2 in slot), the middle
         // one raised to 8 in under Level 2 and the right one run to the structure above (building.setWallTop).
