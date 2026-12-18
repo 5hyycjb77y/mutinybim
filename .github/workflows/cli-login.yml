@@ -1,46 +1,82 @@
-name: CLI login
+name: Moves N3 numerical comparison
+run-name: N3 then stock / ${{ inputs.suite }}
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/cli-login.yml"
-      - "packages/bim-cli/**"
-      - "apps/mutinybim-web/src/assistant-auth.ts"
-      - "apps/mutinybim-web/__tests__/assistant-scripts.test.ts"
-      - "services/bim-authority/src/auth/native-browser.ts"
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Select one complete test file
+        required: true
+        type: choice
+        options:
+          - front-trailer
+          - diaphragm
+
 permissions:
   contents: read
+
+concurrency:
+  group: moves-n3-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
-  login:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  benchmark:
+    if: >-
+      github.repository == '5hyycjb77y/mutinybim' &&
+      github.ref == 'refs/heads/codex/moves-n3-transfer' &&
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.suite == 'front-trailer' || inputs.suite == 'diaphragm') &&
+      github.run_attempt == '1' &&
+      github.actor == '5hyycjb77y' &&
+      github.triggering_actor == '5hyycjb77y'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      N3_SUITE: ${{ inputs.suite }}
+      MUTINYBIM_PERF_BUDGETS: relative
+      TRANSFER_MANIFEST_SHA256: 039876b3656ddf643710ecd5236b88302155170dbbbd30b0562679e9246e2432
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gnome-keyring
-      - name: Check login across processes and revoke it
+      - name: Open bounded evidence and time fence
         shell: bash
-        env:
-          MUTINY_TEST_KEYCHAIN: "1"
         run: |
-          test_login=(node node_modules/jest/bin/jest.js --runInBand apps/mutinybim-web/__tests__/assistant-scripts.test.ts -t "CLI keychain")
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            # A private bus alone still writes keyrings under XDG_DATA_HOME.
-            sandbox=$(mktemp -d)
-            unset GNOME_KEYRING_CONTROL
-            export HOME="$sandbox" XDG_DATA_HOME="$sandbox/data" XDG_RUNTIME_DIR="$sandbox"
-            dbus-run-session -- bash -ec 'openssl rand -base64 32 | gnome-keyring-daemon --unlock --components=secrets; exec "$@"' -- "${test_login[@]}"
-          else
-            "${test_login[@]}"
-          fi
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/transfer-evidence"
+          printf '%s\n' "${EPOCHREALTIME}" > "$RUNNER_TEMP/transfer-evidence/start.txt"
+
+      # Immutable first-party v7 references; matches C's major version.
+      - name: Checkout exact workflow ref, read only
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Use exact historical Node patch without sharing npm caches
+        timeout-minutes: 2
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+
+      - name: Run one full file with N3 then stock
+        timeout-minutes: 54
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$GITHUB_WORKSPACE"
+          # Verify the runner before loading it. No workflow inputs or user substitutions.
+          printf '%s  %s\n' "$TRANSFER_MANIFEST_SHA256" tools/moves-n3-transfer/manifest.json | sha256sum -c -
+          printf '%s  %s\n' '947b7dd91a626f6b59e36de689a5fb3994448e048aad32a9dbd67921f73307c5' tools/moves-n3-transfer/run.py | sha256sum -c -
+          /usr/bin/python3 -B -I tools/moves-n3-transfer/run.py
+
+      - name: Save full-file evidence even on failure
+        if: ${{ always() }}
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moves-n3-transfer-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transfer-evidence
+          retention-days: 3
+          if-no-files-found: error

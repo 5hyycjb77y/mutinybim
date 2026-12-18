@@ -1,0 +1,56 @@
+diff --git a/packages/bim-moves/src/geometry/diaphragm-witness.ts b/packages/bim-moves/src/geometry/diaphragm-witness.ts
+index e7d31b7370918854f2d0e1361c086ee4bc6fe584..b09b52a2486fa190a231bb06952fe79b94b0e07c 100644
+--- a/packages/bim-moves/src/geometry/diaphragm-witness.ts
++++ b/packages/bim-moves/src/geometry/diaphragm-witness.ts
+@@ -43,6 +43,9 @@
+   | { readonly ok: false; readonly fault: DiaphragmFault; readonly detail: string };
+ 
+ // ---------------------------------------------------------------- own interval arithmetic
++// Bind numerical globals once per module without changing method receivers.
++const { Math, Number, Infinity } = globalThis;
++
+ const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
+ function nextUp(x: number): number {
+   if (Number.isNaN(x) || x === Infinity) return x;
+diff --git a/packages/bim-moves/src/geometry/pave-chain.ts b/packages/bim-moves/src/geometry/pave-chain.ts
+index 3f3b69dc71a87aeb5cbe24fb731a538f2d2864b3..ddff042413f24183198f77aff54da1d32f112530 100644
+--- a/packages/bim-moves/src/geometry/pave-chain.ts
++++ b/packages/bim-moves/src/geometry/pave-chain.ts
+@@ -38,6 +38,9 @@
+  */
+ import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+ import { cellBounds } from "./pave3";
++
++// Bind numerical globals once per module without changing method receivers.
++const { Math, Number, Infinity } = globalThis;
+ 
+ // --- outward-rounded intervals: each result rounded to nearest, then moved at least one float outward ------------
+ type I = readonly [number, number];
+diff --git a/packages/bim-moves/src/geometry/pave-chain-witness.ts b/packages/bim-moves/src/geometry/pave-chain-witness.ts
+index 6c58457e383524e417f860a4df7f85f4a3ced912..4cf6aa465d6a4a8cf2164c879108aa2aadf4d77d 100644
+--- a/packages/bim-moves/src/geometry/pave-chain-witness.ts
++++ b/packages/bim-moves/src/geometry/pave-chain-witness.ts
+@@ -19,6 +19,9 @@
+  *     obstacle at every setting in the cell; undecided sits at the finest level.
+  *  6. Counts and the envelope row are re-derived and must equal the stated ones.
+  */
++
++// Bind numerical globals once per module without changing method receivers.
++const { Math, Number, Infinity } = globalThis;
+ 
+ type Iv = readonly [number, number];
+ type P2 = readonly [number, number];
+diff --git a/packages/bim-moves/src/geometry/path-witness.ts b/packages/bim-moves/src/geometry/path-witness.ts
+index c73b1667d3b495696e85f8655d6525a4668b4087..07e5bfd0aa6cab1b15c6a60dc3bc7c67131fe660 100644
+--- a/packages/bim-moves/src/geometry/path-witness.ts
++++ b/packages/bim-moves/src/geometry/path-witness.ts
+@@ -103,6 +103,9 @@
+ const DRIFT = 1e-3, MAX_DEPTH = 48, MAX_PIECES = 200_000;
+ 
+ // ---------------------------------------------------------------- own interval arithmetic
++// Bind numerical globals once per module without changing method receivers.
++const { Math, Number, Infinity } = globalThis;
++
+ const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
+ function nextUp(x: number): number {
+   if (Number.isNaN(x) || x === Infinity) return x;

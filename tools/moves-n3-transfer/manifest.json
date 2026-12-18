@@ -1,0 +1,298 @@
+{
+  "base": "14daf3c5d1379132c1ce0ade5710247b84f1003f",
+  "files": {
+    "N3.patch": "7a56ed1000103980c1c1aae4e8841197e674e28dd6d4b2cd5b66b23823112a8a",
+    "run.py": "947b7dd91a626f6b59e36de689a5fb3994448e048aad32a9dbd67921f73307c5",
+    "verify.py": "a88528733778a14b179cafb17b3fe887f5105f1fc556f629acbd886da52c5729"
+  },
+  "lock": "e9fb2b120c34561c2e76ec730a3b59b6ab9c1c93",
+  "stockTree": "2f26095519d68f49f99fb5ded8878b2850e50769",
+  "suites": {
+    "diaphragm": {
+      "cases": [
+        {
+          "assertions": 1,
+          "line": 14,
+          "name": "the plate gates refuse before solving refuses a corrugated diaphragm as out of scope"
+        },
+        {
+          "assertions": 1,
+          "line": 15,
+          "name": "the plate gates refuse before solving refuses an anisotropic plate"
+        },
+        {
+          "assertions": 1,
+          "line": 16,
+          "name": "the plate gates refuse before solving refuses a plate past the declared thin limit"
+        },
+        {
+          "assertions": 1,
+          "line": 17,
+          "name": "the plate gates refuse before solving refuses an undeclared thin limit (no default)"
+        },
+        {
+          "assertions": 1,
+          "line": 18,
+          "name": "the plate gates refuse before solving passes the example plate"
+        },
+        {
+          "assertions": 3,
+          "line": 23,
+          "name": "benchmarks matches qa⁴/64D at a small load (membrane stiffening only lowers it)"
+        },
+        {
+          "assertions": 4,
+          "line": 32,
+          "name": "benchmarks agrees with Timoshenko's large-deflection formula within 6 % at Q = 64"
+        },
+        {
+          "assertions": 4,
+          "line": 32,
+          "name": "benchmarks agrees with Timoshenko's large-deflection formula within 6 % at Q = 200"
+        },
+        {
+          "assertions": 4,
+          "line": 32,
+          "name": "benchmarks agrees with Timoshenko's large-deflection formula within 6 % at Q = 400"
+        },
+        {
+          "assertions": 1,
+          "line": 41,
+          "name": "benchmarks matches the small-deflection annulus (boss plate) at a tiny stroke"
+        },
+        {
+          "assertions": 2,
+          "line": 50,
+          "name": "benchmarks encloses the small-deflection effective area at the open stop"
+        },
+        {
+          "assertions": 1,
+          "line": 59,
+          "name": "declared curves (class C) accepts the example record"
+        },
+        {
+          "assertions": 1,
+          "line": 60,
+          "name": "declared curves (class C) refuses a record with no dwell"
+        },
+        {
+          "assertions": 1,
+          "line": 61,
+          "name": "declared curves (class C) refuses to extrapolate outside the domain"
+        },
+        {
+          "assertions": 1,
+          "line": 62,
+          "name": "declared curves (class C) encloses monotonically between points"
+        },
+        {
+          "assertions": 1,
+          "line": 63,
+          "name": "declared curves (class C) leaves return home not proven on a loading-only curve"
+        },
+        {
+          "assertions": 1,
+          "line": 68,
+          "name": "declared curves (class C) lists the five defeaters"
+        },
+        {
+          "assertions": 4,
+          "line": 80,
+          "name": "M207 regulator metal: clear over the whole inlet range, every row met, and the reader agrees"
+        },
+        {
+          "assertions": 31,
+          "line": 86,
+          "name": "M207 regulator metal: the effective area is an enclosure per stroke cell, bracketing the rigid-centre estimate"
+        },
+        {
+          "assertions": 4,
+          "line": 91,
+          "name": "M207 regulator rubber: clear, labelled covered on declared data, with its defeaters"
+        },
+        {
+          "assertions": 8,
+          "line": 97,
+          "name": "M207 regulator inlet beyond range: short, witnessed at the low corner, verified prefix from the top"
+        },
+        {
+          "assertions": 4,
+          "line": 106,
+          "name": "M207 regulator diaphragm past its valid stroke: not proven, model out of range"
+        },
+        {
+          "assertions": 4,
+          "line": 113,
+          "name": "M207 regulator rubber curve asked to extrapolate: refused, never a number"
+        },
+        {
+          "assertions": 3,
+          "line": 120,
+          "name": "M207 regulator rubber with a loading-only record: return home not proven, so not clear"
+        },
+        {
+          "assertions": 2,
+          "line": 127,
+          "name": "M207 regulator a corrugated metal diaphragm is gated, and the reader accepts the refusal"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged effective area (claims)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a dropped membrane term (the outlet from small-deflection theory) (claims)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged Krawczyk box (krawczyk)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged preconditioner (krawczyk)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged bare-plate force (claims)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged stress (claims)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged whole-plate envelope (claims)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a tiling gap (tiling)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged continuity flag (link)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged outlet band (pieces)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged piece witness (pieces)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged verdict (blocked → clear) (rows)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged verified range (rows)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a thick plate passed off as thin (fixture)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses model validity claimed past the reversible limit (rows)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a metal answer labelled declared (claims)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a declared curve extrapolated outside its domain (curve)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a loading-only curve claiming return home (curve)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a forged rubber effective area (claims)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a rubber answer labelled physics (curve)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses a rubber answer with its defeaters dropped (curve)"
+        },
+        {
+          "assertions": 1,
+          "line": 160,
+          "name": "M207 regulator the checker refuses tampering refuses the operating temperature outside the record (curve)"
+        },
+        {
+          "assertions": 1,
+          "line": 161,
+          "name": "M207 regulator the checker refuses tampering counts at least 15 distinct tampers"
+        }
+      ],
+      "module": "packages/bim-moves/src/geometry/diaphragm-witness.ts",
+      "module_sha256": {
+        "N3": "461db994794f976e2ae696a3c5eee40d532af0c18e010c745a7dba2bd31d5f97",
+        "stock": "34587c8f63da431908779e3a173f2637ae696a2dbb0a32894788b642af8e60dc"
+      },
+      "test": "packages/bim-moves/__tests__/diaphragm.test.ts",
+      "test_sha256": "f59d67fc862fa8205916a5443776db395f80f8cd06040b8b4e7fe8cec9bbbb38"
+    },
+    "front-trailer": {
+      "cases": [
+        {
+          "assertions": 9,
+          "line": 20,
+          "name": "a trailer behind a front-axle clothoid started steady on a long front arc: the hitch holds ψ* on the rear radius √(R_f² − W²), the trailer's inner side certified round √(r*² + e² − L_t²) − 1250"
+        },
+        {
+          "assertions": 6,
+          "line": 37,
+          "name": "a trailer behind a front-axle clothoid from a straight, both followers settle: δ → asin(W/R_f), ψ → ψ*, and the trailer's offtrack climbs to R_f − √(r*² + e² − L_t²)"
+        },
+        {
+          "assertions": 4,
+          "line": 48,
+          "name": "a trailer behind a front-axle clothoid a tiller behind it (gain 1, pin on the rear axle) settles where sin ψ = L_t / (2r*)"
+        },
+        {
+          "assertions": 1,
+          "line": 59,
+          "name": "a trailer behind a front-axle clothoid the checker refuses a stretched claim behind a front clothoid"
+        }
+      ],
+      "module": "packages/bim-moves/src/geometry/path-witness.ts",
+      "module_sha256": {
+        "N3": "7462f7574cd461f3935a467060eab56e8fe7eb1dfa42ce0631ba7fb3c63206d9",
+        "stock": "4adab689c80031c189f8e0a084f1fd3ab6f918af8ef12000948930d35f9fe167"
+      },
+      "test": "packages/bim-moves/__tests__/move-vehicle-front-trailer.test.ts",
+      "test_sha256": "ae0ed6180988f82fc731bca9444f8cccd393bbc5539139ff8bcbf576dc6fc7da"
+    }
+  },
+  "trees": {
+    "N3": "2d3580cdfd9618a77fcae9e3b6f454b0675b4611",
+    "stock": "2f26095519d68f49f99fb5ded8878b2850e50769"
+  }
+}
