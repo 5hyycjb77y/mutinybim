@@ -176,11 +176,13 @@ import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
+import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseWallTops } from "./showcase-wall-tops";
 import { showcasePrecastBearing } from "./showcase-precast-bearing";
 import { showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
+import { showcaseWaterFeatures, showcaseWaterFeaturesSheet } from "./showcase-water-features";
 import { showcaseProjectMaterials, showcaseProjectMaterialsSheet } from "./showcase-project-materials";
 import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-forma";
 import { showcaseDisciplineLabelsRoom, showcaseDisciplineLabelsSheet } from "./showcase-discipline-plan-labels";
@@ -7556,6 +7558,8 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
+  // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
+  m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());
   // A-1077: partitions drawn short of the slab above, two raised to it (building.setWallTop).
   m = runCmds(m, showcaseWallTops());
@@ -7564,6 +7568,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDoubleTeeTroughs());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
+  // A-1095: a pool and a pond, each a basin floor with a water slab at its water line (civil water materials).
+  m = runCmds(m, showcaseWaterFeatures());
+  m = runCmds(m, showcaseWaterFeaturesSheet());
   // A-501: the model's own materials and envelope assemblies (project records), on a sample pavilion.
   m = runCmds(m, showcaseProjectMaterials());
   m = runCmds(m, showcaseProjectMaterialsSheet(m));
