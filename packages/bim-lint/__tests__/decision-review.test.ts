@@ -79,3 +79,17 @@ it("catches a collision between frames even when both endpoints and the chord cl
   const outside = { ...peak, y: 1251 };
   expect(() => assertDecisionCameraClear(path, [{ min: outside, max: outside }])).not.toThrow();
 });
+
+it("keeps the repeated eye as a tangent neighbor without sweeping an instant of zero duration", () => {
+  const keyframes = [-6000, 0, 0, 0].map((x, i) => ({
+    timeSec: [0, 1, 1, 2][i]!, eyeMm: { x, y: 0, z: 0 }, targetMm: { x: 0, y: 1000, z: 0 }, fovDeg: 35, easing: "smoothstep" as const,
+  }));
+  const path = cameraPathSchema.parse({ id: "pause", name: "Pause", keyframes });
+  for (let i = 0; i <= 60; i++) expect(sampleCameraPath(path, i / 30).eyeMm.x).toBeLessThanOrEqual(0);
+  const box = (x: number) => [{ min: { x, y: -10, z: -10 }, max: { x: x + 50, y: 10, z: 10 } }];
+  expect(() => assertDecisionCameraClear(path, box(400))).not.toThrow();
+  expect(() => assertDecisionCameraClear(path, box(200))).toThrow(/solid/);
+  // With positive duration the curve travels 444 mm beyond the identical endpoints.
+  const hold = { ...path, keyframes: keyframes.map((k, timeSec) => ({ ...k, timeSec })) };
+  expect(() => assertDecisionCameraClear(hold, box(400))).toThrow(/solid/);
+});

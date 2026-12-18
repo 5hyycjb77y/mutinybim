@@ -28,6 +28,9 @@ function safe(path: CameraPath, solids: readonly Aabb[]): boolean {
   const eye = (i: number) => rows[path.loop ? (i + n) % n : Math.min(n - 1, Math.max(0, i))]!.eyeMm;
   for (let i = 0; i < n - 1; i++) {
     const a = eye(i - 1), b = eye(i), c = eye(i + 1), d = eye(i + 2);
+    // A repeated knot sets the neighboring tangents but has no playback interval
+    // of its own. Keep checking real holds, whose spline can leave the endpoints.
+    if (rows[i]!.timeSec === rows[i + 1]!.timeSec && b.x === c.x && b.y === c.y && b.z === c.z) continue;
     if (!clears(b, control(a, b, c), control(d, c, b), c, solids)) return false;
   }
   return true;
