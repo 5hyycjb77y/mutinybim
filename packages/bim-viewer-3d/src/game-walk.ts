@@ -209,6 +209,7 @@ const SHARED_GROUND_ORIGIN = new THREE.Vector3();
 const SHARED_HORIZ_RAYCASTER = new THREE.Raycaster();
 const SHARED_HORIZ_ORIGIN = new THREE.Vector3();
 const SHARED_NORMAL_MATRIX = new THREE.Matrix3();
+const SHARED_INSTANCE_WORLD = new THREE.Matrix4();
 
 function isPickableCollider(obj: THREE.Object3D): boolean {
   let cur: THREE.Object3D | null = obj;
@@ -281,11 +282,13 @@ function sweepHorizontalRays(
   probeHeights: readonly number[],
   originZ: number,
   dir: THREE.Vector3,
-  maxDistance: number,
+  moveLen: number,
   radius: number,
   colliders: readonly THREE.Object3D[],
-  recursive = true,
+  recursive: boolean,
+  maxStepY?: number,
 ): HorizontalSweepHit | null {
+  const maxDistance = moveLen + radius + RAY_EPS;
   const perpX = -dir.z;
   const perpZ = dir.x;
   const shoulderOffset = radius * 0.72;
@@ -313,8 +316,20 @@ function sweepHorizontalRays(
 
         const worldNormal = new THREE.Vector3();
         if (hit.face) {
-          SHARED_NORMAL_MATRIX.getNormalMatrix(hit.object.matrixWorld);
+          let world = hit.object.matrixWorld;
+          if (maxStepY !== undefined && hit.instanceId !== undefined && hit.object instanceof THREE.InstancedMesh) {
+            hit.object.getMatrixAt(hit.instanceId, SHARED_INSTANCE_WORLD);
+            world = SHARED_INSTANCE_WORLD.premultiply(world);
+          }
+          SHARED_NORMAL_MATRIX.getNormalMatrix(world);
           worldNormal.copy(hit.face.normal).applyMatrix3(SHARED_NORMAL_MATRIX);
+          // A band can meet a ramp inside the body's clearance radius. Let the
+          // ground probe handle floor-like faces within reach at the end of
+          // this move. Keep looking for a blocking face behind the ramp.
+          if (maxStepY !== undefined && worldNormal.y > Math.hypot(worldNormal.x, worldNormal.z)) {
+            const risePerMetre = -worldNormal.dot(dir) / worldNormal.y;
+            if (py + (moveLen - hit.distance) * risePerMetre <= maxStepY) continue;
+          }
           worldNormal.y = 0;
         }
         if (worldNormal.lengthSq() < 1e-6) {
@@ -372,7 +387,7 @@ export function bandedHorizontalResolver({ bands, maxStepMm }: BandedHorizontalO
   // One micrometre clears float32 box edges without using the full 1 mm wall backoff.
   const offsets = [maxStepMm / 1000 + 1e-6, ...bands.filter(h => h > maxStepMm).map(h => h / 1000)];
   return (origin, delta, colliders, radiusM, spatialIndex, footY) =>
-    slideAtHeights(origin, delta, colliders, radiusM, spatialIndex, offsets.map(h => footY + h));
+    slideAtHeights(origin, delta, colliders, radiusM, spatialIndex, offsets.map(h => footY + h), footY + maxStepMm / 1000);
 }
 
 function slideAtHeights(
@@ -382,6 +397,7 @@ function slideAtHeights(
   radiusM: number,
   spatialIndex: ColliderSpatialIndex | undefined,
   probeHeights: readonly number[],
+  maxStepY?: number,
 ): THREE.Vector3 {
   const horiz = new THREE.Vector3(desiredDelta.x, 0, desiredDelta.z);
   const moveLen = horiz.length();
@@ -402,10 +418,11 @@ function slideAtHeights(
     probeHeights,
     origin.z,
     moveDir,
-    moveLen + radius + RAY_EPS,
+    moveLen,
     radius,
     active,
     !useIndex,
+    maxStepY,
   );
   if (!primaryHit) {
     return horiz;
@@ -438,10 +455,11 @@ function slideAtHeights(
     probeHeights,
     origin.z + advance.z,
     slideDir,
-    slideLen + radius + RAY_EPS,
+    slideLen,
     radius,
     active,
     !useIndex,
+    maxStepY,
   );
 
   if (!slideHit) {
@@ -508,6 +526,7 @@ export class GameWalkController {
   private pitch = 0;
   private lookDirty = false;
   private footY = 0;
+  private supportY = 0;
   private currentEyeHeight: number;
   private readonly velocity = new THREE.Vector3();
   private readonly heldKeys = new Set<WalkKey>();
@@ -622,6 +641,7 @@ export class GameWalkController {
       this.footY = snappedGround;
       camera.position.y = this.footY + this.currentEyeHeight;
     }
+    this.supportY = this.footY;
     this.groundSettled = true;
   }
 
@@ -733,6 +753,9 @@ export class GameWalkController {
       this.collidersDirty = false;
     }
 
+    // Foot-relative probes need the actual surface. Camera smoothing can lag
+    // farther behind a rising ramp than the entire step allowance.
+    const probeFootY = this.config.resolveHorizontal ? this.supportY : this.footY;
     let movedHoriz = false;
     if (this.velocity.lengthSq() > 0) {
       this.scratchStepDelta.copy(this.velocity).multiplyScalar(dt);
@@ -743,7 +766,7 @@ export class GameWalkController {
         colliders,
         this.config.collisionRadiusM,
         this.spatialIndex,
-        this.footY,
+        probeFootY,
       );
       if (Math.abs(safeDelta.x) > 1e-6 || Math.abs(safeDelta.z) > 1e-6) {
         camera.position.x += safeDelta.x;
@@ -757,12 +780,13 @@ export class GameWalkController {
     if (movedHoriz || !this.groundSettled) {
       const groundY = resolveGroundHeight(
         camera.position,
-        this.footY,
+        probeFootY,
         colliders,
         this.config.maxStepUpM,
         this.spatialIndex,
       );
       if (groundY !== null) {
+        this.supportY = groundY;
         const groundAlpha = 1 - Math.exp(-dt * GROUND_SMOOTH_RATE);
         if (Math.abs(groundY - this.footY) < 1e-3) {
           this.footY = groundY;

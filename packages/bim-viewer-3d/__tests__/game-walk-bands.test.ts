@@ -20,7 +20,55 @@ function obstacle(top: number, bottom = 0) {
   return mesh;
 }
 
+function ramp(grade: number) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(4, 8));
+  mesh.rotation.x = Math.atan(grade) - Math.PI / 2;
+  mesh.position.y = footY;
+  return mesh;
+}
+
 describe("foot-relative horizontal collision (#1508)", () => {
+  it("climbs a 1:12 ramp but still stops at a steep face or a riser behind it", () => {
+    const move = new THREE.Vector3(0, 0, -0.05);
+    const slope = ramp(1 / 12);
+    expect(low(eye, move, [slope], radius, undefined, footY)).toEqual(move);
+    expect(low(eye, move, [ramp(2)], radius, undefined, footY).z).toBeCloseTo(0);
+    const riser = obstacle(165);
+    riser.position.z = -0.4;
+    expect(low(eye, move, [slope, riser], radius, undefined, footY).z).toBeCloseTo(-0.029, 5);
+    // Standing probes at the same height retain their original wall response.
+    const origin = eye.clone();
+    origin.y = footY + 0.013001;
+    expect(resolveHorizontalSlide(origin, move, [slope], radius).z).toBeCloseTo(0);
+  });
+
+  it("uses the instance transform to distinguish a ramp from a wall", () => {
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(4, 8), new THREE.MeshBasicMaterial(), 1);
+    const slope = ramp(1 / 12);
+    slope.updateMatrix();
+    mesh.setMatrixAt(0, slope.matrix);
+    const move = new THREE.Vector3(0, 0, -0.05);
+    expect(low(eye, move, [mesh], radius, undefined, footY)).toEqual(move);
+  });
+
+  it("keeps the indexed foot on the ramp as the camera eases uphill", () => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.copy(eye);
+    const scene = [ramp(1 / 12)];
+    const controller = new GameWalkController({ resolveHorizontal: low, maxStepUpM: 0.013 });
+    controller.start(camera, null, () => scene);
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
+      for (let i = 0; i < 30; i++) controller.step(1 / 60);
+      expect(camera.position.z).toBeLessThan(-1.3);
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW" }));
+      for (let i = 0; i < 60; i++) controller.step(1 / 60);
+      expect(camera.position.y).toBeCloseTo(eye.y - camera.position.z / 12, 4);
+    } finally {
+      controller.stop();
+    }
+  });
+
   it.each([15, 165, 450])("stops short of a %i mm obstacle missed by standing probes", top => {
     const scene = [obstacle(top)];
     expect(resolveHorizontalSlide(eye, forward, scene, radius)).toEqual(forward);
