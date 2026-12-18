@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { WebSocketServer } from "ws";
 import { DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
 import { InMemoryCommitStore, Sequencer, SyncHub } from "../src";
-import { digest, generator, names, now, percentiles, phase, schedule, tickMs, type Profile, type Shard } from "./soak-workload";
+import { checkOutcomeRevisions, digest, generator, names, now, percentiles, phase, schedule, tickMs, type Profile, type Shard } from "./soak-workload";
 
 type Sample = { elapsedMs: number; heapUsed: number; rss: number; bufferedBytes: number };
 type Snapshot = { revision: number; digest: string; memory: Sample[]; keysByRevision: string[]; peakBufferedBytes: number };
@@ -98,6 +98,7 @@ function report(profile: Profile, shards: Shard[], hub: Snapshot) {
   const missing = plan.rows.filter(row => !keys.has(row.key)).length;
   const duplicates = hub.keysByRevision.length - keys.size;
   const differences = hub.keysByRevision.filter((key, i) => plan.rows[i]?.key !== key).length;
+  const outcomeRevisions = checkOutcomeRevisions(hub.keysByRevision, shards.flatMap(s => s.receipts));
   const clients = shards.flatMap(s => s.peersDone);
   let mismatches = 0, recovered = 0;
   for (const c of clients) {
@@ -131,7 +132,7 @@ function report(profile: Profile, shards: Shard[], hub: Snapshot) {
     heapDeltaBytes: hub.memory.at(-1)!.heapUsed - hub.memory[0]!.heapUsed,
     limitation: "Finite observations only. Inspect hub.memory and buffered bytes. Unbounded growth cannot be inferred from a finite peak.",
   };
-  const ok = converged && slowConsumer.pauses > 0 && !missing && !duplicates && !mismatches &&
+  const ok = converged && outcomeRevisions.ok && slowConsumer.pauses > 0 && !missing && !duplicates && !mismatches &&
     new Set(catchUp.map(c => c.peer)).size === Math.floor(peers / 2) && catchUp.length === Math.floor(peers / 2) &&
     names.every(k => {
       const m = latencyMs[k];
@@ -142,7 +143,7 @@ function report(profile: Profile, shards: Shard[], hub: Snapshot) {
     machine: { cpu: cpus()[0]?.model, ramBytes: totalmem(), platform: platform(), release: release(), arch: arch(), node: process.version,
       peersPerProcess: shards.map(s => s.ids.length) },
     mix: { tickMs, editsPerTick: 1, presencePerActivePeer: 1, ...phase(ticks) },
-    latencyMs, scheduleDifferences: differences, schedulingLagMs, eventLoopLagMs, flagged,
+    latencyMs, outcomeRevisions, scheduleDifferences: differences, schedulingLagMs, eventLoopLagMs, flagged,
     generators: shards.map(s => ({ ids: s.ids, lagMs: percentiles(s.lag), scheduleMs: percentiles(s.scheduleLag) })),
     slowConsumer, storm, converged, hub,
   };
@@ -189,6 +190,7 @@ async function main() {
         return "| " + [kind,m.n,m.p50,m.p95,m.p99,m.max,m.orderingViolations,m.duplicates,m.drops,m.unexpected].join(" | ") + " |";
       }),
       "", `${peers} peers, ${r.elapsedMs} ms, seed ${seed}, revision ${r.hub.revision}, converged ${r.converged}.`,
+      `Outcome revisions checked: ${r.outcomeRevisions.checked}. Mismatches: ${r.outcomeRevisions.mismatches}.`,
       `Generator lag p99 ${r.eventLoopLagMs.p99} ms. ${r.flagged ? "HIGH GENERATOR LAG." : "Within lag thresholds."}`,
       `Rejoins p50/p95 ${r.storm.p50}/${r.storm.p95} ms. Peak sampled hub RSS ${(Math.max(...r.hub.memory.map(m => m.rss))/1048576).toFixed(1)} MiB.`,
       `Other peers' command p95 before/during/after slow reads (ms) ${Object.values(r.slowConsumer.otherPeerCommandMs).map(x => x.p95).join(" / ")}.`, ""].join("\n");

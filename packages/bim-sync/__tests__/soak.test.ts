@@ -7,6 +7,20 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { DEFAULT_SETTINGS, type CommandRequest, type ModelState } from "@permitzip/bim-kernel";
 import { InMemoryCommitStore, Sequencer, StaleLeaseError } from "../src";
+import { checkOutcomeRevisions } from "../scripts/soak-workload";
+
+test("committed receipts must match the hub log even when authors commit out of tick order", () => {
+  const log = ["c-00000000", "c-00000002", "c-00000001"];
+  const receipts = [
+    { key: "c-00000000", revision: 1 },
+    { key: "c-00000001", revision: 3 },
+    { key: "c-00000002", revision: 2 },
+  ];
+  expect(checkOutcomeRevisions(log, receipts)).toEqual({ checked: 3, mismatches: 0, ok: true });
+  // Same keys, counts and hub log, but one receipt claims another command's revision.
+  receipts[1]!.revision = 2;
+  expect(checkOutcomeRevisions(log, receipts)).toEqual({ checked: 3, mismatches: 1, ok: false });
+});
 
 test("intended-send latency exposes a two-second hub freeze across real WebSockets", async () => {
   const out = await mkdtemp(join(tmpdir(), "sync-soak-"));
@@ -21,6 +35,7 @@ test("intended-send latency exposes a two-second hub freeze across real WebSocke
     expect(result).toMatchObject({
       ok: true, converged: true, ticks: 24, hub: { revision: 24 }, machine: { peersPerProcess: [2, 2] },
       latencyMs: { command: { ...clean, n: 88 }, outcome: { ...clean, n: 24 }, presence: { ...clean, n: 248 } },
+      outcomeRevisions: { checked: 24, mismatches: 0, ok: true },
       storm: { n: 2, missing: 0, duplicates: 0, mismatches: 0, recovered: 8 },
     });
     expect(result.slowConsumer.pauses).toBeGreaterThan(0);
@@ -30,7 +45,9 @@ test("intended-send latency exposes a two-second hub freeze across real WebSocke
     }
     expect([...result.hub.keysByRevision].sort()).toEqual(Array.from({ length: 24 }, (_, i) => "c-" + String(i).padStart(8, "0")));
     expect(result.hub.memory.length).toBeGreaterThanOrEqual(2);
-    expect(await readFile(join(out, "soak.md"), "utf8")).toContain("| presence | 248 |");
+    const summary = await readFile(join(out, "soak.md"), "utf8");
+    expect(summary).toContain("| presence | 248 |");
+    expect(summary).toContain("Outcome revisions checked: 24. Mismatches: 0.");
   } finally {
     await rm(out, { recursive: true, force: true });
   }

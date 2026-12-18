@@ -46,6 +46,15 @@ export function percentiles(ms: number[]) {
   return { n: ms.length, p50: q(.5), p95: q(.95), p99: q(.99), max: q(1) };
 }
 
+type Receipt = { key: string; revision: number };
+
+export function checkOutcomeRevisions(keysByRevision: readonly string[], receipts: readonly Receipt[]) {
+  // The hub starts at revision zero. Different authors may commit in a different order from the schedule.
+  const mismatches = receipts.filter(({ key, revision }) =>
+    !Number.isInteger(revision) || keysByRevision[revision - 1] !== key).length;
+  return { checked: receipts.length, mismatches, ok: receipts.length === keysByRevision.length && mismatches === 0 };
+}
+
 class Ledger {
   readonly pending = new Set<string>();
   readonly seen = new Set<string>();
@@ -78,6 +87,7 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
   const { peers, ticks } = profile;
   const phases = phase(ticks);
   const command = new Ledger(), outcome = new Ledger(), presence = new Ledger();
+  const receipts: Receipt[] = [];
   const otherPeers = { baseline: [] as number[], slow: [] as number[], recovery: [] as number[] };
   const catchUp: { peer: number; from: number; to: number; ms: number }[] = [];
   const lag: number[] = [], scheduleLag: number[] = [];
@@ -130,7 +140,8 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
         } else if (msg.type === "outcome") {
           const i = Number(msg.idempotencyKey.slice(2));
           outcome.receive(id, msg.idempotencyKey, i, arrived - (start + i * tickMs));
-          if (msg.outcome.status !== "committed") fail(JSON.stringify(msg.outcome));
+          if (msg.outcome.status === "committed") receipts.push({ key: msg.idempotencyKey, revision: msg.outcome.revision });
+          else fail(JSON.stringify(msg.outcome));
         } else if (msg.type === "presence" && msg.presence.activity.kind === "working") {
           const key = msg.presence.activity.note;
           const i = Number(key.split("/")[1]);
@@ -197,7 +208,7 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
       const elapsedMs = now() - start;
       const peersDone = clients.map(c => ({ id: c.id, keys: c.keys, revision: c.client.confirmedRevision(),
         digest: digest(c.client.confirmedModel()!), pending: c.client.pendingCount(), live: c.ready() }));
-      return { ids, hash, elapsedMs, peersDone, lag, scheduleLag, catchUp, pauses, otherPeers,
+      return { ids, hash, elapsedMs, peersDone, receipts, lag, scheduleLag, catchUp, pauses, otherPeers,
         command: command.result(), outcome: outcome.result(), presence: presence.result() };
     } finally {
       clearInterval(interval);
