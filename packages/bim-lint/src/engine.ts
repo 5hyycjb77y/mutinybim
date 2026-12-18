@@ -147,6 +147,12 @@ export class LintEngine {
     return this.current;
   }
 
+  /** Read the same local solid the clash rules see, without resolving its geometry a second time. */
+  localBody(id: string): BodyRecord | undefined {
+    const body = this.state?.body(id);
+    return body?.elementId === id ? body : undefined;
+  }
+
   get linked(): readonly LinkedModelIndex[] {
     return this.linkedModels;
   }
