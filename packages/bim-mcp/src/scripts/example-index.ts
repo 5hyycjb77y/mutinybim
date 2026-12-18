@@ -128,11 +128,20 @@ export function compactReferenceHints<T extends { kit: string[]; tasks: Record<s
  * answers with every name, so no example drops out of reach. */
 export function compactExampleNames<T extends { examples: string[] }>(index: T, limit = REFERENCE_INDEX_LIMIT): T {
   if (JSON.stringify(index).length < limit) return index;
-  const listing = (kept: number) => Object.fromEntries(Object.entries(index).flatMap(([key, value]) => key === "examples"
-    ? [[key, index.examples.slice(0, kept)], ["examples_more", `${index.examples.length - kept} more; {example:"<name>"} reads any, and an unknown name lists all`]]
+  const count = index.examples.length;
+  if (!count) return index;
+  const notice = (n: number) => `${n} more; {example:"<name>"} reads any, and an unknown name lists all`;
+  // Measure the empty array once. Each name adds its escaped JSON and a
+  // separator, while the count in the notice may lose a digit (10 to 9).
+  let size = JSON.stringify({ ...index, examples: [], examples_more: notice(count) }).length;
+  let kept = 0;
+  for (const name of index.examples) {
+    const rest = count - kept;
+    size += JSON.stringify(name).length + (kept ? 1 : 0) + String(rest - 1).length - String(rest).length;
+    if (size >= limit) break;
+    kept++;
+  }
+  return Object.fromEntries(Object.entries(index).flatMap(([key, value]) => key === "examples"
+    ? [[key, index.examples.slice(0, kept)], ["examples_more", notice(count - kept)]]
     : [[key, value]])) as T;
-  let kept = index.examples.length - 1;
-  let shorter = listing(kept);
-  while (kept > 0 && JSON.stringify(shorter).length >= limit) shorter = listing(--kept);
-  return shorter;
 }

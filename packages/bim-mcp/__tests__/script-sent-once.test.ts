@@ -427,6 +427,17 @@ describe("script-sent-once", () => {
     expect(JSON.stringify(titled).length).toBeLessThan(size);
   });
 
+  it("accounts for JSON escapes, commas and a shrinking count at the strict limit", () => {
+    const examples = ['a"b', "c\nd", ...Array.from({ length: 100 }, (_, i) => `entry-${i}`)];
+    const index = { examples, tasks: { name: "unmodified" } };
+    for (const kept of [1, 2, 3, 92, 93]) {
+      const expected = { ...index, examples: examples.slice(0, kept), examples_more: EXAMPLES_MORE(examples.length - kept) };
+      const exact = JSON.stringify(expected).length;
+      expect(compactExampleNames(index, exact + 1)).toEqual(expected);
+      expect(compactExampleNames(index, exact).examples).toEqual(examples.slice(0, kept - 1));
+    }
+  });
+
   it("retains the reason scripts are blocked, every example and every task topic within the index budget", async () => {
     const c = await connect(localHost({ scripts: false }));
     try {
@@ -461,6 +472,11 @@ describe("script-sent-once", () => {
     }
     const examples = index.examples as string[];
     await expectEveryExampleReachable(c, index);
+    // Keep discovery independent of which names fit on the first response (#1455).
+    expect((await c.call("bim_script_reference", { example: "?" })).examples).toEqual(KIT_EXAMPLES.map(({ name }) => name));
+    for (const { name, title } of KIT_EXAMPLES) {
+      expect(await c.call("bim_script_reference", { example: name })).toMatchObject({ example: name, title });
+    }
     expect(examples).toContain("rooftop-unit");
     for (const [i, { name, title }] of KIT_EXAMPLES.slice(0, examples.length).entries()) {
       const row = examples[i];
