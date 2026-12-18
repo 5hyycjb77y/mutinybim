@@ -1153,6 +1153,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const topDownPlan = useRef(new TopDownPlanMemory())
   // A settle while a placement is still running says where the camera was, not where this person is.
   const cameraPlacing = useRef(new CameraPlacement())
+  const [witness, setWitness] = useState<string | null>(null)
+  useEffect(() => {
+    if (!viewer || !live3dOpen || !witness) return
+    viewer.setXrayOverlay(witness)
+    return () => viewer.setXrayOverlay(null)
+  }, [viewer, live3dOpen, witness])
   const pendingInspection = useRef<SampledCameraPose | null>(null)
   const publicationPreview = publishedReview?.publicationPreview ? publishedReview : null
   const [previewCanvas, setPreviewCanvas] = useState<{ review: PublishedModelReview; viewer: ModelViewer3D } | null>(null)
@@ -5806,6 +5812,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     manageBlocked={sessionChrome.manageBlocked}
                     actorName={userName}
                     submit={(command, label) => submitWithUndo(command, label)}
+                    onWitness={setWitness}
                     onPreviewDecision={(pose) => {
                       if (showDrawing || open.kind !== 'model' || open.mode !== '3d') {
                         pendingInspection.current = pose

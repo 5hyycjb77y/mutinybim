@@ -51,6 +51,7 @@ const SEVERITY_VARIANT = { error: 'destructive', warning: 'secondary', info: 'ou
 
 interface Props {
   readonly actorName?: string
+  readonly onWitness?: ((id: string | null) => void) | undefined
   readonly onPreviewDecision?: ((pose: SampledCameraPose) => void) | undefined
   readonly projectId: string
   readonly modelId: string
@@ -284,7 +285,7 @@ function UnmatchedRow({ acceptance, blocked, onRetract }: { acceptance: Acceptan
 /** Estimated height of one finding cluster in the list, px. */
 const FINDING_ROW_PX = 96
 
-export function CoordinationPane({ actorName, onPreviewDecision, projectId, modelId, model, acceptBlocked, manageBlocked = null, onSelect, onClose, questions, submittals, title = 'Coordination', needs, submit, onToggleStrictProvenance }: Props) {
+export function CoordinationPane({ actorName, onWitness, onPreviewDecision, projectId, modelId, model, acceptBlocked, manageBlocked = null, onSelect, onClose, questions, submittals, title = 'Coordination', needs, submit, onToggleStrictProvenance }: Props) {
   const { state, config, currentIndex, localOnly, setConfig, accept, retract, saveSettings, retry } = useCoordinationFrom(useEditorHost().data.coordination, projectId, modelId, model)
   const serviceBlocked = localOnly ? 'Accepting a finding requires a coordination service' : acceptBlocked
   const [view, setView] = useState<PaneView>('needs')
@@ -335,8 +336,6 @@ export function CoordinationPane({ actorName, onPreviewDecision, projectId, mode
       const shot = await finish()
       if (current !== attempt.current) return
       if (shot.decision.findingId !== finding.id) throw new Error('This clash changed. Reopen the current result.')
-      // Keep the other body in its own material so the intersection is legible.
-      onSelect([shot.decision.subjectId])
       setReview({ shot, snapshot: model, settings: state.settings })
     } catch (error) {
       if (current === attempt.current) toast.error(error instanceof Error ? error.message : 'Unable to inspect this decision.')
@@ -344,7 +343,7 @@ export function CoordinationPane({ actorName, onPreviewDecision, projectId, mode
   } : undefined
 
   if (review && onPreviewDecision) {
-    return <InspectDecisionPanel review={review.shot} onPreview={onPreviewDecision} onBack={() => setReview(null)}
+    return <InspectDecisionPanel onWitness={onWitness} review={review.shot} onPreview={onPreviewDecision} onBack={() => setReview(null)}
       submit={submit} blocked={acceptBlocked} stale={review.snapshot !== model || review.settings !== config} />
   }
 

@@ -40,6 +40,7 @@ export interface ChecklistPaneProps {
   readonly submittals?: SubmittalsPanelProps
   /** The model socket: on a branch, Re-opened against Main reads which elements differ from Main. */
   readonly branchChannel?: BranchChannel | null
+  readonly onWitness?: (id: string | null) => void
   readonly onPreviewDecision?: (pose: SampledCameraPose) => void
 }
 
@@ -75,7 +76,7 @@ export function useCanVerify(projectId: string): boolean | null {
   return codeStudy ? canVerify : false
 }
 
-export function ChecklistPane({ projectId, modelId, model, canEdit, blockedReason, manageBlocked = null, actorName, submit, onSelect, onClose, onReviewMerge, questions, submittals, branchChannel = null, onPreviewDecision }: ChecklistPaneProps) {
+export function ChecklistPane({ projectId, modelId, model, canEdit, blockedReason, manageBlocked = null, actorName, submit, onSelect, onClose, onReviewMerge, questions, submittals, branchChannel = null, onWitness, onPreviewDecision }: ChecklistPaneProps) {
   const [attempt, setAttempt] = useState(0)
   const { requirements, problem } = useModelRequirements(model, attempt)
   const canVerify = useCanVerify(projectId)
@@ -92,6 +93,7 @@ export function ChecklistPane({ projectId, modelId, model, canEdit, blockedReaso
       {...(submittals ? { submittals } : {})}
       title="Checklist"
       submit={submit}
+      onWitness={onWitness}
       onPreviewDecision={onPreviewDecision}
       actorName={actorName}
       needs={{

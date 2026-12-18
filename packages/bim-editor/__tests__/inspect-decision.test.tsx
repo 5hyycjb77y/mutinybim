@@ -70,3 +70,18 @@ it('retries a failed local check without a service or a model edit', async () =>
   await waitFor(() => expect(result.current.state.status).toBe('ready'))
   expect(check).toHaveBeenCalledTimes(2)
 })
+
+it('reveals the active witness only for the lifetime of a current inspection', () => {
+  const onWitness = jest.fn()
+  const props = { review, onWitness, onPreview: jest.fn(), onBack: jest.fn(), blocked: null }
+  const { rerender, unmount } = render(<InspectDecisionPanel {...props} stale={false} />)
+  expect(onWitness).toHaveBeenLastCalledWith('load-1')
+  fireEvent.click(screen.getByRole('button', { name: 'duct-1' }))
+  expect(onWitness).toHaveBeenLastCalledWith('duct-1')
+  rerender(<InspectDecisionPanel {...props} stale />)
+  expect(onWitness).toHaveBeenLastCalledWith(null)
+  rerender(<InspectDecisionPanel {...props} stale={false} />)
+  expect(onWitness).toHaveBeenLastCalledWith('duct-1')
+  unmount()
+  expect(onWitness).toHaveBeenLastCalledWith(null)
+})

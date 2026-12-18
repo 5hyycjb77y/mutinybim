@@ -10,6 +10,7 @@ import { newElementId } from '../placement'
 interface Props {
   readonly review: DecisionReview
   readonly stale: boolean
+  readonly onWitness?: ((id: string | null) => void) | undefined
   readonly onPreview: (pose: SampledCameraPose) => void
   readonly onBack: () => void
   readonly submit?: ((command: Command, label: string) => string | null) | undefined
@@ -30,13 +31,18 @@ export function decisionNote(review: DecisionReview, element: string, text: stri
   }
 }
 
-export function InspectDecisionPanel({ review, stale, onPreview, onBack, submit, blocked }: Props) {
+export function InspectDecisionPanel({ review, stale, onWitness, onPreview, onBack, submit, blocked }: Props) {
   const { decision: d, path } = review
   const [frame, setFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [labels, setLabels] = useState(true)
   const [note, setNote] = useState('')
   const [element, setElement] = useState(d.subjectId)
+  useEffect(() => {
+    if (!onWitness || stale) return
+    onWitness(element)
+    return () => onWitness(null)
+  }, [onWitness, element, stale])
   const [refusal, setRefusal] = useState('')
   const total = Math.round(path.keyframes[path.keyframes.length - 1]!.timeSec * path.fps)
   const preview = useRef(onPreview)
@@ -91,6 +97,7 @@ export function InspectDecisionPanel({ review, stale, onPreview, onBack, submit,
         <Button variant="outline" size="sm" disabled={stale} onClick={() => go(total)}>Plan view</Button>
         <Button variant="ghost" size="sm" aria-pressed={!labels} onClick={() => setLabels(!labels)}>{labels ? 'Mute labels' : 'Show labels'}</Button>
       </div>
+      {onWitness && !stale && <p className="text-xs text-(--mutiny-muted)">X-ray shows the selected element through other solids.</p>}
       <div className="flex flex-wrap gap-1" aria-label="Element for note" role="group">
         {[d.subjectId, d.obstacleId].map(id => <Button key={id} size="sm" className="max-w-full" variant={id === element ? 'default' : 'outline'}
           aria-pressed={id === element} onClick={() => setElement(id)}><span className="truncate">{id}</span></Button>)}

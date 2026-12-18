@@ -3,6 +3,7 @@
  */
 import * as THREE from "three";
 import { makeCameraControls } from "../src/navigation";
+import { ViewerPalette } from "../src/viewer-colors";
 import { ModelViewer3D } from "../src/viewer";
 
 function element(): HTMLElement {
@@ -111,4 +112,31 @@ it("frames a path at its target plane even when an orthographic view started at 
   expect(setCamera3d.mock.calls[0]?.[0].orthoHeightMm).toBeCloseTo(10000);
   await ModelViewer3D.prototype.previewCameraPose.call(viewer as unknown as ModelViewer3D, { ...pose, fovDeg: 60 });
   expect(setCamera3d.mock.calls[1]?.[0].orthoHeightMm).toBeCloseTo(10000 / Math.sqrt(3));
+});
+
+it("reveals an occluded solid without exposing hidden elements or changing selection", () => {
+  const viewer = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
+  const xrayRoot = new THREE.Group(), palette = new ViewerPalette();
+  const hiddenElements = new Set<string>(), hiddenGroups = new Set<string>();
+  const solid = { shape: "box", group: "structure", size: [0.36, 1.32, 0.36], center: [20, 0.66, 2], yaw: 0 };
+  Object.assign(viewer, { xrayRoot, palette, hiddenElements, hiddenGroups, solidsById: new Map([["inner", [solid]]]) });
+  viewer.setXrayOverlay("inner");
+  const body = xrayRoot.children[0] as THREE.Mesh;
+  expect(body.position.toArray()).toEqual(solid.center);
+  expect(body.material).toMatchObject({ transparent: true, depthTest: false, depthWrite: false });
+  expect(body.children[0]).toMatchObject({ material: { depthTest: false, depthWrite: false } });
+  expect(palette.selected.depthTest).toBe(true);
+  hiddenElements.add("inner");
+  viewer.setXrayOverlay("inner");
+  expect(xrayRoot.children).toHaveLength(0);
+  hiddenElements.clear();
+  hiddenGroups.add("structure");
+  viewer.setXrayOverlay("inner");
+  expect(xrayRoot.children).toHaveLength(0);
+  hiddenGroups.clear();
+  viewer.setXrayOverlay("inner");
+  expect(xrayRoot.children).toHaveLength(1);
+  viewer.setXrayOverlay(null);
+  expect(xrayRoot.children).toHaveLength(0);
+  palette.dispose();
 });
