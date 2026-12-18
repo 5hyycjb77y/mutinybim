@@ -12,14 +12,17 @@ import type { CameraModeClaim } from "./viewer";
  */
 
 /** Return the allowed XZ displacement in metres. Treat the live camera and scratch delta as read-only. */
-export type HorizontalResolver = (
+export type HorizontalResolver = ((
   origin: THREE.Vector3,
   desiredDelta: THREE.Vector3,
   colliders: readonly THREE.Object3D[],
   radiusM: number,
   spatialIndex: ColliderSpatialIndex | undefined,
   footY: number,
-) => THREE.Vector3;
+) => THREE.Vector3) & {
+  /** Preferred travel between ground samples. Omit for one sweep per frame. */
+  readonly supportIntervalM?: number;
+};
 
 export interface GameWalkConfig {
   /** Standing eye height above finished floor in metres (default 1.65 m). */
@@ -52,6 +55,7 @@ export const DEFAULT_GAME_WALK_CONFIG: GameWalkConfig = {
 
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(82);
 const MAX_STEP_DELTA_SEC = 0.1;
+const MAX_SUPPORT_STEPS = 8;
 const MAX_GROUND_DROP_M = 24;
 const RAY_EPS = 1e-3;
 const GROUND_SMOOTH_RATE = 18;
@@ -386,8 +390,11 @@ export function bandedHorizontalResolver({ bands, maxStepMm }: BandedHorizontalO
   // Sample just above the climbable edge even when the first body ray is much higher.
   // One micrometre clears float32 box edges without using the full 1 mm wall backoff.
   const offsets = [maxStepMm / 1000 + 1e-6, ...bands.filter(h => h > maxStepMm).map(h => h / 1000)];
-  return (origin, delta, colliders, radiusM, spatialIndex, footY) =>
+  const resolve: HorizontalResolver = (origin, delta, colliders, radiusM, spatialIndex, footY) =>
     slideAtHeights(origin, delta, colliders, radiusM, spatialIndex, offsets.map(h => footY + h), footY + maxStepMm / 1000);
+  // Aim for one step of rise on a 1:10 slope, leaving headroom on a 1:12 ramp.
+  // This controls sampling only. Each sweep still enforces the full curb check.
+  return Object.assign(resolve, { supportIntervalM: 10 * maxStepMm / 1000 });
 }
 
 function slideAtHeights(
@@ -755,24 +762,38 @@ export class GameWalkController {
 
     // Foot-relative probes need the actual surface. Camera smoothing can lag
     // farther behind a rising ramp than the entire step allowance.
-    const probeFootY = this.config.resolveHorizontal ? this.supportY : this.footY;
+    let probeFootY = this.config.resolveHorizontal ? this.supportY : this.footY;
     let movedHoriz = false;
     if (this.velocity.lengthSq() > 0) {
       this.scratchStepDelta.copy(this.velocity).multiplyScalar(dt);
       const resolveHorizontal = this.config.resolveHorizontal ?? resolveHorizontalSlide;
-      const safeDelta = resolveHorizontal(
-        camera.position,
-        this.scratchStepDelta,
-        colliders,
-        this.config.collisionRadiusM,
-        this.spatialIndex,
-        probeFootY,
-      );
-      if (Math.abs(safeDelta.x) > 1e-6 || Math.abs(safeDelta.z) > 1e-6) {
+      const interval = this.config.resolveHorizontal?.supportIntervalM;
+      const steps = interval !== undefined && interval > 0
+        ? Math.min(MAX_SUPPORT_STEPS, Math.max(1, Math.ceil(this.scratchStepDelta.length() / interval)))
+        : 1;
+      if (steps > 1) this.scratchStepDelta.divideScalar(steps);
+      for (let i = 0; i < steps; i++) {
+        const safeDelta = resolveHorizontal(
+          camera.position,
+          this.scratchStepDelta,
+          colliders,
+          this.config.collisionRadiusM,
+          this.spatialIndex,
+          probeFootY,
+        );
+        if (Math.abs(safeDelta.x) <= 1e-6 && Math.abs(safeDelta.z) <= 1e-6) break;
         camera.position.x += safeDelta.x;
         camera.position.z += safeDelta.z;
         movedHoriz = true;
         this.groundSettled = false;
+        // Only the probes follow intermediate support. Ease the camera once per frame below.
+        if (i + 1 < steps) {
+          const support = resolveGroundHeight(camera.position, probeFootY, colliders, this.config.maxStepUpM, this.spatialIndex);
+          if (support !== null) {
+            probeFootY = support;
+            this.supportY = support;
+          }
+        }
       }
     }
 

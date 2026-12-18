@@ -51,7 +51,11 @@ describe("foot-relative horizontal collision (#1508)", () => {
     expect(low(eye, move, [mesh], radius, undefined, footY)).toEqual(move);
   });
 
-  it("keeps the indexed foot on the ramp as the camera eases uphill", () => {
+  it.each([
+    { fps: 60, sprint: false, minTravel: 1.3 },
+    { fps: 20, sprint: false, minTravel: 1.3 },
+    { fps: 30, sprint: true, minTravel: 2.8 },
+  ])("keeps the indexed foot on the ramp as the camera eases uphill at $fps fps (sprint $sprint)", ({ fps, sprint, minTravel }) => {
     const camera = new THREE.PerspectiveCamera();
     camera.position.copy(eye);
     const scene = [ramp(1 / 12)];
@@ -59,11 +63,30 @@ describe("foot-relative horizontal collision (#1508)", () => {
     controller.start(camera, null, () => scene);
     try {
       window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
-      for (let i = 0; i < 30; i++) controller.step(1 / 60);
-      expect(camera.position.z).toBeLessThan(-1.3);
+      if (sprint) window.dispatchEvent(new KeyboardEvent("keydown", { code: "ShiftLeft" }));
+      for (let i = 0; i < fps / 2; i++) controller.step(1 / fps);
+      expect(camera.position.z).toBeLessThan(-minTravel);
+      expect(camera.position.y).toBeLessThan(eye.y - camera.position.z / 12);
       window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW" }));
-      for (let i = 0; i < 60; i++) controller.step(1 / 60);
+      if (sprint) window.dispatchEvent(new KeyboardEvent("keyup", { code: "ShiftLeft" }));
+      for (let i = 0; i < fps; i++) controller.step(1 / fps);
       expect(camera.position.y).toBeCloseTo(eye.y - camera.position.z / 12, 4);
+    } finally {
+      controller.stop();
+    }
+  });
+
+  it("bounds ground sampling even for very short intervals", () => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.copy(eye);
+    const resolve = Object.assign(jest.fn(low), { supportIntervalM: 0.001 });
+    const controller = new GameWalkController({ resolveHorizontal: resolve, maxStepUpM: 0.013 });
+    controller.start(camera, null, () => []);
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
+      controller.step(0.1);
+      expect(resolve).toHaveBeenCalledTimes(8);
+      expect(camera.position.z).toBeLessThan(-0.25);
     } finally {
       controller.stop();
     }
@@ -120,7 +143,7 @@ describe("foot-relative horizontal collision (#1508)", () => {
   });
 });
 
-function walk(top: number, resolveHorizontal?: HorizontalResolver) {
+function walk(top: number, resolveHorizontal?: HorizontalResolver, fps = 60) {
   const camera = new THREE.PerspectiveCamera();
   camera.position.copy(eye);
   const floor = new THREE.Mesh(new THREE.BoxGeometry(8, 0.2, 8));
@@ -131,7 +154,7 @@ function walk(top: number, resolveHorizontal?: HorizontalResolver) {
   try {
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
     controller.setCrouch(true);
-    for (let i = 0; i < 30; i++) controller.step(1 / 60);
+    for (let i = 0; i < fps / 2; i++) controller.step(1 / fps);
     return camera.position.z;
   } finally {
     controller.stop();
@@ -147,4 +170,9 @@ it("passes the indexed scene and foot level through the controller while crouchi
   expect(walk(15, resolve)).toBeCloseTo(-0.679, 5);
   expect(walk(13, low)).toBeLessThan(-1.1);
   expect(walk(15)).toBeLessThan(-1.1);
+});
+
+it("keeps the inclusive 13 mm curb limit during multi-sweep frames", () => {
+  expect(walk(13, low, 20)).toBeLessThan(-1.1);
+  expect(walk(14, low, 20)).toBeCloseTo(-0.679, 5);
 });
