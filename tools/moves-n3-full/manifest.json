@@ -1,0 +1,157 @@
+{
+  "base": "14daf3c5d1379132c1ce0ade5710247b84f1003f",
+  "cases": [
+    {
+      "assertions": 6,
+      "line": 81,
+      "name": "pave-chain: the excavator (boom, stick, bucket) paves the 3-driver box into clear, blocked and undecided cells, and the reader accepts it"
+    },
+    {
+      "assertions": 21746,
+      "line": 91,
+      "name": "pave-chain: the excavator (boom, stick, bucket) sampled cross-check: no pose in a clear cell touches; every pose in a blocked cell is in contact"
+    },
+    {
+      "assertions": 400,
+      "line": 107,
+      "name": "pave-chain: the excavator (boom, stick, bucket) the blocked cell's witness point really is inside its obstacle (float, at the cell's corners)"
+    },
+    {
+      "assertions": 7249,
+      "line": 120,
+      "name": "pave-chain: the excavator (boom, stick, bucket) refining keeps every decided verdict and shrinks the undecided volume"
+    },
+    {
+      "assertions": 10,
+      "line": 128,
+      "name": "pave-chain: the excavator (boom, stick, bucket) the dig envelope row: met, short (into the power-line keep-out, witnessed), not proven, and Refine resolves it"
+    },
+    {
+      "assertions": 2,
+      "line": 144,
+      "name": "pave-chain: the excavator (boom, stick, bucket) shared corners change nothing but the work: byte-identical witness, fewer trig evaluations"
+    },
+    {
+      "assertions": 2,
+      "line": 150,
+      "name": "pave-chain: the excavator (boom, stick, bucket) digests: the checker's own SHA-256 and canonical JSON agree with the kernel's; a JSON round trip re-seals the same"
+    },
+    {
+      "assertions": 4,
+      "line": 156,
+      "name": "pave-chain: the excavator (boom, stick, bucket) refuses malformed inputs: Not proven with the problem, no cells"
+    },
+    {
+      "assertions": 3,
+      "line": 166,
+      "name": "pave-chain: lift and slide joints the Cartesian gantry (P, P, L) gives pave3's crane verdict cell for cell"
+    },
+    {
+      "assertions": 3051,
+      "line": 175,
+      "name": "pave-chain: lift and slide joints the wall jib (R, R, L): accepted, and sampled poses agree with the verdicts (the lift clears the bench)"
+    },
+    {
+      "assertions": 4,
+      "line": 194,
+      "name": "pave-chain witness: tampers accepts the untampered witnesses"
+    },
+    {
+      "assertions": 1,
+      "line": 200,
+      "name": "pave-chain witness: tampers 1. a forged verdict: undecided restated clear"
+    },
+    {
+      "assertions": 1,
+      "line": 203,
+      "name": "pave-chain witness: tampers 2. a forged verdict: blocked restated clear (axes borrowed from a clear cell)"
+    },
+    {
+      "assertions": 1,
+      "line": 206,
+      "name": "pave-chain witness: tampers 3. a forged verdict: clear restated blocked"
+    },
+    {
+      "assertions": 1,
+      "line": 209,
+      "name": "pave-chain witness: tampers 4. a dropped cell (coverage hole)"
+    },
+    {
+      "assertions": 1,
+      "line": 212,
+      "name": "pave-chain witness: tampers 5. an overlapping cell: a child of a listed cell added"
+    },
+    {
+      "assertions": 1,
+      "line": 215,
+      "name": "pave-chain witness: tampers 6. a repeated key"
+    },
+    {
+      "assertions": 2,
+      "line": 218,
+      "name": "pave-chain witness: tampers 7. a forged key: a clear cell's certificate moved onto a blocked cell's key"
+    },
+    {
+      "assertions": 3,
+      "line": 223,
+      "name": "pave-chain witness: tampers 8. a key outside the grid, one finer than maxLevel, one of the wrong length"
+    },
+    {
+      "assertions": 2,
+      "line": 228,
+      "name": "pave-chain witness: tampers 9. a stale scene: the power line moved since the check"
+    },
+    {
+      "assertions": 5,
+      "line": 233,
+      "name": "pave-chain witness: tampers 10. forged axes on a clear cell: x where x does not separate, a zero direction, the normal on an obstacle with no extent, no such edge, a short list"
+    },
+    {
+      "assertions": 4,
+      "line": 246,
+      "name": "pave-chain witness: tampers 11. a contact point off the piece, and one not inside the obstacle"
+    },
+    {
+      "assertions": 3,
+      "line": 253,
+      "name": "pave-chain witness: tampers 12. an edit without re-sealing; inputs changed under the old inputsDigest; a NaN"
+    },
+    {
+      "assertions": 1,
+      "line": 261,
+      "name": "pave-chain witness: tampers 13. an undecided cell above the finest level (never refined)"
+    },
+    {
+      "assertions": 4,
+      "line": 270,
+      "name": "pave-chain witness: tampers 14. a forged count, and a forged row (short restated met; not proven restated met)"
+    },
+    {
+      "assertions": 2,
+      "line": 277,
+      "name": "pave-chain witness: tampers 15. the scene edited under the witness (re-sealed): the power line lowered; the bucket lengthened"
+    },
+    {
+      "assertions": 1,
+      "line": 281,
+      "name": "pave-chain witness: tampers 16. a hinge turned into a slide (re-sealed): the frames no longer match the certificates"
+    },
+    {
+      "assertions": 2,
+      "line": 284,
+      "name": "pave-chain witness: tampers 17. a schema or kind swapped, and a verdict not in the vocabulary"
+    }
+  ],
+  "files": {
+    "N3.patch": "7a56ed1000103980c1c1aae4e8841197e674e28dd6d4b2cd5b66b23823112a8a",
+    "run.py": "ef6f334a3949a1a3ffd7a98eb2bb625a628b426c71322618b1f88a1fe37b2d76",
+    "verify.py": "690c1a4c9523da51ea0dc38463bde66a85cd31371a0b4f0c6bdf6f62a10ece1c"
+  },
+  "lock": "e9fb2b120c34561c2e76ec730a3b59b6ab9c1c93",
+  "stockTree": "2f26095519d68f49f99fb5ded8878b2850e50769",
+  "test_sha256": "0b2daebdc9420552699fe9d3caa71c1116d499af0464c1d78bb874ca4bbea1dc",
+  "trees": {
+    "N3": "2d3580cdfd9618a77fcae9e3b6f454b0675b4611",
+    "stock": "2f26095519d68f49f99fb5ded8878b2850e50769"
+  }
+}
