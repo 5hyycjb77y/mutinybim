@@ -7717,12 +7717,12 @@ function buildShowcase(modelId: string): ModelState {
   // A-1097: printed 3D views draw the pavilion's floors, roof and ceiling as solids that hide what is behind them.
   m = runCmds(m, showcasePrinted3dFloors());
   m = runCmds(m, showcasePrinted3dFloorsSheet());
-  // A-1098 uses the saved camera and the existing main stair. No extra obstacles or quantities.
+  // A-1100 uses the saved camera and the existing main stair. No extra obstacles or quantities.
   m = runCmds(m, [
-    { type: "create_sheet", sheetId: "sheet-a1098", number: "A-1098", name: "STAIR 1 WALKTHROUGH", discipline: "architecture", group: "Architectural", sortOrder: 1098, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-a1098", sheetId: "sheet-a1098", viewId: "view-3d-walkthrough-low-body", center: { x: 232, y: 135 }, scale: 32 },
+    { type: "create_sheet", sheetId: "sheet-a1100", number: "A-1100", name: "STAIR 1 WALKTHROUGH", discipline: "architecture", group: "Architectural", sortOrder: 1100, titleBlock: "ansi_b_mutinybim" },
+    { type: "place_viewport", viewportId: "vp-a1100", sheetId: "sheet-a1100", viewId: "view-3d-walkthrough-low-body", center: { x: 232, y: 135 }, scale: 32 },
     {
-      type: "create_text_note", itemId: "note-a1098", ownerId: "sheet-a1098", at: { x: 20, y: 30 }, width: 140, textSize: 3,
+      type: "create_text_note", itemId: "note-a1100", ownerId: "sheet-a1100", at: { x: 20, y: 30 }, width: 140, textSize: 3,
       paragraphs: [
         { runs: [{ text: "STAIR 1   /   LOW BODY", bold: true }] },
         { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Press W to approach Stair 1. The body should stop before the first riser. Press Escape to leave the walk." }] },
