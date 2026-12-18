@@ -638,10 +638,10 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "civil-swept-terrain",
-    title: "Truck ramp grades on Showcase C-107",
+    title: "Truck terrain on C-107 and C-108",
     fixture: "showcase",
-    builds: "Reads two saved SU-30 swept paths on a grading surface and reports peak grade and the first failing station against a synthetic 10% project limit.",
-    topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107"],
+    builds: "Reads six SU-30 paths and reports the first conflict and worst sampled margins for grade, cross slope, crest clearance and overhangs.",
+    topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108"],
   },
   {
     name: "civil-site-constraints",

@@ -1049,7 +1049,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           if (witness.trailerCorners) drawClosedPoly(prims, ctx, witness.trailerCorners, { pen: "wide" });
         }
         const label = ctx.toPaper(start);
-        const grade = terrain.peakGradePct === null ? "" : `  /  ${terrain.peakGradePct.toFixed(1)}% peak`;
+        const grade = terrain.limits.maxGradePct === undefined || terrain.peakGradePct === null ? "" : `  /  ${terrain.peakGradePct.toFixed(1)}% peak`;
         const status = terrain.status === "NOT_EVALUATED" ? "NOT EVALUATED" : terrain.status;
         const offset = plan.vehicle.widthFt * FT_MM / (2 * ctx.scale) + 9;
         const above = { x: label.x, y: label.y - offset };

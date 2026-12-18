@@ -1,6 +1,6 @@
 // Run with npm run example -- civil-swept-terrain --showcase.
-// C-107 compares the same SU-30 on two lanes. The 10% limit is a synthetic
-// project input. Only the sampled grades are being checked for terrain.
+// C-107 compares ramp grades. C-108 isolates cross slope, crest clearance
+// and both overhangs. Each route checks one synthetic limit at sampled points.
 import { civil, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -11,11 +11,19 @@ export default defineScript({
   },
   parameters: {},
   run(ctx) {
-    ctx.label("Compare SU-30 ramp grades on C-107");
-    const terrain = { surfaceId: "gs-c107-ramp", maxGradePct: 10 };
-    for (const featureLineId of ["fl-c107-a", "fl-c107-b"]) {
+    ctx.label("Check SU-30 terrain on C-107 and C-108");
+    const ramp = { surfaceId: "gs-c107-ramp", maxGradePct: 10 };
+    const routes = [
+      ["fl-c107-a", ramp],
+      ["fl-c107-b", ramp],
+      ["fl-c108-cross", { surfaceId: "gs-c108-cross", maxCrossSlopePct: 3 }],
+      ["fl-c108-crest", { surfaceId: "gs-c108-crest", groundClearanceMm: 250 }],
+      ["fl-c108-front", { surfaceId: "gs-c108-front", approachAngleDeg: 5 }],
+      ["fl-c108-rear", { surfaceId: "gs-c108-rear", departureAngleDeg: 5 }],
+    ] as const;
+    for (const [featureLineId, terrain] of routes) {
       if (!ctx.model.find(featureLineId)) {
-        ctx.report(featureLineId, "Route missing. Open Showcase C-107 to run this check.");
+        ctx.report(featureLineId, "Route missing. Open Showcase C-107 and C-108 to run this check.");
         continue;
       }
       const result = civil.sweptPath(ctx, { vehicle: "su_30", featureLineId, terrain });

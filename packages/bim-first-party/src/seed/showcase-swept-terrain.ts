@@ -50,5 +50,62 @@ export function showcaseSweptTerrain(): readonly Command[] {
     note("route", 78, 3.5, "Both routes run east from the flat approach. Station zero is the starting front axle. The heavy outline shows the first conflict or the final pose."),
     note("method", 510, 3.5, "Grade is the rise between axles divided by the wheelbase. The marker identifies the first failing sample. Short features can fall between samples."),
     note("replay", 527, 3.5, "Grade only   /   Run civil-swept-terrain on Showcase to read both routes. Check clearance and overhangs separately with vehicle-specific limits."),
+    ...clearanceCases(),
+  ];
+}
+
+// Four independent TIN strips. Local x=0 is the initial front axle. Place
+// breaks at the SU-30 front axle, wheelbase midpoint and rear axle in metres.
+function clearanceCases(): readonly Command[] {
+  const groupId = "group-c108", viewId = "view-c108", sheetId = "sheet-c108";
+  const cases = [
+    { id: "cross", label: "3% cross slope limit", east: 630, north: 406, limits: { maxCrossSlopePct: 3 },
+      z: (_x: number, y: number) => 0.05 * y },
+    { id: "crest", label: "250 mm clearance", east: 652, north: 406, limits: { groundClearanceMm: 250 },
+      z: (x: number) => -0.10 * Math.abs(x + 3.048) },
+    { id: "front", label: "5 deg approach", east: 630, north: 394, limits: { approachAngleDeg: 5 },
+      z: (x: number) => 0.20 * Math.max(x, 0) },
+    { id: "rear", label: "5 deg departure", east: 652, north: 394, limits: { departureAngleDeg: 5 },
+      z: (x: number) => 0.20 * Math.max(-x - 6.096, 0) },
+  ];
+  const xs = [-9, -6.096, -3.048, 0, 6];
+  const surfaces = cases.map(({ id, east, north, z }) => {
+    const points = xs.flatMap((x, i) => [-1.5, 1.5].map((y, j) =>
+      `<P id="${2 * i + j + 1}">${north + y} ${east + x} ${z(x, y)}</P>`));
+    const faces = xs.slice(1).map((_, i) => {
+      const a = 2 * i + 1;
+      return `<F>${a} ${a + 2} ${a + 3}</F><F>${a} ${a + 3} ${a + 1}</F>`;
+    });
+    return `<Surface name="C108 ${id}"><Definition surfType="TIN"><Pnts>${points.join("")}</Pnts><Faces>${faces.join("")}</Faces></Definition></Surface>`;
+  });
+  const landXml = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>${surfaces.join("")}</Surfaces></LandXML>`;
+  const lines = cases.map(({ id, label, east, north, limits }) => ({
+    type: CREATE_FEATURE_LINE, id: "fl-c108-" + id, name: "SU-30  /  " + label, levelId: "L1", role: "swept_path",
+    sweptPathTerrain: { surfaceId: "gs-c108-" + id, ...limits },
+    vertices: [east, east + 3].map(x => ({ xMm: x * 1000, yMm: north * 1000, relativeToSurfaceId: "gs-c108-" + id })),
+  } as unknown as Command));
+  const note = (id: string, y: number, text: string, title = false): Command => ({
+    type: "create_text_note", itemId: "c108-" + id, ownerId: sheetId, at: { x: 45, y }, width: 700,
+    textSize: title ? 6 : 4, paragraphs: [{ runs: [{ text, bold: title }] }],
+  });
+  return [
+    { type: "create_group", groupId, name: "C-108 Truck clearance cases", defaultVisibility: "hide" },
+    { type: IMPORT_LANDXML_SURFACES, landXml, levelId: "L1" } as unknown as Command,
+    ...lines,
+    { type: "assign_elements_to_group", ids: cases.flatMap(({ id }) => ["gs-c108-" + id, "fl-c108-" + id]), groupId },
+    { type: "create_view", viewId, name: "SU-30 terrain clearance", viewType: "floor_plan",
+      crop: { min: { x: 617000, y: 389000 }, max: { x: 661000, y: 411000 } },
+      props: {
+        discipline: "civil", level: "Level 1", scale: 65, groupDisplay: { [groupId]: "show" },
+        civilSite: { mode: "grading", maskBuildingInterior: false, showLegend: false, showSweptPath: true },
+      },
+    },
+    { type: "create_sheet", sheetId, number: "C-108", name: "TRUCK CLEARANCE STUDIES", discipline: "civil", group: "Civil", sortOrder: 58 },
+    { type: "place_viewport", viewportId: "vp-c108", sheetId, viewId, center: { x: 385, y: 300 }, scale: 65, title: "none" },
+    note("title", 42, "SU-30   /   Four ways the ground can interfere", true),
+    note("top", 65, "Top row   /   A 5% cross slope exceeds the 3% input. The crest rises 304.8 mm above the axle chord against 250 mm of clearance."),
+    note("bottom", 84, "Bottom row   /   A 20% slope beyond each end of the vehicle tests the front and rear overhangs independently."),
+    note("scope", 510, "Synthetic inputs only. Each case checks one limit, starting at the front axle at station zero. The heavy outline shows the first conflict."),
+    note("replay", 528, "Run civil-swept-terrain on Showcase for sampled margins. Verify actual vehicle limits and intervening ground before design use."),
   ];
 }

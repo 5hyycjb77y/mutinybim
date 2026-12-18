@@ -867,6 +867,7 @@ describe("createShowcaseDemoModel", () => {
       "C-105",
       "C-106",
       "C-107",
+      "C-108",
       "C-301",
       "C-302",
       "E-001",
@@ -1287,6 +1288,13 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("B  /  SU-30  /  TERRAIN CONFLICT  /  12.0% peak");
         // At 7.8 m the rise is 576 mm. At 8.1 m it is 612 mm, over 10% of 6096 mm.
         expect(plain).toContain("STA 0+26.57 ft  /  GRADE EXCEEDED");
+      }
+      if (sh.number === "C-108") {
+        const plain = svg.replace(/\u00a0/g, " ");
+        for (const issue of ["CROSS SLOPE EXCEEDED", "HIGH CENTRED", "FRONT OVERHANG STRIKE", "REAR OVERHANG STRIKE"]) {
+          expect(plain).toContain(`STA 0+00.00 ft  /  ${issue}`);
+        }
+        expect(plain).not.toContain("NOT EVALUATED");
       }
       if (sh.number === "C-106") {
         // Bug #7: the same grading in NAVD88 — contours on whole datum feet, FFE from the Level 1 slab top.
