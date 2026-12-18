@@ -1155,6 +1155,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   useLayoutEffect(() => {
     if (viewer && showDrawing && shownCamera.current?.viewer === viewer) topDownPlan.current.coveredByDrawing(viewer, shownCamera.current.key)
   }, [viewer, showDrawing])
+  // As with Walkthrough auto-start, only an explicit name marker opts a saved view in.
+  // Scope the profile to this view, including Escape followed by another Walk.
+  const lowBody = !showDrawing && openView?.viewType === 'three_d' && /walkthrough \[low body\]/i.test(openView.name)
+  useEffect(() => {
+    if (!viewer || !lowBody) return
+    viewer.setGameWalkProfile({ eyeHeightM: 1.2, bands: [50, 250, 450, 740, 1100], maxStepMm: 13 })
+    return () => viewer.setGameWalkProfile()
+  }, [viewer, lowBody])
   // The camera follows what is open; drawings are drawn by the sheet engine instead.
   useEffect(() => {
     setPreviewCanvas(null)

@@ -11,6 +11,16 @@ import type { CameraModeClaim } from "./viewer";
  * exported separately for deterministic Node unit testing without a DOM.
  */
 
+/** Return the allowed XZ displacement in metres. Treat the live camera and scratch delta as read-only. */
+export type HorizontalResolver = (
+  origin: THREE.Vector3,
+  desiredDelta: THREE.Vector3,
+  colliders: readonly THREE.Object3D[],
+  radiusM: number,
+  spatialIndex: ColliderSpatialIndex | undefined,
+  footY: number,
+) => THREE.Vector3;
+
 export interface GameWalkConfig {
   /** Standing eye height above finished floor in metres (default 1.65 m). */
   readonly eyeHeightM: number;
@@ -24,6 +34,8 @@ export interface GameWalkConfig {
   readonly collisionRadiusM: number;
   /** Maximum climbable stair riser / threshold step height in metres (default 0.45 m). */
   readonly maxStepUpM: number;
+  /** Overrides the default eye-level wall slide. Ground snapping still uses maxStepUpM. */
+  readonly resolveHorizontal?: HorizontalResolver;
   /** Mouse look angular sensitivity in radians per CSS pixel (default 0.0022). */
   readonly lookSensitivity: number;
 }
@@ -266,7 +278,7 @@ interface HorizontalSweepHit {
 
 function sweepHorizontalRays(
   originX: number,
-  originY: number,
+  probeHeights: readonly number[],
   originZ: number,
   dir: THREE.Vector3,
   maxDistance: number,
@@ -274,7 +286,6 @@ function sweepHorizontalRays(
   colliders: readonly THREE.Object3D[],
   recursive = true,
 ): HorizontalSweepHit | null {
-  const probeHeights = originY >= 1.0 ? [originY, originY - 0.45] : [originY, originY + 0.35];
   const perpX = -dir.z;
   const perpZ = dir.x;
   const shoulderOffset = radius * 0.72;
@@ -341,6 +352,37 @@ export function resolveHorizontalSlide(
   radiusM: number = DEFAULT_GAME_WALK_CONFIG.collisionRadiusM,
   spatialIndex?: ColliderSpatialIndex,
 ): THREE.Vector3 {
+  const y = origin.y;
+  return slideAtHeights(origin, desiredDelta, colliders, radiusM, spatialIndex, y >= 1.0 ? [y, y - 0.45] : [y, y + 0.35]);
+}
+
+export interface BandedHorizontalOptions {
+  /** Discrete ray heights above the foot in mm. Thin objects between samples can be missed. */
+  readonly bands: readonly number[];
+  /** Inclusive step-over limit in mm. Set maxStepUpM separately for vertical snapping. */
+  readonly maxStepMm: number;
+}
+
+/** Replace eye-level probes with a foot-relative profile, keeping shoulder and corner sweeps. */
+export function bandedHorizontalResolver({ bands, maxStepMm }: BandedHorizontalOptions): HorizontalResolver {
+  if (!Number.isFinite(maxStepMm) || maxStepMm < 0 || bands.some(h => !Number.isFinite(h) || h < 0)) {
+    throw new RangeError("Walk probe heights and step limit must be finite non-negative millimetres");
+  }
+  // Sample just above the climbable edge even when the first body ray is much higher.
+  // One micrometre clears float32 box edges without using the full 1 mm wall backoff.
+  const offsets = [maxStepMm / 1000 + 1e-6, ...bands.filter(h => h > maxStepMm).map(h => h / 1000)];
+  return (origin, delta, colliders, radiusM, spatialIndex, footY) =>
+    slideAtHeights(origin, delta, colliders, radiusM, spatialIndex, offsets.map(h => footY + h));
+}
+
+function slideAtHeights(
+  origin: THREE.Vector3,
+  desiredDelta: THREE.Vector3,
+  colliders: readonly THREE.Object3D[],
+  radiusM: number,
+  spatialIndex: ColliderSpatialIndex | undefined,
+  probeHeights: readonly number[],
+): THREE.Vector3 {
   const horiz = new THREE.Vector3(desiredDelta.x, 0, desiredDelta.z);
   const moveLen = horiz.length();
   if (!Number.isFinite(moveLen) || moveLen < 1e-6) {
@@ -357,7 +399,7 @@ export function resolveHorizontalSlide(
 
   const primaryHit = sweepHorizontalRays(
     origin.x,
-    origin.y,
+    probeHeights,
     origin.z,
     moveDir,
     moveLen + radius + RAY_EPS,
@@ -393,7 +435,7 @@ export function resolveHorizontalSlide(
   const slideDir = slide.clone().divideScalar(slideLen);
   const slideHit = sweepHorizontalRays(
     origin.x + advance.x,
-    origin.y,
+    probeHeights,
     origin.z + advance.z,
     slideDir,
     slideLen + radius + RAY_EPS,
@@ -694,12 +736,14 @@ export class GameWalkController {
     let movedHoriz = false;
     if (this.velocity.lengthSq() > 0) {
       this.scratchStepDelta.copy(this.velocity).multiplyScalar(dt);
-      const safeDelta = resolveHorizontalSlide(
+      const resolveHorizontal = this.config.resolveHorizontal ?? resolveHorizontalSlide;
+      const safeDelta = resolveHorizontal(
         camera.position,
         this.scratchStepDelta,
         colliders,
         this.config.collisionRadiusM,
         this.spatialIndex,
+        this.footY,
       );
       if (Math.abs(safeDelta.x) > 1e-6 || Math.abs(safeDelta.z) > 1e-6) {
         camera.position.x += safeDelta.x;

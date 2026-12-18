@@ -3091,6 +3091,20 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
+    // Walk north to stair-main. The low body stops short of the first riser.
+    {
+      type: "create_3d_view",
+      viewId: "view-3d-walkthrough-low-body",
+      name: "3D Walkthrough [Low body] — Stair 1 approach",
+      projection: "perspective",
+      camera: {
+        eye: { x: Math.round(31.8 * FT), y: Math.round(9 * FT), z: 1200 },
+        target: { x: Math.round(31.8 * FT), y: Math.round(15.2 * FT), z: 300 },
+        up: { x: 0, y: 0, z: 1 },
+        fovDeg: 62,
+        orthoHeightMm: 2400,
+      },
+    },
     {
       type: "create_3d_view",
       viewId: "view-3d-studio-table",
