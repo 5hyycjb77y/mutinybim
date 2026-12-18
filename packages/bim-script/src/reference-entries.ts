@@ -1674,6 +1674,20 @@ export default defineScript({
     topics: ["room", "space", "number", "occupancy", "occupants", "space use"],
   },
   {
+    name: "building.previewSpaceDelete",
+    summary: "Rehearses deletion of one saved native space by exact ID. Pass the previous snapshot to reject stale input. Reports loads, zones, ceilings, child spaces, separation lines, grouped service loads and membership in up to 12 gen.space list schedules. Requires a complete read before other edits. Counts include omitted details. Linked files and add-on references are outside the review.",
+    signature: "previewSpaceDelete(ctx: ScriptContext, spaceId: string, expected?: SpaceRejoinSnapshot): SpaceDeletePreview",
+    example: layout(`    // On Showcase, compare the two RESTROOM records by exact ID.\n    for (const id of ["sp-102", "sp-202"]) ctx.report(id, building.previewSpaceDelete(ctx, id));`, "{ all: true }"),
+    topics: ["delete room", "delete space", "preview", "dependent records", "zone membership", "hosted ceiling", "load anchors"],
+  },
+  {
+    name: "building.previewSpaceRejoin",
+    summary: "Rehearses the native rejoin of one saved split by exact parent ID. Shows the unchanged parent, removed children and line, actual load and zone changes, and references that would remain. Reports membership in up to 12 gen.space list schedules and grouped service load anchors. Requires a complete saved model and applies nothing.",
+    signature: "previewSpaceRejoin(ctx: ScriptContext, spec: SpaceRejoinSpec): SpaceRejoinReview",
+    example: layout(`    // On a complete saved model with this previously split parent:\n    ctx.report("Rejoin review", building.previewSpaceRejoin(ctx, { spaceId: "room-101" }));`, "{ all: true }"),
+    topics: ["room", "rejoin", "split", "space", "separation line", "dependencies"],
+  },
+  {
     name: "building.layoutSpaceRegion",
     summary: "Generate up to nine placements of one drawn room without changing its shape. Name the level, the moved room, and each kept room in reads. The native redraw guard checks each placement. Copy an accepted ID and the input digest from the review to stage an option; staging still needs normal approval. To carry reviewed saved outline changes to kept rooms, pass the earlier editBasis, exact reviewed revision and the changed kept IDs in carry. A changed room that the generator would move is a conflict. This is a grid sample, not a room-program or engineering solver.",
     signature: "layoutSpaceRegion(ctx: ScriptContext, input: SpaceRegionLayout): SpaceRegionLayoutReport",

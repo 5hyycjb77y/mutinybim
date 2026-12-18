@@ -496,6 +496,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["walls", "plan", "overlap", "selection", "pick"],
   },
   {
+    name: "room-rejoin-review",
+    title: "Review a saved room rejoin",
+    builds: "Sets up a split office with a sub-room ceiling and zone for a synthetic model. Set review to true after saving to rehearse the rejoin, or set showcase to true to compare the two restrooms and preview rejoining 219 on A-103 without edits.",
+    topics: ["room", "space", "split", "rejoin", "zone", "ceiling", "review"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",
