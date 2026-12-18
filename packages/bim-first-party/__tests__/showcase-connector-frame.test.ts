@@ -67,6 +67,7 @@ describe("Showcase M-210: pipe square to a turned unit", () => {
     // (250 mm clear opening − 27 mm supplied OD) / 2
     expect(svg.replace(/\s+/g, " ")).toContain("150 mm gap and 111.5 mm edge margin");
     expect(svg).toContain("PIPE SQUARE TO A TURNED UNIT");
+    expect(svg).toMatch(/nominal\s+pipe\s+diameter/);
     expect(svg.length).toBeGreaterThan(2000);
   });
 });
