@@ -1,6 +1,11 @@
 import type { View3dCamera, ViewElement } from '@permitzip/bim-kernel'
 import { FREE_3D_KEY } from '../../contracts/building-model/view-camera-prefs'
 
+/** Explicit probes work with any name. Older views use the original naming convention. */
+export function startsGameWalk(view: Pick<ViewElement, 'viewType' | 'name' | 'props'>): boolean {
+  return view.viewType === 'three_d' && (view.props?.walkProfile !== undefined || /walkthrough/i.test(view.name))
+}
+
 /**
  * Which camera a person's last look is remembered under: the open 3D view's
  * id, or the model's own 3D when no view is open. Plans, sections, sheets and

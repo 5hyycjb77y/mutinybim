@@ -208,7 +208,7 @@ import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properti
 import type { ViewDisplay } from './views-sheets/ViewPropertiesPanel'
 import { newViewDisplay, useViewDisplayPrefsFrom } from './views-sheets/use-view-display-prefs'
 import { useViewCameraMemoryFrom } from './views-sheets/use-view-camera-memory'
-import { CameraPlacement, cameraMemoryKey, framingSignature } from './views-sheets/view-camera-memory'
+import { CameraPlacement, cameraMemoryKey, framingSignature, startsGameWalk } from './views-sheets/view-camera-memory'
 import { FREE_3D_KEY } from '../contracts/building-model/view-camera-prefs'
 import { VIEW_TYPE_LABEL, newId, sameOpen, type CreatableViewType, type OpenItem, type ProjectHubSection, type SubmitCommand } from './views-sheets/types'
 import { DocumentTabBar } from './views-sheets/DocumentTabBar'
@@ -1233,7 +1233,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         const camera = cameraFor(view.id) ?? viewCamera3d(current, view)
         if (camera) await viewer.setCamera3d(camera)
         else await viewer.framePlanRect(view.cropMin, view.cropMax)
-        if (!cancelled && (props.walkProfile || /walkthrough/i.test(view.name))) {
+        if (!cancelled && startsGameWalk(view)) {
           viewer.setGameWalk?.(true)
         }
       }
