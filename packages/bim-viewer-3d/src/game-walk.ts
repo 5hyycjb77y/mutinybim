@@ -800,7 +800,7 @@ export class GameWalkController {
     }
 
     // Smooth standing <-> crouched eye height transition
-    const targetEyeHeight = this.crouched ? this.config.crouchEyeHeightM : this.config.eyeHeightM;
+    const targetEyeHeight = this.crouched ? Math.min(this.config.crouchEyeHeightM, this.config.eyeHeightM) : this.config.eyeHeightM;
     if (Math.abs(targetEyeHeight - this.currentEyeHeight) < 1e-3) {
       this.currentEyeHeight = targetEyeHeight;
     } else {

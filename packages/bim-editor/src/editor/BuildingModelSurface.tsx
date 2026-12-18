@@ -1158,14 +1158,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   useLayoutEffect(() => {
     if (viewer && showDrawing && shownCamera.current?.viewer === viewer) topDownPlan.current.coveredByDrawing(viewer, shownCamera.current.key)
   }, [viewer, showDrawing])
-  // As with Walkthrough auto-start, only an explicit name marker opts a saved view in.
-  // Scope the profile to this view, including Escape followed by another Walk.
-  const lowBody = !showDrawing && openView?.viewType === 'three_d' && /walkthrough \[low body\]/i.test(openView.name)
+  // Save the probes with the camera so renaming the view never changes its body.
+  const walkProfile = !showDrawing && openView?.viewType === 'three_d' ? openView.props?.walkProfile : undefined
   useEffect(() => {
-    if (!viewer || !lowBody) return
-    viewer.setGameWalkProfile({ eyeHeightM: 1.2, bands: [50, 250, 450, 740, 1100], maxStepMm: 13 })
+    if (!viewer || !walkProfile) return
+    viewer.setGameWalkProfile({ eyeHeightM: walkProfile.eyeHeightMm / 1000, bands: walkProfile.bandsMm, maxStepMm: walkProfile.maxStepMm })
     return () => viewer.setGameWalkProfile()
-  }, [viewer, lowBody])
+  }, [viewer, walkProfile])
   // The camera follows what is open; drawings are drawn by the sheet engine instead.
   useEffect(() => {
     setPreviewCanvas(null)
@@ -1234,7 +1233,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         const camera = cameraFor(view.id) ?? viewCamera3d(current, view)
         if (camera) await viewer.setCamera3d(camera)
         else await viewer.framePlanRect(view.cropMin, view.cropMax)
-        if (!cancelled && /walkthrough/i.test(view.name)) {
+        if (!cancelled && (props.walkProfile || /walkthrough/i.test(view.name))) {
           viewer.setGameWalk?.(true)
         }
       }

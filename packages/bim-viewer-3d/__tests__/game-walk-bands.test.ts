@@ -100,6 +100,20 @@ describe("foot-relative horizontal collision (#1508)", () => {
     expect(corner.z).toBeCloseTo(slide.z);
   });
 
+  it("does not lift a low camera when crouching", () => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 0.6, 0);
+    const controller = new GameWalkController({ eyeHeightM: 0.6, resolveHorizontal: low });
+    controller.start(camera, null, () => []);
+    try {
+      controller.setCrouch(true);
+      controller.step(1 / 60);
+      expect(camera.position.y).toBeCloseTo(0.6, 6);
+    } finally {
+      controller.stop();
+    }
+  });
+
   it("rejects invalid profile heights before walking", () => {
     expect(() => bandedHorizontalResolver({ bands: [NaN], maxStepMm: 13 })).toThrow(RangeError);
     expect(() => bandedHorizontalResolver({ bands: [50], maxStepMm: -1 })).toThrow(RangeError);

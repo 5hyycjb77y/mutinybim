@@ -75,5 +75,5 @@ export class CameraPlacement {
 export function framingSignature(view: ViewElement): string {
   const { projection: _projection, ...props } = view.props ?? {}
   if (view.viewType !== 'three_d') return JSON.stringify([view.viewType, view.cropMin, view.cropMax, props])
-  return JSON.stringify([view.viewType, props.camera3d ?? null, props.camera3d ? null : [view.cropMin, view.cropMax], props.level ?? null])
+  return JSON.stringify([view.viewType, props.camera3d ?? null, props.walkProfile ?? null, props.camera3d ? null : [view.cropMin, view.cropMax], props.level ?? null])
 }
