@@ -8,7 +8,12 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { readFeatureLines, resolveFeatureLinePoints, type FeatureLine } from "./feature-lines";
+import { GRADING_SURFACE_KIND } from "./surfaces";
+import {
+  evaluateSweptPathTerrain, SWEPT_PATH_TRACK_RATIO, sweptPathTerrainSchema,
+  type SweptPathLimits, type SweptPathTerrainConflict,
+} from "./swept-path-terrain";
+import { decodeFeatureLineRecord, readFeatureLines, resolveFeatureLinePoints, type FeatureLine } from "./feature-lines";
 import { CIVIL_PACK_ID } from "./ids";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
 import {
@@ -55,7 +60,8 @@ const CITE_AASHTO_GDHS: Citation = {
 export const DESIGN_VEHICLE_IDS = ["fire_apparatus", "su_30", "refuse_truck", "wb_50", "wb_67"] as const;
 export type DesignVehicleId = (typeof DESIGN_VEHICLE_IDS)[number];
 
-export interface DesignVehicleSpec {
+/** Optional vertical limits are vehicle or project inputs, never inferred from a vehicle name. */
+export interface DesignVehicleSpec extends SweptPathLimits {
   readonly id: string;
   readonly name: string;
   /** Vehicle body width in feet. */
@@ -278,7 +284,7 @@ export function solveVehicleSweptPath(
   const fohMm = vehicle.frontOverhangFt * MM_PER_FT;
   const rohMm = vehicle.rearOverhangFt * MM_PER_FT;
   const halfWMm = (vehicle.widthFt * MM_PER_FT) / 2;
-  const tireHalfWMm = halfWMm * 0.88;
+  const tireHalfWMm = halfWMm * SWEPT_PATH_TRACK_RATIO;
   const maxSteerRad = vehicle.maxSteerAngleDeg * DEG;
   const theoreticalMinRadiusFt = vehicle.wheelbaseFt / Math.max(0.05, Math.tan(maxSteerRad));
 
@@ -667,6 +673,27 @@ export function sweptPathPrimitives(
 
 // ── Registered CALC_POINT: civil.swept_path ──────────────────────────────────
 
+const TERRAIN_CRITERIA: Citation = {
+  source: "design_criteria", code: "Project vehicle limits", edition: null, clause: "civil.swept_path terrain",
+  text: "Sampled axle chords, wheel tracks and overhang lines against user-specified limits. Needs licensed civil review.",
+};
+
+function terrainMessage(c: SweptPathTerrainConflict): string {
+  const margin = c.marginMm === null ? "not evaluated" : `margin ${round(c.marginMm)} mm`;
+  return `${c.kind} at ${c.stationMm} mm (${c.body}), ${margin} on ${c.surfaceId}.`;
+}
+
+// One representative per body and issue in summaries. Keep every occurrence in detail.
+function terrainSummary(conflicts: readonly SweptPathTerrainConflict[]): SweptPathTerrainConflict[] {
+  const worst = new Map<string, SweptPathTerrainConflict>();
+  for (const c of conflicts) {
+    const key = c.body + c.kind;
+    const prior = worst.get(key);
+    if (!prior || (c.marginMm ?? 0) < (prior.marginMm ?? 0)) worst.set(key, c);
+  }
+  return [...worst.values()];
+}
+
 const ptFtSchema = z.object({ xFt: z.number().finite(), yFt: z.number().finite() }).strict();
 
 export const sweptPathInput = z
@@ -675,17 +702,18 @@ export const sweptPathInput = z
     featureLineId: z.string().min(1).max(120).optional().describe("Optional civil.feature_line id (role 'swept_path') to trace; if omitted, uses `centerlineFt` or the first swept_path feature line in the model."),
     centerlineFt: z.array(ptFtSchema).min(2).max(500).optional().describe("Optional explicit centerline polyline points in feet [{ xFt, yFt }]."),
     clearanceBufferFt: z.number().finite().min(0).max(10).default(1.0).describe("Lateral/longitudinal clearance buffer outside vehicle body in feet (default 1.0 ft)."),
+    terrain: sweptPathTerrainSchema.optional().describe("Sample one model surface. Only supplied limits are checked."),
     checkModelObstacles: z.boolean().default(true).describe("Check swept envelope against model curbs, landscape islands, parking bays, and building footprints (default true)."),
   })
   .strict();
 
 export const SWEPT_PATH_CALC = defineCalc({
   id: "civil.swept_path",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "civil",
   title: "Vehicle swept-path turning envelope & obstacle clearance (AASHTO / NFPA 1901)",
   summary:
-    "Runs a pure-TS kinematic Ackerman / bicycle & articulated-trailer swept-path simulation for fire apparatus, SU-30, refuse truck, WB-50, or WB-67 along a centerline, outputting body envelope, tire tracks, clearance buffer, min turning radius, and obstacle conflicts. Needs licensed civil review.",
+    "Runs a pure-TS kinematic Ackerman / bicycle & articulated-trailer swept-path simulation for fire apparatus, SU-30, refuse truck, WB-50, or WB-67 along a centerline, outputting body envelope, tire tracks, clearance buffer, min turning radius, and obstacle conflicts. Optional terrain checks screen grade, cross slope, break-over and overhangs on a named surface. Needs licensed civil review.",
   codeFamily: null,
   needsModel: false,
   input: sweptPathInput,
@@ -711,9 +739,11 @@ export const SWEPT_PATH_CALC = defineCalc({
       centerlineMm = input.centerlineFt.map((p) => ({ x: p.xFt * MM_PER_FT, y: p.yFt * MM_PER_FT }));
     } else if (ctx.model) {
       const fls = readFeatureLines(ctx.model.elements).featureLines;
-      const fl =
-        (input.featureLineId ? fls.find((f) => f.id === input.featureLineId) : undefined) ??
-        fls.find((f) => f.role === "swept_path");
+      const selected = input.featureLineId ? fls.find(f => f.id === input.featureLineId) : undefined;
+      if (input.terrain && input.featureLineId && !selected) {
+        throw new Error("Cannot check terrain for a missing feature line.");
+      }
+      const fl = selected ?? fls.find(f => f.role === "swept_path");
       if (fl) {
         centerlineMm = resolveFeatureLinePoints(fl, ctx.model.elements).map((p) => ({ x: p.xMm, y: p.yMm }));
       }
@@ -728,7 +758,17 @@ export const SWEPT_PATH_CALC = defineCalc({
       ...(input.checkModelObstacles && ctx.model ? { model: ctx.model } : {}),
     });
 
+    const terrain = input.terrain ? evaluateSweptPathTerrain(res, ctx.model?.elements ?? {}, input.terrain) : undefined;
+    const pass = res.pass && (!terrain || terrain.pass);
     const issues: CalcIssue[] = [];
+    if (terrain) {
+      for (const c of terrainSummary(terrain.conflicts)) {
+        issues.push({ severity: "error", message: terrainMessage(c), elementIds: [c.surfaceId], cite: [TERRAIN_CRITERIA] });
+      }
+      if (!terrain.pass && !terrain.conflicts.length) {
+        issues.push({ severity: "error", message: "Terrain not evaluated. Supply a nonempty path and at least one limit.", cite: [TERRAIN_CRITERIA] });
+      }
+    }
     if (res.steerSaturated) {
       issues.push({
         severity: "error",
@@ -766,12 +806,18 @@ export const SWEPT_PATH_CALC = defineCalc({
       cite: [CITE_AASHTO_GDHS],
     });
 
+    if (terrain) steps.push({
+      label: "Sampled vehicle clearance",
+      detail: `${terrain.surfaceId}: ${terrain.stations.filter(s => s.evaluated).length}/${terrain.stations.length} stations evaluated. Only supplied limits checked.`,
+      cite: [TERRAIN_CRITERIA],
+    });
     const values: CalcValue[] = [
       { key: "path_length_ft", label: "Swept path length", value: res.totalLengthFt, unit: "ft", cite: [CITE_AASHTO_GDHS] },
       { key: "min_turning_radius_ft", label: "Minimum achieved turning radius", value: res.minTurningRadiusFt > 900 ? 0 : res.minTurningRadiusFt, unit: "ft", cite: [CITE_AASHTO_GDHS] },
       { key: "max_steer_angle_deg", label: "Maximum steering angle used", value: res.maxSteerAngleUsedDeg, unit: "deg", cite: [CITE_AASHTO_GDHS] },
       { key: "conflict_count", label: "Obstacle conflicts", value: res.conflicts.length, unit: "ea", cite: [CITE_AASHTO_GDHS] },
-      { key: "status", label: "Swept-path clearance status", value: res.pass ? "PASS" : "CONFLICT", unit: null, cite: [CITE_AASHTO_GDHS] },
+      { key: "status", label: "Swept-path clearance status", value: res.pass ? terrain?.status ?? "PASS" : "CONFLICT",
+        unit: null, cite: terrain ? [CITE_AASHTO_GDHS, TERRAIN_CRITERIA] : [CITE_AASHTO_GDHS] },
     ];
 
     return {
@@ -791,7 +837,8 @@ export const SWEPT_PATH_CALC = defineCalc({
         leftTireTrackMm: res.leftTireTrackMm,
         rightTireTrackMm: res.rightTireTrackMm,
         conflicts: res.conflicts,
-        pass: res.pass,
+        ...(terrain ? { terrain } : {}),
+        pass,
       },
     };
   },
@@ -848,6 +895,41 @@ export const SWEPT_PATH_LINT_RULES: readonly RuleDef[] = [
         message: detailMsg.slice(0, 160),
         fix: { tool: "bim_run_script", hint: "Widen the drive-aisle curb radius, shift the landscape island/parking bay, or adjust the swept-path centerline." },
       });
+    },
+  },
+  {
+    id: "civil.swept_path_terrain",
+    version: 1,
+    pack: CIVIL_PACK_ID,
+    severity: "error",
+    title: "Vehicle exceeds a terrain limit or lacks ground coverage",
+    scope: "element",
+    kinds: ["civil.feature_line"],
+    reads: [GRADING_SURFACE_KIND],
+    dependencyIds(_model, el) {
+      const line = decodeFeatureLineRecord(el);
+      return line.ok && line.featureLine.sweptPathTerrain ? [line.featureLine.sweptPathTerrain.surfaceId] : [];
+    },
+    run(ctx, el) {
+      const line = decodeFeatureLineRecord(el);
+      if (!line.ok) return;
+      const fl = line.featureLine;
+      const options = fl.sweptPathTerrain;
+      if (!options) return;
+      const points = fl.vertices.map(v => ({ x: v.xMm, y: v.yMm }));
+      const plan = solveVehicleSweptPath(points, DESIGN_VEHICLES[vehicleIdOfFeatureLine(el, fl)]);
+      const terrain = evaluateSweptPathTerrain(plan, ctx.model.elements, options);
+      if (terrain.pass) return;
+      const causes = terrainSummary(terrain.conflicts);
+      for (const c of causes.length ? causes : [null]) {
+        const p = plan.poses.find(pose => pose.stationMm === c?.stationMm)?.frontAxle ?? points[0]!;
+        ctx.emit({
+          rule: "civil.swept_path_terrain", severity: "error", elementIds: [el.id, options.surfaceId],
+          subject: c ? `${c.body}:${c.kind}` : "not_evaluated",
+          at: { level: ctx.levelNameOf(el), x_ft: p.x / MM_PER_FT, y_ft: p.y / MM_PER_FT, z_ft: 0 },
+          message: c ? terrainMessage(c).slice(0, 160) : "Terrain not evaluated. Supply a nonempty path and at least one limit.",
+        });
+      }
     },
   },
 ];
