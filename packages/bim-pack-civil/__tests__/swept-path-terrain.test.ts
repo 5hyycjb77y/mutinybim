@@ -158,6 +158,21 @@ test("calc and lint use real selected ground, including after a surface-only edi
   expect(runPackLint({ ...model, elements: { path } }, set).some(f => f.message.includes("off_surface"))).toBe(true);
 });
 
+test("terrain stations follow the centerline through a bend and include the short final interval", () => {
+  const path = [{ x: 0, y: 0 }, { x: 900, y: 0 }, { x: 900, y: 1200.5 }];
+  const drive = tin(() => 0);
+  // The 762 mm samples straddle the turn. The 300 mm samples land on it and leave a 0.5 mm tail.
+  for (const [stepMm, stations] of [
+    [762, [0, 762, 1524, 2100.5]],
+    [300, [0, 300, 600, 900, 1200, 1500, 1800, 2100, 2100.5]],
+  ] as const) {
+    const plan = solveVehicleSweptPath(path, su, { stepMm });
+    expect(plan.totalLengthFt).toBe(6.9);
+    const terrain = withPackSet(set, () => evaluateSweptPathTerrain(plan, { drive }, { surfaceId, ...limits }));
+    expect(terrain.stations.map(s => s.stationMm)).toEqual(stations);
+  }
+});
+
 test("a closed feature line includes the return leg in both plan and terrain checks", () => {
   const line = {
     id: "path", name: "SU-30", role: "swept_path" as const, closed: true,

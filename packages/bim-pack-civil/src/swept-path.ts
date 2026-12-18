@@ -156,6 +156,7 @@ export const DESIGN_VEHICLES: Readonly<Record<DesignVehicleId, DesignVehicleSpec
 };
 
 export interface SweptPathPose {
+  /** Distance along the input centerline from the starting front axle. */
   readonly stationMm: number;
   readonly frontAxle: Vec2;
   readonly rearAxle: Vec2;
@@ -203,9 +204,11 @@ function wrapAngle(a: number): number {
 }
 
 /** Resample an open polyline at uniform arc-length steps (mm). */
-function resamplePolyline(pts: readonly Vec2[], stepMm: number): Vec2[] {
-  if (pts.length < 2) return [...pts];
-  const out: Vec2[] = [pts[0]!];
+function resamplePolyline(pts: readonly Vec2[], stepMm: number): (Vec2 & { stationMm: number })[] {
+  const first = pts[0];
+  if (!first) return [];
+  const out = [{ x: first.x, y: first.y, stationMm: 0 }];
+  let startMm = 0;
   let carry = 0;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1]!;
@@ -215,14 +218,15 @@ function resamplePolyline(pts: readonly Vec2[], stepMm: number): Vec2[] {
     let dist = stepMm - carry;
     while (dist <= segLen) {
       const t = dist / segLen;
-      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, stationMm: startMm + dist });
       dist += stepMm;
     }
     carry = segLen - (dist - stepMm);
+    startMm += segLen;
   }
   const last = pts[pts.length - 1]!;
   const tail = out[out.length - 1]!;
-  if (Math.hypot(last.x - tail.x, last.y - tail.y) > 1) out.push(last);
+  if (startMm - tail.stationMm > 1e-6) out.push({ x: last.x, y: last.y, stationMm: startMm });
   return out;
 }
 
@@ -329,7 +333,6 @@ export function solveVehicleSweptPath(
   const leftTire: Vec2[] = [];
   const rightTire: Vec2[] = [];
 
-  let stationMm = 0;
   let maxSteerUsedDeg = 0;
   let steerSaturated = false;
   let minRadiusMm = Infinity;
@@ -339,8 +342,8 @@ export function solveVehicleSweptPath(
     let steerDeg = 0;
 
     if (i > 0) {
+      // Steering follows the chord between samples. At a bend this is shorter than the station interval.
       const ds = Math.hypot(target.x - samples[i - 1]!.x, target.y - samples[i - 1]!.y);
-      stationMm += ds;
       if (ds > 1e-3) {
         // Desired steering angle for front axle to pursue the next centerline sample
         const desiredHeading = Math.atan2(target.y - frontPos.y, target.x - frontPos.x);
@@ -465,7 +468,7 @@ export function solveVehicleSweptPath(
     rightTire.push(rt);
 
     poses.push({
-      stationMm: round(stationMm, 1),
+      stationMm: round(target.stationMm, 1),
       frontAxle: frontPos,
       rearAxle: rearPos,
       headingRad: theta,
@@ -566,7 +569,7 @@ export function solveVehicleSweptPath(
   return {
     vehicle,
     centerlineMm,
-    totalLengthFt: round(stationMm / MM_PER_FT, 1),
+    totalLengthFt: round(samples.at(-1)!.stationMm / MM_PER_FT, 1),
     minTurningRadiusFt: Number.isFinite(minRadiusMm) ? round(minRadiusMm / MM_PER_FT, 1) : 999,
     theoreticalMinRadiusFt: round(theoreticalMinRadiusFt, 1),
     maxSteerAngleUsedDeg: round(maxSteerUsedDeg, 1),
