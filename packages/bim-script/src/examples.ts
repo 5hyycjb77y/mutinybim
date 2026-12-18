@@ -607,6 +607,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "terrain", "grading", "tin", "exterior wall", "junctions"],
   },
   {
+    name: "civil-spot-elevations",
+    title: "Spot elevations that build a TIN",
+    builds: "Places a top of curb, a finished-grade and a meet-existing spot elevation, builds a proposed TIN from the three, reads its elevation at their centroid, and prints their project elevations on a civil plan (C-111).",
+    topics: ["civil", "spot elevation", "grading", "tin", "top of curb", "survey", "site plan"],
+  },
+  {
     name: "concrete-foundation-design",
     title: "Concrete footings and columns (ACI 318-19)",
     builds: "Checks a precast parking garage's spread footings F9 and F16, wall footing WF4 and 34 x 34 in. precast column with struct.spread_footing, struct.wall_footing and struct.rc_column: soil bearing, punching and one-way shear, flexure and minimum steel, bar spacing and development, and the column's P-M strength by strain compatibility, each with its ACI 318-19 clause. Report only. Set showcase to check Showcase footing F2B from its gravity load path.",
