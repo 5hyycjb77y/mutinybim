@@ -34,7 +34,7 @@ export function showcaseReceivingHall(model: ModelState): readonly Command[] {
     { type: "place_part", partId: ids.duct, typeId: "review.supply-duct", partType: boxType("Supply duct · underside 2,840", [4400, 1250, 620]), levelId, position: { x: 180000, y: 124000 }, offsetMm: 2840, mark: "D-01" },
     { type: "assign_elements_to_group", groupId, ids: [ids.load, ids.bollard, ids.guide, ids.duct] },
     { type: "create_view", viewId, name: "Receiving hall · clash review", viewType: "floor_plan", crop: { min: { x: 175500, y: 113000 }, max: { x: 184500, y: 127000 } }, props: { discipline: "general", level: levelId, phaseId: "phase-new" } },
-    { type: "create_sheet", sheetId, number: "G-059", name: "RECEIVING HALL · CLEAR THE ROUTE", discipline: "general", group: "Coordination", sortOrder: 817, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "G-059", name: "RECEIVING HALL", discipline: "general", group: "Coordination", sortOrder: 817, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-g059-review", viewId, sheetId, center: { x: 95, y: 130 }, scale: 75, title: "none" },
     note("plan", 35, 24, 119, 3.4, "01    /    LOAD ENVELOPE", "Plan   ·   2,200 wide   ×   3,100 high"),
     note("title", 172, 24, 165, 4.9, "Clear the receiving hall"),
