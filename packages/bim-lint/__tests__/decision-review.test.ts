@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { cameraPathSchema, canonicalJson, sampleCameraPath } from "@permitzip/bim-kernel";
+import { cameraPathSchema, canonicalJson, contentDigestOf, sampleCameraPath } from "@permitzip/bim-kernel";
 import { assertDecisionCameraClear, checkDecisionSchema, DEFAULT_LINT_CONFIG, decisionCameraPath, inspectClashDecision, replayDecision, serializeDecisionLog } from "../src";
 import { Model, RETURN, SUPPLY } from "./fixtures";
 
@@ -11,35 +11,43 @@ function crossing() {
   return { model, request: { subjectId, obstacleId, sequence: 0, commandId: "route-return", actor: "reviewer" } };
 }
 
-it("replays the native clash on the pinned revision and checks both solids after a move", () => {
+it("replays the native clash on the pinned revision and checks both solids after a move", async () => {
   const { model, request } = crossing();
   const before = model.head;
-  const first = inspectClashDecision(before, request);
+  const first = await inspectClashDecision(before, request);
+  expect(first.decision.revisionHash).toMatch(/^sha512:[a-f0-9]{128}$/);
+  for (const algorithm of ["sha256", "sha384", "sha512"] as const) {
+    const revisionHash = await contentDigestOf(canonicalJson(before), algorithm);
+    const row = { ...first.decision, revisionHash };
+    expect((await replayDecision(before, row)).keyframes).toEqual(first.path.keyframes);
+    await expect(replayDecision({ ...before, settings: { ...before.settings, tampered: true } } as typeof before, row)).rejects.toThrow(/changed/);
+    expect(checkDecisionSchema.safeParse({ ...row, revisionHash: revisionHash.slice(0, -1) }).success).toBe(false);
+  }
   expect(first.decision.verdict).toBe("blocked");
   expect(first.decision.focus).toEqual({ kind: "reconstructed", pointMm: { x: 6096, y: 6096, z: 2438.4 } });
-  const again = inspectClashDecision(before, request);
+  const again = await inspectClashDecision(before, request);
   expect(serializeDecisionLog([first.decision])).toBe(serializeDecisionLog([again.decision]));
-  expect(canonicalJson(replayDecision(before, JSON.parse(serializeDecisionLog([first.decision]))[0]))).toBe(canonicalJson(first.path));
+  expect(canonicalJson(await replayDecision(before, JSON.parse(serializeDecisionLog([first.decision]))[0]))).toBe(canonicalJson(first.path));
   expect(cameraPathSchema.parse(first.path)).toEqual(again.path);
   model.ok({ type: "move_elements", ids: [request.obstacleId], delta: { x: 8000, y: 0 } });
-  const second = inspectClashDecision(model.head, { ...request, sequence: 1, commandId: "move-return" });
+  const second = await inspectClashDecision(model.head, { ...request, sequence: 1, commandId: "move-return" });
   expect(second.decision.verdict).toBe("clear");
   expect(second.decision.revisionHash).not.toBe(first.decision.revisionHash);
-  expect(() => replayDecision({ ...model.head, revision: before.revision }, first.decision)).toThrow(/changed/);
+  await expect(replayDecision({ ...model.head, revision: before.revision }, first.decision)).rejects.toThrow(/changed/);
   expect(() => serializeDecisionLog([second.decision, first.decision])).toThrow(/ordered/);
   expect(() => serializeDecisionLog([first.decision, first.decision])).toThrow(/ordered/);
   expect(serializeDecisionLog([first.decision, second.decision])).toContain("separated solids");
 });
 
-it("does not guess witnesses, numbers, disabled checks or measured contact", () => {
+it("does not guess witnesses, numbers, disabled checks or measured contact", async () => {
   const { model, request } = crossing();
   const inspect = (extra: Partial<typeof request>) => inspectClashDecision(model.head, { ...request, ...extra });
-  expect(() => inspect({ subjectId: "absent" })).toThrow(/witness/);
-  expect(() => inspect({ sequence: NaN })).toThrow();
-  expect(() => inspectClashDecision(model.head, { ...request, config: { ...DEFAULT_LINT_CONFIG, disabled_rules: ["clash-hard"] } })).toThrow(/disabled/);
-  const { decision } = inspect({});
+  await expect(inspect({ subjectId: "absent" })).rejects.toThrow(/witness/);
+  await expect(inspect({ sequence: NaN })).rejects.toThrow();
+  await expect(inspectClashDecision(model.head, { ...request, config: { ...DEFAULT_LINT_CONFIG, disabled_rules: ["clash-hard"] } })).rejects.toThrow(/disabled/);
+  const { decision } = await inspect({});
   const focus = { ...decision.focus, pointMm: { x: 0, y: 0, z: 0 } };
-  expect(() => replayDecision(model.head, { ...decision, focus })).toThrow(/focus/);
+  await expect(replayDecision(model.head, { ...decision, focus })).rejects.toThrow(/focus/);
   expect(checkDecisionSchema.safeParse({ ...decision, inputs: { units: "mm" } }).success).toBe(false);
   for (const kind of [undefined, "measured", "sampled"]) {
     expect(checkDecisionSchema.safeParse({ ...decision, focus: { ...decision.focus, kind } }).success).toBe(false);

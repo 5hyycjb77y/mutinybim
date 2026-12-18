@@ -23,7 +23,9 @@ function clears(a: P3, b: P3, c: P3, d: P3, solids: readonly Aabb[], depth = 0):
   return clears(a, ab, left, half, near, depth + 1) && clears(half, right, cd, d, near, depth + 1);
 }
 
-function safe(path: CameraPath, solids: readonly Aabb[]): boolean {
+type NearbySolids = readonly Aabb[] | ((box: Aabb) => readonly Aabb[]);
+
+function safe(path: CameraPath, solids: NearbySolids): boolean {
   const rows = path.keyframes, n = rows.length;
   const eye = (i: number) => rows[path.loop ? (i + n) % n : Math.min(n - 1, Math.max(0, i))]!.eyeMm;
   for (let i = 0; i < n - 1; i++) {
@@ -31,7 +33,10 @@ function safe(path: CameraPath, solids: readonly Aabb[]): boolean {
     // A repeated knot sets the neighboring tangents but has no playback interval
     // of its own. Keep checking real holds, whose spline can leave the endpoints.
     if (rows[i]!.timeSec === rows[i + 1]!.timeSec && b.x === c.x && b.y === c.y && b.z === c.z) continue;
-    if (!clears(b, control(a, b, c), control(d, c, b), c, solids)) return false;
+    const u = control(a, b, c), v = control(d, c, b);
+    // The Bezier control hull includes spline overshoot outside the chord.
+    const near = typeof solids === "function" ? solids(growAabb(aabbOfPoints([b, u, v, c]), RADIUS_MM + 1e-6)) : solids;
+    if (!clears(b, u, v, c, near)) return false;
   }
   return true;
 }
@@ -57,11 +62,17 @@ export function decisionCameraPath(input: {
   readonly focusMm: P3;
   readonly subject: Aabb;
   readonly obstacle: Aabb;
-  readonly solids: readonly Aabb[];
+  readonly solids: NearbySolids;
 }): CameraPath {
   const { focusMm: focus, subject, obstacle } = input;
-  const solids = [subject, obstacle, ...input.solids];
-  validateBoxes(solids);
+  const source = input.solids;
+  const fixed = [subject, obstacle, ...(typeof source === "function" ? [] : source)];
+  validateBoxes(fixed);
+  const solids: NearbySolids = typeof source === "function" ? (box) => {
+    const near = source(box);
+    validateBoxes(near);
+    return [...fixed, ...near];
+  } : fixed;
   const box = unionAabb(subject, obstacle), centre = mid(box.min, box.max);
   const span = Math.max(2500, box.max.x - box.min.x, box.max.y - box.min.y);
   // A slight offset keeps the view direction independent of the viewer's Z-up vector.

@@ -153,6 +153,18 @@ export class LintEngine {
     return body?.elementId === id ? body : undefined;
   }
 
+  /** Local solid bounds intersecting the box. Do not instantiate a body for every model element. */
+  localBodyBounds(box: Aabb): Aabb[] {
+    const state = this.state;
+    if (!state) throw new Error("Build the lint index before querying local solids.");
+    const boxes: Aabb[] = [];
+    for (const slot of state.grid.query(box)) {
+      const body = state.bodyAt(slot, false);
+      if (body) boxes.push(body.box);
+    }
+    return boxes;
+  }
+
   get linked(): readonly LinkedModelIndex[] {
     return this.linkedModels;
   }

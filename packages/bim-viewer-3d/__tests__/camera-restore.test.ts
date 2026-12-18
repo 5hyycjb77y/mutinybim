@@ -102,3 +102,13 @@ describe("restoring a camera over a pinned orbit point", () => {
     expect(aimOffset(cam, new THREE.Vector3(0, 0, 0))).toBeLessThan(1e-6);
   });
 });
+
+it("frames a path at its target plane even when an orthographic view started at site scale", async () => {
+  const setCamera3d = jest.fn();
+  const viewer = { mode: "3d", camera3dState: () => ({ orthoHeightMm: 500000 }), setCamera3d };
+  const pose = { timeSec: 0, eyeMm: { x: 3000, y: 4000, z: 0 }, targetMm: { x: 0, y: 0, z: 0 }, fovDeg: 90 };
+  await ModelViewer3D.prototype.previewCameraPose.call(viewer as unknown as ModelViewer3D, pose);
+  expect(setCamera3d.mock.calls[0]?.[0].orthoHeightMm).toBeCloseTo(10000);
+  await ModelViewer3D.prototype.previewCameraPose.call(viewer as unknown as ModelViewer3D, { ...pose, fovDeg: 60 });
+  expect(setCamera3d.mock.calls[1]?.[0].orthoHeightMm).toBeCloseTo(10000 / Math.sqrt(3));
+});

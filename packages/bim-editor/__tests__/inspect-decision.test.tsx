@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { cameraPathSchema, STORYBOOK_CHANGE_NOTE_KEY } from '@permitzip/bim-kernel'
-import type { DecisionReview } from '@permitzip/bim-lint'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { cameraPathSchema, DEFAULT_SETTINGS, STORYBOOK_CHANGE_NOTE_KEY, type ModelState, type Revision } from '@permitzip/bim-kernel'
+import { LintEngine, type DecisionReview } from '@permitzip/bim-lint'
+import { loadAddOns } from '../src/contracts/building-model/add-ons'
+import { useCoordinationFrom } from '../src/editor/coordination/use-coordination'
 import { InspectDecisionPanel, decisionNote } from '../src/editor/coordination/InspectDecisionPanel'
 
 beforeAll(() => {
@@ -28,6 +30,7 @@ describe('InspectDecisionPanel', () => {
   it('samples witness, plan, labels, and playback controls from the shared path', async () => {
     const onPreview = jest.fn()
     render(<InspectDecisionPanel review={review} stale={false} onPreview={onPreview} onBack={() => undefined} blocked={null} />)
+    expect(screen.getByRole('slider', { name: 'Decision frame' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Witness' }))
     await waitFor(() => expect(onPreview.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ targetMm: { x: 500, y: 400, z: 1200 } })))
     fireEvent.click(screen.getByRole('button', { name: 'Plan view' }))
@@ -53,4 +56,17 @@ describe('InspectDecisionPanel', () => {
     expect((screen.getByRole('button', { name: 'Play' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Save note' }) as HTMLButtonElement).disabled).toBe(true)
   })
+})
+
+it('retries a failed local check without a service or a model edit', async () => {
+  await loadAddOns()
+  const model: ModelState = { modelId: 'local', revision: 1 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }
+  const check = jest.spyOn(LintEngine.prototype, 'check').mockImplementationOnce(() => { throw new Error('transient') })
+  const error = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+  const { result } = renderHook(() => useCoordinationFrom(undefined, 'project', model.modelId, model))
+  await waitFor(() => expect(result.current.state.status).toBe('error'))
+  expect(error).toHaveBeenCalledWith('[coordination] the check failed', expect.any(Error))
+  act(() => result.current.retry())
+  await waitFor(() => expect(result.current.state.status).toBe('ready'))
+  expect(check).toHaveBeenCalledTimes(2)
 })

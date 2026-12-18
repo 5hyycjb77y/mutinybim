@@ -3279,8 +3279,8 @@ export default defineScript({
   },
   {
     name: "checks.inspectDecision",
-    summary: "Inspect a hard clash between two local solids on the complete working model (reads.all). Returns a revision-pinned decision and a standard camera path. Supply a command label and increasing sequence for each check. The focus is reconstructed from bounds. A clear result requires separated solids. Refuses unresolved witnesses and unsafe camera paths.",
-    signature: "inspectDecision(ctx: ScriptContext, spec: { subjectId: string; obstacleId: string; commandId: string; sequence: number }): DecisionReview",
+    summary: "Inspect a hard clash between two local solids on the complete working model (reads.all). Await the revision-pinned decision and standard camera path. Supply a command label and increasing sequence for each check. The focus is reconstructed from bounds. A clear result requires separated solids. Refuses unresolved witnesses and unsafe camera paths.",
+    signature: "inspectDecision(ctx: ScriptContext, spec: { subjectId: string; obstacleId: string; commandId: string; sequence: number }): Promise<DecisionReview>",
     example: KIT_EXAMPLE_SOURCES["inspect-decision"]!,
     topics: ["inspect decision", "decision review", "camera path", "witness", "clash-hard", "receiving hall", "Showcase"],
   },

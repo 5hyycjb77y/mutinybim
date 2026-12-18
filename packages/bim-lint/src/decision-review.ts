@@ -1,8 +1,8 @@
-import { canonicalJson, sha256HexOf, type CameraPath, type ModelState } from "@permitzip/bim-kernel";
+import { canonicalJson, CONTENT_DIGEST_RE, contentDigestOf, matchesContentDigest, sha256HexOf, type CameraPath, type ModelState } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { decisionCameraPath } from "./decision-camera";
 import { LintEngine } from "./engine";
-import { measurePair, sharedCentre, type Aabb } from "./geometry/convex";
+import { measurePair, sharedCentre } from "./geometry/convex";
 import { activeLintRules } from "./rules";
 import { SERVICE_OVERLAP_EPS_MM } from "./rules/packs/coordination";
 import { DEFAULT_LINT_CONFIG, readLintConfig, type LintConfig } from "./types";
@@ -23,7 +23,7 @@ export type InspectClashRequest = z.infer<typeof identity> & { readonly config?:
 export const checkDecisionSchema = identity.extend({
   modelId: name,
   revision: z.number().int().nonnegative(),
-  revisionHash: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  revisionHash: z.string().regex(CONTENT_DIGEST_RE),
   checkId: z.literal("clash-hard"),
   checkVersion: z.number().int().positive(),
   inputs: z.object({
@@ -61,11 +61,6 @@ export function serializeDecisionLog(rows: readonly CheckDecision[]): string {
   return canonicalJson(decisionLogSchema.parse(rows));
 }
 
-function revisionHash(model: ModelState): string {
-  // Hash the input snapshot, including placements, type definitions, connections and settings.
-  return "sha256:" + sha256HexOf(canonicalJson(model));
-}
-
 function witnesses(engine: LintEngine, ids: Pick<CheckDecision, "subjectId" | "obstacleId">) {
   const subject = engine.localBody(ids.subjectId), obstacle = engine.localBody(ids.obstacleId);
   if (ids.subjectId === ids.obstacleId || !subject || !obstacle || !subject.pieces().length || !obstacle.pieces().length) {
@@ -74,42 +69,39 @@ function witnesses(engine: LintEngine, ids: Pick<CheckDecision, "subjectId" | "o
   return { subject, obstacle };
 }
 
-function plan(engine: LintEngine, decision: CheckDecision): CameraPath {
+function plan(engine: LintEngine, decision: Omit<CheckDecision, "revisionHash">): CameraPath {
   const { subject, obstacle } = witnesses(engine, decision);
   const expected = sharedCentre(subject.box, obstacle.box);
   if (canonicalJson(decision.focus.pointMm) !== canonicalJson(expected)) {
     throw new Error("The reconstructed focus does not match these witnesses.");
   }
-  const solids: Aabb[] = [];
-  // Local indexed bodies include walls, slabs and services. Reuse the index for the entire cut.
-  for (const id of Object.keys(engine.model!.elements)) {
-    const body = engine.localBody(id);
-    if (body && body !== subject && body !== obstacle) solids.push(body.box);
-  }
   return decisionCameraPath({
     id: "decision-" + sha256HexOf(canonicalJson(decision)).slice(0, 24),
-    focusMm: decision.focus.pointMm, subject: subject.box, obstacle: obstacle.box, solids,
+    focusMm: decision.focus.pointMm, subject: subject.box, obstacle: obstacle.box,
+    solids: box => engine.localBodyBounds(box),
   });
 }
 
 /** Replay from a saved row only on its own revision. Planning never applies edits or reruns a different rule. */
-export function replayDecision(model: ModelState, row: CheckDecision): CameraPath {
+export async function replayDecision(model: ModelState, row: CheckDecision): Promise<CameraPath> {
   const decision = checkDecisionSchema.parse(row);
-  if (model.modelId !== decision.modelId || model.revision !== decision.revision || revisionHash(model) !== decision.revisionHash) {
+  if (model.modelId !== decision.modelId || model.revision !== decision.revision || !(await matchesContentDigest(canonicalJson(model), decision.revisionHash))) {
     throw new Error("The model changed. Reopen the recorded revision or run the check again.");
   }
   const engine = new LintEngine();
   engine.build(model);
-  return plan(engine, decision);
+  const { revisionHash: _pin, ...checked } = decision;
+  return plan(engine, checked);
 }
 
 /** Inspect one pair at the current read boundary. A missing finding alone is never evidence of clearance. */
-export function inspectClashDecision(model: ModelState, request: InspectClashRequest): DecisionReview {
+export function prepareClashDecision(model: ModelState, request: InspectClashRequest, index?: LintEngine): () => Promise<DecisionReview> {
   const { config: given, ...source } = request;
   const ids = identity.parse(source);
   const config = given ? readLintConfig(given) : DEFAULT_LINT_CONFIG;
-  const engine = new LintEngine();
-  engine.build(model);
+  const engine = index ?? new LintEngine();
+  if (index && index.model !== model) throw new Error("The indexed model changed. Run the check again.");
+  if (!index) engine.build(model);
   const { subject, obstacle } = witnesses(engine, ids);
   const rule = activeLintRules().find(r => r.id === "clash-hard");
   if (!rule || !engine.availability(config).some(r => r.rule === rule.id && r.available)) {
@@ -124,13 +116,25 @@ export function inspectClashDecision(model: ModelState, request: InspectClashReq
       throw new Error("No hard clash was reported, but separation could not be established.");
     }
   }
-  const decision = checkDecisionSchema.parse({
-    ...ids, modelId: model.modelId, revision: model.revision, revisionHash: revisionHash(model),
-    checkId: rule.id, checkVersion: rule.version,
+  const checked: Omit<CheckDecision, "revisionHash"> = {
+    ...ids, modelId: model.modelId, revision: model.revision,
+    checkId: "clash-hard", checkVersion: rule.version,
     inputs: { units: "mm", toleranceMm: config.tolerance_in * 25.4, serviceOverlapEpsilonMm: SERVICE_OVERLAP_EPS_MM },
     verdict: finding ? "blocked" : "clear", basis: finding ? "clash-hard" : "separated solids",
     focus: { kind: "reconstructed", pointMm: sharedCentre(subject.box, obstacle.box) },
     findingId: finding?.id ?? null, message: finding?.message ?? "The two checked solids are separated.",
-  });
-  return { decision, path: plan(engine, decision) };
+  };
+  // Read all add-on geometry inside the synchronous pack scope. Only the
+  // snapshot digest needs Web Crypto after the scope has been released.
+  const path = plan(engine, checked);
+  const snapshot = canonicalJson(model);
+  return async () => {
+    const decision = checkDecisionSchema.parse({ ...checked, revisionHash: await contentDigestOf(snapshot) });
+    return { decision, path };
+  };
+}
+
+/** Direct inspection for hosts that do not bind a synchronous pack scope. */
+export async function inspectClashDecision(model: ModelState, request: InspectClashRequest): Promise<DecisionReview> {
+  return prepareClashDecision(model, request)();
 }

@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { BookOpen, CheckCircle2, ChevronRight, CircleHelp, RefreshCw, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react'
 import type { Command, ModelState, SampledCameraPose } from '@permitzip/bim-kernel'
 import { requireAddOns } from '../../contracts/building-model/add-ons'
 import { InspectDecisionPanel } from './InspectDecisionPanel'
-import { inspectClashDecision, RULESETS, type DecisionReview, type Finding, type LintConfig } from '@permitzip/bim-lint'
+import { Button as SharedButton, Input as SharedInput } from '@permitzip/bim-ui'
+import { prepareClashDecision, RULESETS, type DecisionReview, type Finding, type LintConfig } from '@permitzip/bim-lint'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '../../ui/alert-dialog'
 import { Badge } from '../../ui/badge'
@@ -100,7 +101,7 @@ function FindingRow({ finding, onSelect, acceptBlocked, onAccept, onInspect }: {
         </span>
         <ItemActions className="ml-auto flex-wrap">
           {onInspect && finding.rule === 'clash-hard' && finding.elementIds.length === 2 && !finding.linked?.length && (
-            <Button size="sm" variant="outline" data-testid="inspect-decision" onClick={() => onInspect(finding)}>Inspect decision</Button>
+            <SharedButton size="sm" variant="outline" data-testid="inspect-decision" onClick={() => onInspect(finding)}>Inspect decision</SharedButton>
           )}
           <Button size="sm" variant="outline" data-testid="coordination-select" onClick={() => onSelect(finding.elementIds)} disabled={finding.elementIds.length === 0} title={finding.elementIds.length === 0 ? 'It names only linked-model elements, which you can’t select' : 'Select what it names'}>
             Select
@@ -284,7 +285,7 @@ function UnmatchedRow({ acceptance, blocked, onRetract }: { acceptance: Acceptan
 const FINDING_ROW_PX = 96
 
 export function CoordinationPane({ actorName, onPreviewDecision, projectId, modelId, model, acceptBlocked, manageBlocked = null, onSelect, onClose, questions, submittals, title = 'Coordination', needs, submit, onToggleStrictProvenance }: Props) {
-  const { state, config, localOnly, setConfig, accept, retract, saveSettings, retry } = useCoordinationFrom(useEditorHost().data.coordination, projectId, modelId, model)
+  const { state, config, currentIndex, localOnly, setConfig, accept, retract, saveSettings, retry } = useCoordinationFrom(useEditorHost().data.coordination, projectId, modelId, model)
   const serviceBlocked = localOnly ? 'Accepting a finding requires a coordination service' : acceptBlocked
   const [view, setView] = useState<PaneView>('needs')
   const [rulesExpanded, setRulesExpanded] = useState(false)
@@ -318,22 +319,27 @@ export function CoordinationPane({ actorName, onPreviewDecision, projectId, mode
   const windowRows = useWindowedRows(flat.length, FINDING_ROW_PX)
 
   const [review, setReview] = useState<{ shot: DecisionReview; snapshot: ModelState; settings: LintConfig } | null>(null)
-  const inspect = onPreviewDecision && model && state.status === 'ready' ? (finding: Finding) => {
+  const attempt = useRef(0)
+  useEffect(() => () => { attempt.current++ }, [model, config, state])
+  const inspect = onPreviewDecision && model && state.status === 'ready' ? async (finding: Finding) => {
     if (state.revision !== model.revision || state.modelId !== model.modelId || state.settings !== config) {
       toast.error('The model or check changed. Wait for the current results.')
       return
     }
+    const current = ++attempt.current
     try {
-      const shot = requireAddOns().host.withPinnedPacks(model, () => inspectClashDecision(model, {
+      const finish = requireAddOns().host.withPinnedPacks(model, () => prepareClashDecision(model, {
         subjectId: finding.elementIds[0]!, obstacleId: finding.elementIds[1]!, actor: actorName?.trim() || 'Reviewer',
         commandId: 'coordination/' + finding.id, sequence: 0, config: state.settings,
-      }))
+      }, currentIndex()))
+      const shot = await finish()
+      if (current !== attempt.current) return
       if (shot.decision.findingId !== finding.id) throw new Error('This clash changed. Reopen the current result.')
       // Keep the other body in its own material so the intersection is legible.
       onSelect([shot.decision.subjectId])
       setReview({ shot, snapshot: model, settings: state.settings })
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to inspect this decision.')
+      if (current === attempt.current) toast.error(error instanceof Error ? error.message : 'Unable to inspect this decision.')
     }
   } : undefined
 
@@ -506,7 +512,7 @@ export function CoordinationPane({ actorName, onPreviewDecision, projectId, mode
 
         {showChecks && localOnly && state.status === 'ready' && <p className="text-xs text-muted-foreground">{state.linkedNote}</p>}
         {showChecks && state.status === 'ready' && state.open.length > 0 && (
-          <Input type="search" aria-label="Filter open findings" placeholder="Filter open findings by message or element ID"
+          <SharedInput type="search" aria-label="Filter open findings" placeholder="Filter open findings by message or element ID"
             value={search} onChange={e => {
               setSearch(e.target.value)
               if (windowRows.scrollRef.current) windowRows.scrollRef.current.scrollTop = 0

@@ -4,11 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { sampleCameraPath, STORYBOOK_CHANGE_NOTE_KEY, type Command, type SampledCameraPose } from '@permitzip/bim-kernel'
 import type { DecisionReview } from '@permitzip/bim-lint'
 import { toast } from 'sonner'
-import { Button } from '../../ui/button'
-import { Card } from '../../ui/card'
-import { Label } from '../../ui/label'
-import { Slider } from '../../ui/slider'
-import { Textarea } from '../../ui/textarea'
+import { Button, Card, Label, Slider, Textarea } from '@permitzip/bim-ui'
 import { newElementId } from '../placement'
 
 interface Props {
@@ -74,11 +70,11 @@ export function InspectDecisionPanel({ review, stale, onPreview, onBack, submit,
         <strong>Inspect decision</strong>
         <Button variant="ghost" size="sm" onClick={onBack}>Back to checks</Button>
       </div>
-      {stale && <p role="alert" className="text-sm text-destructive">The model or check changed. Reopen this result from Checks.</p>}
+      {stale && <p role="alert" className="text-sm text-(--mutiny-danger)">The model or check changed. Reopen this result from Checks.</p>}
       {labels && <div className="space-y-1 text-sm [overflow-wrap:anywhere]" data-testid="decision-labels">
-        <div className="text-xs font-medium text-muted-foreground">Hard clash · Rev {d.revision}</div>
+        <div className="text-xs font-medium text-(--mutiny-muted)">Hard clash · Rev {d.revision}</div>
         <p>{d.message}</p>
-        <div className="text-xs text-muted-foreground">Reconstructed focus · {[at.x, at.y, at.z].map(Math.round).join(', ')} mm</div>
+        <div className="text-xs text-(--mutiny-muted)">Reconstructed focus · {[at.x, at.y, at.z].map(Math.round).join(', ')} mm</div>
       </div>}
       <div className="flex items-center gap-3">
         <Slider aria-label="Decision frame" min={0} max={total} step={1} value={[frame]} disabled={stale} onValueChange={v => go(v[0] ?? 0)} />
@@ -96,14 +92,14 @@ export function InspectDecisionPanel({ review, stale, onPreview, onBack, submit,
         <Button variant="ghost" size="sm" aria-pressed={!labels} onClick={() => setLabels(!labels)}>{labels ? 'Mute labels' : 'Show labels'}</Button>
       </div>
       <div className="flex flex-wrap gap-1" aria-label="Element for note" role="group">
-        {[d.subjectId, d.obstacleId].map(id => <Button key={id} size="sm" className="max-w-full" variant={id === element ? 'secondary' : 'outline'}
+        {[d.subjectId, d.obstacleId].map(id => <Button key={id} size="sm" className="max-w-full" variant={id === element ? 'default' : 'outline'}
           aria-pressed={id === element} onClick={() => setElement(id)}><span className="truncate">{id}</span></Button>)}
       </div>
       <Label htmlFor="decision-note" className="[overflow-wrap:anywhere]">Shared Storybook note for {element}</Label>
       <Textarea id="decision-note" value={note} maxLength={400} disabled={stale || !submit || blocked !== null}
         onFocus={() => setPlaying(false)} onChange={e => { setNote(e.target.value); setRefusal('') }} />
-      {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}
-      {refusal && <p role="alert" className="text-sm text-destructive">{refusal}</p>}
+      {blocked && <p className="text-xs text-(--mutiny-muted)">{blocked}</p>}
+      {refusal && <p role="alert" className="text-sm text-(--mutiny-danger)">{refusal}</p>}
       <Button disabled={!note.trim() || stale || !submit || blocked !== null} onClick={() => {
         if (!submit || stale || blocked !== null || !note.trim()) return
         const problem = submit(decisionNote(review, element, note), 'Add clash review note')

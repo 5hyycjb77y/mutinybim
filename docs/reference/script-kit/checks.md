@@ -416,10 +416,10 @@ export default defineScript({
 
 ## checks.inspectDecision
 
-Inspect a hard clash between two local solids on the complete working model (reads.all). Returns a revision-pinned decision and a standard camera path. Supply a command label and increasing sequence for each check. The focus is reconstructed from bounds. A clear result requires separated solids. Refuses unresolved witnesses and unsafe camera paths.
+Inspect a hard clash between two local solids on the complete working model (reads.all). Await the revision-pinned decision and standard camera path. Supply a command label and increasing sequence for each check. The focus is reconstructed from bounds. A clear result requires separated solids. Refuses unresolved witnesses and unsafe camera paths.
 
 ```ts
-inspectDecision(ctx: ScriptContext, spec: { subjectId: string; obstacleId: string; commandId: string; sequence: number }): DecisionReview
+inspectDecision(ctx: ScriptContext, spec: { subjectId: string; obstacleId: string; commandId: string; sequence: number }): Promise<DecisionReview>
 ```
 
 Topics: inspect decision, decision review, camera path, witness, clash-hard, receiving hall, Showcase
@@ -437,7 +437,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   notes: { publicNote: "Checked the three Receiving Hall obstructions against the same load envelope." },
-  run(ctx) {
+  async run(ctx) {
     const subjectId = "review-load";
     // The CLI also runs on a new or starter model. Build the four boxes there.
     if (!ctx.model.find(subjectId)) {
@@ -455,14 +455,14 @@ export default defineScript({
     }
     const inspect = (sequence: number, obstacleId: string, commandId: string) =>
       checks.inspectDecision(ctx, { subjectId, obstacleId, sequence, commandId });
-    const initial = inspect(0, "review-bollard", "initial-check");
+    const initial = await inspect(0, "review-bollard", "initial-check");
     // Native move_elements deltas are in millimetres.
     ctx.edit({ type: "move_elements", ids: ["review-bollard"], delta: { x: 1050, y: 0 } });
-    const guide = inspect(1, "review-guide", "move-bollard-east");
+    const guide = await inspect(1, "review-guide", "move-bollard-east");
     ctx.edit({ type: "move_elements", ids: ["review-guide"], delta: { x: -720, y: 0 } });
-    const duct = inspect(2, "review-duct", "move-guide-west");
+    const duct = await inspect(2, "review-duct", "move-guide-west");
     ctx.edit({ type: "move_elements", ids: ["review-duct"], delta: { x: 0, y: 0 }, dzMm: 650 });
-    const final = inspect(3, "review-duct", "raise-duct");
+    const final = await inspect(3, "review-duct", "raise-duct");
     const reviews = [initial, guide, duct, final];
     const remaining = checks.clashes(ctx, { onlyRules: ["clash-hard"], ids: [subjectId], involving: true });
     if (reviews.map(r => r.decision.verdict).join(",") !== "blocked,blocked,blocked,clear" || remaining.length) {

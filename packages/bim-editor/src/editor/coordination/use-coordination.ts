@@ -84,6 +84,7 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
   const config = chosen ?? server?.settings ?? DEFAULT_LINT_CONFIG
   const engineRef = useRef<{ engine: LintEngine; linked: readonly LinkedModelIndex[] } | null>(null)
   const [reload, setReload] = useState(0)
+  const localRetry = port ? 0 : reload
 
   useEffect(() => {
     if (!port) return
@@ -155,7 +156,7 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
       cancelled = true
       clearTimeout(timer)
     }
-  }, [server, model, config])
+  }, [server, model, config, localRetry])
 
   const post = useCallback(
     async (body: Record<string, unknown>) => {
@@ -195,5 +196,6 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
     setReload((n) => n + 1)
   }, [])
 
-  return { state, config, localOnly: !port, setConfig, accept, retract, saveSettings, retry }
+  const currentIndex = useCallback(() => engineRef.current?.engine, [])
+  return { state, config, currentIndex, localOnly: !port, setConfig, accept, retract, saveSettings, retry }
 }
