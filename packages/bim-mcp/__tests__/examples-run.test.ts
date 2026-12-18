@@ -83,6 +83,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("civil-swept-terrain reports both C-107 grades and the first failing sample without an edit", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["civil-swept-terrain"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "fl-c107-a", value: { status: "PASS", peakGradePct: 6, firstConflictMm: null } },
+      { label: "fl-c107-b", value: { status: "CONFLICT", peakGradePct: 12, firstConflictMm: 8100 } },
+    ]);
+  }, 120_000);
+
   it("insulation-fit measures the same Showcase gap against two expectations without an edit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["insulation-fit"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

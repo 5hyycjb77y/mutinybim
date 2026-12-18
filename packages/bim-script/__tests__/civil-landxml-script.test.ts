@@ -239,8 +239,9 @@ test("civil.sweptPath and saved terrain lint use the same selected TIN and suppl
     kind: "layout", parameters: {},
     reads: { kinds: ["civil.feature_line", "civil.grading_surface"], calc: ["civil.swept_path"] },
     run(ctx) {
-      civil.importLandXml(ctx, { landXml: DEMO_LANDXML });
-      // Proposed falls 1 ft in 80 ft. Existing is flat.
+      // Only the east edge of Proposed drops 1 ft over 80 ft. Existing stays flat.
+      const landXml = DEMO_LANDXML.replaceAll("80 101.25", "80 100.25");
+      civil.importLandXml(ctx, { landXml });
       const terrain = { surfaceId: "gs-proposed", maxGradePct: 1, maxCrossSlopePct: 2,
         groundClearanceMm: 200, approachAngleDeg: 5, departureAngleDeg: 6 };
       const featureLineId = civil.featureLine(ctx, {
