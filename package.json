@@ -40,6 +40,7 @@
     "docs:check": "node --import tsx tools/docs/write-docs.ts --check",
     "licenses": "node tools/licenses/dependency-licenses.mjs",
     "licenses:write": "node tools/licenses/dependency-licenses.mjs --write",
+    "soak": "node --import tsx packages/bim-sync/scripts/soak.ts",
     "perf:bim": "node --import tsx scripts/perf/mutinybim/run.ts",
     "perf:bim:ci": "node --import tsx scripts/perf/mutinybim/run.ts --self-test && node --import tsx scripts/perf/mutinybim/run.ts --ci",
     "perf:suites": "node tools/perf/run-perf-suites.cjs",
