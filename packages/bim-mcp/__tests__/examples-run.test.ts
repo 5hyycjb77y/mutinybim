@@ -500,6 +500,37 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report?.find((r) => r.label === "Plan settings")?.value).toEqual({ opacityPct: 70, halftone: true });
   }, 120_000);
 
+  it("water-features puts each water material on a slab whose top is the water line, over its basin floor", async () => {
+    const { model, report } = await run("water-features");
+    const slabs = ofKind(model, "slab");
+    const byMark = (mark: string) => slabs.find((s) => field<Record<string, unknown>>(s, "values")?.mark === mark);
+    const top = (s: BimElement | undefined) => field<{ offsetMm: number }>(s, "placement")?.offsetMm;
+    const material = (s: BimElement | undefined) => field<Record<string, unknown>>(s, "values")?.["material.id"];
+    expect(material(byMark("POOL WATER"))).toBe("civil.water_pool");
+    expect(material(byMark("FOUNTAIN WATER"))).toBe("civil.water_fountain");
+    expect(material(byMark("POND WATER"))).toBe("civil.water_pond");
+    for (const mark of ["POOL WATER", "FOUNTAIN WATER", "POND WATER"]) expect(byMark(mark)).toMatchObject({ classId: "civil.water_body" });
+    expect(byMark("POOL DECK")).toMatchObject({ classId: "civil.site_surface" });
+    expect(byMark("POOL FLOOR")).toMatchObject({ classId: "civil.basin_base" });
+    // Generic site objects with explicit ObjectType labels, never IfcSlab floors.
+    const { text } = exportIfc({ model, project: { id: "water", name: "Water", number: "01" }, timeStamp: "2026-01-01T00:00:00Z" });
+    const file = readStep(text);
+    expect(danglingReferences(file)).toEqual([]);
+    expect(entityCounts(file).IFCSLAB ?? 0).toBe(0);
+    const objects = [...file.entities.values()].filter((e) => e.type === "IFCGEOGRAPHICELEMENT");
+    expect(objects).toHaveLength(8);
+    expect(objects.filter((e) => e.args[4]?.kind === "string" && e.args[4].value === "WATER_BODY")).toHaveLength(3);
+    // Pool: water line 6 in. under the deck, 4'-6" of water down to the tiled floor 5'-0" down.
+    expect(top(byMark("POOL WATER"))).toBeCloseTo(-152.4, 1);
+    expect(field<number>(byMark("POOL WATER"), "thickness")).toBeCloseTo(1371.6, 1);
+    expect(top(byMark("POOL FLOOR"))).toBeCloseTo(-1524, 1);
+    const materials = report?.find((r) => r.label === "Water materials")?.value as { id: string; supportsPlacement: boolean; ripples: string }[];
+    expect(materials.every((m) => m.supportsPlacement === false)).toBe(true);
+    expect(materials.find((m) => m.id === "civil.water_fountain")?.ripples).toBe("agitated");
+    expect(materials.map((m) => m.id).sort())
+      .toEqual(["civil.water_fountain", "civil.water_pond", "civil.water_pool", "civil.water_retention"]);
+  }, 120_000);
+
   it("terrain-wall-contact asks for the omitted wall openings in a partial model read", async () => {
     const source = KIT_EXAMPLE_SOURCES["terrain-wall-contact"]!.replace('"wall", "opening"', '"wall"');
     const { report } = await runExample(source, { repoRoot: REPO_ROOT, start: freshShowcase("terrain-wall-partial") });
