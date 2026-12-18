@@ -160,6 +160,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   }, 120_000);
 
+  it("play-4d-schedule follows both C-103 stage links without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["play-4d-schedule"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map((row) => row.value)).toEqual([
+      expect.objectContaining({ phase: "phase-esc-1", active: expect.arrayContaining(["esc-lod-1"]) }),
+      expect.objectContaining({ phase: "phase-esc-2", active: expect.arrayContaining(["esc-ps-1"]) }),
+    ]);
+  }, 120_000);
+
   it("feeder-schedule checks the active design before editing the shared type", async () => {
     const model = freshShowcase("feeder-schedule-design");
     const link = model.elements["fdr-hp1"];

@@ -378,10 +378,28 @@ export default defineScript({
 `,
   },
   {
+    name: "schedule.playback",
+    summary: "Read a planned 4D playback frame for YYYY-MM-DD. Returns start and finish dates, assigned element IDs by planned state, undated stages, and the optional linked phase (latest started phase or earliest link before work begins). A partial read returns only the selected stages and members with completeRead false. Use reads.all for full membership. The live view keeps its phase until Follow linked phases is selected. Other visibility filters still apply. Leaves recorded progress unchanged.",
+    signature: "playback(ctx: ScriptContext, on: string): SchedulePlayback",
+    topics: ["schedule", "4d", "playback", "phase", "planned progress", "construction stage"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const frame = schedule.playback(ctx, "2026-06-20");
+    ctx.report("Linked phase", frame.linkedPhase);
+    ctx.report("Planned active elements", frame.elementIds["in-progress"]);
+  },
+});
+`,
+  },
+  {
     name: "schedule.stages",
-    summary: "List all 4D construction stages and milestones in sequence order with element counts, planned/baseline dates, dependencies, split segments, and recorded % complete.",
-    signature: "stages(ctx: ScriptContext): readonly ScheduleStageSummary[]",
-    topics: ["schedule", "4d", "gantt", "stages", "milestones", "cpm", "timeline"],
+    summary: "List all 4D construction stages and milestones in sequence order with element counts, planned/baseline dates, dependencies, split segments, and recorded % complete. With `{ on: \"YYYY-MM-DD\" }` each dated stage also gets `plannedState` (not-started, in-progress or complete): what the schedule plans that day, as the editor's Play 4D schedule shows it. Planned dates only, never site progress.",
+    signature: "stages(ctx: ScriptContext, options?: { readonly on?: string }): readonly ScheduleStageSummary[]",
+    topics: ["schedule", "4d", "gantt", "stages", "milestones", "cpm", "timeline", "playback", "planned progress", "as of"],
     example: `import { defineScript, schedule } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
@@ -390,6 +408,9 @@ export default defineScript({
   run(ctx) {
     const list = schedule.stages(ctx);
     ctx.report("Construction stages", list.length);
+    // Step through every planned start and finish date, as a 4D playback does.
+    const dates = [...new Set(list.flatMap((s) => [s.plannedStart, s.plannedFinish]).filter((d): d is string => !!d))].sort();
+    ctx.report("Planned 4D frames", dates.map((on) => ({ on, stages: schedule.stages(ctx, { on }).map((s) => \`\${s.name}: \${s.plannedState ?? "undated"}\`) })));
   },
 });
 `,
