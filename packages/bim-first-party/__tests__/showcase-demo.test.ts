@@ -1286,7 +1286,7 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("A  /  SU-30  /  TERRAIN PASS  /  6.0% peak");
         expect(plain).toContain("B  /  SU-30  /  TERRAIN CONFLICT  /  12.0% peak");
         // At 7.8 m the rise is 576 mm. At 8.1 m it is 612 mm, over 10% of 6096 mm.
-        expect(plain).toContain("STA 8.100 m  /  GRADE EXCEEDED");
+        expect(plain).toContain("STA 0+26.57 ft  /  GRADE EXCEEDED");
       }
       if (sh.number === "C-106") {
         // Bug #7: the same grading in NAVD88 — contours on whole datum feet, FFE from the Level 1 slab top.

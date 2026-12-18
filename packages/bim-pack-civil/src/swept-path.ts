@@ -580,6 +580,15 @@ export function solveVehicleSweptPath(
   };
 }
 
+/** Match the drawn feature line, including its closing leg. Its elevations
+ * do not move plan vertices. Terrain comes only from the selected surface. */
+function sweptCenterline(line: FeatureLine): Vec2[] {
+  const points = line.vertices.map(v => ({ x: v.xMm, y: v.yMm }));
+  const first = points[0], last = points.at(-1);
+  if (line.closed && first && last && (first.x !== last.x || first.y !== last.y)) points.push(first);
+  return points;
+}
+
 /**
  * Model-aware convenience wrapper around `solveVehicleSweptPath`: accepts either
  * a `featureLineId` (`civil.feature_line` with role `swept_path`), an explicit
@@ -606,7 +615,7 @@ export function evaluateSweptPath(
       (options.featureLineId ? fls.find((f) => f.id === options.featureLineId) : undefined) ??
       fls.find((f) => f.role === "swept_path");
     if (fl) {
-      centerlineMm = resolveFeatureLinePoints(fl, model.elements).map((p) => ({ x: p.xMm, y: p.yMm }));
+      centerlineMm = sweptCenterline(fl);
     }
   }
   return solveVehicleSweptPath(centerlineMm, spec, {
@@ -702,6 +711,7 @@ export const sweptPathInput = z
     featureLineId: z.string().min(1).max(120).optional().describe("Optional civil.feature_line id (role 'swept_path') to trace; if omitted, uses `centerlineFt` or the first swept_path feature line in the model."),
     centerlineFt: z.array(ptFtSchema).min(2).max(500).optional().describe("Optional explicit centerline polyline points in feet [{ xFt, yFt }]."),
     clearanceBufferFt: z.number().finite().min(0).max(10).default(1.0).describe("Lateral/longitudinal clearance buffer outside vehicle body in feet (default 1.0 ft)."),
+    stepFt: z.number().finite().positive().optional().describe("Station spacing in feet (default 300 mm, minimum 150 mm)."),
     terrain: sweptPathTerrainSchema.optional().describe("Sample one model surface. Only supplied limits are checked."),
     checkModelObstacles: z.boolean().default(true).describe("Check swept envelope against model curbs, landscape islands, parking bays, and building footprints (default true)."),
   })
@@ -745,7 +755,7 @@ export const SWEPT_PATH_CALC = defineCalc({
       }
       const fl = selected ?? fls.find(f => f.role === "swept_path");
       if (fl) {
-        centerlineMm = resolveFeatureLinePoints(fl, ctx.model.elements).map((p) => ({ x: p.xMm, y: p.yMm }));
+        centerlineMm = sweptCenterline(fl);
       }
     }
 
@@ -754,6 +764,7 @@ export const SWEPT_PATH_CALC = defineCalc({
     }
 
     const res = solveVehicleSweptPath(centerlineMm, spec, {
+      ...(input.stepFt !== undefined ? { stepMm: input.stepFt * MM_PER_FT } : {}),
       clearanceBufferFt: input.clearanceBufferFt,
       ...(input.checkModelObstacles && ctx.model ? { model: ctx.model } : {}),
     });
@@ -869,7 +880,7 @@ function vehicleIdOfFeatureLine(el: BimElement, fl: FeatureLine): DesignVehicleI
 export function evaluateTerrainLine(model: Pick<ModelState, "elements">, fl: FeatureLine) {
   const el = model.elements[fl.id];
   if (!el || !fl.sweptPathTerrain) return null;
-  const points = fl.vertices.map(v => ({ x: v.xMm, y: v.yMm }));
+  const points = sweptCenterline(fl);
   const plan = solveVehicleSweptPath(points, DESIGN_VEHICLES[vehicleIdOfFeatureLine(el, fl)]);
   return { plan, terrain: evaluateSweptPathTerrain(plan, model.elements, fl.sweptPathTerrain) };
 }
@@ -885,10 +896,10 @@ export const SWEPT_PATH_LINT_RULES: readonly RuleDef[] = [
     kinds: ["civil.feature_line"],
     reads: ["civil.feature_line", "zone", "slab", "room", "space", "level"],
     run(ctx: RuleContext, el: BimElement) {
-      const fls = readFeatureLines(ctx.model.elements).featureLines;
-      const fl = fls.find((f) => f.id === el.id);
-      if (!fl || fl.role !== "swept_path") return;
-      const pts = resolveFeatureLinePoints(fl, ctx.model.elements).map((p) => ({ x: p.xMm, y: p.yMm }));
+      const decoded = decodeFeatureLineRecord(el);
+      if (!decoded.ok || decoded.featureLine.role !== "swept_path") return;
+      const fl = decoded.featureLine;
+      const pts = sweptCenterline(fl);
       if (pts.length < 2) return;
       const vid = vehicleIdOfFeatureLine(el, fl);
       const res = solveVehicleSweptPath(pts, DESIGN_VEHICLES[vid], {

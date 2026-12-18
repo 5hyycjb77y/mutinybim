@@ -249,7 +249,7 @@ test("civil.sweptPath and saved terrain lint use the same selected TIN and suppl
         vertices: [30, 40].map(x => ({ x: units.ft(x), y: units.ft(20), relativeToSurfaceId: terrain.surfaceId })),
       });
       for (const surfaceId of ["gs-proposed", "gs-existing", "absent"]) {
-        const r = civil.sweptPath(ctx, { vehicle: "su_30", featureLineId, terrain: { ...terrain, surfaceId } });
+        const r = civil.sweptPath(ctx, { vehicle: "su_30", featureLineId, stepFt: 0.5, terrain: { ...terrain, surfaceId } });
         if (!r.ok) throw new Error(r.reason);
         ctx.report(surfaceId, r.run.values.find(v => v.key === "status")?.value);
       }

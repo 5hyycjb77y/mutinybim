@@ -45,7 +45,7 @@ export function showcaseSweptTerrain(): readonly Command[] {
     },
     { type: "create_sheet", sheetId, number: "C-107", name: "TRUCK RAMP GRADES", discipline: "civil", group: "Civil", sortOrder: 57 },
     { type: "place_viewport", viewportId: "vp-c107", sheetId, viewId, center: { x: 385, y: 300 }, scale: 60, title: "none" },
-    note("title", 42, 6, "SU-30   /   Which ramp can the truck climb?", true),
+    note("title", 42, 6, "SU-30   /   Which ramp exceeds the grade limit?", true),
     note("limit", 62, 4, `Project input   /   ${terrain.maxGradePct}% maximum grade for this synthetic study. No code limit assumed.`, true),
     note("route", 78, 3.5, "Both routes run east from the flat approach. Station zero is the starting front axle. The heavy outline shows the first conflict or the final pose."),
     note("method", 510, 3.5, "Grade is the rise between axles divided by the wheelbase. The marker identifies the first failing sample. Short features can fall between samples."),

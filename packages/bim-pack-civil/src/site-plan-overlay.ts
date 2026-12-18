@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { qty } from "@permitzip/bim-units";
+import { formatStation } from "./stationing";
 import {
   displayContextOf,
   displayResolver,
@@ -1031,10 +1033,9 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         const start = plan.centerlineMm[0]!;
         const first = terrain.conflicts[0];
         const witness = first ? plan.poses.find(p => p.stationMm === first.stationMm) : plan.poses.at(-1);
-        const color = terrain.pass ? "#166534" : "#991b1b";
-        drawClosedPoly(prims, ctx, plan.bodyEnvelopeMm, { pen: "medium", color });
+        drawClosedPoly(prims, ctx, plan.bodyEnvelopeMm, { pen: "medium" });
         if (witness) {
-          drawClosedPoly(prims, ctx, witness.tractorCorners, { pen: "wide", color });
+          drawClosedPoly(prims, ctx, witness.tractorCorners, { pen: "wide" });
           const [left, right] = witness.tractorCorners;
           const dx = (left.x - right.x) / 2;
           const dy = (left.y - right.y) / 2;
@@ -1042,10 +1043,10 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
             const a = ctx.toPaper({ x: axle.x + dx, y: axle.y + dy });
             const b = ctx.toPaper({ x: axle.x - dx, y: axle.y - dy });
             if (insideWindow(a, ctx.window) && insideWindow(b, ctx.window)) {
-              prims.push({ kind: "line", a, b, pen: "medium", color });
+              prims.push({ kind: "line", a, b, pen: "medium" });
             }
           }
-          if (witness.trailerCorners) drawClosedPoly(prims, ctx, witness.trailerCorners, { pen: "wide", color });
+          if (witness.trailerCorners) drawClosedPoly(prims, ctx, witness.trailerCorners, { pen: "wide" });
         }
         const label = ctx.toPaper(start);
         const grade = terrain.peakGradePct === null ? "" : `  /  ${terrain.peakGradePct.toFixed(1)}% peak`;
@@ -1053,17 +1054,19 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         const offset = plan.vehicle.widthFt * FT_MM / (2 * ctx.scale) + 9;
         const above = { x: label.x, y: label.y - offset };
         if (insideWindow(above, ctx.window, 6)) prims.push({
-          kind: "text", at: above, anchor: "middle", size: 3.6, bold: true, mask: true, color,
+          kind: "text", at: above, anchor: "middle", size: 3.6, bold: true, mask: true,
           text: `${line.name}  /  TERRAIN ${status}${grade}`,
         });
         if (first && witness) {
           const at = ctx.toPaper(witness.frontAxle);
           const below = { x: at.x, y: at.y + offset + 3 };
           if (!insideWindow(at, ctx.window) || !insideWindow(below, ctx.window, 6)) continue;
-          prims.push({ kind: "line", a: at, b: { x: at.x, y: below.y - 5 }, pen: "wide", color });
+          prims.push({ kind: "line", a: at, b: { x: at.x, y: below.y - 5 }, pen: "wide" });
+          const metric = unitSystemOf(ctx.model) === "metric";
+          const station = formatStation(qty("length", first.stationMm, "mm"), metric ? "metric" : "us_feet");
           prims.push({
-            kind: "text", at: below, anchor: "middle", size: 3.6, bold: true, mask: true, color,
-            text: `STA ${(first.stationMm / 1000).toFixed(3)} m  /  ${first.kind.replaceAll("_", " ").toUpperCase()}`,
+            kind: "text", at: below, anchor: "middle", size: 3.6, bold: true, mask: true,
+            text: `STA ${station} ${metric ? "m" : "ft"}  /  ${first.kind.replaceAll("_", " ").toUpperCase()}`,
           });
         }
       }

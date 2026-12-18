@@ -3,7 +3,7 @@ import { asElementId, DEFAULT_SETTINGS, withUpgradePolicy, type BimElement, type
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { qty } from "@permitzip/bim-units";
 import {
-  CIVIL_PACK, CREATE_FEATURE_LINE, CREATE_FEATURE_LINE_COMMAND, DESIGN_VEHICLES, evaluateSweptPathTerrain, gradingSurfaceRecord,
+  CIVIL_PACK, CREATE_FEATURE_LINE, CREATE_FEATURE_LINE_COMMAND, DESIGN_VEHICLES, evaluateSweptPath, evaluateSweptPathTerrain, evaluateTerrainLine, gradingSurfaceRecord,
   solveVehicleSweptPath, type DesignVehicleSpec, type TinFace,
 } from "../src";
 
@@ -140,6 +140,8 @@ test("calc and lint use real selected ground, including after a surface-only edi
   const plain = calc({}, model);
   expect(plain.detail).not.toHaveProperty("terrain");
   expect(plain.detail).toMatchObject({ pass: true });
+  const fine = calc({ terrain, stepFt: 0.5 }, model);
+  expect(fine.detail).toMatchObject({ terrain: { stations: [0, 152.4, 304.8, 457.2, 609.6].map(stationMm => ({ stationMm })) } });
   const ramp = calc({ terrain }, model);
   expect(ramp.detail).toMatchObject({ pass: false, terrain: { pass: false } });
   expect(ramp.issues.some(i => i.message.includes("grade_exceeded"))).toBe(true);
@@ -148,4 +150,28 @@ test("calc and lint use real selected ground, including after a surface-only edi
   expect(lint(model)[0]?.message).toContain("grade_exceeded");
   expect(lint({ ...model, elements: { path, drive: tin(() => 0) } })).toEqual([]);
   expect(runPackLint({ ...model, elements: { path } }, set).some(f => f.message.includes("off_surface"))).toBe(true);
+});
+
+test("a closed feature line includes the return leg in both plan and terrain checks", () => {
+  const line = {
+    id: "path", name: "SU-30", role: "swept_path" as const, closed: true,
+    sweptPathTerrain: { surfaceId, maxGradePct: 10 },
+    vertices: [{ xMm: 0, yMm: 0 }, { xMm: 900, yMm: 0 }, { xMm: 900, yMm: 1200 }],
+  };
+  const base: ModelState = {
+    modelId: "loop", revision: 0 as ModelState["revision"], connections: [], settings: DEFAULT_SETTINGS,
+    elements: { drive: tin(() => 0) },
+  };
+  const created = withPackSet(set, () => withUpgradePolicy(() => true, () => CREATE_FEATURE_LINE_COMMAND.execute(base, {
+    type: CREATE_FEATURE_LINE, ...line,
+  }, {})));
+  if (!created.ok) throw new Error(created.error.message);
+  const model = created.model;
+  const inputs = { vehicle: "su_30" as const, featureLineId: line.id };
+  // Three exact multiples of the 300 mm step. The closing segment is 1500 mm.
+  expect(evaluateSweptPath(model, inputs).poses.at(-1)?.stationMm).toBe(3600);
+  expect(withPackSet(set, () => evaluateTerrainLine(model, line))?.terrain.stations.at(-1)?.stationMm).toBe(3600);
+  const result = runPackCalc(set, { calc: "civil.swept_path", model, inputs: { ...inputs, terrain: line.sweptPathTerrain } });
+  if (!result.ok) throw new Error(result.reason);
+  expect(result.run.values.find(v => v.key === "path_length_ft")?.value).toBeCloseTo(11.8, 1);
 });
