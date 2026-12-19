@@ -262,6 +262,7 @@ test("linkedPointSamples carries only the requested host measurements through an
     editor: false, scripts, storage: context => ({
       ...createLocalWebStorage(context),
       ifc: { surfaces: read, open: async () => null, reap: async () => {}, change: async () => null,
+        plans: async () => { throw new Error("Unexpected plan read during mesh sampling"); },
         isCurrentSource: async () => { throw new Error("Unexpected source download"); },
         panel: async () => { throw new Error("Unexpected panel read"); }, session: async () => [] },
     }),
@@ -2020,6 +2021,108 @@ if (process.env.MUTINY_TEST_KEYCHAIN === "1") test("CLI keychain survives a proc
     await credential(base, "logout", "cli:read", () => {});
   }
 }, 90000);
+
+test("a pinned branch IFC report checks saved geometry and revalidates before publishing any output", async () => {
+  await app?.close();
+  const revision = "a".repeat(64);
+  let stable = true;
+  let withdrawDuringCut = false;
+  const plans = jest.fn(async (_model: string, _request: unknown, allowed: () => Promise<boolean>, expected?: readonly string[]) => {
+    if (!await allowed() || expected?.[0] !== revision) throw new Error("Access denied.");
+    if (withdrawDuringCut) stable = false;
+    return { skipped: [], backgrounds: [{ label: "Synthetic", plan: {
+      id: "link", source: { file: "fixture.ifc", sha256: "abc" },
+      level: { name: "Level 1", elevationMm: 0 }, cutHeightMm: 1200,
+      bounds: { min: { x: 0, y: 0 }, max: { x: 3000, y: 3000 } },
+      layers: [{ id: "wall", discipline: "architecture" as const, kind: "cut" as const, category: "wall", segments: [0, 1500, 3000, 1500] }],
+      labels: [],
+    } }] };
+  });
+  const verify = jest.fn(async () => stable);
+  const surfaces = jest.fn(async (_model: string, allowed: () => Promise<boolean>, _points?: unknown, pins?: readonly string[]) => {
+    if (!await allowed()) throw new Error("Access denied.");
+    return { sources: [{ modelId: "link", label: "Synthetic", revision, elements: [
+      { kind: "beam" as const, ifcClass: "IfcBeam", globalId: "crossing", name: "Beam", box: [1300, -100, 50, 1700, 100, 500] as const },
+    ] }], note: null, ...(pins ? { verify } : {}) };
+  });
+  app = createApp(config(port), {
+    editor: false, scripts, storage: context => ({
+      ...createLocalWebStorage(context),
+      ifc: { surfaces, plans, open: async () => null, reap: async () => {}, change: async () => null,
+        isCurrentSource: async () => { throw new Error("Unexpected source download"); },
+        panel: async () => { throw new Error("Unexpected panel read"); }, session: async () => [] },
+    }),
+  });
+  await app.listen();
+  const owner = await signUp("owner@example.com", "Owner");
+  const model_id = await makeModel(owner, "Example");
+  const client = await connect(await signInAssistant(owner), () => "accept");
+  const run = (action: string, branch?: string, pins?: string[]) => {
+    const reads = branch ? { all: true, linked: true, ...(pins ? { linkedRevisions: pins } : {}) } : {};
+    const source = `import { defineScript, branches, checks, documents, routes, units } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: ${JSON.stringify(reads)}, parameters: {}, run(ctx) { ${action} } });`;
+    return call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id, ...(branch ? { branch } : {}), script: { source, reads } });
+  };
+  const save = async (preview: Body) => {
+    expect(preview).toMatchObject({ status: "previewed" });
+    const saved = await call(client, "bim_apply_output", (preview.apply_with as { args: Body }).args);
+    expect(saved).toMatchObject({ status: "saved" });
+    return saved;
+  };
+  try {
+    const made = await save(await run('branches.create(ctx, { name: "Coordination", from: "main" });'));
+    const branch = (made.branch as { id: string }).id;
+    const duct = `routes.along(ctx, {
+      id: "sample-duct", level: ctx.model.levels()[0].id, domain: "duct", size: routes.round(units.mm(150)),
+      system: { id: "supply", kind: "supply_air", name: "Supply" }, height: units.mm(250),
+      points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(3000), y: units.mm(0) }],
+    });`;
+    const sheet = `const plan = documents.planView(ctx, { name: "Branch plan", level: ctx.model.levels()[0].id });
+      const sheet = documents.sheet(ctx, { number: "M-101", name: "Branch plan" });
+      documents.place(ctx, sheet, plan, { x: units.mm(250), y: units.mm(250) });`;
+    await save(await run(duct + sheet, branch));
+    const report = 'ctx.report("hits", checks.clashes(ctx, { scope: "all", includeLinked: true }).flatMap(f => (f.linked ?? []).map(l => l.globalId)));';
+    expect((await run(report, branch)).linked_note).toMatch(/unverified/);
+    expect(surfaces).not.toHaveBeenCalled();
+    const result = await run(report, branch, [revision]);
+    expect(result).toMatchObject({ status: "reported", report: [{ label: "hits", value: ["crossing"] }] });
+    expect(surfaces).toHaveBeenCalledWith(model_id, expect.any(Function), undefined, [revision]);
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect((await run(report, branch, ["e".repeat(64)])).message).toMatch(/Unable to verify/);
+    expect((await run(duct.replace("sample-duct", "second"), branch, [revision])).message).toMatch(/reports only/);
+    const proof = 'documents.renderSheet(ctx, "M-101", { maxPx: 512 });';
+    const pdf = 'documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } });';
+    expect((await run(pdf, branch)).exported_files).toBeUndefined();
+    expect(plans).not.toHaveBeenCalled();
+    const sent = await run(proof + pdf, branch, [revision]);
+    expect(sent).toMatchObject({ status: "reported", rendered_images: [{ kind: "sheet" }],
+      exported_files: [{ target: "pdf", metadata: { counts: { linkedPlans: 1 } } }] });
+    const [file] = sent.exported_files as [{ download_url: string; sha256: string }];
+    expect(file.download_url).toContain(`/models/${model_id}/files/copy/${branch}/`);
+    const response = await fetch(file.download_url, { headers: { cookie: owner } });
+    expect(response.status).toBe(200);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
+    expect(await hostedFiles(owner, model_id)).toEqual([]);
+    const other = await signUp("other@example.com", "Other");
+    expect((await fetch(file.download_url, { headers: { cookie: other } })).status).toBe(404);
+    expect(plans).toHaveBeenCalledTimes(2);
+    expect(plans).toHaveBeenCalledWith(model_id, expect.anything(), expect.any(Function), [revision]);
+    const glb = 'documents.exportModel(ctx, { format: "glb", scope: "model" });';
+    expect((await run(glb, branch, [revision])).message).toMatch(/reports only/);
+    withdrawDuringCut = true;
+    const withdrawn = await run(report + proof + pdf, branch, [revision]);
+    expect(withdrawn.message).toMatch(/registration changed/);
+    expect(withdrawn.exported_files).toBeUndefined();
+    expect(withdrawn.rendered_images).toBeUndefined();
+    expect(withdrawn.report).toBeUndefined();
+    stable = false;
+    const stale = await run(report, branch, [revision]);
+    expect(stale.message).toMatch(/registration changed/);
+    expect(stale.report).toBeUndefined();
+  } finally { await client.close(); }
+}, 120000);
 
 test("model pull request scripts read a review and publish only an approved agent comment at that version", async () => {
   const email = "review-owner@example.test";

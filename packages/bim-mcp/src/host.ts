@@ -62,8 +62,16 @@ export type ScriptImageRenderer = (
   context?: ScriptRenderContext,
 ) => Promise<readonly ScriptRenderedImage[]>;
 
+/** Server-only guard on an exact open copy and its current Main registration. Never supplied by a script. */
+export interface PinnedSheetAccess {
+  readonly modelId: string;
+  readonly revisions: readonly string[];
+  readonly verify: () => Promise<boolean>;
+}
+
 /** What `bim_run_script` hands an image renderer besides the model. */
 export interface ScriptRenderContext {
+  readonly pinnedSheet?: PinnedSheetAccess;
   readonly linkedSources?: readonly LinkedSurfaceSource[];
 }
 
@@ -93,7 +101,7 @@ export type ScriptFileExporter = (
   args: { project_id: string; model_id?: string },
   model: ModelState,
   requests: readonly ScriptExportRequest[],
-  context?: { readonly approvedWrite: boolean },
+  context?: { readonly approvedWrite: boolean; readonly pinnedSheet?: PinnedSheetAccess },
 ) => Promise<readonly ScriptExportedFile[]>;
 
 /** A command built against the model the edit will land on, or the refusal in words. */
@@ -296,7 +304,9 @@ export interface ScriptToolHost {
    * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
    * `snapToLinkedWall`, and `building.surfacesAt`.
    */
-  linkedSurfaces?(extra: unknown, projectId: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[]): Promise<{
+  linkedSurfaces?(extra: unknown, projectId: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[], linkedRevisions?: readonly string[]): Promise<{
+    /** Revalidate both access and pinned registration after the untrusted runner exits. Never enters the slice. */
+    readonly verify?: () => Promise<boolean>;
     readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly samples?: readonly LinkedPointSample[];
   }>;
   now?(): Date;

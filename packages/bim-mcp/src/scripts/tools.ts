@@ -605,6 +605,7 @@ interface ScriptInput {
   /** The model server previews and lands merges (`branches:merge`): a merge proposal has somewhere to go. */
   readonly mergeAvailable?: boolean;
   /** Uncapped host-provided linked sources when already fetched for this run. */
+  readonly verifyLinks?: () => Promise<boolean>;
   readonly hostLinkedSources?: readonly LinkedSurfaceSource[];
   /** Diagnostic note when linked surfaces were requested (`reads.linked` / linked queries) but unavailable or failed to load. */
   readonly linkedNote?: string;
@@ -1064,19 +1065,29 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     let hostLinkedSources: readonly LinkedSurfaceSource[] | undefined;
     let linkedNote: string | undefined;
     let linkedSamples: ModelSlice["linkedSamples"];
-    const usesLinked = !!script.reads.linkedPoints || script.reads.linked === true || LINKED_SCRIPT_USAGE_RE.test(script.source);
+    let verifyLinks: (() => Promise<boolean>) | undefined;
+    const pins = script.reads.linkedRevisions;
+    if (pins && !parseBranchModelId(head.modelId)) throw new ScriptToolRefusal("Use reads.linkedRevisions only for a working copy report.");
+    const usesLinked = !!pins || !!script.reads.linkedPoints || script.reads.linked === true || LINKED_SCRIPT_USAGE_RE.test(script.source);
     if (usesLinked || script.reads.all === true) {
       if (!helpers.linkedSurfaces) {
         if (usesLinked) linkedNote = NO_LINKED_GEOMETRY;
       } else {
         try {
-          const fetched = script.reads.linkedPoints
+          const fetched = pins
+            ? await helpers.linkedSurfaces(extra, args.project_id, head.modelId, script.reads.linkedPoints, pins)
+            : script.reads.linkedPoints
             ? await helpers.linkedSurfaces(extra, args.project_id, head.modelId, script.reads.linkedPoints)
             : await helpers.linkedSurfaces(extra, args.project_id, head.modelId);
           linkedSamples = fetched.samples;
           hostLinkedSources = fetched.sources;
           if (fetched.sources.length > 0) {
             linkedSources = boundLinkedSources(fetched.sources);
+            if (pins && fetched.verify && linkedSources.length === pins.length && new Set(pins).size === pins.length &&
+                pins.every(rev => linkedSources?.some(s => s.revision === rev)) &&
+                fetched.sources.every((s, i) => s.elements.length && s.elements.length === linkedSources?.[i]?.elements.length)) {
+              verifyLinks = fetched.verify;
+            }
           }
           if (fetched.note) {
             linkedNote = fetched.note;
@@ -1087,6 +1098,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         }
       }
     }
+    if (pins && !verifyLinks) throw new ScriptToolRefusal("Unable to verify all linked revisions on this copy. Check access and read the current host revisions on Main.");
     const interveningChangedIds = await changesSince(session, args.baseRevision, head.revision);
     const pullRequests = script.reads.pullRequests !== undefined && helpers.pullRequests
       ? await readPullRequests(helpers, head.modelId, script.reads.pullRequests)
@@ -1116,6 +1128,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       branches: liveBranches,
       branchesAvailable,
       mergeAvailable,
+      ...(verifyLinks ? { verifyLinks } : {}),
       ...(hostLinkedSources !== undefined ? { hostLinkedSources } : {}),
       ...(linkedNote ? { linkedNote } : {}),
       ...(interveningChangedIds ? { interveningChangedIds } : {}),
@@ -1189,6 +1202,17 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   const allowed = await helpers.authorize(extra, { action: "script.run", projectId: args.project_id });
   if (!allowed.ok) throw new ScriptToolRefusal(`The script wasn't run: ${allowed.reason}`);
   const result = await helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id));
+  if (input.verifyLinks) {
+    if (!await input.verifyLinks()) throw new ScriptToolRefusal("IFC access or registration changed during the report. Read Main again.");
+    if (result.ok) {
+      const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
+      if (output.kind !== "edits" || output.steps || output.batches.length || output.analyses?.length || output.reviewActions ||
+          output.renders?.some(r => r.kind !== "sheet") ||
+          output.exports?.some(r => r.target !== "pdf" || r.scope.kind !== "sheet")) {
+        throw new ScriptToolRefusal("reads.linkedRevisions supports reports only, including sheet proofs and sheet PDFs. Run edits or other exports separately.");
+      }
+    }
+  }
   if (input.slice.includePrivateNotes && (await helpers.includePrivateNotes?.(extra, args.project_id, input.head.modelId)) !== true) {
     throw new ScriptToolRefusal("Access to this model's internal notes changed while the script ran. Run it again with current access.");
   }
@@ -3206,6 +3230,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               })),
             }
           : undefined;
+        const pinnedSheet = run.verifyLinks && resolved.script.reads.linkedRevisions
+          ? { modelId: run.head.modelId, revisions: resolved.script.reads.linkedRevisions, verify: run.verifyLinks } : undefined;
         let renderedImages: readonly ScriptRenderedImage[] = [];
         let renderNote: string | undefined;
         let exportedFiles: readonly ScriptExportedFile[] = [];
@@ -3267,7 +3293,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   }
                 }
               }
-              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, rendered, renderRequests, linkedSources && linkedSources.length > 0 ? { linkedSources } : {});
+              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, rendered, renderRequests, {
+                ...(linkedSources?.length ? { linkedSources } : {}),
+                ...(pinnedSheet ? { pinnedSheet } : {}),
+              });
             } catch (err) {
               renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
             }
@@ -3281,7 +3310,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             await drawingEngine(helpers);
             const target = { project_id: args.project_id, model_id: args.model_id };
             const model = await confirmedExportModel(helpers, extra, target, run.head);
-            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false);
+            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, pinnedSheet);
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
           }
@@ -3349,6 +3378,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               }));
             }
           }
+        }
+        if (pinnedSheet && (renderRequests.length || exportRequests.length) && !await pinnedSheet.verify()) {
+          throw new ScriptToolRefusal("IFC access or registration changed during sheet output. Read Main again.");
         }
         // Every preview, including report-only scripts and part generators, shares these source warnings.
         const sheetWarnings = sheetValueWarnings(resolved.script.source);
