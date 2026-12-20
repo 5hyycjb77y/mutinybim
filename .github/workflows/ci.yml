@@ -44,4 +44,4 @@ jobs:
         if: always()
         run: |
           node node_modules/eslint/bin/eslint.js packages/bim-sync/src/sequencer.ts
-          node node_modules/typescript/bin/tsc -p packages/tsconfig.bim.json --noEmit
+          npm run typecheck
