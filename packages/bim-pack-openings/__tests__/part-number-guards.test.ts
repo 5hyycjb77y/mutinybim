@@ -1,4 +1,7 @@
-/** @jest-environment node */
+/**
+ * @jest-environment node
+ * @mutinybim-bare-kernel
+ */
 // Review fixes on #437: a part-code lookup reads only the tables' own entries, and a register lock model keeps its
 // register flag when it reads as series, function and suffix. All strings are made up or the library's own.
 import { readPart } from "../src/library/part-number";
