@@ -58,7 +58,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
-import { ScriptBuildError, onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { ScriptBuildError, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
@@ -1053,7 +1053,17 @@ function contactPointMm(p: Point3Spec) {
   return { x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm"), z: measureIn(p.z, "mm") };
 }
 
+export type MoveCheckSpec = Omit<import("@permitzip/bim-moves").StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 export const checks = {
+  async move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<import("@permitzip/bim-moves").MoveAnswer> {
+    const { checkStraightMove, linkedMoveBounds } = await import("@permitzip/bim-moves");
+    return onCompleteWorking(ctx, "checks.move", model => {
+      const links = onUneditedInput(ctx, "checks.move", (_, slice) =>
+        linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
+      return checkStraightMove(model, { partId: spec.partId, kind: spec.kind, localAxis: spec.localAxis,
+        fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm") }, links);
+    });
+  },
   /** Test supplied faces against a 3D region without inferring a material thickness. */
   surfaceContacts({ min, max, triangles }: SurfaceContactsSpec): SurfaceContactsResult {
     if (!Array.isArray(triangles) || triangles.length > MAX_REFERENCE_TRIANGLES) {
