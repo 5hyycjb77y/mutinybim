@@ -1037,6 +1037,7 @@ describe("createShowcaseDemoModel", () => {
       "M-215",
       "M-216",
       "M-217",
+      "M-218",
       "M-220",
       "M-301",
       "M-302",
@@ -1245,6 +1246,10 @@ describe("createShowcaseDemoModel", () => {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("ROOF EQUIPMENT | A ORIGINAL (LEFT) AND B LOWERED (RIGHT)");
       } else if (sh.number === "M-216") {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DIRECT MOUNTS ON EXPOSED DUCT");
+      } else if (sh.number === "M-218") {
+        // One small plan of three units over their boxes and a section through the drops, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("RECTANGULAR DROP OUT OF A UNIT");
       } else if (sh.number === "M-220") {
         // An elevation and a plan of three short stepped trunks, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
