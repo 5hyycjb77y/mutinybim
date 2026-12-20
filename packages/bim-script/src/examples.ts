@@ -229,6 +229,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
   {
+    name: "sprinklered-evidence",
+    title: "Station 0 sprinkler evidence on code notes",
+    builds: "Station 0 records a specified sprinklered flag if absent. Two code notes inherit the recorded evidence tag on G-165.",
+    topics: ["sprinklered", "sprinkler evidence", "code notes", "Station 0", "specified", "fire protection"],
+  },
+  {
     name: "native-space-region-options",
     title: "Generate options while keeping selected rooms",
     builds: "Read-only native placement options for the synthetic Showcase Plotter room. Copy a returned option ID and the layout digest to stage that option for normal approval.",

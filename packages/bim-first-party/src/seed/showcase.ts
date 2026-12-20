@@ -67,7 +67,7 @@ import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
-import { DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE } from "@permitzip/bim-pack-architecture";
+import { DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
 import {
   BUILD_GRADING_SURFACE,
   CIVIL_CLASS,
@@ -7325,6 +7325,23 @@ function buildShowcase(modelId: string): ModelState {
       { runs: [{ text: "CHECK A SAVED SCRIPT EDIT", bold: true }] },
       { runs: [{ text: "Preview verify-saved-edit on a disposable copy. It adds one draft note below and a Storybook entry. After approval, compare the response’s saved and read revisions, inspect any differences and reopen this sheet to check the note." }] },
       { runs: [{ text: "If code tries to create an ID already in the model, the check leaves the model unchanged. Read that ID before deciding whether to reuse, edit or replace it." }] },
+    ],
+  }]);
+  m = runCmds(m, [{
+    type: "record_determination", determinationId: "det-station-0-sprinklered",
+    ...sprinkleredDecision({
+      sprinklered: true, state: "specified", source: "Station 0 specification FP-01",
+      decidedBy: "Showcase Seed", reasoning: "The design calls for sprinklers. Field evidence is pending.",
+    }),
+    confidence: "medium",
+  }]);
+  const sprinklerReview = sprinkleredEvidence(m, ["Area review assumption", "Egress review assumption"]);
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-g025-sprinklered", ownerId: "sheet-g025-title", at: { x: 28, y: 91.5 }, width: 290, textSize: 3.4,
+    paragraphs: [
+      { runs: [{ text: "STATION 0 CODE REVIEW • DESIGN ASSUMPTIONS", bold: true }] },
+      ...sprinklerReview.notes.map((note) => ({ runs: [{ text: note.printed }] })),
+      { runs: [{ text: "Source — " + sprinklerReview.source + ". Field evidence is pending." }] },
     ],
   }]);
   m = runCmds(m, [{

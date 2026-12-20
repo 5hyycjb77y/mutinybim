@@ -3548,6 +3548,25 @@ export interface ReachableFromOptions { readonly seeds: readonly string[]; reado
 export interface RunReachability { readonly system: string | null; readonly seeds: readonly string[]; readonly reachable: readonly string[]; readonly unreachable: readonly string[]; }
 /** checks.orphanRuns: one system (id or name), and the seeds; absent seeds: every part joined to a run of the system, directly or through a fitting port. */
 export interface OrphanRunsOptions { readonly system?: string; readonly seeds?: readonly string[]; }
+export type SprinklerEvidenceState = "specified" | "drawn" | "modelled" | "tested";
+export interface SprinkleredSpec {
+  readonly sprinklered: boolean;
+  readonly state: SprinklerEvidenceState;
+  readonly source: string;
+  readonly decidedBy: string;
+  readonly reasoning: string;
+  readonly recordLocations?: string;
+}
+export interface SprinkleredReport {
+  readonly status: "missing" | "conflict" | "incomplete" | "recorded";
+  readonly determinationId: string | null;
+  readonly sprinklered: boolean | null;
+  readonly state: string | null;
+  readonly source: string | null;
+  readonly recordLocations: string | null;
+  readonly tag: string;
+  readonly notes: readonly { readonly text: string; readonly state: string | null; readonly printed: string }[];
+}
 /** Segments and fittings that reach no seed (orphans), split into segments and fittings. Ids sorted. */
 export interface OrphanRunsReport { readonly system: string | null; readonly seeds: readonly string[]; readonly orphans: readonly string[]; readonly segments: readonly string[]; readonly fittings: readonly string[]; }
 /** checks.blockingInputs: one missing input and the results it holds back (firstIds: at most 10, in run order). */
