@@ -26,6 +26,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.rebaseCommands`](#checksrebasecommands): Replay a command batch authored against an earlier `base` snapshot onto the live model head (or an explicit `head` snapshot): auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`).
 - [`checks.historyGraph`](#checkshistorygraph): Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges` including fork and full/partial merge curves, ahead/behind counts) from Main and branch commits.
 - [`checks.collapseHistoryRows`](#checkscollapsehistoryrows): Collapse consecutive repetitive micro-commits on the same lane and actor into expandable groups while preserving branch tips, tags, fork points, and merge endpoints.
+- [`checks.compareRegisters`](#checkscompareregisters): Join two registers of the same documents (the model's schedule rows and a second reading of the sheets) by a key column such as a door mark or equipment tag, and sort every key into agree, differ (each differing cell) and only in one register.
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
 - [`checks.groupedClashReport`](#checksgroupedclashreport): Read-only lint findings on the script's native working model, grouped by rule and level.
 
@@ -1026,6 +1027,35 @@ export default defineScript({
     const graph = checks.historyGraph(ctx, { mainModelId: "showcase-demo", mainHead: 1920, mainCommits: [], branches: [], branchCommits: {}, versions: [] });
     const collapsed = checks.collapseHistoryRows(ctx, { nodes: graph.nodes, edges: graph.edges });
     ctx.report("rows", { count: collapsed.rows.length });
+  },
+});
+```
+
+</details>
+
+## checks.compareRegisters
+
+Join two registers of the same documents (the model's schedule rows and a second reading of the sheets) by a key column such as a door mark or equipment tag, and sort every key into agree, differ (each differing cell) and only in one register. Blank and missing cells both mean nothing written; repeated keys are listed, not joined. Matched keys need at least one comparable non-key column. Use the register-crosswalk example to compare independent readings. Reads only the rows given.
+
+```ts
+compareRegisters(ctx: ScriptContext, spec: CompareRegistersSpec): RegisterComparison
+```
+
+Topics: compare registers, rows only in one list, compare door schedule, crosswalk, two readers, join by mark, reconcile schedule, second register, agree differ
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const model = [{ mark: "D1", rating: "45 min" }, { mark: "D2", rating: "20 min" }, { mark: "D3", rating: "" }];
+    const sheet = [{ mark: "D1", rating: "45 min" }, { mark: "D2", rating: "45 min" }, { mark: "D4", rating: "NR" }];
+    const r = checks.compareRegisters(ctx, { a: { name: "model", rows: model }, b: { name: "door schedule", rows: sheet }, key: "mark" });
+    ctx.report("crosswalk", { summary: r.summary, differences: r.differences, onlyInModel: r.onlyA, onlyOnSheet: r.onlyB });
   },
 });
 ```

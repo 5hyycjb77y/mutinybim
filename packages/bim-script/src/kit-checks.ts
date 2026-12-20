@@ -13,6 +13,10 @@ import {
   ROUTING_ZONE_KINDS,
   buildHistoryGraph,
   collapseHistoryRows,
+  compareRegisters,
+  type CompareRegistersSpec,
+  type RegisterComparison,
+  type RegisterSide,
   editDistance,
   elementValues,
   elementsOfKind,
@@ -61,6 +65,7 @@ import { touchedScopeOf, touchedScopeWarning } from "./touched-scope";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -1071,6 +1076,9 @@ function contactPointMm(p: Point3Spec) {
   return { x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm"), z: measureIn(p.z, "mm") };
 }
 
+const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
+const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
+
 export const checks = {
   /** Test supplied faces against a 3D region without inferring a material thickness. */
   surfaceContacts({ min, max, triangles }: SurfaceContactsSpec): SurfaceContactsResult {
@@ -1367,5 +1375,18 @@ export const checks = {
       ...(spec.expandedGroupIds ? { expandedGroupIds: new Set(spec.expandedGroupIds) } : {}),
     });
     return { rows: out.rows, rowIndexByNodeId: Object.fromEntries(out.rowIndexByNodeId.entries()) };
+  },
+  /** Join two registers of the same documents by a key column (door mark, equipment tag, panel and poles) and sort every row into agree, differ (cell by cell), and only in one register. Reads only the rows given. */
+  compareRegisters(_ctx: ScriptContext, spec: CompareRegistersSpec): RegisterComparison {
+    if (spec) assertKnownOptions(spec, REGISTER_OPTIONS, "checks.compareRegisters");
+    for (const side of [spec?.a, spec?.b]) {
+      if (side) assertKnownOptions(side, REGISTER_SIDE_OPTIONS, "checks.compareRegisters register");
+    }
+    try {
+      return compareRegisters(spec);
+    } catch (error) {
+      if (error instanceof TypeError) throw new Error(`checks.compareRegisters: ${error.message}`);
+      throw error;
+    }
   },
 };
