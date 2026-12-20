@@ -4,7 +4,7 @@ import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-p
 import { qty } from "@permitzip/bim-units";
 import {
   CIVIL_PACK, CREATE_FEATURE_LINE, CREATE_FEATURE_LINE_COMMAND, DESIGN_VEHICLES, FEATURE_LINE_KIND_ROW, evaluateSweptPath, evaluateSweptPathTerrain, evaluateTerrainLine, gradingSurfaceRecord,
-  solveVehicleSweptPath, type DesignVehicleSpec, type TinFace,
+  replaySweptPathTerrain, solveVehicleSweptPath, type DesignVehicleSpec, type TinFace,
 } from "../src";
 
 const set = PackSet.create([CIVIL_PACK]);
@@ -34,6 +34,38 @@ function tin(z: (x: number, y: number) => number, breaks: number[] = [], gap?: n
 function check(drive: BimElement, vehicle: DesignVehicleSpec = { ...su, ...limits }) {
   return withPackSet(set, () => evaluateSweptPathTerrain(solveVehicleSweptPath(route, vehicle), { drive }, { surfaceId }));
 }
+
+test("rigid terrain replay separates axle grade, missing footprint and coverage", () => {
+  const vehicle = { ...su, widthFt: 2400 / 304.8, wheelbaseFt: 4990 / 304.8,
+    frontOverhangFt: 1350 / 304.8, rearOverhangFt: 2200 / 304.8 };
+  const plan = solveVehicleSweptPath([{ x: 0, y: 0 }, { x: -30500, y: 0 }], vehicle);
+  const breaks = Array.from({ length: 81 }, (_, i) => -32000 + 500 * i);
+  const replay = (steep: boolean, gap = false) => {
+    const drive = tin(x => steep ? 6720 * (Math.max(0, -x) / 32000) ** 2 : -0.05 * x,
+      breaks, gap ? breaks.indexOf(-15000) + 1 : undefined);
+    return withPackSet(set, () => replaySweptPathTerrain(plan, { drive }, { surfaceId, maxGradePct: 10, maxCrossSlopePct: 3 }));
+  };
+  expect(replay(false)).toMatchObject({ status: "PASS", evaluated: 103, total: 103, firstGrade: null, firstGap: null });
+  const ramp = replay(true);
+  expect(ramp).toMatchObject({ status: "CONFLICT", evaluated: 103, firstGap: null,
+    firstGrade: { stationMm: 10200, surfaceId, kind: "grade_exceeded" } });
+  const grade = ramp.firstGrade!;
+  expect(grade.frontAxle.x).toBeCloseTo(-10200);
+  expect(grade.rearAxle.x).toBeCloseTo(-5210);
+  expect(grade.marginMm).toBeCloseTo(-5.6234375);
+  expect(grade.samples).toHaveLength(4);
+  for (const sample of grade.samples) {
+    expect(sample.faceIndex).toEqual(expect.any(Number));
+    expect(sample.elevationMm).toEqual(expect.any(Number));
+    expect(Math.abs(sample.offsetFromRearMm.y)).toBeCloseTo(1056);
+  }
+  const incomplete = replay(false, true);
+  expect(incomplete).toMatchObject({ status: "NOT_EVALUATED", evaluated: 73, total: 103, firstGrade: null,
+    firstGap: { stationMm: 13200, marginMm: null, samples: [{ elevationMm: null, faceIndex: null }] } });
+  expect(incomplete.firstGap!.samples[0]!.pointMm.x).toBeCloseTo(-14550);
+  expect(replay(true, true)).toMatchObject({ status: "CONFLICT", evaluated: 73,
+    firstGrade: { stationMm: 10200 }, firstGap: incomplete.firstGap });
+});
 
 test("flat ground leaves the plan untouched and only evaluates configured limits", () => {
   const plan = solveVehicleSweptPath(route, su);

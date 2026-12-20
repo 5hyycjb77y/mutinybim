@@ -369,6 +369,7 @@ function gradingSolid(el: BimElement, elements: Readonly<Record<string, BimEleme
 }
 
 interface IndexedTinTri {
+  readonly faceIndex: number;
   readonly ax: number;
   readonly ay: number;
   readonly az: number;
@@ -393,7 +394,10 @@ interface IndexedTinTri {
  * via a uniform 2D triangle grid, powering kernel `querySurfaceElevation`,
  * `sampleSurfaceAlongPath`, and `"terrain"` surface binding.
  */
-export function gradingSurfaceQuery(el: BimElement): SurfaceEvaluator | null {
+export function gradingSurfaceQuery(el: BimElement): (SurfaceEvaluator & {
+  /** Index in this revision's source face array, including skipped degenerate faces. */
+  faceIndexAt(xMm: number, yMm: number): number | null;
+}) | null {
   const decoded = decodeGradingRecord(el);
   if (!decoded.ok) return null;
   const pts = surfacePointsMm(decoded.surface);
@@ -404,7 +408,7 @@ export function gradingSurfaceQuery(el: BimElement): SurfaceEvaluator | null {
   let maxX = -Infinity;
   let maxY = -Infinity;
   const tris: IndexedTinTri[] = [];
-  for (const f of decoded.surface.faces) {
+  for (const [faceIndex, f] of decoded.surface.faces.entries()) {
     const a = pts[f.a];
     const b = pts[f.b];
     const c = pts[f.c];
@@ -427,7 +431,7 @@ export function gradingSurfaceQuery(el: BimElement): SurfaceEvaluator | null {
     if (tMinY < minY) minY = tMinY;
     if (tMaxX > maxX) maxX = tMaxX;
     if (tMaxY > maxY) maxY = tMaxY;
-    tris.push({ ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z, det, riseX, riseY, minX: tMinX, minY: tMinY, maxX: tMaxX, maxY: tMaxY });
+    tris.push({ faceIndex, ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z, det, riseX, riseY, minX: tMinX, minY: tMinY, maxX: tMaxX, maxY: tMaxY });
   }
   if (tris.length === 0 || !Number.isFinite(minX)) return null;
 
@@ -478,6 +482,7 @@ export function gradingSurfaceQuery(el: BimElement): SurfaceEvaluator | null {
   return {
     boundsMm: () => bounds,
     elevationAt: (xMm, yMm) => hitTriangle(xMm, yMm)?.zMm ?? null,
+    faceIndexAt: (xMm, yMm) => hitTriangle(xMm, yMm)?.tri.faceIndex ?? null,
     slopeAt: (xMm, yMm): SurfaceSlope | null => {
       const hit = hitTriangle(xMm, yMm);
       if (!hit) return null;

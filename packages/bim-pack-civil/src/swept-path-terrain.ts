@@ -2,6 +2,7 @@ import { z } from "zod";
 import { asElementId, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { sampleSurfaceAlongPath } from "@permitzip/bim-pack/runtime";
 import type { DesignVehicleSpec, SweptPathResult } from "./swept-path";
+import { gradingSurfaceQuery } from "./surfaces";
 
 // The existing swept-path template approximates wheel spacing from body width.
 export const SWEPT_PATH_TRACK_RATIO = 0.88;
@@ -82,6 +83,7 @@ function checkBody(
   dims: Dimensions, rear: Vec2, heading: number, hitch: Support | undefined, last: boolean,
   limits: SweptPathLimits, sample: (path: Vec2[]) => number[],
   flag: (kind: ConflictKind, marginMm: number) => void,
+  observe?: (positions: Vec2[], path: Vec2[]) => void,
 ): { report: BodyReport; support: Support } | null {
   const length = dims.wheelbaseFt * FT;
   const track = dims.widthFt * FT * SWEPT_PATH_TRACK_RATIO;
@@ -107,6 +109,7 @@ function checkBody(
   const edge = dims.widthFt * FT / 2;
   for (const y of [-edge, edge]) positions.push({ x: -rearEnd, y }, { x: length + frontEnd, y });
   const path = positions.map(({ x, y }) => point(x, y));
+  observe?.(positions, path);
   const z = sample(path);
   // The kernel omits uncovered samples. Never close up a gap by reindexing.
   if (z.length !== path.length) return null;
@@ -203,4 +206,48 @@ export function evaluateSweptPathTerrain(
     }
   }
   return { surfaceId, limits, stations, conflicts, status, peakGradePct, pass: status === "PASS" };
+}
+
+/** Replay a rigid vehicle against the same inputs. A grade uses both wheel
+ * pairs. An uncovered footprint point has no measured height or inferred cause. */
+export function replaySweptPathTerrain(
+  plan: SweptPathResult, elements: Readonly<Record<string, BimElement>>, opts: SweptPathTerrainOptions,
+) {
+  if (plan.vehicle.trailer) throw new RangeError("Terrain replay currently requires a rigid vehicle.");
+  const result = evaluateSweptPathTerrain(plan, elements, opts);
+  const { surfaceId, status, stations, conflicts } = result;
+  const elementId = asElementId(surfaceId);
+  const surface = elements[elementId];
+  const tin = surface && gradingSurfaceQuery(surface);
+  const sample = (path: Vec2[]) => sampleSurfaceAlongPath(elements, path, Number.MAX_VALUE, {
+    elementId, includeSlope: false,
+  }).map(p => p.elevationMm);
+  function replay(kind: "grade_exceeded" | "off_surface") {
+    const conflict = conflicts.find(c => c.kind === kind);
+    if (!conflict) return null;
+    const index = plan.poses.findIndex(p => p.stationMm === conflict.stationMm);
+    const { rearAxle, frontAxle, headingRad } = plan.poses[index]!;
+    const samples: Array<{
+      pointMm: Vec2; offsetFromRearMm: Vec2; elevationMm: number | null; faceIndex: number | null;
+    }> = [];
+    const length = plan.vehicle.wheelbaseFt * FT;
+    const halfTrack = plan.vehicle.widthFt * FT * SWEPT_PATH_TRACK_RATIO / 2;
+    checkBody(plan.vehicle, rearAxle, headingRad, undefined, true, result.limits, sample, () => {}, (positions, path) => {
+      for (const [i, pointMm] of path.entries()) {
+        const offsetFromRearMm = positions[i]!;
+        const { x, y } = offsetFromRearMm;
+        if (kind === "grade_exceeded" && !((x === 0 || x === length) && Math.abs(y) === halfTrack)) continue;
+        const elevationMm = sample([pointMm])[0] ?? null;
+        if (kind === "off_surface" && elevationMm !== null) continue;
+        const faceIndex = elevationMm === null ? null : tin?.faceIndexAt(pointMm.x, pointMm.y) ?? null;
+        samples.push({ pointMm, offsetFromRearMm, elevationMm, faceIndex });
+        if (kind === "off_surface" || samples.length === 4) break;
+      }
+    });
+    return { ...conflict, rearAxle, frontAxle, headingRad, gradePct: stations[index]!.tractor?.gradePct ?? null, samples };
+  }
+  return {
+    surfaceId, status, evaluated: stations.filter(s => s.evaluated).length, total: stations.length,
+    firstGrade: replay("grade_exceeded"), firstGap: replay("off_surface"),
+  };
 }
