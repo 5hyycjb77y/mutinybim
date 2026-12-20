@@ -1,4 +1,5 @@
 import { slideContactInterval } from "./slide-contact";
+import { intervalPass } from "./route-intervals";
 import type { MoveLink } from "./linked-bounds";
 import {
   copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelBoxes, type TypicalCopy, type TypicalSpec,
@@ -225,9 +226,21 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
   return checkTravel(model, spec, links, model.elements[spec.partId]);
 }
 
+/** Fork experiment. One instance per route. Always rebuild coverage and revision evidence. */
+export function createRouteRecheck() {
+  let previous: ReturnType<typeof intervalPass>["next"] | undefined;
+  return (model: ModelState, spec: StraightMove, links: readonly MoveLink[]) => {
+    const pass = intervalPass(previous);
+    const answer = checkTravel(model, spec, links, model.elements[spec.partId], pass.interval);
+    previous = pass.next;
+    return { answer, ...pass.counts() };
+  };
+}
+
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
-function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
+function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined,
+  cached?: ReturnType<typeof intervalPass>["interval"]): MoveAnswer {
   const obstacleBodies: [string, Body][]=[];
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Multiple levels can share a display name. Never choose one by insertion order.
@@ -295,7 +308,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
       const box = aabbOfPoints(b.points);
       if (!aabbOverlap(box, swept)) continue;
       for (const a of start) {
-        const span = slideContactInterval(a, b, delta, length);
+        const span = cached ? cached(id, a, b, delta, length) : slideContactInterval(a, b, delta, length);
         if (span) spans.push(span);
       }
     }
