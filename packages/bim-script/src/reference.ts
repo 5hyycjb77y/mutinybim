@@ -1578,6 +1578,7 @@ export interface HvacRatings {
 /** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
 export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
+export type DurationReading = { readonly s: "minutes"; readonly minutes: number; readonly source: string; readonly unit: "min" | "h" } | { readonly s: "no_unit"; readonly number: number; readonly source: string } | { readonly s: "blank" } | { readonly s: "unreadable"; readonly source: string };
 export interface HostedFinishSpec {
   readonly expectedRevision: number; readonly id: string; readonly spaceId: string; readonly overheadSlabId: string;
   readonly typeId: string; readonly outline: readonly { readonly x: Measure; readonly y: Measure }[];
