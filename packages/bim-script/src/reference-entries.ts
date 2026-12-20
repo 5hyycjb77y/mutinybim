@@ -893,6 +893,13 @@ export default defineScript({
     topics: ["service link", "active design", "adapter", "feeder type", "service design"],
   },
   {
+    name: "routes.tracePath",
+    summary: "Trace a physical conductor path through 1–128 ordered rigid segments and smooth bends on one level and system. Read run_segment, run_fitting, part and mep_system. Returns trimmed straights, 3D bend samples in mm and true centerline length including arcs. Open ends retain length. Missing joints, branches, caps and unsupported paths return broken with null length. Linked means both ends reach part ports. Verify the intended terminals and add tails separately. Does not place wires or change plan graphics.",
+    signature: "tracePath(ctx: ScriptContext, segmentIds: readonly string[]): PathTrace",
+    example: KIT_EXAMPLE_SOURCES["conductor-path"]!,
+    topics: ["physical wire path", "routed wire length", "conduit centerline", "conductor path", "raceway length", "bend allowance", "developed run length", "trace conduit", "cable route", "wire takeoff", "wire pull", "conduit bend", "smooth elbow"],
+  },
+  {
     name: "routes.setSupport",
     summary: "Attach a support declaration to one straight run on the same level. Use a placed part with no service connectors. The clash check recognizes contact within 1 mm on this pair only. Hard clashes, unknown product diameters, other runs and working clearances still count. This does not move the hardware, connect flow or verify anchorage. Pass null to detach. Read part, part_type and run_segment.",
     signature: "setSupport(ctx: ScriptContext, partId: string, segmentId: string | null): void",
