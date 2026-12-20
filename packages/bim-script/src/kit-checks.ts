@@ -13,6 +13,10 @@ import {
   ROUTING_ZONE_KINDS,
   buildHistoryGraph,
   collapseHistoryRows,
+  compareRegisters,
+  type CompareRegistersSpec,
+  type RegisterComparison,
+  type RegisterSide,
   editDistance,
   elementValues,
   elementsOfKind,
@@ -47,6 +51,9 @@ import {
   type RoutingZoneKind,
   type RoutingZoneLayer,
   type RoutingZoneReport,
+  blockingInputs,
+  type BlockedResultInput,
+  type BlockingInputsReport,
   type RoutingZoneRule,
   type RoutingZoneSeverity,
   type RoutingZoneViolation,
@@ -58,6 +65,7 @@ import { touchedScopeOf, touchedScopeWarning } from "./touched-scope";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -1069,6 +1077,10 @@ function contactPointMm(p: Point3Spec) {
 }
 
 export type MoveCheckSpec = Omit<import("@permitzip/bim-moves").StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
+
+const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
+const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
+
 export const checks = {
   async move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<import("@permitzip/bim-moves").MoveAnswer> {
     const { checkStraightMove, linkedMoveBounds } = await import("@permitzip/bim-moves");
@@ -1338,6 +1350,19 @@ export const checks = {
         )
       : onWorkingWithTouched(ctx, "checks.rebaseCommands", runRebase);
   },
+  /**
+   * Per missing input, how many of a run's results it holds back, and the
+   * one to ask for first (`ask`). Each result says what it is missing
+   * (`missing: []` when complete); one that doesn't is refused, never ready.
+   */
+  blockingInputs(_ctx: ScriptContext, results: readonly BlockedResultInput[]): BlockingInputsReport {
+    try {
+      return blockingInputs(results);
+    } catch (error) {
+      if (error instanceof TypeError) throw new Error(`checks.blockingInputs: ${error.message}`);
+      throw error;
+    }
+  },
   /** Build a deterministic Git-style branch, commit & version DAG (`lanes`, `nodes`, `edges` incl. fork & merge curves, ahead/behind counts) from Main + branch history. */
   historyGraph(_ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph {
     return buildHistoryGraph(spec);
@@ -1361,5 +1386,18 @@ export const checks = {
       ...(spec.expandedGroupIds ? { expandedGroupIds: new Set(spec.expandedGroupIds) } : {}),
     });
     return { rows: out.rows, rowIndexByNodeId: Object.fromEntries(out.rowIndexByNodeId.entries()) };
+  },
+  /** Join two registers of the same documents by a key column (door mark, equipment tag, panel and poles) and sort every row into agree, differ (cell by cell), and only in one register. Reads only the rows given. */
+  compareRegisters(_ctx: ScriptContext, spec: CompareRegistersSpec): RegisterComparison {
+    if (spec) assertKnownOptions(spec, REGISTER_OPTIONS, "checks.compareRegisters");
+    for (const side of [spec?.a, spec?.b]) {
+      if (side) assertKnownOptions(side, REGISTER_SIDE_OPTIONS, "checks.compareRegisters register");
+    }
+    try {
+      return compareRegisters(spec);
+    } catch (error) {
+      if (error instanceof TypeError) throw new Error(`checks.compareRegisters: ${error.message}`);
+      throw error;
+    }
   },
 };
