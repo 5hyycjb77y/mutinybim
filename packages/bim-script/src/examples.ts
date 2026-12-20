@@ -678,6 +678,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["demand profile", "demand factors", "load calculation", "electrical.loads", "panel loads", "override", "formula", "facts", "diversity", "firm standard", "save demand profile", "demand_profile", "project profile"],
   },
   {
+    name: "cabinet-entries",
+    title: "High-density cabinet entries",
+    builds: "Three rows of conduit entries on a pull box. The 36 physical connectors have distinct IDs and offsets. The limit per type is 96 with updated peers, 24 otherwise.",
+    topics: ["panel entries", "conduit entries", "connector limit", "physical connectors", "high density panel", "multiple connectors", "more than 24 ports", "connector count", "pull box", "port grid", "cabinet entries", "PartBuilder.connector"],
+  },
+  {
     name: "non-nec-code",
     title: "Recorded electrical code with no tables",
     builds: "A panel with three receptacles on a project that records CSA C22.1 as its electrical code. ctx.calc refuses and names that code, electrical.loads and the printed panel schedule keep the connected loads and say there are no tables for it, and an NEC edition asked for by name still runs with a note that it isn't the recorded code.",
