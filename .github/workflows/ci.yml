@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: bffffb8bafc953a3e41c79ba69a3f2730ea946c3
+          ref: 285d1b8f3c455495661ed740a916e869c8f9113a
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -19,7 +19,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
         working-directory: services/bim-authority
-      - run: node node_modules/jest/bin/jest.js --ci --runInBand --runTestsByPath packages/bim-moves/__tests__/route-recheck.test.ts packages/bim-moves/__tests__/slide-contact.test.ts
+      - run: node node_modules/jest/bin/jest.js --ci --runInBand --runTestsByPath packages/bim-pack-civil/__tests__/swept-path-terrain.test.ts
       - run: npm run typecheck
         if: success() || failure()
         env:
