@@ -59,7 +59,7 @@ if(graph) {
   fs.writeFileSync(file,candidate + '\nit("retry after exploration failure",()=>{const o=OPENINGS.find(o=>o.id==="MAG-1");const c=o.cases[0]; const k=constantsOf(o,c);const bad={...o,model:{...o.model,spec(){throw Error("deliberate")}}};expect(()=>original(bad,c,k)).toThrow("deliberate");expect(magSummaries.has(c)).toBe(false);const ok=original(o,c,k);expect(ok.sha256).toBe(tlcSha(o,c.short));expect(Object.isFrozen(ok)).toBe(true);expect(original(o,c,k)).toBe(ok)});\n');
   run("retry after failure",[file],select("retry after exploration failure"));
 }
-fs.writeFileSync(file,candidate.replace("cases: loadCases(dir)", "cases: loadCases(dir).reverse()"));
+fs.writeFileSync(file,candidate.replaceAll("it.each(o.cases.map(", "it.each([...o.cases].reverse().map("));
 const reversed=run("reversed cases",[file],select(focus));
 assert.deepEqual(reversed.rows,selected);
 fs.writeFileSync(file,candidate);
