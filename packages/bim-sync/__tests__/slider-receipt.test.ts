@@ -51,8 +51,13 @@ if (phase === "restart") {
     const result=messages.find(m=>m.type==="outcome"&&m.idempotencyKey===idempotencyKey)?.outcome;
     expect(result).toBeDefined();
     console.log("compatibility",mode,result.status,savedSliderStatus(await host.main.store.head(),childId).state);
-    expect(result.status).not.toBe("committed");
+    expect(result.status).toBe("rejected");
+    if(mode==="undo") expect(result.error).toMatchObject({code:"undo_refused",elementIds:[childId]});
     expect(canonicalJson(await host.main.store.head())).toEqual(canonicalJson(before));
+    const other=await send(host,{type:"create_level",levelId:"other",name:"Other",elevationMm:6000},"add-unrelated");
+    expect(other.status).toBe("committed");
+    expect(await send(host,{type:"undo",revision:other.revision},"undo-unrelated")).toMatchObject({status:"committed"});
+    expect(savedSliderStatus(await host.main.store.head(),childId).state).toBe("aligned");
     hub.leave(conn);
     expect(await send(host,command,"current-"+mode)).toMatchObject({status:"committed"});
     expect(savedSliderStatus(await host.main.store.head(),childId).state).toBe("absent");

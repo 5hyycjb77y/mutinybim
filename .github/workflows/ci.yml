@@ -36,4 +36,12 @@ jobs:
             packages/bim-script/__tests__/straight-move.test.ts \
             packages/bim-editor/__tests__/part-position-controls.test.tsx \
             packages/bim-kernel/__tests__/rigid-contact.test.ts \
-            packages/bim-sync/__tests__/reviewed-batch-revision.test.ts
+            packages/bim-sync/__tests__/reviewed-batch-revision.test.ts \
+            packages/bim-sync/__tests__/parts-older-page-protocol.test.ts \
+            packages/bim-sync/__tests__/parts-sync.test.ts \
+            packages/bim-sync/__tests__/in-memory-host-snapshot.test.ts
+      - name: Typecheck production sequencer and lint
+        if: always()
+        run: |
+          node node_modules/eslint/bin/eslint.js packages/bim-sync/src/sequencer.ts
+          node node_modules/typescript/bin/tsc -p packages/tsconfig.bim.json --noEmit
