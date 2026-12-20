@@ -913,7 +913,7 @@ export default defineScript({
 
 ## civil.sweptPath
 
-Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees for this read. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass.
+Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass.
 
 ```ts
 sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult

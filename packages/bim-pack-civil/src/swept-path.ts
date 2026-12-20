@@ -108,7 +108,8 @@ const customVehicleSchema = sweptPathLimitsSchema.extend({
   ...bodyDimensionsSchema.shape,
   id: z.string().trim().min(1).max(120),
   name: z.string().trim().min(1).max(120),
-  maxSteerAngleDeg: z.number().finite().gt(0).max(80),
+  // Below 3°, the existing solver floors tan(steer) for its radius receipt.
+  maxSteerAngleDeg: z.number().finite().min(3).max(80),
   trailer: bodyDimensionsSchema.extend({
     kingpinOffsetFt: z.number().finite().min(-100).max(100),
   }).strict().optional(),
@@ -742,7 +743,7 @@ const ptFtSchema = z.object({ xFt: z.number().finite(), yFt: z.number().finite()
 export const sweptPathInput = z
   .object({
     vehicle: sweptPathVehicleInput.default("fire_apparatus").describe(
-      "Preset AASHTO/NFPA vehicle id or a custom vehicle: width and wheelbase 0.1–100 ft, overhangs 0–100 ft, steer above 0° and through 80°. Optional trailer needs complete dimensions plus signed kingpin offset ±100 ft. These are analysis bounds, not design criteria.",
+      "Preset AASHTO/NFPA vehicle id or a custom vehicle: width and wheelbase 0.1–100 ft, overhangs 0–100 ft, steer 3–80°. Optional trailer needs complete dimensions plus signed kingpin offset ±100 ft. These are analysis bounds, not design criteria.",
     ),
     featureLineId: z.string().min(1).max(120).optional().describe("Optional civil.feature_line id (role 'swept_path') to trace; if omitted, uses `centerlineFt` or the first swept_path feature line in the model."),
     centerlineFt: z.array(ptFtSchema).min(2).max(500).optional().describe("Optional explicit centerline polyline points in feet [{ xFt, yFt }]."),

@@ -269,7 +269,7 @@ export interface CivilSweptPathTerrain extends CivilSweptPathLimits {
   readonly surfaceId: string;
 }
 /** Custom read-time vehicle dimensions in feet, steering angle in degrees.
- * Width and wheelbase: 0.1–100 ft. Overhangs: 0–100 ft. Steer: >0° and ≤80°.
+ * Width and wheelbase: 0.1–100 ft. Overhangs: 0–100 ft. Steer: 3–80° inclusive.
  * Trailer kingpin offset is signed (positive forward), ±100 ft. */
 export interface CivilDesignVehicleSpec extends CivilSweptPathLimits {
   readonly id: string;

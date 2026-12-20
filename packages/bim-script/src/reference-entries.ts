@@ -4464,7 +4464,7 @@ export default defineScript({
   },
   {
     name: "civil.sweptPath",
-    summary: "Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees for this read. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass.",
+    summary: "Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass.",
     signature: "sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult",
     example: KIT_EXAMPLE_SOURCES["civil-swept-terrain"]!,
     topics: ["civil", "swept path", "autoturn", "turning radius", "fire apparatus", "wb-67", "refuse truck", "su-30", "truck ramp", "grade limit", "cross slope", "ground clearance", "break over", "high centre", "approach angle", "departure angle", "overhang strike", "custom vehicle", "design vehicle dimensions"],

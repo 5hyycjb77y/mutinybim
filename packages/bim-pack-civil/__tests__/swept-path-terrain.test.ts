@@ -281,10 +281,23 @@ test("custom terrain never substitutes an unrelated TIN for missing selected gro
   } });
 });
 
+test("custom steer stays within the solver's supported radius range", () => {
+  const model: ModelState = {
+    modelId: "custom-steer-boundary", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS,
+    elements: {}, connections: [],
+  };
+  const centerlineFt = [{ xFt: 0, yFt: 0 }, { xFt: 2, yFt: 0 }];
+  const sweep = (maxSteerAngleDeg: number) => withPackSet(set, () => evaluateSweptPath(model, {
+    centerlineFt, vehicle: { ...su, wheelbaseFt: 20, maxSteerAngleDeg },
+  }));
+  expect(() => sweep(2.86)).toThrow(/maxSteerAngleDeg/);
+  expect(sweep(3).theoreticalMinRadiusFt).toBe(381.6);
+});
+
 test.each([
   { ...su, widthFt: Infinity }, { ...su, wheelbaseFt: 0 }, { ...su, wheelbaseFt: Number.MIN_VALUE },
   { ...su, frontOverhangFt: 101 }, { ...su, rearOverhangFt: -1 }, { ...su, maxSteerAngleDeg: 80.01 },
-  { ...su, maxSteerAngleDeg: 0 }, { ...su, trailer: { wheelbaseFt: 20 } }, { ...su, mysteryFt: 17 },
+  { ...su, maxSteerAngleDeg: 0 }, { ...su, maxSteerAngleDeg: 2.86 }, { ...su, trailer: { wheelbaseFt: 20 } }, { ...su, mysteryFt: 17 },
   { ...su, approachAngleDeg: NaN }, { ...su, id: " " },
 ])("invalid custom geometry is refused by the registered calc: %j", vehicle => {
   const r = runPackCalc(set, { calc: "civil.swept_path", inputs: {
