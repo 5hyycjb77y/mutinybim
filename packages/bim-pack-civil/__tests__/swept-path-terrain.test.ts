@@ -209,3 +209,86 @@ test("feature line axes follow surface edits, close loops and never export fallb
   expect(points(0)).toEqual([{ x: 0, y: 0, z: 20 }, { x: 1000, y: 0, z: 20 }, { x: 1000, y: 1000, z: 20 }, { x: 0, y: 0, z: 20 }]);
   expect(points(-0.1)?.[1]?.z).toBeCloseTo(-80);
 });
+
+test.each(["su_30", "wb_50"] as const)("a custom copy of %s keeps the plan and sampled terrain", id => {
+  const vehicle = DESIGN_VEHICLES[id];
+  const model: ModelState = {
+    modelId: "custom-copy", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS, connections: [],
+    elements: { drive: tin(x => x * 0.12) },
+  };
+  const centerlineFt = [{ xFt: 0, yFt: 0 }, { xFt: 6, yFt: 0 }, { xFt: 12, yFt: 2 }];
+  const specs = {
+    centerlineFt, clearanceBufferFt: 0.75, terrain: { ...limits, surfaceId },
+  };
+  const run = (choice: string | DesignVehicleSpec) => {
+    const r = runPackCalc(set, { calc: "civil.swept_path", model, inputs: { ...specs, vehicle: choice } });
+    if (!r.ok) throw new Error(r.reason);
+    return r.run;
+  };
+  const stock = run(id);
+  const custom = run({ ...vehicle });
+  // Deliberately copy the preset id AND name; the input path identifies the source, not those labels.
+  expect(custom.detail).toEqual({ ...(stock.detail as object), vehicleSource: "custom" });
+  expect(custom.values).toEqual(stock.values);
+  expect(custom.detail).toMatchObject({ terrain: {
+    status: "CONFLICT", conflicts: expect.arrayContaining([expect.objectContaining({ kind: "grade_exceeded" })]),
+    stations: expect.arrayContaining([expect.objectContaining({ tractor: expect.objectContaining({ breakOverMarginMm: expect.closeTo(250) }) })]),
+  } });
+  expect(custom.steps?.[0]?.detail).toMatch(/^Custom vehicle: /);
+
+  const planOptions = { centerlineFt, clearanceBufferFt: 0.75 };
+  expect(withPackSet(set, () => evaluateSweptPath(model, { ...planOptions, vehicle: { ...vehicle } })))
+    .toEqual({ ...withPackSet(set, () => evaluateSweptPath(model, { ...planOptions, vehicle: id })), vehicleSource: "custom" });
+});
+
+test("a longer custom nose clips a fixed curb and does not change the preset", () => {
+  const base: ModelState = {
+    modelId: "custom-overhang", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS, connections: [],
+    elements: {},
+  };
+  const created = withPackSet(set, () => withUpgradePolicy(() => true, () => CREATE_FEATURE_LINE_COMMAND.execute(base, {
+    type: CREATE_FEATURE_LINE, id: "curb", name: "Fixed end curb", role: "curb_top", closed: false,
+    vertices: [{ xMm: 2000, yMm: -2000 }, { xMm: 2000, yMm: 2000 }],
+  }, {})));
+  if (!created.ok) throw new Error(created.error.message);
+  const centerlineFt = [{ xFt: 0, yFt: 0 }, { xFt: 2, yFt: 0 }];
+  const options = { centerlineFt, clearanceBufferFt: 0 };
+  const stock = withPackSet(set, () => evaluateSweptPath(created.model, { ...options, vehicle: "su_30" }));
+  const custom = withPackSet(set, () => evaluateSweptPath(created.model, {
+    ...options, vehicle: { ...su, frontOverhangFt: 8 },
+  }));
+  expect(stock.pass).toBe(true);
+  expect(custom.pass).toBe(false);
+  expect(custom.conflicts[0]).toMatchObject({ obstacleId: "curb", obstacleKind: "curb" });
+  expect(withPackSet(set, () => evaluateSweptPath(created.model, { ...options, vehicle: "su_30" }))).toEqual(stock);
+});
+
+test("custom terrain never substitutes an unrelated TIN for missing selected ground", () => {
+  const model: ModelState = {
+    modelId: "custom-off-surface", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS, connections: [],
+    elements: { drive: tin(() => 100, [-3150, -2950], 1), other: tin(() => 0, [], undefined, "other") },
+  };
+  const r = runPackCalc(set, { calc: "civil.swept_path", model, inputs: {
+    vehicle: { ...su }, terrain: { surfaceId, maxGradePct: 10 },
+    centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 2, yFt: 0 }],
+  } });
+  if (!r.ok) throw new Error(r.reason);
+  expect(r.run.values.find(v => v.key === "status")?.value).toBe("NOT_EVALUATED");
+  expect(r.run.detail).toMatchObject({ vehicleSource: "custom", pass: false, terrain: {
+    status: "NOT_EVALUATED", conflicts: expect.arrayContaining([
+      expect.objectContaining({ kind: "off_surface", surfaceId, marginMm: null }),
+    ]),
+  } });
+});
+
+test.each([
+  { ...su, widthFt: Infinity }, { ...su, wheelbaseFt: 0 }, { ...su, wheelbaseFt: Number.MIN_VALUE },
+  { ...su, frontOverhangFt: 101 }, { ...su, rearOverhangFt: -1 }, { ...su, maxSteerAngleDeg: 80.01 },
+  { ...su, maxSteerAngleDeg: 0 }, { ...su, trailer: { wheelbaseFt: 20 } }, { ...su, mysteryFt: 17 },
+  { ...su, approachAngleDeg: NaN }, { ...su, id: " " },
+])("invalid custom geometry is refused by the registered calc: %j", vehicle => {
+  const r = runPackCalc(set, { calc: "civil.swept_path", inputs: {
+    vehicle, centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 2, yFt: 0 }],
+  } });
+  expect(r.ok).toBe(false);
+});
