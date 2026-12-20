@@ -1,6 +1,9 @@
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
-import { localBounds, onMountingPlane, partToWorld, placedGeometry, sampleWallProfileMm, wallBodyProfile, partDefinition, partGroupName, wallFaceFrame, type BimElement, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import {
+  clipPolygonToConvex, hostVoidsOf, localBounds, onMountingPlane, partDefinition, partGroupName, partToWorld, placedGeometry,
+  polygonBounds, sampleWallProfileMm, signedPolygonArea, wallBodyProfile, wallFaceFrame, type BimElement, type PartInstance, type PartTypeDefinition,
+} from "@permitzip/bim-kernel";
 
 export const TREATMENT_GROUP = "Acoustic treatment";
 const label = z.string().trim().min(1).max(120);
@@ -116,6 +119,18 @@ function mountedBox(el: PartInstance, elements: Elements) {
       el.offsetMm >= baseMm - tolerance && el.offsetMm + length <= topMm + tolerance;
     if (!supported(sampleWallProfileMm(wall, left, wall.height)) || !supported(sampleWallProfileMm(wall, right, wall.height)) ||
         wallBodyProfile(wall)?.some((p) => p.atMm >= left && p.atMm <= right && !supported(p))) return null;
+    // A fitted wall outline is not evidence of continuous backing if the host has a cut behind the panel.
+    const bottom = el.offsetMm, top = bottom + length;
+    const panelFace = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: length }, { x: 0, y: length }];
+    if (hostVoidsOf(elements, wall.id).some(({ profile }) => {
+      const extent = polygonBounds(profile);
+      if (!extent || extent.max.x <= left || extent.min.x >= right) return false;
+      // Like the kernel wall body, a cut is measured above the host base sampled at the cut midpoint.
+      const base = sampleWallProfileMm(wall, (extent.min.x + extent.max.x) / 2, wall.height).baseMm;
+      if (extent.max.y + base <= bottom || extent.min.y + base >= top) return false;
+      const cut = profile.map(({ x, y }) => ({ x: x - left, y: y + base - bottom }));
+      return Math.abs(signedPolygonArea(clipPolygonToConvex(cut, panelFace))) > tolerance ** 2;
+    })) return null;
   } else {
     const plane = el.planeId ? elements[el.planeId] : undefined;
     if (def.hosting !== "ceiling" || el.host || plane?.kind !== "mounting_plane" || plane.levelId !== el.levelId ||

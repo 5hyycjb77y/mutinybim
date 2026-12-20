@@ -1,8 +1,8 @@
 /** @jest-environment node */
 import { measure, measureIn } from "@permitzip/bim-units";
 import {
-  payloadDigest, buildSheetSceneFor, evaluateScheduleV2, executeCommand, fieldProviderRegistry, libraryRowsOf, resolveGeometry, sceneToSvg, sheetProof, withUpgradePolicy,
-  type Command, type ModelState,
+  OPENING_SHAPE_KEY, OPENING_SILL_KEY, hostVoidsOf, payloadDigest, buildSheetSceneFor, evaluateScheduleV2, executeCommand, fieldProviderRegistry, libraryRowsOf, planCommit, resolveGeometry, sceneToSvg, sheetProof, withUpgradePolicy,
+  type Changeset, type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import { checkReadingFile, compareDecay, earlyTrace, octaveDecay, readFieldSummary, reviewReading, acousticPanel, listeningMap, compareListeningMaps, roomResponse, previewImpulse, exchangeTreatment, reflectionPaths, ADDON_UI, treatmentTakeoff, TREATMENT_SCHEDULE, type AcousticReport } from "@permitzip/bim-pack-architecture";
@@ -451,6 +451,61 @@ it("checks vertical support across the entire cut before matching or reflecting"
     expect(stock(changed).rows[2]?.bands).toBeNull();
     expect(roomResponse(changed, { ...study, panelIds: [panel.id] }).status).toBe("Not proven");
   }
+});
+
+it("withholds a wall panel proof and reading when a native hosted cut breaks its backing", () => {
+  const before = withSources([lab]);
+  const panel = before.elements["ac-201-W03"];
+  if (panel?.kind !== "part" || panel.host?.kind !== "wall_face") throw new Error("Missing wall panel");
+  expect(stock(before).rows[2]).toMatchObject({ basis: "Source match", bands: lab.bands });
+  const simulation = listening(before);
+  const samples = new Float32Array(1200);
+  samples[10] = 0.5;
+  samples[312] = 0.2;
+  const reading = parse({ simulation, trace: earlyTrace(samples, 24000, 10),
+    mark: { returnSample: 312, sampleCount: samples.length, panelId: panel.id } });
+  expect(reviewReading(simulation, reading).status).toBe("Timing only");
+
+  const actor = { id: "ac-test", name: "Acoustics test", kind: "human" } as const;
+  const commit = (head: ModelState, command: Command, history: readonly Changeset[] = []) => {
+    const result = withUpgradePolicy(() => true, () => planCommit(head, [], {
+      idempotencyKey: "ac-backing-test-" + command.type, baseRevision: head.revision, actor, command,
+    }, () => "2026-12-19T13:00:00.000Z", history));
+    if (!result.ok) throw new Error(result.error.message);
+    return result;
+  };
+  const openingId = "test-w03-cut";
+  const { model: holed, changeset } = commit(before, { type: "create_hosted", elementId: openingId, kind: "opening", openingType: "opening",
+    hostId: panel.host.elementId, s: panel.host.stationMm, side: panel.host.side, size: { widthMm: 100, heightMm: 100 },
+    values: { [OPENING_SILL_KEY]: panel.offsetMm + 100 } });
+  expect(hostVoidsOf(holed.elements, panel.host.elementId)).toEqual(expect.arrayContaining([expect.objectContaining({ elementId: openingId, role: "open" })]));
+  expect(stock(holed).rows[2]).toMatchObject({ basis: "Not proven / mount", bands: null });
+  expect(stock(holed).cuts).toEqual(stock(before).cuts);
+  expect(reflectionPaths(holed, study).status).toBe("Not proven");
+  const changed = roomResponse(holed, study);
+  expect(changed.status).toBe("Not proven");
+  expect(reviewReading(changed, reading).status).toBe("Not proven");
+
+  const { model: restored } = commit(holed, { type: "undo", revision: changeset.revision }, [changeset]);
+  expect(restored.elements[openingId]).toBeUndefined();
+  expect(listening(restored)).toEqual(simulation);
+  expect(reviewReading(listening(restored), reading).status).toBe("Timing only");
+});
+
+it("uses the round cut outline rather than its bounding box when checking panel backing", () => {
+  const before = withSources([lab]);
+  const panel = before.elements["ac-201-W03"];
+  if (panel?.kind !== "part" || panel.host?.kind !== "wall_face") throw new Error("Missing wall panel");
+  const command = { type: "create_hosted", elementId: "test-w03-corner", kind: "opening", openingType: "opening",
+    hostId: panel.host.elementId, s: panel.host.stationMm + 332, side: panel.host.side,
+    size: { widthMm: 80, heightMm: 80 } } as const;
+  const values = { [OPENING_SILL_KEY]: panel.offsetMm + 1200 + 32 - 40 };
+  const round = edit({ ...command, values: { ...values, [OPENING_SHAPE_KEY]: "round" } }, before);
+  expect(hostVoidsOf(round.elements, panel.host.elementId).find((cut) => cut.elementId === command.elementId)?.profile.length).toBeGreaterThan(4);
+  expect(stock(round).rows[2]).toMatchObject({ basis: "Source match", bands: lab.bands });
+  expect(listening(round)).toEqual(listening(before));
+  const rectangle = edit({ ...command, values }, before);
+  expect(stock(rectangle).rows[2]).toMatchObject({ basis: "Not proven / mount", bands: null });
 });
 
 it("rejects a box edited independently of its declared backing gap, even on a non-hit panel", () => {
