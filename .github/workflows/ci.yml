@@ -11,10 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - issue: 1129
-            commit: ea67bbaa5add92ef5678e07f92ee908417b7eba5
-          - issue: 1130
-            commit: 36df14d5f7d03a2f0e33788fa9fc14bd4e302f54
+          - issue: 1131
+            commit: 99b8d74ad6b0fe0f3a1f89717a7b6cca9c43f4af
     steps:
       - uses: actions/checkout@v7
         with:
