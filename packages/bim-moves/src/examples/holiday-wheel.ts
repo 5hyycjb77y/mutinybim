@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Synthetic scene in metres. East, north, up in Moves. RoW displays east, up, -north.
-import { paveTier, tierPoseAt } from "../../packages/bim-moves/src/geometry/tier-pave";
-import { checkTierWitness, type TierFixture, type TierJoint } from "../../packages/bim-moves/src/geometry/tier-pave-witness";
+import { paveTier, tierPoseAt } from "../geometry/tier-pave";
+import { checkTierWitness, type TierFixture, type TierJoint } from "../geometry/tier-pave-witness";
 
 export const count = 12, radius = 10, height = 13, drop = 1.25;
 export const step = 360 / count;
@@ -28,10 +28,12 @@ export function wheel(northM: number, range: readonly [number, number] = [0, 360
     requirements: [], maxDepth: 11, maxLeaves: 2048 };
 }
 
-export function pose(f: TierFixture, degrees: number) {
-  const result = tierPoseAt(f, [degrees]);
+// Static geometry only. The site anchor, heading, obstacle placement and clock live in the host.
+const assembly = wheel(4);
+export function cabinPoses(degrees: number) {
+  const result = tierPoseAt(assembly, [degrees]);
   if (!result) throw Error("Angle outside the declared turn");
-  return result.centres.map((center, i) => ({ id: f.bodies[i]!.id, centerM: toScene(center) }));
+  return result.centres.map((center, i) => ({ id: assembly.bodies[i]!.id, centerM: toScene(center) }));
 }
 
 // Evidence is bound to both the moving assembly and the receiving obstacle.

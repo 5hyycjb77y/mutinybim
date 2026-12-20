@@ -1,13 +1,12 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { check, count, drop, height, pose, radius, step, wheel } from "../../../tools/holiday-wheel/wheel";
+import { cabinPoses, check, count, drop, height, radius, step, wheel } from "../src/examples/holiday-wheel";
 import { checkTierWitness } from "../src/geometry/tier-pave-witness";
 
 describe("Holiday wheel, synthetic cabin boxes and one market crate", () => {
   test("each suspension point turns about the axle while its cabin stays plumb", () => {
-    const f = wheel(4);
     for (const angle of [0, 7.25, 30, 90, 180, 270, 359.5, 360]) {
-      const cabins = pose(f, angle);
+      const cabins = cabinPoses(angle);
       expect(cabins).toHaveLength(count);
       cabins.forEach(({ centerM: [x, up, z] }, i) => {
         const t = (angle + i * step) * Math.PI / 180;
@@ -16,7 +15,8 @@ describe("Holiday wheel, synthetic cabin boxes and one market crate", () => {
         expect(z).toBeCloseTo(0, 8);
       });
     }
-    expect(() => pose(f, 361)).toThrow();
+    expect(() => cabinPoses(361)).toThrow();
+    expect(cabinPoses(0).map(c => c.id)).toEqual(cabinPoses(180).map(c => c.id));
   });
 
   test("a crate misses both stops but blocks the turn between them", () => {
@@ -29,6 +29,7 @@ describe("Holiday wheel, synthetic cabin boxes and one market crate", () => {
     expect(lo).toBeGreaterThan(0);
     expect(hi).toBeLessThan(step);
     expect(check(wheel(0)).verdict).toBe("blocked");
+    expect(check(wheel(1.2)).verdict).toBe("not_proven");
     expect(check({ ...f, maxDepth: 0 }).verdict).toBe("not_proven");
   });
 
