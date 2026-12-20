@@ -12,7 +12,7 @@ installFirstPartyAddOns();
 test("the editable stage reopens, parks its brace and invalidates lift evidence on undo", async () => {
   const log = twoLevels("tour");
   const slice = sliceModel(log.head, { all: true }, [], [], {}, { moveLinkInventoryComplete: true });
-  const output = await runScript(roadShow, { slice, scriptHash: "sha256:road-show", values: {} });
+  const output = await runScript(roadShow, { slice, scriptHash: "sha256:road-show", values: { step: "build" } });
   expect(output.report?.[0]?.value).toMatchObject({
     alignment: "aligned", braceTravel: "clear", lift: "blocked", contacts: ["tour-brace"],
   });
@@ -29,7 +29,21 @@ test("the editable stage reopens, parks its brace and invalidates lift evidence 
   const lift: StraightMove = { partId: "tour-bar", kind: "slide", localAxis: [0, 0, 1], fromMm: 0, toMm: 4020 };
   const check = () => checkStraightMove(reopened.head, lift, []);
   expect(check().firstContactMm).toBeCloseTo(1630);
-  const park = reopened.ok({ type: "park_straight_slider", childId: "tour-brace", at: "Backstage" });
+  const rehearse = (step: string, complete = true) => runScript(roadShow, {
+    slice: sliceModel(reopened.head, { all: true }, [], [], {}, complete ? { moveLinkInventoryComplete: true } : {}),
+    scriptHash: "sha256:road-show", values: { step },
+  });
+  await expect(rehearse("backstage", false)).rejects.toThrow(/unproven/);
+  const preview = await rehearse("backstage");
+  if (preview.kind !== "edits") throw Error("Expected one parking edit");
+  const commands = preview.batches.flatMap(b => b.commands);
+  expect(commands).toEqual([{ type: "park_straight_slider", childId: "tour-brace", at: "Backstage" }]);
+  expect(preview.report?.[0]?.value).toMatchObject({ parked: "Backstage", lift: "clear" });
+  expect(check().state).toBe("blocked");
+  const park = reopened.ok({ ...commands[0]! });
+  expect(await rehearse("check")).toMatchObject({ kind: "edits", steps: 0 });
+  expect(await rehearse("backstage")).toMatchObject({ kind: "edits", steps: 0 });
+  expect((await rehearse("transport")).report?.[0]?.value).toMatchObject({ parked: "Transport", lift: "blocked" });
   expect(reopened.head.elements["tour-brace"]).toMatchObject({ position: { x: 0, y: 600 } });
   const raised = check();
   expect(raised.state).toBe("clear");
