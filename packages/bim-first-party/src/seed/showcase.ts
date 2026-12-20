@@ -201,6 +201,7 @@ import { showcaseDisciplineLabelsRoom, showcaseDisciplineLabelsSheet } from "./s
 import { showcaseSightlines } from "./showcase-sightlines";
 import { showcaseThermalShell, showcaseThermalShellSheet } from "./showcase-thermal-shell";
 import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
+import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcasePathOfTravel } from "./showcase-path-of-travel";
 import { showcaseEnvelopeCodeSheet } from "./showcase-envelope-code";
@@ -8733,6 +8734,10 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-913: an architect's linked IFC as a script reads it: rooms by number and name on their own outline, and
   // walls, windows and doors with what the file states about the envelope.
   m = runCmds(m, showcaseLinkedRoomDataSheet());
+  // Sheet G-914: a wall and a slab from an IFC file whose openings nothing fills, landed as the importer lands them:
+  // the wall's openings are its own, the slab's are holes in it.
+  m = showcaseIfcHoles(m);
+  m = runCmds(m, showcaseIfcHolesSheet());
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcasePathOfTravel(m));
   // E-203: compare a one-door scenario against the schedule without narrowing the building-wide check.
