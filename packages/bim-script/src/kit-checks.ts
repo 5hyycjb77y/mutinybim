@@ -1,3 +1,5 @@
+import { readSprinklered } from "./sprinklered";
+import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 import {
   asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
@@ -1090,6 +1092,10 @@ export const checks = {
       return checkStraightMove(model, { partId: spec.partId, kind: spec.kind, localAxis: spec.localAxis,
         fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm") }, links);
     });
+  },
+  /** Attach the current sprinkler evidence tag to every dependent code note. */
+  sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {
+    return readSprinklered(ctx, notes);
   },
   /** Test supplied faces against a 3D region without inferring a material thickness. */
   surfaceContacts({ min, max, triangles }: SurfaceContactsSpec): SurfaceContactsResult {

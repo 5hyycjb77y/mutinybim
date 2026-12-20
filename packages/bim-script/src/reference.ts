@@ -722,6 +722,8 @@ const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   curve: ["upsert_performance_curve"],
   north: ["set_true_north"],
   coupling: ["create_service_link"],
+  // Capping a run is an option on the route command, not a separate edit.
+  cap: ["route_run"],
 };
 
 function aliasesOf(type: string): readonly string[] {
@@ -3546,6 +3548,25 @@ export interface ReachableFromOptions { readonly seeds: readonly string[]; reado
 export interface RunReachability { readonly system: string | null; readonly seeds: readonly string[]; readonly reachable: readonly string[]; readonly unreachable: readonly string[]; }
 /** checks.orphanRuns: one system (id or name), and the seeds; absent seeds: every part joined to a run of the system, directly or through a fitting port. */
 export interface OrphanRunsOptions { readonly system?: string; readonly seeds?: readonly string[]; }
+export type SprinklerEvidenceState = "specified" | "drawn" | "modelled" | "tested";
+export interface SprinkleredSpec {
+  readonly sprinklered: boolean;
+  readonly state: SprinklerEvidenceState;
+  readonly source: string;
+  readonly decidedBy: string;
+  readonly reasoning: string;
+  readonly recordLocations?: string;
+}
+export interface SprinkleredReport {
+  readonly status: "missing" | "conflict" | "incomplete" | "recorded";
+  readonly determinationId: string | null;
+  readonly sprinklered: boolean | null;
+  readonly state: string | null;
+  readonly source: string | null;
+  readonly recordLocations: string | null;
+  readonly tag: string;
+  readonly notes: readonly { readonly text: string; readonly state: string | null; readonly printed: string }[];
+}
 /** Segments and fittings that reach no seed (orphans), split into segments and fittings. Ids sorted. */
 export interface OrphanRunsReport { readonly system: string | null; readonly seeds: readonly string[]; readonly orphans: readonly string[]; readonly segments: readonly string[]; readonly fittings: readonly string[]; }
 /** checks.blockingInputs: one missing input and the results it holds back (firstIds: at most 10, in run order). */
@@ -3903,7 +3924,10 @@ export interface ScriptExportRequest {
   readonly scope:
     | { readonly kind: "model" }
     | { readonly kind: "level"; readonly levelId: string }
-    | { readonly kind: "elements"; readonly ids: readonly string[] };
+    | { readonly kind: "elements"; readonly ids: readonly string[] }
+    | { readonly kind: "view"; readonly viewId: string }
+    | { readonly kind: "sheet"; readonly sheetId: string }
+    | { readonly kind: "sheets"; readonly sheetIds: readonly string[] };
   readonly label: string;
   readonly fileName?: string;
   readonly detail?: "fine" | "medium" | "coarse";
@@ -3912,9 +3936,9 @@ export interface ScriptExportRequest {
   readonly upAxis?: "y" | "z";
 }
 export interface ExportModelSpec {
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet at its paper size. */
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. */
   readonly format?: string;
-  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string };
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;
   readonly fileName?: string;
   readonly detail?: "fine" | "medium" | "coarse";

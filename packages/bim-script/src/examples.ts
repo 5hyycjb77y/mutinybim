@@ -232,6 +232,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
   {
+    name: "sprinklered-evidence",
+    title: "Station 0 sprinkler evidence on code notes",
+    builds: "Station 0 records a specified sprinklered flag if absent. Two code notes inherit the recorded evidence tag on G-165.",
+    topics: ["sprinklered", "sprinkler evidence", "code notes", "Station 0", "specified", "fire protection"],
+  },
+  {
     name: "native-space-region-options",
     title: "Generate options while keeping selected rooms",
     builds: "Read-only native placement options for the synthetic Showcase Plotter room. Copy a returned option ID and the layout digest to stage that option for normal approval.",
@@ -1020,6 +1026,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["render", "rendering", "still", "final render", "presentation render", "path tracing", "path traced", "png", "image", "flythrough", "frames", "image sequence", "zip", "download", "time of day", "exposure", "dusk", "night", "emissive", "glow", "uplight", "string lights", "fire pit", "pending", "G-029"],
   },
   {
+    name: "export-sheet-set-pdf",
+    title: "Print multiple sheets in one PDF",
+    builds: "Save one ordered vector PDF of M-201 and M-101 on Showcase, or two saved sheets on another model.",
+    topics: ["sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set"],
+  },
+  {
     name: "export-sheet-pdf",
     title: "Print a sheet to PDF",
     builds: "Save a native paper-size review PDF from Showcase M-101 or a saved sheet in your own model.",
@@ -1109,6 +1121,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Opening effective sill",
     builds: "In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and a third given its own 1500 mm sill with building.setOpeningSill (stored as opening.sill_mm), reads each with building.openingSill, and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.",
     topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit", "rough opening", "door hole", "opening.sill_mm", "building.openingSill", "building.setOpeningSill"],
+  },
+  {
+    name: "piles-and-pile-caps",
+    title: "Pile cap on piles",
+    builds: "A steel column on a 7 ft square, 3 ft deep concrete pile cap over four 16 in. piles, 40 ft long. The cap exports as an IfcFooting PILE_CAP and each pile as an IfcPile with its length.",
+    topics: ["pile", "piles", "pile cap", "four piles", "pile group", "deep foundation", "foundation", "footing", "structure", "ifc"],
   },
   {
     name: "sleeve-openings",
