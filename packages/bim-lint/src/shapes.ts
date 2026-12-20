@@ -183,7 +183,7 @@ function lineBox(a: RunPoint, b: RunPoint, half: number): Aabb {
 }
 
 /** A placed part's primitives as convex pieces. With `mount`, `drawn` is as the type draws it and each is mounted here. */
-function partPieces(el: PartInstance, drawn: readonly ResolvedPrimitive[], z: number, mount?: PartInstance["mount"]): Convex[] {
+export function partPieces(el: PartInstance, drawn: readonly ResolvedPrimitive[], z: number, mount?: PartInstance["mount"]): Convex[] {
   const world = (x: number, y: number) => partToWorld(el, { x, y });
   const pieces: Convex[] = [];
   const prims = mountedGeometry(drawn, mount);
@@ -324,7 +324,7 @@ function sectionPieceConvexes(pieces: readonly ConvexLoft[]): Convex[] {
   return pieces.filter((piece) => piece.r0.length >= 3 && piece.r0.length === piece.r1.length).map((piece) => loftConvex(piece.r0.map((q) => p3(q.x, q.y, q.z)), piece.r1.map((q) => p3(q.x, q.y, q.z))));
 }
 
-function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
+export function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
   const out: Convex[] = [];
   for (const part of parts) {
     const s = part.shape;
