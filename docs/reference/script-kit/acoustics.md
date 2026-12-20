@@ -37,7 +37,7 @@ import { acoustics, building, defineScript, documents, equipment, units } from "
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "view"] },
+  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "opening", "element_type", "view"] },
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Compare an acoustic panel remount with a stock change." });
@@ -102,7 +102,7 @@ import { acoustics, building, defineScript, documents, equipment, units } from "
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "view"] },
+  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "opening", "element_type", "view"] },
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Compare an acoustic panel remount with a stock change." });
@@ -151,7 +151,7 @@ export default defineScript({
 
 ## acoustics.paths
 
-Trace a direct line and single specular reflections on 1 to 64 selected rectangular wall panels or clouds. Supply two placed seat IDs and an assumed height above their insertion points. Include the panels, types, hosts and levels in reads. Only the selected panel boxes are tested for obstructions. Points are world mm. Paths are geometric candidates only, with no sound levels or audibility prediction.
+Trace a direct line and single specular reflections on 1 to 64 selected rectangular wall panels or clouds. Supply two placed seat IDs and an assumed height above their insertion points. Include the panels, types, hosts and levels in reads. For existing wall mounts include opening and any other registered wall cutters in reads.kinds. Only the selected panel boxes are tested for obstructions. Points are world mm. Paths are geometric candidates only, with no sound levels or audibility prediction.
 
 ```ts
 paths(ctx: ScriptContext, study: ReflectionStudy): ReflectionResult
@@ -406,7 +406,7 @@ export default defineScript({
 
 ## acoustics.reviewReading
 
-Check an exported room summary against the live seat pair, panel assignment and prediction. A marked return gives a timing residual (marked minus predicted in ms) only. The script reads unverified JSON, up to 64 KiB. Recheck the original WAV or CSV locally in the editor. Use only shareable data in scripts.
+Check an exported room summary against the live seat pair, panel assignment and prediction. Use the same reads as acoustics.paths. A marked return gives a timing residual (marked minus predicted in ms) only. The script reads unverified JSON, up to 64 KiB. Recheck the original WAV or CSV locally in the editor. Use only shareable data in scripts.
 
 ```ts
 reviewReading(ctx: ScriptContext, study: ReflectionStudy, json: string): ReadingReview
@@ -831,7 +831,7 @@ export default defineScript({
 
 ## acoustics.exchange
 
-Swap two compatible treatment types in one script application. Keeps both instance marks, gaps and backing values. Requires different types, identical cut dimensions and matching mount kinds.
+Swap two compatible treatment types in one script application. For existing wall mounts include opening and any other registered wall cutters in reads.kinds. Keeps both instance marks, gaps and backing values. Requires different types, identical cut dimensions and matching mount kinds.
 
 ```ts
 exchange(ctx: ScriptContext, first: string, second: string): void
@@ -916,7 +916,7 @@ export default defineScript({
 
 ## acoustics.takeoff
 
-Read selected panel IDs once each. Return a cut list by type, nominal single-face area, mount IDs, reports and applicability. No room prediction, isolation or noise rating.
+Read selected panel IDs once each. For existing wall mounts include opening and any other registered wall cutters in reads.kinds. Return a cut list by type, nominal single-face area, mount IDs, reports and applicability. No room prediction, isolation or noise rating.
 
 ```ts
 takeoff(ctx: ScriptContext, ids: readonly string[]): AcousticTakeoff
@@ -932,7 +932,7 @@ import { acoustics, building, defineScript, documents, equipment, units } from "
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "view"] },
+  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "opening", "element_type", "view"] },
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Compare an acoustic panel remount with a stock change." });
