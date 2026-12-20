@@ -1,6 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 import { savedSliderStatus } from "@permitzip/bim-kernel";
+import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { checkStraightMove, isMoveAnswerCurrent, linkedMoveBounds, type StraightMove } from "@permitzip/bim-moves";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
@@ -9,15 +10,23 @@ import { runScript, sliceModel } from "../src";
 
 installFirstPartyAddOns();
 
+test("a server without scripted part support refuses the kit", async () => {
+  const log = twoLevels("legacy");
+  const slice = sliceModel(log.head, { all: true }, [], []);
+  await expect(runScript(roadShow, { slice, scriptHash: "sha256:road-show", values: { step: "build" } }))
+    .rejects.toThrow(/older version/);
+  expect(log.head.elements["tour-deck-1-1"]).toBeUndefined();
+});
+
 test("the editable stage reopens, parks its brace and invalidates lift evidence on undo", async () => {
   const log = twoLevels("tour");
-  const slice = sliceModel(log.head, { all: true }, [], [], {}, { moveLinkInventoryComplete: true });
+  const slice = sliceModel(log.head, { all: true }, [], SERVER_FEATURES, {}, { moveLinkInventoryComplete: true });
   const output = await runScript(roadShow, { slice, scriptHash: "sha256:road-show", values: { step: "build" } });
   expect(output.report?.[0]?.value).toMatchObject({
     alignment: "aligned", braceTravel: "clear", lift: "blocked", contacts: ["tour-brace"],
   });
   if (output.kind !== "edits") throw Error("Expected native stage edits");
-  for (const batch of output.batches) for (const command of batch.commands) log.ok({ ...command });
+  for (const batch of output.batches) log.ok({ ...batch });
   const reopened = new Log(JSON.parse(JSON.stringify(log.head)));
   const parts = Object.values(reopened.head.elements).filter(e => e.kind === "part");
   expect(parts).toHaveLength(19);
@@ -30,17 +39,18 @@ test("the editable stage reopens, parks its brace and invalidates lift evidence 
   const check = () => checkStraightMove(reopened.head, lift, []);
   expect(check().firstContactMm).toBeCloseTo(1630);
   const rehearse = (step: string, complete = true) => runScript(roadShow, {
-    slice: sliceModel(reopened.head, { all: true }, [], [], {}, complete ? { moveLinkInventoryComplete: true } : {}),
+    slice: sliceModel(reopened.head, { all: true }, [], SERVER_FEATURES, {}, complete ? { moveLinkInventoryComplete: true } : {}),
     scriptHash: "sha256:road-show", values: { step },
   });
   await expect(rehearse("backstage", false)).rejects.toThrow(/unproven/);
   const preview = await rehearse("backstage");
   if (preview.kind !== "edits") throw Error("Expected one parking edit");
-  const commands = preview.batches.flatMap(b => b.commands);
+  expect(preview.batches).toHaveLength(1);
+  const commands = preview.batches.flatMap(b => b.commands).filter(c => c.type !== "record_determination");
   expect(commands).toEqual([{ type: "park_straight_slider", childId: "tour-brace", at: "Backstage" }]);
   expect(preview.report?.[0]?.value).toMatchObject({ parked: "Backstage", lift: "clear" });
   expect(check().state).toBe("blocked");
-  const park = reopened.ok({ ...commands[0]! });
+  const park = reopened.ok({ ...preview.batches[0]! });
   expect(await rehearse("check")).toMatchObject({ kind: "edits", steps: 0 });
   expect(await rehearse("backstage")).toMatchObject({ kind: "edits", steps: 0 });
   expect((await rehearse("transport")).report?.[0]?.value).toMatchObject({ parked: "Transport", lift: "blocked" });
