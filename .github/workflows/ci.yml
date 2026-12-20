@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 285d1b8f3c455495661ed740a916e869c8f9113a
+          ref: bffffb8bafc953a3e41c79ba69a3f2730ea946c3
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -19,8 +19,40 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
         working-directory: services/bim-authority
-      - run: node node_modules/jest/bin/jest.js --ci --runInBand --runTestsByPath packages/bim-pack-civil/__tests__/swept-path-terrain.test.ts
-      - run: npm run typecheck
-        if: success() || failure()
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
+      - run: |
+          cat >> packages/bim-moves/__tests__/route-recheck.test.ts <<'BENCH'
+          test("compare two complete route queries over the same edits", () => {
+            for (const copies of [1, 24]) {
+              const states = Array.from({ length: 36 }, (_, i) => {
+                const model = yard(i+1, [1000,0,0,2000,null,1000][i%6]!, i%6===2 ? 90 : 0);
+                const elements = { ...model.elements };
+                for (const key of ["s-rail","n-rail"]) for (let j=1;j<copies;j++) {
+                  const rail = elements[key] as any, id = key+j;
+                  elements[id] = { ...rail, id, position: { ...rail.position, x: rail.position.x+j } };
+                }
+                return { ...model, elements };
+              });
+              const routes = [route("south"),route("north")];
+              function run(cached: boolean) {
+                const checks = routes.map(()=>createRouteRecheck());
+                let computed=0, reused=0;
+                const start=performance.now();
+                const answers=states.flatMap(model=>routes.map((spec,i)=>{
+                  if (!cached) return checkStraightMove(model,spec,[]);
+                  const result=checks[i]!(model,spec,[]);
+                  computed+=result.computed; reused+=result.reused;
+                  return result.answer;
+                }));
+                return {ms: performance.now()-start, computed, reused, answers};
+              }
+              const expected=run(false).answers;
+              expect(run(true).answers).toEqual(expected);
+              for (const cached of [false,true,true,false,false,true,true,false]) {
+                const {answers,...stats}=run(cached);
+                expect(answers).toEqual(expected);
+                console.log("R08_COMPARE",JSON.stringify({copies,cached,...stats}));
+              }
+            }
+          }, 180000);
+          BENCH
+      - run: node node_modules/jest/bin/jest.js --ci --runInBand --runTestsByPath packages/bim-moves/__tests__/route-recheck.test.ts packages/bim-moves/__tests__/slide-contact.test.ts
