@@ -212,7 +212,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
     {!current && <Unproven>check bands and timing. Preview needs all six coefficients in 0–1 and returns inside 100 ms.</Unproven>}
     <div className="flex flex-wrap gap-1">
       <Button size="sm" disabled={!current || reading} onClick={() => current && play(current, 'current')}>Play current</Button>
-      {previous && <Button size="sm" variant="outline" onClick={() => play(previous, 'A')}>Play A</Button>}
+      {previous && <Button size="sm" variant="outline" disabled={reading} onClick={() => play(previous, 'A')}>Play A</Button>}
       <Button size="sm" variant="outline" disabled={!current || reading} onClick={() => { stop(); pin({ pair: response, map: seatMap?.map }) }}>{pinned ? 'Replace A' : 'Pin A'}</Button>
       {playing && <Button size="sm" variant="outline" onClick={stop}>Stop</Button>}
     </div>
@@ -234,6 +234,9 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
           <Button key={v} size="sm" disabled={!loop.heardBoth} variant="outline" onClick={() => setVote(v)}>{v}</Button>)}</div>
       </>}
       {vote && <p role="status">{vote} · X = {loop.flip ? 'current' : 'A'}, Y = {loop.flip ? 'A' : 'current'}. Personal preference only.</p>}
+      {(!loop.blind || vote) && previous && current && <p>{previous.samples.every((value, i) => value === current.samples[i])
+        ? 'A and B use identical simulated impulses for this seat pair.'
+        : 'The simulated impulses differ for this seat pair. You may hear little or no change.'}</p>}
     </>}
     <p role="status" className="break-words">{playing ? 'Playing ' + playing : voice || 'Built-in test bursts'} · {pinned ? previous ? baseline?.setup === setup ? 'A pinned. Exchange panels below.' : 'A is pinned. B is current.' : 'No matching preview for A.' : 'Pin A before exchanging panels.'}</p>
     <Label className="flex flex-col items-stretch gap-1 text-xs">Optional dry voice · mono WAV
@@ -290,7 +293,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
           </div>}
           {summary.trace && capture?.wave && <>
             <Timeline trace={summary.trace} response={response} frames={capture.wave.samples.length} />
-            <Button size="sm" variant="outline" onClick={() => play(capture.wave!, 'imported impulse')}>Play through import</Button>
+            <Button size="sm" variant="outline" disabled={reading} onClick={() => play(capture.wave!, 'imported impulse')}>Play through import</Button>
           </>}
           {summary.decay && <table className="w-full text-right tabular-nums">
             <caption>Imported decay · seconds</caption>

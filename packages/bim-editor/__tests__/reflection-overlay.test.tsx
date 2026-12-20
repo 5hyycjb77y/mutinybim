@@ -2,8 +2,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createShowcaseDemoModel } from '@permitzip/bim-first-party/seed'
 import { DEFAULT_GROUP_ID, executeCommand, withUpgradePolicy, type Command, type ModelState } from '@permitzip/bim-kernel'
-import { readFieldSummary } from '@permitzip/bim-pack-architecture'
+import { exchangeTreatment, readFieldSummary } from '@permitzip/bim-pack-architecture'
 import { ReflectionOverlay } from '../src/editor/architecture/ReflectionOverlay'
+
+jest.mock('../src/editor/architecture/response-audio', () => ({
+  ...jest.requireActual('../src/editor/architecture/response-audio'),
+  listeningLoop: async () => () => undefined,
+}))
 
 // Build the full Showcase fixture once, outside the timed interaction with the overlay.
 const model = createShowcaseDemoModel('room-response')
@@ -52,6 +57,17 @@ it('preserves a checked recording and A through invalid geometry or a changed se
   expect(readFieldSummary(json).notes).toBe('測定')
   expect(json).toBe(JSON.stringify(JSON.parse(json)))
 
+  let finish!: (buffer: ArrayBuffer) => void
+  const pending = new Promise<ArrayBuffer>((resolve) => { finish = resolve })
+  fireEvent.change(screen.getByLabelText(/Optional dry voice/), {
+    target: { files: [{ ...shortImpulse(), arrayBuffer: () => pending }] },
+  })
+  for (const label of ['Play current', 'Play A', 'Play through import', 'Loop A/B', 'Blind X/Y']) {
+    expect((screen.getByText(label) as HTMLButtonElement).disabled).toBe(true)
+  }
+  await act(async () => { finish(await shortImpulse().arrayBuffer()) })
+  expect((screen.getByText('Play A') as HTMLButtonElement).disabled).toBe(false)
+
   const edits: Command[] = [
     { type: 'assign_elements_to_group', ids: ['seat-201-S2'], groupId: DEFAULT_GROUP_ID },
     { type: 'set_parameters', scope: 'instance', id: 'ac-201-W03', values: { ac_gap: null } },
@@ -69,6 +85,34 @@ it('preserves a checked recording and A through invalid geometry or a changed se
     expect(screen.getByTestId('listening-map')).toBeTruthy()
     expect(screen.getByText('Play through import')).toBeTruthy()
     expect(download()).toBe(original)
+  }
+})
+
+it('reports the selected pair’s simulated change in A/B and only after a blind vote in X/Y', async () => {
+  const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
+  const overlay = (state: ModelState) => <ReflectionOverlay model={state} viewer={viewer}
+    services={{ editBlocked: null, submit: () => null }} close={() => undefined} />
+  const { rerender } = render(overlay(model))
+  fireEvent.click(screen.getByText('Room response'))
+  fireEvent.click(screen.getByText('Pin A'))
+  const swap = withUpgradePolicy(() => true, () => executeCommand(model, {
+    type: 'batch_edits', label: 'Swap', commands: exchangeTreatment(model, 'ac-201-W03', 'ac-201-W04'),
+  }))
+  if (!swap.ok) throw new Error(swap.error.message)
+  rerender(overlay(swap.model))
+  const original = window.AudioContext
+  try {
+    window.AudioContext = jest.fn(() => ({ resume: async () => undefined, close: async () => undefined })) as unknown as typeof AudioContext
+    await act(async () => { fireEvent.click(screen.getByText('Blind X/Y')) })
+    expect(screen.queryByText(/simulated impulses differ/i)).toBeNull()
+    fireEvent.click(screen.getByText('Y'))
+    fireEvent.click(screen.getByText('No difference'))
+    expect(screen.getByText(/simulated impulses differ/i)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Listener'), { target: { value: 'seat-201-S2' } })
+    await act(async () => { fireEvent.click(screen.getByText('Loop A/B')) })
+    expect(screen.getByText(/identical simulated impulses/i)).toBeTruthy()
+  } finally {
+    window.AudioContext = original
   }
 })
 
