@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { executeCommand, type ModelState } from "@permitzip/bim-kernel";
 import { defineScript, runScript, sliceModel, workcells } from "@permitzip/bim-script";
@@ -27,8 +27,14 @@ test("G-440 withdraws a stale answer and agrees with the script after reloading 
   const part = before.elements[child];
   if (part?.kind !== "part") throw Error("Missing G-440 shuttle");
   const { rerender } = render(<SavedSliderCard model={before} part={part} />);
-  const check = () => fireEvent.click(screen.getByRole("button", { name: "Check travel" }));
-  check();
+  const check = async () => {
+    // The click starts a lazy import. Flush its React update before querying the receipt.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Check travel" }));
+      await import("@permitzip/bim-moves");
+    });
+  };
+  await check();
   expect(await screen.findByText("Not proven")).toBeTruthy();
   expect(await read(before)).toEqual({ state: "not-proven", first: null, contacts: [] });
   const edit = executeCommand(before, { type: "move_elements", ids: [post], delta: { x: 0, y: -450 } });
@@ -39,7 +45,7 @@ test("G-440 withdraws a stale answer and agrees with the script after reloading 
   rerender(<SavedSliderCard model={after} part={saved} />);
   expect(screen.queryByText("Not proven")).toBeNull();
   expect(screen.getByText("Not checked for this revision.")).toBeTruthy();
-  check();
+  await check();
   expect(await screen.findByText("Blocked")).toBeTruthy();
   expect(screen.getByText(/POST-1: 1,140 mm to 1,660 mm/)).toBeTruthy();
   expect(screen.getByText("First contact is not known.")).toBeTruthy();
