@@ -1,6 +1,21 @@
 /** @jest-environment node */
 import { boxConvex, p3, penetration } from "../src/geometry/convex";
 
+test("aligned boxes skip the length calculation for parallel edges", () => {
+  const a = boxConvex({ min: p3(0, 0, 0), max: p3(10, 10, 10) });
+  const b = boxConvex({ min: p3(8, 3, 4), max: p3(18, 13, 14) });
+  const lengths = jest.spyOn(Math, "hypot");
+  try {
+    const depth = penetration(a, b);
+    const calls = lengths.mock.calls.length;
+    expect(depth).toBe(2);
+    // Of the nine edge pairs, only six have a nonzero cross product.
+    expect(calls).toBeLessThanOrEqual(6);
+  } finally {
+    lengths.mockRestore();
+  }
+});
+
 test.each([1, -1])("parallel edge pairs with direction %i leave face overlap unchanged", (sign) => {
   const a = boxConvex({ min: p3(0, 0, 0), max: p3(10, 10, 10) });
   const b = boxConvex({ min: p3(8, 3, 4), max: p3(18, 13, 14) });
