@@ -686,6 +686,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
   },
   {
+    name: "electrical-outage",
+    title: "Electrical outage",
+    builds: "A panel MDP feeding HP-1, which feeds a rooftop unit and an office lighting circuit, then opens MDP-1,3,5 with ctx.read(\"electrical.outage\") and reports the panels, loads and rooms that lose power and what stays on (a battery-pack light) and why.",
+    topics: ["electrical", "outage", "open breaker", "fed from", "what loses power", "rooms", "mechanical equipment", "electrical.outage", "add-on read"],
+  },
+  {
+    name: "standby-sources",
+    title: "Standby sources",
+    builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches.",
+    topics: ["electrical", "generator", "transfer switch", "ats", "ups", "inverter", "standby", "emergency", "life safety", "one-line", "electrical.standby", "add-on read"],
+  },
+  {
     name: "school-lighting",
     title: "School lighting minimum",
     builds: "Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.",

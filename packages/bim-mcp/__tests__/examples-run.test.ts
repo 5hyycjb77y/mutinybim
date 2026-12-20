@@ -92,6 +92,46 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  // E-201's outage note sends a person here: opening MDP-1,3,5 (the feeder to HP-1) darkens HP-1 and what it feeds.
+  it("electrical-outage with showcase opens MDP-1,3,5 on the Showcase, names what goes dark room by room, and changes nothing", async () => {
+    const start = freshShowcase();
+    const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["electrical-outage"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true } });
+    expect(run.preview?.status).toBe("reported");
+    expect(run.model.revision).toBe(start.revision);
+    const report = run.preview?.report as { label: string; value: unknown }[];
+    const value = <T>(label: string) => report.find((r) => r.label === label)?.value as T;
+    expect(value<string>("Opened")).toBe("MDP-1,3,5");
+    expect(value<{ name: string }[]>("Equipment that loses supply").map((p) => p.name)).toEqual(expect.arrayContaining(["HP-1", "SD-RTU-1"]));
+    const lost = value<{ name: string; category: string }[]>("Loads that go dark");
+    expect(lost.find((p) => p.name === "RTU-1")?.category).toBe("mechanical_equipment");
+    expect(lost.map((p) => p.name)).toContain("WH-1");
+    // The Showcase's emergency luminaires and exit signs carry battery packs: they stay on, and say why.
+    expect(value<{ why: string }[]>("Stays on").length).toBeGreaterThan(0);
+    expect(value<{ room: string }[]>("Rooms that lose service").length).toBeGreaterThan(0);
+  }, 120_000);
+
+  // E-201's standby note sends a person here: the data hall has generators and UPS modules, and the emergency lights carry their own batteries.
+  it("standby-sources with showcase checks the Showcase's emergency lights and exit signs and changes nothing", async () => {
+    const start = freshShowcase();
+    const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["standby-sources"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true } });
+    expect(run.preview?.status).toBe("reported");
+    expect(run.model.revision).toBe(start.revision);
+    const report = run.preview?.report as { label: string; value: unknown }[];
+    const value = <T>(label: string) => report.find((r) => r.label === label)?.value as T;
+    const sources = value<{ id: string; kind: string }[]>("Standby sources");
+    expect(sources.filter((s) => s.kind === "generator").map((s) => s.id).sort()).toEqual(["dc-gen-a", "dc-gen-b"]);
+    expect(sources.filter((s) => s.kind === "ups").map((s) => s.id).sort()).toEqual([
+      "dc-ups-a1", "dc-ups-a2", "dc-ups-b1", "dc-ups-b2",
+    ]);
+    const counts = value<{ traced: number; onOwnBattery: number; untraced: number }>("Emergency loads");
+    expect(counts.traced).toBe(0);
+    expect(counts.onOwnBattery).toBeGreaterThan(0);
+    const details = value<{ sample: unknown[]; omitted: number }>("Not traced to a standby source");
+    expect(details.sample).toHaveLength(Math.min(5, counts.untraced));
+    expect(details.sample.length + details.omitted).toBe(counts.untraced);
+    expect(report.map((r) => r.label)).not.toContain("more");
+  }, 120_000);
+
   it("finds, calibrates and reopens the example plan on the starter level without duplicating it", async () => {
     const place = referenceTopic("Imports")!.example;
     const list = referenceTopic("documents.underlays")!.example;
