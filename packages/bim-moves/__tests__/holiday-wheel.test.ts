@@ -1,7 +1,16 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { cabinPoses, check, count, drop, height, radius, step, wheel } from "../src/examples/holiday-wheel";
+import { barHigh, barLow, cabinPoses, check, count, drop, height, radius, stageLift, step, wheel } from "../src/examples/holiday-wheel";
 import { checkTierWitness } from "../src/geometry/tier-pave-witness";
+
+test("the stage bar clears its two stops but needs the brace moved before the lift", () => {
+  for (const h of [barLow, barHigh]) expect(check(stageLift(false, [h, h])).verdict).toBe("clear");
+  const held = check(stageLift(false));
+  expect(held.verdict).toBe("blocked");
+  expect(held.contact).toMatchObject({ body: "Lighting bar", obstacle: "Transport brace" });
+  expect(checkTierWitness(held.witness, stageLift(true)).status).toBe("rejected");
+  expect(check(stageLift(true)).verdict).toBe("clear");
+});
 
 describe("Holiday wheel, synthetic cabin boxes and one market crate", () => {
   test("each suspension point turns about the axle while its cabin stays plumb", () => {

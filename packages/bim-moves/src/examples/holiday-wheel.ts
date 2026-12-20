@@ -28,6 +28,21 @@ export function wheel(northM: number, range: readonly [number, number] = [0, 360
     requirements: [], maxDepth: 11, maxLeaves: 2048 };
 }
 
+// Local to the stage, with the same east/north/up convention as the wheel.
+// These boxes are puzzle pieces, not a model of lifting hardware.
+export const barLow = 1.32, barHigh = 5.34;
+export function stageLift(parked: boolean, range: readonly [number, number] = [barLow, barHigh]): TierFixture {
+  const north = parked ? 0.6 : -0.95;
+  return {
+    drivers: [{ id: "Lift", unit: "m", range }],
+    joints: [{ id: "Batten", kind: "P", axis: 2, parent: -1, at: [0, -0.95, 0],
+      offset: 0, terms: [{ kind: "direct", driver: 0, factor: 1 }] }],
+    bodies: [{ id: "Lighting bar", frame: 0, center: [0, 0, 0], half: [2.94, 0.12, 0.1] }],
+    obstacles: [{ id: "Transport brace", min: [-3.45, north - 0.14, 3.05], max: [3.45, north + 0.14, 3.45] }],
+    requirements: [], maxDepth: 9, maxLeaves: 512,
+  };
+}
+
 // Static geometry only. The site anchor, heading, obstacle placement and clock live in the host.
 const assembly = wheel(4);
 export function cabinPoses(degrees: number) {
