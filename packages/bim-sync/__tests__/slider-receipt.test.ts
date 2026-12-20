@@ -45,7 +45,11 @@ if (phase === "restart") {
     expect(messages.map(m=>m.type)).toContain("welcome");
     expect(hub.everyoneReads(PARTS_SAVED_SLIDER_FEATURE)).toBe(false);
     const command=mode==="detach"?{type:"set_straight_slider",childId,attachment:null}:{type:"undo",revision:before.revision};
-    const result=await send(host,command,"older-"+mode);
+    const idempotencyKey="older-peer-"+mode;
+    await hub.handle(conn,JSON.stringify({type:"command",request:{actor:avery,baseRevision:before.revision,command,idempotencyKey}}));
+    await settle();
+    const result=messages.find(m=>m.type==="outcome"&&m.idempotencyKey===idempotencyKey)?.outcome;
+    expect(result).toBeDefined();
     console.log("compatibility",mode,result.status,savedSliderStatus(await host.main.store.head(),childId).state);
     expect(result.status).not.toBe("committed");
     expect(canonicalJson(await host.main.store.head())).toEqual(canonicalJson(before));
