@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+// Synthetic scene in metres. East, north, up in Moves. RoW displays east, up, -north.
+import { paveTier, tierPoseAt } from "../../packages/bim-moves/src/geometry/tier-pave";
+import { checkTierWitness, type TierFixture, type TierJoint } from "../../packages/bim-moves/src/geometry/tier-pave-witness";
+
+export const count = 12, radius = 10, height = 13, drop = 1.25;
+export const step = 360 / count;
+export const cabinHalf = [0.9, 0.82, 0.88] as const;
+export const toScene = ([x, y, z]: readonly number[]): [number, number, number] => [x!, z!, -y!];
+
+// A single obstacle at the midpoint of the boarding step. Both parked poses miss it.
+export function wheel(northM: number, range: readonly [number, number] = [0, 360]): TierFixture {
+  if (!Number.isFinite(northM)) throw Error("Expected a finite northing");
+  const joints: TierJoint[] = [
+    { id: "Axle", parent: -1, kind: "R", axis: 1, at: [0, 0, height], offset: 0,
+      terms: [{ kind: "direct", driver: 0, factor: -1 }] },
+  ];
+  const bodies = Array.from({ length: count }, (_, i) => {
+    const a = 2 * Math.PI * i / count;
+    const id = "Cabin " + String(i + 1).padStart(2, "0");
+    joints.push({ id, parent: 0, kind: "plumb", axis: 2, offset: drop, terms: [],
+      at: [radius * Math.sin(a), 0, -radius * Math.cos(a)] });
+    return { id, frame: i + 1, center: [0, 0, 0] as const, half: cabinHalf };
+  });
+  const x = radius * Math.sin(Math.PI / count);
+  return { drivers: [{ id: "Wheel", unit: "deg", range }], joints, bodies,
+    obstacles: [{ id: "Market crate", min: [x - 0.6, northM - 0.65, 0], max: [x + 0.6, northM + 0.65, 2.5] }],
+    requirements: [], maxDepth: 11, maxLeaves: 2048 };
+}
+
+export function pose(f: TierFixture, degrees: number) {
+  const result = tierPoseAt(f, [degrees]);
+  if (!result) throw Error("Angle outside the declared turn");
+  return result.centres.map((center, i) => ({ id: f.bodies[i]!.id, centerM: toScene(center) }));
+}
+
+// Evidence is bound to both the moving assembly and the receiving obstacle.
+export function check(f: TierFixture) {
+  const answer = paveTier(f);
+  const verified = checkTierWitness(answer.witness, f);
+  if (verified.status !== "ok") throw Error("Could not verify travel: " + verified.reason);
+  return { ...verified.summary, witness: answer.witness };
+}
