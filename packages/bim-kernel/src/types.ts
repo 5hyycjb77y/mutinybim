@@ -194,6 +194,86 @@ export interface ImportProvenance {
   /** Source parts folded into this one record by the import rule. Older imports only identify the whole. */
   readonly ifcPartGlobalIds?: readonly string[];
   readonly source?: string;
+  /**
+   * Every property set and quantity set the file gave the object, its type's first, kept as the file has them when
+   * it converted to a native element (`import/kept-sets.ts`). A set several elements of the import carry alike is
+   * stored once, on an `ifc_set` record, and stands here as `{ shared: <its id> }`. Read through `keptSetsOf`. Fields
+   * the model maps are read from these too, but an edit changes the field, not this copy.
+   */
+  readonly ifcSets?: readonly IfcKeptSetEntry[];
+  /**
+   * A fingerprint of the element as it landed, taken without its provenance. The kept quantity sets describe that
+   * shape: once the element no longer matches it, they are no longer written to IFC (`keptSetsCurrent`).
+   */
+  readonly ifcSetsOf?: string;
+}
+
+/** A text, number or truth value as a file gives it in a property. */
+export type IfcKeptScalar = string | number | boolean;
+
+/**
+ * How a number is measured, as the file says. `measure`: the IFC measure type it is written as (`IFCLENGTHMEASURE`,
+ * `IFCLABEL`). `unit`: the bim-units code its number is in, when the file settles one; a number whose measure has a
+ * unit the file doesn't settle keeps the file's number and no `unit`.
+ */
+export interface IfcKeptMeasure {
+  readonly measure?: string;
+  readonly unit?: string;
+}
+
+/** What one property or quantity holds, kept as the file writes it: one value, a list, a range, a choice, a table or a group of properties. */
+export type IfcKeptValue =
+  | (IfcKeptMeasure & { readonly kind: "single"; readonly value: IfcKeptScalar | null })
+  | (IfcKeptMeasure & { readonly kind: "list"; readonly values: readonly IfcKeptScalar[] })
+  | (IfcKeptMeasure & { readonly kind: "bounded"; readonly lower?: IfcKeptScalar; readonly upper?: IfcKeptScalar; readonly setPoint?: IfcKeptScalar })
+  | (IfcKeptMeasure & {
+      readonly kind: "enumerated";
+      readonly values: readonly IfcKeptScalar[];
+      /** The enumeration the values are chosen from, when the file names one. */
+      readonly enumeration?: { readonly name: string; readonly choices: readonly IfcKeptScalar[] };
+    })
+  | {
+      readonly kind: "table";
+      readonly defining: readonly IfcKeptScalar[];
+      readonly defined: readonly IfcKeptScalar[];
+      readonly definingMeasure?: IfcKeptMeasure;
+      readonly definedMeasure?: IfcKeptMeasure;
+      readonly expression?: string;
+      /** IFC4's `CurveInterpolation` (`LINEAR`, `LOG_LINEAR`, …). */
+      readonly interpolation?: string;
+    }
+  | { readonly kind: "complex"; readonly usage?: string; readonly properties: readonly IfcKeptProperty[] }
+  | {
+      readonly kind: "quantity";
+      /** The quantity's kind: `length`, `area`, `volume`, `weight`, `time`, `count` or `number` (IFC4.3's IfcQuantityNumber). */
+      readonly quantity: IfcKeptQuantityKind;
+      readonly value: number;
+      readonly unit?: string;
+      readonly formula?: string;
+    };
+
+export type IfcKeptQuantityKind = "length" | "area" | "volume" | "weight" | "time" | "count" | "number";
+
+export interface IfcKeptProperty {
+  readonly name: string;
+  readonly description?: string;
+  readonly value: IfcKeptValue;
+}
+
+/** A property set (`properties`) or quantity set (`quantities`) as the file gives it. */
+/** What a kept-set list holds where a set shared by several imported elements stands: its `ifc_set` record's id. */
+export interface IfcKeptSetRef {
+  readonly shared: string;
+}
+
+/** A kept set, or a reference to a shared one, as an element's `provenance.ifcSets` stores it. */
+export type IfcKeptSetEntry = IfcKeptSet | IfcKeptSetRef;
+
+export interface IfcKeptSet {
+  readonly name: string;
+  readonly kind: "properties" | "quantities";
+  readonly description?: string;
+  readonly properties: readonly IfcKeptProperty[];
 }
 
 export interface ClassifiedCore {
@@ -330,6 +410,15 @@ export interface GridLine extends ModelElementBase, ElementCore {
   readonly end: Vec2;
 }
 
+/**
+ * A corner of a beam's or column's own cross-section outline, mm (`elements/member-section.ts`):
+ * a beam's across its line (x to its left, y up from its top), a column's in plan around its point.
+ */
+export interface SectionPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface Column extends ModelElementBase, ElementCore {
   readonly kind: "column";
   /** Writers send a known material; a newer peer's (`timber`, `masonry`) is kept. */
@@ -338,6 +427,12 @@ export interface Column extends ModelElementBase, ElementCore {
   readonly size: Vec2;
   /** Unconnected or level-tied height, mm. Absent on older records (falls back to storey height). */
   readonly height?: number;
+  /**
+   * Its own plan section, one closed outline with no holes (an imported I or H), in its turned axes around
+   * `position`. `size` stays its outer box, which is what a reader that can't use an outline draws. Counts only
+   * while `size` matches its box (`memberSectionOutline`). Absent: a rectangle of `size`.
+   */
+  readonly sectionOutline?: readonly SectionPoint[];
 }
 
 /** Default cross-section width for a plain rectangular beam when neither the beam nor its type specifies one, mm. */
@@ -354,6 +449,12 @@ export interface Beam extends ModelElementBase, ElementCore {
   readonly widthMm?: number;
   /** Cross-section depth, mm. Absent on older records (falls back to type size or 400 mm). */
   readonly depthMm?: number;
+  /**
+   * Its own cross-section, one closed outline with no holes (an imported I, L or angle), across its line, y up. The
+   * outline's top is placed at the beam's line, whatever height it was drawn at (`beamSectionFromTop`). `widthMm` / `depthMm` stay its outer box, which is what a reader that can't use an outline draws.
+   * Counts only while they match its box (`memberSectionOutline`). Absent: a rectangle of `widthMm` × `depthMm`.
+   */
+  readonly sectionOutline?: readonly SectionPoint[];
 }
 
 /** One level's piece of a vertical riser. All pieces sharing `riserId` are one riser through the building. */
@@ -509,6 +610,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly served?: Readonly<Record<string, ElementId>>;
   /** Served-from links this part is the source of, in the order they were made. */
   readonly feeds?: readonly ElementId[];
+  /** One straight run this hardware bears against. A contact declaration, never a network port or motion constraint. */
+  readonly supportedRunId?: ElementId;
   /** The slab or roof it stands on (spatial.ts). Authored. */
   readonly host?: PartHost;
   /** Curb or rail height between its host and its base, mm. Authored. */

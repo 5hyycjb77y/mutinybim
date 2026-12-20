@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { discardBranchChanges, type BranchBase } from "./discard-branch-changes";
 import { canonicalJson } from "./canonical";
+import { IFC_SET_KIND, sharedKeptSetIds } from "./import/kept-sets";
 import { unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
 import { TrackedReader, requireKind } from "./model";
@@ -71,8 +72,9 @@ import { PACK_PARAMETER_KEY, resolveConnectors } from "./parts";
 import { topTieOf } from "./placement/top-tie";
 import { hostedIds } from "./qto/hosted";
 import { partTypeFor, retypeParts } from "./part-retype";
+import { ELEMENT_ID_MAX_LENGTH } from "./ids";
 
-const idSchema = z.string().min(1).max(200);
+const idSchema = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 const vec2Schema = z.object({ x: z.number().finite(), y: z.number().finite() });
 const PARAM_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
@@ -263,6 +265,12 @@ export interface MergeLanding {
   readonly remove: readonly Connection[];
   /** Optional merged model settings landed alongside or instead of element writes (#828). */
   readonly settings?: ModelSettings;
+  /**
+   * Writes the receiving line already stores exactly as written (a rebase carrying a branch's own
+   * unchanged record): the landing starts from them, so a problem they already had stays open
+   * instead of refusing (`landMergePart`).
+   */
+  readonly asStored?: readonly ElementId[];
 }
 
 const NO_INTENTS = (): IntentPredicate[] => [];
@@ -674,7 +682,7 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
     if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts`, [id]);
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
     if (reader.find(newId) || ids.includes(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
-    const { links: _connected, served: _served, feeds: _feeds, ...unconnected } = src;
+    const { links: _connected, served: _served, feeds: _feeds, supportedRunId: _support, ...unconnected } = src;
     const values = unlinkedCopyValues(src.values);
     working[newId] = {
       ...unconnected,
@@ -796,6 +804,22 @@ function zonesNaming(model: ModelState, removed: ReadonlySet<ElementId>): Zone[]
   );
 }
 
+/**
+ * A shared imported IFC set (`ifc_set`) goes only once no element that stays names it: deleting it would take the
+ * set off every element that does, and out of their IFC export, without a word. Whatever the policy: cascading to
+ * the elements would delete walls for a property set. A set no element names any more may go.
+ */
+function refuseNamedKeptSets(model: ModelState, removed: ReadonlySet<ElementId>): void {
+  const sets = [...removed].filter((id) => String(model.elements[id]?.kind) === IFC_SET_KIND);
+  if (sets.length === 0) return;
+  const going = new Set(sets);
+  const naming = elementValues(model.elements).filter((el) => !removed.has(el.id) && sharedKeptSetIds(el).some((id) => going.has(id)));
+  if (naming.length === 0) return;
+  const names = naming.slice(0, 5).map((el) => label(el));
+  const these = sets.length === 1 ? "this set" : "these sets";
+  refuse("has_dependents", `Nothing deleted: ${plural(naming.length, "imported element")} (${names.join(", ")}${naming.length > 5 ? ", …" : ""}) still ${naming.length === 1 ? "keeps" : "keep"} ${these} from ${naming.length === 1 ? "its" : "their"} IFC file, and would lose ${sets.length === 1 ? "it" : "them"} from ${naming.length === 1 ? "its" : "their"} data and IFC export. Delete those elements first; once none keeps it, a set may go.`, [...naming.map((el) => el.id), ...sets]);
+}
+
 function deleteElements(model: ModelState, command: Extract<PartCommand, { type: "delete_elements" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const ids = uniqueIds(command.ids, "delete");
@@ -808,6 +832,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       refuse("invalid_value", `${el.name} is the model's only level, and everything is drawn on a level. Add another level first, then delete this one (or rename it)`, [el.id]);
     }
   }
+  refuseNamedKeptSets(model, plan.removed);
   let runPlan = planRunDelete(reader, plan.removed);
   const servicePlan = planServiceDelete(reader, plan.removed);
   const cutsOutside = [

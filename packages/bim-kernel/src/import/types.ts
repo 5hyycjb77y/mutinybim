@@ -1,5 +1,5 @@
 import type { Measure, Quantity, UnitFor } from "@permitzip/bim-units";
-import type { BimElement, ElementId, ParamValue, RunSize, Vec2 } from "../types";
+import type { BimElement, ElementId, IfcKeptSet, ParamValue, RunSize, Vec2 } from "../types";
 import type { PartExportClass } from "../parts";
 import type { VerticalJustification } from "../placement/geometric";
 import type { PipeDesign } from "../routing/pipe/design";
@@ -25,6 +25,11 @@ export interface ImportExtrusion {
   readonly along: ImportPoint;
   /** Set when the profile is a circle: its centre and radius. */
   readonly circle?: { readonly centre: ImportPoint; readonly radius: number };
+  /**
+   * A beam's or column's: the world point its solid is placed at, the origin of the profile's plane. Its section is
+   * drawn around it, maybe off-centre, so it is the member's line (a beam's) or point (a column's) in the file.
+   */
+  readonly origin?: ImportPoint;
   /** Set when the profile is a rectangle: its two side lengths (first along the profile's own x). */
   readonly rectangle?: { readonly x: number; readonly y: number };
   /** Holes cut through the profile, each an outline in world space on the profile's plane. Set only when every hole was read. */
@@ -295,6 +300,10 @@ export interface ImportProduct {
    * exporter wrote says it for a beam). Absent: the file doesn't say.
    */
   readonly lineFace?: VerticalJustification;
+  /** The sender used a nominal profile. Verify the actual corners before restoring a catalogue member. */
+  readonly catalogueProfile?: boolean;
+  /** A verified reference line, with no solid and at most one stated section dimension. Null if claimed but unverified. */
+  readonly memberAxis?: { readonly ends: readonly [ImportPoint, ImportPoint]; readonly widthMm?: number; readonly depthMm?: number } | null;
   /** A beam's stated section, distinct from its instance name or tag. */
   readonly sectionName?: string;
   /**
@@ -304,6 +313,12 @@ export interface ImportProduct {
   readonly statedClassId?: string;
   /** Property and quantity sets, by set name then property name. */
   readonly properties: Readonly<Record<string, Readonly<Record<string, ParamValue>>>>;
+  /**
+   * Every property set and quantity set the file gives it, its type's first, with lists, ranges, choices, tables
+   * and quantities as the file writes them. A converted element keeps them (`provenance.ifcSets`); a set several
+   * converted elements carry alike is stored once. Absent: the file gives none.
+   */
+  readonly keptSets?: readonly IfcKeptSet[];
   /** Effective IFC enum attributes, separate from property sets. The reader resolves precedence between an occurrence and its type. */
   readonly enumAttributes?: Readonly<Record<string, { readonly value: string; readonly userDefined?: string }>>;
   /** Measured occurrence attributes, by schema name and in canonical SI. Separate from property sets. */
