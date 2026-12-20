@@ -2,7 +2,9 @@
 import { DEFAULT_SETTINGS, elementTypeValue, readClassifiedElement, readCoreElement, type BimElement, type ModelState, type ParamValue } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { linkedMoveBounds, checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-moves";
-import { checks, defineScript, parts, runScript, searchReference, sliceModel, units } from "../src";
+import { showcaseSavedSliderSheet } from "../../bim-first-party/src/seed/showcase-saved-slider";
+import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { checks, defineScript, parts, runScript, searchReference, sliceModel, units, workcells } from "../src";
 installFirstPartyAddOns();
 const request:StraightMove={partId:"carriage",kind:"slide",localAxis:[1,0,0],fromMm:0,toMm:2000};
 /** A complete native-only model with no linked models: the inventory these tests attest. */
@@ -287,6 +289,32 @@ it.each(["rail and shoe", "part collision", "check travel"])("finds the saved sl
 });
 
 describe("link inventory never defaults to Clear", () => {
+  it("withdraws Clear on a saved G-440 slide when only the inventory attestation is withdrawn", async () => {
+    const model = twoLevels("saved-slider-inventory");
+    for (const command of showcaseSavedSliderSheet()) {
+      if (command.type === "place_part" || command.type === "set_straight_slider") model.ok({ ...command });
+    }
+    const script = defineScript({
+      kind: "layout", parameters: {}, reads: { all: true },
+      async run(ctx) {
+        const result = await workcells.checkSavedSlide(ctx, "showcase-slider-shuttle");
+        const answer = result.check?.answer;
+        if (!answer) throw Error("Expected an aligned saved slider");
+        ctx.report("travel", { state: answer.state, contacts: answer.contacts, unresolved: answer.unresolved });
+      },
+    });
+    async function check(complete: boolean) {
+      const slice = sliceModel(model.head, { all: true }, [], [], {}, complete ? { moveLinkInventoryComplete: true } : {});
+      const result = await runScript(script, { slice, scriptHash: "sha256:saved-slider-inventory", values: {} });
+      expect(result).toMatchObject({ kind: "edits", steps: 0 });
+      return result.report?.[0]?.value;
+    }
+    const clear = { state: "clear", contacts: [], unresolved: [] };
+    expect(await check(true)).toEqual(clear);
+    expect(await check(false)).toEqual({ state: "not-proven", contacts: [], unresolved: ["$linked-inventory"] });
+    expect(await check(true)).toEqual(clear);
+  });
+
   it("an unknown inventory is Not proven on an otherwise clear path; the argument is required", () => {
     const m = bay(400);
     expect(checkStraightMove(m, request, NATIVE_ONLY).state).toBe("clear");
