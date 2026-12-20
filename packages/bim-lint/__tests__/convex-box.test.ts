@@ -1,6 +1,19 @@
 /** @jest-environment node */
 import { boxConvex, p3, prismConvex } from "../src/geometry/convex";
 
+test("an ordinary box normalizes only distinct face and edge directions", () => {
+  const lengths = jest.spyOn(Math, "hypot");
+  try {
+    const box = boxConvex({ min: p3(0, 0, 0), max: p3(400, 100, 100) });
+    const calls = lengths.mock.calls.length;
+    expect(box.normals).toHaveLength(3);
+    expect(box.edges).toHaveLength(3);
+    expect(calls).toBeLessThanOrEqual(6);
+  } finally {
+    lengths.mockRestore();
+  }
+});
+
 test.each([
   [0, 0, 0, 400, 100, 100],
   [-0, -0, -0, 1.1, 2.3, 3.7],
