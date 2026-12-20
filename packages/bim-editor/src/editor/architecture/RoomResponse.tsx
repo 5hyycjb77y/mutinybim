@@ -79,6 +79,10 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
     return undefined
   }, [pinned, result, seatMap?.map])
   const previous = useMemo(() => baseline && simulate(baseline), [baseline])
+  const sameImpulse = useMemo(() => !!(previous && current
+    && previous.rateHz === current.rateHz
+    && previous.samples.length === current.samples.length
+    && previous.samples.every((value, i) => value === current.samples[i])), [previous, current])
   const stop = useCallback(() => {
     const previous = engine.current
     engine.current = null
@@ -234,7 +238,7 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
           <Button key={v} size="sm" disabled={!loop.heardBoth} variant="outline" onClick={() => setVote(v)}>{v}</Button>)}</div>
       </>}
       {vote && <p role="status">{vote} · X = {loop.flip ? 'current' : 'A'}, Y = {loop.flip ? 'A' : 'current'}. Personal preference only.</p>}
-      {(!loop.blind || vote) && previous && current && <p>{previous.samples.every((value, i) => value === current.samples[i])
+      {(!loop.blind || vote) && previous && current && <p>{sameImpulse
         ? 'A and B use identical simulated impulses for this seat pair.'
         : 'The simulated impulses differ for this seat pair. You may hear little or no change.'}</p>}
     </>}
