@@ -7,6 +7,7 @@ Checks a script runs on its own output before a person sees it.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed box part in its local axes.
+- [`checks.moveReport`](#checksmovereport): Pair straight travel with whole-model clash counts on the same working state.
 - [`checks.floorFinishCoverage`](#checksfloorfinishcoverage): Find gaps in a floor finish before staging edits.
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
@@ -52,6 +53,32 @@ export default defineScript({
     ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
       firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
       unresolvedCount: answer.unresolved.length });
+  },
+});
+```
+
+</details>
+
+## checks.moveReport
+
+Pair straight travel with whole-model clash counts on the same working state. Lists show up to eight contacts, unresolved obstacles, prefix limits and findings each. A host requiring this report rechecks its own move before saving. A report alone grants no permission.
+
+```ts
+moveReport(ctx: ScriptContext, spec: MoveCheckSpec): Promise<{ format: 'mutiny.check.move.v1'; move: { state: string; contactCount: number; unresolvedCount: number }; clashes: ClashReport }>
+```
+
+Topics: move, translation, clash report
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches, workcells } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    ctx.report("Travel and clashes", await checks.moveReport(ctx, { partId: "pull-out", kind: "slide", localAxis: [1,0,0], from: units.mm(0), to: units.mm(2000) }));
   },
 });
 ```

@@ -1069,6 +1069,22 @@ function contactPointMm(p: Point3Spec) {
 
 export type MoveCheckSpec = Omit<import("@permitzip/bim-moves").StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 export const checks = {
+  /** Evidence only. A host decides which travel is required and independently replays it. */
+  async moveReport(ctx: ScriptContext, spec: MoveCheckSpec) {
+    const answer = await checks.move(ctx, spec);
+    const clashes = checks.clashReport(ctx, { scope: "all", detail: "compact", maxFindings: 8 });
+    const { basis, state, firstContactMm, prefix, contacts, unresolved } = answer;
+    return {
+      format: "mutiny.check.move.v1" as const,
+      move: {
+        basis, state, firstContactMm,
+        prefix: { ...prefix, limits: prefix.limits.slice(0, 8), limitCount: prefix.limits.length },
+        contacts: contacts.slice(0, 8), contactCount: contacts.length,
+        unresolved: unresolved.slice(0, 8), unresolvedCount: unresolved.length,
+      },
+      clashes,
+    };
+  },
   async move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<import("@permitzip/bim-moves").MoveAnswer> {
     const { checkStraightMove, linkedMoveBounds } = await import("@permitzip/bim-moves");
     return onCompleteWorking(ctx, "checks.move", model => {

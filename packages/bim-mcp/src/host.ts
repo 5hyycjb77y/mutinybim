@@ -251,6 +251,8 @@ export type ScriptAnalysisRunner = (args: {
 
 /** What the script tools need from a host. */
 export interface ScriptToolHost {
+  /** Dedicated native-only script host. Never populated from tool arguments. */
+  readonly requiredScriptCheck?: import("./scripts/required-check").RequiredScriptCheck;
   readonly withModel: ModelAccess["withModel"];
   readonly edit: ModelAccess["edit"];
   runner(extra: unknown): ScriptRunnerHost;

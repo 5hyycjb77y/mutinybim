@@ -116,6 +116,8 @@ import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, gr
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 import { applyApprovalHooks, createApplyLedger, pinApplyAccess, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 
+import { checkKey, inventoryReady, verifyRequiredCheck } from "./required-check";
+
 /** The script tools' host (kept under its first name for the hosts that already build one). */
 export type ScriptToolHelpers = ScriptToolHost;
 
@@ -1050,6 +1052,11 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
   });
   return helpers.withModel(extra, modelArgs, async (session) => {
     const head = session.model();
+    const rule = helpers.requiredScriptCheck;
+    if (rule && (helpers.linkedSurfaces || args.project_id !== rule.projectId ||
+        args.branch || args.model_id !== rule.modelId || head.modelId !== rule.modelId)) {
+      throw new ScriptToolRefusal("This check requires its dedicated native model on Main.", "invalid_value");
+    }
     const refused = pin && checkAssistantSelection(pin, args.project_id, head);
     if (refused) throw new ScriptToolRefusal(refused.message, refused.code);
     const policy = session.upgradePolicy();
@@ -1119,6 +1126,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
+        ...(rule && inventoryReady(rule, head) ? { moveLinkInventoryComplete: true } : {}),
         ...(linkedSamples ? { linkedSamples } : {}),
       }), readSurfaces, script);
     return {
@@ -1258,6 +1266,7 @@ class ScriptToolRefusal extends Error {
 }
 
 interface Checked {
+  readonly verifiedKey?: string;
   readonly closeTarget?: ReturnType<typeof resolveCloseTarget>;
   readonly output: ScriptOutput;
   readonly check: OutputCheck;
@@ -1419,6 +1428,18 @@ async function checked(
   }
   const change = withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase));
   if ("refused" in change) return change;
+  let verifiedKey: string | undefined;
+  const rule = helpers.requiredScriptCheck;
+  if (rule && output.kind === "edits" && output.steps > 0) {
+    if (!("after" in change) || output.batches.length !== 1 || bareOfBatch(output.batches[0]!) ||
+        output.reviewActions || output.exports?.length || output.analyses?.length ||
+        !run.slice.features.includes(PROTOCOL_FEATURES.scriptExactReview)) {
+      return { refused: "Use one ordinary edit batch on a host with exact revision review.", kernel_code: "invalid_value", element_ids: [] };
+    }
+    const proof = await verifyRequiredCheck(rule, run.head, change.after, run.slice, output.report);
+    if (proof.refused !== undefined) return { refused: proof.refused, kernel_code: "invalid_value", element_ids: [rule.move.partId] };
+    verifiedKey = proof.key;
+  }
   // What the discard puts back, by id (#1335): restored elements keep their original ids.
   const reported = discardStep && "after" in change ? withDiscardReport(output, run.head, change.after, change.changedIds, branchBase) : output;
   // WS-5 automatic self-clash guard: when the script creates/edits runs or parts, surface any hard self-clashes automatically.
@@ -1442,7 +1463,10 @@ async function checked(
     check,
     change,
     // The commands can stay identical while the storey they reach changes.
-    hash: outputHash(reported, change.resolvedStoreys),
+    hash: verifiedKey
+      ? hashApprovalPreview({ verifiedKey, output: outputHash(reported, change.resolvedStoreys) })
+      : outputHash(reported, change.resolvedStoreys),
+    ...(verifiedKey ? { verifiedKey } : {}),
     ...(clashes ? { clashes } : {}),
     ...(clashLinkedNote ? { linkedNote: clashLinkedNote } : {}),
     ...(selfClashes ? { selfClashes } : {}),
@@ -3259,6 +3283,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             nothing_changed: true,
           });
         }
+        if (helpers.requiredScriptCheck && !got.verifiedKey && (got.output.kind !== "edits" || got.output.steps > 0 || got.output.analyses?.length || got.output.exports?.length)) {
+          return json({ status: "refused", message: "This host accepts read-only scripts or verified edits.", nothing_changed: true });
+        }
         if (pin && got.output.kind !== "edits") return json({ status: "refused", message: "An attached model selection is for model scripts, not a part-library save. Nothing changed.", nothing_changed: true });
         const manifest = run.result.ok ? run.result.manifest : undefined;
         if (!resolved.script.saved && manifest && canonicalJson(manifest.reads) !== canonicalJson(resolved.script.reads)) {
@@ -3696,6 +3723,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             kind: "edits",
             label: got.output.label,
             ...branchMeta,
+            ...(got.verifiedKey ? { host_check: "Travel and clashes verified for this preview" } : {}),
             steps: got.output.steps,
             changes: { creates: got.change.summary.creates, edits: got.change.summary.edits, deletes: got.change.summary.deletes },
             checks: checkLines(got.check),
@@ -3827,6 +3855,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (args.output && args.action_receipt_id) return json({
           status: "refused", message: "Use the action receipt with the kept script preview, not outside output.", nothing_changed: true, ...unattempted,
         });
+        if (args.output && helpers.requiredScriptCheck) return json({ status: "refused", message: "This host requires a verified script preview.", nothing_changed: true });
         if (args.output) return await applyOutsideOutput(helpers, server, extra, validateBranchModelArgs(args), (proposal, fresh) => gate(helpers, server, extra, proposal, {}, fresh), landedPreviews);
         if (!args.script) return json({ status: "refused", message: "Give script (bim_run_script's apply_with.args) or, from an outside client, output with provenance.", nothing_changed: true });
         const blocked = await machineWords(helpers, extra);
@@ -3861,7 +3890,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           baseRevision: args.base_revision,
           actionReceipt: args.action_receipt_id ?? null,
         })).digest("hex");
-        const strictRevision = Boolean(pin || args.action_receipt_id || (helpers.approvals.pinBaseRevision && !helpers.approvals.rebaseUnchangedOutput));
+        const strictRevision = Boolean(helpers.requiredScriptCheck || pin || args.action_receipt_id || (helpers.approvals.pinBaseRevision && !helpers.approvals.rebaseUnchangedOutput));
         // A host that pins approvals owns retries. Rebasing an edit does not
         // authorize sharing or replaying a previously approved response.
         const allowReplay = !strictRevision && !helpers.approvals.pinBaseRevision;
@@ -3879,6 +3908,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const allowPriv = run.slice.includePrivateNotes === true;
         if ("stopped" in got) return json({ ...stoppedBody(got.stopped, false, undefined, run.head, allowPriv, resolved.script.source), ...unattempted });
         if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, ...cappedElementIds(got.element_ids), ...blockingDecisionFields(got.refused, run.head, allowPriv), nothing_changed: true, ...unattempted });
+        if (helpers.requiredScriptCheck && !got.verifiedKey) return json({ status: "refused", message: "A verified edit is required.", nothing_changed: true });
         if (got.change.resolvedStoreys && !run.slice.features.includes(PROTOCOL_FEATURES.scriptExactReview)) {
           return json({ status: "refused", message: STOREY_PIN_REQUIRED, nothing_changed: true, ...unattempted });
         }
@@ -4331,7 +4361,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const attemptCommand = undoStep ?? {
             ...batchForAttempt,
             ...(pin ? { expectedRevision: pin.revision } : {}),
-            ...(receipt || got.change.resolvedStoreys ? { expectedHeadRevision: revisionForAttempt } : {}),
+            ...(got.verifiedKey || receipt || got.change.resolvedStoreys ? { expectedHeadRevision: revisionForAttempt } : {}),
           };
           let mismatchObserved: { readonly currentRevision: number; readonly modelChanged: boolean } | null = null;
           // A grant from a previous invocation or an earlier attempt cannot
@@ -4345,6 +4375,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             editModelArgs,
             editModelArgs,
             (model) => {
+              const required = helpers.requiredScriptCheck;
+              if ((required || got.verifiedKey) && (!required || helpers.linkedSurfaces ||
+                  !inventoryReady(required, model) || checkKey(required, model) !== got.verifiedKey)) {
+                return { ok: false, code: "stale_base", message: "Check inputs changed. Preview again." };
+              }
               const lostPin = pin && checkAssistantSelection(pin, normArgs.project_id, model);
               if (lostPin) return { ok: false, ...lostPin };
               if (model.revision === revisionForAttempt && model.modelId === runForAttempt.head.modelId) {

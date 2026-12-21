@@ -2598,6 +2598,13 @@ export default defineScript({
     topics: ["move", "translation", "stroke", "service pull-out"],
   },
   {
+    name: "checks.moveReport",
+    summary: "Pair straight travel with whole-model clash counts on the same working state. Lists show up to eight contacts, unresolved obstacles, prefix limits and findings each. A host requiring this report rechecks its own move before saving. A report alone grants no permission.",
+    signature: "moveReport(ctx: ScriptContext, spec: MoveCheckSpec): Promise<{ format: 'mutiny.check.move.v1'; move: { state: string; contactCount: number; unresolvedCount: number }; clashes: ClashReport }>",
+    example: workcellLayout(`    ctx.report("Travel and clashes", await checks.moveReport(ctx, { partId: "pull-out", kind: "slide", localAxis: [1,0,0], from: units.mm(0), to: units.mm(2000) }));`),
+    topics: ["move", "translation", "clash report"],
+  },
+  {
     name: "electrical.comparePowerVariants",
     summary: "Compare two declared port graphs on one saved revision. Identify a named load's permitted, prohibited or unresolved source path, using only connections in that variant's mode and explicitly declared evidence-pinned internal transfers. The intent report is not an operating, sizing or electrical safety check.",
     signature: "comparePowerVariants(ctx: ScriptContext, input: PowerVariantComparisonSpec): PowerVariantComparison",
