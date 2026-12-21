@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { savedSliderStatus } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
-import { checkStraightMove, isMoveAnswerCurrent, linkedMoveBounds, type StraightMove } from "@permitzip/bim-moves";
+import { measureIn } from "@permitzip/bim-units";
+import { checkStraightMove, isMoveAnswerCurrent, linkedMoveBounds } from "@permitzip/bim-moves";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import roadShow from "../examples/road-show";
-import { runScript, sliceModel } from "../src";
+import { checks, defineScript, runScript, sliceModel, straightMoveInput, units, type MoveCheckSpec } from "../src";
 
 installFirstPartyAddOns();
 
@@ -35,8 +36,26 @@ test("the editable stage reopens, parks its brace and invalidates lift evidence 
   expect(savedSliderStatus(reopened.head, "tour-brace").state).toBe("aligned");
 
   // This fixture contains only the stage and two levels, with no linked models.
-  const lift: StraightMove = { partId: "tour-bar", kind: "slide", localAxis: [0, 0, 1], fromMm: 0, toMm: 4020 };
+  const request: MoveCheckSpec = { partId: "tour-bar", kind: "slide", localAxis: [0, 0, 1], from: units.mm(0), to: units.mm(4020) };
+  const lift = straightMoveInput(request);
   const check = () => checkStraightMove(reopened.head, lift, []);
+  const verify = async (spec = request) => {
+    const answer = await runScript(defineScript({
+      kind: "layout", parameters: {}, reads: { all: true },
+      async run(ctx) { ctx.report("lift", await checks.move(ctx, spec)); },
+    }), {
+      slice: sliceModel(reopened.head, { all: true }, [], SERVER_FEATURES, {}, { moveLinkInventoryComplete: true }),
+      scriptHash: "sha256:lift", values: {},
+    });
+    const native = straightMoveInput(spec);
+    expect(native.fromMm).toBe(measureIn(spec.from, "mm"));
+    expect(native.toMm).toBe(measureIn(spec.to, "mm"));
+    expect(answer.report?.[0]?.value).toEqual(checkStraightMove(reopened.head, native, []));
+  };
+  await verify();
+  await verify({ ...request, from: units.mm(4020), to: units.mm(0.125) });
+  const changed = straightMoveInput({ ...request, to: units.mm(4020.000001) });
+  expect(isMoveAnswerCurrent(check(), checkStraightMove(reopened.head, changed, []))).toBe(false);
   expect(check().firstContactMm).toBeCloseTo(1630);
   const rehearse = (step: string, complete = true) => runScript(roadShow, {
     slice: sliceModel(reopened.head, { all: true }, [], SERVER_FEATURES, {}, complete ? { moveLinkInventoryComplete: true } : {}),
@@ -56,9 +75,11 @@ test("the editable stage reopens, parks its brace and invalidates lift evidence 
   expect((await rehearse("transport")).report?.[0]?.value).toMatchObject({ parked: "Transport", lift: "blocked" });
   expect(reopened.head.elements["tour-brace"]).toMatchObject({ position: { x: 0, y: 600 } });
   const raised = check();
+  await verify();
   expect(raised.state).toBe("clear");
   expect(checkStraightMove(reopened.head, lift, linkedMoveBounds([])).state).toBe("not-proven");
   reopened.ok({ type: "undo", revision: park.revision });
+  await verify();
   expect(check().state).toBe("blocked");
   expect(isMoveAnswerCurrent(raised, check())).toBe(false);
   expect(reopened.head.elements["tour-bar"]).toMatchObject({ offsetMm: 1320 });

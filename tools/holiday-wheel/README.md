@@ -24,6 +24,8 @@ In this fork, run `npm run example -- road-show` for a disposable example. In Sc
 2. **Recheck without edits** reads current geometry. **Park brace backstage** proposes one saved position change only if the horizontal check is clear. Unknown linked inventory can prevent that change. The browser alone does not attest inventory completeness.
 3. Preview the new lift result, accept the brace move, then reopen the model and recheck. Undo the move or choose **Return brace to transport** to restore the obstruction. The bar always stays at its modeled height. The check sweeps 4.02 m up from its current position.
 
+For independent replay, pass the same measured request to `checks.move(ctx, request)` and `straightMoveInput(request)` from `@permitzip/bim-script`. Give the latter result to `checkStraightMove` with the matching snapshot and inventory. Reconstructing endpoints from display text can change the move key.
+
 This is a separate native example. The offline scene does not load edits from this model yet. Neither the stock envelopes nor a clear motion check certify a structure or lifting operation.
 
 ## Integration boundary
