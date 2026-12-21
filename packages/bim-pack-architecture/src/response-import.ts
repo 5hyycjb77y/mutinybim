@@ -74,8 +74,8 @@ export function earlyTrace(samples: ArrayLike<number>, rateHz: number, directSam
   const peaks: (number | null)[] = Array(200).fill(null);
   const count = Math.min(samples.length - directSample, Math.ceil(rateHz / 20));
   for (let i = 0; i < count; i++) {
-    const x = samples[i + directSample]!;
-    if (!Number.isFinite(x)) throw new Error("Invalid impulse sample.");
+    const x = samples[i + directSample];
+    if (x === undefined || !Number.isFinite(x)) throw new Error("Invalid impulse sample.");
     const bin = Math.floor(i * 4000 / rateHz);
     peaks[bin] = Math.max(peaks[bin] ?? 0, Math.abs(x));
   }

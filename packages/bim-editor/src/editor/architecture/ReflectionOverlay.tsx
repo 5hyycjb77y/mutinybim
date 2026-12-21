@@ -88,10 +88,15 @@ function Rays({ paths, viewer, from, to }: { paths: Paths; viewer: Viewer; from:
 function Study({ model, viewer, services, group, frame, onSessionChange }: Props & { onSessionChange: (hasData: boolean) => void; frame: (children: ReactNode) => ReactNode; group: StudyGroup }) {
   const [ids] = useState(() => {
     const order = (a: string, b: string) => mark(model, a).localeCompare(mark(model, b))
-    return { seats: [...group.seats].sort(order), panels: [...group.panels].sort(order) }
+    const seats = [...group.seats].sort(order)
+    const panels = [...group.panels].sort(order)
+    const speaker = seats[0], listener = seats[Math.ceil(seats.length / 2)], firstPanel = panels[0]
+    // studyGroup admits only groups with two seats and a panel.
+    if (speaker === undefined || listener === undefined || firstPanel === undefined) throw new Error('Incomplete study group.')
+    return { seats, panels, speaker, listener, firstPanel }
   })
-  const [from, setFrom] = useState(ids.seats[0]!)
-  const [to, setTo] = useState(ids.seats[Math.ceil(ids.seats.length / 2)]!)
+  const [from, setFrom] = useState(ids.speaker)
+  const [to, setTo] = useState(ids.listener)
   const [pair, setPair] = useState<string[] | null>(null)
   const [reference, setReference] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -143,12 +148,12 @@ function Study({ model, viewer, services, group, frame, onSessionChange }: Props
   const stock = treatmentTakeoff(model.elements, ids.panels)
   const order = JSON.stringify(stock.cuts.sort((a, b) => a.typeId.localeCompare(b.typeId)))
   const hits = paths.reflections.filter((r) => !r.blockedBy.length)
-  const first = pair?.[0] ?? hits[0]?.panelId ?? ids.panels[0]!
+  const first = pair?.[0] ?? hits[0]?.panelId ?? ids.firstPanel
   const next = ids.panels.indexOf(first) + 1
   const second = pair?.[1] ?? [...ids.panels.slice(next), ...ids.panels.slice(0, next)].find((id) => {
     const a = model.elements[first], b = model.elements[id]
     return a?.kind === 'part' && b?.kind === 'part' && a.typeId !== b.typeId && a.host?.kind === b.host?.kind
-  }) ?? ids.panels[next % ids.panels.length]!
+  }) ?? ids.panels[next] ?? ids.firstPanel
   const swap = () => {
     try {
       const commands = exchangeTreatment(model, first, second)

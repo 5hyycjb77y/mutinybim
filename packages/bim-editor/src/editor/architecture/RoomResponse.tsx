@@ -99,14 +99,18 @@ export function RoomResponse({ result, revision, active, seatMap, onSessionChang
     setLoop(undefined)
     setVote('')
   }, [])
+  const endSession = useCallback(() => {
+    ++ticket.current
+    stop()
+  }, [stop])
   useEffect(() => {
     setError('')
     setReading(false)
     setArrival('')
     setDirect('')
     setPanel('')
-    return () => { ++ticket.current; stop() }
-  }, [setup, stop, active])
+    return endSession
+  }, [setup, endSession, active])
   const hasSession = !!(capture || pinned || pinnedDecay || voice || reading || controls || panel || arrival || source || air || notes || direct)
   useEffect(() => { onSessionChange(hasSession) }, [hasSession, onSessionChange])
   useEffect(() => {
@@ -119,6 +123,7 @@ export function RoomResponse({ result, revision, active, seatMap, onSessionChang
     return () => window.clearInterval(timer)
   }, [loop])
   const summary = capture?.summary
+  const importedWave = capture?.wave
   const download = summary && <Button asChild size="sm" variant="outline">
     <a download="room-reading.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(summary))}>Save original summary</a>
   </Button>
@@ -314,9 +319,9 @@ export function RoomResponse({ result, revision, active, seatMap, onSessionChang
             {review.shared && <p>Multiple predicted arrivals within one sample.</p>}
             <p>The mark does not identify a surface.</p>
           </div>}
-          {summary.trace && capture?.wave && <>
-            <Timeline trace={summary.trace} response={response} frames={capture.wave.samples.length} />
-            <Button size="sm" variant="outline" disabled={reading} onClick={() => play(capture.wave!, 'imported impulse')}>Play through import</Button>
+          {summary.trace && importedWave && <>
+            <Timeline trace={summary.trace} response={response} frames={importedWave.samples.length} />
+            <Button size="sm" variant="outline" disabled={reading} onClick={() => play(importedWave, 'imported impulse')}>Play through import</Button>
           </>}
           {summary.decay && <table className="w-full text-right tabular-nums">
             <caption>Imported decay · seconds</caption>

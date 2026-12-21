@@ -95,7 +95,8 @@ export function reflectionPaths(model: ModelState, study: ReflectionStudy) {
   const clear = reflections.filter((r) => !r.blockedBy.length);
   for (const [i, a] of clear.entries()) {
     for (let j = 0; j < i; j++) {
-      if (distance(a.hitMm, clear[j]!.hitMm) <= tolerance) return unknown("More than one panel at the same reflection point.");
+      const earlier = clear[j];
+      if (earlier && distance(a.hitMm, earlier.hitMm) <= tolerance) return unknown("More than one panel at the same reflection point.");
     }
   }
   return { status: "Geometry only" as const, scope: "Selected panels only" as const, speakerMm: from, listenerMm: to,

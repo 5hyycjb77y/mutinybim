@@ -88,11 +88,12 @@ export function reviewReading(live: ReturnType<typeof roomResponse>, r: FieldRea
   if (live.setup !== r.simulation.setup) return unknown("Setup changed. Restore the original positions and panels.");
   if (canonicalize(live) !== canonicalize(r.simulation)) return unknown("The saved prediction differs from the current calculation.");
   const context = { source: r.source, air: r.air, revision: r.revision };
-  if (!r.trace || !r.mark) return { status: "Same setup" as const, ...context };
-  const hit = live.arrivals.find((a) => a.panelId === r.mark!.panelId);
+  const { trace, mark } = r;
+  if (!trace || !mark) return { status: "Same setup" as const, ...context };
+  const hit = live.arrivals.find((a) => a.panelId === mark.panelId);
   if (!hit || hit.delayMs >= 50) return unknown("Select a modeled return inside the first 50 ms.");
-  const sampleMs = 1000 / r.trace.rateHz;
-  const markedMs = (r.mark.returnSample - r.trace.directSample) * sampleMs;
+  const sampleMs = 1000 / trace.rateHz;
+  const markedMs = (mark.returnSample - trace.directSample) * sampleMs;
   const shared = live.arrivals.filter((a) => Math.abs(a.delayMs - hit.delayMs) < sampleMs).length > 1;
   return { status: "Timing only" as const, ...context, panelId: hit.panelId,
     markedMs, predictedMs: hit.delayMs, differenceMs: markedMs - hit.delayMs, sampleMs, shared };
@@ -100,16 +101,17 @@ export function reviewReading(live: ReturnType<typeof roomResponse>, r: FieldRea
 
 /** Explicit A/B, so layouts may differ. Position order and acquisition conditions may not. */
 export function compareDecay(a: FieldReading, b: FieldReading) {
-  if (!a.decay || !b.decay) return unknown("Choose two octave decay tables.");
+  const first = a.decay, second = b.decay;
+  if (!first || !second) return unknown("Choose two octave decay tables.");
   if (!samePositions(a.simulation, b.simulation)) return unknown("Source or listener changed.");
   if (a.fileDigest === b.fileDigest) return unknown("The same file cannot establish two separate runs.");
   if (a.source !== b.source || a.air === "Unknown" || a.air !== b.air || !a.controls || a.controls !== b.controls) {
     return unknown("Match source, ventilation and the acquisition controls for both runs.");
   }
   const delta = (x: number | null | undefined, y: number | null | undefined) => x == null || y == null ? null : y - x;
-  const bands = [...new Set([...a.decay, ...b.decay].map((v) => v.bandHz))].sort((x, y) => x - y);
+  const bands = [...new Set([...first, ...second].map((v) => v.bandHz))].sort((x, y) => x - y);
   const changes = bands.map((bandHz) => {
-    const x = a.decay!.find((v) => v.bandHz === bandHz), y = b.decay!.find((v) => v.bandHz === bandHz);
+    const x = first.find((v) => v.bandHz === bandHz), y = second.find((v) => v.bandHz === bandHz);
     return { bandHz, edtSeconds: delta(x?.edtSeconds, y?.edtSeconds),
       t20Seconds: delta(x?.t20Seconds, y?.t20Seconds), t30Seconds: delta(x?.t30Seconds, y?.t30Seconds) };
   });
