@@ -2600,7 +2600,7 @@ export default defineScript({
   {
     name: "checks.moveReport",
     summary: "Pair straight travel with whole-model clash counts on the same working state. Lists show up to eight contacts, unresolved obstacles, prefix limits and findings each. A host requiring this report rechecks its own move before saving. A report alone grants no permission.",
-    signature: "moveReport(ctx: ScriptContext, spec: MoveCheckSpec): Promise<{ format: 'mutiny.check.move.v1'; move: { state: string; contactCount: number; unresolvedCount: number }; clashes: ClashReport }>",
+    signature: "moveReport(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): Promise<{ format: 'mutiny.check.move.v1'; move: Pick<MoveAnswer, 'basis' | 'state' | 'firstContactMm' | 'contacts' | 'unresolved'> & { prefix: MoveAnswer['prefix'] & { limitCount: number }; contactCount: number; unresolvedCount: number }; clashes: ClashReport }>",
     example: workcellLayout(`    ctx.report("Travel and clashes", await checks.moveReport(ctx, { partId: "pull-out", kind: "slide", localAxis: [1,0,0], from: units.mm(0), to: units.mm(2000) }));`),
     topics: ["move", "translation", "clash report"],
   },

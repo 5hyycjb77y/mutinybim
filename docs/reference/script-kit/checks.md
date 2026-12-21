@@ -64,7 +64,7 @@ export default defineScript({
 Pair straight travel with whole-model clash counts on the same working state. Lists show up to eight contacts, unresolved obstacles, prefix limits and findings each. A host requiring this report rechecks its own move before saving. A report alone grants no permission.
 
 ```ts
-moveReport(ctx: ScriptContext, spec: MoveCheckSpec): Promise<{ format: 'mutiny.check.move.v1'; move: { state: string; contactCount: number; unresolvedCount: number }; clashes: ClashReport }>
+moveReport(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): Promise<{ format: 'mutiny.check.move.v1'; move: Pick<MoveAnswer, 'basis' | 'state' | 'firstContactMm' | 'contacts' | 'unresolved'> & { prefix: MoveAnswer['prefix'] & { limitCount: number }; contactCount: number; unresolvedCount: number }; clashes: ClashReport }>
 ```
 
 Topics: move, translation, clash report
