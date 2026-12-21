@@ -1548,10 +1548,17 @@ describe("createShowcaseDemoModel", () => {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("Section drawing: candidate");
         expect(plainSvg).toContain("Supplier reactions: missing");
+        expect(plainSvg).toContain("no owner assigned");
+        expect(plainSvg).toContain("evidence supplied 1, absent 1");
+        expect(plainSvg).toContain("Supplement revisions: 02 (1), 03 (1).");
+        expect(plainSvg).toContain("Supplied metadata only.");
         expect(plainSvg).toContain("Unseen instructions were not reviewed.");
         expect(plainSvg).toContain("0 of 6 ready. Ask for the pad height. It blocks 6 of 6 options.");
         expect(plainSvg).toContain("4 of 6 ready. Ask for the breaker rating. It blocks 2 of 6 options.");
         expect(plainSvg).toContain("Run the blocking-input script.");
+        // The longer intake note must end above the equipment options note.
+        const [intakeNote, optionsNote] = ["note-q005-intake-brief", "note-q005-blocking-input"].map((id) => scene.textBlocks!.find((b) => b.itemId === id)!);
+        expect(intakeNote!.origin.y + intakeNote!.layout.height).toBeLessThan(optionsNote!.origin.y);
       }
       if (sh.number === "G-704") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
