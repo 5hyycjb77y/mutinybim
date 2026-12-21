@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "document-conflicts", title: "Record a drawing discrepancy",
+    builds: "Pin the conflicting plan and schedule widths to a door and print both statements in the RFI table.",
+    topics: ["conflict", "discrepancy", "request for information", "question", "rfi", "door schedule"] },
   { name: "drawing-offsets", title: "Drawing offsets",
     builds: "Check a wall against DWG and PDF backgrounds or review existing Showcase links.",
     topics: ["drawings", "off-linked-drawing", "PDF", "DWG", "DXF", "wall alignment", "compare model walls and columns", "linked architectural background"] },
