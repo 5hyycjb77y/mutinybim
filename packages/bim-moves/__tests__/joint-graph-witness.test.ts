@@ -18,7 +18,10 @@ function local(...parts: string[]) {
   throw Error("cannot find " + parts.join("/"));
 }
 const stored = JSON.parse(readFileSync(local("joint-graph-witness.fixture.json"), "utf8")) as { witnesses: Record<string, GraphWitness> };
-const witness = (key: string): GraphWitness => structuredClone(stored.witnesses[key]!);
+// Parse the wire data inside Jest’s realm. Node structuredClone can supply
+// a foreign Object.prototype, masking the validation error under test.
+const wireCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+const witness = (key: string): GraphWitness => wireCopy(stored.witnesses[key]!);
 type Any = any;
 
 // ---- Independent expected requests (holiday-wheel.ts + cases.cjs; metres, degrees, east/north/up).
@@ -100,14 +103,14 @@ describe("binding to the question and the inventory", () => {
     expect(readGraph(w)).toMatchObject({ status: "unbound", unpaired: ["Cabin 06"] });
     rejected(readGraph(w, expected["start:12"]!), /different question/);
     // Even a host that retained the short list is told which moving body is unchecked.
-    expect(readGraph(w, structuredClone(w.request))).toMatchObject({ status: "ok", unpaired: ["Cabin 06"] });
+    expect(readGraph(w, wireCopy(w.request))).toMatchObject({ status: "ok", unpaired: ["Cabin 06"] });
   });
   it("rejects an empty pair list when bodies are declared", () => {
     const w = witness("start:1");
     (w.request.graph as Any).pairs = [];
     (w.proof[0] as Any).planes = [];
     rejected(readGraph(w), /no pairs declared/);
-    rejected(readGraph(w, structuredClone(w.request)), /no pairs declared/);
+    rejected(readGraph(w, wireCopy(w.request)), /no pairs declared/);
   });
   it("rejects a declared pair that excludeAdjacent would silently drop", () => {
     const request: GraphRequest = { graph: { drivers: [{ id: "hinge", range: [0, 90] }], seed: [], constraints: [], rows: [],
@@ -153,7 +156,7 @@ describe("broken proof", () => {
     ["contact point outside the bodies", p => { at(p, "LRL").contact.point = [50, 0, 0]; }, /outside body/],
     ["pin on a path leaf", p => { at(p, "LRL").contact.pin = [0.3]; }, /contact pin/],
     ["claimed contact dropped", p => { for (const r of ["LRL", "LRR", "RLL", "RLR"]) delete at(p, r).contact; }, /mismatch/],
-    ["depth beyond the budget", p => { const leaf = at(p, "LLL"); at(p, "LL").left = { split: 0, cut: 0.0625, left: leaf, right: structuredClone(leaf) }; }, /depth cap/],
+    ["depth beyond the budget", p => { const leaf = at(p, "LLL"); at(p, "LL").left = { split: 0, cut: 0.0625, left: leaf, right: wireCopy(leaf) }; }, /depth cap/],
   ];
   it.each(cases)("rejects a %s", (_, forge, why) => {
     const w = witness(key);
@@ -212,7 +215,7 @@ describe("malformed data fails closed", () => {
     rejected(readGraph(forge(witness("step:1")), expected["step:1"]!), why);
   });
   it("rejects NaN in the host's own expected request", () => {
-    const q = structuredClone(expected["step:1"]!) as Any;
+    const q = wireCopy(expected["step:1"]!) as Any;
     q.graph.bodies[0].shape.half = [NaN, 1, 1];
     rejected(readGraph(witness("step:1"), q), /invalid receipt value/);
   });
@@ -225,7 +228,7 @@ describe("malformed data fails closed", () => {
   ])("rejects %s in the request even when the host retained the same bytes", (_, forge) => {
     const w = witness("step:1");
     forge(w.request.graph);
-    rejected(readGraph(w, structuredClone(w.request)));
+    rejected(readGraph(w, wireCopy(w.request)));
   });
 });
 
