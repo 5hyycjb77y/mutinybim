@@ -4,6 +4,118 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Resize door
+
+Widen a sample door in place. Set showcase to true to resize D102 on A-103.
+
+Run it: `npm run example -- resize-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/resize-door.ts`](../../packages/bim-script/examples/resize-door.ts).
+
+```ts
+// Set showcase to true on a disposable Showcase. Review D102 on the A-103 door schedule.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Use D102 on Showcase", default: false } },
+  run(ctx, { showcase }) {
+    if (!showcase) {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }],
+        thickness: units.in(6), height: units.ft(9) });
+      const id = building.door(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(36), mark: "X102" });
+      building.resizeOpening(ctx, id, { width: units.in(40) });
+      ctx.report("Review X102", { id });
+      return;
+    }
+    const door = ctx.model.get("d-102");
+    if (door.kind !== "opening" || door.openingType !== "door" || door.mark !== "D102")
+      throw new Error("Choose the Showcase with door D102.");
+    ctx.note({ publicNote: "Demonstrate an in-place door size change on the A-103 schedule." });
+    building.resizeOpening(ctx, door.id, { width: units.in(40) });
+    ctx.report("Review D102", { id: door.id, host: door.hostId, fromMm: door.width, toMm: 1016 });
+  },
+});
+```
+
+## Record a drawing discrepancy
+
+Pin the conflicting plan and schedule widths to a door and print both statements in the RFI table.
+
+Run it: `npm run example -- document-conflicts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/document-conflicts.ts`](../../packages/bim-script/examples/document-conflicts.ts).
+
+```ts
+/** Synthetic plan and schedule disagreement. Leave the decision open. */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["wall", "opening", "question"] },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Conflict exercise", elevation: units.ft(100) });
+    const wall = building.wall(ctx, {
+      level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(15), y: units.ft(0) },
+      thickness: units.in(6), height: units.ft(10),
+    });
+    const door = building.door(ctx, {
+      wall, along: units.ft(6), width: units.in(36), height: units.in(84), mark: "EX-104",
+    });
+    const result = documents.recordConflicts(ctx, [{
+      about: "EX-104 width", askOf: "Architect", elementIds: [door], follows: "a",
+      a: { source: "Exercise plan", says: "36 inches" },
+      b: { source: "Exercise schedule", says: "42 inches" },
+    }]);
+    ctx.report("New questions", result.recorded);
+    ctx.report("RFI table", documents.conflictTable(ctx));
+    ctx.note({ publicNote: "Record both sources and keep the provisional door width open for review." });
+    ctx.label("Record a plan and schedule discrepancy");
+  },
+});
+```
+
+## Drawing offsets
+
+Check a wall against DWG and PDF backgrounds or review existing Showcase links.
+
+Run it: `npm run example -- drawing-offsets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drawing-offsets.ts`](../../packages/bim-script/examples/drawing-offsets.ts).
+
+```ts
+// Compare one wall with two independent, synthetic background drawings.
+// Set showcase to true for a read-only review of the drawings already in Showcase.
+import { building, checks, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "column", "drawing_underlay", "reference_plane", "view"] },
+  parameters: {
+    showcase: { type: "boolean", label: "Review existing Showcase links only", default: false },
+    aligned: { type: "boolean", label: "Put the sample wall on the line", default: false },
+  },
+  run(ctx, { showcase, aligned }) {
+    if (!showcase) {
+      ctx.note({ publicNote: "Compare a test wall with synthetic DWG and PDF backgrounds." });
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const y = units.in(aligned ? 0 : -10);
+      building.walls(ctx, { level, thickness: units.in(6), height: units.ft(10),
+        points: [{ x: units.ft(300), y }, { x: units.ft(320), y }] });
+      for (const format of ["dwg", "pdf"] as const) {
+        // At 1:72 one PDF point represents one model inch.
+        documents.linkCad(ctx, {
+          name: "Synthetic plan." + format, format, host: { kind: "level", level },
+          ...(format === "pdf" ? { page: 2, paperScale: "1:72" } : { cadUnit: "in" as const }),
+          modelAt: { x: units.ft(300), y: units.ft(0) },
+          vectors: { unit: "in", layers: [{ name: "A-WALL" }],
+            segments: [3, -3].map(offset => ({ x1: 0, y1: offset, x2: 240, y2: offset, layer: "A-WALL" })) },
+        });
+      }
+    }
+    const items = checks.clashes(ctx, { types: ["drawings"], maxFindings: 100 });
+    ctx.report("Shifted walls and columns, first 100", items.map(f => ({ id: f.id, message: f.message })));
+  },
+});
+```
+
 ## Unit terminal flow
 
 Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.
@@ -243,6 +355,99 @@ export default defineScript({
     });
     ctx.report("Structural Codes of Record", records);
     ctx.label("Read the project's independent Structural code records");
+  },
+});
+```
+
+## Read Structural project load criteria
+
+Reads the saved Structural Project gravity criteria by stable model level ID, including classification evidence, source, and explicit unset versus zero values. The records are not applied to model loads or analysis.
+
+Run it: `npm run example -- structural-load-criteria --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-load-criteria.ts`](../../packages/bim-script/examples/structural-load-criteria.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read project-level Structural gravity criteria and the recorded ASCE 7
+ * Code of Record, when configured. Values remain stored project criteria;
+ * this script does not apply them to loads or analysis.
+ *
+ * Run it on the Showcase model with `npm run example -- structural-load-criteria --showcase`.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },
+  parameters: {},
+  run(ctx) {
+    const criteria = structural.loadCriteria(ctx);
+    ctx.report("Structural load criteria and recorded loading standard", criteria);
+  },
+});
+```
+
+## Use one saved criterion in a simple-beam calculation
+
+After a person or agent explicitly requests a check, reads one saved floor-live criterion and a straight Showcase beam, supplies an explicit synthetic tributary width and simple-support assertion, and calls the existing struct.simple_beam calc. It does not assign model loads, apply a combination, include self-weight, or mutate the model.
+
+Run it: `npm run example -- structural-load-criteria-simple-beam --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-load-criteria-simple-beam.ts`](../../packages/bim-script/examples/structural-load-criteria-simple-beam.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Explicitly use one saved project criterion in the existing simple-beam calc.
+ *
+ * This read-only Showcase example uses a synthetic 40 psf floor-live value on
+ * L2, an explicitly supplied 10 ft tributary width and the actual straight
+ * Showcase beam bm-l2-b2. It confirms the simple-support idealization. Its
+ * nominal 8 ft model span is 8.00197 ft after coordinate rounding; with
+ * 400 plf the calc returns about 1,600.4 lbf end reactions and 3,202 lbf-ft
+ * maximum moment. It includes no combination or self-weight.
+ *
+ * Run: npm run example -- structural-load-criteria-simple-beam --showcase
+ */
+import { defineScript, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "service_catalog", "determination"], calc: ["struct.simple_beam"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("bm-l2-b2")) {
+      ctx.report("Showcase example prerequisite", {
+        status: "not_available",
+        message: "This example needs the synthetic Showcase beam bm-l2-b2 and its saved L2 floor-live criterion. Run with --showcase; no beam or load is created by this script.",
+      });
+      return;
+    }
+    const result = structural.simpleBeamFromCriteria(ctx, {
+      beamId: "bm-l2-b2",
+      criterion: "floorLiveLoad",
+      tributaryWidth: units.ft(10),
+      supportCondition: "simply_supported",
+    });
+    const { calculation } = result;
+    if (!calculation.ok) throw new Error(calculation.reason);
+
+    const value = (key: string) => calculation.run.values.find((item) => item.key === key)?.value ?? null;
+    ctx.report("User/agent-initiated simple-beam calculation", {
+      beamId: result.beamId,
+      level: result.levelName,
+      criterion: result.criterion,
+      source: result.criterionSource,
+      areaLoad: `${result.areaLoadPsf} psf`,
+      explicitTributaryWidth: `${result.tributaryWidthFt} ft`,
+      derivedUniformLoad: `${result.lineLoadPlf} plf`,
+      span: `${result.spanFt} ft`,
+      startReaction: { value: value("start_reaction"), unit: "lbf" },
+      endReaction: { value: value("end_reaction"), unit: "lbf" },
+      maximumMoment: { value: value("max_moment"), unit: "lbf.ft" },
+      governingLoadingStandard: result.governingLoadingStandard,
+      assumptions: result.assumptions,
+      calculationIssues: calculation.run.issues,
+    });
+    ctx.label(`Explicit ${result.criterion} check: ${result.lineLoadPlf} plf on ${result.spanFt} ft`);
   },
 });
 ```
@@ -2395,6 +2600,101 @@ export default defineScript({
 });
 ```
 
+## Base plates and anchor rods
+
+Models three steel base plates with anchor rods on pad footings: a rectangular 2 x 2 rod pattern, a plate turned 45 degrees with rods placed by edge distance, and a custom list of rod coordinates on a footing narrower than its plate (a warning, not an error). Every size, rod diameter, length and embedment is stated by the script and stored as given; nothing is designed or computed from a load. Puts an Anchor Rod Schedule and a Base Plate Schedule in the model (plate volume and weight come from the plate geometry) and reads their rows and the geometric findings back.
+
+Run it: `npm run example -- anchor-base-plates`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/anchor-base-plates.ts`](../../packages/bim-script/examples/anchor-base-plates.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Base plates with anchor rods: modeled, scheduled and checked, never designed.
+ *
+ * Three assemblies on pad footings. Every size, rod diameter, length and
+ * embedment below is a number this script types; the kit picks none and
+ * computes none from a load. This models steel and concrete geometry. It is
+ * not an anchor design, a base plate design or a check against any code.
+ *
+ * - BP1: a 16 x 12 x 1 in. plate under an 8 x 8 in. column, four 3/4 in. rods in a
+ *   2 x 2 rectangular pattern 10 x 6 in. apart, 18 in. long, 12 in. embedded.
+ * - BP2: a 14 x 14 x 3/4 in. plate turned 45 degrees, rods from edge distances
+ *   (3 x 2 pattern, 2 in. from the plate edges), on a pedestal wide enough for
+ *   its turned corners.
+ * - BP3: a custom arrangement of three rods at stated coordinates, on a 12 in.
+ *   square footing narrower than its 16 in. plate. That is a warning to look
+ *   at, not an error: the report lists it.
+ *
+ * The Anchor Rod Schedule and the Base Plate Schedule are separate views of
+ * the same assemblies. Plate volume and weight come from the plate's own
+ * geometry (net of its holes, at steel's nominal density), not from a table.
+ * Anything the kit refuses (a hole smaller than its rod, a rod off the plate,
+ * two rods in one place, embedment longer than the rod) says why and draws
+ * nothing.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- anchor-base-plates`.
+ */
+import { anchorage, building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other structural examples.
+const X0 = 940;
+const Y0 = 700;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // Pedestals: ordinary pad footings here; any element id works as the support.
+    building.footing(ctx, { id: "anc-f1", level: l1, at: at(0, 0), width: ft(3), depth: ft(3), thickness: inch(24), mark: "F1" });
+    building.footing(ctx, { id: "anc-f2", level: l1, at: at(10, 0), width: ft(3), depth: ft(3), thickness: inch(24), mark: "F2" });
+    building.footing(ctx, { id: "anc-f3", level: l1, at: at(20, 0), width: ft(1), depth: ft(1), thickness: inch(24), mark: "F3" });
+
+    // A column on the first plate: its base sits on the plate's top.
+    building.column(ctx, { id: "anc-c1", level: l1, at: at(0, 0), width: inch(8), depth: inch(8), height: ft(10), baseOffset: inch(1), mark: "C1" });
+
+    anchorage.assembly(ctx, {
+      id: "anc-bp1", level: l1, at: at(0, 0),
+      plate: { width: inch(16), depth: inch(12), thickness: inch(1), holeDiameter: inch(1), mark: "BP1", material: "plate, as specified" },
+      rods: { diameter: inch(0.75), length: inch(18), embedment: inch(12), mark: "AR1", material: "rod, as specified", count: 4, pattern: { nx: 2, ny: 2, spacingX: inch(10), spacingY: inch(6) } },
+      column: "anc-c1", support: "anc-f1",
+    });
+
+    anchorage.assembly(ctx, {
+      id: "anc-bp2", level: l1, at: at(10, 0), rotationDeg: 45,
+      plate: { width: inch(14), depth: inch(14), thickness: inch(0.75), holeDiameter: inch(1), mark: "BP2" },
+      rods: { diameter: inch(0.75), length: inch(16), embedment: inch(10), mark: "AR2", pattern: { nx: 3, ny: 2, edgeX: inch(2), edgeY: inch(2) } },
+      support: "anc-f2",
+    });
+
+    anchorage.assembly(ctx, {
+      id: "anc-bp3", level: l1, at: at(20, 0),
+      plate: { width: inch(16), depth: inch(12), thickness: inch(1), holeDiameter: inch(1), mark: "BP3" },
+      rods: { diameter: inch(0.75), length: inch(18), embedment: inch(12), mark: "AR3", coordinates: [{ x: inch(-5), y: inch(0) }, { x: inch(0), y: inch(3) }, { x: inch(5), y: inch(-3) }], count: 3 },
+      support: "anc-f3",
+    });
+
+    anchorage.schedules(ctx, { anchorRods: "anc-sched-rods", basePlates: "anc-sched-plates" });
+
+    const plates = documents.scheduleRows(ctx, "anc-sched-plates");
+    const rods = documents.scheduleRows(ctx, "anc-sched-rods");
+    ctx.report("Schedules", {
+      basePlates: plates.rows.map((r) => r.display),
+      anchorRods: rods.rows.map((r) => r.display),
+      findings: ["anc-bp1", "anc-bp2", "anc-bp3"].map((id) => ({ id, findings: anchorage.findings(ctx, id).map((f) => `${f.severity}: ${f.message}`) })),
+    });
+    ctx.note({ publicNote: "Model base plates and anchor rods from stated sizes. Nothing is designed or checked against a capacity." });
+    ctx.label("Base plates and anchor rods: two schedules, three assemblies, one warning to review");
+  },
+});
+```
+
 ## Precast parking bay
 
 Draws one bay of a precast parking structure from the precast catalogue: PC24X24 columns on pad footings, an L42/24 exterior beam and an IT42/24 interior girder, three 12DT30 double tees spanning 60 ft on their ledges, and SP72/8 spandrels. Reports concrete cubic yards and tons by member class from the true sections and prices them with a synthetic private estimator's book.
@@ -2870,6 +3170,85 @@ export default defineScript({
 });
 ```
 
+## Turned-down slab edges
+
+Draws a synthetic L-shaped floor (864 SF, 6 in. thick) and turns down three runs of its edges with building.slabEdge: a run round a convex corner (12 x 24 in.), a run round the notch's reflex corner (10 x 20 in.) and a west edge tapering from 12 to 6 in. Runs that meet end on the corner's mitre. Reads the slab's own concrete, the edges' alone and the total with building.slabEdges, in cubic feet, with nothing counted twice.
+
+Run it: `npm run example -- slab-edge-thickening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/slab-edge-thickening.ts`](../../packages/bim-script/examples/slab-edge-thickening.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Turned-down and thickened slab edges, measured without counting concrete twice.
+ *
+ * `building.slabEdge` hangs a band of concrete below a slab's underside along
+ * one or more of its outline edges: `width` wide inside the edge, `depth`
+ * below the underside, rectangular or tapered to a narrower `bottomWidth`.
+ * A run of edges is mitred at each corner it turns, convex or reflex. The
+ * slab's thickness and outline do not change, so a reader of them (a thermal
+ * model, a structural check) sees the slab it always did; its `qto.volume`
+ * gains the edge concrete, and `qto.volume_edge_thickening` is the edge
+ * concrete alone. The band is below the slab, so the two never overlap.
+ *
+ * This script draws a synthetic L-shaped floor, 40 x 30 ft overall with a
+ * 24 x 14 ft notch, 6 in. thick (864 SF, 432 CF), and turns down three runs:
+ * ts1: the south and east edges (a convex corner), 12 in. wide, 24 in. deep;
+ * ts2: the two edges round the notch's inner corner (a reflex corner), 10 in.
+ * wide, 20 in. deep; and ts3: the west edge, tapering from 12 in. to 6 in.
+ * over 24 in. Runs ts1 and ts2 meet at a corner of the outline with different
+ * widths, and ts3 meets ts1 at another: each pair ends on that corner's
+ * mitre, so no concrete is counted twice. It reads `building.slabEdges` for
+ * the slab's own volume, the edges' alone and the total, in cubic feet.
+ *
+ * An edit to the slab's outline carries the edges with it (`set_element_placement`
+ * rebinds them). If an edge is cut away, its thickening stays on the slab,
+ * unbound and unmeasured, and `building.slabEdges` says so, until the edge
+ * returns or `building.removeSlabEdge` removes it.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- slab-edge-thickening`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other examples.
+const X0 = 1100;
+const Y0 = 900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const level = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // Edges as drawn: 0 south, 1 east, 2 and 3 round the notch's inner corner, 4 north of the tall wing, 5 west.
+    const floor = building.floor(ctx, {
+      level,
+      points: [at(0, 0), at(40, 0), at(40, 16), at(16, 16), at(16, 30), at(0, 30)],
+      thickness: inch(6),
+      mark: "TD-1",
+    });
+    building.slabEdge(ctx, floor, { id: "ts1", edge: 0, edges: 2, width: inch(12), depth: inch(24) });
+    building.slabEdge(ctx, floor, { id: "ts2", edge: 2, edges: 2, width: inch(10), depth: inch(20) });
+    building.slabEdge(ctx, floor, { id: "ts3", edge: 5, width: inch(12), depth: inch(24), profile: "tapered", bottomWidth: inch(6) });
+
+    const cf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft3") * 100) / 100;
+    const read = building.slabEdges(ctx, floor);
+    ctx.report("Turned-down edges", {
+      slabCf: cf(read.slabVolume),
+      edgesCf: cf(read.thickeningVolume),
+      totalCf: cf(read.totalVolume),
+      edges: read.thickenings.map((t) => ({ id: t.id, profile: t.profile, state: t.state, drawnEdges: t.edges, cf: cf(t.volume) })),
+    });
+    ctx.note({ publicNote: "Turned down three runs of an L-shaped slab's edges with building.slabEdge and read the slab, the edges and the total with building.slabEdges." });
+    ctx.label("Turned-down slab edges: convex, reflex and tapered, measured once");
+  },
+});
+```
+
 ## Closed railing round a deck
 
 Draws a raised 28 x 18 ft deck with a light well, a picket railing all the way round it with building.railing({ points, closed: true }) and a glass guard round the well (first corner repeated last): one continuous railing each, a post at every corner. Reports 92 ft and 32 ft of railing and 444 SF of deck net of the well.
@@ -3109,6 +3488,68 @@ export default defineScript({
       ctx.report("Check limitations", { warning: report.warning, disabled: report.turned_off, skipped: report.not_checked });
     }
     ctx.label("Discard this preview after checking the trial pipes against F2B");
+  },
+});
+```
+
+## Why a plan draws what it draws
+
+Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result.
+
+Run it: `npm run example -- plan-visibility-explainer`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plan-visibility-explainer.ts`](../../packages/bim-script/examples/plan-visibility-explainer.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Why does a foundation plan show roof-level bracing and tags?
+ *
+ * `documents.planVisibility(plan)` says, element by element and tag by tag, what
+ * a plan draws and why, and names the view setting that changes it. This script
+ * builds a small synthetic warehouse bay (a column and a tie beam 1 ft above
+ * Level 1 (PV-BR1), a brace raised to 24 ft on the same level (PV-BR2), a tag on each) and a
+ * "foundation" plan with a bounded view range (cut 600 mm, bottom -1500 mm,
+ * top 1200 mm, structure discipline). The raised brace (PV-BR2) is above that range and
+ * is left off, and its tag with it; the column, PV-BR1 and its tag stay.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- plan-visibility-explainer`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Far outside the Showcase campus and the other examples.
+const X0 = 1200;
+const Y0 = 900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  run(ctx) {
+    const l1 = ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    building.column(ctx, { level: l1, at: at(0, 0), width: ft(1), depth: ft(1), height: ft(20), mark: "PV-C1" });
+    const low = building.beam(ctx, { level: l1, from: at(0, 0), to: at(20, 0), mark: "PV-BR1", baseOffset: ft(1) });
+    const high = building.beam(ctx, { level: l1, from: at(0, 10), to: at(20, 10), mark: "PV-BR2", baseOffset: ft(24) });
+
+    const plan = documents.planView(ctx, {
+      level: l1,
+      name: "Visibility Example Foundation Plan",
+      discipline: "structure",
+      cutHeight: units.mm(600),
+      viewBottom: units.mm(-1500),
+      viewTop: units.mm(1200),
+    });
+    documents.tag(ctx, { view: plan, element: low, at: at(10, 2) });
+    documents.tag(ctx, { view: plan, element: high, at: at(10, 12) });
+
+    const report = documents.planVisibility(ctx, plan);
+    ctx.report("Plan visibility", {
+      range: report.range,
+      elements: report.elements.map((e) => ({ mark: e.mark ?? e.id, drawn: e.drawn, reason: e.reason })),
+      tags: report.tags.map((t) => ({ host: t.hostId, drawn: t.drawn })),
+      findings: report.findings.map((f) => ({ code: f.code, fix: f.fix })),
+    });
   },
 });
 ```
@@ -4774,6 +5215,41 @@ export default defineScript({
 });
 ```
 
+## Check part limits before saving
+
+Report the room left for sketches, profiles, features, planes, polygon corners and outline edges. Check the 30-tooth wheel on Showcase E-001 or a sample box in an empty model.
+
+Run it: `npm run example -- part-headroom --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/part-headroom.ts`](../../packages/bim-script/examples/part-headroom.ts).
+
+```ts
+/** Inspect a part before saving it. On Showcase use the wheel on E-001. */
+import { defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["drawing_item", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const outline = ctx.model.find("e001-part-outline");
+    if (outline && (outline.kind !== "drawing_item" || outline.shape !== "polyline" || !outline.closed || outline.ownerId !== "sheet-e001")) {
+      throw new Error("Use a closed wheel outline on E-001.");
+    }
+    const builder = parts.part("Profile sample", { type: "5 mm plate", category: "generic" });
+    if (outline) {
+      // The detail is full size. Convert paper millimetres to lengths around the wheel centre.
+      const points = outline.points as readonly { x: number; y: number }[];
+      const profile = parts.polygon(points.map(({ x, y }) => [units.mm(x - 70), units.mm(y - 520)]));
+      builder.extrude(profile, { on: "plan", to: units.mm(5) });
+    } else {
+      if (ctx.model.find("sheet-e001")) throw new Error("Restore the wheel outline on E-001 before checking it.");
+      builder.box({ length: units.mm(48), width: units.mm(48), height: units.mm(5) });
+    }
+    const { headroom } = builder.check();
+    ctx.report("Part limits", { source: outline?.id ?? "sample box", ...headroom });
+  },
+});
+```
+
 ## Precast piece-mark schedule
 
 Places six precast columns under two piece marks, one cast 1 in. taller, and schedules them one row per mark (itemize off, grouped by mark) with a count and the summed length and volume of each mark's pieces on its grouped row instead of <varies>.
@@ -5180,6 +5656,56 @@ export default defineScript({
 });
 ```
 
+## Station 0 sprinkler evidence on code notes
+
+Station 0 records a specified sprinklered flag if absent. Two code notes inherit the recorded evidence tag on G-165.
+
+Run it: `npm run example -- sprinklered-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sprinklered-evidence.ts`](../../packages/bim-script/examples/sprinklered-evidence.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Station 0 is a synthetic review exercise. Printed notes capture the current decision. */
+import { building, checks, defineScript, documents, drafting } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination", "sheet"], ids: ["note-station-0-sprinkler-review"] },
+  parameters: {},
+  run(ctx) {
+    const sheetId = "sheet-station-0-sprinkler-review";
+    const itemId = "note-station-0-sprinkler-review";
+    const sheet = ctx.model.find(sheetId);
+    const note = ctx.model.find(itemId);
+    if (sheet || note) {
+      if (sheet?.kind !== "sheet" || sheet.number !== "G-165" || note?.kind !== "drawing_item" || note.ownerId !== sheetId) {
+        throw new Error("Check the Station 0 sheet and note before refreshing the example.");
+      }
+    } else if (checks.sprinklered(ctx).status === "missing") {
+      building.setSprinklered(ctx, {
+        sprinklered: true, state: "specified", source: "Station 0 specification FP-01",
+        decidedBy: "Sample reviewer", reasoning: "The design calls for sprinklers. Field evidence is pending.",
+      });
+    }
+    const review = checks.sprinklered(ctx, ["Area review assumption", "Egress review assumption"]);
+    ctx.report("Sprinkler evidence", review);
+    ctx.label("Print the sprinkler evidence on two Station 0 review notes");
+    ctx.note({ publicNote: "Carry the current evidence stage into the synthetic code review." });
+    const paragraphs = [
+      { runs: [{ text: "STATION 0 • DESIGN ASSUMPTIONS", bold: true }] },
+      ...review.notes.map((note) => ({ runs: [{ text: note.printed }] })),
+      { runs: [{ text: "Evidence source — " + (review.source ?? "Pending review") }] },
+      { runs: [{ text: "This snapshot records an assumption. It does not establish compliance." }] },
+    ];
+    if (note) {
+      drafting.editNote(ctx, { note: itemId, paragraphs });
+    } else {
+      documents.sheet(ctx, { id: sheetId, number: "G-165", name: "STATION 0 CODE REVIEW", discipline: "general" });
+      ctx.edit({ type: "create_text_note", itemId, ownerId: sheetId, at: { x: 41, y: 58 }, width: 650, paragraphs });
+    }
+  },
+});
+```
+
 ## Generate options while keeping selected rooms
 
 Read-only native placement options for the synthetic Showcase Plotter room. Copy a returned option ID and the layout digest to stage that option for normal approval.
@@ -5445,6 +5971,55 @@ export default defineScript({
     ctx.report("Selections to review with the saved snapshot", variants);
     ctx.note({ publicNote: "Draft a synthetic source plan for two review variants. No PDF is issued or approved." });
     ctx.label("Build a synthetic source for two issue variants");
+  },
+});
+```
+
+## Which added elements changed a result
+
+A landing lit by one luminaire, then a VAV box under it and a receptacle. Reruns the floor lighting without each in memory and names the VAV box.
+
+Run it: `npm run example -- which-elements-changed`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/which-elements-changed.ts`](../../packages/bim-script/examples/which-elements-changed.ts).
+
+```ts
+/** Name the added elements that changed a lighting result: rerun it with each group taken out, in memory. */
+import { building, checks, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const corner = (x: number, y: number) => ({ x: ft(x - 50), y: ft(y - 50) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Add a sample landing to compare how a VAV box and a receptacle affect floor lighting." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const outline = [corner(0, 0), corner(16, 0), corner(16, 8), corner(0, 8)];
+    building.walls(ctx, { level, points: outline, closed: true, thickness: inch(6), height: ft(10) });
+    const landing = building.room(ctx, { level, number: "S0", name: "Stair 0 landing", outline });
+    equipment.place(ctx, { level, type: "builtin:troffer-2x4-led@1", at: corner(8, 4), height: ft(9), mark: "L-1" });
+
+    // The lighting result: floor illuminance on a 2 ft grid, with parts shading the light (detailed mode).
+    const lighting = () => {
+      const out = electrical.runPhotometrics<{ run: { values: readonly { key: string; value: unknown }[] } }>(ctx, {
+        spaceIds: [landing], gridSpacing: ft(2), workplaneHeight: inch(0), calculationMode: "detailed",
+      });
+      const fc = (key: string) => out.run.values.find((v) => v.key === key)?.value ?? null;
+      return { avgFc: fc("overall_avg_fc"), minFc: fc("overall_min_fc") };
+    };
+    const before = lighting();
+
+    // Added since: a VAV box hung under the light, and a wall receptacle.
+    const vav = equipment.place(ctx, { level, type: "builtin:vav-8@2", at: corner(8, 4), height: ft(7), mark: "VAV-1" });
+    const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: corner(0.5, 4), height: inch(18), mark: "R-1" });
+
+    const found = checks.whichChanged(ctx, { groups: { mechanical: [vav.id], devices: [outlet.id] }, result: lighting, before, tolerance: 0.01 });
+    ctx.report("Before", before);
+    ctx.report("Now", found.now);
+    ctx.report("Without each group", found.groups.map((g) => ({ group: g.group, value: g.value ?? null, changes: g.changes, restores: g.restores })));
+    ctx.report("Which changed it", found.summary);
+    ctx.label(found.restoredBy.length > 0 ? `${found.restoredBy.join(", ")} changed the landing lighting` : "No single added group changed the landing lighting");
   },
 });
 ```
@@ -5748,7 +6323,7 @@ export default defineScript({
 
 ## Proof a printed sheet against the model
 
-A small plan placed on a sheet, then checked with Print Proof: two rooms whose name and number print on the same spot are reported as two collisions, with where they land on the paper.
+Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).
 
 Run it: `npm run example -- print-proof`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/print-proof.ts`](../../packages/bim-script/examples/print-proof.ts).
 
@@ -5757,9 +6332,9 @@ Run it: `npm run example -- print-proof`, or paste it to an assistant connected 
 /**
  * Print Proof: put a plan on a sheet, then check the printed sheet against the model.
  * A storage room drawn in the middle of an office prints its name and number on top of the
- * office's, so the proof reports two collisions. Nothing is changed to fix it: the report says where.
+ * office's, so the proof reports two collisions. A separate sheet note crosses the left border.
  */
-import { building, defineScript, documents, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, drafting, units } from "@permitzip/bim-script";
 
 const square = (x: number, y: number, w: number) => [
   { x: units.ft(x), y: units.ft(y) }, { x: units.ft(x + w), y: units.ft(y) },
@@ -5772,15 +6347,17 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Print a plan on a sheet and proof it against the model");
-    ctx.note({ publicNote: "Two rooms' labels print on the same spot; Print Proof names them and where they land on the paper." });
+    ctx.note({ publicNote: "Print Proof locates overlapping room labels and a note that crosses the sheet border." });
     const level = building.level(ctx, { name: "Proof Level", elevation: units.ft(0) });
     building.space(ctx, { level, number: "101", name: "Office", outline: square(2, 2, 12) });
     building.space(ctx, { level, number: "102", name: "Storage", outline: square(6, 6, 4) });
     const plan = documents.planView(ctx, { level, name: "Proof Level - Plan", scale: 48 });
     const sheet = documents.sheet(ctx, { number: "A-901", name: "PRINT PROOF SAMPLE", discipline: "architecture" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });
-    const proof = documents.proofSheet(ctx, sheet, { labelsOnly: true });
-    ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} label collision(s)`, proof);
+    // The built-in ARCH D border is 12.7 mm in. Keep the note clear of the plan.
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(8), y: units.mm(60) }, width: units.mm(120), text: "VERIFY CLEARANCES" });
+    const proof = documents.proofSheet(ctx, sheet, { kinds: ["collision", "note_overhang"] });
+    ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} label collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof);
   },
 });
 ```
@@ -6097,6 +6674,44 @@ export default defineScript({
     if (draftId) drafting.note(ctx, { view: draftId, at: { x: units.mm(90), y: units.mm(100) }, width: units.mm(435), textHeight: units.mm(4),
       text: ["SYNTHETIC PUBLICATION DRAFT  /  NOT ISSUED",
         ...report.fields.map((field) => `${field.label}: ${field.state}`)].join("\n") });
+  },
+});
+```
+
+## Undo a local trial and place a custom wall device
+
+Mount a synthetic pull station with an inline definition on a new wall. Discard a trial placement before preview and put the box back face at the insertion origin.
+
+Run it: `npm run example -- wall-device-trial`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-device-trial.ts`](../../packages/bim-script/examples/wall-device-trial.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The trial stays local. Only the retained edits reach the normal approval preview. */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Mount a sample pull station on a short demonstration wall");
+    ctx.note({ publicNote: "Check the device origin and retain only the second placement." });
+    const mm = units.mm;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Trial level", elevation: mm(0) });
+    const wall = building.wall(ctx, { level, from: { x: mm(-8000), y: mm(-8000) }, to: { x: mm(-6000), y: mm(-8000) },
+      thickness: mm(150), height: mm(2600) });
+    const device = parts.part("Sample pull station", { type: "Training box", category: "electrical_device", hosting: "wall_face" });
+    // The local origin touches the finish face. Local +Y points into the room.
+    device.box({ length: mm(110), width: mm(60), height: mm(140) }, { y: mm(30) });
+    const definition = device.build();
+    const mount = (along: number) => equipment.place(ctx, { level, type: "sample.pull-station", definition,
+      height: mm(1100), onWall: { wall, along: mm(along), side: 1 } });
+    ctx.history.begin();
+    const trial = mount(350);
+    ctx.history.commit();
+    ctx.history.undo();
+    const kept = mount(1200);
+    ctx.report("Wall device trial", { wall, discarded: trial.id, kept: kept.id, stationMm: 1200 });
   },
 });
 ```
@@ -8278,6 +8893,16 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * source) on `conflictId`. Step "rebase" pulls the parent's latest changes
  * into the current branch (`branches.rebase`).
  *
+ * Step "onto-main" is for a branch whose parent already merged into Main
+ * (re-parent on merge): it rebases the current branch onto Main with
+ * `branches.rebase(ctx, { onto: "main" })`. The merge base is where the branch
+ * started on its parent, so its own edits, made before and after the parent
+ * merged, are kept, and only Main's own change to a field it changed is a
+ * conflict (settle it with `conflictId` and `choose`: ours = Main, theirs =
+ * this branch). The branch then starts from Main, and `branches.proposeMerge`
+ * proposes it into Main; it does so before the rebase too, compared the same
+ * way. Step "inspect" marks each branch whose parent merged (`parentMerged`).
+ *
  * Main is never a target: it only changes through `branches.proposeMerge`,
  * reviewed by the engineer of record.
  *
@@ -8319,6 +8944,7 @@ export default defineScript({
         { value: "fork", label: "Start a branch from the target branch" },
         { value: "merge", label: "Merge the source branch into the target branch" },
         { value: "rebase", label: "Pull the parent's changes into the current branch" },
+        { value: "onto-main", label: "Rebase onto Main once the parent merged into Main" },
       ],
     },
     source: { type: "text", label: "Source branch (id or exact name; blank: current)", default: "Plumbing (condensate interface)", maxLength: 80 },
@@ -8357,10 +8983,27 @@ export default defineScript({
       ctx.label("Rebase this branch onto its parent");
       return;
     }
-    if (step !== "inspect") throw new Error("Choose inspect, fork, merge or rebase.");
+    if (step === "onto-main") {
+      const here = branches.current(ctx);
+      const parent = here?.parentId ? all.find((b) => b.id === here.parentId) : undefined;
+      if (here?.parentId && parent?.state !== "merged") {
+        throw new Error(`"${nameOf(here.parentId)}" hasn't merged into Main yet: rebase onto it (step "rebase"), or merge it first.`);
+      }
+      branches.rebase(ctx, {
+        onto: "main",
+        summary: "The parent merged into Main: continue from Main",
+        ...(conflictId.trim() ? { resolutions: [{ elementId: conflictId.trim(), choose: choose === "ours" ? "ours" : "theirs" }] } : {}),
+      });
+      ctx.label("Rebase this branch onto Main");
+      return;
+    }
+    if (step !== "inspect") throw new Error("Choose inspect, fork, merge, rebase or onto-main.");
     ctx.report("Branches", {
       current: branches.current(ctx),
-      branches: all.map((b) => ({ id: b.id, name: b.name, state: b.state, parent: nameOf(b.parentId), baseRevision: b.baseRevision })),
+      branches: all.map((b) => ({
+        id: b.id, name: b.name, state: b.state, parent: nameOf(b.parentId), baseRevision: b.baseRevision,
+        ...(b.parentId && all.find((p) => p.id === b.parentId)?.state === "merged" ? { parentMerged: true } : {}),
+      })),
       note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : 'Run again with step "merge" to merge source into target.',
     });
   },
@@ -8477,7 +9120,10 @@ Run it: `npm run example -- merge-proposal-checks`, or paste it to an assistant 
  * submits nothing; the person approves every apply. On hosted MutinyBIM the
  * approved apply saves the same proposal as Propose merge in the editor's
  * branch header, for the person, naming the assistant. Its reviewers see it
- * in Checklist › Merges waiting for you. Proposing again refreshes it.
+ * in Checklist › Merges waiting for you. On a stale open pull request, its
+ * author or the owner can run "propose" again. Check proposal.refreshes and
+ * proposal.pull_version before approving. The refresh keeps the discussion
+ * and records the summary in its activity. It leaves the target unchanged.
  *
  * On Showcase (`npm run demo`), sheet G-711 walks through the seeded branch
  * "Merge checks demo (CRAH relocation)": a duplicate CRAH placed on top of
@@ -8496,7 +9142,7 @@ export default defineScript({
       type: "choice", label: "Step", default: "checks",
       choices: [
         { value: "checks", label: "Report the checks on open merge proposals" },
-        { value: "propose", label: "Propose merge into the parent" },
+        { value: "propose", label: "Propose merge or refresh a stale pull request" },
       ],
     },
     branch: { type: "text", label: "Only this branch (id or exact name; blank: all)", default: "", maxLength: 200 },
@@ -9144,6 +9790,47 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
 
     ctx.label(`Riser: ${floorDfu * floors.length} DFU, ${branchIn} in branches, ${stackIn} in stack, ${drainIn} in building drain at 1/4 in per ft${gpm ? `, ${Math.round(gpm)} gpm water demand` : ""}`);
+  },
+});
+```
+
+## Fire ratings as durations
+
+Four doors with fire ratings written four ways, read back as minutes with the text kept: 60 min and 1 h match, and a bare 90 is reported as having no unit.
+
+Run it: `npm run example -- fire-rating-durations`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-rating-durations.ts`](../../packages/bim-script/examples/fire-rating-durations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Door fire ratings read as durations in minutes, keeping the text as written. Synthetic doors; no code check.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place sample doors with written fire ratings to show how each one reads as a duration." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }, { x: units.ft(40), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const written: Record<string, string> = { R1: "60 min", R2: "1 h", R3: "1-hour", R4: "90" };
+    const doors: Record<string, string> = {};
+    let along = 6;
+    for (const [mark, fireRating] of Object.entries(written)) {
+      doors[mark] = building.door(ctx, { wall: walls.element(1), along: units.ft(along), width: units.in(36), mark, fireRating });
+      along += 8;
+    }
+    // Read each door's rating back from the model: the text stays as written, the minutes are read from it.
+    // A bare number ("90") has no unit, so it is reported as such, not guessed as minutes or hours.
+    const rating = (mark: string) => {
+      const door = ctx.model.get(doors[mark]!);
+      if (door.kind !== "opening") throw new Error("Expected door " + mark);
+      const values = door.values;
+      return values && typeof values === "object" && "arch.fire_rating" in values ? values["arch.fire_rating"] : undefined;
+    };
+    ctx.report("Door ratings as durations", Object.keys(written).map((mark) => ({ mark, ...units.duration(rating(mark)) })));
+    const [r1, r2] = [units.duration(rating("R1")), units.duration(rating("R2"))];
+    ctx.report("R1 (60 min) and R2 (1 h) are the same rating", r1.s === "minutes" && r2.s === "minutes" && r1.minutes === r2.minutes);
   },
 });
 ```
@@ -10174,6 +10861,64 @@ function buildBay(ctx: ScriptContext): void {
   building.beam(ctx, { level: floor, from: at(0, 14), to: at(20, 14), section: "W16x26", elasticModulus: stiffness, mark: "B-2" });
   building.floor(ctx, { level: floor, points: [at(0, 0), at(20, 0), at(20, 14), at(0, 14)], thickness: units.in(6), classId: "struct.floor_deck", spanDirectionDeg: 90, occupancy: "office_space" });
 }
+```
+
+## Structural 3D discipline context
+
+Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.
+
+Run it: `npm run example -- structural-3d-discipline`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-3d-discipline.ts`](../../packages/bim-script/examples/structural-3d-discipline.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Show structural work in ink and other disciplines as halftone context in a
+ * saved 3D view. Category visibility overrides still control hidden lines.
+ * The W beam and mechanical unit are synthetic and carry no design inputs.
+ */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "beam", "part", "part_type", "view"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Structural 3D discipline example", elevation: units.ft(0) });
+    const wall = building.wall(ctx, {
+      level,
+      from: { x: units.ft(0), y: units.ft(0) },
+      to: { x: units.ft(18), y: units.ft(0) },
+      thickness: units.in(8),
+      height: units.ft(10),
+    });
+    const beam = building.beam(ctx, {
+      level,
+      from: { x: units.ft(0), y: units.ft(8) },
+      to: { x: units.ft(18), y: units.ft(8) },
+      section: "W12X26",
+      classId: "struct.beam_steel",
+      baseOffset: units.ft(10),
+      mark: "B-1",
+    });
+    const unitType = parts.part("Synthetic packaged unit", { type: "5 ton box", category: "mechanical_equipment" })
+      .box({ length: units.ft(5), width: units.ft(4), height: units.ft(3) })
+      .build();
+    const typeId = "example.structural-3d.rtu";
+    ctx.edit({ type: "save_part_types", label: "Synthetic 3D discipline example unit", types: [{ typeId, definition: unitType }] });
+    const unit = equipment.place(ctx, { level, type: typeId, at: { x: units.ft(20), y: units.ft(8) }, height: units.ft(10), mark: "RTU-1" });
+
+    const view = documents.view3d(ctx, { name: "Structural work with discipline context", projection: "orthographic", lookFrom: "south_west" });
+    documents.setView(ctx, view, { discipline: "structure" });
+    ctx.report("Structural 3D discipline", {
+      beam: beam.id,
+      architectureContext: wall.id,
+      mechanicalContext: unit.id,
+      view: documents.viewSettings(ctx, view),
+      note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. This demonstrates view display only, not a design check.",
+    });
+    ctx.label("Show structural work with visible discipline context");
+  },
+});
 ```
 
 ## Swap terminal neck size
@@ -12227,8 +12972,8 @@ Run it: `npm run example -- concrete-foundation-design`, or paste it to an assis
  * result before it is used.
  *
  * Set showcase to true on the Showcase model to check pad footing F2B with
- * the dead and live load its gravity load path carries, read from the Pad
- * Footing Schedule (the same check S-101 prints live).
+ * the dead and live load its gravity load path carries, read from the
+ * Footing and Pile Cap Schedule (the same check S-101 prints live).
  *
  * Run it: `npm run example -- concrete-foundation-design`.
  */
@@ -12239,7 +12984,8 @@ const COLUMN = { column_x_in: 34, column_y_in: 34 };
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["view", "component", "column", "beam", "slab", "part", "part_type", "element_type"] },
+  // S-101 filters out the separate precast study by its model group.
+  reads: { levels: true, kinds: ["view", "organization", "component", "column", "beam", "slab", "part", "part_type", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Check Showcase footing F2B from its load path", default: false } },
   run(ctx, { showcase }) {
     // One calc run, summed up: pass or fail, what governs, and the numbers a reviewer looks at first.
@@ -12261,16 +13007,18 @@ export default defineScript({
     };
 
     if (showcase) {
-      // Schedule values use canonical SI. Changing the display units must not change the check.
-      const rows = documents.scheduleRows(ctx, "Pad Footing Schedule");
-      // The three S-505 samples have dimensions but no column reactions.
-      // Never coerce an absent reaction to zero when checking a foundation.
+      // Use the same view and subject as S-101. Titles can change and a pile cap can share a mark.
+      const pad = ctx.model.find("ftg-2b");
+      if (pad?.kind !== "component" || pad.classId !== "struct.footing_pad") throw new Error("This check requires the Showcase F2B pad footing.");
+      // Numeric schedule cells use canonical SI regardless of display units.
+      const rows = documents.scheduleRows(ctx, "view-sched-footings");
+      // Leave absent reactions unmeasured, including the three S-505 samples.
       const missing = rows.rows.filter((row) => row.cells.gravity_total == null);
-      const f2b = rows.rows.find((row) => row.cells.mark === "F2B");
-      if (!f2b) throw new Error("Open the Showcase model: its Pad Footing Schedule has F2B.");
+      const f2b = rows.rows.find((row) => row.element === pad.id && !row.elements && row.cells.mark === "F2B");
+      if (!f2b) throw new Error(`Show F2B as an individual pad footing in ${rows.name}.`);
       const n = (id: string) => {
         const value = f2b.cells[id];
-        if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`F2B needs a numeric ${id} in the Pad Footing Schedule.`);
+        if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`F2B needs a numeric ${id} in ${rows.name}.`);
         return value;
       };
       const kip = (id: string) => units.in_(units.of("force", n(id), "N"), "kip");
@@ -13747,6 +14495,104 @@ export default defineScript({
 });
 ```
 
+## Thermal shell from a linked IFC
+
+Draws a synthetic school wing's linked walls, outside windows and door, three rooms, floor and roof as native analytical stand-ins with building.thermalShellFromLink, from linked rows handed over as data. Reports what was left out, merged and moved, compiles a valid three-zone EnergyPlus model, and shows that a pipe in a stand-in wall is no hard clash while one in a real wall is.
+
+Run it: `npm run example -- thermal-shell-from-linked-ifc`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/thermal-shell-from-linked-ifc.ts`](../../packages/bim-script/examples/thermal-shell-from-linked-ifc.ts).
+
+```ts
+/**
+ * A model whose architecture is only a linked IFC has no rooms for loads or
+ * an energy model to read. `building.thermalShellFromLink` draws the linked
+ * walls, outside doors and windows, rooms, floor and roof on one level as
+ * native analytical stand-ins, and reports what it left out, merged, moved
+ * and could not close.
+ *
+ * The linked geometry here is a synthetic school wing, 12 m by 8 m, handed
+ * over as data: the rows `ctx.model.linkedWalls({ levelId })`,
+ * `linkedOpenings` and `linkedSpaces` return. Where the run reads the link
+ * itself, leave `linked` out. Everything made carries `analytical.stand_in`,
+ * so a pipe in a stand-in wall is no hard clash: the linked wall is the one
+ * that is built. A real wall still clashes.
+ *
+ * Run: npm run example -- thermal-shell-from-linked-ifc
+ */
+import { building, checks, defineScript, routes, thermal, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+// Walls as an exported model draws them: outside walls stop at each other's faces, a facing sits beside the south wall.
+const wall = (globalId: string, x0: number, y0: number, x1: number, y1: number, thicknessMm: number, baseMm = 0, topMm = 3300) => ({ globalId, start: { x: x0, y: y0 }, end: { x: x1, y: y1 }, thicknessMm, baseMm, topMm });
+const opening = (globalId: string, openingKind: "door" | "window", x: number, y: number, widthMm: number, baseMm: number, topMm: number) => ({ globalId, openingKind, center: { x, y }, widthMm, baseMm, topMm });
+const room = (globalId: string, name: string, x0: number, y0: number, x1: number, y1: number) => ({ globalId, name, box: [x0, y0, 0, x1, y1, 3000] });
+
+const LINKED = {
+  linkedModelId: "synthetic-school-wing",
+  walls: [
+    wall("w-south", 0, 0, 12000, 0, 300),
+    wall("w-south-facing", 0, -240, 12000, -240, 100),
+    wall("w-north", 0, 8000, 12000, 8000, 300),
+    wall("w-west", 0, 150, 0, 7850, 300),
+    wall("w-east", 12000, 150, 12000, 7850, 300),
+    wall("w-corridor", 150, 5000, 11850, 5000, 150),
+    wall("w-partition", 6000, 150, 6000, 4925, 120),
+    wall("w-furring", 165, 150, 165, 4925, 30),
+    wall("w-parapet", 0, 0, 12000, 0, 300, 3300, 4000),
+  ],
+  openings: [
+    opening("win-101", "window", 2750, 0, 1500, 900, 2100),
+    opening("win-102", "window", 8750, 0, 1500, 900, 2100),
+    opening("door-101", "door", 2950, 5000, 900, 0, 2100),
+    opening("door-exit", "door", 12000, 6450, 900, 0, 2100),
+  ],
+  spaces: [
+    room("sp-101", "101 Classroom", 150, 150, 5940, 4925),
+    room("sp-102", "102 Classroom", 6060, 150, 11850, 4925),
+    room("sp-100", "Corridor 100", 150, 5075, 11850, 7850),
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Draw a thermal shell from linked walls");
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+
+    const shell = building.thermalShellFromLink(ctx, { level, linked: LINKED, height: mm(3300), id: "wing" });
+    ctx.report("Thermal shell", shell.summary);
+    ctx.report("Left out", shell.dropped);
+    ctx.report("Merged walls", shell.merged);
+    ctx.report("Rooms", shell.spaces.map((s) => ({ id: s.id, number: s.number, name: s.name, areaM2: s.areaM2, linked: s.source })));
+    if (shell.notClosed.length > 0 || shell.openEnds.length > 0) throw new Error(`The shell did not close: ${JSON.stringify({ notClosed: shell.notClosed, openEnds: shell.openEnds })}`);
+
+    // The shell is what loads read: three zones, each bounded on every side.
+    const energy = thermal.compileEpJson(ctx);
+    ctx.report("Energy model", { valid: energy.summary.valid, counts: energy.summary.counts });
+    if (!energy.summary.valid || energy.summary.counts.zones !== 3) throw new Error("The shell did not compile to three thermal zones.");
+
+    // A pipe in the stand-in corridor wall is no clash. The same pipe in a real wall is.
+    const corridor = shell.walls.find((w) => w.sources.includes("w-corridor"));
+    const real = building.wall(ctx, { id: "wing-real-wall", level, from: at(20000, 0), to: at(26000, 0), thickness: mm(200), height: mm(3300) });
+    const pipe = (name: string, x: number, y: number) =>
+      routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(units.in(1), "copper"), height: mm(1000),
+        system: { id: `wing-${name}`, kind: "domestic_cold_water", name: `Cold water ${name}` },
+        points: [at(x, y - 900), at(x, y + 900)],
+      });
+    pipe("in-stand-in", 9000, 5000);
+    pipe("in-real-wall", 23000, 0);
+    const hard = checks.clashes(ctx, { scope: "all", onlyRules: ["clash-hard"] });
+    ctx.report("Hard clashes", hard.map((f) => ({ elements: f.elementIds, message: f.message })));
+    if (!corridor || hard.some((f) => f.elementIds.includes(corridor.id))) throw new Error("A stand-in wall was in a hard clash.");
+    if (!hard.some((f) => f.elementIds.includes(real))) throw new Error("The real wall should still clash with the pipe in it.");
+  },
+});
+```
+
 ## Thermal design day receipt
 
 Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.
@@ -14699,6 +15545,35 @@ export default defineScript({
     ctx.report("Renders", { still, frames });
     ctx.note({ publicNote: "A synthetic pavilion with glowing entry uplights, a path-traced dusk still of its entry and a short approach flythrough, rendered from the saved model." });
     ctx.label("Pavilion with a rendered dusk still and approach flythrough");
+  },
+});
+```
+
+## Print multiple sheets in one PDF
+
+Save one ordered vector PDF of M-201 and M-101 on Showcase, or two saved sheets on another model.
+
+Run it: `npm run example -- export-sheet-set-pdf`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-sheet-set-pdf.ts`](../../packages/bim-script/examples/export-sheet-set-pdf.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** One native vector PDF in the requested order. This is a review print of the saved model. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const saved = ctx.model.ofKind("sheet");
+    const pair = ["M-201", "M-101"];
+    const sheets = pair.every(number => saved.some(s => s.number === number))
+      ? pair : saved.slice(0, 2).map(s => s.id);
+    if (sheets.length < 2) {
+      ctx.report("Sheet set", "Save at least two sheets to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "pdf", scope: { sheets }, fileName: "Review.pdf" });
   },
 });
 ```
@@ -15689,6 +16564,38 @@ export default defineScript({
 });
 ```
 
+## Pile cap on piles
+
+A steel column on a 7 ft square, 3 ft deep concrete pile cap over four 16 in. piles, 40 ft long. The cap exports as an IfcFooting PILE_CAP and each pile as an IfcPile with its length.
+
+Run it: `npm run example -- piles-and-pile-caps`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/piles-and-pile-caps.ts`](../../packages/bim-script/examples/piles-and-pile-caps.ts).
+
+```ts
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["column", "component"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Demonstrate a pile cap under a column using four example piles of explicit length. No capacity check is implied." });
+    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const top = building.level(ctx, { name: "Level 2", elevation: units.ft(14) });
+    // A steel column on a 7 ft square, 3 ft deep pile cap, its top 8 in. under the floor.
+    const capTop = units.in(-8);
+    const column = building.column(ctx, { level, at: p(10, 10), topLevel: top, baseOffset: capTop, section: "W10X33", mark: "C1" });
+    const cap = building.footing(ctx, { level, at: p(10, 10), width: units.ft(7), thickness: units.in(36), baseOffset: capTop, mark: "PC1", classId: "struct.pile_cap" });
+    // Four 16 in. piles, 40 ft long, on a 4 ft square, each 6 in. into the cap.
+    const piles = [p(8, 8), p(12, 8), p(12, 12), p(8, 12)].map((at, i) =>
+      building.pile(ctx, { level, at, diameter: units.in(16), length: units.ft(40), baseOffset: units.in(-38), mark: `P1-${i + 1}` }),
+    );
+    ctx.report("Pile cap foundation", { column, cap, piles });
+    ctx.label("Put a column on a pile cap over four piles");
+  },
+});
+```
+
 ## Wall sleeve and floor openings
 
 Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.
@@ -16291,6 +17198,145 @@ export default defineScript({
 });
 ```
 
+## Read the mesh file of an object imported as a free-form mesh
+
+Reads the two planters and the faceted boulder on Showcase G-921, imported from an IFC file whose shapes were triangles: each part's mesh file digest, triangle and corner counts, box, volume and surface measured from the mesh, and that the two planters share one file. Makes no edits.
+
+Run it: `npm run example -- ifc-mesh --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-mesh.ts`](../../packages/bim-script/examples/ifc-mesh.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-mesh --showcase
+ *
+ * Reads the mesh files of objects imported from an IFC file. Showcase sheet
+ * G-921 has two planters and a faceted boulder whose shape in their file was a
+ * free-form mesh (triangles, not a box or an extrusion). Each came in as a
+ * native part whose shape is a mesh file: named by its content digest, kept
+ * beside the model, never inside it. The two planters share one file.
+ *
+ * `ifc.mesh` gives the file's digest, its triangle and corner counts, its box,
+ * the volume and surface measured from the mesh, and whether this host has it
+ * loaded. Such a part can be moved, copied, deleted and scheduled, but its
+ * shape can't be edited (`shapeEditable` is always false). On an empty model
+ * the objects aren't there, so the script reports that and stops. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const PLANTERS = ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002"];
+const BOULDER = "imp.showcase-mesh.3mEsH0Boulder000000003";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003"] },
+  parameters: {},
+  run(ctx) {
+    let planters;
+    try {
+      planters = PLANTERS.map((id) => ifc.mesh(ctx, id));
+    } catch {
+      ctx.report("No imported meshes", "This model has no planters PL-1 and PL-2. Run with --showcase.");
+      return;
+    }
+    const boulder = ifc.mesh(ctx, BOULDER);
+    ctx.report("Planter mesh", planters[0] && { triangles: planters[0].triangles, vertices: planters[0].vertices, volumeM3: planters[0].volumeMm3 / 1e9, bounds: planters[0].bounds });
+    ctx.report("Planters share one file", planters[0]?.digest === planters[1]?.digest);
+    ctx.report("Boulder mesh", boulder && { triangles: boulder.triangles, volumeM3: boulder.volumeMm3 / 1e9, areaM2: boulder.areaMm2 / 1e6 });
+    ctx.report("Shape editable", planters[0]?.shapeEditable);
+  },
+});
+```
+
+## List the holes an imported wall and slab came in with
+
+Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, and the slab's holes as corners and area. Makes no edits.
+
+Run it: `npm run example -- ifc-holes --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-holes.ts`](../../packages/bim-script/examples/ifc-holes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-holes --showcase
+ *
+ * Lists the holes an imported wall and slab came in with. Showcase sheet G-914
+ * has a wall and a floor slab from another tool's IFC file whose openings
+ * nothing fills: a pass-through, a services hole and a doorway in the wall,
+ * and a shaft and an L-shaped stair hole in the slab. The wall's openings come
+ * in as its own (a plain `opening`, each with the GlobalId of the file's
+ * opening element); the slab's as holes in it.
+ *
+ * `ifc.holes` reads both: a wall's holes along it and above its base, a slab's
+ * as corners in plan. On an empty model they aren't there, so the script
+ * reports that and stops. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const WALL = "imp.showcase-ifc-holes.3hOlEsWaLl0dQX3x8vUa1L";
+const SLAB = "imp.showcase-ifc-holes.3hOlEsSlAb0dQX3x8vUa1L";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["wall", "opening", "slab"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(WALL) || !ctx.model.find(SLAB)) {
+      ctx.report("No imported wall or slab", "This model has no imported wall W-IFC-2 or floor F-IFC-1. Run with --showcase.");
+      return;
+    }
+    const wall = ifc.holes(ctx, WALL);
+    ctx.report("Wall openings", wall.holes.map((h) => ({ kind: h.openingType, globalId: h.ifcGlobalId, from: h.from, to: h.to, bottom: h.bottom, top: h.top })));
+    const slab = ifc.holes(ctx, SLAB);
+    ctx.report("Slab holes", slab.holes.map((h) => ({ corners: h.corners?.length, areaM2: h.areaM2 })));
+  },
+});
+```
+
+## Read the height and floor offset of rooms brought in from an IFC file
+
+Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.
+
+Run it: `npm run example -- room-body --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-body.ts`](../../packages/bim-script/examples/room-body.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- room-body --showcase
+ *
+ * Reads the height and floor offset of rooms brought in from an IFC file.
+ * Showcase sheet G-916 has three: a mezzanine office whose floor is 450 mm
+ * above Level 1, a sunken lounge 400 mm below it, and a round reading room
+ * drawn with more corners than a room keeps, which came in cut to fewer.
+ *
+ * `ifc.roomBody` gives each room's floor offset from its level and its
+ * height, as its IFC space's body drew them: what an IFC export sweeps the
+ * room to. A room drawn here states no height (`heightMm` null), and an
+ * export then sweeps it to the next storey. On an empty model the rooms
+ * aren't there, so the script reports that and stops. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const ROOMS = ["imp.showcase-ifc-rooms.0rOoMmEzZaNiNe0fFiCe01", "imp.showcase-ifc-rooms.0rOoMsUnKeNlOuNgE00002", "imp.showcase-ifc-rooms.0rOoMrOuNdReAdInG00003"];
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["imp.showcase-ifc-rooms.0rOoMmEzZaNiNe0fFiCe01", "imp.showcase-ifc-rooms.0rOoMsUnKeNlOuNgE00002", "imp.showcase-ifc-rooms.0rOoMrOuNdReAdInG00003"] },
+  parameters: {},
+  run(ctx) {
+    const bodies = [];
+    for (const id of ROOMS) {
+      try {
+        bodies.push(ifc.roomBody(ctx, id));
+      } catch {
+        ctx.report("No imported rooms", "This model has no imported rooms R-IFC-1 to R-IFC-3. Run with --showcase.");
+        return;
+      }
+    }
+    ctx.report("Room bodies", bodies.map((b) => ({ room: b.roomId, floorOffsetMm: b.floorOffsetMm, heightMm: b.heightMm })));
+    ctx.report("Rooms below their level", bodies.filter((b) => b.floorOffsetMm < 0).map((b) => b.roomId));
+  },
+});
+```
+
 ## Check floor finish coverage
 
 Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.
@@ -16381,7 +17427,7 @@ export default defineScript({
 });
 ```
 
-## Precast bearing and member clashes
+## Precast bearing and a beam-column clash
 
 Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
 
@@ -16772,7 +17818,7 @@ export default defineScript({
 
 ## Flush outlet in a one-sided wall recess
 
-A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall.
+A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.
 
 Run it: `npm run example -- wall-recess`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-recess.ts`](../../packages/bim-script/examples/wall-recess.ts).
 
@@ -16782,6 +17828,8 @@ Run it: `npm run example -- wall-recess`, or paste it to an assistant connected 
  * Positive length type values centre the pocket on the wall station and
  * mounting height. Local -Y is into the wall. Only proud trim can overhang.
  * Coordination still checks the opposite face, other equipment and openings.
+ * On disposable Showcase with the Studio IFC, set showcase=true to preview
+ * a temporary native host over the link. Keep the linked clash for review.
  * This records fit intent only. It cuts no wall and approves no construction.
  */
 import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
@@ -16789,9 +17837,30 @@ import { building, checks, defineScript, equipment, parts, units } from "@permit
 const { mm } = units;
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "opening", "part", "part_type"] },
-  parameters: {},
-  run(ctx) {
+  reads: { levels: true, linked: true, kinds: ["wall", "opening", "part", "part_type"] },
+  parameters: {
+    showcase: { type: "boolean", label: "Preview the E-101 box on a temporary copy of the Studio IFC wall", default: false },
+  },
+  run(ctx, values) {
+    if (values.showcase) {
+      const level = ctx.model.find("L1"), device = ctx.model.find("rec-105");
+      const studio = ctx.model.linkedWalls({ modelId: "showcase-architecture" }).find(w => w.globalId === "7YvctVUKr0kugbFTf53O9L");
+      if (level?.kind !== "level" || device?.kind !== "part" || !studio) {
+        ctx.report("Recess review", "Open disposable Showcase with the Studio IFC and E-101 device R-01.");
+        return;
+      }
+      ctx.note({ publicNote: "Preview only. This test duplicates the linked partition to check wall recess advice." });
+      const wall = building.wall(ctx, {
+        level: level.id, from: { x: mm(studio.start.x), y: mm(studio.start.y) }, to: { x: mm(studio.end.x), y: mm(studio.end.y) },
+        thickness: mm(studio.thicknessMm), height: mm(studio.topMm - studio.baseMm),
+      });
+      const onWall = { wall, along: mm(studio.lengthMm / 4), toward: {
+        x: mm(studio.start.x + 500 * studio.normalLeft.x), y: mm(studio.start.y + 500 * studio.normalLeft.y),
+      } };
+      const copy = equipment.place(ctx, { type: device.typeId, level: level.id, onWall, height: mm(450), mark: "R-TEST" });
+      ctx.report("Recess review", checks.clashes(ctx, { ids: [copy.id], involving: true, types: ["hard"], includeLinked: true }));
+      return;
+    }
     ctx.note({ publicNote: "Check a synthetic flush device and its one-sided wall recess." });
     const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
     const wall = building.wall(ctx, {
@@ -17293,6 +18362,128 @@ export default defineScript({
 });
 ```
 
+## Annotated isometric equipment detail
+
+Draws a rooftop unit on its curb as a locked isometric (`documents.setView(ctx, view, { locked: true })`), tags its four parts (`documents.autoTag`), adds two notes whose leaders follow model points (`drafting.note` with `to: { element, at }`, text placed with `documents.pointIn3dView`) and two dimensions that read true model length (`documents.dimension` with `along: { element, edge }`). Places the view on a sheet at 1/2" = 1'-0", takes it off (`documents.removeViewport`) and places it again at 3/4" = 1'-0": the annotation belongs to the view and comes back with it at the new scale, the same size on paper.
+
+Run it: `npm run example -- annotated-3d-detail`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/annotated-3d-detail.ts`](../../packages/bim-script/examples/annotated-3d-detail.ts).
+
+```ts
+/**
+ * An equipment detail drawn as an annotated isometric: a rooftop unit on its
+ * curb, seen from the south-west, with its four parts tagged, two notes on
+ * leaders and two dimensions, placed on a sheet.
+ *
+ * A saved 3D view takes notes, tags and dimensions once it is locked
+ * (`documents.setView(ctx, view, { locked: true })`). The lock freezes its
+ * camera, projection and crop box, so text placed in the picture stays beside
+ * what it describes; the scale stays free. Each leader, tag and dimension is
+ * tied to the model, not to the paper:
+ *
+ * - `documents.autoTag` tags what the view draws, each tag beside its part,
+ *   clear of the notes and dimensions already there.
+ * - `drafting.note` takes a leader `to: { element, at }`; the arrow follows
+ *   the part. `documents.pointIn3dView` gives a place in the picture for the
+ *   note's text, a paper distance from a model point.
+ * - `documents.dimension` with `along: { element, edge }` reads the true
+ *   length of that edge in the model, not its shortened length on paper.
+ *
+ * The annotation belongs to the view, so it prints wherever the view is
+ * placed. The script places the view at 1/2" = 1'-0", takes it off the sheet
+ * and places it again at 3/4" = 1'-0": the tags, notes and dimensions come
+ * back with it at the new scale, the same size on paper. The host renders a
+ * sheet after the script ends, so the one render shows the second placement.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- annotated-3d-detail`.
+ */
+import { building, defineScript, documents, drafting, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch, mm } = units;
+// Keep the example clear of the Showcase campus. Move the parts and the
+// view's crop box together if using a different demonstration site.
+const originFt = { x: 2100, y: 1900 };
+const at = (x: number, y: number) => ({ x: ft(originFt.x + x), y: ft(originFt.y + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "slab"] },
+  parameters: {},
+  run(ctx) {
+    const roof = building.level(ctx, { name: "Detail roof", elevation: ft(14) });
+    building.floor(ctx, { level: roof, points: [at(0, 0), at(24, 0), at(24, 16), at(0, 16)], thickness: inch(6), id: "detail-roof-deck" });
+
+    // Four parts: the unit, the curb it sits on, its disconnect and its condensate trap.
+    const box = (name: string, type: string, category: "mechanical_equipment" | "electrical_equipment" | "pipe_accessory" | "generic", l: number, w: number, h: number) => {
+      const p = parts.part(name, { type, category });
+      p.box({ length: inch(l), width: inch(w), height: inch(h) });
+      return p.build();
+    };
+    ctx.edit({
+      type: "save_part_types",
+      label: "Rooftop unit detail parts",
+      types: [
+        { typeId: "example.detail.rtu", definition: box("Rooftop unit", "10 ton", "mechanical_equipment", 120, 60, 48) },
+        { typeId: "example.detail.curb", definition: box("Roof curb", "14 in insulated", "generic", 124, 64, 14) },
+        { typeId: "example.detail.disconnect", definition: box("Disconnect switch", "60 A fused", "electrical_equipment", 6, 12, 18) },
+        { typeId: "example.detail.trap", definition: box("Condensate trap", "3/4 in", "pipe_accessory", 8, 4, 6) },
+      ],
+    });
+    const curb = equipment.place(ctx, { level: roof, type: "example.detail.curb", at: at(12, 8), height: inch(0), mark: "RC-1" });
+    const unit = equipment.place(ctx, { level: roof, type: "example.detail.rtu", at: at(12, 8), height: inch(14), mark: "RTU-1" });
+    const disconnect = equipment.place(ctx, { level: roof, type: "example.detail.disconnect", at: at(6.75, 9.2), height: inch(30), mark: "DS-1" });
+    const trap = equipment.place(ctx, { level: roof, type: "example.detail.trap", at: at(14.5, 5.33), height: inch(14), mark: "CT-1" });
+
+    // The isometric: parallel projection from the south-west, cropped to the unit and a little roof.
+    const iso = documents.view3d(ctx, {
+      name: "Rooftop unit on curb", lookFrom: "south_west", projection: "orthographic", id: "view-3d-rtu-detail",
+      cropBox: { center: { ...at(12, 8), z: ft(16.5) }, halfSize: { x: ft(9), y: ft(6), z: ft(3.5) } },
+    });
+    documents.setView(ctx, iso, { scale: 24 });
+    // Locked: its camera, projection and crop box are frozen, so it takes annotation.
+    documents.setView(ctx, iso, { locked: true });
+
+    // Dimensions: the unit's length and the curb's height, true in the model though the view shortens them.
+    const length = documents.dimension(ctx, { view: iso, along: { element: unit.id, edge: "length" }, offset: mm(22) });
+    const curbHeight = documents.dimension(ctx, { view: iso, along: { element: curb.id, edge: "height" }, offset: mm(10) });
+
+    // Notes: text in the picture, a paper distance from a model point; each arrow follows its part.
+    const curbNote = drafting.note(ctx, {
+      view: iso,
+      at: documents.pointIn3dView(ctx, iso, { element: curb.id, at: "bottom" }, { right: mm(-120), up: mm(-17) }),
+      text: "FLASH AND COUNTERFLASH CURB.\nSEAL TO ROOF MEMBRANE.",
+      width: inch(2.2),
+      leaders: [{ to: { element: curb.id, at: { ...at(6.833, 6.6), z: ft(14.6) } } }],
+    });
+    const serviceNote = drafting.note(ctx, {
+      view: iso,
+      at: documents.pointIn3dView(ctx, iso, { element: disconnect.id }, { right: mm(-70), up: mm(19) }),
+      text: "KEEP 3 FT CLEAR IN FRONT OF DISCONNECT.",
+      width: inch(1.8),
+      leaders: [{ to: { element: disconnect.id } }],
+    });
+
+    // Tags last, so each lands clear of the dimensions and notes: one for each part, on a leader.
+    const tags = documents.autoTag(ctx, { view: iso, categories: ["equipment", "part"], only: [unit.id, curb.id, disconnect.id, trap.id] });
+
+    // On a sheet at 1/2" = 1'-0"; then off it, and back at 3/4" = 1'-0". The annotation goes with the view.
+    const sheet = documents.sheet(ctx, { number: "M-502", name: "Rooftop unit detail" });
+    const first = documents.place(ctx, sheet, iso, { x: mm(330), y: mm(260) }, 24);
+    documents.removeViewport(ctx, first);
+    const second = documents.place(ctx, sheet, iso, { x: mm(400), y: mm(290) }, 16);
+    // Renders are drawn once the script ends, so this shows the sheet as it is left: the view at 3/4" = 1'-0".
+    documents.renderSheet(ctx, sheet, { label: "The view placed again at 3/4 in = 1 ft, with its annotation", maxPx: 1600 });
+
+    ctx.report("Annotated isometric", {
+      view: iso, sheet, viewport: second, parts: { unit: unit.id, curb: curb.id, disconnect: disconnect.id, trap: trap.id },
+      tagged: tags.tagged, skipped: tags.skipped, notes: [curbNote, serviceNote], dimensions: { length, curbHeight },
+    });
+    ctx.note({ publicNote: "A rooftop unit on its curb as a locked isometric with four tags, two notes on leaders and two true-length dimensions, placed on a sheet at two scales." });
+    ctx.label("Annotated isometric: rooftop unit on its curb");
+  },
+});
+```
+
 ## Printed 3D views of floors, roofs and ceilings
 
 Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.
@@ -17361,6 +18552,79 @@ export default defineScript({
     ctx.report("Printed 3D views", { whole, cut, floor, roof, ceiling, underFloor, underHole });
     ctx.note({ publicNote: "Two printed 3D views of a two-storey building whose floor, roof and ceiling print as solids." });
     ctx.label("Printed 3D floors, roof and ceiling");
+  },
+});
+```
+
+## Hide one linked element in a view
+
+Finds an IFC class with two or more elements on a linked model (proxies first), makes a 3D view around them, hides the first by GlobalId with `documents.hideLinkedElements` and renders it: the hidden one is gone and its neighbours of the same category still print. On the Showcase with its linked IFC files it hides the Classroom's exterior wall of rooms.ifc, as G-918 does; with no linked IFC it changes nothing.
+
+Run it: `npm run example -- hide-linked-elements`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hide-linked-elements.ts`](../../packages/bim-script/examples/hide-linked-elements.ts).
+
+```ts
+/**
+ * Hide one stale element of a linked IFC in a view, by its GlobalId, while
+ * the rest of its category still draws.
+ *
+ * An architect's file can carry superseded objects: an old rooftop unit
+ * modelled as an IfcBuildingElementProxy, say, beside trees, trim and gutters
+ * modelled as proxies too. Hiding the IFC category hides them all. This script
+ * finds an IFC class with at least two elements on a linked model (proxies
+ * first), makes a 3D view around them, hides the first one by GlobalId and
+ * renders the view: the hidden one is gone, its neighbours still print. The
+ * editor's canvas and the view's printed plans and sections leave it out too.
+ * `documents.showLinkedElements` brings it back.
+ *
+ * On the Showcase with its linked IFC files (the `showcase-ifc` MCP server)
+ * it hides the Classroom's exterior wall of rooms.ifc, as sheet G-918 does.
+ * With no linked IFC loaded it says so and changes nothing.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- hide-linked-elements`.
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    // Group the linked elements by model and IFC class; the views draw walls, proxies and the like, not rooms or openings.
+    const groups = new Map<string, ReturnType<typeof ctx.model.linkedElements>[number][]>();
+    for (const el of ctx.model.linkedElements()) {
+      const ifcClass = el.ifcClass.toUpperCase();
+      if (ifcClass === "IFCSPACE" || ifcClass === "IFCOPENINGELEMENT") continue;
+      const key = `${el.linkedPlacementId ?? el.linkedModelId}|${ifcClass}`;
+      const group = groups.get(key);
+      if (group) group.push(el);
+      else groups.set(key, [el]);
+    }
+    const pairs = [...groups.values()].filter((g) => g.length >= 2);
+    const chosen = pairs.find((g) => g[0]?.ifcClass.toUpperCase() === "IFCBUILDINGELEMENTPROXY")
+      ?? pairs.find((g) => g[0]?.ifcClass.toUpperCase() === "IFCWALL")
+      ?? pairs[0];
+    if (!chosen) {
+      ctx.report("Hide a linked element", "No linked IFC with two elements of one class is loaded. Link the architect's file and run it again.");
+      return;
+    }
+    const [stale, ...neighbours] = [...chosen].sort((a, b) => a.globalId.localeCompare(b.globalId));
+    if (!stale) return;
+    const link = stale.linkedPlacementId ?? stale.linkedModelId;
+
+    // A 3D view around the elements of that class, a little past them.
+    const boxes = chosen.map((e) => e.box);
+    const pad = 600;
+    const min = { x: units.mm(Math.min(...boxes.map((b) => b[0])) - pad), y: units.mm(Math.min(...boxes.map((b) => b[1])) - pad), z: units.mm(Math.min(...boxes.map((b) => b[2])) - pad) };
+    const max = { x: units.mm(Math.max(...boxes.map((b) => b[3])) + pad), y: units.mm(Math.max(...boxes.map((b) => b[4])) + pad), z: units.mm(Math.max(...boxes.map((b) => b[5])) + pad) };
+    const view = documents.view3d(ctx, { name: `${stale.ifcClass} of ${stale.linkedModelLabel}, one hidden`, fitRegion: { min, max }, lookFrom: "south_west", projection: "orthographic" });
+
+    const hidden = documents.hideLinkedElements(ctx, view, { link, globalIds: [stale.globalId] });
+    documents.renderView(ctx, view, { label: "One linked element hidden", maxPx: 1400 });
+
+    ctx.report("Hidden in the view", { view, link, ifcClass: stale.ifcClass, hidden: { globalId: stale.globalId, name: stale.name }, stillShown: neighbours.map((e) => ({ globalId: e.globalId, name: e.name })), viewHides: hidden });
+    ctx.note({ publicNote: `Hide ${stale.name} of ${stale.linkedModelLabel} in a 3D view; the rest of its category still shows.` });
+    ctx.label(`Hide one ${stale.ifcClass} of ${stale.linkedModelLabel}`);
   },
 });
 ```
@@ -17647,6 +18911,152 @@ export default defineScript({
       clear: fans.filter((id) => !found.some((f) => f.elementIds.includes(id))).map(name),
     });
     ctx.label(`Double tee troughs: ${hard.length} hard clash(es) among 4 jet fans`);
+  },
+});
+```
+
+## A frame drawn as parts: class it as structure
+
+Draws one bay of a frame as a supplier's model brings it in: four frame columns standing in two side walls, a base plate under each and two crossing roof-plane brace rods, all generic part types, with one duct through a rod and one under it. As generic parts every column, plate and rod in a wall or against the next piece is a hard clash. equipment.setClass gives them struct.framing_part (the columns by part type, the rest by part): they draw under Structure and checks.clashes reads them as an obstacle like a column or beam, so the walls and the frame's own connections read clean and the duct through the brace rod is the one hard clash left.
+
+Run it: `npm run example -- structural-frame-parts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-frame-parts.ts`](../../packages/bim-script/examples/structural-frame-parts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A building frame drawn as parts is structure, not ductwork.
+ *
+ * A metal building supplier's frame often comes in as part types: columns,
+ * base plates, rod bracing, all category `generic`. The coordination check
+ * reads a `generic` part as a service, so every column standing in its wall
+ * and every plate or rod bolted to the next piece is a hard clash, as a duct
+ * through a wall would be. None of them is a construction conflict.
+ *
+ * Say what the parts are: `equipment.setClass` gives them the Structural
+ * add-on's class `struct.framing_part` (by part, or every placed part of a
+ * part type). One answer, used everywhere: they draw under Structure, list
+ * under that class, and the clash check reads them as an obstacle, as it
+ * reads a column or beam. A frame piece in a wall or against another frame
+ * piece is then no clash, and a duct through a brace rod still is.
+ *
+ * One 20 x 16 ft bay: four frame columns standing in two side walls, a base
+ * plate under each, and two roof-plane brace rods crossing between the column
+ * tops. SA-HIGH runs through rod BR-1; SA-LOW runs 3 ft under the rods.
+ * As generic parts the bay reports 22 hard clashes, 12 of them against the
+ * walls the frame stands in. Classed as structure it reports one: SA-HIGH
+ * through BR-1.
+ *
+ * Not checked here: frame piece against frame piece. `struct.member_clash`
+ * reads beams and columns, which have an axis and ends to tell a joint from
+ * a clash. A part has neither, so review a part frame's own connections with
+ * the supplier's drawings.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- structural-frame-parts`.
+ */
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other examples.
+const X0 = 2600;
+const Y0 = 1400;
+const at = (xFt: number, yFt: number) => ({ x: ft(X0 + xFt), y: ft(Y0 + yFt) });
+/** The bay: frame lines 20 ft apart, side walls 16 ft apart. */
+const BAY = 20;
+const DEPTH = 16;
+const WALL_IN = 8;
+const EAVE_FT = 12;
+/** The brace rods' underside, where SA-HIGH's centre runs. */
+const ROD_FT = 11;
+/** The ducts' depth. */
+const DUCT_IN = 12;
+const STRUCTURE_CLASS = "struct.framing_part";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  notes: { publicNote: "Class a frame drawn as parts as structure, then check it against its walls and two trial ducts." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    building.floor(ctx, { level, points: [at(-2, -2), at(BAY + 2, -2), at(BAY + 2, DEPTH + 2), at(-2, DEPTH + 2)], thickness: inch(6), mark: "FRAME-SLAB" });
+    // The two side walls the frame columns stand in.
+    const wall = (yFt: number) => building.wall(ctx, { level, from: at(-2, yFt), to: at(BAY + 2, yFt), thickness: inch(WALL_IN), height: ft(EAVE_FT) });
+    const walls = [wall(0), wall(DEPTH)];
+
+    // The frame as a supplier's model brings it in: plain boxes, category generic.
+    const column = parts.part("Frame column", { type: "8 x 8 in.", category: "generic", hosting: "free" });
+    column.box({ length: inch(8), width: inch(8), height: ft(EAVE_FT) });
+    const plate = parts.part("Base plate", { type: "14 x 14 x 3/4 in.", category: "generic", hosting: "free" });
+    plate.box({ length: inch(14), width: inch(14), height: inch(0.75) });
+    const rodLength = Math.hypot(BAY, DEPTH);
+    const rod = parts.part("Brace rod", { type: "1 in. rod", category: "generic", hosting: "free" });
+    rod.box({ length: ft(rodLength), width: inch(1), height: inch(1) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Frame column, base plate and brace rod",
+      types: [
+        { typeId: "example.frame-column", definition: column.build() },
+        { typeId: "example.frame-base-plate", definition: plate.build() },
+        { typeId: "example.frame-brace-rod", definition: rod.build() },
+      ],
+    });
+
+    const marks = new Map<string, string>();
+    const place = (type: string, mark: string, xFt: number, yFt: number, opts: { height?: ReturnType<typeof ft>; rotationDeg?: number } = {}) => {
+      const placed = equipment.place(ctx, { level, type, at: at(xFt, yFt), mark, ...opts });
+      marks.set(placed.id, mark);
+      return placed.id;
+    };
+    const corners = [[0, 0], [BAY, 0], [0, DEPTH], [BAY, DEPTH]] as const;
+    const columns = corners.map(([x, y], i) => place("example.frame-column", `FC-${i + 1}`, x, y));
+    const plates = corners.map(([x, y], i) => place("example.frame-base-plate", `BP-${i + 1}`, x, y));
+    // Roof-plane X bracing between the column tops: each rod turned onto its diagonal.
+    const turn = (Math.atan2(DEPTH, BAY) * 180) / Math.PI;
+    const rods = [
+      place("example.frame-brace-rod", "BR-1", BAY / 2, DEPTH / 2, { height: ft(ROD_FT), rotationDeg: turn }),
+      place("example.frame-brace-rod", "BR-2", BAY / 2, DEPTH / 2, { height: ft(ROD_FT), rotationDeg: -turn }),
+    ];
+    const frame = [...columns, ...plates, ...rods];
+
+    // Two trial ducts across BR-1's line, 4 ft in from the south wall: one at the rods' height, one 3 ft under them.
+    const duct = (mark: string, heightFt: number) => {
+      const run = routes.along(ctx, {
+        level, domain: "duct", size: routes.rect(inch(16), inch(DUCT_IN)), height: ft(heightFt),
+        system: { id: ctx.id(`frame-parts-${mark.toLowerCase()}`), kind: "supply_air", name: mark },
+        points: [at(2, 4), at(8, 4)],
+      });
+      marks.set(run.segment(1), mark);
+      return run.segment(1);
+    };
+    const high = duct("SA-HIGH", ROD_FT);
+    const low = duct("SA-LOW", ROD_FT - 3);
+    walls.forEach((id, i) => marks.set(id, `WALL-${i + 1}`));
+
+    const name = (id: string) => marks.get(id) ?? id;
+    const hard = () => checks.clashes(ctx, { ids: [...frame, high, low], involving: true, types: ["hard"], scope: "all", maxFindings: 100 })
+      .filter((f) => f.rule === "clash-hard")
+      .map((f) => ({ between: f.elementIds.map(name).sort(), message: f.message }));
+
+    // As the frame came in: every part a service.
+    const asGeneric = hard();
+
+    // Say what it is. The columns by their part type, the plates and rods by part.
+    const classed = [
+      ...equipment.setClass(ctx, { type: "example.frame-column", classId: STRUCTURE_CLASS }),
+      ...equipment.setClass(ctx, { parts: [...plates, ...rods], classId: STRUCTURE_CLASS }),
+    ];
+    const asStructure = hard();
+
+    ctx.report("Frame as generic parts", { hardClashes: asGeneric.length, againstWalls: asGeneric.filter((c) => c.between.some((m) => m.startsWith("WALL-"))).length });
+    ctx.report("Frame classed as structure", {
+      classId: STRUCTURE_CLASS,
+      classed: classed.map(name).sort(),
+      hardClashes: asStructure,
+      clear: [...frame, high, low].map(name).filter((m) => !asStructure.some((c) => c.between.includes(m))).sort(),
+    });
+    ctx.label(`Frame of ${frame.length} parts classed as structure: ${asGeneric.length} hard clashes before, ${asStructure.length} after`);
   },
 });
 ```
