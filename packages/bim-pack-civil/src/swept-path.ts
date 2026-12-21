@@ -624,7 +624,7 @@ function sweptCenterline(line: FeatureLine): Vec2[] {
 
 /** Use the first swept path only when the caller left the route unspecified. */
 function selectedCenterline(
-  model: Pick<ModelState, "elements"> | undefined,
+  model: Pick<ModelState, "elements"> | null,
   input: { readonly featureLineId?: string | undefined; readonly centerlineFt?: readonly { readonly xFt: number; readonly yFt: number }[] | undefined },
 ): Vec2[] {
   if (input.centerlineFt !== undefined) return input.centerlineFt.map(p => ({ x: p.xFt * MM_PER_FT, y: p.yFt * MM_PER_FT }));
