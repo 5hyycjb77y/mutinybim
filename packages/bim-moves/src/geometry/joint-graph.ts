@@ -5,14 +5,18 @@
  * Supported subset (probed 21 Dec 2026, one moving box against one ground box per kind):
  * - Joints: R, P, C, U, S, H (needs `lead`, metres per 360°), E (two slides then a
  *   spin), plumb (hangs a world-vertical length) and fixed. Each kind gave clear when far
- *   and blocked when overlapping, and each witness replayed. Wide two-driver sweeps (C and E,
- *   0–120 on both drivers) with a small overlap ended not_proven.
+ *   and blocked when overlapping, and each witness replayed. A wide two-driver sweep (C
+ *   or E, 0–120 on both drivers) with a small overlap can end not_proven.
  * - Shapes (read from the reader; only boxes were probed): box, capsule, cylinder (no
  *   `height` means infinite in z) and convex hull (`throughZ` means infinite in z).
  *   Separation is tried only along world axes, the centre offset, the relative frame
  *   columns and their crosses with the world axes. A pair that none of these separates
  *   stays unresolved even if the bodies are apart. Hull interior is tested on the bounding
  *   box corners or on tetrahedra of its first 12 vertices.
+ *   Contact points are searched for wherever two boxes, capsules or cylinders overlap by more
+ *   than 0.1 micrometre. Hulls,
+ *   and two cylinders that are both infinite, get only a fixed set of probe points, so an
+ *   overlap away from their middles can still end not_proven.
  * - Motions: `box` (every setting in the driver box), `path` (Bernstein segments inside a
  *   tube) and `reach` (the straight segment, then at most `attempts` three-leg doglegs).
  * - Budgets: at most `maxLeaves` leaves per candidate and `maxDepth` splits on any branch.
@@ -21,11 +25,11 @@
  * out; "blocked" means a witnessed hit or a failed reading.
  *
  * "Blocked via pin search": for a seedless `box` question, if the whole root box neither
- * separates nor gives an interval contact, the root leaf tries 48 fixed Halton settings.
+ * separates nor gives an interval contact, and no guard is undecided on it, the root leaf tries 48 fixed Halton settings.
  * The first setting where the pair strictly interpenetrates is stored as `contact.pin`, and the
  * reader re-evaluates the pair at that pin. It shows that the box contains one colliding
  * setting. It does not show the first contact, the extent of the overlap, or anything about
- * the other settings.
+ * the other settings. For the first contact, or how far the motion is clear, ask a `path`.
  *
  * Failure detail: a leaf that threw during search is kept unresolved (fail closed) and
  * carries `reason`, the thrown message. The reader ignores that field. It is a diagnostic
@@ -113,6 +117,59 @@ function probes(s: Shape3): Triple[] {
   }
   return [centre(s)];
 }
+type Vec = readonly number[];
+const dot = (a: Triple, b: Triple) => coordinates.reduce<number>((s, k) => s + a[k] * b[k], 0);
+/** Not Math.hypot: its last digits differ between JavaScript engines, and these points are stored. */
+const norm = (a: Vec) => Math.sqrt(a.reduce((s, x) => s + x * x, 0));
+const plus = (a: Triple, b: Triple, f = 1): Triple => [a[0] + f * b[0], a[1] + f * b[1], a[2] + f * b[2]];
+/** How far `v` is inside a shape (negative outside), and the direction in which that grows fastest. */
+function depthIn(s: Exclude<Shape3, { kind: "hull" }>, v: Triple): { value: number; up: Triple } {
+  let value = Infinity, up: Triple = [0, 0, 0];
+  const wall = (gap: number, inward: Triple) => { if (gap < value) { value = gap; up = inward; } };
+  const slab = (n: Triple, middle: number, half: number) => { const x = dot(n, v) - middle; wall(half - Math.abs(x), plus([0, 0, 0], n, x > 0 ? -1 : 1)); };
+  const round = (core: Triple, radius: number) => { const o = plus(core, v, -1), n = norm(o); wall(radius - n, plus([0, 0, 0], o, 1 / (n || 1))); };
+  if (s.kind === "box") for (const n of axes) slab(n, dot(n, s.center), dot(n, s.half));
+  else if (s.kind === "cylinder") {
+    round([s.center[0], s.center[1], v[2]], s.radius);
+    if (s.height) slab([0, 0, 1], midpoint3(s.height), (s.height[1] - s.height[0]) / 2);
+  } else {
+    const u = plus(s.b, s.a, -1), t = dot(u, plus(v, s.a, -1)) / (dot(u, u) || 1);
+    round(plus(s.a, u, Math.min(1, Math.max(0, t))), s.radius);
+  }
+  return { value, up };
+}
+/** Radius of a ball about `centre(s)` that holds the shape. */
+function reach(s: Shape3): number {
+  if (s.kind === "box") return norm(s.half);
+  if (s.kind === "cylinder") return s.height ? norm([s.radius, (s.height[1] - s.height[0]) / 2]) : Infinity;
+  return s.kind === "capsule" ? s.radius + norm(plus(s.b, s.a, -1)) / 2 : Infinity;
+}
+/** Close to the deepest point shared by two shapes, in body a's frame. Null if none was found, or
+ * if either is a hull or both are endless cylinders: those keep their probe points. For overlaps the probe points miss: a wide thin panel clipping a small block, a corner just inside one.
+ * `rows` and `cols` turn body b's frame into a's and back; `shift` is b's origin in a's frame.
+ * Depth inside both is concave, so an ellipsoid that starts around the smaller and drops the half that
+ * cannot be deeper closes in on the maximum (the ellipsoid method with deep cuts, three dimensions).
+ * It stops within a quarter of the deepest, or once nothing deeper than 0.1 micrometre is left, which is where
+ * bodies that only touch end up. 160 steps is a safety limit. A guess is never evidence. */
+function deepest(a: Shape3, b: Shape3, rows: readonly Triple[], cols: readonly Triple[], shift: Triple): Triple | null {
+  const size = Math.min(reach(a), reach(b));
+  if (a.kind === "hull" || b.kind === "hull" || size === Infinity) return null;
+  const turn = (by: readonly Triple[], v: Triple) => vec(by.map(row => dot(row, v)));
+  let at = reach(a) === size ? centre(a) : plus(turn(rows, centre(b)), shift);
+  let best: Triple | null = null, most = 0, ball = axes.map(n => plus([0, 0, 0], n, size * size));
+  for (let step = 0; step < 160; step++) {
+    const inA = depthIn(a, at), inB = depthIn(b, turn(cols, plus(at, shift, -1)));
+    const value = Math.min(inA.value, inB.value), up = inA.value <= inB.value ? inA.up : turn(rows, inB.up);
+    if (value > most) { most = value; best = at; }
+    const pull = turn(ball, up), gain = Math.sqrt(Math.max(0, dot(pull, up))); // nothing left is deeper than value + gain
+    const cut = (most - value) / gain;
+    if (!(value + gain > Math.max(1.25 * most, 1e-7)) || !(cut < 1)) break;
+    at = plus(at, pull, (1 + 3 * cut) / 4 / gain);
+    const c = (1 + 3 * cut) / (2 * (1 + cut)) / (gain * gain), f = 9 / 8 * (1 - cut * cut);
+    ball = ball.map((row, i) => plus([0, 0, 0], plus(row, pull, -c * entry(pull, i)), f));
+  }
+  return best;
+}
 function planes(g: JointGraph, state: ReturnType<typeof evaluateGraph>, cert: Inclusion3) {
   const normals: (Triple | null)[] = [];
   const leaf: Leaf3 = { inclusion: cert, planes: normals };
@@ -120,38 +177,52 @@ function planes(g: JointGraph, state: ReturnType<typeof evaluateGraph>, cert: In
   for (let i = 0; i < g.pairs.length; i++) {
     const pair = pairGeometry(g, state, i);
     if (!pair) { normals.push(null); continue; }
-    const r = pair.rotation.map(middle), u = centre(pair.a), v = centre(pair.b);
-    const b = r.map((row, k) => row.reduce((s, x, j) => s + x * v[j]!, midpoint3(pair.offset[k]!)));
-    const delta = vec(b.map((x, j) => x - u[j]!));
-    const cols = axes.map((_, j) => vec(r.map(row => row[j]!)));
-    const normal = [...axes, delta, ...cols].find(pair.separates) ??
+    const r = pair.rotation.map(row => vec(middle(row))), shift = vec(pair.offset.map(midpoint3));
+    const toA = (w: Triple) => vec(r.map((row, k) =>
+      coordinates.reduce<number>((s, j) => s + row[j] * w[j], entry(shift, k))));
+    const u = centre(pair.a), b = toA(centre(pair.b));
+    const delta = vec(coordinates.map(j => b[j] - u[j]));
+    const cols = coordinates.map(j => vec(r.map(row => row[j])));
+    // Along a leaning cylinder the reader's length of a direction can round to just below zero, and it throws.
+    // That direction proves nothing. It must not cost the leaf its other pairs.
+    const separates = (n: Triple) => { try { return pair.separates(n); } catch { return false; } };
+    const normal = [...axes, delta, ...cols].find(separates) ??
       cols.flatMap(c => axes.map((_, j) => vec(c.map((_, k) =>
-        k === j ? 0 : (k === (j + 1) % 3 ? -1 : 1) * c[3 - k - j]!)))).find(pair.separates);
+        k === j ? 0 : (k === (j + 1) % 3 ? -1 : 1) * entry(c, 3 - k - j))))).find(separates);
     normals.push(normal ?? null);
     if (normal) continue;
     unresolved = true;
+    if (leaf.contact) continue; // One witnessed contact settles the leaf.
     // Candidate contact points, all in body a's frame. The reader re-checks
     // any point strictly inside both bodies; a candidate is never evidence.
     // The centre line alone misses offset overlaps (a bent tail beside a
     // column), so also try each body's own probe points.
-    const toA = (w: readonly number[]) => vec(r.map((row, k) => row.reduce((s, x, j) => s + x * w[j]!, midpoint3(pair.offset[k]!))));
     const tries = [
-      ...[0, 1, 0.5, 0.25, 0.75].map(f => vec(u.map((x, k) => x + f * delta[k]!))),
+      ...[0, 1, 0.5, 0.25, 0.75].map(f => vec(coordinates.map(k => u[k] + f * delta[k]))),
       ...probes(pair.a), ...probes(pair.b).map(toA),
     ];
-    for (const point of tries) if (pair.penetrates(point)) { leaf.contact ??= { pair: i, point }; break; }
+    let point = tries.find(pair.penetrates);
+    if (!point && !g.pairs[i]?.some(k => g.bodies[k]?.envelopeOnly)) { // the reader never takes a hit on an envelope
+      const guess = deepest(pair.a, pair.b, r, cols, shift);
+      if (guess && pair.penetrates(guess)) point = guess;
+    }
+    if (point) leaf.contact = { pair: i, point };
   }
   return { leaf, unresolved };
 }
-function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<number, Set<number>>): GraphWitness {
+/** The reader takes no hit or failed row from a leaf where a guard is undecided. The quick search stops at such a leaf
+ * anyway: splitting can't decide a guard that rests exactly at its limit, and would spend every leaf there. If the
+ * answer is then not_proven, one patient search splits those leaves too. */
+function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<number, Set<number>>, patient = false): GraphWitness {
   const g = q.graph, roots = graphRoute(q, route);
-  let left = g.maxLeaves - roots.length, start = middle(g.seed);
+  let left = g.maxLeaves - roots.length, start = middle(g.seed), stoppedOnGuard = false;
   function walk(box: Box, seg: number, depth: number): GraphTree {
     const d = graphDomain(q, route, seg, box);
     let leaf: Leaf3 = { inclusion: null, planes: [] };
     let axis = -1, cut = 0, score = 0;
     if (q.motion.kind === "box") for (const [i, list] of knots) for (const t of list) {
-      if (box[i]![0] < t && t < box[i]![1]) { axis = i; cut = t; score = Infinity; }
+      const [lo, hi] = entry(box, i);
+      if (lo < t && t < hi) { axis = i; cut = t; score = Infinity; }
     }
     if (axis < 0) {
       try {
@@ -161,7 +232,8 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
           const state = evaluateGraph(g, d, image);
           const pairs = planes(g, state, cert);
           leaf = pairs.leaf;
-          let clear = true, fail = false;
+          let clear = true, fail = false, open = false, never = false;
+          const guards = new Set(g.guards);
           for (const row of [...g.guards ?? [], ...g.rows, ...g.hooks?.require ?? []]) {
             const [l, h] = state.expr(row.value).v, t = row.limit;
             if (!Number.isFinite(l) || !Number.isFinite(h)) throw Error("reading overflow");
@@ -169,13 +241,15 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
             const bad = row.relation === ">" ? h <= t : row.relation === ">=" ? h < t : l > t;
             if (!ok) clear = false;
             if (bad) fail = true;
+            if (guards.has(row)) { if (bad) never = true; else if (!ok) open = true; }
           }
-          if (!depth && !g.seed.length && q.motion.kind === "box" && pairs.unresolved && !leaf.contact) {
+          if (never) open = false; // A guard that fails on the whole leaf fails on every part of it.
+          if (!open && !depth && !g.seed.length && q.motion.kind === "box" && pairs.unresolved && !leaf.contact) {
             // A single pin can settle a large explicit box. Search a fixed
             // low-discrepancy sequence, then recheck actual strict interior.
             for (let k = 1; k <= 48; k++) {
               const at = d.map(([a, b], i) => {
-                const base = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37][i]!;
+                const base = entry([2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37], i);
                 let n = k, t = 0, step = 1 / base;
                 while (n) { t += n % base * step; step /= base; n = Math.floor(n / base); }
                 return Math.min(b, Math.max(a, a * (1 - t) + b * t));
@@ -184,21 +258,25 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
               if (point) { leaf.contact = { ...point, pin: at }; break; }
             }
           }
-          if ((clear && !pairs.unresolved) || fail || leaf.contact) {
+          const done = (clear && !pairs.unresolved) || fail || leaf.contact;
+          if (done && open) stoppedOnGuard = true;
+          if (done && !(open && patient)) {
             start = middle(image);
             return leaf;
           }
         }
       } catch (e) {
         // Fail closed: an unresolved leaf. Keep the first line of the cause for the caller.
-        const reason = String(e instanceof Error ? e.message : e).split("\n")[0]!.slice(0, 200);
+        const message = String(e instanceof Error ? e.message : e).slice(0, 200);
+        const newline = message.indexOf("\n");
+        const reason = newline < 0 ? message : message.slice(0, newline);
         const failed: Leaf3 & { reason: string } = { inclusion: null, planes: [], reason };
         leaf = failed;
       }
     }
     if (depth >= g.maxDepth || left === 0) return leaf;
     box.forEach(([lo, hi], i) => {
-      const v = roots[seg]![i]!, weight = (hi - lo) / (v[1] - v[0]), mid = midpoint3([lo, hi]);
+      const v = entry(entry(roots, seg), i), weight = (hi - lo) / (v[1] - v[0]), mid = midpoint3([lo, hi]);
       if (weight > score && lo < mid && mid < hi) { score = weight; axis = i; cut = mid; }
     });
     if (axis < 0) return leaf;
@@ -208,6 +286,10 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
   }
   const proof = roots.map((box, seg) => walk(box, seg, 0));
   const summary = replayGraph(q, route, proof);
+  if (!patient && stoppedOnGuard && summary.verdict === "not_proven") {
+    const again = candidate(q, route, knots, true);
+    if (again.summary.verdict !== "not_proven") return again;
+  }
   return { schema: "mutiny.spatial/3", kind: "joint-graph", request: q, route, proof, summary };
 }
 
