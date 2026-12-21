@@ -281,6 +281,38 @@ test("custom terrain never substitutes an unrelated TIN for missing selected gro
   } });
 });
 
+test("custom vehicle limits survive unset project fields and accept an explicit zero", () => {
+  const drive = tin(x => x * 0.12);
+  const plan = solveVehicleSweptPath(route, { ...su, maxGradePct: 10 });
+  const screen = (maxGradePct: number | undefined) => withPackSet(set, () =>
+    evaluateSweptPathTerrain(plan, { drive }, { surfaceId, maxCrossSlopePct: 3, maxGradePct }));
+  expect(screen(undefined)).toMatchObject({ status: "CONFLICT", limits: { maxGradePct: 10 } });
+  expect(screen(15)).toMatchObject({ status: "PASS", limits: { maxGradePct: 15 } });
+  expect(screen(0)).toMatchObject({ status: "CONFLICT", limits: { maxGradePct: 0 } });
+});
+
+test("a missing or degenerate custom truck route cannot pass against another route", () => {
+  const start: ModelState = {
+    modelId: "route-selection", revision: 0 as ModelState["revision"], connections: [], settings: DEFAULT_SETTINGS, elements: {},
+  };
+  const created = withPackSet(set, () => withUpgradePolicy(() => true, () => CREATE_FEATURE_LINE_COMMAND.execute(start, {
+    type: CREATE_FEATURE_LINE, id: "path", name: "Path", role: "swept_path", closed: false,
+    vertices: route.map(p => ({ xMm: p.x, yMm: p.y })),
+  }, {})));
+  if (!created.ok) throw new Error(created.error.message);
+  const model = created.model;
+  const vehicle = { ...su, id: "yard-truck" };
+  expect(withPackSet(set, () => evaluateSweptPath(model, { vehicle }))).toMatchObject({ pass: true });
+  for (const option of [
+    { featureLineId: "missing" },
+    { centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 0, yFt: 0 }] },
+  ]) {
+    const inputs = { vehicle, ...option };
+    expect(withPackSet(set, () => evaluateSweptPath(model, inputs))).toMatchObject({ pass: false, poses: [] });
+    expect(runPackCalc(set, { calc: "civil.swept_path", model, inputs }).ok).toBe(false);
+  }
+});
+
 test("custom steer stays within the solver's supported radius range", () => {
   const model: ModelState = {
     modelId: "custom-steer-boundary", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS,

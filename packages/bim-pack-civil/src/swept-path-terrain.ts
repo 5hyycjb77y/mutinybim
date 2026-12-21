@@ -161,7 +161,12 @@ export function evaluateSweptPathTerrain(
 ): SweptPathTerrainResult {
   const { surfaceId, ...overrides } = sweptPathTerrainSchema.parse(opts);
   const vehicle = result.vehicle;
-  const limits = { ...sweptPathLimitsSchema.parse(vehicle), ...overrides };
+  // An absent project value inherits the vehicle limit. A numeric zero is explicit.
+  const limits = sweptPathLimitsSchema.parse(vehicle);
+  for (const key of sweptPathLimitsSchema.keyof().options) {
+    const value = overrides[key];
+    if (value !== undefined) limits[key] = value;
+  }
   const configured = Object.values(limits).some(v => v !== undefined);
   const conflicts: SweptPathTerrainConflict[] = [];
   const elementId = asElementId(surfaceId);

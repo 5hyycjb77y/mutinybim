@@ -341,7 +341,7 @@ export function solveVehicleSweptPath(
       leftTireTrackMm: [],
       rightTireTrackMm: [],
       conflicts: [],
-      pass: true,
+      pass: false,
     };
   }
 
@@ -622,6 +622,19 @@ function sweptCenterline(line: FeatureLine): Vec2[] {
   return points;
 }
 
+/** Use the first swept path only when the caller left the route unspecified. */
+function selectedCenterline(
+  model: Pick<ModelState, "elements"> | undefined,
+  input: { readonly featureLineId?: string | undefined; readonly centerlineFt?: readonly { readonly xFt: number; readonly yFt: number }[] | undefined },
+): Vec2[] {
+  if (input.centerlineFt !== undefined) return input.centerlineFt.map(p => ({ x: p.xFt * MM_PER_FT, y: p.yFt * MM_PER_FT }));
+  const lines = model ? readFeatureLines(model.elements).featureLines : [];
+  const line = input.featureLineId === undefined
+    ? lines.find(f => f.role === "swept_path")
+    : lines.find(f => f.id === input.featureLineId);
+  return line ? sweptCenterline(line) : [];
+}
+
 /**
  * Model-aware convenience wrapper around `solveVehicleSweptPath`: accepts either
  * a `featureLineId` (`civil.feature_line` with role `swept_path`), an explicit
@@ -640,18 +653,7 @@ export function evaluateSweptPath(
 ): SweptPathResult {
   const vehicle = sweptPathVehicleInput.parse(options.vehicle === undefined ? "fire_apparatus" : options.vehicle);
   const spec = typeof vehicle === "string" ? DESIGN_VEHICLES[vehicle] : vehicle;
-  let centerlineMm: Vec2[] = [];
-  if (options.centerlineFt && options.centerlineFt.length >= 2) {
-    centerlineMm = options.centerlineFt.map((p) => ({ x: p.xFt * MM_PER_FT, y: p.yFt * MM_PER_FT }));
-  } else {
-    const fls = readFeatureLines(model.elements).featureLines;
-    const fl =
-      (options.featureLineId ? fls.find((f) => f.id === options.featureLineId) : undefined) ??
-      fls.find((f) => f.role === "swept_path");
-    if (fl) {
-      centerlineMm = sweptCenterline(fl);
-    }
-  }
+  const centerlineMm = selectedCenterline(model, options);
   const result = solveVehicleSweptPath(centerlineMm, spec, {
     clearanceBufferFt: options.clearanceBufferFt ?? 1.0,
     ...(options.checkModelObstacles !== false ? { model } : {}),
@@ -783,22 +785,7 @@ export const SWEPT_PATH_CALC = defineCalc({
     const custom = typeof vehicle !== "string";
     const spec = custom ? vehicle : DESIGN_VEHICLES[vehicle];
     const vehicleLabel = custom ? `Custom vehicle: ${spec.name}` : spec.name;
-    let centerlineMm: Vec2[] = [];
-
-    if (input.centerlineFt && input.centerlineFt.length >= 2) {
-      centerlineMm = input.centerlineFt.map((p) => ({ x: p.xFt * MM_PER_FT, y: p.yFt * MM_PER_FT }));
-    } else if (ctx.model) {
-      const fls = readFeatureLines(ctx.model.elements).featureLines;
-      const selected = input.featureLineId ? fls.find(f => f.id === input.featureLineId) : undefined;
-      if (input.terrain && input.featureLineId && !selected) {
-        throw new Error("Cannot check terrain for a missing feature line.");
-      }
-      const fl = selected ?? fls.find(f => f.role === "swept_path");
-      if (fl) {
-        centerlineMm = sweptCenterline(fl);
-      }
-    }
-
+    const centerlineMm = selectedCenterline(ctx.model, input);
     if (centerlineMm.length < 2) {
       throw new Error("civil.swept_path requires `centerlineFt` (at least 2 points) or a model feature line with role 'swept_path'.");
     }
@@ -809,6 +796,7 @@ export const SWEPT_PATH_CALC = defineCalc({
       ...(input.checkModelObstacles && ctx.model ? { model: ctx.model } : {}),
     });
 
+    if (!res.poses.length) throw new Error("The swept path needs two distinct points.");
     const terrain = input.terrain ? evaluateSweptPathTerrain(res, ctx.model?.elements ?? {}, input.terrain) : undefined;
     const pass = res.pass && (!terrain || terrain.pass);
     const issues: CalcIssue[] = [];
