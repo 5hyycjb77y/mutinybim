@@ -14,6 +14,7 @@
  * wall, a wall's body was always a flat box from its level, and there was no
  * command to change a floor's thickness.
  */
+import { wallProfileAt } from "../src/placement/wall-span";
 import { elementSolid } from "../src/drawing/solids";
 import { followSurfaceEdits, resolveBoundBody, sampleWallProfileMm, wallBaseAtMm, type BimElement, type ModelState } from "../src";
 import { element, twoLevels, type Log } from "./a13a-fixtures";
@@ -194,4 +195,9 @@ it("samples both limits of a wall at the same station relative to its level", ()
   expect(sampleWallProfileMm(sloped, 1500, 0)).toEqual({ baseMm: 150, topMm: 2950 });
   expect(sampleWallProfileMm(sloped, 4500, 0)).toEqual({ baseMm: 300, topMm: 3300 });
   expect(wallBaseAtMm(sloped, 1500)).toBe(150);
+  // A nearby join uses the end height. A cut on an extended profile follows its slope.
+  expect(wallProfileAt(sloped.bodyProfile, -1000)).toEqual({ baseMm: 0, topMm: 3100 });
+  expect(wallProfileAt(sloped.bodyProfile, 7500)).toEqual({ baseMm: 300, topMm: 3800 });
+  expect(wallBaseAtMm(sloped, -1000)).toBe(-100);
+  expect(sampleWallProfileMm(sloped, 7500, 0)).toEqual({ baseMm: 300, topMm: 4300 });
 });
