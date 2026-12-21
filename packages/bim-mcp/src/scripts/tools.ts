@@ -29,6 +29,7 @@ import {
   commandFields,
   commandNamed,
   evaluateClashReport,
+  previewDuplicateReport,
   evaluateSelfClashes,
   formatKitNamespaceLine,
   jsonBytes,
@@ -1292,6 +1293,7 @@ interface Checked {
   readonly change: ScriptChangeReport | ScriptEditChangeReport;
   readonly hash: string;
   readonly clashes?: ClashReport;
+  readonly duplicates?: ClashReport;
   readonly linkedNote?: string;
   readonly selfClashes?: SelfClashReport;
   readonly governance?: ScriptImpactReport;
@@ -1363,6 +1365,7 @@ async function checked(
   if (!result.ok) return { stopped: result };
   const output = withModelStatePacks(run.head, () => parseScriptOutput(result.output));
   if (output.kind === "part_types") await drawingEngine(helpers);
+  let duplicates: ClashReport | undefined;
   let clashLinkedSources: readonly LinkedSurfaceSource[] | undefined;
   let clashLinkedNote: string | undefined;
   const resolveClashLinkedSources = async (): Promise<readonly LinkedSurfaceSource[]> => {
@@ -1398,9 +1401,11 @@ async function checked(
     features: run.slice.features,
     slice: run.slice,
     ...(branchBase ? { branchBase } : {}),
-    ...(clashOptions && output.kind === "edits" && output.steps > 0
+    ...(clashOptions !== undefined && output.kind === "edits" && output.steps > 0
       ? {
           onAfterEdits: (after, touchedIds) => {
+            duplicates = withModelStatePacks(after, () => previewDuplicateReport(run.head, after, touchedIds));
+            if (!clashOptions) return;
             reportClashes = async () => {
               let model = after;
               let before = run.head;
@@ -1472,6 +1477,7 @@ async function checked(
     // The commands can stay identical while the storey they reach changes.
     hash: outputHash(reported, change.resolvedStoreys),
     ...(clashes ? { clashes } : {}),
+    ...(duplicates ? { duplicates } : {}),
     ...(clashLinkedNote ? { linkedNote: clashLinkedNote } : {}),
     ...(selfClashes ? { selfClashes } : {}),
     ...(governance ? { governance } : {}),
@@ -3739,6 +3745,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(got.change.resolvedStoreys ? { resolved_storeys: capped(got.change.resolvedStoreys, MAX_FINDINGS).shown } : {}),
             ...(previewNativeWarnings.length > 0 ? { warnings: previewNativeWarnings } : {}),
             ...(got.clashes ? { clashes: got.clashes } : {}),
+            ...(got.duplicates ? { duplicates: got.duplicates } : {}),
             ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
             ...(got.governance
               ? (() => {
