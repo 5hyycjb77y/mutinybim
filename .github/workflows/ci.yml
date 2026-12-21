@@ -6,7 +6,11 @@ jobs:
   replay:
     if: github.event_name == 'workflow_dispatch' && github.repository == '5hyycjb77y/mutinybim' && github.ref == 'refs/heads/codex/row-replay-check'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [original, serial, parallel, details, starter]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -20,42 +24,66 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
         working-directory: services/bim-authority
-      - name: Compare full MCP example inventories in two cold runs
+      - name: Profile Jest and its descendants on a cold runner
         env:
           MUTINYBIM_PERF_BUDGETS: relative
+          ARM: ${{ matrix.arm }}
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 9d38b4045a49585a5215695fd06474956af7855b
-          base=packages/bim-mcp/__tests__/examples-run.test.ts
-          starter=packages/bim-mcp/__tests__/examples-starter.test.ts
-          files=("$base" "$starter" tools/jest/durations.json tools/jest/__tests__/sequencer.test.js)
-          for file in "$base" tools/jest/durations.json tools/jest/__tests__/sequencer.test.js; do
-            git show "HEAD^:$file" > "$file"
-          done
-          mv "$starter" "$RUNNER_TEMP/starter.ts"
-          run_examples() {
-            arm=$1
-            shift
-            /usr/bin/time -f "$arm wall %e user %U sys %S peakRSS %M" node node_modules/jest/bin/jest.js --ci --maxWorkers=2 --workerIdleMemoryLimit=1GB --cacheDirectory="$RUNNER_TEMP/cache-$arm" --json --outputFile="$RUNNER_TEMP/$arm.json" --runTestsByPath "$@"
-          }
-          run_examples original "$base"
-          for file in "${files[@]}"; do git show "HEAD:$file" > "$file"; done
-          git diff --exit-code
-          run_examples split "$base" "$starter"
-          python3 - <<'PYRESULT'
-          import json,os,pathlib
-          def inventory(arm):
-              data=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/(arm+'.json')).read_text())
-              assert data['success']
-              rows=[]
-              for suite in data['testResults']:
-                  print(arm,suite['name'],len(suite['assertionResults']),suite['endTime']-suite['startTime'])
-                  for t in suite['assertionResults']:
-                      rows.append((t['fullName'], t['status'],t['numPassingAsserts'],t['invocations']))
-              print(arm,len(rows),sum(a[2] for a in rows))
-              return sorted(rows)
-          before=inventory('original')
-          after=inventory('split')
-          assert len(before)>350 and before==after
-          print('Full names, outcomes, assertion counts and invocations match.')
-          PYRESULT
+          python3 - "$ARM" <<'PROFILE'
+          import collections, hashlib, json, os, pathlib, resource, subprocess, sys, time
+          from pathlib import Path
+          arm = sys.argv[1]
+          base = 'packages/bim-mcp/__tests__/examples-run.test.ts'
+          starter = 'packages/bim-mcp/__tests__/examples-starter.test.ts'
+          if arm == 'original':
+              assert subprocess.check_output(['git','rev-parse','HEAD^'],text=True).strip() == '9d38b4045a49585a5215695fd06474956af7855b'
+              for f in [base,'tools/jest/durations.json','tools/jest/__tests__/sequencer.test.js']:
+                  Path(f).write_bytes(subprocess.check_output(['git','show','HEAD^:'+f]))
+              Path(starter).rename(Path(os.environ['RUNNER_TEMP'])/'starter.ts')
+          paths = {'original':[base],'serial':[base,starter],'parallel':[base,starter],'details':[base],'starter':[starter]}[arm]
+          dest=Path(os.environ['RUNNER_TEMP'])/'results.json'
+          args=['node','node_modules/jest/bin/jest.js','--ci','--maxWorkers='+('1' if arm=='serial' else '2'),'--workerIdleMemoryLimit=1GB','--json','--outputFile='+str(dest),'--runTestsByPath',*paths]
+          start=time.monotonic()
+          p=subprocess.Popen(args)
+          peaks=collections.Counter()
+          seen=collections.Counter()
+          hist=[]
+          def read(pid,depth=0):
+              root=Path('/proc')/str(pid)
+              try:
+                  cmd=(root/'cmdline').read_bytes()
+                  kind='jest' if not depth else 'worker' if b'processChild' in cmd else 'esbuild' if b'esbuild' in cmd else 'child'
+                  stats={r.split(':')[0]:int(r.split()[1]) for r in (root/'smaps_rollup').read_text().splitlines() if r.startswith(('Pss:', 'Rss:', 'Private_Dirty:', 'Private_Clean:'))}
+                  children={int(c) for f in (root/'task').glob('*/children') for c in f.read_text().split()}
+              except (OSError,ValueError,IndexError):
+                  return
+              yield (pid,kind,stats['Rss'],stats['Pss'],stats['Private_Dirty']+stats['Private_Clean'])
+              for c in children: yield from read(c,depth+1)
+          while p.poll() is None:
+              rows=list(read(p.pid))
+              if rows:
+                  elapsed=round(time.monotonic()-start,1)
+                  usage=collections.Counter()
+                  for pid,kind,rss,pss,private in rows:
+                      usage[kind+'Pss']+=pss
+                      usage[kind+'Count']+=1
+                      usage['Pss']+=pss
+                      usage['Rss']+=rss
+                      usage['private']+=private
+                      seen[(kind,pid)]=max(seen[(kind,pid)],rss)
+                  if usage['Pss']>peaks['Pss']: peak=(elapsed,rows)
+                  peaks |= usage
+                  hist.append(usage['Pss'])
+                  if len(hist)%60==0: print('SAMPLE',arm,elapsed,dict(usage),flush=True)
+              time.sleep(1)
+          print('MEMORY_KiB',arm,round(time.monotonic()-start,1),dict(peaks),'p50Pss',sorted(hist)[len(hist)//2],'atPeak',peak,'single-process-rss',resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,'byPid',sorted([(k,v) for k,v in seen.items() if k[0] in ['jest','worker']])[:8],flush=True)
+          if p.returncode: sys.exit(p.returncode)
+          data=json.loads(dest.read_text())
+          assert data['success']
+          rows=[]
+          for suite in data['testResults']:
+              group=sorted((t['fullName'],t['status'],t['numPassingAsserts'],t['invocations']) for t in suite['assertionResults'])
+              rows.extend(group)
+              print('SUITE',arm,suite['name'],len(group),suite['endTime']-suite['startTime'],hashlib.sha256(json.dumps(group).encode()).hexdigest())
+          print('INVENTORY',arm,len(rows),sum(x[2] for x in rows),hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest())
+          PROFILE
