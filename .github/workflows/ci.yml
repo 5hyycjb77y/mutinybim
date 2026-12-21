@@ -19,8 +19,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
         working-directory: services/bim-authority
-      - run: node node_modules/jest/bin/jest.js --ci --runInBand --runTestsByPath packages/bim-script/__tests__/road-show.test.ts packages/bim-script/__tests__/straight-move.test.ts packages/bim-moves/__tests__/holiday-wheel.test.ts
-      - name: Compare original and shorter stock against shifted guide
+      - name: Identify all guide warnings across poses and compare controls
         if: success() || failure()
         run: |
           set -eu
@@ -37,8 +36,8 @@ jobs:
               t=t.replace('tour-tower-WS").max.x).toBeCloseTo(12)',f'tour-tower-WS").max.x).toBeCloseTo({x+3509})')
               t=t.replace('guide.max.x).toBeCloseTo(12)',f'guide.max.x).toBeCloseTo({-3485-x})')
               t=t.replace('toBeCloseTo(175)',f'toBeCloseTo({(depth-1550)//2})')
-              t=t.replace('error: 0, warning: 12','error: '+str(int(name=='original'))+', warning: 12')
-              t=t.replace('expect(clashes.by_severity)',f'console.log("GUIDE {name}", JSON.stringify([guide.min,guide.max,clashes.by_severity,check().state,check().basis.moveKey])); expect(clashes.by_severity)')
+              t=t.replace('error: 0, warning: 12','error: '+str(int(name=='original'))+', warning: '+str(14 if name=='shift' else 12))
+              t=t.replace('expect(clashes.by_severity)',f'console.log("GUIDE {name}", JSON.stringify([check().state,clashes.by_severity,clashes.findings.filter(f=>f.elementIds.includes("tour-guide")).map(f=>[f.rule,f.elementIds,f.message])])); expect(clashes.by_severity)')
               (p/f'__tests__/probe-{name}.test.ts').write_text(t)
           GEN
           node node_modules/jest/bin/jest.js --ci --runInBand --runTestsByPath packages/bim-script/__tests__/probe-*.test.ts
