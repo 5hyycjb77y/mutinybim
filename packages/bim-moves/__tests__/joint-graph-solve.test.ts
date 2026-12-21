@@ -156,7 +156,7 @@ describe("contact and failure detail", () => {
     expect(contact.pin).toHaveLength(1);
     expect(contact.pin![0]!).toBeLessThan(0.4);
     const moved = (pin: number[]) => {
-      const bad = structuredClone(w);
+      const bad = JSON.parse(JSON.stringify(w)) as typeof w;
       leaves(bad.proof[0]!)[0]!.contact!.pin = pin;
       return readGraph(bad, req);
     };
