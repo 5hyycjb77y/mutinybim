@@ -79,19 +79,6 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.preview?.apply_with).toBeUndefined();
   });
 
-  // A new model starts with "Level 1" (starterModel, as the tool server and the hosted app make it).
-  // Each example makes a "Level 1" at the same height: it uses the one there rather than making a second,
-  // which the kernel refuses ("There is already a level named Level 1").
-  it.each(KIT_EXAMPLES.map((x) => x.name))("%s also runs on a new model, using the Level 1 it starts with", async (name) => {
-    const { model: m, savedPartIds } = await runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name, start: "starter" });
-    if (name === "equipment-assembly") {
-      expect(savedPartIds).toEqual(["example.supply-cabinet"]);
-      expect(ofKind(m, "part_type")).toHaveLength(0);
-    }
-    const named = ofKind(m, "level").filter((l) => field<string>(l, "name") === "Level 1");
-    expect(named.map((l) => l.id)).toEqual(["level-1"]);
-  }, 120_000);
-
   it("runs the saved-criteria simple-beam calculation on Showcase through the core script tools without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["structural-load-criteria-simple-beam"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

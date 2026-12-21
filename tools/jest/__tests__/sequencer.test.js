@@ -11,6 +11,7 @@ const rootDir = path.resolve(__dirname, "../../..");
 
 const scale = "packages/bim-kernel/__tests__/scale-equivalence.test.ts";
 const examples = "packages/bim-mcp/__tests__/examples-run.test.ts";
+const starter = "packages/bim-mcp/__tests__/examples-starter.test.ts";
 const assistant = "apps/mutinybim-web/__tests__/assistant-scripts.test.ts";
 const heavy = [scale, examples, assistant];
 const others = Array.from({ length: 40 }, (_, i) => `unmeasured/other-${i}.test.ts`);
@@ -30,7 +31,7 @@ const seconds = (shard) => shard.reduce((sum, file) => sum + (durations[file] ??
 
 it("is the sequencer Jest runs, with measured times for the longest suites", () => {
   expect(config.testSequencer).toBe("<rootDir>/tools/jest/sequencer.cjs");
-  for (const file of heavy) expect(durations[file]).toBeGreaterThan(100);
+  for (const file of [...heavy, starter]) expect(durations[file]).toBeGreaterThan(100);
 });
 
 it.each([
@@ -48,13 +49,18 @@ it.each([
 });
 
 it("splits the measured time evenly and keeps the longest suites apart", () => {
-  for (const count of [2, 3]) {
+  for (const count of [2, 3, 4]) {
     const shards = partition([...measured, ...others], count);
     const times = shards.map(seconds);
     expect(Math.max(...times) - Math.min(...times)).toBeLessThan(10);
     const of = (file) => shards.findIndex(shard => shard.includes(file));
-    expect(of(examples)).not.toBe(of(assistant));
-    if (count === 3) expect(new Set(heavy.map(of)).size).toBe(3);
+    const longest = [...heavy, starter].sort((a, b) => durations[b] - durations[a]).slice(0, count);
+    expect(new Set(longest.map(of)).size).toBe(count);
+    // Also keep the old filtered selection covered when the starter suite is absent.
+    const filtered = partition([...measured.filter(file => file !== starter), ...others], count);
+    const group = (file) => filtered.findIndex(shard => shard.includes(file));
+    expect(group(examples)).not.toBe(group(assistant));
+    if (count >= 3) expect(new Set(heavy.map(group)).size).toBe(3);
   }
 });
 
