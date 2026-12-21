@@ -46,11 +46,19 @@ const simulate = (p: ResponsePreview) => {
 }
 const message = (e: unknown) => e instanceof Error ? e.message : 'Unable to read or play this file.'
 
-export function RoomResponse({ result, revision, active, seatMap }: { seatMap: SeatMapProps | null; active: boolean; result: ReturnType<typeof roomResponse>; revision: number }) {
+type Player = NonNullable<Awaited<ReturnType<typeof listeningLoop>>>
+
+export function RoomResponse({ result, revision, active, seatMap, onSessionChange }: {
+  seatMap: SeatMapProps | null
+  active: boolean
+  result: ReturnType<typeof roomResponse>
+  revision: number
+  onSessionChange: (hasData: boolean) => void
+}) {
   const [dry, setDry] = useState(testSound)
   const [voice, setVoice] = useState('')
   const [pinned, pin] = useState<{ pair: ResponsePreview; map?: SeatMapProps['map'] }>()
-  const [loop, setLoop] = useState<{ flip: boolean; blind: boolean; index: 0 | 1; heardBoth: boolean; switchTo: (i: 0 | 1) => void }>()
+  const [loop, setLoop] = useState<{ flip: boolean; blind: boolean; index: 0 | 1; playedBoth: boolean; player: Player }>()
   const [vote, setVote] = useState('')
   const [capture, setCapture] = useState<Capture>()
   const [pinnedDecay, setPinnedDecay] = useState<FieldReading>()
@@ -99,6 +107,17 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
     setPanel('')
     return () => { ++ticket.current; stop() }
   }, [setup, stop, active])
+  const hasSession = !!(capture || pinned || pinnedDecay || voice || reading || controls || panel || arrival || source || air || notes || direct)
+  useEffect(() => { onSessionChange(hasSession) }, [hasSession, onSessionChange])
+  useEffect(() => {
+    if (!loop?.blind || loop.playedBoth) return
+    const timer = window.setInterval(() => {
+      if (loop.player.playedBoth()) {
+        setLoop((trial) => trial === loop ? { ...trial, playedBoth: true } : trial)
+      }
+    }, 100)
+    return () => window.clearInterval(timer)
+  }, [loop])
   const summary = capture?.summary
   const download = summary && <Button asChild size="sm" variant="outline">
     <a download="room-reading.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(summary))}>Save original summary</a>
@@ -122,9 +141,9 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
       const flip = blind && Math.random() < 0.5
       await context.resume()
       if (engine.current !== context) return
-      const switchTo = await listeningLoop(context, dry, previous, current, flip ? 1 : 0)
-      if (!switchTo || engine.current !== context) return
-      setLoop({ switchTo, flip, blind, index: 0, heardBoth: false })
+      const player = await listeningLoop(context, dry, previous, current, flip ? 1 : 0)
+      if (!player || engine.current !== context) return
+      setLoop({ player, flip, blind, index: 0, playedBoth: false })
       setPlaying(blind ? 'X' : 'A')
     } catch (e) { if (!context || engine.current === context) { stop(); setError(message(e)) } }
   }
@@ -228,14 +247,14 @@ export function RoomResponse({ result, revision, active, seatMap }: { seatMap: S
       <div className="flex gap-1">{(loop.blind ? ['X', 'Y'] : ['A', 'B']).map((label, i) =>
         <Button size="sm" key={label} aria-pressed={loop.index === i} variant={loop.index === i ? 'default' : 'outline'} onClick={() => {
           const index = i === 0 ? 0 : 1
-          loop.switchTo(loop.flip ? (index ? 0 : 1) : index)
-          setLoop({ ...loop, index, heardBoth: loop.heardBoth || index !== loop.index })
+          loop.player.switchTo(loop.flip ? (index ? 0 : 1) : index)
+          setLoop({ ...loop, index })
           setPlaying(label)
         }}>{label}</Button>)}</div>
       {loop.blind && !vote && <>
-        <p>Which would you rather listen to? Try both before revealing.</p>
+        <p>Which would you rather listen to? Let both play past any silence before revealing.</p>
         <div className="flex flex-wrap gap-1">{['Prefer X', 'Prefer Y', 'No difference'].map((v) =>
-          <Button key={v} size="sm" disabled={!loop.heardBoth} variant="outline" onClick={() => setVote(v)}>{v}</Button>)}</div>
+          <Button key={v} size="sm" disabled={!loop.playedBoth} variant="outline" onClick={() => setVote(v)}>{v}</Button>)}</div>
       </>}
       {vote && <p role="status">{vote} · X = {loop.flip ? 'current' : 'A'}, Y = {loop.flip ? 'A' : 'current'}. Personal preference only.</p>}
       {(!loop.blind || vote) && previous && current && <p>{sameImpulse

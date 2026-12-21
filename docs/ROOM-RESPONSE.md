@@ -31,7 +31,7 @@ The table above is synthetic. WAV accepts signed PCM 16/24/32 or float32 RIFF, 8
 
 The trace shows quarter-millisecond absolute peaks for up to 50 ms after the marked sample. Display height is scaled to the trace peak. Playback begins at the marked sample and includes the rest of the impulse. A timing overlap does not identify a reflecting surface. The file carries no verified association with a particular seat, calibration or ventilation condition.
 
-**Save original summary** before replacing the reading or closing the tool. Audio stays in this browser session. The JSON carries the original model revision, seat positions, setup digest, file digest, operator notes, simulation and trace or decay rows. It excludes audio. Keep the original files privately. The digest covers the selected positions and mounted panel scope, including missed panels. Changing the layout or either endpoint makes the old association **Not proven**. Exact restoration can recover it. Review other changes to walls, furniture, operating conditions or instruments separately.
+**Save original summary** before replacing the reading, switching study groups or closing the tool. Switching groups clears local pins, audio, notes and readings after confirmation. Audio stays in this browser session. The JSON carries the original model revision, seat positions, setup digest, file digest, operator notes, simulation and trace or decay rows. It excludes audio. Keep the original files privately. The digest covers the selected positions and mounted panel scope, including missed panels. Changing the layout or either endpoint makes the old association **Not proven**. Exact restoration can recover it. Review other changes to walls, furniture, operating conditions or instruments separately.
 
 ## At full size
 
@@ -43,7 +43,7 @@ For scripts, see [acoustics.response, acoustics.decay and acoustics.trace](refer
 
 Pin A before exchanging panel types. **Seat map** compares the current layout with the pin, once per physical pair for two to eight seats. Rows speak and columns listen. The reciprocal model shares results between directions. Choose a cell to move the overlay and player together. Larger groups can still compare a single fixed pair.
 
-**Loop A/B** starts two clips on one audio clock. Switch while the same phrase plays. **Blind X/Y** conceals a randomized assignment until you try both and choose a preference or no difference. Stop clears the trial. The operator can still see the underlying model. This is an informal listening aid with no score, file upload or retained vote.
+**Loop A/B** starts two clips on one audio clock. Switch while the same phrase plays. **Blind X/Y** conceals a randomized assignment until you try both and choose a preference or no difference. Voting waits for non-silent playback of each take outside the crossfade. The audio clock cannot tell whether you heard a difference. Stop clears the trial. The operator can still see the underlying model. This is an informal listening aid with no score, file upload or retained vote.
 
 A changed setup can produce the same impulse. For the W03/W04 exchange, S1 to S4 changes, S1 to S2 stays the same and S1 to S5 lacks a cloud report. Identical means equal synthetic samples at 24 kHz. It says nothing about perceptual thresholds. In scripts, capture `acoustics.listeningMap` before and after the edit and report `acoustics.compareMaps`.
 

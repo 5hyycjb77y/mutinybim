@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { createRef } from 'react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createShowcaseDemoModel } from '@permitzip/bim-first-party/seed'
 import { DEFAULT_GROUP_ID, executeCommand, withUpgradePolicy, type Command, type ModelState } from '@permitzip/bim-kernel'
 import { exchangeTreatment, readFieldSummary } from '@permitzip/bim-pack-architecture'
 import { ReflectionOverlay } from '../src/editor/architecture/ReflectionOverlay'
 
+const mockPlayedBoth = jest.fn(() => false)
+
 jest.mock('../src/editor/architecture/response-audio', () => ({
   ...jest.requireActual('../src/editor/architecture/response-audio'),
-  listeningLoop: async () => () => undefined,
+  listeningLoop: async () => ({ switchTo: () => undefined, playedBoth: mockPlayedBoth }),
 }))
 
 // Build the full Showcase fixture once, outside the timed interaction with the overlay.
@@ -32,13 +35,7 @@ function shortImpulse() {
   return { name: 'short.wav', size: wav.length, arrayBuffer: async () => Uint8Array.from(wav).buffer }
 }
 
-it('preserves a checked recording and A through invalid geometry or a changed seat group, withholding stale results', async () => {
-  const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
-  const overlay = (state: ModelState) => <ReflectionOverlay model={state} viewer={viewer}
-    services={{ editBlocked: null, submit: () => null }} close={() => undefined} />
-  const { rerender } = render(overlay(model))
-  fireEvent.click(screen.getByText('Room response'))
-  fireEvent.click(screen.getByText('Pin A'))
+async function importReading() {
   fireEvent.click(screen.getByText('Import a room reading'))
   fireEvent.change(screen.getByLabelText('Test source'), { target: { value: 'Synthetic' } })
   fireEvent.change(screen.getByLabelText('Ventilation'), { target: { value: 'Air off' } })
@@ -48,6 +45,16 @@ it('preserves a checked recording and A through invalid geometry or a changed se
   await act(async () => {
     fireEvent.change(screen.getByLabelText('Mono impulse WAV or octave CSV'), { target: { files: [shortImpulse()] } })
   })
+}
+
+it('preserves a checked recording and A through invalid geometry or a changed seat group, withholding stale results', async () => {
+  const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
+  const overlay = (state: ModelState) => <ReflectionOverlay model={state} viewer={viewer}
+    services={{ editBlocked: null, submit: () => null }} close={() => undefined} />
+  const { rerender } = render(overlay(model))
+  fireEvent.click(screen.getByText('Room response'))
+  fireEvent.click(screen.getByText('Pin A'))
+  await importReading()
   expect(screen.getByText('Original file loaded')).toBeTruthy()
   expect(screen.getByText(/through 11\.333 ms/)).toBeTruthy()
   expect(screen.getByRole('img').querySelector('path[stroke-dasharray]')).toBeNull()
@@ -106,7 +113,13 @@ it('reports the selected pair’s simulated change in A/B and only after a blind
     await act(async () => { fireEvent.click(screen.getByText('Blind X/Y')) })
     expect(screen.queryByText(/simulated impulses differ/i)).toBeNull()
     fireEvent.click(screen.getByText('Y'))
-    fireEvent.click(screen.getByText('No difference'))
+    const vote = screen.getByRole('button', { name: 'No difference' })
+    expect(vote.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(vote)
+    expect(screen.queryByText(/simulated impulses differ/i)).toBeNull()
+    mockPlayedBoth.mockReturnValue(true)
+    await waitFor(() => expect(vote.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(vote)
     expect(screen.getByText(/simulated impulses differ/i)).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Listener'), { target: { value: 'seat-201-S2' } })
     await act(async () => { fireEvent.click(screen.getByText('Loop A/B')) })
@@ -158,7 +171,7 @@ it('uses a shared refusal and disables playback for a pair missing acoustic evid
   expect((screen.getByText('Play current') as HTMLButtonElement).disabled).toBe(true)
 })
 
-it('follows a renamed study group without switching the captured seats', () => {
+function twoRooms() {
   const groupId = 'other-room'
   const edit = (state: ModelState, command: Command) => {
     const result = withUpgradePolicy(() => true, () => executeCommand(state, command))
@@ -169,6 +182,49 @@ it('follows a renamed study group without switching the captured seats', () => {
   const split = edit(created, {
     type: 'assign_elements_to_group', groupId, ids: ['seat-201-S5', 'seat-201-S6', 'ac-201-W05'],
   })
+  return { split, edit, groupId }
+}
+
+it('keeps the local reading and pin on Escape, and clears them only after a confirmed switch', async () => {
+  const { split } = twoRooms()
+  const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
+  const close = jest.fn()
+  const closeRequest = createRef<() => void>()
+  render(<ReflectionOverlay closeRequest={closeRequest} model={split} viewer={viewer}
+    services={{ editBlocked: null, submit: () => null }} close={close} />)
+  const group = screen.getByLabelText('Study group') as HTMLSelectElement
+  const initial = group.value
+  const other = screen.getByRole('option', { name: 'Studio A' }) as HTMLOptionElement
+  fireEvent.click(screen.getByText('Room response'))
+  fireEvent.change(screen.getByLabelText('Listener'), { target: { value: 'seat-201-S4' } })
+  fireEvent.click(screen.getByText('Pin A'))
+  await importReading()
+  const original = screen.getByText('Save original summary').getAttribute('href')
+  fireEvent.change(group, { target: { value: other.value } })
+  expect(screen.getByRole('alertdialog')).toBeTruthy()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  await waitFor(() => expect(document.activeElement).toBe(group))
+  expect(group.value).toBe(initial)
+  expect(screen.getByText('Save original summary').getAttribute('href')).toBe(original)
+  expect(screen.getByText('Play A')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('Close reflection paths'))
+  fireEvent.click(screen.getByText('Cancel'))
+  expect(close).not.toHaveBeenCalled()
+  act(() => { closeRequest.current?.() })
+  fireEvent.click(screen.getByText('Cancel'))
+  expect(close).not.toHaveBeenCalled()
+  fireEvent.change(group, { target: { value: other.value } })
+  fireEvent.click(screen.getByText('Switch group'))
+  expect((screen.getByLabelText('Speaker') as HTMLSelectElement).value).toBe('seat-201-S5')
+  fireEvent.change(screen.getByLabelText('Study group'), { target: { value: initial } })
+  fireEvent.click(screen.getByText('Room response'))
+  expect(screen.queryByText('Save original summary')).toBeNull()
+  expect(screen.queryByText('Play A')).toBeNull()
+})
+
+it('follows a renamed study group without switching the captured seats', () => {
+  const { split, edit, groupId } = twoRooms()
   const viewer = { canvasPointOf: () => null, onProjectionChange: () => () => undefined }
   const overlay = (state: ModelState) => <ReflectionOverlay model={state} viewer={viewer}
     services={{ editBlocked: null, submit: () => null }} close={() => undefined} />

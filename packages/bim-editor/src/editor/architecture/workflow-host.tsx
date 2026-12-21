@@ -290,9 +290,13 @@ export function WorkflowHost({ services, outlet }: WorkflowHostProps): ReactNode
   const editTypeWhy = editBlocked ?? (selectedType ? null : 'Select one wall, door or window that has a type (pick one in Properties)')
   const level = levelButton({ editBlocked, modelToolsOff, ...(services.requestLevel ? { requestLevel: services.requestLevel } : {}) })
   const [showPaths, setShowPaths] = useState(false)
+  const closePaths = useRef<(() => void) | null>(null)
   const reflections = {
     pressed: showPaths && !!services.view3d,
-    toggle: () => setShowPaths((visible) => !visible),
+    toggle: () => {
+      if (closePaths.current) closePaths.current()
+      else setShowPaths(true)
+    },
     blocked: services.view3d ? null : 'Open a live 3D view to trace reflection paths.',
   }
   const ribbon: ArchitectureRibbon = { reflections, tool: draft?.tool.id ?? null, setTool, blocked, editType, editTypeWhy, ...level }
@@ -314,7 +318,7 @@ export function WorkflowHost({ services, outlet }: WorkflowHostProps): ReactNode
   return (
     <>
       {model && services.view3d && showPaths && (
-        <ReflectionOverlay key={model.modelId} viewer={services.view3d} model={model} services={services} close={() => setShowPaths(false)} />
+        <ReflectionOverlay key={model.modelId} closeRequest={closePaths} viewer={services.view3d} model={model} services={services} close={() => setShowPaths(false)} />
       )}
       {endWall && model && levelId && planPointOnScreen ? <WallEndGrips model={model} levelId={levelId} wall={endWall} toScreen={planPointOnScreen} pickPlanPointAt={pickPlanPointAt} submit={submit} notify={notify} hintClassName={services.propertiesOpen ? 'right-[21.5rem]' : undefined} /> : null}
       {draft && model && planPointOnScreen ? <DraftOverlay draft={draft} pointer={aimed?.point ?? null} snap={aimed?.snap ?? null} elements={model.elements} toScreen={planPointOnScreen} /> : null}

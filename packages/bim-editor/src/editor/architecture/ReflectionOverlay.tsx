@@ -1,11 +1,15 @@
 'use client'
 
-import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react'
 import { explicitGroupMemberIds, organizationOf, partGroupName, type ModelState } from '@permitzip/bim-kernel'
 import { listeningMap, roomResponse, exchangeTreatment, reflectionPaths, treatmentTakeoff, TREATMENT_GROUP } from '@permitzip/bim-pack-architecture'
 import { measure, measureIn, type Measure } from '@permitzip/bim-units'
 import { Alert, AlertDescription, Button, Label, NativeSelect } from '@permitzip/bim-ui'
 import { ArrowLeftRight, X } from 'lucide-react'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '../../ui/alert-dialog'
 import { RoomResponse } from './RoomResponse'
 import type { WorkflowServices } from '../contributions/types'
 
@@ -81,7 +85,7 @@ function Rays({ paths, viewer, from, to }: { paths: Paths; viewer: Viewer; from:
   </svg>
 }
 
-function Study({ model, viewer, services, group, frame }: Props & { frame: (children: ReactNode) => ReactNode; group: StudyGroup }) {
+function Study({ model, viewer, services, group, frame, onSessionChange }: Props & { onSessionChange: (hasData: boolean) => void; frame: (children: ReactNode) => ReactNode; group: StudyGroup }) {
   const [ids] = useState(() => {
     const order = (a: string, b: string) => mark(model, a).localeCompare(mark(model, b))
     return { seats: [...group.seats].sort(order), panels: [...group.panels].sort(order) }
@@ -128,7 +132,7 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
       {seats}
       <p className="text-muted-foreground">Assumed height 1,200 mm above each seat origin</p>
       {valid && <Button size="sm" variant="outline" aria-expanded={!!listen} onClick={() => setListen(!listen)}>{listen ? 'Back to lengths' : 'Room response'}</Button>}
-      {response && <RoomResponse
+      {response && <RoomResponse onSessionChange={onSessionChange}
         seatMap={map && { map, seats: ids.seats.map((id) => ({ id, label: mark(model, id) })),
           select: (a, b) => { setFrom(a); setTo(b); setError('') } }}
         result={response} revision={model.revision} active={!!listen} />}
@@ -182,21 +186,63 @@ function Study({ model, viewer, services, group, frame }: Props & { frame: (chil
   </>)
 }
 
-export function ReflectionOverlay(props: Props) {
+export function ReflectionOverlay(props: Props & { closeRequest?: Ref<() => void> }) {
   const [groups] = useState(() => scopes(props.model))
   const [index, setIndex] = useState(0)
+  const [hasSession, setHasSession] = useState(false)
+  const [pending, setPending] = useState<number | 'close' | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const selector = useRef<HTMLSelectElement | null>(null)
+  const leave = (target: number | 'close') => {
+    if (target === 'close') return props.close()
+    setHasSession(false)
+    setIndex(target)
+  }
+  const requestLeave = (target: number | 'close', control: HTMLElement | null) => {
+    if (target === index) return
+    if (!hasSession) return leave(target)
+    opener.current = control
+    setPending(target)
+  }
+  // The ribbon toggle leaves the same session as the overlay's close button.
+  useImperativeHandle(props.closeRequest, () => () => {
+    const control = document.activeElement
+    requestLeave('close', control instanceof HTMLElement ? control : null)
+  })
   const group = groups[index]
   const { groupById } = organizationOf(props.model)
   const frame = (children: ReactNode) => <aside className="absolute top-3 left-3 z-10 flex max-h-[92%] w-80 max-w-[90%] flex-col gap-2 overflow-auto rounded-lg border bg-background p-3 text-xs shadow-md" data-testid="reflection-study">
     <div className="flex items-center justify-between"><strong className="text-sm">Reflection paths</strong>
-      <Button size="sm" variant="ghost" aria-label="Close reflection paths" onClick={props.close}><X /></Button>
+      <Button size="sm" variant="ghost" aria-label="Close reflection paths" onClick={(e) => requestLeave('close', e.currentTarget)}><X /></Button>
     </div>
-    {groups.length > 1 && <NativeSelect aria-label="Study group" value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+    {groups.length > 1 && <NativeSelect ref={selector} aria-label="Study group" value={index} onChange={(e) => requestLeave(Number(e.target.value), e.currentTarget)}>
       {groups.map((g, i) => <option value={i} key={g.id}>
         {groupById.get(g.id)?.entry.name ?? `${g.name} (removed)`}
       </option>)}
     </NativeSelect>}
+    <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open) setPending(null) }}>
+      <AlertDialogContent onCloseAutoFocus={(event) => {
+        event.preventDefault()
+        // A confirmed switch remounts the selector with the new study.
+        const target = opener.current?.isConnected ? opener.current : selector.current
+        target?.focus()
+      }}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard this listening session?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Leaving clears pins, loaded audio, notes and the reading from this session.
+            Cancel to save the original summary first. Your source files stay unchanged.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={() => { if (pending !== null) leave(pending) }}>
+            {pending === 'close' ? 'Close study' : 'Switch group'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     {children}
   </aside>
-  return group ? <Study {...props} key={index} group={group} frame={frame} /> : frame(<p>Group the treatment panels with at least two freestanding seat parts, then reopen this tool.</p>)
+  return group ? <Study {...props} key={index} onSessionChange={setHasSession} group={group} frame={frame} /> : frame(<p>Group the treatment panels with at least two freestanding seat parts, then reopen this tool.</p>)
 }

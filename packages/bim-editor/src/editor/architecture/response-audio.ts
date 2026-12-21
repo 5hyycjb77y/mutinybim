@@ -58,16 +58,46 @@ export async function listeningLoop(context: AudioContext, dry: MonoWave, a: Mon
   })
   const start = context.currentTime + 0.025
   for (const { source } of channels) source.start(start)
-  let from = Number(first), to = Number(first), at = start
-  return (index: 0 | 1) => {
+  const fade = 0.02
+  let from = Number(first), to = first, at = start
+  // Only the audio clock can establish what has played. Ignore pre-roll, mixed
+  // frames and silent gaps in a loop. This cannot establish human audibility.
+  const played = [false, false]
+  let nextFrame = 0
+  const rate = clips[0].sampleRate
+  function recordPlayback(now: number) {
+    if (context.state !== 'running' || played[to]) return
+    const end = Math.floor((now - start) * rate)
+    if (end <= nextFrame) return
+    const samples = clips[to].getChannelData(0)
+    // A backgrounded tab can miss several loops. Scan each frame at most once.
+    for (let i = Math.max(nextFrame, end - samples.length); i < end; i++) {
+      if (samples[i % samples.length] !== 0) {
+        played[to] = true
+        break
+      }
+    }
+    nextFrame = end
+  }
+  function switchTo(index: 0 | 1) {
+    if (index === to) return
     const now = context.currentTime
-    from += (to - from) * Math.min(1, Math.max(0, (now - at) / 0.02))
+    recordPlayback(now)
+    nextFrame = Math.max(0, Math.ceil((now + fade - start) * rate))
+    from += (to - from) * Math.min(1, Math.max(0, (now - at) / fade))
     to = index
     at = now
     channels.forEach(({ gain }, i) => {
       gain.cancelScheduledValues(now)
       gain.setValueAtTime(i === 1 ? from : 1 - from, now)
-      gain.linearRampToValueAtTime(i === to ? 1 : 0, now + 0.02)
+      gain.linearRampToValueAtTime(i === to ? 1 : 0, now + fade)
     })
+  }
+  return {
+    switchTo,
+    playedBoth() {
+      recordPlayback(context.currentTime)
+      return played.every(Boolean)
+    },
   }
 }
