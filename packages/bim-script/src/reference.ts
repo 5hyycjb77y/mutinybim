@@ -3701,6 +3701,10 @@ export interface OrphanRunsReport { readonly system: string | null; readonly see
 export interface BlockingInput { readonly input: string; readonly blocks: number; readonly blocksAll: boolean; readonly firstIds: readonly string[]; }
 /** Per missing input, how many results it blocks (most first); top is the one to ask for, null when nothing is missing. */
 export interface BlockingInputsReport { readonly results: number; readonly blocked: number; readonly ready: number; readonly inputs: readonly BlockingInput[]; readonly top: BlockingInput | null; readonly tiedWithTop: readonly string[]; readonly ask: string; }
+/** A part limit PartBuilder.headroom reports on. */
+export type PartLimit = "sketches" | "profiles" | "features" | "planes" | "polygonCorners" | "loopEdges";
+/** Each part limit's use, cap and room left; tightest has the smallest share left; summary is one line for a report. */
+export interface PartHeadroom { readonly limits: readonly { readonly limit: PartLimit; readonly used: number; readonly cap: number; readonly left: number }[]; readonly tightest: PartLimit; readonly summary: string; }
 /** A measured verdict and its display focus have separate provenance. Coordinates are in model millimetres. */
 export interface DecisionReview {
   readonly decision: {

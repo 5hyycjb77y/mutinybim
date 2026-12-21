@@ -184,6 +184,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(printed).not.toContain("[specified]");
   }, 120_000);
 
+  it("part-headroom checks the E-001 wheel without saving and uses a box on an empty model", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["part-headroom"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Part limits", value: expect.objectContaining({
+      source: "e001-part-outline", tightest: "polygonCorners",
+      limits: expect.arrayContaining([
+        { limit: "polygonCorners", used: 120, cap: 120, left: 0 },
+        { limit: "loopEdges", used: 120, cap: 400, left: 280 },
+        { limit: "sketches", used: 1, cap: 200, left: 199 },
+      ]),
+    }) }]);
+    const control = await run("part-headroom");
+    expect(control.steps).toBe(0);
+    expect(control.report?.[0]?.value).toMatchObject({ source: "sample box" });
+  }, 120_000);
+
   it("finds, calibrates and reopens the example plan on the starter level without duplicating it", async () => {
     const place = referenceTopic("Imports")!.example;
     const list = referenceTopic("documents.underlays")!.example;
