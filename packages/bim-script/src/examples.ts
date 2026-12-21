@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "drawing-offsets", title: "Drawing offsets",
+    builds: "Check a wall against DWG and PDF backgrounds or review existing Showcase links.",
+    topics: ["drawings", "off-linked-drawing", "PDF", "DWG", "DXF", "wall alignment", "compare model walls and columns", "linked architectural background"] },
   { name: "unit-terminal-flow", title: "Unit terminal flow", builds: "Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.",
     topics: ["mechanical", "airflow", "cfm", "terminal flow", "schedule", "heat pump"] },
   { name: "inspect-decision", title: "Inspect successive decisions", fixture: "showcase",
@@ -34,6 +37,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-code-of-record", title: "Read Structural Codes of Record", fixture: "showcase",
     builds: "Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.",
     topics: ["structural", "code of record", "Code Study", "IBC", "ASCE 7", "AISC 360", "ACI 318", "code edition", "source reference", "determination"] },
+  { name: "structural-load-criteria", title: "Read Structural project load criteria", fixture: "showcase",
+    builds: "Reads the saved Structural Project gravity criteria by stable model level ID, including classification evidence, source, and explicit unset versus zero values. The records are not applied to model loads or analysis.",
+    topics: ["structural", "structural load criteria", "gravity", "superimposed dead load", "floor live load", "roof live load", "snow load", "equipment allowance", "level id", "psf", "unset", "zero", "source", "ctx.read", "MCP"] },
+  { name: "structural-load-criteria-simple-beam", title: "Use one saved criterion in a simple-beam calculation", fixture: "showcase",
+    builds: "After a person or agent explicitly requests a check, reads one saved floor-live criterion and a straight Showcase beam, supplies an explicit synthetic tributary width and simple-support assertion, and calls the existing struct.simple_beam calc. It does not assign model loads, apply a combination, include self-weight, or mutate the model.",
+    topics: ["structural", "load criteria", "simple beam", "floor live load", "ASCE 7", "tributary width", "agent initiated", "ctx.calc", "read only"] },
   { name: "cad-file-link", title: "Link and reload a model drawing",
     builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
     topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
@@ -684,6 +693,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Toilet rooms on two floors with their fixture units counted, branches, a stack and a building drain sized by the plumbing code and sloped 1/4 in per ft, the fixtures connected, water demand from the Hunter curve, and the drain tagged with size, slope and the fixture units it carries.",
     topics: ["plumbing", "riser", "stack", "building drain", "dfu", "wsfu", "fixture units", "slope", "sanitary", "pipe.carries.dfu", "drain tag", "outfall"],
   },
+  { name: "fire-rating-durations", title: "Fire ratings as durations",
+    builds: "Four doors with fire ratings written four ways, read back as minutes with the text kept: 60 min and 1 h match, and a bare 90 is reported as having no unit.",
+    topics: ["fire rating", "duration", "minutes", "door rating", "units"] },
   { name: "egress-designated-exits", title: "Egress lighting at designated exits",
     builds: "A corridor with two exterior doors and one emergency light: egress lighting sampled at every exterior door, then only at the door designated as an exit.",
     topics: ["egress lighting", "designated exit", "exit discharge", "exit door", "emergency lighting"] },
@@ -971,6 +983,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall face", "storey", "part", "remap", "approval"],
   },
   {
+    name: "thermal-shell-from-linked-ifc",
+    title: "Thermal shell from a linked IFC",
+    builds: "Draws a synthetic school wing's linked walls, outside windows and door, three rooms, floor and roof as native analytical stand-ins with building.thermalShellFromLink, from linked rows handed over as data. Reports what was left out, merged and moved, compiles a valid three-zone EnergyPlus model, and shows that a pipe in a stand-in wall is no hard clash while one in a real wall is.",
+    topics: ["thermal shell", "linked ifc", "linked architecture", "analytical stand-in", "thermalShellFromLink", "energy model", "loads", "thermal zones", "rooms from linked walls", "clash", "EnergyPlus", "building.thermalShellFromLink"],
+  },
+  {
     name: "thermal-design-day-receipt",
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
@@ -1192,6 +1210,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "property set", "pset", "quantity set", "qto", "IfcElementQuantity", "type properties", "kept data", "source data", "round trip"],
   },
   {
+    name: "ifc-holes",
+    title: "List the holes an imported wall and slab came in with",
+    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, and the slab's holes as corners and area. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
+  },
+  {
     name: "floor-finish-coverage",
     title: "Check floor finish coverage",
     builds: "Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.",
@@ -1293,6 +1318,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Printed 3D views of floors, roofs and ceilings",
     builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.",
     topics: ["3d view", "printed 3d view", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
+  },
+  {
+    name: "hide-linked-elements",
+    title: "Hide one linked element in a view",
+    builds: "Finds an IFC class with two or more elements on a linked model (proxies first), makes a 3D view around them, hides the first by GlobalId with `documents.hideLinkedElements` and renders it: the hidden one is gone and its neighbours of the same category still print. On the Showcase with its linked IFC files it hides the Classroom's exterior wall of rooms.ifc, as G-918 does; with no linked IFC it changes nothing.",
+    topics: ["linked", "linked model", "ifc", "hide linked element", "hide in view", "GlobalId", "proxy", "IfcBuildingElementProxy", "stale object", "superseded", "3d view", "render view", "visibility"],
   },
   {
     name: "parking-ramp",

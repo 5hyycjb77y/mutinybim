@@ -92,6 +92,27 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("runs the saved-criteria simple-beam calculation on Showcase through the core script tools without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["structural-load-criteria-simple-beam"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{
+      label: "User/agent-initiated simple-beam calculation",
+      value: {
+        beamId: "bm-l2-b2", criterion: "floorLiveLoad", areaLoad: "40 psf", explicitTributaryWidth: "10 ft",
+        derivedUniformLoad: "400 plf", span: "8.001968503937007 ft",
+        startReaction: { value: 1600.4, unit: "lbf" }, endReaction: { value: 1600.4, unit: "lbf" },
+        maximumMoment: { value: 3202, unit: "lbf.ft" },
+        assumptions: { loadCombinationApplied: false, structuralSelfWeightIncluded: false, modelMutated: false, deflection: "not_calculated_missing_EI" },
+        governingLoadingStandard: {
+          status: "recorded", instrument: "ASCE 7", edition: "2022",
+          sourceReference: "Synthetic Showcase Data Hall Code Study record; illustrative only",
+        },
+      },
+    }]);
+  }, 120_000);
+
   // E-201's outage note sends a person here: opening MDP-1,3,5 (the feeder to HP-1) darkens HP-1 and what it feeds.
   it("electrical-outage with showcase opens MDP-1,3,5 on the Showcase, names what goes dark room by room, and changes nothing", async () => {
     const start = freshShowcase();
@@ -207,11 +228,29 @@ describe("examples: every showcase script runs through the core tools", () => {
     ["scale a scanned plan", "Imports"],
     ["trace an existing floor plan", "Imports"],
     ["list linked drawings", "documents.underlays"],
+    ["walls off the linked drawing", "drawing-offsets"],
     ["show existing underlays", "documents.underlays"],
     ["which PDF pages are linked", "documents.underlays"],
   ])("finds %s in the first three results", (query, expected) => {
     expect(searchReference(query, 3).map(hit => hit.name)).toContain(expected);
   });
+
+  it("drawing-offsets with showcase reports the same C2S offset as A-103 without editing", async () => {
+    const start = freshShowcase();
+    const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["drawing-offsets"]!, {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true },
+    });
+    expect(result.preview?.status).toBe("reported");
+    expect(result.model.revision).toBe(start.revision);
+    const rows = (result.preview?.report as { label: string; value: unknown }[] | undefined)?.find(row => row.label === "Shifted walls and columns, first 100")?.value;
+    expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({
+      message: expect.stringContaining('17.642" off A-101_Arch_Floor_Plan.dwg (A-GRID)'),
+    })]));
+    // A moved view can change its linked section without touching the A-101 plan.
+    const section = evaluateClashReport(start, { scope: "touched", types: ["drawings"] }, ["view-sec-ew"]);
+    expect(section.total).toBeGreaterThan(0);
+    expect(section.findings?.every(f => f.elementIds.includes("cad-arch-sec-ew"))).toBe(true);
+  }, 120_000);
 
   it("civil-swept-terrain replays grades and all four clearance cases without an edit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["civil-swept-terrain"] ?? "", {
@@ -661,6 +700,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Transmission loss (a table)"]).toMatchObject({ kind: "table", defining: [125, 500, 2000], defined: [36, 48, 56] });
     expect(report["Net side area"]).toEqual({ kind: "quantity", quantity: "area", value: 11.148, unit: "m2" });
     expect(report["Quantities still describe the wall"]).toBe(true);
+  }, 120_000);
+
+  it("ifc-holes lists the holes the imported wall and slab on Showcase G-914 came in with, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-holes"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Wall openings"]).toEqual([
+      { kind: "opening", globalId: "3hOlEsPaSs0dQX3x8vUa1L", from: 900, to: 2100, bottom: 0, top: 2400 },
+      { kind: "opening", globalId: "3hOlEsDuCt0dQX3x8vUa1L", from: 3000, to: 3400, bottom: 1800, top: 2100 },
+      { kind: "opening", globalId: "3hOlEsArCh0dQX3x8vUa1L", from: 4900, to: 6000, bottom: 0, top: 2100 },
+    ]);
+    expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
   }, 120_000);
 
   it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {
@@ -1374,6 +1427,20 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     } finally {
       await rm(out, { recursive: true, force: true });
     }
+  }, 120_000);
+
+  it("fire-rating-durations preserves the written door ratings and leaves a bare 90 unitless", async () => {
+    const { model, report } = await run("fire-rating-durations");
+    const doors = ofKind(model, "opening");
+    const written = ["60 min", "1 h", "1-hour", "90"];
+    for (const [index, source] of written.entries()) {
+      expect(doors.find(door => field(door, "mark") === "R" + (index + 1))).toMatchObject({ values: { "arch.fire_rating": source } });
+    }
+    expect(report?.[0]?.value).toMatchObject([
+      ...written.slice(0, 3).map(source => ({ source, s: "minutes", minutes: 60 })),
+      { source: "90", s: "no_unit", number: 90 },
+    ]);
+    expect(report?.[1]?.value).toBe(true);
   }, 120_000);
 
   it("door-schedule-handing: flips the saved door and puts its editable add-on field on A-103", async () => {
