@@ -1082,6 +1082,13 @@ function contactPointMm(p: Point3Spec) {
 
 export type MoveCheckSpec = Omit<import("@permitzip/bim-moves").StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 
+/** Use the same measured endpoints for the script and independent native replay.
+ * Re-entering a displayed decimal can change the exact move key. */
+export function straightMoveInput(spec: MoveCheckSpec): import("@permitzip/bim-moves").StraightMove {
+  return { partId: spec.partId, kind: spec.kind, localAxis: spec.localAxis,
+    fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm") };
+}
+
 const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
 
@@ -1091,8 +1098,7 @@ export const checks = {
     return onCompleteWorking(ctx, "checks.move", model => {
       const links = onUneditedInput(ctx, "checks.move", (_, slice) =>
         linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
-      return checkStraightMove(model, { partId: spec.partId, kind: spec.kind, localAxis: spec.localAxis,
-        fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm") }, links);
+      return checkStraightMove(model, straightMoveInput(spec), links);
     });
   },
   /** Attach the current sprinkler evidence tag to every dependent code note. */
