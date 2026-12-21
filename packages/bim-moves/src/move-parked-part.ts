@@ -1,5 +1,5 @@
 import {
-  isPartModel3, PART_MOUNTS, partBaseMm, resolveDim, resolvePartModel, type ModelState,
+  isPartModel3, mountedGeometry, PART_MOUNTS, partBaseMm, resolveDim, resolvePartModel, type ModelState,
   type PartInstance, type PartTypeDefinition, type ResolvedPrimitive, type Vec3,
 } from "@permitzip/bim-kernel";
 import type { Convex } from "@permitzip/bim-lint";
@@ -82,6 +82,6 @@ export function moveParkedModeledPart(m: ModelState, part: PartInstance, def: Pa
     if(!center.every(Number.isFinite) || !size.every(Number.isFinite)) return null;
     boxes.push({kind:"box",center,size});
   }
-  const pieces=partPieces(part,boxes,base,part.mount);
+  const pieces=partPieces(part,mountedGeometry(boxes,part.mount),base);
   return pieces.length===boxes.length ? pieces : null;
 }

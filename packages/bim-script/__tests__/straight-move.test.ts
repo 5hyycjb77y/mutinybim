@@ -375,3 +375,30 @@ it("the receipt names a render mesh and site context massing it does not sweep",
   // Receipt notes only: neither is geometry, so the travel basis is unchanged.
   expect(a.basis.geometryKey).toBe(plain.basis.geometryKey);
 });
+
+it("applies the obstacle mount once when checking slide clearance", () => {
+  const post = part("post", "obstruction", 1000, 200, 150);
+  if (post.kind !== "part") throw new Error("Expected post");
+  const elements = [
+    level("floor", 0), partType("jaw", box([0,0,0], [100,100,100])),
+    part("carriage", "jaw", 0, 0, 150),
+    partType("obstruction", box([0,200,0], [100,100,100])),
+    { ...post, mount: "turned_over" as const },
+  ];
+  const m = { ...bay(0), elements: Object.fromEntries(elements.map(e => [e.id, e])) };
+  expect(checkStraightMove(m, request, NATIVE_ONLY).contacts).toEqual([{ obstacleId: "post", enterMm: 900, exitMm: 1100 }]);
+});
+
+it.each([-300, 300])("keeps both legs of a notched obstruction in slide checks at y=%i", y => {
+  const elements = [
+    level("floor", 0), partType("jaw", box([0,0,0], [100,100,100])),
+    part("carriage", "jaw", 0, y, 150),
+    partType("angle", { kind: "extrusion", z: 0, height: 300,
+      profile: [[0,-500],[600,-500],[600,-100],[100,-100],[100,500],[0,500]] }),
+    part("post", "angle", 1000, 0, 0),
+  ];
+  const m = { ...bay(0), elements: Object.fromEntries(elements.map(e => [e.id, e])) };
+  const answer = checkStraightMove(m, request, NATIVE_ONLY);
+  expect(answer.state).toBe("not-proven");
+  expect(answer.prefix.distanceMm).toBeCloseTo(950);
+});

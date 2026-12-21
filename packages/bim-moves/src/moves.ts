@@ -2,7 +2,7 @@ import { slideContactInterval } from "./slide-contact";
 import type { MoveLink } from "./linked-bounds";
 import {
   copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelBoxes, type TypicalCopy, type TypicalSpec,
-  activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountPoint,
+  activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, boxConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
@@ -118,16 +118,17 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       }
       return unknown(imports?.some(x=>!x[1]) ? "unloaded-imported-body" : "unsupported-modeled-or-intake-body", imports);
     }
-    const r=boxes ? { prims: boxes } : partPrimitives(t,e);
+    const r=boxes ? { prims: mountedGeometry(boxes,e.mount) } : partPrimitives(t,e);
     if ("error" in r || !r.prims.length) return unknown("unresolved-primitives");
     let exact=true;
     const pieces:Convex[]=[];
+    const base=partBaseMm(m,e);
     for(const prim of r.prims) {
-      const [piece]=partPieces(e,[prim],partBaseMm(m,e),e.mount);
-      if(!piece) return unknown("invalid-native-primitive");
-      // Nonconvex extrusions are represented by a hull. It only supplies negative evidence.
+      // The clash resolver splits notched extrusions. Every piece can limit the slide.
+      const resolved=partPieces(e,[prim],base);
+      if(!resolved.length) return unknown("invalid-native-primitive");
       if(prim.kind!=="box") exact=false;
-      pieces.push(prim.kind==="cylinder" ? outerCylinder(piece) : piece);
+      for(const piece of resolved) pieces.push(prim.kind==="cylinder" ? outerCylinder(piece) : piece);
     }
     return parts(pieces,exact?"exact":"outer",exact?"placed-boxes":"circumscribed-or-hulled-primitive");
   }
