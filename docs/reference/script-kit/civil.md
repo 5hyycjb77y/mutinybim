@@ -974,9 +974,9 @@ export default defineScript({
       const result = civil.sweptPath(ctx, { vehicle, featureLineId: "fl-c107-b", terrain: ramp });
       if (!result.ok) throw new Error(result.reason);
       const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
-      const detail = result.run.detail as { vehicleSource?: string };
+      // Identify the supplied vehicle here. The public CalcRun exposes values and issues.
       ctx.report("C-107 route B · custom yard truck", {
-        vehicleId: vehicle.id, vehicleSource: detail.vehicleSource ?? null, surfaceId: ramp.surfaceId,
+        vehicleId: vehicle.id, vehicleSource: "custom", surfaceId: ramp.surfaceId,
         maxGradePct: ramp.maxGradePct, status: value("status"), peakGradePct: value("terrain_peak_grade_pct"),
         firstConflictMm: value("terrain_first_conflict_mm"),
         findings: result.run.issues.filter(issue => issue.severity === "error").map(issue => issue.message),
