@@ -2012,10 +2012,10 @@ export default defineScript({
   },
   {
     name: "building.door",
-    summary: "A door in a wall with its centre `along` the wall from its start. Returns its id. For a glazed balcony door use `glazedLeaf: true` on a left- or right-hinged single swing door. Omit `glazedLeaf` to inherit from the door type or use false for an opaque leaf. The leaf has one pane by default. Add `glazingDividers` to divide it into separate panes with opaque bars. See `building.setGlazingDividers` for position rules. Supports `operation` (all IFC4 types: `SINGLE_SWING_LEFT`, `SINGLE_SWING_RIGHT`, `DOUBLE_DOOR_SINGLE_SWING`, `DOUBLE_SWING_LEFT`/`RIGHT`, `DOUBLE_DOOR_DOUBLE_SWING`, `SLIDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_SLIDING`, `FOLDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_FOLDING`, `ROLLINGUP`, `REVOLVING`, `SWING_FIXED_LEFT`/`RIGHT`, plus lowercase aliases like `double`, `sliding_left`, `overhead`), `hinge` (`\"left\" | \"right\"`), `swing` (`\"inward\" | \"outward\"`) / `side` (`1 | -1`), `handing` (`\"LH\" | \"RH\" | \"LHR\" | \"RHR\"`), `fireRating`, and `frameDepth`. Face along the host wall from start to end. `inward` opens to your left (`side: 1`) and `outward` to your right (`side: -1`), regardless of which side contains the room. From `(0, 0)` to `(10, 0)`, left is +Y. Reverse the wall and left is −Y. An explicit `side` overrides `swing`. Schedules use classes: [\"arch.door\"] and the fire_rating column, not category: door.",
+    summary: "A door in a wall with its centre `along` the wall from its start. Returns its id. Use `pocket: true` for a sliding leaf that enters the wall: it slides left unless `hinge` or `operation` says otherwise. For a glazed balcony door use `glazedLeaf: true` on a left- or right-hinged single swing door. Omit `glazedLeaf` to inherit from the door type or use false for an opaque leaf. The leaf has one pane by default. Add `glazingDividers` to divide it into separate panes with opaque bars. See `building.setGlazingDividers` for position rules. Supports `operation` (all IFC4 types: `SINGLE_SWING_LEFT`, `SINGLE_SWING_RIGHT`, `DOUBLE_DOOR_SINGLE_SWING`, `DOUBLE_SWING_LEFT`/`RIGHT`, `DOUBLE_DOOR_DOUBLE_SWING`, `SLIDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_SLIDING`, `FOLDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_FOLDING`, `ROLLINGUP`, `REVOLVING`, `SWING_FIXED_LEFT`/`RIGHT`, plus lowercase aliases like `double`, `sliding_left`, `overhead`), `hinge` (`\"left\" | \"right\"`), `swing` (`\"inward\" | \"outward\"`) / `side` (`1 | -1`), `handing` (`\"LH\" | \"RH\" | \"LHR\" | \"RHR\"`), `fireRating`, and `frameDepth`. Face along the host wall from start to end. `inward` opens to your left (`side: 1`) and `outward` to your right (`side: -1`), regardless of which side contains the room. From `(0, 0)` to `(10, 0)`, left is +Y. Reverse the wall and left is −Y. An explicit `side` overrides `swing`. Schedules use classes: [\"arch.door\"] and the fire_rating column, not category: door.",
     signature: "door(ctx: ScriptContext, spec: DoorSpec): string",
     example: layout(`${WALLS}\n    building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), height: units.in(84), mark: "101", operation: "SINGLE_SWING_RIGHT", swing: "inward", glazedLeaf: true, glazingDividers: { horizontal: [0.4], vertical: [0.5] } });\n    building.door(ctx, { wall: walls.element(3), along: units.ft(10), width: units.ft(6), height: units.ft(7), mark: "102", operation: "DOUBLE_DOOR_SINGLE_SWING", swing: "outward" });`),
-    topics: ["door", "opening", "architecture", "swing", "handing", "operation", "double door", "sliding door", "overhead door", "glass door", "glazed swing door", "door glazing", "balcony door", "glazedLeaf", "divided glazing", "divided light door", "glass panes"],
+    topics: ["door", "opening", "architecture", "swing", "handing", "operation", "double door", "sliding door", "pocket door", "overhead door", "glass door", "glazed swing door", "door glazing", "balcony door", "glazedLeaf", "divided glazing", "divided light door", "glass panes"],
   },
   {
     name: "building.setOpeningHole",
@@ -2081,6 +2081,13 @@ export default defineScript({
     const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
     building.floorOpening(ctx, { floor, center: p(3,4), diameter: units.in(4) });`),
     topics: ["opening", "sleeve", "penetration", "floor opening", "slab hole", "core drill", "riser", "pipe through floor", "floor penetration", "cut slab"],
+  },
+  {
+    name: "building.opening",
+    summary: "Place a cased passage with jambs and head trim and no door leaf. It reaches the floor unless you give a `sill` or its type has one. Width and height include trim and must exceed 100 mm. IFC writes it as an opening nothing fills. Use arch.cased_opening in a class schedule. For a service sleeve use building.wallOpening.",
+    signature: "opening(ctx: ScriptContext, spec: CasedOpeningSpec): string",
+    example: kitExampleSource("pocket-and-casing"),
+    topics: ["cased opening", "passage", "no leaf", "trim", "doorway", "pocket door", "architecture"],
   },
   {
     name: "building.planArea",
