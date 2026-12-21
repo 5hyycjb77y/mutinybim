@@ -71,8 +71,24 @@ const { min, max, abs, floor, ceil, round } = Math;
 const finite = Number.isFinite;
 const xyz = [0, 1, 2] as const;
 const check = (ok: unknown, why = "invalid graph") => { if (!ok) throw Error(why); };
+// Array and optional fields that survived shape checks still need checked access
+// at the point of use. In particular, 0 and false are present values.
+function present<T>(value: T | null | undefined, why = "missing graph value"): T {
+  if (value === undefined || value === null) throw Error(why);
+  return value;
+}
+function lookup<T>(values: readonly T[], at: number): T {
+  const value = values[at];
+  if (value === undefined) throw Error("missing graph index");
+  return value;
+}
 const index = (n: number, length: number) => Number.isInteger(n) && n >= 0 && n < length;
-const tuple = (x: readonly number[], n: number) => Array.isArray(x) && x.length === n && x.every(finite);
+function tuple(x: readonly number[], n: number): boolean {
+  if (!Array.isArray(x) || x.length !== n) return false;
+  // `every` skips holes. Direct reader helpers do not pass through plain().
+  for (let i = 0; i < n; i++) if (!Object.hasOwn(x, i) || !finite(x[i])) return false;
+  return true;
+}
 const band = (x: I) => tuple(x, 2) && x[0] <= x[1];
 const inside = (v: I, x: I) => x[0] <= v[0] && v[1] <= x[1];
 const p = (v: number): I => [v, v];
@@ -126,7 +142,12 @@ function trig(a: I): [I, I] {
     }
     const err: I = zero(r) ? Z : [-1e-20, 1e-20];
     s = add(mul(r, s), err); c = add(c, err);
-    return ([[s, c], [c, neg(s)], [neg(s), neg(c)], [neg(c), s]] as [I, I][])[(k % 4 + 4) % 4]!;
+    switch ((k % 4 + 4) % 4) {
+      case 0: return [s, c];
+      case 1: return [c, neg(s)];
+      case 2: return [neg(s), neg(c)];
+      default: return [neg(c), s];
+    }
   }
   const l = endpoint(a[0]), h = endpoint(a[1]);
   function range(i: 0 | 1): I {
@@ -145,7 +166,7 @@ function trig(a: I): [I, I] {
 interface D { v: I; j: I[] }
 const C = (v: I): D => ({ v, j: [] });
 const N = (a: number) => C(p(a));
-const sum = (a: D, b: D): D => ({ v: add(a.v, b.v), j: a.j.length ? b.j.length ? a.j.map((v, i) => add(v, b.j[i]!)) : a.j : b.j });
+const sum = (a: D, b: D): D => ({ v: add(a.v, b.v), j: a.j.length ? b.j.length ? a.j.map((v, i) => add(v, lookup(b.j, i))) : a.j : b.j });
 const minus = (a: D, b: D) => sum(a, { v: neg(b.v), j: b.j.map(neg) });
 function times(a: D, b: D): D {
   return { v: mul(a.v, b.v), j: a.j.length ? a.j.map((v, i) => add(mul(v, b.v), mul(a.v, b.j[i] ?? Z))) : b.j.map(v => mul(a.v, v)) };
@@ -156,15 +177,33 @@ function turn(a: D) {
   const [s, c] = trig(a.v);
   return [unary(a, s, mul(c, rad)), unary(a, c, mul(neg(s), rad))] as const;
 }
-const dot = (a: D[], b: D[]) => a.map((v, i) => times(v, b[i]!)).reduce(sum);
-const transpose = <T>(a: T[][]) => xyz.map(i => a.map(row => row[i]!));
-interface Pose { r: D[][]; t: D[] }
-const id = xyz.map(i => xyz.map(k => N(i === k ? 1 : 0)));
-const ground: Pose = { r: id, t: xyz.map(() => N(0)) };
-const apply = (f: Pose, v: D[]) => f.r.map((row, i) => sum(f.t[i]!, dot(row, v)));
-const rotate = (a: D[][], b: D[][]) => {
+type Vec3<T> = [T, T, T];
+type Mat3<T> = Vec3<Vec3<T>>;
+const eachAxis = <T>(fn: (axis: Axis3) => T): Vec3<T> => [fn(0), fn(1), fn(2)];
+const map3 = <T, U>(v: readonly [T, T, T], fn: (value: T, axis: Axis3) => U): Vec3<U> =>
+  eachAxis(i => fn(v[i], i));
+function nextAxis(axis: Axis3): Axis3 {
+  switch (axis) {
+    case 0: return 1;
+    case 1: return 2;
+    case 2: return 0;
+    default: throw Error("invalid axis");
+  }
+}
+const axisAt = (axis: Axis3, offset: number): Axis3 => {
+  const next = (axis + offset) % 3;
+  if (next === 0 || next === 1 || next === 2) return next;
+  throw Error("invalid axis");
+};
+const dot = (a: Vec3<D>, b: Vec3<D>) => map3(a, (v, i) => times(v, b[i])).reduce(sum);
+const transpose = <T>(a: Mat3<T>) => eachAxis(i => map3(a, row => row[i]));
+interface Pose { r: Mat3<D>; t: Vec3<D> }
+const id = eachAxis(i => eachAxis(k => N(i === k ? 1 : 0)));
+const ground: Pose = { r: id, t: eachAxis(() => N(0)) };
+const apply = (f: Pose, v: Vec3<D>) => map3(f.r, (row, i) => sum(f.t[i], dot(row, v)));
+const rotate = (a: Mat3<D>, b: Mat3<D>) => {
   const cols = transpose(b);
-  return a.map(row => cols.map(col => {
+  return map3(a, row => map3(cols, col => {
     const v = dot(row, col);
     // Products of proper rotations have unit columns. Intersect the
     // range only, never the derivative, with that algebraic invariant.
@@ -175,35 +214,35 @@ const rotate = (a: D[][], b: D[][]) => {
 const compose = (a: Pose, b: Pose): Pose => ({ r: rotate(a.r, b.r), t: apply(a, b.t) });
 function inverse(a: Pose): Pose {
   const r = transpose(a.r);
-  return { r, t: r.map(row => minus(N(0), dot(row, a.t))) };
+  return { r, t: map3(r, row => minus(N(0), dot(row, a.t))) };
 }
 function local(j: Joint3, q: D[]): Pose {
-  const f: Pose = { r: id, t: j.at.map(N) };
-  function slide(axis: number, s: D) { f.t[axis] = sum(f.t[axis]!, s); }
-  function spin(axis: number, angle: D) {
-    const [s, c] = turn(angle), i = (axis + 1) % 3, k = (axis + 2) % 3;
-    f.r = f.r.map(row => {
-      const next = row.slice();
-      next[i] = sum(times(row[i]!, c), times(row[k]!, s));
-      next[k] = minus(times(row[k]!, c), times(row[i]!, s));
+  const f: Pose = { r: id, t: map3(j.at, N) };
+  function slide(axis: Axis3, s: D) { f.t[axis] = sum(f.t[axis], s); }
+  function spin(axis: Axis3, angle: D) {
+    const [s, c] = turn(angle), i = nextAxis(axis), k = nextAxis(i);
+    f.r = map3(f.r, row => {
+      const next: Vec3<D> = [row[0], row[1], row[2]];
+      next[i] = sum(times(row[i], c), times(row[k], s));
+      next[k] = minus(times(row[k], c), times(row[i], s));
       return next;
     });
   }
   const a = j.axis;
   switch (j.kind) {
-    case "R": spin(a, q[0]!); break;
-    case "P": slide(a, q[0]!); break;
-    case "H": spin(a, q[0]!); slide(a, times(q[0]!, C(mul(p(j.lead!), inv(p(360)))))); break;
-    case "C": spin(a, q[0]!); slide(a, q[1]!); break;
-    case "U": case "S": q.forEach((v, i) => spin((a + i) % 3, v)); break;
-    case "E": slide((a + 1) % 3, q[0]!); slide((a + 2) % 3, q[1]!); spin(a, q[2]!); break;
+    case "R": spin(a, lookup(q, 0)); break;
+    case "P": slide(a, lookup(q, 0)); break;
+    case "H": spin(a, lookup(q, 0)); slide(a, times(lookup(q, 0), C(mul(p(present(j.lead)), inv(p(360)))))); break;
+    case "C": spin(a, lookup(q, 0)); slide(a, lookup(q, 1)); break;
+    case "U": case "S": q.forEach((v, i) => spin(axisAt(a, i), v)); break;
+    case "E": slide(nextAxis(a), lookup(q, 0)); slide(nextAxis(nextAxis(a)), lookup(q, 1)); spin(a, lookup(q, 2)); break;
     case "fixed": case "plumb": break;
   }
   return f;
 }
 function chain(g: JointGraph, a: number) {
   const result: number[] = [];
-  for (let i = a; i !== -1; i = g.joints[i]!.parent) result.unshift(i);
+  for (let i = a; i !== -1; i = lookup(g.joints, i).parent) result.unshift(i);
   return result;
 }
 function tails(g: JointGraph, a: number, b: number) {
@@ -214,22 +253,23 @@ function tails(g: JointGraph, a: number, b: number) {
 }
 function reduction(g: JointGraph, e: Extract<Constraint3, { a: number; normal?: number }> & { normal?: Axis3; otherNormal?: Axis3 }) {
   const [l, r] = tails(g, e.a, e.b);
-  function pack(part: number[], axis: number) {
+  function pack(part: number[], axis: Axis3) {
     return part.every(i => {
-      const j = g.joints[i]!;
+      const j = lookup(g.joints, i);
       return j.at[axis] === 0 && (j.kind === "fixed" || (j.kind === "R" && j.axis === axis) || (j.kind === "P" && j.axis !== axis));
     });
   }
   if (e.kind === "SO3") {
     // All origins stay at the common centre, identically, for every angle.
     check([...l, ...r].every(i => {
-      const j = g.joints[i]!;
+      const j = lookup(g.joints, i);
       return ["R", "S", "U", "fixed"].includes(j.kind) && j.at.every(x => x === 0);
     }), "axes not concurrent");
   }
   if (e.kind === "planar-pack") {
-    check(index(e.normal!, 3) && index(e.otherNormal ?? e.normal!, 3) &&
-      pack(l, e.normal!) && pack(r, e.otherNormal ?? e.normal!), "pack invariant");
+    const n = e.normal, m = e.otherNormal ?? n;
+    check(n !== undefined && m !== undefined && index(n, 3) && index(m, 3) &&
+      pack(l, n) && pack(r, m), "pack invariant");
   }
 }
 
@@ -265,9 +305,9 @@ export function graphGrammar(g: JointGraph) {
       case "cam": {
         check(index(s.driver, drivers.length) && s.knots.length >= 2 && s.knots.length <= 128);
         check(s.law === undefined || ["hermite", "cycloidal", "harmonic"].includes(s.law), "cam law");
-        check(s.at === undefined || (finite(s.at) && inside(p(s.at), drivers[s.driver]!.range)), "cam reading outside driver domain");
+        check(s.at === undefined || (finite(s.at) && inside(p(s.at), lookup(drivers, s.driver).range)), "cam reading outside driver domain");
         const set = knots.get(s.driver) ?? new Set<number>();
-        s.knots.forEach((k, i) => { check(vec(k) && (!i || k[0] > s.knots[i - 1]![0]), "analytic cam knots"); set.add(k[0]); });
+        s.knots.forEach((k, i) => { check(vec(k) && (!i || k[0] > lookup(s.knots, i - 1)[0]), "analytic cam knots"); set.add(k[0]); });
         if (s.law === "cycloidal" || s.law === "harmonic") check(s.knots.every(k => k[2] === 0), "analytic cam slopes");
         knots.set(s.driver, set); return;
       }
@@ -307,14 +347,14 @@ export function graphGrammar(g: JointGraph) {
   for (const x of pairs) check(tuple(x, 2) && x[0] !== x[1] && x.every(i => index(i, bodies.length)));
   // A clearance question needs at least one pair, and every declared pair is checked.
   check(!bodies.length || pairs.length > 0, "no pairs declared");
-  pairs.forEach(([a, b], i) => check(!excluded(g, i), "pair " + i + " excluded as adjacent: " + bodies[a]!.id + " / " + bodies[b]!.id));
+  pairs.forEach(([a, b], i) => check(!excluded(g, i), "pair " + i + " excluded as adjacent: " + lookup(bodies, a).id + " / " + lookup(bodies, b).id));
   for (const h of hooks?.inflate ?? []) { check(index(h.body, bodies.length)); scalar(h.radius); }
   return knots;
 }
 
 function cam(s: Extract<Scalar, { op: "cam" }>, d: I) {
   for (let i = 1; i < s.knots.length; i++) {
-    const [l, y, m] = s.knots[i - 1]!, [r, z, n] = s.knots[i]!;
+    const [l, y, m] = lookup(s.knots, i - 1), [r, z, n] = lookup(s.knots, i);
     if (d[0] < l || d[1] > r) continue;
     // Hermite segment in Bezier form. Enclose the restricted control polygon.
     const w = sub(p(r), p(l)), third = mul(w, inv(p(3)));
@@ -339,16 +379,16 @@ function cam(s: Extract<Scalar, { op: "cam" }>, d: I) {
 export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = false) {
   const variables = x.map((v, i) => ({ v, j: differentiate ? x.map((_, k) => i === k ? O : Z) : [] }));
   const frames: Pose[] = [], steps: Pose[] = [];
-  const pose = (i: number) => i === -1 ? ground : frames[i]!;
-  const point = (i: number, v: Triple) => apply(pose(i), v.map(N));
+  const pose = (i: number) => i === -1 ? ground : lookup(frames, i);
+  const point = (i: number, v: Triple) => apply(pose(i), map3(v, N));
   function expr(s: Scalar): D {
     if (typeof s === "number") return N(s);
-    if ("d" in s) return C(d[s.d]!);
-    if ("x" in s) return variables[s.x]!;
-    if ("lash" in s) return C(g.lash![s.lash]!);
+    if ("d" in s) return C(lookup(d, s.d));
+    if ("x" in s) return lookup(variables, s.x);
+    if ("lash" in s) return C(lookup(present(g.lash), s.lash));
     switch (s.op) {
-      case "point": return point(s.frame, s.point)[s.axis]!;
-      case "axis": return pose(s.frame).r[s.axis]![s.local]!;
+      case "point": return point(s.frame, s.point)[s.axis];
+      case "axis": return pose(s.frame).r[s.axis][s.local];
       case "+": return sum(expr(s.a), expr(s.b));
       case "-": return minus(expr(s.a), expr(s.b));
       case "*": return times(expr(s.a), expr(s.b));
@@ -363,7 +403,7 @@ export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = fal
         const a = expr(s.a), v = root(a.v);
         return unary(a, v, a.j.length ? inv(mul(p(2), v)) : Z);
       }
-      case "cam": return cam(s, s.at === undefined ? d[s.driver]! : p(s.at));
+      case "cam": return cam(s, s.at === undefined ? lookup(d, s.driver) : p(s.at));
       case "sheaves": {
         return beltLength(expr(s.span), s.radius, s.secondRadius ?? s.radius, s.tension);
       }
@@ -372,7 +412,7 @@ export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = fal
   for (const j of g.joints) {
     const q = j.q.map(expr), f = local(j, q), world = compose(pose(j.parent), f);
     if (j.kind === "plumb") {
-      world.r = id; world.t[2] = minus(world.t[2]!, q[0]!);
+      world.r = id; world.t[2] = minus(world.t[2], lookup(q, 0));
     }
     steps.push(f); frames.push(world);
   }
@@ -380,14 +420,14 @@ export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = fal
   // A world-aligned plumb reset below the fork needs world vertical.
   function branches(a: number, b: number) {
     const [l, r] = tails(g, a, b);
-    const ancestor = l.length ? g.joints[l[0]!]!.parent : a;
+    const ancestor = l.length ? lookup(g.joints, lookup(l, 0)).parent : a;
     const side = (indices: number[]) => indices.reduce((f, i) => {
-      const joint = g.joints[i]!, next = compose(f, steps[i]!);
+      const joint = lookup(g.joints, i), next = compose(f, lookup(steps, i));
       if (joint.kind === "plumb") {
         // World vertical in the fork frame. Never subtract world positions.
         next.r = transpose(pose(ancestor).r);
-        const length = expr(joint.q[0]!);
-        next.t = next.t.map((v, k) => minus(v, times(next.r[k]![2]!, length)));
+        const length = expr(lookup(joint.q, 0));
+        next.t = map3(next.t, (v, k) => minus(v, times(next.r[k][2], length)));
       }
       return next;
     }, ground);
@@ -401,31 +441,31 @@ export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = fal
   for (const e of g.constraints) {
     if (e.kind === "zero") residual.push(expr(e.value));
     else if (e.kind === "distance") {
-      const [l, r] = branches(e.a, e.b), b = apply(r, e.to.map(N)), length = expr(e.length);
+      const [l, r] = branches(e.a, e.b), b = apply(r, map3(e.to, N)), length = expr(e.length);
       check(length.v[0] >= 0, "negative length");
-      residual.push(minus(apply(l, e.from.map(N)).map((v, i) => square(minus(v, b[i]!))).reduce(sum), square(length)));
+      residual.push(minus(map3(apply(l, map3(e.from, N)), (v, i) => square(minus(v, b[i]))).reduce(sum), square(length)));
     } else if ("input" in e) {
       const k = p(e.factor);
       const factor = e.kind === "roll" ? mul(rad, k) : e.kind === "screw" ? mul(k, inv(p(360))) : k;
-      residual.push(minus(minus(expr(e.output), times(expr(e.input), C(factor))), C(e.lash === undefined ? Z : g.lash![e.lash]!)));
+      residual.push(minus(minus(expr(e.output), times(expr(e.input), C(factor))), C(e.lash === undefined ? Z : lookup(present(g.lash), e.lash))));
     } else if (e.kind === "planar-pack") {
-      const [l, r] = branches(e.a, e.b), n = e.normal!, m = e.otherNormal ?? n;
-      function angle(f: Pose, a: number) {
-        const i = (a + 1) % 3;
-        check(f.r[i]![i]!.v[0] > 0, "pack chart");
-        residual.push(f.r[(a + 2) % 3]![i]!);
+      const [l, r] = branches(e.a, e.b), n = present(e.normal), m = e.otherNormal ?? n;
+      function angle(f: Pose, a: Axis3) {
+        const i = nextAxis(a);
+        check(f.r[i][i].v[0] > 0, "pack chart");
+        residual.push(f.r[nextAxis(i)][i]);
       }
       // SO(2) rotations about distinct coordinate axes can agree only
       // at identity. Common-normal packs have equal normal translation.
       if (n === m) angle(relative(e.a, e.b), n); else { angle(l, n); angle(r, m); }
-      for (const i of xyz) if (n !== m || i !== n) residual.push(minus(l.t[i]!, r.t[i]!));
+      for (const i of xyz) if (n !== m || i !== n) residual.push(minus(l.t[i], r.t[i]));
     } else {
       const f = relative(e.a, e.b);
       if (e.kind === "SE3") residual.push(...f.t);
       // Local rotation chart of the closure error, not of either absolute
       // attitude. Skew zero and trace > -1 exclude exactly the pi aliases.
-      check(xyz.map(i => f.r[i]![i]!.v).reduce(add)[0] > -1, "rotation chart");
-      for (const i of xyz) residual.push(minus(f.r[i]![(i + 1) % 3]!, f.r[(i + 1) % 3]![i]!));
+      check(xyz.map(i => f.r[i][i].v).reduce(add)[0] > -1, "rotation chart");
+      for (const i of xyz) residual.push(minus(f.r[i][nextAxis(i)], f.r[nextAxis(i)][i]));
     }
   }
   check(residual.length === x.length, "non-square closure");
@@ -440,25 +480,25 @@ function bernstein(cp: I[], a: I, b: I): I {
     let v = cp;
     for (let i = 1; i < cp.length; i++) {
       const t = i <= k ? b : a;
-      v = v.slice(1).map((h, j) => add(mul(sub(O, t), v[j]!), mul(t, h)));
+      v = v.slice(1).map((h, j) => add(mul(sub(O, t), lookup(v, j)), mul(t, h)));
     }
-    return v[0]!;
+    return lookup(v, 0);
   });
   return [min(...control.map(x => x[0])), max(...control.map(x => x[1]))];
 }
 
 export const midpoint3 = (v: I) => v[0] / 2 + v[1] / 2;
-const product = (a: I[], b: I[]) => a.map((v, i) => mul(v, b[i]!)).reduce(add, Z);
+const product = (a: I[], b: I[]) => a.map((v, i) => mul(v, lookup(b, i))).reduce(add, Z);
 /** Rebuild F and its Jacobian. Only the proposed X and numerical Y travel. */
 export function krawczyk3(g: JointGraph, d: Box, cert: Inclusion3) {
   const { box: x, inverse: y } = cert, n = g.seed.length;
   check(x.length === n && x.every(v => band(v) && v[0] < v[1]) && y.length === n && y.every(row => tuple(row, n)), "bad inclusion");
   if (!n) return { image: [] as I[], contracts: true };
   const centre = x.map(v => p(midpoint3(v)));
-  check(centre.every((v, i) => inside(v, x[i]!)), "centre outside chart");
+  check(centre.every((v, i) => inside(v, lookup(x, i))), "centre outside chart");
   const f = evaluateGraph(g, d, centre).residual.map(v => v.v);
   const j = evaluateGraph(g, d, x, true).residual;
-  const delta = x.map((v, i) => sub(v, centre[i]!));
+  const delta = x.map((v, i) => sub(v, lookup(centre, i)));
   let contracts = true;
   const image = y.map((row, i) => {
     const yi = row.map(p);
@@ -466,9 +506,10 @@ export function krawczyk3(g: JointGraph, d: Box, cert: Inclusion3) {
     // Mixed units (metres and degrees) need a diagonally scaled norm.
     const widths = x.map(([l, h]) => sub(p(h), p(l)));
     const norm = product(rem.map(([a, b]) => p(max(abs(a), abs(b)))), widths);
-    const k = add(sub(centre[i]!, product(yi, f)), product(rem, delta));
+    const k = add(sub(lookup(centre, i), product(yi, f)), product(rem, delta));
     check(band(k) && band(norm), "nonfinite contraction");
-    if (!(norm[1] < widths[i]![0] && k[0] > x[i]![0] && k[1] < x[i]![1])) contracts = false;
+    const [lo, hi] = lookup(x, i);
+    if (!(norm[1] < lookup(widths, i)[0] && k[0] > lo && k[1] < hi)) contracts = false;
     return k;
   });
   return { image, contracts };
@@ -481,19 +522,29 @@ export function graphRoute(q: GraphRequest, route: readonly Segment3[]) {
   check(m.kind === "path" || m.kind === "reach");
   check(tuple(m.tube, n) && m.tube.every(v => v >= 0) && route.length >= 1 && route.length <= min(128, g.maxLeaves), "route size");
   if (m.kind === "path") check(same(m.segments, route), "changed path");
-  else check(index(m.attempts, 129) && same(route[0]![0], m.from) && same(route.at(-1)!.at(-1), m.to), "wrong endpoints");
-  route.forEach((s, i) => {
-    check(s.length >= 2 && s.length <= 9 && (!i || same(s[0], route[i - 1]!.at(-1))), "disconnected path");
-    for (const ctrl of s) check(tuple(ctrl, n) && ctrl.every((v, k) => inside(add(p(v), [-m.tube[k]!, m.tube[k]!]), g.drivers[k]!.range)), "outside driver limits");
-  });
+  else {
+    const firstSegment = route[0], lastSegment = route.at(-1);
+    const first = Array.isArray(firstSegment) ? firstSegment[0] : undefined;
+    const last = Array.isArray(lastSegment) ? lastSegment.at(-1) : undefined;
+    check(index(m.attempts, 129) && first !== undefined && last !== undefined &&
+      same(first, m.from) && same(last, m.to), "wrong endpoints");
+  }
+  for (const [i, s] of route.entries()) {
+    check(Array.isArray(s) && s.length >= 2 && s.length <= 9 &&
+      (!i || same(s[0], lookup(route, i - 1).at(-1))), "disconnected path");
+    for (const ctrl of s) check(tuple(ctrl, n) && ctrl.every((v, k) => {
+      const radius = lookup(m.tube, k);
+      return inside(add(p(v), [-radius, radius]), lookup(g.drivers, k).range);
+    }), "outside driver limits");
+  }
   return route.map((): I[] => [[0, 1]]);
 }
 export function graphDomain(q: GraphRequest, route: readonly Segment3[], segment: number, box: Box): Box {
   const m = q.motion;
   if (m.kind === "box") return box;
-  const [a, b] = box[0]!;
+  const [a, b] = lookup(box, 0);
   return m.tube.map((r, i) => {
-    const values = route[segment]!.map(v => v[i]!);
+    const values = lookup(route, segment).map(v => lookup(v, i));
     const hull: I = [min(...values), max(...values)];
     const range = bernstein(values.map(p), p(a), p(b));
     return add([max(hull[0], range[0]), min(hull[1], range[1])], [-r, r]);
@@ -501,7 +552,7 @@ export function graphDomain(q: GraphRequest, route: readonly Segment3[], segment
 }
 export function graphSplit(box: Box, axis: number, cut: number) {
   check(index(axis, box.length) && finite(cut), "invalid split");
-  const [a, b] = box[axis]!;
+  const [a, b] = lookup(box, axis);
   check(a < cut && cut < b, "missing partition");
   const l = box.slice(), r = box.slice();
   l[axis] = [a, cut]; r[axis] = [cut, b];
@@ -540,7 +591,7 @@ function assess(g: JointGraph, state: State3, leaf: Leaf3, pinBox?: Box): Result
     else if (leaf.contact?.pair === i) {
       const { point, pin } = leaf.contact;
       if (pin !== undefined) {
-        check(pinBox && !g.seed.length && tuple(pin, pinBox.length) && pin.every((v, k) => inside(p(v), pinBox[k]!)), "invalid contact pin");
+        check(pinBox && !g.seed.length && tuple(pin, pinBox.length) && pin.every((v, k) => inside(p(v), lookup(pinBox, k))), "invalid contact pin");
         check(pairGeometry(g, evaluateGraph(g, pin.map(p), []), i)?.penetrates(point), "point outside pinned body");
       } else check(pair.penetrates(point), "point outside body");
       contact = true;
@@ -548,8 +599,8 @@ function assess(g: JointGraph, state: State3, leaf: Leaf3, pinBox?: Box): Result
   }
   check(!leaf.contact || contact, "invalid contact index");
   if (contact && !result.stop?.startsWith("guard:")) {
-    const [a, b] = g.pairs[leaf.contact!.pair]!;
-    return { stop: "contact", failure: g.bodies[a]!.id + " / " + g.bodies[b]!.id };
+    const [a, b] = lookup(g.pairs, present(leaf.contact).pair);
+    return { stop: "contact", failure: lookup(g.bodies, a).id + " / " + lookup(g.bodies, b).id };
   }
   return result;
 }
@@ -558,9 +609,10 @@ function shared(a: Box, b: Box): I[] | null {
   let face = false;
   const common: I[] = [];
   for (let i = 0; i < a.length; i++) {
-    const l = max(a[i]![0], b[i]![0]), h = min(a[i]![1], b[i]![1]);
+    const [al, ah] = lookup(a, i), [bl, bh] = lookup(b, i);
+    const l = max(al, bl), h = min(ah, bh);
     if (l > h) return null;
-    if (l === h && a[i]![0] < a[i]![1] && b[i]![0] < b[i]![1]) {
+    if (l === h && al < ah && bl < bh) {
       if (face) return null;
       face = true;
     }
@@ -607,27 +659,29 @@ function replay(q: GraphRequest, route: readonly Segment3[], proof: readonly Gra
       cells?.push({ segment: seg, box, drivers: d, connected, decides: false, outcome: "uncertified", stop, pair: null, pin: null });
       return;
     }
-    for (const [axis, list] of knots) for (const t of list)
-      check(!(d[axis]![0] < t && t < d[axis]![1]), "unsplit cam knot");
+    for (const [axis, list] of knots) {
+      const [lo, hi] = lookup(d, axis);
+      for (const t of list) check(!(lo < t && t < hi), "unsplit cam knot");
+    }
     const k = krawczyk3(g, d, cert);
     check(k.contracts, "Krawczyk inclusion failed");
     if (g.seed.length && connected) {
       let joined = false;
       if (!seen.length) {
-        const start = q.motion.kind === "box" ? d.map(v => p(v[0])) : route[0]![0]!.map(p);
+        const start = q.motion.kind === "box" ? d.map(v => p(v[0])) : lookup(lookup(route, 0), 0).map(p);
         const seed = { box: g.seed, inverse: cert.inverse };
         // Prove uniqueness in the selected seed, and membership of this root.
         const anchor = krawczyk3(g, start, seed);
         const first = krawczyk3(g, start, cert);
-        joined = anchor.contracts && (first.image.every((v, i) => inside(v, g.seed[i]!)) ||
-          anchor.image.every((v, i) => inside(v, cert.box[i]!)));
+        joined = anchor.contracts && (first.image.every((v, i) => inside(v, lookup(g.seed, i))) ||
+          anchor.image.every((v, i) => inside(v, lookup(cert.box, i))));
       }
       for (const old of seen) {
         const face = old.segment === seg ? shared(old.box, box)
-          : old.segment + 1 === seg && old.box[0]![1] === 1 && box[0]![0] === 0 ? [p(0)] : null;
+          : old.segment + 1 === seg && lookup(old.box, 0)[1] === 1 && lookup(box, 0)[0] === 0 ? [p(0)] : null;
         if (!face) continue;
         const f = graphDomain(q, route, seg, face);
-        const into = (a: Inclusion3, b: Inclusion3) => krawczyk3(g, f, a).image.every((v, i) => inside(v, b.box[i]!));
+        const into = (a: Inclusion3, b: Inclusion3) => krawczyk3(g, f, a).image.every((v, i) => inside(v, lookup(b.box, i)));
         if (!(into(old.cert, cert) || into(cert, old.cert))) { connected = false; break; }
         joined = true;
       }
@@ -638,8 +692,8 @@ function replay(q: GraphRequest, route: readonly Segment3[], proof: readonly Gra
     const result = assess(g, evaluateGraph(g, d, k.image), t, q.motion.kind === "box" ? d : undefined);
     let decides = false;
     if (connected && result.failure && !failure) {
-      const endpoint = q.motion.kind !== "reach" || (!seg && box[0]![0] === 0) ||
-        (seg === roots.length - 1 && box[0]![1] === 1 && !g.seed.length);
+      const endpoint = q.motion.kind !== "reach" || (!seg && lookup(box, 0)[0] === 0) ||
+        (seg === roots.length - 1 && lookup(box, 0)[1] === 1 && !g.seed.length);
       if (endpoint) { failure = result.failure; stop = result.stop; decides = true; }
       else stop ??= "corridor not certified";
     }
@@ -649,12 +703,15 @@ function replay(q: GraphRequest, route: readonly Segment3[], proof: readonly Gra
     stop ??= result.stop;
     if (stop === null && connected) {
       prefix++;
-      verified = q.motion.kind !== "box" ? [[0, seg + box[0]![1]]] :
-        box.length === 1 ? [[roots[0]![0]![0], box[0]![1]]] : (verified ?? box);
+      verified = q.motion.kind !== "box" ? [[0, seg + lookup(box, 0)[1]]] :
+        box.length === 1 ? [[lookup(lookup(roots, 0), 0)[0], lookup(box, 0)[1]]] : (verified ?? box);
     }
   }
-  for (let i = 0; i < proof.length; i++) walk(proof[i]!, roots[i]!, i, 0);
-  if (stop === null && q.motion.kind === "box") verified = roots[0]!;
+  for (const [i, tree] of proof.entries()) {
+    check(tree !== undefined, "invalid proof node");
+    walk(tree, lookup(roots, i), i, 0);
+  }
+  if (stop === null && q.motion.kind === "box") verified = lookup(roots, 0);
   if (stop && !failure && leaves === g.maxLeaves) stop = "leaf-budget: " + stop;
   return { verdict: failure ? "blocked" : stop ? "not_proven" : "clear", stop, failure, leaves, prefix, verified };
 }
@@ -741,34 +798,34 @@ const hullOf = (a: I[]): I => [min(...a.map(x => x[0])), max(...a.map(x => x[1])
 const norm2 = (v: I[]) => v.map(sq).reduce(add, Z);
 function projection(s: Shape3, direction: I[]): I {
   const along = (v: Triple) => product(direction, v.map(p));
-  if (s.kind === "hull") return s.throughZ && !zero(direction[2]!) ? [-Infinity, Infinity] : hullOf(s.vertices.map(along));
+  if (s.kind === "hull") return s.throughZ && !zero(lookup(direction, 2)) ? [-Infinity, Infinity] : hullOf(s.vertices.map(along));
   if (s.kind === "cylinder") {
-    if (!s.height && !zero(direction[2]!)) return [-Infinity, Infinity];
+    if (!s.height && !zero(lookup(direction, 2))) return [-Infinity, Infinity];
     const xy = direction.slice(0, 2), r = mul(root(norm2(xy)), p(s.radius));
-    return add(add(product(xy, s.center.map(p)), mul(direction[2]!, s.height ?? Z)), [-r[1], r[1]]);
+    return add(add(product(xy, s.center.map(p)), mul(lookup(direction, 2), s.height ?? Z)), [-r[1], r[1]]);
   }
   const centre = s.kind === "box" ? along(s.center) : hullOf([along(s.a), along(s.b)]);
   const r = s.kind === "box" ? product(direction.map(([l, h]) => p(max(abs(l), abs(h)))), s.half.map(p))
     : mul(root(norm2(direction)), p(s.radius));
   return add(centre, [-r[1], r[1]]);
 }
-const diff = (a: I[], b: I[]) => a.map((v, i) => sub(v, b[i]!));
+const diff = (a: I[], b: I[]) => a.map((v, i) => sub(v, lookup(b, i)));
 function signed(a: I[], b: I[], c: I[], d: I[]) {
   const u = diff(b, a), v = diff(c, a), w = diff(d, a);
   return product(u, xyz.map(i => {
-    const j = (i + 1) % 3, k = (i + 2) % 3;
-    return sub(mul(v[j]!, w[k]!), mul(v[k]!, w[j]!));
+    const j = nextAxis(i), k = nextAxis(j);
+    return sub(mul(lookup(v, j), lookup(w, k)), mul(lookup(v, k), lookup(w, j)));
   }));
 }
 function interior(shape: Shape3, point: I[]) {
   if (shape.kind === "cylinder") {
-    const z = point[2]!;
+    const z = lookup(point, 2);
     return (!shape.height || (shape.height[0] < z[0] && z[1] < shape.height[1])) &&
       norm2(diff(point.slice(0, 2), shape.center.map(p)))[1] < sq(p(shape.radius))[0];
   }
   if (shape.kind === "box") return point.every((v, i) => {
-    const [l, h] = sub(v, p(shape.center[i]!));
-    return -shape.half[i]! < l && h < shape.half[i]!;
+    const [l, h] = sub(v, p(lookup(shape.center, i)));
+    return -lookup(shape.half, i) < l && h < lookup(shape.half, i);
   });
   if (shape.kind === "capsule") {
     // Any fixed segment parameter is a sound sufficient witness.
@@ -779,25 +836,25 @@ function interior(shape: Shape3, point: I[]) {
   // Strict barycentric signs in any inscribed tetrahedron suffice. Bound
   // the search even for dense hulls. Misses leave the pair unresolved.
   const vertices = shape.vertices.slice(0, 12).map(v => v.map(p));
-  const limits = xyz.map(i => hullOf(vertices.map(v => v[i]!)));
-  if (point.some((v, i) => v[0] <= limits[i]![0] || v[1] >= limits[i]![1])) return false;
+  const limits = xyz.map(i => hullOf(vertices.map(v => lookup(v, i))));
+  if (point.some((v, i) => v[0] <= lookup(limits, i)[0] || v[1] >= lookup(limits, i)[1])) return false;
   if (Array.from({ length: 8 }, (_, mask) => shape.vertices.some(v =>
-    xyz.every(i => v[i] === limits[i]![(mask >> i) & 1]))).every(Boolean)) return true;
+    xyz.every(i => v[i] === lookup(limits, i)[(mask >> i) & 1]))).every(Boolean)) return true;
   for (let i = 0; i < vertices.length; i++) for (let j = 0; j < i; j++)
     for (let k = 0; k < j; k++) for (let m = 0; m < k; m++) {
-      const a = vertices[i]!, b = vertices[j]!, c = vertices[k]!, d = vertices[m]!;
+      const a = lookup(vertices, i), b = lookup(vertices, j), c = lookup(vertices, k), d = lookup(vertices, m);
       const v = [signed(point, b, c, d), signed(a, point, c, d), signed(a, b, point, d), signed(a, b, c, point)];
       if (v.every(x => x[0] > 0) || v.every(x => x[1] < 0)) return true;
     }
   return false;
 }
 function excluded(g: JointGraph, i: number) {
-  const [ia, ib] = g.pairs[i]!, a = g.bodies[ia]!, b = g.bodies[ib]!;
+  const [ia, ib] = lookup(g.pairs, i), a = lookup(g.bodies, ia), b = lookup(g.bodies, ib);
   return g.excludeAdjacent && a.frame >= 0 && b.frame >= 0 &&
-    (g.joints[a.frame]!.parent === b.frame || g.joints[b.frame]!.parent === a.frame);
+    (lookup(g.joints, a.frame).parent === b.frame || lookup(g.joints, b.frame).parent === a.frame);
 }
 export function pairGeometry(g: JointGraph, state: State3, i: number) {
-  const [ia, ib] = g.pairs[i]!, a = g.bodies[ia]!, b = g.bodies[ib]!;
+  const [ia, ib] = lookup(g.pairs, i), a = lookup(g.bodies, ia), b = lookup(g.bodies, ib);
   if (excluded(g, i)) return null;
   const f = state.relative(a.frame, b.frame);
   let radius = Z;
@@ -848,11 +905,11 @@ function beltLength(distance: D, a: number, b: number, tension: I): D {
  * The tolerance is a comparison of drawings, not a new clearance margin. */
 export function graphDrawing(w: GraphWitness) {
   const g = w.request.graph;
-  let first = w.proof[0]!;
+  let first = lookup(w.proof, 0);
   while ("split" in first) first = first.left;
-  const d = w.request.motion.kind === "box" ? g.drivers.map(v => p(v.range[0])) : w.route[0]![0]!.map(p);
-  check(first.inclusion && w.summary.prefix > 0, "no verified drawing pose");
-  let cert = first.inclusion!;
+  const d = w.request.motion.kind === "box" ? g.drivers.map(v => p(v.range[0])) : lookup(lookup(w.route, 0), 0).map(p);
+  let cert = present(first.inclusion, "no verified drawing pose");
+  check(w.summary.prefix > 0, "no verified drawing pose");
   for (let i = 0; i < 4 && g.seed.length; i++) {
     const k = krawczyk3(g, d, cert);
     if (!k.contracts || k.image.some(([l, h]) => l >= h)) break;
@@ -860,11 +917,11 @@ export function graphDrawing(w: GraphWitness) {
   }
   const state = evaluateGraph(g, d, cert.box);
   return g.bodies.map(b => {
-    const f = b.frame < 0 ? ground : state.frames[b.frame]!, s = b.shape;
+    const f = b.frame < 0 ? ground : lookup(state.frames, b.frame), s = b.shape;
     check(s.kind === "box" || (s.kind === "hull" && !s.throughZ), "IFC needs a bounded polyhedron");
-    const vertices = s.kind === "hull" ? s.vertices.map(v => v.map(N)) :
+    const vertices = s.kind === "hull" ? s.vertices.map(v => map3(v, N)) :
       s.kind === "box" ? Array.from({ length: 8 }, (_, k) =>
-        s.center.map((v, i) => C(add(p(v), p((k & (1 << i) ? 1 : -1) * s.half[i]!))))) : [];
+        map3(s.center, (v, i) => C(add(p(v), p((k & (1 << i) ? 1 : -1) * s.half[i]))))) : [];
     return vertices.map(v => apply(f, v).map(c => mul(c.v, p(1000))));
   });
 }
@@ -894,14 +951,14 @@ export function inspectGraph(w: GraphWitness) {
       const [l, r] = graphSplit(box, t.split, t.cut);
       visit(t.left, l, i); visit(t.right, r, i); return;
     }
-    const drivers = graphDomain(q, w.route, i, box), k = krawczyk3(g, drivers, t.inclusion!);
+    const drivers = graphDomain(q, w.route, i, box), k = krawczyk3(g, drivers, present(t.inclusion));
     const state = evaluateGraph(g, drivers, k.image);
     cells.push({ segment: i, domain: box, drivers });
     [...g.rows, ...g.hooks?.require ?? []].forEach((row, j) => {
-      const v = state.expr(row.value).v, prior = rows[j]!.achieved;
-      rows[j]!.achieved = prior ? hullOf([prior, v]) : v;
+      const v = state.expr(row.value).v, reading = lookup(rows, j);
+      reading.achieved = reading.achieved ? hullOf([reading.achieved, v]) : v;
     });
   }
-  w.proof.forEach((tree, i) => visit(tree, roots[i]!, i));
+  w.proof.forEach((tree, i) => visit(tree, lookup(roots, i), i));
   return { rows, cells };
 }
