@@ -19,7 +19,7 @@ function local(...parts: string[]) {
 }
 const stored = JSON.parse(readFileSync(local("joint-graph-witness.fixture.json"), "utf8")) as { witnesses: Record<string, GraphWitness> };
 const witness = (key: string): GraphWitness => structuredClone(stored.witnesses[key]!);
-type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Any = any;
 
 // ---- Independent expected requests (holiday-wheel.ts + cases.cjs; metres, degrees, east/north/up).
 const radius = 10, height = 13, drop = 1.25, cabinHalf = [0.9, 0.82, 0.88] as const;
