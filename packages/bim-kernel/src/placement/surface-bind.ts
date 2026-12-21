@@ -1,4 +1,3 @@
-import { wallBodyProfile } from "./wall-span";
 import { lineJoinRow } from "../joins/contract";
 import { surfaceFaceRow } from "../surfaces/faces";
 import { surfacesAt, type SurfaceAt, type SurfaceOrigin } from "../surfaces/surfaces-at";
