@@ -3695,6 +3695,30 @@ export interface SprinkleredReport {
   readonly tag: string;
   readonly notes: readonly { readonly text: string; readonly state: string | null; readonly printed: string }[];
 }
+/** Compare snapshots of synchronous plain-data results with each named group removed separately. */
+export interface WhichChangedSpec<T> {
+  readonly groups: Readonly<Record<string, readonly string[]>>;
+  readonly result: (ctx: ScriptContext) => T;
+  readonly before?: T;
+  readonly tolerance?: number;
+}
+export interface WhichChangedGroup<T> {
+  readonly group: string;
+  readonly ids: readonly string[];
+  readonly removed: boolean;
+  readonly why?: string;
+  readonly value?: T;
+  readonly changes: boolean | null;
+  readonly restores: boolean | null;
+}
+export interface WhichChangedReport<T> {
+  readonly now: T;
+  readonly groups: readonly WhichChangedGroup<T>[];
+  readonly changedBy: readonly string[];
+  readonly restoredBy: readonly string[];
+  readonly notAssessed: readonly string[];
+  readonly summary: string;
+}
 /** Segments and fittings that reach no seed (orphans), split into segments and fittings. Ids sorted. */
 export interface OrphanRunsReport { readonly system: string | null; readonly seeds: readonly string[]; readonly orphans: readonly string[]; readonly segments: readonly string[]; readonly fittings: readonly string[]; }
 /** checks.blockingInputs: one missing input and the results it holds back (firstIds: at most 10, in run order). */

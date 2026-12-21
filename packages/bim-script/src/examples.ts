@@ -286,6 +286,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
   },
   {
+    name: "which-elements-changed",
+    title: "Which added elements changed a result",
+    builds: "A landing lit by one luminaire, then a VAV box under it and a receptacle. Reruns the floor lighting without each in memory and names the VAV box.",
+    topics: ["ablation", "which changed", "lighting", "obstruction", "cross-trade", "snapshots"],
+  },
+  {
     name: "service-chase",
     title: "Check insulated pipes between two parallel walls",
     builds: "Check two wrapped runs against one named pair of walls with a 150 mm clear gap. Only the offset pipe lacks the 10 mm reserve.",
