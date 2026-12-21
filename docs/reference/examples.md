@@ -4545,11 +4545,13 @@ export default defineScript({
           x < 0 && y < 0 ? stock("Truss tower", 392, 392, 4780) : undefined);
       }
       place("bar", "bar", 0, -950, 1320, stock("Lighting bar", 5880, 240, 200));
+      // Centre the 70 mm guide in the 94 mm gap between the west towers and brace.
+      const guideX = -3497;
       const guide = stock("Transport guide", 70, 1900, 100);
       guide.datumFrame({ name: "Rail", at: [0, -775, 0], yawDeg: 90 });
-      place("guide", "guide", -3520, -175, 3250, guide);
+      place("guide", "guide", guideX, -175, 3250, guide);
       const brace = stock("Transport brace", 6900, 280, 400);
-      brace.datumFrame({ name: "Shoe", at: [-3520, 0, 0], yawDeg: 90 });
+      brace.datumFrame({ name: "Shoe", at: [guideX, 0, 0], yawDeg: 90 });
       place("brace", "brace", 0, -950, 3250, brace);
       const attachment = {
         format: "mutiny.straight-slider.v1", parent: { partId: "tour-guide", frame: "Rail" }, childFrame: "Shoe",
