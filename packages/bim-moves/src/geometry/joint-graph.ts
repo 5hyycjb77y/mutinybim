@@ -37,19 +37,29 @@ import {
 type Box = readonly Band[];
 const middle = (a: Box) => a.map(midpoint3);
 const pin = (a: readonly number[]) => a.map((v): Band => [v, v]);
+function entry<T>(values: readonly T[], i: number): T {
+  const value = values[i];
+  if (value === undefined) throw Error("missing graph entry");
+  return value;
+}
 function invert(matrix: number[][]) {
   const n = matrix.length;
+  if (matrix.some(row => row.length !== n)) throw Error("non-square Jacobian");
   const a = matrix.map((row, i) => [...row, ...row.map((_, k) => Number(i === k))]);
   for (let i = 0; i < n; i++) {
-    let pivot = i;
-    for (let j = i + 1; j < n; j++) if (Math.abs(a[j]![i]!) > Math.abs(a[pivot]![i]!)) pivot = j;
-    const v = a[pivot]![i]!;
+    const current = entry(a, i);
+    let pivot = i, v = entry(current, i);
+    for (let j = i + 1; j < n; j++) {
+      const next = entry(entry(a, j), i);
+      if (Math.abs(next) > Math.abs(v)) { pivot = j; v = next; }
+    }
     if (v === 0 || !Number.isFinite(v)) throw Error("singular pivot");
-    [a[pivot], a[i]] = [a[i]!, a[pivot]!];
-    a[i] = a[i]!.map(z => z / v);
+    const normalized = entry(a, pivot).map(z => z / v);
+    a[pivot] = current;
+    a[i] = normalized;
     for (let k = 0; k < n; k++) if (k !== i) {
-      const f = a[k]![i]!;
-      a[k] = a[k]!.map((z, l) => z - f * a[i]![l]!);
+      const row = entry(a, k), f = entry(row, i);
+      a[k] = row.map((z, l) => z - f * entry(normalized, l));
     }
   }
   return a.map(row => row.slice(n));
@@ -61,36 +71,46 @@ function propose(g: JointGraph, d: Box, start: readonly number[]): Inclusion3 | 
   for (let pass = 0; pass < 14; pass++) {
     const f = evaluateGraph(g, point, pin(x), true).residual;
     inverse = invert(f.map(r => x.map((_, i) => midpoint3(r.j[i] ?? [0, 0]))));
-    const delta = inverse.map(row => row.reduce((s, v, k) => s + v * midpoint3(f[k]!.v), 0));
-    x = x.map((v, i) => v - delta[i]!);
-    if (delta.every((v, i) => Math.abs(v) < 1e-11 * (1 + Math.abs(x[i]!)))) break;
+    const delta = inverse.map(row => row.reduce((s, v, k) => s + v * midpoint3(entry(f, k).v), 0));
+    x = x.map((v, i) => v - entry(delta, i));
+    if (delta.every((v, i) => Math.abs(v) < 1e-11 * (1 + Math.abs(entry(x, i))))) break;
   }
   let radii = x.map(v => 1e-10 * (Math.abs(v) + 1));
   for (let pass = 0; pass < 8; pass++) {
-    const box = x.map((v, i): Band => [v - radii[i]!, v + radii[i]!]);
+    const box = x.map((v, i): Band => {
+      const radius = entry(radii, i);
+      return [v - radius, v + radius];
+    });
     const trial = krawczyk3(g, d, { box, inverse });
     if (trial.contracts) return { box, inverse };
-    radii = trial.image.map(([l, h], i) => Math.max(radii[i]!, 1.35 * Math.max(x[i]! - l, h - x[i]!)));
+    radii = trial.image.map(([l, h], i) => {
+      const value = entry(x, i);
+      return Math.max(entry(radii, i), 1.35 * Math.max(value - l, h - value));
+    });
   }
   return null;
 }
 const axes: Triple[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-const vec = (a: readonly number[]): Triple => [a[0]!, a[1]!, a[2]!];
+const vec = (a: readonly number[]): Triple => [entry(a, 0), entry(a, 1), entry(a, 2)];
+const coordinates = [0, 1, 2] as const;
 function centre(s: Shape3): Triple {
   if (s.kind === "cylinder") return [s.center[0], s.center[1], s.height ? midpoint3(s.height) : 0];
   if (s.kind === "box") return s.center;
   const v = s.kind === "capsule" ? [s.a, s.b] : s.vertices;
-  return vec(axes.map((_, i) => v.reduce((sum, x) => sum + x[i]! / v.length, 0)));
+  return vec(coordinates.map(i => v.reduce((sum, x) => sum + x[i] / v.length, 0)));
 }
 /** Bounded probe points inside a shape, in its own frame: centre, then
  * eleven stations along a capsule axis or a hull's vertex centroids,
  * or half-way to each box face. At most 13 points per body. */
 const STATIONS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 function probes(s: Shape3): Triple[] {
-  if (s.kind === "capsule") return STATIONS.map(f => vec(s.a.map((x, k) => x + f * (s.b[k]! - x))));
-  if (s.kind === "box") return [s.center, ...axes.flatMap((_, k) => [-0.5, 0.5].map(f =>
-    vec(s.center.map((x, j) => j === k ? x + f * s.half[k]! : x))))];
-  if (s.kind === "hull") { const c = centre(s); return [c, ...s.vertices.slice(0, 12).map(v => vec(v.map((x, k) => (x + c[k]!) / 2)))]; }
+  if (s.kind === "capsule") return STATIONS.map(f => vec(coordinates.map(k => s.a[k] + f * (s.b[k] - s.a[k]))));
+  if (s.kind === "box") return [s.center, ...coordinates.flatMap(k => [-0.5, 0.5].map(f =>
+    vec(s.center.map((x, j) => j === k ? x + f * s.half[k] : x))))];
+  if (s.kind === "hull") {
+    const c = centre(s);
+    return [c, ...s.vertices.slice(0, 12).map(v => vec(coordinates.map(k => (v[k] + c[k]) / 2)))];
+  }
   return [centre(s)];
 }
 function planes(g: JointGraph, state: ReturnType<typeof evaluateGraph>, cert: Inclusion3) {
@@ -205,22 +225,22 @@ export function solveGraph(question: GraphRequest): GraphWitness {
   const options: { route: Segment3[]; score: number }[] = [];
   for (let j = 0; j < m.attempts; j++) {
     const axis = Math.floor(j / 2) % n, level = Math.floor(j / (2 * n));
-    const [lo, hi] = g.drivers[axis]!.range;
-    const r = m.tube[axis]!, fraction = [0.15, 0.04, 0.30, 0.45, 0.01][level % 5]!;
+    const [lo, hi] = entry(g.drivers, axis).range;
+    const r = entry(m.tube, axis), fraction = entry([0.15, 0.04, 0.30, 0.45, 0.01], level % 5);
     const shift = r + (hi - lo - 2 * r) * fraction, setting = j % 2 === 0 ? hi - shift : lo + shift;
     if (!(lo + r < setting && setting < hi - r)) continue;
     const bend = (v: readonly number[]) => v.map((x, i) => i === axis ? setting : x);
     const a = bend(m.from), b = bend(m.to);
     if (a.every((v, i) => v === b[i])) continue;
-    const route: Segment3[] = [[m.from, a], [a, b], [b, m.to]];
+    const route: [readonly number[], readonly number[]][] = [[m.from, a], [a, b], [b, m.to]];
     let score = 0;
     for (const [l, h] of route) {
-      const diff = h!.map((v, i) => v - l![i]!);
+      const diff = h.map((v, i) => v - entry(l, i));
       score += Math.hypot(...diff);
       if (g.seed.length) continue;
       for (const t of [0.25, 0.5, 0.75]) {
         try {
-          const probe = pin(diff.map((v, i) => l![i]! + v * t));
+          const probe = pin(diff.map((v, i) => entry(l, i) + v * t));
           const state = evaluateGraph(g, probe, []);
           if (planes(g, state, { box: [], inverse: [] }).unresolved) score += 1e6;
         } catch { score += 1e6; }
@@ -246,14 +266,17 @@ export function sampleGraph(w: GraphWitness, t: number) {
   const u = path ? t * w.route.length - segment : t;
   let values = g.drivers.map(({ range: [a, b] }) => (1 - u) * a + u * b);
   if (path) {
-    let controls = w.route[segment]!.map(v => v.slice());
-    while (controls.length > 1) controls = controls.slice(1).map((v, i) => v.map((x, k) => (1 - u) * controls[i]![k]! + u * x));
-    values = controls[0]!;
+    let controls = entry(w.route, segment).map(v => v.slice());
+    while (controls.length > 1) controls = controls.slice(1).map((v, i) => {
+      const previous = entry(controls, i);
+      return v.map((x, k) => (1 - u) * entry(previous, k) + u * x);
+    });
+    values = entry(controls, 0);
   }
   const count = (tree: GraphTree): number => "split" in tree ? count(tree.left) + count(tree.right) : 1;
-  let ordinal = w.proof.slice(0, segment).reduce((n, tree) => n + count(tree), 0), leaf = w.proof[segment]!;
+  let ordinal = w.proof.slice(0, segment).reduce((n, tree) => n + count(tree), 0), leaf = entry(w.proof, segment);
   while ("split" in leaf) {
-    if ((path ? u : values[leaf.split]!) <= leaf.cut) leaf = leaf.left;
+    if ((path ? u : entry(values, leaf.split)) <= leaf.cut) leaf = leaf.left;
     else { ordinal += count(leaf.left); leaf = leaf.right; }
   }
   const known = ordinal < w.summary.prefix;

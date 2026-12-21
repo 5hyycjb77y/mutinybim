@@ -66,6 +66,24 @@ function slide(): GraphRequest {
 }
 
 describe("solveGraph", () => {
+  it("swaps the zero leading pivot and refuses a singular closure", () => {
+    const graph: JointGraph = {
+      ...slide().graph, bodies: [], pairs: [], maxDepth: 0,
+      seed: [[-1, 1], [-1, 1]],
+      constraints: [{ kind: "zero", value: { x: 1 } }, { kind: "zero", value: { x: 0 } }],
+    };
+    const motion = { kind: "box" } as const;
+    const solved = prove({ graph, motion });
+    expect(solved.summary.verdict).toBe("clear");
+    expect(solved.proof).toMatchObject([{ inclusion: { inverse: [[0, 1], [1, 0]] } }]);
+
+    const singular = prove({ motion, graph: { ...graph, constraints: [
+      { kind: "zero", value: { x: 0 } }, { kind: "zero", value: { x: 0 } },
+    ] } });
+    expect(singular.summary.verdict).toBe("not_proven");
+    expect(singular.proof).toMatchObject([{ inclusion: null, reason: "singular pivot" }]);
+  });
+
   it("gives byte-identical JSON for the same request, and the copy replays", () => {
     const a = JSON.stringify(prove(lantern())), b = JSON.stringify(solveGraph(lantern()));
     expect(a).toBe(b);
@@ -111,6 +129,12 @@ describe("solveGraph", () => {
 });
 
 describe("sampleGraph", () => {
+  it("interpolates a quadratic segment and refuses a missing proof root", () => {
+    const w = prove({ graph: slide().graph, motion: { kind: "path", segments: [[[0], [2], [10]]], tube: [0] } });
+    expect(sampleGraph(w, 0.5).drivers).toEqual([3.5]);
+    expect(() => sampleGraph({ ...w, proof: [] }, 0.5)).toThrow(/missing graph entry/);
+  });
+
   it("evaluates the normalised range end to end and refuses any other t", () => {
     const w = prove(slide());
     expect(sampleGraph(w, 0).drivers).toEqual([0]);
