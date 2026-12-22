@@ -391,24 +391,40 @@ export function solveVehicleSweptPath(
           if (rMm < minRadiusMm) minRadiusMm = rMm;
         }
 
-        // Kinematic bicycle integration
-        const dTheta = (ds / wbMm) * Math.tan(delta);
-        const midTheta = theta + 0.5 * dTheta;
-        frontPos = {
-          x: frontPos.x + ds * Math.cos(midTheta + delta),
-          y: frontPos.y + ds * Math.sin(midTheta + delta),
-        };
-        theta = wrapAngle(theta + dTheta);
+        // ds is the FRONT wheel chord, not the rear-wheel arc length.
+        // No lateral rear slip requires 2 L sin(turn / 2) = ds sin(steer).
+        // Keep each internal turn on the near branch. A long step or a short
+        // custom vehicle may also need subdivisions at the trailer hitch.
+        const sinSteer = Math.sin(delta), cosSteer = Math.cos(delta);
+        const kp = (vehicle.trailer?.kingpinOffsetFt ?? 0) * MM_PER_FT;
+        const trailerWb = vehicle.trailer ? vehicle.trailer.wheelbaseFt * MM_PER_FT : Infinity;
+        const hitchRatio = Math.hypot(cosSteer, kp * sinSteer / wbMm);
+        const steps = Math.ceil(Math.max(1, ds * Math.abs(sinSteer) / wbMm, ds * hitchRatio / trailerWb));
+        if (!Number.isSafeInteger(steps) || steps > 4096) throw new Error("Vehicle turn needs a shorter station spacing or corrected axle dimensions.");
+        const chord = ds / steps;
+        const dTheta = 2 * Math.asin(chord * sinSteer / (2 * wbMm));
+        for (let part = 0; part < steps; part++) {
+          const midTheta = theta + 0.5 * dTheta;
+          frontPos = {
+            x: frontPos.x + chord * Math.cos(midTheta + delta),
+            y: frontPos.y + chord * Math.sin(midTheta + delta),
+          };
+          if (vehicle.trailer) {
+            // The trailer follows the kingpin, including its signed offset
+            // from the rear axle. Resolve its chord in the old trailer frame.
+            // Zero side-slip at the trailer axle gives this half-angle update.
+            const angle = midTheta - trailerTheta;
+            const along = chord * cosSteer, across = chord * kp * sinSteer / wbMm;
+            const forward = along * Math.cos(angle) - across * Math.sin(angle);
+            const side = along * Math.sin(angle) + across * Math.cos(angle);
+            trailerTheta = wrapAngle(trailerTheta + 2 * Math.atan2(side, 2 * trailerWb + forward));
+          }
+          theta = wrapAngle(theta + dTheta);
+        }
         rearPos = {
           x: frontPos.x - wbMm * Math.cos(theta),
           y: frontPos.y - wbMm * Math.sin(theta),
         };
-
-        if (vehicle.trailer) {
-          const trWbMm = vehicle.trailer.wheelbaseFt * MM_PER_FT;
-          const dTrailerTheta = (ds / trWbMm) * Math.sin(theta - trailerTheta);
-          trailerTheta = wrapAngle(trailerTheta + dTrailerTheta);
-        }
       }
     }
 

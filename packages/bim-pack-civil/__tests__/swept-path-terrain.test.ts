@@ -369,3 +369,48 @@ test.each([
   } });
   expect(r.ok).toBe(false);
 });
+
+test.each([-30, 30])("a one-foot front axle chord at %i degrees keeps the rear axle on its wheel circle", steer => {
+  const ft = 304.8;
+  const angle = steer * Math.PI / 180;
+  const path = [{ x: 0, y: 0 }, { x: ft, y: 0 }, { x: ft * (1 + Math.cos(angle)), y: ft * Math.sin(angle) }];
+  const vehicle = { ...su, wheelbaseFt: 20, maxSteerAngleDeg: 40 };
+  const poses = solveVehicleSweptPath(path, vehicle, { stepMm: ft }).poses;
+  const a = poses[1]!, b = poses[2]!;
+  expect(Math.hypot(b.frontAxle.x - a.frontAxle.x, b.frontAxle.y - a.frontAxle.y)).toBeCloseTo(ft, 7);
+  expect(b.headingRad * 180 / Math.PI).toBeCloseTo(Math.sign(steer) * 1.43243179239, 8);
+  // The instantaneous centre lies on the original rear axle line.
+  const radius = 20 * ft / Math.tan(angle);
+  expect(Math.hypot(b.rearAxle.x - a.rearAxle.x, b.rearAxle.y - radius)).toBeCloseTo(Math.abs(radius), 7);
+  expect(Math.hypot(b.frontAxle.x - b.rearAxle.x, b.frontAxle.y - b.rearAxle.y)).toBeCloseTo(20 * ft, 7);
+});
+
+test.each([-2, 0, 2])("a kingpin %i ft ahead of the axle steers the trailer without lateral axle drift", kingpinOffsetFt => {
+  const ft = 304.8;
+  const trailer = { widthFt: 8, wheelbaseFt: 24, frontOverhangFt: 0, rearOverhangFt: 0, kingpinOffsetFt };
+  const path = [{ x: 0, y: 0 }, { x: ft, y: 0 }, { x: 5 * ft, y: 2 * ft }];
+  const poses = solveVehicleSweptPath(path, { ...su, trailer }, { stepMm: ft }).poses;
+  let previous = { x: 0, y: 0, yaw: 0 };
+  for (const [i, pose] of poses.entries()) {
+    const [a, b, c, d] = pose.trailerCorners!;
+    const x = (c.x + d.x) / 2, y = (c.y + d.y) / 2;
+    const hitchX = (a.x + b.x) / 2, hitchY = (a.y + b.y) / 2;
+    expect(hitchX).toBeCloseTo(pose.rearAxle.x + kingpinOffsetFt * ft * Math.cos(pose.headingRad), 6);
+    expect(hitchY).toBeCloseTo(pose.rearAxle.y + kingpinOffsetFt * ft * Math.sin(pose.headingRad), 6);
+    const yaw = Math.atan2(hitchY - y, hitchX - x);
+    if (i > 0) {
+      const mid = (yaw + previous.yaw) / 2;
+      expect((y - previous.y) * Math.cos(mid) - (x - previous.x) * Math.sin(mid)).toBeCloseTo(0, 6);
+    }
+    previous = { x, y, yaw };
+  }
+});
+
+test("a short custom wheelbase subdivides a turn without losing the requested stations", () => {
+  const r = solveVehicleSweptPath([{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 300 }], {
+    ...su, wheelbaseFt: 0.1, maxSteerAngleDeg: 80,
+  });
+  expect(r.poses.map(p => p.stationMm)).toEqual([0, 300, 600]);
+  expect(r.poses.every(p => Number.isFinite(p.headingRad))).toBe(true);
+  expect(r.pass).toBe(false);
+});
