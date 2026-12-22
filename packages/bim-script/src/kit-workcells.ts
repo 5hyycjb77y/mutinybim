@@ -33,6 +33,10 @@ function checkResolved(engine: typeof import("@permitzip/bim-moves"), ctx: Scrip
 }
 
 export const workcells = {
+  async checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string): Promise<import("@permitzip/bim-moves").SectionalDuctCheck> {
+    const engine = await import("@permitzip/bim-moves");
+    return onCompleteWorking(ctx, "workcells.checkSectionalDuct", model => engine.checkSectionalDuct(model, doorId, ductId));
+  },
   /** Inspect the current recorded parking pose. Aligned describes placement,
    * not physical clearance. Any model revision can stale older evidence. */
   inspectSavedSlide(ctx: ScriptContext, childId: string): SavedSliderStatus {

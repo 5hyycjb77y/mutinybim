@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+// Open Showcase A-109. Raise the duct by 300 mm and run again to compare.
+import { defineScript, workcells } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const result = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
+    ctx.report("The Garage · OH-1 against its supply duct", { ...result });
+  },
+});

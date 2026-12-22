@@ -4026,6 +4026,18 @@ export type SavedSliderStatus =
   | { readonly state: "unresolved"; readonly childId: string; readonly problem: SavedSliderProblem }
   | { readonly state: "aligned" | "needs-realignment"; readonly childId: string; readonly attachment: StraightSliderAttachment;
       readonly resolution: Extract<SliderResolution, { state: "resolved" }>; readonly expected: SliderPlacement; readonly actual: SliderPlacement };
+export interface SectionalDuctCheck {
+  readonly doorId: string;
+  readonly ductId: string;
+  readonly revision: number;
+  readonly scope: string;
+  readonly state: "blocked" | "not_proven";
+  readonly reason: string;
+  readonly phasesChecked: number;
+  readonly phasesTotal: number;
+  readonly unresolvedPhases: readonly number[];
+  readonly contact: { phase: number; panel: string; travelBand: readonly [number, number] } | null;
+}
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }

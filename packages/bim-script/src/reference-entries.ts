@@ -3016,6 +3016,14 @@ export default defineScript({
     topics: ["saved slider", "named pose", "workcell", "realignment", "reopen"],
   },
   {
+    name: "workcells.checkSectionalDuct",
+    summary: "Check high-lift door panels against one parallel bare rectangular duct on the same level. Reads the complete working model. Reports a witnessed hit or not proven. Travel is the fraction of top roller travel from closed to open. Separate phases cannot establish continuity.",
+    signature: "checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string): Promise<SectionalDuctCheck>",
+    example: workcellLayout(`    const r = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
+    ctx.report("Garage panel travel", { ...r });`),
+    topics: ["The Garage", "A-109", "OH-1", "sectional door", "overhead door", "panel travel", "duct collision", "high lift", "Moves"],
+  },
+  {
     name: "workcells.checkSavedSlide",
     summary: "Check the named motion of an aligned saved slider using its child ID only. An unresolved or misaligned relation produces no path. Unknown obstacle inventory still prevents a Clear result. No edits or physical motion are performed.",
     signature: "checkSavedSlide(ctx: ScriptContext, childId: string): Promise<SavedSliderRead>",

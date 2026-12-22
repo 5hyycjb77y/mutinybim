@@ -6108,6 +6108,28 @@ export default defineScript({
 });
 ```
 
+## The Garage · moving door panels
+
+Read Showcase A-109 and check six moving panels against the supply duct. Raise the duct 300 mm and repeat. Phase checks alone cannot certify continuous travel.
+
+Run it: `npm run example -- the-garage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/the-garage.ts`](../../packages/bim-script/examples/the-garage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Open Showcase A-109. Raise the duct by 300 mm and run again to compare.
+import { defineScript, workcells } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const result = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
+    ctx.report("The Garage · OH-1 against its supply duct", { ...result });
+  },
+});
+```
+
 ## Technical room fit
 
 One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.

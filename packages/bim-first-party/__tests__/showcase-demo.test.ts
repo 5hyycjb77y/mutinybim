@@ -848,6 +848,25 @@ describe("createShowcaseDemoModel", () => {
     expect(clashes).toEqual([]);
   });
 
+  it("replays The Garage against A-109 and distinguishes lifting the duct from losing it", async () => {
+    const { runScript, sliceModel } = await import("@permitzip/bim-script");
+    const { default: script } = await import("../../bim-script/examples/the-garage");
+    const read = async (input: typeof model) => {
+      const output = await runScript(script, { slice: sliceModel(input, { all: true }), values: {}, scriptHash: "sha256:garage" });
+      return output.report?.[0]?.value;
+    };
+    const duct = model.elements["showcase-ohdoor-duct-s1"];
+    if (duct?.kind !== "run_segment") throw new Error("Missing A-109 duct");
+    expect(await read(model)).toMatchObject({ state: "blocked", phasesTotal: 14,
+      contact: { panel: "S6 panel", travelBand: [expect.any(Number), expect.any(Number)] } });
+    const raised = { ...duct, start: { ...duct.start, z: duct.start.z + 300 }, end: { ...duct.end, z: duct.end.z + 300 } };
+    expect(await read({ ...model, elements: { ...model.elements, [duct.id]: raised } })).toMatchObject({
+      state: "not_proven", phasesChecked: 14, unresolvedPhases: [], contact: null });
+    const elements = { ...model.elements };
+    delete elements[duct.id];
+    expect(await read({ ...model, elements })).toMatchObject({ state: "not_proven", phasesChecked: 0, contact: null });
+  }, 60000);
+
   it("seeds the A-109 duct 70 mm above the specified track and 200 mm into the headroom zone", () => {
     const door = model.elements["showcase-ohdoor-door"];
     const duct = model.elements["showcase-ohdoor-duct-s1"];
