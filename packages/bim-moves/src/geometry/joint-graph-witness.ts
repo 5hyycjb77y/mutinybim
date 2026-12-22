@@ -311,7 +311,10 @@ export function graphGrammar(g: JointGraph) {
         check(s.law === undefined || ["hermite", "cycloidal", "harmonic"].includes(s.law), "cam law");
         check(s.at === undefined || (finite(s.at) && inside(p(s.at), lookup(drivers, s.driver).range)), "cam reading outside driver domain");
         const set = knots.get(s.driver) ?? new Set<number>();
-        s.knots.forEach((k, i) => { check(vec(k) && (!i || k[0] > lookup(s.knots, i - 1)[0]), "analytic cam knots"); set.add(k[0]); });
+        s.knots.forEach((k, i) => {
+          check(vec(k) && (!i || k[0] > lookup(s.knots, i - 1)[0]), "analytic cam knots");
+          if (s.at === undefined) set.add(k[0]);
+        });
         if (s.law === "cycloidal" || s.law === "harmonic") check(s.knots.every(k => k[2] === 0), "analytic cam slopes");
         knots.set(s.driver, set); return;
       }
@@ -359,10 +362,16 @@ export function graphGrammar(g: JointGraph) {
   return knots;
 }
 
-function cam(s: Extract<Scalar, { op: "cam" }>, d: I) {
+function cam(s: Extract<Scalar, { op: "cam" }>, domain: I) {
+  // A route or its tube can cross a knot even at maximum depth. Bound
+  // each intersected span separately, including peaks between the ends.
+  check(band(domain) && domain[0] >= lookup(s.knots, 0)[0] &&
+    domain[1] <= lookup(s.knots, s.knots.length - 1)[0], "cam knot or domain");
+  const ranges: I[] = [];
   for (let i = 1; i < s.knots.length; i++) {
     const [l, y, m] = lookup(s.knots, i - 1), [r, z, n] = lookup(s.knots, i);
-    if (d[0] < l || d[1] > r) continue;
+    if (domain[0] >= r && i < s.knots.length - 1) continue;
+    const d: I = [max(domain[0], l), min(domain[1], r)];
     // Hermite segment in Bezier form. Enclose the restricted control polygon.
     const w = sub(p(r), p(l)), third = mul(w, inv(p(3)));
     const cp = [p(y), add(p(y), mul(third, p(m))), sub(p(z), mul(third, p(n))), p(z)];
@@ -377,11 +386,11 @@ function cam(s: Extract<Scalar, { op: "cam" }>, d: I) {
           sub(u, mul(trig(mul(p(360), u))[0], inv(mul(p(2), pi))));
         return add(p(y), mul(sub(p(z), p(y)), rise));
       };
-      return C(hullOf([value(d[0]), value(d[1])]));
-    }
-    return C(bernstein(cp, t(d[0]), t(d[1])));
+      ranges.push(hullOf([value(d[0]), value(d[1])]));
+    } else ranges.push(bernstein(cp, t(d[0]), t(d[1])));
+    if (domain[1] <= r) break;
   }
-  throw Error("cam knot or domain");
+  return C(hullOf(ranges));
 }
 export function evaluateGraph(g: JointGraph, d: Box, x: Box, differentiate = false) {
   const variables = x.map((v, i) => ({ v, j: differentiate ? x.map((_, k) => i === k ? O : Z) : [] }));
@@ -666,7 +675,7 @@ function replay(q: GraphRequest, route: readonly Segment3[], proof: readonly Gra
       cells?.push({ segment: seg, box, drivers: d, connected, decides: false, outcome: "uncertified", stop, pair: null, pin: null });
       return;
     }
-    for (const [axis, list] of knots) {
+    if (q.motion.kind === "box") for (const [axis, list] of knots) {
       const [lo, hi] = lookup(d, axis);
       for (const t of list) check(!(lo < t && t < hi), "unsplit cam knot");
     }
@@ -704,9 +713,11 @@ function replay(q: GraphRequest, route: readonly Segment3[], proof: readonly Gra
       if (endpoint) { failure = result.failure; stop = result.stop; decides = true; }
       else stop ??= "corridor not certified";
     }
-    const r = result.stop;
+    // A locally clear root outside the chosen assembly is still unverified.
+    const unbound = g.seed.length > 0 && !connected && result.stop === null;
+    const r = unbound ? stop : result.stop;
     cells?.push({ segment: seg, box, drivers: d, connected, decides, pair: t.contact?.pair ?? null, pin: t.contact?.pin ?? null, stop: r,
-      outcome: r === null ? "clear" : r === "contact" ? "contact" : r === "limit" ? "limit" : r.startsWith("guard:") ? "guard" : "unresolved" });
+      outcome: unbound ? "uncertified" : r === null ? "clear" : r === "contact" ? "contact" : r === "limit" ? "limit" : r.startsWith("guard:") ? "guard" : "unresolved" });
     stop ??= result.stop;
     if (stop === null && connected) {
       prefix++;
@@ -760,6 +771,10 @@ function plain(root: unknown): unknown {
     return out;
   }
   return copy(root, 0);
+}
+/** The producer and reader share the same plain-data limits and snapshot semantics. */
+export function snapshotGraphRequest(request: GraphRequest): GraphRequest {
+  return plain(request) as GraphRequest;
 }
 function bind(input: unknown, expected: unknown, cells?: GraphCell[]) {
   const w = plain(input) as GraphWitness;
@@ -907,13 +922,18 @@ function beltLength(distance: D, a: number, b: number, tension: I): D {
   return unary(distance, length, mul(p(2), mul(u, inv(d))));
 }
 
+/** One replayed snapshot for display. Without a retained request it cannot authorize anything. */
+export function graphForDisplay(input: GraphWitness) {
+  return bind(input, undefined).witness;
+}
+
 /** Evaluate the drawing at the declared first driver corner. A receiving
  * solid must match every vertex in both directions, including elevation.
  * The tolerance is a comparison of drawings, not a new clearance margin. */
 export function graphDrawing(input: GraphWitness) {
   // A drawing is display only. Replay before trusting the prefix and use
   // the same snapshot for the geometry as for the verdict.
-  const { witness: w } = bind(input, undefined);
+  const w = graphForDisplay(input);
   const g = w.request.graph;
   let first = lookup(w.proof, 0);
   while ("split" in first) first = first.left;
@@ -952,7 +972,7 @@ export function sameGraphSolid(verts: I[][], points: readonly { x: number; y: nu
  * kept as individual cells, never promoted to a larger bounding box. */
 export function inspectGraph(input: GraphWitness) {
   // Display only: an unbound read may draw ranges, never unlock.
-  const { witness: w } = bind(input, undefined);
+  const w = graphForDisplay(input);
   const q = w.request, g = q.graph, roots = graphRoute(q, w.route);
   const rows = [...g.rows, ...g.hooks?.require ?? []].map(row => ({
     id: row.id, relation: row.relation, limit: row.limit, achieved: null as Band | null,

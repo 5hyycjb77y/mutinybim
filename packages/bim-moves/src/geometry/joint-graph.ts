@@ -35,7 +35,7 @@
  * carries `reason`, the thrown message. The reader ignores that field. It is a diagnostic
  * and never evidence. */
 import {
-  evaluateGraph, graphDomain, graphGrammar, graphRoute, graphSplit, krawczyk3, midpoint3, replayGraph,
+  evaluateGraph, graphDomain, graphForDisplay, graphGrammar, graphRoute, graphSplit, krawczyk3, midpoint3, replayGraph, snapshotGraphRequest,
   pairGeometry, type Shape3, type Triple, type Band, type GraphRequest, type GraphTree, type GraphWitness, type Inclusion3, type JointGraph, type Leaf3, type Segment3,
 } from "./joint-graph-witness";
 type Box = readonly Band[];
@@ -296,7 +296,7 @@ function candidate(q: GraphRequest, route: readonly Segment3[], knots: Map<numbe
 export function solveGraph(question: GraphRequest): GraphWitness {
   // Own a copy: the witness must keep the question it answered even if the
   // caller edits its request object afterwards.
-  const request: GraphRequest = structuredClone(question);
+  const request = snapshotGraphRequest(question);
   const knots = graphGrammar(request.graph), m = request.motion;
   if (m.kind !== "reach") return candidate(request, m.kind === "box" ? [] : m.segments, knots);
   const straight = candidate(request, [[m.from, m.to]], knots);
@@ -342,6 +342,16 @@ export function solveGraph(question: GraphRequest): GraphWitness {
  * then refine the stored assembly enclosure at the displayed setting.
  * A sample is never evidence for the verdict. */
 export function sampleGraph(w: GraphWitness, t: number) {
+  return graphSampler(w)(t);
+}
+
+/** Replay once per animation and keep the snapshot private between frames. */
+export function graphSampler(input: GraphWitness) {
+  const w = graphForDisplay(input);
+  return (t: number) => samplePose(w, t);
+}
+
+function samplePose(w: GraphWitness, t: number) {
   const g = w.request.graph, path = w.route.length !== 0;
   if (typeof t !== "number" || !(0 <= t && t <= 1)) throw Error("sample time");
   const segment = path ? Math.min(w.route.length - 1, Math.floor(t * w.route.length)) : 0;

@@ -3,8 +3,8 @@
 // @mutinybim-bare-kernel — joint evidence must replay without installed add-ons.
 // Search side of the joint graph: determinism, budgets, sampling and failure detail.
 // Metres and degrees; solver axes east, north, up.
-import { sampleGraph, solveGraph } from "../src/geometry/joint-graph";
-import { readGraph, type GraphRequest, type GraphTree, type JointGraph, type Leaf3, type Motion3 } from "../src/geometry/joint-graph-witness";
+import { graphSampler, sampleGraph, solveGraph } from "../src/geometry/joint-graph";
+import { auditGraph, readGraph, type GraphRequest, type GraphTree, type JointGraph, type Leaf3, type Motion3 } from "../src/geometry/joint-graph-witness";
 
 type Leaf = Exclude<GraphTree, { split: number }>;
 const leaves = (t: GraphTree): Leaf[] => "split" in t ? [...leaves(t.left), ...leaves(t.right)] : [t];
@@ -67,6 +67,35 @@ function slide(): GraphRequest {
 }
 
 describe("solveGraph", () => {
+  it.each(["hermite", "cycloidal", "harmonic"] as const)("encloses the entire %s cam across a non-dyadic transition", law => {
+    const { motion, graph } = slide();
+    const cam = { op: "cam", driver: 0, law, knots: [[0, 0, 0], [3, 2, 0], [10, 0, 0]] } as const;
+    function check(limit: number, depth: number, at?: number, m = motion) {
+      const value = at === undefined ? cam : { ...cam, at };
+      return prove({ motion: m, graph: { ...graph, bodies: [], pairs: [], maxDepth: depth,
+        rows: [{ id: "travel", relation: "<=", limit, value }] } }).summary;
+    }
+    expect(check(2.1, 0)).toMatchObject({ verdict: "clear", leaves: 1 });
+    const tube: Motion3 = { kind: "path", segments: [[[2], [4]]], tube: [0.5] };
+    expect(check(2.1, 0, undefined, tube)).toMatchObject({ verdict: "clear" });
+    expect(check(1.5, 0, undefined, tube).verdict).not.toBe("clear");
+    // Both ends are zero. The peak at 30% exceeds the limit. Never skip it.
+    expect(check(1.5, 0)).toMatchObject({ verdict: "not_proven", prefix: 0 });
+    expect(check(1.5, 8)).toMatchObject({ verdict: "blocked", failure: "travel" });
+    expect(check(1.5, 0, 1)).toMatchObject({ verdict: "clear" });
+    expect(check(1.5, 0, 1, { kind: "box" })).toMatchObject({ verdict: "clear" });
+  });
+
+  it("keeps an implicit solution outside the selected assembly seed open in the audit", () => {
+    const { motion, graph } = slide();
+    const request: GraphRequest = { motion, graph: { ...graph, bodies: [], pairs: [], seed: [[5, 6]], constraints: [{ kind: "zero", value: { x: 0 } }] } };
+    const w = prove(request);
+    expect(w.summary.verdict).toBe("not_proven");
+    expect(auditGraph(w, request)).toMatchObject({ status: "ok", hit: null, open: [0], cells: [
+      { connected: false, outcome: "uncertified", stop: "assembly seed not certified" },
+    ] });
+  });
+
   it("swaps the zero leading pivot and refuses a singular closure", () => {
     const graph: JointGraph = {
       ...slide().graph, bodies: [], pairs: [], maxDepth: 0,
@@ -130,10 +159,19 @@ describe("solveGraph", () => {
 });
 
 describe("sampleGraph", () => {
+  it("never marks a hit known because someone edited the prefix", () => {
+    const w = prove(slide());
+    const sample = graphSampler(w);
+    expect(sample(0.7).known).toBe(false);
+    w.summary.prefix = w.summary.leaves;
+    expect(sample(0.7).known).toBe(false);
+    expect(() => sampleGraph(w, 0.7)).toThrow(/coverage mismatch/);
+  });
+
   it("interpolates a quadratic segment and refuses a missing proof root", () => {
     const w = prove({ graph: slide().graph, motion: { kind: "path", segments: [[[0], [2], [10]]], tube: [0] } });
     expect(sampleGraph(w, 0.5).drivers).toEqual([3.5]);
-    expect(() => sampleGraph({ ...w, proof: [] }, 0.5)).toThrow(/missing graph entry/);
+    expect(() => sampleGraph({ ...w, proof: [] }, 0.5)).toThrow(/missing segment/);
   });
 
   it("evaluates the normalised range end to end and refuses any other t", () => {
