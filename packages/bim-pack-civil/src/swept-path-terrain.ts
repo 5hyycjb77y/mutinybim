@@ -1,3 +1,5 @@
+import { gradingSurfaceQuery, GRADING_SURFACE_KIND } from "./surfaces";
+import { footprintRise } from "./swept-footprint";
 import { z } from "zod";
 import { asElementId, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { sampleSurfaceAlongPath } from "@permitzip/bim-pack/runtime";
@@ -81,6 +83,7 @@ function overhangHeight(run: number, pitch: number, degrees: number): number {
 function checkBody(
   dims: Dimensions, rear: Vec2, heading: number, hitch: Support | undefined, last: boolean,
   limits: SweptPathLimits, sample: (path: Vec2[]) => number[],
+  terrain: ReturnType<typeof gradingSurfaceQuery>,
   flag: (kind: ConflictKind, marginMm: number) => void,
 ): { report: BodyReport; support: Support } | null {
   const length = dims.wheelbaseFt * FT;
@@ -138,6 +141,11 @@ function checkBody(
       departure = Math.min(departure, start + overhangHeight(-x, -pitch, limits.departureAngleDeg) - ground);
     }
   }
+  if (terrain) {
+    const peak = footprintRise(terrain, rear, heading, length, edge, rearEnd, frontEnd, support);
+    if (peak === null) return null;
+    rise = Math.max(rise, peak);
+  }
   const clearance = limits.groundClearanceMm === undefined ? null : limits.groundClearanceMm - rise;
   if (limits.maxGradePct !== undefined) flag("grade_exceeded", (limits.maxGradePct / 100 - Math.abs(grade)) * length);
   if (limits.maxCrossSlopePct !== undefined) flag("cross_slope_exceeded", (limits.maxCrossSlopePct / 100 - Math.abs(cross)) * track);
@@ -170,6 +178,8 @@ export function evaluateSweptPathTerrain(
   const configured = Object.values(limits).some(v => v !== undefined);
   const conflicts: SweptPathTerrainConflict[] = [];
   const elementId = asElementId(surfaceId);
+  const selected = elements[elementId];
+  const terrain = selected && String(selected.kind) === GRADING_SURFACE_KIND ? gradingSurfaceQuery(selected) : null;
   // Batch explicit vertices in one kernel query per span, without resampling
   // the connecting zigzag or scanning other (e.g. existing) surfaces.
   const sample = (path: Vec2[]) => sampleSurfaceAlongPath(elements, path, Number.MAX_VALUE, {
@@ -181,7 +191,7 @@ export function evaluateSweptPathTerrain(
     const flag = (body: SweptPathTerrainConflict["body"]) => (kind: ConflictKind, marginMm: number) => {
       if (marginMm < -1e-6) conflicts.push({ stationMm, body, surfaceId, kind, marginMm });
     };
-    const tractor = checkBody(vehicle, pose.rearAxle, pose.headingRad, undefined, !vehicle.trailer, limits, sample, flag("tractor"));
+    const tractor = checkBody(vehicle, pose.rearAxle, pose.headingRad, undefined, !vehicle.trailer, limits, sample, terrain, flag("tractor"));
     let trailer: BodyReport | null = null;
     if (vehicle.trailer && tractor && trailerCorners) {
       const [fl, , rr, rl] = trailerCorners;
@@ -191,7 +201,7 @@ export function evaluateSweptPathTerrain(
         x: (rl.x + rr.x) / 2 + overhang * Math.cos(heading),
         y: (rl.y + rr.y) / 2 + overhang * Math.sin(heading),
       };
-      trailer = checkBody(vehicle.trailer, rear, heading, tractor.support, true, limits, sample, flag("trailer"))?.report ?? null;
+      trailer = checkBody(vehicle.trailer, rear, heading, tractor.support, true, limits, sample, terrain, flag("trailer"))?.report ?? null;
     }
     const covered = !!tractor && (!vehicle.trailer || !!trailer);
     if (!covered) conflicts.push({
