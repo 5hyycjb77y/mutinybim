@@ -1,4 +1,4 @@
-import { elementTypeValue, hostLineOf, hostVoidsOf, wallBaseAtMm, type BimElement, type ClassSolidPart, type ClassSolidsRow, type KindSolidContext, type Vec2 } from "@permitzip/bim-kernel";
+import { elementTypeValue, hostLineOf, hostVoidsOf, openingCutOf, wallBaseAtMm, type BimElement, type ClassSolidPart, type ClassSolidsRow, type KindSolidContext, type Vec2 } from "@permitzip/bim-kernel";
 
 const PANEL_GAP_MM = 8;
 const TRACK_WIDTH_MM = 50;
@@ -24,17 +24,19 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
   const u = { x: dx / length, y: dy / length };
   const side = el.values?.["host.side"] === -1 ? -1 : 1;
   const n = { x: -u.y * side, y: u.x * side };
-  const minS = Math.min(...hole.profile.map((point) => point.x));
-  const maxS = Math.max(...hole.profile.map((point) => point.x));
-  const sillMm = Math.min(...hole.profile.map((point) => point.y));
-  const headMm = Math.max(...hole.profile.map((point) => point.y));
+  // The hole can reach past the door itself: the panels and tracks keep the door's own size, as the keep-out zones do.
+  const cut = openingCutOf(el, ctx.elements);
+  const minS = Math.min(...hole.profile.map((point) => point.x)) + cut.start;
+  const maxS = Math.max(...hole.profile.map((point) => point.x)) - cut.end;
+  const sillMm = Math.min(...hole.profile.map((point) => point.y)) + cut.below;
+  const headMm = Math.max(...hole.profile.map((point) => point.y)) - cut.above;
   const center = el.offset;
   const hostBase = wallBaseAtMm(host, center);
   const z0 = ctx.floorMm + hostBase + sillMm;
   const z1 = ctx.floorMm + hostBase + headMm;
   const wallHalf = Math.max(0, line.widthMm) / 2;
   const backroom = positive(elementTypeValue(ctx.elements, el, "architecture.keep_out_backroom_mm"), 2200);
-  const sectionCount = Math.max(1, Math.min(32, Math.round(positive(elementTypeValue(ctx.elements, el, "architecture.sectional_section_count"), Math.ceil((headMm - sillMm) / 450)))));
+  const sectionCount = Math.max(1, Math.min(32, Math.round(positive(elementTypeValue(ctx.elements, el, "architecture.sectional_section_count"), Math.ceil(el.height / 450)))));
   const point = (along: number, depth: number): Vec2 => ({
     x: line.start.x + u.x * along + n.x * depth,
     y: line.start.y + u.y * along + n.y * depth,
@@ -43,6 +45,13 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
     shape: { form: "prism", outline, z0: bottom, z1: top, category: "doors_windows", role: "architecture" },
   });
   const panels: ClassSolidPart[] = [];
+  // The jambs and head fill the rest of the hole beside and above the door, through the full wall like the panels.
+  // Below the door it stays open.
+  for (const [from, to, bottom, top] of [
+    [minS - cut.start, minS, z0, z1 + cut.above],
+    [maxS, maxS + cut.end, z0, z1 + cut.above],
+    [minS, maxS, z1, z1 + cut.above],
+  ] as const) if (to > from && top > bottom) panels.push(prism([point(from, -wallHalf), point(to, -wallHalf), point(to, wallHalf), point(from, wallHalf)], bottom, top));
   const panelHeight = (headMm - sillMm) / sectionCount;
   for (let index = 0; index < sectionCount; index += 1) {
     const low = z0 + index * panelHeight + PANEL_GAP_MM / 2;
