@@ -1821,6 +1821,13 @@ export default defineScript({
     topics: ["column", "structure", "architecture", "height", "top level", "top offset", "steel", "precast column", "PC24X24", "concrete column", "section outline", "own section", "custom section", "section not in catalogue", "H column", "IFC section"],
   },
   {
+    name: "building.hollowRectangle",
+    summary: "Builds the outer outline and sectionHole for a sharp-cornered tube. Spread both into building.beam or building.column. Beam sections start at the top and columns center on the placement point. Use outside width, depth and the modeled wall. Real corner radii and design thickness depend on the product. Sections cut and clash as rings, measure by net area, and export with the void. The wall must leave a void.",
+    signature: "hollowRectangle(ctx: ScriptContext, spec: { readonly for: \"beam\" | \"column\"; readonly width: Measure; readonly depth: Measure; readonly wall: Measure }): { readonly outline: readonly PlanPoint[]; readonly sectionHole: readonly PlanPoint[] }",
+    example: kitExampleSource("hss-tube-members"),
+    topics: ["hollow", "tube", "HSS", "hollow structural section", "square tube", "rectangular tube", "box section", "hole", "void", "wall thickness", "section outline", "steel tube", "tube column", "tube beam", "net area", "building.beam", "building.column"],
+  },
+  {
     name: "building.columnHeadContact",
     summary: "Save a geometry check across the full head of a vertical column or post under a named beam, roof (including a rafter modeled as a sloping roof) or flat slab. Use a straight, centered beam without roll. It can slope. The optional vertical clearance defaults to zero. Read both members, their levels and types, and struct.column_head_contact. Run checks.clashReport with junctions for gap, overlap, incomplete coverage or unavailable geometry. Unsupported placements and self-crossing outlines are reported as unverifiable. Does not size, cut, move or certify the members. See the column-head-contact example. Members that never stand together in the modeled phases cannot establish contact.",
     signature: "columnHeadContact(ctx: ScriptContext, spec: { readonly columnId: string; readonly targetId: string; readonly clearance?: Measure; readonly id?: string }): string",
