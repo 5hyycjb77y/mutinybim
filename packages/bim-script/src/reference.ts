@@ -5892,6 +5892,7 @@ export interface MountedRegister {
   readonly atMm: number;
 }
 
+/** Omit typeId to match the duct size and air service automatically. */
 export interface PlaceDamperSpec {
   readonly segment: string; readonly kind?: DamperKind; readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number;
   readonly typeId?: string; readonly mark?: string; readonly flip?: boolean; readonly id?: string;
