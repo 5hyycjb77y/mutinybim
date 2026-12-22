@@ -3,15 +3,13 @@ import {
   evaluateCrossingClearances,
   evaluateRunCoverDepth,
   findRunCrossings,
-  querySurfaceElevation,
-  querySurfaceProfile,
   resolveServiceHandoffs,
   siteOf,
   type ModelState,
   type PackReadDef,
 } from "@permitzip/bim-pack/runtime";
 import { inletOverloadFindings, slopeFindings } from "./checks";
-import { unitSystemOf, type BimElement } from "@permitzip/bim-kernel";
+import { unitSystemOf } from "@permitzip/bim-kernel";
 import { CIVIL_STORM_SERVICE } from "./ids";
 import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { generateGradingAnnotations } from "./grading-annotations";
@@ -20,8 +18,8 @@ import { evaluateGradingChecks } from "./grading-checks";
 import { solveStormHydraulics } from "./hec22";
 import { exportLandXmlPipeNetworks } from "./landxml-networks";
 import { solveStormNetwork, stormOptionsIn } from "./network";
-import { GRADING_SURFACE_KIND, gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
-import { analyzeSiteUtilities } from "./utility-checks";
+import { gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
+import { analyzeSiteUtilities, resolveGradingSurfaceEvaluator } from "./utility-checks";
 import { evaluateSiteStatistics } from "./site-zoning";
 import { evaluateEscPlan } from "./esc";
 import { evaluateLandscaping } from "./landscaping";
@@ -201,19 +199,14 @@ export const CIVIL_SITE_DIAGNOSTICS_READ: PackReadDef = {
     const minHorizontalFt = typeof opts.minHorizontalClearanceFt === "number" && Number.isFinite(opts.minHorizontalClearanceFt) ? opts.minHorizontalClearanceFt : 10;
 
     const site = siteOf(model);
-    const { surfaces } = readGradingSurfaces(model.elements);
-    const proposedIds = new Set(surfaces.filter((s) => s.role === "proposed").map((s) => s.id));
-    const ground = {
-      kinds: [GRADING_SURFACE_KIND],
-      ...(proposedIds.size > 0 ? { filter: (el: BimElement) => proposedIds.has(el.id) } : {}),
-    };
-    const surfaceElevationAt = (xMm: number, yMm: number): number | null => querySurfaceElevation(model.elements, xMm, yMm, ground)?.elevationMm ?? null;
+    const ground = resolveGradingSurfaceEvaluator(model.elements);
+    const surfaceElevationAt = ground.elevationAt ?? (() => null);
 
     const solved = solveStormNetwork(model.elements);
     const coverChecks = solved.site.pipes.map((p) => {
       const seg = model.elements[p.id];
       if (!seg || seg.kind !== "run_segment") return null;
-      const surfaceProfile = querySurfaceProfile(model.elements, seg.start, seg.end, ground);
+      const surfaceProfile = ground.profileAlong?.(seg.start, seg.end);
       const res = evaluateRunCoverDepth(seg, surfaceElevationAt, {
         ...(surfaceProfile ? { surfaceProfile } : {}),
         minCoverMm: to(qty("length", minCoverFt, "ft"), "mm"),
@@ -242,7 +235,7 @@ export const CIVIL_SITE_DIAGNOSTICS_READ: PackReadDef = {
 
     return {
       crs: site.crs ?? null,
-      proposed_surface_ids: [...proposedIds],
+      proposed_surface_ids: ground.proposedIds,
       min_cover_threshold_ft: minCoverFt,
       cover_checks: coverChecks,
       crossings: crossings.map((c) => ({

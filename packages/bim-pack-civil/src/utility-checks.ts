@@ -306,7 +306,10 @@ function segmentEndInvertsMm(
   };
 }
 
-function resolveGradingSurfaceEvaluator(elements: Elements): {
+/** Both storm and utility cover use one terrain role for the whole run. A lower-priority
+ * surface must not hide a gap in the chosen survey. Keep the same order for points and profiles. */
+export function resolveGradingSurfaceEvaluator(elements: Elements): {
+  readonly proposedIds: readonly string[];
   readonly surfaceId: string | null;
   readonly surfaceRole: "proposed" | "existing" | "unassigned" | null;
   readonly elevationAt: ((xMm: number, yMm: number) => number | null) | null;
@@ -314,9 +317,10 @@ function resolveGradingSurfaceEvaluator(elements: Elements): {
 } {
   const { surfaces } = readGradingSurfaces(elements);
   if (surfaces.length === 0) {
-    return { surfaceId: null, surfaceRole: null, elevationAt: null };
+    return { proposedIds: [], surfaceId: null, surfaceRole: null, elevationAt: null };
   }
   const proposed = surfaces.filter((s) => s.role === "proposed");
+  const proposedIds = proposed.map((s) => s.id);
   const existing = surfaces.filter((s) => s.role === "existing");
   const chosen = proposed.length > 0 ? proposed : existing.length > 0 ? existing : surfaces;
 
@@ -329,11 +333,13 @@ function resolveGradingSurfaceEvaluator(elements: Elements): {
     .filter((row): row is { readonly surface: (typeof chosen)[number]; readonly ev: NonNullable<ReturnType<typeof gradingSurfaceQuery>> } => row !== null);
 
   if (evaluators.length === 0) {
-    return { surfaceId: null, surfaceRole: null, elevationAt: null };
+    return { proposedIds, surfaceId: null, surfaceRole: null, elevationAt: null };
   }
 
   const primary = evaluators[0]!;
+  const terrain = evaluators.map(({ ev }) => ev);
   return {
+    proposedIds,
     surfaceId: primary.surface.id,
     surfaceRole: primary.surface.role,
     elevationAt: (xMm: number, yMm: number): number | null => {
@@ -343,7 +349,7 @@ function resolveGradingSurfaceEvaluator(elements: Elements): {
       }
       return null;
     },
-    profileAlong: (a, b) => surfaceProfileAlong(evaluators.map(({ ev }) => ev), a, b, "first"),
+    profileAlong: (a, b) => surfaceProfileAlong(terrain, a, b, "first"),
   };
 }
 

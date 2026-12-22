@@ -625,7 +625,7 @@ describe("utility-checks: analyzeSiteUtilities, quantities, handoffs, and all 4 
   it("reads cover along the whole pipe: a ditch between metre marks is shallow, and missing ground is not a pass", () => {
     // Flat ground at 100 ft, 10 ft on either side of a 100 ft water main, folded into a ditch 2 ft wide and 2 ft deep at
     // `ditchFt` (none when null). Faces whose middle is within `holeFt` are left out.
-    const strip = (ditchFt: number | null, holeFt: readonly [number, number] | null): BimElement => {
+    const strip = (ditchFt: number | null, holeFt: readonly [number, number] | null, role: "existing" | "proposed" | "unassigned" = "proposed"): BimElement => {
       const profile: [number, number][] = [[-5, 100], ...(ditchFt === null ? [] : [[ditchFt - 1, 100], [ditchFt, 98], [ditchFt + 1, 100]] as [number, number][]),
         ...(holeFt === null ? [] : [[holeFt[0], 100], [holeFt[1], 100]] as [number, number][]), [105, 100]];
       const points = profile.flatMap(([x, z], i) => [-10, 10].map((y) => ({
@@ -636,7 +636,8 @@ describe("utility-checks: analyzeSiteUtilities, quantities, handoffs, and all 4 
         if (holeFt !== null && mid > holeFt[0] && mid < holeFt[1]) return [];
         return [{ a: 2 * i, b: 2 * i + 2, c: 2 * i + 3 }, { a: 2 * i, b: 2 * i + 3, c: 2 * i + 1 }];
       });
-      return gradingSurfaceRecord(id("gs-strip"), { id: "gs-strip", name: "Strip", role: "proposed", linearUnit: "ft", sourceLinearUnit: "foot", points, faces }, { levelId: "lvl-site", levelName: "Site" });
+      const surfaceId = "gs-" + role;
+      return gradingSurfaceRecord(id(surfaceId), { id: surfaceId, name: "Strip", role, linearUnit: "ft", sourceLinearUnit: "foot", points, faces }, { levelId: "lvl-site", levelName: "Site" });
     };
     // Crown 4.5 ft down: 4.5 ft of cover on the flat (3.5 ft needed), 2.5 ft at the bottom of the ditch.
     const main = makePipeSegment("w-1", "sys-w", { x: 0, y: 0, z: 95.25 }, { x: 100, y: 0, z: 95.25 }, { diameterIn: 6, material: "cast_iron", materialId: UTILITY_MATERIAL.dip });
@@ -664,11 +665,19 @@ describe("utility-checks: analyzeSiteUtilities, quantities, handoffs, and all 4 
 
     // The storm pipe read sees the same ground.
     const storm = makePipeSegment("st-1", "sys-st", { x: 0, y: 0, z: 95.25 }, { x: 100, y: 0, z: 95.25 }, { diameterIn: 6 });
-    const stormRead = (tin: BimElement) =>
-      withPackSet(CIVIL_UTILITY_TEST_SET, () => (CIVIL_SITE_DIAGNOSTICS_READ.run(makeModel("c5v-cover-storm", [makeLevel(), tin, makeSystem("sys-st", CIVIL_STORM_SERVICE, "Storm"), storm]), { minCoverFt: 3.5 }) as { cover_checks: Record<string, unknown>[] }).cover_checks[0]);
+    const stormRead = (...terrain: BimElement[]) =>
+      withPackSet(CIVIL_UTILITY_TEST_SET, () => (CIVIL_SITE_DIAGNOSTICS_READ.run(makeModel("c5v-cover-storm", [makeLevel(), ...terrain, makeSystem("sys-st", CIVIL_STORM_SERVICE, "Storm"), storm]), { minCoverFt: 3.5 }) as { cover_checks: Record<string, unknown>[] }).cover_checks[0]);
     expect(stormRead(strip(null, null))).toMatchObject({ min_cover_ft: 4.5, meets_min_cover: true, ground_missing_ft: 0 });
     expect(stormRead(strip(41.3, null))).toMatchObject({ min_cover_ft: 2.5, meets_min_cover: false, ground_missing_ft: 0 });
     expect(stormRead(strip(null, [40, 42.5]))).toMatchObject({ min_cover_ft: 4.5, meets_min_cover: null, ground_missing_ft: 2.5 });
+
+    // Ground of a lower-priority role cannot fill a hole in the chosen survey.
+    const measured = strip(null, [40, 42.5], "existing");
+    const unassigned = strip(null, null, "unassigned");
+    const gap = { min_cover_ft: 4.5, meets_min_cover: null, ground_missing_ft: 2.5 };
+    expect(stormRead(measured, unassigned)).toMatchObject(gap);
+    expect(stormRead(unassigned, measured)).toMatchObject(gap);
+    expect(stormRead(unassigned)).toMatchObject({ meets_min_cover: true, ground_missing_ft: 0 });
   });
 
   it("passes a pipe with exactly the cover it needs where two faces meet in a low line", () => {
