@@ -479,7 +479,9 @@ describe("KindSurfaceQueryFace, terrain-query, and surface binding to terrain", 
     const along = (list: readonly SurfaceEvaluator[], pick?: "highest" | "lowest" | "first") => surfaceProfileAlong(list, { x: 0, y: 0 }, { x: 1_000, y: 0 }, pick);
 
     // Faces in any order; the first one wins where two overlap, as it does for one point.
-    expect(along([face([piece(600, 1_000, 6), piece(0, 700, 0, 7)])])).toEqual([piece(0, 600, 0, 6), piece(600, 1_000, 6)]);
+    expect(along([face([piece(600, 1_000, 6), piece(0, 700, 0, 7)])])).toEqual([
+      piece(0, 600, 0, 6), { ...piece(600, 700, 6), conflicting: true }, piece(700, 1_000, 6),
+    ]);
     // Two surfaces that cross: the turning point is where they meet, on neither one's own faces.
     const rising = face([piece(0, 1_000, 0, 100)]), falling = face([piece(0, 1_000, 100, 0)]);
     expect(along([rising, falling])).toEqual([piece(0, 500, 100, 50), piece(500, 1_000, 50, 100)]);

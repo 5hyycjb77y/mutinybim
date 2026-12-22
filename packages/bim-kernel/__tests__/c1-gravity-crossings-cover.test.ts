@@ -8,7 +8,7 @@
  * - Cross-service boundary handoffs & quantity propagation
  */
 import { performance } from "node:perf_hooks";
-import { asElementId, type BimElement, type Level, type MepSystem, type PartInstance, type RunSegment, type ServiceLink } from "../src";
+import { asElementId, surfaceProfileAlong, type BimElement, type Level, type MepSystem, type PartInstance, type RunSegment, type ServiceLink } from "../src";
 import {
   crossingProfileProjections,
   END_INVERT_KEY,
@@ -496,6 +496,44 @@ describe("cover read along a surface's own faces", () => {
     const flat = [piece(0, 4_000)];
     expect(evaluateRunCoverDepth(pipe(4_000), never, { surfaceProfile: flat, endInvertsMm: { startMm: NaN, endMm: 9_000 }, minCoverMm: 600 }).meetsMinCover).not.toBe(true);
     expect(evaluateRunCoverDepth(pipe(4_000), () => 10_000, { invertAt: () => NaN, minCoverMm: 600 }).meetsMinCover).not.toBe(true);
+  });
+
+  it("withholds a pass for conflicting ground on one surface, regardless of face order", () => {
+    const ground = piece(0, 4_000), depression = piece(1_000, 2_000, 9_200);
+    const face = (rows: typeof ground[]) => ({
+      boundsMm: () => ({ minX: 0, maxX: 4_000, minY: -50, maxY: 50 }),
+      elevationAt: () => null,
+      profileAlong: () => rows,
+    });
+    const run = pipe(4_000);
+    for (const rows of [[ground, depression], [depression, ground]]) {
+      expect(cover(4_000, rows)).toMatchObject({ meetsMinCover: null, uncoveredLengthMm: 1_000 });
+      const profile = surfaceProfileAlong([face(rows)], run.start, run.end)!;
+      expect(cover(4_000, profile)).toMatchObject({ minCoverMm: 900, meetsMinCover: null, uncoveredLengthMm: 1_000 });
+      expect(cover(4_000, profile, 950).meetsMinCover).toBe(false);
+    }
+    expect(cover(4_000, [piece(2_000, 4_000), piece(0, 2_000)])).toMatchObject({ meetsMinCover: true, uncoveredLengthMm: 0 });
+    const same = surfaceProfileAlong([face([ground, piece(1_000, 2_000)])], run.start, run.end)!;
+    expect(cover(4_000, same).meetsMinCover).toBe(true);
+    // Different surfaces are allowed to disagree. The caller chooses which one governs.
+    const separate = [face([ground]), face([depression])];
+    expect(cover(4_000, surfaceProfileAlong(separate, run.start, run.end, "highest")!).meetsMinCover).toBe(true);
+    expect(cover(4_000, surfaceProfileAlong(separate, run.start, run.end, "lowest")!).meetsMinCover).toBe(false);
+  });
+
+  it("keeps the surface seam and vertical depth tolerances separate", () => {
+    expect(cover(4_000, [piece(0, 1_000), piece(1_001.99, 4_000)]).meetsMinCover).toBe(true);
+    expect(cover(4_000, [piece(0, 1_000), piece(1_002, 4_000)])).toMatchObject({ uncoveredLengthMm: 2, meetsMinCover: null });
+    expect(cover(4_000, [piece(0, 4_000, 9_699.91)]).meetsMinCover).toBe(true);
+    expect(cover(4_000, [piece(0, 4_000, 9_699.89)]).meetsMinCover).toBe(false);
+  });
+
+  it("never lets a good station hide an invalid height or an unknown invert", () => {
+    expect(cover(4_000, [piece(0, 4_000, 10_000, NaN)]).meetsMinCover).toBeNull();
+    const invalid = (t: number): number => t === 0.5 ? NaN : 8_900;
+    const check = (minCoverMm: number) => evaluateRunCoverDepth(pipe(4_000), () => 10_000, { invertAt: invalid, minCoverMm });
+    expect(check(600).meetsMinCover).toBeNull();
+    expect(check(950).meetsMinCover).toBe(false);
   });
 
   it("uses straight end inverts with a profile, and stations when the invert may bend", () => {

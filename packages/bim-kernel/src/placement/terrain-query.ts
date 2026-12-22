@@ -1,5 +1,6 @@
 import { elementKindTable, kernelKindRow, kernelKindRowKinds } from "../registry/element-kind-point";
 import type { KindSurfaceQueryFace, SurfaceEvaluator, SurfaceProfilePiece, SurfaceSample } from "../registry/kind-row-faces";
+import { combineSurfaceProfiles, PROFILE_EPS_MM } from "../surfaces/profile";
 import { recordsOfKinds } from "../store";
 import type { BimElement, ElementId, Vec2 } from "../types";
 
@@ -194,27 +195,15 @@ export function sampleSurfaceAlongPath(
   return out;
 }
 
-const PROFILE_EPS_MM = 1e-6;
 /** A line drawn on a surface's outer edge can round to just outside its box. The surface itself decides whether it is on it. */
 const BOX_PAD_MM = 1e-3;
-
-interface RankedPiece {
-  readonly surface: number;
-  readonly rank: number;
-  readonly piece: SurfaceProfilePiece;
-}
-
-function heightOn(p: SurfaceProfilePiece, atMm: number): number {
-  if (atMm === p.fromMm) return p.fromElevationMm;
-  if (atMm === p.toMm) return p.toElevationMm;
-  return p.fromElevationMm + ((atMm - p.fromMm) / (p.toMm - p.fromMm)) * (p.toElevationMm - p.fromElevationMm);
-}
 
 /**
  * The ground along the straight plan line from `a` to `b`, without sampling:
  * pieces in order, none overlapping, split where one surface passes another
- * under `pick`. A stretch between pieces has no surface. Null when a surface
- * by the line can only be asked point by point, or the line has no length.
+ * under `pick`. A stretch between pieces has no surface. Conflicting faces of
+ * one surface keep the first face's heights but flag the affected stretch.
+ * Null for a zero-length line or a nearby point-only evaluator.
  */
 export function surfaceProfileAlong(
   surfaces: readonly SurfaceEvaluator[],
@@ -224,62 +213,15 @@ export function surfaceProfileAlong(
 ): readonly SurfaceProfilePiece[] | null {
   const lengthMm = Math.hypot(b.x - a.x, b.y - a.y);
   if (!(lengthMm > PROFILE_EPS_MM && Number.isFinite(lengthMm))) return null;
-  const pieces: RankedPiece[] = [];
-  for (const [surface, evaluator] of surfaces.entries()) {
+  const profiles: (readonly SurfaceProfilePiece[])[] = [];
+  for (const evaluator of surfaces) {
     const box = evaluator.boundsMm();
     if (Math.max(a.x, b.x) < box.minX - BOX_PAD_MM || Math.min(a.x, b.x) > box.maxX + BOX_PAD_MM) continue;
     if (Math.max(a.y, b.y) < box.minY - BOX_PAD_MM || Math.min(a.y, b.y) > box.maxY + BOX_PAD_MM) continue;
     if (!evaluator.profileAlong) return null;
-    for (const piece of evaluator.profileAlong(a, b)) {
-      if (!Number.isFinite(piece.fromElevationMm) || !Number.isFinite(piece.toElevationMm)) continue;
-      if (piece.toMm - piece.fromMm > PROFILE_EPS_MM) pieces.push({ surface, rank: pieces.length, piece });
-    }
+    profiles.push(evaluator.profileAlong(a, b));
   }
-
-  const clamp = (mm: number): number => Math.min(lengthMm, Math.max(0, mm));
-  const stops = [...new Set(pieces.flatMap(({ piece }) => [clamp(piece.fromMm), clamp(piece.toMm)]))].sort((x, y) => x - y);
-  pieces.sort((x, y) => x.piece.fromMm - y.piece.fromMm);
-  const out: { piece: SurfaceProfilePiece; fromMm: number; toMm: number }[] = [];
-  const emit = (piece: SurfaceProfilePiece, fromMm: number, toMm: number): void => {
-    const last = out[out.length - 1];
-    if (last?.piece === piece && fromMm - last.toMm <= PROFILE_EPS_MM) last.toMm = toMm;
-    else out.push({ piece, fromMm, toMm });
-  };
-
-  let open: RankedPiece[] = [];
-  let next = 0;
-  for (const [i, to] of stops.entries()) {
-    const from = stops[i - 1];
-    if (from === undefined) continue;
-    for (let row = pieces[next]; row && row.piece.fromMm <= from; row = pieces[++next]) open.push(row);
-    open = open.filter(({ piece }) => piece.toMm > from);
-    if (to - from <= PROFILE_EPS_MM) continue;
-    // Each surface's own first piece here, in the order the surfaces were given.
-    const here = open.length === 1 ? open : open.sort((x, y) => x.rank - y.rank).filter((row, j) => open[j - 1]?.surface !== row.surface);
-    const first = here[0];
-    if (!first) continue;
-    if (pick === "first" || here.length === 1) {
-      emit(first.piece, from, to);
-      continue;
-    }
-    const cuts = [from, to];
-    for (const [j, p] of here.entries()) {
-      for (const q of here.slice(j + 1)) {
-        const atFrom = heightOn(p.piece, from) - heightOn(q.piece, from);
-        const atTo = heightOn(p.piece, to) - heightOn(q.piece, to);
-        if (atFrom * atTo < 0) cuts.push(from + ((to - from) * atFrom) / (atFrom - atTo));
-      }
-    }
-    cuts.sort((x, y) => x - y);
-    for (const [j, hi] of cuts.entries()) {
-      const lo = cuts[j - 1];
-      if (lo === undefined || hi - lo <= PROFILE_EPS_MM) continue;
-      const height = (row: RankedPiece): number => heightOn(row.piece, (lo + hi) / 2);
-      const front = here.reduce((best, row) => ((pick === "highest" ? height(row) > height(best) : height(row) < height(best)) ? row : best), first);
-      emit(front.piece, lo, hi);
-    }
-  }
-  return out.map(({ piece, fromMm, toMm }) => ({ fromMm, toMm, fromElevationMm: heightOn(piece, fromMm), toElevationMm: heightOn(piece, toMm) }));
+  return combineSurfaceProfiles(profiles, lengthMm, pick);
 }
 
 /** `surfaceProfileAlong` over the model's indexed `surfaceQuery` elements, chosen as `querySurfaceElevation` chooses them. */

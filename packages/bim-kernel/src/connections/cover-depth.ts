@@ -1,5 +1,6 @@
 import type { SurfaceProfilePiece } from "../registry/kind-row-faces";
 import type { RunSegment } from "../routing/types";
+import { orderedSurfaceProfile } from "../surfaces/profile";
 import type { Vec2 } from "../types";
 import { END_INVERT_KEY, segmentOuterDiameterMm, segmentVerticalOffsetMm, START_INVERT_KEY } from "./regimes/from-model";
 
@@ -65,9 +66,9 @@ export interface RunCoverDepthResult {
   readonly minTrenchDepthMm: number | null;
   readonly maxTrenchDepthMm: number | null;
   readonly minRequiredCoverMm: number | null;
-  /** Length of the segment with none of the given surface above it, in mm; a gap under 2 mm is taken for rounding. Sampled: every step with an end off the surface. */
+  /** Length with missing or conflicting ground, in mm. An empty seam under 2 mm is taken for rounding. Sampled: every step with an end off the surface. */
   readonly uncoveredLengthMm: number;
-  /** `false` if the cover is below the threshold anywhere it is known; else `null` if there is no threshold or any of the segment has no surface above it; else `true`. */
+  /** `false` if the cover is below the threshold anywhere it is known; else `null` if there is no threshold or any required height is unknown; else `true`. */
   readonly meetsMinCover: boolean | null;
   /** The even steps, or with a profile each change of slope and the middle of each stretch without a surface. */
   readonly samples: readonly CoverDepthSample[];
@@ -118,10 +119,14 @@ export function evaluateRunCoverDepth(
   };
 
   const samples: CoverDepthSample[] = [];
+  let missingDepth = false;
   const read = (t: number, rawSurface: number | null): void => {
     const invertElevationMm = invertAt(t);
     const crownElevationMm = invertElevationMm + odMm;
     const surfaceElevationMm = rawSurface !== null && Number.isFinite(rawSurface) ? rawSurface : null;
+    const cover = surfaceElevationMm === null ? null : finiteNumber(surfaceElevationMm - crownElevationMm) ?? null;
+    const trenchDepth = surfaceElevationMm === null ? null : finiteNumber(surfaceElevationMm - invertElevationMm + beddingMm) ?? null;
+    if (cover === null) missingDepth = true;
     samples.push({
       t,
       stationMm: t * lengthMm,
@@ -129,8 +134,8 @@ export function evaluateRunCoverDepth(
       surfaceElevationMm,
       invertElevationMm,
       crownElevationMm,
-      coverMm: surfaceElevationMm !== null ? surfaceElevationMm - crownElevationMm : null,
-      trenchDepthMm: surfaceElevationMm !== null ? surfaceElevationMm - invertElevationMm + beddingMm : null,
+      coverMm: cover,
+      trenchDepthMm: trenchDepth,
     });
   };
 
@@ -143,10 +148,17 @@ export function evaluateRunCoverDepth(
       uncoveredLengthMm += mm - reachedMm;
       read((reachedMm + mm) / 2 / lengthMm, null);
     };
-    for (const piece of profile) {
+    for (const piece of orderedSurfaceProfile(profile, lengthMm)) {
       gapUntil(piece.fromMm);
-      read(piece.fromMm / lengthMm, piece.fromElevationMm);
-      read(piece.toMm / lengthMm, piece.toElevationMm);
+      if (piece.conflicting || !Number.isFinite(piece.fromElevationMm) || !Number.isFinite(piece.toElevationMm)) {
+        // This is an explicit conflict, not a tiny rounding seam. Neither
+        // face can establish the true height, even at the ends of the span.
+        uncoveredLengthMm += piece.toMm - piece.fromMm;
+        read((piece.fromMm + piece.toMm) / 2 / lengthMm, null);
+      } else {
+        read(piece.fromMm / lengthMm, piece.fromElevationMm);
+        read(piece.toMm / lengthMm, piece.toElevationMm);
+      }
       reachedMm = piece.toMm;
     }
     gapUntil(lengthMm);
@@ -167,13 +179,14 @@ export function evaluateRunCoverDepth(
   let minTrenchDepthMm: number | null = null;
   let maxTrenchDepthMm: number | null = null;
   for (const { coverMm, trenchDepthMm, pointMm, stationMm } of samples) {
-    if (coverMm === null || trenchDepthMm === null) continue;
+    if (coverMm === null) continue;
     if (minCoverMm === null || coverMm < minCoverMm) {
       minCoverMm = coverMm;
       minCoverPointMm = pointMm;
       minCoverStationMm = stationMm;
     }
     if (maxCoverMm === null || coverMm > maxCoverMm) maxCoverMm = coverMm;
+    if (trenchDepthMm === null) continue;
     if (minTrenchDepthMm === null || trenchDepthMm < minTrenchDepthMm) minTrenchDepthMm = trenchDepthMm;
     if (maxTrenchDepthMm === null || trenchDepthMm > maxTrenchDepthMm) maxTrenchDepthMm = trenchDepthMm;
   }
@@ -183,7 +196,7 @@ export function evaluateRunCoverDepth(
   if (minRequiredCoverMm !== null && minCoverMm !== null) {
     const deepEnough = minCoverMm + COVER_TOLERANCE_MM >= minRequiredCoverMm;
     if (!deepEnough) meetsMinCover = false;
-    else if (uncoveredLengthMm === 0) meetsMinCover = true;
+    else if (!missingDepth && uncoveredLengthMm === 0) meetsMinCover = true;
   }
 
   return {

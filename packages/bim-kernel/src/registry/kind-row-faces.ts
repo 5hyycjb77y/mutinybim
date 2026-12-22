@@ -208,6 +208,8 @@ export interface SurfaceProfilePiece {
   readonly toMm: number;
   readonly fromElevationMm: number;
   readonly toElevationMm: number;
+  /** Faces of the same surface disagree here. Heights follow point-query order for display only. */
+  readonly conflicting?: true;
 }
 
 /** Elevation and slope evaluator returned by a kind row's `surfaceQuery` face for one record. */
