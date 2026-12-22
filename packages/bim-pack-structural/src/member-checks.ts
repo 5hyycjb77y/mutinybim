@@ -294,7 +294,7 @@ function isRolledSteel(el: Extract<BimElement, { kind: "beam" }>): boolean {
   return el.classId === "struct.beam_steel" || sectionById(section) !== null;
 }
 
-/** Advice only. A material is no evidence of a framed end. Keep measuring
+/** Review basis for a short seat. A material is no evidence of a framed end. Keep measuring
  * generic steel shapes, and never let a finish override a precast section. */
 function seatReview(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>): "steel" | "type" | null {
   if (el.classId === "struct.beam_precast") return null;
@@ -390,8 +390,8 @@ const SEAT_PARAMS = {
 } as const satisfies NonNullable<RuleDef["params"]>;
 
 const BEARING_PARAMS = {
-  min_bearing_in: { type: "number", default: 3, unit: "in", min: 0, max: 24, description: "Least seat length along the member. 3 in. for beams and stemmed members (double tees); set 2 in. for solid or hollow-core slab members." },
-  span_ratio: { type: "number", default: 180, unit: "ratio", min: 0, max: 1000, description: "The seat must also be at least the clear span divided by this. 0 turns the span test off." },
+  min_bearing_in: { type: "number", default: 3, unit: "in", min: 0, max: 24, description: "Minimum precast seat length along the member. Use 3 in. for beams and stemmed members (double tees), 2 in. for solid or hollow-core slabs. For steel, a short overlap triggers connection review (subject steel_connection:start or steel_connection:end)." },
+  span_ratio: { type: "number", default: 180, unit: "ratio", min: 0, max: 1000, description: "Divide clear span by this ratio and use the larger of that length and the fixed minimum. For steel this only screens for review. It does not establish capacity. Set 0 to turn off the span test." },
   ...SEAT_PARAMS,
 } as const satisfies NonNullable<RuleDef["params"]>;
 
@@ -475,6 +475,11 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
     if (support.kind === "seat") {
       if (support.lengthMm >= required - EPS_MM) continue;
       const review = seatReview(ctx, el);
+      // Bare end keys used to cover seats, steel connections and even gaps.
+      // Existing acceptances cannot tell which was reviewed. Give each a
+      // separate subject so an old decision cannot silence a new condition.
+      const basisId = review === "steel" ? "steel_connection" : review === "type" ? "beam_type" : "bearing_seat";
+      const subject = `${basisId}:${end}`;
       const supportName = nameOf(ctx, support.supportId);
       // Bound the names, keeping the measured contact and next action visible.
       const contact = `${review ? clip(name, 24) : name} bears ${depthText(support.lengthMm, units)} on ${review ? clip(supportName, 24) : supportName} at its ${end}`;
@@ -482,7 +487,7 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
       const short = lengthText(required - support.lengthMm, units, { round: "up" });
       const basis = ratio > 0 ? ` (clear span/${ratio}, at least ${depthText(minMm, units)})` : "";
       ctx.emit({
-        rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject: end,
+        rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject,
         message: clip(review
           ? `${contact}. Below screening threshold ${threshold}. ${review === "steel" ? "Review the steel connection." : "Verify the beam type."}`
           : `${contact}; it needs ${threshold}${basis}`),
@@ -496,7 +501,7 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
     // An end on nothing at all is struct.beam_end_unsupported's warning, under its own id.
     if (support.kind !== "column" || support.gapMm <= tolMm) continue;
     ctx.emit({
-      rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.columnId], at, subject: end,
+      rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.columnId], at, subject: `support_gap:${end}`,
       message: clip(`${name} stops ${depthText(support.gapMm, units)} short of ${nameOf(ctx, support.columnId)} at its ${end}: the load path counts it, but nothing carries it`),
       fix: { tool: "bim_run_script", hint: clip(`extend ${name} onto ${nameOf(ctx, support.columnId)}, or add a corbel or seat under it`, 120) },
     });

@@ -416,8 +416,8 @@ Beam end seated on less than its minimum bearing (ACI 318-19 16.2.6.2: clear spa
 
 | Parameter | Type | Default | Unit | Range | What it changes |
 | --- | --- | --- | --- | --- | --- |
-| `min_bearing_in` | number | `3` | in | 0 to 24 | Least seat length along the member. 3 in. for beams and stemmed members (double tees); set 2 in. for solid or hollow-core slab members. |
-| `span_ratio` | number | `180` | ratio | 0 to 1000 | The seat must also be at least the clear span divided by this. 0 turns the span test off. |
+| `min_bearing_in` | number | `3` | in | 0 to 24 | Minimum precast seat length along the member. Use 3 in. for beams and stemmed members (double tees), 2 in. for solid or hollow-core slabs. For steel, a short overlap triggers connection review (subject steel_connection:start or steel_connection:end). |
+| `span_ratio` | number | `180` | ratio | 0 to 1000 | Divide clear span by this ratio and use the larger of that length and the fixed minimum. For steel this only screens for review. It does not establish capacity. Set 0 to turn off the span test. |
 | `seat_gap_in` | number | `1` | in | 0 to 6 | A support this far below the member's bottom face still counts as its seat (a bearing pad between them). |
 | `end_zone_in` | number | `1` | in | 0 to 12 | A seat must reach within this distance of the member's end to bear that end. |
 | `check_steel` | boolean | `false` |  |  | Also measure rolled steel beams (a catalogue section), which normally frame into their supports with connections rather than sit on seats. |
