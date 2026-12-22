@@ -1,11 +1,9 @@
 import { elementTypeValue, type BimElement, type ClassSolidPart, type ClassSolidsRow, type KindSolidContext } from "@permitzip/bim-kernel";
 import { box, frame, holeOf } from "./opening-body";
-import { sectionalBackroomMm, SECTIONAL_TRACK_WIDTH_MM } from "./opening-dimensions";
+import { sectionalBackroomMm, SECTIONAL_TRACK_DEPTH_MM, SECTIONAL_TRACK_WIDTH_MM } from "./opening-dimensions";
 
 const PANEL_GAP_MM = 8;
 const TRACK_HEIGHT_MM = 75;
-/** Vertical tracks stand on the jambs, on the inside face of the wall, outside the clear opening. */
-const TRACK_DEPTH_MM = 75;
 
 function positive(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
@@ -45,7 +43,7 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
       const far = inside * (wallHalf + depth);
       return box(h, at, at + SECTIONAL_TRACK_WIDTH_MM, Math.min(near, far), Math.max(near, far), bottom, top);
     };
-    panels.push(track(TRACK_DEPTH_MM, h.lo, trackBase), track(backroom, trackBase, trackTop));
+    panels.push(track(SECTIONAL_TRACK_DEPTH_MM, h.lo, trackBase), track(backroom, trackBase, trackTop));
   }
   return panels;
 }

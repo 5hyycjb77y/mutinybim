@@ -70,7 +70,7 @@ import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { EXCLUDE_WALL_DEVICE_TRIAL, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
-import { sectionalDoorCommands, DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, evaluateExitWidth, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
+import { highLiftReturnDepthMm, sectionalDoorCommands, DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, evaluateExitWidth, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
 import {
   BUILD_GRADING_SURFACE,
   CIVIL_CLASS,
@@ -9105,7 +9105,7 @@ function buildShowcase(modelId: string): ModelState {
       "architecture.sectional_section_count": 4,
       "architecture.sectional_operator": "jackshaft",
       "architecture.keep_out_headroom_mm": 900,
-      "architecture.keep_out_backroom_mm": 2400 - 381,
+      "architecture.keep_out_backroom_mm": highLiftReturnDepthMm(2400, 381),
       "architecture.keep_out_sideroom_left_mm": 381,
       "architecture.keep_out_sideroom_right_mm": 381,
       "architecture.keep_out_operator_service_mm": 700,

@@ -930,6 +930,22 @@ describe("createShowcaseDemoModel", () => {
     const one = { ...door, values: { ...door.values, "architecture.sectional_section_count": 1 } };
     const low = { ...duct, start: { ...duct.start, y: 50085, z: 1200 }, end: { ...duct.end, y: 50085, z: 1200 } };
     const trial = { ...model, elements: { ...model.elements, [duct.id]: low, [door.id]: one } };
+    // A short modeled rail cannot support the assumed full travel, even
+    // when the duct height alone would be enough to rule out contact.
+    const short = { ...one, values: { ...one.values, "architecture.keep_out_backroom_mm": 2818 } };
+    expect(await read({ ...trial, elements: { ...trial.elements, [door.id]: short, [duct.id]: raised } })).toMatchObject({
+      state: "not_proven", evidence: "none", reason: expect.stringContaining("backroom"),
+    });
+    // Move the fill and the duct together on both sides of the wall. The
+    // closed panel centre is 100 + 37.5 - 25 - 25.5 = 87 from the fill axis.
+    for (const side of [-1, 1]) {
+      const shifted = { ...one, values: { ...one.values, "host.side": side, "opening.fill_offset_mm": -400 * side } };
+      const y = 50000 + side * (87 - 400);
+      const narrow = { ...low, size: { ...low.size, width: 20 }, start: { ...low.start, y }, end: { ...low.end, y } };
+      expect(await read({ ...trial, elements: { ...trial.elements, [duct.id]: narrow, [door.id]: shifted } })).toMatchObject({
+        state: "blocked", contact: { phase: 1, panel: "S1 panel" },
+      });
+    }
     const report = defineScript({
       kind: "report", reads: { all: true }, parameters: {},
       async run(ctx) {
@@ -980,6 +996,9 @@ describe("createShowcaseDemoModel", () => {
     const rails = body?.flatMap(({ shape }) => shape.form === "prism" && shape.z1 === 3275.5
       ? [shape.outline.map(p => p.x)] : []);
     expect(rails).toHaveLength(2);
+    const railEnds = body?.flatMap(({ shape }) => shape.form === "prism" && shape.z1 === 3275.5
+      ? [Math.max(...shape.outline.map(p => p.y))] : []);
+    expect(railEnds).toEqual([52919, 52919]); // Full-open roller reaches 50,100 + 37.5 + 381 + 2,400.
     expect(duct.start.x - Math.max(...(rails?.[0] ?? []))).toBe(70);
     expect(Math.min(...(rails?.[1] ?? [])) - duct.end.x).toBe(70);
     expect(ductBottomMm).toBe(3100);
@@ -993,7 +1012,7 @@ describe("createShowcaseDemoModel", () => {
         && Math.abs(Math.abs(p.a.y - p.b.y) * scale - height) < 0.1);
     expect(edges("view-ohdoor-high-lift", 24, 2860, 0)).toHaveLength(2);
     // Both pairs of plan guides run to the same depth as the 3D tracks, regardless of the hole.
-    expect(edges("view-ohdoor-high-lift", 24, 0, 2019)).toHaveLength(4);
+    expect(edges("view-ohdoor-high-lift", 24, 0, 2819)).toHaveLength(4);
     expect(edges("view-ohdoor-track-section", 12, duct.size.width, duct.size.height)).toHaveLength(2);
   });
 

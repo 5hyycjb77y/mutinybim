@@ -29,7 +29,7 @@ function apply(start: ModelState, commands: readonly Command[]): ModelState {
 }
 
 const spec = { width: units.mm(3000), height: units.mm(2400), trackRadiusIn: 15, liftType: "high_lift", highLift: units.mm(457), sections: 6, operator: "jackshaft" } as const;
-async function twoDoors(values?: Record<string, number | string>, given: Partial<Pick<SectionalDoorSpec, "sections" | "height">> = {}): Promise<ModelState> {
+async function twoDoors(values?: Record<string, number | string>, given: Partial<Pick<SectionalDoorSpec, "sections" | "height">> = {}, existingBackroom?: number): Promise<ModelState> {
   const script = defineScript({
     kind: "layout",
     reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
@@ -38,6 +38,7 @@ async function twoDoors(values?: Record<string, number | string>, given: Partial
       const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
       const wall = building.wall(ctx, { id: "wall", level, thickness: units.mm(200), height: units.mm(5000), from: { x: units.mm(0), y: units.mm(0) }, to: { x: units.mm(12000), y: units.mm(0) } });
       building.sectionalDoor(ctx, { ...spec, ...given, wall, id: "a", newTypeId: "high-lift", along: units.mm(3000) });
+      if (existingBackroom !== undefined) ctx.edit({ type: "set_element_values", elementIds: ["high-lift"], values: { "architecture.keep_out_backroom_mm": existingBackroom } });
       building.sectionalDoor(ctx, { ...spec, ...given, wall, id: "b", typeId: "high-lift", along: units.mm(9000), ...(values ? { values } : {}) });
     },
   });
@@ -67,9 +68,16 @@ it("a section count edited on the type redraws its doors; a door's own value sti
 it("reads the track radius, lift and operator from the type", async () => {
   const model = await twoDoors();
   const door = model.elements.a as Opening;
+  expect(elementTypeValue(model.elements, door, "architecture.keep_out_backroom_mm")).toBe(2819);
   expect(Object.keys(door.values ?? {}).filter((key) => key.startsWith("architecture.sectional_"))).toEqual([]);
   expect(["track_radius_mm", "lift_type", "high_lift_mm", "section_count", "operator"].map((key) => elementTypeValue(model.elements, door, `architecture.sectional_${key}`)))
     .toEqual([381, "high_lift", 457, 6, "jackshaft"]);
+});
+
+it("keeps an earlier operator-only allowance when reusing its type and rejects other mismatches", async () => {
+  const earlier = await twoDoors(undefined, {}, 2400);
+  expect(elementTypeValue(earlier.elements, earlier.elements.b as Opening, "architecture.keep_out_backroom_mm")).toBe(2400);
+  await expect(twoDoors(undefined, {}, 2399)).rejects.toThrow(/fixed clearances/);
 });
 
 it("works out the same section count as the drawn door when none is given", async () => {

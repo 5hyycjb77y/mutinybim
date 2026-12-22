@@ -8,6 +8,14 @@ export const LEAF_GAP_MM = 3;
 /** Both the solid tracks and their dashed plan centre lines stand just outside the door. */
 export const SECTIONAL_TRACK_WIDTH_MM = 50;
 
+export const SECTIONAL_TRACK_DEPTH_MM = 75;
+
+/** Full horizontal storage for the ideal high-lift path, measured from
+ * the wall face to the last roller, including the turn onto the return. */
+export function highLiftReturnDepthMm(heightMm: number, radiusMm: number): number {
+  return Math.ceil(SECTIONAL_TRACK_DEPTH_MM / 2 + radiusMm + heightMm);
+}
+
 export function sectionalBackroomMm(el: BimElement, elements: Readonly<Record<string, BimElement>>): number {
   const depth = elementTypeValue(elements, el, "architecture.keep_out_backroom_mm");
   return typeof depth === "number" && Number.isFinite(depth) && depth > 0 ? depth : 2200;

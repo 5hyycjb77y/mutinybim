@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, elementTypeValue, hostLineOf, isLiveElement, openingSillMm, organizationOf, phasesCoexist, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
+import { elementLevel, elementTypeValue, hostLineOf, isLiveElement, openingFillOffsetMm, openingSillMm, organizationOf, phasesCoexist, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
 import { solveGraph } from "./geometry/joint-graph";
 import { sectionalEnvelope } from "./geometry/sectional-envelope";
 import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
@@ -52,7 +52,14 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
     || sections < 1 || sections > 6 || typeof radius !== "number" || typeof lift !== "number"
     || ![radius, lift, door.width, door.height, line.widthMm].every(v => Number.isFinite(v) && v > 0)
     || door.height / sections <= 8) return unknown("Supply a high-lift track radius, lift and one to six sections.");
+  // The drawn return starts on the wall face. The vertical roller is half
+  // a track depth inside that face and the quarter turn adds one radius.
+  const rollerInset = 75 / 2;
+  const backroom = elementTypeValue(e, door, "architecture.keep_out_backroom_mm");
+  if (typeof backroom !== "number" || !Number.isFinite(backroom) || backroom < rollerInset + radius + door.height)
+    return unknown("Verify the modeled backroom covers the track bend and full horizontal return.");
   const dx = line.end.x - line.start.x, dy = line.end.y - line.start.y, length = Math.hypot(dx, dy);
+  const across = openingFillOffsetMm(door) ?? 0;
   const side = door.values?.["host.side"] === -1 ? -1 : 1;
   const { start: a, end: b, size } = duct;
   if (!(length > 0) || a.z !== b.z || (b.x - a.x) * dy !== (b.y - a.y) * dx)
@@ -67,10 +74,10 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   if (![span, size.width, size.height].every(v => Number.isFinite(v) && v > 0)
     || ![x, y, z, length, door.offset].every(Number.isFinite)) return unknown("Check the duct dimensions and wall placement.");
   const obstacle: Body3 = { id: "duct", frame: -1, shape: { kind: "box",
-    center: [((x * dx + y * dy) / length - door.offset) / 1000, side * (y * dx - x * dy) / length / 1000, z / 1000],
+    center: [((x * dx + y * dy) / length - door.offset) / 1000, side * ((y * dx - x * dy) / length - across) / 1000, z / 1000],
     half: [span / 2000, size.width / 2000, size.height / 2000] } };
   const spec = { openingWidthMm: door.width, openingHeightMm: door.height, sections, trackRadiusMm: radius,
-    highLiftMm: lift, horizontalRunMm: door.height, trackLineYMm: line.widthMm / 2 + 37.5,
+    highLiftMm: lift, horizontalRunMm: door.height, trackLineYMm: line.widthMm / 2 + rollerInset,
     panelThicknessMm: 51, rollerToPanelFaceMm: 25, panelGapMm: 8 };
   if (Number.isSafeInteger(a.z)) basis.envelope = sectionalEnvelope(spec, center, size.height, base, sill);
   const phases = sectionalPhases(spec);
