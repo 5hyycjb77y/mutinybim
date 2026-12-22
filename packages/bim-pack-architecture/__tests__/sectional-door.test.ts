@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { DEFAULT_SETTINGS, OPENING_CUT_KEYS, activeClassRegistry, classSolidsOf, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
-import { ARCHITECTURE_PACK } from "../src";
+import { ARCHITECTURE_PACK, DOOR_PLAN_GRAPHICS } from "../src";
 
 function run(commands: readonly Command[]): ModelState {
   let model: ModelState = { modelId: "sectional-door-test", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -32,6 +32,10 @@ describe("sectional overhead door body", () => {
       const swing = model.elements.swing;
       if (!sectional || sectional.kind !== "opening" || !swing || swing.kind !== "opening") throw new Error("expected both doors");
       const registry = activeClassRegistry();
+      const plan = DOOR_PLAN_GRAPHICS.planGraphics(sectional, { elements: model.elements, scale: 24, levelId: "L1", detail: "medium", drawing: "view", lookingUp: false, connectedTo: () => null });
+      // Neither a generic 2200 mm guide nor a swing arc. The guides trace the actual track centres.
+      expect(plan?.flatMap(g => g.form === "line" && g.dash === "dashed" ? [[g.a.x, g.a.y, g.b.x, g.b.y]] : []))
+        .toEqual([[1475, 100, 1475, 2500], [4525, 100, 4525, 2500], [1475, 2500, 4525, 2500]]);
       const trackParts = classSolidsOf(sectional, { elements: model.elements, floorMm: 0 }, registry);
       const swingParts = classSolidsOf(swing, { elements: model.elements, floorMm: 0 }, registry);
       expect(trackParts?.length).toBe(10);
@@ -74,6 +78,19 @@ describe("sectional overhead door body", () => {
         return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y), shape.z0, shape.z1];
       });
       expect(lining).toEqual([[1460, 1500, -100, 100, 3600, 6400], [4500, 4575, -100, 100, 3600, 6400], [1500, 4500, -100, 100, 6310, 6400]]);
+      // A track on the other face still points away from the wall, with outward-facing prism normals.
+      const mirrored = setup.map(step => step.type === "create_hosted" ? { ...step, side: -1 as const } : step);
+      const reversed = shapes({ [OPENING_CUT_KEYS.start]: 40, [OPENING_CUT_KEYS.above]: 90, "architecture.frame_depth": 80 }, mirrored);
+      expect(reversed?.length).toBe(13);
+      for (const [i, shape] of (reversed ?? []).entries()) {
+        if (shape.form !== "prism") throw new Error("expected a prism");
+        const [a, b, c] = shape.outline;
+        if (!a || !b || !c) throw new Error("expected a rectangular outline");
+        expect((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).toBeGreaterThan(0);
+        const ys = shape.outline.map(p => p.y);
+        if (i < 9) expect([Math.min(...ys), Math.max(...ys)]).toEqual([-100, 100]);
+        else expect(Math.max(...ys)).toBe(-100);
+      }
       // 4050 / 450 is exactly 9. Working back from a hole 101.6 mm higher gives 4050.0000000000005, and a tenth section.
       const tall = setup.map((step) => step.type === "create_hosted" ? { ...step, size: { widthMm: 3000, heightMm: 4050 }, values: {} } : step);
       expect(shapes(undefined, tall)?.length).toBe(13);
