@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  */
 import * as THREE from "three";
 import { ifcFilePointToScene, type Mat4Rows } from "../src/coords";

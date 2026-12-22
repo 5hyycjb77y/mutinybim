@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  *
  * `boxFromEvidence` reads a box's turn from the shape itself, for a product whose placement can't seat it. It only
  * proposes a box: `matchesPartBox` still has to accept every face. A box out of level is "tilted"; a solid whose

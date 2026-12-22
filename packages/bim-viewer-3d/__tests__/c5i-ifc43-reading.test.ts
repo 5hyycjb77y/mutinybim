@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  *
  * IFC 4.3 names in the linked-model reader (KERNEL-AUDIT IFC-3, IFC-4): an
  * element assigned to an IfcBuiltSystem lists it as a system, an element

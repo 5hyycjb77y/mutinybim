@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  *
  * `prismFromEvidence` reads an upright prism or cylinder from one exact extrusion, or from faces, and checks every
  * face against the prism it would store. It never rounds a shape into one: a slanted push is "tilted", and an outline
