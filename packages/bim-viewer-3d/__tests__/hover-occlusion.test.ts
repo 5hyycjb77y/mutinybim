@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  *
  * Hover and grabs follow what the person sees (review video V1 2:03: pointing at a
  * pipe, "the little tool tips says duct but it's not a duct"). Before, hover

@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  */
 import { mergeTheme, mutinyDarkTheme, mutinyDefaultTheme, themeStyleSheet, themeToCssVars } from "../src";
 

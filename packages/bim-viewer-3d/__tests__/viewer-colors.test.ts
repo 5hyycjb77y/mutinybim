@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  */
 import * as THREE from "three";
 import { mutinyDarkTheme, mutinyDefaultTheme } from "../../bim-ui/src";

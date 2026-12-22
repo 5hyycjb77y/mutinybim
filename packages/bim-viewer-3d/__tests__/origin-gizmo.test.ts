@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  *
  * Origin marker math: axis lines reach the view edges, in perspective they run
  * to their vanishing point and never wrap behind the camera, the handles are

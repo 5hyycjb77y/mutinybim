@@ -1,5 +1,6 @@
 /**
  * @jest-environment node
+ * @mutinybim-bare-kernel
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
