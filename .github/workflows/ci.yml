@@ -43,6 +43,37 @@ env:
   INSTALL: "if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi"
 
 jobs:
+  garage-live:
+    name: Garage live MCP
+    if: github.event_name == 'workflow_dispatch' && github.repository == '5hyycjb77y/mutinybim' && github.ref == 'refs/heads/codex/garage-showcase-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - name: Read the live Showcase and compare the duct heights
+        run: |
+          set -euo pipefail
+          export TMPDIR="$(mktemp -d)"
+          export BIM_DEV_DRAWING_SETS_DIR="$TMPDIR/sets" BIM_DEV_LIBRARY_DIR="$TMPDIR/library" BIM_ISSUE_DIR="$TMPDIR/issued"
+          BIM_DEV_BIND_HOST=127.0.0.1 BIM_DEV_PORT=3197 node scripts/devserver.mjs showcase > "$TMPDIR/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..120}; do
+            if grep -q 'model showcase-demo at ws:' "$TMPDIR/server.log"; then break; fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 2
+          done
+          grep -q 'model showcase-demo at ws:' "$TMPDIR/server.log" || { tail -40 "$TMPDIR/server.log"; exit 1; }
+          node .github/scripts/garage-live.mjs
+
   lint:
     name: Lint and boundary checks
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
