@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { siteOf, type ModelState } from "@permitzip/bim-kernel";
-import { BUILT_IN_WEATHER_STATIONS, findBuiltInWeatherStation, type BuiltInWeatherStation } from "./epjson/weather-catalog";
+import { BUILT_IN_WEATHER_STATIONS, findBuiltInWeatherStation, resolveBuiltInWeatherStation, type BuiltInWeatherStation } from "./epjson/weather-catalog";
 
 /**
  * Where a site's climate zone came from. Every consumer that needs a zone
@@ -120,4 +120,56 @@ export function resolveSiteClimate(model: ModelState, opts?: { readonly climateZ
     source: "assumed_default",
     warning: `CLIMATE ZONE NOT SET: the site has no climate zone, weather station or location, so ${ASSUMED_DEFAULT_CLIMATE_ZONE} is ASSUMED. Limits, design days and annual weather may be for the wrong climate; set site.climate.climateZone or site.location.`,
   };
+}
+
+/** The station used for annual starter weather may differ from the site's
+ * climate zone. Preserve the selected key so a substitution can be disclosed
+ * without reinterpreting an asset name as an authored climate zone. */
+export function resolveSiteWeatherStation(model: ModelState) {
+  const climate = resolveSiteClimate(model);
+  const asset = siteOf(model).climate?.weatherAssetRef;
+  const assetMatch = asset ? resolveBuiltInWeatherStation(asset) : null;
+  const candidates = [
+    { ref: climate.stationRef, source: climate.source },
+    { ref: asset, source: "asset" },
+    { ref: climate.climateZone, source: climate.source },
+  ] as const;
+  for (const { ref, source } of candidates) {
+    if (!ref) continue;
+    const match = ref === asset ? assetMatch : resolveBuiltInWeatherStation(ref);
+    if (match) {
+      return { climate, selection: { ...match, ref, source, unresolvedAsset: Boolean(asset && !assetMatch) } };
+    }
+  }
+  return { climate, selection: null };
+}
+
+/** Use the same starter EPW and explanation in an annual export and a native
+ * worker request. A worker can resolve a weatherId outside the catalog. */
+export function resolveAnnualStarterWeather(
+  model: ModelState,
+  requested?: { readonly key: "annual.weatherRef" | "weatherId"; readonly ref: string },
+) {
+  const site = requested ? undefined : resolveSiteWeatherStation(model);
+  const selection = requested ? resolveBuiltInWeatherStation(requested.ref) : site?.selection;
+  if (!selection) return null;
+  const { station } = selection;
+  const source = site?.selection?.source;
+  const key = requested?.key ?? "The site climate setting";
+  let reason: string;
+  if (!selection.exact) {
+    reason = `${key} "${requested?.ref ?? site?.selection?.ref}" matches no built-in station exactly. The climate zone number was used to substitute a starter station.`;
+  } else if (source === "assumed_default") {
+    reason = "The default is assumed. Set annual.weatherRef to select a station.";
+  } else if (source === "nearest_reference_station") {
+    reason = `Estimated from the nearest reference station (${site?.climate.distanceKm} km away). Confirm the site's climate zone separately.`;
+  } else {
+    reason = `Selected by ${requested?.key ?? "the site climate settings"}.`;
+  }
+  if (site?.selection?.unresolvedAsset) reason += " The site weather asset could not be matched to a built-in station.";
+  if (site && site.climate.climateZone !== station.climateZone) {
+    reason += ` The station zone differs from the site's ${site.climate.source === "assumed_default" ? "assumed" : "configured"} zone (${site.climate.climateZone}).`;
+  }
+  const warning = `Annual export sets Site:Location to ${station.city}, ${station.region} (station zone ${station.climateZone}) and uses synthesized starter weather. ${reason}`;
+  return { station, warning };
 }

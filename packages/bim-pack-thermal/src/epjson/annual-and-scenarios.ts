@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { resolveSiteClimate } from "../climate";
+import { resolveSiteWeatherStation } from "../climate";
 import {
   MATERIAL_LAYER_SET_KEY,
   applyScenarioOverlay,
@@ -24,7 +24,7 @@ import {
 import { extractThermalEnvelopeAndAssumptions } from "../envelope-summary";
 import { evaluateAnalyticalDesignDaySpaces } from "../solver/analytical-design-day";
 import type { EpJsonCompileOptions } from "./compiler";
-import { findBuiltInWeatherStation, type BuiltInWeatherStation } from "./weather-catalog";
+import type { BuiltInWeatherStation } from "./weather-catalog";
 export {
   DEFAULT_ANNUAL_METERS,
   DEFAULT_ANNUAL_SUMMARY_REPORTS,
@@ -1029,13 +1029,9 @@ export function compareScenarios(
   options: CompareScenariosOptions = {},
 ): ScenarioComparisonReport {
   const warnings: string[] = [];
-  const site = siteOf(model);
-  const climate = resolveSiteClimate(model);
+  const { climate, selection } = resolveSiteWeatherStation(model);
   if (climate.warning) warnings.push(climate.warning);
-  const station =
-    (climate.stationRef ? findBuiltInWeatherStation(climate.stationRef) : null) ??
-    (site.climate?.weatherAssetRef ? findBuiltInWeatherStation(site.climate.weatherAssetRef) : null) ??
-    findBuiltInWeatherStation(climate.climateZone);
+  const station = selection?.station ?? null;
 
   const baseline = evaluateOneModelState(model, "baseline", "Baseline", station, options);
   const display = unitSystemOf(model) === "metric" ? "metric" : "us";
