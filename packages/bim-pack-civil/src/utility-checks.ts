@@ -8,6 +8,7 @@ import {
   type PartInstance,
   type RunSegment,
   type UnitSystem,
+  type Vec2,
 } from "@permitzip/bim-kernel";
 import {
   END_INVERT_KEY,
@@ -17,6 +18,7 @@ import {
   OUTER_DIAMETER_KEY,
   resolveServiceHandoffs,
   START_INVERT_KEY,
+  surfaceProfileAlong,
   VERTICAL_OFFSET_KEY,
   type CrossingClearanceViolation,
   type RuleContext,
@@ -24,6 +26,7 @@ import {
   type RunCoverDepthResult,
   type RunCrossing,
   type ServiceHandoff,
+  type SurfaceProfilePiece,
 } from "@permitzip/bim-pack/runtime";
 import { qty, to } from "@permitzip/bim-units";
 import { MANNING_EQUATION, type CivilCitation } from "./citations";
@@ -143,8 +146,6 @@ export interface SiteUtilityAnalysisOptions {
   readonly maxFireWaterVelocityFps?: number;
   /** Minimum allowable static/residual water pressure, psi (default 20.0 psi). */
   readonly minWaterPressurePsi?: number;
-  /** Cover sampling step along each run segment, mm (default 1,000 mm). */
-  readonly coverSampleStepMm?: number;
   /** Include all cross-service handoffs in the model, not only those touching civil site utilities (default false). */
   readonly includeAllHandoffs?: boolean;
 }
@@ -163,6 +164,8 @@ export interface SiteUtilityPipeSummary {
   readonly minCoverFt: number | null;
   readonly maxTrenchDepthFt: number | null;
   readonly minRequiredCoverFt: number;
+  /** Length of the pipe with no ground above it on the surfaces read (the proposed ones, where there are any), ft; null with no surface in the model. */
+  readonly groundMissingFt: number | null;
   readonly meetsMinCover: boolean | null;
   readonly designFlowGpm: number | null;
   readonly staticPressurePsi: number | null;
@@ -307,6 +310,7 @@ function resolveGradingSurfaceEvaluator(elements: Elements): {
   readonly surfaceId: string | null;
   readonly surfaceRole: "proposed" | "existing" | "unassigned" | null;
   readonly elevationAt: ((xMm: number, yMm: number) => number | null) | null;
+  readonly profileAlong?: (a: Vec2, b: Vec2) => readonly SurfaceProfilePiece[] | null;
 } {
   const { surfaces } = readGradingSurfaces(elements);
   if (surfaces.length === 0) {
@@ -339,6 +343,7 @@ function resolveGradingSurfaceEvaluator(elements: Elements): {
       }
       return null;
     },
+    profileAlong: (a, b) => surfaceProfileAlong(evaluators.map(({ ev }) => ev), a, b, "first"),
   };
 }
 
@@ -462,11 +467,12 @@ export function analyzeSiteUtilities(
 
     let coverResult: RunCoverDepthResult | null = null;
     if (surface.elevationAt) {
+      const surfaceProfile = surface.profileAlong?.(seg.start, seg.end);
       coverResult = evaluateRunCoverDepth(seg, surface.elevationAt, {
         outerDiameterMm: odMm,
         minCoverMm: minRequiredCoverMm,
-        invertAt: (t) => inverts.startMm + t * (inverts.endMm - inverts.startMm),
-        ...(opts?.coverSampleStepMm !== undefined ? { sampleStepMm: opts.coverSampleStepMm } : {}),
+        endInvertsMm: inverts,
+        ...(surfaceProfile ? { surfaceProfile } : {}),
       });
       if (coverResult.meetsMinCover === false && coverResult.minCoverMm !== null) {
         const pt = coverResult.minCoverPointMm ?? {
@@ -538,6 +544,7 @@ export function analyzeSiteUtilities(
       maxTrenchDepthFt:
         coverResult?.maxTrenchDepthMm !== null && coverResult !== null ? coverResult.maxTrenchDepthMm / FT_MM : null,
       minRequiredCoverFt,
+      groundMissingFt: coverResult ? coverResult.uncoveredLengthMm / FT_MM : null,
       meetsMinCover: coverResult?.meetsMinCover ?? null,
       designFlowGpm,
       staticPressurePsi,
