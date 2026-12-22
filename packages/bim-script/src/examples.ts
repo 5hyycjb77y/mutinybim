@@ -1103,8 +1103,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "room-airflow",
     title: "Room airflow from room loads",
     fixture: "showcase",
-    builds: "Changes nothing. Works each room's supply airflow from its own load, with the outdoor air's load left on the coil, at the assumed 55 °F supply air and at the unit's own (60 °F by default) with mechanical.designDayLoads supplyDeltaTF, says whether cooling, heating or outdoor air set it, and runs the ASHRAE 62.1 multiple-zone check with each set of airflows. On Showcase it works the rooms of sheet M-301.",
-    topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "M-301"],
+    builds: "Changes nothing. Compares room airflows at two supply temperatures (55 °F and 60 °F by default) using mechanical.designDayLoads supplyDeltaTF. Shows which load governs and how the raw outdoor air allowance differs from the room load. The ASHRAE 62.1 ventilation trial assumes one zone per ventilated room. M-301 uses the modeled zones. Reports each unit’s preliminary peak or missing data. On Showcase it shows the simultaneous room peak and flags an unverified intake path.",
+    topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
   },
   {
     name: "energyplus-coil-loads",
