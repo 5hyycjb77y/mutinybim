@@ -841,6 +841,13 @@ export default defineScript({
     topics: ["action receipt", "exact review", "preview", "approval", "excluded output", "model edits"],
   },
   {
+    name: "ctx.consequences",
+    summary: "What applying this run's edits so far would really do, read from the staged steps and the working copy, never from the label: added, changed and deleted counts, groups by family (delete, export, signoff, geometry, property, create, revert) with the staged operations and a bounded before → after sample, and the deletes, exportsFiles, bulk and signoffs flags. bim_run_script's preview returns the same summary as `consequences`, and the person's approval (CLI, MCP approval box, web approval page) lists it, so read it before you ask for approval. It covers the script's reads and excludes private notes. The host preview also counts work notes and changes outside the slice. For branches.discardChanges, omit this call and read the host preview. Only the host has the branch base.",
+    signature: "consequences(): { added: number; changed: number; deleted: number; groups: { family: string; label: string; elements: number; operations: { type: string; count: number }[]; files?: string[]; sample: { id: string; kind: string; name?: string; fields?: { field: string; before: string; after: string }[]; moreFields?: number }[]; more: number }[]; deletes: boolean; exportsFiles: boolean; bulk: boolean; signoffs: boolean; settingsChanged?: string[]; unmappedOperations?: string[] }",
+    example: kitExampleSource("apply-consequences"),
+    topics: ["consequences", "what will this apply do", "approval", "approve card", "delete flag", "export flag", "bulk change", "before after", "dry run", "impact summary", "blast radius", "review before apply"],
+  },
+  {
     name: "ctx.partTravelContact",
     summary: "Check one rigid slide or hinge swing from the current driver to the requested target. A contact bracket gives the last proved-clear value and a tested contact pose. An incomplete read or unsupported solid can return not-checked.",
     signature: 'partTravelContact(partId: string, positionId: string, target: number): {kind: "clear"} | {kind: "contact-bracket"; clearValue: number; contactValue: number; obstacleId: string} | {kind: "not-checked"; reason: string}',

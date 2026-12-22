@@ -62,6 +62,7 @@ import {
   SCRIPT_RULES,
   SENDING_SCRIPTS,
   kitTopic,
+  consequencePreview,
   discoveryTopic,
   searchHits,
   runFailureWords,
@@ -3808,6 +3809,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...branchMeta,
             steps: got.output.steps,
             changes: { creates: got.change.summary.creates, edits: got.change.summary.edits, deletes: got.change.summary.deletes },
+            // What applying it really does, by family, from the staged steps and the checked model diff (never the label).
+            ...(got.change.consequences ? { consequences: consequencePreview(got.change.consequences) } : {}),
             checks: checkLines(got.check),
             ...(got.change.resolvedStoreys ? { resolved_storeys: capped(got.change.resolvedStoreys, MAX_FINDINGS).shown } : {}),
             ...(previewNativeWarnings.length > 0 ? { warnings: previewNativeWarnings } : {}),
@@ -5166,13 +5169,14 @@ function editsProposal(
     summary: (change.branchApprovalChange === "none"
       ? "Allow unattended agent edits, deletes, merges and rebases on eligible development branches of this model. Main still requires approval. "
       : change.branchApprovalChange === "each_step" ? "Require approval for every agent edit on this model’s branches. " : "") +
-      `land "${label}" in model ${args.model_id} as one undo step: ${s.creates} new, ${s.edits} changed, ${s.deletes} deleted${postSteps.length ? `, then ${postSteps.join(" and ")}` : ""}`,
+      `land "${label}" (the agent's description) in model ${args.model_id} as one undo step: ${s.creates} new, ${s.edits} changed, ${s.deletes} deleted${postSteps.length ? `, then ${postSteps.join(" and ")}` : ""}`,
     tier: exports.length > 0 || hasAnalysisWriteback ? "ask_every_time" : change.tier.tier,
     outputEvidence,
     ...(planReview ? { planReview } : {}),
     ...(exports.length > 0 ? { exportDetails: describeScriptExports(exports) } : {}),
     ...(reasons.length > 0 ? { reasons } : {}),
     ...(pin && boundHash ? { previewBinding: boundHash } : {}),
+    ...(change.consequences ? { consequences: change.consequences } : {}),
   };
 }
 
