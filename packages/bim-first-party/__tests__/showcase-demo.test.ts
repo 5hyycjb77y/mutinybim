@@ -874,11 +874,16 @@ describe("createShowcaseDemoModel", () => {
     if (door?.kind !== "opening" || duct?.kind !== "run_segment" || duct.size.shape !== "rect" || doorType?.kind !== "element_type") {
       throw new Error("A-109 door, supply duct, or type is missing");
     }
+    // The type changed from four to six panels after both doors were placed.
+    expect(door.typeId).toBe(doorType.id);
+    expect(doorType.values?.["architecture.sectional_section_count"]).toBe(6);
+    expect(door.values?.["architecture.sectional_section_count"]).toBeUndefined();
     const control = model.elements["showcase-ohdoor-control"];
     if (control?.kind !== "opening") throw new Error("A-109 needs the unlined OH-2 control");
     expect(control).toMatchObject({ typeId: door.typeId, width: door.width, height: door.height });
     expect(openingCutOf(control, model.elements)).toEqual({ start: 0, end: 0, below: 0, above: 0 });
     expect(openingCutOf(door, model.elements)).toEqual({ start: 40, end: 75, below: 0, above: 90 });
+    expect(control.values?.["architecture.sectional_section_count"]).toBeUndefined();
     // The A-109 trial duct is isolated from the building's air systems.
     for (const id of ["view-diag-air", "view-diag-hvac-system"]) {
       const view = model.elements[id];
