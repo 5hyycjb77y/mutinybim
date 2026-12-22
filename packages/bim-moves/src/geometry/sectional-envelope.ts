@@ -29,12 +29,18 @@ export function sectionalEnvelope(spec: SectionalSpec, ductCenterMm: number, duc
   const { openingHeightMm: h, sections: n, highLiftMm: lift, trackRadiusMm: radius, horizontalRunMm: run,
     rollerToPanelFaceMm: offset, panelThicknessMm: thickness, panelGapMm: gap } = spec;
   // Keep every sum and half-height exact in binary, including the datum conversion.
-  if (![h, n, lift, radius, run, offset, thickness, gap, ductCenterMm, ductHeightMm, wallBaseMm, sillMm]
+  if (![h, n, lift, radius, run, offset, thickness, gap, ductCenterMm, wallBaseMm, sillMm]
     .every(x => Number.isSafeInteger(x) && Math.abs(x) <= 100_000_000)
     || n < 1 || n > 6 || lift < 0 || radius <= 0 || run < h || offset < 0 || thickness <= 0
-    || gap < 0 || h <= n * gap || ductHeightMm <= 0) return null;
+    || gap < 0 || h <= n * gap || !Number.isFinite(ductHeightMm) || ductHeightMm <= 0 || ductHeightMm > 100_000_000) return null;
   const panelTopBoundMm = h + lift + radius + offset + thickness;
-  const ductBottomMm = ductCenterMm - ductHeightMm / 2 - wallBaseMm - sillMm;
+  // Inch sizes such as 12 in (304.8 mm) need fractional millimetres. Round
+  // half-height outwards so the bottom and the gap are lower bounds. With
+  // each term bounded by 1e8 mm, even the nine-term gap fits in 53 bits
+  // at 2^-20 mm resolution. Scaling by a power of two is exact.
+  const scale = 2 ** 20;
+  const halfHeight = Math.ceil(ductHeightMm * (scale / 2)) / scale;
+  const ductBottomMm = ductCenterMm - halfHeight - wallBaseMm - sillMm;
   return { continuous: true as const, panelTopBoundMm, ductBottomMm,
     verticalGapLowerBoundMm: ductBottomMm - panelTopBoundMm };
 }

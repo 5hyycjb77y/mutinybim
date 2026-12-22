@@ -940,6 +940,9 @@ describe("createShowcaseDemoModel", () => {
     expect(await read({ ...model, elements: { ...model.elements, [duct.id]: raised } })).toMatchObject({
       state: "separated", evidence: "height_bound", phasesChecked: 14, unresolvedPhases: [], contact: null,
       envelope: { continuous: true, panelTopBoundMm: 3314, ductBottomMm: 3400, verticalGapLowerBoundMm: 86 } });
+    const twelveInch = { ...raised, size: { ...raised.size, height: 304.8 } };
+    expect(await read({ ...model, elements: { ...model.elements, [duct.id]: twelveInch } })).toMatchObject({
+      state: "separated", evidence: "height_bound", envelope: { verticalGapLowerBoundMm: expect.closeTo(133.6, 5) } });
     const touching = { ...duct, start: { ...duct.start, z: 3514 }, end: { ...duct.end, z: 3514 } };
     expect(await read({ ...model, elements: { ...model.elements, [duct.id]: touching } })).toMatchObject({
       state: "not_proven", envelope: { verticalGapLowerBoundMm: 0 } });

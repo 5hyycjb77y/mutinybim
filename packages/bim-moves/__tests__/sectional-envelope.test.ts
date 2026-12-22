@@ -31,6 +31,16 @@ it("uses the outer face, same-level datum, and strict height margin", () => {
   expect(sectionalEnvelope(spec, 3600, 399, 60, 26)?.verticalGapLowerBoundMm).toBe(0.5);
 });
 
+it("bounds fractional duct heights outwards and never rounds an overlap to clearance", () => {
+  const gap = (height: number) => sectionalEnvelope(spec, 3600, height, 0, 0)?.verticalGapLowerBoundMm;
+  expect(gap(304.8)).toBeCloseTo(133.6, 5);
+  expect(gap(304.8)).toBeLessThanOrEqual(133.6);
+  expect(gap(572.00000001)).toBeLessThan(0);
+  expect(gap(571.99999999)).toBe(0);
+  expect(gap(571.99)).toBeGreaterThan(0);
+  for (const invalid of [NaN, Infinity, 0, -1, 100_000_001]) expect(gap(invalid)).toBeUndefined();
+});
+
 it("withholds proof if the return cannot fit the chain or the inputs escape the exact domain", () => {
   for (const edit of [{ horizontalRunMm: 2399 }, { sections: 0 }, { trackRadiusMm: 0 },
     { panelThicknessMm: Infinity }, { panelGapMm: 400 }, { highLiftMm: 457.1 }])
