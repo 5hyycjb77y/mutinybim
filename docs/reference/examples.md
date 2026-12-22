@@ -6112,7 +6112,7 @@ export default defineScript({
 
 Read Showcase A-109 and check six moving panels against the supply duct. Raise the duct 300 mm and repeat. Phase checks alone cannot certify continuous travel.
 
-Run it: `npm run example -- the-garage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/the-garage.ts`](../../packages/bim-script/examples/the-garage.ts).
+Run it: `npm run example -- the-garage --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/the-garage.ts`](../../packages/bim-script/examples/the-garage.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
