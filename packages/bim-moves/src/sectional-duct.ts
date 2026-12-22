@@ -6,6 +6,8 @@ import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
 import { sectionalGraphRequest, sectionalPhases } from "./geometry/sectional-motion";
 
 export interface SectionalDuctCheck {
+  readonly search: "quick" | "detailed";
+  readonly evidence: "none" | "height_bound" | "point" | "interval";
   readonly hypotheticalRaiseMm: number;
   readonly doorId: string;
   readonly ductId: string;
@@ -23,10 +25,11 @@ export interface SectionalDuctCheck {
 
 /** Read-only, illustrative coordination check. A hit is local to one phase.
  * Separate seed boxes cannot establish continuity through the phase joins. */
-export function checkSectionalDuct(model: ModelState, doorId: string, ductId: string, hypotheticalRaiseMm = 0): SectionalDuctCheck {
+export function checkSectionalDuct(model: ModelState, doorId: string, ductId: string, hypotheticalRaiseMm = 0, search: SectionalDuctCheck["search"] = "quick"): SectionalDuctCheck {
+  if (search !== "quick" && search !== "detailed") throw new Error("Choose quick or detailed panel travel.");
   const unresolvedPhases: number[] = [];
   const basis = {
-    doorId, ductId, hypotheticalRaiseMm, revision: Number(model.revision), phasesChecked: 0, phasesTotal: 0, unresolvedPhases,
+    doorId, ductId, hypotheticalRaiseMm, search, evidence: "none" as SectionalDuctCheck["evidence"], revision: Number(model.revision), phasesChecked: 0, phasesTotal: 0, unresolvedPhases,
     envelope: null as ReturnType<typeof sectionalEnvelope>,
     scope: "Ideal track, panels against one bare duct only. Assumed 51 mm panels, 8 mm gaps, 25 mm roller offset, 75 mm track depth and a return as long as the door height. Excludes hardware, self-contact and other obstacles.",
   };
@@ -75,6 +78,7 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   // This is a sufficient bound for every interval, including all joins. A zero
   // gap rules out penetration but cannot certify strict separation.
   if (basis.envelope && basis.envelope.verticalGapLowerBoundMm >= 0) {
+    basis.evidence = "height_bound";
     basis.phasesChecked = phases.length;
     if (basis.envelope.verticalGapLowerBoundMm > 0) return { ...basis, state: "separated", contact: null,
       reason: "The continuous height bound covers every phase. The duct stays strictly above the ideal panel sweep." };
@@ -84,7 +88,8 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   // A point can witness a collision, never a clear interval. Replay against all
   // panels at each phase midpoint before attempting the full interval search.
   // If it hits, keep every partially visited phase unresolved in the receipt.
-  for (const probe of [true, false]) {
+  for (const probe of search === "quick" ? [true, false] : [false]) {
+    basis.evidence = probe ? "point" : "interval";
     basis.phasesChecked = 0;
     unresolvedPhases.length = 0;
     for (const [i, phase] of phases.entries()) {
@@ -104,7 +109,9 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
         if (!panel || !band) return unknown("The contact has no matching panel or travel band.");
         const [lo, hi] = phase.sTop, [start, end] = phase.travel;
         const travel = (s: number) => start + (s - lo) * (end - start) / (hi - lo);
-        return { ...basis, state: "blocked", reason: "Witnessed panel contact within this travel band. Earlier travel may be unresolved.",
+        return { ...basis, state: "blocked", reason: probe
+            ? "Contact at one replayed midpoint. Earlier motion remains unresolved. Choose detailed search for interval checks."
+            : "Contact within this interval. Earlier travel may be unresolved.",
           contact: { phase: i + 1, panel, travelBand: [travel(band[0]), travel(band[1])] } };
       }
     }

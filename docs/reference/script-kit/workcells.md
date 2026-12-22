@@ -38,10 +38,10 @@ export default defineScript({
 
 ## workcells.checkSectionalDuct
 
-Check high-lift door panels against one parallel bare rectangular duct on the same level. Reads the complete working model. Reports blocked, separated or not proven. Travel is the fraction of top roller travel from closed to open. Separation requires a strict height gap over the continuous ideal motion. Optional raiseBy is a hypothetical rise in whole millimetres. No edits.
+Check high-lift door panels against one parallel bare rectangular duct on the same level. Reads the complete working model. Reports blocked, separated or not proven. Travel is the fraction of top roller travel from closed to open. Separation requires a strict height gap over the continuous ideal motion. Optional raiseBy is a hypothetical rise in whole millimetres. Quick search first probes phase midpoints for a contact. Detailed search checks intervals from the start and may take longer. Neither guarantees the first hit. The receipt names the evidence and any unresolved phases. No edits.
 
 ```ts
-checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure): Promise<SectionalDuctCheck>
+checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure, search?: "quick" | "detailed"): Promise<SectionalDuctCheck>
 ```
 
 Topics: The Garage, A-109, OH-1, sectional door, overhead door, panel travel, duct collision, high lift, Moves

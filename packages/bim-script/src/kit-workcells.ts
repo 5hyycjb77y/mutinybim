@@ -34,13 +34,13 @@ function checkResolved(engine: typeof import("@permitzip/bim-moves"), ctx: Scrip
 }
 
 export const workcells = {
-  async checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure): Promise<import("@permitzip/bim-moves").SectionalDuctCheck> {
+  async checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure, search: "quick" | "detailed" = "quick"): Promise<import("@permitzip/bim-moves").SectionalDuctCheck> {
     const engine = await import("@permitzip/bim-moves");
     if (raiseBy !== undefined && raiseBy.kind !== "length") throw new Error("Supply a duct rise as a length.");
     const rise = raiseBy === undefined ? 0 : measureIn(raiseBy, "mm");
     if (!Number.isSafeInteger(rise) || rise < 0 || rise > 100_000_000)
       throw new Error("Use a whole, nonnegative millimetre rise.");
-    return onCompleteWorking(ctx, "workcells.checkSectionalDuct", model => engine.checkSectionalDuct(model, doorId, ductId, rise));
+    return onCompleteWorking(ctx, "workcells.checkSectionalDuct", model => engine.checkSectionalDuct(model, doorId, ductId, rise, search));
   },
   /** Inspect the current recorded parking pose. Aligned describes placement,
    * not physical clearance. Any model revision can stale older evidence. */

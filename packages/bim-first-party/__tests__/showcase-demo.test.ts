@@ -897,7 +897,7 @@ describe("createShowcaseDemoModel", () => {
   });
 
   it("replays The Garage against A-109 and distinguishes lifting the duct from losing it", async () => {
-    const { runScript, sliceModel } = await import("@permitzip/bim-script");
+    const { defineScript, runScript, sliceModel, workcells } = await import("@permitzip/bim-script");
     const { default: script } = await import("../../bim-script/examples/the-garage");
     const read = async (input: typeof model) => {
       const output = await runScript(script, { slice: sliceModel(input, { all: true }), values: {}, scriptHash: "sha256:garage" });
@@ -906,11 +906,11 @@ describe("createShowcaseDemoModel", () => {
     const duct = model.elements["showcase-ohdoor-duct-s1"];
     if (duct?.kind !== "run_segment") throw new Error("Missing A-109 duct");
     expect(await read(model)).toMatchObject({ state: "blocked", phasesTotal: 14,
-      phasesChecked: 5, unresolvedPhases: [1, 2, 3, 4, 5],
+      search: "quick", evidence: "point", phasesChecked: 5, unresolvedPhases: [1, 2, 3, 4, 5],
       contact: { phase: 5, panel: "S6 panel", travelBand: [expect.closeTo(0.39616, 4), expect.closeTo(0.39616, 4)] } });
     const raised = { ...duct, start: { ...duct.start, z: duct.start.z + 300 }, end: { ...duct.end, z: duct.end.z + 300 } };
     expect(await read({ ...model, elements: { ...model.elements, [duct.id]: raised } })).toMatchObject({
-      state: "separated", phasesChecked: 14, unresolvedPhases: [], contact: null,
+      state: "separated", evidence: "height_bound", phasesChecked: 14, unresolvedPhases: [], contact: null,
       envelope: { continuous: true, panelTopBoundMm: 3314, ductBottomMm: 3400, verticalGapLowerBoundMm: 86 } });
     const touching = { ...duct, start: { ...duct.start, z: 3514 }, end: { ...duct.end, z: 3514 } };
     expect(await read({ ...model, elements: { ...model.elements, [duct.id]: touching } })).toMatchObject({
@@ -918,6 +918,24 @@ describe("createShowcaseDemoModel", () => {
     const gone = { ...duct, phaseCreated: "phase-existing", phaseDemolished: "phase-new" };
     expect(await read({ ...model, elements: { ...model.elements, [duct.id]: gone } })).toMatchObject({
       state: "not_proven", phasesChecked: 0, reason: expect.stringContaining("construction phase"),
+    });
+    // A single panel initially inside a duct lets detailed search demonstrate
+    // a verified interval without spending the full six-panel search budget.
+    const door = model.elements["showcase-ohdoor-door"];
+    if (door?.kind !== "opening") throw new Error("Missing A-109 door");
+    const one = { ...door, values: { ...door.values, "architecture.sectional_section_count": 1 } };
+    const low = { ...duct, start: { ...duct.start, y: 50085, z: 1200 }, end: { ...duct.end, y: 50085, z: 1200 } };
+    const trial = { ...model, elements: { ...model.elements, [duct.id]: low, [door.id]: one } };
+    const report = defineScript({
+      kind: "report", reads: { all: true }, parameters: {},
+      async run(ctx) {
+        const result = await workcells.checkSectionalDuct(ctx, one.id, low.id, undefined, "detailed");
+        ctx.report("Detailed", { ...result });
+      },
+    });
+    const detailed = await runScript(report, { slice: sliceModel(trial, { all: true }), values: {}, scriptHash: "sha256:garage-detail" });
+    expect(detailed.report?.[0]?.value).toMatchObject({
+      state: "blocked", search: "detailed", evidence: "interval", contact: { phase: 1, panel: "S1 panel" },
     });
     const elements = { ...model.elements };
     delete elements[duct.id];

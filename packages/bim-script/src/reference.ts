@@ -4340,6 +4340,8 @@ export type SavedSliderStatus =
   | { readonly state: "aligned" | "needs-realignment"; readonly childId: string; readonly attachment: StraightSliderAttachment;
       readonly resolution: Extract<SliderResolution, { state: "resolved" }>; readonly expected: SliderPlacement; readonly actual: SliderPlacement };
 export interface SectionalDuctCheck {
+  readonly search: "quick" | "detailed";
+  readonly evidence: "none" | "height_bound" | "point" | "interval";
   readonly hypotheticalRaiseMm: number;
   readonly doorId: string;
   readonly ductId: string;
