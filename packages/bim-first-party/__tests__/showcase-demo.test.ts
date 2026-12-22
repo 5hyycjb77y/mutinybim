@@ -861,7 +861,11 @@ describe("createShowcaseDemoModel", () => {
       contact: { panel: "S6 panel", travelBand: [expect.any(Number), expect.any(Number)] } });
     const raised = { ...duct, start: { ...duct.start, z: duct.start.z + 300 }, end: { ...duct.end, z: duct.end.z + 300 } };
     expect(await read({ ...model, elements: { ...model.elements, [duct.id]: raised } })).toMatchObject({
-      state: "not_proven", phasesChecked: 14, unresolvedPhases: [], contact: null });
+      state: "separated", phasesChecked: 14, unresolvedPhases: [], contact: null,
+      envelope: { continuous: true, panelTopBoundMm: 3314, ductBottomMm: 3400, verticalGapLowerBoundMm: 86 } });
+    const touching = { ...duct, start: { ...duct.start, z: 3514 }, end: { ...duct.end, z: 3514 } };
+    expect(await read({ ...model, elements: { ...model.elements, [duct.id]: touching } })).toMatchObject({
+      state: "not_proven", envelope: { verticalGapLowerBoundMm: 0 } });
     const elements = { ...model.elements };
     delete elements[duct.id];
     expect(await read({ ...model, elements })).toMatchObject({ state: "not_proven", phasesChecked: 0, contact: null });

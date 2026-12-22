@@ -3017,8 +3017,8 @@ export default defineScript({
   },
   {
     name: "workcells.checkSectionalDuct",
-    summary: "Check high-lift door panels against one parallel bare rectangular duct on the same level. Reads the complete working model. Reports a witnessed hit or not proven. Travel is the fraction of top roller travel from closed to open. Separate phases cannot establish continuity.",
-    signature: "checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string): Promise<SectionalDuctCheck>",
+    summary: "Check high-lift door panels against one parallel bare rectangular duct on the same level. Reads the complete working model. Reports blocked, separated or not proven. Travel is the fraction of top roller travel from closed to open. Separation requires a strict height gap over the continuous ideal motion. Optional raiseBy is a hypothetical rise in whole millimetres. No edits.",
+    signature: "checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure): Promise<SectionalDuctCheck>",
     example: workcellLayout(`    const r = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
     ctx.report("Garage panel travel", { ...r });`),
     topics: ["The Garage", "A-109", "OH-1", "sectional door", "overhead door", "panel travel", "duct collision", "high lift", "Moves"],

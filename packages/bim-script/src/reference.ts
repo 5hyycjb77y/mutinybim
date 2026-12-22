@@ -4027,11 +4027,13 @@ export type SavedSliderStatus =
   | { readonly state: "aligned" | "needs-realignment"; readonly childId: string; readonly attachment: StraightSliderAttachment;
       readonly resolution: Extract<SliderResolution, { state: "resolved" }>; readonly expected: SliderPlacement; readonly actual: SliderPlacement };
 export interface SectionalDuctCheck {
+  readonly hypotheticalRaiseMm: number;
   readonly doorId: string;
   readonly ductId: string;
   readonly revision: number;
   readonly scope: string;
-  readonly state: "blocked" | "not_proven";
+  readonly state: "blocked" | "separated" | "not_proven";
+  readonly envelope: { continuous: true; panelTopBoundMm: number; ductBottomMm: number; verticalGapLowerBoundMm: number } | null;
   readonly reason: string;
   readonly phasesChecked: number;
   readonly phasesTotal: number;

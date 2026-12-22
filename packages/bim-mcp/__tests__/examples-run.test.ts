@@ -47,6 +47,10 @@ describe("examples: every showcase script runs through the core tools", () => {
       state: "blocked", doorId: "showcase-ohdoor-door", ductId: "showcase-ohdoor-duct-s1",
       phasesTotal: 14, contact: { panel: "S6 panel" },
     });
+    expect(result.report?.[1]?.value).toMatchObject({
+      state: "separated", hypotheticalRaiseMm: 300, phasesChecked: 14, contact: null,
+      envelope: { continuous: true, verticalGapLowerBoundMm: 86 },
+    });
   }, 60000);
 
   it("duplicate-review surfaces both footprint hits and a reversed pipe overlap automatically", async () => {

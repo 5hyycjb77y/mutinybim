@@ -1,4 +1,5 @@
 import { canonicalJson, savedSliderStatus, sha256HexOf, type ModelState, type PartInstance, type ResolvedSlider, type SavedSliderStatus, type SliderResolution } from "@permitzip/bim-kernel";
+import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { MoveAnswer } from "@permitzip/bim-moves";
 import type { ScriptContext } from "./context";
 import { onCompleteWorking, onUneditedInput } from "./working";
@@ -33,9 +34,13 @@ function checkResolved(engine: typeof import("@permitzip/bim-moves"), ctx: Scrip
 }
 
 export const workcells = {
-  async checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string): Promise<import("@permitzip/bim-moves").SectionalDuctCheck> {
+  async checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure): Promise<import("@permitzip/bim-moves").SectionalDuctCheck> {
     const engine = await import("@permitzip/bim-moves");
-    return onCompleteWorking(ctx, "workcells.checkSectionalDuct", model => engine.checkSectionalDuct(model, doorId, ductId));
+    if (raiseBy !== undefined && raiseBy.kind !== "length") throw new Error("Supply a duct rise as a length.");
+    const rise = raiseBy === undefined ? 0 : measureIn(raiseBy, "mm");
+    if (!Number.isSafeInteger(rise) || rise < 0 || rise > 100_000_000)
+      throw new Error("Use a whole, nonnegative millimetre rise.");
+    return onCompleteWorking(ctx, "workcells.checkSectionalDuct", model => engine.checkSectionalDuct(model, doorId, ductId, rise));
   },
   /** Inspect the current recorded parking pose. Aligned describes placement,
    * not physical clearance. Any model revision can stale older evidence. */

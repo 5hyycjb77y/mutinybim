@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementLevel, elementTypeValue, hostLineOf, isLiveElement, openingSillMm, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
 import { solveGraph } from "./geometry/joint-graph";
+import { sectionalEnvelope } from "./geometry/sectional-envelope";
 import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
 import { sectionalGraphRequest, sectionalPhases } from "./geometry/sectional-motion";
 
 export interface SectionalDuctCheck {
+  readonly hypotheticalRaiseMm: number;
   readonly doorId: string;
   readonly ductId: string;
   readonly revision: number;
   readonly scope: string;
-  readonly state: "blocked" | "not_proven";
+  readonly state: "blocked" | "separated" | "not_proven";
+  readonly envelope: { continuous: true; panelTopBoundMm: number; ductBottomMm: number; verticalGapLowerBoundMm: number } | null;
   readonly reason: string;
   readonly phasesChecked: number;
   readonly phasesTotal: number;
@@ -19,11 +22,12 @@ export interface SectionalDuctCheck {
 
 /** Read-only, illustrative coordination check. A hit is local to one phase.
  * Separate seed boxes cannot establish continuity through the phase joins. */
-export function checkSectionalDuct(model: ModelState, doorId: string, ductId: string): SectionalDuctCheck {
+export function checkSectionalDuct(model: ModelState, doorId: string, ductId: string, hypotheticalRaiseMm = 0): SectionalDuctCheck {
   const unresolvedPhases: number[] = [];
   const basis = {
-    doorId, ductId, revision: Number(model.revision), phasesChecked: 0, phasesTotal: 0, unresolvedPhases,
-    scope: "Panels against one bare duct only. Assumed 51 mm panels, 8 mm gaps, 25 mm roller offset, 75 mm track depth and a return as long as the door height. Hardware and phase joins excluded.",
+    doorId, ductId, hypotheticalRaiseMm, revision: Number(model.revision), phasesChecked: 0, phasesTotal: 0, unresolvedPhases,
+    envelope: null as ReturnType<typeof sectionalEnvelope>,
+    scope: "Ideal track, panels against one bare duct only. Assumed 51 mm panels, 8 mm gaps, 25 mm roller offset, 75 mm track depth and a return as long as the door height. Excludes hardware, self-contact and other obstacles.",
   };
   const unknown = (reason: string): SectionalDuctCheck => ({ ...basis, state: "not_proven", reason, contact: null });
   const e = model.elements, door = e[doorId], duct = e[ductId];
@@ -47,7 +51,11 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   if (!(length > 0) || a.z !== b.z || (b.x - a.x) * dy !== (b.y - a.y) * dx)
     return unknown("Use a horizontal segment parallel to the door wall.");
   const x = (a.x + b.x) / 2 - line.start.x, y = (a.y + b.y) / 2 - line.start.y;
-  const z = a.z - wallBaseAtMm(wall, door.offset) - openingSillMm(door, e);
+  const base = wallBaseAtMm(wall, door.offset), sill = openingSillMm(door, e);
+  if (!Number.isSafeInteger(hypotheticalRaiseMm) || hypotheticalRaiseMm < 0 || hypotheticalRaiseMm > 100_000_000)
+    return unknown("Use a whole, nonnegative millimetre rise.");
+  const center = a.z + hypotheticalRaiseMm;
+  const z = center - base - sill;
   const span = Math.hypot(b.x - a.x, b.y - a.y);
   if (![span, size.width, size.height].every(v => Number.isFinite(v) && v > 0)
     || ![x, y, z, length, door.offset].every(Number.isFinite)) return unknown("Check the duct dimensions and wall placement.");
@@ -57,6 +65,7 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   const spec = { openingWidthMm: door.width, openingHeightMm: door.height, sections, trackRadiusMm: radius,
     highLiftMm: lift, horizontalRunMm: door.height, trackLineYMm: line.widthMm / 2 + 37.5,
     panelThicknessMm: 51, rollerToPanelFaceMm: 25, panelGapMm: 8 };
+  if (Number.isSafeInteger(a.z)) basis.envelope = sectionalEnvelope(spec, center, size.height, base, sill);
   const phases = sectionalPhases(spec);
   basis.phasesTotal = phases.length;
   for (const [i, phase] of phases.entries()) {
@@ -69,6 +78,8 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
     const hit = result.hit === null ? undefined : result.cells[result.hit];
     if (result.open.length || (hit && hit.outcome !== "contact")) unresolvedPhases.push(i + 1);
     if (hit?.outcome === "contact" && hit.pair !== null) {
+      if (basis.envelope && basis.envelope.verticalGapLowerBoundMm > 0)
+        return unknown("The replay and vertical bound disagree. Check the track and duct inputs.");
       const pair = request.graph.pairs[hit.pair];
       const panel = pair && request.graph.bodies[pair[0]]?.id;
       const band = hit.drivers[0];
@@ -79,6 +90,9 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
         contact: { phase: i + 1, panel, travelBand: [travel(band[0]), travel(band[1])] } };
     }
   }
+  if (basis.envelope && basis.envelope.verticalGapLowerBoundMm > 0 && !unresolvedPhases.length)
+    return { ...basis, state: "separated", contact: null,
+      reason: "The duct stays strictly above the entire ideal panel sweep, including track transitions." };
   return unknown(unresolvedPhases.length ? "Some phase checks remain unresolved."
-    : "No contact in the individual phases. Continuous travel across their joins remains unproved.");
+    : "No witnessed contact. The height bound does not establish separation over the entire motion.");
 }
