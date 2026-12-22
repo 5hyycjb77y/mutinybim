@@ -90,8 +90,8 @@ describe("#1226 structure against structure: the precast bay example", () => {
     expect(rules.map((r) => r.id)).toEqual(["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"]);
     expect(rules.map((r) => r.severity)).toEqual(["error", "error", "warning"]);
     expect(rules[1]!.parameters).toEqual(expect.arrayContaining(["min_bearing_in = 3 in", "span_ratio = 180 ratio", "seat_gap_in = 1 in"]));
-    // The free-end rule has no settings of its own: what counts as a seat is set on struct.bearing_length.
-    expect(rules[2]!.parameters).toEqual([]);
+    // Only the review list lives here. Seat settings remain on struct.bearing_length.
+    expect(rules[2]!.parameters).toEqual(["candidate_part_ids = "]);
     expect(rules[2]!.limits).toMatch(/set on struct\.bearing_length \(seat_gap_in, end_zone_in, check_steel\)/);
   });
 
@@ -282,7 +282,7 @@ describe("#1226 struct.bearing_length", () => {
   it("one short of the column the load path counts is a bearing error; an end on nothing is a warning under its own rule id", async () => {
     const result = await check(shortAndFree);
     expect(brief(result())).toEqual([
-      "struct.beam_end_unsupported: B-2 bears on nothing at its end: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: B-2 has no verified support at its end. Check for a missing seat, connection or cantilever.",
       "struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path counts it, but nothing carries it",
     ]);
     // One severity per rule id: accepting the free end's warning can never hide a bearing error at the same end.
@@ -321,8 +321,8 @@ describe("#1226 struct.bearing_length", () => {
       },
     });
     expect(report<string[]>((await exec(empty(), raised(null))).output, "found")).toEqual([
-      "struct.beam_end_unsupported: B-1 bears on nothing at its end: no seat, no member it frames into, no column under it",
-      "struct.beam_end_unsupported: B-1 bears on nothing at its start: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: B-1 has no verified support at its end. Check for a missing seat, connection or cantilever.",
+      "struct.beam_end_unsupported: B-1 has no verified support at its start. Check for a missing seat, connection or cantilever.",
     ]);
     expect(report<string[]>((await exec(empty(), raised(2))).output, "found")).toEqual([]);
   });
@@ -482,15 +482,15 @@ describe("sloped beams with plumb ends", () => {
   it("a shallow girder cannot borrow depth from beyond a sloping end", async () => {
     // Each flush girder stops 30 mm above the joist bottom. Its far edge is 64 mm beyond the cut.
     expect(await inspect(-1500, 0, 0, 170)).toEqual([
-      "struct.beam_end_unsupported: J bears on nothing at its end: no seat, no member it frames into, no column under it",
-      "struct.beam_end_unsupported: J bears on nothing at its start: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: J has no verified support at its end. Check for a missing seat, connection or cantilever.",
+      "struct.beam_end_unsupported: J has no verified support at its start. Check for a missing seat, connection or cantilever.",
     ]);
   });
 
   it("still warns when neither girder meets the beam", async () => {
     expect(await inspect(-100, -50)).toEqual([
-      "struct.beam_end_unsupported: J bears on nothing at its end: no seat, no member it frames into, no column under it",
-      "struct.beam_end_unsupported: J bears on nothing at its start: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: J has no verified support at its end. Check for a missing seat, connection or cantilever.",
+      "struct.beam_end_unsupported: J has no verified support at its start. Check for a missing seat, connection or cantilever.",
     ]);
   });
 });
