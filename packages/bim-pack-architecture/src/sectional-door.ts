@@ -1,9 +1,7 @@
 import { elementTypeValue, type BimElement, type ClassSolidPart, type ClassSolidsRow, type KindSolidContext } from "@permitzip/bim-kernel";
 import { box, frame, holeOf } from "./opening-body";
-import { sectionalBackroomMm, SECTIONAL_TRACK_DEPTH_MM, SECTIONAL_TRACK_WIDTH_MM } from "./opening-dimensions";
+import { sectionalBackroomMm, SECTIONAL_TRACK, SECTIONAL_TRACK_WIDTH_MM } from "./opening-dimensions";
 
-const PANEL_GAP_MM = 8;
-const TRACK_HEIGHT_MM = 75;
 
 function positive(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
@@ -22,8 +20,8 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
   frame(h, h.lo, panels);
   const panelHeight = el.height / sectionCount;
   for (let index = 0; index < sectionCount; index += 1) {
-    const low = h.lo + index * panelHeight + PANEL_GAP_MM / 2;
-    const high = h.lo + (index + 1) * panelHeight - PANEL_GAP_MM / 2;
+    const low = h.lo + index * panelHeight + SECTIONAL_TRACK.panelGapMm / 2;
+    const high = h.lo + (index + 1) * panelHeight - SECTIONAL_TRACK.panelGapMm / 2;
     if (high > low) panels.push(box(h, h.a, h.b, -wallHalf, wallHalf, low, high));
   }
   const headroom = positive(elementTypeValue(ctx.elements, el, "architecture.keep_out_headroom_mm"), 450);
@@ -33,8 +31,8 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
   const lift = positive(elementTypeValue(ctx.elements, el, "architecture.sectional_high_lift_mm"), 0);
   const radius = positive(elementTypeValue(ctx.elements, el, "architecture.sectional_track_radius_mm"), 0);
   const specified = elementTypeValue(ctx.elements, el, "architecture.sectional_lift_type") === "high_lift" && lift > 0 && radius > 0;
-  const trackTop = h.hi + (specified ? lift + radius + TRACK_HEIGHT_MM / 2 : Math.max(0, headroom - 270));
-  const trackBase = trackTop - TRACK_HEIGHT_MM;
+  const trackTop = h.hi + (specified ? lift + radius + SECTIONAL_TRACK.rollerInsetMm : Math.max(0, headroom - 270));
+  const trackBase = trackTop - SECTIONAL_TRACK.depthMm;
   // Same side as the fixed keep-out zones. Keep prism outlines counterclockwise on either face.
   const inside = el.values?.["host.side"] === -1 ? -1 : 1;
   for (const at of [h.a - SECTIONAL_TRACK_WIDTH_MM, h.b]) {
@@ -43,7 +41,7 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
       const far = inside * (wallHalf + depth);
       return box(h, at, at + SECTIONAL_TRACK_WIDTH_MM, Math.min(near, far), Math.max(near, far), bottom, top);
     };
-    panels.push(track(SECTIONAL_TRACK_DEPTH_MM, h.lo, trackBase), track(backroom, trackBase, trackTop));
+    panels.push(track(SECTIONAL_TRACK.depthMm, h.lo, trackBase), track(backroom, trackBase, trackTop));
   }
   return panels;
 }

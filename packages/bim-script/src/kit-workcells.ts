@@ -1,4 +1,5 @@
 import { canonicalJson, savedSliderStatus, sha256HexOf, type ModelState, type PartInstance, type ResolvedSlider, type SavedSliderStatus, type SliderResolution } from "@permitzip/bim-kernel";
+import { SECTIONAL_TRACK } from "@permitzip/bim-pack-architecture";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { MoveAnswer } from "@permitzip/bim-moves";
 import type { ScriptContext } from "./context";
@@ -40,7 +41,7 @@ export const workcells = {
     const rise = raiseBy === undefined ? 0 : measureIn(raiseBy, "mm");
     if (!Number.isSafeInteger(rise) || rise < 0 || rise > 100_000_000)
       throw new Error("Use a whole, nonnegative millimetre rise.");
-    return onCompleteWorking(ctx, "workcells.checkSectionalDuct", model => engine.checkSectionalDuct(model, doorId, ductId, rise, search));
+    return onCompleteWorking(ctx, "workcells.checkSectionalDuct", model => engine.checkSectionalDuct(model, doorId, ductId, SECTIONAL_TRACK, rise, search));
   },
   /** Inspect the current recorded parking pose. Aligned describes placement,
    * not physical clearance. Any model revision can stale older evidence. */

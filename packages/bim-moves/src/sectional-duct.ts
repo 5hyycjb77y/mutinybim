@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, elementTypeValue, hostLineOf, isLiveElement, openingFillOffsetMm, openingSillMm, organizationOf, phasesCoexist, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
+import { elementLevel, elementTypeValue, fineLengthText, hostLineOf, isLiveElement, openingFillOffsetMm, openingSillMm, organizationOf, phasesCoexist, unitSystemOf, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
 import { solveGraph } from "./geometry/joint-graph";
 import { sectionalEnvelope } from "./geometry/sectional-envelope";
 import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
@@ -23,15 +23,26 @@ export interface SectionalDuctCheck {
   readonly contact: { phase: number; panel: string; travelBand: readonly [number, number] } | null;
 }
 
+/** Supplied by the owner of the fixed geometry. Moves stays independent of
+ * the authoring pack and does not assume a particular track section. */
+interface SectionalTrack {
+  readonly depthMm: number;
+  readonly rollerInsetMm: number;
+  readonly panelGapMm: number;
+  readonly minimumReturnMm: (heightMm: number, radiusMm: number) => number;
+}
+
 /** Read-only, illustrative coordination check. A hit is local to one phase.
  * Separate seed boxes cannot establish continuity through the phase joins. */
-export function checkSectionalDuct(model: ModelState, doorId: string, ductId: string, hypotheticalRaiseMm = 0, search: SectionalDuctCheck["search"] = "quick"): SectionalDuctCheck {
+export function checkSectionalDuct(model: ModelState, doorId: string, ductId: string, track: SectionalTrack, hypotheticalRaiseMm = 0, search: SectionalDuctCheck["search"] = "quick"): SectionalDuctCheck {
   if (search !== "quick" && search !== "detailed") throw new Error("Choose quick or detailed panel travel.");
   const unresolvedPhases: number[] = [];
+  const dimension = (mm: number) => fineLengthText(mm, unitSystemOf(model));
+  const panelThicknessMm = 51, rollerToPanelFaceMm = 25;
   const basis = {
     doorId, ductId, hypotheticalRaiseMm, search, evidence: "none" as SectionalDuctCheck["evidence"], revision: Number(model.revision), phasesChecked: 0, phasesTotal: 0, unresolvedPhases,
     envelope: null as ReturnType<typeof sectionalEnvelope>,
-    scope: "Ideal track, panels against one bare duct only. Assumed 51 mm panels, 8 mm gaps, 25 mm roller offset, 75 mm track depth and a return as long as the door height. Excludes hardware, self-contact and other obstacles.",
+    scope: `Ideal track, panels against one bare duct only. Assumed ${dimension(panelThicknessMm)} panels, ${dimension(track.panelGapMm)} gaps, ${dimension(rollerToPanelFaceMm)} roller offset, ${dimension(track.depthMm)} track depth and a return as long as the door height. Excludes hardware, self-contact and other obstacles.`,
   };
   const unknown = (reason: string): SectionalDuctCheck => ({ ...basis, state: "not_proven", reason, contact: null });
   const e = model.elements, door = e[doorId], duct = e[ductId];
@@ -51,12 +62,9 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   if (value("lift_type") !== "high_lift" || typeof sections !== "number" || !Number.isInteger(sections)
     || sections < 1 || sections > 6 || typeof radius !== "number" || typeof lift !== "number"
     || ![radius, lift, door.width, door.height, line.widthMm].every(v => Number.isFinite(v) && v > 0)
-    || door.height / sections <= 8) return unknown("Supply a high-lift track radius, lift and one to six sections.");
-  // The drawn return starts on the wall face. The vertical roller is half
-  // a track depth inside that face and the quarter turn adds one radius.
-  const rollerInset = 75 / 2;
+    || door.height / sections <= track.panelGapMm) return unknown("Supply a high-lift track radius, lift and one to six sections.");
   const backroom = elementTypeValue(e, door, "architecture.keep_out_backroom_mm");
-  if (typeof backroom !== "number" || !Number.isFinite(backroom) || backroom < rollerInset + radius + door.height)
+  if (typeof backroom !== "number" || !Number.isFinite(backroom) || backroom < track.minimumReturnMm(door.height, radius))
     return unknown("Verify the modeled backroom covers the track bend and full horizontal return.");
   const dx = line.end.x - line.start.x, dy = line.end.y - line.start.y, length = Math.hypot(dx, dy);
   const across = openingFillOffsetMm(door) ?? 0;
@@ -77,8 +85,8 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
     center: [((x * dx + y * dy) / length - door.offset) / 1000, side * ((y * dx - x * dy) / length - across) / 1000, z / 1000],
     half: [span / 2000, size.width / 2000, size.height / 2000] } };
   const spec = { openingWidthMm: door.width, openingHeightMm: door.height, sections, trackRadiusMm: radius,
-    highLiftMm: lift, horizontalRunMm: door.height, trackLineYMm: line.widthMm / 2 + rollerInset,
-    panelThicknessMm: 51, rollerToPanelFaceMm: 25, panelGapMm: 8 };
+    highLiftMm: lift, horizontalRunMm: door.height, trackLineYMm: line.widthMm / 2 + track.rollerInsetMm,
+    panelThicknessMm, rollerToPanelFaceMm, panelGapMm: track.panelGapMm };
   if (Number.isSafeInteger(a.z)) basis.envelope = sectionalEnvelope(spec, center, size.height, base, sill);
   const phases = sectionalPhases(spec);
   basis.phasesTotal = phases.length;
