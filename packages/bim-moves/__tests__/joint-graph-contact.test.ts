@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+// @mutinybim-bare-kernel — joint evidence must replay without installed add-ons.
 // Finding a contact point when two bodies overlap away from their centres. The reader has always
 // been able to check such a point; the solver used to miss it and run out of leaves (not_proven).
 // Metres and degrees. Expected overlap comes from separating-axis arithmetic written here, not

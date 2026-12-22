@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+// @mutinybim-bare-kernel — joint evidence must replay without installed add-ons.
 // Search side of the joint graph: determinism, budgets, sampling and failure detail.
 // Metres and degrees; solver axes east, north, up.
 import { sampleGraph, solveGraph } from "../src/geometry/joint-graph";

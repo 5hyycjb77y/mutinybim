@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+// @mutinybim-bare-kernel — joint evidence must replay without installed add-ons.
 // Mechanisms as data: a wheel, a stage lift and a bent tube, each a plain
 // GraphRequest from joint-graph-fixtures.ts. No solver code changes. Every
 // answer is replayed from JSON against an independently built request.

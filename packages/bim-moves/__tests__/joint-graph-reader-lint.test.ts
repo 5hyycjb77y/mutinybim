@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+// @mutinybim-bare-kernel — joint evidence must replay without installed add-ons.
 import {
   auditGraph, graphRoute, readGraph, type GraphRequest, type GraphWitness, type Segment3,
 } from "../src/geometry/joint-graph-witness";

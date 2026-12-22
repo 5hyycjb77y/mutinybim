@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+// @mutinybim-bare-kernel — joint evidence must replay without installed add-ons.
 // Reader-only: this file never imports the solver. Every witness comes from the
 // stored fixture (see its "generated" note); every expected request is rebuilt
 // here, independently, the way cases.cjs builds it from holiday-wheel.ts.

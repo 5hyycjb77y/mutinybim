@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// @mutinybim-bare-kernel — joint evidence must replay without installed add-ons.
 /** Adversarial probes against the claim "describe a mechanism as data ->
  * trustworthy Clear / Blocked / Not proven". Every probe lands in one of:
  * rejected input, unproven scope (not_proven), witnessed hit (blocked and the
