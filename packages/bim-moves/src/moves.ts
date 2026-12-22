@@ -212,16 +212,17 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
     const floor = placedFloor(els, e, byName);
     const span = floor.layer === null && resolvedColumnSpan(els, e, floor.floorMm);
     if (!span || (span.topLevelId && span.heightMm < 300)) return unknown("column-span-not-bounded");
-    // A classed column with no class body (every plain or outlined column the script kit draws) is the kernel's own.
-    if (e.classId && classSolidsOf(e,{elements:els,floorMm:floor.floorMm},activeClassRegistry(),"check")===null)
-      return kernelDrawnMember(els,e,byName,Boolean(span.topLevelId));
+    // A legacy concrete column can carry the same outline, cuts and top tie
+    // without a class. Resolve both through the same evidence check.
+    const drawn = e.classId
+      ? classSolidsOf(e,{elements:els,floorMm:floor.floorMm},activeClassRegistry(),"check")===null
+      : e.material==="concrete";
+    if (drawn) return kernelDrawnMember(els,e,byName,Boolean(span.topLevelId));
   }
-  if (e.kind==="column" && (e.material!=="concrete" || e.classId) ||
-    e.kind!=="wall" && e.kind!=="slab" && e.kind!=="column")
+  if (e.kind!=="wall" && e.kind!=="slab")
     return outerBox(moveClassEnvelope(m,e),"registered-whole-solid-envelope","unsupported-physical-record:"+e.kind);
   const s=elementShape(els,e,byName);
   if(!s || s.layer !== undefined) return unknown("world-geometry-not-resolved");
-  if(e.kind==="column") return parts(s.pieces(),"exact","rectangular-column");
   const cut=hostedIds(els, e.id).length > 0;
   return parts(s.pieces(),cut?"outer":"exact",cut?"uncut-host-envelope":e.kind==="slab"?"flat-slab-with-authored-holes":"plain-wall");
 }

@@ -152,3 +152,13 @@ it("runs the inspection gauge example: clear at 900, blocked both ways at 1000, 
   expect(outB!.contacts[0]!.id).toBe("gauge-brace");
   expect(inB!.fingerprint).not.toBe(inA!.fingerprint);
 });
+
+it("does not upgrade an outlined concrete column to certain contact just because its optional class is absent", async () => {
+  const m = await drawn((ctx, level) => column({ outline: H })(ctx, level, 1000, 0));
+  const member = m.elements.member!;
+  if (member.kind !== "column") throw new Error("expected column");
+  const { classId: _class, ...legacy } = member;
+  expect(legacy.material).toBe("concrete");
+  const answer = await ask({ ...m, elements: { ...m.elements, member: legacy } });
+  expect(answer).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["member"] });
+});
