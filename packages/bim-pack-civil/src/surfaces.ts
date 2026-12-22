@@ -388,15 +388,29 @@ interface IndexedTinTri {
   readonly maxY: number;
 }
 
+interface GradingEvaluator extends SurfaceEvaluator {
+  facesIn(box: SurfaceBoundsMm): readonly IndexedTinTri[];
+}
+
+// Records are replaced on edit. Use their identity, not the surface ID, so
+// the kernel's sampler and Civil's face queries share the same triangle grid.
+const gradingIndexes = new WeakMap<BimElement, GradingEvaluator>();
+
 /**
  * Spatially-indexed `SurfaceEvaluator` for a `civil.grading_surface` TIN:
  * answers `elevationAt(xMm, yMm)` and `slopeAt(xMm, yMm)` in O(1) average time
  * via a uniform 2D triangle grid, powering kernel `querySurfaceElevation`,
  * `sampleSurfaceAlongPath`, and `"terrain"` surface binding.
  */
-export function gradingSurfaceQuery(el: BimElement): (SurfaceEvaluator & {
-  facesIn(box: SurfaceBoundsMm): readonly IndexedTinTri[];
-}) | null {
+export function gradingSurfaceQuery(el: BimElement): GradingEvaluator | null {
+  const cached = gradingIndexes.get(el);
+  if (cached) return cached;
+  const result = buildGradingIndex(el);
+  if (result) gradingIndexes.set(el, result);
+  return result;
+}
+
+function buildGradingIndex(el: BimElement): GradingEvaluator | null {
   const decoded = decodeGradingRecord(el);
   if (!decoded.ok) return null;
   const pts = surfacePointsMm(decoded.surface);
