@@ -615,16 +615,6 @@
       "count": 4
     }
   },
-  "packages/bim-editor/src/editor/proposals/AgentProposalQueue.tsx": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
-    }
-  },
-  "packages/bim-editor/src/editor/proposals/use-agent-proposal-queue.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "packages/bim-editor/src/editor/pull-requests/PullRequestRules.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
