@@ -1,5 +1,6 @@
 import { z } from "zod"
 import {
+  isReadonlyArray,
   approvalEvaluator,
   MERGE_CONFLICT_WORDS_MAX,
   SCOPE_WORDS_MAX,
@@ -213,14 +214,14 @@ export type ProposalReview = "pending" | "waiting" | "partly_approved" | "approv
  * landing only. A host may omit decision details, even for an open proposal.
  */
 export function proposalReview({ conflicts, parts }: ProposalEvidence): ProposalReview {
-  if (!Array.isArray(conflicts)) return "pending"
+  if (!isReadonlyArray(conflicts)) return "pending"
   if (conflicts.length) return "conflict"
-  if (!Array.isArray(parts) || !parts.length) return "pending"
+  if (!isReadonlyArray(parts) || !parts.length) return "pending"
   let waiting = false
   let approved = false
   let declined = false
   for (const part of parts) {
-    if (!Array.isArray(part?.approvers) || !part.approvers.length) return "pending"
+    if (!isReadonlyArray(part?.approvers) || !part.approvers.length) return "pending"
     let hasApproval = false
     let needsDecision = false
     let hasDecline = false
