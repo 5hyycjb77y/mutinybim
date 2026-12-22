@@ -165,6 +165,17 @@ const PORT_LENGTHS: ReadonlySet<string> = new Set(["NominalWidth", "NominalHeigh
 /** The unit a connector counts its design flow in, by what it connects to: what the exporter writes `VolumetricFlowRate` from. */
 const PORT_FLOW_UNIT: Readonly<Record<string, UnitCode>> = { duct: "cfm", pipe: "gpm" };
 
+/**
+ * A pipe connector whose system counts something other than gallons per minute: the exporter writes its number as the
+ * property a pipe carries it in (#1315). Fixture units are plain numbers; a gas load is a power, read back as MBH.
+ */
+const PORT_PIPE_LOADS: readonly { readonly name: string; readonly unit: UnitCode | null }[] = [
+  { name: "SupplyFixtureUnits", unit: null },
+  { name: "DrainageFixtureUnits", unit: null },
+  { name: "GasLoad", unit: "MBH" },
+];
+const PORT_PIPE_LOAD_SETS: ReadonlySet<string> = new Set(["MutinyBIM_FixtureUnits", "MutinyBIM_Run"]);
+
 const SI_PREFIX: Readonly<Record<string, number>> = {
   EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 10,
   DECI: 1e-1, CENTI: 1e-2, MILLI: 1e-3, MICRO: 1e-6, NANO: 1e-9, PICO: 1e-12, FEMTO: 1e-15, ATTO: 1e-18,
@@ -1298,19 +1309,21 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
    * the project's). A plain value, or a bounded value's set point (else its two bounds when they agree). Many ports
    * may share one set.
    */
-  const portSets = (pid: number): ReadEntity[] =>
+  /** A port's standard property sets, or the sets named in `named`. */
+  const portSets = (pid: number, named?: ReadonlySet<string>): ReadEntity[] =>
     (psetsOf.get(pid) ?? []).flatMap((p) => {
       const set = file.entities.get(p);
-      return set?.type === "IFCPROPERTYSET" && (str(set.args[2]) ?? "").startsWith(PORT_SETS) ? [set] : [];
+      const name = set?.type === "IFCPROPERTYSET" ? (str(set.args[2]) ?? "") : null;
+      return set && name !== null && (named ? named.has(name) : name.startsWith(PORT_SETS)) ? [set] : [];
     });
   /** What a port's standard property sets say it connects to, when they all say the same. Null: none says, or they disagree. */
   const portSetConnects = (pid: number): string | null => {
     const said = new Set(portSets(pid).flatMap((set) => PORT_SET_CONNECTS.find(([end]) => (str(set.args[2]) ?? "").endsWith(end))?.[1] ?? []));
     return said.size === 1 ? ([...said][0] ?? null) : null;
   };
-  const portNumbers = (pid: number): ReadonlyMap<string, { readonly value: number; readonly unit: ReadEntity | undefined; readonly named: boolean }> => {
+  const portNumbers = (pid: number, named?: ReadonlySet<string>): ReadonlyMap<string, { readonly value: number; readonly unit: ReadEntity | undefined; readonly named: boolean }> => {
     const out = new Map<string, { value: number; unit: ReadEntity | undefined; named: boolean }>();
-    for (const set of portSets(pid)) {
+    for (const set of portSets(pid, named)) {
       for (const propId of refs(set.args[4])) {
         const prop = file.entities.get(propId);
         const key = prop ? str(prop.args[0]) : null;
@@ -1376,8 +1389,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       const perUnit = n.named ? lengthUnitScale(file, n.unit) : scale;
       return perUnit === null ? undefined : n.value * perUnit;
     };
-    const inSI = (key: string, type: string): number | undefined => {
-      const n = numbers.get(key);
+    const inSI = (key: string, type: string, from = numbers): number | undefined => {
+      const n = from.get(key);
       if (!n) return undefined;
       const factor = n.named ? siFactor(file, n.unit) : projectUnit(type);
       return factor === null ? undefined : n.value * factor;
@@ -1395,6 +1408,15 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const flowUnit = PORT_FLOW_UNIT[domain ?? ""];
     const flow = flowUnit ? inSI("VolumetricFlowRate", "VOLUMETRICFLOWRATEUNIT") : undefined;
     if (flowUnit && flow !== undefined) rated.flow = Math.round(fromSI(flow, flowUnit) * 1e6) / 1e6;
+    else if (domain === "pipe") {
+      const loads = portNumbers(pid, PORT_PIPE_LOAD_SETS);
+      for (const load of PORT_PIPE_LOADS) {
+        const n = load.unit ? inSI(load.name, "POWERUNIT", loads) : loads.get(load.name)?.value;
+        if (n === undefined) continue;
+        rated.flow = Math.round((load.unit ? fromSI(n, load.unit) : n) * 1e6) / 1e6;
+        break;
+      }
+    }
     const volts = inSI("Voltage", "ELECTRICVOLTAGEUNIT");
     if (volts !== undefined) rated.voltage = Math.round(volts * 1e6) / 1e6;
     const poles = domain === "electrical" ? portPoles(pid) : null;
