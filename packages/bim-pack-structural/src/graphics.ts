@@ -329,12 +329,12 @@ export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       // Its own outline's sides (from an IFC file, maybe off the line), else the named section's flange.
       const own = memberSectionOutline(el);
       const box = own ? sectionOutlineBox(own) : null;
-      const halfBf = (sec ? to(sec.flangeWidth, "mm") : 150) / 2;
-      const [left, right] = box ? [box.maxX, box.minX] : [halfBf, -halfBf];
-      out.push(
-        { form: "line", a: add(a, mul(n, left)), b: add(b, mul(n, left)), pen: "thin", dash: "dashed" },
-        { form: "line", a: add(a, mul(n, right)), b: add(b, mul(n, right)), pen: "thin", dash: "dashed" },
-      );
+      // Unknown widths retain the framing stick and label only.
+      const halfBf = sec ? to(sec.flangeWidth, "mm") / 2 : null;
+      const sides = box ? [box.maxX, box.minX] : halfBf === null ? [] : [halfBf, -halfBf];
+      for (const side of sides) {
+        out.push({ form: "line", a: add(a, mul(n, side)), b: add(b, mul(n, side)), pen: "thin", dash: "dashed" });
+      }
     }
     // A moment end the engineer classified draws the filled triangle against its column, sized on paper so it scales with the sheet.
     // Only an explicit "moment" draws; a shear end, an unset end and a beam that merely meets a column draw nothing.

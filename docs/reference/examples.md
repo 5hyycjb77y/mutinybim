@@ -20367,7 +20367,7 @@ const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type"] },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
     const rafter = building.beam(ctx, {
@@ -20479,7 +20479,7 @@ const { ft, in: inch } = units;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type"] },
   parameters: {},
   notes: { publicNote: "Check a precast bay's tee seats and member clashes, then seat DT-2 4 in. and split the drop beam at C-5." },
   run(ctx) {
@@ -20671,7 +20671,7 @@ const { ft, in: inch } = units;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "opening"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type", "opening"] },
   parameters: {},
   notes: { publicNote: "Check a girder through a CMU wall with no pocket, a pocket too narrow and a full-height pocket with a column under the girder." },
   run(ctx) {
@@ -22269,7 +22269,7 @@ const CLEAR = 1;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "component"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type", "component"] },
   parameters: {},
   notes: { publicNote: "A continuous precast column up through the joint between two double tees, each tee's flange blocked out round it." },
   run(ctx) {
