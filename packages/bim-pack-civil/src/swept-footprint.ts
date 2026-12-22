@@ -1,14 +1,14 @@
 import type { Vec2 } from "@permitzip/bim-kernel";
 import type { gradingSurfaceQuery } from "./surfaces";
-import { makePlanTri, splitValuedByTri, type ValuedPt } from "./tin-clip";
+import { vertex, makePlanTri, splitValuedByTri, type ValuedPt } from "./tin-clip";
 
 // Discard numerical slivers from coincident edges in body-local millimetres.
 function hasArea(poly: ValuedPt[]): boolean {
   if (poly.length < 3) return false;
-  const a = poly[0]!;
+  const a = vertex(poly, 0);
   let twiceArea = 0;
   for (let i = 2; i < poly.length; i++) {
-    const b = poly[i - 1]!, c = poly[i]!;
+    const b = vertex(poly, i - 1), c = vertex(poly, i);
     twiceArea += (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
   }
   return Math.abs(twiceArea) > 2e-6;
@@ -58,7 +58,7 @@ export function footprintRise(
         // Plane minus bilinear support has no strict interior maximum.
         // Each boundary edge is quadratic and may peak between its ends.
         for (let i = 0; i < inside.length; i++) {
-          const a = inside[i]!, b = inside[(i + 1) % inside.length]!;
+          const a = vertex(inside, i), b = vertex(inside, (i + 1) % inside.length);
           const start = rise(a.x, a.y), end = rise(b.x, b.y);
           const mid = rise((a.x + b.x) / 2, (a.y + b.y) / 2);
           peak = Math.max(peak, start, end);

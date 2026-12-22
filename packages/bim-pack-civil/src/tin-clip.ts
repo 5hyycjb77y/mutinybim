@@ -19,6 +19,12 @@ export interface ValuedPt extends PlanPt {
   readonly h: number;
 }
 
+export function vertex(poly: readonly ValuedPt[], index: number): ValuedPt {
+  const point = poly[index];
+  if (!point) throw new RangeError("Expected a vertex on the clipped polygon.");
+  return point;
+}
+
 export function leftOf(p: PlanPt, a: PlanPt, b: PlanPt): number {
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 }
@@ -57,8 +63,8 @@ export function cleanValuedPoly(poly: readonly ValuedPt[], lenEps: number): Valu
     cleaned.push(p);
   }
   if (cleaned.length > 1) {
-    const first = cleaned[0]!;
-    const last = cleaned[cleaned.length - 1]!;
+    const first = vertex(cleaned, 0);
+    const last = vertex(cleaned, cleaned.length - 1);
     if (Math.hypot(first.x - last.x, first.y - last.y) <= lenEps) cleaned.pop();
   }
   return cleaned.length >= 3 ? cleaned : [];
@@ -77,8 +83,8 @@ function clipValuedHalfPlane(
   const next: ValuedPt[] = [];
   const inside = (p: PlanPt): boolean => (invert ? leftOf(p, a, b) <= sideEps : leftOf(p, a, b) >= -sideEps);
   for (let i = 0; i < poly.length; i++) {
-    const s = poly[i]!;
-    const e = poly[(i + 1) % poly.length]!;
+    const s = vertex(poly, i);
+    const e = vertex(poly, (i + 1) % poly.length);
     const sIn = inside(s);
     const eIn = inside(e);
     if (eIn) {
