@@ -16,7 +16,7 @@ import { LINKED_ADVICE_SHOWCASE_SHEET, LINKED_ADVICE_SHOWCASE_TABLE, showcaseLin
 import { BEAM_END_STRETCH_IDS } from "../src/seed/showcase-beam-end-stretch";
 import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase-anchorage";
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
-import { buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { activeClassRegistry, classSolidsOf, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
@@ -906,7 +906,8 @@ describe("createShowcaseDemoModel", () => {
     const duct = model.elements["showcase-ohdoor-duct-s1"];
     if (duct?.kind !== "run_segment") throw new Error("Missing A-109 duct");
     expect(await read(model)).toMatchObject({ state: "blocked", phasesTotal: 14,
-      contact: { panel: "S6 panel", travelBand: [expect.any(Number), expect.any(Number)] } });
+      phasesChecked: 5, unresolvedPhases: [1, 2, 3, 4, 5],
+      contact: { phase: 5, panel: "S6 panel", travelBand: [expect.closeTo(0.39616, 4), expect.closeTo(0.39616, 4)] } });
     const raised = { ...duct, start: { ...duct.start, z: duct.start.z + 300 }, end: { ...duct.end, z: duct.end.z + 300 } };
     expect(await read({ ...model, elements: { ...model.elements, [duct.id]: raised } })).toMatchObject({
       state: "separated", phasesChecked: 14, unresolvedPhases: [], contact: null,
@@ -914,12 +915,16 @@ describe("createShowcaseDemoModel", () => {
     const touching = { ...duct, start: { ...duct.start, z: 3514 }, end: { ...duct.end, z: 3514 } };
     expect(await read({ ...model, elements: { ...model.elements, [duct.id]: touching } })).toMatchObject({
       state: "not_proven", envelope: { verticalGapLowerBoundMm: 0 } });
+    const gone = { ...duct, phaseCreated: "phase-existing", phaseDemolished: "phase-new" };
+    expect(await read({ ...model, elements: { ...model.elements, [duct.id]: gone } })).toMatchObject({
+      state: "not_proven", phasesChecked: 0, reason: expect.stringContaining("construction phase"),
+    });
     const elements = { ...model.elements };
     delete elements[duct.id];
     expect(await read({ ...model, elements })).toMatchObject({ state: "not_proven", phasesChecked: 0, contact: null });
   }, 60000);
 
-  it("seeds the A-109 duct 70 mm above the specified track and 200 mm into the headroom zone", () => {
+  it("seeds the A-109 duct 70 mm inside each specified track and 200 mm into the headroom zone", () => {
     const door = model.elements["showcase-ohdoor-door"];
     const duct = model.elements["showcase-ohdoor-duct-s1"];
     const doorType = model.elements["showcase-ohdoor-high-lift"];
@@ -945,15 +950,17 @@ describe("createShowcaseDemoModel", () => {
     const zones = openingKeepOutZones(model, door);
     const headroom = zones.find((zone) => zone.id === "headroom");
     if (!headroom) throw new Error("A-109 sectional door has no headroom zone");
-    const headroomMm = doorType.values?.["architecture.keep_out_headroom_mm"];
-    if (typeof headroomMm !== "number") throw new Error("A-109 has no headroom dimension");
-    const trackTopMm = headroom.bottomMm + Math.max(0, headroomMm - 270);
     const level = model.elements[duct.levelId];
     if (level?.kind !== "level") throw new Error("A-109 duct level is missing");
     const ductBottomMm = level.elevationMm + duct.start.z - duct.size.height / 2;
     expect(level.id).toBe("L1");
-    expect(trackTopMm).toBe(3030);
-    expect(ductBottomMm - trackTopMm).toBe(70);
+    const body = classSolidsOf(door, { elements: model.elements, floorMm: level.elevationMm }, activeClassRegistry());
+    const rails = body?.flatMap(({ shape }) => shape.form === "prism" && shape.z1 === 3275.5
+      ? [shape.outline.map(p => p.x)] : []);
+    expect(rails).toHaveLength(2);
+    expect(duct.start.x - Math.max(...(rails?.[0] ?? []))).toBe(70);
+    expect(Math.min(...(rails?.[1] ?? [])) - duct.end.x).toBe(70);
+    expect(ductBottomMm).toBe(3100);
     expect(headroom.topMm - ductBottomMm).toBe(200);
 
     // The architectural plan template hides ducts. Prove the two long edges
@@ -962,7 +969,7 @@ describe("createShowcaseDemoModel", () => {
       buildViewScene(model, viewId).scene.primitives.filter(p => p.kind === "line"
         && Math.abs(Math.abs(p.a.x - p.b.x) * scale - width) < 0.1
         && Math.abs(Math.abs(p.a.y - p.b.y) * scale - height) < 0.1);
-    expect(edges("view-ohdoor-high-lift", 24, 3400, 0)).toHaveLength(2);
+    expect(edges("view-ohdoor-high-lift", 24, 2860, 0)).toHaveLength(2);
     // Both pairs of plan guides run to the same depth as the 3D tracks, regardless of the hole.
     expect(edges("view-ohdoor-high-lift", 24, 0, 2019)).toHaveLength(4);
     expect(edges("view-ohdoor-track-section", 12, duct.size.width, duct.size.height)).toHaveLength(2);

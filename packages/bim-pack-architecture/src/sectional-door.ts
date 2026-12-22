@@ -29,7 +29,13 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
     if (high > low) panels.push(box(h, h.a, h.b, -wallHalf, wallHalf, low, high));
   }
   const headroom = positive(elementTypeValue(ctx.elements, el, "architecture.keep_out_headroom_mm"), 450);
-  const trackTop = h.hi + Math.max(0, headroom - 270);
+  // The roller follows a quarter circle after the straight lift. A required
+  // clearance is independent of that path. Retain the old estimate when
+  // earlier doors have no explicit high-lift track dimensions.
+  const lift = positive(elementTypeValue(ctx.elements, el, "architecture.sectional_high_lift_mm"), 0);
+  const radius = positive(elementTypeValue(ctx.elements, el, "architecture.sectional_track_radius_mm"), 0);
+  const specified = elementTypeValue(ctx.elements, el, "architecture.sectional_lift_type") === "high_lift" && lift > 0 && radius > 0;
+  const trackTop = h.hi + (specified ? lift + radius + TRACK_HEIGHT_MM / 2 : Math.max(0, headroom - 270));
   const trackBase = trackTop - TRACK_HEIGHT_MM;
   // Same side as the fixed keep-out zones. Keep prism outlines counterclockwise on either face.
   const inside = el.values?.["host.side"] === -1 ? -1 : 1;

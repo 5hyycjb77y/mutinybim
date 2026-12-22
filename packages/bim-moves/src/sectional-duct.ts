@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, elementTypeValue, hostLineOf, isLiveElement, openingSillMm, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
+import { elementLevel, elementTypeValue, hostLineOf, isLiveElement, openingSillMm, organizationOf, phasesCoexist, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
 import { solveGraph } from "./geometry/joint-graph";
 import { sectionalEnvelope } from "./geometry/sectional-envelope";
 import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
@@ -14,6 +14,7 @@ export interface SectionalDuctCheck {
   readonly state: "blocked" | "separated" | "not_proven";
   readonly envelope: { continuous: true; panelTopBoundMm: number; ductBottomMm: number; verticalGapLowerBoundMm: number } | null;
   readonly reason: string;
+  /** Intervals covered by the height bound or queried. Partial intervals also appear in unresolvedPhases. */
   readonly phasesChecked: number;
   readonly phasesTotal: number;
   readonly unresolvedPhases: readonly number[];
@@ -33,10 +34,13 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   const e = model.elements, door = e[doorId], duct = e[ductId];
   if (!isLiveElement(door) || door.kind !== "opening" || door.openingType !== "door" || door.classId !== "arch.sectional_door")
     return unknown("Select a sectional door. In Showcase use OH-1 on A-109.");
-  if (!isLiveElement(duct) || duct.kind !== "run_segment" || duct.domain !== "duct" || duct.size.shape !== "rect" || duct.insulation)
+  if (!isLiveElement(duct) || duct.kind !== "run_segment" || duct.domain !== "duct" || duct.size.shape !== "rect" || duct.insulation || duct.flex)
     return unknown("Select a bare rectangular duct segment.");
   const wall = e[door.hostId];
   if (!isLiveElement(wall) || wall.kind !== "wall") return unknown("The opening needs a straight wall.");
+  const org = organizationOf(model);
+  if (!phasesCoexist(org, door, duct) || !phasesCoexist(org, wall, door) || !phasesCoexist(org, wall, duct))
+    return unknown("The door, host wall and duct must exist in the same construction phase.");
   const line = hostLineOf(wall, e), level = elementLevel(e, wall);
   if (!line || !level || level.id !== duct.levelId) return unknown("Use a wall and duct on the same level.");
   const value = (key: string) => elementTypeValue(e, door, "architecture.sectional_" + key);
@@ -68,31 +72,43 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   if (Number.isSafeInteger(a.z)) basis.envelope = sectionalEnvelope(spec, center, size.height, base, sill);
   const phases = sectionalPhases(spec);
   basis.phasesTotal = phases.length;
-  for (const [i, phase] of phases.entries()) {
-    const request = sectionalGraphRequest(spec, phase, { fromSection: 1, obstacles: [obstacle], maxDepth: 18, maxLeaves: 400 });
-    // Replay plain wire data in the receiving realm, against the original question.
-    const result = auditGraph(JSON.parse(JSON.stringify(solveGraph(request))), request);
-    basis.phasesChecked++;
-    if (result.status !== "ok" || result.unpaired.length || request.graph.pairs.length !== sections)
-      return unknown("Could not replay the complete panel and duct comparison.");
-    const hit = result.hit === null ? undefined : result.cells[result.hit];
-    if (result.open.length || (hit && hit.outcome !== "contact")) unresolvedPhases.push(i + 1);
-    if (hit?.outcome === "contact" && hit.pair !== null) {
-      if (basis.envelope && basis.envelope.verticalGapLowerBoundMm > 0)
-        return unknown("The replay and vertical bound disagree. Check the track and duct inputs.");
-      const pair = request.graph.pairs[hit.pair];
-      const panel = pair && request.graph.bodies[pair[0]]?.id;
-      const band = hit.drivers[0];
-      if (!panel || !band) return unknown("The contact has no matching panel or travel band.");
-      const [lo, hi] = phase.sTop, [start, end] = phase.travel;
-      const travel = (s: number) => start + (s - lo) * (end - start) / (hi - lo);
-      return { ...basis, state: "blocked", reason: "Witnessed panel contact within this travel band. Earlier travel may be unresolved.",
-        contact: { phase: i + 1, panel, travelBand: [travel(band[0]), travel(band[1])] } };
+  // This is a sufficient bound for every interval, including all joins. A zero
+  // gap rules out penetration but cannot certify strict separation.
+  if (basis.envelope && basis.envelope.verticalGapLowerBoundMm >= 0) {
+    basis.phasesChecked = phases.length;
+    if (basis.envelope.verticalGapLowerBoundMm > 0) return { ...basis, state: "separated", contact: null,
+      reason: "The continuous height bound covers every phase. The duct stays strictly above the ideal panel sweep." };
+    unresolvedPhases.push(...phases.map((_, i) => i + 1));
+    return unknown("The height bound reaches the duct. A zero gap cannot prove separation.");
+  }
+  // A point can witness a collision, never a clear interval. Replay against all
+  // panels at each phase midpoint before attempting the full interval search.
+  // If it hits, keep every partially visited phase unresolved in the receipt.
+  for (const probe of [true, false]) {
+    basis.phasesChecked = 0;
+    unresolvedPhases.length = 0;
+    for (const [i, phase] of phases.entries()) {
+      const mid = (phase.sTop[0] + phase.sTop[1]) / 2;
+      const request = sectionalGraphRequest(spec, phase, { ...(probe ? { range: [mid, mid] as const } : {}), fromSection: 1, obstacles: [obstacle], maxDepth: 18, maxLeaves: 400 });
+      // Replay plain wire data in the receiving realm, against the original question.
+      const result = auditGraph(JSON.parse(JSON.stringify(solveGraph(request))), request);
+      basis.phasesChecked++;
+      if (result.status !== "ok" || result.unpaired.length || request.graph.pairs.length !== sections)
+        return unknown("Could not replay the complete panel and duct comparison.");
+      const hit = result.hit === null ? undefined : result.cells[result.hit];
+      if (probe || result.open.length || (hit && hit.outcome !== "contact")) unresolvedPhases.push(i + 1);
+      if (hit?.outcome === "contact" && hit.pair !== null) {
+        const pair = request.graph.pairs[hit.pair];
+        const panel = pair && request.graph.bodies[pair[0]]?.id;
+        const band = hit.drivers[0];
+        if (!panel || !band) return unknown("The contact has no matching panel or travel band.");
+        const [lo, hi] = phase.sTop, [start, end] = phase.travel;
+        const travel = (s: number) => start + (s - lo) * (end - start) / (hi - lo);
+        return { ...basis, state: "blocked", reason: "Witnessed panel contact within this travel band. Earlier travel may be unresolved.",
+          contact: { phase: i + 1, panel, travelBand: [travel(band[0]), travel(band[1])] } };
+      }
     }
   }
-  if (basis.envelope && basis.envelope.verticalGapLowerBoundMm > 0 && !unresolvedPhases.length)
-    return { ...basis, state: "separated", contact: null,
-      reason: "The duct stays strictly above the entire ideal panel sweep, including track transitions." };
   return unknown(unresolvedPhases.length ? "Some phase checks remain unresolved."
     : "No witnessed contact. The height bound does not establish separation over the entire motion.");
 }
