@@ -70,7 +70,7 @@ import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { EXCLUDE_WALL_DEVICE_TRIAL, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
-import { DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
+import { sectionalDoorCommands, DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
 import {
   BUILD_GRADING_SURFACE,
   CIVIL_CLASS,
@@ -9095,7 +9095,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element_type", typeId: "showcase-ohdoor-high-lift", name: "Synthetic 15 in high-lift sectional door", classId: "arch.sectional_door", forKinds: ["opening"], size: { widthMm: 3000, heightMm: 2400 }, values: {
       "architecture.sectional_track_radius_mm": 381,
       "architecture.sectional_lift_type": "high_lift",
-      "architecture.sectional_section_count": 6,
+      "architecture.sectional_section_count": 4,
       "architecture.sectional_operator": "jackshaft",
       "architecture.keep_out_headroom_mm": 900,
       "architecture.keep_out_backroom_mm": 2400 - 381,
@@ -9105,8 +9105,9 @@ function buildShowcase(modelId: string): ModelState {
       "architecture.keep_out_operator_side": "right",
     } },
     { type: "create_element", elementId: "showcase-ohdoor-wall", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 5000 }, placement: { kind: "line", start: pt(100000, 50000), end: pt(112000, 50000) } },
-    { type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP" } },
-    { type: "set_element_class", elementIds: ["showcase-ohdoor-door"], classId: "arch.sectional_door" },
+    ...sectionalDoorCommands({ type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 } }),
+    // Edit the shared type after placement, as a designer would in a schedule.
+    { type: "set_element_values", elementIds: ["showcase-ohdoor-high-lift"], values: { "architecture.sectional_section_count": 6 } },
     { type: "route_run", idPrefix: "showcase-ohdoor-duct", levelId: "L1", domain: "duct", size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null, system: { id: OVERHEAD_DOOR_SUPPLY_SYSTEM, kind: "supply_air", name: "Supply air" }, points: [pt(104300, 51000), pt(107700, 51000)] },
     // A coordination plan must show the overhead run. The architectural
     // floor-plan template deliberately hides it. Cut through the right track.
@@ -9126,7 +9127,7 @@ function buildShowcase(modelId: string): ModelState {
       { runs: [{ text: "Illustrative dimensions. Verify track geometry and required clearances with the selected manufacturer." }] },
     ] },
     { type: "create_text_note", itemId: "note-ohdoor-levels", ownerId: "sheet-a109", at: { x: 430, y: 488 }, width: 270, textSize: 4, paragraphs: [
-      { runs: [{ text: "HEIGHTS ABOVE GARAGE FLOOR", bold: true }] },
+      { runs: [{ text: "OH-1   /   TYPE EDIT FROM 4 TO 6 PANELS", bold: true }] },
       { runs: [{ text: "Headroom limit   3300 mm     /     Bottom of duct   3100 mm" }] },
       { runs: [{ text: "Top of track   3030 mm     /     Door head   2400 mm" }] },
     ] },
