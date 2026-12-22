@@ -300,11 +300,18 @@ test("a missing or degenerate custom truck route cannot pass against another rou
     vertices: route.map(p => ({ xMm: p.x, yMm: p.y })),
   }, {})));
   if (!created.ok) throw new Error(created.error.message);
-  const model = created.model;
+  const other = withPackSet(set, () => withUpgradePolicy(() => true, () => CREATE_FEATURE_LINE_COMMAND.execute(created.model, {
+    type: CREATE_FEATURE_LINE, id: "edge", name: "Curb", role: "curb_top", closed: false,
+    vertices: route.map(p => ({ xMm: p.x + 100_000, yMm: p.y })),
+  }, {})));
+  if (!other.ok) throw new Error(other.error.message);
+  const model = other.model;
   const vehicle = { ...su, id: "yard-truck" };
   expect(withPackSet(set, () => evaluateSweptPath(model, { vehicle }))).toMatchObject({ pass: true });
   for (const option of [
     { featureLineId: "missing" },
+    { featureLineId: "edge" },
+    { featureLineId: "path", centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 5, yFt: 0 }] },
     { centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 0, yFt: 0 }] },
   ]) {
     const inputs = { vehicle, ...option };

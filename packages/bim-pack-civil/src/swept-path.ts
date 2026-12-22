@@ -631,11 +631,14 @@ function selectedCenterline(
   model: Pick<ModelState, "elements"> | null,
   input: { readonly featureLineId?: string | undefined; readonly centerlineFt?: readonly { readonly xFt: number; readonly yFt: number }[] | undefined },
 ): Vec2[] {
+  // A caller who supplied two routes did not identify which one to check.
+  // Never substitute a curb or other drawing geometry for a vehicle path.
+  if (input.featureLineId !== undefined && input.centerlineFt !== undefined) return [];
   if (input.centerlineFt !== undefined) return input.centerlineFt.map(p => ({ x: p.xFt * MM_PER_FT, y: p.yFt * MM_PER_FT }));
   const lines = model ? readFeatureLines(model.elements).featureLines : [];
   const line = input.featureLineId === undefined
     ? lines.find(f => f.role === "swept_path")
-    : lines.find(f => f.id === input.featureLineId);
+    : lines.find(f => f.id === input.featureLineId && f.role === "swept_path");
   return line ? sweptCenterline(line) : [];
 }
 
@@ -791,7 +794,7 @@ export const SWEPT_PATH_CALC = defineCalc({
     const vehicleLabel = custom ? `Custom vehicle: ${spec.name}` : spec.name;
     const centerlineMm = selectedCenterline(ctx.model, input);
     if (centerlineMm.length < 2) {
-      throw new Error("civil.swept_path requires `centerlineFt` (at least 2 points) or a model feature line with role 'swept_path'.");
+      throw new Error("civil.swept_path requires one route, either `centerlineFt` (at least 2 points) or a model feature line with role 'swept_path'.");
     }
 
     const obstacleModel = input.checkModelObstacles ? ctx.model : undefined;
