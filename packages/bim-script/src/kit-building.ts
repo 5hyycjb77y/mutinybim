@@ -172,6 +172,7 @@ import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternative
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
 export type { SpaceImpact } from "./space-impact";
@@ -179,6 +180,8 @@ export type { SpaceDeleteEffect, SpaceDeleteIdList, SpaceDeletePreview, SpaceDel
 import { previewSpaceRejoin, type SpaceRejoinReview, type SpaceRejoinSnapshot, type SpaceRejoinSpec } from "./space-rejoin-review";
 import { hasSliceFeature, mayBeScriptContext, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, reportKeys, sliceOf } from "./working";
 import { partTypeRef } from "./part-type-ref";
+import { readRoomAssembly, type RoomAssemblyReport, type RoomAssemblySpec } from "./room-assembly";
+export type { RoomAssemblyFinish, RoomAssemblyLayer, RoomAssemblyLayers, RoomAssemblyOrigin, RoomAssemblyReport, RoomAssemblySpec, RoomAssemblySurface, RoomAssemblyUnavailable, RoomAssemblyValue } from "./room-assembly";
 import { prepareHostedFinish, type HostedFinishSpec, type HostedFinishResult } from "./hosted-finish";
 export type { HostedFinishReceipt, HostedFinishResult, HostedFinishSpec } from "./hosted-finish";
 import { placeValueRefusal } from "./place-values";
@@ -1674,6 +1677,11 @@ export const building = {
       return { status: "not_checked", slabId, reason: "Set reads.levels to true so room and slab levels can be compared.", excluded: [] };
     }
     return floorRoomCoverage((id) => ctx.model.find(id), slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
+  },
+  /** Traces one space's values and named native section surfaces at a probe point, without editing. */
+  roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport {
+    const point = planMm(spec.at, "Room assembly probe");
+    return onWorking(ctx, "building.roomAssemblyProvenance", (model) => readRoomAssembly(model.elements, spec, point, sliceOf(ctx)?.complete === true));
   },
   /**
    * The floor or roof under an element or point, the ceiling and roof over
@@ -3741,6 +3749,11 @@ export const building = {
     return planned.report;
   },
   /** Edits an existing space's number, name, level, outline, pinned use (`null` clears), occupants (`null` reverts to use default), heights, or note. */
+  /** Compare exact native hosted ceiling evidence across one saved zone. */
+  zoneCeilingAssembly(ctx: ScriptContext, spec: ZoneCeilingAssemblySpec): ZoneCeilingAssemblyReport {
+    return zoneCeilingAssembly(ctx, spec);
+  },
+
   editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void {
     const use = changes.use === undefined ? undefined : changes.use === null ? null : resolveSpaceUse(ctx, changes.use);
     const command: EditSpace = {
