@@ -3436,6 +3436,7 @@ export const building = {
   sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string {
     assertKnownOptions(spec, SECTIONAL_DOOR_OPTIONS, "sectional door");
     if (!spec.width || !spec.height) throw new Error("A sectional door needs an explicit width and height.");
+    if (Object.keys(spec.values ?? {}).some((key) => key.startsWith("architecture.sectional_"))) throw new Error("Set the sections, track, lift and operator with sections, trackRadiusIn, liftType, highLift and operator, not in values.");
     if (spec.trackRadiusIn !== 12 && spec.trackRadiusIn !== 15) throw new Error("Track radius must be 12 or 15 inches.");
     if (spec.liftType !== "standard" && spec.liftType !== "high_lift") throw new Error("Lift type must be standard or high_lift.");
     if (spec.operator !== undefined && spec.operator !== "trolley" && spec.operator !== "jackshaft") throw new Error("Operator must be trolley or jackshaft.");
@@ -3481,7 +3482,7 @@ export const building = {
       const compatibleSize = existing.size?.widthMm === widthMm && existing.size?.heightMm === heightMm;
       const compatibleValues = Object.entries(typeValues).every(([key, value]) => existing.values?.[key] === value);
       if (!compatibleSize || !compatibleValues) {
-        throw new Error(`${spec.typeId} does not match the requested sectional door dimensions, track, lift, operator, and fixed clearances; use newTypeId to create a separate type.`);
+        throw new Error(`${spec.typeId} does not match the requested sectional door dimensions, sections, track, lift, operator, and fixed clearances; use newTypeId to create a separate type.`);
       }
     } else {
       ctx.edit({
@@ -3494,13 +3495,8 @@ export const building = {
         values: typeValues,
       });
     }
-    const id = opening(ctx, "door", { ...spec, typeId }, {
-      "architecture.door_operation": "ROLLINGUP",
-      "architecture.sectional_track_radius_mm": radiusMm,
-      "architecture.sectional_lift_type": spec.liftType,
-      "architecture.sectional_section_count": sectionCount,
-      "architecture.sectional_operator": operator,
-    }, spec.side ?? 1);
+    // Section count, track radius, lift and operator stay on the type: a copy on the door would hide a later edit there.
+    const id = opening(ctx, "door", { ...spec, typeId }, { "architecture.door_operation": "ROLLINGUP" }, spec.side ?? 1);
     ctx.edit({ type: "set_element_class", elementIds: [id], classId: "arch.sectional_door" });
     return id;
   },
