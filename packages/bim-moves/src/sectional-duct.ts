@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, elementTypeValue, hostLineOf, openingSillMm, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
+import { elementLevel, elementTypeValue, hostLineOf, isLiveElement, openingSillMm, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
 import { solveGraph } from "./geometry/joint-graph";
 import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
 import { sectionalGraphRequest, sectionalPhases } from "./geometry/sectional-motion";
@@ -27,12 +27,12 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   };
   const unknown = (reason: string): SectionalDuctCheck => ({ ...basis, state: "not_proven", reason, contact: null });
   const e = model.elements, door = e[doorId], duct = e[ductId];
-  if (door?.kind !== "opening" || door.openingType !== "door" || door.classId !== "arch.sectional_door")
+  if (!isLiveElement(door) || door.kind !== "opening" || door.openingType !== "door" || door.classId !== "arch.sectional_door")
     return unknown("Select a sectional door. In Showcase use OH-1 on A-109.");
-  if (duct?.kind !== "run_segment" || duct.domain !== "duct" || duct.size.shape !== "rect" || duct.insulation)
+  if (!isLiveElement(duct) || duct.kind !== "run_segment" || duct.domain !== "duct" || duct.size.shape !== "rect" || duct.insulation)
     return unknown("Select a bare rectangular duct segment.");
   const wall = e[door.hostId];
-  if (wall?.kind !== "wall") return unknown("The opening needs a straight wall.");
+  if (!isLiveElement(wall) || wall.kind !== "wall") return unknown("The opening needs a straight wall.");
   const line = hostLineOf(wall, e), level = elementLevel(e, wall);
   if (!line || !level || level.id !== duct.levelId) return unknown("Use a wall and duct on the same level.");
   const value = (key: string) => elementTypeValue(e, door, "architecture.sectional_" + key);
@@ -69,10 +69,12 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
     const hit = result.hit === null ? undefined : result.cells[result.hit];
     if (result.open.length || (hit && hit.outcome !== "contact")) unresolvedPhases.push(i + 1);
     if (hit?.outcome === "contact" && hit.pair !== null) {
-      const panel = request.graph.bodies[request.graph.pairs[hit.pair]![0]]!.id;
+      const pair = request.graph.pairs[hit.pair];
+      const panel = pair && request.graph.bodies[pair[0]]?.id;
+      const band = hit.drivers[0];
+      if (!panel || !band) return unknown("The contact has no matching panel or travel band.");
       const [lo, hi] = phase.sTop, [start, end] = phase.travel;
       const travel = (s: number) => start + (s - lo) * (end - start) / (hi - lo);
-      const band = hit.drivers[0]!;
       return { ...basis, state: "blocked", reason: "Witnessed panel contact within this travel band. Earlier travel may be unresolved.",
         contact: { phase: i + 1, panel, travelBand: [travel(band[0]), travel(band[1])] } };
     }

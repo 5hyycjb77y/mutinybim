@@ -41,6 +41,14 @@ const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e &
 const run = (name: string): Promise<ExampleRun> => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name });
 
 describe("examples: every showcase script runs through the core tools", () => {
+  it("runs The Garage as a read-only report on Showcase A-109 through the core tools", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["the-garage"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
+    expect(result.report?.[0]?.value).toMatchObject({
+      state: "blocked", doorId: "showcase-ohdoor-door", ductId: "showcase-ohdoor-duct-s1",
+      phasesTotal: 14, contact: { panel: "S6 panel" },
+    });
+  }, 60000);
+
   it("duplicate-review surfaces both footprint hits and a reversed pipe overlap automatically", async () => {
     const { report, model } = await run("duplicate-review");
     expect(report?.[0]?.value).toEqual({ "duplicate-footprint": 2, "duplicate-run": 1 });

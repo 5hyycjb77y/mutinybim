@@ -121,10 +121,16 @@ function trailOf(T: Track, s: number, L = T.L): number {
   }
   return Math.abs(f(lo)) <= Math.abs(f(hi)) ? lo : hi;
 }
+function atIndex<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new RangeError("Incomplete sectional motion at index " + index);
+  return item;
+}
+
 function rollerS(T: Track, sTop: number): number[] {
   const s = new Array<number>(T.n + 1);
   s[T.n] = sTop;
-  for (let k = T.n; k > 0; k--) s[k - 1] = trailOf(T, s[k]!);
+  for (let k = T.n; k > 0; k--) s[k - 1] = trailOf(T, atIndex(s, k));
   return s;
 }
 
@@ -140,7 +146,7 @@ interface SectionalPhase {
 export function sectionalPhases(spec: SectionalSpec, firstRoller = 0): SectionalPhase[] {
   const T = trackOf(spec), cuts = [T.sClosed, T.sOpen];
   for (let k = firstRoller; k <= T.n; k++) for (const b of [T.Lv, T.Lv + T.La]) {
-    const at = (sTop: number) => rollerS(T, sTop)[k]! - b;
+    const at = (sTop: number) => atIndex(rollerS(T, sTop), k) - b;
     if (!(at(T.sClosed) < 0 && at(T.sOpen) > 0)) continue;
     let lo = T.sClosed, hi = T.sOpen;
     for (let i = 0; i < 200; i++) {
@@ -151,10 +157,10 @@ export function sectionalPhases(spec: SectionalSpec, firstRoller = 0): Sectional
     cuts.push(hi);
   }
   cuts.sort((a, b) => a - b);
-  const unique = cuts.filter((v, i) => !i || v - cuts[i - 1]! > 1e-12);
+  const unique = cuts.filter((v, i) => !i || v - atIndex(cuts, i - 1) > 1e-12);
   const span = T.sOpen - T.sClosed;
   return unique.slice(1).map((b, i) => {
-    const a = unique[i]!, mid = rollerS(T, (a + b) / 2);
+    const a = atIndex(unique, i), mid = rollerS(T, (a + b) / 2);
     return { sTop: [a, b], travel: [(a - T.sClosed) / span, (b - T.sClosed) / span], segments: mid.map(v => segmentAt(T, v)) };
   });
 }
@@ -215,7 +221,7 @@ export function sectionalGraphRequest(spec: SectionalSpec, phase: SectionalPhase
   const hingeFrame: number[] = [], sectionFrame: number[] = [];
   const included = Array.from({ length: n - from + 1 }, (_, i) => from + i);
   for (const [i, k] of included.entries()) {
-    const seg = phase.segments[k - 1]!, xc = 2 * i, xh = 2 * i + 1, id = "S" + k;
+    const seg = atIndex(phase.segments, k - 1), xc = 2 * i, xh = 2 * i + 1, id = "S" + k;
     const carrier = joints.length;
     if (seg === "vertical") joints.push({ id: id + " lower roller on vertical", parent: -1, kind: "P", axis: 2, at: [0, T.y0, 0], q: [{ x: xc }] });
     else if (seg === "horizontal") joints.push({ id: id + " lower roller on horizontal", parent: -1, kind: "P", axis: 1, at: [0, T.yc, T.zt], q: [{ x: xc }] });
@@ -223,8 +229,8 @@ export function sectionalGraphRequest(spec: SectionalSpec, phase: SectionalPhase
     hingeFrame.push(joints.length);
     joints.push({ id: id + " hinge", parent: carrier, kind: "R", axis: 0, at: seg === "arc" ? [0, -T.R, 0] : [0, 0, 0], q: [{ x: xh }] });
     sectionFrame.push(joints.length);
-    joints.push({ id, parent: hingeFrame[i]!, kind: "fixed", axis: 0, at: [0, -T.mid, 0], q: [] });
-    const [vc, vh] = seedValues(T, seg, start[k - 1]!, pts[k - 1]!, pts[k]!);
+    joints.push({ id, parent: atIndex(hingeFrame, i), kind: "fixed", axis: 0, at: [0, -T.mid, 0], q: [] });
+    const [vc, vh] = seedValues(T, seg, atIndex(start, k - 1), atIndex(pts, k - 1), atIndex(pts, k));
     // Equal seed radii in both units: Krawczyk's scaled norm compares widths across rows.
     seed.push([vc - SEED_RADIUS, vc + SEED_RADIUS], [vh - SEED_RADIUS, vh + SEED_RADIUS]);
     const tm = SEGMENT_TOLERANCE.metres, td = SEGMENT_TOLERANCE.degrees;
@@ -239,15 +245,15 @@ export function sectionalGraphRequest(spec: SectionalSpec, phase: SectionalPhase
       { id: id + " lower roller within horizontal run", value: { x: xc }, relation: "<=", limit: T.Lh + tm });
   }
   for (const [i, k] of included.entries()) {
-    const lead: [Scalar, Scalar] = k === n ? driverLead(T, phase.segments[n]!)
-      : [point(hingeFrame[i + 1]!, [0, 0, 0], 1), point(hingeFrame[i + 1]!, [0, 0, 0], 2)];
+    const lead: [Scalar, Scalar] = k === n ? driverLead(T, atIndex(phase.segments, n))
+      : [point(atIndex(hingeFrame, i + 1), [0, 0, 0], 1), point(atIndex(hingeFrame, i + 1), [0, 0, 0], 2)];
     constraints.push(
-      { kind: "zero", value: minus(point(hingeFrame[i]!, [0, 0, T.L], 1), lead[0]) },
-      { kind: "zero", value: minus(point(hingeFrame[i]!, [0, 0, T.L], 2), lead[1]) });
+      { kind: "zero", value: minus(point(atIndex(hingeFrame, i), [0, 0, T.L], 1), lead[0]) },
+      { kind: "zero", value: minus(point(atIndex(hingeFrame, i), [0, 0, T.L], 2), lead[1]) });
   }
   const obstacles = options.obstacles ?? [];
   if (obstacles.length) {
-    included.forEach((k, i) => bodies.push({ id: "S" + k + " panel", frame: sectionFrame[i]!, shape: {
+    included.forEach((k, i) => bodies.push({ id: "S" + k + " panel", frame: atIndex(sectionFrame, i), shape: {
       kind: "box", center: [0, 0, T.L / 2], half: [T.width / 2, T.thickness / 2, (T.L - T.gap) / 2] } }));
     bodies.push(...obstacles);
   }
