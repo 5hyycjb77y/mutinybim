@@ -10,7 +10,7 @@ import {
   withUpgradePolicy, type Command, type ModelState, type Opening, type Revision,
 } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { building, defineScript, runScript, sliceModel, units, type SectionalDoorSpec } from "../src";
+import { building, defineScript, runScript, sliceModel, units, workcells, type SectionalDoorSpec } from "../src";
 
 beforeAll(() => { installFirstPartyAddOns(); });
 
@@ -29,7 +29,7 @@ function apply(start: ModelState, commands: readonly Command[]): ModelState {
 }
 
 const spec = { width: units.mm(3000), height: units.mm(2400), trackRadiusIn: 15, liftType: "high_lift", highLift: units.mm(457), sections: 6, operator: "jackshaft" } as const;
-async function twoDoors(values?: Record<string, number | string>, given: Partial<Pick<SectionalDoorSpec, "sections" | "height">> = {}, existingBackroom?: number): Promise<ModelState> {
+async function twoDoors(values?: Record<string, number | string>, given: Partial<Pick<SectionalDoorSpec, "sections" | "height" | "trackRadiusIn">> = {}, existingBackroom?: number): Promise<ModelState> {
   const script = defineScript({
     kind: "layout",
     reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
@@ -49,6 +49,30 @@ async function twoDoors(values?: Record<string, number | string>, given: Partial
   if (out.kind !== "edits") throw new Error(JSON.stringify(out));
   return apply(EMPTY, out.batches.flatMap((batch) => batch.commands));
 }
+
+it.each([
+  { radius: 12 as const, rise: units.in(6), clearance: 14.6 },
+  { radius: 15 as const, rise: units.in(9), clearance: 14.6 },
+  { radius: 12 as const, rise: units.mm(300), clearance: 162.2 },
+])("checks a $radius-inch track without losing fractional millimetres", async ({ radius, rise, clearance }) => {
+  const model = apply(await twoDoors(undefined, { trackRadiusIn: radius }), [{
+    type: "route_run", idPrefix: "supply", levelId: "L1", domain: "duct", size: { shape: "rect", width: 600, height: 400 },
+    elevationMm: 3300, system: { id: "air", kind: "supply_air", name: "Supply" },
+    points: [{ x: 1600, y: 1000 }, { x: 4400, y: 1000 }],
+  }]);
+  const script = defineScript({
+    kind: "report", reads: { all: true }, parameters: {},
+    async run(ctx) {
+      const result = await workcells.checkSectionalDuct(ctx, "a", "supply-s1", rise);
+      ctx.report("Clearance", { ...result });
+    },
+  });
+  const out = await runScript(script, { slice: sliceModel(model, { all: true }), values: {}, scriptHash: "sha256:duct-rise" });
+  expect(out.report?.[0]?.value).toMatchObject({
+    state: "separated", evidence: "height_bound", unresolvedPhases: [],
+    envelope: { verticalGapLowerBoundMm: expect.closeTo(clearance, 5) },
+  });
+});
 
 /** Panels are the parts that aren't the four track lengths. */
 const panels = (model: ModelState, id: string) =>

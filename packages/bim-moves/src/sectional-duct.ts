@@ -37,6 +37,9 @@ interface SectionalTrack {
 export function checkSectionalDuct(model: ModelState, doorId: string, ductId: string, track: SectionalTrack, hypotheticalRaiseMm = 0, search: SectionalDuctCheck["search"] = "quick"): SectionalDuctCheck {
   if (search !== "quick" && search !== "detailed") throw new Error("Choose quick or detailed panel travel.");
   const unresolvedPhases: number[] = [];
+  if (![track.depthMm, track.rollerInsetMm, track.panelGapMm].every(Number.isFinite)
+    || track.depthMm <= 0 || track.rollerInsetMm < 0 || track.rollerInsetMm > track.depthMm || track.panelGapMm < 0)
+    throw new RangeError("Check the track depth, roller inset and panel gap.");
   const dimension = (mm: number) => fineLengthText(mm, unitSystemOf(model));
   const panelThicknessMm = 51, rollerToPanelFaceMm = 25;
   const basis = {
@@ -64,7 +67,9 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
     || ![radius, lift, door.width, door.height, line.widthMm].every(v => Number.isFinite(v) && v > 0)
     || door.height / sections <= track.panelGapMm) return unknown("Supply a high-lift track radius, lift and one to six sections.");
   const backroom = elementTypeValue(e, door, "architecture.keep_out_backroom_mm");
-  if (typeof backroom !== "number" || !Number.isFinite(backroom) || backroom < track.minimumReturnMm(door.height, radius))
+  const requiredReturn = track.minimumReturnMm(door.height, radius);
+  if (typeof backroom !== "number" || !Number.isFinite(backroom) || !Number.isFinite(requiredReturn)
+    || requiredReturn <= 0 || backroom < requiredReturn)
     return unknown("Verify the modeled backroom covers the track bend and full horizontal return.");
   const dx = line.end.x - line.start.x, dy = line.end.y - line.start.y, length = Math.hypot(dx, dy);
   const across = openingFillOffsetMm(door) ?? 0;
@@ -74,8 +79,8 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
     return unknown("Use a horizontal segment parallel to the door wall.");
   const x = (a.x + b.x) / 2 - line.start.x, y = (a.y + b.y) / 2 - line.start.y;
   const base = wallBaseAtMm(wall, door.offset), sill = openingSillMm(door, e);
-  if (!Number.isSafeInteger(hypotheticalRaiseMm) || hypotheticalRaiseMm < 0 || hypotheticalRaiseMm > 100_000_000)
-    return unknown("Use a whole, nonnegative millimetre rise.");
+  if (!Number.isFinite(hypotheticalRaiseMm) || hypotheticalRaiseMm < 0 || hypotheticalRaiseMm > 100_000_000)
+    return unknown("Supply a finite duct rise from 0 to 100,000,000 mm.");
   const center = a.z + hypotheticalRaiseMm;
   const z = center - base - sill;
   const span = Math.hypot(b.x - a.x, b.y - a.y);
@@ -87,7 +92,7 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   const spec = { openingWidthMm: door.width, openingHeightMm: door.height, sections, trackRadiusMm: radius,
     highLiftMm: lift, horizontalRunMm: door.height, trackLineYMm: line.widthMm / 2 + track.rollerInsetMm,
     panelThicknessMm, rollerToPanelFaceMm, panelGapMm: track.panelGapMm };
-  if (Number.isSafeInteger(a.z)) basis.envelope = sectionalEnvelope(spec, center, size.height, base, sill);
+  basis.envelope = sectionalEnvelope(spec, a.z, size.height, base, sill, hypotheticalRaiseMm);
   const phases = sectionalPhases(spec);
   basis.phasesTotal = phases.length;
   // This is a sufficient bound for every interval, including all joins. A zero

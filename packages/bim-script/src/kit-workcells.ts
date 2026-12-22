@@ -39,8 +39,8 @@ export const workcells = {
     const engine = await import("@permitzip/bim-moves");
     if (raiseBy !== undefined && raiseBy.kind !== "length") throw new Error("Supply a duct rise as a length.");
     const rise = raiseBy === undefined ? 0 : measureIn(raiseBy, "mm");
-    if (!Number.isSafeInteger(rise) || rise < 0 || rise > 100_000_000)
-      throw new Error("Use a whole, nonnegative millimetre rise.");
+    if (!Number.isFinite(rise) || rise < 0 || rise > 100_000_000)
+      throw new Error("Supply a finite duct rise from 0 to 100,000,000 mm.");
     return onCompleteWorking(ctx, "workcells.checkSectionalDuct", model => engine.checkSectionalDuct(model, doorId, ductId, SECTIONAL_TRACK, rise, search));
   },
   /** Inspect the current recorded parking pose. Aligned describes placement,
