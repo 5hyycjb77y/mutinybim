@@ -215,7 +215,10 @@ export function sectionalGraphRequest(spec: SectionalSpec, phase: SectionalPhase
   const T = trackOf(spec), n = T.n, from = options.fromSection ?? 1;
   if (!Number.isInteger(from) || from < 1 || from > n) throw RangeError("fromSection must be 1..n");
   const [a, b] = options.range ?? phase.sTop;
-  if (!(a <= b)) throw RangeError("range must be ordered");
+  // Each phase fixes the track segment for every roller. Extrapolating its
+  // equations through a transition can turn a contact into a clear result.
+  if (!(phase.sTop[0] <= a && a <= b && b <= phase.sTop[1]))
+    throw RangeError("range must be ordered and inside the selected phase");
   const start = rollerS(T, a), pts = start.map(v => pointAt(T, v));
   const joints: Joint3[] = [], constraints: Constraint3[] = [], rows: Reading3[] = [], seed: [number, number][] = [], bodies: Body3[] = [];
   const hingeFrame: number[] = [], sectionFrame: number[] = [];

@@ -82,6 +82,10 @@ function lookup<T>(values: readonly T[], at: number): T {
   if (value === undefined) throw Error("missing graph index");
   return value;
 }
+// Keep the caller's element type when checking a wire array at runtime.
+function hasEntries<T>(values: readonly T[] | undefined): values is readonly T[] {
+  return Array.isArray(values) && values.length > 0;
+}
 const index = (n: number, length: number) => Number.isInteger(n) && n >= 0 && n < length;
 function tuple(x: readonly number[], n: number): boolean {
   if (!Array.isArray(x) || x.length !== n) return false;
@@ -527,8 +531,8 @@ export function graphRoute(q: GraphRequest, route: readonly Segment3[]) {
   if (m.kind === "path") check(same(m.segments, route), "changed path");
   else {
     const firstSegment = route[0], lastSegment = route.at(-1);
-    const first = Array.isArray(firstSegment) ? firstSegment[0] : undefined;
-    const last = Array.isArray(lastSegment) ? lastSegment.at(-1) : undefined;
+    const first = hasEntries(firstSegment) ? firstSegment[0] : undefined;
+    const last = hasEntries(lastSegment) ? lastSegment.at(-1) : undefined;
     check(index(m.attempts, 129) && first !== undefined && last !== undefined &&
       same(first, m.from) && same(last, m.to), "wrong endpoints");
   }
@@ -748,7 +752,7 @@ function plain(root: unknown): unknown {
       }
       out = list;
     } else {
-      const proto = Object.getPrototypeOf(v);
+      const proto: unknown = Object.getPrototypeOf(v);
       check(proto === Object.prototype || proto === null, "invalid receipt value");
       out = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, copy(x, depth + 1)]));
     }
@@ -934,7 +938,7 @@ export function graphDrawing(input: GraphWitness) {
 export function sameGraphSolid(verts: I[][], points: readonly { x: number; y: number; z: number }[], tolerance: number) {
   // diff follows the first vector's length. A truncated vector must not
   // turn a 3D solid check into a plan-only comparison.
-  if (!Array.isArray(verts) || !verts.length || !Array.isArray(points) || !points.length) return false;
+  if (!hasEntries(verts) || !hasEntries(points)) return false;
   for (const v of verts) if (!Array.isArray(v) || v.length !== 3 || !xyz.every(i => v[i] !== undefined && band(v[i]))) return false;
   for (const q of points) if (!q || ![q.x, q.y, q.z].every(finite)) return false;
   const near = (v: I[], q: { x: number; y: number; z: number }) =>
