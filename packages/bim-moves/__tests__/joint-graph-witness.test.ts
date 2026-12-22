@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  auditGraph, inspectGraph, readGraph,
+  auditGraph, graphDrawing, inspectGraph, readGraph, sameGraphSolid,
   type GraphRequest, type GraphSummary, type GraphTree, type GraphWitness, type Joint3, type Leaf3,
 } from "../src/geometry/joint-graph-witness";
 
@@ -277,5 +277,33 @@ describe("known hit and earlier open stretch stay separate", () => {
   });
   it("keeps display inspection to the verified prefix", () => {
     expect(inspectGraph(witness("step-path-d3:1")).cells).toHaveLength(1);
+  });
+});
+
+describe("replayed drawing geometry", () => {
+  it("rejects a slide whose kind would coerce to a valid key but evaluate as fixed", () => {
+    const w = witness("parked:1");
+    const malformed = { ...w.request.graph.joints[0], kind: ["P"] };
+    const request = { ...w.request, graph: { ...w.request.graph, joints: [malformed] } };
+    rejected(readGraph({ ...w, request }), /invalid joint kind/);
+  });
+
+  it("does not trust an edited prefix to draw an unverified lift pose", () => {
+    const w = witness("lift:1");
+    w.summary.prefix = 1;
+    expect(() => graphDrawing(w)).toThrow("verdict or coverage mismatch");
+  });
+
+  it("matches every drawing vertex in millimetres, including elevation", () => {
+    const vertices = graphDrawing(witness("parked:1"))[0]!;
+    const points = vertices.map(v => ({ x: v[0]![0], y: v[1]![0], z: v[2]![0] }));
+    expect(points).toHaveLength(8);
+    expect(sameGraphSolid(vertices, points, 0.01)).toBe(true);
+    const lifted = points.map(q => ({ ...q, z: q.z + 10 }));
+    expect(sameGraphSolid(vertices, lifted, 0.01)).toBe(false);
+    expect(sameGraphSolid(vertices.map(v => v.slice(0, 2)), lifted, 0.01)).toBe(false);
+    expect(sameGraphSolid(vertices, points.slice(1), 0.01)).toBe(false);
+    expect(sameGraphSolid(vertices.slice(1), points, 0.01)).toBe(false);
+    expect(sameGraphSolid([[]], lifted, 0.01)).toBe(false);
   });
 });

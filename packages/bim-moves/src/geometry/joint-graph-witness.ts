@@ -317,7 +317,10 @@ export function graphGrammar(g: JointGraph) {
     }
   }
   joints.forEach((j, i) => {
-    check(frame(j.parent, i) && vec(j.at) && index(j.axis, 3) && Object.hasOwn(dims, j.kind) &&
+    // Object.hasOwn coerces ["P"] to "P", but the frame switch would
+    // silently evaluate that malformed slide as a fixed joint.
+    check(typeof j.kind === "string" && Object.hasOwn(dims, j.kind), "invalid joint kind");
+    check(frame(j.parent, i) && vec(j.at) && index(j.axis, 3) &&
       j.q.length === dims[j.kind] && (j.kind !== "H" || finite(j.lead)));
     j.q.forEach(v => scalar(v, i));
   });
@@ -763,7 +766,7 @@ function bind(input: unknown, expected: unknown, cells?: GraphCell[]) {
   check(same(summary, w.summary), "verdict or coverage mismatch");
   const g = w.request.graph, paired = new Set(g.pairs.flat());
   const unpaired = g.bodies.flatMap((b, i) => b.frame >= 0 && !paired.has(i) ? [b.id] : []);
-  return { summary, unpaired };
+  return { summary, unpaired, witness: w };
 }
 /** Trusted use needs the receiving host's own retained request. Only status
  * "ok" may unlock anything. Without `expected` a valid witness reads as
@@ -903,7 +906,10 @@ function beltLength(distance: D, a: number, b: number, tension: I): D {
 /** Evaluate the drawing at the declared first driver corner. A receiving
  * solid must match every vertex in both directions, including elevation.
  * The tolerance is a comparison of drawings, not a new clearance margin. */
-export function graphDrawing(w: GraphWitness) {
+export function graphDrawing(input: GraphWitness) {
+  // A drawing is display only. Replay before trusting the prefix and use
+  // the same snapshot for the geometry as for the verdict.
+  const { witness: w } = bind(input, undefined);
   const g = w.request.graph;
   let first = lookup(w.proof, 0);
   while ("split" in first) first = first.left;
@@ -926,19 +932,23 @@ export function graphDrawing(w: GraphWitness) {
   });
 }
 export function sameGraphSolid(verts: I[][], points: readonly { x: number; y: number; z: number }[], tolerance: number) {
+  // diff follows the first vector's length. A truncated vector must not
+  // turn a 3D solid check into a plan-only comparison.
+  if (!Array.isArray(verts) || !verts.length || !Array.isArray(points) || !points.length) return false;
+  for (const v of verts) if (!Array.isArray(v) || v.length !== 3 || !xyz.every(i => v[i] !== undefined && band(v[i]))) return false;
+  for (const q of points) if (!q || ![q.x, q.y, q.z].every(finite)) return false;
   const near = (v: I[], q: { x: number; y: number; z: number }) =>
     norm2(diff(v, [p(q.x), p(q.y), p(q.z)]))[1] <= sq(p(tolerance))[0];
-  return finite(tolerance) && tolerance >= 0 && finite(tolerance * tolerance) && verts.length > 0 &&
-    points.every(q => [q.x, q.y, q.z].every(finite) && verts.some(v => near(v, q))) &&
+  return finite(tolerance) && tolerance >= 0 && finite(tolerance * tolerance) &&
+    points.every(q => verts.some(v => near(v, q))) &&
     verts.every(v => points.some(q => near(v, q)));
 }
 
 /** Reading ranges over the verified prefix only. Hierarchical boxes are
  * kept as individual cells, never promoted to a larger bounding box. */
-export function inspectGraph(w: GraphWitness) {
+export function inspectGraph(input: GraphWitness) {
   // Display only: an unbound read may draw ranges, never unlock.
-  const read = readGraph(w);
-  if (read.status === "rejected") throw Error(read.reason);
+  const { witness: w } = bind(input, undefined);
   const q = w.request, g = q.graph, roots = graphRoute(q, w.route);
   const rows = [...g.rows, ...g.hooks?.require ?? []].map(row => ({
     id: row.id, relation: row.relation, limit: row.limit, achieved: null as Band | null,
