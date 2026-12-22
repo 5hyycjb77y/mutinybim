@@ -313,6 +313,31 @@ test("a missing or degenerate custom truck route cannot pass against another rou
   }
 });
 
+test("a custom truck's measured turn is distinct from a tangent, even at the legacy 999 ft marker", () => {
+  const sweep = (wheelbaseFt: number, angleDeg: number) => {
+    const angle = angleDeg * Math.PI / 180;
+    const r = runPackCalc(set, { calc: "civil.swept_path", inputs: {
+      vehicle: { ...su, wheelbaseFt, maxSteerAngleDeg: 3 },
+      stepFt: 1,
+      centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 1, yFt: 0 }, { xFt: 1 + Math.cos(angle), yFt: Math.sin(angle) }],
+    } });
+    if (!r.ok) throw new Error(r.reason);
+    return r.run;
+  };
+  const radius = (result: ReturnType<typeof sweep>) => result.values.find(v => v.key === "min_turning_radius_ft")?.value;
+  const wide = sweep(100, 3);
+  expect(radius(wide)).toBe(1908.1);
+  expect(wide.steps?.[1]?.detail).toContain("not checked");
+  expect(wide.steps?.[0]?.detail).toContain("min achieved R=1908.1'");
+  const marker = sweep(999 * Math.tan(2 * Math.PI / 180), 2);
+  expect(radius(marker)).toBe(999);
+  expect(marker.detail).toMatchObject({ hasTurn: true });
+  const straight = sweep(100, 0);
+  expect(radius(straight)).toBe(0);
+  expect(straight.detail).toMatchObject({ hasTurn: false });
+  expect(straight.steps?.[0]?.detail).toContain("min achieved R=tangent");
+});
+
 test("custom steer stays within the solver's supported radius range", () => {
   const model: ModelState = {
     modelId: "custom-steer-boundary", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS,

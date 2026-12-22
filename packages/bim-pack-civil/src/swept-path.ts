@@ -204,6 +204,8 @@ export interface SweptPathResult {
   readonly vehicleSource?: "custom";
   readonly centerlineMm: readonly Vec2[];
   readonly totalLengthFt: number;
+  /** A finite turn can also round to the historical 999 ft tangent marker. */
+  readonly hasTurn: boolean;
   readonly minTurningRadiusFt: number;
   readonly theoreticalMinRadiusFt: number;
   readonly maxSteerAngleUsedDeg: number;
@@ -328,6 +330,7 @@ export function solveVehicleSweptPath(
       vehicle,
       centerlineMm,
       totalLengthFt: 0,
+      hasTurn: false,
       minTurningRadiusFt: Infinity,
       theoreticalMinRadiusFt: round(theoreticalMinRadiusFt, 1),
       maxSteerAngleUsedDeg: 0,
@@ -596,6 +599,7 @@ export function solveVehicleSweptPath(
     vehicle,
     centerlineMm,
     totalLengthFt: round(samples.at(-1)!.stationMm / MM_PER_FT, 1),
+    hasTurn: Number.isFinite(minRadiusMm),
     minTurningRadiusFt: Number.isFinite(minRadiusMm) ? round(minRadiusMm / MM_PER_FT, 1) : 999,
     theoreticalMinRadiusFt: round(theoreticalMinRadiusFt, 1),
     maxSteerAngleUsedDeg: round(maxSteerUsedDeg, 1),
@@ -790,10 +794,11 @@ export const SWEPT_PATH_CALC = defineCalc({
       throw new Error("civil.swept_path requires `centerlineFt` (at least 2 points) or a model feature line with role 'swept_path'.");
     }
 
+    const obstacleModel = input.checkModelObstacles ? ctx.model : undefined;
     const res = solveVehicleSweptPath(centerlineMm, spec, {
       ...(input.stepFt !== undefined ? { stepMm: input.stepFt * MM_PER_FT } : {}),
       clearanceBufferFt: input.clearanceBufferFt,
-      ...(input.checkModelObstacles && ctx.model ? { model: ctx.model } : {}),
+      ...(obstacleModel ? { model: obstacleModel } : {}),
     });
 
     if (!res.poses.length) throw new Error("The swept path needs two distinct points.");
@@ -826,13 +831,14 @@ export const SWEPT_PATH_CALC = defineCalc({
     const steps: CalcStep[] = [
       {
         label: "Design vehicle & kinematic integration",
-        detail: `${vehicleLabel} (W=${spec.widthFt}', WB=${spec.wheelbaseFt}', max steer ${spec.maxSteerAngleDeg}°, min R=${res.theoreticalMinRadiusFt}'): ${res.totalLengthFt} LF path, max steer used ${res.maxSteerAngleUsedDeg}°, min achieved R=${res.minTurningRadiusFt > 900 ? "tangent" : `${res.minTurningRadiusFt}'`}.`,
+        detail: `${vehicleLabel} (W=${spec.widthFt}', WB=${spec.wheelbaseFt}', max steer ${spec.maxSteerAngleDeg}°, min R=${res.theoreticalMinRadiusFt}'): ${res.totalLengthFt} LF path, max steer used ${res.maxSteerAngleUsedDeg}°, min achieved R=${res.hasTurn ? `${res.minTurningRadiusFt}'` : "tangent"}.`,
         cite: [CITE_AASHTO_GDHS],
       },
       {
         label: "Obstacle & curb clearance check",
-        detail:
-          res.conflicts.length === 0
+        detail: !obstacleModel
+          ? "Model obstacles were not checked."
+          : res.conflicts.length === 0
             ? `Zero conflicts across curbs, landscape islands, parking bays, and building footprints (${res.clearanceBufferFt} ft clearance buffer).`
             : `${res.conflicts.length} conflict(s): ${res.conflicts.map((c) => c.obstacleName).join(", ")}.`,
         cite: [CITE_AASHTO_GDHS],
@@ -852,7 +858,7 @@ export const SWEPT_PATH_CALC = defineCalc({
     });
     const values: CalcValue[] = [
       { key: "path_length_ft", label: "Swept path length", value: res.totalLengthFt, unit: "ft", cite: [CITE_AASHTO_GDHS] },
-      { key: "min_turning_radius_ft", label: "Minimum achieved turning radius", value: res.minTurningRadiusFt > 900 ? 0 : res.minTurningRadiusFt, unit: "ft", cite: [CITE_AASHTO_GDHS] },
+      { key: "min_turning_radius_ft", label: "Minimum achieved turning radius", value: res.hasTurn ? res.minTurningRadiusFt : 0, unit: "ft", cite: [CITE_AASHTO_GDHS] },
       { key: "max_steer_angle_deg", label: "Maximum steering angle used", value: res.maxSteerAngleUsedDeg, unit: "deg", cite: [CITE_AASHTO_GDHS] },
       { key: "conflict_count", label: "Obstacle conflicts", value: res.conflicts.length, unit: "ea", cite: [CITE_AASHTO_GDHS] },
       { key: "status", label: "Swept-path clearance status", value: res.pass ? terrain?.status ?? "PASS" : "CONFLICT",
@@ -872,6 +878,7 @@ export const SWEPT_PATH_CALC = defineCalc({
         vehicle: res.vehicle,
         ...(custom ? { vehicleSource: "custom" as const } : {}),
         totalLengthFt: res.totalLengthFt,
+        hasTurn: res.hasTurn,
         minTurningRadiusFt: res.minTurningRadiusFt,
         theoreticalMinRadiusFt: res.theoreticalMinRadiusFt,
         maxSteerAngleUsedDeg: res.maxSteerAngleUsedDeg,
