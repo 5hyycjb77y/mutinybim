@@ -254,11 +254,6 @@
       "count": 5
     }
   },
-  "packages/bim-editor/src/contracts/bim/change-orders/client.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
-    }
-  },
   "packages/bim-editor/src/contracts/bim/cost-source/cost-source.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -266,11 +261,6 @@
   },
   "packages/bim-editor/src/contracts/bim/firm-part-versions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/bim-editor/src/contracts/bim/responsibilities/client.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
       "count": 1
     }
   },
@@ -388,9 +378,6 @@
   "packages/bim-editor/src/editor/hub/ChangeOrdersHubSection.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
-    },
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
     }
   },
   "packages/bim-editor/src/editor/hub/CodesGovernanceHubSection.tsx": {
@@ -401,11 +388,6 @@
   "packages/bim-editor/src/editor/hub/InteractiveGantt.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "packages/bim-editor/src/editor/hub/ProjectHubSurface.tsx": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 2
     }
   },
   "packages/bim-editor/src/editor/inspector/parameter-model.ts": {
