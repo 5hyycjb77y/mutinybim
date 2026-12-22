@@ -1,5 +1,5 @@
 import { rectangularTube } from "./hss-designation";
-import { componentPlanOutline, columnSectionPlan, lengthText, paperTextWidth, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
+import { componentPlanOutline, columnSectionHolePlan, columnSectionPlan, lengthText, paperTextWidth, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { sectionNameOf, steelSectionOf, STRUCT_KEYS } from "./frame";
 import { liveLoadRate } from "./live-loads";
@@ -98,11 +98,14 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const hy = dMm / 2;
     // A column with its own outline (from an IFC file) is cut as that outline, whatever section it names.
     const own = columnSectionPlan(el);
+    const hole = own && columnSectionHolePlan(el);
     const ownBox = own ? sectionOutlineBox(memberSectionOutline(el) ?? []) : null;
     const out: PlanGraphic[] = own && ownBox
       ? [
         { form: "polyline", points: rectPoly(c, ownBox.minX - 12, ownBox.maxX + 12, ownBox.minY - 12, ownBox.maxY + 12, cos, sin), closed: true, pen: "none", fill: "#ffffff" },
         { form: "polyline", points: own, closed: true, pen: "cut", fill: "#222222" },
+        // A hollow column's void is the sheet showing through, outlined as the cut is.
+        ...(hole ? [{ form: "polyline" as const, points: hole, closed: true, pen: "cut" as const, fill: "#ffffff" }] : []),
       ]
       : tube ? [
         { form: "polyline", points: rectPoly(c, -hx, hx, -hy, hy, cos, sin), closed: true, pen: "cut", fill: "#222222" },
