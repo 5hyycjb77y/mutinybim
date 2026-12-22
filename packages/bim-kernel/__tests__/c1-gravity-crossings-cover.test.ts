@@ -445,7 +445,11 @@ describe("surface cover-depth and trench-depth evaluator", () => {
     expect(res.minCoverMm).toBeCloseTo(1300, 6);
     expect(res.maxCoverMm).toBeCloseTo(1400, 6);
     expect(res.minCoverStationMm).toBeCloseTo(5_000, 6);
-    expect(res.meetsMinCover).toBe(true);
+    // Half the run has no ground above it: what was read is deep enough, the rest is not known.
+    expect(res.meetsMinCover).toBeNull();
+    expect(res.uncoveredLengthMm).toBeCloseTo(5_000, 6);
+    // A shortfall where there is ground is still a shortfall.
+    expect(evaluateRunCoverDepth(seg, (x) => (x >= 5000 ? 5000 : null), { sampleStepMm: 2_500, minCoverMm: 1_350, invertAt: (t) => 3500 - 200 * t }).meetsMinCover).toBe(false);
 
     // Completely outside surface coverage returns null aggregates.
     const outside = evaluateRunCoverDepth(seg, () => null, { minCoverMm: 1_000 });
@@ -453,6 +457,53 @@ describe("surface cover-depth and trench-depth evaluator", () => {
     expect(outside.maxCoverMm).toBeNull();
     expect(outside.minTrenchDepthMm).toBeNull();
     expect(outside.meetsMinCover).toBeNull();
+  });
+});
+
+describe("cover read along a surface's own faces", () => {
+  // Level pipe, 200 mm across, crown at 9,100. Ground at 10,000: 900 mm of cover on the flat.
+  const pipe = (lengthMm: number): RunSegment => makeSegment("p", "sys", { x: 0, y: 0, z: 9_000 }, { x: lengthMm, y: 0, z: 9_000 }, { diameterMm: 200 });
+  const piece = (fromMm: number, toMm: number, fromElevationMm = 10_000, toElevationMm = fromElevationMm) => ({ fromMm, toMm, fromElevationMm, toElevationMm });
+  const never = (): number => { throw new Error("an exact profile was given, so nothing is sampled"); };
+  const cover = (lengthMm: number, surfaceProfile: readonly ReturnType<typeof piece>[], minCoverMm = 600) =>
+    evaluateRunCoverDepth(pipe(lengthMm), never, { surfaceProfile, minCoverMm });
+
+  it("finds a ditch that metre stations step over", () => {
+    const ditch = [piece(0, 3_200), piece(3_200, 3_500, 10_000, 9_200), piece(3_500, 3_800, 9_200, 10_000), piece(3_800, 10_000)];
+    const at = (x: number): number => { const p = ditch.find((q) => x <= q.toMm)!; return p.fromElevationMm + ((x - p.fromMm) / (p.toMm - p.fromMm)) * (p.toElevationMm - p.fromElevationMm); };
+    expect(evaluateRunCoverDepth(pipe(10_000), at, { minCoverMm: 600 })).toMatchObject({ minCoverMm: 900, meetsMinCover: true });
+
+    const res = cover(10_000, ditch);
+    expect(res).toMatchObject({ minCoverMm: 100, maxCoverMm: 900, minCoverStationMm: 3_500, minCoverPointMm: { x: 3_500, y: 0 }, uncoveredLengthMm: 0, meetsMinCover: false });
+    expect(res.minTrenchDepthMm).toBe(300);
+    expect(res.maxTrenchDepthMm).toBe(1_100);
+  });
+
+  it("reads both sides of a step in the ground", () => {
+    expect(cover(4_000, [piece(0, 1_500), piece(1_500, 1_600, 9_300), piece(1_600, 4_000)])).toMatchObject({ minCoverMm: 200, minCoverStationMm: 1_500, meetsMinCover: false });
+  });
+
+  it("does not call missing ground a pass, wherever it is, and ignores a rounding sliver", () => {
+    expect(cover(4_000, [piece(0, 1_200), piece(1_700, 4_000)])).toMatchObject({ minCoverMm: 900, uncoveredLengthMm: 500, meetsMinCover: null });
+    expect(cover(4_000, [piece(300, 4_000)])).toMatchObject({ uncoveredLengthMm: 300, meetsMinCover: null });
+    expect(cover(4_000, [piece(0, 3_900)])).toMatchObject({ uncoveredLengthMm: 100, meetsMinCover: null });
+    expect(cover(4_000, [])).toMatchObject({ minCoverMm: null, uncoveredLengthMm: 4_000, meetsMinCover: null });
+    expect(cover(4_000, [piece(0, 1_200), piece(1_700, 4_000)], 901).meetsMinCover).toBe(false);
+    expect(cover(4_000, [piece(0.4, 2_000), piece(2_000.5, 3_999.8)])).toMatchObject({ uncoveredLengthMm: 0, meetsMinCover: true });
+  });
+
+  it("does not call a depth that is not a number a pass", () => {
+    const flat = [piece(0, 4_000)];
+    expect(evaluateRunCoverDepth(pipe(4_000), never, { surfaceProfile: flat, endInvertsMm: { startMm: NaN, endMm: 9_000 }, minCoverMm: 600 }).meetsMinCover).not.toBe(true);
+    expect(evaluateRunCoverDepth(pipe(4_000), () => 10_000, { invertAt: () => NaN, minCoverMm: 600 }).meetsMinCover).not.toBe(true);
+  });
+
+  it("uses straight end inverts with a profile, and stations when the invert may bend", () => {
+    const flat = [piece(0, 10_000)];
+    expect(evaluateRunCoverDepth(pipe(10_000), never, { surfaceProfile: flat, endInvertsMm: { startMm: 9_000, endMm: 9_500 }, minCoverMm: 600 }))
+      .toMatchObject({ minCoverMm: 300, minCoverStationMm: 10_000, maxCoverMm: 800, meetsMinCover: false });
+    const bent = evaluateRunCoverDepth(pipe(10_000), () => 10_000, { surfaceProfile: flat, invertAt: (t) => 9_000 + 700 * (1 - Math.abs(2 * t - 1)), minCoverMm: 600 });
+    expect(bent).toMatchObject({ minCoverMm: 100, minCoverStationMm: 5_000 });
   });
 });
 
