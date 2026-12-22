@@ -144,7 +144,7 @@ interface SectionalPhase {
 
 /** Every segment-change event of rollers k ≥ firstRoller, then the intervals between. */
 export function sectionalPhases(spec: SectionalSpec, firstRoller = 0): SectionalPhase[] {
-  const T = trackOf(spec), cuts = [T.sClosed, T.sOpen];
+  const T = trackOf(spec), cuts: number[] = [];
   for (let k = firstRoller; k <= T.n; k++) for (const b of [T.Lv, T.Lv + T.La]) {
     const at = (sTop: number) => atIndex(rollerS(T, sTop), k) - b;
     if (!(at(T.sClosed) < 0 && at(T.sOpen) > 0)) continue;
@@ -157,7 +157,13 @@ export function sectionalPhases(spec: SectionalSpec, firstRoller = 0): Sectional
     cuts.push(hi);
   }
   cuts.sort((a, b) => a - b);
-  const unique = cuts.filter((v, i) => !i || v - atIndex(cuts, i - 1) > 1e-12);
+  // A roller can numerically cross a join a few ulps before fully open.
+  // Coalesce coincident events toward the true endpoints, never away from them.
+  const unique = [T.sClosed];
+  for (const cut of cuts) {
+    if (cut - atIndex(unique, unique.length - 1) > 1e-12 && T.sOpen - cut > 1e-12) unique.push(cut);
+  }
+  unique.push(T.sOpen);
   const span = T.sOpen - T.sClosed;
   return unique.slice(1).map((b, i) => {
     const a = atIndex(unique, i), mid = rollerS(T, (a + b) / 2);

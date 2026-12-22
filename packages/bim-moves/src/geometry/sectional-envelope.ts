@@ -25,22 +25,26 @@ import type { SectionalSpec } from "./sectional-motion";
  * travel interval, even at the joins. This sufficient bound is one-sided.
  */
 export function sectionalEnvelope(spec: SectionalSpec, ductCenterMm: number, ductHeightMm: number,
-  wallBaseMm: number, sillMm: number) {
+  wallBaseMm: number, sillMm: number, riseMm = 0) {
   const { openingHeightMm: h, sections: n, highLiftMm: lift, trackRadiusMm: radius, horizontalRunMm: run,
     rollerToPanelFaceMm: offset, panelThicknessMm: thickness, panelGapMm: gap } = spec;
-  // Keep every sum and half-height exact in binary, including the datum conversion.
-  if (![h, n, lift, radius, run, offset, thickness, gap, ductCenterMm, wallBaseMm, sillMm]
-    .every(x => Number.isSafeInteger(x) && Math.abs(x) <= 100_000_000)
-    || n < 1 || n > 6 || lift < 0 || radius <= 0 || run < h || offset < 0 || thickness <= 0
-    || gap < 0 || h <= n * gap || !Number.isFinite(ductHeightMm) || ductHeightMm <= 0 || ductHeightMm > 100_000_000) return null;
-  const panelTopBoundMm = h + lift + radius + offset + thickness;
-  // Inch sizes such as 12 in (304.8 mm) need fractional millimetres. Round
-  // half-height outwards so the bottom and the gap are lower bounds. With
-  // each term bounded by 1e8 mm, even the nine-term gap fits in 53 bits
-  // at 2^-20 mm resolution. Scaling by a power of two is exact.
+  const limit = 100_000_000;
+  if (![h, lift, radius, run, offset, thickness, gap, spec.openingWidthMm, spec.trackLineYMm,
+    ductCenterMm, ductHeightMm, wallBaseMm, sillMm, riseMm]
+    .every(x => Number.isFinite(x) && Math.abs(x) <= limit)
+    || !Number.isInteger(n) || n < 1 || n > 6 || spec.openingWidthMm <= 0
+    || lift < 0 || radius <= 0 || run < h || offset < 0 || thickness <= 0 || gap < 0 || h <= n * gap
+    || ductHeightMm <= 0 || riseMm < 0 || ductCenterMm + riseMm > limit) return null;
+  // Round each source independently before adding, including a proposed rise.
+  // Inch dimensions and offsets need fractional millimetres. All ten terms of
+  // the final gap fit in 53 bits at 2^-20 mm resolution within the domain above.
+  // Scaling by a power of two is exact, including for negative host offsets.
   const scale = 2 ** 20;
+  const upper = (mm: number) => Math.ceil(mm * scale) / scale;
+  const lower = (mm: number) => Math.floor(mm * scale) / scale;
+  const panelTopBoundMm = upper(h) + upper(lift) + upper(radius) + upper(offset) + upper(thickness);
   const halfHeight = Math.ceil(ductHeightMm * (scale / 2)) / scale;
-  const ductBottomMm = ductCenterMm - halfHeight - wallBaseMm - sillMm;
+  const ductBottomMm = lower(ductCenterMm) + lower(riseMm) - halfHeight - upper(wallBaseMm) - upper(sillMm);
   return { continuous: true as const, panelTopBoundMm, ductBottomMm,
     verticalGapLowerBoundMm: ductBottomMm - panelTopBoundMm };
 }
