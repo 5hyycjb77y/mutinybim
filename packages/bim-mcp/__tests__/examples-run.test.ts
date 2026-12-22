@@ -2203,6 +2203,14 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(tap).toBeDefined();
   }, 120_000);
 
+  it("rated-wall-elevations on Showcase reports the barrier on the tap leg, not the low wall", async () => {
+    const start = freshShowcase();
+    const r = await runExample(KIT_EXAMPLE_SOURCES["rated-wall-elevations"] ?? "", { repoRoot: REPO_ROOT, start });
+    const findings = r.report?.find(row => row.label === "M-204 rated crossings")?.value;
+    expect(findings).toEqual([expect.objectContaining({ elements: ["m204-barrier", "m204-tap-1-s1"] })]);
+    expect(r.model.revision).toBe(start.revision);
+  }, 120_000);
+
   it("stack-schedule on Showcase: each stack's DFU once, building stories only (#1289, #1290, #1291)", async () => {
     const r = await runExample(KIT_EXAMPLE_SOURCES["stack-schedule"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const stacks = r.report?.find((x) => x.label === "Stacks")?.value as { system: string; levels: string; floors: string; dfu: string; pieces: number }[] | undefined;
