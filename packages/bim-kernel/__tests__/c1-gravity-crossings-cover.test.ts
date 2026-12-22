@@ -512,6 +512,18 @@ describe("cover read along a surface's own faces", () => {
       expect(cover(4_000, profile)).toMatchObject({ minCoverMm: 900, meetsMinCover: null, uncoveredLengthMm: 1_000 });
       expect(cover(4_000, profile, 950).meetsMinCover).toBe(false);
     }
+    const invalid = piece(1_000, 2_000, NaN);
+    const conflicting = { ...piece(1_000, 2_000), conflicting: true as const };
+    for (const suspect of [invalid, conflicting]) {
+      for (const rows of [[ground, suspect], [suspect, ground]]) {
+        const profile = surfaceProfileAlong([face(rows)], run.start, run.end)!;
+        expect(profile[1]).toMatchObject({ ...piece(1_000, 2_000), conflicting: true });
+        expect(cover(4_000, profile)).toMatchObject({ meetsMinCover: null, uncoveredLengthMm: 1_000 });
+      }
+    }
+    expect(surfaceProfileAlong([face([invalid])], run.start, run.end)).toEqual([]);
+    const reused = surfaceProfileAlong([face([ground]), face([conflicting])], run.start, run.end)!;
+    expect(cover(4_000, reused)).toMatchObject({ meetsMinCover: null, uncoveredLengthMm: 1_000 });
     expect(cover(4_000, [piece(2_000, 4_000), piece(0, 2_000)])).toMatchObject({ meetsMinCover: true, uncoveredLengthMm: 0 });
     const same = surfaceProfileAlong([face([ground, piece(1_000, 2_000)])], run.start, run.end)!;
     expect(cover(4_000, same).meetsMinCover).toBe(true);

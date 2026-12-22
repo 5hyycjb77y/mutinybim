@@ -5,6 +5,7 @@ export const PROFILE_EPS_MM = 1e-6;
 interface RankedPiece {
   readonly surface: number;
   readonly rank: number;
+  readonly finite: boolean;
   readonly piece: SurfaceProfilePiece;
 }
 
@@ -39,8 +40,8 @@ export function combineSurfaceProfiles(
   for (const [surface, rows] of profiles.entries()) {
     for (const piece of rows) {
       if (!Number.isFinite(piece.fromMm) || !Number.isFinite(piece.toMm)) continue;
-      if (!Number.isFinite(piece.fromElevationMm) || !Number.isFinite(piece.toElevationMm)) continue;
-      if (piece.toMm - piece.fromMm > PROFILE_EPS_MM) pieces.push({ surface, rank: pieces.length, piece });
+      const finite = Number.isFinite(piece.fromElevationMm) && Number.isFinite(piece.toElevationMm);
+      if (piece.toMm - piece.fromMm > PROFILE_EPS_MM) pieces.push({ surface, rank: pieces.length, finite, piece });
     }
   }
 
@@ -55,7 +56,8 @@ export function combineSurfaceProfiles(
     // display, but do not let a different face order turn a depth check green.
     // The difference of two straight heights is largest at one of the ends.
     const conflicting = !!piece.conflicting || (open.length > 1 && open.some((other) => {
-      if (other === front || (pick === "first" && other.surface !== front.surface)) return false;
+      if (other === front || (pick === "first" && other.surface > front.surface)) return false;
+      if (!other.finite || other.piece.conflicting) return true;
       const changesHeight = (at: number): boolean => {
         const delta = heightOn(other.piece, at) - heightOn(piece, at);
         if (other.surface === front.surface) return Math.abs(delta) > PROFILE_EPS_MM;
@@ -76,8 +78,10 @@ export function combineSurfaceProfiles(
     for (let row = pieces[next]; row && row.piece.fromMm <= from; row = pieces[++next]) open.push(row);
     open = open.filter(({ piece }) => piece.toMm > from);
     if (to - from <= PROFILE_EPS_MM) continue;
-    // Each surface's own first piece here, in the order the surfaces were given.
-    const here = open.length === 1 ? open : open.sort((x, y) => x.rank - y.rank).filter((row, j) => open[j - 1]?.surface !== row.surface);
+    // Only finite faces supply heights. Keep malformed ones in the sweep:
+    // their extent is still known and must flag any conflicting overlap.
+    const usable = open.every((row) => row.finite) ? open : open.filter((row) => row.finite);
+    const here = usable.length < 2 ? usable : usable.sort((x, y) => x.rank - y.rank).filter((row, j) => usable[j - 1]?.surface !== row.surface);
     const first = here[0];
     if (!first) continue;
     if (pick === "first" || here.length === 1) {
