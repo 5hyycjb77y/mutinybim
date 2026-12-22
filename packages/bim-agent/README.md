@@ -122,6 +122,28 @@ retries identify the original answer even when providers reuse a call ID.
 If the conversation fills up, the loop can omit older read pages and
 shorten the latest one. Retries still count as AI calls.
 
+Turns the loop removes to fit the context are kept for the run too
+(`historyBytes`, default 2 MiB; oldest dropped first). The note that stands in
+for them tells the LLM it can reply with only `search history <words>`; the
+loop answers from memory with up to three short excerpts of the newest turns
+that hold every word, inside `<tool-data>` marks, and calls no tool. A run may
+search at most `maxHistorySearches` times (default 5). Either option at 0
+turns the search off.
+
+Every call sends the whole prompt again: the system prompt, the tool
+definitions and the conversation so far. The result's `promptSizes` records
+that size for each call, in characters, with tokens estimated at four
+characters a token. The estimate includes replayable provider data and tool
+signatures before routing. A provider can strip those blocks, so the count
+can exceed what it sends. Only sizes appear in the report.
+The first call sets the baseline. Starting with the
+second call, the loop warns once when a prompt reaches three times that size
+or a configured character limit. Set `promptGrowthAlert: { ratio, chars }`
+to change either threshold. The loop records the warning in `promptWarnings`,
+emits a `prompt` progress event and asks the LLM for shorter requests after
+a tool answer.
+`promptGrowthAlert: false` turns the warning off; sizes are still recorded.
+
 When two steps in a row fail the same way and nothing new succeeds (no clean
 check, preview or landed apply), the next request also asks the LLM for a
 revised plan in at most eight lines (done, remaining, what changes), listing
