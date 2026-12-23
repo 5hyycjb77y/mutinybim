@@ -27,3 +27,18 @@ it("keeps the assigned type in sync on the door tag and schedule through a swap 
     check("Single");
   });
 });
+
+it("reads the door tag's type without walking every element of a fresh revision", () => {
+  withPackSet(PackSet.create([ARCHITECTURE_PACK]), () => {
+    const m = twoLevels("door-tag-type-scan");
+    m.ok({ type: "create_element_type", typeId: "door.single", name: "Single", forKinds: ["opening"], size: { widthMm: 914, heightMm: 2134 } });
+    m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } }, typeId: "architecture.type.interior_partition" });
+    m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "w", s: 2000, side: 1, typeId: "door.single" });
+    // A new elements record, as a live preview makes, carries no class index; count walks over it.
+    let walks = 0;
+    const elements = new Proxy({ ...m.head.elements }, { ownKeys(target) { walks += 1; return Reflect.ownKeys(target); } });
+    const preview = { ...m.head, elements };
+    expect(tagFieldValue(preview, element(preview, "d"), "type")).toBe("Single");
+    expect(walks).toBe(0);
+  });
+});

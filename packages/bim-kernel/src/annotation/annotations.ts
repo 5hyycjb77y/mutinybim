@@ -19,7 +19,7 @@ import { DEFAULT_UNIT_SYSTEM, lengthText, quantityText, unitSystemOf, type UnitS
 import { querySurfaceElevation } from "../placement/terrain-query";
 import { organizationOf, resolveTextStyle, type TagLeaderEnd, type TagStyleBox, type TagStyleCategory, type TagStyleUnits } from "../organization/model";
 import { fieldProviderRegistry } from "../fields/providers";
-import { buildClassIndex } from "../registry/recognition";
+import { directClassesOf } from "../registry/recognition";
 import { fieldPaths, fieldText, isListedFieldPath, isRelationshipField, isResolvableFieldPath } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate, type TemplatePart } from "../fields/template";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
@@ -1142,7 +1142,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
   // Use the same registered type reader as the opening schedule, including after a type swap.
   if (name === "type" && el.kind === "opening") {
     const registry = fieldProviderRegistry();
-    for (const id of buildClassIndex(registry, model).classesOf(el.id)) {
+    for (const id of directClassesOf(registry, model.elements, el)) {
       const read = registry.field(id, "type")?.read;
       if (read) return String(read(el, { elements: model.elements }) ?? "");
     }
