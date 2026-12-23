@@ -3254,10 +3254,10 @@ export default defineScript({
   },
   {
     name: "documents.setCircuitGraphics",
-    summary: "Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact.",
+    summary: "Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact. With `style: \"chamfered\"`, set `chamferRadiusMm` to a positive radius in paper mm for rounded wire corners. Short legs limit the radius. Pass null to restore automatic rounding.",
     signature: "setCircuitGraphics(ctx: ScriptContext, viewRef: string, settings: CircuitGraphicsSettingsSpec): void",
-    example: layout(`${WALLS}\n${PLAN}\n    documents.setCircuitGraphics(ctx, plan, { style: "arcs", showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });`),
-    topics: ["circuit graphics", "wire style", "hash marks", "tick marks", "switch legs", "home runs", "controls plan"],
+    example: layout(`${WALLS}\n${PLAN}\n    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5, showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });`),
+    topics: ["circuit graphics", "wire style", "chamfered wire", "wire corner radius", "rounded wire corners", "hash marks", "tick marks", "switch legs", "home runs", "controls plan"],
   },
   {
     name: "documents.setSwitchLegLabelOffset",
@@ -3272,6 +3272,13 @@ export default defineScript({
     signature: "setMwbcGroup(ctx: ScriptContext, viewRef: string, linkIds: readonly string[], groupName: string | null): void",
     example: layout(`${WALLS}\n${PLAN}\n    documents.setMwbcGroup(ctx, plan, ["ckt-1", "ckt-3"], "mwbc-1");`),
     topics: ["mwbc", "multi-wire branch circuit", "shared neutral", "combined home run", "double arrowhead"],
+  },
+  {
+    name: "documents.setWireChamferRadius",
+    summary: "Overrides the corner radius of one chamfered wire span in positive paper mm. Use the circuit link id or the switch key (switch:<controller id> for one controller, switch:<leg> for several) and the two device ids in either order. Pass null to inherit the plan radius or automatic rounding. Preserves waypoints and other spans.",
+    signature: "setWireChamferRadius(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, radiusMm: number | null): void",
+    example: layout(`${WALLS}\n${PLAN}\n    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5 });\n    documents.setWireChamferRadius(ctx, plan, "ckt-1", "r-1", "r-2", 2);`),
+    topics: ["individual wire radius", "one wire", "wire corner radius", "chamfered wire", "override wire radius", "reset wire radius", "switch leg radius"],
   },
   {
     name: "documents.setWirePath",

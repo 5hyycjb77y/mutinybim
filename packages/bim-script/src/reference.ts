@@ -4182,7 +4182,9 @@ export interface WallMountSpec { readonly wall: string; readonly along?: Measure
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }
 export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label";
 export interface CircuitGraphicsSettingsSpec {
-  readonly style?: "arcs" | "orthogonal" | "numbers" | "off";
+  /** Plan radius in paper mm where space allows. Pass null for automatic rounding. Use setWireChamferRadius to override one span. */
+  readonly chamferRadiusMm?: number | null;
+  readonly style?: "arcs" | "chamfered" | "orthogonal" | "numbers" | "off";
   readonly showCircuits?: boolean; readonly homeRuns?: boolean; readonly switchLegs?: boolean;
   readonly switchLegLabels?: boolean; readonly allCopies?: boolean;
   readonly hashMarks?: "off" | "hots_neutral" | "hots_neutral_ground";
