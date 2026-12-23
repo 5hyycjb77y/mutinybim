@@ -53,6 +53,14 @@ describe("exact contact with a slab's turned-down edge", () => {
     expect(contact?.exitMm).toBeCloseTo(1500 + 50, 6);
   });
 
+  it("keeps a barely sloping inner side, so a probe just past it stays clear", () => {
+    // 300 wide at the underside, 299.9 at the bottom, 4000 deep: z -200 to 3800. At the probe's top, z = 100, the band is 299.9075 wide.
+    const taper = { depthMm: 4000, profile: "tapered", bottomWidthMm: 299.9 };
+    const past = turnDown(bay({ x: 500, y: 350, z: 0 }), taper), into = turnDown(bay({ x: 500, y: 349.9, z: 0 }), taper);
+    expect(slide(past, ALONG, 5000)).toMatchObject({ state: "clear", unresolved: [], clearBeforeMm: 5000 });
+    expect(slide(into, ALONG, 5000)).toMatchObject({ state: "blocked", contacts: [{ obstacleId: "slab", enterMm: 0, exitMm: 5000 }] });
+  });
+
   it("counts a touch as contact and a hair's gap as clear", () => {
     expect(slide(turnDown(bay({ z: 3300 })), IN, 2500)).toMatchObject({ state: "blocked", firstContactMm: 950 });
     expect(slide(turnDown(bay({ z: 3299.99 })), IN, 2500)).toMatchObject({ state: "clear", unresolved: [] });
@@ -62,6 +70,22 @@ describe("exact contact with a slab's turned-down edge", () => {
     const m = turnDown(bay({ x: 500, y: 2000, z: 3000 }), { depthMm: 900 });
     expect(slide(m, ALONG, 5000)).toMatchObject({ state: "clear", unresolved: [], clearBeforeMm: 5000 });
   });
+});
+
+it("never reads clear past an edge the kernel keeps but cannot place", () => {
+  // Three corners now make the south side, so the stored edge has no outline edge to follow.
+  const moved = turnDown(bay({ z: 3550 }));
+  moved.ok({ type: "set_element_placement", elementId: "slab", placement: { kind: "area", levelId: "L2", offsetMm: 0, vertical: "top",
+    outline: [{ x: 10, y: -20 }, { x: 3000, y: -30 }, { x: 6000, y: -40 }, { x: 6000, y: 4000 }, { x: 0, y: 4000 }] } });
+  // A profile written by a later version.
+  const head = turnDown(bay({ z: 3550 })).head, slab = head.elements.slab;
+  if (slab?.kind !== "slab" || !slab.edgeThickenings) throw new Error("fixture");
+  const later = { ...head, elements: { ...head.elements, slab: { ...slab, edgeThickenings: slab.edgeThickenings.map((t) => ({ ...t, profile: "stepped" as never })) } } };
+  for (const model of [moved.head, later]) {
+    const answer = checkStraightMove(model, { partId: "probe", kind: "slide", localAxis: IN, fromMm: 0, toMm: 2500 }, []);
+    expect(answer).toMatchObject({ state: "not-proven", unresolved: ["slab"] });
+    expect(answer.coverage.find((c) => c.id === "slab")).toMatchObject({ grade: "unknown", reason: "slab-edge-not-resolved" });
+  }
 });
 
 it("a round probe's enclosing shape gives a bound at the edge, never a contact", () => {

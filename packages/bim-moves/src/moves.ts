@@ -2,7 +2,7 @@ import { slideContactInterval } from "./slide-contact";
 import type { MoveLink } from "./linked-bounds";
 import {
   copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelBoxes, type TypicalCopy, type TypicalSpec,
-  memberSectionOutline, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
+  memberSectionOutline, readSlabEdgeThickenings, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, slabEdgeBodies, wallBodyProfile, type BimElement, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, boxConvex, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
@@ -97,11 +97,12 @@ function kernelDrawnMember(els: ModelState["elements"], e: Extract<BimElement, {
   const exact=!trimmed && !memberSectionOutline(e) && hostedIds(els,e.id).length===0;
   return parts(s.pieces(),exact?"exact":"outer",exact?"plain-rectangular-"+e.kind:"own-section-or-trimmed-"+e.kind);
 }
-/** A flat slab's turned-down edges as the mesh export draws them: one convex band per slab edge, rectangular or tapered. */
+/** A flat slab's turned-down edges as the mesh export draws them: one convex band per slab edge, rectangular or tapered.
+ * Keep near-parallel sides: a long shallow taper's inner face may be all that separates it from the moving part. */
 function slabEdgePieces(slab: Extract<BimElement, {kind:"slab"}>, floorMm: number): Convex[] {
   const ring = (points: readonly { x: number; y: number }[], z: number) => points.map(q => p3(q.x,q.y,z));
   return slabEdgeBodies(slab,floorMm).flatMap(b => b.segments.map(s => loftConvex(
-    ring([s.outerA,s.outerB,s.innerBotB,s.innerBotA],b.bottomZ), ring([s.outerA,s.outerB,s.innerTopB,s.innerTopA],b.underZ))));
+    ring([s.outerA,s.outerB,s.innerBotB,s.innerBotA],b.bottomZ), ring([s.outerA,s.outerB,s.innerTopB,s.innerTopA],b.underZ), { preserveDirections: true })));
 }
 function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, obstacle:boolean, levels: readonly Extract<BimElement, {kind:"level"}>[]): Body {
   const els=m.elements;
@@ -232,6 +233,8 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
   const cut=hostedIds(els, e.id).length > 0;
   // The shared clash shape is the slab's own prism. Its turned-down edges hang below that, so add them here.
   if (e.kind === "slab" && e.edgeThickenings?.length) {
+    // An edge the kernel keeps but cannot place is concrete at an unknown spot, never proof of a clear path.
+    if (readSlabEdgeThickenings(e).dormant.length) return unknown("slab-edge-not-resolved");
     const edges = slabEdgePieces(e, placedFloor(els, e, byName).floorMm);
     if (edges.length) return parts([...s.pieces(), ...edges], cut ? "outer" : "exact",
       cut ? "uncut-host-envelope" : "flat-slab-with-holes-and-turned-down-edges");
