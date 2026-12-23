@@ -522,7 +522,10 @@ export class BranchService {
     const ancestor = commonAncestor(lineageLookup(rows.map((r) => r.lineage)), source.branchId, target.branchId);
     const [sourceLine, targetLine] = await Promise.all([host.line(source.branchId), host.line(target.branchId)]);
     const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
-    if (!msg.preview && msg.expect && (msg.expect.sourceHead !== computed.sourceHead || msg.expect.targetHead !== computed.targetHead)) {
+    // A rebase numbers a branch again from its parent, so the same head can hold other work.
+    const moved = (start: string | undefined, now: BranchRef) => start !== undefined && start !== `${now.parentBranchId ?? "main"}@${now.baseRevision}`;
+    if (!msg.preview && msg.expect && (msg.expect.sourceHead !== computed.sourceHead || msg.expect.targetHead !== computed.targetHead ||
+        moved(msg.expect.sourceStart, source) || moved(msg.expect.targetStart, target))) {
       throw new BranchRefusal(MERGE_INTO_STALE);
     }
     const { plan } = computed;
