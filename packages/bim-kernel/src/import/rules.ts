@@ -14,7 +14,7 @@ import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPo
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
 import { hasSides, onItsSide } from "../routing/orientation";
 import { matchesBranchHeading, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
-import { FLOW_UNIT_WORDS, branchFitsTrunk, connectorDomainOf, fittingLabel, sameSize, sizeFitsDomain, systemRules, transitionReason } from "../routing/rules";
+import { branchFitsTrunk, connectorDomainOf, fittingLabel, flowUnitLabel, sameSize, sizeFitsDomain, systemFlowUnitCode, systemRules, transitionReason } from "../routing/rules";
 import { convert, isUnitCode } from "@permitzip/bim-units";
 import { familyMismatch, fittingFamilies, fittingFamily, resolveParams, type FittingFamily } from "../routing/fittings/library";
 import { jointIssue, pipeParams } from "../routing/pipe/families";
@@ -2533,10 +2533,10 @@ function partConnectors(ctx: ImportRuleContext, p: ImportProduct, seat: PartSeat
     };
     // The numbers the file rates it at go on the connector's own fields; where the connector can't take them, it comes in without.
     // A volume rate goes on a pipe connector as its flow only where its system counts gallons per minute (or says no unit):
-    // a flow counts in its system's unit, and fixture units or a gas load can't be had from a volume rate (#1315).
-    const flowUnit = port.flowIsRate && kind.domain === "pipe" && port.rated?.flow !== undefined ? systemRules(kind.systemKind).flowUnit : "GPM";
-    const ratedHere = flowUnit === "GPM" || flowUnit === "" ? port.rated : Object.fromEntries(Object.entries(port.rated ?? {}).filter(([field]) => field !== "flow"));
-    if (ratedHere !== port.rated) flowsLeft.push(`${own.label} gives ${port.rated?.flow} gpm, but ${systemRules(kind.systemKind).label} counts its flow in ${FLOW_UNIT_WORDS[flowUnit] ?? flowUnit}, so that flow wasn't brought in`);
+    // a flow counts in its system's unit, and a non-volumetric load unit can't be read from a volume rate (#1315).
+    const flowUnit = port.flowIsRate && kind.domain === "pipe" && port.rated?.flow !== undefined ? systemFlowUnitCode(kind.systemKind) : "gpm";
+    const ratedHere = flowUnit === "gpm" || flowUnit === null ? port.rated : Object.fromEntries(Object.entries(port.rated ?? {}).filter(([field]) => field !== "flow"));
+    if (ratedHere !== port.rated) flowsLeft.push(`${own.label} gives ${port.rated?.flow} gpm, but ${systemRules(kind.systemKind).label} counts its flow in ${flowUnitLabel(flowUnit)}, so that flow wasn't brought in`);
     const rated = connectorSchema.safeParse({ ...ratedHere, ...own });
     const made = rated.success ? rated : connectorSchema.safeParse(own);
     if (!made.success) {

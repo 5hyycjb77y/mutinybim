@@ -500,7 +500,7 @@ describe("Revit converter", () => {
       );
     const hydronic = heater("Hydronic Supply");
     expect(hydronic.ok && hydronic.definition.connectors[0]).toMatchObject({ systemKind: "hydronic_supply", flow: 10 });
-    for (const [classification, words] of [["Domestic Cold Water", "fixture units"], ["Natural Gas", "MBH of gas input"]] as const) {
+    for (const [classification, words] of [["Domestic Cold Water", "water supply fixture units (WSFU)"], ["Natural Gas", "thousand Btu per hour (MBH)"]] as const) {
       const r = heater(classification);
       if (!r.ok) throw new Error(r.reason);
       expect(r.definition.connectors[0]?.flow).toBeUndefined();

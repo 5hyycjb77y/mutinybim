@@ -626,8 +626,8 @@ describe("importIfc reads ports from any file (#65)", () => {
     expect(flowOf("Gas")?.flow).toBeUndefined();
     expect(flowOf("Heating water")?.flow).toBeCloseTo(10, 4);
     expect(plan.report.notes.filter((n) => n.includes("gpm, but"))).toEqual([
-      expect.stringMatching(/Cold water gives 10 gpm, but .* counts its flow in fixture units, so that flow wasn't brought in/),
-      expect.stringMatching(/Gas gives 10 gpm, but .* counts its flow in MBH of gas input, so that flow wasn't brought in/),
+      expect.stringMatching(/Cold water gives 10 gpm, but .* counts its flow in water supply fixture units \(WSFU\), so that flow wasn't brought in/),
+      expect.stringMatching(/Gas gives 10 gpm, but .* counts its flow in thousand Btu per hour \(MBH\), so that flow wasn't brought in/),
     ]);
   });
 });

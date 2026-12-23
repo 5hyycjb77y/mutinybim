@@ -12,7 +12,7 @@ import {
   type SystemKind,
 } from "../parts";
 import type { ParamValue } from "../types";
-import { FLOW_UNIT_WORDS, systemRules } from "../routing/rules";
+import { flowUnitLabel, systemFlowUnitCode, systemRules } from "../routing/rules";
 import { partTypeImportReport, type ConverterConnectorNote, type PartImportReport } from "../connections/integrity";
 
 /**
@@ -403,12 +403,12 @@ function connectorFrom(c: RevitConnectorRecord, index: number, origin: RevitXyz,
   const id = `c${index + 1}`;
   const systemKind = systemKindFor(domain, classification, hint);
   const label = domain === "electrical" ? "Power" : `${domain === "duct" ? "Duct" : "Pipe"} ${index + 1}`;
-  // A pipe's flow is a volume rate in the export (gpm here); a system that counts fixture units or a gas load can't take
-  // it as its flow, so it is left off and named rather than read 10 gpm as 10 fixture units (#1315).
-  const pipeUnit = domain === "pipe" ? systemRules(systemKind).flowUnit : "GPM";
+  // A pipe's flow is a volume rate in the export (gpm here); a system whose flow counts in another unit can't take
+  // it as its flow, so it is left off and named rather than misread in the wrong unit (#1315).
+  const pipeUnit = domain === "pipe" ? systemFlowUnitCode(systemKind) : "gpm";
   const rate = c.flow === undefined || c.flow === null || domain === "electrical" ? undefined : round3(domain === "duct" ? c.flow * 60 : c.flow * 448.831);
-  const flow = pipeUnit === "GPM" || pipeUnit === "" ? rate : undefined;
-  if (rate !== undefined && flow === undefined) notes.push({ connectorId: id, connectorLabel: label, message: `${label} carries ${rate} gpm in the export, but ${systemRules(systemKind).label} counts its flow in ${FLOW_UNIT_WORDS[pipeUnit]}, so the flow was left off` });
+  const flow = pipeUnit === "gpm" || pipeUnit === null ? rate : undefined;
+  if (rate !== undefined && flow === undefined) notes.push({ connectorId: id, connectorLabel: label, message: `${label} carries ${rate} gpm in the export, but ${systemRules(systemKind).label} counts its flow in ${flowUnitLabel(pipeUnit)}, so the flow was left off` });
   if (!sized) notes.push({ connectorId: id, connectorLabel: label, message: `${label} is ${said === "round" ? "round" : "rectangular"} in the export, but the export gives no size; it was kept with no size` });
   return {
     id,
