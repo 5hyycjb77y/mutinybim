@@ -118,6 +118,9 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
   const newYork = { "New York, NY": { latitude: 40.78, longitude: -73.88 } };
   const seattle = { "Seattle, WA": { latitude: 47.45, longitude: -122.31 } };
   const chicago = { "Chicago, IL": { latitude: 41.98, longitude: -87.9 } };
+  // jsdom has no global Response.
+  const workerReply = (payload: unknown) =>
+    ({ ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }) as unknown as Response;
 
   it("substitutes only whole climate-zone codes after looking up actual station IDs", () => {
     for (const ref of ["2024-berlin.epw", "722999", "4A.epw", "5B-alt", "zone:5Bath", "8C"]) {
@@ -158,7 +161,7 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
       fetchImpl: async (_url, init) => {
         ids.push(new Headers(init?.headers).get("x-weather-id"));
         sent.push(JSON.parse(String(init?.body)));
-        return Response.json({ engineVersion: "26.1.0", summaryJson: { spaces: [] } });
+        return workerReply({ engineVersion: "26.1.0", summaryJson: { spaces: [] } });
       },
     });
     const simulate = (options: Record<string, unknown>) => handler.execute({
@@ -188,8 +191,50 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
     expect(sent[3]?.epw).toBeUndefined();
     expect(remote.summary?.syntheticWeatherRef).toBeUndefined();
     expect(remote.warnings?.join(" ") ?? "").not.toMatch(/synthesized starter/);
+    // A failed run also keeps its weather summary and warnings, so check that the mock worker was really read.
+    for (const run of [result, selected, inline, remote]) expect(run).toMatchObject({ status: "completed" });
     await expect(simulate({ annual: { weatherRef: "722999" } })).rejects.toThrow(/unknown built-in/i);
     expect(sent).toHaveLength(4);
+  });
+
+  it("never reports a design-day run as the annual run that was requested", async () => {
+    const base = buildSampleOfficeModel();
+    const id = asElementId(SITE_ID);
+    const simulate = async (climateZone: string, options: Record<string, unknown>, reportsMode = true) => {
+      const site: SiteElement = { ...DEFAULT_SITE, id, version: 1, authoredRev: {}, climate: { climateZone } };
+      const handler = createEnergyPlusAnalysisHandler({
+        workerUrl: "https://thermal-worker.example.test",
+        fetchImpl: async (_url, init) => {
+          // Like services/thermal-worker: without a weather file EnergyPlus runs --design-day and succeeds.
+          const { epw } = JSON.parse(String(init?.body)) as { epw?: string };
+          return workerReply({
+            engineVersion: "26.1.0", summaryJson: { spaces: [] },
+            ...(reportsMode ? { runMode: epw ? "weather_file" : "design_day" } : {}),
+          });
+        },
+      });
+      return handler.execute({
+        extra: {}, projectId: "weather", model: { ...base, elements: { ...base.elements, [id]: site } }, dryRun: false,
+        request: { engine: ENERGYPLUS_NATIVE_ENGINE, options, writeback: true },
+      });
+    };
+
+    const unknownId = await simulate("5A", { annual: true, weatherId: "my-project.epw" });
+    expect(unknownId).toMatchObject({ status: "failed", error: expect.stringMatching(/design days only.*"my-project\.epw".*epwText/) });
+    expect(unknownId.writebackCommands).toBeUndefined();
+    const unknownZone = await simulate("0A", { annual: true });
+    expect(unknownZone).toMatchObject({ status: "failed", error: expect.stringMatching(/design days only.*climate zone/) });
+
+    expect(await simulate("5A", { annual: true })).toMatchObject({ status: "completed", summary: { annual: true } });
+    expect(await simulate("4A - Mixed Humid", { annual: true })).toMatchObject({
+      status: "completed", summary: { syntheticWeatherRef: "tmyx:4A:new_york" },
+    });
+    expect(await simulate("5A", { weatherId: "my-project.epw", designDayOnly: true })).toMatchObject({ status: "completed" });
+
+    // A worker that resolves ids itself, or an older one, may not say which mode it ran.
+    const unstated = await simulate("5A", { annual: true, weatherId: "my-project.epw" }, false);
+    expect(unstated.status).toBe("completed");
+    expect(unstated.warnings?.[0]).toMatch(/did not report whether/);
   });
 
   it.each([
@@ -199,6 +244,7 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
     { name: "nearby coordinates", site: { location: { label: "Downtown Seattle", latitudeDeg: 47.6, longitudeDeg: -122.33 } }, annual: true, location: seattle, source: "nearest reference station" },
     { name: "explicit station", site: null, annual: { weatherRef: "4C" }, location: seattle, source: "annual.weatherRef" },
     { name: "configured zone", site: { climate: { climateZone: "4A" } }, annual: true, location: newYork, source: "site climate" },
+    { name: "described zone", site: { climate: { climateZone: "4A - Mixed Humid" } }, annual: true, location: newYork, source: "site climate" },
     { name: "asset before zone", site: asset, annual: true, location: seattle, source: "site climate" },
     { name: "explicit override", site: asset, annual: { weatherRef: "4A" }, location: newYork, source: "annual.weatherRef" },
     { name: "unresolved site asset", site: missingAsset, annual: true, location: seattle, source: "site climate" },
@@ -236,6 +282,7 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
       expect(warning).toContain(Object.keys(location)[0]);
       expect(warnings.join(" ")).not.toMatch(/39\.7392|-104\.9903|Denver/);
       if (source !== "default") expect(warning).not.toMatch(/default|fallback/i);
+      else expect(warning).toMatch(/annual\.weatherRef.*weatherId/);
       if (site === missingAsset) expect(warning).toContain("asset could not be matched");
       if (site === asset && annual === true) expect(warning).toContain("configured zone (4A)");
       if (substituted) expect(warning).toContain(`"${substituted}" matches no built-in station exactly`);

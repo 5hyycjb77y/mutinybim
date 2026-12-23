@@ -122,26 +122,34 @@ export function resolveSiteClimate(model: ModelState, opts?: { readonly climateZ
   };
 }
 
+/** The zone code that starts an authored zone, such as "4A" in "4A - Mixed Humid".
+ * Only the site's climate zone is free text. Asset names, station numbers and
+ * requested stations are matched whole. */
+function leadingZoneCode(zone: string): string {
+  return /^(?:CLIMATE[\s:_-]+)?(?:ZONE[\s:_-]+)?([1-8][ABC]?)(?![A-Z0-9])/.exec(zone)?.[1] ?? zone;
+}
+
 /** The station used for annual starter weather may differ from the site's
  * climate zone. Preserve the selected key so a substitution can be disclosed
  * without reinterpreting an asset name as an authored climate zone. */
 export function resolveSiteWeatherStation(model: ModelState) {
   const climate = resolveSiteClimate(model);
+  const zone = leadingZoneCode(climate.climateZone);
   const asset = siteOf(model).climate?.weatherAssetRef;
   const assetMatch = asset ? resolveBuiltInWeatherStation(asset) : null;
   const candidates = [
     { ref: climate.stationRef, source: climate.source },
     { ref: asset, source: "asset" },
-    { ref: climate.climateZone, source: climate.source },
+    { ref: zone, source: climate.source },
   ] as const;
   for (const { ref, source } of candidates) {
     if (!ref) continue;
     const match = ref === asset ? assetMatch : resolveBuiltInWeatherStation(ref);
     if (match) {
-      return { climate, selection: { ...match, ref, source, unresolvedAsset: Boolean(asset && !assetMatch) } };
+      return { climate, zone, selection: { ...match, ref, source, unresolvedAsset: Boolean(asset && !assetMatch) } };
     }
   }
-  return { climate, selection: null };
+  return { climate, zone, selection: null };
 }
 
 /** Use the same starter EPW and explanation in an annual export and a native
@@ -160,14 +168,14 @@ export function resolveAnnualStarterWeather(
   if (!selection.exact) {
     reason = `${key} "${requested?.ref ?? site?.selection?.ref}" matches no built-in station exactly. The climate zone number was used to substitute a starter station.`;
   } else if (source === "assumed_default") {
-    reason = "The default is assumed. Set annual.weatherRef to select a station.";
+    reason = "The default is assumed. Set the site's climate zone, or select a station with annual.weatherRef (compileEpJson) or weatherId (runEnergyPlus).";
   } else if (source === "nearest_reference_station") {
     reason = `Estimated from the nearest reference station (${site?.climate.distanceKm} km away). Confirm the site's climate zone separately.`;
   } else {
     reason = `Selected by ${requested?.key ?? "the site climate settings"}.`;
   }
   if (site?.selection?.unresolvedAsset) reason += " The site weather asset could not be matched to a built-in station.";
-  if (site && site.climate.climateZone !== station.climateZone) {
+  if (site && site.zone !== station.climateZone) {
     reason += ` The station zone differs from the site's ${site.climate.source === "assumed_default" ? "assumed" : "configured"} zone (${site.climate.climateZone}).`;
   }
   const warning = `Annual export sets Site:Location to ${station.city}, ${station.region} (station zone ${station.climateZone}) and uses synthesized starter weather. ${reason}`;

@@ -1032,6 +1032,9 @@ export function compareScenarios(
   const { climate, selection } = resolveSiteWeatherStation(model);
   if (climate.warning) warnings.push(climate.warning);
   const station = selection?.station ?? null;
+  if (!station) {
+    warnings.push(`No built-in station matches climate zone "${climate.climateZone}", so annual energy estimates use New York degree days, not this site's climate.`);
+  }
 
   const baseline = evaluateOneModelState(model, "baseline", "Baseline", station, options);
   const display = unitSystemOf(model) === "metric" ? "metric" : "us";

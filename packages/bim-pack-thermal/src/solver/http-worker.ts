@@ -207,10 +207,11 @@ export class HttpThermalSolver implements ThermalSolver {
         }
       }
 
+      const runMode = isPlainRecord(payload) && (payload.runMode === "design_day" || payload.runMode === "weather_file") ? payload.runMode : undefined;
       const nativeReceipt = receiptBasis && isPlainRecord(payload) && payload.engine === "energyplus_native" && payload.status === "succeeded"
         ? nativeDesignDayReceipt(receiptBasis, {
           ...(typeof payload.inputDigest === "string" ? { inputDigest: payload.inputDigest } : {}),
-          ...(payload.runMode === "design_day" || payload.runMode === "weather_file" ? { runMode: payload.runMode } : {}),
+          ...(runMode ? { runMode } : {}),
           ...(typeof payload.engineVersion === "string" ? { engineVersion: payload.engineVersion } : {}),
           ...(typeof payload.errText === "string" ? { errText: payload.errText } : {}),
           ...(tabularCsv !== undefined ? { tabularCsv } : {}),
@@ -225,6 +226,7 @@ export class HttpThermalSolver implements ThermalSolver {
         watchedElementIds: compiled.watchedElementIds,
         spaces: parsed.spaces,
         ...(nativeReceipt ? { nativeDesignDayReceipt: nativeReceipt } : {}),
+        ...(runMode ? { runMode } : {}),
         totals: sumThermalSpaceLoads(parsed.spaces, floorAreaBySpace),
         ...(parsed.hvacSystems.length > 0 ? { hvacSystems: parsed.hvacSystems } : {}),
         ...(parsed.unitAirStates.length > 0 ? { unitAirStates: parsed.unitAirStates } : {}),

@@ -373,8 +373,14 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
         ...(infiltrationAch !== undefined ? { infiltrationAch } : {}),
       });
 
-      const warnings = weatherWarning ? [weatherWarning, ...solved.warnings] : solved.warnings;
-      if (solved.status !== "succeeded") {
+      // Without a weather file EnergyPlus sizes on design days and still succeeds. That is not an annual result.
+      const annualNotRun = annualRequested && solved.runMode === "design_day";
+      const weatherNote =
+        annualRequested && resolvedEpwText === undefined && solved.status === "succeeded" && solved.runMode === undefined
+          ? "The worker did not report whether it ran the annual period or design days only. No weather file was sent; check that the worker has one."
+          : weatherWarning;
+      const warnings = weatherNote ? [weatherNote, ...solved.warnings] : solved.warnings;
+      if (solved.status !== "succeeded" || annualNotRun) {
         return {
           engine: ENERGYPLUS_NATIVE_ENGINE,
           ...(request.label ? { label: request.label } : {}),
@@ -392,7 +398,11 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
             diagnostics: solved.diagnostics,
           },
           ...(warnings.length > 0 ? { warnings } : {}),
-          error: solved.error ?? "EnergyPlus thermal worker run failed.",
+          error: annualNotRun
+            ? `EnergyPlus ran design days only, so there are no annual results.${
+                resolvedEpwText !== undefined ? "" : weatherId ? ` The worker has no weather file for weatherId "${weatherId}".` : " No built-in station matches the site's climate zone."
+              } Pass epwText, or set weatherId to a built-in station such as "tmyx:5A:chicago".`
+            : solved.error ?? "EnergyPlus thermal worker run failed.",
         };
       }
 

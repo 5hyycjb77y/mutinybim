@@ -204,6 +204,8 @@ export interface ThermalSolveResult {
   readonly unitAirStates?: readonly UnitAirStatesResult[];
   /** Strict native zone sensible evidence, separate from legacy loads/writeback values. */
   readonly nativeDesignDayReceipt?: NativeDesignDayReceipt;
+  /** What the worker says it ran. Without a weather file EnergyPlus runs design days only. */
+  readonly runMode?: "design_day" | "weather_file";
   readonly warnings: readonly string[];
   readonly diagnostics: readonly ThermalAnalysisDiagnostic[];
   readonly durationMs: number;
