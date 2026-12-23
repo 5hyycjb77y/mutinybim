@@ -15,8 +15,8 @@ export function slideRoundoff(solids: Iterable<Convex>, stroke: number): number 
 /** Closed distance interval (mm from the start) in which translating a solid touches
  * another convex solid. Fixed orientation only: the projection on each separating
  * axis moves linearly. Intersect those intervals, including contact at either end.
- * A gap no wider than `slideRoundoff` counts as touching, and an axis the whole slide crosses
- * by no more than that is square to the motion. The coordinates cannot tell them apart.
+ * A gap no wider than `slideRoundoff` counts as touching. All projections must touch
+ * at the same travel distance, even when one drifts by less than that allowance.
  * The caller supplies valid convex solids and a unit translation direction. */
 export function slideContactInterval(a: Convex, b: Convex, d: P3, stroke: number): [number, number] | null {
   let lo = 0, hi = stroke;
@@ -44,15 +44,19 @@ export function slideContactInterval(a: Convex, b: Convex, d: P3, stroke: number
       const val = (p.x - ox) * ax + (p.y - oy) * ay + (p.z - oz) * az;
       bmin = min(bmin, val); bmax = max(bmax, val);
     }
-    const v = dx * ax + dy * ay + dz * az, travel = v * stroke;
-    if (abs(travel) <= slack) return amax + max(travel, 0) + slack >= bmin && bmax + slack >= amin + min(travel, 0);
-    const u = (bmin - amax) / v, w = (bmax - amin) / v, play = slack / abs(v);
-    // Nearly square to the motion, rounding moves the crossing by more than a nanometre of travel: use the outer bound.
-    const pad = play > 1e-6 ? play : 0;
-    lo = max(lo, min(u, w) - pad);
-    hi = min(hi, max(u, w) + pad);
-    from = max(from, min(u, w) - play);
-    to = min(to, max(u, w) + play);
+    const v = dx * ax + dy * ay + dz * az;
+    if (v === 0) return amax + slack >= bmin && bmax + slack >= amin;
+    // Measure along the direction of motion. Widen before division so even a tiny
+    // nonzero speed can bound the contact interval without subtracting infinities.
+    const speed = abs(v);
+    const enter = v > 0 ? bmin - amax : amin - bmax;
+    const leave = v > 0 ? bmax - amin : amax - bmin;
+    const early = (enter - slack) / speed, late = (leave + slack) / speed;
+    const widen = speed * stroke <= slack || slack / speed > 1e-6;
+    lo = max(lo, widen ? early : enter / speed);
+    hi = min(hi, widen ? late : leave / speed);
+    from = max(from, early);
+    to = min(to, late);
     return from <= to;
   };
   for (const n of a.normals) if (!on(n.x, n.y, n.z)) return null;

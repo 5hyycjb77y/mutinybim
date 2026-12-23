@@ -15,6 +15,18 @@ test.each([0, 10_000_000])("G-440 crosses a post between clear endpoints at offs
   expect(slideContactInterval(box(2100, 2500), post, { ...axis, x: -1 }, 2000)).toEqual([340, 860]);
 });
 
+test("a near-parallel slide needs overlap on all axes at the same time", () => {
+  const box = (x: number, y: number) => boxConvex({
+    min: { x: 10_000_000 + x, y, z: 0 }, max: { x: 10_000_100 + x, y: y + 100, z: 100 },
+  });
+  const axis = { x: 1, y: 3e-11, z: 0 };
+  // At 10 km the allowance is about 3.55e-8 mm. The Y gap only comes
+  // within that after 480 mm, long after the first obstacle ends at 100 mm.
+  const moving = box(0, 0);
+  expect(slideContactInterval(moving, box(0, 100 + 5e-8), axis, 1000)).toBeNull();
+  expect(slideContactInterval(moving, box(900, 100 + 5e-8), axis, 1000)).toEqual([800, 1000]);
+});
+
 test("a block resting on a sloping plate keeps its contact along the whole slide", () => {
   const wrong: number[] = [];
   for (let deg = 0; deg <= 45; deg += 0.25) {
