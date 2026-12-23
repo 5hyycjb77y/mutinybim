@@ -1380,7 +1380,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     return value;
   };
   /** A port's opening, and the numbers it is rated at, from the standard port property sets. */
-  const portFacts = (pid: number, domain: string | null): Pick<ImportPort, "size" | "rated" | "values" | "systemKind"> => {
+  const portFacts = (pid: number, domain: string | null): Pick<ImportPort, "size" | "rated" | "flowIsRate" | "values" | "systemKind"> => {
     const numbers = portNumbers(pid);
     const length = (key: string): number | undefined => {
       const n = PORT_LENGTHS.has(key) ? numbers.get(key) : undefined;
@@ -1407,6 +1407,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const rated: Record<string, number> = {};
     const flowUnit = PORT_FLOW_UNIT[domain ?? ""];
     const flow = flowUnit ? inSI("VolumetricFlowRate", "VOLUMETRICFLOWRATEUNIT") : undefined;
+    // A pipe port's volume rate is in gallons per minute, which only some systems count its flow in (#1315).
+    const flowIsRate = domain === "pipe" && flowUnit !== undefined && flow !== undefined;
     if (flowUnit && flow !== undefined) rated.flow = Math.round(fromSI(flow, flowUnit) * 1e6) / 1e6;
     else if (domain === "pipe") {
       const loads = portNumbers(pid, PORT_PIPE_LOAD_SETS);
@@ -1423,7 +1425,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (poles !== null) rated.poles = poles;
     const ratings = domain === "electrical" ? portText(pid, RATED_VOLTAGES) : undefined;
     const systemKind = portText(pid, CONNECTOR_KIND);
-    return { size, ...(systemKind !== undefined ? { systemKind } : {}), ...(Object.keys(rated).length > 0 ? { rated } : {}), ...(ratings ? { values: { [RATED_VOLTAGES]: ratings } } : {}) };
+    return { size, ...(systemKind !== undefined ? { systemKind } : {}), ...(Object.keys(rated).length > 0 ? { rated } : {}), ...(flowIsRate ? { flowIsRate } : {}), ...(ratings ? { values: { [RATED_VOLTAGES]: ratings } } : {}) };
   };
   const readPort = (pid: number): ImportPort[] => {
     const port = file.entities.get(pid);

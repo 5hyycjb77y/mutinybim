@@ -24,6 +24,9 @@ export interface SystemRules {
   readonly branchMayEqualTrunk: boolean;
 }
 
+/** How a system's flow unit (`SystemRules.flowUnit`) reads in a note. */
+export const FLOW_UNIT_WORDS: Readonly<Record<SystemRules["flowUnit"], string>> = { CFM: "cfm", WFU: "fixture units", DFU: "drainage fixture units", GPM: "gpm", VA: "VA", MBH: "MBH of gas input", "": "no unit" };
+
 const RULES_BY_REGISTRY = new WeakMap<ServiceRegistry, Map<string, SystemRules>>();
 
 /** Rules for a stored kind, derived from its service row in the registry in force; one this reader doesn't know routes as Other pipe under its own words. */

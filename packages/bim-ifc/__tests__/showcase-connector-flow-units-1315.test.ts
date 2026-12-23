@@ -9,6 +9,7 @@
 import { resolveConnectors, type BimElement } from "@permitzip/bim-kernel";
 import { fromSI, toSI } from "@permitzip/bim-units";
 import type { ReadEntity } from "../src";
+import { SHOWCASE_RTU } from "../../bim-first-party/src/seed/showcase-parts";
 import { ofType, ref, refs, text } from "./a13a-ifc-support";
 import { exportShowcase, type ShowcaseFile } from "./showcase-ports-support";
 
@@ -83,5 +84,12 @@ describe("Showcase IFC: a part's pipe connector flow in its system's unit (#1315
       expect(["natural_gas", "sanitary", "domestic_cold_water", "domestic_hot_water"]).not.toContain(c.systemKind);
       expect(rate).toBeCloseTo(c.flow * GPM_M3_PER_S, 12);
     }
+  });
+
+  it("reads the RTU's gas connector from its editable gas input, so a new input reaches sizing and the port", () => {
+    const gasFlow = (typeValues: Record<string, number>) =>
+      resolveConnectors({ ...SHOWCASE_RTU.definition, typeValues: { ...SHOWCASE_RTU.definition.typeValues, ...typeValues } }, {}).find((c) => c.systemKind === "natural_gas")?.flow;
+    expect(gasFlow({})).toBe(120);
+    expect(gasFlow({ input_mbh: 300 })).toBe(300);
   });
 });
