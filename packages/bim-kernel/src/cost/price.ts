@@ -354,6 +354,12 @@ function unpricedReasonForGroup(
   return `No rate for ${target} in this book fits ${elemPhrase}`;
 }
 
+/** Rooms and spaces are areas to read, not work a code list leaves out. A list that rates them by class still prices them. */
+function isSpaceLine(line: TakeoffTotal): boolean {
+  const entity = line.classId ? activeClassRegistry().getClass(line.classId)?.ifc?.entity : undefined;
+  return entity === "IfcSpace" || line.group.key === "kind:room" || line.group.key === "kind:space";
+}
+
 function nativeGroupBucketKey(line: TakeoffTotal): string {
   return `${line.group.key}\u0000${line.stageId ?? ""}\u0000${line.typeId ?? ""}\u0000${line.sizeGroup ?? ""}\u0000${line.systemId ?? ""}`;
 }
@@ -770,19 +776,18 @@ export function evaluatePriceTakeoff(
       }
     }
 
+    /** What no rated code system covers, by type, class or kind. */
+    const uncodedTotals = (): readonly TakeoffTotal[] => {
+      if (systems.size === 0) return takeoffTotals(model.elements);
+      if (systems.size > 1) return unclassifiedTotalsExcluding(model.elements, systems);
+      const [onlySystem] = systems;
+      return (systemTotalsCache.get(onlySystem!) ?? []).filter((l) => !l.group.classification);
+    };
+
     const usesNativeScope = selectorRates.length > 0;
     const onlySystemRated = systems.size === 1 ? [...systems].join("") : "";
     if (usesNativeScope) {
-      let nativeTotals: readonly TakeoffTotal[];
-      if (systems.size === 0) {
-        nativeTotals = takeoffTotals(model.elements);
-      } else if (systems.size === 1) {
-        const onlySystem = [...systems][0]!;
-        nativeTotals = (systemTotalsCache.get(onlySystem) ?? []).filter((l) => !l.group.classification);
-      } else {
-        nativeTotals = unclassifiedTotalsExcluding(model.elements, systems);
-      }
-
+      const nativeTotals = uncodedTotals();
       const nativeGroups = new Map<string, TakeoffTotal[]>();
       for (const line of nativeTotals) {
         const gk = nativeGroupBucketKey(line);
@@ -843,9 +848,11 @@ export function evaluatePriceTakeoff(
           }
         }
       }
-    } else if (classifiedGroupsSeen === 0) {
-      // Never report coverage.status === "complete" with 0 priced lines when measured takeoff groups exist in the model.
-      const nativeTotals = takeoffTotals(model.elements);
+    } else {
+      // A list with only code rates can't price an object that has no code, so name it: never "complete" beside measured, unpriced work.
+      const uncoded = uncodedTotals();
+      const built = uncoded.filter((l) => !isSpaceLine(l));
+      const nativeTotals = built.length > 0 || classifiedGroupsSeen > 0 ? built : uncoded;
       if (nativeTotals.length > 0) {
         const nativeGroups = new Map<string, TakeoffTotal[]>();
         for (const line of nativeTotals) {
