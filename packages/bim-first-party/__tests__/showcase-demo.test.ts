@@ -217,6 +217,11 @@ describe("createShowcaseDemoModel", () => {
     const engine = new LintEngine(activeLintRules().filter(rule => rule.id === "clash-self"));
     engine.build(model);
     expect(engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.elementIds.includes("st-102-s1") && f.elementIds.includes("st-103-s1"))).toEqual([]);
+    // The C-103 inlet protection moves with the inlet it protects.
+    const inlet = model.elements["ci-2"];
+    const protection = model.elements["esc-ip-2"];
+    if (inlet?.kind !== "part" || protection?.kind !== "part") throw new Error("Missing CI-2 or IP-2");
+    expect(protection.position).toEqual(inlet.position);
   });
 
   it("checks ground contact and the specified finish grade on the south face of the north lawn wall on C-101", () => {
