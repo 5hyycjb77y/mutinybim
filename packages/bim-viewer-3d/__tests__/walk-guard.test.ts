@@ -45,6 +45,9 @@ const post = (radius: number) => partDefinition("Test", {
   geometry: [{ kind: "cylinder", axis: "z", center: [0, 0, 1000], radius, height: 2000 }],
 });
 
+/** The same shape as a box, drawn in a way Moves doesn't read. */
+const extruded = (name: string, w: number, d: number, z: number, height: number) => ({ ...boxType(name, [0, 0, z, 2 * w, 2 * d, height]), geometry: [{ kind: "extrusion" as const, profile: [[-w, -d], [w, -d], [w, d], [-w, d]] as [number, number][], z, height }] });
+
 function meshOf(solid: Solid): THREE.Mesh {
   const geometry = solid.mesh ? new THREE.BufferGeometry() : new THREE.BoxGeometry(...solid.size);
   if (solid.mesh) {
@@ -187,11 +190,12 @@ describe("driving with Moves", () => {
     expect(says()).toBeNull();
   });
 
-  it("stops at a thin rail that the walk's look around passes through", () => {
+  it("stops at a thin rail, exactly with Moves and near it without", () => {
     const thin = boxed("THIN", [0, 6960, 480, 3000, 60, 60]);
     const alone = yard(thin, false);
     alone.tick(4, "W");
-    expect(alone.pose().xMm).toBeGreaterThan(7500);
+    expect(alone.pose().xMm).toBeGreaterThan(5900);
+    expect(alone.pose().xMm).toBeLessThan(6060);
     const { tick, pose, says } = yard(thin);
     tick(4, "W");
     expect(pose().xMm).toBeCloseTo(6000, 1);
@@ -222,6 +226,42 @@ describe("driving with Moves", () => {
     expect(says()).toBeNull();
   });
 
+  it("stops under what is over its mast, says what it is, and goes on once it is lowered", () => {
+    // Moves is asked about driving, not about raising the forks: the inner rails start at 2,110 and rise half as far.
+    const roof = extruded("Roof", 3000, 3000, 2600, 50);
+    const { tick, says, pose } = yard({ "ROOF-1": { at: [0, 0], type: roof } });
+    tick(6, "R");
+    expect(says()).toBe("Get off · Stopped under ROOF-1");
+    tick(1);
+    expect(says()).toBe("Get off · Stopped under ROOF-1");
+    tick(1, "F");
+    expect(says()).toBeNull();
+    tick(1, "W");
+    expect(pose().xMm).toBeGreaterThan(1000);
+  });
+
+  it("stops its raised forks at a duct Moves can't read, at any height", () => {
+    for (const z of [2050, 2150, 2550]) {
+      const { tick, says, pose } = yard({ "DUCT-1": { at: [0, 5000], type: extruded("Duct", 3000, 150, z, 300) } });
+      tick(3.4, "R");
+      tick(4, "W");
+      // The mast's face is 865 ahead of its middle, and the duct's is 4,850. A body may be 20 in.
+      expect(pose().xMm).toBeLessThan(4006);
+      expect(says()).toBe("Get off · Stopped at DUCT-1. Moves can't say exactly where they touch");
+    }
+  });
+
+  it("doesn't step over a thin pipe at full speed with its carriage up", () => {
+    // Only the carriage, 50 thick, is as high as this pipe, and it goes 100 between two looks.
+    for (let i = 0; i < 6; i++) {
+      const { tick, says, pose } = yard({ "PIPE-1": { at: [0, 9000 + 17 * i], type: extruded("Pipe", 3000, 10, 3800, 20) } });
+      tick(4.5, "R");
+      tick(4, "W");
+      expect(pose().xMm).toBeLessThan(8100 + 17 * i);
+      expect(says()).toBe("Get off · Stopped at PIPE-1. Moves can't say exactly where they touch");
+    }
+  });
+
   it("names nothing on an open floor, and drives there as it does without Moves", () => {
     // One walk has the keys at a time, so each drives by itself.
     const ways = [true, false].map((guarded) => {
@@ -233,10 +273,11 @@ describe("driving with Moves", () => {
     expect(ways[0]).toEqual(ways[1]);
   });
 
-  it("says nothing without Moves, which leaves it 200 mm into the rail as before", () => {
+  it("says nothing without Moves, which leaves it a little way into the rail", () => {
     const { tick, pose, says } = yard(G450, false);
     tick(4, "W");
-    expect(pose().xMm).toBeGreaterThan(6100);
+    // Exactly, it is 6,000.
+    expect(Math.abs(pose().xMm - 6000)).toBeLessThan(100);
     expect(says()).toBeNull();
   });
 });

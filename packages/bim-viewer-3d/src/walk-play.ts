@@ -52,6 +52,7 @@ import { isTyping } from "./walk-keys";
 import { WalkLoads } from "./walk-load";
 import { WalkNear, type WalkUsable } from "./walk-near";
 import type { SharedDriving, WalkSender } from "./walk-together";
+import { pieceBoxes } from "./walk-touch";
 
 const MM = 0.001;
 const REACH_M = INTERACTION_REACH_MM * MM;
@@ -323,12 +324,12 @@ class Rig {
 
   boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[] {
     const to = new THREE.Matrix4();
-    return [...this.bodies.values()].map((meshes) => meshes.reduce((box, mesh) => {
+    return this.meshes.flatMap((mesh) => {
       const uncarried = this.uncarried.get(mesh);
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      const { boundingBox } = mesh.geometry;
-      return uncarried && boundingBox ? box.union(boundingBox.clone().applyMatrix4(to.multiplyMatrices(sceneToFrame, uncarried))) : box;
-    }, new THREE.Box3()));
+      if (!uncarried) return [];
+      to.multiplyMatrices(sceneToFrame, uncarried);
+      return pieceBoxes(mesh.geometry).map((box) => box.clone().applyMatrix4(to));
+    });
   }
 
   solid(sceneToFrame: THREE.Matrix4, values?: PartInstance["values"]): readonly OBB[] | null {
@@ -1061,7 +1062,8 @@ export class WalkPlay implements SharedDriving {
       return `${piece.charAt(0).toUpperCase()}${piece.slice(1)} meets ${named(obstacleId)}, ${away} mm from where it was placed`;
     }
     const id = this.host.partIdOf(against.hit);
-    return `Stopped at ${id === null ? "something" : named(id)}. Moves can't say exactly where they touch`;
+    const what = id === null ? "something" : named(id);
+    return against.over ? `Stopped under ${what}` : `Stopped at ${what}. Moves can't say exactly where they touch`;
   }
 
   /** Someone else in the walk used a part: move it here too. Refused unless it is within their reach. */

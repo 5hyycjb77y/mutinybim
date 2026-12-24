@@ -6,6 +6,7 @@ import { handGrip, METRES } from "./walk-hold";
 import type { DriveStop } from "./walk-guard";
 import type { Cargo } from "./walk-load";
 import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
+import { hasTriangles, touchedBy } from "./walk-touch";
 
 const MM = 0.001;
 /** A driven part rolls up or down this much at once: a threshold, a ramp's start. More is a kerb or an edge. */
@@ -14,6 +15,10 @@ const STEP_M = 0.2;
 const LOW_M = 0.12;
 /** Bodies drawn this close to something may touch it. */
 const TOUCH_M = 0.02;
+/** What goes up stops this far under what is over it, or up to one frame's rise more. */
+const UNDER_M = 0.0005;
+/** Rows of rays this far apart look for what has only rays of its own to tell its shape. */
+const ROW_M = 0.05;
 /** A floor that rises less than this from its back to its front is level. */
 const LEVEL_M = 0.001;
 const LEVEL_RATE = 14;
@@ -50,7 +55,7 @@ export interface DrivenBodies {
   readonly posed: readonly Pick<ResolvedBody, "id" | "transform">[];
   /** The part's own frame, millimetres, to the scene. Null when nothing of it is drawn. */
   readonly partToScene: THREE.Matrix4 | null;
-  /** One box for each body as it is posed now, in scene axes turned by `sceneToFrame`. */
+  /** One box for each separate piece of its bodies as they are posed now, always in the same order, in scene axes turned by `sceneToFrame`. */
   boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[];
   /** Each body as a box that turns with it, as it is posed now or as `values` would pose it: always the same bodies in the same order. Null when they can't. */
   solid(sceneToFrame: THREE.Matrix4, values?: PartInstance["values"]): readonly OBB[] | null;
@@ -106,10 +111,12 @@ export class DrivenPart {
   /** An exact check of a step, on top of the look around. Null: none. */
   guard: ((from: DrivePose, to: DrivePose, upMm: number) => DriveStop | null) | null = null;
   /** What it stands against, until it moves again. */
-  against: { readonly found: DriveStop } | { readonly hit: THREE.Intersection } | null = null;
+  against: { readonly found: DriveStop } | { readonly hit: THREE.Intersection; /** It is over what was going up. */ readonly over?: true } | null = null;
   /** What this step met first, and on the way from where to where. */
   private met: { readonly from: DrivePose; readonly to: DrivePose; readonly by: NonNullable<DrivenPart["against"]> } | null = null;
   private struck: THREE.Intersection | undefined;
+  /** How high each body reached when it was last found to fit, which tells what has gone up since. */
+  private tops: readonly number[] = [];
 
   private constructor(readonly id: string, readonly drive: PartDrive, definition: PartTypeDefinition) {
     this.followers = driveFollowers(definition, drive);
@@ -360,9 +367,10 @@ export class DrivenPart {
     return settling;
   }
 
-  /** Whether it fits where it is, with its bodies as they are posed now. */
+  /** Whether it fits where it is, with its bodies as they are posed now. One that went up fits all the way to its top, even while it is stuck in something else. */
   fitsHere(near: (radius: number) => THREE.Object3D[]): boolean {
-    return this.wedged || this.clearAt(this.state, near(this.reach()));
+    const { against } = this;
+    return this.clearAt(this.state, near(this.reach()), 0, true) || (this.wedged && this.against === against);
   }
 
   private fits(pose: DrivePose, near: THREE.Object3D[]): boolean {
@@ -371,7 +379,7 @@ export class DrivenPart {
     const found = this.guarded(pose);
     if (found) this.met ??= { from: this.last, to: pose, by: { found } };
     if (found) return false;
-    const clear = this.clearAt(pose, near);
+    const clear = this.clearAt(pose, near, this.aheadOf(this.last, pose));
     if (clear) this.wedged = false;
     if (!clear && !this.wedged && this.struck) this.met ??= { from: this.last, to: pose, by: { hit: this.struck } };
     if (!(clear || this.wedged) || this.runsInto(pose)) return false;
@@ -454,19 +462,66 @@ export class DrivenPart {
     if (back !== null) this.floor.back = back;
   }
 
-  /** Rays round the edge of each body, and across it, low, middle and high. */
-  private clearAt(pose: DrivePose, near: THREE.Object3D[]): boolean {
+  /** How far ahead of `from` a pose is, in metres. Negative behind it. */
+  private aheadOf(from: DrivePose, to: DrivePose): number {
+    const turn = THREE.MathUtils.degToRad(to.headingDeg);
+    return ((to.xMm - from.xMm) * Math.cos(turn) + (to.yMm - from.yMm) * Math.sin(turn)) * MM;
+  }
+
+  /** The scene to where its bodies are square at `pose`: ahead, up from the floor under each point, and to the right. `fromPose` as a matrix. */
+  private sceneTo(pose: DrivePose): THREE.Matrix4 {
+    const { front, back } = this.floor;
+    const slope = (front - back) / (this.front - this.back);
+    const upFromFloor = new THREE.Matrix4().set(1, 0, 0, 0, -slope, 1, 0, slope * this.back - back, 0, 0, 1, 0, 0, 0, 0, 1);
+    const turned = new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(pose.headingDeg)).setPosition(pose.xMm * MM, 0, -pose.yMm * MM);
+    return upFromFloor.multiply(turned.invert()).multiply(this.unframe);
+  }
+
+  /** A piece in from its sides, so what it only brushes past isn't in its way. A thin one is still looked for in its middle half. */
+  private inside(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.Box3 {
+    const [x, z] = [Math.min(TOUCH_M, (x1 - x0) / 4), Math.min(TOUCH_M, (z1 - z0) / 4)];
+    return new THREE.Box3(new THREE.Vector3(x0 + x, y0, z0 + z), new THREE.Vector3(x1 - x, y1, z1 - z));
+  }
+
+  /**
+   * Whether nothing drawn comes into any body at `pose`, or did while it
+   * rolled `ahead` to get there: thin bodies go further than they are long
+   * between two looks. With `worked`, a control has moved them, and those that
+   * went up are looked over from a little under where their tops were.
+   */
+  private clearAt(pose: DrivePose, near: THREE.Object3D[], ahead = 0, worked = false): boolean {
+    const bodies: THREE.Box3[] = [], rose: THREE.Box3[] = [], tops: number[] = [];
     if (near.length === 0) return true;
     for (const { min, max } of this.meeting()) {
       const low = Math.max(min.y + TOUCH_M, LOW_M);
+      const was = this.tops[tops.push(max.y) - 1] ?? max.y;
+      if (worked && max.y > was) rose.push(this.inside(min.x, max.x, was - TOUCH_M, max.y - UNDER_M, min.z, max.z));
       const high = max.y - TOUCH_M;
-      if (high < low) continue;
-      const heights = high - low < 0.3 ? [(low + high) / 2] : [low, (low + high) / 2, high];
-      const [x0, x1, z0, z1] = [min.x + TOUCH_M, max.x - TOUCH_M, min.z + TOUCH_M, max.z - TOUCH_M];
-      for (const up of heights) {
-        if (this.meets(pose, x0, z0, x1, z0, up, near) || this.meets(pose, x1, z0, x1, z1, up, near) || this.meets(pose, x1, z1, x0, z1, up, near)
-          || this.meets(pose, x0, z1, x0, z0, up, near) || this.meets(pose, x0, z0, x1, z1, up, near)) return false;
-      }
+      const middle = (min.y + max.y) / 2;
+      if (high < low && middle < LOW_M) continue;
+      bodies.push(this.inside(min.x - Math.max(0, ahead), max.x - Math.min(0, ahead), high < low ? middle : low, high < low ? middle : high, min.z, max.z));
+    }
+    const toBodies = this.sceneTo(pose);
+    const over = touchedBy(rose, toBodies, near);
+    if (over) {
+      this.against = { hit: over, over: true };
+      this.met = null;
+      return false;
+    }
+    this.struck = touchedBy(bodies, toBodies, near) ?? undefined;
+    const odd = this.struck ? [] : near.filter((object) => !hasTriangles(object));
+    const clear = !this.struck && (odd.length === 0 || bodies.every((body) => this.raysClear(body, pose, odd)));
+    if (clear || this.wedged || !worked) this.tops = tops;
+    return clear;
+  }
+
+  /** Rays round the edge of a body and across it, from its foot to its top. */
+  private raysClear({ min: { x: x0, y: low, z: z0 }, max: { x: x1, y: high, z: z1 } }: THREE.Box3, pose: DrivePose, near: THREE.Object3D[]): boolean {
+    const rows = Math.max(1, Math.ceil((high - low) / ROW_M));
+    for (let row = 0; row <= rows; row++) {
+      const up = low + ((high - low) * row) / rows;
+      if (this.meets(pose, x0, z0, x1, z0, up, near) || this.meets(pose, x1, z0, x1, z1, up, near) || this.meets(pose, x1, z1, x0, z1, up, near)
+        || this.meets(pose, x0, z1, x0, z0, up, near) || this.meets(pose, x0, z0, x1, z1, up, near)) return false;
     }
     return true;
   }
