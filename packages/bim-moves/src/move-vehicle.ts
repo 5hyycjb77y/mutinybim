@@ -1,6 +1,6 @@
-import type { ModelState } from "@permitzip/bim-kernel";
+import type { ModelState, PartInstance } from "@permitzip/bim-kernel";
 import { aabbOfPoints, type Convex } from "@permitzip/bim-lint";
-import { legsOf, meetingOf, type DriveSegment, type Leg, type PlanShape, type Span } from "./drive-path";
+import { drivenMm, legsOf, meetingOf, type DriveSegment, type Leg, type PlanShape, type Span } from "./drive-path";
 import type { MoveLink } from "./linked-bounds";
 import { byCodePoint, moveScene, type MoveAnswer } from "./moves";
 
@@ -24,7 +24,7 @@ export interface VehicleMove {
   readonly vehicle: SteeredVehicle;
   /** The level whose floor it drives on. */
   readonly levelId: string;
-  /** The placed part this vehicle stands for, which is then not an obstacle to itself. */
+  /** The placed part this vehicle stands for, which is then not an obstacle to itself. It must stand where the drive starts. */
   readonly partId?: string;
   /** World position of the middle of the axle that doesn't steer; the heading is counterclockwise from +x. */
   readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
@@ -33,9 +33,9 @@ export interface VehicleMove {
 }
 export interface VehicleContact {
   readonly obstacleId: string;
-  /** The piece of the vehicle that surely overlaps the obstacle first. */
+  /** The piece of the vehicle that surely meets the obstacle first. */
   readonly piece: string;
-  /** Proven apart before this distance, and surely overlapping at `touchesByMm`. The first touch lies between. */
+  /** Proven apart before this distance, and surely touching or overlapping at `touchesByMm`. The first touch lies between. */
   readonly clearBeforeMm: number;
   readonly touchesByMm: number;
 }
@@ -51,18 +51,25 @@ export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "coverage"
   readonly unresolvedEvidence: readonly { readonly obstacleId: string; readonly piece: string | null; readonly reason: string; readonly earliestPossibleMm: number }[];
   /** All driving before this distance was checked. */
   readonly clearBeforeMm: number;
-  /** Only for a clear drive: the least gap it surely keeps, and what comes that close. */
+  /** Only for a clear drive: the least gap it surely keeps, beside, above or below, and what comes that close.
+   * The floor, and anything else that doesn't rise above it, is left out. */
   readonly closest: { readonly obstacleId: string; readonly piece: string; readonly gapMm: number } | null;
   /** Why the drive can't be made as stated. Nothing from that segment on was checked. */
   readonly halt: { readonly reason: "invalid-input" | "steering-lock"; readonly segment: number | null; readonly detail: string } | null;
   readonly assumes: string;
 }
+interface Solid { readonly shape: PlanShape; readonly z: Span; readonly exact: boolean }
 type Halt = VehicleMoveAnswer["halt"];
 
 const ASSUMES = "Low speed with no tyre slip on a flat floor, and the wheels turned only while stopped. The floor itself isn't checked for support.";
 /** Past 1,000 km, rounding would no longer be small beside a millimetre. */
 const LARGEST_MM = 1e9;
 const usable = (...values: number[]) => values.every((v) => Math.abs(v) <= LARGEST_MM);
+/** Things that rise less than this above the floor count as the floor when stating a gap, never when looking for contact. */
+const FLOOR_MM = 1e-3;
+/** Room for the rounding of turned solids, so that solids that touch still touch. */
+const roomFor = (...values: number[]) => 32 * Number.EPSILON * Math.max(1, ...values.map(Math.abs));
+const wider = ([lo, hi]: Span, by: number): Span => [lo - by, hi + by];
 const isSpan = ([lo, hi]: Span) => usable(lo, hi) && lo < hi;
 
 /** Why the vehicle, its start or a declared obstacle can't be used, if so. */
@@ -76,18 +83,21 @@ function badInput(spec: VehicleMove, floorMm: number | null): string | null {
   if (flat) return `Piece ${flat.id} needs x, y and z spans that run from low to high.`;
   if (!usable(start.x, start.y, start.headingDeg)) return "The start isn't a usable place and heading.";
   if (!segments.length) return "The drive has no segments.";
-  const vague = obstacles.find((o) => !isSpan(o.z) || (o.kind === "box" ? !isSpan(o.x) || !isSpan(o.y) || !usable(o.rotDeg ?? 0) : !usable(...o.at, o.radiusMm) || o.radiusMm < 0));
+  const vague = obstacles.find((o) => !isKind(o.kind, "box", "post") || !isSpan(o.z) || (o.kind === "box" ? !isSpan(o.x) || !isSpan(o.y) || !usable(o.rotDeg ?? 0) : !usable(...o.at, o.radiusMm) || o.radiusMm < 0));
   return vague ? `Obstacle ${vague.id} has no usable shape.` : null;
 }
+
+/** Requests can come from code that isn't type-checked, so a kind is looked at, never assumed. */
+const isKind = (kind: string, ...known: string[]) => known.includes(kind);
 
 /** The first segment that can't be driven. A radius at the steering lock is allowed. */
 function undrivable({ vehicle, segments }: VehicleMove): Halt {
   const tightest = vehicle.wheelbaseMm / Math.tan(vehicle.maxSteerDeg * Math.PI / 180);
   let lengthMm = 0;
   for (const [segment, s] of segments.entries()) {
-    lengthMm += Math.abs(s.kind === "straight" ? s.lengthMm : s.radiusMm * s.deg);
-    if (!usable(lengthMm) || s.kind === "arc" && !(s.radiusMm > 0 && Math.abs(s.deg) <= 360 && (s.side === "left" || s.side === "right")))
-      return { reason: "invalid-input", segment, detail: "A straight needs a length. An arc needs a side, a radius more than zero and at most 360 degrees." };
+    lengthMm += drivenMm(s);
+    if (!isKind(s.kind, "straight", "arc") || !usable(lengthMm) || s.kind === "arc" && !(s.radiusMm > 0 && Math.abs(s.deg) <= 360 && (s.side === "left" || s.side === "right")))
+      return { reason: "invalid-input", segment, detail: "A segment is a straight or an arc. A straight needs a length. An arc needs a side, a radius more than zero and at most 360 degrees. A drive can be 1,000 km long at most." };
     if (s.kind === "arc" && s.radiusMm < tightest * (1 - 1e-12))
       return { reason: "steering-lock", segment, detail: `The wheels can't turn far enough: ${s.radiusMm} mm is tighter than this vehicle's ${tightest.toFixed(1)} mm.` };
   }
@@ -95,11 +105,10 @@ function undrivable({ vehicle, segments }: VehicleMove): Halt {
 }
 
 /** The smallest upright box round a solid that lies along one of its sides, and whether it is the solid itself. */
-function uprightBox({ points, normals }: Convex): { shape: PlanShape; z: Span; exact: boolean } {
+function uprightBox({ points, normals }: Convex): Solid {
   const { min, max } = aabbOfPoints(points), x = (min.x + max.x) / 2, y = (min.y + max.y) / 2;
   const size = Math.max(1, ...[min, max].flatMap((p) => [p.x, p.y, p.z].map(Math.abs)));
-  // Room for the rounding of the turn below, and for solids that touch to still touch.
-  const pad = 32 * Number.EPSILON * size, near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * size;
+  const pad = roomFor(size), near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * size;
   const angles = new Set([0, ...normals.filter((n) => Math.abs(n.z) < 1e-9).map((n) => Math.atan2(n.y, n.x))]);
   let best: { area: number; shape: PlanShape; exact: boolean } | undefined;
   for (const angle of angles) {
@@ -114,7 +123,24 @@ function uprightBox({ points, normals }: Convex): { shape: PlanShape; z: Span; e
       shape: { kind: "box", x: [cx - hx, cx + hx], y: [cy - hy, cy + hy], rotDeg: angle * 180 / Math.PI } };
   }
   if (!best) throw new Error("A solid has no outline.");
-  return { shape: best.shape, exact: best.exact, z: [min.z - pad, max.z + pad] };
+  return { shape: best.shape, exact: best.exact, z: wider([min.z, max.z], pad) };
+}
+
+/** A declared obstacle, with the same room for rounding as a solid in the model. */
+function declaredSolid(o: DeclaredObstacle, floorMm: number): Solid {
+  const z: Span = [o.z[0] + floorMm, o.z[1] + floorMm];
+  const pad = o.kind === "box" ? roomFor(...o.x, ...o.y, ...z) : roomFor(...o.at, o.radiusMm, ...z);
+  const shape: PlanShape = o.kind === "box" ? { kind: "box", x: wider(o.x, pad), y: wider(o.y, pad), rotDeg: o.rotDeg ?? 0 }
+    : { kind: "post", at: o.at, radiusMm: o.radiusMm + pad };
+  return { shape, z: wider(z, pad), exact: true };
+}
+
+/** Whether the part may overlap the vehicle where the drive starts. Only its insertion point is known if its body can't be read. */
+function standsAtStart(spec: VehicleMove, part: PartInstance, pieces: readonly Convex[], floorMm: number): boolean {
+  const solids: Solid[] = pieces.length ? pieces.map(uprightBox)
+    : [{ shape: { kind: "post", at: [part.position.x, part.position.y], radiusMm: 0 }, z: [-Infinity, Infinity], exact: false }];
+  const parked = legsOf(spec.start, [{ kind: "straight", lengthMm: 0 }]);
+  return (meetPieces(parked, spec.vehicle.pieces, floorMm, solids, Infinity)?.clearBeforeMm ?? null) !== null;
 }
 
 /** Drive a steered vehicle past everything in the model. A solid that isn't an upright box is checked as the box round it:
@@ -124,17 +150,23 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
   const level = model.elements[spec.levelId], floorMm = level?.kind === "level" ? level.elevationMm : null;
   // The floor's height is part of the question, so an answer goes stale when the level moves.
   const asked = { ...spec, partId: partId ?? "", floorMm };
-  const { obstacleBodies, basis, note, massing, coverage } = moveScene(model, asked, links, undefined);
+  const own = partId === undefined ? undefined : model.elements[partId];
+  const { moving, obstacleBodies, basis, note, massing, coverage } = moveScene(model, asked, links, own);
   // The scene's first row is a moving part's own. This vehicle's shape comes from the request.
   coverage.splice(0, 1, ...(partId === undefined ? [] : [{ id: partId, grade: "reference" as const, reason: "the-vehicle-itself" }]));
-  const bad = partId !== undefined && model.elements[partId]?.kind !== "part" ? "The vehicle's part isn't in the model." : badInput(spec, floorMm);
+  let bad = partId !== undefined && own?.kind !== "part" ? "The vehicle's part isn't in the model." : badInput(spec, floorMm);
+  // An excused part is never looked at again, so the wrong one would hide a real hit.
+  if (bad === null && own?.kind === "part" && !standsAtStart(spec, own, moving.pieces, floorMm ?? 0)) bad = `Part ${own.id} doesn't stand where the drive starts, so it can't be the vehicle.`;
+  const taken = new Set([...coverage.map((c) => c.id), ...obstacleBodies.map(([id]) => id)]);
+  const twice = spec.obstacles?.find(({ id }) => taken.has(id) || !taken.add(id));
+  if (bad === null && twice) bad = `Obstacle ${twice.id} needs an id that nothing else has.`;
   const halt: Halt = bad === null ? undrivable(spec) : { reason: "invalid-input", segment: null, detail: bad };
   const legs = bad === null ? legsOf(spec.start, spec.segments.slice(0, halt?.segment ?? undefined)) : [];
   const last = legs.at(-1), lengthMm = last ? last.fromMm + last.lengthMm : 0;
 
   const contacts: VehicleContact[] = [], unresolvedEvidence: VehicleMoveAnswer["unresolvedEvidence"][number][] = [];
   let closest: VehicleMoveAnswer["closest"] = null;
-  const pass = (obstacleId: string, solids: readonly { shape: PlanShape; z: Span; exact: boolean }[], reason: string) => {
+  const pass = (obstacleId: string, solids: readonly Solid[], reason: string) => {
     const met = meetPieces(legs, vehicle.pieces, floorMm ?? 0, solids, closest?.gapMm ?? Infinity);
     if (!met) return;
     if (met.clearBeforeMm === null) closest = { obstacleId, piece: met.piece, gapMm: met.gapMm };
@@ -153,8 +185,7 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
   }
   for (const o of legs.length ? spec.obstacles ?? [] : []) {
     coverage.push({ id: o.id, grade: "exact", reason: "declared-in-the-request" });
-    const shape: PlanShape = o.kind === "box" ? { kind: "box", x: o.x, y: o.y, rotDeg: o.rotDeg ?? 0 } : { kind: "post", at: o.at, radiusMm: o.radiusMm };
-    pass(o.id, [{ shape, z: [o.z[0] + (floorMm ?? 0), o.z[1] + (floorMm ?? 0)], exact: true }], "touch-not-settled");
+    pass(o.id, [declaredSolid(o, floorMm ?? 0)], "touch-not-settled");
   }
 
   contacts.sort((a, b) => a.touchesByMm - b.touchesByMm || byCodePoint(a.obstacleId, b.obstacleId));
@@ -171,12 +202,20 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
 
 /** How the whole vehicle meets one obstacle, or null when nothing in it comes within `enoughMm`. */
 function meetPieces(legs: readonly Leg[], pieces: readonly VehiclePiece[], floorMm: number,
-  solids: readonly { shape: PlanShape; z: Span; exact: boolean }[], enoughMm: number) {
+  solids: readonly Solid[], enoughMm: number) {
   let gapMm = enoughMm, piece: string | null = null, clearBeforeMm: number | null = null;
   let touch: { mm: number; piece: string } | null = null, doubt: { mm: number; piece: string } | null = null;
   for (const p of pieces) for (const { shape, z, exact } of solids) {
     // Heights that only touch count as meeting.
-    if (p.z[0] + floorMm > z[1] || p.z[1] + floorMm < z[0]) continue;
+    const apartMm = Math.max(p.z[0] + floorMm - z[1], z[0] - (p.z[1] + floorMm));
+    if (apartMm > 0) {
+      if (z[1] <= floorMm + FLOOR_MM || apartMm >= gapMm) continue;
+      const beside = meetingOf(legs, p, shape, gapMm).gapMm;
+      // Heights don't change along the drive, so the least gap is where the two are closest in plan. Rounded down.
+      const least = Math.sqrt(beside * beside + apartMm * apartMm) * (1 - 1e-15);
+      if (least < gapMm) { gapMm = least; piece = p.id; }
+      continue;
+    }
     const met = meetingOf(legs, p, shape, gapMm);
     if (met.gapMm < gapMm) { gapMm = met.gapMm; piece = p.id; }
     if (met.clearBeforeMm === null) continue;

@@ -20,7 +20,7 @@ export interface VehicleCheckSpec {
   vehicle: { wheelbase: Measure; maxSteerDeg: number; pieces: readonly VehiclePieceSpec[] };
   /** The level whose floor it drives on. */
   levelId: string;
-  /** The placed part this vehicle stands for, so it isn't an obstacle to itself. */
+  /** The placed part this vehicle stands for, so it isn't an obstacle to itself. It must stand where the drive starts. */
   partId?: string;
   start: { x: Measure; y: Measure; headingDeg: number };
   segments: readonly DriveSegmentSpec[];
@@ -31,7 +31,43 @@ export type MoveCheckSpec = SlideCheckSpec | TurnCheckSpec | VehicleCheckSpec;
 const mm = (length: Measure) => measureIn(length, "mm");
 const span = ([from, to]: LengthSpan) => [mm(from), mm(to)] as const;
 
-function vehicleMove({ vehicle, levelId, partId, start, segments, obstacles = [] }: VehicleCheckSpec): VehicleMove {
+type OfKind<T extends { kind: string }, K extends T["kind"]> = Extract<T, { kind: K }>;
+const SPEC_OPTIONS = knownOptionKeys<VehicleCheckSpec>({ kind: true, vehicle: true, levelId: true, partId: true, start: true, segments: true, obstacles: true });
+const VEHICLE_OPTIONS = knownOptionKeys<VehicleCheckSpec["vehicle"]>({ wheelbase: true, maxSteerDeg: true, pieces: true });
+const PIECE_OPTIONS = knownOptionKeys<VehiclePieceSpec>({ id: true, x: true, y: true, z: true });
+const START_OPTIONS = knownOptionKeys<VehicleCheckSpec["start"]>({ x: true, y: true, headingDeg: true });
+const AT_OPTIONS = knownOptionKeys<OfKind<ObstacleSpec, "post">["at"]>({ x: true, y: true });
+const SEGMENT_OPTIONS = new Map<string, ReadonlySet<string>>([
+  ["straight", knownOptionKeys<OfKind<DriveSegmentSpec, "straight">>({ kind: true, length: true })],
+  ["arc", knownOptionKeys<OfKind<DriveSegmentSpec, "arc">>({ kind: true, radius: true, side: true, deg: true })],
+]);
+const OBSTACLE_OPTIONS = new Map<string, ReadonlySet<string>>([
+  ["box", knownOptionKeys<OfKind<ObstacleSpec, "box">>({ id: true, kind: true, x: true, y: true, z: true, rotDeg: true })],
+  ["post", knownOptionKeys<OfKind<ObstacleSpec, "post">>({ id: true, kind: true, at: true, radius: true, z: true })],
+]);
+
+function assertKnownKind(item: { kind: string }, kinds: ReadonlyMap<string, ReadonlySet<string>>, label: string): void {
+  const options = kinds.get(item.kind);
+  if (!options) throw new ScriptBuildError(`Unknown ${label} kind ${JSON.stringify(item.kind)}. Use ${[...kinds.keys()].join(" or ")}.`);
+  assertKnownOptions(item, options, `${label} ${item.kind}`);
+}
+
+/** Scripts run without a type check, so a misspelled option must stop the check: left out, it could read clear. */
+function assertVehicleOptions(spec: VehicleCheckSpec): void {
+  assertKnownOptions(spec, SPEC_OPTIONS, "checks.move");
+  assertKnownOptions(spec.vehicle, VEHICLE_OPTIONS, "checks.move vehicle");
+  for (const piece of spec.vehicle.pieces) assertKnownOptions(piece, PIECE_OPTIONS, "checks.move vehicle piece");
+  assertKnownOptions(spec.start, START_OPTIONS, "checks.move vehicle start");
+  for (const segment of spec.segments) assertKnownKind(segment, SEGMENT_OPTIONS, "checks.move segment");
+  for (const obstacle of spec.obstacles ?? []) {
+    assertKnownKind(obstacle, OBSTACLE_OPTIONS, "checks.move obstacle");
+    if (obstacle.kind === "post") assertKnownOptions(obstacle.at, AT_OPTIONS, "checks.move obstacle post at");
+  }
+}
+
+function vehicleMove(spec: VehicleCheckSpec): VehicleMove {
+  assertVehicleOptions(spec);
+  const { vehicle, levelId, partId, start, segments, obstacles = [] } = spec;
   return {
     kind: "vehicle", levelId, ...(partId === undefined ? {} : { partId }),
     vehicle: {

@@ -66,7 +66,8 @@ function arcDistance(centre: Point, from: Point, ccw: boolean, angle: Interval, 
     const k = mul(radius, reciprocal(far));
     arms.push(times(k, away), times(neg(k), away));
   }
-  const between = (a: Point, arm: Point, b: Point) => signed(cross(a, arm))[1] >= 0 && signed(cross(arm, b))[1] >= 0;
+  // Each step is at most a quarter turn. Without the dot product, an arm straight behind passes when the step is tiny.
+  const between = (a: Point, arm: Point, b: Point) => signed(cross(a, arm))[1] >= 0 && signed(cross(arm, b))[1] >= 0 && dot(a, arm)[1] >= 0;
   /** Whether the point may cross the rectangle's side x = at (or y = at) on the way from arm a to arm b. */
   const crosses = (at: number, [lo, hi]: Span, alongY: boolean, a: Point, b: Point) => {
     const offset = sub(exactly(at), alongY ? centre.x : centre.y), rest = sub(radius2, square(offset));
@@ -185,10 +186,13 @@ function roughGap({ start, segment, lengthMm }: Leg, reachMm: number, shape: Pla
     Math.max(0, Math.abs(Math.cos(t) * dy - Math.sin(t) * dx) - (shape.y[1] - shape.y[0]) / 2)) - spare;
 }
 
+export const drivenMm = (segment: DriveSegment) =>
+  Math.abs(segment.kind === "straight" ? segment.lengthMm : segment.radiusMm * segment.deg * Math.PI / 180);
+
 export function legsOf(start: { readonly x: number; readonly y: number; readonly headingDeg: number }, segments: readonly DriveSegment[]): Leg[] {
   let pose = posed(exactly(start.x), exactly(start.y), mul(exactly(start.headingDeg), DEG_TO_RAD)), fromMm = 0;
   return segments.map((segment) => {
-    const lengthMm = segment.kind === "straight" ? Math.abs(segment.lengthMm) : segment.radiusMm * Math.abs(segment.deg) * Math.PI / 180;
+    const lengthMm = drivenMm(segment);
     const leg = { start: pose, segment, fromMm, lengthMm };
     pose = endOf(pose, segment);
     fromMm += lengthMm;

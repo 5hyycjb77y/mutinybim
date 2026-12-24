@@ -11,8 +11,9 @@ const part = (id: string, primitive: object, x: number, y: number, rotationDeg =
   rec(id, "part", { typeId: `${id}-type`, levelId: "floor", position: { x, y }, offsetMm: 0, rotationDeg, values: {}, mark: id }),
 ];
 const box = (x: number, y: number, [z0, z1]: Span = [0, 3000]) => ({ kind: "box", center: [0, 0, (z0 + z1) / 2], size: [x, y, z1 - z0] });
-const model = (...parts: BimElement[][]): ModelState => ({ modelId: "yard", revision: 1 as ModelState["revision"], connections: [], settings: DEFAULT_SETTINGS,
-  elements: Object.fromEntries([rec("floor", "level", { name: "floor", elevationMm: 0 }), ...parts.flat()].map((e) => [e.id, e])) });
+const modelAt = (elevationMm: number, ...parts: BimElement[][]): ModelState => ({ modelId: "yard", revision: 1 as ModelState["revision"], connections: [], settings: DEFAULT_SETTINGS,
+  elements: Object.fromEntries([rec("floor", "level", { name: "floor", elevationMm }), ...parts.flat()].map((e) => [e.id, e])) });
+const model = (...parts: BimElement[][]) => modelAt(0, ...parts);
 
 const truck: SteeredVehicle = { wheelbaseMm: 1650, maxSteerDeg: 75, pieces: [
   { id: "forks", x: [450, 1520], y: [-300, 300], z: [10, 50] },
@@ -72,6 +73,45 @@ describe("straight runs, heights and turned things", () => {
     expect(answer.firstContact).toMatchObject({ obstacleId: "thing", piece });
     expect(Math.abs((answer.firstContact?.touchesByMm ?? NaN) - meets)).toBeLessThan(0.01);
   });
+  const beam = part("beam", box(200, 4000, [2101, 2300]), 3100, 0);
+  it("states the gap under a beam, not the wider one to a rack beside the truck", () => {
+    const { state, closest } = drive(model(beam, part("rack", box(6000, 500), 3000, 1500)), [straight(6000)]);
+    expect({ state, closest }).toMatchObject({ state: "clear", closest: { obstacleId: "beam", piece: "mast" } });
+    expect(closest?.gapMm).toBeLessThanOrEqual(1);
+    expect(closest?.gapMm).toBeCloseTo(1, 6);
+  });
+  it("measures slantwise to something higher up and to the side, and leaves out the floor", () => {
+    const slab = part("slab", box(20000, 20000, [-200, 0]), 0, 0), shelf = part("shelf", box(6000, 500, [2140, 2300]), 3000, 780);
+    // The mast's side is at 500 and its top at 2100. The shelf starts at 530 and 2140.
+    expect(drive(model(slab, shelf), [straight(3000)]).closest).toMatchObject({ obstacleId: "shelf", piece: "mast", gapMm: expect.closeTo(50, 6) });
+    expect(drive(model(slab), [straight(3000)])).toMatchObject({ state: "clear", closest: null });
+    expect(drive(model(part("kerb", box(200, 4000, [0, 9.5]), 3100, 0)), [straight(6000)]).closest).toMatchObject({ obstacleId: "kerb", piece: "forks", gapMm: expect.closeTo(0.5, 6) });
+  });
+  it("measures heights from the floor it drives on, for modelled and declared things alike", () => {
+    for (const elevationMm of [3048.1, -1200]) {
+      const upstairs = modelAt(elevationMm, beam), over = (z0: number) => declared({ id: "sign", kind: "box", x: [2000, 2100], y: [-900, 900], z: [z0, 2600] });
+      expect(drive(upstairs, [straight(6000)], over(2100.5))).toMatchObject({ state: "clear", closest: { obstacleId: "sign", piece: "mast", gapMm: expect.closeTo(0.5, 6) } });
+      expect(drive(upstairs, [straight(6000)], over(2099)).firstContact).toMatchObject({ obstacleId: "sign", piece: "mast" });
+      expect(drive(modelAt(elevationMm, part("low", box(200, 4000, [2099, 2300]), 3100, 0)), [straight(6000)]).firstContact).toMatchObject({ obstacleId: "low", piece: "mast" });
+    }
+  });
+  it("calls an exact touch a contact, whether the thing is modelled or declared", () => {
+    const face = declared({ id: "face", kind: "box", x: [1520, 2520], y: [-500, 500], z: [0, 3000] });
+    for (const answer of [drive(model(part("face", box(1000, 1000), 2020, 0)), [straight(-500)]), drive(model(), [straight(-500)], face)])
+      expect(answer).toMatchObject({ state: "blocked", firstContact: { obstacleId: "face", piece: "forks", touchesByMm: 0 } });
+  });
+  it("reads a turn of 0 degrees as standing still", () => {
+    const pin = declared({ id: "pin", kind: "post", at: [0, 3600], radiusMm: 50, z: [0, 3000] });
+    for (const segments of [[straight(0)], [arc("left", 0)], [arc("left", 1e-15)], [straight(500), straight(-500), arc("left", 0)]]) {
+      const answer = drive(model(), segments, pin);
+      expect(answer).toMatchObject({ state: "clear", closest: { obstacleId: "pin" } });
+      expect(answer.closest?.gapMm).toBeCloseTo(3600 - 50 - 560, 6);
+    }
+  });
+  it("drives a very wide turn", () => {
+    expect(drive(model(), [arc("left", 20, 1e8)])).toMatchObject({ state: "clear", halt: null });
+    expect(drive(model(), [arc("left", 20, 1e10)]).halt?.detail).toContain("1,000 km");
+  });
   it("reads a turned box as itself, and anything else as the box round it", () => {
     const diamond = (at: number) => drive(model(part("post", box(1000, 1000), 5000, at, 45)), [straight(8000)]);
     // The diamond's corner reaches 500 * sqrt(2) towards the truck, whose widest side is at 570.
@@ -114,9 +154,12 @@ describe("what can't be proven never reads clear", () => {
     ["no segments", { segments: [] }],
     ["a length that isn't a number", { segments: [straight(NaN)] }],
     ["more than a full circle", { segments: [arc("left", 361)] }],
+    ["a segment that is neither a straight nor an arc", { segments: [{ ...arc("left", 90, 100), kind: "turn" } as unknown as DriveSegment] }],
+    ["an obstacle that is neither a box nor a post", declared({ id: "o", kind: "drum", at: [0, 9000], radiusMm: 1, z: [0, 1] } as unknown as DeclaredObstacle)],
     ["a level that isn't there", { levelId: "nowhere" }],
     ["a part that isn't there", { partId: "nothing" }],
     ["a start that isn't a place", { start: { x: Infinity, y: 0, headingDeg: 0 } }],
+    ["two obstacles with one id", declared({ id: "o", kind: "post", at: [0, 9000], radiusMm: 1, z: [0, 1] }, { id: "o", kind: "post", at: [0, 8000], radiusMm: 1, z: [0, 1] })],
     ["an obstacle with no size", declared({ id: "o", kind: "post", at: [0, 0], radiusMm: NaN, z: [0, 1] })],
   ])("%s", (_what, more) => {
     expect(drive(model(), open, more)).toMatchObject({ state: "not-proven", clearBeforeMm: 0, halt: { reason: "invalid-input" } });
@@ -133,9 +176,18 @@ describe("what can't be proven never reads clear", () => {
     expect(answer.state).toBe("clear");
     expect(answer.coverage).toContainEqual({ id: "truck", grade: "reference", reason: "the-vehicle-itself" });
   });
+  it("won't leave out a part that stands somewhere else, or an obstacle named like a part", () => {
+    const rack = model(part("rack", box(1000, 1000), 5000, 0));
+    expect(drive(rack, [straight(8000)], { partId: "rack" })).toMatchObject({ state: "not-proven", clearBeforeMm: 0, halt: { reason: "invalid-input" } });
+    expect(drive(rack, [straight(8000)], declared({ id: "rack", kind: "post", at: [0, 9000], radiusMm: 1, z: [0, 1] })).halt?.reason).toBe("invalid-input");
+  });
+  it("places a part whose body it can't read by its insertion point", () => {
+    const unread = (x: number) => drive(model([rec("mystery", "part", { typeId: "missing", levelId: "floor", position: { x, y: 0 }, rotationDeg: 0, values: {} })]), open, { partId: "mystery" });
+    expect(unread(0).state).toBe("clear");
+    expect(unread(5000)).toMatchObject({ state: "not-proven", halt: { reason: "invalid-input" } });
+  });
   it("goes stale when the floor it drives on moves", () => {
-    const raised = { ...model(), elements: { floor: rec("floor", "level", { name: "floor", elevationMm: 100 }) } };
-    expect(drive(raised, open).basis.moveKey).not.toBe(drive(model(), open).basis.moveKey);
+    expect(drive(modelAt(100), open).basis.moveKey).not.toBe(drive(model(), open).basis.moveKey);
   });
 });
 
