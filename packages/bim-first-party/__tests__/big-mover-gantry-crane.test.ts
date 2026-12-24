@@ -14,7 +14,7 @@
  */
 import { applyMat4, MeshCache, type Mat4Tuple, type Vec3Tuple } from "@permitzip/bim-geometry";
 import {
-  driveControlLimits, driveControls, driveOf, movedByHand, partBodyMeshes, partBodyPoses, PartPlay, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, stepDriveControl, type PartBodyMesh,
+  DRIVE_START, stepDrive, driveControlLimits, driveControls, driveOf, movedByHand, partBodyMeshes, partBodyPoses, PartPlay, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, stepDriveControl, type PartBodyMesh,
 } from "@permitzip/bim-kernel";
 import type { Manifold, ManifoldToplevel } from "manifold-3d";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
@@ -85,6 +85,16 @@ it("stays inside its footprint wherever it goes", () => {
     expect(max[1]).toBeLessThanOrEqual(y[1] + 0.1);
     expect(max[2]).toBeLessThanOrEqual(topMm);
   }
+});
+
+it("keeps the bare installation fixed when the driver holds movement keys in open space", () => {
+  const drive = driveOf(crane);
+  if (!drive) throw new Error("missing gantry controls");
+  const fits = jest.fn(() => true);
+  for (const throttle of [-1, 1]) for (const steer of [-1, 1]) {
+    expect(stepDrive(drive, DRIVE_START, { throttle, steer }, 0.1, fits)).toEqual(DRIVE_START);
+  }
+  expect(fits).not.toHaveBeenCalled();
 });
 
 it("works each control from one end to the other from the cab, and the hook goes just as far", () => {

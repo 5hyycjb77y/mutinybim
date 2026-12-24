@@ -162,6 +162,25 @@ function heldAt({ play, camera }: { readonly play: WalkPlay; readonly camera: TH
 }
 
 describe("driving a part while walking", () => {
+  it("shares stationary controls but ignores movement keys and stale vehicle poses", () => {
+    const type = { ...truck(), behaviors: [{ ...HOW, kind: "stationary_drive", topSpeedMmPerSec: 0, accelerationMmPerSec2: 0, turnDegPerSec: 0 }] };
+    const local = yard([], { type });
+    expect(local.play.current()).toMatchObject({ name: "Truck", action: "Operate" });
+    local.use();
+    local.tick(0.6);
+    expect(local.play.current()).toMatchObject({ name: "Truck · R / F Forks", action: "Get off" });
+    local.tick(1, "W", "A", "R");
+    const said = local.play.said();
+    if (!said?.drive) throw new Error("the driver must share the controls");
+    expect(said.drive.pose).toEqual({ xMm: 0, yMm: 0, headingDeg: 0 });
+    expect(said.drive.controls?.["lift"]).toBeCloseTo(1000);
+    const box = local.where();
+    const peer = yard([], { type });
+    peer.play.hear(wire([{ ...said, drive: { ...said.drive, pose: { xMm: 4000, yMm: 3000, headingDeg: 90 }, floor: { backMm: 500, frontMm: 700 } } }]), BEN);
+    peer.tick(2);
+    for (const end of ["min", "max"] as const) expect(peer.where()[end].distanceTo(box[end])).toBeLessThan(0.01);
+  });
+
   it("drives off with a sign on its mast and a box fixed to its body, before the forks have moved", () => {
     const names = ["sign", "box"] as const;
     // Over the plate, 1.6 m ahead of its middle, and over the body, 1.2 m up.

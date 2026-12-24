@@ -51,11 +51,6 @@ export interface GantryCraneFacts {
   readonly links: Readonly<Record<"travel" | "trolley" | "raise", { readonly param: string; readonly value: string }>>;
   /** The middle of the three levers on the ground. A person stands on the side away from the crane. */
   readonly levers: { readonly x: number; readonly y: number };
-  /**
-   * The ends of the floor rails, x and y, as the outer face of each end stop. A driver's W and S push the whole part,
-   * rails and all, along x at 0.1 m a second. A post on the floor against each face stops that within 20 mm.
-   */
-  readonly blockAt: readonly Point[];
 }
 
 const CONTROLS: GantryCraneFacts["controls"] = [
@@ -71,7 +66,6 @@ export const GANTRY_CRANE: GantryCraneFacts = {
   drumTurns: (2 * (RAISE.max - RAISE.min)) / (2 * Math.PI * DRUM.pitch),
   links: { travel: { param: "travel_link", value: "gantry crane travel" }, trolley: { param: "trolley_link", value: "gantry crane trolley" }, raise: { param: "hoist_link", value: "gantry crane hoist" } },
   levers: { x: POST.xs.trolley, y: POST.y },
-  blockAt: [-1, 1].flatMap((sx) => [-1, 1].map((sy): Point => [sx * (RAIL_X + 150), sy * (RAIL_END - 145)])),
 };
 
 const paint = (word: string, name: string, color: string, more: Partial<PartMaterial> = {}): PartMaterial => ({ id: `part.${word}`, name, color, roughness: 0.5, ...more });
@@ -520,9 +514,9 @@ export function gantryCraneType(): PartTypeDefinition {
       closures: [{ kind: "coincident", id: "rope_foot", name: "Rope on the hook block", a: { body: `rope_${ROPE.pieces}`, at: fall }, b: { body: "block", at: fall } }],
     },
     behaviors: [{
-      kind: "drive", name: "Gantry crane", seat: SEAT, seatBody: "cab", forwardDeg: 0,
-      // It goes along its rails by a control. These are the least a drive can have: see `blockAt`.
-      topSpeedMmPerSec: 100, accelerationMmPerSec2: 100, turnDegPerSec: 5,
+      kind: "stationary_drive", name: "Gantry crane", seat: SEAT, seatBody: "cab", forwardDeg: 0,
+      // Travel moves the bridge along the rails. The rails themselves stay on the floor.
+      topSpeedMmPerSec: 0, accelerationMmPerSec2: 0, turnDegPerSec: 0,
       controls: CONTROLS.map(({ name, param, perSecond }) => ({ name, param, perSecond })),
       grips: { left: grip(SEAT.y + 340), right: grip(SEAT.y - 340) },
     }],

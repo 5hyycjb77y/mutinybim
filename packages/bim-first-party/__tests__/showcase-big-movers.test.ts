@@ -23,8 +23,7 @@ type Box = readonly [x0: number, y0: number, x1: number, y1: number];
 const reach: Readonly<Record<"door" | "bridge" | "gantry", Box>> = {
   door: [machines.door.at.x + HANGAR_DOOR.footprint.x[0], machines.door.at.y + HANGAR_DOOR.footprint.y[0], machines.door.at.x + HANGAR_DOOR.footprint.x[1], machines.door.at.y + HANGAR_DOOR.footprint.y[1]],
   bridge: [machines.bridge.at.x + BIG_MOVER_COUNTERWEIGHT_BRIDGE.footprint.min[0], machines.bridge.at.y + BIG_MOVER_COUNTERWEIGHT_BRIDGE.footprint.min[1], machines.bridge.at.x + BIG_MOVER_COUNTERWEIGHT_BRIDGE.footprint.max[0], machines.bridge.at.y + BIG_MOVER_COUNTERWEIGHT_BRIDGE.footprint.max[1]],
-  // With the stops at the ends of its rails.
-  gantry: [machines.gantry.at.x + GANTRY_CRANE.footprint.x[0], machines.gantry.at.y - 7405, machines.gantry.at.x + GANTRY_CRANE.footprint.x[1], machines.gantry.at.y + 7405],
+  gantry: [machines.gantry.at.x + GANTRY_CRANE.footprint.x[0], machines.gantry.at.y + GANTRY_CRANE.footprint.y[0], machines.gantry.at.x + GANTRY_CRANE.footprint.x[1], machines.gantry.at.y + GANTRY_CRANE.footprint.y[1]],
 };
 const jib = { ...machines.jib.at, r: BIG_MOVER_JIB_CRANE.footprint.clearRadiusMm };
 
@@ -72,17 +71,6 @@ it("gives each machine room to do all it can, on the floor and clear of the othe
   expect(jib.x - jib.r > 0 && jib.y - jib.r > 0 && jib.y + jib.r < floorMm.y).toBe(true);
 });
 
-it("stands a stop against each end of the gantry crane's rails, so it can't be driven off them", () => {
-  const faces = [1, 2, 3, 4].map((n) => {
-    const stop = model.elements[asElementId(`showcase-mover-stop-${n}`)];
-    if (stop?.kind !== "part") throw new Error(`no stop ${n}`);
-    const [x, y] = [stop.position.x - origin.x - machines.gantry.at.x, stop.position.y - origin.y - machines.gantry.at.y];
-    // The stop is 300 square.
-    return [x - Math.sign(x) * 150, y];
-  });
-  expect(faces).toEqual(GANTRY_CRANE.blockAt.map(([x, y]) => [x, y]));
-});
-
 it("keeps every machine whole in the view people walk in, wherever they work it", () => {
   const view = model.elements[asElementId(SHOWCASE_BIG_MOVERS.view)];
   const box = view?.kind === "view" ? view.props?.cropBox3d : undefined;
@@ -112,7 +100,7 @@ it("prints in under 2 MB, with no machine all bolts, and leaves those to the vie
 
 it("stays out of the building's own schedules", () => {
   const groups = Object.values(model.elements).filter((el) => el.kind === "part" || el.kind === "slab").map((el) => ("groupId" in el ? el.groupId : undefined));
-  expect(groups).toHaveLength(9);
+  expect(groups).toHaveLength(5); // One floor and four machines, without external barriers.
   expect(groups.every((id) => isShowcaseStudyGroup(id))).toBe(true);
   expect(FROM_SEED).toBe(SHOWCASE_BIG_MOVERS);
 });

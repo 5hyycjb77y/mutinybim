@@ -111,6 +111,7 @@ export class DrivenPart {
 
   /** Go on from where this part had got to, now that it drives another way. */
   goOnFrom({ state, floor, drawn }: DrivenPart): this {
+    if (this.drive.topSpeedMmPerSec === 0) return this;
     this.state = state;
     Object.assign(this.floor, floor);
     Object.assign(this.drawn, drawn);
@@ -176,7 +177,7 @@ export class DrivenPart {
     const around = near(this.reach());
     this.floating = !this.floorUnder(this.state, around);
     this.wedged = !this.clearAt(this.state, around);
-    this.settleFloor(this.state, around);
+    if (this.drive.topSpeedMmPerSec !== 0) this.settleFloor(this.state, around);
   }
 
   /** How far from its middle anything it could touch in one step can be. */
@@ -232,6 +233,7 @@ export class DrivenPart {
   /** Move for one frame. True when it went anywhere or is still settling on the floor. `near` reads what is around its middle. */
   step(input: DriveInput, seconds: number, near: (radius: number) => THREE.Object3D[]): boolean {
     const before = this.state;
+    if (this.drive.topSpeedMmPerSec === 0) return false;
     this.travel = { rolledMm: 0, seconds };
     const idle = before.speedMmPerSec === 0 && input.throttle === 0 && input.steer === 0;
     if (!idle) {
@@ -258,6 +260,7 @@ export class DrivenPart {
    */
   follow(to: DrivePose, { backMm, frontMm }: DriveFloor, seconds: number, first: boolean): boolean {
     const { state } = this;
+    if (this.drive.topSpeedMmPerSec === 0) return false;
     const gap = Math.hypot(to.xMm - state.xMm, to.yMm - state.yMm) * MM;
     const jump = first || gap > JUMP_M + this.drive.topSpeedMmPerSec * MM * JUMP_SECONDS;
     const moved = first || gap > 0 || to.headingDeg !== state.headingDeg;

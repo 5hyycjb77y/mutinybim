@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { partBodyPoses, partDefinition, type Command, type ParamValue, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
+import { partBodyPoses, type Command, type ParamValue, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 import { BIG_MOVER_COUNTERWEIGHT_BRIDGE as BRIDGE, bigMoverCounterweightBridgeType } from "./big-mover-counterweight-bridge";
 import { GANTRY_CRANE, GANTRY_CRANE_TYPE_ID, gantryCraneType } from "./big-mover-gantry-crane";
 import { HANGAR_DOOR, hangarDoorType } from "./big-mover-hangar-door";
@@ -75,16 +75,6 @@ export function bigMoverNumbers() {
   };
 }
 
-/** A block on the floor that keeps the gantry crane on its rails while somebody in its cab holds W: whatever people get on can also be driven. */
-function railStop(): PartTypeDefinition {
-  return partDefinition("Big movers", {
-    typeName: "Rail stop", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], symbol: [{ kind: "rect", center: [0, 0], size: [300, 300] }],
-    geometry: Array.from({ length: 4 }, (_, i) => ({ kind: "box", center: [0, 0, 75 + 150 * i], size: [300, 300, 150], material: i % 2 ? "part.yellow" : "part.dark" })),
-    materials: [{ id: "part.yellow", name: "Safety yellow", color: "#f4b81a", roughness: 0.5 }, { id: "part.dark", name: "Charcoal paint", color: "#2b2f34", roughness: 0.6 }],
-    tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "big-movers-1" },
-  });
-}
-
 /** G-454: a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane to walk up to and work. Away from the building and hidden everywhere but here. */
 export function showcaseBigMoversSheet(): readonly Command[] {
   const show = { discipline: "architecture", groupDisplay: { [groupId]: "show" } } as const;
@@ -92,8 +82,6 @@ export function showcaseBigMoversSheet(): readonly Command[] {
   const mm = (n: number) => Math.round(n).toLocaleString("en-US");
   const put = ({ id, mark, typeId, at: { x, y }, values }: Machine, partType: PartTypeDefinition | undefined): Command =>
     ({ type: "place_part", partId: id, typeId, levelId: "L1", position: at(x, y), mark, rotationDeg: 0, values, ...(partType ? { partType } : {}) });
-  // Each stop's near face is on the point the crane asks for, beside the end of a rail.
-  const stops = GANTRY_CRANE.blockAt.map(([x, y], i): Machine => ({ id: `showcase-mover-stop-${i + 1}`, mark: `STOP-${i + 1}`, typeId: "showcase-mover-stop-type", at: { x: gantry.at.x + x + Math.sign(x) * 150, y: gantry.at.y + y }, values: {} }));
   const three = (viewId: string, name: string, eye: readonly [number, number, number], to: readonly [number, number, number], fovDeg: number, [x0, y0, x1, y1]: readonly [number, number, number, number], more: { readonly visualStyle: "realistic" | "hidden_line"; readonly detailLevel: "fine" | "coarse" }): Command[] => [
     {
       type: "create_3d_view", viewId, name, projection: "perspective", showCropBox: false,
@@ -109,8 +97,7 @@ export function showcaseBigMoversSheet(): readonly Command[] {
     { type: "create_group", groupId, name: "G-454 Big things that move", description: "Synthetic machines; show on their own views only.", defaultVisibility: "hide" },
     { type: "create_element", elementId: floor, levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(0, 0), at(FLOOR.x, 0), at(FLOOR.x, FLOOR.y), at(0, FLOOR.y)] }, size: { thicknessMm: 150 } },
     put(door, hangarDoorType()), put(bridge, bigMoverCounterweightBridgeType()), put(gantry, gantryCraneType()), put(jib, jibCraneType()),
-    ...stops.map((stop, i) => put(stop, i === 0 ? railStop() : undefined)),
-    { type: "assign_elements_to_group", groupId, ids: [floor, ...[door, bridge, gantry, jib, ...stops].map(({ id }) => id)] },
+    { type: "assign_elements_to_group", groupId, ids: [floor, ...[door, bridge, gantry, jib].map(({ id }) => id)] },
     // One to walk in, and line work for the sheet: at its scale every bolt would be a speck. The jib swings past the floor when its crane is driven to the edge.
     ...three(view, "Work the big machines", [start.x, start.y, 1650], [32_000, 25_000, 4600], 65, [-12_000, -12_000, FLOOR.x + 12_000, FLOOR.y + 12_000], { visualStyle: "realistic", detailLevel: "fine" }),
     ...three(printedId, "The big machines", [9000, -21_000, 21_000], [27_500, 25_000, 4200], 33, [4500, 9500, 49_000, 39_500], { visualStyle: "hidden_line", detailLevel: "coarse" }),
@@ -125,14 +112,14 @@ export function showcaseBigMoversSheet(): readonly Command[] {
       "Machine | Work it with | What moves | Checked | mm | By hand",
       `${door.mark} | E at a green button or a lead leaf | Lead leaves roll 0 to 6,300 mm. The rest follow by belt, 3 : 2 : 1 | Clear way when open | ${mm(clearWayMm)} | 2 x (1,260 + 6,300 - 1,259)`,
       `${bridge.mark} | E at a lever on either bank, or at the handwheel | Leaf rises 0 to 70 degrees | Drop of each weight | ${mm(weightTravelMm)} | 10,624.4 - 3,843.3 + 47.4: straight rope, then round the sheave`,
-      `${gantry.mark} | E at a ground lever. In the cab R F, T G, U J | Trolley, travel and hoist | How far its load goes | ${mm(loadMovesMm.trolley)} x ${mm(loadMovesMm.travel)} x ${mm(loadMovesMm.raise)} | 2 x 4,300, 2 x 4,000, 3,600`,
+      `${gantry.mark} | E at a ground lever. In the cab R F, T G, U J | Travel, trolley and hoist | How far its load goes | ${mm(loadMovesMm.trolley)} x ${mm(loadMovesMm.travel)} x ${mm(loadMovesMm.raise)} | 2 x 4,300, 2 x 4,000, 3,600`,
       `${jib.mark} | E to get in. R F, T G, U J, and W A S D drives | Luff 10 to 75 degrees, slew 180 each way, hook 500 to 10,000 mm up, but never nearer than 2,700 under the jib's head | Hook reach at ${JIB_LUFF} degrees | ${mm(hookReachMm)} | 900 + 10,000 x cos ${JIB_LUFF} + 280`,
     ]),
     {
       type: "create_text_note", itemId: "note-g454-big-movers", ownerId: sheetId, at: { x: 200, y: 160 }, width: 142, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "TRY IT. ", bold: true }, { text: "Open the 3D view Work the big machines and walk up to any of them. Face what works it and press E. Walk through the hangar door and over the bridge." }] },
-        { runs: [{ text: "Every rope, belt, wheel and ram goes as far as what it works. Ropes are lengths that slide one inside the next, because a walk moves solids and never redraws them. The hook holds its height while the jib luffs. In the gantry crane's cab, use the keys above: W A S D only pushes it against the stops at its rails. None of it edits the model. Sizes are made up, no maker's, and nothing here is a load rating. The work-big-machines script example reads how far each one goes." }] },
+        { runs: [{ text: "Every rope, belt, wheel and ram goes as far as what it works. Ropes are lengths that slide one inside the next, because a walk moves solids and never redraws them. The hook holds its height while the jib luffs. In the gantry crane's cab, use the keys above: the floor rails stay fixed. None of it edits the model. Sizes are made up, no maker's, and nothing here is a load rating. The work-big-machines script example reads how far each one goes." }] },
       ],
     },
   ];

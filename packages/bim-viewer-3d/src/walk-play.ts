@@ -629,9 +629,10 @@ export class WalkPlay implements SharedDriving {
 
   private driveState(driven: DrivenPart, value: 0 | 1): WalkState | undefined {
     const { id, drive } = driven;
-    const { xMm, yMm, headingDeg } = this.peers.get(id)?.to ?? driven.state;
+    const peer = drive.topSpeedMmPerSec === 0 ? undefined : this.peers.get(id);
+    const { xMm, yMm, headingDeg } = peer?.to ?? driven.state;
     const heard = this.peers.get(id)?.controls ?? {};
-    const { backMm, frontMm } = this.peers.get(id)?.floor ?? driven.floorNow();
+    const { backMm, frontMm } = peer?.floor ?? driven.floorNow();
     const hundredth = (n: number) => Math.round(n * 100) / 100;
     const controls = Object.fromEntries((drive.controls ?? []).flatMap(({ param }) => {
       // Where it is going, not where it is: this may be the last word on something still moving.
@@ -1137,7 +1138,7 @@ export class WalkPlay implements SharedDriving {
     if (this.ride) {
       const { driven: { id, drive }, controls } = this.ride;
       const keys = controls.map((c) => ` · ${c.keys.join(" / ")} ${c.name}`).join("");
-      this.prompt = { partId: id, interactionId: DRIVE_USE_ID, name: `${drive.name}${keys} · Space Brake`, action: "Get off", at: eye.clone() };
+      this.prompt = { partId: id, interactionId: DRIVE_USE_ID, name: `${drive.name}${keys}${drive.topSpeedMmPerSec === 0 ? "" : " · Space Brake"}`, action: "Get off", at: eye.clone() };
       return;
     }
     this.ray.set(eye, camera.getWorldDirection(this.direction));
@@ -1159,7 +1160,7 @@ export class WalkPlay implements SharedDriving {
       return;
     }
     if (ahead) {
-      this.prompt = { partId: ahead.id, interactionId: DRIVE_USE_ID, name: ahead.drive.name, action: "Drive", at: eye.clone().addScaledVector(this.direction, ahead.away) };
+      this.prompt = { partId: ahead.id, interactionId: DRIVE_USE_ID, name: ahead.drive.name, action: ahead.drive.topSpeedMmPerSec === 0 ? "Operate" : "Drive", at: eye.clone().addScaledVector(this.direction, ahead.away) };
       return;
     }
     if (!hit || id === null || !interaction) {

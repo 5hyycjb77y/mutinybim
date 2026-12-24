@@ -20,6 +20,16 @@ function lift() {
 const how = { name: "Lift table", seat: { y: units.ft(-2), z: mm(900) }, topSpeed: units.ft(5), acceleration: mm(1200), turnDegPerSec: 60 };
 
 describe("PartBuilder.drive", () => {
+  it("gives a lift table stationary controls without changing the mobile drive contract", () => {
+    const def = lift().drive({
+      ...how, topSpeed: mm(0), acceleration: mm(0), turnDegPerSec: 0,
+      controls: [{ name: "Deck", param: "raise", perSecond: mm(300) }],
+    }).build();
+    expect(def.behaviors?.[0]?.kind).toBe("stationary_drive");
+    expect(partTypeIssues(def)).toEqual([]);
+    expect(driveOf(def)).toMatchObject({ topSpeedMmPerSec: 0, controls: [{ param: "raise", perSecond: 300 }] });
+  });
+
   it("stores a part to drive in millimetres, whatever units the script used", () => {
     const def = lift().drive({ ...how, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.ft(1), keys: ["U", "J"] }] }).build();
     expect(def.behaviors).toEqual([{
