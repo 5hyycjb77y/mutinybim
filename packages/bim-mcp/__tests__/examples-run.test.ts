@@ -1912,7 +1912,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report?.find((r) => r.label.startsWith("One change"))?.value).toEqual({
       before: { depth: 154, throat: 128, blank: 295.75, hole: "991 x 2182" }, after: { depth: 220, throat: 194, blank: 361.75, hole: "991 x 2182" },
     });
-    expect(ofKind(model, "part")).toHaveLength(20);
+    expect(ofKind(model, "part")).toHaveLength(28);
     expect(ofKind(model, "opening")).toHaveLength(1);
   }, 120_000);
 

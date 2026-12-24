@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 import {
-  HOLLOW_METAL_DEFAULT as DEFAULT, hollowMetalDetail, hollowMetalLatch, hollowMetalOpeningSchema,
+  HOLLOW_METAL_DEFAULT as DEFAULT, hollowMetalDetail, hollowMetalKeySide, hollowMetalLatch, hollowMetalOpeningSchema,
   type HollowMetalDetail, type HollowMetalOpening, type HollowMetalPrep, type MemberId, type Pt,
 } from "../src/hollow-metal";
 
@@ -137,10 +137,14 @@ describe("the worked case", () => {
     expect(detail.pieces.map((p) => [p.mark, p.name, p.qty, p.steelMm, +p.widthMm.toFixed(2), +p.lengthMm.toFixed(2), +p.massKg.toFixed(2)])).toEqual([
       ["HM-1-HJ", "Hinge jamb", 1, 1.6, 295.75, 2197, 8.16], ["HM-1-SJ", "Strike jamb", 1, 1.6, 295.75, 2197, 8.16], ["HM-1-HD", "Head", 1, 1.6, 295.75, 1021, 3.79],
       ["HM-1-P1", "Hinge plate", 3, 4.8, 38, 230, 0.33], ["HM-1-P2", "Strike plate", 1, 2.7, 38, 285, 0.23], ["HM-1-P3", "Closer plate", 1, 2.7, 56, 300, 0.36],
-      ["HM-1-A1", "Stud clip", 8, 1.5, 40, 205.4, 0.1], ["HM-1-A2", "Floor clip", 2, 2.7, 40, 60, 0.05],
+      ["HM-1-S1", "Hinge plate shim", 6, 1.6, 38, 58, 0.03], ["HM-1-S2", "Strike plate shim", 2, 1.6, 38, 35, 0.02],
+      // By hand: legs 34 less 1.6, and 154 less 3.4 at each end. Each bend takes 3.1 off both flats and gives back 1.571 x (1.6 + 0.42 x 1.5).
+      ["HM-1-A1", "Stud clip", 8, 1.5, 40, 206.61, 0.1], ["HM-1-A2", "Floor clip", 2, 2.7, 40, 60, 0.05],
     ]);
     const count = (kind: string): number => detail.fittings.filter((f) => f.kind === kind).length;
-    expect([count("hinge_plate"), count("strike_plate"), count("closer_plate"), count("stud_clip"), count("floor_clip")]).toEqual([3, 1, 1, 8, 2]);
+    expect([count("hinge_plate"), count("strike_plate"), count("closer_plate"), count("stud_clip"), count("floor_clip"), count("shim")]).toEqual([3, 1, 1, 8, 2, 8]);
+    // Every loose piece on the list is in the frame, as many times as the list says.
+    for (const { mark, qty, member } of detail.pieces) if (member === null) expect([mark, detail.fittings.filter(({ piece }) => piece === mark).length]).toEqual([mark, qty]);
   });
 
   it("spaces the anchors, then moves them clear of the plates", () => {
@@ -157,7 +161,18 @@ describe("the worked case", () => {
   });
 
   it("says what is typical, and nothing else", () => {
-    expect(detail.notes).toEqual(["Sizes, bend radius and k-factor are typical. Check them with the shop."]);
+    expect(detail.notes).toEqual([
+      "Sizes, bend radius and k-factor are typical. Check them with the shop.",
+      "Seat sizes are net: add the shop's clearance.",
+      "The hinge and strike plates stand 1.6 mm off the back of the rabbet on shims, so the hardware ends flush. The shop may offset the plates instead.",
+      "Anchors and floor clips are stand-ins: how they fix to the wall and floor isn't worked out.",
+      "The corners are mitered and welded, so set the frame before the wall is closed.",
+    ]);
+    expect(worked({ wall: { kind: "existing" } }).notes.at(-1)).toMatch(/won't go into a finished hole/);
+  });
+
+  it("puts the key on the outside of the door", () => {
+    expect((["LH", "RH", "LHR", "RHR"] as const).map(hollowMetalKeySide)).toEqual(["push", "push", "pull", "pull"]);
   });
 });
 
@@ -321,6 +336,49 @@ describe("any opening", () => {
     }
   });
 
+  it("rests every welded plate on the steel, or on a shim that rests on it", () => {
+    for (const detail of MANY) {
+      const { fittings, opening: { steel }, size: { halfRabbet: J } } = detail, back = J + steel.thicknessMm;
+      const span = (points: readonly Pt[], i: 0 | 1): Pt => [Math.min(...points.map((p) => p[i])), Math.max(...points.map((p) => p[i]))];
+      const near = ({ from, to }: { readonly from: number; readonly to: number }): Pt => [Math.min(Math.abs(from), Math.abs(to)), Math.max(Math.abs(from), Math.abs(to))];
+      for (const plate of fittings.filter(({ kind }) => kind === "hinge_plate" || kind === "strike_plate")) {
+        const [low, high] = span(plate.outline, 1);
+        const under = fittings.filter((f) => f.kind === "shim" && f.on === plate.on && span(f.outline, 1)[0] >= low - 1e-9 && span(f.outline, 1)[1] <= high + 1e-9);
+        expect(under).toHaveLength(2);
+        for (const shim of under) {
+          expect(near(shim)[0]).toBeCloseTo(back, 9);
+          expect(near(shim)[1]).toBeCloseTo(near(plate)[0], 9);
+          expect(span(shim.outline, 0)).toEqual(span(plate.outline, 0));
+        }
+        // One runs from the plate's bottom to the seat, the other from the seat to its top.
+        const seat = detail.members[plate.on].preps.find(({ hole, centreFromFloor }) => hole?.kind === "rect" && centreFromFloor > low && centreFromFloor < high)?.hole;
+        if (seat?.kind !== "rect") throw new Error(`${plate.id} has no seat`);
+        const ends = under.flatMap((f) => span(f.outline, 1)).sort((a, b) => a - b);
+        [low, seat.s[0], seat.s[1], high].forEach((z, i) => { expect(ends[i]).toBeCloseTo(z, 9); });
+      }
+      const closer = fittings.find(({ kind }) => kind === "closer_plate");
+      if (closer) expect(closer.from).toBeCloseTo(detail.size.rabbetHeight - detail.opening.profile.stopMm + steel.thicknessMm, 9);
+    }
+  });
+
+  it.each(["LHR", "RHR"] as const)("%s: puts the closer, the strike's holes and its lip where they are asked for", (hand) => {
+    // A thin leaf's holes are off the middle of the plate, so a hole turned over shows.
+    const detail = worked({ hand, leaf: { thicknessMm: 42 }, profile: { rabbetMm: 44 }, hinges: { seatMm: 36 } }), { fittings, pieces, size, opening } = detail;
+    const find = (kind: string) => fittings.find((f) => f.kind === kind)!;
+    const closer = find("closer_plate").outline.map(([x]) => x);
+    expect((Math.min(...closer) + Math.max(...closer)) / 2 + size.halfRabbet).toBeCloseTo(opening.closer!.fromHingeMm, 9);
+    expect(Math.min(...find("strike").outline.map(([y]) => y))).toBe(-12);
+    const plate = find("strike_plate"), flat = pieces.find(({ mark }) => mark === plate.piece)!;
+    const y = plate.outline.map((p) => p[0]), low = Math.min(...plate.outline.map((p) => p[1]));
+    const middle = (list: readonly number[]) => (Math.min(...list) + Math.max(...list)) / 2;
+    expect(Math.abs(middle(plate.holes[0]!.map((p) => p[0])) - middle(y))).toBeGreaterThan(0.4);
+    // Seen from the opening with the floor to the left, the pull side is at the bottom of this plate on one hand and the top on the other.
+    flat.holes.forEach((hole, i) => {
+      const folded = hole.map(([along, up]): Pt => [detail.h === 1 ? Math.min(...y) + up : Math.max(...y) - up, low + along]);
+      for (const axis of [0, 1] as const) for (const end of [Math.min, Math.max]) expect(end(...folded.map((p) => p[axis]))).toBeCloseTo(end(...plate.holes[i]!.map((p) => p[axis])), 9);
+    });
+  });
+
   it("puts nothing it welds in through the frame's own steel", () => {
     const inside = (loop: readonly Pt[], x: number, y: number): boolean => loop.reduce((odd, [x0, y0], i) => {
       const [x1, y1] = loop[(i + 1) % loop.length]!;
@@ -328,9 +386,12 @@ describe("any opening", () => {
     }, false);
     for (const detail of MANY) for (const fitting of detail.fittings) {
       if (fitting.axis !== "z" || fitting.on === "HD") continue;
+      // A clip lies against the steel, so its own corners are drawn in by a hair.
+      const middle = [0, 1].map((k) => fitting.outline.reduce((sum, p) => sum + p[k]!, 0) / fitting.outline.length);
+      const shy = fitting.outline.map(([x, y]): Pt => [x + 1e-6 * Math.sign(middle[0]! - x), y + 1e-6 * Math.sign(middle[1]! - y)]);
       const steel = detail.profile.outline.map(([q, y]): Pt => [(fitting.on === "HJ" ? -1 : 1) * (detail.size.halfRabbet + q), y]);
-      const hits = fitting.outline.flatMap(([x, y], i) => {
-        const [a, b] = fitting.outline[(i + 1) % fitting.outline.length]!;
+      const hits = shy.flatMap(([x, y], i) => {
+        const [a, b] = shy[(i + 1) % shy.length]!;
         return Array.from({ length: 60 }, (_, j) => inside(steel, x + ((a - x) * j) / 60, y + ((b - y) * j) / 60)).filter(Boolean);
       });
       expect([fitting.id, hits.length]).toEqual([fitting.id, 0]);

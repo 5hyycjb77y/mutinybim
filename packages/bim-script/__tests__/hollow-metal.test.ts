@@ -52,11 +52,11 @@ it("makes the opening, the frame apart and a flat type for every piece, in one e
   let info: HollowMetalFrameInfo | undefined;
   const { output, model } = await exec(empty(), layout((ctx) => { info = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1" }); }));
   expect(JSON.stringify(output.kind === "edits" ? output.batches : []).split('"save_part_types"')).toHaveLength(2);
-  expect(info).toMatchObject({ opening: "hm", apart: "hm-apart", notes: ["Sizes, bend radius and k-factor are typical. Check them with the shop."] });
+  expect(info).toMatchObject({ opening: "hm", apart: "hm-apart", notes: expect.arrayContaining(["Sizes, bend radius and k-factor are typical. Check them with the shop.", expect.stringMatching(/^The hinge and strike plates stand .* off the back of the rabbet on shims/)]) });
   expect([info!.depth, info!.throat, info!.holeWidth, info!.holeHeight, info!.wallCenter].map((m) => +inMm(m).toFixed(6))).toEqual([154, 128, 991, 2182, 77]);
   expect(inMm(info!.blankWidth)).toBeCloseTo(295.75, 2);
   expect(info!.pieces.map((p) => [p.mark, p.qty, p.type])).toEqual([
-    ["HM-1-HJ", 1, "hm-hj"], ["HM-1-SJ", 1, "hm-sj"], ["HM-1-HD", 1, "hm-hd"], ["HM-1-P1", 3, "hm-p1"], ["HM-1-P2", 1, "hm-p2"], ["HM-1-P3", 1, "hm-p3"], ["HM-1-A1", 8, "hm-a1"], ["HM-1-A2", 2, "hm-a2"],
+    ["HM-1-HJ", 1, "hm-hj"], ["HM-1-SJ", 1, "hm-sj"], ["HM-1-HD", 1, "hm-hd"], ["HM-1-P1", 3, "hm-p1"], ["HM-1-P2", 1, "hm-p2"], ["HM-1-P3", 1, "hm-p3"], ["HM-1-S1", 6, "hm-s1"], ["HM-1-S2", 2, "hm-s2"], ["HM-1-A1", 8, "hm-a1"], ["HM-1-A2", 2, "hm-a2"],
   ]);
   expect(typesOf(model).map((t) => t.id).sort()).toEqual(["hm", "hm-apart", ...info!.pieces.map((p) => p.type)].sort());
 });
@@ -109,13 +109,13 @@ it("runs the example: one change moves the door, the frame apart and the steel t
   expect(reported("Preps in mm")).toEqual(expect.arrayContaining([expect.objectContaining({ prep: "HJ-hinge-3", up_from_floor: 1900, height: 114, across_flat: "56.97 to 99.34" }), expect.objectContaining({ prep: "SJ-silencer-1", across_flat: "108.91 to 114.91" })]));
   expect(reported("Preps that moved")).toEqual([]);
   expect(openingIn(model, "example-hollow-metal").opening.wall.thicknessMm).toBe(190);
-  expect(partsOf(model)).toHaveLength(20);
+  expect(partsOf(model)).toHaveLength(28);
   const view = Object.values(model.elements).find((e) => e.kind === "view" && e.name === "Cut list, EX-HM7");
   if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("No cut list");
   const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId: view.id, revision: model.revision }).rows();
   const cells = (heading: RegExp) => Array.from<unknown>(rows.values.get(rows.columns.find((c) => heading.test(c.heading))?.id ?? "")?.values ?? []);
-  expect(cells(/mark/i)).toEqual(["A1", "A2", "HD", "HJ", "P1", "P2", "P3", "SJ"].map((tail) => `EX-HM7-${tail}`));
-  expect(rows.rowElementIds?.map((ids) => ids.length)).toEqual([8, 2, 1, 1, 3, 1, 1, 1]);
+  expect(cells(/mark/i)).toEqual(["A1", "A2", "HD", "HJ", "P1", "P2", "P3", "S1", "S2", "SJ"].map((tail) => `EX-HM7-${tail}`));
+  expect(rows.rowElementIds?.map((ids) => ids.length)).toEqual([8, 2, 1, 1, 3, 1, 1, 6, 2, 1]);
   expect([cells(/width/i)[3], cells(/length/i)[3]]).toEqual([361.75, 2197]);
 });
 

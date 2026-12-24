@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { OPENING_SILL_KEY, type Command, type WalkProfile } from "@permitzip/bim-kernel";
 import {
-  HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_DEFAULT, hollowMetalApartType, hollowMetalDetail, hollowMetalOpeningType, hollowMetalPieceTypes,
-  type HollowMetalDetail, type HollowMetalMember, type HollowMetalOpening, type HollowMetalPrep, type HollowMetalResult,
+  HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_DEFAULT, hollowMetalApartType, hollowMetalDetail, hollowMetalKeySide, hollowMetalOpeningType, hollowMetalPieceTypes,
+  type HollowMetalDetail, type HollowMetalFitting, type HollowMetalMember, type HollowMetalOpening, type HollowMetalPrep, type HollowMetalResult,
 } from "@permitzip/bim-pack-architecture";
 import { showcaseTable } from "./showcase-table";
 
@@ -14,7 +14,7 @@ import { showcaseTable } from "./showcase-table";
 const sheetId = "sheet-g458-hollow-metal";
 const VIEW = {
   elevation: "view-g458-elevation", jamb: "view-g458-jamb", head: "view-g458-head", plan: "view-g458-plan",
-  walk: "view-g458-walk", flat: "view-g458-flat", cut: "view-g458-cut-list",
+  hinge: "view-g458-hinge", walk: "view-g458-walk", flat: "view-g458-flat", cut: "view-g458-cut-list",
 } as const;
 /** Samples, so the building's own schedules leave them out. */
 export const HOLLOW_METAL_GROUP = "group-g458-hollow-metal";
@@ -43,9 +43,14 @@ const ELEVATION_HALF = 600;
 const FLAT = { x: 1500, top: -1980, row: 6, name: 6, clear: 8, pieces: 24, lift: 12 } as const;
 /** The head is cut here, through the closer's plate. */
 const HEAD_CUT = -110;
+/** No feet-and-inches name, so the model prints it as a ratio. */
+const HEAD_SCALE = 2.5;
+/** The section through the top hinge's seat: how far back from the pull face, and what it shows about the seat's top corner. */
+const HINGE_CUT = { y: 20, up: 38, down: 16, behind: 42, front: 13 } as const;
 const MEMBERS = ["HJ", "SJ", "HD"] as const;
-/** The scale the blanks are drawn at: a step smaller when three wide ones would run off the sheet. */
-const flatScale = ({ profile }: HollowMetalDetail) => (profile.blankWidth > 330 ? 8 : 6);
+const HINGE_HALF = 600;
+/** The scale the blanks are drawn at: smaller when three wide ones would run off the sheet. None has a feet-and-inches name, so each prints as a ratio. */
+const flatScale = ({ profile }: HollowMetalDetail) => (profile.blankWidth > 340 ? 9 : profile.blankWidth > 300 ? 7 : 6);
 
 const words = (n: number, digits = 2) => String(Number(n.toFixed(digits)) + 0);
 
@@ -78,34 +83,41 @@ interface Laid { readonly mark: string; readonly x: number; readonly y: number }
 function flatRows(detail: HollowMetalDetail, id: HollowMetalMember["id"]) {
   const { preps } = detail.members[id], count = (kind: "rect" | "circle") => preps.filter(({ hole }) => hole?.kind === kind).length;
   const pullAtTop = (id === "SJ") === (detail.h === -1);
-  const pull = count("rect"), far = 1 + (pull > 1 ? 1 : count("circle"));
+  // The two steps of the mitered end are measured on the hinge jamb and the head, on the pull side.
+  const seats = count("rect"), pull = id === "SJ" ? seats : Math.max(seats, 2), far = 1 + (seats > 1 ? 1 : count("circle"));
   return pullAtTop ? { pullAtTop, over: pull, under: far } : { pullAtTop, over: far, under: pull };
 }
 
 /** The three blanks one under another, and the loose pieces in columns beside the head. */
-function layFlat(detail: HollowMetalDetail): { readonly blanks: Readonly<Record<HollowMetalMember["id"], XY>>; readonly loose: readonly Laid[]; readonly columns: readonly { readonly x: number; readonly y: number; readonly text: string }[] } {
+function layFlat(detail: HollowMetalDetail): { readonly blanks: Readonly<Record<HollowMetalMember["id"], XY>>; readonly loose: readonly Laid[]; readonly names: readonly { readonly x: number; readonly y: number; readonly text: string }[] } {
   const width = detail.profile.blankWidth, { HD } = detail.members, scale = flatScale(detail);
   const between = (upper: HollowMetalMember["id"], lower: HollowMetalMember["id"]) =>
     (FLAT.row * (flatRows(detail, upper).under + flatRows(detail, lower).over) + FLAT.name + FLAT.clear) * scale;
   const hinge = FLAT.top - width, strike = hinge - between("HJ", "SJ") - width, head = strike - between("SJ", "HD") - width;
-  // Down a column as far as the head's blank is wide, then the next. Each kind starts under its own name.
-  const loose: Laid[] = [], columns: { x: number; y: number; text: string }[] = [];
-  const top = head + width, apart = scale * 2, name = scale * 5, column = 35;
-  let x = FLAT.x + HD.length + FLAT.pieces * scale, y = top, wide = 0;
-  const next = () => { x += wide + column; y = top; wide = 0; };
-  for (const piece of detail.pieces.filter(({ member }) => member === null)) {
-    if (y - name - piece.widthMm < head) next();
-    y -= name;
-    columns.push({ x, y: y + scale, text: `${piece.mark}, QTY ${piece.qty}` });
-    for (let n = 0; n < piece.qty; n++) {
-      if (y - piece.widthMm < head) { next(); y -= name; }
-      y -= piece.widthMm;
-      loose.push({ mark: piece.mark, x, y });
-      y -= apart;
-      wide = Math.max(wide, piece.lengthMm);
+  // Each kind under its own name, in the first column with room for all of it, or a new one that goes on into the next.
+  const loose: Laid[] = [], names: { x: number; y: number; text: string }[] = [], columns: { x: number; y: number; wide: number }[] = [];
+  const top = head + width, apart = scale * 2, name = scale * 4.5, gap = 35, abreastWide = 280;
+  const another = () => {
+    const last = columns.at(-1), made = { x: last ? last.x + last.wide + gap : FLAT.x + HD.length + FLAT.pieces * scale, y: top, wide: 0 };
+    columns.push(made);
+    return made;
+  };
+  for (const { mark, qty, widthMm, lengthMm } of detail.pieces.filter(({ member }) => member === null)) {
+    // Short ones lie side by side.
+    const step = lengthMm + gap, abreast = Math.max(1, Math.floor(abreastWide / step)), rows = Math.ceil(qty / abreast);
+    const wide = Math.min(qty, abreast) * step - gap, high = name + rows * (widthMm + apart) - apart;
+    let column = columns.find((one, i) => one.y - high >= head && (i === columns.length - 1 || wide <= one.wide)) ?? another();
+    column.y -= name;
+    names.push({ x: column.x, y: column.y + scale, text: `${mark}, QTY ${qty}` });
+    for (let n = 0; n < qty; n += abreast) {
+      if (column.y - widthMm < head) column = another();
+      column.y -= widthMm;
+      for (let i = 0; i < Math.min(abreast, qty - n); i++) loose.push({ mark, x: column.x + i * step, y: column.y });
+      column.y -= apart;
+      column.wide = Math.max(column.wide, wide);
     }
   }
-  return { blanks: { HJ: { x: FLAT.x, y: hinge }, SJ: { x: FLAT.x, y: strike }, HD: { x: FLAT.x, y: head } }, loose, columns };
+  return { blanks: { HJ: { x: FLAT.x, y: hinge }, SJ: { x: FLAT.x, y: strike }, HD: { x: FLAT.x, y: head } }, loose, names };
 }
 
 // ── Dimensions ───────────────────────────────────────────────────────────────
@@ -168,6 +180,24 @@ function headDims({ size: { depth, rabbetHeight: H, frameHeight, holeHeight }, o
   ];
 }
 
+/** What stands behind the hinge's leaf, named from the hollow of the jamb. Each layer is too thin to hold a dimension. */
+function hingeNames({ size: { halfRabbet: J }, fittings, opening: { steel, hinges }, h }: HollowMetalDetail, seatTop: number): Command[] {
+  const layer = (kind: HollowMetalFitting["kind"]) => {
+    const found = fittings.find((fitting) => fitting.kind === kind);
+    if (!found) throw new Error(`The hollow metal detail has no ${kind}`);
+    return { thick: found.to - found.from, middle: -(found.from + found.to) / 2 - J };
+  };
+  const shim = layer("shim"), plate = layer("hinge_plate"), p = (q: number, z: number): XY => ({ x: HINGE_HALF - h * (J + q), y: seatTop + z });
+  const seat = steel.thicknessMm + steel.insideRadiusMm, clear = 14;
+  return ([
+    [`RABBET ${words(steel.thicknessMm)}`, steel.thicknessMm / 2, 32], [`SHIM ${words(shim.thick)}`, shim.middle, 22], [`PLATE ${words(plate.thick)}`, plate.middle, 12],
+    [`SEAT ${words(seat)} DEEP`, seat / 2, -2], [`HINGE ${words(hinges.leafMm)}`, hinges.leafMm / 2, -11],
+  ] as const).flatMap(([text, q, z], i): Command[] => [
+    viewText(VIEW.hinge, `layer-${i + 1}`, p(h === 1 ? HINGE_CUT.behind - 1 : clear + 1, z - 1), text),
+    { type: "add_drawing_item", itemId: `line-g458-hinge-${i + 1}`, ownerId: VIEW.hinge, shape: "line", points: [p(clear, z), p(q, z)] },
+  ]);
+}
+
 function planDims({ size, h }: HollowMetalDetail): Command[] {
   const dim = mmDims(VIEW.plan), { depth } = size;
   return ([[size.rabbetWidth, "RABBET"], [size.holeWidth, "HOLE IN WALL"], [size.frameWidth, "FRAME"]] as const)
@@ -199,6 +229,9 @@ function flatDims(detail: HollowMetalDetail, blanks: Readonly<Record<HollowMetal
       // On the far side, where the lines to their centers don't cross the figures.
       out.push(...seats.map((seat) => dim(p(seat.x0, width - edge), p(seat.x1, width - edge), "horizontal", -side * 6)));
     }
+    // Where the rabbet and the soffit stop at the mitered end. The strike jamb's is the same.
+    const { faceMm, stopMm } = detail.opening.profile;
+    if (id !== "SJ") out.push(...[faceMm, faceMm + stopMm].map((back, i) => dim(p(member.length - back, edge), p(member.length, edge), "horizontal", side * (6 + 6 * i))));
     const rows = seats.length > 1 ? 1 : holes.length;
     out.push(...holes.map((hole, i) => dim(p(0, width - edge), p(hole.x0, width - edge), "horizontal", -side * (6 + 6 * i))));
     out.push(dim(p(0, width - edge), p(member.length, width - edge), "horizontal", -side * (6 + 6 * rows)));
@@ -224,7 +257,7 @@ function prepRows(detail: HollowMetalDetail): string[] {
   const frame = MEMBERS.flatMap((id) => [...detail.members[id].preps].reverse());
   const pairs = frame.flatMap((prep) => [prep, ...detail.leafPreps.filter(({ id }) => id === prep.mate)]);
   const line = (prep: HollowMetalPrep) => row(prep.id, prep.on === "LEAF" ? "Leaf" : detail.members[prep.on].name, prep.centreFromFloor, prep.centreFromTop,
-    spanWords(Math.max(0, prep.fromPullFace[0]), prep.fromPullFace[1]),
+    prep.face === "skin" && prep.cut.kind === "drill" ? `${words(detail.opening.leaf.widthMm / 2 - prep.cut.x)} from lock edge` : spanWords(Math.max(0, prep.fromPullFace[0]), prep.fromPullFace[1]),
     prep.hole === null ? "-" : prep.hole.kind === "rect" ? spanWords(...prep.hole.u) : words(prep.hole.u), prep.height);
   return [...pairs, ...detail.leafPreps.filter((prep) => !pairs.includes(prep))].map(line);
 }
@@ -233,6 +266,32 @@ const sameHoles = (a: HollowMetalDetail, b: HollowMetalDetail) => {
   const holes = (d: HollowMetalDetail) => JSON.stringify((["HJ", "SJ"] as const).map((id) => d.members[id].preps.map(({ hole }) => (hole === null ? null : hole.kind === "rect" ? [...hole.u, ...hole.s].map((n) => words(n)) : [words(hole.u), words(hole.s)]))));
   return holes(a) === holes(b);
 };
+
+/** Every loose piece of steel, and where it goes: one row for each kind on each member. */
+function weldedRows({ fittings, pieces, members, size }: HollowMetalDetail): string[] {
+  const spanOf = (list: readonly number[]) => [Math.min(...list), Math.max(...list)] as const;
+  const middle = (list: readonly number[]) => { const [a, b] = spanOf(list); return (a + b) / 2; };
+  return pieces.filter(({ member }) => member === null).flatMap((piece) => MEMBERS.flatMap((id) => {
+    const here = fittings.filter((fitting) => fitting.piece === piece.mark && fitting.on === id), first = here[0];
+    if (!first) return [];
+    // Up a jamb from the floor. Along the head from its hinge-side end.
+    const along = here.map(({ axis, from, to, outline }) => (id === "HD" ? middle(outline.map(([x]) => x)) + size.frameWidth / 2 : axis === "z" ? (from + to) / 2 : middle(outline.map(([, z]) => z))));
+    const y = spanOf(first.outline.map(([a, b]) => (first.axis === "x" ? a : b)));
+    return [row(piece.mark, piece.name, members[id].name, first.kind === "floor_clip" ? "On the floor" : `${along.sort((a, b) => a - b).map((n) => words(n)).join(", ")}${id === "HD" ? " from hinge-side end" : ""}`, spanWords(...y))];
+  }));
+}
+
+function leafRows({ leaf, lock, hinges, hand }: HollowMetalOpening): string[] {
+  return [
+    row("Leaf", `${words(leaf.widthMm)} x ${words(leaf.heightMm)} x ${words(leaf.thicknessMm)}`),
+    row("Undercut", leaf.undercutMm),
+    row("Lock edge bevel", leaf.lockBevel > 0 ? `1 in ${words(1 / leaf.lockBevel, 1)}` : "Square"),
+    row("Backset, pull face", lock.backsetMm),
+    row("Hinge seat, deep", hinges.leafMm),
+    row("Hand", hand),
+    row("Key side", hollowMetalKeySide(hand) === "pull" ? "Pull" : "Push"),
+  ];
+}
 
 /** The opening with one input changed at a time, worked again from the start. */
 function changeRows(opening: HollowMetalOpening, base: HollowMetalDetail): string[] {
@@ -249,8 +308,9 @@ function changeRows(opening: HollowMetalOpening, base: HollowMetalDetail): strin
     const { size, profile, h } = result.detail;
     const moved = i === 0 ? [`${opening.hand}, wall ${words(opening.wall.thicknessMm)}`].join("") : [
       ...(size.soffit === base.size.soffit ? [] : [`Soffit ${words(base.size.soffit)} to ${words(size.soffit)}`]),
-      ...(h === base.h ? [] : [`Hinges on the ${h === 1 ? "left" : "right"} from the pull side`]),
-      ...(sameHoles(base, result.detail) ? ["every prep stays where it was on the flat"] : []),
+      ...(h === base.h
+        ? sameHoles(base, result.detail) ? ["every prep stays where it was on the flat"] : []
+        : [`Hinges on the ${h === 1 ? "left" : "right"} from the pull side`, ...(sameHoles(base, result.detail) ? ["same distances from the pull-side edge, but every blank is mirrored"] : [])]),
     ].join("; ");
     return row(name, size.depth, size.throat, profile.blankWidth, `${moved.charAt(0).toUpperCase()}${moved.slice(1)}.`);
   });
@@ -282,7 +342,7 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
   const show = { discipline: "architecture", detailLevel: "fine", groupDisplay: { [HOLLOW_METAL_GROUP]: "show" } } as const;
   /** The sheet names each piece itself. */
   const plain = { ...show, hiddenCategories: ["part_marks"] satisfies ["part_marks"] };
-  const { blanks, loose, columns } = layFlat(detail);
+  const { blanks, loose, names } = layFlat(detail);
   const types = hollowMetalPieceTypes(detail);
   const lying = [
     ...MEMBERS.map((id): Laid => ({ mark: detail.members[id].mark, ...blanks[id] })),
@@ -298,6 +358,7 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
     return { type: "place_part", partId: pieceIds[i] ?? "", typeId: `${piece}-type-${laid.mark.toLowerCase()}`, ...(first ? { partType: type.definition } : {}), levelId: "L1", position: at(laid.x, laid.y), offsetMm: FLAT.lift, mark: laid.mark };
   });
   const headFrom = -200;
+  const { faceMm: face } = opening.profile, topHinge = Math.max(...opening.hinges.centresMm), seatTop = topHinge + opening.hinges.heightMm / 2;
   const scale = flatScale(detail), paper = (mm: number) => mm * scale;
   const flatName = (id: HollowMetalMember["id"]): Command => {
     const { mark, name, length } = detail.members[id];
@@ -305,11 +366,11 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
   };
   const jambX = -h * J;
   /** Full size while the section fits the top row of the sheet. */
-  const jambScale = size.depth > 180 ? 2 : 1;
+  const jambScale = size.depth > 164 ? 1.5 : 1;
   const jambCrop = { min: at(jambX - (h === 1 ? 60 : 40), -7), max: at(jambX + (h === 1 ? 40 : 60), size.depth + 8) };
   const flatCrop = {
     min: at(FLAT.x - paper(6), blanks.HD.y - paper(FLAT.row * flatRows(detail, "HD").under + FLAT.name + 3)),
-    max: at(Math.max(FLAT.x + size.frameHeight + paper(14), ...loose.map(({ x }) => x + 220)), FLAT.top + paper(2)),
+    max: at(Math.max(FLAT.x + size.frameHeight + paper(14), ...loose.map(({ mark, x }) => x + (detail.pieces.find((one) => one.mark === mark)?.lengthMm ?? 0) + paper(2))), FLAT.top + paper(2)),
   };
   /** A viewport's center, from where its top goes on the sheet. */
   const under = (top: number, { min, max }: { readonly min: XY; readonly max: XY }, scale: number) => top + (max.y - min.y) / scale / 2;
@@ -328,7 +389,7 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
     { type: "assign_elements_to_group", groupId: HOLLOW_METAL_HOLE_GROUP, ids: [holeId] },
 
     {
-      type: "create_view", viewId: VIEW.elevation, name: `${opening.mark} frame elevation, pull side`, viewType: "elevation",
+      type: "create_view", viewId: VIEW.elevation, name: `${opening.mark} ${opening.hand} elevation, pull side`, viewType: "elevation",
       crop: { min: { x: 60, y: -40 }, max: { x: 1140, y: size.frameHeight + 40 } },
       props: { ...plain, hiddenElementIds: ["L1"], scale: 10, section: { start: at(-ELEVATION_HALF, -1200), end: at(ELEVATION_HALF, -1200), depthMm: 1200 + opening.steel.thicknessMm + opening.steel.insideRadiusMm + 0.1, direction: 1 } },
     },
@@ -341,12 +402,19 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
     {
       type: "create_view", viewId: VIEW.head, name: "Head section", viewType: "section",
       crop: { min: { x: -headFrom - 15, y: size.rabbetHeight - 55 }, max: { x: -headFrom + size.depth + 15, y: size.frameHeight + 45 } },
-      props: { ...plain, scale: 2, section: { start: at(HEAD_CUT * h, headFrom), end: at(HEAD_CUT * h, 400), depthMm: 1, direction: 1 } },
+      // Cut steel is hatched. The usual cross, over the whole height of the cut, puts one stray slanted line in this crop.
+      props: { ...plain, scale: HEAD_SCALE, cutPattern: "hatch", section: { start: at(HEAD_CUT * h, headFrom), end: at(HEAD_CUT * h, 400), depthMm: 1, direction: 1 } },
     },
     ...headDims(detail, headFrom),
     {
+      type: "create_view", viewId: VIEW.hinge, name: "Hinge seat, cut", viewType: "section",
+      crop: { min: { x: HINGE_HALF - h * J - (h === 1 ? HINGE_CUT.behind : HINGE_CUT.front), y: seatTop - HINGE_CUT.down }, max: { x: HINGE_HALF - h * J + (h === 1 ? HINGE_CUT.front : HINGE_CUT.behind), y: seatTop + HINGE_CUT.up } },
+      props: { ...plain, scale: 1, cutPattern: "hatch", hiddenCategories: ["walls"], section: { start: at(-HINGE_HALF, HINGE_CUT.y), end: at(HINGE_HALF, HINGE_CUT.y), depthMm: 1, direction: 1, showInDisciplines: ["structure"] } },
+    },
+    ...hingeNames(detail, seatTop),
+    {
       type: "create_view", viewId: VIEW.plan, name: "Plan and swing", viewType: "floor_plan",
-      crop: { min: at(-650, -980), max: at(650, size.depth + 40) }, props: { ...plain, level: "Level 1", scale: 10 },
+      crop: { min: at(-650, -940), max: at(650, size.depth + 40) }, props: { ...plain, level: "Level 1", scale: 10 },
     },
     ...planDims(detail),
     {
@@ -356,12 +424,12 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
     },
     ...flatDims(detail, blanks),
     ...MEMBERS.map(flatName),
-    ...columns.map(({ x, y, text }, i) => viewText(VIEW.flat, `loose-${i + 1}`, at(x, y), text)),
+    ...names.map(({ x, y, text }, i) => viewText(VIEW.flat, `loose-${i + 1}`, at(x, y), text)),
     {
       type: "create_3d_view", viewId: VIEW.walk, name: "Take the frame apart", projection: "perspective", showCropBox: false,
       // A view's box cuts whatever leaves it, so the one to walk in goes past the floor.
       cropBox: { center: { ...middle, z: 1400 }, halfSize: { x: 4300, y: 4000, z: 1900 }, rotationDeg: 0 },
-      camera: { eye: { ...at(1700, -4300), z: 1650 }, target: { ...at(1800, 0), z: 900 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 60, orthoHeightMm: 3000 },
+      camera: { eye: { ...at(1700, -4300), z: 1650 }, target: { ...at(1700, 0), z: 900 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 60, orthoHeightMm: 3000 },
       walkProfile: ON_FOOT,
     },
     { type: "set_view_properties", viewId: VIEW.walk, props: { ...show, visualStyle: "shaded_edges" } },
@@ -370,34 +438,37 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
     { type: "create_sheet", sheetId, number: "G-458", name: "HOLLOW METAL FRAME, SHOP DRAWING", discipline: "general", group: "Coordination", sortOrder: 8458 },
     { type: "place_viewport", viewportId: "vp-g458-elevation", sheetId, viewId: VIEW.elevation, center: { x: h === 1 ? 114 : 131, y: 158 }, scale: 10 },
     { type: "place_viewport", viewportId: "vp-g458-jamb", sheetId, viewId: VIEW.jamb, center: { x: h === 1 ? 330 : 295, y: under(48, jambCrop, jambScale) }, scale: jambScale },
-    { type: "place_viewport", viewportId: "vp-g458-head", sheetId, viewId: VIEW.head, center: { x: 480, y: 76 }, scale: 2 },
-    { type: "place_viewport", viewportId: "vp-g458-plan", sheetId, viewId: VIEW.plan, center: { x: 480, y: 219 }, scale: 10 },
-    { type: "place_viewport", viewportId: "vp-g458-walk", sheetId, viewId: VIEW.walk, center: { x: 672, y: 92 }, scale: 38 },
+    { type: "place_viewport", viewportId: "vp-g458-head", sheetId, viewId: VIEW.head, center: { x: 480, y: 70 }, scale: HEAD_SCALE },
+    { type: "place_viewport", viewportId: "vp-g458-hinge", sheetId, viewId: VIEW.hinge, center: { x: 569, y: 212 }, scale: 1 },
+    { type: "place_viewport", viewportId: "vp-g458-plan", sheetId, viewId: VIEW.plan, center: { x: 474, y: 203 }, scale: 10 },
+    { type: "place_viewport", viewportId: "vp-g458-walk", sheetId, viewId: VIEW.walk, center: { x: 672, y: 88 }, scale: 38 },
     { type: "place_viewport", viewportId: "vp-g458-flat", sheetId, viewId: VIEW.flat, center: { x: 258, y: under(313 + FLAT.row * Math.max(0, flatRows(detail, "HJ").over - 1), flatCrop, scale) }, scale },
-    { type: "place_viewport", viewportId: "vp-g458-cut-list", sheetId, viewId: VIEW.cut, center: { x: 680, y: 228 } },
+    { type: "place_viewport", viewportId: "vp-g458-cut-list", sheetId, viewId: VIEW.cut, center: { x: 700, y: 216 } },
     ...(["jamb", "plan", "flat"] as const).map((key): Command => ({ type: "set_viewport_north_arrow", viewportId: `vp-g458-${key}`, show: false })),
 
-    showcaseTable(sheetId, "note-g458-swing", 2.5, 238, 250, 130, "HOW IT SWINGS, WORKED FROM THESE SIZES", ["Check | Millimeters", ...swingRows(opening, detail)]),
-    showcaseTable(sheetId, "note-g458-preps", 2.5, 458, 300, 326, "PREPS IN MILLIMETERS, FRAME AND LEAF TOGETHER", [
+    showcaseTable(sheetId, "note-g458-leaf", 2.5, 220, 240, 88, "THE LEAF (MILLIMETERS)", ["Size | As drawn", ...leafRows(opening)]),
+    showcaseTable(sheetId, "note-g458-swing", 2.5, 318, 240, 84, "HOW IT SWINGS (MILLIMETERS)", ["Check | Size", ...swingRows(opening, detail)]),
+    showcaseTable(sheetId, "note-g458-preps", 2.5, 486, 280, 298, "PREPS IN MILLIMETERS, FRAME AND LEAF TOGETHER. SEATS ARE NET", [
       "Prep | On | Center, from floor | From rabbet or leaf top | From pull face | On the flat, from edge | Height",
       ...prepRows(detail),
     ]),
-    showcaseTable(sheetId, "note-g458-change", 2.5, 458, 410, 326, "CHANGE ONE INPUT, AND THE REST FOLLOWS (MILLIMETERS)", [
+    showcaseTable(sheetId, "note-g458-welded", 2.5, 486, 374, 298, "WELDED IN, AND WHERE (MILLIMETERS)", ["Mark | Piece | On | Centers, from floor | From pull face", ...weldedRows(detail)]),
+    showcaseTable(sheetId, "note-g458-change", 2.5, 486, 442, 298, "CHANGE ONE INPUT, AND THE REST FOLLOWS (MILLIMETERS)", [
       "Input | Depth | Throat | Blank | What moved",
       ...changeRows(opening, detail),
     ]),
-    showcaseTable(sheetId, "note-g458-bends", 2.5, 458, 465, 326, `BENDS, 90° EACH: INSIDE RADIUS ${words(opening.steel.insideRadiusMm)}, K ${words(opening.steel.kFactor)}, ALLOW ${words(profile.bendAllowance)} A BEND`, bendLines(detail)),
+    showcaseTable(sheetId, "note-g458-bends", 2.5, 486, 492, 298, `BENDS, 90° EACH: INSIDE RADIUS ${words(opening.steel.insideRadiusMm)}, K ${words(opening.steel.kFactor)}, ALLOW ${words(profile.bendAllowance)} A BEND`, bendLines(detail)),
     {
-      type: "create_text_note", itemId: "note-g458-hollow-metal", ownerId: sheetId, at: { x: 458, y: 500 }, width: 326, textSize: 2.6,
+      type: "create_text_note", itemId: "note-g458-hollow-metal", ownerId: sheetId, at: { x: 486, y: 518 }, width: 298, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
-        { runs: [{ text: `Open the 3D view Take the frame apart and you are walking in it. Face the door and press E: it swings on its hinges. Face ${apart.mark} and press E: the jambs, head, plates and clips come together. Its steel lies flat on the floor in front.` }] },
+        { runs: [{ text: `Open the 3D view Take the frame apart and you are walking in it. Face the door and press E: it swings on its hinges. Face ${apart.mark} and press E: the jambs, head, plates and clips come together. The post with the button isn't part of the frame. Its steel lies flat in front.` }] },
         { runs: [{ text: "ON THE BLANKS", bold: true }] },
-        { runs: [{ text: "Thin lines are bends, numbered at the right-hand end. All fold down except the two marked UP. Jambs measure from the floor end. Across, everything measures from the free edge of the pull-side return." }] },
+        { runs: [{ text: `Thin lines are bends, numbered at the right-hand end. All fold down except the two marked UP. At a mitered end the rabbets stop ${words(face)} short and the soffit ${words(face + opening.profile.stopMm)}. A stud clip folds the same way at both its lines. Jambs measure from the floor end. Across, everything measures from the free edge of the pull-side return.` }] },
         { runs: [{ text: "CHECK WITH THE SHOP", bold: true }] },
         { runs: [{ text: detail.notes.join(" ") }] },
         { runs: [{ text: "HOW SURE", bold: true }] },
-        { runs: [{ text: `Exact: the geometry, the blanks for this steel, radius and k-factor, and where the preps go. Typical, check with the shop: every size, plate, clip, radius and the ${words(opening.steel.kFactor)} k-factor. Made up, no maker's. Not for fabrication until a shop checks it. No rating, listing or code approval is claimed. Left out: screw holes, welds, the leaf's own blanks, forces.` }] },
+        { runs: [{ text: `Exact, for this steel, radius and k-factor: the three members' blank width, bend lines and prep places. Their mitered ends are exact on the flats and within about a millimeter across each bend. Rounded to 0.01 for checking, not as a tolerance. Typical, check with the shop: every size, plate, shim, clip, radius and the ${words(opening.steel.kFactor)} k-factor. Made up, no maker's. Not for fabrication until a shop checks it. No rating, listing or code approval is claimed. Left out: screw holes, weld sizes, the leaf's own blanks, forces.` }] },
       ],
     },
   ];

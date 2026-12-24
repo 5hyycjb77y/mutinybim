@@ -63,7 +63,7 @@ export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } 
 export { listeningMap, compareListeningMaps, samePositions, type ListeningMap, type ListeningStudy, type ListeningChange } from "./listening-map";
 export { readFieldSummary, checkReadingFile, reviewReading, compareDecay, type FieldReading } from "./field-review";
 export {
-  HOLLOW_METAL_DEFAULT, hollowMetalDetail, hollowMetalLatch, hollowMetalOpeningSchema,
+  HOLLOW_METAL_DEFAULT, hollowMetalDetail, hollowMetalKeySide, hollowMetalLatch, hollowMetalOpeningSchema,
   type FaceId, type FlatHole, type FoldedCut, type HollowMetalDetail, type HollowMetalFitting, type HollowMetalHand, type HollowMetalLatch,
   type HollowMetalMechanism, type HollowMetalMember, type HollowMetalOpening, type HollowMetalPiece, type HollowMetalPrep, type HollowMetalProfile,
   type HollowMetalResult, type HollowMetalSize, type MemberId, type ProfileBend, type ProfileFace,

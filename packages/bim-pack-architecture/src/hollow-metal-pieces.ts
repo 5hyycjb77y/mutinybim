@@ -44,11 +44,12 @@ function outlineSketch(loops: readonly Loop[]): Sketch {
   };
 }
 
-function bendSketch(member: HollowMetalMember): Sketch {
+type BendLine = { readonly bend: number; readonly from: Pt; readonly to: Pt };
+function bendSketch(bendLines: readonly BendLine[]): Sketch {
   return {
     id: "bends", name: "Bend lines", plane: "base", constraints: [],
-    points: member.bendLines.flatMap(({ bend, from, to }) => [from, to].map(([u, v], i) => ({ id: `b${bend}_${i}`, u: fine(u), v: fine(v) }))),
-    entities: member.bendLines.map(({ bend }) => ({ kind: "line", id: `b${bend}`, a: `b${bend}_0`, b: `b${bend}_1` })),
+    points: bendLines.flatMap(({ bend, from, to }) => [from, to].map(([u, v], i) => ({ id: `b${bend}_${i}`, u: fine(u), v: fine(v) }))),
+    entities: bendLines.map(({ bend }) => ({ kind: "line", id: `b${bend}`, a: `b${bend}_0`, b: `b${bend}_1` })),
   };
 }
 
@@ -69,14 +70,15 @@ function pieceModel(detail: HollowMetalDetail, piece: HollowMetalPiece): PartMod
   const holes: readonly Loop[] = member
     ? member.preps.flatMap(({ hole }) => (hole === null ? [] : [hole.kind === "rect" ? hole.drawn : { at: hole.drawn, r: hole.r }]))
     : piece.holes;
+  const bends = member?.bendLines ?? piece.bends.map((line, i) => ({ bend: i + 1, ...line }));
   return {
     schema: 3, id: "hollow_metal_piece", referencePlanes: [], bodies: [], joints: [], closures: [], types: [],
-    sketches: [outlineSketch([blank, ...holes]), ...(member ? [bendSketch(member)] : [])],
+    sketches: [outlineSketch([blank, ...holes]), ...(bends.length > 0 ? [bendSketch(bends)] : [])],
     profiles: [{ id: "steel", name: "Steel", sketch: "outline", outer: { edges: ["e0"] }, ...(holes.length > 0 ? { holes: holes.map((_, i) => ({ edges: [`e${i + 1}`] })) } : {}) }],
     features: [{ kind: "extrude", id: "sheet", name: piece.name, operation: "join", profile: "steel", start: 0, end: piece.steelMm, material: STEEL }],
     symbols: [
       { id: "outline", name: "Outline and holes", view: "plan", detailLevels: ALL_LEVELS, sketch: "outline", pen: "medium" },
-      ...(member ? [{ id: "bends", name: "Bend lines", view: "plan" as const, detailLevels: ALL_LEVELS, sketch: "bends", pen: "thin" as const, texts: bendNumbers(detail, member) }] : []),
+      ...(bends.length > 0 ? [{ id: "bends", name: "Bend lines", view: "plan" as const, detailLevels: ALL_LEVELS, sketch: "bends", pen: "thin" as const, ...(member ? { texts: bendNumbers(detail, member) } : {}) }] : []),
     ],
     // The symbol alone: with the solid's own edges too, every line would print twice.
     planDisplay: "symbol",
@@ -99,7 +101,7 @@ export function hollowMetalPieceTypes(detail: HollowMetalDetail): readonly Hollo
       typeName: `${piece.mark} ${piece.name}`,
       typeMark: piece.mark,
       category: "generic",
-      description: piece.member ? `${piece.name}, flat, before it is folded. Visible side up.` : `${piece.name}, flat.`,
+      description: piece.member ? `${piece.name}, flat, before it is folded. Visible side up.` : piece.bends.length > 0 ? `${piece.name}, flat, before it is folded.` : `${piece.name}, flat.`,
       typeParams: [{ name: "hm_piece", label: "Piece", kind: "text", maxLength: 80 }, ...NUMBERS.map(({ name, label }) => ({ name, label, kind: "number" as const }))],
       typeValues: { hm_piece: piece.name, ...Object.fromEntries(NUMBERS.map(({ name, of }) => [name, shown(of(piece))])) },
       instanceParams: [],

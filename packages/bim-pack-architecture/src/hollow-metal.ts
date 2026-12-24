@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * One hollow metal opening: a pressed-steel frame and its leaf, worked from one
  * set of inputs. This file is the sheet-metal maths. It draws nothing: the part,
@@ -8,13 +9,17 @@
  * at mid-opening, y = 0 at the pull face, z = 0 at the floor. Whoever draws it
  * multiplies x by `h` once, at the end.
  *
- * Exact: the geometry, the blanks for this steel, radius and k-factor, and where
- * the preps go. Typical, to check with the shop: every size below.
+ * Exact, for the steel, radius and k-factor given: the width of the three members'
+ * blanks, their bend lines and where the preps go. The mitered ends are exact on the
+ * flats and within about a millimeter across each bend. Typical, to check with the
+ * shop: every size below. Stand-ins: the anchors and floor clips.
  */
 import { fineLengthText, type UnitSystem } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 export type HollowMetalHand = "LH" | "RH" | "LHR" | "RHR";
+/** Which side of the leaf the key is on: the outside, which is the pull side only on a reverse hand. */
+export const hollowMetalKeySide = (hand: HollowMetalHand): "pull" | "push" => (hand === "LHR" || hand === "RHR" ? "pull" : "push");
 export type Pt = readonly [number, number];
 export type Span = readonly [number, number];
 /** Hinge jamb, strike jamb, head. */
@@ -168,7 +173,9 @@ export interface HollowMetalMember {
 export interface HollowMetalFitting {
   readonly id: string;
   readonly on: MemberId;
-  readonly kind: "hinge_plate" | "strike_plate" | "closer_plate" | "stud_clip" | "floor_clip" | "strike";
+  /** Its row of the cut list. Null: hardware, so nobody cuts it. */
+  readonly piece: string | null;
+  readonly kind: "hinge_plate" | "shim" | "strike_plate" | "closer_plate" | "stud_clip" | "floor_clip" | "strike";
   readonly axis: "x" | "y" | "z";
   readonly from: number;
   readonly to: number;
@@ -184,8 +191,10 @@ export interface HollowMetalPiece {
   readonly widthMm: number;
   readonly lengthMm: number;
   readonly massKg: number;
-  /** Null: a plain rectangle. */
+  /** Null: a plain rectangle, folded at `bends` if it has any. */
   readonly member: MemberId | null;
+  /** Drawn. A member has its own `bendLines`. */
+  readonly bends: readonly { readonly from: Pt; readonly to: Pt }[];
   /** Drawn. Plain rectangles only. */
   readonly holes: readonly (readonly Pt[])[];
 }
@@ -235,8 +244,6 @@ export interface HollowMetalLatch {
 const STEEL_KG_PER_MM3 = 7850e-9;
 const FACETS = 6;
 const LATCH = { out: 10, wide: 15, high: 22, up: 18, slope: 0.75, slopeIn: 3 } as const;
-/** Between a clip and the end of the bend it sits behind. */
-const CLIP_CLEAR = 0.2;
 /** `below` is down from the lever's center, `above` is up from the bolt's. */
 const LOCK_EDGE = { wide: 32.2, below: 40.1, above: 54.1, deep: 5, over: 1 } as const;
 const STRIKE = { wide: 42, below: 55, above: 68, lip: 12, lipHigh: 56, holeY: [-8.5, 9.5], latchHole: 26, boltHole: 30, web: 10 } as const;
@@ -249,9 +256,11 @@ const STRIKE_PLATE = { steel: 2.7, below: 90, above: 103, y: [-17.5, 20.5] } as 
 /** Across a hinge plate, from the pull face. */
 const HINGE_PLATE_Y: Span = [5, 43];
 const CLOSER_PLATE = { steel: 2.7, wide: 56, long: 300 } as const;
+/** Between a clip and the end of the bend it sits beside. */
+const CLIP_CLEAR = 0.2;
 const ANCHOR = { steel: 1.5, high: 40, perJamb: 4, clear: 25 } as const;
-/** Across the jamb's hollow at the soffit. It is cut to a multiple of `step`. */
-const FLOOR_CLIP = { steel: 2.7, q: [-10, 30], long: 100, step: 5 } as const;
+/** Across the jamb's hollow from the back of the soffit. It is cut to a multiple of `step`. */
+const FLOOR_CLIP = { steel: 2.7, wide: 40, long: 100, step: 5 } as const;
 
 const FACE_IDS: readonly FaceId[] = ["B1", "F1", "R1", "S1", "W", "S2", "R2", "F2", "B2"];
 /** Bends 3 and 6, where the rabbet meets the stop, fold the other way. */
@@ -274,6 +283,14 @@ const signedArea = (loop: readonly Pt[]): number => loop.reduce((sum, [x, y], i)
 const counterclockwise = (loop: readonly Pt[]): readonly Pt[] => (signedArea(loop) < 0 ? [...loop].reverse() : loop);
 const box = ([a0, a1]: Span, [b0, b1]: Span): readonly Pt[] => [[a0, b0], [a1, b0], [a1, b1], [a0, b1]];
 
+/** What a 90 degree bend takes of the flat. */
+const allowance = (steel: number, radius: number, k: number): number => (Math.PI / 2) * (radius + k * steel);
+/** A quarter turn about a center, from one unit direction to the next. */
+const quarter = ([q, y]: Pt, radius: number, from: Pt, to: Pt): readonly Pt[] => Array.from({ length: FACETS + 1 }, (_, i): Pt => {
+  const [c, s] = [Math.cos((Math.PI * i) / 2 / FACETS), Math.sin((Math.PI * i) / 2 / FACETS)];
+  return [q + radius * (c * from[0] + s * to[0]), y + radius * (c * from[1] + s * to[1])];
+});
+
 // ---------------------------------------------------------------- the folded profile and its blank
 interface Fold extends HollowMetalProfile {
   /** Flat u of a place `p` along a face. True only on the straight. */
@@ -287,7 +304,7 @@ function foldProfile(o: HollowMetalOpening, depth: number, soffit: number): Fold
   const { thicknessMm: t, insideRadiusMm: r, kFactor: k } = o.steel;
   const P = o.profile;
   const visible = [P.returnMm, P.faceMm, P.rabbetMm, P.stopMm, soffit, P.stopMm, P.rabbet2Mm, P.faceMm, P.returnMm];
-  const bendAllowance = (Math.PI / 2) * (r + k * t);
+  const bendAllowance = allowance(t, r, k);
   // Visible corner to the start of the bend. On a concave bend the visible side is the inside.
   const setback = (bend: number): number => (bend < 0 || bend > 7 ? 0 : CONCAVE[bend] ? r : r + t);
   let u = 0;
@@ -517,37 +534,48 @@ export function hollowMetalDetail(input: unknown, units: UnitSystem = "metric"):
   const closerY = Math.min(Math.max(closerWanted, soffitY[0] + CLOSER_PLATE.wide / 2), soffitY[1] - CLOSER_PLATE.wide / 2);
   const closerX = -J + (o.closer?.fromHingeMm ?? 0);
 
-  // A clip stands just inside the bends at its corners, clear of them.
-  const clipQ = throughFrame + CLIP_CLEAR, clipY = clipQ;
+  // A clip is folded from strip. Its back lies on the back of both rabbets, where it is welded, and it stops just short of the bends beside them.
+  const bent = ANCHOR.steel, clipOut = r + bent, clipY = throughFrame + CLIP_CLEAR;
   const legEnd = F - Math.max(P.engageMm + 1, throughFrame); // one short of the wall, and out of the next bend
-  const leg = legEnd - clipQ;
-  const bent = ANCHOR.steel;
+  const leg = legEnd - t, web = depth - 2 * clipY;
+  const clipLow: Pt = [t + clipOut, clipY + clipOut], clipHigh: Pt = [t + clipOut, depth - clipY - clipOut];
   const clipShape: readonly Pt[] = [
-    [legEnd, clipY], [clipQ, clipY], [clipQ, depth - clipY], [legEnd, depth - clipY],
-    [legEnd, depth - clipY - bent], [clipQ + bent, depth - clipY - bent], [clipQ + bent, clipY + bent], [legEnd, clipY + bent],
+    [legEnd, clipY], ...quarter(clipLow, clipOut, [0, -1], [-1, 0]), ...quarter(clipHigh, clipOut, [-1, 0], [0, 1]), [legEnd, depth - clipY],
+    [legEnd, depth - clipY - bent], ...quarter(clipHigh, r, [0, 1], [-1, 0]), ...quarter(clipLow, r, [-1, 0], [0, -1]), [legEnd, clipY + bent],
   ];
+  const clipBend = allowance(bent, r, o.steel.kFactor);
+  const clipLong = 2 * (leg - clipOut) + web - 2 * clipOut + 2 * clipBend;
   // Clear of the bends at both ends of the soffit, or it would cut into the rabbets.
-  const floorQ: Span = [Math.max(FLOOR_CLIP.q[0], t + 1 - P.stopMm), Math.min(FLOOR_CLIP.q[1], legEnd)];
+  const floorQ: Span = [t - P.stopMm, Math.min(t - P.stopMm + FLOOR_CLIP.wide, legEnd)];
   const floorLong = Math.min(FLOOR_CLIP.long, FLOOR_CLIP.step * Math.floor((soffit - 2 * t - 2 * r) / FLOOR_CLIP.step + EPS));
   const onJamb = (on: MemberId, shape: readonly Pt[]): readonly Pt[] => counterclockwise(shape.map(([q, y]): Pt => [on === "HJ" ? -J - q : J + q, y]));
   const plates: Readonly<Record<"HJ" | "SJ", readonly Span[]>> = { HJ: hingeZ.map((z) => about(z, hingePlateLong)), SJ: [strikePlateZ] };
   const anchors = { HJ: anchorCentres(H, plates.HJ), SJ: anchorCentres(H, plates.SJ) };
+  const markOf = (tail: string): string => `${o.mark}-${tail}`;
   const jambClips = (on: "HJ" | "SJ"): HollowMetalFitting[] => [
-    ...anchors[on].flatMap((z, i): HollowMetalFitting[] => (z === null ? [] : [{ id: `${on}-anchor-${i + 1}`, on, kind: "stud_clip", axis: "z", from: z - ANCHOR.high / 2, to: z + ANCHOR.high / 2, outline: onJamb(on, clipShape), holes: [] }])),
-    { id: `${on}-floor-clip`, on, kind: "floor_clip", axis: "z", from: 0, to: FLOOR_CLIP.steel, outline: onJamb(on, box(floorQ, about(P.rabbetMm + soffit / 2, floorLong))), holes: [] },
+    ...anchors[on].flatMap((z, i): HollowMetalFitting[] => (z === null ? [] : [{ id: `${on}-anchor-${i + 1}`, on, piece: markOf("A1"), kind: "stud_clip", axis: "z", from: z - ANCHOR.high / 2, to: z + ANCHOR.high / 2, outline: onJamb(on, clipShape), holes: [] }])),
+    { id: `${on}-floor-clip`, on, piece: markOf("A2"), kind: "floor_clip", axis: "z", from: 0, to: FLOOR_CLIP.steel, outline: onJamb(on, box(floorQ, about(P.rabbetMm + soffit / 2, floorLong))), holes: [] },
   ];
   const [plateFrom, plateTo] = jambX("HJ", [throughFrame, throughFrame + HINGE_PLATE.steel]);
+  // A plate stands off the rabbet's back by the bend's radius, so that hardware as thick as the seat is deep ends flush. A shim above and below the seat fills that.
+  const shims = (on: "HJ" | "SJ", tail: string, name: string, y: Span, plate: Span, seatZ: Span): readonly HollowMetalFitting[] => {
+    const [from, to] = jambX(on, [t, throughFrame]);
+    return ([[plate[0], seatZ[0]], [seatZ[1], plate[1]]] as const).map((z, i): HollowMetalFitting => ({ id: `${name}-${i + 1}`, on, piece: markOf(tail), kind: "shim", axis: "x", from, to, outline: box(y, z), holes: [] }));
+  };
+  const hingeShimLong = (hingePlateLong - o.hinges.heightMm) / 2, strikeShimLong = strikeZ[0] - strikePlateZ[0];
   const headBack = H - P.stopMm + t; // the hidden side of the head's soffit
   const fittings: readonly HollowMetalFitting[] = [
-    ...plates.HJ.map((z, i): HollowMetalFitting => ({ id: `HJ-hinge-plate-${i + 1}`, on: "HJ", kind: "hinge_plate", axis: "x", from: plateFrom, to: plateTo, outline: box(hingePlateY, z), holes: [] })),
+    ...plates.HJ.map((z, i): HollowMetalFitting => ({ id: `HJ-hinge-plate-${i + 1}`, on: "HJ", piece: markOf("P1"), kind: "hinge_plate", axis: "x", from: plateFrom, to: plateTo, outline: box(hingePlateY, z), holes: [] })),
+    ...hingeZ.flatMap((z, i) => shims("HJ", "S1", `HJ-hinge-shim-${i + 1}`, hingePlateY, about(z, hingePlateLong), about(z, o.hinges.heightMm))),
     ...jambClips("HJ"),
-    { id: "SJ-strike-plate", on: "SJ", kind: "strike_plate", axis: "x", from: J + throughFrame, to: J + throughFrame + STRIKE_PLATE.steel, outline: box(strikePlateY, strikePlateZ), holes: strikeHoles },
+    ...shims("SJ", "S2", "SJ-strike-shim", strikePlateY, strikePlateZ, strikeZ),
+    { id: "SJ-strike-plate", on: "SJ", piece: markOf("P2"), kind: "strike_plate", axis: "x", from: J + throughFrame, to: J + throughFrame + STRIKE_PLATE.steel, outline: box(strikePlateY, strikePlateZ), holes: strikeHoles },
     {
-      id: "SJ-strike", on: "SJ", kind: "strike", axis: "x", from: J, to: J + throughFrame, holes: strikeHoles,
+      id: "SJ-strike", on: "SJ", piece: null, kind: "strike", axis: "x", from: J, to: J + throughFrame, holes: strikeHoles,
       outline: [[0, strikeZ[0]], [strikeWide, strikeZ[0]], [strikeWide, strikeZ[1]], [0, strikeZ[1]], [0, lipZ[1]], [-STRIKE.lip, lipZ[1]], [-STRIKE.lip, lipZ[0]], [0, lipZ[0]]],
     },
     ...jambClips("SJ"),
-    ...(o.closer ? [{ id: "HD-closer-plate", on: "HD", kind: "closer_plate", axis: "z", from: headBack, to: headBack + CLOSER_PLATE.steel, outline: box(about(closerX, CLOSER_PLATE.long), about(closerY, CLOSER_PLATE.wide)), holes: [] } satisfies HollowMetalFitting] : []),
+    ...(o.closer ? [{ id: "HD-closer-plate", on: "HD", piece: markOf("P3"), kind: "closer_plate", axis: "z", from: headBack, to: headBack + CLOSER_PLATE.steel, outline: box(about(closerX, CLOSER_PLATE.long), about(closerY, CLOSER_PLATE.wide)), holes: [] } satisfies HollowMetalFitting] : []),
   ];
 
   // ---- the three members
@@ -572,18 +600,20 @@ export function hollowMetalDetail(input: unknown, units: UnitSystem = "metric"):
   const members = { HJ: member("HJ", hingeJambPreps), SJ: member("SJ", strikeJambPreps), HD: member("HD", []) };
 
   // ---- the cut list
-  const piece = (tail: string, name: string, qty: number, steelMm: number, widthMm: number, lengthMm: number, holes: readonly (readonly Pt[])[] = []): HollowMetalPiece =>
-    ({ mark: `${o.mark}-${tail}`, name, qty, steelMm, widthMm, lengthMm, massKg: kilos(steelMm, widthMm, lengthMm), member: null, holes });
+  const piece = (tail: string, name: string, qty: number, steelMm: number, widthMm: number, lengthMm: number, holes: readonly (readonly Pt[])[] = [], bendsAt: readonly number[] = []): HollowMetalPiece =>
+    ({ mark: markOf(tail), name, qty, steelMm, widthMm, lengthMm, massKg: kilos(steelMm, widthMm, lengthMm), member: null, holes, bends: bendsAt.map((x) => ({ from: [x, 0], to: [x, widthMm] })) });
   const strikePlateHoles = strikeHoleZ.map((z): readonly Pt[] => {
     const y: Span = flips("SJ") ? [strikePlateY[1] - strikeHoleY[1], strikePlateY[1] - strikeHoleY[0]] : [strikeHoleY[0] - strikePlateY[0], strikeHoleY[1] - strikePlateY[0]];
     return box([z[0] - strikePlateZ[0], z[1] - strikePlateZ[0]], y);
   });
   const pieces: readonly HollowMetalPiece[] = [
-    ...(["HJ", "SJ", "HD"] as const).map((id): HollowMetalPiece => ({ mark: members[id].mark, name: MEMBER_NAME[id], qty: 1, steelMm: t, widthMm: blankWidth, lengthMm: members[id].length, massKg: members[id].massKg, member: id, holes: [] })),
+    ...(["HJ", "SJ", "HD"] as const).map((id): HollowMetalPiece => ({ mark: members[id].mark, name: MEMBER_NAME[id], qty: 1, steelMm: t, widthMm: blankWidth, lengthMm: members[id].length, massKg: members[id].massKg, member: id, holes: [], bends: [] })),
     piece("P1", "Hinge plate", hingeZ.length, HINGE_PLATE.steel, wide(hingePlateY), hingePlateLong),
     piece("P2", "Strike plate", 1, STRIKE_PLATE.steel, wide(strikePlateY), wide(strikePlateZ), strikePlateHoles),
     ...(o.closer ? [piece("P3", "Closer plate", 1, CLOSER_PLATE.steel, CLOSER_PLATE.wide, CLOSER_PLATE.long)] : []),
-    piece("A1", ANCHOR_NAME[o.wall.kind], 2 * ANCHOR.perJamb, bent, ANCHOR.high, 2 * leg + depth - 2 * clipY - 2 * bent),
+    piece("S1", "Hinge plate shim", 2 * hingeZ.length, r, wide(hingePlateY), hingeShimLong),
+    piece("S2", "Strike plate shim", 2, r, wide(strikePlateY), strikeShimLong),
+    piece("A1", ANCHOR_NAME[o.wall.kind], 2 * ANCHOR.perJamb, bent, ANCHOR.high, clipLong, [], [leg - clipOut + clipBend / 2, clipLong - (leg - clipOut + clipBend / 2)]),
     piece("A2", "Floor clip", 2, FLOOR_CLIP.steel, wide(floorQ), floorLong),
   ];
   const mechanism = mechanismOf(o, h);
@@ -642,7 +672,7 @@ export function hollowMetalDetail(input: unknown, units: UnitSystem = "metric"):
     else if (Math.abs(closerY - closerWanted) > 0.005) notes.push(`The closer plate moved ${say(Math.abs(closerY - closerWanted))} to stay on the soffit's flat.`);
     if (Math.abs(closerX) + CLOSER_PLATE.long / 2 > J - P.stopMm) problems.push(`The closer plate is ${say(CLOSER_PLATE.long)} long and runs past the end of the head. Move it along the head, or leave the closer out.`);
   }
-  if (leg < 10) problems.push(`The wall runs ${say(P.engageMm)} into a ${say(F)} face, which leaves no room for the anchors. Let the wall run in less, or make the face wider.`);
+  if (leg < Math.max(10, clipOut + 5)) problems.push(`The wall runs ${say(P.engageMm)} into a ${say(F)} face, which leaves no room for the anchors. Let the wall run in less, or make the face wider.`);
   if (flatOf("W") > EPS && floorLong < 20) problems.push(`The soffit is ${say(soffit)}, which leaves no room for a floor clip. Make the frame deeper.`);
   for (const on of ["HJ", "SJ"] as const) {
     anchors[on].forEach((z, i) => { if (z === null) problems.push(`No room for anchor ${i + 1} on the ${MEMBER_NAME[on].toLowerCase()} clear of the plates.`); });
@@ -660,7 +690,15 @@ export function hollowMetalDetail(input: unknown, units: UnitSystem = "metric"):
   const loose = (throat - throatNeeded) / 2;
   if (loose > 3) notes.push(`The throat is ${say(throat)} on a ${say(o.wall.thicknessMm)} wall, which leaves ${say(loose + P.wallGapMm)} each side.`);
   if (o.wall.kind !== "steel_stud") notes.push(`${ANCHOR_NAME[o.wall.kind]}s are shown as plain clips, and any holes they need are not worked out yet.`);
-  notes.push("Sizes, bend radius and k-factor are typical. Check them with the shop.");
+  notes.push(
+    "Sizes, bend radius and k-factor are typical. Check them with the shop.",
+    "Seat sizes are net: add the shop's clearance.",
+    `The hinge and strike plates stand ${say(r)} off the back of the rabbet on shims, so the hardware ends flush. The shop may offset the plates instead.`,
+    "Anchors and floor clips are stand-ins: how they fix to the wall and floor isn't worked out.",
+    o.wall.kind === "existing"
+      ? "The corners are mitered and welded, and a welded frame that wraps the wall won't go into a finished hole. Knock-down corners are not worked out yet."
+      : "The corners are mitered and welded, so set the frame before the wall is closed.",
+  );
   const { uAt: _u, face: _f, miter: _m, ...profile } = fold;
   return { ok: true, detail: { opening: o, h, size, profile, members, leafPreps, fittings, pieces, mechanism, notes } };
 }

@@ -27,7 +27,7 @@ beforeAll(async () => setPartMeshProvider(new MeshCache(await nodeManifoldEngine
 afterAll(() => setPartMeshProvider(null));
 
 it("makes one sound part type for each row of the cut list, in its order", () => {
-  expect(pieces.map(({ mark, qty }) => [mark, qty])).toEqual([["HM-1-HJ", 1], ["HM-1-SJ", 1], ["HM-1-HD", 1], ["HM-1-P1", 3], ["HM-1-P2", 1], ["HM-1-P3", 1], ["HM-1-A1", 8], ["HM-1-A2", 2]]);
+  expect(pieces.map(({ mark, qty }) => [mark, qty])).toEqual([["HM-1-HJ", 1], ["HM-1-SJ", 1], ["HM-1-HD", 1], ["HM-1-P1", 3], ["HM-1-P2", 1], ["HM-1-P3", 1], ["HM-1-S1", 6], ["HM-1-S2", 2], ["HM-1-A1", 8], ["HM-1-A2", 2]]);
   for (const { mark, definition } of pieces) {
     expect(definition).toMatchObject({ familyName: HOLLOW_METAL_PIECE_GROUP, typeMark: mark });
     expect(partTypeIssues(definition)).toEqual([]);
@@ -38,7 +38,9 @@ it("prints the worked sizes", () => {
   expect(byMark("HM-1-HJ").typeValues).toEqual({ hm_piece: "Hinge jamb", hm_steel: 1.6, hm_width: 295.75, hm_length: 2197, hm_mass: 8.16 });
   expect(byMark("HM-1-HD").typeValues).toMatchObject({ hm_width: 295.75, hm_length: 1021, hm_mass: 3.79 });
   expect(byMark("HM-1-P1").typeValues).toMatchObject({ hm_steel: 4.8, hm_width: 38, hm_length: 230, hm_mass: 0.33 });
-  expect(byMark("HM-1-A1").typeValues).toMatchObject({ hm_steel: 1.5, hm_width: 40, hm_length: 205.4 });
+  expect(byMark("HM-1-A1").typeValues).toMatchObject({ hm_steel: 1.5, hm_width: 40, hm_length: 206.61 });
+  // Where the clip folds: a leg's flat of 29.3 and half of a 3.5 bend in from each end.
+  expect([...new Set(lines("HM-1-A1").flatMap((line) => (line.kind === "line" ? [line.from, line.to].map(([x]) => Math.round(Number(x) * 100) / 100) : [])))]).toEqual([31.05, 175.55]);
 });
 
 it("draws each jamb's preps where they fall on the flat, on opposite sides for the two jambs", () => {

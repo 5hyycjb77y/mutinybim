@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { partDefinition, type PartInteraction, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
-import { hollowMetalDetail, hollowMetalLatch, type FoldedCut, type HollowMetalDetail, type HollowMetalFitting, type HollowMetalPrep, type HollowMetalResult, type MemberId, type Pt } from "./hollow-metal";
+import { hollowMetalDetail, hollowMetalKeySide, hollowMetalLatch, type FoldedCut, type HollowMetalDetail, type HollowMetalFitting, type HollowMetalPrep, type HollowMetalResult, type MemberId, type Pt } from "./hollow-metal";
 
 /**
  * One hollow metal opening in 3D: three folded frame members, what is fixed to
@@ -55,7 +55,7 @@ const MATERIALS: NonNullable<PartTypeDefinition["materials"]> = [
 ];
 
 const FITTING_MATERIAL: Readonly<Record<HollowMetalFitting["kind"], string>> = {
-  hinge_plate: "part.plate", strike_plate: "part.plate", closer_plate: "part.plate", stud_clip: "part.anchor", floor_clip: "part.anchor", strike: "part.brass",
+  hinge_plate: "part.plate", shim: "part.plate", strike_plate: "part.plate", closer_plate: "part.plate", stud_clip: "part.anchor", floor_clip: "part.anchor", strike: "part.brass",
 };
 
 /** The hinges' and lock's own shapes, typical. The working lock is another part: this one shows where it goes. */
@@ -66,6 +66,8 @@ const LATCH = { tail: 22, clear: 0.5 } as const;
 const LATCH_IN_DEG = 0.05;
 const LEVER = { spindle: 7.5, rose: 26, roseDeep: 8, hub: 9, standOff: 40, thick: 12, length: 112, half: 9.5 } as const;
 const CYLINDER = { r: 12, collar: 21, collarDeep: 6, turn: [4, 14], turnDeep: 16 } as const;
+/** Where a person looks to put the frame together: a post in the middle of the empty opening, with a button on both sides. */
+const POST = { half: 18, sign: [110, 14, 1180, 1480], button: 42, buttonOut: 12, buttonUp: 1330 } as const;
 /** How far each piece of the drawn-apart frame goes. */
 const APART = { jamb: 350, head: 300, fittings: 200, strike: 120 } as const;
 
@@ -196,6 +198,7 @@ function leafBodies(detail: HollowMetalDetail): readonly Body[] {
   const { out, y: [y0, y1], z: [z0, z1], slope, slopeFromY } = hollowMetalLatch(detail.opening), loose = LATCH.clear, tip = edge + out;
   const face = leafPreps.find(({ id }) => id === "LEAF-lock-edge")?.cut;
   if (face?.kind !== "box") throw new Error("The hollow metal detail has no LEAF-lock-edge");
+  const keySide = hollowMetalKeySide(detail.opening.hand);
   const paint = "part.leaf", satin = "part.satin", brass = "part.brass";
   /** The trim on one side of the leaf, `d` out from its face. */
   const side = (which: "pull" | "push") => (d0: number, d1: number, outline: Loop, material: string): Solid => {
@@ -234,9 +237,9 @@ function leafBodies(detail: HollowMetalDetail): readonly Body[] {
         { axis: "y", from: 0, to: thick, outline: round(hub, lever, LEVER.spindle), material: satin },
         { axis: "y", from: 0, to: thick, outline: round(hub, key, CYLINDER.r), material: satin },
         ...trim("pull"), ...trim("push"),
-        // The key's end of the cylinder on the pull side, and a thumbturn on the other.
-        side("pull")(0, CYLINDER.collarDeep + 2, round(hub, key, CYLINDER.r), brass),
-        side("push")(CYLINDER.collarDeep, CYLINDER.collarDeep + CYLINDER.turnDeep, box(hub - CYLINDER.turn[0], key - CYLINDER.turn[1], hub + CYLINDER.turn[0], key + CYLINDER.turn[1]), satin),
+        // The key's end of the cylinder on the outside, and a thumbturn on the other.
+        side(keySide)(0, CYLINDER.collarDeep + 2, round(hub, key, CYLINDER.r), brass),
+        side(keySide === "pull" ? "push" : "pull")(CYLINDER.collarDeep, CYLINDER.collarDeep + CYLINDER.turnDeep, box(hub - CYLINDER.turn[0], key - CYLINDER.turn[1], hub + CYLINDER.turn[0], key + CYLINDER.turn[1]), satin),
       ],
     },
     {
@@ -280,6 +283,7 @@ const definition = (fields: Pick<PartTypeDefinition, "typeName" | "description" 
 /** The frame and its door, set up: the leaf swings with `open_deg`. */
 export function hollowMetalOpeningType(detail: HollowMetalDetail): PartTypeDefinition {
   const { h, size: { halfRabbet: J, depth }, opening } = detail, { stopMm, rabbetMm, rabbet2Mm } = opening.profile;
+  const soffitMiddle = (rabbetMm + depth - rabbet2Mm) / 2;
   const states: PartInteraction["states"] = [{ name: "Closed", action: "Close", values: { open_deg: 0 } }, { name: "Open", action: "Open", values: { open_deg: 90 } }];
   const door = { name: "Door", trigger: "use", seconds: 1.2, states } as const;
   return definition({
@@ -291,11 +295,15 @@ export function hollowMetalOpeningType(detail: HollowMetalDetail): PartTypeDefin
     // The lever is what people face, and it is a body of its own.
     interactions: [{ id: "leaf", body: HOLLOW_METAL_BODY.leaf, ...door }, { id: "lever", body: "leaf_hardware", ...door }],
     model: mechanism("hollow_metal_opening", h, [
-      { id: "ground", name: "Sill marker, not part of the frame", solids: [{ axis: "z", from: 0, to: 6, outline: box(-J + stopMm + 1, rabbetMm, J - stopMm - 1, depth - rabbet2Mm), material: "part.satin" }] },
+      // A part needs a fixed solid. This one is out of sight, behind the hinge jamb's soffit.
+      { id: "ground", name: "Fixed point inside the hinge jamb, not part of the frame", solids: [{ axis: "z", from: 5, to: 15, outline: box(-J, soffitMiddle - 5, -J + stopMm / 2, soffitMiddle + 5), material: "part.plate" }] },
       { id: "HJ", name: "Hinge jamb", solids: memberSolids(detail, "HJ", "part.frame") },
       { id: "SJ", name: "Strike jamb", solids: memberSolids(detail, "SJ", "part.frame") },
       { id: "HD", name: "Head", solids: memberSolids(detail, "HD", "part.frame") },
-      { id: "fittings", name: "Plates, anchors, strike and hinge halves", solids: [...detail.fittings.map(fittingSolid), ...hingeHalf(detail, "frame")] },
+      // Each a body of its own, so a section shows the line between a hinge, its shims and its plate.
+      { id: "fittings", name: "Plates, anchors and strike", solids: detail.fittings.filter(({ kind }) => kind !== "shim").map(fittingSolid) },
+      { id: "shims", name: "Shims", solids: detail.fittings.filter(({ kind }) => kind === "shim").map(fittingSolid) },
+      { id: "hinges", name: "Hinge halves on the frame", solids: hingeHalf(detail, "frame") },
       ...leafBodies(detail),
     ], planSymbol(detail)),
   });
@@ -303,7 +311,7 @@ export function hollowMetalOpeningType(detail: HollowMetalDetail): PartTypeDefin
 
 /** The same frame drawn apart, in the primer it leaves the shop in: each member out from the opening, and what is fixed to it further out. */
 export function hollowMetalApartType(detail: HollowMetalDetail): PartTypeDefinition {
-  const { h, size: { halfRabbet: J }, opening, fittings } = detail;
+  const { h, size: { depth }, opening, fittings } = detail, middle = depth / 2, [signHalf, signDeep, signLow, signHigh] = POST.sign;
   const slide = (along: Axis, by: number): Body["moves"] => ({ kind: "prismatic", along, value: { param: "apart", scale: by } });
   const member = (id: MemberId, name: string, along: Axis, way: 1 | -1, by: number): readonly Body[] => {
     const on = fittings.filter((f) => f.on === id), strike = on.filter((f) => f.kind === "strike"), behind = on.filter((f) => f.kind !== "strike");
@@ -321,7 +329,14 @@ export function hollowMetalApartType(detail: HollowMetalDetail): PartTypeDefinit
     instanceParams: [{ name: "apart", label: "Drawn apart", kind: "number", min: 0, max: 1, default: 1 }],
     interactions: [{ id: "apart", name: "Frame", trigger: "use", seconds: 1.6, states: [{ name: "Apart", action: "Take it apart", values: { apart: 1 } }, { name: "Together", action: "Put it together", values: { apart: 0 } }] }],
     model: mechanism("hollow_metal_apart", h, [
-      { id: "ground", name: "Pull face marker, not part of the frame", solids: [{ axis: "z", from: 0, to: 2, outline: box(-J, 0, J, 6), material: "part.plate" }] },
+      {
+        id: "ground", name: "Post with a button, not part of the frame",
+        solids: [
+          { axis: "z", from: 0, to: signLow, outline: box(-POST.half, middle - signDeep, POST.half, middle + signDeep), material: "part.anchor" },
+          { axis: "z", from: signLow, to: signHigh, outline: box(-signHalf, middle - signDeep, signHalf, middle + signDeep), material: "part.satin" },
+          { axis: "y", from: middle - signDeep - POST.buttonOut, to: middle + signDeep + POST.buttonOut, outline: round(0, POST.buttonUp, POST.button), material: "part.leaf" },
+        ],
+      },
       ...member("HJ", "Hinge jamb", "x", left, APART.jamb),
       ...member("SJ", "Strike jamb", "x", right, APART.jamb),
       ...member("HD", "Head", "z", 1, APART.head),

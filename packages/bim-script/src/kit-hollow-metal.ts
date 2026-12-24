@@ -17,7 +17,7 @@ import { onWorkingIfAny } from "./working";
 
 export interface HollowMetalFrameSpec {
   readonly mark: string;
-  /** From the pull side, hinges are on the left for `LHR` and `RH`, on the right for `RHR` and `LH`. Default `LHR`. */
+  /** From the pull side, hinges are on the left for `LHR` and `RH`, on the right for `RHR` and `LH`. `LHR` and `RHR` have the key on the pull side, `LH` and `RH` on the push side. Default `LHR`. */
   readonly hand?: HollowMetalHand;
   /** The wall's whole thickness, boards included. Default 124 mm. */
   readonly wall?: Measure;

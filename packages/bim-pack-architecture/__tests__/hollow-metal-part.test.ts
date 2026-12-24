@@ -122,20 +122,31 @@ it("lies along -y at 90, on the pull side, clear of the stop by what the detail 
   }
 });
 
-it("mirrors: the two hands are the same steel turned over, and LHR and RH are one frame", () => {
+it("mirrors: the two hands are the same steel turned over, and LHR and RH are one frame with the key on the other side", () => {
   const left = hollowMetalOpeningType(worked({ hand: "LHR" })), right = hollowMetalOpeningType(worked({ hand: "RHR" }));
   for (const open_deg of [0, 30, 90]) {
     const a = solids(left, { open_deg }), b = solids(right, { open_deg });
     expect(a.map(({ id }) => id)).toEqual(b.map(({ id }) => id));
     a.forEach(({ solid }, i) => {
       const other = b[i]!.solid.mirror([1, 0, 0]);
-      expect(solid.volume()).toBeGreaterThan(1000);
+      expect(solid.volume()).toBeGreaterThan(500);
       // What one has and the other hasn't, over the whole body.
       expect(solid.subtract(other).volume() + other.subtract(solid).volume()).toBeLessThan(SHARED_MM3);
     });
   }
-  expect(hollowMetalOpeningType(worked({ hand: "RH" })).model).toEqual(left.model);
-  expect(hollowMetalOpeningType(worked({ hand: "LH" })).model).toEqual(right.model);
+  // The key's end is flat and stands 8 out. The thumbturn stands 22 out.
+  const reach = (hand: HollowMetalOpening["hand"]) => {
+    const def = hollowMetalOpeningType(worked({ hand })), all = solids(def, { open_deg: 0 }), { h } = worked({ hand });
+    const out = (from: number, to: number) => all.find(({ id }) => id === "leaf_hardware")!.solid.intersect(block([Math.min(h * 370, h * 405), Math.max(h * 370, h * 405)], [from, to], [1076, 1108])).volume();
+    return { pull: out(-22, -10) > 1000, push: out(55, 67) > 1000, others: all.filter(({ id }) => id !== "leaf_hardware") };
+  };
+  const turned = { LHR: { pull: false, push: true }, RHR: { pull: false, push: true }, RH: { pull: true, push: false }, LH: { pull: true, push: false } };
+  for (const [hand, thumbturn] of Object.entries(turned)) expect(reach(hand as HollowMetalOpening["hand"])).toMatchObject(thumbturn);
+  for (const [one, other] of [["LHR", "RH"], ["RHR", "LH"]] as const) {
+    const a = reach(one).others, b = reach(other).others;
+    expect(a.map(({ id }) => id)).toEqual(b.map(({ id }) => id));
+    a.forEach(({ solid }, i) => { expect(solid.subtract(b[i]!.solid).volume() + b[i]!.solid.subtract(solid).volume()).toBeLessThan(SHARED_MM3); });
+  }
 });
 
 it("leaves the leaf, hinges and strike where they were when the wall changes, and moves only the push side", () => {
@@ -152,7 +163,7 @@ it("leaves the leaf, hinges and strike where they were when the wall changes, an
   }
   for (const z of [250, 1075, 1900]) {
     const hinge = block([-466, -452], [-20, 42], [z - 57, z + 57]);
-    const [a, b] = [thin, thick].map((all) => all!.find(({ id }) => id === "fittings")!.solid.intersect(hinge));
+    const [a, b] = [thin, thick].map((all) => all!.find(({ id }) => id === "hinges")!.solid.intersect(hinge));
     expect(a!.volume()).toBeGreaterThan(5000);
     expect(same(a!, b!)).toBeLessThan(SHARED_MM3);
   }
@@ -176,7 +187,7 @@ it("cuts every prep right through the steel, and fills it with its hardware", ()
     // The rabbet's steel is 1.6 thick at x -462.1 to -460.5. None is left in the seat, and there is some beside it.
     expect(has("HJ", block([-462.1, -460.5], [5, 40], [z - 56, z + 56]))).toBeLessThan(0.1);
     expect(has("HJ", block([-462.1, -460.5], [5, 40], [z + 60, z + 70]))).toBeCloseTo(1.6 * 35 * 10, 0);
-    expect(has("fittings", block([-462.1, -460.5], [5, 40], [z - 56, z + 56]))).toBeCloseTo(1.6 * 35 * 112, 0);
+    expect(has("hinges", block([-462.1, -460.5], [5, 40], [z - 56, z + 56]))).toBeCloseTo(1.6 * 35 * 112, 0);
     expect(has("leaf", block([-457.4, -454.4], [5, 40], [z - 56, z + 56]))).toBeLessThan(0.1);
     expect(has("leaf_hardware", block([-457.4, -454.4], [5, 40], [z - 56, z + 56]))).toBeCloseTo(3 * 35 * 112, 0);
   }

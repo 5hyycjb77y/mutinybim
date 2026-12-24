@@ -22,6 +22,8 @@ function built(opening?: HollowMetalOpening): ModelState {
     return { ...result.model, revision: (model.revision + 1) as Revision };
   }, { modelId: "g458", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }));
 }
+/** Half the elevation's width: its x runs from there to the left of the door's middle. */
+const HALF = 600;
 const options = { projectName: "MutinyBIM Showcase" } as const;
 function printed(model: ModelState): string {
   const scene = buildSheetSceneFor(model, sheet, options);
@@ -114,6 +116,9 @@ it.each(cases)("%s: the door that swings, the flat steel, the drawings and the c
   const dimensions = (view: string) => elementsOfKind(model.elements, "drawing_item").filter(({ ownerId, shape }) => ownerId === view && shape === "dimension");
   const heights = unique(dimensions(views.elevation).filter(({ dim }) => dim?.direction === "vertical").flatMap(({ points }) => points.map(({ y }) => y)));
   for (const z of [...opening.hinges.centresMm, size.rabbetHeight, span(jamb.map(([, , z = 0]) => z))[1]]) expect(heights).toContain(z);
+  // On the hinge side, whichever hand it is.
+  const hingeDims = dimensions(views.elevation).filter(({ points }) => opening.hinges.centresMm.some((z) => points.some(({ y }) => y === z)));
+  expect(unique(hingeDims.flatMap(({ points }) => points.map(({ x }) => x)))).toEqual([HALF - (h * size.frameWidth) / 2]);
   const wordsOn = (view: string) => dimensions(view).map(({ dim }) => dim?.textOverride);
   expect(wordsOn(views.flat)).toEqual(expect.arrayContaining([...opening.hinges.centresMm, size.frameHeight, round(profile.blankWidth)].map(String)));
   expect(wordsOn(views.jamb)).toEqual(expect.arrayContaining([`DEPTH ${span(jamb.map(([, y = 0]) => y))[1]}`, `THROAT ${size.throat}`]));
@@ -138,9 +143,9 @@ it("places every piece on the cut list, as many as it says", () => {
   const parts = elementsOfKind(asDrawn().elements, "part").filter(({ id }) => id.startsWith(SHOWCASE_HOLLOW_METAL.piece));
   const counts: Record<string, number> = {};
   for (const { mark } of parts) counts[mark ?? "none"] = (counts[mark ?? "none"] ?? 0) + 1;
-  expect(counts).toEqual({ "HM-1-HJ": 1, "HM-1-SJ": 1, "HM-1-HD": 1, "HM-1-P1": 3, "HM-1-P2": 1, "HM-1-P3": 1, "HM-1-A1": 8, "HM-1-A2": 2 });
+  expect(counts).toEqual({ "HM-1-HJ": 1, "HM-1-SJ": 1, "HM-1-HD": 1, "HM-1-P1": 3, "HM-1-P2": 1, "HM-1-P3": 1, "HM-1-S1": 6, "HM-1-S2": 2, "HM-1-A1": 8, "HM-1-A2": 2 });
   const svg = printed(asDrawn());
-  for (const text of ["CUT LIST, HM-1", "Hinge plate", "Stud clip", "205.4"]) expect(svg).toContain(text);
+  for (const text of ["CUT LIST, HM-1", "Hinge plate", "Stud clip", "206.6", "Hinge plate shim", "164, 336, 989, 1161, 1814, 1986", "351.5 from hinge-side end"]) expect(svg).toContain(text);
 });
 
 it("stays off every other sheet, and never draws the hole in its wall", () => {
@@ -152,5 +157,5 @@ it("stays off every other sheet, and never draws the hole in its wall", () => {
   }
   const shown = elementsOfKind(elements, "view").flatMap(({ props }) => Object.keys(props?.groupDisplay ?? {}));
   expect(new Set(shown)).toEqual(new Set([HOLLOW_METAL_GROUP]));
-  expect(Object.keys(views)).toHaveLength(7);
+  expect(Object.keys(views)).toHaveLength(8);
 });
