@@ -53,7 +53,7 @@ const WIDE = boxes("Wide crate", [[[-700, 0, 55], [100, 1000, 110]], [[700, 0, 5
 const DRUM = partDefinition("Test", { ...boxes("Drum", [[[-500, 0, 55], [100, 1000, 110]], [[500, 0, 55], [100, 1000, 110]]], [{ kind: "load" }]), geometry: [{ kind: "cylinder", axis: "z", center: [0, 0, 560], radius: 600, height: 900 }] } as never);
 
 function meshOf(solid: Solid): THREE.Mesh {
-  const geometry = solid.mesh ? new THREE.BufferGeometry() : new THREE.BoxGeometry(...solid.size);
+  const geometry = solid.mesh ? new THREE.BufferGeometry() : solid.vertical ? new THREE.CylinderGeometry(solid.size[1] / 2, solid.size[1] / 2, solid.size[0], 24) : new THREE.BoxGeometry(...solid.size);
   if (solid.mesh) {
     geometry.setAttribute("position", new THREE.BufferAttribute(solid.mesh.positions, 3));
     geometry.setIndex(new THREE.BufferAttribute(solid.mesh.indices, 1));
