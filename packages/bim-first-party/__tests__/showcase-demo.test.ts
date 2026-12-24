@@ -1264,6 +1264,7 @@ describe("createShowcaseDemoModel", () => {
       "G-446",
       "G-447",
       "G-451",
+      "G-453",
       "G-700",
       "G-704",
       "G-705",
@@ -1554,6 +1555,10 @@ describe("createShowcaseDemoModel", () => {
         // Three bays, each drawn before its move and where it stops. bim-script's showcase-moves test checks the distances.
         const svg = sceneToSvg(scene);
         for (const mark of ["FORKLIFT-A", "RAIL-A", "DOOR-A", "COLUMN-A", "TRUCK-A", "PALLET-A1", "6,000 mm", "50.194", "1,930.482"]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-453") {
+        // The keys and the stops come from the digger itself. bim-script's showcase-digger test asks Moves for the stops.
+        const svg = sceneToSvg(scene);
+        for (const said of ["DIGGER-1", "BARRIER-1", "I, K", "-135 to -40", "4,313 mm", "6,358 mm", "4,004"]) expect(svg).toContain(said);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {
