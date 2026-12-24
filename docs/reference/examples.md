@@ -9264,7 +9264,7 @@ export default defineScript({
 
 ## Check a forklift, a door and a truck in the Showcase
 
-On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports what each one meets and how far it had moved. Changes nothing.
+On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.
 
 Run it: `npm run example -- check-showcase-moves --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-showcase-moves.ts`](../../packages/bim-script/examples/check-showcase-moves.ts).
 
@@ -9275,11 +9275,13 @@ Run it: `npm run example -- check-showcase-moves --showcase`, or paste it to an 
  *
  * FORKLIFT-A drives ahead under a rail its carriage can't pass. DOOR-A swings
  * into a column. TRUCK-A turns left, and its counterweight swings right into a
- * pallet. Each answer names what it meets and how far it had moved.
+ * pallet. Each answer names a confirmed contact. The clear distance or
+ * angle covers the whole path up to that limit. If something could get
+ * in the way sooner, the first contact stays unknown.
  *
  * It reads the Showcase and changes nothing. Move RAIL-A, COLUMN-A or
  * PALLET-A1, then run it again. The Showcase also holds things a check can't
- * read yet, so a move with nothing in its way reads "not-proven", not "clear".
+ * read yet, so a move with no confirmed contact reads "not-proven".
  *
  * Run it: `npm run example -- check-showcase-moves`.
  */
@@ -9318,11 +9320,18 @@ export default defineScript({
     const named = (id: string | undefined) => parts.find((part) => part.id === id)?.mark ?? id ?? "Nothing found in the way.";
 
     const forklift = await checks.move(ctx, { kind: "slide", partId: liftTruck.id, localAxis: [0, 1, 0], from: mm(0), to: mm(7000), restsOn: ["showcase-moves-floor"] });
-    ctx.report("FORKLIFT-A drives 7,000 mm ahead", { state: forklift.state, meets: named(forklift.contacts[0]?.obstacleId), afterMm: forklift.contacts[0]?.enterMm ?? null });
+    ctx.report("FORKLIFT-A drives 7,000 mm ahead", {
+      state: forklift.state, meets: named(forklift.contacts[0]?.obstacleId), afterMm: forklift.contacts[0]?.enterMm ?? null,
+      clearToMm: forklift.clearBeforeMm, firstContactMm: forklift.firstContactMm, unresolvedCount: forklift.unresolved.length,
+    });
 
     // The leaf hangs on its own insertion point, so it needs no pivot.
     const door = await checks.move(ctx, { kind: "turn", partId: doorA.id, localAxis: [0, 0, 1], from: angle(0), to: angle(90) });
-    ctx.report("DOOR-A swings 90 degrees open", { state: door.state, meets: named(door.contacts[0]?.obstacleId), clearToDeg: door.contacts[0]?.loDeg ?? null, touchingByDeg: door.contacts[0]?.hiDeg ?? null });
+    ctx.report("DOOR-A swings 90 degrees open", {
+      state: door.state, meets: named(door.contacts[0]?.obstacleId),
+      contactFromDeg: door.contacts[0]?.loDeg ?? null, touchingByDeg: door.contacts[0]?.hiDeg ?? null,
+      clearToDeg: door.prefix.travelDeg, firstContactDeg: door.firstContactDeg, unresolvedCount: door.unresolved.length,
+    });
 
     const turn = await checks.move(ctx, {
       kind: "vehicle", vehicle: truck, partId: lorry.id, levelId: lorry.levelId,
@@ -9330,7 +9339,11 @@ export default defineScript({
       segments: [{ kind: "straight", length: mm(1500) }, { kind: "arc", radius: mm(1800), side: "left", deg: 90 }, { kind: "straight", length: mm(1000) }],
     });
     const hit = turn.contacts[0];
-    ctx.report("TRUCK-A turns left", { state: turn.state, meets: named(hit?.obstacleId), with: hit?.piece ?? null, clearToMm: hit?.clearBeforeMm ?? null, touchingByMm: hit?.touchesByMm ?? null });
+    ctx.report("TRUCK-A turns left", {
+      state: turn.state, meets: named(hit?.obstacleId), with: hit?.piece ?? null,
+      contactFromMm: hit?.clearBeforeMm ?? null, touchingByMm: hit?.touchesByMm ?? null,
+      clearToMm: turn.clearBeforeMm, firstContact: turn.firstContact, unresolvedCount: turn.unresolved.length,
+    });
   },
 });
 ```
