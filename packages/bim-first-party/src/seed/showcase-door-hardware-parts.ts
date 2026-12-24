@@ -386,10 +386,10 @@ export function workingDoor(): PartTypeDefinition {
   // The leaf's edge has gone this far when the latch's nose meets, rides over and leaves the strike's lip.
   const gone = "925*sin(leaf_turn)";
   const interactions: PartInteraction[] = [
-    { id: "inside_lever", name: "Inside lever", trigger: "use", body: "lever_in", signal: "link_in", seconds: 0.3, returnAfterSeconds: 0.5, states: [{ name: "Level", values: { inside: 0 } }, { name: "Turned", action: "Turn and push", values: { inside: 1, ...drawn } }] },
-    { id: "outside_lever", name: "Outside lever", trigger: "use", body: "lever_out", signal: "link_out", seconds: 0.3, returnAfterSeconds: 0.5, states: [{ name: "Level", values: { outside: 0 } }, { name: "Turned", action: "Turn and pull", values: { outside: 1 } }] },
+    { id: "inside_lever", name: "Inside lever", trigger: "use", body: "lever_in", signal: "link_in", seconds: 0.3, returnAfterSeconds: 0.5, states: [{ name: "Level", action: "Let go", values: { inside: 0 } }, { name: "Turned", action: "Turn and push", values: { inside: 1, ...drawn } }] },
+    { id: "outside_lever", name: "Outside lever", trigger: "use", body: "lever_out", signal: "link_out", seconds: 0.3, returnAfterSeconds: 0.5, states: [{ name: "Level", action: "Let go", values: { outside: 0 } }, { name: "Turned", action: "Turn and pull", values: { outside: 1 } }] },
     { id: "thumbturn", name: "Thumbturn", trigger: "use", body: "thumb", seconds: 0.9, states: [{ name: "Drawn", action: "Draw the bolt", values: drawn }, { name: "Thrown", action: "Throw the bolt", values: { ...thrown, pushed: 0, pulled: 0 } }] },
-    { id: "key", name: "Key", trigger: "use", body: "key", signal: "link_key", seconds: 0.7, returnAfterSeconds: 0.2, states: [{ name: "Home", values: { key: 0 } }, { name: "Turned", action: "Turn", values: { key: 1 } }] },
+    { id: "key", name: "Key", trigger: "use", body: "key", signal: "link_key", seconds: 0.7, returnAfterSeconds: 0.2, states: [{ name: "Home", action: "Turn back", values: { key: 0 } }, { name: "Turned", action: "Turn", values: { key: 1 } }] },
     { ...swing, id: "push_open", name: "Door, pushed", signal: "link_in", states: [{ name: "Shut", values: { pushed: 0 } }, { name: "Open", values: { pushed: 1 } }] },
     { ...swing, id: "pull_open", name: "Door, pulled", signal: "link_out", states: [{ name: "Shut", values: { pulled: 0 } }, { name: "Open", values: { pulled: 1 } }] },
     { id: "bolt_by_key", name: "Deadbolt", trigger: "signal", body: "bolt", signal: "link_key", seconds: 0.7, delaySeconds: 0.16, states: [{ name: "Drawn", values: drawn }, { name: "Thrown", values: { ...thrown, pushed: 0, pulled: 0 } }] },
@@ -467,8 +467,8 @@ export function bigLock(): PartTypeDefinition {
     typeParams: [], typeValues: {}, connectors: [], geometry: [], symbol: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "door-hardware-1" }, materials: FINISHES,
     instanceParams: [share("inside", "Inside lever"), share("outside", "Outside lever"), share("bolt", "Deadbolt", 1), ...LOCK_FORMULAS("bolt", "0")],
     interactions: [
-      { id: "inside_lever", name: "Inside lever", trigger: "use", body: "lever_in", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", values: { inside: 0 } }, { name: "Turned", action: "Turn", values: { inside: 1, ...drawn } }] },
-      { id: "outside_lever", name: "Outside lever", trigger: "use", body: "lever_out", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", values: { outside: 0 } }, { name: "Turned", action: "Turn", values: { outside: 1 } }] },
+      { id: "inside_lever", name: "Inside lever", trigger: "use", body: "lever_in", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", action: "Let go", values: { inside: 0 } }, { name: "Turned", action: "Turn", values: { inside: 1, ...drawn } }] },
+      { id: "outside_lever", name: "Outside lever", trigger: "use", body: "lever_out", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", action: "Let go", values: { outside: 0 } }, { name: "Turned", action: "Turn", values: { outside: 1 } }] },
       { id: "thumbturn", name: "Thumbturn", trigger: "use", body: "thumb", seconds: 1.2, states: [{ name: "Drawn", action: "Draw the bolt", values: drawn }, { name: "Thrown", action: "Throw the bolt", values: thrown }] },
     ],
     model: mechanism("big_lock", [
