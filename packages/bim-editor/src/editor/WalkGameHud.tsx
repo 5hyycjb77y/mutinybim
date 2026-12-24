@@ -209,7 +209,7 @@ export function WalkGameHud({ viewer, game, viewId, units }: { readonly viewer: 
     const people = standingsOf(status, view.seat)
     const mine = view.seat === null ? undefined : status.each?.[view.seat]?.score
     const [first, second] = people
-    const ahead = first && second && (first.own.score ?? 0) > (second.own.score ?? 0) ? first : null
+    const ahead = status.phase === 'complete' && first && second && (first.own.score ?? 0) > (second.own.score ?? 0) ? first : null
     body = (
       <Card className="pointer-events-auto w-[26rem] max-w-full gap-3 p-4" role="status" data-testid="walk-game-summary">
         <CardHeader>

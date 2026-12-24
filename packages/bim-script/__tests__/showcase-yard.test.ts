@@ -49,6 +49,13 @@ it("finds what each one meets, where the sheet and the arithmetic say, and plays
   expect(skip?.afterMm).toBeCloseTo(8000 + START - 1650, 3);
   expect(dumper.stopsMm).toBe(9350);
 
+  // An obstacle we can prove is not necessarily the first possible obstacle.
+  for (const answer of [lift, skip]) {
+    expect(answer?.unresolvedCount).toBeGreaterThan(0);
+    expect(answer?.firstContactMm).toBeNull();
+    expect(answer?.clearToMm).toBe(0);
+  }
+
   // On foot at 1.4 m/s: 64,800 mm to the start of a lap's last side and along it, then two whole laps, less half the last gate.
   const runMm = 7000 + 2000 + 20_000 + 22_800 + 20_000 + 15_800 + 2 * ways.short.lapMm - 500;
   expect(race).toMatchObject({ phase: "complete", laps: 3 });
