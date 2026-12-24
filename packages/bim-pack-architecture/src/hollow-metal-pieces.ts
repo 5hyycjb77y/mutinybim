@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+import { partDefinition, type PartModel3, type PartTypeDefinition, type ScheduleColumnDef, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
+import type { HollowMetalDetail, HollowMetalMember, HollowMetalPiece, Pt } from "./hollow-metal";
+
+/**
+ * The steel of a pressed-metal frame laid flat, one part type for each row of its cut list: the three blanks before
+ * they are folded, and the loose plates and clips. Each is a real solid with real holes, visible side up. Its plan
+ * symbol draws the same outline and holes, and each bend line with its number, from the same points.
+ */
+
+/** Every piece of a frame is in this family, and the cut list filters on it. */
+export const HOLLOW_METAL_PIECE_GROUP = "Hollow metal piece";
+
+export interface HollowMetalPieceType {
+  readonly mark: string;
+  readonly qty: number;
+  readonly definition: PartTypeDefinition;
+}
+
+/** A closed line, or a round hole. */
+type Loop = readonly Pt[] | { readonly at: Pt; readonly r: number };
+type Sketch = PartModel3["sketches"][number];
+type PieceSymbol = PartModel3["symbols"][number];
+
+const STEEL = "part.hm_steel";
+const ALL_LEVELS: PieceSymbol["detailLevels"] = ["coarse", "medium", "fine"];
+/** Bend numbers, tall enough to read at the 1:6 a jamb's blank is drawn at. */
+const BEND_TEXT = { heightMm: 13.8, clearMm: 10, upClearMm: 34 } as const;
+
+const fine = (n: number) => Math.round(n * 1e4) / 1e4 + 0;
+/** What a schedule prints. */
+const shown = (n: number) => Math.round(n * 100) / 100 + 0;
+
+const loopPoints = (loop: Loop): readonly Pt[] => ("r" in loop ? [loop.at] : loop);
+
+/** The piece's outline, then its holes: one sketch for the solid and for the symbol. */
+function outlineSketch(loops: readonly Loop[]): Sketch {
+  return {
+    id: "outline", name: "Outline and holes", plane: "base", constraints: [],
+    points: loops.flatMap((loop, n) => loopPoints(loop).map(([u, v], p) => ({ id: `p${n}_${p}`, u: fine(u), v: fine(v) }))),
+    entities: loops.map((loop, n) => ("r" in loop
+      ? { kind: "circle", id: `e${n}`, center: `p${n}_0`, radius: loop.r }
+      : { kind: "polyline", id: `e${n}`, points: loop.map((_, p) => `p${n}_${p}`), closed: true })),
+  };
+}
+
+function bendSketch(member: HollowMetalMember): Sketch {
+  return {
+    id: "bends", name: "Bend lines", plane: "base", constraints: [],
+    points: member.bendLines.flatMap(({ bend, from, to }) => [from, to].map(([u, v], i) => ({ id: `b${bend}_${i}`, u: fine(u), v: fine(v) }))),
+    entities: member.bendLines.map(({ bend }) => ({ kind: "line", id: `b${bend}`, a: `b${bend}_0`, b: `b${bend}_1` })),
+  };
+}
+
+/** Each bend's number past the blank's far end. The two that fold the other way say so, a step further out, clear of the bend beside them. */
+function bendNumbers(detail: HollowMetalDetail, member: HollowMetalMember): NonNullable<PieceSymbol["texts"]> {
+  return member.bendLines.map(({ bend, from }) => {
+    const up = detail.profile.bends.some(({ id, fold }) => id === bend && fold === "up");
+    return {
+      at: [fine(member.length + (up ? BEND_TEXT.upClearMm : BEND_TEXT.clearMm)), fine(from[1] - BEND_TEXT.heightMm / 2)],
+      text: up ? `${bend} UP` : String(bend), heightMm: BEND_TEXT.heightMm, anchor: "start",
+    };
+  });
+}
+
+function pieceModel(detail: HollowMetalDetail, piece: HollowMetalPiece): PartModel3 {
+  const member = piece.member ? detail.members[piece.member] : null;
+  const blank: readonly Pt[] = member?.blank ?? [[0, 0], [piece.lengthMm, 0], [piece.lengthMm, piece.widthMm], [0, piece.widthMm]];
+  const holes: readonly Loop[] = member
+    ? member.preps.flatMap(({ hole }) => (hole === null ? [] : [hole.kind === "rect" ? hole.drawn : { at: hole.drawn, r: hole.r }]))
+    : piece.holes;
+  return {
+    schema: 3, id: "hollow_metal_piece", referencePlanes: [], bodies: [], joints: [], closures: [], types: [],
+    sketches: [outlineSketch([blank, ...holes]), ...(member ? [bendSketch(member)] : [])],
+    profiles: [{ id: "steel", name: "Steel", sketch: "outline", outer: { edges: ["e0"] }, ...(holes.length > 0 ? { holes: holes.map((_, i) => ({ edges: [`e${i + 1}`] })) } : {}) }],
+    features: [{ kind: "extrude", id: "sheet", name: piece.name, operation: "join", profile: "steel", start: 0, end: piece.steelMm, material: STEEL }],
+    symbols: [
+      { id: "outline", name: "Outline and holes", view: "plan", detailLevels: ALL_LEVELS, sketch: "outline", pen: "medium" },
+      ...(member ? [{ id: "bends", name: "Bend lines", view: "plan" as const, detailLevels: ALL_LEVELS, sketch: "bends", pen: "thin" as const, texts: bendNumbers(detail, member) }] : []),
+    ],
+    // The symbol alone: with the solid's own edges too, every line would print twice.
+    planDisplay: "symbol",
+  };
+}
+
+const NUMBERS = [
+  { name: "hm_steel", label: "Steel (mm)", of: (p: HollowMetalPiece) => p.steelMm },
+  { name: "hm_width", label: "Width (mm)", of: (p: HollowMetalPiece) => p.widthMm },
+  { name: "hm_length", label: "Length (mm)", of: (p: HollowMetalPiece) => p.lengthMm },
+  { name: "hm_mass", label: "Mass, each (kg)", of: (p: HollowMetalPiece) => p.massKg },
+] as const;
+
+/** One part type for each row of the cut list, in its order. Place `qty` of each. */
+export function hollowMetalPieceTypes(detail: HollowMetalDetail): readonly HollowMetalPieceType[] {
+  return detail.pieces.map((piece) => ({
+    mark: piece.mark,
+    qty: piece.qty,
+    definition: partDefinition(HOLLOW_METAL_PIECE_GROUP, {
+      typeName: `${piece.mark} ${piece.name}`,
+      typeMark: piece.mark,
+      category: "generic",
+      description: piece.member ? `${piece.name}, flat, before it is folded. Visible side up.` : `${piece.name}, flat.`,
+      typeParams: [{ name: "hm_piece", label: "Piece", kind: "text", maxLength: 80 }, ...NUMBERS.map(({ name, label }) => ({ name, label, kind: "number" as const }))],
+      typeValues: { hm_piece: piece.name, ...Object.fromEntries(NUMBERS.map(({ name, of }) => [name, shown(of(piece))])) },
+      instanceParams: [],
+      connectors: [],
+      geometry: [],
+      symbol: [],
+      tagFields: ["mark"],
+      source: { kind: "builtin", libraryVersion: "hollow-metal-1" },
+      materials: [{ id: STEEL, name: "Sheet steel", color: "#8f989e", roughness: 0.45, metalness: 0.7 }],
+      model: pieceModel(detail, piece),
+    }),
+  }));
+}
+
+const column = (path: string, heading: string, digits?: number): ScheduleColumnDef => ({ id: path, kind: "field", path, heading, ...(digits === undefined ? {} : { precision: { kind: "decimals", digits } }) });
+
+/** One row for each mark, counting the pieces placed. Millimetres are plain numbers, so they print as such in a feet-and-inches model. */
+export const HOLLOW_METAL_CUT_LIST: ScheduleDefinitionV2 = {
+  name: "CUT LIST",
+  source: { kind: "classes", classes: ["gen.generic_model"], includeSubclasses: true },
+  columns: [
+    column("type_mark", "MARK"),
+    column("count", "QTY"),
+    column("param.hm_piece", "PIECE"),
+    column("param.hm_steel", "STEEL (mm)", 1),
+    column("param.hm_width", "WIDTH (mm)", 2),
+    column("param.hm_length", "LENGTH (mm)", 1),
+    column("param.hm_mass", "KG EACH", 2),
+  ],
+  filters: [{ path: "family", op: "equals", value: HOLLOW_METAL_PIECE_GROUP }],
+  sort: [{ path: "type_mark", direction: "asc" }],
+  groups: [],
+  grandTotals: false,
+  itemize: false,
+  presentation: { kind: "list" },
+  display: { textSizeMm: 2.5, emptyText: "NONE" },
+};
