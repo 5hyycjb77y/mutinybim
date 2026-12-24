@@ -158,6 +158,14 @@ describe("the site dumper", () => {
       const at = reach(dumper, { tip });
       expect(Math.min(at.get("skip")?.[2]?.[0] ?? 0, at.get("skip_lip")?.[2]?.[0] ?? 0)).toBeGreaterThan(400);
     }
+    // The ram's eye is 420 behind the hinge and 60 under it. Wherever that turns to, the rod's end is there, a radius of 28 either side.
+    for (const tip of [0, 15, 30, 45, 60]) {
+      const t = tip * Math.PI / 180, rod = reach(dumper, { tip }).get("ram_rod");
+      const eye = [1500 - 420 * Math.cos(t) - 60 * Math.sin(t), 860 + 420 * Math.sin(t) - 60 * Math.cos(t)];
+      const lean = Math.atan2((eye[1] ?? 0) - 480, (eye[0] ?? 0) - 420);
+      expect(rod?.[1]?.[1]).toBeCloseTo((eye[0] ?? 0) + 28 * Math.sin(lean), 0);
+      expect(rod?.[2]?.[1]).toBeCloseTo((eye[1] ?? 0) + 28 * Math.cos(lean), 0);
+    }
     // Upright at 60: the lip's edge is 350 ahead and 540 above the hinge at (1,500, 860) before it turns.
     const [cos, sin] = [Math.cos(Math.PI / 3), Math.sin(Math.PI / 3)];
     expect(reach(dumper, { tip: 60 }).get("skip_lip")?.[1]?.[1]).toBeCloseTo(1500 + 350 * cos + 540 * sin, 6);

@@ -124,6 +124,7 @@ export function yardRace(): WalkGame {
     bindings: {
       places: {
         ...Object.fromEntries(Object.entries(GATES).map(([gate, { area }]) => [gate, gateArea(area)])),
+        // Beside FORKLIFT-1 and facing it, so E gets on at once.
         start: { ...at(25_000, -3000), turnDeg: 0 }, alley: at(27_000, 14_000), outside: at(40_000, 14_000),
       },
       // The two ways round: a runner goes by the alley, which is shorter.

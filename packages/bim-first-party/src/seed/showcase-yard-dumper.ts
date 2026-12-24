@@ -36,7 +36,7 @@ function plates(all: readonly Plate[]): Parts {
   };
 }
 
-/** Round bars that lie front to back. */
+/** Round bars that lie front to back. Their plane faces the back, so what is ahead is drawn below zero. */
 function bars(all: readonly { readonly id: string; readonly z: number; readonly radius: number; readonly y: readonly [number, number] }[]): Parts {
   return {
     sketches: all.map(({ id, z, radius }) => ({
@@ -45,7 +45,7 @@ function bars(all: readonly { readonly id: string; readonly z: number; readonly 
       constraints: [{ kind: "fix", point: `${id}_c`, u: 0, v: z }],
     })),
     profiles: all.map(({ id }) => ({ id: `${id}_outline`, name: id, sketch: id, outer: { edges: [`${id}_edge`] } })),
-    features: all.map(({ id, y: [start, end] }) => ({ kind: "extrude", id: `${id}_solid`, name: id, operation: "join", profile: `${id}_outline`, start, end, material: STEEL })),
+    features: all.map(({ id, y: [back, front] }) => ({ kind: "extrude", id: `${id}_solid`, name: id, operation: "join", profile: `${id}_outline`, start: -front, end: -back, material: STEEL })),
   };
 }
 
