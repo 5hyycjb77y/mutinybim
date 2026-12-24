@@ -3,7 +3,7 @@ import {
   HOLLOW_METAL_DEFAULT, hollowMetalApartType, hollowMetalDetail, hollowMetalOpeningType, hollowMetalPieceTypes,
   type FaceId, type HollowMetalHand, type HollowMetalOpening, type HollowMetalPrep,
 } from "@permitzip/bim-pack-architecture";
-import { canonicalJson, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { canonicalJson, unitSystemOf, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -121,7 +121,7 @@ function prepInfo({ id, on, what, centreFromFloor, height, hole }: HollowMetalPr
 
 export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
   assertKnownOptions(spec, OPTIONS, HELPER);
-  const result = hollowMetalDetail(openingOf(spec));
+  const result = hollowMetalDetail(openingOf(spec), onWorkingIfAny(ctx, unitSystemOf));
   if (!result.ok) throw new ScriptRunError(`${HELPER}: ${spec.mark} can't be made. ${result.problems.join(" ")}`);
   const { detail } = result;
   const { mark } = detail.opening;

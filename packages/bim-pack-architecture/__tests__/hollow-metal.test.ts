@@ -422,12 +422,12 @@ describe("changing one input", () => {
 describe("what it refuses, and the words for it", () => {
   it.each<[string, Loose, string | RegExp]>([
     ["a wall too thick for the frame", { jamb: { by: "depth", depthMm: 150 }, wall: { thicknessMm: 130 } }, "The throat is 124 mm, and a 130 mm wall needs 134 mm (2 mm clear each side). Make the frame 10 mm deeper or the wall 10 mm thinner."],
-    ["a frame with no throat", { jamb: { by: "depth", depthMm: 20 } }, "The frame is 20 mm deep, and its two returns take 26, so there is no throat. Make it at least 154 mm deep."],
+    ["a frame with no throat", { jamb: { by: "depth", depthMm: 20 } }, "The frame is 20 mm deep, and its two returns take 26 mm, so there is no throat. Make it at least 154 mm deep."],
     ["a stop with no flat", { profile: { stopMm: 4 } }, "Face S1 has no flat steel left between its bends. Make it wider, or use thinner steel or a tighter bend."],
     ["silencers on a bend", { profile: { stopMm: 10 } }, "SJ-silencer-1, SJ-silencer-2 and SJ-silencer-3 land on bend 3. The hole is 6 mm across and the stop has only 5.2 mm of flat. Make the stop at least 0.8 mm deeper."],
     ["a hinge seat on a bend", { hinges: { seatMm: 45 }, profile: { rabbetMm: 46 } }, /^HJ-hinge-1, HJ-hinge-2 and HJ-hinge-3 land on bend 3\. Make the hinge seat at least 0\.6 mm narrower/],
     ["a leaf that binds", { gapMm: 1, leaf: { lockBevel: 0 } }, /^The leaf hits the strike jamb as it opens\. It needs 0\.\d mm more gap, or a bevelled edge\.$/],
-    ["a pin the knuckle won't fit on", { hinges: { pinProudMm: 5 } }, "The hinge pin is 5 mm proud, and a 6.5 mm knuckle needs at least 6.5."],
+    ["a pin the knuckle won't fit on", { hinges: { pinProudMm: 5 } }, "The hinge pin is 5 mm proud, and a 6.5 mm knuckle needs at least 6.5 mm."],
     ["a hinge off the top", { hinges: { centresMm: [250, 1075, 2100] } }, "Hinge 3 runs past the top of the leaf."],
     ["a hinge off the bottom", { hinges: { centresMm: [50, 1075, 1900] } }, "Hinge 1 runs past the bottom of the leaf."],
     ["hinges on top of each other", { hinges: { centresMm: [250, 340, 1900] } }, "Hinges 1 and 2 overlap."],
@@ -446,6 +446,17 @@ describe("what it refuses, and the words for it", () => {
     const problems = refused(patch);
     if (typeof words === "string") expect(problems).toContain(words);
     else expect(problems.filter((p) => words.test(p))).not.toHaveLength(0);
+  });
+
+  it("says it in the units it is asked for, and the advice still works", () => {
+    const tight = { ...DEFAULT, jamb: { by: "depth", depthMm: 150 }, wall: { kind: "steel_stud", thicknessMm: 130 } } as const;
+    const inches = hollowMetalDetail(tight, "imperial");
+    if (inches.ok) throw new Error("A 130 mm wall should not fit.");
+    expect(inches.problems.join()).not.toMatch(/ mm/);
+    const deeper = Number(/frame ([\d.]+)" deeper/.exec(inches.problems.join())?.[1]);
+    expect(deeper).toBeCloseTo(10 / 25.4, 2);
+    expect(hollowMetalDetail({ ...tight, jamb: { by: "depth", depthMm: 150 + deeper * 25.4 } }, "imperial").ok).toBe(true);
+    expect(hollowMetalDetail(DEFAULT, "imperial")).toEqual({ ok: true, detail: expect.objectContaining({ size: worked({}).size }) });
   });
 
   it("lists every problem it finds, not only the first", () => {

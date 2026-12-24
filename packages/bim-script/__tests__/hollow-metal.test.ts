@@ -35,8 +35,9 @@ const layout = (run: (ctx: ScriptContext, level: string) => void) => defineScrip
   kind: "layout", parameters: {}, reads: { levels: true, kinds: ["wall", "opening", "part", "part_type"] },
   run(ctx) { run(ctx, building.level(ctx, { id: "L1", name: "Level 1", elevation: mm(0) })); },
 });
-const refusal = async (spec: HollowMetalFrameSpec): Promise<string> =>
-  exec(empty(), layout((ctx) => { building.hollowMetalFrame(ctx, spec); })).then(() => "", (error: unknown) => (error instanceof Error ? error.message : String(error)));
+const metric = (): ModelState => ({ ...empty(), settings: { ...DEFAULT_SETTINGS, unitSystem: "metric" } });
+const refusal = async (spec: HollowMetalFrameSpec, model = metric()): Promise<string> =>
+  exec(model, layout((ctx) => { building.hollowMetalFrame(ctx, spec); })).then(() => "", (error: unknown) => (error instanceof Error ? error.message : String(error)));
 const typesOf = (model: ModelState) => Object.values(model.elements).filter((e): e is PartTypeElement => e.kind === "part_type");
 const partsOf = (model: ModelState) => Object.values(model.elements).filter((e): e is PartInstance => e.kind === "part");
 const openingIn = (model: ModelState, id: string) => {
@@ -87,6 +88,8 @@ it("changes what is placed when it is called again with the same id, and does no
 
 it("refuses in words", async () => {
   expect(await refusal({ mark: "HM-1", depth: mm(150), wall: mm(130) })).toMatch(/building\.hollowMetalFrame: HM-1 can't be made\. The throat is 124 mm, and a 130 mm wall needs 134 mm .* Make the frame 10 mm deeper or the wall 10 mm thinner\./);
+  // A model in feet and inches hears it in inches.
+  expect(await refusal({ mark: "HM-1", depth: mm(150), wall: mm(130) }, empty())).toContain('Make the frame 0.394" deeper or the wall 0.394" thinner.');
   expect(await refusal({ mark: "HM-1", depth: mm(150), throat: mm(130) })).toMatch(/give the frame's `depth` or its `throat`, not both/);
   // A thin wall leaves no flat steel for the closer's plate. Leaving the plate out is the way on.
   expect(await refusal({ mark: "HM-1", wall: mm(92) })).toMatch(/closer plate is 56 mm wide/);

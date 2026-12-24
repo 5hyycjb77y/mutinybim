@@ -11,6 +11,7 @@
  * Exact: the geometry, the blanks for this steel, radius and k-factor, and where
  * the preps go. Typical, to check with the shop: every size below.
  */
+import { fineLengthText, type UnitSystem } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 export type HollowMetalHand = "LH" | "RH" | "LHR" | "RHR";
@@ -260,9 +261,6 @@ const ANCHOR_NAME: Readonly<Record<HollowMetalOpening["wall"]["kind"], string>> 
 const EPS = 1e-9;
 
 // ---------------------------------------------------------------- small helpers
-const say = (value: number): string => `${+value.toFixed(2) + 0}`;
-/** Rounded up to a tenth: what to add so that a problem is gone. */
-const sayAtLeast = (value: number): string => `${+(Math.ceil(value * 10 - 1e-6) / 10).toFixed(1)}`;
 const list = (items: readonly string[]): string => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${at(items, items.length - 1)}`);
 const at = <T>(items: readonly T[], i: number): T => {
   const item = items[i];
@@ -407,9 +405,14 @@ function anchorCentres(height: number, plates: readonly Span[]): readonly (numbe
 
 /**
  * Work the whole opening out from its inputs. Bad inputs come back as `problems`, every one of them, in
- * words that say what to change. It never throws on data.
+ * words that say what to change. It never throws on data. `units` is what those words are written in; the sizes
+ * it returns are millimeters either way.
  */
-export function hollowMetalDetail(input: unknown): HollowMetalResult {
+export function hollowMetalDetail(input: unknown, units: UnitSystem = "metric"): HollowMetalResult {
+  const say = (mm: number): string => fineLengthText(mm, units);
+  /** Rounded up, to a tenth of a millimeter or a thousandth of an inch: what to add so that a problem is gone. */
+  const step = units === "metric" ? 0.1 : 0.0254;
+  const sayAtLeast = (mm: number): string => say(Math.ceil(mm / step - 1e-6) * step);
   const parsed = hollowMetalOpeningSchema.safeParse(input);
   if (!parsed.success) return { ok: false, problems: parsed.error.issues.map((issue) => `${issue.path.join(".") || "opening"}: ${issue.message}`) };
   const o = parsed.data;
@@ -433,8 +436,8 @@ export function hollowMetalDetail(input: unknown): HollowMetalResult {
     holeWidth: 2 * (J + F - P.engageMm), holeHeight: H + F - P.engageMm, wallY: depth / 2,
   };
   const short = throatNeeded - throat;
-  if (throat <= EPS) problems.push(`The frame is ${say(depth)} mm deep, and its two returns take ${say(2 * P.returnMm)}, so there is no throat. Make it at least ${say(throatNeeded + 2 * P.returnMm)} mm deep.`);
-  else if (short > EPS) problems.push(`The throat is ${say(throat)} mm, and a ${say(o.wall.thicknessMm)} mm wall needs ${say(throatNeeded)} mm (${say(P.wallGapMm)} mm clear each side). Make the frame ${say(short)} mm deeper or the wall ${say(short)} mm thinner.`);
+  if (throat <= EPS) problems.push(`The frame is ${say(depth)} deep, and its two returns take ${say(2 * P.returnMm)}, so there is no throat. Make it at least ${sayAtLeast(throatNeeded + 2 * P.returnMm)} deep.`);
+  else if (short > EPS) problems.push(`The throat is ${say(throat)}, and a ${say(o.wall.thicknessMm)} wall needs ${say(throatNeeded)} (${say(P.wallGapMm)} clear each side). Make the frame ${sayAtLeast(short)} deeper or the wall ${sayAtLeast(short)} thinner.`);
 
   // ---- profile and blank
   const fold = foldProfile(o, depth, soffit);
@@ -442,7 +445,7 @@ export function hollowMetalDetail(input: unknown): HollowMetalResult {
   const flatOf = (id: FaceId): number => wide(face(id).p);
   for (const f of fold.faces) if (wide(f.p) <= EPS) problems.push(`Face ${f.id} has no flat steel left between its bends. Make it wider, or use thinner steel or a tighter bend.`);
   if (flatOf("B1") > EPS && flatOf("B1") < 4 * t) notes.push("The return is short for some press brakes. Check it with the shop.");
-  if (T > P.rabbetMm) problems.push(`The leaf is ${say(T)} mm thick, and the rabbet is ${say(P.rabbetMm)} mm deep. Make the rabbet at least ${say(T - P.rabbetMm)} mm deeper.`);
+  if (T > P.rabbetMm) problems.push(`The leaf is ${say(T)} thick, and the rabbet is ${say(P.rabbetMm)} deep. Make the rabbet at least ${sayAtLeast(T - P.rabbetMm)} deeper.`);
 
   // Drawn: visible side up, X along the piece, Y across the blank.
   const flips = (id: MemberId): boolean => (id === "SJ") !== (h === 1);
@@ -590,12 +593,12 @@ export function hollowMetalDetail(input: unknown): HollowMetalResult {
   const seats = [{ what: "hinge seat", preps: hingeJambPreps, across: o.hinges.seatMm }, { what: "strike seat", preps: strikes, across: strikeWide }];
   const named = (preps: readonly HollowMetalPrep[], one: string, many: string): string => `${list(preps.map((prep) => prep.id))} ${preps.length > 1 ? many : one}`;
   const nearBend = (preps: readonly HollowMetalPrep[], away: number): void => {
-    if (away >= -EPS && away < 1.5 * t - EPS) notes.push(`${named(preps, "is", "are")} ${say(Math.max(0, away))} mm from bend 3. Holes that close can stretch when the steel is folded.`);
+    if (away >= -EPS && away < 1.5 * t - EPS) notes.push(`${named(preps, "is", "are")} ${say(Math.max(0, away))} from bend 3. Holes that close can stretch when the steel is folded.`);
   };
   if (flatOf("R1") > EPS) {
     for (const { what, preps, across } of seats) {
       const away = face("R1").p[1] - across;
-      if (away < -EPS) problems.push(`${named(preps, "lands", "land")} on bend 3. Make the ${what} at least ${sayAtLeast(-away)} mm narrower, or the rabbet deeper.`);
+      if (away < -EPS) problems.push(`${named(preps, "lands", "land")} on bend 3. Make the ${what} at least ${sayAtLeast(-away)} narrower, or the rabbet deeper.`);
       if (across <= face("R1").p[0]) problems.push(`${named(preps, "lands", "land")} on bend 2 and never reaches the rabbet's flat. Make the ${what} wider.`);
       nearBend(preps, away);
     }
@@ -604,7 +607,7 @@ export function hollowMetalDetail(input: unknown): HollowMetalResult {
   const silencers = strikeJambPreps.slice(1);
   if (silencers.length && flatOf("S1") > EPS) {
     const away = flatOf("S1") / 2 - SILENCER_R;
-    if (away < -EPS) problems.push(`${named(silencers, "lands", "land")} on bend 3. The hole is ${say(2 * SILENCER_R)} mm across and the stop has only ${say(flatOf("S1"))} mm of flat. Make the stop at least ${sayAtLeast(-2 * away)} mm deeper.`);
+    if (away < -EPS) problems.push(`${named(silencers, "lands", "land")} on bend 3. The hole is ${say(2 * SILENCER_R)} across and the stop has only ${say(flatOf("S1"))} of flat. Make the stop at least ${sayAtLeast(-2 * away)} deeper.`);
     nearBend(silencers, away);
   }
   silencers.forEach((prep, i) => {
@@ -617,45 +620,45 @@ export function hollowMetalDetail(input: unknown): HollowMetalResult {
   const plateHalf = hingePlateLong / 2;
   hingeZ.forEach((z, i) => {
     if (z + hingeHalf > leafTop + EPS) problems.push(`Hinge ${i + 1} runs past the top of the leaf.`);
-    else if (z + plateHalf > H + EPS) problems.push(`The plate behind hinge ${i + 1} runs past the top of the jamb. Set the hinge at least ${sayAtLeast(z + plateHalf - H)} mm lower.`);
+    else if (z + plateHalf > H + EPS) problems.push(`The plate behind hinge ${i + 1} runs past the top of the jamb. Set the hinge at least ${sayAtLeast(z + plateHalf - H)} lower.`);
     if (z - hingeHalf < undercutMm - EPS) problems.push(`Hinge ${i + 1} runs past the bottom of the leaf.`);
-    else if (z - plateHalf < FLOOR_CLIP.steel - EPS) problems.push(`The plate behind hinge ${i + 1} runs into the floor clip. Set the hinge at least ${sayAtLeast(FLOOR_CLIP.steel - z + plateHalf)} mm higher.`);
+    else if (z - plateHalf < FLOOR_CLIP.steel - EPS) problems.push(`The plate behind hinge ${i + 1} runs into the floor clip. Set the hinge at least ${sayAtLeast(FLOOR_CLIP.steel - z + plateHalf)} higher.`);
     if (i === 0) return;
     const apart = z - at(hingeZ, i - 1);
     if (apart < o.hinges.heightMm - EPS) problems.push(`Hinges ${i} and ${i + 1} overlap.`);
-    else if (apart < hingePlateLong - EPS) problems.push(`The plates behind hinges ${i} and ${i + 1} overlap. Set the hinges at least ${say(hingePlateLong)} mm apart.`);
+    else if (apart < hingePlateLong - EPS) problems.push(`The plates behind hinges ${i} and ${i + 1} overlap. Set the hinges at least ${sayAtLeast(hingePlateLong)} apart.`);
   });
-  if (o.hinges.seatMm > T) problems.push(`The hinge seat is ${say(o.hinges.seatMm)} mm, and the leaf is only ${say(T)} mm thick.`);
-  if (o.hinges.pinProudMm < KNUCKLE_R) problems.push(`The hinge pin is ${say(o.hinges.pinProudMm)} mm proud, and a ${say(KNUCKLE_R)} mm knuckle needs at least ${say(KNUCKLE_R)}.`);
+  if (o.hinges.seatMm > T) problems.push(`The hinge seat is ${say(o.hinges.seatMm)}, and the leaf is only ${say(T)} thick.`);
+  if (o.hinges.pinProudMm < KNUCKLE_R) problems.push(`The hinge pin is ${say(o.hinges.pinProudMm)} proud, and a ${say(KNUCKLE_R)} knuckle needs at least ${say(KNUCKLE_R)}.`);
   const hingeProud = o.hinges.leafMm - throughFrame;
-  if (Math.abs(hingeProud) > 0.005) notes.push(`The hinge leaf is ${say(o.hinges.leafMm)} mm and the seat is ${say(throughFrame)} mm deep, so it stands ${say(Math.abs(hingeProud))} mm ${hingeProud > 0 ? "proud" : "low"}.`);
+  if (Math.abs(hingeProud) > 0.005) notes.push(`The hinge leaf is ${say(o.hinges.leafMm)} and the seat is ${say(throughFrame)} deep, so it stands ${say(Math.abs(hingeProud))} ${hingeProud > 0 ? "proud" : "low"}.`);
   if (strikePlateZ[1] > H || lockEdgeZ[1] > leafTop) problems.push("The lock runs past the top of the leaf.");
   if (strikePlateZ[0] < FLOOR_CLIP.steel || lockEdgeZ[0] < undercutMm) problems.push("The lock runs past the bottom of the leaf.");
   const boltLeast = LATCH.up + STRIKE.latchHole / 2 + STRIKE.web + STRIKE.boltHole / 2;
-  if (o.lock.boltUpMm < boltLeast) problems.push(`The bolt is ${say(o.lock.boltUpMm)} mm above the lever, and the strike needs at least ${say(boltLeast)} to keep its two holes apart.`);
-  if (o.lock.backsetMm < LOCK_EDGE.deep + CYLINDER_R || o.lock.backsetMm > W - CYLINDER_R - o.hinges.leafMm) problems.push(`A backset of ${say(o.lock.backsetMm)} mm puts the cylinder hole off the leaf's face.`);
+  if (o.lock.boltUpMm < boltLeast) problems.push(`The bolt is ${say(o.lock.boltUpMm)} above the lever, and the strike needs at least ${say(boltLeast)} to keep its two holes apart.`);
+  if (o.lock.backsetMm < LOCK_EDGE.deep + CYLINDER_R || o.lock.backsetMm > W - CYLINDER_R - o.hinges.leafMm) problems.push(`A backset of ${say(o.lock.backsetMm)} puts the cylinder hole off the leaf's face.`);
   if (o.closer) {
-    if (flatOf("W") > EPS && flatOf("W") < CLOSER_PLATE.wide - EPS) problems.push(`The closer plate is ${say(CLOSER_PLATE.wide)} mm wide, and the soffit has only ${say(flatOf("W"))} mm of flat. Make the frame deeper or leave the closer out.`);
-    else if (Math.abs(closerY - closerWanted) > 0.005) notes.push(`The closer plate moved ${say(Math.abs(closerY - closerWanted))} mm to stay on the soffit's flat.`);
-    if (Math.abs(closerX) + CLOSER_PLATE.long / 2 > J - P.stopMm) problems.push(`The closer plate is ${say(CLOSER_PLATE.long)} mm long and runs past the end of the head. Move it along the head, or leave the closer out.`);
+    if (flatOf("W") > EPS && flatOf("W") < CLOSER_PLATE.wide - EPS) problems.push(`The closer plate is ${say(CLOSER_PLATE.wide)} wide, and the soffit has only ${say(flatOf("W"))} of flat. Make the frame deeper or leave the closer out.`);
+    else if (Math.abs(closerY - closerWanted) > 0.005) notes.push(`The closer plate moved ${say(Math.abs(closerY - closerWanted))} to stay on the soffit's flat.`);
+    if (Math.abs(closerX) + CLOSER_PLATE.long / 2 > J - P.stopMm) problems.push(`The closer plate is ${say(CLOSER_PLATE.long)} long and runs past the end of the head. Move it along the head, or leave the closer out.`);
   }
-  if (leg < 10) problems.push(`The wall runs ${say(P.engageMm)} mm into a ${say(F)} mm face, which leaves no room for the anchors. Let the wall run in less, or make the face wider.`);
-  if (flatOf("W") > EPS && floorLong < 20) problems.push(`The soffit is ${say(soffit)} mm, which leaves no room for a floor clip. Make the frame deeper.`);
+  if (leg < 10) problems.push(`The wall runs ${say(P.engageMm)} into a ${say(F)} face, which leaves no room for the anchors. Let the wall run in less, or make the face wider.`);
+  if (flatOf("W") > EPS && floorLong < 20) problems.push(`The soffit is ${say(soffit)}, which leaves no room for a floor clip. Make the frame deeper.`);
   for (const on of ["HJ", "SJ"] as const) {
     anchors[on].forEach((z, i) => { if (z === null) problems.push(`No room for anchor ${i + 1} on the ${MEMBER_NAME[on].toLowerCase()} clear of the plates.`); });
   }
 
   // ---- checks on the swing
-  if (mechanism.latchEngaged <= 0) problems.push(`The latch comes out ${say(LATCH.out)} mm, and the gap is ${say(o.gapMm)} mm, so it never reaches the strike.`);
+  if (mechanism.latchEngaged <= 0) problems.push(`The latch comes out ${say(LATCH.out)}, and the gap is ${say(o.gapMm)}, so it never reaches the strike.`);
   if (mechanism.leastGap < 0) {
     let more = 0;
     while (leastGapAt(o, o.gapMm + more) < 0 && more < 50) more += 0.1;
-    problems.push(`The leaf hits the strike jamb as it opens. It needs ${say(more)} mm more gap, or a bevelled edge.`);
+    problems.push(`The leaf hits the strike jamb as it opens. It needs ${sayAtLeast(more)} more gap, or a bevelled edge.`);
   }
 
   if (problems.length) return { ok: false, problems };
   const loose = (throat - throatNeeded) / 2;
-  if (loose > 3) notes.push(`The throat is ${say(throat)} mm on a ${say(o.wall.thicknessMm)} mm wall, which leaves ${say(loose + P.wallGapMm)} mm each side.`);
+  if (loose > 3) notes.push(`The throat is ${say(throat)} on a ${say(o.wall.thicknessMm)} wall, which leaves ${say(loose + P.wallGapMm)} each side.`);
   if (o.wall.kind !== "steel_stud") notes.push(`${ANCHOR_NAME[o.wall.kind]}s are shown as plain clips, and any holes they need are not worked out yet.`);
   notes.push("Sizes, bend radius and k-factor are typical. Check them with the shop.");
   const { uAt: _u, face: _f, miter: _m, ...profile } = fold;
