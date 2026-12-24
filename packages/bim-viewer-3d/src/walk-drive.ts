@@ -4,6 +4,7 @@ import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, d
 import type { HandHold, Held } from "./walk-grip";
 import { handGrip, METRES } from "./walk-hold";
 import type { DriveStop } from "./walk-guard";
+import type { Cargo } from "./walk-load";
 import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
 
 const MM = 0.001;
@@ -86,6 +87,8 @@ export class DrivenPart {
   private boxes: THREE.Box3[] = [];
   /** The same bodies as people meet them: a boom that has swung round is no wider than it is. */
   private solid: readonly OBB[] = [];
+  /** What is on its forks, which meets things as its own bodies do. It is no part of its outline: nobody gets off beside it, and no wheel stands under it. */
+  private cargo: Cargo | null = null;
   /** The last place it was found to fit on this frame's way. */
   private last: DrivePose = DRIVE_START;
   private readonly outline = new THREE.Box3();
@@ -164,6 +167,22 @@ export class DrivenPart {
     return true;
   }
 
+  /** Take a load on, or put it off. */
+  bear(cargo: Cargo | null): void {
+    this.cargo = cargo;
+  }
+
+  /** The scene to the frame its bodies are measured in. */
+  fromScene(): THREE.Matrix4 {
+    return this.unframe.clone().multiply(new THREE.Matrix4().copy(this.carry).invert());
+  }
+
+  /** How high the floor under it is, millimetres from where it was placed. Null on a slope. */
+  levelMm(): number | null {
+    const { front, back } = this.floor;
+    return Math.abs(front - back) > LEVEL_M ? null : Math.round(((front + back) / 2 / MM) * 100) / 100;
+  }
+
   /** Put the driver where their seat is with the bodies as they are posed now. */
   sit({ partToScene, posed }: DrivenBodies): void {
     if (!partToScene) return;
@@ -205,8 +224,12 @@ export class DrivenPart {
   /** How far from its middle anything it could touch in one step can be. */
   reach(): number {
     let far = 0;
-    for (const { min, max } of this.boxes) far = Math.max(far, Math.hypot(Math.max(-min.x, max.x), Math.max(-min.z, max.z)));
+    for (const { min, max } of this.meeting()) far = Math.max(far, Math.hypot(Math.max(-min.x, max.x), Math.max(-min.z, max.z)));
     return far + 0.5 + this.drive.topSpeedMmPerSec * MM * 0.1;
+  }
+
+  private meeting(): readonly THREE.Box3[] {
+    return this.cargo ? [...this.boxes, ...this.cargo.boxes] : this.boxes;
   }
 
   /** The driver's eyes in the scene. */
@@ -358,9 +381,8 @@ export class DrivenPart {
 
   /** On a slope it leans, and the check is only for a level drive. */
   private guarded(pose: DrivePose, from: DrivePose = this.last): DriveStop | null {
-    const { front, back } = this.floor;
-    if (!this.guard || Math.abs(front - back) > LEVEL_M) return null;
-    return this.guard(from, pose, Math.round(((front + back) / 2 / MM) * 100) / 100);
+    const upMm = this.guard && this.levelMm();
+    return this.guard && upMm !== null ? this.guard(from, pose, upMm) : null;
   }
 
   /** Whether anyone is in the way from the last place it fitted to `pose`. The end of a long boom goes far in a small turn. */
@@ -368,7 +390,7 @@ export class DrivenPart {
     if (this.people.length === 0) return false;
     const { last } = this;
     const [x, y, turn] = [pose.xMm - last.xMm, pose.yMm - last.yMm, driveHeading(pose.headingDeg - last.headingDeg)];
-    const looks = looksAlong(Math.hypot(x, y) * MM + THREE.MathUtils.degToRad(Math.abs(turn)) * reachOf(this.solid));
+    const looks = looksAlong(Math.hypot(x, y) * MM + THREE.MathUtils.degToRad(Math.abs(turn)) * reachOf(this.touching()));
     for (let i = 1; i < looks; i++) {
       const share = i / looks;
       if (this.meetsAnyone({ xMm: last.xMm + x * share, yMm: last.yMm + y * share, headingDeg: last.headingDeg + turn * share })) return true;
@@ -377,12 +399,16 @@ export class DrivenPart {
   }
 
   private meetsAnyone(pose: DrivePose): boolean {
+    const solid = this.touching();
     return this.people.some((feet) => {
       const local = this.local(feet);
-      return comesToTouch(this.solid, this.fromPose(this.state, local), this.solid, this.fromPose(pose, local));
+      return comesToTouch(solid, this.fromPose(this.state, local), solid, this.fromPose(pose, local));
     });
   }
 
+  private touching(): readonly OBB[] {
+    return this.cargo ? [...this.solid, ...this.cargo.solid] : this.solid;
+  }
 
   private local(feet: THREE.Vector3): THREE.Vector3 {
     return TO.copy(feet).applyMatrix4(this.unframe);
@@ -431,7 +457,7 @@ export class DrivenPart {
   /** Rays round the edge of each body, and across it, low, middle and high. */
   private clearAt(pose: DrivePose, near: THREE.Object3D[]): boolean {
     if (near.length === 0) return true;
-    for (const { min, max } of this.boxes) {
+    for (const { min, max } of this.meeting()) {
       const low = Math.max(min.y + TOUCH_M, LOW_M);
       const high = max.y - TOUCH_M;
       if (high < low) continue;

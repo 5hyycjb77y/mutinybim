@@ -42,6 +42,8 @@ export interface LoadShift {
 }
 /** What a truck's forks do with loads. Asked only while its driver works them. */
 export interface DriveForks {
+  /** Whether this load can be read exactly. One that can't may be anywhere, so it is never lifted, and `under` may not find it. */
+  reads(loadId: string): boolean;
   under(scene: ForkScene): ForksUnder | null;
   shift(scene: ForkScene, loadId: string): LoadShift | null;
 }
@@ -153,8 +155,11 @@ export function loadReader(model: ModelState, read: ReturnType<typeof bodyReader
       const load = type?.kind === "part_type" ? forkLoadOf(type.definition) : null;
       own = null;
       if (load && part?.kind === "part") {
-        const { grade, pieces } = read(part, true), back = unmove(placeOf(model, part));
-        own = { exact: grade === "exact", massKg: load.massKg, solids: pieces.map((c) => boxed(moved(c, back))) };
+        const held = type?.kind === "part_type" ? moveHeldPieces(model, part, type.definition) : null;
+        const { exact, pieces } = held && !held.some(({ round }) => round) ? { exact: true, pieces: held.map(({ solid }) => solid) }
+          : (({ grade, pieces }) => ({ exact: grade === "exact", pieces }))(read(part, true));
+        const back = unmove(placeOf(model, part));
+        own = { exact, massKg: load.massKg, solids: pieces.map((c) => boxed(moved(c, back))) };
       }
       known.set(id, own);
     }
@@ -201,6 +206,8 @@ export function openForks({ model, part, definition, drive, poseMat, solidsOf, l
 
   return {
     onForks: (values, at) => { const there = forkAt(values); return there && mulMat4(there, at); },
+
+    reads: (id) => loadIn(id)?.exact === true,
 
     under(scene) {
       const path = along(scene);

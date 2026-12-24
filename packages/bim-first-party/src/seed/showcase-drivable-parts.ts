@@ -140,6 +140,7 @@ function forklift(): PartTypeDefinition {
       kind: "drive", name: "Forklift", seat: { x: 0, y: -400, z: 930 }, topSpeedMmPerSec: 6000, accelerationMmPerSec2: 3000, turnDegPerSec: 95, rolled: "rolled", steered: "steer",
       controls: [{ name: "Forks", param: "lift", perSecond: 700 }, { name: "Mast", param: "tilt", perSecond: 8 }],
       grips: { left: wheelGrip(-1), right: wheelGrip(1) },
+      forks: { body: "forks", capacityKg: 2000 },
     }],
   });
 }
@@ -158,7 +159,11 @@ function load(): PartTypeDefinition {
   return part("Loaded pallet", [
     ...[-450, 0, 450].map((x, i): Piece => ({ id: `runner_${i + 1}`, plan: [x - 50, -500, x + 50, 500], z: [0, 110] })),
     { id: "goods", plan: [-600, -500, 600, 500], z: [110, 1010] },
-  ]);
+  ], {
+    // One body, which is what Moves reads exactly.
+    moves: { bodies: [{ id: "pallet", name: "Pallet", features: ["runner_1_solid", "runner_2_solid", "runner_3_solid", "goods_solid"] }], joints: [] },
+    behaviors: [{ kind: "load", massKg: 600 }],
+  });
 }
 
 const DECK = 2900;

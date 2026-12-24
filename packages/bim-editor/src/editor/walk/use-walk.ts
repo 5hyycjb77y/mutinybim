@@ -63,7 +63,15 @@ export function useWalk({ viewer, me, view, ready, showModel, ...meeting }: Walk
       if (!current) return
       viewer.setDriveGuard((model, partId) => withModelStatePacks(model, () => {
         const drive = openDrive(model, partId)
-        return drive && { step: (...asked) => withModelStatePacks(model, () => drive.step(...asked)) }
+        const forks = drive?.forks
+        return drive && {
+          step: (...asked) => withModelStatePacks(model, () => drive.step(...asked)),
+          forks: forks && {
+            reads: (loadId) => withModelStatePacks(model, () => forks.reads(loadId)),
+            under: (scene) => withModelStatePacks(model, () => forks.under(scene)),
+            shift: (scene, loadId) => withModelStatePacks(model, () => forks.shift(scene, loadId)),
+          },
+        }
       }))
     }).catch(() => undefined)
     return () => {

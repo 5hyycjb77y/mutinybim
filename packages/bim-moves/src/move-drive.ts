@@ -1,7 +1,7 @@
 import { DEFAULT_DRIVE_FORWARD_DEG, driveOf, elementsOfKind, mountPoint, partToWorld, type DrivePose, type LoadPlace, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { moveHeldPieces } from "./move-held-part";
-import { boxed, loadReader, moved, openForks, type DriveForks } from "./move-load";
+import { boxed, loadReader, moved, openForks, placeOf, type DriveForks } from "./move-load";
 import { bodyReader, nonphysical } from "./moves";
 import { slideContactInterval } from "./slide-contact";
 import { poseContact, sweepTurn } from "./turn-contact";
@@ -114,8 +114,12 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
   const solidsOf = (id: string) => {
     let known = solids.get(id);
     if (!known) {
-      const e = model.elements[id], body = e && !nonphysical.has(e.kind) ? read(e, true) : null;
-      known = body?.grade === "exact" ? body.pieces.map((solid) => ({ solid, box: aabbOfPoints(solid.points) })) : [];
+      const e = model.elements[id], load = loadIn(id);
+      if (e && load?.exact) known = load.solids.map(({ solid }) => boxed(moved(solid, placeOf(model, e as PartInstance))));
+      else {
+        const body = e && !nonphysical.has(e.kind) ? read(e, true) : null;
+        known = body?.grade === "exact" ? body.pieces.map(boxed) : [];
+      }
       solids.set(id, known);
     }
     return known;
