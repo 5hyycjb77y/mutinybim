@@ -371,6 +371,9 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const slack = slideRoundoff(start.map(({solid}) => solid), length);
   // Two pieces with faces in one plane can reach an obstacle this far apart, by rounding alone.
   let rounding = slack;
+  // A script can pass a single id. Treating it as an iterable would excuse each character as a floor.
+  if (spec.restsOn !== undefined && (!Array.isArray(spec.restsOn) ||
+    Array.from(spec.restsOn).some(id => typeof id !== "string" || !id.trim()))) return fail("invalid-rests-on");
   const standsOn = new Set(spec.restsOn);
   const isLevel = Math.abs(delta.z)*length <= slack;
   const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + spec.fromMm*dir.z;

@@ -44,6 +44,16 @@ it.each([["a crate", CRATE], ["a cart on rollers", CART], ["the Showcase forklif
   expect(drive(mover, [FLOOR, slab("next", 20_000, 21_000)], ["next"]).clearBeforeMm).toBe(0);
 });
 
+it("never excuses a floor from a malformed list of supports", () => {
+  const floor = slab("d", -3000, 20_000);
+  expect(drive(CRATE, [floor], ["deck"])).toMatchObject({ state: "blocked", firstContactMm: 0 });
+  expect(drive(CRATE, [floor], ["d"])).toMatchObject(CLEAR);
+  for (const bad of ["deck", ["d", 1], ["d", " "], ["d", undefined]]) {
+    const answer = drive(CRATE, [floor], bad as unknown as string[]);
+    expect(answer).toMatchObject({ state: "not-proven", clearBeforeMm: 0, unresolvedEvidence: [{ reason: "invalid-rests-on" }] });
+  }
+});
+
 it("still names what stands on that floor, and how far away it is", () => {
   const rail = part("rail", [box([0, 0, 50], [4000, 100, 100])], 5050);
   expect(drive(CRATE, [FLOOR, ...rail], ["deck"])).toMatchObject({ state: "blocked", firstContactMm: 4500, contacts: [{ obstacleId: "rail", enterMm: 4500 }] });
