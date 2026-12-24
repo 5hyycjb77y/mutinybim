@@ -108,7 +108,7 @@ function undrivable({ vehicle, segments }: VehicleMove): Halt {
 function uprightBox({ points, normals }: Convex): Solid {
   const { min, max } = aabbOfPoints(points), x = (min.x + max.x) / 2, y = (min.y + max.y) / 2;
   const size = Math.max(1, ...[min, max].flatMap((p) => [p.x, p.y, p.z].map(Math.abs)));
-  const pad = roomFor(size), near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * size;
+  const pad = roomFor(size), near = (a: number, b: number) => Math.abs(a - b) <= pad;
   const angles = new Set([0, ...normals.filter((n) => Math.abs(n.z) < 1e-9).map((n) => Math.atan2(n.y, n.x))]);
   let best: { area: number; shape: PlanShape; exact: boolean } | undefined;
   for (const angle of angles) {
