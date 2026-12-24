@@ -60,6 +60,17 @@ describe("a script runs without a type check, so a slip stops it instead of read
     expect(await check({ obstacles: [across] })).toBe("blocked");
     expect(await check({ obstacles: [post] })).toBe("blocked");
   });
+  it.each<[string, object]>([
+    ["arc angle", { segments: [{ kind: "arc", radius: mm(1800), side: "left", deg: null }] }],
+    ["start heading", { start: { ...start, headingDeg: null } }],
+    ["box rotation", { obstacles: [{ ...bar, rotDeg: null }] }],
+  ])("a null %s cannot prove a drive clear", async (_what, more) => {
+    expect(await check(more)).toBe("not-proven");
+  });
+  it("still accepts a zero turn and an omitted box rotation", async () => {
+    expect(await check({ segments: [{ kind: "arc", radius: mm(1800), side: "left", deg: 0 }] })).toBe("clear");
+    expect(await check({ obstacles: [{ ...bar, rotDeg: undefined }] })).toBe("clear");
+  });
   it.each<[string, object, RegExp]>([
     ["the list of obstacles", { obstacle: [across] }, /"obstacle" \(did you mean "obstacles"\?\)/],
     ["a box's angle", { obstacles: [{ ...bar, rotationDeg: 90 }] }, /Unknown checks\.move obstacle box option "rotationDeg"/],
