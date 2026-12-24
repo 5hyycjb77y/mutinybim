@@ -7,6 +7,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, boxConvex, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { moveCeilingEnvelope, moveClassEnvelope, movePassageLining, moveStairOuter, moveWallAroundOpenings, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
+import { moveHeldPieces } from "./move-held-part";
 import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
 import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "@permitzip/bim-lint";
@@ -49,7 +50,9 @@ export function isMoveAnswerCurrent(a: MoveAnswer, b: MoveAnswer): boolean {
   return a.basis.modelId === b.basis.modelId && a.basis.revision === b.basis.revision &&
     a.basis.moveKey === b.basis.moveKey && a.basis.geometryKey === b.basis.geometryKey;
 }
-type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unknown" | "reference"; reason: string; residency?: unknown };
+type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unknown" | "reference"; reason: string; residency?: unknown;
+  /** Which pieces of an "outer" body are the solid itself, in the order of `pieces`. The others only rule contact out. */
+  exactPieces?: readonly boolean[] };
 const unknown = (reason: string, residency?: unknown): Body => ({pieces: [], grade: "unknown", reason, residency});
 const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
 const valid = (c: Convex) => c.points.length >= 4 && c.normals.length >= 3 && c.edges.length >= 3 && [...c.points,...c.normals,...c.edges].every(finite);
@@ -138,6 +141,9 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
         const envelope=moveParkedModeledPart(m,e,def);
         if (envelope) return parts(envelope,"outer","saved-modeled-rectangular-extrusion-envelope");
       }
+      const held = obstacle || intake ? null : moveHeldPieces(m,e,def);
+      if (held) return {...parts(held.map(p=>p.round ? outerCylinder(p.solid) : p.solid),held.some(p=>p.round) ? "outer" : "exact","bodies-held-at-saved-joints"),
+        exactPieces:held.map(p=>!p.round)};
       return unknown(imports?.some(x=>!x[1]) ? "unloaded-imported-body" : "unsupported-modeled-or-intake-body", imports);
     }
     const r=prisms ? { prims: mountedGeometry(prisms,e.mount) } : partPrimitives(t,e);
@@ -327,11 +333,11 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const length=Math.abs(spec.toMm-spec.fromMm);
   if(!dir || !finite(dir) || !Number.isFinite(length) || moving.grade==="unknown") return fail("invalid-or-unresolved-move");
   const delta=spec.toMm>=spec.fromMm?dir:p3(-dir.x,-dir.y,-dir.z);
-  const start=moving.pieces.map(c=>translate(c,dir,spec.fromMm));
+  const start=moving.pieces.map((c,i)=>({solid:translate(c,dir,spec.fromMm),exact:moving.grade==="exact" || moving.exactPieces?.[i]===true}));
   // A swept AABB only excludes distant convex pairs. It cannot suppress
   // unknown records or turn an enclosing box into a contact.
-  const swept = aabbOfPoints(start.flatMap(c => [...c.points, ...translate(c, delta, length).points]));
-  const slack = slideRoundoff(start, length);
+  const swept = aabbOfPoints(start.flatMap(({solid}) => [...solid.points, ...translate(solid, delta, length).points]));
+  const slack = slideRoundoff(start.map(({solid}) => solid), length);
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
   for(const [id,o] of obstacleBodies) {
@@ -342,29 +348,29 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
       unresolvedEvidence.push({obstacleId:id,reason:o.reason,earliestPossibleMm:0,possibleSpanMm:null});
       continue;
     }
-    const spans:[number,number][]=[];
+    // Only an exact piece meeting an exact obstacle is a contact. Any other meeting is a doubt.
+    const spans:[number,number][]=[], doubts:[number,number][]=[];
     for (const b of o.pieces) {
       const box = aabbOfPoints(b.points);
       if (!aabbOverlap(growAabb(box, Math.max(slack, slideRoundoff([b], length))), swept)) continue;
       for (const a of start) {
-        const span = slideContactInterval(a, b, delta, length);
-        if (span) spans.push(span);
+        const span = slideContactInterval(a.solid, b, delta, length);
+        if (span) (o.grade==="exact" && a.exact ? spans : doubts).push(span);
       }
     }
-    const span=spans.sort((a,b)=>a[0]-b[0])[0];
-    if(!span) continue;
-    if(o.grade!=="exact" || moving.grade!=="exact"){
-      unresolved.push(id);
-      unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:"moving-body-is-outer",
-        earliestPossibleMm:span[0],possibleSpanMm:span});
-      continue;
-    }
+    spans.sort((a,b)=>a[0]-b[0]);
     const merged:[number,number][]=[];
     for(const [lo,hi] of spans){
       const last=merged.at(-1);
       if(last && lo<=last[1]) last[1]=Math.max(last[1],hi); else merged.push([lo,hi]);
     }
     for(const [enterMm,exitMm] of merged) contacts.push({obstacleId:id,enterMm,exitMm});
+    // A doubt inside a contact changes nothing. Any other is reported, even after a contact.
+    const doubt=doubts.sort((a,b)=>a[0]-b[0]).find(([lo,hi])=>!merged.some(([enter,exit])=>enter<=lo && hi<=exit));
+    if(!doubt) continue;
+    unresolved.push(id);
+    unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:"moving-body-is-outer",
+      earliestPossibleMm:doubt[0],possibleSpanMm:doubt});
   }
   contacts.sort((a,b)=>a.enterMm-b.enterMm || byCodePoint(a.obstacleId,b.obstacleId));
   const first=contacts[0]?.enterMm;
