@@ -1298,7 +1298,7 @@ function contactPointMm(p: Point3Spec) {
   return { x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm"), z: measureIn(p.z, "mm") };
 }
 
-export type { MoveCheckSpec, SlideCheckSpec, TurnCheckSpec } from "./kit-move";
+export type { DriveSegmentSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, VehicleCheckSpec, VehiclePieceSpec } from "./kit-move";
 
 const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });

@@ -1,0 +1,197 @@
+/** @jest-environment node */
+// A made-up forklift: the front axle doesn't steer and is the origin, x is ahead, and the tail reaches 2,100 mm behind it.
+import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { checkVehicleMove, linkedMoveBounds, type DeclaredObstacle, type DriveSegment, type SteeredVehicle, type VehicleMove } from "../src";
+
+type Span = readonly [number, number];
+const rec = (id: string, kind: string, data: object) => ({ id, kind, version: 1, authoredRev: {}, ...data }) as unknown as BimElement;
+const part = (id: string, primitive: object, x: number, y: number, rotationDeg = 0): BimElement[] => [
+  rec(`${id}-type`, "part_type", { definition: { familyName: "Test", typeName: id, category: "generic", typeParams: [], typeValues: {}, instanceParams: [], geometry: [primitive],
+    symbol: [], connectors: [], tagFields: [], source: { kind: "builtin", libraryVersion: "1" } } }),
+  rec(id, "part", { typeId: `${id}-type`, levelId: "floor", position: { x, y }, offsetMm: 0, rotationDeg, values: {}, mark: id }),
+];
+const box = (x: number, y: number, [z0, z1]: Span = [0, 3000]) => ({ kind: "box", center: [0, 0, (z0 + z1) / 2], size: [x, y, z1 - z0] });
+const model = (...parts: BimElement[][]): ModelState => ({ modelId: "yard", revision: 1 as ModelState["revision"], connections: [], settings: DEFAULT_SETTINGS,
+  elements: Object.fromEntries([rec("floor", "level", { name: "floor", elevationMm: 0 }), ...parts.flat()].map((e) => [e.id, e])) });
+
+const truck: SteeredVehicle = { wheelbaseMm: 1650, maxSteerDeg: 75, pieces: [
+  { id: "forks", x: [450, 1520], y: [-300, 300], z: [10, 50] },
+  { id: "chassis", x: [-1900, 450], y: [-560, 560], z: [100, 960] },
+  { id: "counterweight", x: [-2100, -1450], y: [-570, 570], z: [200, 1050] },
+  { id: "mast", x: [230, 450], y: [-500, 500], z: [100, 2100] },
+] };
+const straight = (lengthMm: number): DriveSegment => ({ kind: "straight", lengthMm });
+const arc = (side: "left" | "right", deg: number, radiusMm = 1800): DriveSegment => ({ kind: "arc", radiusMm, side, deg });
+const drive = (m: ModelState, segments: DriveSegment[], more: Partial<VehicleMove> = {}) =>
+  checkVehicleMove(m, { kind: "vehicle", vehicle: truck, levelId: "floor", start: { x: 0, y: 0, headingDeg: 0 }, segments, ...more }, []);
+const declared = (...obstacles: DeclaredObstacle[]) => ({ obstacles });
+const rad = Math.PI / 180;
+
+describe("a rear-steer truck turning left beside a rack on its right", () => {
+  // The rack's face is at y = -1000. The tail's right corner turns about (0, 1800), so it swings out to y = 1800 - reach.
+  const reach = Math.hypot(2100, 1800 + 570);
+  it("hits it with the counterweight, where the corner's circle crosses the rack's face", () => {
+    const answer = drive(model(part("rack", box(4000, 1000), 0, -1500)), [arc("left", 90)]);
+    // From straight down, the corner starts atan(2100 / 2370) round and meets the face at acos(2800 / reach).
+    const meets = 1800 * (Math.atan(2100 / 2370) - Math.acos(2800 / reach));
+    expect(answer).toMatchObject({ state: "blocked", unresolved: [], halt: null, closest: null, contacts: [{ obstacleId: "rack", piece: "counterweight" }] });
+    const { clearBeforeMm, touchesByMm } = answer.firstContact ?? { clearBeforeMm: NaN, touchesByMm: NaN };
+    expect(clearBeforeMm).toBeLessThanOrEqual(meets);
+    expect(touchesByMm).toBeGreaterThanOrEqual(meets - 1e-6);
+    expect(touchesByMm - clearBeforeMm).toBeLessThan(0.01);
+    expect(answer.clearBeforeMm).toBe(clearBeforeMm);
+  });
+  it("keeps the gap left by that circle when it starts 400 mm farther away", () => {
+    const answer = drive(model(part("rack", box(4000, 1000), 0, -1500)), [arc("left", 90)], { start: { x: 0, y: 400, headingDeg: 0 } });
+    expect(answer).toMatchObject({ state: "clear", contacts: [], closest: { obstacleId: "rack", piece: "counterweight" } });
+    expect(answer.closest?.gapMm).toBeCloseTo(1000 + 400 + 1800 - reach, 6);
+    expect(answer.clearBeforeMm).toBe(answer.lengthMm);
+  });
+  it("gives the same answer measured the other way round, with the steered axle ahead and every length negative", () => {
+    const flip = ([lo, hi]: Span): Span => [-hi, -lo];
+    const backwards = { ...truck, pieces: truck.pieces.map((p) => ({ ...p, x: flip(p.x), y: flip(p.y) })) };
+    const rack = model(part("rack", box(4000, 1000), 0, -1500));
+    const ahead = drive(rack, [straight(300), arc("left", 90)]);
+    const behind = drive(rack, [straight(-300), arc("right", -90)], { vehicle: backwards, start: { x: 0, y: 0, headingDeg: 180 } });
+    expect(behind.firstContact?.piece).toBe("counterweight");
+    expect(behind.firstContact?.touchesByMm).toBeCloseTo(ahead.firstContact?.touchesByMm ?? NaN, 2);
+  });
+});
+
+describe("straight runs, heights and turned things", () => {
+  it.each<[string, Span, number | null, string]>([
+    ["a wall: fork tips at 1520", [0, 3000], 1480, "forks"],
+    ["a beam at 1.7 m: mast face at 450", [1700, 1900], 2550, "mast"],
+    ["a beam 0.5 mm over the mast", [2100.5, 2300], null, ""],
+    ["a beam that rests on the mast's height", [2100, 2300], 2550, "mast"],
+    ["a kerb under everything", [0, 9.5], null, ""],
+  ])("%s", (_what, z, meets, piece) => {
+    const answer = drive(model(part("thing", box(200, 4000, z), 3100, 0)), [straight(6000)]);
+    expect(answer.state).toBe(meets === null ? "clear" : "blocked");
+    if (meets === null) return;
+    expect(answer.firstContact).toMatchObject({ obstacleId: "thing", piece });
+    expect(Math.abs((answer.firstContact?.touchesByMm ?? NaN) - meets)).toBeLessThan(0.01);
+  });
+  it("reads a turned box as itself, and anything else as the box round it", () => {
+    const diamond = (at: number) => drive(model(part("post", box(1000, 1000), 5000, at, 45)), [straight(8000)]);
+    // The diamond's corner reaches 500 * sqrt(2) towards the truck, whose widest side is at 570.
+    expect(diamond(570 + 500 * Math.SQRT2 + 0.01).state).toBe("clear");
+    expect(diamond(570 + 500 * Math.SQRT2 - 0.01)).toMatchObject({ state: "blocked", firstContact: { piece: "counterweight" } });
+    const round = drive(model(part("drum", { kind: "cylinder", center: [0, 0, 1500], radius: 300, height: 3000, axis: "z" }, 5000, 0)), [straight(6000)]);
+    expect(round).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["drum"], firstContact: null });
+    // The drum's near side is at 4700. A square round it, turned any way, can stop the truck early by at most its corner, never late.
+    expect(round.clearBeforeMm).toBeLessThanOrEqual(4700 - 1520);
+    expect(round.clearBeforeMm).toBeGreaterThan(4700 - 1520 - 310 * (Math.SQRT2 - 1));
+  });
+  it("finds a round post that passes through a thin bumper between the ends of a turn", () => {
+    const bumper: SteeredVehicle = { wheelbaseMm: 2800, maxSteerDeg: 35, pieces: [{ id: "bumper", x: [2999, 3001], y: [-1000, 1000], z: [200, 400] }] };
+    // After 2.0625 degrees the post's centre is at (3000, 0) in the vehicle's frame.
+    const a = 2.0625 * rad;
+    const pin = (radiusMm: number) => declared({ id: "pin", kind: "post", at: [3000 * Math.cos(a) + 5500 * Math.sin(a), 5500 + 3000 * Math.sin(a) - 5500 * Math.cos(a)], radiusMm, z: [0, 1000] });
+    for (const radiusMm of [0, 1, 35]) {
+      const answer = drive(model(), [arc("left", 4, 5500)], { vehicle: bumper, ...pin(radiusMm) });
+      expect(answer).toMatchObject({ state: "blocked", firstContact: { obstacleId: "pin", piece: "bumper" } });
+      expect(answer.firstContact?.touchesByMm).toBeLessThan(5500 * a);
+    }
+  });
+  it("sees something already across the truck, with no corner of either inside the other", () => {
+    expect(drive(model(part("bar", box(6000, 100), 0, 0, 20)), [straight(10)]).firstContact).toMatchObject({ obstacleId: "bar", clearBeforeMm: 0, touchesByMm: 0 });
+  });
+});
+
+describe("what can't be proven never reads clear", () => {
+  const open = [straight(1000)];
+  it("stops at a turn tighter than the steering lock, and allows one right at it", () => {
+    const tightest = 1650 / Math.tan(75 * rad);
+    expect(drive(model(), [straight(1000), arc("left", 10, tightest)]).state).toBe("clear");
+    expect(drive(model(), [straight(1000), arc("left", 10, tightest - 0.1), straight(1000)])).toMatchObject({ state: "not-proven", lengthMm: 1000, clearBeforeMm: 1000, halt: { reason: "steering-lock", segment: 1 } });
+  });
+  it.each<[string, Partial<VehicleMove>]>([
+    ["no pieces", { vehicle: { ...truck, pieces: [] } }],
+    ["a piece inside out", { vehicle: { ...truck, pieces: [{ id: "p", x: [10, -10], y: [-1, 1], z: [1, 2] }] } }],
+    ["a lock past 90 degrees", { vehicle: { ...truck, maxSteerDeg: 91 } }],
+    ["no wheelbase", { vehicle: { ...truck, wheelbaseMm: 0 } }],
+    ["no segments", { segments: [] }],
+    ["a length that isn't a number", { segments: [straight(NaN)] }],
+    ["more than a full circle", { segments: [arc("left", 361)] }],
+    ["a level that isn't there", { levelId: "nowhere" }],
+    ["a part that isn't there", { partId: "nothing" }],
+    ["a start that isn't a place", { start: { x: Infinity, y: 0, headingDeg: 0 } }],
+    ["an obstacle with no size", declared({ id: "o", kind: "post", at: [0, 0], radiusMm: NaN, z: [0, 1] })],
+  ])("%s", (_what, more) => {
+    expect(drive(model(), open, more)).toMatchObject({ state: "not-proven", clearBeforeMm: 0, halt: { reason: "invalid-input" } });
+  });
+  it("an unknown list of linked models, or something it can't read", () => {
+    const spec: VehicleMove = { kind: "vehicle", vehicle: truck, levelId: "floor", start: { x: 0, y: 0, headingDeg: 0 }, segments: open };
+    expect(checkVehicleMove(model(), spec, linkedMoveBounds([]))).toMatchObject({ state: "not-proven", clearBeforeMm: 0, unresolved: ["$linked-inventory"], halt: null });
+    expect(drive(model([rec("mystery", "part", { typeId: "missing", levelId: "floor", position: { x: 9e5, y: 0 }, rotationDeg: 0, values: {} })]), open)).toMatchObject({ state: "not-proven", unresolved: ["mystery"] });
+  });
+  it("leaves out only the part it stands for, and says so", () => {
+    const m = model(part("truck", box(2000, 1000, [50, 1000]), 0, 0));
+    expect(drive(m, open).firstContact).toMatchObject({ obstacleId: "truck", touchesByMm: 0 });
+    const answer = drive(m, open, { partId: "truck" });
+    expect(answer.state).toBe("clear");
+    expect(answer.coverage).toContainEqual({ id: "truck", grade: "reference", reason: "the-vehicle-itself" });
+  });
+  it("goes stale when the floor it drives on moves", () => {
+    const raised = { ...model(), elements: { floor: rec("floor", "level", { name: "floor", elevationMm: 100 }) } };
+    expect(drive(raised, open).basis.moveKey).not.toBe(drive(model(), open).basis.moveKey);
+  });
+});
+
+describe("random drives", () => {
+  type Pt = readonly [number, number];
+  const at = ([x, y, h]: readonly [number, number, number], [u, v]: Pt): Pt => [x + Math.cos(h) * u - Math.sin(h) * v, y + Math.sin(h) * u + Math.cos(h) * v];
+  const ring = ([x0, x1]: Span, [y0, y1]: Span): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const edges = (p: readonly Pt[]) => p.map((a, i) => [a, p[(i + 1) % p.length] ?? a] as const);
+  /** 0 when they overlap, else the least distance between two convex outlines. */
+  const apart = (p: readonly Pt[], q: readonly Pt[]) => {
+    const split = [...edges(p), ...edges(q)].some(([a, b]) => {
+      const side = (r: readonly Pt[]) => r.map((c) => (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]));
+      return Math.min(...side(p)) > Math.max(...side(q)) || Math.min(...side(q)) > Math.max(...side(p));
+    });
+    const near = (r: readonly Pt[], s: readonly Pt[]) => r.flatMap((c) => edges(s).map(([a, b]) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(c[0] - a[0] - t * dx, c[1] - a[1] - t * dy);
+    }));
+    return split ? Math.min(...near(p, q), ...near(q, p)) : 0;
+  };
+  it("agree with stepping along the drive, never farther than the gap allows (600 drives, not a proof)", () => {
+    let seed = 7;
+    const rnd = (lo: number, hi: number) => lo + (hi - lo) * ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    let hits = 0, misses = 0;
+    for (let i = 0; i < 600; i++) {
+      const x: Span = [rnd(-2500, 500), rnd(600, 2500)], y: Span = [rnd(-900, -100), rnd(100, 900)], heading = rnd(-180, 180);
+      const radiusMm = rnd(900, 6000), side = rnd(0, 1) < 0.5 ? "left" : "right", deg = rnd(10, 200) * (rnd(0, 1) < 0.5 ? 1 : -1), wide = rnd(10, 1200), deep = rnd(10, 1200), rot = rnd(-180, 180);
+      const [cx, cy] = [rnd(-5000, 5000), rnd(-5000, 5000)], thing = ring([-wide, wide], [-deep, deep]).map((c) => at([cx, cy, rot * rad], c));
+      const answer = drive(model(part("thing", box(2 * wide, 2 * deep), cx, cy, rot)), [arc(side, deg, radiusMm)],
+        { vehicle: { wheelbaseMm: 1000, maxSteerDeg: 80, pieces: [{ id: "body", x, y, z: [100, 900] }] }, start: { x: 0, y: 0, headingDeg: heading } });
+      // No point of the vehicle moves farther than this for each millimetre driven.
+      const speed = 1 + Math.hypot(Math.max(...x.map(Math.abs)), Math.max(...y.map(Math.abs))) / radiusMm;
+      const outline = (mm: number) => {
+        const turn = (side === "left" ? 1 : -1) * Math.sign(deg) * mm / radiusMm, r = side === "left" ? radiusMm : -radiusMm, h = heading * rad;
+        return ring(x, y).map((c) => at([r * (Math.sin(h + turn) - Math.sin(h)), r * (Math.cos(h) - Math.cos(h + turn)), h + turn], c));
+      };
+      let mm = 0, meets: number | null = null, least = Infinity;
+      for (;;) {
+        const gap = apart(outline(mm), thing);
+        least = Math.min(least, gap);
+        if (gap < 1e-7) { meets = mm; break; }
+        if (mm >= answer.lengthMm) break;
+        mm = Math.min(answer.lengthMm, mm + gap / speed);
+      }
+      if (meets === null) {
+        misses++;
+        expect(answer.state).toBe("clear");
+        expect(answer.closest?.gapMm).toBeLessThanOrEqual(least + 1e-6);
+      } else {
+        hits++;
+        expect(answer.state).toBe("blocked");
+        expect(answer.clearBeforeMm).toBeLessThanOrEqual(meets + 1e-3);
+        expect(answer.firstContact?.touchesByMm).toBeGreaterThanOrEqual(meets - 1e-6);
+        expect((answer.firstContact?.touchesByMm ?? NaN) - answer.clearBeforeMm).toBeLessThan(0.01);
+      }
+    }
+    expect(Math.min(hits, misses)).toBeGreaterThan(100);
+  });
+});
