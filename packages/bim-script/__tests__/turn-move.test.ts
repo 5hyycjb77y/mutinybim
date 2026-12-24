@@ -2,7 +2,7 @@
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { checkStraightMove, checkTurnMove, isMoveAnswerCurrent, linkedMoveBounds, type TurnMove, type TurnMoveAnswer } from "@permitzip/bim-moves";
-import { checks, defineScript, runScript, searchReference, sliceModel, units } from "../src";
+import { checks, defineScript, runScript, searchReference, sliceModel, units, type MoveCheckSpec } from "../src";
 
 installFirstPartyAddOns();
 const deg = (v: number) => units.of("angle", v, "deg");
@@ -226,6 +226,19 @@ it("refuses a pivot it can't read instead of turning about the insertion point",
   } });
   const out = await runScript(script, { slice: sliceModel(m, { all: true }, [], [], {}, { moveLinkInventoryComplete: true }), values: {}, scriptHash: "sha256:pivot" });
   expect(out.report?.[0]?.value).toEqual(["blocked", "clear"]);
+});
+
+it("takes a move whose kind is only known when the script runs", async () => {
+  const { mm } = units;
+  const specs: MoveCheckSpec[] = [{ kind: "slide", partId: "leaf", localAxis: [1, 0, 0], from: mm(0), to: mm(100) },
+    { kind: "turn", partId: "leaf", localAxis: [0, 0, 1], from: deg(0), to: deg(90) }];
+  const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+    const answers: { state: string }[] = [];
+    for (const spec of specs) answers.push(await checks.move(ctx, spec));
+    ctx.report("states", answers.map(a => a.state));
+  } });
+  const out = await runScript(script, { slice: sliceModel(scene({}), { all: true }, [], [], {}, { moveLinkInventoryComplete: true }), values: {}, scriptHash: "sha256:either" });
+  expect(out.report?.[0]?.value).toEqual(["clear", "clear"]);
 });
 
 it("distinguishes lengths from angles at the kit boundary", async () => {

@@ -7,7 +7,9 @@ import { sweepTurn } from "./turn-contact";
 /** One placed part turning about an axis through a pivot, both given in the part's own frame.
  * Positive angles turn counterclockwise when the axis points at the viewer. */
 export interface TurnMove {
-  partId: string; kind: "turn"; localAxis: Vec3; localPivotMm?: Vec3; fromDeg: number; toDeg: number;
+  partId: string; kind: "turn"; localAxis: Vec3;
+  /** Left out, the part turns about its insertion point. One that is given but unreadable, even undefined, leaves the turn not proven. */
+  localPivotMm?: Vec3; fromDeg: number; toDeg: number;
 }
 /** The angle the part is proven free up to on one side, and a pose where it touches on the other. */
 export interface TurnBracket {
@@ -26,17 +28,23 @@ export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | 
   minimumClearance: { lowerMm: number; upperMm: number | null; atDeg: number | null; obstacleId: string | null } | null;
 }
 
+/** Requests can come from code that isn't type-checked. The wrong pivot could read clear, so a bad one is never replaced. */
+const pointOf = (point: unknown): Vec3 | null => {
+  const [x, y, z, ...more] = Array.isArray(point) ? point as unknown[] : [];
+  return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && !more.length ? [x, y, z] as Vec3 : null;
+};
+
 /** An enclosing shape can shorten the proven turn. It never proves a hit or a measured gap. */
 export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly MoveLink[]): TurnMoveAnswer {
   const element = model.elements[spec.partId];
   const part = element?.kind === "part" ? element : undefined;
   const { moving, obstacleBodies, basis, coverage, note, massing } = moveScene(model, spec, links, part);
 
-  const local = spec.localPivotMm ?? [0, 0, 0];
+  const pivotAt = "localPivotMm" in spec ? pointOf(spec.localPivotMm) : [0, 0, 0] as const;
   let axis: P3 | null = null, pivot: P3 | null = null;
-  if (part && spec.localAxis?.length === 3 && local.length === 3) {
+  if (part && spec.localAxis?.length === 3 && pivotAt) {
     axis = axisOf(part, spec.localAxis);
-    const [x, y, z] = mountPoint(part.mount, local);
+    const [x, y, z] = mountPoint(part.mount, pivotAt);
     const xy = partToWorld(part, { x, y });
     pivot = p3(xy.x, xy.y, z + partBaseMm(model, part));
   }
@@ -50,7 +58,7 @@ export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly
   const doubt = (obstacleId: string, reason: string, travelDeg = 0) => { unresolvedEvidence.push({ obstacleId, reason, travelDeg }); };
   const progress = (deg: number) => Math.abs(deg - spec.fromDeg);
   const startOf = (b: Pick<TurnBracket, "loDeg" | "hiDeg">) => Math.min(progress(b.loDeg), progress(b.hiDeg));
-  if (moving.grade === "unknown" || !path) doubt(spec.partId, moving.grade === "unknown" ? moving.reason : "invalid-turn-axis-or-angle");
+  if (moving.grade === "unknown" || !path) doubt(spec.partId, moving.grade === "unknown" ? moving.reason : pivotAt ? "invalid-turn-axis-or-angle" : "invalid-turn-pivot");
 
   // The part never leaves a sphere about its pivot. `awayMm` is each obstacle box's distance from that sphere, less rounding.
   const reach = (p: P3) => path ? Math.hypot(p.x - path.pivot.x, p.y - path.pivot.y, p.z - path.pivot.z) : Infinity;

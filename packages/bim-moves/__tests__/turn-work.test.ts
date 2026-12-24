@@ -46,3 +46,17 @@ test("a gap wider than the smallest one found so far is not refined", () => {
   // Refining all 40 takes about 36 poses each.
   expect(poses(scene({ arm: [arm], ...posts(40) }))).toBeLessThan(20 * 40);
 });
+
+test("only a pivot that is left out means the insertion point", () => {
+  // Hung at its far end, the arm sweeps up through the post. Hung at its insertion point, it swings down and away from it.
+  const model = scene({ arm: [arm], post: [box([1000, 300, 0], [20, 20, 100])] });
+  const turn = (more: object) => checkTurnMove(model, { partId: "arm", kind: "turn", localAxis: [0, 0, 1], fromDeg: 0, toDeg: -100, ...more }, []);
+  expect(turn({}).state).toBe("clear");
+  expect(turn({ localPivotMm: [0, 0, 0] }).state).toBe("clear");
+  expect(turn({ localPivotMm: [1000, 0, 0] })).toMatchObject({ state: "blocked", contacts: [{ obstacleId: "post" }] });
+  for (const localPivotMm of [undefined, null, [], [1000, 0], [1000, 0, 0, 0], [1000, 0, NaN], ["1000", 0, 0], Array(3), "abc", 1000]) {
+    const answer = turn({ localPivotMm });
+    expect(answer).toMatchObject({ state: "not-proven", contacts: [], prefix: { travelDeg: 0 } });
+    expect(answer.unresolvedEvidence).toEqual([{ obstacleId: "arm", reason: "invalid-turn-pivot", travelDeg: 0 }]);
+  }
+});
