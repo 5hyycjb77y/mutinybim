@@ -174,6 +174,17 @@ describe("what can't be proven never reads clear", () => {
   ])("%s", (_what, more) => {
     expect(drive(model(), open, more)).toMatchObject({ state: "not-proven", clearBeforeMm: 0, halt: { reason: "invalid-input" } });
   });
+  it("refuses a null turn instead of checking a stationary truck beside the rack", () => {
+    const rack = model(part("rack", box(4000, 1000), 0, -1500));
+    const turn = arc("left", 90);
+    expect(drive(rack, [turn]).state).toBe("blocked");
+    expect(drive(rack, [arc("left", 0)]).state).toBe("clear");
+    // Untyped callers can send a missing angle as null.
+    const untyped: object = { deg: null };
+    expect(drive(rack, [{ ...turn, ...untyped }])).toMatchObject({
+      state: "not-proven", clearBeforeMm: 0, halt: { reason: "invalid-input", segment: 0 },
+    });
+  });
   it("doesn't name a first hit when another piece may have met the same part sooner", () => {
     // One part: a low wedge that the forks may reach from 2,680, and a block over it that the chassis surely meets at 4,550.
     type Outline = readonly (readonly [number, number])[];
