@@ -439,6 +439,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("equipment-interface-registration finds the turned board on G-457, and asks for the Showcase on a new model", async () => {
+    const blank = await run("equipment-interface-registration");
+    expect(blank.steps).toBe(0);
+    expect(blank.report).toMatchObject([{ label: "Open Showcase", value: expect.stringContaining("G-457") }]);
+
+    const result = await runExample(KIT_EXAMPLE_SOURCES["equipment-interface-registration"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      ...["power", "network", "sensors"].map((plug) => ({ label: `BOARD-A ${plug}`, value: { result: "pass", offByMm: 0, turnedDeg: 0 } })),
+      { label: "BOARD-B power", value: { result: "fail", offByMm: expect.closeTo(72.111, 3), turnedDeg: expect.closeTo(180, 3) } },
+      ...["network", "sensors"].map((plug) => ({ label: `BOARD-B ${plug}`, value: { result: "fail" } })),
+      { label: "Allowed", value: { mm: 0.1, degrees: 1 } },
+      { label: "Not checked" },
+    ]);
+  }, 120_000);
+
   it("hollow-part-clash finds HB-1's opening clear and a pipe through its side, as the clashes option does", async () => {
     const { preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["hollow-part-clash"] ?? "", {
       repoRoot: REPO_ROOT, apply: false, clashes: { scope: "touched", only_rules: ["clash-hard"], detail: "compact" },
