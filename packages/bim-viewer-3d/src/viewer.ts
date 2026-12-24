@@ -87,6 +87,7 @@ import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkEffects } from "./walk-effects";
 import type { DriveCheck, DriveGuard } from "./walk-guard";
+import type { DrivePaint } from "./walk-paint";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
@@ -4065,6 +4066,11 @@ export class ModelViewer3D {
   setDriveGuard(guard: DriveGuard | null): void {
     this.driveGuard = guard;
     this.driveChecked = null;
+  }
+
+  /** Color what someone drives while walking, for as long as they drive it. Null: as the model has it. */
+  setDrivePaint(paint: DrivePaint | null): void {
+    this.walkPlay.paint.use(paint && ((id) => (this.lastAuthored ? paint(this.lastAuthored.view, id) : null)));
   }
 
   /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */

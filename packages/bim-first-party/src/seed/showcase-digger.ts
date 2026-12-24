@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { driveControls, driveOf, GROUND_BODY, partDefinition, type Command, type PartMaterial, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { driveControls, driveOf, GROUND_BODY, partBodyPoses, partDefinition, type Command, type PartMaterial, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { ARM_BEHAVIOR, ARM_STRESS_CAVEAT, solveArm, type ArmSpec } from "@permitzip/bim-pack-structural";
+import { to } from "@permitzip/bim-units";
 import { showcaseTable } from "./showcase-table";
 
 const sheetId = "sheet-g453-digger";
@@ -52,8 +54,11 @@ const MATERIALS: readonly PartMaterial[] = [
 
 /** The block alone, without its hangers. */
 function kilograms(): number {
+  return Math.round(blockKg());
+}
+function blockKg(): number {
   const [x, y, z] = WEIGHT.size;
-  return Math.round((x * y * z * WEIGHT.steelKgPerM3) / 1e9);
+  return (x * y * z * WEIGHT.steelKgPerM3) / 1e9;
 }
 
 /** One outline drawn once and pushed straight through each of its spans. Four straight sides or a circle, so Moves can read every piece. */
@@ -132,9 +137,11 @@ function house(): Solid[] {
     side("cab_front", box(865, 1290, 900, 1600), inner, BODY),
     side("cab_back", box(100, 1290, 130, 1950), inner, BODY),
     side("cab_back_glass", box(110, 1950, 120, 2850), inner, GLASS),
-    side("cab_roof", box(100, 2850, 900, 2910), cab, BODY),
+    // Glass between two rails, so the driver sees the boom overhead.
+    side("cab_roof_rail", box(100, 2850, 900, 2910), posts, BODY),
+    side("cab_roof_glass", box(100, 2870, 900, 2890), inner, GLASS),
     side("lamps", box(900, 2800, 950, 2890), [[-1200, -1060], [-640, -500]], LAMP),
-    upright("beacon", [-1100, 220], 55, [2910, 3050], BEACON),
+    upright("beacon", [-1220, 220], 28, [2910, 3010], BEACON),
     side("seat", box(140, 1290, 550, 1650), [-1075, -575], SEAT),
     side("seat_back", [[130, 1650], [220, 1650], [190, 2200], [130, 2200]], [-1045, -605], SEAT),
     side("armrests", box(230, 1830, 620, 1890), both(275, 335, SEAT_X), SEAT),
@@ -231,6 +238,26 @@ const RAMS: Readonly<Record<"boom" | "stick" | "bucket", Ram>> = {
     reach: ["2300 - 350 * cos(bucket) - 400 * sin(bucket)", "400 * cos(bucket) - 350 * sin(bucket) - 480"],
   },
 };
+
+/**
+ * How the arm carries its load, for the structural add-on: the pins and rams above, and what the boom and stick are
+ * welded from. Their own boxes come first in each list of bodies. The boom's box stops where its two side plates start.
+ */
+function arm(): ArmSpec {
+  const ram = (name: string, { base, eye, xs, bore, rod }: Ram) => ({ name, base, eye, count: xs.length, boreMm: bore, rodMm: rod });
+  return {
+    house: "house", yieldMpa: 355, yieldSource: "Declared for this made-up machine", fullColorMpa: 90,
+    links: [
+      {
+        name: "Boom", bodies: ["boom", "boom_upper", "boom_fittings"], pin: PIN.boom, path: [PIN.boom, [3500, 2950], PIN.stick], ram: ram("Lift rams", RAMS.boom),
+        box: { widthMm: 450, depthMm: 650, webMm: 10, flangeMm: 14, fromMm: 0, toMm: 5785 },
+      },
+      { name: "Stick", bodies: ["stick", "stick_fittings"], pin: PIN.stick, path: [[5900, 1700], PIN.bucket], ram: ram("Stick ram", RAMS.stick), box: { widthMm: 350, depthMm: 500, webMm: 10, flangeMm: 12 } },
+      { name: "Bucket", bodies: ["bucket"], pin: PIN.bucket, ram: ram("Bucket ram", RAMS.bucket), massKg: 900, centre: [10_000, 1700] },
+    ],
+    load: { body: "weight", at: PIN.hook, massKg: blockKg() },
+  };
+}
 
 type Parts = Pick<PartModel3, "sketches" | "profiles" | "features">;
 interface Body { readonly id: string; readonly name: string; readonly solids: readonly Solid[] }
@@ -339,7 +366,7 @@ export function diggerType(): PartTypeDefinition {
       kind: "drive", name: "Digger", seat: { x: SEAT_X, y: 300, z: 1650 }, seatBody: "house", topSpeedMmPerSec: 1500, accelerationMmPerSec2: 1500, turnDegPerSec: 30, turnsInPlace: true,
       controls: ANGLES.map(({ name, label, perSecond }) => ({ name: label, param: name, perSecond })),
       grips: { left: lever(LEVERS.left), right: lever(LEVERS.right) },
-    }],
+    }, { kind: ARM_BEHAVIOR.kind, ...arm() }],
   });
 }
 
@@ -348,6 +375,8 @@ const [BOOM, STICK, BUCKET] = ANGLES;
 const START: Pose = { boom: BOOM.default, stick: STICK.default, bucket: BUCKET.default };
 /** The load held close, to travel in: from the start, stick and bucket as far in as they go. */
 const TUCKED: Pose = { ...START, stick: STICK.min, bucket: BUCKET.min };
+/** The load far out: the stick right out, then the boom down some. */
+const REACHING: Pose = { ...START, boom: 30, stick: STICK.max };
 
 /** How far ahead of the slew centre the front of the test weight is: down the boom, along the stick, out to the hook, half the weight. */
 function weightFrontMm({ boom, stick, bucket: curl }: Pose): number {
@@ -380,6 +409,18 @@ function barrier(): PartTypeDefinition {
 }
 
 const whole = (mm: number) => Math.round(mm).toLocaleString("en-US");
+
+/** The arm's stress table, worked out here from the digger's own joints. */
+function stressRows(digger: PartTypeDefinition): string[] {
+  const rows = [["as placed", START], ["stick right out, boom at 30 deg", REACHING], ["stick and bucket right in", TUCKED]] as const;
+  return ["Arm | Boom, MPa | Stick, MPa | Lift rams, kN | Stick ram, kN", ...rows.map(([name, pose]) => {
+    const answer = solveArm(arm(), partBodyPoses(digger, pose));
+    if ("noAnswer" in answer) throw new Error(`G-453, ${name}: ${answer.noAnswer}`);
+    const peaks = answer.links.map(({ peak }) => whole(to(peak, "MPa"))), pushes = answer.rams.slice(0, 2).map(({ push }) => whole(to(push, "kN")));
+    return `${sentence(name)} | ${[...peaks, ...pushes].join(" | ")}`;
+  })];
+}
+const sentence = (words: string) => `${words[0]?.toUpperCase()}${words.slice(1)}`;
 
 /** G-453: a digger to get on and drive, with a test weight on its hook and a barrier ahead. Away from the building and hidden everywhere but here. */
 export function showcaseDiggerSheet(): readonly Command[] {
@@ -428,8 +469,13 @@ export function showcaseDiggerSheet(): readonly Command[] {
     ]),
     showcaseTable(sheetId, "note-g453-stops", 2.6, 256, 84, 88, "TEST WEIGHT MEETS BARRIER-1", [
       "Arm | After driving",
-      ...drives.map(({ name, stopsMm }) => `${name[0]?.toUpperCase()}${name.slice(1)} | ${whole(stopsMm)} mm`),
+      ...drives.map(({ name, stopsMm }) => `${sentence(name)} | ${whole(stopsMm)} mm`),
     ]),
+    showcaseTable(sheetId, "note-g453-stress", 2.6, 194, 210, 150, "ARM STRESS, HELD STILL. NOT A RATING", stressRows(digger)),
+    {
+      type: "create_text_note", itemId: "note-g453-stress-limits", ownerId: sheetId, at: { x: 194, y: 246 }, width: 150, textSize: 2.4,
+      paragraphs: [{ runs: [{ text: `Drive it and the boom and stick take the color of their stress, 0 to ${arm().fullColorMpa} MPa. Yield is ${arm().yieldMpa} MPa, declared for this made-up machine. Rams push (+) or pull (-). ${ARM_STRESS_CAVEAT}` }] }],
+    },
     {
       type: "create_text_note", itemId: "note-g453-digger", ownerId: sheetId, at: { x: 194, y: 166 }, width: 150, textSize: 2.8,
       paragraphs: [

@@ -3,8 +3,10 @@
 import { SHOWCASE_DIGGER } from "@permitzip/bim-first-party/seed";
 import { applyMat4, asElementId, DEFAULT_SETTINGS, executeCommand, partTypeIssues, resolveDim, resolvePartModel, withUpgradePolicy, type ModelState, type PartModel3, type PartTypeDefinition, type Vec3 } from "@permitzip/bim-kernel";
 import { openDrive } from "@permitzip/bim-moves";
+import { armOf } from "@permitzip/bim-pack-structural";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { diggerType, showcaseDiggerSheet } from "../../bim-first-party/src/seed/showcase-digger";
+import { DIGGER_ARM } from "../../bim-pack-structural/__tests__/fixtures/digger-arm";
 import { moveHeldPieces } from "../../bim-moves/src/move-held-part";
 import example from "../examples/drivable-digger";
 import { runScript, sliceModel } from "../src";
@@ -41,6 +43,13 @@ function pieces(values: Pose) {
   if (part?.kind !== "part") throw new Error("no digger");
   return moveHeldPieces(model, { ...part, values: { ...values }, position: { x: 0, y: 0 } }, definition);
 }
+
+it("tells the structural add-on about its arm in the numbers that add-on's own test uses", () => {
+  expect(armOf(definition)).toMatchObject(DIGGER_ARM);
+  // As people get it from the Showcase, checked and stored with the rest of its type.
+  const placed = Object.values(yard().elements).find((element) => element.kind === "part_type" && element.definition.typeName === definition.typeName);
+  expect(placed?.kind === "part_type" && armOf(placed.definition)).toEqual(armOf(definition));
+});
 
 it("is a part with nothing wrong, and Moves reads every piece of it at both ends of every control", () => {
   expect(partTypeIssues(definition)).toEqual([]);
