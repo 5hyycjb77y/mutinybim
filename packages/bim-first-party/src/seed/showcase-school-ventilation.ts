@@ -3,7 +3,7 @@ import { showcaseTable } from "./showcase-table";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { partDefinition, type Command, type ElementId, type ModelState, type ParamDef, type Vec2 } from "@permitzip/bim-kernel";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
-import { evaluateMultiZoneSystemFromModel, ventilationTableLines, ventilationTableOf, type MultiZoneVentilationResult } from "@permitzip/bim-pack-mechanical";
+import { EZ_COOLING_KEY, EZ_COOLING_REASON_KEY, EZ_HEATING_KEY, EZ_HEATING_REASON_KEY, evaluateMultiZoneSystemFromModel, OCCUPANT_DIVERSITY_KEY, OCCUPANT_DIVERSITY_REASON_KEY, ventilationTableLines, ventilationTableOf, type MultiZoneVentilationResult } from "@permitzip/bim-pack-mechanical";
 import { resolveSpaceInternalLoads } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 
@@ -32,7 +32,18 @@ const rect = (xFt: number, yFt: number, wFt: number, dFt: number): Vec2[] => [pt
  * and three bare rooms would fail the campus's own. The sheet prints what the
  * ventilation engine says of them; the `school-ventilation` example draws them.
  *
- * The last table gives the rooms uses from a made-up firm's code table and
+ * "Occupant counts entered by hand" enters two counts in another copy: 30 in
+ * the classroom (table 23) and 12 in the gym (table 35), each with its source
+ * and justification, and stores the gym's Ez for warm air and RTU-S1's
+ * occupant diversity. The gym then needs 20 × 12 + 0.18 × 5,000 = 1,140 cfm,
+ * and still needs approval. The counts and reasons are made up.
+ *
+ * "One zone, three rooms" puts the rooms in one model zone, each with a supply
+ * diffuser, in three more copies: outdoor air of 2,310 and 2,200 cfm, and the
+ * gym's airflow left out. The rooms' Voz add up to 2,318 cfm, but with D = 0.8
+ * and Ev the system needs 2,306, so 2,310 is enough and 2,200 is not.
+ *
+ * The table of a firm's uses gives the rooms uses from a made-up firm's code table and
  * reads what their loads take by default (`library-use-loads` example).
  */
 export const SCHOOL_VENTILATION = {
@@ -44,15 +55,16 @@ export const SCHOOL_VENTILATION = {
   zones: { classroom: "zone-m306-classroom", art: "zone-m306-art", gym: "zone-m306-gym" },
 } as const;
 
+const OCCUPANCY_ZONE = "zone-m306-entered-counts";
 const { sheetId, levelId, unitId, fanId, spaces, zones } = SCHOOL_VENTILATION;
 
 const airflow = (name: string, label: string): ParamDef => ({ name, label, kind: "number", unit: "cfm", min: 0 });
 
 /** A plain box that states its airflows: enough for a zone to be served by it and for the air balance to read it. */
-const statedAirflowType = (typeName: string, size: [number, number, number], params: readonly ParamDef[]) =>
+const statedAirflowType = (typeName: string, size: [number, number, number], params: readonly ParamDef[], category: "generic" | "mechanical_equipment" | "air_terminal" = "generic") =>
   partDefinition("School ventilation study", {
     typeName,
-    category: "generic",
+    category,
     typeParams: [],
     typeValues: {},
     instanceParams: [...params],
@@ -62,7 +74,8 @@ const statedAirflowType = (typeName: string, size: [number, number, number], par
     tagFields: ["mark"],
     source: { kind: "builtin", libraryVersion: "showcase" },
   });
-const unitType = statedAirflowType("Rooftop unit · stated airflows", [2400, 1500, 1200], [airflow("supply_cfm", "Supply airflow"), airflow("outdoor_cfm", "Outdoor airflow")]);
+const unitType = statedAirflowType("Rooftop unit · stated airflows", [2400, 1500, 1200], [airflow("supply_cfm", "Supply airflow"), airflow("outdoor_cfm", "Outdoor airflow")], "mechanical_equipment");
+const diffuserType = statedAirflowType("Supply diffuser · stated airflow", [600, 600, 200], [airflow("supply_cfm", "Supply airflow")], "air_terminal");
 const fanType = statedAirflowType("Exhaust fan · stated airflow", [600, 600, 450], [airflow("exhaust_cfm", "Exhaust airflow")]);
 
 /** The rooms, their zones, the unit that serves them and the art room's fan. Run on a copy: see `showcaseSchoolVentilationSheet`. */
@@ -105,6 +118,35 @@ export function schoolVentilationStudy(model: ModelState, run: SeedRunner): { re
   const asDrawn = run(model, schoolVentilationStudyCommands(model));
   const fanRaised = run(asDrawn, [{ type: "set_parameters", id: fanId, scope: "instance", values: { exhaust_cfm: 900 } }]);
   return { asDrawn, fanRaised };
+}
+
+/** The study with two counts entered by hand and their reasons, the gym's Ez for each supply case and the unit's diversity. */
+export function schoolOccupancyStudy(asDrawn: ModelState, run: SeedRunner): ModelState {
+  return run(asDrawn, [
+    { type: "edit_space", spaceId: spaces.classroom, occupants: 30, occupantsBasis: { source: "owner_count", justification: "Two sections share the room for testing", reference: "Owner's program" } },
+    { type: "edit_space", spaceId: spaces.gym, occupants: 12, occupantsBasis: { source: "owner_count", justification: "Classes are limited to 12 people", reference: "Owner's class schedule", approval: { status: "requested", by: "the code official" } } },
+    { type: "set_element_values", elementIds: [spaces.gym], values: { [EZ_COOLING_KEY]: 1, [EZ_COOLING_REASON_KEY]: "Ceiling supply of cool air", [EZ_HEATING_KEY]: 0.8, [EZ_HEATING_REASON_KEY]: "Ceiling supply of warm air, ceiling return" } },
+    { type: "set_element_values", elementIds: [unitId], values: { [OCCUPANT_DIVERSITY_KEY]: 0.8, [OCCUPANT_DIVERSITY_REASON_KEY]: "Gym classes come from the classrooms" } },
+    // 30 people need more supply air than 23 did.
+    { type: "set_element_values", elementIds: [zones.classroom], values: { supply_cfm: 1800 } },
+    { type: "set_parameters", id: unitId, scope: "instance", values: { supply_cfm: 8300 } },
+    { type: "create_zone", zoneId: OCCUPANCY_ZONE, name: "School · Entered counts", purpose: "thermal", spaceIds: [spaces.classroom, spaces.art, spaces.gym] },
+  ]);
+}
+
+const ONE_ZONE = "zone-m306-one-zone";
+
+/** The study with its three rooms in one model zone, each supplied by a diffuser: whether RTU-S1's outdoor air covers what the system needs. */
+export function schoolOneZoneStudy(asDrawn: ModelState, run: SeedRunner, outdoorCfm: number, gymCfm = 5000): ModelState {
+  const at = { classroom: pt(15, 15), art: pt(60, 5), gym: pt(140, 25) };
+  const supply = { classroom: 900, art: 1500, gym: gymCfm };
+  return run(asDrawn, [
+    { type: "delete_elements", ids: Object.values(zones), policy: "refuse" },
+    { type: "create_zone", zoneId: ONE_ZONE, name: "School · One zone", purpose: "thermal", spaceIds: Object.values(spaces), servedBy: unitId },
+    ...(["classroom", "art", "gym"] as const).map((room): Command => ({ type: "place_part", partId: `m306-sd-${room}`, typeId: "showcase:school-ventilation-diffuser@1", partType: diffuserType, levelId, position: at[room], offsetMm: 2743, mark: `SD-${room}`, values: { supply_cfm: supply[room] } })),
+    { type: "set_element_values", elementIds: [unitId], values: { [OCCUPANT_DIVERSITY_KEY]: 0.8, [OCCUPANT_DIVERSITY_REASON_KEY]: "Gym classes come from the classrooms" } },
+    { type: "set_parameters", id: unitId, scope: "instance", values: { outdoor_cfm: outdoorCfm } },
+  ]);
 }
 
 const cfm = (value: number | null | undefined): string => (value === null || value === undefined ? "—" : `${Math.round(value).toLocaleString("en-US")} cfm`);
@@ -153,7 +195,16 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
   const tables = [zones.classroom, zones.art, zones.gym].map((zoneId) => ventilationTableLines(ventilationTableOf(asDrawn.elements, { kind: "zone", zoneId: zoneId as ElementId })));
   // The study is stored words in the units it was drawn in, so the area's unit sits once in the column head, not on every number.
   const heads = (tables[0]?.find((line) => line.startsWith("Space | ")) ?? "").replace(" | Area | ", " | Area ft² | ");
-  const roomLines = tables.map((lines) => (lines.find((line) => /^S10\d /.test(line)) ?? "").replace(/ \| ([\d,]+) ft² \| /, " | $1 | "));
+  const roomLine = (line: string): string => line.replace(/ \| ([\d,]+) ft² \| /, " | $1 | ");
+  const roomLines = tables.map((lines) => roomLine(lines.find((line) => /^S10\d /.test(line)) ?? ""));
+  const entered = schoolOccupancyStudy(asDrawn, run);
+  const enteredLines = ventilationTableLines(ventilationTableOf(entered.elements, { kind: "zone", zoneId: OCCUPANCY_ZONE as ElementId }));
+  const enteredSystem = multiZone(entered);
+  const oneZone = ([["2,310 cfm of outdoor air", 2310, 5000], ["2,200 cfm of outdoor air", 2200, 5000], ["2,310 cfm, no airflow stated in the gym", 2310, 0]] as const).map(([label, outdoor, gym]) => ({
+    label,
+    lines: ventilationTableLines(ventilationTableOf(schoolOneZoneStudy(asDrawn, run, outdoor, gym).elements, { kind: "zone", zoneId: ONE_ZONE as ElementId })),
+  }));
+  const zoneHeads = oneZone[0]?.lines.find((line) => line.startsWith("Zone | ")) ?? "";
   const rates = tables[0]?.find((line) => line.startsWith("Rates: ")) ?? "";
   const { catalog } = spaceUseCatalog();
   const art = catalog.get("art_classroom");
@@ -193,5 +244,27 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
       "People, lights and equipment heat are kept by built-in use. A use from another library follows a stated link, or the built-in use with the same code table row name. Nothing is guessed from a similar name: an unmatched use keeps the general defaults, and the assumptions report names it. Some built-in uses have no lighting or equipment value yet and take the general default too.",
     ]),
     showcaseTable(sheetId, "note-m306-firm-use-loads", 3.2, 45, 226, 680, "LOAD DEFAULTS BY USE", firmUseLoadLines(asDrawn)),
+    note("entered-counts", 282, "OCCUPANT COUNTS ENTERED BY HAND", [
+      "The same three rooms with two counts entered in place of the table's, each with its source and justification. The classroom's supply is raised to 1,800 cfm and RTU-S1's to 8,300 cfm. The table prints both counts, and a footnote carries the reason and any approval still needed. The counts and reasons are made up.",
+    ]),
+    showcaseTable(sheetId, "note-m306-entered-counts-table", 3.2, 45, 300, 680, "OUTDOOR AIR WITH ENTERED COUNTS", [
+      heads,
+      // A field block reads [ ] as an optional group, so the footnote marks are escaped.
+      ...enteredLines.filter((line) => /^S10\d /.test(line)).map((line) => roomLine(line).replace(/[[\]]/g, "\\$&")),
+    ]),
+    note("entered-counts-why", 340, "WHY EACH COUNT STANDS", [
+      ...enteredLines.filter((line) => /^\[\d+\] /.test(line)),
+      ...enteredSystem.steps.filter((step) => step.label === "Occupant diversity (D)" || step.label === "Cooling and heating supply").map((step) => `${step.label}: ${step.detail.replace(/[^.]$/, "$&.")}`),
+      ...enteredSystem.issues.filter((issue) => /credited twice/.test(issue.message)).map((issue) => `Check: ${issue.message}`),
+      `RTU-S1 outdoor air: ${cfm(enteredSystem.unitOutdoorAirCfm)} against a required intake of ${cfm(enteredSystem.votCfm)} (${enteredSystem.unitComparison}).`,
+    ]),
+    note("one-zone", 404, "ONE ZONE, THREE ROOMS", [
+      "The same three rooms in one model zone, each with a supply diffuser. Their uses differ, so each is a ventilation zone of its own, and RTU-S1 is compared with what the multi-zone calculation says its system needs, not with the sum of the rooms. With D = 0.8 that is a little less than the sum. A unit below it is SHORT, and one whose rooms don't all state their airflow isn't compared unless it is below the least they can need.",
+    ]),
+    showcaseTable(sheetId, "note-m306-one-zone-table", 3.2, 45, 426, 680, "RTU-S1 AGAINST WHAT ITS SYSTEM NEEDS", [
+      zoneHeads.replace(/^Zone/, "Case"),
+      ...oneZone.map(({ label, lines }) => (lines.find((line) => line.startsWith("School · One zone | ")) ?? "").replace(/^School · One zone/, label)),
+    ]),
+    note("one-zone-why", 467, "HOW THE NEED WAS FOUND", oneZone.filter((_, i) => i !== 1).map(({ label, lines }) => `${label}: ${lines.find((line) => line.startsWith("RTU-S1 serves ")) ?? ""}`)),
   ];
 }
