@@ -1,5 +1,5 @@
 /** @jest-environment node */
-// Showcase sheet G-451 states where three things stop. Here its own script asks for real, and each distance is worked by hand.
+// Showcase sheet G-451 shows three confirmed contacts. Here its own script asks for real, and each distance is worked by hand.
 import { SHOWCASE_MOVES } from "@permitzip/bim-first-party/seed";
 import { asElementId, elementsOfKind, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
@@ -24,7 +24,14 @@ const moved = (model: ModelState, id: string, by: { readonly x: number; readonly
 
 it("finds what each one meets, where the sheet and the arithmetic say", async () => {
   const [drive, swing, turn] = await answers(freshShowcase());
-  expect(drive).toMatchObject({ state: "blocked", meets: "RAIL-A" });
+  // No link inventory was supplied. All three contacts are real, but an
+  // unread obstacle could be in the way from the very start.
+  expect(swing?.clearToDeg).toBe(0);
+  expect(turn?.clearToMm).toBe(0);
+  expect(drive).toMatchObject({ state: "blocked", meets: "RAIL-A", clearToMm: 0, firstContactMm: null });
+  expect(swing?.firstContactDeg).toBeNull();
+  expect(turn?.firstContact).toBeNull();
+  for (const answer of [drive, swing, turn]) expect(answer?.unresolvedCount).toBeGreaterThan(0);
   // The carriage's face is 930 ahead of the truck's middle, and the rail's is 6,930.
   expect(drive?.afterMm).toBeCloseTo(6930 - 930, 3);
   expect(forklift.stopsMm).toBe(6000);
@@ -32,14 +39,14 @@ it("finds what each one meets, where the sheet and the arithmetic say", async ()
   // The leaf's face passes through its hinge, and the column's near corner is 500 along and 600 out from it.
   const corner = Math.atan2(600, 500) * 180 / Math.PI;
   expect(swing).toMatchObject({ state: "blocked", meets: "COLUMN-A" });
-  expect(swing?.clearToDeg).toBeLessThanOrEqual(corner);
+  expect(swing?.contactFromDeg).toBeLessThanOrEqual(corner);
   expect(swing?.touchingByDeg).toBeGreaterThanOrEqual(corner);
   expect(door.stopsDeg).toBeCloseTo(corner, 3);
 
   // After 1,500 straight, the tail corner (2,100 behind, 570 right) turns about a centre 1,800 to the left. The pallets are 1,000 to the right.
   const meets = 1500 + 1800 * (Math.atan(2100 / 2370) - Math.acos(2800 / Math.hypot(2100, 2370)));
   expect(turn).toMatchObject({ state: "blocked", meets: "PALLET-A1", with: "counterweight" });
-  expect(turn?.clearToMm).toBeLessThanOrEqual(meets);
+  expect(turn?.contactFromMm).toBeLessThanOrEqual(meets);
   expect(turn?.touchingByMm).toBeGreaterThanOrEqual(meets);
   expect(truck.stopsMm).toBeCloseTo(meets, 3);
 }, 120_000);
@@ -53,7 +60,7 @@ it("answers for where things are now, and never says clear in a model it can't r
   // The tail swings on until it reaches 1,100 to the right.
   const later = 1500 + 1800 * (Math.atan(2100 / 2370) - Math.acos(2900 / Math.hypot(2100, 2370)));
   expect(turn).toMatchObject({ state: "blocked", meets: "PALLET-A1", with: "counterweight" });
-  expect(turn?.clearToMm).toBeLessThanOrEqual(later);
+  expect(turn?.contactFromMm).toBeLessThanOrEqual(later);
   expect(turn?.touchingByMm).toBeGreaterThanOrEqual(later);
 }, 120_000);
 

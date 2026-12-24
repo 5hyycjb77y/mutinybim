@@ -130,7 +130,7 @@ export function showcaseMovesSheet(): readonly Command[] {
       const [ex, ey, ez] = look.from, [tx, ty, tz] = look.to;
       return [
         {
-          type: "create_3d_view", viewId: stopId, name: `${name}, where it stops`, projection: "perspective", showCropBox: false,
+          type: "create_3d_view", viewId: stopId, name: `${name}, at contact`, projection: "perspective", showCropBox: false,
           camera: { eye: { ...at(ex, ey + 20_000), z: ez }, target: { ...at(tx, ty + 20_000), z: tz }, up: { x: 0, y: 0, z: 1 }, fovDeg: 40, orthoHeightMm: 5000 },
           cropBox: { center: { ...at((bx0 + bx1) / 2, (by0 + by1) / 2 + 20_000), z: 1300 }, halfSize: { x: (bx1 - bx0) / 2, y: (by1 - by0) / 2, z: 1500 }, rotationDeg: 0 },
         },
@@ -148,19 +148,19 @@ export function showcaseMovesSheet(): readonly Command[] {
       cropBox: { center: { ...at(12_500, 1000), z: 2000 }, halfSize: { x: 15_600, y: 5100, z: 2300 }, rotationDeg: 0 },
     },
     { type: "set_view_properties", viewId: "view-g451-hop-in", props: { ...show, visualStyle: "shaded_edges", detailLevel: "fine" } },
-    showcaseTable(sheetId, "note-g451-answers", 2.6, 22, 179, 318, "WHERE EACH ONE STOPS", [
+    showcaseTable(sheetId, "note-g451-answers", 2.6, 22, 179, 318, "CONFIRMED CONTACTS", [
       "Move | Meets | Moves says | By hand",
       `FORKLIFT-A drives ${forklift.travelMm.toLocaleString("en-US")} mm ahead | Its carriage meets RAIL-A. The forks pass under | ${forklift.stopsMm.toLocaleString("en-US")} mm | 6,930 - 930`,
       `DOOR-A swings ${door.travelDeg} degrees open | The leaf meets the corner of COLUMN-A | ${door.stopsDeg} degrees | atan(600 / 500)`,
-      `TRUCK-A turns left | Its counterweight swings right into PALLET-A1 | ${lorry.stopsMm.toLocaleString("en-US")} mm | 1,500 + 1,800 x (atan(2,100 / 2,370) - acos(2,800 / 3,166.5))`,
+      `TRUCK-A turns left | Its counterweight swings right into PALLET-A1 | ${lorry.stopsMm.toLocaleString("en-US")} mm | 1500 + 1800 x (atan(2100/2370) - acos(2800/hypot(2100,2370)))`,
     ]),
     {
       type: "create_text_note", itemId: "note-g451-moves", ownerId: sheetId, at: { x: 22, y: 230 }, width: 318, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
-        { runs: [{ text: "Run the check-showcase-moves script example. Then move RAIL-A, COLUMN-A or PALLET-A1 and run it again: the answer follows the model. The upper row shows copies placed where Moves says each one stops." }] },
+        { runs: [{ text: "Run check-showcase-moves, move RAIL-A, COLUMN-A or PALLET-A1, then run it again. The upper row shows copies at the original contacts." }] },
         { runs: [{ text: "Or hop in: open the 3D view Hop in the forklift, start a walk, face FORKLIFT-A, press E and hold W. Moves stops it at the rail and the screen says what met what." }] },
-        { runs: [{ text: "The Showcase also holds things Moves can't read yet. So a path with nothing found in its way reads not-proven here, never clear." }] },
+        { runs: [{ text: "Moves can't read every obstacle here. Something could stop each move sooner. The script reports how far it proved clear. With no known contact it says not-proven." }] },
       ],
     },
   ];
