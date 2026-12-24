@@ -318,8 +318,10 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     const e=model.elements[id], t=e?.kind==="part" ? model.elements[e.typeId] : undefined;
     return t?.kind==="part_type" && t.definition.visualAsset ? reason+"; render-asset-not-swept" : reason;
   };
-  const massing=native.filter(e=>e.kind==="site" && e.visualContext?.surroundingMassing?.length)
-    .map(e=>({id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}));
+  const context=native.flatMap(e=>e.kind!=="site" ? [] : [
+    ...(e.visualContext?.surroundingMassing?.length ? [{id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}] : []),
+    ...(e.visualContext?.scatterGroups?.some(g=>g.instances.length) ? [{id:e.id+"/context-scatter",grade:"reference" as const,reason:"site-context-scatter-not-swept"}] : []),
+  ]);
   const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
@@ -382,7 +384,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   ];
   return {state:first!==undefined?"blocked":unresolved.length?"not-proven":"clear",contacts,unresolved,unresolvedEvidence,
     prefix:{distanceMm,includesLimit:limits.length===0,limits},
-    firstContactMm:first!==undefined && first<=uncertainty?first:null,clearBeforeMm:distanceMm,coverage:[...coverage,...massing],basis};
+    firstContactMm:first!==undefined && first<=uncertainty?first:null,clearBeforeMm:distanceMm,coverage:[...coverage,...context],basis};
 }
 
 

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, analyticalSourceValues, independentFork, linkedElementKey, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import { LOCAL_SCHEMAS, createBimToolServer, type BimToolHost } from "../src";
 import { hostedSurfaces } from "../src/linked-ifc";
@@ -65,27 +65,52 @@ const reader = (list: () => Promise<readonly IfcReference[]>, elements: "none" |
   return (_extra, _project, modelId) => load(modelId ?? "", async () => true);
 };
 const inMemory = cliLinkedSurfaces(parseArgs([]) as CliOptions);
-const view = rec("plan", "view", { name: "Plan", viewType: "floor_plan", props: { references: { arch: { visible: true } } } });
+
+/** Records that name the linked model "arch", or say they were made from one. None is in the cart's way. */
+const stamp = { linkId: "arch", globalId: "W1", version: "v1", fingerprint: "f" };
+const outline = [{ x: 0, y: 3000 }, { x: 1000, y: 3000 }, { x: 1000, y: 4000 }];
+const space = (origin: Record<string, unknown>) => rec("other", "space", { number: "1", name: "Room", bounds: { kind: "outline", outline }, origin });
+const sensor = (data: Record<string, unknown>) => rec("other", "part", { typeId: "post-type", levelId: "L1", position: { x: 2000, y: 4000 }, offsetMm: 0, rotationDeg: 0, mark: "S", values: {}, ...data });
+const NAMES_A_LINK: Record<string, BimElement> = {
+  view: rec("other", "view", { name: "Plan", viewType: "floor_plan", props: { references: { arch: { visible: true } } } }),
+  "view template": rec("other", "view_template", { name: "Plans", locks: [], props: { references: { arch: { visible: true } } } }),
+  "part on a linked wall": sensor({ host: { kind: "linked_wall_face", linkedModelId: "arch", globalId: "W1", start: { x: 0, y: 4000 }, end: { x: 4000, y: 4000 }, stationMm: 2000, side: 1 } }),
+  "part on a linked slab": sensor({ host: { kind: "linked", referenceId: "arch", name: "Slab", topMm: 0 } }),
+  "copy of a linked element": sensor({ provenance: { linkedCopy: stamp } }),
+  "record imported from a link": rec("other", "ifc_set", { provenance: { ifcGlobalId: "S1", ifcReferenceId: "arch", source: "a" } }),
+  "stand-in for a linked wall": sensor({ values: analyticalSourceValues("arch", ["W1"]) }),
+  "stand-in that names only its source elements": sensor({ values: analyticalSourceValues(null, ["W1"]) }),
+  "space from a linked room": space({ kind: "from_linked_room", linkId: "arch", roomRef: "R1" }),
+  "space found from linked walls": space({ kind: "detected", detector: "linked-walls-rooms@1", confidence: 1, accepted: true }),
+  "dimension to a linked wall": rec("other", "dimension", { dim: { refs: [null, { elementId: linkedElementKey({ sourceId: "arch", globalId: "W1" }), anchor: "mid" }] } }),
+};
 
 const CLEAR = { state: "clear", unresolved: [], clearBeforeMm: 4000 };
 const UNPROVEN = { state: "not-proven", unresolved: ["$linked-inventory"], clearBeforeMm: 0 };
 let linked: NonNullable<LinkedSurfaces>;
 let open: Awaited<ReturnType<typeof session>>;
 
+/** A fork takes the records and leaves the links behind. */
+const forked = independentFork(room("original", {}, [sensor({ host: { kind: "linked", referenceId: "arch", name: "Slab", topMm: 0 } })]), "fork");
+
 beforeAll(async () => {
   installFirstPartyAddOns();
-  open = await session([room("room"), room("level-names-a-link", { linkedStoreys: { arch: "Ground" } }), room("view-names-a-link", {}, [view])],
-    (...args) => linked(...args));
+  open = await session([room("room"), room("level-names-a-link", { linkedStoreys: { arch: "Ground" } }),
+    room("level-from-a-link", { source: { referenceId: "arch", storeyId: "S1", storeyName: "Ground" } }), forked,
+    ...Object.values(NAMES_A_LINK).map((record, i) => room(`names-${i}`, {}, [record])),
+    room("names-nothing", {}, [sensor({ host: { kind: "slab", elementId: "S1" } }), rec("plan", "view", { name: "Linked: none", viewType: "floor_plan", props: { references: {} } })]),
+  ], (...args) => linked(...args));
 }, 60_000);
 afterAll(() => open.close());
 
-it.each<[string, LinkedSurfaces]>([
+it.each<[string, LinkedSurfaces, string?]>([
   ["the command line's in-memory server", inMemory],
   ["a hosted or dev server list with no link in it", reader(async () => [])],
-])("clear: %s", async (_name, host) => {
+  ["a part on the model's own slab, and a view with no linked model in it", inMemory, "names-nothing"],
+])("clear: %s", async (_name, host, model = "room") => {
   if (!host) throw new Error("This host reads no links.");
   linked = host;
-  expect(await open.cart("room")).toEqual(CLEAR);
+  expect(await open.cart(model)).toEqual(CLEAR);
 }, 60_000);
 
 it.each<[string, LinkedSurfaces, string?]>([
@@ -96,7 +121,9 @@ it.each<[string, LinkedSurfaces, string?]>([
   ["a read that fails outright", async () => { throw new Error("offline"); }],
   ["an empty list with a warning beside it", async () => ({ sources: [], note: "Some links were skipped.", registrationEmpty: true })],
   ["a level that still names a linked model", inMemory, "level-names-a-link"],
-  ["a view that still names a linked model", inMemory, "view-names-a-link"],
+  ["a level made from a linked model's storey", inMemory, "level-from-a-link"],
+  ["a fork whose records still name a linked model", inMemory, "fork"],
+  ...Object.keys(NAMES_A_LINK).map((name, i): [string, LinkedSurfaces, string] => [name, inMemory, `names-${i}`]),
 ])("not proven: %s", async (_name, host, model = "room") => {
   if (!host) throw new Error("This host reads no links.");
   linked = host;

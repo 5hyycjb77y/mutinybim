@@ -47,6 +47,7 @@ function sourceDownload(model: string, ref: IfcReference) {
 export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: ManagedFiles) {
   let busy = false;
   // A link has no row until its file is converted, so an empty list read while one is being added isn't the whole answer.
+  // Only this process knows: while two overlap in a deploy, the other can still read no links until the row is saved.
   const adding: string[] = [];
   function whileAdding<Rest extends unknown[], T>(work: (model: string, ...rest: Rest) => Promise<T>) {
     return async (model: string, ...rest: Rest) => {

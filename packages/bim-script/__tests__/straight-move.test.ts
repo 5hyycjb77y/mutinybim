@@ -380,12 +380,13 @@ it("geometryKey does not depend on the host's collation", () => {
   }
 });
 
-it("the receipt names a render mesh and site context massing it does not sweep", () => {
+it("the receipt names a render mesh and the site context it does not sweep", () => {
   const base = bay(400);
   const jaw = base.elements.jaw as Extract<BimElement, { kind: "part_type" }>;
   const withAsset: ModelState = { ...base, elements: { ...base.elements,
     jaw: { ...jaw, definition: { ...jaw.definition, visualAsset: { uri: "/assets/jaw.glb" } } } as BimElement,
-    site: rec("site", "site", { basePoint: { x: 0, y: 0 }, visualContext: { surroundingMassing: [{ id: "block" }] } }),
+    site: rec("site", "site", { basePoint: { x: 0, y: 0 }, visualContext: { surroundingMassing: [{ id: "block" }],
+      scatterGroups: [{ id: "trees", assetId: "tree", instances: [{ x: 0, y: 0 }] }] } }),
   } };
   const plain = checkStraightMove(base, request, NATIVE_ONLY);
   const a = checkStraightMove(withAsset, request, NATIVE_ONLY);
@@ -394,6 +395,7 @@ it("the receipt names a render mesh and site context massing it does not sweep",
   expect(a.contacts).toEqual(plain.contacts);
   expect(a.coverage.find(c => c.id === "carriage")?.reason).toBe("placed-boxes; render-asset-not-swept");
   expect(a.coverage).toContainEqual({ id: "site/context-massing", grade: "reference", reason: "site-context-massing-not-swept" });
+  expect(a.coverage).toContainEqual({ id: "site/context-scatter", grade: "reference", reason: "site-context-scatter-not-swept" });
   // Receipt notes only: neither is geometry, so the travel basis is unchanged.
   expect(a.basis.geometryKey).toBe(plain.basis.geometryKey);
 });
