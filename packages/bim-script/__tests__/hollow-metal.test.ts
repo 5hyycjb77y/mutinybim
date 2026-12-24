@@ -6,8 +6,9 @@
  */
 // SPDX-License-Identifier: Apache-2.0
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type PartInstance, type PartTypeElement, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, openingWrapOf, withUpgradePolicy, type Command, type ModelState, type PartInstance, type PartTypeElement, type Revision } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { readHollowMetal } from "@permitzip/bim-pack-architecture";
 import { building, defineScript, equipment, resolveValues, runScript, searchReference, sliceModel, units, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
@@ -40,6 +41,14 @@ const refusal = async (spec: HollowMetalFrameSpec, model = metric()): Promise<st
   exec(model, layout((ctx) => { building.hollowMetalFrame(ctx, spec); })).then(() => "", (error: unknown) => (error instanceof Error ? error.message : String(error)));
 const typesOf = (model: ModelState) => Object.values(model.elements).filter((e): e is PartTypeElement => e.kind === "part_type");
 const partsOf = (model: ModelState) => Object.values(model.elements).filter((e): e is PartInstance => e.kind === "part");
+/** What a clash check says of the frames standing in their walls. */
+const clashes = (model: ModelState) => {
+  const frames = new Set<string>(partsOf(model).filter((p) => { const type = model.elements[p.typeId]; return type?.kind === "part_type" && openingWrapOf(type.definition); }).map((p) => p.id));
+  expect(frames.size).toBeGreaterThan(0);
+  const engine = new LintEngine();
+  engine.build(model, []);
+  return engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).filter((f) => f.rule.startsWith("clash-") && f.elementIds.some((id) => frames.has(id))).map((f) => `${f.rule}: ${f.message}`);
+};
 const openingIn = (model: ModelState, id: string) => {
   const type = model.elements[id];
   if (type?.kind !== "part_type") throw new Error(`${id} isn't a part type`);
@@ -86,6 +95,46 @@ it("changes what is placed when it is called again with the same id, and does no
   expect(after.members.HJ.preps.map((p) => p.cut)).toEqual(before.members.HJ.preps.map((p) => p.cut));
 });
 
+it("makes a door of another size, with hinges to suit", async () => {
+  const { model } = await exec(empty(), layout((ctx) => { building.hollowMetalFrame(ctx, { id: "tall", mark: "T", leafWidth: units.ft(4), leafHeight: units.ft(8) }); }));
+  // 4 ft and 8 ft, and 76 and 48 more for the hole.
+  expect(openingIn(model, "tall")).toMatchObject({ size: { holeWidth: 1295.2, holeHeight: 2486.4 }, opening: { leaf: { widthMm: 1219.2, heightMm: 2438.4, thicknessMm: 45 }, hinges: { centresMm: [250, 901, 1553, 2204.4] } } });
+});
+
+it("deletes a piece the frame no longer has, with what was laid out of it, and says so", async () => {
+  let info: HollowMetalFrameInfo | undefined;
+  const frame = (spec: Partial<HollowMetalFrameSpec>, lay: boolean) => layout((ctx, level) => {
+    info = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", ...spec });
+    if (lay) info.pieces.forEach((p, i) => { equipment.place(ctx, { level, type: p.type, mark: p.mark, at: { x: mm(0), y: mm(5000 + i * 500) } }); });
+  });
+  const first = await exec(metric(), frame({}, true));
+  expect(info?.notes.join()).not.toMatch(/deleted|is new/);
+  const without = await exec(first.model, frame({ closer: false }, false));
+  expect(info?.pieces.map((p) => p.mark)).not.toContain("HM-1-P3");
+  expect(info?.notes).toEqual(expect.arrayContaining([expect.stringMatching(/^This frame no longer has a .*P3.*, so that piece was deleted, with 1 laid flat\.$/)]));
+  expect(partsOf(first.model).filter((p) => p.mark === "HM-1-P3")).toHaveLength(1);
+  expect(partsOf(without.model).map((p) => p.mark).sort()).toEqual(info?.pieces.map((p) => p.mark).sort());
+  expect(typesOf(without.model).map((t) => t.id).sort()).toEqual(["hm", "hm-apart", ...(info?.pieces ?? []).map((p) => p.type)].sort());
+  // Nothing more to do the second time.
+  await expect(exec(without.model, frame({ closer: false }, false))).rejects.toThrow("The script made no edits");
+  // Back again, the plate is there to place, and it says to.
+  const back = await exec(without.model, frame({}, false));
+  expect(typesOf(back.model).map((t) => t.id)).toContain("hm-p3");
+  expect(info?.notes).toContain("HM-1-P3 is new on this frame. Lay it flat too, or a cut list misses it.");
+});
+
+it("stands in the wall and the hole it asks for with no clash, whatever its size and hand", async () => {
+  for (const spec of [{}, { hand: "RHR" as const, wall: mm(190) }, { leafWidth: mm(1220), leafHeight: mm(2438), face: mm(60) }]) {
+    const { model } = await exec(empty(), layout((ctx, level) => {
+      const frame = building.hollowMetalFrame(ctx, { mark: "HM-1", ...spec }), y = frame.wallCenter;
+      const wall = building.wall(ctx, { level, from: { x: mm(-1500), y }, to: { x: mm(1500), y }, thickness: spec.wall ?? mm(124), height: mm(3000) });
+      building.wallOpening(ctx, { wall, along: mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: mm(0) });
+      equipment.place(ctx, { level, type: frame.opening, mark: "HM-1", at: { x: mm(0), y: mm(0) } });
+    }));
+    expect({ spec, clashes: clashes(model) }).toEqual({ spec, clashes: [] });
+  }
+});
+
 it("refuses in words", async () => {
   expect(await refusal({ mark: "HM-1", depth: mm(150), wall: mm(130) })).toMatch(/building\.hollowMetalFrame: HM-1 can't be made\. The throat is 124 mm, and a 130 mm wall needs 134 mm .* Make the frame 10 mm deeper or the wall 10 mm thinner\./);
   // A model in feet and inches hears it in inches.
@@ -94,8 +143,36 @@ it("refuses in words", async () => {
   // A thin wall leaves no flat steel for the closer's plate. Leaving the plate out is the way on.
   expect(await refusal({ mark: "HM-1", wall: mm(92) })).toMatch(/closer plate is 56 mm wide/);
   expect(await refusal({ mark: "HM-1", wall: mm(92), closer: false })).toBe("");
-  expect(await refusal({ mark: "HM-1", wall: units.of("force", 3, "lbf") })).toMatch(/wall is a length such as units\.mm\(124\)/);
+  expect(await refusal({ mark: "HM-1", wall: units.of("force", 3, "lbf") })).toMatch(/`wall` is a length such as units\.mm\(124\); the value given is a force/);
   expect(await refusal({ mark: "HM-1", thickness: mm(3) } as HollowMetalFrameSpec)).toMatch(/thickness/);
+  // The words name the input, in the model's own units.
+  expect(await refusal({ mark: "HM-1", steel: mm(9) })).toContain("The steel's thickness is 9 mm, and it can't be more than 6 mm. Make it smaller.");
+  expect(await refusal({ mark: "HM-1", steel: mm(9) }, empty())).toContain('The steel\'s thickness is 0.354", and it can\'t be more than 0.236". Make it smaller.');
+  expect(await refusal({ mark: "HM-1", leafWidth: mm(-3) })).toContain("The leaf's width is -3 mm, and it can't be less than 300 mm. Make it bigger.");
+});
+
+// A script that worked a size out wrong hands over a null, a zero or a bare number. None of them is the 124 mm wall it would have been given.
+it.each<[string, unknown, RegExp]>([
+  ...(["wall", "steel", "depth", "throat", "face", "leafWidth", "leafHeight"] as const).flatMap((key): [string, unknown, RegExp][] =>
+    [null, 0, "", Number.NaN, 190, "190", false].map((value) => [key, value, new RegExp(`\\\`${key}\\\` is a length with its unit, such as units\\.mm`)])),
+  ["wall", { kind: "length", value: "0.19" }, /`wall` is a length with no number in it \("0\.19"\)/],
+  ["wall", { kind: "length", value: Number.NaN }, /`wall` is a length with no number in it/],
+  ["wall", { kind: "length", value: null }, /`wall` is a length with no number in it/],
+  ["wall", units.mm(0), /The wall's thickness is 0 mm\. Make it more than zero\./],
+  ["depth", units.mm(0), /The frame's depth is 0 mm\. Make it more than zero\./],
+  ...[null, 0, "", "false", "true"].map((value): [string, unknown, RegExp] => ["closer", value, /`closer` is true or false/]),
+  ...[null, 0, "", "left"].map((value): [string, unknown, RegExp] => ["hand", value, /The hand is .*\. Use LH, RH, LHR or RHR\./]),
+  ...[null, 0, "", "brick"].map((value): [string, unknown, RegExp] => ["wallKind", value, /The kind of wall is .*\. Use .* or .*\./]),
+  ...[null, 0, "", " "].map((value): [string, unknown, RegExp] => ["mark", value, /give the frame a `mark`/]),
+  ...[null, 0, ""].map((value): [string, unknown, RegExp] => ["id", value, /`id` is text/]),
+])("never makes the usual frame from a bad %s: %j", async (key, value, words) => {
+  const spec: unknown = { mark: "HM-1", [key]: value };
+  expect(await refusal(spec as HollowMetalFrameSpec)).toMatch(words);
+});
+
+it("takes an input left undefined as left out", async () => {
+  const { model } = await exec(empty(), layout((ctx) => { building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", hand: undefined, wall: undefined, wallKind: undefined, steel: undefined, closer: undefined, depth: undefined }); }));
+  expect(openingIn(model, "hm")).toMatchObject({ size: { depth: 154 }, opening: { hand: "LHR", closer: { fromHingeMm: expect.any(Number) } } });
 });
 
 it("runs the example: one change moves the door, the frame apart and the steel to cut", async () => {
@@ -110,7 +187,8 @@ it("runs the example: one change moves the door, the frame apart and the steel t
   expect(reported("Preps that moved")).toEqual([]);
   expect(openingIn(model, "example-hollow-metal").opening.wall.thicknessMm).toBe(190);
   expect(partsOf(model)).toHaveLength(28);
-  const view = Object.values(model.elements).find((e) => e.kind === "view" && e.name === "Cut list, EX-HM7");
+  expect(clashes(model)).toEqual([]);
+  const view = Object.values(model.elements).find((e) => e.kind === "view" && e.name === "Cut list, one EX-HM7 frame");
   if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("No cut list");
   const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId: view.id, revision: model.revision }).rows();
   const cells = (heading: RegExp) => Array.from<unknown>(rows.values.get(rows.columns.find((c) => heading.test(c.heading))?.id ?? "")?.values ?? []);
@@ -120,9 +198,10 @@ it("runs the example: one change moves the door, the frame apart and the steel t
 });
 
 it("runs the example with other inputs", async () => {
-  const { output, model } = await exec(empty(), frameExample, { hand: "RHR", wall: 0.15, changed_wall: 0.15, face: 0.06 });
-  expect(openingIn(model, "example-hollow-metal")).toMatchObject({ h: -1, size: { depth: 180, frameWidth: 1041 }, opening: { hand: "RHR", profile: { faceMm: 60 } } });
+  const { output, model } = await exec(empty(), frameExample, { hand: "RHR", wall: 0.15, changed_wall: 0.15, leaf_width: 0.76, leaf_height: 2.438, face: 0.06 });
+  expect(openingIn(model, "example-hollow-metal")).toMatchObject({ h: -1, size: { depth: 180, frameWidth: 886, holeHeight: 2496 }, opening: { hand: "RHR", profile: { faceMm: 60 } } });
   expect(output.report?.[0]?.label).toBe("One change, a 150 mm wall to 150 mm");
+  expect(clashes(model)).toEqual([]);
 });
 
 it.each(["hollow metal frame", "door frame shop drawing", "flat blank bend allowance"])("is found by asking for: %s", (query) => {

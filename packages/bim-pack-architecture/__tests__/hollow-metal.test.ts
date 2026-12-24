@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 import {
-  HOLLOW_METAL_DEFAULT as DEFAULT, hollowMetalDetail, hollowMetalKeySide, hollowMetalLatch, hollowMetalOpeningSchema,
+  HOLLOW_METAL_DEFAULT as DEFAULT, hollowMetalDetail, hollowMetalForLeaf, hollowMetalKeySide, hollowMetalLatch, hollowMetalOpeningSchema,
   type HollowMetalDetail, type HollowMetalOpening, type HollowMetalPrep, type MemberId, type Pt,
 } from "../src/hollow-metal";
 
@@ -480,6 +480,31 @@ describe("changing one input", () => {
   });
 });
 
+describe("a leaf of another size", () => {
+  const forLeaf = (width: number, height: number) => {
+    const result = hollowMetalDetail(hollowMetalForLeaf(DEFAULT, width, height));
+    if (!result.ok) throw new Error(result.problems.join(" "));
+    return result.detail;
+  };
+  it("is the same opening at the size it had", () => {
+    expect(hollowMetalForLeaf(DEFAULT, DEFAULT.leaf.widthMm, DEFAULT.leaf.heightMm)).toEqual(DEFAULT);
+    expect(hollowMetalForLeaf(DEFAULT, 1000, DEFAULT.leaf.heightMm)).toEqual({ ...DEFAULT, leaf: { ...DEFAULT.leaf, widthMm: 1000 } });
+  });
+  it.each([
+    // The top hinge stays 234 below the leaf's top: 2134 - 1900. One hinge for each 762 up the leaf, rounded up.
+    [1220, 2438, [250, 901, 1553, 2204], [250, 1250, 2204]], [760, 1981, [250, 999, 1747], [250, 1250, 1747]], [600, 1500, [250, 1266], [250, 1266]],
+  ])("%d x %d", (width, height, hinges, silencers) => {
+    const { opening, size } = forLeaf(width, height);
+    expect([opening.hinges.centresMm, opening.silencersMm]).toEqual([hinges, silencers]);
+    // 38 of hole each side of the leaf, and 48 over it, as at the usual size.
+    expect([size.holeWidth, size.holeHeight]).toEqual([width + 76, height + 48]);
+    expect(opening.lock).toEqual(DEFAULT.lock);
+  });
+  it("leaves a height nobody can make for the checks to refuse", () => {
+    for (const height of [0, -1, Number.NaN, Infinity, 20_000]) expect(hollowMetalDetail(hollowMetalForLeaf(DEFAULT, 915, height)).ok).toBe(false);
+  });
+});
+
 describe("what it refuses, and the words for it", () => {
   it.each<[string, Loose, string | RegExp]>([
     ["a wall too thick for the frame", { jamb: { by: "depth", depthMm: 150 }, wall: { thicknessMm: 130 } }, "The throat is 124 mm, and a 130 mm wall needs 134 mm (2 mm clear each side). Make the frame 10 mm deeper or the wall 10 mm thinner."],
@@ -500,9 +525,13 @@ describe("what it refuses, and the words for it", () => {
     ["a silencer off the top", { silencersMm: [250, 2140] }, "Silencer 2 runs off the end of the strike jamb."],
     ["a lock off the top", { lock: { leverMm: 2000 } }, "The lock runs past the top of the leaf."],
     ["no room behind the face", { profile: { engageMm: 45 } }, /^The wall runs 45 mm into a 50 mm face/],
-    ["a size that isn't one", { gapMm: Number.NaN }, /^gapMm: /],
-    ["a hand that isn't one", { hand: "left" as "LH" }, /^hand: /],
-    ["a word it doesn't know", { frameColor: "red" } as Loose, /frameColor/],
+    ["a size that isn't one", { gapMm: Number.NaN }, "The gap round the leaf has to be a number."],
+    ["a hand that isn't one", { hand: "left" as "LH" }, 'The hand is "left". Use LH, RH, LHR or RHR.'],
+    ["a word it doesn't know", { frameColor: "red" } as Loose, 'The opening has no input called "frameColor". Take it out.'],
+    ["a hinge lower than the floor", { hinges: { centresMm: [250, -5] } }, "The hinge's height, number 2, is -5 mm. Make it more than zero."],
+    ["no hinges", { hinges: { centresMm: [] } }, "There has to be at least 1 hinge."],
+    ["steel nobody folds", { steel: { thicknessMm: 9 } }, "The steel's thickness is 9 mm, and it can't be more than 6 mm. Make it smaller."],
+    ["no mark", { mark: "" }, "The mark is empty. Give one, such as HM-1."],
   ])("%s", (_, patch, words) => {
     const problems = refused(patch);
     if (typeof words === "string") expect(problems).toContain(words);
@@ -517,12 +546,14 @@ describe("what it refuses, and the words for it", () => {
     const deeper = Number(/frame ([\d.]+)" deeper/.exec(inches.problems.join())?.[1]);
     expect(deeper).toBeCloseTo(10 / 25.4, 2);
     expect(hollowMetalDetail({ ...tight, jamb: { by: "depth", depthMm: 150 + deeper * 25.4 } }, "imperial").ok).toBe(true);
+    const thick = hollowMetalDetail({ ...DEFAULT, steel: { ...DEFAULT.steel, thicknessMm: 25.4 } }, "imperial");
+    expect(thick.ok ? [] : thick.problems).toEqual([expect.stringMatching(/^The steel's thickness is 1", and it can't be more than 0\.\d+"\. Make it smaller\.$/)]);
     expect(hollowMetalDetail(DEFAULT, "imperial")).toEqual({ ok: true, detail: expect.objectContaining({ size: worked({}).size }) });
   });
 
   it("lists every problem it finds, not only the first", () => {
     expect(refused({ jamb: { by: "depth", depthMm: 150 }, wall: { thicknessMm: 130 }, hinges: { pinProudMm: 5, centresMm: [250, 1075, 2100] } })).toHaveLength(3);
-    expect(refused({ gapMm: -1, leaf: { widthMm: 0 } })).toEqual([expect.stringMatching(/^leaf\.widthMm: /), expect.stringMatching(/^gapMm: /)]);
+    expect(refused({ gapMm: -1, leaf: { widthMm: 0 } })).toEqual(["The leaf's width is 0 mm, and it can't be less than 300 mm. Make it bigger.", "The gap round the leaf is -1 mm. Make it more than zero."]);
   });
 
   it("gives advice that works", () => {

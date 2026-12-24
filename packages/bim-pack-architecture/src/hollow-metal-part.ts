@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { partDefinition, type PartInteraction, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { OPENING_WRAP_OFFSET, OPENING_WRAP_PARAMS, partDefinition, type PartInteraction, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 import { hollowMetalDetail, hollowMetalKeySide, hollowMetalLatch, type FoldedCut, type HollowMetalDetail, type HollowMetalFitting, type HollowMetalPrep, type HollowMetalResult, type MemberId, type Pt } from "./hollow-metal";
 
@@ -15,7 +15,8 @@ import { hollowMetalDetail, hollowMetalKeySide, hollowMetalLatch, type FoldedCut
 export const HOLLOW_METAL_FRAME_GROUP = "Hollow metal frame";
 /** The opening as JSON, on the opening's type. */
 export const HOLLOW_METAL_DATA_PARAM = "hm_data";
-export const HOLLOW_METAL_BODY = { leaf: "leaf" } as const;
+/** The hinge jamb is the piece that stands still: everything else is fixed to it or swings from it. */
+export const HOLLOW_METAL_BODY = { hingeJamb: "ground", leaf: "leaf" } as const;
 
 type Axis = "x" | "y" | "z";
 type Joint = PartModel3["joints"][number];
@@ -282,22 +283,21 @@ const definition = (fields: Pick<PartTypeDefinition, "typeName" | "description" 
 
 /** The frame and its door, set up: the leaf swings with `open_deg`. */
 export function hollowMetalOpeningType(detail: HollowMetalDetail): PartTypeDefinition {
-  const { h, size: { halfRabbet: J, depth }, opening } = detail, { stopMm, rabbetMm, rabbet2Mm } = opening.profile;
-  const soffitMiddle = (rabbetMm + depth - rabbet2Mm) / 2;
+  const { h, size, opening } = detail;
+  /** The hole and the wall it is made for, so a check asks for that hole and not one as big as the frame. */
+  const wrap = { opening_wrap_width: size.holeWidth, opening_wrap_height: size.holeHeight, opening_wrap_lap: opening.profile.engageMm, opening_wrap_throat: size.throat, opening_wrap_offset: size.wallY };
   const states: PartInteraction["states"] = [{ name: "Closed", action: "Close", values: { open_deg: 0 } }, { name: "Open", action: "Open", values: { open_deg: 90 } }];
   const door = { name: "Door", trigger: "use", seconds: 1.2, states } as const;
   return definition({
     typeName: opening.mark,
     description: `A hollow metal frame and leaf worked from one set of inputs, kept in ${HOLLOW_METAL_DATA_PARAM}. To change a size, work it again from new inputs: editing that text here doesn't redraw it. Sizes are typical, to check with the shop.`,
-    typeParams: [{ name: HOLLOW_METAL_DATA_PARAM, label: "Opening inputs", kind: "text", maxLength: 65_536 }],
-    typeValues: { [HOLLOW_METAL_DATA_PARAM]: JSON.stringify(opening) },
+    typeParams: [{ name: HOLLOW_METAL_DATA_PARAM, label: "Opening inputs", kind: "text", maxLength: 65_536 }, ...OPENING_WRAP_PARAMS, OPENING_WRAP_OFFSET],
+    typeValues: { [HOLLOW_METAL_DATA_PARAM]: JSON.stringify(opening), ...wrap },
     instanceParams: [{ name: "open_deg", label: "Leaf open", kind: "angle", min: 0, max: 90, default: 0 }],
     // The lever is what people face, and it is a body of its own.
     interactions: [{ id: "leaf", body: HOLLOW_METAL_BODY.leaf, ...door }, { id: "lever", body: "leaf_hardware", ...door }],
     model: mechanism("hollow_metal_opening", h, [
-      // A part needs a fixed solid. This one is out of sight, behind the hinge jamb's soffit.
-      { id: "ground", name: "Fixed point inside the hinge jamb, not part of the frame", solids: [{ axis: "z", from: 5, to: 15, outline: box(-J, soffitMiddle - 5, -J + stopMm / 2, soffitMiddle + 5), material: "part.plate" }] },
-      { id: "HJ", name: "Hinge jamb", solids: memberSolids(detail, "HJ", "part.frame") },
+      { id: HOLLOW_METAL_BODY.hingeJamb, name: "Hinge jamb", solids: memberSolids(detail, "HJ", "part.frame") },
       { id: "SJ", name: "Strike jamb", solids: memberSolids(detail, "SJ", "part.frame") },
       { id: "HD", name: "Head", solids: memberSolids(detail, "HD", "part.frame") },
       // Each a body of its own, so a section shows the line between a hinge, its shims and its plate.

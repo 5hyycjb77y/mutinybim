@@ -55,16 +55,15 @@ const flatScale = ({ profile }: HollowMetalDetail) => (profile.blankWidth > 340 
 const words = (n: number, digits = 2) => String(Number(n.toFixed(digits)) + 0);
 
 type Direction = "horizontal" | "vertical";
-/** The distance between two points in words. A native dimension prints feet and inches in this model, so the words are worked from the points it is drawn to. */
-export const measuredWords = (a: XY, b: XY, direction: Direction) => words(Math.abs(direction === "horizontal" ? b.x - a.x : b.y - a.y));
-
-/** A dimension on a view, in millimeters. Paper offset from `a`: + is down for a horizontal one and left for a vertical one. */
+/** Shop sizes are millimeters whatever this model's units are. The dimension still measures its own points. */
+const SHOP_MM = { units: "mm", roundTo: 0.01, fixedUnits: true } as const;
+/** A dimension on a view. Paper offset from `a`: + is down for a horizontal one and left for a vertical one. */
 type MmDim = (a: XY, b: XY, direction: Direction, offsetMm: number, prefix?: string) => Command;
 function mmDims(viewId: string): MmDim {
   let n = 0;
   return (a, b, direction, offsetMm, prefix) => ({
     type: "add_drawing_item", itemId: `dim-${viewId.replace("view-", "")}-${++n}`, ownerId: viewId, shape: "dimension", points: [a, b],
-    dim: { kind: "linear", direction, offsetMm, textOverride: `${prefix ? `${prefix} ` : ""}${measuredWords(a, b, direction)}` },
+    dim: { kind: "linear", direction, offsetMm, ...(prefix ? { prefix: `${prefix} ` } : {}), style: SHOP_MM },
   });
 }
 const viewText = (viewId: string, key: string, point: XY, text: string): Command => ({ type: "add_drawing_item", itemId: `text-${viewId.replace("view-", "")}-${key}`, ownerId: viewId, shape: "text", points: [point], text, textSize: 2.4 });
@@ -433,7 +432,7 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
       walkProfile: ON_FOOT,
     },
     { type: "set_view_properties", viewId: VIEW.walk, props: { ...show, visualStyle: "shaded_edges" } },
-    { type: "create_view", viewId: VIEW.cut, name: "Cut list", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...HOLLOW_METAL_CUT_LIST, name: `CUT LIST, ${opening.mark}` } } },
+    { type: "create_view", viewId: VIEW.cut, name: "Cut list", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...HOLLOW_METAL_CUT_LIST, name: `CUT LIST, ONE ${opening.mark} FRAME` } } },
 
     { type: "create_sheet", sheetId, number: "G-458", name: "HOLLOW METAL FRAME, SHOP DRAWING", discipline: "general", group: "Coordination", sortOrder: 8458 },
     { type: "place_viewport", viewportId: "vp-g458-elevation", sheetId, viewId: VIEW.elevation, center: { x: h === 1 ? 114 : 131, y: 158 }, scale: 10 },

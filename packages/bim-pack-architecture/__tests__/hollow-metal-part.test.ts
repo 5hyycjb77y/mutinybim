@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // The hollow metal opening in 3D. Each check reads the solids or the joints, and compares them with numbers worked by hand or with the detail the blanks come from.
 import { MeshCache, type TriangleMesh } from "@permitzip/bim-geometry";
-import { partBodyMeshes, partBodyPoses, PartPlay, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, type ParamValue, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { openingWrapOf, partBodyMeshes, partBodyPoses, PartPlay, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, type ParamValue, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import manifoldModule, { type Manifold, type ManifoldToplevel } from "manifold-3d";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { HOLLOW_METAL_DEFAULT, hollowMetalDetail, type HollowMetalDetail, type HollowMetalOpening } from "../src/hollow-metal";
@@ -57,6 +57,9 @@ function through(def: PartTypeDefinition, values: Values, around: readonly { rea
   }));
   return found;
 }
+
+/** The opening's three members, and what each is called in the frame drawn apart. */
+const OPENING_MEMBERS = new Map([[HOLLOW_METAL_BODY.hingeJamb, "HJ"], ["SJ", "SJ"], ["HD", "HD"]]);
 
 /** Degrees open: tiny steps while the latch leaves the strike, then every 2. */
 const SWING = [0, 0.01, 0.025, 0.04, 0.05, 0.1, 0.25, 0.5, 1, 1.5, ...Array.from({ length: 45 }, (_, i) => 2 * (i + 1))];
@@ -158,8 +161,8 @@ it("leaves the leaf, hinges and strike where they were when the wall changes, an
     const other = thick!.find((b) => b.id === id)!.solid;
     if (["leaf", "leaf_hardware", "latch"].includes(id)) expect(same(solid, other)).toBeLessThan(SHARED_MM3);
     // The clips run the depth of the frame, so only the parts that take hardware are compared for the fittings.
-    if (["HJ", "SJ", "HD"].includes(id)) expect(same(solid.intersect(front), other.intersect(front))).toBeLessThan(SHARED_MM3);
-    if (["HJ", "SJ", "HD"].includes(id)) expect(same(solid, other)).toBeGreaterThan(1000);
+    if (OPENING_MEMBERS.has(id)) expect(same(solid.intersect(front), other.intersect(front))).toBeLessThan(SHARED_MM3);
+    if (OPENING_MEMBERS.has(id)) expect(same(solid, other)).toBeGreaterThan(1000);
   }
   for (const z of [250, 1075, 1900]) {
     const hinge = block([-466, -452], [-20, 42], [z - 57, z + 57]);
@@ -180,13 +183,30 @@ it("lines up each prep in the frame with its mate in the leaf, in height and fro
   }
 });
 
+it("stands on its hinge jamb, with no steel in it that isn't on the frame, the leaf or the hardware", () => {
+  const detail = worked(), def = hollowMetalOpeningType(detail);
+  // The piece that stands still is the whole jamb: as big as it is, and as heavy as its blank less the mitre and the preps.
+  const jamb = solids(def, { open_deg: 0 }).find(({ id }) => id === HOLLOW_METAL_BODY.hingeJamb);
+  expect((jamb?.solid.volume() ?? 0) * 7850e-9).toBeGreaterThan(detail.members.HJ.massKg * 0.93);
+});
+
+it("says the hole it wraps, how far, and the wall its throat takes", () => {
+  // By hand: a 991 x 2182 hole, 15 of wall each side of it in the frame, 128 of throat with its middle 77 back.
+  const { size, opening } = worked();
+  expect(openingWrapOf(hollowMetalOpeningType(worked()))).toEqual({ widthMm: 991, heightMm: 2182, lapMm: 15, throatMm: 128, offsetMm: 77 });
+  expect((size.frameWidth - size.holeWidth) / 2).toBeCloseTo(opening.profile.engageMm, 9);
+  expect(size.frameHeight - size.holeHeight).toBeCloseTo(opening.profile.engageMm, 9);
+  // Drawn apart it stands in no wall.
+  expect(openingWrapOf(hollowMetalApartType(worked()))).toBeNull();
+});
+
 it("cuts every prep right through the steel, and fills it with its hardware", () => {
   const all = new Map(solids(hollowMetalOpeningType(worked()), { open_deg: 0 }).map(({ id, solid }) => [id, solid]));
   const has = (id: string, probe: Manifold) => all.get(id)!.intersect(probe).volume();
   for (const z of [250, 1075, 1900]) {
     // The rabbet's steel is 1.6 thick at x -462.1 to -460.5. None is left in the seat, and there is some beside it.
-    expect(has("HJ", block([-462.1, -460.5], [5, 40], [z - 56, z + 56]))).toBeLessThan(0.1);
-    expect(has("HJ", block([-462.1, -460.5], [5, 40], [z + 60, z + 70]))).toBeCloseTo(1.6 * 35 * 10, 0);
+    expect(has(HOLLOW_METAL_BODY.hingeJamb, block([-462.1, -460.5], [5, 40], [z - 56, z + 56]))).toBeLessThan(0.1);
+    expect(has(HOLLOW_METAL_BODY.hingeJamb, block([-462.1, -460.5], [5, 40], [z + 60, z + 70]))).toBeCloseTo(1.6 * 35 * 10, 0);
     expect(has("hinges", block([-462.1, -460.5], [5, 40], [z - 56, z + 56]))).toBeCloseTo(1.6 * 35 * 112, 0);
     expect(has("leaf", block([-457.4, -454.4], [5, 40], [z - 56, z + 56]))).toBeLessThan(0.1);
     expect(has("leaf_hardware", block([-457.4, -454.4], [5, 40], [z - 56, z + 56]))).toBeCloseTo(3 * 35 * 112, 0);
@@ -216,8 +236,9 @@ it("comes apart with nothing touching, and goes back to the frame it was", () =>
     expect(through(apart, { apart: 1 })).toEqual([]);
     const together = new Map(solids(apart, { apart: 0 }).map(({ id, solid }) => [id, solid]));
     for (const { id, solid } of solids(hollowMetalOpeningType(detail), {})) {
-      const same = together.get(id);
-      if (!["HJ", "SJ", "HD"].includes(id)) continue;
+      const member = OPENING_MEMBERS.get(id);
+      if (!member) continue;
+      const same = together.get(member);
       expect(solid.subtract(same!).volume() + same!.subtract(solid).volume()).toBeLessThan(SHARED_MM3);
     }
   }

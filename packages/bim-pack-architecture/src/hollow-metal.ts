@@ -62,6 +62,30 @@ export const HOLLOW_METAL_DEFAULT: HollowMetalOpening = {
   closer: { fromHingeMm: 301.5, fromPullFaceMm: 82 },
 };
 
+/** One hinge for each of these up the leaf, and never fewer than two. The common rule is one for every 30 in. */
+const LEAF_PER_HINGE = 762;
+const LEAST_SILENCERS_APART = 100;
+
+/**
+ * The same opening with a leaf of another size. Its lowest hinge stays where it was from the floor and its highest
+ * from the leaf's top, with the rest evenly between, and a taller leaf gets more. A silencer goes level with the
+ * highest hinge. The lock and the lower silencers stay where they were. Typical places, to check with the shop.
+ */
+export function hollowMetalForLeaf(opening: HollowMetalOpening, widthMm: number, heightMm: number): HollowMetalOpening {
+  const { leaf, hinges, silencersMm } = opening, sized = { ...opening, leaf: { ...leaf, widthMm, heightMm } };
+  // A height nobody can make is left for the checks to refuse.
+  if (heightMm === leaf.heightMm || !(heightMm > 0 && heightMm <= LONGEST)) return sized;
+  const up = (z: number) => Math.round((z + heightMm - leaf.heightMm) * 1e6) / 1e6;
+  const low = Math.min(...hinges.centresMm), high = up(Math.max(...hinges.centresMm));
+  const spaces = Math.max(2, Math.ceil(heightMm / LEAF_PER_HINGE)) - 1;
+  const top = up(Math.max(...silencersMm));
+  return {
+    ...sized,
+    hinges: { ...hinges, centresMm: Array.from({ length: spaces + 1 }, (_, i) => (i === spaces ? high : Math.round(low + ((high - low) * i) / spaces))) },
+    silencersMm: silencersMm.length ? [...silencersMm.filter((z) => z < Math.max(...silencersMm) && z < top - LEAST_SILENCERS_APART), top] : [],
+  };
+}
+
 const LONGEST = 10_000;
 const between = (low: number, high: number) => z.number().min(low).max(high);
 const upTo = (high: number) => z.number().positive().max(high);
@@ -87,6 +111,41 @@ export const hollowMetalOpeningSchema: z.ZodType<HollowMetalOpening> = z.strictO
   silencersMm: z.array(length).max(8),
   closer: z.strictObject({ fromHingeMm: length, fromPullFaceMm: length }).nullable(),
 });
+
+/** Each input as a person says it. */
+const INPUT_WORDS: Readonly<Record<string, string>> = {
+  mark: "mark", hand: "hand", gapMm: "gap round the leaf", silencersMm: "silencer's height",
+  "leaf.widthMm": "leaf's width", "leaf.heightMm": "leaf's height", "leaf.thicknessMm": "leaf's thickness", "leaf.undercutMm": "undercut", "leaf.lockBevel": "lock edge's bevel",
+  "wall.kind": "kind of wall", "wall.thicknessMm": "wall's thickness", "jamb.depthMm": "frame's depth", "jamb.throatMm": "throat",
+  "steel.thicknessMm": "steel's thickness", "steel.insideRadiusMm": "bend's inside radius", "steel.kFactor": "k-factor",
+  "profile.returnMm": "return", "profile.faceMm": "frame's face", "profile.rabbetMm": "rabbet", "profile.stopMm": "stop", "profile.rabbet2Mm": "push-side rabbet", "profile.wallGapMm": "gap beside the wall", "profile.engageMm": "run of the wall into the frame",
+  "hinges.centresMm": "hinge's height", "hinges.heightMm": "hinge's length", "hinges.seatMm": "hinge seat's width", "hinges.leafMm": "hinge leaf's thickness", "hinges.pinProudMm": "hinge pin's distance out",
+  "lock.leverMm": "lever's height", "lock.backsetMm": "backset", "lock.boltUpMm": "bolt's height over the lever",
+  "closer.fromHingeMm": "closer's distance from the hinge side", "closer.fromPullFaceMm": "closer's distance from the pull face",
+};
+const either = (options: readonly unknown[]): string => (options.length < 2 ? options.join("") : `${options.slice(0, -1).join(", ")} or ${String(options.at(-1))}`);
+
+/** What is wrong with one input, in words, and what it can be. */
+function inputProblem(issue: z.core.$ZodIssue, input: unknown, say: (mm: number) => string): string {
+  const names = issue.path.filter((key) => typeof key === "string"), which = issue.path.find((key) => typeof key === "number"), key = names.join(".");
+  const given = issue.path.reduce<unknown>((at, step) => (typeof at === "object" && at !== null ? (at as Readonly<Record<PropertyKey, unknown>>)[step] : undefined), input);
+  const name = INPUT_WORDS[key] ?? key, The = name ? `The ${name}${typeof which === "number" ? `, number ${which + 1},` : ""}` : "The opening";
+  const size = (n: unknown): string => (typeof n !== "number" && typeof n !== "bigint" ? String(n) : key.endsWith("Mm") ? say(Number(n)) : String(n));
+  switch (issue.code) {
+    case "unrecognized_keys": return `${The} has no input called ${issue.keys.map((one) => `"${one}"`).join(" or ")}. Take it out.`;
+    case "invalid_value": return given === undefined ? `${The} is missing. Use ${either(issue.values)}.` : `${The} is ${JSON.stringify(given)}. Use ${either(issue.values)}.`;
+    case "invalid_type": return given === undefined ? `${The} is missing.` : issue.expected === "number" ? `${The} has to be a number.` : `${The} can't be read: it has to be ${issue.expected === "string" ? "text" : `an ${issue.expected}`}.`;
+    case "too_small":
+      if (issue.origin === "string") return `${The} is empty. Give one, such as HM-1.`;
+      if (issue.origin === "array") return `There has to be at least ${String(issue.minimum)} ${name.replace(/'s height$/, "")}.`;
+      return issue.inclusive ? `${The} is ${size(given)}, and it can't be less than ${size(issue.minimum)}. Make it bigger.` : `${The} is ${size(given)}. Make it more than zero.`;
+    case "too_big":
+      if (issue.origin === "string") return `${The} is longer than ${String(issue.maximum)} letters. Make it shorter.`;
+      if (issue.origin === "array") return `There are more than ${String(issue.maximum)} ${name.replace(/'s height$/, "")}s. Use fewer.`;
+      return `${The} is ${size(given)}, and it can't be more than ${size(issue.maximum)}. Make it smaller.`;
+    default: return `${The} can't be read.`;
+  }
+}
 
 export interface HollowMetalSize {
   readonly depth: number;
@@ -431,7 +490,7 @@ export function hollowMetalDetail(input: unknown, units: UnitSystem = "metric"):
   const step = units === "metric" ? 0.1 : 0.0254;
   const sayAtLeast = (mm: number): string => say(Math.ceil(mm / step - 1e-6) * step);
   const parsed = hollowMetalOpeningSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, problems: parsed.error.issues.map((issue) => `${issue.path.join(".") || "opening"}: ${issue.message}`) };
+  if (!parsed.success) return { ok: false, problems: parsed.error.issues.map((issue) => inputProblem(issue, input, say)) };
   const o = parsed.data;
   const problems: string[] = [];
   const notes: string[] = [];

@@ -11,6 +11,9 @@ import type { HollowMetalDetail, HollowMetalMember, HollowMetalPiece, Pt } from 
 /** Every piece of a frame is in this family, and the cut list filters on it. */
 export const HOLLOW_METAL_PIECE_GROUP = "Hollow metal piece";
 
+/** What a frame can be made without: the end of each one's mark. */
+export const HOLLOW_METAL_OPTIONAL_PIECES = ["P3"] as const;
+
 export interface HollowMetalPieceType {
   readonly mark: string;
   readonly qty: number;
@@ -118,7 +121,7 @@ export function hollowMetalPieceTypes(detail: HollowMetalDetail): readonly Hollo
 
 const column = (path: string, heading: string, digits?: number): ScheduleColumnDef => ({ id: path, kind: "field", path, heading, ...(digits === undefined ? {} : { precision: { kind: "decimals", digits } }) });
 
-/** One row for each mark, counting the pieces placed. Millimetres are plain numbers, so they print as such in a feet-and-inches model. */
+/** One row for each mark, counting the flat pieces placed and not the openings: lay one set flat for each frame to be made. Millimetres are plain numbers, so they print as such in a feet-and-inches model. */
 export const HOLLOW_METAL_CUT_LIST: ScheduleDefinitionV2 = {
   name: "CUT LIST",
   source: { kind: "classes", classes: ["gen.generic_model"], includeSubclasses: true },

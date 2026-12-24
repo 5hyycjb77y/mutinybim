@@ -2,11 +2,11 @@
 // Showcase sheet G-458: one hollow metal opening, from its inputs to a shop drawing. Each number here is worked by hand from the sizes.
 import { MeshCache } from "@permitzip/bim-geometry";
 import {
-  buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, elementsOfKind, executeCommand, partBodyMeshes, partSymbolLines, sceneToSvg, setPartMeshProvider, sheetProof, withUpgradePolicy,
-  type Command, type ModelState, type Revision,
+  buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, dimensionLabels, elementsOfKind, executeCommand, partBodyMeshes, partSymbolLines, sceneToSvg, setPartMeshProvider, sheetProof, unitSystemOf, withUpgradePolicy,
+  type Command, type DrawingItem, type ModelState, type Revision,
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
-import { HOLLOW_METAL_DEFAULT, hollowMetalDetail, type HollowMetalOpening } from "@permitzip/bim-pack-architecture";
+import { HOLLOW_METAL_BODY, HOLLOW_METAL_DEFAULT, hollowMetalDetail, type HollowMetalOpening } from "@permitzip/bim-pack-architecture";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { installFirstPartyAddOns } from "../src";
 import { HOLLOW_METAL_GROUP, HOLLOW_METAL_HOLE_GROUP, SHOWCASE_HOLLOW_METAL, showcaseHollowMetalSheet } from "../src/seed/showcase-hollow-metal";
@@ -29,6 +29,13 @@ function printed(model: ModelState): string {
   const scene = buildSheetSceneFor(model, sheet, options);
   if (!scene) throw new Error("no sheet");
   return sceneToSvg(scene);
+}
+
+/** What a dimension prints on the sheet. */
+function label(model: ModelState, item: DrawingItem): string {
+  const view = model.elements[item.ownerId];
+  if (view?.kind !== "view") throw new Error(`${item.id} is on no view`);
+  return dimensionLabels(model, view, item)[0] ?? "";
 }
 
 const cases: readonly (readonly [string, HollowMetalOpening])[] = [
@@ -56,14 +63,19 @@ it("prints the blank's width, the throat, both measurements of the top hinge, an
   for (const text of ["295.75", "THROAT 128", "247", "244", "10 mm deeper", "SOFFIT 69", "850.5", "56.97", "42.37", "111.91"]) expect(svg).toContain(text);
 });
 
-it.each(cases)("%s: says on every dimension the distance between its own two points", (name) => {
-  const dimensions = elementsOfKind(modelOf(name).elements, "drawing_item").filter(({ shape }) => shape === "dimension");
+it.each(cases)("%s: measures every dimension, in millimeters on a sheet in feet and inches", (name) => {
+  const model = modelOf(name);
+  expect(unitSystemOf(model.settings)).toBe("imperial");
+  const dimensions = elementsOfKind(model.elements, "drawing_item").filter(({ shape }) => shape === "dimension");
   expect(dimensions.length).toBeGreaterThan(45);
-  for (const { id, points, dim } of dimensions) {
-    const [a, b] = points;
+  for (const item of dimensions) {
+    const { id, points, dim } = item, [a, b] = points;
     if (!a || !b || !dim) throw new Error(`${id} has no points`);
     const apart = Math.abs(dim.direction === "horizontal" ? b.x - a.x : b.y - a.y);
-    expect({ id, off: Math.abs(Number(dim.textOverride?.split(" ").at(-1)) - apart) < 0.01 }).toEqual({ id, off: true });
+    // Nothing typed over it, so moving a point changes what it says.
+    expect({ id, typed: dim.textOverride, close: Math.abs(Number(label(model, item).split(" ").at(-1)) - apart) < 0.0051 }).toEqual({ id, typed: undefined, close: true });
+    const moved = { ...item, points: [a, { x: b.x + Math.sign(b.x - a.x || 1) * 10, y: b.y + Math.sign(b.y - a.y || 1) * 10 }] };
+    expect({ id, moved: Math.abs(Number(label(model, moved).split(" ").at(-1)) - apart - 10) < 0.0051 }).toEqual({ id, moved: true });
   }
 });
 
@@ -92,11 +104,11 @@ it.each(cases)("%s: the door that swings, the flat steel, the drawings and the c
     if (!mesh) throw new Error(`no ${body}`);
     return Array.from({ length: mesh.positions.length / 3 }, (_, i) => [0, 1, 2].map((k) => mesh.positions[3 * i + k] ?? 0));
   };
-  const jamb = corners("HJ"), across = jamb.map(([x = 0]) => -h * x);
+  const jamb = corners(HOLLOW_METAL_BODY.hingeJamb), across = jamb.map(([x = 0]) => -h * x);
   expect([span(across)[1], span(jamb.map(([, y = 0]) => y)), span(jamb.map(([, , z = 0]) => z))]).toEqual([size.frameWidth / 2, [0, size.depth], [0, size.frameHeight]]);
   const seatEnds = (body: string) => unique(corners(body).filter(([, y = 0]) => Math.abs(y - opening.hinges.seatMm) < 0.01).map(([, , z = 0]) => z));
   const seats = opening.hinges.centresMm.flatMap((z) => [z - opening.hinges.heightMm / 2, z + opening.hinges.heightMm / 2]);
-  expect(seatEnds("HJ")).toEqual(seats);
+  expect(seatEnds(HOLLOW_METAL_BODY.hingeJamb)).toEqual(seats);
   // The leaf's seats are at the same heights, so its hinges meet the frame's.
   expect(seatEnds("leaf")).toEqual(seats);
 
@@ -119,7 +131,7 @@ it.each(cases)("%s: the door that swings, the flat steel, the drawings and the c
   // On the hinge side, whichever hand it is.
   const hingeDims = dimensions(views.elevation).filter(({ points }) => opening.hinges.centresMm.some((z) => points.some(({ y }) => y === z)));
   expect(unique(hingeDims.flatMap(({ points }) => points.map(({ x }) => x)))).toEqual([HALF - (h * size.frameWidth) / 2]);
-  const wordsOn = (view: string) => dimensions(view).map(({ dim }) => dim?.textOverride);
+  const wordsOn = (view: string) => dimensions(view).map((item) => label(model, item));
   expect(wordsOn(views.flat)).toEqual(expect.arrayContaining([...opening.hinges.centresMm, size.frameHeight, round(profile.blankWidth)].map(String)));
   expect(wordsOn(views.jamb)).toEqual(expect.arrayContaining([`DEPTH ${span(jamb.map(([, y = 0]) => y))[1]}`, `THROAT ${size.throat}`]));
 
@@ -145,7 +157,7 @@ it("places every piece on the cut list, as many as it says", () => {
   for (const { mark } of parts) counts[mark ?? "none"] = (counts[mark ?? "none"] ?? 0) + 1;
   expect(counts).toEqual({ "HM-1-HJ": 1, "HM-1-SJ": 1, "HM-1-HD": 1, "HM-1-P1": 3, "HM-1-P2": 1, "HM-1-P3": 1, "HM-1-S1": 6, "HM-1-S2": 2, "HM-1-A1": 8, "HM-1-A2": 2 });
   const svg = printed(asDrawn());
-  for (const text of ["CUT LIST, HM-1", "Hinge plate", "Stud clip", "206.6", "Hinge plate shim", "164, 336, 989, 1161, 1814, 1986", "351.5 from hinge-side end"]) expect(svg).toContain(text);
+  for (const text of ["CUT LIST, ONE HM-1 FRAME", "Hinge plate", "Stud clip", "206.6", "Hinge plate shim", "164, 336, 989, 1161, 1814, 1986", "351.5 from hinge-side end"]) expect(svg).toContain(text);
 });
 
 it("stays off every other sheet, and never draws the hole in its wall", () => {

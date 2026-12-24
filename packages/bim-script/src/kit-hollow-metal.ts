@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  HOLLOW_METAL_DEFAULT, hollowMetalApartType, hollowMetalDetail, hollowMetalOpeningType, hollowMetalPieceTypes,
+  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes,
   type FaceId, type HollowMetalHand, type HollowMetalOpening, type HollowMetalPrep,
 } from "@permitzip/bim-pack-architecture";
 import { canonicalJson, unitSystemOf, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
@@ -23,6 +23,10 @@ export interface HollowMetalFrameSpec {
   readonly wall?: Measure;
   /** Default `steel_stud`. */
   readonly wallKind?: "steel_stud" | "masonry" | "existing";
+  /** The door leaf itself, not the frame. Default 915 mm. */
+  readonly leafWidth?: Measure;
+  /** Default 2134 mm. A taller leaf gets more hinges, and they and the silencers are spaced to suit. The lock stays at its height. */
+  readonly leafHeight?: Measure;
   /** How wide the frame looks from the front. Default 50 mm. */
   readonly face?: Measure;
   /** The frame's steel. It is bent to an inside radius of its own thickness. Default 1.6 mm. */
@@ -33,14 +37,14 @@ export interface HollowMetalFrameSpec {
   readonly throat?: Measure;
   /** False leaves out the plate a closer screws to, for a frame too shallow to hold one. Default true. */
   readonly closer?: boolean;
-  /** Use it again to change this frame: every one placed follows. Sizes left out go back to their defaults. */
+  /** Use it again to change this frame: every one placed follows, and a piece it no longer has is deleted with its flats. Sizes left out go back to their defaults. */
   readonly id?: string;
 }
 
 export interface HollowMetalFramePiece {
   readonly mark: string;
   readonly name: string;
-  /** How many one frame needs. */
+  /** How many one frame needs. A cut list counts the flats placed, so place this many for each opening. */
   readonly qty: number;
   /** The piece's part type: a flat plate, its length along x and its width along y. */
   readonly type: string;
@@ -83,7 +87,7 @@ export interface HollowMetalFrameInfo {
   readonly notes: readonly string[];
 }
 
-const OPTIONS = knownOptionKeys<HollowMetalFrameSpec>({ mark: true, hand: true, wall: true, wallKind: true, face: true, steel: true, depth: true, throat: true, closer: true, id: true });
+const OPTIONS = knownOptionKeys<HollowMetalFrameSpec>({ mark: true, hand: true, wall: true, wallKind: true, leafWidth: true, leafHeight: true, face: true, steel: true, depth: true, throat: true, closer: true, id: true });
 const HELPER = "building.hollowMetalFrame";
 const FACE_NAMES: Readonly<Record<FaceId, string>> = {
   B1: "Return, pull side", F1: "Face, pull side", R1: "Rabbet, leaf side", S1: "Stop, leaf side", W: "Soffit",
@@ -92,25 +96,37 @@ const FACE_NAMES: Readonly<Record<FaceId, string>> = {
 const PREP_ON = { HJ: "hinge_jamb", SJ: "strike_jamb", HD: "head", LEAF: "leaf" } as const;
 const length = (mm: number): Measure => ({ kind: "length", value: mm / 1000 });
 
-function lengthMm(measure: Measure, what: string): number {
-  if (measure.kind !== "length") throw new ScriptRunError(`${HELPER}: ${what} is a length such as units.mm(124); the value given is a ${measure.kind.replace(/_/g, " ")}.`);
+const refuse = (why: string): never => { throw new ScriptRunError(`${HELPER}: ${why}`); };
+const shown = (value: unknown): string => (typeof value === "number" ? String(value) : JSON.stringify(value) ?? typeof value);
+
+/** Millimeters. Only `undefined` is left out: a null, a zero or a bare number is an input someone got wrong, never a default. */
+function lengthMm(given: unknown, what: string): number | undefined {
+  if (given === undefined) return undefined;
+  if (typeof given !== "object" || given === null || !("kind" in given) || !("value" in given)) return refuse(`\`${what}\` is a length with its unit, such as units.mm(124), and it was given ${shown(given)}. Give a length, or leave it out.`);
+  if (given.kind !== "length") return refuse(`\`${what}\` is a length such as units.mm(124); the value given is a ${String(given.kind).replace(/_/g, " ")}.`);
+  if (typeof given.value !== "number" || !Number.isFinite(given.value)) return refuse(`\`${what}\` is a length with no number in it (${shown(given.value)}). Give one such as units.mm(124).`);
   // A measure is kept in meters. Rounding here gives back the size that was typed.
-  return Math.round(measureIn(measure, "mm") * 1e6) / 1e6;
+  return Math.round(measureIn({ kind: "length", value: given.value }, "mm") * 1e6) / 1e6;
 }
 
 function openingOf(spec: HollowMetalFrameSpec): HollowMetalOpening {
   const base = HOLLOW_METAL_DEFAULT;
-  if (spec.depth && spec.throat) throw new ScriptRunError(`${HELPER}: give the frame's \`depth\` or its \`throat\`, not both. Each sets the other.`);
-  const steel = spec.steel ? lengthMm(spec.steel, "steel") : undefined;
+  if (typeof spec.mark !== "string" || !spec.mark.trim()) refuse('give the frame a `mark`, such as "HM-1".');
+  if (spec.id !== undefined && (typeof spec.id !== "string" || !spec.id.trim())) refuse(`\`id\` is text such as "frame-1", and it was given ${shown(spec.id)}. Give one, or leave it out.`);
+  if (spec.closer !== undefined && typeof spec.closer !== "boolean") refuse(`\`closer\` is true or false, and it was given ${shown(spec.closer)}.`);
+  const wall = lengthMm(spec.wall, "wall"), face = lengthMm(spec.face, "face"), steel = lengthMm(spec.steel, "steel"), depth = lengthMm(spec.depth, "depth"), throat = lengthMm(spec.throat, "throat");
+  if (depth !== undefined && throat !== undefined) refuse("give the frame's `depth` or its `throat`, not both. Each sets the other.");
+  const opening = hollowMetalForLeaf(base, lengthMm(spec.leafWidth, "leafWidth") ?? base.leaf.widthMm, lengthMm(spec.leafHeight, "leafHeight") ?? base.leaf.heightMm);
   return {
-    ...base,
+    ...opening,
     mark: spec.mark,
-    hand: spec.hand ?? base.hand,
-    wall: { kind: spec.wallKind ?? base.wall.kind, thicknessMm: spec.wall ? lengthMm(spec.wall, "wall") : base.wall.thicknessMm },
-    jamb: spec.depth ? { by: "depth", depthMm: lengthMm(spec.depth, "depth") } : spec.throat ? { by: "throat", throatMm: lengthMm(spec.throat, "throat") } : base.jamb,
+    // A hand or a kind of wall that isn't one is refused with the ones there are.
+    hand: spec.hand === undefined ? base.hand : spec.hand,
+    wall: { kind: spec.wallKind === undefined ? base.wall.kind : spec.wallKind, thicknessMm: wall ?? base.wall.thicknessMm },
+    jamb: depth !== undefined ? { by: "depth", depthMm: depth } : throat !== undefined ? { by: "throat", throatMm: throat } : base.jamb,
     steel: steel === undefined ? base.steel : { ...base.steel, thicknessMm: steel, insideRadiusMm: steel },
     closer: spec.closer === false ? null : base.closer,
-    profile: spec.face ? { ...base.profile, faceMm: lengthMm(spec.face, "face") } : base.profile,
+    profile: face === undefined ? base.profile : { ...base.profile, faceMm: face },
   };
 }
 
@@ -120,6 +136,7 @@ function prepInfo({ id, on, what, centreFromFloor, height, hole }: HollowMetalPr
 }
 
 export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
+  if (typeof spec !== "object" || spec === null) refuse('give its inputs, such as { mark: "HM-1", wall: units.mm(124) }.');
   assertKnownOptions(spec, OPTIONS, HELPER);
   const result = hollowMetalDetail(openingOf(spec), onWorkingIfAny(ctx, unitSystemOf));
   if (!result.ok) throw new ScriptRunError(`${HELPER}: ${spec.mark} can't be made. ${result.problems.join(" ")}`);
@@ -127,7 +144,8 @@ export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec)
   const { mark } = detail.opening;
   const id = spec.id ?? ctx.id("hollow-metal");
   const apart = `${id}-apart`;
-  const flats = hollowMetalPieceTypes(detail).map((flat) => ({ ...flat, type: `${id}-${flat.mark.slice(mark.length + 1).toLowerCase()}` }));
+  const typeIdOf = (tail: string) => `${id}-${tail.toLowerCase()}`;
+  const flats = hollowMetalPieceTypes(detail).map((flat) => ({ ...flat, type: typeIdOf(flat.mark.slice(mark.length + 1)) }));
   const types: { readonly typeId: string; readonly definition: PartTypeDefinition }[] = [
     { typeId: id, definition: hollowMetalOpeningType(detail) },
     { typeId: apart, definition: hollowMetalApartType(detail) },
@@ -138,11 +156,21 @@ export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec)
     const element = onWorkingIfAny(ctx, (model: ModelState) => model.elements[typeId]) ?? ctx.model.find(typeId);
     return element?.kind === "part_type" ? element.definition : undefined;
   };
+  const isNew = !saved(id), notes = [...detail.notes];
+  const added = isNew ? [] : flats.filter(({ type }) => !saved(type));
+  // A piece this frame had and hasn't now would stay on the cut list, so it goes, and the flats laid out of it too.
+  const gone = HOLLOW_METAL_OPTIONAL_PIECES.map(typeIdOf).filter((type) => saved(type) && !flats.some((flat) => flat.type === type));
   const changed = types.filter(({ typeId, definition }) => {
     const before = saved(typeId);
     return !before || canonicalJson(before) !== canonicalJson(definition);
   });
   if (changed.length) ctx.edit({ type: "save_part_types", label: `Hollow metal frame ${mark}`, types: changed });
+  for (const type of gone) {
+    const laid = ctx.model.ofKind("part").filter((part) => part.typeId === type).map((part) => part.id);
+    notes.push(`This frame no longer has a ${saved(type)?.typeName ?? type}, so that piece was deleted${laid.length ? `, with ${laid.length} laid flat` : ""}.`);
+    ctx.edit({ type: "delete_elements", ids: [...laid, type], policy: "disconnect" });
+  }
+  for (const { mark: piece } of added) notes.push(`${piece} is new on this frame. Lay it flat too, or a cut list misses it.`);
   const { size } = detail;
   return {
     opening: id, apart,
@@ -155,6 +183,6 @@ export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec)
     preps: [...detail.members.HJ.preps, ...detail.members.SJ.preps, ...detail.members.HD.preps, ...detail.leafPreps].map(prepInfo),
     blankWidth: length(detail.profile.blankWidth), depth: length(size.depth), throat: length(size.throat),
     holeWidth: length(size.holeWidth), holeHeight: length(size.holeHeight), wallCenter: length(size.wallY),
-    notes: detail.notes,
+    notes,
   };
 }
