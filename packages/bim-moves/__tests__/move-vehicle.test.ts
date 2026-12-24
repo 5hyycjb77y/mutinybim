@@ -112,6 +112,16 @@ describe("straight runs, heights and turned things", () => {
     expect(drive(model(), [arc("left", 20, 1e8)])).toMatchObject({ state: "clear", halt: null });
     expect(drive(model(), [arc("left", 20, 1e10)]).halt?.detail).toContain("1,000 km");
   });
+  it.each([0, 1e8])("tells a slab edge that leans 0.05 mm from a square one, %d mm from the origin", (far) => {
+    // The chassis side, at 560, passes only the end that leans away. The box round the slab doesn't show that.
+    const ledge = (lean: number) => {
+      const outline = [[0, lean], [1000, 0], [1000, 500], [0, 500]].map(([x = 0, y = 0]) => ({ x: far + x, y: 559.99 + y }));
+      return rec("ledge", "slab", { level: "floor", thickness: 500, outline, placement: { kind: "area", levelId: "floor", offsetMm: 900, vertical: "top", outline } });
+    };
+    const beside = (lean: number) => drive(model([ledge(lean)]), [straight(10)], { start: { x: far - 100, y: 0, headingDeg: 0 } });
+    expect(beside(0)).toMatchObject({ state: "blocked", unresolved: [], coverage: [{ id: "ledge", grade: "exact" }] });
+    expect(beside(0.05)).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["ledge"] });
+  });
   it("reads a turned box as itself, and anything else as the box round it", () => {
     const diamond = (at: number) => drive(model(part("post", box(1000, 1000), 5000, at, 45)), [straight(8000)]);
     // The diamond's corner reaches 500 * sqrt(2) towards the truck, whose widest side is at 570.
