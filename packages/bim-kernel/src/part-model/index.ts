@@ -8,7 +8,7 @@ export { ImportedBodyStore, addImportedBodyFallback, importedBodiesChanged, impo
 export { MAX_RESOLVED_STEPS, modelDims2, resolvePartModel2 } from "./resolve-2";
 export { mechanismDims, modelDims3, resolvePartModel3 } from "./resolve-3";
 export { float32Ulp, inFrame } from "./resolve-common";
-export { applyMat4 } from "./mat4";
+export { applyMat4, IDENTITY_MAT4, mulMat4 } from "./mat4";
 export * from "./commands";
 export { previewPartReloadImpact, type PartReloadImpact } from "./reload-impact";
 export { previewTypeChangeImpact, type TypeChangeImpact, type TypeChangeImpactSpec, type TypeChangeInstance, type TypeChangeValue } from "./type-change-impact";

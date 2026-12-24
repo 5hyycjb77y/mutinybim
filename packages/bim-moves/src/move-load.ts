@@ -1,0 +1,268 @@
+import {
+  applyMat4, IDENTITY_MAT4, liftRefusal, LOAD_LEVEL_DEG, forkLoadOf, mountPoint, mulMat4, partBaseMm, partPoser, partToWorld,
+  type DrivePose, type LiftRefusal, type LoadPlace, type ModelState, type PartDrive, type PartInstance, type PartTypeDefinition,
+} from "@permitzip/bim-kernel";
+import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
+import { moveHeldPieces } from "./move-held-part";
+import type { bodyReader } from "./moves";
+import { poseContact } from "./turn-contact";
+
+type Values = PartInstance["values"];
+type Mat4Tuple = LoadPlace["at"];
+
+/** What stands where, while a truck's forks are worked. Loads forks have moved are not where the model has them. */
+export interface ForkScene {
+  /** Where the truck stands, from where it was placed. */
+  readonly pose: DrivePose;
+  readonly upMm: number;
+  /** The truck's values this much of the way through the move its driver asks for. */
+  valuesAt(share: number): Values;
+  readonly nearIds: Iterable<string>;
+  readonly loads: ReadonlyMap<string, LoadPlace>;
+}
+/** Empty forks that came up under a load. They can go `share` of the way. */
+export interface ForksUnder {
+  readonly loadId: string;
+  readonly share: number;
+  /** Where it sits on them from then on. Null when they don't lift it. */
+  readonly place: LoadPlace | null;
+  readonly refused: LiftRefusal | null;
+  /** What stands on it, when it is `covered`. */
+  readonly coveredBy: string | null;
+}
+/** A load on the forks, `share` of the way through a move of theirs. */
+export interface LoadShift {
+  readonly share: number;
+  /** What stopped it there. Null when nothing that can be read exactly did. */
+  readonly obstacleId: string | null;
+  /** It was on its way down. */
+  readonly down: boolean;
+  /** Where it would stand if it were set down there, level. Null while it leans too far for that. */
+  readonly standing: LoadPlace | null;
+}
+/** What a truck's forks do with loads. Asked only while its driver works them. */
+export interface DriveForks {
+  under(scene: ForkScene): ForksUnder | null;
+  shift(scene: ForkScene, loadId: string): LoadShift | null;
+}
+
+/** Deeper than this counts as in it. Two faces that only touch are a load on its forks, or on the floor. */
+const IN_MM = 1e-6;
+/** In something by more than this already: it was put there, so it may be taken out. */
+const INSIDE_MM = 1;
+/** The furthest any corner goes between two looks. Every solid is much thicker, so none is passed through unseen. */
+const LOOK_MM = 2;
+const MAX_LOOKS = 512;
+/** How near to the contact the search ends. */
+const NEAR_MM = 1e-4;
+/** A load is raised this far to feel for what stands on it. */
+const FEEL_MM = 1;
+const RAD = Math.PI / 180;
+
+export interface Solid { readonly solid: Convex; readonly box: Aabb }
+export const boxed = (solid: Convex): Solid => ({ solid, box: aabbOfPoints(solid.points) });
+
+/** The inverse of a matrix that only turns and moves. */
+export function unmove(m: Mat4Tuple): Mat4Tuple {
+  const back = (r: number) => -((m[4 * r] ?? 0) * m[12] + (m[4 * r + 1] ?? 0) * m[13] + (m[4 * r + 2] ?? 0) * m[14]);
+  return [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, back(0), back(1), back(2), 1];
+}
+
+/** A solid turned and moved. */
+export function moved(c: Convex, m: Mat4Tuple): Convex {
+  const point = ({ x, y, z }: P3) => p3(...applyMat4(m, [x, y, z]));
+  const way = ({ x, y, z }: P3) => p3(m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z);
+  return { points: c.points.map(point), normals: c.normals.map(way), edges: c.edges.map(way) };
+}
+
+/** Turned about the vertical, then moved. */
+function turned(deg: number, [x, y, z]: readonly [number, number, number]): Mat4Tuple {
+  const [c, s] = [Math.cos(deg * RAD), Math.sin(deg * RAD)];
+  return [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+}
+
+/** A placed part's own frame as drawn to the building. */
+export function placeOf(model: ModelState, part: PartInstance): Mat4Tuple {
+  const base = partBaseMm(model, part);
+  const way = (axis: readonly [number, number, number]) => {
+    const [x, y, z] = mountPoint(part.mount, axis);
+    const at = partToWorld({ position: { x: 0, y: 0 }, rotationDeg: part.rotationDeg }, { x, y });
+    return [at.x, at.y, z] as const;
+  };
+  const [x, y, z] = [way([1, 0, 0]), way([0, 1, 0]), way([0, 0, 1])];
+  return [...x, 0, ...y, 0, ...z, 0, part.position.x, part.position.y, base, 1];
+}
+
+/** How far something leans from upright, degrees. */
+const leanDeg = (m: Mat4Tuple) => Math.atan2(Math.hypot(m[8], m[9]), m[10]) / RAD;
+
+const lowest = (solids: readonly Solid[]) => Math.min(...solids.map(({ box }) => box.min.z));
+
+/** Set upright where it stands, facing the way it does, with its lowest point as high as it was. */
+function stoodUp(at: Mat4Tuple, own: readonly Solid[]): Mat4Tuple {
+  if (at[8] === 0 && at[9] === 0) return at;
+  const middle: readonly [number, number, number] = (({ min, max }) => [(min.x + max.x) / 2, (min.y + max.y) / 2, min.z] as const)(aabbOfPoints(own.flatMap(({ solid }) => solid.points)));
+  const upright = turned(Math.atan2(at[1], at[0]) / RAD, [0, 0, 0]);
+  const [was, now] = [applyMat4(at, [...middle]), applyMat4(upright, [...middle])];
+  const low = Math.min(...own.flatMap(({ solid }) => solid.points.map(({ x, y, z }) => applyMat4(at, [x, y, z])[2])));
+  return [...upright.slice(0, 12), was[0] - now[0], was[1] - now[1], low - now[2], 1] as unknown as Mat4Tuple;
+}
+
+/** How far along a move the first of `moving` goes into something near, and what. `at` carries them from where they are now. */
+function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, readonly Solid[]]>, at: (share: number) => Mat4Tuple | null): { readonly share: number; readonly id: string } | null {
+  const end = at(1);
+  if (!end) return { share: 0, id: "" };
+  const all = moving.map(({ solid, box }) => {
+    const last = moved(solid, end);
+    const goes = Math.max(...solid.points.map((p, i) => { const q = last.points[i] ?? p; return Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z); }));
+    return { solid, goes, swept: growAabb(aabbOfPoints([box.min, box.max, ...last.points]), goes + LOOK_MM) };
+  });
+  const looks = Math.min(MAX_LOOKS, Math.max(1, Math.ceil(Math.max(...all.map((m) => m.goes)) / LOOK_MM)));
+  let first: { share: number; id: string } | null = null;
+  for (const [id, solids] of near) for (const other of solids) for (const { solid, goes, swept } of all) {
+    if (goes === 0 || !aabbOverlap(other.box, swept)) continue;
+    const depth = (share: number) => { const by = at(share); return by ? poseContact(moved(solid, by), other.solid).overlapMm : Infinity; };
+    const parked = poseContact(solid, other.solid).overlapMm;
+    if (parked > INSIDE_MM) continue;
+    const goesIn = (share: number) => { const now = depth(share); return now > IN_MM && now > parked + IN_MM; };
+    for (let i = 1; i <= looks && (i - 1) / looks < (first?.share ?? Infinity); i++) {
+      if (!goesIn(i / looks)) continue;
+      let [clear, into] = [(i - 1) / looks, i / looks];
+      while ((into - clear) * goes > NEAR_MM) { const half = (clear + into) / 2; if (goesIn(half)) into = half; else clear = half; }
+      if (clear < (first?.share ?? Infinity)) first = { share: clear, id };
+      break;
+    }
+  }
+  return first;
+}
+
+export interface OwnLoad {
+  /** Its solids in its own frame. Exact ones are the load itself; any others only bound it. */
+  readonly solids: readonly Solid[];
+  readonly exact: boolean;
+  readonly massKg: number | undefined;
+}
+
+/** Reads each load of a model once, in its own frame. */
+export function loadReader(model: ModelState, read: ReturnType<typeof bodyReader>): (id: string) => OwnLoad | null {
+  const known = new Map<string, OwnLoad | null>();
+  return (id) => {
+    let own = known.get(id);
+    if (own === undefined) {
+      const part = model.elements[id], type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
+      const load = type?.kind === "part_type" ? forkLoadOf(type.definition) : null;
+      own = null;
+      if (load && part?.kind === "part") {
+        const { grade, pieces } = read(part, true), back = unmove(placeOf(model, part));
+        own = { exact: grade === "exact", massKg: load.massKg, solids: pieces.map((c) => boxed(moved(c, back))) };
+      }
+      known.set(id, own);
+    }
+    return own;
+  };
+}
+
+/** The forks of a part to drive, as Moves reads them. Null when it has none, or they can't be read exactly. */
+export function openForks({ model, part, definition, drive, poseMat, solidsOf, loadIn }: {
+  readonly model: ModelState; readonly part: PartInstance; readonly definition: PartTypeDefinition; readonly drive: PartDrive;
+  /** Carries what stands where the truck was placed to where it is. */
+  poseMat(pose: DrivePose, upMm: number): Mat4Tuple;
+  /** What anything else in the model is made of, where it stands. */
+  solidsOf(id: string): readonly Solid[];
+  loadIn: ReturnType<typeof loadReader>;
+}): (DriveForks & { readonly onForks: (values: Values, at: Mat4Tuple) => Mat4Tuple | null }) | null {
+  const { forks } = drive;
+  const pose = forks && partPoser(definition, "fine", part.values);
+  const held = pose && definition.model ? moveHeldPieces(model, part, definition)?.filter((piece) => piece.body === forks.body) : null;
+  const now = pose?.(part.values)?.find(({ id }) => id === forks?.body);
+  if (!pose || !forks || !held?.length || !now || held.some(({ round }) => round)) return null;
+  const place = placeOf(model, part);
+  /** The forks' own frame to where the truck was placed. */
+  const forkAt = (values: Values) => { const body = pose({ ...part.values, ...values })?.find(({ id }) => id === forks.body); return body ? mulMat4(place, body.transform) : null; };
+  const back = unmove(mulMat4(place, now.transform));
+  const tines = held.map(({ solid }) => moved(solid, back));
+
+  /** Everything solid near the truck, loads where forks left them. Those on other forks are left to the look around. */
+  function* standing({ nearIds, loads }: ForkScene, but: string): Generator<readonly [string, readonly Solid[]]> {
+    for (const id of new Set(nearIds)) if (id !== part.id && id !== but && !loads.has(id)) yield [id, solidsOf(id)];
+    for (const [id, { on, at }] of loads) {
+      const own = on === null && id !== but ? loadIn(id) : null;
+      if (own?.exact) yield [id, own.solids.map(({ solid }) => boxed(moved(solid, at)))];
+    }
+  }
+
+  /** Carries what the forks hold through the move, from where it is at its start. */
+  const along = ({ pose: at, upMm, valuesAt }: ForkScene) => {
+    const truck = poseMat(at, upMm), start = forkAt(valuesAt(0));
+    if (!start) return null;
+    const from = mulMat4(truck, start), undo = unmove(from);
+    return { from, by: (share: number) => { const there = share === 0 ? start : forkAt(valuesAt(share)); return there ? (share === 0 ? IDENTITY_MAT4 : mulMat4(mulMat4(truck, there), undo)) : null; } };
+  };
+
+  return {
+    onForks: (values, at) => { const there = forkAt(values); return there && mulMat4(there, at); },
+
+    under(scene) {
+      const path = along(scene);
+      if (!path) return null;
+      const { from, by } = path;
+      const own = tines.map((tine) => boxed(moved(tine, from)));
+      const near = new Map<string, readonly Solid[]>();
+      const whereIs = (id: string) => { const p = model.elements[id]; return scene.loads.get(id)?.at ?? (p?.kind === "part" ? placeOf(model, p) : null); };
+      for (const id of new Set([...scene.nearIds, ...scene.loads.keys()])) {
+        const load = id !== part.id && scene.loads.get(id)?.on == null ? loadIn(id) : null;
+        const at = load && whereIs(id);
+        if (at) near.set(id, load.solids.map(({ solid }) => boxed(moved(solid, at))));
+      }
+      const met = near.size > 0 ? firstInto(own, near, by) : null;
+      const load = met && loadIn(met.id), at = met && whereIs(met.id), then = met && by(met.share), later = met && by(Math.min(1, met.share + 1e-3));
+      if (!met || !load || !at || !then || !later) return null;
+      // It is lifted from below. Forks that come down on one, or swing into its side, only stop.
+      const [middle] = own.map(({ box: { min, max } }) => [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2] as const);
+      if (!middle || applyMat4(later, [...middle])[2] <= applyMat4(then, [...middle])[2]) return null;
+
+      const answer = (refused: LiftRefusal | null, coveredBy: string | null = null): ForksUnder => {
+        const forksNow = mulMat4(then, from);
+        return { loadId: met.id, share: met.share, refused, coveredBy, place: refused === null ? { on: part.id, at: mulMat4(unmove(forksNow), at) } : null };
+      };
+      if (!load.exact) return answer("unread");
+      // Seen from the truck: x ahead, y to its left.
+      const heading = (part.rotationDeg + scene.pose.headingDeg + headingOf(part, drive)) * RAD;
+      const [ax, ay] = [Math.cos(heading), Math.sin(heading)];
+      const spans = (points: readonly P3[]) => { const [u, v] = [points.map(({ x, y }) => x * ax + y * ay), points.map(({ x, y }) => y * ax - x * ay)]; return { ahead: [Math.min(...u), Math.max(...u)] as const, left: [Math.min(...v), Math.max(...v)] as const }; };
+      const askew = (((Math.atan2(at[1], at[0]) - heading) / RAD) % 90 + 90) % 90;
+      const forksNow = mulMat4(then, from);
+      const refused = liftRefusal({
+        forks: tines.map((tine) => { const { ahead, left } = spans(moved(tine, forksNow).points); return { tipMm: ahead[1], leftMm: (left[0] + left[1]) / 2 }; }),
+        load: spans((near.get(met.id) ?? []).flatMap(({ solid }) => solid.points)),
+        askewDeg: Math.min(askew, 90 - askew), tiltDeg: leanDeg(forksNow), massKg: load.massKg, capacityKg: forks.capacityKg,
+      });
+      if (refused) return answer(refused);
+      const covered = firstInto(near.get(met.id) ?? [], standing(scene, met.id), (share) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, FEEL_MM * share, 1]);
+      return covered ? answer("covered", covered.id) : answer(null);
+    },
+
+    shift(scene, loadId) {
+      const path = along(scene), load = loadIn(loadId), place = scene.loads.get(loadId);
+      if (!path || !load?.exact || place?.on !== part.id) return null;
+      const at = mulMat4(path.from, place.at);
+      const met = firstInto(load.solids.map(({ solid }) => boxed(moved(solid, at))), standing(scene, loadId), path.by);
+      const share = met?.share ?? 1;
+      const [then, end] = [path.by(share), path.by(1)];
+      if (!then || !end) return { share: 0, obstacleId: null, down: false, standing: null };
+      const there = mulMat4(then, at);
+      const lowestAt = (m: Mat4Tuple) => lowest(load.solids.map(({ solid }) => boxed(moved(solid, m))));
+      return {
+        share, obstacleId: met?.id || null, down: lowestAt(mulMat4(end, at)) < lowestAt(at),
+        standing: leanDeg(there) <= LOAD_LEVEL_DEG ? { on: null, at: stoodUp(there, load.solids) } : null,
+      };
+    },
+  };
+}
+
+/** Which way the truck faces from its own x axis once mounted, degrees. */
+function headingOf(part: PartInstance, drive: PartDrive): number {
+  const forward = (drive.forwardDeg ?? 90) * RAD;
+  const [x, y] = mountPoint(part.mount, [Math.cos(forward), Math.sin(forward), 0]);
+  return Math.atan2(y, x) / RAD;
+}

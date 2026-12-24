@@ -1,0 +1,236 @@
+/** @jest-environment node */
+// A truck with forks and boxes to lift, drawn so every stop is arithmetic. The truck faces +y, and its forks reach 1,000 to 2,000 ahead at 50 to 90 high.
+import { applyMat4, partDefinition, type BimElement, type DrivePose, type LoadPlace, type ModelState } from "@permitzip/bim-kernel";
+import { openDrive, type ForkScene } from "../src";
+
+type Triple = readonly [number, number, number];
+const rec = (id: string, kind: string, data: object) => ({ id, kind, version: 1, authoredRev: {}, partition: { level: "floor" }, ...data }) as unknown as BimElement;
+const box = (center: Triple, size: Triple) => ({ kind: "box", center, size });
+const base = { category: "generic" as const, typeParams: [], typeValues: {}, connectors: [], symbol: [], tagFields: ["mark"], source: { kind: "builtin" as const, libraryVersion: "1" } };
+const solid = (id: string, geometry: readonly object[], behaviors: readonly object[] = []) => rec(id, "part_type", { definition: partDefinition("Test", { ...base, typeName: id, instanceParams: [], geometry: geometry as never, ...(behaviors.length ? { behaviors: behaviors as never } : {}) }) });
+/** A box of a mechanism, by its spans. */
+const drawn = (id: string, [x0, x1]: readonly [number, number], [y0, y1]: readonly [number, number], [z0, z1]: readonly [number, number]) => {
+  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const;
+  return {
+    sketch: { id, name: id, plane: "base", points: corners.map(([u, v], i) => ({ id: `${id}_${i}`, u, v })), entities: [{ kind: "rectangle", id: `${id}_e`, corners: corners.map((_, i) => `${id}_${i}`) }], constraints: corners.map(([u, v], i) => ({ kind: "fix", point: `${id}_${i}`, u, v })) },
+    profile: { id: `${id}_p`, name: id, sketch: id, outer: { edges: [`${id}_e`] } },
+    feature: { kind: "extrude", id: `${id}_s`, name: id, operation: "join", profile: `${id}_p`, start: z0, end: z1 },
+  };
+};
+const TRUCK = [drawn("body", [-500, 500], [-1000, 900], [100, 2000]), drawn("left", [-300, -200], [1000, 2000], [50, 90]), drawn("right", [200, 300], [1000, 2000], [50, 90])];
+const truckType = (capacityKg?: number) => rec("truck-type", "part_type", { definition: partDefinition("Test", {
+  ...base, typeName: "truck", geometry: [],
+  instanceParams: [{ name: "lift", label: "Raised", kind: "length", unit: "mm", min: 0, max: 3000, default: 0 }, { name: "tilt", label: "Tilted back", kind: "angle", min: -4, max: 8, default: 0 }],
+  behaviors: [{ kind: "drive", name: "Truck", seat: { x: 0, y: 0, z: 800 }, topSpeedMmPerSec: 4000, accelerationMmPerSec2: 4000, turnDegPerSec: 90, forks: { body: "forks", ...(capacityKg ? { capacityKg } : {}) } }],
+  model: {
+    schema: 3, id: "truck", referencePlanes: [], symbols: [], planDisplay: "model", types: [], closures: [],
+    sketches: TRUCK.map((t) => t.sketch), profiles: TRUCK.map((t) => t.profile), features: TRUCK.map((t) => t.feature),
+    bodies: [{ id: "mast", name: "Mast", features: [] }, { id: "forks", name: "Forks", features: ["left_s", "right_s"] }],
+    joints: [
+      { kind: "revolute", id: "tilt", name: "Tilt", parent: "ground", child: "mast", axis: { at: { x: 0, y: 900, z: 0 }, along: "x" }, value: { param: "tilt" } },
+      { kind: "prismatic", id: "lift", name: "Lift", parent: "mast", child: "forks", axis: { at: { x: 0, y: 900, z: 0 }, along: "z" }, value: { param: "lift" } },
+    ],
+  } as never,
+}) });
+interface Thing { readonly at: Triple; readonly boxes: readonly object[]; readonly load?: number | true; readonly deg?: number }
+/** 1,200 wide, 1,000 deep: two runners 100 high under a box, 1,000 high in all. */
+const CRATE = [box([-500, 0, 50], [100, 1000, 100]), box([500, 0, 50], [100, 1000, 100]), box([0, 0, 550], [1200, 1000, 900])];
+const crate = (x: number, y: number, z = 0, load: number | true = true): Thing => ({ at: [x, y, z], boxes: CRATE, load });
+const FLOOR: Thing = { at: [0, 0, 0], boxes: [box([0, 0, -50], [90_000, 90_000, 100])] };
+function model(things: Record<string, Thing>, { deg = 0, capacityKg, at = [0, 0] }: { deg?: number; capacityKg?: number; at?: readonly [number, number] } = {}): ModelState {
+  const place = (id: string, typeId: string, [x, y, z]: Triple, rotationDeg: number) => rec(id, "part", { typeId, position: { x, y }, offsetMm: z, levelId: "floor", rotationDeg, values: {}, mark: id });
+  const elements = [rec("floor", "level", { name: "floor", elevationMm: 0 }), truckType(capacityKg), place("truck", "truck-type", [at[0], at[1], 0], deg),
+    ...Object.entries({ slab: FLOOR, ...things }).flatMap(([id, t]) => [solid(`${id}-type`, t.boxes, t.load ? [{ kind: "load", ...(t.load === true ? {} : { massKg: t.load }) }] : []), place(id, `${id}-type`, t.at, t.deg ?? 0)])];
+  return { modelId: "loads", revision: 0, elements: Object.fromEntries(elements.map((e) => [e.id, e])), connections: [], settings: {} } as unknown as ModelState;
+}
+const pose = (xMm: number, yMm = 0, headingDeg = 0): DrivePose => ({ xMm, yMm, headingDeg });
+/** One truck in one model, and what its forks have done to the loads. */
+function driver(m: ModelState) {
+  const drive = openDrive(m, "truck"), forks = drive?.forks;
+  if (!drive || !forks) throw new Error("the truck should have forks");
+  const nearIds = Object.keys(m.elements);
+  const loads = new Map<string, LoadPlace>();
+  const scene = (at: DrivePose, from: object, to: object): ForkScene => ({
+    pose: at, upMm: 0, nearIds, loads,
+    valuesAt: (share) => Object.fromEntries(Object.entries(from).map(([k, v]) => [k, Number(v) + (Number((to as Record<string, number>)[k]) - Number(v)) * share])),
+  });
+  return {
+    loads,
+    under: (at: DrivePose, from: object, to: object) => forks.under(scene(at, from, to)),
+    shift: (at: DrivePose, from: object, to: object, id = "crate") => forks.shift(scene(at, from, to), id),
+    step: (from: DrivePose, to: DrivePose, values: Record<string, number>) => drive.step(from, to, values, 0, nearIds, loads),
+    /** Go in under the crate `at` this pose and lift it this far off the floor. */
+    lift(at: DrivePose, upMm: number) {
+      const met = forks.under(scene(at, { lift: 0 }, { lift: 100 }));
+      if (!met?.place) throw new Error(`it should lift: ${met?.refused ?? "nothing there"}`);
+      loads.set(met.loadId, met.place);
+      const values = { lift: met.share * 100 + upMm };
+      expect(forks.shift(scene(at, { lift: met.share * 100 }, values), met.loadId)).toMatchObject({ share: 1, obstacleId: null });
+      return values;
+    },
+  };
+}
+
+describe("picking a load up", () => {
+  // The crate's near face is 5,500 ahead. The forks' tips are 2,000 ahead of the truck, so they are all the way through at 4,500.
+  it("takes it once the forks touch its underside, 10 above their tops, and not before", () => {
+    const { under } = driver(model({ crate: crate(0, 6000) }));
+    expect(under(pose(4500), { lift: 0 }, { lift: 9.9 })).toBeNull();
+    const met = under(pose(4500), { lift: 0 }, { lift: 40 });
+    expect(met).toMatchObject({ loadId: "crate", refused: null, place: { on: "truck" } });
+    expect((met?.share ?? NaN) * 40).toBeCloseTo(10, 3);
+  });
+
+  it("wants the forks two thirds of the way in", () => {
+    const { under } = driver(model({ crate: crate(0, 6000) }));
+    // 666.7 of its 1,000.
+    expect(under(pose(4500 - 334), { lift: 0 }, { lift: 40 })).toMatchObject({ refused: "short", place: null });
+    expect(under(pose(4500 - 333), { lift: 0 }, { lift: 40 })).toMatchObject({ refused: null });
+  });
+
+  it("wants it square, level and in the middle", () => {
+    const at = (thing: Partial<Thing>) => driver(model({ crate: { ...crate(0, 6000), ...thing } })).under(pose(4500), { lift: 0 }, { lift: 60 })?.refused;
+    expect(at({ at: [149, 6000, 0] })).toBeNull();
+    expect(at({ at: [151, 6000, 0] })).toBe("aside");
+    expect(at({ deg: 4.9 })).toBeNull();
+    expect(at({ deg: 5.1 })).toBe("askew");
+    expect(at({ deg: 180 })).toBeNull();
+    const { under } = driver(model({ crate: crate(0, 6000) }));
+    expect(under(pose(4500), { lift: 0, tilt: -0.9 }, { lift: 40, tilt: -0.9 })?.refused).toBeNull();
+    expect(under(pose(4500), { lift: 0, tilt: -1.1 }, { lift: 40, tilt: -1.1 })?.refused).toBe("tilted");
+  });
+
+  it("leaves what is heavier than the truck says it lifts", () => {
+    const refused = (massKg: number | true, capacityKg?: number) => driver(model({ crate: crate(0, 6000, 0, massKg) }, capacityKg ? { capacityKg } : {})).under(pose(4500), { lift: 0 }, { lift: 40 })?.refused;
+    expect([refused(2001, 2000), refused(2000, 2000), refused(true, 2000), refused(9999)]).toEqual(["heavy", null, null, null]);
+  });
+
+  it("leaves one it can't read exactly, and anything that isn't a load", () => {
+    const drum = { at: [0, 6000, 100] as const, boxes: [{ kind: "cylinder", axis: "z", center: [0, 0, 450], radius: 500, height: 900 }], load: true as const };
+    expect(driver(model({ crate: drum })).under(pose(4500), { lift: 0 }, { lift: 60 })).toMatchObject({ refused: "unread", place: null });
+    expect(driver(model({ crate: { at: [0, 6000, 0], boxes: CRATE } })).under(pose(4500), { lift: 0 }, { lift: 60 })).toBeNull();
+  });
+
+  it("lifts the top one of a stack and leaves the bottom one, which says what stands on it", () => {
+    const m = model({ crate: crate(0, 6000), upper: crate(0, 6000, 1000) });
+    expect(driver(m).under(pose(4500), { lift: 0 }, { lift: 40 })).toMatchObject({ loadId: "crate", refused: "covered", coveredBy: "upper", place: null });
+    expect(driver(m).under(pose(4500), { lift: 980 }, { lift: 1040 })).toMatchObject({ loadId: "upper", refused: null });
+  });
+
+  it("isn't done by forks that come down on it", () => {
+    expect(driver(model({ crate: crate(0, 6000) })).under(pose(4500), { lift: 1200 }, { lift: 800 })).toBeNull();
+  });
+});
+
+describe("driving with a load on", () => {
+  // Two posts 1,100 apart with their faces 9,950 ahead: the forks and the body pass, and the crate's 1,200 doesn't.
+  const post = (x: number): Thing => ({ at: [x, 10_000, 0], boxes: [box([0, 0, 1500], [100, 100, 3000])] });
+  const gap = { left: post(-600), right: post(600) };
+
+  it("is stopped by the load, by its far face, where the empty truck goes on", () => {
+    const start = pose(4500);
+    const empty = driver(model({ ...gap, crate: crate(0, 6000) }));
+    // Out of the crate's way, the same drive meets nothing.
+    expect(driver(model(gap)).step(start, pose(12_000), { lift: 200 })).toBeNull();
+    const values = empty.lift(start, 200);
+    const met = empty.step(start, pose(12_000), values);
+    expect(met).toMatchObject({ loadId: "crate" });
+    expect(["left", "right"]).toContain(met?.obstacleId);
+    // The crate reaches 6,500 when the truck is at 4,500, so 3,450 to go.
+    expect((met?.share ?? NaN) * 7500).toBeCloseTo(3450, 2);
+  });
+
+  it("answers the same turned and far from the origin", () => {
+    const [x, y, deg] = [60_000, 760_000, 37], t = deg * Math.PI / 180;
+    const spun = ({ at: [u, v, z], ...thing }: Thing): Thing => ({ ...thing, deg, at: [x + u * Math.cos(t) - v * Math.sin(t), y + u * Math.sin(t) + v * Math.cos(t), z] });
+    const d = driver(model({ slab: { ...FLOOR, at: [x, y, 0] }, left: spun(gap.left), right: spun(gap.right), crate: spun(crate(0, 6000)) }, { deg, at: [x, y] }));
+    const values = d.lift(pose(4500), 200);
+    expect((d.step(pose(4500), pose(12_000), values)?.share ?? NaN) * 7500).toBeCloseTo(3450, 2);
+  });
+
+  it("isn't stopped by its own old place, the floor it left or the stack it stood on", () => {
+    for (const under of [0, 1000]) {
+      const d = driver(model({ crate: crate(0, 6000, under), ...(under ? { lower: crate(0, 6000) } : {}) }));
+      const from = { lift: under };
+      const met = d.under(pose(4500), from, { lift: under + 40 });
+      if (!met?.place) throw new Error("it should lift");
+      d.loads.set("crate", met.place);
+      // Still touching what it stood on.
+      const values = { lift: under + 40 * met.share };
+      expect(d.step(pose(4500), pose(4000), values)).toBeNull();
+      // The truck's own body is 100 short of the crate below.
+      expect(d.step(pose(4500), pose(4590), values)).toBeNull();
+      expect(d.shift(pose(4500), values, { lift: under + 700 })).toMatchObject({ share: 1, obstacleId: null, down: false });
+    }
+  });
+
+  it("moves with the lift and the tilt", () => {
+    // A bar over the way: its underside is 2,000 up and its near face 9,950 ahead.
+    const bar: Thing = { at: [0, 10_000, 0], boxes: [box([0, 0, 2100], [4000, 100, 200])] };
+    const d = driver(model({ crate: crate(0, 6000), bar }));
+    d.lift(pose(4500), 0);
+    // Its top is 1,000 up as it stands, so it goes under until it is raised 1,000. The truck's own body is 2,000 high and only touches.
+    expect(d.step(pose(4500), pose(7500), { lift: 1000 })).toBeNull();
+    expect(d.step(pose(4500), pose(8500), { lift: 1020 })).toMatchObject({ obstacleId: "bar", loadId: "crate" });
+    // Tilted back 8 degrees about a hinge 900 ahead, its near top edge rises less than its far one: 2,000 ahead of the truck, 1,100 from the hinge.
+    const t = 8 * Math.PI / 180, top = (lift: number) => (1000 + lift - 10) * Math.cos(t) + 1100 * Math.sin(t);
+    const least = (2000 - 1100 * Math.sin(t)) / Math.cos(t) - 990;
+    expect(top(least)).toBeCloseTo(2000, 6);
+    expect(d.step(pose(4500), pose(8500), { lift: least - 1, tilt: 8 })).toBeNull();
+    expect(d.step(pose(4500), pose(8500), { lift: least + 1, tilt: 8 })).toMatchObject({ obstacleId: "bar", loadId: "crate" });
+  });
+
+  it("stops the lift where the load meets something above it", () => {
+    const roof: Thing = { at: [0, 6000, 0], boxes: [box([0, 0, 1600], [4000, 4000, 200])] };
+    const d = driver(model({ crate: crate(0, 6000), roof }));
+    const from = d.lift(pose(4500), 0);
+    const met = d.shift(pose(4500), from, { lift: from.lift + 1000 });
+    // Its top is at 1,000 and the roof's underside at 1,500.
+    expect(met).toMatchObject({ obstacleId: "roof", down: false });
+    expect((met?.share ?? NaN) * 1000).toBeCloseTo(500, 2);
+  });
+});
+
+describe("setting a load down", () => {
+  it("comes to rest on the floor, stays there and is in the way from then on", () => {
+    const d = driver(model({ crate: crate(0, 6000) }));
+    const up = d.lift(pose(4500), 300);
+    const rest = d.shift(pose(1500), up, { lift: 0 });
+    expect(rest).toMatchObject({ obstacleId: "slab", down: true, standing: { on: null } });
+    expect(up.lift * (1 - (rest?.share ?? NaN))).toBeCloseTo(10, 2);
+    if (!rest?.standing) throw new Error("it should stand");
+    // Carried 3,000 back from 6,000.
+    const [x, y, z] = applyMat4(rest.standing.at, [0, 0, 0]);
+    expect([x, y, z].map((n) => Math.round(n * 100) / 100 + 0)).toEqual([0, 3000, 0]);
+    d.loads.set("crate", rest.standing);
+    // Out backward, then ahead again with the forks high: the truck's body, 900 ahead, meets its face at 2,500.
+    expect(d.step(pose(1500), pose(-2000), { lift: 10 })).toBeNull();
+    const back = d.step(pose(-2000), pose(4500), { lift: 1500 });
+    expect(back).toMatchObject({ obstacleId: "crate", piece: "body" });
+    expect(back).not.toHaveProperty("loadId");
+    expect((back?.share ?? NaN) * 6500).toBeCloseTo(3600, 2);
+    // Its old place is empty.
+    expect(driver(model({})).step(pose(3500), pose(6000), { lift: 0 })).toBeNull();
+    expect(d.step(pose(3500), pose(6000), { lift: 1500 })).toBeNull();
+  });
+
+  it("stands on another load, and can be lifted off it again", () => {
+    const d = driver(model({ crate: crate(0, 6000), other: crate(5000, 6000) }));
+    const up = { lift: d.lift(pose(4500), 1200).lift };
+    const beside = pose(4500, -5000);
+    const rest = d.shift(beside, up, { lift: 0 });
+    expect(rest).toMatchObject({ obstacleId: "other", down: true });
+    if (!rest?.standing) throw new Error("it should stand");
+    expect(applyMat4(rest.standing.at, [0, 0, 0])[2]).toBeCloseTo(1000, 2);
+    d.loads.set("crate", rest.standing);
+    expect(d.under(beside, { lift: 0 }, { lift: 60 })).toMatchObject({ loadId: "other", refused: "covered", coveredBy: "crate" });
+    expect(d.under(beside, { lift: 990 }, { lift: 1060 })).toMatchObject({ loadId: "crate", refused: null });
+  });
+
+  it("isn't set down leaning", () => {
+    const d = driver(model({ crate: crate(0, 6000) }));
+    const { lift } = d.lift(pose(4500), 300);
+    expect(d.shift(pose(4500), { lift, tilt: 5 }, { lift: 0, tilt: 5 })).toMatchObject({ obstacleId: "slab", standing: null });
+    expect(d.shift(pose(4500), { lift, tilt: 0.5 }, { lift: 0, tilt: 0.5 })?.standing).not.toBeNull();
+  });
+});

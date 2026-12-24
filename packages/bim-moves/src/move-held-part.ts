@@ -13,6 +13,8 @@ export interface HeldPiece {
   readonly round: boolean;
   /** What people call it: the body it moves with, or its own name on the body that stays put. */
   readonly name: string;
+  /** The body it moves with, by id. */
+  readonly body: string;
 }
 
 /** A hole that reaches past its circle may be drawn as more solid, not less. */
@@ -59,7 +61,7 @@ export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeD
         const at = partToWorld(part, { x, y });
         return p3(at.x, at.y, base + z);
       });
-      pieces.push({ ...feature, solid: loftConvex(end(op.start), end(op.end), { preserveDirections: !feature.round }) });
+      pieces.push({ ...feature, body: body.id, solid: loftConvex(end(op.start), end(op.end), { preserveDirections: !feature.round }) });
     }
   }
   return unread.size === 0 ? pieces : null;

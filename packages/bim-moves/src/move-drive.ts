@@ -1,19 +1,23 @@
-import { DEFAULT_DRIVE_FORWARD_DEG, driveOf, elementsOfKind, mountPoint, partToWorld, type DrivePose, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
+import { DEFAULT_DRIVE_FORWARD_DEG, driveOf, elementsOfKind, mountPoint, partToWorld, type DrivePose, type LoadPlace, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { moveHeldPieces } from "./move-held-part";
+import { boxed, loadReader, moved, openForks, type DriveForks } from "./move-load";
 import { bodyReader, nonphysical } from "./moves";
 import { slideContactInterval } from "./slide-contact";
 import { poseContact, sweepTurn } from "./turn-contact";
 
-/** What a step meets first. `share` of the step is proven free of it. */
-export interface DriveStop { readonly obstacleId: string; readonly piece: string; readonly share: number }
+/** What a step meets first. `share` of the step is proven free of it. `loadId`: the load on its forks meets it, and no piece of the part itself. */
+export interface DriveStop { readonly obstacleId: string; readonly piece: string; readonly share: number; readonly loadId?: string }
 /**
  * Someone at the wheel of a part, asked step by step while they drive. Poses are from where the part was placed, as the
  * kernel's drive has them. A stop is proven: an exact piece goes into an exact solid. Null says nothing at all, least of
  * all "clear": what can't be read exactly, and anything not named in `nearIds`, is left to the caller's own check.
+ * A load on its forks is one more piece of it, and one set down is in the way where it now stands (`loads`, by id).
  */
 export interface DriveCheck {
-  step(from: DrivePose, to: DrivePose, values: PartInstance["values"], upMm: number, nearIds: Iterable<string>): DriveStop | null;
+  step(from: DrivePose, to: DrivePose, values: PartInstance["values"], upMm: number, nearIds: Iterable<string>, loads?: ReadonlyMap<string, LoadPlace>): DriveStop | null;
+  /** Null when it has no forks that can be read exactly: then it lifts nothing. */
+  readonly forks: DriveForks | null;
 }
 
 /** Pressed in less than this, two faces only touch. Tires and boxes stand on floors and slide along walls. */
@@ -27,7 +31,7 @@ const PAST_MM = 1;
 const UP = p3(0, 0, 1);
 const ORIGIN = p3(0, 0, 0);
 
-interface Piece { readonly name: string; readonly solid: Convex }
+interface Piece { readonly name: string; readonly solid: Convex; readonly loadId?: string }
 interface Placed extends Piece { readonly box: Aabb }
 
 /** Turned about the vertical through `about`, then moved. */
@@ -85,6 +89,27 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
     return pieces;
   };
 
+  const loadIn = loadReader(model, read);
+  /** What it is made of and what it has on its forks. */
+  const allAt = (values: PartInstance["values"], loads: ReadonlyMap<string, LoadPlace> | undefined): readonly Piece[] => {
+    const pieces = piecesAt(values);
+    if (!loads?.size) return pieces;
+    return [...pieces, ...[...loads].flatMap(([loadId, { on, at }]) => {
+      const place = on === partId ? forks?.onForks(values, at) : null, own = place && loadIn(loadId);
+      return place && own?.exact ? own.solids.map(({ solid }): Piece => ({ name: loadId, solid: moved(solid, place), loadId })) : [];
+    })];
+  };
+  /** Loads that were set down, where they stand. The same solids until one is set down again. */
+  const setDown = new WeakMap<LoadPlace, readonly { readonly solid: Convex; readonly box: Aabb }[]>();
+  const standing = (id: string, place: LoadPlace) => {
+    let known = setDown.get(place);
+    if (!known) {
+      const own = loadIn(id);
+      setDown.set(place, (known = own?.exact ? own.solids.map(({ solid }) => boxed(moved(solid, place.at))) : []));
+    }
+    return known;
+  };
+
   const solids = new Map<string, readonly { readonly solid: Convex; readonly box: Aabb }[]>();
   const solidsOf = (id: string) => {
     let known = solids.get(id);
@@ -96,15 +121,24 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
     return known;
   };
 
+  const forks = openForks({
+    model, part, definition, drive, solidsOf, loadIn,
+    poseMat: ({ xMm, yMm, headingDeg }, upMm) => {
+      const t = headingDeg * Math.PI / 180, cos = Math.cos(t), sin = Math.sin(t), { x, y } = inWorld(xMm, yMm);
+      return [cos, sin, 0, 0, -sin, cos, 0, 0, 0, 0, 1, 0, about.x + x - cos * about.x + sin * about.y, about.y + y - sin * about.x - cos * about.y, upMm, 1];
+    },
+  });
+
   return {
-    step(from, to, values, upMm, nearIds) {
+    forks,
+    step(from, to, values, upMm, nearIds, loads) {
       const turnDeg = to.headingDeg - from.headingDeg, turn = turnDeg * Math.PI / 180;
       const start = inWorld(from.xMm, from.yMm), by = inWorld(to.xMm - from.xMm, to.yMm - from.yMm);
       const distance = Math.hypot(by.x, by.y);
       if (distance === 0 && turnDeg === 0) return null;
-      const pieces = piecesAt(values).map(({ name, solid }): Placed => {
+      const pieces = allAt(values, loads).map(({ solid, ...piece }): Placed => {
         const now = carried(solid, about, from.headingDeg, p3(start.x, start.y, upMm));
-        return { name, solid: now, box: aabbOfPoints(now.points) };
+        return { ...piece, solid: now, box: aabbOfPoints(now.points) };
       });
       // Any level move with a turn in it is one turn, about a centre square to the middle of the way.
       const here = p3(about.x + start.x, about.y + start.y, 0), k = turn === 0 ? 0 : 0.5 / Math.tan(turn / 2);
@@ -112,7 +146,10 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
       const direction = distance > 0 ? p3(by.x / distance, by.y / distance, 0) : ORIGIN;
 
       let first: DriveStop | null = null;
-      const near = [...new Set(nearIds)].filter((id) => id !== partId).map((id) => [id, solidsOf(id)] as const);
+      const near = [
+        ...[...new Set(nearIds)].filter((id) => id !== partId && !loads?.has(id)).map((id) => [id, solidsOf(id)] as const),
+        ...[...loads ?? []].filter(([, { on }]) => on === null).map(([id, place]) => [id, standing(id, place)] as const),
+      ];
       for (const piece of pieces) {
         const reach = Math.max(...piece.solid.points.map((p) => Math.hypot(p.x - here.x, p.y - here.y)));
         const lengthMm = distance + reach * Math.abs(turn);
@@ -129,7 +166,7 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
             if (met.state === "clear") return null;
             return met.state === "blocked" ? [Math.min(met.loDeg / turnDeg, met.hiDeg / turnDeg), met.atDeg / turnDeg] : [met.travelDeg / Math.abs(turnDeg), 0.5];
           });
-          if (share !== null && share < (first?.share ?? Infinity)) first = { obstacleId, piece: piece.name, share };
+          if (share !== null && share < (first?.share ?? Infinity)) first = { obstacleId, piece: piece.name, share, ...(piece.loadId === undefined ? {} : { loadId: piece.loadId }) };
         }
       }
       return first;
