@@ -87,7 +87,7 @@ import { WalkEffects } from "./walk-effects";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
-import { GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
+import { asksToPlay, GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
 import { ClimbingHands } from "./walk-climbing";
 import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
@@ -508,6 +508,7 @@ export class ModelViewer3D {
   private readonly walkDoorColliders = new THREE.Group();
   private courseRun: WalkCourseRun | null = null;
   private gameRun: WalkGameRun | null = null;
+  private walksAsGuest = false;
   /** The view whose game it is, when others in the walk can be in the round. */
   private gameId: string | undefined;
   private readonly roundListeners = new Set<(viewId: string) => void>();
@@ -4216,6 +4217,7 @@ export class ModelViewer3D {
         this.dressWalker();
       },
       others: () => (id === undefined ? [] : this.together?.others() ?? []),
+      guest: (connection) => (connection === "" ? this.walksAsGuest : this.together?.isGuest(connection) ?? false),
       tell: (said, runs) => { if (id !== undefined) this.together?.say({ id, said, ...(runs ? { runs } : {}) }); },
     }, game, report);
     this.gameRun = run;
@@ -4248,10 +4250,11 @@ export class ModelViewer3D {
     return () => this.roundListeners.delete(listener);
   }
 
-  /** Attach a single live connection for the current first-person walk. */
-  shareWalk(publish: (pose: WalkPose | null) => void, count: (n: number) => void) {
+  /** Attach a single live connection for the current first-person walk. `guest`: this person came in by a guest link. */
+  shareWalk(publish: (pose: WalkPose | null) => void, count: (n: number) => void, guest = false) {
     this.endSharedWalk();
     if (!this.gameWalkOn) return;
+    this.walksAsGuest = guest;
     const walk = new WalkTogether(this.scene, publish, count,
       () => this.walkUse?.pending, (action, pose, from) => {
         const receive = () => this.walkUse?.receive(action, pose, from);
@@ -4268,7 +4271,8 @@ export class ModelViewer3D {
       (connection, person, at) => this.marks.place(connection, { at: sceneToPoint(at), label: person.name }, walkerAccent(person.id)), {
         heard: (from, { id, said, runs }) => {
           if (id === this.gameId) this.gameRun?.heard(from, said, runs === true);
-          else if (runs) for (const listener of this.roundListeners) listener(id);
+          // A guest who wants to play needs a member's page to play it, so the game opens on one that has none.
+          else if (runs || (this.gameId === undefined && walk.isGuest(from) && asksToPlay(said))) for (const listener of this.roundListeners) listener(id);
         },
         left: (from) => this.gameRun?.left(from),
       });
