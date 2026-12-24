@@ -447,11 +447,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["equipment-interface-registration"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([
-      ...["power", "network", "sensors"].map((plug) => ({ label: `BOARD-A ${plug}`, value: { result: "pass", offByMm: 0, turnedDeg: 0 } })),
-      { label: "BOARD-B power", value: { result: "fail", offByMm: expect.closeTo(72.111, 3), turnedDeg: expect.closeTo(180, 3) } },
+      { label: "Checked", value: { fail: 3, unknown: 0, pass: 3, allowed: { mm: 0.1, degrees: 1 } } },
+      { label: "BOARD-B power", value: { result: "fail", offByMm: 72.111, turnedDeg: 180 } },
       ...["network", "sensors"].map((plug) => ({ label: `BOARD-B ${plug}`, value: { result: "fail" } })),
-      { label: "Allowed", value: { mm: 0.1, degrees: 1 } },
-      { label: "Not checked" },
+      ...["power", "network", "sensors"].map((plug) => ({ label: `BOARD-A ${plug}`, value: { result: "pass", offByMm: 0, turnedDeg: 0 } })),
     ]);
   }, 120_000);
 

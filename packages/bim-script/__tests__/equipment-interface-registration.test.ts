@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { DEFAULT_SETTINGS, type BimElement, type ModelState, type Revision, executeCommand, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { SHOWCASE_PLUG_CHECK, showcasePlugRows } from "@permitzip/bim-first-party/seed";
+import { SHOWCASE_PLUG_CHECK } from "@permitzip/bim-first-party/seed";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { parts, runScript, sliceModel, units } from "../src";
@@ -30,27 +30,27 @@ function fixture(boardTurn = 0, hostTurn = 0, hostShift = 0, omitHost = false): 
   }
   return model;
 }
-const values = { equipment_id: "equipment", equipment_connectors: "interface", host_id: "host", host_connectors: "interface" };
+const values = { equipment_id: "equipment", equipment_connectors: "interface", host_id: "host", host_connectors: "interface", facing: "same" };
 async function report(model: ModelState, args: Partial<typeof values> = {}) {
   const saved = JSON.stringify(model);
   const out = await runScript(review, {
     slice: sliceModel(model, review.manifest.reads, [], Object.values(PROTOCOL_FEATURES)),
-    values: { equipment_connectors: "power, network, sensors", host_connectors: "power, network, sensors", equipment_id: "", host_id: "", ...args }, scriptHash: "sha256:" + "a".repeat(64),
+    values: { equipment_connectors: "power, network, sensors", host_connectors: "power, network, sensors", equipment_id: "", host_id: "", facing: "same", ...args }, scriptHash: "sha256:" + "a".repeat(64),
   });
   // It only reads.
   expect(JSON.stringify(model)).toBe(saved);
   expect(out).toMatchObject({ kind: "edits", steps: 0, batches: [] });
   return out.report ?? [];
 }
-const check = async (model: ModelState, args = values) => (await report(model, args))[0]?.value;
+const check = async (model: ModelState, args = values) => (await report(model, args))[1]?.value;
 
 beforeAll(() => installFirstPartyAddOns());
 
 test("a plug on its place passes, measured in the model with its level's height", async () => {
-  expect(await check(fixture())).toMatchObject({ result: "pass", offByMm: 0, turnedDeg: 0, landsAtMm: [5034, 4012, 3060], faces: [1, 0, 0] });
+  expect(await check(fixture())).toMatchObject({ result: "pass", offByMm: 0, turnedDeg: 0, landsAtMm: [5034, 4012, 3060], belongsAtMm: [5034, 4012, 3060] });
 });
 test("a board turned around lands 72.111 mm away and faces the other way", async () => {
-  expect(await check(fixture(180))).toMatchObject({ result: "fail", offByMm: expect.closeTo(Math.hypot(68, 24), 5), turnedDeg: expect.closeTo(180, 3) });
+  expect(await check(fixture(180))).toMatchObject({ result: "fail", offByMm: expect.closeTo(Math.hypot(68, 24), 3), turnedDeg: 180 });
 });
 test("a plug can be on its place and still face the wrong way, or face the right way and be off", async () => {
   // Turned about the plug itself: the plug stays where it was.
@@ -78,6 +78,35 @@ test("it never pairs a part with itself, or guesses at a connector", async () =>
   expect(await report(fixture(), { ...values, host_connectors: "interface, interface" })).toMatchObject([{ label: "Nothing checked" }]);
   expect(await report(fixture(), { ...values, equipment_connectors: " , ", host_connectors: "" })).toMatchObject([{ label: "Nothing checked" }]);
 });
+test("a blank keeps its place in the list, and is unknown", async () => {
+  const model = fixture(), said = async (equipment_connectors: string, host_connectors: string) =>
+    (await report(model, { ...values, equipment_connectors, host_connectors })).slice(1).map(({ label, value }) => [label, (value as { result?: string }).result]);
+  // Dropping the blanks would pair the last two and pass both.
+  expect(await said("interface,,interface", "interface,interface,")).toEqual([["equipment (blank, number 2)", "unknown"], ["equipment interface", "unknown"], ["equipment interface", "pass"]]);
+});
+test("a socket that looks back at the plug passes when you say so, and an opening doesn't", async () => {
+  const model = fixture(180);
+  // Turned around, with the host moved to where the plug went: it lands there and faces it.
+  const met: ModelState = { ...model, elements: { ...model.elements, host: { ...model.elements["host"], position: { x: 5000 - 68, y: 4000 - 24 } } as BimElement } };
+  expect(await check(met, { ...values, facing: "opposed" })).toMatchObject({ result: "pass", offByMm: 0, turnedDeg: 0 });
+  expect(await check(met)).toMatchObject({ result: "fail", offByMm: 0, turnedDeg: 180 });
+});
+test("with more connectors than a run can list, the count is whole and what fails comes first", async () => {
+  const ids = Array.from({ length: 60 }, (_, i) => `p${i}`);
+  let model = base;
+  for (const id of ["equipment", "host"]) {
+    const builder = parts.part("Synthetic row " + id, { category: "generic", type: "Reference" });
+    builder.box({ length: units.mm(300), width: units.mm(40), height: units.mm(4) });
+    // The last one is 5 mm off its place.
+    ids.forEach((port, i) => builder.connectorAt({ id: port, label: port, domain: "electrical", systemKind: "power", shape: "none", at: [units.mm(2 * i + (id === "host" && i === 59 ? 5 : 0)), units.mm(0), units.mm(0)], facing: [1, 0, 0] }));
+    const result = withUpgradePolicy(() => true, () => executeCommand(model, { type: "place_part", partId: id, typeId: id + "-type", partType: builder.build(), levelId: "L2", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0 }));
+    if (!result.ok) throw new Error(result.error.message);
+    model = result.model;
+  }
+  const out = await report(model, { ...values, equipment_connectors: ids.join(","), host_connectors: ids.join(",") });
+  expect(out[0]).toMatchObject({ label: "Checked", value: { fail: 1, unknown: 0, pass: 59, allowed: { mm: 0.1, degrees: 1 }, notChecked: expect.stringContaining("wiring") } });
+  expect(out[1]).toMatchObject({ label: "equipment p59", value: { result: "fail", offByMm: 5 } });
+});
 test("with no parts named and no Showcase, it says to open it", async () => {
   expect(await report(base)).toMatchObject([{ label: "Open Showcase" }]);
 });
@@ -86,26 +115,31 @@ describe("Showcase sheet G-457", () => {
   const freshShowcase = withShowcaseFixture();
   const [a, b] = SHOWCASE_PLUG_CHECK.pairs;
 
-  it("prints what the script answers, and what the board's own sizes give", async () => {
-    const model = freshShowcase(), rows = showcasePlugRows(model), answers = await report(model);
-    expect(answers.slice(0, 6).map(({ label }) => label)).toEqual(rows.map(({ board, connector }) => `${board} ${connector}`));
+  it("BOARD-A passes, and BOARD-B's plugs are as far off as the board's own sizes give", async () => {
+    const model = freshShowcase(), [checked, ...answers] = await report(model);
+    expect(checked).toMatchObject({ label: "Checked", value: { fail: 3, unknown: 0, pass: 3 } });
     // Half a turn puts each plug as far the other side of the middle: twice its own distance from there.
     const off = [[12, 34], [10, 34], [6, 34]].map(([x = 0, y = 0]) => 2 * Math.hypot(x, y));
-    rows.forEach((row, i) => {
-      const turned = i >= 3;
-      expect(row.offByMm).toBeCloseTo(turned ? off[i - 3] ?? NaN : 0, 5);
-      expect(answers[i]?.value).toMatchObject({ result: row.passes ? "pass" : "fail", offByMm: expect.closeTo(row.offByMm, 3), turnedDeg: expect.closeTo(row.turnedDeg, 3) });
-      expect(row.passes).toBe(!turned);
-    });
-    const table = model.elements["note-g457-answers"];
-    for (const said of ["BOARD-A power | 12, -34, 12 | 12, -34, 12 | 0.0 mm | Front | 0 degrees | Pass", "BOARD-B power | -12, 34, 12 | 12, -34, 12 | 72.1 mm | Back | 180 degrees | Fail"]) expect(JSON.stringify(table)).toContain(said);
+    expect(answers).toEqual([
+      ...SHOWCASE_PLUG_CHECK.connectors.map((id, i) => ({ label: `BOARD-B ${id}`, value: expect.objectContaining({ result: "fail", offByMm: expect.closeTo(off[i] ?? NaN, 3), turnedDeg: 180 }) })),
+      ...SHOWCASE_PLUG_CHECK.connectors.map((id) => ({ label: `BOARD-A ${id}`, value: expect.objectContaining({ result: "pass", offByMm: 0, turnedDeg: 0 }) })),
+    ]);
+    // The one number the sheet's own words give.
+    expect(JSON.stringify(model.elements["note-g457-plugs"])).toContain(`BOARD-B's power plug is ${off[0]?.toFixed(1)} mm from its opening`);
+  }, 120_000);
+
+  it("says a missing board is unknown, and still checks the other", async () => {
+    const { [a.board]: _gone, ...elements } = freshShowcase().elements;
+    const out = await report({ ...freshShowcase(), elements });
+    expect(out[0]?.value).toMatchObject({ fail: 3, unknown: 3, pass: 0 });
+    expect(out[4]).toMatchObject({ label: `${a.board} power`, value: { result: "unknown", reason: expect.stringContaining(a.board) } });
   }, 120_000);
 
   it("passes once BOARD-B is turned back, as the sheet says", async () => {
     const model = freshShowcase(), part = model.elements[b.board];
     if (part?.kind !== "part") throw new Error("Missing BOARD-B");
     const back: ModelState = { ...model, elements: { ...model.elements, [b.board]: { ...part, rotationDeg: 0 } } };
-    expect((await report(back)).slice(0, 6).map(({ value }) => (value as { result?: string }).result)).toEqual(Array(6).fill("pass"));
+    expect((await report(back))[0]?.value).toMatchObject({ fail: 0, unknown: 0, pass: 6 });
   }, 120_000);
 
   it("keeps each part small enough for every reader", () => {

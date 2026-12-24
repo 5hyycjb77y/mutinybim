@@ -8542,7 +8542,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePlaceLookSheet());
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
   m = runCmds(m, showcasePlugCheckParts());
-  m = runCmds(m, showcasePlugCheckSheet(m));
+  m = runCmds(m, showcasePlugCheckSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());

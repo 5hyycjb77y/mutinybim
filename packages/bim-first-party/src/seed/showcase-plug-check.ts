@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { partConnector, partDefinition, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { partDefinition, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { STEEL } from "./showcase-playable-parts";
-import { showcaseTable } from "./showcase-table";
 
 const sheetId = "sheet-g457-plug-check";
 /** Samples, so the building's own schedules leave them out. */
@@ -33,7 +32,7 @@ const BOX = { x: 27, y: 34, wall: 2.5, floor: 2, high: 30, gap: 1 };
 const SCREWS = [[-21, -27], [21, -27], [-21, 27], [21, 27]] as const;
 const BENCH = { x: 700, y: 300, top: 900, mat: 2 };
 
-/** The two boards in their boxes, for the sheet, its table and the tests. */
+/** The two boards in their boxes, for the sheet and the tests. */
 export const SHOWCASE_PLUG_CHECK = {
   sheetId, view: "view-g457-plugs", floor: "showcase-plug-floor", connectors: PLUGS.map(({ id }) => id),
   pairs: [
@@ -186,42 +185,11 @@ export function showcasePlugCheckParts(): readonly Command[] {
   ];
 }
 
-export interface PlugRow {
-  readonly board: string;
-  readonly connector: string;
-  /** From the middle of the box's underside, millimetres. */
-  readonly lands: readonly number[];
-  readonly belongs: readonly number[];
-  readonly offByMm: number;
-  readonly turnedDeg: number;
-  readonly faces: string;
-  readonly passes: boolean;
-}
-
-/** Each connector of each board beside its place in the box, worked out from the placed parts as `parts.connectorAt` reads them. bim-script's showcase-plug-check test runs the script and compares. */
-export function showcasePlugRows(m: ModelState): readonly PlugRow[] {
-  const read = (partId: string, connector: string) => {
-    const placed = m.elements[partId], type = placed?.kind === "part" ? m.elements[placed.typeId] : undefined;
-    const port = placed?.kind === "part" && type?.kind === "part_type" ? partConnector(placed, type, connector) : null;
-    if (placed?.kind !== "part" || !port) throw new Error(`G-457 needs ${connector} on ${partId}`);
-    return { placed, at: port.position, faces: port.direction };
-  };
-  return SHOWCASE_PLUG_CHECK.pairs.flatMap(({ board: boardId, box: boxId }) => SHOWCASE_PLUG_CHECK.connectors.map((connector) => {
-    const plug = read(boardId, connector), home = read(boxId, connector), { position, offsetMm } = home.placed;
-    const inBox = ({ x, y, z }: typeof plug.at) => [x - position.x, y - position.y, z - offsetMm];
-    const lands = inBox(plug.at), belongs = inBox(home.at);
-    const offByMm = Math.hypot(...lands.map((v, i) => v - (belongs[i] ?? NaN)));
-    const turnedDeg = Math.acos(Math.max(-1, Math.min(1, plug.faces.x * home.faces.x + plug.faces.y * home.faces.y + plug.faces.z * home.faces.z))) * 180 / Math.PI;
-    return { board: plug.placed.mark, connector, lands, belongs, offByMm, turnedDeg, faces: plug.faces.y < 0 ? "Front" : "Back", passes: offByMm <= 0.1 && turnedDeg <= 1 };
-  }));
-}
-
-/** G-457, second half: the views, and a table worked out from the parts in `m`. */
-export function showcasePlugCheckSheet(m: ModelState): readonly Command[] {
-  const { view, pairs } = SHOWCASE_PLUG_CHECK, printId = "view-g457-boards", planId = "view-g457-plan", frontId = "view-g457-front";
+/** G-457, second half: the views, drawn from the parts. The script gives the answers, so the sheet has none that could go out of date. */
+export function showcasePlugCheckSheet(): readonly Command[] {
+  const { view, pairs } = SHOWCASE_PLUG_CHECK, printId = "view-g457-boards", planId = "view-g457-plan";
   const show = { discipline: "architecture", groupDisplay: { [groupId]: "show" } } as const;
   const up = BENCH.top + BENCH.mat, half = { x: 92, y: 45 };
-  const point = (p: readonly number[]) => p.map((v) => String(Math.round(v * 10) / 10 + 0)).join(", ");
   const tag = (elementId: string, ownerId: string, x: number, y: number): Command =>
     ({ type: "add_drawing_item", itemId: `tag-${ownerId}-${elementId}`, ownerId, shape: "tag", points: [{ x, y }], tag: { elementId, template: "mark", leader: false, mask: true, textSizeMm: 2.4 } });
   const look = (viewId: string, name: string, eye: readonly [number, number, number], fovDeg: number, box: { readonly z: number; readonly half: { readonly x: number; readonly y: number; readonly z: number } }): Command[] => [
@@ -237,29 +205,25 @@ export function showcasePlugCheckSheet(m: ModelState): readonly Command[] {
     // For the sheet, only the boxes: a printed 3D view draws whole faces from the furthest to the nearest, so the mat under them would cover them.
     ...look(printId, "Two boards, one turned around", [-110, -330, 270], 32, { z: up + BOX.high / 2 + 0.5, half: { x: half.x, y: half.y, z: BOX.high / 2 + 0.4 } }),
     { type: "create_view", viewId: planId, name: "Boards in their boxes, plan", viewType: "floor_plan", crop: { min: at(-half.x, -half.y - 4), max: at(half.x, half.y - 6) }, props: { ...show, level: "Level 1", scale: 1, hiddenCategories: ["part_marks"] } },
-    {
-      type: "create_view", viewId: frontId, name: "Front of both boxes", viewType: "elevation",
-      crop: { min: { x: 500 - half.x, y: up - 4 }, max: { x: 500 + half.x, y: up + 32 } },
-      props: { ...show, scale: 1, section: { start: at(-500, -60), end: at(500, -60), direction: 1, depthMm: 120 } },
-    },
+    // The front of each box at twice its size: a plug in its place fills its opening.
+    ...pairs.map(({ x }, i): Command => ({
+      type: "create_view", viewId: `view-g457-front-${"ab"[i]}`, name: `Front of BOX-${"AB"[i]}`, viewType: "elevation",
+      crop: { min: { x: 500 + x - 34, y: up - 3 }, max: { x: 500 + x + 34, y: up + 32 } },
+      props: { ...show, scale: 0.5, section: { start: at(-500, -60), end: at(500, -60), direction: 1, depthMm: 120 } },
+    })),
     ...pairs.flatMap(({ board: b, box: h, x }) => [tag(b, planId, origin.x + x - 13, origin.y - half.y), tag(h, planId, origin.x + x + 13, origin.y - half.y)]),
     { type: "create_sheet", sheetId, number: "G-457", name: "DOES THE PLUG LINE UP", discipline: "general", group: "Coordination", sortOrder: 8457, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-g457-boards", sheetId, viewId: printId, center: { x: 90, y: 70 }, scale: 1.55 },
     { type: "place_viewport", viewportId: "vp-g457-plan", sheetId, viewId: planId, center: { x: 250, y: 66 }, scale: 1 },
     { type: "set_viewport_north_arrow", viewportId: "vp-g457-plan", show: false },
-    { type: "place_viewport", viewportId: "vp-g457-front", sheetId, viewId: frontId, center: { x: 250, y: 150 }, scale: 1 },
+    ...pairs.map((_, i): Command => ({ type: "place_viewport", viewportId: `vp-g457-front-${"ab"[i]}`, sheetId, viewId: `view-g457-front-${"ab"[i]}`, center: { x: 98 + 152 * i, y: 208 }, scale: 0.5 })),
     {
-      type: "create_text_note", itemId: "note-g457-plugs", ownerId: sheetId, at: { x: 22, y: 134 }, width: 128, textSize: 2.8,
+      type: "create_text_note", itemId: "note-g457-plugs", ownerId: sheetId, at: { x: 22, y: 134 }, width: 318, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
-        { runs: [{ text: "Both boards drop into their boxes, but BOARD-B went in turned around. Open the 3D view Does the plug line up? to see it: each opening has a rim in its own plug's color. Turn BOARD-B by 180 degrees, run equipment-interface-registration, and it passes." }] },
+        { runs: [{ text: "Both boards drop into their boxes, but BOARD-B went in turned around. Open the 3D view Does the plug line up? to see it: each opening has a rim in its own plug's color. Run equipment-interface-registration: BOARD-A passes, and BOARD-B's power plug is 72.1 mm from its opening and faces the other way. Turn BOARD-B by 180 degrees, run it again, and it passes." }] },
         { runs: [{ text: "This checks where a plug lands and which way it faces. It doesn't check the wiring, how deep a plug goes in, tolerances or room under the lid. Every size is made up." }] },
       ],
     },
-    showcaseTable(sheetId, "note-g457-answers", 2.6, 22, 192, 318, "WHERE EACH PLUG LANDS, MM RIGHT, BACK AND UP FROM THE MIDDLE OF ITS BOX'S UNDERSIDE, WHEN THIS SHEET WAS MADE", [
-      "Plug | Lands at | Belongs at | Off by | Faces | Turned | Result",
-      ...showcasePlugRows(m).map(({ board: b, connector, lands, belongs, offByMm, faces, turnedDeg, passes }) =>
-        `${b} ${connector} | ${point(lands)} | ${point(belongs)} | ${offByMm.toFixed(1)} mm | ${faces} | ${Math.round(turnedDeg)} degrees | ${passes ? "Pass" : "Fail"}`),
-    ]),
   ];
 }
