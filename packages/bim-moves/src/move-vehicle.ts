@@ -64,7 +64,7 @@ type Halt = VehicleMoveAnswer["halt"];
 const ASSUMES = "Low speed with no tyre slip on a flat floor, and the wheels turned only while stopped. The floor itself isn't checked for support.";
 /** Past 1,000 km, rounding would no longer be small beside a millimetre. */
 const LARGEST_MM = 1e9;
-const usable = (...values: number[]) => values.every((v) => Math.abs(v) <= LARGEST_MM);
+const usable = (...values: number[]) => values.every((v) => Number.isFinite(v) && Math.abs(v) <= LARGEST_MM);
 /** Things that rise less than this above the floor count as the floor when stating a gap, never when looking for contact. */
 const FLOOR_MM = 1e-3;
 /** Room for the rounding of turned solids, so that solids that touch still touch. */
@@ -77,13 +77,13 @@ function badInput(spec: VehicleMove, floorMm: number | null): string | null {
   const { vehicle, start, segments, obstacles = [] } = spec;
   if (floorMm === null) return "The level isn't in the model.";
   if (!(usable(vehicle.wheelbaseMm) && vehicle.wheelbaseMm > 0)) return "The wheelbase must be more than zero.";
-  if (!(vehicle.maxSteerDeg > 0 && vehicle.maxSteerDeg <= 90)) return "The steering lock must be more than 0 and at most 90 degrees.";
+  if (!(Number.isFinite(vehicle.maxSteerDeg) && vehicle.maxSteerDeg > 0 && vehicle.maxSteerDeg <= 90)) return "The steering lock must be more than 0 and at most 90 degrees.";
   if (!vehicle.pieces.length) return "The vehicle has no pieces.";
   const flat = vehicle.pieces.find((p) => !isSpan(p.x) || !isSpan(p.y) || !isSpan(p.z));
   if (flat) return `Piece ${flat.id} needs x, y and z spans that run from low to high.`;
   if (!usable(start.x, start.y, start.headingDeg)) return "The start isn't a usable place and heading.";
   if (!segments.length) return "The drive has no segments.";
-  const vague = obstacles.find((o) => !isKind(o.kind, "box", "post") || !isSpan(o.z) || (o.kind === "box" ? !isSpan(o.x) || !isSpan(o.y) || !usable(o.rotDeg ?? 0) : !usable(...o.at, o.radiusMm) || o.radiusMm < 0));
+  const vague = obstacles.find((o) => !isKind(o.kind, "box", "post") || !isSpan(o.z) || (o.kind === "box" ? !isSpan(o.x) || !isSpan(o.y) || (o.rotDeg !== undefined && !usable(o.rotDeg)) : !usable(...o.at, o.radiusMm) || o.radiusMm < 0));
   return vague ? `Obstacle ${vague.id} has no usable shape.` : null;
 }
 
@@ -95,8 +95,12 @@ function undrivable({ vehicle, segments }: VehicleMove): Halt {
   const tightest = vehicle.wheelbaseMm / Math.tan(vehicle.maxSteerDeg * Math.PI / 180);
   let lengthMm = 0;
   for (const [segment, s] of segments.entries()) {
-    lengthMm += drivenMm(s);
-    if (!isKind(s.kind, "straight", "arc") || !usable(lengthMm) || s.kind === "arc" && !(s.radiusMm > 0 && Math.abs(s.deg) <= 360 && (s.side === "left" || s.side === "right")))
+    // Reject missing numbers before arithmetic can turn null into zero travel.
+    const valid = s.kind === "straight" ? Number.isFinite(s.lengthMm)
+      : isKind(s.kind, "arc") && Number.isFinite(s.radiusMm) && s.radiusMm > 0 &&
+        Number.isFinite(s.deg) && Math.abs(s.deg) <= 360 && (s.side === "left" || s.side === "right");
+    if (valid) lengthMm += drivenMm(s);
+    if (!valid || !usable(lengthMm))
       return { reason: "invalid-input", segment, detail: "A segment is a straight or an arc. A straight needs a length. An arc needs a side, a radius more than zero and at most 360 degrees. A drive can be 1,000 km long at most." };
     if (s.kind === "arc" && s.radiusMm < tightest * (1 - 1e-12))
       return { reason: "steering-lock", segment, detail: `The wheels can't turn far enough: ${s.radiusMm} mm is tighter than this vehicle's ${tightest.toFixed(1)} mm.` };
