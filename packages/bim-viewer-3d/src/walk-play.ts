@@ -530,6 +530,8 @@ export class WalkPlay implements SharedDriving {
   private readonly inHand = new Map<string, string | null>();
   /** Loads that forks have moved. */
   private readonly loads: WalkLoads;
+  /** Someone else moved one, so what is solid has changed, and what is on the forks here may have. */
+  private loadsHeard = false;
   private readonly eye = new THREE.Vector3();
   private readonly middle = new THREE.Vector3();
 
@@ -717,7 +719,7 @@ export class WalkPlay implements SharedDriving {
         // Each control by itself: someone may have worked the forks here before hearing where the truck was left.
         controls: aboard || theirs ? controls : Object.fromEntries(Object.entries(controls).filter(([param]) => !this.play.worked(id, param))),
       });
-      if (said.loads) this.loads.hear(id, said.loads, this.ride?.driven.id ?? null);
+      if (said.loads && this.loads.hear(id, said.loads, this.ride?.driven.id ?? null)) this.loadsHeard = true;
     }
   }
 
@@ -1092,6 +1094,13 @@ export class WalkPlay implements SharedDriving {
     // Leaving for somewhere else gets off first.
     if (this.ride && !walker.isRiding()) this.endRide(walker);
     const settles = this.loads.step(seconds);
+    if (this.loadsHeard) {
+      this.loadsHeard = false;
+      const mine = this.ride && this.rig(this.ride.driven.id);
+      if (this.ride && mine) this.fit(this.ride.driven, mine);
+      walker.setMovers(this.movers());
+      this.sinceAim = Infinity;
+    }
     const followed = this.follow(seconds, walker) || settles;
     const drove = this.ride ? this.drive(this.ride, seconds, walker) : false;
     this.stand(walker);
@@ -1175,6 +1184,7 @@ export class WalkPlay implements SharedDriving {
     this.peers.clear();
     this.driven.clear();
     this.loads.clear();
+    this.loadsHeard = false;
     this.approached.clear();
     this.drivable = null;
     for (const rig of this.rigs.values()) rig.dispose(true);

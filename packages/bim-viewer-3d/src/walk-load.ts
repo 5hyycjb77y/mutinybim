@@ -1,4 +1,4 @@
-import { FORKS_IN_SHARE, forkLoadOf, MAX_SAID_LOADS, type LiftRefusal, type LoadPlace, type PartInstance, type PartTypeDefinition, type ResolvedBody, type SaidLoads } from "@permitzip/bim-kernel";
+import { FORKS_IN_SHARE, forkLoadOf, mat4Of, MAX_SAID_LOADS, type LiftRefusal, type LoadPlace, type PartInstance, type PartTypeDefinition, type ResolvedBody, type SaidLoads } from "@permitzip/bim-kernel";
 import * as THREE from "three";
 import type { OBB } from "three/examples/jsm/math/OBB.js";
 import type { DrivenPart } from "./walk-drive";
@@ -339,12 +339,12 @@ export class WalkLoads {
     return told.map(([id, { on, at }]) => ({ id, ...(on === null ? {} : { on: true as const }), at: at.map((n) => Math.round(n * 1e6) / 1e6) }));
   }
 
-  /** Where someone else's truck has loads. Theirs are drawn here and never checked again. */
-  hear(truck: string, said: SaidLoads, mine: string | null): void {
+  /** Where someone else's truck has loads. Theirs are drawn here and never checked again. True when any changed. */
+  hear(truck: string, said: SaidLoads, mine: string | null): boolean {
+    let changed = false;
     for (const { id, on, at } of said) {
       const has = this.places.get(id);
-      const [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = at;
-      const place = { on: on ? truck : null, at: [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] as unknown as LoadPlace["at"] };
+      const place = { on: on ? truck : null, at: mat4Of(at) };
       if (samePlace(has, place)) continue;
       // Another truck has it now. Two that lifted it at once agree on one of them.
       if (has?.on != null && has.on !== truck && (!on || (has.on === mine && has.on < truck))) continue;
@@ -352,7 +352,9 @@ export class WalkLoads {
       if (!rig || !forkLoadOf(rig.definition) || !rig.show(this.host.root)) continue;
       this.put(id, rig, place, truck, has !== undefined || on === true);
       this.shadow(id, !on);
+      changed = true;
     }
+    return changed;
   }
 
   /** The model was drawn again: everything stays where it is. A load whose truck or own shape is gone goes back to where the model has it. */

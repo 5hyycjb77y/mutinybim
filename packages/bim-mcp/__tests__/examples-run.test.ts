@@ -1166,6 +1166,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ value: { state: "blocked", meets: "LOWBEAM-1" } }, { value: { state: "blocked", meets: "BARRIER-2" } }, { value: { phase: "complete", laps: 3 } }]);
   }, 120_000);
 
+  it("carry-a-load says what the crate meets on G-456 and the empty truck doesn't, without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["carry-a-load"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { state: "not-proven", stopsMm: null } }, { value: { state: "blocked", hits: "CRATE-1 meets LOWBEAM-2" } }]);
+  }, 120_000);
+
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["inspect-decision"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

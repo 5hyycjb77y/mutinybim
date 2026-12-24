@@ -1,5 +1,5 @@
 import {
-  applyMat4, IDENTITY_MAT4, liftRefusal, LOAD_LEVEL_DEG, forkLoadOf, mountPoint, mulMat4, partBaseMm, partPoser, partToWorld,
+  applyMat4, IDENTITY_MAT4, liftRefusal, LOAD_LEVEL_DEG, mat4Of, forkLoadOf, mountPoint, mulMat4, partBaseMm, partPoser, partToWorld,
   type DrivePose, type LiftRefusal, type LoadPlace, type ModelState, type PartDrive, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
@@ -107,7 +107,7 @@ function stoodUp(at: Mat4Tuple, own: readonly Solid[]): Mat4Tuple {
   const upright = turned(Math.atan2(at[1], at[0]) / RAD, [0, 0, 0]);
   const [was, now] = [applyMat4(at, [...middle]), applyMat4(upright, [...middle])];
   const low = Math.min(...own.flatMap(({ solid }) => solid.points.map(({ x, y, z }) => applyMat4(at, [x, y, z])[2])));
-  return [...upright.slice(0, 12), was[0] - now[0], was[1] - now[1], low - now[2], 1] as unknown as Mat4Tuple;
+  return mat4Of([...upright.slice(0, 12), was[0] - now[0], was[1] - now[1], low - now[2], 1]);
 }
 
 /** How far along a move the first of `moving` goes into something near, and what. `at` carries them from where they are now. */

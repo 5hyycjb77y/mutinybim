@@ -55,7 +55,7 @@ export const SHOWCASE_YARD = {
   ways: { short: { lapMm: 2 * (22_800 + 20_000) }, long: { lapMm: 2 * (35_800 + 20_000) } },
 } as const;
 
-type Piece = { readonly plan: Box; readonly z: readonly [number, number]; readonly material?: string };
+export type YardPiece = { readonly plan: Box; readonly z: readonly [number, number]; readonly material?: string };
 const COLORS = {
   "part.red": ["Red", "#c8372d"], "part.white": ["White", "#eceae4"], "part.black": ["Black", "#24272b"], "part.yellow": ["Yellow", "#f0ae1d"],
   "part.green": ["Green", "#1f7a4d"], "part.blue": ["Blue", "#2f5f8f"], "part.rust": ["Rust red", "#9c4a34"],
@@ -63,7 +63,7 @@ const COLORS = {
 type Color = keyof typeof COLORS;
 
 /** Plain boxes, which Moves reads exactly: a hit on one is a proven hit. */
-function part(typeName: string, solids: readonly Piece[]): PartTypeDefinition {
+export function yardPart(typeName: string, solids: readonly YardPiece[], behaviors?: PartTypeDefinition["behaviors"]): PartTypeDefinition {
   const used = new Set(solids.map((s) => s.material));
   return partDefinition("Site yard", {
     typeName, category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
@@ -71,43 +71,44 @@ function part(typeName: string, solids: readonly Piece[]): PartTypeDefinition {
     symbol: [{ kind: "rect", center: [0, (Math.min(...solids.map((s) => s.plan[1])) + Math.max(...solids.map((s) => s.plan[3]))) / 2], size: [2 * Math.max(...solids.map((s) => s.plan[2])), Math.max(...solids.map((s) => s.plan[3])) - Math.min(...solids.map((s) => s.plan[1]))] }],
     tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "showcase-yard-1" },
     materials: (Object.keys(COLORS) as Color[]).filter((id) => used.has(id)).map((id) => ({ id, name: COLORS[id][0], color: COLORS[id][1], roughness: 0.6 })),
+    ...(behaviors ? { behaviors } : {}),
   });
 }
 
 const SIDES = [-1, 1] as const;
 /** From `from` to `to` in equal lengths, in turn one color and the other. */
-const stripes = (from: number, to: number, count: number, colors: readonly [Color, Color], box: (a: number, b: number) => Omit<Piece, "material">): Piece[] =>
+const stripes = (from: number, to: number, count: number, colors: readonly [Color, Color], box: (a: number, b: number) => Omit<YardPiece, "material">): YardPiece[] =>
   Array.from({ length: count }, (_, i) => ({ ...box(from + (to - from) * i / count, from + (to - from) * (i + 1) / count), material: colors[i % 2 ? 1 : 0] }));
 
 /** A steel site store, 2,400 x 6,000 x 2,600 over its corner posts, with ribbed sides and doors at each end. */
-const store = (color: Color) => part(`Site store, ${COLORS[color][0].toLowerCase()}`, [
+const store = (color: Color) => yardPart(`Site store, ${COLORS[color][0].toLowerCase()}`, [
   { plan: [-1150, -2950, 1150, 2950], z: [100, 2550], material: color },
   ...SIDES.flatMap((s) => [
-    ...SIDES.map((e): Piece => ({ plan: [s * 1140 - 60, e * 2940 - 60, s * 1140 + 60, e * 2940 + 60], z: [0, 2600], material: color })),
-    ...[[0, 140], [2480, 2600]].flatMap(([low = 0, high = 0]): Piece[] => [
+    ...SIDES.map((e): YardPiece => ({ plan: [s * 1140 - 60, e * 2940 - 60, s * 1140 + 60, e * 2940 + 60], z: [0, 2600], material: color })),
+    ...[[0, 140], [2480, 2600]].flatMap(([low = 0, high = 0]): YardPiece[] => [
       { plan: [s * 1170 - 30, -2880, s * 1170 + 30, 2880], z: [low, high], material: color },
       { plan: [-1080, s * 2970 - 30, 1080, s * 2970 + 30], z: [low, high], material: color },
     ]),
-    ...Array.from({ length: 14 }, (_, i): Piece => ({ plan: [s * 1165 - 15, -2720 + 400 * i, s * 1165 + 15, -2520 + 400 * i], z: [140, 2480], material: color })),
-    ...[-810, -270, 270, 810].map((x): Piece => ({ plan: [x - 18, s * 2968 - 18, x + 18, s * 2968 + 18], z: [140, 2480], material: STEEL })),
+    ...Array.from({ length: 14 }, (_, i): YardPiece => ({ plan: [s * 1165 - 15, -2720 + 400 * i, s * 1165 + 15, -2520 + 400 * i], z: [140, 2480], material: color })),
+    ...[-810, -270, 270, 810].map((x): YardPiece => ({ plan: [x - 18, s * 2968 - 18, x + 18, s * 2968 + 18], z: [140, 2480], material: STEEL })),
   ]),
 ]);
 
 /** A striped beam across the alley on two posts, which stand against the stores and leave the way clear. */
-const lowBeam = () => part("Low beam", [
+const lowBeam = () => yardPart("Low beam", [
   ...stripes(-1800, 1800, 12, ["part.yellow", "part.black"], (a, b) => ({ plan: [a, 0, b, 100], z: [BEAM.under, BEAM.under + 120] })),
-  ...SIDES.map((s): Piece => ({ plan: [s * 1750 - 50, 0, s * 1750 + 50, 100], z: [0, BEAM.under], material: STEEL })),
+  ...SIDES.map((s): YardPiece => ({ plan: [s * 1750 - 50, 0, s * 1750 + 50, 100], z: [0, BEAM.under], material: STEEL })),
 ]);
-const barrier = () => part("Barrier", stripes(-1200, 1200, 3, ["part.red", "part.white"], (a, b) => ({ plan: [a, -300, b, 300], z: [0, 1000] })));
+const barrier = () => yardPart("Barrier", stripes(-1200, 1200, 3, ["part.red", "part.white"], (a, b) => ({ plan: [a, -300, b, 300], z: [0, 1000] })));
 
 /** A post with a flag. The flag's bars say which gate it is; the last one, where a lap ends, is checkered. */
 function gatePost(n: number): PartTypeDefinition {
-  const bar = (i: number): Piece => ({ plan: [-240 + 110 * i, -30, -180 + 110 * i, 30], z: [2320, 2680], material: "part.white" });
-  const flag: Piece[] = n < 4
+  const bar = (i: number): YardPiece => ({ plan: [-240 + 110 * i, -30, -180 + 110 * i, 30], z: [2320, 2680], material: "part.white" });
+  const flag: YardPiece[] = n < 4
     ? [{ plan: [-300, -20, 300, 20], z: [2200, 2800], material: "part.green" }, ...Array.from({ length: n }, (_, i) => bar(i))]
     : Array.from({ length: 4 }, (_, row) => stripes(-300, 300, 4, row % 2 ? ["part.black", "part.white"] : ["part.white", "part.black"], (a, b) => ({ plan: [a, -20, b, 20], z: [2200 + 150 * row, 2350 + 150 * row] }))).flat();
-  return part(`Gate ${n}, ${Object.keys(GATES)[n - 1]}`, [
-    ...Array.from({ length: 4 }, (_, i): Piece => ({ plan: [-150, -150, 150, 150], z: [300 * i, 300 * (i + 1)], material: i % 2 ? "part.white" : n < 4 ? "part.green" : "part.black" })),
+  return yardPart(`Gate ${n}, ${Object.keys(GATES)[n - 1]}`, [
+    ...Array.from({ length: 4 }, (_, i): YardPiece => ({ plan: [-150, -150, 150, 150], z: [300 * i, 300 * (i + 1)], material: i % 2 ? "part.white" : n < 4 ? "part.green" : "part.black" })),
     { plan: [-35, -35, 35, 35], z: [1200, 2800], material: STEEL }, ...flag,
   ]);
 }
@@ -244,7 +245,7 @@ export function showcaseYardSheet(): readonly Command[] {
         { runs: [{ text: "TRY IT", bold: true }] },
         { runs: [{ text: `Open the 3D view The Yard and you are walking in it. Face FORKLIFT-1, press E and hold W. Moves stops it at the beam and the screen says what met what. Hold F for about a second to lower the forks, and the same truck goes under. The most it can lift and still fit is ${liftLimitMm} mm. A dumper never fits: its roll bar is ${mm(DUMPER_MM.top)} mm high.` }] },
         { runs: [{ text: "THE RACE. ", bold: true }, { text: `Play it from the same view: three laps, through the gates in order: east, north, west, south. A gate out of order starts the lap again. A lap is ${ways()}. The first to finish three ends it. Up to eight people play. There are four machines, so the others walk. A lap on foot counts, but either machine is faster.` }] },
-        { runs: [{ text: "W A S D drives, Space brakes, and E gets on and off. R and F work the forks or the skip, and T and G tilt a mast. Loads don't ride along yet. Sizes are made up, no maker's. The Showcase also holds things Moves can't read yet, so a way with nothing found in it reads not-proven, never clear. The yard-race script example checks both stops and plays the race." }] },
+        { runs: [{ text: "W A S D drives, Space brakes, and E gets on and off. R and F work the forks or the skip, and T and G tilt a mast. On G-456 the forks pick up loads. Sizes are made up, no maker's. The Showcase also holds things Moves can't read yet, so a way with nothing found in it reads not-proven, never clear. The yard-race script example checks both stops and plays the race." }] },
       ],
     },
   ];

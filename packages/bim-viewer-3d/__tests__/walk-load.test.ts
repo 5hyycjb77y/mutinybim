@@ -68,7 +68,7 @@ function meshOf(solid: Solid): THREE.Mesh {
 type Key = "W" | "A" | "S" | "D" | "R" | "F" | "T" | "G" | "Space";
 interface Thing { readonly at: readonly [number, number, number?]; readonly type: PartTypeDefinition; readonly deg?: number }
 /** The forklift at the origin facing +y with someone in it, and things placed round it. */
-function yard(things: Record<string, Thing>, { guarded = true, ride = true, floorHalf = 40 }: { guarded?: boolean; ride?: boolean; floorHalf?: number } = {}) {
+function yard(things: Record<string, Thing>, { guarded = true, ride = true, floorHalf = 40, slopeDeg = 0 }: { guarded?: boolean; ride?: boolean; floorHalf?: number; slopeDeg?: number } = {}) {
   stopAll();
   let model: ModelState = { modelId: "walk-load", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const run = (command: Command) => {
@@ -83,6 +83,8 @@ function yard(things: Record<string, Thing>, { guarded = true, ride = true, floo
   const still = new THREE.Group();
   const floor = new THREE.Mesh(new THREE.BoxGeometry(80, 0.1, 2 * floorHalf), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   floor.position.y = -0.05;
+  floor.rotation.x = THREE.MathUtils.degToRad(slopeDeg);
+  floor.updateMatrixWorld(true);
   const draw = () => { still.clear(); for (const part of elementsOfKind(model.elements, "part")) for (const solid of elementSolids(part, DEFAULT_ELEVATIONS, model)) still.add(meshOf(solid)); };
   draw();
   let checked: { model: ModelState; check: ReturnType<typeof openDrive> } | null = null;
@@ -231,6 +233,14 @@ describe("picking a load up", () => {
     const y = yard(ONE, { guarded: false });
     y.to(2350);
     y.tick(0.6, "R");
+    expect(y.drawn("load-1").z).toEqual([0, 1010]);
+  });
+
+  it("lifts nothing from a slope, where Moves can't answer for it", () => {
+    const y = yard(ONE, { slopeDeg: 0.15 });
+    y.to(2350);
+    y.tick(0.6, "R");
+    expect(y.says()).toBe("Get off · Drive onto level floor to lift LOAD-1");
     expect(y.drawn("load-1").z).toEqual([0, 1010]);
   });
 
@@ -442,6 +452,34 @@ describe("someone else's load", () => {
     const [heard] = wire([bent]);
     expect(heard?.drive).toMatchObject({ pose: said.drive.pose });
     expect(heard?.drive?.loads).toBeUndefined();
+  });
+
+  it("is solid to walk into and drive into where they left it, and gone from where it was", () => {
+    const y = yard({ ...ONE, "ATRUCK": { at: [9000, 0], type: typeIn("TRUCK-1") } });
+    const heard = y.play.said();
+    if (!heard?.drive) throw new Error("it should say so");
+    const near = (z: number) => y.walk.collidersNear(0, -z, 0.3).some((o) => new THREE.Box3().setFromObject(o).containsPoint(new THREE.Vector3(0, 0.5, -z)));
+    expect([near(4), near(12)]).toEqual([true, false]);
+    // Set down 8,000 further on.
+    y.play.hear([{ ...heard, id: "atruck", value: 0, drive: { ...heard.drive, loads: [{ id: "load-1", at: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 12_000, 0, 1] }] } }], ANA);
+    y.tick(0.4);
+    expect([near(4), near(12)]).toEqual([false, true]);
+    y.tick(5, "W");
+    expect(y.says()).toBe("Get off · Carriage meets LOAD-1, 10,570 mm from where it was placed");
+  });
+
+  it("stays on one truck when two lift it at once: the one whose id comes first", () => {
+    const y = yard({ ...ONE, "ATRUCK": { at: [9000, 0], type: typeIn("TRUCK-1") }, "ZTRUCK": { at: [-9000, 0], type: typeIn("TRUCK-1") } });
+    y.to(2350); y.tick(0.5, "R");
+    const mine = y.drawn("load-1"), said = y.play.said();
+    if (!said) throw new Error("it should say so");
+    y.play.hear([{ ...said, id: "ztruck" }], ANA);
+    y.tick(0.4);
+    expect(y.drawn("load-1")).toEqual(mine);
+    y.play.hear([{ ...said, id: "atruck" }], { connection: "zoe", name: "Zoe" });
+    y.tick(0.4);
+    expect(y.name()).not.toContain("LOAD-1");
+    expect(y.drawn("load-1").x[0]).toBeGreaterThan(8000);
   });
 
   it("goes unsaid until there is one, so a truck without loads says what it did before", () => {
