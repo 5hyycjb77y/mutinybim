@@ -426,3 +426,16 @@ it.each([-300, 300])("keeps both legs of a notched obstruction in slide checks a
   expect(answer.state).toBe("not-proven");
   expect(answer.prefix.distanceMm).toBeCloseTo(950);
 });
+
+it("rechecks the empty inventory when a script names a linked storey before moving", async () => {
+  const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+    const move = () => checks.move(ctx, { partId: "carriage", kind: "slide", localAxis: [1, 0, 0], from: units.mm(0), to: units.mm(2000) });
+    const before = await move();
+    ctx.edit({ type: "set_level_linked_storey", levelId: "floor", linkId: "arch", storeyName: "Ground" });
+    const after = await move();
+    ctx.report("travel", { before: before.state, after: after.state, unresolved: after.unresolved, prefix: after.clearBeforeMm });
+  } });
+  const slice = sliceModel(bay(400), { all: true }, [], [], {}, { moveLinkInventoryComplete: true });
+  const out = await runScript(script, { slice, scriptHash: "sha256:move", values: {} });
+  expect(out.report?.[0]?.value).toEqual({ before: "clear", after: "not-proven", unresolved: ["$linked-inventory"], prefix: 0 });
+});

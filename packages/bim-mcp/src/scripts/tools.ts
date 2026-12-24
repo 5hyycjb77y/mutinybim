@@ -1,5 +1,4 @@
 import { discoveryGuide, grepDeclarations, programmableDiscovery, scriptExport } from "./discovery";
-import { hasNoLinkedModels } from "./no-linked-models";
 import { compactReferenceHints, exampleIndex, examplePage, fitReferenceIndex, REFERENCE_INDEX_LIMIT } from "./example-index";
 import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, randomUUID } from "node:crypto";
@@ -1163,7 +1162,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           linkedSamples = fetched.samples;
           hostLinkedSources = fetched.sources;
           currentRevisions = fetched.currentRevisions;
-          noLinks = hasNoLinkedModels(fetched, head);
+          noLinks = fetched.registrationEmpty === true && fetched.sources.length === 0 && fetched.note === null;
           if (fetched.sources.length > 0) {
             linkedSources = boundLinkedSources(fetched.sources);
             // Explicit pins name the whole registration, read whole. Without pins a copy

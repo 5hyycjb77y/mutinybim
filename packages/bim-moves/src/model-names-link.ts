@@ -1,8 +1,5 @@
 import { ANALYTICAL_SOURCE_IDS_KEY, ANALYTICAL_SOURCE_MODEL_KEY, ANALYTICAL_STAND_IN_KEY, LINKED_WALL_ROOM_DETECTOR_ID,
-  elementValues, summarizeLinkedModels, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import type { ScriptToolHost } from "../host";
-
-type LinkedRead = Awaited<ReturnType<NonNullable<ScriptToolHost["linkedSurfaces"]>>>;
+  summarizeLinkedModels, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 
 /** Fields that say a record came from, or sits on, a linked model's element: hosts, copies, imports and stand-ins. */
 const LINK_FIELDS: ReadonlySet<string> = new Set(["referenceId", "linkedModelId", "ifcReferenceId", "linkedCopy",
@@ -24,11 +21,7 @@ function namesLink(element: BimElement): boolean {
   return mentionsLink(element);
 }
 
-/**
- * True only when the host says its list of links is empty and nothing in the model contradicts it. A copy of a model
- * can sit on a host that never had its links: its records still name them, so an empty list there proves nothing.
- */
-export function hasNoLinkedModels(read: LinkedRead, model: ModelState): boolean {
-  return read.registrationEmpty === true && read.sources.length === 0 && read.note === null &&
-    summarizeLinkedModels([], model.elements).length === 0 && !elementValues(model.elements).some(namesLink);
+/** The host can attest only to its registry. A fork or a staged edit can still name a link. */
+export function modelNamesLink(model: ModelState, elements: readonly BimElement[]): boolean {
+  return summarizeLinkedModels([], model.elements).length > 0 || elements.some(namesLink);
 }
