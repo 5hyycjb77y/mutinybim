@@ -178,7 +178,7 @@ export interface WalkPlayHost {
   driveCheck?(id: string): DriveCheck | null;
   /** The elements drawn within `radiusM` of a place in plan. */
   drawnNear?(x: number, z: number, radiusM: number): Iterable<string>;
-  /** What people call an element. */
+  /** What to call an element a driver met, in words they know. */
   nameOf?(id: string): string;
 }
 
@@ -1003,7 +1003,7 @@ export class WalkPlay implements SharedDriving {
   /** What stopped the part being driven. Without an exact check nothing is said, as before. */
   private stoppedBy({ against, guard, state }: DrivenPart): string | null {
     if (!against || !guard) return null;
-    const named = (id: string) => this.host.nameOf?.(id) || id;
+    const named = (id: string) => this.host.nameOf?.(id) || "something";
     if ("found" in against) {
       const { piece, obstacleId } = against.found;
       const away = Math.round(Math.hypot(state.xMm, state.yMm)).toLocaleString("en-US");
