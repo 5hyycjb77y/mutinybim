@@ -93,7 +93,7 @@ rule reads, so no existing rule's `version` moves.
   add-on for now; whether it belongs in the add-on contract, so another door add-on can fill it, is an open question.
 
 0.10.1 adds OP-6 to the Showcase: an exit door whose hardware set is the one on the working door of the Showcase's sheet
-G-455. Its deadbolt draws with the latch, so `openings.egress_single_motion` finds nothing. A test works that door's own
+G-455. Like that door it is left hand reverse. Its deadbolt draws with the latch, so `openings.egress_single_motion` finds nothing. A test works that door's own
 formulas and holds the set to them. No rule or field changes.
 
 The read checks supplied level-to-door labels, not live access control. Give it non-personal, non-secret labels, not
