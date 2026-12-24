@@ -252,7 +252,7 @@ export default defineScript({
   parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
   run(ctx, v) {
 const b = parts.part("Crate", { type: "1200 x 1000", category: "generic" });
-    for (const [i, x] of [-500, 500].entries()) b.box({ length: units.mm(100), width: units.mm(1000), height: units.mm(110) }, { at: { x: units.mm(x), y: units.mm(0) }, base: units.mm(0), id: "runner_" + i });
+    for (const [i, x] of [-500, 500].entries()) b.box({ length: units.mm(100), width: units.mm(1000), height: units.mm(110) }, { x: units.mm(x), id: "runner_" + i });
     b.box({ length: units.mm(1200), width: units.mm(1000), height: units.mm(790) }, { base: units.mm(110), id: "goods" });
     b.load({ massKg: 400 });
     ctx.parts.define("example.crate", b.build());

@@ -1388,7 +1388,7 @@ export default defineScript({
     summary: "Lets a forklift pick the part up while people walk the model in 3D. The truck names the body that lifts in PartBuilder.drive's forks. There is no button: its driver puts the forks at least two thirds of the way under the load, square to it to within 5 degrees, level to within 1 and within 150 mm of its middle, and raises them. It rides on them, counts as part of the truck in the exact check of what the truck meets, and stands where the forks lower it until the walk ends, as an obstacle like any other. massKg is what it weighs, and a truck whose forks say a smaller capacityKg leaves it. Give it straight sides and room under it for the forks: a shape the check can't read exactly is never lifted, and neither is one with something on top. Nothing is said of whether a truck would tip. checks.move reads placed parts where they stand, so give a carried load as one more piece of a vehicle.",
     signature: "load(spec?: { massKg?: number }): PartBuilder",
     example: part(`const b = parts.part("Crate", { type: "1200 x 1000", category: "generic" });
-    for (const [i, x] of [-500, 500].entries()) b.box({ length: units.mm(100), width: units.mm(1000), height: units.mm(110) }, { at: { x: units.mm(x), y: units.mm(0) }, base: units.mm(0), id: "runner_" + i });
+    for (const [i, x] of [-500, 500].entries()) b.box({ length: units.mm(100), width: units.mm(1000), height: units.mm(110) }, { x: units.mm(x), id: "runner_" + i });
     b.box({ length: units.mm(1200), width: units.mm(1000), height: units.mm(790) }, { base: units.mm(110), id: "goods" });
     b.load({ massKg: 400 });
     ctx.parts.define("example.crate", b.build());`),
