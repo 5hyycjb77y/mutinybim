@@ -47,6 +47,8 @@ export interface GantryCraneFacts {
   readonly hookCoversM3: number;
   /** For a full lift. */
   readonly drumTurns: number;
+  /** The text parameters that say which levers and buttons work each control, and what they are until a placed crane says otherwise. */
+  readonly links: Readonly<Record<"travel" | "trolley" | "raise", { readonly param: string; readonly value: string }>>;
   /** The middle of the three levers on the ground. A person stands on the side away from the crane. */
   readonly levers: { readonly x: number; readonly y: number };
   /**
@@ -67,6 +69,7 @@ export const GANTRY_CRANE: GantryCraneFacts = {
   controls: CONTROLS, loadKg,
   hookCoversM3: CONTROLS.reduce((all, { min, max }) => (all * (max - min)) / 1000, 1),
   drumTurns: (2 * (RAISE.max - RAISE.min)) / (2 * Math.PI * DRUM.pitch),
+  links: { travel: { param: "travel_link", value: "gantry crane travel" }, trolley: { param: "trolley_link", value: "gantry crane trolley" }, raise: { param: "hoist_link", value: "gantry crane hoist" } },
   levers: { x: POST.xs.trolley, y: POST.y },
   blockAt: [-1, 1].flatMap((sx) => [-1, 1].map((sy): Point => [sx * (RAIL_X + 150), sy * (RAIL_END - 145)])),
 };
@@ -212,7 +215,8 @@ function walkway(): Solid[] {
   ];
 }
 
-const tie = (name: string, s: number): Solid[] => [side(`tie_${name}`, box(-680, 6100, 680, 6800), near(s * 6300, 150), YELLOW)];
+/** Between the girders at each end, and flat against both. */
+const tie = (name: string, s: number): Solid[] => [side(`tie_${name}`, box(-710, 6100, 710, 6800), near(s * 6300, 150), YELLOW)];
 
 function cab(): Solid[] {
   const [x0, x1, y0, y1, z0, z1] = [-4700, -3200, -2300, -1100, 3700, 5700];
@@ -483,13 +487,17 @@ function draw(solids: readonly Solid[]): Pick<PartModel3, "sketches" | "profiles
 /** Too small to print: a sheet's coarse view leaves these out, and a walk shows them. */
 const SPECKS = /^(still_sheave|hook_shank|cab_seat|ladder_rung|walkway_mid|wheel_.*(_flange|_tread)|block_sheave|drum_flange|trolley_wheel|drum_(wraps|bolt)|motor_(fins|cowl|brake)|bearing_cap|still_(pin|rope)|gearbox_lid|block_(rope|axle|hub)|hook_nut|load_pin|trolley_bumper|cab_(pod|lever)|lever_.*_hub|.*(_axle|_hub_|_buffer|_beacon|_motor|_gearbox))/;
 
-/** A lever on the stand: each use sends the crane on to the next of three places. */
-function throwing(id: string, name: string, param: GantryCraneFacts["controls"][number]["param"], x: number, places: readonly (readonly [name: string, action: string, value: number])[]): PartInteraction {
-  return {
-    id, name, trigger: "use", body: `lever_${id}`, seconds: 8,
-    grip: { kind: "lever", at: [x, POST.y, POST.pivot + 250], out: [0, -1, 0], along: [0, 0, 1], thicknessMm: 48 },
-    states: places.map(([state, action, value]) => ({ name: state, action, values: { [param]: value } })),
-  };
+/**
+ * A lever on the stand, and what it sets going: each use sends the crane on to the next of three places. The lever sends a
+ * signal, and the second of these answers it and takes the move over. A walk lets what a hand moves go through that person,
+ * and a lever that leans with the crane is held by whoever pulled it. What a signal moves stops for them too.
+ */
+function throwing(id: string, name: string, param: GantryCraneFacts["controls"][number]["param"], x: number, places: readonly (readonly [name: string, action: string, value: number])[]): PartInteraction[] {
+  const goes = { signal: GANTRY_CRANE.links[param].param, seconds: 8, states: places.map(([state, action, value]) => ({ name: state, action, values: { [param]: value } })) };
+  return [
+    { id, name, trigger: "use", body: `lever_${id}`, grip: { kind: "lever", at: [x, POST.y, POST.pivot + 250], out: [0, -1, 0], along: [0, 0, 1], thicknessMm: 48 }, ...goes },
+    { id: `${id}_linked`, name, trigger: "signal", ...goes },
+  ];
 }
 
 /** A gantry crane on its own floor rails, 12 m between them, with an 8,400 kg block on its hook. */
@@ -500,7 +508,10 @@ export function gantryCraneType(): PartTypeDefinition {
   return partDefinition("Big movers", {
     typeName: "Gantry crane", category: "generic", typeParams: [], typeValues: {}, connectors: [], geometry: [], symbol: [], tagFields: ["mark"], materials: [...MATERIALS],
     source: { kind: "builtin", libraryVersion: "big-movers-1" },
-    instanceParams: CONTROLS.map(({ name, param, min, max, start }) => ({ name: param, label: param === "raise" ? "Load raised" : `${name} from the middle`, kind: "length", unit: "mm", min, max, default: start })),
+    instanceParams: [
+      ...CONTROLS.map(({ name, param, min, max, start }) => ({ name: param, label: param === "raise" ? "Load raised" : `${name} from the middle`, kind: "length" as const, unit: "mm" as const, min, max, default: start })),
+      ...CONTROLS.map(({ name, param }) => ({ name: GANTRY_CRANE.links[param].param, label: `${name} works with`, kind: "text" as const, default: GANTRY_CRANE.links[param].value })),
+    ],
     model: {
       schema: 3, id: "gantry_crane", referencePlanes: [], symbols: [], planDisplay: "model", types: [], ...draw(all.flatMap(({ solids }) => solids)),
       bodies: all.map(({ id, name, solids }) => ({ id, name, features: solids.flatMap(solidIds) })),
@@ -516,9 +527,9 @@ export function gantryCraneType(): PartTypeDefinition {
       grips: { left: grip(SEAT.y + 340), right: grip(SEAT.y - 340) },
     }],
     interactions: [
-      throwing("travel", "Travel lever", "travel", POST.xs.travel, [["Near end", "Bring near", TRAVEL.min], ["Middle", "Send to the middle", 0], ["Far end", "Send far", TRAVEL.max]]),
-      throwing("trolley", "Trolley lever", "trolley", POST.xs.trolley, [["Cab end", "Send to the cab end", TROLLEY.min], ["Middle", "Send to the middle", 0], ["Other end", "Send to the other end", TROLLEY.max]]),
-      throwing("hoist", "Hoist lever", "raise", POST.xs.hoist, [["Down", "Lower", RAISE.min], ["Halfway", "Lift halfway", RAISE.max / 2], ["Up", "Lift", RAISE.max]]),
+      ...throwing("travel", "Travel lever", "travel", POST.xs.travel, [["Near end", "Bring near", TRAVEL.min], ["Middle", "Send to the middle", 0], ["Far end", "Send far", TRAVEL.max]]),
+      ...throwing("trolley", "Trolley lever", "trolley", POST.xs.trolley, [["Cab end", "Send to the cab end", TROLLEY.min], ["Middle", "Send to the middle", 0], ["Other end", "Send to the other end", TROLLEY.max]]),
+      ...throwing("hoist", "Hoist lever", "raise", POST.xs.hoist, [["Down", "Lower", RAISE.min], ["Halfway", "Lift halfway", RAISE.max / 2], ["Up", "Lift", RAISE.max]]),
     ],
   });
 }

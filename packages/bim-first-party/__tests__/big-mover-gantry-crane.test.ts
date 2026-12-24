@@ -14,7 +14,7 @@
  */
 import { applyMat4, MeshCache, type Mat4Tuple, type Vec3Tuple } from "@permitzip/bim-geometry";
 import {
-  driveControlLimits, driveControls, driveOf, partBodyMeshes, partBodyPoses, PartPlay, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, stepDriveControl, type PartBodyMesh,
+  driveControlLimits, driveControls, driveOf, movedByHand, partBodyMeshes, partBodyPoses, PartPlay, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, stepDriveControl, type PartBodyMesh,
 } from "@permitzip/bim-kernel";
 import type { Manifold, ManifoldToplevel } from "manifold-3d";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
@@ -112,7 +112,8 @@ it("works each control from one end to the other from the cab, and the hook goes
 
 it("works from the three levers on the ground too, each through every place it names", () => {
   const play = new PartPlay((id) => (id === "crane" ? { definition: crane, values: {} } : null), () => ["crane"]);
-  for (const { id, states } of crane.interactions ?? []) {
+  const levers = crane.interactions?.filter(({ trigger }) => trigger === "use") ?? [];
+  for (const { id, states } of levers) {
     expect(states?.length).toBe(3);
     for (const { name, values } of states ?? []) {
       expect(play.send("crane", id, name, true)).toBeNull();
@@ -120,7 +121,30 @@ it("works from the three levers on the ground too, each through every place it n
       for (const [param, value] of Object.entries(values)) expect(play.valuesOf("crane")[param] ?? middle(RAISE)).toBeCloseTo(Number(value), 6);
     }
   }
-  expect(crane.interactions?.map(({ id }) => id)).toEqual(["travel", "trolley", "hoist"]);
+  expect(levers.map(({ id }) => id)).toEqual(["travel", "trolley", "hoist"]);
+});
+
+it("stops for whoever pulled a ground lever, and moves only what that lever is for", () => {
+  for (const [use, param] of [["travel", "travel"], ["trolley", "trolley"], ["hoist", "raise"]] as const) {
+    const start = { travel: 0, trolley: 0, raise: 1800 };
+    const play = new PartPlay((id) => (id === "crane" ? { definition: crane, values: start } : null), () => ["crane"]);
+    play.use("crane", use);
+    // A walk doesn't stop what a person's own hand moves. It says so by the use that is moving the crane.
+    const held: boolean[] = [];
+    for (let i = 0; i < 200; i++) play.step(0.1, undefined, (_, by) => {
+      held.push(by.trigger === "use" && movedByHand(crane, play.valuesOf("crane"), by));
+      return i < 30 ? 1 : 0;
+    });
+    expect([use, held.length, held.includes(true)]).toEqual([use, 200, false]);
+    const now = play.valuesOf("crane");
+    for (const other of ["travel", "trolley", "raise"] as const) expect([use, other, now[other] !== start[other]]).toEqual([use, other, other === param]);
+  }
+});
+
+it("has its end ties flat against both girders", () => {
+  const bounds = new Map(partBodyMeshes(crane, { travel: 0, trolley: 0, raise: 0 }).map(({ id, mesh }) => [id, mesh.bounds]));
+  // Girders are 380 wide about 900 either side, so their inside faces are 710 out.
+  for (const name of ["west", "east"]) expect([bounds.get(`tie_${name}`)?.min[1], bounds.get(`tie_${name}`)?.max[1]]).toEqual([-710, 710]);
 });
 
 it("keeps its eight wheels on the floor rails, rolling and never sliding", () => {

@@ -5,7 +5,7 @@
  * drawn and worked again with plain arithmetic, so a wrong joint formula can't agree with itself.
  */
 import { applyMat4, MeshCache, type Mat4Tuple, type SolidEngine, type SolidOp, type TriangleMesh } from "@permitzip/bim-geometry";
-import { PartPlay, partBodyMeshes, partBodyPoses, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { movedByHand, PartPlay, partBodyMeshes, partBodyPoses, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { HANGAR_DOOR, hangarDoorType } from "../src/seed/big-mover-hangar-door";
 import { playable } from "../src/seed/showcase-playable-parts";
@@ -69,6 +69,21 @@ describe("a big hangar door", () => {
       expect(play.valuesOf("door")["open"]).toBe(0);
     }
     expect(HANGAR_DOOR.controls).toEqual([expect.objectContaining({ param: "open", min: 0, max: TRAVEL })]);
+  });
+
+  it("stops for whoever shut it, by a button or by a lead leaf", () => {
+    // A walk doesn't stop what a person's own hand moves. It says so by the use that is moving the door.
+    for (const use of ["open_front", "open_back", "open_left", "open_right"]) {
+      const play = new PartPlay((id) => (id === "door" ? { definition: door, values: { open: TRAVEL } } : null), () => ["door"]);
+      play.use("door", use);
+      const held: boolean[] = [];
+      for (let i = 0; i < 200; i++) play.step(0.1, undefined, (_, by) => {
+        held.push(by.trigger === "use" && movedByHand(door, play.valuesOf("door"), by));
+        return i < 50 ? 1 : 0;
+      });
+      expect([use, held.length, held.includes(true)]).toEqual([use, 200, false]);
+      expect(play.valuesOf("door")["open"]).toBeGreaterThan(1000);
+    }
   });
 
   it("answers a button elsewhere that has the same link value, and no other", () => {

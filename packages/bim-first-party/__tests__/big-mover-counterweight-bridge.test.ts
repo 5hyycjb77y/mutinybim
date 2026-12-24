@@ -7,7 +7,7 @@
  * worked out here another way.
  */
 import { applyMat4, type SolidEngine, type TriangleMesh } from "@permitzip/bim-geometry";
-import { isPartModel3, partBodyPoses, PartPlay, partTypeIssues, type ParamValue, type ResolvedBody } from "@permitzip/bim-kernel";
+import { interactionAction, isPartModel3, movedByHand, partBodyPoses, PartPlay, partTypeIssues, type ParamValue, type ResolvedBody } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { BIG_MOVER_COUNTERWEIGHT_BRIDGE as BRIDGE, bigMoverCounterweightBridgeType } from "../src/seed/big-mover-counterweight-bridge";
 
@@ -67,15 +67,50 @@ it("goes up and down by either lever, and by the handwheel a step at a time", ()
     return play.valuesOf("bridge");
   };
   expect(play.use("bridge", "lever_near")).toBe(true);
-  expect(settle()).toMatchObject({ raise: 70, lever: -28 });
+  expect(settle()).toMatchObject({ raise: 70 });
   expect(play.use("bridge", "lever_far")).toBe(true);
-  expect(settle()).toMatchObject({ raise: 0, lever: 28 });
+  expect(settle()).toMatchObject({ raise: 0 });
   expect(play.use("bridge", "wheel")).toBe(true);
   expect(settle()).toMatchObject({ raise: 5 });
+  // However it got there, a lever says what it will do next, and does it.
+  const says = () => {
+    const use = must(type.interactions?.find(({ id }) => id === "lever_near"), "near lever");
+    return interactionAction(use, play.stateIndex("bridge", use));
+  };
   expect(play.use("bridge", "wheel", 70)).toBe(true);
   expect(settle()).toMatchObject({ raise: 70 });
+  expect(says()).toBe("Lower the bridge");
+  expect(play.use("bridge", "lever_near")).toBe(true);
+  expect(settle()).toMatchObject({ raise: 0 });
+  expect(says()).toBe("Raise the bridge");
+  expect(play.use("bridge", "wheel", 70)).toBe(true);
+  settle();
   expect(play.use("bridge", "wheel", 0)).toBe(true);
   expect(settle()).toMatchObject({ raise: 0 });
+  expect(says()).toBe("Raise the bridge");
+});
+
+it("leans both levers with the leaf, 28 degrees each way", () => {
+  // A lever's pivot is 1,270 up, and its knob 380 over that.
+  for (const [raise, lean] of [[0, 28], [35, 0], [70, -28]] as const) for (const [id, y] of [["lever_near", -2250], ["lever_far", 6950]] as const) {
+    const [, knobY, knobZ] = placeOf(posed({ raise }), id, [-780, y, 1650]);
+    expect(knobY).toBeCloseTo(y - 380 * Math.sin(lean * RAD), 3);
+    expect(knobZ).toBeCloseTo(1270 + 380 * Math.cos(lean * RAD), 3);
+  }
+});
+
+it("stops for whoever pulled a lever", () => {
+  for (const lever of ["lever_near", "lever_far"]) {
+    const play = new PartPlay((id) => (id === "bridge" ? { definition: type, values: {} } : null), () => ["bridge"]);
+    play.use("bridge", lever);
+    // A walk doesn't stop what a person's own hand moves. It says so by the use that is moving the bridge.
+    const held: boolean[] = [];
+    for (let i = 0; i < 200; i++) play.step(0.1, undefined, (_, by) => {
+      held.push(by.trigger === "use" && movedByHand(type, play.valuesOf("bridge"), by));
+      return i < 50 ? 1 : 0;
+    });
+    expect([lever, held.length, held.includes(true)]).toEqual([lever, 200, false]);
+  }
 });
 
 it("keeps the rope on its pin and on its sheave, and one length, at every half degree", () => {
@@ -174,18 +209,16 @@ describe("its solids", () => {
   };
 
   it.each([0, 17.5, 35, 52.5, 70])("pass through nothing with the leaf at %s degrees", (raise) => {
-    for (const lever of raise === 35 ? [-28, 0, 28] : [28]) {
-      const bodies = posed({ raise, lever });
-      const through = drawn.flatMap((a, i) => drawn.slice(i + 1).flatMap((b) => {
-        if (a.id === b.id || (a.rope && b.rope)) return [];
-        const mm3 = volume(engine.evaluate({ circularSegments: 48, steps: [
-          { id: "a", operation: "join", op: { kind: "mesh", ...a.mesh }, transform: must(bodies.get(a.id), a.id).transform },
-          { id: "b", operation: "intersect", op: { kind: "mesh", ...b.mesh }, transform: must(bodies.get(b.id), b.id).transform },
-        ] }));
-        return mm3 > 1 ? [`${a.id}${a.rope ? " rope" : ""} and ${b.id}${b.rope ? " rope" : ""}: ${Math.round(mm3)} mm3`] : [];
-      }));
-      expect(through).toEqual([]);
-    }
+    const bodies = posed({ raise });
+    const through = drawn.flatMap((a, i) => drawn.slice(i + 1).flatMap((b) => {
+      if (a.id === b.id || (a.rope && b.rope)) return [];
+      const mm3 = volume(engine.evaluate({ circularSegments: 48, steps: [
+        { id: "a", operation: "join", op: { kind: "mesh", ...a.mesh }, transform: must(bodies.get(a.id), a.id).transform },
+        { id: "b", operation: "intersect", op: { kind: "mesh", ...b.mesh }, transform: must(bodies.get(b.id), b.id).transform },
+      ] }));
+      return mm3 > 1 ? [`${a.id}${a.rope ? " rope" : ""} and ${b.id}${b.rope ? " rope" : ""}: ${Math.round(mm3)} mm3`] : [];
+    }));
+    expect(through).toEqual([]);
   }, 120_000);
 
   it("would be caught passing through something", () => {

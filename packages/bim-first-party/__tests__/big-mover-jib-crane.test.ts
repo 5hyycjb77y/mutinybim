@@ -121,6 +121,17 @@ it("holds the hook level while the jib luffs, and gives the numbers worked out b
   expect(Math.max(...poses.flatMap((values) => partBodyMeshes(crane, values)).map(({ mesh }) => mesh.bounds.max[2]))).toBeLessThanOrEqual(BIG_MOVER_JIB_CRANE.footprint.heightMm);
 }, 120_000);
 
+it("has room to stand on its platform, whichever way its house is turned", () => {
+  // The platform is 2,120 up and 1,380 in radius, and the deck that turns over it is 4,300 up: 2,180 to stand in.
+  // Only the slew ring and the turntable on it are lower, within 980 of the middle and in against the column.
+  const low = poses.flatMap((values) => partBodyMeshes(crane, values)).filter(({ id }) => id !== "ground" && !/^(wheel|fork)_/.test(id)).flatMap(({ id, mesh: { positions } }) =>
+    Array.from({ length: positions.length / 3 }, (_, i) => ({ id, out: Math.hypot(positions[3 * i] ?? 0, positions[3 * i + 1] ?? 0), up: positions[3 * i + 2] ?? 0 })).filter(({ out, up }) => up < 2120 + 2180 - 0.01 && out < 1380 && out > 981));
+  expect(low).toEqual([]);
+  const base = must(partBodyMeshes(crane, {}).find(({ id }) => id === "ground"), "base").mesh.positions;
+  const heights = Array.from({ length: base.length / 3 }, (_, i) => [Math.hypot(base[3 * i] ?? 0, base[3 * i + 1] ?? 0), base[3 * i + 2] ?? 0] as const);
+  expect(heights.some(([out, up]) => Math.abs(out - 1380) < 0.01 && Math.abs(up - 2120) < 0.01)).toBe(true);
+}, 120_000);
+
 it("says so when the rod comes off its pin", () => {
   const model = modelOf(crane);
   const off: PartModel3 = { ...model, closures: model.closures.map((c) => (c.kind === "coincident" ? { ...c, b: { ...c.b, at: { ...c.b.at, y: Number(c.b.at.y) + 1 } } } : c)) };

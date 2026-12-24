@@ -125,8 +125,8 @@ export function showcaseBigMoversSheet(): readonly Command[] {
       "Machine | Work it with | What moves | Checked | mm | By hand",
       `${door.mark} | E at a green button or a lead leaf | Lead leaves roll 0 to 6,300 mm. The rest follow by belt, 3 : 2 : 1 | Clear way when open | ${mm(clearWayMm)} | 2 x (1,260 + 6,300 - 1,259)`,
       `${bridge.mark} | E at a lever on either bank, or at the handwheel | Leaf rises 0 to 70 degrees | Drop of each weight | ${mm(weightTravelMm)} | 10,624.4 - 3,843.3 + 47.4: straight rope, then round the sheave`,
-      `${gantry.mark} | E at a ground lever. In the cab R F, T G, U J | Travel, trolley and hoist | How far its load goes | ${mm(loadMovesMm.trolley)} x ${mm(loadMovesMm.travel)} x ${mm(loadMovesMm.raise)} | 2 x 4,300, 2 x 4,000, 3,600`,
-      `${jib.mark} | E to get in. R F, T G, U J, and W A S D drives | Luff 10 to 75 degrees, slew 180 each way, hook 500 to 10,000 mm up | Hook reach at ${JIB_LUFF} degrees | ${mm(hookReachMm)} | 900 + 10,000 x cos ${JIB_LUFF} + 280`,
+      `${gantry.mark} | E at a ground lever. In the cab R F, T G, U J | Trolley, travel and hoist | How far its load goes | ${mm(loadMovesMm.trolley)} x ${mm(loadMovesMm.travel)} x ${mm(loadMovesMm.raise)} | 2 x 4,300, 2 x 4,000, 3,600`,
+      `${jib.mark} | E to get in. R F, T G, U J, and W A S D drives | Luff 10 to 75 degrees, slew 180 each way, hook 500 to 10,000 mm up, but never nearer than 2,700 under the jib's head | Hook reach at ${JIB_LUFF} degrees | ${mm(hookReachMm)} | 900 + 10,000 x cos ${JIB_LUFF} + 280`,
     ]),
     {
       type: "create_text_note", itemId: "note-g454-big-movers", ownerId: sheetId, at: { x: 200, y: 160 }, width: 142, textSize: 2.8,

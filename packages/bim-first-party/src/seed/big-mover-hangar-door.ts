@@ -44,8 +44,9 @@ export const HANGAR_DOOR = {
   /** With the door open. The rails stand 50 mm up from the floor, between plates and ramps. */
   clearOpening: { widthMm: 12_602, heightMm: HEAD },
   controls: [{ param: "open", label: "Lead leaves rolled open", unit: "mm", min: 0, max: TRAVEL, default: 0 }],
-  /** The text parameter that links it to a button or a lever elsewhere. */
+  /** The text parameter that links it to a button or a lever elsewhere, and what it is until a placed one says otherwise. */
   link: "link",
+  linkValue: "hangar door",
   seconds: 14,
   /** Its own buttons: one on the front of the right column, one on the back. */
   buttons: [{ x: BUTTON.x, y: -BUTTON.out, z: BUTTON.z }, { x: BUTTON.x, y: BUTTON.out, z: BUTTON.z }],
@@ -360,17 +361,19 @@ export function hangarDoorType(): PartTypeDefinition {
   for (const [where, s] of faces) bodies.push({ id: `button_${where}`, name: `Button, ${where}`, solids: [round(`button_${where}`, "front", [BUTTON.x, BUTTON.z], 48, s < 0 ? [-BUTTON.out, 40 - BUTTON.out] : [BUTTON.out - 40, BUTTON.out], GREEN)] });
 
   const move = { seconds: HANGAR_DOOR.seconds, states: [{ name: "Shut", action: "Shut", values: { open: 0 } }, { name: "Open", action: "Open", values: { open: TRAVEL } }] };
+  // Each of these sends the signal that `linked` answers, and `linked` takes the move over. A walk lets what a hand moves
+  // go through that person, so a lead leaf worked by hand would shut through whoever shut it. What a signal moves stops for everyone.
   const interactions: PartInteraction[] = [
-    ...faces.map(([where, s]): PartInteraction => ({ id: `open_${where}`, name: "Hangar door", trigger: "use", body: `button_${where}`, grip: { kind: "press", at: [BUTTON.x, s * BUTTON.out, BUTTON.z], out: [0, s, 0] }, ...move })),
+    ...faces.map(([where, s]): PartInteraction => ({ id: `open_${where}`, name: "Hangar door", trigger: "use", signal: HANGAR_DOOR.link, body: `button_${where}`, grip: { kind: "press", at: [BUTTON.x, s * BUTTON.out, BUTTON.z], out: [0, s, 0] }, ...move })),
     // Both lead leaves answer too, so nobody has to walk to a column first.
-    ...SIDES.map(([side]): PartInteraction => ({ id: `open_${side}`, name: "Hangar door", trigger: "use", body: `lead_${side}`, ...move })),
+    ...SIDES.map(([side]): PartInteraction => ({ id: `open_${side}`, name: "Hangar door", trigger: "use", signal: HANGAR_DOOR.link, body: `lead_${side}`, ...move })),
     { id: "linked", name: "Hangar door", trigger: "signal", signal: HANGAR_DOOR.link, ...move },
   ];
   const [open] = HANGAR_DOOR.controls;
   return partDefinition("Big movers", {
     typeName: "Hangar door, six leaves", category: "generic", typeParams: [], typeValues: {}, connectors: [], geometry: [], symbol: [], tagFields: ["mark"], materials: [...MATERIALS], interactions,
     source: { kind: "builtin", libraryVersion: "big-movers-1" },
-    instanceParams: [{ name: open.param, label: open.label, kind: "length", unit: open.unit, min: open.min, max: open.max, default: open.default }, { name: HANGAR_DOOR.link, label: "Works with", kind: "text" }],
+    instanceParams: [{ name: open.param, label: open.label, kind: "length", unit: open.unit, min: open.min, max: open.max, default: open.default }, { name: HANGAR_DOOR.link, label: "Works with", kind: "text", default: HANGAR_DOOR.linkValue }],
     model: { schema: 3, id: "hangar_door", referencePlanes: [], symbols: [], planDisplay: "model", types: [], closures: [], ...draw(bodies), joints },
   });
 }

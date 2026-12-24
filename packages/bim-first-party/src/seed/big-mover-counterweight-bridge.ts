@@ -395,12 +395,17 @@ const turns = (id: string, name: string, parent: string, child: string, [x, y, z
 const slides = (id: string, name: string, parent: string, child: string, along: "y" | "z", formula: string): Joint =>
   ({ kind: "prismatic", id, name, parent, child, axis: { at: { x: 0, y: 0, z: 0 }, along }, value: { formula } });
 
-/** What sets one off, both ways. */
-const lever = (id: string, name: string, y: number) => ({
-  id, name: "Bridge", trigger: "use", body: name, signal: "link", seconds: 0.4,
-  grip: { kind: "lever", at: [LEVER.x, y, LEVER.tip - 60] as [number, number, number], out: [0, -1, 0] as [number, number, number], along: [0, 0, 1] as [number, number, number], thicknessMm: 26 },
-  states: [{ name: "Down", action: "Lower the bridge", values: { lever: LEVER.lean } }, { name: "Up", action: "Raise the bridge", values: { lever: -LEVER.lean } }],
+/**
+ * Both ways. A lever sends the signal that `bridge` answers, and `bridge` takes the move over: a walk lets what a hand moves
+ * go through that person, and what a signal moves stops for everyone.
+ */
+const MOVE = { signal: "link", seconds: 14, states: [{ name: "Down", action: "Lower the bridge", values: { raise: 0 } }, { name: "Up", action: "Raise the bridge", values: { raise: TOP_DEG } }] };
+const lever = (id: string, y: number) => ({
+  id, name: "Bridge", trigger: "use", body: id,
+  grip: { kind: "lever", at: [LEVER.x, y, LEVER.tip - 60] as [number, number, number], out: [0, -1, 0] as [number, number, number], along: [0, 0, 1] as [number, number, number], thicknessMm: 26 }, ...MOVE,
 });
+/** Both levers lean with the leaf, so they say where it is however it got there: by the far lever, or by the handwheel. */
+const LEAN = `${LEVER.lean} - ${2 * LEVER.lean} * raise / ${TOP_DEG}`;
 
 /**
  * A small bascule bridge: a 6 m leaf on a hinge, two ropes from its far end over sheaves on a tower, and a weight on each
@@ -431,12 +436,11 @@ export function bigMoverCounterweightBridgeType(): PartTypeDefinition {
     source: { kind: "builtin", libraryVersion: "big-movers-1" },
     instanceParams: [
       { name: "raise", label: "Leaf raised", kind: "angle", min: 0, max: TOP_DEG, default: 0 },
-      { name: "lever", label: "Lever lean", kind: "angle", min: -LEVER.lean, max: LEVER.lean, default: LEVER.lean },
       { name: "link", label: "Works with", kind: "text", default: "counterweight bridge" },
     ],
     interactions: [
-      lever("lever_near", "lever_near", LEVER.near), lever("lever_far", "lever_far", LEVER.far),
-      { id: "bridge", name: "Bridge", trigger: "signal", signal: "link", seconds: 14, states: [{ name: "Down", values: { raise: 0 } }, { name: "Up", values: { raise: TOP_DEG } }] },
+      lever("lever_near", LEVER.near), lever("lever_far", LEVER.far),
+      { id: "bridge", name: "Bridge", trigger: "signal", ...MOVE },
       {
         id: "wheel", name: "Handwheel", trigger: "use", body: "handwheel", seconds: 0.8, level: { param: "raise", min: 0, max: TOP_DEG, step: 5, start: 0, unit: "°" },
         grip: { kind: "bar", at: [DRIVE.wheelX[0] - 55, DRIVE.y, DRIVE.wheelZ + DRIVE.wheelR - 15], out: [0, 0, 1], along: [1, 0, 0], thicknessMm: 30 },
@@ -457,8 +461,8 @@ export function bigMoverCounterweightBridgeType(): PartTypeDefinition {
         turns("handwheel", "Handwheel shaft", GROUND_BODY, "handwheel", [0, DRIVE.y, DRIVE.wheelZ], "x", `${RATIO.wheel} * ${ROLLED}`),
         turns("up_shaft", "Shaft up the tower", GROUND_BODY, "up_shaft", [DRIVE.x, DRIVE.y, 0], "z", `${RATIO.shaft} * ${ROLLED}`),
         turns("top_shaft", "Shaft along the top", GROUND_BODY, "top_shaft", [DRIVE.x, 0, SHEAVE_Z], "y", `${RATIO.shaft} * ${ROLLED}`),
-        turns("lever_near", "Near lever pivot", GROUND_BODY, "lever_near", [0, LEVER.near, LEVER.pivot], "x", "lever"),
-        turns("lever_far", "Far lever pivot", GROUND_BODY, "lever_far", [0, LEVER.far, LEVER.pivot], "x", "lever"),
+        turns("lever_near", "Near lever pivot", GROUND_BODY, "lever_near", [0, LEVER.near, LEVER.pivot], "x", LEAN),
+        turns("lever_far", "Far lever pivot", GROUND_BODY, "lever_far", [0, LEVER.far, LEVER.pivot], "x", LEAN),
       ],
       // Nothing here moves a joint. It says when a rope has come off the pin it should be on.
       closures: [{ kind: "coincident", id: "rope_eye", name: "Rope eye", a: { body: "rope_end", at: eye }, b: { body: "leaf", at: { x: ROPE_X, y: LEAF, z: HINGE[1] } } }],
@@ -472,7 +476,7 @@ export const BIG_MOVER_COUNTERWEIGHT_BRIDGE = {
   /** In the part's own frame, x then y, with the leaf anywhere. The way over runs along y. */
   footprint: { min: [-2700, BANK.near[0] - BANK.ramp], max: [2700, BANK.far[1] + BANK.ramp] },
   heightMm: SHEAVE_Z + SHEAVE.r + 42,
-  controls: [{ name: "Leaf raised", param: "raise", min: 0, max: TOP_DEG }, { name: "Lever lean", param: "lever", min: -LEVER.lean, max: LEVER.lean }],
+  controls: [{ name: "Leaf raised", param: "raise", min: 0, max: TOP_DEG }],
   /** The text parameter that says which switches work it, and what it is until a placed one says otherwise. */
   link: { param: "link", value: "counterweight bridge" },
   leafMm: LEAF,

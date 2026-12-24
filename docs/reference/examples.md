@@ -9289,7 +9289,7 @@ import { defineScript, use, type UseStep } from "@permitzip/bim-script";
 
 const RAD = Math.PI / 180;
 /** What the drawing of each machine says and its pins don't, millimeters. */
-const DOOR = { shut: 1260, edge: 1259 }, BRIDGE = { leaf: 6000, sheaveRadius: 350 }, JIB = { hookAhead: 280 };
+const DOOR = { shut: 1260, edge: 1259 }, BRIDGE = { leaf: 6000, sheaveRadius: 350 }, JIB = { hookAhead: 280, hookUnderHead: 2700 };
 
 /** The bridge's rope from the leaf's end to where it meets the sheave, and round to the back of it. What that gives up, the weight comes down. */
 function ropeFromLeaf(sheave: { readonly y: number; readonly z: number }, deg: number): number {
@@ -9355,17 +9355,21 @@ export default defineScript({
       raise: both(gantry, "raise", (raise) => ({ loadUpMm: raise })),
     });
 
-    const heel = jib.pin("luff"), head = jib.pin("rope_1"), jibMm = head.y - heel.y;
+    const heel = jib.pin("luff"), head = jib.pin("rope_1"), jibMm = head.y - heel.y, [lowest, highest] = jib.ends("luff");
+    const headUp = (luff: number) => heel.z + jibMm * Math.sin(luff * RAD);
+    /** The hook goes to the height it is asked for, but no nearer the jib's head than its stop. */
+    const hookUp = (hook: number, luff: number) => Math.min(hook, headUp(luff) - JIB.hookUnderHead);
     ctx.report(jib.mark, {
-      luff: both(jib, "luff", (luff) => ({ hookReachMm: heel.y + jibMm * Math.cos(luff * RAD) + JIB.hookAhead, headUpMm: heel.z + jibMm * Math.sin(luff * RAD) })),
+      luff: both(jib, "luff", (luff) => ({ hookReachMm: heel.y + jibMm * Math.cos(luff * RAD) + JIB.hookAhead, headUpMm: headUp(luff) })),
       slew: both(jib, "slew", (slew) => ({ turnedDeg: slew })),
-      hook: both(jib, "hook", (hook) => ({ hookUpMm: hook })),
+      hook: both(jib, "hook", (hook) => ({ [`hookUpMmAtLuff${lowest}`]: hookUp(hook, lowest), [`hookUpMmAtLuff${highest}`]: hookUp(hook, highest) })),
     });
 
     // Work the first three by hand. The jib crane is worked from its cab, which needs a person in a walk.
     const work = (name: string, steps: readonly UseStep[]) => {
       const { events, stopped } = use.play(ctx, steps);
-      ctx.report(`Worked ${name}`, { went: events.flatMap((event) => (event.state ? [event.state] : [])), stopped: stopped.length });
+      // Each button and lever sends a signal that moves its machine, so a press is two events. Keep the person's.
+      ctx.report(`Worked ${name}`, { went: events.flatMap((event) => (event.cause !== "signal" && event.state ? [event.state] : [])), stopped: stopped.length });
     };
     work(door.mark, [{ element: door, use: "open_front", wait: 15 }, { element: door, use: "open_left", wait: 15 }]);
     work(bridge.mark, [{ element: bridge, use: "lever_near", wait: 15 }, { element: bridge, use: "lever_far", wait: 15 }]);
