@@ -1,6 +1,6 @@
 import { activePackSet, withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import { applyMat4, PART_BEHAVIOR_POINT, type ModelState, type PartTypeDefinition, type ResolvedBody } from '@permitzip/bim-kernel'
-import { ARM_BEHAVIOR, ARM_SAMPLE_MM, ARM_STRESS_CAVEAT, armOf, solveArm, type ArmAnswer, type ArmLink, type ArmLinkAnswer, type ArmPoint, type ArmSpec } from '@permitzip/bim-pack-structural'
+import { ARM_BEHAVIOR, ARM_SAMPLE_MM, ARM_STRESS_CAVEAT, armOf, solveArm, type ArmAnswer, type ArmLink, type ArmLinkAnswer, type ArmPoint, type ArmSide, type ArmSpec } from '@permitzip/bim-pack-structural'
 import { ratioOf, qty, to } from '@permitzip/bim-units'
 import { heatmapCssColor, sampleHeatmapColor, type BodyPaint, type DrivePaint } from '@permitzip/bim-viewer-3d'
 
@@ -47,6 +47,8 @@ function runsOf({ bodies, path = [], box }: ArmLink): Run[] {
 }
 
 const ROWS = 9
+const BOTH_SIDES: readonly ArmSide[] = ['foot', 'tip']
+const TIP_SIDE: readonly ArmSide[] = ['tip']
 interface Picture extends BodyPaint {
   readonly link: string
   readonly startMm: number
@@ -59,10 +61,15 @@ function picturesOf({ links }: ArmSpec): Picture[] {
   }))
 }
 
-function fill({ startMm, lengthMm, depthMm, columns, rows, rgba }: Picture, { stress }: ArmLinkAnswer, fullMpa: number): void {
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < columns; column++) {
-      const mpa = to(stress(startMm + (lengthMm * column) / (columns - 1), depthMm * (row / (rows - 1) - 0.5)), 'MPa')
+/** Stress jumps where a force enters and at a knee. There the larger side is painted, so the hottest spot is the peak the panel gives. */
+function fill({ startMm, lengthMm, depthMm, columns, rows, rgba }: Picture, { stress, enters }: ArmLinkAnswer, fullMpa: number): void {
+  const stepMm = lengthMm / (columns - 1)
+  for (let column = 0; column < columns; column++) {
+    const placeMm = startMm + stepMm * column
+    const jumpMm = enters.find(({ atMm }) => Math.abs(atMm - placeMm) <= stepMm / 2)?.atMm
+    const sides = jumpMm !== undefined || column === 0 || column === columns - 1 ? BOTH_SIDES : TIP_SIDE
+    for (let row = 0; row < rows; row++) {
+      const mpa = Math.max(...sides.map((side) => to(stress(jumpMm ?? placeMm, depthMm * (row / (rows - 1) - 0.5), side), 'MPa')))
       sampleHeatmapColor(mpa, ...colorScale(fullMpa)).forEach((part, i) => { rgba[(row * columns + column) * 4 + i] = Math.round(part * 255) })
     }
   }

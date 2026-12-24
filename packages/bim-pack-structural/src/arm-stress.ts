@@ -17,7 +17,7 @@ import { qty, type Quantity } from "@permitzip/bim-units";
 
 /** What the numbers leave out. Show it wherever they are shown. */
 export const ARM_STRESS_CAVEAT =
-  "Beam stress, held still. Leaves out the weight of the rams and hangers, hydraulic limits, brackets, welds, pins, shock, slewing, buckling, fatigue and tipping. Sampled every 50 mm. Not a rating.";
+  "Beam stress, held still, with the load hanging free. Leaves out the weight of the rams and hangers, hydraulic limits, brackets, welds, pins, shock, slewing, buckling, fatigue and tipping. Sampled every 50 mm. Not a rating.";
 
 /** A point beside the arm, mm in the part's frame as drawn (every joint at 0), as a joint's axis is written: y ahead, z up. */
 export type ArmPoint = readonly [y: number, z: number];

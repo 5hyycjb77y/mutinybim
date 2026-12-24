@@ -8,8 +8,8 @@
  * push or pull in each ram and the largest stress in the boom and the stick.
  * The same numbers color the arm when you drive it in a walk.
  *
- * It reads the Showcase and changes nothing. Beam stress, held still. Not a
- * rating.
+ * It reads the Showcase and changes nothing. Beam stress, held still, with the
+ * load hanging free. Not a rating.
  *
  * Run it: `npm run example -- digger-stress --showcase`.
  */
@@ -32,7 +32,7 @@ export default defineScript({
       return;
     }
     const asPlaced = JOINTS.map((joint) => Number(digger.values?.[joint] ?? type.instanceParams.find((param) => param.name === joint)?.default));
-    for (const [name, turns_deg] of [["as placed", asPlaced], ["load far out", [30, -40, -60]], ["load held close", [45, -135, -90]]] as const) {
+    for (const [name, turns_deg] of [["as placed", asPlaced], ["load far out", [30, -40, -60]], ["load held close", [45, -135, -95]]] as const) {
       const answer = ctx.calc({ calc: "struct.arm_stress", inputs: { arm, turns_deg: [...turns_deg] } });
       if (!answer.ok) throw new Error(answer.reason);
       const value = (key: string) => answer.run.values.find((item) => item.key === key)?.value ?? null;

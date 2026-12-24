@@ -2,7 +2,7 @@
 import { act, render, screen, within } from '@testing-library/react'
 import { asElementId, DEFAULT_SETTINGS, executeCommand, partBodyPoses, withUpgradePolicy, type ModelState, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import { ARM_STRESS_CAVEAT } from '@permitzip/bim-pack-structural'
-import type { BodyPaint, DrivePaint, ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import { sampleHeatmapColor, type BodyPaint, type DrivePaint, type ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { diggerType } from '../../bim-first-party/src/seed/showcase-digger'
 import { paintStress, type ArmReading } from '../src/editor/walk/drive-stress'
 import { WalkStressPanel } from '../src/editor/walk/WalkStressPanel'
@@ -56,6 +56,22 @@ describe('the numbers', () => {
     // Its free end bends nothing: the bottom of the scale, near enough.
     const [red, , blue] = pixel(stick, stick.columns - 1, stick.rows - 1)
     expect([(red ?? 255) < 40, (blue ?? 0) > 160]).toEqual([true, true])
+  })
+
+  /** The stress a color stands for, read back off the scale. */
+  const scale = Array.from({ length: 901 }, (_, i) => sampleHeatmapColor(i / 10, 0, 90, 'thermal').map((part) => part * 255))
+  const mpaOf = (color: readonly number[]) => {
+    const off = scale.map((at) => Math.hypot(...at.map((part, i) => part - (color[i] ?? 0))))
+    return off.indexOf(Math.min(...off)) / 10
+  }
+
+  it.each([[30, -40, -60], [33, -48, -85], [45, -110, -60], [45, -135, -95]])('paints its hottest spot at the peak the panel gives, at %d/%d/%d', (boom, stick, bucket) => {
+    const { painter, last } = driving()
+    painter?.update(partBodyPoses(digger, { slew: 0, boom, stick, bucket }), true)
+    const hottest = (name: string) => Math.max(...(painter?.bodies ?? []).filter(({ bodyId }) => bodyId.startsWith(name)).flatMap((body) =>
+      Array.from({ length: body.rows }, (_, row) => Array.from({ length: body.columns }, (__, column) => mpaOf(pixel(body, column, row)))).flat()))
+    // The panel gives whole MPa, and a color is good to about a tenth.
+    for (const { name, peak } of last()?.links ?? []) expect(Math.abs(hottest(name.toLowerCase()) - Number.parseInt(peak, 10))).toBeLessThan(0.7)
   })
 
   it.each([
