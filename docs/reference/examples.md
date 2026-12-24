@@ -9262,9 +9262,83 @@ export default defineScript({
 });
 ```
 
+## Look of a place: time of day, dark, fog, lamps, flashlight
+
+One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.
+
+Run it: `npm run example -- after-hours-walk`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/after-hours-walk.ts`](../../packages/bim-script/examples/after-hours-walk.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Set the look of a place: the time of day, how dark and foggy it is, the
+ * color and strength of its lamps, how bright the picture is, and the light a
+ * person carries.
+ *
+ * One room with four lamps, and two walks through it. The first is an
+ * afternoon. The second is after hours: nearly no daylight, fog, warm dim
+ * lamps that dip now and then, and a flashlight, on when the walk starts. The
+ * look is saved on the view, so the drawings and every other view stay as they
+ * are.
+ *
+ * Lamps never flash more than three times a second, and hold steady for
+ * people who ask their computer for less motion.
+ *
+ * Run it: `npm run example -- after-hours-walk`. Press W in 3D to walk, and 1
+ * to switch the flashlight.
+ */
+import { building, defineScript, equipment, rendering, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+// Keep this hall clear of the Showcase reception and its two walks on G-450.
+const at = (x: number, y: number) => ({ x: m(260 + x), y: m(200 + y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Added one room with a daytime walk and an after-hours walk." },
+  reads: { levels: true },
+  parameters: {
+    darkness: { type: "number", default: 0.9, min: 0, max: 1, label: "Darkness, 0 to 1" },
+    visibility: { type: "number", default: 9, min: 0.5, max: 1000, label: "How far you can see, m" },
+    lampColor: { type: "number", default: 2700, min: 1800, max: 6500, label: "Lamp color, K (low is warm)" },
+    lampLevel: { type: "number", default: 0.5, min: 0, max: 2, label: "Lamp level, 1 is as built" },
+    flicker: { type: "number", default: 0.5, min: 0, max: 1, label: "Lamp flicker, 0 to 1" },
+    exposure: { type: "number", default: 0, min: -4, max: 4, label: "Brighter or darker picture" },
+  },
+  run(ctx, { darkness, visibility, lampColor, lampLevel, flicker, exposure }) {
+    const level = building.level(ctx, { name: "After hours", elevation: m(0) });
+    const outline = [at(0, 0), at(10, 0), at(10, 7), at(0, 7)];
+    building.floor(ctx, { level, points: outline, thickness: mm(150) });
+    outline.forEach((from, i) => building.wall(ctx, { level, from, to: outline[(i + 1) % outline.length]!, thickness: mm(150), height: m(3) }));
+    const roomId = building.room(ctx, { level, number: "101", name: "Hall", outline });
+
+    for (const [x, y] of [[2.5, 2], [7.5, 2], [2.5, 5], [7.5, 5]] as const) {
+      equipment.place(ctx, { level, type: "builtin:troffer-2x4-led@1", at: at(x, y), height: m(2.7), mark: "Light" });
+    }
+
+    const day = rendering.walkthroughPreset(ctx, { roomId, name: "Hall walk, daytime" });
+    rendering.setViewAtmosphere(ctx, day, { lightingPreset: "afternoon", useSolarTime: true, localTimeHours: 15.5, dayOfYear: 172 });
+    const night = rendering.walkthroughPreset(ctx, { roomId, name: "Hall walk, after hours" });
+    rendering.setViewAtmosphere(ctx, night, {
+      lightingPreset: "night",
+      darkness,
+      fog: { visibilityMm: visibility * 1000, color: "#5b6470" },
+      emitterColorTempK: lampColor,
+      emitterDimmer: lampLevel,
+      flicker,
+      exposureOffset: exposure,
+      flashlight: { on: true, beamDeg: 38, reachMm: 16_000 },
+    });
+    const view = ctx.model.get(night);
+    ctx.report("Walks", { day, night, look: view.kind === "view" ? view.props?.atmosphere : null });
+    ctx.label("Add a daytime walk and an after-hours walk of one room");
+  },
+});
+```
+
 ## Check a forklift, a door and a truck in the Showcase
 
-On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports what each one meets and how far it had moved. Changes nothing.
+On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.
 
 Run it: `npm run example -- check-showcase-moves --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-showcase-moves.ts`](../../packages/bim-script/examples/check-showcase-moves.ts).
 
@@ -9275,11 +9349,13 @@ Run it: `npm run example -- check-showcase-moves --showcase`, or paste it to an 
  *
  * FORKLIFT-A drives ahead under a rail its carriage can't pass. DOOR-A swings
  * into a column. TRUCK-A turns left, and its counterweight swings right into a
- * pallet. Each answer names what it meets and how far it had moved.
+ * pallet. Each answer names a confirmed contact. The clear distance or
+ * angle covers the whole path up to that limit. If something could get
+ * in the way sooner, the first contact stays unknown.
  *
  * It reads the Showcase and changes nothing. Move RAIL-A, COLUMN-A or
  * PALLET-A1, then run it again. The Showcase also holds things a check can't
- * read yet, so a move with nothing in its way reads "not-proven", not "clear".
+ * read yet, so a move with no confirmed contact reads "not-proven".
  *
  * Run it: `npm run example -- check-showcase-moves`.
  */
@@ -9318,11 +9394,18 @@ export default defineScript({
     const named = (id: string | undefined) => parts.find((part) => part.id === id)?.mark ?? id ?? "Nothing found in the way.";
 
     const forklift = await checks.move(ctx, { kind: "slide", partId: liftTruck.id, localAxis: [0, 1, 0], from: mm(0), to: mm(7000), restsOn: ["showcase-moves-floor"] });
-    ctx.report("FORKLIFT-A drives 7,000 mm ahead", { state: forklift.state, meets: named(forklift.contacts[0]?.obstacleId), afterMm: forklift.contacts[0]?.enterMm ?? null });
+    ctx.report("FORKLIFT-A drives 7,000 mm ahead", {
+      state: forklift.state, meets: named(forklift.contacts[0]?.obstacleId), afterMm: forklift.contacts[0]?.enterMm ?? null,
+      clearToMm: forklift.clearBeforeMm, firstContactMm: forklift.firstContactMm, unresolvedCount: forklift.unresolved.length,
+    });
 
     // The leaf hangs on its own insertion point, so it needs no pivot.
     const door = await checks.move(ctx, { kind: "turn", partId: doorA.id, localAxis: [0, 0, 1], from: angle(0), to: angle(90) });
-    ctx.report("DOOR-A swings 90 degrees open", { state: door.state, meets: named(door.contacts[0]?.obstacleId), clearToDeg: door.contacts[0]?.loDeg ?? null, touchingByDeg: door.contacts[0]?.hiDeg ?? null });
+    ctx.report("DOOR-A swings 90 degrees open", {
+      state: door.state, meets: named(door.contacts[0]?.obstacleId),
+      contactFromDeg: door.contacts[0]?.loDeg ?? null, touchingByDeg: door.contacts[0]?.hiDeg ?? null,
+      clearToDeg: door.prefix.travelDeg, firstContactDeg: door.firstContactDeg, unresolvedCount: door.unresolved.length,
+    });
 
     const turn = await checks.move(ctx, {
       kind: "vehicle", vehicle: truck, partId: lorry.id, levelId: lorry.levelId,
@@ -9330,7 +9413,11 @@ export default defineScript({
       segments: [{ kind: "straight", length: mm(1500) }, { kind: "arc", radius: mm(1800), side: "left", deg: 90 }, { kind: "straight", length: mm(1000) }],
     });
     const hit = turn.contacts[0];
-    ctx.report("TRUCK-A turns left", { state: turn.state, meets: named(hit?.obstacleId), with: hit?.piece ?? null, clearToMm: hit?.clearBeforeMm ?? null, touchingByMm: hit?.touchesByMm ?? null });
+    ctx.report("TRUCK-A turns left", {
+      state: turn.state, meets: named(hit?.obstacleId), with: hit?.piece ?? null,
+      contactFromMm: hit?.clearBeforeMm ?? null, touchingByMm: hit?.touchesByMm ?? null,
+      clearToMm: turn.clearBeforeMm, firstContact: turn.firstContact, unresolvedCount: turn.unresolved.length,
+    });
   },
 });
 ```
