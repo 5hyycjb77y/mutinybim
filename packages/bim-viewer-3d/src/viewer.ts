@@ -53,6 +53,7 @@ import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
+import { SolidGrid } from "./solid-grid";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partPlace, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
@@ -730,6 +731,8 @@ export class ModelViewer3D {
   private authoredLevels: ReadonlySet<string> | null = null;
   private lastAuthored: { readonly accepted: ModelState; readonly view: ModelState } | null = null;
   private nativeEntries: NativeEntry[] = [];
+  /** Where the batched ones stand. Null until someone drives in this drawing. */
+  private batchGrid: SolidGrid | null = null;
   private instancesShaded = false;
   /** Native objects owned by each id, rebuilt with `nativeEntries` on every authored draw. */
   private readonly nativeEntriesByElement = new Map<ElementId, NativeEntry[]>();
@@ -1641,6 +1644,7 @@ export class ModelViewer3D {
     this.surfaceDecalRenderer?.sync(siteOf(view).visualContext?.decals);
     this.renderDirty = true;
     this.nativeEntries = [];
+    this.batchGrid = null;
     this.nativeEntriesByElement.clear();
     this.instanceLookup.clear();
     this.instanceSlotsByElement.clear();
@@ -3095,6 +3099,7 @@ export class ModelViewer3D {
     this.nativeRoot.add(holdStill(mesh));
     const first = b.owners[0];
     if (first !== undefined) this.nativeEntries.push({ object: mesh, elementId: first, batch: b, solids: b.solids });
+    this.batchGrid = null;
     for (const id of b.owners) this.batchedIds.add(id);
   }
 
@@ -4117,14 +4122,12 @@ export class ModelViewer3D {
   }
 
   /** `drawnNear` for what is drawn many to a mesh, which carries no one element's id. */
-  private *batchedNear(x: number, z: number, reach: number): Generator<string> {
-    for (const { object, batch, solids } of this.nativeEntries) {
-      if (!batch || !object.visible) continue;
-      for (const { elementId, center, size } of solids ?? []) {
-        const far = reach + Math.hypot(size[0], size[2]) / 2;
-        if (Math.abs(center[0] - x) <= far && Math.abs(center[2] - z) <= far) yield elementId;
-      }
+  private batchedNear(x: number, z: number, reach: number): Set<string> {
+    if (!this.batchGrid) {
+      this.batchGrid = new SolidGrid();
+      for (const { object, batch, solids } of this.nativeEntries) if (batch) this.batchGrid.add(object, solids);
     }
+    return this.batchGrid.near(x, z, reach);
   }
 
   /** What a walker looks at, and then what is round them, nearest first. */
