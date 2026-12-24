@@ -5,7 +5,7 @@
  *
  * FORKLIFT-1 waits with its forks up, facing the short way round. Driven
  * straight ahead, its mast meets the low beam. DUMPER-1's skip meets a barrier.
- * Then somebody runs the race's three laps on foot, by the short way.
+ * Then somebody walks the race's three laps on foot, by the short way.
  *
  * It reads the Showcase and changes nothing. Lower FORKLIFT-1's forks, or move
  * LOWBEAM-1, then run it again. The Showcase also holds things a check can't

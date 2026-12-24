@@ -1558,7 +1558,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-452") {
         // The yard, from above and in plan, with the two stops bim-script's showcase-yard test asks Moves for. Its race is in the view people walk in.
         const svg = sceneToSvg(scene);
-        for (const mark of ["FORKLIFT-1", "DUMPER-2", "LOWBEAM-1", "BARRIER-8", "STORE-1", "16,155 mm", "9,350 mm"]) expect(svg).toContain(mark);
+        for (const mark of ["FORKLIFT-1", "DUMPER-2", "LOWBEAM-1", "BARRIER-2", "Gate 1, east", "Gate 4, south", "16,155 mm", "9,350 mm"]) expect(svg).toContain(mark);
         const view = model.elements["view-g452-yard"];
         const race = view?.kind === "view" ? view.props?.walkGame : undefined;
         if (!race) throw new Error("G-452 should hold a race");

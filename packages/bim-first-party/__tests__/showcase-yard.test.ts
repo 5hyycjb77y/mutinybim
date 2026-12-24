@@ -1,8 +1,8 @@
 /** @jest-environment node */
 // Sheet G-452's race and its dumper. bim-script's showcase-yard test asks Moves about the stops.
 import {
-  bindWalkGame, crossedArea, driveOf, partTypeIssues, resolveDim, resolvePartModel, simulateWalkGame, WalkGamePlay, walkGameSchema, applyMat4, inFrame, isPartModel3,
-  type Command, type PartTypeDefinition, type RunPoint, type WalkArea,
+  bindWalkGame, crossedArea, driveOf, partTypeIssues, resolveDim, resolvePartModel, simulateWalkGame, WalkGamePlay, walkerBody, walkGameSchema, applyMat4, inFrame, isPartModel3,
+  type Command, type PartTypeDefinition, type RunPoint, type WalkArea, type WalkGameEffect,
 } from "@permitzip/bim-kernel";
 import { siteDumper } from "../src/seed/showcase-yard-dumper";
 import { SHOWCASE_YARD, showcaseYardSheet, yardRace } from "../src/seed/showcase-yard";
@@ -20,19 +20,21 @@ const area = (gate: string): WalkArea => {
 /** People in the race, walked along points in short steps. */
 function racing(people: number) {
   const play = new WalkGamePlay(race, bound, { people: Array.from({ length: people }, () => "driver") });
-  const feet = new Map<string, RunPoint>();
+  const feet = new Map<string, RunPoint>(), heard: WalkGameEffect[] = [];
   const go = (who: string, points: readonly (readonly [number, number])[], z = 0) => {
     for (const point of points) {
       const from = feet.get(who) ?? world(point, z), to = world(point, z);
       const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 250));
       for (let i = 1; i <= steps; i++) {
         feet.set(who, { x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps, z });
-        play.step(0.01, feet);
+        heard.push(...play.step(0.01, feet));
       }
     }
   };
   const of = (who: string) => play.status().each?.[who];
-  return { play, go, of };
+  /** What was said and which sounds were made at a gate, since the last time this was asked. */
+  const said = () => heard.splice(0).flatMap((e) => (e.type === "say" && e.at ? [e.text] : e.type === "sound" && e.at ? [e.sound] : []));
+  return { play, go, of, said };
 }
 const ALLEY = [27_000, 4000] as const, EAST_SIDE = [40_000, 4000] as const, WEST_SIDE = [4200, 4000] as const;
 const upAlley = [ALLEY, [27_000, 24_000], [22_000, 24_000]] as const, upEast = [EAST_SIDE, [40_000, 24_000], [22_000, 24_000]] as const;
@@ -67,6 +69,44 @@ describe("the race on G-452", () => {
       for (let round = 0; round < 3; round++) go("driver~1", points);
       expect([name, of("driver~1")?.laps, of("driver~1")?.score]).toEqual([name, 0, 0]);
     }
+  });
+
+  it("says which gate is next, and says so when one was missed", () => {
+    const { go, of, said } = racing(1);
+    go("driver~1", [START, ...upAlley, ...home]);
+    expect(said()).toEqual(["chime", "Next: north, two bars", "chime", "Next: west, three bars", "chime", "Next: south, checkered", "bell", "That's a lap. Next: east, one bar"]);
+    // Three gates done, then past the south gate's own post, over y 7,500, and through the east gate: a new lap, and no good chime for it.
+    go("driver~1", [START, ...upAlley, [4200, 24_000], [4200, -3000], [27_000, -3000]]);
+    expect(of("driver~1")).toMatchObject({ gate: 3, laps: 1 });
+    said();
+    go("driver~1", [[27_000, 7600]]);
+    expect(of("driver~1")).toMatchObject({ gate: 1, laps: 1 });
+    expect(said()).toEqual(["buzzer", "You missed a gate. New lap from here. Next: north, two bars"]);
+    // Out through the north gate and back the same way: the same.
+    go("driver~1", [[27_000, 24_000], [22_000, 24_000], [27_000, 24_000]]);
+    said();
+    go("driver~1", [ALLEY]);
+    expect(said()).toEqual(["buzzer", "You missed a gate. New lap from here. Next: north, two bars"]);
+  });
+
+  it("says it within earshot of whoever drives through, wherever they cross", () => {
+    // Words at a place are written on the screen of whoever is within 12 m of it (the viewer's HEARD_M), measured from 1.7 m up.
+    for (const [gate, { area: [x0, y0, x1, y1] }] of Object.entries(gates)) {
+      const { x, y } = area(gate).at;
+      const far = Math.max(...[x0, x1].flatMap((cx) => [y0, y1].map((cy) => Math.hypot(origin.x + cx - x, origin.y + cy - y, 2000))));
+      expect([gate, far < 12_000]).toEqual([gate, true]);
+    }
+  });
+
+  it("lets nobody on foot beat a machine", () => {
+    const view = showcaseYardSheet().find((c): c is Extract<Command, { type: "create_3d_view" }> => c.type === "create_3d_view" && c.viewId === SHOWCASE_YARD.view);
+    const body = walkerBody(view?.walkProfile);
+    expect(body.abilities).toEqual({ sprint: false, fly: false, changeSpeed: false, jump: false, climb: false });
+    // Walking the short way, 85.6 m at 3.2 m/s, takes 26.75 s. A dumper on the long way, 111.6 m at 7 m/s, takes 15.9 s.
+    const dumper = driveOf(siteDumper())?.topSpeedMmPerSec ?? 0;
+    expect([ways.short.lapMm / body.walkMmPerSec, ways.long.lapMm / dumper].map((s) => Math.round(s * 100) / 100)).toEqual([26.75, 15.94]);
+    // Nothing they could step over: a barrier is 1,000 high.
+    expect(body.maxStepMm).toBeLessThan(1000);
   });
 
   it("counts east, north, west, south in that order and nothing else, in every order of six gates", () => {
