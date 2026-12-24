@@ -1,0 +1,212 @@
+import * as THREE from "three";
+import type { WalkInteraction } from "@permitzip/bim-sync";
+import { walkerAccent } from "./walk-colors";
+import type { GameWalkController } from "./game-walk";
+import type { Wardrobe } from "./walk-avatars";
+import type { Figure } from "./walk-figure";
+import { PersonFigure } from "./walk-person";
+
+export type { WalkInteraction };
+export type WalkPose = Omit<NonNullable<ReturnType<GameWalkController["pose"]>>, "stance"> & {
+  readonly stance?: "crouch" | "air" | undefined;
+  readonly action?: WalkInteraction | undefined;
+  /** The part type this person wears, by id (walk-avatars.ts). Absent, or not in this model: the default person. */
+  readonly avatar?: string | undefined;
+};
+/** `picture` is a profile picture the host already holds, for the face of a person who wears no avatar. */
+export type Walker = { id: string; name: string; pose: WalkPose; picture?: CanvasImageSource | undefined };
+
+function nameTag(name: string, accent: THREE.Color) {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const font = "600 40px system-ui, sans-serif";
+  ctx.font = font;
+  canvas.width = Math.min(560, Math.ceil(ctx.measureText(name).width) + 82);
+  canvas.height = 80;
+  ctx.font = font;
+  ctx.fillStyle = "rgba(13,23,37,0.92)";
+  ctx.beginPath();
+  ctx.roundRect(0, 0, canvas.width, 80, 36);
+  ctx.fill();
+  ctx.fillStyle = accent.getStyle();
+  ctx.beginPath();
+  ctx.arc(32, 40, 11, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.fillStyle = "white";
+  ctx.textBaseline = "middle";
+  ctx.fillText(name, 56, 39, canvas.width - 80);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false }));
+  tag.raycast = () => {};
+  return { sprite: tag, aspect: canvas.width / canvas.height };
+}
+
+/** A type that couldn't be drawn yet (its shapes are still loading) is tried again this often. */
+const DRESS_AGAIN_SECONDS = 1;
+
+/** Someone else in the walk, in what they wear. Local forward is -Z, just like the walk camera. A frame costs one matrix per body of it. */
+export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
+  const color = walkerAccent(person.id);
+  const root = new THREE.Group();
+  root.name = "Walk together";
+  let wears = wardrobe?.wearable(person.pose.avatar) ?? null;
+  let undrawn = false;
+  let sinceDressed = 0;
+  const dress = (): Figure => {
+    const body = (wears && wardrobe?.figure(wears)) || null;
+    undrawn = wears !== null && body === null;
+    sinceDressed = 0;
+    return body ?? new PersonFigure({ name: person.name, color, picture: person.picture });
+  };
+  let figure = dress();
+  root.add(figure.root);
+  const tag = nameTag(person.name, color);
+  if (tag) root.add(tag.sprite);
+  root.position.copy(person.pose);
+  root.rotation.y = person.pose.yaw;
+  let pitch = person.pose.pitch;
+  let eye = person.pose.eyeHeight;
+  let elapsed = Infinity;
+  let hold = 0;
+  return {
+    target: person.pose,
+    seen: now,
+    root,
+    reach(kind: WalkInteraction["kind"]) {
+      elapsed = 0;
+      hold = kind === "door" ? .60 : .32;
+    },
+    step(dt: number, camera: THREE.Camera) {
+      const p = this.target;
+      sinceDressed += dt;
+      const wanted = wardrobe?.wearable(p.avatar) ?? null;
+      if (wanted !== wears || (undrawn && sinceDressed >= DRESS_AGAIN_SECONDS)) {
+        wears = wanted;
+        const next = dress();
+        figure.dispose();
+        figure = next;
+        root.add(figure.root);
+      }
+      const alpha = 1 - Math.exp(-16 * dt);
+      const gap = root.position.distanceTo(p);
+      const snap = gap > 4;
+      const stride = snap ? 0 : Math.hypot(p.x - root.position.x, p.z - root.position.z) * alpha;
+      root.position.lerp(p, snap ? 1 : alpha);
+      const turn = p.yaw - root.rotation.y;
+      root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
+      pitch += (p.pitch - pitch) * alpha;
+      eye += (p.eyeHeight - eye) * alpha;
+      // The pose stream carries aim, not a hand target. Blend the reach into
+      // the stride without sending extra samples or moving the walker.
+      elapsed += dt;
+      const reach = elapsed >= hold + .33 ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
+        * (1 - THREE.MathUtils.smoothstep(elapsed, hold, hold + .33));
+      figure.step({ seconds: dt, movedM: stride, pitch, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", reach });
+      const distance = root.position.distanceTo(camera.position);
+      // Never fill the screen when two people drop at exactly the same spot.
+      root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;
+      if (tag) {
+        const h = THREE.MathUtils.clamp(distance * .032, .12, .68);
+        tag.sprite.position.y = figure.topM + .2 + h * .6;
+        tag.sprite.scale.set(h * tag.aspect, h, 1);
+      }
+    },
+    dispose() {
+      root.removeFromParent();
+      figure.dispose();
+      tag?.sprite.material.map?.dispose();
+      tag?.sprite.material.dispose();
+    },
+  };
+}
+
+/** Session-only objects live outside all authored/pick/collision roots. */
+export class WalkTogether {
+  private readonly peers = new Map<string, ReturnType<typeof avatar>>();
+  private last: WalkPose | null = null;
+  private lastSentSeq = -1;
+  private readonly lastReceivedSeq = new Map<string, number>();
+  private sent = -Infinity;
+  private sampled = -Infinity;
+
+  readonly group = new THREE.Group();
+
+  constructor(
+    scene: THREE.Scene,
+    private publish: (pose: WalkPose | null) => void,
+    private count: (n: number) => void,
+    private readAction?: () => WalkInteraction | undefined,
+    private receiveAction?: (action: WalkInteraction, pose: WalkPose) => void,
+    private wardrobe?: Wardrobe,
+    private readWorn?: () => string | undefined,
+  ) {
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+
+  receive(connection: string, person: Walker | null, now = performance.now()) {
+    const peer = this.peers.get(connection);
+    if (!person) {
+      if (!peer) return;
+      peer.dispose();
+      this.peers.delete(connection);
+      this.lastReceivedSeq.delete(connection);
+      this.count(this.peers.size);
+      return;
+    }
+    // Keep only the pose for interpolation. Never relay a peer's action to the next walker.
+    const { action, ...pose } = person.pose;
+    if (peer) {
+      peer.target = pose;
+      peer.seen = now;
+    } else {
+      const next = avatar({ ...person, pose }, now, this.wardrobe);
+      this.group.add(next.root);
+      this.peers.set(connection, next);
+      this.count(this.peers.size);
+    }
+    if (action && action.seq > (this.lastReceivedSeq.get(connection) ?? -1)) {
+      this.lastReceivedSeq.set(connection, action.seq);
+      this.peers.get(connection)?.reach(action.kind);
+      this.receiveAction?.(action, pose);
+    }
+  }
+
+  step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now()) {
+    // At most 12 updates/s while moving. A stationary person still greets new arrivals.
+    if (now - this.sampled >= 1000 / 12) {
+      this.sampled = now;
+      const at = controller.pose();
+      const worn = this.readWorn?.();
+      const p: WalkPose | null = at && worn !== undefined ? { ...at, avatar: worn } : at;
+      const l = this.last;
+      // A new action wakes a stationary walker for one sample only. No heartbeat or replay.
+      const pending = p ? this.readAction?.() : undefined;
+      const action = pending && pending.seq > this.lastSentSeq ? pending : undefined;
+      if (p && (action || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
+          Math.abs(p.yaw-l.yaw) + Math.abs(p.pitch-l.pitch) > .002)) {
+        this.sent = now;
+        this.last = p;
+        if (action) this.lastSentSeq = action.seq;
+        this.publish(action ? { ...p, action } : p);
+      }
+    }
+    const hadPeers = this.peers.size > 0;
+    for (const [id, peer] of this.peers) {
+      if (now - peer.seen > 4500) this.receive(id, null);
+      else peer.step(dt, camera);
+    }
+    return hadPeers;
+  }
+
+  dispose() {
+    for (const peer of this.peers.values()) peer.dispose();
+    this.peers.clear();
+    this.lastReceivedSeq.clear();
+    this.group.removeFromParent();
+    this.publish(null);
+  }
+}
