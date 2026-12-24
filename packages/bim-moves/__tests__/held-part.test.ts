@@ -17,9 +17,9 @@ function block(id: string, [x0, x1]: Pair, [y0, y1]: Pair, [start, end]: Pair) {
     feature: { kind: "extrude", id, name: id, operation: "join", profile: `${id}_p`, start, end },
   } satisfies { sketch: PartModel3["sketches"][number]; profile: PartModel3["profiles"][number]; feature: Feature };
 }
-function wheel(id: string, x: number) {
+function wheel(id: string, x: number, y = 0) {
   return {
-    sketch: { id, name: id, plane: "center_lr", points: [{ id: `${id}_c`, u: 0, v: 300 }], entities: [{ kind: "circle", id: `${id}_e`, center: `${id}_c`, radius: 300 }], constraints: [{ kind: "fix", point: `${id}_c`, u: 0, v: 300 }] },
+    sketch: { id, name: id, plane: "center_lr", points: [{ id: `${id}_c`, u: y, v: 300 }], entities: [{ kind: "circle", id: `${id}_e`, center: `${id}_c`, radius: 300 }], constraints: [{ kind: "fix", point: `${id}_c`, u: y, v: 300 }] },
     profile: { id: `${id}_p`, name: id, sketch: id, outer: { edges: [`${id}_e`] } },
     feature: { kind: "extrude", id, name: id, operation: "join", profile: `${id}_p`, start: x - 50, end: x + 50 },
   } satisfies ReturnType<typeof block> | { sketch: PartModel3["sketches"][number]; profile: PartModel3["profiles"][number]; feature: Feature };
@@ -114,6 +114,81 @@ it("keeps a wheel's doubt when it comes before another body's contact", () => {
   expect(later.unresolvedEvidence[0]?.earliestPossibleMm).toBeGreaterThan(5784);
 });
 
+it("gives one row for each stretch in which an obstacle might be met, and none for a stretch already in contact", () => {
+  // A second pair of wheels 700 back. A rail lower than the body and wide of the plate meets the front pair, then the rear.
+  const rear = [wheel("rear_left", -500, -700), wheel("rear_right", 500, -700)];
+  const four = truck(m => ({ ...m, sketches: [...m.sketches, ...rear.map(w => w.sketch)], profiles: [...m.profiles, ...rear.map(w => w.profile)], features: [...m.features, ...rear.map(w => w.feature)] }));
+  const spans = drive([460, 540], FAR, [10, 40], { def: four }).unresolvedEvidence;
+  // At the rail's top a wheel reaches this far either way from its axle. Its outer bound reaches a little further.
+  const reach = Math.sqrt(300 ** 2 - 260 ** 2);
+  expect(spans.map(s => s.obstacleId)).toEqual(["box", "box"]);
+  for (const [i, axle] of [0, -700].entries()) {
+    const [from, to] = spans[i]?.possibleSpanMm ?? [0, 0];
+    expect(from).toBeLessThanOrEqual(6000 - axle - reach);
+    expect(from).toBeGreaterThan(6000 - axle - reach - 2);
+    expect(to).toBeGreaterThanOrEqual(6100 - axle + reach);
+    expect(to).toBeLessThan(6100 - axle + reach + 2);
+  }
+  // Sideways into a tall box, the wheel's inner half passes through what the body already touches.
+  const inside = truck(m => ({ ...m, features: m.features.map(f => f.id === "left" || f.id === "right" ? { ...f, start: -50, end: 50 } as Feature : f) }));
+  expect(drive([2000, 2100], [-100, 100], [290, 720], { axis: [1, 0, 0], def: inside })).toMatchObject({ state: "blocked", unresolved: [], unresolvedEvidence: [] });
+});
+
+it("rounding between a wheel's face and a side flush with it never hides the first contact", () => {
+  // The body's side and a wheel's outer face are both at x 550. The wheel ends with the body, or, as one long roller, 150 later.
+  const flush = (left: number, start: number) => truck(m => ({ ...m, sketches: m.sketches.map(s => s.id === "body" ? block("body", [left, 550], [-1000, 1000], [700, 1000]).sketch : s),
+    features: m.features.map(f => f.id === "right" ? { ...f, start } as Feature : f) }));
+  for (let deg = 0; deg < 360; deg += 7) {
+    const roller = drive([2000, 2100], [-900, 900], [100, 900], { axis: [1, 0, 0], deg, def: flush(-400, -550) });
+    expect(roller).toMatchObject({ state: "blocked", unresolved: ["box"] });
+    expect(roller.prefix.limits).toContainEqual({ kind: "witness", obstacleId: "box" });
+    expect(roller.firstContactMm).toBeCloseTo(1450, 7);
+    const answer = drive([2000, 2100], [-900, 900], [100, 900], { axis: [1, 0, 0], deg, def: flush(-550, 450) });
+    expect(answer).toMatchObject({ state: "blocked", unresolved: [], prefix: { limits: [{ kind: "witness", obstacleId: "box" }] } });
+    expect(answer.firstContactMm).toBeCloseTo(1450, 7);
+  }
+});
+
+it("fills in a ring, such as a steering wheel, and never proves contact with it", () => {
+  const ring = (hole: number, at = 0) => truck(m => ({ ...m, sketches: [...m.sketches, { ...wheel("bore", 0).sketch, points: [{ id: "bore_c", u: at, v: 300 }], constraints: [], entities: [{ kind: "circle", id: "bore_e", center: "bore_c", radius: hole }] }],
+    profiles: m.profiles.map(p => p.id === "right_p" ? { ...p, sketch: "right", holes: [{ edges: ["bore_e"] }] } : p) }));
+  const def = (hole: number, at = 0) => {
+    const { model, ...rest } = ring(hole, at);
+    if (!model || !("schema" in model) || model.schema !== 3) throw new Error("no model");
+    // A hole's circle has to be in its profile's own sketch.
+    const [bore] = model.sketches.filter(s => s.id === "bore");
+    return { ...rest, model: { ...model, sketches: model.sketches.filter(s => s.id !== "bore").map(s => s.id === "right" && bore ? { ...s, points: [...s.points, ...bore.points], entities: [...s.entities, ...bore.entities] } : s) } };
+  };
+  // Through the bore, and at the rim.
+  for (const z of [[290, 310], [20, 40]] as const) expect(drive([460, 540], FAR, z, { def: def(200) })).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["box"] });
+  expect(drive([460, 540], FAR, [601, 650], { def: def(200) }).state).toBe("clear");
+  // A "hole" that reaches past the rim could be drawn as solid there.
+  expect(drive([5000, 5100], FAR, [0, 100], { def: def(200, 150) })).toMatchObject({ state: "not-proven", unresolved: ["truck"] });
+});
+
+it("reads a plate drawn with four lines, keeping its nearly parallel sides, and refuses a notched one", () => {
+  const drawn = (corners: readonly Pair[]) => truck(m => ({ ...m,
+    sketches: m.sketches.map(s => s.id === "plate" ? { ...s, points: corners.map(([u, v], i) => ({ id: `plate_${i}`, u, v })), constraints: [],
+      entities: corners.map((_, i) => ({ kind: "line" as const, id: `plate_l${i}`, a: `plate_${i}`, b: `plate_${(i + 1) % 4}` })) } : s),
+    profiles: m.profiles.map(p => p.id === "plate_p" ? { ...p, outer: { edges: corners.map((_, i) => `plate_l${i}`) } } : p) }));
+  const point = drawn([[-200, 1100], [200, 1100], [50, 2000], [-50, 2000]]);
+  expect(drive(WIDE, FAR, [60, 90], { def: point }).firstContactMm).toBeCloseTo(4000, 7);
+  // At x 125 the sloping side is at y 1550.
+  expect(drive([125, 300], FAR, [60, 90], { def: point }).firstContactMm).toBeCloseTo(4450, 7);
+  // Going up past its tip: the left side leans in 0.03 mm over 900, so at y 1990 it ends at x -199.9703.
+  const lean = drawn([[-200, 1100], [200, 1100], [200, 2000], [-199.97, 2000]]);
+  expect(drive([-300, -199.98], [1990, 2100], [6000, 6100], { def: lean, axis: [0, 0, 1] }).state).toBe("clear");
+  expect(drive([-300, -199.96], [1990, 2100], [6000, 6100], { def: lean, axis: [0, 0, 1] }).firstContactMm).toBeCloseTo(5900, 7);
+  expect(drive([5000, 5100], FAR, [0, 100], { def: drawn([[-200, 1100], [200, 1100], [0, 1200], [-50, 2000]]) })).toMatchObject({ state: "not-proven", unresolved: ["truck"] });
+});
+
+it("carries a body on the body it rides on", () => {
+  // The plate rides the mast: tilted 10 degrees back about (1000, 700), its tip's lower corner, 1000 out and 650 down, moves to:
+  const riding = truck(m => ({ ...m, joints: m.joints.map(j => j.id === "lift" ? { ...j, parent: "tower" } : j) }));
+  const t = 10 * Math.PI / 180, reach = 1000 + 1000 * Math.cos(t) + 650 * Math.sin(t), height = 700 + 1000 * Math.sin(t) - 650 * Math.cos(t);
+  expect(drive(WIDE, FAR, [height - 1, height + 1], { values: { tilt: 10 }, def: riding }).firstContactMm).toBeCloseTo(6000 - reach, 7);
+});
+
 it("turned over or standing on a raised level, it is checked where it is drawn", () => {
   // (x, y, z) becomes (x, -y, -z), its axes with it: the body's end is still at 1000, now 700 to 1000 below, and leads.
   const over = { more: { mount: "turned_over", offsetMm: 5000 }, axis: [0, -1, 0] as [number, number, number] };
@@ -133,12 +208,19 @@ it("stays not proven when any one feature can't be read, even far from the obsta
   expect(drive([5000, 5100], FAR, [0, 100], { more: { curbMm: 100 } })).toMatchObject({ state: "not-proven", unresolved: ["truck"] });
 });
 
-it("a parked truck still only limits what drives at it: never a witness, and unread with its wheels on", () => {
+it("a parked truck still only limits what drives at it: never a witness, and unread with its wheels on or a plate drawn with lines", () => {
   const unwheeled = truck(m => ({ ...m, features: m.features.filter(f => f.id !== "left" && f.id !== "right") }));
   const at = { partId: "box", axis: [0, -1, 0] as [number, number, number] } as const;
   const answer = drive(WIDE, FAR, [60, 90], { ...at, def: unwheeled });
   expect(answer).toMatchObject({ state: "not-proven", contacts: [], unresolvedEvidence: [{ obstacleId: "truck", reason: "saved-modeled-rectangular-extrusion-envelope" }] });
   expect(answer.clearBeforeMm).toBeLessThan(4000);
   expect(answer.clearBeforeMm).toBeCloseTo(4000, 0);
-  expect(drive(WIDE, FAR, [60, 90], at)).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["truck"], clearBeforeMm: 0 });
+  // The same plate drawn with four lines can be read when it moves, but not when it is parked.
+  const corners = [0, 1, 2, 3], lined = { ...unwheeled, model: unwheeled.model && "schema" in unwheeled.model && unwheeled.model.schema === 3 ? { ...unwheeled.model,
+    sketches: unwheeled.model.sketches.map(s => s.id === "plate" ? { ...s, entities: corners.map(i => ({ kind: "line" as const, id: `plate_l${i}`, a: `plate_${i}`, b: `plate_${(i + 1) % 4}` })) } : s),
+    profiles: unwheeled.model.profiles.map(p => p.id === "plate_p" ? { ...p, outer: { edges: corners.map(i => `plate_l${i}`) } } : p) } : undefined };
+  expect(drive(WIDE, FAR, [60, 90], { def: lined }).firstContactMm).toBeCloseTo(4000, 7);
+  for (const more of [{}, { def: lined }]) {
+    expect(drive(WIDE, FAR, [60, 90], { ...at, ...more })).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["truck"], clearBeforeMm: 0 });
+  }
 });

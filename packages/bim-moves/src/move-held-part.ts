@@ -4,11 +4,20 @@ import {
 import { loftConvex, p3, type Convex } from "@permitzip/bim-lint";
 import { isConvexQuad, savedMechanism } from "./move-parked-part";
 
+type Outline = readonly (readonly [number, number])[];
+
 /** One solid feature where the saved joints hold it. */
 export interface HeldPiece {
   readonly solid: Convex;
-  /** Its outline is a circle, and `solid` has only the drawn corners of it: the true round reaches past its flats. */
+  /** Its outline is a circle, filled in if it is a ring. `solid` has only the drawn corners of it: the true round reaches past its flats. */
   readonly round: boolean;
+}
+
+/** A hole that reaches past its circle may be drawn as more solid, not less. */
+function liesInRound(hole: Outline, circle: Outline): boolean {
+  const mean = (i: 0 | 1) => circle.reduce((sum, p) => sum + p[i], 0) / circle.length;
+  const u = mean(0), v = mean(1), from = ([x, y]: Outline[number]) => Math.hypot(x - u, y - v);
+  return Math.max(...hole.map(from)) <= Math.min(...circle.map(from));
 }
 
 /**
@@ -24,9 +33,10 @@ export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeD
     if (f.kind !== "extrude" || f.operation !== "join" || f.visibility || unread.has(f.id)) return null;
     const profile = model.profiles.find(p => p.id === f.profile);
     const sketch = model.sketches.find(s => s.id === profile?.sketch);
-    if (!profile || !sketch || profile.holes?.length) return null;
+    if (!profile || !sketch) return null;
     const drawn = profile.outer.edges.map(id => sketch.entities.find(e => e.id === id)?.kind);
     const round = drawn.length === 1 && drawn[0] === "circle";
+    if (!round && profile.holes?.length) return null;
     if (!round && !drawn.every(kind => kind === "line") && !(drawn.length === 1 && drawn[0] === "rectangle")) return null;
     unread.set(f.id, { round });
   }
@@ -37,9 +47,9 @@ export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeD
   const pieces: HeldPiece[] = [];
   for (const body of pose.bodies) {
     for (const { id, op, operation, transform } of body.program.steps) {
-      const feature = unread.get(id), loop = op.kind === "extrude" && op.loops.length === 1 ? op.loops[0] : undefined;
+      const feature = unread.get(id), [loop, ...holes] = op.kind === "extrude" ? op.loops : [];
       if (!feature || !loop || op.kind !== "extrude" || operation !== "join" || transform || !(op.end - op.start > 1e-6)) return null;
-      if (!feature.round && !isConvexQuad(loop)) return null;
+      if (feature.round ? !holes.every(hole => liesInRound(hole, loop)) : holes.length || !isConvexQuad(loop)) return null;
       unread.delete(id);
       const end = (along: number) => loop.map(([u, v]) => {
         const [x, y, z] = mountPoint(part.mount, applyMat4(body.transform, inFrame(op.frame, u, v, along)));
