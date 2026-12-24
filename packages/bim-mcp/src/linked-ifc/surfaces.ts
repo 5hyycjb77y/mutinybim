@@ -76,11 +76,14 @@ export function matchesRegistration(model: string, refs: readonly IfcReference[]
  * `expected` guards a read made for a working copy of `model`: an array pins the whole
  * registration, and "current" reads it as it stands. Both answer with `verify`, which the
  * caller runs again after the script and before an approved edit saves.
+ *
+ * `list` names every registered link, loaded or not, and throws when it can't read them all: an empty list is the
+ * host's word that there are none (`registrationEmpty`), which a travel check may answer "clear" on.
  */
 export function hostedSurfaces(list: (model: string) => Promise<readonly IfcReference[]>, read: Read) {
   return async (model: string, allowed: () => Promise<boolean>, points?: readonly Probe[], expected?: readonly string[] | "current"): Promise<{
     sources: readonly LinkedSurfaceSource[]; note: string | null; samples?: readonly LinkedPointSample[]; verify?: () => Promise<boolean>;
-    currentRevisions?: readonly string[];
+    currentRevisions?: readonly string[]; registrationEmpty?: true;
   }> => {
     try {
       if (!/^[a-z0-9-]{1,100}$/.test(model) || !await allowed()) return unavailable;
@@ -136,7 +139,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
           revision,
         });
       }
-      if (!sources.length) return { sources, note: null };
+      if (!refs.length) return { sources, note: null, registrationEmpty: true };
       if (!await verify()) return unavailable;
       const guard = expected ? { verify } : {};
       if (faceCount) return { sources, ...guard, ...(samples ? { samples } : {}), note:

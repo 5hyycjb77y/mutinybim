@@ -10,6 +10,7 @@ import { moveCeilingEnvelope, moveClassEnvelope, movePassageLining, moveStairOut
 import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
 import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "@permitzip/bim-lint";
+import { bodilessRecord } from "./bodiless-record";
 
 /** Complete native model, one placed body; displacements from its parked pose in its own frame. */
 export interface StraightMove {
@@ -121,6 +122,8 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       // explicit reference is not a silent skip of a bodiless physical kind.
       return {pieces:[],grade:"reference",reason:evidence.reason,residency:e};
     }
+    const bodiless=bodilessRecord(e,els);
+    if (bodiless) return {pieces:[],grade:"reference",reason:bodiless};
   }
   if (e.kind === "part") {
     const t=els[e.typeId];
