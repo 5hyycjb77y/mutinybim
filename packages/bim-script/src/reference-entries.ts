@@ -3600,7 +3600,7 @@ export default defineScript({
     ctx.report("door-leaf", { state: swing.state, meets: swing.contacts[0]?.obstacleId ?? null, meetsAtDeg: swing.firstContactDeg?.hiDeg ?? null,
       freeDeg: swing.prefix.travelDeg, provenGapMm: swing.minimumClearance?.lowerMm ?? null,
       measuredGapMm: swing.minimumClearance?.upperMm ?? null, unresolvedCount: swing.unresolved.length });`),
-    topics: ["move", "translation", "stroke", "service pull-out", "door swing", "hinge"],
+    topics: ["move", "translation", "stroke", "service pull-out", "door swing", "hinge", "door opens and hits a duct"],
   },
   {
     name: "electrical.comparePowerVariants",

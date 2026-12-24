@@ -101,7 +101,7 @@ Check the whole straight translation of one placed part, built of boxes or uprig
 move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): Promise<TurnMoveAnswer>
 ```
 
-Topics: move, translation, stroke, service pull-out, door swing, hinge
+Topics: move, translation, stroke, service pull-out, door swing, hinge, door opens and hits a duct
 
 <details><summary>Example script</summary>
 
