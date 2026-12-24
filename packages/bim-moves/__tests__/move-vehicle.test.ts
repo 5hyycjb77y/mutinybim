@@ -164,6 +164,30 @@ describe("what can't be proven never reads clear", () => {
   ])("%s", (_what, more) => {
     expect(drive(model(), open, more)).toMatchObject({ state: "not-proven", clearBeforeMm: 0, halt: { reason: "invalid-input" } });
   });
+  it("doesn't name a first hit when another piece may have met the same part sooner", () => {
+    // One part: a low wedge that the forks may reach from 2,680, and a block over it that the chassis surely meets at 4,550.
+    type Outline = readonly (readonly [number, number])[];
+    const stand = (...solids: { at: Outline; z: Span }[]) => {
+      const lines = solids.map(({ at }, k) => at.map((_, i) => ({ id: `s${k}e${i}`, kind: "line", a: `s${k}p${i}`, b: `s${k}p${(i + 1) % at.length}` })));
+      const definition = { familyName: "Test", typeName: "stand", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], geometry: [], symbol: [], connectors: [], tagFields: [],
+        source: { kind: "builtin", libraryVersion: "1" }, model: { schema: 2, id: "stand", planDisplay: "model", referencePlanes: [], symbols: [], types: [],
+          sketches: solids.map(({ at }, k) => ({ id: `s${k}`, name: `s${k}`, plane: "base", constraints: at.map(([u, v], i) => ({ kind: "fix", point: `s${k}p${i}`, u, v })),
+            points: at.map(([u, v], i) => ({ id: `s${k}p${i}`, u, v })), entities: lines[k] })),
+          profiles: solids.map((_, k) => ({ id: `r${k}`, name: `r${k}`, sketch: `s${k}`, outer: { edges: lines[k]?.map((l) => l.id) } })),
+          features: solids.map(({ z }, k) => ({ id: `f${k}`, name: `f${k}`, kind: "extrude", profile: `r${k}`, start: z[0], end: z[1], operation: "join" })) } };
+      return drive(model([rec("stand-type", "part_type", { definition }), rec("stand", "part", { typeId: "stand-type", levelId: "floor", position: { x: 5000, y: 0 }, offsetMm: 0, rotationDeg: 0, values: {}, mark: "stand" })]), [straight(6000)]);
+    };
+    const wedge = (x: number) => ({ at: [[x, 0], [x + 600, -300], [x + 600, 300]] as Outline, z: [0, 60] as Span });
+    const block = { at: [[0, -500], [1000, -500], [1000, 500], [0, 500]] as Outline, z: [300, 700] as Span };
+    const alone = stand(block), both = stand(wedge(-800), block);
+    expect(alone).toMatchObject({ state: "blocked", unresolvedEvidence: [], firstContact: { piece: "chassis" } });
+    expect(alone.firstContact?.touchesByMm).toBeCloseTo(4550, 2);
+    expect(both).toMatchObject({ state: "blocked", firstContact: null, contacts: [{ obstacleId: "stand", piece: "chassis", touchesByMm: alone.firstContact?.touchesByMm }],
+      unresolved: ["stand"], unresolvedEvidence: [{ obstacleId: "stand", piece: "forks", reason: "checked-as-the-box-round-it", earliestPossibleMm: both.clearBeforeMm }] });
+    expect(both.clearBeforeMm).toBeLessThanOrEqual(2680);
+    // One that can only start after the sure hit changes nothing about which came first.
+    expect(stand(wedge(3000), block).firstContact).toEqual(alone.firstContact);
+  });
   it("an unknown list of linked models, or something it can't read", () => {
     const spec: VehicleMove = { kind: "vehicle", vehicle: truck, levelId: "floor", start: { x: 0, y: 0, headingDeg: 0 }, segments: open };
     expect(checkVehicleMove(model(), spec, linkedMoveBounds([]))).toMatchObject({ state: "not-proven", clearBeforeMm: 0, unresolved: ["$linked-inventory"], halt: null });

@@ -172,8 +172,9 @@ export function checkVehicleMove(model: ModelState, spec: VehicleMove, links: re
     if (met.clearBeforeMm === null) closest = { obstacleId, piece: met.piece, gapMm: met.gapMm };
     else {
       closest = { obstacleId, piece: met.piece, gapMm: 0 };
-      if (met.touchesByMm !== null) contacts.push({ obstacleId, piece: met.piece, clearBeforeMm: met.clearBeforeMm, touchesByMm: met.touchesByMm });
-      else unresolvedEvidence.push({ obstacleId, piece: met.piece, reason, earliestPossibleMm: met.clearBeforeMm });
+      if (met.touch) contacts.push({ obstacleId, piece: met.touch.piece, clearBeforeMm: met.clearBeforeMm, touchesByMm: met.touch.mm });
+      // A sure hit doesn't settle what another piece may have met before it.
+      if (met.doubt && (!met.touch || met.doubt.mm < met.touch.mm)) unresolvedEvidence.push({ obstacleId, piece: met.doubt.piece, reason, earliestPossibleMm: met.doubt.mm });
     }
   };
   for (const [id, body] of obstacleBodies) {
@@ -224,5 +225,5 @@ function meetPieces(legs: readonly Leg[], pieces: readonly VehiclePiece[], floor
     else if (!doubt || met.clearBeforeMm < doubt.mm) doubt = { mm: met.clearBeforeMm, piece: p.id };
   }
   const named = touch?.piece ?? doubt?.piece ?? piece;
-  return named === null ? null : { gapMm, piece: named, clearBeforeMm, touchesByMm: touch?.mm ?? null };
+  return named === null ? null : { gapMm, piece: named, clearBeforeMm, touch, doubt };
 }
