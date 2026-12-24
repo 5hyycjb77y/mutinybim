@@ -1160,8 +1160,12 @@ describe("examples: every showcase script runs through the core tools", () => {
       "Thumbturn, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Thumbturn, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
       "Key, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Key, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
     });
+    expect(result.steps).toBe(0);
     const blank = await runExample(source, { repoRoot: REPO_ROOT });
     expect(blank).toMatchObject({ steps: 0, report: [{ label: "Open Showcase" }] });
+    // Renamed all through the type, so the door still works: the example says what it can't find, and never that an open door is shut.
+    const renamed = Object.fromEntries(Object.entries(result.model.elements).map(([id, el]) => [id, id === "showcase-hardware-door-type" ? JSON.parse(JSON.stringify(el).replaceAll("leaf_turn", "leaf_angle")) as typeof el : el]));
+    await expect(runExample(source, { repoRoot: REPO_ROOT, start: { ...result.model, elements: renamed } })).rejects.toThrow(/no number called leaf_turn/);
   }, 120_000);
 
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {

@@ -1,4 +1,4 @@
-import { bounceSpeedMps, exampleFoldingLeaves, interactionAction, levelValue, movedByHand, partInteractions, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_INTERACTIONS_FEATURE, playInteractions, useStep, type PartTypeDefinition, type PlayablePart } from "../src";
+import { bounceSpeedMps, exampleFoldingLeaves, interactionAction, levelValue, movedByHand, partInteractions, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_INTERACTIONS_3_FEATURE, PARTS_INTERACTIONS_FEATURE, playInteractions, useStep, type PartTypeDefinition, type PlayablePart } from "../src";
 
 const leaves = exampleFoldingLeaves();
 const states = [{ name: "Flat", action: "Close", values: { fold_q: 0 } }, { name: "Folded", action: "Open", values: { fold_q: 1 } }];
@@ -64,6 +64,9 @@ describe("what a part type lets people do in a walk", () => {
     ["the same id twice", [{ id: "a", name: "Door", trigger: "use", states }, { id: "a", name: "Again", trigger: "use", states }], /twice/],
     ["nothing to do", [{ id: "a", name: "Door", trigger: "use" }], /does nothing/],
     ["a link that isn't a text parameter", [{ id: "a", name: "Door", trigger: "use", states, signal: "fold_q" }], /text/],
+    ["moving something it hasn't got", [{ id: "a", name: "Lever", trigger: "use", states, moves: ["leaf"] }], /Lever moves leaf, which the part doesn't have \(it has a\)/],
+    ["moving itself", [{ id: "a", name: "Lever", trigger: "use", states, moves: ["a"] }], /Lever moves itself/],
+    ["moving what only running moves", [{ id: "a", name: "Lever", trigger: "use", states, moves: ["b"] }, { id: "b", name: "Fan", trigger: "run", states }], /Fan, which moves only while the part runs/],
     ["a listener with no link", [{ id: "a", name: "Gate", trigger: "signal", states }], /signal/],
   ])("refuses %s", (_why, interactions, message) => {
     const issues = partTypeIssues(door(interactions as PartTypeDefinition["interactions"]));
@@ -255,6 +258,61 @@ describe("PartPlay", () => {
     expect(at("gate")).toBe(1);
     expect(at("other")).toBe(0);
     expect(at("unlinked")).toBe(0);
+  });
+
+  it("moves what a use names on its own part, and nothing on a second part of the type", () => {
+    const own: PartTypeDefinition["interactions"] = [
+      { id: "lever", name: "Lever", trigger: "use", moves: ["leaf"], seconds: 0, returnAfterSeconds: 0, states: [{ name: "Level", values: { lever: 0 } }, { name: "Turned", values: { lever: 1 } }] },
+      { id: "leaf", name: "Leaf", trigger: "signal", states, seconds: 0 },
+    ];
+    const base = door(own), params = [...base.instanceParams, { name: "lever", label: "Lever", kind: "number" as const, min: 0, max: 1, default: 0 }];
+    const def: PartTypeDefinition = { ...base, instanceParams: params };
+    expect(partTypeIssues(def)).toEqual([]);
+    expect(partTypeDefinitionSchema.parse(def).interactions).toEqual(own);
+    expect(partTypeProtocolFeatures(def)).toContain(PARTS_INTERACTIONS_3_FEATURE);
+    expect(partTypeProtocolFeatures(door([{ id: "a", name: "Door", trigger: "use", states }]))).not.toContain(PARTS_INTERACTIONS_3_FEATURE);
+    const { play, reads } = playing({ a: { definition: def, values: {} }, b: { definition: def, values: {} } });
+    play.use("a", "lever");
+    expect(play.reachedBy("a", "lever")).toEqual([{ element: "a", use: "leaf", value: 1 }]);
+    for (let i = 0; i < 3; i++) play.step(0.1);
+    expect([play.valuesOf("a"), play.valuesOf("b")]).toEqual([{ lever: 0, fold_q: 1 }, {}]);
+    // Nothing else in the model is asked whether it listens.
+    expect(reads.ids).toBe(0);
+    play.use("b", "lever");
+    play.use("a", "lever");
+    for (let i = 0; i < 3; i++) play.step(0.1);
+    expect([play.valuesOf("a").fold_q, play.valuesOf("b").fold_q]).toEqual([0, 1]);
+    // Told by both a signal and its own part, it moves once.
+    const signalled = own.map((i) => ({ ...i, signal: "link" }));
+    const both = playing({ a: { definition: { ...def, interactions: signalled }, values: { link: "x" } }, b: { definition: { ...def, interactions: signalled }, values: { link: "x" } } }).play;
+    both.use("a", "lever");
+    both.step(0.1);
+    expect([both.valuesOf("a").fold_q, both.valuesOf("b").fold_q]).toEqual([1, 1]);
+  });
+
+  it("stands someone who joins where the others are when two uses move one value, and keeps what they worked themselves", () => {
+    const bolt = (more: Record<string, number> = {}) => [{ name: "In", values: { fold_q: 0, ...(more.turned === undefined ? {} : { turned: 0 }) } }, { name: "Out", values: { fold_q: 1, ...more } }];
+    const base = door([{ id: "key", name: "Key", trigger: "use", states: bolt() }, { id: "thumb", name: "Thumbturn", trigger: "use", states: bolt({ turned: 1 }) }, { id: "bell", name: "Bell", trigger: "use", seconds: 0, returnAfterSeconds: 1, states: [{ name: "Up", values: { bell: 0 } }, { name: "Down", values: { bell: 1 } }] }]);
+    const part = { definition: base, values: {} };
+    const here = playing({ d: part }).play, late = playing({ d: part }).play;
+    here.use("d", "thumb");
+    here.use("d", "bell");
+    const said = here.states();
+    expect(said.map(({ use }) => use)).toEqual(["key", "thumb", "bell"]);
+    expect(said.map((state) => late.place(state))).toEqual([true, true, true]);
+    late.step(0.6);
+    expect(late.valuesOf("d")).toMatchObject({ fold_q: 1, turned: 1, bell: 1 });
+    // Someone else arrives and everyone hears it again: the bell's wait doesn't start over.
+    for (const state of said) late.place(state);
+    late.step(0.6);
+    late.step(0.1);
+    expect(late.valuesOf("d").bell).toBe(0);
+    // An account that says otherwise comes too late, and so does any once they worked it themselves.
+    expect(late.place({ element: "d", use: "key", value: 0 })).toBe(false);
+    late.use("d", "key");
+    expect(late.place({ element: "d", use: "thumb", value: 1 })).toBe(false);
+    late.step(1);
+    expect(late.valuesOf("d").fold_q).toBe(0);
   });
 
   it("costs the parts that move, not the parts in the model", () => {

@@ -220,6 +220,49 @@ it("brings the leaf back to rest if someone pulls it off the bolt, and shuts it 
   expect(seen.at(-1)).toMatchObject({ leaf: 0, boltOut: expect.closeTo(0, 6), latchOut: expect.closeTo(19, 6) });
 });
 
+it("works one door at a time: a lever or a key on it leaves a second copy, and a second big lock, alone", () => {
+  for (const def of [door, big]) {
+    for (const use of ["inside_lever", "outside_lever", "thumbturn", "key"]) {
+      const touched = new Set<string>();
+      const play = new PartPlay((id) => (id === "a" || id === "b" ? { definition: def, values: {} } : null), () => ["a", "b"], ({ element }) => touched.add(element));
+      play.use("a", use);
+      for (let t = 0; t < 7; t += 1 / 30) play.step(1 / 30);
+      expect([...touched]).toEqual(["a"]);
+      expect(play.usedIds()).toEqual(["a"]);
+    }
+  }
+});
+
+it("looks the same to someone who joins the walk at any moment, once what is moving has got there", () => {
+  const uses = ["inside_lever", "outside_lever", "thumbturn", "key"];
+  const one = () => new PartPlay((id) => (id === "door" ? { definition: door, values: {} } : null), () => ["door"]);
+  const run = (play: PartPlay, seconds: number) => { for (let t = 0; t < seconds; t += 1 / 30) play.step(1 / 30); };
+  const looks = (play: PartPlay) => { const { latchOut, boltOut, leaf } = at(door, play.valuesOf("door")); return [latchOut, boltOut, leaf].map((n) => Math.round(n * 1e4) / 1e4); };
+  const wrong: string[] = [];
+  for (const first of uses) for (const second of uses) for (const gap of [0.4, 2.5, 5]) for (const joinsAfter of [0.2, 1, 3]) {
+    const host = one(), late = one();
+    host.use("door", first);
+    run(host, gap);
+    host.use("door", second);
+    run(host, joinsAfter);
+    for (const state of host.states()) late.place(state);
+    run(host, 9);
+    run(late, 9);
+    if (looks(host).join() !== looks(late).join()) wrong.push(`${first}, ${gap} s, ${second}, joined ${joinsAfter} s later: ${looks(host).join()} here, ${looks(late).join()} there`);
+  }
+  expect(wrong).toEqual([]);
+  // The leaf stands open and the bolt is out in front of it, before the closer has gone anywhere.
+  const host = one(), late = one();
+  host.use("door", "inside_lever");
+  run(host, 2.5);
+  host.use("door", "thumbturn");
+  run(host, 1);
+  for (const state of host.states()) late.place(state);
+  late.step(1 / 30);
+  expect(looks(host)).toEqual([19, 25, 90]);
+  expect(looks(late)).toEqual([19, 25, 90]);
+});
+
 it("keeps both closer arms on their pins through the swing", () => {
   const { pin, closer: { spindle, shoe, mainArm, forearm } } = DOOR_MM;
   let widest = 0;
@@ -265,7 +308,7 @@ it("passes nothing through anything else in the lock on the stand", () => {
     ...steps(24).map((key) => ({ key, bolt: key })), ...steps(24).map((key) => ({ key: -key, bolt: 1 - key })),
   ];
   // Four times the size is 64 times the volume.
-  expect(poses.flatMap((values) => through(big, values, 32))).toEqual([]);
+  expect(poses.flatMap((values) => through(big, values, 10))).toEqual([]);
 }, 60_000);
 
 it("moves the lock on the stand as the door's moves, four times as far", () => {

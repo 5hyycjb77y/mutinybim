@@ -118,7 +118,6 @@ function mechanism(id: string, bodies: readonly Body[], closures: PartModel3["cl
 type Param = PartTypeDefinition["instanceParams"][number];
 const share = (name: string, label: string, start = 0): Param => ({ name, label, kind: "number", min: 0, max: 1, default: start });
 const worked = (name: string, label: string, kind: "length" | "angle" | "number", formula: string): Param => ({ name, label, kind, ...(kind === "length" ? { unit: "mm" as const } : {}), formula });
-const text = (name: string, label: string, start: string): Param => ({ name, label, kind: "text", default: start });
 
 /** What the lock is worked from, millimetres at full size. */
 export const LOCK_MM = { hubArm: 26.25, freePlay: 2, latchTravel: 19, liftArm: 31.25, plateTravel: 25, boltTravel: 25, thumbArm: 12.5 / Math.sin(Math.PI / 4), leverDeg: (Math.asin(0.8) * 180) / Math.PI } as const;
@@ -431,15 +430,15 @@ const KEY_STATES: States = [
 ];
 /** A full turn looks like none, so once round it starts from nothing again. */
 const keyHome = (seconds: number): PartInteraction =>
-  ({ id: "key_home", name: "Key, once round", trigger: "signal", body: "key", signal: "link_key", seconds: 0, returnAfterSeconds: seconds + 0.1, states: [{ name: "Upright", values: { key: 0, spun: 0 } }, { name: "Turned", values: { spun: 0 } }] });
+  ({ id: "key_home", name: "Key, once round", trigger: "signal", body: "key", seconds: 0, returnAfterSeconds: seconds + 0.1, states: [{ name: "Upright", values: { key: 0, spun: 0 } }, { name: "Turned", values: { spun: 0 } }] });
 const spun = share("spun", "Key just turned");
 const turnOfKey: Param = { name: "key", label: "Key: 1 is once round to throw, -1 to draw", kind: "number", min: -1, max: 1, default: 0 };
 
 /**
  * The door. Its levers, thumbturn and key are four things to use. A lever
- * springs back while the leaf goes on, so both send a signal that only this
- * door hears. The leaf answers it unless the bolt is in the strike, and the
- * closer brings it back.
+ * springs back while the leaf goes on, so each lever `moves` the leaf and the
+ * closer of its own door, and no other. The leaf goes unless the bolt is in
+ * the strike, and the closer brings it back.
  *
  * The lock holds the leaf. It turns only while a lever has the latch out of
  * the strike, or once it is `past` it. A bolt thrown in the strike holds it
@@ -453,9 +452,9 @@ export function workingDoor(): PartTypeDefinition {
   const on = "leaf";
   // The leaf's edge has gone this far when the latch's nose meets, rides over and leaves the strike's lip.
   const gone = "919*sin(leaf_turn)";
-  const answer = { trigger: "signal", body: "leaf", signal: "link_lever", seconds: 1.6, delaySeconds: 0.36 } as const;
+  const answer = { trigger: "signal", body: "leaf", seconds: 1.6, delaySeconds: 0.36 } as const;
   const away = { open: 1, past: 1 };
-  const lever = { trigger: "use", signal: "link_lever", seconds: 0.3, returnAfterSeconds: 0.5 } as const;
+  const lever = { trigger: "use", moves: ["closer", "swing"], seconds: 0.3, returnAfterSeconds: 0.5 };
   const interactions: PartInteraction[] = [
     { ...lever, id: "inside_lever", name: "Inside lever", body: "lever_in", states: [{ name: "Level", action: "Let go", values: { inside: 0 } }, { name: "Turned", action: "Turn and push", values: { inside: 1, ...drawn } }] },
     { ...lever, id: "outside_lever", name: "Outside lever", body: "lever_out", states: [{ name: "Level", action: "Let go", values: { outside: 0 } }, { name: "Turned", action: "Turn and pull", values: { outside: 1 } }] },
@@ -463,7 +462,7 @@ export function workingDoor(): PartTypeDefinition {
     { ...answer, id: "closer", name: "Closer", returnAfterSeconds: 4, clearMm: 400, states: [{ name: "Shuts the door", values: { open: 0, past: 0, waits: 0 } }, { name: "Waits", values: { waits: 1 } }, { name: "Waits again", values: { waits: 1 } }] },
     { ...answer, id: "swing", name: "Door", states: [{ name: "Held by the bolt", values: { ...thrown, open: 0 } }, { name: "Shut", values: { open: 0 } }, { name: "Open", values: away }, { name: "Open still", values: away }] },
     { id: "thumbturn", name: "Thumbturn", trigger: "use", body: "thumb", seconds: 0.9, states: THUMBTURN_STATES },
-    { id: "key", name: "Key", trigger: "use", body: "key", signal: "link_key", seconds: 0.7, states: KEY_STATES },
+    { id: "key", name: "Key", trigger: "use", body: "key", moves: ["key_home"], seconds: 0.7, states: KEY_STATES },
     keyHome(0.7),
   ];
   const elbow = spindle.x + mainArm;
@@ -473,7 +472,6 @@ export function workingDoor(): PartTypeDefinition {
     instanceParams: [
       share("inside", "Inside lever"), share("outside", "Outside lever"), share("bolt", "Deadbolt"), share("missed", "Deadbolt thrown with the door open"), turnOfKey, spun,
       share("open", "Pushed or pulled open"), share("past", "Latch already past the strike"), share("waits", "Closer waiting"),
-      text("link_lever", "Levers open the leaf (one name for each door)", "door levers"), text("link_key", "Key turns", "door key"),
       HAND_FORMULA,
       worked("free", "Latch out of the strike's way", "number", `max(${part(`(hand_back-${LOCK_MM.latchTravel - DOOR_MM.gap})/${DOOR_MM.gap}`)},${part("(past-0.02)/0.03")})`),
       worked("wish", "How far the leaf has gone", "number", "open*free"),
@@ -538,12 +536,12 @@ export function bigLock(): PartTypeDefinition {
   return partDefinition("Door hardware", {
     typeName: "Mortise lock, four times size", category: "generic", description: "The working door's lock enlarged, with a clear cover. Made-up sizes, no product.",
     typeParams: [], typeValues: {}, connectors: [], geometry: [], symbol: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "door-hardware-1" }, materials: FINISHES,
-    instanceParams: [share("inside", "Inside lever"), share("outside", "Outside lever"), share("bolt", "Deadbolt", 1), turnOfKey, spun, text("link_key", "Key turns", "big lock key"), HAND_FORMULA, ...LOCK_FORMULAS("bolt", "0")],
+    instanceParams: [share("inside", "Inside lever"), share("outside", "Outside lever"), share("bolt", "Deadbolt", 1), turnOfKey, spun, HAND_FORMULA, ...LOCK_FORMULAS("bolt", "0")],
     interactions: [
       { id: "inside_lever", name: "Inside lever", trigger: "use", body: "lever_in", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", action: "Let go", values: { inside: 0 } }, { name: "Turned", action: "Turn", values: { inside: 1, bolt: 0 } }] },
       { id: "outside_lever", name: "Outside lever", trigger: "use", body: "lever_out", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", action: "Let go", values: { outside: 0 } }, { name: "Turned", action: "Turn", values: { outside: 1 } }] },
       { id: "thumbturn", name: "Thumbturn", trigger: "use", body: "thumb", seconds: 1.2, states: [{ name: "Drawn", action: "Draw the bolt", values: { bolt: 0 } }, { name: "Thrown", action: "Throw the bolt", values: { bolt: 1 } }] },
-      { id: "key", name: "Key", trigger: "use", body: "key", signal: "link_key", seconds: 1.6, states: [
+      { id: "key", name: "Key", trigger: "use", body: "key", moves: ["key_home"], seconds: 1.6, states: [
         { name: "Thrown", action: "Throw the bolt", values: { bolt: 1 } }, { name: "Turned to draw", action: "Draw the bolt", values: { bolt: 0, ...turned(-1) } },
         { name: "Drawn", action: "Draw the bolt", values: { bolt: 0 } }, { name: "Turned to throw", action: "Throw the bolt", values: { bolt: 1, ...turned(1) } },
       ] },

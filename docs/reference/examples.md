@@ -1580,7 +1580,7 @@ export default defineScript({
 
 ## Work a door's lever, thumbturn and key
 
-Works each control on DOOR-1 on G-455, latched and bolted, and reports how far its latch and bolt drew and how far the leaf opened. Each result stands as a trial copy of the door with a schedule that reads its formulas. Preview it and discard the copies.
+Works each control on DOOR-1 on G-455, latched and bolted, and reports how far its latch and bolt drew and how far the leaf opened. It uses the door by the walk's own rules, reads the values its formulas give, and changes nothing.
 
 Run it: `npm run example -- work-door-hardware --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/work-door-hardware.ts`](../../packages/bim-script/examples/work-door-hardware.ts).
 
@@ -1590,72 +1590,45 @@ Run it: `npm run example -- work-door-hardware --showcase`, or paste it to an as
  * Work every control on the door of Showcase sheet G-455, latched and bolted,
  * and report how far the latch and the bolt drew and how far the leaf opened.
  *
- * What a control sets is read from the door's own type, along with what
- * answers its signal. Each result stands beyond the sample floor as a trial copy of the
- * door, and a schedule reads the positions its formulas give. Preview it to
- * walk among the copies, then discard them.
+ * `use.play` uses the door the way someone walking would, by the walk's own
+ * rules, and gives back where the door's own formulas put each piece. It
+ * leaves the model as it was.
  *
  * Change a formula on the door's type, such as `leaf_turn`, and run it again.
  *
- * Run it: `npm run example -- work-door-hardware`.
+ * Run it: `npm run example -- work-door-hardware --showcase`.
  */
-import { defineScript, documents, equipment, units } from "@permitzip/bim-script";
+import { defineScript, use } from "@permitzip/bim-script";
 
-const { mm } = units;
-const POSITIONS = { latch_back: "latchDrawnMm", bolt_back: "boltDrawnMm", leaf_turn: "leafOpenDeg" } as const;
+/** Seconds after a control is used: a lever is still down, then everything has gone as far as it goes and the closer still waits. */
+const HELD = 0.6, OPEN = 2.4;
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "Placed trial copies of the working door, one for each control, and read where its latch, bolt and leaf went." },
-  reads: { levels: true, kinds: ["part", "part_type", "view"] },
+  // Anything in the model may answer a signal, so use.play reads all of it.
+  reads: { all: true },
   parameters: {},
   run(ctx) {
     const door = ctx.model.ofKind("part").find((part) => part.mark === "DOOR-1");
-    const type = door && ctx.model.find(door.typeId);
-    if (!door || type?.kind !== "part_type") {
+    if (!door) {
       ctx.report("Open Showcase", "Use the working door on G-455 for this check.");
       return;
     }
-    const uses = type.definition.interactions ?? [];
-    type Values = Record<string, string | number | boolean>;
-    const rest: Values = { inside: 0, outside: 0, key: 0, spun: 0, missed: 0, open: 0, past: 0, waits: 0 };
-    // As a walk does it: the first state that matches how things are leads to the next one.
-    const next = (use: (typeof uses)[number], values: Values, to?: number) => {
-      const states = use.states ?? [];
-      const now = states.findIndex((state) => Object.entries(state.values).every(([name, value]) => values[name] === value));
-      const at = to ?? (now + 1) % states.length;
-      return { at, values: { ...values, ...states[Math.min(at, states.length - 1)]?.values } };
-    };
-
-    const trials = uses.filter((use) => use.trigger === "use").flatMap((use) => [0, 1].map((bolt) => {
-      const used = next(use, { ...rest, bolt });
-      // What springs back tells the others to move on. What stays says which state it is in.
-      const to = use.returnAfterSeconds === undefined ? used.at : undefined;
-      const heard = uses.filter((other) => other.trigger === "signal" && use.signal !== undefined && other.signal === use.signal);
-      const after = heard.reduce((values, other) => next(other, values, to).values, used.values);
-      return { name: `${use.name}, ${bolt ? "bolted" : "latched"}`, after };
-    }));
-
-    const copies = trials.map(({ name, after }, i) => ({
-      name,
-      id: equipment.place(ctx, {
-        level: door.levelId, type: door.typeId, mark: `TRIAL-${i + 1}`,
-        at: { x: mm(door.position.x - 3000 + 1500 * i), y: mm(door.position.y + 7000) },
-        // Its own names, so a lever here opens no other door.
-        values: { ...after, link_lever: `trial ${i} levers`, link_key: `trial ${i} key` },
-      }).id,
-    }));
-    const schedule = documents.schedule(ctx, {
-      name: "Door hardware trials", classes: ["gen.generic_model"],
-      filters: [{ path: "mark", op: "contains", value: "TRIAL-" }],
-      columns: ["mark", ...Object.keys(POSITIONS).map((name) => ({ id: name, kind: "field" as const, path: `param.${name}` }))],
-    });
-    const { rows } = documents.scheduleRows(ctx, schedule);
-    for (const { name, id } of copies) {
-      const row = rows.find(({ element }) => element === id);
-      ctx.report(name, Object.fromEntries(Object.entries(POSITIONS).map(([param, label]) => [label, Math.round(Number(row?.cells[param]) * 10) / 10])));
+    const controls = use.list(ctx, door).filter(({ trigger }) => trigger === "use");
+    for (const control of controls) for (const bolted of [false, true]) {
+      const stands = (wait: number) => {
+        return use.play(ctx, [{ element: door, use: "thumbturn", to: bolted ? "Thrown" : "Drawn", wait: 1 }, { element: door, use: control.use, wait }]).values[door.id] ?? {};
+      };
+      const held = stands(HELD), after = stands(OPEN);
+      const read = (values: typeof held, name: string) => {
+        const value = values[name];
+        if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`DOOR-1's type has no number called ${name}, so this can't say where that piece went. Put the parameter back, or read its new name here.`);
+        return Math.round(value * 10) / 10;
+      };
+      ctx.report(`${control.name}, ${bolted ? "bolted" : "latched"}`, {
+        latchDrawnMm: read(held, "latch_back"), boltDrawnMm: read(after, "bolt_back"), leafOpenDeg: read(after, "leaf_turn"),
+      });
     }
-    ctx.label("Discard these trial doors after reading them");
   },
 });
 ```
