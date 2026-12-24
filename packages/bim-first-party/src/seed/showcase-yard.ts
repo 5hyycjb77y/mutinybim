@@ -231,8 +231,8 @@ export function showcaseYardSheet(): readonly Command[] {
     },
     ...plan(),
     { type: "create_sheet", sheetId, number: "G-452", name: "THE YARD", discipline: "general", group: "Coordination", sortOrder: 8452, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-g452-above", sheetId, viewId: "view-g452-above", center: { x: 100, y: 74 }, scale: 330 },
-    { type: "place_viewport", viewportId: "vp-g452-plan", sheetId, viewId: planId, center: { x: 266, y: 74 }, scale: 300 },
+    { type: "place_viewport", viewportId: "vp-g452-above", sheetId, viewId: "view-g452-above", center: { x: 102.5, y: 74 }, scale: 330 },
+    { type: "place_viewport", viewportId: "vp-g452-plan", sheetId, viewId: planId, center: { x: 266, y: 77.5 }, scale: 300 },
     showcaseTable(sheetId, "note-g452-answers", 2.6, 22, 160, 318, "WHERE EACH ONE STOPS", [
       "Drive straight ahead | Meets | Moves says | By hand",
       `FORKLIFT-1, forks raised ${mm(forklift.liftMm)} mm | Its inner rails meet LOWBEAM-1. The forks and guard pass under | ${mm(forklift.stopsMm)} mm | 14,000 + 3,000 - ${inner.front}. The rails top out at ${mm(inner.top)} + ${mm(forklift.liftMm)} / 2 = ${mm(inner.top + forklift.liftMm / 2)}, and the beam is at ${mm(BEAM.under)}`,
