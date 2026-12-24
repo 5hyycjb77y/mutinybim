@@ -32,7 +32,8 @@ export const HARDWARE_LIST: readonly { readonly item: string; readonly count: nu
   { item: "Thumbturn, inside", count: 1, bodies: ["thumb"], moves: "90°, and follows the bolt" },
   { item: "Cylinder and key, outside", count: 1, bodies: ["key"], moves: "One full turn and back" },
   { item: "Surface closer", count: 1, bodies: ["arm", "forearm"], moves: "Both arms follow the leaf" },
-  { item: "Kick plate, strike", count: 1, bodies: [], moves: "Fixed" },
+  { item: "Strike, in the frame", count: 1, bodies: [], moves: "Fixed, with a pocket each for latch and bolt" },
+  { item: "Kick plate, inside", count: 1, bodies: [], moves: "Fixed" },
 ];
 
 const mm = (n: number) => `${Math.round(n)} mm`;
@@ -88,7 +89,7 @@ export function showcaseDoorHardwareSheet(): readonly Command[] {
       ...HARDWARE_LIST.map(({ item, count, moves }) => `${item} | ${count} | ${moves}`),
     ]),
     {
-      type: "create_text_note", itemId: "note-g455-door-hardware", ownerId: sheetId, at: { x: 24, y: 222 }, width: 312, textSize: 2.8,
+      type: "create_text_note", itemId: "note-g455-door-hardware", ownerId: sheetId, at: { x: 24, y: 225 }, width: 312, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
         { runs: [{ text: "Open the 3D view Try the door hardware and you are walking in it. Face a lever, the thumbturn or the key and press E. Turn the inside lever and walk through: the leaf swings away from you and the closer shuts it behind you. Then turn the key, which throws the bolt, and try the outside lever. It turns and draws the latch, and the leaf stays shut. From inside, one turn of the lever draws the latch and the bolt together." }] },
