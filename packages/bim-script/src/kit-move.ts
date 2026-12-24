@@ -97,6 +97,7 @@ function pivotMm(spec: TurnCheckSpec): TurnMove["localPivotMm"] {
 export async function move(ctx: ScriptContext, spec: SlideCheckSpec): Promise<MoveAnswer>;
 export async function move(ctx: ScriptContext, spec: TurnCheckSpec): Promise<TurnMoveAnswer>;
 export async function move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>;
+export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer>;
 export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer> {
   const { checkStraightMove, checkTurnMove, checkVehicleMove, linkedMoveBounds } = await import("@permitzip/bim-moves");
   return onCompleteWorking(ctx, "checks.move", model => {
