@@ -38,6 +38,8 @@ export interface BranchCaller {
   readonly canWrite: boolean;
   /** Round 11 (W11): the caller's rights per copy; with it, lists show only copies they can read and closing a copy needs edit on it. */
   readonly lineage?: PrincipalLineage;
+  /** Current access for a second write after landing, or null if the caller has gone away. */
+  readonly current?: () => BranchCaller | null;
 }
 
 export interface BranchServiceOptions {
@@ -581,20 +583,34 @@ export class BranchService {
     const label = `Merge "${source.name}" into "${target.name}"${msg.summary ? `: ${msg.summary}` : ""}`.slice(0, 160);
     const landed = await host.land({ target, source, actor, plan, sourceRevision: computed.sourceHead, targetHead: computed.targetHead, label, recheck: async () => ((await rebased(target.branchId)) ? MERGE_INTO_STALE : null) });
     if (!landed.ok) throw new BranchRefusal(landed.message);
+    // The target is already durable. Never report a refused merge if only the optional close failed.
     let sourceClosed = false;
-    let sourceAfter = source;
-    if (msg.closeSource) {
-      sourceAfter = await this.withParent(await registry.close(source.modelId, who.actorId));
-      this.setCurrent(sourceAfter);
-      sourceClosed = true;
+    if (msg.closeSource && host.closeSource) {
+      try {
+        const closed = await host.closeSource(source, computed.sourceHead, (latest) => {
+          if (startIn(latest, source.branchId) !== starts.sourceStart) return false;
+          const caller = who.current ? who.current() : who;
+          if (!caller || caller.actorId !== who.actorId) return false;
+          if (!caller.lineage) return !who.lineage && caller.canWrite;
+          this.requireEditOn(latest, caller.lineage, source.branchId);
+          return true;
+        });
+        if (closed) {
+          this.setCurrent(closed);
+          sourceClosed = true;
+        }
+      } catch (err) {
+        if (!(err instanceof BranchRefusal)) console.error("[bim-sync] source close after merge failed", { modelId: source.modelId, err });
+      }
     }
+    const closeResult = sourceClosed ? ` "${source.name}" is closed; its history is kept.` : msg.closeSource ? " Check the source branch before closing it. Its closure could not be confirmed." : "";
     return {
       ...answer,
-      source: sourceAfter,
+      source: sourceClosed ? { ...source, state: "closed" } : source,
       status: "merged",
       revision: landed.revision,
       ...(sourceClosed ? { sourceClosed } : {}),
-      message: `Merged ${where} as Rev ${landed.revision} (${counts}).${sourceClosed ? ` "${source.name}" is closed; its history is kept.` : ""}${resolved}`,
+      message: `Merged ${where} as Rev ${landed.revision} (${counts}).${closeResult}${resolved}`,
     };
   }
 

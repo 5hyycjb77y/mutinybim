@@ -50,6 +50,7 @@ async function previewed(starting: ReturnType<typeof startHost> = startHost()) {
     host, main, ...at,
     apply: () => main.client.request({ ...request, closeSource: true, expect: { sourceHead, targetHead, sourceStart, targetStart } }),
     preview: () => main.client.request({ ...request, preview: true }),
+    editStudy: () => level(at.study.on, "late", 15_000),
     /** Two revisions fold into one on top of Main's new one: the same number, now with "from-main" under it. */
     rebase: async (side: Side) => {
       const before = (await at[side].head()).revision;
@@ -161,6 +162,7 @@ describe("a rebase to the same revision number while a branch merge is applied",
   it("lands what was previewed when nothing moved", async () => {
     const m = await previewed();
     expect(await m.apply()).toMatchObject({ status: "merged", sourceClosed: true });
+    expect(await m.studyState()).toBe("closed");
     expect(await m.landed()).toEqual(["own-1", "own-2"]);
   });
 
@@ -230,9 +232,47 @@ describe("a rebase to the same revision number while a branch merge is applied",
   it("still lands only the previewed work when the source is rebased just before the save", async () => {
     const m = await previewed();
     const held = await rebaseBeforeSave(m, "study");
-    expect(await m.apply()).toMatchObject({ status: "merged" });
+    const result = expectAnswer(await m.apply(), "branch_merge_into_result");
     held();
+    expect(result.status).toBe("merged");
+    expect(result.sourceClosed).toBeUndefined();
+    expect(result.message).toContain("Check the source branch");
     expect(await m.landed()).toEqual(["own-1", "own-2"]);
+    expect(await m.studyState()).toBe("open");
+    expect(m.host.registry.pinnedRevisions("site-1")).toContain((await m.host.main.store.head()).revision);
+  });
+
+  it("keeps a source edit made during the target save open for the next merge", async () => {
+    const m = await previewed();
+    const held = await atSave(m, async () => {
+      await m.editStudy();
+      return async () => {};
+    });
+    const result = expectAnswer(await m.apply(), "branch_merge_into_result");
+    held();
+    expect(result.status).toBe("merged");
+    expect(result.sourceClosed).toBeUndefined();
+    expect(await m.landed()).toEqual(["own-1", "own-2"]);
+    expect((await m.target.head()).elements.late).toBeUndefined();
+    expect((await m.study.head()).elements.late).toBeDefined();
+    expect(await m.studyState()).toBe("open");
+  });
+
+  it("keeps the source open when the caller loses edit access after landing", async () => {
+    const m = await previewed();
+    const served = await m.host.open(m.target.modelId);
+    if (!served) throw new Error("Target not served");
+    const submit = served.sequencer.submit.bind(served.sequencer);
+    jest.spyOn(served.sequencer, "submit").mockImplementation(async (request, server) => {
+      const outcome = await submit(request, server);
+      m.host.main.hub.setPrincipal("main", { actorId: avery.id, canWrite: false });
+      return outcome;
+    });
+    const result = expectAnswer(await m.apply(), "branch_merge_into_result");
+    expect(result.status).toBe("merged");
+    expect(result.sourceClosed).toBeUndefined();
+    expect(await m.landed()).toEqual(["own-1", "own-2"]);
+    expect(await m.studyState()).toBe("open");
   });
 
   it("refuses when a rebase of the target is half stored as the merge is saved", async () => {

@@ -12,6 +12,8 @@ import {
   type Changeset,
   type ModelState,
   type PullRules,
+  elementCount,
+  timedWork,
 } from "@permitzip/bim-kernel";
 import {
   assertLineageAncestry,
@@ -229,6 +231,17 @@ export class InMemoryBranchHost {
     return {
       line: (branchId) => hostOf().line(branchId),
       decided: async (branchId) => (await hostOf().servedLineage(branchId)).sequencer.decided(),
+      closeSource: async (source, revision, mayClose) => {
+        const host = hostOf();
+        const opened = await host.open(source.modelId);
+        if (!opened) return null;
+        return opened.sequencer.serialize(async () => {
+          if ((await opened.sequencer.head()).revision !== revision) return null;
+          // No await between checking the current fork and changing its state and pin.
+          if (!mayClose(host.registry.rowsNow(source.baseModelId))) return null;
+          return host.registry.close(source.modelId);
+        });
+      },
       land: async ({ target, source, actor, plan, sourceRevision, targetHead, label, recheck }) => {
         const opened = await hostOf().open(target.modelId);
         if (!opened) return { ok: false, message: `Branch "${target.name}" can't be opened right now. Try again.` };
@@ -425,7 +438,7 @@ export class InMemoryBranchHost {
     const fork = asBranchState(forkState(parentHead, pin, pin < parentHead.revision ? await parent.store.changesSince(pin) : []), modelId);
     const own = this.ownLog.get(modelId) ?? [];
     const checkpoint = this.lineageOptions.checkpoints && own.length > 0 ? await this.lineageOptions.checkpoints.latest(modelId, Math.max(...own.map((c) => c.revision))) : null;
-    const opened = openLineageHead({ fork, checkpoint, own });
+    const opened = timedWork("rebuild a branch", elementCount(fork.elements), () => openLineageHead({ fork, checkpoint, own }));
     // The copy's own changesets stay in its log, so a later reopen, undo or save still has them.
     const store = InMemoryBranchHost.storeFor(opened.model, own, this.persistence);
     const sequencer = await Sequencer.start(store);

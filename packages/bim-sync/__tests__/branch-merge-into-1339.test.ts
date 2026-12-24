@@ -311,6 +311,19 @@ describe("merge a branch into another branch (#1339)", () => {
     expect(merged).toMatchObject({ status: "merged", sourceClosed: true, source: { branchId: bId, state: "closed", parentBranchId: aId } });
   });
 
+  it("can close a nested source from its own session, releasing only the child pin", async () => {
+    const { host, aModel, bModel, b, aId, bId } = await unifiedSet();
+    const parentPins = host.registry.pinnedRevisions("site-1");
+    expect(host.registry.pinnedRevisions(aModel)).toEqual([(await headOf(host, aModel)).revision]);
+    b.client.submit({ type: "set_terminal_cfm", terminalId: "sd-2", cfm: 430 });
+    await settle();
+    const merged = expectAnswer(await b.client.request({ type: "branch_merge_into", source: bId, target: aId, closeSource: true }), "branch_merge_into_result");
+    expect(merged).toMatchObject({ status: "merged", sourceClosed: true, source: { state: "closed", parentBranchId: aId } });
+    expect((await host.registry.get(bModel))?.state).toBe("closed");
+    expect(host.registry.pinnedRevisions(aModel)).toEqual([]);
+    expect(host.registry.pinnedRevisions("site-1")).toEqual(parentPins);
+  });
+
   it("requires edit access on the source before a merge that closes it", async () => {
     const { host, aId, bId, aModel, bModel } = await unifiedSet();
     const history = storeHistory(host.main.store);
