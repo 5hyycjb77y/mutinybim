@@ -170,6 +170,9 @@ export interface BranchMergeIntoResult {
   readonly base: BranchMergeIntoBaseWire;
   readonly sourceHead: number;
   readonly targetHead: number;
+  /** Where each branch's revision numbers start. An apply sends them back in `expect`. Absent from older servers, which refuse them. */
+  readonly sourceStart?: string;
+  readonly targetStart?: string;
   readonly creates: readonly string[];
   readonly edits: readonly string[];
   readonly deletes: readonly string[];

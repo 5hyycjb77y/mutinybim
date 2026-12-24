@@ -445,7 +445,9 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   // #1339: branch-to-branch merges read each copy's line and land on the target's own runtime (one revision, recording the source's head).
   const mergeInto: BranchMergeIntoHost = {
     line: (branchId) => copyLine(pgLineages, baseModelId, branchId, lineageSourceFor),
-    land: async ({ target, source, actor, plan, sourceRevision, targetHead, label }) => {
+    // A branch served elsewhere is read from the database, where a rebase is one transaction.
+    decided: async (branchId) => models.get(branchModelId(baseModelId, branchId))?.sequencer.decided(),
+    land: async ({ target, source, actor, plan, sourceRevision, targetHead, label, recheck }) => {
       let opened;
       try {
         opened = await runtimeFor(target.modelId);
@@ -454,7 +456,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
         console.error("[bim-authority] opening a branch to merge into it failed", { target: target.modelId, source: source.modelId, err });
         return { ok: false, message: STORAGE_UNAVAILABLE };
       }
-      return sequencerLander({ sequencer: opened.runtime.sequencer, actor, branchModelId: source.modelId }).land({
+      return sequencerLander({ sequencer: opened.runtime.sequencer, actor, branchModelId: source.modelId, recheck }).land({
         writes: plan.writes,
         add: plan.addConnections,
         remove: plan.removeConnections,

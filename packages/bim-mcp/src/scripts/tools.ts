@@ -4205,7 +4205,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   target: approvedMerge?.target.branchId ?? branchAction.target,
                   source: approvedMerge?.source.branchId ?? branchAction.source,
                   preview: false,
-                  ...(approvedMerge ? { expect: { sourceHead: approvedMerge.sourceHead, targetHead: approvedMerge.targetHead, sourceStart: branchStartOf(approvedMerge.source, [approvedMerge.source]) ?? undefined, targetStart: branchStartOf(approvedMerge.target, [approvedMerge.target]) ?? undefined } } : {}),
+                  ...(approvedMerge ? { expect: { sourceHead: approvedMerge.sourceHead, targetHead: approvedMerge.targetHead, sourceStart: approvedMerge.sourceStart, targetStart: approvedMerge.targetStart } } : {}),
                   ...(branchAction.summary ? { summary: branchAction.summary } : {}),
                   ...(branchAction.resolutions && branchAction.resolutions.length > 0 ? { resolutions: branchAction.resolutions } : {}),
                   ...(branchAction.closeSource ? { closeSource: true } : {}),

@@ -317,7 +317,7 @@ describe("merge a branch into another branch (#1339)", () => {
     const before = await headOf(host, aModel);
     const line = jest.fn(async (): Promise<never> => { throw new Error("must refuse before planning writes"); });
     const service = new BranchService({
-      modelId: "site-1", registry: host.registry, history, mergeInto: { line, land: jest.fn() },
+      modelId: "site-1", registry: host.registry, history, mergeInto: { line, decided: jest.fn(), land: jest.fn() },
       historyOfBranch: async () => ({ branch: (await host.registry.get(bModel))!, history }),
     });
     const rights = new Map([[aId, new Set(["read", "edit"])], [bId, new Set(["read"])]]);
