@@ -1617,16 +1617,22 @@ export default defineScript({
       return;
     }
     const uses = type.definition.interactions ?? [];
-    const rest: Readonly<Record<string, string | number | boolean>> = { inside: 0, outside: 0, key: 0, pushed: 0, pulled: 0 };
+    type Values = Record<string, string | number | boolean>;
+    const rest: Values = { inside: 0, outside: 0, key: 0, spun: 0, missed: 0, open: 0, past: 0, waits: 0 };
+    // As a walk does it: the first state that matches how things are leads to the next one.
+    const next = (use: (typeof uses)[number], values: Values, to?: number) => {
+      const states = use.states ?? [];
+      const now = states.findIndex((state) => Object.entries(state.values).every(([name, value]) => values[name] === value));
+      const at = to ?? (now + 1) % states.length;
+      return { at, values: { ...values, ...states[Math.min(at, states.length - 1)]?.values } };
+    };
 
     const trials = uses.filter((use) => use.trigger === "use").flatMap((use) => [0, 1].map((bolt) => {
-      const before = { ...rest, bolt };
-      const answers = uses.filter((other) => other.trigger === "signal" && other.signal === use.signal);
-      // Each goes on from the state it is in now, as it does in a walk.
-      const after = Object.assign({}, before, ...[use, ...answers].map(({ states = [] }) => {
-        const now = states.findIndex((state) => Object.entries(state.values).every(([name, value]) => (before as Record<string, unknown>)[name] === value));
-        return states[(now + 1) % states.length]?.values;
-      })) as typeof rest;
+      const used = next(use, { ...rest, bolt });
+      // What springs back tells the others to move on. What stays says which state it is in.
+      const to = use.returnAfterSeconds === undefined ? used.at : undefined;
+      const heard = uses.filter((other) => other.trigger === "signal" && use.signal !== undefined && other.signal === use.signal);
+      const after = heard.reduce((values, other) => next(other, values, to).values, used.values);
       return { name: `${use.name}, ${bolt ? "bolted" : "latched"}`, after };
     }));
 
@@ -1636,7 +1642,7 @@ export default defineScript({
         level: door.levelId, type: door.typeId, mark: `TRIAL-${i + 1}`,
         at: { x: mm(door.position.x - 3000 + 1500 * i), y: mm(door.position.y + 7000) },
         // Its own names, so a lever here opens no other door.
-        values: { ...after, link_in: `trial ${i} inside`, link_out: `trial ${i} outside`, link_key: `trial ${i} key` },
+        values: { ...after, link_lever: `trial ${i} levers`, link_key: `trial ${i} key` },
       }).id,
     }));
     const schedule = documents.schedule(ctx, {

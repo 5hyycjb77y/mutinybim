@@ -1153,10 +1153,10 @@ describe("examples: every showcase script runs through the core tools", () => {
   it("work-door-hardware opens the door with either lever, and only from inside once it is bolted", async () => {
     const source = KIT_EXAMPLE_SOURCES["work-door-hardware"] ?? "";
     const result = await runExample(source, { repoRoot: REPO_ROOT, start: freshShowcase() });
-    const shut = { leafOpenDeg: 0 }, open = { latchDrawnMm: 10, boltDrawnMm: 25, leafOpenDeg: 90 };
+    const shut = { leafOpenDeg: 0 }, open = { latchDrawnMm: 19, boltDrawnMm: 25, leafOpenDeg: 90 };
     expect(Object.fromEntries((result.report as readonly { label: string; value: unknown }[]).map(({ label, value }) => [label, value]))).toEqual({
       "Inside lever, latched": open, "Inside lever, bolted": open,
-      "Outside lever, latched": open, "Outside lever, bolted": { ...shut, latchDrawnMm: 10, boltDrawnMm: 0 },
+      "Outside lever, latched": open, "Outside lever, bolted": { ...shut, latchDrawnMm: 19, boltDrawnMm: 0 },
       "Thumbturn, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Thumbturn, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
       "Key, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Key, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
     });
