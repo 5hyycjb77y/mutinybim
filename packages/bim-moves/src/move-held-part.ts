@@ -11,6 +11,8 @@ export interface HeldPiece {
   readonly solid: Convex;
   /** Its outline is a circle, filled in if it is a ring. `solid` has only the drawn corners of it: the true round reaches past its flats. */
   readonly round: boolean;
+  /** What people call it: the body it moves with, or its own name on the body that stays put. */
+  readonly name: string;
 }
 
 /** A hole that reaches past its circle may be drawn as more solid, not less. */
@@ -28,7 +30,8 @@ function liesInRound(hole: Outline, circle: Outline): boolean {
 export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeDefinition): readonly HeldPiece[] | null {
   const model = savedMechanism(m, part, def);
   if (!model) return null;
-  const unread = new Map<string, { round: boolean }>();
+  const bodyNames = new Map(model.bodies.flatMap(b => b.features.map(id => [id, b.name] as const)));
+  const unread = new Map<string, { round: boolean; name: string }>();
   for (const f of model.features) {
     if (f.kind !== "extrude" || f.operation !== "join" || f.visibility || unread.has(f.id)) return null;
     const profile = model.profiles.find(p => p.id === f.profile);
@@ -38,7 +41,7 @@ export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeD
     const round = drawn.length === 1 && drawn[0] === "circle";
     if (!round && profile.holes?.length) return null;
     if (!round && !drawn.every(kind => kind === "line") && !(drawn.length === 1 && drawn[0] === "rectangle")) return null;
-    unread.set(f.id, { round });
+    unread.set(f.id, { round, name: (bodyNames.get(f.id) ?? f.name).replaceAll("_", " ") });
   }
 
   const pose = resolvePartModel(model, d => resolveDim(def, part.values, d), { detail: "fine" });
@@ -56,7 +59,7 @@ export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeD
         const at = partToWorld(part, { x, y });
         return p3(at.x, at.y, base + z);
       });
-      pieces.push({ round: feature.round, solid: loftConvex(end(op.start), end(op.end), { preserveDirections: !feature.round }) });
+      pieces.push({ ...feature, solid: loftConvex(end(op.start), end(op.end), { preserveDirections: !feature.round }) });
     }
   }
   return unread.size === 0 ? pieces : null;

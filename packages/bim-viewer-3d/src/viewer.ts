@@ -85,6 +85,7 @@ import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkEffects } from "./walk-effects";
+import type { DriveCheck, DriveGuard } from "./walk-guard";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
@@ -523,6 +524,9 @@ export class ModelViewer3D {
   private releaseGameWalkMode: (() => void) | null = null;
   private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
+  private driveGuard: DriveGuard | null = null;
+  /** The part last asked about, for as long as the model stays the same. */
+  private driveChecked: { readonly model: ModelState; readonly id: string; readonly check: DriveCheck | null } | null = null;
   private readonly walkPlayHost: WalkPlayHost = {
     part: (id) => {
       const elements = this.lastAuthored?.view.elements;
@@ -579,6 +583,14 @@ export class ModelViewer3D {
       this.syncCropCaps();
       this.invalidateShadows();
     },
+    driveCheck: (id) => {
+      const model = this.lastAuthored?.view;
+      if (!model || !this.driveGuard) return null;
+      if (this.driveChecked?.model !== model || this.driveChecked.id !== id) this.driveChecked = { model, id, check: this.driveGuard(model, id) };
+      return this.driveChecked.check;
+    },
+    drawnNear: (x, z, reach) => [...this.drawnNear({ x, z, reach }), ...this.batchedNear(x, z, reach)],
+    nameOf: (id) => this.markOf(id) || id,
   };
   /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
   private readonly walkPlay = new WalkPlay(this.walkPlayHost);
@@ -4044,6 +4056,12 @@ export class ModelViewer3D {
     return true;
   }
 
+  /** Check what someone drives while walking against the model itself, as well as by the look around the walk always has. */
+  setDriveGuard(guard: DriveGuard | null): void {
+    this.driveGuard = guard;
+    this.driveChecked = null;
+  }
+
   /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */
   onWalkUse(listener: (event: UseEvent) => void): () => void {
     this.useListeners.add(listener);
@@ -4096,6 +4114,17 @@ export class ModelViewer3D {
       if (typeof id === "string") ids.add(id);
     }
     return ids;
+  }
+
+  /** `drawnNear` for what is drawn many to a mesh, which carries no one element's id. */
+  private *batchedNear(x: number, z: number, reach: number): Generator<string> {
+    for (const { object, batch, solids } of this.nativeEntries) {
+      if (!batch || !object.visible) continue;
+      for (const { elementId, center, size } of solids ?? []) {
+        const far = reach + Math.hypot(size[0], size[2]) / 2;
+        if (Math.abs(center[0] - x) <= far && Math.abs(center[2] - z) <= far) yield elementId;
+      }
+    }
   }
 
   /** What a walker looks at, and then what is round them, nearest first. */
@@ -5868,7 +5897,7 @@ export const READS: ReadonlySet<string> = new Set([
   "requestRedraw", "tick", "aimLights", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
-  "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
+  "batchedNear", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
   "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",

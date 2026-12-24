@@ -5,5 +5,6 @@ export { checkTurnMove, type TurnBracket, type TurnMove, type TurnMoveAnswer } f
 export {
   checkVehicleMove, type DeclaredObstacle, type DriveSegment, type SteeredVehicle, type VehicleContact, type VehicleMove, type VehicleMoveAnswer, type VehiclePiece,
 } from "./move-vehicle";
+export { openDrive, type DriveCheck, type DriveStop } from "./move-drive";
 export { slideContactInterval } from "./slide-contact";
 export { linkedMoveBounds, type MoveLink } from "./linked-bounds";

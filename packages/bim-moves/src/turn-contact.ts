@@ -45,7 +45,7 @@ function intervalGap(a: Convex, b: Convex, axis: P3, n: P3, h: number) {
 /** Near a graze GJK can round a small gap to zero. Test both sets of
  * faces and every nonparallel edge pair, including after a zero overlap.
  * A separating axis still supplies a useful interval direction. */
-function poseContact(a: Convex, b: Convex) {
+export function poseContact(a: Convex, b: Convex) {
   const ap = a.points, bp = b.points;
   let overlapMm = INF, separating: P3 | null = null;
   const test = (vx: number, vy: number, vz: number) => {

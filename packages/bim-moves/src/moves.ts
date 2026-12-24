@@ -76,7 +76,7 @@ export function axisOf(part: PartInstance, local: Vec3): P3 | null {
   return p3(xy.x,xy.y,c/n);
 }
 // Explicitly nonphysical records; unknown/new kinds are NOT silently omitted.
-const nonphysical = new Set(["level","part_type","element_type","view","view_template","sheet","tag","dimension","viewport",
+export const nonphysical: ReadonlySet<string> = new Set(["level","part_type","element_type","view","view_template","sheet","tag","dimension","viewport",
   "drawing_item","grid","room","space","zone","space_separator","reference_plane","mounting_plane","mep_system","service_link",
   // Typed model metadata: service sizing records/demand anchors, project coordinate datums,
   // records of decisions/lifecycle, and an underlay drawn as a 2-D reference only. No
@@ -318,6 +318,16 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
   return checkTravel(model, spec, links, model.elements[spec.partId]);
 }
 
+/** How one record of this model reads as a solid, as the mover or as something in its way. */
+export function bodyReader(model: ModelState, native: readonly BimElement[]): (e: BimElement, obstacle: boolean) => Body {
+  // Multiple levels can share a display name. Never choose one by insertion order.
+  const levels = native.filter(e => e.kind === "level");
+  const elevations = new Map<string, number | null>();
+  for (const level of levels) elevations.set(level.name, elevations.has(level.name) ? null : level.elevationMm);
+  const byName = (name: string) => elevations.get(name) ?? null;
+  return (e, obstacle) => { try { return body(model,e,byName,obstacle,levels); } catch { return unknown("geometry-unavailable"); } };
+}
+
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
 export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined) {
@@ -325,12 +335,7 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Check the same snapshot as the geometry, including changes made since the host read its registry.
   if (!links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
-  // Multiple levels can share a display name. Never choose one by insertion order.
-  const levels = native.filter(e => e.kind === "level");
-  const elevations = new Map<string, number | null>();
-  for (const level of levels) elevations.set(level.name, elevations.has(level.name) ? null : level.elevationMm);
-  const byName = (name: string) => elevations.get(name) ?? null;
-  const read = (e:BimElement, obstacle:boolean):Body => { try { return body(model,e,byName,obstacle,levels); } catch { return unknown("geometry-unavailable"); } };
+  const read = bodyReader(model, native);
   const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
   for (const e of native) {
     if (nonphysical.has(e.kind)) continue;

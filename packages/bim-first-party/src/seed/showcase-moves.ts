@@ -141,6 +141,13 @@ export function showcaseMovesSheet(): readonly Command[] {
         { type: "set_viewport_north_arrow", viewportId: `vp-g451-${id}-plan`, show: false },
       ];
     }),
+    // To walk in: the first row, from beside the forklift.
+    {
+      type: "create_3d_view", viewId: "view-g451-hop-in", name: "Hop in the forklift", projection: "perspective", showCropBox: false,
+      camera: { eye: { ...at(-1600, -3200), z: 1700 }, target: { ...at(1400, 0), z: 1000 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 60, orthoHeightMm: 5000 },
+      cropBox: { center: { ...at(12_500, 1000), z: 2000 }, halfSize: { x: 15_600, y: 5100, z: 2300 }, rotationDeg: 0 },
+    },
+    { type: "set_view_properties", viewId: "view-g451-hop-in", props: { ...show, visualStyle: "shaded_edges", detailLevel: "fine" } },
     showcaseTable(sheetId, "note-g451-answers", 2.6, 22, 179, 318, "WHERE EACH ONE STOPS", [
       "Move | Meets | Moves says | By hand",
       `FORKLIFT-A drives ${forklift.travelMm.toLocaleString("en-US")} mm ahead | Its carriage meets RAIL-A. The forks pass under | ${forklift.stopsMm.toLocaleString("en-US")} mm | 6,930 - 930`,
@@ -152,6 +159,7 @@ export function showcaseMovesSheet(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
         { runs: [{ text: "Run the check-showcase-moves script example. Then move RAIL-A, COLUMN-A or PALLET-A1 and run it again: the answer follows the model. The upper row shows copies placed where Moves says each one stops." }] },
+        { runs: [{ text: "Or hop in: open the 3D view Hop in the forklift, start a walk, face FORKLIFT-A, press E and hold W. Moves stops it at the rail and the screen says what met what." }] },
         { runs: [{ text: "The Showcase also holds things Moves can't read yet. So a path with nothing found in its way reads not-proven here, never clear." }] },
       ],
     },
