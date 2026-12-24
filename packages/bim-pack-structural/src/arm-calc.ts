@@ -5,7 +5,7 @@ import { z } from "zod";
 import { armSpecSchema } from "./arm-behavior";
 import { ARM_STRESS_CAVEAT, armBodies, solveArm } from "./arm-stress";
 
-/** `struct.arm_stress` on the calc point: the same solver the walk colours a machine with, from the arm's data and how far each link is turned. */
+/** `struct.arm_stress` on the calc point: the same solver the walk colors a machine with, from the arm's data and how far each link is turned. */
 export const ARM_STRESS_CALC_ID = "struct.arm_stress";
 export const ARM_STRESS_CALC_VERSION = "1.0.0";
 
@@ -88,7 +88,7 @@ export const ARM_STRESS_CALC = defineCalc({
   input: armStressInputSchema,
   example: {
     arm: {
-      house: "mast", yieldMpa: 250, yieldSource: "Sample value", fullColourMpa: 100,
+      house: "mast", yieldMpa: 250, yieldSource: "Sample value", fullColorMpa: 100,
       links: [{ name: "Jib", bodies: ["jib"], pin: [0, 3000], path: [[0, 3000], [4000, 3000]], ram: { name: "Jib ram", base: [0, 1000], eye: [2000, 2800], boreMm: 80, rodMm: 45 }, box: { widthMm: 200, depthMm: 300, webMm: 8, flangeMm: 10 } }],
       load: { body: "load", at: [4000, 3000], massKg: 1000 },
     },

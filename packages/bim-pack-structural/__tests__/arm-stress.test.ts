@@ -35,7 +35,7 @@ const G = 9.80665;
 describe("one link, worked by hand", () => {
   // 10 kN hangs 4 m out. The ram stands upright at 2 m. The link weighs nothing.
   const jib = (ram: ArmSpec["links"][number]["ram"]): ArmSpec => ({
-    house: "mast", yieldMpa: 355, yieldSource: "a test", fullColourMpa: 90,
+    house: "mast", yieldMpa: 355, yieldSource: "a test", fullColorMpa: 90,
     links: [{ name: "Jib", bodies: ["jib"], pin: [0, 0], path: [[0, 0], [4000, 0]], ram, box: { widthMm: 450, depthMm: 650, webMm: 10, flangeMm: 14 }, massKg: 0, centre: [0, 0] }],
     load: { body: "load", at: [4000, 0], massKg: 10_000 / G },
   });

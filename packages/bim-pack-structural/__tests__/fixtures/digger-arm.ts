@@ -3,7 +3,7 @@ import type { ArmSpec } from "../../src";
 
 /** A made-up digger's arm. No maker's machine. Points are [y, z], mm, with every joint at 0. */
 export const DIGGER_ARM = {
-  house: "house", yieldMpa: 355, yieldSource: "Declared for this made-up machine", fullColourMpa: 90,
+  house: "house", yieldMpa: 355, yieldSource: "Declared for this made-up machine", fullColorMpa: 90,
   links: [
     {
       name: "Boom", bodies: ["boom", "boom_upper", "boom_fittings"], pin: [500, 1700],

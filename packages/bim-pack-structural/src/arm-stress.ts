@@ -71,7 +71,7 @@ export interface ArmBox {
  */
 export interface ArmLink {
   readonly name: string;
-  /** The part's bodies that make it up. They move as one. */
+  /** The part's bodies that make it up. They move as one. The box's own come first, one for each straight run of its path, so a walk can color them. Brackets and pins after that stay plain. */
   readonly bodies: readonly string[];
   /** The pin it turns on, shared with the link before it. */
   readonly pin: ArmPoint;
@@ -91,8 +91,8 @@ export interface ArmSpec {
   /** The steel's yield, and who says so. */
   readonly yieldMpa: number;
   readonly yieldSource: string;
-  /** The stress painted in the hottest colour. */
-  readonly fullColourMpa: number;
+  /** The stress painted in the hottest color. */
+  readonly fullColorMpa: number;
   /** Foot to tip. */
   readonly links: readonly ArmLink[];
   /** What hangs plumb from the last link, and the point it hangs from. */

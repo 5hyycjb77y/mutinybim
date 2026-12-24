@@ -18,7 +18,7 @@ export const armSpecSchema: z.ZodType<ArmSpec> = z.looseObject({
   house: body,
   yieldMpa: mpa,
   yieldSource: z.string().trim().min(1).max(200),
-  fullColourMpa: mpa,
+  fullColorMpa: mpa,
   links: z.array(z.looseObject({
     name,
     bodies: z.array(body).min(1).max(20),
