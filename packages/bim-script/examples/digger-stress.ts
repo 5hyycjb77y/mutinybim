@@ -36,12 +36,19 @@ export default defineScript({
       const answer = ctx.calc({ calc: "struct.arm_stress", inputs: { arm, turns_deg: [...turns_deg] } });
       if (!answer.ok) throw new Error(answer.reason);
       const value = (key: string) => answer.run.values.find((item) => item.key === key)?.value ?? null;
+      const boomShare = value("box_1_share_of_yield");
+      const stickShare = value("box_2_share_of_yield");
+      const notes = answer.run.issues.map(({ message }) => message).join(" ");
+      if (boomShare === null || stickShare === null) {
+        ctx.report(`DIGGER-1, ${name}`, { anglesDeg: turns_deg.join(" / "), noReading: notes || "Missing boom or stick stress." });
+        continue;
+      }
       ctx.report(`DIGGER-1, ${name}`, {
         anglesDeg: turns_deg.join(" / "),
-        boomMpa: value("box_1_peak"), stickMpa: value("box_2_peak"), shareOfYield: Math.max(Number(value("box_1_share_of_yield")), Number(value("box_2_share_of_yield"))),
+        boomMpa: value("box_1_peak"), stickMpa: value("box_2_peak"), shareOfYield: Math.max(Number(boomShare), Number(stickShare)),
         // Plus pushes, minus pulls.
         liftRamsKn: value("ram_1_push"), stickRamKn: value("ram_2_push"), bucketRamKn: value("ram_3_push"),
-        leavesOut: answer.run.issues.map(({ message }) => message).join(" "),
+        leavesOut: notes,
       });
     }
   },

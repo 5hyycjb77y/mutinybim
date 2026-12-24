@@ -70,7 +70,12 @@ function runArmStress({ arm, turns_deg: turns }: z.output<typeof armStressInputS
     issues: [
       { severity: "info", message: ARM_STRESS_CAVEAT, cite: [] },
       { severity: "info", message: "A box's own weight is taken as steel at 7,850 kg/m³. Compare the result with the maker's own load chart before relying on it.", cite: [] },
-      ...links.filter(({ share_of_yield }) => share_of_yield > 1).map(({ name, share_of_yield }): Output["issues"][number] => ({ severity: "error", message: `${name} is at ${round(share_of_yield * 100, 0)}% of the stated yield, so elastic beam theory no longer holds.`, cite: [yieldCite] })),
+      // A value just over yield may still display as 1.0000 in the table.
+      ...answer.links.filter(({ peak }) => ratioOf(peak, yields) > 1).map(({ name, peak }): Output["issues"][number] => {
+        const percent = round(ratioOf(peak, yields) * 100, 0);
+        const warning = percent === 100 ? "exceeds the stated yield by less than 0.5%" : `is at ${percent}% of the stated yield`;
+        return { severity: "error", message: `${name} ${warning}, so elastic beam theory no longer holds.`, cite: [yieldCite] };
+      }),
     ],
     detail: { rams, links },
   };

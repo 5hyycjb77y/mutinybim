@@ -228,7 +228,14 @@ function sectionOf({ widthMm: b, depthMm: h, webMm: w, flangeMm: t }: ArmBox) {
 export function armProblems(spec: ArmSpec): { field: string; message: string }[] {
   const problems: { field: string; message: string }[] = [];
   const names = new Set<string>();
-  spec.links.forEach(({ name, ram, box, path, massKg, centre }, i) => {
+  // Each body has one pose. Sharing an id would make a lookup silently use the first transform.
+  const bodies = new Set([spec.house]);
+  const claim = (id: string, field: string) => {
+    if (bodies.has(id)) problems.push({ field, message: `The arm uses body ${id} more than once; give each moving piece its own body` });
+    bodies.add(id);
+  };
+  spec.links.forEach(({ name, bodies: ids, ram, box, path, massKg, centre }, i) => {
+    ids.forEach((id, j) => claim(id, `links.${i}.bodies.${j}`));
     const say = (field: string, message: string) => problems.push({ field: `links.${i}${field && `.${field}`}`, message });
     for (const [field, own] of [["name", name], ["ram.name", ram.name]] as const) {
       if (names.has(own)) say(field, `Two things on the arm are called ${own}; give each its own name`);
@@ -252,6 +259,7 @@ export function armProblems(spec: ArmSpec): { field: string; message: string }[]
     const { fromMm = 0, toMm = length } = box;
     if (fromMm >= toMm || toMm > length + SAME_MM) say("box", `${name}'s box must start before it stops, both within its path`);
   });
+  claim(spec.load.body, "load.body");
   return problems;
 }
 

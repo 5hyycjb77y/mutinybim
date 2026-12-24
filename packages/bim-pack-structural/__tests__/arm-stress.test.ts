@@ -331,6 +331,9 @@ describe("a part with joints", () => {
     expect(first({ box: { widthMm: 450, depthMm: 650, webMm: 10, flangeMm: 14, toMm: 7000 } })).toEqual([expect.stringMatching(/links\.0\.box: Boom's box must start before it stops, both within its path$/)]);
     expect(first({ massKg: 100 })).toEqual([expect.stringMatching(/Boom needs both its weight and where that acts, or neither$/)]);
     expect(first({ name: "Stick" })).toEqual([expect.stringMatching(/links\.1\.name: Two things on the arm are called Stick/)]);
+    expect(first({ bodies: ["house"] })).toEqual([expect.stringContaining("links.0.bodies.0: The arm uses body house more than once")]);
+    expect(first({ bodies: ["stick"] })).toEqual([expect.stringContaining("links.1.bodies.0: The arm uses body stick more than once")]);
+    expect(said({ ...DIGGER_ARM, load: { ...DIGGER_ARM.load, body: "bucket" } })).toEqual([expect.stringContaining("load.body: The arm uses body bucket more than once")]);
     expect(first({ box: undefined })).toEqual([expect.stringMatching(/Boom needs a box and a path to work out its weight/)]);
   });
 });
@@ -352,6 +355,28 @@ describe("struct.arm_stress", () => {
     expect(steps.map((step) => step.detail)).toContain("At the upper face, on the foot side of the cut: N 227.08 kN, V 88.9 kN, M -179.21 kN·m");
     expect(issues.map(({ message }) => message)).toContain(ARM_STRESS_CAVEAT);
     expect(detail).toMatchObject({ links: [{ name: "Boom" }, { name: "Stick" }] });
+  });
+
+  it("rejects aliases even where the first body transform would make every pin look aligned", () => {
+    const arm = {
+      ...DIGGER_ARM,
+      links: DIGGER_ARM.links.map((link) => ({ ...link, bodies: [DIGGER_ARM.house] })),
+      load: { ...DIGGER_ARM.load, body: DIGGER_ARM.house },
+    };
+    expect(run({ arm, turns_deg: [30, -40, -60] })).toMatchObject({
+      values: [], detail: null, issues: [{ severity: "error", message: expect.stringContaining("uses body house more than once") }],
+    });
+  });
+
+  it("checks yield before rounding the reported share", () => {
+    // The stick peaks at 78.564 MPa to three places. Both ratios round to 1.0000.
+    for (const yieldMpa of [78.563, 78.565]) {
+      const result = run({ arm: { ...DIGGER_ARM, yieldMpa }, turns_deg: [30, -40, -60] });
+      expect(result.values.find(({ key }) => key === "box_2_share_of_yield")?.value).toBe(1);
+      const errors = result.issues.filter(({ severity }) => severity === "error");
+      if (yieldMpa < 78.564) expect(errors).toMatchObject([{ message: expect.stringContaining("Stick exceeds the stated yield") }]);
+      else expect(errors).toHaveLength(0);
+    }
   });
 
   it("refuses in words, and says when the steel would yield", () => {
