@@ -10,6 +10,7 @@ import { MeshCache } from "@permitzip/bim-geometry";
 import { openDrive } from "@permitzip/bim-moves";
 import { showcaseDrivablePartsSheet } from "../../bim-first-party/src/seed/showcase-drivable-parts";
 import { showcaseMovesSheet } from "../../bim-first-party/src/seed/showcase-moves";
+import { showcaseYardSheet } from "../../bim-first-party/src/seed/showcase-yard";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
 import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, type Solid } from "../src/native-geometry";
@@ -57,9 +58,10 @@ function meshOf(solid: Solid): THREE.Mesh {
   return mesh;
 }
 
-type Key = "W" | "A" | "S" | "D" | "R" | "Space";
-/** The forklift at the origin facing +y, someone beside it, and things placed in front. */
-function yard(things: Record<string, { readonly at: readonly [number, number]; readonly type: PartTypeDefinition }>, guarded = true) {
+type Key = "W" | "A" | "S" | "D" | "R" | "F" | "Space";
+interface Ride { readonly mark: string; readonly type: PartTypeDefinition; readonly values?: Readonly<Record<string, number>> }
+/** The forklift, or another machine, at the origin facing +y, someone beside it, and things placed in front. */
+function yard(things: Record<string, { readonly at: readonly [number, number]; readonly type: PartTypeDefinition }>, guarded = true, ride: Ride = { mark: "FORKLIFT-A", type: typeIn(showcaseDrivablePartsSheet(), "TRUCK-1") }) {
   stopAll();
   let model: ModelState = { modelId: "walk-guard", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const run = (command: Command) => {
@@ -68,7 +70,7 @@ function yard(things: Record<string, { readonly at: readonly [number, number]; r
     model = result.model;
   };
   run({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
-  run({ type: "place_part", partId: "truck", typeId: "truck-type", partType: typeIn(showcaseDrivablePartsSheet(), "TRUCK-1"), levelId: "L1", position: { x: 0, y: 0 }, mark: "FORKLIFT-A" });
+  run({ type: "place_part", partId: "truck", typeId: "truck-type", partType: ride.type, levelId: "L1", position: { x: 0, y: 0 }, mark: ride.mark, ...(ride.values ? { values: ride.values } : {}) });
   for (const [mark, { at: [x, y], type }] of Object.entries(things)) run({ type: "place_part", partId: mark.toLowerCase(), typeId: `${mark}-type`, partType: type, levelId: "L1", position: { x, y }, mark });
 
   const still = new THREE.Group();
@@ -205,5 +207,44 @@ describe("driving with Moves", () => {
     tick(4, "W");
     expect(pose().xMm).toBeGreaterThan(6100);
     expect(says()).toBeNull();
+  });
+});
+
+describe("driving in G-452's yard", () => {
+  // The machines wait 3,000 south of the yard's zero, so the beam at 14,000 is 17,000 ahead and the barriers' face at 8,000 is 11,000.
+  const placed = showcaseYardSheet();
+  const BEAM = { "LOWBEAM-1": { at: [0, 17_000] as const, type: typeIn(placed, "LOWBEAM-1") } };
+  const FORKLIFT: Ride = { mark: "FORKLIFT-1", type: typeIn(showcaseDrivablePartsSheet(), "TRUCK-1"), values: { lift: 1000 } };
+  const DUMPER: Ride = { mark: "DUMPER-1", type: typeIn(placed, "DUMPER-1") };
+
+  it("stops the forklift at the beam with its forks up, and lets the same one under with them down", () => {
+    const { tick, pose, says } = yard(BEAM, true, FORKLIFT);
+    tick(4.5, "W");
+    // The inner rails' face is 845 ahead.
+    expect(pose()).toMatchObject({ xMm: 16_155, yMm: 0 });
+    expect(says()).toBe("Get off · Inner rails meets LOWBEAM-1, 16,155 mm from where it was placed");
+    // From 1,000 to under 380 at 700 a second.
+    tick(1, "F");
+    tick(1.5, "W");
+    expect(pose().xMm).toBeGreaterThan(19_000);
+    expect(says()).toBeNull();
+  });
+
+  it("stops a dumper at the beam by its roll bar, whatever its driver does with the skip", () => {
+    const { tick, pose, says } = yard(BEAM, true, DUMPER);
+    tick(4.5, "W");
+    // The roll bar's face is 700 behind the dumper's middle.
+    expect(pose()).toMatchObject({ xMm: 17_700, yMm: 0 });
+    expect(says()).toBe("Get off · Roll bar meets LOWBEAM-1, 17,700 mm from where it was placed");
+    tick(1, "R");
+    tick(1, "F", "W");
+    expect(pose().xMm).toBeCloseTo(17_700, 1);
+  });
+
+  it("stops a dumper at a barrier by its skip, not by the lip that leans out over it", () => {
+    const { tick, pose, says } = yard({ "BARRIER-2": { at: [0, 11_300], type: typeIn(placed, "BARRIER-1") } }, true, DUMPER);
+    tick(3.5, "W");
+    expect(pose()).toMatchObject({ xMm: 9350, yMm: 0 });
+    expect(says()).toBe("Get off · Skip meets BARRIER-2, 9,350 mm from where it was placed");
   });
 });
