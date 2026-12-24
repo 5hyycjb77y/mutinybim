@@ -18,7 +18,7 @@ function dice(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const between = (lo: number, hi: number) => lo + (hi - lo) * next();
-  const pick = <T,>(options: readonly T[]): T => options[Math.floor(next() * options.length)]!;
+  const pick = <T,>(options: readonly [T, ...T[]]): T => options[Math.floor(next() * options.length)] ?? options[0];
   const direction = (): P3 => {
     const z = between(-1, 1), t = between(0, 2 * Math.PI), r = Math.sqrt(1 - z * z);
     return p3(r * Math.cos(t), r * Math.sin(t), z);
@@ -95,8 +95,8 @@ function randomTurn(d: Dice): Turn {
   const slope = [p3(h, 0, 0), p3(0, h, 0), p3(0, 0, h)].map(e => (gapBetween(moving, solidOf(move(b, e), pivot)) - gapBetween(moving, solidOf(move(b, p3(-e.x, -e.y, -e.z)), pivot))) / (2 * h));
   const length = Math.hypot(...slope), close = d.pick([0.01, 0.01, 0.1, 1, 5, 0, -0.01, -1]);
   if (!(mm > 1) || !(Math.abs(length - 1) < 0.01)) return turn;
-  const [x, y, z] = slope.map(v => v / length * (close - mm));
-  return { ...turn, b: move(b, p3(x!, y!, z!)) };
+  const [x = 0, y = 0, z = 0] = slope.map(v => v / length * (close - mm));
+  return { ...turn, b: move(b, p3(x, y, z)) };
 }
 
 test(`${CASES} random turns agree with a separate exact solution`, () => {
@@ -107,8 +107,11 @@ test(`${CASES} random turns agree with a separate exact solution`, () => {
     const { a, b, axis, end } = seen(turn);
     const loose = firstTouch(a, b, axis, end, SURE), sure = firstTouch(a, b, axis, end, -SURE);
     const answer = sweepTurn(turn.a, turn.b, turn.pivot, turn.axis, turn.from, turn.to);
+    const near = sweepTurn(turn.a, turn.b, turn.pivot, turn.axis, turn.from, turn.to, 1);
     const say = (fault: string) => wrong.push(`${fault} (case ${i})`);
     const travel = (deg: number) => Math.abs(deg - turn.from) * RAD;
+    if (sure !== null && near.state === "clear") say("FALSE CLEAR beside a known gap");
+    if (near.state === "clear" && answer.state === "clear" && near.lowerMm < Math.min(1, answer.upperMm) - 0.0101) tally.coarseGap++;
     if (answer.state === "blocked") {
       tally.blocked++;
       if (loose === null) { say("phantom contact"); continue; }
@@ -125,7 +128,8 @@ test(`${CASES} random turns agree with a separate exact solution`, () => {
       tightest = Math.min(tightest, mm);
       if (answer.lowerMm > mm + SURE) say("clearance floor too high");
       // It may read long by the rounding allowance and by the hair the corners are drawn in, never short.
-      if (answer.upperMm < measured - SURE || answer.upperMm > measured + 0.002) say("measured gap is not the gap at its angle");
+      // Two faces within 0.01 mm at the only pose can be proven apart with no gap measured. A wider gap must be measured.
+      if (answer.upperMm === Infinity ? mm > 0.01 + SURE : answer.upperMm < measured - SURE || answer.upperMm > measured + 0.002) say("measured gap is not the gap at its angle");
       if (answer.upperMm - answer.lowerMm > 0.0101) tally.coarseGap++;
     } else {
       tally.notProven++;
@@ -150,6 +154,48 @@ test("a leaf above a floor reads clear with its own gap, whatever the gap and th
     if (answer.state !== "clear" || Math.abs(answer.lowerMm - gap) > 0.01 || Math.abs(answer.upperMm - gap) > 0.01) wrong.push(`${gap} mm over ${size}: ${JSON.stringify(answer)}`);
   }
   expect(wrong).toEqual([]);
+});
+
+test("a leaf beside its own jamb is proven the gap it keeps, wherever the hinge stands", () => {
+  const upright = (x0: number, x1: number, y0: number, y1: number) => {
+    const ring = (z: number) => [p3(x0, y0, z), p3(x1, y0, z), p3(x1, y1, z), p3(x0, y1, z)];
+    return loftConvex(ring(0), ring(2000));
+  };
+  const wrong: string[] = [];
+  for (const gap of [0.5, 2, 3, 5]) for (const thick of [35, 40, 50, 100]) for (const long of [900, 30_000]) for (const [x, y] of [[0, 0], [gap / 2, 0], [gap, 0], [gap / 2, 10]] as const) {
+    // On the jamb's corner the gap stays `gap` for the whole turn, though its direction turns with the leaf.
+    const turn = { a: upright(gap, gap + long, -thick, 0), b: upright(-100, 0, -thick, 0), pivot: p3(x, y, 0), axis: p3(0, 0, 1), from: 0, to: 90 };
+    const { mm } = smallestGap(turn), answer = sweepTurn(turn.a, turn.b, turn.pivot, turn.axis, turn.from, turn.to);
+    if (x === 0 && Math.abs(mm - gap) > SURE) wrong.push(`the separate solution reads ${mm} for ${gap}`);
+    if (answer.state !== "clear" || answer.lowerMm > mm + SURE || answer.lowerMm < mm - 0.0101) wrong.push(`${mm} mm, ${thick} by ${long}, hinge ${x},${y}: ${JSON.stringify(answer)}`);
+  }
+  expect(wrong).toEqual([]);
+});
+
+test("a gap beside a long edge a little out of square is proven, not left unresolved", () => {
+  const ring = (corners: readonly (readonly [number, number])[], z: number) => corners.map(([x, y]) => p3(x, y, z));
+  const prism = (corners: readonly (readonly [number, number])[], z0: number, z1: number) =>
+    loftConvex(ring(corners, z0), ring(corners, z1), { preserveDirections: true });
+  const leaf = prism([[0, -20], [900, -20], [900, 20], [0, 20]], 0, 2000), tip = Math.hypot(900, 20);
+  const wrong: string[] = [];
+  for (const gap of [0.1, 1]) for (const skew of [1e-5, 1e-4, 1e-3, 1e-2]) for (const back of [5000, 11_000, 17_000, 23_000, 29_000, 35_000]) for (const from of [0, 31, 74]) {
+    // The near edge is a line exactly `gap` outside the circle the leaf's corner draws.
+    const edge = (x: number) => (tip + gap) * Math.hypot(1, skew) + skew * x;
+    const slab = prism([[-back, edge(-back)], [40_000 - back, edge(40_000 - back)], [40_000 - back, 5000], [-back, 5000]], -100, 100);
+    const answer = sweepTurn(leaf, slab, p3(0, 0, 0), p3(0, 0, 1), from, from + 100);
+    if (answer.state !== "clear" || answer.lowerMm > gap + SURE || answer.upperMm < gap - SURE) wrong.push(`${gap} mm, skew ${skew}, ${back}, from ${from}: ${JSON.stringify(answer)}`);
+  }
+  expect(wrong).toEqual([]);
+});
+
+test("a gap wider than one already found is proven that wide without being measured", () => {
+  const block = (x: number, y: number) => move(loftConvex([p3(0, 0, 0), p3(100, 0, 0), p3(100, 40, 0), p3(0, 40, 0)],
+    [p3(0, 0, 100), p3(100, 0, 100), p3(100, 40, 100), p3(0, 40, 100)]), p3(x, y, 0));
+  const sweep = (withinMm?: number) => sweepTurn(block(0, 0), block(500, 0), p3(0, 0, 0), p3(0, 0, 1), 0, 90, withinMm);
+  expect(sweep()).toMatchObject({ state: "clear", upperMm: expect.closeTo(400, 6) });
+  const near = sweep(50);
+  expect(near).toMatchObject({ state: "clear", upperMm: 50 });
+  expect(near.state === "clear" && near.lowerMm).toBeGreaterThan(49.99);
 });
 
 test("the separate solution matches angles worked by hand", () => {

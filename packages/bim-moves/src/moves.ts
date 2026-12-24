@@ -87,7 +87,7 @@ function outerCylinder(p: Convex): Convex {
   }
   return {...p,points};
 }
-/** A prism with every side's direction kept: two nearly parallel sides of a taper can each be the one that clears. */
+/** A prism with every side's direction kept: two nearly parallel sides of a taper or a slab can each be the one that clears. */
 function everySide(p: Convex): Convex {
   const n = p.points.length/2;
   return loftConvex(p.points.slice(0,n),p.points.slice(n),{preserveDirections:true});
@@ -245,15 +245,16 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
   const s=elementShape(els,e,byName);
   if(!s || s.layer !== undefined) return unknown("world-geometry-not-resolved");
   const cut=hostedIds(els, e.id).length > 0;
+  const pieces=e.kind==="slab" ? s.pieces().map(everySide) : s.pieces();
   // The shared clash shape is the slab's own prism. Its turned-down edges hang below that, so add them here.
   if (e.kind === "slab" && e.edgeThickenings?.length) {
     // An edge the kernel keeps but cannot place is concrete at an unknown spot, never proof of a clear path.
     if (readSlabEdgeThickenings(e).dormant.length) return unknown("slab-edge-not-resolved");
     const edges = slabEdgePieces(e, placedFloor(els, e, byName).floorMm);
-    if (edges.length) return parts([...s.pieces(), ...edges], cut ? "outer" : "exact",
+    if (edges.length) return parts([...pieces, ...edges], cut ? "outer" : "exact",
       cut ? "uncut-host-envelope" : "flat-slab-with-holes-and-turned-down-edges");
   }
-  return parts(s.pieces(),cut?"outer":"exact",cut?"uncut-host-envelope":e.kind==="slab"?"flat-slab-with-authored-holes":"plain-wall");
+  return parts(pieces,cut?"outer":"exact",cut?"uncut-host-envelope":e.kind==="slab"?"flat-slab-with-authored-holes":"plain-wall");
 }
 
 /** Transform the resolved body, including off-centre features and reflected

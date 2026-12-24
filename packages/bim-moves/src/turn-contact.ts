@@ -18,7 +18,7 @@ type TurnResult =
   | { state: "blocked"; loDeg: number; hiDeg: number; atDeg: number; overlapMm: number }
   | { state: "not-proven"; reason: string; travelDeg: number };
 
-/** A fixed separating plane for the ENTIRE interval. Relative to the midpoint,
+/** One separating plane, fixed to B, for the ENTIRE interval. Relative to the midpoint,
  * the projection of a rotating vertex changes by A(cos t − 1) + B sin t.
  * For |t| ≤ h this is at least −max(A,0) h²/2 − |B| h. The bound holds
  * for every convex combination of vertices, even if the closest feature
@@ -98,9 +98,11 @@ function tuckCorners(c: Convex): Convex {
  * in path order. A later disjoint pose cannot rule out an earlier brief hit.
  * Each discarded interval has a strictly positive lower bound. On a clear
  * path, also refine until the best measured gap and global floor agree to
- * GAP_WIDTH_MM, or until half the poses are spent; then any proven gap will do.
- * This precision never acts as a contact tolerance. */
-export function sweepTurn(a: Convex, b: Convex, pivot: P3, axis: P3, fromDeg: number, toDeg: number): TurnResult {
+ * GAP_WIDTH_MM. Any proven gap will do once no point of A moves that far in the
+ * interval, or once half the poses are spent.
+ * This precision never acts as a contact tolerance.
+ * `withinMm` is a gap already found elsewhere: a wider one here is proven, not measured. */
+export function sweepTurn(a: Convex, b: Convex, pivot: P3, axis: P3, fromDeg: number, toDeg: number, withinMm = INF): TurnResult {
   const unknown = (reason: string, travelDeg = 0): TurnResult => ({ state: "not-proven", reason, travelDeg });
   if (!(abs(length(axis)-1) < 1e-12) || !(max(abs(fromDeg), abs(toDeg)) <= 360_000))
     return unknown("invalid-turn-axis-or-angle");
@@ -111,13 +113,14 @@ export function sweepTurn(a: Convex, b: Convex, pivot: P3, axis: P3, fromDeg: nu
   const direction = toDeg < fromDeg ? -1 : 1;
   // A longer path repeats this same closed revolution.
   const end = abs(toDeg-fromDeg) > 360 ? fromDeg + direction*360 : toDeg;
-  let magnitude = max(1, length(pivot));
+  let magnitude = max(1, length(pivot)), reach = 0;
+  for (const p of points) reach = max(reach, length(p));
   for (const p of a.points) magnitude = max(magnitude, length(p));
   for (const p of b.points) magnitude = max(magnitude, length(p));
   // Roundoff is uncertainty, not free space. Reduce angles before taking trig.
   const guard = 512 * EPSILON * magnitude;
   if (!isFin(guard)) return unknown("non-finite-turn-geometry");
-  let poses = 0, upperMm = INF, atDeg = fromDeg, lowerMm = INF;
+  let poses = 0, upperMm = withinMm, atDeg = fromDeg, lowerMm = INF;
   let hit: { atDeg: number; overlapMm: number } | undefined;
   const ax = axis.x, ay = axis.y, az = axis.z;
   const an = a.normals, ae = a.edges;
@@ -175,8 +178,9 @@ export function sweepTurn(a: Convex, b: Convex, pivot: P3, axis: P3, fromDeg: nu
     const mid = start + (stop-start)/2;
     const n = sample(mid);
     const h = max(abs(mid-start), abs(stop-mid))*RAD;
-    const floor = n ? intervalGap(body, fixed, axis, n, h) - guard : -INF;
-    if (floor > 0 && (hit || poses > MAX_POSES/2 || floor >= upperMm-GAP_WIDTH_MM)) {
+    // The gap beside a hinge turns with A, so also try a plane that does: seen from A, B turns the other way.
+    const floor = n ? max(intervalGap(body, fixed, axis, n, h), intervalGap(fixed, body, axis, scale(n, -1), h)) - guard : -INF;
+    if (floor > 0 && (hit || poses > MAX_POSES/2 || h*reach < GAP_WIDTH_MM || floor >= upperMm-GAP_WIDTH_MM)) {
       lowerMm = min(lowerMm, floor);
       return;
     }

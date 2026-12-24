@@ -1,12 +1,25 @@
 import type { MoveAnswer, StraightMove, TurnMove, TurnMoveAnswer } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
-import { onCompleteWorking, onUneditedInput } from "./working";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { onCompleteWorking, onUneditedInput, ScriptBuildError } from "./working";
 
 export type SlideCheckSpec = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 /** A hinged part: angles about an axis through a pivot, both in the part's own frame. Without a pivot it turns about its insertion point. */
 export type TurnCheckSpec = Omit<TurnMove, "fromDeg" | "toDeg" | "localPivotMm"> & { from: Measure; to: Measure; localPivot?: readonly [Measure, Measure, Measure] };
 export type MoveCheckSpec = SlideCheckSpec | TurnCheckSpec;
+
+const TURN_OPTIONS = knownOptionKeys<TurnCheckSpec>({ partId: true, kind: true, localAxis: true, localPivot: true, from: true, to: true });
+
+/** Left out, the pivot is the insertion point. One given but unreadable, even undefined, must stop the check: the wrong pivot could read clear. */
+function pivotMm(spec: TurnCheckSpec): TurnMove["localPivotMm"] {
+  if (!("localPivot" in spec)) return [0, 0, 0];
+  const pivot = spec.localPivot;
+  if (!Array.isArray(pivot) || pivot.length !== 3 || pivot.some(v => v?.kind !== "length"))
+    throw new ScriptBuildError("Give localPivot as three lengths in checks.move, such as [units.mm(-450), units.mm(0), units.mm(0)]. Leave it out to turn the part about its insertion point.");
+  const [x, y, z] = pivot;
+  return [measureIn(x, "mm"), measureIn(y, "mm"), measureIn(z, "mm")];
+}
 
 export async function move(ctx: ScriptContext, spec: SlideCheckSpec): Promise<MoveAnswer>;
 export async function move(ctx: ScriptContext, spec: TurnCheckSpec): Promise<TurnMoveAnswer>;
@@ -18,9 +31,8 @@ export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<Mov
     const { partId, localAxis } = spec;
     if (spec.kind !== "turn") return checkStraightMove(model, { partId, kind: spec.kind, localAxis,
       fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm") }, links);
-    const [x, y, z] = spec.localPivot ?? [];
-    return checkTurnMove(model, { partId, kind: "turn", localAxis,
-      localPivotMm: x && y && z ? [measureIn(x, "mm"), measureIn(y, "mm"), measureIn(z, "mm")] : [0, 0, 0],
+    assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
+    return checkTurnMove(model, { partId, kind: "turn", localAxis, localPivotMm: pivotMm(spec),
       fromDeg: measureIn(spec.from, "deg"), toDeg: measureIn(spec.to, "deg") }, links);
   });
 }

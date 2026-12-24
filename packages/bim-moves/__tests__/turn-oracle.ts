@@ -19,6 +19,12 @@ const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] 
 const size = (a: V) => Math.hypot(...a);
 const unit = (a: V): V => add([0, 0, 0], a, 1 / size(a));
 const list = (p: P3): V => [p.x, p.y, p.z];
+function nth<T>(items: readonly T[], i: number): T {
+  const item = items[i];
+  if (item === undefined) throw new RangeError(`no item ${i} of ${items.length}`);
+  return item;
+}
+const onFace = (f: Face): V => nth(f.corners, 0);
 
 /** Faces and edges of a box or prism from its two matching rings, about `origin`. */
 export function solidOf(c: Convex, origin: P3): Solid {
@@ -28,11 +34,11 @@ export function solidOf(c: Convex, origin: P3): Solid {
   const ring = corners.slice(0, n).map((_, i) => i);
   const loops = [ring, ring.map(i => i + n), ...ring.map(i => [i, (i + 1) % n, (i + 1) % n + n, i + n])];
   const faces = loops.map((loop): Face => {
-    const at = loop.map(i => corners[i]!);
-    const normal = unit(cross(sub(at[1]!, at[0]!), sub(at[2]!, at[0]!)));
-    return dot(normal, sub(at[0]!, middle)) > 0 ? { corners: at, normal } : { corners: at.reverse(), normal: add([0, 0, 0], normal, -1) };
+    const at = loop.map(i => nth(corners, i));
+    const normal = unit(cross(sub(nth(at, 1), nth(at, 0)), sub(nth(at, 2), nth(at, 0))));
+    return dot(normal, sub(nth(at, 0), middle)) > 0 ? { corners: at, normal } : { corners: at.reverse(), normal: add([0, 0, 0], normal, -1) };
   });
-  const edges = ring.flatMap(i => [[i, (i + 1) % n], [i + n, (i + 1) % n + n], [i, i + n]].map(([a, b]) => [corners[a!]!, corners[b!]!] as const));
+  const edges = ring.flatMap(i => ([[i, (i + 1) % n], [i + n, (i + 1) % n + n], [i, i + n]] as const).map(([a, b]) => [nth(corners, a), nth(corners, b)] as const));
   return { corners, faces, edges };
 }
 
@@ -48,13 +54,13 @@ export function turned(s: Solid, axis: V, t: number): Solid {
 }
 
 /** How far a point of the face's plane lies inside the face's outline (negative outside). */
-const insideBy = (f: Face, p: V) => Math.min(...f.corners.map((a, i) => dot(unit(cross(f.normal, sub(f.corners[(i + 1) % f.corners.length]!, a))), sub(p, a))));
-const depthIn = (s: Solid, p: V) => Math.min(...s.faces.map(f => -dot(f.normal, sub(p, f.corners[0]!))));
+const insideBy = (f: Face, p: V) => Math.min(...f.corners.map((a, i) => dot(unit(cross(f.normal, sub(nth(f.corners, (i + 1) % f.corners.length), a))), sub(p, a))));
+const depthIn = (s: Solid, p: V) => Math.min(...s.faces.map(f => -dot(f.normal, sub(p, onFace(f)))));
 
 /** Do they already share a point, allowing `slack` mm either way? */
 export function meet(a: Solid, b: Solid, slack: number): boolean {
   const pierces = (s: Solid, o: Solid) => s.edges.some(([p, q]) => o.faces.some(f => {
-    const hp = dot(f.normal, sub(p, f.corners[0]!)), hq = dot(f.normal, sub(q, f.corners[0]!));
+    const hp = dot(f.normal, sub(p, onFace(f))), hq = dot(f.normal, sub(q, onFace(f)));
     return Math.min(hp, hq) < -Math.max(0, -slack) && Math.max(hp, hq) > Math.max(0, -slack) && insideBy(f, add(p, sub(q, p), hp / (hp - hq))) >= -slack;
   }));
   return a.corners.some(p => depthIn(b, p) >= -slack) || b.corners.some(p => depthIn(a, p) >= -slack) || pierces(a, b) || pierces(b, a);
@@ -81,7 +87,7 @@ export function firstTouch(a: Solid, b: Solid, axis: V, end: number, slack: numb
       const path = arc(p, spin);
       for (const f of onto.faces) {
         const { normal: n } = f;
-        for (const t of roots(dot(n, path.centre) - dot(n, f.corners[0]!), dot(n, path.across), dot(n, path.ahead), slack, end))
+        for (const t of roots(dot(n, path.centre) - dot(n, onFace(f)), dot(n, path.across), dot(n, path.ahead), slack, end))
           if (t < best && insideBy(f, pose(path, t)) >= -slack) best = t;
       }
     }
@@ -109,7 +115,7 @@ export function firstTouch(a: Solid, b: Solid, axis: V, end: number, slack: numb
 export function gapBetween(a: Solid, b: Solid): number {
   let best = Infinity;
   for (const [s, o] of [[a, b], [b, a]] as const) for (const p of s.corners) for (const f of o.faces) {
-    const h = Math.abs(dot(f.normal, sub(p, f.corners[0]!)));
+    const h = Math.abs(dot(f.normal, sub(p, onFace(f))));
     if (h < best && insideBy(f, p) >= 0) best = h;
   }
   const clamp = (x: number) => Math.max(0, Math.min(1, x));

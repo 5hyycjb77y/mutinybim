@@ -54,7 +54,8 @@ export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly
 
   // The part never leaves a sphere about its pivot. `awayMm` is each obstacle box's distance from that sphere, less rounding.
   const reach = (p: P3) => path ? Math.hypot(p.x - path.pivot.x, p.y - path.pivot.y, p.z - path.pivot.z) : Infinity;
-  const radius = Math.max(0, ...moving.pieces.map(a => Math.max(...a.points.map(reach))));
+  const reaches = moving.pieces.map(a => Math.max(...a.points.map(reach)));
+  const radius = Math.max(0, ...reaches);
   const nearby: { id: string; exact: boolean; reason: string; piece: Convex; awayMm: number }[] = [];
   for (const [id, obstacle] of obstacleBodies) {
     coverage.push({ id, grade: obstacle.grade, reason: note(id, obstacle.reason) });
@@ -71,16 +72,20 @@ export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly
   }
   // Nearest first, so a measured gap soon rules out everything farther away.
   nearby.sort((a, b) => a.awayMm - b.awayMm || byCodePoint(a.id, b.id));
-  let lowerMm = Infinity;
+  // `nearestMm` is the smallest gap found to any shape. One to an enclosing shape can end a search but is never reported as measured.
+  let lowerMm = Infinity, nearestMm = Infinity;
   let best: { upperMm: number; atDeg: number; obstacleId: string } | undefined;
   for (const { id, exact, reason, piece, awayMm } of nearby) {
-    // Once the turn can't read clear, only obstacles it can reach matter.
-    if (!path || awayMm > (contacts.length || unresolvedEvidence.length ? 0 : best?.upperMm ?? Infinity)) break;
-    for (const a of moving.pieces) {
-      const result = sweepTurn(a, piece, path.pivot, path.axis, spec.fromDeg, spec.toDeg);
+    if (!path) break;
+    for (const [i, a] of moving.pieces.entries()) {
+      // Once the turn can't read clear, only obstacles it can reach matter.
+      const withinMm = contacts.length || unresolvedEvidence.length ? 0 : exact ? best?.upperMm ?? Infinity : nearestMm;
+      if (awayMm + radius - (reaches[i] ?? radius) > withinMm) continue;
+      const result = sweepTurn(a, piece, path.pivot, path.axis, spec.fromDeg, spec.toDeg, withinMm);
       if (result.state === "clear") {
         lowerMm = Math.min(lowerMm, result.lowerMm);
-        if (exact && (!best || result.upperMm < best.upperMm)) best = { upperMm: result.upperMm, atDeg: result.atDeg, obstacleId: id };
+        nearestMm = Math.min(nearestMm, result.upperMm);
+        if (exact && result.upperMm < withinMm) best = { upperMm: result.upperMm, atDeg: result.atDeg, obstacleId: id };
       } else if (result.state === "not-proven") {
         doubt(id, result.reason, result.travelDeg);
       } else if (!exact) {
