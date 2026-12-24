@@ -940,7 +940,6 @@ export class WalkPlay implements SharedDriving {
     driven.guard = this.guardOf(driven, rig);
     const straight = this.straight(driven);
     if (ride.redrawn) driven.lookRound(near);
-    ride.redrawn = false;
     let worked = false;
     for (const control of controls) {
       const direction = Number(keys.has(`Key${control.keys[0]}`)) - Number(keys.has(`Key${control.keys[1]}`));
@@ -964,6 +963,8 @@ export class WalkPlay implements SharedDriving {
         this.fit(driven, rig);
       }
     }
+    if (ride.redrawn || worked) driven.recheckStop(near);
+    ride.redrawn = false;
     const { throttle, steer, brake } = walker.steering();
     const moved = driven.step({ throttle, steer, brake }, seconds, near);
     if (moved) rig.carry(driven.carry);
