@@ -276,6 +276,47 @@ describe('a link the dev server has not converted, and a server without the link
     expect(await read(undefined, projectId, projectId)).toMatchObject({ sources: [], note: expect.stringContaining('keeps no linked IFC files') });
   });
 
+  it.each([
+    { versions: [] },
+    { projectId: ' ', versions: [] },
+    { projectId, versions: [], unlinkedAt: true },
+    { projectId, versions: [], unlinkedAt: 'not a date' },
+  ])('cannot prove an empty inventory from a malformed link row %j', async (row) => {
+    await writeFile(path.join(dir, 'linked-models.json'), JSON.stringify({ version: 2, references: [row] }));
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const store = new LocalLinkedModels({ dir, servesProject: (id) => id === projectId });
+      const read = await store.surfaces(projectId, async () => true);
+      expect(read).toMatchObject({ sources: [], note: expect.stringMatching(/unverified/) });
+      expect(read).not.toHaveProperty('registrationEmpty');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('cannot certify an empty inventory until the final unlink persists', async () => {
+    const store = new LocalLinkedModels({ dir, servesProject: () => true });
+    const started = await store.startUpload({ projectId, request: {
+      fileName: 'House.ifc', bytes: IFC.length, label: 'House', discipline: 'architecture',
+    } });
+    expect(started.status).toBe(200);
+    const { referenceId } = started.body as { referenceId: string };
+    const allow = async () => true;
+    // Both operations enter the already loaded store before the filesystem can finish the save.
+    const [removed, during, other] = await Promise.all([
+      store.unlink(projectId, referenceId),
+      store.surfaces(projectId, allow),
+      store.surfaces('other-project', allow),
+    ]);
+    expect(removed.status).toBe(200);
+    expect(during).toMatchObject({ sources: [], note: expect.stringMatching(/unverified/) });
+    expect(during).not.toHaveProperty('registrationEmpty');
+    expect(other).toEqual(NONE);
+    expect(await store.surfaces(projectId, allow)).toEqual(NONE);
+    const reopened = new LocalLinkedModels({ dir, servesProject: () => true });
+    expect(await reopened.surfaces(projectId, allow)).toEqual(NONE);
+  });
+
   it('says there are no links only when the list was read: not for a damaged list, another model or an older server', async () => {
     await writeFile(path.join(dir, 'linked-models.json'), '{ "version": 2, "references": [');
     jest.spyOn(console, 'error').mockImplementation(() => undefined);

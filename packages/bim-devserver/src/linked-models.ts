@@ -253,6 +253,8 @@ export class LocalLinkedModels {
   private manifest: Manifest = { version: 2, references: [] };
   /** Versions whose file is arriving now: a second upload to the same one is refused, not raced. */
   private readonly uploading = new Set<string>();
+  /** An unlink can still roll back while its manifest write is pending. */
+  private readonly unlinking = new Set<StoredReference>();
   private saving: Promise<void> = Promise.resolve();
   private queue: string[] = [];
   private pumping: Promise<void> = Promise.resolve();
@@ -285,6 +287,16 @@ export class LocalLinkedModels {
     // list would let the next upload overwrite the project's existing links.
     const raw = JSON.parse(await readFile(this.manifestFile, "utf8")) as Manifest;
     if (raw?.version !== 2 || !Array.isArray(raw.references)) throw new Error("unknown manifest shape");
+    // Validate before filtering. A bad project id or unlink marker can silently hide a live link.
+    for (const ref of raw.references) {
+      if (!projectIdSchema.safeParse(ref?.projectId).success || !ref.projectId.trim()) {
+        throw new Error("invalid linked model project id");
+      }
+      const stamp = ref.unlinkedAt;
+      if (stamp !== undefined && (typeof stamp !== "string" || !Number.isFinite(Date.parse(stamp)) || new Date(stamp).toISOString() !== stamp)) {
+        throw new Error("invalid linked model unlink time");
+      }
+    }
     this.manifest = raw;
     let changed = false;
     for (const ref of [...this.manifest.references]) {
@@ -664,12 +676,15 @@ export class LocalLinkedModels {
     const ref = this.references(projectId).find((r) => r.id === referenceId);
     if (!ref) return { status: 404, body: { error: "That linked model isn't here any more. Reload the page." } };
     // Gone from the project; its files stay in the folder, so linking the same file again needs no new conversion.
+    this.unlinking.add(ref);
     ref.unlinkedAt = new Date().toISOString();
     try {
       await this.save();
     } catch {
       delete ref.unlinkedAt;
       return { status: 500, body: { error: "The model couldn't be unlinked. Check the linked models folder and try again." } };
+    } finally {
+      this.unlinking.delete(ref);
     }
     // Cancel conversions only after the unlink has persisted.
     for (const v of ref.versions) {
@@ -722,6 +737,9 @@ export class LocalLinkedModels {
    */
   async surfaceReferences(projectId: string): Promise<IfcReference[]> {
     if (!await this.available() || !this.options.servesProject(projectId)) throw new Error("This project's links can't be read here.");
+    for (const ref of this.unlinking) {
+      if (ref.projectId === projectId) throw new Error("A linked model is still being unlinked.");
+    }
     return this.references(projectId).map((r) => {
       const versions = r.versions.flatMap((v) => v.status === "ready" && v.bytes && v.fragBytes ? [{
         id: v.id, fileId: v.id, number: v.number, bytes: v.bytes, fragBytes: v.fragBytes,
