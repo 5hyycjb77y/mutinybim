@@ -720,7 +720,7 @@ export class WalkPlay implements SharedDriving {
         // Each control by itself: someone may have worked the forks here before hearing where the truck was left.
         controls: aboard || theirs ? controls : Object.fromEntries(Object.entries(controls).filter(([param]) => !this.play.worked(id, param))),
       });
-      if (said.loads && this.loads.hear(id, said.loads, this.ride?.driven.id ?? null)) this.loadsHeard = true;
+      if (said.loads && this.loads.hear(id, said.loads, (truck) => truck === this.ride?.driven.id || this.peers.get(truck)?.by != null)) this.loadsHeard = true;
     }
   }
 

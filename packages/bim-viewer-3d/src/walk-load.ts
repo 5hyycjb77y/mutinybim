@@ -184,21 +184,33 @@ export class WalkLoads {
       share,
       then: () => {
         const name = this.host.nameOf(load);
+        // The ray's floor may be a hair above the exact one.
+        const byRay = met !== null && meets !== met.share;
+        const standing = (byRay ? forks.shift({ ...scene, valuesAt: (part) => valuesAt(part * meets) }, load) : met)?.standing;
+        const off = standing ? this.offFloor(feet, standing, near) : Infinity;
         if (!down) this.note = met?.obstacleId ? `${name} meets ${this.host.nameOf(met.obstacleId)}` : null;
         else if (!met) this.note = `Drive onto level floor to set ${name} down`;
-        else if (!met.standing) this.note = `Level the mast to set ${name} down`;
-        else if (!gaps.every((gap, i) => gap - (fall[i] ?? 0) * share < STANDS_M)) this.note = `There isn't floor under all of ${name} here`;
+        else if (!standing) this.note = `Level the mast to set ${name} down`;
+        else if (off === Infinity) this.note = `There isn't floor under all of ${name} here`;
         else {
-          // The ray's floor may be a hair above the exact one.
-          const standing = meets === met.share ? met.standing : forks.shift({ ...scene, valuesAt: (part) => valuesAt(part * meets) }, load)?.standing;
-          if (!standing) return;
-          this.put(load, own, standing, driven.id, true);
+          this.put(load, own, byRay ? { on: null, at: mat4Of(standing.at.map((n, i) => (i === 14 ? n - off / MM : n))) } : standing, driven.id, true);
           this.shadow(load, true);
           this.note = `${name} is down`;
           this.landed = true;
         }
       },
     };
+  }
+
+  /**
+   * How far off the floor a load is once it stands level there, a hair either
+   * way. Infinity unless there is something under its middle and every corner.
+   * Asked of it level: on forks a degree off, one side is still well up.
+   */
+  private offFloor(feet: readonly THREE.Vector3[], { at }: LoadPlace, near: readonly THREE.Object3D[]): number {
+    const there = TO_SCENE.clone().multiply(new THREE.Matrix4().fromArray(at));
+    const gaps = feet.map((foot) => this.gap(foot.clone().applyMatrix4(there), DOWN, near, null)?.distance ?? Infinity);
+    return gaps.every((gap) => gap < STANDS_M) ? Math.min(...gaps) : Infinity;
   }
 
   /** The bottom of a load that feels for the floor: its middle, and in from each corner. In its own frame. */
@@ -339,15 +351,15 @@ export class WalkLoads {
     return told.map(([id, { on, at }]) => ({ id, ...(on === null ? {} : { on: true as const }), at: at.map((n) => Math.round(n * 1e6) / 1e6) }));
   }
 
-  /** Where someone else's truck has loads. Theirs are drawn here and never checked again. True when any changed. */
-  hear(truck: string, said: SaidLoads, mine: string | null): boolean {
+  /** Where someone else's truck has loads. Theirs are drawn here and never checked again. `aboard` says which trucks have a driver. True when any changed. */
+  hear(truck: string, said: SaidLoads, aboard: (truck: string) => boolean): boolean {
     let changed = false;
     for (const { id, on, at } of said) {
       const has = this.places.get(id);
       const place = { on: on ? truck : null, at: mat4Of(at) };
       if (samePlace(has, place)) continue;
-      // Another truck has it now. Two that lifted it at once agree on one of them.
-      if (has?.on != null && has.on !== truck && (!on || (has.on === mine && has.on < truck))) continue;
+      // Another truck has it now. When two lifted it at once, everyone agrees on the one whose id comes first, while its driver is there to say so.
+      if (has?.on != null && has.on !== truck && (!on || (has.on < truck && aboard(has.on)))) continue;
       const rig = this.host.rig(id);
       if (!rig || !forkLoadOf(rig.definition) || !rig.show(this.host.root)) continue;
       this.put(id, rig, place, truck, has !== undefined || on === true);

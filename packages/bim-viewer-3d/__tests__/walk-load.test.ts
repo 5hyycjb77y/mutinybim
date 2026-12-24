@@ -52,6 +52,9 @@ const WIDE = boxes("Wide crate", [[[-700, 0, 55], [100, 1000, 110]], [[700, 0, 5
 /** A drum on runners: round, so Moves only bounds it. */
 const DRUM = partDefinition("Test", { ...boxes("Drum", [[[-500, 0, 55], [100, 1000, 110]], [[500, 0, 55], [100, 1000, 110]]], [{ kind: "load" }]), geometry: [{ kind: "cylinder", axis: "z", center: [0, 0, 560], radius: 600, height: 900 }] } as never);
 
+/** A block drawn in a way Moves doesn't read, so only the look around finds it. */
+const unread = (name: string, w: number, d: number, z: number, height: number) => partDefinition("Test", { ...boxes(name, []), geometry: [{ kind: "extrusion", profile: [[-w, -d], [w, -d], [w, d], [-w, d]], z, height }] });
+
 function meshOf(solid: Solid): THREE.Mesh {
   const geometry = solid.mesh ? new THREE.BufferGeometry() : solid.vertical ? new THREE.CylinderGeometry(solid.size[1] / 2, solid.size[1] / 2, solid.size[0], 24) : new THREE.BoxGeometry(...solid.size);
   if (solid.mesh) {
@@ -244,6 +247,21 @@ describe("picking a load up", () => {
     expect(y.drawn("load-1").z).toEqual([0, 1010]);
   });
 
+  it("leaves one that someone stands on, or that has something on it Moves can't read", () => {
+    const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE } });
+    y.to(2350);
+    y.people.push({ id: "ann", feet: new THREE.Vector3(0.3, 1.01, -4.2) });
+    y.tick(0.6, "R");
+    expect(y.says()).toBe("Get off · Something is on top of LOAD-1");
+    expect(y.drawn("load-1").z).toEqual([0, 1010]);
+
+    const lid = yard({ "LOAD-1": { at: [0, 4000], type: CRATE }, "LID-1": { at: [0, 4000], type: unread("Lid", 500, 400, 1010, 60) } });
+    lid.to(2350);
+    lid.tick(0.6, "R");
+    expect(lid.says()).toBe("Get off · LID-1 is on top of LOAD-1");
+    expect(lid.drawn("load-1").z).toEqual([0, 1010]);
+  });
+
   it("asks no more of Moves on a drive with loads about than on one without", () => {
     const cost = (things: Record<string, Thing>) => { const y = yard(things); const from = y.asks(); y.tick(1, "W"); return y.asks() - from; };
     expect(cost({ "LOAD-1": { at: [9000, 4000], type: PALLET } })).toBe(cost({}));
@@ -276,6 +294,63 @@ describe("driving with one", () => {
     // Its underside is at 2,000, and the load is 1,010 high.
     expect(y.drawn("load-1").z[0]).toBeCloseTo(990, 0);
     expect(y.says()).toBe("Get off · LOAD-1 meets ROOF");
+  });
+
+  it("stops going up under what Moves can't read: G-444's deck, a thin ceiling, a pipe and a sprinkler", () => {
+    const over: readonly (readonly [string, PartTypeDefinition, number, "mast" | "load"])[] = [
+      ["DECK-1", typeIn("DECK-1"), 2750, "mast"], ["CEILING-1", unread("Ceiling", 3000, 3000, 2600, 50), 2600, "mast"],
+      ["PIPE-1", unread("Pipe", 3000, 20, 2400, 40), 2400, "load"], ["HEAD-1", unread("Sprinkler", 15, 15, 2300, 60), 2300, "load"],
+      ["LOW-1", unread("Low deck", 900, 480, 1900, 100), 1900, "load"],
+    ];
+    for (const [mark, type, under, first] of over) {
+      const y = yard({ ...ONE, [mark]: { at: [mark === "HEAD-1" ? 230 : 0, 4000], type } });
+      y.to(2350);
+      y.tick(6, "R");
+      // The deck and the ceiling are over its mast too, which starts 1,100 higher and gets there first.
+      const top = y.drawn(first === "mast" ? "truck" : "load-1").z[1] ?? NaN;
+      expect(y.drawn("load-1").z[1]).toBeLessThan(under);
+      expect(top).toBeLessThan(under);
+      // One frame lifts it 11.7.
+      expect(top).toBeGreaterThan(under - 12);
+      expect(y.says()).toBe(`Get off · Stopped under ${mark}`);
+      y.tick(6, "F"); y.tick(0.3);
+      expect(y.says()).toBe("Get off · LOAD-1 is down");
+      expect(y.drawn("load-1").z).toEqual([0, 1010]);
+    }
+  });
+
+  it("is stopped by the load at a pipe, a duct or a hanging post Moves can't read, where the empty truck goes on", () => {
+    // The load's far face is 3,630 ahead of the truck and 600 to each side. The truck is 588 wide only up to 620 high, and 515 above.
+    const hanging = { at: [575, -3000] as const, type: unread("Hanger", 15, 15, 1000, 1000) };
+    const empty = yard({ "POST-1": hanging });
+    empty.tick(3, "S");
+    expect(empty.pose().xMm).toBeLessThan(-5000);
+    for (const [thing, up, face] of [[hanging, 1.4, -2985], ...[2400, 2600].map((z) => [{ at: [0, -3000] as const, type: unread("Pipe", 3000, 50, z, 100) }, 2.6, -2950] as const), [{ at: [0, -3000] as const, type: unread("Duct", 3000, 150, 2900, 300) }, 2.9, -2850]] as const) {
+      const y = yard({ ...ONE, "POST-1": thing });
+      y.to(2350);
+      y.tick(up, "R");
+      y.tick(5, "S");
+      // What only the look around finds may be 20 in.
+      expect(y.drawn("load-1").y[0]).toBeGreaterThan(face - 21);
+      expect(y.says()).toBe("Get off · Stopped at POST-1. Moves can't say exactly where they touch");
+    }
+  });
+
+  it("stops the load short of someone the truck itself would pass", () => {
+    const LONG = boxes("Long crate", [[[-500, 0, 55], [100, 1000, 110]], [[500, 0, 55], [100, 1000, 110]], [[0, 0, 560], [3600, 1000, 900]]], [{ kind: "load" }]);
+    const beside = { id: "ann", feet: new THREE.Vector3(1.4, 0, 3) };
+    const empty = yard({});
+    empty.people.push(beside);
+    empty.tick(4, "S");
+    expect(empty.pose().xMm).toBeLessThan(-6000);
+    const y = yard({ "LOAD-1": { at: [0, 4000], type: LONG } });
+    y.to(2350);
+    y.tick(0.4, "R");
+    y.people.push(beside);
+    y.tick(5, "S");
+    // They stand 3,000 behind where it started, and need 250 round them.
+    expect(y.drawn("load-1").y[0]).toBeGreaterThan(-2760);
+    expect(y.drawn("load-1").y[0]).toBeLessThan(-2600);
   });
 
   it("doesn't come down on someone", () => {
@@ -316,6 +391,19 @@ describe("setting one down", () => {
     // And it can be lifted again.
     y.tick(0.3, "R");
     expect(y.drawn("load-1").z[0]).toBeGreaterThan(100);
+  });
+
+  it("stands upright from forks a little off level, on a flat floor", () => {
+    for (const [key, frames] of [["T", 1], ["T", 3], ["T", 6], ["G", 1], ["G", 3], ["G", 6]] as const) {
+      const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE } });
+      y.to(2350);
+      y.tick(0.5, "R");
+      y.tick(frames / 60, key);
+      expect(Math.abs(Number(y.play.said()?.drive?.controls?.tilt))).toBeCloseTo((8 * frames) / 60, 3);
+      y.tick(1.5, "F"); y.tick(0.4);
+      expect(y.says()).toBe("Get off · LOAD-1 is down");
+      expect(y.drawn("load-1").z).toEqual([0, 1010]);
+    }
   });
 
   it("stacks on another, takes the top one off again, and won't take the bottom one first", () => {
@@ -414,6 +502,15 @@ function wire(states: readonly (WalkState | undefined)[]): readonly WalkState[] 
 }
 
 describe("someone else's load", () => {
+  /** What someone says who has it on the forks. */
+  const yardSaid = (): WalkState => {
+    const y = yard(ONE);
+    y.to(2350); y.tick(0.5, "R");
+    const said = y.play.said();
+    if (!said) throw new Error("it should say so");
+    return said;
+  };
+
   it("is seen going with their truck and staying where they set it down, by who is there and who joins later", () => {
     const ana = yard(ONE);
     const said: (readonly WalkState[])[] = [];
@@ -480,6 +577,18 @@ describe("someone else's load", () => {
     y.tick(0.4);
     expect(y.name()).not.toContain("LOAD-1");
     expect(y.drawn("load-1").x[0]).toBeGreaterThan(8000);
+  });
+
+  it("is on that same truck for whoever watches, whichever they hear last, until its driver is gone", () => {
+    // One walk has the keys at a time.
+    const ana = yardSaid();
+    const y = yard({ ...ONE, "ATRUCK": { at: [9000, 0], type: typeIn("TRUCK-1") }, "ZTRUCK": { at: [-9000, 0], type: typeIn("TRUCK-1") } }, { ride: false });
+    const hear = (id: string, connection: string) => { y.play.hear([{ ...ana, id }], { connection, name: connection }); y.tick(0.4); return Math.sign(y.drawn("load-1").x[0] ?? NaN); };
+    expect(hear("ztruck", "zoe")).toBe(-1);
+    expect(hear("atruck", "ana")).toBe(1);
+    expect(hear("ztruck", "zoe")).toBe(1);
+    y.play.left("ana");
+    expect(hear("ztruck", "zoe")).toBe(-1);
   });
 
   it("goes unsaid until there is one, so a truck without loads says what it did before", () => {
