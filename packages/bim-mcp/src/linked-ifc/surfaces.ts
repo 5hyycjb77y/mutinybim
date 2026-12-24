@@ -139,9 +139,10 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
           revision,
         });
       }
-      if (!refs.length) return { sources, note: null, registrationEmpty: true };
-      if (!await verify()) return unavailable;
       const guard = expected ? { verify } : {};
+      // An empty registration is evidence too. On a copy it must stay empty through approval.
+      if (!refs.length) return { sources, ...guard, note: null, registrationEmpty: true };
+      if (!await verify()) return unavailable;
       if (faceCount) return { sources, ...guard, ...(samples ? { samples } : {}), note:
         `Linked IFC: ${count} indexed, ${skipped} skipped. ${faceCount} roof/slab faces available for straight-run hard clashes, static clearance zones and stated host elevations. Other clash checks use bounds. Verify openings and partial samples.` };
       if (samples) return { sources, ...guard, samples, note: "Only linkedPointSamples reads mesh elevations. Linked clash checks and surfacesAt use bounds. Verify partial or ambiguous samples." };

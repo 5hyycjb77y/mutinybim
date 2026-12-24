@@ -1163,6 +1163,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           hostLinkedSources = fetched.sources;
           currentRevisions = fetched.currentRevisions;
           noLinks = fetched.registrationEmpty === true && fetched.sources.length === 0 && fetched.note === null;
+          if (noLinks && !pins) verifyLinks = fetched.verify;
           if (fetched.sources.length > 0) {
             linkedSources = boundLinkedSources(fetched.sources);
             // Explicit pins name the whole registration, read whole. Without pins a copy

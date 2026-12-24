@@ -45,7 +45,8 @@ async function session(models: readonly ModelState[], linked: LinkedSurfaces) {
       const answer = await client.callTool({ name: "bim_run_script", arguments: { model_id: modelId, script: { source: SOURCE, reads: { all: true } } } });
       const text = (answer.content as { text: string }[])[0]?.text ?? "";
       if (answer.isError) throw new Error(text);
-      return (JSON.parse(text) as { report?: { value: unknown }[] }).report?.[0]?.value;
+      const result = JSON.parse(text) as { status?: string; report?: { value: unknown }[] };
+      return result.status === "refused" ? result : result.report?.[0]?.value;
     },
     async close() {
       await client.close();
@@ -128,6 +129,21 @@ it.each<[string, LinkedSurfaces, string?]>([
   if (!host) throw new Error("This host reads no links.");
   linked = host;
   expect(await open.cart(model)).toEqual(UNPROVEN);
+}, 60_000);
+
+it.each(["first link", "access lost"])("withholds a clear result if a copy's empty read goes stale: %s", async (change) => {
+  let refs: IfcReference[] = [];
+  let allowed = true;
+  const load = hostedSurfaces(async () => refs, async () => ({ elements: [], skipped: 0 }));
+  linked = async () => {
+    const read = await load("room", async () => allowed, undefined, "current");
+    if (change === "first link") refs = [link];
+    else allowed = false;
+    return read;
+  };
+  expect(await open.cart("room")).toMatchObject({
+    status: "refused", message: expect.stringContaining("IFC access or registration changed"), nothing_changed: true,
+  });
 }, 60_000);
 
 it("not proven: a host that reads no links", async () => {

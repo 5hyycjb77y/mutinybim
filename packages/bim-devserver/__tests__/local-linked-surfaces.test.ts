@@ -220,9 +220,13 @@ describe('a link the dev server has not converted, and a server without the link
     const ports = createDemoLinkedModels('Priya', (href, init) => fetch(new URL(String(href), origin), init)).linkedModels;
     // Before anything is linked, the project's list is read and empty: Main and a copy may both say so.
     const read = devServerLinkedSurfaces(`${origin.replace('http:', 'ws:')}/sync`)!;
-    for (const id of [projectId, `${projectId}~copy`]) expect(await read(undefined, projectId, id)).toEqual(NONE);
+    expect(await read(undefined, projectId, projectId)).toEqual(NONE);
+    const copy = await read(undefined, projectId, `${projectId}~copy`);
+    expect(copy).toMatchObject(NONE);
+    expect(await copy.verify?.()).toBe(true);
     const started = await (await ports.startUpload!({ projectId, request: { fileName: 'House.ifc', bytes: IFC.length, label: 'House', discipline: 'architecture' } })).json() as { versionId: string; sourcePath: string };
     // Its file hasn't arrived, and it already counts.
+    expect(await copy.verify?.()).toBe(false);
     expect(await read(undefined, projectId, projectId)).toMatchObject({ note: expect.stringMatching(/unverified/) });
     await (await ports.putFile!({ sourcePath: started.sourcePath, file: new Blob([new Uint8Array(IFC)]) }, () => undefined)).done;
     await ports.convert!({ projectId, versionId: started.versionId });
