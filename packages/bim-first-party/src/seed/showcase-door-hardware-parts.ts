@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { partDefinition, resolveDim, type ParamValue, type PartInteraction, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { partDefinition, PartPlay, resolveDim, type ParamValue, type PartInteraction, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 /**
  * A door that works: a leaf on three butt hinges, a mortise lock, a cylinder
@@ -121,23 +121,37 @@ const worked = (name: string, label: string, kind: "length" | "angle" | "number"
 const text = (name: string, label: string, start: string): Param => ({ name, label, kind: "text", default: start });
 
 /** What the lock is worked from, millimetres at full size. */
-export const LOCK_MM = { hubArm: 15, freePlay: 2, latchTravel: 10, liftArm: 31.25, plateTravel: 25, boltTravel: 25, thumbArm: 12.5 / Math.sin(Math.PI / 4), leverDeg: (Math.asin(0.8) * 180) / Math.PI } as const;
+export const LOCK_MM = { hubArm: 26.25, freePlay: 2, latchTravel: 19, liftArm: 31.25, plateTravel: 25, boltTravel: 25, thumbArm: 12.5 / Math.sin(Math.PI / 4), leverDeg: (Math.asin(0.8) * 180) / Math.PI } as const;
+/** How far a lever goes down before it moves the latch. */
+export const FREE_PLAY_DEG = (Math.asin(LOCK_MM.freePlay / LOCK_MM.hubArm) * 180) / Math.PI;
+
+const within = (low: number, x: string, high: number) => `min(${high},max(${low},${x}))`;
+/** 0 to 1. */
+const part = (x: string) => within(0, x, 1);
+const idle = LOCK_MM.plateTravel / 6;
 
 /**
  * The lock's own movement, millimetres and degrees. A lever turns a hub whose
- * 15 mm arm travels 15 sin(turn), 12 at full turn: 2 of free play, then 10 of
- * latch. The inside hub has a second arm that lifts the plate, and the plate's
- * slot draws the bolt: nothing for the first and last sixth of its travel, and
- * half as fast again between. The lift is one way, so a thumbturn moves the
- * plate and leaves the lever alone. The outside hub has no such arm.
+ * 26.25 mm arm travels 26.25 sin(turn), 21 at full turn: 2 of free play, then
+ * 19 of latch. The inside hub has a second arm that lifts the plate, and the
+ * plate's slot draws the bolt: nothing for the first and last sixth of its
+ * travel, and half as fast again between. The lift is one way, so a thumbturn
+ * moves the plate and leaves the lever alone. The outside hub has no such arm.
+ *
+ * `bolt` runs 0 to 1 as a key goes once round. The cylinder's cam has the
+ * bolt's notch for the quarter turn in the middle, and the bolt goes as far as
+ * the cam's tip does. `strike` is how far the strike holds the latch in.
  */
 const LOCK_FORMULAS = (bolt: string, strike: string): readonly Param[] => [
-  worked("spindle", "Hub arm travel", "length", `${LOCK_MM.hubArm}*max(sin(${LOCK_MM.leverDeg}*inside),sin(${LOCK_MM.leverDeg}*outside))`),
-  worked("latch_back", "Latch drawn", "length", `min(${LOCK_MM.latchTravel},max(0,spindle-${LOCK_MM.freePlay},${strike}))`),
-  worked("plate", "Bolt plate lifted", "length", `max(${LOCK_MM.plateTravel / 2}*(1+sin(45-90*${bolt})/sin(45)),${LOCK_MM.liftArm}*sin(${LOCK_MM.leverDeg}*inside))`),
-  worked("bolt_back", "Bolt drawn", "length", `min(${LOCK_MM.boltTravel},max(0,1.5*(plate-${LOCK_MM.plateTravel}/6)))`),
-  worked("thumb_turn", "Thumbturn", "angle", `asin(min(1,max(-1,(plate/${LOCK_MM.plateTravel / 2}-1)*sin(45))))`),
+  worked("latch_back", "Latch drawn", "length", within(0, `max(hand_back,${strike})`, LOCK_MM.latchTravel)),
+  worked("cam_plate", "Bolt plate, from the thumbturn or the cam", "length", `${idle}+${LOCK_MM.boltTravel / 2}*(1-sin(${within(-45, `360*${bolt}-180`, 45)})/sin(45))/1.5+${idle}*(${part(`(0.375-${bolt})/0.125`)}-${part(`(${bolt}-0.625)/0.125`)})`),
+  worked("plate", "Bolt plate lifted", "length", `max(cam_plate,${LOCK_MM.liftArm}*sin(${LOCK_MM.leverDeg}*inside))`),
+  worked("bolt_back", "Bolt drawn", "length", within(0, `1.5*(plate-${idle})`, LOCK_MM.boltTravel)),
+  worked("thumb_turn", "Thumbturn", "angle", `asin(${within(-1, `(plate/${LOCK_MM.plateTravel / 2}-1)*sin(45)`, 1)})`),
+  // A throw goes only as far as the bolt is let out.
+  worked("key_turn", "Key, turned", "angle", `360*if(key>0,min(key,${bolt}),key)`),
 ];
+const HAND_FORMULA = worked("hand_back", "Latch drawn by a lever", "length", `max(0,${LOCK_MM.hubArm}*max(sin(${LOCK_MM.leverDeg}*inside),sin(${LOCK_MM.leverDeg}*outside))-${LOCK_MM.freePlay})`);
 
 const FINISHES: NonNullable<PartTypeDefinition["materials"]> = [
   { id: "part.leaf", name: "Red paint", color: "#9e1b22", roughness: 0.42, metalness: 0.05, clearcoat: 0.35 },
@@ -150,6 +164,7 @@ const FINISHES: NonNullable<PartTypeDefinition["materials"]> = [
   { id: "part.outside", name: "Outside hub, blue", color: "#2f6fb5", roughness: 0.5, metalness: 0.05 },
   { id: "part.plate", name: "Bolt plate, green", color: "#3d8c56", roughness: 0.5, metalness: 0.05 },
   { id: "part.thumb", name: "Thumbturn hub, orange", color: "#dc8428", roughness: 0.5, metalness: 0.05 },
+  { id: "part.cam", name: "Cylinder cam, violet", color: "#8a5cc2", roughness: 0.5, metalness: 0.05 },
   { id: "part.dark", name: "Dark steel", color: "#24272a", roughness: 0.7, metalness: 0.3 },
   { id: "part.glass", name: "Clear glass", color: "#dcebf0", roughness: 0.05, metalness: 0, opacity: 0.16 },
 ];
@@ -169,15 +184,17 @@ interface LockAt {
   readonly cover: string;
   /** No roses and a thinner lever, to see the hubs past them. */
   readonly bare?: boolean;
+  /** The key and the plug it turns, outside the case. */
+  readonly key: readonly Solid[];
 }
 
 /** Height of the bolt, its thumbturn and the cylinder over the lever's hub. */
 const BOLT_UP = 92;
 /** Sizes of the case from the hub, full size: back, front (the faceplate's outside), bottom and top. */
-const CASE = { back: -32, front: 70, bottom: -30, top: 132, deep: 26 } as const;
+const CASE = { back: -38, front: 70, bottom: -30, top: 132, deep: 26 } as const;
 
 /** The lock, drawn latched and bolted. Sizes are at full size from the hub's middle and the back of its case. */
-function lockWorks({ x, y, z, scale: k, on, faces, standOff, cover, bare = false }: LockAt): readonly Body[] {
+function lockWorks({ x, y, z, scale: k, on, faces, standOff, cover, bare = false, key }: LockAt): readonly Body[] {
   const home = { x, y, z };
   const other = { x: ["y", "z"], y: ["x", "z"], z: ["x", "y"] } as const;
   const placed = (axis: Axis, outline: Outline): Outline => {
@@ -216,7 +233,7 @@ function lockWorks({ x, y, z, scale: k, on, faces, standOff, cover, bare = false
     {
       id: "case", name: "Lock case", ...ride,
       solids: [
-        across(0, 1.5, box(back, bottom, front - 3, top), "part.dark", [disc(0, 0, 5.6)]),
+        across(0, 1.5, box(back, bottom, front - 3, top), "part.dark", [disc(0, 0, 5.6), disc(0, BOLT_UP, 5.6)]),
         across(1.5, deep - 1.5, box(back, bottom, front - 3, bottom + 2), "part.dark"),
         across(1.5, deep - 1.5, box(back, top - 2, front - 3, top), "part.dark"),
         across(1.5, deep - 1.5, box(back, bottom + 2, back + 2, top - 2), "part.dark"),
@@ -225,16 +242,18 @@ function lockWorks({ x, y, z, scale: k, on, faces, standOff, cover, bare = false
         solid("x", front - 3, front, box(-3, bottom - 10, 29, top + 14), "part.brass", [box(5.2, 6.7, 20.8, 29.3), box(5.2, 78.7, 20.8, 105.3)]),
         // The plate runs on two posts, and the latch's bar between two more.
         ...[45, 57].flatMap((w) => [across(1.5, 18.4, disc(24, w, 2.3), "part.steel"), across(18.4, 20, disc(24, w, 4.4), "part.steel")]),
-        across(1.5, 7.5, disc(8, 29.7, 2.4), "part.steel"),
-        across(1.5, 7.5, disc(30, 19.3, 2.4), "part.steel"),
+        across(1.5, 7.5, disc(8, 39.7, 2.4), "part.steel"),
+        across(1.5, 7.5, disc(30, 29.3, 2.4), "part.steel"),
       ],
     },
     {
       id: "latch", name: "Latch", ...ride, moves: { kind: "prismatic", along: "x", by: slide("latch_back") },
       solids: [
-        solid("z", 7, 29, [[48, 5.5], [80, 5.5], [80, 8.5], [71, 20.5], [48, 20.5]], "part.brass"),
-        across(2.5, 7, box(-14, 22, 50, 27), "part.brass"),
-        across(2.5, 13, box(-14, 7, -LOCK_MM.freePlay - 4, 27), "part.brass"),
+        solid("z", 7, 29, [[56, 5.5], [89, 5.5], [89, 7.5], [72.5, 20.5], [56, 20.5]], "part.brass"),
+        // Its tail goes over the hubs' arms and down behind them.
+        across(2.5, 7, box(56, 20, 64, 37), "part.brass"),
+        across(2.5, 7, box(-14, 32, 64, 37), "part.brass"),
+        across(2.5, 13, box(-14, 12, -LOCK_MM.freePlay - 4, 37), "part.brass"),
       ],
     },
     {
@@ -244,6 +263,9 @@ function lockWorks({ x, y, z, scale: k, on, faces, standOff, cover, bare = false
         across(6.5, 12.5, box(28, BOLT_UP - 10, 70, BOLT_UP + 10), "part.brass"),
         across(12.5, 18.3, disc(37, BOLT_UP, 2.5), "part.steel"),
         across(18.3, 18.8, disc(37, BOLT_UP, 4.4), "part.steel"),
+        // The tail the cylinder's cam moves it by: the cam's tip comes into the notch, goes 25 mm with it, and leaves.
+        across(2, 5.4, ([[5.8, 14.5], [9.8, 14.5], [9.8, 20.7], [15.2, 20.7], [15.2, 14.5], [40, 14.5], [40, 25], [5.8, 25]] as const).map(([u, w]): Uv => [u, BOLT_UP + w]), "part.brass"),
+        across(2, 6.6, box(30, BOLT_UP + 6, 40, BOLT_UP + 25), "part.brass"),
       ],
     },
     {
@@ -276,6 +298,15 @@ function lockWorks({ x, y, z, scale: k, on, faces, standOff, cover, bare = false
         ...(bare ? [] : [rose("inside", BOLT_UP, 24)]),
         side("inside")(0, 12, disc(0, BOLT_UP, 6), "part.satin"),
         side("inside")(11, 24, link([-12, BOLT_UP + 12], 6.5, [12, BOLT_UP - 12], 6.5), "part.satin"),
+      ],
+    },
+    {
+      id: "key", name: "Key and cam", ...ride, moves: { kind: "revolute", along: "y", at: at(0, BOLT_UP), by: "key_turn" },
+      solids: [
+        ...key,
+        across(-1.6, 5.4, disc(0, BOLT_UP, 5), "part.cam"),
+        across(2, 5.4, link([0, BOLT_UP], 1.6, [0, BOLT_UP - LOCK_MM.thumbArm], 1.6), "part.cam"),
+        across(2, 5.4, disc(0, BOLT_UP - LOCK_MM.thumbArm, 2.5), "part.cam"),
       ],
     },
   ];
@@ -329,7 +360,7 @@ function frame(): Solid[] {
     { axis: "z", from: 0, to: HEAD, outline: jamb(1), material: "part.frame" },
     { axis: "z", from: HEAD, to: HEAD + face, outline: box(-JAMB - face, 0, JAMB + face, deep), material: "part.frame" },
     { axis: "z", from: HEAD - STOP.deep, to: HEAD, outline: box(-JAMB + STOP.deep, STOP.from, JAMB - STOP.deep, STOP.to), material: "part.frame" },
-    pocket(latch, 14), pocket(bolt, 28), pocket(box(-1, low, 42, high), 1.5),
+    pocket(latch, 20), pocket(bolt, 28), pocket(box(-1, low, 42, high), 1.5),
     // The strike, with a lip that meets the latch before the frame does.
     { axis: "x", from: JAMB, to: JAMB + 1.5, outline: [[0, low], [42, low], [42, high], [0, high], [0, leverHeight + 46], [-12, leverHeight + 46], [-12, leverHeight - 10], [0, leverHeight - 10]], holes: [latch, bolt], material: "part.brass" },
     { axis: "z", from: 0, to: 8, outline: box(-JAMB + STOP.deep, 0, JAMB - STOP.deep, deep), material: "part.steel" },
@@ -360,69 +391,111 @@ function leafBody(): Solid[] {
   ];
 }
 
-/** The way it opens, as a plan draws it. */
+/** The way it opens, as a plan draws it. In short arcs: a plan draws each with a few straight lines. */
 const SWING: PartTypeDefinition["symbol"] = [
   { kind: "line", from: [DOOR_MM.pin.x, DOOR_MM.pin.y], to: [DOOR_MM.pin.x, DOOR_MM.pin.y - DOOR_MM.leaf.width], pen: "medium" },
-  { kind: "arc", center: [DOOR_MM.pin.x, DOOR_MM.pin.y], radius: DOOR_MM.leaf.width, startDeg: 270, sweepDeg: 90, pen: "thin" },
+  ...Array.from({ length: 9 }, (_, i) => ({ kind: "arc" as const, center: [DOOR_MM.pin.x, DOOR_MM.pin.y] as [number, number], radius: DOOR_MM.leaf.width, startDeg: 270 + 10 * i, sweepDeg: 10, pen: "thin" as const })),
 ];
 
-const linkParams = (door: string): Param[] => [text("link_in", "Inside lever opens (one name for each door)", `${door} inside`), text("link_out", "Outside lever opens", `${door} outside`), text("link_key", "Key works", `${door} key`)];
-const drawn = { bolt: 0 }, thrown = { bolt: 1 };
+/** Where the leaf rests with the bolt out and caught on the strike's edge: 0.2 mm off it, in degrees. */
+export const AJAR_DEG = (() => {
+  const { pin } = DOOR_MM, over = JAMB - pin.x, inner = CASE_Y + 20.5 - pin.y + 0.2;
+  return ((Math.asin(inner / Math.hypot(over, pin.y)) - Math.atan2(-pin.y, over)) * 180) / Math.PI;
+})();
+
+type States = NonNullable<PartInteraction["states"]>;
+const drawn = { bolt: 0, missed: 0 }, thrown = { bolt: 1, missed: 0 }, caught = { bolt: 1, missed: 1 };
+
+/**
+ * What a hand does to the bolt. Using something finds the first state that
+ * matches how things are and goes to the next one, so each state here that is
+ * found is followed by what it leads to. With the leaf open a throw goes to
+ * `caught`: the bolt comes out in front of the strike.
+ */
+const THUMBTURN_STATES: States = [
+  { name: "Drawn", action: "Draw the bolt", values: { ...drawn, open: 0 } },
+  { name: "Thrown", action: "Throw the bolt", values: thrown },
+  { name: "Drawn, door open", action: "Draw the bolt", values: drawn },
+  { name: "Thrown, door open", action: "Throw the bolt", values: caught },
+  { name: "Drawn again", action: "Draw the bolt", values: drawn },
+];
+/** A key goes once round, one way to throw and the other to draw. `spun` is set back at once, so a state that turns it is never found. */
+const turned = (key: 1 | -1) => ({ key, spun: 1 });
+const KEY_STATES: States = [
+  { name: "Thrown", action: "Throw the bolt", values: { bolt: 1 } },
+  { name: "Turned to draw", action: "Draw the bolt", values: { ...drawn, ...turned(-1) } },
+  { name: "Drawn", action: "Draw the bolt", values: { ...drawn, open: 0 } },
+  { name: "Turned to throw", action: "Throw the bolt", values: { ...thrown, ...turned(1) } },
+  { name: "Drawn, door open", action: "Draw the bolt", values: drawn },
+  { name: "Turned to throw, door open", action: "Throw the bolt", values: { ...caught, ...turned(1) } },
+];
+/** A full turn looks like none, so once round it starts from nothing again. */
+const keyHome = (seconds: number): PartInteraction =>
+  ({ id: "key_home", name: "Key, once round", trigger: "signal", body: "key", signal: "link_key", seconds: 0, returnAfterSeconds: seconds + 0.1, states: [{ name: "Upright", values: { key: 0, spun: 0 } }, { name: "Turned", values: { spun: 0 } }] });
+const spun = share("spun", "Key just turned");
+const turnOfKey: Param = { name: "key", label: "Key: 1 is once round to throw, -1 to draw", kind: "number", min: -1, max: 1, default: 0 };
 
 /**
  * The door. Its levers, thumbturn and key are four things to use. A lever
- * springs back while the leaf goes on, so each sends a signal that only this
- * door hears, and the leaf answers it.
+ * springs back while the leaf goes on, so both send a signal that only this
+ * door hears. The leaf answers it unless the bolt is in the strike, and the
+ * closer brings it back.
  *
- * `leaf_turn` is 0 whenever the bolt is thrown, whatever anyone does with a
- * lever, and the bolt can't come out before the leaf is home: past 0.45 of
- * `bolt` the leaf is held shut, and up to there the bolt waits for it.
+ * The lock holds the leaf. It turns only while a lever has the latch out of
+ * the strike, or once it is `past` it. A bolt thrown in the strike holds it
+ * whatever the lever does, because nothing answers. One thrown on an open door
+ * is `missed`: the leaf comes back as far as the bolt lets it and rests there.
+ * One thrown while the leaf is already on its way back waits until it is home.
  */
 export function workingDoor(): PartTypeDefinition {
   const { leaf: { thickness }, backset, leverHeight: z, pin, openDeg, closer: { spindle, shoe, mainArm, forearm, armsAt } } = DOOR_MM;
   const hub = EDGE - backset;
   const on = "leaf";
-  const swing = { trigger: "signal", body: "leaf", seconds: 1.6, delaySeconds: 0.36, returnAfterSeconds: 4, clearMm: 400 } as const;
   // The leaf's edge has gone this far when the latch's nose meets, rides over and leaves the strike's lip.
-  const gone = "925*sin(leaf_turn)";
+  const gone = "919*sin(leaf_turn)";
+  const answer = { trigger: "signal", body: "leaf", signal: "link_lever", seconds: 1.6, delaySeconds: 0.36 } as const;
+  const away = { open: 1, past: 1 };
+  const lever = { trigger: "use", signal: "link_lever", seconds: 0.3, returnAfterSeconds: 0.5 } as const;
   const interactions: PartInteraction[] = [
-    { id: "inside_lever", name: "Inside lever", trigger: "use", body: "lever_in", signal: "link_in", seconds: 0.3, returnAfterSeconds: 0.5, states: [{ name: "Level", action: "Let go", values: { inside: 0 } }, { name: "Turned", action: "Turn and push", values: { inside: 1, ...drawn } }] },
-    { id: "outside_lever", name: "Outside lever", trigger: "use", body: "lever_out", signal: "link_out", seconds: 0.3, returnAfterSeconds: 0.5, states: [{ name: "Level", action: "Let go", values: { outside: 0 } }, { name: "Turned", action: "Turn and pull", values: { outside: 1 } }] },
-    { id: "thumbturn", name: "Thumbturn", trigger: "use", body: "thumb", seconds: 0.9, states: [{ name: "Drawn", action: "Draw the bolt", values: drawn }, { name: "Thrown", action: "Throw the bolt", values: { ...thrown, pushed: 0, pulled: 0 } }] },
-    { id: "key", name: "Key", trigger: "use", body: "key", signal: "link_key", seconds: 0.7, returnAfterSeconds: 0.2, states: [{ name: "Home", action: "Turn back", values: { key: 0 } }, { name: "Turned", action: "Turn", values: { key: 1 } }] },
-    { ...swing, id: "push_open", name: "Door, pushed", signal: "link_in", states: [{ name: "Shut", values: { pushed: 0 } }, { name: "Open", values: { pushed: 1 } }] },
-    { ...swing, id: "pull_open", name: "Door, pulled", signal: "link_out", states: [{ name: "Shut", values: { pulled: 0 } }, { name: "Open", values: { pulled: 1 } }] },
-    { id: "bolt_by_key", name: "Deadbolt", trigger: "signal", body: "bolt", signal: "link_key", seconds: 0.7, delaySeconds: 0.16, states: [{ name: "Drawn", values: drawn }, { name: "Thrown", values: { ...thrown, pushed: 0, pulled: 0 } }] },
+    { ...lever, id: "inside_lever", name: "Inside lever", body: "lever_in", states: [{ name: "Level", action: "Let go", values: { inside: 0 } }, { name: "Turned", action: "Turn and push", values: { inside: 1, ...drawn } }] },
+    { ...lever, id: "outside_lever", name: "Outside lever", body: "lever_out", states: [{ name: "Level", action: "Let go", values: { outside: 0 } }, { name: "Turned", action: "Turn and pull", values: { outside: 1 } }] },
+    // Each turn of a lever starts its wait again, before the leaf answers. It holds back for anyone near.
+    { ...answer, id: "closer", name: "Closer", returnAfterSeconds: 4, clearMm: 400, states: [{ name: "Shuts the door", values: { open: 0, past: 0, waits: 0 } }, { name: "Waits", values: { waits: 1 } }, { name: "Waits again", values: { waits: 1 } }] },
+    { ...answer, id: "swing", name: "Door", states: [{ name: "Held by the bolt", values: { ...thrown, open: 0 } }, { name: "Shut", values: { open: 0 } }, { name: "Open", values: away }, { name: "Open still", values: away }] },
+    { id: "thumbturn", name: "Thumbturn", trigger: "use", body: "thumb", seconds: 0.9, states: THUMBTURN_STATES },
+    { id: "key", name: "Key", trigger: "use", body: "key", signal: "link_key", seconds: 0.7, states: KEY_STATES },
+    keyHome(0.7),
   ];
   const elbow = spindle.x + mainArm;
   return partDefinition("Door hardware", {
     typeName: "Working door with mortise lock", category: "generic", description: "A hinged door whose lock, bolt and closer move together. Made-up sizes, no product.",
     typeParams: [], typeValues: {}, connectors: [], geometry: [], symbol: SWING, tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "door-hardware-1" }, materials: FINISHES,
     instanceParams: [
-      share("inside", "Inside lever"), share("outside", "Outside lever"), share("bolt", "Deadbolt"), share("key", "Key"),
-      share("pushed", "Pushed open from inside"), share("pulled", "Pulled open from outside"), ...linkParams("door"),
-      worked("wish", "How far someone would have it open", "number", "max(pushed,pulled)"),
-      worked("bolt_cmd", "Bolt, once the leaf is home", "number", "max(0,(bolt-0.45)/0.55,bolt*(1-20*wish))"),
-      worked("leaf_turn", "Leaf open", "angle", `${openDeg}*max(0,(wish-0.05)/0.95)*max(0,1-bolt/0.45)`),
-      ...LOCK_FORMULAS("bolt_cmd", `if(${gone}<0.8,0,8.5-0.75*max(0,${gone}-30))`),
+      share("inside", "Inside lever"), share("outside", "Outside lever"), share("bolt", "Deadbolt"), share("missed", "Deadbolt thrown with the door open"), turnOfKey, spun,
+      share("open", "Pushed or pulled open"), share("past", "Latch already past the strike"), share("waits", "Closer waiting"),
+      text("link_lever", "Levers open the leaf (one name for each door)", "door levers"), text("link_key", "Key turns", "door key"),
+      HAND_FORMULA,
+      worked("free", "Latch out of the strike's way", "number", `max(${part(`(hand_back-${LOCK_MM.latchTravel - DOOR_MM.gap})/${DOOR_MM.gap}`)},${part("(past-0.02)/0.03")})`),
+      worked("wish", "How far the leaf has gone", "number", "open*free"),
+      worked("rests", "Bolt out in front of the strike", "number", "min(missed,bolt)"),
+      worked("out", "Bolt, as far as the leaf lets it out", "number", `max(rests,(bolt-rests)*${part("1-20*wish")}*${part("1-20*rests")})`),
+      worked("leaf_turn", "Leaf open", "angle", `max(${AJAR_DEG}*${part("(rests-0.06)/0.3")},${openDeg}*max(0,(open-0.05)/0.95)*free)`),
+      ...LOCK_FORMULAS("out", `if(${gone}<0.8,0,17.2-1.27*max(0,${gone}-29))`),
     ],
     interactions,
     model: { ...mechanism("working_door", [
       { id: "ground", name: "Frame", solids: frame() },
       { id: "leaf", name: "Leaf", solids: leafBody(), moves: { kind: "revolute", along: "z", at: [pin.x, pin.y, 0], by: "-leaf_turn" } },
-      ...lockWorks({ x: hub, y: CASE_Y, z, scale: 1, on, faces: { outside: -CASE_Y, inside: thickness - CASE_Y }, standOff: 38, cover: "part.dark" }),
+      ...lockWorks({ x: hub, y: CASE_Y, z, scale: 1, on, faces: { outside: -CASE_Y, inside: thickness - CASE_Y }, standOff: 38, cover: "part.dark", key: [
+        { axis: "y", from: -8, to: 8, outline: disc(hub, z + BOLT_UP, 9), material: "part.satin" },
+        { axis: "y", from: -6, to: 0, outline: disc(hub, z + BOLT_UP, 22), material: "part.brass" },
+        { axis: "x", from: hub - 1.2, to: hub + 1.2, outline: box(-26, z + BOLT_UP - 4, -8, z + BOLT_UP + 4), material: "part.satin" },
+        { axis: "x", from: hub - 1.2, to: hub + 1.2, outline: disc(-36, z + BOLT_UP, 13), holes: [disc(-42, z + BOLT_UP, 3.5)], material: "part.satin" },
+      ] }),
       {
         id: "cylinder", name: "Cylinder and kick plate", on, solids: [
           { axis: "y", from: 0, to: CASE_Y, outline: disc(hub, z + BOLT_UP, 13), holes: [disc(hub, z + BOLT_UP, 9.6)], material: "part.brass" },
           { axis: "y", from: thickness, to: thickness + 1.2, outline: box(-420, 40, 420, 290), material: "part.satin" },
-        ],
-      },
-      {
-        id: "key", name: "Key", on, moves: { kind: "revolute", along: "y", at: [hub, 0, z + BOLT_UP], by: "360*key" }, solids: [
-          { axis: "y", from: -8, to: 8, outline: disc(hub, z + BOLT_UP, 9), material: "part.satin" },
-          { axis: "y", from: -6, to: 0, outline: disc(hub, z + BOLT_UP, 22), material: "part.brass" },
-          { axis: "x", from: hub - 1.2, to: hub + 1.2, outline: box(-26, z + BOLT_UP - 4, -8, z + BOLT_UP + 4), material: "part.satin" },
-          { axis: "x", from: hub - 1.2, to: hub + 1.2, outline: disc(-36, z + BOLT_UP, 13), holes: [disc(-42, z + BOLT_UP, 3.5)], material: "part.satin" },
         ],
       },
       {
@@ -460,16 +533,21 @@ export const BIG_LOCK = { scale: 4, hubHeight: 1150 } as const;
 export function bigLock(): PartTypeDefinition {
   const { scale: k, hubHeight: z } = BIG_LOCK;
   const y = -(CASE.deep / 2) * k;
-  const shelf = z + k * (CASE.bottom - 10);
+  const shelf = z + k * (CASE.bottom - 10), up = z + k * BOLT_UP;
   const holes = [box(y + k * 4.5, z + k * 5, y + k * 22, z + k * 31), box(y + k * 4.5, z + k * 77, y + k * 22, z + k * 107)];
   return partDefinition("Door hardware", {
     typeName: "Mortise lock, four times size", category: "generic", description: "The working door's lock enlarged, with a clear cover. Made-up sizes, no product.",
     typeParams: [], typeValues: {}, connectors: [], geometry: [], symbol: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "door-hardware-1" }, materials: FINISHES,
-    instanceParams: [share("inside", "Inside lever"), share("outside", "Outside lever"), share("bolt", "Deadbolt", 1), ...LOCK_FORMULAS("bolt", "0")],
+    instanceParams: [share("inside", "Inside lever"), share("outside", "Outside lever"), share("bolt", "Deadbolt", 1), turnOfKey, spun, text("link_key", "Key turns", "big lock key"), HAND_FORMULA, ...LOCK_FORMULAS("bolt", "0")],
     interactions: [
-      { id: "inside_lever", name: "Inside lever", trigger: "use", body: "lever_in", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", action: "Let go", values: { inside: 0 } }, { name: "Turned", action: "Turn", values: { inside: 1, ...drawn } }] },
+      { id: "inside_lever", name: "Inside lever", trigger: "use", body: "lever_in", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", action: "Let go", values: { inside: 0 } }, { name: "Turned", action: "Turn", values: { inside: 1, bolt: 0 } }] },
       { id: "outside_lever", name: "Outside lever", trigger: "use", body: "lever_out", seconds: 1.1, returnAfterSeconds: 0.9, states: [{ name: "Level", action: "Let go", values: { outside: 0 } }, { name: "Turned", action: "Turn", values: { outside: 1 } }] },
-      { id: "thumbturn", name: "Thumbturn", trigger: "use", body: "thumb", seconds: 1.2, states: [{ name: "Drawn", action: "Draw the bolt", values: drawn }, { name: "Thrown", action: "Throw the bolt", values: thrown }] },
+      { id: "thumbturn", name: "Thumbturn", trigger: "use", body: "thumb", seconds: 1.2, states: [{ name: "Drawn", action: "Draw the bolt", values: { bolt: 0 } }, { name: "Thrown", action: "Throw the bolt", values: { bolt: 1 } }] },
+      { id: "key", name: "Key", trigger: "use", body: "key", signal: "link_key", seconds: 1.6, states: [
+        { name: "Thrown", action: "Throw the bolt", values: { bolt: 1 } }, { name: "Turned to draw", action: "Draw the bolt", values: { bolt: 0, ...turned(-1) } },
+        { name: "Drawn", action: "Draw the bolt", values: { bolt: 0 } }, { name: "Turned to throw", action: "Throw the bolt", values: { bolt: 1, ...turned(1) } },
+      ] },
+      keyHome(1.6),
     ],
     model: mechanism("big_lock", [
       {
@@ -483,7 +561,11 @@ export function bigLock(): PartTypeDefinition {
           { axis: "x", from: k * 74.5, to: k * 106, outline: box(y - k * 3, shelf, y + k * 5, z + k * 146), material: "part.frame" },
         ],
       },
-      ...lockWorks({ x: 0, y, z, scale: k, faces: { outside: 0, inside: CASE.deep }, standOff: 14, cover: "part.glass", bare: true }),
+      ...lockWorks({ x: 0, y, z, scale: k, faces: { outside: 0, inside: CASE.deep }, standOff: 14, cover: "part.glass", bare: true, key: [
+        { axis: "y", from: y - 14 * k, to: y - 1.6 * k, outline: disc(0, up, 9 * k), material: "part.brass" },
+        { axis: "x", from: -1.2 * k, to: 1.2 * k, outline: box(y - 20 * k, up - 4 * k, y - 14 * k, up + 4 * k), material: "part.satin" },
+        { axis: "x", from: -1.2 * k, to: 1.2 * k, outline: disc(y - 30 * k, up, 12 * k), holes: [disc(y - 36 * k, up, 3 * k)], material: "part.satin" },
+      ] }),
     ], []),
   });
 }
@@ -502,15 +584,17 @@ export interface HardwareAnswer {
   readonly leafDeg: number;
 }
 
-/** What each lever does to the door, latched and bolted: the values its own interactions set, put through its own formulas. */
-export function doorAnswers(def: PartTypeDefinition = workingDoor()): readonly HardwareAnswer[] {
-  const uses = def.interactions ?? [];
-  return uses.filter((use) => use.id.endsWith("_lever")).flatMap((use) => [false, true].map((bolted): HardwareAnswer => {
-    const heard = uses.filter((other) => other.trigger === "signal" && other.signal === use.signal);
-    const values: Record<string, ParamValue> = Object.assign({ bolt: bolted ? 1 : 0 }, ...[use, ...heard].map(({ states }) => states?.at(-1)?.values ?? {}));
-    return {
-      control: use.name, bolted, leafDeg: workedValue(def, values, "leaf_turn"),
-      latchMm: LOCK_MM.latchTravel - workedValue(def, values, "latch_back"), boltMm: LOCK_MM.boltTravel - workedValue(def, values, "bolt_back"),
-    };
+/** What each lever does to the door, latched and bolted: used as in a walk, then the door's own formulas at where everything is on its way to. */
+export function doorAnswers(definition: PartTypeDefinition = workingDoor()): readonly HardwareAnswer[] {
+  const levers = (definition.interactions ?? []).filter(({ id }) => id.endsWith("_lever"));
+  return levers.flatMap((use) => [false, true].map((bolted): HardwareAnswer => {
+    const play = new PartPlay(() => ({ definition, values: { bolt: bolted ? 1 : 0 } }), () => ["door"]);
+    play.use("door", use.id);
+    const values = Object.fromEntries(definition.instanceParams.flatMap(({ name }) => {
+      const goal = play.goalOf("door", name);
+      return goal === undefined ? [] : [[name, goal]];
+    }));
+    const read = (name: string) => workedValue(definition, values, name);
+    return { control: use.name, bolted, leafDeg: read("leaf_turn"), latchMm: LOCK_MM.latchTravel - read("latch_back"), boltMm: LOCK_MM.boltTravel - read("bolt_back") };
   }));
 }
