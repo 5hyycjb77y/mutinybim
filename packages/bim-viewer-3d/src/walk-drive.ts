@@ -190,6 +190,7 @@ export class DrivenPart {
   /** Take stock of what is around it before the first move. */
   start(near: (radius: number) => THREE.Object3D[]): void {
     this.state = { ...this.state, speedMmPerSec: 0 };
+    this.against = null;
     this.lookRound(near);
   }
 
@@ -284,6 +285,22 @@ export class DrivenPart {
     this.travel = { ...this.travel, rolledMm: this.travel.rolledMm + Math.sign(x * Math.cos(along) + y * Math.sin(along)) * Math.hypot(x, y) };
   }
 
+  /** A redraw or a control changed the geometry while stopped. Retry the rejected step without moving. */
+  recheckStop(near: (radius: number) => THREE.Object3D[]): void {
+    const { against, met } = this;
+    if (!against) return;
+    this.against = null;
+    if (!met || !this.guard) return;
+    if ("found" in against) {
+      const found = this.guarded(met.to, met.from);
+      if (found && found.obstacleId === against.found.obstacleId && found.piece === against.found.piece && found.share === against.found.share) {
+        this.against = { found };
+      }
+    } else if (!this.clearAt(met.to, near(this.reach())) && this.struck) {
+      this.against = { hit: this.struck };
+    }
+  }
+
   /** The floor under it, to tell others. */
   floorNow(): DriveFloor {
     return { backMm: this.floor.back / MM, frontMm: this.floor.front / MM };
@@ -340,10 +357,10 @@ export class DrivenPart {
   }
 
   /** On a slope it leans, and the check is only for a level drive. */
-  private guarded(pose: DrivePose): DriveStop | null {
+  private guarded(pose: DrivePose, from: DrivePose = this.last): DriveStop | null {
     const { front, back } = this.floor;
     if (!this.guard || Math.abs(front - back) > LEVEL_M) return null;
-    return this.guard(this.last, pose, Math.round(((front + back) / 2 / MM) * 100) / 100);
+    return this.guard(from, pose, Math.round(((front + back) / 2 / MM) * 100) / 100);
   }
 
   /** Whether anyone is in the way from the last place it fitted to `pose`. The end of a long boom goes far in a small turn. */

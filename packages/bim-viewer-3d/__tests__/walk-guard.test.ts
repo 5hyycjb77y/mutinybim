@@ -57,7 +57,7 @@ function meshOf(solid: Solid): THREE.Mesh {
   return mesh;
 }
 
-type Key = "W" | "A" | "S" | "D" | "R" | "Space";
+type Key = "W" | "A" | "S" | "D" | "R" | "F" | "Space";
 /** The forklift at the origin facing +y, someone beside it, and things placed in front. */
 function yard(things: Record<string, { readonly at: readonly [number, number]; readonly type: PartTypeDefinition }>, guarded = true) {
   stopAll();
@@ -157,6 +157,34 @@ describe("driving with Moves", () => {
     expect(says()).toBeNull();
   });
 
+  it("keeps a stop after an unrelated redraw but clears it when the rail moves away while idle", () => {
+    const { tick, pose, says, move } = yard({ ...G450, ...boxed("AWAY", [9000, 0, 0, 100, 100, 100]) });
+    tick(4, "W");
+    const stopped = pose();
+    expect(says()).toContain("Carriage meets RAIL-A");
+    move("away", 8000, 0);
+    tick(0.5);
+    expect(says()).toContain("Carriage meets RAIL-A");
+    move("rail-a", 0, 7130);
+    tick(0.5);
+    expect(pose()).toEqual(stopped);
+    expect(says()).toBeNull();
+  });
+
+  it.each(["R", "F"] as const)("rechecks the carriage when %s moves it clear without driving", (key) => {
+    // A 15 mm bar fits the 45 mm gap between fork tops and carriage bottom.
+    const { tick, pose, says } = yard(boxed("BAR", [0, 6960, key === "R" ? 480 : 1400, 100, 60, 15]));
+    if (key === "F") tick(1, "R");
+    tick(4, "W");
+    expect(says()).toContain("Carriage meets BAR");
+    const stopped = pose();
+    tick(0.1, key);
+    expect(says()).toContain("Carriage meets BAR");
+    tick(0.9, key);
+    expect(pose()).toEqual(stopped);
+    expect(says()).toBeNull();
+  });
+
   it("stops at a thin rail that the walk's look around passes through", () => {
     const thin = boxed("THIN", [0, 6960, 480, 3000, 60, 60]);
     const alone = yard(thin, false);
@@ -183,10 +211,13 @@ describe("driving with Moves", () => {
   });
 
   it("says where it stopped, and no more, at something Moves can't read exactly", () => {
-    const { tick, says, pose } = yard({ "POST-1": { at: [0, 6000], type: post(200) } });
+    const { tick, says, pose, move } = yard({ "POST-1": { at: [0, 6000], type: post(200) } });
     tick(4, "W");
     expect(pose().xMm).toBeLessThan(5000);
     expect(says()).toBe("Get off · Stopped at POST-1. Moves can't say exactly where they touch");
+    move("post-1", 9000, 6000);
+    tick(0.5);
+    expect(says()).toBeNull();
   });
 
   it("names nothing on an open floor, and drives there as it does without Moves", () => {

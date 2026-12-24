@@ -1,4 +1,4 @@
-import { DEFAULT_DRIVE_FORWARD_DEG, driveOf, elementValues, mountPoint, partToWorld, type DrivePose, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
+import { DEFAULT_DRIVE_FORWARD_DEG, driveOf, elementsOfKind, mountPoint, partToWorld, type DrivePose, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { moveHeldPieces } from "./move-held-part";
 import { bodyReader, nonphysical } from "./moves";
@@ -63,7 +63,7 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
   if (part?.kind !== "part" || type?.kind !== "part_type") return null;
   const { definition } = type, drive = driveOf(definition), up = mountPoint(part.mount, [0, 0, 1]);
   if (!drive || up[2] !== 1) return null;
-  const read = bodyReader(model, elementValues(model.elements));
+  const read = bodyReader(model, elementsOfKind(model.elements, "level"));
 
   const forward = (drive.forwardDeg ?? DEFAULT_DRIVE_FORWARD_DEG) * Math.PI / 180;
   const [fx, fy] = mountPoint(part.mount, [Math.cos(forward), Math.sin(forward), 0]);
