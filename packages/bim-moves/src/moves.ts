@@ -16,7 +16,7 @@ export interface StraightMove {
   partId: string; kind: "slide" | "unsupported"; localAxis: Vec3; fromMm: number; toMm: number;
 }
 /** Host-independent order: the basis hash must not depend on the runtime's locale collation. */
-const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+export const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export interface MoveUncertainty {
   readonly obstacleId: string;
   readonly reason: string;
@@ -45,13 +45,13 @@ export interface MoveAnswer {
   coverage: { id: string; grade: "exact" | "outer" | "unknown" | "reference"; reason: string }[];
   basis: { modelId: string; revision: number; moveKey: string; geometryKey: string; contact: "closed"; toleranceMm: 0 };
 }
-export function isMoveAnswerCurrent(a: MoveAnswer, b: MoveAnswer): boolean {
+export function isMoveAnswerCurrent(a: Pick<MoveAnswer, "basis">, b: Pick<MoveAnswer, "basis">): boolean {
   return a.basis.modelId === b.basis.modelId && a.basis.revision === b.basis.revision &&
     a.basis.moveKey === b.basis.moveKey && a.basis.geometryKey === b.basis.geometryKey;
 }
 type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unknown" | "reference"; reason: string; residency?: unknown };
 const unknown = (reason: string, residency?: unknown): Body => ({pieces: [], grade: "unknown", reason, residency});
-const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
+export const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
 const valid = (c: Convex) => c.points.length >= 4 && c.normals.length >= 3 && c.edges.length >= 3 && [...c.points,...c.normals,...c.edges].every(finite);
 function parts(pieces: readonly Convex[], grade: "exact" | "outer", reason: string): Body {
   return pieces.length && pieces.every(valid) ? {pieces, grade, reason} : unknown("invalid-or-empty-solid");
@@ -59,7 +59,7 @@ function parts(pieces: readonly Convex[], grade: "exact" | "outer", reason: stri
 function translate(c: Convex, direction: P3, s: number): Convex {
   return {...c, points:c.points.map(p => p3(p.x + s*direction.x, p.y + s*direction.y, p.z + s*direction.z))};
 }
-function axisOf(part: PartInstance, local: Vec3): P3 | null {
+export function axisOf(part: PartInstance, local: Vec3): P3 | null {
   const [a,b,c] = mountPoint(part.mount,local), n = Math.hypot(a,b,c);
   if (!Number.isFinite(n) || n === 0) return null;
   const xy = partToWorld({position:{x:0,y:0}, rotationDeg:part.rotationDeg},{x:a/n,y:b/n});
@@ -278,7 +278,7 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
 
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
-function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
+export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined) {
   const obstacleBodies: [string, Body][]=[];
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Multiple levels can share a display name. Never choose one by insertion order.
@@ -318,6 +318,11 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const massing=native.filter(e=>e.kind==="site" && e.visualContext?.surroundingMassing?.length)
     .map(e=>({id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}));
   const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
+  return { moving, obstacleBodies, basis, note, massing, coverage };
+}
+
+function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
+  const { moving, obstacleBodies, basis, note, massing, coverage } = moveScene(model, spec, links, movers);
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
     prefix:{distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:spec.partId}]},firstContactMm:null,clearBeforeMm:0,
