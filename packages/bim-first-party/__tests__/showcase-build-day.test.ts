@@ -36,6 +36,20 @@ it("stands on ground of its own, whole parts and all", () => {
   expect(model.elements[asElementId(BUILD_DAY_GROUP)]).toMatchObject({ entry: { defaultVisibility: "hide" } });
 });
 
+it("paints each crew's number on the two broad sides of its board", () => {
+  const model = showcase();
+  for (const n of [1, 2, 3, 4]) {
+    const { definition } = part(model, `showcase-build-day-sign-${n}`);
+    const board = definition.geometry.find((shape) => shape.kind === "box" && shape.material === "part.board");
+    if (board?.kind !== "box") throw new Error("no board");
+    // Front and back are a part's ends along x. Its sides, along y, are left and right.
+    expect(Number(board.size[0])).toBeGreaterThan(Number(board.size[1]));
+    const { textures } = definition.materials?.find(({ id }) => id === "part.board") ?? {};
+    expect(textures?.faces).toEqual(["left", "right"]);
+    expect(textures?.paint?.color?.marks).toContainEqual(expect.objectContaining({ kind: "text", text: String(n) }));
+  }
+});
+
 it("parks two machines from other sheets with nothing wrong, and no hand can set off what the game sends them", () => {
   const model = showcase();
   for (const { partId } of [crane, digger]) {
