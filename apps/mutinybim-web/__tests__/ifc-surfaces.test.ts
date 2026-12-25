@@ -56,6 +56,25 @@ test("a copy cannot inherit Main and revocation, version changes or errors relea
   expect(await unavailable("m-a", allow)).toMatchObject({ sources: [], note: expect.stringContaining("unverified") });
 });
 
+test.each<[string, "current" | readonly string[] | undefined, IfcReference[]]>([
+  ["Main", undefined, []],
+  ["a copy", "current", []],
+  ["a copy with stale pins", ["old"], [fixture("arch")]],
+])("revoking access during the list withholds the IFC registration on %s", async (_name, expected, refs) => {
+  let granted = true;
+  const list = jest.fn(async () => { granted = false; return refs; });
+  const read = jest.fn(async () => ({ elements: [], skipped: 0 }));
+  const load = hostedSurfaces(list, read);
+  const revoked = await load("m-1", async () => granted, undefined, expected);
+  expect(list).toHaveBeenCalledWith("m-1");
+  expect(revoked).toEqual({ sources: [], note: expect.stringContaining("unverified") });
+
+  const admitted = await load("m-1", allow, undefined, expected);
+  if (refs.length) expect(admitted.currentRevisions).toHaveLength(1);
+  else expect(admitted).toMatchObject({ sources: [], note: null, registrationEmpty: true });
+  expect(read).not.toHaveBeenCalled();
+});
+
 test("only a registration that was read and is empty says a hosted model has no links", async () => {
   const id = "00000000-0000-4000-8000-000000000001";
   const { versions: [version], ...link } = fixture("arch");
@@ -96,6 +115,49 @@ test("only a registration that was read and is empty says a hosted model has no 
   sendUpload(Response.json([]));
   expect(await adding).toBeNull();
   expect(await references.surfaces("m-1", allow)).toEqual(none);
+});
+
+test.each([false, true])("a link that begins while the empty inventory is being read prevents attestation (finishes first = %s)", async finishesFirst => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  let listStarted = () => {}, finishList = (_: Response) => {};
+  let uploadStarted = () => {}, finishUpload = (_: Response) => {};
+  const listing = new Promise<void>(done => { listStarted = done; });
+  const listReply = new Promise<Response>(done => { finishList = done; });
+  const finding = new Promise<void>(done => { uploadStarted = done; });
+  const uploadReply = new Promise<Response>(done => { finishUpload = done; });
+  let first = true;
+  const backend = { url: "https://example.test", secretKey: "test", fetchImpl: async (url: unknown) => {
+    if (String(url).includes("/web_ifc_references?")) {
+      if (!first) return Response.json([]);
+      first = false;
+      listStarted();
+      return listReply;
+    }
+    if (!String(url).includes("/storage_uploads?")) return new Response("", { status: 404 });
+    uploadStarted();
+    return uploadReply;
+  } };
+  const db = webRest(backend), managed = managedFiles(backend);
+  const references = ifcReferences(db, createUploads(db, { id: "test", managed }), managed);
+  const reading = references.surfaces("m-1", allow);
+  await listing;
+  const adding = references.change("m-1", "u-1", "A", { action: "link", label: "Arch", discipline: "architecture", fileId: id }, allow);
+  await finding;
+  if (finishesFirst) {
+    finishUpload(Response.json([]));
+    await adding;
+  }
+  finishList(Response.json([]));
+  const raced = await reading;
+  const other = await references.surfaces("m-2", allow);
+  if (!finishesFirst) {
+    finishUpload(Response.json([]));
+    await adding;
+  }
+  expect(await references.surfaces("m-1", allow)).toMatchObject({ registrationEmpty: true });
+  expect(other).toMatchObject({ registrationEmpty: true });
+  expect(raced).not.toHaveProperty("registrationEmpty");
+  expect(raced.note).toContain("unverified");
 });
 
 test("the viewer's synthetic studio wall is recentered, rotated, translated and measured in host mm", async () => {

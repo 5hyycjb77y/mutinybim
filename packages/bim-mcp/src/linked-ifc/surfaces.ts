@@ -94,9 +94,9 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       const snapshot = JSON.stringify(refs);
       // The caller can pin an entire current registration. Never use a pin as
       // an object key or let it select a subset of the obstacles.
-      // A stale pin gets the registration it must name instead. The caller was admitted above,
-      // and a report on Main shows the same revisions.
+      // Access can change during the list. Recheck before returning even a stale pin's replacement revisions.
       if (expected && expected !== "current" && !matchesRegistration(model, refs, expected)) {
+        if (!await allowed()) return unavailable;
         return { ...unavailable, currentRevisions: refs.map(ref => sourceRevision(model, ref)) };
       }
       const verify = async () => {
@@ -141,7 +141,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       }
       const guard = expected ? { verify } : {};
       // An empty registration is evidence too. On a copy it must stay empty through approval.
-      if (!refs.length) return { sources, ...guard, note: null, registrationEmpty: true };
+      if (!refs.length) return await allowed() ? { sources, ...guard, note: null, registrationEmpty: true } : unavailable;
       if (!await verify()) return unavailable;
       if (faceCount) return { sources, ...guard, ...(samples ? { samples } : {}), note:
         `Linked IFC: ${count} indexed, ${skipped} skipped. ${faceCount} roof/slab faces available for straight-run hard clashes, static clearance zones and stated host elevations. Other clash checks use bounds. Verify openings and partial samples.` };
