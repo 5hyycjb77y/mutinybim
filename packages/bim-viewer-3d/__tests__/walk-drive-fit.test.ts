@@ -143,10 +143,9 @@ function yard(things: readonly THREE.Mesh[], { floor = [FLOOR()], type = TRUCK, 
       return Math.hypot(to.xMm - from.xMm, to.yMm - from.yMm);
     },
     redraw: () => { draw(); walk.invalidateColliders(); play.redraw(walk); },
-    /** How far what is drawn of it goes into any of these blocks, and past where one it rolls over would be, millimetres. */
+    /** How far what is drawn of it, over the 120 it rolls over, goes into any of these blocks, millimetres. */
     deepest: (into: readonly THREE.Mesh[] = things) => {
-      const at = driven(), ends = [at["floor"], at["drawn"]] as const;
-      const below = Math.max(0, ends[0].front - ends[1].front, ends[0].back - ends[1].back);
+      const at = driven();
       const home = at.carry.clone().invert();
       let deep = 0;
       for (const mesh of play.root.children as THREE.Mesh[]) {
@@ -156,7 +155,7 @@ function yard(things: readonly THREE.Mesh[], { floor = [FLOOR()], type = TRUCK, 
         const own = new THREE.Matrix4().multiplyMatrices(home, mesh.matrixWorld);
         for (const piece of pieceBoxes(mesh.geometry)) {
           const box = piece.clone().applyMatrix4(own);
-          box.min.y = Math.max(box.min.y, 0.12 + 2 * below);
+          box.min.y = Math.max(box.min.y, 0.12);
           if (box.isEmpty()) continue;
           for (const thing of into) deep = Math.max(deep, overlap(box, at.carry, thing));
         }
@@ -252,6 +251,61 @@ describe("what a truck has stopped at", () => {
     expect(y.pose().xMm).toBeLessThan(9500);
     expect(y.deepest()).toBeLessThan(DEEP);
     expect(y.goes(2, "S")).toBeGreaterThan(2000);
+  });
+});
+
+describe("a kerb by a step or on a ramp", () => {
+  /** A slab this much higher from 6 m ahead. */
+  const step = (up: number) => [FLOOR(), block([14, up, 12], [13, up / 2, 0])];
+
+  it.each([[0.3, "on its own"], [0.45, "on its own"], [0.6, "with Moves"], [0.8, "with Moves"], [1, "on its own"], [1, "with Moves"]])("never holds a truck that climbs a step to a wheel stop %d m past its edge, %s", (past, how) => {
+    const stop = block([0.1, 0.14, 1.8], [6 + past, 0.11 + 0.07, 0]);
+    for (const keys of [["S"], ["S", "A"]] as const) {
+      const y = yard([stop], { floor: step(0.11), guarded: how === "with Moves" });
+      let deep = 0;
+      y.watched(() => { deep = Math.max(deep, y.deepest()); });
+      y.tick(4, "W");
+      y.tick(1, "Space");
+      expect(y.pose().xMm).toBeLessThan(6000 + past * 1000);
+      expect(y.goes(2, ...keys)).toBeGreaterThan(2000);
+      expect(deep).toBeLessThan(DEEP);
+    }
+  });
+
+  it.each([[0.03, 0.14], [0.03, 0.25], [0.09, 0.14], [0.11, 0.125], [0.11, 0.16], [0.11, 0.18]])("stops it with a step %d m up and a kerb %d m high, wherever the kerb is, and lets it back away", (up, high) => {
+    for (const i of count(12)) {
+      const past = 0.2 + 0.2 * i;
+      const y = yard([block([0.1, high, 6], [6 + past, up + high / 2, 0])], { floor: step(up) });
+      let deep = 0;
+      y.watched(() => { deep = Math.max(deep, y.deepest()); });
+      y.tick(4, "W");
+      y.tick(1, "Space");
+      const far = y.pose().xMm < 6000 + past * 1000 ? y.goes(2, "S") : 0;
+      expect([past, far > 2000, deep < DEEP]).toEqual([past, true, true]);
+    }
+  });
+
+  it.each([0.08, 0.12, 0.2])("stops the forks of a truck going up a grade of %d at one over 120 high, and lets it roll over a lower one", (grade) => {
+    const kerb = (high: number) => { const mesh = block([0.1, high, 6], [12, 12 * grade + high / 2, 0]); mesh.rotation.x = Math.atan(grade); return mesh; };
+    for (const high of [0.09, 0.13, 0.15, 0.18]) {
+      const y = yard([kerb(high)], { floor: [sloped([80, 80], [0, 0], grade)] });
+      let deep = 0, was = 0, slowed = false;
+      y.watched(() => { const now = y.pose().speedMmPerSec; deep = Math.max(deep, y.deepest()); slowed ||= now < was; was = now; });
+      y.tick(4, "W");
+      expect(deep).toBeLessThan(DEEP);
+      if (high < 0.12) expect([y.pose().xMm > 15_000, slowed]).toEqual([true, false]);
+      else expect(y.pose().xMm).toBeLessThan(11_950 - 1850);
+    }
+  });
+
+  it.each([0.13, 0.19, 0.2, 0.21, 0.3])("stops lowered forks at one %d m high, though its face is drawn as two triangles", (high) => {
+    for (const i of count(8)) {
+      const face = 11.95 + 0.013 * i;
+      const y = yard([block([0.1, high, 6], [face + 0.05, high / 2, 0.2 * i])]);
+      y.tick(4, "W");
+      // The tips are 2,000 ahead of its middle.
+      expect(face * 1000 - y.pose().xMm).toBeGreaterThan(2000 - 21);
+    }
   });
 });
 
@@ -398,12 +452,29 @@ function scene(any: () => number): { readonly floor: THREE.Mesh[]; readonly thin
   return { floor, things };
 }
 
+/** Kerbs, wheel stops and low walls on a step, on a ramp and past its top. */
+function kerbs(any: () => number): { readonly floor: THREE.Mesh[]; readonly things: THREE.Mesh[] } {
+  const from = (low: number, high: number) => low + (high - low) * any();
+  const start = from(2.5, 5), step = any() < 0.5, grade = from(0.05, 0.2), long = from(3, 8), up = from(0.03, 0.115);
+  const lean = Math.atan(grade), along = long * Math.cos(lean), top = step ? up : long * Math.sin(lean);
+  const floor = step ? [FLOOR(), block([14, up, 30], [start + 7, up / 2, 0])]
+    : [FLOOR(), sloped([long, 30], [start + along / 2, top / 2], grade), block([14, top, 30], [start + along + 7, top / 2, 0])];
+  const things = Array.from({ length: 5 }, () => {
+    const past = from(0.2, 6), high = [0.1, 0.125, 0.14, 0.16, 0.2, 0.3, 1][Math.floor(any() * 7)] ?? 0.14, sits = step ? up : Math.min(top, past * grade);
+    const kerb = block([[0.02, 0.1, 0.3][Math.floor(any() * 3)] ?? 0.1, high, from(0.5, 6)], [start + past, sits + high / 2, from(-2, 2)]);
+    if (!step && past < along) kerb.rotation.x = lean;
+    else if (any() < 0.3) kerb.rotation.y = from(-0.8, 0.8);
+    return kerb;
+  });
+  return { floor, things };
+}
+
 const DRIVES: readonly (readonly Key[])[] = [["W"], ["S"], ["W", "A"], ["W", "D"], ["S", "A"], ["S", "D"]];
 
 /** Drive about at random. Everything that goes wrong, in words. */
-function wander(seed: number, legs = 14): string[] {
+function wander(seed: number, around = scene, legs = 14): string[] {
   const any = seeded(seed), wrong: string[] = [];
-  const { floor, things } = scene(any);
+  const { floor, things } = around(any);
   const y = yard(things, { floor });
   // Where nothing would move it at all, it gets 4 mm of play. Placed in something, it may go through that to get out.
   const allowed = y.deepest() > 1 ? Infinity : DEEP + 4;
@@ -460,5 +531,10 @@ describe("a driver who does anything at all", () => {
   // Each of the long ones once held the truck for good, or let it in too deep.
   it.each([[1, 2, 3], [53, 145, 206], [212, 240, 276], [352, 2005, 2254], [3070, 38, 52]])("is never held for good, or let into anything, with seeds %d, %d and %d", (...seeds) => {
     expect(seeds.flatMap((seed) => wander(seed))).toEqual([]);
+  });
+
+  // The first held the truck before, and the second let a kerb in too deep.
+  it.each([[11, 144, 1], [2, 3, 4], [5, 6, 7]])("nor by kerbs on steps and ramps, with seeds %d, %d and %d", (...seeds) => {
+    expect(seeds.flatMap((seed) => wander(seed, kerbs))).toEqual([]);
   });
 });

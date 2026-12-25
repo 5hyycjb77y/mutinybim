@@ -9,9 +9,9 @@ import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
 import { depthIn, hasTriangles, trianglesIn, type DrawnTriangle } from "./walk-touch";
 
 const MM = 0.001;
-/** A driven part rolls up or down this much at once: a threshold, a ramp's start. More is a kerb or an edge. */
+/** A driven part rolls down this much at once, and more is an edge. A floor this much higher than where it was placed is still the one it stands on. */
 const STEP_M = 0.2;
-/** What stands no higher than this over the floor it rolls over, and a ramp. */
+/** What stands no higher than this over the floor it rolls over and up onto: a threshold, a ramp's start. */
 const LOW_M = 0.12;
 /** A body may be this far into what it brushes past, and a thin one a quarter of its own thickness. */
 const TOUCH_M = 0.02;
@@ -107,19 +107,19 @@ interface Skin { readonly box: THREE.Box3; readonly over: THREE.Box3 | null }
 /**
  * A body as it meets things: in from its faces, so what it only brushes past
  * isn't in its way. This comes from the body alone, so it is the same while it
- * rolls, stands, settles or is worked. Below `low` it rolls over things, so a
+ * rolls, stands, settles or is worked. Below `LOW_M` it rolls over things, so a
  * body that is all below meets only what stands up past there: `over` it, as
  * well as in it. A face that a control sends up or down meets things where it
  * is drawn, a little further in from its sides, and the top of what goes up is
  * looked at however low it is.
  */
-function skin(body: THREE.Box3, low: number, sent?: Sent): Skin {
+function skin(body: THREE.Box3, sent?: Sent): Skin {
   const { min, max } = body;
   const [x, y, z] = body.getSize(SIZE).toArray().map((long, axis) => Math.min(TOUCH_M, long / 4) + (axis !== 1 && (sent?.up || sent?.down) ? Math.min(LEANS_M, long / 8) : 0)) as [number, number, number];
   const top = max.y - (sent?.up ? Math.min(UNDER_M, y) : y);
-  const under = min.y + (sent?.down ? Math.min(UNDER_M, y) : y), tested = sent?.up ? Math.min(low, max.y - y) : low;
+  const under = min.y + (sent?.down ? Math.min(UNDER_M, y) : y), tested = sent?.up ? Math.min(LOW_M, max.y - y) : LOW_M;
   const between = (foot: number, head: number) => new THREE.Box3(new THREE.Vector3(min.x + x, foot, min.z + z), new THREE.Vector3(max.x - x, head, max.z - z));
-  return top < tested ? { box: between(under, top), over: between(low, low + LOW_M) } : { box: between(Math.max(under, tested), top), over: null };
+  return top < tested ? { box: between(under, top), over: between(LOW_M, 2 * LOW_M) } : { box: between(Math.max(under, tested), top), over: null };
 }
 
 /** Rays round the edge of a box and across it, from its foot to its top: the first thing they hit, and how far into the box the deepest hit is. */
@@ -349,7 +349,7 @@ export class DrivenPart {
   putHere(things: readonly THREE.Object3D[]): void {
     const { carry, unframe } = this;
     const toBodies = unframe.clone().multiply(carry.clone().invert());
-    for (const { mesh, boxes } of trianglesIn(this.pieces().map((body) => skin(body, LOW_M).box), toBodies, things)) this.putRound.set(mesh, new Set([...this.putRound.get(mesh) ?? [], ...boxes]));
+    for (const { mesh, boxes } of trianglesIn(this.pieces().map((body) => skin(body).box), toBodies, things)) this.putRound.set(mesh, new Set([...this.putRound.get(mesh) ?? [], ...boxes]));
   }
 
   /** How far from its middle anything it could touch in one step can be. */
@@ -534,7 +534,8 @@ export class DrivenPart {
     const easing: Stand = { pose: this.last, drawn: { ...this.drawn }, floor: { ...this.floor }, bodies: this.pieces() };
     let met = this.rollsInto(easing, { ...easing, pose, floor }, near);
     // Its drawing eases after the floor: from above on the way down a ramp, and from below on the way back. Only that is in its way, so it goes level with the floor.
-    const level = met !== null && !(sameEnds(easing.drawn, easing.floor) && sameEnds(easing.floor, floor)) && !this.rollsInto(easing, { ...easing, pose, floor, drawn: floor }, near);
+    const settled: Stand = { ...easing, drawn: easing.floor };
+    const level = met !== null && !(sameEnds(easing.drawn, easing.floor) && sameEnds(easing.floor, floor)) && !this.rollsInto(settled, { ...settled, pose, floor, drawn: floor }, near);
     if (level) met = null;
     if (met) this.stop(this.wayTo(this.last, pose), met.thing);
     if (met) this.met ??= { from: this.last, to: pose, by: { hit: met.hit } };
@@ -614,7 +615,8 @@ export class DrivenPart {
     if (this.floating) return { ...this.floor };
     const front = this.floorAt(pose, this.front, 0, near);
     const back = front === null ? null : this.floorAt(pose, this.back, 0, near);
-    return front === null || back === null ? null : { front, back };
+    // Up on something its bodies can't roll over, it could get off it neither way.
+    return front === null || back === null || front - this.floor.front > LOW_M || back - this.floor.back > LOW_M ? null : { front, back };
   }
 
   /** How far ahead of `from` a pose is, in metres. Negative behind it. */
@@ -654,7 +656,7 @@ export class DrivenPart {
       else if (met?.known) {
         this.inside.set(met.thing, Infinity);
         continue;
-      } else if (met && caught && this.touched(this.pieces().map((body) => skin(body, LOW_M).box), near).has(caught.thing)) this.inside.set(caught.thing, Infinity);
+      } else if (met && caught && this.touched(this.pieces().map((body) => skin(body).box), near).has(caught.thing)) this.inside.set(caught.thing, Infinity);
       return met;
     }
   }
@@ -672,7 +674,7 @@ export class DrivenPart {
   /** Forget what was put in it once it is clear of that. */
   private comeClear(near: THREE.Object3D[]): void {
     if (this.inside.size === 0 && this.putRound.size === 0) return;
-    const still = this.touched([skin(this.pieces().reduce((all, box) => all.union(box), new THREE.Box3()), LOW_M).box.expandByScalar(PLAY_M)], near);
+    const still = this.touched([skin(this.pieces().reduce((all, box) => all.union(box), new THREE.Box3())).box.expandByScalar(PLAY_M)], near);
     for (const things of [this.inside, this.putRound]) for (const thing of things.keys()) if (!still.has(thing)) things.delete(thing);
   }
 
@@ -692,24 +694,27 @@ export class DrivenPart {
   private comesInto(from: Stand, to: Stand, near: THREE.Object3D[], sent: readonly Sent[] = [], answered?: (piece: number, thing: DrawnTriangle) => boolean): Met | null {
     const [intoFrom, intoTo] = [this.sceneTo(from.pose, from.drawn), this.sceneTo(to.pose, to.drawn)];
     const moves = new THREE.Matrix4().multiplyMatrices(intoTo, intoFrom.clone().invert());
-    const low = to.bodies.map((body) => this.rollsOver(body, from, to));
     const skinAt = (i: number, share: number) => {
       const [a, b] = [from.bodies[i], to.bodies[i]];
-      return a && b ? skin(share === 0 ? a : share === 1 ? b : boxBetween(a, b, share), low[i] ?? LOW_M, sent[i]) : null;
+      return a && b ? skin(share === 0 ? a : share === 1 ? b : boxBetween(a, b, share), sent[i]) : null;
     };
     const round = (from: THREE.Box3 | null | undefined, to: THREE.Box3 | null | undefined) => (from?.clone().applyMatrix4(moves) ?? new THREE.Box3()).union(to ?? new THREE.Box3());
     // Round the whole way of each body, and round what stands over a low one.
     const ways = to.bodies.map((_, i) => { const [a, b] = [skinAt(i, 0), skinAt(i, 1)]; return { box: round(a?.box, b?.box), over: a?.over && b?.over ? round(a.over, b.over) : null }; });
     const counts = this.inside.size === 0 ? near : near.filter((object) => this.inside.get(object) !== Infinity);
-    const found = trianglesIn(ways.map(({ box }) => box), intoTo, counts).flatMap((triangle) => {
+    const lows = ways.flatMap(({ over }, body) => (over ? [{ body, over }] : []));
+    const all = trianglesIn([...ways.map(({ box }) => box), ...lows.map(({ over }) => over)], intoTo, counts);
+    const tall = new Map(lows.map(({ body, over }, n) => [body, all.filter((triangle) => triangle.boxes.includes(ways.length + n) && steep(triangle) && this.deep(triangle, over, intoTo) > 0)]));
+    const standing = new Map([...tall].map(([body, over]) => [body, new Set(over.map(({ mesh }) => mesh))]));
+    const found = all.flatMap((triangle) => {
       const boxes = triangle.boxes.filter((i) => {
         const way = ways[i];
         // Up against it is not in it.
-        return way !== undefined && this.deep(triangle, way.box, intoTo) > SAME_M && (!way.over || (steep(triangle) && this.deep(triangle, way.over, intoTo) > 0)) && !answered?.(i, triangle) && !this.putRound.get(triangle.mesh)?.has(i);
+        return way !== undefined && this.deep(triangle, way.box, intoTo) > SAME_M && (!way.over || (steep(triangle) && standing.get(i)?.has(triangle.mesh))) && !answered?.(i, triangle) && !this.putRound.get(triangle.mesh)?.has(i);
       });
       return boxes.length > 0 ? [{ ...triangle, boxes }] : [];
     });
-    return (found.length > 0 ? this.goesDeeper(from, to, found, skinAt, from.bodies === to.bodies && alongOneAxis(moves), sent.length === 0) : null)
+    return (found.length > 0 ? this.goesDeeper(from, to, found, tall, skinAt, from.bodies === to.bodies && alongOneAxis(moves), sent.length === 0) : null)
       ?? this.raysInto(from, to, skinAt, counts, sent.length === 0);
   }
 
@@ -718,13 +723,23 @@ export class DrivenPart {
     return depthIn(box, LOCAL[0].copy(a).applyMatrix4(into), LOCAL[1].copy(b).applyMatrix4(into), LOCAL[2].copy(c).applyMatrix4(into));
   }
 
-  /** The first of these triangles, all near its way, that a body comes newly into or deeper into. `swept`: near its way is on it. */
-  private goesDeeper(from: Stand, to: Stand, found: readonly DrawnTriangle[], skinAt: (body: number, share: number) => Skin | null, swept: boolean, keep: boolean): Met | null {
+  /**
+   * The first of these triangles, all near its way, that a body comes newly
+   * into or deeper into. `tall`: what stands up over each low body. A face is
+   * two triangles or more, and the one over it need not be the one in it.
+   * `swept`: near its way is on it.
+   */
+  private goesDeeper(from: Stand, to: Stand, found: readonly DrawnTriangle[], tall: ReadonlyMap<number, readonly DrawnTriangle[]>, skinAt: (body: number, share: number) => Skin | null, swept: boolean, keep: boolean): Met | null {
     const met = ({ mesh, faceIndex, corners: [a, b, c] }: DrawnTriangle, known: boolean, body: number): Met => ({ known, body, thing: mesh, hit: { distance: 0, point: new THREE.Triangle(a, b, c).getMidpoint(new THREE.Vector3()), object: mesh, faceIndex } });
-    const deep = (triangle: DrawnTriangle, { box, over }: Skin, into: THREE.Matrix4) => (over && !(steep(triangle) && this.deep(triangle, over, into) > 0) ? 0 : this.deep(triangle, box, into));
+    // Each body on the way, with the meshes that stand up over a low one there.
+    const bodyAt = (i: number, share: number, into: THREE.Matrix4) => {
+      const own = skinAt(i, share), over = own?.over;
+      return own && { box: own.box, over: over ? new Set((tall.get(i) ?? []).filter((triangle) => this.deep(triangle, over, into) > 0).map(({ mesh }) => mesh)) : null };
+    };
+    const deep = (triangle: DrawnTriangle, { box, over }: NonNullable<ReturnType<typeof bodyAt>>, into: THREE.Matrix4) => (over && !over.has(triangle.mesh) ? 0 : this.deep(triangle, box, into));
     const bodies = [...new Set(found.flatMap(({ boxes }) => boxes))];
     const start = this.sceneTo(from.pose, from.drawn);
-    const boxes = new Map(bodies.map((i) => [i, skinAt(i, 0)]));
+    const boxes = new Map(bodies.map((i) => [i, bodyAt(i, 0, start)]));
     const inMesh = new Map<THREE.Mesh, number>();
     // How deep each is in each body, whatever stands over a low one.
     const depths = found.map((triangle) => triangle.boxes.map((i) => { const own = boxes.get(i); return own ? this.deep(triangle, own.box, start) : 0; }));
@@ -748,7 +763,7 @@ export class DrivenPart {
     for (let look = 1; look <= looks; look++) {
       const share = look / looks;
       const into = this.sceneTo(share === 1 ? to.pose : partWay(from.pose, to.pose, share), between(from.drawn, to.drawn, share));
-      const there = new Map(bodies.map((i) => [i, skinAt(i, share)]));
+      const there = new Map(bodies.map((i) => [i, bodyAt(i, share, into)]));
       for (const { triangle, most, into: bodies } of could) {
         for (const i of bodies) {
           const own = there.get(i);
@@ -773,13 +788,6 @@ export class DrivenPart {
       }
     }
     return far;
-  }
-
-  /** How high above the heights it is drawn on a body rolls over things. Going up a step or a ramp, its drawing is still below the floor. */
-  private rollsOver({ min, max }: THREE.Box3, from: Stand, to: Stand): number {
-    let below = 0;
-    for (const { drawn, floor } of [from, to]) for (const x of [min.x, max.x]) below = Math.max(below, this.heightAt(floor, x) - this.heightAt(drawn, x));
-    return LOW_M + below;
   }
 
   /** The scene to where its bodies are square, exactly as it is drawn at `pose` on these heights. */
