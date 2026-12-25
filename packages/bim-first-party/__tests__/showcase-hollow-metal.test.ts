@@ -6,7 +6,7 @@ import {
   type Command, type DrawingItem, type ModelState, type Revision,
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
-import { HOLLOW_METAL_BODY, HOLLOW_METAL_DEFAULT, hollowMetalDetail, type HollowMetalOpening } from "@permitzip/bim-pack-architecture";
+import { HOLLOW_METAL_BODY, HOLLOW_METAL_DEFAULT, hollowMetalDetail, hollowMetalPieceTypes, type HollowMetalOpening } from "@permitzip/bim-pack-architecture";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { installFirstPartyAddOns } from "../src";
 import { HOLLOW_METAL_GROUP, HOLLOW_METAL_HOLE_GROUP, SHOWCASE_HOLLOW_METAL, showcaseHollowMetalSheet } from "../src/seed/showcase-hollow-metal";
@@ -158,6 +158,27 @@ it("places every piece on the cut list, as many as it says", () => {
   expect(counts).toEqual({ "HM-1-HJ": 1, "HM-1-SJ": 1, "HM-1-HD": 1, "HM-1-P1": 3, "HM-1-P2": 1, "HM-1-P3": 1, "HM-1-S1": 6, "HM-1-S2": 2, "HM-1-A1": 8, "HM-1-A2": 2 });
   const svg = printed(asDrawn());
   for (const text of ["CUT LIST, ONE HM-1 FRAME", "Hinge plate", "Stud clip", "206.6", "Hinge plate shim", "164, 336, 989, 1161, 1814, 1986", "351.5 from hinge-side end"]) expect(svg).toContain(text);
+});
+
+it("lists only its own frame's pieces once another frame's are placed beside them", () => {
+  const listed = (model: ModelState) => {
+    const view = model.elements[views.cut];
+    if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("no cut list");
+    const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId: view.id, revision: model.revision }).rows();
+    return Array.from<unknown>(rows.values.get(rows.columns.find((c) => c.heading === "MARK")?.id ?? "")?.values ?? []);
+  };
+  const own = listed(asDrawn());
+  expect(own).toHaveLength(10);
+  const detail = hollowMetalDetail({ ...HOLLOW_METAL_DEFAULT, mark: "EX-HM7" });
+  if (!detail.ok) throw new Error("no second frame");
+  const second = hollowMetalPieceTypes(detail.detail);
+  expect(second.length).toBeGreaterThan(0);
+  const both = withUpgradePolicy(() => true, () => second.reduce<ModelState>((model, { mark, definition }) => {
+    const result = executeCommand(model, commandSchema.parse({ type: "place_part", partId: `second-${mark}`, typeId: `second-type-${mark}`, partType: definition, levelId: "L1", position: SHOWCASE_HOLLOW_METAL.origin, mark }));
+    if (!result.ok) throw new Error(result.error.message);
+    return result.model;
+  }, { ...asDrawn(), revision: (asDrawn().revision + 1) as Revision }));
+  expect(listed(both)).toEqual(own);
 });
 
 it("stays off every other sheet, and never draws the hole in its wall", () => {

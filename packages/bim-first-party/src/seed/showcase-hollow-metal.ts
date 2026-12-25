@@ -432,7 +432,7 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
       walkProfile: ON_FOOT,
     },
     { type: "set_view_properties", viewId: VIEW.walk, props: { ...show, visualStyle: "shaded_edges" } },
-    { type: "create_view", viewId: VIEW.cut, name: "Cut list", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...HOLLOW_METAL_CUT_LIST, name: `CUT LIST, ONE ${opening.mark} FRAME` } } },
+    { type: "create_view", viewId: VIEW.cut, name: "Cut list", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...HOLLOW_METAL_CUT_LIST, name: `CUT LIST, ONE ${opening.mark} FRAME`, filters: [...HOLLOW_METAL_CUT_LIST.filters, { path: "type_mark", op: "contains", value: `${opening.mark}-` }] } } },
 
     { type: "create_sheet", sheetId, number: "G-458", name: "HOLLOW METAL FRAME, SHOP DRAWING", discipline: "general", group: "Coordination", sortOrder: 8458 },
     { type: "place_viewport", viewportId: "vp-g458-elevation", sheetId, viewId: VIEW.elevation, center: { x: h === 1 ? 114 : 131, y: 158 }, scale: 10 },
