@@ -77,7 +77,7 @@ function Standings({ people, counters }: { readonly people: ReturnType<typeof st
   )
 }
 
-function Playing({ view, onPlay, onEnd }: { readonly view: WalkGameView; readonly onPlay: (() => void) | null; readonly onEnd: () => void }) {
+function Playing({ view, playable, onPlay, onEnd }: { readonly view: WalkGameView; readonly playable: readonly WalkGame['roles'][number][]; readonly onPlay: (role: string) => void; readonly onEnd: () => void }) {
   const { status, role, seat, lastPenalty, said, others, waits } = view
   // What this person has of their own, in a game that keeps people's apart.
   const own = seat === null ? undefined : status.each?.[seat]
@@ -125,7 +125,8 @@ function Playing({ view, onPlay, onEnd }: { readonly view: WalkGameView; readonl
       </CardContent>
       <CardFooter>
         {role === null && others > 0 && !waits
-          ? onPlay && <Button size="sm" onClick={onPlay}>Play</Button>
+          // Someone who walks in halfway picks a role too. If it fills up first they get one that is free.
+          ? playable.map(({ id, name }) => <Button key={id} size="sm" className="max-w-full" onClick={() => onPlay(id)}><span className="truncate">Play {name}</span></Button>)
           : <Button size="sm" variant="ghost" onClick={onEnd}>{others > 0 ? 'Sit out' : 'Stop game'}</Button>}
       </CardFooter>
     </Card>
@@ -201,7 +202,7 @@ export function WalkGameHud({ viewer, game, viewId, units }: { readonly viewer: 
       </Card>
     )
   } else if (view.status.phase === 'playing') {
-    body = <Playing view={view} onPlay={playable[0] ? () => begin(playable[0]?.id ?? null) : null} onEnd={end} />
+    body = <Playing view={view} playable={playable} onPlay={begin} onEnd={end} />
   } else {
     const { status } = view
     const late = status.objectives.filter((o) => o.late).length

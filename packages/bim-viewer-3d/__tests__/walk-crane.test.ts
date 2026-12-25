@@ -105,7 +105,7 @@ function yard(things: Readonly<Record<string, Box>>, values: Readonly<Record<str
   tick(0.5);
   const at = (name: string) => play.play.valuesOf("crane")[name] ?? CRANE.instanceParams.find((p) => p.name === name)?.default;
   return {
-    tick, eye: () => camera.position, says: () => play.current()?.text ?? null, off: () => play.use(walk, camera) !== null && play.driving() === null,
+    tick, eye: () => camera.position, offers: () => play.current()?.name ?? null, says: () => play.current()?.text ?? null, off: () => play.use(walk, camera) !== null && play.driving() === null,
     pose: () => play.said()?.drive?.pose ?? { xMm: NaN, yMm: NaN, headingDeg: NaN },
     at: (name: string) => Number(at(name)),
   };
@@ -159,6 +159,22 @@ describe("driving the crane", () => {
     expect(at("rolled")).toBeCloseTo(pose().xMm % pitch, 0);
     tick(0.5, "A");
     expect(at("steer")).toBe(1);
+  });
+});
+
+describe("getting on the crane", () => {
+  it("is offered where the crane stands, not on the ground under its boom", () => {
+    const { tick, eye, offers, off } = yard({ AWAY: [30_000, 0, 0, 30_100, 100, 100] });
+    expect(off()).toBe(true);
+    // Under the beam, which hangs well overhead, and halfway back to the tracks.
+    for (const ahead of [craneRadiusMm(60) / 1000, craneRadiusMm(60) / 2000 + 2]) {
+      eye().set(0, 1.65, -ahead);
+      tick(0.3);
+      expect(offers()).toBeNull();
+    }
+    eye().set(1.2, 1.65, -0.9);
+    tick(0.3);
+    expect(offers()).toBe("Crawler crane");
   });
 });
 

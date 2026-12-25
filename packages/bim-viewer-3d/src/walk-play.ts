@@ -330,9 +330,9 @@ class Rig {
     return box;
   }
 
-  boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[] {
+  boxes(sceneToFrame: THREE.Matrix4, skip?: ReadonlySet<string>): THREE.Box3[] {
     const to = new THREE.Matrix4();
-    return [...this.bodies.values()].map((meshes) => meshes.reduce((box, mesh) => {
+    return [...this.bodies].filter(([id]) => !skip?.has(id)).map(([, meshes]) => meshes.reduce((box, mesh) => {
       const uncarried = this.uncarried.get(mesh);
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       const { boundingBox } = mesh.geometry;

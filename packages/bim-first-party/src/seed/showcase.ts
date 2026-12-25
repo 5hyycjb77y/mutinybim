@@ -212,6 +212,7 @@ import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
 import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
 import { showcaseHollowMetalSheet } from "./showcase-hollow-metal";
+import { showcaseBuildDaySheet } from "./showcase-build-day";
 import { showcaseCrawlerCraneSheet } from "./showcase-crawler-crane";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
@@ -8564,6 +8565,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHollowMetalSheet());
   // G-459: a crawler crane to drive and work, with one steel beam to set.
   m = runCmds(m, showcaseCrawlerCraneSheet());
+  // G-460: a small shop that four crews finish together, with those machines parked beside it, while a script changes its wall.
+  m = runCmds(m, showcaseBuildDaySheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());
