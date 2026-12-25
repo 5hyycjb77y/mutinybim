@@ -131,6 +131,8 @@ const JUMP_EARLY_SECONDS = 0.12;
 /** The part of a landing's speed the knees take, and the most they take: a jump bends them about 6 cm, a long drop 12 cm. */
 const KNEES = 0.8;
 const MAX_KNEES_MPS = 6;
+/** The lowest eyes a shared walk carries. Someone shorter bends their knees less, and never to below this. */
+const LOWEST_EYE_M = 0.1;
 /** Reaching a sprint, and the wider view that goes with it. */
 const SPRINT_RATE = 10;
 const SPRINT_VIEW_RATE = 8;
@@ -1034,7 +1036,8 @@ export class GameWalkController {
   private bendKnees(fellMps: number): void {
     if (this.crouched || this.reducedMotion?.matches) return;
     this.landing = true;
-    this.eyeSpeed -= KNEES * Math.min(fellMps, MAX_KNEES_MPS);
+    const height = THREE.MathUtils.clamp((this.config.eyeHeightM - LOWEST_EYE_M) / (DEFAULT_GAME_WALK_CONFIG.eyeHeightM - LOWEST_EYE_M), 0, 1);
+    this.eyeSpeed -= KNEES * Math.min(fellMps, MAX_KNEES_MPS) * height;
   }
 
   /** Cast from the previous position to the new head or foot, including any slide in plan. */
@@ -1252,6 +1255,8 @@ export class GameWalkController {
     }
 
     if (this.modelChanged) this.keepClear(camera.position);
+    // Being moved clear of something is not pace.
+    const { x: fromX, z: fromZ } = camera.position;
 
     // Measure each step from the actual support. The smoothed eye can lag
     // several risers behind while sprinting or on a slow frame.
@@ -1313,7 +1318,7 @@ export class GameWalkController {
     }
 
     // Drifting into a wall ends there: past its corner they don't set off again.
-    if (drifting) this.velocity.set((camera.position.x - prevX) / dt, 0, (camera.position.z - prevZ) / dt);
+    if (drifting) this.velocity.set((camera.position.x - fromX) / dt, 0, (camera.position.z - fromZ) / dt);
 
     this.climbRest = Math.max(0, this.climbRest - dt);
     this.sinceHoldLook += dt;

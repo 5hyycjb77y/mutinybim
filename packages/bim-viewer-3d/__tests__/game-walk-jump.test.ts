@@ -32,9 +32,10 @@ function rig(walls: readonly THREE.Mesh[] = []) {
   return { camera, walk, key, run, jump, airborne };
 }
 
+const { matchMedia } = window;
 let last: ReturnType<typeof rig> | null = null;
 const start = (walls?: readonly THREE.Mesh[]) => (last = rig(walls));
-afterEach(() => { for (const code of ["KeyW", "KeyS", "ShiftLeft", "KeyC", "Space"]) last?.key("keyup", code); last?.walk.stop(); last = null; jest.restoreAllMocks(); });
+afterEach(() => { for (const code of ["KeyW", "KeyS", "ShiftLeft", "KeyC", "Space"]) last?.key("keyup", code); last?.walk.stop(); last = null; window.matchMedia = matchMedia; });
 
 it("keeps its way through a jump when the keys come up, and stops once it lands", () => {
   const { key, run, jump, airborne } = start();
@@ -115,12 +116,42 @@ it("bends the knees on landing, deeper from higher, and stands up again without 
 });
 
 it("lands level for someone who asks for less motion, and while crouched", () => {
-  jest.spyOn(window, "matchMedia").mockReturnValue(Object.assign(Object.create(window.matchMedia("print")) as MediaQueryList, { matches: true }));
+  const less = Object.assign(Object.create(window.matchMedia("print")) as MediaQueryList, { matches: true });
+  window.matchMedia = () => less;
   const { walk, run, jump } = start();
   let low = Infinity;
   jump();
   run(1.5, () => { low = Math.min(low, walk.pose()?.eyeHeight ?? 0); });
   expect(low).toBe(1.65);
+});
+
+it.each([0.1, 0.15, 0.4])("bends short knees less, so eyes %s m up stay where a shared walk can carry them", (eyeM) => {
+  const { walk, run, jump } = start();
+  walk.setEyeHeight(eyeM, eyeM);
+  run(2);
+  let low = Infinity;
+  jump();
+  run(1.5, () => { low = Math.min(low, walk.pose()?.eyeHeight ?? 0); });
+  walk.launch(9);
+  run(3, () => { low = Math.min(low, walk.pose()?.eyeHeight ?? 0); });
+  expect(low).toBeGreaterThanOrEqual(0.1 - 1e-9);
+});
+
+it("isn't thrown by being moved out of something built around them in mid-air", () => {
+  const built: THREE.Mesh[] = [];
+  const { camera, walk, run, jump, airborne } = start(built);
+  jump();
+  run(0.08);
+  expect(airborne()).toBe(true);
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 6, 0.4), new THREE.MeshBasicMaterial());
+  wall.position.set(0, 3, -0.3);
+  walk.modelChanging();
+  built.push(wall);
+  run(1 / FPS);
+  const moved = camera.position.clone();
+  expect(moved.z).toBeGreaterThan(0.1);
+  run(0.5);
+  expect(Math.hypot(camera.position.x - moved.x, camera.position.z - moved.z)).toBeLessThan(0.001);
 });
 
 it("takes a jump pressed just before landing, and forgets one pressed too early", () => {
