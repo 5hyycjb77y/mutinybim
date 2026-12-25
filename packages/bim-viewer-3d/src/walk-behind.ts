@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { WALK_VIEW_KEY } from "@permitzip/bim-kernel/walk-keys";
 import type { WalkInteraction } from "@permitzip/bim-sync";
-import type { GameWalkController } from "./game-walk";
+import { POINT_REACH_M, type GameWalkController } from "./game-walk";
 import type { WalkAvatars } from "./walk-avatars";
 import { walkerAccent } from "./walk-colors";
 import { Reach, type Figure } from "./walk-figure";
@@ -46,6 +46,9 @@ const SHADOW_M = 0.42;
 const SHADOW_FROM_M = 12;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
+/** As far from the middle as the dot goes, and how near its spot a surface may be without hiding it. */
+const AIM_EDGE = 0.94;
+const AIM_CLEAR_M = 0.05;
 const LEVEL = new THREE.Quaternion();
 
 const eased = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds);
@@ -56,6 +59,14 @@ export interface WalkSelf {
   readonly id: string;
   readonly name: string;
 }
+
+/** Where in the drawn picture the walker aims: from its middle, -1 to 1 right and down. Not `seen` when that spot is outside the picture or behind something. */
+export interface WalkAim {
+  readonly x: number;
+  readonly y: number;
+  readonly seen: boolean;
+}
+const MIDDLE: WalkAim = { x: 0, y: 0, seen: true };
 
 /** What someone at the wheel drives: how far round it reaches, and whether they stand to it. */
 export interface Riding {
@@ -98,6 +109,8 @@ export class WalkBehind {
   private readonly root = new THREE.Group();
   private readonly blob = shadow();
   private readonly listeners = new Set<(on: boolean) => void>();
+  private readonly aims = new Set<(aim: WalkAim) => void>();
+  private dot = MIDDLE;
   private readonly lessMotion = typeof window !== "undefined" && typeof window.matchMedia === "function"
     ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
@@ -186,6 +199,19 @@ export class WalkBehind {
     return () => this.listeners.delete(listener);
   }
 
+  /** Told where the walker aims, now and as it changes. */
+  onAim(listener: (aim: WalkAim) => void): () => void {
+    listener(this.dot);
+    this.aims.add(listener);
+    return () => this.aims.delete(listener);
+  }
+
+  private tellAim(next: WalkAim): void {
+    if (next.seen === this.dot.seen && Math.abs(next.x - this.dot.x) < 1e-3 && Math.abs(next.y - this.dot.y) < 1e-3) return;
+    this.dot = next;
+    for (const listener of this.aims) listener(next);
+  }
+
   name(self: WalkSelf): void {
     if (self.id === this.self.id && self.name === this.self.name) return;
     this.self = self;
@@ -202,6 +228,7 @@ export class WalkBehind {
     this.figure = null;
     this.wears = null;
     this.root.visible = this.blob.visible = false;
+    this.tellAim(MIDDLE);
   }
 
   private dress(seconds: number): Figure {
@@ -336,9 +363,11 @@ export class WalkBehind {
     this.blob.material.opacity = 0.42 / (1 + 0.8 * high);
   }
 
-  /** Draw this frame from behind them. `restore` gives the walk its eyes back. */
-  place(camera: THREE.PerspectiveCamera): void {
-    if (this.away || !this.root.visible) return;
+  /** Draw this frame from behind them. `restore` gives the walk its eyes back. Without a walker nothing has moved, and the dot stays where it is. */
+  place(camera: THREE.PerspectiveCamera, walker: GameWalkController | undefined, planes: readonly THREE.Plane[]): void {
+    if (this.away) return;
+    if (!this.root.visible) return this.tellAim(MIDDLE);
+    const at = walker && (walker.aimedAt(planes) ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(POINT_REACH_M).add(camera.position));
     this.away = true;
     this.eyes.position.copy(camera.position);
     this.eyes.quaternion.copy(camera.quaternion);
@@ -346,6 +375,15 @@ export class WalkBehind {
     camera.position.copy(this.spot);
     camera.quaternion.copy(this.turn);
     camera.updateMatrixWorld();
+    if (!at) return;
+    const way = at.clone().sub(this.spot);
+    const ahead = way.dot(camera.getWorldDirection(new THREE.Vector3())) > 0;
+    const { x, y } = ahead ? at.project(camera) : { x: 0, y: 1 };
+    this.tellAim({
+      x: THREE.MathUtils.clamp(x, -AIM_EDGE, AIM_EDGE),
+      y: THREE.MathUtils.clamp(-y, -AIM_EDGE, AIM_EDGE),
+      seen: Math.max(Math.abs(x), Math.abs(y)) < AIM_EDGE && !walker.firstHit(way, Math.max(0, way.length() - AIM_CLEAR_M), { near: camera.near, planes }),
+    });
   }
 
   /** Where the walker sees from, whatever the frame is drawn from. */
@@ -364,6 +402,7 @@ export class WalkBehind {
   dispose(): void {
     this.stop();
     this.listeners.clear();
+    this.aims.clear();
     this.root.removeFromParent();
     this.blob.removeFromParent();
     this.blob.geometry.dispose();

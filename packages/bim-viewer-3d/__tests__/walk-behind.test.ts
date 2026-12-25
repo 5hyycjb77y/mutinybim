@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { WalkInteraction } from "@permitzip/bim-sync";
 import { GameWalkController } from "../src/game-walk";
 import { WalkAvatars } from "../src/walk-avatars";
-import { WalkBehind } from "../src/walk-behind";
+import { WalkBehind, type WalkAim } from "../src/walk-behind";
 
 const DT = 1 / 60;
 
@@ -27,10 +27,11 @@ function rig(walls: readonly THREE.Mesh[] = []) {
   const hands: { used?: WalkInteraction } = {};
   const run = (seconds: number, see?: () => void) => {
     for (let i = 0; i < Math.round(seconds / DT); i++) {
-      walk.step(DT);
-      if (behind.step(DT, walk, camera, null, hands.used)) changes.count++;
+      const walked = walk.step(DT);
+      const asked = behind.step(DT, walk, camera, null, hands.used);
+      if (asked) changes.count++;
       const eye = camera.position.clone();
-      behind.place(camera);
+      behind.place(camera, walked || asked ? walk : undefined, []);
       drawn.at.copy(camera.position);
       camera.getWorldDirection(drawn.looks);
       behind.restore(camera);
@@ -117,6 +118,67 @@ it("keeps what they aim at in the middle of the picture", () => {
   const ahead = new THREE.Raycaster(drawn.at, drawn.looks).intersectObject(target)[0]?.point;
   const aimed = new THREE.Raycaster(camera.position, camera.getWorldDirection(new THREE.Vector3())).intersectObject(target)[0]?.point;
   expect(ahead && aimed && ahead.distanceTo(aimed)).toBeLessThan(0.02);
+});
+
+describe("the dot", () => {
+  const box = (w: number, h: number, d: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial());
+    mesh.position.set(0, y, z);
+    return mesh;
+  };
+  const dotted = (walls: readonly THREE.Mesh[]) => {
+    const { camera, behind, drawn, run, walk } = start(walls);
+    const aim: { now?: WalkAim } = {};
+    behind.onAim((next) => { aim.now = next; });
+    expect(aim.now).toEqual({ x: 0, y: 0, seen: true });
+    behind.set(true);
+    run(3);
+    /** Where the picture shows what is pointed at. */
+    const shown = () => {
+      const lens = camera.clone();
+      lens.position.copy(drawn.at);
+      lens.lookAt(drawn.at.clone().add(drawn.looks));
+      lens.updateMatrixWorld();
+      return walk.aimedAt([])?.project(lens);
+    };
+    return { aim, behind, run, shown };
+  };
+
+  it("sits on a far spot, which is not in the middle", () => {
+    const { aim, behind, run, shown } = dotted([box(8, 3, 0.1, 1.5, -40)]);
+    expect(aim.now?.y).toBeLessThan(-0.01);
+    expect(aim.now?.y).toBeCloseTo(-(shown()?.y ?? NaN), 2);
+    expect(aim.now?.seen).toBe(true);
+    behind.set(false);
+    run(0.1);
+    expect(aim.now).toEqual({ x: 0, y: 0, seen: true });
+  });
+
+  it("says so when something hides the spot from behind that their own eyes see past", () => {
+    const beam = box(2, 0.12, 0.12, 1.84, -1);
+    const far = box(8, 3, 0.1, 1.5, -4);
+    expect(dotted([far, beam]).aim.now?.seen).toBe(false);
+    last?.behind.dispose();
+    last?.walk.stop();
+    expect(dotted([far]).aim.now?.seen).toBe(true);
+  });
+
+  it("looks for its spot only while something moves", () => {
+    const { run } = dotted([box(8, 3, 0.1, 1.5, -40)]);
+    run(3);
+    const looks = jest.spyOn(last!.walk, "aimedAt");
+    run(1);
+    expect(looks).not.toHaveBeenCalled();
+    press("KeyW");
+    run(0.5);
+    expect(looks.mock.calls.length).toBeGreaterThan(20);
+  });
+
+  it("stays in the picture when the spot is above it", () => {
+    const { aim } = dotted([wall(0.45)]);
+    expect(aim.now?.seen).toBe(false);
+    expect(Math.abs(aim.now?.y ?? 9)).toBeLessThanOrEqual(0.94);
+  });
 });
 
 it("never looks through a wall behind them, and is their own eyes where there is no room", () => {

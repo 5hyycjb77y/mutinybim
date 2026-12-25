@@ -216,3 +216,17 @@ test('a view that lets walkers carry a flashlight shows it to a guest, with a bu
   expect(screen.getByTestId('walk-controls-hud')).not.toHaveTextContent('Flashlight')
   expect(screen.queryByRole('button', { name: 'Light', hidden: true })).toBeNull()
 })
+
+test('the dot goes where the walker aims, and is hollow when that is out of sight', () => {
+  const { viewer, as3d } = viewerWith()
+  let aim: (at: { x: number; y: number; seen: boolean }) => void = nothing
+  Object.assign(viewer, { onWalkAim: (listen: typeof aim) => { aim = listen; return nothing } })
+  render(<Page viewer={as3d} alone />)
+  fireEvent.click(screen.getByRole('button', { name: 'Walk' }))
+  const dot = screen.getByTestId('walk-aim')
+  aim({ x: 0.5, y: -0.2, seen: true })
+  expect(dot).toHaveStyle({ left: '75%', top: '40%' })
+  expect(dot).toHaveAttribute('data-seen', 'true')
+  aim({ x: 0, y: -0.94, seen: false })
+  expect(dot).toHaveAttribute('data-seen', 'false')
+})

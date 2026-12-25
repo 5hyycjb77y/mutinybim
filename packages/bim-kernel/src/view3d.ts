@@ -132,8 +132,8 @@ export function walkerWriteRefusal(next: { readonly walkProfile?: WalkProfile | 
 /** A page from before startBehind reads the same body and keeps its own camera choice. */
 export function lowerWalkBehindForOlderPeer(el: BimElement): BimElement {
   if (el.kind !== "view" || el.props?.walkProfile?.startBehind === undefined) return el;
-  const { startBehind: _startBehind, ...walkProfile } = el.props.walkProfile;
-  return { ...el, props: { ...el.props, walkProfile } };
+  const { walkProfile: { startBehind: _startBehind, ...body }, ...props } = el.props;
+  return { ...el, props: Object.keys(body).length ? { ...props, walkProfile: body } : props };
 }
 
 /** The saved-3D-view fields a view record carries (restore and undo take them back). */

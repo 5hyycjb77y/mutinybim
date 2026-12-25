@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { DEFAULT_SETTINGS, VIEW_WALK_BEHIND_FEATURE, asRevision, walkProfileSchema, type Actor, type Command, type ViewElement, type Changeset } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, VIEW_WALK_BEHIND_FEATURE, asRevision, lowerWalkBehindForOlderPeer, toDocumentRecord, walkProfileSchema, type Actor, type Command, type ViewElement, type Changeset } from "@permitzip/bim-kernel";
 import { clientProtocol, InMemoryBranchHost, PROTOCOL_FEATURES, serverProtocol, type ServerMessage } from "../src";
 
 const a: Actor = { id: "avery", name: "Avery", kind: "human" };
@@ -11,6 +11,13 @@ const walk = { x: 4, y: 0, z: -8, yaw: 1.6, pitch: -.2, eyeHeight: 1.2 };
 function profile(el: unknown) {
   return (el as ViewElement | null | undefined)?.props?.walkProfile;
 }
+
+it("leaves an older page no walk profile when the entry camera was all it said", () => {
+  const props = { level: "Level 1", walkProfile: { startBehind: true } };
+  const view = { id: "v", kind: "view", props } as unknown as ViewElement;
+  expect(lowerWalkBehindForOlderPeer(view)).toEqual({ ...view, props: { level: "Level 1" } });
+  expect(profile(lowerWalkBehindForOlderPeer({ ...view, props: { ...props, walkProfile: { ...legacyProfile, startBehind: true } } } as ViewElement))).toEqual(legacyProfile);
+});
 
 it("holds back a new entry camera while older pages are present, lowers the saved preference for a late old page and keeps both walking", async () => {
   const host = await InMemoryBranchHost.start({ modelId: "walk", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS });
@@ -76,6 +83,24 @@ it("holds back a new entry camera while older pages are present, lowers the save
     expect(ka).toContainEqual({ type: "presence", connectionId: cb.id, presence: { actor: b, activity: { kind: "idle", walk: { ...walk, x: 6 } } } });
     expect(kb).toContainEqual({ type: "presence", connectionId: ca.id, presence: { actor: a, activity: { kind: "idle", walk: { ...walk, x: 8 } } } });
     expect((await store.head()).revision).toBe(revision);
+
+    // Either page renames the view, then undoes it from the copy it was sent, as the editor does.
+    const view = async () => (await store.head()).elements["walk-view"] as ViewElement;
+    const renameAndUndo = async (conn: typeof ca, actor: Actor, messages: ServerMessage[]) => {
+      const command = async (command: Command, idempotencyKey: string) =>
+        hub.handle(conn, JSON.stringify({ type: "command", request: { actor, command, idempotencyKey, baseRevision: (await store.head()).revision } }));
+      const before = toDocumentRecord(latest(messages)!.elements.find((e) => e.id === "walk-view")!);
+      await command({ type: "rename_view", viewId: "walk-view", name: `${actor.name}'s walk` }, `${actor.id}-rename`);
+      expect(await view()).toMatchObject({ name: `${actor.name}'s walk`, props: { walkProfile: saved } });
+      await command({ type: "restore_document_elements", items: [{ elementId: "walk-view", before, expectedVersion: (await view()).version }] }, `${actor.id}-undo`);
+      for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(profile(await view())).toEqual(saved);
+      return messages.find((m) => m.type === "outcome" && m.idempotencyKey === `${actor.id}-undo`);
+    };
+    expect(await renameAndUndo(ca, a, ka)).toMatchObject({ outcome: { status: "committed" } });
+    expect((await view()).name).toBe("Walk");
+    // The older page's copy has no entry camera, so its undo would take the setting away: refused, in words.
+    expect(await renameAndUndo(cb, b, kb)).toMatchObject({ outcome: { status: "rejected", error: { message: expect.stringContaining("Update") } } });
   } finally {
     hub.leave(cb);
     hub.leave(ca);

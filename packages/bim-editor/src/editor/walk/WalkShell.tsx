@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ArrowDown from 'lucide-react/icons/arrow-down'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
 import ArrowRight from 'lucide-react/icons/arrow-right'
@@ -78,6 +78,15 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
   useEffect(() => viewer.onWalkBehindChange?.(setBehind), [viewer])
   useEffect(() => viewer.nameWalker?.(me), [viewer, me])
 
+  // Moved by hand: it can change every frame.
+  const dot = useRef<HTMLDivElement>(null)
+  useEffect(() => viewer.onWalkAim?.(({ x, y, seen }) => {
+    if (!dot.current) return
+    dot.current.style.left = `${50 + 50 * x}%`
+    dot.current.style.top = `${50 + 50 * y}%`
+    dot.current.dataset.seen = String(seen)
+  }), [viewer])
+
   const [hint, setHint] = useState({ text: '', usable: false })
   useEffect(() => viewer.startWalkUse((text, usable) => setHint({ text, usable }), me.id), [viewer, me.id])
 
@@ -103,9 +112,13 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
 
   return (
     <>
+      <div
+        ref={dot}
+        data-testid="walk-aim"
+        className="pointer-events-none absolute left-1/2 top-1/2 z-20 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/70 bg-white shadow data-[seen=false]:size-2.5 data-[seen=false]:border-2 data-[seen=false]:border-white data-[seen=false]:bg-transparent"
+      />
       <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
-        <div className="relative">
-          <div className="size-1.5 rounded-full border border-black/70 bg-white shadow" />
+        <div className="relative size-1.5">
           {hint.text && (
             <div role="status" data-testid="walk-use-hint" className="absolute left-1/2 top-20 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow">
               {hint.usable && <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd>}<span>{hint.text}</span>

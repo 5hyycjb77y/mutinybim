@@ -93,7 +93,7 @@ import { ClimbingHands } from "./walk-climbing";
 import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
-import { WalkBehind, type WalkSelf } from "./walk-behind";
+import { WalkBehind, type WalkAim, type WalkSelf } from "./walk-behind";
 import { WalkCourseRun } from "./walk-course";
 import { WalkGameRun, type WalkGameControls, type WalkGameView } from "./walk-game";
 import { walkerAccent } from "./walk-colors";
@@ -251,8 +251,6 @@ const MARKER_SCREEN_SIZE = 0.028;
 const MARKER_PICK_SLACK_M = 0.5;
 /** A crop that starts at a floor keeps that floor: it is tested this far above. */
 const CROP_FLOOR_M = 0.1;
-/** How far away a spot can be pointed at. */
-const POINT_REACH_M = 200;
 const POINT_AGAIN_MS = 1000;
 
 /** A device symbol: a filled circle with two short bars (the plan mark for a receptacle or box). */
@@ -1071,7 +1069,7 @@ export class ModelViewer3D {
       if (this.walkLighting?.step(delta)) this.renderDirty = true;
       if (this.lightingController?.openEyes(delta)) this.renderDirty = true;
       if (this.behind.step(delta, this.gameWalk, this.perspective, this.walkPlay.riding(), this.walkUse?.pending)) this.renderDirty = true;
-      this.behind.place(this.perspective);
+      this.behind.place(this.perspective, this.renderDirty || this.redrawAsked ? this.gameWalk : undefined, this.renderer.clippingPlanes);
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.behind.shown()) {
         this.together?.frame(this.perspective);
@@ -4349,15 +4347,12 @@ export class ModelViewer3D {
     return () => { remove(); this.renderDirty = true; };
   }
 
-  /** "Look at this": mark the spot in the middle of the view, here and for everyone in the walk. False when nothing is near enough there. */
+  /** "Look at this": mark the spot the walker aims at, here and for everyone in the walk. False when nothing is near enough there. */
   pointInWalk(person: { readonly id: string; readonly name: string }): boolean {
     const now = performance.now();
     // As often as the server passes it on, so nobody points at something others don't see.
     if (!this.gameWalkOn || now - this.pointedAt < POINT_AGAIN_MS) return true;
-    const at = this.gameWalk.firstHit(this.perspective.getWorldDirection(new THREE.Vector3()), POINT_REACH_M, {
-      near: this.perspective.near,
-      planes: this.renderer.clippingPlanes,
-    })?.point;
+    const at = this.gameWalk.aimedAt(this.renderer.clippingPlanes);
     if (!at) return false;
     this.pointedAt = now;
     this.marks.place("you", { at: sceneToPoint(at), label: person.name }, walkerAccent(person.id));
@@ -4532,6 +4527,11 @@ export class ModelViewer3D {
 
   onWalkBehindChange(listener: (on: boolean) => void): () => void {
     return this.behind.onChange(listener);
+  }
+
+  /** Where in the picture the walker aims, told as it changes. */
+  onWalkAim(listener: (aim: WalkAim) => void): () => void {
+    return this.behind.onAim(listener);
   }
 
   /** Whose walk this is, so they see themselves in the colour and with the face others do. */
@@ -5910,7 +5910,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "isCameraAerial",
+  "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "isCameraAerial",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",

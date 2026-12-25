@@ -1087,7 +1087,7 @@ const WALK_PROFILE_OPTIONS = knownOptionKeys<WalkerBodySpec>({
 });
 
 /** The stored body a script's stands for. */
-function walkProfileOf(spec: WalkerBodySpec, eyeHeightMm: number): WalkProfile {
+function walkProfileOf(spec: WalkerBodySpec, eyeHeightMm: number | undefined): WalkProfile {
   const path = "rendering.walkthroughPreset walkProfile";
   assertKnownOptions(spec, WALK_PROFILE_OPTIONS, path);
   const { bands, abilities } = spec;
@@ -2018,7 +2018,9 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
 
     const body = spec.walkProfile;
     if (body !== undefined && (!body || typeof body !== "object")) throw new ScriptRunError("rendering.walkthroughPreset walkProfile must be an object.");
-    const profile = body && walkProfileOf(body, eyeHeightMm);
+    // Only choosing the camera leaves each person the eye height of what they wear.
+    const onlyCamera = spec.eyeHeight === undefined && !!body && Object.entries(body).every(([key, value]) => key === "startBehind" || value === undefined);
+    const profile = body && walkProfileOf(body, onlyCamera ? undefined : eyeHeightMm);
     return savePerspective({
       ...(spec.id !== undefined ? { id: spec.id } : {}),
       name: viewName,
