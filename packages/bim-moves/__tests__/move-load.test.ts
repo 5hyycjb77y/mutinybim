@@ -270,3 +270,15 @@ describe("setting a load down", () => {
     expect(rest(6010)).toMatchObject({ obstacleId: "slab", blockedBy: null });
   });
 });
+
+// An exact 0.5 mm sheet and 0.2 mm strip are both valid authored boxes.
+it("does not lift a held thin sheet through an exact thin obstruction between looks", () => {
+  const thin: Thing = { at: [0, 6000, 100], boxes: [box([0, 0, 0.25], [1200, 1000, 0.5])], load: true };
+  const strip: Thing = { at: [500, 6000, 105.6], boxes: [box([0, 0, 0], [100, 100, 0.2])] };
+  const d = driver(model({ crate: thin, strip }));
+  const at = pose(4500);
+  const from = d.lift(at, 0);
+  const met = d.shift(at, from, { lift: from.lift + 20 });
+  expect(met).toMatchObject({ obstacleId: "strip", down: false });
+  expect((met?.share ?? NaN) * 20).toBeCloseTo(5, 3);
+});

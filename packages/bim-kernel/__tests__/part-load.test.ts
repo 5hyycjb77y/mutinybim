@@ -47,6 +47,9 @@ it("hears only places that turn and move, and no more than a few", () => {
   expect(ok([{ id: "crate", on: true, at }])).toBe(false);
   expect(ok([{ id: "crate", at: at.map((n, i) => (i < 12 ? 2 * n : n)), when: 5 }])).toBe(false);
   expect(ok([{ id: "crate", at: at.map((n, i) => (i === 1 ? -n : n)), when: 5 }])).toBe(false);
+  // determinant +1 alone does not prove the third basis is perpendicular.
+  expect(ok([{ id: "crate", at: at.map((n, i) => (i === 8 ? 0.5 : n)), when: 5 }])).toBe(false);
+  expect(ok([{ id: "crate", at: at.map((n, i) => (i === 9 ? 0.5 : n)), when: 5 }])).toBe(false);
   expect(ok([{ id: "crate", at: at.map((n, i) => (i === 12 ? 1e12 : n)), when: 5 }])).toBe(false);
   expect(ok(Array.from({ length: MAX_SAID_LOADS + 1 }, () => ({ id: "crate", at, when: 5 })))).toBe(false);
 });

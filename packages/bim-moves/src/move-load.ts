@@ -4,6 +4,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { moveHeldPieces } from "./move-held-part";
+import { slideContactInterval } from "./slide-contact";
 import type { bodyReader } from "./moves";
 import { poseContact } from "./turn-contact";
 
@@ -58,7 +59,7 @@ const IN_MM = 1e-6;
 const INSIDE_MM = 1;
 /** A load stood upright on forks that lean has their tips no further than this up into it: a degree, along a long fork. */
 const LEANT_MM = 30;
-/** The furthest any corner goes between two looks. Every solid is much thicker, so none is passed through unseen. */
+/** The nominal distance between sampled poses. A thinner solid can fit between looks. */
 const LOOK_MM = 2;
 const MAX_LOOKS = 512;
 /** How near to the contact the search ends. */
@@ -137,6 +138,12 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
     return { solid, goes, swept: growAabb(aabbOfPoints([box.min, box.max, ...last.points]), goes + LOOK_MM) };
   });
   const looks = Math.min(MAX_LOOKS, Math.max(1, Math.ceil(Math.max(...all.map((m) => m.goes)) / LOOK_MM)));
+  // For a translation, SAT gives an interval even when the solids are thinner than the look spacing.
+  // Endpoints alone need not describe an articulated path; treat that midpoint only as an extra
+  // candidate pose, and always test it against the actual motion (not the endpoint chord).
+  const stroke = Math.hypot(end[12], end[13], end[14]);
+  const direction = stroke > 0 && end.slice(0, 12).every((n, i) => Math.abs(n - (IDENTITY_MAT4[i] ?? 0)) < 1e-10)
+    ? p3(end[12] / stroke, end[13] / stroke, end[14] / stroke) : null;
   let first: { share: number; id: string } | null = null;
   for (const [id, solids] of near) for (const other of solids) for (const { solid, goes, swept } of all) {
     if (goes === 0 || !aabbOverlap(other.box, swept)) continue;
@@ -144,9 +151,18 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
     const parked = poseContact(solid, other.solid).overlapMm;
     if (parked > INSIDE_MM) continue;
     const goesIn = (share: number) => { const now = depth(share); return now > IN_MM && now > parked + IN_MM; };
-    for (let i = 1; i <= looks && (i - 1) / looks < (first?.share ?? Infinity); i++) {
-      if (!goesIn(i / looks)) continue;
-      let [clear, into] = [(i - 1) / looks, i / looks];
+    const interval = direction && slideContactInterval(solid, other.solid, direction, stroke);
+    let extra = interval ? (interval[0] + interval[1]) / (2 * stroke) : null;
+    let clear = 0;
+    for (let i = 1; i <= looks && clear < (first?.share ?? Infinity); i++) {
+      let share = i / looks;
+      if (extra !== null && extra > clear && extra < share) {
+        share = extra;
+        extra = null;
+        i--; // Keep the regular look as well.
+      }
+      if (!goesIn(share)) { clear = share; continue; }
+      let into = share;
       while ((into - clear) * goes > NEAR_MM) { const half = (clear + into) / 2; if (goesIn(half)) into = half; else clear = half; }
       if (clear < (first?.share ?? Infinity)) first = { share: clear, id };
       break;
