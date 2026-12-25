@@ -64,6 +64,11 @@ export class DepthGTAOPass extends GTAOPass {
   }
 }
 
+/** How deep haze lies on the ground, metres: a look up through it leaves it after this over the sine of its climb. */
+const HAZE_DEPTH_M = 10;
+/** Haze thickens to its own colour at the horizon, by the rule three.js fades what stands in it. Without any, the sky is as it was. */
+const HAZE_OVER_SKY = `texColor = mix( hazeColor, texColor, exp( - pow( hazeDensity * ${HAZE_DEPTH_M.toFixed(1)} / max( direction.y, 1e-4 ), 2.0 ) ) );`;
+
 /**
  * Three.js `Sky` outputs raw Preetham HDR radiance (~10–80 near the horizon and
  * sun), which overexposes both an EffectComposer HalfFloat buffer and any PMREM
@@ -78,10 +83,12 @@ function calibrateSkyRadiance(sky: Sky, radianceScale: number): void {
     const scale = radianceScale.toFixed(4);
     mat.fragmentShader = mat.fragmentShader.replace(
       marker,
-      `texColor *= ${scale} * daylight;\n\t\t\ttexColor = texColor / ( vec3( 1.0 ) + texColor * 0.45 );\n\t\t\t${marker}`,
+      `texColor *= ${scale} * daylight;\n\t\t\ttexColor = texColor / ( vec3( 1.0 ) + texColor * 0.45 );\n\t\t\t${HAZE_OVER_SKY}\n\t\t\t${marker}`,
     );
     mat.uniforms.daylight = { value: 1 };
-    mat.fragmentShader = `uniform float daylight;\n${mat.fragmentShader}`;
+    mat.uniforms.hazeColor = { value: new THREE.Color(0) };
+    mat.uniforms.hazeDensity = { value: 0 };
+    mat.fragmentShader = `uniform float daylight;\nuniform vec3 hazeColor;\nuniform float hazeDensity;\n${mat.fragmentShader}`;
     mat.needsUpdate = true;
   }
 }
@@ -433,13 +440,16 @@ export class PhysicalSkyController {
 
     const useHdri = style.environment === "hdri" && Boolean(style.environmentMapUri && isSafeHdriUri(style.environmentMapUri));
     // Never leave the Preetham sky dome drawn over an explicit HDRI preset/custom environment.
-    // In fog there is no sky to see, only fog.
+    // In fog there is no sky to see, only fog, unless it lies low.
     const asBackground = style.environmentAsBackground === true && !config.fog;
     const backgroundHex = config.fog?.colorHex ?? config.backgroundHex;
     const daylight = config.daylight ?? 1;
     setSkyUniform(sky, "daylight", daylight);
-    const showSkyDome = !useHdri && params.visible && !config.fog && !(style.environmentAsBackground === true);
+    const haze = config.fog?.sky ? config.fog : undefined;
+    const showSkyDome = !useHdri && params.visible && (!config.fog || haze !== undefined) && !(style.environmentAsBackground === true);
     sky.visible = showSkyDome;
+    setSkyUniform(sky, "hazeDensity", haze?.density ?? 0);
+    if (haze) (sky.material.uniforms.hazeColor?.value as THREE.Color | undefined)?.setHex(haze.colorHex);
 
     if (useHdri && style.environmentMapUri) {
       if (!this.hdriLoader) this.hdriLoader = new HdriEnvironmentLoader();
