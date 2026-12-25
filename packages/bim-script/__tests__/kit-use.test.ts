@@ -6,9 +6,13 @@
  */
 import { DEFAULT_SETTINGS, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_PART_MECHANISM_1_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_INTERACTIONS_3_FEATURE, PARTS_INTERACTIONS_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_BEHAVIORS_FEATURE, usablesOf, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { building, defineScript, equipment, parts, runScript, sliceModel, units, use, type ScriptContext } from "../src";
+import { building, defineScript, equipment, parts, runScript, searchReference, sliceModel, units, use, type ScriptContext } from "../src";
 
 beforeAll(() => { installFirstPartyAddOns(); });
+
+it.each(["door hardware", "inside lever", "mortise lock"])("finds the working door for %s", (query) => {
+  expect(searchReference(query, 3).map((hit) => hit.name)).toContain("work-door-hardware");
+});
 
 const EMPTY: ModelState = { modelId: "kit-use", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 const mm = units.mm;

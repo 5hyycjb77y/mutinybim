@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { cameraFrame, OPENING_SILL_KEY, type Command, type WalkProfile } from "@permitzip/bim-kernel";
+import { SHOWCASE_CEILING_LEVEL } from "./branch-merge-into-showcase";
 import { bigLock, BIG_LOCK, doorAnswers, DOOR_HOLE, DOOR_MM, FREE_PLAY_DEG, LOCK_MM, workingDoor, type HardwareAnswer } from "./showcase-door-hardware-parts";
 import { showcaseTable } from "./showcase-table";
 
@@ -99,7 +100,8 @@ export function showcaseDoorHardwareSheet(): readonly Command[] {
       type: "create_view", viewId: insideId, name: "Working door, inside", viewType: "elevation",
       // Wide enough that the levels are marked beside the door.
       crop: { min: { x: 0, y: -100 }, max: { x: 2500, y: 2400 } },
-      props: { ...show, scale: 36, section: { start: at(900, 900), end: at(-1600, 900), depthMm: 1500, direction: 1 } },
+      // The unrelated branch demo adds a long level label that would run into this sheet's title block.
+      props: { ...show, scale: 36, hiddenElementIds: [SHOWCASE_CEILING_LEVEL], section: { start: at(900, 900), end: at(-1600, 900), depthMm: 1500, direction: 1 } },
     },
     {
       type: "create_view", viewId: planId, name: "Working door, plan", viewType: "floor_plan",

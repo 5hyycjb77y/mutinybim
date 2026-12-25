@@ -1578,7 +1578,7 @@ export default defineScript({
 });
 ```
 
-## Work a door's lever, thumbturn and key
+## Work the door hardware with the inside lever, outside lever, thumbturn and key
 
 Works each control on DOOR-1 on G-455, latched and bolted, and reports how far its latch and bolt drew and how far the leaf opened. It uses the door by the walk's own rules, reads the values its formulas give, and changes nothing.
 

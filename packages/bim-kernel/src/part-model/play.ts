@@ -218,6 +218,8 @@ export class PartPlay {
   private readonly played = new Map<string, Played>();
   private readonly moving = new Set<string>();
   private listeners: Listeners | null = null;
+  /** The last use's targets in the order they moved, before a later one could overwrite an earlier one's values. */
+  private lastReached: { element: string; use: string; states: UseState[] } | undefined;
   private effects: PlayEffects | null = null;
   private unhear: (() => void) | null = null;
   /** Something that went round has stopped since the last step. */
@@ -455,6 +457,7 @@ export class PartPlay {
     const moved = Boolean(interaction.level ?? interaction.states);
     const signal = this.sentBy(part, interaction);
     const reaches = this.reaches(id, part, interaction);
+    const sent: UseState[] = [];
     if (moved || signal || reaches.length > 0 || interaction.bounceMm !== undefined) this.tell(id, interaction, interaction.level ? next : Math.max(0, next), cause, moved && next === before);
     if (reaches.length > 0) {
       // A button that springs back says "next", so one press opens a gate and another shuts it. A switch that stays says which state.
@@ -468,10 +471,12 @@ export class PartPlay {
         const said = reached?.find((r) => r.element === heard.id && r.use === heard.interaction.id)?.value;
         const told = said !== undefined && heard.interaction.states?.[said] !== undefined;
         const goes = told ? said : latched ? Math.min(next, states - 1) : (was + 1) % states;
+        sent.push({ element: heard.id, use: heard.interaction.id, value: goes });
         this.move(heard.id, other, heard.interaction, goes, lead);
         if (!told || (goes !== was && goes !== stood)) this.tell(heard.id, heard.interaction, goes, "signal", goes === was);
       }
     }
+    this.lastReached = { element: id, use: interactionId, states: sent };
     return moved || Boolean(signal) || reaches.length > 0;
   }
 
@@ -487,6 +492,8 @@ export class PartPlay {
 
   /** Where the things a use reaches stand, or are on their way to. Read it right after `use`, to tell someone else. */
   reachedBy(id: string, interactionId: string): UseState[] {
+    const last = this.lastReached;
+    if (last?.element === id && last.use === interactionId) return last.states.slice();
     const part = this.find(id);
     const use = part && usesOf(part).find((i) => i.id === interactionId);
     if (!use) return [];
@@ -512,9 +519,11 @@ export class PartPlay {
     const moved = (use: Usable, name: string) => goal(played, part, use, name) !== authored(part, use, name);
     const standing = usesOf(part).flatMap((use) => {
       // What follows something is worked out from it again by whoever joins.
-      if (use.trigger === "run" || use.trigger === "follow" || !namesOf(use).some((name) => moved(use, name))) return [];
+      if (use.trigger === "run" || use.trigger === "follow") return [];
       const put = this.putAt(id, use);
       const value = put ?? this.valueOf(id, use);
+      // A state can move parameters the first state leaves alone. Keep the first state's values too for a pending return.
+      if (![...Object.keys(useValues(use, 0)), ...Object.keys(useValues(use, value))].some((name) => moved(use, name))) return [];
       // One that would go back by itself is the last to speak for what it didn't move.
       return [{ use, value, rank: put !== undefined ? 0 : use.returnAfterSeconds === undefined ? 1 : 2 }];
     });
@@ -552,8 +561,8 @@ export class PartPlay {
     // Already on its way back here: hearing of it again doesn't start its wait over.
     if (returning?.has(useId)) return false;
     const agrees = (name: string) => told?.has(name) && (values[name] ?? this.goalOf(element, name)) === this.goalOf(element, name);
-    // Each use by itself: one thing can have a door and a row of switches.
-    if ([...namesOf(use), ...Object.keys(values)].some((name) => this.worked(element, name) && !agrees(name))) return false;
+    // Check this state and where it returns, leaving parameters of unrelated states alone.
+    if ([...Object.keys(useValues(use, 0)), ...Object.keys(values)].some((name) => this.worked(element, name) && !agrees(name))) return false;
     // Told the same again, as when someone else arrives: it stands so, and what it works may have been turned by another since.
     if (Object.keys(values).length > 0 && Object.keys(values).every((name) => told?.has(name)) && this.putAt(element, use) === (use.level ? levelValue(use.level, value) : value)) return true;
     if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value), 0, true);
@@ -589,6 +598,7 @@ export class PartPlay {
     const moved: string[] = [];
     let settled = false;
     if (!(seconds > 0)) return { moved, settled };
+    this.lastReached = undefined;
     if (this.stopped) settled = true;
     this.stopped = false;
     for (const id of this.moving) {
@@ -662,6 +672,7 @@ export class PartPlay {
    * very same stays as people left it, whatever changed beside it.
    */
   modelChanged(): void {
+    this.lastReached = undefined;
     this.listeners = null;
     for (const [id, played] of this.played) {
       const part = this.find(id);
@@ -825,7 +836,8 @@ function roundTo(use: Usable, valueOf: (name: string) => ParamValue | undefined)
   return 0;
 }
 
-const namesOf = (use: Usable): string[] => (use.level ? [use.level.param] : Object.keys(use.states?.[0]?.values ?? {}));
+/** All parameters this use can move, for checking rest and keeping values across edits. */
+const namesOf = (use: Usable): string[] => (use.level ? [use.level.param] : [...new Set(use.states?.flatMap((state) => Object.keys(state.values)))]);
 
 /** What a value is, or is on its way to. */
 function goal(played: Played | undefined, part: PlayablePart, use: Usable, name: string): ParamValue | undefined {

@@ -344,6 +344,54 @@ describe("PartPlay", () => {
     expect([here.valuesOf("d").fold_q, late.valuesOf("d").fold_q]).toEqual([1, 1]);
   });
 
+  it("shares a parameter only the destination sets, leaving another state's control alone", () => {
+    const base = door([
+      { id: "press", name: "Button", trigger: "use", moves: ["catch"] },
+      { id: "catch", name: "Catch", trigger: "signal", states: [
+        { name: "Ready", values: { fold_q: 0 } },
+        { name: "Set", values: { fold_q: 0, held: 1 } },
+        { name: "Test", values: { lamp: 1 } },
+      ] },
+      { id: "light", name: "Light", trigger: "use", states: [{ name: "Off", values: { lamp: 0 } }, { name: "On", values: { lamp: 1 } }] },
+    ]);
+    const params = ["held", "lamp"].map((name) => ({ name, label: name, kind: "number" as const, min: 0, max: 1, default: 0 }));
+    const part = { definition: { ...base, instanceParams: [...base.instanceParams, ...params] }, values: {} };
+    expect(partTypeIssues(part.definition)).toEqual([]);
+    const here = playing({ d: part }).play, late = playing({ d: part }).play;
+    here.use("d", "press");
+    here.step(1);
+    expect(here.atHome("d")).toBe(false);
+    expect(here.states()).toEqual([{ element: "d", use: "catch", value: 1 }]);
+    late.use("d", "light");
+    for (const state of here.states()) expect(late.place(state)).toBe(true);
+    late.step(1);
+    expect(late.valuesOf("d")).toMatchObject({ held: 1, lamp: 1 });
+    const home = playing({ d: { ...part, values: { held: 1 } } }).play;
+    home.use("d", "press");
+    home.step(1);
+    expect(home.atHome("d")).toBe(true);
+    expect(home.states()).toEqual([]);
+  });
+
+  it("replays each target of a button even if the next target changes a shared value", () => {
+    const base = door([
+      { id: "press", name: "Button", trigger: "use", moves: ["catch", "reset"] },
+      { id: "catch", name: "Catch", trigger: "signal", states: [{ name: "Ready", values: { fold_q: 0 } }, { name: "Set", values: { fold_q: 1, held: 1 } }] },
+      { id: "reset", name: "Reset", trigger: "signal", states },
+    ]);
+    const definition: PartTypeDefinition = { ...base, instanceParams: [...base.instanceParams, { name: "held", label: "Held", kind: "number", min: 0, max: 1, default: 0 }] };
+    expect(partTypeIssues(definition)).toEqual([]);
+    const part = { definition, values: { fold_q: 0, held: 0 } };
+    const here = playing({ d: part }).play, there = playing({ d: part }).play;
+    here.use("d", "press");
+    const reached = here.reachedBy("d", "press");
+    there.use("d", "press", 0, "peer", reached);
+    for (const play of [here, there]) play.step(1);
+    expect(here.valuesOf("d")).toEqual({ fold_q: 0, held: 1 });
+    expect(there.valuesOf("d")).toEqual(here.valuesOf("d"));
+    expect(reached.map(({ use, value }) => [use, value])).toEqual([["catch", 1], ["reset", 0]]);
+  });
+
   it("says which state a signal sent something to, when an earlier one has the same values", () => {
     const gate = door([{ id: "gate", name: "Gate", trigger: "signal", signal: "link", states: [...states, { name: "Folded still", values: { fold_q: 1 } }] }]);
     const lever = door([{ id: "lever", name: "Lever", trigger: "use", signal: "link", states: [...states, { name: "Held", values: { fold_q: 0.5 } }] }]);
