@@ -849,8 +849,7 @@ export class WalkPlay implements SharedDriving {
     this.driven.set(id, driven);
     if (peer) {
       // It was still on its way to where they left it.
-      driven.follow(peer.to, peer.floor, 0, true);
-      rig.carry(driven.carry);
+      if (driven.follow(peer.to, peer.floor, 0, true)) rig.carry(driven.carry);
       rig.castShadows(true);
       this.peers.delete(id);
     }
@@ -1079,7 +1078,8 @@ export class WalkPlay implements SharedDriving {
       const rig = drive && this.rig(id);
       const driven = drive && rig && (was.drivenBy(drive, rig.definition) ? was : DrivenPart.of(id, drive, rig)?.goOnFrom(was));
       if (rig && driven && this.fit(driven, rig) && rig.show(this.root) && this.fit(driven, rig)) {
-        rig.carry(driven.carry);
+        // A fixed base stays in its placed frame. Marking it as carried would invalidate its rolling height.
+        if (driven.drive.topSpeedMmPerSec !== 0) rig.carry(driven.carry);
         this.driven.set(id, driven);
         if (this.ride?.driven === was) this.ride = { ...this.ride, driven, controls: driveControls(drive), rolling: false, redrawn: true };
         continue;

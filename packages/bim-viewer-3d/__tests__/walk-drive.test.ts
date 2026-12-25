@@ -1212,6 +1212,35 @@ describe("a part with stationary controls", () => {
     expect(here.play.current()?.text ?? "").not.toContain("contact depth");
   });
 
+  it.each(["redraw", "handoff"])("keeps the gantry wheels rolling over the floor after a %s", (event) => {
+    const aboard = event === "handoff" ? onCrane() : null;
+    const here = yard([], { type: gantryCraneType(), at: [0, 1.65, 4] });
+    if (aboard) {
+      here.play.hear(aboard, ANA);
+      here.tick(0.2);
+      expect(here.use()).toBeNull();
+      here.play.left("ana");
+      // Take over before the next frame clears the departed operator.
+    }
+    expect(here.use()).toMatchObject({ state: 1 });
+    here.tick(0.2);
+    if (event === "redraw") here.redraw();
+    // At 180 mm the wheel's rotated bounds reach below the floor, but its rim stays 85 mm above it.
+    here.tick(0.2, "R");
+    expect(here.play.play.valuesOf("truck").travel).toBeCloseTo(180);
+    expect(here.play.current()?.text ?? "").not.toContain("contact depth");
+  });
+
+  it("still stops the redrawn gantry against a block at wheel height", () => {
+    const here = yard([block([0.1, 0.1, 0.1], [6.05, 0.37, -1.8])], { type: gantryCraneType(), at: [0, 1.65, 4] });
+    expect(here.use()).toMatchObject({ state: 1 });
+    here.tick(0.2);
+    here.redraw();
+    here.tick(0.2, "R");
+    expect(here.play.play.valuesOf("truck").travel ?? 0).toBe(0);
+    expect(here.play.current()?.text).toContain("contact depth not proven");
+  });
+
   it("offers the crane's levers on the ground while somebody is aboard, and after", () => {
     const aboard = onCrane();
     const ben = yard([], { type: gantryCraneType(), at: [0, 1.65, 4] });
