@@ -66,7 +66,7 @@ function followLines(now: readonly string[], was: readonly string[], next: reado
     const to = next[i];
     if (to === undefined || to === line) continue;
     const at = now.indexOf(line);
-    if (at < 0) return null;
+    if (at < 0 || now.lastIndexOf(line) !== at) return null;
     out[at] = to;
   }
   return out;
@@ -143,15 +143,59 @@ function drawingOf(elements: Elements, type: PartTypeElement, pieces: ReadonlySe
 /** Everything a frame's own drawing and steel need for its new size, once its opening is worked again. */
 function followFrame(elements: Elements, type: PartTypeElement, parts: readonly PartInstance[], before: HollowMetalDetail, after: HollowMetalDetail, say: (mm: number) => string): { readonly steps: readonly Step[]; readonly problems: readonly string[] } {
   const { mark } = before.opening, types = elementsOfKind(elements, "part_type");
-  if (types.some((other) => other.id !== type.id && hollowMetalTypeIs(other.definition) === "opening" && other.definition.typeName === type.definition.typeName)) return { steps: [], problems: [`Two frames are marked ${mark}, so their steel can't be told apart. Give one another mark.`] };
-  const pieces = hollowMetalPieceTypes(after), apart = hollowMetalApartType(after);
-  const nextOf = ({ id, definition }: PartTypeElement): PartTypeDefinition | undefined => {
-    if (id === type.id) return hollowMetalOpeningType(after);
-    const is = hollowMetalTypeIs(definition);
-    return is === "piece" ? pieces.find((piece) => piece.mark === definition.typeMark)?.definition : is === "apart" && definition.typeName === apart.typeName ? apart : undefined;
+  if (types.some((other) => {
+    if (other.id === type.id || hollowMetalTypeIs(other.definition) !== "opening") return false;
+    const read = readHollowMetal(other.definition);
+    // Cut-list string filters ignore case, and display type names may be renamed.
+    return read.ok ? read.detail.opening.mark.toLowerCase() === mark.toLowerCase()
+      : other.definition.typeName.toLowerCase() === type.definition.typeName.toLowerCase();
+  })) return { steps: [], problems: [`Two frames are marked ${mark}, so their steel can't be told apart. Give one another mark.`] };
+  const pieces = hollowMetalPieceTypes(after), previousPieces = hollowMetalPieceTypes(before);
+  const drawing = drawingOf(elements, type, new Set(pieces.map((piece) => piece.mark)));
+  const stem = /^(.+)-opening-type$/.exec(type.id)?.[1];
+  // The Showcase and script kit derive different stable ids. Only the actual placed
+  // opening with its drawing attests to the Showcase naming scheme.
+  const seeded = drawing !== null && stem !== undefined && parts.some(({ id }) => id === `${stem}-opening`);
+  if (drawing && !seeded) return { steps: [], problems: [`The opening for ${mark}'s drawing could not be identified. Check which frame owns the drawing before changing the wall.`] };
+  const related = new Map<string, PartTypeDefinition>([[type.id, hollowMetalOpeningType(after)]]);
+  const problems: string[] = [];
+  const own = (kind: "apart" | "piece", kitId: string, seededId: string | undefined, previous: PartTypeDefinition, next: PartTypeDefinition) => {
+    const expected = seeded ? seededId : kitId, alternate = seeded ? kitId : seededId;
+    const found = expected === undefined ? undefined : elements[expected];
+    if (alternate !== undefined && alternate !== expected && elements[alternate] !== undefined) {
+      problems.push(`The identity of ${previous.typeName} is ambiguous. Give the frame's related types distinct ids first.`);
+      return;
+    }
+    if (!found) {
+      // A matching display label alone does not prove a companion belongs to this opening.
+      if (types.some(({ definition }) => hollowMetalTypeIs(definition) === kind && (kind === "apart" ? definition.typeName === previous.typeName : definition.typeMark === previous.typeMark))) {
+        problems.push(`The identity of ${previous.typeName} isn't known. Give the frame its own related type first.`);
+      }
+      return;
+    }
+    if (found.kind !== "part_type" || hollowMetalTypeIs(found.definition) !== kind || !same(found.definition.model, previous.model)) {
+      problems.push(`The related type for ${previous.typeName} no longer matches its worked geometry. Check it before changing the wall.`);
+      return;
+    }
+    // The generated cut list and drawing labels name the original piece mark.
+    if (kind === "piece" && found.definition.typeMark !== previous.typeMark) {
+      problems.push(`${found.definition.typeMark ?? found.definition.typeName} no longer matches the frame's piece mark ${previous.typeMark}. Put the mark back before changing the wall.`);
+      return;
+    }
+    related.set(found.id, next);
   };
+  own("apart", `${type.id}-apart`, stem === undefined ? undefined : `${stem}-apart-type`, hollowMetalApartType(before), hollowMetalApartType(after));
+  for (const piece of pieces) {
+    const previous = previousPieces.find((one) => one.mark === piece.mark);
+    if (!previous) {
+      problems.push(`The wall change would add ${piece.mark}. Work the frame again first.`);
+      continue;
+    }
+    own("piece", `${type.id}-${piece.mark.slice(mark.length + 1).toLowerCase()}`, stem === undefined ? undefined : `${stem}-piece-type-${piece.mark.toLowerCase()}`, previous.definition, piece.definition);
+  }
+  if (problems.length) return { steps: [], problems };
   const saved = types.flatMap((one) => {
-    const next = nextOf(one), definition = next && reworked(one.definition, next);
+    const next = related.get(one.id), definition = next && reworked(one.definition, next);
     return definition && !same(definition, one.definition) ? [{ typeId: one.id, definition }] : [];
   });
   const steps: Step[] = saved.length ? [{ type: "save_part_types", label: `Hollow metal frame ${mark}`, types: saved }] : [];
@@ -162,7 +206,7 @@ function followFrame(elements: Elements, type: PartTypeElement, parts: readonly 
     steps.push({ type: "move_elements", ids: [part.id], delta: { x: to.x - part.position.x, y: to.y - part.position.y } });
   }
 
-  const drawing = drawingOf(elements, type, new Set(pieces.map((piece) => piece.mark))), drawn = drawing && (parts.find(({ id }) => id === `${drawing.stem}-opening`) ?? parts[0]);
+  const drawn = seeded && drawing ? parts.find(({ id }) => id === `${drawing.stem}-opening`) : undefined;
   if (!drawing || !drawn) return { steps, problems: [] };
   const sheet = elements[hollowMetalSheetId(drawing.key)], name = sheet?.kind === "sheet" ? `sheet ${sheet.number}` : "the shop drawing";
   if (Math.abs(drawn.rotationDeg % 360) > 1e-6) return { steps, problems: [`${mark} was turned after ${name} was drawn, so the drawing can't follow it.`] };
@@ -173,13 +217,13 @@ function followFrame(elements: Elements, type: PartTypeElement, parts: readonly 
     // The opening itself has already moved with the rest.
     return [...placed.slice(1), ...views, ...onSheet];
   };
-  const old = items(before), problems = new Set<string>();
+  const old = items(before), drawingProblems = new Set<string>();
   for (const [i, next] of items(after).entries()) {
     const was = old[i], made = was ? followItem(elements, was, next) : [];
-    if (typeof made === "string") problems.add(made);
+    if (typeof made === "string") drawingProblems.add(made);
     else steps.push(...made);
   }
-  return { steps, problems: [...problems] };
+  return { steps, problems: [...drawingProblems] };
 }
 
 /**
