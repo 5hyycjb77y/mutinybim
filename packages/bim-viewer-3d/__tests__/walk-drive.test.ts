@@ -83,7 +83,7 @@ function block(size: readonly [number, number, number], at: readonly [number, nu
   return mesh;
 }
 
-type Key = "W" | "A" | "S" | "D" | "R" | "F" | "T" | "Space";
+type Key = "W" | "A" | "S" | "D" | "R" | "F" | "T" | "G" | "U" | "J" | "Space";
 
 /** The truck at the origin, its front toward -z, and a person at its left side facing it. */
 function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: PartDrive; /** Drive this in place of the truck. */ readonly type?: PartTypeDefinition; /** The walker's eyes at the start. */ readonly at?: readonly [number, number, number]; readonly mount?: "on_side"; readonly floor?: readonly [number, number]; /** This many more of them, far away. */ readonly parked?: number; readonly people?: readonly THREE.Vector3[]; readonly uses?: readonly Usable[]; /** What other parts draw that goes along with it. */ readonly riders?: () => WalkRider[] } = {}) {
@@ -1199,6 +1199,19 @@ describe("a part with stationary controls", () => {
     expect(across(true)).toBeCloseTo(across(false), 3);
   });
 
+  it.each([
+    ["R", "travel", 900], ["F", "travel", -900],
+    ["T", "trolley", 900], ["G", "trolley", -900],
+    ["U", "raise", 2300], ["J", "raise", 1300],
+  ] as const)("runs the real gantry cab key %s for one second", (key, param, value) => {
+    const here = yard([], { type: gantryCraneType(), at: [0, 1.65, 4] });
+    expect(here.use()).toMatchObject({ state: 1 });
+    here.tick(0.2);
+    here.tick(1, key);
+    expect(here.play.play.valuesOf("truck")[param]).toBeCloseTo(value);
+    expect(here.play.current()?.text ?? "").not.toContain("contact depth");
+  });
+
   it("offers the crane's levers on the ground while somebody is aboard, and after", () => {
     const aboard = onCrane();
     const ben = yard([], { type: gantryCraneType(), at: [0, 1.65, 4] });
@@ -1246,6 +1259,44 @@ describe("a part with stationary controls", () => {
     expect(stopped).toBeGreaterThan(600);
     expect(stopped).toBeLessThan(800);
     expect(raised([slab(), beside()])).toBe(stopped);
+  });
+
+  it("does not drive farther into the same obstacle from an existing contact", () => {
+    // At lift 0, plate y=150..250 mm, obstacle y=190..590 mm; overlap 60 mm.
+    // At lift 20 mm, overlap is 80 mm and contact is with the SAME obstacle.
+    const here = yard([block([0.4, 0.4, 0.4], [0, 0.39, -1.5])], { type: standing(truck()) });
+    here.use();
+    here.tick(0.5);
+    expect(liftOf(here)).toBe(0);
+    here.tick(0.02, "R");
+    expect(liftOf(here)).toBe(0);
+  });
+
+  it("refuses starting contact that goes deeper at a tangent, even before the old sparse probe sees it", () => {
+    const here = yard([block([0.4, 0.4, 0.4], [0, 0.45, -1.5])], { type: standing(truck()) });
+    here.use();
+    here.tick(0.5);
+    here.tick(0.02, "R");
+    expect(liftOf(here)).toBe(0);
+    expect(here.play.current()?.text).toContain("deepen contact");
+  });
+
+  it("checks every existing contact and reports unsupported depth", () => {
+    const down = block([0.4, 0.4, 0.4], [-0.21, 0.2, -1.5]);
+    const up = block([0.4, 0.4, 0.4], [0.21, 0.39, -1.5]);
+    const opposed = yard([down, up], { type: standing(truck()) });
+    opposed.use();
+    opposed.tick(0.5);
+    opposed.tick(0.02, "R");
+    expect(liftOf(opposed)).toBe(0);
+    const notBox = new THREE.Mesh(new THREE.SphereGeometry(0.2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    notBox.position.set(0, 0.39, -1.5);
+    const unknown = yard([notBox], { type: standing(truck()) });
+    unknown.use();
+    unknown.tick(0.5);
+    unknown.tick(0.02, "R");
+    expect(liftOf(unknown)).toBe(0);
+    expect(unknown.play.current()?.text).toContain("contact depth not proven");
   });
 
   it("works its way out of what it was placed in, and is stopped by that too once it is out", () => {
