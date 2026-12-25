@@ -74,7 +74,9 @@ const rigidSchema = z.array(z.number().min(-FAR_MM).max(FAR_MM)).length(16).refi
   const [x, y, w] = [column(0), column(1), column(2)];
   const dot = (a: readonly number[], b: readonly number[]) => a.reduce((sum, n, i) => sum + n * (b[i] ?? 0), 0);
   const across = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
-  return [dot(x, x) - 1, dot(y, y) - 1, dot(w, w) - 1, dot(x, y), dot(x, w), dot(y, w), dot(across, w) - 1, m[3], m[7], m[11], (m[15] ?? 0) - 1].every((n) => Math.abs(n ?? 1) < SQUARE);
+  // The affine row stays exact even when a rotation is rounded for the wire.
+  if (m[3] !== 0 || m[7] !== 0 || m[11] !== 0 || m[15] !== 1) return false;
+  return [dot(x, x) - 1, dot(y, y) - 1, dot(w, w) - 1, dot(x, y), dot(x, w), dot(y, w), dot(across, w) - 1].every((n) => Math.abs(n) < SQUARE);
 }, "a place that only turns and moves");
 
 /** The most loads one message says something of. */

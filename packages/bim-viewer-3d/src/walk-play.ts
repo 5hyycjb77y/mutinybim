@@ -49,7 +49,7 @@ import { DrivenPart } from "./walk-drive";
 import type { DriveCheck } from "./walk-guard";
 import { clearOfPeople, turnedBox } from "./walk-people";
 import { isTyping } from "./walk-keys";
-import { WalkLoads } from "./walk-load";
+import { WalkLoads, type LoadPage } from "./walk-load";
 import { WalkNear, type WalkUsable } from "./walk-near";
 import type { SharedDriving, WalkSender } from "./walk-together";
 import { pieceBoxes } from "./walk-touch";
@@ -532,6 +532,7 @@ export class WalkPlay implements SharedDriving {
   private readonly straightening = new Set<string>();
   /** What this walker last said of a part they drove. */
   private lastSaid: WalkState | undefined;
+  private moreLoads = new Map<string, ReadonlySet<string>>();
   /** Who has a hand on what they moved, by part and use: null for the walker here. It doesn't stop for them. */
   private readonly inHand = new Map<string, string | null>();
   /** Loads that forks have moved. */
@@ -677,18 +678,27 @@ export class WalkPlay implements SharedDriving {
    * joins. What someone else drives is theirs to tell, with what is on its
    * forks. They may not have heard of what it set down before they got on.
    */
-  driveStates(): WalkState[] {
+  driveStates(more = false): WalkState[] {
     const out: WalkState[] = [];
+    const previous = this.moreLoads;
+    this.moreLoads = new Map();
     for (const [id, driven] of this.driven) {
+      if (more && !previous.has(id)) continue;
       const theirs = this.peers.get(id)?.by;
-      const state = this.driveState(driven, this.ride?.driven === driven ? 1 : 0, true);
+      const page = { pending: more ? previous.get(id) : undefined, rest: new Set<string>() };
+      const state = this.driveState(driven, this.ride?.driven === driven ? 1 : 0, page);
+      if (page.rest.size) this.moreLoads.set(id, page.rest);
       const loads = state?.drive?.loads?.filter(({ on }) => !on) ?? [];
       if (state?.drive && (!theirs || loads.length > 0)) out.push(theirs ? { ...state, drive: { ...state.drive, loads } } : state);
     }
     return out;
   }
 
-  private driveState(driven: DrivenPart, value: 0 | 1, all = false): WalkState | undefined {
+  moreDriveStates(): WalkState[] {
+    return this.moreLoads.size > 0 ? this.driveStates(true) : [];
+  }
+
+  private driveState(driven: DrivenPart, value: 0 | 1, page?: LoadPage): WalkState | undefined {
     const { id, drive } = driven;
     const { xMm, yMm, headingDeg } = this.peers.get(id)?.to ?? driven.state;
     const heard = this.peers.get(id)?.controls ?? {};
@@ -699,7 +709,7 @@ export class WalkPlay implements SharedDriving {
       const at = heard[param] ?? this.play.goalOf(id, param);
       return typeof at === "number" ? [[param, at] as const] : [];
     }));
-    const loads = this.loads.places.size > 0 ? this.loads.said(id, all) : [];
+    const loads = this.loads.places.size > 0 ? this.loads.said(id, page) : [];
     // At the wheel an empty list says that nothing is on the forks, to anyone who thinks something is.
     const tells = loads.length > 0 || (value === 1 && drive.forks !== undefined);
     return { id, use: DRIVE_USE_ID, value, drive: { ...(tells ? { loads } : {}), pose: { xMm: hundredth(xMm), yMm: hundredth(yMm), headingDeg: hundredth(driveHeading(headingDeg)) }, floor: { backMm: hundredth(backMm), frontMm: hundredth(frontMm) }, controls } };
@@ -1231,6 +1241,7 @@ export class WalkPlay implements SharedDriving {
     this.lastSaid = undefined;
     this.peers.clear();
     this.driven.clear();
+    this.moreLoads.clear();
     this.loads.clear();
     this.loadsHeard = false;
     this.approached.clear();

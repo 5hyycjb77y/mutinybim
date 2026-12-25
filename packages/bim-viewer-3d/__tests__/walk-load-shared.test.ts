@@ -8,6 +8,7 @@
  * the editor, and one that comes back is a new connection.
  */
 import * as THREE from "three";
+import { MAX_SAID_LOADS } from "@permitzip/bim-kernel";
 import { presenceSchema } from "@permitzip/bim-sync";
 import { WalkDrivers } from "../../bim-sync/src/walk-drivers";
 import { WalkTogether, type WalkPose } from "../src/walk-together";
@@ -148,6 +149,29 @@ describe("everyone in a walk has each load where it is", () => {
     walk.tick(0.5);
     expect(ana.sees()["LOAD-1"]?.z).toEqual([0, 1010]);
     expect(ana.sees()["LOAD-1"]?.y[0]).toBeLessThan(1300);
+    walk.agree([ana, ben]);
+  });
+
+  it("greets a new walker with more placements than one message holds while carrying a load", () => {
+    const walk = hub();
+    const things: Record<string, Thing> = { "LOAD-1": { at: [0, 4000], type: CRATE } };
+    const down = Array.from({ length: MAX_SAID_LOADS + 1 }, (_, i) => {
+      const mark = `LOAD-${i + 2}`, y = 1500 * i;
+      things[mark] = { at: [5000, y], type: CRATE };
+      return { id: mark.toLowerCase(), at: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 8500, y, 0, 1], when: i + 1 };
+    });
+    const ana = walk.join("ana", things, { ride: true });
+    const state = ana.play.said();
+    if (!state?.drive) throw new Error("expected a truck");
+    for (const load of down) {
+      ana.play.hear([{ ...state, value: 0, drive: { ...state.drive, loads: [load] } }], { connection: "prior", name: "Prior" });
+    }
+    walk.to(ana, 2350); walk.tick(0.5, ana, "R");
+    expect(ana.play.said()?.drive?.loads?.some((load) => load.on)).toBe(true);
+    expect(ana.play.driveStates()[0]?.drive?.loads).toHaveLength(MAX_SAID_LOADS);
+    const ben = walk.join("ben", things);
+    walk.tick(1);
+    expect(ben.sees()["LOAD-2"]?.x[0]).toBeCloseTo(7900, 0);
     walk.agree([ana, ben]);
   });
 

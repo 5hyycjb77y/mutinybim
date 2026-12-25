@@ -282,3 +282,18 @@ it("does not lift a held thin sheet through an exact thin obstruction between lo
   expect(met).toMatchObject({ obstacleId: "strip", down: false });
   expect((met?.share ?? NaN) * 20).toBeCloseTo(5, 3);
 });
+
+it("finds a thin obstruction when the lift travels at a changing speed", () => {
+  const thin: Thing = { at: [0, 6000, 100], boxes: [box([0, 0, 0.25], [1200, 1000, 0.5])], load: true };
+  const strip: Thing = { at: [500, 6000, 105.6], boxes: [box([0, 0, 0], [100, 100, 0.2])] };
+  const m = model({ crate: thin, strip });
+  const d = driver(m), at = pose(4500), from = d.lift(at, 0);
+  // The stroke crosses (5, 5.7) mm between the samples at t=.4 (4.16 mm) and t=.5 (6 mm).
+  const travel = (t: number) => 4 * t + 16 * t * t;
+  const met = openDrive(m, "truck")?.forks?.shift({
+    pose: at, upMm: 0, nearIds: Object.keys(m.elements), loads: d.loads,
+    valuesAt: (t) => ({ lift: from.lift + travel(t) }),
+  }, "crate");
+  expect(met).toMatchObject({ obstacleId: "strip", down: false });
+  expect(travel(met?.share ?? NaN)).toBeCloseTo(5, 3);
+});

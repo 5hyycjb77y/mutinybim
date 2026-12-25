@@ -144,6 +144,20 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
   const stroke = Math.hypot(end[12], end[13], end[14]);
   const direction = stroke > 0 && end.slice(0, 12).every((n, i) => Math.abs(n - (IDENTITY_MAT4[i] ?? 0)) < 1e-10)
     ? p3(end[12] / stroke, end[13] / stroke, end[14] / stroke) : null;
+  // A joint can travel along a straight line at a changing speed. Find its control
+  // share at the midpoint distance, then let goesIn check the actual solids there.
+  const shareAt = (distance: number, axis: P3) => {
+    let lo = 0, hi = 1, t = distance / stroke;
+    for (let i = 0; i < 40; i++) {
+      const by = at(t);
+      if (!by) break;
+      const movedMm = by[12] * axis.x + by[13] * axis.y + by[14] * axis.z;
+      if (Math.abs(movedMm - distance) <= IN_MM) break;
+      if (movedMm < distance) lo = t; else hi = t;
+      t = (lo + hi) / 2;
+    }
+    return t;
+  };
   let first: { share: number; id: string } | null = null;
   for (const [id, solids] of near) for (const other of solids) for (const { solid, goes, swept } of all) {
     if (goes === 0 || !aabbOverlap(other.box, swept)) continue;
@@ -152,7 +166,7 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
     if (parked > INSIDE_MM) continue;
     const goesIn = (share: number) => { const now = depth(share); return now > IN_MM && now > parked + IN_MM; };
     const interval = direction && slideContactInterval(solid, other.solid, direction, stroke);
-    let extra = interval ? (interval[0] + interval[1]) / (2 * stroke) : null;
+    let extra = interval && direction ? shareAt((interval[0] + interval[1]) / 2, direction) : null;
     let clear = 0;
     for (let i = 1; i <= looks && clear < (first?.share ?? Infinity); i++) {
       let share = i / looks;

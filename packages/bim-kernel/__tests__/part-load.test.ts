@@ -43,6 +43,12 @@ it("hears only places that turn and move, and no more than a few", () => {
   const at = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1];
   const ok = (loads: unknown) => saidLoadsSchema.safeParse(loads).success;
   expect(ok([{ id: "crate", on: true, at, when: 5 }])).toBe(true);
+  // Rounding a rotation is fine. A non-affine last row changes the scale of a point with its position.
+  for (const [index, value] of [[3, 0.0005], [7, -0.0005], [11, 0.0005], [15, 1.0005]] as const) {
+    expect(ok([{ id: "crate", at: at.map((n, i) => i === index ? value : n), when: 5 }])).toBe(false);
+  }
+  const c = Math.round(Math.SQRT1_2 * 1e6) / 1e6;
+  expect(ok([{ id: "crate", at: [1, 0, 0, 0, 0, c, c, 0, 0, -c, c, 0, 5, 6, 7, 1], when: 5 }])).toBe(true);
   // Without when it was moved nobody could tell which word is the later.
   expect(ok([{ id: "crate", on: true, at }])).toBe(false);
   expect(ok([{ id: "crate", at: at.map((n, i) => (i < 12 ? 2 * n : n)), when: 5 }])).toBe(false);

@@ -50,6 +50,12 @@ export interface Cargo {
   readonly solid: readonly OBB[];
 }
 
+/** A page of the greeting for one truck. Keep only unsent ids so the next pose uses current placements. */
+export interface LoadPage {
+  readonly pending: ReadonlySet<string> | undefined;
+  readonly rest: Set<string>;
+}
+
 interface LoadHost {
   readonly root: THREE.Object3D;
   rig(id: string): DrawnPart | null;
@@ -489,11 +495,16 @@ export class WalkLoads {
     this.host.settled();
   }
 
-  /** What a truck's driver tells others: what is on its forks and what it set down last, or `all` it moved for someone who joins. */
-  said(truck: string, all: boolean): SaidLoads {
+  /** Repeat what is on the forks and the most recent set-down on every page. An omitted carried load would be put back. */
+  said(truck: string, page?: LoadPage): SaidLoads {
     const mine = [...this.shown].filter(([, { by }]) => by === truck);
-    const on = mine.filter(([, { place }]) => place.on !== null);
-    const down = mine.filter(([, { place }]) => place.on === null).sort(([, a], [, b]) => b.when - a.when).slice(0, all ? MAX_SAID_LOADS - on.length : 1);
+    const on = mine.filter(([, { place }]) => place.on !== null).slice(0, MAX_SAID_LOADS);
+    const down = mine.filter(([, { place }]) => place.on === null).sort(([, a], [, b]) => b.when - a.when)
+      .filter(([id], i) => i === 0 || (page && (!page.pending || page.pending.has(id))));
+    const room = MAX_SAID_LOADS - on.length;
+    if (down.length > room) {
+      for (const [id] of down.splice(room)) if (room > 1) page?.rest.add(id);
+    }
     return [...on, ...down].map(([id, { place: { on, at }, when }]) => ({ id, ...(on === null ? {} : { on: true as const }), at: at.map((n) => Math.round(n * 1e6) / 1e6), when }));
   }
 
