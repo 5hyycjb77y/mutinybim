@@ -33,6 +33,9 @@ export interface Convex {
   readonly topology?: "loft" | ArrayLike<number>;
 }
 
+/** All that clipping a convex piece reads: its corners, and how they join. */
+export type ConvexCorners = Pick<Convex, "points" | "topology">;
+
 export interface Aabb {
   readonly min: P3;
   readonly max: P3;
@@ -147,7 +150,7 @@ export function hullConvex(points: readonly P3[], indices: ArrayLike<number>): C
  * the full piece so a containment test errs on the side of reporting it.
  * Contact tolerance ignores a flush piece but never shrinks a crossing.
  */
-export function pointsInBand(piece: Convex, depth: (p: P3) => number, half: number, contactMm: number): readonly P3[] {
+export function pointsInBand(piece: ConvexCorners, depth: (p: P3) => number, half: number, contactMm: number): readonly P3[] {
   const { points, topology } = piece;
   let lo = Infinity, hi = -Infinity;
   const depths = points.map((p) => {
@@ -183,6 +186,37 @@ export function pointsInBand(piece: Convex, depth: (p: P3) => number, half: numb
     }
   }
   return out;
+}
+
+/**
+ * What is left of a convex piece when a convex cut is taken out of it, where
+ * that is one convex piece: a mitred end, or nothing. A cut that would leave
+ * more than one, such as a hole through its middle, leaves the piece whole, so
+ * the answer is never less than what is really there. Null for nothing left.
+ */
+export function lessCut(piece: ConvexCorners, cut: Convex): ConvexCorners | null {
+  // What is left is what stands past each face of the cut. Past two faces, that is two pieces.
+  let past: { readonly normal: P3; readonly at: number } | null = null;
+  for (const face of cut.normals) {
+    for (const normal of [face, scale(face, -1)]) {
+      const reach = cut.points.map((p) => dot(normal, p)), at = Math.max(...reach);
+      // A face direction with only a corner or an edge at this end has no face here. Counting one too many only leaves the piece whole.
+      if (reach.filter((d) => d > at - 1e-3).length < 3) continue;
+      if (piece.points.every((p) => dot(normal, p) <= at + 1e-6)) continue;
+      if (past) return piece;
+      past = { normal, at };
+    }
+  }
+  if (!past) return null;
+  const { normal, at } = past;
+  const beyond = (p: P3) => dot(normal, p) - at;
+  const points = piece.points.filter((p) => beyond(p) >= 0);
+  if (points.length === piece.points.length) return piece;
+  // Joining every corner kept to every corner lost crosses the plane inside the piece, and at each of its own edges.
+  for (const p of piece.points.filter((q) => beyond(q) >= 0)) {
+    for (const q of piece.points) if (beyond(q) < 0) points.push(add(p, scale(sub(q, p), beyond(p) / (beyond(p) - beyond(q)))));
+  }
+  return { points };
 }
 
 /** An upright prism over a convex plan outline (counter-clockwise or not), from z0 to z1. */

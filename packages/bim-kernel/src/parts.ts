@@ -542,14 +542,14 @@ export function wallRecessOf(def: PartTypeDefinition) {
   return widthMm && heightMm && depthMm && offsetMm !== null ? { widthMm, heightMm, depthMm, offsetMm } : null;
 }
 
-/** A frame that stands in a wall opening and wraps its edge: the wall runs `lap`
- * past the edge of the hole into the frame's throat. The hole is centred on the
- * insertion along the part's x and starts at its base. These say how it is
- * fitted. The clash check still tests the hole, the wall and the solid. */
+/** A frame that stands in a wall opening and wraps its edge: the wall runs past
+ * the edge of the hole into the frame's throat. The hole is centred on the
+ * insertion along the part's x and starts at its base. These say what the frame
+ * is made for, so a check can say which of them is wrong. They never excuse a
+ * clash: the clash check reads the solid itself against the wall. */
 export const OPENING_WRAP_PARAMS = [
   { name: "opening_wrap_width", label: "Hole width", kind: "length", unit: "mm" },
   { name: "opening_wrap_height", label: "Hole height", kind: "length", unit: "mm" },
-  { name: "opening_wrap_lap", label: "Wall runs into the frame", kind: "length", unit: "mm" },
   { name: "opening_wrap_throat", label: "Throat", kind: "length", unit: "mm" },
 ] as const satisfies readonly ParamDef[];
 
@@ -559,9 +559,9 @@ export const OPENING_WRAP_OFFSET = {
 } as const satisfies ParamDef;
 
 export function openingWrapOf(def: PartTypeDefinition) {
-  const [widthMm, heightMm, lapMm, throatMm] = OPENING_WRAP_PARAMS.map(p => statedLength(def, p));
+  const [widthMm, heightMm, throatMm] = OPENING_WRAP_PARAMS.map(p => statedLength(def, p));
   const offsetMm = statedOffset(def, OPENING_WRAP_OFFSET);
-  return widthMm && heightMm && lapMm && throatMm && offsetMm !== null ? { widthMm, heightMm, lapMm, throatMm, offsetMm } : null;
+  return widthMm && heightMm && throatMm && offsetMm !== null ? { widthMm, heightMm, throatMm, offsetMm } : null;
 }
 
 /** Default mounting/hosting behavior declared by a part type (discipline-neutral). */

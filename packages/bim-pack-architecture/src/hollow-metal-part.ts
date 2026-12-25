@@ -15,6 +15,8 @@ import { hollowMetalDetail, hollowMetalKeySide, hollowMetalLatch, type FoldedCut
 export const HOLLOW_METAL_FRAME_GROUP = "Hollow metal frame";
 /** The opening as JSON, on the opening's type. */
 export const HOLLOW_METAL_DATA_PARAM = "hm_data";
+/** How far apart the drawn-apart frame stands, 0 to 1. */
+export const HOLLOW_METAL_APART_PARAM = "apart";
 /** The hinge jamb is the piece that stands still: everything else is fixed to it or swings from it. */
 export const HOLLOW_METAL_BODY = { hingeJamb: "ground", leaf: "leaf" } as const;
 
@@ -285,7 +287,7 @@ const definition = (fields: Pick<PartTypeDefinition, "typeName" | "description" 
 export function hollowMetalOpeningType(detail: HollowMetalDetail): PartTypeDefinition {
   const { h, size, opening } = detail;
   /** The hole and the wall it is made for, so a check asks for that hole and not one as big as the frame. */
-  const wrap = { opening_wrap_width: size.holeWidth, opening_wrap_height: size.holeHeight, opening_wrap_lap: opening.profile.engageMm, opening_wrap_throat: size.throat, opening_wrap_offset: size.wallY };
+  const wrap = { opening_wrap_width: size.holeWidth, opening_wrap_height: size.holeHeight, opening_wrap_throat: size.throat, opening_wrap_offset: size.wallY };
   const states: PartInteraction["states"] = [{ name: "Closed", action: "Close", values: { open_deg: 0 } }, { name: "Open", action: "Open", values: { open_deg: 90 } }];
   const door = { name: "Door", trigger: "use", seconds: 1.2, states } as const;
   return definition({
@@ -312,7 +314,7 @@ export function hollowMetalOpeningType(detail: HollowMetalDetail): PartTypeDefin
 /** The same frame drawn apart, in the primer it leaves the shop in: each member out from the opening, and what is fixed to it further out. */
 export function hollowMetalApartType(detail: HollowMetalDetail): PartTypeDefinition {
   const { h, size: { depth }, opening, fittings } = detail, middle = depth / 2, [signHalf, signDeep, signLow, signHigh] = POST.sign;
-  const slide = (along: Axis, by: number): Body["moves"] => ({ kind: "prismatic", along, value: { param: "apart", scale: by } });
+  const slide = (along: Axis, by: number): Body["moves"] => ({ kind: "prismatic", along, value: { param: HOLLOW_METAL_APART_PARAM, scale: by } });
   const member = (id: MemberId, name: string, along: Axis, way: 1 | -1, by: number): readonly Body[] => {
     const on = fittings.filter((f) => f.on === id), strike = on.filter((f) => f.kind === "strike"), behind = on.filter((f) => f.kind !== "strike");
     return [
@@ -326,8 +328,8 @@ export function hollowMetalApartType(detail: HollowMetalDetail): PartTypeDefinit
   return definition({
     typeName: `${opening.mark} APART`,
     description: "The members, reinforcement, anchors and strike of the same frame, drawn apart and put together again. Sizes are typical, to check with the shop.",
-    instanceParams: [{ name: "apart", label: "Drawn apart", kind: "number", min: 0, max: 1, default: 1 }],
-    interactions: [{ id: "apart", name: "Frame", trigger: "use", seconds: 1.6, states: [{ name: "Apart", action: "Take it apart", values: { apart: 1 } }, { name: "Together", action: "Put it together", values: { apart: 0 } }] }],
+    instanceParams: [{ name: HOLLOW_METAL_APART_PARAM, label: "Drawn apart", kind: "number", min: 0, max: 1, default: 1 }],
+    interactions: [{ id: "apart", name: "Frame", trigger: "use", seconds: 1.6, states: [{ name: "Apart", action: "Take it apart", values: { [HOLLOW_METAL_APART_PARAM]: 1 } }, { name: "Together", action: "Put it together", values: { [HOLLOW_METAL_APART_PARAM]: 0 } }] }],
     model: mechanism("hollow_metal_apart", h, [
       {
         id: "ground", name: "Post with a button, not part of the frame",

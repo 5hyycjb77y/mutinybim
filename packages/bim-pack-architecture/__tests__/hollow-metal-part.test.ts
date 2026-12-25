@@ -190,10 +190,10 @@ it("stands on its hinge jamb, with no steel in it that isn't on the frame, the l
   expect((jamb?.solid.volume() ?? 0) * 7850e-9).toBeGreaterThan(detail.members.HJ.massKg * 0.93);
 });
 
-it("says the hole it wraps, how far, and the wall its throat takes", () => {
+it("says the hole it wraps and the wall its throat takes", () => {
   // By hand: a 991 x 2182 hole, 15 of wall each side of it in the frame, 128 of throat with its middle 77 back.
   const { size, opening } = worked();
-  expect(openingWrapOf(hollowMetalOpeningType(worked()))).toEqual({ widthMm: 991, heightMm: 2182, lapMm: 15, throatMm: 128, offsetMm: 77 });
+  expect(openingWrapOf(hollowMetalOpeningType(worked()))).toEqual({ widthMm: 991, heightMm: 2182, throatMm: 128, offsetMm: 77 });
   expect((size.frameWidth - size.holeWidth) / 2).toBeCloseTo(opening.profile.engageMm, 9);
   expect(size.frameHeight - size.holeHeight).toBeCloseTo(opening.profile.engageMm, 9);
   // Drawn apart it stands in no wall.
