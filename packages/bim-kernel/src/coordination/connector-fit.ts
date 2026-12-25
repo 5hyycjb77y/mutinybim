@@ -1,6 +1,8 @@
+import { FormulaError } from "../part-model/formula";
+import { paramNamed, paramValue } from "../parts";
 import { angleBetween, dist3, partConnector } from "../routing/geometry";
 import type { RunPoint } from "../routing/types";
-import type { ModelState } from "../types";
+import type { ModelState, PartInstance, PartTypeElement } from "../types";
 
 /**
  * How two connectors that meet should face. `opposed`: at each other, as two
@@ -45,7 +47,25 @@ export type ConnectorFit =
  * two is good to 0.0018 mm and the angle to 0.0001 degrees.
  */
 const READ_TO = { mm: 0.002, deg: 0.0002 };
+/** Past this (100,000 km) a stored number is too coarse for `READ_TO` to hold. */
+const FURTHEST_MM = 1e11;
 const rounded = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places + 0;
+
+/** The connector as placed, null when the type has none by that name, or why it has no place. A length nobody filled in draws at 0, and isn't measured there. */
+function placedConnector(part: PartInstance, type: PartTypeElement, port: string): ReturnType<typeof partConnector> | string {
+  const { definition } = type;
+  try {
+    for (const d of definition.connectors.find((c) => c.id === port)?.position ?? []) {
+      if (typeof d === "number" || !("param" in d)) continue;
+      const value = paramValue(definition, part.values, d.param);
+      if (typeof value !== "number" && typeof value !== "boolean") return `${paramNamed(definition, d.param)?.label ?? d.param} isn't filled in with a number`;
+    }
+    return partConnector(part, type, port);
+  } catch (error) {
+    if (error instanceof FormulaError) return error.message;
+    throw error;
+  }
+}
 
 function poseOf(elements: ModelState["elements"], { elementId, port }: ConnectorEnd): ConnectorPose | string {
   const part = elements[elementId];
@@ -55,19 +75,22 @@ function poseOf(elements: ModelState["elements"], { elementId, port }: Connector
   const type = elements[part.typeId], level = elements[part.levelId];
   if (type?.kind !== "part_type") return `${name}'s part type isn't in this model.`;
   if (level?.kind !== "level" || !Number.isFinite(level.elevationMm)) return `${name}'s level isn't in this model or has no height, so its height isn't known.`;
-  const found = partConnector(part, type, port);
+  const found = placedConnector(part, type, port);
+  if (typeof found === "string") return `Connector "${port}" on ${name} can't be worked out: ${found}.`;
   if (!found) return `${name} has no connector "${port}".`;
   const { position, direction } = found, numbers = [part.position.x, part.position.y, part.offsetMm, part.rotationDeg, ...Object.values(position), ...Object.values(direction)];
   if (!numbers.every(Number.isFinite) || Math.hypot(direction.x, direction.y, direction.z) === 0) return `Connector "${port}" on ${name} has no usable place or direction.`;
+  if ([part.position.x, part.position.y, part.offsetMm, level.elevationMm, ...Object.values(position)].some((v) => Math.abs(v) > FURTHEST_MM)) return `Connector "${port}" on ${name} is too far out to measure.`;
   return { atMm: { x: position.x + 0, y: position.y + 0, z: position.z + level.elevationMm }, direction: { x: direction.x + 0, y: direction.y + 0, z: direction.z + 0 } };
 }
 
 /**
  * Does one named connector land on another? Both are read where the model has
- * them: turn, mount, height and level. Too close to a limit to say, or a part,
- * connector or level that isn't there, is `unknown` with the reason and never a
- * pass. `reviewNativeSubsystem` measures its joints the same way, and also
- * checks service, size and the saved join, which this doesn't.
+ * them: turn, mount, height and level. Too close to a limit to say, a part,
+ * connector or level that isn't there, or a connector that can't be worked out
+ * is `unknown` with the reason and never a pass. `reviewNativeSubsystem`
+ * measures its joints the same way, and also checks service, size and the saved
+ * join, which this doesn't.
  */
 export function connectorFit(model: Pick<ModelState, "elements">, spec: ConnectorFitSpec): ConnectorFit {
   const { toleranceMm, toleranceDeg } = spec;

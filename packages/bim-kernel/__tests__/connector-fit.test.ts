@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, connectorFit, executeCommand, partDefinition, reviewNativeSubsystem, type BimElement, type ConnectorFacing, type ModelState, type Revision } from "../src";
+import { DEFAULT_SETTINGS, connectorFit, executeCommand, partDefinition, reviewNativeSubsystem, type BimElement, type Command, type ConnectorFacing, type ModelState, type PartTypeDefinition, type Revision } from "../src";
 
 /** Two parts, each with one connector 34 mm out and 12 mm across, 10 mm above Level 2 at 3048. */
 function model(facing: readonly [number, number, number], other: readonly [number, number, number] = facing): ModelState {
@@ -19,7 +19,7 @@ function model(facing: readonly [number, number, number], other: readonly [numbe
 }
 const change = (m: ModelState, id: string, patch: object): ModelState => ({ ...m, elements: { ...m.elements, [id]: { ...m.elements[id], ...patch } as unknown as BimElement } });
 const fit = (m: ModelState, facing: ConnectorFacing = "same", toleranceMm = 0.1, port = "port") =>
-  connectorFit(m, { from: { elementId: "plug", port }, to: { elementId: "home", port: "port" }, facing, toleranceMm, toleranceDeg: 1 });
+  connectorFit(m, { from: { elementId: "plug", port }, to: { elementId: "home", port }, facing, toleranceMm, toleranceDeg: 1 });
 
 test("reads both in the model, height of the level included", () => {
   expect(fit(model([1, 0, 0]))).toEqual({
@@ -65,6 +65,49 @@ test("what isn't there to measure is unknown, never a pass", () => {
   expect(fit(m, "same", 0.1, "absent")).toEqual({ result: "unknown", reason: 'PLUG has no connector "absent".' });
   expect(fit(m, "same", NaN)).toMatchObject({ result: "unknown" });
   expect(connectorFit(m, { from: { elementId: "plug", port: "port" }, to: { elementId: "plug", port: "port" }, facing: "same", toleranceMm: 1, toleranceDeg: 1 })).toMatchObject({ result: "unknown" });
+});
+
+/** Two of one type at the same place: "fixed" doesn't move, and the others stand where the type's formula or parameter puts them. */
+function sized(plug: Record<string, number>, home: Record<string, number>): ModelState {
+  let m: ModelState = { ...model([1, 0, 0]), elements: { L2: model([1, 0, 0]).elements["L2"] as BimElement } };
+  type Port = PartTypeDefinition["connectors"][number];
+  const at = (id: string, x: Port["position"][0]): Port => ({ id, label: id, domain: "electrical", systemKind: "power", shape: "none", position: [x, 0, 0], direction: [1, 0, 0] });
+  const partType = partDefinition("Synthetic sizes", {
+    typeName: "Sized", category: "generic", typeParams: [], typeValues: {}, symbol: [{ kind: "rect", center: [0, 0], size: [68, 40] }], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "test-1" },
+    instanceParams: [{ name: "n", label: "Count", kind: "number", default: 4 }, { name: "reach", label: "Reach", kind: "length" }],
+    geometry: [{ kind: "box", center: [0, 0, 2], size: [68, 40, 4] }],
+    connectors: [at("divided", { formula: "100 / n" }), at("rooted", { formula: "sqrt(n)" }), at("reached", { param: "reach" }), at("fixed", 0)],
+  });
+  const run = (command: Command) => {
+    const result = executeCommand(m, command);
+    if (!result.ok) throw new Error(result.error.message);
+    m = result.model;
+  };
+  for (const [partId, values] of [["plug", plug], ["home", home]] as const) {
+    run({ type: "place_part", partId, typeId: "sized", ...(partId === "plug" ? { partType } : {}), levelId: "L2", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: partId.toUpperCase() });
+    if (Object.keys(values).length) run({ type: "set_parameters", scope: "instance", id: partId, values });
+  }
+  return m;
+}
+
+test("a connector whose formula has no value is unknown with the formula's reason, and the others are still measured", () => {
+  const zero = sized({ n: 0 }, {});
+  expect(fit(zero, "same", 0.1, "divided")).toEqual({ result: "unknown", reason: `Connector "divided" on PLUG can't be worked out: Division by zero.` });
+  expect(fit(sized({ n: -1 }, {}), "same", 0.1, "rooted")).toEqual({ result: "unknown", reason: expect.stringContaining("Square root of a negative number") });
+  expect(fit(zero, "same", 0.1, "fixed")).toMatchObject({ result: "pass", offByMm: 0 });
+  expect(fit(sized({}, {}), "same", 0.1, "divided")).toMatchObject({ result: "pass", offByMm: 0 });
+});
+
+test("a connector placed by a length nobody filled in is unknown, not at 0", () => {
+  expect(fit(sized({}, { reach: 0 }), "same", 0.1, "reached")).toEqual({ result: "unknown", reason: `Connector "reached" on PLUG can't be worked out: Reach isn't filled in with a number.` });
+  expect(fit(sized({ reach: 0 }, { reach: 0 }), "same", 0.1, "reached")).toMatchObject({ result: "pass", offByMm: 0 });
+});
+
+test("a place too far out for its last digits to be true is unknown", () => {
+  const apart = (x: number) => { const m = model([1, 0, 0]); return change(change(m, "plug", { position: { x, y: 0 } }), "home", { position: { x: x + 0.4, y: 0 } }); };
+  expect([1e6, 1e9, 9e10].map((x) => fit(apart(x)).result)).toEqual(["fail", "fail", "fail"]);
+  expect(fit(apart(1e17))).toEqual({ result: "unknown", reason: 'Connector "port" on PLUG is too far out to measure.' });
+  expect(fit(change(model([1, 0, 0]), "L2", { elevationMm: 1e17 })).result).toBe("unknown");
 });
 
 test("ports that face each other fit as opposed, as reviewNativeSubsystem says, and not as same", () => {

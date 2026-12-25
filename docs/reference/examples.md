@@ -1513,7 +1513,11 @@ export default defineScript({
     const rows = pairs.flatMap(([partId, hostId]) => {
       const part = ctx.model.find(partId);
       const name = (part?.kind === "part" && part.mark) || partId;
-      return plugs.map((plug, i) => ({ label: `${name} ${plug || `(blank, number ${i + 1})`}`, answer: check(ctx, partId, plug, hostId, homes[i] ?? "", facing) }));
+      return plugs.map((id, i) => {
+        const plug = id || `(blank, number ${i + 1})`;
+        // The plug again beside the label, which is cut at 120 characters and can lose it after a long mark.
+        return { label: `${name} ${plug}`, answer: { plug, ...check(ctx, partId, id, hostId, homes[i] ?? "", facing) } };
+      });
     });
     const sorted = ORDER.map((result) => rows.filter(({ answer }) => answer.result === result));
     // First, because a run keeps 50 reports: the count is whole even when the list is cut.

@@ -807,7 +807,7 @@ export default defineScript({
 
 ## parts.connectorFit
 
-Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: "same"` for a plug's mouth and the opening it comes out through, or `"opposed"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, or a part, connector or level that isn't there, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds.
+Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: "same"` for a plug's mouth and the opening it comes out through, or `"opposed"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, a part, connector or level that isn't there, or a connector whose size or formula has no value, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds.
 
 ```ts
 connectorFit(ctx: ScriptContext, input: ConnectorFitInput): ConnectorFitRead
@@ -885,7 +885,11 @@ export default defineScript({
     const rows = pairs.flatMap(([partId, hostId]) => {
       const part = ctx.model.find(partId);
       const name = (part?.kind === "part" && part.mark) || partId;
-      return plugs.map((plug, i) => ({ label: `${name} ${plug || `(blank, number ${i + 1})`}`, answer: check(ctx, partId, plug, hostId, homes[i] ?? "", facing) }));
+      return plugs.map((id, i) => {
+        const plug = id || `(blank, number ${i + 1})`;
+        // The plug again beside the label, which is cut at 120 characters and can lose it after a long mark.
+        return { label: `${name} ${plug}`, answer: { plug, ...check(ctx, partId, id, hostId, homes[i] ?? "", facing) } };
+      });
     });
     const sorted = ORDER.map((result) => rows.filter(({ answer }) => answer.result === result));
     // First, because a run keeps 50 reports: the count is whole even when the list is cut.

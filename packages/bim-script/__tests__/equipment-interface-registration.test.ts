@@ -107,6 +107,29 @@ test("with more connectors than a run can list, the count is whole and what fail
   expect(out[0]).toMatchObject({ label: "Checked", value: { fail: 1, unknown: 0, pass: 59, allowed: { mm: 0.1, degrees: 1 }, notChecked: expect.stringContaining("wiring") } });
   expect(out[1]).toMatchObject({ label: "equipment p59", value: { result: "fail", offByMm: 5 } });
 });
+test("one connector whose formula has no value is unknown, and the run still answers for the rest", async () => {
+  let model = base;
+  for (const [id, n] of [["equipment", 0], ["host", 4]] as const) {
+    const builder = parts.part("Synthetic sizes " + id, { category: "generic", type: "Reference" });
+    builder.box({ length: units.mm(68), width: units.mm(40), height: units.mm(4) });
+    builder.instanceParam("n", { label: "Count", kind: "number", default: 4 });
+    for (const [port, x] of [["fixed", units.mm(0)], ["divided", { formula: "100 / n" }]] as const) builder.connectorAt({ id: port, label: port, domain: "electrical", systemKind: "power", shape: "none", at: [x, units.mm(0), units.mm(0)], facing: [1, 0, 0] });
+    const result = withUpgradePolicy(() => true, () => executeCommand(model, { type: "place_part", partId: id, typeId: id + "-type", partType: builder.build(), levelId: "L2", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, values: { n } }));
+    if (!result.ok) throw new Error(result.error.message);
+    model = result.model;
+  }
+  expect(await report(model, { ...values, equipment_connectors: "fixed,divided", host_connectors: "fixed,divided" })).toMatchObject([
+    { label: "Checked", value: { fail: 0, unknown: 1, pass: 1 } },
+    { value: { plug: "divided", result: "unknown", reason: expect.stringContaining("Division by zero") } },
+    { value: { plug: "fixed", result: "pass" } },
+  ]);
+});
+test("each answer names its plug, however long the part's mark is", async () => {
+  const model = fixture(), part = model.elements["equipment"];
+  const long: ModelState = { ...model, elements: { ...model.elements, equipment: { ...part, mark: "M".repeat(130) } as BimElement } };
+  const out = await report(long, { ...values, equipment_connectors: "interface,absent,", host_connectors: "interface,interface,interface" });
+  expect(out.slice(1).map(({ value }) => (value as { plug?: string }).plug)).toEqual(["absent", "(blank, number 3)", "interface"]);
+});
 test("with no parts named and no Showcase, it says to open it", async () => {
   expect(await report(base)).toMatchObject([{ label: "Open Showcase" }]);
 });
