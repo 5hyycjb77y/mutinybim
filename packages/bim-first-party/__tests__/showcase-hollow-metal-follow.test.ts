@@ -6,7 +6,8 @@ import {
   type BimElement, type DrawingItem, type ModelState, type Revision,
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
-import { HOLLOW_METAL_DEFAULT, hollowMetalDetail, hollowMetalOpeningType, hollowMetalWallChange, readHollowMetal, type HollowMetalOpening } from "@permitzip/bim-pack-architecture";
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { HOLLOW_METAL_DEFAULT, HOLLOW_METAL_WALL_RULE, hollowMetalDetail, hollowMetalOpeningType, hollowMetalWallChange, readHollowMetal, type HollowMetalOpening } from "@permitzip/bim-pack-architecture";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { installFirstPartyAddOns } from "../src";
@@ -245,4 +246,23 @@ it("changes a wall with no frame in it, and a frame with no drawing", () => {
   if (part?.kind !== "part") throw new Error("no frame");
   const now = partToWorld(part, { x: 0, y: detailAt(190).size.wallY });
   expect(Math.hypot(now.x - middle.x, now.y - middle.y)).toBeLessThan(0.01);
+});
+
+it("the model check names a frame whose wall was changed without it, until the frame follows", () => {
+  const log = from(124);
+  const check = () => {
+    const engine = new LintEngine();
+    engine.build(log.head);
+    return engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: [HOLLOW_METAL_WALL_RULE] }).map(({ elementIds, message }) => ({ elementIds, message }));
+  };
+  log.ok({ type: "create_element", elementId: "next-door", levelId: "L1", kind: "wall", placement: { kind: "line", start: { x: 0, y: 90_000 }, end: { x: 4000, y: 90_000 } }, size: { heightMm: 2700, thicknessMm: 124 } });
+  const alone = (id: string, thicknessMm: number) => log.ok({ type: "set_element_thickness", elementIds: [id], thicknessMm });
+  alone("next-door", 190);
+  expect(check()).toEqual([]);
+  alone(wall, 190);
+  // The sheet agrees with itself, so its own proof has nothing to say.
+  expect(proof(log.head)).toEqual([]);
+  expect(check()).toEqual([{ elementIds: [partId, wall].sort(), message: expect.stringMatching(/^HM-1 was worked for a .* wall and stands in a .* one\. Its steel, cut list and shop drawing are for the old size\.$/) }]);
+  change(log, 200);
+  expect(check()).toEqual([]);
 });
