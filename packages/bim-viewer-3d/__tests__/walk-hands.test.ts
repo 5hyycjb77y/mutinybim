@@ -9,12 +9,12 @@ import { SunCsmController } from "../src/csm-shadows";
 const EYE = 1.65;
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-function rig(reduced = false, fov = 45) {
+function rig(reduced: boolean | (() => boolean) = false, fov = 45) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(fov, 1.6, 0.15, 100);
   camera.position.set(0, EYE, 0);
   camera.updateMatrixWorld();
-  const hands = new WalkHands(scene, undefined, () => reduced);
+  const hands = new WalkHands(scene, undefined, typeof reduced === "boolean" ? () => reduced : reduced);
   const [mesh] = hands.group.children;
   if (!(mesh instanceof THREE.SkinnedMesh)) throw new Error("both hands should be one skinned mesh");
   /** A bone of the left (-1) or right (1) hand, in the world. */
@@ -471,6 +471,25 @@ test("resting hands trail a turn and drop when someone looks down, with nothing 
   expect(less!.turned.length() + less!.down.length()).toBeCloseTo(0, 6);
 });
 
+test("a change to less motion takes effect mid-turn without touching a control", () => {
+  let calm = false;
+  const one = rig(() => calm);
+  const { camera, step } = one;
+  step(0.02);
+  camera.rotation.y = 0.2;
+  step(0.01);
+  expect(offset(one).x).toBeGreaterThan(0.005);
+  calm = true;
+  expect(step(0.01)).toBe(true);
+  expect(offset(one).length()).toBeCloseTo(0, 6);
+  camera.rotation.set(-1, 0, 0);
+  expect(step(0.01)).toBe(false);
+  expect(offset(one).length()).toBeCloseTo(0, 6);
+  calm = false;
+  expect(step(0.01)).toBe(true);
+  expect(offset(one).y).toBeLessThan(-0.01);
+});
+
 test("hands swing further and faster at a run than at a walk", () => {
   const swings = (metresPerSecond: number, reduced = false) => {
     const { camera, step, bone } = rig(reduced);
@@ -549,6 +568,8 @@ test("the place lights the gloves: sun, lamps, sky and shadows, with a light of 
   for (const part of ["vDrawn = position", "attribute vec4 finish"]) expect(vertexShader).toContain(part);
   for (const part of ["Glove glove = gloveAt(", "roughnessFactor = glove.roughness", "normal = gloveNormal(", "vFinish.z * steady", "vec3 least =", "max( lightDistance, 1.2 )"]) expect(fragmentShader).toContain(part);
   expect(fragmentShader).toContain("#include <lights_fragment_begin>");
+  // smoothstep has undefined results with the edges in reverse order.
+  expect(fragmentShader).toContain("1.0 - smoothstep( 0.4, 0.5, side )");
   // A crop box cuts the model and not the walker.
   expect(fragmentShader).not.toContain("#include <clipping_planes_fragment>");
   // What they give off looks the same however far the eyes have opened.

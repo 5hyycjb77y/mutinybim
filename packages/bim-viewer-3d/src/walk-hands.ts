@@ -302,7 +302,7 @@ export class WalkHands {
   private readonly trail = new THREE.Vector2();
   private readonly eyeWas = new THREE.Vector3(NaN);
   private readonly aheadWas = new THREE.Vector3();
-  /** Whether they asked for less motion, as of the last thing they used. */
+  /** Whether they asked for less motion, as of the last frame. */
   private calm = false;
   private warmed = false;
   /** The view's shape and lens the hands were last posed for. NaN while they move, so the next frame poses them. */
@@ -310,7 +310,7 @@ export class WalkHands {
   private posedLens = NaN;
 
   /** `actorId` is whose hands these are: their gloves take the colour other walkers see them in. */
-  constructor(private readonly scene: THREE.Scene, private readonly actorId?: string, private readonly reduced: () => boolean = prefersReducedMotion) {
+  constructor(private readonly scene: THREE.Scene, private readonly actorId?: string, private readonly reduced: () => boolean = motionPreference()) {
     const [left, right] = this.body.hands;
     this.hands = [new Hand(-1, left), new Hand(1, right)];
     this.group.name = "Walk hands";
@@ -349,8 +349,7 @@ export class WalkHands {
     const [left, right] = this.hands;
     const hand = this.sideFor(hold) < 0 ? left : right;
     for (const other of this.hands) if (other !== hand) other.makeWay();
-    this.calm = this.reduced();
-    hand.take(hold, this.calm);
+    hand.take(hold, this.reduced());
   }
 
   /** Hold on to these for as long as this is called with them, whatever is used in between: something carried, a wheel, two rungs. */
@@ -396,6 +395,13 @@ export class WalkHands {
     this.look(camera);
     const { elements } = camera.projectionMatrix;
     const lens = 1 / (elements[5] * REST_HALF_LENS);
+    const calm = this.reduced();
+    const changed = calm !== this.calm;
+    this.calm = calm;
+    if (changed && calm) {
+      this.trail.set(0, 0);
+      this.run = 0;
+    }
     const trailing = this.follow(camera, dt);
     const posed = this.pose(camera.near, 1 / elements[0], lens, dt, moving);
     // Looking about moves them as a whole, and only while both are at rest.
@@ -403,7 +409,7 @@ export class WalkHands {
     const by = Math.min(x, y) * atRest(camera.near) * lens;
     this.group.matrix.copy(camera.matrixWorld).multiply(frame.makeTranslation(this.trail.x * by, (this.trail.y - drop) * by, 0));
     this.group.matrixWorldNeedsUpdate = true;
-    return posed || trailing;
+    return posed || trailing || changed;
   }
 
   /** Pose what moves of them. False when nothing did. */
@@ -449,6 +455,9 @@ export class WalkHands {
   }
 }
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Keep one live query for the walk, even when the preference changes between frames. */
+function motionPreference(): () => boolean {
+  const query = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  return () => query?.matches ?? false;
 }

@@ -366,7 +366,7 @@ float gloveWeave( vec3 p, vec3 n, float kind, float grip ) {
 	vec2 q = on / vec2( 0.0017, 0.0013 );
 	float side = abs( fract( q.x ) - 0.5 );
 	float stitch = abs( fract( q.y + side * 1.7 ) - 0.5 ) * 2.0;
-	return smoothstep( 0.1, 0.75, stitch ) * smoothstep( 0.0, 0.14, side ) * smoothstep( 0.5, 0.4, side );
+	return smoothstep( 0.1, 0.75, stitch ) * smoothstep( 0.0, 0.14, side ) * ( 1.0 - smoothstep( 0.4, 0.5, side ) );
 }
 
 /** The folds of the sleeve (m): it bunches behind the cuff and in the crook of the elbow. */
