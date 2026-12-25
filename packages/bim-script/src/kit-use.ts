@@ -70,7 +70,7 @@ export interface UseOutcome {
   readonly events: readonly UseEvent[];
   /** Steps that did nothing for want of power, and what is off above them. */
   readonly stopped: readonly { readonly step: number; readonly element: string; readonly use: string; readonly why: string }[];
-  /** What no longer stands where the model has it. */
+  /** What no longer stands where the model has it. Where two uses can move one value, this names the one that did. */
   readonly changed: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string }[];
   /**
    * How each part that moved stands as the steps end, by element id: every parameter of its type, worked formulas too,

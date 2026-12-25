@@ -287,11 +287,12 @@ export class WalkUse {
     const readout = this.readout(t);
     if (readout) this.showReadout(t, readout);
     const step = delta || readout?.aim(this.camera) || 1;
-    if (!this.apply(t, use, useStep(use, this.play.valueOf(t.id, use), step), "used")) return false;
+    const to = useStep(use, this.play.valueOf(t.id, use), step);
+    if (!this.apply(t, use, to, "used")) return false;
     this.hands.take(readout?.press(step, PRESS_SECONDS) ?? this.holdOf(t) ?? touch(this.surface(t), this.camera.position, PRESS_SECONDS), this.camera);
     // The same thing again only once it has arrived.
     this.cooldown = use.level ? .65 : Math.min(.98, (use.delaySeconds ?? 0) + (use.seconds ?? 0) + .04);
-    this.pending = walkUseMessage({ id: t.id, use: use.id, value: this.play.valueOf(t.id, use), seq: ++this.sent }, false, this.reached(t.id, use.id));
+    this.pending = walkUseMessage({ id: t.id, use: use.id, value: to, seq: ++this.sent }, false, this.reached(t.id, use.id));
     return true;
   }
 

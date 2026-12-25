@@ -582,12 +582,14 @@ export class WalkPlay implements SharedDriving {
     if (!prompt || !use || (delta && !use.level) || this.allows?.(prompt.partId, prompt.interactionId) === false) return null;
     const { level } = use;
     const at = this.play.valueOf(prompt.partId, use);
+    const to = useStep(use, at, delta || 1);
     const hold = (level ?? use.states) ? this.hold(prompt, use, at, delta || 1, camera.position) : null;
     // The hand sets off at once, and what it moves goes as the fingers close on it.
-    if (!this.play.use(prompt.partId, prompt.interactionId, level && useStep(use, at, delta || 1), "used", undefined, HAND_LEAD_SECONDS)) return null;
+    if (!this.play.use(prompt.partId, prompt.interactionId, level || use.states ? to : undefined, "used", undefined, HAND_LEAD_SECONDS)) return null;
     this.took(prompt.partId, use, null);
     this.sinceAim = Infinity;
-    return { prompt, state: Math.max(level ? -Infinity : 0, this.play.valueOf(prompt.partId, use)), hold };
+    // The state it went to: another with the same values can come first, and leads somewhere else.
+    return { prompt, state: to, hold };
   }
 
   private hold(prompt: WalkPrompt, use: Usable, at: number, turn: number, eye: THREE.Vector3): HandHold | null {

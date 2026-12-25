@@ -298,8 +298,9 @@ describe("PartPlay", () => {
     here.use("d", "thumb");
     here.use("d", "bell");
     const said = here.states();
-    expect(said.map(({ use }) => use)).toEqual(["key", "thumb", "bell"]);
-    expect(said.map((state) => late.place(state))).toEqual([true, true, true]);
+    // The key stands where the thumbturn put the bolt, but nobody used it.
+    expect(said.map(({ use }) => use)).toEqual(["thumb", "bell"]);
+    expect([{ element: "d", use: "key", value: 1 }, ...said].map((state) => late.place(state))).toEqual([true, true, true]);
     late.step(0.6);
     expect(late.valuesOf("d")).toMatchObject({ fold_q: 1, turned: 1, bell: 1 });
     // Someone else arrives and everyone hears it again: the bell's wait doesn't start over.
@@ -313,6 +314,42 @@ describe("PartPlay", () => {
     expect(late.place({ element: "d", use: "thumb", value: 1 })).toBe(false);
     late.step(1);
     expect(late.valuesOf("d").fold_q).toBe(0);
+  });
+
+  it.each([["first", ["stay", "spring"]], ["last", ["spring", "stay"]]])("tells someone who joins what was used, not what only shares its value, with the one that stays listed %s", (_which, order) => {
+    const uses = { stay: { id: "stay", name: "Latch", trigger: "use" as const, states }, spring: { id: "spring", name: "Button", trigger: "use" as const, states, returnAfterSeconds: 1 } };
+    const part = { definition: door(order.map((id) => (id === "stay" ? uses.stay : uses.spring))), values: {} };
+    for (const [used, ends] of [["stay", 1], ["spring", 0]] as const) {
+      const here = playing({ d: part }).play, late = playing({ d: part }).play;
+      here.use("d", used);
+      expect(here.states()).toEqual([{ element: "d", use: used, value: 1 }]);
+      for (const state of here.states()) late.place(state);
+      for (const play of [here, late]) for (let i = 0; i < 50; i++) play.step(0.1);
+      expect([here.valuesOf("d").fold_q, late.valuesOf("d").fold_q]).toEqual([ends, ends]);
+    }
+  });
+
+  it("leaves a bolt out for someone who joins when what threw it has moved on and a button shares it", () => {
+    // Its turn is set back at once, as a key's is, so the key no longer stands in the state it was put in.
+    const key: NonNullable<PartTypeDefinition["interactions"]>[number] = { id: "key", name: "Key", trigger: "use", moves: ["home"], states: [{ name: "Out", values: { fold_q: 1 } }, { name: "Turned to draw", values: { fold_q: 0, spun: 1 } }, { name: "In", values: { fold_q: 0 } }, { name: "Turned to throw", values: { fold_q: 1, spun: 1 } }] };
+    const home = { id: "home", name: "Key, upright", trigger: "signal" as const, seconds: 0, states: [{ name: "Upright", values: { spun: 0 } }, { name: "Again", values: { spun: 0 } }] };
+    const base = door([{ id: "button", name: "Button", trigger: "use", states, returnAfterSeconds: 1 }, key, home]);
+    const part = { definition: { ...base, instanceParams: [...base.instanceParams, { name: "spun", label: "Spun", kind: "number" as const, min: 0, max: 1, default: 0 }] }, values: {} };
+    expect(partTypeIssues(part.definition)).toEqual([]);
+    const here = playing({ d: part }).play, late = playing({ d: part }).play;
+    here.use("d", "key");
+    expect(here.states()).toEqual([{ element: "d", use: "key", value: 0 }]);
+    for (const state of here.states()) late.place(state);
+    for (const play of [here, late]) for (let i = 0; i < 50; i++) play.step(0.1);
+    expect([here.valuesOf("d").fold_q, late.valuesOf("d").fold_q]).toEqual([1, 1]);
+  });
+
+  it("says which state a signal sent something to, when an earlier one has the same values", () => {
+    const gate = door([{ id: "gate", name: "Gate", trigger: "signal", signal: "link", states: [...states, { name: "Folded still", values: { fold_q: 1 } }] }]);
+    const lever = door([{ id: "lever", name: "Lever", trigger: "use", signal: "link", states: [...states, { name: "Held", values: { fold_q: 0.5 } }] }]);
+    const { play } = playing({ lever: { definition: lever, values: { link: "yard" } }, gate: { definition: gate, values: { link: "yard" } } });
+    play.use("lever", "lever", 2);
+    expect(play.reachedBy("lever", "lever")).toEqual([{ element: "gate", use: "gate", value: 2 }]);
   });
 
   it("costs the parts that move, not the parts in the model", () => {

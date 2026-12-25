@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // Showcase sheet G-455: a door whose lock, bolt and closer work. Each number here is worked by hand from the sizes, not read back from the part.
 import { MeshCache } from "@permitzip/bim-geometry";
-import { elementsOfKind, partBodyMeshes, partBodyPoses, PartPlay, partTypeIssues, setPartMeshProvider, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { elementsOfKind, partBodyMeshes, partBodyPoses, PartPlay, partTypeIssues, setPartMeshProvider, type ParamValue, type PartTypeDefinition, useStep } from "@permitzip/bim-kernel";
 import manifoldModule, { type ManifoldToplevel } from "manifold-3d";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { DOOR_HAND, HARDWARE_LIST, SHOWCASE_DOOR_HARDWARE } from "../src/seed/showcase-door-hardware";
@@ -261,6 +261,29 @@ it("looks the same to someone who joins the walk at any moment, once what is mov
   late.step(1 / 30);
   expect(looks(host)).toEqual([19, 25, 90]);
   expect(looks(late)).toEqual([19, 25, 90]);
+});
+
+it.each([["shut", 0], ["open", 2.5]])("looks the same to someone else in the walk when the key is turned with the door %s", (_how, after) => {
+  const one = () => new PartPlay((id) => (id === "door" ? { definition: door, values: {} } : null), () => ["door"]);
+  const here = one(), there = one();
+  const both = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 30) for (const play of [here, there]) play.step(1 / 30); };
+  // As a walk tells it: the state it went to, and where that left what it moves.
+  const work = (id: string) => {
+    const use = door.interactions?.find((each) => each.id === id);
+    if (!use) throw new Error(`the door has no ${id}`);
+    const to = useStep(use, here.valueOf("door", use));
+    here.use("door", id, to);
+    there.use("door", id, to, "peer", here.reachedBy("door", id));
+  };
+  if (after > 0) work("inside_lever");
+  both(after);
+  work("key");
+  both(0.4);
+  expect(Math.abs(Number(there.valuesOf("door").key))).toBeGreaterThan(0.3);
+  for (let i = 0; i < 9; i++) {
+    expect(there.valuesOf("door")).toEqual(here.valuesOf("door"));
+    both(1);
+  }
 });
 
 it("keeps both closer arms on their pins through the swing", () => {

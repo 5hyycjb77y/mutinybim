@@ -102,6 +102,8 @@ interface Played {
   readonly returning: Map<string, number>;
   /** The `run` uses going round now, by id, and how far round each is from 0 to 1. */
   readonly running: Map<string, number>;
+  /** The state or level each use was last put in, by id. Several states, and several uses, can have the same values. */
+  readonly went: Map<string, number>;
   /** Used since the last step, so the host hears of it even when nothing has to move. */
   touched: boolean;
 }
@@ -462,11 +464,12 @@ export class PartPlay {
         const states = heard.interaction.states?.length ?? 0;
         if (!other || states === 0 || !this.able(heard.id, heard.interaction)) continue;
         const was = this.stateIndex(heard.id, heard.interaction);
+        const stood = this.putAt(heard.id, heard.interaction) ?? was;
         const said = reached?.find((r) => r.element === heard.id && r.use === heard.interaction.id)?.value;
         const told = said !== undefined && heard.interaction.states?.[said] !== undefined;
         const goes = told ? said : latched ? Math.min(next, states - 1) : (was + 1) % states;
         this.move(heard.id, other, heard.interaction, goes, lead);
-        if (!told || goes !== was) this.tell(heard.id, heard.interaction, goes, "signal", goes === was);
+        if (!told || (goes !== was && goes !== stood)) this.tell(heard.id, heard.interaction, goes, "signal", goes === was);
       }
     }
     return moved || Boolean(signal) || reaches.length > 0;
@@ -488,7 +491,8 @@ export class PartPlay {
     const use = part && usesOf(part).find((i) => i.id === interactionId);
     if (!use) return [];
     return this.reaches(id, part, use).flatMap((heard) => {
-      const value = this.stateIndex(heard.id, heard.interaction);
+      // The state it was sent to, not the first with the same values: someone else goes on from what they are told.
+      const value = this.putAt(heard.id, heard.interaction) ?? this.stateIndex(heard.id, heard.interaction);
       return value < 0 ? [] : [{ element: heard.id, use: heard.interaction.id, value }];
     });
   }
@@ -498,13 +502,37 @@ export class PartPlay {
     return [...this.played].flatMap(([id, played]) => this.statesOf(id, played));
   }
 
+  /**
+   * Several uses can move one value. One that was put where it stands speaks
+   * for its values, and another that only matches them is left out: told of
+   * it, someone would start a return or turn a switch that nobody worked.
+   */
   private statesOf(id: string, played: Played): UseState[] {
-    return usesOf(played.part).flatMap((use) => {
+    const { part } = played;
+    const moved = (use: Usable, name: string) => goal(played, part, use, name) !== authored(part, use, name);
+    const standing = usesOf(part).flatMap((use) => {
       // What follows something is worked out from it again by whoever joins.
-      if (use.trigger === "run" || use.trigger === "follow") return [];
-      if (namesOf(use).every((name) => goal(played, played.part, use, name) === authored(played.part, use, name))) return [];
-      return [{ element: id, use: use.id, value: this.valueOf(id, use) }];
+      if (use.trigger === "run" || use.trigger === "follow" || !namesOf(use).some((name) => moved(use, name))) return [];
+      const put = this.putAt(id, use);
+      const value = put ?? this.valueOf(id, use);
+      // One that would go back by itself is the last to speak for what it didn't move.
+      return [{ use, value, rank: put !== undefined ? 0 : use.returnAfterSeconds === undefined ? 1 : 2 }];
     });
+    const spoken = new Set<string>();
+    return standing.sort((a, b) => a.rank - b.rank).flatMap(({ use, value, rank }) => {
+      const names = Object.keys(useValues(use, value)).filter((name) => moved(use, name) && !spoken.has(name));
+      if (rank > 0 && names.length === 0) return [];
+      for (const name of names) spoken.add(name);
+      return [{ element: id, use: use.id, value }];
+    });
+  }
+
+  /** The state or level this use was last put in, while everything it moves still stands so. */
+  private putAt(id: string, use: Usable): number | undefined {
+    const played = this.played.get(id);
+    const at = played?.went.get(use.id);
+    if (!played || at === undefined) return undefined;
+    return Object.entries(useValues(use, at)).every(([name, value]) => goal(played, played.part, use, name) === value) ? at : undefined;
   }
 
   /**
@@ -526,6 +554,8 @@ export class PartPlay {
     const agrees = (name: string) => told?.has(name) && (values[name] ?? this.goalOf(element, name)) === this.goalOf(element, name);
     // Each use by itself: one thing can have a door and a row of switches.
     if ([...namesOf(use), ...Object.keys(values)].some((name) => this.worked(element, name) && !agrees(name))) return false;
+    // Told the same again, as when someone else arrives: it stands so, and what it works may have been turned by another since.
+    if (Object.keys(values).length > 0 && Object.keys(values).every((name) => told?.has(name)) && this.putAt(element, use) === (use.level ? levelValue(use.level, value) : value)) return true;
     if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value), 0, true);
     else if (use.states?.[value]) this.move(element, part, use, value, 0, true);
     else return false;
@@ -646,7 +676,7 @@ export class PartPlay {
           played.told.delete(name);
         }
         for (const name of played.tweens.keys()) if (!names.has(name)) played.tweens.delete(name);
-        for (const map of [played.returning, played.running]) for (const useId of map.keys()) if (!kept.some((use) => use.id === useId)) map.delete(useId);
+        for (const map of [played.returning, played.running, played.went]) for (const useId of map.keys()) if (!kept.some((use) => use.id === useId)) map.delete(useId);
         played.part = part;
         this.moving.add(id);
       } else {
@@ -664,7 +694,7 @@ export class PartPlay {
 
   private playedOf(id: string, part: PlayablePart): Played {
     let played = this.played.get(id);
-    if (!played) this.played.set(id, (played = { part, changed: {}, told: new Set(), tweens: new Map(), returning: new Map(), running: new Map(), touched: false }));
+    if (!played) this.played.set(id, (played = { part, changed: {}, told: new Set(), tweens: new Map(), returning: new Map(), running: new Map(), went: new Map(), touched: false }));
     return played;
   }
 
@@ -673,6 +703,7 @@ export class PartPlay {
     // A hand already on it turns it on from there, so quick presses keep it moving.
     const left = played.tweens.get(level.param)?.wait ?? lead;
     this.set(played, use, level.param, to, use.seconds ?? 0, Math.min(lead, Math.max(0, left)), undefined, atOnce);
+    played.went.set(use.id, to);
     this.touch(id);
     this.work(part, use, to);
   }
@@ -722,6 +753,7 @@ export class PartPlay {
     for (const [name, to] of Object.entries(state.values)) this.set(played, interaction, name, to, seconds, wait, index === 0 ? interaction.clearMm : undefined, atOnce);
     if (interaction.returnAfterSeconds !== undefined && index !== 0) played.returning.set(interaction.id, wait + seconds + interaction.returnAfterSeconds);
     else played.returning.delete(interaction.id);
+    played.went.set(interaction.id, index);
     this.touch(id);
     this.work(part, interaction, index);
   }
