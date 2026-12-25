@@ -8,6 +8,7 @@ export { SHOWCASE_MOVES, SHOWCASE_MOVES_DRIVE } from "./showcase-moves";
 export { SHOWCASE_YARD } from "./showcase-yard";
 export { SHOWCASE_DIGGER } from "./showcase-digger";
 export { showcaseVehicleType } from "./showcase-site-vehicles";
+export { SHOWCASE_BIG_MOVERS } from "./showcase-big-movers";
 export { SHOWCASE_OUTLINE } from "./showcase-outline";
 export { starterOutlineOf, type StarterOutline } from "./starter-outline";
 export { RISER_TAKEOFF_SYSTEM } from "./showcase-duct-riser-takeoffs";
