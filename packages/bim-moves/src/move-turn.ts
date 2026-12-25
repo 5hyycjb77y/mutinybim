@@ -42,8 +42,9 @@ export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly
 
   const pivotAt = "localPivotMm" in spec ? pointOf(spec.localPivotMm) : [0, 0, 0] as const;
   let axis: P3 | null = null, pivot: P3 | null = null;
-  if (part && spec.localAxis?.length === 3 && pivotAt) {
-    axis = axisOf(part, spec.localAxis);
+  const localAxis = pointOf(spec.localAxis);
+  if (part && localAxis && pivotAt) {
+    axis = axisOf(part, localAxis);
     const [x, y, z] = mountPoint(part.mount, pivotAt);
     const xy = partToWorld(part, { x, y });
     pivot = p3(xy.x, xy.y, z + partBaseMm(model, part));
@@ -51,7 +52,7 @@ export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly
   // The same solid can be placed from different insertion points, which gives a different path.
   basis.geometryKey = sha256HexOf(canonicalJson([basis.geometryKey, pivot, axis]));
   const path = spec.kind === "turn" && axis && finite(axis) && pivot && finite(pivot) &&
-    Math.max(Math.abs(spec.fromDeg), Math.abs(spec.toDeg)) <= 360_000 ? { axis, pivot } : null;
+    Number.isFinite(spec.fromDeg) && Number.isFinite(spec.toDeg) && Math.max(Math.abs(spec.fromDeg), Math.abs(spec.toDeg)) <= 360_000 ? { axis, pivot } : null;
 
   const contacts: TurnMoveAnswer["contacts"] = [];
   const unresolvedEvidence: TurnMoveAnswer["unresolvedEvidence"] = [];
@@ -111,7 +112,7 @@ export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly
   const first = contacts[0], unknownAt = unresolvedEvidence[0]?.travelDeg ?? Infinity;
   // Brackets of different pieces can overlap: take the shortest proven turn and the earliest pose that touches.
   const start = Math.min(...contacts.map(startOf));
-  const travelDeg = Math.min(start, unknownAt, progress(spec.toDeg) || 0);
+  const travelDeg = path ? Math.min(start, unknownAt, progress(spec.toDeg)) : 0;
   const limitsOf = (kind: MovePrefix["limits"][number]["kind"], ids: string[]) => [...new Set(ids)].map(obstacleId => ({ kind, obstacleId }));
   const limits = [
     ...limitsOf("witness", contacts.filter(c => startOf(c) === travelDeg).map(c => c.obstacleId)),
