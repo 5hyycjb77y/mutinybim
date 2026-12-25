@@ -115,7 +115,7 @@ it("bends the knees on landing, deeper from higher, and stands up again without 
   expect(slowest).toBeGreaterThan(9);
 });
 
-it("lands level for someone who asks for less motion, and while crouched", () => {
+it("lands level for someone who asks for less motion", () => {
   const less = Object.assign(Object.create(window.matchMedia("print")) as MediaQueryList, { matches: true });
   window.matchMedia = () => less;
   const { walk, run, jump } = start();
@@ -123,6 +123,21 @@ it("lands level for someone who asks for less motion, and while crouched", () =>
   jump();
   run(1.5, () => { low = Math.min(low, walk.pose()?.eyeHeight ?? 0); });
   expect(low).toBe(1.65);
+});
+
+it("keeps the eyes in range when standing up on the landing step", () => {
+  const { walk, run, jump, airborne } = start();
+  walk.setEyeHeight(0.15, 0.1);
+  walk.setCrouch(true);
+  run(2);
+  jump();
+  run(88 / FPS);
+  expect(airborne()).toBe(true);
+  expect(walk.pose()?.eyeHeight).toBeCloseTo(0.1, 6);
+  walk.setCrouch(false);
+  run(1 / FPS);
+  expect(airborne()).toBe(false);
+  expect(walk.pose()?.eyeHeight).toBeGreaterThanOrEqual(0.1);
 });
 
 it.each([0.1, 0.15, 0.4])("bends short knees less, so eyes %s m up stay where a shared walk can carry them", (eyeM) => {
@@ -152,6 +167,47 @@ it("isn't thrown by being moved out of something built around them in mid-air", 
   expect(moved.z).toBeGreaterThan(0.1);
   run(0.5);
   expect(Math.hypot(camera.position.x - moved.x, camera.position.z - moved.z)).toBeLessThan(0.001);
+});
+
+it("gives stand interactions the landing before taking a buffered jump, even on a long frame", () => {
+  const { walk, run, jump } = start();
+  jump();
+  run(0.66);
+  jump();
+  walk.step(0.1);
+  // WalkPlay checks the feet once per frame and launches from a bounce pad.
+  expect(walk.standingAt()?.y).toBeCloseTo(0);
+  expect(walk.launch(9)).toBe(true);
+  run(0.4);
+  expect(walk.pose()?.y).toBeGreaterThan(2);
+});
+
+it("still enters flight on a second tap while a jump is buffered", () => {
+  const { walk, run, jump, airborne } = start();
+  jump();
+  run(0.66);
+  jump();
+  run(0.04);
+  jump();
+  const hover = walk.pose()?.y;
+  run(1);
+  expect(airborne()).toBe(true);
+  expect(walk.pose()?.y).toBe(hover);
+  jump();
+  run(0.04);
+  jump();
+  run(0.3);
+  expect(airborne()).toBe(false);
+});
+
+it("forgets a buffered jump when the window loses focus", () => {
+  const { jump, run, airborne } = start();
+  jump();
+  run(0.66);
+  jump();
+  window.dispatchEvent(new Event("blur"));
+  run(0.3);
+  expect(airborne()).toBe(false);
 });
 
 it("takes a jump pressed just before landing, and forgets one pressed too early", () => {

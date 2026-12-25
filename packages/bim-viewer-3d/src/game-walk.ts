@@ -823,9 +823,7 @@ export class GameWalkController {
   launch(speedMps: number): boolean {
     const at = this.standingAt();
     if (!at || !(speedMps > 0)) return false;
-    this.footY = at.y;
-    this.takeoff.set(at.x, at.y, at.z);
-    this.airborne = true;
+    this.leaveFloor(at);
     this.verticalSpeed = speedMps;
     return true;
   }
@@ -1019,6 +1017,7 @@ export class GameWalkController {
       return;
     }
     if (toggle) {
+      this.jumpSoon = 0;
       this.flying = !this.flying;
       this.heldKeys.delete("down");
       this.onFlight?.(this.flying);
@@ -1026,7 +1025,8 @@ export class GameWalkController {
     this.verticalSpeed = toggle ? 0 : this.config.jumpSpeedMps;
   }
 
-  private leaveFloor(at: THREE.Vector3): void {
+  private leaveFloor(at: { readonly x: number; readonly z: number }): void {
+    this.jumpSoon = 0;
     this.footY = this.supportY;
     this.takeoff.set(at.x, this.footY, at.z);
     this.airborne = true;
@@ -1036,7 +1036,9 @@ export class GameWalkController {
   private bendKnees(fellMps: number): void {
     if (this.crouched || this.reducedMotion?.matches) return;
     this.landing = true;
-    const height = THREE.MathUtils.clamp((this.config.eyeHeightM - LOWEST_EYE_M) / (DEFAULT_GAME_WALK_CONFIG.eyeHeightM - LOWEST_EYE_M), 0, 1);
+    // On the first step out of a crouch the eyes can still be at the minimum.
+    const room = Math.min(this.currentEyeHeight, this.config.eyeHeightM) - LOWEST_EYE_M;
+    const height = THREE.MathUtils.clamp(room / (DEFAULT_GAME_WALK_CONFIG.eyeHeightM - LOWEST_EYE_M), 0, 1);
     this.eyeSpeed -= KNEES * Math.min(fellMps, MAX_KNEES_MPS) * height;
   }
 
@@ -1084,6 +1086,7 @@ export class GameWalkController {
       // A jump beyond the edge of a model must not leave the walker falling forever.
       if (!this.flying && this.footY < this.takeoff.y - MAX_GROUND_DROP_M) {
         position.copy(this.takeoff);
+        this.jumpSoon = 0;
         this.footY = this.takeoff.y;
         this.verticalSpeed = 0;
         this.airborne = false;
@@ -1189,6 +1192,9 @@ export class GameWalkController {
     }
 
     if (!this.riding) {
+      // WalkPlay checks for a stand interaction after all slices of a frame.
+      // Give it the landing first. A bounce uses up the jump through launch().
+      if (this.jumpSoon > 0 && !this.airborne) this.launch(this.config.jumpSpeedMps);
       const slices = Math.ceil(dt / SLICE_SEC - 1e-6);
       this.levelled = false;
       let closer = MAX_SUPPORT_STEPS;
@@ -1351,12 +1357,7 @@ export class GameWalkController {
       }
     }
 
-    if (this.jumpSoon > 0 && !this.airborne && this.hasSupport) {
-      this.jumpSoon = 0;
-      this.leaveFloor(camera.position);
-      this.verticalSpeed = this.config.jumpSpeedMps;
-    }
-    this.jumpSoon = Math.max(0, this.jumpSoon - dt);
+    if (this.airborne) this.jumpSoon = Math.max(0, this.jumpSoon - dt);
 
     // Smooth standing <-> crouched eye height transition
     const targetEyeHeight = this.crouched ? Math.min(this.config.crouchEyeHeightM, this.config.eyeHeightM) : this.config.eyeHeightM;
@@ -1623,6 +1624,7 @@ export class GameWalkController {
         steering = undefined;
         pauseHover();
         this.spaceHeld = false;
+        this.jumpSoon = 0;
         this.lastSpaceAt = -Infinity;
         this.heldKeys.clear();
         this.sprinting = false;
