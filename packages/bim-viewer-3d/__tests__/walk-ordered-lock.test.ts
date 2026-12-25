@@ -36,6 +36,65 @@ describe("ordered independent shared play", () => {
     expect(read(a, def)).toEqual(read(join, def));
     expect(join.orderedActions()).toHaveLength(2);
   });
+  it("does not reopen a settled door when a walker arrives after a quiet interval", () => {
+    const def = workingDoor();
+    const host = make(def), immediate = make(def), late = make(def);
+    const now = jest.spyOn(Date, "now").mockReturnValue(1000);
+    const angle = (p: PartPlay) => workedValue(def, p.valuesOf("p"), "leaf_turn");
+    try {
+      work(host, def, "inside_lever", "first", Date.now());
+      for (const action of host.orderedActions()) immediate.orderedUse(action, "join");
+      now.mockReturnValue(5000);
+      for (const p of [host, immediate]) {
+        step(p, 120);
+        expect(angle(p)).toBeCloseTo(90, 5);
+      }
+      now.mockReturnValue(11000);
+      for (const p of [host, immediate]) {
+        step(p, 180);
+        expect(angle(p)).toBeCloseTo(0, 5);
+      }
+      // A fresh walker has no local elapsed time before receiving this greeting.
+      // The last action is ten seconds old and no new hand has touched the part.
+      const greeting = host.orderedActions();
+      expect(greeting).toHaveLength(1);
+      for (const action of greeting) late.orderedUse(action, "join");
+      now.mockReturnValue(15000);
+      step(host, 120);
+      step(late, 120);
+      expect(angle(host)).toBeCloseTo(0, 5);
+      expect(angle(late)).toBeCloseTo(0, 5);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("keeps the age of a greeting out of live actions and duplicate identities", () => {
+    const def = workingDoor(), host = make(def), late = make(def), next = make(def);
+    const action = work(host, def, "inside_lever", "first", 1000);
+    step(host, 300);
+    const [old] = host.orderedActions();
+    if (!old) throw new Error("Missing greeting");
+    expect(old.elapsedMs).toBe(10000);
+    expect(late.orderedUse(old, "join")).toBe(true);
+    expect(late.orderedUse(action, "join")).toBe(false);
+    step(late, 30);
+    expect(late.orderedActions()).toEqual([{ ...old, elapsedMs: 11000 }]);
+    expect(next.orderedUse(old, "peer")).toBe(true);
+    step(next, 120);
+    expect(workedValue(def, next.valuesOf("p"), "leaf_turn")).toBeCloseTo(90, 5);
+    for (const elapsedMs of [-1, Infinity, 1.5, Number.MAX_SAFE_INTEGER]) {
+      const fresh = make(def);
+      expect(fresh.orderedUse({ ...action, elapsedMs }, "join")).toBe(false);
+      expect(fresh.orderedActions()).toEqual([]);
+    }
+    // A new action gets its full wait even when clocks differ.
+    const follow = { ...old, order: { ...old.order, at: 2100, seq: 2 } };
+    expect(late.orderedUse(follow, "peer")).toBe(true);
+    step(late, 120);
+    expect(workedValue(def, late.valuesOf("p"), "leaf_turn")).toBeCloseTo(90, 5);
+  });
+
   it("converges the 576 overlapping input/lead controls", () => {
     let n = 0;
     for (const def of [workingDoor(), bigLock()]) for (const values of fixtures) for (const x of uses) for (const y of uses) for (const gap of [0,1,5,15,30,60]) {

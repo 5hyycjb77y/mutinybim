@@ -112,6 +112,17 @@ it("keeps ordered history and stamp in the new wire, but not an older hub", () =
 });
 
 
+it("retains bounded elapsed time only in ordered greetings and still accepts old greetings", () => {
+  const action = { id: "p", use: "press", value: 1, seq: 1, order: { at: 1000, origin: "first", seq: 1 } };
+  const aged = { ...action, elapsedMs: 10000 };
+  const history = [action, aged];
+  expect(presence({ history }).data?.activity).toMatchObject({ walk: { history } });
+  expect(presence({ action: aged }).success).toBe(false);
+  for (const elapsedMs of [-1, 1.5, Number.MAX_SAFE_INTEGER]) {
+    expect(presence({ history: [{ ...action, elapsedMs }] }).data?.activity).not.toMatchObject({ walk: { history: expect.anything() } });
+  }
+});
+
 it("keeps the capability marker on a pose even without a greeting, and strips it on older hubs", () => {
   expect(presence({ orderedWalk:true }).data?.activity).toMatchObject({walk:{orderedWalk:true}});
   expect(sentTo(SERVER_FEATURES, { orderedWalk:true })).toMatchObject({walk:{orderedWalk:true}});

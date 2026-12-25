@@ -71,7 +71,11 @@ export interface OrderedUse extends UseState {
   readonly order: UseOrder;
   readonly reached?: readonly UseState[];
   readonly lead: number;
+  /** Playback time since the last action, sent only in a greeting. Outside the action identity. */
+  readonly elapsedMs?: number;
 }
+// Maximum delay and travel in each direction, plus the longest hold (interactions.ts).
+export const MAX_WALK_ELAPSED_MS = (2 * (60 + 60) + 600) * 1000;
 const orderOf = (a: UseOrder, b: UseOrder): number => a.at - b.at || (a.origin < b.origin ? -1 : a.origin > b.origin ? 1 : a.seq - b.seq);
 const keyOf = ({ origin, seq }: UseOrder): string => JSON.stringify([origin, seq]);
 const sameAction = (a: OrderedUse, b: OrderedUse): boolean => a.element === b.element && a.use === b.use &&
@@ -83,6 +87,7 @@ interface OrderedPart {
   readonly base: PlayablePart;
   readonly actions: OrderedUse[];
   readonly conflicts: Map<string, readonly OrderedUse[]>;
+  latest?: { readonly order: UseOrder; readonly started: number };
   at: number;
   clock: number;
 }
@@ -278,7 +283,11 @@ export class PartPlay {
   }
 
   orderedActions(): OrderedUse[] {
-    return [...this.ordered.values()].flatMap((p) => [...p.actions, ...[...p.conflicts.values()].flat()]);
+    return [...this.ordered.values()].flatMap(({ actions, conflicts, latest }) => {
+      const elapsedMs = latest ? Math.min(MAX_WALK_ELAPSED_MS, Math.round((this.clock - latest.started) * 1000)) : 0;
+      const greeting = actions.map((action) => elapsedMs > 0 && action.order === latest?.order ? { ...action, elapsedMs } : action);
+      return [...greeting, ...[...conflicts.values()].flat()];
+    });
   }
 
   hasOrdered(id: string): boolean { return this.ordered.has(id); }
@@ -287,7 +296,9 @@ export class PartPlay {
    * packets arrived. A scratch PartPlay calculates target/return intent from
    * the authored baseline; only this part's physical movement is retargeted.
    * The real frame still runs collision/near tests. No replayed work or scores. */
-  orderedUse(action: OrderedUse, cause: "used" | "peer" | "join" = "peer"): boolean {
+  orderedUse(input: OrderedUse, cause: "used" | "peer" | "join" = "peer"): boolean {
+    const { elapsedMs = 0, ...action } = input;
+    if (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0 || elapsedMs > MAX_WALK_ELAPSED_MS) return false;
     const { element: id, use: useId, order, value, lead } = action;
     if (!this.canOrder(id) || !Number.isSafeInteger(order.at) || order.at < 0 ||
         !Number.isSafeInteger(order.seq) || order.seq < 0 || !order.origin ||
@@ -295,7 +306,7 @@ export class PartPlay {
     const part = this.find(id);
     const use = part && usesOf(part).find((u) => u.id === useId);
     if (!part || use?.trigger !== "use" || (!use.states && !use.level)) return false;
-    const record = this.ordered.get(id) ?? { base: part, actions: [], conflicts: new Map<string, readonly OrderedUse[]>(), at: order.at, clock: this.clock };
+    const record: OrderedPart = this.ordered.get(id) ?? { base: part, actions: [], conflicts: new Map<string, readonly OrderedUse[]>(), at: order.at, clock: this.clock };
     const key = keyOf(order);
     if (record.conflicts.has(key)) return false;
     const earlier = record.actions.find((a) => keyOf(a.order) === key);
@@ -317,6 +328,7 @@ export class PartPlay {
     let at = record.actions[0]?.order.at ?? order.at;
     let reached: UseState[] = [];
     let admitted = false;
+    let latest: OrderedUse | undefined;
     const admission = this.orderedAdmission?.(id);
     try {
       for (const one of record.actions) {
@@ -326,6 +338,7 @@ export class PartPlay {
         // action can change the event-time geometry. Re-evaluate every event
         // from the same authored baseline, not today's scene pose.
         if (admission && !admission.accepts(one, shadow.valuesOf(id))) continue;
+        latest = one;
         if (one === action) admitted = true;
         hearing = one === action && cause !== "join";
         shadow.use(id, one.use, one.value, hearing && cause === "used" ? "used" : "peer", one.reached, one.lead);
@@ -342,7 +355,17 @@ export class PartPlay {
       return false;
     }
     const now = Math.max(at, record.at + (this.clock - record.clock) * 1000);
-    shadow.advance(id, (now - at) / 1000);
+    // An idle room can have a long-settled last action. Carry only the
+    // simulation time a peer has actually stepped since that action. A
+    // duplicate, live action or rejected entry cannot advance the greeting.
+    if (!latest) delete record.latest;
+    else if (record.latest?.order !== latest.order) {
+      const age = cause === "join" && latest === action ? elapsedMs / 1000 : 0;
+      record.latest = { order: latest.order, started: this.clock - age };
+    }
+    // Keep this relative age out of the timestamp used to order future actions.
+    const playedSince = record.latest ? this.clock - record.latest.started - (at - record.latest.order.at) / 1000 : 0;
+    shadow.advance(id, Math.max((now - at) / 1000, playedSince));
     record.at = now;
     record.clock = this.clock;
     const planned = shadow.played.get(id) ?? shadow.playedOf(id, part);

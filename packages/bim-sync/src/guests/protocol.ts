@@ -45,7 +45,7 @@ export type GuestRead = { readonly ok: true; readonly message: GuestClientMessag
 type Walk = NonNullable<Extract<Presence["activity"], { kind: "idle" }>["walk"]>;
 /** What people walking tell each other, to a guest and from one. A field added to a walk doesn't compile until somebody decides it here. */
 const WALK: Decided<Walk> = { x: true, y: true, z: true, yaw: true, pitch: true, eyeHeight: true, stance: true, avatar: true, action: true, point: true, round: true, states: true, orderedWalk: true, history: true, historyPage: true, historyRequest: true };
-const ACTION: Decided<WalkInteraction> = { id: true, kind: true, use: true, value: true, seq: true, reached: true, order: true };
+const ACTION: Decided<WalkInteraction> = { id: true, kind: true, use: true, value: true, seq: true, reached: true, order: true, elapsedMs: true };
 const STATE: Decided<WalkState> = { id: true, use: true, value: true, drive: true, ordered: true };
 /** The server never reads what is said of a round. Every page checks it as anything else from outside. */
 const ROUND: Decided<WalkRoundMessage> = { id: true, runs: true, said: true };

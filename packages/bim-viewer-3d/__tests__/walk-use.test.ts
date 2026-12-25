@@ -315,6 +315,30 @@ it("shuts a door again when a game starts over, and the same key opens it afterw
   } finally { use.dispose(); }
 });
 
+it("passes a settled return through a Walk greeting without starting its hold again", () => {
+  const button: Usable = { id: "button", name: "Button", trigger: "use", seconds: 0, returnAfterSeconds: 1,
+    states: [{ name: "Up", values: { down: 0 } }, { name: "Down", values: { down: 1 } }] };
+  const walker = () => {
+    const play = new PartPlay(() => ({ uses: [button], values: {} }), () => ["panel"]);
+    const use = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, jest.fn(),
+      { play, facing: () => null, use: () => null, receive: () => false, ordered: () => true });
+    return { play, use };
+  };
+  const host = walker(), late = walker();
+  try {
+    host.play.orderedUse({ element: "panel", use: "button", value: 1, order: { at: 1200, origin: "first", seq: 1 }, lead: .16 }, "used");
+    host.play.step(2);
+    host.play.step(.1);
+    const history = host.use.history();
+    expect(history).toMatchObject([{ elapsedMs: 2100 }]);
+    late.use.joinHistory(history);
+    expect(late.play.stateOf("panel", "button")).toBe("Up");
+  } finally {
+    host.use.dispose();
+    late.use.dispose();
+  }
+});
+
 it("restores the ordinary use prompt without another key press when history becomes ready", () => {
   const door: Usable = {id:"door",name:"Door",trigger:"use",states:[{name:"Closed",values:{open:0}},{name:"Open",values:{open:1}}]};
   const play = new PartPlay(id => id === "door" ? {uses:[door],values:{}} : null, () => ["door"]);

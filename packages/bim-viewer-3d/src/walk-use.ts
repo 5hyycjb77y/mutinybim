@@ -415,9 +415,9 @@ export class WalkUse {
 
   history(): WalkInteraction[] {
     if (this.orderedReset || !this.parts?.ordered?.()) return [];
-    return this.play.orderedActions().map(({ element, use, value, order, reached }) => ({
+    return this.play.orderedActions().map(({ element, use, value, order, reached, elapsedMs }) => ({
       ...walkUseMessage({id: element, use, value, seq: order.seq}, true, (reached ?? []).map((r) => ({id: r.element, use: r.use, value: r.value}))),
-      order,
+      order, ...(elapsedMs !== undefined ? { elapsedMs } : {}),
     }));
   }
 
@@ -426,7 +426,10 @@ export class WalkUse {
     for (const action of history) {
       if (!action.order || !action.use || action.order.at > Date.now() + 86400000 || this.targets.get(action.id)?.problem) continue;
       const reached = action.reached?.map((r) => ({ element: r.id, use: r.use, value: r.value }));
-      const ordered: OrderedUse = { element: action.id, use: action.use, value: action.value, order: action.order, lead: HAND_LEAD_SECONDS, ...(reached ? { reached } : {}) };
+      const ordered: OrderedUse = {
+        element: action.id, use: action.use, value: action.value, order: action.order, lead: HAND_LEAD_SECONDS,
+        ...(reached ? { reached } : {}), ...(action.elapsedMs !== undefined ? { elapsedMs: action.elapsedMs } : {}),
+      };
       if (this.play.orderedUse(ordered, "join")) this.orderedAt = Math.max(this.orderedAt, action.order.at);
     }
   }
