@@ -52,24 +52,40 @@ const TIP_SIDE: readonly ArmSide[] = ['tip']
 interface Picture extends BodyPaint {
   readonly link: string
   readonly startMm: number
+  readonly depthsByRow: readonly (readonly number[])[]
 }
 
 function picturesOf({ links }: ArmSpec): Picture[] {
   return links.flatMap((link) => runsOf(link).map((run) => {
     const columns = Math.ceil(run.lengthMm / ARM_SAMPLE_MM) + 1
-    return { ...run, link: link.name, depthMm: link.box?.depthMm ?? 0, columns, rows: ROWS, rgba: new Uint8Array(columns * ROWS * 4).fill(255) }
+    const depthMm = link.box?.depthMm ?? 0, flangeMm = link.box?.flangeMm ?? 0
+    const depthsByRow = Array.from({ length: ROWS }, (_, row) => [depthMm * (row / (ROWS - 1) - 0.5)])
+    // A web meets its flange between evenly spaced texture rows. Preserve the exact
+    // section sampling in the nearest texel, as a conservative picture of that cell.
+    const joint = depthMm / 2 - flangeMm
+    for (const depth of [-joint, joint]) {
+      const row = Math.round((depth / depthMm + 0.5) * (ROWS - 1))
+      depthsByRow[row]?.push(depth)
+    }
+    return { ...run, link: link.name, depthMm, depthsByRow, columns, rows: ROWS, rgba: new Uint8Array(columns * ROWS * 4).fill(255) }
   }))
 }
 
 /** Stress jumps where a force enters and at a knee. There the larger side is painted, so the hottest spot is the peak the panel gives. */
-function fill({ startMm, lengthMm, depthMm, columns, rows, rgba }: Picture, { stress, enters }: ArmLinkAnswer, fullMpa: number): void {
+function fill({ startMm, lengthMm, columns, rows, rgba, depthsByRow }: Picture, { stress, enters, peakAtMm }: ArmLinkAnswer, fullMpa: number): void {
   const stepMm = lengthMm / (columns - 1)
+  const critical = [...new Set([...enters.map(({ atMm }) => atMm), peakAtMm])].filter((at) => at >= startMm && at <= startMm + lengthMm)
   for (let column = 0; column < columns; column++) {
     const placeMm = startMm + stepMm * column
-    const jumpMm = enters.find(({ atMm }) => Math.abs(atMm - placeMm) <= stepMm / 2)?.atMm
-    const sides = jumpMm !== undefined || column === 0 || column === columns - 1 ? BOTH_SIDES : TIP_SIDE
+    // Keep all jumps in the cell, not just the first, and the regular sample.
+    const jumps = critical.filter((at) => Math.abs(at - placeMm) <= stepMm / 2)
+    const places = [...new Set([placeMm, ...jumps])]
     for (let row = 0; row < rows; row++) {
-      const mpa = Math.max(...sides.map((side) => to(stress(jumpMm ?? placeMm, depthMm * (row / (rows - 1) - 0.5), side), 'MPa')))
+      let mpa = 0
+      for (const at of places) {
+        const sides = jumps.includes(at) || column === 0 || column === columns - 1 ? BOTH_SIDES : TIP_SIDE
+        for (const depth of depthsByRow[row] ?? []) for (const side of sides) mpa = Math.max(mpa, to(stress(at, depth, side), 'MPa'))
+      }
       sampleHeatmapColor(mpa, ...colorScale(fullMpa)).forEach((part, i) => { rgba[(row * columns + column) * 4 + i] = Math.round(part * 255) })
     }
   }

@@ -316,6 +316,15 @@ describe("a part with joints", () => {
     expect(why(solveArm(DIGGER_ARM, side))).toMatch(/^The machine leans sideways/);
   });
 
+  it("refuses a degenerate path even for a link whose concentrated weight is known", () => {
+    const bad: ArmSpec = { ...DIGGER_ARM, links: DIGGER_ARM.links.map((link) => link.name === "Bucket"
+      ? { ...link, path: [link.pin, link.pin] } : link) };
+    expect(solveArm(bad, armBodies(bad, [30, -40, -60]))).toEqual({ noAnswer: "Bucket's path has two points in the same place" });
+    const good: ArmSpec = { ...DIGGER_ARM, links: DIGGER_ARM.links.map((link) => link.name === "Bucket"
+      ? { ...link, path: [link.pin, [link.pin[0] + 100, link.pin[1]]] } : link) };
+    expect(pushes(solved(solveArm(good, armBodies(good, [30, -40, -60]))))).toEqual(close(pushes(digger([30, -40, -60])), 6));
+  });
+
   it("keeps the arm on the part type, and says what is wrong with it", () => {
     const set = PackSet.create([...installedFirstPartyPacks()]);
     const said = (arm: unknown) => withPackSet(set, () => partTypeIssues({ ...diggerSkeleton(), behaviors: [{ kind: "struct.arm", ...(arm as object) }] }).map(({ field, message }) => `${field}: ${message}`));
