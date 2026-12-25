@@ -28,7 +28,13 @@ export interface VehicleCheckSpec {
 }
 export type MoveCheckSpec = SlideCheckSpec | TurnCheckSpec | VehicleCheckSpec;
 
-const mm = (length: Measure) => measureIn(length, "mm");
+// Check the SI value before conversion. Otherwise arithmetic can turn a missing length into a zero-length drive.
+function mm(length: Measure): number {
+  const value = length?.value;
+  const converted = Number.isFinite(value) ? measureIn({ kind: length.kind, value }, "mm") : NaN;
+  if (!Number.isFinite(converted)) throw new ScriptBuildError("Give checks.move a finite length such as units.mm(100).");
+  return converted;
+}
 const span = ([from, to]: LengthSpan) => [mm(from), mm(to)] as const;
 
 type OfKind<T extends { kind: string }, K extends T["kind"]> = Extract<T, { kind: K }>;
@@ -91,7 +97,7 @@ function pivotMm(spec: TurnCheckSpec): TurnMove["localPivotMm"] {
   if (!Array.isArray(pivot) || pivot.length !== 3 || Array.from<Partial<Measure> | null | undefined>(pivot).some(v => v?.kind !== "length" || !Number.isFinite(v.value)))
     throw new ScriptBuildError("Give localPivot as three lengths in checks.move, such as [units.mm(-450), units.mm(0), units.mm(0)]. Leave it out to turn the part about its insertion point.");
   const [x, y, z] = pivot;
-  return [measureIn(x, "mm"), measureIn(y, "mm"), measureIn(z, "mm")];
+  return [mm(x), mm(y), mm(z)];
 }
 
 export async function move(ctx: ScriptContext, spec: SlideCheckSpec): Promise<MoveAnswer>;
@@ -106,7 +112,7 @@ export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<Mov
     if (spec.kind === "vehicle") return checkVehicleMove(model, vehicleMove(spec), links);
     const { partId, localAxis } = spec;
     if (spec.kind !== "turn") return checkStraightMove(model, { partId, kind: spec.kind, localAxis,
-      fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm"),
+      fromMm: mm(spec.from), toMm: mm(spec.to),
       ...(spec.restsOn ? { restsOn: spec.restsOn } : {}) }, links);
     assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
     if (![spec.from, spec.to].every(v => v?.kind === "angle" && Number.isFinite(v.value))) throw new ScriptBuildError("Give finite from and to angles in checks.move turn.");

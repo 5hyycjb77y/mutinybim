@@ -1171,7 +1171,10 @@ describe("examples: every showcase script runs through the core tools", () => {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
-    expect(result.report).toMatchObject([{ value: { state: "not-proven", stopsMm: null } }, { value: { state: "blocked", hits: "CRATE-1 meets LOWBEAM-2" } }]);
+    expect(result.report).toMatchObject([
+      { value: { state: "not-proven", confirmedAtMm: null, stopsMm: null } },
+      { value: { state: "blocked", hits: "CRATE-1 meets LOWBEAM-2", confirmedAtMm: 7170, stopsMm: null } },
+    ]);
   }, 120_000);
 
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {

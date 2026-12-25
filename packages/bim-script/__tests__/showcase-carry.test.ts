@@ -16,9 +16,14 @@ it("backs out empty and not with the crate, where the sheet and the arithmetic s
   const out = await runScript(example, { slice: sliceModel(freshShowcase(), { all: true }, [], Object.values(PROTOCOL_FEATURES), {}, {}), scriptHash: "sha256:g456", values: {} });
   expect(out).toMatchObject({ kind: "edits", steps: 0 });
   const [empty, loaded] = (out.report ?? []).map((r) => r.value) as unknown as Record<string, unknown>[];
-  expect(empty).toEqual({ state: "not-proven", hits: "Nothing found in the way.", stopsMm: null });
+  expect(empty).toEqual({ state: "not-proven", hits: "Nothing found in the way.", confirmedAtMm: null, stopsMm: null, clearBeforeMm: 0, unresolvedCount: expect.any(Number) });
   expect(loaded).toMatchObject({ state: "blocked", hits: "CRATE-1 meets LOWBEAM-2" });
-  expect(loaded?.stopsMm).toBeCloseTo(stopsMm, 0);
+  expect(loaded?.confirmedAtMm).toBeCloseTo(stopsMm, 0);
+  // No inventory attestation. An unknown obstacle could precede even the confirmed gate contact.
+  for (const trip of [empty, loaded]) {
+    expect(trip).toMatchObject({ stopsMm: null, clearBeforeMm: 0 });
+    expect(trip?.unresolvedCount).toBeGreaterThan(0);
+  }
 }, 180_000);
 
 it("stops the drive in a walk there too: in empty, up with the crate, and back to the gate", () => {

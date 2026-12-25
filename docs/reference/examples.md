@@ -9502,6 +9502,10 @@ Run it: `npm run example -- carry-a-load --showcase`, or paste it to an assistan
  * Showcase also holds things a check can't read yet, so a way with nothing
  * found in it reads "not-proven", not "clear".
  *
+ * confirmedAtMm is the truck's position at a known contact, measured from
+ * its parked position. stopsMm stays null if an earlier obstacle is possible.
+ * clearBeforeMm measures travel from the start of this reverse drive.
+ *
  * Run it: `npm run example -- carry-a-load`.
  */
 import { checks, defineScript, units } from "@permitzip/bim-script";
@@ -9534,17 +9538,19 @@ export default defineScript({
     // Lifted where the carriage met it, 930 ahead of the truck. Then back by the forks' own length and 30 more.
     const from = crate.position.y - 500 - 930 - 1100 - truck.position.y;
     for (const [label, pieces] of [["Empty", TRUCK], ["With CRATE-1 on its forks", [...TRUCK, CRATE]]] as const) {
-      const { state, contacts } = await checks.move(ctx, {
+      const { state, contacts, firstContact, clearBeforeMm, unresolved } = await checks.move(ctx, {
         kind: "vehicle", levelId: truck.levelId, vehicle: { wheelbase: mm(1300), maxSteerDeg: 40, pieces },
         start: { x: mm(truck.position.x), y: mm(truck.position.y + from), headingDeg: 90 },
         // Backward through the gate, short of FORKLIFT-3 where it stands.
         segments: [{ kind: "straight", length: mm(3500 - from) }],
       });
       const hit = contacts[0];
+      const position = (travelMm: number) => Math.round((from + Math.sign(3500 - from) * travelMm) * 100) / 100;
       ctx.report(label, {
         state, hits: hit ? `${hit.piece} meets ${parts.find((part) => part.id === hit.obstacleId)?.mark ?? hit.obstacleId}` : "Nothing found in the way.",
-        // From where the truck was placed, as the walk says it.
-        stopsMm: hit ? Math.round((from - hit.touchesByMm) * 100) / 100 : null,
+        confirmedAtMm: hit ? position(hit.touchesByMm) : null,
+        stopsMm: firstContact ? position(firstContact.touchesByMm) : null,
+        clearBeforeMm, unresolvedCount: unresolved.length,
       });
     }
   },

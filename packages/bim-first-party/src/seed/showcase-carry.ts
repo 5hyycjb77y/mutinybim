@@ -95,10 +95,10 @@ export function showcaseCarrySheet(): Command[] {
     { type: "create_sheet", sheetId, number: "G-456", name: "PICK UP A LOAD", discipline: "general", group: "Coordination", sortOrder: 8456, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-g456-above", sheetId, viewId: "view-g456-above", center: { x: 116, y: 78 }, scale: 175 },
     { type: "place_viewport", viewportId: "vp-g456-plan", sheetId, viewId: planId, center: { x: 280, y: 82 }, scale: 200 },
-    showcaseTable(sheetId, "note-g456-answers", 2.6, 22, 165, 318, "THE SAME TRUCK, EMPTY AND LOADED", [
+    showcaseTable(sheetId, "note-g456-answers", 2.6, 22, 165, 318, "CONFIRMED CONTACTS, EMPTY AND LOADED", [
       "FORKLIFT-3 | Meets | Moves says | By hand",
       `Ahead from where it stands, empty | Nothing at the gate. Its carriage meets CRATE-1 | ${mm(inMm)} mm | ${mm(LONG.face)} - ${FACE}. The gate is ${mm(GATE.clear)} wide and ${mm(GATE.under)} high, and the truck 1,176 and 2,210`,
-      "Back out from there, empty | Nothing found | No stop | It came in that way",
+      "Back out from there, empty | None found | Not proven | It came in that way",
       `Back out from there with CRATE-1 on its forks | CRATE-1 meets LOWBEAM-2 | ${mm(stopsMm)} mm | ${mm(GATE.y)} + ${GATE.deep} - ${FACE}. The crate is ${mm(LONG.long)} long`,
     ]),
     {
