@@ -28,7 +28,8 @@ const walkStateSchema = z.object({
     /**
      * Loads its forks have moved. Someone at the wheel of a truck with forks always says this, so an empty list means
      * nothing is on them. An older server or page drops it and shows loads where the model has them, and an older page
-     * never says it: absent means nothing is known.
+     * never says it: absent means nothing is known. Anyone may say where a truck set loads down, also of one that
+     * someone else drives. What is on its forks is its driver's to say.
      */
     loads: saidLoadsSchema.optional().catch(undefined) }).optional(),
 });

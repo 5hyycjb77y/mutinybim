@@ -91,11 +91,11 @@ export function yard(things: Record<string, Thing>, { guarded = true, ride = tru
   floor.updateMatrixWorld(true);
   const draw = () => { still.clear(); for (const part of elementsOfKind(model.elements, "part")) for (const solid of elementSolids(part, DEFAULT_ELEVATIONS, model)) still.add(meshOf(solid)); };
   draw();
-  let checked: { model: ModelState; check: ReturnType<typeof openDrive> } | null = null;
+  let checked: { model: ModelState; id: string; check: ReturnType<typeof openDrive> } | null = null;
   let asked = 0;
   const people: { id: string; feet: THREE.Vector3 }[] = [];
   const guard: Pick<WalkPlayHost, "driveCheck" | "drawnNear" | "nameOf"> = {
-    driveCheck: (id) => { asked++; if (checked?.model !== model) checked = { model, check: openDrive(model, id) }; return checked.check; },
+    driveCheck: (id) => { asked++; if (checked?.model !== model || checked.id !== id) checked = { model, id, check: openDrive(model, id) }; return checked.check; },
     drawnNear: () => still.children.filter((o) => o.visible).map((o) => String(o.userData.elementId)),
     nameOf: (id) => { const e = model.elements[asElementId(id)]; return e?.kind === "part" ? e.mark : id; },
   };

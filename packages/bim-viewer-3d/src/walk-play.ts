@@ -672,13 +672,18 @@ export class WalkPlay implements SharedDriving {
     return this.ride ? this.driveState(this.ride.driven, 1) : this.lastSaid;
   }
 
-  /** Every part driven in this walk and where it was left, for someone who joins. What someone else drives is theirs to tell. */
+  /**
+   * Every part driven in this walk and where it was left, for someone who
+   * joins. What someone else drives is theirs to tell, with what is on its
+   * forks. They may not have heard of what it set down before they got on.
+   */
   driveStates(): WalkState[] {
     const out: WalkState[] = [];
     for (const [id, driven] of this.driven) {
-      if (this.peers.get(id)?.by) continue;
+      const theirs = this.peers.get(id)?.by;
       const state = this.driveState(driven, this.ride?.driven === driven ? 1 : 0, true);
-      if (state) out.push(state);
+      const loads = state?.drive?.loads?.filter(({ on }) => !on) ?? [];
+      if (state?.drive && (!theirs || loads.length > 0)) out.push(theirs ? { ...state, drive: { ...state.drive, loads } } : state);
     }
     return out;
   }

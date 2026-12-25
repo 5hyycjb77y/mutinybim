@@ -109,11 +109,11 @@ describe("picking a load up", () => {
     expect(y.drawn("load-1").z).toEqual([0, 1010]);
   });
 
-  it("says so when the forks are down and what they took on by tilting is not", () => {
+  it.each([5, 6, 7])("says to level the mast when the forks are down and what they took on by tilting is not (%d frames of tilt)", (frames) => {
     const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE } });
-    y.to(2350); y.tick(7 / 60, "T"); y.tick(0.5, "R"); y.tick(2, "F");
-    expect(y.drawn("load-1").z[0]).toBeGreaterThan(0);
-    expect(y.says()).toBe("Get off · The forks go no lower, and LOAD-1 isn't on anything yet");
+    y.to(2350); y.tick(frames / 60, "T"); y.tick(0.5, "R"); y.tick(2, "F");
+    expect(y.drawn("load-1").z[0]).toBeGreaterThanOrEqual(0);
+    expect(y.says()).toBe("Get off · The forks go no lower. Level the mast to set LOAD-1 down");
     y.tick(0.2, "G"); y.tick(0.3);
     expect(y.says()).toBe("Get off · LOAD-1 is down");
     expect(y.drawn("load-1").z).toEqual([0, 1010]);

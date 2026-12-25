@@ -4,7 +4,8 @@
  * Loads in a walk that several people share. Every word goes out through the
  * real `WalkTogether.step`, over the wire's own schema and past the server's
  * own rule for who drives what, and comes in through `WalkTogether.receive`:
- * late, doubled and out of order.
+ * late, doubled and out of order. A line that drops ends the shared walk, as in
+ * the editor, and one that comes back is a new connection.
  */
 import * as THREE from "three";
 import { presenceSchema } from "@permitzip/bim-sync";
@@ -23,7 +24,7 @@ const SHELVED: Record<string, Thing> = {
   "LOAD-2": { at: [0, 4000, 1600], type: CRATE },
 };
 
-interface Post { readonly at: number; readonly from: string; readonly to: string; readonly pose: WalkPose }
+interface Post { readonly at: number; readonly from: string; readonly name: string; readonly to: string; readonly pose: WalkPose }
 /** How long, in milliseconds, the word that `from` says takes to get to `to`. More than one: it comes that often. */
 type Delay = (from: string, to: string, count: number) => readonly number[];
 
@@ -41,29 +42,41 @@ function hub(delay: Delay = () => [20], inOrder = false) {
   const all = new Map<string, Person>();
   type Person = ReturnType<typeof person>;
 
-  function person(name: string, things: Record<string, Thing>, options: { ride?: boolean; older?: boolean } = {}) {
+  function person(name: string, things: Record<string, Thing>, options: { ride?: boolean; older?: boolean; /** On "Walking alone" until the line goes up. */ alone?: boolean } = {}) {
     const here = yard(things, { ride: options.ride ?? false, among: true });
     const { play } = here;
-    let online = true;
-    const together = new WalkTogether(new THREE.Scene(), (pose) => {
-      if (!pose || !online) return;
-      const { activity } = presenceSchema.parse(JSON.parse(JSON.stringify({ actor: { id: name, name, kind: "human" }, activity: { kind: "idle", walk: pose } })));
-      if (activity.kind !== "idle" || !activity.walk) throw new Error("a walker should walk");
-      const { states, ...walk } = activity.walk;
-      const passed = states && drivers.admit(name, states, now).map((state) => {
-        if (!options.older || !state.drive) return state;
-        const { loads: _, ...drive } = state.drive;
-        return { ...state, drive };
-      });
-      for (const to of all.keys()) if (to !== name && all.get(to)?.online()) for (const late of delay(name, to, count++)) {
-        // A line may keep the order of what one person says, however late it is.
-        const at = Math.max(now + late, inOrder ? Math.max(0, ...post.filter((p) => p.from === name && p.to === to).map((p) => p.at)) : 0);
-        post.push({ at, from: name, to, pose: { ...walk, ...(passed?.length ? { states: passed } : {}) } });
-      }
-    }, () => undefined, undefined, undefined, undefined, undefined, () => play.driveStates(), (states, from) => play.hear(states, from), play);
+    let lines = 0, together: WalkTogether | null = null;
+    const connect = () => {
+      const connection = lines++ === 0 ? name : `${name} ${lines}`;
+      const shared = new WalkTogether(new THREE.Scene(), (pose) => {
+        if (!pose || together !== shared) return;
+        const { activity } = presenceSchema.parse(JSON.parse(JSON.stringify({ actor: { id: name, name, kind: "human" }, activity: { kind: "idle", walk: pose } })));
+        if (activity.kind !== "idle" || !activity.walk) throw new Error("a walker should walk");
+        const { states, ...walk } = activity.walk;
+        const passed = states && drivers.admit(connection, states, now).map((state) => {
+          if (!options.older || !state.drive) return state;
+          const { loads: _, ...drive } = state.drive;
+          return { ...state, drive };
+        });
+        for (const to of all.keys()) if (to !== name && all.get(to)?.online()) for (const late of delay(name, to, count++)) {
+          // A line may keep the order of what one person says, however late it is.
+          const at = Math.max(now + late, inOrder ? Math.max(0, ...post.filter((p) => p.from === connection && p.to === to).map((p) => p.at)) : 0);
+          post.push({ at, from: connection, name, to, pose: { ...walk, ...(passed?.length ? { states: passed } : {}) } });
+        }
+      }, () => undefined, undefined, undefined, undefined, undefined, () => play.driveStates(), (states, from) => play.hear(states, from), play);
+      together = shared;
+    };
+    if (!options.alone) connect();
     return {
-      ...here, called: name, together, online: () => online,
-      line: (up: boolean) => { online = up; },
+      ...here, called: name, together: () => together, online: () => together !== null,
+      line: (up: boolean) => {
+        if (up) return connect();
+        const was = together;
+        together = null;
+        was?.dispose();
+        // What was on its way to them is lost, and the server finds out by hearing nothing.
+        post = post.filter(({ to }) => to !== name);
+      },
       /** Everything that can be seen of the loads. */
       sees: () => Object.fromEntries(Object.keys(things).filter((id) => id.startsWith("LOAD")).map((id) => [id, here.drawn(id.toLowerCase())])),
     };
@@ -73,10 +86,10 @@ function hub(delay: Delay = () => [20], inOrder = false) {
   const frame = (keys: ReadonlyMap<Person, readonly Key[]>) => {
     now += 1000 / 60;
     for (const each of all.values()) each.tick(1 / 60, ...keys.get(each) ?? []);
-    for (const each of all.values()) each.together.step(each.walk, each.camera, 1 / 60, now);
+    for (const each of all.values()) each.together()?.step(each.walk, each.camera, 1 / 60, now);
     const due = post.filter(({ at }) => at <= now);
     post = post.filter(({ at }) => at > now);
-    for (const { from, to, pose } of due) if (all.get(to)?.online()) all.get(to)?.together.receive(from, { id: from, name: from, pose }, now);
+    for (const { from, name, to, pose } of due) all.get(to)?.together()?.receive(from, { id: name, name, pose }, now);
   };
   const tick = (seconds: number, who?: Person, ...keys: Key[]) => { for (let t = 0; t < seconds - 1e-9; t += 1 / 60) frame(new Map(who ? [[who, keys]] : [])); };
   /** What to press to get this far ahead of where the truck was placed, and stop there. */
@@ -219,6 +232,88 @@ describe("everyone in a walk has each load where it is", () => {
     walk.aboard(ben, 0);
     walk.tick(1);
     expect(ana.sees()).toEqual(at);
+  });
+
+  /** Ana sets it down with its near face here, on the floor. */
+  const DOWN = { x: [-600, 600], z: [0, 1010] };
+
+  it.each([1, 6])("tells a driver who got on while their line was down where the loads are, %d seconds after the last one got off", (wait) => {
+    for (const again of [false, true]) {
+      const walk = hub();
+      const ana = walk.join("ana", ONE, { ride: true }), zoe = walk.join("zoe", ONE), ben = walk.join("ben", ONE);
+      // It is on the forks when Zoe last hears of it, or set down once already.
+      walk.to(ana, 2350); walk.tick(0.4, ana, "R"); walk.to(ana, 1500);
+      if (again) walk.tick(1, ana, "F");
+      walk.tick(0.5);
+      zoe.line(false);
+      const had = zoe.sees();
+      if (again) { walk.tick(0.4, ana, "R"); walk.to(ana, 500); }
+      walk.tick(1, ana, "F"); walk.tick(0.2, ana, "Space"); ana.use();
+      walk.tick(wait);
+      const real = ana.sees();
+      expect(real["LOAD-1"]).toMatchObject(DOWN);
+      expect(real).not.toEqual(had);
+      walk.aboard(zoe, 1.5);
+      zoe.line(true);
+      walk.tick(3);
+      for (const each of [zoe, ben]) expect(each.sees()).toEqual(real);
+      expect(zoe.name()).not.toContain("with LOAD-1");
+      walk.to(zoe, -1500);
+      walk.tick(0.2, zoe, "Space"); zoe.use();
+      const cat = walk.join("cat", ONE);
+      walk.tick(3);
+      for (const each of [ana, zoe, ben, cat]) expect(each.sees()).toEqual(real);
+    }
+  });
+
+  it("tells someone at the wheel who was walking alone of the loads that truck had moved for the others", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), zoe = walk.join("zoe", ONE, { alone: true }), ben = walk.join("ben", ONE);
+    walk.to(ana, 2350); walk.tick(0.4, ana, "R"); walk.to(ana, 500); walk.tick(1, ana, "F"); walk.to(ana, 0); walk.tick(0.2, ana, "Space"); ana.use();
+    walk.tick(1);
+    walk.aboard(zoe, 0);
+    expect(zoe.sees()).toEqual({ "LOAD-1": HOME });
+    zoe.line(true);
+    walk.tick(3);
+    for (const each of [zoe, ben]) expect(each.sees()).toEqual(ana.sees());
+    expect(ana.sees()["LOAD-1"]?.y[0]).toBeLessThan(1700);
+  });
+
+  it.each([1, 6])("leaves what is on a truck's forks to whoever drives it, not to one who lifted it while their line was down (%d s)", (wait) => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE), cat = walk.join("cat", ONE);
+    walk.to(ana, 2350); walk.tick(0.4, ana, "R"); walk.to(ana, 1500); walk.tick(1, ana, "F");
+    walk.tick(0.5);
+    const real = ben.sees();
+    ana.line(false);
+    walk.tick(0.4, ana, "R"); walk.to(ana, 0); walk.tick(0.2, ana, "Space"); ana.use();
+    expect(ana.sees()).not.toEqual(real);
+    // The server gives the seat away once it heard nothing for a while.
+    walk.tick(wait + 4);
+    walk.aboard(ben, 1.5);
+    walk.tick(wait);
+    ana.line(true);
+    walk.tick(3);
+    walk.to(ben, -1500);
+    walk.tick(3);
+    for (const each of [ana, ben, cat]) expect(each.sees()).toEqual(real);
+  });
+
+  it("goes by the later word when someone set a load down while their line was down and another has the truck by now", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE), cat = walk.join("cat", ONE);
+    walk.to(ana, 2350); walk.tick(0.4, ana, "R"); walk.to(ana, 1500);
+    walk.tick(0.5);
+    ana.line(false);
+    walk.tick(1, ana, "F"); walk.to(ana, 0); walk.tick(0.2, ana, "Space"); ana.use();
+    walk.tick(5);
+    walk.aboard(ben, 1.5);
+    expect(ben.name()).toContain("with LOAD-1");
+    ana.line(true);
+    walk.tick(3);
+    walk.agree([ana, ben, cat]);
+    expect(ben.sees()["LOAD-1"]).toMatchObject(DOWN);
+    expect(ben.name()).not.toContain("with LOAD-1");
   });
 
   it("has it on one truck after two lift it at once, and in one place when a word comes very late", () => {

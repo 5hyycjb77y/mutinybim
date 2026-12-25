@@ -147,7 +147,10 @@ export class WalkLoads {
     if (load === null || !here || !there) return;
     const [a, b] = [here.elements, there.elements];
     // Only a control that lifts straight: one that tilts is not what sends them down.
-    if (b[13] - a[13] > 1e-6 && Math.hypot(a[8] - b[8], a[9] - b[9], a[10] - b[10]) < 1e-9) this.note = `The forks go no lower, and ${this.host.nameOf(load)} isn't on anything yet`;
+    if (!(b[13] - a[13] > 1e-6 && Math.hypot(a[8] - b[8], a[9] - b[9], a[10] - b[10]) < 1e-9)) return;
+    const fork = driven.drive.forks && rig.bodyAt(driven.drive.forks.body, now), name = this.host.nameOf(load);
+    // On forks that lean, a load they took on level is a hair off what it stood on, or just touches it.
+    this.note = fork && Math.hypot(fork[8], fork[9]) > 1e-6 ? `The forks go no lower. Level the mast to set ${name} down` : `The forks go no lower, and ${name} isn't on anything yet`;
   }
 
   /** This ride begins: what was moved in the last one has been told. */
@@ -496,15 +499,16 @@ export class WalkLoads {
 
   /**
    * Where someone else's truck has loads. Theirs are drawn here and never
-   * checked again. `driver`: its driver says so, who names whatever is on it.
-   * True when any changed.
+   * checked again. `driver`: its driver says so, who names whatever is on it,
+   * so what they say is down is down, even against a later word that it was
+   * lifted: that came from someone they never heard. True when any changed.
    */
   hear(truck: string, said: SaidLoads, driver: boolean): boolean {
     let changed = false;
     for (const { id, on, at, when } of said) {
       const has = this.shown.get(id);
       const place = { on: on ? truck : null, at: mat4Of(at) };
-      if (has && outdone(when, truck, has)) continue;
+      if (has && outdone(when, truck, has) && !(driver && !on && has.place.on === truck)) continue;
       const known = has?.when === when && has.by === truck;
       if (known) has.mine = false;
       if (known && samePlace(has.place, place)) continue;
