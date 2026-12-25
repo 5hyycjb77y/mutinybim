@@ -3226,6 +3226,8 @@ export class ModelViewer3D {
       }
       this.carryControlState(enabled);
       void this.refreshOrbitFallback();
+      // A realistic view opened from a plan was given its style while the plan still showed: its sky and sun start here.
+      if (this.visualStyle === "realistic") this.syncRealisticPipeline();
     }
     this.applyClipping();
     this.syncCropCaps();

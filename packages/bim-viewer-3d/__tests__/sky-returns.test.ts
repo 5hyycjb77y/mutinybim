@@ -3,7 +3,8 @@
  *
  * A realistic view that is left for another style and drawn realistic again
  * has its sky back. Leaving hid the sky for good, so the second time the
- * background was flat grey.
+ * background was flat grey. One opened from a plan has its sky too: its style
+ * is set while the plan still shows.
  */
 import * as THREE from "three";
 import * as realistic from "../src/realistic-pipeline";
@@ -57,4 +58,25 @@ it("shows the sky each time a view is drawn realistic, and hides it in between",
   viewer.syncRealisticPipeline();
   await settled();
   expect(skies()).toEqual([true]);
+});
+
+it("shows the sky when a view whose style came while a plan showed turns 3D", async () => {
+  const scene = new THREE.Scene();
+  const nothing = () => undefined;
+  const controls = { getTarget: nothing, dispose: nothing, setLookAt: nothing, setTarget: nothing, mouseButtons: {}, touches: {} };
+  const viewer = Object.assign(realisticViewer(scene), {
+    mode: "plan", controls, makeControls: () => controls, perspective: new THREE.PerspectiveCamera(), ortho: new THREE.OrthographicCamera(), last3dTarget: new THREE.Vector3(),
+    palette: {}, references: new Map(), fragments: { update: nothing, models: { materials: { list: new Map() } } }, nativeRoot: new THREE.Group(), travelGhostRoot: new THREE.Group(), pointerClaims: new Set(),
+    sync3dLayerVisibility: nothing, setSunCastShadow: nothing, setPlanCategoriesVisible: nothing, carryControlState: nothing, refreshOrbitFallback: nothing, applyClipping: nothing, placeMarkers: nothing,
+    markPlanFootprintsStale: nothing, drawHighlight: nothing, drawOverlay: nothing, drawPlanSymbols: nothing, drawCadUnderlays: nothing, invalidateShadows: nothing,
+  }) as unknown as Driven & { setMode(mode: "plan" | "3d"): void };
+  const skies = () => scene.children.filter((child) => child.userData.isPhysicalSky === true && child.visible).length;
+
+  viewer.syncRealisticPipeline();
+  await settled();
+  expect(skies()).toBe(0);
+
+  viewer.setMode("3d");
+  await settled();
+  expect(skies()).toBe(1);
 });
