@@ -204,6 +204,7 @@ import { showcasePlaceLookSheet } from "./showcase-place-look";
 import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
+import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
@@ -8554,6 +8555,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBigMoversSheet());
   // G-455: a door whose mortise lock, bolt and closer work, and its lock four times size with the works in view.
   m = runCmds(m, showcaseDoorHardwareSheet());
+  // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
+  m = runCmds(m, showcasePlugCheckParts());
+  m = runCmds(m, showcasePlugCheckSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());
