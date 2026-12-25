@@ -1,0 +1,67 @@
+/** @jest-environment node */
+// SPDX-License-Identifier: Apache-2.0
+import { DEFAULT_SETTINGS, VIEW_WALK_BEHIND_FEATURE, asRevision, walkProfileSchema, type Actor, type Command, type ViewElement, type Changeset } from "@permitzip/bim-kernel";
+import { clientProtocol, InMemoryBranchHost, PROTOCOL_FEATURES, serverProtocol, type ServerMessage } from "../src";
+
+const a: Actor = { id: "avery", name: "Avery", kind: "human" };
+const b: Actor = { id: "jordan", name: "Jordan", kind: "human" };
+const legacyProfile = { eyeHeightMm: 1200, bandsMm: [50, 740], maxStepMm: 13 };
+const walk = { x: 4, y: 0, z: -8, yaw: 1.6, pitch: -.2, eyeHeight: 1.2 };
+
+function profile(el: unknown) {
+  return (el as ViewElement | null | undefined)?.props?.walkProfile;
+}
+
+it("holds back a new entry camera while older pages are present, lowers the saved preference for a late old page and keeps both walking", async () => {
+  const host = await InMemoryBranchHost.start({ modelId: "walk", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS });
+  const { store, hub, sequencer } = host.main;
+  expect(PROTOCOL_FEATURES.viewsWalkBehind).toBe(VIEW_WALK_BEHIND_FEATURE);
+  expect(clientProtocol().features).toContain(VIEW_WALK_BEHIND_FEATURE);
+  expect(serverProtocol().features).toContain(VIEW_WALK_BEHIND_FEATURE);
+  const fresh = clientProtocol();
+  const old = { ...fresh, features: fresh.features.filter((f) => f !== VIEW_WALK_BEHIND_FEATURE) };
+  const ka: ServerMessage[] = [], kb: ServerMessage[] = [];
+  const ca = { id: "new-page", send: (data: string) => ka.push(JSON.parse(data) as ServerMessage) };
+  const cb = { id: "old-page", send: (data: string) => kb.push(JSON.parse(data) as ServerMessage) };
+  const hello = (conn: typeof ca, actor: Actor, protocol: typeof fresh) => hub.handle(conn, JSON.stringify({ type: "hello", actor, lastRevision: -1, protocol }));
+  const send = async (command: Command, idempotencyKey: string) => sequencer.submit({ actor: a, command, idempotencyKey, baseRevision: (await store.head()).revision });
+  const saved = { ...legacyProfile, startBehind: true };
+  const create: Command = { type: "create_3d_view", viewId: "walk-view", name: "Walk", walkProfile: saved };
+  hub.join(ca, { actorId: a.id, canWrite: true });
+  await hello(ca, a, fresh);
+  hub.join(cb, { actorId: b.id, canWrite: true });
+  await hello(cb, b, old);
+  try {
+    expect(await send(create, "early")).toMatchObject({ status: "rejected" });
+    hub.leave(cb);
+    expect(await send(create, "saved")).toMatchObject({ status: "committed" });
+    expect(profile((await store.head()).elements["walk-view"])).toEqual(saved);
+    hub.join(cb, { actorId: b.id, canWrite: true });
+    await hello(cb, b, old);
+    const welcome = kb.filter((m): m is Extract<ServerMessage, { type: "welcome" }> => m.type === "welcome").at(-1);
+    expect(profile(welcome?.model.elements["walk-view"])).toEqual(legacyProfile);
+    expect(walkProfileSchema.safeParse({ ...legacyProfile, startBehind: "true" }).success).toBe(false);
+    const camera = ((await store.head()).elements["walk-view"] as ViewElement).props!.camera3d!;
+    const aim: Command = { type: "set_3d_view_camera", viewId: "walk-view", camera: { ...camera, fovDeg: 70 } };
+    expect(await send({ ...aim, walkProfile: legacyProfile }, "lost-flag")).toMatchObject({ status: "rejected" });
+    expect(await send(aim, "unrelated")).toMatchObject({ status: "committed" });
+    expect(profile((await store.head()).elements["walk-view"])).toEqual(saved);
+    for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    const latest = (messages: ServerMessage[]): Changeset | undefined => messages.filter((m): m is Extract<ServerMessage, { type: "changeset" }> => m.type === "changeset").at(-1)?.changeset;
+    expect(profile(latest(kb)?.elements.find((e) => e.id === "walk-view"))).toEqual(legacyProfile);
+    expect(profile(latest(kb)?.before?.["walk-view"])).toEqual(legacyProfile);
+    expect(profile(latest(ka)?.elements.find((e) => e.id === "walk-view"))).toEqual(saved);
+
+    const revision = (await store.head()).revision;
+    const presence = (actor: Actor, x: number) => JSON.stringify({ type: "presence", presence: { actor, activity: { kind: "idle", walk: { ...walk, x } } } });
+    await hub.handle(ca, presence(a, 4));
+    await hub.handle(cb, presence(b, 6));
+    await hub.handle(ca, presence(a, 8));
+    expect(ka).toContainEqual({ type: "presence", connectionId: cb.id, presence: { actor: b, activity: { kind: "idle", walk: { ...walk, x: 6 } } } });
+    expect(kb).toContainEqual({ type: "presence", connectionId: ca.id, presence: { actor: a, activity: { kind: "idle", walk: { ...walk, x: 8 } } } });
+    expect((await store.head()).revision).toBe(revision);
+  } finally {
+    hub.leave(cb);
+    hub.leave(ca);
+  }
+});

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import {
-  bounceSpeedMps, commandSchema, DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, VIEW_WALK_COURSE_FEATURE, VIEW_WALKER_FEATURE, asRevision, planCommit,
+  bounceSpeedMps, commandSchema, DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, VIEW_WALK_COURSE_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, asRevision, planCommit,
   toDocumentRecord, walkerBody, walkProfileNeedsWalker, walkProfileSchema, withUpgradePolicy, type ModelState, type WalkProfile,
 } from "../src";
 
@@ -69,4 +69,27 @@ it("holds back what a course's guide wears the same way", () => {
   expect(() => save(initial, command("robot"), false)).toThrow(/how people walk/);
   expect(() => save(initial, command(), false)).not.toThrow();
   expect(view(save(initial, command("robot"))).props.walkCourse?.guide?.avatar).toBe("robot");
+});
+
+it("gates adding, clearing and restoring the entry camera independently of the body", () => {
+  const create = { type: "create_3d_view", viewId: "walk", name: "Walk" };
+  const decide = (head: ModelState, command: unknown, capable: boolean) => withUpgradePolicy((f) => f !== VIEW_WALK_BEHIND_FEATURE || capable, () => planCommit(head, [], {
+    actor: { id: "a", name: "Avery", kind: "human" }, idempotencyKey: `behind-${head.revision}`, baseRevision: head.revision, command: commandSchema.parse(command),
+  }, () => "2026-12-25T10:00:00.000Z"));
+  for (const startBehind of [true, false]) {
+    const profile = { ...first, startBehind };
+    expect(decide(initial, { ...create, walkProfile: profile }, false).ok).toBe(false);
+    const kept = decide(initial, { ...create, walkProfile: profile }, true);
+    if (!kept.ok) throw new Error(kept.error.message);
+    expect(view(kept.model).props.walkProfile).toEqual(profile);
+    const aim = { type: "set_3d_view_camera", viewId: "walk", camera: { ...view(kept.model).props.camera3d, fovDeg: 70 } };
+    expect(decide(kept.model, aim, false).ok).toBe(true);
+    expect(decide(kept.model, { ...aim, walkProfile: first }, false).ok).toBe(false);
+    expect(decide(kept.model, { ...aim, walkProfile: null }, false).ok).toBe(false);
+    const cleared = decide(kept.model, { ...aim, walkProfile: null }, true);
+    if (!cleared.ok) throw new Error(cleared.error.message);
+    const restore = { type: "restore_document_elements", items: [{ elementId: "walk", expectedVersion: view(cleared.model).version, before: toDocumentRecord(view(kept.model)) }] };
+    expect(decide(cleared.model, restore, false).ok).toBe(false);
+    expect(decide(cleared.model, restore, true).ok).toBe(true);
+  }
 });

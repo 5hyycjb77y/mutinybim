@@ -10,6 +10,7 @@ import {
   KINDS_ADDON_OWNED_FEATURE,
   lowerForOlderPeer,
   lowerPipeJointForOlderPeer,
+  lowerWalkBehindForOlderPeer,
   partTypeProtocolFeatures,
   PIPES_ADDON_PRODUCTS_FEATURE,
   serverOnlyCommandRefusal,
@@ -1370,18 +1371,21 @@ export class SyncHub {
    * How one record is lowered for this connection, or null when it gets
    * records as stored: add-on kinds into their stored form (A9) and, for a
    * peer without `pipes:addon_products`, a pipe fitting's joint kept by end
-   * type back to its stored joint name (P10).
+   * type back to its stored joint name (P10). A page before the saved walk camera
+   * preference reads the body without startBehind; the authoritative record is untouched.
    */
   private olderPeerLowering(connectionId: string): { readonly set: PackSet; readonly lower: (el: BimElement) => BimElement } | null {
     const set = (this.modelId ? modelPackSet(this.modelId) : null) ?? activePackSet();
     const table = this.olderPeerTable(connectionId, set);
     const pipes = !peerHas(this.peers.get(connectionId), PIPES_ADDON_PRODUCTS_FEATURE);
-    if (!table && !pipes) return null;
+    const behind = !peerHas(this.peers.get(connectionId), PROTOCOL_FEATURES.viewsWalkBehind);
+    if (!table && !pipes && !behind) return null;
     return {
       set,
       lower: (el) => {
         const kinds = table ? lowerForOlderPeer(el, table) : el;
-        return pipes ? lowerPipeJointForOlderPeer(kinds) : kinds;
+        const joints = pipes ? lowerPipeJointForOlderPeer(kinds) : kinds;
+        return behind ? lowerWalkBehindForOlderPeer(joints) : joints;
       },
     };
   }

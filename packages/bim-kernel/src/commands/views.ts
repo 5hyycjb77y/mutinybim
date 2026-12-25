@@ -559,8 +559,8 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
     const prior = current?.kind === "view" && !current.deleted ? current.props?.[key] : undefined;
     if (!prior || canonicalJson(prior) !== canonicalJson(wanted)) return `Update the model server and all open pages before saving a ${noun}.`;
   }
-  if (restored.kind === "view" && restored.props) {
-    const unread = walkerWriteRefusal(restored.props, current?.kind === "view" && !current.deleted ? current.props : undefined, peersReadStoredFeature);
+  if (restored.kind === "view") {
+    const unread = walkerWriteRefusal({ ...restored.props, walkProfile: restored.props?.walkProfile ?? null }, current?.kind === "view" && !current.deleted ? current.props : undefined, peersReadStoredFeature);
     if (unread) return unread;
   }
   if (restored.props?.gridHeads && !peersReadStoredFeature(VIEW_GRID_HEADS_FEATURE)) {

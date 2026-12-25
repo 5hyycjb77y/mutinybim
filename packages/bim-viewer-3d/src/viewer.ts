@@ -612,6 +612,7 @@ export class ModelViewer3D {
   private paintings?: PaintTextures;
   /** The open view sets the height people see from, so an avatar doesn't. */
   private walkEyesSet = false;
+  private walkStartBehind?: boolean;
   private paused = false;
   private contextLost = false;
   private readonly onContextLostHandler: (e: Event) => void;
@@ -4453,6 +4454,7 @@ export class ModelViewer3D {
     this.setGameWalk(false);
     this.gameWalk = next;
     this.walkEyesSet = profile?.eyeHeightMm !== undefined;
+    this.walkStartBehind = profile?.startBehind;
   }
 
   /**
@@ -4505,7 +4507,7 @@ export class ModelViewer3D {
       this.lightingController?.setWalking(true);
       this.syncExposure();
       this.walkLighting?.start();
-      this.behind.start();
+      this.behind.start(this.walkStartBehind);
       this.renderDirty = true;
       for (const listener of this.gameWalkListeners) listener(true);
       return;

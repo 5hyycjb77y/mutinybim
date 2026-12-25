@@ -84,6 +84,8 @@ function shadow(): THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial> {
  */
 export class WalkBehind {
   private on = false;
+  /** What this person last chose. A view's own start never changes it. */
+  private mine = false;
   private walking = false;
   private self: WalkSelf = { id: "you", name: "" };
   private figure: Figure | null = null;
@@ -139,9 +141,10 @@ export class WalkBehind {
     this.set(!this.on);
   };
 
-  /** The walk began. It is seen the way the last one was. */
-  start(): void {
+  /** The walk began. A view that says how its walk starts decides for this walk only; otherwise it is seen the way this person last chose. */
+  start(startBehind?: boolean): void {
     if (this.walking) return;
+    this.show(startBehind ?? this.mine);
     this.walking = true;
     this.started = false;
     if (typeof window !== "undefined") window.addEventListener("keydown", this.key);
@@ -152,9 +155,16 @@ export class WalkBehind {
     this.walking = false;
     if (typeof window !== "undefined") window.removeEventListener("keydown", this.key);
     this.undress();
+    this.show(this.mine);
   }
 
+  /** The person chose. Later walks start this way too, unless their view says otherwise. */
   set(on: boolean): void {
+    this.mine = on;
+    this.show(on);
+  }
+
+  private show(on: boolean): void {
     if (on === this.on) return;
     this.on = on;
     this.switched = true;

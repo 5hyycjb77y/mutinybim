@@ -66,6 +66,49 @@ it("sees from the walker's eyes until they press 2, and again after", () => {
   expect(told.mock.calls).toEqual([[true], [false]]);
 });
 
+it("applies a saved entry camera without locking the key or moving the walker", () => {
+  const { camera, behind, drawn, run, walk } = start();
+  behind.stop();
+  const posed = walk.pose();
+  behind.start(true);
+  expect(behind.isOn()).toBe(true);
+  expect(walk.pose()).toEqual(posed);
+  run(0.2);
+  expect(drawn.at.equals(camera.position)).toBe(false);
+  press("Digit2");
+  expect(behind.isOn()).toBe(false);
+  behind.stop();
+  behind.start(true);
+  expect(behind.isOn()).toBe(true);
+  behind.stop();
+  behind.start(false);
+  expect(behind.isOn()).toBe(false);
+  press("Digit2");
+  behind.stop();
+  behind.start();
+  expect(behind.isOn()).toBe(true);
+});
+
+it("lets a view decide its own walk without changing what the person chose", () => {
+  const { behind } = start();
+  const told = jest.fn();
+  behind.stop();
+  behind.onChange(told);
+  behind.start(true);
+  expect(behind.isOn()).toBe(true);
+  behind.stop();
+  behind.start();
+  expect(behind.isOn()).toBe(false);
+  press("Digit2");
+  behind.stop();
+  behind.start(false);
+  expect(behind.isOn()).toBe(false);
+  behind.stop();
+  behind.start();
+  expect(behind.isOn()).toBe(true);
+  expect(told.mock.calls.map(([on]) => on)).toEqual([true, false, true, false, true]);
+});
+
 it("keeps what they aim at in the middle of the picture", () => {
   const target = wall(-4);
   const { behind, camera, drawn, run } = start([target]);
