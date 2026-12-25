@@ -1058,7 +1058,8 @@ export class WalkPlay implements SharedDriving {
     if (ride.redrawn || worked) driven.recheckStop(near);
     ride.redrawn = false;
     const { throttle, steer, brake } = walker.steering();
-    if (throttle !== 0 || steer !== 0) { ride.held = null; ride.struck = null; }
+    // The driving keys move nothing on a fixed base, so what stopped a control there still stands.
+    if (driven.drive.topSpeedMmPerSec !== 0 && (throttle !== 0 || steer !== 0)) { ride.held = null; ride.struck = null; }
     const moved = driven.step({ throttle, steer, brake }, seconds, near);
     if (moved) rig.carry(driven.carry);
     const turned = this.turnWheels(driven, rig, { ...driven.travel, steer });
