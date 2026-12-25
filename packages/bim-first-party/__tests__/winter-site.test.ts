@@ -6,7 +6,7 @@
  * given, its pines stay out of the model's elements, and it keeps what else
  * the site has standing round it.
  */
-import { DEFAULT_SETTINGS, executeCommand, paintingSchema, takeoffTotals, type Command, type ModelState, type Revision, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, displayContextOf, displayResolver, executeCommand, paintingSchema, takeoffTotals, type Command, type ModelState, type Revision, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "../src";
 import { WINTER_LIGHT, winterPines, winterSite, type WinterSiteOptions } from "../src/seed";
 
@@ -38,6 +38,18 @@ it("lights the view, paints the slab that is there and lays snow round it", () =
   expect([element(dressed, "winter-snow"), element(dressed, "winter-office")]).not.toContain(undefined);
   // No slab given: it makes one.
   expect(element(run(winterSite({ id: "winter", levelId: "L1", yard: YARD }), run(START.slice(0, 1))), "winter-slab")).toMatchObject({ kind: "slab" });
+});
+
+it("keeps the snow to the views it lights, so it buries no plan", () => {
+  const dressed = run(dress(), run([...START, { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", props: { level: "Level 1" } }]));
+  const shownIn = (viewId: string) => {
+    const view = element(dressed, viewId);
+    if (view?.kind !== "view") throw new Error("no view");
+    const display = displayResolver(dressed, displayContextOf(view));
+    return ["yard", "winter-snow"].map((id) => display(element(dressed, id)!).visible);
+  };
+  expect(shownIn("plan")).toEqual([true, false]);
+  expect(shownIn("walk")).toEqual([true, true]);
 });
 
 it("keeps the pines out of the elements and the takeoff, off the slab, and beside what the site has", () => {

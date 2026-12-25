@@ -30,13 +30,13 @@ export interface WinterSiteOptions {
   readonly slabId?: string;
   /** Saved 3D views to light, the ones people walk from. Their crop boxes grow to hold the snow and the pines. */
   readonly viewIds?: readonly string[];
-  /** A group everything made here joins, for a site that shows on its own views only. */
+  /** A group everything made here joins, for a site that shows on its own views only. Those views must show it already. Left out, only the snow has a group, which `viewIds` alone show: laid out as wide as it is, it would bury every plan. */
   readonly groupId?: string;
   /** Where the site office stands, model mm. Left out, none does. */
   readonly office?: { readonly x: number; readonly y: number; readonly rotationDeg?: number };
   /** The site's other scattered things. A model has one list of them, so give the ones to keep. */
   readonly keepScatter?: readonly SiteScatterGroup[];
-  /** Changes to the light: `{ exposureOffset: 0.1 }`. */
+  /** Changes to the light: `{ exposureOffset: 0 }`. */
   readonly light?: Partial<ViewAtmosphere>;
   /** Another number, another wood and other worn patches. */
   readonly seed?: number;
@@ -45,7 +45,7 @@ export interface WinterSiteOptions {
 /** Late on a clear winter afternoon, with haze over the snow. The sun is set, not worked out from the clock, so every site gets the same light wherever it is. */
 export const WINTER_LIGHT: ViewAtmosphere = {
   lightingPreset: "afternoon", useSolarTime: false,
-  exposureOffset: 0.3, fog: { visibilityMm: 270_000, color: "#d2d6da", sky: true },
+  exposureOffset: 0.15, fog: { visibilityMm: 270_000, color: "#d2d6da", sky: true },
 };
 
 /** How far the snow runs from the slab, and how close the pines come. */
@@ -106,22 +106,26 @@ function snow(seed: number): PartMaterial {
   const S = 2048, half = S / 2;
   const roll = dice(seed);
   const drifts = patches(roll, 34, S, S, 120, 330, 0.3);
-  // Worn along the wind, so they lie roughly one way.
-  const bare = patches(roll, 120, S, S, 24, 200, 0.34).map((p) => ({ ...p, wide: between(roll, 1.3, 2.3), turn: 0.5 + between(roll, -0.45, 0.45), reach: ragged(roll, p.size > 60 ? 22 : 12, 0.34) }));
+  const bare = patches(roll, 46, S, S, 26, 210, 0.42);
   const color: PaintMark[] = [], relief: PaintMark[] = [], rough: PaintMark[] = [];
   drifts.forEach((p, i) => color.push(...tiled(p, S, (x, y) => [blob(x, y, p.reach, p.size, p.wide, p.turn, { fill: i % 2 ? "#ffffff" : "#b7c6da", opacity: 0.25 })])));
   for (const p of bare) {
+    // Thin coats, each with a rim of its own, so the snow gives out bit by bit and shows no edge.
+    const coats = Array.from({ length: 7 }, (_, i) => ({ size: p.size * (1.35 - i * 0.14), reach: ragged(roll, p.size > 60 ? 20 : 12, 0.42), fill: i < 3 ? "#a9a9a3" : "#7f7665" }));
+    // Tufts and clods standing through the snow about its rim.
+    const tufts = Array.from({ length: Math.round(7 + p.size / 11) }, () => {
+      const a = roll() * Math.PI * 2, r = p.size * between(roll, 0.55, 1.6), u = Math.cos(a) * r * p.wide, v = (Math.sin(a) * r) / p.wide;
+      return { x: u * Math.cos(p.turn) - v * Math.sin(p.turn), y: u * Math.sin(p.turn) + v * Math.cos(p.turn), size: between(roll, 0.03, 0.13) * p.size + 3, wide: between(roll, 1, 1.9), turn: roll() * Math.PI, reach: ragged(roll, 6, 0.45) };
+    });
     color.push(...tiled(p, S, (x, y) => [
-      blob(x, y, p.reach, p.size * 1.22, p.wide, p.turn, { fill: "#aeb0ad", opacity: 0.4 }),
-      blob(x, y, p.reach, p.size, p.wide, p.turn, { fill: "#857d6c", opacity: 0.6 }),
-      blob(x, y, [...p.reach.slice(3), ...p.reach.slice(0, 3)], p.size * 0.72, p.wide, p.turn, { fill: "#665e4f", opacity: 0.6 }),
+      ...coats.map((c) => blob(x, y, c.reach, c.size, p.wide, p.turn, { fill: c.fill, opacity: 0.17 })),
+      ...tufts.map((t) => blob(x + t.x, y + t.y, t.reach, t.size, t.wide, t.turn, { fill: "#8a8272", opacity: 0.42 })),
     ]));
-    relief.push(...tiled(p, S, (x, y) => [1.02, 0.9, 0.75].map((s) => blob(x / 2, y / 2, p.reach, (p.size / 2) * s, p.wide, p.turn, { fill: "#5a5a5a", opacity: 0.4 }))));
-    rough.push(...tiled(p, S, (x, y) => [blob(x / 2, y / 2, p.reach, p.size / 2, p.wide, p.turn, { fill: "#b0b0b0", opacity: 0.8 })]));
+    rough.push(...tiled(p, S, (x, y) => [blob(x / 2, y / 2, p.reach, p.size / 2, p.wide, p.turn, { fill: "#b0b0b0", opacity: 0.5 })]));
   }
   // Grain: crust on the snow, stones and grass where it is bare.
   color.push({ kind: "speckle", x: 0, y: 0, width: S, height: S, count: 9000, seed, minSize: 1, maxSize: 4, colors: ["#ffffff", "#cdd6e0", "#b9c4d0"], opacity: 0.5 });
-  for (const p of bare) if (p.size > 30) color.push({ kind: "speckle", x: p.x - p.size * 0.7, y: p.y - p.size * 0.7, width: p.size * 1.4, height: p.size * 1.4, count: Math.round(p.size * 3), seed: Math.round(p.x), minSize: 1, maxSize: 4, colors: ["#e6ebf0", "#5b513f", "#8d8268"], opacity: 0.7 });
+  for (const p of bare) if (p.size > 30) color.push({ kind: "speckle", x: p.x - p.size * 0.8, y: p.y - p.size * 0.8, width: p.size * 1.6, height: p.size * 1.6, count: Math.round(p.size * 4), seed: Math.round(p.x), minSize: 1, maxSize: 4, colors: ["#e6ebf0", "#d5dbe0", "#6b614e"], opacity: 0.55 });
   relief.push({ kind: "speckle", x: 0, y: 0, width: half, height: half, count: 9000, seed: seed + 1, minSize: 1, maxSize: 4, colors: ["#a0a0a0", "#666666"], opacity: 0.35 });
   return {
     id: "part.snow", name: "Snow, worn thin in places", color: "#e0ecfa", roughness: 0.92,
@@ -138,14 +142,14 @@ function wetSlab(yard: WinterSiteBounds, seed: number): Omit<ProjectMaterialEntr
   const tones = patches(roll, 60, W, H, 1.2 * m, 5 * m, 0.35);
   const damp = patches(roll, 16, W, H, 1.5 * m, 4.2 * m, 0.4);
   // Each pool lies in a damp patch.
-  const pools = damp.slice(0, 11).map((d) => ({ ...d, size: d.size * between(roll, 0.42, 0.7), wide: d.wide * 1.25, reach: ragged(roll, 16, 0.4) }));
+  const pools = damp.slice(0, 7).map((d) => ({ ...d, size: d.size * between(roll, 0.55, 0.85), wide: d.wide * 1.2, reach: ragged(roll, 16, 0.4) }));
   const color: PaintMark[] = [], rough: PaintMark[] = [];
   const draw = (list: PaintMark[], p: Patch, size: number, fill: string, opacity: number) => list.push(blob(p.x, p.y, p.reach, p.size * size, p.wide, p.turn, { fill, opacity }));
   tones.forEach((p, i) => [1.2, 1.08, 0.96, 0.84].forEach((size) => draw(color, p, size, i % 3 ? "#6d747c" : "#a3aab1", 0.05)));
   // Many thin coats, so damp fades out and shows no edge.
   for (const p of damp) for (let coat = 0; coat < 9; coat++) {
     draw(color, p, 1.35 - coat * 0.06, "#4f555c", 0.085);
-    draw(rough, p, 1.35 - coat * 0.06, "#5a5a5a", 0.16);
+    draw(rough, p, 1.35 - coat * 0.06, "#7a7a7a", 0.12);
   }
   color.push({ kind: "speckle", x: 0, y: 0, width: W, height: H, count: 14_000, seed, minSize: 1, maxSize: 3, colors: ["#676d74", "#9ba2a9", "#b2b8be"], opacity: 0.35 });
   // Sawn joints, square panels about 5 m a side.
@@ -156,10 +160,13 @@ function wetSlab(yard: WinterSiteBounds, seed: number): Omit<ProjectMaterialEntr
   for (let i = 1; i < rows; i++) joint([0, Math.round((H * i) / rows), W, Math.round((H * i) / rows)]);
   color.push(...joints);
   for (const p of pools) {
-    draw(color, p, 1.12, "#4b4d50", 0.6);
-    draw(color, p, 1, "#34383d", 0.85);
-    draw(rough, p, 1.12, "#3a3a3a", 0.7);
-    draw(rough, p, 1, "#050505", 1);
+    // Wet all round, then a skin of water, then deep enough to lie still.
+    for (let coat = 0; coat < 8; coat++) {
+      draw(color, p, 1.3 - coat * 0.04, "#3f4246", 0.16);
+      draw(rough, p, 1.2 - coat * 0.025, "#101010", 0.3);
+    }
+    draw(color, p, 0.98, "#2f3134", 0.55);
+    draw(rough, p, 0.98, "#080808", 1);
   }
   // Snow blown in over the edges.
   for (let i = 0; i < 90; i++) {
@@ -243,17 +250,19 @@ export function winterSite(options: WinterSiteOptions): Command[] {
   const { id, levelId, yard, office, groupId, seed = 1 } = options;
   const slabId = options.slabId ?? `${id}-slab`, materialId = `project.${id.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_wet_slab`;
   const middle = { x: (yard.minX + yard.maxX) / 2, y: (yard.minY + yard.maxY) / 2 };
-  const made = [...(options.slabId ? [] : [slabId]), `${id}-snow`, ...(office ? [`${id}-office`] : [])];
+  const snowGroup = groupId ?? `${id}-ground`;
+  const made = [...(options.slabId ? [] : [slabId]), ...(office ? [`${id}-office`] : [])];
   return [
     commandSchema.parse({ type: "save_catalog_entry", entry: { type: PROJECT_MATERIAL_ENTRY_TYPE, id: materialId, ...wetSlab(yard, seed) } }),
     ...(options.slabId ? [] : [{ type: "create_element", elementId: slabId, levelId, kind: "slab", placement: { kind: "area", outline: [{ x: yard.minX, y: yard.minY }, { x: yard.maxX, y: yard.minY }, { x: yard.maxX, y: yard.maxY }, { x: yard.minX, y: yard.maxY }] }, size: { thicknessMm: 200 } } satisfies Command]),
-    { type: "set_element_values", elementIds: [slabId], values: { "material.id": materialId } },
+    { type: "set_element_values", elementIds: [slabId], values: { "material.id": materialId, "material.planar_reflection": true, "material.planar_reflection_opacity": 0.95 } },
     { type: "place_part", partId: `${id}-snow`, typeId: `${id}-snow-type`, levelId, position: middle, mark: "SNOW", partType: snowGround(yard, seed) },
     ...(office ? [{ type: "place_part", partId: `${id}-office`, typeId: `${id}-office-type`, levelId, position: { x: office.x, y: office.y }, rotationDeg: office.rotationDeg ?? 0, mark: "OFFICE", partType: winterSiteOffice() } satisfies Command] : []),
-    ...(groupId ? [{ type: "assign_elements_to_group", groupId, ids: made } satisfies Command] : []),
+    ...(groupId ? [] : [{ type: "create_group", groupId: snowGroup, name: "Snow on the ground", defaultVisibility: "hide" } satisfies Command]),
+    { type: "assign_elements_to_group", groupId: snowGroup, ids: [`${id}-snow`, ...(groupId ? made : [])] },
     { type: "set_site_visual_context", scatterGroups: [...(options.keepScatter ?? []), winterPines(id, yard, 0, seed)].map((g) => ({ ...g, instances: g.instances.map((i) => ({ ...i })) })) },
     ...(options.viewIds ?? []).flatMap((viewId): Command[] => [
-      { type: "set_view_properties", viewId, props: { visualStyle: "realistic", detailLevel: "fine", atmosphere: { ...WINTER_LIGHT, ...options.light } } },
+      { type: "set_view_properties", viewId, props: { visualStyle: "realistic", detailLevel: "fine", ...(groupId ? {} : { groupDisplay: { [snowGroup]: "show" } }), atmosphere: { ...WINTER_LIGHT, ...options.light } } },
       { type: "set_3d_crop_box", viewId, box: { center: { ...middle, z: 40_000 }, halfSize: { x: (yard.maxX - yard.minX) / 2 + SNOW_MM + 1000, y: (yard.maxY - yard.minY) / 2 + SNOW_MM + 1000, z: 45_000 }, rotationDeg: 0 }, show: false },
     ]),
   ];

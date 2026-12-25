@@ -25,7 +25,7 @@ export function createWinterSiteDemoModel(modelId = "winter-site-demo"): ModelSt
     { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
     view("view-winter-walk", "Winter site"), view("view-plain-walk", "Same site, plain"), view("view-winter-above", "From above", { x: -34_000, y: -44_000, z: 24_000 }, { x: 4000, y: 12_000, z: 0 }),
     ...winterSite({ id: "winter", levelId: "L1", yard: YARD, viewIds: ["view-winter-walk", "view-winter-above"], office: { x: -10_500, y: 18_500 } }),
-    { type: "set_view_properties", viewId: "view-plain-walk", props: { visualStyle: "shaded_edges", detailLevel: "fine" } },
+    { type: "set_view_properties", viewId: "view-plain-walk", props: { visualStyle: "shaded_edges", detailLevel: "fine", groupDisplay: { "winter-ground": "show" } } },
     ...grid.map(([x, y], i): Command => ({ type: "place_part", partId: `column-${i + 1}`, typeId: "column-type", levelId: "L1", position: { x, y }, mark: `COLUMN-${i + 1}`, ...(i ? {} : { partType: column }) })),
     ...([[9175, 11_950, 0], [6000, 8775, 90], [12_350, 8775, 90]] as const).map(([x, y, rotationDeg], i): Command => ({ type: "place_part", partId: `beam-${i + 1}`, typeId: "beam-type", levelId: "L1", position: { x, y }, rotationDeg, offsetMm: SEAT, mark: `BEAM-${i + 1}`, ...(i ? {} : { partType: beam }) })),
   ];
