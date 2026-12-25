@@ -154,6 +154,20 @@ describe("the dot", () => {
     expect(aim.now).toEqual({ x: 0, y: 0, seen: true });
   });
 
+  it("returns exactly to the middle even when the last offset was below the movement threshold", () => {
+    const { aim, behind } = dotted([box(8, 3, 0.1, 1.5, -40)]);
+    const { camera, walk } = last!;
+    behind.place(camera, undefined, []);
+    const spot = new THREE.Vector3(0, 0.0005, 0.5).unproject(camera);
+    behind.restore(camera);
+    jest.spyOn(walk, "aimedAt").mockReturnValueOnce(spot);
+    behind.place(camera, walk, []);
+    behind.restore(camera);
+    expect(aim.now?.y).toBeCloseTo(-0.0005, 6);
+    behind.set(false);
+    expect(aim.now).toEqual({ x: 0, y: 0, seen: true });
+  });
+
   it("says so when something hides the spot from behind that their own eyes see past", () => {
     const beam = box(2, 0.12, 0.12, 1.84, -1);
     const far = box(8, 3, 0.1, 1.5, -4);

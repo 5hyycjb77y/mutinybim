@@ -207,7 +207,9 @@ export class WalkBehind {
   }
 
   private tellAim(next: WalkAim): void {
-    if (next.seen === this.dot.seen && Math.abs(next.x - this.dot.x) < 1e-3 && Math.abs(next.y - this.dot.y) < 1e-3) return;
+    // Suppress jitter while moving, but always finish a switch back to eye view at the exact center.
+    if (next === this.dot) return;
+    if (next !== MIDDLE && next.seen === this.dot.seen && Math.abs(next.x - this.dot.x) < 1e-3 && Math.abs(next.y - this.dot.y) < 1e-3) return;
     this.dot = next;
     for (const listener of this.aims) listener(next);
   }
