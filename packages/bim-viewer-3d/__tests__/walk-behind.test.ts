@@ -1,0 +1,167 @@
+/** @mutinybim-bare-kernel Local viewer input and collision geometry. */
+import * as THREE from "three";
+import { GameWalkController } from "../src/game-walk";
+import { WalkAvatars } from "../src/walk-avatars";
+import { WalkBehind } from "../src/walk-behind";
+
+const DT = 1 / 60;
+
+function rig(walls: readonly THREE.Mesh[] = []) {
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(200, 0.2, 200), new THREE.MeshBasicMaterial());
+  floor.position.y = -0.1;
+  const camera = new THREE.PerspectiveCamera(60, 1.6);
+  camera.position.y = 1.65;
+  const walk = new GameWalkController();
+  walk.start(camera, null, () => [floor, ...walls]);
+  const avatars = new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], material: () => new THREE.MeshBasicMaterial() });
+  const behind = new WalkBehind(avatars);
+  behind.name({ id: "ana", name: "Ana" });
+  behind.start();
+  const body = () => avatars.group.getObjectByName("Yourself") ?? new THREE.Object3D();
+  /** What the frame is drawn from. */
+  const drawn = { at: new THREE.Vector3(), looks: new THREE.Vector3() };
+  /** Frames it asked for since `changes.count` was last cleared. */
+  const changes = { count: 0 };
+  const run = (seconds: number, see?: () => void) => {
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      walk.step(DT);
+      if (behind.step(DT, walk, camera, null)) changes.count++;
+      const eye = camera.position.clone();
+      behind.place(camera);
+      drawn.at.copy(camera.position);
+      camera.getWorldDirection(drawn.looks);
+      behind.restore(camera);
+      expect(camera.position.equals(eye)).toBe(true);
+      see?.();
+    }
+  };
+  return { camera, walk, behind, body, drawn, changes, run };
+}
+
+let last: ReturnType<typeof rig> | null = null;
+const start = (walls?: readonly THREE.Mesh[]) => (last = rig(walls));
+const press = (code: string, init: KeyboardEventInit = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { code, cancelable: true, ...init }));
+const release = (code: string) => window.dispatchEvent(new KeyboardEvent("keyup", { code }));
+const wall = (z: number, y = 1.5) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 0.1), new THREE.MeshBasicMaterial()); mesh.position.set(0, y, z); return mesh; };
+afterEach(() => { for (const code of ["KeyW", "KeyS", "KeyD", "Space"]) release(code); last?.behind.dispose(); last?.walk.stop(); last = null; });
+
+it("sees from the walker's eyes until they press 2, and again after", () => {
+  const { camera, behind, drawn, run } = start();
+  const told = jest.fn();
+  behind.onChange(told);
+  run(0.2);
+  expect(drawn.at.equals(camera.position)).toBe(true);
+  expect(press("Digit2", { ctrlKey: true })).toBe(true);
+  expect(behind.isOn()).toBe(false);
+  expect(press("Digit2")).toBe(false);
+  run(2);
+  expect(drawn.at.z).toBeCloseTo(3.9, 1);
+  expect(drawn.at.y).toBeGreaterThan(1.9);
+  press("Digit2");
+  run(0.1);
+  expect(drawn.at.equals(camera.position)).toBe(true);
+  expect(told.mock.calls).toEqual([[true], [false]]);
+});
+
+it("keeps what they aim at in the middle of the picture", () => {
+  const target = wall(-4);
+  const { behind, camera, drawn, run } = start([target]);
+  behind.set(true);
+  run(2);
+  const ahead = new THREE.Raycaster(drawn.at, drawn.looks).intersectObject(target)[0]?.point;
+  const aimed = new THREE.Raycaster(camera.position, camera.getWorldDirection(new THREE.Vector3())).intersectObject(target)[0]?.point;
+  expect(ahead && aimed && ahead.distanceTo(aimed)).toBeLessThan(0.02);
+});
+
+it("never looks through a wall behind them, and is their own eyes where there is no room", () => {
+  const back = wall(1.1);
+  const near = start([back]);
+  near.behind.set(true);
+  near.run(2, () => {
+    const eye = near.camera.position;
+    const way = near.drawn.at.clone().sub(eye);
+    expect(new THREE.Raycaster(eye, way.clone().normalize(), 0, way.length()).intersectObject(back)).toHaveLength(0);
+  });
+  // Too close behind to stand back, so it looks over them from higher up.
+  expect(near.body().visible).toBe(true);
+  expect(near.drawn.at.y).toBeGreaterThan(2.4);
+  near.behind.dispose();
+  near.walk.stop();
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(8, 0.1, 8), new THREE.MeshBasicMaterial());
+  lid.position.y = 2.1;
+  const tight = start([wall(0.6), lid]);
+  tight.behind.set(true);
+  tight.run(1);
+  expect(tight.body().visible).toBe(false);
+  expect(tight.drawn.at.equals(tight.camera.position)).toBe(true);
+});
+
+it("turns the body the way it walks, and leaves it be when they only look round", () => {
+  const { walk, behind, body, run } = start();
+  behind.set(true);
+  press("KeyS");
+  run(1);
+  // Walking back toward the view, they face it.
+  expect(Math.abs(body().rotation.y)).toBeCloseTo(Math.PI, 1);
+  release("KeyS");
+  run(0.5);
+  press("KeyD");
+  run(1);
+  expect(body().rotation.y).toBeCloseTo(-Math.PI / 2, 1);
+  release("KeyD");
+  run(0.6);
+  const stood = body().rotation.y;
+  const pose = walk.pose();
+  if (!pose) throw new Error("walking");
+  walk.adopt({ ...pose, yaw: 2 });
+  run(1);
+  expect(body().rotation.y).toBeCloseTo(stood, 2);
+});
+
+it("stands the body on the walker's feet through a jump, with the shadow left on the floor", () => {
+  const { walk, behind, body, run } = start();
+  behind.set(true);
+  run(0.5);
+  press("Space");
+  run(0.35);
+  const feet = walk.pose()?.y ?? 0;
+  expect(feet).toBeGreaterThan(0.5);
+  expect(body().position.y).toBeCloseTo(feet);
+  const floor = body().parent?.children.find((o) => o instanceof THREE.Mesh);
+  expect(floor?.visible).toBe(true);
+  expect(floor?.position.y).toBeLessThan(0.05);
+});
+
+it("lets the frame rest once they stand still, and draws it again the moment they do anything", () => {
+  const { behind, changes, run } = start();
+  run(0.5);
+  expect(changes.count).toBe(0);
+  behind.set(true);
+  press("KeyW");
+  run(1);
+  release("KeyW");
+  run(5);
+  changes.count = 0;
+  run(5);
+  expect(changes.count).toBe(0);
+  press("KeyW");
+  run(2 * DT);
+  expect(changes.count).toBeGreaterThan(0);
+  release("KeyW");
+  run(5);
+  changes.count = 0;
+  // Back to their own eyes is one more picture to draw.
+  press("Digit2");
+  run(1);
+  expect(changes.count).toBe(1);
+});
+
+it("lets everything go when the walk ends", () => {
+  const { behind, body, run } = start();
+  behind.set(true);
+  run(0.2);
+  expect(body().children).toHaveLength(1);
+  behind.stop();
+  expect(body().children).toHaveLength(0);
+  expect(press("Digit2")).toBe(true);
+});

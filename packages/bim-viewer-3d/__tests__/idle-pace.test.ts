@@ -100,13 +100,14 @@ test("whatever changes the picture is drawn in the next frame, and every frame f
 });
 
 test("a walk rests while nothing in it moves, and draws the frame anything does", () => {
-  const moves = { company: false, walker: false, part: false, hands: false, avatar: false, mark: false };
+  const moves = { company: false, walker: false, part: false, hands: false, behind: false, avatar: false, mark: false };
   const step = jest.fn(() => moves.part);
   const { run, pace } = idleViewer({
     gameWalkOn: true,
     company: { step: () => moves.company },
     gameWalk: { step: () => moves.walker },
-    walkPlay: { step },
+    walkPlay: { step, riding: () => null },
+    behind: { step: () => moves.behind, place: noop, restore: noop, shown: () => false },
     walkEffects: { reading: false },
     walkUse: { step: () => moves.hands, show: noop },
     avatars: { step: () => moves.avatar, group: {} },
@@ -117,7 +118,7 @@ test("a walk rests while nothing in it moves, and draws the frame anything does"
   expect(run(10_000).drawn).toBeLessThanOrEqual(40);
   // Resting is the picture's alone: the parts still step in every frame.
   expect(step).toHaveBeenCalledTimes(600);
-  for (const what of ["company", "walker", "part", "hands", "avatar", "mark"] as const) {
+  for (const what of ["company", "walker", "part", "hands", "behind", "avatar", "mark"] as const) {
     run(5_000);
     while (run(FRAME).drawn === 0);
     expect([what, run(FRAME).drawn]).toEqual([what, 0]);

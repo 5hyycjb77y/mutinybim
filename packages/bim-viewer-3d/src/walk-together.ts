@@ -5,7 +5,7 @@ import { MM, sceneToKernel } from "./coords";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
-import type { Figure } from "./walk-figure";
+import { Reach, type Figure } from "./walk-figure";
 import type { WalkPerson } from "./walk-play";
 import { PersonFigure } from "./walk-person";
 
@@ -109,8 +109,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   root.rotation.y = person.pose.yaw;
   let pitch = person.pose.pitch;
   let eye = person.pose.eyeHeight;
-  let elapsed = Infinity;
-  let hold = 0;
+  const hand = new Reach();
   let aboard = false;
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
@@ -120,8 +119,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     seen: now,
     root,
     reach(kind: WalkInteraction["kind"]) {
-      elapsed = 0;
-      hold = kind === "door" ? .60 : .32;
+      hand.begin(kind);
     },
     step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null) {
       const p = this.target;
@@ -154,9 +152,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       eye += (p.eyeHeight - eye) * alpha;
       // The pose stream carries aim, not a hand target. Blend the reach into
       // the stride without sending extra samples or moving the walker.
-      elapsed += dt;
-      const reach = elapsed >= hold + .33 ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
-        * (1 - THREE.MathUtils.smoothstep(elapsed, hold, hold + .33));
+      const reach = hand.step(dt);
       figure.step({ seconds: dt, movedM: stride, pitch, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach });
       const distance = root.position.distanceTo(camera.position);
       // Never fill the screen when two people drop at exactly the same spot.
