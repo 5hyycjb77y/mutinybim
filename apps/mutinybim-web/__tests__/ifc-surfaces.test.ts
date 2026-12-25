@@ -56,6 +56,25 @@ test("a copy cannot inherit Main and revocation, version changes or errors relea
   expect(await unavailable("m-a", allow)).toMatchObject({ sources: [], note: expect.stringContaining("unverified") });
 });
 
+test.each<[string, "current" | readonly string[] | undefined, IfcReference[]]>([
+  ["Main", undefined, []],
+  ["a copy", "current", []],
+  ["a copy with stale pins", ["old"], [fixture("arch")]],
+])("revoking access during the list withholds the IFC registration on %s", async (_name, expected, refs) => {
+  let granted = true;
+  const list = jest.fn(async () => { granted = false; return refs; });
+  const read = jest.fn(async () => ({ elements: [], skipped: 0 }));
+  const load = hostedSurfaces(list, read);
+  const revoked = await load("m-1", async () => granted, undefined, expected);
+  expect(list).toHaveBeenCalledWith("m-1");
+  expect(revoked).toEqual({ sources: [], note: expect.stringContaining("unverified") });
+
+  const admitted = await load("m-1", allow, undefined, expected);
+  if (refs.length) expect(admitted.currentRevisions).toHaveLength(1);
+  else expect(admitted).toMatchObject({ sources: [], note: null, registrationEmpty: true });
+  expect(read).not.toHaveBeenCalled();
+});
+
 test("only a registration that was read and is empty says a hosted model has no links", async () => {
   const id = "00000000-0000-4000-8000-000000000001";
   const { versions: [version], ...link } = fixture("arch");
