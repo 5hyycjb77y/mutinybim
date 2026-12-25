@@ -659,13 +659,6 @@ export class WalkPlay implements SharedDriving {
       const driven = rig && (this.driven.get(id) ?? this.approached.get(id) ?? DrivenPart.of(id, drive, rig));
       const definition = this.host.part(id)?.definition;
       if (!rig || !driven || !definition) continue;
-      const shown = rig.shown();
-      if (!rig.show(this.root)) continue;
-      if (!shown) {
-        // Whatever goes along with it is drawn now, and is as tall as it is.
-        this.fit(driven, rig);
-        this.host.settled();
-      }
       if (aboard && !theirs) this.left(from.connection);
       const first = known?.first ?? !this.driven.has(id);
       this.driven.set(id, driven);
@@ -701,6 +694,18 @@ export class WalkPlay implements SharedDriving {
       if (!driven || !rig) {
         this.peers.delete(id);
         continue;
+      }
+      if (!rig.shown()) {
+        // Its still drawing is solid until now, and the one that moves is from the end of this step: nobody falls through in between.
+        if (!rig.show(this.root)) {
+          this.peers.delete(id);
+          this.driven.delete(id);
+          continue;
+        }
+        // Whatever goes along with it is drawn now, and is as tall as it is.
+        this.fit(driven, rig);
+        this.host.settled();
+        any = true;
       }
       const worked = this.followControls(id, peer, rig, seconds);
       if (worked) this.fit(driven, rig);
@@ -910,6 +915,22 @@ export class WalkPlay implements SharedDriving {
     return walker.collidersNear(x, z, radius);
   }
 
+  /**
+   * Whether each body of a part on a fixed base touches only what it did at the values it `had`. It can't move clear of
+   * what it was placed against, or of what a lever on the ground took it into, so that alone isn't in its way.
+   */
+  private touchesNothingNew(driven: DrivenPart, rig: Rig, had: PartInstance["values"], near: (radius: number) => THREE.Object3D[]): boolean {
+    if (driven.drive.topSpeedMmPerSec !== 0) return false;
+    const { values } = rig;
+    const now = driven.touches(near);
+    rig.pose(had);
+    this.fit(driven, rig);
+    const before = driven.touches(near);
+    rig.pose(values);
+    this.fit(driven, rig);
+    return now.every((touched, i) => [...touched].every((one) => before[i]?.has(one)));
+  }
+
   /** One frame at the wheel. True when anything moved. */
   private drive(ride: Ride, seconds: number, walker: GameWalkController): boolean {
     const { driven, controls, keys } = ride;
@@ -936,7 +957,7 @@ export class WalkPlay implements SharedDriving {
       // Something is in its way, or its joints won't go there: it stays.
       if (next === value || !rig.pose({ ...values, [control.param]: next })) continue;
       this.fit(driven, rig);
-      if (driven.fitsHere(near)) {
+      if (driven.fitsHere(near) || this.touchesNothingNew(driven, rig, values, near)) {
         this.play.put(id, { [control.param]: next });
         worked = true;
       } else {

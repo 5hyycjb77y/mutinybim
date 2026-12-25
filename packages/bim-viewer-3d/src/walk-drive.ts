@@ -176,7 +176,8 @@ export class DrivenPart {
   lookRound(near: (radius: number) => THREE.Object3D[]): void {
     const around = near(this.reach());
     this.floating = !this.floorUnder(this.state, around);
-    this.wedged = !this.clearAt(this.state, around);
+    // What can't move can't get clear either, so what it touches is asked each time a control moves it (`touches`).
+    this.wedged = this.drive.topSpeedMmPerSec !== 0 && !this.clearAt(this.state, around);
     if (this.drive.topSpeedMmPerSec !== 0) this.settleFloor(this.state, around);
   }
 
@@ -285,6 +286,12 @@ export class DrivenPart {
     return settling;
   }
 
+  /** What each of its bodies touches as it is posed now: always the same bodies in the same order. */
+  touches(near: (radius: number) => THREE.Object3D[]): readonly ReadonlySet<THREE.Object3D>[] {
+    const around = near(this.reach());
+    return this.boxes.map((box) => new Set(this.clearAt(this.state, around, [box]) ? [] : around.filter((one) => !this.clearAt(this.state, [one], [box]))));
+  }
+
   /** Whether it fits where it is, with its bodies as they are posed now. */
   fitsHere(near: (radius: number) => THREE.Object3D[]): boolean {
     return this.wedged || this.clearAt(this.state, near(this.reach()));
@@ -365,9 +372,9 @@ export class DrivenPart {
   }
 
   /** Rays round the edge of each body, and across it, low, middle and high. */
-  private clearAt(pose: DrivePose, near: THREE.Object3D[]): boolean {
+  private clearAt(pose: DrivePose, near: THREE.Object3D[], bodies: readonly THREE.Box3[] = this.boxes): boolean {
     if (near.length === 0) return true;
-    for (const { min, max } of this.boxes) {
+    for (const { min, max } of bodies) {
       const low = Math.max(min.y + TOUCH_M, LOW_M);
       const high = max.y - TOUCH_M;
       if (high < low) continue;
