@@ -49,10 +49,20 @@ export interface DrivenBodies {
   readonly posed: readonly Pick<ResolvedBody, "id" | "transform">[];
   /** The part's own frame, millimetres, to the scene. Null when nothing of it is drawn. */
   readonly partToScene: THREE.Matrix4 | null;
-  /** One box for each body as it is posed now, in scene axes turned by `sceneToFrame`. */
-  boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[];
+  /** One box for each body as it is posed now, in scene axes turned by `sceneToFrame`, without those in `skip`. */
+  boxes(sceneToFrame: THREE.Matrix4, skip?: ReadonlySet<string>): THREE.Box3[];
   /** Each body as a box that turns with it, as it is posed now or as `values` would pose it: always the same bodies in the same order. Null when they can't. */
   solid(sceneToFrame: THREE.Matrix4, values?: PartInstance["values"]): readonly OBB[] | null;
+}
+
+/** The bodies that move on joints from the one the driver sits in, such as a boom and its load. */
+function reachingOut({ model }: PartTypeDefinition, { seatBody }: PartDrive): ReadonlySet<string> {
+  const out = new Set<string>();
+  if (seatBody === undefined || model?.schema !== 3) return out;
+  // A set grows while it is read, so what hangs from these is found too.
+  const from = new Set([seatBody]);
+  for (const body of from) for (const { kind, parent, child } of model.joints) if (parent === body && (kind !== "fixed" || out.has(body))) out.add(child), from.add(child);
+  return out;
 }
 
 /** Another part someone drives or left in this walk. */
@@ -101,6 +111,8 @@ export class DrivenPart {
   /** The last place it was found to fit on this frame's way. */
   private last: DrivePose = DRIVE_START;
   private readonly outline = new THREE.Box3();
+  /** The outline without a boom and what hangs on it, which reach over ground where nobody means to get on. */
+  private readonly standing = new THREE.Box3();
   private back = -0.5;
   private front = 0.5;
   /** Floor heights under it, front and back, in its frame. Drawn easing toward them. */
@@ -178,6 +190,9 @@ export class DrivenPart {
     const all = this.outline.makeEmpty();
     for (const box of this.boxes) all.union(box);
     if (all.isEmpty()) return false;
+    this.standing.makeEmpty();
+    for (const box of bodies.boxes(this.unframe, reachingOut(bodies.definition, this.drive))) this.standing.union(box);
+    if (this.standing.isEmpty()) this.standing.copy(all);
     const length = all.max.x - all.min.x;
     this.back = all.min.x + 0.2 * length;
     this.front = all.min.x + 0.6 * length;
@@ -252,11 +267,11 @@ export class DrivenPart {
     return into.set(0, 0, 0).applyMatrix4(this.here);
   }
 
-  /** How far along a look its outline is, windows and open sides included. Null when it is not looked at. */
+  /** How far along a look the outline of what stands there is, windows and open sides included. Null when it is not looked at. */
   lookedAt(ray: THREE.Ray): number | null {
     const local = ray.clone().applyMatrix4(TO_LOCAL.copy(this.here).invert());
-    if (this.outline.containsPoint(local.origin)) return 0;
-    const at = local.intersectBox(this.outline, FROM);
+    if (this.standing.containsPoint(local.origin)) return 0;
+    const at = local.intersectBox(this.standing, FROM);
     return at ? at.distanceTo(local.origin) : null;
   }
 
