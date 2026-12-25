@@ -4,6 +4,7 @@ import { fingerFrames, graspFor, REST_POSE, thumbFrames, type GripKind, type Han
 import { BONES, fingerBone, FINGERS, FOREARM, FOREARM_M, HAND_ZONES, handShape, PALM, THUMB, UPPER_ARM, UPPER_ARM_M, type HandZone } from "../src/walk-hand-shape";
 import { HandBones } from "../src/walk-hand-rig";
 import { CONTACT_SECONDS, WalkHands } from "../src/walk-hands";
+import { SunCsmController } from "../src/csm-shadows";
 
 const EYE = 1.65;
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -413,6 +414,74 @@ test("resting hands fill the same part of the view through any lens", () => {
     expect(wide[i]?.y).toBeCloseTo(point.y, 5);
     expect(Math.abs(point.x)).toBeLessThan(1);
   }
+});
+
+test("resting hands hang low at the sides with their fingers curled, and leave the middle of the view free", () => {
+  const { camera, step, bone } = rig();
+  step(0.02);
+  for (const side of [-1, 1]) for (const finger of [0, 1, 2, 3] as const) {
+    const knuckle = bone(side, fingerBone(finger)), end = bone(side, fingerBone(finger) + 2);
+    for (const joint of [knuckle, end]) {
+      const seen = v(0, 0, 0).applyMatrix4(joint).project(camera);
+      expect(seen.y).toBeLessThan(-0.55);
+      expect(Math.abs(seen.x)).toBeGreaterThan(0.25);
+    }
+    // The last bone points well down from where the first one does.
+    const along = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixColumn(m, 1).normalize();
+    expect(along(knuckle).angleTo(along(end))).toBeGreaterThan(THREE.MathUtils.degToRad(45));
+  }
+});
+
+/** The gloves' shader as three.js would hand it to them. */
+function compiled(material: THREE.Material) {
+  const { uniforms, vertexShader, fragmentShader } = THREE.ShaderLib.physical;
+  const shader = { uniforms: { ...uniforms }, vertexShader, fragmentShader } as unknown as THREE.WebGLProgramParametersWithUniforms;
+  material.onBeforeCompile(shader, null as unknown as THREE.WebGLRenderer);
+  return shader;
+}
+
+test("the place lights the gloves: sun, lamps, sky and shadows, with a light of their own only where it is dark", () => {
+  const { hands, mesh } = rig();
+  expect(mesh.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+  expect(mesh.material).toBe(hands.material);
+  expect([mesh.receiveShadow, mesh.castShadow]).toEqual([true, false]);
+  const { uniforms, vertexShader, fragmentShader } = compiled(hands.material);
+  // Each part found its place in three.js's own shader.
+  for (const part of ["vDrawn = position", "attribute vec4 finish"]) expect(vertexShader).toContain(part);
+  for (const part of ["Glove glove = gloveAt(", "roughnessFactor = glove.roughness", "normal = gloveNormal(", "vFinish.z * steady", "vec3 least =", "max( lightDistance, 1.2 )"]) expect(fragmentShader).toContain(part);
+  expect(fragmentShader).toContain("#include <lights_fragment_begin>");
+  // A crop box cuts the model and not the walker.
+  expect(fragmentShader).not.toContain("#include <clipping_planes_fragment>");
+  // What they give off looks the same however far the eyes have opened.
+  mesh.onBeforeRender({ toneMappingExposure: 4 } as THREE.WebGLRenderer, new THREE.Scene(), new THREE.Camera(), mesh.geometry, mesh.material, new THREE.Group());
+  expect(uniforms.steady?.value).toBe(0.25);
+});
+
+test("the sun's cascades light the gloves and leave their shader as it was", () => {
+  const { scene, camera, hands } = rig();
+  const sun = new SunCsmController();
+  const sync = (enabled: boolean) => sun.sync({ scene, camera, sunDirection: v(1, 1, 0), sunColorHex: 0xffffff, sunIntensity: 2, cascades: 3, maxFarM: 60, shadowMapSize: 512, enabled });
+  expect(sync(true)).toBe(true);
+  sun.setupMaterial(hands.material);
+  const under = compiled(hands.material);
+  expect(under.uniforms.CSM_cascades).toBeDefined();
+  expect(under.fragmentShader).toContain("gloveAt(");
+  sync(false);
+  const after = compiled(hands.material);
+  expect(after.uniforms.CSM_cascades).toBeUndefined();
+  expect(after.fragmentShader).toContain("gloveAt(");
+});
+
+test("the grip is on the palm and the fingertips, and off the back of the hand", () => {
+  const { grip, joint, normal, position, zone } = handShape();
+  const share = (of: (i: number) => boolean) => {
+    const on = Array.from(zone.keys()).filter((i) => zone[i] === HAND_ZONES.fabric && of(i));
+    return on.filter((i) => (grip[i] ?? 0) > 0).length / on.length;
+  };
+  const up = (i: number) => normal[3 * i + 2] ?? 0, along = (i: number) => position[3 * i + 1] ?? 0;
+  expect(share((i) => up(i) < -0.8 && along(i) > 0.03)).toBeGreaterThan(0.97);
+  expect(share((i) => up(i) > 0.8 && (joint[i] ?? 0) < 2)).toBe(0);
+  expect(share((i) => (joint[i] ?? 0) > 2.7)).toBe(1);
 });
 
 test("hands take no picks, wear a walker's colours, and leave nothing behind", () => {

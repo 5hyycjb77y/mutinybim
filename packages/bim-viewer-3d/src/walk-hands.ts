@@ -133,8 +133,8 @@ class Hand {
   step(dt: number, near: number, halfWidth: number, lens: number, swing: number, bob: number): void {
     const { side } = this;
     // At rest: low in the view, fingers forward and a little in, backs of the hands up and out.
-    restAt.set(side * Math.min(0.215, (halfWidth / lens) * 0.36), -0.196 + bob + swing * 0.012, -0.53 - swing * 0.018);
-    restTurn.setFromEuler(euler.set(-0.78 + swing * 0.05, side * 0.2, side * 0.36, "YXZ"));
+    restAt.set(side * Math.min(0.215, (halfWidth / lens) * 0.36), -0.234 + bob + swing * 0.012, -0.54 - swing * 0.018);
+    restTurn.setFromEuler(euler.set(-0.94 + swing * 0.05, side * -0.12, side * 0.62, "YXZ"));
     this.elapsed += dt;
     const { hold, grasp } = this;
     let reach = 0;
@@ -287,6 +287,11 @@ export class WalkHands {
     this.group.add(this.body.mesh);
     this.wear(null);
     scene.add(this.group);
+  }
+
+  /** What both are made of, for the sun's cascades to light like the rest of the place. */
+  get material(): THREE.Material {
+    return this.body.mesh.material;
   }
 
   /** Take these colours, an avatar's own. Null: the walker's gloves. */

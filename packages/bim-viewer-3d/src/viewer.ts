@@ -2790,6 +2790,7 @@ export class ModelViewer3D {
     const csm = this.sunCsm;
     if (!csm || !csm.isActive()) return;
     for (const entry of this.materials.values()) csm.setupMaterial(entry.material);
+    if (this.walkUse) csm.setupMaterial(this.walkUse.hands.material);
     this.visualAssetRoot.traverse((obj) => {
       if (!isMesh(obj)) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -4072,6 +4073,7 @@ export class ModelViewer3D {
     }, actorId);
     this.walkUse = use;
     use.hands.wear(this.avatars.hands());
+    this.sunCsm?.setupMaterial(use.hands.material);
     this.refreshWalkTargets();
     return () => {
       if (this.walkUse !== use) return;
