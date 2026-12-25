@@ -209,6 +209,7 @@ import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
+import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -8551,6 +8552,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDiggerSheet());
   // G-454: a hangar door, a counterweight bridge, a gantry crane and a jib crane to walk up to and work.
   m = runCmds(m, showcaseBigMoversSheet());
+  // G-455: a door whose mortise lock, bolt and closer work, and its lock four times size with the works in view.
+  m = runCmds(m, showcaseDoorHardwareSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());

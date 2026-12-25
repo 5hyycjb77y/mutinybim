@@ -1268,6 +1268,7 @@ describe("createShowcaseDemoModel", () => {
       "G-452",
       "G-453",
       "G-454",
+      "G-455",
       "G-700",
       "G-704",
       "G-705",
@@ -1586,6 +1587,10 @@ describe("createShowcaseDemoModel", () => {
         // Four machines to work in a walk, each with one number read off it. showcase-big-movers.test.ts works those out by hand.
         const svg = sceneToSvg(scene);
         for (const mark of ["HANGAR DOOR-1", "BRIDGE-1", "GANTRY-1", "JIB CRANE-1", "12,602", "6,828", "6,180"]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-455") {
+        // The door and its lock, with what each lever does worked from the part's own formulas. showcase-door-hardware.test.ts checks how it moves.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["DOOR-1", "LOCK-1", "Stays shut", "Opens, 90°", "Surface closer"]) expect(svg).toContain(mark);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {
