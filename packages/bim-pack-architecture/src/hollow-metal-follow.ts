@@ -45,7 +45,7 @@ function wallProblem(wall: Wall): string | null {
 }
 
 /** Whether a frame, read at the middle of its throat, stands in this wall and square to it. */
-function standsIn(wall: Wall, part: PartInstance, wallY: number): boolean {
+export function standsInWall(wall: Wall, part: PartInstance, wallY: number): boolean {
   if (part.planned || part.mount || part.levelId !== (wall.placement?.kind === "line" ? wall.placement.levelId : wall.partition?.level)) return false;
   const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y, length = Math.hypot(dx, dy);
   if (!length) return false;
@@ -205,10 +205,10 @@ export function hollowMetalWallChange(model: Pick<ModelState, "elements" | "sett
     const read = readHollowMetal(type.definition), name = type.definition.typeName;
     if (!read.ok) {
       // Its own numbers can't say where its throat is, so look for it where it stands.
-      if (all.some((part) => standsIn(wall, part, 0))) problems.push(...read.problems);
+      if (all.some((part) => standsInWall(wall, part, 0))) problems.push(...read.problems);
       continue;
     }
-    const before = read.detail, inside = all.filter((part) => standsIn(wall, part, before.size.wallY));
+    const before = read.detail, inside = all.filter((part) => standsInWall(wall, part, before.size.wallY));
     if (inside.length === 0) continue;
     if (inside.length < all.length) {
       problems.push(`${name} is also placed outside this wall, and it would change there too. Give this one a type of its own first.`);
