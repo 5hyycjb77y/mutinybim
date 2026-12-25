@@ -4,6 +4,7 @@ import {
   bounceSpeedMps, commandSchema, DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, VIEW_WALK_COURSE_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, asRevision, planCommit,
   toDocumentRecord, walkerBody, walkProfileNeedsWalker, walkProfileSchema, withUpgradePolicy, type ModelState, type WalkProfile,
 } from "../src";
+import { element, twoLevels } from "./a13a-fixtures";
 
 const first: WalkProfile = { eyeHeightMm: 1200, bandsMm: [50, 740], maxStepMm: 13 };
 const initial: ModelState = { modelId: "walk", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -20,6 +21,31 @@ function view(model: ModelState) {
   if (v?.kind !== "view" || !v.props?.camera3d) throw new Error("Missing view");
   return { ...v, props: { ...v.props, camera3d: v.props.camera3d } };
 }
+
+it.each([
+  { target: "plan", profile: first },
+  { target: "template", profile: first },
+  { target: "plan", profile: { ...first, startBehind: true } },
+  { target: "template", profile: { ...first, startBehind: true } },
+])("refuses to restore a walk profile on a $target ($profile)", ({ target, profile }) => {
+  const m = twoLevels("walk-restore");
+  if (target === "plan") {
+    m.ok({ type: "create_view", viewId: target, name: "Plan", viewType: "floor_plan", props: { level: "Level 1" } });
+  } else {
+    m.ok({ type: "create_view_template", viewTemplateId: target, name: "Template", viewTypes: ["three_d"], locks: ["pack_props"], props: {} });
+  }
+  const restore = (withProfile: boolean) => {
+    const current = element(m.head, target);
+    const record = toDocumentRecord(current);
+    if (record?.kind !== "view" && record?.kind !== "view_template") throw new Error("Missing view or template");
+    const before = { ...record, name: "Restored", props: { ...record.props, ...(withProfile ? { walkProfile: profile } : {}) } };
+    return { type: "restore_document_elements", items: [{ elementId: target, expectedVersion: current.version, before }] };
+  };
+  // Plans reject the profile even on a current page. Templates must not bypass an older peer.
+  const reads = (feature: string) => target === "plan" || feature !== VIEW_WALK_BEHIND_FEATURE;
+  m.ok(restore(false), reads);
+  expect(m.submit(restore(true), reads)).toMatchObject({ ok: false, message: expect.stringContaining("Only a 3D view") });
+});
 
 it("fills in a standing adult for what a view leaves out", () => {
   expect(walkerBody()).toEqual(DEFAULT_WALKER_BODY);

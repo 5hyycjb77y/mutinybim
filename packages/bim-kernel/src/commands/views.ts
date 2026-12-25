@@ -551,6 +551,10 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   }
   if ((restored.kind !== "view" && restored.kind !== "view_template") || restored.deleted) return null;
   const existing = current?.kind === restored.kind && !current.deleted ? current.props : undefined;
+  // Restore and collaborative undo accept document records, including template add-on fields.
+  if ((restored.props as ViewProps | undefined)?.walkProfile != null && (restored.kind !== "view" || restored.viewType !== "three_d")) {
+    return "Only a 3D view can carry a walk profile.";
+  }
   for (const [key, feature, noun] of WALK_SETTINGS) {
     const wanted = restored.props && (restored.props as ViewProps)[key];
     if (wanted === undefined) continue;
