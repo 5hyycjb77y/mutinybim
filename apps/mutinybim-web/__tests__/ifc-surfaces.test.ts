@@ -98,6 +98,49 @@ test("only a registration that was read and is empty says a hosted model has no 
   expect(await references.surfaces("m-1", allow)).toEqual(none);
 });
 
+test.each([false, true])("a link that begins while the empty inventory is being read prevents attestation (finishes first = %s)", async finishesFirst => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  let listStarted = () => {}, finishList = (_: Response) => {};
+  let uploadStarted = () => {}, finishUpload = (_: Response) => {};
+  const listing = new Promise<void>(done => { listStarted = done; });
+  const listReply = new Promise<Response>(done => { finishList = done; });
+  const finding = new Promise<void>(done => { uploadStarted = done; });
+  const uploadReply = new Promise<Response>(done => { finishUpload = done; });
+  let first = true;
+  const backend = { url: "https://example.test", secretKey: "test", fetchImpl: async (url: unknown) => {
+    if (String(url).includes("/web_ifc_references?")) {
+      if (!first) return Response.json([]);
+      first = false;
+      listStarted();
+      return listReply;
+    }
+    if (!String(url).includes("/storage_uploads?")) return new Response("", { status: 404 });
+    uploadStarted();
+    return uploadReply;
+  } };
+  const db = webRest(backend), managed = managedFiles(backend);
+  const references = ifcReferences(db, createUploads(db, { id: "test", managed }), managed);
+  const reading = references.surfaces("m-1", allow);
+  await listing;
+  const adding = references.change("m-1", "u-1", "A", { action: "link", label: "Arch", discipline: "architecture", fileId: id }, allow);
+  await finding;
+  if (finishesFirst) {
+    finishUpload(Response.json([]));
+    await adding;
+  }
+  finishList(Response.json([]));
+  const raced = await reading;
+  const other = await references.surfaces("m-2", allow);
+  if (!finishesFirst) {
+    finishUpload(Response.json([]));
+    await adding;
+  }
+  expect(await references.surfaces("m-1", allow)).toMatchObject({ registrationEmpty: true });
+  expect(other).toMatchObject({ registrationEmpty: true });
+  expect(raced).not.toHaveProperty("registrationEmpty");
+  expect(raced.note).toContain("unverified");
+});
+
 test("the viewer's synthetic studio wall is recentered, rotated, translated and measured in host mm", async () => {
   const folder = await mkdtemp(join(tmpdir(), "ifc-surface-test-"));
   try {
