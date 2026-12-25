@@ -2,7 +2,7 @@
 // Showcase sheet G-458 when its wall changes: the wall, the frame, its steel and every number on the drawing in one edit.
 import { MeshCache } from "@permitzip/bim-geometry";
 import {
-  asElementId, buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, dimensionLabels, elementsOfKind, partToWorld, sceneToSvg, setPartMeshProvider, sheetProof,
+  MAX_EDIT_BATCH_STEPS, asElementId, buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, dimensionLabels, elementsOfKind, partToWorld, sceneToSvg, setPartMeshProvider, sheetProof,
   type BimElement, type DrawingItem, type ModelState, type Revision,
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
@@ -227,6 +227,31 @@ it("refuses in words what the frame, the drawing or the wall can't take", () => 
   expect(refusal(as({ values: { "material.layer_set": "layer_set:w1" } }), 190)).toContain("made of layers");
   if (line.placement?.kind !== "line") throw new Error("no placement");
   for (const lateral of ["left", "right"] as const) expect(refusal(as({ placement: { ...line.placement, lateral } }), 190)).toContain("placed by its face");
+});
+
+it("resolves a legacy wall's level name for both the edit and the mismatch check", () => {
+  const seed = seeded(124), line = seed.elements[wall];
+  if (line?.kind !== "wall") throw new Error("no wall");
+  const { placement: _placement, ...fields } = line;
+  const legacy = (level: string, thickness: number): ModelState => ({
+    ...seed, elements: { ...seed.elements, [wall]: { ...fields, thickness, partition: { level, zone: "A", discipline: "architecture" } } },
+  });
+  expect(hollowMetalWallChange(legacy("Level 1", 124), wall, 190)).toMatchObject({ ok: true, frames: [{ partId }] });
+  expect(hollowMetalWallChange(legacy("Unknown", 124), wall, 190)).toMatchObject({ ok: true, frames: [] });
+  const engine = new LintEngine();
+  engine.build(legacy("Level 1", 190));
+  expect(engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: [HOLLOW_METAL_WALL_RULE] })).toMatchObject([{ elementIds: [partId, wall].sort() }]);
+});
+
+it("refuses to emit a wall change too large for a single batch", () => {
+  const model = seeded(124), part = model.elements[partId];
+  if (part?.kind !== "part") throw new Error("no frame");
+  const elements = { ...model.elements };
+  for (let i = 0; i < MAX_EDIT_BATCH_STEPS; i++) {
+    const id = asElementId(`extra-${i}`);
+    elements[id] = { ...part, id };
+  }
+  expect(refusal({ ...model, elements }, 190)).toContain("limit for one batch");
 });
 
 it("refuses a frame that another wall uses too", () => {

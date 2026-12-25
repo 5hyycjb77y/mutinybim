@@ -13,7 +13,7 @@ const SAME_MM = 0.05;
 /** A wall changed on its own leaves the frame in it, its steel and its shop drawing at the old size. */
 export const hollowMetalWallRule: RuleDef = {
   id: HOLLOW_METAL_WALL_RULE, version: 1, title: "Hollow metal frame worked for another wall thickness than the wall it stands in",
-  pack: "architecture", rank: 1296, severity: "warning", scope: "element", kinds: ["part"], reads: ["wall", "part_type"],
+  pack: "architecture", rank: 1296, severity: "warning", scope: "element", kinds: ["part"], reads: ["wall", "part_type", "level"],
   run(ctx, part) {
     if (part.kind !== "part") return;
     const { elements } = ctx.model, type = elements[part.typeId];
@@ -21,7 +21,7 @@ export const hollowMetalWallRule: RuleDef = {
     const read = readHollowMetal(type.definition);
     if (!read.ok) return;
     const { size, opening } = read.detail, madeFor = opening.wall.thicknessMm;
-    const walls = elementsOfKind(elements, "wall").filter((wall) => standsInWall(wall, part, size.wallY));
+    const walls = elementsOfKind(elements, "wall").filter((wall) => standsInWall(elements, wall, part, size.wallY));
     // Two walls over each other: the frame may be made for either.
     const [wall] = walls;
     if (!wall || walls.some(({ thickness }) => Math.abs(thickness - madeFor) < SAME_MM)) return;
