@@ -19,6 +19,8 @@ const RAISE_RATE = 5;
 const CLEAR_M = 0.22;
 /** Any nearer and the view would be inside their head, so it is their own eyes again. */
 const NEAREST_M = 0.8;
+/** Limit the collision search even for a very large vehicle. */
+const FARTHEST_M = 32;
 /** The view turns to keep what the walker aims at in its middle, no further than this. */
 const AIM_M = 14;
 /** How quickly the view follows along the floor, up and down, and draws back out of a tight spot, per second. */
@@ -116,7 +118,7 @@ export class WalkBehind {
   private drawnYaw = 0;
   private still = 0;
   private switched = false;
-  private readonly reach = new Reach();
+  private reach = new Reach();
   private used = -1;
   private reaching = false;
 
@@ -213,7 +215,10 @@ export class WalkBehind {
     const eye = camera.position;
     const calm = this.lessMotion?.matches === true;
     // What they used before the view came round is not reached for again.
-    if (!this.started) this.used = using?.seq ?? this.used;
+    if (!this.started) {
+      this.reach = new Reach();
+      this.used = using?.seq ?? -1;
+    }
     if (!this.started || this.last.distanceTo(eye) > ELSEWHERE_M) {
       this.started = true;
       this.last.copy(eye);
@@ -236,15 +241,17 @@ export class WalkBehind {
     this.follow.y += (eye.y - this.follow.y) * (calm ? 1 : eased(RISE_RATE, seconds));
 
     camera.getWorldDirection(this.look);
-    const size = pose.eyeHeight / 1.65;
+    // Small avatars still need room beyond the head. Keep a tall profile's camera local.
+    const size = THREE.MathUtils.clamp(pose.eyeHeight / 1.65, 0.5, 2.5);
     const back = riding ? BACK_M + riding.sizeM * 1.1 : BACK_M * size;
     const up = riding ? UP_M + riding.sizeM * 0.28 : UP_M * size;
     this.side.set(Math.cos(pose.yaw), 0, -Math.sin(pose.yaw));
     /** How far out there is room, with the view this much higher. Leaves the way there in `out`. */
     const freeAt = (raise: number): { readonly far: number; readonly free: number } => {
       this.out.copy(this.look).multiplyScalar(-back).addScaledVector(UP, up).applyAxisAngle(this.side, -raise).add(this.follow).sub(eye);
-      const far = this.out.length();
-      this.out.divideScalar(far);
+      const far = Math.min(FARTHEST_M, this.out.length());
+      if (far < 1e-6) return { far: 0, free: 0 };
+      this.out.normalize();
       return { far, free: THREE.MathUtils.clamp(((walker.firstHit(this.out, far + CLEAR_M)?.distance ?? Infinity) - CLEAR_M) / far, 0, 1) };
     };
     let best = { raise: 0, room: -1 };
@@ -279,7 +286,7 @@ export class WalkBehind {
   private pose(seconds: number, walker: GameWalkController, pose: NonNullable<ReturnType<GameWalkController["pose"]>>, riding: Riding | null, { dx, dz, movedM, calm }: { readonly dx: number; readonly dz: number; readonly movedM: number; readonly calm: boolean }, using?: WalkInteraction): void {
     const speed = movedM / seconds;
     if (using && using.seq !== this.used) this.reach.begin(using.kind);
-    this.used = using?.seq ?? this.used;
+    this.used = using?.seq ?? -1;
     const reach = this.reach.step(seconds);
     this.reaching = reach > 0;
     const facing = riding || walker.isClimbing() || reach > 0 ? pose.yaw : speed > STANDING_MPS ? Math.atan2(-dx, -dz) : this.yaw;

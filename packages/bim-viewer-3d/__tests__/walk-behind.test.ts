@@ -99,6 +99,38 @@ it("never looks through a wall behind them, and is their own eyes where there is
   expect(tight.drawn.at.equals(tight.camera.position)).toBe(true);
 });
 
+it("shows a short walker in free space and still respects a low ceiling and wall", () => {
+  const open = start();
+  open.walk.setEyeHeight(0.3, 0.2);
+  open.run(1);
+  open.behind.set(true);
+  open.run(2);
+  expect(open.camera.position.y).toBeCloseTo(0.3);
+  expect(open.body().visible).toBe(true);
+  expect(open.drawn.at.z).toBeGreaterThan(0.8);
+  open.behind.dispose();
+  open.walk.stop();
+
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(8, 0.1, 8), new THREE.MeshBasicMaterial());
+  lid.position.y = 0.75;
+  const tight = start([wall(0.6), lid]);
+  tight.walk.setEyeHeight(0.3, 0.2);
+  tight.run(1);
+  tight.behind.set(true);
+  tight.run(2);
+  expect(tight.body().visible).toBe(false);
+  expect(tight.drawn.at.equals(tight.camera.position)).toBe(true);
+});
+
+it("limits the distance checked behind a large vehicle", () => {
+  const { camera, walk, behind } = start();
+  const hit = jest.spyOn(walk, "firstHit");
+  behind.set(true);
+  behind.step(DT, walk, camera, { sizeM: 100, standing: false });
+  expect(hit.mock.calls.length).toBeGreaterThan(0);
+  for (const [, distance] of hit.mock.calls) expect(distance).toBeLessThan(33);
+});
+
 it("turns the body the way it walks, and leaves it be when they only look round", () => {
   const { walk, behind, body, run } = start();
   behind.set(true);
@@ -174,6 +206,34 @@ it("draws them reaching for what they use, then rests, though the walk still hol
   changes.count = 0;
   run(5);
   expect(changes.count).toBe(0);
+});
+
+it("forgets a reach when leaving the view and accepts the same action number on a new walk", () => {
+  const { behind, body, hands, run } = start();
+  const glove = () => {
+    const hand = body().getObjectByName("Right glove");
+    if (!hand) throw new Error("Missing right glove");
+    return hand.getWorldPosition(new THREE.Vector3()).z;
+  };
+  const use = { seq: 1, id: "door-1", use: "leaf", value: 1, kind: "door" } as const;
+  behind.set(true);
+  run(1);
+  const rest = glove();
+  hands.used = use;
+  run(0.3);
+  expect(glove()).toBeLessThan(rest - 0.4);
+  behind.set(false);
+  run(2);
+  behind.set(true);
+  run(0.2);
+  expect(glove()).toBeCloseTo(rest, 1);
+  behind.stop();
+  delete hands.used;
+  behind.start();
+  run(2);
+  hands.used = { ...use, id: "door-2" };
+  run(0.3);
+  expect(glove()).toBeLessThan(rest - 0.4);
 });
 
 it("lets everything go when the walk ends", () => {

@@ -1064,7 +1064,6 @@ export class ModelViewer3D {
       if (this.walkEffects.reading) this.inModel(() => this.walkEffects.step());
       if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
       if (this.walkUse?.step(delta)) this.renderDirty = true;
-      if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.gameRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
@@ -1072,6 +1071,12 @@ export class ModelViewer3D {
       if (this.lightingController?.openEyes(delta)) this.renderDirty = true;
       if (this.behind.step(delta, this.gameWalk, this.perspective, this.walkPlay.riding(), this.walkUse?.pending)) this.renderDirty = true;
       this.behind.place(this.perspective);
+      if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
+      if (this.behind.shown()) {
+        this.together?.frame(this.perspective);
+        this.courseRun?.frame(this.perspective);
+        this.gameRun?.frame(this.perspective);
+      }
       // Marks sit where they do on the screen, so they go by the camera the frame is drawn from.
       if (this.marks.step(this.perspective)) this.renderDirty = true;
     } else {

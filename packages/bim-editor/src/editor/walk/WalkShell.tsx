@@ -46,7 +46,7 @@ export function WalkShell({ walk, views, shown, units, link, invite, alone = fal
     <>
       {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} />}
       {/* One column between the walk's own controls, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
-      <div className={cn('pointer-events-none absolute bottom-26 left-1 top-12 z-30 flex max-w-[calc(100%-0.5rem)] flex-col items-start gap-2 overflow-y-auto p-2 pointer-coarse:bottom-48', alone && 'max-sm:top-32')} data-testid="walk-panels">
+      <div className={cn('pointer-events-none absolute bottom-26 left-1 top-12 z-30 flex max-w-[calc(100%-0.5rem)] flex-col items-start gap-2 overflow-y-auto p-2 pointer-coarse:bottom-52', alone && 'max-sm:top-32')} data-testid="walk-panels">
         {walking && viewer && shown && <WalkGames viewer={viewer} view={walk.view} views={views ?? NO_VIEWS} units={units} />}
         {meet.room && walk.panelOpen && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} onClose={() => walk.setPanelOpen(false)} />}
       </div>
@@ -143,14 +143,14 @@ const TOUCH_KEYS = [
   { code: `Key${WALK_LETTERS.back}`, label: 'Back', at: 'col-start-2 row-start-2', icon: ArrowDown },
   { code: `Key${WALK_LETTERS.right}`, label: 'Right', at: 'col-start-3 row-start-2', icon: ArrowRight },
 ] as const
-const TOUCH_VIEW = { code: WALK_VIEW_KEY.code, label: 'View', at: 'col-start-3 row-start-3' } as const
+const TOUCH_VIEW = { code: WALK_VIEW_KEY.code, label: 'View', at: 'col-start-4 row-start-1' } as const
 /** Only where the open view lets a walker carry one. */
-const TOUCH_LIGHT = { code: WALK_LIGHT_KEY.code, label: 'Light', at: 'col-start-1 row-start-3' } as const
+const TOUCH_LIGHT = { code: WALK_LIGHT_KEY.code, label: 'Light', at: 'col-start-4 row-start-2' } as const
 
 function TouchKeys({ light }: { readonly light: boolean }) {
   const press = (type: 'keydown' | 'keyup', code: string) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }))
   return (
-    <div className="absolute bottom-20 left-3 z-20 hidden grid-cols-3 gap-1.5 select-none pointer-coarse:grid" data-testid="walk-touch-keys">
+    <div className="absolute bottom-20 left-3 z-20 hidden grid-cols-4 gap-1.5 select-none pointer-coarse:grid" data-testid="walk-touch-keys">
       {[...TOUCH_KEYS, TOUCH_VIEW, ...(light ? [TOUCH_LIGHT] : [])].map(({ code, label, at, ...rest }) => (
         <Button key={code} variant="outline" aria-label={label} className={`size-14 touch-none bg-background/80 p-0 text-xs ${at}`}
           onContextMenu={(e) => e.preventDefault()}
