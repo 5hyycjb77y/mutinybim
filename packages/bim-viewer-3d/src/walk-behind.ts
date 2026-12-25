@@ -23,6 +23,8 @@ const NEAREST_M = 0.8;
 const FARTHEST_M = 32;
 /** The view turns to keep what the walker aims at in its middle, no further than this. */
 const AIM_M = 14;
+/** The walker's head stays this near the middle, as a part of the way to the edge, so their body is in the picture too. */
+const IN_FRAME = 0.6;
 /** How quickly the view follows along the floor, up and down, and draws back out of a tight spot, per second. */
 const FOLLOW_RATE = 13;
 const RISE_RATE = 8;
@@ -44,6 +46,7 @@ const SHADOW_M = 0.42;
 const SHADOW_FROM_M = 12;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
+const LEVEL = new THREE.Quaternion();
 
 const eased = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds);
 const angle = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -104,6 +107,7 @@ export class WalkBehind {
   private readonly follow = new THREE.Vector3();
   private readonly spot = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
+  private readonly tip = new THREE.Quaternion();
   private readonly look = new THREE.Vector3();
   private readonly out = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
@@ -280,6 +284,17 @@ export class WalkBehind {
     this.aim += (ahead - this.aim) * (calm ? 1 : eased(AIM_RATE, seconds));
     this.out.copy(eye).addScaledVector(this.look, this.aim);
     this.turn.setFromRotationMatrix(this.matrix.lookAt(this.spot, this.out, UP));
+    // Climbing over something close behind would leave them under the picture, so the view tips down to keep them in it.
+    if (far * this.room > NEAREST_M) {
+      this.side.copy(this.out).sub(this.spot).normalize();
+      this.out.copy(eye).sub(this.spot).normalize();
+      const off = this.side.angleTo(this.out);
+      const most = THREE.MathUtils.degToRad(camera.getEffectiveFOV() / 2) * IN_FRAME;
+      if (off > most) {
+        this.side.applyQuaternion(this.tip.setFromUnitVectors(this.side, this.out).slerp(LEVEL, most / off));
+        this.turn.setFromRotationMatrix(this.matrix.lookAt(this.spot, this.side.add(this.spot), UP));
+      }
+    }
 
     const seen = far * this.room > NEAREST_M;
     this.root.visible = seen;

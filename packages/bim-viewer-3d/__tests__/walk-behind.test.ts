@@ -142,6 +142,17 @@ it("never looks through a wall behind them, and is their own eyes where there is
   expect(tight.drawn.at.equals(tight.camera.position)).toBe(true);
 });
 
+it.each([0.45, 0.7, 1.1, 1.6, 2.4])("keeps the walker in the picture with a wall %s m behind them", (behindM) => {
+  const { camera, behind, body, drawn, run } = start([wall(behindM)]);
+  behind.set(true);
+  run(2, () => {
+    if (!body().visible) return;
+    const head = camera.position.clone().sub(drawn.at);
+    expect(THREE.MathUtils.radToDeg(drawn.looks.angleTo(head))).toBeLessThan(18.1);
+  });
+  expect(body().visible).toBe(true);
+});
+
 it("shows a short walker in free space and still respects a low ceiling and wall", () => {
   const open = start();
   open.walk.setEyeHeight(0.3, 0.2);
