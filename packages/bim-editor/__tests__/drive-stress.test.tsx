@@ -66,14 +66,14 @@ describe('the numbers', () => {
     return off.indexOf(Math.min(...off)) / 10
   }
 
-  it.each([[0, 1000], [2000, 2000]])('does not miss a peak between texture rows or nearby force jumps (%d kg arm, %d kg load)', (massKg, loadKg) => {
-    // A synthetic horizontal jib: a vertical ram at 850 mm, and in the second case a concentrated arm weight at 870 mm.
+  it.each([[0, 1000, 2800, 850], [2000, 2000, 2800, 850], [0, 3000, 2720, 816]])('does not miss a peak between texture rows or nearby force jumps (%d kg arm, %d kg load)', (massKg, loadKg, reach, ram) => {
+    // The third ram falls halfway between samples 16 and 17. Both rounded distances can exceed half a step.
     const jib: ArmSpec = {
       house: 'house', yieldMpa: 355, yieldSource: 'synthetic', fullColorMpa: 90,
-      links: [{ name: 'Jib', bodies: ['boom'], pin: [0, 4000], path: [[0, 4000], [2800, 4000]],
-        ram: { name: 'Ram', base: [850, 2500], eye: [850, 4000] },
+      links: [{ name: 'Jib', bodies: ['boom'], pin: [0, 4000], path: [[0, 4000], [reach, 4000]],
+        ram: { name: 'Ram', base: [ram, 2500], eye: [ram, 4000] },
         box: { widthMm: 340, depthMm: 160, webMm: 7, flangeMm: 21 }, massKg, centre: [870, 4000] }],
-      load: { body: 'weight', at: [2800, 4000], massKg: loadKg },
+      load: { body: 'weight', at: [reach, 4000], massKg: loadKg },
     }
     const { painter } = driving({ ...digger, behaviors: [{ kind: 'struct.arm', ...jib }] })
     const drawn = partBodyPoses(digger, { slew: 0, boom: 0, stick: 0, bucket: 0 })

@@ -78,7 +78,8 @@ function fill({ startMm, lengthMm, columns, rows, rgba, depthsByRow }: Picture, 
   for (let column = 0; column < columns; column++) {
     const placeMm = startMm + stepMm * column
     // Keep all jumps in the cell, not just the first, and the regular sample.
-    const jumps = critical.filter((at) => Math.abs(at - placeMm) <= stepMm / 2)
+    // Assign the nearest column directly so a half-step tie cannot round out of both cells.
+    const jumps = critical.filter((at) => Math.round((at - startMm) / stepMm) === column)
     const places = [...new Set([placeMm, ...jumps])]
     for (let row = 0; row < rows; row++) {
       let mpa = 0
