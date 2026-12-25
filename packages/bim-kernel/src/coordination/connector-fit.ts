@@ -96,7 +96,7 @@ function poseOf(elements: ModelState["elements"], { elementId, port }: Connector
  */
 export function connectorFit(model: Pick<ModelState, "elements">, spec: ConnectorFitSpec): ConnectorFit {
   const { toleranceMm, toleranceDeg } = spec;
-  if (!(toleranceMm > 0 && toleranceMm < Infinity && toleranceDeg > 0 && toleranceDeg < 180)) return { result: "unknown", reason: "Give a distance above 0 and an angle between 0 and 180 degrees." };
+  if (!(Number.isFinite(toleranceMm) && toleranceMm > 0 && Number.isFinite(toleranceDeg) && toleranceDeg > 0 && toleranceDeg < 180)) return { result: "unknown", reason: "Give a distance above 0 and an angle between 0 and 180 degrees." };
   if (spec.from.elementId === spec.to.elementId) return { result: "unknown", reason: "Give two different parts." };
   const from = poseOf(model.elements, spec.from), to = poseOf(model.elements, spec.to);
   if (typeof from === "string") return { result: "unknown", reason: from };

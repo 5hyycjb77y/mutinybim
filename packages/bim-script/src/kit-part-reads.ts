@@ -201,6 +201,10 @@ export function partConnectorFit(ctx: ScriptContext, input: ConnectorFitInput): 
   assertKnownOptions(input, CONNECTOR_FIT_OPTIONS, "parts.connectorFit");
   const { from, to, facing, within, withinDeg } = input;
   if (facing !== "same" && facing !== "opposed") throw new ScriptRunError('parts.connectorFit: facing is "same" or "opposed".');
+  // Runtime scripts need not have been type-checked. Reject malformed measures before conversion can coerce their values.
+  if (typeof within !== "object" || within === null || within.kind !== "length" || !Number.isFinite(within.value)) {
+    return { result: "unknown", reason: "Give a finite length for the distance tolerance." };
+  }
   return onWorking(ctx, "parts.connectorFit", (model) => {
     const fit = connectorFit(model, {
       from: { elementId: from.partId, port: from.connectorId }, to: { elementId: to.partId, port: to.connectorId },

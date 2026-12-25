@@ -98,6 +98,41 @@ test("an unsuccessful connector lookup cannot select the first port and pass", a
   ]);
 });
 
+test("runtime non-number angle tolerances cannot certify connector alignment", async () => {
+  const script = defineScript({
+    kind: "report", reads: { kinds: ["part", "part_type", "level"] }, parameters: {},
+    run(ctx) {
+      // Script execution strips types rather than enforcing them. Only a finite number is an angle tolerance.
+      const requested: readonly unknown[] = [true, "1", [1], null, 0, 1];
+      for (const [i, request] of requested.entries()) {
+        ctx.report(String(i), parts.connectorFit(ctx, {
+          from: { partId: "equipment", connectorId: "interface" }, to: { partId: "host", connectorId: "interface" },
+          facing: "same", within: units.mm(0.1), withinDeg: request as number,
+        }));
+      }
+    },
+  });
+  const out = await runScript(script, { slice: sliceModel(fixture(), script.manifest.reads), values: {}, scriptHash: "connector-fit-runtime-tolerance" });
+  expect(out.report?.map(({ value }) => (value as { result: string }).result)).toEqual(["unknown", "unknown", "unknown", "unknown", "unknown", "pass"]);
+});
+
+test("runtime non-number distance measures cannot certify connector alignment", async () => {
+  const script = defineScript({
+    kind: "report", reads: { kinds: ["part", "part_type", "level"] }, parameters: {},
+    run(ctx) {
+      const requested: readonly unknown[] = [true, "0.0001", [0.0001], null, 0, 0.0001];
+      for (const [i, request] of requested.entries()) {
+        ctx.report(String(i), parts.connectorFit(ctx, {
+          from: { partId: "equipment", connectorId: "interface" }, to: { partId: "host", connectorId: "interface" },
+          facing: "same", within: { kind: "length", value: request as number }, withinDeg: 1,
+        }));
+      }
+    },
+  });
+  const out = await runScript(script, { slice: sliceModel(fixture(), script.manifest.reads), values: {}, scriptHash: "connector-fit-runtime-distance" });
+  expect(out.report?.map(({ value }) => (value as { result: string }).result)).toEqual(["unknown", "unknown", "unknown", "unknown", "unknown", "pass"]);
+});
+
 test("a blank keeps its place in the list, and is unknown", async () => {
   const model = fixture(), said = async (equipment_connectors: string, host_connectors: string) =>
     (await report(model, { ...values, equipment_connectors, host_connectors })).slice(1).map(({ label, value }) => [label, (value as { result?: string }).result]);

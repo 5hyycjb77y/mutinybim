@@ -1441,7 +1441,7 @@ export default defineScript({
 });
 ```
 
-## Does the plug line up with its opening?
+## Does the plug line up? Equipment fit by connector position and direction
 
 Checks named connectors on a placed part against their places in its enclosure: how far off each one lands, and how far it is turned from the way it should face. By default it checks the two circuit boards on Showcase sheet G-457, where one went in turned around and its power plug lands 72 mm from its opening. What fails comes first. Changes nothing. It doesn't check the wiring, how deep a plug goes in, tolerances or room under the lid.
 
