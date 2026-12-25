@@ -416,9 +416,19 @@ test("resting hands fill the same part of the view through any lens", () => {
   }
 });
 
-test("resting hands hang low at the sides with their fingers curled, and leave the middle of the view free", () => {
+test("resting hands hang low at the sides in a loose fist, no mirror of each other, and leave the middle of the view free", () => {
   const { camera, step, bone } = rig();
   step(0.02);
+  // The back of the hand is up and out, and the fingers point ahead.
+  const way = (side: number, i: number) => new THREE.Vector3().setFromMatrixColumn(bone(side, PALM), i).normalize();
+  for (const side of [-1, 1]) {
+    expect(way(side, 1).z).toBeLessThan(-0.9);
+    expect(way(side, 2).y).toBeGreaterThan(0.7);
+    expect(side * way(side, 2).x).toBeGreaterThan(0.2);
+  }
+  const [left, right] = [-1, 1].map((side) => v(0, 0, 0).applyMatrix4(bone(side, PALM)));
+  expect(right!.y - left!.y).toBeGreaterThan(0.004);
+  expect(left!.z - right!.z).toBeGreaterThan(0.004);
   for (const side of [-1, 1]) for (const finger of [0, 1, 2, 3] as const) {
     const knuckle = bone(side, fingerBone(finger)), end = bone(side, fingerBone(finger) + 2);
     for (const joint of [knuckle, end]) {
@@ -430,6 +440,95 @@ test("resting hands hang low at the sides with their fingers curled, and leave t
     const along = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixColumn(m, 1).normalize();
     expect(along(knuckle).angleTo(along(end))).toBeGreaterThan(THREE.MathUtils.degToRad(45));
   }
+});
+
+/** Where the group has the hands, beside the camera that carries them. */
+const offset = ({ camera, hands }: ReturnType<typeof rig>) =>
+  new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld.clone().invert().multiply(hands.group.matrix));
+
+test("resting hands trail a turn and drop when someone looks down, with nothing to upload, unless less motion is asked for", () => {
+  const seen = [false, true].map((reduced) => {
+    const one = rig(reduced);
+    const { camera, mesh, step } = one;
+    step(0.02);
+    mesh.skeleton.update();
+    const sent = mesh.skeleton.boneTexture?.version;
+    // To the left: the hands stay behind, on the right.
+    camera.rotation.y = 0.2;
+    expect(step(0.01)).toBe(!reduced);
+    const turned = offset(one);
+    expect(step(0.4)).toBe(false);
+    expect(offset(one).length()).toBeCloseTo(0, 6);
+    camera.rotation.set(-1, 0, 0);
+    step(0.5);
+    mesh.skeleton.update();
+    expect(mesh.skeleton.boneTexture?.version).toBe(sent);
+    return { turned, down: offset(one) };
+  });
+  const [free, less] = seen;
+  expect(free!.turned.x).toBeGreaterThan(0.005);
+  expect(free!.down.y).toBeLessThan(-0.01);
+  expect(less!.turned.length() + less!.down.length()).toBeCloseTo(0, 6);
+});
+
+test("hands swing further and faster at a run than at a walk", () => {
+  const swings = (metresPerSecond: number, reduced = false) => {
+    const { camera, step, bone } = rig(reduced);
+    const local = () => v(0, 0, 0).applyMatrix4(camera.matrixWorld.clone().invert().multiply(bone(1, PALM))).z;
+    const go = () => { camera.position.z -= metresPerSecond * 0.01; };
+    step(1, go, true);
+    let least = Infinity, most = -Infinity, turns = 0, was = local(), up = false;
+    step(2, () => {
+      go();
+      const z = local();
+      least = Math.min(least, z);
+      most = Math.max(most, z);
+      if (z > was !== up) turns++;
+      up = z > was;
+      was = z;
+    }, true);
+    return { reach: most - least, turns };
+  };
+  const walk = swings(3.2), run = swings(9.6), calm = swings(9.6, true);
+  expect(run.reach).toBeGreaterThan(2 * walk.reach);
+  expect(run.turns).toBeGreaterThan(walk.turns);
+  expect(calm.reach).toBeCloseTo(walk.reach, 3);
+});
+
+test("a resting hand is drawn in front of what stands beside the walker, and at its true depth on what it holds", () => {
+  const { camera, hands, step } = rig();
+  const { uniforms, vertexShader } = compiled(hands.material);
+  const inFront = uniforms.inFront?.value as THREE.Vector2;
+  step(0.02);
+  expect(inFront.toArray()).toEqual([1, 1]);
+  hands.take(hold("lever", v(0.1, 1.05, -0.6)), camera);
+  step(0.3);
+  expect(inFront.toArray()).toEqual([1, 0]);
+  step(2);
+  expect(inFront.toArray()).toEqual([1, 1]);
+  expect(vertexShader).toContain("0.05 * gl_Position.z - 0.95 * gl_Position.w");
+  expect(vertexShader).toContain("gl_Position.z = max(");
+});
+
+test.each([false, true])("the gloves' shader is built out of the way once, for the buffer it is drawn to, and they show when it is done (offscreen: %s)", async (offscreen) => {
+  const { scene, camera, hands, mesh } = rig();
+  const screen = { screen: true };
+  let target: unknown = screen, built: unknown, finish = () => {};
+  const compileAsync = jest.fn(() => {
+    built = target;
+    return new Promise<void>((resolve) => { finish = resolve; });
+  });
+  const renderer = { getRenderTarget: () => target, setRenderTarget: (to: unknown) => { target = to; }, compileAsync } as unknown as THREE.WebGLRenderer;
+  const done = jest.fn();
+  hands.warm(renderer, camera, offscreen, done);
+  hands.warm(renderer, camera, offscreen, done);
+  expect(compileAsync.mock.calls).toEqual([[mesh, camera, scene]]);
+  expect(built === screen).toBe(!offscreen);
+  expect(target).toBe(screen);
+  expect([mesh.visible, done.mock.calls.length]).toEqual([false, 0]);
+  finish();
+  await Promise.resolve();
+  expect([mesh.visible, done.mock.calls.length]).toEqual([true, 1]);
 });
 
 /** The gloves' shader as three.js would hand it to them. */

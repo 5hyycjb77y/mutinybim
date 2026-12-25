@@ -316,7 +316,7 @@ function addHand(out: Corners, digits: readonly Chain[], distance: Distance): vo
 /** Level each value a little with its neighbours', so the edge drawn where the grip starts runs smooth. */
 function soften(values: number[], faces: readonly number[]): void {
   const sum = new Float32Array(values.length), count = new Uint8Array(values.length);
-  for (let round = 0; round < 4; round++) {
+  for (let round = 0; round < 9; round++) {
     sum.fill(0);
     count.fill(0);
     faces.forEach((a, i) => {
@@ -346,7 +346,7 @@ interface Plate {
 
 /** Rings of a plate from the rim in: how many bevels in, what share of its rise, and how much of what is left of its size. The last ones close it. */
 const PLATE_RINGS = [[0, -0.8, 1], [0, 0.35, 1], [0.25, 0.75, 1], [1, 1, 1], [1.25, 1, 1], [1.25, 1, 0.6], [1.25, 1, 0.2]] as const;
-const PLATE_SIDES = 28;
+const PLATE_SIDES = 36;
 /** Light on each ring of a hard plate: dark where it meets the glove, bright along the bevel. */
 const PLATE_LIGHT = [0.4, 0.9, 2.1, 1.7, 1] as const;
 
@@ -360,9 +360,9 @@ function addPlate(out: Corners, distance: Distance, { at, x, y, size, rise, zone
   for (const [inset, up, share] of PLATE_RINGS) {
     const w = (size[0] / 2 - inset * bevel) * share, h = (size[1] / 2 - inset * bevel) * share;
     for (let i = 0; i < PLATE_SIDES; i++) {
-      // A square with rounded corners, walked evenly round.
+      // A square with round corners, and more points where it turns.
       const a = ((i + 0.5) / PLATE_SIDES) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-      const reach = (c ** 6 + s ** 6) ** (-1 / 6), u = c * reach, v = s * reach;
+      const u = Math.sign(c) * Math.sqrt(Math.abs(c)), v = Math.sign(s) * Math.sqrt(Math.abs(s));
       p.set(...at).addScaledVector(x, u * w * (1 - taper * (0.5 - v / 2))).addScaledVector(y, v * h).addScaledVector(z, 0.03);
       // Down onto the surface, and no further than its middle where a plate hangs over an edge.
       for (let step = 0, left = 0.03; step < 24 && left > 0; step++) {
@@ -414,7 +414,7 @@ const ACROSS = new THREE.Vector3(1, 0, 0), ALONG = new THREE.Vector3(0, 1, 0);
 function handPlates(digits: readonly Chain[]): readonly Plate[] {
   const out: Plate[] = [
     { at: [0.001, 0.047, 0], x: ACROSS, y: ALONG, size: [0.042, 0.034], rise: 0.0019, zone: silver, bone: PALM, taper: 0.34 },
-    { at: [0.001, 0.047, 0], x: ACROSS, y: ALONG, size: [0.0026, 0.024], rise: 0.0025, zone: panel, bone: PALM },
+    { at: [0.001, 0.047, 0], x: ACROSS, y: ALONG, size: [0.0026, 0.024], rise: 0.0031, zone: panel, bone: PALM },
   ];
   for (const [i, { at, along, across, bones, bone }] of digits.slice(1).entries()) {
     const width = 2 * (FINGERS[i]?.radii[0] ?? 0);
@@ -443,7 +443,7 @@ interface Ring {
   readonly zone: HandZone;
 }
 
-/** The cuff and the sleeve: a tapering tube round each arm bone, a neon band round the cuff and a stripe down the arm. */
+/** The cuff and the sleeve: a slim tapering tube round each arm bone, a neon band round the cuff and a stripe down the arm. Its folds are the material's, so its outline stays clean. */
 function addSleeve(out: Corners): void {
   const cuff = (back: number, proud: number, light: number, zone: HandZone): Ring => ({ back, width: CUFF[0] + proud, depth: CUFF[1] + proud, light, zone });
   // Two rings at one place where the material changes, so the edge between them is sharp.
@@ -456,14 +456,13 @@ function addSleeve(out: Corners): void {
   const STEPS = 28, FROM = 0.048;
   for (let i = 0; i <= STEPS; i++) {
     const t = i / STEPS;
-    const fold = (Math.sin(t * 37 + 2 * Math.sin(t * 9)) * 0.0006 + Math.sin(t * 13 + 1) * 0.0009) * Math.min(1, t * 8);
-    const swell = Math.sin(Math.PI * Math.min(1, t * 1.25)) * 0.0035 + fold;
-    rings.push({ back: FROM + t * (FOREARM_M - FROM + 0.045), width: 0.031 + 0.0115 * t + swell, depth: 0.022 + 0.0175 * t + swell, light: i === 0 ? 0.55 : 0.94 + fold * 60, zone: sleeve });
+    const swell = Math.sin(Math.PI * Math.min(1, t * 1.25)) * 0.0025;
+    rings.push({ back: FROM + t * (FOREARM_M - FROM + 0.045), width: 0.0295 + 0.005 * t + swell, depth: 0.0215 + 0.011 * t + swell, light: i === 0 ? 0.55 : 0.94, zone: sleeve });
   }
   // The upper arm carries on past the elbow to the shoulder.
-  rings.push({ back: FOREARM_M + UPPER_ARM_M, width: 0.049, depth: 0.045, light: 0.9, zone: sleeve });
-  // Round the arm from the little finger's side over the back. The stripe's edges are doubled to keep them sharp.
-  const STRIPE = [0.62, 0.74] as const, REST = 26;
+  rings.push({ back: FOREARM_M + UPPER_ARM_M, width: 0.038, depth: 0.036, light: 0.9, zone: sleeve });
+  // Round the arm from the little finger's side over the back, where the walker sees the stripe. Its edges are doubled to keep them sharp.
+  const STRIPE = [1.2, 1.32] as const, REST = 26;
   const round: { readonly a: number; readonly striped: boolean }[] = [];
   for (let i = 0; i <= 3; i++) round.push({ a: lerp(...STRIPE, i / 3), striped: true });
   for (let i = 0; i <= REST; i++) round.push({ a: lerp(STRIPE[1], Math.PI * 2 + STRIPE[0], i / REST), striped: false });

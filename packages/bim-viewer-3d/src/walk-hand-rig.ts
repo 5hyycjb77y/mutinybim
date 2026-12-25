@@ -197,6 +197,24 @@ export class HandMesh {
     return this.hands.flatMap((hand) => hand.bones.map((bone) => bone.matrixWorld.clone().invert()));
   }
 
+  /** How far the left (x) and the right hand (y) are drawn in front of everything, from 0 to 1. */
+  get inFront(): THREE.Vector2 {
+    return this.mesh.material.inFront.value;
+  }
+
+  /** Build the shader for the lights `scene` has now, out of the way, and show the hands when it is done. */
+  warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene, offscreen: boolean, done: () => void): void {
+    const target = renderer.getRenderTarget(), buffer = offscreen ? new THREE.WebGLRenderTarget(1, 1) : null;
+    this.mesh.visible = false;
+    if (buffer) renderer.setRenderTarget(buffer);
+    void renderer.compileAsync(this.mesh, camera, scene).then(() => {
+      this.mesh.visible = true;
+      done();
+    });
+    if (buffer) renderer.setRenderTarget(target);
+    buffer?.dispose();
+  }
+
   /** The bones moved: send them to the next draw. */
   moved(): void {
     this.skeleton.changed = true;
@@ -225,11 +243,11 @@ export class HandMesh {
 
 /** Fabric, the line on the shield, ink, seam, rubber, plates, trim, sleeve, the stripe down it and the lamp: the order of HAND_ZONES. */
 const GLOVE = [0x363a3f, 0x20b2ba, 0x24282d, 0x1b1e22, 0x3f464e, 0x3d444d, 0xd8f44a, 0x3a4048, 0x20b2ba, 0x9fe8ff] as const;
-/** How light each zone is beside an avatar's colour, so the glove keeps its seams and plates in any of them. */
-const SHADE = [1, 1.15, 0.6, 0.8, 0.72, 1.35, 1.5, 1, 1.15, 1.6] as const;
+/** How light each zone is beside an avatar's colour, so the glove keeps its seams and its darker plates in any of them. */
+const SHADE = [1, 1.25, 0.42, 0.5, 0.55, 0.56, 1.15, 1, 1.15, 1.6] as const;
 /** The parts that take a walker's colour. */
 const ACCENTS: ReadonlySet<number> = new Set([HAND_ZONES.panel, HAND_ZONES.trim, HAND_ZONES.stripe]);
-/** What each zone is like to light: how rough, which weave (0 none, 1 knit, 2 ribs, 3 ripstop), and how much of its colour it gives off. The last place is for the side it is on. */
+/** What each zone is like to light: how rough, which weave (0 none, 1 knit, 2 ribs, 3 twill), and how much of its colour it gives off. The last place is for the side it is on. */
 const FINISH = [
   [0.82, 1, 0, 1], [0.35, 0, 0.2, 1], [0.86, 2, 0, 1], [0.7, 0, 0, 1], [0.6, 0, 0, 1], [0.34, 0, 0, 1], [0.4, 0, 0.2, 1], [0.78, 3, 0, 1], [0.5, 0, 0.12, 1], [0.3, 0, 1.4, 1],
 ] as const;
@@ -253,6 +271,8 @@ export function avatarColors({ hand, sleeve }: HandColors): readonly THREE.Color
 class GloveMaterial extends THREE.MeshStandardMaterial {
   /** 1 over the exposure, for what should look the same however dark the place is. */
   private readonly steady = { value: 1 };
+  /** How far each hand, the left and the right, is drawn in front of everything: 1 at rest, 0 at its true depth. */
+  readonly inFront = { value: new THREE.Vector2(1, 1) };
 
   constructor() {
     super({ vertexColors: true, metalness: 0, fog: false });
@@ -265,8 +285,14 @@ class GloveMaterial extends THREE.MeshStandardMaterial {
   // On the class, as the sun's cascades put their own on the material and take it off again.
   override onBeforeCompile(shader: THREE.WebGLProgramParametersWithUniforms): void {
     shader.uniforms.steady = this.steady;
+    shader.uniforms.inFront = this.inFront;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\n${GLOVE_PARS}\nattribute vec4 finish;\nattribute vec2 glove;`)
+      .replace("#include <common>", `#include <common>\n${GLOVE_PARS}\nattribute vec4 finish;\nattribute vec2 glove;\nuniform vec2 inFront;`)
+      .replace("#include <project_vertex>", `#include <project_vertex>
+	// Into the nearest twentieth of the depth there is, so a post beside a walker doesn't slice a resting hand.
+	gl_Position.z = mix( gl_Position.z, 0.05 * gl_Position.z - 0.95 * gl_Position.w, finish.w < 0.0 ? inFront.x : inFront.y );
+	// An arm that comes nearer than the view can see is still whole.
+	gl_Position.z = max( gl_Position.z, - 0.999 * gl_Position.w );`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
 	vec3 drawnSide = vec3( finish.w, 1.0, 1.0 );
 	vDrawn = position * drawnSide;
@@ -287,7 +313,7 @@ class GloveMaterial extends THREE.MeshStandardMaterial {
       .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += vColor.rgb * vFinish.z * steady;")
       .replace("#include <opaque_fragment>", `// Never a black shape: where the place hardly lights them, a soft light of their own takes over.
 	float softly = 0.5 + 0.5 * dot( normal, vec3( -0.42, 0.74, 0.53 ) );
-	vec3 least = ( diffuseColor.rgb + 0.004 ) * ( 0.3 + 0.9 * softly * softly ) * steady;
+	vec3 least = ( diffuseColor.rgb + 0.004 ) * ( 0.2 + 0.6 * softly * softly ) * steady;
 	outgoingLight += least * saturate( 1.0 - luminance( outgoingLight ) / max( luminance( least ), 1e-5 ) );
 	#include <opaque_fragment>`);
   }
@@ -324,10 +350,9 @@ float gloveLine( float at, float width, float pixel ) {
 float gloveWeave( vec3 p, vec3 n, float kind, float grip ) {
 	vec3 a = abs( n );
 	if ( kind > 1.5 ) {
-		float round = atan( p.z * 1.3, p.x ) * 0.03;
-		if ( kind < 2.5 ) return 0.5 + 0.5 * sin( round * 2600.0 );
-		vec2 q = fract( vec2( round, p.y ) / 0.0038 );
-		return max( smoothstep( 0.86, 0.94, q.x ), smoothstep( 0.86, 0.94, q.y ) );
+		// Whole numbers of ribs and of twill lines go round the arm, so neither has a join.
+		float round = atan( p.z * 1.3, p.x );
+		return 0.5 + 0.5 * sin( kind < 2.5 ? round * 78.0 : round * 120.0 + p.y * 3600.0 );
 	}
 	vec2 on = a.z > a.x ? p.xy : p.zy;
 	// The grip is a field of small raised cells.
@@ -344,18 +369,32 @@ float gloveWeave( vec3 p, vec3 n, float kind, float grip ) {
 	return smoothstep( 0.1, 0.75, stitch ) * smoothstep( 0.0, 0.14, side ) * smoothstep( 0.5, 0.4, side );
 }
 
+/** The folds of the sleeve (m): it bunches behind the cuff and in the crook of the elbow. */
+float sleeveFolds( vec3 p ) {
+	float round = atan( p.z, p.x ), back = - p.y;
+	float cuff = ( back - 0.062 ) / 0.03, elbow = ( back - ${FOREARM_M} ) / 0.07;
+	return 0.0011 * exp( - cuff * cuff ) * sin( back * 390.0 + 1.7 * sin( round + 0.6 ) + 0.8 * sin( 2.0 * round ) )
+		+ 0.0015 * exp( - elbow * elbow ) * sin( back * 190.0 + 2.2 * sin( round - 0.8 ) )
+		+ 0.0004 * sin( back * 47.0 + 2.0 * sin( round + 1.0 ) + round );
+}
+
 Glove gloveAt( vec3 p, vec3 n ) {
 	vec3 px = dFdx( p ), py = dFdy( p );
 	float pixel = max( length( px ), length( py ) );
 	float kind = vFinish.y, grip = vGlove.x, joint = vGlove.y;
 	Glove g = Glove( vec3( 1.0 ), vFinish.x, vec2( 0.0 ) );
 	if ( kind < 0.5 ) return g;
-	float near = 1.0 - smoothstep( 0.00035, 0.0009, pixel );
-	float depth = near * ( kind > 2.5 ? 0.00012 : grip > 0.0 && kind < 1.5 ? 0.0003 : 0.00022 );
+	float near = 1.0 - ( kind > 2.5 ? smoothstep( 0.0003, 0.0006, pixel ) : smoothstep( 0.00035, 0.0009, pixel ) );
+	float depth = near * ( kind > 2.5 ? 0.00008 : grip > 0.0 && kind < 1.5 ? 0.0003 : 0.00022 );
 	float h = gloveWeave( p, n, kind, grip );
 	g.slope = vec2( gloveWeave( p + px, n, kind, grip ), gloveWeave( p + py, n, kind, grip ) ) - h;
 	g.slope *= depth;
-	g.tint *= mix( 1.0, kind > 2.5 ? 0.97 + 0.16 * h : 0.78 + 0.34 * h, near );
+	g.tint *= mix( 1.0, kind > 2.5 ? 0.94 + 0.12 * h : 0.78 + 0.34 * h, near );
+	if ( kind > 2.5 ) {
+		float fold = sleeveFolds( p );
+		g.slope += vec2( sleeveFolds( p + px ), sleeveFolds( p + py ) ) - fold;
+		g.tint *= 1.0 + 70.0 * fold;
+	}
 	if ( kind > 1.5 ) return g;
 
 	float held = smoothstep( -0.02, 0.02, grip );
