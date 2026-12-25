@@ -30,6 +30,17 @@ describe("PartBuilder.drive", () => {
     expect(driveOf(def)).toMatchObject({ topSpeedMmPerSec: 0, controls: [{ param: "raise", perSecond: 300 }] });
   });
 
+  it("says what to set when a lift table's speeds are left out, null or only partly 0", () => {
+    const controls = [{ name: "Deck", param: "raise", perSecond: mm(300) }];
+    const none = { topSpeed: mm(0), acceleration: mm(0), turnDegPerSec: 0 };
+    const tell = (speeds: object) => () => lift().drive({ ...how, ...none, controls, ...speeds }).build();
+    for (const value of [undefined, null]) {
+      expect(tell({ topSpeed: value, acceleration: value, turnDegPerSec: value })).toThrow("Lift table doesn't say its topSpeed, acceleration, turnDegPerSec. Set all three speeds: above 0 for a part that drives, or 0 for stationary controls on a fixed base.");
+      expect(tell({ turnDegPerSec: value })).toThrow(/doesn't say its turnDegPerSec\. Set all three speeds/);
+    }
+    expect(tell({ acceleration: mm(1200) })).toThrow(/On a fixed base, set the top speed, acceleration and turning speed to 0/);
+  });
+
   it("stores a part to drive in millimetres, whatever units the script used", () => {
     const def = lift().drive({ ...how, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.ft(1), keys: ["U", "J"] }] }).build();
     expect(def.behaviors).toEqual([{

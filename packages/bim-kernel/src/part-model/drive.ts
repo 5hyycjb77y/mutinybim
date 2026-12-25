@@ -183,20 +183,23 @@ function driveIssues(drive: PartDrive, part: PartBehaviorSubject): PartIssue[] {
 
 export const DRIVE_BEHAVIOR: PartBehaviorRow<PartDrive> = { kind: "drive", label: "How it is driven", schema: partDriveSchema, issues: driveIssues };
 
+const ON_A_FIXED_BASE = { error: "On a fixed base, set the top speed, acceleration and turning speed to 0, and leave out turning in place, reversing, rolled and steered" };
+const NO_CONTROLS = { error: "Give it at least one control for people to work" };
+
 /** A fixed base with a seat and joint controls. A distinct kind lets older readers
  * preserve the data without trying to move the base or rejecting its zero speeds. */
 export const STATIONARY_DRIVE_BEHAVIOR: PartBehaviorRow<PartDrive> = {
   kind: "stationary_drive",
   label: "Stationary controls",
   schema: partDriveSchema.extend({
-    topSpeedMmPerSec: z.literal(0),
-    accelerationMmPerSec2: z.literal(0),
-    turnDegPerSec: z.literal(0),
-    turnsInPlace: z.literal(false).optional(),
-    reverses: z.literal(false).optional(),
-    rolled: z.never().optional(),
-    steered: z.never().optional(),
-    controls: z.array(driveControlSchema).min(1).max(MAX_DRIVE_CONTROLS),
+    topSpeedMmPerSec: z.literal(0, ON_A_FIXED_BASE),
+    accelerationMmPerSec2: z.literal(0, ON_A_FIXED_BASE),
+    turnDegPerSec: z.literal(0, ON_A_FIXED_BASE),
+    turnsInPlace: z.literal(false, ON_A_FIXED_BASE).optional(),
+    reverses: z.literal(false, ON_A_FIXED_BASE).optional(),
+    rolled: z.never(ON_A_FIXED_BASE).optional(),
+    steered: z.never(ON_A_FIXED_BASE).optional(),
+    controls: z.array(driveControlSchema, NO_CONTROLS).min(1, NO_CONTROLS).max(MAX_DRIVE_CONTROLS),
   }),
   issues(drive, part) {
     if (mobileDrive(part.definition)) return [{ field: "", message: "Choose either stationary controls or a mobile drive." }];

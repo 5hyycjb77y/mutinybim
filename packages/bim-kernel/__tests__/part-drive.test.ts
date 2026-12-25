@@ -38,6 +38,12 @@ describe("a drive on a part type", () => {
     for (const extra of [{ controls: [] }, { topSpeedMmPerSec: 100 }, { turnsInPlace: true }, { rolled: "roll" }]) {
       expect(partTypeDefinitionSchema.safeParse(driven({ ...fixed, ...extra })).success).toBe(false);
     }
+    const why = (extra: object) => partTypeIssues(driven({ ...fixed, ...extra })).map(({ field, message }) => [field.replace("behaviors.stationary_drive.", ""), message]);
+    for (const speed of ["topSpeedMmPerSec", "accelerationMmPerSec2", "turnDegPerSec"]) for (const value of [undefined, null, 500]) {
+      expect(why({ [speed]: value })).toEqual([[speed, expect.stringMatching(/^Stationary controls: On a fixed base, set the top speed, acceleration and turning speed to 0/)]]);
+    }
+    expect(why({ rolled: "roll" })).toEqual([["rolled", expect.stringMatching(/leave out turning in place, reversing, rolled and steered/)]]);
+    for (const controls of [undefined, []]) expect(why({ controls })).toEqual([["controls", expect.stringMatching(/at least one control/)]]);
     expect(partTypeIssues({ ...def, behaviors: [fixed, { ...cart, kind: "drive" }] }))
       .toEqual(expect.arrayContaining([expect.objectContaining({ message: expect.stringMatching(/either stationary controls or a mobile drive/) })]));
   });
