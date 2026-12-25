@@ -1191,6 +1191,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     ].map(({ label, value }) => ({ label, value: Object.fromEntries(Object.entries(value).map(([key, v]) => [key, typeof v === "number" ? expect.closeTo(v, 2) : v])) })));
   }, 120_000);
 
+  it("yard-race names what stops each machine on G-452 and finishes the race without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["yard-race"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { state: "blocked", meets: "LOWBEAM-1" } }, { value: { state: "blocked", meets: "BARRIER-2" } }, { value: { phase: "complete", laps: 3 } }]);
+  }, 120_000);
+
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["inspect-decision"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

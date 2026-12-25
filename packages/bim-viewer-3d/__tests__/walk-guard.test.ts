@@ -11,6 +11,7 @@ import { openDrive } from "@permitzip/bim-moves";
 import { diggerType, showcaseDiggerSheet } from "../../bim-first-party/src/seed/showcase-digger";
 import { showcaseDrivablePartsSheet } from "../../bim-first-party/src/seed/showcase-drivable-parts";
 import { showcaseMovesSheet } from "../../bim-first-party/src/seed/showcase-moves";
+import { showcaseYardSheet } from "../../bim-first-party/src/seed/showcase-yard";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
 import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, type Solid } from "../src/native-geometry";
@@ -274,4 +275,43 @@ it("names what a driver met by its mark, else by its kind, and never by its id",
   const named = (element: object) => metName({ id: "x-1", ...element } as Parameters<typeof metName>[0]);
   expect([named({ kind: "part", mark: "RAIL-A" }), named({ kind: "part", mark: " " }), named({ kind: "slab" }), named({ kind: "opening" }), named({ kind: "run_fitting" }), metName(undefined)])
     .toEqual(["RAIL-A", "a part", "a floor slab", "an opening", "a run fitting", "something"]);
+});
+
+describe("driving in G-452's yard", () => {
+  // The machines wait 3,000 south of the yard's zero, so the beam at 14,000 is 17,000 ahead and the barriers' face at 8,000 is 11,000.
+  const placed = showcaseYardSheet();
+  const BEAM = { "LOWBEAM-1": { at: [0, 17_000] as const, type: typeIn(placed, "LOWBEAM-1") } };
+  const FORKLIFT: Ride = { mark: "FORKLIFT-1", type: typeIn(showcaseDrivablePartsSheet(), "TRUCK-1"), values: { lift: 1000 } };
+  const DUMPER: Ride = { mark: "DUMPER-1", type: typeIn(placed, "DUMPER-1") };
+
+  it("stops the forklift at the beam with its forks up, and lets the same one under with them down", () => {
+    const { tick, pose, says } = yard(BEAM, true, FORKLIFT);
+    tick(4.5, "W");
+    // The inner rails' face is 845 ahead.
+    expect(pose()).toMatchObject({ xMm: 16_155, yMm: 0 });
+    expect(says()).toBe("Get off · Inner rails meets LOWBEAM-1, 16,155 mm from where it was placed");
+    // From 1,000 to under 380 at 700 a second.
+    tick(1, "F");
+    tick(1.5, "W");
+    expect(pose().xMm).toBeGreaterThan(19_000);
+    expect(says()).toBeNull();
+  });
+
+  it("stops a dumper at the beam by its roll bar, whatever its driver does with the skip", () => {
+    const { tick, pose, says } = yard(BEAM, true, DUMPER);
+    tick(4.5, "W");
+    // The roll bar's face is 700 behind the dumper's middle.
+    expect(pose()).toMatchObject({ xMm: 17_700, yMm: 0 });
+    expect(says()).toBe("Get off · Roll bar meets LOWBEAM-1, 17,700 mm from where it was placed");
+    tick(1, "R");
+    tick(1, "F", "W");
+    expect(pose().xMm).toBeCloseTo(17_700, 1);
+  });
+
+  it("stops a dumper at a barrier by its skip, not by the lip that leans out over it", () => {
+    const { tick, pose, says } = yard({ "BARRIER-2": { at: [0, 11_300], type: typeIn(placed, "BARRIER-1") } }, true, DUMPER);
+    tick(3.5, "W");
+    expect(pose()).toMatchObject({ xMm: 9350, yMm: 0 });
+    expect(says()).toBe("Get off · Skip meets BARRIER-2, 9,350 mm from where it was placed");
+  });
 });
