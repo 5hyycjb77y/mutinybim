@@ -123,7 +123,7 @@ function sign(n: number, words: string): PartTypeDefinition {
     typeName: `Sign ${n}, ${words.toLowerCase()}`, category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], tagFields: ["mark"], source: SOURCE,
     materials: [
       { id: "part.post", name: "Post", color: "#5b6168", roughness: 0.6 },
-      { id: "part.board", name: "Board", color: "#17324d", roughness: 0.6, textures: { fit: "once", faces: ["front", "back"], paint: { color: { width: 1024, height: 512, marks: [
+      { id: "part.board", name: "Board", color: "#17324d", roughness: 0.6, textures: { fit: "once", faces: ["left", "right"], paint: { color: { width: 1024, height: 512, marks: [
         { kind: "rect", x: 20, y: 20, width: 984, height: 472, radius: 24, stroke: "#f0ae1d", strokeWidth: 16 },
         { kind: "text", text: String(n), x: 512, y: 180, height: 250, bold: true, fill: "#f0ae1d" },
         { kind: "text", text: words, x: 512, y: 390, height: 120, bold: true, fill: "#ffffff" },
@@ -375,7 +375,7 @@ export function showcaseBuildDaySheet(): readonly Command[] {
     {
       type: "create_text_note", itemId: "note-g460-build-day", ownerId: sheetId, at: { x: 420, y: 430 }, width: 360, textSize: 2.8,
       paragraphs: [
-        { runs: [{ text: "PLAY IT. ", bold: true }, { text: "Open the 3D view Build day and you are walking in it. Each crew takes up to eight people. Finish all four jobs and the shop door unlocks. The first one in starts the last 20 seconds. The forklifts are there to drive and score nothing." }] },
+        { runs: [{ text: "PLAY IT. ", bold: true }, { text: "Open the 3D view Build day and you are walking in it. Each crew takes up to eight people. Come late and you are on the smallest crew: Sit out, then pick another. Finish all four jobs and the shop door unlocks. The first one in starts the last 20 seconds. The forklifts are there to drive and score nothing." }] },
         { runs: [{ text: "CHANGE IT. ", bold: true }, { text: `Run the change-the-wall script example. It makes the shop's walls 190 mm in place of ${wall.thicknessMm}, works the ${DOOR.mark} frame again, and draws the three dimensions above again. The flat pieces in the yard and the cut list use the same frame, so they change too. Nothing follows a wall by itself: one run does it, and Undo puts it back.` }] },
         { runs: [{ text: "WHAT IS REAL. ", bold: true }, { text: `The game reads the crane's and the digger's own controls. The ${DOOR.mark} frame at the bench is the frame in the wall, drawn apart. The flat pieces don't bend: the bent ones are a second copy. A game never edits the model. The colors on the digger's arm are worked from its pins and its weight, for a made-up machine, and are not a rating.` }] },
         { runs: [{ text: "WHAT ISN'T. ", bold: true }, { text: "Nothing here is designed: no loads on the steel and no code check. The shop has no roof. Both machines are parked, so they don't roll here. Drive them on G-453 and G-459. Sizes are made up or typical, no maker's. Check the frame with a shop." }] },
