@@ -94,6 +94,7 @@ import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { asksToPlay, GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
 import { ClimbingHands } from "./walk-climbing";
 import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
+import { WallPull, type WallEditor } from "./walk-pull";
 import type { WallProposal, WallTouch, WristHost } from "./walk-wrist";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
@@ -518,6 +519,7 @@ export class ModelViewer3D {
   private readonly touchListeners = new Set<(touch: WallTouch | null) => void>();
   /** The wall a thickness is being tried on, and that thickness, as the ghost shows it. */
   private wallGhost: { readonly wall: Wall; readonly thicknessMm: number } | null = null;
+  private wallPull: WallPull | null = null;
   /** The model as a finger on a wall reads it: by id, each time. A game keeps the hands to itself. */
   private readonly wristHost: WristHost = {
     met: () => (this.gameRun ? null : this.walkPlay.looksAt()),
@@ -4135,6 +4137,17 @@ export class ModelViewer3D {
     return shown;
   }
 
+  /** Let the walker change the wall under their finger, for someone who may edit the model. Returns a stop. */
+  startWallPull(editor: WallEditor): () => void {
+    this.wallPull?.dispose();
+    const pull = new WallPull({ touched: () => (this.gameRun ? null : this.touchedWall()) }, editor);
+    this.wallPull = pull;
+    return () => {
+      pull.dispose();
+      if (this.wallPull === pull) this.wallPull = null;
+    };
+  }
+
   private ghostWall(next: typeof this.wallGhost): void {
     const was = this.wallGhost;
     if (was?.wall === next?.wall && was?.thicknessMm === next?.thicknessMm) return;
@@ -4510,6 +4523,8 @@ export class ModelViewer3D {
   private finishGameWalk(): void {
     if (!this.gameWalkOn) return;
     this.gameWalkOn = false;
+    this.wallPull?.dispose();
+    this.wallPull = null;
     this.walkUse?.dispose();
     this.walkUse = undefined;
     this.courseRun?.dispose();

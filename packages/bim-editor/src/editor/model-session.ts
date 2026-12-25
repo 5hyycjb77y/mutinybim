@@ -492,6 +492,9 @@ type AirPackModule = Awaited<ReturnType<typeof loadAirPack>>
 const loadRatedRoutes = () => import('@permitzip/bim-kernel/rated-routes')
 type RatedRoutesModule = Awaited<ReturnType<typeof loadRatedRoutes>>
 
+/** How one edit ended: null once the server has it, or why it wasn't saved. */
+export type Settled = (refused: string | null) => void
+
 /** View/sheet edits and live blocks undo on the document stack, not the model stack. */
 function isDocumentCommand(kernel: KernelModule, command: Command): boolean {
   return kernel.isViewCommand(command) || kernel.isBlockCommand(command)
@@ -645,6 +648,8 @@ export class ModelSession {
   private readonly undoing = new Map<string, { readonly direction: 'undo' | 'redo'; readonly label: string }>()
   /** Idempotency keys submitted by this session so own edits settle onto the undo stack even across socket reconnects. */
   private readonly sentKeys = new Set<string>()
+  /** Who asked to hear how one edit ends, by request key. */
+  private readonly settling = new Map<string, Settled>()
   private placement: PlacementSpec | null = null
   private moving: { readonly ids: readonly string[]; readonly levelId: string; readonly from: Vec2; readonly elevationMm: number; host?: PartHost; delta: Vec2 | null } | null = null
   private targets: { readonly view: ModelState; readonly levelId: string; readonly exclude: string; readonly list: SnapTarget[] } | null = null
@@ -1412,11 +1417,15 @@ export class ModelSession {
           if (client === this.client) this.walks.heardMeeting(message)
         },
         onRemoteChange: (revision, actor) => this.events.onActivity(`${actor.name} saved revision ${revision}`),
-        onOutcome: (request, outcome, recovered) => this.settleOutcome(request, outcome, recovered),
+        onOutcome: (request, outcome, recovered) => {
+          this.settleOutcome(request, outcome, recovered)
+          this.tellSettled(request.idempotencyKey, null)
+        },
         onModelReset: (info) => {
           // The client dropped every unsaved edit without answering them one by one.
           this.predictedIds.clear()
           this.emitted = null
+          for (const key of [...this.settling.keys()]) this.tellSettled(key, "The model was reloaded, so this wasn't saved.")
           this.events.onActivity(
             info.droppedEdits > 0
               ? `The model was reloaded at revision ${info.toRevision}. Your last ${info.droppedEdits === 1 ? 'edit was' : `${info.droppedEdits} edits were`} not saved.`
@@ -3075,6 +3084,7 @@ export class ModelSession {
       this.events.onActivity(recovered ? `Your change wasn’t saved to ${copyName}.` : notUnderstood ? message : `Your change wasn't saved. ${message}`)
       this.events.onRefused?.(message)
       this.emitUndoState()
+      this.tellSettled(request.idempotencyKey, message)
       return
     }
     if (!mine) return
@@ -3094,6 +3104,12 @@ export class ModelSession {
     this.persistUndoHistory()
     this.emitUndoState()
     if (!undo && this.view) this.events.onSaved?.(request.command, this.view)
+  }
+
+  private tellSettled(key: string, refused: string | null) {
+    const settled = this.settling.get(key)
+    this.settling.delete(key)
+    settled?.(refused)
   }
 
   undoState(): UndoState {
@@ -5488,7 +5504,8 @@ export class ModelSession {
     return this.submitCommand({ type: 'save_part_types', label: `Save ${kernel.partGroupName(definition)}`, types }, `Save ${kernel.partGroupName(definition)}`)
   }
 
-  submitCommand(command: Command, undoLabel?: string): string | null {
+  /** `settled` hears once how it ended, if it was sent at all. */
+  submitCommand(command: Command, undoLabel?: string, settled?: Settled): string | null {
     const kernel = this.kernel
     const client = this.client
     if (!client || !kernel) return "Live editing isn't connected, so changes can't be saved."
@@ -5496,6 +5513,7 @@ export class ModelSession {
     const predicted = before ? this.decideLikeServer(kernel, before, command) : null
     const res = this.sendToClient(client, command, predicted?.ok ? touchedIds(predicted.changedIds, predicted) : null)
     if (!res.ok) return res.error.message
+    if (settled) this.settling.set(res.request.idempotencyKey, settled)
     if (before && predicted?.ok && isDocumentCommand(kernel, command) && command.type !== 'restore_document_elements') {
       const entry: DocumentUndo = { label: undoLabel ?? 'last change', seq: ++this.undoSeq, before: {}, after: {} }
       for (const id of predicted.changedIds) {

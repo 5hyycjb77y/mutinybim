@@ -1,67 +1,12 @@
 /** A finger on a wall, and how thick the model says that wall is, in the whole viewer. */
-import { DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type ModelState, type UnitSystem, type Wall } from "@permitzip/bim-kernel";
-import { ModelViewer3D } from "../src/viewer";
-import { wallSide, wristText, type WallTouch, type WristText } from "../src/walk-wrist";
-import { headlessViewer } from "./headless-viewer";
+import type { Wall } from "@permitzip/bim-kernel";
+import { wallSide, wristText } from "../src/walk-wrist";
+import { AHEAD, leave, thick, walkIn, wall } from "./wall-walk";
 
 jest.mock("three", () => jest.requireActual("./headless-viewer").headlessThree(jest.requireActual("three")));
 jest.mock("@thatopen/fragments", () => jest.requireActual("./headless-viewer").headlessFragments());
 
-type Plan = readonly [x: number, y: number];
-type Command = { readonly type: string } & Readonly<Record<string, unknown>>;
-const point = ([x, y]: Plan) => ({ x, y });
-const wall = (elementId: string, start: Plan, end: Plan, thicknessMm: number): Command =>
-  ({ type: "create_element", elementId, levelId: "L1", kind: "wall", placement: { kind: "line", start: point(start), end: point(end) }, size: { thicknessMm, heightMm: 2700 } });
-const thick = (id: string, thicknessMm: number): Command => ({ type: "set_element_thickness", elementIds: [id], thicknessMm });
-const SITE: readonly Command[] = [
-  { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
-  { type: "create_element", elementId: "floor", levelId: "L1", kind: "slab", placement: { kind: "area", outline: [[-10_000, -10_000], [10_000, -10_000], [10_000, 10_000], [-10_000, 10_000]].map(([x, y]) => ({ x, y })) }, size: { thicknessMm: 150 } },
-];
-
-const open = new Set<() => void>();
-afterEach(() => { for (const close of open) close(); open.clear(); });
-
-/** Someone at `at`, looking level toward `to`. */
-function walkIn(at: Plan, to: Plan, unitSystem: UnitSystem, ...built: readonly Command[]) {
-  let model: ModelState = { modelId: "wrist", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: { ...DEFAULT_SETTINGS, unitSystem } };
-  let n = 0;
-  const run = (commands: readonly Command[]) => {
-    for (const command of commands) {
-      const request = { idempotencyKey: `edit-${++n}`, baseRevision: model.revision, actor: { id: "agent:test", name: "Test", kind: "agent" }, command } as unknown as Parameters<typeof planCommit>[2];
-      const done = withUpgradePolicy(() => true, () => planCommit(model, [], request, () => "2026-12-24T00:00:00.000Z", []));
-      if (!done.ok) throw new Error(`${command.type}: ${done.error.message}`);
-      model = done.model;
-    }
-  };
-  run([...SITE, ...built]);
-  const { viewer, pass, dispose } = headlessViewer(ModelViewer3D);
-  open.add(dispose);
-  viewer.setAuthored(model);
-  const scene = ([x, y]: Plan) => ({ x: x / 1000, y: 0, z: -y / 1000 });
-  viewer.dropIntoGameWalk(scene(at), scene(to));
-  viewer.startWalkUse(() => {});
-  const heard: (WallTouch | null)[] = [];
-  viewer.onWallTouch((touch) => heard.push(touch));
-  const inside = viewer as unknown as {
-    walkUse: { wrist: { text: WristText | null }; hands: { hands: readonly { busy(): boolean }[] } };
-    gameWalk: { pose(): object; adopt(pose: object): void };
-    ghostRoot: { children: readonly unknown[] };
-  };
-  pass(1);
-  return {
-    viewer, pass, heard,
-    text: () => inside.walkUse.wrist.text,
-    /** Which hands are on something: left, right. */
-    hands: () => inside.walkUse.hands.hands.map((hand) => hand.busy()),
-    ghosts: () => inside.ghostRoot.children.length,
-    stand: (next: Plan, seconds = 1) => { inside.gameWalk.adopt({ ...inside.gameWalk.pose(), x: next[0] / 1000, z: -next[1] / 1000 }); pass(seconds); },
-    turn: (yaw: number) => { inside.gameWalk.adopt({ ...inside.gameWalk.pose(), yaw }); pass(1); },
-    edit: (...commands: readonly Command[]) => { run(commands); viewer.setAuthored(model); pass(0.05); },
-  };
-}
-
-/** Its near face is 650 mm off from the origin, and the walker looks at it square. */
-const AHEAD = wall("w", [-3000, 712], [3000, 712], 124);
+afterEach(leave);
 
 it("reads the wall under the finger, and reads it again when the wall is edited", () => {
   const me = walkIn([0, 0], [0, 5000], "metric", AHEAD);
