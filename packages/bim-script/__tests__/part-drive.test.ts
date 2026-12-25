@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { driveFollowers, driveOf, driveSeat, PARTS_BEHAVIORS_FEATURE, PARTS_INTERACTIONS_FEATURE, partPoser, partTypeIssues, partTypeProtocolFeatures, stepDriveFollowers } from "@permitzip/bim-kernel";
 import { PartBuildError, parts } from "../src/kit-parts";
-import { units } from "../src";
+import { searchReference, units } from "../src";
 
 const { mm } = units;
 
@@ -20,6 +20,11 @@ function lift() {
 const how = { name: "Lift table", seat: { y: units.ft(-2), z: mm(900) }, topSpeed: units.ft(5), acceleration: mm(1200), turnDegPerSec: 60 };
 
 describe("PartBuilder.drive", () => {
+  it.each(["stationary controls", "gantry crane"])("finds the drive API and Showcase example for '%s'", (query) => {
+    const hits = searchReference(query, 3).map((hit) => hit.name);
+    expect(hits).toEqual(expect.arrayContaining(["PartBuilder.drive", "work-big-machines"]));
+  });
+
   it("gives a lift table stationary controls without changing the mobile drive contract", () => {
     const def = lift().drive({
       ...how, topSpeed: mm(0), acceleration: mm(0), turnDegPerSec: 0,
