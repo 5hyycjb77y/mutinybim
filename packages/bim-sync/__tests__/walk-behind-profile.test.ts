@@ -53,6 +53,22 @@ it("holds back a new entry camera while older pages are present, lowers the save
     expect(profile(latest(ka)?.elements.find((e) => e.id === "walk-view"))).toEqual(saved);
 
     const revision = (await store.head()).revision;
+    for (const conn of [ca, cb]) {
+      await hub.handle(conn, JSON.stringify({ type: "undo_history", requestId: "read", revision }));
+      await hub.handle(conn, JSON.stringify({ type: "state_at", requestId: "at", model: "main", ids: ["walk-view", "absent"], revision }));
+    }
+    for (const messages of [ka, kb]) {
+      const history = messages.find((m) => m.type === "undo_history_result");
+      const at = messages.find((m) => m.type === "state_at_result");
+      if (history?.type !== "undo_history_result" || at?.type !== "state_at_result") throw Error("Missing history");
+      expect(at.elements["absent"]).toBeNull();
+      const got = [profile(history.changesets[0]?.before?.["walk-view"]),
+        profile(history.changesets[0]?.elements.find((el) => el.id === "walk-view")),
+        profile(at.elements["walk-view"])];
+      const wanted = messages === ka ? saved : legacyProfile;
+      expect(profile((await store.head()).elements["walk-view"])).toEqual(saved);
+      expect(got).toEqual([wanted, wanted, wanted]);
+    }
     const presence = (actor: Actor, x: number) => JSON.stringify({ type: "presence", presence: { actor, activity: { kind: "idle", walk: { ...walk, x } } } });
     await hub.handle(ca, presence(a, 4));
     await hub.handle(cb, presence(b, 6));

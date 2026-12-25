@@ -704,7 +704,7 @@ export class SyncHub {
         throw err;
       });
       const why = reply.type === "undo_history_result" ? this.unreadableHistory(conn.id, reply.changesets) : null;
-      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : reply);
+      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : this.historyFor(conn.id, reply));
       return;
     }
     if (isBranchClientMessage(msg)) {
@@ -724,7 +724,7 @@ export class SyncHub {
           : reply.type === "branch_base_result"
             ? this.unreadableRecords(conn.id, Object.values(reply.base.elements).filter((el) => el !== null)) // full-scan-ok: bounded to the ids asked for
             : null;
-      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : reply);
+      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : this.historyFor(conn.id, reply));
       return;
     }
     if (isLineageClientMessage(msg)) {
@@ -1306,6 +1306,25 @@ export class SyncHub {
       console.error("[bim-sync] couldn't read the branch base for a discard", { err });
       return {};
     }
+  }
+
+  /** History returns whole records. Match the walk profile seen on join and live,
+   * without changing the stored history or the commands used for replay. */
+  private historyFor(connectionId: string, reply: ServerMessage): ServerMessage {
+    if (peerHas(this.peers.get(connectionId), PROTOCOL_FEATURES.viewsWalkBehind)) return reply;
+    const lower = lowerWalkBehindForOlderPeer;
+    const records = (elements: BranchBase["elements"]) => Object.fromEntries(
+      Object.entries(elements).map(([id, el]) => [id, el && lower(el)]),
+    );
+    if (reply.type === "state_at_result") return { ...reply, elements: records(reply.elements) };
+    if (reply.type === "branch_base_result") return { ...reply, base: { ...reply.base, elements: records(reply.base.elements) } };
+    if (reply.type !== "undo_history_result") return reply;
+    const changesets = reply.changesets.map((cs) => ({
+      ...cs,
+      elements: cs.elements.map(lower),
+      ...(cs.before ? { before: records(cs.before) } : {}),
+    }));
+    return { ...reply, changesets };
   }
 
   /** Why this connection can't be sent these whole changesets (an `undo_history` answer), records and before-images both, or null. */
