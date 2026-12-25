@@ -84,5 +84,7 @@ export const saidLoadsSchema = z.array(z.object({
   /** It is on the forks of the truck that says so. Absent: set down. */
   on: z.literal(true).optional(),
   at: rigidSchema,
+  /** When it was moved, by the clock of whoever moved it, and always later than any move of it they had heard of. Of two words about a load the later one stands, whichever arrives first. */
+  when: z.number().int().nonnegative(),
 })).max(MAX_SAID_LOADS);
 export type SaidLoads = z.infer<typeof saidLoadsSchema>;

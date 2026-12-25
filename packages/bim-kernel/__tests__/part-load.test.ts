@@ -42,9 +42,11 @@ it("is declared on a part, and forks name a body the truck has", () => {
 it("hears only places that turn and move, and no more than a few", () => {
   const at = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1];
   const ok = (loads: unknown) => saidLoadsSchema.safeParse(loads).success;
-  expect(ok([{ id: "crate", on: true, at }])).toBe(true);
-  expect(ok([{ id: "crate", at: at.map((n, i) => (i < 12 ? 2 * n : n)) }])).toBe(false);
-  expect(ok([{ id: "crate", at: at.map((n, i) => (i === 1 ? -n : n)) }])).toBe(false);
-  expect(ok([{ id: "crate", at: at.map((n, i) => (i === 12 ? 1e12 : n)) }])).toBe(false);
-  expect(ok(Array.from({ length: MAX_SAID_LOADS + 1 }, () => ({ id: "crate", at })))).toBe(false);
+  expect(ok([{ id: "crate", on: true, at, when: 5 }])).toBe(true);
+  // Without when it was moved nobody could tell which word is the later.
+  expect(ok([{ id: "crate", on: true, at }])).toBe(false);
+  expect(ok([{ id: "crate", at: at.map((n, i) => (i < 12 ? 2 * n : n)), when: 5 }])).toBe(false);
+  expect(ok([{ id: "crate", at: at.map((n, i) => (i === 1 ? -n : n)), when: 5 }])).toBe(false);
+  expect(ok([{ id: "crate", at: at.map((n, i) => (i === 12 ? 1e12 : n)), when: 5 }])).toBe(false);
+  expect(ok(Array.from({ length: MAX_SAID_LOADS + 1 }, () => ({ id: "crate", at, when: 5 })))).toBe(false);
 });

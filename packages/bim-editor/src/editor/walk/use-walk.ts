@@ -70,6 +70,7 @@ export function useWalk({ viewer, me, view, ready, showModel, ...meeting }: Walk
             reads: (loadId) => withModelStatePacks(model, () => forks.reads(loadId)),
             under: (scene) => withModelStatePacks(model, () => forks.under(scene)),
             shift: (scene, loadId) => withModelStatePacks(model, () => forks.shift(scene, loadId)),
+            vouches: (scene, loadId) => withModelStatePacks(model, () => forks.vouches(scene, loadId)),
           },
         }
       }))

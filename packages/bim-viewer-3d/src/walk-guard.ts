@@ -26,8 +26,10 @@ export interface DriveForks {
   reads(loadId: string): boolean;
   /** The first load that empty forks come up under, and where it sits on them, or why they don't lift it. */
   under(scene: ForkScene): { readonly loadId: string; readonly share: number; readonly place: LoadPlace | null; readonly refused: LiftRefusal | null; readonly coveredBy: string | null } | null;
-  /** What the load on them meets, and where it would stand if it were set down there. Null when it can't be told. */
-  shift(scene: ForkScene, loadId: string): { readonly share: number; readonly obstacleId: string | null; readonly down: boolean; readonly standing: LoadPlace | null } | null;
+  /** What the load on them meets, where it would stand if it were set down there, and what would be in its way. Null when it can't be told. */
+  shift(scene: ForkScene, loadId: string): { readonly share: number; readonly obstacleId: string | null; readonly down: boolean; readonly standing: LoadPlace | null; readonly blockedBy: string | null } | null;
+  /** Whether `under` answers for these forks and this load all through the move, so nothing need guess whether they meet. */
+  vouches(scene: ForkScene, loadId: string): boolean;
 }
 
 /** Null says nothing: neither clear nor in the way. The walk's own look around still counts. */

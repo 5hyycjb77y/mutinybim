@@ -25,7 +25,11 @@ const walkStateSchema = z.object({
    * The hub lets one walker at a time be there (walk-leases.ts).
    */
   drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional(),
-    /** Loads its forks have moved. An older server or page drops this and shows them where the model has them. */
+    /**
+     * Loads its forks have moved. Someone at the wheel of a truck with forks always says this, so an empty list means
+     * nothing is on them. An older server or page drops it and shows loads where the model has them, and an older page
+     * never says it: absent means nothing is known.
+     */
     loads: saidLoadsSchema.optional().catch(undefined) }).optional(),
 });
 export type WalkState = z.infer<typeof walkStateSchema>;

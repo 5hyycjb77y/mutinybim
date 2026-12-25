@@ -4,6 +4,7 @@ import type { OBB } from "three/examples/jsm/math/OBB.js";
 import type { DrivenPart } from "./walk-drive";
 import type { DriveForks, ForkScene } from "./walk-guard";
 import { clearOfPeople } from "./walk-people";
+import { hasTriangles, trianglesIn, type DrawnTriangle } from "./walk-touch";
 
 const MM = 0.001;
 /** The building in millimetres, Z up, to the scene in metres, Y up. */
@@ -12,6 +13,10 @@ const TO_SCENE = new THREE.Matrix4().set(MM, 0, 0, 0, 0, 0, MM, 0, 0, -MM, 0, 0,
 const CORNER_MM = 100;
 /** A corner this close to something stands on it. */
 const STANDS_M = 0.005;
+/** A load may go this far into the side of what only the look around finds, as the truck may (walk-drive.ts). */
+const ASIDE_MM = 20;
+/** Something this far in from the edge of a load's top is on it, and not beside it. */
+const EDGE_MM = 5;
 /** Rays start this far inside the load. */
 const INSIDE_M = 0.05;
 /** Someone this near its top stands on it. */
@@ -33,6 +38,8 @@ export interface DrawnPart {
   carry(by: THREE.Matrix4): void;
   /** Points on top of a body, near its corners, before anything carries the part. */
   tops(id: string): THREE.Vector3[];
+  /** Which of the pieces that `boxes` lists belong to this body. */
+  piecesOf(id: string): readonly boolean[];
   castShadows(on: boolean): void;
   show(root: THREE.Object3D): boolean;
 }
@@ -62,19 +69,33 @@ export interface ForkMove extends Pick<ForkScene, "valuesAt" | "nearIds"> {
   readonly people: readonly THREE.Vector3[];
 }
 
-interface Shown {
+/** The last that is known of where a load is: who moved it there, and when. */
+interface Word {
+  readonly place: LoadPlace;
+  /** The truck that moved it, whose driver tells others where it is. None: it is back where the model has it. */
+  readonly by: string | null;
+  readonly when: number;
+  /** What was known before, to go back to if this turns out to be known to nobody else. */
+  readonly before: Word | null;
+}
+
+interface Shown extends Word {
+  /** Moved in this drive, and not heard back from anyone yet. */
+  mine: boolean;
   /** The load's own frame to the scene, as it is drawn now. */
   readonly at: THREE.Matrix4;
   from: THREE.Matrix4 | null;
   left: number;
   /** What it looked like when it was first moved. Another shape goes back to where the model has it. */
   readonly shape: string;
-  /** The truck that moved it last, which tells others where it is. */
-  by: string;
 }
 
 const shapeOf = ({ part: { values, mount }, definition: { geometry, model } }: Pick<DrawnPart, "part" | "definition">) => JSON.stringify([geometry, model, values, mount]);
 const samePlace = (a: LoadPlace | undefined, b: LoadPlace) => a?.on === b.on && a.at.every((n, i) => n === b.at[i]);
+const wordOf = ({ place, by, when, before }: Word): Word => ({ place, by, when, before });
+/** Whether a word on a load stands against a newer one. Everyone picks the same, in whatever order they hear them. */
+const outdone = (when: number, by: string, has: Word) => has.by !== null && (when < has.when || (when === has.when && by > has.by));
+const hitOf = ({ mesh: object, faceIndex, corners: [point] }: DrawnTriangle): THREE.Intersection => ({ distance: 0, point, object, faceIndex });
 
 /**
  * The loads that forks have moved in this walk: which are on a truck, where
@@ -89,6 +110,8 @@ export class WalkLoads {
   private readonly ray = new THREE.Raycaster();
   /** What to tell the driver of the last thing their forks did or wouldn't do. */
   note: string | null = null;
+  /** Loads that someone else moved, or that went back, and that have just come to rest. */
+  private readonly came = new Set<string>();
   /** It says a load is down, which stays said while the forks go on down without it. */
   private landed = false;
 
@@ -105,6 +128,33 @@ export class WalkLoads {
     if (!this.landed) this.note = null;
   }
 
+  /** The look around stopped the forks, and says at what. Forks that go on down after a load was set down don't say it again. */
+  stopped(down: boolean): void {
+    if (down && this.landed) return;
+    this.rolled();
+  }
+
+  /** Someone stands where a control would send the forks or what is on them. */
+  someone(): void {
+    this.landed = false;
+    this.note = "Someone is in the way";
+  }
+
+  /** A control is at its end. Forks that are all the way down may still have their load on them: they took it on by tilting, or from something higher. */
+  atEnd({ driven, rig }: Pick<ForkMove, "driven" | "rig">, now: PartInstance["values"], back: PartInstance["values"]): void {
+    const load = this.on(driven.id), place = load === null ? undefined : this.places.get(load);
+    const [here, there] = place ? [this.onForks(driven, rig, place, now), this.onForks(driven, rig, place, back)] : [];
+    if (load === null || !here || !there) return;
+    const [a, b] = [here.elements, there.elements];
+    // Only a control that lifts straight: one that tilts is not what sends them down.
+    if (b[13] - a[13] > 1e-6 && Math.hypot(a[8] - b[8], a[9] - b[9], a[10] - b[10]) < 1e-9) this.note = `The forks go no lower, and ${this.host.nameOf(load)} isn't on anything yet`;
+  }
+
+  /** This ride begins: what was moved in the last one has been told. */
+  boarded(): void {
+    for (const shown of this.shown.values()) shown.mine = false;
+  }
+
   /** The truck rolls on: what the forks last did is behind it. */
   rolled(): void {
     this.note = null;
@@ -112,10 +162,25 @@ export class WalkLoads {
   }
 
   /** How far the forks can go through this move, and what comes of it once they are there. */
-  work(move: ForkMove): { readonly share: number; readonly then?: () => void } {
+  work(move: ForkMove): { readonly share: number; readonly then?: () => void; readonly answered?: (piece: number, thing: DrawnTriangle) => boolean } {
     const load = this.on(move.driven.id);
     const { share, then } = load === null ? this.liftUnder(move) : this.moveLoad(move, load);
-    return { share, ...(then ? { then: () => { this.landed = false; then(); } } : {}) };
+    return { share, ...(then ? { then: () => { this.landed = false; then(); } } : {}), ...(load === null ? { answered: this.answered(move) } : {}) };
+  }
+
+  /** The loads that the exact check answers for with these forks. */
+  private answered({ driven, rig, forks, ...move }: ForkMove): (piece: number, thing: DrawnTriangle) => boolean {
+    const { drive: { forks: { body = "" } = {} }, state: pose } = driven;
+    const upMm = driven.levelMm(), known = new Map<string, boolean>();
+    let own: readonly boolean[] | undefined;
+    return (piece, thing) => {
+      if (upMm === null || !(own ??= rig.piecesOf(body))[piece]) return false;
+      const id = this.host.partIdOf(hitOf(thing));
+      if (id === null) return false;
+      let vouched = known.get(id);
+      if (vouched === undefined) known.set(id, vouched = forks.reads(id) && forks.vouches({ ...move, pose, upMm, loads: this.places }, id));
+      return vouched;
+    };
   }
 
   /** The first load over these forks that they would go up into, as it is drawn: for one no exact check can answer for. */
@@ -167,7 +232,7 @@ export class WalkLoads {
     const scene = { pose: driven.state, upMm: upMm ?? 0, nearIds, loads: this.places };
     const met = upMm === null ? null : forks.shift({ ...scene, valuesAt }, load);
     // It can't be told what it would meet, so it stays.
-    if (upMm !== null && !met) return { share: 0 };
+    if (upMm !== null && !met) return { share: 0, then: () => { this.note = this.refusal(load, driven, "unread", null); } };
     const feet = this.feet(own);
     const at = (share: number) => { const there = this.onForks(driven, rig, place, valuesAt(share)); return there && feet.map((p) => p.clone().applyMatrix4(there)); };
     const [now, end] = [at(0), at(1)];
@@ -178,7 +243,8 @@ export class WalkLoads {
     const meets = Math.min(lands, met?.share ?? 1);
     const clear = clearOfPeople(people, 0, (share) => { const there = this.onForks(driven, rig, place, valuesAt(share * meets)); return there && own.solid(this.toLoad(own, there)); });
     const share = clear * meets;
-    if (clear < 1 || meets === 1) return { share };
+    if (clear < 1) return { share, then: () => this.someone() };
+    if (meets === 1) return { share };
     const down = met?.down ?? lands < 1;
     return {
       share,
@@ -186,12 +252,15 @@ export class WalkLoads {
         const name = this.host.nameOf(load);
         // The ray's floor may be a hair above the exact one.
         const byRay = met !== null && meets !== met.share;
-        const standing = (byRay ? forks.shift({ ...scene, valuesAt: (part) => valuesAt(part * meets) }, load) : met)?.standing;
-        const off = standing ? this.offFloor(feet, standing, near) : Infinity;
+        const there = byRay ? forks.shift({ ...scene, valuesAt: (part) => valuesAt(part * meets) }, load) : met;
+        const standing = there?.standing, leaning = this.onForks(driven, rig, place, valuesAt(meets));
+        const room = standing && leaning && !there.blockedBy && !this.standsIn(own, load, leaning, standing, near);
+        const off = standing && room ? this.offFloor(feet, standing, near) : "in";
         if (!down) this.note = met?.obstacleId ? `${name} meets ${this.host.nameOf(met.obstacleId)}` : null;
         else if (!met) this.note = `Drive onto level floor to set ${name} down`;
         else if (!standing) this.note = `Level the mast to set ${name} down`;
-        else if (off === Infinity) this.note = `There isn't floor under all of ${name} here`;
+        else if (off === "in") this.note = `There isn't room to set ${name} down here`;
+        else if (off === "over") this.note = `There isn't floor under all of ${name} here`;
         else {
           this.put(load, own, byRay ? { on: null, at: mat4Of(standing.at.map((n, i) => (i === 14 ? n - off / MM : n))) } : standing, driven.id, true);
           this.shadow(load, true);
@@ -204,13 +273,25 @@ export class WalkLoads {
 
   /**
    * How far off the floor a load is once it stands level there, a hair either
-   * way. Infinity unless there is something under its middle and every corner.
-   * Asked of it level: on forks a degree off, one side is still well up.
+   * way. `over`: nothing is under its middle or a corner, or that is lower than
+   * the rest. `in`: one of them is in something. Asked of it level: on forks a
+   * degree off, one side is still well up.
    */
-  private offFloor(feet: readonly THREE.Vector3[], { at }: LoadPlace, near: readonly THREE.Object3D[]): number {
+  private offFloor(feet: readonly THREE.Vector3[], { at }: LoadPlace, near: readonly THREE.Object3D[]): number | "over" | "in" {
     const there = TO_SCENE.clone().multiply(new THREE.Matrix4().fromArray(at));
     const gaps = feet.map((foot) => this.gap(foot.clone().applyMatrix4(there), DOWN, near, null)?.distance ?? Infinity);
-    return gaps.every((gap) => gap < STANDS_M) ? Math.min(...gaps) : Infinity;
+    const least = Math.min(...gaps);
+    return least < -STANDS_M ? "in" : Math.max(...gaps) - least < STANDS_M && least < STANDS_M ? least : "over";
+  }
+
+  /** Whether standing a load up from how it leans puts it in the side of something no exact check could read. */
+  private standsIn(own: DrawnPart, id: string, leaning: THREE.Matrix4, { at }: LoadPlace, near: readonly THREE.Object3D[]): boolean {
+    const boxes = this.boxes(own).map((box) => box.expandByScalar(-ASIDE_MM)).filter((box) => !box.isEmpty());
+    const others = near.filter((object) => hasTriangles(object));
+    const inIt = (toScene: THREE.Matrix4) => trianglesIn(boxes, toScene.clone().invert(), others).filter((found) => this.host.partIdOf(hitOf(found)) !== id).map(({ mesh, faceIndex }) => `${mesh.id} ${faceIndex}`);
+    const upright = inIt(TO_SCENE.clone().multiply(new THREE.Matrix4().fromArray(at)));
+    const was = new Set(upright.length > 0 ? inIt(leaning) : []);
+    return upright.some((found) => !was.has(found));
   }
 
   /** The bottom of a load that feels for the floor: its middle, and in from each corner. In its own frame. */
@@ -221,10 +302,15 @@ export class WalkLoads {
     return [[0, 0], [-i, -j], [i, -j], [i, j], [-i, j]].map(([a = 0, b = 0]) => new THREE.Vector3(x + a, y + b, min.z));
   }
 
+  /** Round each piece of a load, in its own frame. */
+  private boxes(own: DrawnPart): THREE.Box3[] {
+    const toPart = own.partToScene?.invert();
+    return toPart ? own.boxes(toPart).filter((box) => !box.isEmpty()) : [];
+  }
+
   /** Round all of a load, in its own frame. */
   private box(own: DrawnPart): THREE.Box3 {
-    const toPart = own.partToScene?.invert();
-    return (toPart ? own.boxes(toPart) : []).reduce((all, box) => all.union(box), new THREE.Box3());
+    return this.boxes(own).reduce((all, box) => all.union(box), new THREE.Box3());
   }
 
   /** The first thing from this face of a load, and how far off. Negative: it is in it already. */
@@ -247,8 +333,19 @@ export class WalkLoads {
     const toLoad = at.clone().invert();
     const stands = people.some((feet) => { const { x, y, z } = feet.clone().applyMatrix4(toLoad); return x > min.x && x < max.x && y > min.y && y < max.y && Math.abs(z - max.z) * MM < FEET_M; });
     if (stands) return "";
-    for (const foot of this.feet(own)) {
-      const over = this.gap(foot.setZ(max.z).applyMatrix4(at), UP, near, id);
+    // A thin slab on top of each piece of it: what is there may be small, and anywhere.
+    const tops = this.boxes(own).map(({ min: from, max: to }) => {
+      const [x, y] = [to.x - from.x, to.y - from.y].map((long) => Math.min(EDGE_MM, long / 4)) as [number, number];
+      return new THREE.Box3(new THREE.Vector3(from.x + x, from.y + y, to.z - 1), new THREE.Vector3(to.x - x, to.y - y, to.z + STANDS_M / MM));
+    });
+    for (const found of trianglesIn(tops, toLoad, near)) {
+      const over = this.host.partIdOf(hitOf(found));
+      if (over !== id) return over ?? "";
+    }
+    // What only its own rays can tell the shape of.
+    const odd = near.filter((object) => !hasTriangles(object));
+    for (const foot of odd.length > 0 ? this.feet(own) : []) {
+      const over = this.gap(foot.setZ(max.z).applyMatrix4(at), UP, odd, id);
       if (over && over.distance < STANDS_M) return over.id ?? "";
     }
     return null;
@@ -291,12 +388,55 @@ export class WalkLoads {
     return { boxes: own.boxes(to).filter((box) => !box.isEmpty()), solid: own.solid(to) ?? [] };
   }
 
+  /** The forks here moved it. Nobody else knows yet. */
   private put(id: string, own: DrawnPart, place: LoadPlace, by: string, eased: boolean): void {
     const was = this.shown.get(id);
-    this.places.set(id, place);
+    this.know(id, own, { place, by, when: Math.max(Date.now(), (was?.when ?? 0) + 1), before: was ? (was.mine ? was.before : wordOf(was)) : null }, eased, true);
+  }
+
+  private know(id: string, own: DrawnPart, word: Word, eased: boolean, mine = false): void {
+    const was = this.shown.get(id);
+    this.places.set(id, word.place);
     const at = was?.at ?? own.partToScene ?? new THREE.Matrix4();
-    this.shown.set(id, { at, from: eased ? at.clone() : null, left: eased ? SETTLE_SECONDS : 0, shape: was?.shape ?? shapeOf(own), by });
+    this.shown.set(id, { ...word, mine, at, from: eased ? at.clone() : null, left: eased ? SETTLE_SECONDS : 0, shape: was?.shape ?? shapeOf(own) });
+    if (!mine && !eased) this.came.add(id);
     this.draw(id, 0);
+  }
+
+  /** The loads that stand where some other truck put them. */
+  *fromOthers(truck: string): Generator<string> {
+    for (const [id, { by, place }] of this.shown) if (by !== truck && place.on === null) yield id;
+  }
+
+  /** The loads that others put where they are since this was last asked. */
+  arrived(): string[] {
+    const all = [...this.came];
+    this.came.clear();
+    return all;
+  }
+
+  /** Nobody else knows of what this truck did with a load, so it goes back to where they have it. */
+  private goBack(id: string, truck: string): void {
+    const own = this.host.rig(id);
+    let to = this.shown.get(id)?.before ?? null;
+    while (to?.place.on === truck) to = to.before;
+    const home = own?.partToScene;
+    if (!own || !home) return;
+    const place = { on: null, at: mat4Of(TO_SCENE.clone().invert().multiply(home).elements) };
+    this.know(id, own, to ?? { place, by: null, when: 0, before: null }, true);
+    this.shadow(id, this.places.get(id)?.on === null);
+  }
+
+  /** Someone else has the seat of the truck driven here, so nothing done with it in this ride was passed on. */
+  lostSeat(truck: string): boolean {
+    const undone = [...this.shown].filter(([, { mine, by }]) => mine && by === truck);
+    for (const [id, { before }] of undone) {
+      const own = this.host.rig(id);
+      // The truck had it on when they got on, and still has.
+      if (before?.place.on === truck && own) this.know(id, own, before, true);
+      else this.goBack(id, truck);
+    }
+    return undone.length > 0;
   }
 
   /** Draw a load where it is, or on its way there. */
@@ -332,7 +472,10 @@ export class WalkLoads {
     for (const [id, { left }] of this.shown) if (left > 0) {
       any = true;
       this.draw(id, seconds);
-      if (this.shown.get(id)?.left === 0) this.host.settled();
+      const shown = this.shown.get(id);
+      if (shown?.left !== 0) continue;
+      if (!shown.mine) this.came.add(id);
+      this.host.settled();
     }
     return any;
   }
@@ -345,25 +488,35 @@ export class WalkLoads {
 
   /** What a truck's driver tells others: what is on its forks and what it set down last, or `all` it moved for someone who joins. */
   said(truck: string, all: boolean): SaidLoads {
-    const mine = [...this.places].filter(([id]) => this.shown.get(id)?.by === truck).sort(([, a], [, b]) => Number(b.on !== null) - Number(a.on !== null));
-    const down = mine.filter(([, { on }]) => on === null);
-    const told = all ? mine.slice(0, MAX_SAID_LOADS) : [...mine.filter(([, { on }]) => on !== null), ...down.slice(-1)];
-    return told.map(([id, { on, at }]) => ({ id, ...(on === null ? {} : { on: true as const }), at: at.map((n) => Math.round(n * 1e6) / 1e6) }));
+    const mine = [...this.shown].filter(([, { by }]) => by === truck);
+    const on = mine.filter(([, { place }]) => place.on !== null);
+    const down = mine.filter(([, { place }]) => place.on === null).sort(([, a], [, b]) => b.when - a.when).slice(0, all ? MAX_SAID_LOADS - on.length : 1);
+    return [...on, ...down].map(([id, { place: { on, at }, when }]) => ({ id, ...(on === null ? {} : { on: true as const }), at: at.map((n) => Math.round(n * 1e6) / 1e6), when }));
   }
 
-  /** Where someone else's truck has loads. Theirs are drawn here and never checked again. `aboard` says which trucks have a driver. True when any changed. */
-  hear(truck: string, said: SaidLoads, aboard: (truck: string) => boolean): boolean {
+  /**
+   * Where someone else's truck has loads. Theirs are drawn here and never
+   * checked again. `driver`: its driver says so, who names whatever is on it.
+   * True when any changed.
+   */
+  hear(truck: string, said: SaidLoads, driver: boolean): boolean {
     let changed = false;
-    for (const { id, on, at } of said) {
-      const has = this.places.get(id);
+    for (const { id, on, at, when } of said) {
+      const has = this.shown.get(id);
       const place = { on: on ? truck : null, at: mat4Of(at) };
-      if (samePlace(has, place)) continue;
-      // Another truck has it now. When two lifted it at once, everyone agrees on the one whose id comes first, while its driver is there to say so.
-      if (has?.on != null && has.on !== truck && (!on || (has.on < truck && aboard(has.on)))) continue;
+      if (has && outdone(when, truck, has)) continue;
+      const known = has?.when === when && has.by === truck;
+      if (known) has.mine = false;
+      if (known && samePlace(has.place, place)) continue;
       const rig = this.host.rig(id);
       if (!rig || !forkLoadOf(rig.definition) || !rig.show(this.host.root)) continue;
-      this.put(id, rig, place, truck, has !== undefined || on === true);
+      const before = !on || !has ? null : has.place.on === null ? wordOf({ ...has, before: null }) : has.before;
+      this.know(id, rig, { place, by: truck, when, before }, has !== undefined || on === true);
       this.shadow(id, !on);
+      changed = true;
+    }
+    for (const [id, { on }] of driver ? [...this.places] : []) if (on === truck && !said.some((load) => load.id === id)) {
+      this.goBack(id, truck);
       changed = true;
     }
     return changed;
@@ -373,8 +526,9 @@ export class WalkLoads {
   redraw(): void {
     for (const [id, { on }] of [...this.places]) {
       const own = this.host.rig(id), shown = this.shown.get(id);
-      if (own && shown && forkLoadOf(own.definition) && shapeOf(own) === shown.shape && (on === null || this.host.driven(on)) && own.show(this.host.root)) {
+      if (own && shown && shown.by !== null && forkLoadOf(own.definition) && shapeOf(own) === shown.shape && (on === null || this.host.driven(on)) && own.show(this.host.root)) {
         this.draw(id, 0);
+        if (!shown.mine) this.came.add(id);
         continue;
       }
       this.places.delete(id);
@@ -385,6 +539,7 @@ export class WalkLoads {
   clear(): void {
     this.places.clear();
     this.shown.clear();
+    this.came.clear();
     this.rolled();
   }
 }

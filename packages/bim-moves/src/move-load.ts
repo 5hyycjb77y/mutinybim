@@ -39,6 +39,8 @@ export interface LoadShift {
   readonly down: boolean;
   /** Where it would stand if it were set down there, level. Null while it leans too far for that. */
   readonly standing: LoadPlace | null;
+  /** What it would go into as it stands up there. Null when nothing that can be read exactly is in its way. */
+  readonly blockedBy: string | null;
 }
 /** What a truck's forks do with loads. Asked only while its driver works them. */
 export interface DriveForks {
@@ -46,12 +48,16 @@ export interface DriveForks {
   reads(loadId: string): boolean;
   under(scene: ForkScene): ForksUnder | null;
   shift(scene: ForkScene, loadId: string): LoadShift | null;
+  /** Whether `under` answers for these forks and this load all through the move: they go up, and are not deep in it already. */
+  vouches(scene: ForkScene, loadId: string): boolean;
 }
 
 /** Deeper than this counts as in it. Two faces that only touch are a load on its forks, or on the floor. */
 const IN_MM = 1e-6;
 /** In something by more than this already: it was put there, so it may be taken out. */
 const INSIDE_MM = 1;
+/** A load stood upright on forks that lean has their tips no further than this up into it: a degree, along a long fork. */
+const LEANT_MM = 30;
 /** The furthest any corner goes between two looks. Every solid is much thicker, so none is passed through unseen. */
 const LOOK_MM = 2;
 const MAX_LOOKS = 512;
@@ -108,6 +114,17 @@ function stoodUp(at: Mat4Tuple, own: readonly Solid[]): Mat4Tuple {
   const [was, now] = [applyMat4(at, [...middle]), applyMat4(upright, [...middle])];
   const low = Math.min(...own.flatMap(({ solid }) => solid.points.map(({ x, y, z }) => applyMat4(at, [x, y, z])[2])));
   return mat4Of([...upright.slice(0, 12), was[0] - now[0], was[1] - now[1], low - now[2], 1]);
+}
+
+/** What a load would go into, by more than the hair it may already be in it, as it is stood up from `leaning` to `upright`. */
+function standsIn(own: readonly Solid[], leaning: Mat4Tuple, upright: Mat4Tuple, near: Iterable<readonly [string, readonly Solid[]]>): string | null {
+  const all = own.map(({ solid }) => ({ was: moved(solid, leaning), now: boxed(moved(solid, upright)) }));
+  for (const [id, solids] of near) for (const other of solids) for (const { was, now } of all) {
+    if (!aabbOverlap(now.box, other.box)) continue;
+    const deep = poseContact(now.solid, other.solid).overlapMm;
+    if (deep > INSIDE_MM && deep > poseContact(was, other.solid).overlapMm + INSIDE_MM) return id;
+  }
+  return null;
 }
 
 /** How far along a move the first of `moving` goes into something near, and what. `at` carries them from where they are now. */
@@ -204,10 +221,38 @@ export function openForks({ model, part, definition, drive, poseMat, solidsOf, l
     return { from, by: (share: number) => { const there = share === 0 ? start : forkAt(valuesAt(share)); return there ? (share === 0 ? IDENTITY_MAT4 : mulMat4(mulMat4(truck, there), undo)) : null; } };
   };
 
+  const whereIs = ({ loads }: ForkScene, id: string) => { const p = model.elements[id]; return loads.get(id)?.at ?? (p?.kind === "part" ? placeOf(model, p) : null); };
+  /** A load that is on no forks, where it stands. */
+  const standingLoad = (scene: ForkScene, id: string) => {
+    const load = id !== part.id && scene.loads.get(id)?.on == null ? loadIn(id) : null, at = load && whereIs(scene, id);
+    return load && at ? { exact: load.exact, solids: load.solids.map(({ solid }) => boxed(moved(solid, at))) } : null;
+  };
+  /** Whether the forks are on their way up, this far through the move. */
+  const rises = ([first]: readonly Solid[], by: (share: number) => Mat4Tuple | null, share: number) => {
+    const [then, later] = share > 1 - 1e-3 ? [by(1 - 1e-3), by(1)] : [by(share), by(share + 1e-3)];
+    if (!first || !then || !later) return false;
+    const { min, max } = first.box, middle: [number, number, number] = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2];
+    return applyMat4(later, middle)[2] > applyMat4(then, middle)[2];
+  };
+  /** How a fork is in a load it was in before the move: up into its underside by a hair, as when the load was stood up on it, or deeper. */
+  const inside = (tine: Solid, other: Solid): "leant" | "deep" | null => {
+    if (!aabbOverlap(tine.box, other.box)) return null;
+    const deep = poseContact(tine.solid, other.solid).overlapMm;
+    if (deep <= INSIDE_MM) return null;
+    const lower = moved(tine.solid, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -deep * 1.01 - NEAR_MM, 1]);
+    return deep <= LEANT_MM && poseContact(lower, other.solid).overlapMm <= 0 ? "leant" : "deep";
+  };
+
   return {
     onForks: (values, at) => { const there = forkAt(values); return there && mulMat4(there, at); },
 
     reads: (id) => loadIn(id)?.exact === true,
+
+    vouches(scene, loadId) {
+      const path = along(scene), own = path && tines.map((tine) => boxed(moved(tine, path.from)));
+      const load = own && [...scene.nearIds, ...scene.loads.keys()].includes(loadId) ? standingLoad(scene, loadId) : null;
+      return path !== null && own !== null && load?.exact === true && rises(own, path.by, 0) && !own.some((tine) => load.solids.some((other) => inside(tine, other) === "deep"));
+    },
 
     under(scene) {
       const path = along(scene);
@@ -215,18 +260,16 @@ export function openForks({ model, part, definition, drive, poseMat, solidsOf, l
       const { from, by } = path;
       const own = tines.map((tine) => boxed(moved(tine, from)));
       const near = new Map<string, readonly Solid[]>();
-      const whereIs = (id: string) => { const p = model.elements[id]; return scene.loads.get(id)?.at ?? (p?.kind === "part" ? placeOf(model, p) : null); };
       for (const id of new Set([...scene.nearIds, ...scene.loads.keys()])) {
-        const load = id !== part.id && scene.loads.get(id)?.on == null ? loadIn(id) : null;
-        const at = load && whereIs(id);
-        if (at) near.set(id, load.solids.map(({ solid }) => boxed(moved(solid, at))));
+        const load = standingLoad(scene, id);
+        if (load) near.set(id, load.solids);
       }
-      const met = near.size > 0 ? firstInto(own, near, by) : null;
-      const load = met && loadIn(met.id), at = met && whereIs(met.id), then = met && by(met.share), later = met && by(Math.min(1, met.share + 1e-3));
-      if (!met || !load || !at || !then || !later) return null;
+      const already = [...near].find(([, solids]) => own.some((tine) => solids.some((other) => inside(tine, other) === "leant")));
+      const met = already ? { share: 0, id: already[0] } : near.size > 0 ? firstInto(own, near, by) : null;
+      const load = met && loadIn(met.id), at = met && whereIs(scene, met.id), then = met && by(met.share);
+      if (!met || !load || !at || !then) return null;
       // It is lifted from below. Forks that come down on one, or swing into its side, only stop.
-      const [middle] = own.map(({ box: { min, max } }) => [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2] as const);
-      if (!middle || applyMat4(later, [...middle])[2] <= applyMat4(then, [...middle])[2]) return null;
+      if (!rises(own, by, met.share)) return null;
 
       const answer = (refused: LiftRefusal | null, coveredBy: string | null = null): ForksUnder => {
         const forksNow = mulMat4(then, from);
@@ -256,12 +299,15 @@ export function openForks({ model, part, definition, drive, poseMat, solidsOf, l
       const met = firstInto(load.solids.map(({ solid }) => boxed(moved(solid, at))), standing(scene, loadId), path.by);
       const share = met?.share ?? 1;
       const [then, end] = [path.by(share), path.by(1)];
-      if (!then || !end) return { share: 0, obstacleId: null, down: false, standing: null };
+      if (!then || !end) return { share: 0, obstacleId: null, down: false, standing: null, blockedBy: null };
       const there = mulMat4(then, at);
       const lowestAt = (m: Mat4Tuple) => lowest(load.solids.map(({ solid }) => boxed(moved(solid, m))));
+      const standingAt = leanDeg(there) <= LOAD_LEVEL_DEG ? stoodUp(there, load.solids) : null;
       return {
         share, obstacleId: met?.id || null, down: lowestAt(mulMat4(end, at)) < lowestAt(at),
-        standing: leanDeg(there) <= LOAD_LEVEL_DEG ? { on: null, at: stoodUp(there, load.solids) } : null,
+        standing: standingAt && { on: null, at: standingAt },
+        // Standing up turns it a little, which may be into something.
+        blockedBy: standingAt && standingAt !== there ? standsIn(load.solids, there, standingAt, standing(scene, loadId)) : null,
       };
     },
   };

@@ -58,6 +58,7 @@ function driver(m: ModelState) {
     loads,
     under: (at: DrivePose, from: object, to: object) => forks.under(scene(at, from, to)),
     shift: (at: DrivePose, from: object, to: object, id = "crate") => forks.shift(scene(at, from, to), id),
+    vouches: (at: DrivePose, from: object, to: object, id = "crate") => forks.vouches(scene(at, from, to), id),
     step: (from: DrivePose, to: DrivePose, values: Record<string, number>) => drive.step(from, to, values, 0, nearIds, loads),
     /** Go in under the crate `at` this pose and lift it this far off the floor. */
     lift(at: DrivePose, upMm: number) {
@@ -119,6 +120,16 @@ describe("picking a load up", () => {
 
   it("isn't done by forks that come down on it", () => {
     expect(driver(model({ crate: crate(0, 6000) })).under(pose(4500), { lift: 1200 }, { lift: 800 })).toBeNull();
+  });
+});
+
+describe("who answers for forks and a load", () => {
+  it("is this check while they go up from under it, and not from deep in it, downward or for one it can't read", () => {
+    const d = driver(model({ crate: crate(0, 6000), drum: { at: [5000, 6000, 0], boxes: [{ kind: "cylinder", axis: "z", center: [0, 0, 500], radius: 500, height: 800 }], load: true } }));
+    expect(d.vouches(pose(4500), { lift: 0 }, { lift: 12 })).toBe(true);
+    expect(d.vouches(pose(4500), { lift: 12 }, { lift: 0 })).toBe(false);
+    expect(d.vouches(pose(4500), { lift: 500 }, { lift: 512 })).toBe(false);
+    expect(d.vouches(pose(4500, -5000), { lift: 0 }, { lift: 12 }, "drum")).toBe(false);
   });
 });
 
@@ -232,5 +243,30 @@ describe("setting a load down", () => {
     const { lift } = d.lift(pose(4500), 300);
     expect(d.shift(pose(4500), { lift, tilt: 5 }, { lift: 0, tilt: 5 })).toMatchObject({ obstacleId: "slab", standing: null });
     expect(d.shift(pose(4500), { lift, tilt: 0.5 }, { lift: 0, tilt: 0.5 })?.standing).not.toBeNull();
+  });
+
+  it("can be lifted again by the forks it was stood up on, which lean up into it", () => {
+    const d = driver(model({ crate: crate(0, 6000) }));
+    const { lift } = d.lift(pose(4500), 300);
+    const rest = d.shift(pose(4500), { lift, tilt: 0.5 }, { lift: 0, tilt: 0.5 });
+    if (!rest?.standing) throw new Error("it should stand");
+    d.loads.set("crate", rest.standing);
+    const at = { lift: lift * (1 - rest.share), tilt: 0.5 };
+    expect(d.under(pose(4500), at, { ...at, lift: at.lift + 12 })).toMatchObject({ loadId: "crate", share: 0, refused: null });
+    expect(d.vouches(pose(4500), at, { ...at, lift: at.lift + 12 })).toBe(true);
+    // Going down they lift nothing.
+    expect(d.under(pose(4500), at, { ...at, lift: 0 })).toBeNull();
+  });
+
+  it("says what it would go into as it stands up", () => {
+    // Half a degree back, the top of a crate 1,000 high is 9 mm behind its foot. The wall is 7 mm short of where the top will be, and above the foot.
+    const wall = (y: number): Thing => ({ at: [0, y, 0], boxes: [box([0, 100, 1500], [3000, 200, 1500])] });
+    const rest = (y: number) => {
+      const d = driver(model({ crate: crate(0, 6000), wall: wall(y) }));
+      const { lift } = d.lift(pose(4500), 100);
+      return d.shift(pose(4000), { lift, tilt: 0.5 }, { lift: 0, tilt: 0.5 });
+    };
+    expect(rest(5993)).toMatchObject({ obstacleId: "slab", blockedBy: "wall" });
+    expect(rest(6010)).toMatchObject({ obstacleId: "slab", blockedBy: null });
   });
 });

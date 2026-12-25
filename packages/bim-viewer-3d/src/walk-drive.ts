@@ -211,6 +211,8 @@ export class DrivenPart {
    * still stand between two of its bodies. Infinity: every way out is deeper.
    */
   private readonly inside = new Map<THREE.Object3D, number>();
+  /** What someone else put round some of its bodies, and which. */
+  private readonly putRound = new Map<THREE.Object3D, ReadonlySet<number>>();
   /** What stopped it where it stands, for each way it was tried: 2 ahead, 1 round to the left, and less than zero the other way. */
   private readonly stops = new Map<number, THREE.Object3D>();
   private stopsAt: DrivePose | null = null;
@@ -337,6 +339,17 @@ export class DrivenPart {
     const [front, back] = [this.floorAt(this.state, this.front, 0, around), this.floorAt(this.state, this.back, 0, around)];
     this.floating = front === null || back === null;
     if (front !== null && back !== null) Object.assign(this.floor, { front, back });
+  }
+
+  /**
+   * Someone else put these where they are now. A body they were put in isn't
+   * held by them, whichever way it goes, until all of it is clear. Its other
+   * bodies still meet them.
+   */
+  putHere(things: readonly THREE.Object3D[]): void {
+    const { carry, unframe } = this;
+    const toBodies = unframe.clone().multiply(carry.clone().invert());
+    for (const { mesh, boxes } of trianglesIn(this.pieces().map((body) => skin(body, LOW_M).box), toBodies, things)) this.putRound.set(mesh, new Set([...this.putRound.get(mesh) ?? [], ...boxes]));
   }
 
   /** How far from its middle anything it could touch in one step can be. */
@@ -489,9 +502,11 @@ export class DrivenPart {
   /**
    * Whether a control may take its bodies from where they `were` (`pieces`) to
    * where they are posed now. What goes up stops under what is over it, and
-   * what goes down stops on what is under it.
+   * what goes down stops on what is under it. `answered` says which pieces an
+   * exact check already answers for with which things. A box round a fork that
+   * leans is thicker than the fork, and would meet a load before it does.
    */
-  mayWork(were: readonly THREE.Box3[], near: (radius: number) => THREE.Object3D[]): boolean {
+  mayWork(were: readonly THREE.Box3[], near: (radius: number) => THREE.Object3D[], answered?: (piece: number, thing: DrawnTriangle) => boolean): boolean {
     const { state: pose, drawn, floor } = this;
     const bodies = this.pieces();
     const around = near(this.reach());
@@ -499,7 +514,7 @@ export class DrivenPart {
     const sent = bodies.map(({ min, max }, i): Sent => { const was = were[i]; return { up: was !== undefined && max.y - was.max.y > SAME_M, down: was !== undefined && was.min.y - min.y > SAME_M && i < this.boxes.length }; });
     const now: Stand = { pose, drawn, floor, bodies };
     const was: Stand = { ...now, bodies: were.length === bodies.length ? were : bodies };
-    const met = this.comesInto(was, now, around, sent) ?? this.comesInto(was, now, around) ?? this.settlesInto(now, around);
+    const met = this.comesInto(was, now, around, sent, answered) ?? this.comesInto(was, now, around, [], answered) ?? this.settlesInto(now, around);
     if (!met) return true;
     const { up, down } = sent[met.body] ?? {};
     const box = bodies[met.body];
@@ -589,8 +604,8 @@ export class DrivenPart {
     RAY.set(this.at(pose, x, STEP_M, z, FROM), DOWN);
     RAY.near = 0;
     RAY.far = 2 * STEP_M;
-    // The end of a ramp is no floor, though it leans enough to be seen from above.
-    const hit = RAY.intersectObjects(near, false).find(({ face, object }) => !face || !hasTriangles(object) || Math.abs(ALONG.copy(face.normal).transformDirection(object.matrixWorld).y) >= STEEP);
+    // The end of a ramp is no floor, though it leans enough to be seen from above. Nor is what was put round it.
+    const hit = RAY.intersectObjects(near, false).find(({ face, object }) => !this.putRound.has(object) && (!face || !hasTriangles(object) || Math.abs(ALONG.copy(face.normal).transformDirection(object.matrixWorld).y) >= STEEP));
     return hit ? hit.point.applyMatrix4(this.unframe).y : null;
   }
 
@@ -656,9 +671,9 @@ export class DrivenPart {
 
   /** Forget what was put in it once it is clear of that. */
   private comeClear(near: THREE.Object3D[]): void {
-    if (this.inside.size === 0) return;
+    if (this.inside.size === 0 && this.putRound.size === 0) return;
     const still = this.touched([skin(this.pieces().reduce((all, box) => all.union(box), new THREE.Box3()), LOW_M).box.expandByScalar(PLAY_M)], near);
-    for (const thing of this.inside.keys()) if (!still.has(thing)) this.inside.delete(thing);
+    for (const things of [this.inside, this.putRound]) for (const thing of things.keys()) if (!still.has(thing)) things.delete(thing);
   }
 
   /** Everything in these boxes where it last fitted. */
@@ -674,7 +689,7 @@ export class DrivenPart {
    * however thin either is, and what already was may go no deeper than it has
    * been. So what it touches never holds it there, or hides the rest from it.
    */
-  private comesInto(from: Stand, to: Stand, near: THREE.Object3D[], sent: readonly Sent[] = []): Met | null {
+  private comesInto(from: Stand, to: Stand, near: THREE.Object3D[], sent: readonly Sent[] = [], answered?: (piece: number, thing: DrawnTriangle) => boolean): Met | null {
     const [intoFrom, intoTo] = [this.sceneTo(from.pose, from.drawn), this.sceneTo(to.pose, to.drawn)];
     const moves = new THREE.Matrix4().multiplyMatrices(intoTo, intoFrom.clone().invert());
     const low = to.bodies.map((body) => this.rollsOver(body, from, to));
@@ -690,7 +705,7 @@ export class DrivenPart {
       const boxes = triangle.boxes.filter((i) => {
         const way = ways[i];
         // Up against it is not in it.
-        return way !== undefined && this.deep(triangle, way.box, intoTo) > SAME_M && (!way.over || (steep(triangle) && this.deep(triangle, way.over, intoTo) > 0));
+        return way !== undefined && this.deep(triangle, way.box, intoTo) > SAME_M && (!way.over || (steep(triangle) && this.deep(triangle, way.over, intoTo) > 0)) && !answered?.(i, triangle) && !this.putRound.get(triangle.mesh)?.has(i);
       });
       return boxes.length > 0 ? [{ ...triangle, boxes }] : [];
     });

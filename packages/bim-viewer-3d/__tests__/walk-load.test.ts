@@ -7,168 +7,11 @@
  * face 930 ahead, the fork tops 95 up and a pallet's underside 110 up.
  */
 import * as THREE from "three";
-import { asElementId, DEFAULT_SETTINGS, elementsOfKind, executeCommand, partDefinition, setPartMeshProvider, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { MeshCache } from "@permitzip/bim-geometry";
-import { openDrive } from "@permitzip/bim-moves";
+import type { PartTypeDefinition } from "@permitzip/bim-kernel";
 import { presenceSchema, type WalkState } from "@permitzip/bim-sync";
-import { showcaseDrivablePartsSheet } from "../../bim-first-party/src/seed/showcase-drivable-parts";
-import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
-import { GameWalkController } from "../src/game-walk";
-import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, partPlace, type Solid } from "../src/native-geometry";
-import { WalkPlay, type WalkPlayHost } from "../src/walk-play";
+import { boxes, CRATE, DRUM, GAP, ONE, PALLET, POST, setUpYards, typeIn, unread, WIDE, yard, type Key, type Thing } from "./load-yard";
 
-beforeAll(async () => {
-  setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
-  Object.defineProperty(globalThis, "window", { value: new EventTarget(), configurable: true });
-  Object.defineProperty(globalThis, "Element", { value: class {}, configurable: true });
-});
-const running: (() => void)[] = [];
-const stopAll = () => { for (const stop of running.splice(0)) stop(); };
-afterEach(stopAll);
-afterAll(() => {
-  setPartMeshProvider(null);
-  Reflect.deleteProperty(globalThis, "window");
-  Reflect.deleteProperty(globalThis, "Element");
-});
-
-const placed = showcaseDrivablePartsSheet();
-const typeIn = (mark: string): PartTypeDefinition => {
-  for (const c of placed) if (c.type === "place_part" && c.mark === mark && c.partType) return c.partType;
-  throw new Error(`${mark} should bring its type`);
-};
-const PALLET = typeIn("LOAD-1");
-type Triple = readonly [number, number, number];
-const boxes = (name: string, geometry: readonly (readonly [Triple, Triple])[], behaviors: readonly object[] = []) => partDefinition("Test", {
-  typeName: name, category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], symbol: [{ kind: "rect", center: [0, 0], size: [500, 500] }], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "test" },
-  geometry: geometry.map(([center, size]) => ({ kind: "box" as const, center: [...center] as [number, number, number], size: [...size] as [number, number, number] })), ...(behaviors.length ? { behaviors: behaviors as never } : {}),
-});
-/** Drawn as plain boxes, with no solid model. */
-const CRATE = boxes("Crate", [[[-500, 0, 55], [100, 1000, 110]], [[500, 0, 55], [100, 1000, 110]], [[0, 0, 560], [1200, 1000, 900]]], [{ kind: "load" }]);
-const POST = boxes("Post", [[[0, 0, 1500], [100, 100, 3000]]]);
-/** 1,180 apart: enough for the truck, and not for a load of 1,200. */
-const GAP = { LEFT: { at: [-640, -3000] as const, type: POST }, RIGHT: { at: [640, -3000] as const, type: POST } };
-/** 1,600 wide, so forks well to one side of its middle still miss its runners. */
-const WIDE = boxes("Wide crate", [[[-700, 0, 55], [100, 1000, 110]], [[700, 0, 55], [100, 1000, 110]], [[0, 0, 560], [1600, 1000, 900]]], [{ kind: "load" }]);
-/** A drum on runners: round, so Moves only bounds it. */
-const DRUM = partDefinition("Test", { ...boxes("Drum", [[[-500, 0, 55], [100, 1000, 110]], [[500, 0, 55], [100, 1000, 110]]], [{ kind: "load" }]), geometry: [{ kind: "cylinder", axis: "z", center: [0, 0, 560], radius: 600, height: 900 }] } as never);
-
-/** A block drawn in a way Moves doesn't read, so only the look around finds it. */
-const unread = (name: string, w: number, d: number, z: number, height: number) => partDefinition("Test", { ...boxes(name, []), geometry: [{ kind: "extrusion", profile: [[-w, -d], [w, -d], [w, d], [-w, d]], z, height }] });
-
-function meshOf(solid: Solid): THREE.Mesh {
-  const geometry = solid.mesh ? new THREE.BufferGeometry() : solid.vertical ? new THREE.CylinderGeometry(solid.size[1] / 2, solid.size[1] / 2, solid.size[0], 24) : new THREE.BoxGeometry(...solid.size);
-  if (solid.mesh) {
-    geometry.setAttribute("position", new THREE.BufferAttribute(solid.mesh.positions, 3));
-    geometry.setIndex(new THREE.BufferAttribute(solid.mesh.indices, 1));
-  }
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-  mesh.position.set(...solid.center);
-  mesh.rotation.y = solid.yaw;
-  mesh.userData.elementId = solid.elementId;
-  return mesh;
-}
-
-type Key = "W" | "A" | "S" | "D" | "R" | "F" | "T" | "G" | "Space";
-interface Thing { readonly at: readonly [number, number, number?]; readonly type: PartTypeDefinition; readonly deg?: number }
-/** The forklift at the origin facing +y with someone in it, and things placed round it. */
-function yard(things: Record<string, Thing>, { guarded = true, ride = true, floorHalf = 40, slopeDeg = 0 }: { guarded?: boolean; ride?: boolean; floorHalf?: number; slopeDeg?: number } = {}) {
-  stopAll();
-  let model: ModelState = { modelId: "walk-load", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
-  const run = (command: Command) => {
-    const result = withUpgradePolicy(() => true, () => executeCommand(model, command));
-    if (!result.ok) throw new Error(result.error.message);
-    model = result.model;
-  };
-  run({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
-  run({ type: "place_part", partId: "truck", typeId: "truck-type", partType: typeIn("TRUCK-1"), levelId: "L1", position: { x: 0, y: 0 }, mark: "TRUCK-1" });
-  for (const [mark, { at: [x, y, z = 0], type, deg = 0 }] of Object.entries(things)) run({ type: "place_part", partId: mark.toLowerCase(), typeId: `${mark}-type`, partType: type, levelId: "L1", position: { x, y }, offsetMm: z, rotationDeg: deg, mark });
-
-  const still = new THREE.Group();
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(80, 0.1, 2 * floorHalf), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-  floor.position.y = -0.05;
-  floor.rotation.x = THREE.MathUtils.degToRad(slopeDeg);
-  floor.updateMatrixWorld(true);
-  const draw = () => { still.clear(); for (const part of elementsOfKind(model.elements, "part")) for (const solid of elementSolids(part, DEFAULT_ELEVATIONS, model)) still.add(meshOf(solid)); };
-  draw();
-  let checked: { model: ModelState; check: ReturnType<typeof openDrive> } | null = null;
-  let asked = 0;
-  const people: { id: string; feet: THREE.Vector3 }[] = [];
-  const guard: Pick<WalkPlayHost, "driveCheck" | "drawnNear" | "nameOf"> = {
-    driveCheck: (id) => { asked++; if (checked?.model !== model) checked = { model, check: openDrive(model, id) }; return checked.check; },
-    drawnNear: () => still.children.filter((o) => o.visible).map((o) => String(o.userData.elementId)),
-    nameOf: (id) => { const e = model.elements[asElementId(id)]; return e?.kind === "part" ? e.mark : id; },
-  };
-  const play = new WalkPlay({
-    part: (id) => {
-      const part = model.elements[asElementId(id)], type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
-      return part?.kind === "part" && type?.kind === "part_type" ? { part, definition: type.definition } : null;
-    },
-    partIds: () => elementsOfKind(model.elements, "part").map((part) => part.id),
-    partIdOf: (hit) => { const id: unknown = hit.object.userData.elementId; return typeof id === "string" ? id : null; },
-    solids: (part) => partBodySolids(part, DEFAULT_ELEVATIONS, model),
-    whole: (part) => elementSolids(part, DEFAULT_ELEVATIONS, model).map((solid) => ({ bodyId: part.id, solid })),
-    placed: (part) => { const at = meshOf(partPlace(part, DEFAULT_ELEVATIONS, model)); at.updateMatrix(); return at.matrix; },
-    mesh: ({ solid }) => meshOf(solid),
-    hide: (id) => still.children.filter((o) => o.visible && o.userData.elementId === id).map((o) => { o.visible = false; return () => { o.visible = true; }; }),
-    settled: () => undefined,
-    people: () => people as never,
-    ...(guarded ? guard : {}),
-  });
-  const camera = new THREE.PerspectiveCamera();
-  camera.position.set(-1.8, 1.65, 0.3);
-  camera.lookAt(0, 0.9, 0.3);
-  const walk = new GameWalkController();
-  walk.start(camera, null, () => [still, floor]);
-  running.push(() => { play.stop(); walk.stop(); });
-  const press = (type: "keydown" | "keyup", key: Key) => window.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code: key === "Space" ? key : `Key${key}`, key }));
-  const frame = () => { walk.step(1 / 60); play.step(1 / 60, walk, camera); };
-  const tick = (seconds: number, ...keys: Key[]) => {
-    for (const key of keys) press("keydown", key);
-    for (let t = 0; t < seconds - 1e-9; t += 1 / 60) frame();
-    for (const key of keys) press("keyup", key);
-  };
-  tick(0.1);
-  if (ride) {
-    play.use(walk, camera);
-    if (!play.driving()) throw new Error("someone should be driving");
-    tick(0.6);
-  }
-  const pose = () => play.said()?.drive?.pose ?? { xMm: NaN, yMm: NaN, headingDeg: NaN };
-  /** The box round a part as it is drawn now, millimetres: along, up and ahead (the building's x, z and y). */
-  const drawn = (id: string) => {
-    const box = new THREE.Box3();
-    for (const root of [still, play.root]) for (const o of root.children) if (o.visible && o.userData.elementId === id) { o.updateMatrixWorld(true); box.expandByObject(o); }
-    const mm = (n: number) => Math.round(n * 1e4) / 10 + 0;
-    return { x: [mm(box.min.x), mm(box.max.x)], z: [mm(box.min.y), mm(box.max.y)], y: [mm(-box.max.z), mm(-box.min.z)] };
-  };
-  /** Drive to just this far ahead, slowing in time to stop there. */
-  const to = (xMm: number) => {
-    let last = pose().xMm;
-    for (let i = 0; i < 3000; i++) {
-      const now = pose().xMm, left = xMm - now, speed = (now - last) * 60;
-      if (Math.abs(left) < 2 && Math.abs(speed) < 60) break;
-      last = now;
-      const wanted = Math.sign(left) * Math.min(3000, 0.7 * Math.sqrt(6000 * Math.abs(left)));
-      tick(1 / 60, Math.abs(speed) > Math.abs(wanted) ? "Space" : left > 0 ? "W" : "S");
-    }
-    tick(0.6, "Space");
-  };
-  return {
-    play, walk, camera, tick, to, pose, drawn, people, asks: () => asked, model: () => model,
-    says: () => play.current()?.text ?? null, name: () => play.current()?.name ?? "",
-    change: (id: string, to: { x?: number; y?: number } | null) => {
-      const part = model.elements[asElementId(id)];
-      if (part?.kind !== "part") throw new Error(`${id} should be a part`);
-      const { [id]: _, ...rest } = model.elements as Record<string, typeof part>;
-      model = { ...model, elements: (to ? { ...rest, [id]: { ...part, position: { ...part.position, ...to } } } : rest) as ModelState["elements"] };
-      draw(); walk.invalidateColliders(); play.redraw(walk);
-    },
-    leave: () => { play.stop(); walk.stop(); },
-  };
-}
-
-/** One pallet with its near face 3,500 ahead: the forks are 85% through at 2,350, and its face meets the carriage at 2,570. */
-const ONE = { "LOAD-1": { at: [0, 4000] as const, type: PALLET } };
+setUpYards();
 
 describe("picking a load up", () => {
   it.each([["a solid model", PALLET], ["plain boxes", CRATE]])("lifts one drawn as %s with the forks, with no jump, and edits nothing", (_, type) => {
@@ -232,6 +75,50 @@ describe("picking a load up", () => {
     expect(said({ at: [160, 4000], type: WIDE })).toBe("Get off · The forks aren't under the middle of LOAD-1");
   });
 
+  it.each([["G", 1], ["G", 3], ["G", 7], ["T", 1], ["T", 3], ["T", 7]] as const)("lifts with the mast a hair off level, sets it down so, and lifts it again: %s for %s frames", (key, frames) => {
+    for (const type of [CRATE, PALLET]) {
+      const y = yard({ "LOAD-1": { at: [0, 4000], type } });
+      y.to(2350);
+      y.tick(0.3, "R");
+      y.tick(1, "F"); y.tick(0.3);
+      expect(y.says()).toBe("Get off · LOAD-1 is down");
+      y.tick(frames / 60, key);
+      y.tick(1, "R");
+      expect(y.drawn("load-1").z[0]).toBeGreaterThan(600);
+      expect(y.says()).toBeNull();
+      if (key === "T" && frames === 7) continue;
+      y.tick(2, "F"); y.tick(0.3);
+      expect(y.says()).toBe("Get off · LOAD-1 is down");
+      expect(y.drawn("load-1").z).toEqual([0, 1010]);
+      y.tick(1, "R");
+      expect(y.drawn("load-1").z[0]).toBeGreaterThan(600);
+    }
+  });
+
+  it("lifts again from forks that a load was stood up on, or says why not", () => {
+    for (const frames of [3, 6, 7]) {
+      const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE } });
+      y.to(2350); y.tick(0.4, "R"); y.tick(frames / 60, "T"); y.tick(2, "F"); y.tick(0.3);
+      expect(y.says()).toBe("Get off · LOAD-1 is down");
+      y.tick(1, "R");
+      expect(y.drawn("load-1").z[0]).toBeGreaterThan(600);
+    }
+    const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE } });
+    y.to(2350); y.tick(9 / 60, "G"); y.tick(1, "R");
+    expect(y.says()).toBe("Get off · Level the mast to lift LOAD-1");
+    expect(y.drawn("load-1").z).toEqual([0, 1010]);
+  });
+
+  it("says so when the forks are down and what they took on by tilting is not", () => {
+    const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE } });
+    y.to(2350); y.tick(7 / 60, "T"); y.tick(0.5, "R"); y.tick(2, "F");
+    expect(y.drawn("load-1").z[0]).toBeGreaterThan(0);
+    expect(y.says()).toBe("Get off · The forks go no lower, and LOAD-1 isn't on anything yet");
+    y.tick(0.2, "G"); y.tick(0.3);
+    expect(y.says()).toBe("Get off · LOAD-1 is down");
+    expect(y.drawn("load-1").z).toEqual([0, 1010]);
+  });
+
   it("lifts nothing without Moves, since nothing could say what the load would meet", () => {
     const y = yard(ONE, { guarded: false });
     y.to(2350);
@@ -260,6 +147,18 @@ describe("picking a load up", () => {
     lid.tick(0.6, "R");
     expect(lid.says()).toBe("Get off · LID-1 is on top of LOAD-1");
     expect(lid.drawn("load-1").z).toEqual([0, 1010]);
+  });
+
+  it("leaves one with something small on it Moves can't read, wherever that is, and not for what is beside it", () => {
+    for (const [x, y] of [[250, 4000], [-420, 4310], [555, 3560]] as const) {
+      const lid = yard({ "LOAD-1": { at: [0, 4000], type: CRATE }, "LID-1": { at: [x, y], type: unread("Lid", 40, 40, 1010, 60) } });
+      lid.to(2350); lid.tick(0.6, "R");
+      expect(lid.says()).toBe("Get off · LID-1 is on top of LOAD-1");
+      expect(lid.drawn("load-1").z).toEqual([0, 1010]);
+    }
+    const beside = yard({ "LOAD-1": { at: [0, 4000], type: CRATE }, "WALL-1": { at: [650, 4000], type: unread("Wall", 50, 500, 0, 2000) } });
+    beside.to(2350); beside.tick(0.6, "R");
+    expect(beside.drawn("load-1").z[0]).toBeGreaterThan(300);
   });
 
   it("asks no more of Moves on a drive with loads about than on one without", () => {
@@ -406,6 +305,51 @@ describe("setting one down", () => {
     }
   });
 
+  /** Its far or near side comes down on a plate, and the mast is off level that way. */
+  const onPlate = (key: "T" | "G", frames: number, thick: number, exact: boolean) => {
+    const plate = exact ? boxes("Plate", [[[0, 0, thick / 2], [3000, 300, thick]]]) : unread("Plate", 1500, 150, 0, thick);
+    const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE }, "PLATE-1": { at: [0, key === "T" ? 3350 : 2650], type: plate } });
+    y.to(2350); y.tick(0.5, "R"); y.to(1350); y.tick(frames / 60, key); y.tick(2, "F"); y.tick(0.3);
+    return y;
+  };
+
+  it("isn't put down half on a plate, in it or over the floor, however the mast leans", () => {
+    for (const exact of [true, false]) for (const [key, frames, thick] of [["T", 6, 16], ["T", 7, 16], ["T", 5, 12], ["T", 7, 12], ["G", 5, 12], ["G", 7, 12]] as const) {
+      const y = onPlate(key, frames, thick, exact);
+      expect(y.says()).toBe("Get off · There isn't room to set LOAD-1 down here");
+      expect(y.name()).toContain("with LOAD-1");
+    }
+  });
+
+  it("isn't stood up into a beam it stopped short of", () => {
+    const tall = boxes("Tall", [[[-500, 0, 55], [100, 1000, 110]], [[500, 0, 55], [100, 1000, 110]], [[0, 0, 1310], [1200, 1000, 2400]]], [{ kind: "load" }]);
+    for (const exact of [true, false]) for (const frames of [0, 3]) {
+      // Its near face is at 7,900 and its underside at 2,250.
+      const beam = exact ? boxes("Beam", [[[0, 0, 2400], [3000, 200, 300]]]) : unread("Beam", 1500, 100, 2250, 300);
+      const y = yard({ "LOAD-1": { at: [0, 4000], type: tall }, "BEAM-1": { at: [0, 8000], type: beam } });
+      y.to(2350); y.tick(0.15, "R"); y.tick(frames / 60, "T"); y.tick(4, "W"); y.tick(1, "F"); y.tick(0.3);
+      if (frames === 0) expect(y.says()).toBe("Get off · LOAD-1 is down");
+      else {
+        expect(y.name()).toContain("with LOAD-1");
+        expect(y.says()).not.toBeNull();
+        expect(y.says()).not.toContain("is down");
+      }
+      if (y.name().includes("with LOAD-1")) continue;
+      expect(y.drawn("load-1").y[1]).toBeLessThanOrEqual(exact ? 7900 : 7921);
+    }
+  });
+
+  it("stops on a thin post between the points felt, and says so", () => {
+    const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE }, "POST-1": { at: [250, 7000], type: unread("Post", 15, 15, 0, 500) } });
+    y.to(2350); y.tick(1.2, "R"); y.to(5350); y.tick(2, "F");
+    expect(y.says()).toContain("Stopped on POST-1");
+    expect(y.name()).toContain("with LOAD-1");
+    // Its deck is 110 up from its foot, and the forks are under that.
+    expect((y.drawn("load-1").z[0] ?? NaN) + 110).toBeGreaterThan(500 - 25);
+    y.tick(1, "S");
+    expect(y.pose().xMm).toBeLessThan(4500);
+  });
+
   it("stacks on another, takes the top one off again, and won't take the bottom one first", () => {
     const y = yard({ "LOAD-1": { at: [0, 4000], type: CRATE }, "LOAD-2": { at: [0, 7000], type: CRATE } });
     y.to(2350);
@@ -480,6 +424,22 @@ describe("while it is on the forks", () => {
     y.leave();
     expect(y.play.drove("load-1")).toBe(false);
     expect(y.drawn("load-1")).toEqual({ x: [-600, 600], z: [0, 1010], y: [3500, 4500] });
+  });
+
+  it("is never what they get off into", () => {
+    const long = boxes("Long", [[[-500, 0, 55], [100, 1550, 110]], [[500, 0, 55], [100, 1550, 110]], [[0, 0, 560], [1200, 1550, 900]]], [{ kind: "load" }]);
+    const wall = (w: number, d: number) => boxes("Wall", [[[0, 0, 1500], [w, d, 3000]]]);
+    // Walls on both sides and behind leave only the way ahead, over the forks.
+    const dead = { LEFT: { at: [-1000, -5000] as const, type: wall(200, 6000) }, RIGHT: { at: [1000, -5000] as const, type: wall(200, 6000) }, BACK: { at: [0, -5000] as const, type: wall(3000, 200) } };
+    for (const loaded of [true, false]) {
+      const y = yard({ ...dead, ...(loaded ? { "LOAD-1": { at: [0, 4275], type: long } } : {}) });
+      y.to(2560); y.tick(0.17, "R"); y.to(-3500);
+      if (loaded) expect(y.name()).toContain("with LOAD-1");
+      expect(y.pose().xMm).toBeCloseTo(-3500, -1);
+      y.use(); y.tick(0.2);
+      expect(y.play.driving() !== null).toBe(loaded);
+      if (loaded) expect(y.says()).toBe("Get off · There isn't room to get off here");
+    }
   });
 
   it("stays on them when the driver gets off", () => {
@@ -558,11 +518,33 @@ describe("someone else's load", () => {
     const near = (z: number) => y.walk.collidersNear(0, -z, 0.3).some((o) => new THREE.Box3().setFromObject(o).containsPoint(new THREE.Vector3(0, 0.5, -z)));
     expect([near(4), near(12)]).toEqual([true, false]);
     // Set down 8,000 further on.
-    y.play.hear([{ ...heard, id: "atruck", value: 0, drive: { ...heard.drive, loads: [{ id: "load-1", at: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 12_000, 0, 1] }] } }], ANA);
+    y.play.hear([{ ...heard, id: "atruck", value: 0, drive: { ...heard.drive, loads: [{ id: "load-1", when: 1, at: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 12_000, 0, 1] }] } }], ANA);
     y.tick(0.4);
     expect([near(4), near(12)]).toEqual([false, true]);
     y.tick(5, "W");
     expect(y.says()).toBe("Get off · Carriage meets LOAD-1, 10,570 mm from where it was placed");
+  });
+
+  it("can be backed away from when they set it down against your truck, which still can't drive on through it", () => {
+    const other = yard(ONE).play.said();
+    if (!other?.drive) throw new Error("it should say so");
+    for (const { still, middle } of [1000, 1100, 1200, 1300, 1395].flatMap((middle) => [{ still: true, middle }, { still: false, middle }])) {
+      const y = yard({ "LOAD-1": { at: [0, 12_000], type: CRATE }, ATRUCK: { at: [9000, 0], type: typeIn("TRUCK-1") } });
+      // Standing, or on its way when it hears.
+      if (!still) y.tick(1, "W");
+      const from = y.pose().xMm;
+      y.play.hear([{ ...other, id: "atruck", value: 0, drive: { ...other.drive, loads: [{ id: "load-1", when: 1, at: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, from + middle, 0, 1] }] } }], ANA);
+      y.tick(1, "W");
+      // Its face is 500 nearer than its middle, and the truck's front is 930 ahead: it goes no further than that, but for the bodies the load was put in.
+      expect(y.pose().xMm - from).toBeLessThan(160);
+      expect(y.says()).toContain("LOAD-1");
+      const at = y.pose().xMm;
+      y.tick(1.5, "S");
+      expect(y.pose().xMm).toBeLessThan(at - 1500);
+      // Once clear, it is as solid as anything.
+      y.tick(4, "W");
+      expect(y.pose().xMm).toBeLessThan(from + middle - 500 - 930 + 21);
+    }
   });
 
   it("stays on one truck when two lift it at once: the one whose id comes first", () => {
@@ -579,7 +561,7 @@ describe("someone else's load", () => {
     expect(y.drawn("load-1").x[0]).toBeGreaterThan(8000);
   });
 
-  it("is on that same truck for whoever watches, whichever they hear last, until its driver is gone", () => {
+  it("is on that same truck for whoever watches, whichever they hear last", () => {
     // One walk has the keys at a time.
     const ana = yardSaid();
     const y = yard({ ...ONE, "ATRUCK": { at: [9000, 0], type: typeIn("TRUCK-1") }, "ZTRUCK": { at: [-9000, 0], type: typeIn("TRUCK-1") } }, { ride: false });
@@ -587,13 +569,22 @@ describe("someone else's load", () => {
     expect(hear("ztruck", "zoe")).toBe(-1);
     expect(hear("atruck", "ana")).toBe(1);
     expect(hear("ztruck", "zoe")).toBe(1);
-    y.play.left("ana");
-    expect(hear("ztruck", "zoe")).toBe(-1);
   });
 
-  it("goes unsaid until there is one, so a truck without loads says what it did before", () => {
+  it("is said by whoever has the forks, empty ones too, and never by a machine without any", () => {
     const y = yard({});
     y.tick(0.5, "W");
+    expect(y.play.said()?.drive?.loads).toEqual([]);
+    y.tick(1, "Space"); y.use();
+    expect(y.play.said()).toMatchObject({ value: 0 });
     expect(y.play.said()?.drive).not.toHaveProperty("loads");
+    // The same machine, with nothing said about forks.
+    const plain = typeIn("TRUCK-1");
+    const other = yard({ PLAIN: { at: [0, -6000], type: { ...plain, behaviors: plain.behaviors?.map((b) => { if (b.kind !== "drive") return b; const { forks: _, ...rest } = b; return rest; }) } as typeof plain } }, { ride: false });
+    other.camera.position.set(-1.8, 1.65, 6.3); other.camera.lookAt(0, 0.9, 6.3);
+    other.tick(0.1); other.use();
+    expect(other.play.driving()).not.toBeNull();
+    expect(other.play.said()).toMatchObject({ id: "plain", value: 1 });
+    expect(other.play.said()?.drive).not.toHaveProperty("loads");
   });
 });
