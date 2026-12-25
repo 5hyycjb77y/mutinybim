@@ -261,6 +261,17 @@ describe("driving G-453's digger", () => {
     expect(pose().xMm).toBeCloseTo(4313.5, 1);
   });
 
+  it("sets its weight down on the floor and no lower, as the sheet says", () => {
+    const { tick, says, controls } = yard({}, true, DIGGER, 20_000);
+    tick(6, "F");
+    expect(says()).toBe("Get off · Test weight meets a floor slab");
+    // The weight's underside is 419 mm up as placed, and reaches the floor with the boom near 40.8 degrees.
+    expect(Number(controls().boom)).toBeCloseTo(40.8, 1);
+    tick(1, "R");
+    expect(says()).toBeNull();
+    expect(Number(controls().boom)).toBeGreaterThan(45);
+  });
+
   it("calls a floor slab that, never by its id", () => {
     const { tick, says } = yard({}, true, { ...DIGGER, values: { boom: 17, stick: -40 } }, 8000);
     // Down past the slab's far edge at 8,000, then back into it. The pins put the weight's near face at 9,161.9.
