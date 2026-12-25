@@ -13,6 +13,7 @@ import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
 import { DOOR_HARDWARE_GROUP } from "./showcase-door-hardware";
+import { HOLLOW_METAL_GROUP, HOLLOW_METAL_HOLE_GROUP } from "./showcase-hollow-metal";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
 import { PLUG_CHECK_GROUP } from "./showcase-plug-check";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
@@ -72,6 +73,8 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     DIGGER_GROUP,
     BIG_MOVERS_GROUP,
     DOOR_HARDWARE_GROUP,
+    HOLLOW_METAL_GROUP,
+    HOLLOW_METAL_HOLE_GROUP,
   ],
 } as const;
 
