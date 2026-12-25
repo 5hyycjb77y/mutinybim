@@ -1,4 +1,4 @@
-import { connectorFit, levelElevationOf, partConnector, planHeadingDeg, resolveConnectors, worldConnector, type ConnectorFacing, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { connectorFit, levelElevationOf, partConnector, planHeadingDeg, worldConnector, type ConnectorFacing, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -114,7 +114,7 @@ export function partConnectorAt(ctx: ScriptContext, partId: string, connectorId:
     const { part, type } = placedPart(model, partId, "parts.connectorAt");
     const w = partConnector(part, type, connectorId);
     if (!w) {
-      const ids = resolveConnectors(type.definition, part.values).map((c) => c.id);
+      const ids = type.definition.connectors.map((c) => c.id);
       throw new ScriptRunError(`parts.connectorAt: ${part.mark || partId} has no connector "${connectorId}"; its connectors are ${ids.length > 0 ? ids.map((id) => `"${id}"`).join(", ") : "none"}.`);
     }
     const level = levelElevationOf(model.elements, part.levelId);

@@ -5,7 +5,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { SHOWCASE_PLUG_CHECK } from "@permitzip/bim-first-party/seed";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
-import { parts, runScript, sliceModel, units } from "../src";
+import { defineScript, parts, runScript, sliceModel, units } from "../src";
 import review from "../examples/equipment-interface-registration";
 
 const base: ModelState = {
@@ -78,6 +78,26 @@ test("it never pairs a part with itself, or guesses at a connector", async () =>
   expect(await report(fixture(), { ...values, host_connectors: "interface, interface" })).toMatchObject([{ label: "Nothing checked" }]);
   expect(await report(fixture(), { ...values, equipment_connectors: " , ", host_connectors: "" })).toMatchObject([{ label: "Nothing checked" }]);
 });
+test("an unsuccessful connector lookup cannot select the first port and pass", async () => {
+  const script = defineScript({
+    kind: "report", reads: { kinds: ["part", "part_type", "level"] }, parameters: {},
+    run(ctx) {
+      // An unchecked lookup in a user script can supply undefined at runtime.
+      const ports = new Map([["ok", "interface"]]);
+      for (const key of ["missing", "ok"]) {
+        const from = { partId: "equipment", connectorId: ports.get(key)! };
+        const to = { partId: "host", connectorId: "interface" };
+        ctx.report(key, parts.connectorFit(ctx, { from, to, facing: "same", within: units.mm(0.1), withinDeg: 1 }));
+      }
+    },
+  });
+  const out = await runScript(script, { slice: sliceModel(fixture(), script.manifest.reads), values: {}, scriptHash: "connector-lookup" });
+  expect(out.report).toMatchObject([
+    { label: "missing", value: { result: "unknown", reason: expect.stringContaining("connector ID") } },
+    { label: "ok", value: { result: "pass", turnedDeg: 0 } },
+  ]);
+});
+
 test("a blank keeps its place in the list, and is unknown", async () => {
   const model = fixture(), said = async (equipment_connectors: string, host_connectors: string) =>
     (await report(model, { ...values, equipment_connectors, host_connectors })).slice(1).map(({ label, value }) => [label, (value as { result?: string }).result]);
@@ -123,6 +143,12 @@ test("one connector whose formula has no value is unknown, and the run still ans
     { value: { plug: "divided", result: "unknown", reason: expect.stringContaining("Division by zero") } },
     { value: { plug: "fixed", result: "pass" } },
   ]);
+  const script = defineScript({
+    kind: "report", reads: review.manifest.reads, parameters: {},
+    run(ctx) { parts.connectorAt(ctx, "equipment", "missing"); },
+  });
+  await expect(runScript(script, { slice: sliceModel(model, script.manifest.reads), values: {}, scriptHash: "connector-list" }))
+    .rejects.toThrow(/no connector "missing"; its connectors are "fixed", "divided"/);
 });
 test("each answer names its plug, however long the part's mark is", async () => {
   const model = fixture(), part = model.elements["equipment"];

@@ -77,6 +77,7 @@ function poseOf(elements: ModelState["elements"], { elementId, port }: Connector
   if (level?.kind !== "level" || !Number.isFinite(level.elevationMm)) return `${name}'s level isn't in this model or has no height, so its height isn't known.`;
   const found = placedConnector(part, type, port);
   if (typeof found === "string") return `Connector "${port}" on ${name} can't be worked out: ${found}.`;
+  if (!found && (typeof port !== "string" || !port)) return `Give a connector ID on ${name}.`;
   if (!found) return `${name} has no connector "${port}".`;
   const { position, direction } = found;
   const placed = [part.position.x, part.position.y, part.offsetMm, position.x, position.y, position.z];

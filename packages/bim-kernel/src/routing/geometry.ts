@@ -98,6 +98,8 @@ export interface WorldConnector {
 }
 
 export function partConnector(part: PartInstance, type: PartTypeElement, connectorId: string): WorldConnector | null {
+  // An omitted filter resolves every connector. A failed ID lookup must never select the first one.
+  if (typeof connectorId !== "string" || !connectorId) return null;
   const c = resolveConnectors(type.definition, part.values, connectorId)[0];
   if (!c) return null;
   return worldConnector(part, c);
