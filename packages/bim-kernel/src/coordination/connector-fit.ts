@@ -78,9 +78,10 @@ function poseOf(elements: ModelState["elements"], { elementId, port }: Connector
   const found = placedConnector(part, type, port);
   if (typeof found === "string") return `Connector "${port}" on ${name} can't be worked out: ${found}.`;
   if (!found) return `${name} has no connector "${port}".`;
-  const { position, direction } = found, numbers = [part.position.x, part.position.y, part.offsetMm, part.rotationDeg, ...Object.values(position), ...Object.values(direction)];
-  if (!numbers.every(Number.isFinite) || Math.hypot(direction.x, direction.y, direction.z) === 0) return `Connector "${port}" on ${name} has no usable place or direction.`;
-  if ([part.position.x, part.position.y, part.offsetMm, level.elevationMm, ...Object.values(position)].some((v) => Math.abs(v) > FURTHEST_MM)) return `Connector "${port}" on ${name} is too far out to measure.`;
+  const { position, direction } = found;
+  const placed = [part.position.x, part.position.y, part.offsetMm, position.x, position.y, position.z];
+  if (![...placed, part.rotationDeg, direction.x, direction.y, direction.z].every(Number.isFinite) || Math.hypot(direction.x, direction.y, direction.z) === 0) return `Connector "${port}" on ${name} has no usable place or direction.`;
+  if ([...placed, level.elevationMm].some((v) => Math.abs(v) > FURTHEST_MM)) return `Connector "${port}" on ${name} is too far out to measure.`;
   return { atMm: { x: position.x + 0, y: position.y + 0, z: position.z + level.elevationMm }, direction: { x: direction.x + 0, y: direction.y + 0, z: direction.z + 0 } };
 }
 
