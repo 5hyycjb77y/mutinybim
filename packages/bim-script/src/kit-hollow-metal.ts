@@ -7,7 +7,7 @@ import { canonicalJson, unitSystemOf, type PartTypeDefinition } from "@permitzip
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onWorkingIfAny } from "./working";
+import { onWorkingIfAny, withWorkingEdits } from "./working";
 
 /**
  * building.hollowMetalFrame: one pressed-steel door frame and its leaf from one set of inputs, as part types: the
@@ -160,7 +160,7 @@ export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec)
   const saved = before.get(id), notes = [...detail.notes];
   // What this frame was made of until now, worked again from its own saved inputs.
   const had = saved && readHollowMetal(saved);
-  const hadPieces = new Set(had?.ok ? had.detail.pieces.map((piece) => typeIdOf(piece.mark.slice(had.detail.opening.mark.length + 1))) : []);
+  const hadPieces = new Map(had?.ok ? had.detail.pieces.map((piece) => [typeIdOf(piece.mark.slice(had.detail.opening.mark.length + 1)), piece.qty] as const) : []);
   const added = !saved ? [] : flats.filter(({ type }) => !before.has(type));
   // One it is made without now would stay on the cut list. Its id alone doesn't make a type this frame's.
   const left = HOLLOW_METAL_OPTIONAL_PIECES.map(typeIdOf).flatMap((type) => {
@@ -172,18 +172,28 @@ export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec)
     const was = before.get(typeId);
     return !was || canonicalJson(was) !== canonicalJson(definition);
   });
-  if (changed.length) ctx.edit({ type: "save_part_types", label: `Hollow metal frame ${mark}`, types: changed });
-  for (const { type, name } of left) {
-    if (!hadPieces.has(type)) {
-      notes.push(`${name} is left from an earlier frame with this id. Delete it, or a cut list still counts it.`);
-      continue;
+  const save = () => {
+    if (changed.length) ctx.edit({ type: "save_part_types", label: `Hollow metal frame ${mark}`, types: changed });
+    for (const { type, name } of left) {
+      if (!hadPieces.has(type)) {
+        notes.push(`${name} is left from an earlier frame with this id. Delete it, or a cut list still counts it.`);
+        continue;
+      }
+      const laid = ctx.model.ofKind("part").filter((part) => part.typeId === type);
+      // Someone may have placed one by hand, so each is named.
+      notes.push(`This frame no longer has a ${name}, so that piece was deleted${laid.length ? `, with every one placed (${laid.length}): ${laid.map((part) => part.mark || part.id).join(", ")}` : ""}.`);
+      ctx.edit({ type: "delete_elements", ids: [...laid.map((part) => part.id), type], policy: "disconnect" });
     }
-    const laid = ctx.model.ofKind("part").filter((part) => part.typeId === type);
-    // Someone may have placed one by hand, so each is named.
-    notes.push(`This frame no longer has a ${name}, so that piece was deleted${laid.length ? `, with every one placed (${laid.length}): ${laid.map((part) => part.mark || part.id).join(", ")}` : ""}.`);
-    ctx.edit({ type: "delete_elements", ids: [...laid.map((part) => part.id), type], policy: "disconnect" });
-  }
+  };
+  if (left.some(({ type }) => hadPieces.has(type))) withWorkingEdits(ctx, HELPER, save);
+  else save();
   for (const { mark: piece } of added) notes.push(`${piece} is new on this frame. Lay it flat too, or a cut list misses it.`);
+  for (const flat of flats) {
+    const previous = hadPieces.get(flat.type);
+    if (previous !== undefined && previous !== flat.qty && before.has(flat.type)) {
+      notes.push(`${flat.mark} changed from ${previous} to ${flat.qty} per frame. Adjust the flats already placed so the cut list counts the right number.`);
+    }
+  }
   const { size } = detail;
   return {
     opening: id, apart,

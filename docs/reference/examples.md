@@ -593,7 +593,7 @@ export default defineScript({
 });
 ```
 
-## A hollow metal door opening, from its inputs to the steel to cut
+## A hollow metal door frame, from door hand to bend lines and cut list
 
 Works out a synthetic pressed-steel door frame from a wall thickness, a hand, a face and a steel thickness, places it with its swinging door and again drawn apart, then changes the wall from 124 to 190 mm once so both follow. Cuts the wall to suit, lays every piece of steel out flat with its holes and bend lines, lists them in a cut list, and reports the profile, throat, blank and every prep. Sizes are typical, to check with the shop.
 
@@ -693,7 +693,7 @@ export default defineScript({
     const cutList = documents.schedule(ctx, {
       name: `Cut list, one ${MARK} frame`, classes: ["gen.generic_model"], itemize: false, sort: ["type_mark"],
       columns: ["type_mark", "count", "param.hm_piece", "param.hm_steel", "param.hm_width", "param.hm_length", "param.hm_mass"],
-      filters: [{ path: "family", op: "equals", value: "Hollow metal piece" }, { path: "type_mark", op: "contains", value: `${MARK}-` }],
+      filters: [{ path: "family", op: "equals", value: "Hollow metal piece" }, { path: "type_mark", op: "in", value: frame.pieces.map((piece) => piece.mark) }],
     });
 
     ctx.report(`One change, a ${size(firstWall)} mm wall to ${size(thickness)} mm`, { before: sizes(before), after: sizes(frame) });

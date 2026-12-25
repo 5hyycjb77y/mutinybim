@@ -20,6 +20,16 @@ it("cuts an end off, square or at 45 degrees", () => {
   expect([top(0), top(10)]).toEqual([expect.closeTo(80, 9), expect.closeTo(90, 9)]);
 });
 
+it("keeps only the corners of the new face between successive trims", () => {
+  let piece: ReturnType<typeof lessCut> = bar;
+  for (let z = 99; z >= 80; z--) {
+    if (!piece) throw new Error("lost the bar");
+    piece = lessCut(piece, box([-1, -1, z], [11, 11, 101]));
+    expect(piece?.points).toHaveLength(8);
+    expect(piece && aabbOfPoints(piece.points).max.z).toBeCloseTo(z, 9);
+  }
+});
+
 it("leaves nothing of a piece the cut swallows", () => {
   expect(lessCut(bar, box([-1, -1, -1], [11, 11, 101]))).toBeNull();
 });

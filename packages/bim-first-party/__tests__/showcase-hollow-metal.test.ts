@@ -169,7 +169,7 @@ it("lists only its own frame's pieces once another frame's are placed beside the
   };
   const own = listed(asDrawn());
   expect(own).toHaveLength(10);
-  const detail = hollowMetalDetail({ ...HOLLOW_METAL_DEFAULT, mark: "EX-HM7" });
+  const detail = hollowMetalDetail({ ...HOLLOW_METAL_DEFAULT, mark: "HM-1-A" });
   if (!detail.ok) throw new Error("no second frame");
   const second = hollowMetalPieceTypes(detail.detail);
   expect(second.length).toBeGreaterThan(0);

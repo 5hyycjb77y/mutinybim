@@ -66,7 +66,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
 import { profiledWallPieces } from "./geometry/wall-pieces";
-import { aabbOfPoints, boxConvex, growAabb, hullConvex, lessCut, loftConvex, p3, prismConvex, type Aabb, type Convex, type ConvexCorners, type P3 } from "./geometry/convex";
+import { aabbOfPoints, boxConvex, growAabb, hullConvex, lessCut, loftConvex, p3, planarHull, prismConvex, type Aabb, type Convex, type ConvexCorners, type P3 } from "./geometry/convex";
 
 type Elements = ModelState["elements"];
 
@@ -368,21 +368,7 @@ export function sweepWitnessPieces(state: SweepState, part: PartInstance, baseMm
 
 /** Convex hull of plan points (counter-clockwise). */
 export function convexHull2(points: ReadonlyArray<{ readonly x: number; readonly y: number }>): Array<{ x: number; y: number }> {
-  const pts = [...points].map((q) => ({ x: q.x, y: q.y })).sort((a, b) => a.x - b.x || a.y - b.y);
-  if (pts.length < 3) return pts;
-  const cross = (o: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const lower: Array<{ x: number; y: number }> = [];
-  for (const q of pts) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, q) <= 0) lower.pop();
-    lower.push(q);
-  }
-  const upper: Array<{ x: number; y: number }> = [];
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const q = pts[i]!;
-    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, q) <= 0) upper.pop();
-    upper.push(q);
-  }
-  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+  return planarHull(points.map(({ x, y }) => ({ x, y })));
 }
 
 /** A part's mounted feature primitives, or the reason they don't resolve. */

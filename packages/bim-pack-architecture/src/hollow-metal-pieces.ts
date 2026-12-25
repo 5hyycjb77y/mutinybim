@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { partDefinition, type PartModel3, type PartTypeDefinition, type ScheduleColumnDef, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
-import { HOLLOW_METAL_APART_MODEL, HOLLOW_METAL_DATA_PARAM } from "./hollow-metal-part";
+import { HOLLOW_METAL_APART_MODEL, HOLLOW_METAL_DATA_PARAM, HOLLOW_METAL_OPENING_MODEL } from "./hollow-metal-part";
 import type { HollowMetalDetail, HollowMetalMember, HollowMetalPiece, Pt } from "./hollow-metal";
 
 /**
@@ -17,8 +17,10 @@ export const HOLLOW_METAL_OPTIONAL_PIECES = ["P3"] as const;
 
 /** What a type made by this add-on is, read from what it carries inside: a person may rename the type or its family, and may call a parameter of their own `apart`. Null for any other type. */
 export function hollowMetalTypeIs(def: PartTypeDefinition): "opening" | "apart" | "piece" | null {
-  const has = (name: string) => [...def.typeParams, ...def.instanceParams].some((p) => p.name === name);
-  return has(HOLLOW_METAL_DATA_PARAM) ? "opening" : def.model?.id === HOLLOW_METAL_APART_MODEL ? "apart" : has(PIECE_PARAM) ? "piece" : null;
+  const has = (name: string) => def.typeParams.some((p) => p.name === name);
+  if (def.model?.id === HOLLOW_METAL_OPENING_MODEL && has(HOLLOW_METAL_DATA_PARAM)) return "opening";
+  if (def.model?.id === PIECE_MODEL && has(PIECE_PARAM)) return "piece";
+  return def.model?.id === HOLLOW_METAL_APART_MODEL ? "apart" : null;
 }
 
 export interface HollowMetalPieceType {
@@ -32,6 +34,7 @@ type Loop = readonly Pt[] | { readonly at: Pt; readonly r: number };
 type Sketch = PartModel3["sketches"][number];
 type PieceSymbol = PartModel3["symbols"][number];
 
+const PIECE_MODEL = "hollow_metal_piece";
 const PIECE_PARAM = "hm_piece";
 const STEEL = "part.hm_steel";
 const ALL_LEVELS: PieceSymbol["detailLevels"] = ["coarse", "medium", "fine"];
@@ -83,7 +86,7 @@ function pieceModel(detail: HollowMetalDetail, piece: HollowMetalPiece): PartMod
     : piece.holes;
   const bends = member?.bendLines ?? piece.bends.map((line, i) => ({ bend: i + 1, ...line }));
   return {
-    schema: 3, id: "hollow_metal_piece", referencePlanes: [], bodies: [], joints: [], closures: [], types: [],
+    schema: 3, id: PIECE_MODEL, referencePlanes: [], bodies: [], joints: [], closures: [], types: [],
     sketches: [outlineSketch([blank, ...holes]), ...(bends.length > 0 ? [bendSketch(bends)] : [])],
     profiles: [{ id: "steel", name: "Steel", sketch: "outline", outer: { edges: ["e0"] }, ...(holes.length > 0 ? { holes: holes.map((_, i) => ({ edges: [`e${i + 1}`] })) } : {}) }],
     features: [{ kind: "extrude", id: "sheet", name: piece.name, operation: "join", profile: "steel", start: 0, end: piece.steelMm, material: STEEL }],

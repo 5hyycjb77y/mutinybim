@@ -546,6 +546,10 @@ const WALK_SETTINGS = [["walkCourse", VIEW_WALK_COURSE_FEATURE, "walk course"], 
 /** Shared by writes, document restore and collaborative undo. Preserve settings
  * when only an unrelated field changes, even with an older peer connected. */
 export function documentRestoreRefusal(restored: BimElement, current: BimElement | undefined): string | null {
+  if (restored.kind === "drawing_item" && !restored.deleted && restored.dim?.style?.fixedUnits !== undefined && !peersReadStoredFeature(DIMENSION_FIXED_UNITS_FEATURE)) {
+    const previous = current?.kind === "drawing_item" && !current.deleted ? current.dim?.style?.fixedUnits : undefined;
+    if (previous !== restored.dim.style.fixedUnits) return "Update the model server and all open pages before restoring a dimension that keeps its own units.";
+  }
   if (restored.kind === "sheet" && !restored.deleted && restored.props) {
     return titleBlockSettingsRefusal(restored.props, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
   }

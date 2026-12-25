@@ -188,6 +188,28 @@ export function pointsInBand(piece: ConvexCorners, depth: (p: P3) => number, hal
   return out;
 }
 
+/** Counter-clockwise hull, retaining the source point at each projected corner. */
+export function planarHull<T extends { readonly x: number; readonly y: number }>(points: readonly T[]): T[] {
+  const pts = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (pts.length < 3) return pts;
+  const cross = (o: T, a: T, b: T) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  function chain(sorted: readonly T[]): T[] {
+    const side: T[] = [];
+    for (const q of sorted) {
+      while (side.length >= 2) {
+        const a = side.at(-2), b = side.at(-1);
+        if (!a || !b || cross(a, b, q) > 0) break;
+        side.pop();
+      }
+      side.push(q);
+    }
+    side.pop(); // The other chain starts at this end.
+    return side;
+  }
+  const lower = chain(pts);
+  return [...lower, ...chain(pts.reverse())];
+}
+
 /** The corners of each face of a loft, every face once: its two ends, then its sides. */
 function loftFaces({ points, topology }: ConvexCorners): readonly (readonly P3[])[] {
   const n = points.length / 2;
@@ -237,10 +259,20 @@ export function lessCut(piece: ConvexCorners, cut: ConvexCorners): ConvexCorners
   const points = piece.points.filter((p) => beyond(p) >= 0);
   if (points.length === piece.points.length) return piece;
   // Joining every corner kept to every corner lost crosses the plane inside the piece, and at each of its own edges.
-  for (const p of piece.points.filter((q) => beyond(q) >= 0)) {
-    for (const q of piece.points) if (beyond(q) < 0) points.push(add(p, scale(sub(q, p), beyond(p) / (beyond(p) - beyond(q)))));
+  // Only the rim of this section is needed. Passing interior crossings to the next cut would
+  // multiply the number of points at every trim. Project along the largest normal component.
+  const [nx, ny, nz] = [Math.abs(normal.x), Math.abs(normal.y), Math.abs(normal.z)];
+  const u = nx >= ny && nx >= nz ? "y" : "x";
+  const v = nz > nx && nz > ny ? "y" : "z";
+  const section: { x: number; y: number; point: P3 }[] = [];
+  const lost = piece.points.filter((q) => beyond(q) < 0);
+  for (const p of points) {
+    for (const q of lost) {
+      const point = add(p, scale(sub(q, p), beyond(p) / (beyond(p) - beyond(q))));
+      section.push({ x: point[u], y: point[v], point });
+    }
   }
-  return { points };
+  return { points: [...points.filter((p) => beyond(p) > 0), ...planarHull(section).map(({ point }) => point)] };
 }
 
 /** An upright prism over a convex plan outline (counter-clockwise or not), from z0 to z1. */
