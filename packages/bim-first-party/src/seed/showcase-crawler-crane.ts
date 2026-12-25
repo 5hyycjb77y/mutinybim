@@ -11,8 +11,8 @@ const printedId = "view-crawler-crane-printed";
 /** Samples, so the building's own schedules leave them out. */
 export const EXCLUDE_CRAWLER_CRANE = { path: "group_id", op: "not_equals", value: "group-crawler-crane" } as const;
 const groupId = EXCLUDE_CRAWLER_CRANE.value;
-/** Open ground north of G-451. The crane stands at 0, 0 of its own slab, facing up the page. */
-const origin = { x: 80_000, y: 640_000 };
+/** Open ground between G-453 and G-454, further from both than its boom reaches. The crane stands at 0, 0 of its own slab, facing up the page. */
+const origin = { x: 80_000, y: 720_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 export const CRANE_YARD = { origin, x: [-16_000, 18_000], y: [-9000, 24_000] } as const;
 
@@ -93,7 +93,7 @@ export function showcaseCrawlerCraneSheet(): readonly Command[] {
       cropBox: viewId === yardId ? walkBox : printBox,
     }, { type: "set_view_properties", viewId, props: { ...show, visualStyle, detailLevel: "fine" } }]),
     { type: "create_view", viewId: planId, name: "Crawler crane, plan", viewType: "floor_plan", crop: { min: at(x0 - 400, y0 - 400), max: at(x1 + 400, y1 + 400) }, props: { ...show, level: "Level 1", scale: 256 } },
-    { type: "create_sheet", sheetId, number: CRANE_SHEET_NUMBER, name: "CRAWLER CRANE", discipline: "general", group: "Coordination", sortOrder: 8460, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: CRANE_SHEET_NUMBER, name: "CRAWLER CRANE", discipline: "general", group: "Coordination", sortOrder: 8459, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-crawler-crane", ownerId: sheetId, at: { x: 22, y: 20 }, width: 312, textSize: 2.8,
       paragraphs: [
