@@ -328,7 +328,7 @@ class Rig {
       const uncarried = this.uncarried.get(mesh);
       if (!uncarried) return [];
       to.multiplyMatrices(sceneToFrame, uncarried);
-      return pieceBoxes(mesh.geometry).map((box) => box.clone().applyMatrix4(to));
+      return pieceBoxes(mesh.geometry, to);
     });
   }
 

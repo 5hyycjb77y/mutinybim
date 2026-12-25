@@ -118,7 +118,7 @@ function yard(things: Record<string, { readonly at: readonly [number, number]; r
   tick(0.6);
   const pose = () => play.said()?.drive?.pose ?? { xMm: NaN, yMm: NaN, headingDeg: NaN };
   return {
-    tick, pose, says: () => play.current()?.text ?? null, off: () => play.use(walk, camera) !== null && play.driving() === null,
+    tick, pose, /** The back of what is driven as it is drawn, millimetres ahead of where it was placed. */ tail: () => -play.root.children.reduce((box, mesh) => box.expandByObject(mesh, true), new THREE.Box3()).max.z * 1000, says: () => play.current()?.text ?? null, off: () => play.use(walk, camera) !== null && play.driving() === null,
     move: (id: string, x: number, y: number) => {
       const part = model.elements[asElementId(id)];
       if (part?.kind !== "part") throw new Error(`${id} should be a part`);
@@ -311,6 +311,27 @@ describe("driving in G-452's yard", () => {
     tick(1, "R");
     tick(1, "F", "W");
     expect(pose().xMm).toBeCloseTo(17_700, 1);
+  });
+
+  it.each([10, 30, 100])("lets a dumper that stands %i mm into a wall drive off from it, and stops it there when it comes back", (into) => {
+    const tail = yard({}, true, DUMPER).tail();
+    const { tick, pose, says } = yard({ WALL: { at: [0, tail + into - 150], type: boxType("Wall", [0, 0, 0, 6000, 300, 3000]) } }, true, DUMPER);
+    tick(1.2, "W");
+    expect(pose().xMm).toBeGreaterThan(2000);
+    expect(says()).toBeNull();
+    tick(0.8, "Space");
+    tick(6, "S");
+    // Its tail meets the face again, `into` ahead of where it was placed.
+    expect(pose().xMm).toBeCloseTo(into, 0);
+    expect(says()).toMatch(/meets WALL/);
+  });
+
+  it("doesn't let a truck out through the walls of a room drawn as one hollow box", () => {
+    // From inside, each wall is seen from the back too, but it is round all of the truck.
+    const { tick, pose } = yard(boxed("ROOM", [0, 0, -500, 12_000, 12_000, 4000]), false, { ...FORKLIFT, values: {} });
+    tick(5, "W");
+    expect(pose().xMm).toBeGreaterThan(3000);
+    expect(pose().xMm).toBeLessThan(6000);
   });
 
   it("stops a dumper at a barrier by its skip, not by the lip that leans out over it", () => {

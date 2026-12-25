@@ -16,14 +16,11 @@ export function hasTriangles(object: THREE.Object3D): boolean {
 
 /** A mesh in more pieces than this is taken whole. */
 const MAX_PIECES = 32;
-const MEASURED = new WeakMap<THREE.BufferGeometry, readonly THREE.Box3[]>();
+interface Piece { readonly box: THREE.Box3; /** Its corners, each once: x, y, z and the next. */ readonly corners: readonly number[] }
+const MEASURED = new WeakMap<THREE.BufferGeometry, readonly Piece[]>();
 
-/**
- * A box round each piece of a mesh that touches no other, in the mesh's own
- * frame. One round two forks would hold the gap between them, and what stands
- * in it. Worked out once for each geometry.
- */
-export function pieceBoxes(geometry: THREE.BufferGeometry): readonly THREE.Box3[] {
+/** Each piece of a mesh that touches no other. Worked out once for each geometry. */
+function piecesIn(geometry: THREE.BufferGeometry): readonly Piece[] {
   const known = MEASURED.get(geometry);
   if (known) return known;
   const position = geometry.getAttribute("position"), index = geometry.getIndex();
@@ -41,16 +38,42 @@ export function pieceBoxes(geometry: THREE.BufferGeometry): readonly THREE.Box3[
   const count = index?.count ?? corners.length;
   const cornerAt = (i: number) => corners[index ? index.getX(i) : i] ?? 0;
   for (let i = 0; i + 2 < count; i += 3) for (const k of [1, 2]) joined[root(cornerAt(i + k))] = root(cornerAt(i));
-  const pieces = new Map<number, THREE.Box3>();
+  const all = new Map<number, { readonly box: THREE.Box3; readonly corners: number[] }>();
+  const taken = new Set<number>();
   for (let i = 0; i < count; i++) {
-    const piece = root(cornerAt(i));
-    let box = pieces.get(piece);
-    if (!box) pieces.set(piece, box = new THREE.Box3());
-    box.expandByPoint(point.fromBufferAttribute(position, index ? index.getX(i) : i));
+    const corner = cornerAt(i);
+    if (taken.has(corner)) continue;
+    taken.add(corner);
+    const at = root(corner);
+    let piece = all.get(at);
+    if (!piece) all.set(at, piece = { box: new THREE.Box3(), corners: [] });
+    piece.box.expandByPoint(point.fromBufferAttribute(position, index ? index.getX(i) : i));
+    piece.corners.push(point.x, point.y, point.z);
   }
-  const boxes = pieces.size <= MAX_PIECES ? [...pieces.values()] : [[...pieces.values()].reduce((all, box) => all.union(box), new THREE.Box3())];
-  MEASURED.set(geometry, boxes);
-  return boxes;
+  const found = [...all.values()];
+  const pieces = found.length <= MAX_PIECES ? found : [{ box: found.reduce((round, { box }) => round.union(box), new THREE.Box3()), corners: found.flatMap(({ corners }) => corners) }];
+  MEASURED.set(geometry, pieces);
+  return pieces;
+}
+
+/**
+ * A box round each piece of a mesh that touches no other, in the frame that
+ * `to` takes the mesh to, or its own. One round two forks would hold the gap
+ * between them, and what stands in it. It is round the piece as it is turned
+ * there: a box round a turned box would stand out past a drum that only spins.
+ */
+export function pieceBoxes(geometry: THREE.BufferGeometry, to?: THREE.Matrix4): THREE.Box3[] {
+  if (!to) return piecesIn(geometry).map(({ box }) => box.clone());
+  const m = to.elements;
+  // With each axis along another, the turned box is no larger than what is in it.
+  const square = [0, 4, 8].every((column) => [0, 1, 2].filter((row) => Math.abs(m[column + row] ?? 0) > 1e-9).length === 1);
+  if (square) return piecesIn(geometry).map(({ box }) => box.clone().applyMatrix4(to));
+  const point = new THREE.Vector3();
+  return piecesIn(geometry).map(({ corners }) => {
+    const box = new THREE.Box3();
+    for (let i = 0; i < corners.length; i += 3) box.expandByPoint(point.fromArray(corners as number[], i).applyMatrix4(to));
+    return box;
+  });
 }
 
 /** One drawn triangle, with its corners in the scene. */
@@ -139,4 +162,30 @@ export function depthIn(box: THREE.Box3, a: THREE.Vector3, b: THREE.Vector3, c: 
   if (apart(AXIS.crossVectors(SIDES[0], SIDES[1]))) return 0;
   for (const side of SIDES) for (const axis of AXES) if (apart(AXIS.crossVectors(side, axis))) return 0;
   return least;
+}
+
+/** Rounding, or a gap where two faces don't quite meet, takes this little of what is all round. */
+const MOST_ROUND = 0.95;
+const TO_WORLD = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+
+/**
+ * Whether a place in the scene is within the solid a mesh is the outside of,
+ * however far from its faces. The faces go all the way round it there, seen
+ * from the back. In a hollow shell, or under an open sheet, they don't.
+ */
+export function solidRound(mesh: THREE.Mesh, at: THREE.Vector3): boolean {
+  const { geometry, matrixWorld } = mesh;
+  const position = geometry.getAttribute("position"), index = geometry.getIndex();
+  if (!position) return false;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  if (!geometry.boundingBox || !BOUNDS.copy(geometry.boundingBox).applyMatrix4(matrixWorld).containsPoint(at)) return false;
+  const [a, b, c] = TO_WORLD;
+  let round = 0;
+  for (let i = 0; i + 2 < (index?.count ?? position.count); i += 3) {
+    for (const [k, corner] of TO_WORLD.entries()) corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(matrixWorld).sub(at);
+    const [la, lb, lc] = [a.length(), b.length(), c.length()];
+    // How much of the view all round the triangle takes up, more than nothing from behind it.
+    round += 2 * Math.atan2(a.dot(AXIS.crossVectors(b, c)), la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb);
+  }
+  return round * Math.sign(matrixWorld.determinant()) > 4 * Math.PI * MOST_ROUND;
 }

@@ -6,7 +6,7 @@ import { handGrip, METRES } from "./walk-hold";
 import type { DriveStop } from "./walk-guard";
 import type { Cargo } from "./walk-load";
 import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
-import { depthIn, hasTriangles, trianglesIn, type DrawnTriangle } from "./walk-touch";
+import { depthIn, hasTriangles, solidRound, trianglesIn, type DrawnTriangle } from "./walk-touch";
 
 const MM = 0.001;
 /** A driven part rolls down this much at once, and more is an edge. A floor this much higher than where it was placed is still the one it stands on. */
@@ -211,6 +211,8 @@ export class DrivenPart {
    * still stand between two of its bodies. Infinity: every way out is deeper.
    */
   private readonly inside = new Map<THREE.Object3D, number>();
+  /** What the middle of some of its bodies was in when somebody got on, or when the model was last drawn, and which. */
+  private stoodIn = new Map<THREE.Object3D, ReadonlySet<number>>();
   /** What someone else put round some of its bodies, and which. */
   private readonly putRound = new Map<THREE.Object3D, ReadonlySet<number>>();
   /** What stopped it where it stands, for each way it was tried: 2 ahead, 1 round to the left, and less than zero the other way. */
@@ -339,6 +341,24 @@ export class DrivenPart {
     const [front, back] = [this.floorAt(this.state, this.front, 0, around), this.floorAt(this.state, this.back, 0, around)];
     this.floating = front === null || back === null;
     if (front !== null && back !== null) Object.assign(this.floor, { front, back });
+    this.stoodIn = this.middlesIn(around);
+  }
+
+  /**
+   * What holds the middle of a body, and of which. Something round all of the
+   * machine is a room, whose walls do stop it. Over a low body it stands up
+   * past what that rolls over.
+   */
+  private middlesIn(near: readonly THREE.Object3D[]): Map<THREE.Object3D, ReadonlySet<number>> {
+    const toScene = this.hereAt(this.state, this.drawn, new THREE.Matrix4());
+    const middles = this.pieces().map((body) => { const { box, over } = skin(body); return [box, ...(over ? [over] : [])].map((one) => one.getCenter(new THREE.Vector3()).applyMatrix4(toScene)); });
+    const out = new Map<THREE.Object3D, ReadonlySet<number>>();
+    // What holds some middles and not others has a face between them.
+    for (const mesh of new Set(trianglesIn([this.overall()], toScene.clone().invert(), near).map(({ mesh }) => mesh))) {
+      const held = middles.flatMap((at, i) => (at.every((one) => solidRound(mesh, one)) ? [i] : []));
+      if (held.length > 0 && held.length < middles.length) out.set(mesh, new Set(held));
+    }
+    return out;
   }
 
   /**
@@ -673,9 +693,20 @@ export class DrivenPart {
 
   /** Forget what was put in it once it is clear of that. */
   private comeClear(near: THREE.Object3D[]): void {
-    if (this.inside.size === 0 && this.putRound.size === 0) return;
-    const still = this.touched([skin(this.pieces().reduce((all, box) => all.union(box), new THREE.Box3())).box.expandByScalar(PLAY_M)], near);
-    for (const things of [this.inside, this.putRound]) for (const thing of things.keys()) if (!still.has(thing)) things.delete(thing);
+    const clear = (from: THREE.Box3, held: readonly Map<THREE.Object3D, unknown>[]) => {
+      if (held.every((things) => things.size === 0)) return;
+      const still = this.touched([from.expandByScalar(PLAY_M)], near);
+      for (const things of held) for (const thing of things.keys()) if (!still.has(thing)) things.delete(thing);
+    };
+    clear(skin(this.pieces().reduce((all, box) => all.union(box), new THREE.Box3())).box, [this.inside, this.putRound]);
+    clear(this.overall(), [this.stoodIn]);
+  }
+
+  /** The box round all of it, right out to its faces, over what it rolls over. */
+  private overall(): THREE.Box3 {
+    const all = this.pieces().reduce((round, box) => round.union(box), new THREE.Box3());
+    all.min.y = Math.min(Math.max(all.min.y, LOW_M), all.max.y);
+    return all;
   }
 
   /** Everything in these boxes where it last fitted. */
@@ -690,6 +721,8 @@ export class DrivenPart {
    * nothing drawn may come into a body on the way that wasn't in it before,
    * however thin either is, and what already was may go no deeper than it has
    * been. So what it touches never holds it there, or hides the rest from it.
+   * A thin body may be all of the way in, where it touches no face until it
+   * comes out through one (`comesOut`).
    */
   private comesInto(from: Stand, to: Stand, near: THREE.Object3D[], sent: readonly Sent[] = [], answered?: (piece: number, thing: DrawnTriangle) => boolean): Met | null {
     const [intoFrom, intoTo] = [this.sceneTo(from.pose, from.drawn), this.sceneTo(to.pose, to.drawn)];
@@ -749,8 +782,16 @@ export class DrivenPart {
     }
     // A control's look reaches further out, so its depths are no guide to rolling.
     if (keep) for (const [mesh, depth] of inMesh) this.putIn(mesh, depth);
-    const [first] = found;
-    if (swept && first && inMesh.size === 0 && this.inside.size === 0) return met(first, false, first.boxes[0] ?? 0);
+    const out = new Map<string, boolean>();
+    const leaves = (i: number, { mesh }: DrawnTriangle) => {
+      const key = `${i} ${mesh.id}`, known = out.get(key) ?? this.comesOut(from, i, mesh, (body) => skinAt(body, 0)?.box);
+      out.set(key, known);
+      return known;
+    };
+    if (swept && inMesh.size === 0 && this.inside.size === 0) {
+      for (const triangle of found) for (const i of triangle.boxes) if (!leaves(i, triangle)) return met(triangle, false, i);
+      return null;
+    }
     const apart = Math.min(LOOK_M, ...bodies.map((i) => { const own = skinAt(i, 1); return own ? Math.min(...own.box.getSize(SIZE).toArray()) : LOOK_M; }));
     const far = this.furthest(from, to, bodies);
     const looks = Math.min(MAX_LOOKS, Math.max(1, Math.ceil(far / apart)));
@@ -767,11 +808,21 @@ export class DrivenPart {
       for (const { triangle, most, into: bodies } of could) {
         for (const i of bodies) {
           const own = there.get(i);
-          if (own && deep(triangle, own, into) > most + SAME_M) return met(triangle, most > 0, i);
+          if (own && deep(triangle, own, into) > most + SAME_M && !leaves(i, triangle)) return met(triangle, most > 0, i);
         }
       }
     }
     return null;
+  }
+
+  /**
+   * Whether a body meets a face of this from the back: its middle was in there
+   * to begin with (`stoodIn`), and still is, so it is on its way out.
+   */
+  private comesOut(from: Stand, body: number, mesh: THREE.Mesh, boxAt: (body: number) => THREE.Box3 | undefined): boolean {
+    if (!this.stoodIn.get(mesh)?.has(body)) return false;
+    const box = boxAt(body);
+    return box !== undefined && solidRound(mesh, box.getCenter(new THREE.Vector3()).applyMatrix4(this.hereAt(from.pose, from.drawn, new THREE.Matrix4())));
   }
 
   /** The furthest any corner of these bodies goes on the way. */
