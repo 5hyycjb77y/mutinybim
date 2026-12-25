@@ -53,15 +53,26 @@ export function pieceBoxes(geometry: THREE.BufferGeometry): readonly THREE.Box3[
   return boxes;
 }
 
+/** One drawn triangle, with its corners in the scene. */
+export interface DrawnTriangle {
+  readonly mesh: THREE.Mesh;
+  readonly faceIndex: number;
+  readonly corners: readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  /** Which of the boxes it comes into, by place in the list. */
+  readonly boxes: readonly number[];
+}
+
 /**
- * The first drawn triangle that comes into any of these boxes, however thin
- * what it belongs to is and wherever it lies in the box. `sceneToBoxes` takes
- * the scene to the frame the boxes are square in. It answers as a ray would,
- * so whoever asks can name what it hit. Reads no triangle of a mesh whose own
- * bounds are clear of them all.
+ * Every drawn triangle that comes into any of these boxes, however thin what
+ * it belongs to is and wherever it lies in the box. `sceneToBoxes` takes the
+ * scene to the frame the boxes are square in. Reads no triangle of a mesh whose
+ * own bounds are clear of them all, and leaves out what only its own rays can
+ * tell the shape of (`hasTriangles`).
  */
-export function touchedBy(boxes: readonly THREE.Box3[], sceneToBoxes: THREE.Matrix4, near: readonly THREE.Object3D[]): THREE.Intersection | null {
-  if (boxes.length === 0) return null;
+export function trianglesIn(boxes: readonly THREE.Box3[], sceneToBoxes: THREE.Matrix4, near: readonly THREE.Object3D[]): DrawnTriangle[] {
+  const found: DrawnTriangle[] = [];
+  if (boxes.length === 0) return found;
+  const all = boxes.reduce((round, box) => round.union(box), new THREE.Box3());
   for (const object of near) for (const mesh of piecesOf(object)) {
     if (!isMesh(mesh)) continue;
     const { geometry, material } = mesh;
@@ -70,9 +81,9 @@ export function touchedBy(boxes: readonly THREE.Box3[], sceneToBoxes: THREE.Matr
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     if (!geometry.boundingBox) continue;
     const to = TO_BOXES.multiplyMatrices(sceneToBoxes, mesh.matrixWorld);
-    BOUNDS.copy(geometry.boundingBox).applyMatrix4(to);
-    const close = boxes.filter((box) => box.intersectsBox(BOUNDS));
-    if (close.length === 0) continue;
+    if (!all.intersectsBox(BOUNDS.copy(geometry.boundingBox).applyMatrix4(to))) continue;
+    const close = boxes.flatMap((box, i) => (box.intersectsBox(BOUNDS) ? [i] : []));
+    if (close.length === 0 || !hasTriangles(object)) continue;
     const index = geometry.getIndex();
     const first = Math.max(0, geometry.drawRange.start);
     const last = Math.min(index?.count ?? position.count, first + geometry.drawRange.count);
@@ -82,15 +93,50 @@ export function touchedBy(boxes: readonly THREE.Box3[], sceneToBoxes: THREE.Matr
       for (let i = Math.max(first, start); i + 2 < Math.min(last, start + count); i += 3) {
         for (const [k, corner] of CORNERS.entries()) corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(to);
         const { a, b, c } = TRIANGLE;
-        for (const box of close) {
-          const { min, max } = box;
+        const into = close.filter((n) => {
+          const box = boxes[n];
           // Most are nowhere near, and a corner that isn't a number is near nothing.
-          if (!(Math.min(a.x, b.x, c.x) <= max.x && Math.max(a.x, b.x, c.x) >= min.x && Math.min(a.y, b.y, c.y) <= max.y && Math.max(a.y, b.y, c.y) >= min.y
-            && Math.min(a.z, b.z, c.z) <= max.z && Math.max(a.z, b.z, c.z) >= min.z) || !box.intersectsTriangle(TRIANGLE)) continue;
-          return { distance: 0, point: TRIANGLE.getMidpoint(new THREE.Vector3()).applyMatrix4(sceneToBoxes.clone().invert()), object: mesh, faceIndex: Math.floor(i / 3) };
-        }
+          return box && Math.min(a.x, b.x, c.x) <= box.max.x && Math.max(a.x, b.x, c.x) >= box.min.x && Math.min(a.y, b.y, c.y) <= box.max.y && Math.max(a.y, b.y, c.y) >= box.min.y
+            && Math.min(a.z, b.z, c.z) <= box.max.z && Math.max(a.z, b.z, c.z) >= box.min.z && box.intersectsTriangle(TRIANGLE);
+        });
+        if (into.length === 0) continue;
+        const [p, q, r] = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(mesh.matrixWorld));
+        if (p && q && r) found.push({ mesh, faceIndex: Math.floor(i / 3), corners: [p, q, r], boxes: into });
       }
     }
   }
-  return null;
+  return found;
+}
+
+const SIDES = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)] as const;
+const AXIS = new THREE.Vector3();
+const MIDDLE = new THREE.Vector3();
+const HALF = new THREE.Vector3();
+
+/**
+ * How far a triangle is into a box: the least the box would have to move to be
+ * clear of it. Zero when they are apart or only touch. The corners are in the
+ * box's own frame.
+ */
+export function depthIn(box: THREE.Box3, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): number {
+  box.getCenter(MIDDLE);
+  box.getSize(HALF).multiplyScalar(0.5);
+  let least = Infinity;
+  const apart = (axis: THREE.Vector3): boolean => {
+    const long = axis.length();
+    // Two sides that run the same way, or a triangle with no area, say nothing here.
+    if (long < 1e-9) return false;
+    const reach = HALF.x * Math.abs(axis.x) + HALF.y * Math.abs(axis.y) + HALF.z * Math.abs(axis.z);
+    const [p, q, r, m] = [axis.dot(a), axis.dot(b), axis.dot(c), axis.dot(MIDDLE)];
+    least = Math.min(least, Math.min(m + reach - Math.min(p, q, r), Math.max(p, q, r) - (m - reach)) / long);
+    return least <= 0;
+  };
+  for (const axis of AXES) if (apart(axis)) return 0;
+  SIDES[0].subVectors(b, a);
+  SIDES[1].subVectors(c, b);
+  SIDES[2].subVectors(a, c);
+  if (apart(AXIS.crossVectors(SIDES[0], SIDES[1]))) return 0;
+  for (const side of SIDES) for (const axis of AXES) if (apart(AXIS.crossVectors(side, axis))) return 0;
+  return least;
 }

@@ -994,9 +994,10 @@ export class WalkPlay implements SharedDriving {
       }) : null;
       const next = met ? value + (free - value) * met.share : free;
       // Something is in its way, or its joints won't go there: it stays.
+      const were = driven.pieces();
       const goes = next !== value && rig.pose({ ...values, [control.param]: next });
       if (goes) this.fit(driven, rig);
-      const went = goes && driven.fitsHere(near);
+      const went = goes && driven.mayWork(were, near);
       if (went) {
         this.play.put(id, { [control.param]: next });
         this.loads.follow(id);
@@ -1063,7 +1064,7 @@ export class WalkPlay implements SharedDriving {
     }
     const id = this.host.partIdOf(against.hit);
     const what = id === null ? "something" : named(id);
-    return against.over ? `Stopped under ${what}` : `Stopped at ${what}. Moves can't say exactly where they touch`;
+    return against.side === "over" ? `Stopped under ${what}` : against.side === "under" ? `Stopped on ${what}` : `Stopped at ${what}. Moves can't say exactly where they touch`;
   }
 
   /** Someone else in the walk used a part: move it here too. Refused unless it is within their reach. */
