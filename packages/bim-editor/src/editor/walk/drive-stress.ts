@@ -147,7 +147,9 @@ export function paintStress(say: (reading: ArmReading | null) => void): DrivePai
       bodies: pictures,
       update(posed, level) {
         if (!level) return tell('On a slope: no reading')
-        if (undersideMm(posed.find(({ id }) => id === spec.load.body)) <= DOWN_MM) return tell('Weight is down: no reading')
+        const bottomMm = undersideMm(posed.find(({ id }) => id === spec.load.body))
+        if (!Number.isFinite(bottomMm)) return tell('Weight geometry is unavailable: no reading')
+        if (bottomMm <= DOWN_MM) return tell('Weight is down: no reading')
         const answer = solveArm(spec, posed)
         if ('noAnswer' in answer) return tell(`${answer.noAnswer}. No reading`)
         for (const picture of pictures) {

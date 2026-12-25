@@ -111,6 +111,31 @@ describe('the numbers', () => {
     expect(last()).toMatchObject({ none: words, links: [], rams: [], caveat: ARM_STRESS_CAVEAT })
   })
 
+  it('does not color an arm when the load body has no resolved geometry', () => {
+    const source = digger.model
+    if (!source || !('schema' in source) || source.schema !== 3) throw new Error('no digger bodies')
+    const weight = source.bodies.find(({ id }) => id === 'weight')
+    if (!weight?.features.length) throw new Error('no load features')
+    const definition: PartTypeDefinition = { ...digger, model: { ...source,
+      features: source.features.filter(({ id }) => !weight.features.includes(id)),
+      bodies: source.bodies.map((body) => body.id === 'weight' ? { ...body, features: [] } : body),
+    } }
+    // Unlike modelOf(), place this edited definition through the real command.
+    let model: ModelState = { modelId: 'stress', revision: 0 as ModelState['revision'], elements: {}, connections: [], settings: DEFAULT_SETTINGS }
+    for (const command of [{ type: 'create_level', levelId: 'L1', name: 'Level 1', elevationMm: 0 } as const, { type: 'place_part', partId: 'digger', typeId: 'digger-type', partType: definition, levelId: 'L1', position: { x: 0, y: 0 }, mark: 'DIGGER-1' } as const]) {
+      const result = withUpgradePolicy(() => true, () => executeCommand(model, command))
+      if (!result.ok) throw new Error(result.error.message)
+      model = result.model
+    }
+    const { painter, last } = driving(definition, model)
+    for (const pose of [REACHING, { ...REACHING, boom: -10 }]) {
+      const posed = partBodyPoses(definition, pose)
+      expect(posed.find(({ id }) => id === 'weight')?.drawnBounds).toHaveLength(0)
+      expect(painter?.update(posed, true)).toBe(false)
+      expect(last()).toMatchObject({ none: 'Weight geometry is unavailable: no reading', links: [], rams: [], caveat: ARM_STRESS_CAVEAT })
+    }
+  })
+
   it('leaves alone what has no arm, or a bad one, or is not there', () => {
     const arm = digger.behaviors?.find(({ kind }) => kind === 'struct.arm')
     const rest = digger.behaviors?.filter((behavior) => behavior !== arm) ?? []
