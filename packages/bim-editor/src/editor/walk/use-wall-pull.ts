@@ -11,9 +11,12 @@ export interface WalkEdit {
   submit(command: Parameters<SubmitCommand>[0], label: string, settled: (refused: string | null) => void): string | null
 }
 
-const READY = 'Press + or − to change this wall by 10 mm'
+const READY = 'Hold and pull toward you, or press + and −, to change this wall'
+const PULLING = 'Pull or push. Let go to save it, Esc to leave it as it was.'
+const WAIT = 'Still saving the last change. Try again in a moment.'
 const SAVED_MS = 6000
 const REFUSED_MS = 9000
+const DROPPED_MS = 3000
 
 /** Lets a walker change the wall under their finger. Returns what to tell them about it, "" for nothing. */
 export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): string {
@@ -21,11 +24,13 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
   useEffect(() => {
     if (!edit || !viewer.startWallPull) return
     let saving = false
+    let holding = false
     let over = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const rest = () => {
+      clearTimeout(timer)
       timer = undefined
-      setSaid(viewer.touchedWall() ? READY : '')
+      setSaid(holding ? PULLING : viewer.touchedWall() ? READY : '')
     }
     const say = (text: string, ms?: number) => {
       if (over) return
@@ -34,9 +39,25 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
       setSaid(text)
     }
     const stop = viewer.startWallPull({
+      // The next change is worked out from this one, so it waits to hear that this one held.
+      refuses(wallId, thicknessMm) {
+        if (saving) return WAIT
+        const change = edit.wall(wallId, thicknessMm)
+        return change.ok ? null : change.problems.join(' ')
+      },
+      pulling(problem) {
+        holding = true
+        say(problem ?? PULLING)
+      },
+      dropped(why) {
+        holding = false
+        if (saving) say(WAIT)
+        else if (why === null) rest()
+        else say(why, DROPPED_MS)
+      },
       edit(wallId, thicknessMm) {
-        // The next change is worked out from this one, so it waits to hear that this one held.
-        if (saving) return
+        holding = false
+        if (saving) return say(WAIT)
         const change = edit.wall(wallId, thicknessMm)
         if (!change.ok) return say(change.problems.join(' '), REFUSED_MS)
         const label = change.command.label ?? 'Wall thickness'
@@ -49,7 +70,7 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
         say(`Saving. ${label}.`)
       },
     })
-    const unhear = viewer.onWallTouch(() => { if (!saving && timer === undefined) rest() })
+    const unhear = viewer.onWallTouch(() => { if (!saving && !holding && timer === undefined) rest() })
     rest()
     return () => {
       over = true

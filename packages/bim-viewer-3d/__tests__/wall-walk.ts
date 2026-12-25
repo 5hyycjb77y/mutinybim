@@ -1,4 +1,5 @@
 /** Someone who stands by walls in the whole viewer, with no graphics card. The test file mocks three and Fragments as `headless-viewer.ts` says. */
+import * as THREE from "three";
 import { DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import { ModelViewer3D } from "../src/viewer";
 import type { WallTouch, WristText } from "../src/walk-wrist";
@@ -45,8 +46,9 @@ export function walkIn(at: Plan, to: Plan, unitSystem: UnitSystem, ...built: rea
   viewer.onWallTouch((touch) => heard.push(touch));
   const inside = viewer as unknown as {
     walkUse: { wrist: { text: WristText | null }; hands: { hands: readonly { busy(): boolean }[] } };
-    gameWalk: { pose(): { readonly x: number; readonly z: number; readonly yaw: number }; adopt(pose: object): void };
-    ghostRoot: { children: readonly unknown[] };
+    gameWalk: { pose(): { readonly x: number; readonly z: number; readonly yaw: number; readonly pitch: number }; adopt(pose: object): void };
+    ghostRoot: THREE.Group;
+    renderer: { domElement: HTMLCanvasElement };
   };
   pass(1);
   return {
@@ -54,10 +56,17 @@ export function walkIn(at: Plan, to: Plan, unitSystem: UnitSystem, ...built: rea
     text: () => inside.walkUse.wrist.text,
     /** Which hands are on something: left, right. */
     hands: () => inside.walkUse.hands.hands.map((hand) => hand.busy()),
+    canvas: inside.renderer.domElement,
+    /** The box round what is only tried, in plan millimeters. Null for nothing. */
+    tried: () => {
+      const { min, max } = new THREE.Box3().setFromObject(inside.ghostRoot);
+      return min.z > max.z ? null : { from: -max.z * 1000, to: -min.z * 1000 };
+    },
     ghosts: () => inside.ghostRoot.children.length,
     stand: (next: Plan, seconds = 1) => { inside.gameWalk.adopt({ ...inside.gameWalk.pose(), x: next[0] / 1000, z: -next[1] / 1000 }); pass(seconds); },
     /** Where they stand, in plan. */
     at: () => { const { x, z } = inside.gameWalk.pose(); return { x: x * 1000, y: -z * 1000 }; },
+    head: () => { const { yaw, pitch } = inside.gameWalk.pose(); return [yaw, pitch]; },
     walk: (code: string, seconds: number) => {
       window.dispatchEvent(new KeyboardEvent("keydown", { code }));
       pass(seconds);

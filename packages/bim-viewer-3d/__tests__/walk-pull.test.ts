@@ -11,9 +11,35 @@ afterEach(leave);
 function editing(...place: Parameters<typeof walkIn>) {
   const me = walkIn(...place);
   const edits: [string, number][] = [];
-  const stop = me.viewer.startWallPull({ edit: (id, mm) => edits.push([id, mm]) });
-  return { ...me, edits, stop };
+  /** What they were told while they pulled: a problem, or null. */
+  const pulls: (string | null)[] = [];
+  const drops: (string | null)[] = [];
+  const stop = me.viewer.startWallPull({
+    edit: (id, mm) => edits.push([id, mm]),
+    refuses: (_, mm) => (mm > 320 ? "Too thick for its frame." : null),
+    pulling: (problem) => pulls.push(problem),
+    dropped: (why) => drops.push(why),
+  });
+  const at = { x: 0, y: 0 };
+  const mouse = (type: string, on: EventTarget, buttons: number) => on.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, clientX: at.x, clientY: at.y }));
+  return {
+    ...me, edits, pulls, drops, stop,
+    hold: () => mouse("mousedown", me.canvas, 1),
+    /** Move the pointer by this many pixels, held. */
+    drag: (right: number, down: number) => {
+      for (let n = 0; n < 10; n++) {
+        at.x += right / 10;
+        at.y += down / 10;
+        mouse("mousemove", me.canvas, 1);
+        me.pass(1 / 60);
+      }
+    },
+    letGo: () => { mouse("mouseup", me.canvas, 0); me.pass(0.1); },
+  };
 }
+const TAG = walkGameSchema.parse({
+  version: 1, title: "Tag", bindings: { levels: { floor: "L1" }, places: { start: { level: "floor", x: 0, y: 0, turnDeg: 90 } } }, roles: [{ id: "it", name: "It", start: "start" }],
+});
 const press = (code: string, more: KeyboardEventInit = {}, on: EventTarget = window) => {
   const event = new KeyboardEvent("keydown", { code, bubbles: true, cancelable: true, ...more });
   on.dispatchEvent(event);
@@ -52,9 +78,7 @@ it("leaves + and - alone with no wall in reach, in a browser shortcut, in a fiel
 
 it("is out of a player's hands: a game keeps them, and leaving the walk ends it", () => {
   const me = editing([0, 0], [0, 5000], "metric", AHEAD);
-  const game = me.viewer.startWalkGame(walkGameSchema.parse({
-    version: 1, title: "Tag", bindings: { levels: { floor: "L1" }, places: { start: { level: "floor", x: 0, y: 0, turnDeg: 90 } } }, roles: [{ id: "it", name: "It", start: "start" }],
-  }), () => {});
+  const game = me.viewer.startWalkGame(TAG, () => {});
   press("Equal");
   me.pass(1);
   expect(me.viewer.touchedWall()).toBeNull();
@@ -83,4 +107,144 @@ it.each([["in front of", 0, 1], ["behind", 1424, -1]])("moves someone who stands
   expect(Math.abs(at.y - (face - away * 320))).toBeLessThan(250);
   me.walk("KeyS", 0.5);
   expect(Math.hypot(me.at().x - at.x, me.at().y - at.y)).toBeGreaterThan(500);
+});
+
+it("pulls only a ghost, both ways from the center line, and asks for one edit on letting go", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  const head = me.head();
+  me.hold();
+  me.drag(0, 132);
+  expect(me.edits).toEqual([]);
+  expect(me.text()).toEqual({ over: "Proposed", main: "190 mm", under: "now 124 mm", proposed: true });
+  expect(me.tried()?.from).toBeCloseTo(712 - 95, 0);
+  expect(me.tried()?.to).toBeCloseTo(712 + 95, 0);
+  expect(me.viewer.touchedWall()?.thicknessMm).toBe(124);
+  expect(me.head()).toEqual(head);
+  // Pushed back past where it was, it gets thinner.
+  me.drag(0, -152);
+  expect(me.text()?.main).toBe("114 mm");
+  me.drag(0, 152);
+  me.letGo();
+  expect(me.edits).toEqual([["w", 190]]);
+  expect(me.tried()).toBeNull();
+  expect(me.text()).toMatchObject({ main: "124 mm", proposed: false });
+  // Their head is their own again.
+  me.canvas.dispatchEvent(new MouseEvent("mousedown", { button: 2 }));
+  me.turn(0.3);
+  expect(me.edits).toHaveLength(1);
+});
+
+it("goes the way the face looks: a wall seen along its length is pulled sideways", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  // Looking 60 degrees to the left of square: the wall's face looks mostly to their left.
+  me.turn(Math.PI / 3);
+  expect(me.viewer.touchedWall()?.wallId).toBe("w");
+  me.hold();
+  me.drag(-100, 0);
+  expect(me.text()?.main).toBe("168 mm");
+  me.drag(100, 0);
+  me.drag(0, 100);
+  expect(me.text()?.main).toBe("150 mm");
+  me.letGo();
+  expect(me.edits).toEqual([["w", 150]]);
+});
+
+it("says at the wrist and in words when a size won't do, and goes on pulling", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  me.hold();
+  me.drag(0, 400);
+  expect(me.text()).toMatchObject({ over: "Not possible", main: "324 mm", proposed: true });
+  expect(me.pulls.at(-1)).toBe("Too thick for its frame.");
+  me.drag(0, -8);
+  expect(me.text()).toMatchObject({ over: "Proposed", main: "320 mm" });
+  expect(me.pulls.at(-1)).toBeNull();
+});
+
+it("lets go on Esc with nothing changed, and only the next Esc leaves the walk", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  me.hold();
+  me.drag(0, 60);
+  const escape = () => press("Escape", { key: "Escape" });
+  expect(escape().defaultPrevented).toBe(true);
+  me.pass(0.1);
+  expect(me.viewer.gameWalking()).toBe(true);
+  expect(me.tried()).toBeNull();
+  expect(me.text()).toMatchObject({ main: "124 mm", proposed: false });
+  const head = me.head();
+  me.drag(40, 40);
+  expect(me.head()).toEqual(head);
+  me.letGo();
+  expect(me.edits).toEqual([]);
+  expect(me.drops).toEqual(["Left as it was."]);
+  escape();
+  expect(me.viewer.gameWalking()).toBe(false);
+});
+
+it("lets go when the browser takes the pointer back, when the window loses them, and when they walk off", () => {
+  let held: Element | null = null;
+  Object.defineProperty(document, "pointerLockElement", { configurable: true, get: () => held });
+  try {
+    const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+    const lock = (on: boolean) => { held = on ? me.canvas : null; document.dispatchEvent(new Event("pointerlockchange")); };
+    const travel = (movementX: number, movementY: number) => { document.dispatchEvent(Object.assign(new MouseEvent("mousemove", { buttons: 1 }), { movementX, movementY })); me.pass(1 / 60); };
+    lock(true);
+    const head = me.head();
+    me.hold();
+    travel(0, 132);
+    expect(me.text()).toMatchObject({ main: "190 mm", proposed: true });
+    expect(me.head()).toEqual(head);
+    // Esc never reaches a page that holds the pointer. It just loses it.
+    lock(false);
+    me.letGo();
+    lock(true);
+    me.hold();
+    travel(0, 132);
+    window.dispatchEvent(new Event("blur"));
+    me.letGo();
+    me.hold();
+    travel(0, 132);
+    me.stand([0, -1200], 0.1);
+    me.letGo();
+    expect(me.edits).toEqual([]);
+    expect(me.drops).toHaveLength(3);
+    expect(me.tried()).toBeNull();
+    expect(me.viewer.gameWalking()).toBe(true);
+    travel(50, 0);
+    expect(me.head()).not.toEqual(head);
+  } finally {
+    Reflect.deleteProperty(document, "pointerLockElement");
+  }
+});
+
+it("takes a click for a click, and an end or a wall that goes for nothing to pull", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  me.hold();
+  me.letGo();
+  expect(me.drops).toEqual([null]);
+  me.hold();
+  me.drag(0, 60);
+  me.edit({ type: "delete_elements", ids: ["w"], policy: "cascade" });
+  me.pass(0.1);
+  me.letGo();
+  expect(me.edits).toEqual([]);
+  expect(me.tried()).toBeNull();
+  leave();
+  const end = editing([0, 0], [0, 5000], "metric", wall("e", [0, 650], [0, 4000], 300));
+  expect(end.viewer.touchedWall()?.side).toBe("edge");
+  end.hold();
+  end.drag(0, 60);
+  end.letGo();
+  expect(end.drops).toEqual(["Take hold of a side of the wall to pull it."]);
+  expect(end.edits).toEqual([]);
+});
+
+it("drops a pull when a game starts", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  me.hold();
+  me.drag(0, 60);
+  me.viewer.startWalkGame(TAG, () => {});
+  me.pass(0.1);
+  me.letGo();
+  expect(me.edits).toEqual([]);
+  expect(me.tried()).toBeNull();
 });

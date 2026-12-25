@@ -1104,6 +1104,7 @@ export class ModelViewer3D {
       if (this.gameWalk.step(delta)) this.renderDirty = true;
       if (this.walkEffects.reading) this.inModel(() => this.walkEffects.step());
       if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
+      this.wallPull?.step();
       if (this.walkUse?.step(delta)) this.renderDirty = true;
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
@@ -4140,7 +4141,13 @@ export class ModelViewer3D {
   /** Let the walker change the wall under their finger, for someone who may edit the model. Returns a stop. */
   startWallPull(editor: WallEditor): () => void {
     this.wallPull?.dispose();
-    const pull = new WallPull({ touched: () => (this.gameRun ? null : this.touchedWall()) }, editor);
+    const pull = new WallPull({
+      canvas: this.renderer.domElement,
+      camera: this.perspective,
+      touched: () => (this.gameRun ? null : this.touchedWall()),
+      propose: (proposal) => { this.proposeWall(proposal); },
+      grab: (hand) => this.gameWalk.grab(hand),
+    }, editor);
     this.wallPull = pull;
     return () => {
       pull.dispose();

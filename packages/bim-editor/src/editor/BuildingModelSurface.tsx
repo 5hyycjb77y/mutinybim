@@ -1544,7 +1544,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const walkEdit = useMemo(() => canEdit ? {
     wall: (wallId: string, thicknessMm: number) => {
       const model = currentModel()
-      return model ? hollowMetalWallChange(model, wallId, thicknessMm) : { ok: false as const, problems: ['The model is still loading.'] }
+      // In millimeters, as they pull and as the shop drawing prints.
+      return model ? hollowMetalWallChange(model, wallId, thicknessMm, 'metric') : { ok: false as const, problems: ['The model is still loading.'] }
     },
     submit: (command: Parameters<SubmitCommand>[0], label: string, settled: Settled) => {
       const session = sessionRef.current

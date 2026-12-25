@@ -109,8 +109,9 @@ function OnFoot({ viewer, walk: { me, view }, edit }: Pick<Props, 'walk'> & { re
       <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
         <div className="relative">
           <div className="size-1.5 rounded-full border border-black/70 bg-white shadow" />
+          {/* A wall's words go over the aim: the finger on it is below. */}
           {said && (
-            <div role="status" data-testid="walk-use-hint" className={cn('absolute left-1/2 top-20 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow', !hint.text && 'max-w-md')}>
+            <div role="status" data-testid="walk-use-hint" className={cn('absolute left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow', hint.text ? 'top-20' : 'bottom-16 max-w-md')}>
               {hint.usable && <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd>}<span>{said}</span>
             </div>
           )}
