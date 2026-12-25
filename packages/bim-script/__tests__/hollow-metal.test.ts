@@ -6,7 +6,7 @@
  */
 // SPDX-License-Identifier: Apache-2.0
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, openingWrapOf, withUpgradePolicy, type Command, type ModelState, type PartInstance, type PartTypeElement, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, openingWrapOf, partDefinition, withUpgradePolicy, type Command, type ModelState, type PartInstance, type PartTypeElement, type Revision } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { readHollowMetal } from "@permitzip/bim-pack-architecture";
@@ -111,7 +111,7 @@ it("deletes a piece the frame no longer has, with what was laid out of it, and s
   expect(info?.notes.join()).not.toMatch(/deleted|is new/);
   const without = await exec(first.model, frame({ closer: false }, false));
   expect(info?.pieces.map((p) => p.mark)).not.toContain("HM-1-P3");
-  expect(info?.notes).toEqual(expect.arrayContaining([expect.stringMatching(/^This frame no longer has a .*P3.*, so that piece was deleted, with 1 laid flat\.$/)]));
+  expect(info?.notes).toEqual(expect.arrayContaining([expect.stringMatching(/^This frame no longer has a .*P3.*, so that piece was deleted, with every one placed \(1\): HM-1-P3\.$/)]));
   expect(partsOf(first.model).filter((p) => p.mark === "HM-1-P3")).toHaveLength(1);
   expect(partsOf(without.model).map((p) => p.mark).sort()).toEqual(info?.pieces.map((p) => p.mark).sort());
   expect(typesOf(without.model).map((t) => t.id).sort()).toEqual(["hm", "hm-apart", ...(info?.pieces ?? []).map((p) => p.type)].sort());
@@ -121,6 +121,68 @@ it("deletes a piece the frame no longer has, with what was laid out of it, and s
   const back = await exec(without.model, frame({}, false));
   expect(typesOf(back.model).map((t) => t.id)).toContain("hm-p3");
   expect(info?.notes).toContain("HM-1-P3 is new on this frame. Lay it flat too, or a cut list misses it.");
+});
+
+/** A shelf of a person's own, saved under an id a frame might use. */
+const shelf = (typeId: string): readonly Command[] => [
+  { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+  { type: "place_part", partId: "shelf", typeId, levelId: "L1", position: { x: 9000, y: 0 }, mark: "SHELF", partType: partDefinition("My shelf", {
+    typeName: "Shelf P3", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], tagFields: ["mark"],
+    geometry: [{ kind: "box", center: [0, 0, 10], size: [600, 300, 20] }], symbol: [{ kind: "rect", center: [0, 0], size: [600, 300] }], source: { kind: "builtin", libraryVersion: "test" },
+  }) },
+];
+
+it("leaves alone a type that isn't this frame's own piece, whatever its id", async () => {
+  // A person's own shelf, before the frame is first made and after.
+  const own = apply(metric(), shelf("hm-p3"));
+  const make = (id: string, mark: string, spec: Partial<HollowMetalFrameSpec> = {}, place = false) => layout((ctx, level) => {
+    const made = building.hollowMetalFrame(ctx, { id, mark, ...spec });
+    if (place) equipment.place(ctx, { level, type: made.opening, mark, at: { x: mm(0), y: mm(0) } });
+  });
+  const first = await exec(own, make("hm", "HM-1", { closer: false }));
+  const again = await exec(first.model, make("hm", "HM-1", { closer: false, wall: mm(190) }));
+  for (const { model } of [first, again]) expect([model.elements["hm-p3"], model.elements["shelf"]]).toEqual([own.elements["hm-p3"], own.elements["shelf"]]);
+  // Another whole door.
+  const door = await exec(apply(first.model, [{ type: "delete_elements", ids: ["shelf", "hm-p3"], policy: "disconnect" }]), make("hm-p3", "HM-2", {}, true));
+  const both = await exec(door.model, make("hm", "HM-1", { closer: false, wall: mm(190) }));
+  expect(openingIn(both.model, "hm-p3").opening.mark).toBe("HM-2");
+  expect(partsOf(both.model).map((p) => p.mark)).toEqual(["HM-2"]);
+  // With its closer the frame needs that id for a plate, and it won't write over what has it.
+  await expect(exec(own, make("hm", "HM-1"))).rejects.toThrow('the part type "hm-p3" is already Shelf P3, and this frame would write over it. Give the frame another `id`.');
+  await expect(exec(both.model, make("hm", "HM-1"))).rejects.toThrow('"hm-p3" is already HM-2');
+});
+
+it("names every plate it deletes, and deletes none for a frame it is making new", async () => {
+  let info: HollowMetalFrameInfo | undefined;
+  const frame = (closer: boolean, marks: readonly string[] = []) => layout((ctx, level) => {
+    info = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", closer });
+    for (const mark of marks) equipment.place(ctx, { level, type: "hm-p3", mark, at: { x: mm(0), y: mm(5000) } });
+  });
+  const first = await exec(metric(), frame(true, ["HM-1-P3", "SPARE, KEEP"]));
+  await exec(first.model, frame(false));
+  expect(info?.notes.find((note) => note.includes("deleted"))).toMatch(/with every one placed \(2\): HM-1-P3, SPARE, KEEP\.$/);
+  const alone = apply(first.model, [{ type: "delete_elements", ids: ["hm"], policy: "disconnect" }]);
+  const anew = await exec(alone, frame(false));
+  expect(partsOf(anew.model)).toHaveLength(2);
+  expect(info?.notes).toContainEqual(expect.stringMatching(/P3.* is left from an earlier frame with this id\. Delete it, or a cut list still counts it\.$/));
+});
+
+it("refuses a script that doesn't read the part types, before it takes a frame for a new one", async () => {
+  const { model } = await exec(metric(), layout((ctx) => { building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1" }); }));
+  const blind = defineScript({ kind: "layout", parameters: {}, reads: { kinds: ["wall"] }, run(ctx) { building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", closer: false }); } });
+  await expect(exec(model, blind)).rejects.toThrow('Add "part_type" to reads.kinds');
+});
+
+it("clashes with a wall too thick for it, whatever throat is typed over its own", async () => {
+  const { model } = await exec(empty(), layout((ctx, level) => {
+    const frame = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1" }), y = frame.wallCenter;
+    const wall = building.wall(ctx, { level, from: { x: mm(-1500), y }, to: { x: mm(1500), y }, thickness: mm(400), height: mm(3000) });
+    building.wallOpening(ctx, { wall, along: mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: mm(0) });
+    equipment.place(ctx, { level, type: frame.opening, mark: "HM-1", at: { x: mm(0), y: mm(0) } });
+  }));
+  expect(clashes(model)).toEqual([expect.stringMatching(/^clash-hard: .*has a throat of/)]);
+  const typed = apply(model, [{ type: "set_parameters", id: "hm", scope: "type", values: { opening_wrap_throat: 500 } }]);
+  expect(clashes(typed)).toEqual([expect.stringMatching(/^clash-hard: /)]);
 });
 
 it("stands in the wall and the hole it asks for with no clash, whatever its size and hand", async () => {

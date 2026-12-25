@@ -69,4 +69,4 @@ export {
   type HollowMetalResult, type HollowMetalSize, type MemberId, type ProfileBend, type ProfileFace,
 } from "./hollow-metal";
 export { HOLLOW_METAL_BODY, HOLLOW_METAL_DATA_PARAM, HOLLOW_METAL_FRAME_GROUP, hollowMetalApartType, hollowMetalOpeningType, readHollowMetal } from "./hollow-metal-part";
-export { HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_OPTIONAL_PIECES, HOLLOW_METAL_PIECE_GROUP, hollowMetalPieceTypes, type HollowMetalPieceType } from "./hollow-metal-pieces";
+export { HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_OPTIONAL_PIECES, HOLLOW_METAL_PIECE_GROUP, hollowMetalPieceTypes, hollowMetalTypeIs, type HollowMetalPieceType } from "./hollow-metal-pieces";

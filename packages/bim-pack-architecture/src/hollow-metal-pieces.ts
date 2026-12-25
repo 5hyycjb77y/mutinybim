@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { partDefinition, type PartModel3, type PartTypeDefinition, type ScheduleColumnDef, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
+import { HOLLOW_METAL_APART_PARAM, HOLLOW_METAL_DATA_PARAM } from "./hollow-metal-part";
 import type { HollowMetalDetail, HollowMetalMember, HollowMetalPiece, Pt } from "./hollow-metal";
 
 /**
@@ -14,6 +15,12 @@ export const HOLLOW_METAL_PIECE_GROUP = "Hollow metal piece";
 /** What a frame can be made without: the end of each one's mark. */
 export const HOLLOW_METAL_OPTIONAL_PIECES = ["P3"] as const;
 
+/** What a type made by this add-on is, read from the parameters it carries: a person may rename the type or its family. Null for any other type. */
+export function hollowMetalTypeIs(def: PartTypeDefinition): "opening" | "apart" | "piece" | null {
+  const has = (name: string) => [...def.typeParams, ...def.instanceParams].some((p) => p.name === name);
+  return has(HOLLOW_METAL_DATA_PARAM) ? "opening" : has(HOLLOW_METAL_APART_PARAM) ? "apart" : has(PIECE_PARAM) ? "piece" : null;
+}
+
 export interface HollowMetalPieceType {
   readonly mark: string;
   readonly qty: number;
@@ -25,6 +32,7 @@ type Loop = readonly Pt[] | { readonly at: Pt; readonly r: number };
 type Sketch = PartModel3["sketches"][number];
 type PieceSymbol = PartModel3["symbols"][number];
 
+const PIECE_PARAM = "hm_piece";
 const STEEL = "part.hm_steel";
 const ALL_LEVELS: PieceSymbol["detailLevels"] = ["coarse", "medium", "fine"];
 /** Bend numbers, tall enough to read at the 1:6 a jamb's blank is drawn at. */
@@ -105,8 +113,8 @@ export function hollowMetalPieceTypes(detail: HollowMetalDetail): readonly Hollo
       typeMark: piece.mark,
       category: "generic",
       description: piece.member ? `${piece.name}, flat, before it is folded. Visible side up.` : piece.bends.length > 0 ? `${piece.name}, flat, before it is folded.` : `${piece.name}, flat.`,
-      typeParams: [{ name: "hm_piece", label: "Piece", kind: "text", maxLength: 80 }, ...NUMBERS.map(({ name, label }) => ({ name, label, kind: "number" as const }))],
-      typeValues: { hm_piece: piece.name, ...Object.fromEntries(NUMBERS.map(({ name, of }) => [name, shown(of(piece))])) },
+      typeParams: [{ name: PIECE_PARAM, label: "Piece", kind: "text", maxLength: 80 }, ...NUMBERS.map(({ name, label }) => ({ name, label, kind: "number" as const }))],
+      typeValues: { [PIECE_PARAM]: piece.name, ...Object.fromEntries(NUMBERS.map(({ name, of }) => [name, shown(of(piece))])) },
       instanceParams: [],
       connectors: [],
       geometry: [],
@@ -128,7 +136,7 @@ export const HOLLOW_METAL_CUT_LIST: ScheduleDefinitionV2 = {
   columns: [
     column("type_mark", "MARK"),
     column("count", "QTY"),
-    column("param.hm_piece", "PIECE"),
+    column(`param.${PIECE_PARAM}`, "PIECE"),
     column("param.hm_steel", "STEEL (mm)", 1),
     column("param.hm_width", "WIDTH (mm)", 2),
     column("param.hm_length", "LENGTH (mm)", 1),

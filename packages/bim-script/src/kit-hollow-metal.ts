@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes,
+  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes, hollowMetalTypeIs,
   type FaceId, type HollowMetalHand, type HollowMetalOpening, type HollowMetalPrep,
 } from "@permitzip/bim-pack-architecture";
-import { canonicalJson, unitSystemOf, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { canonicalJson, unitSystemOf, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -37,7 +37,7 @@ export interface HollowMetalFrameSpec {
   readonly throat?: Measure;
   /** False leaves out the plate a closer screws to, for a frame too shallow to hold one. Default true. */
   readonly closer?: boolean;
-  /** Use it again to change this frame: every one placed follows, and a piece it no longer has is deleted with its flats. Sizes left out go back to their defaults. */
+  /** Use it again to change this frame: every one placed follows, and a piece it no longer has is deleted with every one placed, and `notes` names them. Sizes left out go back to their defaults. */
   readonly id?: string;
 }
 
@@ -151,24 +151,34 @@ export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec)
     { typeId: apart, definition: hollowMetalApartType(detail) },
     ...flats.map(({ type, definition }) => ({ typeId: type, definition })),
   ];
+  // Listing them refuses a script that doesn't read part types. Read as none, a frame already here would pass for a new one.
+  const before = new Map<string, PartTypeDefinition>(ctx.model.ofKind("part_type").map((type) => [type.id, type.definition]));
+  for (const { typeId, definition } of types) {
+    const other = before.get(typeId);
+    if (other && hollowMetalTypeIs(other) !== hollowMetalTypeIs(definition)) refuse(`the part type "${typeId}" is already ${other.typeName}, and this frame would write over it. Give the frame another \`id\`.`);
+  }
+  const isNew = !before.has(id), notes = [...detail.notes];
+  const added = isNew ? [] : flats.filter(({ type }) => !before.has(type));
+  // A piece this frame had and hasn't now would stay on the cut list. Its id alone doesn't make a type this frame's.
+  const left = HOLLOW_METAL_OPTIONAL_PIECES.map(typeIdOf).flatMap((type) => {
+    const definition = before.get(type);
+    return definition && hollowMetalTypeIs(definition) === "piece" && !flats.some((flat) => flat.type === type) ? [{ type, name: definition.typeName }] : [];
+  });
   // Saving the same frame again is no change.
-  const saved = (typeId: string): PartTypeDefinition | undefined => {
-    const element = onWorkingIfAny(ctx, (model: ModelState) => model.elements[typeId]) ?? ctx.model.find(typeId);
-    return element?.kind === "part_type" ? element.definition : undefined;
-  };
-  const isNew = !saved(id), notes = [...detail.notes];
-  const added = isNew ? [] : flats.filter(({ type }) => !saved(type));
-  // A piece this frame had and hasn't now would stay on the cut list, so it goes, and the flats laid out of it too.
-  const gone = HOLLOW_METAL_OPTIONAL_PIECES.map(typeIdOf).filter((type) => saved(type) && !flats.some((flat) => flat.type === type));
   const changed = types.filter(({ typeId, definition }) => {
-    const before = saved(typeId);
-    return !before || canonicalJson(before) !== canonicalJson(definition);
+    const was = before.get(typeId);
+    return !was || canonicalJson(was) !== canonicalJson(definition);
   });
   if (changed.length) ctx.edit({ type: "save_part_types", label: `Hollow metal frame ${mark}`, types: changed });
-  for (const type of gone) {
-    const laid = ctx.model.ofKind("part").filter((part) => part.typeId === type).map((part) => part.id);
-    notes.push(`This frame no longer has a ${saved(type)?.typeName ?? type}, so that piece was deleted${laid.length ? `, with ${laid.length} laid flat` : ""}.`);
-    ctx.edit({ type: "delete_elements", ids: [...laid, type], policy: "disconnect" });
+  for (const { type, name } of left) {
+    if (isNew) {
+      notes.push(`${name} is left from an earlier frame with this id. Delete it, or a cut list still counts it.`);
+      continue;
+    }
+    const laid = ctx.model.ofKind("part").filter((part) => part.typeId === type);
+    // Someone may have placed one by hand, so each is named.
+    notes.push(`This frame no longer has a ${name}, so that piece was deleted${laid.length ? `, with every one placed (${laid.length}): ${laid.map((part) => part.mark || part.id).join(", ")}` : ""}.`);
+    ctx.edit({ type: "delete_elements", ids: [...laid.map((part) => part.id), type], policy: "disconnect" });
   }
   for (const { mark: piece } of added) notes.push(`${piece} is new on this frame. Lay it flat too, or a cut list misses it.`);
   const { size } = detail;
