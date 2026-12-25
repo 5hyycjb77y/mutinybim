@@ -31,6 +31,8 @@ export function playInteractions(def: PartTypeDefinition): readonly PartInteract
 /** Something placed in the model, as play reads it: a part, or anything else people can use. */
 export interface PlayablePart {
   readonly definition?: PartTypeDefinition;
+  /** Placement/geometry revision when a host binds reach to historical geometry. */
+  readonly geometryRevision?: string;
   /** What people can do with it. Absent: what its type says. Keep the same list while it means the same. */
   readonly uses?: readonly Usable[];
   readonly values: Readonly<Record<string, ParamValue>>;
@@ -61,6 +63,30 @@ export interface UseEvent {
 
 /** Where one use stands: the same three facts an event carries. */
 export type UseState = Pick<UseEvent, "element" | "use" | "value">;
+
+/** Sender's wall clock and an identity unique to one walk. A clock offset may
+ * change which action wins, but never changes the order another peer reads. */
+export interface UseOrder { readonly at: number; readonly origin: string; readonly seq: number; readonly eye?: readonly [number, number, number]; }
+export interface OrderedUse extends UseState {
+  readonly order: UseOrder;
+  readonly reached?: readonly UseState[];
+  readonly lead: number;
+}
+const orderOf = (a: UseOrder, b: UseOrder): number => a.at - b.at || (a.origin < b.origin ? -1 : a.origin > b.origin ? 1 : a.seq - b.seq);
+const keyOf = ({ origin, seq }: UseOrder): string => JSON.stringify([origin, seq]);
+const sameAction = (a: OrderedUse, b: OrderedUse): boolean => a.element === b.element && a.use === b.use &&
+  a.value === b.value && a.lead === b.lead && a.order.at === b.order.at &&
+  JSON.stringify(a.reached ?? []) === JSON.stringify(b.reached ?? []) &&
+  JSON.stringify(a.order.eye) === JSON.stringify(b.order.eye);
+
+interface OrderedPart {
+  readonly base: PlayablePart;
+  readonly actions: OrderedUse[];
+  readonly conflicts: Map<string, readonly OrderedUse[]>;
+  at: number;
+  clock: number;
+}
+interface WriteIntent { readonly use: Usable; readonly seconds: number; readonly clearMm: number | undefined; }
 
 /** What is on and off around the things people use (`EffectRun`). */
 export interface PlayEffects {
@@ -104,6 +130,7 @@ interface Played {
   readonly running: Map<string, number>;
   /** The state or level each use was last put in, by id. Several states, and several uses, can have the same values. */
   readonly went: Map<string, number>;
+  readonly written: Map<string, WriteIntent>;
   /** Used since the last step, so the host hears of it even when nothing has to move. */
   touched: boolean;
 }
@@ -224,6 +251,151 @@ export class PartPlay {
   private unhear: (() => void) | null = null;
   /** Something that went round has stopped since the last step. */
   private stopped = false;
+  private readonly ordered = new Map<string, OrderedPart>();
+  private readonly unordered = new Set<string>();
+  private orderStopped = false;
+  /** Only an arithmetic increment per frame, never a walk over the history. */
+  private clock = 0;
+
+  /** Ordered replay is for one independently worked part, with no external
+   * effect/supply/signal. Linked machines need their own shared authority. */
+  canOrder(id: string): boolean {
+    if (this.orderStopped || this.unordered.has(id)) return false;
+    const part = this.find(id);
+    const uses = part && usesOf(part);
+    return !!part && !!uses?.length && (this.orderedScope?.(part, uses) ?? true) && uses.every((u) =>
+      (u.trigger === "use" || u.trigger === "signal") &&
+      !u.works && !u.needsSupply && !u.hears && !u.link && !u.signal && u.mover === undefined && (u.moves?.length ?? 0) <= 16);
+  }
+
+  orderingAvailable(): boolean { return !this.orderStopped; }
+
+  /** A mixed or incomplete walk falls back to ordinary use. Retain the actual
+   * drawing, values and running tweens; never restart from a lost journal. */
+  stopOrdering(): void {
+    this.orderStopped = true;
+    this.ordered.clear();
+  }
+
+  orderedActions(): OrderedUse[] {
+    return [...this.ordered.values()].flatMap((p) => [...p.actions, ...[...p.conflicts.values()].flat()]);
+  }
+
+  hasOrdered(id: string): boolean { return this.ordered.has(id); }
+
+  /** Work one independent part in the order its actions have, not the order
+   * packets arrived. A scratch PartPlay calculates target/return intent from
+   * the authored baseline; only this part's physical movement is retargeted.
+   * The real frame still runs collision/near tests. No replayed work or scores. */
+  orderedUse(action: OrderedUse, cause: "used" | "peer" | "join" = "peer"): boolean {
+    const { element: id, use: useId, order, value, lead } = action;
+    if (!this.canOrder(id) || !Number.isSafeInteger(order.at) || order.at < 0 ||
+        !Number.isSafeInteger(order.seq) || order.seq < 0 || !order.origin ||
+        !Number.isFinite(value) || !Number.isFinite(lead) || lead < 0 || lead > 1) return false;
+    const part = this.find(id);
+    const use = part && usesOf(part).find((u) => u.id === useId);
+    if (!part || use?.trigger !== "use" || (!use.states && !use.level)) return false;
+    const record = this.ordered.get(id) ?? { base: part, actions: [], conflicts: new Map<string, readonly OrderedUse[]>(), at: order.at, clock: this.clock };
+    const key = keyOf(order);
+    if (record.conflicts.has(key)) return false;
+    const earlier = record.actions.find((a) => keyOf(a.order) === key);
+    if (earlier && sameAction(earlier, action)) return false;
+    // A repeated identity must describe exactly one action. Neither conflicting
+    // version is replayed; pass both along in greetings so a late peer can
+    // reach the same quarantine decision.
+    const conflict = earlier !== undefined;
+    if (earlier) {
+      record.conflicts.set(key, [earlier, action]);
+      record.actions.splice(record.actions.indexOf(earlier), 1);
+    } else record.actions.push(action);
+    record.actions.sort((a, b) => orderOf(a.order, b.order));
+    this.ordered.set(id, record);
+    const events: UseEvent[] = [];
+    let hearing = false;
+    const shadow = new PartPlay((element) => element === id ? record.base : null, () => [id],
+      (event) => { if (hearing) events.push(event); });
+    let at = record.actions[0]?.order.at ?? order.at;
+    let reached: UseState[] = [];
+    let admitted = false;
+    const admission = this.orderedAdmission?.(id);
+    try {
+      for (const one of record.actions) {
+        shadow.advance(id, Math.max(0, (one.order.at - at) / 1000));
+        at = one.order.at;
+        // Keep candidate packets even when not reachable yet: an earlier late
+        // action can change the event-time geometry. Re-evaluate every event
+        // from the same authored baseline, not today's scene pose.
+        if (admission && !admission.accepts(one, shadow.valuesOf(id))) continue;
+        if (one === action) admitted = true;
+        hearing = one === action && cause !== "join";
+        shadow.use(id, one.use, one.value, hearing && cause === "used" ? "used" : "peer", one.reached, one.lead);
+        hearing = false;
+        if (one === action) reached = shadow.reachedBy(id, one.use);
+      }
+    } finally {
+      admission?.close();
+    }
+    // An old packet must not restart a return that had already finished.
+    if (cause === "used" && !conflict && !admitted) {
+      record.actions.splice(record.actions.indexOf(action), 1);
+      if (!record.actions.length && !record.conflicts.size) this.ordered.delete(id);
+      return false;
+    }
+    const now = Math.max(at, record.at + (this.clock - record.clock) * 1000);
+    shadow.advance(id, (now - at) / 1000);
+    record.at = now;
+    record.clock = this.clock;
+    const planned = shadow.played.get(id) ?? shadow.playedOf(id, part);
+    const actual = this.playedOf(id, part);
+    // An old unversioned greeting may have drawn another value before the
+    // ordered journal reached us. It is not an action; return those values to
+    // the authored baseline unless a real ordered action names them.
+    for (const [name, writer] of actual.written) {
+      if (planned.written.has(name)) continue;
+      const target = authored(part, writer.use, name);
+      if (target !== undefined) this.set(actual, writer.use, name, target, writer.seconds, 0, writer.clearMm);
+    }
+    for (const [name, writer] of planned.written) {
+      const target = goal(planned, planned.part, writer.use, name);
+      if (target === undefined) continue;
+      const pending = actual.tweens.get(name);
+      if (pending?.to === target && pending.use === writer.use) continue;
+      this.set(actual, writer.use, name, target, writer.seconds, Math.max(0, planned.tweens.get(name)?.wait ?? 0), writer.clearMm);
+    }
+    actual.returning.clear();
+    for (const [name, left] of planned.returning) actual.returning.set(name, left);
+    actual.went.clear();
+    for (const [name, value] of planned.went) actual.went.set(name, value);
+    this.touch(id);
+    this.lastReached = { element: id, use: useId, states: reached };
+    // The local sender records the exact reached states it chose, so another
+    // arrival order does not turn a "next" signal into a different action.
+    if (cause === "used" && !conflict && admitted) record.actions[record.actions.indexOf(action)] = { ...action, reached };
+    for (const event of events) this.heard?.(event);
+    return !conflict && admitted;
+  }
+
+  /** Advance a shadow without a frame loop over a long idle gap. In the
+   * independent scope it has only finite tweens and one-shot returns. */
+  private advance(id: string, seconds: number): void {
+    while (seconds > 1e-9 && this.moving.has(id)) {
+      const played = this.played.get(id);
+      if (!played) break;
+      let by = seconds;
+      for (const t of played.tweens.values()) {
+        const left = Math.max(0, t.wait) + Math.max(0, t.seconds - t.elapsed);
+        if (left > 1e-9) by = Math.min(by, left);
+      }
+      for (const left of played.returning.values()) if (left > 1e-9) by = Math.min(by, left);
+      this.step(by);
+      seconds -= by;
+    }
+  }
+
+  private forgetOrder(id: string): void {
+    this.ordered.delete(id);
+    this.unordered.add(id);
+  }
 
   /**
    * `find` reads one element people can use, null when there is none. `ids`
@@ -234,6 +406,9 @@ export class PartPlay {
     private readonly find: (id: string) => PlayablePart | null,
     private readonly ids: () => Iterable<string>,
     private readonly heard?: (event: UseEvent) => void,
+    private readonly orderedAdmission?: (id: string) => { accepts(action: OrderedUse, values: Readonly<Record<string, ParamValue>>): boolean; close(): void },
+    /** A host's explicit policy can limit ordering to a proven family of parts. */
+    private readonly orderedScope?: (part: PlayablePart, uses: readonly Usable[]) => boolean,
   ) {}
 
   /**
@@ -445,6 +620,7 @@ export class PartPlay {
       if (cause === "used") this.tell(id, interaction, Math.max(interaction.level ? -Infinity : 0, this.valueOf(id, interaction)), cause, true, without);
       return false;
     }
+    this.forgetOrder(id);
     let next = -1;
     const before = this.valueOf(id, interaction);
     if (interaction.level) {
@@ -552,6 +728,7 @@ export class PartPlay {
    * would move the value somewhere else.
    */
   place({ element, use: useId, value }: UseState): boolean {
+    if (this.ordered.has(element)) return false;
     if (!Number.isFinite(value)) return false;
     const part = this.find(element);
     const use = part && usesOf(part).find((u) => u.id === useId);
@@ -574,6 +751,7 @@ export class PartPlay {
 
   /** Put values on a part at once, over whatever it was moving to: a driver working its controls. */
   put(id: string, values: Readonly<Record<string, ParamValue>>): void {
+    this.forgetOrder(id);
     const part = this.find(id);
     if (!part) return;
     const played = this.playedOf(id, part);
@@ -598,6 +776,7 @@ export class PartPlay {
     const moved: string[] = [];
     let settled = false;
     if (!(seconds > 0)) return { moved, settled };
+    this.clock += seconds;
     this.lastReached = undefined;
     if (this.stopped) settled = true;
     this.stopped = false;
@@ -672,6 +851,11 @@ export class PartPlay {
    * very same stays as people left it, whatever changed beside it.
    */
   modelChanged(): void {
+    for (const [id, ordered] of this.ordered) {
+      const part = this.find(id);
+      if (!part || part.definition !== ordered.base.definition || part.geometryRevision !== ordered.base.geometryRevision || usesOf(part) !== usesOf(ordered.base) ||
+          Object.keys({...part.values, ...ordered.base.values}).some((name) => part.values[name] !== ordered.base.values[name])) this.forgetOrder(id);
+    }
     this.lastReached = undefined;
     this.listeners = null;
     for (const [id, played] of this.played) {
@@ -705,7 +889,7 @@ export class PartPlay {
 
   private playedOf(id: string, part: PlayablePart): Played {
     let played = this.played.get(id);
-    if (!played) this.played.set(id, (played = { part, changed: {}, told: new Set(), tweens: new Map(), returning: new Map(), running: new Map(), went: new Map(), touched: false }));
+    if (!played) this.played.set(id, (played = { part, changed: {}, told: new Set(), tweens: new Map(), returning: new Map(), running: new Map(), went: new Map(), written: new Map(), touched: false }));
     return played;
   }
 
@@ -746,6 +930,7 @@ export class PartPlay {
   }
 
   private set(played: Played, use: Usable, name: string, to: ParamValue, seconds: number, wait: number, clearMm: number | undefined, atOnce = false): void {
+    played.written.set(name, { use, seconds, clearMm });
     const from = played.changed[name] ?? authored(played.part, use, name);
     played.told.delete(name);
     if (from === to) {

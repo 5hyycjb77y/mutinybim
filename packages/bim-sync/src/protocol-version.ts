@@ -242,6 +242,8 @@ export const PROTOCOL_FEATURES = {
    * second, so a client sends an older server only what its form can say.
    */
   walkUses: "presence:walk_uses",
+  /** Ordered independent play actions and paged greetings. */
+  walkOrderedUses: "presence:walk_ordered_uses",
   /**
    * The server lets one walker at a time drive a part, and passes on where it is (`WalkState.drive`). An older server
    * would drop where it is and let two people drive, so a client sends it nothing of driving.
@@ -560,6 +562,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions2,
   PROTOCOL_FEATURES.partsInteractions3,
   PROTOCOL_FEATURES.walkUses,
+  PROTOCOL_FEATURES.walkOrderedUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
   PROTOCOL_FEATURES.partsBehaviors,
@@ -704,6 +707,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions2,
   PROTOCOL_FEATURES.partsInteractions3,
   PROTOCOL_FEATURES.walkUses,
+  PROTOCOL_FEATURES.walkOrderedUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
   PROTOCOL_FEATURES.partsBehaviors,

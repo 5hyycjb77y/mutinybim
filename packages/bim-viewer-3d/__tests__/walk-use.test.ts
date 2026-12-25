@@ -314,3 +314,26 @@ it("shuts a door again when a game starts over, and the same key opens it afterw
     expect([play.stateOf("door", "door"), open.mock.calls.length]).toEqual(["Open", 2]);
   } finally { use.dispose(); }
 });
+
+it("restores the ordinary use prompt without another key press when history becomes ready", () => {
+  const door: Usable = {id:"door",name:"Door",trigger:"use",states:[{name:"Closed",values:{open:0}},{name:"Open",values:{open:1}}]};
+  const play = new PartPlay(id => id === "door" ? {uses:[door],values:{}} : null, () => ["door"]);
+  const prompt = {partId:"door",interactionId:"door",name:"Panel door",action:"Open",at:new THREE.Vector3(0,1.5,-1)};
+  const use = jest.fn(() => ({prompt,state:1}));
+  const report = jest.fn();
+  let ready = false;
+  const controller = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, report,
+    {play,facing:()=>prompt,use,receive:()=>false,ordered:()=>true,historyReady:()=>ready});
+  const press = () => window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyE"}));
+  try {
+    controller.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Waiting for shared controls",false);
+    press();
+    expect(use).not.toHaveBeenCalled();
+    ready = true;
+    controller.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Open · Panel door",true);
+    press();
+    expect(use).toHaveBeenCalledTimes(1);
+  } finally { controller.dispose(); }
+});
