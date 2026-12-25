@@ -142,6 +142,9 @@ it('says who was first in plain words when two people change one wall', () => {
   now(174)
   act(() => sent[1]?.[2](refused))
   expect(said()).toBe('Someone else just made this wall 174 mm.')
+  // They take it back.
+  now(164)
+  expect(said()).toBe('')
   // The wall is as it was, so it was something else.
   settle(190)
   act(() => sent[2]?.[2](refused))

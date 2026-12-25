@@ -39,8 +39,8 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
     let holding = false
     let over = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    /** What "Saved" was said about, while it is said. */
-    let saved: { readonly wallId: string; readonly mm: number } | null = null
+    /** The size the words up now say a wall has. */
+    let stated: { readonly wallId: string; readonly mm: number } | null = null
     let tried: { readonly wallId: string; readonly mm: number; readonly can: boolean } | null = null
     /** Whether the wall under the finger can change at all. Worked out once for each wall and size. */
     const offered = () => {
@@ -53,20 +53,21 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
     const rest = () => {
       clearTimeout(timer)
       timer = undefined
-      saved = null
+      stated = null
       setSaid(holding ? PULLING : offered() ? READY : '')
     }
     const say = (text: string, ms?: number) => {
       clearTimeout(timer)
-      saved = null
+      stated = null
       timer = ms === undefined ? undefined : setTimeout(rest, ms)
       setSaid(text)
     }
-    /** How an edit ended. Someone who has left the walk hears it from the page. */
-    const ended = (text: string, ms: number) => {
+    /** How an edit ended, and the size it says the wall has now. Someone who has left the walk hears it from the page. */
+    const ended = (text: string, ms: number, size: typeof stated = null) => {
       saving = false
-      if (over) toast(text)
-      else say(text, ms)
+      if (over) return void toast(text)
+      say(text, ms)
+      stated = size
     }
     const stop = viewer.startWallPull({
       // The next change is worked out from this one, so it waits to hear that this one held.
@@ -100,12 +101,10 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
         afterPaint(() => {
           const unsent = edit.submit(change.command, label, (refused) => {
             const now = edit.thickness(wallId)
-            if (refused === null) {
-              ended(`Saved. ${label}. Ctrl+Z puts it back.`, SAVED_MS)
-              if (!over) saved = { wallId, mm: thicknessMm }
-            } else if (now === null || same(now, was)) ended(`Not saved. ${refused}`, REFUSED_MS)
-            else if (same(now, thicknessMm)) ended(`Someone else just made this wall ${fineLengthText(now, 'metric')}.`, REFUSED_MS)
-            else ended(`Someone else changed this wall first. It is ${fineLengthText(now, 'metric')} now. Try again.`, REFUSED_MS)
+            if (refused === null) ended(`Saved. ${label}. Ctrl+Z puts it back.`, SAVED_MS, { wallId, mm: thicknessMm })
+            else if (now === null || same(now, was)) ended(`Not saved. ${refused}`, REFUSED_MS)
+            else if (same(now, thicknessMm)) ended(`Someone else just made this wall ${fineLengthText(now, 'metric')}.`, REFUSED_MS, { wallId, mm: now })
+            else ended(`Someone else changed this wall first. It is ${fineLengthText(now, 'metric')} now. Try again.`, REFUSED_MS, { wallId, mm: now })
           })
           done()
           if (unsent !== null) ended(`Not saved. ${unsent}`, REFUSED_MS)
@@ -113,8 +112,8 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
       },
     })
     const unhear = viewer.onWallTouch(() => { if (!saving && !holding && timer === undefined) rest() })
-    // Once it is undone or changed again, "Saved" and its Ctrl+Z are about another edit.
-    const unwatch = edit.onChange(() => { if (saved && !same(edit.thickness(saved.wallId), saved.mm)) rest() })
+    // Once the wall is undone or changed again, those words are about an edit that is past.
+    const unwatch = edit.onChange(() => { if (stated && !same(edit.thickness(stated.wallId), stated.mm)) rest() })
     rest()
     return () => {
       over = true
