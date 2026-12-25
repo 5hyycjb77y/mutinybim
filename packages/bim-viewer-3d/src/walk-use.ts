@@ -8,7 +8,7 @@ import { HAND_LEAD_SECONDS, holdSeconds, touch } from "./walk-hold";
 import { isTyping } from "./walk-keys";
 import type { WalkMover, WalkMoverMotion, WalkReadout } from "./walk-mover-point";
 import { builtinMover, moverFor, OWN_JOINTS, plainUse } from "./walk-movers";
-import type { WalkPartUse, WalkPrompt } from "./walk-play";
+import type { WalkDriving, WalkPartUse, WalkPrompt } from "./walk-play";
 import type { HandHold, Held } from "./walk-grip";
 import { nearestWalkPoint, NOTICE_M, WalkMarkers, WalkNear, type WalkUsable } from "./walk-near";
 
@@ -139,7 +139,7 @@ export class WalkUse {
   private sent = 0;
   private elapsed = 0;
   private cooldown = 0;
-  private hint = "";
+  private hint = JSON.stringify(["", false, null]);
   /** A reading or target changed, so the panel in front of the walker did too. */
   private changed = false;
   private previous = new THREE.Vector3();
@@ -151,7 +151,7 @@ export class WalkUse {
     private canvas: HTMLCanvasElement,
     private clear: SightLine,
     /** What to show the walker, and whether the use key does anything about it. */
-    private report: (message: string, usable: boolean) => void,
+    private report: (message: string, usable: boolean, driving?: WalkDriving) => void,
     private parts?: WalkParts,
     actorId?: string,
   ) {
@@ -247,7 +247,14 @@ export class WalkUse {
       : part ? part.text ?? `${part.action} · ${part.name}`
       : t && use && this.parts?.locked?.(t.id, use.id, false) ? `${WALK_LOCKED} · ${t.mark.trim() || use.name}`
       : t && use ? this.say(t, use) : "";
-    if (message !== this.hint) this.report(this.hint = message, !problem && !part?.idle && (!t || !use || this.play.able(t.id, use)));
+    const usable = message !== "" && !problem && !part?.idle && (!t || !use || this.play.able(t.id, use));
+    const driving = problem ? undefined : part?.driving;
+    const hint = JSON.stringify([message, usable, driving ?? null]);
+    if (hint !== this.hint) {
+      this.hint = hint;
+      if (driving) this.report(message, usable, driving);
+      else this.report(message, usable);
+    }
   }
 
   private key = (event: KeyboardEvent) => {
