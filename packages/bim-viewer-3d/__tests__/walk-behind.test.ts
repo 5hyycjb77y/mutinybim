@@ -1,5 +1,6 @@
 /** @mutinybim-bare-kernel Local viewer input and collision geometry. */
 import * as THREE from "three";
+import type { WalkInteraction } from "@permitzip/bim-sync";
 import { GameWalkController } from "../src/game-walk";
 import { WalkAvatars } from "../src/walk-avatars";
 import { WalkBehind } from "../src/walk-behind";
@@ -22,10 +23,12 @@ function rig(walls: readonly THREE.Mesh[] = []) {
   const drawn = { at: new THREE.Vector3(), looks: new THREE.Vector3() };
   /** Frames it asked for since `changes.count` was last cleared. */
   const changes = { count: 0 };
+  /** The last thing they used. A walk keeps it long after. */
+  const hands: { used?: WalkInteraction } = {};
   const run = (seconds: number, see?: () => void) => {
     for (let i = 0; i < Math.round(seconds / DT); i++) {
       walk.step(DT);
-      if (behind.step(DT, walk, camera, null)) changes.count++;
+      if (behind.step(DT, walk, camera, null, hands.used)) changes.count++;
       const eye = camera.position.clone();
       behind.place(camera);
       drawn.at.copy(camera.position);
@@ -35,7 +38,7 @@ function rig(walls: readonly THREE.Mesh[] = []) {
       see?.();
     }
   };
-  return { camera, walk, behind, body, drawn, changes, run };
+  return { camera, walk, behind, body, drawn, changes, hands, run };
 }
 
 let last: ReturnType<typeof rig> | null = null;
@@ -154,6 +157,23 @@ it("lets the frame rest once they stand still, and draws it again the moment the
   press("Digit2");
   run(1);
   expect(changes.count).toBe(1);
+});
+
+it("draws them reaching for what they use, then rests, though the walk still holds what they used", () => {
+  const { behind, changes, hands, run } = start();
+  hands.used = { seq: 1, id: "door-1", use: "leaf", value: 1, kind: "door" };
+  behind.set(true);
+  run(3);
+  changes.count = 0;
+  run(1);
+  expect(changes.count).toBe(0);
+  hands.used = { ...hands.used, seq: 2 };
+  run(1);
+  expect(changes.count).toBe(60);
+  run(3);
+  changes.count = 0;
+  run(5);
+  expect(changes.count).toBe(0);
 });
 
 it("lets everything go when the walk ends", () => {

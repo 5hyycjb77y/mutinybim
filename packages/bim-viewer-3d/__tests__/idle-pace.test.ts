@@ -129,6 +129,25 @@ test("a walk rests while nothing in it moves, and draws the frame anything does"
   pace.dispose();
 });
 
+test("marks are laid out for the camera the frame is drawn from, not the eyes in front of it", () => {
+  const seenFrom: number[] = [];
+  const { run, pace } = idleViewer({
+    gameWalkOn: true,
+    perspective: new THREE.PerspectiveCamera(),
+    company: { step: noop }, gameWalk: { step: noop }, walkEffects: { reading: false }, avatars: { step: noop, group: {} },
+    walkPlay: { step: noop, riding: () => null },
+    behind: {
+      step: noop, shown: () => true,
+      place: (camera: THREE.Camera) => { camera.position.z += 4; },
+      restore: (camera: THREE.Camera) => { camera.position.z -= 4; },
+    },
+    marks: { step: (camera: THREE.Camera) => { seenFrom.push(camera.position.z); }, group: {} },
+  });
+  run(3 * FRAME);
+  expect(seenFrom).toEqual([4, 4, 4]);
+  pace.dispose();
+});
+
 test("a realistic picture getting better and a link being toned are never slowed", () => {
   const render = jest.fn(() => true);
   const realistic = idleViewer({ visualStyle: "realistic", realisticStyle: {}, activeBackend: { render } });

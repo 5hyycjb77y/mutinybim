@@ -118,6 +118,7 @@ export class WalkBehind {
   private switched = false;
   private readonly reach = new Reach();
   private used = -1;
+  private reaching = false;
 
   /** The walker's eyes while the view is drawn from behind them. */
   private readonly eyes = new THREE.PerspectiveCamera();
@@ -211,6 +212,8 @@ export class WalkBehind {
     if (!pose || !(seconds > 0)) return switched;
     const eye = camera.position;
     const calm = this.lessMotion?.matches === true;
+    // What they used before the view came round is not reached for again.
+    if (!this.started) this.used = using?.seq ?? this.used;
     if (!this.started || this.last.distanceTo(eye) > ELSEWHERE_M) {
       this.started = true;
       this.last.copy(eye);
@@ -264,7 +267,7 @@ export class WalkBehind {
     const seen = far * this.room > NEAREST_M;
     this.root.visible = seen;
     this.shade(walker, pose, riding, size, seen);
-    const moved = switched || using !== undefined || movedM > 0 || this.spot.distanceToSquared(this.drawnSpot) > 1e-8
+    const moved = switched || this.reaching || movedM > 0 || this.spot.distanceToSquared(this.drawnSpot) > 1e-8
       || this.turn.angleTo(this.drawnTurn) > 1e-4 || Math.abs(angle(this.drawnYaw, this.yaw)) > 1e-4;
     this.drawnSpot.copy(this.spot);
     this.drawnTurn.copy(this.turn);
@@ -278,6 +281,7 @@ export class WalkBehind {
     if (using && using.seq !== this.used) this.reach.begin(using.kind);
     this.used = using?.seq ?? this.used;
     const reach = this.reach.step(seconds);
+    this.reaching = reach > 0;
     const facing = riding || walker.isClimbing() || reach > 0 ? pose.yaw : speed > STANDING_MPS ? Math.atan2(-dx, -dz) : this.yaw;
     const turned = angle(this.yaw, facing) * (riding ? 1 : eased(TURN_RATE, seconds));
     this.yaw += turned;
