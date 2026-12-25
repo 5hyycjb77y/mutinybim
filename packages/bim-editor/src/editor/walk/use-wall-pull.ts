@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { fineLengthText } from '@permitzip/bim-kernel'
 import type { HollowMetalWallChange } from '@permitzip/bim-pack-architecture'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import type { SubmitCommand } from '../views-sheets/types'
@@ -7,6 +9,10 @@ import type { SubmitCommand } from '../views-sheets/types'
 export interface WalkEdit {
   /** One edit that makes a wall this thick, with what follows it, worked out from the model as this page has it now. Or why not. */
   wall(wallId: string, thicknessMm: number): HollowMetalWallChange
+  /** How thick a wall is in the model as this page has it now. Null when it is gone. */
+  thickness(wallId: string): number | null
+  /** Hear each time that model changes. Returns an unsubscribe. */
+  onChange(listener: () => void): () => void
   /** The editor's own way to send an edit. Returns why it wasn't sent. `settled` hears null once the server has it, or why it doesn't. */
   submit(command: Parameters<SubmitCommand>[0], label: string, settled: (refused: string | null) => void): string | null
 }
@@ -17,6 +23,12 @@ const WAIT = 'Still saving the last change. Try again in a moment.'
 const SAVED_MS = 6000
 const REFUSED_MS = 9000
 const DROPPED_MS = 3000
+/** A wall that can go neither this much up nor down isn't offered (mm). */
+const TRY_MM = 10
+/** The model keeps a wall's thickness to a tenth of a millimeter. */
+const same = (a: number | null, b: number | null) => a !== null && b !== null && Math.abs(a - b) < 0.06
+/** Runs once the page has drawn what it was just told to show. */
+const afterPaint = (run: () => void) => requestAnimationFrame(() => { setTimeout(run) })
 
 /** Lets a walker change the wall under their finger. Returns what to tell them about it, "" for nothing. */
 export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): string {
@@ -27,16 +39,34 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
     let holding = false
     let over = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    /** What "Saved" was said about, while it is said. */
+    let saved: { readonly wallId: string; readonly mm: number } | null = null
+    let tried: { readonly wallId: string; readonly mm: number; readonly can: boolean } | null = null
+    /** Whether the wall under the finger can change at all. Worked out once for each wall and size. */
+    const offered = () => {
+      const wallId = viewer.touchedWall()?.wallId
+      const mm = wallId === undefined ? null : edit.thickness(wallId)
+      if (wallId === undefined || mm === null) return false
+      if (tried?.wallId !== wallId || tried.mm !== mm) tried = { wallId, mm, can: edit.wall(wallId, mm + TRY_MM).ok || edit.wall(wallId, mm - TRY_MM).ok }
+      return tried.can
+    }
     const rest = () => {
       clearTimeout(timer)
       timer = undefined
-      setSaid(holding ? PULLING : viewer.touchedWall() ? READY : '')
+      saved = null
+      setSaid(holding ? PULLING : offered() ? READY : '')
     }
     const say = (text: string, ms?: number) => {
-      if (over) return
       clearTimeout(timer)
+      saved = null
       timer = ms === undefined ? undefined : setTimeout(rest, ms)
       setSaid(text)
+    }
+    /** How an edit ended. Someone who has left the walk hears it from the page. */
+    const ended = (text: string, ms: number) => {
+      saving = false
+      if (over) toast(text)
+      else say(text, ms)
     }
     const stop = viewer.startWallPull({
       // The next change is worked out from this one, so it waits to hear that this one held.
@@ -55,27 +85,42 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
         else if (why === null) rest()
         else say(why, DROPPED_MS)
       },
-      edit(wallId, thicknessMm) {
+      edit(wallId, thicknessMm, done) {
         holding = false
-        if (saving) return say(WAIT)
-        const change = edit.wall(wallId, thicknessMm)
-        if (!change.ok) return say(change.problems.join(' '), REFUSED_MS)
+        const change = saving ? null : edit.wall(wallId, thicknessMm)
+        if (!change?.ok) {
+          done()
+          return change ? say(change.problems.join(' '), REFUSED_MS) : say(WAIT)
+        }
         const label = change.command.label ?? 'Wall thickness'
-        const unsent = edit.submit(change.command, label, (refused) => {
-          saving = false
-          say(refused === null ? `Saved. ${label}. Ctrl+Z puts it back.` : `Not saved. ${refused}`, refused === null ? SAVED_MS : REFUSED_MS)
-        })
-        if (unsent !== null) return say(`Not saved. ${unsent}`, REFUSED_MS)
+        const was = edit.thickness(wallId)
         saving = true
         say(`Saving. ${label}.`)
+        // Working an edit into the picture of a big model holds the page, so they read that first.
+        afterPaint(() => {
+          const unsent = edit.submit(change.command, label, (refused) => {
+            const now = edit.thickness(wallId)
+            if (refused === null) {
+              ended(`Saved. ${label}. Ctrl+Z puts it back.`, SAVED_MS)
+              if (!over) saved = { wallId, mm: thicknessMm }
+            } else if (now === null || same(now, was)) ended(`Not saved. ${refused}`, REFUSED_MS)
+            else if (same(now, thicknessMm)) ended(`Someone else just made this wall ${fineLengthText(now, 'metric')}.`, REFUSED_MS)
+            else ended(`Someone else changed this wall first. It is ${fineLengthText(now, 'metric')} now. Try again.`, REFUSED_MS)
+          })
+          done()
+          if (unsent !== null) ended(`Not saved. ${unsent}`, REFUSED_MS)
+        })
       },
     })
     const unhear = viewer.onWallTouch(() => { if (!saving && !holding && timer === undefined) rest() })
+    // Once it is undone or changed again, "Saved" and its Ctrl+Z are about another edit.
+    const unwatch = edit.onChange(() => { if (saved && !same(edit.thickness(saved.wallId), saved.mm)) rest() })
     rest()
     return () => {
       over = true
       clearTimeout(timer)
       unhear()
+      unwatch()
       stop()
       setSaid('')
     }

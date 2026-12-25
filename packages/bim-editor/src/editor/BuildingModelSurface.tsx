@@ -1541,18 +1541,24 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }, [router, pathname, searchParams]),
   })
   // The walk itself never edits. It gets a way to only here, and only while this person may.
-  const walkEdit = useMemo(() => canEdit ? {
+  const mayEditInWalk = canEdit && !sessionChrome.viewOnly
+  const walkEdit = useMemo(() => mayEditInWalk ? {
     wall: (wallId: string, thicknessMm: number) => {
       const model = currentModel()
       // In millimeters, as they pull and as the shop drawing prints.
       return model ? hollowMetalWallChange(model, wallId, thicknessMm, 'metric') : { ok: false as const, problems: ['The model is still loading.'] }
     },
+    thickness: (wallId: string) => {
+      const wall = currentModel()?.elements[wallId]
+      return wall?.kind === 'wall' ? wall.thickness : null
+    },
+    onChange: modelStore.subscribe,
     submit: (command: Parameters<SubmitCommand>[0], label: string, settled: Settled) => {
       const session = sessionRef.current
       if (!session) return "Live editing isn't connected, so changes can't be saved."
       return session.editPausedReason() ?? session.submitCommand(command, label, settled)
     },
-  } : null, [canEdit, currentModel])
+  } : null, [mayEditInWalk, currentModel, modelStore])
   const invite = useGuestLink(host.data.guestLink, pageBranch, openView?.viewType === 'three_d' ? openView.id : null)
   const meetLink = () => {
     const query = new URLSearchParams(pageBranch ? { branch: pageBranch, meet: '1' } : { meet: '1' })

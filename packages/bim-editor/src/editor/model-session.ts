@@ -494,6 +494,8 @@ type RatedRoutesModule = Awaited<ReturnType<typeof loadRatedRoutes>>
 
 /** How one edit ended: null once the server has it, or why it wasn't saved. */
 export type Settled = (refused: string | null) => void
+/** An edit joins the undo list when the server has it. Before that, undo would take back the one before it. */
+const STILL_SAVING = 'Your last change is still saving. Try again in a moment.'
 
 /** View/sheet edits and live blocks undo on the document stack, not the model stack. */
 function isDocumentCommand(kernel: KernelModule, command: Command): boolean {
@@ -1320,6 +1322,7 @@ export class ModelSession {
 
   /** Close the line to the model server (socket, client, timers) and nothing else. */
   private closeLine() {
+    this.settling.clear()
     this.clearConnectTimer()
     if (this.livenessTimer) clearInterval(this.livenessTimer)
     this.livenessTimer = null
@@ -1489,6 +1492,11 @@ export class ModelSession {
       label: approvals === 'none' ? 'Allow unattended agent work on development branches' : 'Require approval at each agent step',
       commands: [{ type: 'set_branch_approvals', expected, approvals }],
     })
+  }
+
+  /** The model server said this person may only look at this copy. A host needn't be one that asks before it lets anyone edit. */
+  viewOnly(): boolean {
+    return this.copyCanWrite === false
   }
 
   /** Why Move, Place, Route, Split, drags and nudges are off right now; null while the line is up (or before the model first arrives, which `canEdit` covers). */
@@ -3081,8 +3089,11 @@ export class ModelSession {
         outcome.error.code === 'locked' ||
         (outcome.error.code === 'invalid_value' && outcome.error.message.trim().length > 0)
       const message = notUnderstood || kernelWords ? outcome.error.message : operatorMessage(outcome.error.code)
-      this.events.onActivity(recovered ? `Your change wasn’t saved to ${copyName}.` : notUnderstood ? message : `Your change wasn't saved. ${message}`)
-      this.events.onRefused?.(message)
+      // Whoever asked to hear how it ended says so where they are.
+      if (!this.settling.has(request.idempotencyKey)) {
+        this.events.onActivity(recovered ? `Your change wasn’t saved to ${copyName}.` : notUnderstood ? message : `Your change wasn't saved. ${message}`)
+        this.events.onRefused?.(message)
+      }
       this.emitUndoState()
       this.tellSettled(request.idempotencyKey, message)
       return
@@ -3138,6 +3149,7 @@ export class ModelSession {
 
   /** Undo the person's latest saved change; the model refuses (and says why) if someone has changed it since. */
   undo(): string | null {
+    if (this.settling.size > 0) return STILL_SAVING
     if (this.newestUndo()?.kind === 'document') {
       const res = this.undoDocumentEdit()
       this.emitUndoState()
@@ -3152,6 +3164,7 @@ export class ModelSession {
   }
 
   redo(): string | null {
+    if (this.settling.size > 0) return STILL_SAVING
     if (this.newestRedo()?.kind === 'document') {
       const res = this.redoDocumentEdit()
       this.emitUndoState()
