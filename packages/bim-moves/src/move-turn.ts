@@ -112,7 +112,7 @@ export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly
   const first = contacts[0], unknownAt = unresolvedEvidence[0]?.travelDeg ?? Infinity;
   // Brackets of different pieces can overlap: take the shortest proven turn and the earliest pose that touches.
   const start = Math.min(...contacts.map(startOf));
-  const travelDeg = Math.min(start, unknownAt, progress(spec.toDeg) || 0);
+  const travelDeg = path ? Math.min(start, unknownAt, progress(spec.toDeg)) : 0;
   const limitsOf = (kind: MovePrefix["limits"][number]["kind"], ids: string[]) => [...new Set(ids)].map(obstacleId => ({ kind, obstacleId }));
   const limits = [
     ...limitsOf("witness", contacts.filter(c => startOf(c) === travelDeg).map(c => c.obstacleId)),
