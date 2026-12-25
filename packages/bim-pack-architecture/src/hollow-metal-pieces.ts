@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { partDefinition, type PartModel3, type PartTypeDefinition, type ScheduleColumnDef, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
-import { HOLLOW_METAL_APART_PARAM, HOLLOW_METAL_DATA_PARAM } from "./hollow-metal-part";
+import { HOLLOW_METAL_APART_MODEL, HOLLOW_METAL_DATA_PARAM } from "./hollow-metal-part";
 import type { HollowMetalDetail, HollowMetalMember, HollowMetalPiece, Pt } from "./hollow-metal";
 
 /**
@@ -15,10 +15,10 @@ export const HOLLOW_METAL_PIECE_GROUP = "Hollow metal piece";
 /** What a frame can be made without: the end of each one's mark. */
 export const HOLLOW_METAL_OPTIONAL_PIECES = ["P3"] as const;
 
-/** What a type made by this add-on is, read from the parameters it carries: a person may rename the type or its family. Null for any other type. */
+/** What a type made by this add-on is, read from what it carries inside: a person may rename the type or its family, and may call a parameter of their own `apart`. Null for any other type. */
 export function hollowMetalTypeIs(def: PartTypeDefinition): "opening" | "apart" | "piece" | null {
   const has = (name: string) => [...def.typeParams, ...def.instanceParams].some((p) => p.name === name);
-  return has(HOLLOW_METAL_DATA_PARAM) ? "opening" : has(HOLLOW_METAL_APART_PARAM) ? "apart" : has(PIECE_PARAM) ? "piece" : null;
+  return has(HOLLOW_METAL_DATA_PARAM) ? "opening" : def.model?.id === HOLLOW_METAL_APART_MODEL ? "apart" : has(PIECE_PARAM) ? "piece" : null;
 }
 
 export interface HollowMetalPieceType {

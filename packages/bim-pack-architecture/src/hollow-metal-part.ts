@@ -16,7 +16,9 @@ export const HOLLOW_METAL_FRAME_GROUP = "Hollow metal frame";
 /** The opening as JSON, on the opening's type. */
 export const HOLLOW_METAL_DATA_PARAM = "hm_data";
 /** How far apart the drawn-apart frame stands, 0 to 1. */
-export const HOLLOW_METAL_APART_PARAM = "apart";
+const HOLLOW_METAL_APART_PARAM = "apart";
+/** The drawn-apart frame's model id. No form shows it, so only this add-on's own type has it. */
+export const HOLLOW_METAL_APART_MODEL = "hollow_metal_apart";
 /** The hinge jamb is the piece that stands still: everything else is fixed to it or swings from it. */
 export const HOLLOW_METAL_BODY = { hingeJamb: "ground", leaf: "leaf" } as const;
 
@@ -330,7 +332,7 @@ export function hollowMetalApartType(detail: HollowMetalDetail): PartTypeDefinit
     description: "The members, reinforcement, anchors and strike of the same frame, drawn apart and put together again. Sizes are typical, to check with the shop.",
     instanceParams: [{ name: HOLLOW_METAL_APART_PARAM, label: "Drawn apart", kind: "number", min: 0, max: 1, default: 1 }],
     interactions: [{ id: "apart", name: "Frame", trigger: "use", seconds: 1.6, states: [{ name: "Apart", action: "Take it apart", values: { [HOLLOW_METAL_APART_PARAM]: 1 } }, { name: "Together", action: "Put it together", values: { [HOLLOW_METAL_APART_PARAM]: 0 } }] }],
-    model: mechanism("hollow_metal_apart", h, [
+    model: mechanism(HOLLOW_METAL_APART_MODEL, h, [
       {
         id: "ground", name: "Post with a button, not part of the frame",
         solids: [

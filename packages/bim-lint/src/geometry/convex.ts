@@ -188,24 +188,48 @@ export function pointsInBand(piece: ConvexCorners, depth: (p: P3) => number, hal
   return out;
 }
 
+/** The corners of each face of a loft, every face once: its two ends, then its sides. */
+function loftFaces({ points, topology }: ConvexCorners): readonly (readonly P3[])[] {
+  const n = points.length / 2;
+  if (topology !== "loft" || n < 3) return [];
+  const corner = (i: number) => points[i] ?? missingVertex();
+  return [points.slice(0, n), points.slice(n), ...points.slice(0, n).map((p, i) => [p, corner((i + 1) % n), corner(n + ((i + 1) % n)), corner(n + i)])];
+}
+
+/**
+ * The plane of one face, facing away from `middle`, a point inside the solid.
+ * Where the corners aren't quite flat, no corner is short of the plane. Null
+ * for a face with no area, or in a solid with no thickness there.
+ */
+function facePlane(corners: readonly P3[], middle: P3): { readonly normal: P3; readonly at: number } | null {
+  const first = corners[0] ?? missingVertex();
+  const normal = unit(corners.reduce((sum, p, i) => add(sum, cross(sub(corners[i - 1] ?? first, first), sub(p, first))), p3(0, 0, 0)));
+  if (!normal) return null;
+  const out = dot(normal, sub(first, middle)) < 0 ? scale(normal, -1) : normal;
+  const at = Math.min(...corners.map((p) => dot(out, p)));
+  return at - dot(out, middle) > 1e-6 ? { normal: out, at } : null;
+}
+
 /**
  * What is left of a convex piece when a convex cut is taken out of it, where
- * that is one convex piece: a mitred end, or nothing. A cut that would leave
- * more than one, such as a hole through its middle, leaves the piece whole, so
- * the answer is never less than what is really there. Null for nothing left.
+ * that is one convex piece: a mitred end, or nothing. The piece is left whole
+ * where the cut would leave more than one, such as a hole through its middle,
+ * and where a face of the cut can't be read, so the answer is never less than
+ * what is really there. Null for nothing left.
  */
-export function lessCut(piece: ConvexCorners, cut: Convex): ConvexCorners | null {
-  // What is left is what stands past each face of the cut. Past two faces, that is two pieces.
+export function lessCut(piece: ConvexCorners, cut: ConvexCorners): ConvexCorners | null {
+  const faces = loftFaces(cut);
+  if (!faces.length) return piece;
+  const middle = scale(cut.points.reduce(add), 1 / cut.points.length);
+  // What is left is what stands past each face of the cut. Past two faces, that is two pieces. A face missed here would
+  // lose what stands past it, so each is read from its own corners: `normals` keeps one direction for two sides that are nearly parallel.
   let past: { readonly normal: P3; readonly at: number } | null = null;
-  for (const face of cut.normals) {
-    for (const normal of [face, scale(face, -1)]) {
-      const reach = cut.points.map((p) => dot(normal, p)), at = Math.max(...reach);
-      // A face direction with only a corner or an edge at this end has no face here. Counting one too many only leaves the piece whole.
-      if (reach.filter((d) => d > at - 1e-3).length < 3) continue;
-      if (piece.points.every((p) => dot(normal, p) <= at + 1e-6)) continue;
-      if (past) return piece;
-      past = { normal, at };
-    }
+  for (const face of faces) {
+    const plane = facePlane(face, middle);
+    if (!plane) return piece;
+    if (piece.points.every((p) => dot(plane.normal, p) <= plane.at + 1e-6)) continue;
+    if (past) return piece;
+    past = plane;
   }
   if (!past) return null;
   const { normal, at } = past;

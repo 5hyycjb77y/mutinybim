@@ -20,13 +20,13 @@ const bar = (x: readonly [number, number], y: readonly [number, number], z: read
 const FOLD: Loop = [[0, 0], [53, 0], [53, 13], [51, 13], [51, 2], [2, 2], [2, 152], [51, 152], [51, 141], [53, 141], [53, 154], [0, 154]];
 
 /** Two folded posts and a head, 1021 x 2197 outside and 154 deep, mitred at the corners, with one hole in a post. The wall runs 15 into it all round. */
-function frame(values: Stated = WRAP, extra: readonly Steel[] = []): PartTypeDefinition {
+function frame(values: Stated = WRAP, extra: readonly (readonly Steel[])[] = []): PartTypeDefinition {
   const post = (side: number): Steel => ({ plane: "base", loop: FOLD.map(([q, y]) => [side * (457.5 + q), y] as const), from: 0, to: 2197 });
   // Everything past the corner's 45 degree line, right through. This plane faces its low side, so y runs back from 0.
   const mitre = (side: number, past: readonly [number, number]): Steel => ({ plane: "center_fb", loop: [[side * 447.5, 2134], [side * 520.5, 2207], past], from: -160, to: 10, cut: true });
   const head: Steel = { plane: "center_lr", loop: FOLD.map(([q, y]) => [y, 2144 + q] as const), from: -510.5, to: 510.5 };
   const bodies: readonly (readonly Steel[])[] = [
-    [post(-1), mitre(-1, [-447.5, 2207])], [post(1), mitre(1, [447.5, 2207]), { ...bar([450, 465], [20, 40], [900, 1000]), cut: true }], [head, mitre(-1, [-520.5, 2134]), mitre(1, [520.5, 2134])], ...extra.map((one) => [one]),
+    [post(-1), mitre(-1, [-447.5, 2207])], [post(1), mitre(1, [447.5, 2207]), { ...bar([450, 465], [20, 40], [900, 1000]), cut: true }], [head, mitre(-1, [-520.5, 2134]), mitre(1, [520.5, 2134])], ...extra,
   ];
   const steel = bodies.flatMap((solids, b) => solids.map((solid, n) => ({ ...solid, id: `b${b}_${n}` })));
   return {
@@ -92,7 +92,7 @@ it("says when the wall is too thick for the throat, or off its middle", () => {
 
 it("clashes where there is no hole, or its steel runs on into the wall", () => {
   expect(said({ hole: null })).toEqual([expect.objectContaining({ rule: "clash-hard", message: expect.stringMatching(/ into wall Wall$/) })]);
-  expect(said({ type: frame(WRAP, [bar([490, 710], [57, 97], [980, 1020])]) })).toEqual([HARD]);
+  expect(said({ type: frame(WRAP, [[bar([490, 710], [57, 97], [980, 1020])]]) })).toEqual([HARD]);
 });
 
 // What a type states is typed by hand or by a script, and the solid doesn't change with it.
@@ -115,7 +115,12 @@ describe.each([["no solid engine", false], ["a solid engine", true]])("with %s, 
   });
 
   it("clashes when steel fills the throat where the wall runs", () => {
-    expect(said({ type: frame(WRAP, [bar([495.5, 510.5], [15, 139], [0, 2000])]) })).toEqual([HARD]);
+    expect(said({ type: frame(WRAP, [[bar([495.5, 510.5], [15, 139], [0, 2000])]]) })).toEqual([HARD]);
+  });
+
+  it("clashes with a bar in the wall that has a leaning slot through it, its corners rounded", () => {
+    const slot: Steel = { plane: "center_fb", loop: [[-527.71, 733.11], [-508.59, 727.26], [-333.16, 1301.04], [-352.29, 1306.89]], from: -160, to: 10, cut: true };
+    expect(said({ type: frame(WRAP, [[bar([-1400, -300], [57, 97], [1000, 1040]), slot]]) })).toEqual([HARD]);
   });
 
   it("clashes when it is turned in the wall, however small the hole it states", () => {

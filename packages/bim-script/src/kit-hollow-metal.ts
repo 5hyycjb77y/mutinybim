@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes, hollowMetalTypeIs,
+  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes, hollowMetalTypeIs, readHollowMetal,
   type FaceId, type HollowMetalHand, type HollowMetalOpening, type HollowMetalPrep,
 } from "@permitzip/bim-pack-architecture";
 import { canonicalJson, unitSystemOf, type PartTypeDefinition } from "@permitzip/bim-kernel";
@@ -157,9 +157,12 @@ export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec)
     const other = before.get(typeId);
     if (other && hollowMetalTypeIs(other) !== hollowMetalTypeIs(definition)) refuse(`the part type "${typeId}" is already ${other.typeName}, and this frame would write over it. Give the frame another \`id\`.`);
   }
-  const isNew = !before.has(id), notes = [...detail.notes];
-  const added = isNew ? [] : flats.filter(({ type }) => !before.has(type));
-  // A piece this frame had and hasn't now would stay on the cut list. Its id alone doesn't make a type this frame's.
+  const saved = before.get(id), notes = [...detail.notes];
+  // What this frame was made of until now, worked again from its own saved inputs.
+  const had = saved && readHollowMetal(saved);
+  const hadPieces = new Set(had?.ok ? had.detail.pieces.map((piece) => typeIdOf(piece.mark.slice(had.detail.opening.mark.length + 1))) : []);
+  const added = !saved ? [] : flats.filter(({ type }) => !before.has(type));
+  // One it is made without now would stay on the cut list. Its id alone doesn't make a type this frame's.
   const left = HOLLOW_METAL_OPTIONAL_PIECES.map(typeIdOf).flatMap((type) => {
     const definition = before.get(type);
     return definition && hollowMetalTypeIs(definition) === "piece" && !flats.some((flat) => flat.type === type) ? [{ type, name: definition.typeName }] : [];
@@ -171,7 +174,7 @@ export function hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec)
   });
   if (changed.length) ctx.edit({ type: "save_part_types", label: `Hollow metal frame ${mark}`, types: changed });
   for (const { type, name } of left) {
-    if (isNew) {
+    if (!hadPieces.has(type)) {
       notes.push(`${name} is left from an earlier frame with this id. Delete it, or a cut list still counts it.`);
       continue;
     }

@@ -152,10 +152,21 @@ it("leaves alone a type that isn't this frame's own piece, whatever its id", asy
   await expect(exec(both.model, make("hm", "HM-1"))).rejects.toThrow('"hm-p3" is already HM-2');
 });
 
+it("won't write over a person's own part because it has a parameter called apart", async () => {
+  const [level, place] = shelf("door-apart");
+  if (level?.type !== "create_level" || place?.type !== "place_part" || !place.partType) throw new Error("No shelf");
+  const own = apply(metric(), [level, { ...place, partType: { ...place.partType, typeParams: [{ name: "apart", label: "Legs apart", kind: "number" }], typeValues: { apart: 400 } } }]);
+  expect(await refusal({ id: "door", mark: "HM-9" }, own)).toContain('the part type "door-apart" is already Shelf P3, and this frame would write over it.');
+  // The frame's own is still written over.
+  const make = (wall: number) => layout((ctx) => { building.hollowMetalFrame(ctx, { id: "door", mark: "HM-9", wall: mm(wall) }); });
+  const first = await exec(metric(), make(124)), next = await exec(first.model, make(190));
+  expect(next.model.elements["door-apart"]).not.toEqual(first.model.elements["door-apart"]);
+});
+
 it("names every plate it deletes, and deletes none for a frame it is making new", async () => {
   let info: HollowMetalFrameInfo | undefined;
-  const frame = (closer: boolean, marks: readonly string[] = []) => layout((ctx, level) => {
-    info = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", closer });
+  const frame = (closer: boolean, marks: readonly string[] = [], wall = 124) => layout((ctx, level) => {
+    info = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", closer, wall: mm(wall) });
     for (const mark of marks) equipment.place(ctx, { level, type: "hm-p3", mark, at: { x: mm(0), y: mm(5000) } });
   });
   const first = await exec(metric(), frame(true, ["HM-1-P3", "SPARE, KEEP"]));
@@ -163,8 +174,15 @@ it("names every plate it deletes, and deletes none for a frame it is making new"
   expect(info?.notes.find((note) => note.includes("deleted"))).toMatch(/with every one placed \(2\): HM-1-P3, SPARE, KEEP\.$/);
   const alone = apply(first.model, [{ type: "delete_elements", ids: ["hm"], policy: "disconnect" }]);
   const anew = await exec(alone, frame(false));
+  const leftover = expect.stringMatching(/P3.* is left from an earlier frame with this id\. Delete it, or a cut list still counts it\.$/);
   expect(partsOf(anew.model)).toHaveLength(2);
-  expect(info?.notes).toContainEqual(expect.stringMatching(/P3.* is left from an earlier frame with this id\. Delete it, or a cut list still counts it\.$/));
+  expect(info?.notes).toContainEqual(leftover);
+  // Nor when it is worked again: this frame never had the plate.
+  const again = await exec(anew.model, frame(false, [], 190));
+  expect(openingIn(again.model, "hm").opening.wall.thicknessMm).toBe(190);
+  expect(partsOf(again.model).map((p) => p.mark).sort()).toEqual(["HM-1-P3", "SPARE, KEEP"]);
+  expect(info?.notes).toContainEqual(leftover);
+  expect(info?.notes.join()).not.toContain("deleted");
 });
 
 it("refuses a script that doesn't read the part types, before it takes a frame for a new one", async () => {
