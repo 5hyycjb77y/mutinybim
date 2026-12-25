@@ -625,7 +625,7 @@ describe("a part someone else in the walk drives", () => {
     expect(here.where().getCenter(new THREE.Vector3()).z).toBeLessThan(-2);
   });
 
-  it("stands at once where it was left for someone who joins, and stays where this walker left it", () => {
+  it("stands at once where it was left for someone who joins, and stays where this walker left it if they were on it last", () => {
     const { box, off } = driveOf12();
     const joiner = yard();
     joiner.play.hear(off, { connection: "casey", name: "Casey" });
@@ -637,13 +637,18 @@ describe("a part someone else in the walk drives", () => {
     expect(joiner.still.children.every((o) => o.visible)).toBe(true);
 
     const here = yard();
+    const counted = (turn: number) => off.map((s) => ({ ...s, drive: s.drive && { ...s.drive, turn } }));
     here.use();
     here.tick(1, "W");
     here.use();
     const mine = here.where().min.z;
-    here.play.hear(off, BEN);
+    here.play.hear(counted(1), BEN);
     here.tick(1);
     expect(here.where().min.z).toBeCloseTo(mine);
+    // Ben was on it again since.
+    here.play.hear(counted(4), BEN);
+    here.tick(1);
+    expect(here.where().min.distanceTo(box.min)).toBeLessThan(0.01);
   });
 
   it("stands on the floor its driver left it on, far from where it was placed and higher, for someone who joins", () => {
@@ -1403,6 +1408,24 @@ describe("a seat that moves, and wheels that turn", () => {
     expect(wheel(ben).steer).toBe(0);
     // At rest it asks for no more drawing.
     expect(ben.play.step(0.02, ben.walk, ben.camera)).toBe(false);
+  });
+
+  it("moves a far machine and leaves its wheels alone, until the walker is near enough to see them", () => {
+    const here = yard([], { drive: WHEELS });
+    const at = (xMm: number): WalkState[] => [{ id: "truck", use: "drive", value: 1, drive: { pose: { xMm, yMm: 0, headingDeg: 0 }, floor: { backMm: 0, frontMm: 0 }, controls: { lift: 0 } } }];
+    const who = { connection: "ana", name: "Ana" };
+    here.play.hear(at(40_000), who);
+    here.tick(0.1);
+    const { rolled } = wheel(here);
+    here.play.hear(at(41_000), who);
+    here.tick(1);
+    expect(here.play.seatOf("ana")?.eyes.z).toBeLessThan(-39);
+    expect(wheel(here).rolled).toBe(rolled);
+    here.play.hear(at(5000), who);
+    here.tick(0.5);
+    here.play.hear(at(5400), who);
+    here.tick(0.5);
+    expect(wheel(here).rolled).not.toBe(rolled);
   });
 
   it("turns a hand with the wheel its grip is on, and keeps the other with the seat", () => {

@@ -252,6 +252,8 @@ export const PROTOCOL_FEATURES = {
    * older server each page plays its own.
    */
   walkRound: "presence:walk_round",
+  /** The page reads many people's poses in one message (`presence_many`). A server that sends them still sends anyone else one at a time. Advertised by both peers. */
+  walkBundles: "presence:walk_bundles",
   /** A part type may say what else it does while people walk (`behaviors`: driven, worn, an add-on's). An older peer would drop the field on its next write, so writers refuse first. A new kind needs no new feature. Advertised by both peers. */
   partsBehaviors: PARTS_BEHAVIORS_FEATURE,
   /** A part type may bring materials of its own (`materials`), painted or plain. An older peer would drop them on its next write, so writers refuse first. Advertised by both peers. */
@@ -565,6 +567,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.walkUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
+  PROTOCOL_FEATURES.walkBundles,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.partsMaterials,
   PROTOCOL_FEATURES.materialsPaint,
@@ -710,6 +713,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.walkUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
+  PROTOCOL_FEATURES.walkBundles,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.partsMaterials,
   PROTOCOL_FEATURES.materialsPaint,

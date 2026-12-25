@@ -1271,6 +1271,7 @@ describe("createShowcaseDemoModel", () => {
       "G-455",
       "G-457",
       "G-458",
+      "G-459",
       "G-700",
       "G-704",
       "G-705",
@@ -1601,6 +1602,14 @@ describe("createShowcaseDemoModel", () => {
         // One opening from its inputs to the flat steel. showcase-hollow-metal.test.ts holds the drawings to the numbers.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["THROAT 128", "BLANK 295.75", "CUT LIST, ONE HM-1 FRAME", "Hinge jamb", "10 mm deeper"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-459") {
+        // The crane on its slab, in 3D and in plan. It is driven while walking, and its hook, boom, slew, load and tracks are worked from the cab.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["CRANE-1", "COLUMN-1", "COLUMN-4", "BEAM-1", "BARRIER-2", "LAYDOWN-1", "OFFICE-1"]) expect(svg).toContain(mark);
+        const type = model.elements["showcase-crane-crane-type"];
+        const drive = type?.kind === "part_type" ? driveOf(type.definition) : null;
+        expect(drive?.controls?.map((c) => c.param)).toEqual(["hook_up", "boom_angle", "slew", "load_turned", "spread"]);
+        expect(drive).toMatchObject({ turnsInPlace: true, seatBody: "house", rolled: "rolled", grips: { left: { body: "lever_left" }, right: { body: "lever_right" } } });
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {
