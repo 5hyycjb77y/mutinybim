@@ -14,26 +14,30 @@ function editing(...place: Parameters<typeof walkIn>) {
   /** What they were told while they pulled: a problem, or null. */
   const pulls: (string | null)[] = [];
   const drops: (string | null)[] = [];
+  const dones: (() => void)[] = [];
   const stop = me.viewer.startWallPull({
-    edit: (id, mm) => edits.push([id, mm]),
+    edit: (id, mm, done) => { edits.push([id, mm]); dones.push(done); },
     refuses: (_, mm) => (mm > 320 ? "Too thick for its frame." : null),
     pulling: (problem) => pulls.push(problem),
     dropped: (why) => drops.push(why),
   });
   const at = { x: 0, y: 0 };
   const mouse = (type: string, on: EventTarget, buttons: number) => on.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, clientX: at.x, clientY: at.y }));
+  const drag = (right: number, down: number) => {
+    for (let n = 0; n < 10; n++) {
+      at.x += right / 10;
+      at.y += down / 10;
+      mouse("mousemove", me.canvas, 1);
+      me.pass(1 / 60);
+    }
+  };
   return {
-    ...me, edits, pulls, drops, stop,
-    hold: () => mouse("mousedown", me.canvas, 1),
+    ...me, edits, pulls, drops, dones, stop,
+    press: () => mouse("mousedown", me.canvas, 1),
+    /** Take hold and pull just far enough for it to count from here. */
+    hold: (right = 0, down = 10) => { mouse("mousedown", me.canvas, 1); drag(right, down); },
     /** Move the pointer by this many pixels, held. */
-    drag: (right: number, down: number) => {
-      for (let n = 0; n < 10; n++) {
-        at.x += right / 10;
-        at.y += down / 10;
-        mouse("mousemove", me.canvas, 1);
-        me.pass(1 / 60);
-      }
-    },
+    drag,
     letGo: () => { mouse("mouseup", me.canvas, 0); me.pass(0.1); },
   };
 }
@@ -126,6 +130,12 @@ it("pulls only a ghost, both ways from the center line, and asks for one edit on
   me.drag(0, 152);
   me.letGo();
   expect(me.edits).toEqual([["w", 190]]);
+  // The page may take a moment to work it in. The ghost waits for that.
+  me.pass(0.5);
+  expect(me.tried()?.to).toBeCloseTo(712 + 95, 0);
+  expect(me.text()).toMatchObject({ main: "190 mm", proposed: true });
+  me.dones[0]?.();
+  me.pass(0.1);
   expect(me.tried()).toBeNull();
   expect(me.text()).toMatchObject({ main: "124 mm", proposed: false });
   // Their head is their own again.
@@ -139,7 +149,7 @@ it("goes the way the face looks: a wall seen along its length is pulled sideways
   // Looking 60 degrees to the left of square: the wall's face looks mostly to their left.
   me.turn(Math.PI / 3);
   expect(me.viewer.touchedWall()?.wallId).toBe("w");
-  me.hold();
+  me.hold(-10, 0);
   me.drag(-100, 0);
   expect(me.text()?.main).toBe("168 mm");
   me.drag(100, 0);
@@ -189,20 +199,20 @@ it("lets go when the browser takes the pointer back, when the window loses them,
     const travel = (movementX: number, movementY: number) => { document.dispatchEvent(Object.assign(new MouseEvent("mousemove", { buttons: 1 }), { movementX, movementY })); me.pass(1 / 60); };
     lock(true);
     const head = me.head();
-    me.hold();
-    travel(0, 132);
+    me.press();
+    travel(0, 142);
     expect(me.text()).toMatchObject({ main: "190 mm", proposed: true });
     expect(me.head()).toEqual(head);
     // Esc never reaches a page that holds the pointer. It just loses it.
     lock(false);
     me.letGo();
     lock(true);
-    me.hold();
-    travel(0, 132);
+    me.press();
+    travel(0, 142);
     window.dispatchEvent(new Event("blur"));
     me.letGo();
-    me.hold();
-    travel(0, 132);
+    me.press();
+    travel(0, 142);
     me.stand([0, -1200], 0.1);
     me.letGo();
     expect(me.edits).toEqual([]);
@@ -216,7 +226,40 @@ it("lets go when the browser takes the pointer back, when the window loses them,
   }
 });
 
-it("takes a click for a click, and an end or a wall that goes for nothing to pull", () => {
+it("takes a click for a click, however the hand shakes, and a drag for a pull", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  for (const [right, down] of [[0, 0], [0, 2], [0, 3], [-2, -3], [6, 7]] as const) {
+    me.press();
+    me.drag(right, down);
+    expect(me.tried()).toBeNull();
+    expect(me.text()?.proposed).toBe(false);
+    me.letGo();
+  }
+  expect([me.edits, me.pulls, me.drops]).toEqual([[], [], []]);
+  // It counts from where it began to count, so the wall doesn't jump.
+  me.press();
+  me.drag(0, 14);
+  expect(me.text()?.main).toBe("126 mm");
+  me.letGo();
+  expect(me.edits).toEqual([["w", 126]]);
+});
+
+it("leaves the ghost of the next pull alone when the last edit lands", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  me.hold();
+  me.drag(0, 40);
+  me.letGo();
+  me.hold();
+  me.drag(0, 80);
+  me.dones[0]?.();
+  me.pass(0.1);
+  expect(me.text()).toMatchObject({ main: "164 mm", proposed: true });
+  me.stop();
+  me.pass(0.1);
+  expect(me.tried()).toBeNull();
+});
+
+it("has nothing to pull at an end, or once the wall goes", () => {
   const me = editing([0, 0], [0, 5000], "metric", AHEAD);
   me.hold();
   me.letGo();

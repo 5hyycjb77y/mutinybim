@@ -8,6 +8,8 @@ export const WALL_STEP_MM = 10;
 const PULL_STEP_MM = 2;
 /** What a pixel of the pointer's travel adds to the wall (mm): little enough to stop on any size by hand. */
 const MM_PER_PIXEL = 0.5;
+/** A click or a look round can move the pointer a little. The pull starts this far on, and counts from there. */
+const START_PX = 10;
 /** A ghost is drawn no thinner or thicker than this (mm). What the wall may be is the page's to say. */
 const THINNEST_MM = 2;
 const THICKEST_MM = 1000;
@@ -18,12 +20,12 @@ const LET_GO_M = 1;
 export interface WallEditor {
   /** Why this wall can't be this thick, in words, asked at each new size of a pull. Null when it can. */
   refuses(wallId: string, thicknessMm: number): string | null;
-  /** They have hold of a wall. `problem`: why the size it is at won't do. */
+  /** They are pulling a wall. `problem`: why the size it is at won't do. */
   pulling(problem: string | null): void;
-  /** They let go and want nothing changed. `why`: when that needs saying. */
+  /** They stopped pulling and want nothing changed. `why`: when that needs saying. */
   dropped(why: string | null): void;
-  /** They settled on this size: make it one edit, or tell them why not. */
-  edit(wallId: string, thicknessMm: number): void;
+  /** They settled on this size: make it one edit, or tell them why not. Call `done` once the wall shows it or it is refused: the ghost stays up until then. */
+  edit(wallId: string, thicknessMm: number, done: () => void): void;
 }
 
 export interface WallPullHost {
@@ -43,7 +45,9 @@ interface Pull {
   readonly eye: THREE.Vector3;
   /** The pointer was locked when it began. */
   readonly locked: boolean;
-  /** How far the pointer has gone the way the wall's face looks, in pixels. */
+  /** The pointer has gone far enough to mean it. Until then nothing is shown, said or asked for. */
+  begun: boolean;
+  /** How far the pointer has gone the way the wall's face looks since then, in pixels. */
   gone: number;
   sizeMm: number;
 }
@@ -93,10 +97,23 @@ export class WallPull {
     if (!touch) return;
     if (touch.side === "edge") return this.editor.dropped("Take hold of a side of the wall to pull it.");
     const { out } = touch, { camera, canvas } = this.host;
-    const pull: Pull = { wallId: touch.wallId, fromMm: touch.thicknessMm, eye: camera.position.clone(), locked: document.pointerLockElement === canvas, gone: 0, sizeMm: touch.thicknessMm };
+    const pull: Pull = { wallId: touch.wallId, fromMm: touch.thicknessMm, eye: camera.position.clone(), locked: document.pointerLockElement === canvas, begun: false, gone: 0, sizeMm: touch.thicknessMm };
     this.pull = pull;
-    this.host.grab((across, down) => { pull.gone += outward(camera, out, across, down); });
-    this.editor.pulling(null);
+    let across = 0, down = 0;
+    this.host.grab((x, y) => {
+      if (pull.begun) {
+        pull.gone += outward(camera, out, x, y);
+        return;
+      }
+      across += x;
+      down += y;
+      const far = Math.hypot(across, down);
+      if (far < START_PX) return;
+      const past = 1 - START_PX / far;
+      pull.begun = true;
+      pull.gone = outward(camera, out, across * past, down * past);
+      this.editor.pulling(null);
+    });
   };
 
   private readonly up = (event: MouseEvent) => {
@@ -106,8 +123,15 @@ export class WallPull {
     const { pull } = this;
     if (!pull) return;
     if (pull.sizeMm === pull.fromMm) return this.drop(null);
-    this.letGo();
-    this.editor.edit(pull.wallId, pull.sizeMm);
+    this.pull = null;
+    this.host.grab(null);
+    this.editor.edit(pull.wallId, pull.sizeMm, this.done);
+  };
+
+  /** The ghost has served, unless they already pull another size. */
+  private readonly done = () => {
+    const { pull } = this;
+    if (!pull || pull.sizeMm === pull.fromMm) this.host.propose(null);
   };
 
   private readonly key = (event: KeyboardEvent) => {
@@ -125,7 +149,7 @@ export class WallPull {
     const touch = way ? this.host.touched() : null;
     if (!touch) return;
     event.preventDefault();
-    if (!event.repeat) this.editor.edit(touch.wallId, touch.thicknessMm + way * WALL_STEP_MM);
+    if (!event.repeat) this.editor.edit(touch.wallId, touch.thicknessMm + way * WALL_STEP_MM, this.done);
   };
 
   /** A browser takes Esc for itself while it holds the pointer, and gives the pointer back. */
@@ -142,8 +166,9 @@ export class WallPull {
   }
 
   private drop(why: string | null): void {
+    const begun = this.pull?.begun;
     this.letGo();
-    this.editor.dropped(why);
+    if (begun) this.editor.dropped(why);
   }
 
   private letGo(): void {
@@ -154,6 +179,7 @@ export class WallPull {
 
   dispose(): void {
     if (this.pull) this.letGo();
+    else this.host.propose(null);
     window.removeEventListener("keydown", this.key, true);
     window.removeEventListener("mouseup", this.up, true);
     window.removeEventListener("blur", this.lost);
