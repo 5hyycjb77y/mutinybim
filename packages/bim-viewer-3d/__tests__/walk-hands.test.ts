@@ -550,6 +550,38 @@ test.each([false, true])("the gloves' shader is built out of the way once, for t
   expect([mesh.visible, done.mock.calls.length]).toEqual([true, 1]);
 });
 
+test.each(["throw", "reject"])("a failed warm-up (%s) restores the render target and falls back to drawing", async (failure) => {
+  const { scene, camera, hands, mesh } = rig();
+  const screen = { screen: true };
+  let target: unknown = screen;
+  const disposed = jest.fn(), done = jest.fn();
+  const compileAsync = jest.fn(() => {
+    if (failure === "throw") throw new Error("warm-up interrupted");
+    return Promise.reject(new Error("warm-up interrupted"));
+  });
+  const renderer = {
+    getRenderTarget: () => target,
+    setRenderTarget: (to: unknown) => {
+      if (to instanceof THREE.WebGLRenderTarget) to.addEventListener("dispose", disposed);
+      target = to;
+    },
+    compileAsync,
+  } as unknown as THREE.WebGLRenderer;
+  const warning = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(() => hands.warm(renderer, camera, true, done)).not.toThrow();
+    await Promise.resolve();
+    expect(target).toBe(screen);
+    expect(disposed).toHaveBeenCalledTimes(1);
+    expect(mesh.visible).toBe(true);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(compileAsync.mock.calls).toEqual([[mesh, camera, scene]]);
+  } finally {
+    warning.mockRestore();
+  }
+});
+
 /** The gloves' shader as three.js would hand it to them. */
 function compiled(material: THREE.Material) {
   const { uniforms, vertexShader, fragmentShader } = THREE.ShaderLib.physical;

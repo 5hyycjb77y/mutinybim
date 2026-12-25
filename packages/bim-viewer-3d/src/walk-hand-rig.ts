@@ -206,13 +206,24 @@ export class HandMesh {
   warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene, offscreen: boolean, done: () => void): void {
     const target = renderer.getRenderTarget(), buffer = offscreen ? new THREE.WebGLRenderTarget(1, 1) : null;
     this.mesh.visible = false;
-    if (buffer) renderer.setRenderTarget(buffer);
-    void renderer.compileAsync(this.mesh, camera, scene).then(() => {
+    const show = () => {
       this.mesh.visible = true;
       done();
-    });
-    if (buffer) renderer.setRenderTarget(target);
-    buffer?.dispose();
+    };
+    const failed = (error: unknown) => {
+      // Warming is optional. Restore normal drawing even if it could not finish.
+      console.warn("[Walk hands] shader warm-up failed; drawing normally", error);
+      show();
+    };
+    try {
+      if (buffer) renderer.setRenderTarget(buffer);
+      void renderer.compileAsync(this.mesh, camera, scene).then(show, failed);
+    } catch (error) {
+      failed(error);
+    } finally {
+      if (buffer) renderer.setRenderTarget(target);
+      buffer?.dispose();
+    }
   }
 
   /** The bones moved: send them to the next draw. */
