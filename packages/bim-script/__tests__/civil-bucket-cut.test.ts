@@ -62,3 +62,7 @@ test("a script that doesn't read every pipe, or names no surface, is told so", a
 test.each(["excavate", "bucket cut", "truck loads haul", "dig a trench"])("the script reference finds it for '%s'", (query) => {
   expect(searchReference(query, 5).map((hit) => hit.name)).toContain("civil.bucketCut");
 });
+
+test.each(["excavate a pad", "cut dirt", "trips of soil"])("finds the bucket operation in the first three results for '%s'", (query) => {
+  expect(searchReference(query, 3).map((hit) => hit.name)).toContain("civil.bucketCut");
+});

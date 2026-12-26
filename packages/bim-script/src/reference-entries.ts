@@ -5723,6 +5723,7 @@ export default defineScript({
     signature: "bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void",
     example: layout(`    const corner = (x: number, y: number) => ({ x: units.m(x), y: units.m(y), elevation: units.m(6) });\n    const pad = civil.buildGradingSurface(ctx, { id: "gs-pad", name: "Pad", role: "proposed", level: "L1", spotPoints: [corner(500, 500), corner(520, 500), corner(520, 520), corner(500, 520)] });\n    const haul = { swellLow: 1.1, swellHigh: 1.35, bankKgPerM3: 1600, payloadKg: 9000, bodyM3: 5 };\n    for (const x of [506, 507.5, 509]) civil.bucketCut(ctx, { surfaceId: pad, at: { x: units.m(x), y: units.m(510) }, width: units.m(2), length: units.m(3), depth: units.m(0.5), label: "North pad", haul });\n    ctx.report("Haul", ctx.read("civil.grading_surfaces"));`, '{ levels: true, kinds: ["civil.grading_surface", "run_segment", "run_fitting", "part"] }'),
     topics: ["civil", "excavate", "dig", "bucket", "cut", "trench", "earthwork", "haul", "truck loads", "swell", "terrain", "grading"],
+    searchPhrases: ["excavate a pad", "cut dirt", "trips of soil"],
   },
   {
     name: "civil.terrainWallContact",

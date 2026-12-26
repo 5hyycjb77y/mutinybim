@@ -137,6 +137,8 @@ bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
 
 Topics: civil, excavate, dig, bucket, cut, trench, earthwork, haul, truck loads, swell, terrain, grading
 
+Search phrases: excavate a pad, cut dirt, trips of soil
+
 <details><summary>Example script</summary>
 
 ```ts
