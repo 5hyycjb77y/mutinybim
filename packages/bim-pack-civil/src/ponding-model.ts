@@ -1,4 +1,4 @@
-import { areaPlacementMatchesOutline, measuredPlanRings, recordsOfKinds, type BimElement } from "@permitzip/bim-kernel";
+import { areaPlacementMatchesOutline, isLiveElement, measuredPlanRings, recordsOfKinds, type BimElement } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { surfacePointsMm } from "./contours";
 import { CIVIL_CLASS } from "./ids";
@@ -57,12 +57,14 @@ interface Cache {
 // retain identities; added/deleted structures, new surfaces or basin edits miss.
 const cachedModel = new WeakMap<BimElement, Cache>();
 const isProposal = (el: BimElement): boolean => {
-  if (String(el.kind) !== GRADING_SURFACE_KIND) return false;
+  if (!isLiveElement(el) || String(el.kind) !== GRADING_SURFACE_KIND) return false;
   const role = "role" in el ? el.role : undefined;
   return role !== "existing" && role !== "unassigned";
 };
-const isInlet = (el: BimElement): boolean => el.kind === "part" && el.classId === CIVIL_CLASS.stormInlet;
-const isBasin = (el: BimElement): boolean => el.kind === "slab" && el.classId === CIVIL_CLASS.basinBase;
+// Planned parts have placeholder coordinates; even a specified rim cannot
+// make a not-yet-positioned inlet into a terrain outlet.
+const isInlet = (el: BimElement): boolean => isLiveElement(el) && el.kind === "part" && el.planned === undefined && el.classId === CIVIL_CLASS.stormInlet;
+const isBasin = (el: BimElement): boolean => isLiveElement(el) && el.kind === "slab" && el.classId === CIVIL_CLASS.basinBase;
 
 export function readSurfacePonding(elements: Elements, thresholdMm = DEFAULT_PONDING_DEPTH_MM, unavailable?: string): readonly SurfacePonding[] {
   const proposals = recordsOfKinds(elements, [GRADING_SURFACE_KIND]).filter(isProposal).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

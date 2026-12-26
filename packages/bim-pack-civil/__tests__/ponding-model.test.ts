@@ -135,6 +135,19 @@ describe("native model ponding integration", () => {
     expect(holed.result.pockets[0]?.classification).toBe("ponding");
     expect(holed.result.excludedChecks.join(" ")).toMatch(/unsupported holes/);
   });
+  it("ignores saved soft-deleted inlets, basins and proposed surfaces", () => {
+    const deleted = (el: BimElement) => ({ ...el, deleted: true }) as BimElement;
+    const drain = inlet(0), storage = basin();
+    expect(readSurfacePonding({ yard, drain })[0]?.result.pockets).toHaveLength(0);
+    expect(readSurfacePonding({ yard, drain: deleted(drain) })[0]?.result.pockets[0]).toMatchObject({ depthMm: 300, classification: "ponding" });
+    expect(pondingFindings({ yard, drain: deleted(drain) })).toHaveLength(1);
+    expect(readSurfacePonding({ yard, basin: storage })[0]?.result.pockets[0]?.classification).toBe("intended-basin");
+    expect(readSurfacePonding({ yard, basin: deleted(storage) })[0]?.result.pockets[0]?.classification).toBe("ponding");
+    expect(pondingFindings({ yard, basin: deleted(storage) })).toHaveLength(1);
+    expect(readSurfacePonding({ yard: deleted(yard) })).toEqual([]);
+    const conflicted = dish("other", 1000);
+    expect(readSurfacePonding({ yard, other: deleted(conflicted) })).toEqual(readSurfacePonding({ yard }));
+  });
   it("names both overlapping proposed surfaces, while touching or disjoint surfaces are independent", () => {
     const overlapping = dish("neighbor", 1999, 0), touching = dish("neighbor", 2000, 0), far = dish("neighbor", 3000, 0);
     const conflict = readSurfacePonding({ yard, neighbor: overlapping });

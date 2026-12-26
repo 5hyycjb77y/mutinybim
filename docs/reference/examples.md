@@ -19245,7 +19245,7 @@ export default defineScript({
 
 ## Find low spots in a yard and measure trapped water
 
-Compares a closed rim and an east outlet on Showcase sheet C-110. Reports each pocket, its spill point, depth, area and volume. Changes nothing.
+Compares identical bowls without an inlet, with a known bottom inlet rim, and with an unknown rim on Showcase C-110. Reports proven pockets with their spill point, depth, area and volume; unknowns with reasons. Changes nothing by default; show_overlay previews turning on the selected live plan graphics.
 
 Run it: `npm run example -- civil-ponding --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-ponding.ts`](../../packages/bim-script/examples/civil-ponding.ts).
 
@@ -19255,26 +19255,28 @@ import { civil, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["civil.feature_line", "civil.grading_surface", "part", "slab"] },
-  parameters: {},
-  run(ctx) {
+  reads: { kinds: ["civil.feature_line", "civil.grading_surface", "part", "slab", "view"] },
+  parameters: { show_overlay: { type: "boolean", label: "Preview turning on the live ponding plans", default: false } },
+  run(ctx, { show_overlay }) {
     const report = civil.gradingDiagnostics(ctx) as {
       ponding: { surfaceId: string; result: {
         status: string; reason?: string; thresholdMm: number;
-        pockets: { classification: string; depthMm: number; areaMm2: number; volumeMm3: number; spillPoint: unknown }[];
+        pockets: { classification: string; depthMm: number; areaMm2: number; volumeMm3: number; spillPoint: unknown; unknownReasons?: readonly string[] }[];
       } }[];
     };
     // The full footprints and outlet paths can exceed the report size limit.
-    for (const id of ["gs-c110-yard", "gs-c110-open"]) {
+    for (const id of ["gs-c110-yard", "gs-c110-open", "gs-c110-unknown"]) {
       const result = report.ponding.find(item => item.surfaceId === id)?.result;
       if (!result) {
         ctx.report("Missing yard", { surfaceId: id, status: "not-proven", reason: "Open the Showcase model with sheet C-110." });
         continue;
       }
       const { status, reason, thresholdMm } = result;
-      const pockets = result.pockets.map(({ classification, depthMm, areaMm2, volumeMm3, spillPoint }) =>
-        ({ classification, depthMm, areaMm2, volumeMm3, spillPoint }));
-      ctx.report(id === "gs-c110-yard" ? "Closed rim on C-110" : "East outlet on C-110", {
+      const viewId = "view-" + id;
+      if (show_overlay && ctx.model.find(viewId)) civil.setSitePlanGraphics(ctx, viewId, { mode: "grading", pondingSurfaceId: id });
+      const pockets = result.pockets.map(({ classification, depthMm, areaMm2, volumeMm3, spillPoint, unknownReasons }) =>
+        classification === "not-proven" ? { classification, unknownReasons } : { classification, depthMm, areaMm2, volumeMm3, spillPoint });
+      ctx.report(id === "gs-c110-yard" ? "No inlet on C-110" : id === "gs-c110-open" ? "Known inlet rim on C-110" : "Unknown inlet rim on C-110", {
         surfaceId: id, status, thresholdMm, ...(reason ? { reason } : {}), pockets,
       });
     }

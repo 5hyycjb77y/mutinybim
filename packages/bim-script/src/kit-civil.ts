@@ -610,6 +610,8 @@ export interface CivilSitePlanGraphicsSpec {
   readonly showParkingStriping?: boolean;
   /** Show swept paths by default on site plans. On grading plans, opt in to saved terrain checks. */
   readonly showSweptPath?: boolean;
+  /** Grading plan: draw the live ponding result for this proposed surface; null clears it. */
+  readonly pondingSurfaceId?: string | null;
   /** E&SC: show only this construction stage's BMPs (`construction_stage` id). */
   readonly escStageId?: string;
   /** Draw the compact legend (and, on grading, the elevation datum note). Default true. */
@@ -623,7 +625,7 @@ export interface CivilSitePlanGraphicsSpec {
   readonly finishedFloorSlabId?: string | null;
 }
 
-const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "escStageId", "showLegend", "elevations", "finishedFloorSlabId"] as const;
+const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "pondingSurfaceId", "escStageId", "showLegend", "elevations", "finishedFloorSlabId"] as const;
 
 /** A hash of the exact native record visible to this script. It does not sign it or assert authorship. */
 export interface CivilSiteEvidencePin { readonly id: string; readonly sha256: string }

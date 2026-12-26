@@ -2145,6 +2145,12 @@ describe("createShowcaseDemoModel", () => {
         expect(pocket?.areaMm2).toBeCloseTo(area, 1);
         expect(pocket?.volumeMm3).toBeCloseTo(area * 900 / 3, 0);
         expect(yards.find(p => p.surfaceId === "gs-c110-open")?.result).toMatchObject({ status: "ok", pockets: [] });
+        const unknown = yards.find(p => p.surfaceId === "gs-c110-unknown")?.result;
+        expect(unknown?.pockets).toHaveLength(1);
+        expect(unknown?.pockets[0]).toMatchObject({ classification: "not-proven", unknownReasons: [expect.stringContaining("unknown rim")] });
+        expect(svg).toContain("PONDING");
+        expect(svg).toContain("NO MODELLED POCKET");
+        expect(svg).toContain("NOT PROVEN");
       }
       if (sh.number === "C-108") {
         const plain = svg.replace(/\u00a0/g, " ");
