@@ -161,6 +161,7 @@ export class WalkLoads {
 
   /** This ride begins: what was moved in the last one has been told. */
   boarded(): void {
+    this.rolled();
     for (const shown of this.shown.values()) shown.mine = false;
   }
 

@@ -266,6 +266,22 @@ describe("driving with one", () => {
 });
 
 describe("setting one down", () => {
+  it("says nothing about that load once its driver boards another truck", () => {
+    const y = yard({ ...ONE, "TRUCK-2": { at: [-1000, 8000], type: typeIn("TRUCK-1") } });
+    y.to(2350);
+    y.tick(0.5, "R");
+    y.tick(1, "F");
+    y.tick(0.3);
+    expect(y.says()).toBe("Get off · LOAD-1 is down");
+    y.use();
+    y.tick(1, "W");
+    y.tick(0.2);
+    y.use();
+    y.tick(0.6);
+    expect(y.play.said()?.id).toBe("truck-2");
+    expect(y.says()).toBeNull();
+  });
+
   it("leaves it where it came down, in the way of the truck from then on", () => {
     const y = yard(ONE);
     y.to(2350);
