@@ -3,8 +3,8 @@ import {
   type DrivePose, type LiftRefusal, type LoadPlace, type ModelState, type PartDrive, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
+import { depthOf, goesDeeper } from "./goes-deeper";
 import { moveHeldPieces } from "./move-held-part";
-import { slideContactInterval } from "./slide-contact";
 import type { bodyReader } from "./moves";
 import { poseContact } from "./turn-contact";
 
@@ -59,9 +59,6 @@ const IN_MM = 1e-6;
 const INSIDE_MM = 1;
 /** A load stood upright on forks that lean has their tips no further than this up into it: a degree, along a long fork. */
 const LEANT_MM = 30;
-/** The nominal distance between sampled poses. A thinner solid can fit between looks. */
-const LOOK_MM = 2;
-const MAX_LOOKS = 512;
 /** How near to the contact the search ends. */
 const NEAR_MM = 1e-4;
 /** A load is raised this far to feel for what stands on it. */
@@ -130,76 +127,28 @@ function standsIn(own: readonly Solid[], leaning: Mat4Tuple, upright: Mat4Tuple,
 
 /** How far along a move the first of `moving` goes into something near, and what. `at` carries them from where they are now. */
 function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, readonly Solid[]]>, at: (share: number) => Mat4Tuple | null): { readonly share: number; readonly id: string } | null {
-  const end = at(1);
+  const known = new Map<number, Mat4Tuple | null>();
+  const pose = (share: number) => { let by = known.get(share); if (by === undefined) known.set(share, by = at(share)); return by; };
+  const [end, ...parts] = [1, 0, 0.25, 0.5, 0.75].map(pose);
   if (!end) return { share: 0, id: "" };
   const all = moving.map(({ solid, box }) => {
-    const last = moved(solid, end);
-    const goes = Math.max(...solid.points.map((p, i) => { const q = last.points[i] ?? p; return Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z); }));
-    return { solid, goes, swept: growAabb(aabbOfPoints([box.min, box.max, ...last.points]), goes + LOOK_MM) };
+    const last = moved(solid, end), ways = [...parts, end].map((by) => (by ? moved(solid, by).points : []));
+    /** How far each corner is, at the middle of three poses, from halfway between the others. */
+    const off = (a: number, b: number, c: number, times: number) => solid.points.map((_, i) => { const [p, q, r] = [ways[a]?.[i], ways[b]?.[i], ways[c]?.[i]]; return p && q && r ? p3((q.x - (p.x + r.x) / 2) * times, (q.y - (p.y + r.y) / 2) * times, (q.z - (p.z + r.z) / 2) * times) : p3(0, 0, 0); });
+    const most = (by: readonly P3[]) => Math.max(...by.map(({ x, y, z }) => Math.hypot(x, y, z)));
+    // A smooth way bows by the square of its length. Twice what all of it and its halves show leaves room for a bow that changes.
+    const bows = [...off(0, 2, 4, 2), ...off(0, 1, 2, 8), ...off(2, 3, 4, 8)], goes = most(off(0, 4, 4, 2)) + most(bows);
+    return { solid, goes, bowMm: (n: P3) => Math.max(...bows.map(({ x, y, z }) => Math.abs(x * n.x + y * n.y + z * n.z))), swept: growAabb(aabbOfPoints([box.min, box.max, ...last.points]), goes + 1) };
   });
-  const looks = Math.min(MAX_LOOKS, Math.max(1, Math.ceil(Math.max(...all.map((m) => m.goes)) / LOOK_MM)));
-  // For a translation, SAT gives an interval even when the solids are thinner than the look spacing.
-  // Endpoints alone need not describe an articulated path; treat that midpoint only as an extra
-  // candidate pose, and always test it against the actual motion (not the endpoint chord).
-  const stroke = Math.hypot(end[12], end[13], end[14]);
-  const direction = stroke > 0 && end.slice(0, 12).every((n, i) => Math.abs(n - (IDENTITY_MAT4[i] ?? 0)) < 1e-10)
-    ? p3(end[12] / stroke, end[13] / stroke, end[14] / stroke) : null;
-  // A joint can travel along a straight line at a changing speed. Find its control
-  // share at the midpoint distance, then let goesIn check the actual solids there.
-  const shareAt = (distance: number, axis: P3) => {
-    let lo = 0, hi = 1, t = distance / stroke;
-    for (let i = 0; i < 40; i++) {
-      const by = at(t);
-      if (!by) break;
-      const movedMm = by[12] * axis.x + by[13] * axis.y + by[14] * axis.z;
-      if (Math.abs(movedMm - distance) <= IN_MM) break;
-      if (movedMm < distance) lo = t; else hi = t;
-      t = (lo + hi) / 2;
-    }
-    return t;
-  };
   let first: { share: number; id: string } | null = null;
-  for (const [id, solids] of near) for (const other of solids) for (const { solid, goes, swept } of all) {
+  for (const [id, solids] of near) for (const other of solids) for (const { solid, goes, bowMm, swept } of all) {
     if (goes === 0 || !aabbOverlap(other.box, swept)) continue;
-    const depth = (share: number) => { const by = at(share); return by ? poseContact(moved(solid, by), other.solid).overlapMm : Infinity; };
-    const parked = poseContact(solid, other.solid).overlapMm;
+    const parked = depthOf(solid, other.solid).mm;
     if (parked > INSIDE_MM) continue;
-    const penetrates = (n: number) => n > IN_MM && n > parked + IN_MM;
-    const goesIn = (share: number) => penetrates(depth(share));
-    const interval = direction && slideContactInterval(solid, other.solid, direction, stroke);
-    let extra = interval && direction ? shareAt((interval[0] + interval[1]) / 2, direction) : null;
-    // A tilt can go into something and out again between two looks. Look closer wherever the gaps at both ends
-    // are small enough for a smooth turn to have crossed them. An arc up to half a circle is under twice its chord.
-    // The search is bounded, so it finds more stops but proves nothing clear.
-    let budget = 0;
-    const between = (lo: number, hi: number, left: number, right: number): number | null => {
-      const reach = 2 * goes * (hi - lo);
-      if (reach < NEAR_MM || left + right < -reach || budget <= 0) return null;
-      budget--;
-      const mid = (lo + hi) / 2, d = depth(mid);
-      if (penetrates(d)) return mid;
-      return between(lo, mid, left, d) ?? between(mid, hi, d, right);
-    };
-    let clear = 0, prior = parked;
-    for (let i = 1; i <= looks && clear < (first?.share ?? Infinity); i++) {
-      let share = i / looks;
-      if (extra !== null && extra > clear && extra < share) {
-        share = extra;
-        extra = null;
-        i--; // Keep the regular look as well.
-      }
-      const now = depth(share);
-      if (!penetrates(now)) {
-        budget = 96;
-        const hit = !direction && Math.min(prior, now) < -IN_MM ? between(clear, share, prior, now) : null;
-        if (hit === null) { clear = share; prior = now; continue; }
-        share = hit;
-      }
-      let into = share;
-      while ((into - clear) * goes > NEAR_MM) { const half = (clear + into) / 2; if (goesIn(half)) into = half; else clear = half; }
-      if (clear < (first?.share ?? Infinity)) first = { share: clear, id };
-      break;
-    }
+    // Where its joints won't go counts as in it.
+    const poseAt = (share: number) => { const by = pose(share); return by ? moved(solid, by) : other.solid; };
+    const met = goesDeeper({ poseAt, goesMm: goes, bowMm }, other.solid, Math.max(0, parked) + IN_MM, 0, NEAR_MM);
+    if (met && met[0] < (first?.share ?? Infinity)) first = { share: met[0], id };
   }
   return first;
 }

@@ -1,10 +1,11 @@
 import { DEFAULT_DRIVE_FORWARD_DEG, driveOf, elementsOfKind, mountPoint, partToWorld, type DrivePose, type LoadPlace, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
+import { depthOf, goesDeeper } from "./goes-deeper";
 import { moveHeldPieces } from "./move-held-part";
 import { boxed, loadReader, moved, openForks, placeOf, type DriveForks } from "./move-load";
 import { bodyReader, nonphysical } from "./moves";
 import { slideContactInterval } from "./slide-contact";
-import { poseContact, sweepTurn } from "./turn-contact";
+import { sweepTurn } from "./turn-contact";
 
 /** What a step meets first. `share` of the step is proven free of it. `loadId`: the load on its forks meets it, and no piece of the part itself. */
 export interface DriveStop { readonly obstacleId: string; readonly piece: string; readonly share: number; readonly loadId?: string }
@@ -26,8 +27,6 @@ const TOUCH_MM = 0.01;
 const INSIDE_MM = 1;
 /** How far short of the contact it stops. */
 const SHORT_MM = 0.001;
-/** How far past a contact to look for whether it goes in or only grazes. */
-const PAST_MM = 1;
 const UP = p3(0, 0, 1);
 const ORIGIN = p3(0, 0, 0);
 
@@ -47,18 +46,13 @@ function carried(c: Convex, about: P3, deg: number, by: P3): Convex {
   };
 }
 
-/** How far into `b` the piece is once it has gone `share` of the way. Negative while they are apart. */
-type DepthAt = (share: number) => number;
-
-/** The share of the step after which it goes into the solid. Null when it doesn't. `meets` finds where they first touch, and where to look closer. */
-function goesIn(depthAt: DepthAt, lengthMm: number, meets: () => readonly [number, number] | null): number | null {
-  const parked = depthAt(0), past = Math.min(1, PAST_MM / lengthMm);
+/** The share of the step after which it goes into the solid. Null when it doesn't. `deeper` looks for it deeper than this on the way from a share on, and `meets` finds where they first touch. */
+function goesIn(parked: number, lengthMm: number, deeper: (thanMm: number, from: number) => boolean, meets: () => number | null): number | null {
   if (parked > INSIDE_MM) return null;
   // Touching already: it may slide along or drive away, but go no deeper.
-  if (parked > -SHORT_MM * 2) return [past, 0.25, 0.5, 0.75, 1].some((share) => { const depth = depthAt(share); return depth > TOUCH_MM && depth > parked; }) ? 0 : null;
+  if (parked > -SHORT_MM * 2) return deeper(Math.max(TOUCH_MM, parked), 0) ? 0 : null;
   const met = meets();
-  if (!met || ![met[1], Math.min(1, met[0] + past), 1].some((share) => depthAt(share) > TOUCH_MM)) return null;
-  return Math.max(0, met[0] - SHORT_MM / lengthMm);
+  return met === null || !deeper(TOUCH_MM, met) ? null : Math.max(0, met - SHORT_MM / lengthMm);
 }
 
 /** Read a placed part to drive in this model. Null when it can't be driven or isn't upright. Each thing near it is read once, when it is first near. */
@@ -158,17 +152,20 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
         const reach = Math.max(...piece.solid.points.map((p) => Math.hypot(p.x - here.x, p.y - here.y)));
         const lengthMm = distance + reach * Math.abs(turn);
         const moved = (share: number) => (turnDeg === 0 ? carried(piece.solid, ORIGIN, 0, p3(by.x * share, by.y * share, 0)) : carried(piece.solid, centre, turnDeg * share, ORIGIN));
+        // An arc bows from its chord by no more than an eighth of its radius times its angle squared, and never up or down.
+        const bow = turnDeg === 0 ? 0 : Math.max(...piece.solid.points.map((p) => Math.hypot(p.x - centre.x, p.y - centre.y))) * turn ** 2 / 8;
+        const way = { poseAt: moved, goesMm: lengthMm, bowMm: (n: P3) => bow * Math.hypot(n.x, n.y) };
         const swept = growAabb(aabbOfPoints([...piece.solid.points, ...moved(1).points]), 1 + lengthMm * Math.abs(turn));
         for (const [obstacleId, bodies] of near) for (const { solid, box } of bodies) {
           if (!aabbOverlap(box, swept)) continue;
-          const share = goesIn((at) => poseContact(moved(at), solid).overlapMm, lengthMm, () => {
+          const share = goesIn(depthOf(piece.solid, solid).mm, lengthMm, (thanMm, from) => goesDeeper(way, solid, thanMm, from) !== null, () => {
             if (turnDeg === 0) {
               const span = slideContactInterval(piece.solid, solid, direction, distance);
-              return span && [span[0] / distance, (span[0] + span[1]) / 2 / distance];
+              return span && span[0] / distance;
             }
             const met = sweepTurn(piece.solid, solid, centre, UP, 0, turnDeg, 0);
             if (met.state === "clear") return null;
-            return met.state === "blocked" ? [Math.min(met.loDeg / turnDeg, met.hiDeg / turnDeg), met.atDeg / turnDeg] : [met.travelDeg / Math.abs(turnDeg), 0.5];
+            return met.state === "blocked" ? Math.min(met.loDeg / turnDeg, met.hiDeg / turnDeg) : met.travelDeg / Math.abs(turnDeg);
           });
           if (share !== null && share < (first?.share ?? Infinity)) first = { obstacleId, piece: piece.name, share, ...(piece.loadId === undefined ? {} : { loadId: piece.loadId }) };
         }

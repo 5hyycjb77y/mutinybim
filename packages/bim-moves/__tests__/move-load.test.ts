@@ -330,3 +330,36 @@ it("stops on a brief corner crossing between tilt samples", () => {
   expect(full?.obstacleId).toBe("pin");
   expect((full?.share ?? NaN) * 0.08).toBeCloseTo(0.041458, 4);
 });
+
+// Found by a separate checker that sampled each way finely. Each crate below ends a normal frame clear of what it went through.
+describe("what a crate goes into and out of again within one frame", () => {
+  const post = (x: number, y: number, deg: number): Thing => ({ at: [x, y, 0], deg, boxes: [box([0, 0, 1500], [100, 100, 3000])] });
+
+  it("stops a turn that clips the corner of a post slowly", () => {
+    // 100 mm ahead while it turns 4 degrees left. The post starts 0.012 off the crate's side, is 1.39 into it after two fifths of the way, and is behind it from half way on.
+    const d = driver(model({ crate: crate(0, 6000), post: post(-622.14, 5452.88, 48.7) }));
+    const values = d.lift(pose(4500), 300), t = 2 * Math.PI / 180;
+    expect(d.step(pose(4500), pose(4500 + 100 * Math.cos(t), 100 * Math.sin(t), 4), values)).toMatchObject({ obstacleId: "post", loadId: "crate" });
+    // Further out, it is passed.
+    const past = driver(model({ crate: crate(0, 6000), post: post(-660, 5452.88, 48.7) }));
+    expect(past.step(pose(4500), pose(4500 + 100 * Math.cos(t), 100 * Math.sin(t), 4), past.lift(pose(4500), 300))).toBeNull();
+  });
+
+  it("goes no deeper into a strip thinner than it already is in it", () => {
+    // All 0.3 of the strip is just inside the crate's far face, 6,500 ahead.
+    const strip: Thing = { at: [0, 6499.8, 0], boxes: [box([0, 0, 800], [100, 0.3, 100])] };
+    const d = driver(model({ crate: crate(0, 6000), strip }));
+    const held = { lift: 10 };
+    d.loads.set("crate", d.under(pose(4500), { lift: 0 }, { lift: 40 })?.place as LoadPlace);
+    expect(d.step(pose(4500), pose(4510), held)).toMatchObject({ obstacleId: "strip", share: 0 });
+    expect(d.step(pose(4500), pose(4400), held)).toBeNull();
+  });
+
+  it("stops a tilt that slips the crate's near bottom edge past a 1 mm bar", () => {
+    // The bar runs right across, 0.87 under the crate. The edge is 0.04 into it a while before the end of a tenth of a second's tilt.
+    const bar: Thing = { at: [0, 5504.785, 588.628], boxes: [box([0, 0, 0], [2000, 1, 1])] };
+    const d = driver(model({ crate: { at: [0, 6000, 100], boxes: [box([0, 0, 500], [1200, 1000, 1000])], load: true }, bar }));
+    d.lift(pose(4500), 0);
+    expect(d.shift(pose(4500), { lift: 500, tilt: 0 }, { lift: 500, tilt: -0.8 })).toMatchObject({ obstacleId: "bar" });
+  });
+});
