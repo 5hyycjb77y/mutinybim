@@ -46,13 +46,14 @@ type Bite = z.output<typeof bucketCutSchema>;
 const receipt = z.looseObject({
   label: bucketCutSchema.shape.label, phaseId: z.string().min(1).max(ELEMENT_ID_MAX_LENGTH), bankM3: z.number().positive(),
   looseLowM3: z.number().positive(), looseHighM3: z.number().positive(),
-  massKg: z.number().positive(), loadsLow: z.number().int().positive(), loadsHigh: z.number().int().positive(), haul,
+  massKg: z.number().positive(), loadsLow: z.number().int().positive(), loadsHigh: z.number().int().positive(), haul: haul.loose(),
 });
 const ledger = z.array(receipt).max(2000);
 
 /** The bites saved on a surface, or null when what is saved can't be read. */
 export function bucketReceipts(surface: object) {
-  const parsed = ledger.safeParse(Reflect.get(surface, "bucketReceipts") ?? []);
+  if (!Object.hasOwn(surface, "bucketReceipts")) return [];
+  const parsed = ledger.safeParse(Reflect.get(surface, "bucketReceipts"));
   return parsed.success ? parsed.data : null;
 }
 
@@ -185,8 +186,9 @@ function excavate(s: GradingSurface, b: Bite) {
   if (Math.abs(covered - expected) > slack || Math.abs(volume * 3 - expected * b.depthMm) > slack * b.depthMm) {
     refuse("outside_host", "Place the entire bucket on continuous ground without holes or overlapping triangles.");
   }
-  if (!intactBucketMesh(s.faces, faces, saved)) {
-    refuse("invalid_value", intactBucketMesh(s.faces, s.faces, saved)
+  const interior = { halfWidth: w - eps, halfLength: l - eps };
+  if (!intactBucketMesh(s.faces, faces, saved, interior)) {
+    refuse("invalid_value", intactBucketMesh(s.faces, s.faces, saved, interior)
       ? "The cut would break the ground mesh. Move the bucket and preview again."
       : "This ground already has triangles that overlap or have no area. Rebuild the surface before digging.");
   }

@@ -47,6 +47,18 @@ test("one cubic metre on a slope, weight-limited trucks, peer replay and undo", 
   expect(receipts(restored.elements[surfaceId]!)).toEqual([]);
 });
 
+test("keeps new haul fields in saved receipts when another bite is added", () => {
+  const first = commit(site, bite);
+  const stored = first.elements[surfaceId]!;
+  const row = receipts(stored)[0]!;
+  const newer = { ...row, haul: { ...row.haul, fleet: "B" } };
+  const model = { ...first, elements: { ...first.elements, [surfaceId]: Object.assign({}, stored, { bucketReceipts: [newer] }) } };
+  const second = commit(model, { ...bite, expectedVersion: stored.version, eastMm: 10400 });
+  expect(receipts(second.elements[surfaceId]!)[0]).toEqual(newer);
+  expect(bucketReceipts({ bucketReceipts: [{ ...row, haul: { ...newer.haul, swellHigh: 1 } }] })).toBeNull();
+  expect(commandSchema.safeParse({ ...bite, haul: newer.haul }).success).toBe(false);
+});
+
 test("successive bites preserve the previous cut, counts and label", () => {
   const m = commit(site, bite);
   expect(() => commit(m, bite)).toThrow(/changed/);
@@ -324,6 +336,21 @@ test("refuses a bite over a hole, and ground whose triangles overlap", () => {
   expect(() => cut(doubled, { eastMm: -92000, northMm: -98000, widthMm: 500, lengthMm: 500 })).toThrow(/already has triangles that overlap/);
 });
 
+test("refuses a hole even when a mirrored overlap cancels its missing area and volume", () => {
+  // A flat four-metre square. Leave out one triangle of the inner rectangle
+  // and put its mirror over the opposite taper facet, on separate indices.
+  const corners = [[-97, -97, 5], [-93, -97, 5], [-93, -93, 5], [-97, -93, 5]] as const;
+  const inner = [[-96.5, -95.25, 5], [-96, -95.25, 5], [-96, -94.75, 5], [-96.5, -94.75, 5]] as const;
+  const mirror = [[-93.5, -95.25, 5], [-94, -95.25, 5], [-94, -94.75, 5]] as const;
+  const ring = [0, 1, 2, 3].flatMap(i => [{ a: i, b: (i + 1) % 4, c: 4 + (i + 1) % 4 }, { a: i, b: 4 + (i + 1) % 4, c: 4 + i }]);
+  const faces = [...ring, { a: 4, b: 6, c: 7 }];
+  const full = groundOf([...corners, ...inner], [...faces, { a: 4, b: 5, c: 6 }]);
+  const broken = groundOf([...corners, ...inner, ...mirror], [...faces, { a: 8, b: 10, c: 9 }]);
+  const footprint = { eastMm: -95000, northMm: -95000, widthMm: 4000, lengthMm: 4000 };
+  expect(() => cut(full, footprint)).not.toThrow();
+  expect(() => cut(broken, footprint)).toThrow(/overlap/);
+});
+
 describe("pipes", () => {
   // Clear of the site's own pipes, on ground 200 m across.
   const field = groundOf([[-300, -300, 5], [-100, -300, 5], [-100, -100, 5], [-300, -100, 5]], [{ a: 0, b: 1, c: 2 }, { a: 0, b: 2, c: 3 }]);
@@ -403,6 +430,9 @@ test("the grading surfaces read totals the haul, and only for ground that was cu
   expect(read(site).surfaces[0]).not.toHaveProperty("haul");
   const next = commit(site, bite);
   expect(read(next)).toMatchObject({ problems: [], surfaces: [{ haul: [{ label: "North pad", phaseId: "phase-new", bites: 1, bankM3: 1, massKg: 1600, loadsLow: 2, loadsHigh: 2 }] }] });
+  const missing = { ...next, elements: { ...next.elements, [surfaceId]: Object.assign({}, next.elements[surfaceId], { bucketReceipts: null }) } };
+  expect(read(missing).problems).toEqual([expect.stringContaining("can't be read")]);
+  expect(() => cut(missing, {})).toThrow(/can't be read/);
   const damaged = { ...next, elements: { ...next.elements, [surfaceId]: Object.assign({}, next.elements[surfaceId], { bucketReceipts: [{ label: "North pad" }] }) } };
   expect(read(damaged).problems).toEqual([expect.stringContaining("can't be read")]);
   expect(() => cut(damaged, {})).toThrow(/can't be read/);
