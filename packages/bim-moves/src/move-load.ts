@@ -173,6 +173,37 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
     }
     return t;
   };
+  // Check for detours before culling obstacles. Reuse the regular looks and
+  // probe short or closed strokes too. A formula entirely between probes can
+  // still escape detection. For a turn, allow for the ordinary bow of each
+  // rotating basis vector (of order angle squared) away from its chord.
+  const samples = Math.max(6, looks);
+  const turn = !direction && stroke > 0;
+  const slack = turn ? Math.max(1e-9, (3 - end[0] - end[5] - end[10]) / 4) : 1e-9;
+  let swings = false;
+  for (let i = 1; i < samples && !swings; i++) {
+    const t = i / samples, m = at(t);
+    if (!m) return { share: 0, id: "" };
+    for (let k = 0; k < (turn ? 11 : 15); k++) {
+      const start = IDENTITY_MAT4[k] ?? 0;
+      if (Math.abs((m[k] ?? 0) - start - ((end[k] ?? 0) - start) * t) > slack) { swings = true; break; }
+    }
+  }
+  // Estimate travel per unit share from the fastest corner, including lateral
+  // motion. Use it for both the search box and the gaps between regular looks.
+  if (swings) for (const piece of all) {
+    let previous = piece.solid;
+    for (let i = 1; i <= samples; i++) {
+      const next = piece.poseAt(i / samples);
+      if (!next) return { share: 0, id: "" };
+      for (const [j, p] of previous.points.entries()) {
+        const q = next.points[j] ?? p;
+        piece.goes = Math.max(piece.goes, samples * Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z));
+      }
+      previous = next;
+    }
+    piece.swept = growAabb(piece.swept, piece.goes);
+  }
   let first: { share: number; id: string } | null = null;
   for (const [id, solids] of near) for (const other of solids) for (const { solid, goes, swept, poseAt, bowMm } of all) {
     if (goes === 0 || !aabbOverlap(other.box, swept)) continue;
@@ -210,8 +241,8 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
       }
       const now = depth(share);
       if (!penetrates(now)) {
-        budget = 96;
-        const hit = !direction && Math.min(prior, now) < -IN_MM ? between(clear, share, prior, now) : null;
+        budget = swings ? 256 : 96;
+        const hit = (swings || !direction) && Math.min(prior, now) < -IN_MM ? between(clear, share, prior, now) : null;
         if (hit === null) { clear = share; prior = now; continue; }
         share = hit;
       }

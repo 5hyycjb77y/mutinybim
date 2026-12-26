@@ -18,7 +18,7 @@ const drawn = (id: string, [x0, x1]: readonly [number, number], [y0, y1]: readon
   };
 };
 const TRUCK = [drawn("body", [-500, 500], [-1000, 900], [100, 2000]), drawn("left", [-300, -200], [1000, 2000], [50, 90]), drawn("right", [200, 300], [1000, 2000], [50, 90])];
-const truckType = (capacityKg?: number) => rec("truck-type", "part_type", { definition: partDefinition("Test", {
+const truckType = (capacityKg?: number, tiltFormula?: string) => rec("truck-type", "part_type", { definition: partDefinition("Test", {
   ...base, typeName: "truck", geometry: [],
   instanceParams: [{ name: "lift", label: "Raised", kind: "length", unit: "mm", min: 0, max: 3000, default: 0 }, { name: "tilt", label: "Tilted back", kind: "angle", min: -4, max: 8, default: 0 }],
   behaviors: [{ kind: "drive", name: "Truck", seat: { x: 0, y: 0, z: 800 }, topSpeedMmPerSec: 4000, accelerationMmPerSec2: 4000, turnDegPerSec: 90, forks: { body: "forks", ...(capacityKg ? { capacityKg } : {}) } }],
@@ -27,7 +27,7 @@ const truckType = (capacityKg?: number) => rec("truck-type", "part_type", { defi
     sketches: TRUCK.map((t) => t.sketch), profiles: TRUCK.map((t) => t.profile), features: TRUCK.map((t) => t.feature),
     bodies: [{ id: "mast", name: "Mast", features: [] }, { id: "forks", name: "Forks", features: ["left_s", "right_s"] }],
     joints: [
-      { kind: "revolute", id: "tilt", name: "Tilt", parent: "ground", child: "mast", axis: { at: { x: 0, y: 900, z: 0 }, along: "x" }, value: { param: "tilt" } },
+      { kind: "revolute", id: "tilt", name: "Tilt", parent: "ground", child: "mast", axis: { at: { x: 0, y: 900, z: 0 }, along: "x" }, value: tiltFormula ? { formula: tiltFormula } : { param: "tilt" } },
       { kind: "prismatic", id: "lift", name: "Lift", parent: "mast", child: "forks", axis: { at: { x: 0, y: 900, z: 0 }, along: "z" }, value: { param: "lift" } },
     ],
   } as never,
@@ -37,9 +37,9 @@ interface Thing { readonly at: Triple; readonly boxes: readonly object[]; readon
 const CRATE = [box([-500, 0, 50], [100, 1000, 100]), box([500, 0, 50], [100, 1000, 100]), box([0, 0, 550], [1200, 1000, 900])];
 const crate = (x: number, y: number, z = 0, load: number | true = true): Thing => ({ at: [x, y, z], boxes: CRATE, load });
 const FLOOR: Thing = { at: [0, 0, 0], boxes: [box([0, 0, -50], [90_000, 90_000, 100])] };
-function model(things: Record<string, Thing>, { deg = 0, capacityKg, at = [0, 0] }: { deg?: number; capacityKg?: number; at?: readonly [number, number] } = {}): ModelState {
+function model(things: Record<string, Thing>, { deg = 0, capacityKg, at = [0, 0], tiltFormula }: { deg?: number; capacityKg?: number; at?: readonly [number, number]; tiltFormula?: string } = {}): ModelState {
   const place = (id: string, typeId: string, [x, y, z]: Triple, rotationDeg: number) => rec(id, "part", { typeId, position: { x, y }, offsetMm: z, levelId: "floor", rotationDeg, values: {}, mark: id });
-  const elements = [rec("floor", "level", { name: "floor", elevationMm: 0 }), truckType(capacityKg), place("truck", "truck-type", [at[0], at[1], 0], deg),
+  const elements = [rec("floor", "level", { name: "floor", elevationMm: 0 }), truckType(capacityKg, tiltFormula), place("truck", "truck-type", [at[0], at[1], 0], deg),
     ...Object.entries({ slab: FLOOR, ...things }).flatMap(([id, t]) => [solid(`${id}-type`, t.boxes, t.load ? [{ kind: "load", ...(t.load === true ? {} : { massKg: t.load }) }] : []), place(id, `${id}-type`, t.at, t.deg ?? 0)])];
   return { modelId: "loads", revision: 0, elements: Object.fromEntries(elements.map((e) => [e.id, e])), connections: [], settings: {} } as unknown as ModelState;
 }
@@ -410,4 +410,62 @@ it("finds a thin pin when the tilt speeds up near the end of travel", () => {
   expect(met?.obstacleId).toBe("pin");
   expect(met?.share).toBeGreaterThan(58 / 59);
   expect(met?.share).toBeLessThan(58.5 / 59);
+});
+
+describe("a carried crate that swings out and back", () => {
+  const swing = (gap: number, rise: number, drift = 0) => {
+    const m = model({ crate: crate(0, 6000), wall: { at: [0, 6500 + gap, 0], boxes: [box([0, 50, 1500], [3000, 100, 3000])] } });
+    const d = driver(m);
+    d.lift(pose(4500), 0);
+    return openDrive(m, "truck")?.forks?.shift({
+      pose: pose(4500), upMm: 0, nearIds: Object.keys(m.elements), loads: d.loads,
+      valuesAt: (t) => ({ lift: 410 + rise * t, tilt: drift * t - 2 * Math.max(0, 1 - Math.abs(t - 0.358) / 0.22) }),
+    }, "crate");
+  };
+
+  it.each([0, 6, -6])("sees a wall outside the endpoint search box over %d mm of lift", (rise) => {
+    // At peak tilt the top corner travels 1400 sin(2°) + 1100 (cos(2°) - 1) ≈ 48.19 mm.
+    const hit = swing(48, rise);
+    expect(hit?.obstacleId).toBe("wall");
+    expect(hit?.share).toBeGreaterThan(0.35);
+    expect(hit?.share).toBeLessThan(0.358);
+    expect(swing(48.5, rise)).toMatchObject({ share: 1, obstacleId: null });
+  });
+
+  it("still sees the swing if the mast finishes slightly tilted", () => {
+    expect(swing(46, 6, 0.02)?.obstacleId).toBe("wall");
+    expect(swing(49, 6, 0.02)).toMatchObject({ share: 1, obstacleId: null });
+  });
+
+  it("finds a short crossing between the original even looks", () => {
+    // A 70 mm rise brings the peak excursion to 49.1 mm. Both nearest 2 mm looks fall short.
+    expect(swing(49, 70)?.obstacleId).toBe("wall");
+    expect(swing(49.3, 70)).toMatchObject({ share: 1, obstacleId: null });
+  });
+});
+
+// The viewer interpolates one control linearly; the model's formula can move
+// the forks out and back during that interval, even where the end pose is identical.
+it("does not lose the first contact of a returning formula-driven tilt", () => {
+  const move = (end: number, wallY = 6505) => {
+    const wall: Thing = { at: [0, wallY, 0], boxes: [box([0, 100, 1500], [3000, 200, 3000])] };
+    const d = driver(model({ crate: crate(0, 6000), wall }, { tiltFormula: "-4 * tilt * (1 - tilt)" }));
+    const held = d.lift(pose(4500), 400);
+    return d.shift(pose(4500), { ...held, tilt: 0 }, { ...held, tilt: end });
+  };
+  // In this fixture the far edge is 1100 from the tilt axis and the top
+  // corner is 1400 above it; independent bracket for the 5mm wall gap.
+  const first = (q: number) => {
+    const a = 4 * q * (1 - q) * Math.PI / 180;
+    return 1100 * Math.cos(a) + 1400 * Math.sin(a);
+  };
+  expect(first(0.05416)).toBeLessThan(1105);
+  expect(first(0.05417)).toBeGreaterThan(1105);
+  for (const end of [0.25, 0.9999, 1]) {
+    const met = move(end);
+    expect(met).toMatchObject({ obstacleId: "wall" });
+    expect((met?.share ?? NaN) * end).toBeCloseTo(0.054165, 4);
+  }
+  expect(move(0)).toMatchObject({ share: 1, obstacleId: null });
+  expect(move(1, 6560)).toMatchObject({ share: 1, obstacleId: null });
 });
