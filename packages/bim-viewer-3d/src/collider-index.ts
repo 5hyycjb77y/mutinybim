@@ -189,6 +189,17 @@ function splits(mesh: THREE.Mesh): boolean {
   return mesh.raycast === THREE.Mesh.prototype.raycast && !(mesh instanceof THREE.SkinnedMesh) && !geometry.morphAttributes.position?.length;
 }
 
+interface MoverPieces {
+  readonly of: THREE.BufferGeometry;
+  readonly position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+  readonly positionVersion: number;
+  readonly index: THREE.BufferAttribute | null;
+  readonly indexVersion: number | undefined;
+  readonly start: number;
+  readonly count: number;
+  readonly pieces: readonly THREE.Mesh[];
+}
+
 /**
  * Plan (XZ) hash of what a walker can touch: walls, slabs, stairs and site.
  * Built when a walk starts or the drawn model changes, so each frame reads
@@ -206,7 +217,7 @@ export class ColliderSpatialIndex {
   /** Meshes that move between rebuilds. Few: the parts someone has used in this walk. */
   private movers: readonly THREE.Mesh[] = [];
   /** What stands in for a mover of many triangles. It goes wherever the mover goes. */
-  private readonly moverPieces = new WeakMap<THREE.Mesh, { readonly of: THREE.BufferGeometry; readonly pieces: readonly THREE.Object3D[] }>();
+  private readonly moverPieces = new WeakMap<THREE.Mesh, MoverPieces>();
   private readonly sphere = new THREE.Sphere();
 
   /** Test these where they are now, on every query. Keep their `matrixWorld` current. They outlive `rebuild`. */
@@ -229,17 +240,30 @@ export class ColliderSpatialIndex {
     const { geometry, material } = mover;
     // A mesh of several materials draws by its groups. Few machines have one, so it is read whole.
     if (Array.isArray(material) || !splits(mover)) return [mover];
+    // Movers outlive a rebuild. The same geometry can draw a different range or have new vertices or indices.
+    const { start, count } = geometry.drawRange;
+    const position = geometry.getAttribute("position");
+    const positionVersion = "data" in position ? position.data.version : position.version;
+    const index = geometry.getIndex();
+    const indexVersion = index?.version;
     let held = this.moverPieces.get(mover);
-    if (held?.of !== geometry) {
-      const index = geometry.getIndex();
-      const from = Math.max(0, geometry.drawRange.start), to = Math.min(index?.count ?? geometry.getAttribute("position").count, from + geometry.drawRange.count);
+    if (held?.of !== geometry || held.start !== start || held.count !== count ||
+        held.position !== position || held.positionVersion !== positionVersion || held.index !== index || held.indexVersion !== indexVersion) {
+      const from = Math.max(0, start), to = Math.min(index?.count ?? position.count, from + count);
       const corners = Array.from({ length: 3 * Math.floor((to - from) / 3) }, (_, i) => index?.getX(from + i) ?? from + i);
-      held = { of: geometry, pieces: pieces(geometry, corners).map((piece) => {
-        const mesh = standIn(mover, piece, material, mover.matrixWorld);
-        mesh.matrixWorld = mover.matrixWorld;
-        return mesh;
-      }) };
+      const targets = corners.length ? pieces(geometry, corners).map((piece) => standIn(mover, piece, material, mover.matrixWorld)) : [];
+      held = { of: geometry, position, positionVersion, index, indexVersion, start, count, pieces: targets };
       this.moverPieces.set(mover, held);
+    }
+    // All pieces share these properties. Switching sides or layers doesn't require sorting the triangles again.
+    const first = held.pieces[0];
+    if (first && (first.matrixWorld !== mover.matrixWorld || first.material !== material || first.layers.mask !== mover.layers.mask || first.userData !== mover.userData)) {
+      for (const mesh of held.pieces) {
+        mesh.matrixWorld = mover.matrixWorld;
+        mesh.material = material;
+        mesh.layers.mask = mover.layers.mask;
+        mesh.userData = mover.userData;
+      }
     }
     return held.pieces;
   }

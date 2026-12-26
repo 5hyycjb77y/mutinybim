@@ -82,6 +82,53 @@ describe("walk colliders", () => {
     expect(index.query(9, 1.5, 2)).toEqual([machine]);
   });
 
+  it("tracks a mover's drawn triangles, layers and material after the first ray", () => {
+    const geometry = new THREE.PlaneGeometry(2, 2, 10, 10);
+    const mover = new THREE.Mesh(geometry, material);
+    const index = new ColliderSpatialIndex();
+    index.setMovers([mover]);
+    const ray = new THREE.Raycaster(new THREE.Vector3(0.03, 0.07, 1), new THREE.Vector3(0, 0, -1));
+    const check = (hit: boolean) => {
+      expect(ray.intersectObject(mover, false).length > 0).toBe(hit);
+      expect(ray.intersectObjects(index.forRays(0, 0, 1), false).length > 0).toBe(hit);
+    };
+    check(true);
+    geometry.setDrawRange(0, 0);
+    index.rebuild([]);
+    check(false);
+    geometry.setDrawRange(0, Infinity);
+    check(true);
+    mover.layers.set(1);
+    check(false);
+    mover.layers.set(0);
+    mover.material = new THREE.MeshBasicMaterial({ side: THREE.BackSide });
+    check(false);
+    mover.material = material;
+    mover.userData = { bodyId: "deck" };
+    check(true);
+    expect(index.forRays(0, 0, 1)[0]?.userData).toBe(mover.userData);
+  });
+
+  it("refreshes mover bounds and triangle indices after buffer edits", () => {
+    const geometry = new THREE.PlaneGeometry(2, 2, 10, 10);
+    const mover = new THREE.Mesh(geometry, material);
+    const index = new ColliderSpatialIndex();
+    index.setMovers([mover]);
+    const ray = new THREE.Raycaster(new THREE.Vector3(0.03, 0.07, 1), new THREE.Vector3(0, 0, -1));
+    const hit = () => ray.intersectObjects(index.forRays(ray.ray.origin.x, 0, 1), false)[0]?.distance;
+    expect(hit()).toBeCloseTo(1);
+    geometry.translate(3, 0, 0);
+    ray.ray.origin.x += 3;
+    expect(hit()).toBeCloseTo(1);
+    const indices = geometry.getIndex()!;
+    const original = indices.clone();
+    indices.array.fill(0);
+    indices.needsUpdate = true;
+    expect(hit()).toBeUndefined();
+    geometry.setIndex(original);
+    expect(hit()).toBeCloseTo(1);
+  });
+
   it("hits exactly what the whole model would, at every angle", () => {
     const turned = storey(6);
     turned.position.set(40, 0, -7);
