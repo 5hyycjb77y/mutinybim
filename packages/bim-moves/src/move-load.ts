@@ -152,7 +152,7 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
     const bow = once(() => bowOf([0, 0.5, 1].map(poseAt)));
     return { solid, goes, poseAt, bowMm: (along: P3) => bow(0)(along), swept: growAabb(aabbOfPoints([box.min, box.max, ...last.points]), goes + LOOK_MM) };
   });
-  const looks = Math.min(MAX_LOOKS, Math.max(1, Math.ceil(Math.max(...all.map((m) => m.goes)) / LOOK_MM)));
+  let looks = Math.min(MAX_LOOKS, Math.max(1, Math.ceil(Math.max(...all.map((m) => m.goes)) / LOOK_MM)));
   // For a translation, SAT gives an interval even when the solids are thinner than the look spacing.
   // Endpoints alone need not describe an articulated path; treat that midpoint only as an extra
   // candidate pose, and always test it against the actual motion (not the endpoint chord).
@@ -188,6 +188,15 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
       const start = IDENTITY_MAT4[k] ?? 0;
       if (Math.abs((m[k] ?? 0) - start - ((end[k] ?? 0) - start) * t) > slack) { swings = true; break; }
     }
+    // A turning mast can also translate independently (e.g. a formula-driven
+    // lift). The rotation entries alone cannot see that. Test the world
+    // corners, not the matrix's translation about an arbitrary world origin.
+    // A simple arc up to half a circle bows no more than half its chord.
+    if (turn && !swings) swings = all.some(({ solid, goes }) => solid.points.some(({ x, y, z }) => {
+      const point = [x, y, z] as const;
+      const q = applyMat4(m, point), r = applyMat4(end, point);
+      return Math.hypot(q[0] - x - t * (r[0] - x), q[1] - y - t * (r[1] - y), q[2] - z - t * (r[2] - z)) > goes / 2 + IN_MM;
+    }));
   }
   // Estimate travel per unit share from the fastest corner, including lateral
   // motion. Use it for both the search box and the gaps between regular looks.
@@ -204,6 +213,10 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
     }
     piece.swept = growAabb(piece.swept, piece.goes);
   }
+  // The preliminary detour probes were used to estimate travel; retain
+  // them as contact looks as well. In particular an observed excursion at
+  // 1/6 of a closed stroke need not coincide with a dyadic midpoint.
+  if (swings) looks = samples;
   let first: { share: number; id: string } | null = null;
   for (const [id, solids] of near) for (const other of solids) for (const { solid, goes, swept, poseAt, bowMm } of all) {
     if (goes === 0 || !aabbOverlap(other.box, swept)) continue;

@@ -18,7 +18,7 @@ const drawn = (id: string, [x0, x1]: readonly [number, number], [y0, y1]: readon
   };
 };
 const TRUCK = [drawn("body", [-500, 500], [-1000, 900], [100, 2000]), drawn("left", [-300, -200], [1000, 2000], [50, 90]), drawn("right", [200, 300], [1000, 2000], [50, 90])];
-const truckType = (capacityKg?: number, tiltFormula?: string) => rec("truck-type", "part_type", { definition: partDefinition("Test", {
+const truckType = (capacityKg?: number, tiltFormula?: string, liftFormula?: string) => rec("truck-type", "part_type", { definition: partDefinition("Test", {
   ...base, typeName: "truck", geometry: [],
   instanceParams: [{ name: "lift", label: "Raised", kind: "length", unit: "mm", min: 0, max: 3000, default: 0 }, { name: "tilt", label: "Tilted back", kind: "angle", min: -4, max: 8, default: 0 }],
   behaviors: [{ kind: "drive", name: "Truck", seat: { x: 0, y: 0, z: 800 }, topSpeedMmPerSec: 4000, accelerationMmPerSec2: 4000, turnDegPerSec: 90, forks: { body: "forks", ...(capacityKg ? { capacityKg } : {}) } }],
@@ -28,7 +28,7 @@ const truckType = (capacityKg?: number, tiltFormula?: string) => rec("truck-type
     bodies: [{ id: "mast", name: "Mast", features: [] }, { id: "forks", name: "Forks", features: ["left_s", "right_s"] }],
     joints: [
       { kind: "revolute", id: "tilt", name: "Tilt", parent: "ground", child: "mast", axis: { at: { x: 0, y: 900, z: 0 }, along: "x" }, value: tiltFormula ? { formula: tiltFormula } : { param: "tilt" } },
-      { kind: "prismatic", id: "lift", name: "Lift", parent: "mast", child: "forks", axis: { at: { x: 0, y: 900, z: 0 }, along: "z" }, value: { param: "lift" } },
+      { kind: "prismatic", id: "lift", name: "Lift", parent: "mast", child: "forks", axis: { at: { x: 0, y: 900, z: 0 }, along: "z" }, value: liftFormula ? { formula: liftFormula } : { param: "lift" } },
     ],
   } as never,
 }) });
@@ -37,9 +37,9 @@ interface Thing { readonly at: Triple; readonly boxes: readonly object[]; readon
 const CRATE = [box([-500, 0, 50], [100, 1000, 100]), box([500, 0, 50], [100, 1000, 100]), box([0, 0, 550], [1200, 1000, 900])];
 const crate = (x: number, y: number, z = 0, load: number | true = true): Thing => ({ at: [x, y, z], boxes: CRATE, load });
 const FLOOR: Thing = { at: [0, 0, 0], boxes: [box([0, 0, -50], [90_000, 90_000, 100])] };
-function model(things: Record<string, Thing>, { deg = 0, capacityKg, at = [0, 0], tiltFormula }: { deg?: number; capacityKg?: number; at?: readonly [number, number]; tiltFormula?: string } = {}): ModelState {
+function model(things: Record<string, Thing>, { deg = 0, capacityKg, at = [0, 0], tiltFormula, liftFormula }: { deg?: number; capacityKg?: number; at?: readonly [number, number]; tiltFormula?: string; liftFormula?: string } = {}): ModelState {
   const place = (id: string, typeId: string, [x, y, z]: Triple, rotationDeg: number) => rec(id, "part", { typeId, position: { x, y }, offsetMm: z, levelId: "floor", rotationDeg, values: {}, mark: id });
-  const elements = [rec("floor", "level", { name: "floor", elevationMm: 0 }), truckType(capacityKg, tiltFormula), place("truck", "truck-type", [at[0], at[1], 0], deg),
+  const elements = [rec("floor", "level", { name: "floor", elevationMm: 0 }), truckType(capacityKg, tiltFormula, liftFormula), place("truck", "truck-type", [at[0], at[1], 0], deg),
     ...Object.entries({ slab: FLOOR, ...things }).flatMap(([id, t]) => [solid(`${id}-type`, t.boxes, t.load ? [{ kind: "load", ...(t.load === true ? {} : { massKg: t.load }) }] : []), place(id, `${id}-type`, t.at, t.deg ?? 0)])];
   return { modelId: "loads", revision: 0, elements: Object.fromEntries(elements.map((e) => [e.id, e])), connections: [], settings: {} } as unknown as ModelState;
 }
@@ -468,4 +468,52 @@ it("does not lose the first contact of a returning formula-driven tilt", () => {
   }
   expect(move(0)).toMatchObject({ share: 1, obstacleId: null });
   expect(move(1, 6560)).toMatchObject({ share: 1, obstacleId: null });
+});
+
+// The knob advances linearly, but a prismatic joint formula adds 100 mm of
+// lift and returns. A very small net mast rotation must not hide that lift.
+it("sees the sampled lift detour of a turning mast", () => {
+  const move = (roofZ: number, peak = 100) => {
+    const m = model({ crate: crate(0, 6000), roof: { at: [0, 6000, roofZ], boxes: [box([0, 0, 50], [3000, 3000, 100])] } },
+      { liftFormula: `lift + ${peak * 40000} * tilt * (0.01 - tilt)` });
+    const d = driver(m), held = d.lift(pose(4500), 400);
+    return d.shift(pose(4500), { ...held, tilt: 0 }, { ...held, tilt: 0.01 });
+  };
+  const top = (q: number) => {
+    const a = q * 0.01 * Math.PI / 180;
+    return (1400 + 400 * q * (1 - q)) * Math.cos(a) + 1100 * Math.sin(a);
+  };
+  expect(top(0.05275)).toBeLessThan(1420);
+  expect(top(0.05276)).toBeGreaterThan(1420);
+  expect(top(0.5)).toBeGreaterThan(1500);
+  const met = move(1420);
+  expect(met).toMatchObject({ obstacleId: "roof" });
+  expect(met!.share).toBeGreaterThan(0.05275);
+  expect(met!.share).toBeLessThan(0.05276);
+  expect(move(1510)).toMatchObject({ share: 1, obstacleId: null });
+  expect(move(1420, 0)).toMatchObject({ share: 1, obstacleId: null });
+});
+
+it("checks an excursion at an already sampled sixth, not just dyadic midpoints", () => {
+  const move = (gap: number) => {
+    const m = model({ crate: crate(0, 6000), wall: { at: [0, 6500 + gap, 0], boxes: [box([0, 50, 1500], [3000, 100, 3000])] } },
+      { tiltFormula: "-2 * max(0, 1 - abs(tilt - 1/6) / 0.001)" });
+    const d = driver(m), held = d.lift(pose(4500), 400);
+    return d.shift(pose(4500), { ...held, tilt: 0 }, { ...held, tilt: 1 });
+  };
+  // Independent bracket before the peak: y = 1100 cos(a) + 1400 sin(a).
+  const reach = (q: number) => {
+    const a = 2 * Math.max(0, 1 - Math.abs(q - 1 / 6) / 0.001) * Math.PI / 180;
+    return 1100 * Math.cos(a) + 1400 * Math.sin(a) - 1100;
+  };
+  for (const [gap, lo, hi] of [[25, 0.166181, 0.166182], [48, 0.166662, 0.166663]]) {
+    expect(reach(lo!)).toBeLessThan(gap!);
+    expect(reach(hi!)).toBeGreaterThan(gap!);
+    const hit = move(gap!);
+    expect(hit).toMatchObject({ obstacleId: "wall" });
+    expect(hit!.share).toBeGreaterThan(lo!);
+    expect(hit!.share).toBeLessThan(hi!);
+  }
+  expect(reach(1/6)).toBeLessThan(49);
+  expect(move(49)).toMatchObject({ share: 1, obstacleId: null });
 });
