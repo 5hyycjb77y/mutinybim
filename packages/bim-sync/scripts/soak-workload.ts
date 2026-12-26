@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { WebSocket } from "ws";
 import { canonicalJson, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { SyncClient, type ServerMessage } from "../src";
+import { SyncClient, type ServerMessage, type SyncClientEvents } from "../src";
 
 export type Profile = { ticks: number; seed: number; peers: number; freezeMs: number; people?: number };
 export const now = () => Number(process.hrtime.bigint()) / 1e6;
@@ -123,6 +123,25 @@ class Ledger {
   }
 }
 
+/** Count only presence accepted by SyncClient. A walker must also match the sender and pose for that tick. */
+export function observePresence(people: number | undefined, record: (key: string, tick: number, actor: string) => void,
+  unexpected: () => void): NonNullable<SyncClientEvents["onPresence"]> {
+  return (_, presence) => {
+    if (!presence) return;
+    const { actor, activity } = presence;
+    if (activity.kind === "working") {
+      if (people !== undefined) return unexpected();
+      record(activity.note, Number(activity.note.split("/")[1]), actor.id);
+    } else if (activity.kind === "idle" && activity.walk) {
+      const { x, y, z, yaw, pitch, eyeHeight } = activity.walk;
+      if (people === undefined || !Number.isInteger(x) || x < 0 || x >= people || actor.kind !== "human" ||
+          actor.id !== "peer-" + x || y !== 0 || yaw !== 0 || pitch !== 0 || eyeHeight !== 1.65) return unexpected();
+      const tick = -2 * z;
+      record(x + "/" + tick, tick, actor.id);
+    }
+  };
+}
+
 export async function generator(profile: Profile, port: number, ids: number[]) {
   const { rows, commands, hash } = schedule(profile);
   const { peers, ticks, people } = profile;
@@ -157,10 +176,16 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
     const storm = people !== undefined || id >= Math.ceil(peers / 2);
     const keys: (string | null)[] = [];
     let socket: WebSocket;
-    let live = false;
+    let live = false, rejoining = false, arrived = 0;
+    const onPresence = observePresence(people, (key, i, actor) => {
+      // The editor welcome repeats old notes. The first walk position after each join only enters the walk.
+      if (people === undefined ? rejoining && i < phases.rejoin : rows[i]?.warmup) return;
+      presence.receive(id, key, i, arrived - (start + i * tickMs), actor);
+    }, () => { presence.unexpected++; });
     const client = new SyncClient({ send: data => socket.send(data), close: () => socket?.close() },
-      { kind: id < (people ?? peers) ? "human" : "agent", name, id: name }, { onDenied: fail }, 10000, { modelId: "local-soak", clientSessionId: "session-" + name });
+      { kind: id < (people ?? peers) ? "human" : "agent", name, id: name }, { onDenied: fail, onPresence }, 10000, { modelId: "local-soak", clientSessionId: "session-" + name });
     function connect(rejoin: boolean) {
+      rejoining = rejoin;
       const from = client.confirmedRevision();
       const opened = now();
       const ws = socket = new WebSocket("ws://127.0.0.1:" + port + "/sync");
@@ -169,7 +194,7 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
       ws.on("close", () => { if (socket === ws && live) fail("Unexpected disconnect " + name); });
       ws.on("message", data => {
         if (socket !== ws) return;
-        const arrived = now();
+        arrived = now();
         const raw = data.toString();
         const msg = JSON.parse(raw) as ServerMessage;
         if (msg.type === "changeset") {
@@ -187,15 +212,6 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
           outcome.receive(id, msg.idempotencyKey, i, arrived - (start + i * tickMs));
           if (msg.outcome.status === "committed") receipts.push({ key: msg.idempotencyKey, revision: msg.outcome.revision });
           else fail(JSON.stringify(msg.outcome));
-        } else if (msg.type === "presence" && msg.presence.activity.kind === "working") {
-          const key = msg.presence.activity.note;
-          const i = Number(key.split("/")[1]);
-          // The welcome snapshot repeats the last presence from each other sender.
-          if (!rejoin || i >= phases.rejoin) presence.receive(id, key, i, arrived - (start + i * tickMs), msg.presence.actor.id);
-        } else if (msg.type === "presence" && msg.presence.activity.kind === "idle" && msg.presence.activity.walk) {
-          const { x, z } = msg.presence.activity.walk;
-          const i = -2 * z;
-          if (!rows[i]?.warmup) presence.receive(id, x + "/" + i, i, arrived - (start + i * tickMs), msg.presence.actor.id);
         } else if (msg.type === "error" || msg.type === "denied") fail(raw);
         client.receive(raw);
         if (msg.type === "welcome") {

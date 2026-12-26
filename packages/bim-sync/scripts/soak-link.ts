@@ -34,6 +34,9 @@ export function message(ws: WebSocket, timeoutMs: number): Promise<string> {
 
 export const mismatch = "Use the same options for the hub and the driver.";
 
+// A generic "ready" or a server echoing the request must not start the load.
+export const hubReady = (profile: Profile) => "mutinybim-soak-v1 ready " + JSON.stringify(profile);
+
 /** Fails unless a soak hub with the same options answers on this loopback port. */
 export async function controlLink(port: number, profile: Profile) {
   const ws = new WebSocket("ws://127.0.0.1:" + port + "/measure", { handshakeTimeout: 10000 });
@@ -43,7 +46,7 @@ export async function controlLink(port: number, profile: Profile) {
     const answer = message(ws, 10000);
     ws.send(JSON.stringify(profile));
     const said = await answer;
-    if (said !== "ready") throw Error(said === "mismatch" ? mismatch : "This port is not a soak hub.");
+    if (said !== hubReady(profile)) throw Error(said === "mismatch" ? mismatch : "This port is not a soak hub.");
   } catch (e) {
     ws.terminate();
     throw e;

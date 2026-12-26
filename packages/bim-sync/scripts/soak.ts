@@ -11,7 +11,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
 import { InMemoryCommitStore, Sequencer, SyncHub } from "../src";
 import { checkOutcomeRevisions, countWrongAuthors, digest, generator, names, now, percentiles, phase, schedule, tickMs, validateLoad, type Profile, type Shard } from "./soak-workload";
-import { controlLink, message, mismatch, type Sample, type Snapshot } from "./soak-link";
+import { controlLink, hubReady, message, mismatch, type Sample, type Snapshot } from "./soak-link";
 
 async function serve(split?: { port: number; profile: Profile }) {
   const modelId = "local-soak";
@@ -57,7 +57,7 @@ async function serve(split?: { port: number; profile: Profile }) {
       await new Promise(sent => control!.send("mismatch", sent));
       throw Error(mismatch);
     }
-    control.send("ready");
+    control.send(hubReady(profile));
     if (await message(control, 180000) !== "start") throw Error("Expected the start marker.");
     at = now() + 1000;
   } else {

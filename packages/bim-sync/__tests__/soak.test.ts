@@ -9,8 +9,9 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { WebSocketServer } from "ws";
 import { DEFAULT_SETTINGS, type CommandRequest, type ModelState } from "@permitzip/bim-kernel";
-import { InMemoryCommitStore, Sequencer, StaleLeaseError } from "../src";
-import { checkOutcomeRevisions, countWrongAuthors, schedule, validateLoad } from "../scripts/soak-workload";
+import { InMemoryCommitStore, Sequencer, StaleLeaseError, SyncClient } from "../src";
+import { hubReady } from "../scripts/soak-link";
+import { checkOutcomeRevisions, countWrongAuthors, observePresence, schedule, validateLoad } from "../scripts/soak-workload";
 
 test("committed receipts must match the hub log even when authors commit out of tick order", () => {
   const log = ["c-00000000", "c-00000002", "c-00000001"];
@@ -94,6 +95,33 @@ test("a commit credited to another peer is counted", () => {
   expect(countWrongAuthors(commands, ["b", "a"], ["peer-3", "peer-3"])).toBe(1);
 });
 
+test("a rejected, misattributed or damaged position cannot satisfy a scheduled delivery", () => {
+  const record = jest.fn(), unexpected = jest.fn();
+  const client = new SyncClient({ send: jest.fn(), close: jest.fn() }, { id: "peer-0", kind: "human", name: "peer-0" },
+    { onPresence: observePresence(3, record, unexpected) });
+  const walk = { x: 1, y: 0, z: -2, yaw: 0, pitch: 0, eyeHeight: 1.65 };
+  const receive = (pose: unknown, id = "peer-1", connectionId: string | null = "c1") => client.receive(JSON.stringify({
+    type: "presence", connectionId, presence: { actor: { id, kind: "human", name: id }, activity: { kind: "idle", walk: pose } },
+  }));
+  try {
+    receive({ ...walk, eyeHeight: undefined });
+    receive(walk, "peer-1", null);
+    expect(unexpected).not.toHaveBeenCalled();
+    receive(walk, "peer-2");
+    receive({ ...walk, y: 1 });
+    receive({ ...walk, yaw: 1 });
+    receive({ ...walk, pitch: 1 });
+    receive({ ...walk, eyeHeight: 1.5 });
+    expect(unexpected).toHaveBeenCalledTimes(5);
+    expect(record).not.toHaveBeenCalled();
+    receive(walk);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith("1/4", 4, "peer-1");
+  } finally {
+    client.dispose();
+  }
+});
+
 test("a run without people keeps its limits and its commands", () => {
   const editors = { peers: 50, ticks: 1200, seed: 1, freezeMs: 0 };
   expect(() => validateLoad(editors)).not.toThrow();
@@ -157,12 +185,12 @@ test("walkers and agents driven from another process get every position, edit an
   }
 }, 120000);
 
-test("the driver sends no load to a server that is not a soak hub", async () => {
+test.each(["hello", "ready", hubReady({ peers: 8, ticks: 24, seed: 2, freezeMs: 0 })])("the driver sends no load after an unrelated reply (%s)", async reply => {
   const opened: (string | undefined)[] = [];
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   server.on("connection", (socket, request) => {
     opened.push(request.url);
-    socket.on("message", () => socket.send("hello"));
+    socket.on("message", () => socket.send(reply));
   });
   await once(server, "listening");
   try {
