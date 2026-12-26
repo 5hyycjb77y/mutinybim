@@ -164,10 +164,23 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
     const depth = (share: number) => { const by = at(share); return by ? poseContact(moved(solid, by), other.solid).overlapMm : Infinity; };
     const parked = poseContact(solid, other.solid).overlapMm;
     if (parked > INSIDE_MM) continue;
-    const goesIn = (share: number) => { const now = depth(share); return now > IN_MM && now > parked + IN_MM; };
+    const penetrates = (n: number) => n > IN_MM && n > parked + IN_MM;
+    const goesIn = (share: number) => penetrates(depth(share));
     const interval = direction && slideContactInterval(solid, other.solid, direction, stroke);
     let extra = interval && direction ? shareAt((interval[0] + interval[1]) / 2, direction) : null;
-    let clear = 0;
+    // A tilt can go into something and out again between two looks. Look closer wherever the gaps at both ends
+    // are small enough for a smooth turn to have crossed them. An arc up to half a circle is under twice its chord.
+    // The search is bounded, so it finds more stops but proves nothing clear.
+    let budget = 0;
+    const between = (lo: number, hi: number, left: number, right: number): number | null => {
+      const reach = 2 * goes * (hi - lo);
+      if (reach < NEAR_MM || left + right < -reach || budget <= 0) return null;
+      budget--;
+      const mid = (lo + hi) / 2, d = depth(mid);
+      if (penetrates(d)) return mid;
+      return between(lo, mid, left, d) ?? between(mid, hi, d, right);
+    };
+    let clear = 0, prior = parked;
     for (let i = 1; i <= looks && clear < (first?.share ?? Infinity); i++) {
       let share = i / looks;
       if (extra !== null && extra > clear && extra < share) {
@@ -175,7 +188,13 @@ function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, re
         extra = null;
         i--; // Keep the regular look as well.
       }
-      if (!goesIn(share)) { clear = share; continue; }
+      const now = depth(share);
+      if (!penetrates(now)) {
+        budget = 96;
+        const hit = !direction && Math.min(prior, now) < -IN_MM ? between(clear, share, prior, now) : null;
+        if (hit === null) { clear = share; prior = now; continue; }
+        share = hit;
+      }
       let into = share;
       while ((into - clear) * goes > NEAR_MM) { const half = (clear + into) / 2; if (goesIn(half)) into = half; else clear = half; }
       if (clear < (first?.share ?? Infinity)) first = { share: clear, id };

@@ -297,3 +297,36 @@ it("finds a thin obstruction when the lift travels at a changing speed", () => {
   expect(met).toMatchObject({ obstacleId: "strip", down: false });
   expect(travel(met?.share ?? NaN)).toBeCloseTo(5, 3);
 });
+
+it("finds a pin crossed by a thin tilted sheet even when both ends of the tilt are clear", () => {
+  const sheet: Thing = { at: [0, 6000, 100], boxes: [box([0, 0, 0.125], [1200, 1000, 0.25])], load: true };
+  // The tilt pivot on this truck is at y=5400. A point in the raised sheet 600 mm
+  // ahead of it and 200.125 mm up passes through the pin after 1.2 degrees.
+  const a = 1.2 * Math.PI / 180;
+  const pin: Thing = { at: [500, 5400 + 600 * Math.cos(a) - 200.125 * Math.sin(a), 600 * Math.sin(a) + 200.125 * Math.cos(a)],
+    boxes: [box([0, 0, 0], [20, 0.125, 0.125])] };
+  const d = driver(model({ crate: sheet, pin }));
+  const at = pose(4500);
+  const held = d.lift(at, 100);
+  const tilt = (deg: number) => d.shift(at, { ...held, tilt: 0 }, { ...held, tilt: deg });
+  const prefix = tilt(1.2), full = tilt(6);
+  if (!prefix || !full) throw new Error("Expected a stop during both tilts");
+  expect(prefix.obstacleId).toBe("pin");
+  expect(full.obstacleId).toBe("pin");
+  expect(full.share * 6).toBeCloseTo(prefix.share * 1.2, 4);
+});
+
+it("stops on a brief corner crossing between tilt samples", () => {
+  const sheet: Thing = { at: [0, 6000, 100], boxes: [box([0, 0, 200], [1200, 1000, 400])], load: true };
+  const a = 0.0425 * Math.PI / 180;
+  const pin: Thing = { at: [500, 5400 + 1100 * Math.cos(a) - 600 * Math.sin(a) + 9.98, 1100 * Math.sin(a) + 600 * Math.cos(a) + 9.98],
+    boxes: [box([0, 0, 0], [20, 20, 20])] };
+  const d = driver(model({ crate: sheet, pin }));
+  const at = pose(4500);
+  const held = d.lift(at, 100);
+  const tilt = (deg: number) => d.shift(at, { ...held, tilt: 0 }, { ...held, tilt: deg });
+  const prefix = tilt(0.0425), full = tilt(0.08);
+  expect(prefix?.obstacleId).toBe("pin");
+  expect(full?.obstacleId).toBe("pin");
+  expect((full?.share ?? NaN) * 0.08).toBeCloseTo(0.041458, 4);
+});
