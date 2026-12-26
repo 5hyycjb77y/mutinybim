@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { interactionHit } from "../src/collider-index";
 import { ColliderSpatialIndex, GameWalkController, resolveGroundHeight, resolveHorizontalSlide } from "../src/game-walk";
 
 const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
@@ -60,10 +61,14 @@ describe("walk colliders", () => {
       for (let i = 0; i < 60; i++) {
         ray.set(new THREE.Vector3(next() - 0.5, next() - 0.5, next() - 0.5).multiplyScalar(8).add(machine.position), new THREE.Vector3());
         ray.ray.lookAt(new THREE.Vector3(next() - 0.5, next() - 0.5, next() - 0.5).add(machine.position));
-        const whole = ray.intersectObject(machine)[0]?.distance;
+        const [whole] = ray.intersectObject(machine);
         const read = near().filter((o) => { const g = o instanceof THREE.Mesh ? o.geometry : null; return g?.boundingBox && ray.ray.intersectsBox(g.boundingBox.clone().applyMatrix4(o.matrixWorld)); });
         expect(trianglesOf(read)).toBeLessThan(trianglesOf([machine]) / 3);
-        expect(ray.intersectObjects(near(), false)[0]?.distance ?? -1).toBeCloseTo(whole ?? -1, 5);
+        const met = interactionHit(ray.intersectObjects(near(), false)[0]);
+        expect(met?.distance ?? -1).toBeCloseTo(whole?.distance ?? -1, 5);
+        // It is still that machine, and that triangle of it.
+        expect(met?.object === whole?.object).toBe(true);
+        expect(met?.faceIndex).toBe(whole?.faceIndex);
       }
     };
     expect(trianglesOf([machine])).toBe(7680);
@@ -127,6 +132,48 @@ describe("walk colliders", () => {
     expect(hit()).toBeUndefined();
     geometry.setIndex(original);
     expect(hit()).toBeCloseTo(1);
+  });
+
+  it.each([true, false])("maps a split hit to the original wall triangle (indexed %s)", (useIndex) => {
+    const walls = storey(5);
+    if (!useIndex) walls.geometry = walls.geometry.toNonIndexed();
+    // Drop the first box to keep face indices relative to the full batch, even with a draw range.
+    walls.geometry.setDrawRange(36, Infinity);
+    const { index } = indexed(walls);
+    const eye = new THREE.Vector3(15.8, 1.65, 16.2);
+    const ray = new THREE.Raycaster(eye, new THREE.Vector3(-1, 0, 0), 0, 1);
+    const expected = ray.intersectObject(walls, false)[0];
+    const raw = ray.intersectObjects(index.query(eye.x, eye.z, 1), false)[0];
+    if (!expected || !raw) throw new Error("missing test wall");
+    const proxy = raw.object;
+    const localFace = raw.faceIndex;
+    expect(proxy === walls).toBe(false);
+    expect(localFace).not.toBe(expected.faceIndex);
+    const pick = interactionHit(raw);
+    expect(pick?.object === walls).toBe(true);
+    expect(pick?.faceIndex).toBe(expected.faceIndex);
+    expect(interactionHit(pick)).toBe(pick);
+    expect(raw.object === proxy).toBe(true);
+    expect(raw.faceIndex).toBe(localFace);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.copy(eye);
+    const walk = new GameWalkController();
+    walk.start(camera, null, () => [walls]);
+    try {
+      const touch = walk.reachHit(new THREE.Vector3(15.1, 1.65, 16.2));
+      expect(touch?.object === walls).toBe(true);
+      expect(touch?.faceIndex).toBe(expected.faceIndex);
+    } finally { walk.stop(); }
+  });
+
+  it("keeps an ordinary hit intact and maps no missing hit", () => {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(2, 2, .1), material);
+    const { index } = indexed(panel);
+    const ray = new THREE.Raycaster(new THREE.Vector3(0, .5, 1), new THREE.Vector3(0, 0, -1));
+    const raw = ray.intersectObjects(index.query(0, 1, 2), false)[0];
+    expect(raw?.object === panel).toBe(true);
+    expect(interactionHit(raw)).toBe(raw);
+    expect(interactionHit(undefined)).toBeUndefined();
   });
 
   it("hits exactly what the whole model would, at every angle", () => {

@@ -12,14 +12,18 @@ const MAX_CHUNK_LEVEL = 20;
 
 const cellKey = (cx: number, cz: number) => (cx + AXIS / 2) * AXIS + (cz + AXIS / 2);
 
-// Only interaction picks need an instance's owner. Keep the stand-in and its
+// Only interaction picks need the mesh and triangle that were drawn. Keep the stand-in and its
 // world transform intact for motion sweeps, which use its local face normals.
 const instanceOwners = new WeakMap<THREE.Object3D, { object: THREE.InstancedMesh; instanceId: number }>();
+/** The mesh a piece was cut from, and that mesh's number for each of the piece's triangles. */
+const pieceOwners = new WeakMap<THREE.Object3D, { object: THREE.Mesh; faces: readonly number[] }>();
 
 export function interactionHit(hit: THREE.Intersection | undefined): THREE.Intersection | undefined {
   if (!hit) return;
   const owner = instanceOwners.get(hit.object);
-  return owner ? { ...hit, ...owner } : hit;
+  if (owner) return { ...hit, ...owner };
+  const piece = pieceOwners.get(hit.object);
+  return piece ? { ...hit, object: piece.object, faceIndex: piece.faces[hit.faceIndex ?? -1] ?? null } : hit;
 }
 
 /** What a target from `ColliderSpatialIndex.query` was drawn as: the instanced mesh and its slot, or the mesh itself. */
@@ -42,6 +46,8 @@ class Entry {
     /** Vertex indices of the triangles this chunk holds. Null: the whole mesh. */
     readonly corners: number[] | null = null,
     private readonly material: THREE.Material | THREE.Material[] = source.material,
+    /** The mesh's own number for each triangle in `corners`. */
+    readonly faces: number[] = [],
   ) {}
 
   include(x: number, z: number): void {
@@ -71,8 +77,8 @@ class Entry {
   }
 
   private build(): readonly THREE.Object3D[] {
-    const { source, instance, corners } = this;
-    if (corners) return pieces(source.geometry, corners).map((geometry) => standIn(source, geometry, this.material, source.matrixWorld));
+    const { source, instance, corners, faces } = this;
+    if (corners) return pieces(source, this.material, corners, faces);
     if (instance >= 0 && isInstancedMesh(source)) {
       const world = new THREE.Matrix4();
       source.getMatrixAt(instance, world);
@@ -97,32 +103,36 @@ function standIn(source: THREE.Mesh, geometry: THREE.BufferGeometry, material: T
 /**
  * These triangles in lots of `SPLIT_TRIANGLES` at most, each with bounds of its own, or three would test the whole
  * mesh's. A machine has thousands of them in one plan cell, and a ray at knee height needs few. They read the mesh's own vertices.
+ * `faces` is the mesh's own number for each triangle.
  */
-function pieces(whole: THREE.BufferGeometry, corners: readonly number[]): THREE.BufferGeometry[] {
-  const position = whole.getAttribute("position");
-  const out: THREE.BufferGeometry[] = [];
+function pieces(source: THREE.Mesh, material: THREE.Material | THREE.Material[], corners: readonly number[], faces: readonly number[]): THREE.Mesh[] {
+  const position = source.geometry.getAttribute("position");
+  const out: THREE.Mesh[] = [];
   const point = new THREE.Vector3(), size = new THREE.Vector3();
+  /** `lot` holds places in `faces`. */
   const halve = (lot: readonly number[]) => {
+    const own = lot.flatMap((at) => corners.slice(3 * at, 3 * at + 3));
     const box = new THREE.Box3();
-    for (const corner of lot) box.expandByPoint(point.fromBufferAttribute(position, corner));
-    if (lot.length > SPLIT_TRIANGLES * 3) {
+    for (const corner of own) box.expandByPoint(point.fromBufferAttribute(position, corner));
+    if (lot.length > SPLIT_TRIANGLES) {
       box.getSize(size);
       const axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
-      const middle = (at: number) => [0, 1, 2].reduce((sum, i) => sum + position.getComponent(lot[at + i] ?? 0, axis), 0);
-      const order = Array.from({ length: lot.length / 3 }, (_, i) => ({ at: 3 * i, middle: middle(3 * i) })).sort((a, b) => a.middle - b.middle);
-      const corner = ({ at }: { readonly at: number }) => lot.slice(at, at + 3);
-      halve(order.slice(0, order.length >> 1).flatMap(corner));
-      halve(order.slice(order.length >> 1).flatMap(corner));
+      const middle = (at: number) => [0, 1, 2].reduce((sum, i) => sum + position.getComponent(corners[3 * at + i] ?? 0, axis), 0);
+      const order = lot.map((at) => ({ at, middle: middle(at) })).sort((a, b) => a.middle - b.middle).map(({ at }) => at);
+      halve(order.slice(0, order.length >> 1));
+      halve(order.slice(order.length >> 1));
       return;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", position);
-    geometry.setIndex([...lot]);
+    geometry.setIndex(own);
     geometry.boundingBox = box;
     geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-    out.push(geometry);
+    const piece = standIn(source, geometry, material, source.matrixWorld);
+    pieceOwners.set(piece, { object: source, faces: lot.map((at) => faces[at] ?? -1) });
+    out.push(piece);
   };
-  halve(corners);
+  halve(faces.map((_, at) => at));
   return out;
 }
 
@@ -174,6 +184,7 @@ function split(mesh: THREE.Mesh): Entry[] {
         out.push(chunk);
       }
       chunk.corners?.push(a, b, c);
+      chunk.faces.push(Math.floor(i / 3));
       chunk.include(minX, minZ);
       chunk.include(maxX, maxZ);
     }
@@ -251,7 +262,8 @@ export class ColliderSpatialIndex {
         held.position !== position || held.positionVersion !== positionVersion || held.index !== index || held.indexVersion !== indexVersion) {
       const from = Math.max(0, start), to = Math.min(index?.count ?? position.count, from + count);
       const corners = Array.from({ length: 3 * Math.floor((to - from) / 3) }, (_, i) => index?.getX(from + i) ?? from + i);
-      const targets = corners.length ? pieces(geometry, corners).map((piece) => standIn(mover, piece, material, mover.matrixWorld)) : [];
+      const faces = Array.from({ length: corners.length / 3 }, (_, i) => Math.floor(from / 3) + i);
+      const targets = corners.length ? pieces(mover, material, corners, faces) : [];
       held = { of: geometry, position, positionVersion, index, indexVersion, start, count, pieces: targets };
       this.moverPieces.set(mover, held);
     }
