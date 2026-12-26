@@ -1,4 +1,4 @@
-import { areaPlacementMatchesOutline, isLiveElement, measuredPlanRings, recordsOfKinds, type BimElement } from "@permitzip/bim-kernel";
+import { areaPlacementMatchesOutline, changesBetween, isLiveElement, measuredPlanRings, readingKinds, recordSlots, recordsOfKinds, slotReaderOf, type BimElement } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { surfacePointsMm } from "./contours";
 import { CIVIL_CLASS } from "./ids";
@@ -66,6 +66,36 @@ const isProposal = (el: BimElement): boolean => {
 const isInlet = (el: BimElement): boolean => isLiveElement(el) && el.kind === "part" && el.planned === undefined && el.classId === CIVIL_CLASS.stormInlet;
 const isBasin = (el: BimElement): boolean => isLiveElement(el) && el.kind === "slab" && el.classId === CIVIL_CLASS.basinBase;
 
+const structureKinds = ["part", "slab"];
+const isStructure = (el: BimElement): boolean => isInlet(el) || isBasin(el);
+
+// Revisions share a slot table. Keep only a weak reference to the last
+// immutable snapshot, never a mutable preview or a whole project history.
+const inventories = new WeakMap<object, { snapshot: WeakRef<Elements>; rows: readonly BimElement[] }>();
+
+function drainageStructures(elements: Elements): readonly BimElement[] {
+  const source = readingKinds(elements, structureKinds);
+  const slots = recordSlots(source);
+  const table = slots?.table ?? slotReaderOf(source)?.table;
+  const prior = table && inventories.get(table);
+  const before = prior?.snapshot.deref();
+  let rows: readonly BimElement[];
+  if (prior && before) {
+    if (source === before) return prior.rows;
+    const removed = new Set<BimElement>();
+    const added: BimElement[] = [];
+    for (const { was, is } of changesBetween(before, source)) {
+      if (was && isStructure(was)) removed.add(was);
+      if (is && isStructure(is)) added.push(is);
+    }
+    rows = removed.size || added.length ? prior.rows.filter(el => !removed.has(el)).concat(added) : prior.rows;
+  } else {
+    rows = recordsOfKinds(source, structureKinds).filter(isStructure);
+  }
+  if (slots) inventories.set(slots.table, { snapshot: new WeakRef(source), rows });
+  return rows;
+}
+
 export function readSurfacePonding(elements: Elements, thresholdMm = DEFAULT_PONDING_DEPTH_MM, unavailable?: string): readonly SurfacePonding[] {
   const proposals = recordsOfKinds(elements, [GRADING_SURFACE_KIND]).filter(isProposal).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const first = proposals[0];
@@ -75,7 +105,7 @@ export function readSurfacePonding(elements: Elements, thresholdMm = DEFAULT_PON
     surfaceId: record.id, surfaceName: readSurface(record).name, relatedSurfaceIds: [],
     atMm: null, result: refused(unavailable, thresholdMm),
   }));
-  const dependencies = proposals.concat(recordsOfKinds(elements, ["part", "slab"]).filter(el => isInlet(el) || isBasin(el)))
+  const dependencies = proposals.concat(drainageStructures(elements))
     .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const hit = cachedModel.get(first);
   if (hit && Object.is(hit.thresholdMm, thresholdMm) && hit.dependencies.length === dependencies.length &&

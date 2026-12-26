@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { qty } from "@permitzip/bim-units";
-import { asElementId, DEFAULT_SETTINGS, withElementReads, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, draftElements, freezeElements, withElementReads, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { CIVIL_MANIFEST, WHOLE_MODEL_READ_SCOPE, type PackReadScope } from "@permitzip/bim-kernel/packs";
 import { bindModelPacks, contribute, definePack, ELEMENT_KIND_POINT, LINT_RULE_POINT, PackSet, runPackLint } from "@permitzip/bim-pack";
 import { CIVIL_GRADING_DIAGNOSTICS_READ } from "../src/pack-reads";
@@ -92,6 +92,46 @@ describe("native model ponding integration", () => {
     expect(reads.all).toBe(false);
     expect(reads.kinds).toEqual(new Set(["civil.grading_surface", "part", "slab"]));
   });
+  it("does not revisit unrelated parts or slabs after a single edit", () => {
+    let visits = 0;
+    const ordinary = (el: BimElement) => Object.defineProperty(el, "classId", {
+      get() { visits++; return "unrelated"; },
+    });
+    const base = freezeElements({ yard, drain: ordinary(inlet(100)), basin: ordinary(basin()) });
+    const first = readSurfacePonding(base);
+    expect(visits).toBeGreaterThan(0);
+    visits = 0;
+    const draft = draftElements(base);
+    draft.other = Object.assign(inlet(100), { id: asElementId("other"), classId: "unrelated" });
+    const next = freezeElements(draft);
+    const { result, reads } = withElementReads(next, elements => readSurfacePonding(elements));
+    expect(result).toBe(first);
+    expect(reads.all).toBe(false);
+    expect(reads.kinds).toEqual(new Set(["civil.grading_surface", "part", "slab"]));
+    expect(visits).toBe(0);
+  });
+
+  it("tracks changing inlet and basin membership through previews, commits and undo", () => {
+    const base = freezeElements({ yard, drain: inlet(0) });
+    const pockets = (elements: ModelState["elements"]) => readSurfacePonding(elements)[0]?.result.pockets;
+    expect(pockets(base)).toHaveLength(0);
+    const edit = draftElements(base);
+    edit.drain = inlet(100);
+    expect(pockets(edit)?.[0]?.depthMm).toBe(100);
+    delete edit.drain;
+    expect(pockets(edit)?.[0]?.depthMm).toBe(300);
+    edit.basin = basin();
+    expect(pockets(edit)?.[0]?.classification).toBe("intended-basin");
+    const saved = freezeElements(edit);
+    expect(pockets(saved)?.[0]?.classification).toBe("intended-basin");
+    expect(readSurfacePonding(saved, 25, "missing parts")[0]?.result.status).toBe("not-proven");
+    expect(pockets(base)).toHaveLength(0);
+    expect(pockets(saved)?.[0]?.classification).toBe("intended-basin");
+    const reclassify = draftElements(saved);
+    reclassify.basin = Object.assign(basin(), { classId: "unrelated" });
+    expect(pockets(freezeElements(reclassify))?.[0]?.classification).toBe("ponding");
+  });
+
   it("a 40 by 30 m apron reports its 300 mm dish through the read and the lint", () => {
     const points = Array.from({ length: 63 }, (_, i) => {
       const x = (i % 9) * 5000, y = Math.floor(i / 9) * 5000, r = Math.hypot(x - 20000, y - 15000);
