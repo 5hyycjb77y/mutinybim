@@ -3634,7 +3634,7 @@ export type DetailLevel = "coarse" | "medium" | "fine";
 export type View = "plan" | "front" | "side";
 /** A closed outline with any holes (parts.rect / circle / polygon). */
 export interface Profile { hole(inner: Profile): Profile; at(du: Length, dv: Length): Profile }
-export interface BodyOptions { cut?: boolean; show?: readonly DetailLevel[]; material?: string; id?: string }
+export interface BodyOptions { cut?: boolean; show?: readonly DetailLevel[]; material?: string; id?: string; /** Hanger wires, rods: clearance zones ignore this solid. */ support?: boolean }
 export type PathSegment = { straight: Length } | { bend: { radius: Length; angle: number; turn: "left" | "right" } };
 export interface SweepPath { on: View; at?: Length; start: [Length, Length]; heading: "right" | "left" | "up" | "down"; segments: PathSegment[] }
 export interface ImportedBodyRef { fileId: string; format: string; contentHash: string; mmPerUnit: number; upAxis?: "y" | "z" }
@@ -3888,7 +3888,7 @@ export interface PartSkinRegion {
   readonly strength?: number;
 }
 
-export interface PartSkinSpec extends Omit<BodyOptions, "cut"> {
+export interface PartSkinSpec extends Omit<BodyOptions, "cut" | "support"> {
   readonly patches: readonly PartSkinPatch[];
   /** The bodies it may follow. Absent: all of them. */
   readonly follow?: readonly string[];
