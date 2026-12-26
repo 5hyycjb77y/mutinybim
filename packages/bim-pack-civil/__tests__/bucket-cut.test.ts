@@ -2,7 +2,7 @@
 import { mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyChangeset, asElementId, commandSchema, executeCommand, planCommit, querySurfaceElevation, withUpgradePolicy, type Changeset, type ModelState } from "@permitzip/bim-kernel";
+import { applyChangeset, asElementId, commandRequestSchema, commandSchema, executeCommand, planCommit, querySurfaceElevation, withUpgradePolicy, type Changeset, type ModelState } from "@permitzip/bim-kernel";
 import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
@@ -26,11 +26,13 @@ const bite = {
   label: "North pad", eastMm: 10000, northMm: 10000, widthMm: 2000, lengthMm: 3000, depthMm: 500,
   haul: { swellLow: 1.1, swellHigh: 1.35, bodyM3: 5, payloadKg: 900, bankKgPerM3: 1600 },
 };
-function run(m: ModelState, command: unknown, log: Changeset[] = [], actorId = "agent:soil") {
-  const d = withUpgradePolicy(() => true, () => planCommit(m, [], {
+let submission = 0;
+function run(m: ModelState, command: unknown, log: Changeset[] = [], actorId = "agent:soil:bucket") {
+  const d = withUpgradePolicy(() => true, () => planCommit(m, [], commandRequestSchema.parse({
     actor: { id: actorId, name: "Test", kind: "agent" }, baseRevision: m.revision,
-    idempotencyKey: "soil-" + m.revision, command: commandSchema.parse(command),
-  }, () => "2026-10-29T00:00:00.000Z", log));
+    // A refusal consumes its submission key without advancing the model.
+    idempotencyKey: "bucket-submission-" + ++submission, command,
+  }), () => "2026-10-29T00:00:00.000Z", log));
   if (!d.ok) throw new Error(d.error.message);
   return d;
 }
@@ -124,7 +126,7 @@ test("rebasing a preview after another actor changes phase never moves the bite 
   const preview = run(base, bite);
   const [row] = receipts(preview.model.elements[surfaceId]!);
   expect(row?.phaseId).toBe("phase-new");
-  const switched = run(base, { type: "set_active_phase", phaseId: "ph-finish" }, [], "agent:supervisor");
+  const switched = run(base, { type: "set_active_phase", phaseId: "ph-finish" }, [], "agent:supervisor:phase");
   expect(switched.model.elements[surfaceId]!.version).toBe(bite.expectedVersion);
   const rebase = (command: unknown) => withUpgradePolicy(() => true, () => planCommit(
     switched.model, [switched.changeset], {
@@ -505,15 +507,15 @@ test("two diggers race on one slope, reopen the saved ground and undo only the l
     expect(receipts(peer.elements[surfaceId]!)).toHaveLength(count);
     expect(to(cutFillBetween(surface(site), surface(peer)).cut, "m3")).toBeCloseTo(count, 7);
   };
-  const a = "agent:first", b = "agent:second";
+  const a = "agent:first:dig", b = "agent:second:dig";
   for (let i = 0; i < 4; i++) {
     const actor = i % 2 ? b : a, other = i % 2 ? a : b;
     const stale = read(peer), baseRevision = peer.revision;
     accept(actor, { ...read(head), label: "bite-" + i }, i + 1);
-    const late = planCommit(head, history.slice(-1), {
+    const late = planCommit(head, history.slice(-1), commandRequestSchema.parse({
       actor: { id: other, name: "Peer", kind: "agent" }, baseRevision,
-      idempotencyKey: "late-" + i, command: commandSchema.parse(stale),
-    });
+      idempotencyKey: "bucket-late-" + i, command: stale,
+    }));
     expect(late).toMatchObject({ ok: false, error: { message: expect.stringMatching(/Ground changed/) } });
     expect(() => run(head, stale, history, other)).toThrow(/Ground changed/);
     if (i === 1) {
