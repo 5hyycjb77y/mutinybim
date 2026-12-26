@@ -786,7 +786,7 @@ export const sweptPathInput = z
 
 export const SWEPT_PATH_CALC = defineCalc({
   id: "civil.swept_path",
-  version: "1.2.1",
+  version: "1.2.2",
   domain: "civil",
   title: "Vehicle swept-path turning envelope & obstacle clearance (AASHTO / NFPA 1901)",
   summary:

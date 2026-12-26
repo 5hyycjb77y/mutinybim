@@ -426,10 +426,11 @@ test("a coarse plan step cannot skip a trench caught at the default terrain spac
     const inputs = { vehicle: "su_30", centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 20, yFt: 0 }], ...extra };
     const r = runPackCalc(set, { calc: "civil.swept_path", model, inputs });
     if (!r.ok) throw new Error(r.reason);
+    expect(r.run.calc.version).toBe("1.2.2");
     return r.run.detail;
   };
   const terrain = { surfaceId, maxGradePct: 6 };
   expect(run({ stepFt: 5 })).toMatchObject({ pass: true, leftTireTrackMm: { length: 5 } });
   expect(run({ terrain })).toMatchObject({ pass: false, terrain: { status: "CONFLICT" } });
-  expect(run({ terrain, stepFt: 5 })).toMatchObject({ pass: false, terrain: { status: "CONFLICT" } });
+  expect(run({ terrain, stepFt: 5 })).toEqual(run({ terrain }));
 });
