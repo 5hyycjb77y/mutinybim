@@ -469,7 +469,7 @@ export class GameWalkController {
   private active = false;
   private pointerLocked = false;
   private crouched = false;
-  private sprintKey = false;
+  private readonly sprintKeys = new Set<string>();
   private flying = false;
   private airborne = false;
   private verticalSpeed = 0;
@@ -518,6 +518,7 @@ export class GameWalkController {
   private eyeSpeed = 0;
   private readonly velocity = new THREE.Vector3();
   private readonly heldKeys = new Set<WalkKey>();
+  private readonly directionSources = new Map<string, WalkKey>();
   private readonly pad = new WalkGamepad();
 
   private readonly scratchEuler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -563,7 +564,7 @@ export class GameWalkController {
 
   /** With Shift, or a controller's left stick pressed in. */
   private get sprinting(): boolean {
-    return this.sprintKey || (this.pad.held.sprint && this.config.abilities.sprint);
+    return this.config.abilities.sprint && (this.sprintKeys.size > 0 || this.pad.held.sprint);
   }
 
   /** Pushing this way, with a key or a stick. */
@@ -917,9 +918,8 @@ export class GameWalkController {
     this.edge.set(0, 0);
     this.resetAir();
     this.crouched = false;
-    this.sprintKey = false;
     this.draggingLook = false;
-    this.heldKeys.clear();
+    this.releaseKeys();
     this.velocity.set(0, 0, 0);
     this.sprintPace = 0;
     this.eyeSpeed = 0;
@@ -1092,8 +1092,7 @@ export class GameWalkController {
     this.active = false;
     this.resetAir();
     this.onFlight = null;
-    this.heldKeys.clear();
-    this.sprintKey = false;
+    this.releaseKeys();
     this.draggingLook = false;
     this.velocity.set(0, 0, 0);
 
@@ -1142,8 +1141,25 @@ export class GameWalkController {
 
   /** Touch controls use the same movement and look paths as keyboard and mouse. */
   holdDirection(key: WalkKey, pressed: boolean): void {
-    if (pressed && this.active) this.heldKeys.add(key);
-    else this.heldKeys.delete(key);
+    this.setDirection(key, pressed, key);
+  }
+
+  /** Keep a direction until its last physical key or touch control lets go. */
+  private setDirection(key: WalkKey, pressed: boolean, source: string): void {
+    if (pressed && this.active) {
+      this.directionSources.set(source, key);
+      this.heldKeys.add(key);
+    } else {
+      this.directionSources.delete(source);
+      for (const held of this.directionSources.values()) if (held === key) return;
+      this.heldKeys.delete(key);
+    }
+  }
+
+  private releaseKeys(): void {
+    this.heldKeys.clear();
+    this.directionSources.clear();
+    this.sprintKeys.clear();
   }
 
   setCrouch(crouched: boolean): void {
@@ -1545,8 +1561,15 @@ export class GameWalkController {
 
   private bindEvents(onLens?: (fovDeg: number, settle: boolean) => void): void {
     const dom = this.domElement;
+    let lensTimer: ReturnType<typeof setTimeout> | undefined;
+    const settleLens = () => {
+      if (lensTimer === undefined) return;
+      clearTimeout(lensTimer);
+      lensTimer = undefined;
+      if (this.camera) onLens?.(this.camera.fov, true);
+    };
     let dragged = false;
-    let steering: { id: number; x: number; y: number } | undefined;
+    const touches = new Map<number, { x: number; y: number }>();
     let hoverReady = this.config.cursorMode !== "visible";
     const pauseHover = () => { hoverReady = false; this.edge.set(0, 0); };
 
@@ -1571,7 +1594,7 @@ export class GameWalkController {
           return;
         }
         if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
-          this.sprintKey = this.config.abilities.sprint;
+          if (!e.repeat) this.sprintKeys.add(e.code);
           return;
         }
         if (e.code === GAME_WALK_ACTIONS.crouch && !e.repeat) {
@@ -1582,38 +1605,38 @@ export class GameWalkController {
         const dir = movementKeyFromCode(e.code);
         if (dir && (dir !== "down" || this.flying)) {
           e.preventDefault();
-          this.holdDirection(dir, true);
+          if (!e.repeat) this.setDirection(dir, true, e.code);
         }
       };
 
       const onKeyUp = (e: KeyboardEvent) => {
         if (!this.active) return;
         if (e.code === GAME_WALK_ACTIONS.jump) this.spaceHeld = false;
-        if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
-          this.sprintKey = false;
-          return;
-        }
+        if (this.sprintKeys.delete(e.code)) return;
         const dir = movementKeyFromCode(e.code);
         if (dir) {
-          this.holdDirection(dir, false);
+          this.setDirection(dir, false, e.code);
         }
       };
 
       const onBlur = () => {
-        steering = undefined;
+        touches.clear();
+        settleLens();
         pauseHover();
         this.spaceHeld = false;
         this.lastSpaceAt = -Infinity;
-        this.heldKeys.clear();
-        this.sprintKey = false;
+        this.releaseKeys();
         this.draggingLook = false;
         this.pad.release();
       };
 
+      const onFocus = (e: FocusEvent) => { if (isTyping(e.target)) onBlur(); };
+      window.addEventListener("focusin", onFocus, { capture: true });
       window.addEventListener("keydown", onKeyDown);
       window.addEventListener("keyup", onKeyUp);
       window.addEventListener("blur", onBlur);
       this.cleanupListeners.push(() => {
+        window.removeEventListener("focusin", onFocus, { capture: true });
         window.removeEventListener("keydown", onKeyDown);
         window.removeEventListener("keyup", onKeyUp);
         window.removeEventListener("blur", onBlur);
@@ -1630,7 +1653,7 @@ export class GameWalkController {
       };
 
       const onMouseMove = (e: MouseEvent) => {
-        if (!this.active) return;
+        if (!this.active || isTyping(document.activeElement)) return;
         if (this.pointerLocked) {
           this.applyLookDelta(e.movementX, e.movementY);
         } else if (this.draggingLook) {
@@ -1696,13 +1719,6 @@ export class GameWalkController {
       };
 
       const sources = new WheelSourceTracker();
-      let lensTimer: ReturnType<typeof setTimeout> | undefined;
-      const settleLens = () => {
-        if (lensTimer === undefined) return;
-        clearTimeout(lensTimer);
-        lensTimer = undefined;
-        if (this.camera) onLens?.(this.camera.fov, true);
-      };
       // A pinch changes focal length, leaving the eye, direction and pace alone.
       const magnify = (factor: number) => {
         if (!this.camera || !onLens || !Number.isFinite(factor) || factor <= 0 || factor === 1) return;
@@ -1739,22 +1755,27 @@ export class GameWalkController {
       const gestures = ["gesturestart", "gesturechange", "gestureend"];
       for (const type of gestures) dom.addEventListener(type, onGesture, { passive: false });
 
-      // The movement button can own the primary touch. Steer with the first
-      // touch that starts on this canvas, using its implicit touch capture.
+      // A movement button can own the primary pointer. Count only fingers on the canvas.
       const beginSwipe = (e: PointerEvent) => {
-        if (e.pointerType !== "touch" || steering) return;
+        if (e.pointerType !== "touch") return;
         pauseHover();
-        steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      };
+      const span = () => {
+        const [a, b] = touches.values();
+        return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
       };
       const swipe = (e: PointerEvent) => {
-        if (!steering || e.pointerId !== steering.id) return;
-        // Touch movementX/Y may be zero even when the finger moves.
-        this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
-        steering.x = e.clientX;
-        steering.y = e.clientY;
+        const finger = touches.get(e.pointerId);
+        if (!finger) return;
+        const before = touches.size === 2 ? span() : 0;
+        if (touches.size === 1) this.applyLookDelta(e.clientX - finger.x, e.clientY - finger.y);
+        finger.x = e.clientX;
+        finger.y = e.clientY;
+        if (before) magnify(span() / before);
       };
       const endSwipe = (e: PointerEvent) => {
-        if (e.pointerId === steering?.id) steering = undefined;
+        if (touches.delete(e.pointerId) && touches.size === 1) settleLens();
       };
       const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
       dom.addEventListener("pointerdown", beginSwipe);

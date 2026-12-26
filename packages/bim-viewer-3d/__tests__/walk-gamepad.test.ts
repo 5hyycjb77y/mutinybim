@@ -382,3 +382,86 @@ it("walks by keyboard where the browser won't allow controllers", () => {
   key("keyup", "KeyW");
   expect(gone()).toBeGreaterThan(2);
 });
+
+describe("overlapping Walk controls", () => {
+  it.each([
+    ["KeyW", "ArrowUp", 1, 0], ["ArrowDown", "KeyS", -1, 0],
+    ["KeyA", "ArrowLeft", 0, 1], ["ArrowRight", "KeyD", 0, -1],
+  ] as const)("keeps %s while releasing %s", (keep, release, throttle, steer) => {
+    key("keydown", keep);
+    key("keydown", release);
+    key("keyup", release);
+    expect(walk.steering()).toEqual({ throttle, steer, brake: false });
+    key("keyup", keep);
+    expect(walk.isSteering()).toBe(false);
+  });
+
+  it.each(["key", "touch"])("keeps moving after releasing the stick and then the %s", (first) => {
+    key("keydown", "KeyW");
+    walk.holdDirection("forward", true);
+    push([0, -1]);
+    step();
+    push([0, 0]);
+    step();
+    const releaseKey = () => key("keyup", "KeyW");
+    const releaseTouch = () => walk.holdDirection("forward", false);
+    (first === "key" ? releaseKey : releaseTouch)();
+    expect(walk.steering().throttle).toBe(1);
+    (first === "key" ? releaseTouch : releaseKey)();
+    expect(walk.steering().throttle).toBe(0);
+  });
+
+  it.each(["ShiftLeft", "ShiftRight"])("still sprints with %s held", (keep) => {
+    key("keydown", "ShiftLeft");
+    key("keydown", "ShiftRight");
+    key("keyup", keep === "ShiftLeft" ? "ShiftRight" : "ShiftLeft");
+    key("keydown", "KeyW");
+    run(1);
+    expect(gone()).toBeGreaterThan(6);
+  });
+
+  const field = document.createElement("input");
+  beforeEach(() => { document.body.append(field); });
+  afterEach(() => { field.remove(); });
+
+  it("drops steering, brake and touch on focus before the next frame", () => {
+    walk.ride(0);
+    key("keydown", "KeyD");
+    key("keydown", "Space");
+    walk.holdDirection("back", true);
+    field.focus();
+    expect(walk.steering()).toEqual({ throttle: 0, steer: 0, brake: false });
+  });
+
+  it("does not join Space taps across a brief text edit", () => {
+    tapSpace(1000);
+    field.focus();
+    field.blur();
+    tapSpace(1100);
+    expect(flight).not.toHaveBeenCalled();
+    tapSpace(1200);
+    expect(flight).toHaveBeenCalledWith(true);
+  });
+
+  it("does not join controller taps when focus enters and leaves text between frames", () => {
+    const clock = jest.spyOn(performance, "now").mockReturnValue(1000);
+    button(JUMP, true);
+    step();
+    button(JUMP, false);
+    step();
+    field.focus();
+    field.blur();
+    clock.mockReturnValue(1100);
+    button(JUMP, true);
+    step();
+    expect(flight).not.toHaveBeenCalled();
+  });
+
+  it("does not restart a released direction from keyboard repeat after typing", () => {
+    key("keydown", "KeyW");
+    field.focus();
+    field.blur();
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW", repeat: true }));
+    expect(walk.isSteering()).toBe(false);
+  });
+});

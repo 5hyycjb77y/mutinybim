@@ -34,6 +34,67 @@ describe("laptop controls in grounded Walk", () => {
     jest.clearAllMocks();
   });
 
+  it("releases mouse drag when focus enters a text field", () => {
+    const field = document.createElement("textarea");
+    document.body.append(field);
+    try {
+      canvas.dispatchEvent(new MouseEvent("mousedown", { button: 0 }));
+      field.focus();
+      document.dispatchEvent(new MouseEvent("mousemove", { clientX: 40 }));
+      expect(walk.pose()?.yaw).toBe(0);
+    } finally { field.remove(); }
+  });
+
+  const finger = (type: string, pointerId: number, clientX: number) => {
+    canvas.dispatchEvent(Object.assign(new Event(type), { pointerType: "touch", pointerId, clientX, clientY: 100 }));
+  };
+
+  it("settles an interrupted pinch immediately when typing starts", () => {
+    const field = document.createElement("input");
+    document.body.append(field);
+    try {
+      finger("pointerdown", 1, 70);
+      finger("pointerdown", 2, 200);
+      finger("pointermove", 2, 260);
+      field.focus();
+      finger("pointermove", 1, 190);
+      finger("pointermove", 2, 300);
+      expect(walk.pose()?.yaw).toBe(0);
+      expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
+    } finally { field.remove(); }
+  });
+
+  it("a canvas pinch magnifies without turning", () => {
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    finger("pointermove", 1, 0);
+    expect(walk.pose()?.yaw).toBe(0);
+    expect(camera.fov).toBeCloseTo(32.20423);
+    finger("pointerup", 2, 200);
+    expect(lens).toHaveBeenLastCalledWith(camera.fov, true);
+  });
+
+  it("resumes a swipe from the remaining finger after a pinch", () => {
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    finger("pointermove", 2, 240);
+    finger("pointerup", 1, 100);
+    expect(walk.pose()?.yaw).toBe(0);
+    finger("pointermove", 2, 260);
+    expect(walk.pose()?.yaw).toBeLessThan(0);
+  });
+
+  it("a cancelled pinch leaves no stale distance for the next swipe", () => {
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    finger("pointermove", 2, 250);
+    finger("pointercancel", 2, 250);
+    expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
+    finger("pointermove", 1, 130);
+    expect(walk.pose()?.yaw).toBeLessThan(0);
+    expect(lens).toHaveBeenCalledTimes(2);
+  });
+
   it("pinching changes only the lens, reverses cleanly and settles once on exit", () => {
     const eye = camera.position.clone();
     const rotation = camera.quaternion.toArray();
