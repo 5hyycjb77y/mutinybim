@@ -1,0 +1,114 @@
+import { areaPlacementMatchesOutline, measuredPlanRings, type BimElement } from "@permitzip/bim-kernel";
+import { to } from "@permitzip/bim-units";
+import { surfacePointsMm } from "./contours";
+import { CIVIL_CLASS } from "./ids";
+import { readCivilSite } from "./model";
+import { analyzePonding, PONDING_EXCLUDED, proposedSurfacesOverlap, type PondingBasin, type PondingResult, type PondingInput } from "./ponding";
+import { decodeGradingRecord, GRADING_SURFACE_KIND } from "./surfaces";
+
+type Elements = Readonly<Record<string, BimElement>>;
+export const DEFAULT_PONDING_DEPTH_MM = 25;
+export interface SurfacePonding {
+  readonly surfaceId: string;
+  readonly surfaceName: string;
+  readonly relatedSurfaceIds: readonly string[];
+  readonly atMm: { readonly x: number; readonly y: number; readonly z: number } | null;
+  readonly result: PondingResult;
+}
+
+function refused(reason: string, thresholdMm: number): PondingResult {
+  return { status: "not-proven", reason, thresholdMm, pockets: [], outlets: [], excludedChecks: [...PONDING_EXCLUDED] };
+}
+
+interface Entry {
+  readonly record: BimElement;
+  readonly name: string;
+  readonly input: PondingInput | null;
+  readonly reason?: string;
+}
+const surfaces = new WeakMap<BimElement, Entry>();
+function readSurface(record: BimElement): Entry {
+  const cached = surfaces.get(record);
+  if (cached) return cached;
+  const result = decodeGradingRecord(record);
+  const name = "name" in record ? record.name : undefined;
+  const entry: Entry = result.ok
+    ? { record, name: result.surface.name, input: { points: surfacePointsMm(result.surface), faces: result.surface.faces } }
+    : { record, name: typeof name === "string" && name ? name : record.id, input: null, reason: result.reason };
+  surfaces.set(record, entry);
+  return entry;
+}
+
+interface Cache {
+  readonly dependencies: readonly BimElement[];
+  readonly thresholdMm: number;
+  readonly values: readonly SurfacePonding[];
+}
+// One latest answer per first immutable proposed record. Unrelated map edits
+// retain identities; added/deleted structures, new surfaces or basin edits miss.
+const cachedModel = new WeakMap<BimElement, Cache>();
+const isProposal = (el: BimElement): boolean => {
+  if (String(el.kind) !== GRADING_SURFACE_KIND) return false;
+  const role = "role" in el ? el.role : undefined;
+  return role !== "existing" && role !== "unassigned";
+};
+const isInlet = (el: BimElement): boolean => el.kind === "part" && el.classId === CIVIL_CLASS.stormInlet;
+const isBasin = (el: BimElement): boolean => el.kind === "slab" && el.classId === CIVIL_CLASS.basinBase;
+
+export function readSurfacePonding(elements: Elements, thresholdMm = DEFAULT_PONDING_DEPTH_MM): readonly SurfacePonding[] {
+  const proposals = Object.values(elements).filter(isProposal).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const first = proposals[0];
+  if (!first) return [];
+  const dependencies = Object.values(elements).filter(el => isProposal(el) || isInlet(el) || isBasin(el))
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const hit = cachedModel.get(first);
+  if (hit && Object.is(hit.thresholdMm, thresholdMm) && hit.dependencies.length === dependencies.length &&
+      dependencies.every((el, i) => el === hit.dependencies[i])) return hit.values;
+  const entries = proposals.map(readSurface);
+  const inletRecords = dependencies.filter(isInlet);
+  // Use the native storm reader: rims are project elevations in mm, never
+  // substituted with grade or an assumed grate level.
+  const inlets = readCivilSite(Object.fromEntries(inletRecords.map(el => [el.id, el]))).structures
+    .map(s => ({ id: s.id, x: s.position?.x ?? NaN, y: s.position?.y ?? NaN, rimMm: s.rim === null ? null : to(s.rim, "mm") }));
+  const basins: PondingBasin[] = [];
+  const basinExclusions: string[] = [];
+  for (const el of dependencies.filter(isBasin)) {
+    const rings = measuredPlanRings(el);
+    // The solver takes a single outline. Holes or malformed outlines must
+    // never make an unintended pocket exempt.
+    const mismatchedPlacement = el.kind === "slab" && el.placement?.kind === "area" && !areaPlacementMatchesOutline(el.outline, el.placement);
+    if (!rings || rings.holes.length > 0 || mismatchedPlacement) { basinExclusions.push(`Basin ${el.id} has unsupported holes or outline; intent not applied.`); continue; }
+    basins.push({ id: el.id, outline: rings.outline });
+  }
+
+  const conflicts = new Map<Entry, Entry[]>();
+  for (let i = 0; i < entries.length; i++) for (let j = i + 1; j < entries.length; j++) {
+    const a = entries[i], b = entries[j];
+    if (!a || !b) continue;
+    // A malformed proposed record has unknown footprint. It cannot establish
+    // non-overlap against any other proposal.
+    const overlap = a.input && b.input ? proposedSurfacesOverlap(a.input, b.input) : null;
+    if (overlap !== false) {
+      conflicts.set(a, [...(conflicts.get(a) ?? []), b]);
+      conflicts.set(b, [...(conflicts.get(b) ?? []), a]);
+    }
+  }
+  const duplicateDependencies = new Set(dependencies.map(el => el.id)).size !== dependencies.length;
+  const values = entries.map((entry): SurfacePonding => {
+    const other = conflicts.get(entry) ?? [];
+    const overlapReason = other.length ? `Proposed surfaces ${entry.name} and ${other.map(e => e.name).join(", ")} overlap or non-overlap is not proven.` : undefined;
+    const reason = [entry.reason, overlapReason, duplicateDependencies ? "Duplicate surface, inlet or basin identity." : undefined].filter(Boolean).join(" ") || undefined;
+    const result = reason || !entry.input || !Number.isFinite(thresholdMm) || thresholdMm < 0
+      ? refused(reason ?? "Ponding depth choice must be a finite non-negative number in mm.", thresholdMm)
+      : analyzePonding({ ...entry.input, inlets, basins, thresholdMm });
+    return {
+      surfaceId: entry.record.id,
+      surfaceName: entry.name,
+      relatedSurfaceIds: other.map(e => e.record.id),
+      atMm: entry.input?.points[0] ?? null,
+      result: { ...result, excludedChecks: [...result.excludedChecks, ...basinExclusions] },
+    };
+  });
+  cachedModel.set(first, { dependencies, thresholdMm, values });
+  return values;
+}

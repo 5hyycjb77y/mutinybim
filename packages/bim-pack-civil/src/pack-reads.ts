@@ -15,6 +15,7 @@ import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { generateGradingAnnotations } from "./grading-annotations";
 import { civilElevationReferenceOf } from "./vertical-datum";
 import { evaluateGradingChecks } from "./grading-checks";
+import { readSurfacePonding } from "./ponding-model";
 import { solveStormHydraulics } from "./hec22";
 import { exportLandXmlPipeNetworks } from "./landxml-networks";
 import { solveStormNetwork, stormOptionsIn } from "./network";
@@ -349,12 +350,15 @@ export const CIVIL_STORM_HYDRAULICS_READ: PackReadDef = {
 
 export const CIVIL_GRADING_DIAGNOSTICS_READ: PackReadDef = {
   id: "civil.grading_diagnostics",
-  label: "Civil feature lines, live grading spot/slope annotations, and ADA/drainage slope findings",
+  label: "Civil feature lines, live grading spot/slope annotations, and ADA/drainage/ponding findings",
   run(model: ModelState, input: unknown) {
-    const opts = typeof input === "object" && input !== null ? (input as { surfaceId?: unknown; elevations?: unknown }) : {};
+    const opts = typeof input === "object" && input !== null ? (input as { surfaceId?: unknown; elevations?: unknown; minPondingDepthMm?: unknown }) : {};
     const surfaceId = typeof opts.surfaceId === "string" && opts.surfaceId.trim() ? opts.surfaceId.trim() : undefined;
     const { featureLines, problems } = readFeatureLines(model.elements);
-    const findings = evaluateGradingChecks(model.elements, { units: unitSystemOf(model) });
+    const threshold = opts.minPondingDepthMm === undefined ? undefined :
+      typeof opts.minPondingDepthMm === "number" ? opts.minPondingDepthMm : NaN;
+    const findings = evaluateGradingChecks(model.elements, { units: unitSystemOf(model), minPondingDepthMm: threshold });
+    const ponding = readSurfacePonding(model.elements, threshold);
     const annotations = generateGradingAnnotations(model.elements, {
       units: unitSystemOf(model),
       elevations: civilElevationReferenceOf(opts.elevations),
@@ -381,6 +385,8 @@ export const CIVIL_GRADING_DIAGNOSTICS_READ: PackReadDef = {
       feature_line_elevations: "project",
       spot_labels: annotations.spots.slice(0, 200).map((spot) => spot.label),
       slope_arrow_count: annotations.slopeArrows.length,
+      // Geometry and quantities remain exact model mm/mm²/mm³, not display units.
+      ponding: ponding.filter(s => surfaceId === undefined || s.surfaceId === surfaceId),
       findings: findings.map((f) => ({
         rule: f.rule,
         severity: f.severity,
