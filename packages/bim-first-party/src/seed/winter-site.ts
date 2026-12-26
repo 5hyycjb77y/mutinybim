@@ -49,7 +49,8 @@ export const WINTER_LIGHT: ViewAtmosphere = {
 };
 
 /** How far the snow runs from the slab, and how close the pines come. */
-const SNOW_MM = 190_000;
+// Cover the outer stands and their scatter while keeping the Showcase snow part under 300 m across.
+const SNOW_MM = 130_000;
 const WOOD_FROM_MM = 34_000;
 const WOOD_TO_MM = 120_000;
 const PINES = 420;

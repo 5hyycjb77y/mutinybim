@@ -111,7 +111,15 @@ it("places the winter office on G-463, keeps the snow off other views and preser
     { type: "set_site_visual_context", scatterGroups: [{ id: "existing", assetId: "civil.deciduous_tree", instances: [{ x: 10, y: 20 }] }] },
     ...showcaseWinterViews(),
   ]);
-  const model = run(showcaseWinterSheet(campus), campus);
+  const commands = showcaseWinterSheet(campus);
+  const model = run(commands, campus);
+  // The GLB part reader accepts spans up to 300 m. Cover all the trees with one continuous sheet.
+  const snow = commands.find(c => c.type === "place_part" && c.partId === "g463-snow");
+  if (snow?.type !== "place_part") throw new Error("Missing snow");
+  expect(snow.partType).toMatchObject({ symbol: [{ kind: "rect", size: [284_000, 280_000] }] });
+  const trees = siteOf(model).visualContext?.scatterGroups?.find(g => g.id === "g463-pines");
+  expect(trees?.instances.length).toBeGreaterThan(200);
+  expect(trees?.instances.every(p => Math.abs(p.x - 60_000) < 142_000 && Math.abs(p.y - 900_000) < 140_000)).toBe(true);
   expect(element(model, "vp-g463-winter-office")).toMatchObject({ sheetId: "sheet-g463-winter", viewId: "view-g463-winter-office" });
   expect(siteOf(model).visualContext?.scatterGroups?.map((g) => g.id)).toEqual(["existing", "g463-pines"]);
   for (const id of ["view-g463-winter-walk", "view-g463-winter-office", "walk"]) {
