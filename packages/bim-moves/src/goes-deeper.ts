@@ -8,9 +8,9 @@ const MAX_POSES = 512;
 /** A stretch shorter than this is looked at no closer. */
 const NEAR_MM = 1e-3;
 
-/** How far `a` is in `b`, and the way out of it: the shortest push, however thin either is. Negative while apart. */
-export function depthOf({ points: ap, normals: an, edges: ae }: Convex, { points: bp, normals: bn, edges: be }: Convex): { readonly mm: number; readonly out: P3 } {
-  let mm = INF, x = 0, y = 0, z = 0;
+/** How far `a` is in `b`, and the way out of it: the shortest push, however thin either is. Negative while apart. `overlapMm` is the width they share, as `poseContact` has it. */
+export function depthOf({ points: ap, normals: an, edges: ae }: Convex, { points: bp, normals: bn, edges: be }: Convex): { readonly mm: number; readonly overlapMm: number; readonly out: P3 } {
+  let overlapMm = INF, mm = INF, x = 0, y = 0, z = 0;
   const test = (vx: number, vy: number, vz: number) => {
     const size = hypot(vx, vy, vz);
     if (!size) return;
@@ -18,16 +18,18 @@ export function depthOf({ points: ap, normals: an, edges: ae }: Convex, { points
     let a0 = INF, a1 = -INF, b0 = INF, b1 = -INF;
     for (const p of ap) { const d = p.x * nx + p.y * ny + p.z * nz; a0 = min(a0, d); a1 = max(a1, d); }
     for (const p of bp) { const d = p.x * nx + p.y * ny + p.z * nz; b0 = min(b0, d); b1 = max(b1, d); }
+    overlapMm = min(overlapMm, min(a1, b1) - max(a0, b0));
     if (b1 - a0 < mm) { mm = b1 - a0; x = nx; y = ny; z = nz; }
     if (a1 - b0 < mm) { mm = a1 - b0; x = -nx; y = -ny; z = -nz; }
   };
   for (const n of an) test(n.x, n.y, n.z);
   for (const n of bn) test(n.x, n.y, n.z);
   for (const u of ae) for (const v of be) test(u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x);
-  return { mm, out: { x, y, z } };
+  return { mm, overlapMm, out: { x, y, z } };
 }
 
-const lowest = (c: Convex, n: P3) => { let low = INF; for (const p of c.points) low = min(low, p.x * n.x + p.y * n.y + p.z * n.z); return low; };
+/** The lowest a solid comes along a direction. */
+export const lowest = (c: Convex, n: P3) => { let low = INF; for (const p of c.points) low = min(low, p.x * n.x + p.y * n.y + p.z * n.z); return low; };
 
 /** A smooth way of a solid: how far any corner goes, and the most any corner's way bows from its chord, seen along a direction. Over part of the way it bows by the square. */
 export interface Way { readonly poseAt: (share: number) => Convex; readonly goesMm: number; readonly bowMm: (along: P3) => number }

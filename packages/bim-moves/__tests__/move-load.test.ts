@@ -345,6 +345,16 @@ describe("what a crate goes into and out of again within one frame", () => {
     expect(past.step(pose(4500), pose(4500 + 100 * Math.cos(t), 100 * Math.sin(t), 4), past.lift(pose(4500), 300))).toBeNull();
   });
 
+  it("stops on a jerk of the forks in the middle of a lift", () => {
+    // Between two quarters of the way the mast jerks forward and back, and the crate's far face goes 17 further out than on the way there or after.
+    const m = model({ crate: crate(0, 6000), wall: { at: [0, 6505, 0], boxes: [box([0, 100, 1500], [3000, 200, 3000])] } }), d = driver(m);
+    d.lift(pose(4500), 0);
+    const met = openDrive(m, "truck")?.forks?.shift({ pose: pose(4500), upMm: 0, nearIds: Object.keys(m.elements), loads: d.loads, valuesAt: (t) => ({ lift: 400 + 70 * t, tilt: -Math.max(0, 1 - Math.abs(t - 0.37) * 10) }) }, "crate");
+    expect(met).toMatchObject({ obstacleId: "wall" });
+    expect(met?.share).toBeGreaterThan(0.27);
+    expect(met?.share).toBeLessThan(0.37);
+  });
+
   it("goes no deeper into a strip thinner than it already is in it", () => {
     // All 0.3 of the strip is just inside the crate's far face, 6,500 ahead.
     const strip: Thing = { at: [0, 6499.8, 0], boxes: [box([0, 0, 800], [100, 0.3, 100])] };
