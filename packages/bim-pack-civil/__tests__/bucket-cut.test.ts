@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+import { mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { applyChangeset, asElementId, commandSchema, executeCommand, planCommit, querySurfaceElevation, withUpgradePolicy, type Changeset, type ModelState } from "@permitzip/bim-kernel";
 import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { qty, to } from "@permitzip/bim-units";
@@ -485,4 +488,53 @@ test("receipt arithmetic preserves separately generated plausible positive haul 
     expect(bucketReceipts(JSON.parse(JSON.stringify({ bucketReceipts: [row] })))).toEqual([row]);
     expect(bucketReceipts({ bucketReceipts: [{ ...row, massKg: massKg * 1.001 }] })).toBeNull();
   }
+});
+
+test("two diggers race on one slope, reopen the saved ground and undo only the latest bite", () => {
+  const history: Changeset[] = [];
+  let head = site, peer = site;
+  const read = (m: ModelState) => ({ ...bite, expectedVersion: m.elements[surfaceId]!.version });
+  const disk = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+  const accept = (actor: string, command: unknown, count: number) => {
+    const d = run(head, command, history, actor);
+    history.push(d.changeset);
+    head = d.model;
+    peer = applyChangeset(peer, disk(d.changeset));
+    expect(peer.elements[surfaceId]).toEqual(head.elements[surfaceId]);
+    expect(haulOf(peer.elements[surfaceId]!)).toEqual(haulOf(head.elements[surfaceId]!));
+    expect(receipts(peer.elements[surfaceId]!)).toHaveLength(count);
+    expect(to(cutFillBetween(surface(site), surface(peer)).cut, "m3")).toBeCloseTo(count, 7);
+  };
+  const a = "agent:first", b = "agent:second";
+  for (let i = 0; i < 4; i++) {
+    const actor = i % 2 ? b : a, other = i % 2 ? a : b;
+    const stale = read(peer), baseRevision = peer.revision;
+    accept(actor, { ...read(head), label: "bite-" + i }, i + 1);
+    const late = planCommit(head, history.slice(-1), {
+      actor: { id: other, name: "Peer", kind: "agent" }, baseRevision,
+      idempotencyKey: "late-" + i, command: commandSchema.parse(stale),
+    });
+    expect(late).toMatchObject({ ok: false, error: { message: expect.stringMatching(/Ground changed/) } });
+    expect(() => run(head, stale, history, other)).toThrow(/Ground changed/);
+    if (i === 1) {
+      const dir = mkdtempSync(join(tmpdir(), "bucket-")), file = join(dir, "site.json");
+      try {
+        writeFileSync(file, JSON.stringify({ head, history }));
+        const saved = JSON.parse(readFileSync(file, "utf8"));
+        head = saved.head;
+        history.splice(0, history.length, ...saved.history);
+      } finally {
+        unlinkSync(file);
+        rmdirSync(dir);
+      }
+    }
+  }
+  const pending = read(peer);
+  expect(() => run(head, { type: "undo", revision: history[2]!.revision }, history, a)).toThrow();
+  accept(b, { type: "undo", revision: history[3]!.revision }, 3);
+  expect(receipts(peer.elements[surfaceId]!).map(r => r.label)).toEqual(["bite-0", "bite-1", "bite-2"]);
+  expect(() => run(head, pending, history, a)).toThrow(/Ground changed/);
+  // Undo restores the old shape but must not reuse its version.
+  expect(() => run(head, { ...bite, expectedVersion: history[2]!.elements.find(e => e.id === surfaceId)!.version }, history, a)).toThrow(/Ground changed/);
+  accept(a, read(peer), 4);
 });
