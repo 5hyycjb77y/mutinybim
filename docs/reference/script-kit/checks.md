@@ -103,6 +103,8 @@ move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: reado
 
 Topics: move, translation, stroke, service pull-out, forklift, drive, aisle, stands on a floor, door swing, hinge, door opens and hits a duct, vehicle, truck, swept path, turning radius, tail swing, rear steer, steering lock
 
+Search phrases: slide a part, does a part collide, swing a door, check paths, will it fit
+
 <details><summary>Example script</summary>
 
 ```ts

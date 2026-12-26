@@ -5,7 +5,14 @@ import { asElementId, elementsOfKind, type ModelState, type PartInstance } from 
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import example from "../examples/check-showcase-moves";
-import { runScript, sliceModel } from "../src";
+import { runScript, searchReference, sliceModel } from "../src";
+
+it.each(["slide a part", "does a part collide", "swing a door", "check paths", "will it fit"])(
+  "finds the motion check for %s",
+  (query) => {
+    expect(searchReference(query, 3).map((hit) => hit.name)).toContain("checks.move");
+  },
+);
 
 const freshShowcase = withShowcaseFixture();
 const { forklift, door, truck } = SHOWCASE_MOVES;
