@@ -5981,6 +5981,15 @@ export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "clearBefo
   assumes: string;
 }
 export interface ClashReport {
+  /** With compare, counts before truncation. Details list new, then resolved, then retained findings. */
+  readonly changes?: {
+    readonly introduced: number;
+    readonly retained: number;
+    readonly resolved: number;
+    /** Pass this as offset to continue the changes list, which also includes resolved findings. */
+    readonly next_offset?: number;
+    readonly findings?: readonly (CompactClashFinding & { readonly change: "introduced" | "retained" | "resolved" })[];
+  };
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";
