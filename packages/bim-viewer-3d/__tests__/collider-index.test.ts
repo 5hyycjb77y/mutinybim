@@ -49,6 +49,39 @@ describe("walk colliders", () => {
     expect(small).toBeLessThan(400);
   });
 
+  it("tests few triangles against a machine of thousands, hits just what the whole of it would, and still does once it moves", () => {
+    const machine = new THREE.Mesh(new THREE.TorusKnotGeometry(1.2, 0.35, 160, 24), material);
+    machine.position.set(1.5, 1.6, 1.5);
+    const { index } = indexed(machine);
+    const near = () => index.forRays(machine.position.x, machine.position.z, 2);
+    const next = sequence(11);
+    const same = () => {
+      const ray = new THREE.Raycaster();
+      for (let i = 0; i < 60; i++) {
+        ray.set(new THREE.Vector3(next() - 0.5, next() - 0.5, next() - 0.5).multiplyScalar(8).add(machine.position), new THREE.Vector3());
+        ray.ray.lookAt(new THREE.Vector3(next() - 0.5, next() - 0.5, next() - 0.5).add(machine.position));
+        const whole = ray.intersectObject(machine)[0]?.distance;
+        const read = near().filter((o) => { const g = o instanceof THREE.Mesh ? o.geometry : null; return g?.boundingBox && ray.ray.intersectsBox(g.boundingBox.clone().applyMatrix4(o.matrixWorld)); });
+        expect(trianglesOf(read)).toBeLessThan(trianglesOf([machine]) / 3);
+        expect(ray.intersectObjects(near(), false)[0]?.distance ?? -1).toBeCloseTo(whole ?? -1, 5);
+      }
+    };
+    expect(trianglesOf([machine])).toBe(7680);
+    same();
+    // Someone drives it off: it is tested where it is now.
+    index.clear();
+    index.setMovers([machine]);
+    for (const x of [1.5, 9]) {
+      machine.position.x = x;
+      machine.rotation.y += 0.7;
+      machine.updateMatrixWorld(true);
+      same();
+    }
+    expect(near().every((o) => o.userData === machine.userData)).toBe(true);
+    // Whoever asks what stands here, and not what a ray meets, gets the machine itself.
+    expect(index.query(9, 1.5, 2)).toEqual([machine]);
+  });
+
   it("hits exactly what the whole model would, at every angle", () => {
     const turned = storey(6);
     turned.position.set(40, 0, -7);

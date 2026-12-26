@@ -34,7 +34,7 @@ class Entry {
   minZ = Infinity;
   maxZ = -Infinity;
   stamp = 0;
-  private target: THREE.Object3D | null = null;
+  private targets: readonly THREE.Object3D[] | null = null;
 
   constructor(
     private readonly source: THREE.Mesh,
@@ -66,33 +66,21 @@ class Entry {
     return array[at] !== 0 || array[at + 1] !== 0 || array[at + 2] !== 0;
   }
 
-  collider(): THREE.Object3D {
-    return (this.target ??= this.build());
+  colliders(): readonly THREE.Object3D[] {
+    return (this.targets ??= this.build());
   }
 
-  private build(): THREE.Object3D {
+  private build(): readonly THREE.Object3D[] {
     const { source, instance, corners } = this;
-    if (corners) {
-      // The chunk reads the mesh's own vertices. Its bounds must be its own, or three would test the whole storey's.
-      const position = source.geometry.getAttribute("position");
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", position);
-      geometry.setIndex(corners);
-      const box = new THREE.Box3();
-      const point = new THREE.Vector3();
-      for (const corner of corners) box.expandByPoint(point.fromBufferAttribute(position, corner));
-      geometry.boundingBox = box;
-      geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-      return standIn(source, geometry, this.material, source.matrixWorld);
-    }
+    if (corners) return pieces(source.geometry, corners).map((geometry) => standIn(source, geometry, this.material, source.matrixWorld));
     if (instance >= 0 && isInstancedMesh(source)) {
       const world = new THREE.Matrix4();
       source.getMatrixAt(instance, world);
       const collider = standIn(source, source.geometry, source.material, world.premultiply(source.matrixWorld));
       instanceOwners.set(collider, { object: source, instanceId: instance });
-      return collider;
+      return [collider];
     }
-    return source;
+    return [source];
   }
 }
 
@@ -104,6 +92,38 @@ function standIn(source: THREE.Mesh, geometry: THREE.BufferGeometry, material: T
   mesh.layers.mask = source.layers.mask;
   mesh.userData = source.userData;
   return mesh;
+}
+
+/**
+ * These triangles in lots of `SPLIT_TRIANGLES` at most, each with bounds of its own, or three would test the whole
+ * mesh's. A machine has thousands of them in one plan cell, and a ray at knee height needs few. They read the mesh's own vertices.
+ */
+function pieces(whole: THREE.BufferGeometry, corners: readonly number[]): THREE.BufferGeometry[] {
+  const position = whole.getAttribute("position");
+  const out: THREE.BufferGeometry[] = [];
+  const point = new THREE.Vector3(), size = new THREE.Vector3();
+  const halve = (lot: readonly number[]) => {
+    const box = new THREE.Box3();
+    for (const corner of lot) box.expandByPoint(point.fromBufferAttribute(position, corner));
+    if (lot.length > SPLIT_TRIANGLES * 3) {
+      box.getSize(size);
+      const axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+      const middle = (at: number) => [0, 1, 2].reduce((sum, i) => sum + position.getComponent(lot[at + i] ?? 0, axis), 0);
+      const order = Array.from({ length: lot.length / 3 }, (_, i) => ({ at: 3 * i, middle: middle(3 * i) })).sort((a, b) => a.middle - b.middle);
+      const corner = ({ at }: { readonly at: number }) => lot.slice(at, at + 3);
+      halve(order.slice(0, order.length >> 1).flatMap(corner));
+      halve(order.slice(order.length >> 1).flatMap(corner));
+      return;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", position);
+    geometry.setIndex([...lot]);
+    geometry.boundingBox = box;
+    geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    out.push(geometry);
+  };
+  halve(corners);
+  return out;
 }
 
 /** Triangles of one mesh grouped by plan cell. A bigger triangle goes in a bigger cell, so every chunk stays near its triangles. */
@@ -185,6 +205,8 @@ export class ColliderSpatialIndex {
   builds = 0;
   /** Meshes that move between rebuilds. Few: the parts someone has used in this walk. */
   private movers: readonly THREE.Mesh[] = [];
+  /** What stands in for a mover of many triangles. It goes wherever the mover goes. */
+  private readonly moverPieces = new WeakMap<THREE.Mesh, { readonly of: THREE.BufferGeometry; readonly pieces: readonly THREE.Object3D[] }>();
   private readonly sphere = new THREE.Sphere();
 
   /** Test these where they are now, on every query. Keep their `matrixWorld` current. They outlive `rebuild`. */
@@ -201,6 +223,25 @@ export class ColliderSpatialIndex {
   /** Meshes and instances indexed, and movers. */
   size(): number {
     return this.meshCount + this.movers.length;
+  }
+
+  private moverPiecesOf(mover: THREE.Mesh): readonly THREE.Object3D[] {
+    const { geometry, material } = mover;
+    // A mesh of several materials draws by its groups. Few machines have one, so it is read whole.
+    if (Array.isArray(material) || !splits(mover)) return [mover];
+    let held = this.moverPieces.get(mover);
+    if (held?.of !== geometry) {
+      const index = geometry.getIndex();
+      const from = Math.max(0, geometry.drawRange.start), to = Math.min(index?.count ?? geometry.getAttribute("position").count, from + geometry.drawRange.count);
+      const corners = Array.from({ length: 3 * Math.floor((to - from) / 3) }, (_, i) => index?.getX(from + i) ?? from + i);
+      held = { of: geometry, pieces: pieces(geometry, corners).map((piece) => {
+        const mesh = standIn(mover, piece, material, mover.matrixWorld);
+        mesh.matrixWorld = mover.matrixWorld;
+        return mesh;
+      }) };
+      this.moverPieces.set(mover, held);
+    }
+    return held.pieces;
   }
 
   private insert(entry: Entry): boolean {
@@ -267,13 +308,22 @@ export class ColliderSpatialIndex {
 
   /** Raycast targets whose plan bounds come within `radius` of a point, each once. A target can stand in for part of a mesh, so read `userData`, never identity. */
   query(x: number, z: number, radius: number, out: THREE.Object3D[] = []): THREE.Object3D[] {
+    return this.collect(x, z, radius, out, false);
+  }
+
+  /** `query` for a ray that reads only what it hits: a mover of many triangles comes in pieces too, where `query` gives the mover itself. */
+  forRays(x: number, z: number, radius: number): THREE.Object3D[] {
+    return this.collect(x, z, radius, [], true);
+  }
+
+  private collect(x: number, z: number, radius: number, out: THREE.Object3D[], inPieces: boolean): THREE.Object3D[] {
     out.length = 0;
     for (const mover of this.movers) {
       if (!mover.geometry.boundingSphere) mover.geometry.computeBoundingSphere();
       const bounds = mover.geometry.boundingSphere;
       if (!bounds) continue;
       const { center, radius: r } = this.sphere.copy(bounds).applyMatrix4(mover.matrixWorld);
-      if (Math.abs(center.x - x) <= radius + r && Math.abs(center.z - z) <= radius + r) out.push(mover);
+      if (Math.abs(center.x - x) <= radius + r && Math.abs(center.z - z) <= radius + r) out.push(...(inPieces ? this.moverPiecesOf(mover) : [mover]));
     }
     if (this.meshCount === 0) return out;
     const minX = x - radius;
@@ -281,13 +331,13 @@ export class ColliderSpatialIndex {
     const minZ = z - radius;
     const maxZ = z + radius;
     const mark = ++this.stamp;
-    for (const entry of this.wide) if (entry.shown() && entry.near(minX, maxX, minZ, maxZ)) out.push(entry.collider());
+    for (const entry of this.wide) if (entry.shown() && entry.near(minX, maxX, minZ, maxZ)) out.push(...entry.colliders());
     for (let cx = Math.floor(minX / CELL_M); cx <= Math.floor(maxX / CELL_M); cx++) {
       for (let cz = Math.floor(minZ / CELL_M); cz <= Math.floor(maxZ / CELL_M); cz++) {
         for (const entry of this.cells.get(cellKey(cx, cz)) ?? []) {
           if (entry.stamp === mark) continue;
           entry.stamp = mark;
-          if (entry.shown() && entry.near(minX, maxX, minZ, maxZ)) out.push(entry.collider());
+          if (entry.shown() && entry.near(minX, maxX, minZ, maxZ)) out.push(...entry.colliders());
         }
       }
     }
