@@ -7,7 +7,7 @@ import type { HandHold } from "./walk-grip";
 import { clearAhead, findHold, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { WalkGamepad } from "./walk-gamepad";
-import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
+import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, walkKeySource, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
 import type { CameraModeClaim } from "./viewer";
 
@@ -1568,6 +1568,7 @@ export class GameWalkController {
       lensTimer = undefined;
       if (this.camera) onLens?.(this.camera.fov, true);
     };
+    let gestureScale: number | undefined;
     let dragged = false;
     const touches = new Map<number, { x: number; y: number }>();
     let hoverReady = this.config.cursorMode !== "visible";
@@ -1605,7 +1606,7 @@ export class GameWalkController {
         const dir = movementKeyFromCode(e.code);
         if (dir && (dir !== "down" || this.flying)) {
           e.preventDefault();
-          if (!e.repeat) this.setDirection(dir, true, e.code);
+          if (!e.repeat) this.setDirection(dir, true, walkKeySource(e));
         }
       };
 
@@ -1615,12 +1616,13 @@ export class GameWalkController {
         if (this.sprintKeys.delete(e.code)) return;
         const dir = movementKeyFromCode(e.code);
         if (dir) {
-          this.setDirection(dir, false, e.code);
+          this.setDirection(dir, false, walkKeySource(e));
         }
       };
 
       const onBlur = () => {
         touches.clear();
+        gestureScale = undefined;
         settleLens();
         pauseHover();
         this.spaceHeld = false;
@@ -1741,11 +1743,19 @@ export class GameWalkController {
         }
       };
       // Safari reports cumulative pinch scale rather than Ctrl-wheel deltas.
-      let gestureScale = 1;
       const onGesture = (e: Event) => {
         e.preventDefault();
-        if (e.type === "gesturestart") gestureScale = 1;
-        if (e.type === "gestureend") return settleLens();
+        // A touchscreen may report both streams. Track the canvas fingers
+        // directly and reserve cumulative gestures for a pinch without them.
+        if (e.type === "gesturestart") {
+          gestureScale = touches.size >= 2 || isTyping(document.activeElement) ? undefined : 1;
+          return;
+        }
+        if (gestureScale === undefined) return;
+        if (e.type === "gestureend") {
+          gestureScale = undefined;
+          return settleLens();
+        }
         if (e.type !== "gesturechange" || !("scale" in e)) return;
         const scale = e.scale;
         if (typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) return;
@@ -1760,6 +1770,7 @@ export class GameWalkController {
         if (e.pointerType !== "touch") return;
         pauseHover();
         touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.size >= 2) gestureScale = undefined;
       };
       const span = () => {
         const [a, b] = touches.values();

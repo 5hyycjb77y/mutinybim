@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
 
-import { GAME_WALK_HELP, walkKeyOf } from "../src/walk-keys";
+import { GAME_WALK_HELP, walkKeyOf, walkTouchEvent } from "../src/walk-keys";
 
 it("describes the same movement and flight keys in every walk HUD", () => {
   const keys = GAME_WALK_HELP.move.split(" ")[0]!;
@@ -62,6 +62,42 @@ describe("laptop controls in grounded Walk", () => {
       expect(walk.pose()?.yaw).toBe(0);
       expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
     } finally { field.remove(); }
+  });
+
+  it.each(["touch", "keyboard"])("keeps HUD and physical W independent when releasing %s first", (first) => {
+    const physical = (type: string) => window.dispatchEvent(new KeyboardEvent(type, { code: "KeyW" }));
+    physical("keydown");
+    window.dispatchEvent(walkTouchEvent("keydown", "KeyW", 12));
+    window.dispatchEvent(walkTouchEvent("keydown", "KeyW", 13));
+    window.dispatchEvent(walkTouchEvent("keyup", "KeyW", 12));
+    expect(walk.steering().throttle).toBe(1);
+    if (first === "touch") window.dispatchEvent(walkTouchEvent("keyup", "KeyW", 13));
+    else physical("keyup");
+    expect(walk.steering().throttle).toBe(1);
+    if (first === "touch") physical("keyup");
+    else window.dispatchEvent(walkTouchEvent("keyup", "KeyW", 13));
+    expect(walk.steering().throttle).toBe(0);
+  });
+
+  it("counts one pinch when canvas pointers and a native gesture report the same scale", () => {
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    gesture("gesturestart", 1);
+    finger("pointermove", 1, 0);
+    finger("pointerup", 2, 200);
+    gesture("gesturechange", 2);
+    gesture("gestureend", 2);
+    expect(camera.fov).toBeCloseTo(32.20423);
+    expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
+  });
+
+  it("ignores a late gesture after focus interrupts a pinch", () => {
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.5);
+    window.dispatchEvent(new Event("blur"));
+    gesture("gesturechange", 2);
+    gesture("gestureend", 2);
+    expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
   });
 
   it("a canvas pinch magnifies without turning", () => {
