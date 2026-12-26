@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { qty } from "@permitzip/bim-units";
-import { asElementId, DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { CIVIL_MANIFEST } from "@permitzip/bim-kernel/packs";
+import { asElementId, DEFAULT_SETTINGS, withElementReads, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { CIVIL_MANIFEST, WHOLE_MODEL_READ_SCOPE, type PackReadScope } from "@permitzip/bim-kernel/packs";
 import { bindModelPacks, contribute, definePack, ELEMENT_KIND_POINT, LINT_RULE_POINT, PackSet, runPackLint } from "@permitzip/bim-pack";
 import { CIVIL_GRADING_DIAGNOSTICS_READ } from "../src/pack-reads";
 import { GRADING_LINT_RULES, WATER_TRAPPED_RULE, pondingFindings } from "../src/grading-checks";
@@ -50,6 +50,48 @@ describe("native model ponding integration", () => {
     expect(out.result.pockets[0]).toMatchObject({ depthMm: 300, areaMm2: 4000000, volumeMm3: 400000000, classification: "ponding" });
     expect(runPackLint(m, pack)).toEqual(expect.arrayContaining([expect.objectContaining({ rule: WATER_TRAPPED_RULE, severity: "warning", elementIds: ["yard"] })]));
   });
+  it("keeps shared ponding results immutable across pack reads and lint", () => {
+    const m = model(record(yard));
+    const read = CIVIL_GRADING_DIAGNOSTICS_READ.run(m, {}, WHOLE_MODEL_READ_SCOPE) as { ponding: ReturnType<typeof readSurfacePonding> };
+    const result = read.ponding[0]?.result;
+    const pocket = result?.pockets[0];
+    if (!result || !pocket) throw new Error("Expected one pocket in the dish");
+    expect(Object.isFrozen(result.pockets)).toBe(true);
+    expect(Object.isFrozen(pocket)).toBe(true);
+    expect(Object.isFrozen(pocket.lowPoint)).toBe(true);
+    expect(Object.isFrozen(pocket.footprint[0]?.[0])).toBe(true);
+    expect(readSurfacePonding(m.elements)[0]?.result).toBe(result);
+    expect(pondingFindings(m.elements)).toHaveLength(1);
+  });
+  it("withholds ponding and its findings when a script lacks any required inventory", () => {
+    const read = (m: ModelState, scope?: PackReadScope) => CIVIL_GRADING_DIAGNOSTICS_READ.run(m, {}, scope) as {
+      ponding: ReturnType<typeof readSurfacePonding>;
+      findings: { rule: string; message: string }[];
+      problems: string[];
+    };
+    const full = model({ yard, drain: inlet(0) });
+    expect(read(full, WHOLE_MODEL_READ_SCOPE).ponding[0]?.result.pockets).toHaveLength(0);
+    const slice = model({ yard });
+    // Warm the cache with the same records before checking the slice.
+    expect(read(slice, WHOLE_MODEL_READ_SCOPE).ponding[0]?.result.pockets).toHaveLength(1);
+    for (const missing of ["civil.grading_surface", "part", "slab"]) {
+      const incomplete = read(slice, { holdsAll: kind => kind !== missing });
+      expect(incomplete.ponding[0]?.result).toMatchObject({ status: "not-proven", pockets: [] });
+      expect(incomplete.problems.join(" ")).toContain(missing);
+      expect(incomplete.findings.filter(f => f.rule === WATER_TRAPPED_RULE).map(f => f.message)).toEqual([expect.stringMatching(/not proven/)]);
+    }
+    expect(read(slice).ponding[0]?.result.status).toBe("not-proven");
+    expect(read(model({}), { holdsAll: () => false }).problems.join(" ")).toContain("civil.grading_surface");
+    const kinds = new Set(["civil.grading_surface", "part", "slab"]);
+    expect(read(full, { holdsAll: kind => kinds.has(kind) }).ponding[0]?.result).toMatchObject({ status: "ok", pockets: [] });
+  });
+  it("reads only the three indexed kinds when reusing a ponding analysis", () => {
+    const first = readSurfacePonding({ yard });
+    const { result, reads } = withElementReads({ yard }, elements => readSurfacePonding(elements));
+    expect(result).toBe(first);
+    expect(reads.all).toBe(false);
+    expect(reads.kinds).toEqual(new Set(["civil.grading_surface", "part", "slab"]));
+  });
   it("a 40 by 30 m apron reports its 300 mm dish through the read and the lint", () => {
     const points = Array.from({ length: 63 }, (_, i) => {
       const x = (i % 9) * 5000, y = Math.floor(i / 9) * 5000, r = Math.hypot(x - 20000, y - 15000);
@@ -57,7 +99,7 @@ describe("native model ponding integration", () => {
     });
     const faces = Array.from({ length: 48 }, (_, i) => { const a = Math.floor(i / 8) * 9 + i % 8; return [{ a, b: a + 1, c: a + 10 }, { a, b: a + 10, c: a + 9 }]; }).flat();
     const apron = gradingSurfaceRecord(asElementId("apron"), { id: "apron", name: "Apron", role: "proposed", linearUnit: "mm", sourceLinearUnit: "mm", points, faces });
-    const m = model({ apron }), out = CIVIL_GRADING_DIAGNOSTICS_READ.run(m, {}) as {
+    const m = model({ apron }), out = CIVIL_GRADING_DIAGNOSTICS_READ.run(m, {}, WHOLE_MODEL_READ_SCOPE) as {
       ponding: ReturnType<typeof readSurfacePonding>;
     };
     const pocket = out.ponding[0]?.result.pockets[0];
@@ -133,7 +175,7 @@ describe("native model ponding integration", () => {
   });
   it("native read exposes exact typed ponding and configurable choice", () => {
     const m = model({ yard });
-    const value = CIVIL_GRADING_DIAGNOSTICS_READ.run(m, { surfaceId: "yard", minPondingDepthMm: 10 }) as {
+    const value = CIVIL_GRADING_DIAGNOSTICS_READ.run(m, { surfaceId: "yard", minPondingDepthMm: 10 }, WHOLE_MODEL_READ_SCOPE) as {
       ponding: ReturnType<typeof readSurfacePonding>;
       findings: {
         rule: string;

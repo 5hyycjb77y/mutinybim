@@ -14,12 +14,11 @@ import { CIVIL_STORM_SERVICE } from "./ids";
 import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { generateGradingAnnotations } from "./grading-annotations";
 import { civilElevationReferenceOf } from "./vertical-datum";
-import { evaluateGradingChecks } from "./grading-checks";
-import { readSurfacePonding } from "./ponding-model";
+import { evaluateGradingDiagnostics } from "./grading-checks";
 import { solveStormHydraulics } from "./hec22";
 import { exportLandXmlPipeNetworks } from "./landxml-networks";
 import { solveStormNetwork, stormOptionsIn } from "./network";
-import { gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
+import { GRADING_SURFACE_KIND, gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
 import { analyzeSiteUtilities, resolveGradingSurfaceEvaluator } from "./utility-checks";
 import { evaluateSiteStatistics } from "./site-zoning";
 import { evaluateEscPlan } from "./esc";
@@ -351,14 +350,17 @@ export const CIVIL_STORM_HYDRAULICS_READ: PackReadDef = {
 export const CIVIL_GRADING_DIAGNOSTICS_READ: PackReadDef = {
   id: "civil.grading_diagnostics",
   label: "Civil feature lines, live grading spot/slope annotations, and ADA/drainage/ponding findings",
-  run(model: ModelState, input: unknown) {
+  run(model, input, scope) {
     const opts = typeof input === "object" && input !== null ? (input as { surfaceId?: unknown; elevations?: unknown; minPondingDepthMm?: unknown }) : {};
     const surfaceId = typeof opts.surfaceId === "string" && opts.surfaceId.trim() ? opts.surfaceId.trim() : undefined;
     const { featureLines, problems } = readFeatureLines(model.elements);
     const threshold = opts.minPondingDepthMm === undefined ? undefined :
       typeof opts.minPondingDepthMm === "number" ? opts.minPondingDepthMm : NaN;
-    const findings = evaluateGradingChecks(model.elements, { units: unitSystemOf(model), minPondingDepthMm: threshold });
-    const ponding = readSurfacePonding(model.elements, threshold);
+    const missing = scope?.complete ? [] : [GRADING_SURFACE_KIND, "part", "slab"].filter(kind => !scope?.holdsAll(kind));
+    const issue = missing.length ? `Ponding not proven. Add ${missing.join(", ")} to reads.kinds.` : undefined;
+    const { findings, ponding } = evaluateGradingDiagnostics(model.elements, {
+      units: unitSystemOf(model), minPondingDepthMm: threshold,
+    }, issue);
     const annotations = generateGradingAnnotations(model.elements, {
       units: unitSystemOf(model),
       elevations: civilElevationReferenceOf(opts.elevations),
@@ -393,7 +395,7 @@ export const CIVIL_GRADING_DIAGNOSTICS_READ: PackReadDef = {
         elementIds: f.elementIds,
         message: f.message,
       })),
-      problems,
+      problems: issue ? [...problems, issue] : problems,
     };
   },
 };

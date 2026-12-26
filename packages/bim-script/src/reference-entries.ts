@@ -5747,10 +5747,10 @@ export default defineScript({
   },
   {
     name: "civil.gradingDiagnostics",
-    summary: "Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`). Spot labels use project elevations by default. Request `elevations: \"datum\"` for a tied datum. Feature line limits stay in project feet. Ponding results use mm, mm² and mm³; minPondingDepthMm defaults to 25 mm (drafting choice), not a code limit. Leaving the surface is not proven downstream drainage.",
+    summary: "Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`). Spot labels use project elevations by default. Request `elevations: \"datum\"` for a tied datum. Feature line limits stay in project feet. Ponding needs civil.grading_surface, part and slab in reads.kinds. Results use mm, mm² and mm³; minPondingDepthMm defaults to 25 mm (drafting choice), not a code limit. Leaving the surface is not proven downstream drainage.",
     signature: "gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: \"datum\" | \"project\"; readonly minPondingDepthMm?: number }): unknown",
-    example: layout(`    civil.featureLine(ctx, { name: "Walk", role: "ada_route", level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(30), y: units.ft(0), elevation: units.ft(100.6) }] });\n    const diag = civil.gradingDiagnostics(ctx);\n    ctx.report("Grading diagnostics", diag);`, '{ levels: true, kinds: ["civil.feature_line", "civil.grading_surface"] }'),
-    topics: ["civil", "grading", "ada", "slope", "spot elevation", "diagnostics", "drainage"],
+    example: layout(`    civil.featureLine(ctx, { name: "Walk", role: "ada_route", level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(30), y: units.ft(0), elevation: units.ft(100.6) }] });\n    const diag = civil.gradingDiagnostics(ctx);\n    ctx.report("Grading diagnostics", diag);`, '{ levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "part", "slab"] }'),
+    topics: ["civil", "grading", "ada", "slope", "spot elevation", "diagnostics", "drainage", "ponding", "trapped water"],
   },
   {
     name: "civil.timeOfConcentration",

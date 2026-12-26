@@ -19,7 +19,7 @@ import {
 import { CIVIL_PACK_ID } from "./ids";
 import { GRADING_SURFACE_KIND, gradingSurfaceQuery, readGradingSurfaces, type GradingSurface } from "./surfaces";
 import { pointInPolygon2d } from "./tin-builder";
-import { DEFAULT_PONDING_DEPTH_MM, readSurfacePonding } from "./ponding-model";
+import { DEFAULT_PONDING_DEPTH_MM, readSurfacePonding, type SurfacePonding } from "./ponding-model";
 
 /**
  * Civil grading and ADA slope compliance checks: pure diagnostic functions
@@ -791,8 +791,12 @@ export function daylightOutsideParcelFindings(elements: Elements, options?: Grad
 
 /** Drafting finding only: no assertion of hydraulic or downstream drainage. */
 export function pondingFindings(elements: Elements, options?: GradingCheckOptions): GradingFinding[] {
+  return findingsForPonding(readSurfacePonding(elements, options?.minPondingDepthMm), options);
+}
+
+function findingsForPonding(ponding: readonly SurfacePonding[], options?: GradingCheckOptions): GradingFinding[] {
   const out: GradingFinding[] = [];
-  for (const { surfaceId, surfaceName, relatedSurfaceIds, atMm, result } of readSurfacePonding(elements, options?.minPondingDepthMm)) {
+  for (const { surfaceId, surfaceName, relatedSurfaceIds, atMm, result } of ponding) {
     if (result.status === "not-proven") {
       out.push({
         rule: WATER_TRAPPED_RULE, severity: "warning", elementIds: [surfaceId, ...relatedSurfaceIds],
@@ -836,7 +840,13 @@ function slopeFindings(elements: Elements, options?: GradingCheckOptions): Gradi
 
 /** Run grading, ADA and ponding checks over a model's elements. */
 export function evaluateGradingChecks(elements: Elements, options?: GradingCheckOptions): readonly GradingFinding[] {
-  return [...slopeFindings(elements, options), ...pondingFindings(elements, options)];
+  return evaluateGradingDiagnostics(elements, options).findings;
+}
+
+/** Report the quantities and findings from the same surface inventory. */
+export function evaluateGradingDiagnostics(elements: Elements, options?: GradingCheckOptions, pondingUnavailable?: string) {
+  const ponding = readSurfacePonding(elements, options?.minPondingDepthMm, pondingUnavailable);
+  return { ponding, findings: [...slopeFindings(elements, options), ...findingsForPonding(ponding, options)] };
 }
 
 interface CachedGradingLint {

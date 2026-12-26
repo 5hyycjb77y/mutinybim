@@ -1,4 +1,4 @@
-import { areaPlacementMatchesOutline, measuredPlanRings, type BimElement } from "@permitzip/bim-kernel";
+import { areaPlacementMatchesOutline, measuredPlanRings, recordsOfKinds, type BimElement } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { surfacePointsMm } from "./contours";
 import { CIVIL_CLASS } from "./ids";
@@ -7,13 +7,22 @@ import { analyzePonding, PONDING_EXCLUDED, proposedSurfacesOverlap, type Ponding
 import { decodeGradingRecord, GRADING_SURFACE_KIND } from "./surfaces";
 
 type Elements = Readonly<Record<string, BimElement>>;
+type Immutable<T> = { readonly [K in keyof T]: Immutable<T[K]> };
 export const DEFAULT_PONDING_DEPTH_MM = 25;
 export interface SurfacePonding {
   readonly surfaceId: string;
   readonly surfaceName: string;
   readonly relatedSurfaceIds: readonly string[];
   readonly atMm: { readonly x: number; readonly y: number; readonly z: number } | null;
-  readonly result: PondingResult;
+  readonly result: Immutable<PondingResult>;
+}
+
+// Lint and pack reads share this answer. Freeze only the derived data, once
+// when publishing it, so a consumer cannot change the next caller's findings.
+function freezeReport(value: unknown): void {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  for (const child of Array.isArray(value) ? value : Object.values(value)) freezeReport(child);
 }
 
 function refused(reason: string, thresholdMm: number): PondingResult {
@@ -55,11 +64,16 @@ const isProposal = (el: BimElement): boolean => {
 const isInlet = (el: BimElement): boolean => el.kind === "part" && el.classId === CIVIL_CLASS.stormInlet;
 const isBasin = (el: BimElement): boolean => el.kind === "slab" && el.classId === CIVIL_CLASS.basinBase;
 
-export function readSurfacePonding(elements: Elements, thresholdMm = DEFAULT_PONDING_DEPTH_MM): readonly SurfacePonding[] {
-  const proposals = Object.values(elements).filter(isProposal).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+export function readSurfacePonding(elements: Elements, thresholdMm = DEFAULT_PONDING_DEPTH_MM, unavailable?: string): readonly SurfacePonding[] {
+  const proposals = recordsOfKinds(elements, [GRADING_SURFACE_KIND]).filter(isProposal).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const first = proposals[0];
   if (!first) return [];
-  const dependencies = Object.values(elements).filter(el => isProposal(el) || isInlet(el) || isBasin(el))
+  // A partial script read must neither use nor populate the full-model cache.
+  if (unavailable) return proposals.map(record => ({
+    surfaceId: record.id, surfaceName: readSurface(record).name, relatedSurfaceIds: [],
+    atMm: null, result: refused(unavailable, thresholdMm),
+  }));
+  const dependencies = proposals.concat(recordsOfKinds(elements, ["part", "slab"]).filter(el => isInlet(el) || isBasin(el)))
     .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const hit = cachedModel.get(first);
   if (hit && Object.is(hit.thresholdMm, thresholdMm) && hit.dependencies.length === dependencies.length &&
@@ -109,6 +123,7 @@ export function readSurfacePonding(elements: Elements, thresholdMm = DEFAULT_PON
       result: { ...result, excludedChecks: [...result.excludedChecks, ...basinExclusions] },
     };
   });
+  freezeReport(values);
   cachedModel.set(first, { dependencies, thresholdMm, values });
   return values;
 }
