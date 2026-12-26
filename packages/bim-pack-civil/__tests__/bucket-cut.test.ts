@@ -446,3 +446,43 @@ test("says what was cut in the model's own units", () => {
   expect(said(site)).toEqual(["Cut 1.308 yd³ in place from Proposed for North pad: 2 loads."]);
   expect(said({ ...site, settings: { ...site.settings, unitSystem: "metric" } })).toEqual(["Cut 1 m³ in place from Proposed for North pad: 2 loads."]);
 });
+
+test("refuses a corrupt receipt even if every field is a positive finite number", () => {
+  const first = commit(site, bite);
+  const stored = first.elements[surfaceId]!;
+  const row = receipts(stored)[0]!;
+  // Only one number was changed: the 1.1 m³ low estimate becomes 12 m³.
+  const poisoned = { ...row, looseLowM3: 12 };
+  const m = { ...first, elements: { ...first.elements, [surfaceId]: Object.assign({}, stored, { bucketReceipts: [poisoned] }) } };
+  const read = (model: ModelState) => CIVIL_GRADING_SURFACES_READ.run(model, {}, WHOLE_MODEL_READ_SCOPE) as { surfaces: Record<string, unknown>[]; problems: string[] };
+  const attempt = withUpgradePolicy(() => true, () => executeCommand(m, commandSchema.parse({ ...bite, expectedVersion: stored.version, eastMm: 10400 })));
+  expect(attempt.ok).toBe(false);
+  expect(m.elements[surfaceId]).toEqual(Object.assign({}, stored, { bucketReceipts: [poisoned] }));
+  expect(read(m).problems).toEqual([expect.stringContaining("can't be read")]);
+  expect(read(m).surfaces[0]).not.toHaveProperty("haul");
+  expect(() => commit(m, { ...bite, expectedVersion: stored.version, eastMm: 10400 })).toThrow(/can't be read/);
+});
+
+test("corrupt receipt quantities and counts cannot survive the read", () => {
+  const row = receipts(commit(site, bite).elements[surfaceId]!)[0]!;
+  for (const patch of [{ bankM3: 2 }, { massKg: 1 }, { looseLowM3: 12 }, { looseHighM3: 0.001 }, { loadsLow: 1 }, { loadsHigh: 3 }]) {
+    expect(bucketReceipts({ bucketReceipts: [{ ...row, ...patch }] })).toBeNull();
+  }
+  expect(bucketReceipts({ bucketReceipts: [JSON.parse(JSON.stringify({ ...row, future: { rev: 2 }, haul: { ...row.haul, fleet: "B" } }))] })).toEqual([{ ...row, future: { rev: 2 }, haul: { ...row.haul, fleet: "B" } }]);
+});
+
+test("receipt arithmetic preserves separately generated plausible positive haul values and refuses a one-field corruption", () => {
+  let seed = 0x49aa17d;
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  for (let i = 0; i < 1000; i++) {
+    const bankM3 = 0.01 + 100 * rand();
+    const low = 1 + 0.4 * rand(), high = low + (2 - low) * rand();
+    const h = { swellLow: low, swellHigh: high, bankKgPerM3: 800 + 1600 * rand(), bodyM3: 1 + 19 * rand(), payloadKg: 1000 + 14000 * rand() };
+    const massKg = bankM3 * h.bankKgPerM3, looseLowM3 = bankM3 * low, looseHighM3 = bankM3 * high;
+    const row = { label: "A", phaseId: "phase-new", bankM3, massKg, looseLowM3, looseHighM3, haul: h,
+      loadsLow: Math.ceil(Math.max(looseLowM3 / h.bodyM3, massKg / h.payloadKg)),
+      loadsHigh: Math.ceil(Math.max(looseHighM3 / h.bodyM3, massKg / h.payloadKg)) };
+    expect(bucketReceipts(JSON.parse(JSON.stringify({ bucketReceipts: [row] })))).toEqual([row]);
+    expect(bucketReceipts({ bucketReceipts: [{ ...row, massKg: massKg * 1.001 }] })).toBeNull();
+  }
+});

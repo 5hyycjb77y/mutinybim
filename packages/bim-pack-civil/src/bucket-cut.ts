@@ -42,12 +42,27 @@ export const bucketCutSchema = z.strictObject({
 });
 type Bite = z.output<typeof bucketCutSchema>;
 
+// A saved receipt carries redundant quantities. Check their arithmetic before
+// pooling or adding another bite; valid positive numbers alone do not suffice.
+function receiptQuantityMatches(actual: number, expected: number): boolean {
+  return Number.isFinite(expected) && Math.abs(actual - expected) <= Math.abs(expected) * 8 * Number.EPSILON;
+}
+
 // Loose, so what a newer version saves with a bite is kept, not dropped.
 const receipt = z.looseObject({
   label: bucketCutSchema.shape.label, phaseId: z.string().min(1).max(ELEMENT_ID_MAX_LENGTH), bankM3: z.number().positive(),
   looseLowM3: z.number().positive(), looseHighM3: z.number().positive(),
   massKg: z.number().positive(), loadsLow: z.number().int().positive(), loadsHigh: z.number().int().positive(), haul: haul.loose(),
-});
+}).refine((row) => {
+  const { bankM3, haul } = row;
+  const mass = bankM3 * haul.bankKgPerM3;
+  const low = bankM3 * haul.swellLow, high = bankM3 * haul.swellHigh;
+  return receiptQuantityMatches(row.massKg, mass) &&
+    receiptQuantityMatches(row.looseLowM3, low) && receiptQuantityMatches(row.looseHighM3, high) &&
+    row.looseLowM3 <= row.looseHighM3 && row.loadsLow <= row.loadsHigh &&
+    row.loadsLow === haulTrips(low, mass, haul.bodyM3, haul.payloadKg) &&
+    row.loadsHigh === haulTrips(high, mass, haul.bodyM3, haul.payloadKg);
+}, "The saved bite quantities do not match its haul figures.");
 const ledger = z.array(receipt).max(2000);
 
 /** The bites saved on a surface, or null when what is saved can't be read. */
