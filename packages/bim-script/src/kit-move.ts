@@ -88,7 +88,7 @@ const TURN_OPTIONS = knownOptionKeys<TurnCheckSpec>({ partId: true, kind: true, 
 function pivotMm(spec: TurnCheckSpec): TurnMove["localPivotMm"] {
   if (!("localPivot" in spec)) return [0, 0, 0];
   const pivot = spec.localPivot;
-  if (!Array.isArray(pivot) || pivot.length !== 3 || pivot.some(v => v?.kind !== "length"))
+  if (!Array.isArray(pivot) || pivot.length !== 3 || Array.from<Partial<Measure> | null | undefined>(pivot).some(v => v?.kind !== "length" || !Number.isFinite(v.value)))
     throw new ScriptBuildError("Give localPivot as three lengths in checks.move, such as [units.mm(-450), units.mm(0), units.mm(0)]. Leave it out to turn the part about its insertion point.");
   const [x, y, z] = pivot;
   return [measureIn(x, "mm"), measureIn(y, "mm"), measureIn(z, "mm")];
@@ -109,6 +109,7 @@ export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<Mov
       fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm"),
       ...(spec.restsOn ? { restsOn: spec.restsOn } : {}) }, links);
     assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
+    if (![spec.from, spec.to].every(v => v?.kind === "angle" && Number.isFinite(v.value))) throw new ScriptBuildError("Give finite from and to angles in checks.move turn.");
     return checkTurnMove(model, { partId, kind: "turn", localAxis, localPivotMm: pivotMm(spec),
       fromDeg: measureIn(spec.from, "deg"), toDeg: measureIn(spec.to, "deg") }, links);
   });

@@ -292,3 +292,24 @@ describe("random drives", () => {
     expect(Math.min(hits, misses)).toBeGreaterThan(100);
   });
 });
+
+it.each<[number, number, number, Span, number, number]>([
+  [1e19, 90, 40, [0, 1200], 300, 0.1],
+  [1e9, 966617827, 0.1, [-994.0349097511421, -122.05264518213018], 2, 0.01],
+])("doesn't let an earlier small gap hide a contact after a shallow turn (radius %s)", (radiusMm, headingDeg, size, at, travelMm, gap) => {
+  const half = size / 2;
+  const vehicle: SteeredVehicle = { wheelbaseMm: 300, maxSteerDeg: 35, pieces: [{ id: "body", x: [-half, half], y: [-half, half], z: [1, 100] }] };
+  const radius = size === 40 ? 1 : 0.001;
+  const above: DeclaredObstacle = { id: "above", kind: "post", at: [0, 0], radiusMm: radius, z: [100 + gap, 101] };
+  const hit: DeclaredObstacle = { id: "hit", kind: "post", at, radiusMm: radius, z: [0, 110] };
+  const segments = [arc("left", 1000 / radiusMm * 180 / Math.PI, radiusMm), straight(travelMm)];
+  for (const obstacles of [[above, hit], [hit, above], [hit]]) {
+    const actual = drive(model(), segments, { vehicle, start: { x: 0, y: 0, headingDeg }, ...declared(...obstacles) });
+    expect(actual.state).toBe("not-proven");
+    expect(actual.unresolved).toContain("hit");
+    expect(actual.halt).toBeNull();
+  }
+  if (radiusMm === 1e9) {
+    expect(drive(model(), segments, { vehicle, start: { x: 0, y: 0, headingDeg: headingDeg % 360 }, ...declared(above, hit) })).toMatchObject({ state: "blocked", firstContact: { obstacleId: "hit" } });
+  }
+});
