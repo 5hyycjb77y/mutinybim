@@ -23,10 +23,14 @@ import {
   type Interest,
   type ModelState,
   pointReadsPending,
+  timedWork,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { PointReadsBuilder } from "./point-reads-idle";
-import type { ClientMessage, Presence, ServerMessage } from "./protocol";
+import { ASK_SERVER_TYPES, type AskClientMessage, type AskReport, type AskServerMessage, type HeardAsks } from "./meetings/ask-agent";
+import { ASKS_FEATURE } from "./meetings/ask-protocol";
+import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
+import { presenceSchema, type ClientMessage, type Presence, type ServerMessage } from "./protocol";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
@@ -142,7 +146,10 @@ export interface SyncClientEvents {
   /** Fired whenever the view changes: confirmed head + local predictions. */
   onView?(view: ModelState, info: { confirmedRevision: number; pending: number }): void;
   onOutcome?(request: CommandRequest, outcome: CommitOutcome, recovered?: boolean): void;
-  onPresence?(connectionId: string, presence: Presence | null): void;
+  /** `guest`: let in by a link under a name nobody checked. */
+  onPresence?(connectionId: string, presence: Presence | null, guest?: boolean): void;
+  /** The meeting on this model: how many are in, and (once joined) what happens in it. */
+  onMeeting?(message: MeetingServerMessage): void;
   onStatus?(status: ConnectionStatus): void;
   onRemoteChange?(revision: number, actor: Actor): void;
   onDenied?(reason: string): void;
@@ -187,11 +194,29 @@ export interface SubmitOptions {
 const MERGE_SERVER_TYPES: readonly MergeServerMessage["type"][] = ["merge_preview_result", "merge_apply_result", "merge_refused"];
 const QUANTITY_DELTA_SERVER_TYPES: readonly QuantityDeltaServerMessage["type"][] = ["quantity_delta_result", "quantity_delta_refused"];
 
-const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
+const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", "meeting", "meeting_status", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES, ...ASK_SERVER_TYPES]);
+
+/** What this server can pass on. An older one refuses a whole message over an action it can't read, and the walker would vanish. */
+function presenceFor(server: Protocol | undefined, activity: Presence["activity"]): Presence["activity"] {
+  if (activity.kind !== "idle" || !activity.walk) return activity;
+  if (activity.walk.round && !peerHas(server, PROTOCOL_FEATURES.walkRound)) {
+    const { round: _round, ...alone } = activity.walk;
+    return presenceFor(server, { ...activity, walk: alone });
+  }
+  const { states, action, ...walk } = activity.walk;
+  if (!peerHas(server, PROTOCOL_FEATURES.walkUses)) {
+    if (action?.kind === undefined) return { ...activity, walk };
+    const { reached: _reached, ...said } = action;
+    return { ...activity, walk: { ...walk, action: said } };
+  }
+  if (!states || peerHas(server, PROTOCOL_FEATURES.walkDrive)) return activity;
+  const still = states.filter((state) => !state.drive);
+  return { ...activity, walk: { ...walk, ...(action ? { action } : {}), ...(still.length > 0 ? { states: still } : {}) } };
+}
 
 /** Every answer that carries the requestId of the request it answers. */
-type RequestAnswer = BranchServerMessage | MergeServerMessage | QuantityDeltaServerMessage | LineageServerMessage;
-type RequestMessage = BranchClientMessage | MergeClientMessage | QuantityDeltaRequest | LineageClientMessage;
+type RequestAnswer = BranchServerMessage | MergeServerMessage | QuantityDeltaServerMessage | LineageServerMessage | AskServerMessage;
+type RequestMessage = BranchClientMessage | MergeClientMessage | QuantityDeltaRequest | LineageClientMessage | AskClientMessage;
 type WithoutRequestId<M> = M extends { readonly requestId: string } ? Omit<M, "requestId"> : never;
 
 function isBranchAnswer(msg: RequestAnswer): msg is BranchServerMessage {
@@ -480,6 +505,24 @@ export class SyncClient implements SyncAdapter {
     return this.ask(request, timeoutMs, isBranchAnswer);
   }
 
+  /** People in a meeting on this server can ask their assistant for a change. */
+  servesAsks(): boolean {
+    return peerHas(this.serverProtocol, ASKS_FEATURE);
+  }
+
+  /** For an assistant: what its person asked for, as soon as there is something or after `waitMs`. */
+  async listenForAsks(waitMs: number): Promise<HeardAsks> {
+    const answer = await this.ask({ type: "asks_listen", waitMs }, waitMs + BRANCH_REQUEST_TIMEOUT_MS, (a): a is Extract<RequestAnswer, { type: "asks_heard" | "request_refused" }> => a.type === "asks_heard" || a.type === "request_refused");
+    if (answer.type === "request_refused") throw new BranchRequestError(answer.reason);
+    return { asks: answer.asks, replaced: answer.replaced === true };
+  }
+
+  /** For an assistant: how the change its person asked for is going. False when they no longer want it. */
+  async reportAsk(id: string | null, report: AskReport): Promise<boolean> {
+    const answer = await this.ask({ type: "ask_report", ...(id === null ? {} : { id }), ...report }, BRANCH_REQUEST_TIMEOUT_MS, (a): a is Extract<RequestAnswer, { type: "ask_reported" | "request_refused" }> => a.type === "ask_reported" || a.type === "request_refused");
+    return answer.type === "ask_reported" && answer.open;
+  }
+
   /** The server previews and lands merges of this branch into Main (its welcome advertised `branches:merge`). */
   mergeAvailable(): boolean {
     return peerHas(this.serverProtocol, MERGE_FEATURE);
@@ -586,7 +629,7 @@ export class SyncClient implements SyncAdapter {
     // A fragment envelope may only carry a welcome. Never dispatch another envelope recursively.
     let whole: unknown;
     try {
-      whole = JSON.parse(transfer.chunks.join(""));
+      whole = timedWork("parse a whole model", undefined, () => JSON.parse(transfer.chunks.join("")) as unknown);
     } catch (err) {
       console.error("[bim-sync] the model transfer could not be read", err);
       return null;
@@ -597,6 +640,10 @@ export class SyncClient implements SyncAdapter {
   }
 
   receive(raw: string): void {
+    timedWork("read a model server message", undefined, () => this.take(raw));
+  }
+
+  private take(raw: string): void {
     const msg = this.readFrame(raw);
     if (!msg) return;
     switch (msg.type) {
@@ -821,9 +868,18 @@ export class SyncClient implements SyncAdapter {
         }
         return;
       }
-      case "presence":
-        this.events.onPresence?.(msg.connectionId, msg.presence);
+      case "presence": {
+        const parsed = presenceSchema.safeParse(msg.presence);
+        if (parsed.success && typeof msg.connectionId === "string") this.events.onPresence?.(msg.connectionId, parsed.data, msg.guest === true);
         return;
+      }
+      case "meeting":
+      case "meeting_status": {
+        const parsed = meetingServerMessageSchema.safeParse(msg);
+        // A newer server may send an event this page doesn't know. It is news, not state we depend on.
+        if (parsed.success) this.events.onMeeting?.(parsed.data);
+        return;
+      }
       case "left":
         this.events.onPresence?.(msg.connectionId, null);
         for (const channel of this.scheduleChannels) channel.left(msg.connectionId);
@@ -858,7 +914,9 @@ export class SyncClient implements SyncAdapter {
       case "lineage_saved":
       case "lineage_compare_result":
       case "lineage_act_recorded":
-      case "lineage_delta_result": {
+      case "lineage_delta_result":
+      case "asks_heard":
+      case "ask_reported": {
         const pending = this.requests.get(msg.requestId);
         if (!pending) {
           console.error("[bim-sync] answer to a request this client is not waiting for", { type: msg.type, requestId: msg.requestId });
@@ -1069,8 +1127,20 @@ export class SyncClient implements SyncAdapter {
     }
   }
 
+  /** This server holds meetings (older ones don't, and would answer that they can't read the message). */
+  servesMeetings(): boolean {
+    return peerHas(this.serverProtocol, MEETINGS_FEATURE);
+  }
+
+  /** Say something in this model's meeting. False when there is nobody to say it to. */
+  meet(act: MeetingAct): boolean {
+    if (!this.servesMeetings() || !this.scheduleReady()) return false;
+    this.send({ type: "meeting", act });
+    return true;
+  }
+
   publishPresence(activity: Presence["activity"]): void {
-    this.send({ type: "presence", presence: { actor: this.actor, activity } });
+    this.send({ type: "presence", presence: { actor: this.actor, activity: presenceFor(this.serverProtocol, activity) } });
   }
 
   dispose(): void {
