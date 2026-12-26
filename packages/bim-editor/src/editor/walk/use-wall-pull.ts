@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { fineLengthText } from '@permitzip/bim-kernel'
+import { canonicalJson, fineLengthText } from '@permitzip/bim-kernel'
 import type { HollowMetalWallChange } from '@permitzip/bim-pack-architecture'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import type { SubmitCommand } from '../views-sheets/types'
@@ -99,6 +99,12 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
         say(`Saving. ${label}.`)
         // Working an edit into the picture of a big model holds the page, so they read that first.
         afterPaint(() => {
+          // Someone may have set a frame in this wall since. This edit would change the wall and leave their frame as it was.
+          const still = edit.wall(wallId, thicknessMm)
+          if (!still.ok || canonicalJson(still.command) !== canonicalJson(change.command)) {
+            done()
+            return ended('Not saved. This wall changed just before. Try again.', REFUSED_MS)
+          }
           const unsent = edit.submit(change.command, label, (refused) => {
             const now = edit.thickness(wallId)
             if (refused === null) ended(`Saved. ${label}. Ctrl+Z puts it back.`, SAVED_MS, { wallId, mm: thicknessMm })

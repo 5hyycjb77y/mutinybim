@@ -267,6 +267,25 @@ it('undoes nothing while an edit is still saving, and never the edit before it',
   expect(session.undo()).toBe('Nothing to undo.')
 })
 
+it('sends nothing when the same change would do something else by the time the page has drawn', () => {
+  const { edit, Page, editor, touch, said, sent, settle } = page()
+  render(<Page edit={edit} />)
+  touch(true)
+  const done = jest.fn()
+  const bare = edit.wall('w', 134)
+  if (!bare.ok) throw new Error('the wall can change')
+  act(() => editor().edit('w', 134, done))
+  // Someone sets a door frame in this wall just then. Its throat would have to follow.
+  const frame = { type: 'set_element_thickness' as const, elementIds: ['frame'], thicknessMm: 138 }
+  jest.mocked(edit.wall).mockReturnValue({ ...bare, command: { ...bare.command, commands: [...bare.command.commands, frame] } })
+  act(() => { jest.advanceTimersByTime(PAINT_MS) })
+  expect([sent.length, done.mock.calls.length]).toEqual([0, 1])
+  expect(said()).toMatch(/^Not saved\. This wall changed/)
+  // Trying again sends the wall and its frame.
+  settle(134)
+  expect(sent[0]?.[0]).toMatchObject({ commands: [{ elementIds: ['w'] }, { elementIds: ['frame'] }] })
+})
+
 it('knows someone who may only look, on a host that never asked for a grant first', () => {
   const { session } = live()
   Object.assign(session, { client: null })
