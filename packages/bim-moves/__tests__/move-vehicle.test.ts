@@ -313,3 +313,25 @@ it.each<[number, number, number, Span, number, number]>([
     expect(drive(model(), segments, { vehicle, start: { x: 0, y: 0, headingDeg: headingDeg % 360 }, ...declared(above, hit) })).toMatchObject({ state: "blocked", firstContact: { obstacleId: "hit" } });
   }
 });
+
+describe("room for rounding round a declared thing", () => {
+  const body = (y: Span, z: Span): SteeredVehicle => ({ wheelbaseMm: 1000, maxSteerDeg: 80, pieces: [{ id: "body", x: [-500, 500], y, z }] });
+  it("one size given in feet and in inches is still a touch, overhead and beside", () => {
+    // What units.ft and units.in hand over: 6 ft is 1828.8000000000002 mm and 72 in is 1828.8 mm.
+    const feet = (n: number) => (n * 0.3048) / 0.001, inches = (n: number) => (n * 0.0254) / 0.001;
+    expect(feet(6)).toBeGreaterThan(inches(72));
+    for (let ft = 1; ft <= 40; ft++) for (const [mine, its] of [[feet(ft), inches(12 * ft)], [inches(12 * ft), feet(ft)]] as const) {
+      const beam = declared({ id: "beam", kind: "box", x: [2000, 2100], y: [-900, 900], z: [its, its + 300] });
+      expect(drive(model(), [straight(4000)], { vehicle: body([-400, 400], [0, mine]), ...beam })).toMatchObject({ state: "blocked", firstContact: { obstacleId: "beam" } });
+      const wall = declared({ id: "wall", kind: "box", x: [2000, 2100], y: [its, its + 300], z: [0, 3000] });
+      expect(drive(model(), [straight(4000)], { vehicle: body([-400, mine], [0, 900]), ...wall })).toMatchObject({ state: "blocked", firstContact: { obstacleId: "wall" } });
+    }
+  });
+  it("a height worked out from two elevations up a hill is still a touch", () => {
+    // 897,475.9 less 896,038.7 comes to 1437.2000000000698.
+    const floorMm = 896_038.7, under = 897_475.9 - floorMm;
+    expect(under).toBeGreaterThan(1437.2);
+    const beam = declared({ id: "beam", kind: "box", x: [2000, 2100], y: [-900, 900], z: [under, under + 300] });
+    expect(drive(modelAt(floorMm), [straight(4000)], { vehicle: body([-400, 400], [0, 1437.2]), ...beam }).state).toBe("blocked");
+  });
+});
