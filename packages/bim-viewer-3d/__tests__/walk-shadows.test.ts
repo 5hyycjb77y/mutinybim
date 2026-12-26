@@ -90,3 +90,21 @@ it("keeps names and signs clear of the fog, and a name readable from across a si
     Reflect.deleteProperty(globalThis, "document");
   }
 });
+
+it.each(["disconnect", "timeout"])("invalidates a departed shadow exactly once on %s", (reason) => {
+  const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
+  const pose = { x: 5, y: 0, z: 0, yaw: 0, pitch: 0, eyeHeight: 1.65 };
+  const stale = () => share.castNear(new THREE.Vector3(), () => {});
+  share.receive("near", { id: "a", name: "Avery", pose }, 0);
+  share.receive("far", { id: "b", name: "Sam", pose: { ...pose, x: 90 } }, 0);
+  expect(stale()).toBe(true);
+  expect(stale()).toBe(false);
+  share.receive("far", null);
+  expect(stale()).toBe(false);
+  if (reason === "disconnect") share.receive("near", null);
+  else share.step(new GameWalkController(), new THREE.PerspectiveCamera(), 0.1, 60_000);
+  expect(share.people()).toHaveLength(0);
+  expect(stale()).toBe(true);
+  expect(stale()).toBe(false);
+  share.dispose();
+});

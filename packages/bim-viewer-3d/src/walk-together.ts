@@ -129,6 +129,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     target: person.pose,
     seen: now,
     root,
+    get casting() { return !Number.isNaN(shadowAt.x); },
     /** Stand in the sun as the model does, lit by `lit` (null: no sun follows people). True when the shadow they cast is out of date. */
     cast(eye: THREE.Vector3, lit: ((material: THREE.Material) => void) | null): boolean {
       const { x, y, z } = root.position, turn = root.rotation.y;
@@ -208,6 +209,7 @@ export const listenerOf = (pose: WalkPose): SoundListener => ({ at: headOf(pose)
 
 /** Session-only objects live outside all authored/pick/collision roots. */
 export class WalkTogether {
+  private lostShadow = false;
   private readonly peers = new Map<string, ReturnType<typeof avatar>>();
   private last: WalkPose | null = null;
   private lastSentSeq = -1;
@@ -248,6 +250,7 @@ export class WalkTogether {
     const peer = this.peers.get(connection);
     if (!person) {
       if (!peer) return;
+      if (peer.casting) this.lostShadow = true;
       peer.dispose();
       this.peers.delete(connection);
       this.driving?.left(connection);
@@ -364,7 +367,8 @@ export class WalkTogether {
    * True when a shadow is out of date. Grows with the people in the walk.
    */
   castNear(eye: THREE.Vector3, lit: ((material: THREE.Material) => void) | null): boolean {
-    let stale = false;
+    let stale = this.lostShadow;
+    this.lostShadow = false;
     for (const peer of this.peers.values()) stale = peer.cast(eye, lit) || stale;
     return stale;
   }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { commandSchema, partDefinition, PROJECT_MATERIAL_ENTRY_TYPE, type Command, type Painting, type PaintMark, type PartMaterial, type PartTypeDefinition, type ProjectMaterialEntry, type SiteScatterGroup, type SiteScatterInstance, type ViewAtmosphere } from "@permitzip/bim-kernel";
+import { aabbOf, boxAroundAabb, boxCorners, commandSchema, siteOf, viewCropBox3d, type ModelState, partDefinition, PROJECT_MATERIAL_ENTRY_TYPE, type Command, type Painting, type PaintMark, type PartMaterial, type PartTypeDefinition, type ProjectMaterialEntry, type SiteScatterGroup, type SiteScatterInstance, type ViewAtmosphere } from "@permitzip/bim-kernel";
 import { CURATED_VISUAL_ASSET_ID } from "../curated-visual-assets";
 
 /**
@@ -34,7 +34,7 @@ export interface WinterSiteOptions {
   readonly groupId?: string;
   /** Where the site office stands, model mm. Left out, none does. */
   readonly office?: { readonly x: number; readonly y: number; readonly rotationDeg?: number };
-  /** The site's other scattered things. A model has one list of them, so give the ones to keep. */
+  /** Override the other scatter groups to keep. By default preserve all of them. */
   readonly keepScatter?: readonly SiteScatterGroup[];
   /** Changes to the light: `{ exposureOffset: 0 }`. */
   readonly light?: Partial<ViewAtmosphere>;
@@ -246,10 +246,14 @@ export function winterPines(id: string, yard: WinterSiteBounds, levelZ = 0, seed
 }
 
 /** The commands that dress a site for winter. Run them in order, after the views they light and the group they join exist. */
-export function winterSite(options: WinterSiteOptions): Command[] {
+export function winterSite(model: ModelState, options: WinterSiteOptions): Command[] {
   const { id, levelId, yard, office, groupId, seed = 1 } = options;
   const slabId = options.slabId ?? `${id}-slab`, materialId = `project.${id.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_wet_slab`;
   const middle = { x: (yard.minX + yard.maxX) / 2, y: (yard.minY + yard.maxY) / 2 };
+  const level = model.elements[levelId];
+  if (level?.kind !== "level") throw new Error(`Winter site needs an existing level: ${levelId}`);
+  const levelZ = level.elevationMm;
+  const scatter = options.keepScatter ?? siteOf(model).visualContext?.scatterGroups ?? [];
   const snowGroup = groupId ?? `${id}-ground`;
   const made = [...(options.slabId ? [] : [slabId]), ...(office ? [`${id}-office`] : [])];
   return [
@@ -258,12 +262,24 @@ export function winterSite(options: WinterSiteOptions): Command[] {
     { type: "set_element_values", elementIds: [slabId], values: { "material.id": materialId, "material.planar_reflection": true, "material.planar_reflection_opacity": 0.95 } },
     { type: "place_part", partId: `${id}-snow`, typeId: `${id}-snow-type`, levelId, position: middle, mark: "SNOW", partType: snowGround(yard, seed) },
     ...(office ? [{ type: "place_part", partId: `${id}-office`, typeId: `${id}-office-type`, levelId, position: { x: office.x, y: office.y }, rotationDeg: office.rotationDeg ?? 0, mark: "OFFICE", partType: winterSiteOffice() } satisfies Command] : []),
-    ...(groupId ? [] : [{ type: "create_group", groupId: snowGroup, name: "Snow on the ground", defaultVisibility: "hide" } satisfies Command]),
+    ...(groupId ? [] : [{ type: "create_group", groupId: snowGroup, name: `Snow on the ground (${id})`, defaultVisibility: "hide" } satisfies Command]),
     { type: "assign_elements_to_group", groupId: snowGroup, ids: [`${id}-snow`, ...(groupId ? made : [])] },
-    { type: "set_site_visual_context", scatterGroups: [...(options.keepScatter ?? []), winterPines(id, yard, 0, seed)].map((g) => ({ ...g, instances: g.instances.map((i) => ({ ...i })) })) },
-    ...(options.viewIds ?? []).flatMap((viewId): Command[] => [
-      { type: "set_view_properties", viewId, props: { visualStyle: "realistic", detailLevel: "fine", ...(groupId ? {} : { groupDisplay: { [snowGroup]: "show" } }), atmosphere: { ...WINTER_LIGHT, ...options.light } } },
-      { type: "set_3d_crop_box", viewId, box: { center: { ...middle, z: 40_000 }, halfSize: { x: (yard.maxX - yard.minX) / 2 + SNOW_MM + 1000, y: (yard.maxY - yard.minY) / 2 + SNOW_MM + 1000, z: 45_000 }, rotationDeg: 0 }, show: false },
-    ]),
+    { type: "set_site_visual_context", scatterGroups: [...scatter, winterPines(id, yard, levelZ, seed)].map((g) => ({ ...g, instances: g.instances.map((i) => ({ ...i })) })) },
+    ...(options.viewIds ?? []).flatMap((viewId): Command[] => {
+      const view = model.elements[viewId];
+      const box = view?.kind === "view" && !view.deleted ? viewCropBox3d(model, view) : null;
+      if (!box || view?.kind !== "view") throw new Error(`Winter site needs an existing 3D view: ${viewId}`);
+      // Keep the old corners and orientation even when the building reaches past the site.
+      const margin = SNOW_MM + 1000;
+      const bounds = aabbOf([
+        ...boxCorners(box),
+        { x: yard.minX - margin, y: yard.minY - margin, z: levelZ - 5000 },
+        { x: yard.maxX + margin, y: yard.maxY + margin, z: levelZ + 85_000 },
+      ]);
+      return [
+        { type: "set_view_properties", viewId, props: { visualStyle: "realistic", detailLevel: "fine", ...(groupId ? {} : { groupDisplay: { ...view.props?.groupDisplay, [snowGroup]: "show" } }), atmosphere: { ...WINTER_LIGHT, ...options.light } } },
+        { type: "set_3d_crop_box", viewId, box: boxAroundAabb(bounds, box.rotationDeg) },
+      ];
+    }),
   ];
 }

@@ -21,17 +21,19 @@ export function createWinterSiteDemoModel(modelId = "winter-site-demo"): ModelSt
     camera: { eye, target, up: { x: 0, y: 0, z: 1 }, fovDeg: 65, orthoHeightMm: 9000 },
     cropBox: { center: { x: 1000, y: 7500, z: 40_000 }, halfSize: { x: 210_000, y: 210_000, z: 45_000 }, rotationDeg: 0 },
   });
-  const commands: Command[] = [
-    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
-    view("view-winter-walk", "Winter site"), view("view-plain-walk", "Same site, plain"), view("view-winter-above", "From above", { x: -34_000, y: -44_000, z: 24_000 }, { x: 4000, y: 12_000, z: 0 }),
-    ...winterSite({ id: "winter", levelId: "L1", yard: YARD, viewIds: ["view-winter-walk", "view-winter-above"], office: { x: -10_500, y: 18_500 } }),
-    { type: "set_view_properties", viewId: "view-plain-walk", props: { visualStyle: "shaded_edges", detailLevel: "fine", groupDisplay: { "winter-ground": "show" } } },
-    ...grid.map(([x, y], i): Command => ({ type: "place_part", partId: `column-${i + 1}`, typeId: "column-type", levelId: "L1", position: { x, y }, mark: `COLUMN-${i + 1}`, ...(i ? {} : { partType: column }) })),
-    ...([[9175, 11_950, 0], [6000, 8775, 90], [12_350, 8775, 90]] as const).map(([x, y, rotationDeg], i): Command => ({ type: "place_part", partId: `beam-${i + 1}`, typeId: "beam-type", levelId: "L1", position: { x, y }, rotationDeg, offsetMm: SEAT, mark: `BEAM-${i + 1}`, ...(i ? {} : { partType: beam }) })),
-  ];
-  return withUpgradePolicy(() => true, () => commands.reduce<ModelState>((m, command) => {
+  const apply = (from: ModelState, commands: readonly Command[]) => withUpgradePolicy(() => true, () => commands.reduce<ModelState>((m, command) => {
     const r = executeCommand(m, command);
     if (!r.ok) throw new Error(`[winter-site-demo] ${command.type}: ${r.error.message}`);
     return { ...r.model, revision: (m.revision + 1) as Revision };
-  }, { modelId, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }));
+  }, from));
+  const model = apply({ modelId, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    view("view-winter-walk", "Winter site"), view("view-plain-walk", "Same site, plain"), view("view-winter-above", "From above", { x: -34_000, y: -44_000, z: 24_000 }, { x: 4000, y: 12_000, z: 0 }),
+  ]);
+  return apply(model, [
+    ...winterSite(model, { id: "winter", levelId: "L1", yard: YARD, viewIds: ["view-winter-walk", "view-winter-above"], office: { x: -10_500, y: 18_500 } }),
+    { type: "set_view_properties", viewId: "view-plain-walk", props: { visualStyle: "shaded_edges", detailLevel: "fine", groupDisplay: { "winter-ground": "show" } } },
+    ...grid.map(([x, y], i): Command => ({ type: "place_part", partId: `column-${i + 1}`, typeId: "column-type", levelId: "L1", position: { x, y }, mark: `COLUMN-${i + 1}`, ...(i ? {} : { partType: column }) })),
+    ...([[9175, 11_950, 0], [6000, 8775, 90], [12_350, 8775, 90]] as const).map(([x, y, rotationDeg], i): Command => ({ type: "place_part", partId: `beam-${i + 1}`, typeId: "beam-type", levelId: "L1", position: { x, y }, rotationDeg, offsetMm: SEAT, mark: `BEAM-${i + 1}`, ...(i ? {} : { partType: beam }) })),
+  ]);
 }
