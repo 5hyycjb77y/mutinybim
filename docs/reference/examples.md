@@ -9481,7 +9481,7 @@ export default defineScript({
 });
 ```
 
-## Check a forklift with and without its load
+## Lift a crate and check a forklift at a gate with empty and loaded forks
 
 On Showcase sheet G-456, the same forklift backs out through the same gate twice: with its forks empty, and with the long crate on them as one more piece of the vehicle. Reports what each one meets and how far the truck had gone. Changes nothing.
 

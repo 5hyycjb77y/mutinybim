@@ -6,10 +6,14 @@ import { openDrive } from "@permitzip/bim-moves";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import example from "../examples/carry-a-load";
-import { parts, runScript, sliceModel, units } from "../src";
+import { parts, runScript, searchReference, sliceModel, units } from "../src";
 
 const freshShowcase = withShowcaseFixture();
 const { crate, faceMm, gate, gateAt, inMm, long, stopsMm, truck } = SHOWCASE_CARRY;
+
+it.each(["lift a crate", "crate on forks", "forks", "empty truck", "load a truck", "carry a load"])("finds the gate example for %s", (query) => {
+  expect(searchReference(query, 3).map((hit) => hit.name)).toContain("carry-a-load");
+});
 
 it("backs out empty and not with the crate, where the sheet and the arithmetic say", async () => {
   expect([inMm, stopsMm]).toEqual([13_930 - 930, 8000 + 100 - 930]);

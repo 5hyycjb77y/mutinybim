@@ -363,3 +363,41 @@ describe("what a crate goes into and out of again within one frame", () => {
     expect(d.shift(pose(4500), { lift: 500, tilt: 0 }, { lift: 500, tilt: -0.8 })).toMatchObject({ obstacleId: "bar" });
   });
 });
+
+it("finds a late corner crossing after a long close pass when leveling the forks", () => {
+  const sheet: Thing = { at: [0, 5937.5, 100], boxes: [box([0, 0, 200], [1200, 1125, 400])], load: true };
+  // The near top edge is 25 mm behind the pivot and 3,000 mm up. It clips
+  // the pin by 0.001 mm at three quarters of the way back to level.
+  const a = 0.0075 * Math.PI / 180;
+  const y = 5400 - 25 * Math.cos(a) - 3000 * Math.sin(a);
+  const z = 3000 * Math.cos(a) - 25 * Math.sin(a);
+  const level = (raise: number) => {
+    const pin: Thing = { at: [500, y - 9.999, z + 9.999 + raise], boxes: [box([0, 0, 0], [20, 20, 20])] };
+    const d = driver(model({ crate: sheet, pin })), at = pose(4500);
+    const held = d.lift(at, 2500);
+    return (tilt: number) => d.shift(at, { ...held, tilt: 0.03 }, { ...held, tilt });
+  };
+  const move = level(0);
+  const prefix = move(0.0075), full = move(0);
+  expect(prefix?.obstacleId).toBe("pin");
+  expect(full?.obstacleId).toBe("pin");
+  expect(full?.share).toBeCloseTo((prefix?.share ?? NaN) * 0.75, 3);
+  expect(level(0.05)(0)).toMatchObject({ share: 1, obstacleId: null });
+});
+
+it("finds a thin pin when the tilt speeds up near the end of travel", () => {
+  const sheet: Thing = { at: [0, 6000, 100], boxes: [box([0, 0, 0.125], [1200, 1000, 0.25])], load: true };
+  const tilt = (t: number) => 6 * t ** 8;
+  const a = tilt(58.5 / 59) * Math.PI / 180;
+  const pin: Thing = { at: [500, 5400 + 600 * Math.cos(a) - 200.125 * Math.sin(a), 600 * Math.sin(a) + 200.125 * Math.cos(a)],
+    boxes: [box([0, 0, 0], [20, 0.125, 0.125])] };
+  const m = model({ crate: sheet, pin }), d = driver(m), at = pose(4500);
+  const held = d.lift(at, 100);
+  const met = openDrive(m, "truck")?.forks?.shift({
+    pose: at, upMm: 0, nearIds: Object.keys(m.elements), loads: d.loads,
+    valuesAt: (t) => ({ ...held, tilt: tilt(t) }),
+  }, "crate");
+  expect(met?.obstacleId).toBe("pin");
+  expect(met?.share).toBeGreaterThan(58 / 59);
+  expect(met?.share).toBeLessThan(58.5 / 59);
+});
