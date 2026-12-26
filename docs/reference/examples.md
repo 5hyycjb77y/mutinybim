@@ -19243,6 +19243,45 @@ export default defineScript({
 });
 ```
 
+## Find low spots in a yard and measure trapped water
+
+Compares a closed rim and an east outlet on Showcase sheet C-110. Reports each pocket, its spill point, depth, area and volume. Changes nothing.
+
+Run it: `npm run example -- civil-ponding --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-ponding.ts`](../../packages/bim-script/examples/civil-ponding.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["civil.feature_line", "civil.grading_surface", "part", "slab"] },
+  parameters: {},
+  run(ctx) {
+    const report = civil.gradingDiagnostics(ctx) as {
+      ponding: { surfaceId: string; result: {
+        status: string; reason?: string; thresholdMm: number;
+        pockets: { classification: string; depthMm: number; areaMm2: number; volumeMm3: number; spillPoint: unknown }[];
+      } }[];
+    };
+    // The full footprints and outlet paths can exceed the report size limit.
+    for (const id of ["gs-c110-yard", "gs-c110-open"]) {
+      const result = report.ponding.find(item => item.surfaceId === id)?.result;
+      if (!result) {
+        ctx.report("Missing yard", { surfaceId: id, status: "not-proven", reason: "Open the Showcase model with sheet C-110." });
+        continue;
+      }
+      const { status, reason, thresholdMm } = result;
+      const pockets = result.pockets.map(({ classification, depthMm, areaMm2, volumeMm3, spillPoint }) =>
+        ({ classification, depthMm, areaMm2, volumeMm3, spillPoint }));
+      ctx.report(id === "gs-c110-yard" ? "Closed rim on C-110" : "East outlet on C-110", {
+        surfaceId: id, status, thresholdMm, ...(reason ? { reason } : {}), pockets,
+      });
+    }
+  },
+});
+```
+
 ## Grading plan in the NAVD88 vertical datum
 
 Ties project zero to 15.00' NAVD88 with building.setSiteCrs projectBaseElevation, imports existing ground and builds a proposed pad surface in project elevations, and lays out a C-102 grading plan with civil.setSitePlanGraphics: contours on whole NAVD88 feet, FFE 15.00' NAVD88 read from the slab, an elevation datum note, and spot grades in NAVD88 from civil.gradingDiagnostics.
