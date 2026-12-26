@@ -480,7 +480,7 @@ export class GameWalkController {
   private reducedMotion: MediaQueryList | null = null;
   private spaceHeld = false;
   private lastSpaceAt = -Infinity;
-  private lastSpaceOnPad = false;
+  private lastSpacePad: symbol | undefined;
   private readonly takeoff = new THREE.Vector3();
   private climb: Climb | null = null;
   private riding = false;
@@ -1003,16 +1003,17 @@ export class GameWalkController {
     }
   }
 
-  private pressSpace(at: number, onPad = false): void {
+  private pressSpace(at: number, pad?: symbol): void {
     const camera = this.camera;
     if (!camera || this.spaceHeld) return;
-    this.spaceHeld = !onPad;
+    this.spaceHeld = pad === undefined;
     if (this.riding) return;
     const { fly, jump } = this.config.abilities;
-    // Controller software can send one press as Space too. That is not a double tap.
-    const toggle = fly && onPad === this.lastSpaceOnPad && at - this.lastSpaceAt <= DOUBLE_TAP_MS;
+    // Both taps must come from the same controller or both from the keyboard.
+    // A controller can send its button press as Space too.
+    const toggle = fly && pad === this.lastSpacePad && at - this.lastSpaceAt <= DOUBLE_TAP_MS;
     this.lastSpaceAt = toggle ? -Infinity : at;
-    this.lastSpaceOnPad = onPad;
+    this.lastSpacePad = pad;
     if (this.climb && !toggle) {
       if ("hold" in this.climb) this.letGo();
       return;
@@ -1166,7 +1167,8 @@ export class GameWalkController {
     const { camera } = this;
     let moved = false;
 
-    if (this.pad.sample()) this.pressSpace(performance.now(), true);
+    const pressed = this.pad.sample();
+    if (pressed !== undefined) this.pressSpace(performance.now(), pressed);
     const { lookX, lookY } = this.pad.held;
     this.applyLookDelta((this.edge.x + lookX * PAD_LOOK_RATE) * dt, (this.edge.y + lookY * PAD_LOOK_RATE) * dt);
     if (this.lookDirty) {

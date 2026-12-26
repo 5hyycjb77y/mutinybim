@@ -168,20 +168,72 @@ it("flies on a double tap, rises while the button is held and lands on the next"
   expect(flight).toHaveBeenLastCalledWith(false);
 });
 
+it.each(["another slot", "a replacement in the same slot"])("keeps double taps separate across %s", (change) => {
+  const clock = jest.spyOn(performance, "now").mockReturnValue(1000);
+  const other = makePad();
+  if (change === "another slot") plug(1, other);
+  step();
+  const tap = (on: Pad, at: number) => {
+    clock.mockReturnValue(at);
+    button(JUMP, true, on);
+    step();
+    button(JUMP, false, on);
+    step();
+  };
+  tap(pad, 1000);
+  if (change !== "another slot") {
+    plug(0, null);
+    plug(0, other);
+    step();
+  }
+  tap(other, 1150);
+  expect(flight).not.toHaveBeenCalled();
+  tap(other, 1300);
+  expect(flight).toHaveBeenCalledTimes(1);
+  expect(flight).toHaveBeenCalledWith(true);
+});
+
+function tapSpace(at: number) {
+  const down = new KeyboardEvent("keydown", { code: "Space" });
+  Object.defineProperty(down, "timeStamp", { value: at });
+  window.dispatchEvent(down);
+  key("keyup", "Space");
+}
+
+it("keeps a keyboard double tap while a controller is connected", () => {
+  for (const at of [1000, 1150]) {
+    tapSpace(at);
+    step();
+  }
+  expect(flight).toHaveBeenCalledTimes(1);
+  expect(flight).toHaveBeenCalledWith(true);
+});
+
 it.each(["Space", "the button"])("doesn't take one press that arrives twice for a double tap, %s first", (first) => {
   jest.spyOn(performance, "now").mockReturnValue(1000);
-  const space = () => {
-    const down = new KeyboardEvent("keydown", { code: "Space" });
-    Object.defineProperty(down, "timeStamp", { value: 1000 });
-    window.dispatchEvent(down);
-    key("keyup", "Space");
-  };
-  if (first === "Space") space();
+  if (first === "Space") tapSpace(1000);
   button(JUMP, true);
   step();
-  if (first !== "Space") space();
+  if (first !== "Space") tapSpace(1000);
   step();
   expect(camera.position.y).toBeGreaterThan(1.65);
+  expect(flight).not.toHaveBeenCalled();
+});
+
+it("doesn't pair one controller's mirrored Space with a different controller's button", () => {
+  const other = makePad();
+  plug(1, other);
+  step();
+  const clock = jest.spyOn(performance, "now").mockReturnValue(1000);
+  tapSpace(1000);
+  button(JUMP, true);
+  step();
+  button(JUMP, false);
+  step();
+  clock.mockReturnValue(1150);
+  button(JUMP, true, other);
+  step();
+  tapSpace(1150);
   expect(flight).not.toHaveBeenCalled();
 });
 

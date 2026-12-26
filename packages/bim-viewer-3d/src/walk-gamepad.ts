@@ -53,9 +53,10 @@ export class WalkGamepad {
   private slot = -1;
   /**
    * The controllers, by slot, that were at rest since the walk began or was last left. Any other could be held from
-   * before, or lying on its stick.
+   * before, or lying on its stick. Keep one identity per connection, even across
+   * idle frames, so a replacement in the same slot cannot finish a double tap.
    */
-  private readonly rested: boolean[] = [];
+  private readonly rested: (symbol | undefined)[] = [];
 
   /** Let go of everything. Each controller must come to rest before it walks again. */
   release(): void {
@@ -70,7 +71,7 @@ export class WalkGamepad {
     };
     // The press that wakes a controller isn't meant for the walk, and another one can take over its slot.
     const changed = ({ gamepad }: GamepadEvent) => {
-      this.rested[gamepad.index] = false;
+      this.rested[gamepad.index] = undefined;
       find();
     };
     find();
@@ -84,12 +85,12 @@ export class WalkGamepad {
     };
   }
 
-  /** Read the controllers for this frame. True when the jump button went down. */
-  sample(): boolean {
+  /** Read the controllers for this frame. Return the controller identity on a jump press. */
+  sample(): symbol | undefined {
     const jumping = this.held.jump;
     if (!this.connected || !document.hasFocus() || isTyping(document.activeElement)) {
       this.release();
-      return false;
+      return undefined;
     }
     let held = NOTHING;
     let slot = -1;
@@ -97,7 +98,8 @@ export class WalkGamepad {
     this.rested.length = pads.length;
     pads.forEach((pad, i) => {
       const now = pad && heldOn(pad);
-      if (!now) this.rested[i] = pad !== null;
+      if (!pad) this.rested[i] = undefined;
+      else if (!now) this.rested[i] ??= Symbol();
       else if (this.rested[i] && (slot < 0 || i === this.slot)) {
         held = now;
         slot = i;
@@ -105,6 +107,6 @@ export class WalkGamepad {
     });
     this.held = held;
     this.slot = slot;
-    return held.jump && !jumping;
+    return held.jump && !jumping ? this.rested[slot] : undefined;
   }
 }
