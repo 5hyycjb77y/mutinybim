@@ -4,6 +4,7 @@ import {
   materialOf,
   parseHexColor,
   querySurfaceElevation,
+  querySurfaceElevations,
   siteImageryCorners,
   siteOf,
   visualAssetOf,
@@ -776,6 +777,14 @@ export class SiteContextRenderer {
         offsetMat.makeTranslation(ox, oy, oz);
       }
 
+      // Freeze candidate surface selection once per scatter group. Explicit
+      // elevations still bypass terrain queries, and invalid XY rows are skipped.
+      const autoPoints = group.instances.filter((inst) =>
+        Number.isFinite(inst.x) && Number.isFinite(inst.y) &&
+        (inst.z === undefined || !Number.isFinite(inst.z)),
+      );
+      const autoSamples = querySurfaceElevations(model.elements, autoPoints, { includeSlope: false });
+      let autoIndex = 0;
       const matrices: THREE.Matrix4[] = [];
       for (const inst of group.instances) {
         if (!Number.isFinite(inst.x) || !Number.isFinite(inst.y)) continue;
@@ -784,7 +793,7 @@ export class SiteContextRenderer {
         if (inst.z !== undefined && Number.isFinite(inst.z)) {
           zMm = inst.z;
         } else {
-          const sample = querySurfaceElevation(model.elements, inst.x, inst.y, { includeSlope: false });
+          const sample = autoSamples[autoIndex++];
           zMm = sample ? sample.elevationMm : 0;
         }
 
