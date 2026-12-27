@@ -423,6 +423,7 @@ export class WalkUse {
 
   joinHistory(history: readonly WalkInteraction[]): void {
     if (this.orderedReset || !this.parts?.ordered?.()) return;
+    const journal: OrderedUse[] = [];
     for (const action of history) {
       if (!action.order || !action.use || action.order.at > Date.now() + 86400000 || this.targets.get(action.id)?.problem) continue;
       const reached = action.reached?.map((r) => ({ element: r.id, use: r.use, value: r.value }));
@@ -430,8 +431,9 @@ export class WalkUse {
         element: action.id, use: action.use, value: action.value, order: action.order, lead: HAND_LEAD_SECONDS,
         ...(reached ? { reached } : {}), ...(action.elapsedMs !== undefined ? { elapsedMs: action.elapsedMs } : {}),
       };
-      if (this.play.orderedUse(ordered, "join")) this.orderedAt = Math.max(this.orderedAt, action.order.at);
+      journal.push(ordered);
     }
+    this.orderedAt = Math.max(this.orderedAt, this.play.joinOrdered(journal));
   }
 
   private apply(t: WalkTarget, use: Usable, value: number, by: "used" | "peer", reached?: readonly UseState[]): boolean {
@@ -525,6 +527,11 @@ export class WalkUse {
     if (readout.show(this.camera, t.point, t.mark, this.play.valueOf(t.id, use)) === true) this.changed = true;
     const clear = readout.key?.();
     if (clear) this.markers.clearOf(clear);
+  }
+
+  /** Get what the hands are made of ready to draw, with the place's lights as they are now. */
+  warm(renderer: THREE.WebGLRenderer, offscreen: boolean) {
+    this.hands.warm(renderer, this.camera, offscreen, () => { this.changed = true; });
   }
 
   show(visible: boolean) {

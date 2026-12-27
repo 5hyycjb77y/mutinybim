@@ -76,6 +76,20 @@ export interface OrderedUse extends UseState {
 }
 // Maximum delay and travel in each direction, plus the longest hold (interactions.ts).
 export const MAX_WALK_ELAPSED_MS = (2 * (60 + 60) + 600) * 1000;
+// Four actions per presence at twelve poses/sec. Leave a full second for
+// delivery and retries before the three-second greeting deadline. The budget
+// covers the entire session including unreachable actions and both sides of
+// quarantined identities. Never discard a prefix and replay from the wrong base.
+export const MAX_WALK_ACTIONS = 96;
+
+/** A local control that drives other controls needs ordered replay. Discover
+ * the dependency on the part itself, including custom and renamed mechanisms. */
+export function hasLocalControls(_part: PlayablePart, uses: readonly Usable[]): boolean {
+  return uses.some(u => u.trigger === "use" && u.moves?.length) &&
+    uses.every(u => (u.states || u.level) && (u.moves ?? []).every(id =>
+      uses.some(target => target.id === id && target.trigger === "signal")));
+}
+
 const orderOf = (a: UseOrder, b: UseOrder): number => a.at - b.at || (a.origin < b.origin ? -1 : a.origin > b.origin ? 1 : a.seq - b.seq);
 const keyOf = ({ origin, seq }: UseOrder): string => JSON.stringify([origin, seq]);
 const sameAction = (a: OrderedUse, b: OrderedUse): boolean => a.element === b.element && a.use === b.use &&
@@ -292,25 +306,85 @@ export class PartPlay {
 
   hasOrdered(id: string): boolean { return this.ordered.has(id); }
 
+  /** Replay a complete greeting once per part, rather than replaying each
+   * prefix and rebuilding the geometry for every intermediate state. */
+  joinOrdered(history: readonly OrderedUse[]): number {
+    if (history.length > MAX_WALK_ACTIONS) return 0;
+    const groups = new Map<string, OrderedUse[]>();
+    for (const input of history) {
+      const group = groups.get(input.element) ?? [];
+      group.push(input);
+      groups.set(input.element, group);
+    }
+    let at = 0;
+    for (const [id, group] of groups) {
+      let changed: OrderedUse | undefined;
+      for (const input of group) {
+        if (this.remember(input)) changed = input;
+        if (this.journalFull()) break;
+      }
+      const record = this.ordered.get(id);
+      if (!record) continue;
+      record.actions.sort((a, b) => orderOf(a.order, b.order));
+      // Only an exact match of the complete part journal can age a duplicate.
+      // In particular, never age a new live press on a shorter prefix.
+      const coherent = !record.conflicts.size && record.actions.length === group.length &&
+        group.every((input, i) => {
+          const local = record.actions[i];
+          return local && keyOf(local.order) === keyOf(input.order) && sameAction(local, input);
+        });
+      const aged = coherent ? group.find(a => a.elapsedMs && Number.isSafeInteger(a.elapsedMs) &&
+        a.elapsedMs > 0 && a.elapsedMs <= MAX_WALK_ELAPSED_MS) : undefined;
+      const fresher = aged?.elapsedMs && record.latest && keyOf(aged.order) === keyOf(record.latest.order)
+        && aged.elapsedMs > (this.clock - record.latest.started) * 1000;
+      const input = changed ?? (fresher ? aged : undefined);
+      if (!input) continue;
+      this.replay(record, input, "join", false, aged);
+      if (record.latest) at = Math.max(at, record.latest.order.at);
+      if (this.journalFull()) {
+        this.stopOrdering();
+        break;
+      }
+    }
+    return at;
+  }
+
+  private journalFull(): boolean {
+    let retained = 0;
+    for (const item of this.ordered.values()) retained += item.actions.length + 2 * item.conflicts.size;
+    return retained >= MAX_WALK_ACTIONS;
+  }
+
   /** Work one independent part in the order its actions have, not the order
    * packets arrived. A scratch PartPlay calculates target/return intent from
    * the authored baseline; only this part's physical movement is retargeted.
    * The real frame still runs collision/near tests. No replayed work or scores. */
   orderedUse(input: OrderedUse, cause: "used" | "peer" | "join" = "peer"): boolean {
+    const added = this.remember(input);
+    if (!added) return false;
+    const { record, action, conflict } = added;
+    record.actions.sort((a, b) => orderOf(a.order, b.order));
+    const admitted = this.replay(record, action, cause, conflict, cause === "join" ? input : undefined);
+    // Keep current values and motion when returning to ordinary controls.
+    if (this.journalFull()) this.stopOrdering();
+    return admitted;
+  }
+
+  private remember(input: OrderedUse) {
     const { elapsedMs = 0, ...action } = input;
-    if (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0 || elapsedMs > MAX_WALK_ELAPSED_MS) return false;
+    if (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0 || elapsedMs > MAX_WALK_ELAPSED_MS) return null;
     const { element: id, use: useId, order, value, lead } = action;
     if (!this.canOrder(id) || !Number.isSafeInteger(order.at) || order.at < 0 ||
         !Number.isSafeInteger(order.seq) || order.seq < 0 || !order.origin ||
-        !Number.isFinite(value) || !Number.isFinite(lead) || lead < 0 || lead > 1) return false;
+        !Number.isFinite(value) || !Number.isFinite(lead) || lead < 0 || lead > 1) return null;
     const part = this.find(id);
     const use = part && usesOf(part).find((u) => u.id === useId);
-    if (!part || use?.trigger !== "use" || (!use.states && !use.level)) return false;
+    if (!part || use?.trigger !== "use" || (!use.states && !use.level)) return null;
     const record: OrderedPart = this.ordered.get(id) ?? { base: part, actions: [], conflicts: new Map<string, readonly OrderedUse[]>(), at: order.at, clock: this.clock };
     const key = keyOf(order);
-    if (record.conflicts.has(key)) return false;
+    if (record.conflicts.has(key)) return null;
     const earlier = record.actions.find((a) => keyOf(a.order) === key);
-    if (earlier && sameAction(earlier, action)) return false;
+    if (earlier && sameAction(earlier, action)) return null;
     // A repeated identity must describe exactly one action. Neither conflicting
     // version is replayed; pass both along in greetings so a late peer can
     // reach the same quarantine decision.
@@ -319,8 +393,13 @@ export class PartPlay {
       record.conflicts.set(key, [earlier, action]);
       record.actions.splice(record.actions.indexOf(earlier), 1);
     } else record.actions.push(action);
-    record.actions.sort((a, b) => orderOf(a.order, b.order));
     this.ordered.set(id, record);
+    return { record, action, conflict };
+  }
+
+  private replay(record: OrderedPart, action: OrderedUse, cause: "used" | "peer" | "join", conflict: boolean, aged?: OrderedUse): boolean {
+    const { element: id, use: useId, order } = action;
+    const part = record.base;
     const events: UseEvent[] = [];
     let hearing = false;
     const shadow = new PartPlay((element) => element === id ? record.base : null, () => [id],
@@ -359,9 +438,10 @@ export class PartPlay {
     // simulation time a peer has actually stepped since that action. A
     // duplicate, live action or rejected entry cannot advance the greeting.
     if (!latest) delete record.latest;
-    else if (record.latest?.order !== latest.order) {
-      const age = cause === "join" && latest === action ? elapsedMs / 1000 : 0;
-      record.latest = { order: latest.order, started: this.clock - age };
+    else {
+      const age = aged?.elapsedMs && keyOf(aged.order) === keyOf(latest.order) ? aged.elapsedMs / 1000 : 0;
+      const started = record.latest?.order === latest.order ? record.latest.started : this.clock;
+      record.latest = { order: latest.order, started: Math.min(started, this.clock - age) };
     }
     // Keep this relative age out of the timestamp used to order future actions.
     const playedSince = record.latest ? this.clock - record.latest.started - (at - record.latest.order.at) / 1000 : 0;

@@ -1,12 +1,12 @@
 import { PartPlay, exampleFoldingLeaves, playInteractions, useStep, type OrderedUse, type ParamValue } from "@permitzip/bim-kernel";
 import { workingDoor, bigLock, workedValue } from "../../bim-first-party/src/seed/showcase-door-hardware-parts";
 
-import { orderedLockScope } from "../src/walk-play";
+import { hasLocalControls, MAX_WALK_ACTIONS } from "@permitzip/bim-kernel";
 
 const uses = ["key", "thumbturn", "inside_lever", "outside_lever"];
 const fixtures: readonly Record<string, ParamValue>[] = [{}, {bolt: 0}, {bolt: 1}];
 const make = (definition = workingDoor(), values: Record<string, ParamValue> = {}) =>
-  new PartPlay((id) => id === "p" ? { definition, values } : null, () => ["p"], undefined, undefined, orderedLockScope);
+  new PartPlay((id) => id === "p" ? { definition, values } : null, () => ["p"], undefined, undefined, hasLocalControls);
 const step = (play: PartPlay, n: number) => { for (let i = 0; i < n; i++) play.step(1 / 30); };
 const read = (play: PartPlay, def = workingDoor()) => ({
   bolt: 25 - workedValue(def, play.valuesOf("p"), "bolt_back"),
@@ -130,16 +130,71 @@ it("drops a lost ordered journal without resetting current motion or disabling o
   expect(p.use("p","inside_lever")).toBe(true);
 });
 
-it("opts only the two built-in lock mechanisms into ordered Walk, not folding or other parts", () => {
+it("orders equivalent custom mechanisms by local signal dependencies, independent of names", () => {
   for (const definition of [workingDoor(),bigLock()]) {
     expect(make(definition).canOrder("p")).toBe(true);
-    expect(orderedLockScope({definition,values:{}}, playInteractions(definition))).toBe(true);
+    expect(hasLocalControls({definition,values:{}}, playInteractions(definition))).toBe(true);
     const modified = [...playInteractions(definition), {id:"other",name:"Other",trigger:"use" as const}];
-    expect(orderedLockScope({definition,values:{}},modified)).toBe(false);
+    expect(hasLocalControls({definition,values:{}},modified)).toBe(false);
   }
   const fold = exampleFoldingLeaves();
   expect(make(fold).canOrder("p")).toBe(false);
-  expect(orderedLockScope({definition:fold,values:{}},playInteractions(fold))).toBe(false);
+  expect(hasLocalControls({definition:fold,values:{}},playInteractions(fold))).toBe(false);
   const custom = { ...workingDoor(), source: fold.source };
-  expect(orderedLockScope({definition:custom,values:{}},playInteractions(custom))).toBe(false);
+  expect(hasLocalControls({definition:custom,values:{}},playInteractions(custom))).toBe(true);
+});
+
+it("ages a complete matching greeting in either order, without fast-forwarding a newer press", () => {
+  const def = workingDoor(), host = make(def);
+  work(host, def, "inside_lever", "first", 1000);
+  const young = host.orderedActions();
+  step(host, 300);
+  const settled = host.orderedActions();
+  for (const snapshots of [[young, settled], [settled, young]]) {
+    const replica = make(def);
+    for (const snapshot of snapshots) replica.joinOrdered(snapshot);
+    step(replica, 120);
+    expect(workedValue(def, replica.valuesOf("p"), "leaf_turn")).toBeCloseTo(0);
+    const newer = work(replica, def, "inside_lever", "next", 12000);
+    replica.joinOrdered(settled);
+    replica.joinOrdered([{ ...newer, elapsedMs: 10000 }]); // incomplete prefix
+    step(replica, 120);
+    expect(workedValue(def, replica.valuesOf("p"), "leaf_turn")).toBeCloseTo(90);
+  }
+});
+
+it("bounds even unreachable inputs and keeps controls usable when the room switches to state greetings", () => {
+  const def = workingDoor();
+  const play = new PartPlay(() => ({ definition: def, values: {} }), () => ["p"], undefined,
+    () => ({ accepts: () => false, close: () => {} }));
+  for (let seq = 1; seq <= MAX_WALK_ACTIONS; seq++) {
+    expect(play.orderedUse({ element: "p", use: "inside_lever", value: 1, lead: .16,
+      order: { at: seq, seq, origin: "peer", eye: [100, 0, 100] } })).toBe(false);
+  }
+  expect(play.orderedActions()).toEqual([]);
+  expect(play.orderingAvailable()).toBe(false);
+  expect(play.use("p", "inside_lever", 1, "used")).toBe(true);
+  step(play, 120);
+  expect(workedValue(def, play.valuesOf("p"), "leaf_turn")).toBeCloseTo(90);
+});
+
+it("rebuilds each custom mechanism once per complete greeting, even with renamed controls", () => {
+  const def = workingDoor();
+  const custom = { ...def, source: exampleFoldingLeaves().source, interactions: (def.interactions ?? []).map(u => ({
+    ...u, id: "site_" + u.id, ...(u.moves ? { moves: u.moves.map(id => "site_" + id) } : {}),
+  })) };
+  const host = make(custom);
+  for (let i = 0; i < 12; i++) work(host, custom, i % 2 ? "site_inside_lever" : "site_key", "peer" + i, 1000 + 500 * i);
+  step(host, 300);
+  let opened = 0, inspected = 0, closed = 0;
+  const replica = new PartPlay(() => ({ definition: custom, values: {} }), () => ["p"], undefined, () => {
+    opened++;
+    return { accepts: () => { inspected++; return true; }, close: () => { closed++; } };
+  }, hasLocalControls);
+  const history = host.orderedActions();
+  replica.joinOrdered(history);
+  replica.joinOrdered(history);
+  expect([opened, inspected, closed]).toEqual([1, 12, 1]);
+  step(replica, 300);
+  expect(read(replica, custom)).toEqual(read(host, custom));
 });
