@@ -33416,6 +33416,33 @@ export default defineScript({
 });
 ```
 
+## Export a sheet to DWG or DXF
+
+Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.
+
+Run it: `npm run example -- export-sheet-dwg`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-sheet-dwg.ts`](../../packages/bim-script/examples/export-sheet-dwg.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** One sheet as a DWG: a layout to plot, with its views at full size in model space. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { zip: { type: "boolean", label: "Include pictures and PDF pages in a ZIP", default: false } },
+  run(ctx, { zip }) {
+    const saved = ctx.model.ofKind("sheet");
+    const sheet = saved.find(s => s.number === (zip ? "G-075" : "P-501")) ?? saved[0];
+    if (!sheet) {
+      ctx.report("DWG sheet", "Save a sheet to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "dwg", scope: { sheet: sheet.id }, unit: "in", zip, fileName: sheet.number });
+  },
+});
+```
+
 ## Layout points for a total station
 
 Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.
