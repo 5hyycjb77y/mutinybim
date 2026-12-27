@@ -251,6 +251,9 @@ import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { showcaseMasonry, showcaseMasonrySheet } from "./showcase-masonry";
 import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
+import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
+import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
+import { showcasePortalFrames } from "./showcase-portal-frames";
 import { HOUSE_IDS, showcaseHouse, showcaseHouseChoices, showcaseHouseConnectors, showcaseHouseSheets } from "./showcase-residential-house";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
@@ -8921,6 +8924,13 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHouseConnectors(m));
   m = runCmds(m, showcaseHouseChoices(m));
   m = runCmds(m, showcaseHouseSheets(m));
+  // S-622: a garage braced by portal frames and alternate panels (IRC 2021 R602.10.6).
+  m = runCmds(m, showcasePortalFrames());
+  // S-623: a soffit, a chimney and a chase the model doesn't draw (IRC 2021 R302.11).
+  m = runCmds(m, showcaseConcealedSpaces());
+  // S-624: supplier trusses to footings, and members designed under what reaches them.
+  m = runCmds(m, showcaseLoadPath());
+  m = runCmds(m, showcaseLoadPathSheet(m));
   // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());
