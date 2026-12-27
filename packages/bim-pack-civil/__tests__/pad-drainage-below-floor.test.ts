@@ -64,6 +64,10 @@ describe("ground that falls toward a building whose floor sits above it", () => 
     expect(findings([[0, -150], [700, -260], [1500, -60], [3000, -60]])).toHaveLength(0);
   });
 
+  it("finds a swale between the 300 mm wall zone and the former first sample at 381 mm", () => {
+    expect(findings([[0, -150], [300, -150], [340, -160], [380, -149], [3000, -60]])).toHaveLength(0);
+  });
+
   it("still reports ground above the floor", () => {
     expect(findings([[0, 0], [3000, 90]])).toHaveLength(1);
   });

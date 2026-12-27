@@ -1,6 +1,8 @@
 import { formatSlopeRatio, qty, to } from "@permitzip/bim-units";
 import {
   lengthText,
+  surfaceProfileAlong,
+  type SurfaceProfilePiece,
   unitSystemOf,
   type BimElement,
   type ModelState,
@@ -582,11 +584,21 @@ export function adaSlopeFindings(elements: Elements, options?: GradingCheckOptio
 const WALLSIDE_MM = 300;
 
 /** The lowest ground beside the wall, or null when lower ground farther out (a swale, or a plain fall) carries water off. */
-function wallsideLowMm(groundAt: (outMm: number) => number | null, distMm: number): number | null {
-  const lowest = (outs: readonly number[]): number => Math.min(...outs.map((out) => groundAt(out) ?? Infinity));
-  const beside = lowest([1, WALLSIDE_MM / 3, (WALLSIDE_MM * 2) / 3, WALLSIDE_MM]);
-  const beyond = lowest([2, 3, 4, 5, 6, 7, 8].map((k) => (distMm * k) / 8).filter((out) => out > WALLSIDE_MM));
-  return Number.isFinite(beside) && beyond >= beside - 1 ? beside : null;
+function wallsideLowMm(profile: readonly SurfaceProfilePiece[] | null, distMm: number): number | null {
+  // The minimum of each linear stretch is at an endpoint. Reuse the indexed
+  // terrain section so a narrow swale between fixed samples is still seen.
+  let beside = Infinity;
+  let beyond = Infinity;
+  let coveredTo = 0;
+  for (const segment of profile ?? []) {
+    if (segment.conflicting || segment.fromMm > coveredTo + 1e-6) return null;
+    coveredTo = segment.toMm;
+    for (const [distance, z] of [[segment.fromMm, segment.fromElevationMm], [segment.toMm, segment.toElevationMm]] as const) {
+      if (distance <= WALLSIDE_MM) beside = Math.min(beside, z);
+      else beyond = Math.min(beyond, z);
+    }
+  }
+  return coveredTo >= distMm - 1e-6 && Number.isFinite(beside) && beyond >= beside - 1 ? beside : null;
 }
 
 /** 5. Positive drainage check around every `building_pad` feature line against proposed grading TINs. */
@@ -649,7 +661,7 @@ export function padDrainageFindings(elements: Elements, options?: GradingCheckOp
             zOut = evaluator.elevationAt(ex + nx * dist, ey + ny * dist);
           }
           if (zOut === null) continue;
-          const lowMm = wallsideLowMm((out) => evaluator.elevationAt(ex + nx * out, ey + ny * out), dist);
+          const lowMm = wallsideLowMm(surfaceProfileAlong([evaluator], { x: ex, y: ey }, { x: ex + nx * dist, y: ey + ny * dist }), dist);
           // Ground can fall toward the wall without ever reaching the floor above it.
           const riseTowardPadMm = zOut - (lowMm === null ? zPad : Math.min(zPad, lowMm));
           if (riseTowardPadMm > 1 && riseTowardPadMm > worstRiseMm) {
@@ -981,7 +993,7 @@ export const ADA_SLOPE_VIOLATION: RuleDef = {
 
 export const PAD_DRAINAGE_TOWARD_BUILDING: RuleDef = {
   id: PAD_DRAINAGE_TOWARD_BUILDING_RULE,
-  version: 1,
+  version: 2,
   pack: CIVIL_PACK_ID,
   severity: "error",
   title: "Proposed grade slopes toward building pad instead of away",
